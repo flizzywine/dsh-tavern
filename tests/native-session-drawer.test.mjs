@@ -329,7 +329,7 @@ function draftHarness() {
   message({ type: 'attached', value: 3 })
   let clicks = 0
   const button = { getClientRects: () => [1], getAttribute: () => '发送消息', click() { clicks++ } }
-  const card = { isConnected: true, contains: () => true, querySelector: () => button }
+  const card = { style: { opacity: '0.9' }, isConnected: true, contains: () => true, querySelector: () => button }
   const state = { draft: '原文', phase: 'plain', draftRev: 3, occurrences: [], attachmentIds: [] }
   const root = { isContentEditable: true, getClientRects: () => [1], closest: () => null }
   const input = {
@@ -338,7 +338,7 @@ function draftHarness() {
     draftEditor: { projection: { quotes: [] } },
     setDraft(text) { state.draft = text; state.draftRev++ },
   }
-  return { ...t, message, input, button, state, clicks: () => clicks,
+  return { ...t, message, input, button, state, card, root, clicks: () => clicks,
     expand: () => t.editor()('A', input, card, () => true) }
 }
 
@@ -484,4 +484,46 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
   assert.equal(result.layout.entries[1].session, 'A')
   assert.equal(result.layout.entries[1].preview, '推门')
   assert.deepEqual(result.calls, ['创作', '书店1', 'full', '管理'])
+})
+
+test('新版 Android 短按普通输入框接管，收键盘保存草稿，再次打开或断开均恢复原控件', async () => {
+  const t = draftHarness()
+  assert.equal(t.editor().inline, false)
+  t.message({ type: 'attached', value: 5 })
+  assert.equal(t.editor().inline, true)
+  const bind = vm.runInNewContext(source + '\n;bindNativeTap')
+  const listeners = new Map()
+  t.card.addEventListener = (name, fn) => listeners.set(name, fn)
+  t.card.removeEventListener = name => listeners.delete(name)
+  t.root.contains = node => node === t.root
+  t.root.ownerDocument = {}
+  const cleanup = bind(t.card, () => ({
+    input: t.input, open: offset => t.editor()('A', t.input, t.card, () => true, offset),
+  }))
+  function tap(ms = 80, dy = 0) {
+    let taken = false
+    listeners.get('touchstart')({ touches: [{ clientX: 0, clientY: 0 }], timeStamp: 0 })
+    listeners.get('touchend')({ target: t.root, timeStamp: ms, cancelable: true, touches: [],
+      changedTouches: [{ clientX: 0, clientY: dy }], preventDefault() { taken = true } })
+    return taken
+  }
+  assert.equal(tap(600), false)
+  assert.equal(tap(80, 30), false)
+  t.state.attachmentIds.push('a')
+  assert.equal(tap(), false)
+  t.state.attachmentIds.pop()
+  assert.equal(tap(), true)
+  assert.equal(t.card.style.opacity, '0')
+  assert.equal(t.sent.at(-1).inline, true)
+  t.message({ type: 'saveDraft', request: 1, id: '1', value: '改后' })
+  t.paint()
+  await setImmediate()
+  assert.equal(t.clicks(), 0)
+  assert.equal(t.card.style.opacity, '0.9')
+  assert.equal(tap(), true)
+  assert.equal(t.sent.at(-1).text, '改后')
+  t.channel.dispose()
+  assert.equal(t.card.style.opacity, '0.9')
+  cleanup()
+  assert.equal(listeners.size, 0)
 })

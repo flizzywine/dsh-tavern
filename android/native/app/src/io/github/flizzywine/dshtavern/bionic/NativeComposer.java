@@ -6,13 +6,19 @@ import android.text.InputFilter;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.WindowManager;
+import android.graphics.Insets;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.EditText;
 import android.widget.Toast;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** An expanded plain-text draft. Only an explicit save/send crosses the port.
+/** Inline and expanded plain-text editors. Only save/send crosses the port.
  * The live conversation editor owns the revision, queue and submit policy. */
 final class NativeComposer {
     private final NativeSessionDrawer root;
@@ -25,18 +31,22 @@ final class NativeComposer {
     NativeComposer(NativeSessionDrawer root) { this.root = root; }
 
     void open(JSONObject data) throws JSONException {
-        if (dialog != null) return;
+        if (input != null) return;
         id = data.getString("id");
         initial = data.getString("text");
         input = new EditText(root.getContext());
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64000)});
+        input.setText(initial);
+        input.setSelection(input.length());
+        if (data.optBoolean("inline")) {
+            openBar(data.optInt("offset", -1));
+            return;
+        }
         input.setGravity(Gravity.START | Gravity.TOP);
         input.setMinLines(6);
         input.setMaxLines(12);
         input.setTextSize(17);
         input.setHint("写下你的消息…");
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64000)});
-        input.setText(initial);
-        input.setSelection(input.length());
         input.setPadding(root.dp(20), root.dp(12), root.dp(20), root.dp(12));
         dialog = new AlertDialog.Builder(root.getContext())
                 .setTitle("编辑消息").setView(input)
@@ -56,6 +66,83 @@ final class NativeComposer {
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener(v -> cancel());
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> commit(false));
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> commit(true));
+    }
+
+    private FrameLayout overlay;
+    private LinearLayout bar;
+    private Button close, submit;
+    private Insets bars = Insets.NONE;
+    private int keyboard;
+    private boolean failed;
+
+    boolean inline() { return overlay != null; }
+
+    private Button control(String label, String description) {
+        Button button = new Button(root.getContext());
+        button.setText(label);
+        button.setContentDescription(description);
+        button.setTextColor(root.accent);
+        button.setBackgroundColor(0);
+        button.setPadding(0, 0, 0, 0);
+        bar.addView(button, root.dp(48), root.dp(48));
+        return button;
+    }
+
+    private void openBar(int offset) {
+        overlay = new FrameLayout(root.getContext());
+        overlay.setOnClickListener(v -> save());
+        bar = new LinearLayout(root.getContext());
+        bar.setBackgroundColor(root.bg);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setClickable(true);
+        close = control("⌄", "收起并保存草稿");
+        close.setOnClickListener(v -> save());
+        input.setBackgroundColor(0);
+        input.setTextColor(root.ink);
+        input.setHintTextColor(root.muted);
+        input.setHint("写下你的消息…");
+        input.setTextSize(17);
+        input.setMaxLines(5);
+        input.setPadding(0, root.dp(10), 0, root.dp(10));
+        if (offset >= 0 && offset <= input.length()) input.setSelection(offset);
+        bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+        submit = control("发送", "发送消息");
+        submit.setOnClickListener(v -> commit(true));
+        overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        root.addView(overlay, -1, -1);
+        settle(bars, keyboard);
+        input.requestFocus();
+        EditText editor = input;
+        editor.post(() -> {
+            if (editor == input && editor.isAttachedToWindow())
+                editor.getWindowInsetsController().show(WindowInsets.Type.ime());
+        });
+    }
+
+    void move(int height) {
+        if (bar != null) bar.setTranslationY(-Math.max(bars.bottom, height));
+    }
+
+    void settle(Insets safe, int height) {
+        boolean closing = keyboard > bars.bottom && height <= safe.bottom;
+        bars = safe;
+        keyboard = height;
+        if (bar == null) return;
+        bar.setPadding(safe.left, 0, safe.right, 0);
+        move(height);
+        if (closing && !failed) save();
+    }
+
+    void save() {
+        if (request != 0) return;
+        if (failed) { cancel(); return; }
+        // Keep the bar attached throughout the downward IME animation.
+        if (keyboard > bars.bottom && root.getWindowInsetsController() != null) {
+            root.getWindowInsetsController().hide(WindowInsets.Type.ime());
+            return;
+        }
+        if (initial.contentEquals(input.getText())) clear();
+        else commit(false);
     }
 
     private void cancel() {
@@ -81,6 +168,11 @@ final class NativeComposer {
 
     private void enable(boolean enabled) {
         input.setEnabled(enabled);
+        if (inline()) {
+            close.setEnabled(enabled);
+            submit.setEnabled(enabled);
+            return;
+        }
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setEnabled(enabled);
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(enabled);
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(enabled);
@@ -89,6 +181,11 @@ final class NativeComposer {
     private void fail(String hint) {
         request = 0;
         enable(true);
+        if (inline()) {
+            failed = true;
+            close.setText("取消");
+            close.setContentDescription("取消编辑");
+        }
         input.setError(hint);
     }
 
@@ -104,11 +201,18 @@ final class NativeComposer {
     }
 
     void clear() {
-        if (dialog == null) return;
+        if (input == null) return;
         root.removeCallbacks(timeout);
         request = 0;
         if (confirm != null) confirm.dismiss();
-        dialog.dismiss();
+        if (inline()) {
+            if (root.getWindowInsetsController() != null) root.getWindowInsetsController().hide(WindowInsets.Type.ime());
+            root.removeView(overlay);
+            overlay = null;
+            bar = null;
+            close = submit = null;
+            failed = false;
+        } else dialog.dismiss();
         dialog = confirm = null;
         input = null;
         initial = null;

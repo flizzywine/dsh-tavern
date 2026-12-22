@@ -45,7 +45,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private NativeSidebar sidebar;
     private View scrim;
     private TextView heading, full, create, empty, loading, search, settings, models;
-    private final NativeComposer composer = new NativeComposer(this);
+    final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
     private boolean navigation, library;
     boolean reduced;
@@ -365,6 +365,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     boolean back() {
+        if (composer.inline()) { composer.save(); return true; }
         if (pages != null && pages.nav.back()) return true;
         if (progress == 0 && !open && !dragging) return false;
         dragging = false;
@@ -517,6 +518,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private boolean intercepted;
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (composer.inline()) return super.dispatchTouchEvent(e);
         if (pending != 0 && web.isShown()) return true;
         if (!collapsed || pages.nav.active()) return super.dispatchTouchEvent(e);
         int action = e.getActionMasked();

@@ -15,6 +15,19 @@ function NativeComposerTool({ sessionId, useAccess, ctx }) {
 	const edit = React.useSyncExternalStore(subscribeNativeEdit, () => nativeEdit);
 	const denied = useAccess?.("session/prompt") === false;
 	const ref = React.useRef(null);
+	React.useEffect(() => {
+		if (!edit?.inline || denied || !sessionId) return;
+		const button = ref.current;
+		const card = button?.closest("[data-composer-card]");
+		if (!card) return;
+		return bindNativeTap(card, () => {
+			const scope = ctx.sessions.scope(sessionId);
+			if (!scope) return;
+			const input = ctx.get("conversation").input.for(scope);
+			return { input, open: offset => edit(sessionId, input, card,
+				() => ref.current === button && ctx.sessions.scope(sessionId) === scope, offset) };
+		});
+	}, [edit, denied, sessionId, ctx]);
 	if (!edit || denied || !sessionId) return null;
 	function expand() {
 		const scope = ctx.sessions.scope(sessionId);
@@ -34,6 +47,38 @@ function NativeComposerTool({ sessionId, useAccess, ctx }) {
 		}, React.createElement("svg", { width: 19, height: 19, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
 			strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
 			React.createElement("path", { d: "M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7" }))));
+}
+
+// Cancel only the compatibility click of a short tap. Scrolling, long-press
+// selection and taps on composer tools stay with the web editor.
+function bindNativeTap(card, resolve) {
+	let start, time;
+	function down(e) {
+		time = e.timeStamp;
+		start = e.touches.length === 1 ? e.touches[0] : null;
+	}
+	function up(e) {
+		const first = start, last = e.changedTouches[0];
+		start = null;
+		if (!first || !last || e.timeStamp - time > 450 || !e.cancelable || e.defaultPrevented || e.touches.length ||
+			Math.hypot(first.clientX - last.clientX, first.clientY - last.clientY) > 10) return;
+		const target = resolve();
+		const root = target?.input.editor?.getRootElement();
+		if (!root?.contains(e.target) || root.contains(root.ownerDocument.activeElement)) return;
+		const range = root.ownerDocument.caretRangeFromPoint?.(last.clientX, last.clientY);
+		let offset = -1;
+		if (range && root.contains(range.startContainer)) {
+			range.setStart(root, 0);
+			offset = range.toString().length;
+		}
+		if (target.open(offset)) e.preventDefault();
+	}
+	card.addEventListener("touchstart", down, { passive: true });
+	card.addEventListener("touchend", up, { passive: false });
+	return () => {
+		card.removeEventListener("touchstart", down);
+		card.removeEventListener("touchend", up);
+	};
 }
 
 function plainNativeDraft(input, card) {
@@ -142,13 +187,19 @@ function connectTavernDrawer(host, port, model) {
 	}
 	const send = message => port.postMessage(JSON.stringify(message));
 	let draft = null, draftSerial = 0, catalog = null;
-	function edit(sessionId, input, card, live) {
+	function releaseDraft() {
+		if (draft?.inline) draft.card.style.opacity = draft.opacity;
+		draft = null;
+	}
+	function edit(sessionId, input, card, live, offset) {
 		if (disposed || pending || action || draft || !model.current.collapsed || sessionId !== model.current.current) return false;
 		const snapshot = plainNativeDraft(input, card);
 		if (!snapshot) return false;
 		const id = String(++draftSerial);
-		draft = { id, sessionId, input, card, live, rev: snapshot.draftRev };
-		send({ type: "compose", id, text: snapshot.draft });
+		const inline = edit.inline && Number.isInteger(offset);
+		draft = { id, sessionId, input, card, live, rev: snapshot.draftRev, inline, opacity: card.style?.opacity };
+		if (inline) card.style.opacity = "0";
+		send({ type: "compose", id, text: snapshot.draft, ...(inline ? { inline, offset } : {}) });
 		return true;
 	}
 	function validDraft(entry) {
@@ -170,7 +221,7 @@ function connectTavernDrawer(host, port, model) {
 		});
 		const after = validDraft(entry);
 		if (!after || after.draft !== message.value) throw Error();
-		draft = null;
+		releaseDraft();
 		if (message.type === "sendDraft" && message.value.trim()) {
 			const button = entry.card.querySelector("button[aria-busy]");
 			if (Date.now() >= deadline || host.document.hidden || !button || button.disabled || !button.getClientRects().length ||
@@ -350,7 +401,8 @@ function connectTavernDrawer(host, port, model) {
 		if (disposed) return;
 		disposed = true;
 		if (nativeEdit === edit) setNativeEdit(null);
-		draft = catalog = null;
+		releaseDraft();
+		catalog = null;
 		covered(false);
 		cards.clear();
 		host.clearTimeout(refresh);
@@ -371,6 +423,7 @@ function connectTavernDrawer(host, port, model) {
 				publish();
 			}
 			host.__dshOpenNativeDrawer = open;
+			edit.inline = message.value >= 5;
 			if (message.value >= 3 && host.matchMedia?.("(max-width: 767px) and (pointer: coarse)").matches) setNativeEdit(edit);
 			return;
 		}
@@ -386,7 +439,7 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		if (message.type === "cancelDraft") {
-			if (draft?.id === message.id) draft = null;
+			if (draft?.id === message.id) releaseDraft();
 			return;
 		}
 		if (message.type === "releaseModels") {
