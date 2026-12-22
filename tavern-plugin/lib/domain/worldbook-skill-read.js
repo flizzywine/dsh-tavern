@@ -24,8 +24,12 @@ export function installWorldbookSkillRead(ctx, provider, { virtualOnly = async (
     }
     exec.signal?.throwIfAborted()
     if (!exec.agent?.session?.id) throw Error('Worldbook files require the current game')
-    if (!await provider.authorizeRead(requested, { scope: exec.agent, signal: exec.signal })) throw Error('Worldbook resource is unknown or no longer available in this game')
-    exec.signal?.throwIfAborted()
-    return next()
+    let authorized = false
+    const result = await provider.readAuthorized(requested, { scope: exec.agent, signal: exec.signal }, () => {
+      authorized = true
+      return next()
+    })
+    if (!authorized) throw Error('Worldbook resource is unknown or no longer available in this game')
+    return result
   })
 }

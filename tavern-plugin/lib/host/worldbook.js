@@ -1,4 +1,5 @@
 import { createForegroundWorldbook } from '../domain/foreground-worldbook.js'
+import { isReadGated } from '../domain/worldbook-gate.js'
 import { createPlayWorldBook } from '../domain/play-world-book.js'
 import { completedCompactionEpoch } from '../domain/session-events.js'
 import { scriptPromptScanText } from '../domain/tavern-script-prompts.js'
@@ -14,12 +15,22 @@ import { extractWorldbookSkills } from '../domain/worldbook-skill-entries.js'
 import { registerWorldbookFileTools } from '../tools/worldbook-files.js'
 import { QUERY_LOREBOOK_TOOL } from '../domain/foreground-tools.js'
 
+export function worldbookFileWindow(managed) {
+  const headerFields = ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState', 'storyGraphState', 'runtimePresetSnapshot', 'regexOverrides']
+  const messageFields = ['role', 'turn']
+  if (managed) {
+    headerFields.push('variables', '_storageRevision', 'timeline.branchId')
+    messageFields.push('tavernRole', 'swipeId', 'variables', 'tavernHidden', 'is_hidden', 'hidden', 'placeholder', 'regenerationDiscarded')
+  }
+  return { lastAssistant: true, lastVariables: managed, headerFields, messageFields }
+}
+
 export function installWorldbookHost(ctx, {
-  directory, worldBooks, readChat, readHeader = readChat, readChatCard, getAgent, flushSession, getBackground,
+  directory, worldBooks, readChat, readGateChat, readWindow, readHeader = readChat, readChatCard, getAgent, flushSession, getBackground,
   projectCapabilities, templates, poolEntries, worldbookGates, onWorldbookGateError, cardBubbles, pluginScanTexts, readRegexScripts = () => [], resolveWorldbookBudget, logger = console
 }) {
   const { playWorldBook, worldBookScanDepth, mvuUpdateRules } = createPlayWorldBook({
-    worldBooks, readChatCard, poolEntries, worldbookGates, onWorldbookGateError, cardBubbles, readOnlyTemplateRuntime: templates.readOnlyRuntime,
+    worldBooks, readChatCard, readWindow, poolEntries, worldbookGates, onWorldbookGateError, cardBubbles, readOnlyTemplateRuntime: templates.readOnlyRuntime,
     globalVariables: templates.globalVariables
   })
   const project = createForegroundWorldbook({
@@ -53,11 +64,24 @@ export function installWorldbookHost(ctx, {
     async load(agent) {
       const binding = await bindingFor(agent)
       if (!binding) return null
-      const { chat } = binding
       try {
-        const card = await readChatCard(chat)
+        // Only opted-in books need a variable floor. Rebind the card and book to that same snapshot.
+        const card = await readChatCard(binding.chat)
+        const bound = await worldBooks.bound(binding.chat.cardPath, card, binding.chat)
+        const managed = readGateChat && bound?.view?.entries?.some(isReadGated)
+        const active = managed ? await bindingFor(agent, readGateChat) : binding
+        if (!active || active.chat.id !== binding.chat.id || active.chat.sessionId !== binding.chat.sessionId) return null
+        const { chat } = active
+        const currentCard = managed ? await readChatCard(chat) : card
         const regexScripts = await Promise.resolve(readRegexScripts(chat)).catch(() => [])
-        return { ...binding, card, worldBook: await playWorldBook(chat, card), regexScripts }
+        const worldBook = await playWorldBook(chat, currentCard, { lookup: true, bound: managed ? undefined : bound })
+        if (worldBook?.readable?.length) {
+          const [latest, gates] = await Promise.all([bindingFor(agent, readHeader), worldbookGates(chat.sessionId)])
+          const activeGate = entry => gates.some(gate => gate.owner === entry.rawEntry.extensions.dsh_read_gate && gate.id === entry.readGateId)
+          if (!latest || latest.chat.id !== chat.id || latest.chat.sessionId !== chat.sessionId ||
+            latest.chat._storageRevision !== chat._storageRevision || !worldBook.readable.every(activeGate)) delete worldBook.readable
+        }
+        return { ...active, card: currentCard, worldBook, regexScripts }
       } catch (error) {
         logger.warn('dsh-tavern: 本局世界书文件不可用:', String(error?.message ?? error ?? ''))
         return null

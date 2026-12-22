@@ -294,3 +294,21 @@ test('剧情罗盘提取休眠世界书暗线时仅跳过常驻条目，不跳�
   ])
   assert.deepEqual(hooks.map(item => item.title), ['非常驻旧前缀', '非常驻旧尾部'])
 })
+
+test('未经游玩投影的原书：开局常驻、导入召回、前缀与文件均不能直接取出受管行', async t => {
+  const extensions = { dsh_read_gate: 'policy' }
+  const worldBook = { view: inspectWorldBookDocument(bookDocument({}, [
+    { content: 'PUBLIC', constant: true },
+    { content: 'PRIVATE_PREFIX', constant: true, extensions },
+    { content: 'PRIVATE_KEY', keys: ['test'], extensions }
+  ])) }
+  const chat = { sessionId: 'session', messages: [] }
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'book-raw-'))
+  const files = createWorldbookFiles({ directory, load: async () => ({ chat, worldBook }) })
+  t.after(async () => { files.stop(); await fs.rm(directory, { recursive: true, force: true }) })
+  const query = await files.readByKeyword({ keyword: 'PRIVATE_PREFIX' }, { scope: { session: { id: chat.sessionId } } })
+  const prefix = constantWorldBookContext({ worldBook }).context
+  const projected = projectVirtualWorldbookPrefix(worldBook, chat).prefixContext
+  const recalled = prepareWorldBookRecall({ worldBook, chat, userText: 'test', turn: 1 }).context
+  assert.deepEqual([prefix, projected, recalled, query.status], ['PUBLIC', 'PUBLIC', '', 'not_found'])
+})

@@ -6,6 +6,8 @@ import { join } from 'node:path'
 
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
+import { createPlayWorldBook } from '../tavern-plugin/lib/domain/play-world-book.js'
+import { installWorldbookHost, worldbookFileWindow } from '../tavern-plugin/lib/host/worldbook.js'
 import { createBoundedHistory, storyContextMessageFields } from '../tavern-plugin/lib/domain/bounded-history.js'
 import { lastTavernHelperVariables } from '../tavern-plugin/lib/domain/tavern-helper-context.js'
 import { foregroundCapabilityEntries } from '../tavern-plugin/lib/domain/foreground-capabilities.js'
@@ -113,4 +115,180 @@ test('worldbook files can read the latest assistant turn without reading archive
   assert.deepEqual(chat.messages.findLast(row => row?.role === 'assistant'), { role: 'assistant', turn: 21 })
   assert.equal(h.windows.length, 1)
   assert.equal(h.windows[0].limit, 10)
+})
+
+
+test('受管世界书读取在同一快照定位变量楼层，不拖入长历史正文', async t => {
+  const messages = history(150, turn => turn === 7)
+  Object.assign(messages[14], { swipeId: 1, swipes: ['a', 'b'], variables: [{ stat_data: { hp: 1 } }, { stat_data: { hp: 7 } }] })
+  const h = await store(t, { messages })
+  const selected = await h.bounded.forSession('s', worldbookFileWindow(true))
+  assert.deepEqual(lastTavernHelperVariables(selected.chat.messages), { stat_data: { hp: 7 } })
+  assert.equal(h.windows.length, 2)
+  assert.equal(h.windows[1].revision, selected.revision)
+  assert.equal(h.windows[1].stamp, selected.stamp)
+  assert.equal(selected.chat.messages[14].text, undefined)
+  assert.equal(selected.chat.messages[100], undefined)
+  assert.equal(selected.chat.messages.at(-1).text, undefined)
+  assert.deepEqual(worldbookFileWindow(false).messageFields, ['role', 'turn'])
+})
+
+function actionPair(messages, turn, requestId, owner = 'policy') {
+  messages[turn * 2 - 1].playerActionId = requestId
+  Object.assign(messages[turn * 2], {
+    playerAction: { owner, requestId, name: 'step', data: { turn }, prompt: 'NOT_FOR_GATE' },
+    mvu: { pending: false, receipt: { status: 'updated' } }
+  })
+}
+
+async function gateEvidence(chat, readWindow) {
+  const seen = []
+  const entries = [{ ref: 'entry:0', enabled: true, content: 'SECRET', rawEntry: { extensions: { dsh_read_gate: 'policy' } } }]
+  const play = createPlayWorldBook({
+    worldBooks: { bound: async () => ({ view: { entries } }) }, readWindow,
+    worldbookGates: async () => ['policy', 'other'].map(owner => ({ owner, fn(context) {
+      seen.push({ owner, ...context })
+      return {}
+    } }))
+  })
+  await play.playWorldBook(chat, {})
+  await play.mvuUpdateRules(chat, {}, {})
+  await play.playWorldBook(chat, {}, { lookup: true })
+  return seen
+}
+
+test('同版稀疏历史仅向受管行判定方提供本插件配对并已结算的行动', async t => {
+  const messages = history(252, turn => turn === 250)
+  actionPair(messages, 2, 'first')
+  actionPair(messages, 3, 'other-id', 'other')
+  actionPair(messages, 250, 'last')
+  messages.at(-1).mvu = { pending: true }
+  messages.push({ role: 'user', text: 'next' }) // split the third action pair across two storage pages
+  const h = await store(t, { messages })
+  const selected = await h.bounded.forSession('s', worldbookFileWindow(true))
+  const calls = []
+  const seen = await gateEvidence(selected.chat, async (id, options) => {
+    calls.push(options)
+    return h.p.readWindow(id, options)
+  })
+  const own = seen.filter(c => c.owner === 'policy')
+  assert.deepEqual(own.map(c => c.stage), ['foreground', 'settlement', 'foreground'])
+  for (const c of own) {
+    assert.deepEqual(c.statData, { hp: 250 })
+    assert.deepEqual(c.committedActions, [
+      { name: 'step', requestId: 'first', data: { turn: 2 } },
+      { name: 'step', requestId: 'last', data: { turn: 250 } }
+    ])
+  }
+  assert.ok(seen.filter(c => c.owner === 'other').every(c => !('committedActions' in c)))
+  assert.doesNotMatch(JSON.stringify(seen), /NOT_FOR_GATE|other-id|SECRET/)
+  assert.ok(calls.length >= 2 && calls.every(call => call.revision === selected.revision &&
+    !call.messageFields.some(key => ['text', 'variables', 'playerAction', 'swipes'].includes(key))))
+  const dense = await gateEvidence({ id: 'c', sessionId: 's', messages })
+  assert.doesNotMatch(JSON.stringify(dense[0].chat), /NOT_FOR_GATE|other-id/)
+  const missing = await gateEvidence(selected.chat, async () => null)
+  assert.equal(missing[0].committedActions, null)
+})
+
+test('行动凭据区分空链和错配、重复、待结算或失败的链', async () => {
+  const proof = async messages => (await gateEvidence({ messages, id: 'c', sessionId: 's' }))[0].committedActions
+  assert.deepEqual(await proof(history(1)), [])
+  const messages = history(2)
+  actionPair(messages, 1, 'r')
+  actionPair(messages, 2, 'r')
+  assert.equal(await proof(messages), null)
+  messages[3].playerActionId = 'different'
+  assert.equal(await proof(messages), null)
+  actionPair(messages, 2, 'second')
+  messages[4].mvu.pending = true
+  assert.equal(await proof(messages), null)
+  messages[4].mvu = { pending: false, receipt: { status: 'error' } }
+  assert.equal(await proof(messages), null)
+})
+
+test('按需文件：同版行动凭据参与授权，读取途中卸载或后台换绑均不交付', async t => {
+  const messages = history(120, turn => turn === 7)
+  actionPair(messages, 7, 'saved')
+  const h = await store(t, { messages, cardPath: 'cards/example.json' })
+  const directory = await mkdtemp(join(tmpdir(), 'action-gate-'))
+  const hooks = new Map(), dispose = []
+  t.after(async () => { for (const stop of dispose.reverse()) stop(); await rm(directory, { recursive: true, force: true }) })
+  let parentSessionId = 's', enabled = true
+  const agent = { session: { id: 'worker' } }
+  const entries = [{ ref: 'entry:0', sourceUid: 7, title: 'Record', content: 'BODY', enabled: true,
+    rawEntry: { extensions: { dsh_read_gate: 'policy' } } }]
+  const gate = { owner: 'policy', id: 1, fn: ({ committedActions, statData, entries }) => {
+    const target = entries.find(entry => entry.readGated && entry.sourceUid === 7)
+    return target && committedActions?.[0]?.data.turn === statData?.hp ? { [target.ref]: { read: true } } : {}
+  } }
+  const read = async (id, managed) => (await h.bounded.forSession(id, worldbookFileWindow(managed)))?.chat
+  const host = installWorldbookHost({
+    effect: register => dispose.push(register()), on: (key, fn) => hooks.set(key, fn),
+    get: () => ({ register() {}, get: name => name === 'query_lorebook' })
+  }, {
+    directory, templates: {}, worldBooks: { bound: async () => ({ view: { entries } }) },
+    worldbookGates: async () => enabled ? [gate] : [], readChatCard: async () => ({}),
+    readChat: id => read(id, false), readGateChat: id => read(id, true), readWindow: h.p.readWindow,
+    readHeader: async id => id === 's' ? (await h.p.readSlice('c', [], ['id', 'sessionId', 'mode', '_storageRevision'])).chat : null,
+    getBackground: () => ({ owns: () => true, activeRequestContext: () => ({ parentSessionId }) })
+  })
+  const lookup = { scope: agent }
+  const { path } = (await host.files.listFiles({}, lookup)).files[0]
+  const native = change => hooks.get('tools/execute')({ name: 'read', agent, arguments: { file_path: path } }, async () => {
+    const text = await readFile(path, 'utf8')
+    change()
+    return text
+  })
+  assert.match(await native(() => {}), /BODY/)
+  await assert.rejects(native(() => { enabled = false }), /no longer available/)
+  enabled = true
+  await assert.rejects(native(() => { gate.id++ }), /no longer available/)
+  gate.id--
+  await assert.rejects(native(() => { parentSessionId = 'other' }), /no longer available/)
+})
+
+test('同一投影只读一次行动页；一个插件配对失败不抹去另一个的有效行动', async t => {
+  const messages = history(3)
+  actionPair(messages, 1, 'valid')
+  actionPair(messages, 2, 'bad', 'other')
+  messages[3].playerActionId = 'mismatch'
+  const h = await store(t, { messages })
+  const { chat } = await h.bounded.forSession('s', worldbookFileWindow(true))
+  let pages = 0
+  const seen = new Map()
+  const owners = ['other', 'policy']
+  const entries = owners.map((owner, index) => ({ ref: `entry:${index}`, enabled: true, content: 'body',
+    rawEntry: { extensions: { dsh_read_gate: owner } } }))
+  const play = createPlayWorldBook({
+    worldBooks: { bound: async () => ({ view: { entries } }) },
+    readWindow: (...args) => { pages++; return h.p.readWindow(...args) },
+    worldbookGates: async () => owners.map(owner => ({ owner, fn({ committedActions }) {
+      seen.set(owner, committedActions)
+      return {}
+    } }))
+  })
+  await play.playWorldBook(chat, {}, { lookup: true })
+  assert.equal(seen.get('other'), null)
+  assert.deepEqual(seen.get('policy'), [{ name: 'step', requestId: 'valid', data: { turn: 1 } }])
+  assert.equal(pages, 1)
+})
+
+test('同一插件的回调各获独立行动副本，不把另一插件的记录带进来', async () => {
+  const messages = history(2)
+  actionPair(messages, 1, 'one')
+  actionPair(messages, 2, 'two', 'other')
+  const entries = ['policy', 'other'].map((owner, index) => ({ ref: `entry:${index}`, enabled: true,
+    rawEntry: { extensions: { dsh_read_gate: owner } } }))
+  const seen = []
+  const play = createPlayWorldBook({
+    worldBooks: { bound: async () => ({ view: { entries } }) },
+    worldbookGates: async () => ['policy', 'other', 'policy'].map(owner => ({ owner, fn({ committedActions }) {
+      seen.push(committedActions.map(action => [action.requestId, action.data.turn]))
+      committedActions[0].data.turn = -1
+      return {}
+    } }))
+  })
+  await play.playWorldBook({ messages, id: 'c', sessionId: 's' }, {})
+  assert.deepEqual(seen, [[['one', 1]], [['two', 2]], [['one', 1]]])
+  assert.equal(messages[2].playerAction.data.turn, 1)
 })

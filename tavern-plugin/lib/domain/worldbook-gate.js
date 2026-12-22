@@ -1,3 +1,4 @@
+import { isScopedMessages } from './scoped-messages.js'
 import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -107,46 +108,134 @@ function readOnlyEntryCopy(entry) {
   return copy
 }
 
-export async function projectWorldbookEntriesWithGates({ entries, gates, context, onError } = {}) {
-  if (!Array.isArray(entries) || !entries.length || !Array.isArray(gates) || !gates.length) {
-    return { entries, changed: false }
-  }
+const managed = raw => raw?.extensions != null && Object.hasOwn(raw.extensions, 'dsh_read_gate')
+export const isReadGated = entry => managed(entry?.rawEntry)
 
-  let current = entries
-  let anyChanged = false
-  const baseChat = safeClone(context?.chat ?? null)
-  const baseCard = safeClone(context?.card ?? null)
+// Card and opening snapshots can duplicate an entry outside the projected list.
+export function withoutReadGatedBook(document) {
+  if (!document) return document
+  if (document.data?.character_book) document = { ...document, data: withoutReadGatedBook(document.data) }
+  if (document.character_book) document = { ...document, character_book: withoutReadGatedBook(document.character_book) }
+  const entries = document.entries
+  if (!entries || !Object.values(entries).some(managed)) return document
+  return { ...document, entries: Array.isArray(entries) ? entries.filter(entry => !managed(entry))
+    : Object.fromEntries(Object.entries(entries).filter(([, entry]) => !managed(entry))) }
+}
+
+function gateChat(chat) {
+  const copy = safeClone(chat ?? null)
+  if (copy?.cardDefinitionSnapshot) copy.cardDefinitionSnapshot = withoutReadGatedBook(copy.cardDefinitionSnapshot)
+  const snapshot = copy?.openingWorldbookSnapshot
+  if (snapshot?.document) snapshot.document = withoutReadGatedBook(snapshot.document)
+  return copy
+}
+
+// Read backward so a pair split across pages needs only one pending request id.
+const actionFields = ['role', 'playerActionId', 'playerAction.owner', 'playerAction.requestId',
+  'playerAction.name', 'playerAction.data', 'mvu.pending', 'mvu.receipt.status', 'incomplete', 'regenerationDiscarded']
+
+async function committedActions(chat, owners, readWindow) {
+  const messages = chat?.messages
+  if (!Array.isArray(messages)) return null
+  const actions = new Map([...owners].map(owner => [owner, []]))
+  const seen = new Map()
+  let before = messages.length, expected, stamp
+  while (before > 0) {
+    let rows
+    if (isScopedMessages(messages)) {
+      const revision = chat._storageRevision
+      if (!readWindow || !Number.isSafeInteger(revision)) return null
+      const page = await readWindow(chat.id, { revision, stamp, before, limit: 500,
+        fields: ['sessionId', 'timeline.branchId'], messageFields: actionFields })
+      if (!page || page.revision !== revision || (stamp !== undefined && page.stamp !== stamp) ||
+        page.chat.sessionId !== chat.sessionId || page.chat.timeline?.branchId !== chat.timeline?.branchId ||
+        page.messageCount !== messages.length || page.to !== before - 1 || page.from >= before ||
+        page.chat.messages.length !== before - page.from) return null
+      stamp = page.stamp
+      rows = page.chat.messages
+      before = page.from
+    } else {
+      rows = messages
+      before = 0
+    }
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]
+      if (!row || row.stub) return null
+      if (expected) {
+        if (row.role !== 'user' || row.playerActionId !== expected.requestId || row.regenerationDiscarded) {
+          actions.set(expected.owner, null)
+        }
+        expected = undefined
+        if (row.role === 'user') continue
+      }
+      // A detached user marker has no owner; unlike a mismatched pair it cannot be attributed.
+      if (row.playerActionId !== undefined) return null
+      const action = row.playerAction
+      if (!action) continue
+      const { owner, requestId, name, data } = action
+      if (typeof owner !== 'string' || !owner) return null
+      expected = { owner, requestId }
+      if (seen.has(requestId)) {
+        actions.set(seen.get(requestId), null)
+        actions.set(owner, null)
+      }
+      seen.set(requestId, owner)
+      const chain = actions.get(owner)
+      if (!chain) continue
+      if (row.role !== 'assistant' || typeof requestId !== 'string' || !requestId ||
+        row.incomplete || row.regenerationDiscarded || row.mvu?.pending !== false ||
+        !['updated', 'unchanged'].includes(row.mvu?.receipt?.status) || typeof name !== 'string' || !name || data === undefined) {
+        actions.set(owner, null)
+      } else chain.push({ name, requestId, data })
+    }
+  }
+  if (expected) actions.set(expected.owner, null)
+  for (const chain of actions.values()) chain?.reverse()
+  return actions
+}
+
+export async function projectWorldbookEntriesWithGates({ entries, gates, context, onError, lookup = false, readWindow } = {}) {
+  if (!Array.isArray(entries) || !entries.length) return { entries, changed: false }
+  const protectedEntries = entries.filter(isReadGated)
+  let current = protectedEntries.length ? entries.filter(entry => !isReadGated(entry)) : entries
+  if (!gates?.length) return { entries: current, changed: current !== entries }
+  // A read policy uses a bounded header and its own evidence, not historical chat bodies.
+  const { id, sessionId, cardPath, cardName, mode } = context?.chat ?? {}
+  const header = { id, sessionId, cardPath, cardName, mode }
+  let baseChat
+  const baseCard = withoutReadGatedBook(safeClone(context?.card ?? null))
   const baseStatData = safeClone(context?.statData ?? null)
   const gameId = str(context?.gameId)
   const stage = context?.stage === 'settlement' ? 'settlement' : 'foreground'
-
+  const allowed = new Map()
+  // Share only within one projection. Every delivery check must read the current snapshot again.
+  const owners = new Set(protectedEntries.map(entry => entry.rawEntry.extensions.dsh_read_gate))
+  let evidence
   for (const gate of gates) {
     const fn = typeof gate === 'function' ? gate : gate?.fn
     if (typeof fn !== 'function') continue
-    let overrides
+    const responsible = gate.owner && owners.has(gate.owner)
+    const owned = lookup && gameId && responsible ? protectedEntries.filter(entry =>
+      entry.rawEntry.extensions.dsh_read_gate === gate.owner && entry.enabled !== false && !isMvuCodeEntry(entry) && !isMvuUpdateEntry(entry)) : []
     try {
-      const gateContext = {
-        gameId,
-        chat: safeClone(baseChat),
-        card: safeClone(baseCard),
-        stage,
-        statData: safeClone(baseStatData),
-        entries: current.map(readOnlyEntryCopy)
-      }
-      overrides = await fn(gateContext)
+      if (responsible) evidence ??= committedActions(context.chat, owners, readWindow)
+      const overrides = await fn({
+        ...(responsible ? { chat: { ...header }, committedActions: safeClone((await evidence)?.get(gate.owner) ?? null) }
+          : { chat: safeClone(baseChat ??= gateChat(context?.chat)) }),
+        gameId, card: safeClone(baseCard), stage, statData: safeClone(baseStatData),
+        entries: current.map(readOnlyEntryCopy).concat(owned.map(({ ref, sourceUid, title, comment }) =>
+          ({ ref, uid: sourceUid, sourceUid, title, comment, readGated: true })))
+      })
+      if (!isPlainObject(overrides)) continue
+      current = applyWorldbookGateOverrides(current, overrides).entries
+      // Only the exact projected ref can grant access, never a title, uid or enabled patch.
+      const granted = owned.filter(({ ref }) => hasOwn(overrides, ref) && overrides[ref]?.read === true)
+      for (const entry of granted) allowed.set(entry, { ...entry, readGateId: gate.id })
     } catch (error) {
       onError?.(gate, error, gameId)
-      continue
-    }
-    if (!isPlainObject(overrides)) continue
-    const applied = applyWorldbookGateOverrides(current, overrides)
-    if (applied.changed) {
-      current = applied.entries
-      anyChanged = true
     }
   }
-
-  return anyChanged ? { entries: current, changed: true } : { entries, changed: false }
+  return { entries: current, readable: [...allowed.values()], changed: current !== entries }
 }
 
 /**
@@ -161,33 +250,38 @@ export async function annotateWorldbookEntriesWithGates({ entries, gates, contex
   if (!Array.isArray(entries) || !entries.length || !Array.isArray(gates) || !gates.length) {
     return { entries, changed: false }
   }
-  const hasForeground = entries.some(entry => entry && typeof entry === 'object' && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry))
-  const hasSettlement = entries.some(entry => entry && typeof entry === 'object' && isMvuUpdateEntry(entry))
+  // Inspector annotations keep their original indices even though play omits managed entries.
+  const ordinary = entries.filter(entry => !isReadGated(entry))
+  const hasForeground = ordinary.some(entry => entry && typeof entry === 'object' && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry))
+  const hasSettlement = ordinary.some(entry => entry && typeof entry === 'object' && isMvuUpdateEntry(entry))
 
   const foregroundResult = hasForeground
     ? await projectWorldbookEntriesWithGates({
-        entries,
+        entries: ordinary,
         gates,
         context: { ...context, stage: 'foreground' },
         onError
       })
-    : { entries, changed: false }
+    : { entries: ordinary, changed: false }
 
   const settlementResult = hasSettlement
     ? await projectWorldbookEntriesWithGates({
-        entries,
+        entries: ordinary,
         gates,
         context: { ...context, stage: 'settlement' },
         onError
       })
-    : { entries, changed: false }
+    : { entries: ordinary, changed: false }
 
   if (!foregroundResult.changed && !settlementResult.changed) {
     return { entries, changed: false }
   }
 
   let changed = false
-  const annotated = entries.map((entry, index) => {
+  let index = -1
+  const annotated = entries.map(entry => {
+    if (isReadGated(entry)) return entry
+    index++
     if (!entry || typeof entry !== 'object' || isMvuCodeEntry(entry)) return entry
     const projected = isMvuUpdateEntry(entry)
       ? settlementResult.entries[index]

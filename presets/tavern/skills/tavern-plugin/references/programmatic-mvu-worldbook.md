@@ -56,6 +56,30 @@ ctx.tavern.registerWorldbookGate(({ stage, statData, entries }) => {
 - 补丁只影响本次投影。闸门应对自己控制的条目明确返回开或关，避免有时落入静态常驻区。受闸门控制的条目走动态路径，即使原来是常驻纯文本，也不进入冻结的稳定前缀。关闭或改写条目不会回头修改已提交的楼层。单个回调抛错时，宿主记录错误并跳过该次覆盖。
 - 前台文本使用普通条目，后台变量结算规则使用 `[mvu_update]` 条目。`[mvu_code]` 不受闸门覆盖。通道与检索见 [世界书通道与注入落点](https://github.com/flizzywine/dsh-tavern/wiki/世界书通道与注入落点) 和 [世界书查询与召回机制](https://github.com/flizzywine/dsh-tavern/wiki/世界书查询与召回机制)。
 
+### 仅允许按需读取
+
+需要把静态资料留给模型主动查询时，在条目的 `extensions` 中写 `"dsh_read_gate": "example-policy"`，值是注册闸门的插件运行名。使用前确认 `ctx.tavern.capabilities?.worldbookReadGate === 1`；旧宿主不识别这个标记，不能依靠它隔离资料。
+
+```js
+ctx.tavern.registerWorldbookGate(({ entries, statData }) => {
+  const result = {}
+  for (const entry of entries) {
+    if (entry.readGated && entry.sourceUid === 17 && statData?.open === true) {
+      result[entry.ref] = { read: true }
+    }
+  }
+  return result
+})
+```
+
+- 受管行不参与常驻、关键词注入或结算。保持条目本身启用；`read` 不覆盖 `enabled`，也不执行动态模板或程序规则。未标记条目仍按原规则工作。
+- 文件查询时，指定插件在 `foreground` 收到本次可判定的 `readGated` 行标识和标题，不含正文。只认本次精确 `ref`，不按标题或 UID 放行。漏判、异常、卸载均不交付。查询与交付复核可多次调用，请保持纯函数。
+- 许可仅影响当前游玩中的世界书查询与文件读取，不修改源书，不撤回已经交付的内容。剧情条件由玩法判定；这不是针对有独立资源访问权的插件的沙箱。
+
+**需要核对玩家行动时**：受管行的判定插件在游玩前台、结算和按需查询的闸门回调中还会收到 `committedActions`。此时 `chat` 仅含 `id`、`sessionId`、`cardPath`、`cardName` 和 `mode`，当前变量仍取 `statData`。行动按时间顺序排列，每项只含本插件的 `{ name, data, requestId }`。宿主在当前分支同一读版本核对用户输入与回复的请求号、唯一性和结算状态（`updated` 或 `unchanged`），不根据剧情文字推断行动。
+
+`[]` 表示没有已提交行动；缺页、错配、重复或本插件行动尚未成功结算时为 `null`。没有行动的普通待结算回复不清空已有序列。需要行动证明的插件应先检查 `Array.isArray(committedActions)`，再按自己的规则核对行动和变量；无法核实时不返回许可。
+
 ## 程序管理说明 · `[mvu_code]`
 
 在卡的世界书里建一个标题以 `[mvu_code]` 开头的普通条目，记录归程序负责的路径、数据来源和触发时机。下面是一条 `character_book.entries` 数组里的条目。

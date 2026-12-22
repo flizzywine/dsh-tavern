@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createWorldbookFileStore, worldbookFileDigest, worldbookFileLabel } from './worldbook-file-store.js'
 import { worldbookEntryTitle } from './worldbook-entry-title.js'
+import { isReadGated } from './worldbook-gate.js'
 import { classifyWorldbookEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
 import { currentVirtualState, eligibleVirtualSourceEntries, staticWorldbookVersion, virtualEntryVersion, virtualWorldbookText, worldbookRegexOptions } from './worldbook-virtual-state.js'
 import { applyWorldbookRegex } from './tavern-regex-display.js'
@@ -114,6 +115,14 @@ export function createWorldbookLookup(rows, entries) {
 // every operation resolves the calling game's CURRENT generation before granting access.
 export function createWorldbookFiles({ directory, load, resourcesAvailable = () => true, collection, report, warn }) {
   const files = createWorldbookFileStore(directory, { collection, report, warn }), snapshots = new WeakMap()
+  // A generated file is not a grant. Check the same game and exact authorized source
+  // entries after async gate evaluation, cache IO and any native read.
+  function grantVersion(state) {
+    const guarded = state.worldBook?.readable
+    if (!guarded?.length) return null
+    return worldbookFileDigest(JSON.stringify([state.chat.sessionId, state.chat.id, state.chat.timeline?.branchId, state.chat.cardPath,
+      guarded.map(entry => [entryIdentity(state, entry), virtualEntryVersion(entry)])]))
+  }
   async function current(lookup) {
     lookup?.signal?.throwIfAborted()
     const scope = lookup?.scope
@@ -121,10 +130,19 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
     const state = await load(scope)
     if (!state || (state.authorizedSessionId || state.chat?.sessionId) !== scope.session.id) return null
     const visible = eligibleVirtualSourceEntries(state.worldBook, state.chat)
+    const grant = grantVersion(state)
+    if (grant) visible.push(...state.worldBook.readable)
+    const valid = grant && (async () => {
+      const latest = await load(scope)
+      lookup.signal?.throwIfAborted()
+      return latest && (latest.authorizedSessionId || latest.chat.sessionId) === scope.session.id &&
+        latest.chat._storageRevision === state.chat._storageRevision && grantVersion(latest) === grant
+    })
     const snapshots = currentVirtualState(state.chat, visible)
     const regexOptions = worldbookRegexOptions(state.regexScripts, state.chat, state.card?.name)
     const entries = visible.flatMap(entry => {
       const type = classifyWorldbookEntry(entry)
+      if (type.dynamic && isReadGated(entry)) return []
       const content = type.dynamic
         ? virtualWorldbookText(snapshots.entries[entry.ref], regexOptions)
         : applyWorldbookRegex(staticWorldbookContent(entry.content), regexOptions)
@@ -138,7 +156,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       let name = base, n = 2
       while (used.has(entry.category + '/' + name.toLowerCase())) name = base + '--' + n++
       used.add(entry.category + '/' + name.toLowerCase())
-      return { ref: entry.ref, identity: entryIdentity(state, entry), title: worldbookEntryTitle(entry), category: entry.category, version: entry.sourceVersion, rawBody: String(entry.content).trim(), filename: entry.category === '常驻资料' ? path.join(entry.category, name + '.md') : name + '.md', content: '# ' + worldbookEntryTitle(entry) + '\n\n' + String(entry.content) + '\n' }
+      return { ...(isReadGated(entry) && { grant }), ref: entry.ref, identity: entryIdentity(state, entry), title: worldbookEntryTitle(entry), category: entry.category, version: entry.sourceVersion, rawBody: String(entry.content).trim(), filename: entry.category === '常驻资料' ? path.join(entry.category, name + '.md') : name + '.md', content: '# ' + worldbookEntryTitle(entry) + '\n\n' + String(entry.content) + '\n' }
     })
     // Keep dynamic generations separate: a weather/relationship change must not
     // rewrite hundreds of static files or invalidate their already-known paths.
@@ -153,15 +171,29 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       const root = files.directory(key)
       groups.push({ key, root, rows: group.map(row => ({ ...row, path: path.join(root, row.filename) })) })
     }
-    return { key: worldbookFileDigest(JSON.stringify(groups.map(group => group.key))), root: groups[0].root,
-      directories: groups.map(group => group.root), rows: groups.flatMap(group => group.rows), entries }
+    const view = { key: worldbookFileDigest(JSON.stringify(groups.map(group => group.key))), root: groups[0].root,
+      directories: groups.map(group => group.root), rows: groups.flatMap(group => group.rows), entries, valid }
+    if (valid && !await valid()) {
+      view.rows = view.rows.filter(row => !row.grant)
+      view.entries = entries.filter(entry => !isReadGated(entry))
+      view.valid = null
+    }
+    return view
   }
   async function resource(requested, lookup) {
     const view = await current(lookup)
     const row = view?.rows.find(row => row.path === path.resolve(String(requested || '')))
     if (!row) return null
     await files.verify(row.path, row.content)
-    return row
+    return row.grant ? { ...row, valid: view.valid } : row
+  }
+  async function readAuthorized(requested, lookup, read) {
+    const row = await resource(requested, lookup)
+    if (!row) return undefined
+    lookup.signal?.throwIfAborted()
+    const result = await read(row.path)
+    if (row.valid && !await row.valid()) throw Error('Worldbook resource is no longer available in this game')
+    return result
   }
   function page(args) {
     const offset = args.offset ?? 0, limit = args.limit ?? 30
@@ -180,7 +212,11 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       const relative = path.relative(files.root, path.resolve(String(requested || '')))
       return relative === '' || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))
     },
-    async authorizeRead(requested, lookup) { return Boolean(await resource(requested, lookup)) },
+    readAuthorized,
+    async authorizeRead(requested, lookup) {
+      const row = await resource(requested, lookup)
+      return Boolean(row && (!row.valid || await row.valid()))
+    },
     async listFiles(args, lookup) {
       const { offset, limit } = page(args), view = await viewFor(args, lookup)
       return { directory: view.root, directories: view.directories, version: view.key, total: view.rows.length, offset,
@@ -209,7 +245,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       const terms = args.exactPhrase ? [query] : query.trim().split(/\s+/)
       const matches = []
       let skipped = 0
-      for (const row of view.rows) {
+      search: for (const row of view.rows) {
         lookup?.signal?.throwIfAborted()
         const lines = row.content.split('\n')
         let id
@@ -234,17 +270,18 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
           }
           const start = Math.max(0, position - 120), end = Math.min(lines[i].length, start + 800)
           matches.push({ id, title: row.title, line: i + 1, text: lines[i].slice(start, end) })
-          if (matches.length === limit) return matches
+          if (matches.length === limit) break search
         }
       }
-      return matches
+      return view.valid && !await view.valid() ? [] : matches
     },
     async refresh(scope, { signal } = {}) {
       const view = await current({ scope, signal })
-      const snapshot = view ? { directory: view.root, entries: view.rows.map(row => ({ ref: row.identity, title: row.title, category: row.category, hash: worldbookFileDigest(row.content) })) } : { directory: '', entries: [] }
+      // Never persist on-demand titles or retain their bodies for automatic reinjection.
+      const rows = view?.rows.filter(row => !row.grant) || []
+      const snapshot = view ? { directory: view.root, entries: rows.map(row => ({ ref: row.identity, title: row.title, category: row.category, hash: worldbookFileDigest(row.content) })) } : { directory: '', entries: [] }
       snapshot.version = worldbookFileDigest(JSON.stringify(snapshot))
       const changed = snapshots.get(scope)?.snapshot.version !== snapshot.version
-      const rows = view?.rows || []
       const formatLookupEntry = row => {
         if (row.category !== '静态资料' || !row.rawBody) return null
         const safeTitle = String(row.title || '').slice(0, 120).replaceAll('】', '］')
@@ -308,7 +345,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
         files: view.rows.map(row => ({ path: row.path, title: row.title, ref: row.ref, category: row.category, lookupId: lookupId(row) })), clusters: [] } : null
     },
     async readEntry(ref, lookup) { const view = await current(lookup); return view?.rows.find(row => row.ref === ref)?.content },
-    async readResource(requested, lookup) { const row = await resource(requested, lookup); return row ? fs.readFile(row.path, 'utf8') : undefined },
+    readResource(requested, lookup) { return readAuthorized(requested, lookup, file => fs.readFile(file, 'utf8')) },
     dispose(scope) { if (scope) snapshots.delete(scope) }
   }
 }
