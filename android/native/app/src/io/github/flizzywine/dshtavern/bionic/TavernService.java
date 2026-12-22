@@ -505,8 +505,12 @@ public final class TavernService extends Service {
             String sid = ev.optString("sessionId", "");
             String title = ev.optString("title", "");
             int active = Math.max(0, ev.optInt("activeCount", activeTurnsCount));
-            activeTurnsCount = active;
-            applyWakeLock();
+            // Standalone illustration placeholders must not keep the CPU awake indefinitely.
+            int turns = Math.max(0, ev.optInt("turnCount", active));
+            if (activeTurnsCount != turns) {
+                activeTurnsCount = turns;
+                applyWakeLock();
+            }
 
             LiveStatusController live = LiveStatusController.get(this);
             SessionNotifier notifier = SessionNotifier.get(this);
@@ -515,7 +519,7 @@ public final class TavernService extends Service {
             );
 
             live.update(LiveStatusController.fromEvent(ev, active),
-                    !"turn_start".equals(kind));
+                    !"turn_start".equals(kind) && !"progress".equals(kind));
             if ("attention".equals(kind)) {
                 String detail = ev.optString("detail", "");
                 if (!suppressBanner) {

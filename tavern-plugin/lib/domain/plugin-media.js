@@ -164,7 +164,7 @@ export function removedPictures(item, version) {
   return history[Number(version)] ? [picture(history[Number(version)])] : []
 }
 
-export function createPluginMedia({ store, now = Date.now, id = randomUUID, dataRoot, maxItems = DEFAULT_MAX_ITEMS }) {
+export function createPluginMedia({ store, onMediaChange, onChatRemoved, now = Date.now, id = randomUUID, dataRoot, maxItems = DEFAULT_MAX_ITEMS }) {
   const itemLimit = maxItems === Infinity || (Number.isSafeInteger(maxItems) && maxItems > 0) ? maxItems : DEFAULT_MAX_ITEMS
   const pathFor = chatId => 'plugin-media/' + hash(chatId) + '.json'
   const empty = () => ({ version: 1, items: [], issued: {} })
@@ -267,9 +267,15 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
     if (issuedKnown.size >= 5000) issuedKnown.clear()
     issuedKnown.add(known)
   }
+  function notify(chatId, id, record) {
+    // Only committed transitions reach observers. A notification failure cannot undo a write.
+    try {
+      onMediaChange?.({ chatId, sessionId: pluginMediaSession(id), id, kind: record?.kind, status: record?.status })
+    } catch {}
+  }
   async function attach({ chatId, sessionId, owner, turn, key, currentKey, item }) {
     const fields = itemFields(item)
-    return update(chatId, (value, count = value.items.length) => {
+    const result = await update(chatId, (value, count = value.items.length) => {
       if (key !== currentKey && !(value.issued[turn] || []).includes(key)) throw Object.assign(new Error('textVersion 不属于这一轮正文'), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
       if (count >= itemLimit) throw invalid('这一局的插件媒体已达上限（' + itemLimit + ' 项）')
       const at = now()
@@ -277,9 +283,11 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
       value.items.push(record)
       return record
     }, { skipItems: true, issueTurn: turn, countItems: Number.isFinite(itemLimit) })
+    notify(chatId, result.id, result)
+    return result
   }
   async function patch({ chatId, owner, itemId, changes }) {
-    return update(chatId, value => {
+    const result = await update(chatId, value => {
       const index = value.items.findIndex(item => item.id === itemId && item.owner === owner)
       if (index < 0) throw Object.assign(new Error('媒体项不存在或不属于本插件'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
       const blocked = ['id', 'owner', 'turn', 'textVersion', 'key'].find(key => Object.hasOwn(changes || {}, key))
@@ -293,18 +301,22 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
       value.items[index] = next
       return next
     }, { itemId })
+    notify(chatId, itemId, result)
+    return result
   }
   async function remove({ chatId, owner, itemId }) {
-    return update(chatId, value => {
+    const result = await update(chatId, value => {
       const before = value.items.length
       value.items = value.items.filter(item => !(item.id === itemId && item.owner === owner))
       return value.items.length !== before
     }, { itemId })
+    if (result) notify(chatId, itemId)
+    return result
   }
   /** The player removes one picture of an item: an earlier version, or the current one (the latest
    * earlier version takes its place; with none left the item goes). Returns the item, or null when removed. */
   async function removeVersion({ chatId, itemId, version }) {
-    return update(chatId, value => {
+    const result = await update(chatId, value => {
       const index = value.items.findIndex(item => item.id === itemId)
       if (index < 0) throw Object.assign(new Error('媒体项不存在'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
       const item = value.items[index], history = [...(item.history || [])]
@@ -320,6 +332,8 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
       }
       return value.items[index]
     }, { itemId })
+    if (!result) notify(chatId, itemId)
+    return result
   }
   async function list({ chatId, owner, turn }) {
     if (sql) return sql.list(chatId, { owner, turn })
@@ -417,6 +431,7 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
     writeSeq.delete(chatId)
     if (sql) await sql.remove(chatId)
     else await store.remove(pathFor(chatId))
+    try { onChatRemoved?.(chatId) } catch {}
     for (const known of issuedKnown) if (known.startsWith(chatId + '\u0000')) issuedKnown.delete(known)
   }
   function publishStreaming({ sessionId, owner, turn, item, itemId }) {

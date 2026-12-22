@@ -12,6 +12,8 @@ import {
   isAndroidNativeEventsEnabled,
   registerAndroidNativeEventBridge,
 } from '../tavern-plugin/lib/android-native-events.js'
+import { createPluginMedia } from '../tavern-plugin/lib/domain/plugin-media.js'
+import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { buildWebMobile } from '../bin/build-web-mobile.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -345,6 +347,10 @@ public final class ExperienceLogicDriver {
         check(cap2.supported && cap2.ready && "hyperos".equals(cap2.backend), "HyperOS 焦点通知就绪");
         LiveStatusController.Capability cap3 = LiveStatusController.evaluateCapability(true, true, 2, true, true);
         check(cap3.supported && !cap3.ready && cap3.channelBlocked, "渠道关闭时 ready=false");
+        check("1 条回复 · 2 张插图".equals(LiveStatusController.resultSummary(3, 2, 0, 0)), "正文配图分开汇总");
+        check("思考中".equals(LiveStatusController.phaseLabel("think")), "思考阶段");
+        check("绘图中".equals(LiveStatusController.phaseLabel("image")), "绘图阶段");
+        check("写作中".equals(LiveStatusController.phaseLabel("unknown")), "未知阶段回退");
         check("写作中".equals(LiveStatusController.runningChip(1)), "单会话恢复写作中");
         check("2个生成中".equals(LiveStatusController.runningChip(2)), "胶囊直接展示并发数");
         check("99+生成中".equals(LiveStatusController.runningChip(100)), "大量会话保持六字以内");
@@ -522,6 +528,88 @@ test('灵动岛并发快照按事件顺序聚合，等待优先，结束后只�
   assert.equal(events[5].lastFailureId, 'A')
   assert.deepEqual([events[5].done, events[5].failed], [1, 1])
   assert.deepEqual([events[7].done, events[7].failed, events[7].aborted], [0, 0, 1])
+})
+
+function liveEvents() {
+  const handlers = {}
+  const events = []
+  const bridge = registerAndroidNativeEventBridge({
+    enabled: true,
+    ctx: { on: (key, fn) => { handlers[key] = fn } },
+    writeLine: line => events.push(JSON.parse(line.slice('DSH_NATIVE_EVENT '.length))),
+  })
+  const session = { id: 'story' }
+  const send = (type, data = {}) => handlers['session/event'](session, { type, data })
+  const stream = frame => handlers['agent/assistant-stream']({ agent: { session }, frame })
+  return { events, bridge, send, stream }
+}
+
+test('灵动岛只传阶段与字数，合并高频文本，重试清零且等待不被覆盖', async () => {
+  const { send, stream, events } = liveEvents()
+  send('turn/start')
+  const chunk = (type, text, attemptId = 'one') => stream({ type: 'chunk', attemptId, chunk: { type, text } })
+  stream({ type: 'start', attemptId: 'one' })
+  chunk('reasoning-delta', '隐私思考')
+  chunk('tool-call-delta', '工具参数')
+  send('tool/call', { callId: 1, name: 'query_lorebook' })
+  send('tool/call', { callId: 2, name: 'read_lorebook' })
+  send('approval/asked')
+  send('compaction/start')
+  send('compaction/end')
+  send('approval/decided')
+  send('tool/result', { message: { toolCallId: 1 } })
+  send('tool/result', { message: { toolCallId: 2 } })
+  send('llm/retry', { retry: 2, delayMs: 5000 })
+  stream({ type: 'start', attemptId: 'two' })
+  chunk('text-delta', '过期的正文')
+  for (let i = 0; i < 100; i++) chunk('text-delta', ' 猫🐈\n', 'two')
+  send('turn/end')
+  await new Promise(resolve => setImmediate(resolve))
+  const rows = events.flatMap(e => e.activeSessions)
+  assert.ok(rows.some(s => s.phase === 'think'))
+  assert.ok(rows.some(s => s.phase === 'tool'))
+  assert.ok(rows.some(s => s.phase === 'lorebook'))
+  assert.ok(rows.some(s => s.phase === 'compact' && s.waiting))
+  assert.ok(rows.some(s => s.phase === 'retry' && s.retry === 2 && s.retryAt > s.startedAt))
+  assert.ok(events.length < 20)
+  assert.equal(events.at(-1).characters, 200)
+  assert.doesNotMatch(JSON.stringify(events), /隐私思考|工具参数|过期的正文|猫/)
+})
+
+test('持久化插图与正文共享会话，正文结束后继续跟踪出图，删除和失败清理状态', async t => {
+  const { send, events, bridge } = liveEvents()
+  const dataRoot = mkdtempSync(path.join(os.tmpdir(), 'android-live-media-'))
+  t.after(() => rmSync(dataRoot, { recursive: true, force: true }))
+  const media = createPluginMedia({
+    dataRoot, store: createProfileDataStore({ dataRoot }),
+    onMediaChange: bridge.mediaChanged, onChatRemoved: bridge.chatRemoved,
+  })
+  const input = { chatId: 'chat', sessionId: 'story', owner: 'art', turn: 1, key: 'v', currentKey: 'v',
+    item: { kind: 'dsh-tavern-image/image', status: 'pending' } }
+  send('turn/start')
+  const a = await media.attach(input)
+  const b = await media.attach(input)
+  const change = (itemId, changes) => media.patch({ chatId: 'chat', owner: 'art', itemId, changes })
+  await change(a.id, { progress: 0.3 })
+  send('turn/end')
+  await change(a.id, { status: 'ready' })
+  await change(b.id, { status: 'failed' })
+  assert.equal(bridge.activeCount(), 0)
+  const c = await media.attach(input)
+  await media.remove({ chatId: 'chat', owner: 'art', itemId: c.id })
+  assert.equal(bridge.activeCount(), 0)
+  await media.attach(input)
+  await media.removeChat('chat')
+  assert.equal(bridge.activeCount(), 0)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(events.every(e => e.activeCount <= 1))
+  const ended = events.find(e => e.kind === 'turn_done')
+  assert.equal(ended.turnCount, 0)
+  assert.equal(ended.activeSessions[0].phase, 'image')
+  assert.equal(ended.activeSessions[0].images, 2)
+  assert.equal(events.find(e => e.kind === 'image_done').activeSessions[0].pictures, 1)
+  assert.equal(events.find(e => e.kind === 'image_failed').failed, 1)
+  assert.equal(events.find(e => e.kind === 'image_failed').picturesDone, 1)
 })
 
 test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', async () => {

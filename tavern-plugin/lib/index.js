@@ -2127,7 +2127,12 @@ export async function apply(ctx, config) {
   })
   ctx.effect(() => () => assetGeneration.dispose(), 'dsh-tavern: dispose asset generation')
   // Public extension service for third-party DSH plugins (docs/plugin-api.md).
-  const pluginMedia = createPluginMedia({ store: profileData, dataRoot })
+  let nativeEvents
+  const pluginMedia = createPluginMedia({
+    store: profileData, dataRoot,
+    onMediaChange: change => nativeEvents?.mediaChanged?.(change),
+    onChatRemoved: id => nativeEvents?.chatRemoved?.(id),
+  })
   const pluginData = createPluginData({ store: profileData })
   const pluginTurns = createPluginTurnReader({
     sessionState: sessionStateForSession,
@@ -3676,7 +3681,7 @@ export async function apply(ctx, config) {
     userMessageForTurn,
     chatBackedPlay: true,
   })
-  registerAndroidNativeEventBridge({
+  nativeEvents = registerAndroidNativeEventBridge({
     ctx,
     backgroundAgentRunner,
     isSurfaceEditTurn,
