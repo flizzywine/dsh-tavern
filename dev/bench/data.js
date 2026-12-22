@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797945673812,
+  "lastUpdate": 1797947483091,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -2160,6 +2160,60 @@ window.BENCHMARK_DATA = {
             "value": 71.44,
             "unit": "MB",
             "extra": "min=62.84, max=73.7, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "7222d2fc847bbd7e7891634400736b3a27ab2b0f",
+          "message": "故事切换时内置湖景打底，避免封面加载较慢时只显示文字",
+          "timestamp": "2026-12-22T21:43:31+08:00",
+          "tree_id": "848a6f7bede9ed9ace2cea39b2aa21e059eaec76",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/7222d2fc847bbd7e7891634400736b3a27ab2b0f"
+        },
+        "date": 1797947481750,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 516,
+            "unit": "ms",
+            "extra": "min=508, max=520, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2378,
+            "unit": "ms",
+            "extra": "min=2373, max=2397, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 448,
+            "unit": "ms",
+            "extra": "min=442, max=462, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 71.93,
+            "unit": "MB",
+            "extra": "min=70.4, max=73.91, runs=3"
           }
         ]
       }
