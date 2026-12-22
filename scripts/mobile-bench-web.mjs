@@ -158,6 +158,7 @@ async function visible(locator, timeout = 1000) {
 export async function openBenchmarkCardPicker(page) {
   const notice = page.getByRole('dialog', { name: /^(预览版说明|Preview Notice)$/ });
   const proceed = notice.getByRole('button', { name: /^(继续|Continue)$/ });
+  const dialog = page.getByRole('dialog', { name: /^(选择人物卡开始游玩|Select a Character Card to start playing)$/i });
   const collapsedDrawer = '[data-sidebar-drawer][data-sidebar-collapsed]';
   const openDrawer = page.locator('[data-sidebar-drawer]:not([data-sidebar-collapsed])');
   const pick = page.getByRole('button', { name: /选择人物卡.*新开游玩|Select a Character Card.*New Play/ })
@@ -168,6 +169,7 @@ export async function openBenchmarkCardPicker(page) {
 
   const deadline = Date.now() + 30000;
   let openedSidebar = false;
+  let requestedPicker = false;
   let lastClickError;
   while (Date.now() < deadline) {
     // The Host loads its acknowledgement asynchronously. Recheck between
@@ -177,13 +179,18 @@ export async function openBenchmarkCardPicker(page) {
       await notice.waitFor({ state: 'hidden' });
       continue;
     }
-    const pickReady = await pick.isVisible();
-    const shouldOpen = !pickReady && !openedSidebar && !await openDrawer.isVisible() && await opener.isVisible();
+    // The picker can already be open, or appear during a click attempt and
+    // intercept it. Once the button was clicked, wait for the picker to render.
+    if (await dialog.isVisible()) return dialog;
+    const pickReady = !requestedPicker && await pick.isVisible();
+    const shouldOpen = !requestedPicker && !pickReady && !openedSidebar &&
+      !await openDrawer.isVisible() && await opener.isVisible();
     if (pickReady || shouldOpen) {
       try {
         await (pickReady ? pick : opener).click({ timeout: Math.min(1000, Math.max(1, deadline - Date.now())) });
-        if (pickReady) return;
-        openedSidebar = true;
+        if (pickReady) requestedPicker = true;
+        else openedSidebar = true;
+        lastClickError = undefined;
       } catch (error) {
         if (!(error instanceof errors.TimeoutError)) throw error;
         lastClickError = error;
@@ -192,7 +199,9 @@ export async function openBenchmarkCardPicker(page) {
       await sleep(100);
     }
   }
-  throw new Error('无法打开人物卡选择框：预热阶段无法操作侧栏或开局按钮', { cause: lastClickError });
+  throw new Error(requestedPicker
+    ? '点击新开游玩后，人物卡选择框未显示'
+    : '无法打开人物卡选择框：无法操作侧栏或开局按钮', { cause: lastClickError });
 }
 
 // 真实酒馆在干净 profile 下先落在开始页（hero）：首次有预览说明弹层，
@@ -205,8 +214,7 @@ async function enterChat(page, options = {}) {
   // 第 2、3 次采样在更长的聊天上运行，中位数随历史漂移。
   if (!options.fresh && await visible(input, 1500)) return;
 
-  await openBenchmarkCardPicker(page);
-  const dialog = page.locator('.dsh-tavern-card-picker');
+  const dialog = await openBenchmarkCardPicker(page);
   // 当前人物卡列表是 .dsh-tavern-card-grid-open（aria-label = 卡名）；
   // 兼容旧版/工作台任务用的 .dsh-tavern-card-pick。
   const cards = CONFIG.cardName
@@ -427,10 +435,12 @@ async function main() {
   });
 
   try {
-    console.log(`[warmup] running 1 warmup iteration at ${CONFIG.cpuRate}x CPU throttling...`);
     const urls = { candidate: CONFIG.url };
     if (CONFIG.baselineUrl) urls.baseline = CONFIG.baselineUrl;
-    for (const url of Object.values(urls)) await runSingleIteration(browser, stats, url);
+    for (const [variant, url] of Object.entries(urls)) {
+      console.log(`[warmup] ${variant}: running 1 warmup iteration at ${CONFIG.cpuRate}x CPU throttling...`);
+      await runSingleIteration(browser, stats, url);
+    }
 
     const samples = [];
     const measure = async () => {
