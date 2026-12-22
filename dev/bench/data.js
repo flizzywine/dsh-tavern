@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797954494399,
+  "lastUpdate": 1797956053014,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -2430,6 +2430,60 @@ window.BENCHMARK_DATA = {
             "value": 69.77,
             "unit": "MB",
             "extra": "min=69, max=72.06, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "committer": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "distinct": true,
+          "id": "27a40d98c50348f557a00d5e675370b1c61462ad",
+          "message": "fix(mvu): keep array index dependencies together on retry",
+          "timestamp": "2026-12-23T00:08:03+08:00",
+          "tree_id": "98878d7cdc5723ca54cad80a7c39ac0663ae8bf7",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/27a40d98c50348f557a00d5e675370b1c61462ad"
+        },
+        "date": 1797956051713,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 360,
+            "unit": "ms",
+            "extra": "min=356, max=368, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1614,
+            "unit": "ms",
+            "extra": "min=1485, max=1685, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 350,
+            "unit": "ms",
+            "extra": "min=322, max=368, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.59,
+            "unit": "MB",
+            "extra": "min=70.52, max=73.46, runs=3"
           }
         ]
       }
