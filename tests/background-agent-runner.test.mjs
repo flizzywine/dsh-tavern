@@ -118,13 +118,16 @@ test('settlement: with the lookup budget spent the variable submission still goe
   } finally { await runner.dispose() }
 })
 
-test('后台 Agent 过滤宿主注入的 PTC <system-reminder>，保留酒馆任务消息且 cordis.patch.yml 禁用 CUA/PTC', async () => {
+test('后台 Agent 白名单防御 DSH 宿主注入（PTC/CUA/未来未知插件的 system section 与 messages）', async () => {
   const { readFileSync } = await import('node:fs')
   const patchText = readFileSync(new URL('../tavern-plugin/cordis.patch.yml', import.meta.url), 'utf8')
   assert.match(patchText, /- id: ui-cua\s+disabled: true/)
   assert.match(patchText, /- id: cua-runtime\s+disabled: true/)
 
   const preStepHooks = []
+  let assembleHook
+  let llmStreamHook
+  let forwardedRequest
   const session = { id: 'bg-ptc-filter', events: [], append(type, data) { this.events.push({ type, data }) } }
   let work
   const runner = createBackgroundAgentRunner({ id: () => session.id, agents: {
@@ -132,7 +135,12 @@ test('后台 Agent 过滤宿主注入的 PTC <system-reminder>，保留酒馆任
     async create(options) {
       await options.setup({
         systemPrompt: { section() {}, suppressRuntimeContext() {} },
-        on(event, handler, opts) { if (event === 'agent/pre-step') { if (opts?.prepend) preStepHooks.unshift(handler); else preStepHooks.push(handler) } },
+        llm: { stream(req) { forwardedRequest = req; return (async function * () {})() } },
+        on(event, handler, opts) {
+          if (event === 'agent/pre-step') { if (opts?.prepend) preStepHooks.unshift(handler); else preStepHooks.push(handler) }
+          if (event === 'system-prompt/assemble') assembleHook = handler
+          if (event === 'llm/stream') llmStreamHook = handler
+        },
         tools: { restrict() {}, register() { return () => {} } }
       })
       return { agent: { session, followup() { work = Promise.resolve().then(() => {
@@ -144,17 +152,53 @@ test('后台 Agent 过滤宿主注入的 PTC <system-reminder>，保留酒馆任
     await runner.run({ task: 'plugin', sessionId: 'parent', selection: { provider: 'fixture', model: 'fixture' },
       ownPrefix: true, system: '系统提示', taskText: '执行后台任务' })
     assert.ok(preStepHooks.length > 0)
+    assert.equal(typeof assembleHook, 'function')
+    assert.equal(typeof llmStreamHook, 'function')
+
+    // 1. system-prompt/assemble 白名单：拦掉 PTC/CUA/未来未知宿主段，保留 deployment:persona 与 tavern:*
+    const assembled = await assembleHook({}, {}, async () => ({
+      sections: [
+        { name: 'deployment:persona', text: '后台系统提示' },
+        { name: 'tavern:system-append', text: '酒馆附加指令' },
+        { name: 'tools:ptc-only', text: 'run_code is the only tool you can call directly' },
+        { name: 'tools:sdk', text: 'declare function cua_run_code()' },
+        { name: 'future-dsh-feature:guide', text: 'Some future DSH feature prompt' },
+        { name: 'tool:cua_run_code', text: 'CUA tool prompt' }
+      ],
+      tools: [{ name: 'cua_run_code' }]
+    }))
+    assert.deepEqual(assembled.sections.map(s => s.name), ['deployment:persona', 'tavern:system-append'])
+    assert.deepEqual(assembled.tools, [])
+
+    // 2. agent/pre-step 白名单：拦掉 PTC reminder、未知宿主 user/developer 注入，保留酒馆任务与玩家消息
     const ptcReminder = {
       role: 'user',
       content: [{ type: 'text', text: '<system-reminder>\nThis session has a fresh persistent PTC environment for `cua_run_code`.\n</system-reminder>' }]
+    }
+    const unknownHostInjection = {
+      role: 'user',
+      source: { kind: 'plugin:@deepseek-ai/dsh-future-feature' },
+      content: [{ type: 'text', text: 'New host mode instructions without system-reminder tag' }]
+    }
+    const devInjection = {
+      role: 'developer',
+      content: [{ type: 'text', text: 'Host developer notice' }]
     }
     const tavernTask = {
       role: 'user',
       source: { kind: 'plugin:dsh-tavern', task: 'plugin' },
       content: [{ type: 'text', text: '执行后台任务' }]
     }
-    const filtered = await preStepHooks[0]({}, async () => ({ kind: 'enter', messages: [ptcReminder, tavernTask] }))
+    const filtered = await preStepHooks[0]({}, async () => ({
+      kind: 'enter',
+      messages: [ptcReminder, unknownHostInjection, devInjection, tavernTask]
+    }))
     assert.deepEqual(filtered.messages, [tavernTask])
+
+    // 3. llm/stream 模型边界兜底：旧常驻后台会话里已残留的 PTC reminder 同样会被剥离
+    forwardedRequest = null
+    await llmStreamHook({ sessionId: session.id, messages: [ptcReminder, unknownHostInjection, tavernTask] }, () => {})
+    assert.deepEqual(forwardedRequest?.messages, [tavernTask])
   } finally { await runner.dispose() }
 })
 

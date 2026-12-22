@@ -21,9 +21,46 @@ import { isPresetTurnBoundaryInput, runtimePresetPhaseMessages } from './domain/
 import { ensureSessionStablePrefix, readSessionStablePrefix, sessionStablePrefixSections, withCurrentWorldbook } from './domain/session-stable-prefix.js'
 import { promptSection } from './domain/prompt-section.js'
 import { markRequestHandled, requestHandledBy } from './domain/request-lineage.js'
+import { isCompactionCheckpointMessage } from './domain/compaction-checkpoint.js'
+import { sourceProducerName } from './domain/message-source.js'
 import reminders from './domain/system-reminders.cjs'
 
 const CANDIDATE_REQUEST_PROJECTED = 'tavern-candidate-request-projection'
+const BACKGROUND_CONTEXT_POLICY = 'tavern-background-context-policy'
+const BACKGROUND_TAVERN_PRODUCERS = new Set([
+  'dsh-tavern', 'dsh-tavern-regen', 'dsh-tavern-replay', 'dsh-tavern-pure-writer', 'dsh-tavern-white-glove'
+])
+
+function isTavernBackgroundSource(source) {
+  const producer = sourceProducerName(source)
+  return BACKGROUND_TAVERN_PRODUCERS.has(producer) || producer.startsWith('dsh-tavern-')
+}
+
+function isAllowedBackgroundSection(section, allowedToolNames) {
+  const name = str(section?.name)
+  if (!name) return false
+  if (name === 'deployment:persona' || /^tavern(?:-plugin)?:/.test(name)) return true
+  if (name.startsWith('tool:')) return Boolean(allowedToolNames && allowedToolNames.has(name.slice(5)))
+  return false
+}
+
+function isAllowedBackgroundMessage(message, input) {
+  if (!message || typeof message !== 'object') return false
+  const role = message.role
+  const source = message.source
+  if (role === 'tool') return true
+  if (role === 'assistant') return !source || source.kind === 'model' || isTavernBackgroundSource(source)
+  if (role === 'system') return true
+  if (role !== 'user') return false
+  if (isTavernBackgroundSource(source)) return true
+  if (isCompactionCheckpointMessage(message)) return true
+  if (reminders.tavernIsSkillReminder(source)) {
+    const omitCatalog = allowsBackgroundSkillLoader(input) ? reminders.tavernIsEmptySkillCatalog : reminders.tavernIsSkillCatalog
+    return !omitCatalog(message)
+  }
+  if (['user', 'human'].includes(source?.kind) && !reminders.tavernIsHostSystemReminder(message)) return true
+  return false
+}
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -347,19 +384,15 @@ export function createBackgroundAgentTask(options) {
         directionCalls.set(chunk.index, call)
         state.input.onToolCallDelta({ ...call })
       })
-      // The native Skill plugin and host runtime/PTC plugins propose reminder updates as messages.
-      // Filter unneeded skill catalogs and host-injected <system-reminder> notices (such as PTC
-      // environment resets) before DSH adds them to the session as well as to the next request.
+      // Allowlist background messages at pre-step: block unneeded skill catalogs and any
+      // host-injected user/developer reminders (PTC, CUA, runtime-context, future DSH updates)
+      // before DSH records them onto the background session surface.
       childCtx.on('agent/pre-step', async function (_payload, next) {
         const decision = await next()
         if (decision.kind !== 'enter') return decision
-        const omitCatalog = allowsBackgroundSkillLoader(state.input) ? reminders.tavernIsEmptySkillCatalog : reminders.tavernIsSkillCatalog
-        const omitHostReminder = message => message?.role === 'user'
-          && !str(message?.source?.kind).startsWith('plugin:dsh-tavern')
-          && reminders.tavernIsHostSystemReminder(message)
-        const shouldOmit = message => omitCatalog(message) || omitHostReminder(message)
-        if (!decision.messages.some(shouldOmit)) return decision
-        return { ...decision, messages: decision.messages.filter(message => !shouldOmit(message)) }
+        const allowed = decision.messages.filter(message => isAllowedBackgroundMessage(message, state.input))
+        if (allowed.length === decision.messages.length) return decision
+        return { ...decision, messages: allowed }
       }, { prepend: true })
       // A background agent can serve several tasks. Reuse a resolved snapshot
       // only during this particular task's tool loop; never retain chat rows.
@@ -461,7 +494,10 @@ export function createBackgroundAgentTask(options) {
       childCtx.on('system-prompt/assemble', async function (_assembly, context, next) {
         return hostTools.assemble(await next(), context, async (assembly, tools) => {
           if (tools) assembly.tools = tools
-          if (director && !usesSharedBackgroundContext(state.input)) return markTavernSectionsLiteral(assembly)
+          if (director && !usesSharedBackgroundContext(state.input)) {
+            assembly.sections = (assembly.sections || []).filter(section => isAllowedBackgroundSection(section, null))
+            return markTavernSectionsLiteral(assembly)
+          }
           const input = state.input
           const names = new Set(state.taskToolNames)
           if (!director && input.webSearchEnabled === true && (!ownsPrefix(input) || input.task === 'plugin' && input.inheritWebSearch === true)) {
@@ -478,7 +514,7 @@ export function createBackgroundAgentTask(options) {
             }
             if (state.readCapability?.tool) names.add(state.readCapability.tool.name)
           }
-          assembly.sections = (assembly.sections || []).filter(section => section && (!section.name?.startsWith('tool:') || names.has(section.name.slice(5))))
+          assembly.sections = (assembly.sections || []).filter(section => isAllowedBackgroundSection(section, names))
           assembly.tools = (assembly.tools || []).filter(tool => names.has(tool?.name))
           if (!ownsPrefix(input)) prependSystemInstruction(assembly, options.systemAppend?.(input?.sessionId))
           return markTavernSectionsLiteral(assembly)
@@ -508,9 +544,18 @@ export function createBackgroundAgentTask(options) {
         }).filter(function (dispose) { return typeof dispose === 'function' })
       }
       state.refreshConfiguredTools()
-      // agent/request only carries model config; tools exist at the LLM boundary.
-      if (director) childCtx.on('llm/stream', function (request, next) {
-        if (request.sessionId === state.session?.id) assertDirectorToolSurface(state.input, request.tools, state.directorTools)
+      // Enforce message allowlist at the LLM boundary as well so resumed resident background
+      // sessions drop any legacy host-injected reminders (e.g., PTC notices from earlier runs).
+      childCtx.on('llm/stream', function (request, next) {
+        if (request?.sessionId === state.session?.id) {
+          if (director) assertDirectorToolSurface(state.input, request.tools, state.directorTools)
+          if (request.purpose === undefined && Array.isArray(request.messages) && !requestHandledBy(request, BACKGROUND_CONTEXT_POLICY)) {
+            const allowed = request.messages.filter(message => isAllowedBackgroundMessage(message, state.input))
+            if (allowed.length !== request.messages.length) {
+              return childCtx.llm.stream(markRequestHandled({ ...request, messages: allowed }, BACKGROUND_CONTEXT_POLICY))
+            }
+          }
+        }
         return next()
       }, { global: true })
       childCtx.on('agent/request', async function (_payload, next) {
