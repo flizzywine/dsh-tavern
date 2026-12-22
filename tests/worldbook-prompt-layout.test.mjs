@@ -386,10 +386,10 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   await page.getByRole('button', { name: '去原书编辑' }).click()
   await page.locator('.dsh-wbd-entry[data-open]').filter({ has: page.locator('button[title="北境地理"]') }).waitFor()
 
-  // 4b) 条目排序：默认书中顺序；「按注入顺序」把常驻组排成实际拼进提示词的先后（同位置内 order 小的在前，角色前在角色后之前），选择记在本机
+  // 4b) 条目排序：默认世界书内条目顺序；「按注入顺序」把常驻组排成实际拼进提示词的先后（同位置内 order 小的在前，角色前在角色后之前），选择记在本机
   const constantNames = () => page.locator('[aria-label="常驻"] .dsh-wbd-entry-name').allInnerTexts()
   assert.deepEqual(await constantNames(), ['世界观总纲', '北境地理', '势力关系', '战斗规则'])
-  await page.getByRole('button', { name: '排序：书中顺序' }).click()
+  await page.getByRole('button', { name: '排序：世界书内条目顺序' }).click()
   await page.getByRole('menuitemradio', { name: '按注入顺序' }).click()
   await page.getByRole('button', { name: '排序：注入顺序' }).waitFor()
   assert.deepEqual(await constantNames(), ['北境地理', '世界观总纲', '势力关系', '战斗规则'])

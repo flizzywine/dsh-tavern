@@ -606,7 +606,7 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     check:'M3.5 8.5l3 3 6-7',chevDown:'M5 6.5 8 9.5l3-3',chevRight:'M6 4l4 4-4 4',filter:'M2.5 4h11M4.5 8h7M6.5 12h3',close:'M4 4l8 8M12 4l-8 8',
     more:'M3.5 8h.01M8 8h.01M12.5 8h.01',select:'M2.5 4.6l1.3 1.3 2.2-2.4M2.5 10.6l1.3 1.3 2.2-2.4M8.5 5h5M8.5 11h5',search:'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3 13.5 13.5',stop:'M5 5h6v6H5z',
     // the library sort icon; the image framer's zoom out.
-    sort:'M4.5 2.5v11M2.5 11.5l2 2 2-2M8.5 4h5M8.5 8h3.5M8.5 12h2',minus:'M3 8h10',
+    sort:'M4.5 2.5v11M2.5 11.5l2 2 2-2M8.5 4h5M8.5 8h3.5M8.5 12h2',sortReverse:'M4.5 13.5v-11M2.5 4.5l2-2 2 2M8.5 4h2M8.5 8h3.5M8.5 12h5',minus:'M3 8h10',
     // 世界书库「常驻排布」: three stacked layers, the always-on entries piled in request order.
     layers:'M8 2.5 13.5 5.25 8 8 2.5 5.25zM2.5 8 8 10.75 13.5 8M2.5 10.75 8 13.5 13.5 10.75',
     // ↩ — a 差分 this outfit does not need falls back to its default picture.
@@ -912,12 +912,24 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     return h('ul',{className:'ap-pack-list','aria-label':label},ids.map(render));
   }
   // `sorts` [[value, text]…], the first one the default (the 世界书库 passes its own two).
-  function SortMenu({sort,onSort,sorts=PACK_SORTS}) {
+  // `onReverse` (optional) gives the sort a direction, as 人物卡库: the current order shows 正序 / 倒序 and picking it
+  // again turns it round (the menu stays open); the icon turns with it.
+  function SortMenu({sort,onSort,sorts=PACK_SORTS,reversed=false,onReverse}) {
     const current=sorts.find(([k])=>k===sort)?.[1]||sorts[0][1];
-    return h(Popover,{label:(globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"),className:'ap-sort-anchor',trigger:({toggle,open})=>h(IconButton,{icon:'sort',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: current }) : ('排序：'+current)),'aria-expanded':open,'data-on':sort!==sorts[0][0]||undefined,onClick:toggle}),
-      content:close=>sorts.map(([value,text])=>h('button',{key:value,type:'button',role:'menuitemradio','aria-checked':sort===value,className:'ap-menu-item',onClick:()=>{close();if(sort!==value)onSort(value);}},h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.4ddcaa93", { p0: text }) : ('按'+text))),sort===value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
-  }
-  // The kind filter and the sort icon, placed on the search row (no line of their own).
+    const direction=onReverse?(reversed?(globalThis.__dshTavernT?.("cardOrganization.sortReverse") ?? "倒序"):(globalThis.__dshTavernT?.("cardOrganization.sortForward") ?? "正序")):'';
+    const withDirection=text=>direction?text+'，'+direction:text;
+    return h(Popover,{label:(globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"),className:'ap-sort-anchor',trigger:({toggle,open})=>h(IconButton,{icon:onReverse&&reversed?'sortReverse':'sort',label:withDirection(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: current }) : ('排序：'+current)),'aria-expanded':open,'data-on':sort!==sorts[0][0]||(onReverse&&reversed)||undefined,onClick:toggle}),
+      // With onReverse the direction is its own row on top (正序 | 倒序); picking the current key again still turns it round. Both keep the menu open.
+      content:close=>h(React.Fragment,null,
+        onReverse?h(Segmented,{className:'ap-sort-way',label:(globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"),value:reversed?'reverse':'forward',onChange:way=>onReverse(way==='reverse'),
+          options:[['forward',h(React.Fragment,null,h(Glyph,{name:'sort'}),(globalThis.__dshTavernT?.("cardOrganization.sortForward") ?? "正序"))],['reverse',h(React.Fragment,null,h(Glyph,{name:'sortReverse'}),(globalThis.__dshTavernT?.("cardOrganization.sortReverse") ?? "倒序"))]]}):null,
+        onReverse?h('div',{className:'ap-menu-sep',role:'separator'}):null,
+        sorts.map(([value,text])=>{
+          const on=sort===value,name=(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.4ddcaa93", { p0: text }) : ('按'+text));
+          return h('button',{key:value,type:'button',role:'menuitemradio','aria-checked':on,'aria-label':on?withDirection(name):undefined,className:'ap-menu-item',onClick:()=>{if(on&&onReverse){onReverse(!reversed);return;}close();if(!on)onSort(value);}},h('span',null,name),
+            on&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'})));
+        }))});
+  }  // The kind filter and the sort icon, placed on the search row (no line of their own).
   function KindSortTools({packs,kind,setKind,sort,onSort}) {
     return h(React.Fragment,null,h(PackKindFilter,{packs,kind,setKind}),h(SortMenu,{sort,onSort}));
   }

@@ -119,7 +119,7 @@ for (const action of ['delete', 'add']) test(action === 'delete'
   if (action === 'delete') {
     await row('A').locator('.dsh-wbd-entry-main').click()
     await row('A').getByRole('button', { name: '条目操作' }).click()
-    await page.getByText('删除条目…', { exact: true }).click()
+    await page.getByText('删除条目', { exact: true }).click()
     await page.getByRole('button', { name: '删除', exact: true }).click()
     await started.promise
     assert.equal(await row('B').getByRole('button', { name: '编辑内容' }).count(), 0)
