@@ -1391,6 +1391,8 @@ window.__ModuleLoader__.load({
 
 // @include features/composer-selection-guard.js
 
+// @include features/send-stop-guard.js
+
 // @include features/play-events.js
 
 // @include ui/error-center.js
