@@ -248,6 +248,14 @@ test('舞台引擎页没有卡片的基础设置和素材生图', async t => {
   assert.equal(calls.some(call => call.method === 'getAssetEngineSettings'), false)
 })
 
+// Exercise the engine's stylesheet insertion order, not an unrelated append to <head>.
+async function installCoreStyles(page, base, features) {
+  const source = await Promise.all(['host/selectors.js', 'stylesheet.js'].map(name =>
+    readFile(new URL('../tavern-plugin/src/client/' + name, import.meta.url), 'utf8')))
+  await page.evaluate(source.join('\n') + '\nwindow.installTavernStylesheet = installTavernStylesheet')
+  await page.evaluate(([base, features]) => window.installTavernStylesheet(document, base, features), [base, features])
+}
+
 test('皮肤：配色与 CSS 皮肤在同一排，一次只选一套', async t => {
   let index = { active: null, skins: [{ id: 'builtin:paper', name: '纸感', builtin: true }] }, css = ''
   const { page, calls } = await openInterfaceSkins(t, {
@@ -283,7 +291,7 @@ test('皮肤：配色与 CSS 皮肤在同一排，一次只选一套', async t =
   await page.waitForFunction(() => window.__dreamSet === 'tavern-terracotta')
   assert.deepEqual(await pressed(), ['纸感'])
   await page.waitForFunction(() => document.querySelector('style[data-plugin-css="dsh-dream-skin/interface-skin"]')?.textContent === 'paper-css')
-  await page.evaluate(() => {const style=document.createElement('style');style.textContent='body {color: blue}';document.head.appendChild(style)})
+  await installCoreStyles(page, 'body {color: blue}', '')
   await page.waitForFunction(() => document.head.lastElementChild?.dataset.pluginCss === 'dsh-dream-skin/interface-skin')
   await page.evaluate(() => {window.skinRoot.unmount();window.disposeSkin()})
   assert.equal(await page.locator('style[data-plugin-css="dsh-dream-skin/interface-skin"]').count(),0)
@@ -307,7 +315,10 @@ test('全局皮肤覆盖大 PR 视觉变量，移除插件后回到基础样式'
   const css = 'body {--dsh-tavern-accent: rgb(12, 34, 56); --dsh-tavern-radius-md: 23px; --dsh-tavern-font-sans: monospace;}'
   const {page}=await openInterfaceSkins(t,{respond:method=>method==='getActiveInterfaceSkin'?{id:'custom',css}:{active:'custom',skins:[]}})
   // Core styles can arrive after the independently loaded skin plugin.
-  for(const name of ['tavern.css','theme.css']) await page.addStyleTag({content:await readFile(new URL('../tavern-plugin/lib/client-assets/'+name,import.meta.url),'utf8')})
+  await page.locator('style[data-plugin-css="dsh-dream-skin/interface-skin"]').waitFor({ state: 'attached' })
+  const [base, features] = await Promise.all(['tavern.css', 'theme.css'].map(name =>
+    readFile(new URL('../tavern-plugin/lib/client-assets/' + name, import.meta.url), 'utf8')))
+  await installCoreStyles(page, base, features)
   await page.waitForFunction(()=>getComputedStyle(document.body).getPropertyValue('--fork-accent').trim()==='rgb(12, 34, 56)')
   assert.deepEqual(await page.evaluate(()=>{
     const style=getComputedStyle(document.body)

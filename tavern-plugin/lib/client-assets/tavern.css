@@ -4117,7 +4117,7 @@ html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind
 /* Decision models: the default decision model, then the connection editor. */
 /* 设置 › 模型 › 决策模型 (settings.models.footer): the heading matches the host's 模型 heading */
 .dsh-decision-sec { display: flex; flex-direction: column; margin-top: var(--dsh-ui-space-6); }
-.dsh-decision-title { margin: 0; color: var(--dsh-ui-text); font-size: 16px; font-weight: 600; line-height: 24px; }
+.dsh-decision-title { margin: 0; color: var(--dsh-ui-text); font-size: 16px; font-weight: 500; line-height: 24px; }
 .dsh-decision-models { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: var(--dsh-ui-space-3) 0; }
 .dsh-decision-models strong { border-top: 1px solid var(--dsh-ui-border); padding-top: var(--dsh-ui-space-3); font-size: var(--dsh-ui-fs-sm); font-weight: 600; color: var(--dsh-ui-text); }
 .dsh-decision-models small { overflow-wrap: anywhere; color: var(--dsh-ui-text-secondary); font-size: var(--dsh-ui-fs-xs); }
