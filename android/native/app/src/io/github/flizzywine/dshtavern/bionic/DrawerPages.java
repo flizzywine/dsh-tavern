@@ -331,7 +331,7 @@ final class DrawerPages {
             page.content.addView(line, MATCH, root.dp(48));
             empty = info("", 16);
             empty.setGravity(Gravity.CENTER);
-            ListView list = new ListView(root.getContext());
+            ListView list = kind == Kind.SESSIONS ? root.sessionList() : new ListView(root.getContext());
             list.setDivider(null);
             list.setSelector(android.R.color.transparent);
             adapter = root.new Rows(filtered, forCards || forModels);

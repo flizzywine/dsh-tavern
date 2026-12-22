@@ -438,6 +438,11 @@ final class HapticSoundEngine {
     private static final AtomicInteger selectionGeneration = new AtomicInteger();
 
     // 设备探测、偏好读取和振动服务调用都可能阻塞。过期的点击不补震。
+    static void prepareSelection(Context context) {
+        Context app = context.getApplicationContext();
+        selectionFeedback.execute(() -> get(app).isHapticsEnabled());
+    }
+
     static void sessionSelected(Context context) {
         Context app = context.getApplicationContext();
         int generation = selectionGeneration.incrementAndGet();

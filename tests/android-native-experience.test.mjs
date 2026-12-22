@@ -105,16 +105,18 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(packSrc, /minifyRuntimePackages/)
 })
 
-test('原生会话侧栏先收起，切换才异步轻震，快速完成不闪加载页', () => {
+test('原生会话行按下高亮、松手轻震，侧栏收起提交最后一帧后才请求切换', () => {
   const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
   const haptic = readFileSync(path.join(BIONIC_DIR, 'HapticSoundEngine.java'), 'utf8')
   const select = drawer.slice(drawer.indexOf('void select(Row row)'), drawer.indexOf('private void finish('))
-  assert.match(select, /settle\(false\);[\s\S]*if \(active\.equals\(row\.id\)\) return;\s*HapticSoundEngine\.sessionSelected\(/)
+  assert.match(drawer, /shouldDelayChildPressedState\(\) \{ return false;/)
+  assert.match(drawer, /cell\.setOnClickListener[\s\S]*cell\.setOnLongClickListener[\s\S]*state_pressed/)
+  assert.match(select, /HapticSoundEngine\.sessionSelected\([\s\S]*if \(!active\.equals\(row\.id\)\)/)
+  assert.match(select, /afterClose = \(\) -> \{\s*if \(pending != request\) return;[\s\S]*channel\.send\("select", row\.id, request\);\s*\};[\s\S]*settle\(false\)/)
+  assert.match(drawer, /if \(progress == 0\) \{\s*flushList\(\);[\s\S]*postOnAnimation\(afterClose\);\s*afterClose = null;/)
+  assert.match(drawer, /removeCallbacks\(timeout\);\s*afterClose = null;\s*pending = 0;/)
   assert.doesNotMatch(select, /\.haptic\(|HapticSoundEngine\.get\(/)
   assert.match(haptic, /selectionFeedback\.execute\([\s\S]*get\(app\)[\s\S]*!engine\.isHapticsEnabled\(\)[\s\S]*uptimeMillis\(\) > deadline[\s\S]*engine\.emitTap\(0\.32f, true\)/)
-  assert.match(select, /loading\.setAlpha\(0f\);\s*loading\.setVisibility\(VISIBLE\);\s*postDelayed\(showLoading,/)
-  assert.match(drawer, /removeCallbacks\(showLoading\);\s*loading\.animate\(\)\.cancel\(\);/)
-  assert.match(drawer, /if \(progress == 0\) flushList\(\);/)
   assert.match(drawer, /if \(target\) flushList\(\);/)
 })
 

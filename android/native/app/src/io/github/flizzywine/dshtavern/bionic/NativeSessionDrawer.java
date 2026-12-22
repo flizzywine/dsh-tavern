@@ -60,6 +60,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private VelocityTracker tracker;
     private ValueAnimator animation;
     private JSONObject deferredList;
+    private Runnable afterClose;
     static final PathInterpolator EASING = new PathInterpolator(.25f, .46f, .28f, 1f);
     private final Runnable timeout = () -> {
         if (pending != 0) {
@@ -78,12 +79,17 @@ final class NativeSessionDrawer extends FrameLayout {
 
     void attach(WebView view) {
         web = view;
+        HapticSoundEngine.prepareSelection(getContext());
         loading = label(16, true);
         loading.setGravity(Gravity.CENTER);
-        loading.setClickable(true);
+        loading.setSingleLine();
+        loading.setEllipsize(TextUtils.TruncateAt.END);
+        loading.setPadding(dp(20), dp(12), dp(20), dp(12));
         loading.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        loading.setVisibility(GONE);
-        addView(loading, new LayoutParams(MATCH, MATCH));
+        loading.setVisibility(INVISIBLE);
+        LayoutParams hint = new LayoutParams(WRAP, WRAP, Gravity.CENTER);
+        hint.setMargins(dp(24), 0, dp(24), 0);
+        addView(loading, hint);
 
         scrim = new View(getContext());
         scrim.setBackgroundColor(0x59000000);
@@ -115,7 +121,7 @@ final class NativeSessionDrawer extends FrameLayout {
             else showPicker();
         });
         sheet.addView(create, MATCH, dp(48));
-        list = new ListView(getContext());
+        list = sessionList();
         list.setDivider(null);
         list.setSelector(android.R.color.transparent);
         list.setAdapter(adapter);
@@ -175,7 +181,11 @@ final class NativeSessionDrawer extends FrameLayout {
         accent = light ? 0xff954526 : 0xffefac90;
         selected = light ? 0x21c27d5d : 0x33d4896c;
         sheet.setBackgroundColor(bg);
-        loading.setBackgroundColor(bg);
+        GradientDrawable hint = new GradientDrawable();
+        hint.setCornerRadius(dp(18));
+        hint.setColor(bg);
+        hint.setStroke(dp(1), selected);
+        loading.setBackground(hint);
         loading.setTextColor(ink);
         heading.setTextColor(ink);
         empty.setTextColor(muted);
@@ -296,35 +306,35 @@ final class NativeSessionDrawer extends FrameLayout {
         channel.send("full", null, 0);
     }
 
-    void select(Row row) {
-        if (pending != 0 || row == null) return;
-        settle(false);
-        pages.nav.clear();
-        if (active.equals(row.id)) return;
-        HapticSoundEngine.sessionSelected(getContext());
-        pending = nextRequest();
-        loading.setText("正在打开\n" + row.title);
-        // Block taps immediately, but don't flash a full-screen placeholder on a fast switch.
-        loading.setAlpha(0f);
-        loading.setVisibility(VISIBLE);
-        postDelayed(showLoading, 150);
-        accessibility();
-        postDelayed(timeout, 10000);
-        channel.send("select", row.id, pending);
+    ListView sessionList() {
+        return new ListView(getContext()) {
+            @Override public boolean shouldDelayChildPressedState() { return false; }
+        };
     }
 
-    private final Runnable showLoading = () -> {
-        if (pending == 0) return;
-        if (reduced || !ValueAnimator.areAnimatorsEnabled()) loading.setAlpha(1f);
-        else loading.animate().alpha(1f).setDuration(100).start();
-    };
+    void select(Row row) {
+        if (pending != 0 || row == null) return;
+        HapticSoundEngine.sessionSelected(getContext());
+        pages.nav.clear();
+        if (!active.equals(row.id)) {
+            int request = pending = nextRequest();
+            loading.setText("正在打开  " + row.title);
+            loading.setVisibility(VISIBLE);
+            accessibility();
+            afterClose = () -> {
+                if (pending != request) return;
+                postDelayed(timeout, 10000);
+                channel.send("select", row.id, request);
+            };
+        }
+        settle(false);
+    }
 
     private void finish(boolean ok) {
         removeCallbacks(timeout);
-        removeCallbacks(showLoading);
-        loading.animate().cancel();
+        afterClose = null;
         pending = 0;
-        loading.setVisibility(GONE);
+        loading.setVisibility(INVISIBLE);
         if (!ok) {
             Toast.makeText(getContext(), "未能确认会话已打开，请重新选择", Toast.LENGTH_SHORT).show();
             if (collapsed && web.isShown()) settle(true);
@@ -371,7 +381,14 @@ final class NativeSessionDrawer extends FrameLayout {
         sheet.setTranslationX((progress - 1) * width);
         scrim.setAlpha(progress);
         web.setTranslationX(DrawerMotion.contentOffset(progress, width, dp(32)));
-        if (progress == 0) flushList();
+        if (progress == 0) {
+            flushList();
+            // Submit the final frame before WebView starts replacing the story.
+            if (afterClose != null) {
+                postOnAnimation(afterClose);
+                afterClose = null;
+            }
+        }
     }
 
     private void accessibility() {
@@ -390,7 +407,8 @@ final class NativeSessionDrawer extends FrameLayout {
         }
         animation = ValueAnimator.ofFloat(progress, end);
         animation.setInterpolator(EASING);
-        animation.setDuration(DrawerMotion.durationMs(target, end - progress));
+        int duration = DrawerMotion.durationMs(target, end - progress);
+        animation.setDuration(afterClose == null ? duration : Math.min(180, duration));
         animation.addUpdateListener(a -> move((float) a.getAnimatedValue()));
         animation.start();
     }
@@ -445,7 +463,22 @@ final class NativeSessionDrawer extends FrameLayout {
             Row row = getItem(i);
             cell.setTag(row);
             boolean current = forCards ? row.chosen : active.equals(row.id);
-            cell.setBackground(surface(current ? selected : Color.TRANSPARENT));
+            if (forCards) cell.setBackground(surface(current ? selected : Color.TRANSPARENT));
+            else {
+                // Let View handle taps on release instead of waiting for ListView's
+                // pressed-state timeout. Scrolling still cancels the child's touch.
+                cell.setOnClickListener(v -> select((Row) v.getTag()));
+                cell.setOnLongClickListener(v -> {
+                    pages.actions((Row) v.getTag(), navigation);
+                    return true;
+                });
+                GradientDrawable background = new GradientDrawable();
+                background.setCornerRadius(dp(14));
+                background.setColor(new ColorStateList(
+                        new int[][]{{android.R.attr.state_pressed}, {}},
+                        new int[]{(accent & 0xffffff) | 0x55000000, current ? selected : Color.TRANSPARENT}));
+                cell.setBackground(background);
+            }
             TextView title = (TextView) cell.getChildAt(0);
             title.setText((row.chosen ? "✓  " : row.favorite ? "★  " : "") + row.title);
             title.setTextColor(current ? accent : ink);
@@ -461,7 +494,8 @@ final class NativeSessionDrawer extends FrameLayout {
     private boolean intercepted;
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
-        if (!collapsed || pending != 0 || pages.nav.active()) return super.dispatchTouchEvent(e);
+        if (pending != 0 && web.isShown()) return true;
+        if (!collapsed || pages.nav.active()) return super.dispatchTouchEvent(e);
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             flushList();
