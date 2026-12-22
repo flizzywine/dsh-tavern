@@ -232,3 +232,154 @@ test('real host: 258k window / 256k output allowance does not compact a tiny for
   assert.equal(sessionEvents(session).filter(e => e.type === 'turn/end').at(-1).data.reason.kind, 'completed')
   t.diagnostic(JSON.stringify(pressure))
 })
+
+const retired = { provider: 'fixture-old', model: 'retired', reasoningEffort: 'high' }
+const story = { provider: 'fixture-api', model: 'story', reasoningEffort: 'low' }
+const clerk = { provider: 'fixture-bg', model: 'clerk', reasoningEffort: 'low' }
+const dedicated = { provider: 'fixture-api', model: 'summary', reasoningEffort: 'high' }
+
+async function compactOldGame(t, cold, mode) {
+  const { createPlayHandlers } = await import('../tavern-plugin/lib/rpc/play.js')
+  const { createSettingsHandlers } = await import('../tavern-plugin/lib/rpc/settings.js')
+  const { createBackgroundAgentSessions, executeBackgroundCompaction } = await import('../tavern-plugin/lib/background-agent-sessions.js')
+  const { installTavernCompaction } = await import('../tavern-plugin/lib/host/compaction.js')
+  const { registerModelStreamHooks } = await import('../tavern-plugin/lib/hooks/model-stream.js')
+  const { applyTavernSettingsPatch, presentTavernSettings } = await import('../tavern-plugin/lib/domain/tavern-settings.js')
+  const { createModelCalls } = await import('../tavern-plugin/lib/domain/model-calls.js')
+  const { selectSessionModel } = await import('../tavern-plugin/lib/domain/session-model-selection.js')
+  const host = name => import(new URL('../../dsh-' + name + '.js', pathToFileURL(process.env.DSH_BOOT_MODULE)))
+  const { installModelSelectionProjection } = await host('api-session-controller/lib/types/model-selection-projection')
+  const { ApiSessionAgentController } = await host('api-session-controller/lib/types/agent')
+  const { SessionCommandController } = await host('api-session-controller/lib/types/commands')
+  const { BasicCompactionEngine } = await host('compaction-basic/lib/index')
+  const { CommandRuntime } = await host('commands/lib/index')
+  const command = await host('command-compact/lib/index')
+  const { LlmAdapter } = await host('llm/lib/index')
+  // Keep the host default distinct from the game's pending model and its last request.
+  let ctx, defaultModel = { ...dedicated, model: 'host-default' }
+  const requests = []
+  const fixture = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, { setupHost(value) {
+    ctx = value
+    installModelSelectionProjection(ctx)
+    new CommandRuntime(ctx)
+    new BasicCompactionEngine(ctx, { auto: false })
+    command.apply(ctx)
+  } })
+  t.after(() => fixture.dispose())
+  class Offline extends LlmAdapter {
+    async listModels(provider) { return [story, clerk, dedicated].filter(m => m.provider === provider).map(m => ({ provider, id: m.model, name: m.model })) }
+    async resolveModel(provider, model) {
+      return { provider, id: model, name: model, reasoning: { efforts: ['low', 'high'].map(id => ({ id, name: id })) } }
+    }
+    async *stream({ sessionId, provider, model, reasoningEffort, purpose }) {
+      if (purpose === 'compaction') {
+        requests.push({ sessionId, provider, model, reasoningEffort })
+        if (model === retired.model) throw new Error(`未配置 ${provider}/${model}`)
+      }
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: '摘要。' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  ctx.llm.registerAdapter([retired.provider, story.provider, clerk.provider], new Offline())
+  const agentDefaultModel = { currentSelection: () => defaultModel, async saveSelection(m) { defaultModel = m } }
+  const scope = { agents: ctx.agents, sessions: ctx.sessions, llm: ctx.llm, sessionProjections: ctx.sessionProjections, agentDefaultModel,
+    typert: { lookups: { configure() {} }, contexts: { configureHost() {} } } }
+  const controller = { agents: new ApiSessionAgentController(scope) }
+  const menu = new SessionCommandController(scope, controller.agents, process.cwd())
+  async function seed({ agent }) {
+    for (let turn = 1; turn <= 3; turn++) {
+      agent.followup({ id: 'seed-' + turn, role: 'user', content: [{ type: 'text', text: 'old dialogue '.repeat(150) }], source: { kind: 'human' } })
+      await agent.whenIdle()
+    }
+    await ctx.sessions.flush(agent.session)
+  }
+  let handle = await ctx.agents.create({ sessionId: 'story', meta: { cwd: process.cwd() }, agentOptions: retired })
+  const resume = async sessionId => (handle ??= await ctx.agents.resume({ resumeSessionId: sessionId })).agent
+  async function unload() { await handle.dispose(); handle = null }
+  await seed(handle)
+  let chat = { id: 'game', sessionId: 'story', mode: 'story', modelSetVersion: 1, backgroundModelSelection: retired,
+    messages: [1, 2, 3].flatMap(turn => [{ role: 'user', turn, text: '继续。' }, { role: 'assistant', turn, text: '剧情正文'.repeat(100) }]),
+    timeline: { branchId: 'main', revision: 1, participants: { background: { sessionId: 'clerk' } } } }
+  let doc = applyTavernSettingsPatch({ defaultCompactionModel: dedicated, contextCompaction: { retainRounds: 1 } }, {
+    modelPreset: { action: 'save', name: 'SFW', models: { 'core/foreground': story, 'core/background': clerk, 'core/compaction': null } }
+  })
+  const read = async id => id === chat.sessionId ? chat : undefined
+  const readTavernSettings = async () => presentTavernSettings(doc)
+  const updateTavernSettings = async patch => { doc = applyTavernSettingsPatch(doc, patch); return readTavernSettings() }
+  const modelCalls = createModelCalls({ llm: ctx.llm, agentDefaultModel, agents: () => ctx.agents, sessionProjections: () => ctx.sessionProjections, backgroundConfigForSession: read })
+  const backgroundAgentRunner = createBackgroundAgentSessions({ agents: ctx.agents, id: () => 'clerk',
+    resolveModelSelection: async input => modelCalls.backgroundModelSelection(await read(input.sessionId)),
+    compactAgent: async (agent, signal) => { await compact.configureAgentCompaction(agent); return executeBackgroundCompaction(agent, signal) }
+  }, { setup: () => () => {}, execute: seed })
+  t.after(async () => { await backgroundAgentRunner.dispose(); await handle?.dispose() })
+  await backgroundAgentRunner.run({ sessionId: 'story', task: 'settlement', persistent: true, selection: retired })
+  if (cold) { await backgroundAgentRunner.releaseFor('story'); await unload() }
+  assert.equal(backgroundAgentRunner.owns('clerk'), !cold)
+  // The direct-switch case opens a game with an explicit background choice already saved.
+  if (mode === 'direct') chat.backgroundModelSelection = clerk
+  const deps = { ...modelCalls, agentRegistry: ctx.agents, sessionStore: ctx.sessions, agentDefaultModel, backgroundAgentRunner, backgroundConfigForSession: read,
+    foregroundSessionHost: { sessions: ctx.sessions, agents: ctx.agents }, readTavernSettings, chatForSession: read, chatHeaderForSession: read,
+    sessionStateForSession: read, taskStateReader: { forSession: read }, wholeReads: { allow: (_reason, run) => run() },
+    updateChat: async (_id, change) => { chat = change(structuredClone(chat)) || chat; return chat },
+    backgroundTasks: { activity: () => ({}), exclusive: (_id, run) => run() }, sessionSignals: { publish() {} }, storyEvents: { emit() {} },
+    getPluginApi: () => null, runtimePrompt: () => '请总结剧情。', str: value => String(value ?? '') }
+  const compact = installTavernCompaction(ctx, deps)
+  ctx.on('tavern/resolve-compaction', () => ctx.get('compaction'))
+  registerModelStreamHooks({ ...deps, ctx, compactionModel: async () => doc.defaultCompactionModel,
+    foregroundStrategies: { projectRequest: () => null, completeRequest() {} }, requestCoordinates: new Map(), modelRequestLog: { list: async () => [], record: async () => null } })
+  const play = createPlayHandlers({ ...deps, ...compact })
+  const settings = createSettingsHandlers({ ...deps, llm: ctx.llm, updateTavernSettings, slotDeclarations: async () => [],
+    groupOfMode: () => 'play', modelSelectionChanged() {}, async selectStoryModel(sessionId, selection) {
+      const agent = await resume(sessionId)
+      selectSessionModel({ agent, controller, selection })
+      await ctx.sessions.flush(agent.session)
+    } })
+  const id = doc.modelPresets[0].id
+  const target = { sessionId: 'story' }
+  let previous
+  if (mode === 'direct' || mode === 'dedicated') {
+    const global = await settings.applyModelPreset({ id })
+    assert.equal(global.game, null)
+    assert.deepEqual(global.settings.defaultForegroundModel, story)
+    assert.deepEqual(global.settings.defaultBackgroundModel, clerk)
+    assert.equal(global.settings.defaultCompactionModel, null)
+    await resume('story')
+    assert.deepEqual(modelCalls.modelSelection('story'), retired)
+    if (mode === 'dedicated') {
+      assert.deepEqual(chat.backgroundModelSelection, retired)
+      previous = (await play.runCompaction(target)).result
+      assert.equal(previous.status, 'failed')
+      assert.deepEqual(requests.map(r => r.model), [retired.model, retired.model])
+      requests.length = 0
+    }
+  }
+  if (mode === 'direct') await menu.selectModel({ ...target, ...story })
+  else {
+    const result = await settings.applyModelPreset({ ...target, id })
+    assert.ok(result.game)
+    assert.equal(result.settings.defaultCompactionModel, null)
+  }
+  assert.deepEqual(chat.backgroundModelSelection, clerk)
+  assert.deepEqual(modelCalls.modelSelection('story'), story)
+  assert.equal(handle.agent.session.requestHeader().config.model, retired.model)
+  if (mode === 'unloaded') await unload()
+  if (mode === 'dedicated') await updateTavernSettings({ defaultCompactionModel: dedicated })
+  const { result } = await play.runCompaction(target)
+  const { state } = await play.compactionStatus(target)
+  assert.notEqual(result.id, previous?.id)
+  assert.equal(state.operation.id, result.id)
+  t.diagnostic(JSON.stringify({ previous: previous?.id, id: result.id, requests, warning: state.warning }))
+  assert.deepEqual(requests.sort((a, b) => a.sessionId.localeCompare(b.sessionId)), [
+    { sessionId: 'clerk', ...clerk },
+    { sessionId: 'tavern-compaction:story', ...(mode === 'dedicated' ? dedicated : story) }
+  ])
+  assert.equal(result.status, 'completed')
+  assert.equal(state.warning, '')
+}
+
+for (const cold of [false, true]) {
+  for (const mode of ['apply', 'direct', 'dedicated', 'unloaded']) {
+    test(`manual compact before another turn: ${cold ? 'cold' : 'hot'} ${mode}`, native, t => compactOldGame(t, cold, mode))
+  }
+}
