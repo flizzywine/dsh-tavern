@@ -222,14 +222,14 @@ curl -fsSL 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-arch
 
 #### 原生版 APK（Beta，推荐）
 
-直接安装即玩：[下载 APK（v3.7-rc4）](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc4.apk)（或前往 [最新 Release](https://github.com/flizzywine/dsh-tavern/releases/latest) 获取最新版）。
+直接安装即玩：[下载 APK（v3.7-rc5）](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc5.apk)（或前往 [最新 Release](https://github.com/flizzywine/dsh-tavern/releases/latest) 获取最新版）。
 
 全新底层重构，**彻底告别 Ubuntu + proot 容器与 Termux 命令行**，用 Android 原生 Node 直接驱动酒馆，**流畅度远超容器方案**：
 
 - **丝滑流畅、响应极快**：摆脱 `proot` 系统调用拦截带来的严重 I/O 拖慢与卡顿，文件读写、模块加载、人物卡打开与 MVU 后台结算全面提速，发热和耗电也明显更低；首次启动约 **20 秒**就绪，日常冷启动仅 **5–6 秒**。
-- **原生会话侧栏**：启动页「高级 → 原生会话侧栏（实验）」默认开启；手机竖屏点左上角或右滑即可选卡、切换模型、搜索、收藏或改名会话，并支持展开编辑消息。切换动效与触感已优化，升级会保留手动关闭的选择。
+- **原生会话侧栏**：启动页「高级 → 原生会话侧栏（实验）」默认开启；手机竖屏点左上角或右滑即可选卡、切换模型、搜索、收藏或改名会话，并支持展开编辑消息。短按聊天栏会改用原生输入框并跟随键盘，收起时回填草稿；侧栏沿用酒馆手机布局、主题和会话分组。升级会保留手动关闭的选择。
 - **内置 dsh-agy-link**：随包提供 dsh-agy-link 与 Antigravity CLI，可在启动页「高级」按需开启；当前安装包为 arm64。
-- **体积更轻**：去掉整个 Ubuntu 镜像，当前内置 dsh-agy-link 的 arm64 安装包约 **539 MB**（旧容器版约 686 MB）。
+- **体积更轻**：去掉整个 Ubuntu 镜像，当前内置 dsh-agy-link 的 arm64 安装包约 **540 MB**（旧容器版约 686 MB）。
 - **真正离线开箱**：运行依赖、pnpm、元数据缓存及人物卡常用的 20 个 SillyTavern 兼容样式表全部内置，首次启动和打开人物卡无需联网。
 - **无痛两档更新**：日常更新（**哪怕新增或变更了依赖包**）直接在应用内一键增量完成，失败自动回退不坏档；底层运行时升级时整包覆盖安装，存档、人物卡与模型配置全部保留。
 - **原生体验与强保活**：酒馆风格启动页与自适应图标，状态栏随明暗主题自动切换；内置前台服务保活、唤醒锁与异常自动重启，不怕 Android 12+ 杀后台。
@@ -242,7 +242,7 @@ curl -fsSL 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-arch
 | --- | --- | --- |
 | **流畅度与性能** | ✅ **原生直跑、丝滑流畅**，无 proot 拦截损耗，读写/开卡/结算极快、低发热 | ✅ Termux 原生 Node 直跑，无 proot 损耗 |
 | **运行架构** | ✅ Android 原生 Node，无 Ubuntu 容器 | ✅ Termux 原生 Node（与原生版 APK 同一套），无 Ubuntu 容器 |
-| **体积与启动** | ✅ 约 539 MB（arm64，内置 dsh-agy-link）；冷启动 5–6 秒 | ⚠️ 需装 Termux 并手工执行部署脚本 |
+| **体积与启动** | ✅ 约 540 MB（arm64，内置 dsh-agy-link）；冷启动 5–6 秒 | ⚠️ 需装 Termux 并手工执行部署脚本 |
 | **离线开箱** | ✅ 依赖、pnpm、缓存与卡片样式全内置，首启不联网 | ❌ 安装阶段需联网拉取依赖 |
 | **界面与保活** | ✅ 独立全屏 App、原生会话侧栏、自适应状态栏、前台保活+崩溃自愈 | ❌ 终端启动、切外部浏览器，后台易被杀 |
 | **更新体验** | ✅ 应用内一键更新（含依赖变更+失败回退），覆盖留档 | ⚠️ 需重跑脚本或手动命令行维护 |
