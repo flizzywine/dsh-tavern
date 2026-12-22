@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797914153212,
+  "lastUpdate": 1797915656901,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -1836,6 +1836,60 @@ window.BENCHMARK_DATA = {
             "value": 55.63,
             "unit": "MB",
             "extra": "min=54.93, max=63.2, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "8a248b99db2003c14a152f7744252a0e6ba0f938",
+          "message": "修复预设库新建条目并补齐中段注入\n\n预设库此前没有可用的新建条目入口；新增条目时改为走现有预设 RPC，避免前端请求不存在接口后把 404 纯文本当 JSON 解析。新增条目默认写入中段深度注入，保留预设未知字段，并补充本地化与测试。",
+          "timestamp": "2026-12-22T12:50:24+08:00",
+          "tree_id": "6439d1707734928e258c93cae5663d607d696b67",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/8a248b99db2003c14a152f7744252a0e6ba0f938"
+        },
+        "date": 1797915655884,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 516,
+            "unit": "ms",
+            "extra": "min=464, max=608, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 3745,
+            "unit": "ms",
+            "extra": "min=2932, max=4433, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 770,
+            "unit": "ms",
+            "extra": "min=704, max=971, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 57.61,
+            "unit": "MB",
+            "extra": "min=53.64, max=64.99, runs=3"
           }
         ]
       }
