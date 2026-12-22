@@ -158,6 +158,7 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
       'DrawerPages.java',
       'NativeComposer.java',
       'NativeSessionDrawer.java',
+      'NativeSidebar.java',
       'FramePerformanceMonitor.java',
       'HapticSoundEngine.java',
       'LanProxy.java',

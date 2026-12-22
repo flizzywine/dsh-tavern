@@ -42,6 +42,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private final int slop;
     private WebView web;
     private LinearLayout sheet;
+    private NativeSidebar sidebar;
     private View scrim;
     private TextView heading, full, create, empty, loading, search, settings, models;
     private final NativeComposer composer = new NativeComposer(this);
@@ -104,6 +105,9 @@ final class NativeSessionDrawer extends FrameLayout {
         sheet.setAccessibilityPaneTitle("会话");
         sheet.setVisibility(INVISIBLE);
         addView(sheet, new LayoutParams(1, MATCH, Gravity.LEFT));
+        sidebar = new NativeSidebar(this);
+        sheet.addView(sidebar, MATCH, MATCH);
+        sidebar.setVisibility(GONE);
         LinearLayout header = new LinearLayout(getContext());
         heading = label(20, true);
         heading.setSingleLine();
@@ -180,7 +184,7 @@ final class NativeSessionDrawer extends FrameLayout {
         muted = light ? 0xff71655d : 0xffbdb5ad;
         accent = light ? 0xff954526 : 0xffefac90;
         selected = light ? 0x21c27d5d : 0x33d4896c;
-        sheet.setBackgroundColor(bg);
+        sheet.setBackgroundColor(sidebar.getVisibility() == VISIBLE ? sidebar.background : bg);
         GradientDrawable hint = new GradientDrawable();
         hint.setCornerRadius(dp(18));
         hint.setColor(bg);
@@ -202,12 +206,12 @@ final class NativeSessionDrawer extends FrameLayout {
 
     void insets(Insets bars, int ime) {
         if (pages != null) pages.nav.insets(bars, ime);
-        if (sheet != null) sheet.setPadding(bars.left + dp(8), bars.top, dp(8), bars.bottom);
+        if (sheet != null) sheet.setPadding(bars.left + dp(10), bars.top + dp(8), bars.right + dp(10), Math.max(bars.bottom, dp(10)));
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         if (sheet != null) {
-            width = Math.min(dp(380), Math.round(MeasureSpec.getSize(widthSpec) * .8f));
+            width = MeasureSpec.getSize(widthSpec);
             sheet.getLayoutParams().width = width;
         }
         super.onMeasure(widthSpec, heightSpec);
@@ -257,7 +261,18 @@ final class NativeSessionDrawer extends FrameLayout {
         if (!collapsed) hide();
         heading.setText("会话  ·  " + rows.size());
         pages.sessionsChanged(active);
-        adapter.notifyDataSetChanged();
+        JSONObject layout = data.optJSONObject("layout");
+        if (layout != null) {
+            for (int i = 1; i < sheet.getChildCount(); i++) sheet.getChildAt(i).setVisibility(GONE);
+            sidebar.setVisibility(VISIBLE);
+            sidebar.bind(layout, active, rows);
+            sheet.setBackgroundColor(sidebar.background);
+        } else {
+            sidebar.setVisibility(GONE);
+            for (int i = 1; i < sheet.getChildCount(); i++) sheet.getChildAt(i).setVisibility(VISIBLE);
+            sheet.setBackgroundColor(bg);
+            adapter.notifyDataSetChanged();
+        }
     }
 
     void receive(String type, JSONObject data) throws JSONException {
@@ -295,6 +310,13 @@ final class NativeSessionDrawer extends FrameLayout {
     int nextRequest() { return ++serial; }
     List<Row> sessions() { return rows; }
     boolean canEdit() { return navigation; }
+
+    void closeSidebar() { settle(false); }
+    void createSession() { if (library) pages.cards(); else showPicker(); }
+    void searchSessions() { pages.search(); }
+    void sessionMenu(Row row) { pages.actions(row, navigation); }
+    void nativeSettings() { pages.settings(); }
+    void nativeModels() { if (!active.isEmpty() && models.getVisibility() == VISIBLE) pages.models(active); }
 
     void showPicker() {
         hide();

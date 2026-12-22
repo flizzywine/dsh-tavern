@@ -436,3 +436,52 @@ test('手机抽屉一直渲染宽版列表时按宿主折叠标记接管，打�
   assert.equal(sent.at(-2).collapsed, true)
   assert.equal(sent.at(-1).type, 'drag')
 })
+
+test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅操作当前挂载的控件', async t => {
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch({ args: ['--no-sandbox'] })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.setContent(`<div class="dsh-tavern-sidebar" style="color:rgb(20,20,19)">
+    <button class="dsh-tavern-side-collapse">收起</button>
+    <div class="dsh-tavern-mode-switch"><button class="active">游玩</button><button>卡片</button><button>创作</button><button disabled>禁用</button></div>
+    <button class="dsh-tavern-side-new">选择人物卡 · 新开游玩</button>
+    <div class="dsh-tavern-history-heading"><span>游玩历史</span><button>管理</button></div>
+    <div class="dsh-tavern-side-list"><section>
+      <button class="dsh-tavern-history-group-toggle"><span class="dsh-tavern-history-group-name">书店</span><span class="dsh-tavern-history-group-count">1</span></button>
+      <div class="dsh-tavern-history-group-items"><div class="dsh-tavern-side-row" data-native-session="A">
+        <span class="dsh-tavern-side-row-title">开局</span><div class="dsh-tavern-side-row-preview">推门</div>
+        <button class="dsh-tavern-side-row-expand"></button>
+      </div></div>
+    </section></div>
+    <button class="dsh-tavern-update-button" disabled>检查更新</button>
+  </div>`)
+  await page.addScriptTag({ content: source })
+  const result = await page.evaluate(() => {
+    const calls = []
+    document.addEventListener('click', e => calls.push(e.target.textContent))
+    let snapshot
+    const port = { postMessage(value) { snapshot = JSON.parse(value) }, close() {} }
+    const state = { collapsed: true, current: 'A', history: [{sessionId:'A'}], title: () => '开局',
+      sideList: { current: document.querySelector('.dsh-tavern-side-list') }, full: () => calls.push('full') }
+    const channel = connectTavernDrawer(window, port, {current: state})
+    const send = data => port.onmessage({data: JSON.stringify(data)})
+    send({type:'attached',value:4})
+    const layout = snapshot.layout
+    const press = button => send({type:'sidebar', id: button.id})
+    press(layout.modes[2])
+    press(layout.entries[0].group)
+    if (layout.updates) throw Error("APK 更新由启动页负责")
+    press(layout.modes[3])
+    document.querySelector('.dsh-tavern-mode-switch').remove()
+    press(layout.modes[2])
+    press(layout.manage)
+    channel.dispose()
+    return { layout, calls }
+  })
+  assert.equal(result.layout.colors.ink, 0xff141413 | 0)
+  assert.equal(result.layout.entries[0].expanded, true)
+  assert.equal(result.layout.entries[1].session, 'A')
+  assert.equal(result.layout.entries[1].preview, '推门')
+  assert.deepEqual(result.calls, ['创作', '书店1', 'full', '管理'])
+})

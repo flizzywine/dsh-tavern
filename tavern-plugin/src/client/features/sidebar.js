@@ -1807,30 +1807,6 @@
 			const orderedActiveHistory = React.useMemo(function () {
 				return orderTavernHistory(activeHistory, summaries, historyOrder);
 			}, [activeHistory, summaries, historyOrder]);
-			useTavernNativeDrawer({
-				current, busy, collapsed, history: orderedActiveHistory,
-				title: item => historyTitle(item, summaries[item.sessionId]),
-				full: () => props.toggleSidebar(),
-				create: newFromCollapsedSidebar,
-				select: openSavedConversation,
-				models: current && props.nativeModels,
-				play: uiMode === "play",
-				rename: saveConversationTitle,
-				favorite: saveConversationFavorite,
-				library: uiMode === "play" && !openingPicker && !pendingChatImport && !picking ? async () => {
-					const result = await call("listCards");
-					return filterOrganizedCards(result.cards || [], TAVERN_CARD_FILTER_NONE, "", readTavernCardSort("play"), readTavernCardSortReversed("play"));
-				} : null,
-				startCard: card => {
-					// Keep the existing prepare form, import checks and stage entry.
-					sidebarStartupHandled = true;
-					props.toggleSidebar();
-					setPicking(true);
-					setMenuSession(null);
-					setError("");
-					void openPlayCard(card).catch(err => setError(String(err && err.message || err)));
-				}
-			});
 			const orderedArchivedHistory = React.useMemo(function () {
 				return orderTavernHistory(archivedHistory, summaries, historyOrder);
 			}, [archivedHistory, summaries, historyOrder]);
@@ -1886,7 +1862,7 @@
 				const stampIsInTitle = !item.title && play && Boolean(formatTime(stamp)) && title.indexOf(formatTime(stamp)) >= 0;
 				const menuOpen = menuSession === item.sessionId;
 				return h("div", { key: item.sessionId, ref: menuOpen ? historyMenu.root : undefined, onKeyDown: menuOpen ? historyMenu.keys : undefined,
-					className: "dsh-tavern-side-row" + (current === item.sessionId ? " active" : "") + (generating ? " is-generating" : "") + (preview.hasPreview ? " has-preview" : "") },
+					"data-native-session": item.sessionId, className: "dsh-tavern-side-row" + (current === item.sessionId ? " active" : "") + (generating ? " is-generating" : "") + (preview.hasPreview ? " has-preview" : "") },
 					h("button", { className: "dsh-tavern-side-row-main", disabled: busy, title: preview.hasPreview && !expanded ? preview.detailText : undefined, onClick: async function () {
 						if (archived) { setMenuSession(menuOpen ? null : item.sessionId); return; }
 						setMenuSession(null);
@@ -1957,6 +1933,33 @@
 				if (historyWindow >= historyCeiling) return;
 				setHistoryWindow(function (previous) { return Math.min(historyCeiling, previous + SIDE_HISTORY_WINDOW_STEP); });
 			}
+			useTavernNativeDrawer({
+				current, busy, collapsed, sideList: sideListRef, growHistoryWindow,
+				hasMoreHistory: () => archiveExpanded && orderedArchivedHistory.length > historyWindow ||
+					(uiMode === "play" ? groupedActiveHistory.some(group => historyGroupState[group.key] && group.items.length > historyWindow) : orderedActiveHistory.length > historyWindow),
+				history: orderedActiveHistory,
+				title: item => historyTitle(item, summaries[item.sessionId]),
+				full: () => props.toggleSidebar(),
+				create: newFromCollapsedSidebar,
+				select: openSavedConversation,
+				models: current && props.nativeModels,
+				play: uiMode === "play",
+				rename: saveConversationTitle,
+				favorite: saveConversationFavorite,
+				library: uiMode === "play" && !openingPicker && !pendingChatImport && !picking ? async () => {
+					const result = await call("listCards");
+					return filterOrganizedCards(result.cards || [], TAVERN_CARD_FILTER_NONE, "", readTavernCardSort("play"), readTavernCardSortReversed("play"));
+				} : null,
+				startCard: card => {
+					// Keep the existing prepare form, import checks and stage entry.
+					sidebarStartupHandled = true;
+					props.toggleSidebar();
+					setPicking(true);
+					setMenuSession(null);
+					setError("");
+					void openPlayCard(card).catch(err => setError(String(err && err.message || err)));
+				}
+			});
 			function onSideListScroll(event) {
 				const el = event && event.currentTarget;
 				if (!el) return;

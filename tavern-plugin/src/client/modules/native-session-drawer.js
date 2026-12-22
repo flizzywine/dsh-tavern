@@ -47,6 +47,77 @@ function plainNativeDraft(input, card) {
 	return state;
 }
 
+// Read the mounted phone sidebar, including extension tabs and the current skin.
+// Button handles are local to this document. Never accept a selector from Android.
+function nativeSidebarLayout(host, state, handles, actions) {
+	const list = state.sideList?.current;
+	const root = list?.closest(".dsh-tavern-sidebar");
+	if (!root) return null;
+	const one = selector => root.querySelector(selector);
+	const text = element => element?.textContent?.trim() || "";
+	const style = element => host.getComputedStyle(element || root);
+	function button(node, reveal = false) {
+		if (!node) return null;
+		if (!handles.has(node)) handles.set(node, String(++handles.serial));
+		const label = text(node);
+		const id = handles.get(node) + ":" + label;
+		actions.set(id, () => {
+			if (!node.isConnected || node.disabled || text(node) !== label) return;
+			if (reveal) state.full();
+			node.click();
+		});
+		return { id, label, disabled: node.disabled, active: node.classList.contains("active") };
+	}
+	const modes = one(".dsh-tavern-mode-switch");
+	const create = one(".dsh-tavern-side-new");
+	const heading = one(".dsh-tavern-history-heading");
+	if (!modes || !create || !heading) return null;
+	const entries = [];
+	for (const node of list.querySelectorAll(".dsh-tavern-history-group-toggle, .dsh-tavern-side-row")) {
+		if (node.classList.contains("dsh-tavern-history-group-toggle")) {
+			entries.push({ group: button(node), name: text(node.querySelector(".dsh-tavern-history-group-name")),
+				count: text(node.querySelector(".dsh-tavern-history-group-count")), expanded: !!node.parentElement.querySelector(".dsh-tavern-history-group-items") });
+		} else {
+			const preview = node.querySelector(".dsh-tavern-side-row-preview");
+			entries.push({ session: node.dataset.nativeSession, name: text(node.querySelector(".dsh-tavern-side-row-title")),
+				preview: text(preview).slice(0, 300), expanded: !!preview?.classList.contains("expanded"),
+				meta: Array.from(node.querySelectorAll(".dsh-tavern-side-row-meta span"), text).join("  "),
+				menu: button(node.querySelector(".dsh-tavern-side-row-more"), true),
+				expand: button(node.querySelector(".dsh-tavern-side-row-expand")), generating: node.classList.contains("is-generating") });
+		}
+	}
+	// Canvas resolves CSS Color 4 and translucent theme colors into Android ARGB.
+	const colors = { ink: style(root).color, muted: style(heading).color, accent: style(modes.querySelector(".active")).color,
+			track: style(modes).backgroundColor, tab: style(modes.querySelector(".active")).backgroundColor,
+			border: style(create).borderTopColor, fill: style(create).backgroundColor,
+			bg: style(one(".dsh-tavern-side-collapse")).backgroundColor,
+			selected: style(list.querySelector(".dsh-tavern-side-row.active")).backgroundColor };
+	const canvas = host.document.createElement("canvas");
+	canvas.width = Object.keys(colors).length;
+	canvas.height = 1;
+	const ctx = canvas.getContext("2d", { willReadFrequently: true });
+	if (!ctx) return null;
+	Object.values(colors).forEach((value, i) => {
+		ctx.fillStyle = value;
+		ctx.fillRect(i, 0, 1, 1);
+	});
+	const bytes = ctx.getImageData(0, 0, canvas.width, 1).data;
+	Object.keys(colors).forEach((key, i) => {
+		const [r, g, b, a] = bytes.subarray(i * 4, i * 4 + 4);
+		if (a || key !== "bg" && key !== "selected") colors[key] = a << 24 | r << 16 | g << 8 | b;
+		else delete colors[key];
+	});
+	return {
+		colors,
+		modes: Array.from(modes.querySelectorAll("button"), node => button(node)),
+		collapse: text(one(".dsh-tavern-side-collapse")), create: button(create, true),
+		heading: text(heading.querySelector("span")), manage: button(heading.querySelector("button"), true),
+		entries, more: state.hasMoreHistory?.(), empty: entries.length ? "" : text(list),
+		version: text(one(".dsh-tavern-update-identity-compact")),
+		settings: button(host.document.querySelector('[data-slot="sidebar.settings"] button'), true)
+	};
+}
+
 // Only Android's main-frame MessagePort carries drawer commands. The mobile
 // gesture layer can request an opening, never issue a session operation.
 function connectTavernDrawer(host, port, model) {
@@ -61,6 +132,9 @@ function connectTavernDrawer(host, port, model) {
 	let action = null;
 	let libraryRequest = 0;
 	const cards = new Map();
+	const handles = Object.assign(new WeakMap(), { serial: 0 });
+	const actions = new Map();
+	let layoutEnabled = false;
 	function covered(value) {
 		if (!!host.__dshNativePageCovered === value) return;
 		host.__dshNativePageCovered = value;
@@ -165,7 +239,9 @@ function connectTavernDrawer(host, port, model) {
 	}
 	function publish() {
 		const state = model.current;
-		const snapshot = JSON.stringify({
+		actions.clear();
+		const layout = layoutEnabled && nativeSidebarLayout(host, state, handles, actions);
+		const data = {
 			type: "list", active: state.current, collapsed: state.collapsed,
 			navigation: 3, models: !!state.models, play: !!state.play, library: !!state.library,
 			rows: state.history.map(row => ({
@@ -173,14 +249,21 @@ function connectTavernDrawer(host, port, model) {
 				card: String(row.cardName || "").slice(0, 80), favorite: !!row.favorite,
 				...(state.play ? { editTitle: String(row.title || "").slice(0, 80) } : {})
 			}))
-		});
+		};
+		let snapshot = JSON.stringify(layout ? { ...data, layout } : data);
+		// Keep very large histories below DrawerChannel's message limit.
+		if (layout && snapshot.length > 2000000) {
+			for (const entry of layout.entries) delete entry.preview;
+			snapshot = JSON.stringify({ ...data, layout });
+			if (snapshot.length > 2000000) snapshot = JSON.stringify(data);
+		}
 		if (snapshot !== previous) {
 			previous = snapshot;
 			port.postMessage(snapshot);
 		}
 	}
 	// Only an opaque, request-scoped key crosses back from Android. Paths,
-	// raw card data, scripts and chat previews stay inside the web app.
+	// raw card data and scripts stay inside the web app.
 	async function loadCards(request) {
 		libraryRequest = request;
 		cards.clear();
@@ -283,11 +366,21 @@ function connectTavernDrawer(host, port, model) {
 		if (disposed || !message) return;
 		if (message.type === "off") return dispose();
 		if (message.type === "attached") {
+			if (message.value >= 4 && model.current.sideList) {
+				layoutEnabled = true;
+				publish();
+			}
 			host.__dshOpenNativeDrawer = open;
 			if (message.value >= 3 && host.matchMedia?.("(max-width: 767px) and (pointer: coarse)").matches) setNativeEdit(edit);
 			return;
 		}
 		const state = model.current;
+		if (layoutEnabled && ["sidebar", "moreHistory"].includes(message.type)) {
+			if (!state.collapsed || pending || action) return;
+			if (message.type === "sidebar") actions.get(message.id)?.();
+			if (message.type === "moreHistory") state.growHistoryWindow();
+			return;
+		}
 		if (message.type === "covered" || message.type === "uncovered") {
 			covered(message.type === "covered");
 			return;
@@ -383,6 +476,12 @@ function useTavernNativeDrawer(state) {
 		frame.current = window.document?.querySelector('[data-mobile-nav="frame"]')
 			|| window.document?.querySelector("[data-shell-overlay]")?.parentElement;
 		const observer = frame.current && new MutationObserver(() => channel.current?.schedule());
+		const sidebar = model.current.sideList?.current?.closest(".dsh-tavern-sidebar");
+		if (sidebar && observer) {
+			observer.observe(sidebar, { childList: true, subtree: true, characterData: true, attributes: true,
+				attributeFilter: ["class", "disabled", "aria-expanded", "data-native-session"] });
+			observer.observe(window.document.documentElement, { attributes: true, attributeFilter: ["class", "data-ds-dark-theme"] });
+		}
 		observer?.observe(frame.current, { attributes: true, attributeFilter: ["data-sidebar-collapsed", "data-sidebar-drawer"] });
 		function receive(event) {
 			if (!event.isTrusted || event.source !== null || event.data !== "dsh-native-drawer-v1" || event.ports.length !== 1) return;
