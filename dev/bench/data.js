@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797905454472,
+  "lastUpdate": 1797911059382,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -1728,6 +1728,60 @@ window.BENCHMARK_DATA = {
             "value": 57.54,
             "unit": "MB",
             "extra": "min=55.21, max=63.14, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "weixinlu824@gmail.com",
+            "name": "weixinlu824-cpu",
+            "username": "weixinlu824-cpu"
+          },
+          "committer": {
+            "email": "weixinlu824@gmail.com",
+            "name": "weixinlu824-cpu",
+            "username": "weixinlu824-cpu"
+          },
+          "distinct": true,
+          "id": "694a87151677b6483dc6fb6aff32e00f6dc8715d",
+          "message": "docs(image): clarify Gemini defaults for new and saved channels\n\nRefs #2265",
+          "timestamp": "2026-12-22T11:36:54+08:00",
+          "tree_id": "50902bdf4fa1958cc7427969e63d13eef19cab51",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/694a87151677b6483dc6fb6aff32e00f6dc8715d"
+        },
+        "date": 1797911058075,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 480,
+            "unit": "ms",
+            "extra": "min=468, max=500, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 3157,
+            "unit": "ms",
+            "extra": "min=2822, max=3438, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 620,
+            "unit": "ms",
+            "extra": "min=557, max=693, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 54.07,
+            "unit": "MB",
+            "extra": "min=53.11, max=56.09, runs=3"
           }
         ]
       }
