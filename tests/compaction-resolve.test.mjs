@@ -28,3 +28,24 @@ test('resolveAgentCompaction reads the preset-scoped serviceFor engine', async (
   assert.equal(await resolveAgentCompaction(ctx, agent), engine)
   assert.deepEqual(seen, [agent, 'compaction'])
 })
+
+test('manual card compaction uses the host-configured engine, while story compaction stays coordinated', async () => {
+  const source = readFileSync(new URL('../tavern-plugin/lib/index.js', import.meta.url), 'utf8')
+  assert.ok(/createPlayHandlers\(\{[^{}]*\bagentCompaction:\s*configureAgentCompaction\b/.test(source),
+    'the host supplies the configured compaction service to the play RPC')
+  const { signal } = new AbortController(), agent = {}, calls = []
+  const configure = async target => {
+    calls.push(['configure', target])
+    return { compactNow: async (target, signal) => { calls.push(['compact', target, signal]); return true } }
+  }
+  const coordinated = { status: 'completed' }
+  const handlers = createPlayHandlers({
+    chatForSession: async mode => ({ mode }), str: String, compactionAbort: { signal }, agentCompaction: configure,
+    withCompactionSession: async (id, run) => { calls.push(['use', id]); return run(agent) },
+    autoCompaction: { run: async (id, options) => { calls.push(['coordinate', id, options]); return coordinated } },
+  })
+  assert.equal((await handlers.runCompaction({ sessionId: 'card' })).result.foreground.status, 'succeeded')
+  assert.deepEqual(calls.splice(0), [['use', 'card'], ['configure', agent], ['compact', agent, signal]])
+  assert.deepEqual(await handlers.runCompaction({ sessionId: 'story' }), { result: coordinated })
+  assert.deepEqual(calls, [['coordinate', 'story', { manual: true, signal }]])
+})
