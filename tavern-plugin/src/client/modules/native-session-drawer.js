@@ -49,6 +49,7 @@ function plainNativeDraft(input, card) {
 
 // Read the mounted phone sidebar, including extension tabs and the current skin.
 // Button handles are local to this document. Never accept a selector from Android.
+const nativeRowMenu = ".dsh-tavern-side-row-menu";
 const nativeFullSidebar = ".dsh-tavern-sidebar:not(.collapsed)";
 const nativeSettingsPanel = '[data-shortcut-modal="settings"]';
 const nativePickerPanel = ".dsh-tavern-picker-overlay .dsh-tavern-card-picker";
@@ -64,20 +65,24 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 		if (!handles.has(node)) handles.set(node, String(++handles.serial));
 		const label = text(node);
 		const id = handles.get(node) + ":" + label;
-		actions.set(id, () => {
-			if (!node.isConnected || node.disabled || text(node) !== label) return;
-			let expand = false;
+		const live = () => node.isConnected && !node.disabled && text(node) === label;
+		actions.set(id, request => {
+			if (!live()) return;
 			if (panel === nativeSettingsPanel) {
-				// The host account launcher opens a menu first, even with the drawer collapsed.
+				// The account launcher opens a menu first, even with the drawer collapsed.
 				openSettingsSection();
-			} else {
-				if (panel) {
-					state.full();
-					expand = true;
-				}
-				node.click();
+				return { selector: panel };
 			}
-			return { selector: panel, expand };
+			if (panel) state.full();
+			if (request && panel === nativeRowMenu) {
+				// The portalled menu measures its anchor once. Opening it offscreen
+				// clamps it to the opposite edge even after the drawer arrives.
+				return { selector: panel, expand: true, afterExpand: () => {
+					if (live()) node.click();
+				} };
+			}
+			node.click();
+			return { selector: panel, expand: !!panel };
 		});
 		return { id, label, disabled: node.disabled, active: node.classList.contains("active") };
 	}
@@ -100,7 +105,7 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 			entries.push({ session: node.dataset.nativeSession, name: text(node.querySelector(".dsh-tavern-side-row-title")),
 				preview: text(preview).slice(0, 300), expanded: !!preview?.classList.contains("expanded"),
 				meta: Array.from(node.querySelectorAll(".dsh-tavern-side-row-meta span"), text).join("  "),
-				menu: button(node.querySelector(".dsh-tavern-side-row-more"), '.dsh-tavern-side-row-menu'),
+				menu: button(node.querySelector(".dsh-tavern-side-row-more"), nativeRowMenu),
 				expand: button(node.querySelector(".dsh-tavern-side-row-expand")), generating: node.classList.contains("is-generating") });
 		}
 	}
@@ -160,7 +165,7 @@ function connectTavernDrawer(host, port, model) {
 		if (Array.isArray(saved)) pins = new Set(saved.filter(id => typeof id === "string"));
 	} catch (_) {}
 	let panelFrame = 0;
-	function waitForPanel(request, selector, type = "panelReady", expand = false) {
+	function waitForPanel(request, selector, type = "panelReady", expand = false, afterExpand = null) {
 		host.cancelAnimationFrame(panelFrame);
 		const until = host.performance.now() + 1800;
 		// The phone sidebar slides in over 240ms. Revealing the native sheet before
@@ -174,11 +179,21 @@ function connectTavernDrawer(host, port, model) {
 		}
 		function check() {
 			if (disposed) return;
+			if (expand && !drawerSettled()) {
+				if (host.performance.now() < until) panelFrame = host.requestAnimationFrame(check);
+				return;
+			}
+			if (afterExpand) {
+				if (host.performance.now() >= until) return;
+				afterExpand();
+				afterExpand = null;
+				panelFrame = host.requestAnimationFrame(check);
+				return;
+			}
 			const panel = host.document.querySelector(selector);
 			const style = panel && host.getComputedStyle(panel);
 			const rect = panel?.getBoundingClientRect();
-			if ((!expand || drawerSettled()) &&
-				(selector !== nativeFullSidebar || !model.current.collapsed) &&
+			if ((selector !== nativeFullSidebar || !model.current.collapsed) &&
 				rect?.width && rect.height && rect.left < host.innerWidth && rect.right > 0 &&
 				rect.top < host.innerHeight && rect.bottom > 0 && !panel.closest("[hidden], [inert]") &&
 				panel.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false &&
@@ -469,10 +484,10 @@ function connectTavernDrawer(host, port, model) {
 		if (layoutEnabled && ["sidebar", "moreHistory"].includes(message.type)) {
 			if (!state.collapsed || pending || action) return;
 			if (message.type === "sidebar") {
-				const target = actions.get(message.id)?.();
+				const target = actions.get(message.id)?.(message.request);
 				if (message.request && target?.selector) {
 					waitForPanel(message.request, target.selector,
-						target.selector === nativeSettingsPanel ? "settingsReady" : "panelReady", target.expand);
+						target.selector === nativeSettingsPanel ? "settingsReady" : "panelReady", target.expand, target.afterExpand);
 				}
 			}
 			if (message.type === "moreHistory") state.growHistoryWindow();

@@ -454,6 +454,7 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
       <div class="dsh-tavern-history-group-items"><div class="dsh-tavern-side-row" data-native-session="A">
         <span class="dsh-tavern-side-row-title">开局</span><div class="dsh-tavern-side-row-preview">推门</div>
         <button class="dsh-tavern-side-row-expand"></button>
+        <button class="dsh-tavern-side-row-more">⋯</button>
       </div></div>
     </section></div>
     <button class="dsh-tavern-update-button" disabled>检查更新</button>
@@ -499,6 +500,40 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
       if (snapshot.type !== type || snapshot.request !== message.request) throw Error(message.type + ' 目标显示后应交接')
       panel.remove()
     }
+    // The fallback menu is portalled outside the moving sidebar and measures on click.
+    const drawer = document.createElement('div')
+    drawer.dataset.sidebarDrawer = ''
+    const column = document.createElement('div')
+    column.className = 'host_sidebarCol'
+    column.style.transform = 'translateX(-100vw)'
+    drawer.append(column)
+    document.body.append(drawer)
+    column.append(document.querySelector('.dsh-tavern-sidebar'))
+    const more = column.querySelector('.dsh-tavern-side-row-more')
+    const popup = document.createElement('div')
+    popup.className = 'dsh-tavern-side-row-menu'
+    popup.textContent = '彻底删除'
+    more.onclick = () => {
+      popup.style.position = 'fixed'
+      popup.style.left = more.getBoundingClientRect().left + 'px'
+      document.body.append(popup)
+    }
+    const beforeMenu = snapshot
+    send({ type: 'sidebar', id: layout.entries[1].menu.id, request: 9 })
+    await frame()
+    if (popup.isConnected || beforeMenu !== snapshot) throw Error('侧栏滑入前不应定位或显示会话菜单')
+    column.style.transform = 'none'
+    await frame()
+    await frame()
+    if (snapshot.type !== 'panelReady' || snapshot.request !== 9 ||
+        popup.getBoundingClientRect().left !== more.getBoundingClientRect().left) throw Error('会话菜单应按最终按钮位置定位')
+    popup.remove()
+    column.style.transform = 'translateX(-100vw)'
+    send({ type: 'sidebar', id: layout.entries[1].menu.id, request: 10 })
+    more.remove()
+    column.style.transform = 'none'
+    await frame()
+    if (popup.isConnected) throw Error('滑入期间会话被移除后不能打开旧菜单')
     const manager = document.createElement('div')
     manager.className = 'dsh-tavern-history-manager'
     manager.textContent = '管理存档'
@@ -555,7 +590,7 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
   assert.equal(result.layout.entries[0].expanded, true)
   assert.equal(result.layout.entries[1].session, 'A')
   assert.equal(result.layout.entries[1].preview, '推门')
-  assert.deepEqual(result.calls, ['创作', '书店1', 'full', '管理', '账户', '设置'])
+  assert.deepEqual(result.calls, ['创作', '书店1', 'full', '⋯', 'full', 'full', '管理', '账户', '设置'])
 })
 
 test('置顶独立于收藏，重连保留顺序，取消后恢复原排序', () => {
