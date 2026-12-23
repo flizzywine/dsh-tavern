@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798022717655,
+  "lastUpdate": 1798035654715,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -2808,6 +2808,60 @@ window.BENCHMARK_DATA = {
             "value": 70.86,
             "unit": "MB",
             "extra": "min=68.71, max=74.09, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "f0bef045e6391609bb676f7df40d906f73932203",
+          "message": "fix(play): 候选操作栏在非会话模式切换时保持 hooks 顺序\n\n把 sessionMode 提前返回移到 hooks 之后，避免会话模式切换时 React 报 hooks 顺序错误，\n候选按钮与压缩状态栏随之挂掉。",
+          "timestamp": "2026-12-23T21:58:20+08:00",
+          "tree_id": "d0976f200d66e29483581a7b8506f1a0a3f67798",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/f0bef045e6391609bb676f7df40d906f73932203"
+        },
+        "date": 1798035653085,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 512,
+            "unit": "ms",
+            "extra": "min=468, max=600, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2553,
+            "unit": "ms",
+            "extra": "min=2548, max=2898, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 520,
+            "unit": "ms",
+            "extra": "min=505, max=630, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=133.3, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 63.87,
+            "unit": "MB",
+            "extra": "min=63.66, max=72.23, runs=3"
           }
         ]
       }
