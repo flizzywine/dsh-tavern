@@ -4726,14 +4726,15 @@ html[data-dsh-native-webview="1"] *::after {
 html[data-dsh-native-webview="1"] [data-mobile-nav="session-log-menu"] {
   background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #fff));
 }
-/* APK 长按由酒馆的操作菜单处理。编辑区保留系统选字和粘贴。 */
-html[data-dsh-native-webview="1"] body :not(input, textarea, [contenteditable], [contenteditable] *) {
-  -webkit-user-select: none !important;
-  user-select: none !important;
+/* APK 长按由酒馆的操作菜单处理。编辑区保留系统选字和粘贴。
+   排除名单里的四处是供玩家复制的内容，连同子元素按各自的样式选字；:where 不抬高这条规则的优先级。 */
+html[data-dsh-native-webview="1"] body :not(input, textarea, [contenteditable], [contenteditable] *,
+  :where(.dsh-tavern-error-message, .dsh-tavern-error-raw, .dsh-tavern-image-plan dd, .dsh-wbl-preview-text),
+  :where(.dsh-tavern-error-message, .dsh-tavern-error-raw, .dsh-tavern-image-plan dd, .dsh-wbl-preview-text) *) {
+  user-select: none;
 }
 html[data-dsh-native-webview="1"] body :is(input, textarea, [contenteditable]:not([contenteditable="false"])) {
-  -webkit-user-select: text !important;
-  user-select: text !important;
+  user-select: text;
 }
 
 /* 原生 APK 的版本检查与热更新完全由启动页负责，隐藏主界面侧栏底部的检查更新、更新源与离线安装包控件，
