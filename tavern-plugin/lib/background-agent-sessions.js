@@ -705,12 +705,15 @@ export function createBackgroundAgentSessions(options, task) {
     // Joint game maintenance names the parent even for a cold clerk. Standalone
     // commands share the resident queue but keep their own model routing.
     const parentSessionId = str(input.parentSessionId)
+    const explicitSelection = input.selection && str(input.selection.provider) && str(input.selection.model)
+      ? { provider: str(input.selection.provider), model: str(input.selection.model) }
+      : null
     const owner = resident?.parentSessionId || parentSessionId
-    const run = () => compactSession(sessionId, parentSessionId, input.signal)
+    const run = () => compactSession(sessionId, parentSessionId, input.signal, explicitSelection)
     return owner ? enqueue(resident?.queueKey || owner, owner, run) : run()
   }
 
-  async function compactSession(sessionId, parentSessionId, signal = new AbortController().signal) {
+  async function compactSession(sessionId, parentSessionId, signal = new AbortController().signal, explicitSelection = null) {
     if (stopped) throw new Error('后台 Agent 管理器已关闭')
     signal.throwIfAborted()
     if (activeSessions.has(sessionId)) throw new Error('后台 Agent 正在执行任务，请等待完成后再压缩')
@@ -730,13 +733,13 @@ export function createBackgroundAgentSessions(options, task) {
       }
       signal.throwIfAborted()
       if (typeof agent.whenIdle === 'function') await agent.whenIdle()
-      if (!parentSessionId || !options.resolveModelSelection) return await compactAgent(agent, signal)
+      if (!explicitSelection && (!parentSessionId || !options.resolveModelSelection)) return await compactAgent(agent, signal)
       // Native /compact reads the previous request header. Bind the parent's current
       // choice only while this queued command runs, not to the resident's next turn.
       const previous = requestContexts.get(sessionId)
-      const selection = await options.resolveModelSelection({ sessionId: parentSessionId, task: 'compaction' })
+      const selection = explicitSelection || await options.resolveModelSelection({ sessionId: parentSessionId, task: 'compaction' })
       if (!selection) throw new Error('未找到可用的后台压缩模型')
-      requestContexts.set(sessionId, { scope: 'background', task: 'compaction', parentSessionId, selection })
+      requestContexts.set(sessionId, { scope: 'background', task: 'compaction', parentSessionId: parentSessionId || sessionId, selection })
       try { return await compactAgent(agent, signal) }
       finally {
         if (previous) requestContexts.set(sessionId, previous)

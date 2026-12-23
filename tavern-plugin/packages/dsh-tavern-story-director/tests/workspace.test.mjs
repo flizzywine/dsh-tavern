@@ -69,6 +69,14 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     notifyResourceChanges(kinds) { calls.push(['notifyResourceChanges', kinds]) },
     async callHost(name, args) {
       calls.push([name, args])
+      if (name === director + '/compact') {
+        state = {
+          ...state,
+          contextUsage: { usedTokens: 12000, contextWindow: 100000, percent: 12 },
+          lastCompaction: { compacted: true, message: '压缩完成', at: Date.now() }
+        }
+        return state
+      }
       if (name === director + '/state') return state
       if (name === director + '/characters') return structuredClone(charactersArchive)
       if (name === director + '/save-character') {
@@ -165,9 +173,11 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.equal(input.rows, 1)
     const edit = value => setFieldValue(input, value)
     assert.deepEqual(Array.from(shortcuts.querySelectorAll('button'), button => button.textContent),
-      ['Guide', '人物档案 (1)', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏', '人物设计'])
+      ['Guide', '人物档案 (1)', '查看轨迹', '压缩上下文', '重开对话', '讨论后续剧情', '调控剧情节奏', '人物设计'])
     const traceButton = [...shortcuts.querySelectorAll('button')].find(button => button.textContent === '查看轨迹')
     assert.equal(traceButton.disabled, true)
+    const compactButton = [...shortcuts.querySelectorAll('button')].find(button => button.textContent === '压缩上下文')
+    assert.equal(compactButton.disabled, true)
     assert.ok(shortcuts.compareDocumentPosition(input) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)
 
     // 打开合并后的 Guide 队列面板并测试队列操作：新增、多行编辑、上下移动、删除、清空、已用回看
@@ -373,6 +383,20 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.equal(calls.at(-1)[0], 'notifyResourceChanges')
     assert.deepEqual(Array.from(calls.at(-1)[1]), ['cards', 'worldbooks'])
     assert.match(host.querySelector('.tavern-director-transcript').textContent, /已保存人物档案：沈砚舟[\s\S]*已写入世界书：沈砚舟/)
+
+    // 侧边导演展示上下文百分比并支持点击压缩上下文，压缩后立即刷新百分比与反馈
+    await act(async () => {
+      state = { ...state, contextUsage: { usedTokens: 42000, contextWindow: 100000, percent: 42 } }
+      watches.get('director')?.(state)
+    })
+    const ctxButton = host.querySelector('.tavern-director-context')
+    assert.ok(ctxButton)
+    assert.equal(ctxButton.textContent, '42%')
+    assert.equal(compactButton.disabled, false)
+    await click('压缩上下文')
+    assert.equal(calls.at(-1)[0], director + '/compact')
+    assert.equal(host.querySelector('.tavern-director-context').textContent, '12%')
+    assert.match(host.querySelector('.tavern-director-feedback[role="status"]').textContent, /压缩完成（当前约 12%）/)
 
     const slots = new Map(), tabs = new Map()
     let retained, released = 0

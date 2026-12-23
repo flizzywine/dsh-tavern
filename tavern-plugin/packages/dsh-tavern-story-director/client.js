@@ -470,6 +470,8 @@ window.__ModuleLoader__.load({
       const [sending, setSending] = React.useState(null)
       const [switching, setSwitching] = React.useState(false)
       const [resetting, setResetting] = React.useState(false)
+      const [compactingLocal, setCompactingLocal] = React.useState(false)
+      const [compactNotice, setCompactNotice] = React.useState('')
       const [error, setError] = React.useState('')
       const [loadAttempt, reload] = React.useState(0)
       const [guideOpen, setGuideOpen] = React.useState(false)
@@ -725,6 +727,30 @@ window.__ModuleLoader__.load({
         catch (failure) { setError(failure.message || String(failure)) }
       }
 
+      async function compactDirectorContext() {
+        if (!traceId || compacting || waiting || reopening || syncing) return
+        setError('')
+        setCompactNotice('')
+        setCompactingLocal(true)
+        try {
+          const next = await ui.callHost(plugin + '/compact', { gameId })
+          applyResponse(next)
+          const msg = next?.lastCompaction?.message || (next?.lastCompaction?.compacted ? '压缩完成' : '没有可压缩的历史')
+          const pct = Number.isFinite(next?.contextUsage?.percent) ? `（当前约 ${next.contextUsage.percent}%）` : ''
+          setCompactNotice(msg + pct)
+        } catch (failure) {
+          setError(failure.message || String(failure))
+        } finally {
+          setCompactingLocal(false)
+        }
+      }
+
+      React.useEffect(() => {
+        if (!compactNotice || typeof globalThis.setTimeout !== 'function') return
+        const timer = globalThis.setTimeout(() => setCompactNotice(''), 5000)
+        return () => globalThis.clearTimeout?.(timer)
+      }, [compactNotice])
+
       async function stop() {
         try {
           if (await ui.callHost(plugin + '/stop', { gameId, runId: activity.id })) {
@@ -735,8 +761,9 @@ window.__ModuleLoader__.load({
 
       const waiting = Boolean(sending) || state?.phase === 'chat'
       const reopening = resetting || state?.phase === 'reset'
+      const compacting = compactingLocal || state?.phase === 'compact'
       const syncing = state?.phase === 'timeline'
-      const changingGuide = switching || state?.phase === 'switch' || reopening || syncing
+      const changingGuide = switching || state?.phase === 'switch' || reopening || syncing || compacting
       const busy = !state?.model || waiting || changingGuide
       const live = !reopening && !syncing ? activity : null
       const messages = state?.turns.slice() ?? []
@@ -749,6 +776,14 @@ window.__ModuleLoader__.load({
       const completed = [...messages.map(item => ({ item })), ...(state?.reviews ?? []).map(item => ({ item, review: true }))]
         .sort((a, b) => (a.item.order ?? (a.item.live ? Infinity : 0)) - (b.item.order ?? (b.item.live ? Infinity : 0)))
       const traceId = live?.traceSessionId || state?.traceSessionId || completed.findLast(({ item }) => item.traceSessionId)?.item.traceSessionId
+      const contextUsage = state?.contextUsage && Number.isFinite(state.contextUsage.percent) ? state.contextUsage : null
+      const formatCompactTokens = value => {
+        const n = Number(value)
+        if (!Number.isFinite(n) || n < 0) return '0'
+        if (n >= 1_000_000) return (Math.round(n / 100_000) / 10) + 'M'
+        if (n >= 1_000) return (Math.round(n / 100) / 10) + 'K'
+        return String(Math.round(n))
+      }
 
       const guideButton = h('button', {
         type: 'button', className: 'tavern-director-shortcut',
@@ -808,7 +843,13 @@ window.__ModuleLoader__.load({
           onClick: () => trace(traceId)
         }, (globalThis.__dshTavernT?.("common.86ff6f36") ?? "查看轨迹")),
         h('button', {
-          type: 'button', className: 'tavern-director-shortcut', disabled: !state || reopening,
+          type: 'button', className: 'tavern-director-shortcut', disabled: !traceId || reopening || waiting || compacting,
+          'aria-busy': compacting || undefined,
+          title: compacting ? '正在压缩导演上下文…' : (traceId ? '压缩侧边导演的对话历史以释放上下文空间' : '导演运行后可以压缩上下文'),
+          onClick: () => void compactDirectorContext()
+        }, compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")),
+        h('button', {
+          type: 'button', className: 'tavern-director-shortcut', disabled: !state || reopening || compacting,
           onClick: resetConversation
         }, (globalThis.__dshTavernT?.("storyDirectorClient.db3222d0") ?? "重开对话")),
         currentPromptTemplates.map(([label, prompt]) => {
@@ -819,10 +860,11 @@ window.__ModuleLoader__.load({
             onClick: () => { setQuestion(draft); composerInput.current?.focus() }
           }, label)
         }))
-      const status = reopening ? (globalThis.__dshTavernT?.("storyDirectorClient.9009fcb6") ?? "正在重开对话…") : syncing ? (globalThis.__dshTavernT?.("storyDirectorClient.abc7fc0c") ?? "正在同步正文…")
+      const status = compacting ? '正在压缩导演上下文…' : reopening ? (globalThis.__dshTavernT?.("storyDirectorClient.9009fcb6") ?? "正在重开对话…") : syncing ? (globalThis.__dshTavernT?.("storyDirectorClient.abc7fc0c") ?? "正在同步正文…")
         : waiting && !live?.text ? (globalThis.__dshTavernT?.("storyDirectorClient.6d4ccb18") ?? "导演正在回复…")
         : !state && !error ? (globalThis.__dshTavernT?.("storyDirectorClient.c322f6f7") ?? "正在读取导演对话…")
-        : state && !state.model ? (globalThis.__dshTavernT?.("storyDirectorClient.49b4f664") ?? "请先选择侧边导演的模型。") : ''
+        : state && !state.model ? (globalThis.__dshTavernT?.("storyDirectorClient.49b4f664") ?? "请先选择侧边导演的模型。")
+        : compactNotice || ''
       const requestFor = item => state?.lastRequest?.id === item.id ? state.lastRequest : undefined
       const sendButton = h('button', {
         type: 'submit', className: 'tavern-director-action', disabled: busy || !question.trim(), 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送"), title: (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送")
@@ -863,6 +905,27 @@ window.__ModuleLoader__.load({
             }
           }),
           h('div', { className: 'tavern-director-composer-bar' },
+            contextUsage && h('button', {
+              type: 'button',
+              className: 'tavern-director-context',
+              'data-tone': contextUsage.percent >= 80 ? 'danger' : contextUsage.percent >= 65 ? 'warn' : 'normal',
+              disabled: !traceId || compacting || waiting || reopening || syncing,
+              'aria-busy': compacting || undefined,
+              'aria-label': `导演上下文已用 ${contextUsage.percent}%`,
+              title: compacting
+                ? '正在压缩导演上下文…'
+                : `导演上下文约 ${formatCompactTokens(contextUsage.usedTokens)} / ${formatCompactTokens(contextUsage.contextWindow)} tokens（${contextUsage.percent}%），点击压缩`,
+              onClick: () => void compactDirectorContext()
+            },
+              h('svg', { viewBox: '0 0 14 14', width: 13, height: 13, 'aria-hidden': 'true' },
+                h('circle', { className: 'tavern-director-context-track', cx: 7, cy: 7, r: 5.2 }),
+                h('circle', {
+                  className: 'tavern-director-context-fill',
+                  cx: 7, cy: 7, r: 5.2,
+                  strokeDasharray: `${(2 * Math.PI * 5.2 * contextUsage.percent) / 100} ${2 * Math.PI * 5.2}`,
+                  transform: 'rotate(-90 7 7)'
+                })),
+              h('span', null, compacting ? '…' : `${contextUsage.percent}%`)),
             h(ModelPicker, {
               catalog: models?.catalog, model: state?.model, disabled: !state || waiting || changingGuide,
               failed: modelLoadFailed, retry: () => reloadModels(value => value + 1), choose: setModel
@@ -938,6 +1001,19 @@ window.__ModuleLoader__.load({
             .tavern-director-composer textarea::placeholder { color:var(--dsw-alias-label-tertiary); }
             .tavern-director-composer:has(textarea:focus-visible) { border-color:var(--dsw-alias-border-l2, var(--dsw-alias-hairline)); }
             .tavern-director-composer-bar { display:flex; align-items:center; justify-content:flex-end; gap:5px; min-height:28px; }
+            .tavern-director-context {
+              margin-right:auto; flex:none; display:inline-flex; align-items:center; gap:4px;
+              min-height:22px; padding:1px 7px; border:1px solid var(--dsw-alias-hairline, var(--dsh-tavern-accent-hairline));
+              border-radius:999px; background:transparent; color:var(--dsw-alias-label-secondary);
+              font:var(--dsw-font-xxs-12); font-variant-numeric:tabular-nums; cursor:pointer;
+            }
+            .tavern-director-context:hover:not(:disabled) { background:var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-fill-2)); color:var(--dsw-alias-label-primary); }
+            .tavern-director-context:disabled { opacity:.55; cursor:default; }
+            .tavern-director-context svg { flex:none; }
+            .tavern-director-context-track { fill:none; stroke:var(--dsw-alias-border-l2, rgba(127,127,127,.28)); stroke-width:1.8; }
+            .tavern-director-context-fill { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
+            .tavern-director-context[data-tone="warn"] { color:#d97706; border-color:color-mix(in srgb, #d97706 45%, transparent); }
+            .tavern-director-context[data-tone="danger"] { color:var(--dsh-tavern-accent-error, #d1493b); border-color:color-mix(in srgb, #d1493b 50%, transparent); }
             .tavern-director-model { display:flex; min-width:0; }
             .tavern-director-model > * { min-width:0; }
             .tavern-director-model-button {

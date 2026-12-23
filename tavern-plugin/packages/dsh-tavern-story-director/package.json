@@ -1,7 +1,7 @@
 {
   "name": "dsh-tavern-story-director",
   "displayName": "侧边导演",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "在侧栏讨论剧情、设计人物档案，并以按轮推进的 Guide 队列指导后续正文。",
   "type": "module",
   "exports": { ".": "./lib/index.js", "./client": "./client.js" },

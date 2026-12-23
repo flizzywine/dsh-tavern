@@ -96,14 +96,19 @@ export function apply(ctx) {
 
   async function present(gameId, state, phase = '', anchor) {
     const latest = anchor ?? await tavern.getTurnState({ gameId })
-    const [resolved, archive] = await Promise.all([
+    const traceSessionId = clean(state?.traceSessionId)
+    const [resolved, archive, contextUsage] = await Promise.all([
       inspectQueue(tavern, gameId, state.queue, latest),
-      typeof tavern.getCharacterDesigns === 'function' ? readCharacterArchive(gameId) : null
+      typeof tavern.getCharacterDesigns === 'function' ? readCharacterArchive(gameId) : null,
+      traceSessionId && typeof tavern.getTaskContext === 'function'
+        ? tavern.getTaskContext({ gameId, sessionId: traceSessionId, selection: state.model }).catch(() => null)
+        : null
     ])
     return {
       ...state,
       phase,
       ...(archive ? { characterCount: archive.characters.length } : {}),
+      ...(contextUsage ? { contextUsage } : { contextUsage: null }),
       guideQueue: {
         used: resolved.used,
         pending: resolved.pending,
@@ -637,6 +642,34 @@ export function apply(ctx) {
       }
       if (state.turns.some(turn => turn.id === requestId)) return state
       return decide(gameId, state, { id: requestId, question: value }, signal, run)
+    })
+  })
+
+  tavern.handle(name + '/compact', ({ gameId }) => {
+    gameId = requireGameId(gameId)
+    const previous = runs.get(gameId)
+    if (previous?.phase === 'compact') return previous.promise
+    if (previous) throw new Error('导演正在处理上一条操作')
+    if (typeof tavern.compactTaskSession !== 'function') throw new Error('当前版本不支持压缩侧边导演上下文')
+    return start(gameId, 'compact', null, async (state, signal) => {
+      const targetId = clean(state.traceSessionId)
+      if (!targetId) throw new Error('侧边导演还没有可压缩的对话历史')
+      await publish(gameId, state, 'compact')
+      const result = await tavern.compactTaskSession({
+        gameId,
+        sessionId: targetId,
+        selection: state.model,
+        signal
+      })
+      signal.throwIfAborted()
+      return {
+        ...state,
+        lastCompaction: {
+          compacted: Boolean(result?.compacted),
+          message: clean(result?.message) || (result?.compacted ? '压缩完成' : '没有可压缩的历史'),
+          at: Date.now()
+        }
+      }
     })
   })
 

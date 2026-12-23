@@ -1983,6 +1983,28 @@ export function createTavernPluginApi(deps) {
       })
     },
 
+    async getTaskContext({ gameId, sessionId, selection } = {}) {
+      const owner = ownerOf(this)
+      const game = await requireGame(owner, gameId)
+      if (typeof deps.getTaskContext !== 'function') return null
+      const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+      if (!sid) return null
+      return await deps.getTaskContext({ gameId: game.sessionId, sessionId: sid, selection })
+    },
+
+    async compactTaskSession({ gameId, sessionId, selection, signal } = {}) {
+      const owner = ownerOf(this)
+      const game = await requireEnabledGame(owner, gameId)
+      if (typeof deps.compactTaskSession !== 'function') throw new Error('当前版本不支持压缩子代理上下文')
+      const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+      if (!sid) throw new Error('没有可压缩的对话历史')
+      const result = await deps.compactTaskSession({ gameId: game.sessionId, sessionId: sid, selection, signal })
+      const context = typeof deps.getTaskContext === 'function'
+        ? await deps.getTaskContext({ gameId: game.sessionId, sessionId: sid, selection }).catch(() => null)
+        : null
+      return { ...result, ...(context ? { context } : {}) }
+    },
+
     bodyGenerator({ name, title, prepare, generate, controlInput = false } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
