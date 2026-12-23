@@ -319,7 +319,7 @@
                         }
                         const label = compactionCompletedLabel(operation);
                         setResultLabel(label);
-						compactionRuns.finish(props.sessionId, runToken, { phase: "completed", message: label, title: detail, completedAt: Date.now() });
+						compactionRuns.finish(props.sessionId, runToken, { phase: "completed", message: label, title: detail, operation, completedAt: operation.completedAt || Date.now() });
 					} catch (err) { compactionRuns.finish(props.sessionId, runToken, { phase: "failed", message: String(err && err.message || err) }); }
 					finally { setBusy(false); liveTavernView.invalidate(props.sessionId); }
 				}

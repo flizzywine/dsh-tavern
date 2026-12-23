@@ -390,13 +390,70 @@
                 return { ...section, tokens: estimateTavernTokens(section.text), searchText: (section.title + " " + sourceTags + " " + section.text).toLowerCase() };
             });
         }
-        function syncBootTriggerVisual(sessionId, summary) {
+        function resolvePostCompactionEstimate(operation, record, meta, summary) {
+            if (!operation || operation.status !== "completed") return null;
+            if (operation.foreground && operation.foreground.status !== "succeeded") return null;
+            const completedAt = Number(operation.completedAt) || 0;
+            if (!(completedAt > 0)) return null;
+            const recordAt = Number(record && record.createdAt) || 0;
+            if (recordAt >= completedAt) return null;
+            const cw = Number(summary?.contextWindow || meta?.contextWindow || operation.afterContextWindow) || 0;
+            if (!(cw > 0)) return null;
+            const baseTokens = Number(record?.cacheDiff?.usage?.totalInputTokens) || Number(summary?.totalTokens) || 0;
+            let estimatedTokens = null;
+            if (baseTokens > 0 && Number.isFinite(operation.savedTokens)) {
+                estimatedTokens = Math.max(Number(operation.afterTokens) || 0, Math.round(baseTokens - operation.savedTokens));
+            } else if (Number.isFinite(operation.afterTokens)) {
+                estimatedTokens = Math.round(operation.afterTokens);
+            } else if (Number.isFinite(operation.afterPercent)) {
+                estimatedTokens = Math.round((operation.afterPercent / 100) * cw);
+            }
+            if (estimatedTokens === null || !Number.isFinite(estimatedTokens)) return null;
+            const percent = Math.min(100, Math.max(0, Math.round((estimatedTokens / cw) * 100)));
+            return { percent, tokens: estimatedTokens, contextWindow: cw, completedAt };
+        }
+        function applyPostCompactionToSummary(summary, estimate) {
+            if (!summary || !estimate) return summary;
+            const cw = estimate.contextWindow || summary.contextWindow;
+            const usedPercent = cw > 0 ? Math.min(100, Math.round((estimate.tokens / cw) * 1000) / 10) : estimate.percent;
+            const freeTokens = cw > 0 ? Math.max(0, cw - estimate.tokens) : summary.freeTokens;
+            const threshold = Number(summary.compactionThresholdPercent) || 80;
+            const health = estimate.percent >= threshold ? "danger" : estimate.percent >= Math.max(60, threshold - 15) ? "warn" : "ok";
+            const nextTrigger = summary.triggerState
+                ? {
+                    ...summary.triggerState,
+                    percent: estimate.percent,
+                    level: estimate.percent > 0 ? Math.max(6, Math.min(100, estimate.percent)) : 0,
+                    tone: health === "danger" ? "danger" : (health === "warn" ? "warn" : "normal"),
+                    alertPill: health === "danger" ? (estimate.percent + "%") : ""
+                }
+                : null;
+            return {
+                ...summary,
+                totalTokens: estimate.tokens,
+                contextWindow: cw,
+                usedPercent,
+                freeTokens,
+                health,
+                postCompaction: true,
+                triggerState: nextTrigger
+            };
+        }
+        function pickLatestCompactionOperation(compaction) {
+            const serverOp = compaction && compaction.operation || null;
+            const localOp = compaction && compaction.local && compaction.local.operation || null;
+            if (!serverOp) return localOp;
+            if (!localOp) return serverOp;
+            return (Number(localOp.completedAt) || 0) >= (Number(serverOp.completedAt) || 0) ? localOp : serverOp;
+        }
+        function syncBootTriggerVisual(sessionId, summary, postCompaction) {
             if (typeof window === "undefined") return;
             const bridge = window.__dshTavernGenerationStreamMode;
             if (!bridge || typeof bridge.setContextVisual !== "function") return;
             bridge.setContextVisual({
                 sessionId: sessionId || "",
-                triggerState: summary ? summary.triggerState : null
+                triggerState: summary ? summary.triggerState : null,
+                postCompaction: postCompaction || null
             });
         }
         function safeBucketLabel(bucketKey) {
@@ -497,7 +554,7 @@
                 }
                 const label = compactionOutcomeLabel(operation);
                 if (runs) {
-                    const completed = { phase: "completed", message: label, completedAt: Date.now() };
+                    const completed = { phase: "completed", message: label, operation, completedAt: operation.completedAt || Date.now() };
                     if (typeof runs.finish === "function" && runToken !== null) runs.finish(sessionId, runToken, completed);
                     else runs.set(sessionId, completed);
                 }
@@ -1234,14 +1291,23 @@
                 return rawJsonRef.current.text;
             }
             const sections = React.useMemo(() => buildEnrichedSections(request, { systemSections: record && record.systemSections }), [request, record && record.systemSections]);
-            const summary = React.useMemo(() => {
+            const rawSummary = React.useMemo(() => {
                 if (!record && !meta) return null;
                 if (typeof buildContextWindowSummary !== "function") return null;
                 return buildContextWindowSummary(record, meta, sections);
             }, [record, meta, sections]);
+            const latestCompactionOp = scope === "foreground" ? pickLatestCompactionOperation(compaction) : null;
+            const postCompaction = React.useMemo(
+                () => (scope === "foreground" ? resolvePostCompactionEstimate(latestCompactionOp, record, meta, rawSummary) : null),
+                [scope, latestCompactionOp, record, meta, rawSummary]
+            );
+            const summary = React.useMemo(
+                () => applyPostCompactionToSummary(rawSummary, postCompaction),
+                [rawSummary, postCompaction]
+            );
             React.useEffect(() => {
-                if (scope === "foreground" && summary) syncBootTriggerVisual(props.contextSessionId, summary);
-            }, [props.contextSessionId, scope, summary]);
+                if (scope === "foreground" && (summary || postCompaction)) syncBootTriggerVisual(props.contextSessionId, summary, postCompaction);
+            }, [props.contextSessionId, scope, summary, postCompaction]);
             const injection = foregroundMode === "white-glove"
                 ? sections.findLast(section => isCurrentWhiteGloveInjection(section.value, record.turn)) : undefined;
             const sourceCounts = React.useMemo(() => {
@@ -1461,15 +1527,24 @@
             }, [sessionId, refresh, panelOpen]);
 
             const sections = React.useMemo(() => buildEnrichedSections(latest.record?.request, { systemSections: latest.record?.systemSections }), [latest.record]);
-            const summary = React.useMemo(() => {
+            const rawSummary = React.useMemo(() => {
                 if (!latest.record && !latest.meta) return null;
                 if (typeof buildContextWindowSummary !== "function") return null;
                 return buildContextWindowSummary(latest.record, latest.meta, sections);
             }, [latest.record, latest.meta, sections]);
+            const latestCompactionOp = pickLatestCompactionOperation(compaction);
+            const postCompaction = React.useMemo(
+                () => resolvePostCompactionEstimate(latestCompactionOp, latest.record, latest.meta, rawSummary),
+                [latestCompactionOp, latest.record, latest.meta, rawSummary]
+            );
+            const summary = React.useMemo(
+                () => applyPostCompactionToSummary(rawSummary, postCompaction),
+                [rawSummary, postCompaction]
+            );
 
             React.useEffect(() => {
-                syncBootTriggerVisual(sessionId, summary);
-            }, [sessionId, summary]);
+                syncBootTriggerVisual(sessionId, summary, postCompaction);
+            }, [sessionId, summary, postCompaction]);
 
             const NATIVE_CONTEXT_TRIGGER_SELECTOR = [
                 '[data-composer-dock] [style*="--dsh-context-"] button',
