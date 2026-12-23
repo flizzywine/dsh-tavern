@@ -156,7 +156,7 @@ final class NativeSessionDrawer extends FrameLayout {
             return true;
         });
         empty = label(15, false);
-        empty.setText("当前模式还没有会话\n可在完整侧栏中开始新对话");
+        empty.setText("当前模式还没有会话\n点上方按钮开始新对话");
         empty.setGravity(Gravity.CENTER);
         sheet.addView(empty, new LinearLayout.LayoutParams(MATCH, 0, 1));
         sheet.addView(list, new LinearLayout.LayoutParams(MATCH, 0, 1));

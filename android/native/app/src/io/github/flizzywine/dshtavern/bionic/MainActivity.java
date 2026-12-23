@@ -789,7 +789,7 @@ public final class MainActivity extends Activity {
         advanced.setPadding(dp(10), dp(4), dp(10), dp(4));
         toggle(advanced, "原生会话侧栏（实验）", "nativeSessionDrawer", true, this::render);
         TextView drawerHint = label(advanced, 12, MUTED, false);
-        drawerHint.setText("沿用酒馆侧栏的布局和主题。长按历史标题切换模型，长按管理搜索会话，长按设置调整触感和音效。聊天栏支持原生展开编辑。");
+        drawerHint.setText("沿用酒馆侧栏的布局和主题。聊天栏支持原生展开编辑。");
         drawerHint.setPadding(dp(4), 0, dp(4), dp(10));
         divider(advanced);
         listRow(advanced, "救援存档", INK, v -> confirmRescueExport());
