@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797996357617,
+  "lastUpdate": 1798000741058,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -2700,6 +2700,60 @@ window.BENCHMARK_DATA = {
             "value": 72.71,
             "unit": "MB",
             "extra": "min=68.71, max=73.3, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "cd8603da78f6bf84323b49a99002eda87610473b",
+          "message": "fix(android): 设置直达，原生侧栏等网页侧栏滑入完成再交接\n\n- 原生「设置」直接打开设置窗口，不再先展开网页侧栏再点入口\n- 会话更多菜单、管理存档等展开网页侧栏的入口，等侧栏滑入到位后再交接\n- 补充回归测试；模拟器验证设置约 0.4 秒直达、管理窗口交接无闪屏",
+          "timestamp": "2026-12-23T12:17:53+08:00",
+          "tree_id": "e5cdaa67d74813dc6d0f7c81969f3b03764af426",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/cd8603da78f6bf84323b49a99002eda87610473b"
+        },
+        "date": 1798000739673,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 544,
+            "unit": "ms",
+            "extra": "min=512, max=576, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 3492,
+            "unit": "ms",
+            "extra": "min=3267, max=3501, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 583,
+            "unit": "ms",
+            "extra": "min=576, max=598, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=166.6, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 63.7,
+            "unit": "MB",
+            "extra": "min=62.46, max=74.04, runs=3"
           }
         ]
       }
