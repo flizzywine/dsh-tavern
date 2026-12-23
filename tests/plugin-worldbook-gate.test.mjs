@@ -9,6 +9,7 @@ import { installWorldbookHost } from '../tavern-plugin/lib/host/worldbook.js'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { createPlayWorldBook } from '../tavern-plugin/lib/domain/play-world-book.js'
+import { annotateWorldbookEntriesWithGates, projectWorldbookEntriesWithGates } from '../tavern-plugin/lib/domain/worldbook-gate.js'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { inspectWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
@@ -669,6 +670,31 @@ test('受 registerWorldbookGate 管辖的纯文本常驻条目：不进入冻结
   const diskEntries = mem.cards.get('cards/linwei.json').character_book.entries
   assert.equal('gateControlled' in diskEntries[1], false)
   assert.equal(diskEntries[1].enabled, false)
+})
+
+test('同一插件管理按需和普通条目时，检视与游玩的前台、结算判定一致', async () => {
+  const entries = [
+    { ref: 'secret', rawEntry: { extensions: { dsh_read_gate: 'policy' } } },
+    { ref: 'ordinary', enabled: false },
+    { ref: 'update', comment: '[mvu_update] rule', enabled: true }
+  ]
+  const context = { gameId: 's', chat: { id: 'c', sessionId: 's', messages: [] } }
+  const seen = []
+  const gates = [{ owner: 'policy', fn({ stage, chat, committedActions }) {
+    seen.push([stage, 'messages' in chat, committedActions])
+    const verified = Array.isArray(committedActions)
+    return stage === 'foreground' ? { ordinary: verified } : { update: !verified }
+  } }]
+  const expected = []
+  for (const [index, stage] of ['foreground', 'settlement'].entries()) {
+    const play = await projectWorldbookEntriesWithGates({ entries, gates, context: { ...context, stage } })
+    expected.push(play.entries[index].enabled)
+  }
+  assert.deepEqual(expected, [true, false])
+  const view = await annotateWorldbookEntriesWithGates({ entries, gates, context })
+  assert.equal(view.entries[0].gateControlled, undefined)
+  assert.deepEqual(view.entries.slice(1).map(entry => entry.gateEffectiveEnabled), expected)
+  assert.deepEqual(seen.slice(2), [['foreground', false, []], ['settlement', false, []]])
 })
 
 test('getWorldBook RPC：局内查看关联世界书实时附加门控状态（foreground + settlement），非局内与无关世界书不受影响', async () => {
