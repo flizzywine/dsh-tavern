@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import vm from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
@@ -61,9 +62,11 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(mainSrc, /applyWebInsets\(/)
   assert.match(mainSrc, /setWindowInsetsAnimationCallback\(/)
   assert.match(mainSrc, /WindowInsetsAnimation\.Callback\.DISPATCH_MODE_STOP/)
-  assert.match(mainSrc, /if \(targetImePx == 0\) \{\s*(?:\/\/[^\n]*\s*)?applySettledWebInsets\(true\)/, '键盘收起开始时立即恢复布局')
-  assert.match(mainSrc, /if \(targetImePx > 0 && [^\n]+\{\s*pushNativeImeFrame\(imeBottom, targetImePx, true, true\)/, '只跟随弹出和非零高度变化')
-  assert.match(mainSrc, /pushNativeImeFrame\(imeBottom, imeBottom, false, fromNativeAnim \|\| imeBottom == 0\)/, '无动画回调时也跳过网页端收起缓动')
+  const imeMotion = mainSrc.slice(mainSrc.indexOf('public WindowInsetsAnimation.Bounds onStart'), mainSrc.indexOf('public void onEnd(WindowInsetsAnimation'))
+  assert.doesNotMatch(imeMotion, /applySettledWebInsets|targetImePx\s*(?:==|>)\s*0/, '收起时也要跟随，不能在开始或中途提前停稳')
+  assert.match(imeMotion, /pushNativeImeFrame\(currentImePx, targetImePx, true, true, null\)/)
+  assert.match(imeMotion, /pushNativeImeFrame\(imeBottom, targetImePx, true, true, null\)/)
+  assert.match(mainSrc, /pushNativeImeFrame\(imeBottom, imeBottom, false, fromNativeAnim \|\| imeBottom == 0, css\)/, '停稳与安全区必须一次性交接')
   assert.match(mainSrc, /web\.dispatchApplyWindowInsets\(webInsets\)/)
   assert.match(mainSrc, /nativeBridge\.repushSafeAreaInsets\(\)/)
   assert.match(mainSrc, /nativeBridge\.repushImeState\(\)/)
@@ -77,6 +80,7 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(bridgeSrc, /computeWebSafeAreaCssPx\(/)
   assert.match(bridgeSrc, /computeImeCssPx\(/)
   assert.match(bridgeSrc, /buildImePushJs\(/)
+  assert.match(bridgeSrc, /private void evaluateInsets\(String js\)[^}]+web\.evaluateJavascript\(js, null\)/, '不能等 JS 回执才能发下一帧')
   assert.match(bridgeSrc, /--dsha-safe-area-inset-top/)
   assert.match(bridgeSrc, /--dsha-safe-area-inset-bottom/)
   assert.match(bridgeSrc, /\.put\("imeAnimationSync", true\)/)
@@ -420,13 +424,17 @@ public final class ExperienceLogicDriver {
         check(NativeAppBridge.computeImeCssPx(300, 0f) == 300f, "异常 density 回退 1.0");
         check("0".equals(NativeAppBridge.formatJsNumber(0f)) && "320".equals(NativeAppBridge.formatJsNumber(320f))
                 && "123.5".equals(NativeAppBridge.formatJsNumber(123.50f)), "JS 数字格式化紧凑");
-        String animImeJs = NativeAppBridge.buildImePushJs(180.5f, 320f, true, 24f, true);
+        String animImeJs = NativeAppBridge.buildImePushJs(180.5f, 320f, true, 24f, true, "");
         check(animImeJs.contains("__dshNativeImeFrame(180.5,320,true,24,true)")
                 && animImeJs.contains("__dshNativeImeState=")
                 && !animImeJs.contains("dsh-tavern:ime"), "动画帧直连回调且不派发 CustomEvent");
-        String settledImeJs = NativeAppBridge.buildImePushJs(320f, 320f, false, 24f, true);
+        String settledImeJs = NativeAppBridge.buildImePushJs(320f, 320f, false, 24f, true, "");
         check(settledImeJs.contains("__dshNativeImeFrame(320,320,false,24,true)")
                 && settledImeJs.contains("dsh-tavern:ime"), "停稳帧同时通知直连回调与 dsh-tavern:ime 事件");
+        System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(320f, 0f, true, 24f, true, ""));
+        System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(184f, 0f, true, 24f, true, ""));
+        System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(100f, 0f, true, 24f, true, ""));
+        System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(0f, 0f, false, 24f, true, pushJs));
         check(DrawerMotion.contentOffset(0, 360, 32) == 0, "关闭时正文必须准确归位");
         check(DrawerMotion.contentOffset(.5f, 300, 32) == 15, "拖动半程正文只轻移");
         check(DrawerMotion.contentOffset(1, 600, 32) == 32, "宽屏正文位移有上限");
@@ -462,6 +470,33 @@ public final class ExperienceLogicDriver {
       'io.github.flizzywine.dshtavern.bionic.ExperienceLogicDriver',
     ], { encoding: 'utf8' })
     assert.match(out, /ALL_JAVA_LOGIC_OK/)
+
+    // 执行 Java 真正生成的脚本，模拟渲染线程阻塞、半途反向和停稳时的安全区恢复。
+    const scripts = [...out.matchAll(/^IME_JS (.+)$/gm)].map(match => match[1])
+    assert.equal(scripts.length, 4)
+    const seen = []
+    let now = 0
+    const context = vm.createContext({
+      Date: { now: () => now },
+      window: {
+        __dshNativeImeState: { height: 320, target: 320, animating: true },
+        __dshNativeImeFrame: (height, target, animating) => seen.push([height, target, animating]),
+        dispatchEvent: event => seen.push(event.type),
+      },
+      CustomEvent: class { constructor(type) { this.type = type } },
+      document: { documentElement: { dataset: {}, style: { setProperty(name, value) {
+        if (name === '--dsha-safe-area-inset-bottom') seen.push(value)
+      } } } },
+    })
+    now = Number.MAX_SAFE_INTEGER
+    vm.runInContext(scripts[0], context) // 变向必须送达
+    now = 0
+    vm.runInContext(scripts[1], context)
+    now = Number.MAX_SAFE_INTEGER
+    vm.runInContext(scripts[2], context)
+    assert.equal(context.window.__dshNativeImeState.height, 184, '积压的同向进度不应回放')
+    vm.runInContext(scripts[3], context)
+    assert.deepEqual(seen, [[320, 0, true], [184, 0, true], [0, 0, false], 'dsh-tavern:ime', '24px', 'dsh-tavern:safe-area'])
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }

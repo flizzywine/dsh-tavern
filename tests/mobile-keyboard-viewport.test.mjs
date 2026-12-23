@@ -649,7 +649,7 @@ test('未触发原生逐帧动画的跳变走 dsh-go 风格 GPU 缓动，且尊�
   assert.equal(openSheet.style.transform, '', '缓动结束清除抽屉位移')
   assert.equal(style.getPropertyValue('--dsh-shell-height'), '500px', '缓动结束收敛为 800 - 300')
 
-  // 新版 APK 收起首帧直接发停稳状态，不等下一次 rAF。
+  // 系统未提供动画进度时，收起直接落位，不等下一次 rAF。
   harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
   assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
   assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '24px')

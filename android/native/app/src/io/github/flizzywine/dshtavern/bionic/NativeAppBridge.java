@@ -27,6 +27,8 @@ import java.util.Locale;
  */
 final class NativeAppBridge {
     static final String JS_BRIDGE_NAME = "DshTavernNative";
+    // WebView 主线程被长任务阻塞时，跳过积压超过约两个 60Hz 刷新周期的同向中间帧。
+    private static final long IME_PROGRESS_MAX_AGE_MS = 34;
 
     private final Context appContext;
     private final WebView web;
@@ -45,13 +47,6 @@ final class NativeAppBridge {
     private volatile float restSafeBottomCss;
     private volatile boolean imeStateInitialized;
     private volatile Runnable onImeSyncChanged;
-    private boolean imeJsInFlight;
-    private boolean imeJsPending;
-    private float pendingImeHeight;
-    private float pendingImeTarget;
-    private boolean pendingImeAnimating;
-    private float pendingRestSafeBottom;
-    private boolean pendingFromNativeAnim;
 
     NativeAppBridge(Context context, WebView web) {
         this.appContext = context.getApplicationContext();
@@ -89,10 +84,6 @@ final class NativeAppBridge {
     /** 页面重新导航时重置逐帧同步协商位，等待新文档脚本重新认领（兼容旧运行时或降级页面）。 */
     void resetImeSyncForNavigation() {
         imeSyncEnabled = false;
-        main.post(() -> {
-            imeJsInFlight = false;
-            imeJsPending = false;
-        });
     }
 
     static float computeImeCssPx(int imeBottomPx, float density) {
@@ -115,16 +106,22 @@ final class NativeAppBridge {
     /**
      * 构造向页面推送单帧 IME 高度的轻量脚本。
      * 动画热路径直接调用 {@code window.__dshNativeImeFrame}，避免每帧分配 CustomEvent；
-     * 停稳态（{@code !animating}）或页面尚未注册直连回调时再派发 {@code dsh-tavern:ime} 事件。
+     * 停稳态（{@code !animating}）再派发 {@code dsh-tavern:ime} 事件。
      */
     static String buildImePushJs(
-            float heightCss, float targetCss, boolean animating, float restSafeBottomCss, boolean fromNativeAnim) {
+            float heightCss, float targetCss, boolean animating, float restSafeBottomCss, boolean fromNativeAnim,
+            String safeAreaJs) {
         String h = formatJsNumber(heightCss);
         String t = formatJsNumber(targetCss);
         String sb = formatJsNumber(restSafeBottomCss);
         String anim = animating ? "true" : "false";
         String nativeAnim = fromNativeAnim ? "true" : "false";
-        return "(function(){try{"
+        // 开始、变向、停稳都必须送达。仅在同一目标已有动画时才允许丢弃迟到的进度。
+        String skipLate = animating
+                ? "var prev=window.__dshNativeImeState;if(prev&&prev.animating&&prev.target===" + t
+                    + "&&Date.now()>" + (System.currentTimeMillis() + IME_PROGRESS_MAX_AGE_MS) + ")return;"
+                : "";
+        return "(function(){try{" + skipLate
                 + "var st={height:" + h + ",target:" + t + ",animating:" + anim
                 + ",restSafeBottom:" + sb + ",fromNativeAnim:" + nativeAnim + "};"
                 + "window.__dshNativeImeState=st;"
@@ -134,14 +131,12 @@ final class NativeAppBridge {
                 + (animating
                 ? ""
                 : "window.dispatchEvent(new CustomEvent('dsh-tavern:ime',{detail:st}));")
-                + "}catch(e){}})()";
+                + "}catch(e){}})();" + safeAreaJs;
     }
 
-    /**
-     * 向 WebView 推送当前软键盘帧（主线程同步直发 + 在途合并，避免渲染进程繁忙时积压陈旧帧）。
-     */
-    void pushImeFrame(
-            float heightCss, float targetCss, boolean animating, float restSafeBottomCss, boolean fromNativeAnim) {
+    /** 只从主线程的窗口回调发送。动画帧不等 JS 回执，避免新高度覆盖尚未发出的中间帧。 */
+    void pushImeFrame(float heightCss, float targetCss, boolean animating, float restSafeBottomCss,
+            boolean fromNativeAnim, float[] safeArea) {
         float h = round2(heightCss);
         float t = round2(targetCss);
         float sb = round2(restSafeBottomCss);
@@ -156,54 +151,24 @@ final class NativeAppBridge {
         this.restSafeBottomCss = sb;
         imeStateInitialized = true;
         if (!changed && animating) return;
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            enqueueImeJsOnMain(h, t, animating, sb, fromNativeAnim);
-        } else {
-            main.post(() -> enqueueImeJsOnMain(h, t, animating, sb, fromNativeAnim));
-        }
+        // 停稳时先让网页撤掉临时 padding，再在同一段 JS 内发布安全区，不能在两者之间绘制。
+        String safeJs = safeArea == null ? "" : cacheSafeArea(safeArea);
+        evaluateInsets(buildImePushJs(h, t, animating, sb, fromNativeAnim, safeJs));
     }
 
-    private void enqueueImeJsOnMain(
-            float heightCss, float targetCss, boolean animating, float restSafeBottomCss, boolean fromNativeAnim) {
-        if (imeJsInFlight) {
-            pendingImeHeight = heightCss;
-            pendingImeTarget = targetCss;
-            pendingImeAnimating = animating;
-            pendingRestSafeBottom = restSafeBottomCss;
-            pendingFromNativeAnim = fromNativeAnim;
-            imeJsPending = true;
-            return;
-        }
-        dispatchImeJsOnMain(heightCss, targetCss, animating, restSafeBottomCss, fromNativeAnim);
-    }
-
-    private void dispatchImeJsOnMain(
-            float heightCss, float targetCss, boolean animating, float restSafeBottomCss, boolean fromNativeAnim) {
-        String js = buildImePushJs(heightCss, targetCss, animating, restSafeBottomCss, fromNativeAnim);
-        imeJsInFlight = true;
+    private void evaluateInsets(String js) {
+        if (js.isEmpty()) return;
         try {
-            web.evaluateJavascript(js, value -> {
-                imeJsInFlight = false;
-                if (imeJsPending) {
-                    imeJsPending = false;
-                    dispatchImeJsOnMain(
-                            pendingImeHeight,
-                            pendingImeTarget,
-                            pendingImeAnimating,
-                            pendingRestSafeBottom,
-                            pendingFromNativeAnim);
-                }
-            });
+            web.evaluateJavascript(js, null);
         } catch (Exception ignored) {
-            imeJsInFlight = false;
-            imeJsPending = false;
+            // 导航或销毁期间 WebView 可能已不可用，下一页面提交时会重发状态。
         }
     }
 
     /** 页面加载完成后补推一次最新停稳 IME 状态。 */
     void repushImeState() {
         if (!imeStateInitialized || !imeSyncEnabled) return;
-        pushImeFrame(imeHeightCss, imeTargetCss, imeAnimating, restSafeBottomCss, false);
+        pushImeFrame(imeHeightCss, imeTargetCss, imeAnimating, restSafeBottomCss, false, null);
     }
 
     private static float round2(float value) {
@@ -254,12 +219,8 @@ final class NativeAppBridge {
                 + "}catch(e){}})()";
     }
 
-    /** 更新原生侧安全区缓存，并在数值变化或强制推送时同步到 WebView 页面。 */
-    void updateSafeAreaInsets(float top, float right, float bottom, float left, boolean forcePush) {
-        float t = round2(top);
-        float r = round2(right);
-        float b = round2(bottom);
-        float l = round2(left);
+    private String cacheSafeArea(float[] css) {
+        float t = css[0], r = css[1], b = css[2], l = css[3];
         boolean changed = !safeAreaInitialized
                 || t != safeTop || r != safeRight || b != safeBottom || l != safeLeft;
         safeTop = t;
@@ -267,20 +228,17 @@ final class NativeAppBridge {
         safeBottom = b;
         safeLeft = l;
         safeAreaInitialized = true;
-        if (!changed && !forcePush) return;
-        String js = buildSafeAreaPushJs(t, r, b, l);
-        main.post(() -> {
-            try {
-                web.evaluateJavascript(js, null);
-            } catch (Exception ignored) {
-            }
-        });
+        return changed ? buildSafeAreaPushJs(t, r, b, l) : "";
+    }
+
+    void updateSafeAreaInsets(float[] css) {
+        evaluateInsets(cacheSafeArea(css));
     }
 
     /** 页面提交可见或加载完成后补推一次当前安全区，避免刷新后样式短暂丢失。 */
     void repushSafeAreaInsets() {
         if (!safeAreaInitialized) return;
-        updateSafeAreaInsets(safeTop, safeRight, safeBottom, safeLeft, true);
+        evaluateInsets(buildSafeAreaPushJs(safeTop, safeRight, safeBottom, safeLeft));
     }
 
     /** 将最新温控降载状态同步到 WebView 页面（供 CSS 与前端动效自动降载）。 */
