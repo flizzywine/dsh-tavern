@@ -56,10 +56,10 @@ final class NativeSessionDrawer extends FrameLayout {
     private String active = "";
     int bg, ink, accent, muted, selected;
     private int width, serial, pending, panelRequest;
-    private boolean waitingForMenu;
+    private boolean supportsPanelReady, waitingForExpansion;
     private final Runnable panelTimeout = () -> {
-        panelRequest = 0;
-        if (!this.collapsed) hide();
+        if (!this.collapsed || pages.nav.active()) hide();
+        else panelRequest = 0;
     };
     private boolean collapsed, open, dragging, down, eligible, cancelled, startedOpen;
     private float progress, start, x, y, dx, velocity;
@@ -249,15 +249,16 @@ final class NativeSessionDrawer extends FrameLayout {
         rows.addAll(next);
         active = data.optString("active");
         collapsed = data.getBoolean("collapsed");
+        supportsPanelReady = data.optBoolean("panelReady");
         sessionActions = data.optInt("navigation") >= 4;
         navigation = data.optInt("navigation") >= 2;
         models.setVisibility(data.optBoolean("models") && !active.isEmpty() ? VISIBLE : GONE);
         create.setText(data.optBoolean("play") ? "＋  选择人物卡" : "＋  新建对话");
         if (!collapsed) {
             if (panelRequest == 0) hide();
-            else if (waitingForMenu) {
-                // Older web clients publish the expanded sidebar after the row click.
-                waitingForMenu = false;
+            else if (waitingForExpansion) {
+                // Older web clients publish the expanded sidebar after the click.
+                waitingForExpansion = false;
                 hideAfterDraw(panelRequest);
             }
         }
@@ -278,7 +279,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void receive(String type, JSONObject data) throws JSONException {
-        if ("settingsReady".equals(type)) {
+        if ("settingsReady".equals(type) || "panelReady".equals(type)) {
             if (panelRequest != 0 && data.optInt("request") == panelRequest) {
                 hideAfterDraw(panelRequest);
             }
@@ -341,29 +342,37 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void openSessionMenu(JSONObject menu) {
-        if (menu != null && !menu.optBoolean("disabled")) openPanel(menu.optString("id"), true);
+        if (menu != null && !menu.optBoolean("disabled")) openPanel("sidebar", menu.optString("id"));
     }
 
-    void openSettings(String id) { openPanel(id, false); }
+    void openSettings(String id) { openPanel("sidebar", id, true); }
 
-    private void openPanel(String id, boolean menu) {
+    void openPanel(String type, String id) { openPanel(type, id, supportsPanelReady); }
+
+    private void openPanel(String type, String id, boolean expectsReady) {
         if (panelRequest != 0) return;
-        waitingForMenu = menu;
+        waitingForExpansion = !expectsReady;
         panelRequest = nextRequest();
         postDelayed(panelTimeout, 2000);
-        channel.send("sidebar", id, menu ? 0 : panelRequest);
+        channel.send(type, id, expectsReady ? panelRequest : 0);
     }
+
+    void revealConfirmation() {
+        waitingForExpansion = false;
+        panelRequest = nextRequest();
+        postDelayed(panelTimeout, 2000);
+        hideAfterDraw(panelRequest);
+    }
+
     void nativeSettings() { pages.settings(); }
     void nativeModels() { if (!active.isEmpty() && models.getVisibility() == VISIBLE) pages.models(active); }
 
     void createSession() {
-        hide();
-        channel.send("create", null, 0);
+        openPanel("create", null);
     }
 
     void showFull() {
-        hide();
-        channel.send("full", null, 0);
+        openPanel("full", null);
     }
 
     ListView sessionList() {

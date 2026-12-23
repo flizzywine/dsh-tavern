@@ -1938,6 +1938,7 @@
 				title: item => historyTitle(item, summaries[item.sessionId]),
 				full: () => props.toggleSidebar(),
 				create: newFromCollapsedSidebar,
+				pluginMode: !!activePluginMode,
 				select: openSavedConversation,
 				models: current && props.nativeModels,
 				play: uiMode === "play",

@@ -49,6 +49,9 @@ function plainNativeDraft(input, card) {
 
 // Read the mounted phone sidebar, including extension tabs and the current skin.
 // Button handles are local to this document. Never accept a selector from Android.
+const nativeFullSidebar = ".dsh-tavern-sidebar:not(.collapsed)";
+const nativeSettingsPanel = '[data-shortcut-modal="settings"]';
+const nativePickerPanel = ".dsh-tavern-picker-overlay .dsh-tavern-card-picker";
 function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	const list = state.sideList?.current;
 	const root = list?.closest(".dsh-tavern-sidebar");
@@ -56,15 +59,16 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	const one = selector => root.querySelector(selector);
 	const text = element => element?.textContent?.trim() || "";
 	const style = element => host.getComputedStyle(element || root);
-	function button(node, reveal = false) {
+	function button(node, panel = null) {
 		if (!node) return null;
 		if (!handles.has(node)) handles.set(node, String(++handles.serial));
 		const label = text(node);
 		const id = handles.get(node) + ":" + label;
 		actions.set(id, () => {
 			if (!node.isConnected || node.disabled || text(node) !== label) return;
-			if (reveal) state.full();
+			if (panel) state.full();
 			node.click();
+			return panel;
 		});
 		return { id, label, disabled: node.disabled, active: node.classList.contains("active") };
 	}
@@ -87,7 +91,7 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 			entries.push({ session: node.dataset.nativeSession, name: text(node.querySelector(".dsh-tavern-side-row-title")),
 				preview: text(preview).slice(0, 300), expanded: !!preview?.classList.contains("expanded"),
 				meta: Array.from(node.querySelectorAll(".dsh-tavern-side-row-meta span"), text).join("  "),
-				menu: button(node.querySelector(".dsh-tavern-side-row-more"), true),
+				menu: button(node.querySelector(".dsh-tavern-side-row-more"), '.dsh-tavern-side-row-menu'),
 				expand: button(node.querySelector(".dsh-tavern-side-row-expand")), generating: node.classList.contains("is-generating") });
 		}
 	}
@@ -115,11 +119,11 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	return {
 		colors,
 		modes: Array.from(modes.querySelectorAll("button"), node => button(node)),
-		collapse: text(one(".dsh-tavern-side-collapse")), create: button(create, true),
-		heading: text(heading.querySelector("span")), manage: button(heading.querySelector("button"), true),
+		collapse: text(one(".dsh-tavern-side-collapse")), create: button(create, nativePickerPanel),
+		heading: text(heading.querySelector("span")), manage: button(heading.querySelector("button"), '.dsh-tavern-history-manager'),
 		entries, more: state.hasMoreHistory?.(), empty: entries.length ? "" : text(list),
 		version: text(one(".dsh-tavern-update-identity-compact")),
-		settings: button(host.document.querySelector('[data-slot="sidebar.settings"] button'), true)
+		settings: button(host.document.querySelector('[data-slot="sidebar.settings"] button'), nativeSettingsPanel)
 	};
 }
 
@@ -146,23 +150,28 @@ function connectTavernDrawer(host, port, model) {
 		const saved = JSON.parse(host.localStorage.getItem(pinKey));
 		if (Array.isArray(saved)) pins = new Set(saved.filter(id => typeof id === "string"));
 	} catch (_) {}
-	let settingsFrame = 0;
-	function waitForSettings(request) {
-		host.cancelAnimationFrame(settingsFrame);
+	let panelFrame = 0;
+	function waitForPanel(request, selector, type = "panelReady") {
+		host.cancelAnimationFrame(panelFrame);
 		const until = host.performance.now() + 1800;
 		function check() {
 			if (disposed) return;
-			const panel = host.document.querySelector('[data-shortcut-modal="settings"]');
+			const panel = host.document.querySelector(selector);
+			const style = panel && host.getComputedStyle(panel);
 			const rect = panel?.getBoundingClientRect();
-			if (rect?.width && rect.height && rect.left < host.innerWidth && rect.right > 0 &&
+			if ((selector !== nativeFullSidebar || !model.current.collapsed) &&
+				rect?.width && rect.height && rect.left < host.innerWidth && rect.right > 0 &&
 				rect.top < host.innerHeight && rect.bottom > 0 && !panel.closest("[hidden], [inert]") &&
-				host.getComputedStyle(panel).visibility === "visible" && Number(host.getComputedStyle(panel).opacity) > 0) {
-				send({ type: "settingsReady", request });
+				panel.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false &&
+				style.visibility === "visible" && Number(style.opacity) >= 0.9) {
+				send({ type, request });
 			} else if (host.performance.now() < until) {
-				settingsFrame = host.requestAnimationFrame(check);
+				panelFrame = host.requestAnimationFrame(check);
+			} else if (type === "done") {
+				send({ type: "failed", request });
 			}
 		}
-		settingsFrame = host.requestAnimationFrame(check);
+		panelFrame = host.requestAnimationFrame(check);
 	}
 	function covered(value) {
 		if (!!host.__dshNativePageCovered === value) return;
@@ -272,7 +281,7 @@ function connectTavernDrawer(host, port, model) {
 		const layout = layoutEnabled && nativeSidebarLayout(host, state, handles, actions, pins);
 		const data = {
 			type: "list", active: state.current, collapsed: state.collapsed,
-			navigation: 4, models: !!state.models, play: !!state.play, library: !!state.library,
+			navigation: 4, panelReady: true, models: !!state.models, play: !!state.play, library: !!state.library,
 			rows: state.history.map(row => ({
 				id: row.sessionId, title: String(state.title(row) || "").slice(0, 120),
 				card: String(row.cardName || "").slice(0, 80), favorite: !!row.favorite,
@@ -375,6 +384,12 @@ function connectTavernDrawer(host, port, model) {
 					// Hand off to the existing confirmation dialog before dismissing the sheet.
 					if (message.type === "rescue") state.rescue(row);
 					else state.deleteConversation(row, state.title(row));
+					// showModal runs synchronously unless the player disabled this confirmation.
+					const prompt = "dialog.dsh-tavern-prompt[open]";
+					if (host.document.querySelector?.(prompt)) {
+						waitForPanel(request, prompt, "done");
+						return;
+					}
 				} else if (message.type === "rename") {
 					if (typeof message.value !== "string" || message.value.length > 80) throw Error();
 					const title = message.value.trim();
@@ -405,7 +420,7 @@ function connectTavernDrawer(host, port, model) {
 	function dispose() {
 		if (disposed) return;
 		disposed = true;
-		if (settingsFrame) host.cancelAnimationFrame(settingsFrame);
+		if (panelFrame) host.cancelAnimationFrame(panelFrame);
 		if (nativeEdit === edit) setNativeEdit(null);
 		draft = catalog = null;
 		covered(false);
@@ -435,8 +450,10 @@ function connectTavernDrawer(host, port, model) {
 		if (layoutEnabled && ["sidebar", "moreHistory"].includes(message.type)) {
 			if (!state.collapsed || pending || action) return;
 			if (message.type === "sidebar") {
-				actions.get(message.id)?.();
-				if (message.request) waitForSettings(message.request);
+				const selector = actions.get(message.id)?.();
+				if (message.request && selector) {
+					waitForPanel(message.request, selector, selector === nativeSettingsPanel ? "settingsReady" : "panelReady");
+				}
 			}
 			if (message.type === "moreHistory") state.growHistoryWindow();
 			return;
@@ -462,6 +479,11 @@ function connectTavernDrawer(host, port, model) {
 			if (state.collapsed && !pending && !action) {
 				if (message.type === "full") state.full();
 				else if (!state.busy) state.create();
+				else return;
+				if (message.request) {
+					const picker = message.type === "create" && !state.pluginMode;
+					waitForPanel(message.request, picker ? nativePickerPanel : nativeFullSidebar);
+				}
 			}
 			return;
 		}

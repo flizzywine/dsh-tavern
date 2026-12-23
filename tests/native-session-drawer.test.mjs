@@ -485,9 +485,45 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
     press(layout.modes[3])
     document.querySelector('.dsh-tavern-mode-switch').remove()
     press(layout.modes[2])
-    press(layout.manage)
-    send({ type: 'sidebar', id: layout.settings.id, request: 17 })
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    async function expectPanel(message, panel, type = 'panelReady') {
+      const previous = snapshot
+      panel.style.opacity = '0'
+      send(message)
+      await frame()
+      if (snapshot !== previous) throw Error(message.type + ' 目标透明时应保留侧栏')
+      panel.style.opacity = '1'
+      await frame()
+      if (snapshot.type !== type || snapshot.request !== message.request) throw Error(message.type + ' 目标显示后应交接')
+      panel.remove()
+    }
+    const manager = document.createElement('div')
+    manager.className = 'dsh-tavern-history-manager'
+    manager.textContent = '管理存档'
+    document.body.append(manager)
+    await expectPanel({ type: 'sidebar', id: layout.manage.id, request: 11 }, manager)
+    const overlay = document.createElement('div')
+    overlay.className = 'dsh-tavern-picker-overlay'
+    overlay.innerHTML = '<div class="dsh-tavern-card-picker">选择人物卡</div>'
+    state.create = () => document.body.append(overlay)
+    await expectPanel({ type: 'create', request: 12 }, overlay.firstChild)
+    state.play = true
+    const prompt = document.createElement('dialog')
+    prompt.className = 'dsh-tavern-prompt'
+    prompt.textContent = '确认操作'
+    state.rescue = state.deleteConversation = () => {
+      document.body.append(prompt)
+      prompt.showModal()
+    }
+    await expectPanel({ type: 'rescue', id: 'A', request: 13 }, prompt, 'done')
+    prompt.close()
+    await expectPanel({ type: 'delete', id: 'A', request: 14 }, prompt, 'done')
+    prompt.close()
+    state.deleteConversation = () => {}
+    send({ type: 'delete', id: 'A', request: 15 })
+    if (snapshot.type !== 'done' || snapshot.request !== 15) throw Error('跳过确认时不应等待弹窗')
+    const beforeSettings = snapshot
+    send({ type: 'sidebar', id: layout.settings.id, request: 17 })
     await frame()
     const panel = document.createElement('div')
     panel.dataset.shortcutModal = 'settings'
@@ -495,11 +531,11 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
     panel.hidden = true
     document.body.append(panel)
     await frame()
-    if (snapshot.type !== 'list') throw Error('设置尚未显示时不能撤掉原生侧栏')
+    if (snapshot !== beforeSettings) throw Error('设置尚未显示时不能撤掉原生侧栏')
     panel.hidden = false
     panel.style.transform = 'translateX(-100vw)'
     await frame()
-    if (snapshot.type !== 'list') throw Error('设置仍在屏幕外时不能撤掉原生侧栏')
+    if (snapshot !== beforeSettings) throw Error('设置仍在屏幕外时不能撤掉原生侧栏')
     panel.style.transform = ''
     await frame()
     if (snapshot.type !== 'settingsReady' || snapshot.request !== 17) throw Error('设置显示后应通知对应的原生请求')
@@ -546,4 +582,42 @@ test('救援和删除只向现有确认入口交接目标会话，拒绝错误�
   t.receive('delete', 4)
   assert.equal(t.sent.at(-1).type, 'failed')
   assert.deepEqual(calls, [['rescue', 'B'], ['delete', 'B', '"B"']])
+})
+
+test('网页面板迟到、请求替换或侧栏卸载时不交接旧画面', () => {
+  const t = harness()
+  let time = 0
+  let mounted = false
+  const target = {
+    closest: () => null,
+    getBoundingClientRect: () => ({ width: 100, height: 100, left: 0, right: 100, top: 0, bottom: 100 }),
+  }
+  Object.assign(t.host, {
+    innerWidth: 360, innerHeight: 720, performance: { now: () => time },
+    getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }),
+  })
+  t.host.document.querySelector = () => mounted ? target : null
+  t.receive('create', 1)
+  t.paint()
+  assert.equal(t.sent.at(-1).type, 'list')
+  t.receive('full', 2)
+  mounted = true
+  t.paint()
+  assert.equal(t.sent.at(-1).type, 'list', '网页侧栏仍折叠时不应交接')
+  t.model.current.collapsed = false
+  t.paint()
+  assert.deepEqual(t.sent.at(-1), { type: 'panelReady', request: 2 })
+  t.model.current.collapsed = true
+  mounted = false
+  t.receive('create', 3)
+  time = 2000
+  t.paint()
+  assert.equal(t.frames.size, 0)
+  assert.equal(t.sent.at(-1).request, 2)
+  t.receive('create', 4)
+  t.channel.dispose()
+  mounted = true
+  t.paint()
+  assert.equal(t.sent.at(-1).type, 'detach')
+  assert.equal(t.frames.size, 0)
 })

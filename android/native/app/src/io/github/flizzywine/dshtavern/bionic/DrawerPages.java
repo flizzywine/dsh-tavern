@@ -255,7 +255,7 @@ final class DrawerPages {
             }
         } else if (!ok) toast("操作未确认，请检查列表后重试");
         else if ("rescue".equals(commandType)
-                || "delete".equals(commandType)) root.hide();
+                || "delete".equals(commandType)) root.revealConfirmation();
         else {
             if (editor != null) editor.dismiss();
             if (nav.isTop(actionPage)) nav.back();

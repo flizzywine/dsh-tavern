@@ -130,13 +130,18 @@ test('原生会话行按下高亮、松手轻震，切换遮罩先于收起并�
   assert.match(drawer, /if \(target\) flushList\(\);/)
 })
 
-test('APK 两个新建入口都收起抽屉并直接交给网页', () => {
+test('APK 新建、管理和确认弹窗等网页绘制后再收起抽屉，Logo 不切换侧栏', () => {
   const sidebar = readFileSync(path.join(BIONIC_DIR, 'NativeSidebar.java'), 'utf8')
   const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
   const pages = readFileSync(path.join(BIONIC_DIR, 'DrawerPages.java'), 'utf8')
   assert.match(sidebar, /create\.setOnClickListener\(v -> root\.createSession\(\)\)/)
   assert.match(drawer, /create\.setOnClickListener\(v -> createSession\(\)\)/)
-  assert.match(drawer, /void createSession\(\) \{\s*hide\(\);\s*channel\.send\("create", null, 0\);\s*\}/)
+  assert.match(drawer, /void createSession\(\) \{\s*openPanel\("create", null\);\s*\}/)
+  assert.match(drawer, /void showFull\(\) \{\s*openPanel\("full", null\);/)
+  assert.doesNotMatch(sidebar, /logo\.setOnClickListener|root\.hide\(/)
+  assert.match(sidebar, /if \(reveal\) root\.openPanel\("sidebar"/)
+  assert.match(pages, /"rescue"\.equals\(commandType\)\s*\|\| "delete"\.equals\(commandType\)\) root\.revealConfirmation\(\)/)
+  assert.match(drawer, /void revealConfirmation\(\) \{[^}]*hideAfterDraw\(panelRequest\)/)
   assert.doesNotMatch(pages, /"library"|"startCard"|cardDetail/)
 })
 
@@ -145,7 +150,7 @@ test('会话更多菜单交给网页时保留原生侧栏，展开后等 WebView
   const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
   assert.match(sidebar, /root\.openSessionMenu\(item\.optJSONObject\("menu"\)\)/)
   assert.doesNotMatch(sidebar, /action\(item\.optJSONObject\("menu"\), true\)/)
-  assert.match(drawer, /if \(!collapsed\) \{\s*if \(panelRequest == 0\) hide\(\);\s*else if \(waitingForMenu\)[^}]*hideAfterDraw\(panelRequest\)/)
+  assert.match(drawer, /if \(!collapsed\) \{\s*if \(panelRequest == 0\) hide\(\);\s*else if \(waitingForExpansion\)[^}]*hideAfterDraw\(panelRequest\)/)
   assert.match(drawer, /web\.postVisualStateCallback\(token,[^}]*if \(panelRequest == request\) hide\(\)/)
 })
 

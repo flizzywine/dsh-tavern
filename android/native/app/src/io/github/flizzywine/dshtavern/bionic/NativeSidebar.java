@@ -97,8 +97,8 @@ final class NativeSidebar extends LinearLayout {
     }
     private void action(JSONObject spec, boolean reveal) {
         if (spec == null || spec.optBoolean("disabled")) return;
-        if (reveal) root.hide();
-        root.channel.send("sidebar", spec.optString("id"), 0);
+        if (reveal) root.openPanel("sidebar", spec.optString("id"));
+        else root.channel.send("sidebar", spec.optString("id"), 0);
     }
     private TextView button(JSONObject spec, int size, boolean reveal) {
         TextView v = line(spec == null ? "" : spec.optString("label"), size, false);
@@ -149,7 +149,6 @@ final class NativeSidebar extends LinearLayout {
         logo.setBackground(shape(background, 7, 0));
         logo.setClipToOutline(true);
         logo.setContentDescription("DSH Tavern");
-        logo.setOnClickListener(v -> root.showFull());
         head.addView(logo, dp(28), dp(28));
         LinearLayout modes = column();
         modes.setBackground(shape(track, 9, 0));
@@ -185,7 +184,7 @@ final class NativeSidebar extends LinearLayout {
         close.setMinimumWidth(dp(61));
         head.addView(close, WRAP, dp(34));
         top.addView(head, MATCH, WRAP);
-        TextView create = button(data.optJSONObject("create"), 13, true);
+        TextView create = button(data.optJSONObject("create"), 13, false);
         create.setText("⊕  " + create.getText());
         create.setTypeface(Typeface.DEFAULT_BOLD);
         create.setTextColor(ink);
