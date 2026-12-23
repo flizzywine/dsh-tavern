@@ -1132,28 +1132,6 @@ public final class MainActivity extends Activity {
         else nativeBridge.stopPerformanceSampling();
     }
 
-    // Reuse the launcher controls as the single writers of these preferences.
-    void addDrawerSettings(LinearLayout panel, int ink) {
-        Switch[] originals = {feelHaptics, feelSounds, feelStreamHaptics};
-        Switch[] copies = new Switch[originals.length];
-        for (int i = 0; i < originals.length; i++) {
-            Switch original = originals[i];
-            Switch copy = copies[i] = new Switch(this);
-            copy.setText(original.getText());
-            copy.setTextColor(ink);
-            copy.setTextSize(16);
-            copy.setPadding(dp(16), dp(18), dp(16), dp(18));
-            copy.setHapticFeedbackEnabled(false);
-            copy.setChecked(original.isChecked());
-            copy.setEnabled(original.isEnabled());
-            copy.setOnCheckedChangeListener((button, checked) -> {
-                original.setChecked(checked);
-                copies[2].setEnabled(feelStreamHaptics.isEnabled());
-            });
-            panel.addView(copy);
-        }
-    }
-
     private void syncFeelControls() {
         if (feelStreamHaptics == null || motorTierText == null) return;
         HapticSoundEngine feel = HapticSoundEngine.get(this);

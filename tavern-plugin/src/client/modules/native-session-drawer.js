@@ -52,6 +52,8 @@ function plainNativeDraft(input, card) {
 const nativeRowMenu = ".dsh-tavern-side-row-menu";
 const nativeFullSidebar = ".dsh-tavern-sidebar:not(.collapsed)";
 const nativeSettingsPanel = '[data-shortcut-modal="settings"]';
+const nativeManagePanel = ".dsh-tavern-history-manager";
+const nativePrompt = "dialog.dsh-tavern-prompt[open]";
 const nativePickerPanel = ".dsh-tavern-picker-overlay .dsh-tavern-card-picker";
 function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	const list = state.sideList?.current;
@@ -73,6 +75,10 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 				openSettingsSection();
 				return { selector: panel };
 			}
+			if (panel === nativeManagePanel && state.manage) {
+				state.manage();
+				return { selector: panel };
+			}
 			if (panel) state.full();
 			if (request && panel === nativeRowMenu) {
 				// The portalled menu measures its anchor once. Opening it offscreen
@@ -91,6 +97,7 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	const heading = one(".dsh-tavern-history-heading");
 	if (!modes || !create || !heading) return null;
 	const entries = [];
+	const archived = new Set(state.archived?.map(row => row.sessionId));
 	// Active card groups appear in order, followed by the optional archive.
 	let groupIndex = 0;
 	for (const node of list.querySelectorAll(".dsh-tavern-history-group-toggle, .dsh-tavern-side-row")) {
@@ -102,7 +109,7 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 				count: remaining == null ? text(node.querySelector(".dsh-tavern-history-group-count")) : String(remaining), expanded: !!node.parentElement.querySelector(".dsh-tavern-history-group-items") });
 		} else {
 			const preview = node.querySelector(".dsh-tavern-side-row-preview");
-			entries.push({ session: node.dataset.nativeSession, name: text(node.querySelector(".dsh-tavern-side-row-title")),
+			entries.push({ session: node.dataset.nativeSession, archived: archived.has(node.dataset.nativeSession), name: text(node.querySelector(".dsh-tavern-side-row-title")),
 				preview: text(preview).slice(0, 300), expanded: !!preview?.classList.contains("expanded"),
 				meta: Array.from(node.querySelectorAll(".dsh-tavern-side-row-meta span"), text).join("  "),
 				menu: button(node.querySelector(".dsh-tavern-side-row-more"), nativeRowMenu),
@@ -132,9 +139,9 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	});
 	return {
 		colors,
-		modes: Array.from(modes.querySelectorAll("button"), node => button(node)),
+		modes: Array.from(modes.querySelectorAll("button"), node => ({ ...button(node), mode: node.dataset.nativeMode })),
 		collapse: text(one(".dsh-tavern-side-collapse")), create: button(create, nativePickerPanel),
-		heading: text(heading.querySelector("span")), manage: button(heading.querySelector("button"), '.dsh-tavern-history-manager'),
+		heading: text(heading.querySelector("span")), manage: button(heading.querySelector("button"), nativeManagePanel),
 		entries, more: state.hasMoreHistory?.(), empty: entries.length ? "" : text(list),
 		version: text(one(".dsh-tavern-update-identity-compact")),
 		settings: button(host.document.querySelector('[data-slot="sidebar.settings"] button'), nativeSettingsPanel)
@@ -165,6 +172,86 @@ function connectTavernDrawer(host, port, model) {
 		if (Array.isArray(saved)) pins = new Set(saved.filter(id => typeof id === "string"));
 	} catch (_) {}
 	let panelFrame = 0;
+	let direct = null;
+	function endPanel(route, { restore = false, failed = false, terminal = false } = {}) {
+		if (direct !== route) return;
+		direct = null;
+		host.cancelAnimationFrame(panelFrame);
+		route.observer?.disconnect();
+		if (route.dismiss) route.dismiss.current = null;
+		route.controller?.abort();
+		if (disposed) return;
+		if (terminal) send({ type: "panelReady", request: route.request, terminal: true });
+		else send({ type: failed ? "panelFailed" : "panelClosed", request: route.request, restore });
+	}
+	function dismissDialog(dialog) {
+		dialog.dispatchEvent(new host.Event("cancel", { cancelable: true }));
+	}
+	function cancelPanel(route, failed = false) {
+		if (route !== direct) return;
+		endPanel(route, { failed });
+		if (route.kind === "confirm") dismissDialog(route.node);
+		else if (route.kind === "picker" || route.kind === "manage") model.current.closePanel(route.kind);
+		else if (route.node?.isConnected || (route.kind === "settings" && host.document.querySelector(nativeSettingsPanel))) {
+			host.document.activeElement?.dispatchEvent(new host.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+		}
+	}
+	function directPanel(message, state) {
+		const { request, id } = message;
+		if (direct || pending || action || !state.collapsed || state.busy || !state.manage) {
+			send({ type: "panelFailed", request });
+			return;
+		}
+		const route = direct = { request, dismiss: state.nativeDismiss, session: state.current };
+		const show = kind => {
+			if (route !== direct) return;
+			route.kind = kind;
+			route.dismiss.current = (closing, restore = true) => {
+				if (closing === kind) endPanel(route, { restore });
+			};
+			const selector = kind === "settings" ? nativeSettingsPanel : kind === "manage" ? nativeManagePanel :
+				kind === "picker" ? nativePickerPanel : '[role="dialog"]:not([data-shortcut-modal="sidebar"]), dialog[open]';
+			if (kind === "plugin") route.previous = new Set(host.document.querySelectorAll(selector));
+			waitForPanel(request, selector);
+		};
+		try {
+			if (id === "settings") {
+				show("settings");
+				route.controller = new host.AbortController();
+				if (openSettingsSection(undefined, route.controller.signal) === false) endPanel(route, { failed: true });
+			} else if (id === "manage") {
+				show("manage");
+				state.manage();
+			} else if (id === "create") {
+				show(state.pluginMode ? "plugin" : "picker");
+				state.create();
+			} else if (/^(deleteArchived|delete|rescue):/.test(id)) {
+				const split = id.indexOf(":");
+				const result = confirmSession(state, id.slice(0, split), id.slice(split + 1));
+				// Players can disable individual confirmations.
+				route.node = host.document.querySelector(nativePrompt);
+				if (!route.node) return endPanel(route, { terminal: true });
+				route.kind = "confirm";
+				waitForPanel(request, nativePrompt);
+				Promise.resolve(result).then(value => endPanel(route, { restore: value === false }), () => endPanel(route, { restore: true }));
+			} else if (id.startsWith("mode:")) {
+				// A mode with history keeps the native list open. Only an empty
+				// mode asks for a picker or an extension's launcher.
+				Promise.resolve(state.changeMode(id.slice(5), show)).catch(() => endPanel(route, { failed: true }));
+				if (!route.kind) endPanel(route);
+			} else endPanel(route, { failed: true });
+		} catch (_) { cancelPanel(route, true); }
+	}
+	function panelVisible(route, panel) {
+		route.node = panel;
+		if (route.kind !== "settings" && route.kind !== "plugin") return;
+		route.observer = new host.MutationObserver(() => {
+			if (!panel.isConnected || panel.hidden || (panel.tagName === "DIALOG" && !panel.open)) {
+				endPanel(route, { restore: route.session === model.current.current });
+			}
+		});
+		route.observer.observe(host.document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open"] });
+	}
 	function waitForPanel(request, selector, type = "panelReady", expand = false, afterExpand = null) {
 		host.cancelAnimationFrame(panelFrame);
 		const until = host.performance.now() + 1800;
@@ -190,7 +277,9 @@ function connectTavernDrawer(host, port, model) {
 				panelFrame = host.requestAnimationFrame(check);
 				return;
 			}
-			const panel = host.document.querySelector(selector);
+			const route = direct?.request === request ? direct : null;
+			const panel = route?.previous ? Array.from(host.document.querySelectorAll(selector)).find(node => !route.previous.has(node))
+				: host.document.querySelector(selector);
 			const style = panel && host.getComputedStyle(panel);
 			const rect = panel?.getBoundingClientRect();
 			if ((selector !== nativeFullSidebar || !model.current.collapsed) &&
@@ -198,9 +287,14 @@ function connectTavernDrawer(host, port, model) {
 				rect.top < host.innerHeight && rect.bottom > 0 && !panel.closest("[hidden], [inert]") &&
 				panel.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false &&
 				style.visibility === "visible" && Number(style.opacity) >= 0.9) {
+				if (route) panelVisible(route, panel);
 				send({ type, request });
+			} else if (route?.kind === "plugin" && model.current.current !== route.session) {
+				endPanel(route, { terminal: true });
 			} else if (host.performance.now() < until) {
 				panelFrame = host.requestAnimationFrame(check);
+			} else if (route) {
+				cancelPanel(route, true);
 			} else if (type === "done") {
 				send({ type: "failed", request });
 			}
@@ -315,7 +409,7 @@ function connectTavernDrawer(host, port, model) {
 		const layout = layoutEnabled && nativeSidebarLayout(host, state, handles, actions, pins);
 		const data = {
 			type: "list", active: state.current, collapsed: state.collapsed,
-			navigation: 4, panelReady: true, models: !!state.models, play: !!state.play, library: !!state.library,
+			navigation: state.manage ? 5 : 4, panelReady: true, models: !!state.models, play: !!state.play, library: !!state.library,
 			rows: state.history.map(row => ({
 				id: row.sessionId, title: String(state.title(row) || "").slice(0, 120),
 				card: String(row.cardName || "").slice(0, 80), favorite: !!row.favorite,
@@ -383,6 +477,13 @@ function connectTavernDrawer(host, port, model) {
 			if (!disposed && libraryRequest === request) send({ type: "failed", request });
 		}
 	}
+	function confirmSession(state, type, id) {
+		const row = (type === "deleteArchived" ? state.archived : state.history)?.find(item => item.sessionId === id);
+		if (!row) throw Error();
+		if (type !== "rescue") return state.deleteConversation(row, state.title(row));
+		if (!state.play) throw Error();
+		return state.rescue(row);
+	}
 	async function perform(message) {
 		const state = model.current;
 		const request = message.request;
@@ -402,6 +503,12 @@ function connectTavernDrawer(host, port, model) {
 				if (!state.library || !card) throw Error();
 				cards.clear();
 				state.startCard(card);
+			} else if (message.type === "rescue" || message.type === "delete" || message.type === "deleteArchived") {
+				confirmSession(state, message.type, message.id);
+				if (host.document.querySelector?.(nativePrompt)) {
+					waitForPanel(request, nativePrompt, "done");
+					return;
+				}
 			} else {
 				const row = state.history.find(item => item.sessionId === message.id);
 				if (!row) throw Error();
@@ -413,17 +520,6 @@ function connectTavernDrawer(host, port, model) {
 					host.localStorage.setItem(pinKey, JSON.stringify([...next]));
 					pins = next;
 					publish();
-				} else if (message.type === "rescue" || message.type === "delete") {
-					if (message.type === "rescue" && !state.play) throw Error();
-					// Hand off to the existing confirmation dialog before dismissing the sheet.
-					if (message.type === "rescue") state.rescue(row);
-					else state.deleteConversation(row, state.title(row));
-					// showModal runs synchronously unless the player disabled this confirmation.
-					const prompt = "dialog.dsh-tavern-prompt[open]";
-					if (host.document.querySelector?.(prompt)) {
-						waitForPanel(request, prompt, "done");
-						return;
-					}
 				} else if (message.type === "rename") {
 					if (typeof message.value !== "string" || message.value.length > 80) throw Error();
 					const title = message.value.trim();
@@ -441,7 +537,7 @@ function connectTavernDrawer(host, port, model) {
 		} finally { action = null; }
 	}
 	function open(drag, reduced) {
-		if (disposed || !model.current.collapsed || model.current.busy || pending || action) return false;
+		if (disposed || direct || !model.current.collapsed || model.current.busy || pending || action) return false;
 		// A tap can precede the coalesced snapshot after closing the full sidebar.
 		if (refresh) {
 			host.clearTimeout(refresh);
@@ -454,6 +550,7 @@ function connectTavernDrawer(host, port, model) {
 	function dispose() {
 		if (disposed) return;
 		disposed = true;
+		if (direct) endPanel(direct);
 		if (panelFrame) host.cancelAnimationFrame(panelFrame);
 		if (nativeEdit === edit) setNativeEdit(null);
 		draft = catalog = null;
@@ -481,6 +578,24 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		const state = model.current;
+		if (message.type === "cancelPanel" || message.type === "panelBack") {
+			if (direct && message.request === direct.request) {
+				const prompt = host.document.querySelector(nativePrompt);
+				if (message.type === "cancelPanel") cancelPanel(direct);
+				else if (prompt) dismissDialog(prompt);
+				else if (direct.kind === "settings" || direct.kind === "plugin" || host.document.querySelector("dialog[open]")) {
+					host.document.activeElement?.dispatchEvent(new host.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+				} else state.closePanel(direct.kind);
+			}
+			return;
+		}
+		if (message.type === "panel") {
+			if (Number.isSafeInteger(message.request) && message.request > serial) {
+				serial = message.request;
+				directPanel(message, state);
+			}
+			return;
+		}
 		if (layoutEnabled && ["sidebar", "moreHistory"].includes(message.type)) {
 			if (!state.collapsed || pending || action) return;
 			if (message.type === "sidebar") {
@@ -534,7 +649,7 @@ function connectTavernDrawer(host, port, model) {
 			else void loadCards(serial);
 			return;
 		}
-		if (["pin", "rescue", "delete", "rename", "favorite", "startCard", "chooseModel", "saveDraft", "sendDraft"].includes(message.type)) {
+		if (["pin", "rescue", "delete", "deleteArchived", "rename", "favorite", "startCard", "chooseModel", "saveDraft", "sendDraft"].includes(message.type)) {
 			void perform(message);
 			return;
 		}

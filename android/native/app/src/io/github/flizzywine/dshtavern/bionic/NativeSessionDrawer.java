@@ -48,21 +48,22 @@ final class NativeSessionDrawer extends FrameLayout {
     private View scrim;
     private View sessionCover;
     private boolean sessionSkeleton, sessionRevealed;
-    private TextView heading, full, create, empty, search, settings, models;
+    private TextView heading, full, create, empty, settings;
     private final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
     private boolean navigation;
-    boolean sessionActions;
+    boolean sessionActions, directPanels;
     boolean reduced;
     private ListView list;
     private final List<Row> rows = new ArrayList<>();
-    private final Rows adapter = new Rows(rows, false);
+    private final Rows adapter = new Rows();
     private String active = "";
     int bg, ink, accent, muted, selected;
-    private int width, serial, pending, panelRequest;
+    private int width, serial, pending, panelRequest, directRequest;
     private boolean supportsPanelReady, waitingForExpansion;
     private final Runnable panelTimeout = () -> {
-        if (!this.collapsed || pages.nav.active()) hide();
+        if (directRequest != 0) cancelPanel(true);
+        else if (!this.collapsed || pages.nav.active()) hide();
         else panelRequest = 0;
     };
     private boolean collapsed, open, dragging, down, eligible, cancelled, startedOpen;
@@ -139,10 +140,6 @@ final class NativeSessionDrawer extends FrameLayout {
         heading.setSingleLine();
         heading.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(heading, new LinearLayout.LayoutParams(0, MATCH, 1));
-        search = label(15, true);
-        search.setText("搜索");
-        search.setOnClickListener(v -> pages.search());
-        header.addView(search, WRAP, MATCH);
         sheet.addView(header, MATCH, dp(60));
         create = label(16, true);
         create.setText("＋  新建对话");
@@ -169,14 +166,9 @@ final class NativeSessionDrawer extends FrameLayout {
         full.setOnClickListener(v -> showFull());
         LinearLayout footer = new LinearLayout(getContext());
         footer.addView(full, new LinearLayout.LayoutParams(0, MATCH, 1));
-        models = label(15, true);
-        models.setText("模型");
-        models.setVisibility(GONE);
-        models.setOnClickListener(v -> pages.models(active));
-        footer.addView(models, WRAP, MATCH);
         settings = label(15, true);
         settings.setText("设置");
-        settings.setOnClickListener(v -> pages.settings());
+        settings.setOnClickListener(v -> openSettings(null));
         footer.addView(settings, WRAP, MATCH);
         sheet.addView(footer, MATCH, dp(56));
         pages = new DrawerPages(this);
@@ -214,10 +206,8 @@ final class NativeSessionDrawer extends FrameLayout {
         empty.setTextColor(muted);
         create.setTextColor(accent);
         create.setBackground(surface(Color.TRANSPARENT));
-        for (TextView button : new TextView[]{search, settings, models}) {
-            button.setTextColor(accent);
-            button.setBackground(surface(Color.TRANSPARENT));
-        }
+        settings.setTextColor(accent);
+        settings.setBackground(surface(Color.TRANSPARENT));
         full.setTextColor(ink);
         full.setBackground(surface(Color.TRANSPARENT));
         adapter.notifyDataSetChanged();
@@ -278,7 +268,8 @@ final class NativeSessionDrawer extends FrameLayout {
         supportsPanelReady = data.optBoolean("panelReady");
         sessionActions = data.optInt("navigation") >= 4;
         navigation = data.optInt("navigation") >= 2;
-        models.setVisibility(data.optBoolean("models") && !active.isEmpty() ? VISIBLE : GONE);
+        directPanels = data.optInt("navigation") >= 5;
+        settings.setVisibility(directPanels ? VISIBLE : GONE);
         create.setText(data.optBoolean("play") ? "＋  选择人物卡" : "＋  新建对话");
         if (!collapsed) {
             if (panelRequest == 0) hide();
@@ -289,7 +280,6 @@ final class NativeSessionDrawer extends FrameLayout {
             }
         }
         heading.setText("会话  ·  " + rows.size());
-        pages.sessionsChanged(active);
         JSONObject layout = data.optJSONObject("layout");
         if (layout != null) {
             for (int i = 1; i < sheet.getChildCount(); i++) sheet.getChildAt(i).setVisibility(GONE);
@@ -305,8 +295,23 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void receive(String type, JSONObject data) throws JSONException {
+        if ("panelFailed".equals(type) || "panelClosed".equals(type)) {
+            if (directRequest == 0 || directRequest != data.optInt("request")) return;
+            removeCallbacks(panelTimeout);
+            directRequest = panelRequest = 0;
+            if ("panelFailed".equals(type)) {
+                Toast.makeText(getContext(), "暂时无法打开，请重试", Toast.LENGTH_SHORT).show();
+            } else if (data.optBoolean("restore") && collapsed && web.isShown() && pending == 0) {
+                // Reuse the mounted ListView, including scroll position and unfolded groups.
+                if (animation != null) animation.cancel();
+                open = true;
+                move(1);
+            }
+            return;
+        }
         if ("settingsReady".equals(type) || "panelReady".equals(type)) {
             if (panelRequest != 0 && data.optInt("request") == panelRequest) {
+                if (data.optBoolean("terminal")) directRequest = 0;
                 hideAfterDraw(panelRequest);
             }
             return;
@@ -352,11 +357,8 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     int nextRequest() { return ++serial; }
-    List<Row> sessions() { return rows; }
-    boolean canEdit() { return navigation; }
-
     void closeSidebar() { settle(false); }
-    void searchSessions() { pages.search(); }
+    void archivedMenu(String id, String title) { pages.archived(id, title); }
     void sessionMenu(Row row) { pages.actions(row, navigation); }
     private void hideAfterDraw(int token) {
         // A DOM update can precede Chromium's first drawable frame.
@@ -371,7 +373,11 @@ final class NativeSessionDrawer extends FrameLayout {
         if (menu != null && !menu.optBoolean("disabled")) openPanel("sidebar", menu.optString("id"));
     }
 
-    void openSettings(String id) { openPanel("sidebar", id, true); }
+    void openSettings(String id) {
+        if (directPanels) openPanel("panel", "settings");
+        else if (id != null) openPanel("sidebar", id, true);
+        else Toast.makeText(getContext(), "设置入口暂不可用", Toast.LENGTH_SHORT).show();
+    }
 
     void openPanel(String type, String id) { openPanel(type, id, supportsPanelReady); }
 
@@ -380,7 +386,16 @@ final class NativeSessionDrawer extends FrameLayout {
         waitingForExpansion = !expectsReady;
         panelRequest = nextRequest();
         postDelayed(panelTimeout, 2000);
+        if ("panel".equals(type)) directRequest = panelRequest;
         channel.send(type, id, expectsReady ? panelRequest : 0);
+    }
+
+    private void cancelPanel(boolean failed) {
+        removeCallbacks(panelTimeout);
+        int token = directRequest;
+        directRequest = panelRequest = 0;
+        channel.send("cancelPanel", null, token);
+        if (failed) Toast.makeText(getContext(), "暂时无法打开，请重试", Toast.LENGTH_SHORT).show();
     }
 
     void revealConfirmation() {
@@ -390,11 +405,9 @@ final class NativeSessionDrawer extends FrameLayout {
         hideAfterDraw(panelRequest);
     }
 
-    void nativeSettings() { pages.settings(); }
-    void nativeModels() { if (!active.isEmpty() && models.getVisibility() == VISIBLE) pages.models(active); }
-
     void createSession() {
-        openPanel("create", null);
+        if (directPanels) openPanel("panel", "create");
+        else openPanel("create", null);
     }
 
     void showFull() {
@@ -486,6 +499,11 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     boolean back() {
+        if (directRequest != 0) {
+            if (panelRequest != 0) cancelPanel(false);
+            else channel.send("panelBack", null, directRequest);
+            return true;
+        }
         if (panelRequest != 0) { hide(); return true; }
         if (pages != null && pages.nav.back()) return true;
         if (progress == 0 && !open && !dragging) return false;
@@ -499,6 +517,7 @@ final class NativeSessionDrawer extends FrameLayout {
         if (web == null) return;
         deferredList = null;
         composer.clear();
+        directRequest = 0;
         hide();
         finish(true);
         clearSessionCover();
@@ -562,12 +581,17 @@ final class NativeSessionDrawer extends FrameLayout {
 
     static final class Row {
         final String id, title, card, editTitle;
-        final boolean pinned, favorite, play, chosen;
+        final boolean pinned, favorite, play;
+        Row(String id, String title) {
+            this.id = id;
+            this.title = this.editTitle = title;
+            card = "";
+            pinned = favorite = play = false;
+        }
         Row(JSONObject item) throws JSONException {
             id = item.getString("id");
             title = item.getString("title");
             card = item.getString("card");
-            chosen = item.optBoolean("selected");
             pinned = item.optBoolean("pinned");
             favorite = item.optBoolean("favorite");
             play = item.has("editTitle");
@@ -576,12 +600,6 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     final class Rows extends BaseAdapter {
-        private final List<Row> rows;
-        private final boolean forModels;
-        Rows(List<Row> rows, boolean forModels) {
-            this.rows = rows;
-            this.forModels = forModels;
-        }
         @Override public int getCount() { return rows.size(); }
         @Override public Row getItem(int i) { return rows.get(i); }
         @Override public long getItemId(int i) { return i; }
@@ -604,25 +622,22 @@ final class NativeSessionDrawer extends FrameLayout {
             Row row = getItem(i);
             cell.setTag(row);
             cell.setAlpha(1f);
-            boolean current = forModels ? row.chosen : active.equals(row.id);
-            if (forModels) cell.setBackground(surface(current ? selected : Color.TRANSPARENT));
-            else {
-                // Let View handle taps on release instead of waiting for ListView's
-                // pressed-state timeout. Scrolling still cancels the child's touch.
-                cell.setOnClickListener(v -> select((Row) v.getTag()));
-                cell.setOnLongClickListener(v -> {
-                    pages.actions((Row) v.getTag(), navigation);
-                    return true;
-                });
-                GradientDrawable background = new GradientDrawable();
-                background.setCornerRadius(dp(14));
-                background.setColor(new ColorStateList(
-                        new int[][]{{android.R.attr.state_pressed}, {}},
-                        new int[]{(accent & 0xffffff) | 0x55000000, current ? selected : Color.TRANSPARENT}));
-                cell.setBackground(background);
-            }
+            boolean current = active.equals(row.id);
+            // Let View handle taps on release instead of waiting for ListView's
+            // pressed-state timeout. Scrolling still cancels the child's touch.
+            cell.setOnClickListener(v -> select((Row) v.getTag()));
+            cell.setOnLongClickListener(v -> {
+                pages.actions((Row) v.getTag(), navigation);
+                return true;
+            });
+            GradientDrawable background = new GradientDrawable();
+            background.setCornerRadius(dp(14));
+            background.setColor(new ColorStateList(
+                    new int[][]{{android.R.attr.state_pressed}, {}},
+                    new int[]{(accent & 0xffffff) | 0x55000000, current ? selected : Color.TRANSPARENT}));
+            cell.setBackground(background);
             TextView title = (TextView) cell.getChildAt(0);
-            title.setText((row.chosen ? "✓  " : row.pinned ? "↑  " : row.favorite ? "★  " : "") + row.title);
+            title.setText((row.pinned ? "↑  " : row.favorite ? "★  " : "") + row.title);
             title.setTextColor(current ? accent : ink);
             title.setTypeface(current ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             TextView card = (TextView) cell.getChildAt(1);

@@ -54,7 +54,7 @@ function findSettingsEntry() {
         && !node.closest('[role="dialog"]:not([data-shortcut-modal="sidebar"]), .ap-ui')
     ) || null;
 }
-function openSettingsSection(name) {
+function openSettingsSection(name, signal) {
     if (settingsWatch) settingsWatch();
     const settingsLabel = (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置").trim();
     const pick = () => {
@@ -63,9 +63,9 @@ function openSettingsSection(name) {
         if (item) item.click();
         return !!item;
     };
-    if (pick()) return;
+    if (pick()) return true;
     const entry = findSettingsEntry();
-    if (!entry) { navFailed((globalThis.__dshTavernT?.("assetLauncher.857329ea") ?? "打开设置"), new Error((globalThis.__dshTavernT?.("assetLauncher.58daf6fb") ?? "找不到「设置」入口"))); return; }
+    if (!entry) { navFailed((globalThis.__dshTavernT?.("assetLauncher.857329ea") ?? "打开设置"), new Error((globalThis.__dshTavernT?.("assetLauncher.58daf6fb") ?? "找不到「设置」入口"))); return false; }
     let menu = false;
     const step = () => {
         if (pick()) { settingsWatch(); return; }
@@ -76,10 +76,19 @@ function openSettingsSection(name) {
         if (item) { menu = true; item.click(); }
     };
     const observer = new MutationObserver(step), timer = setTimeout(() => settingsWatch(), 3000);
-    settingsWatch = () => { observer.disconnect(); clearTimeout(timer); settingsWatch = null; };
+    const abort = () => {
+        stop();
+        if (!menu && entry.getAttribute('aria-expanded') === 'true') entry.click();
+    };
+    const stop = settingsWatch = () => {
+        signal?.removeEventListener('abort', abort);
+        observer.disconnect(); clearTimeout(timer); settingsWatch = null;
+    };
+    signal?.addEventListener('abort', abort, { once: true });
     observer.observe(document.body, { subtree: true, childList: true });
     if (entry.getAttribute('aria-expanded') !== 'true') entry.click();
     step();
+    return true;
 }
 function stageNav(sessionId) {
     return { openTab: type => openSidebarTab(type, sessionId).catch(error => navFailed((globalThis.__dshTavernT?.("assetLauncher.4eb281e0") ?? "打开侧栏标签"), error)),

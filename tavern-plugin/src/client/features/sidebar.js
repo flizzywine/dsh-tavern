@@ -170,6 +170,7 @@
             const askUpdateConfirmRef = React.useRef(askUpdateConfirm);
             askUpdateConfirmRef.current = askUpdateConfirm;
 			const collapsed = props.collapsed;
+			const nativeDismiss = React.useRef(null);
 			// 0.2 hosts dropped the snapshot's top-level current; the main view's retain names it now.
 			const current = props.useSessions(function (state) { return mainSessionId(state) || ""; });
 			const summaries = props.useSessions(function (state) { return state.byId; });
@@ -570,6 +571,7 @@
 				setHistoryManagerOpen(true);
 			}
 			function closeHistoryManager() {
+				nativeDismiss.current?.("manage");
 				setHistoryManagerOpen(false);
 				setManagerRenaming(null);
 				setSelectedChats([]);
@@ -591,6 +593,7 @@
 				finally { setBusy(false); }
 			}
 			async function openManagerSession(item) {
+				nativeDismiss.current?.("manage", false);
 				try {
 					setHistoryManagerOpen(false);
 					await openSidebarConversation(item);
@@ -879,8 +882,9 @@
 					.finally(function () { setCardsLoading(false); });
 				void call("preparePlayStart").catch(function (error) { console.warn("dsh-tavern: 游戏启动资源预热失败，将在开始时读取", error); });
 			}
-			function closePicker() {
+			function closePicker(navigate) {
 				if (busy) return;
+				nativeDismiss.current?.("picker", navigate !== true);
 				cardBatch.reset();
 				setPendingChatImport(null);
 				if (openingPicker?.importOnly) {
@@ -1070,6 +1074,7 @@
                     setOpeningPicker(null);
                     if (id) void call("releaseOpeningPreparation", { id: id }).catch(function () {});
                 }
+                nativeDismiss.current?.("picker", false);
                 setPicking(false); setCardEntry("");
 			}
 			const conversationLifecycle = createConversationLifecycleModule({
@@ -1181,7 +1186,7 @@
 			function routeBackupImport(file) {
 				if (!/\.dshtransfer$/i.test(file.name)) return false;
 				setError("");
-				closePicker();
+				closePicker(true);
 				props.openBackupImport(current, file);
 				return true;
 			}
@@ -1585,7 +1590,7 @@
 				if (modeEntry) return formatTime(playCreatedAt(item)) + " " + modeEntry.modeTab.emptyNoun;
 				return (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: item.cardName }) : (item.cardName + "的新对话"));
 			}
-			async function switchMode(nextMode) {
+			async function switchMode(nextMode, showPanel) {
 				playPrewarmRef.current.cancel();
 				setUiMode(nextMode); setPicking(false); setMenuSession(null);
 				// Back to the conversation last used in that mode, not the newest created (#220).
@@ -1601,11 +1606,10 @@
 				else if (nextMode.startsWith("task:")) {
 					const targetEntry = pluginModeTabs.find(function (entry) { return "task:" + entry.task === nextMode; }) || null;
 					const hasLauncher = targetEntry && typeof tavernUiExtensions !== "undefined" && tavernUiExtensions && typeof tavernUiExtensions.modeLauncher === "function" && tavernUiExtensions.modeLauncher(targetEntry.task);
-					if (hasLauncher) launchPluginMode(targetEntry);
+					if (hasLauncher) { showPanel?.("plugin"); launchPluginMode(targetEntry); }
 					return;
 				}
-				else if (nextMode === "card") openPicker();
-				else openPicker();
+				else { showPanel?.("picker"); openPicker(); }
 			}
 			// 页面一打开常常落在 DSH 刚新建的空会话上：那里没有存档，getSession 只会
 			// 回 {view:null, emptyReason:'no-session'}，按钮也就无从谈起「重新生成正文」。
@@ -1623,23 +1627,23 @@
 				openSessionWhenReady(fallback.sessionId).catch(function (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.cc7f4261", { p0: String(err && err.message || err) }) : ("打开上一局失败：" + String(err && err.message || err)))); });
 			}, [history, unarchivedHistory, current, busy, picking, pendingOpen]);
 
-			async function switchToPlay() {
+			async function switchToPlay(showPanel) {
 				playPrewarmRef.current.cancel();
 				setUiMode("play"); setPicking(false); setMenuSession(null); setBusy(true); setError("");
                 if (openingPicker) {
-                    setPicking(true); setBusy(false); return;
+                    showPanel?.("picker"); setPicking(true); setBusy(false); return;
                 }
 				try {
 					const target = unarchivedHistory.find(function (item) {
 						return isPlayMode(item.mode) && item.requestMode !== "sillytavern";
 					});
-					if (!target) { props.sessions.clear(); openPicker(); return; }
+					if (!target) { showPanel?.("picker"); props.sessions.clear(); openPicker(); return; }
 					if (target.sessionId !== current) await openSessionWhenReady(target.sessionId);
 				} catch (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.70abc4f1", { p0: String(err && err.message || err) }) : ("切换对话列表失败：" + String(err && err.message || err)))); }
 				finally { setBusy(false); }
 			}
             async function rescueConversation(item) {
-                if (busy || !await askConfirm((globalThis.__dshTavernT?.("sidebar.2ee72b34") ?? "存档救援：仅在旧对话无法继续使用时操作。\n\n迁移玩家输入和剧情正文，并携带最后可用的 MVU 快照继续更新状态。快照可能落后于正文，迁移后请核对数值；MVU 卡缺少有效快照时会停止救援。新对话按故事模式继续，不恢复旧剧本进度。导入的历史不能回退；重新生成只重写最后一楼正文，生成后那一楼即属于新对话。原存档保留。\n\n确定迁移剧情到新对话？"))) return;
+                if (busy || !await askConfirm((globalThis.__dshTavernT?.("sidebar.2ee72b34") ?? "存档救援：仅在旧对话无法继续使用时操作。\n\n迁移玩家输入和剧情正文，并携带最后可用的 MVU 快照继续更新状态。快照可能落后于正文，迁移后请核对数值；MVU 卡缺少有效快照时会停止救援。新对话按故事模式继续，不恢复旧剧本进度。导入的历史不能回退；重新生成只重写最后一楼正文，生成后那一楼即属于新对话。原存档保留。\n\n确定迁移剧情到新对话？"))) return false;
                 setBusy(true); setError(""); setMenuSession(null);
                 const key = "dsh-tavern:rescue:" + item.chatId;
                 try {
@@ -1706,7 +1710,7 @@
 			}
 			async function deleteConversation(item, currentTitle) {
 				setMenuSession(null);
-				if (!await askConfirm((globalThis.__dshTavernT?.("sidebar.c745c1af") ?? "此操作不可撤销，人物卡和世界书会保留。"), { title: (globalThis.__dshTavernT?.("sidebar.ddfd25db") ?? "彻底删除对话“") + (currentTitle || (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: item.cardName }) : (item.cardName + "的新对话"))) + "”？", confirmText: (globalThis.__dshTavernT?.("sidebar.8c0b37b6") ?? "彻底删除"), danger: true, hide: "chat" })) return;
+				if (!await askConfirm((globalThis.__dshTavernT?.("sidebar.c745c1af") ?? "此操作不可撤销，人物卡和世界书会保留。"), { title: (globalThis.__dshTavernT?.("sidebar.ddfd25db") ?? "彻底删除对话“") + (currentTitle || (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: item.cardName }) : (item.cardName + "的新对话"))) + "”？", confirmText: (globalThis.__dshTavernT?.("sidebar.8c0b37b6") ?? "彻底删除"), danger: true, hide: "chat" })) return false;
 				setBusy(true); setError("");
 				try {
 					await removeChat(item);
@@ -1934,10 +1938,22 @@
 				hasMoreHistory: () => archiveExpanded && orderedArchivedHistory.length > historyWindow ||
 					(uiMode === "play" ? groupedActiveHistory.some(group => historyGroupState[group.key] && group.items.length > historyWindow) : orderedActiveHistory.length > historyWindow),
 				history: orderedActiveHistory,
+				archived: archiveExpanded ? orderedArchivedHistory : [],
+				nativeDismiss,
+				manage: openHistoryManager,
+				closePanel: kind => {
+					if (kind === "manage") closeHistoryManager();
+					if (kind === "picker") closePicker();
+				},
+				changeMode: (mode, showPanel) => {
+					if (mode === "play") return switchToPlay(showPanel);
+					if (mode === "card" || pluginModeTabs.some(entry => "task:" + entry.task === mode)) return switchMode(mode, showPanel);
+					throw Error("Unknown mode");
+				},
 				groups: groupedActiveHistory,
 				title: item => historyTitle(item, summaries[item.sessionId]),
 				full: () => props.toggleSidebar(),
-				create: newFromCollapsedSidebar,
+				create: () => activePluginMode ? launchPluginMode(activePluginMode) : openPicker(),
 				pluginMode: !!activePluginMode,
 				select: openSavedConversation,
 				models: current && props.nativeModels,
@@ -2498,13 +2514,13 @@
 						className: "dsh-tavern-mode-switch",
 						style: pluginModeTabs.length ? { "--dsh-tavern-mode-count": String(2 + pluginModeTabs.length <= 4 ? 2 + pluginModeTabs.length : Math.ceil((2 + pluginModeTabs.length) / 2)) } : undefined
 					},
-						h("button", { className: uiMode === "play" ? "active" : "", disabled: busy, onClick: function () { switchToPlay(); } }, (globalThis.__dshTavernT?.("sidebar.9a83dd80") ?? "游玩")),
-						h("button", { className: uiMode === "card" ? "active" : "", disabled: busy, onClick: function () { switchMode("card"); } }, (globalThis.__dshTavernT?.("common.46b64b21") ?? "卡片")),
+						h("button", { "data-native-mode": "play", className: uiMode === "play" ? "active" : "", disabled: busy, onClick: function () { switchToPlay(); } }, (globalThis.__dshTavernT?.("sidebar.9a83dd80") ?? "游玩")),
+						h("button", { "data-native-mode": "card", className: uiMode === "card" ? "active" : "", disabled: busy, onClick: function () { switchMode("card"); } }, (globalThis.__dshTavernT?.("common.46b64b21") ?? "卡片")),
 						pluginModeTabs.map(function (entry) {
 							const modeKey = "task:" + entry.task;
 							return h("button", {
 								key: entry.task,
-								className: uiMode === modeKey ? "active" : "",
+								"data-native-mode": modeKey, className: uiMode === modeKey ? "active" : "",
 								title: entry.description || entry.label,
 								disabled: busy,
 								onClick: function () { switchMode(modeKey); }

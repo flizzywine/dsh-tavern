@@ -97,7 +97,9 @@ final class NativeSidebar extends LinearLayout {
     }
     private void action(JSONObject spec, boolean reveal) {
         if (spec == null || spec.optBoolean("disabled")) return;
-        if (reveal) root.openPanel("sidebar", spec.optString("id"));
+        if (root.directPanels && spec.has("mode")) root.openPanel("panel", "mode:" + spec.optString("mode"));
+        else if (reveal && root.directPanels) root.openPanel("panel", "manage");
+        else if (reveal) root.openPanel("sidebar", spec.optString("id"));
         else root.channel.send("sidebar", spec.optString("id"), 0);
     }
     private TextView button(JSONObject spec, int size, boolean reveal) {
@@ -197,10 +199,8 @@ final class NativeSidebar extends LinearLayout {
         title.setPadding(dp(2), dp(6), 0, dp(3));
         TextView heading = line(data.optString("heading"), 12, false);
         heading.setTextColor(muted);
-        heading.setOnLongClickListener(v -> { root.nativeModels(); return true; });
         title.addView(heading, flex(dp(28)));
         TextView manage = button(data.optJSONObject("manage"), 12, true);
-        manage.setOnLongClickListener(v -> { root.searchSessions(); return true; });
         title.addView(manage, dp(44), dp(28));
         top.addView(title, MATCH, WRAP);
     }
@@ -215,11 +215,7 @@ final class NativeSidebar extends LinearLayout {
         TextView prefs = button(settings, 13, false);
         prefs.setText("···  设置");
         prefs.setTextColor(ink);
-        prefs.setOnClickListener(v -> {
-            if (settings == null) root.showFull();
-            else root.openSettings(settings.optString("id"));
-        });
-        prefs.setOnLongClickListener(v -> { root.nativeSettings(); return true; });
+        prefs.setOnClickListener(v -> root.openSettings(settings == null ? null : settings.optString("id")));
         buttons.addView(prefs, dp(70), dp(32));
         TextView version = line(data.optString("version"), 11, false);
         version.setTextColor(muted);
@@ -303,6 +299,7 @@ final class NativeSidebar extends LinearLayout {
             more.setTextColor(muted);
             more.setOnClickListener(v -> {
                 if (row != null && root.sessionActions) root.sessionMenu(row);
+                else if (root.directPanels && item.optBoolean("archived")) root.archivedMenu(item.optString("session"), item.optString("name"));
                 else root.openSessionMenu(item.optJSONObject("menu"));
             });
             cell.setOnLongClickListener(v -> { if (row != null) root.sessionMenu(row); else more.performClick(); return true; });

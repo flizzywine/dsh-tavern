@@ -4,7 +4,7 @@ import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
-async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, interactiveSessions = false } = {}) {
+async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, native = false, interactiveSessions = false } = {}) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', ...(viewport ? { viewport } : {}) })
@@ -59,6 +59,27 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
     return route.fulfill({ json: { ok: true } })
   })
   await page.goto('http://tavern.test/')
+  if (native) await page.evaluate(() => {
+    window.DshTavernNative = {}
+    document.querySelector('main').setAttribute('data-mobile-nav', 'frame')
+    document.querySelector('main').setAttribute('data-sidebar-drawer', '')
+    document.querySelector('main').setAttribute('data-sidebar-collapsed', '')
+    // Android posts a trusted MessageEvent with no source and a transferred port.
+    const bridge = new MessageChannel()
+    const add = window.addEventListener.bind(window)
+    window.addEventListener = (type, listener, options) => {
+      if (type === 'message') bridge.port1.addEventListener(type, listener, options)
+      return add(type, listener, options)
+    }
+    bridge.port1.start()
+    window.attachDrawer = () => {
+      const channel = new MessageChannel()
+      window.events = []
+      window.sendDrawer = data => channel.port1.postMessage(JSON.stringify(data))
+      channel.port1.onmessage = e => events.push(JSON.parse(e.data))
+      bridge.port2.postMessage('dsh-native-drawer-v1', [channel.port2])
+    }
+  })
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: 'window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};' })
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8') })
@@ -674,5 +695,63 @@ test('窄屏点击其他存档在请求主会话之前就收起，完成后不�
   await page.waitForFunction(() => window.__sidebarTestState.current === 'b')
   assert.equal(await page.evaluate(() => window.__sidebarTestState.togglesAtOpen), 1)
   assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.toggleCalls), ['toggle'])
+  assert.deepEqual(errors, [])
+})
+
+test('APK 原生侧栏直达选卡、管理和空模式，返回及取消不切换网页侧栏', async t => {
+  const { page, errors, deleteCalls } = await mountSidebar(t, {
+    native: true, viewport: { width: 400, height: 800 }, archived: ['old'],
+    initialHistory: [
+      { sessionId: 'active', chatId: 'chat-active', mode: 'story', title: '存档', cardName: '测试卡' },
+      { sessionId: 'old', chatId: 'chat-old', mode: 'story', title: '旧存档', cardName: '测试卡' },
+    ],
+  })
+  await page.locator('.dsh-tavern-history-group-toggle').first().waitFor()
+  await page.evaluate(() => window.attachDrawer())
+  const send = (type, request, id) => page.evaluate(msg => window.sendDrawer(msg), { type, request, id })
+  const received = (type, request) => page.waitForFunction(([type, request]) =>
+    window.events.some(event => event.type === type && event.request === request), [type, request])
+  await page.waitForFunction(() => window.events.some(e => e.navigation === 5))
+  await page.evaluate(() => window.sendDrawer({ type: 'attached', value: 4 }))
+  await page.waitForFunction(() => window.events.some(e => e.layout?.modes.some(m => m.mode === 'card')))
+  await send('panel', 1, 'manage')
+  await received('panelReady', 1)
+  await page.locator('.dsh-tavern-history-manager').waitFor()
+  await send('panelBack', 1)
+  await received('panelClosed', 1)
+  await send('panel', 2, 'create')
+  await received('panelReady', 2)
+  await page.locator('.dsh-tavern-card-picker').waitFor()
+  await send('panelBack', 2)
+  await received('panelClosed', 2)
+  await send('panel', 3, 'manage')
+  await send('cancelPanel', 3)
+  await received('panelClosed', 3)
+  await page.locator('.dsh-tavern-history-manager').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: /^已归档/ }).click()
+  await page.waitForFunction(() => window.events.some(e => e.layout?.entries.some(row => row.archived && row.session === 'old')))
+  await send('panel', 4, 'deleteArchived:active')
+  await received('panelFailed', 4)
+  await send('panel', 5, 'deleteArchived:old')
+  await received('panelReady', 5)
+  const dialog = page.locator('dialog.dsh-tavern-prompt[open]')
+  assert.match(await dialog.innerText(), /旧存档/)
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  await received('panelClosed', 5)
+  await send('panel', 7, 'deleteArchived:old')
+  await received('panelReady', 7)
+  await send('panelBack', 7)
+  await received('panelClosed', 7)
+  await dialog.waitFor({ state: 'detached' })
+  await send('panel', 8, 'settings')
+  await received('panelFailed', 8)
+  await send('panel', 9, 'mode:card')
+  await received('panelReady', 9)
+  await send('panelBack', 9)
+  await received('panelClosed', 9)
+  assert.deepEqual(await page.evaluate(() => window.events.filter(e => e.type === 'panelClosed').map(e => e.restore)), [true, true, false, true, true, true])
+  assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.toggleCalls), [])
+  assert.deepEqual(deleteCalls, [])
   assert.deepEqual(errors, [])
 })
