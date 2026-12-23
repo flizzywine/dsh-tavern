@@ -407,7 +407,7 @@ test('Windows 酒馆标志紧跟标题栏，收起按钮仍可点击', async t =
 })
 
 test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操作', async t => {
-  assert.match(sidebar, /portalOverlay\(historyManagerPanel\)/)
+  assert.match(sidebar, /historyManagerOpen \? h\(packUi\.Modal,/)
   assert.doesNotMatch(css, /\.dsh-tavern-story-return\b/, '底部悬浮「回到故事」按钮已并入顶栏，不应再悬浮遮挡')
 
   const { chromium } = await import('playwright')
@@ -432,15 +432,15 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
       <div class="host_rightbarCol"><div data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true"></div></div>
     </div>
   </div>
-  <div class="dsh-tavern-picker-overlay dsh-tavern-history-manager-overlay">
-    <div class="dsh-tavern-history-manager" role="dialog" aria-modal="true" aria-label="会话管理">
-      <div class="dsh-tavern-history-manager-head">
+  <div class="ap-ui ap-layer"><div class="ap-modal-scrim">
+    <section class="ap-modal dsh-tavern-history-manager" role="dialog" aria-modal="true" aria-label="会话管理">
+      <header>
         <h2>游玩历史</h2>
-        <button class="dsh-tavern-history-manager-icon" aria-label="关闭">×</button>
-      </div>
+        <button aria-label="关闭">关闭</button>
+      </header>
       <div class="dsh-tavern-history-manager-toolbar">
         <button type="button" role="checkbox" aria-checked="false" class="ap-pack-check dsh-tavern-history-manager-check dsh-tavern-history-manager-select-all"><span class="ap-check-mark" aria-hidden="true"></span>全选</button>
-        <input type="search" class="dsh-tavern-library-search dsh-tavern-history-manager-search" placeholder="搜索对话" />
+        <label class="ap-search dsh-tavern-history-manager-search"><input type="search" placeholder="搜索对话" /></label>
         <div class="dsh-tavern-history-manager-filters">
           <div class="dsh-tavern-history-manager-select"><button class="dsh-tavern-history-card-trigger">全部人物卡</button></div>
           <span class="fork-inline-anchor"><button class="fork-inline-trigger dsh-tavern-history-card-trigger">全部状态</button></span>
@@ -468,19 +468,20 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
         <button class="dsh-tavern-history-manager-bulk">归档所选（1）</button>
         <button class="dsh-tavern-history-manager-bulk danger">彻底删除（1）</button>
       </div>
-    </div>
-  </div>
+    </section>
+  </div></div>
 </body></html>`
 
   const mobileContext = await browser.newContext({ viewport: { width: 386, height: 823 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
   const mobile = await mobileContext.newPage()
   await mobile.setContent(html)
   await mobile.addStyleTag({ content: css + '\n' + themeCss + '\n' + paperCss })
-  const overlay = await mobile.locator('.dsh-tavern-picker-overlay').evaluate(node => {
+  const overlay = await mobile.locator('.ap-modal-scrim').evaluate(node => {
     const { position, zIndex } = getComputedStyle(node)
     return { position, zIndex }
   })
-  assert.deepEqual(overlay, { position: 'fixed', zIndex: '1450' })
+  assert.equal(overlay.position, 'fixed')
+  assert.ok(Number(overlay.zIndex) > 1300)
   const m = await mobile.evaluate(() => {
     const dialog = document.querySelector('.dsh-tavern-history-manager')
     const row = document.querySelector('.dsh-tavern-history-manager-row')

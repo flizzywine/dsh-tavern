@@ -382,6 +382,10 @@ test('人物卡筛选限高滚动，支持搜索、区分同名卡和清除', as
   }
   await page.getByRole('button', { name: '管理', exact: true }).click()
   const manager = page.getByRole('dialog', { name: '会话管理' })
+  await manager.waitFor()
+  assert.ok(await manager.evaluate(node => node.matches('.ap-layer .ap-modal-scrim > .ap-modal')))
+  assert.equal(await manager.locator('.ap-search input[type=search]').count(), 1)
+  assert.ok(await manager.evaluate(node => node.scrollWidth <= node.clientWidth))
   const trigger = manager.getByRole('button', { name: /^按人物卡筛选：/ })
   const picker = page.getByRole('dialog', { name: '筛选人物卡', exact: true })
   const search = picker.getByRole('searchbox', { name: '搜索人物卡' })
