@@ -1,11 +1,11 @@
 {
-  "versionCode": 25,
-  "versionName": "v3.7-rc9",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc9.apk",
-  "sha256": "673c998bc6c99e81ec4af89d44f68540b5fac8ff1863afd940488e278ac3cc13",
-  "size": 565546570,
+  "versionCode": 26,
+  "versionName": "v3.7-rc10",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc10.apk",
+  "sha256": "4c5e794d788a405ad460a8cd72be7ba3ff0af4dcfb891e5a74644e290de79c34",
+  "size": 565554762,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "内置 dsh-agy-link 与 Antigravity CLI，启动页「高级」默认开启原生会话侧栏；原生侧栏直接打开管理、选卡与设置，移除旧版回退列表与旧协议；键盘改为覆盖层，聊天页开合不再改变布局，收起持续跟随并同步恢复安全区；移除聊天栏的展开编辑工具，切换会话直接显示目标；arm64 单 ABI。",
+  "notes": "内置 dsh-agy-link 与 Antigravity CLI；启动页「高级」默认开启原生会话侧栏；新增独立悬浮输入框接管草稿，键盘只调整输入窗，聊天页不再随键盘缩放；WebView 接管键盘调整并只保留一次导航栏安全区；进程重建后恢复应用内安装状态；会话列表直接过渡到目标剧情；修复候选操作栏在会话模式切换时的 hooks 顺序；arm64 单 ABI。",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }
