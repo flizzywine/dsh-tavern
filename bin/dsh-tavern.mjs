@@ -4,7 +4,7 @@ import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { SCRIPT_PATH, RUNTIME_HOST, DSH_ROOT, argsBeforeOptionTerminator } from './launcher-environment.mjs'
+import { SCRIPT_PATH, RUNTIME_HOST, DSH_ROOT, readInstallationFile, argsBeforeOptionTerminator } from './launcher-environment.mjs'
 import { recordUpdateDiagnostic } from './update-diagnostics.mjs'
 
 // Keep the existing import surface while the executable only dispatches commands.
@@ -92,10 +92,10 @@ async function main() {
     throw new Error('Next 由应用管理启动与切换。更新源码后重新运行 install --host next。')
   }
   updateDiagnostic('updater.started', { execPath: process.execPath, electron: process.versions.electron || '', runtimeHost: RUNTIME_HOST, cwd: process.cwd() })
-  // Desktop hosts run DSH through the app's own runtime; every command that touches the service needs it.
-  if ((RUNTIME_HOST === 'next' && action === 'install') || (RUNTIME_HOST === 'desktop' && ['install', 'update', 'start', 'stop', 'restart', 'status', 'open', 'window'].includes(action))) {
+  // Installation and service startup need the desktop host's own Node runtime.
+  if ((RUNTIME_HOST === 'next' && action === 'install') || (RUNTIME_HOST === 'desktop' && ['install', 'update', 'start', 'restart', 'window'].includes(action))) {
     const { default: officialDesktop } = await import('./official-desktop-runtime.cjs')
-    const executable = RUNTIME_HOST === 'next' ? officialDesktop.discoverNext() : officialDesktop.discover()
+    const executable = RUNTIME_HOST === 'next' ? officialDesktop.discoverNext() : officialDesktop.discover(process.env, process.platform, readInstallationFile().desktopExecutable)
     // Run installation and updates under the official app's Electron in Node mode.
     const runner = officialDesktop.runner(executable)
     if (path.resolve(process.execPath) !== path.resolve(runner)) {

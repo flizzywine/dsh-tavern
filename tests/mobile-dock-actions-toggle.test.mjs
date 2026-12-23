@@ -5,10 +5,10 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { chromium } from 'playwright'
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 
 const cssAsset = name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name, import.meta.url), 'utf8')
 const paperSkinCss = () => readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
-const clientSource = () => readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 
 const localRequire = createRequire(import.meta.url)
 const reactDomFile = localRequire.resolve('react-dom/client')
@@ -56,7 +56,7 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
     cssAsset('tavern.css'),
     cssAsset('theme.css'),
     paperSkinCss(),
-    clientSource(),
+    readClientSource(),
     buildReactPrelude(),
   ])
 

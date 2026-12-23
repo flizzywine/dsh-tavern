@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { TIMELINE_MEMBERS, memberName } from './background-members.js'
 
 const CAPACITY_WARNING = '无法取得当前模型上下文容量，自动压缩暂停；请配置模型窗口或改用轮数模式。'
+const SETTLEMENT_DEFERRED = '状态结算尚未完成，请在结算后重试压缩。'
 
 export function compactionPolicy(value = {}) {
   const mode = value.mode ?? 'manual'
@@ -28,9 +29,22 @@ export function createAutoCompaction(deps) {
   // Compaction progress reaches the page through session reads; announce each
   // write so an open panel refreshes from the signal instead of polling.
   async function save(id, mutate) {
-    const result = await deps.updateChat(id, chat => { chat.contextCompaction = mutate(chat.contextCompaction || {}); return chat }, { source: 'compaction.server' })
+    const result = await deps.updateChat(id, chat => {
+      const previous = chat.contextCompaction || {}
+      const next = mutate(previous)
+      if (next === previous) return undefined
+      chat.contextCompaction = next
+      return chat
+    }, { source: 'compaction.server' })
     try { deps.onState?.(id, result) } catch { /* A missed announcement only costs one fallback poll. */ }
     return result
+  }
+  async function discardForeignOperation(chat) {
+    const operation = chat.contextCompaction?.operation
+    if (operation?.status !== 'running' || !operation.foregroundSessionId || operation.foregroundSessionId === chat.sessionId) return chat
+    // Older forks copied the source's active compaction receipt. Its targets
+    // belong to that source and must never be dispatched or recovered here.
+    return save(chat.id, old => old.operation?.id === operation.id ? { ...old, operation: null, warning: '' } : old)
   }
   async function run(sessionId, options = {}) {
     // Idle manual-policy checks do not need round history. Active operations
@@ -56,8 +70,8 @@ export function createAutoCompaction(deps) {
         if (!options.manual || active.manual || active.performed) throw error
       }
       const needsManual = options.manual && !active.manual && !active.performed
-      const retryDeferred = result?.status === 'deferred' && (options.openTurnCompact || options.manual)
-      if (!needsManual && !retryDeferred) return result
+      const retryDeferred = result?.status === 'deferred' && result.reason !== 'settlement' && (options.openTurnCompact || options.manual)
+      if (result?.reason === 'settlement' || (!needsManual && !retryDeferred)) return result
       if (jobs.get(chat.id) === active) jobs.delete(chat.id)
       options.signal?.throwIfAborted()
       return run(sessionId, options)
@@ -66,7 +80,22 @@ export function createAutoCompaction(deps) {
     job.promise = execute(chat, options, job)
     jobs.set(chat.id, job)
     try { return await job.promise } catch (error) {
-      await save(chat.id, old => ({ ...old, warning: compactionFailureMessage(error) }))
+      try {
+        const message = compactionFailureMessage(error)
+        const current = job.operation
+        const operation = current && await interruptedOperation(current, message)
+        await save(chat.id, old => {
+          if (operation) {
+            if (old.operation?.id !== operation.id || old.operation.status !== 'running') return old
+            return { ...old, operation, warning: message,
+              ...(operation.foreground?.status === 'succeeded' && operation.rounds ? { baseline: operation.rounds } : {}) }
+          }
+          return old.operation?.status === 'running' ? old : { ...old, warning: message }
+        })
+      } catch (recoveryError) {
+        // A removed save or unavailable store must not hide the original error.
+        console.warn('dsh-tavern: 保存压缩故障状态失败', chat.id, recoveryError?.message || recoveryError)
+      }
       throw error
     } finally {
       if (jobs.get(chat.id) === job) { jobs.delete(chat.id); reserved.delete(chat.id) }
@@ -74,7 +103,9 @@ export function createAutoCompaction(deps) {
   }
   async function execute(initial, options, job) {
     const signal = options.signal || new AbortController().signal
-    let chat = initial, state = chat.contextCompaction || {}, policy = compactionPolicy(await deps.policy())
+    let chat = await discardForeignOperation(initial)
+    if (!chat) return null
+    let state = chat.contextCompaction || {}, policy = compactionPolicy(await deps.policy())
     // An idle manual policy has no work or baseline to maintain. In particular,
     // do not invalidate rollback's undo point with a bookkeeping-only write.
     if (!options.manual && state.operation?.status !== 'running' && policy.mode === 'manual') return null
@@ -87,6 +118,7 @@ export function createAutoCompaction(deps) {
     }
     let operation = state.operation
     const recover = operation?.status === 'running'
+    if (recover) job.operation = operation
     if (!options.manual && !recover) {
       // Suppress repeated failures for the same history, not all future rounds.
       if (['partial', 'failed'].includes(operation?.status)) {
@@ -114,22 +146,41 @@ export function createAutoCompaction(deps) {
     }
     if (!recover) {
       // Wait for preceding settlement. No reservation yet: it must be allowed to finish.
+      const deadline = performance.now() + 5000
+      let settlementRequested = false
+      let interval = 50
+      const deferred = () => ({ status: 'deferred', reason: 'settlement', message: SETTLEMENT_DEFERRED })
       while (true) {
         signal.throwIfAborted()
         chat = await (deps.readState || deps.readChat)(initial.sessionId)
-        if (!chat) return null
+        if (chat?.id !== initial.id || chat.sessionId !== initial.sessionId) return null
         const activity = deps.activity(chat)
-        if (activity.role === 'settlement' && ['pending', 'running'].includes(activity.phase) && deps.settle) {
-          await deps.settle(await deps.readChat(initial.sessionId))
-          await delay(50, undefined, { signal })
+        if (chat.settleStatus === 'waiting-runtime') return deferred()
+        if (activity.role === 'settlement' && activity.phase === 'pending' && deps.settle) {
+          const waiting = Object.values(chat.timeline?.operations || {}).some(op => op.role === 'settlement'
+            && op.status === 'deferred' && op.roundOperationId === activity.operationId
+            && op.basedOn?.branchId === chat.timeline.branchId && op.basedOn?.revision === chat.timeline.revision)
+          if (settlementRequested || waiting) return deferred()
+          settlementRequested = true
+          const timer = new AbortController()
+          try {
+            const result = await Promise.race([
+              deps.settle(chat.id),
+              delay(Math.max(0, deadline - performance.now()), deferred(), { signal: AbortSignal.any([signal, timer.signal]) })
+            ])
+            if (result?.status === 'deferred') return deferred()
+          } finally { timer.abort() }
           continue
         }
         if (!activity.busy && !['pending', 'running'].includes(activity.phase)) break
-        await delay(50, undefined, { signal })
+        if (performance.now() >= deadline) return deferred()
+        await delay(interval, undefined, { signal })
+        interval = Math.min(interval * 2, 500)
       }
     }
-    await deps.exclusive(chat.id, async () => {
+    await deps.exclusive(initial.id, async () => {
       chat = await deps.readChat(initial.sessionId)
+      if (chat?.id !== initial.id || chat.sessionId !== initial.sessionId) return
       const activity = deps.activity(chat)
       if (activity.busy || (!recover && activity.phase === 'pending')) throw new Error('后台任务刚开始，请稍后重试压缩')
       reserved.add(chat.id)
@@ -149,8 +200,14 @@ export function createAutoCompaction(deps) {
           }
           return { status: target ? 'pending' : 'skipped' }
         }
+        let beforePressure = null
+        if (typeof deps.pressure === 'function') {
+          try { beforePressure = await deps.pressure(options.agent, signal, options.pendingMessages, initial.sessionId) } catch {}
+        }
         operation = { id: randomUUID(), status: 'running', reason: options.manual ? 'manual' : policy.mode, startedAt: Date.now(),
           foregroundSessionId: chat.sessionId, rounds, branch: chat.timeline?.branchId || '', revision: chat.timeline?.revision,
+          ...(Number.isFinite(beforePressure?.totalTokens) ? { beforeTokens: beforePressure.totalTokens } : {}),
+          ...(Number.isFinite(beforePressure?.percent) ? { beforePercent: beforePressure.percent } : {}),
           foreground: await receipt('foreground', chat.sessionId) }
         // Every member whose Session the save binds is compacted beside the foreground.
         for (const member of TIMELINE_MEMBERS) {
@@ -158,14 +215,29 @@ export function createAutoCompaction(deps) {
           operation[member + 'SessionId'] = target
           operation[member] = await receipt(member, target)
         }
+        job.operation = operation
         await save(chat.id, old => ({ ...old, operation, warning: '' }))
       }
     })
+    if (!job.performed) return null
     try {
       let deferred = false
-      const saveSide = side => {
+      async function saveOperation(mutate) {
+        // A skipped journal update returns the current chat, not a write receipt.
+        let applied = false
+        const saved = await save(initial.id, old => {
+          // A store that runs the mutation again on a write conflict reports only the last run.
+          applied = false
+          if (old.operation?.id !== operation.id || old.operation.status !== 'running') return old
+          applied = true
+          return mutate(old)
+        })
+        return applied ? saved : null
+      }
+      const saveSide = async side => {
         const receipt = structuredClone(operation[side])
-        return save(chat.id, old => ({ ...old, operation: { ...old.operation, [side]: receipt } }))
+        const saved = await saveOperation(old => ({ ...old, operation: { ...old.operation, [side]: receipt } }))
+        if (!saved) throw new Error('上下文压缩所属的对话或操作已变化')
       }
       // An operation saved before a member existed has no side for it.
       const sides = ['foreground', ...TIMELINE_MEMBERS].filter(side => operation[side])
@@ -184,7 +256,7 @@ export function createAutoCompaction(deps) {
             operation[side] = { status: 'dispatching', before }
             await saveSide(side)
             if (side !== 'foreground') await deps.markBackground(chat.id, target, side)
-            const result = await deps.compact(target, side, options, signal)
+            const result = await deps.compact(target, side, options, signal, initial.sessionId)
             operation[side] = { status: 'succeeded', after: await deps.checkpoint(target), message: result?.message || (result ? '压缩完成' : '没有可压缩的历史') }
           }
         } catch (error) {
@@ -202,37 +274,67 @@ export function createAutoCompaction(deps) {
       if (rejected) throw rejected.reason
       if (deferred) {
         operation.status = 'deferred'
-        await save(chat.id, old => ({ ...old, operation: { ...old.operation, status: 'deferred' }, warning: '' }))
-        return operation
+        const saved = await saveOperation(old => ({ ...old, operation: { ...old.operation, status: 'deferred' }, warning: '' }))
+        return saved ? operation : null
       }
       const success = side => ['succeeded', 'skipped'].includes(operation[side].status)
       operation.status = sides.every(success) ? 'completed' : sides.some(side => operation[side].status === 'succeeded') ? 'partial' : 'failed'
       operation.completedAt = Date.now()
       let measurementWarning = ''
-      if (policy.mode === 'percent') {
+      if (typeof deps.pressure === 'function' && (policy.mode === 'percent' || operation.status === 'completed')) {
         try {
           const after = await deps.pressure(options.agent, signal, options.pendingMessages, initial.sessionId)
           if (Number.isFinite(after?.percent)) operation.afterPercent = after.percent
+          if (Number.isFinite(after?.totalTokens)) operation.afterTokens = after.totalTokens
+          if (Number.isFinite(after?.modelWindow)) operation.afterContextWindow = after.modelWindow
+          if (Number.isFinite(operation.beforeTokens) && Number.isFinite(after?.totalTokens)) {
+            operation.savedTokens = Math.max(0, Math.round(operation.beforeTokens - after.totalTokens))
+          }
         } catch {
           // Measurement is advisory; even cancellation here cannot undo the
           // already committed per-side receipts or leave maintenance running.
-          measurementWarning = '压缩后上下文占用测量失败，压缩结果已保存。'
+          if (policy.mode === 'percent') measurementWarning = '压缩后上下文占用测量失败，压缩结果已保存。'
         }
       }
       const failures = sides.filter(side => operation[side].status === 'failed')
         .map(side => `${side === 'foreground' ? '前台' : side === 'background' ? '后台' : '后台' + memberName(side)}：${operation[side].message}`).join('；')
-      chat = await deps.readChat(initial.sessionId)
       const resultWarning = operation.status === 'completed'
         ? (operation.afterPercent >= policy.percent ? '压缩后上下文仍较高，请检查固定背景长度或选择更大窗口的模型。' : '')
         : `上下文压缩未全部完成。${failures} 请根据具体原因处理。`
-      await save(chat.id, old => ({ ...old, operation: structuredClone(operation),
+      const saved = await saveOperation(old => ({ ...old, operation: structuredClone(operation),
         ...(operation.foreground.status === 'succeeded' && operation.rounds ? { baseline: operation.rounds } : {}),
         warning: [resultWarning, measurementWarning].filter(Boolean).join(' ') }))
+      if (!saved) return null
       if (operation.foreground.status === 'succeeded' && typeof deps.onForegroundCompacted === 'function') {
         void Promise.resolve(deps.onForegroundCompacted(initial.sessionId)).catch(() => {})
       }
       return operation
-    } finally { reserved.delete(chat.id) }
+    } finally { reserved.delete(initial.id) }
+  }
+  async function interruptedOperation(operation, message) {
+    const next = structuredClone(operation)
+    const sides = ['foreground', ...TIMELINE_MEMBERS].filter(side => next[side])
+    for (const side of sides) {
+      const target = next[side + 'SessionId']
+      if (!target || ['succeeded', 'skipped', 'failed'].includes(next[side].status)) continue
+      if (next[side].status === 'dispatching' && typeof deps.recover === 'function') {
+        try {
+          if (await deps.recover(target, next[side].before) === 'succeeded') {
+            const after = await deps.checkpoint?.(target).catch(() => undefined)
+            next[side] = { status: 'succeeded', ...(after !== undefined ? { after } : {}), message: '已从原生压缩记录恢复' }
+            continue
+          }
+        } catch (error) {
+          next[side] = { status: 'failed', message: compactionFailureMessage(error) }
+          continue
+        }
+        next[side] = { status: 'failed', message: '上次压缩结果未确认，请检查会话后手动重试' }
+      } else next[side] = { status: 'failed', message }
+    }
+    const success = side => ['succeeded', 'skipped'].includes(next[side].status)
+    next.status = sides.every(success) ? 'completed' : sides.some(side => next[side].status === 'succeeded') ? 'partial' : 'failed'
+    next.completedAt = Date.now()
+    return next
   }
   async function recordForeground(sessionId) {
     const chat = await (deps.readState || deps.readChat)(sessionId)
@@ -243,41 +345,27 @@ export function createAutoCompaction(deps) {
   }
   // Reconcile durable compaction operations orphaned by a prior process crash/restart
   // so they cannot leave auto-choices or compaction locks blocked under manual policy.
-  async function recoverOrphaned(chatIds, { startedBefore } = {}) {
+  async function recoverOrphaned(chatIds, { startedBefore, prefetched, shouldYield, isCancelled } = {}) {
     const readMeta = deps.readMetadataById
     if (typeof readMeta !== 'function') return 0
     let recovered = 0
     for (const chatId of chatIds || []) {
+      if (isCancelled?.()) return recovered
+      if (shouldYield?.()) {
+        await new Promise(resolve => { const t = setTimeout(resolve, 60); t.unref?.() })
+        if (isCancelled?.()) return recovered
+      }
       if (!chatId || jobs.has(chatId) || reserved.has(chatId)) continue
       try {
+        const cached = prefetched?.get?.(chatId)
+        if (cached && cached.contextCompaction?.operation?.status !== 'running') continue
         const chat = await readMeta(chatId)
         const op = chat?.contextCompaction?.operation
         if (!op || op.status !== 'running') continue
         if (Number(startedBefore) > 0 && Number(op.startedAt) >= Number(startedBefore)) continue
-        const nextOp = structuredClone(op)
+        if (await discardForeignOperation(chat) !== chat) { recovered++; continue }
+        const nextOp = await interruptedOperation(op, '宿主重启中断了本次上下文压缩')
         const sides = ['foreground', ...TIMELINE_MEMBERS].filter(side => nextOp[side])
-        for (const side of sides) {
-          const target = nextOp[side + 'SessionId']
-          if (!target || ['succeeded', 'skipped', 'failed'].includes(nextOp[side].status)) continue
-          if (nextOp[side].status === 'dispatching' && typeof deps.recover === 'function') {
-            try {
-              const evidence = await deps.recover(target, nextOp[side].before)
-              if (evidence === 'succeeded') {
-                const after = typeof deps.checkpoint === 'function' ? await deps.checkpoint(target).catch(() => undefined) : undefined
-                nextOp[side] = { status: 'succeeded', ...(after !== undefined ? { after } : {}), message: '已从原生压缩记录恢复' }
-              } else {
-                nextOp[side] = { status: 'failed', message: '上次压缩结果未确认，请检查会话后手动重试' }
-              }
-            } catch (error) {
-              nextOp[side] = { status: 'failed', message: compactionFailureMessage(error) }
-            }
-          } else {
-            nextOp[side] = { status: 'failed', message: '宿主重启中断了本次上下文压缩' }
-          }
-        }
-        const success = side => ['succeeded', 'skipped'].includes(nextOp[side].status)
-        nextOp.status = sides.every(success) ? 'completed' : sides.some(side => nextOp[side].status === 'succeeded') ? 'partial' : 'failed'
-        nextOp.completedAt = Date.now()
         const failures = sides.filter(side => nextOp[side].status === 'failed')
           .map(side => `${side === 'foreground' ? '前台' : side === 'background' ? '后台' : '后台' + memberName(side)}：${nextOp[side].message}`).join('；')
         const warning = nextOp.status === 'completed' ? '' : `上下文压缩未全部完成。${failures} 请根据具体原因处理。`

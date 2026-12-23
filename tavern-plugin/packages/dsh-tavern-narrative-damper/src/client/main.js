@@ -20,7 +20,8 @@ function apply(ctx) {
   tndRegisterSafely(ctx, 'narrative-damper: panel', () => ui.registerPanel({
     id: 'narrative-damper',
     title: (globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"),
-    render: () => h(TndPanel, { ui })
+    // 面板挂在某一局下时带 gameId：开关只记住这一局，不带时读写全局默认。
+    render: ({ gameId } = {}) => h(TndPanel, { ui, gameId })
   }))
 }
 

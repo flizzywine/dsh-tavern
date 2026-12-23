@@ -449,6 +449,15 @@ test('滚动容器晚到挂载以及无感知整棵替换时，刻度列自动�
   await new Promise(resolve => dom.window.setTimeout(resolve, 180))
   assert.deepEqual(tickFloors(document), [10, 11, 12], '容器被替换后不靠滚动也自动切换到新楼层')
   assert.equal(document.querySelector('.dsh-tavern-turn-rail').hasAttribute('hidden'), false)
+
+  // 滚动已排队时换成宽容器，下一次同步也要按新尺寸取样和定位。
+  second.dispatchEvent(new dom.window.Event('scroll'))
+  const wide = makeScope(Array.from({ length: 20 }, (_, i) => i + 1))
+  wide.getBoundingClientRect = () => ({ left: 0, right: 1200, top: 40, bottom: 640, width: 1200, height: 600 })
+  second.replaceWith(wide)
+  await new Promise(resolve => dom.window.setTimeout(resolve, 180))
+  assert.equal(tickFloors(document).length, 20, '宽屏不再按窄屏取样')
+  assert.equal(document.querySelector('.dsh-tavern-turn-rail').style.top, '340px', '新刻度列在容器里居中')
   rail.dispose()
 })
 

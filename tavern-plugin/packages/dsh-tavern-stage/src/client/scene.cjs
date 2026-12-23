@@ -139,7 +139,7 @@ function galCreateScene(host, options, own) {
     // Its default preventDefault on touchstart cancels the browser's click after a touch: a tap on the scene (background,
     // a figure) would never reach the stage's page turn or the figure tap, so only the text box turned pages on a phone.
     app.renderer.plugins.interaction.autoPreventDefault = false;
-    const gl = app.renderer.gl;
+    const contextLost = () => app.renderer.context.isLost;
 
     // resizeTo resizes - and so clears - the canvas in its own animation frame; the paced
     // ticker may skip that vsync, which then shows an empty scene for a frame (leaving full screen flashed). Redraw now.
@@ -1248,7 +1248,7 @@ function galCreateScene(host, options, own) {
     }
     // The wrapper restores the requested cap after Pixi dispatches its listeners.
     app.ticker.update = function (now) {
-        if(state.destroyed || state.tickError)return;
+        if(state.destroyed || state.tickError || contextLost())return;
         try{
             now = now == null ? performance.now() : now;
             const fps = frameRate(), timed = Boolean(state.settledTimer);
@@ -1286,7 +1286,8 @@ function galCreateScene(host, options, own) {
         bustPainted = true;
     }
     app.renderer.render = function (object, ...rest) {
-        if (state.coverOn) return;
+        // Pixi skips its draw while lost, but the bust pass touches the framebuffer before that check.
+        if (state.coverOn || contextLost()) return;
         if (object === app.stage) paintBust();
         return renderUncovered.call(this, object, ...rest);
     };
@@ -1318,6 +1319,16 @@ function galCreateScene(host, options, own) {
     // A new pixel ratio (another monitor, the zoom) re-renders at it, with the filters retuned, without a reload.
     const releaseResolution = galResolutionSubscribe(() => applyQuality(tier));
     own(releaseResolution,release=>release());
+    // Pixi owns context restoration and loses the context when its renderer is destroyed.
+    // Its restore listener rebuilds GPU state before this listener wakes the latest scene.
+    const canvas = app.view;
+    function onContextRestored() {
+        pace.last = pace.next = 0;
+        wake();
+    }
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
+    const releaseContextListener = () => canvas.removeEventListener("webglcontextrestored", onContextRestored);
+    own(releaseContextListener,release=>release());
 
     // Verification hook, present only while the stage is open.
     let debugNonce = 0;
@@ -1479,7 +1490,7 @@ function galCreateScene(host, options, own) {
             const errors=[];
             const clean=fn=>{try{fn();}catch(error){errors.push(error);}};
             clean(()=>app.ticker.stop());
-            clean(releaseForeground);clean(releaseResolution);clean(releaseCoverForeground);
+            clean(releaseForeground);clean(releaseResolution);clean(releaseCoverForeground);clean(releaseContextListener);
             clean(()=>{forkForeground.clearTimeout(state.coverSettle);forkForeground.clearInterval(state.coverTimer);forkForeground.clearInterval(state.settledTimer);});
             clean(()=>faceBoxObserver?.disconnect());clean(()=>emptyThemeObserver.disconnect());
             if(stageHost){

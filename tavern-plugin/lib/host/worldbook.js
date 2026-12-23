@@ -10,6 +10,7 @@ import { createWorldbookStrategies } from '../domain/worldbook-strategies.js'
 import { recentWorldbookLookupTurns } from '../domain/worldbook-title-hints.js'
 import { extractTurnWorldbookReadEntries } from '../domain/worldbook-auto-injection.js'
 import { projectVirtualWorldbookPrefix } from '../domain/worldbook-virtual-state.js'
+import { extractWorldbookSkills } from '../domain/worldbook-skill-entries.js'
 import { registerWorldbookFileTools } from '../tools/worldbook-files.js'
 import { QUERY_LOREBOOK_TOOL } from '../domain/foreground-tools.js'
 
@@ -124,8 +125,25 @@ export function installWorldbookHost(ctx, {
     return projectVirtualWorldbookPrefix(book, chat, { ...options, regexScripts, charName })
   }
 
+  async function skillsFor(sessionId, state = null) {
+    if (!sessionId && !state) return []
+    const chat = state?.cardPath ? state : (sessionId ? await readChat(sessionId) : null)
+    if (!chat) return []
+    try {
+      const card = await readChatCard(chat)
+      const book = await playWorldBook(chat, card)
+      if (!book?.view) return []
+      const userName = chat?.macroState?.userName || '你'
+      const charName = typeof card?.name === 'string' ? card.name : (chat?.cardName || '')
+      return extractWorldbookSkills(book, { userName, charName })
+    } catch (error) {
+      logger.warn('dsh-tavern: 读取世界书内置 Skill 失败，已跳过:', String(error?.message ?? error ?? ''))
+      return []
+    }
+  }
+
   return {
     read: playWorldBook, scanDepth: worldBookScanDepth, mvuRules: mvuUpdateRules,
-    projectForeground, projectPrefix, extractTurnReadEntries, registerStrategy: strategies.register, files
+    projectForeground, projectPrefix, extractTurnReadEntries, registerStrategy: strategies.register, files, skillsFor
   }
 }

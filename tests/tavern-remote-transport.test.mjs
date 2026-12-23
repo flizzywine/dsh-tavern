@@ -1,3 +1,4 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -340,10 +341,11 @@ for (const format of ['source', 'bundle']) {
   })
 }
 
+const coreSources = [['core template', () => readFile(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')], ['core assembly', readClientSource]]
 const {createPresentationQueue, rpcFetchPriority} = createRequire(import.meta.url)('../tavern-plugin/src/client/rpc-transport.cjs')
-for (const file of ['../tavern-plugin/src/client/main.js', '../tavern-plugin/lib/client.js']) {
+for (const [file, readSource] of coreSources) {
   test(`${file}: slow stage reads use the mux while origin-bound projections leave HTTP slots free`, async () => {
-    const source = await readFile(new URL(file, import.meta.url),'utf8')
+    const source = await readSource()
     const start = source.indexOf('function rpc(method, args, sessionId, requestOptions)')
     // d6e5cb1ed removed recordImageInteraction; rpc is now followed by rpcWithTimeout.
     const end = source.indexOf('function rpcWithTimeout',start)
@@ -501,10 +503,10 @@ async function mountedRemote(t) {
   return { service: ctx.tavernSessionSignals, calls, mounted }
 }
 
-for (const file of ['../tavern-plugin/src/client/main.js', '../tavern-plugin/lib/client.js']) {
+for (const [file, readSource] of coreSources) {
   test(`${file}: initial stage settings load survives the shipped Remote codec boundary`, async t => {
     const h = await mountedRemote(t)
-    const source = await readFile(new URL(file, import.meta.url), 'utf8')
+    const source = await readSource()
     const start = source.indexOf('function rpc(method, args, sessionId, requestOptions)')
     const end = source.indexOf('function rpcWithTimeout', start) // d6e5cb1ed
     const bubbles = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/bubbles.js', import.meta.url), 'utf8')

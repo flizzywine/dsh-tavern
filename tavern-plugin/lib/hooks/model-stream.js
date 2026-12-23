@@ -21,9 +21,9 @@ import { isAutoToolOnlyModel, runWithToolProtocolDirective } from '../domain/too
 import { createToolReplyStreamTracker, parsePartialToolReplyJson } from '../domain/tool-reply-stream-parser.js'
 import { projectWritingPreparationRequest, PURE_WRITING_REQUEST, WRITING_PREPARATION_REQUEST } from '../domain/pure-writing-request.js'
 import { filterPlayMessages, installPlayContextPolicy } from '../domain/play-request-policy.js'
-import { hasPlaySkillContext, projectPlaySkillMessages } from '../domain/play-skill-context.js'
+import { hasPlaySkillContext, projectPlaySkillMessages, publishPlaySkillCatalog } from '../domain/play-skill-context.js'
 import { USE_SKILL_TOOL } from '../domain/foreground-tools.js'
-import { ANTIGRAVITY_ADAPTED_REQUEST, createAntigravityAdapterState, projectAntigravityRequest } from '../domain/antigravity-request-adapter.js'
+import { ANTIGRAVITY_ADAPTED_REQUEST, createAntigravityAdapterState, getAntigravityCacheMeta, projectAntigravityRequest } from '../domain/antigravity-request-adapter.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -64,6 +64,11 @@ function writingPreparationStreamFilter(receiveVariableReply) {
       }
     }
     if (isText) return null
+    if (chunk.type === 'block-end' && chunk.block?.type === 'tool-call' && !(typeof chunk.block.id === 'string' && chunk.block.id.trim())) {
+      // Use the completed block: OpenAI-compatible streams can supply the ID after the first delta.
+      // DSH uses this ID for the call, its persisted receipt, and the next provider request.
+      return { ...chunk, block: { ...chunk.block, id: 'call_' + randomUUID().replaceAll('-', '') } }
+    }
     if (chunk.type !== 'finish' || !Array.isArray(chunk.replayState?.blocks)) return chunk
     const textBlocks = [...textByIndex.values()]
     if (!textBlocks.some(Boolean)) return chunk
@@ -83,6 +88,7 @@ export function registerModelStreamHooks({
   compactionModel,
   ctx,
   dataRoot,
+  antigravityAdapterState: sharedAntigravityAdapterState,
   antigravitySettings,
   foregroundStrategies,
   foregroundWorldbookLimit,
@@ -105,7 +111,7 @@ export function registerModelStreamHooks({
   worldbookRecallLog,
   openReplyObservers,
 }) {
-  const antigravityAdapterState = createAntigravityAdapterState({
+  const antigravityAdapterState = sharedAntigravityAdapterState || createAntigravityAdapterState({
     lineageFile: dataRoot ? path.join(dataRoot, 'antigravity-lineage.json') : '',
   })
   const importContextPreparation = createImportContextPreparation({
@@ -158,7 +164,9 @@ export function registerModelStreamHooks({
     readHeader: id => (sessionStore.get(id) || agentRegistry.get(id)?.session)?.header
   }))
   installCompactionRequestProjection(ctx, ownsSession, async request => {
-    const prompt = backgroundAgentRunner.requestContext(request.sessionId)?.compactionPrompt
+    const background = backgroundAgentRunner.requestContext(request.sessionId)
+    if (background?.task === 'compaction') return { request: applyCompactionModel(request, background.selection) }
+    const prompt = background?.compactionPrompt
     if (prompt) {
       const projected = replaceCompactionDirective(request, prompt)
       delete projected.system
@@ -307,10 +315,12 @@ export function registerModelStreamHooks({
         if (!requestHandledBy(options, surface)) {
           // Retired tool calls can still be present in resumed native sessions.
           let messages = omitToolCalls(options.messages, block => block.name === RETIRED_POSTURE_TOOL)
-          if (hasPlaySkillContext(messages)) {
+          const publishCatalog = !background && toolEnabled
+          if (publishCatalog || hasPlaySkillContext(messages)) {
             const skills = await playSkillsFor?.(backgroundContext?.parentSessionId || child?.parentSessionId || sessionId,
               undefined, background ? 'background' : 'foreground') || []
             messages = projectPlaySkillMessages(messages, skills, toolEnabled, toolName)
+            if (publishCatalog) messages = publishPlaySkillCatalog(messages, skills)
           }
           const tools = options.tools?.some(tool => tool.name === RETIRED_POSTURE_TOOL)
             ? options.tools.filter(tool => tool.name !== RETIRED_POSTURE_TOOL) : options.tools
@@ -351,6 +361,9 @@ export function registerModelStreamHooks({
       // run on the antigravity provider must reach dsh-agy-link byte-for-byte unchanged.
       const isTavernOwned = Boolean(game || backgroundContext || child || requestHandledBy(options, 'compaction-projection'))
       const agyConfig = isTavernOwned && typeof antigravitySettings === 'function' ? antigravitySettings() : undefined
+      const foregroundSystemSections = !backgroundContext && !child && options.purpose === undefined
+        ? foregroundStrategies.systemSectionsFor?.(sessionId, options.system)
+        : undefined
       const antigravityAdapted = isTavernOwned
         ? projectAntigravityRequest(options, antigravityAdapterState, {
             ctx,
@@ -358,9 +371,11 @@ export function registerModelStreamHooks({
             // A background Agent / child session reads native DSH compaction; its prompt must keep
             // the host's own English summary contract instead of Tavern's Chinese one.
             isBackgroundAgent: Boolean(backgroundContext || child),
+            ...(foregroundSystemSections?.length ? { systemSections: foregroundSystemSections } : {}),
             ...(agyConfig && typeof agyConfig === 'object' ? agyConfig : {}),
           })
         : options
+      const antigravityCache = antigravityAdapted !== options ? getAntigravityCacheMeta(antigravityAdapted) : null
       const stream = runWithToolProtocolDirective(activeDirective, () =>
         antigravityAdapted !== options
           ? ctx.llm.stream(markRequestHandled(antigravityAdapted, ANTIGRAVITY_ADAPTED_REQUEST))
@@ -369,15 +384,15 @@ export function registerModelStreamHooks({
       let requestRecord = null
       if (child && (options.purpose === undefined || options.purpose === 'compaction')) requestRecord = await modelRequestLog.record({
         chat: child.chat, context: { scope: 'background', task: options.purpose === 'compaction' ? 'compaction' : 'subagent',
-          turn: await latestLoggedTurn(child.chat.id) }, coordinates: {}, options })
+          turn: await latestLoggedTurn(child.chat.id) }, coordinates: {}, options, ...(antigravityCache ? { antigravityCache } : {}) })
       // Dev diagnostics: the summary request actually sent (after routing and story projection).
       else if (options.purpose === 'compaction' && requestHandledBy(options, 'compaction-projection') && chat !== undefined && ['story', 'script', 'card'].includes(chat.mode)) {
         const turn = backgroundContext ? Number(backgroundContext.turn) || 0 : await latestLoggedTurn(chat.id)
-        requestRecord = await modelRequestLog.record({ chat, context: { ...backgroundContext, task: 'compaction', turn }, coordinates: { turn }, options })
+        requestRecord = await modelRequestLog.record({ chat, context: { ...backgroundContext, task: 'compaction', turn }, coordinates: { turn }, options, ...(antigravityCache ? { antigravityCache } : {}) })
       } else if (options.purpose === undefined && chat !== undefined && ['story', 'script', 'card'].includes(chat.mode)) {
         const coordinates = requestCoordinates.get(sessionId) || {}
-        const systemSections = !backgroundContext ? foregroundStrategies.systemSectionsFor?.(sessionId, options.system) : undefined
-        requestRecord = await modelRequestLog.record({ chat, context: backgroundContext, coordinates, options, ...(systemSections?.length ? { systemSections } : {}) })
+        const systemSections = foregroundSystemSections ?? (!backgroundContext ? foregroundStrategies.systemSectionsFor?.(sessionId, options.system) : undefined)
+        requestRecord = await modelRequestLog.record({ chat, context: backgroundContext, coordinates, options, ...(systemSections?.length ? { systemSections } : {}), ...(antigravityCache ? { antigravityCache } : {}) })
         if (!backgroundContext && ['story', 'script'].includes(chat.mode)) {
           // Evidence only: scanning a multi-MB request must not delay the first token.
           // Calling an async function directly still runs its synchronous prefix here:

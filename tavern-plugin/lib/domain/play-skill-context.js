@@ -4,7 +4,7 @@ import { canonicalTavernSkillName } from './tavern-skills.js'
 import reminders from './system-reminders.cjs'
 
 const catalogBlock = /<available_skills>\s*([\s\S]*?)\s*<\/available_skills>/i
-const skillRow = /^- `([a-z0-9]+(?:-[a-z0-9]+)*)`:/gm
+const skillRow = /^- `([^`\r\n]+)`:/gm
 const skillTools = new Set(['skill', USE_SKILL_TOOL, 'tavern_read_skill_reference'])
 const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
@@ -45,6 +45,27 @@ function catalogFor(message, skills, toolName) {
   if (message.content.length === 1 && message.content[0].text === text &&
     JSON.stringify(message.source.entries) === JSON.stringify(entries)) return message
   return { ...message, content: [{ type: 'text', text }], source: { ...message.source, entries } }
+}
+
+// Older hosts check for their native loader in the scoped registry before
+// publishing. Reuse an existing catalog's position or add one to the request.
+export function publishPlaySkillCatalog(messages, allowed) {
+  if (!Array.isArray(messages)) return messages
+  const skills = new Map(allowed.filter(skill => skill.modelInvocable).map(skill => [skill.name, skill]))
+  if (!skills.size) return messages
+  const index = messages.findLastIndex(message => skillMessageKind(message) === 'skill-catalog')
+  const entries = [...skills.keys()].map(name => ({ name }))
+  if (index >= 0) {
+    const message = messages[index]
+    const listed = message.source.entries
+    if (listed?.length === skills.size && listed.every(entry => skills.has(entry.name))) return messages
+    const catalog = catalogFor({ ...message, source: { ...message.source, entries } }, skills, USE_SKILL_TOOL)
+    return messages.with(index, catalog)
+  }
+  const catalog = catalogFor({ id: 'tavern:play-skill-catalog', role: 'user', content: [],
+    source: { kind: 'skill-catalog', form: 'catalog', entries } }, skills, USE_SKILL_TOOL)
+  const start = messages.findIndex(message => message.role !== 'system')
+  return messages.toSpliced(start < 0 ? messages.length : start, 0, catalog)
 }
 
 function calledSkill(block) {

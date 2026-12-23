@@ -23,6 +23,8 @@ The deterministic host build applies these adaptations:
 - uses the host's frozen turn snapshot for background settlement, even if the
   card supplied only `stat_data`. Initialization preserves authored data and
   completes the missing schema, with each opening swipe keeping its own values.
+- uses the prior floor selected by host settlement when no frozen snapshot is
+  supplied. With no eligible prior floor, it falls back to the current snapshot.
 
 - disables ST JSONL variable compaction, its legacy prompt, manual cleanup button,
   and enable controls; historical snapshots remain available for rollback and

@@ -76,7 +76,9 @@ function installTavernPresentation(ctx) {
             rafId = 0;
             if (disposed || !document.body) return;
             const bodyStyle = getComputedStyle(document.body);
-            const dark = document.body.hasAttribute("data-ds-dark-theme") || bodyStyle.colorScheme === "dark" || document.documentElement.classList.contains("dark");
+            const dark = typeof resolveTavernColorScheme === "function"
+                ? resolveTavernColorScheme(window) === "dark"
+                : (document.body.hasAttribute("data-ds-dark-theme") || bodyStyle.colorScheme === "dark" || document.documentElement.classList.contains("dark"));
             const fallbackBase = dark ? [24, 23, 21, 1] : [255, 255, 255, 1];
             // 优先使用不透明的 --dsw-alias-bg-base；若开启壁纸导致其变为半透明，则取 dsh-dream-skin 保留的不透明底色。
             let bg = "";

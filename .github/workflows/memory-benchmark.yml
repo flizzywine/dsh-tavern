@@ -1,0 +1,181 @@
+name: Memory Benchmark
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/memory-benchmark.yml
+      - scripts/memory-benchmark.mjs
+      - scripts/memory-benchmark/**
+      - tests/memory-benchmark.test.mjs
+      - tests/fixtures/conversation-initialization-native.mjs
+      - tests/fixtures/dsh-session-boot.mjs
+      - tests/fixtures/host-runtime-preload.mjs
+      - tavern-plugin/**
+      - bin/build-*.mjs
+      - config/cli-runtime/package*.json
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/memory-benchmark.yml
+      - scripts/memory-benchmark.mjs
+      - scripts/memory-benchmark/**
+      - tests/memory-benchmark.test.mjs
+      - tests/fixtures/conversation-initialization-native.mjs
+      - tests/fixtures/dsh-session-boot.mjs
+      - tests/fixtures/host-runtime-preload.mjs
+      - tavern-plugin/**
+      - bin/build-*.mjs
+      - config/cli-runtime/package*.json
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Compare with parent, repeat same commit, or inject candidate snapshot retention
+        type: choice
+        options: [compare, aa, control]
+        default: aa
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    concurrency:
+      group: memory-measure-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.8.0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.24.0
+          cache: pnpm
+
+      - name: Set temporary paths
+        run: |
+          echo "DSH_BOOT_MODULE=$RUNNER_TEMP/memory-runtime/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js" >> "$GITHUB_ENV"
+          echo "TAVERN_TEST_ARTIFACTS=$RUNNER_TEMP/memory-results" >> "$GITHUB_ENV"
+
+      - name: Prepare linked baseline checkout
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          mkdir -p "$TAVERN_TEST_ARTIFACTS"
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) baseline="$PR_BASE" ;;
+            push) baseline="$PUSH_BEFORE" ;;
+            workflow_dispatch)
+              baseline="$GITHUB_SHA"
+              if [[ "$MODE" == compare ]]; then
+                git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+                baseline="$(git rev-parse HEAD^)"
+              fi
+              ;;
+          esac
+          if [[ ! "$baseline" =~ ^[0-9a-f]{40}$ || "$baseline" =~ ^0+$ ]]; then
+            echo "::error::Memory Benchmark baseline commit is missing"
+            exit 1
+          fi
+          git fetch --no-tags --depth=1 origin "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/memory-base" "$baseline"
+          # Both revisions use the candidate's benchmark contract and the same locked DSH installation.
+          rm -rf "$RUNNER_TEMP/memory-base/scripts/memory-benchmark"
+          cp -R scripts/memory-benchmark scripts/memory-benchmark.mjs "$RUNNER_TEMP/memory-base/scripts/"
+
+      - name: Install locked dependencies and build both clients
+        run: |
+          mkdir -p "$RUNNER_TEMP/memory-runtime"
+          cp config/cli-runtime/package{,-lock}.json "$RUNNER_TEMP/memory-runtime/"
+          npm ci --prefix "$RUNNER_TEMP/memory-runtime" --no-audit --no-fund
+          pnpm install --frozen-lockfile
+          pnpm --dir "$RUNNER_TEMP/memory-base" install --frozen-lockfile
+          (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
+          pnpm exec playwright install --with-deps chromium --only-shell
+          pnpm --dir "$RUNNER_TEMP/memory-base" exec playwright install chromium --only-shell
+          pnpm run build:client
+          pnpm --dir "$RUNNER_TEMP/memory-base" run build:client
+
+      - name: Check benchmark verdict logic
+        run: node bin/test-tavern.mjs tests/memory-benchmark.test.mjs
+
+      - name: Measure baseline
+        working-directory: ${{ runner.temp }}/memory-base
+        run: node scripts/memory-benchmark.mjs --out "$TAVERN_TEST_ARTIFACTS/baseline.json"
+
+      - name: Measure candidate
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          options=()
+          if [[ "$MODE" == control ]]; then options+=(--control retain-candidates); fi
+          node scripts/memory-benchmark.mjs --out "$TAVERN_TEST_ARTIFACTS/candidate.json" "${options[@]}"
+
+      - name: Evaluate paired result and memory budgets
+        if: always() && !cancelled()
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          export TAVERN_TEST_ARTIFACTS="$RUNNER_TEMP/memory-results"
+          mkdir -p "$TAVERN_TEST_ARTIFACTS"
+          options=()
+          if [[ "$MODE" == control ]]; then options+=(--allow-control); fi
+          if node scripts/memory-benchmark/compare.mjs "$TAVERN_TEST_ARTIFACTS/candidate.json" \
+            "$TAVERN_TEST_ARTIFACTS/baseline.json" "$TAVERN_TEST_ARTIFACTS/verdict.json" "${options[@]}"; then
+            if [[ "$MODE" == control ]]; then
+              echo "::error::Memory Benchmark failed to detect the injected retention"
+              exit 1
+            fi
+          else
+            echo "::error::Memory Benchmark failed. See the job summary and raw result artifact."
+            exit 1
+          fi
+
+      - name: Upload raw memory measurements
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/memory-results/*.json
+          retention-days: 14
+          if-no-files-found: error
+
+  history:
+    if: always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: measure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: memory-results-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/memory-results
+      - name: Append main trend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/memory-benchmark/history.mjs "$RUNNER_TEMP/memory-results/verdict.json"
+          echo "[Memory Benchmark history](https://github.com/$GITHUB_REPOSITORY/tree/memory-benchmark-history)" >> "$GITHUB_STEP_SUMMARY"

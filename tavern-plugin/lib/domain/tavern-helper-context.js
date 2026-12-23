@@ -10,6 +10,7 @@ import { plainReplyProse, writeReplyProse } from './reply-prose.js'
 import { hasUnloadedMessages } from './scoped-messages.js'
 import { ensureMessageUid } from './message-uid.js'
 import { trimChatCompactionForTurn } from './chat-compaction.js'
+import { advanceStoryRevision } from './story-timeline.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -20,12 +21,14 @@ function clone(value, memo = null, preserveImmutable = false) {
 }
 
 function selectedSwipe(message) {
-  const count = Math.max(
+  return boundedTavernSwipeId(message?.swipeId,
     Array.isArray(message && message.swipes) ? message.swipes.length : 0,
-    Array.isArray(message && message.variables) ? message.variables.length : 0,
-    1
+    Array.isArray(message && message.variables) ? message.variables.length : 0
   )
-  return Math.max(0, Math.min(count - 1, Number(message && message.swipeId) || 0))
+}
+
+export function boundedTavernSwipeId(swipeId, swipeCount, variableCount) {
+  return Math.max(0, Math.min(Math.max(swipeCount, variableCount, 1) - 1, Number(swipeId) || 0))
 }
 
 export function normalizeMessageId(messages, value) {
@@ -37,7 +40,7 @@ export function normalizeMessageId(messages, value) {
   return messageId
 }
 
-function hasMvuSnapshot(value) {
+export function hasMvuSnapshot(value) {
   return value?.stat_data !== undefined && value?.schema !== undefined
 }
 
@@ -61,6 +64,10 @@ export function tavernMessageVariableSnapshot(message) {
   // often carry private UI data unrelated to the game's variable snapshot.
   if (message.role === 'tavern-helper' && (message.tavernRole !== 'user' || !hasMvuSnapshot(variables))) return undefined
   return { swipe, variables }
+}
+
+export function hasTavernMvuBaseline(message) {
+  return !isExcludedVariableRow(message) && hasMvuSnapshot(tavernMessageVariableSnapshot(message)?.variables)
 }
 
 export function latestTavernMessageVariableSnapshot(messages, { before, statData = false, settled = false, includeHidden = false, includePlaceholder = false } = {}) {
@@ -473,6 +480,12 @@ export function deleteTavernHelperMessages(chat, messageIds) {
     if (id >= 0 && id < messages.length) removed.add(id)
   }
   if (!removed.size) return { deleted: [], worldSelection: null }
+  if (chat.timeline?.schemaVersion === 1 && [...removed].some(index => ['user', 'assistant'].includes(messages[index]?.role))) {
+    // A Helper-only floor still advances the Helper lifecycle, while deleting
+    // a story floor also invalidates background work prepared from that story.
+    chat.timeline = { ...chat.timeline }
+    advanceStoryRevision(chat.timeline)
+  }
 
   // Preserve the active MVU world when structural deletion removes the floor holding it.
   let activeWorld = { position: null, swipe: 0, messageUid: null, world: { variables: {}, ...(chat.posture !== undefined ? { posture: chat.posture } : {}) } }

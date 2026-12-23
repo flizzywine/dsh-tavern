@@ -121,7 +121,7 @@ export function createTavernSkillModule(options = {}) {
     return await read(skill.name)
   }
 
-  const RETIRED_BUILTIN_SKILLS = new Set(['gentle-rewrite', 'advanced-capabilities'])
+  const RETIRED_BUILTIN_SKILLS = new Set(['gentle-rewrite', 'advanced-capabilities', 'card-to-mvu', 'program-driven-card', 'edit-card'])
   async function read(name) {
     const normalized = normalizeTavernSkillName(canonicalTavernSkillName(name))
     // An in-place runtime update may still have the old built-in file.

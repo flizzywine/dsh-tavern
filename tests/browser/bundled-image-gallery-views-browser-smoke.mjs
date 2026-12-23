@@ -91,6 +91,11 @@ async function mountGallery(viewport, mobile = false, unavailableCardFile = '') 
       const job = playJobs.find(item => item.id === url.searchParams.get('id'))
       return reply(route, {ok: true, job: job ?? null})
     }
+    if (path === '/history' && url.searchParams.get('view') === 'versions') {
+      const id = url.searchParams.get('id')
+      const versions = id === 'play-a' ? [{id}, {id: 'play-b', parentJobId: id}] : [{id}]
+      return reply(route, {ok: true, versions})
+    }
     if (path === '/history') return reply(route, {ok: true, jobs: playJobs.filter(playVisible(url.searchParams.get('gallery') || '')).map(clone)})
     if (path === '/gallery-delete' && method === 'POST') {
       const request = route.request().postDataJSON()
@@ -217,6 +222,14 @@ try {
   assert.equal(await page.locator('[data-gallery-group]').count(), 0)
   const imageKeys = () => masonry.locator('[data-gallery-key]').evaluateAll(tiles => tiles.map(tile => tile.dataset.galleryKey))
   assert.deepEqual(await imageKeys(), ['play:play-e', 'play:play-d', 'play:play-b', 'play:play-f', 'play:play-a'])
+  await page.locator('[data-gallery-key="play:play-a"]').getByRole('button', { name: /^查看大图/ }).click()
+  const versions = page.locator('dialog.dti-image-viewer[open]')
+  await versions.getByRole('button', { name: '下一个版本' }).click()
+  await versions.locator('.dti-viewer-picture[src*="play-b"]').waitFor()
+  await versions.getByRole('button', { name: '上一个版本' }).click()
+  await versions.locator('.dti-viewer-picture[src*="play-a"]').waitFor()
+  await versions.getByRole('button', { name: '关闭', exact: true }).click()
+  await versions.waitFor({ state: 'hidden' })
   const filters = page.getByRole('group', {name: '画廊筛选'})
   const cardFilter = filters.getByRole('combobox', {name: '卡片', exact: true})
   const conversationFilter = filters.getByRole('combobox', {name: '对话', exact: true})

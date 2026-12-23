@@ -3,6 +3,7 @@ import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { polishSegments } from '../tavern-plugin/lib/domain/polish-records.js'
 import { normalizeStyleReferenceInjection } from '../tavern-plugin/lib/domain/style-reference-recall.js'
+import { detectAndDecodeTextResource } from '../tavern-plugin/lib/domain/text-encoding.js'
 import { evaluateMvuVarAssertions, extractSessionVarFloors, normalizeEvalLimits } from './lib/mvu-assertions.mjs'
 import {
   assertNoStyleReferenceConflict,
@@ -360,7 +361,7 @@ async function loadTextFileWithLookup(fileQuery, baseDir = '', label = '文件')
   for (const candidate of new Set(candidates)) {
     const info = await stat(candidate).catch(() => null)
     if (info && info.isFile()) {
-      return { path: candidate, text: await readFile(candidate, 'utf8') }
+      return { path: candidate, text: detectAndDecodeTextResource(await readFile(candidate)).text }
     }
   }
   throw new Error(`未找到${label}：${trimmed}（已查找：${[...new Set(candidates)].join(', ')}）`)

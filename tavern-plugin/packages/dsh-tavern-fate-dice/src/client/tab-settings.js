@@ -115,7 +115,7 @@ function SettingsTab(props) {
       switchRow('allowHeuristicFallback',
         (globalThis.__dshTavernT?.("fateDiceTabSettings.45ebe49b") ?? "无决策模型时使用本地关键词兜底"),
         (globalThis.__dshTavernT?.("fateDiceTabSettings.d604e0c2") ?? "默认关闭：未配决策模型时不自动检定"), [
-          (globalThis.__dshTavernT?.("fateDiceTabSettings.c886eed8") ?? "默认关闭。关闭时，AI 自动检定必须先在酒馆「设置 › DSH Tavern › 决策模型」里配好决策模型与 API Key 才会执行——没有模型就安静地不掷骰，正文干净、也不会出现瞎判。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.c886eed8") ?? "默认关闭。关闭时，AI 自动检定必须先在酒馆「设置 › 模型 › 决策模型」里配好决策模型与 API Key 才会执行——没有模型就安静地不掷骰，正文干净、也不会出现瞎判。"),
           (globalThis.__dshTavernT?.("fateDiceTabSettings.ae929334") ?? "开启后，在纯离线环境、或暂时不想消耗 API Key 时，改用内置的本地动词规则做粗略检定：从玩家输入里提取动作动词与技能名做关键词匹配，命中即按该技能加值掷骰；匹配不上或语义模糊时直接跳过，绝不硬编结果。"),
           (globalThis.__dshTavernT?.("fateDiceTabSettings.ed21a628") ?? "本地兜底的判定明显不如决策模型精细（不懂上下文、不辨语气、容易把「假装要打」当成「打」），只适合试玩、离线演示或临时救急；一旦配好 API Key 建议关回默认。")
         ]),

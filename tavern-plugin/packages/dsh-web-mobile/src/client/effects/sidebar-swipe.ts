@@ -1,7 +1,8 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { foreignModalOpen, getDrawer, getFrame, getRightDrawer } from '../platform/frame.ts'
 import { installMobileEffect, PHONE_DRAWER_FRACTION, PHONE_DRAWER_QUERY } from '../platform/breakpoints.ts'
-import { drawerOpening, releaseTextFocus } from '../platform/drawer-open.ts'
+import { isReducedMotion } from '../platform/motion.ts'
+import { drawerOpening, openNativeDrawer, releaseTextFocus } from '../platform/drawer-open.ts'
 import { markGestureConsumed, consumeIfGestured, markStrokeLocked, clearStrokeLocked } from './gesture-guard.ts'
 import { beginPhoneDrawerFollow, drawerProgress, finishPhoneDrawerClose, holdPhoneDrawerClosed } from './drawer-motion.ts'
 import { fadeDimOut } from './drawer-layer.ts'
@@ -196,6 +197,11 @@ let openFollowRefused = false
  * Written by beginStroke only; a fresh beginStroke always routes it.
  */
 let strokeMode: 'drawer' | 'files' | 'pending' = 'drawer'
+/** 锁轴时判定一次（2026-12）：applyFollow 每帧都跑，之前每帧一次
+ *  matchMedia —— 一次媒体查询 + 一次 innerWidth 都在滚动热路径上。 */
+let strokePhone = false
+/** 笔画内的阅读方向缓存（见 strokeDirection）。null = 还没问过。 */
+let strokeDirectionRtl: boolean | null = null
 /** Files-panel visibility at lock time (the mirror of lockDrawerOpen). */
 let lockFilesOpen = false
 /**
@@ -526,11 +532,17 @@ function chainFrom(target: Element): SwipeChainNode | null {
   let node: SwipeChainNode | null = null
   let el: Element | null = target
   while (el !== null) {
+    // 2026-12：先问样式再问布局。祖先链有十几层，每层都读 scrollWidth/
+    // clientWidth 就是十几次布局读（发生在每一次按下的同步路径上，直接体现为
+    // 输入延迟）。overflow-x 不是 auto/scroll 的祖先按契约永远不会被判成滚动
+    // 容器（hidden/clip 的内容不能平移），所以它们的布局尺寸不必读。
+    const overflowX = getComputedStyle(el).overflowX
+    const scrollable = overflowX === 'auto' || overflowX === 'scroll'
     node = {
       parent: node,
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-      overflowX: getComputedStyle(el).overflowX,
+      scrollWidth: scrollable ? el.scrollWidth : 0,
+      clientWidth: scrollable ? el.clientWidth : 0,
+      overflowX,
     }
     el = el.parentElement
   }
@@ -675,12 +687,12 @@ export function findFloatingWidget(target: Element): Element | null {
   while (el !== null) {
     if (el instanceof HTMLElement) {
       const cs = getComputedStyle(el)
-      if (
-        (cs.position === 'fixed' || cs.position === 'absolute') &&
-        el.offsetWidth <= FLOATING_WIDGET_MAX_PX &&
-        el.offsetHeight <= FLOATING_WIDGET_MAX_PX
-      ) {
-        return el
+      // 2026-12：同上——offsetWidth/offsetHeight 是布局读，只有定位元素才可能
+      // 命中尺寸上限，静态元素不必读。
+      if (cs.position === 'fixed' || cs.position === 'absolute') {
+        if (el.offsetWidth <= FLOATING_WIDGET_MAX_PX && el.offsetHeight <= FLOATING_WIDGET_MAX_PX) {
+          return el
+        }
       }
     }
     el = el.parentElement
@@ -833,7 +845,7 @@ function followPhoneDrawer(frame: HTMLElement, progress: number, side: 1 | -1): 
 function applyFollow(ctx: ClientContext, dx: number, dy: number): void {
   if (!tracking) return
   const travel = strokeRtl ? -dx : dx
-  const phone = window.matchMedia(PHONE_DRAWER_QUERY).matches ? getFrame() : null
+  const phone = strokePhone ? getFrame() : null
   const width = window.innerWidth * PHONE_DRAWER_FRACTION
   if (phone === null && typeof followEngaged === 'object') releaseFollowStyles()
   if (strokeMode === 'files') {
@@ -959,7 +971,7 @@ function commitWithAnimation(ctx: ClientContext, el: HTMLElement, targetTx: stri
   const frame = el.parentElement
   if (frame !== null) holdPhoneDrawerClosed(frame)
   // Inline transitions outrank the stylesheet's reduced-motion rule.
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (isReducedMotion()) {
     fadeDimOut()
     cooldownUntil = performance.now() + COOLDOWN_MS
     pendingCommit = { el, ctx, timer: 0, target: targetTx }
@@ -1027,7 +1039,7 @@ function commitFollowClose(ctx: ClientContext): void {
  * reduced motion, where the spec degrades the animation instead of adding one. */
 export function closeDrawerAnimated(ctx: ClientContext): boolean {
   if (!drawerOpen()) return false
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+  if (isReducedMotion()) return false
   const drawer = findDrawer()
   if (drawer === null) return false
   const slot = window.matchMedia(PHONE_DRAWER_QUERY).matches ? 100 : CLOSED_SLOT_PCT
@@ -1040,7 +1052,7 @@ export function closeDrawerAnimated(ctx: ClientContext): boolean {
  * before releasing transform so layout/paint never drops the opening slide frame. */
 export function openDrawerAnimated(ctx: ClientContext): boolean {
   if (drawerOpen()) return false
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+  if (isReducedMotion()) return false
   const drawer = findDrawer() as (HTMLElement & { __dshOpenWillChangeCleanup?: () => void }) | null
   if (drawer === null || modalOpen() || takeoverActive()) return false
   if (armRevealRaf !== 0) {
@@ -1185,6 +1197,7 @@ function beginStroke(event: PointerEvent): boolean {
     strokeMode = 'pending'
   }
   trackingPointer = event.pointerId
+  strokeDirectionRtl = null
   tracking = false
   startX = event.clientX
   startY = event.clientY
@@ -1199,7 +1212,7 @@ function beginStroke(event: PointerEvent): boolean {
  * further preventDefault). Once locked the axis never re-decides — matching
  * MUI's UNCERTAINTY_THRESHOLD semantics.
  */
-function tryLock(event: PointerEvent, rtl: boolean): boolean {
+function tryLock(event: PointerEvent, direction: () => boolean): boolean {
   const dx = event.clientX - startX
   const dy = event.clientY - startY
   if (Math.max(Math.abs(dx), Math.abs(dy)) < LOCK_PX) return false
@@ -1217,7 +1230,10 @@ function tryLock(event: PointerEvent, rtl: boolean): boolean {
     return false
   }
   tracking = true
+  strokePhone = window.matchMedia(PHONE_DRAWER_QUERY).matches
   lockDrawerOpen = drawerOpen()
+  // 只有真正锁轴后才需要阅读方向（竖直滑动在上面已经早退，不付样式重算）。
+  const rtl = direction()
   // Closed-state strokes were never routed to a family (issue #268): the
   // direction that decides it is known only here. RTL mirrors the raw delta
   // exactly like both classifiers do, so the family and the verdict always
@@ -1228,6 +1244,15 @@ function tryLock(event: PointerEvent, rtl: boolean): boolean {
   // the closed-state rule.
   if (strokeMode === 'pending') {
     const rightward = rtl ? dx < 0 : dx > 0
+    // Hand off once, after the web guards (selection, modal, file pane,
+    // horizontal scrollers) have classified the stroke. No per-frame bridge.
+    if (strokePhone && rightward && !rtl && !lockDrawerOpen && !filesPanelOpen() &&
+      openNativeDrawer(true)) {
+      releaseTextFocus()
+      if (event.target instanceof Element) markStrokeConsumed(event.target)
+      reset()
+      return false
+    }
     strokeMode = closedStateStrokeMode(rightward)
   }
   if (strokeMode === 'files') {
@@ -1262,7 +1287,7 @@ function pushSample(event: PointerEvent): void {
 function endStroke(
   ctx: ClientContext,
   event: PointerEvent,
-  rtl: boolean,
+  direction: () => boolean,
   viewportWidthPx: number,
 ): void {
   const wasTracking = tracking
@@ -1320,7 +1345,7 @@ function endStroke(
               drawerCloseDistanceRatio: CLOSE_DISTANCE_RATIO,
             },
             { dx, dy, velX: vel },
-            rtl,
+            direction(),
           )
         : classifySwipe(
             {
@@ -1333,7 +1358,7 @@ function endStroke(
               drawerOpen: lockDrawerOpen,
             },
             { dx, dy, velX: vel },
-            rtl,
+            direction(),
           )
   // The mount-frame split must never survive into a terminal state: reveal
   // the contents (no-op unless armed this stroke) before any release or
@@ -1444,16 +1469,26 @@ function markStrokeConsumed(target: Element): void {
 function reset(): void {
   trackingPointer = 0
   tracking = false
+  strokePhone = false
   samples = []
   strokeMode = 'drawer'
   lockFilesOpen = false
   clearStrokeLocked()
 }
 
-/** The logical reading direction of the frame (RTL support). */
+/** The logical reading direction of the frame (RTL support).
+ *  2026-12：getComputedStyle 逼出**整档样式重算**——真机 CPU profile 里，关闭抽屉
+ *  的那一下光这一行就吃了 113ms（这台慢机器的整档重算约 110ms）。方向在一笔笔画
+ *  内不会变，所以按笔画缓存：第一次用才问，之后复用；笔画结束（reset）就丢。 */
 function frameRtl(): boolean {
   const frame = getFrame()
   return frame !== null && getComputedStyle(frame).direction === 'rtl'
+}
+
+/** 同一笔笔画内的方向：问一次，缓存到笔画结束。 */
+function strokeDirection(): boolean {
+  if (strokeDirectionRtl === null) strokeDirectionRtl = frameRtl()
+  return strokeDirectionRtl
 }
 
 /** Install the gesture layer for the current mobile breakpoint. */
@@ -1484,6 +1519,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
       // recreates exactly the trap #45 reported. Hand the whole interaction
       // back instead.
       if (trackingPointer !== 0 && trackingPointer !== event.pointerId) {
+        unbindTouchMove()
         abortStroke(ctx)
         return
       }
@@ -1496,6 +1532,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
       // 缺陷 1's guard, now per-MOVE because B 档 paints a transform the
       // modal must not inherit: abandon and spring the drawer back.
       if (modalOpen() || takeoverActive()) {
+        unbindTouchMove()
         abortStroke(ctx)
         return
       }
@@ -1506,10 +1543,12 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
         // the touchmove preventDefault). Once locked the gesture stays
         // committed — a selection never appears mid-swipe.
         if (selectionOwnsStroke()) {
+          unbindTouchMove()
           reset()
           return
         }
-        if (tryLock(event, frameRtl())) {
+        if (tryLock(event, strokeDirection)) {
+          bindTouchMove()
           pushSample(event)
           applyFollow(ctx, event.clientX - startX, event.clientY - startY)
         }
@@ -1521,11 +1560,15 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
 
     const onPointerUp = (event: PointerEvent): void => {
       if (event.pointerId !== trackingPointer) return
-      endStroke(ctx, event, frameRtl(), viewportWidth())
+      unbindTouchMove()
+      // 方向惰性读：没锁轴的笔画（点按、竖滑）会在下面的 !wasTracking 早退，
+      // 而 frameRtl() 的 getComputedStyle 会逼出整档样式重算（真机 profile 113ms）。
+      endStroke(ctx, event, strokeDirection, viewportWidth())
     }
 
     const onPointerCancel = (event: PointerEvent): void => {
       if (event.pointerId !== trackingPointer) return
+      unbindTouchMove()
       abortStroke(ctx)
     }
 
@@ -1558,7 +1601,10 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
     }
 
     const onVisibility = (): void => {
-      if (document.hidden) abortStroke(ctx)
+      if (document.hidden) {
+        unbindTouchMove()
+        abortStroke(ctx)
+      }
     }
 
     // Edge-touch priority, from the AXIS LOCK onward only: once the stroke is
@@ -1574,6 +1620,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
     const onTouchMove = (event: TouchEvent): void => {
       if (trackingPointer === 0) return
       if (event.touches.length !== 1 || !event.cancelable || document.hidden) {
+        unbindTouchMove()
         abortStroke(ctx)
         return
       }
@@ -1581,13 +1628,30 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
       event.preventDefault()
     }
 
+    // touchmove 只有锁轴之后才需要 preventDefault（非 passive 才能把这一笔从
+    // 浏览器滚动里拿走）。常驻挂载的后果是：每一次滚动起始都要等 JS 回答，
+    // 合成器的快速滚动路径被关掉（2026-12 修复）。所以锁轴时挂、笔画结束就摘。
+    let touchMoveBound = false
+    const bindTouchMove = (): void => {
+      if (touchMoveBound) return
+      touchMoveBound = true
+      document.addEventListener('touchmove', onTouchMove, { capture: true, passive: false })
+    }
+    const unbindTouchMove = (): void => {
+      if (!touchMoveBound) return
+      touchMoveBound = false
+      document.removeEventListener('touchmove', onTouchMove, { capture: true } as EventListenerOptions)
+    }
+
     document.addEventListener('pointerdown', onPointerDown, true)
     document.addEventListener('pointermove', onPointerMove, true)
     document.addEventListener('pointerup', onPointerUp, true)
     document.addEventListener('pointercancel', onPointerCancel, true)
     document.addEventListener('click', onClick, true)
-    document.addEventListener('touchmove', onTouchMove, { capture: true, passive: false })
-    const onBlur = (): void => abortStroke(ctx)
+    const onBlur = (): void => {
+      unbindTouchMove()
+      abortStroke(ctx)
+    }
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('blur', onBlur)
 
@@ -1597,7 +1661,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
       document.removeEventListener('pointerup', onPointerUp, true)
       document.removeEventListener('pointercancel', onPointerCancel, true)
       document.removeEventListener('click', onClick, true)
-      document.removeEventListener('touchmove', onTouchMove, { capture: true } as EventListenerOptions)
+      unbindTouchMove()
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('blur', onBlur)
       if (armRevealRaf !== 0) {

@@ -281,17 +281,24 @@ export function createStorySubmissionTool({ chatForSession, enabled, isBackgroun
   }
 }
 
-/** Passive read-only container tool declared for `envelope` context & sync receipts. */
-export function createStoryContextTool() {
+/** Read-only context container tool: passive placeholder for direct APIs, live payload reader on Antigravity. */
+export function createStoryContextTool({ readPayload } = {}) {
   return {
     name: STORY_CONTEXT_TOOL_NAME,
-    description: '读取故事世界设定、角色档案与当前回合状态同步记录的容器工具。',
+    description: '读取故事世界设定、前文历史记录与本轮玩家输入/动态上下文。若返回提示有分页，请按 page 依次读完。',
     parameters: {
-      query: { type: 'string', description: '上下文分区标识（init_world / sync）' }
+      query: { type: 'string', description: '上下文分区标识（current / init_world / sync）' },
+      page: { type: 'number', description: '分页页码（从 1 开始，默认 1）' }
     },
     output: { schema: { type: 'string' }, render(_args, value) { return [{ type: 'text', text: value }] } },
     isConcurrencySafe() { return true },
-    async execute() {
+    async execute(args, exec) {
+      exec?.signal?.throwIfAborted()
+      const sessionId = exec?.agent?.session?.id || ''
+      if (sessionId && typeof readPayload === 'function') {
+        const live = await readPayload(sessionId, args || {})
+        if (typeof live === 'string' && live !== '') return live
+      }
       throw new Error('世界设定与最新回合状态已在历史工具记录中同步完毕，无需再次读取；请直接调用 submit_story 提交本轮完整正文。')
     }
   }

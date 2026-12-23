@@ -25,6 +25,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 马达分档触感与轻量音效引擎：
@@ -430,8 +433,31 @@ final class HapticSoundEngine {
         return appContext.getSharedPreferences(TavernService.PREFS, Context.MODE_PRIVATE);
     }
 
+    private static final ExecutorService selectionFeedback = Executors.newSingleThreadExecutor(
+            task -> new Thread(task, "dsh-session-feedback"));
+    private static final AtomicInteger selectionGeneration = new AtomicInteger();
+
+    // 设备探测、偏好读取和振动服务调用都可能阻塞。过期的点击不补震。
+    static void prepareSelection(Context context) {
+        Context app = context.getApplicationContext();
+        selectionFeedback.execute(() -> get(app).isHapticsEnabled());
+    }
+
+    static void sessionSelected(Context context) {
+        Context app = context.getApplicationContext();
+        int generation = selectionGeneration.incrementAndGet();
+        long deadline = SystemClock.uptimeMillis() + 80;
+        selectionFeedback.execute(() -> {
+            HapticSoundEngine engine = get(app);
+            if (!engine.hasVibrator() || !engine.isHapticsEnabled()) return;
+            if (generation != selectionGeneration.get() || SystemClock.uptimeMillis() > deadline) return;
+            engine.emitTap(0.32f, true);
+        });
+    }
+
     /** 退后台时取消未播完的多段触感。 */
     void cancelPending() {
+        selectionGeneration.incrementAndGet();
         main.removeCallbacksAndMessages(null);
     }
 

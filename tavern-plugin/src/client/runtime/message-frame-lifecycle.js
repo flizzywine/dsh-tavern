@@ -194,7 +194,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 			}
 			if (afterMessages.length > shared) operations.push({ op: "messages.append", values: clone(afterMessages.slice(shared)) });
 			if (afterMessages.length < beforeMessages.length) operations.push({ op: "messages.truncate", length: afterMessages.length });
-			for (const key of ["turnMessageIds", "chatVariables", "scriptVariables", "globalVariables", "characterVariables", "worldbook", "character", "characterResourceAccess", "characterScriptAccess", "characterName", "playerName", "regexScripts", "lifecycleRevision"]) {
+			for (const key of ["turnMessageIds", "chatVariables", "scriptVariables", "globalVariables", "characterVariables", "worldbook", "character", "characterResourceAccess", "characterScriptAccess", "characterName", "playerName", "regexScripts", "lifecycleRevision", "historyAccess"]) {
 				if (same(previous[key], target[key])) continue;
 				operations.push({ op: "value.replace", key: key, value: clone(target[key]) });
 				if (["chatVariables", "scriptVariables", "globalVariables", "characterVariables"].includes(key)) variablesChanged = true;
@@ -227,22 +227,44 @@ async function cardFrameAssetBlob(sessionId, args) {
 			return { context: context, turn: Math.max(0, Number(update.turn) || 0), events: Array.isArray(update.events) ? update.events.slice() : [] };
 		}
 
+		function applyTavernFrameVariableReceipt(previous, delta, apply) {
+			return apply(previous, delta, function (messages, index, message) {
+				const next = messages.slice();
+				next[index] = message;
+				return next;
+			});
+		}
+
 		// One transport per document: a loading iframe retains its bootstrap baseline.
 		// State changes are coalesced until ready; recovery uses the same wire protocol.
 		function createTavernFrameContextChannel(document) {
 			let node = null;
 			let ready = false;
 			let current = { context: document.helperContext, turn: document.turn };
+			let awaitingProjection = false;
 			return Object.freeze({
 				attach: function (value) {
 					node = value;
-					if (!value) { ready = false; current = { context: document.helperContext, turn: document.turn }; }
+					if (!value) { ready = false; awaitingProjection = false; current = { context: document.helperContext, turn: document.turn }; }
 				},
 				accepts: function (event) { return Boolean(node && node.contentWindow && event.source === node.contentWindow && event.data && event.data.token === document.token); },
 				element: function () { return node; },
+				rememberVariableReceipt: function (result) {
+					const before = current.context;
+					if (!before) return;
+					if (result.contextDelta) current.context = applyTavernFrameVariableReceipt(before, result.contextDelta, applyTavernVariableReceipt) || before;
+					else if (result.context && isCurrentTavernHelperContext(before, result.context)) current.context = Object.assign({}, before, result.context);
+					if (current.context.stateRevision > before.stateRevision) awaitingProjection = true;
+				},
 				sync: function (context, turn, mode) {
 					if (mode === "ready") ready = true;
 					if (!ready || !node || !node.contentWindow || !context) return;
+					// Props may still be from before the direct write response.
+					if (awaitingProjection && !isCurrentTavernHelperContext(current.context, context)) {
+						if (mode !== "snapshot") return;
+						context = current.context;
+						turn = current.turn;
+					} else awaitingProjection = false;
 					const update = createTavernHelperContextUpdate(mode === "snapshot" ? null : current.context, context, current.turn, turn);
 					if (!update) return;
 					node.contentWindow.postMessage({ type: "dsh-tavern-helper-context-update", token: document.token, update: update }, "*");
@@ -314,6 +336,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 			const frameZoomReleases = new Map();
 			const frameThemeReleases = new Map(); // --dsh-theme-* follow the host theme
 			const frameStorageReleases = new Map(); // capabilities follow the document owner
+			const frameModelFieldReleases = new Map();
 			const frameSizeObservers = new Map();
             const sizingObservers = new Map();
 			const frameVisibility = new Map();
@@ -339,7 +362,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 				let previewRelayFrame = null, releasePreviewRelay = null;
 			let height = (props.openingPreview ? 160 : restoredTavernFrameHeight(visible.heightKey, visible.content));
 			function documentKey() {
-				const values = [props.sessionId, props.content, props.persistent === true ? 0 : props.turn, props.observeMvuView, props.runtimeReporting, props.persistent, props.trustedCardMode !== false, Boolean(props.helperContext), JSON.stringify(props.openingPreview), JSON.stringify(props.frameSizing), refreshRevision, props.helperContext?.frameStorageScope?.cardPath, props.hostSized === true];
+				const values = [props.sessionId, props.content, props.persistent === true ? 0 : props.turn, props.observeMvuView, props.runtimeReporting, props.persistent, props.trustedCardMode !== false, Boolean(props.helperContext), JSON.stringify(props.openingPreview), JSON.stringify(props.frameSizing), refreshRevision, props.helperContext?.frameStorageScope?.cardPath, props.helperContext?.chatId, props.hostSized === true];
 				if (!documentInputs || values.some(function (value, index) { return value !== documentInputs[index]; })) {
 					documentInputs = values;
                     const keyValues = values.slice();
@@ -361,6 +384,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 				document.zoomCard = helperContext?.frameStorageScope?.cardPath || "";
 				document.html = buildTavernFrameDocument({ frameTheme: forkFrameTheme.seed(hostWindow), frameZoom: forkFrameZoom.seed(document.zoomCard), frameStorage: document.storage, content: props.content, frameSizing: props.frameSizing, panelId: props.panelId, token: document.token, openingPreview: props.openingPreview, helperContext: tavernFrameHelperContext(helperContext, props.turn), trustedCardMode: props.trustedCardMode !== false, turn: props.turn, observeMvuView: props.observeMvuView, runtimeReporting: props.runtimeReporting, persistent: props.persistent, hostSized: props.hostSized === true, preserveInstance: props.preserveInstance, textColorsEnabled: tavernTextColorsEnabled(hostWindow), colorScheme: hostWindow.document?.body && typeof hostWindow.getComputedStyle === "function" ? currentTavernHostTheme(hostWindow).colorScheme : undefined });
 				const channel = createTavernFrameContextChannel(document);
+				const watchModelFields = document.trustedCardMode && Boolean(props.openingPreview?.runtime);
 				// Stable callback identity preserves the per-document delta baseline.
 				document.ref = function (node) {
                     const previousSizing = sizingObservers.get(document.token);
@@ -374,6 +398,12 @@ async function cardFrameAssetBlob(sessionId, args) {
                     const releaseStorage = frameStorageReleases.get(document.token); // revoke replaced/unmounted windows
                     if (releaseStorage) { releaseStorage(); frameStorageReleases.delete(document.token); }
                     if (node) frameStorageReleases.set(document.token, forkFrameStorage.register(node, document.storage));
+                    const releaseModelFields = frameModelFieldReleases.get(document.token);
+                    if (releaseModelFields) { releaseModelFields(); frameModelFieldReleases.delete(document.token); }
+                    if (node && watchModelFields) {
+                        const release = retainTavernHostModelFields(hostWindow);
+                        if (release) frameModelFieldReleases.set(document.token, release);
+                    }
                     const stopVisibility = frameVisibility.get(document.token);
                     if (stopVisibility) { stopVisibility(); frameVisibility.delete(document.token); }
                     const previous = frameSizeObservers.get(document.token);
@@ -479,8 +509,11 @@ async function cardFrameAssetBlob(sessionId, args) {
 				}
 			}
 			function update(next) {
-				// a same-session card switch also revokes frozen context and storage
-				const sessionChanged = props.sessionId !== next.sessionId || props.helperContext?.frameStorageScope?.cardPath !== next.helperContext?.frameStorageScope?.cardPath;
+				// A same-session chat or card switch also revokes frozen context and storage.
+				const oldChatId = props.helperContext?.chatId, newChatId = next.helperContext?.chatId;
+				const sessionChanged = props.sessionId !== next.sessionId
+					|| props.helperContext?.frameStorageScope?.cardPath !== next.helperContext?.frameStorageScope?.cardPath
+					|| (oldChatId && newChatId && oldChatId !== newChatId);
 				if (sessionChanged || props.turn !== next.turn || props.partIndex !== next.partIndex) {
 					for (const task of pendingBeforeGenerate.values()) task.finish(new Error((globalThis.__dshTavernT?.("messageFrameLifecycle.e92f6e66") ?? "当前会话已变化，请重试发送")));
 					lifetime++;
@@ -495,6 +528,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					frameZoomReleases.forEach(release => release()); frameZoomReleases.clear();
 					frameThemeReleases.forEach(release => release()); frameThemeReleases.clear();
 					frameStorageReleases.forEach(release => release()); frameStorageReleases.clear(); // session switch revokes old grants
+					frameModelFieldReleases.forEach(release => release()); frameModelFieldReleases.clear();
                     for (const owner of Array.from(generationOwners)) retireGenerations(owner);
 					for (const ch of channels.values()) unregisterLwbIframe(ch.element());
 					channels.clear();
@@ -802,9 +836,25 @@ async function cardFrameAssetBlob(sessionId, args) {
                         return;
                     }
 					const args = Object.assign({}, data.args || {}, { sessionId: props.sessionId, expectedLifecycleRevision: Math.max(0, Number(helperContext && helperContext.lifecycleRevision) || 0) });
+					const frameBaseline = data.method === "updateTavernHelperVariables" && args.option?.type === "message"
+						&& args.contextBaseline?.displayFrameVersion === 1 ? args.contextBaseline : null;
+					// The write belongs to the state the iframe read, even if a newer projection is in flight.
+					if (frameBaseline) args.expectedLifecycleRevision = frameBaseline.lifecycleRevision;
 					if (data.method === "createTavernHelperMessages") args.dispatchCreatedMessages = true;
 					frameCall(sourceDocument, data.method, args, requestProps.sessionId).then(function (result) {
-						if (current()) event.source.postMessage({ type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: true, result: result }, "*");
+						if (!current()) return;
+						if (frameBaseline) {
+							const visibility = helperContext?.mvuVisibility;
+							if (result.contextDelta?.message) result = { updated: result.updated, contextDelta: {
+								...result.contextDelta, message: tavernFrameRow(result.contextDelta.message, visibility)
+							} };
+							else if (result.context) result = { updated: result.updated, stale: result.stale, displayFrameVersion: 1,
+								context: tavernFrameHelperContext({ ...result.context, mvuVisibility: visibility }, requestProps.turn)
+							};
+							channel.rememberVariableReceipt(result);
+							if (result.stale) invalidate(requestProps.sessionId);
+						}
+						event.source.postMessage({ type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: true, result: result }, "*");
 						// idle sessions do not poll; a swipe/message write must refresh its displayed projection.
 						if (current() && !(result && result.stale) && ["updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks"].includes(data.method)) invalidate(requestProps.sessionId);
 					}, function (error) {
@@ -896,6 +946,7 @@ async function cardFrameAssetBlob(sessionId, args) {
                         frameZoomReleases.forEach(release => release()); frameZoomReleases.clear();
                         frameThemeReleases.forEach(release => release()); frameThemeReleases.clear();
                         frameStorageReleases.forEach(release => release()); frameStorageReleases.clear(); // lifecycle disposal
+                        frameModelFieldReleases.forEach(release => release()); frameModelFieldReleases.clear();
                         sizingObservers.forEach(observer => observer.stop());
                         sizingObservers.clear();
                         frameVisibility.forEach(stop => stop());

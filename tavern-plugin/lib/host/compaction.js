@@ -19,8 +19,7 @@ function str(v) {
 
 export function installTavernCompaction(ctx, {
   agentRegistry,
-  agentDefaultModel,
-  sessionStore,
+  modelSelection,
   foregroundSessionHost,
   wholeReads,
   readTavernSettings,
@@ -84,23 +83,18 @@ export function installTavernCompaction(ctx, {
     }
   }
 
-  async function resolveCompactionSelection(session, _signal) {
-    const dedicated = (await readTavernSettings()).defaultCompactionModel
-    if (dedicated?.provider && dedicated?.model) return dedicated
-    const header = session?.requestHeader?.()?.config
-    if (header?.provider && header?.model) return header
-    const fallback = agentDefaultModel?.currentSelection?.()
-    if (fallback?.provider && fallback?.model) return fallback
-    return null
+  // The next model can be selected before another request header exists. A cold
+  // game needs its own Agent for the same selection projection the composer uses.
+  function withStoryAgent(sessionId, agent, work) {
+    return agent ? work(agent) : withCompactionSession(sessionId, work)
   }
 
-  async function measureChatForegroundPressure({ agent, sessionId, signal, pendingMessages = [] }) {
-    const targetSessionId = str(agent?.session?.id || sessionId)
-    if (!targetSessionId) return null
-    const session = agent?.session || sessionStore.get(targetSessionId) || agentRegistry.get(targetSessionId)?.session || null
-    const header = session?.requestHeader?.()?.config || agentDefaultModel?.currentSelection?.()
-    const info = header?.provider && header?.model
-      ? await Promise.resolve(ctx.llm.resolveModelInfo?.(header.provider, header.model, signal)).catch(() => undefined)
+  async function measureChatForegroundPressure({ agent, signal, pendingMessages = [] }) {
+    const session = agent.session
+    const targetSessionId = session.id
+    const selection = modelSelection(targetSessionId)
+    const info = selection
+      ? await Promise.resolve(ctx.llm.resolveModelInfo?.(selection.provider, selection.model, signal)).catch(() => undefined)
       : undefined
     const modelWindow = Number(info?.context?.contextWindow) || 0
     if (!(modelWindow > 0)) return null
@@ -139,17 +133,21 @@ export function installTavernCompaction(ctx, {
     return (closedText || deltaText).trim()
   }
 
-  async function compactChatForeground(sessionId, { agent = null, signal, retainRoundsOverride } = {}) {
+  function compactChatForeground(sessionId, { agent, signal, retainRoundsOverride } = {}) {
+    return withStoryAgent(sessionId, agent, target => compactStory(target.session, signal, retainRoundsOverride))
+  }
+
+  async function compactStory(session, signal, retainRoundsOverride) {
+    const sessionId = session.id
     const chat = await wholeReads.allow('剧情上下文压缩', () => chatForSession(sessionId))
     if (!chat || !['story', 'script'].includes(chat.mode)) return null
-    const session = agent?.session || sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session || null
-    const header = session?.requestHeader?.()?.config || agentDefaultModel?.currentSelection?.()
-    const retention = await storyRetention({ sessionId, provider: header?.provider, model: header?.model, signal })
+    const foreground = modelSelection(sessionId)
+    const retention = await storyRetention({ sessionId, provider: foreground?.provider, model: foreground?.model, signal })
     const retainRounds = Number.isInteger(retainRoundsOverride) ? retainRoundsOverride : retention.rounds
     if (retainRounds > 0 && chatHistoryFullyRetained({ chat, session, retainRounds, budget: retention.budget, estimate: retention.estimate })) {
       return { changed: false, compaction: chat.compaction || null, message: `最近 ${retainRounds} 轮剧情保留原文，暂无更早的历史需要压缩` }
     }
-    const selection = await resolveCompactionSelection(session, signal)
+    const selection = (await readTavernSettings()).defaultCompactionModel || foreground
     if (!selection?.provider || !selection?.model) throw new Error('未找到可用的剧情压缩模型')
     const notes = await getPluginApi()?.compactionNotes?.({ gameId: str(sessionId) }).catch(() => []) || []
     const result = await compactChatHistory({
@@ -193,8 +191,9 @@ export function installTavernCompaction(ctx, {
     policy: async () => (await readTavernSettings()).contextCompaction,
     activity: chat => backgroundTasks.activity(chat),
     exclusive: backgroundTasks.exclusive,
-    settle: chat => queueSettlement(chat.id),
-    pressure: (agent, signal, pendingMessages = [], sessionId) => measureChatForegroundPressure({ agent, sessionId, signal, pendingMessages }),
+    settle: chatId => queueSettlement(chatId),
+    pressure: (agent, signal, pendingMessages, sessionId) => withStoryAgent(sessionId, agent,
+      target => measureChatForegroundPressure({ agent: target, signal, pendingMessages })),
     checkpoint: async id => {
       if (backgroundAgentRunner.owns(id)) return withCompactionSession(id, agent => agent.session.seq)
       const head = await chatHeaderForSession(id, ['mode', 'compaction.updatedAt'])
@@ -221,8 +220,8 @@ export function installTavernCompaction(ctx, {
       if (participant?.sessionId === target) { participant.requiresNewSessionOnRewind = true; participant.compactionPlannedAt = Date.now() }
       return chat
     }, { source: 'compaction.background' }),
-    async compact(id, side, options, signal) {
-      if (side === 'background') return backgroundAgentRunner.compact({ sessionId: id, signal })
+    async compact(id, side, options, signal, parentSessionId) {
+      if (side === 'background') return backgroundAgentRunner.compact({ sessionId: id, parentSessionId, signal })
       return compactChatForeground(id, { agent: options.agent, signal })
     },
   })
@@ -314,7 +313,7 @@ export function installTavernCompaction(ctx, {
         // 前台游玩模式不再回落到改写原生 session.surface 的 compactNativePlayIfNeeded
         native: async () => (trigger === 'context-overflow' ? forcedChatCompact() : null),
         forced: forcedChatCompact,
-        pressure: () => measureChatForegroundPressure({ agent: target, sessionId: target.session.id, signal, pendingMessages }),
+        pressure: () => measureChatForegroundPressure({ agent: target, signal, pendingMessages }),
         record: () => autoCompaction.recordForeground(target.session.id),
         scheduled: () => autoCompaction.run(target.session.id, { agent: target, signal, pendingMessages }),
       })

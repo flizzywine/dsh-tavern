@@ -1,11 +1,11 @@
 // The real 世界书库 tab (built client.js) on one isolated fixture book, with the real resource update behind a tiny RPC server.
-// Prints its URL; a browser test opens it.
+// Prints its URL; a browser test opens it. WORLDBOOK_FIXTURE_DOCUMENT (a JSON book) replaces the default book.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { inspectWorldBookDocument, updateWorldBookDocument } from '../../tavern-plugin/lib/domain/worldbook-resource.js'
 import { browserReactScript } from './browser-react.mjs'
 
-let document = { name: '世界书改造验证', entries: {
+let document = process.env.WORLDBOOK_FIXTURE_DOCUMENT ? JSON.parse(process.env.WORLDBOOK_FIXTURE_DOCUMENT) : { name: '世界书改造验证', entries: {
   0: { uid: 0, comment: '角色库开头', content: '<角色库>', constant: true, order: 10, position: 0 },
   1: { uid: 1, comment: 'Alice', content: 'Alice 在钟楼值班。', key: ['Alice'], order: 20, position: 0 },
   2: { uid: 2, comment: '角色库结尾', content: '</角色库>', constant: true, order: 30, position: 0 }
@@ -37,7 +37,7 @@ const server = createServer(async (req, res) => {
   for await (const chunk of req) body += chunk
   const method = new URL(req.url, 'http://fixture').pathname.split('/').at(-1), args = body ? JSON.parse(body) : {}
   const answer = json => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, ...json }))
-  if (method === 'listWorldBooks') return answer({ standalone: [{ path: source.path, name: document.name, entryCount: 3, enabledCount: 3, globalEnabled: false, importedAt: 1 }], embedded: [] })
+  if (method === 'listWorldBooks') return answer({ standalone: [{ path: source.path, name: document.name, entryCount: Object.keys(document.entries).length, enabledCount: Object.keys(document.entries).length, globalEnabled: false, importedAt: 1 }], embedded: [] })
   if (method === 'getWorldBook') return answer(args.ifRevision === String(revision) ? { unchanged: true } : record())
   if (method === 'getWorldBookAssociations') return answer({ associations: { cards: [], boundCards: [], conflict: false } })
   if (method === 'updateWorldBook') {

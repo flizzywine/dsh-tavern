@@ -12,6 +12,8 @@ import {
   isAndroidNativeEventsEnabled,
   registerAndroidNativeEventBridge,
 } from '../tavern-plugin/lib/android-native-events.js'
+import { createPluginMedia } from '../tavern-plugin/lib/domain/plugin-media.js'
+import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { buildWebMobile } from '../bin/build-web-mobile.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -42,6 +44,9 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(mainSrc, /protected void onPause\(\)/)
   assert.match(mainSrc, /web\.onPause\(\)/)
   assert.match(mainSrc, /web\.onResume\(\)/)
+  assert.match(mainSrc, /toggle\(advanced, "原生会话侧栏（实验）", "nativeSessionDrawer", true, this::render\)/)
+  assert.match(mainSrc, /prefs\(\)\.getBoolean\("nativeSessionDrawer", true\)/)
+  assert.doesNotMatch(mainSrc, /putBoolean\("nativeSessionDrawer"/, '不得在升级时覆盖用户手动关闭的选择')
   assert.match(mainSrc, /new NativeAppBridge\(this, web\)/)
   assert.match(mainSrc, /deferredApkCheck/)
   assert.match(mainSrc, /setDecorFitsSystemWindows\(false\)/)
@@ -53,25 +58,23 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.doesNotMatch(mainSrc, /w\.setStatusBarColor\(color\)/, 'edge-to-edge 模式下不得把状态栏涂回不透明纯色')
   assert.doesNotMatch(mainSrc, /w\.setNavigationBarColor\(color\)/, 'edge-to-edge 模式下不得把导航栏涂回不透明纯色')
   assert.match(mainSrc, /applyLauncherInsets\(\)/)
-  assert.match(mainSrc, /applyWebInsets\(/)
-  assert.match(mainSrc, /setWindowInsetsAnimationCallback\(/)
-  assert.match(mainSrc, /WindowInsetsAnimation\.Callback\.DISPATCH_MODE_STOP/)
-  assert.match(mainSrc, /web\.dispatchApplyWindowInsets\(webInsets\)/)
+  assert.match(manifest, /android:windowSoftInputMode="adjustResize"/)
+  assert.match(mainSrc, /WebView\.getCurrentWebViewPackage\(\)/)
+  assert.match(mainSrc, /int bottom = Math\.max\(bars\.bottom, imeBottom\)/)
+  assert.match(mainSrc, /if \(resizeWebView\) setWebBottomMargin\(bottom\)/)
+  assert.match(mainSrc, /resizeWebView \? 0 : bars\.bottom/, '新内核不能在可视区恢复之前抢先推送导航栏留白')
+  assert.match(mainSrc, /root\.setOnApplyWindowInsetsListener\([^}]+return insets;/, '保留系统分发的原始 Insets，包括收起后的零值')
+  assert.doesNotMatch(mainSrc, /setWindowInsetsAnimationCallback|WindowInsets\.CONSUMED|dispatchApplyWindowInsets|pushNativeImeFrame/)
   assert.match(mainSrc, /nativeBridge\.repushSafeAreaInsets\(\)/)
-  assert.match(mainSrc, /nativeBridge\.repushImeState\(\)/)
   assert.match(mainSrc, /feelStreamHaptics\.setEnabled\(hapticsOn && hasMotor\)/)
   assert.match(mainSrc, /feel\.probeSummary\(\)/)
 
   const bridgeSrc = readFileSync(path.join(BIONIC_DIR, 'NativeAppBridge.java'), 'utf8')
   assert.match(bridgeSrc, /public String getSafeAreaInsets\(\)/)
-  assert.match(bridgeSrc, /public String getImeState\(\)/)
-  assert.match(bridgeSrc, /public void setImeSyncEnabled\(boolean enabled\)/)
+  assert.doesNotMatch(bridgeSrc, /getImeState|setImeSyncEnabled|imeAnimationSync|buildImePushJs/)
   assert.match(bridgeSrc, /computeWebSafeAreaCssPx\(/)
-  assert.match(bridgeSrc, /computeImeCssPx\(/)
-  assert.match(bridgeSrc, /buildImePushJs\(/)
   assert.match(bridgeSrc, /--dsha-safe-area-inset-top/)
   assert.match(bridgeSrc, /--dsha-safe-area-inset-bottom/)
-  assert.match(bridgeSrc, /\.put\("imeAnimationSync", true\)/)
   assert.match(bridgeSrc, /\.put\("motorProbe", feel\.probeSummary\(\)\)/)
 
   const hapticSrc = readFileSync(path.join(BIONIC_DIR, 'HapticSoundEngine.java'), 'utf8')
@@ -102,6 +105,70 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(packSrc, /minifyRuntimePackages/)
 })
 
+test('原生会话保留真实列表，目标可绘制才一次滑入，无任何中间加载页', () => {
+  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
+  const haptic = readFileSync(path.join(BIONIC_DIR, 'HapticSoundEngine.java'), 'utf8')
+  const select = drawer.slice(drawer.indexOf('void select(Row row)'), drawer.indexOf('private void finish('))
+  assert.match(drawer, /shouldDelayChildPressedState\(\) \{ return false;/)
+  assert.doesNotMatch(drawer, /sessionCover|sessionSkeleton|sessionSpinner|sessionTitle|new ProgressBar|drawRoundRect/)
+  assert.match(drawer, /sheet\.getLayoutParams\(\)\.width = width;/)
+  assert.match(select, /HapticSoundEngine\.sessionSelected\([\s\S]*if \(active\.equals\(row\.id\) && !unresolvedSession\.equals\(row\.id\)\) \{\s*settle\(false\);\s*return;/)
+  const pending = select.slice(select.indexOf('int request = pending'))
+  assert.match(pending, /move\(1\);[\s\S]*channel\.send\("select", row\.id, request, "scene", null\);/)
+  assert.doesNotMatch(pending, /settle\(false\)|postOnAnimation|setAlpha\(0\)/)
+  assert.match(drawer, /postVisualStateCallback\(pending, new WebView\.VisualStateCallback\(\) \{\s*@Override public void onComplete\(long request\) \{\s*if \(pending == request && !sessionFrameReady\) \{\s*sessionFrameReady = true;[\s\S]*channel\.send\("revealSession", null, pending\);[\s\S]*if \(pending == request\) settle\(false\);/)
+  assert.match(drawer, /if \(!target && !DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;/)
+  assert.match(drawer, /void hide\(\) \{\s*if \(!DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;/)
+  assert.match(drawer, /if \(progress == 0\) \{\s*if \(pending != 0 && sessionFrameReady\) finish\(true\);/)
+  assert.match(drawer, /if \(pending != 0\) return true;[\s\S]*if \(directRequest != 0\)/)
+  assert.match(drawer, /removeCallbacks\(timeout\);\s*sessionFrameReady = false;\s*pending = 0;/)
+  assert.match(drawer, /if \(pending != 0 \|\| deferredList == null\) return;/)
+  assert.doesNotMatch(select, /\.haptic\(|HapticSoundEngine\.get\(/)
+  assert.match(haptic, /selectionFeedback\.execute\([\s\S]*get\(app\)[\s\S]*!engine\.isHapticsEnabled\(\)[\s\S]*uptimeMillis\(\) > deadline[\s\S]*engine\.emitTap\(0\.32f, true\)/)
+  assert.match(drawer, /if \(target\) flushList\(\);/)
+})
+
+test('APK 新建、管理和确认弹窗等网页绘制后再收起抽屉，Logo 不切换侧栏', () => {
+  const sidebar = readFileSync(path.join(BIONIC_DIR, 'NativeSidebar.java'), 'utf8')
+  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
+  const pages = readFileSync(path.join(BIONIC_DIR, 'DrawerPages.java'), 'utf8')
+  assert.match(sidebar, /create\.setOnClickListener\(v -> root\.createSession\(\)\)/)
+  assert.match(drawer, /void createSession\(\) \{ openPanel\("create"\); \}/)
+  assert.match(drawer, /void openSettings\(\) \{ openPanel\("settings"\); \}/)
+  assert.match(drawer, /channel\.send\("cancelPanel"/)
+  assert.doesNotMatch(sidebar, /(?:prefs|heading|manage)\.setOnLongClickListener|showFull\(/)
+  assert.doesNotMatch(pages, /搜索会话|当前会话模型|触感与音效/)
+  assert.match(sidebar, /root\.archivedMenu\(/)
+  assert.doesNotMatch(drawer, /showFull|openSessionMenu|revealConfirmation|waitingForExpansion|完整侧栏|BaseAdapter|class Rows/)
+  assert.doesNotMatch(sidebar, /logo\.setOnClickListener|root\.hide\(/)
+  assert.match(sidebar, /else if \(reveal\) root\.openPanel\("manage"\)/)
+  assert.match(pages, /root\.openPanel\(type \+ ":" \+ row\.id\)/)
+  assert.doesNotMatch(pages, /revealConfirmation|directPanels|sessionActions/)
+  assert.doesNotMatch(pages, /"library"|"startCard"|cardDetail/)
+})
+
+test('原生侧栏不再保留旧版列表和切回网页侧栏的入口', () => {
+  const sidebar = readFileSync(path.join(BIONIC_DIR, 'NativeSidebar.java'), 'utf8')
+  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
+  assert.doesNotMatch(sidebar, /openSessionMenu|openPanel\("sidebar"|directPanels|sessionActions/)
+  assert.doesNotMatch(drawer, /openPanel\("sidebar"|openPanel\("full"|heading, full|create, empty|private boolean navigation/)
+  assert.match(drawer, /void openPanel\(String id\) \{\s*if \(panelRequest != 0\) return;\s*panelRequest = directRequest = nextRequest\(\);\s*postDelayed\(panelTimeout, 2000\);\s*channel\.send\("panel", id, panelRequest\);/)
+  assert.match(drawer, /if \(!layoutReady \|\| !collapsed \|\| pending != 0 \|\| width == 0 \|\| !web\.isShown\(\)\) return;/)
+  assert.match(drawer, /JSONObject layout = data\.optJSONObject\("layout"\);[\s\S]*if \(layout != null\) \{\s*layoutReady = true;/)
+})
+
+test('原生抽屉动作点击先给忙碌反馈，确认或失败后再恢复并收起', () => {
+  const pages = readFileSync(path.join(BIONIC_DIR, 'DrawerPages.java'), 'utf8')
+  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
+  const submit = pages.slice(pages.indexOf('private void submit('), pages.indexOf('private void complete('))
+  const complete = pages.slice(pages.indexOf('private void complete('), pages.indexOf('boolean receive('))
+  assert.match(submit, /if \(command != 0\) return;[\s\S]*commandIdle = idle;[\s\S]*busy\.run\(\);[\s\S]*root\.postDelayed\(commandTimeout[\s\S]*channel\.send\(/)
+  assert.match(complete, /command = 0;[\s\S]*Runnable idle = commandIdle;[\s\S]*commandIdle = null;[\s\S]*if \(!ok && idle != null\) idle\.run\(\);[\s\S]*toast\("已保存"\)/)
+  assert.match(pages, /input\.setEnabled\(false\);[\s\S]*negative\.setEnabled\(false\);[\s\S]*positive\.setEnabled\(false\);[\s\S]*positive\.setText\("正在保存…"\)/)
+  assert.doesNotMatch(pages, /chooseModel|releaseModels/)
+  assert.doesNotMatch(drawer, /cell\.setAlpha\(1f\);/)
+})
+
 test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) => {
   const tc = findToolchain()
   if (!tc.ready) {
@@ -120,11 +187,21 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
     const javaFiles = [
       'AboutDialog.java',
       'DataRepair.java',
+      'DrawerChannel.java',
+      'TavernPageChannel.java',
+      'FloatingComposer.java',
+      'DrawerMotion.java',
+      'DrawerNavigator.java',
+      'DrawerPages.java',
+      'NativeSessionDrawer.java',
+      'NativeSidebar.java',
+      'FramePerformanceMonitor.java',
       'HapticSoundEngine.java',
       'LanProxy.java',
       'LiveStatusController.java',
       'MainActivity.java',
       'NativeAppBridge.java',
+      'PerfBenchmark.java',
       'SessionNotifier.java',
       'TarExtractor.java',
       'TavernService.java',
@@ -304,6 +381,13 @@ public final class ExperienceLogicDriver {
         check(cap2.supported && cap2.ready && "hyperos".equals(cap2.backend), "HyperOS 焦点通知就绪");
         LiveStatusController.Capability cap3 = LiveStatusController.evaluateCapability(true, true, 2, true, true);
         check(cap3.supported && !cap3.ready && cap3.channelBlocked, "渠道关闭时 ready=false");
+        check("1 条回复 · 2 张插图".equals(LiveStatusController.resultSummary(3, 2, 0, 0)), "正文配图分开汇总");
+        check("思考中".equals(LiveStatusController.phaseLabel("think")), "思考阶段");
+        check("绘图中".equals(LiveStatusController.phaseLabel("image")), "绘图阶段");
+        check("写作中".equals(LiveStatusController.phaseLabel("unknown")), "未知阶段回退");
+        check("写作中".equals(LiveStatusController.runningChip(1)), "单会话恢复写作中");
+        check("2个生成中".equals(LiveStatusController.runningChip(2)), "胶囊直接展示并发数");
+        check("99+生成中".equals(LiveStatusController.runningChip(100)), "大量会话保持六字以内");
         check("一二三四五六".equals(LiveStatusController.trimChip("一二三四五六七八", LiveStatusController.StateKind.RUNNING)), "短词截断至 6 字");
         check("等你选".equals(LiveStatusController.trimChip("   ", LiveStatusController.StateKind.ATTENTION)), "空词回退默认状态词");
         check(LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.RUNNING, false, false), "RUNNING 转空态短暂缓冲防闪烁");
@@ -311,14 +395,14 @@ public final class ExperienceLogicDriver {
         check(!LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.RUNNING, true, false), "显式清理直接撤销");
 
         // 6. NativeAppBridge edge-to-edge 安全区像素换算、格式化与键盘避让归零
-        float[] portrait = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 66, 0, 0, 2.75f);
+        float[] portrait = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 66, 0, 2.75f);
         check(Math.abs(portrait[0] - 39.27f) < 0.001f && portrait[1] == 0f
                 && Math.abs(portrait[2] - 24f) < 0.001f && portrait[3] == 0f, "2.75x 竖屏安全区换算精确");
-        float[] withIme = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 66, 0, 840, 2.75f);
-        check(Math.abs(withIme[0] - 39.27f) < 0.001f && withIme[2] == 0f, "软键盘弹出时底部安全区必须归零");
-        float[] landscape = NativeAppBridge.computeWebSafeAreaCssPx(72, 120, 48, 96, 0, 3.0f);
+        float[] legacyInsets = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 0, 0, 2.75f);
+        check(Math.abs(legacyInsets[0] - 39.27f) < 0.001f && legacyInsets[2] == 0f, "旧内核已留出底边距时不得叠加安全区");
+        float[] landscape = NativeAppBridge.computeWebSafeAreaCssPx(72, 120, 48, 96, 3.0f);
         check(landscape[0] == 24f && landscape[1] == 40f && landscape[2] == 16f && landscape[3] == 32f, "横屏四边挖孔/导航栏换算正确");
-        float[] badDensity = NativeAppBridge.computeWebSafeAreaCssPx(36, 0, 24, 0, 0, 0f);
+        float[] badDensity = NativeAppBridge.computeWebSafeAreaCssPx(36, 0, 24, 0, 0f);
         check(badDensity[0] == 36f && badDensity[2] == 24f, "异常 density 安全回退 1.0");
         check("0px".equals(NativeAppBridge.formatCssPx(0f)), "0px 格式化");
         check("0px".equals(NativeAppBridge.formatCssPx(-5f)), "负值归零");
@@ -331,19 +415,34 @@ public final class ExperienceLogicDriver {
                 && pushJs.contains("dshNativeEdgeToEdge='1'")
                 && pushJs.contains("dsh-tavern:safe-area"), "推送脚本包含四边 CSS 变量与事件");
 
-        // 7. NativeAppBridge 逐帧 IME 高度换算与推送脚本（动画热路径零 CustomEvent，停稳帧派发事件）
-        check(Math.abs(NativeAppBridge.computeImeCssPx(880, 2.75f) - 320f) < 0.001f, "2.75x 键盘高度换算精确");
-        check(NativeAppBridge.computeImeCssPx(0, 3.0f) == 0f && NativeAppBridge.computeImeCssPx(-20, 3.0f) == 0f, "非正键盘像素归零");
-        check(NativeAppBridge.computeImeCssPx(300, 0f) == 300f, "异常 density 回退 1.0");
-        check("0".equals(NativeAppBridge.formatJsNumber(0f)) && "320".equals(NativeAppBridge.formatJsNumber(320f))
-                && "123.5".equals(NativeAppBridge.formatJsNumber(123.50f)), "JS 数字格式化紧凑");
-        String animImeJs = NativeAppBridge.buildImePushJs(180.5f, 320f, true, 24f, true);
-        check(animImeJs.contains("__dshNativeImeFrame(180.5,320,true,24,true)")
-                && animImeJs.contains("__dshNativeImeState=")
-                && !animImeJs.contains("dsh-tavern:ime"), "动画帧直连回调且不派发 CustomEvent");
-        String settledImeJs = NativeAppBridge.buildImePushJs(320f, 320f, false, 24f, true);
-        check(settledImeJs.contains("__dshNativeImeFrame(320,320,false,24,true)")
-                && settledImeJs.contains("dsh-tavern:ime"), "停稳帧同时通知直连回调与 dsh-tavern:ime 事件");
+        // 7. 依据 WebView 实际版本选择由谁缩短视口，不能从 Android 版本推断。
+        check(!MainActivity.supportsImeViewport(null), "未知版本使用布局兼容路径");
+        check(!MainActivity.supportsImeViewport("unknown"), "非数字版本兼容");
+        check(!MainActivity.supportsImeViewport("138.0.7204.0"), "M138 缩短 WebView");
+        check(MainActivity.supportsImeViewport("139.0.7258.0"), "M139 起由内核调整可视区");
+        check(MainActivity.supportsImeViewport("145.0.7632.218"), "新内核不能重复扣除键盘高度");
+
+        check(!DrawerMotion.canCloseSession(1, false), "慢会话或未完成首帧时不能离开真实列表");
+        check(DrawerMotion.canCloseSession(1, true), "热会话首帧就绪后立即允许进入，不等待固定时长");
+        check(DrawerMotion.canCloseSession(0, false), "普通关抽屉不受切换锁限制");
+        check(DrawerMotion.contentOffset(0, 360, 32) == 0, "关闭时正文必须准确归位");
+        check(DrawerMotion.contentOffset(.5f, 300, 32) == 15, "拖动半程正文只轻移");
+        check(DrawerMotion.contentOffset(1, 600, 32) == 32, "宽屏正文位移有上限");
+        check(DrawerMotion.durationMs(false, -1) == DrawerMotion.durationMs(false, 1), "时长不受位移符号影响");
+        check(DrawerMotion.durationMs(false, 1) < DrawerMotion.durationMs(true, 1), "关闭比打开更快");
+        check(DrawerMotion.durationMs(true, .01f) >= 90, "短距离松手不会突然跳到终点");
+        for (int i = 1; i <= 100; i++) {
+            float distance = i / 100f;
+            check(DrawerMotion.durationMs(true, distance) >= DrawerMotion.durationMs(true, distance - .01f), "距离越长时长不减");
+        }
+        check(DrawerMotion.position(0, 120, 300) == .4f, "跟手位移按实际侧栏宽度计算");
+        check(DrawerMotion.position(.4f, -150, 300) == 0 && DrawerMotion.position(.4f, 400, 300) == 1, "反向拖动不能越界");
+        check(DrawerMotion.settle(.4f, 0, false, false) && !DrawerMotion.settle(.6f, 0, true, false), "开合门槛对称");
+        check(!DrawerMotion.settle(.9f, -900, true, false) && DrawerMotion.settle(.1f, 900, false, false), "快速反向滑动按速度收场");
+        check(DrawerMotion.settle(.1f, -900, true, true) && !DrawerMotion.settle(.9f, 900, false, true), "手势取消回原位");
+        check(DrawerMotion.matches("ABC", "中文 · 标签", true, "bc", true), "会话名称忽略大小写");
+        check(DrawerMotion.matches("ABC", "中文 · 标签", false, "标签", false), "标签搜索");
+        check(!DrawerMotion.matches("ABC", "中文", false, "", true), "仅收藏过滤");
         System.out.println("ALL_JAVA_LOGIC_OK");
     }
 }
@@ -423,6 +522,127 @@ test('服务端 android-native-events 桥接：过滤子代理/内部编辑，�
   assert.equal(events[4].error, '上游限流 429')
 })
 
+test('灵动岛并发快照按事件顺序聚合，等待优先，结束后只保留活跃会话', async () => {
+  const handlers = {}
+  const events = []
+  let release
+  const slowTitle = new Promise(resolve => { release = resolve })
+  registerAndroidNativeEventBridge({
+    enabled: true,
+    ctx: { on: (key, fn) => { handlers[key] = fn } },
+    resolveSessionTitle: id => id === 'A' ? slowTitle : '书店',
+    writeLine: line => events.push(JSON.parse(line.slice('DSH_NATIVE_EVENT '.length))),
+  })
+  const send = (id, type, data = {}) => handlers['session/event']({ id }, { type, data })
+  send('A', 'turn/start')
+  send('B', 'turn/start')
+  send('B', 'approval/asked', { reason: '继续吗？' })
+  send('A', 'approval/policy')
+  send('B', 'approval/decided')
+  send('A', 'turn/end', { reason: 'error' })
+  handlers['agent/error']({ agent: { session: { id: 'A' } } })
+  send('B', 'turn/end')
+  send('C', 'turn/start')
+  send('C', 'turn/end', { reason: 'aborted' })
+  release('站台')
+  await new Promise(resolve => setImmediate(resolve))
+
+  assert.deepEqual(events.map(e => e.activeCount), [1, 2, 2, 2, 1, 0, 1, 0])
+  assert.deepEqual(events[1].activeSessions.map(s => s.title), ['站台', '书店'])
+  assert.ok(events[1].activeSessions.every(s => s.startedAt > 0 && !s.waiting))
+  assert.equal(events[2].activeSessions[0].sessionId, 'B')
+  assert.equal(events[2].activeSessions[0].detail, '继续吗？')
+  assert.equal(events[3].kind, 'attention_resolved')
+  assert.ok(events[3].activeSessions.every(s => !s.waiting))
+  assert.equal(events[4].sessionId, 'A')
+  assert.deepEqual(events[4].activeSessions.map(s => s.sessionId), ['B'])
+  assert.equal(events[5].lastFailureId, 'A')
+  assert.deepEqual([events[5].done, events[5].failed], [1, 1])
+  assert.deepEqual([events[7].done, events[7].failed, events[7].aborted], [0, 0, 1])
+})
+
+function liveEvents() {
+  const handlers = {}
+  const events = []
+  const bridge = registerAndroidNativeEventBridge({
+    enabled: true,
+    ctx: { on: (key, fn) => { handlers[key] = fn } },
+    writeLine: line => events.push(JSON.parse(line.slice('DSH_NATIVE_EVENT '.length))),
+  })
+  const session = { id: 'story' }
+  const send = (type, data = {}) => handlers['session/event'](session, { type, data })
+  const stream = frame => handlers['agent/assistant-stream']({ agent: { session }, frame })
+  return { events, bridge, send, stream }
+}
+
+test('灵动岛只传阶段与字数，合并高频文本，重试清零且等待不被覆盖', async () => {
+  const { send, stream, events } = liveEvents()
+  send('turn/start')
+  const chunk = (type, text, attemptId = 'one') => stream({ type: 'chunk', attemptId, chunk: { type, text } })
+  stream({ type: 'start', attemptId: 'one' })
+  chunk('reasoning-delta', '隐私思考')
+  chunk('tool-call-delta', '工具参数')
+  send('tool/call', { callId: 1, name: 'query_lorebook' })
+  send('tool/call', { callId: 2, name: 'read_lorebook' })
+  send('approval/asked')
+  send('compaction/start')
+  send('compaction/end')
+  send('approval/decided')
+  send('tool/result', { message: { toolCallId: 1 } })
+  send('tool/result', { message: { toolCallId: 2 } })
+  send('llm/retry', { retry: 2, delayMs: 5000 })
+  stream({ type: 'start', attemptId: 'two' })
+  chunk('text-delta', '过期的正文')
+  for (let i = 0; i < 100; i++) chunk('text-delta', ' 猫🐈\n', 'two')
+  send('turn/end')
+  await new Promise(resolve => setImmediate(resolve))
+  const rows = events.flatMap(e => e.activeSessions)
+  assert.ok(rows.some(s => s.phase === 'think'))
+  assert.ok(rows.some(s => s.phase === 'tool'))
+  assert.ok(rows.some(s => s.phase === 'lorebook'))
+  assert.ok(rows.some(s => s.phase === 'compact' && s.waiting))
+  assert.ok(rows.some(s => s.phase === 'retry' && s.retry === 2 && s.retryAt > s.startedAt))
+  assert.ok(events.length < 20)
+  assert.equal(events.at(-1).characters, 200)
+  assert.doesNotMatch(JSON.stringify(events), /隐私思考|工具参数|过期的正文|猫/)
+})
+
+test('持久化插图与正文共享会话，正文结束后继续跟踪出图，删除和失败清理状态', async t => {
+  const { send, events, bridge } = liveEvents()
+  const dataRoot = mkdtempSync(path.join(os.tmpdir(), 'android-live-media-'))
+  t.after(() => rmSync(dataRoot, { recursive: true, force: true }))
+  const media = createPluginMedia({
+    dataRoot, store: createProfileDataStore({ dataRoot }),
+    onMediaChange: bridge.mediaChanged, onChatRemoved: bridge.chatRemoved,
+  })
+  const input = { chatId: 'chat', sessionId: 'story', owner: 'art', turn: 1, key: 'v', currentKey: 'v',
+    item: { kind: 'dsh-tavern-image/image', status: 'pending' } }
+  send('turn/start')
+  const a = await media.attach(input)
+  const b = await media.attach(input)
+  const change = (itemId, changes) => media.patch({ chatId: 'chat', owner: 'art', itemId, changes })
+  await change(a.id, { progress: 0.3 })
+  send('turn/end')
+  await change(a.id, { status: 'ready' })
+  await change(b.id, { status: 'failed' })
+  assert.equal(bridge.activeCount(), 0)
+  const c = await media.attach(input)
+  await media.remove({ chatId: 'chat', owner: 'art', itemId: c.id })
+  assert.equal(bridge.activeCount(), 0)
+  await media.attach(input)
+  await media.removeChat('chat')
+  assert.equal(bridge.activeCount(), 0)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(events.every(e => e.activeCount <= 1))
+  const ended = events.find(e => e.kind === 'turn_done')
+  assert.equal(ended.turnCount, 0)
+  assert.equal(ended.activeSessions[0].phase, 'image')
+  assert.equal(ended.activeSessions[0].images, 2)
+  assert.equal(events.find(e => e.kind === 'image_done').activeSessions[0].pictures, 1)
+  assert.equal(events.find(e => e.kind === 'image_failed').failed, 1)
+  assert.equal(events.find(e => e.kind === 'image_failed').picturesDone, 1)
+})
+
 test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', async () => {
   const result = await buildWebMobile({ check: true })
   assert.ok(result.clientBytes > 0)
@@ -430,7 +650,7 @@ test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', asyn
   assert.match(clientJs, /DshTavernNative/)
   assert.match(clientJs, /getSafeAreaInsets/)
   assert.match(clientJs, /dsh-tavern:safe-area/)
-  assert.match(clientJs, /dsh-tavern:ime/)
+  assert.doesNotMatch(clientJs, /dsh-tavern:ime|__dshNativeIme|setImeSyncEnabled/)
   assert.match(clientJs, /--dsha-safe-area-inset-bottom/)
   assert.match(clientJs, /data-dsh-thermal="light"/)
   assert.match(clientJs, /data-dsh-native-webview="1"/)
@@ -554,6 +774,14 @@ html,body{margin:0;height:100%}
   })
 
   assert.equal(metrics.nativeAttr, '1')
+  assert.deepEqual(await page.evaluate(() => {
+    const box = document.createElement('div')
+    box.innerHTML = '<p>正文</p><textarea></textarea><input><div contenteditable="true">输入</div>'
+    document.body.appendChild(box)
+    const values = Array.from(box.children, node => getComputedStyle(node).userSelect)
+    box.remove()
+    return values
+  }), ['none', 'text', 'text', 'text'], 'APK 正文长按不选字，输入区仍能复制粘贴')
   assert.equal(metrics.checkVisible, false, '检查更新、离线安装包、进行更新按钮应全部隐藏')
   assert.equal(metrics.sourceVisible, false, '更新源下拉框应隐藏')
   assert.equal(metrics.statusVisible, false, '更新状态行应隐藏')
@@ -561,4 +789,13 @@ html,body{margin:0;height:100%}
   assert.ok(Math.abs((metrics.identityTop + metrics.identityBottom) / 2 - (metrics.pillTop + metrics.pillBottom) / 2) <= 4, '版本号与设置按钮应在同一行垂直对齐：' + JSON.stringify(metrics))
   assert.ok(metrics.updateHeight <= 44, '底栏应压缩为单行高度：' + JSON.stringify(metrics))
   assert.equal(metrics.pillHit, 'settings', '宿主设置按钮仍可正常点击')
+})
+
+test('APK 会话列表按住时保留当前行，松手或取消后应用最新快照', () => {
+  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
+  const list = drawer.slice(drawer.indexOf('ListView sessionList()'), drawer.indexOf('void select(Row row)'))
+  assert.match(list, /ACTION_DOWN\) touchingSessions = handled;/)
+  assert.match(drawer, /if \(pending != 0 \|\| \(\(touchingSessions \|\| .*&& data\.getBoolean\("collapsed"\)\)\) \{\s*deferredList = data;\s*return;/)
+  assert.match(list, /ACTION_UP \|\| action == MotionEvent\.ACTION_CANCEL\) \{\s*touchingSessions = false;[\s\S]*post\([\s\S]*if \(!touchingSessions && open && !dragging\) flushList\(\)/)
+  assert.match(drawer, /void hide\(\) \{\s*if \(!DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;\s*touchingSessions = false;/)
 })

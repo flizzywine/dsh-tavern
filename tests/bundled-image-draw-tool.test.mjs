@@ -799,6 +799,58 @@ test('自动配图登记在正文定稿阶段，变量结算未完成时也提�
   assert.match(submitted[0].prompt, /blue lantern/)
 })
 
+test('正文 Agent 只查询本局已有插图，并把选中的历史图按指定用途传给渠道', async t => {
+  const text = '她换上新衣走出书店。'
+  const turn = { gameId: 'game', turn: 2, text, paragraphs: numberParagraphs(text), textVersion: 'v2', card: { id: 'demo' } }
+  let registered
+  const fixture = await imagePluginFixture(t, {
+    config: { plannerStrategy: 'director', plannerEnabled: true, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
+      imageBackend: 'openai', activeImageChannel: 'online', promptMode: 'natural', generationMode: 'auto',
+      imageChannels: [{ id: 'online', provider: 'openai', baseUrl: 'https://art.example/v1', model: 'gpt-image-1', authMode: 'none' }] },
+    tavern: { apiVersion: 8, capabilities: { settlementTasksOnReply: 1 }, list: async () => [], onTurnSettled() {}, promptSection() {},
+      settlementTask(task) { registered = task; return () => {} },
+      backgroundModel: async () => ({ provider: 'mock', model: 'background' }),
+      getTurn: async () => turn, attach: async () => ({ id: 'media' }), update: async () => {} },
+    llm: { async *stream() { assert.fail('本次配图应交给后台 Agent') } },
+  })
+  const sent = []
+  globalThis.fetch = async (url, init) => {
+    sent.push(init.body)
+    return imageJson({ data: [{ b64_json: IMAGE_PNG.toString('base64') }] })
+  }
+  const runtime = await fixture.start()
+  const create = async sessionId => {
+    const response = await runtime.request('jobs', { tag: 'A quiet railway station.', sessionId, turn: 1, generationMode: 'text' })
+    return (await runtime.terminal(response.body.id)).id
+  }
+  const previous = await create('game')
+  await create('other')
+  let found, drawn
+  await registered.run({ ...turn, signal: new AbortController().signal, async runAgent(options) {
+    const find = options.tools.find(tool => tool.name === 'find_image_assets')
+    const draw = options.tools.find(tool => tool.name === 'draw_image')
+    const result = await find.execute({ queries: [{ kind: 'history', query: '第1轮' }] })
+    found = result.results[0]
+    drawn = draw.execute({ after: 1, title: '书店', scene: 'A woman leaves the bookstore in her new coat.',
+      historyReference: { id: previous, purpose: '画风' } })
+    return { text: '' }
+  } })
+  assert.deepEqual(found?.matches.map(job => job.id), [previous], fixture.logs.slice(-3).join('\n'))
+  assert.equal(found.canReference, true)
+  assert.equal(drawn.ok, true, JSON.stringify(drawn))
+  await t.waitFor(() => assert.equal(sent.length, 3, fixture.logs.slice(-3).join('\n')))
+  assert.equal(sent[2].getAll('image[]').length, 1)
+  assert.match(sent[2].get('prompt'), /仅沿用 <image1> 的画风/)
+  const history = await runtime.request('history?source=play')
+  const jobId = history.body.jobs.find(job => job.turn === 2).id
+  assert.equal((await runtime.terminal(jobId)).state, 'done')
+  const redraw = await runtime.request('redraw', { jobId, refreshReferences: true })
+  assert.equal(redraw.status, 200, redraw.body.error)
+  assert.equal((await runtime.terminal(redraw.body.jobId)).state, 'done')
+  assert.equal(sent[3].getAll('image[]').length, 1)
+  assert.match(sent[3].get('prompt'), /仅沿用 <image1> 的画风/)
+})
+
 test('关闭自动配图后，手动配图仍进入酒馆后台并记录子智能体', async t => {
   const text = '月台上亮起了一盏蓝灯。'
   const paragraphs = numberParagraphs(text)

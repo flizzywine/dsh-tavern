@@ -1,6 +1,19 @@
-import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { acknowledgeCommittedWrite } from '../domain/commit-recovery.js'
+
+// Gateways serving the same on-disk resources must share the file queue.
+const writeQueues = new Map()
+
+function lockKey(filePath) {
+  // Serialize aliases on case-insensitive volumes. On case-sensitive volumes
+  // two names that differ only in case can safely share a queue.
+  return path.resolve(filePath).normalize('NFC').toLowerCase()
+}
+
+const areaWriteQueues = new Map()
 
 export const ST_COMPAT_SUBDIRS = Object.freeze({
   userImages: 'user-images',
@@ -14,6 +27,7 @@ export const ST_COMPAT_SUBDIRS = Object.freeze({
   themes: 'themes',
   backups: 'backups',
   settingsSnapshots: 'settings-snapshots',
+  profileSettingsSnapshots: 'profile-settings-snapshots',
   movingUi: 'moving-ui',
   groupChats: 'group-chats',
   chats: 'chats',
@@ -199,16 +213,15 @@ export function sendNoContent(res, extraHeaders = {}) {
   res.end()
 }
 
-export function createStCompatStorage({ dataRoot }) {
+export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
   const rootDir = path.resolve(dataRoot, 'st-compat')
-  const writeQueues = new Map()
 
-  function withFileLock(filePath, fn) {
-    const key = path.resolve(filePath)
-    const prev = writeQueues.get(key) || Promise.resolve()
+  function withFileLock(filePath, fn, queues = writeQueues) {
+    const key = lockKey(filePath)
+    const prev = queues.get(key) || Promise.resolve()
     const next = prev.catch(() => {}).then(fn)
-    writeQueues.set(key, next)
-    const cleanup = () => { if (writeQueues.get(key) === next) writeQueues.delete(key) }
+    queues.set(key, next)
+    const cleanup = () => { if (queues.get(key) === next) queues.delete(key) }
     next.then(cleanup, cleanup)
     return next
   }
@@ -240,7 +253,7 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function writeJson(relPath, value) {
     const target = resolveSafePath(rootDir, relPath)
-    return withFileLock(target, async () => {
+    return withJsonMutation(target, async () => {
       await ensureDir(path.dirname(target))
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
       const payload = JSON.stringify(value, null, 2) + '\n'
@@ -255,12 +268,77 @@ export function createStCompatStorage({ dataRoot }) {
     })
   }
 
-  async function updateJson(relPath, defaultValue, mutator) {
+  async function createJsonIfAbsent(relPath, value) {
     const target = resolveSafePath(rootDir, relPath)
-    return withFileLock(target, async () => {
-      let current
+    return withJsonMutation(target, async () => {
+      await ensureDir(path.dirname(target))
+      let file
       try {
-        current = JSON.parse(await readFile(target, 'utf8'))
+        file = await open(target, 'wx')
+      } catch (error) {
+        if (error.code === 'EEXIST') return false
+        throw error
+      }
+      try {
+        await file.writeFile(JSON.stringify(value) + '\n', 'utf8')
+      } finally {
+        await file.close()
+      }
+      return true
+    })
+  }
+
+  async function fileVersion(target) {
+    try {
+      return statVersion(await stat(target, { bigint: true }))
+    } catch (err) {
+      if (err?.code === 'ENOENT') return null
+      throw err
+    }
+  }
+
+  function statVersion(info) {
+    return [info.dev, info.ino, info.birthtimeNs, info.ctimeNs, info.mtimeNs, info.size].join(':')
+  }
+
+  async function readVersionedFile(target) {
+    const file = await open(target)
+    try {
+      const version = statVersion(await file.stat({ bigint: true }))
+      return { version, bytes: await file.readFile() }
+    } finally {
+      await file.close()
+    }
+  }
+
+  function hasBookIdentities(connection) {
+    return Boolean(connection?.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'book_identities'").get())
+  }
+
+  function bookVersion(connection, version) {
+    if (version === null) return null
+    const recorded = hasBookIdentities(connection) && connection.prepare('SELECT identity FROM book_identities WHERE version = ?').get(version)
+    // Legacy or externally replaced files have no recorded lineage.
+    return { version, identity: recorded?.identity ?? version }
+  }
+
+  async function currentBookVersion(connection, filename) {
+    return bookVersion(connection, await fileVersion(resolveAreaPath('worldinfo', filename)))
+  }
+
+  async function updateJson(relPath, defaultValue, mutator, { commit, returnFileVersion = false, trackBook = false } = {}) {
+    const target = resolveSafePath(rootDir, relPath)
+    return withJsonMutation(target, async connection => {
+      let current
+      let previous = null
+      try {
+        if (trackBook) {
+          const read = await readVersionedFile(target)
+          current = JSON.parse(read.bytes.toString('utf8'))
+          previous = bookVersion(connection, read.version)
+        } else {
+          current = JSON.parse(await readFile(target, 'utf8'))
+        }
       } catch (err) {
         if (err && err.code === 'ENOENT') {
           current = typeof defaultValue === 'function' ? defaultValue() : structuredClone(defaultValue)
@@ -268,24 +346,66 @@ export function createStCompatStorage({ dataRoot }) {
           throw err
         }
       }
-      const next = await mutator(current)
+      const next = await mutator(current, previous, filename => currentBookVersion(connection, filename))
       const toWrite = next === undefined ? current : next
-      await ensureDir(path.dirname(target))
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
-      try {
-        await writeFile(tmp, JSON.stringify(toWrite, null, 2) + '\n', 'utf8')
-        await rename(tmp, target)
-      } catch (err) {
-        await unlink(tmp).catch(() => {})
-        throw err
+      let promoted = false
+      let receipt
+      async function promote() {
+        if (promoted) return
+        // NTFS can restore a reused name's creation time on rename. Stat the
+        // published file through its handle, not a possibly replaced path.
+        const versioned = trackBook || returnFileVersion
+        const file = versioned || commit ? await open(tmp) : null
+        try {
+          await acknowledgeCommittedWrite(() => promoteFile(tmp, target), async () => {
+            // Recover only if the staged file itself is now at the final path.
+            // Equal JSON could still be the old file after a failed rename.
+            const staged = await file?.stat({ bigint: true })
+            const published = staged && await stat(target, { bigint: true }).catch(() => null)
+            if (published?.ino && staged.ino === published.ino && staged.dev === published.dev) return true
+          })
+          promoted = true
+          if (versioned) {
+            const version = statVersion(await file.stat({ bigint: true }))
+            if (trackBook) {
+              const identity = previous?.identity ?? randomUUID()
+              connection.exec('CREATE TABLE IF NOT EXISTS book_identities (version TEXT PRIMARY KEY, identity TEXT NOT NULL)')
+              if (previous) connection.prepare('DELETE FROM book_identities WHERE version = ?').run(previous.version)
+              connection.prepare('INSERT INTO book_identities (version, identity) VALUES (?, ?)').run(version, identity)
+              receipt = { version, identity }
+            } else receipt = { version }
+          }
+        } finally {
+          if (file) await file.close()
+        }
       }
-      return toWrite
+      try {
+        await ensureDir(path.dirname(target))
+        await writeFile(tmp, JSON.stringify(toWrite, null, 2) + '\n', 'utf8')
+        if (commit) await commit(promote, () => promoted)
+        else await promote()
+        if (!promoted) throw new Error('兼容存储未完成写入')
+      } catch (err) {
+        // The associated writer can report an error releasing its lock after
+        // promotion, when the two writes have already completed.
+        if (!promoted) {
+          await unlink(tmp).catch(() => {})
+          throw err
+        }
+        if ((trackBook || returnFileVersion) && !receipt) throw err
+      }
+      return receipt ? { value: toWrite, ...receipt } : toWrite
     })
+  }
+
+  function readLockedJson(relPath, defaultValue, project) {
+    return withFileLock(resolveSafePath(rootDir, relPath), async () => project(await readJson(relPath, defaultValue)))
   }
 
   async function writeBinary(area, relPath, buffer) {
     const target = resolveAreaPath(area, relPath)
-    return withFileLock(target, async () => {
+    return withBinaryMutation(area, target, target, async () => {
       await ensureDir(path.dirname(target))
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
       try {
@@ -296,47 +416,139 @@ export function createStCompatStorage({ dataRoot }) {
         throw err
       }
       return target
-    })
+    }, { createArea: true })
   }
 
-  async function readBinary(area, relPath) {
+  async function readBinary(area, relPath, { versioned = false } = {}) {
     const target = resolveAreaPath(area, relPath)
     try {
-      return await readFile(target)
+      return versioned ? await readVersionedFile(target) : await readFile(target)
     } catch (err) {
       if (err && err.code === 'ENOENT') return null
       throw err
     }
   }
 
-  async function deleteBinary(area, relPath) {
-    const target = resolveAreaPath(area, relPath)
-    return withFileLock(target, async () => {
+  function withFilePair(first, second, work) {
+    const left = lockKey(first), right = lockKey(second)
+    if (left === right) return withFileLock(first, work)
+    const [a, b] = left < right ? [first, second] : [second, first]
+    return withFileLock(a, () => withFileLock(b, work))
+  }
+
+  function withJsonMutation(target, work) {
+    if (target.startsWith(areaDir('worldinfo') + path.sep)) {
+      return withAreaMutation('worldinfo', work, { createArea: true })
+    }
+    return withFileLock(target, work)
+  }
+
+  function withBinaryMutation(area, first, second, work, options) {
+    if (area === 'worldinfo' || area === 'chats' || area === 'groupChats') {
+      return withAreaMutation(area, work, options)
+    }
+    return withFilePair(first, second, work)
+  }
+
+  async function withAreaQueue(area, work, { createArea = false } = {}) {
+    const directory = areaDir(area)
+    if (createArea) await ensureDir(directory)
+    let canonicalDirectory
+    try {
+      canonicalDirectory = await realpath(directory)
+    } catch (error) {
+      if (error.code === 'ENOENT') return null
+      throw error
+    }
+    const worldInfo = area === 'worldinfo'
+    const lockPath = path.join(canonicalDirectory, worldInfo ? '.worldinfo-mutations.sqlite' : '.chat-mutations.sqlite')
+    return withFileLock(lockPath, () => work(lockPath), areaWriteQueues)
+  }
+
+  function withAreaMutation(area, work, { createArea, waitForWriter = false } = {}) {
+    // One OS lock covers both names of a rename, including filesystem aliases.
+    // Version reads in the mutation use stat directly without taking another lock.
+    return withAreaQueue(area, async lockPath => {
+      // SQLite owns the OS lock until this connection closes or the process exits.
+      const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+      const connection = new DatabaseSync(lockPath)
       try {
+        const deadline = performance.now() + 1000
+        for (;;) {
+          try {
+            connection.exec('BEGIN IMMEDIATE')
+            break
+          } catch (error) {
+            if (error.errcode !== 5) throw error // SQLITE_BUSY
+            if (waitForWriter && performance.now() < deadline) {
+              // Let the local HTTP server continue while another process publishes.
+              await delay(20)
+              continue
+            }
+            const message = area === 'worldinfo' ? '另一个网关正在修改世界书，请重试' : 'Another gateway is updating chats, please retry'
+            throw Object.assign(new Error(message), { status: 409 })
+          }
+        }
+        const result = await work(connection)
+        if (area === 'worldinfo') connection.exec('PRAGMA busy_timeout=1000; COMMIT')
+        return result
+      } finally {
+        connection.close()
+      }
+    }, { createArea })
+  }
+
+  async function deleteBinary(area, relPath, { check, guardPath, expectedVersion, expectedIdentity, onDelete } = {}) {
+    const target = resolveAreaPath(area, relPath)
+    const guard = guardPath ? resolveAreaPath(area, guardPath) : target
+    return await withBinaryMutation(area, target, guard, async connection => {
+      try {
+        const version = area === 'worldinfo' || expectedVersion !== undefined || expectedIdentity !== undefined
+          ? await fileVersion(target)
+          : null
+        const current = area === 'worldinfo' ? bookVersion(connection, version) : null
+        if ((expectedVersion !== undefined && expectedVersion !== version)
+          || (expectedIdentity !== undefined && expectedIdentity !== current?.identity)) {
+          throw Object.assign(new Error('文件已变化，请重新读取'), { status: 409 })
+        }
+        if (check) await check(filename => currentBookVersion(connection, filename))
         await unlink(target)
+        if (current && hasBookIdentities(connection)) {
+          connection.prepare('DELETE FROM book_identities WHERE version = ?').run(version)
+        }
+        onDelete?.()
         return true
       } catch (err) {
         if (err && err.code === 'ENOENT') return false
         throw err
       }
-    })
+    }) ?? false
   }
 
-  async function renameBinary(area, fromRelPath, toRelPath) {
+  async function renameBinary(area, fromRelPath, toRelPath, { overwrite = true } = {}) {
     const fromTarget = resolveAreaPath(area, fromRelPath)
     const toTarget = resolveAreaPath(area, toRelPath)
-    const fromKey = path.resolve(fromTarget)
-    const toKey = path.resolve(toTarget)
-    const doRename = async () => {
+    return withBinaryMutation(area, fromTarget, toTarget, async () => {
+      if (!overwrite) {
+        const statEntry = target => lstat(target, { bigint: true }).catch(error => {
+          if (error.code !== 'ENOENT') throw error
+          return null
+        })
+        const source = await statEntry(fromTarget)
+        if (!source?.isFile()) return null
+        if (fromTarget === toTarget) return toTarget
+        const destination = await statEntry(toTarget)
+        // A case-only rename on a case-insensitive volume resolves to the same file.
+        const sameEntry = destination && source.ino !== 0n && source.nlink === 1n
+          && destination.dev === source.dev && destination.ino === source.ino
+        if (destination && !sameEntry) {
+          throw Object.assign(new Error('Chat already exists at the destination'), { status: 409 })
+        }
+      }
       await ensureDir(path.dirname(toTarget))
       await rename(fromTarget, toTarget)
       return toTarget
-    }
-    if (fromKey === toKey) {
-      return withFileLock(fromTarget, doRename)
-    }
-    const [first, second] = fromKey < toKey ? [fromTarget, toTarget] : [toTarget, fromTarget]
-    return withFileLock(first, () => withFileLock(second, doRename))
+    })
   }
 
   async function exists(area, relPath) {
@@ -419,9 +631,27 @@ export function createStCompatStorage({ dataRoot }) {
     sanitizeFilename,
     requireSafeFilename,
     readJson,
+    readLockedJson,
     writeJson,
+    createJsonIfAbsent,
     updateJson,
     readBinary,
+    binaryVersion: (area, relPath) => fileVersion(resolveAreaPath(area, relPath)),
+    async readBookFile(relPath, { versioned = true } = {}) {
+      if (!versioned) {
+        return withAreaQueue('worldinfo', async () => {
+          const bytes = await readBinary('worldinfo', relPath)
+          return bytes && { bytes }
+        })
+      }
+      // A writer can publish the JSON before committing its identity. Hold
+      // the same area lock across both reads before issuing an edit receipt.
+      return withAreaMutation('worldinfo', async connection => {
+        const read = await readBinary('worldinfo', relPath, { versioned: true })
+        return read && { ...read, ...bookVersion(connection, read.version) }
+      }, { waitForWriter: true })
+    },
+    withBookQueue: work => withAreaQueue('worldinfo', work, { createArea: true }),
     writeBinary,
     deleteBinary,
     renameBinary,

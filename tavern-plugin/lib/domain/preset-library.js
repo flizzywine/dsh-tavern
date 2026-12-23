@@ -294,6 +294,10 @@ export function createPresetLibrary({ resources: fileResources, state: profileDa
     await presetEditor.updateEntry(path, key, patch)
     return await readPreset(path)
   }
+  async function createEntry(path, input) {
+    await presetEditor.createEntry(path, input)
+    return await readPreset(path)
+  }
   async function moveEntry(path, key, phase, beforeKey, revision) {
     await presetEditor.moveEntry(path, key, phase, beforeKey, revision)
     return await detail(path)
@@ -310,7 +314,7 @@ export function createPresetLibrary({ resources: fileResources, state: profileDa
   return Object.freeze({ read: readPreset, readDocument: readPresetDocument, detail, snapshotFromText,
     catalog, select, import: importPreset, export: exportPreset, preview: previewPreset,
     listForGeneration, readForGeneration,
-    updateEntry, updateRegex, moveEntry, migrate, restoreChat: restoreRetiredPlanChat,
+    createEntry, updateEntry, updateRegex, moveEntry, migrate, restoreChat: restoreRetiredPlanChat,
     snapshotDocuments: Object.freeze({ hydrate: hydratePresetSnapshot, load: function (digest) { return snapshotPool.load(snapshotKey(digest)) },
       save: async function (digest, documents) {
         if (await snapshotPool.save(snapshotKey(digest), documents)) await pruneSnapshotPool(digest)

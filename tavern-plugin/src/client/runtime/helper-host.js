@@ -344,7 +344,7 @@
 		}
 
         function createTavernCardFrameResources({ hostWindow, hostDocument, frame, sessionId, trustedCardMode = true, legacyPhoneScriptIds, storage, visible }) {
-            let artifacts, releaseStorage, releaseHostFacade, jqueryScope = null;
+            let artifacts, releaseStorage, releaseHostFacade, releaseModelFields, jqueryScope = null;
             let disposed = false;
             function openDocument() {
                 artifacts = trustedCardMode !== false ? createTavernHostArtifactScope({
@@ -373,6 +373,7 @@
                 get disposed() { return disposed; },
                 mount(container) {
                     container.appendChild(frame);
+                    if (trustedCardMode !== false) releaseModelFields = retainTavernHostModelFields(hostWindow);
                     releaseStorage = forkFrameStorage.register(frame, storage);
                 },
                 reload() {
@@ -387,6 +388,8 @@
                 dispose() {
                     if (disposed) return;
                     disposed = true;
+                    releaseModelFields?.();
+                    releaseModelFields = undefined;
                     releaseDocument(() => frame.remove());
                 }
             };
@@ -477,7 +480,10 @@
                 + 'createResourceReader:' + createTavernResourceReader.toString() + ','
                 + 'createChatData:' + createTavernChatDataFacade.toString() + ','
                 + 'createLocalVariables:' + createTavernLocalVariables.toString() + ','
-				+ 'installBackgroundModel:' + installTavernBackgroundModel.toString() + ','
+				+ 'installBackgroundModel:(function(){'
+				+ tavernBackgroundModelConnection.toString()
+				+ observeTavernBackgroundModelFields.toString()
+				+ 'return ' + installTavernBackgroundModel.toString() + ';})(),'
 				+ 'tavernEvents:' + JSON.stringify(ST_TAVERN_EVENTS) + ','
 				+ 'installFacade:' + installTavernHelperFacade.toString() + '});';
             if (deferred) bootstrap = '(' + startTavernHelperFromMessage.toString() + ')(' + safeMetadata + ',function(initialContext,documentToken){' + bootstrap + '});';

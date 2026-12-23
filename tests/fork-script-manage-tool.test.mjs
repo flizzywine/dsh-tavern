@@ -17,6 +17,8 @@ test('the stage script tool reads, imports, binds and mutes through the core scr
   t.after(()=>rm(root,{recursive:true,force:true}))
   await mkdir(workspace)
   await writeFile(join(workspace,'novel.txt'),'第一章')
+  // GBK 编码本地剧本（「★☆★☆★☆轻小」）
+  await writeFile(join(workspace,'legacy-gbk.txt'),Buffer.from([0xa1,0xef,0xa1,0xee,0xa1,0xef,0xa1,0xee,0xa1,0xef,0xa1,0xee,0xc7,0xe1,0xd0,0xa1]))
   assert.deepEqual(WORKBENCH_SKILLS['script-play'],['tavern_script_manage'])
   const script={path:'resources/materials/novel.txt',title:'小说',chunkSize:500,sourceChars:30,chunks:['开端','雨夜','重逢','离别'].map((text,order)=>({id:'c'+order,order,text}))}
   const calls=[],approvals=[]
@@ -42,6 +44,8 @@ test('the stage script tool reads, imports, binds and mutes through the core scr
   assert.deepEqual(read,{title:'小说',total:4,from:3,to:3,chunks:[{id:'c2',number:3,text:'重逢'}]})
   await call({action:'import',file:'novel.txt',title:'小说'})
   assert.deepEqual(calls.at(-1),['import','cards/a.json',{name:'小说',text:'第一章'}])
+  await call({action:'import',file:'legacy-gbk.txt',title:'轻小说'})
+  assert.deepEqual(calls.at(-1),['import','cards/a.json',{name:'轻小说',text:'★☆★☆★☆轻小'}])
   await call({action:'bind',path:'resources/materials/novel.txt'})
   assert.deepEqual(calls.at(-1),['bind','cards/a.json','resources/materials/novel.txt'])
   assert.equal(approvals.length,0)

@@ -1,8 +1,13 @@
 		// `loaded` tells "not a Tavern session" apart from "the list has not arrived".
-		const tavernSessionModes = { values: {}, listeners: new Set(), loaded: false };
+		const tavernSessionModes = { values: {}, stories: new Map(), listeners: new Set(), loaded: false };
 		function publishSessionModes(items) {
 			const next = {};
-			(items || []).forEach(function (item) { next[item.sessionId] = item.mode || "story"; });
+			const stories = new Map();
+			(items || []).forEach(function (item) {
+				next[item.sessionId] = item.mode || "story";
+				stories.set(item.sessionId, { cardPath: item.cardPath, title: item.title || item.cardName });
+			});
+			tavernSessionModes.stories = stories;
 			tavernSessionModes.values = next;
 			tavernSessionModes.loaded = true;
 			tavernSessionModes.listeners.forEach(function (listener) { listener(next); });

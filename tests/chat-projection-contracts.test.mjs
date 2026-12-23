@@ -96,6 +96,41 @@ test('cold native specialized projections match warm cached full-chat projection
   assert.deepEqual(await coldStore.readSettlementCheckpoint('c', 1, operationId), await warmStore.readSettlementCheckpoint('c', 1, operationId))
 })
 
+test('session, scene and background projections preserve the saved model set version', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'projection-model-set-'))
+  const open = () => createChatJournalStore({ dataRoot: root, newConversations: true, conversationFormat: async () => 3 })
+  const warm = open(), cold = open()
+  t.after(async () => {
+    warm.closeAll()
+    cold.closeAll()
+    await rm(root, { recursive: true, force: true })
+  })
+  for (const modelSetVersion of [1, 0, undefined]) {
+    const id = 'chat-' + modelSetVersion
+    await warm.update(id, () => ({
+      id, sessionId: id, mode: 'story', _storageRevision: 1, updatedAt: 1,
+      backgroundConfigVersion: 1, conversationFeaturesVersion: 1,
+      ...(modelSetVersion === undefined ? {} : { modelSetVersion }),
+      messages: [{ role: 'assistant', turn: 1, greeting: true, text: 'Opening.' }]
+    }))
+    const indexedScene = await cold.readSceneImageState(id, { turns: [1] })
+    assert.equal(indexedScene.sceneTargets[1].turn, 1)
+    await warm.read(id)
+    for (const projection of [
+      indexedScene,
+      await cold.readSessionState(id, { scoped: true }),
+      await cold.readSceneImageState(id),
+      await cold.readBackgroundConfig(id),
+      await warm.readSessionState(id),
+      await warm.readSceneImageState(id),
+      await warm.readBackgroundConfig(id)
+    ]) {
+      assert.equal(Object.hasOwn(projection, 'modelSetVersion'), modelSetVersion !== undefined)
+      assert.equal(projection.modelSetVersion, modelSetVersion)
+    }
+  }
+})
+
 test('mergeProjectedHeader merges partial dotted containers and replaces whole fields without resurrecting keys', () => {
   const source = {
     id: 'c',

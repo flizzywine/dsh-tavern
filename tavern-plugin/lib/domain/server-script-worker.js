@@ -313,15 +313,33 @@ async function start(sessionId) {
     subagentAddress: () => null
   }
   const transition = { getSnapshot: () => null, subscribe: () => () => {} }
+  // Share the browser's view protocol. A worker owns one game and its view can
+  // name a large worldbook without copying its entries into every refresh.
+  const beginViewRead = exports.createSessionViewReader(1)
   async function readView(id, request) {
     const load = async args => {
-      const response = await w.fetch('/api/dsh-tavern/getSession', { method: 'POST', body: JSON.stringify({ sessionId: id, ...args }), signal: request?.signal })
-      if (!response.ok) throw new Error('读取会话失败（HTTP ' + response.status + '）')
-      const result = await response.json()
-      if (!result.ok) throw new Error(result.error || '读取会话失败')
-      return result
+      const signal = request?.signal
+      signal?.throwIfAborted()
+      const read = beginViewRead(id)
+      signal?.addEventListener('abort', read.release, { once: true })
+      try {
+        const response = await w.fetch('/api/dsh-tavern/getSession', {
+          method: 'POST', signal, body: JSON.stringify({
+            sessionId: id, viewSync: 1, viewCursor: read.cursor, resourceSync: 1, helperWorldbookSync: 1, ...args
+          })
+        })
+        signal?.throwIfAborted()
+        if (!response.ok) throw new Error('读取会话失败（HTTP ' + response.status + '）')
+        const result = await response.json()
+        if (!result.ok) throw new Error(result.error || '读取会话失败')
+        signal?.throwIfAborted()
+        return read.accept(result)
+      } finally {
+        signal?.removeEventListener('abort', read.release)
+        read.release()
+      }
     }
-    const result = await load({ openingWindow: 1, viewSync: 1 })
+    const result = await load({ openingWindow: 1 })
     const view = result.view
     if (view && !view.historyWindow?.onDemand && !view.tavernHelper?.historyAccess
       && (view.historyWindow || view.tavernHelper?.messagesPending)) return load({ fullView: true })

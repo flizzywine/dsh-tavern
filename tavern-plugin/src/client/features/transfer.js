@@ -185,6 +185,16 @@ function createTransferFeatureModule() {
 		)
 	}
 
+	// Tab metadata can be persisted. Keep the File in memory and consume it once.
+	let pendingImport = null
+	async function openImport(ctx, sessionId, file) {
+		const importId = makeProgressId("import")
+		pendingImport = { importId, file }
+		const opened = await openTavernSidebarTab(ctx, { type: "dsh-tavern:transfer", meta: { importId } }, { sessionId })
+		if (!opened && pendingImport?.importId === importId) pendingImport = null
+		return opened
+	}
+
 	function TavernTransferPanel(props) {
 		const sessionId = props.scope && props.scope.sessionId
 		const [mode, setMode] = React.useState("export")
@@ -444,6 +454,15 @@ function createTransferFeatureModule() {
 				percent: total > 0 ? 4 : null
 			}
 		}
+
+		const importId = props.tab?.meta?.importId
+		React.useEffect(function () {
+			if (!importId || pendingImport?.importId !== importId || busy || props.visible === false) return
+			const { file } = pendingImport
+			pendingImport = null
+			setMode("import")
+			void readImportFile(file)
+		}, [importId, busy, props.visible])
 
 		function pickImportFile(event) {
 			const file = event.target.files && event.target.files[0]
@@ -941,7 +960,7 @@ function createTransferFeatureModule() {
 		}), "dsh-tavern: transfer tab")
 	}
 
-	return Object.freeze({ register })
+	return Object.freeze({ register, openImport })
 }
 
 const transferFeature = createTransferFeatureModule()

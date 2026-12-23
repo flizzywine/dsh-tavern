@@ -206,10 +206,12 @@ function measureCardStageLayout(box) {
 }
 
 function cardStageHostState(view, layout) {
-    const dark = document.body && document.body.hasAttribute("data-ds-dark-theme");
+    const scheme = typeof resolveTavernColorScheme === "function"
+        ? resolveTavernColorScheme(window)
+        : (document.body && document.body.hasAttribute("data-ds-dark-theme") ? "dark" : "light");
     const reducedMotion = typeof dshReducedMotion === "function" ? dshReducedMotion() : Boolean(document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced");
     return {
-        scheme: dark ? "dark" : "light",
+        scheme,
         reducedMotion,
         visible: document.visibilityState !== "hidden",
         busy: Boolean(view && view.activity && view.activity.busy),
@@ -307,8 +309,9 @@ function createCardStageMount(root, options) {
     }
     const pushNow = () => pushHost(true);
     doc.addEventListener("visibilitychange", pushNow);
-    const themeObserver = new MutationObserver(pushNow);
-    themeObserver.observe(doc.body, { attributes: true, attributeFilter: ["data-ds-dark-theme"] });
+    const offTheme = typeof subscribeTavernHostTheme === "function"
+        ? subscribeTavernHostTheme(doc.defaultView || window, pushNow)
+        : function () {};
     let layoutFrame = 0;
     function relayout() {
         if (layoutFrame) return;
@@ -332,7 +335,7 @@ function createCardStageMount(root, options) {
         },
         dispose() {
             doc.removeEventListener("visibilitychange", pushNow);
-            themeObserver.disconnect();
+            offTheme();
             resizeObserver.disconnect();
             if (layoutFrame) doc.defaultView.cancelAnimationFrame(layoutFrame);
             regions.forEach(entry => entry.controller.dispose());

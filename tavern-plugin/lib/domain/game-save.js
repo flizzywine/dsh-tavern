@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readZipEntries, writeZipEntries } from './zip-entries.js'
+import { checkpointCompletionRevisions } from './story-checkpoint-revisions.js'
 
 // A game save package carries one game to another install: the save with the history its
 // rollback and regeneration need, the native session, the card it was started from and,
@@ -33,10 +34,8 @@ export async function collectSaveRevisions(chat, readRevision) {
   while (pending.length) {
     const state = pending.pop()
     for (const checkpoint of state?.timeline?.checkpoints || []) {
-      const round = state.timeline.operations?.[checkpoint?.operationId]
       await follow(Number(checkpoint?.beforeRevision))
-      await follow(Number(checkpoint?.afterRevision))
-      await follow(Number(round?.settledRevision))
+      for (const revision of checkpointCompletionRevisions(state.timeline, checkpoint)) await follow(revision)
     }
   }
   return [...states.entries()].sort((a, b) => a[0] - b[0]).map(([revision, state]) => ({ revision, state }))

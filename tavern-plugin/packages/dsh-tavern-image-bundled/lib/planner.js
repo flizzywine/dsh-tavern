@@ -7,6 +7,10 @@ export function drawingTool({ agentLayout, storyTools, plannerStrategy }) {
   const tool = drawImageToolFor({ agentLayout, plannerStrategy })
   return !storyTools ? tool : { ...tool, parameters: { ...tool.parameters, properties: {
     ...tool.parameters.properties, styleId: { type: 'string', description: '本张临时画风。填写 find_image_assets 返回的准确画风 ID。省略沿用当前设置。' },
+    historyReference: { type: 'object', description: '需要沿用本局某张插图的特征时，使用 history 查询中 canReference 为真的结果。其余内容取自当前正文。',
+      additionalProperties: false, required: ['id', 'purpose'], properties: {
+        id: { type: 'string' }, purpose: { type: 'string', enum: ['人物特征', '服装', '画风', '构图'] },
+      } },
   } } }
 }
 

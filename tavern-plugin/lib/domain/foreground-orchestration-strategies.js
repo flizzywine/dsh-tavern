@@ -16,7 +16,7 @@ import {
   STORY_SUBMIT_TOOL_NAME,
   buildStorySubmitWireSchema
 } from './story-tool-submission.js'
-import { NO_FOREGROUND_TOOLS_PROMPT, pluginToolModeAllows } from './foreground-tools.js'
+import { NO_FOREGROUND_TOOLS_PROMPT, pluginToolModeAllows, READ_ATTACHMENT_TOOL } from './foreground-tools.js'
 import { isPlayMode, selectPlayTools } from './play-request-policy.js'
 import { projectEnvelopeRequest, projectHistoryAsToolCalls } from './history-tool-call.js'
 import { projectCleanHistoryToolTraces } from './history-tool-trace-cleaner.js'
@@ -431,6 +431,15 @@ function hostHandoffToolsFor(tools, storyOutputToolCall) {
   const out = []
   if (storyOutputToolCall === true && names.has(STORY_SUBMIT_TOOL_NAME)) out.push(STORY_SUBMIT_TOOL_NAME)
   if (names.has(STORY_GENERATE_TOOL_NAME)) out.push(STORY_GENERATE_TOOL_NAME)
+  return out
+}
+
+function hostStepToolsFor(tools, { includeStoryContext = false } = {}) {
+  if (!Array.isArray(tools) || tools.length === 0) return []
+  const names = new Set(tools.map(tool => str(tool?.name)).filter(Boolean))
+  const out = []
+  if (includeStoryContext === true && names.has(STORY_CONTEXT_TOOL_NAME)) out.push(STORY_CONTEXT_TOOL_NAME)
+  if (names.has(READ_ATTACHMENT_TOOL)) out.push(READ_ATTACHMENT_TOOL)
   return out
 }
 
@@ -1105,7 +1114,11 @@ export function createNativePlayOrchestrationStrategy(options) {
     const contextDeclared = !Array.isArray(request.tools)
       ? staged.contextToolVisible !== false
       : request.tools.some(tool => tool?.name === STORY_CONTEXT_TOOL_NAME)
-    const useEnvelope = staged.historyToolCall === true && staged.historyLayout === 'envelope' && contextDeclared
+    // Antigravity (dsh-agy-link) flattens synthetic tool-call/tool-result history into plain text,
+    // so when `storyInputToolCall` is enabled on antigravity we skip synthetic history rewriting
+    // and deliver the context via a real `read_story_context` MCP step tool instead.
+    const useAgyContextTool = targetProvider === 'antigravity' && staged.historyToolCall === true && contextDeclared
+    const useEnvelope = !useAgyContextTool && staged.historyToolCall === true && staged.historyLayout === 'envelope' && contextDeclared
 
     if (useEnvelope) {
       const labelledFirst = labelPresetFront(request.messages, frontTexts.get(sessionId))
@@ -1132,7 +1145,7 @@ export function createNativePlayOrchestrationStrategy(options) {
         messages: enveloped.messages
       })
     } else {
-      if (staged.historyToolCall === true) {
+      if (staged.historyToolCall === true && !useAgyContextTool) {
         const source = request.messages
         let inputIndex = -1
         for (let index = source.length - 1; index >= 0; index--) {
@@ -1186,16 +1199,31 @@ export function createNativePlayOrchestrationStrategy(options) {
         ? projectToolsForAgentAdapter(request.tools, targetProvider, { includeThink: staged.storyToolThinking === true })
         : request.tools
       const handoffTools = hostHandoffToolsFor(projectedTools, staged.storyOutputToolCall === true)
+      const stepTools = hostStepToolsFor(projectedTools, { includeStoryContext: useAgyContextTool })
+      const agyFileAttachmentTool = targetProvider === 'antigravity' && stepTools.includes(READ_ATTACHMENT_TOOL)
+        ? READ_ATTACHMENT_TOOL
+        : undefined
       request = Object.assign({}, request, {
         ...(projectedTools !== request.tools ? { tools: projectedTools } : {}),
         ...(forceToolChoice ? { toolChoice: 'any' } : {}),
         ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
+        ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {}),
+        ...(agyFileAttachmentTool ? { agyFileAttachmentTool } : {}),
+        ...(useAgyContextTool ? { agyStoryContextTool: true } : {}),
         [TOOL_PROTOCOL_DIRECTIVE]: directive
       })
     } else {
       const handoffTools = hostHandoffToolsFor(request.tools, false)
-      if (handoffTools.length > 0) {
-        request = Object.assign({}, request, { hostHandoffTools: handoffTools })
+      const stepTools = hostStepToolsFor(request.tools)
+      const agyFileAttachmentTool = targetProvider === 'antigravity' && stepTools.includes(READ_ATTACHMENT_TOOL)
+        ? READ_ATTACHMENT_TOOL
+        : undefined
+      if (handoffTools.length > 0 || stepTools.length > 0) {
+        request = Object.assign({}, request, {
+          ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
+          ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {}),
+          ...(agyFileAttachmentTool ? { agyFileAttachmentTool } : {})
+        })
       }
     }
     if (request === optionsValue) return null
@@ -1231,7 +1259,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       })
     }
     const mode = await options.modeFor(input.sessionId)
-    const visible = new Set(await options.visibleTools(input.sessionId))
+    const visible = new Set(await options.visibleTools(input.sessionId, input.chat))
     const playMode = isPlayMode(mode)
     // Play rules arrive in the foreground frame. Still replace the inherited
     // sections explicitly so removing play-mode cannot restore DSH's persona.
@@ -1323,6 +1351,17 @@ export function createNativePlayOrchestrationStrategy(options) {
         }
       } else if (knownTools && toolNames.size === 0) {
         sections.push({ name: 'tavern:no-foreground-tools', text: NO_FOREGROUND_TOOLS_PROMPT })
+      }
+      if (toolNames.has(READ_ATTACHMENT_TOOL)) {
+        sections.push({
+          name: 'tavern:attachment-access',
+          text: [
+            '<attachment_access>',
+            `本会话已上传文件附件。涉及附件内容时请使用 \`${READ_ATTACHMENT_TOOL}\` 工具：优先用 \`action="search"\` 配合 \`query\` 检索关键词定位，再按命中的 \`offset\` 用 \`action="read"\` 分页读取片段。`,
+            '不要使用内置 `read_file` 或 `bash` 读取附件，也不要跳过查阅直接臆测原文内容。',
+            '</attachment_access>'
+          ].join('\n')
+        })
       }
     }
     if (playMode) {

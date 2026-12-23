@@ -6,6 +6,7 @@ import { setAllFailedErrorVisibility, setFailedErrorVisibility } from '../domain
 import { sessionEvents } from '../domain/session-events.js'
 import { rollbackAvailability } from '../domain/rollback-surface.js'
 import { applyPolishEdits, composePolishEdits } from '../domain/polish-review.js'
+import { readSessionAttachmentContent } from '../tools/attachments.js'
 import { randomUUID } from 'node:crypto'
 
 export const PLUGIN_REGENERATION_TARGET = Symbol('plugin regeneration target')
@@ -58,6 +59,9 @@ export function createPlayHandlers(deps) {
     return work
   }
   return {
+    async submitPlayerAction(args) {
+      return deps.playerActions.submit(args)
+    },
     async appendPlayerInput(args) {
       return await turnOrchestrator.appendUser({ sessionId: str(args?.sessionId), requestId: str(args?.requestId),
         userText: str(args?.text ?? args?.userText), userContent: args?.userContent })
@@ -102,6 +106,22 @@ export function createPlayHandlers(deps) {
     },
     async getStoryTranscript(args) {
       return sessionViews.response({ ...(args || {}), storyTranscript: 1 })
+    },
+    async readSessionAttachment(args) {
+      const sessionId = str(args && args.sessionId).trim()
+      if (!sessionId) throw new Error('缺少会话 ID')
+      const chat = await chatForSession(sessionId)
+      const session = sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session || null
+      return await readSessionAttachmentContent({
+        chat,
+        session,
+        attachments: () => (typeof ctx?.get === 'function' ? ctx.get('attachments') : null),
+        attachmentId: args?.attachmentId,
+        name: args?.name,
+        path: args?.path,
+        offset: args?.offset,
+        limit: args?.limit
+      })
     },
     async designCharacter() {
       throw new Error('人物设计已整合进侧边导演，请在侧边导演中使用「人物设计」。')
@@ -319,10 +339,7 @@ export function createPlayHandlers(deps) {
         const view = await regenBody(args && args.chatId, args && args.guidance, sessionId, {
           fresh: args?.fresh === true, ...(expectedReply ? { expectedReply } : {})
         })
-        if (!view?.aborted) {
-          notifyPluginTimeline(sessionId, 'regenerate')
-          void polishPrereview.start(sessionId).catch(() => {})
-        }
+        if (!view?.aborted) void polishPrereview.start(sessionId).catch(() => {})
         return agentRegistry?.get?.(sessionId)?.phase?.kind === 'running' ? { view, sessionRunning: true } : { view }
       } finally {
         announceRegenerating(sessionId, false)

@@ -12,7 +12,8 @@ import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planne
 import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
 import { registerWorldbookFileTools } from '../tavern-plugin/lib/tools/worldbook-files.js'
 import { createSettlementItems } from '../tavern-plugin/lib/domain/background-pipeline.js'
-import { HISTORY_RECALL_TOOL } from '../tavern-plugin/lib/domain/history-recall.js'
+import { createHistoryRecall, HISTORY_RECALL_TOOL } from '../tavern-plugin/lib/domain/history-recall.js'
+import { createPluginApiBridge } from '../tavern-plugin/lib/host/plugin-api-bridge.js'
 import { CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_REUSE_TOOL, CHARACTER_DESIGN_SAVE_TOOL } from '../tavern-plugin/lib/domain/character-design-document.js'
 
 async function resolveNativeToolEntries(bootUrl) {
@@ -62,10 +63,12 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   let worldbook = { prefixContext: '常驻：旅店规矩', foregroundContext: '' }
   let callSearch = false
   let allowSearch = false
+  let forumLookup = false, changeWhileAnswering, beforeAnswer
+  const finishedRuns = []
   class Model extends LlmAdapter {
     async resolveModel(provider, model) { return { provider, id: model, name: model } }
     async *stream(input) {
-      requests.push(structuredClone({ system: input.messages.filter(message => message.role === 'system').flatMap(message => message.content).map(block => block.text || '').join('\n\n'), messages: input.messages, tools: input.tools }))
+      requests.push(structuredClone({ sessionId: input.sessionId, system: input.messages.filter(message => message.role === 'system').flatMap(message => message.content).map(block => block.text || '').join('\n\n'), messages: input.messages, tools: input.tools }))
       const lookup = searchPhase === null ? null : searchPhase++
       if (lookup !== null) {
         const readTool = input.tools.find(tool => tool.name === 'query_lorebook')
@@ -73,7 +76,20 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
         assert.match(readTool.parameters.properties.query.description, /保留标题中的空格.*候选 ID 单独填写/)
       }
       let block = { type: 'text', text: '结算完成' }
-      if (callSearch) {
+      if (changeWhileAnswering && input.messages.some(message => message.role === 'tool' && JSON.stringify(message).includes('铜铃响了'))) {
+        const change = changeWhileAnswering
+        changeWhileAnswering = undefined
+        change()
+      }
+      if (beforeAnswer) {
+        const hook = beforeAnswer
+        beforeAnswer = undefined
+        await hook()
+      }
+      if (forumLookup) {
+        forumLookup = false
+        block = { type: 'tool-call', id: 'forum-recall', name: HISTORY_RECALL_TOOL.name, arguments: '{"turn":2,"radius":0}' }
+      } else if (callSearch) {
         callSearch = false
         block = { type: 'tool-call', id: 'web-' + requests.length, name: 'web_search', arguments: '{}' }
       } else if (pointScript) {
@@ -131,7 +147,19 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     sections: async () => [],
     calls: ({ gameId }) => async name => { pluginCalls.push([gameId, name]); return '{"ok":true}' }
   } : null })
-  const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL,
+  let duringDispose, afterFinished
+  const agents = Object.create(ctx.agents)
+  Object.defineProperty(agents, 'create', { value: async (...args) => {
+    const handle = await ctx.agents.create(...args)
+    const hook = duringDispose
+    if (!hook) return handle
+    duringDispose = undefined
+    return { agent: handle.agent, async dispose() {
+      await handle.dispose()
+      await hook()
+    } }
+  } })
+  const makeRunner = () => createBackgroundAgentRunner({ agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL,
     { name: 'mvu_submit_update', description: 'mvu_submit_update', parameters: { type: 'object' } }],
     sharedTools: [{ tool: HISTORY_RECALL_TOOL, execute: async () => 'fixture history' }],
     settlementItems: () => settlementItems,
@@ -139,7 +167,8 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     resolveWebSearch: async () => allowSearch,
     resolveCurrentWorldbook: async input => { worldbookProjections.push(input.task); return worldbook },
     resolveForegroundWorldbookReads: async input => input.task === 'settlement' ? '【前台本轮完整查阅的世界书资料】\n少林门规只读快照' : '',
-    resolveStablePrefix: async () => '固定背景：雨夜旅店', flushSession: session => ctx.sessions.flush(session) })
+    resolveStablePrefix: async () => '固定背景：雨夜旅店', flushSession: session => ctx.sessions.flush(session),
+    onRunFinished: event => { finishedRuns.push(event); afterFinished?.(event) } })
   runner = makeRunner()
   const run = persistentSessionId => runner.run({ sessionId: 'parent', task: 'settlement', persistent: true, selection,
     persistentSessionId, messages: [], tools: [] })
@@ -304,4 +333,137 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
       assert.ok(requests.at(-1).messages.some(message => message.role === 'tool' && JSON.stringify(message.content).includes('fixture')))
     }
   }
+
+  const chat = { id: 'forum-chat', mode: 'story', _storageRevision: 1, timeline: { branchId: 'before' }, messages: [
+    { role: 'assistant', turn: 1, text: '共同开场。' },
+    { role: 'user', text: '侦探指令只给主持人' },
+    { role: 'assistant', turn: 2, sourceText: '未展示的案情', projectionText: '铜铃响了。' }
+  ] }
+  let beforeHeaderRead
+  const { pluginApi } = createPluginApiBridge({
+    ctx: { get: name => name === 'loader' ? { locate: () => 'native-fixture' } : ctx.get(name) },
+    dataRoot: root, backgroundTools: [], presetLibrary: {}, playWorldbooks: {},
+    cardPlugins: { scope: async () => new Map() }, pluginData: { readSettings: async () => ({}), readModeAgent: async () => '', writeModeAgent: async () => {} },
+    pluginTurns: {
+      resolveGame: async id => ({ chatId: chat.id, sessionId: id }),
+      readTurnState: async id => ({ sessionId: id, turn: chat.messages.at(-1).turn, key: 'v' + chat.messages.at(-1).turn, settled: true })
+    },
+    historyRecall: createHistoryRecall(), sessionStateForSession: async () => chat,
+    async chatHeaderForSession() {
+      const hook = beforeHeaderRead
+      beforeHeaderRead = undefined
+      if (hook) await hook()
+      return chat
+    },
+    chatSliceForSession: async (_id, indices) => ({ chat: { ...chat, messages: indices.map(index => chat.messages[index]) } }),
+    pluginTurnRegexScripts: async () => [], agentRegistry: new Map(), taskStateReader: { forSession: async () => null },
+    getStoryContext: () => { throw new Error('独立任务不需要加载游玩上下文') }, backgroundAgentRunner: runner,
+  })
+  const tavern = Object.assign(Object.create(pluginApi.service), { ctx: { fiber: { name: 'fixture-forum' } } })
+  const resident = tavern.member({ name: 'reader', system: '你是常驻读者。' })
+  t.after(resident)
+  const conversation = { gameId: 'parent', taskName: 'resident-forum', turn: 2, member: 'reader', history: 'conversation', selection, prompt: '常驻会话开场。' }
+  const initialResident = await tavern.runTask(conversation)
+  const runForum = async (options = {}) => {
+    const { turn, textVersion } = await tavern.getTurnState({ gameId: 'parent' })
+    return tavern.runTask({ gameId: 'parent', taskName: 'forum', turn, selection, system: '你是追更读者。', prompt: '翻查这一轮。',
+      historyRecall: { turn, textVersion, source: 'published' }, ...options })
+  }
+  const before = requests.length
+  for (const history of [undefined, 'current-task', 'conversation']) {
+    await assert.rejects(runForum({ member: 'reader', system: undefined, history }), { code: 'TAVERN_PLUGIN_INVALID' })
+  }
+  await assert.rejects(runForum({ member: 'reader', system: undefined, history: 'conversation', ephemeral: true }), { code: 'TAVERN_PLUGIN_INVALID' })
+  assert.equal(requests.length, before)
+  forumLookup = true
+  const successful = await runForum()
+  const forumRequests = requests.slice(before)
+  assert.equal(forumRequests.length, 2)
+  assert.deepEqual(forumRequests[0].tools.map(tool => tool.name), [HISTORY_RECALL_TOOL.name])
+  assert.match(forumRequests[0].system, /你是追更读者/)
+  assert.match(JSON.stringify(forumRequests[1].messages.filter(message => message.role === 'tool')), /铜铃响了/)
+  assert.doesNotMatch(JSON.stringify(forumRequests), /固定背景|雨夜旅店|常驻：旅店规矩|少林门规|侦探指令|未展示的案情/)
+  assert.equal(runner.requestSession(successful.traceSessionId), null)
+  assert.equal(finishedRuns.at(-1).status, 'completed')
+
+  forumLookup = true
+  changeWhileAnswering = () => {
+    chat.messages.length = 1
+    chat.timeline.branchId = 'after-rollback'
+    chat._storageRevision++
+  }
+  const progress = []
+  await assert.rejects(runForum({ onProgress: event => progress.push(event.type) }), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+  assert.equal(finishedRuns.at(-1).status, 'failed')
+  assert.deepEqual(progress, ['session'])
+  const staleTrace = requests.at(-1).sessionId
+  assert.notEqual(staleTrace, initialResident.traceSessionId)
+  assert.equal(runner.requestSession(staleTrace), null)
+
+  const afterRollback = requests.length
+  const nextResident = await tavern.runTask({ ...conversation, prompt: '继续常驻会话。' })
+  assert.equal(nextResident.traceSessionId, initialResident.traceSessionId)
+  assert.match(JSON.stringify(requests.at(-1)), /常驻会话开场/)
+  chat.messages.push({ role: 'assistant', turn: 2, text: '换线后银铃响了。' })
+  chat._storageRevision++
+  forumLookup = true
+  await runForum()
+  assert.match(JSON.stringify(requests.at(-1).messages.filter(message => message.role === 'tool')), /换线后银铃响了/)
+  assert.doesNotMatch(JSON.stringify(requests.slice(afterRollback)), /铜铃响了/)
+
+  const disposing = Promise.withResolvers(), released = Promise.withResolvers()
+  duringDispose = async () => { disposing.resolve(); await released.promise }
+  const beforeDispose = finishedRuns.length
+  const staleDuringDispose = assert.rejects(runForum(), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+  await disposing.promise
+  try {
+    assert.equal(finishedRuns.length, beforeDispose, '一次性会话清理期间尚未发布终态')
+    chat.messages.length = 1
+    chat.timeline.branchId = 'rollback-during-disposal'
+    chat._storageRevision++
+  } finally { released.resolve() }
+  await staleDuringDispose
+  assert.deepEqual(finishedRuns.slice(beforeDispose).map(event => event.status), ['failed'])
+
+  async function rejectAt(installGate, { cancel = false, edit = false, failure } = {}) {
+    const entered = Promise.withResolvers(), released = Promise.withResolvers()
+    installGate(async () => {
+      entered.resolve()
+      await released.promise
+      if (failure) throw failure
+    })
+    const controller = new AbortController()
+    const reason = new Error('玩家取消论坛任务')
+    const before = finishedRuns.length
+    const outcome = runForum({ signal: controller.signal }).then(
+      result => ({ result }), error => ({ error })
+    )
+    await entered.promise
+    try {
+      assert.equal(finishedRuns.length, before)
+      if (edit) chat._storageRevision++
+      if (cancel) controller.abort(reason)
+    } finally { released.resolve() }
+    const { error } = await outcome
+    assert.deepEqual(finishedRuns.slice(before).map(event => event.status), [cancel ? 'cancelled' : 'failed'])
+    assert.equal(error, cancel ? reason : failure, '公开调用应保留造成终态的原始原因')
+  }
+  const atDisposal = hook => { duringDispose = hook }
+  const atValidation = hook => { duringDispose = () => { beforeHeaderRead = hook } }
+  await rejectAt(atDisposal, { cancel: true, edit: true })
+  await rejectAt(atDisposal, { cancel: true })
+  await rejectAt(atValidation, { cancel: true, edit: true })
+  await rejectAt(atValidation, { cancel: true })
+  await rejectAt(atValidation, { failure: new Error('读取剧情存档失败') })
+  await rejectAt(hook => { beforeAnswer = hook }, { cancel: true, edit: true })
+
+  // An event subscriber may change the story before runTask's promise resumes.
+  // Completion and the returned result refer to the same pre-notification decision.
+  const afterCommit = new AbortController()
+  afterFinished = () => { queueMicrotask(() => { chat._storageRevision++; afterCommit.abort() }) }
+  const accepted = await runForum({ signal: afterCommit.signal })
+  afterFinished = undefined
+  assert.equal(afterCommit.signal.aborted, true)
+  assert.equal(accepted.text, '结算完成')
+  assert.equal(finishedRuns.at(-1).status, 'completed')
 })

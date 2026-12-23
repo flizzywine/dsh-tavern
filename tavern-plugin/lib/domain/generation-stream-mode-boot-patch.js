@@ -6,7 +6,7 @@ export function generationStreamModeBootScript() {
   return `(function () {
   if (window.__dshTavernGenerationStreamMode) return
   var state = { stream: true, busy: false, loaded: false, pending: null }
-  var contextVisual = { triggerState: null }
+  var contextVisual = { triggerState: null, postCompaction: null }
   const rows = new Map()
   const MOBILE_STATS_QUERY = '(max-width: 1023px)'
   const mobileMedia = typeof window.matchMedia === 'function' ? window.matchMedia(MOBILE_STATS_QUERY) : null
@@ -145,8 +145,10 @@ export function generationStreamModeBootScript() {
     btn.removeAttribute('data-ctx-pill')
     btn.style.removeProperty('--dsh-ctx-level')
   }
+  // The host model trigger opens a menu. A composer button that opens a dialog (a plugin's model or context popover)
+  // is not it: painting the fill there drew the level line across that button's text.
   function collectModelTriggers() {
-    return Array.from(document.querySelectorAll('button[class*="_7KE1Ra_trigger"], [data-composer-card] button[aria-controls]:not([class*="_primary"])'))
+    return Array.from(document.querySelectorAll('button[class*="_7KE1Ra_trigger"], [data-composer-card] button[aria-controls]:not([class*="_primary"]):not([aria-haspopup="dialog"])'))
   }
   const dockWatchers = new Map()
   function watchDock(dock) {
@@ -155,7 +157,77 @@ export function generationStreamModeBootScript() {
     watcher.observe(dock, { childList: true, subtree: true, characterData: true, attributes: true })
     dockWatchers.set(dock, watcher)
   }
+  const CONTEXT_METER_SELECTOR = '[style*="--dsh-context-"] button, .JObwrW_trigger, button[aria-label*="上下文"], button[aria-label*="Context" i]'
+  function restoreDockContextMeter(btn) {
+    if (!btn || btn.getAttribute('data-dsh-post-compact') !== '1') return
+    const span = btn.querySelector('span')
+    if (span && btn.hasAttribute('data-dsh-orig-text')) {
+      const origText = btn.getAttribute('data-dsh-orig-text') || ''
+      if (span.textContent !== origText) span.textContent = origText
+    } else if (!span && btn.hasAttribute('data-dsh-orig-text')) {
+      const origText = btn.getAttribute('data-dsh-orig-text') || ''
+      if (btn.textContent !== origText) btn.textContent = origText
+    }
+    if (btn.hasAttribute('data-dsh-orig-aria')) {
+      const origAria = btn.getAttribute('data-dsh-orig-aria') || ''
+      if (btn.getAttribute('aria-label') !== origAria) btn.setAttribute('aria-label', origAria)
+    }
+    const circles = btn.querySelectorAll('svg circle')
+    const fill = circles.length >= 2 ? circles[1] : null
+    if (fill && btn.hasAttribute('data-dsh-orig-dash')) {
+      const origDash = btn.getAttribute('data-dsh-orig-dash') || ''
+      if (fill.getAttribute('stroke-dasharray') !== origDash) fill.setAttribute('stroke-dasharray', origDash)
+    }
+    btn.removeAttribute('data-dsh-post-compact')
+    btn.removeAttribute('data-dsh-orig-text')
+    btn.removeAttribute('data-dsh-orig-aria')
+    btn.removeAttribute('data-dsh-orig-dash')
+  }
+  function syncDockContextMeters() {
+    const docks = document.querySelectorAll('[data-composer-dock]')
+    const override = contextVisual.postCompaction
+    const hasOverride = Boolean(override && Number.isFinite(override.percent))
+    const targetPct = hasOverride ? Math.max(0, Math.min(100, Math.round(override.percent))) : null
+    const targetText = targetPct !== null ? (targetPct + '%') : ''
+    for (const dock of docks) {
+      watchDock(dock)
+      const btn = dock.querySelector(CONTEXT_METER_SELECTOR)
+      if (!btn) continue
+      if (!hasOverride) {
+        restoreDockContextMeter(btn)
+        continue
+      }
+      const span = btn.querySelector('span')
+      if (btn.getAttribute('data-dsh-post-compact') !== '1') {
+        btn.setAttribute('data-dsh-orig-text', (span ? span.textContent : btn.textContent) || '')
+        if (btn.hasAttribute('aria-label')) btn.setAttribute('data-dsh-orig-aria', btn.getAttribute('aria-label') || '')
+        const circles = btn.querySelectorAll('svg circle')
+        const fill = circles.length >= 2 ? circles[1] : null
+        if (fill && fill.hasAttribute('stroke-dasharray')) btn.setAttribute('data-dsh-orig-dash', fill.getAttribute('stroke-dasharray') || '')
+        btn.setAttribute('data-dsh-post-compact', '1')
+      }
+      if (span) {
+        if (span.textContent !== targetText) span.textContent = targetText
+      } else if (btn.textContent !== targetText) {
+        btn.textContent = targetText
+      }
+      const origAria = btn.getAttribute('data-dsh-orig-aria') || btn.getAttribute('aria-label') || ''
+      if (origAria) {
+        const nextAria = origAria.replace(/\\d+(?:\\.\\d+)?\\s*%/, targetText)
+        if (btn.getAttribute('aria-label') !== nextAria) btn.setAttribute('aria-label', nextAria)
+      }
+      const circles = btn.querySelectorAll('svg circle')
+      const fill = circles.length >= 2 ? circles[1] : null
+      if (fill) {
+        const r = Number(fill.getAttribute('r')) || 5.2
+        const c = 2 * Math.PI * r
+        const dash = ((c * targetPct) / 100) + ' ' + c
+        if (fill.getAttribute('stroke-dasharray') !== dash) fill.setAttribute('stroke-dasharray', dash)
+      }
+    }
+  }
   function syncTriggerBadges() {
+    syncDockContextMeters()
     for (const [dock, watcher] of dockWatchers) {
       if (!dock.isConnected) {
         watcher.disconnect()
@@ -454,7 +526,9 @@ export function generationStreamModeBootScript() {
     syncStats: syncAllMenuStats,
     setContextVisual: function (payload) {
       contextVisual.triggerState = payload && payload.triggerState ? payload.triggerState : null
+      contextVisual.postCompaction = payload && payload.postCompaction ? payload.postCompaction : null
       syncAllMenuStats()
+      syncTriggerBadges()
     },
     snapshot: function () { return { stream: state.stream, busy: state.busy, loaded: state.loaded } },
     dispose: function () {
@@ -462,6 +536,9 @@ export function generationStreamModeBootScript() {
       window.removeEventListener('resize', syncAllMenuStats)
       if (mobileMedia && typeof mobileMedia.removeEventListener === 'function') mobileMedia.removeEventListener('change', syncAllMenuStats)
       for (const btn of collectModelTriggers()) clearTriggerSchemeC(btn)
+      for (const dock of document.querySelectorAll('[data-composer-dock]')) {
+        restoreDockContextMeter(dock.querySelector(CONTEXT_METER_SELECTOR))
+      }
       for (const watcher of dockWatchers.values()) watcher.disconnect()
       dockWatchers.clear()
       for (const [row, record] of rows) {
@@ -471,6 +548,7 @@ export function generationStreamModeBootScript() {
       }
       rows.clear()
       contextVisual.triggerState = null
+      contextVisual.postCompaction = null
       if (styleNode) styleNode.remove()
     }
   }

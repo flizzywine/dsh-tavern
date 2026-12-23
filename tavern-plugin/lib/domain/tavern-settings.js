@@ -636,7 +636,7 @@ export function applyTavernSettingsPatch(current, patch) {
     }
     if (decision && slot.selection) {
       const chosen = routes[slot.selection.provider]
-      if (!chosen || chosen.model !== slot.selection.model) throw new Error('请先在「设置 → DSH Tavern → 决策模型」保存这条连接')
+      if (!chosen || chosen.model !== slot.selection.model) throw new Error('请先在模型页配置该决策模型')
       selections[slot.slotId] = selection(chosen)
     }
     next.narrativeDamper = options

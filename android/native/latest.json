@@ -1,11 +1,11 @@
 {
-  "versionCode": 18,
-  "versionName": "v3.7-rc2",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc2.apk",
-  "sha256": "738edadf0150f0c646923c328a4147ed86dbdad087884794165964dd3e5fd727",
-  "size": 559128002,
+  "versionCode": 26,
+  "versionName": "v3.7-rc10",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc10.apk",
+  "sha256": "4c5e794d788a405ad460a8cd72be7ba3ff0af4dcfb891e5a74644e290de79c34",
+  "size": 565554762,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "基于 v3.7 最新版本：优化 DSH 0.3 运行时在 APK 下的启动缓存、冗余插件与 WebView 渲染热路径；为 DSH 原生卡按需隔离 ST 兼容层并优化虚拟 DOM 滚动；修复移动端顶栏标签裁切、+ 按钮右飘与非激活图标隐藏问题，新增右栏多标签下拉总览；兼容 OPPO/ColorOS 线性马达探测并支持流式微震手动覆写",
+  "notes": "内置 dsh-agy-link 与 Antigravity CLI；启动页「高级」默认开启原生会话侧栏；新增独立悬浮输入框接管草稿，键盘只调整输入窗，聊天页不再随键盘缩放；WebView 接管键盘调整并只保留一次导航栏安全区；进程重建后恢复应用内安装状态；会话列表直接过渡到目标剧情；修复候选操作栏在会话模式切换时的 hooks 顺序；arm64 单 ABI。",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }

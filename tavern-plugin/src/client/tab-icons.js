@@ -9,6 +9,7 @@ const TAB_ICONS = {
     "dsh-tavern:presets": ["IconAgentPresetOutlineRegular", "IconAgentPresetOutline16"],
     "dsh-tavern:system-prompts": ["IconCodeOutlineRegular", "IconCodeOutline16"],
     "dsh-tavern:resources": ["IconFolderOpenOutlineRegular", "IconFolderOpenOutline16"],
+    "dsh-tavern:attachment-preview": ["IconDocumentOutlineRegular", "IconFolderOpenOutlineRegular", "IconFolderOpenOutline16"],
     "dsh-tavern:skills": ["IconSkillOutlineRegular", "IconSkillOutline16"],
     "dsh-tavern:card-scripts": ["IconCodeOutlineRegular", "IconCodeOutline16"]
 };

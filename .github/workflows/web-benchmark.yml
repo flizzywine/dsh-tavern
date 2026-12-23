@@ -1,0 +1,251 @@
+name: Mobile Web Benchmark
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/web-benchmark.yml'
+      - 'scripts/mobile-bench-web.mjs'
+      - 'scripts/mobile-bench-compare.mjs'
+      - 'scripts/mobile-bench-profile.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'tavern-plugin/**'
+      - 'bin/build-*.mjs'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/web-benchmark.yml'
+      - 'scripts/mobile-bench-web.mjs'
+      - 'scripts/mobile-bench-compare.mjs'
+      - 'scripts/mobile-bench-profile.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'tavern-plugin/**'
+      - 'bin/build-*.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: mobile-web-bench-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile-web-bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.8.0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.12.0
+          cache: pnpm
+
+      - name: Install dependencies & Chromium
+        run: |
+          pnpm install --frozen-lockfile
+          (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
+          pnpm exec playwright install --with-deps chromium --only-shell
+
+      - name: Check out comparison baseline
+        id: baseline
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          base="$EVENT_BASE"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            base="$(git rev-parse HEAD^)"
+          fi
+          # A canceled or path-filtered push may never have published a benchmark.
+          # Compare everything since the latest recorded main ancestor when available.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            pages="$(git ls-remote origin refs/heads/gh-pages)"
+            if [[ -n "$pages" ]]; then
+              git fetch --no-tags --depth=1 origin refs/heads/gh-pages
+              if git cat-file -e FETCH_HEAD:dev/bench/data.js 2>/dev/null; then
+                recorded="$(git show FETCH_HEAD:dev/bench/data.js | node -e '
+                  const data = JSON.parse(require("node:fs").readFileSync(0, "utf8").replace(/^window\.BENCHMARK_DATA = /, ""));
+                  console.log(data.entries["Mobile Web Benchmark (4x CPU)"]?.at(-1)?.commit.id ?? "");
+                ')"
+                if [[ "$recorded" =~ ^[0-9a-f]{40}$ && "$recorded" != "$GITHUB_SHA" && "$recorded" != "$base" ]]; then
+                  relation="$(gh api "repos/$GITHUB_REPOSITORY/compare/$recorded...$GITHUB_SHA" --jq .status)"
+                  if [[ "$relation" == ahead ]]; then base="$recorded"; fi
+                fi
+              fi
+            fi
+          fi
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$base"
+          git worktree add --detach "$RUNNER_TEMP/bench-baseline" "$base"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Build and install isolated revisions
+        run: |
+          set -euo pipefail
+          for variant in candidate baseline; do
+            repo="$GITHUB_WORKSPACE"
+            if [[ "$variant" == baseline ]]; then repo="$RUNNER_TEMP/bench-baseline"; fi
+            bench_home="$RUNNER_TEMP/dsh-bench-$variant"
+            (
+              cd "$repo"
+              if [[ "$variant" == baseline ]]; then pnpm install --frozen-lockfile; fi
+              pnpm run build:client
+              DSH_TAVERN_BIN_DIR="$bench_home/bin" DSH_TAVERN_CLI_HOME="$bench_home" pnpm run install:tavern
+            )
+            node scripts/mobile-bench-profile.mjs --home "$bench_home"
+          done
+
+      - name: Run mobile web benchmark (4x CPU)
+        env:
+          BASE_SHA: ${{ steps.baseline.outputs.sha }}
+        run: |
+          set -euo pipefail
+          pids=()
+          trap 'if (( ${#pids[@]} )); then kill "${pids[@]}" 2>/dev/null || true; fi' EXIT
+          start_service() {
+            local variant="$1" port="$2"
+            local bench_home="$RUNNER_TEMP/dsh-bench-$variant"
+            local log="$RUNNER_TEMP/dsh-bench-$variant.log"
+            mkdir -p "$bench_home/tmp"
+            env TMPDIR="$bench_home/tmp" DSH_HOME="$bench_home" DSH_CWD="$bench_home" \
+              DSH_TELEMETRY_DISABLED=1 BENCH_LLM_API_KEY=bench \
+              node "$bench_home/runtime/lib/node_modules/@deepseek-ai/dsh/lib/bin.js" \
+                --profile tavern --host 127.0.0.1 --port "$port" --no-open > "$log" 2>&1 &
+            pids+=("$!")
+            for i in $(seq 1 180); do
+              url="$(grep -oE "http://127\.0\.0\.1:$port/\?token=[A-Za-z0-9_-]+" "$log" | tail -1 || true)"
+              if [[ -n "$url" ]]; then
+                echo "::add-mask::$url"
+                return
+              fi
+              if ! kill -0 "${pids[-1]}" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            echo "::error::$variant tavern service did not become ready"
+            tail -40 "$log"
+            exit 1
+          }
+          start_service baseline 3001
+          baseline_url="$url"
+          start_service candidate 3000
+          lscpu | tee web-bench-environment.txt
+          {
+            echo
+            echo "Candidate: $GITHUB_SHA"
+            echo "Baseline: $BASE_SHA"
+            node --version
+            pnpm exec playwright --version
+          } | tee -a web-bench-environment.txt
+          node scripts/mobile-bench-web.mjs \
+            --url "$url" --baseline-url "$baseline_url" \
+            --runs 3 --cpu-rate 4 --card-name "雾港酒馆" \
+            --out web-bench-result.json --samples-out web-bench-samples.json \
+            --comparison-out web-bench-comparison.md --alert-out web-bench-alert.md
+          {
+            printf 'Compared `%s` with `%s` on one runner.\n' "$GITHUB_SHA" "$BASE_SHA"
+            echo
+            cat web-bench-comparison.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-web-bench-result
+          path: |
+            web-bench-result.json
+            web-bench-samples.json
+            web-bench-comparison.md
+            web-bench-environment.txt
+            ${{ runner.temp }}/dsh-bench-candidate.log
+            ${{ runner.temp }}/dsh-bench-baseline.log
+          if-no-files-found: ignore
+
+      - name: Initialize benchmark history branch
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          history_ref=refs/heads/gh-pages
+          if git ls-remote --exit-code origin "$history_ref"; then
+            exit 0
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then
+              exit "$status"
+            fi
+          fi
+
+          empty_tree=$(git mktree </dev/null)
+          initial_commit=$(git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$empty_tree" -m 'Initialize benchmark history')
+          # An empty root commit cannot overwrite a branch created concurrently.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin "$initial_commit:$history_ref" || git ls-remote --exit-code origin "$history_ref"
+
+      - name: Check publication order
+        if: github.event_name == 'push'
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # An old run can be re-run after newer runs already published their points.
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping history publication for superseded revision $GITHUB_SHA."
+          fi
+
+      - name: Store benchmark history
+        if: steps.publish.outputs.current == 'true'
+        uses: benchmark-action/github-action-benchmark@4322e5726e6334590d251fc4f92bec0efafc45dc
+        with:
+          name: Mobile Web Benchmark (4x CPU)
+          tool: 'customSmallerIsBetter'
+          output-file-path: web-bench-result.json
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          auto-push: true
+          comment-on-alert: false
+          fail-on-alert: false
+
+      - name: Report same-runner regression
+        if: steps.publish.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_SHA: ${{ steps.baseline.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! -s web-bench-alert.md ]]; then exit 0; fi
+          {
+            echo '<!-- dsh-mobile-web-paired-alert -->'
+            echo '# ⚠️ Mobile Web Benchmark (4x CPU)'
+            echo
+            printf 'Compared `%s` with `%s` on one runner.\n' "$GITHUB_SHA" "$BASE_SHA"
+            echo
+            cat web-bench-alert.md
+            echo "[Raw samples and runner details]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          } > web-bench-comment.md
+          endpoint="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments"
+          existing="$(gh api --paginate "$endpoint" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- dsh-mobile-web-paired-alert -->"))) | .id' | head -n1)"
+          if [[ -n "$existing" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/comments/$existing" -F body=@web-bench-comment.md --silent
+          else
+            gh api --method POST "$endpoint" -F body=@web-bench-comment.md --silent
+          fi

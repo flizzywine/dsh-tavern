@@ -1,8 +1,62 @@
+function tavernBackgroundModelConnection() {
+    return {
+        base: 'https://dsh-background.invalid/v1',
+        model: (globalThis.__dshTavernT?.("common.ff2bd5c2") ?? "本局后台模型")
+    };
+}
+
+// Legacy phone forms can appear inside a card frame or in its host.
+function observeTavernBackgroundModelFields(window, { base, model }) {
+    const document = window.document;
+    // Headless opening runtimes can expose only a partial document facade.
+    if (!document?.querySelector || !window.MutationObserver) return;
+    const fields = [['api-ch-url', base], ['api-ch-key', 'host-managed'], ['api-ch-model', model], ['yq-api-url', base], ['yq-api-key', 'host-managed'], ['yq-api-model', model]];
+    const selector = '.api-ch-fetch-btn,.api-ch-manual-model-btn,.api-ch-copy-chat-btn,.api-ch-sync-all-btn,#yq-api-copy-chat';
+    function refresh(root = document) {
+        for (const [id, value] of fields) {
+            const input = root.id === id ? root : root.querySelector('#' + id);
+            if (!input || input.dataset.dshModelManaged) continue;
+            input.dataset.dshModelManaged = 'true';
+            if (input.tagName === 'SELECT') { const option = document.createElement('option'); option.value = value; option.textContent = value; input.replaceChildren(option); }
+            input.value = value;
+            const row = id === 'api-ch-key' ? input.parentElement?.parentElement : input.parentElement;
+            if (row) row.hidden = true;
+        }
+        if (root.matches?.(selector)) root.hidden = true;
+        for (const button of root.querySelectorAll(selector)) button.hidden = true;
+    }
+    refresh();
+    const observer = new window.MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1) refresh(node);
+    });
+    observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
+    return () => observer.disconnect();
+}
+
+const tavernHostModelFields = new WeakMap();
+function retainTavernHostModelFields(window) {
+    const document = window.document;
+    if (!document) return;
+    let shared = tavernHostModelFields.get(document);
+    if (!shared) {
+        const stop = observeTavernBackgroundModelFields(window, tavernBackgroundModelConnection());
+        if (!stop) return;
+        shared = { stop, users: 0 };
+        tavernHostModelFields.set(document, shared);
+    }
+    shared.users++;
+    return () => {
+        if (--shared.users > 0) return;
+        shared.stop();
+        tavernHostModelFields.delete(document);
+    };
+}
+
 // Text-model requests from trusted card scripts use the session's background model.
 // No provider credentials are exposed to the script or sent to a card URL.
 function installTavernBackgroundModel({ window, request, context }) {
-    const base = 'https://dsh-background.invalid/v1';
-    const model = (globalThis.__dshTavernT?.("common.ff2bd5c2") ?? "本局后台模型");
+    const connection = tavernBackgroundModelConnection();
+    const { base, model } = connection;
     const nativeFetch = window.fetch && window.fetch.bind(window);
     if (nativeFetch) window.fetch = async function (input, init) {
         let url;
@@ -66,36 +120,8 @@ function installTavernBackgroundModel({ window, request, context }) {
         for (const channel of Object.values(value || {})) attach(channel);
     } });
 
-    // These stable legacy form IDs exist in both the phone and the parent panel.
-    // Leave feature switches and generation parameters available, hide connection fields.
-    function adapt(document) {
-        // Headless opening runtimes can expose only a partial document facade.
-        if (!document?.querySelector || !window.MutationObserver) return;
-        const fields = [['api-ch-url', base], ['api-ch-key', 'host-managed'], ['api-ch-model', model], ['yq-api-url', base], ['yq-api-key', 'host-managed'], ['yq-api-model', model]];
-        function refresh(root = document) {
-            for (const [id, value] of fields) {
-                const input = root.id === id ? root : root.querySelector('#' + id);
-                if (!input || input.dataset.dshModelManaged) continue;
-                input.dataset.dshModelManaged = 'true';
-                if (input.tagName === 'SELECT') { const option = document.createElement('option'); option.value = value; option.textContent = value; input.replaceChildren(option); }
-                input.value = value;
-                const row = id === 'api-ch-key' ? input.parentElement?.parentElement : input.parentElement;
-                if (row) row.hidden = true;
-
-            }
-            const selector = '.api-ch-fetch-btn,.api-ch-manual-model-btn,.api-ch-copy-chat-btn,.api-ch-sync-all-btn,#yq-api-copy-chat';
-            if (root.matches?.(selector)) root.hidden = true;
-            for (const button of root.querySelectorAll(selector)) button.hidden = true;
-        }
-        refresh();
-        const observer = new window.MutationObserver(records => {
-            for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1) refresh(node);
-        });
-        observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
-        window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
-    }
-    adapt(window.document);
-    try { if (window.parent !== window && window.parent.document) adapt(window.parent.document); } catch (_) {}
+    const stopObserving = observeTavernBackgroundModelFields(window, connection);
+    if (stopObserving) window.addEventListener('pagehide', stopObserving, { once: true });
     // Expose the actual host connection through MVU's public settings contract.
     // Serialization keeps the user's stored connection values, not adapter tokens.
     // MVU only emits its random Gemini header for a Gemini model name. The host

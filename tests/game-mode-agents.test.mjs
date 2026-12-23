@@ -10,6 +10,31 @@ import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.
 import { registerPluginMember } from '../tavern-plugin/lib/domain/background-members.js'
 import { createBackgroundNativeRuntime } from './fixtures/background-native-runtime.mjs'
 
+test('long legacy game saves preserve accepted actor checkpoints across seek and redo', async () => {
+  const gameId = 'long-game'
+  const frames = Array.from({ length: 140_000 }, (_, index) => ({ id: String(index), state: { index }, events: [] }))
+  const checkpoint = (traceSessionId, parent = gameId) => ({ gameId: parent, traceSessionId, traceBoundary: 1 })
+  frames[3].agentCheckpoints = { alice: checkpoint('alice-early'), carried: checkpoint('carried') }
+  frames.at(-2).agentCheckpoints = { alice: checkpoint('alice-current'), carried: checkpoint('foreign', 'other-game') }
+  frames.at(-1).agentCheckpoints = { bob: checkpoint('bob-current') }
+  let doc = { key: 'test:table', version: 1, revision: 1, cursor: frames.length - 1, frames }
+  const modes = createPluginGameModes({ read: async () => doc, write: async (_id, _rev, next) => { doc = next }, allowed: async () => {} })
+  modes.register('test', { name: 'table', version: 1, create: () => ({ state: {} }), advance: ({ state }) => ({ state }), project: ({ state }) => state })
+
+  const initial = await modes.view(gameId)
+  assert.deepEqual(initial.actorTraceIds, ['alice-current', 'bob-current'])
+  assert.equal(initial.length, 140_000)
+  const seek = cursor => modes.execute(gameId, { op: 'seek', revision: doc.revision, cursor })
+  assert.deepEqual((await seek(3)).actorTraceIds, ['alice-early', 'carried'])
+  assert.equal((await seek(0)).actorTraceIds, undefined, 'older nodes need no checkpoint field')
+  const redone = await seek(frames.length - 1)
+  assert.equal(redone.length, frames.length, 'seeking leaves future nodes available')
+  assert.deepEqual(redone.actorTraceIds, initial.actorTraceIds)
+  const trimmed = await modes.execute(gameId, { op: 'advance', revision: doc.revision })
+  assert.equal(trimmed.length, 31)
+  assert.deepEqual(trimmed.actorTraceIds, initial.actorTraceIds, 'window compaction carries the last checkpoint per actor')
+})
+
 test('fixed game actors reuse native children across restart and never read discarded future context', async t => {
   const root = await mkdtemp(join(tmpdir(), 'game-actors-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -64,12 +89,15 @@ test('continuous gameplay actors remember their own last match and restore the s
   })
   const game = 'scene-parent'
   await modes.execute(game, { op: 'create', key: 'test:table' })
+  assert.equal((await modes.view(game)).actorTraceIds, undefined)
   const act = (id, chapter, opening, text, fail) => modes.execute(game, { op: 'advance', revision: doc.revision,
     input: { id, chapter, opening, text, ...(fail ? { fail } : {}) } })
   const history = () => JSON.stringify(native.requests.at(-1).messages)
   await act('alice', 'first', 'Alice seat 2, seer', 'ALICE_FIRST_SECRET')
   const checkpoint = doc.frames[1].agentCheckpoints.alice
   await act('bob', 'first', 'Bob seat 5, wolf', 'BOB_FIRST_SECRET')
+  const bob = doc.frames[2].agentCheckpoints.bob.traceSessionId
+  assert.deepEqual((await modes.view(game)).actorTraceIds, [checkpoint.traceSessionId, bob])
   assert.doesNotMatch(history(), /ALICE_FIRST_SECRET/)
   await native.restart()
   await act('alice', 'second', 'Alice seat 5, villager', 'ALICE_FUTURE_SECRET')
@@ -81,6 +109,8 @@ test('continuous gameplay actors remember their own last match and restore the s
   await act('alice', 'second', 'DO_NOT_REPEAT_OPENING', 'SECOND_MATCH_ANOTHER_TURN')
   assert.doesNotMatch(history(), /UNACCEPTED_SECRET|DO_NOT_REPEAT_OPENING/)
   await modes.execute(game, { op: 'seek', revision: doc.revision, cursor: 1 })
+  assert.deepEqual((await modes.view(game)).actorTraceIds, [checkpoint.traceSessionId])
+  assert.equal((await modes.view('different-parent')).actorTraceIds, undefined)
   await act('alice', 'first', 'DO_NOT_REPEAT_OPENING', 'FIRST_MATCH_NEW_BRANCH')
   assert.match(history(), /ALICE_FIRST_SECRET/)
   assert.doesNotMatch(history(), /ALICE_FUTURE_SECRET|BOB_FIRST_SECRET|DO_NOT_REPEAT_OPENING|Alice seat 5/)

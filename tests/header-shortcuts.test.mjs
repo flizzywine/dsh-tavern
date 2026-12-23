@@ -1,3 +1,4 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from './fixtures/client-vm.mjs'
@@ -6,7 +7,7 @@ import { JSDOM } from 'jsdom'
 
 import { DEFAULT_HEADER_ITEMS } from '../tavern-plugin/lib/domain/tavern-settings.js'
 
-const client = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const client = await readClientSource()
 const css = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
 
 test('客户端顶栏默认值与服务端一致，设置在首次读取前就用默认值', async () => {

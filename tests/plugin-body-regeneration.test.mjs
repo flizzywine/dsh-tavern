@@ -8,6 +8,11 @@ import { appendSessionEvent, sessionEvents } from '../tavern-plugin/lib/domain/s
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 import { applyRegenerationProjection } from '../tavern-plugin/lib/domain/rollback-surface.js'
 import { acquireHostSession, withHostAgent } from '../tavern-plugin/lib/host/sessions.js'
+import { buildBodyRegenerationMaterials } from '../tavern-plugin/lib/domain/body-regeneration-materials.js'
+import { createPluginBodyGeneration } from '../tavern-plugin/lib/domain/plugin-body-generation.js'
+import { createBodyGenerationProviders } from '../tavern-plugin/lib/domain/body-generation-providers.js'
+import { compactChatHistory, trimChatCompactionForTurn } from '../tavern-plugin/lib/domain/chat-compaction.js'
+import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 
 const copy = value => structuredClone(value)
 
@@ -31,6 +36,7 @@ async function fixture(options = {}) {
   }
   const timeline = createStoryTimeline()
   await chats.write(timeline.apply({ chat: { id: 'chat', sessionId: 'session', mode: 'story', messages: [],
+    cardDefinitionSnapshot: { name: '角色' },
     posture: '起点 HP 10', macroState: { local: { inputCount: 0 } }, mvu: { enabled: true, owner: 'official' } }, intent: { kind: 'ensure' } }).chat)
   const start = await chats.read()
   const begun = timeline.apply({ chat: start, intent: { kind: 'body.begin', turn: 2, userText: '继续' } })
@@ -41,7 +47,7 @@ async function fixture(options = {}) {
   begun.chat.foregroundFrames = { [operation.id]: {
     kind: 'foreground', chatId: 'chat', operationId: operation.id, turn: 2,
     branchId: operation.basedOn.branchId, basedOnRevision: operation.basedOn.revision,
-    userInput: { sourceText: '继续', projectedText: '继续' }, source: { regenerationState: preparedState }
+    userInput: { sourceText: '继续', projectedText: '继续' }, contributions: [], source: { regenerationState: preparedState }
   } }
   const completed = timeline.complete({ chat: begun.chat, operationId: operation.id, basedOn: operation.basedOn,
     outcome: { status: 'success' }, apply(chat) {
@@ -85,6 +91,112 @@ async function fixture(options = {}) {
   const run = (generate, extra = {}) => history.regenerateWithProvider({ gameId: 'session', turn: 2,
     textVersion: computeSceneTarget(original, 2).key, generate, onPhase: value => phases.push(value), ...extra })
   return { chats, timeline, session, agent, original, start, history, deps, run, phases, notifications, commits, settlementInputs }
+}
+
+function providerProbe(h, observe) {
+  const providers = createBodyGenerationProviders({ allowed: async () => true })
+  providers.register('test', { name: 'body', generate: async ({ materials }) => {
+    const request = [...(materials.modelHistory ?? materials.history).map(({ role, text }) => ({ role, text })),
+      { role: 'user', text: materials.input.text }]
+    observe(materials, request)
+    return { text: '探针新正文' }
+  } })
+  const history = createRoundHistory({ ...h.deps, readRegenerationMaterials: buildBodyRegenerationMaterials })
+  return createPluginBodyGeneration({ chatForSession: h.chats.forSession, providers,
+    settings: async () => ({ storyGenerationMode: 'plugin-direct', storyGenerationProvider: 'test:body' }),
+    regenerateWithProvider: history.regenerateWithProvider })
+}
+
+for (const scenario of ['before', 'after', 'only-covering']) test(`plugin regeneration only uses volumes before its target, ${scenario}`, async () => {
+  const h = await fixture()
+  const earlier = [{ role: 'user', text: '第一轮原输入' }, { role: 'assistant', turn: 1, messageUid: 'first', text: '第一轮原正文' }]
+  await h.chats.update('chat', async chat => {
+    chat.messages.unshift(...earlier)
+    if (scenario !== 'only-covering') chat.compaction = (await compactChatHistory({ chat: { ...chat, messages: earlier }, retainRounds: 0,
+      streamSummary: async () => '第一卷有效摘要' })).compaction
+    if (scenario !== 'before') chat.compaction = (await compactChatHistory({ chat, retainRounds: 0,
+      streamSummary: async () => '第二卷包含待替换正文' })).compaction
+    return chat
+  })
+  const controller = providerProbe(h, (materials, request) => {
+    assert.equal(materials.reason, 'regenerate')
+    assert.deepEqual(materials.history.map(row => row.text), earlier.map(row => row.text))
+    if (scenario === 'only-covering') {
+      assert.equal(materials.modelHistory, undefined)
+      assert.deepEqual(request.slice(0, -1), earlier.map(({ role, text }) => ({ role, text })))
+    } else {
+      assert.deepEqual(request.map(row => row.role), ['user', 'user'])
+      assert.match(request[0].text, /第一卷有效摘要/)
+      assert.doesNotMatch(JSON.stringify(request), /第一轮原/)
+    }
+    assert.doesNotMatch(JSON.stringify(request), /第二卷包含待替换正文|旧正文/)
+    assert.equal(request.at(-1).text, '继续')
+  })
+  assert.equal((await controller.regenerate('session')).text, '探针新正文')
+  const saved = await h.chats.read()
+  assert.deepEqual(saved.messages.slice(0, 2), earlier)
+  const native = JSON.stringify(projectChatHistoryMessages({ chat: saved }))
+  if (scenario === 'only-covering') {
+    assert.equal(saved.compaction, undefined)
+    assert.match(native, /第一轮原正文.*探针新正文/)
+  } else {
+    assert.equal(saved.compaction.volumes.length, 1)
+    assert.match(native, /第一卷有效摘要.*探针新正文/)
+    assert.doesNotMatch(native, /第一轮原/)
+  }
+  assert.doesNotMatch(native, /第二卷包含待替换正文|旧正文/)
+})
+
+test('failed-input retry sends both current summary volumes once and commits the original input once', async () => {
+  const h = await fixture()
+  const original = await h.chats.update('chat', async chat => {
+    const earlier = [{ role: 'user', text: '第一轮原输入' }, { role: 'assistant', turn: 1, messageUid: 'first', text: '第一轮原正文' }]
+    chat.messages.unshift(...earlier)
+    chat.compaction = (await compactChatHistory({ chat: { ...chat, messages: earlier }, retainRounds: 0,
+      streamSummary: async () => '第一卷有效摘要' })).compaction
+    chat.compaction = (await compactChatHistory({ chat, retainRounds: 0,
+      streamSummary: async () => '第二卷有效摘要' })).compaction
+    return chat
+  })
+  const begun = h.timeline.apply({ chat: original, intent: { kind: 'body.begin', turn: 3, userText: '失败输入' } })
+  const operation = begun.chat.timeline.operations[begun.value.operationId]
+  begun.chat.foregroundFrames[operation.id] = { ...copy(Object.values(begun.chat.foregroundFrames)[0]),
+    operationId: operation.id, turn: 3, userInput: { sourceText: '失败输入', projectedText: '失败输入' } }
+  await h.chats.write(begun.chat)
+  recordFailedInput(h.session)
+  const controller = providerProbe(h, (materials, request) => {
+    assert.equal(materials.reason, 'retry')
+    assert.deepEqual(materials.history.map(row => row.text), original.messages.map(row => row.text))
+    const nativeSummary = projectChatHistoryMessages({ chat: original })[0].content.map(block => block.text).join('\n')
+    assert.deepEqual(request, [{ role: 'user', text: nativeSummary }, { role: 'user', text: '失败输入' }])
+    assert.match(nativeSummary, /第一卷有效摘要/)
+    assert.match(nativeSummary, /第二卷有效摘要/)
+  })
+  assert.equal((await controller.regenerate('session')).text, '探针新正文')
+  const saved = await h.chats.read()
+  assert.deepEqual(saved.messages.slice(0, -2), original.messages)
+  assert.deepEqual(saved.messages.slice(-2).map(row => row.text), ['失败输入', '探针新正文'])
+  assert.deepEqual(saved.compaction, original.compaction)
+
+  const branch = copy(begun.chat)
+  branch.messages = branch.messages.slice(0, 2)
+  branch.compaction = trimChatCompactionForTurn(branch.compaction, 1, branch.messages)
+  branch.timeline.branchId = 'fork'
+  branch.foregroundFrames[operation.id].branchId = 'fork'
+  const forkMaterials = buildBodyRegenerationMaterials({ chat: branch, beforeChat: original, turn: 3,
+    kind: 'failed', targetInput: { raw: '失败输入' } })
+  assert.equal(forkMaterials.modelHistory.length, 1)
+  assert.match(forkMaterials.modelHistory[0].text, /第一卷有效摘要/)
+  assert.doesNotMatch(forkMaterials.modelHistory[0].text, /第二卷有效摘要/)
+  assert.equal(original.compaction.volumes.length, 2)
+})
+
+function recordFailedInput(session) {
+  appendSessionEvent(session, 'turn/start', { turn: 3 })
+  appendSessionEvent(session, 'step/start', { turn: 3, step: 1 })
+  appendSessionEvent(session, 'user/message', { id: 'failed-input', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '失败输入' }] }, { surfaceOp: 'append' })
+  appendSessionEvent(session, 'step/end', { turn: 3, step: 1 })
+  appendSessionEvent(session, 'turn/end', { turn: 3, reason: { kind: 'error' } })
 }
 
 for (const closeFails of [false, true]) test(`plugin regeneration retains the writer through projection, closeFails=${closeFails}`, async t => {
@@ -224,11 +336,7 @@ for (const alreadyAppended of [false, true]) test('failed-input committed recove
   begun.chat.foregroundFrames[operation.id] = { ...copy(Object.values(begun.chat.foregroundFrames)[0]),
     operationId: operation.id, turn: 3, userInput: { sourceText: '失败输入', projectedText: '失败输入' } }
   await h.chats.write(begun.chat)
-  appendSessionEvent(h.session, 'turn/start', { turn: 3 })
-  appendSessionEvent(h.session, 'step/start', { turn: 3, step: 1 })
-  appendSessionEvent(h.session, 'user/message', { id: 'failed-input', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '失败输入' }] }, { surfaceOp: 'append' })
-  appendSessionEvent(h.session, 'step/end', { turn: 3, step: 1 })
-  appendSessionEvent(h.session, 'turn/end', { turn: 3, reason: { kind: 'error' } })
+  recordFailedInput(h.session)
   await assert.rejects(h.history.regenerateWithProvider({ gameId: 'session', generate: async () => ({ text: '恢复的新正文' }) }), /进程中断/)
   const pending = await h.chats.read()
   assert.equal(pending.regenRecovery.phase, 'committed')
@@ -245,6 +353,20 @@ for (const alreadyAppended of [false, true]) test('failed-input committed recove
   const visible = JSON.stringify(reopened.deriveMessages())
   assert.equal((visible.match(/恢复的新正文/g) || []).length, 1)
   assert.equal((visible.match(/失败输入/g) || []).length, 1)
+})
+
+test('插件连续重生成时只保留本次启用的正则和投影标记', async () => {
+  const h = await fixture({ prepareRegenerationReply: ({ text, ...options }) => projectPluginBody(text, options) })
+  await h.run(async () => ({ text: '甲', regexScripts: [] }), { hostRegex: true })
+  const first = (await h.chats.read()).messages.at(-1)
+  assert.equal(first.bodyHostRegexApplied, true)
+  assert.equal(first.bodyPluginProjection, true)
+
+  await h.history.regenerateWithProvider({ gameId: 'session', generate: async () => ({ text: '乙' }) })
+  const next = (await h.chats.read()).messages.at(-1)
+  assert.equal(next.bodyRegenerationProcessed, true)
+  assert.equal(next.bodyHostRegexApplied, undefined)
+  assert.equal(next.bodyPluginProjection, undefined)
 })
 
 test('crash recovery retains plugin rules with the paid candidate', async () => {

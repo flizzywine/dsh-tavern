@@ -730,6 +730,10 @@ function getSharedAtlasCanvas() { return sharedAtlasCanvas || (sharedAtlasCanvas
 
 const MAX_RIBBON_VERTS = 4096
 const MAX_PARTICLE_VERTS = 6144
+// A shared renderer can keep one extra exact-size set of attachments. Budget
+// color storage and four bytes per depth pixel, excluding driver overhead.
+const FBO_SPARE_BUDGET = 6 * 1024 * 1024
+const FBO_SPARE_IDLE_MS = 2000
 
 class WebGLDiceRenderer {
   constructor(canvas) {
@@ -737,19 +741,57 @@ class WebGLDiceRenderer {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false })
     if (!gl) throw new Error('WebGL2 unavailable')
     this.gl = gl
-    this.hasFloatFBO = Boolean(gl.getExtension('EXT_color_buffer_float'))
-    gl.getExtension('OES_texture_float_linear')
     this.width = 1; this.height = 1; this.fbos = null
-
-    this._initPrograms()
-    this._initAtlasTexture()
-    this._initMeshVAOs()
-    this._initDynamicBuffers()
+    this.spareFBOs = null
+    this.spareTimer = null
+    this.spareExpires = 0
+    this.suspended = false
+    this.restoreListeners = new Set()
 
     this._proj = new Float32Array(16); this._view = new Float32Array(16)
     this._viewProj = new Float32Array(16); this._invViewProj = new Float32Array(16)
     this._rot3 = new Float32Array(9); this._diceSpheres = new Float32Array(24 * 4)
     this._impacts = new Float32Array(8 * 4); this._faceTiles = new Int32Array(20)
+    this._initGL()
+    this.onContextLost = event => {
+      event.preventDefault()
+      this.suspended = true
+      this._releaseFBOs()
+    }
+    this.onContextRestored = () => {
+      this._initGL()
+      this.suspended = false
+      for (const render of this.restoreListeners) render()
+    }
+    canvas.addEventListener('webglcontextlost', this.onContextLost)
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored)
+  }
+
+  get available() { return !this.suspended && !this.gl.isContextLost() }
+
+  _initGL() {
+    const gl = this.gl
+    this.hasFloatFBO = Boolean(gl.getExtension('EXT_color_buffer_float'))
+    gl.getExtension('OES_texture_float_linear')
+    this._initPrograms()
+    this._initAtlasTexture()
+    this._initMeshVAOs()
+    this._initDynamicBuffers()
+  }
+
+  dispose() {
+    this.suspended = true
+    this.restoreListeners.clear()
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost)
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored)
+    this._releaseFBOs()
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext()
+  }
+
+  removeStage(renderOnRestore) {
+    if (!this.restoreListeners.delete(renderOnRestore)) return
+    if (!this.restoreListeners.size) this._releaseFBOs()
+    else if (this.restoreListeners.size === 1) this._clearSpareFBOs()
   }
 
   _initPrograms() {
@@ -833,7 +875,7 @@ class WebGLDiceRenderer {
     const tryCreate = useFloat => {
       const tex = gl.createTexture()
       gl.bindTexture(gl.TEXTURE_2D, tex)
-      if (useFloat && !nearestFilter) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null)
+      if (useFloat) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null)
       else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
       this._setTexFilter(filter, filter)
 
@@ -850,7 +892,8 @@ class WebGLDiceRenderer {
       const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       if (!ok) { gl.deleteFramebuffer(fbo); gl.deleteTexture(tex); if (depthRb) gl.deleteRenderbuffer(depthRb); return null }
-      return { fbo, tex, depthRb, w, h }
+      const bytes = w * h * ((useFloat ? 8 : 4) + (withDepth ? 4 : 0))
+      return { fbo, tex, depthRb, w, h, bytes }
     }
     if (this.hasFloatFBO && !nearestFilter) {
       const res = tryCreate(true)
@@ -860,22 +903,39 @@ class WebGLDiceRenderer {
     return tryCreate(false)
   }
 
-  _destroyFBOs() {
-    if (!this.fbos) return
+  _deleteFBOs(fbos) {
     const gl = this.gl
-    for (const item of [this.fbos.scene, this.fbos.pixelScene, ...this.fbos.bloomMips]) {
+    if (!fbos || gl.isContextLost()) return
+    for (const item of [fbos.scene, fbos.pixelScene, ...fbos.bloomMips]) {
       if (!item) continue
       gl.deleteFramebuffer(item.fbo); gl.deleteTexture(item.tex)
       if (item.depthRb) gl.deleteRenderbuffer(item.depthRb)
     }
+  }
+
+  _clearSpareFBOs() {
+    clearTimeout(this.spareTimer)
+    this.spareTimer = null
+    this._deleteFBOs(this.spareFBOs)
+    this.spareFBOs = null
+  }
+
+  _releaseFBOs() {
+    this._clearSpareFBOs()
+    this._deleteFBOs(this.fbos)
     this.fbos = null
   }
 
-  resize(pixelW, pixelH) {
-    const w = Math.max(64, pixelW | 0), h = Math.max(48, pixelH | 0)
-    if (this.width === w && this.height === h && this.fbos) return
-    this.width = w; this.height = h; this.canvas.width = w; this.canvas.height = h
-    this._destroyFBOs()
+  _scheduleSpareExpiry() {
+    if (this.spareTimer !== null) return
+    this.spareTimer = setTimeout(() => {
+      this.spareTimer = null
+      if (performance.now() >= this.spareExpires) this._clearSpareFBOs()
+      else this._scheduleSpareExpiry()
+    }, Math.max(1, this.spareExpires - performance.now()))
+  }
+
+  _createFBOs(w, h) {
     const scene = this._createColorTarget(w, h, true, false)
     const pixScale = Math.max(2, Math.round(h / (h < 220 ? 84 : 172)))
     const pixelScene = this._createColorTarget(Math.max(64, Math.round(w / pixScale)), Math.max(44, Math.round(h / pixScale)), true, true)
@@ -885,7 +945,42 @@ class WebGLDiceRenderer {
       bloomMips.push(this._createColorTarget(bw, bh, false, false))
       bw = Math.max(8, bw >> 1); bh = Math.max(8, bh >> 1)
     }
-    this.fbos = { scene, pixelScene, bloomMips }
+    const targets = [scene, pixelScene, ...bloomMips]
+    const bytes = targets.reduce((total, target) => total + (target?.bytes ?? 0), 0)
+    return { w, h, scene, pixelScene, bloomMips, bytes, complete: targets.every(Boolean) }
+  }
+
+  resize(pixelW, pixelH) {
+    if (!this.available) return
+    const w = Math.max(64, pixelW | 0), h = Math.max(48, pixelH | 0)
+    if (this.width === w && this.height === h && this.fbos) return
+    this.width = w; this.height = h; this.canvas.width = w; this.canvas.height = h
+
+    const previous = this.fbos, spare = this.spareFBOs
+    const reused = spare?.w === w && spare.h === h ? spare : null
+    if (!reused) this._deleteFBOs(spare)
+    this.spareFBOs = null
+    if (this.restoreListeners.size > 1 && previous?.complete && previous.bytes <= FBO_SPARE_BUDGET) {
+      this.spareFBOs = previous
+      this.spareExpires = performance.now() + FBO_SPARE_IDLE_MS
+      this._scheduleSpareExpiry()
+    } else {
+      this._deleteFBOs(previous)
+      this._clearSpareFBOs()
+    }
+    if (reused) {
+      this.fbos = reused
+      return
+    }
+
+    const hadFloatFBO = this.hasFloatFBO
+    this.fbos = this._createFBOs(w, h)
+    if (this.spareFBOs && (!this.fbos.complete || this.hasFloatFBO !== hadFloatFBO)) {
+      // Try again with a single set before accepting missing or lower-format targets.
+      this._releaseFBOs()
+      this.hasFloatFBO = hadFloatFBO
+      this.fbos = this._createFBOs(w, h)
+    }
   }
 
   projectToUV(wx, wy, wz, out) {
@@ -918,7 +1013,7 @@ class WebGLDiceRenderer {
 
   render(frame) {
     const gl = this.gl
-    if (!this.fbos || !this.fbos.scene) return
+    if (!this.available || !this.fbos?.scene) return
     const {
       time, themeId, tierCode, climax, charge, camEye, camTarget, camFovRad, camRollRad = 0,
       dice, impacts, slashes, particles, shockwave, chroma, bulletTime,
@@ -3151,7 +3246,9 @@ class CinematicDiceStage {
     if (webglProbeResult !== null) return webglProbeResult
     try {
       if (typeof window === "undefined" || typeof document === "undefined" || typeof WebGL2RenderingContext === "undefined") return (webglProbeResult = false)
-      return (webglProbeResult = Boolean(document.createElement("canvas").getContext("webgl2")))
+      const gl = document.createElement("canvas").getContext("webgl2")
+      gl?.getExtension('WEBGL_lose_context')?.loseContext()
+      return (webglProbeResult = Boolean(gl))
     } catch { return (webglProbeResult = false) }
   }
 
@@ -3159,11 +3256,11 @@ class CinematicDiceStage {
   function getAudio() { return sharedAudio || (sharedAudio = new ProceduralDiceAudio()) }
 
   const sharedRenderers = { panel: null, banner: null, theater: null }
-  function getSharedRenderer(kind, w, h) {
-    const key = kind === "theater" ? "theater" : (kind === "banner" ? "banner" : "panel")
-    if (!sharedRenderers[key]) sharedRenderers[key] = new WebGLDiceRenderer(document.createElement("canvas"))
-    sharedRenderers[key].resize(w, h)
-    return sharedRenderers[key]
+  function disposeSharedRenderers() {
+    for (const key of Object.keys(sharedRenderers)) {
+      sharedRenderers[key]?.dispose()
+      sharedRenderers[key] = null
+    }
   }
 
   function resolveThemeMode(roll, hidden) {
@@ -3249,11 +3346,18 @@ class CinematicDiceStage {
   class SharedBlitDiceStage extends CinematicDiceStage {
     constructor(displayCanvas, options = {}) {
       const bucket = options.theater ? "theater" : (options.banner ? "banner" : "panel")
-      const sharedR = getSharedRenderer(bucket, options.theater ? 1080 : (options.banner ? 360 : 680), options.theater ? 340 : (options.banner ? 148 : 272))
+      const sharedR = sharedRenderers[bucket] ??= new WebGLDiceRenderer(document.createElement("canvas"))
       super(sharedR.canvas, null, { ...options, interactive: false, _preRenderer: sharedR })
       this.displayCanvas = displayCanvas; this.displayCtx = displayCanvas.getContext("2d")
       this.bucket = bucket; this.pendingChargePower = 0
       this.resize()
+      this.renderOnRestore = () => this.renderSingleFrame()
+      sharedR.restoreListeners.add(this.renderOnRestore)
+    }
+
+    stop() {
+      super.stop()
+      this.renderer.removeStage(this.renderOnRestore)
     }
 
     resize() {
@@ -3274,8 +3378,9 @@ class CinematicDiceStage {
     _renderAll() {
       if (!this.displayCanvas || !this.displayCtx) return
       const pw = this.displayCanvas.width || 360, ph = this.displayCanvas.height || 152
-      const sharedR = getSharedRenderer(this.bucket, pw, ph)
-      this.renderer = sharedR
+      const sharedR = this.renderer
+      if (!sharedR.available) return
+      sharedR.resize(pw, ph)
       const hiddenMask = this.mode === "hidden" && !this.revealed
       sharedR.render(this._buildRenderFrame(hiddenMask, true))
       this.displayCtx.save(); this.displayCtx.setTransform(1, 0, 0, 1, 0, 0)
@@ -3286,7 +3391,7 @@ class CinematicDiceStage {
     }
   }
 
-  return { canUseWebGL2, getAudio, resolveTheme, resolveThemeMode, rollToStageSpec, CinematicDiceStage, SharedBlitDiceStage, NEXTGEN_THEMES }
+  return { canUseWebGL2, disposeSharedRenderers, getAudio, resolveTheme, resolveThemeMode, rollToStageSpec, CinematicDiceStage, SharedBlitDiceStage, NEXTGEN_THEMES }
 })()
 
 /* ---------- React & 原生 DOM 共用：3D 舞台组件 + 手动按钮长按蓄力控制器 ---------- */

@@ -15,16 +15,16 @@ const VOICE_LANGUAGES=[['ja',(globalThis.__dshTavernT?.("common.cb145f80") ?? "�
 // ---------- Pure helpers (tests/card-stage-switch-ui.test.mjs) ----------
 // 基础设置's switches are four-state like a mod's (全局开启 / 全局关闭 / 本卡开启 / 本卡关闭, ModSwitchTag): the global layer
 // is the engine's stageToggles, the card layer this card's stage.switches ('on' / 'off'; a missing key follows the global
-// switch). 对话气泡 / 舞台模式 are two rows whose card layer is the card's own declaration (stage.enabled, or the
-// dialogue / stage pair for bubbles only; read through cardStageMode). Each resolves with the mods' own rule (modSwitchOn;
+// switch). 对话气泡 / 舞台模式 are two independent rows whose card layer is the card's own declaration (stage.enabled
+// for both, or the dialogue / stage pair; read through cardStageMode). Each resolves with the mods' own rule (modSwitchOn;
 // the host: card-stage-settings.js effectiveCardStage).
 // BGM / 音效 / 环境音 / 物品 / 演出组合 have no switch: they follow 舞台模式 (the host: effectiveCardStage, STAGE_FOLLOWERS).
 const STAGE_SWITCH_DEFAULTS={dialogue:false,voice:true,stage:false};
 const STAGE_DECLARED=['dialogue','stage'];
 // The card layer of 对话气泡 / 舞台模式 (the host: cardStageChoice); a card that declares nothing follows the global switch.
 function stageDeclared(stored,key) {
-  if(stored?.enabled===undefined&&stored?.dialogue===undefined&&stored?.stage===undefined)return undefined;
-  return cardStageMode(stored)[key]?'on':'off';
+  const value=cardStageMode(stored)[key];
+  return value===null?undefined:value?'on':'off';
 }
 function stageSwitchLayers(ext,engine) {
   const stored=ext?.stage||{},card={...(stored.switches||{})};
@@ -36,16 +36,14 @@ function stagePrefs(ext,engine) {
   return {widgets:false,...(ext?.stage||{}),...Object.fromEntries(Object.keys(global).map(key=>[key,modSwitchOn(global[key],card[key])]))};
 }
 // What actually runs: every switch needs its upstream switches in effect.
-function stageActive(prefs) { const dialogue=prefs.dialogue!==false; return {dialogue,voice:dialogue&&!!prefs.voice,stage:dialogue&&!!prefs.stage}; }
-// The declaration is one choice for both rows: 本卡开启 / 本卡关闭 on either row writes stage.enabled (舞台模式 本卡开启 also
-// needs 对话气泡), a 全局 choice on either clears it. Only 对话气泡 on with 舞台模式 off writes the dialogue / stage pair
-// (bubbles without the stage).
+function stageActive(prefs) { const dialogue=prefs.dialogue!==false; return {dialogue,voice:dialogue&&!!prefs.voice,stage:!!prefs.stage}; }
+// Each row changes only its own card layer: 本卡开启 / 本卡关闭 sets it, a 全局 choice clears it. Both declared the same is the
+// one author-facing stage.enabled; otherwise the dialogue / stage pair keeps each declared row.
 function stageDeclarePatch(stored,changes) {
-  const clear={enabled:undefined,dialogue:undefined,stage:undefined};
-  if(Object.values(changes).includes(undefined))return clear;
-  let dialogue=changes.stage==='on'?'on':changes.dialogue??stageDeclared(stored,'dialogue'),stage=changes.stage??stageDeclared(stored,'stage');
-  dialogue??=stage;stage??=dialogue;
-  return dialogue==='on'&&stage==='off'?{...clear,dialogue:true,stage:false}:{...clear,enabled:dialogue==='on'};
+  const clear={enabled:undefined,dialogue:undefined,stage:undefined},next={};
+  for(const key of STAGE_DECLARED)next[key]=Object.hasOwn(changes,key)?changes[key]:stageDeclared(stored,key);
+  if(next.dialogue!==undefined&&next.dialogue===next.stage)return {...clear,enabled:next.dialogue==='on'};
+  return {...clear,...Object.fromEntries(STAGE_DECLARED.map(key=>[key,next[key]===undefined?undefined:next[key]==='on']))};
 }
 // A card-layer change, `undefined` clearing the key (the switch follows the global one again). 对话气泡 / 舞台模式 write the
 // card's declaration (stageDeclarePatch), never stage.switches.
@@ -272,8 +270,8 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
   const enable=key=>writer.write(current=>stageSwitchPatch(current,stageEnable(key,active,prefs)));
   const status=writer.status;
   const saveState=h('span',{className:'ap-save-state',role:'status','data-state':typeof status==='object'?'error':status},status==='saving'?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):status==='saved'?(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"):'');
-  const wizardButton=stageSetupReady(binding)&&h('button',{type:'button',className:'ap-manage ap-wizard-open',ref:wizardReturn,onClick:()=>setWizard(true)},(globalThis.__dshTavernT?.("assetPackSetupUi.b2a70890") ?? "设置向导"));
-  const ctx={binding,path,sessionId,cardName,setupComplete,cardId:state.value.card.cardId,onEngine,takeEngineFocus,onJudge,onCommands,headTools:h('span',{className:'ap-stage-head-tools'},saveState,wizardButton),writer,ext,prefs,active,packs,engine,ttsState,nav,enable,setConfirm,openLayer:render=>setLayer(()=>render),
+  const wizardButton=!cardMissing&&stageSetupReady(binding)&&h('button',{type:'button',className:'ap-manage ap-wizard-open',ref:wizardReturn,onClick:()=>setWizard(true)},(globalThis.__dshTavernT?.("assetPackSetupUi.b2a70890") ?? "设置向导"));
+  const ctx={binding,path,sessionId,cardName,setupComplete,cardId:writer.card?.cardId,cardMissing,onEngine,takeEngineFocus,onJudge,onCommands,headTools:h('span',{className:'ap-stage-head-tools'},saveState,wizardButton),writer,ext,prefs,active,packs,engine,ttsState,nav,enable,setConfirm,openLayer:render=>setLayer(()=>render),
     // tab (optional): 'gen' opens the figure on 生图, 'voice' on its 声音 page (设置向导 › 配角色).
     openPack:(packId,kind,figureId,tab)=>setPackModal({packId,kind,figureId,tab,at:Date.now()}),
     openNewFigure:stageSetupReady(binding)?()=>{newFigureReturn.current=typeof document==='undefined'?null:document.activeElement;setNewFigure(true);}:undefined,
@@ -454,28 +452,34 @@ function StageVoiceProblems({ctx}) {
 }
 const stageNeedText=(key,active)=>(globalThis.__dshTavernT?.("backgroundWait.d6e5de19") ?? "需要")+stageMissing(key,active).filter(k=>k!==key).map(k=>STAGE_NAMES[k]).join((globalThis.__dshTavernT?.("stageAssetPackCardUi.9a3eb340") ?? "和"));
 
-// 「基础设置」 — the card's switches in one list, the sounds (used far more often than
-// 导演指令) right under 舞台模式. A sound on: this card plays that kind and the director may use it (stage.<key>
-// follows the default); off: neither (stage.<key> = false; cardEngineSettings / the audio projection). The engine
-// dimension of 环境音 is `soundscape`; a kind switched off for every card is the only warning.
-const STAGE_BASIC_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.02e656b0") ?? "每个开关和模组一样有四种状态：全局开启 / 关闭对没有单独设置的卡生效，并清除这张卡的设置；本卡开启 / 关闭只在这张卡生效，本卡关闭优先。“对话气泡”和“舞台模式”共用这张卡的一项设置，舞台模式需要对话气泡；带舞台的人物卡导入时已是本卡开启。某张卡没有对应素材时，导演不会收到相关说明。");
-const AUDIO_ROWS=[['music','BGM','music','music'],['sfx',(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"),'sfx','sfx'],['ambience',(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"),'ambience','soundscape']];
+// 「基础设置」 — the card's switches in one list. The stage's own kinds (BGM … 物品) follow 舞台模式 and have no row:
+// they are seen and set in 舞台素材 (owner 11-23).
+const STAGE_BASIC_HELP='每个开关和模组一样有四种状态：全局开启 / 关闭对没有单独设置的卡生效，并清除这张卡的设置；本卡开启 / 关闭只在这张卡生效，本卡关闭优先。“对话气泡”和“舞台模式”各自开关；多数舞台卡靠对话气泡分人显示台词，带舞台的人物卡导入时两者都已是本卡开启。BGM、音效、环境音、物品和演出组合跟随舞台模式，在舞台素材里查看和设置。某类素材一个都没有、自动素材也不会生成时，导演不会收到相关说明。';
 // One 基础设置 switch as the mods' text switch (ModSwitchTag, the one implementation). 本卡 writes this card's layer; a 全局
 // choice clears it (when set), then writes the global layer (when it differs) - like a mod's two plans. `global` is the
 // global layer's boolean, `card` the card's 'on' / 'off' (undefined: not set).
-function StageSwitchTag({name,global,card,disabled,busy,writeCard,writeGlobal}) {
+// `confirmOff` (optional): asked with the change before it is written, when the change turns the switch off.
+function StageSwitchTag({name,global,card,disabled,busy,writeCard,writeGlobal,confirmOff}) {
   const change=(scope,value)=>{
-    if(scope==='card')return writeCard(value);
-    if(card!==undefined)writeCard(undefined);
-    if(global!==value)writeGlobal(value);
+    const apply=()=>{
+      if(scope==='card')return writeCard(value);
+      return Promise.all([card!==undefined&&writeCard(undefined),global!==value&&writeGlobal(value)]);
+    };
+    const after=scope==='card'?modSwitchOn(global,value):value===true;
+    if(confirmOff&&modSwitchOn(global,card)&&!after)return confirmOff(apply);
+    return apply();
   };
   return h(ModSwitchTag,{name,switches:{global,card:card??null,effective:modSwitchOn(global,card)},cardScoped:!!writeCard,busy,disabled,onChange:change});
 }
 // A stageToggles switch (对话气泡 / 配音 / 舞台模式): global = engine stageToggles.<key>, card = the declaration (对话气泡 /
 // 舞台模式) or stage.switches.<key>.
+// Turning 对话气泡 off while 舞台模式 is on asks first: most stage cards show who speaks, their faces and voices through bubbles.
+const BUBBLE_OFF_CONFIRM={title:'关闭对话气泡',confirmLabel:'仍然关闭',
+  body:'绝大多数舞台卡靠对话气泡分人显示台词、头像和配音，关掉后这些卡在舞台上可能只剩旁白。只有这张卡的玩法本身不用对话气泡时才建议关闭。确定关闭吗？'};
 function stageSwitchTag(ctx,key,name,disabled) {
   const {global,card}=stageSwitchLayers(ctx.ext,ctx.engine);
-  return h(StageSwitchTag,{name,global:global[key]===true,card:card[key],disabled:disabled||!ctx.engine,
+  const confirmOff=key==='dialogue'&&ctx.active.stage&&ctx.setConfirm?apply=>ctx.setConfirm({...BUBBLE_OFF_CONFIRM,onConfirm:apply}):undefined;
+  return h(StageSwitchTag,{name,global:global[key]===true,card:card[key],disabled:disabled||!ctx.engine,confirmOff,
     writeCard:!ctx.cardMissing?value=>ctx.writer.write(ext=>stageSwitchPatch(ext,{[key]:value})):undefined,writeGlobal:value=>ctx.writer.global({[key]:value})});
 }
 function StageSwitches({ctx}) {

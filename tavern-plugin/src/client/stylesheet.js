@@ -1,7 +1,13 @@
+const DSH_UI_LAYER_PREAMBLE = '@layer dsh.host, dsh.tokens, dsh.base, dsh.primitives, dsh.shell, dsh.features, dsh.plugins, dsh.skin, dsh.responsive;\n';
+
+function appendEngineStylesheet(doc, style) {
+    const tailAnchor = doc.head.querySelector(DSH_HOST_TAIL_STYLESHEET_SELECTOR);
+    if (tailAnchor) doc.head.insertBefore(style, tailAnchor);
+    else doc.head.appendChild(style);
+}
+
 function installTavernStylesheet(doc, css, features) {
-    // DSH 0.2.1 DesktopUpdateIndicator / DesktopUpdateBadge. Tavern owns its
-    // update workflow; never offer the host's independent upgrade in its shell.
-    css += '\nbody.dsh-tavern-shell-active .VUhOWa_indicator, body.dsh-tavern-shell-active .VUhOWa_badge { display: none !important; }';
+    css = DSH_UI_LAYER_PREAMBLE + css + '\n' + DSH_HOST_UPDATE_INDICATOR_CSS;
     const id = 'dsh-tavern-plugin/tavern.css';
     const selector = '[data-plugin-css="' + id + '"]';
     const active = doc.__dshTavernStylesheet;
@@ -12,13 +18,17 @@ function installTavernStylesheet(doc, css, features) {
         style.dataset.plugin = 'dsh-tavern-plugin';
         style.dataset.pluginCss = id;
         style.textContent = css;
-        doc.head.appendChild(style);
+        appendEngineStylesheet(doc, style);
     } else if (style.textContent !== css) style.textContent = css;
     const parts = Array.isArray(features) ? features : [features];
     for (let i = 0; i < parts.length; i++) {
         const key = i ? 'dsh-tavern-plugin/features-after-stage.css' : 'dsh-tavern-plugin/features.css';
         let featureStyle = doc.querySelector('[data-plugin-css="' + key + '"]');
-        if (!featureStyle) { featureStyle = doc.createElement('style'); featureStyle.dataset.pluginCss = key; doc.head.appendChild(featureStyle); }
+        if (!featureStyle) {
+            featureStyle = doc.createElement('style');
+            featureStyle.dataset.pluginCss = key;
+            appendEngineStylesheet(doc, featureStyle);
+        }
         // Rewriting identical text re-parses the whole feature sheet and lays the page out again;
         // a reinstalled stylesheet with unchanged features must stay a no-op.
         if (featureStyle.textContent !== parts[i]) featureStyle.textContent = parts[i];

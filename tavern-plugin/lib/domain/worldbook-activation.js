@@ -274,10 +274,11 @@ export function activateWorldBook(input) {
       list.push(req)
     }
   }
-  // 固定注入通道关闭触发词、冷却与语义筛选；其中 tail 仍计入 Token 预算，prefix 进稳定前缀不占每轮预算。
-  const channelOf = entry => worldBookChannel(entry)
-  const alwaysOn = entry => entry.constant === true || channelOf(entry) !== 'auto'
-  const chargesBudget = entry => channelOf(entry) === 'tail' || (entry.constant !== true && channelOf(entry) === 'auto')
+  // 仅常驻条目读取注入位置（prefix 进头部不占每轮预算，tail 仍计入 Token 预算）；
+  // 非常驻条目忽略旧的 tavern_channel，统一按触发词/相关性命中后注入尾部。
+  const channelOf = entry => entry.constant === true ? worldBookChannel(entry) : 'tail'
+  const alwaysOn = entry => entry.constant === true
+  const chargesBudget = entry => channelOf(entry) === 'tail'
   const reject = (entry, reason, extra = {}) => diagnostics.set(entry.ref, { ...diagnostics.get(entry.ref), ref: entry.ref, title: str(entry.title || entry.comment), constant: entry.constant === true,
     order: entry.order ?? 100, displayIndex: entry.displayIndex, placement: placementKey(entry), priorityRank: entryRank.get(entry) || 0,
     scanDepth: integer(entry.scanDepth, settings.scanDepth), caseSensitive: entry.caseSensitive, matchWholeWords: entry.matchWholeWords, reason, ...extra })

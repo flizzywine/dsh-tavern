@@ -1,4 +1,4 @@
-import { normalizeResourcePath } from '../domain/file-resources.js'
+import { normalizeResourcePath, resourceKind } from '../domain/file-resources.js'
 import { currentVariableSnapshot } from '../domain/read-variables.js'
 import { scriptChapters } from '../domain/script-chapters.js'
 import { canonicalTavernSkillName } from '../domain/tavern-skills.js'
@@ -293,7 +293,7 @@ export function createResourceHandlers(deps) {
       return { worldBook: await worldBooks.export(args && args.source) }
     },
     async deleteWorldBook(args) {
-      return await worldBooks.remove(args && (args.source || args.path))
+      return await worldBooks.remove(args && (args.source || args.path), args?.expectedRevision)
     },
     async listPresets(args) {
       return await presetLibrary.catalog()
@@ -319,6 +319,14 @@ export function createResourceHandlers(deps) {
     async getPreset(args) {
       return { preset: await presetLibrary.detail(args && args.path) }
     },
+    async createPresetEntry(args) {
+      return { preset: await presetLibrary.createEntry(args?.path, {
+        name: args?.name,
+        role: args?.role,
+        content: args?.content,
+        revision: args?.revision
+      }) }
+    },
     async exportPreset(args) {
       return await presetLibrary.export(args && args.path)
     },
@@ -337,7 +345,11 @@ export function createResourceHandlers(deps) {
       return { preview }
     },
     async renameResource(args) {
-      return { resource: await renameResource(args && args.path, args && args.name) }
+      const path = normalizeResourcePath(args?.path)
+      const resource = resourceKind(path) === 'worldbook'
+        ? await worldBooks.rename({ kind: 'standalone', path }, args?.name, args?.expectedRevision)
+        : await renameResource(path, args?.name)
+      return { resource }
     },
     async deleteResource(args) {
       return await deleteResource(args && args.path)

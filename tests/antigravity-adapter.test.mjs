@@ -6,12 +6,18 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { Context } from '@deepseek-ai/cordis'
 import {
+  AGY_IDLE_REBASE_MS,
   createAntigravityAdapterState,
   detectAgyForwardSystemPrompt,
+  getAntigravityCacheMeta,
   inspectAntigravityConfig,
   projectAntigravityRequest,
   syncAntigravityOverrides,
 } from '../tavern-plugin/lib/domain/antigravity-request-adapter.js'
+import { projectChatBackedPlayMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { projectPureWritingRequest, pureWritingContext, pureWritingSystemSections } from '../tavern-plugin/lib/domain/pure-writing-request.js'
+import { projectRuntimePresetRequest } from '../tavern-plugin/lib/domain/runtime-preset-lifecycle.js'
+import systemPromptSections from '../tavern-plugin/lib/domain/system-prompt-sections.cjs'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createModelCalls } from '../tavern-plugin/lib/domain/model-calls.js'
 import { registerModelStreamHooks } from '../tavern-plugin/lib/hooks/model-stream.js'
@@ -164,6 +170,34 @@ test('never rewrites options.sessionId: a regenerated turn travels as agySession
   assert.equal(t4Edited.sessionId, 'story-1')
   assert.match(t4Edited.agySessionLineage, /^g2-\d+$/)
   assert.ok(lineageSeq(t4Edited.agySessionLineage) > lineageSeq(t2Regen.agySessionLineage))
+})
+
+test('model switches mint a new lineage instead of reusing the previous model conversation', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const send = (model, messages) => projectAntigravityRequest({
+    provider: 'antigravity',
+    model,
+    sessionId: 'story-model-switch',
+    system: 'persona',
+    messages,
+  }, state)
+
+  const first = send('gemini-4-carbon', [msg('assistant', 'opening'), msg('user', 'u1')])
+  assert.equal(first.agySessionLineage, undefined)
+
+  const switched = send('claude-opus-5-5', [
+    msg('assistant', 'opening'), msg('user', 'u1'), msg('assistant', 'a1'), msg('user', 'u2'),
+  ])
+  assert.match(switched.agySessionLineage, /^g1-\d+$/)
+  assert.equal(getAntigravityCacheMeta(switched).rebaseReason, 'model-changed')
+  assert.equal(getAntigravityCacheMeta(switched).reusedSession, false)
+
+  const continued = send('claude-opus-5-5', [
+    msg('assistant', 'opening'), msg('user', 'u1'), msg('assistant', 'a1'),
+    msg('user', 'u2'), msg('assistant', 'a2'), msg('user', 'u3'),
+  ])
+  assert.equal(continued.agySessionLineage, switched.agySessionLineage)
+  assert.equal(getAntigravityCacheMeta(continued).reusedSession, true)
 })
 
 test('an LRU-evicted lineage never falls back to a colliding session key', () => {
@@ -1003,4 +1037,417 @@ test('Android launcher syncs dsh-agy-link profile bundle on start and supports d
   assert.match(iconsPy, /values-night\/colors\.xml/)
   assert.match(iconsPy, /values-night\/styles\.xml/)
   assert.match(iconsPy, /#181715/)
+})
+
+test('折叠尾部预设 role:assistant 防止误锚 lastAssistantIdx 与每轮重建 lineage（纯净写作多轮链路）', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const fixed = [{ name: 'tavern:character-card', text: '人物卡固定设定。' }]
+  const back = [
+    { id: 'prefill-1', name: '破限引导', role: 'assistant', content: '好的，我将严格遵循创作规范输出正文。' },
+    { id: 'tail-rule', name: '字数约束', role: 'user', content: '本轮输出不少于800字。' },
+  ]
+  const runTurn = (history, userText, turn) => {
+    const frame = {
+      frameId: `f-${turn}`,
+      turn,
+      source: { worldBook: {}, card: {} },
+      contributions: [{ text: '中段系统提醒。', source: { stage: 'runtime-preset', phase: 'middle', role: 'system', entryId: 'mid-1' } }],
+    }
+    const sections = pureWritingSystemSections(fixed, frame, back)
+    const player = { id: `u-${turn}`, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: userText }] }
+    const context = pureWritingContext(sections.map(s => s.text).join('\n\n'), [...history, player], sections)
+    const pureReq = projectPureWritingRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-pure-asst',
+    }, { context, frame })
+    return projectAntigravityRequest(pureReq, state, { isTavernGame: true, now: 1_000_000 + turn * 30_000 })
+  }
+
+  const opening = { id: 'a0', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '开场白。' }] }
+  const r1 = runTurn([opening], '推开门', 1)
+  assert.equal(r1.agySessionLineage, undefined)
+  assert.equal(r1.messages.at(-1).role, 'user', '尾部预设 assistant 必须折叠进 user 消息，不得留假 assistant')
+  assert.match(r1.messages.at(-1).content[0].text, /\[预设引导\]\n好的，我将严格遵循创作规范输出正文。/)
+  assert.doesNotMatch(r1.messages.at(-1).content[0].text, /\[续写请求\]/, '不误判为续写模式')
+  assert.equal(getAntigravityCacheMeta(r1).foldedPresetAssistants, 1)
+  assert.equal(getAntigravityCacheMeta(r1).reusedSession, false)
+
+  const u1 = { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '推开门' }] }
+  const a1 = { id: 'a1', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '门后是一条长廊。' }] }
+  const r2 = runTurn([opening, u1, a1], '沿着长廊走', 2)
+  assert.equal(r2.agySessionLineage, undefined, '第 2 轮必须复用原会话，不触发新 lineage 重建')
+  assert.equal(getAntigravityCacheMeta(r2).reusedSession, true)
+  assert.equal(r2.messages.filter(m => m.role === 'assistant').length, 2, '只包含真实历史 assistant（opening + a1）')
+})
+
+test('system section offsets refer to the original prompt before whitespace trimming', () => {
+  const system = '\n  Static prefix\n\nDynamic tail\n'
+  const systemSections = systemPromptSections.buildSystemSectionSpans(system, [
+    { name: 'tavern:foreground-candidates', text: 'Dynamic tail' },
+  ])
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const projected = projectAntigravityRequest({
+    provider: 'antigravity', sessionId: 'system-offsets', system,
+    messages: [msg('user', 'Continue', { kind: 'user' })],
+  }, state, { isTavernGame: true, systemSections })
+  assert.equal(projected.system, 'Static prefix')
+  assert.match(projected.messages.at(-1).content[0].text, /Dynamic tail/)
+})
+
+test('纯净写作 options.system 动静分离且静态 tavern:constant-worldbook 稳留系统前缀', () => {
+  const { buildSystemSectionSpans } = systemPromptSections
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const fixed = [
+    { name: 'tavern:character-card', text: '<character_card>\n固定人物卡设定\n</character_card>' },
+    { name: 'tavern:constant-worldbook', text: '<lorebook_constant>\n静态港口世界观（prefix）\n</lorebook_constant>' },
+  ]
+  const runTurn = (dynamicVarText, history, userText, turn) => {
+    const frame = {
+      frameId: `pw-${turn}`,
+      turn,
+      source: {
+        worldBook: { variableConstantRefs: ['mvu-status'] },
+        regenerationMaterials: { worldbookEntries: [{ ref: 'mvu-status', text: dynamicVarText }] },
+        card: {},
+      },
+      contributions: [],
+    }
+    const sections = pureWritingSystemSections(fixed, frame, [])
+    const player = { id: `u-${turn}`, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: userText }] }
+    const context = pureWritingContext(sections.map(s => s.text).join('\n\n'), [...history, player], sections)
+    const pureReq = projectPureWritingRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-pure-sys',
+    }, { context, frame })
+    const spans = buildSystemSectionSpans(pureReq.system, sections)
+    return projectAntigravityRequest(pureReq, state, {
+      isTavernGame: true,
+      systemSections: spans,
+      now: 2_000_000 + turn * 20_000,
+    })
+  }
+
+  const opening = { id: 'a0', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '开场。' }] }
+  const r1 = runTurn('体力=100，时间=08:00', [opening], '出发', 1)
+  const r2 = runTurn('体力=85，时间=09:30', [opening, msg('user', '出发', { kind: 'user' }), msg('assistant', '出发了。', { kind: 'model' })], '继续', 2)
+
+  assert.equal(r1.system, r2.system, '跨轮 options.system 必须逐字节一致以命中 ACP 系统前缀缓存')
+  assert.match(r1.system, /静态港口世界观/, '静态 prefix 常驻世界书留在 options.system')
+  assert.doesNotMatch(r1.system, /体力=100/, '动态变量常驻世界书不得污染 options.system')
+  assert.match(r1.messages.at(-1).content[0].text, /体力=100/)
+  assert.match(r2.messages.at(-1).content[0].text, /体力=85/)
+  assert.equal(getAntigravityCacheMeta(r1).splitVolatileSystemSections, 1)
+  assert.equal(getAntigravityCacheMeta(r2).reusedSession, true)
+
+  // DSH 0.2.3 indexed role:system 消息中静态 tavern:constant-worldbook 也留在 system，仅易变段拆出
+  const indexedRes = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-indexed-sys',
+    system: '',
+    messages: [
+      {
+        role: 'system',
+        content: [
+          { type: 'text', text: '人物卡核心' },
+          { type: 'text', text: '静态头部常驻世界书' },
+          { type: 'text', text: '本轮候选引导：选项A' },
+        ],
+        source: {
+          kind: 'system-prompt',
+          sections: [
+            { name: 'tavern:character-card', state: 'active', contentIndex: 0 },
+            { name: 'tavern:constant-worldbook', state: 'active', contentIndex: 1 },
+            { name: 'tavern:foreground-candidates', state: 'active', contentIndex: 2 },
+          ],
+        },
+      },
+      msg('user', '继续剧情', { kind: 'user' }),
+    ],
+  }, state, { isTavernGame: true })
+  assert.match(indexedRes.system, /静态头部常驻世界书/)
+  assert.doesNotMatch(indexedRes.system, /本轮候选引导/)
+  assert.match(indexedRes.messages[0].content[0].text, /本轮候选引导：选项A/)
+})
+
+test('尾部条目水印去重：未变规则/世界书跳过、短预设保鲜、长预设转锚点与周期重申、失活重触发与重生成全量恢复', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const longStyleGuide = '【长文风规范】' + '保持克制细腻的第三人称近景描写，注重感官细节、情绪潜台词与对话节奏。'.repeat(20)
+  const longWorldbookLore = '【灰枭城律法】' + '城内宵禁自子时开始，巡夜队持铜铃穿行暗巷，任何未持通行牌的旅人将被带往钟楼问询。'.repeat(16)
+  const shortRule = '本轮正文控制在 600–1000 字，结尾留悬念。'
+  const fixedWritingRule = '严禁替玩家决定行动，禁止总结说教。'
+
+  const snapshot = {
+    front: { entries: [] },
+    middle: { entries: [] },
+    back: {
+      entries: [
+        { id: 'preset-long-style', name: '文风指南', role: 'user', content: longStyleGuide },
+        { id: 'preset-short-rule', name: '字数提醒', role: 'user', content: shortRule },
+      ],
+    },
+  }
+
+  const chatMessages = [
+    { role: 'assistant', greeting: true, turn: 1, text: '灰枭城的钟声敲响。', messageUid: 'm0' },
+  ]
+
+  const runTurn = ({ turn, userText, stateText, includeLongLore = true, regenerate = false, nowMs }) => {
+    const wbEntries = [
+      ...(includeLongLore ? [{ ref: 'lore-law', text: longWorldbookLore }] : []),
+      { ref: 'mvu-state', text: stateText },
+    ]
+    const frame = {
+      kind: 'foreground',
+      frameId: `frame-${turn}`,
+      turn,
+      contributions: [
+        { slot: 'activeWorldbook', entries: wbEntries },
+        { source: { stage: 'context-plan', sectionKind: 'base' }, text: fixedWritingRule },
+      ],
+      source: {
+        worldBook: {},
+        regenerationMaterials: { worldbookEntries: wbEntries },
+      },
+    }
+    const rawUserMsg = {
+      id: `u-${turn}`,
+      role: 'user',
+      content: [{ type: 'text', text: userText }],
+      source: regenerate ? { kind: 'plugin:dsh-tavern-regen', regenerationId: `reg-${turn}` } : { kind: 'user' },
+    }
+    const baseMessages = [
+      msg('system', '基础人物卡设定', { kind: 'system-prompt' }),
+      rawUserMsg,
+    ]
+    const projectedMsgs = projectChatBackedPlayMessages({
+      messages: baseMessages,
+      chat: { messages: chatMessages },
+      session: null,
+      frame,
+      staged: {},
+      turn,
+      rawUserText: userText,
+      stagedTurnContext: [],
+    })
+    const withPreset = projectRuntimePresetRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-watermark',
+      system: '',
+      messages: projectedMsgs,
+    }, { ...snapshot, front: null }, { scope: 'foreground', turn, step: 1 })
+    if (regenerate) {
+      // 保留显式重生成标记模拟真实重生成路径
+      withPreset.messages = [...withPreset.messages, { role: 'user', content: [{ type: 'text', text: '' }], source: { kind: 'plugin:dsh-tavern-regen', regenerationId: `reg-${turn}` } }]
+    }
+    return projectAntigravityRequest(withPreset, state, {
+      isTavernGame: true,
+      now: nowMs,
+      tailRefreshInterval: 4,
+    })
+  }
+
+  // Turn 1（首轮）：100% 全量发送
+  const t1 = runTurn({ turn: 1, userText: '走向钟楼', stateText: '状态：金币=10', nowMs: 1_000_000 })
+  const t1Text = t1.messages.at(-1).content[0].text
+  assert.match(t1Text, /走向钟楼/)
+  assert.match(t1Text, /严禁替玩家决定行动/)
+  assert.match(t1Text, /灰枭城律法/)
+  assert.match(t1Text, /状态：金币=10/)
+  assert.match(t1Text, /长文风规范/)
+  assert.match(t1Text, /本轮正文控制在 600–1000 字/)
+  assert.equal(getAntigravityCacheMeta(t1).reusedSession, false)
+  assert.equal(getAntigravityCacheMeta(t1).tailSkippedUnits, 0)
+
+  chatMessages.push({ role: 'user', turn: 1, text: '走向钟楼', messageUid: 'u1' })
+  chatMessages.push({ role: 'assistant', turn: 1, text: '你来到钟楼脚下。', messageUid: 'a1' })
+
+  // Turn 2（复用会话）：未变规则、长世界书、长预设被跳过；动态状态与短预设保留；附轻量锚点
+  const t2 = runTurn({ turn: 2, userText: '推开木门', stateText: '状态：金币=8', nowMs: 1_030_000 })
+  const t2Text = t2.messages.at(-1).content[0].text
+  const t2Meta = getAntigravityCacheMeta(t2)
+  assert.equal(t2.agySessionLineage, undefined, 'Turn 2 复用原会话')
+  assert.equal(t2Meta.reusedSession, true)
+  assert.match(t2Text, /推开木门/)
+  assert.match(t2Text, /状态：金币=8/, '变更的动态世界书条目完整发送')
+  assert.match(t2Text, /本轮正文控制在 600–1000 字/, '短强指令每轮保鲜发送')
+  assert.match(t2Text, /\[沿用前文预设规范：文风指南/, '长静态预设转极短锚点')
+  assert.doesNotMatch(t2Text, /严禁替玩家决定行动/, '未变正文固定规则跳过')
+  assert.doesNotMatch(t2Text, /灰枭城律法/, '未变长尾部世界书跳过')
+  assert.doesNotMatch(t2Text, /长文风规范/, '未变长尾部预设跳过全文')
+  assert.equal(t2Meta.tailSkippedUnits, 3)
+  assert.ok(t2Meta.tailSavedChars > 1000)
+
+  chatMessages.push({ role: 'user', turn: 2, text: '推开木门', messageUid: 'u2' })
+  chatMessages.push({ role: 'assistant', turn: 2, text: '木门吱呀作响。', messageUid: 'a2' })
+
+  // Turn 3：lore-law 临时失活（从水印移除）
+  const t3 = runTurn({ turn: 3, userText: '四处张望', stateText: '状态：金币=8', includeLongLore: false, nowMs: 1_060_000 })
+  assert.doesNotMatch(t3.messages.at(-1).content[0].text, /灰枭城律法/)
+  assert.doesNotMatch(t3.messages.at(-1).content[0].text, /状态：金币=8/, '未变的动态状态也跳过')
+
+  chatMessages.push({ role: 'user', turn: 3, text: '四处张望', messageUid: 'u3' })
+  chatMessages.push({ role: 'assistant', turn: 3, text: '巡夜队走了过来。', messageUid: 'a3' })
+
+  // Turn 4：lore-law 重新激活 -> 因失活时已清水印，本次必须全量重发
+  const t4 = runTurn({ turn: 4, userText: '出示通行牌', stateText: '状态：金币=8', includeLongLore: true, nowMs: 1_090_000 })
+  assert.match(t4.messages.at(-1).content[0].text, /灰枭城律法/, '失活后重新激活的世界书条目完整重发')
+
+  chatMessages.push({ role: 'user', turn: 4, text: '出示通行牌', messageUid: 'u4' })
+  chatMessages.push({ role: 'assistant', turn: 4, text: '巡夜队放行。', messageUid: 'a4' })
+
+  // Turn 5（turnSeq=5，距离 Turn 1 已满 tailRefreshInterval=4）：长预设周期重申全文
+  const t5 = runTurn({ turn: 5, userText: '登上台阶', stateText: '状态：金币=8', includeLongLore: true, nowMs: 1_120_000 })
+  assert.match(t5.messages.at(-1).content[0].text, /长文风规范/, '达到刷新周期后长预设重申一次全文')
+  assert.ok(getAntigravityCacheMeta(t5).tailRefreshedUnits >= 1)
+
+  // 重生成（新 lineage）：水印清空，全量恢复所有尾部条目
+  const regen = runTurn({ turn: 5, userText: '登上台阶', stateText: '状态：金币=8', includeLongLore: true, regenerate: true, nowMs: 1_130_000 })
+  assert.match(regen.agySessionLineage, /^g1-\d+$/)
+  assert.equal(getAntigravityCacheMeta(regen).reusedSession, false)
+  assert.match(regen.messages.at(-1).content[0].text, /严禁替玩家决定行动/)
+  assert.match(regen.messages.at(-1).content[0].text, /灰枭城律法/)
+  assert.match(regen.messages.at(-1).content[0].text, /长文风规范/)
+})
+
+test('白手套尾部注入在 antigravity 适配器下复用会话且按条目水印去重，不触发 history-mutated', async () => {
+  const state = createAntigravityAdapterState()
+  const stableSystem = '<lorebook_constant>\n常驻世界书。\n</lorebook_constant>'
+  const longLore = '【世界书 · 港城律法】\n' + '凡入港商船须登记货单并缴纳关税。'.repeat(40)
+  const newLore = '【世界书 · 码头暗语】\n' + '三声短哨代表货主已到场。'.repeat(25)
+  const opening = { id: 'a0', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '海风吹过港城石阶。' }] }
+  const u1 = { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '走向码头' }] }
+  const inj1 = {
+    id: 'f1:inject',
+    role: 'user',
+    source: { kind: 'plugin:dsh-tavern-pure-writer', form: 'inject', trace: { turn: 1 } },
+    content: [{ type: 'text', text: longLore }]
+  }
+  const t1 = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'google/gemini-4-carbon',
+    sessionId: 'wg-agy-1',
+    system: stableSystem,
+    messages: [opening, u1, inj1]
+  }, state, { isTavernGame: true, forwardSystemPrompt: true, now: 1_000_000 })
+  assert.match(t1.messages.at(-1).content[0].text, /港城律法/)
+
+  const a1 = { id: 'a1', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '你走到了码头边缘。' }] }
+  const u2 = { id: 'u2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '吹三声短哨' }] }
+  const inj2 = {
+    id: 'f2:inject',
+    role: 'user',
+    source: { kind: 'plugin:dsh-tavern-pure-writer', form: 'inject', trace: { turn: 2 } },
+    content: [{ type: 'text', text: [longLore, newLore].join('\n\n') }]
+  }
+  const t2 = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'google/gemini-4-carbon',
+    sessionId: 'wg-agy-1',
+    system: stableSystem,
+    messages: [opening, u1, a1, u2, inj2]
+  }, state, { isTavernGame: true, forwardSystemPrompt: true, now: 1_030_000 })
+  const t2Meta = getAntigravityCacheMeta(t2)
+  assert.equal(t2.agySessionLineage, undefined, 'Turn 2 复用原会话，不触发 history-mutated')
+  assert.equal(t2Meta.reusedSession, true)
+  const t2Text = t2.messages.at(-1).content[0].text
+  assert.match(t2Text, /吹三声短哨/)
+  assert.match(t2Text, /码头暗语/, '新增的世界书条目完整发送')
+  assert.doesNotMatch(t2Text, /港城律法/, '上一轮已发送的未变白手套世界书条目被水印跳过')
+  assert.equal(t2Meta.tailSkippedUnits, 1)
+})
+
+test('借冷自动洗盘（Idle-Aware Epoch Rebase）在空闲超 TTL 且累计尾部足够大时自动换代并支持落盘恢复', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-idle-rebase-'))
+  try {
+    const lineageFile = join(dir, 'antigravity-lineage.json')
+    const state1 = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true, lineageFile })
+    const history = [msg('assistant', '开场白')]
+    let clock = 5_000_000
+
+    for (let turn = 1; turn <= 4; turn += 1) {
+      clock += 30_000
+      const dynamicPayload = `【第${turn}轮动态状态】` + 'x'.repeat(3500)
+      const res = projectAntigravityRequest({
+        provider: 'antigravity',
+        model: 'gemini-4-hydrogen',
+        sessionId: 'story-idle',
+        system: '固定人物卡',
+        messages: [
+          ...history,
+          msg('user', `行动${turn}`, { kind: 'user' }),
+          msg('user', dynamicPayload, { kind: 'plugin:dsh-tavern', form: 'foreground-frame' }),
+        ],
+      }, state1, { isTavernGame: true, now: clock })
+      assert.equal(res.agySessionLineage, undefined, `第 ${turn} 轮在热缓存期内复用同一会话`)
+      history.push(msg('user', `行动${turn}`, { kind: 'user' }))
+      history.push(msg('assistant', `回复${turn}`))
+    }
+
+    // 模拟重启恢复持久化状态，并推进空闲时间超过 AGY_IDLE_REBASE_MS（15 分钟）
+    const state2 = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true, lineageFile })
+    const afterIdle = projectAntigravityRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-idle',
+      system: '固定人物卡',
+      messages: [
+        ...history,
+        msg('user', '行动5', { kind: 'user' }),
+        msg('user', '固定规则A', { kind: 'plugin:dsh-tavern', form: 'writing-rules' }),
+      ],
+    }, state2, { isTavernGame: true, now: clock + AGY_IDLE_REBASE_MS + 60_000 })
+
+    const meta5 = getAntigravityCacheMeta(afterIdle)
+    assert.match(afterIdle.agySessionLineage, /^g1-\d+$/, '空闲超 TTL 且累计尾部超阈值时触发借冷洗盘')
+    assert.equal(meta5.rebaseReason, 'idle-rebase')
+    assert.equal(meta5.reusedSession, false)
+    assert.match(afterIdle.messages.at(-1).content[0].text, /固定规则A/, '洗盘后首轮全量携带最新规则')
+
+    // 紧接着 30 秒后第 6 轮继续复用新 lineage，且未变规则被水印去重跳过
+    history.push(msg('user', '行动5', { kind: 'user' }))
+    history.push(msg('assistant', '回复5'))
+    const turn6 = projectAntigravityRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-idle',
+      system: '固定人物卡',
+      messages: [
+        ...history,
+        msg('user', '行动6', { kind: 'user' }),
+        msg('user', '固定规则A', { kind: 'plugin:dsh-tavern', form: 'writing-rules' }),
+      ],
+    }, state2, { isTavernGame: true, now: clock + AGY_IDLE_REBASE_MS + 90_000 })
+    assert.equal(turn6.agySessionLineage, afterIdle.agySessionLineage, '洗盘后立即进入热复用')
+    assert.equal(getAntigravityCacheMeta(turn6).reusedSession, true)
+    assert.doesNotMatch(turn6.messages.at(-1).content[0].text, /固定规则A/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('registerModelStreamHooks 记录 antigravityCache 诊断元数据并向适配器传递 systemSections', async () => {
+  const chat = { id: 'chat-agy-meta', sessionId: 'story-1', mode: 'story', requestMode: 'sillytavern' }
+  const { collect, downstream, logged } = createStreamHarness({
+    chatForSession: async () => chat,
+    chatHeaderForSession: async (id) => (id === 'story-1' ? chat : undefined),
+  })
+  await collect({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-1',
+    system: 'Card Persona',
+    messages: [
+      msg('assistant', 'Opening'),
+      msg('user', 'Hello', { kind: 'user' }),
+      msg('user', '规则内容', { kind: 'plugin:dsh-tavern', form: 'writing-rules' }),
+    ],
+  })
+  assert.equal(logged.length, 1)
+  assert.equal(logged[0].antigravityCache.reusedSession, false)
+  assert.equal(logged[0].antigravityCache.tailTotalUnits, 1)
+  assert.equal(downstream.length, 1)
 })

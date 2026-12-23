@@ -343,13 +343,39 @@ export function createPanelExit(layout: unknown): PanelExit {
    * detached node. Ownership is the rule this file already follows for
    * panelLeavingOwner and for the frame marker one function up.
    */
+  /**
+   * Freeze the panel into a plugin-owned snapshot that slides out.
+   *
+   * The snapshot is appended to the FRAME, not to <body> (2026-12). Two reasons,
+   * both measured on the real app (390×844 触屏仿真，中位 5 次)：
+   *
+   *  · The copy is laid out from scratch. Inside the frame it lands in the
+   *    frame's own scope, where the long-conversation `content-visibility`
+   *    rules already apply (styles/layout.css.ts), so the copy's marginal
+   *    layout cost drops from ~5.9ms to ~2.2ms for a 421-node panel — and the
+   *    gap widens with the panel (the document preview panel has 10× the nodes).
+   *    Outside the frame those rules never matched the copy, so the whole
+   *    subtree had to be laid out.
+   *  · A copy in <body> also MISSED the frame-scoped rules, so the snapshot
+   *    could render slightly differently from the panel it replaced.
+   *
+   * The frame is a safe parent: it has no transform / will-change / filter /
+   * isolation / contain (verified: transform none, z-index auto), so it
+   * creates NO stacking context — the ghost keeps its own z-index in the root
+   * context — and the frame's `overflow: clip` does not clip a fixed-position
+   * descendant (its containing block is the viewport). The ghost is appended
+   * to the frame itself rather than to the panel's parent, because the centre
+   * column carries a transform while the drawer moves, and a transformed
+   * ancestor would become the containing block of the fixed ghost.
+   */
   function freezePanel(panel: HTMLElement): HTMLElement {
     finishGhost()
     const ghost = document.createElement('div')
     ghost.dataset.mobileNav = PANEL_GHOST_VALUE
     ghost.setAttribute('aria-hidden', 'true')
     ghost.append(panel.cloneNode(true))
-    document.body.append(ghost)
+    const frame = getFrame()
+    ;(frame ?? document.body).append(ghost)
     return ghost
   }
 

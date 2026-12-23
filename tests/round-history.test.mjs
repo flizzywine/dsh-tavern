@@ -8,6 +8,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
+import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
+import { createPlayHandlers, PLUGIN_REGENERATION_TARGET } from '../tavern-plugin/lib/rpc/play.js'
+import { projectPluginReply, projectReplyHistory } from '../tavern-plugin/lib/domain/reply-presentation.js'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
 import { createScopedMessages } from '../tavern-plugin/lib/domain/scoped-messages.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
@@ -141,6 +144,63 @@ test('failed foreground resume leaves rollback data intact and permits retry', a
   h.options.sessions.getSession=()=>h.session
   await history.rollback('session','chat',2)
   assert.equal(h.chat.messages.length,1)
+})
+
+test('regeneration reports a removed Chat on the pre-generation reread and releases its lock', async () => {
+  const h = harness({ checkpoint: true })
+  const read = h.options.chats.read
+  let missing = true, inSource = false
+  h.options.chats.read = async () => missing && inSource ? undefined : read()
+  h.options.trace = { stage: async (name, run) => {
+    inSource = name === 'regen.source'
+    try { return await run() } finally { inSource = false }
+  } }
+  const history = h.create()
+  await assert.rejects(history.regenerate('chat', '', 'session'), { message: '聊天不存在: chat' })
+  assert.ok(!h.calls.includes('followup'))
+  missing = false
+  assert.match((await history.regenerate('chat', '', 'session')).messages.at(-1).text, /新正文/)
+})
+
+test('a regeneration awaiting its agent excludes failed-tail rollback and undo', async () => {
+  const h = harness({ checkpoint: true })
+  const entered = Promise.withResolvers(), proceed = Promise.withResolvers()
+  h.options.sessions.acquire = async () => {
+    entered.resolve()
+    await proceed.promise
+    return { agent: h.agent, async dispose() {} }
+  }
+  const history = h.create()
+  const regen = history.regenerate('chat', '', 'session')
+  await entered.promise
+  try {
+    await assert.rejects(history.rollback('session', 'chat', 2, { failedTailOnly: true }), /正在重新生成/)
+    await assert.rejects(history.undoRollback('session', 'chat'), /正在重新生成/)
+  } finally { proceed.resolve(); await regen }
+})
+
+test('Chat-backed regeneration uses Chat ownership when native replacement is disabled', async () => {
+  const h = harness({ checkpoint: true })
+  h.options.chatBackedPlay = true
+  h.options.sessionPatch = { replacementAllowed: () => false, blockReason: () => 'native patch disabled' }
+  const result = await h.create().regenerate('chat', '', 'session')
+  assert.match(result.messages.at(-1).text, /新正文/)
+  h.options.chatBackedPlay = false
+  await assert.rejects(h.create().regenerate('chat', '', 'session'), /native patch disabled/)
+})
+
+for (const projected of [false, true]) test('插件切回原生重生成后，正文随当前显示正则更新，原插件投影=' + projected, async () => {
+  const h = harness({ checkpoint: true, replyText: '50G' })
+  const rule = { findRegex: '50G', replaceString: '50 金币', placement: [2], markdownOnly: true }
+  Object.assign(h.chat.messages.at(-1), { bodyRegenerationProcessed: true,
+    ...(projected ? { bodyHostRegexApplied: true, bodyPluginProjection: true } : {}) })
+  h.options.prepareRegenerationReply = ({ text, hostRegex }) => projectPluginReply(text, { hostRegex, regexScripts: [rule] })
+
+  await h.create().regenerate('chat', '', 'session')
+  const display = script => projectReplyHistory(h.chat.messages, { regexScripts: [script] }).projections.at(-1).text
+  assert.equal(display(rule), '50 金币')
+  assert.equal(display({ ...rule, replaceString: '50 枚金币' }), '50 枚金币')
+  assert.equal(h.chat.messages.at(-1).text, '50G')
 })
 
 for (const checkpoint of [false, true]) test('重新生成复用完整快照并拆分模型与本地阶段，checkpoint=' + checkpoint, async () => {
@@ -1169,6 +1229,136 @@ test('rollback and undo retain the shared writer while a cold-session reader is 
   assert.equal(disposed, 1)
 })
 
+function regenerationHandlers(h, { currentKey, provider, onTimelineChanged }) {
+  let handlers
+  const api = createTavernPluginApi({
+    ctx: { fiber: { name: 'probe' } },
+    runningUserPlugins: new Map([['probe', { runtimeName: 'probe', origin: 'global' }]]),
+    resolveGame: async sessionId => ({ sessionId, chatId: 'chat' }),
+    readTurnState: async sessionId => ({ sessionId, turn: 2, key: computeSceneTarget(h.chat, 2).key }),
+    currentKey,
+    regenerateLatest: async (sessionId, guidance, target) => {
+      const { view } = await handlers.regenBody({ sessionId, guidance, [PLUGIN_REGENERATION_TARGET]: target })
+      return view.aborted ? view : view.pluginRegeneration
+    }
+  })
+  api.service.onTimelineChanged(onTimelineChanged)
+  const notifyPluginTimeline = (sessionId, kind, { turn } = {}) => api.timelineChanged(sessionId, { kind, turn })
+  h.options.notifyRegeneration = (sessionId, target) => notifyPluginTimeline(sessionId, 'regenerate', target)
+  h.options.readRegenerationMaterials = async ({ turn }) => ({ target: { turn } })
+  const history = h.create()
+  handlers = createPlayHandlers({
+    str: String, ctx: { emit() {} }, autoChoices: { cancel() {} },
+    requestPerformance: { stage: (_name, run) => run() }, reconcileStory: async () => {},
+    polishPrereview: { cancel() {}, start: async () => {} },
+    notifyPluginTimeline,
+    regenBody: async (chatId, guidance, sessionId, options) => {
+      if (!provider) return history.regenerate(chatId, guidance, sessionId, options)
+      const { turn, textVersion } = await history.regenerateWithProvider({
+        sessionId, guidance, expectedReply: options.expectedReply, generate: async () => '插件新正文'
+      })
+      return { pluginRegeneration: { turn, textVersion } }
+    }
+  })
+  return { handlers, plugin: api.service }
+}
+
+const tick = () => new Promise(resolve => setImmediate(resolve))
+
+for (const route of ['page', 'plugin', 'provider']) test(`regenBody notifies once before replacement settlement, route=${route}`, { timeout: 3000 }, async t => {
+  const h = harness({ checkpoint: true, journal: true })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const settlementStarted = Promise.withResolvers(), finishSettlement = Promise.withResolvers()
+  const readingVersion = Promise.withResolvers(), releaseVersion = Promise.withResolvers()
+  const oldTask = new AbortController(), newTask = new AbortController()
+  let activeTask = oldTask
+  const order = []
+  const events = []
+  const oldKey = computeSceneTarget(h.chat, 2).key
+  h.options.queueSettlement = async () => {
+    order.push('settlement')
+    activeTask = newTask
+    settlementStarted.resolve()
+    await finishSettlement.promise
+  }
+  const { handlers, plugin } = regenerationHandlers(h, {
+    provider: route === 'provider',
+    currentKey: async (_sessionId, turn) => {
+      readingVersion.resolve()
+      await releaseVersion.promise
+      return computeSceneTarget(h.chat, turn).key
+    },
+    onTimelineChanged: event => {
+      order.push('regenerate')
+      events.push({ event, body: h.chat.messages.at(-1).text })
+      activeTask.abort()
+      return settlementStarted.promise
+    }
+  })
+  const pending = route === 'page' ? handlers.regenBody({ sessionId: 'session' })
+    : plugin.regenerateTurn({ gameId: 'session', turn: 2, textVersion: oldKey })
+  try {
+    await Promise.race([readingVersion.promise, settlementStarted.promise, pending])
+    await tick()
+    releaseVersion.resolve()
+    await Promise.race([settlementStarted.promise, pending])
+    if (route === 'provider') finishSettlement.resolve()
+    else t.mock.timers.tick(8000)
+    const result = await pending
+    await tick()
+    const newKey = computeSceneTarget(h.chat, 2).key
+    const body = route === 'provider' ? '插件新正文' : '新正文3'
+    assert.notEqual(newKey, oldKey)
+    assert.deepEqual({
+      order, events, oldAborted: oldTask.signal.aborted, newAborted: newTask.signal.aborted
+    }, {
+      order: ['regenerate', 'settlement'],
+      events: [{ event: { gameId: 'session', kind: 'regenerate', turn: 2, textVersion: newKey }, body }],
+      oldAborted: true, newAborted: false
+    })
+    if (route !== 'page') assert.deepEqual(result, { turn: 2, textVersion: newKey })
+  } finally {
+    releaseVersion.resolve()
+    finishSettlement.resolve()
+  }
+})
+
+for (const outcome of ['failed', 'aborted', 'no background work', 'settlement failed']) test(`regenBody notification follows the committed body, outcome=${outcome}`, async t => {
+  const h = harness({ checkpoint: true, journal: true })
+  const original = structuredClone(h.chat.messages)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const effects = []
+  h.options.queueSettlement = async () => {
+    effects.push('settlement checked')
+    if (outcome === 'settlement failed') throw new Error('fixture settlement failed')
+  }
+  if (outcome === 'failed') h.setGeneration('throw')
+  if (outcome === 'aborted') {
+    h.setGeneration('missing')
+    h.beforeGenerate(() => h.session.append('turn/end', { turn: 3, reason: { kind: 'aborted' } }))
+  }
+  const { handlers } = regenerationHandlers(h, {
+    currentKey: async (_sessionId, turn) => computeSceneTarget(h.chat, turn).key,
+    onTimelineChanged: () => effects.push(h.chat.messages.at(-1).text)
+  })
+  const pending = handlers.regenBody({ sessionId: 'session' })
+  if (outcome === 'failed') await assert.rejects(pending, /fixture generation failed/)
+  else assert.equal((await pending).view.aborted, outcome === 'aborted' ? true : undefined)
+  await tick()
+  if (outcome === 'failed' || outcome === 'aborted') {
+    assert.deepEqual(h.chat.messages, original.slice(0, -1))
+    assert.equal(h.chat.failedRegenerationTarget.assistant.text, '旧正文')
+    assert.deepEqual(effects, [])
+  } else {
+    assert.equal(h.chat.messages.at(-1).text, '新正文3')
+    assert.deepEqual(effects, ['新正文3', 'settlement checked'])
+    if (outcome === 'settlement failed') {
+      assert.equal(h.chat.settleStatus, 'failed')
+      assert.equal(h.chat.settleError, 'fixture settlement failed')
+    }
+  }
+})
+
 test('插件目标在重生成事务内复查，已编辑正文不被撤下', async () => {
   const h = harness({ checkpoint: true, journal: true })
   const expectedReply = { turn: 2, textVersion: computeSceneTarget(h.chat, 2).key }
@@ -1297,4 +1487,25 @@ test('读取 checkpoint 历史版本遇到存储损坏等非缺失错误时拒�
     h.create().regenerate('chat', '', 'session'),
     { code: 'CHAT_STORAGE_DAMAGED' }
   )
+})
+
+test('重生成沿用已确认行动与付款前变量，回退删除该行动', async () => {
+  const h = harness({ checkpoint: true, journal: true })
+  h.chat.mvu = { enabled: true, owner: 'official' }
+  const action = { owner: 'shop', name: 'buy', requestId: 'receipt', data: { price: 3 }, prompt: '已付三元' }
+  Object.assign(h.chat.messages[1], { playerActionId: 'receipt', variables: [{ stat_data: { balance: 10 } }] })
+  Object.assign(h.chat.messages[2], { playerAction: action, variables: [{ stat_data: { balance: 7 } }] })
+  const prepare = h.options.prepareRegenerationFrame
+  h.options.prepareRegenerationFrame = input => {
+    assert.deepEqual(input.replayAction, action)
+    return prepare(input)
+  }
+  const result = await h.create().regenerate('chat', '', 'session')
+  assert.equal(result.messages.length, 3)
+  assert.deepEqual(result.messages.at(-1).playerAction, action)
+  assert.equal(result.messages.at(-1).variables[0].stat_data.balance, 10)
+  const rolled = await h.create().rollback('session', 'chat')
+  assert.equal(rolled.messages.some(row => row.playerAction || row.playerActionId), false)
+  await h.create().undoRollback("session", "chat")
+  assert.deepEqual(h.chat.messages.at(-1).playerAction, action)
 })

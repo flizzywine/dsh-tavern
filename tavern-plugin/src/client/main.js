@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
 		// http on a LAN address is not a secure context: no crypto.subtle, no crypto.randomUUID.
 		if (typeof window !== "undefined") installTavernCryptoSubtlePolyfill(window);
 		// @include-protocol random-id.cjs
+		// @include host/selectors.js
 		// @include stylesheet.js
         // @include surfaces.cjs
 		// @include hscroll.js
@@ -27,6 +28,7 @@ window.__ModuleLoader__.load({
 		// @include panel-loading.cjs
 		// @include wait-lines.js
 		// @include jump-latest.js
+		// @include ui/primitives.js
 		// @include inline-field.js
 		// @include image-viewer.js
 		// @include data-picker.js
@@ -920,10 +922,21 @@ window.__ModuleLoader__.load({
 			}
 			if (!runtimeControl && (started - performanceReportAt >= 60000 || /diagnostic|export/i.test(method))) {
 				pagePerformance.observedMs = started - pagePerformanceStarted;
+				// Android 壳体注入的原生桥：有就带一份点查快照（帧率/内存/电量/温控），没有则整段省略。
+				const nativeAppSnapshot = (function () {
+					try {
+						if (typeof window !== "undefined" && window.DshTavernNative && typeof window.DshTavernNative.getPerformanceSnapshot === "function") {
+							const snapshot = JSON.parse(window.DshTavernNative.getPerformanceSnapshot());
+							if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) && Object.keys(snapshot).length) return snapshot;
+						}
+					} catch (_error) {}
+					return null;
+				})();
 				payload._performance = Object.assign({}, pagePerformance, {
 					requests: performanceRequests.slice(),
 					openingRequests: typeof openingPerformance !== "undefined" ? openingPerformance.requests() : [],
 					openings: typeof openingPerformance !== "undefined" ? openingPerformance.read() : [],
+					...(nativeAppSnapshot ? { nativeApp: nativeAppSnapshot } : {}),
 					...(typeof tavernWsRpc !== "undefined" && tavernWsRpc && typeof tavernWsRpc.stats === "function" ? { wsRpc: tavernWsRpc.stats() } : {})
 				});
 				performanceReportAt = started;
@@ -1059,6 +1072,22 @@ window.__ModuleLoader__.load({
 			const diagnostics = result && Array.isArray(result.diagnostics) ? result.diagnostics : [];
 			if (!diagnostics.length) return "";
 			return (globalThis.__dshTavernT?.("main.04c7018c") ?? "已跳过 ") + diagnostics.length + (globalThis.__dshTavernT?.("main.f3e24d58") ?? " 个损坏资源：\n") + diagnostics.map(function (item) { return String(item.path || (globalThis.__dshTavernT?.("main.099d8850") ?? "未知资源")) + "：" + String(item.message || (globalThis.__dshTavernT?.("main.0bc1dc2c") ?? "无法读取")); }).join("\n");
+		}
+
+		// Where a world book comes from, as the sidebar, the card library and the world book library all say it: a card's own
+		// book names its card (本卡自带 on that card's page); a standalone book names the cards bound to it (the catalog's
+		// boundCards; on a card's page that card is implied), and says nothing when no card uses it.
+		function worldBookSourceLabel(item, currentCardPath) {
+			if (item.kind === "card") {
+				if (currentCardPath && item.cardPath === currentCardPath) return (globalThis.__dshTavernT?.("common.0120d1e8") ?? "本卡自带");
+				const owner = item.cardName || item.cardPath;
+				return (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.d1edc1c8", { p0: owner }) : ("内置于 " + owner));
+			}
+			const linked = (item.boundCards || []).filter(function (card) { return card.path !== currentCardPath; });
+			if (!linked.length) return "";
+			const first = linked[0].name || linked[0].path;
+			if (linked.length === 1) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.849902e9", { p0: first }) : ("关联：" + first));
+			return (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.cfce53eb", { p0: first, p1: linked.length }) : ("关联：" + first + " 等 " + linked.length + " 张"));
 		}
 
 		function notifyTavernDataChanged(kinds, source) {
@@ -1362,6 +1391,8 @@ window.__ModuleLoader__.load({
 
 // @include features/composer-selection-guard.js
 
+// @include features/send-stop-guard.js
+
 // @include features/play-events.js
 
 // @include ui/error-center.js
@@ -1434,6 +1465,8 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/floor-text-measure.js
 
 // @include features/plugin-extensions.js
+// @include features/native-composer.js
+// @include features/player-action-draft.js
 
 // @include features/reply-observer.js
 
@@ -1465,6 +1498,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/card-update-dialog.js
 // @include modules/script-card-update.js
 // @include modules/about-dialog.js
+// @include modules/host-compatibility.js
 // @include features/sidebar.js
 
 // @include-image-source masonry-grid.js
@@ -1580,6 +1614,8 @@ function clipReplayCore() {
 				child.effect(() => installTavernComposerPlaceholder(child.locale), "dsh-tavern: composer placeholder");
 			});
             installTavernPresentation(ctx);
+            ctx.effect(() => installTavernUiControllers(window), "dsh-tavern: ui controllers");
+            ctx.effect(() => tavernNativeComposer.install(window), "dsh-tavern: native composer");
             followTavernPagePlugins(ctx);
             // Stage registration is deferred until its optional client plugin mounts.
             const stageRegistrations = [];
@@ -1766,6 +1802,10 @@ function clipReplayCore() {
 				});
 			});
 			if (typeof ctx.provide === "function") ctx.provide("tavernUi", tavernUiExtensions.service);
+			if (typeof ctx.provide === "function") ctx.provide("tavernLauncherUi", {
+				AboutModal: TavernAboutModal,
+				HostCompatibility: TavernLauncherHostCompatibility
+			});
 			// The asset workbench is a plain render endpoint this plugin owns (the library tab body).
 			// Provide it here as well: `dsh-asset-library` injects it, and when only the play session
 			// registered it the library stayed pending until a chat was opened — a pending client entry
@@ -1953,7 +1993,7 @@ function clipReplayCore() {
 				if (task === "mvu") {
 					if (!targetPath) throw new Error((globalThis.__dshTavernT?.("main.f0c1a3ef") ?? "MVU 转换缺少目标人物卡"));
 					const target = tagged("target_card", "@\"" + targetPath + "\"");
-					input.setDraft("/card-to-mvu\n\n" + (globalThis.__dshTavernT?.("main.0777b8cb", { p0: target }) ?? (target + "\n\n请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。")));
+					input.setDraft("/adapt-dsht\n\n" + (globalThis.__dshTavernT?.("main.0777b8cb", { p0: target }) ?? (target + "\n\n请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。")));
 					appendMentions();
 					return;
 				}
@@ -1979,7 +2019,7 @@ function clipReplayCore() {
 				}
 				if (task === "edit") {
 					const target = targetPath ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.e39898b7", { p0: targetPath }) : ("\n\n目标卡：@\"" + targetPath + "\"")) : "";
-					input.setDraft(taskPrompt.replace("/edit-card", "/edit-card" + target) + resourceSection + (supplement ? "\n\n" + supplement : ""));
+					input.setDraft((target ? target.trimStart() + "\n\n" : "") + taskPrompt + resourceSection + (supplement ? "\n\n" + supplement : ""));
 					return;
 				}
 				const taskText = "<card_task>" + label + "</card_task>" + targetSection + "\n\n" + taskPrompt + resourceSection;
@@ -1993,6 +2033,14 @@ function clipReplayCore() {
 			assistantRendererFeature.register({ ctx: ctx, slots: slots });
 			storyTranscriptFeature.register({ ctx: ctx, slots: slots });
 			tavernReplyObserverFeature.register({ ctx: ctx, slots: slots });
+			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register({
+				name: "conversation.input.dock", id: "dsh-tavern-player-action-draft", order: 500
+			}, function (props) {
+				const scope = ctx.sessions.scope(props.sessionId);
+				const conversation = ctx.get("conversation");
+				if (!scope || !conversation || (typeof props.useAccess === "function" && props.useAccess("session/prompt") === false)) return null;
+				return React.createElement(TavernPlayerActionComposer, { sessionId: props.sessionId, input: conversation.input.for(scope) });
+			})), "dsh-tavern: player action draft");
 			ctx.effect(function () {
 				return slots.inject("conversation.input.right", function () { return slots.register({
 					name: "conversation.input.right",
@@ -2009,6 +2057,10 @@ function clipReplayCore() {
                     children: { "settings.tavern.appearance": { kind: "list", scope: "root" } }
 				}, function (props) { return React.createElement(TavernSettingsSection, Object.assign({}, props, { sessions: ctx.sessions })); }); });
 			}, "dsh-tavern: settings section");
+			// 决策模型 is a section of 设置 › 模型, under 添加模型提供商 (the host's settings.models.footer slot).
+			ctx.effect(() => slots.inject("settings.models.footer", () => slots.register({
+				name: "settings.models.footer", id: "dsh-tavern-decision-models", order: 100
+			}, DecisionModelsSection)), "dsh-tavern: decision models on the models page");
 			if (typeof document !== "undefined") ctx.effect(() => installSettingsNavIcons(slots, document), "dsh-tavern: settings navigation icons");
 			createVertexRegionFeature({ React: React, rpc: rpc, SearchBox: SearchBox, InlineField: InlineField }).register(ctx);
 			// The voice plugin's 配音 page lists browser speech as a 语音服务 row; the 🔊 line button speaks through the voice

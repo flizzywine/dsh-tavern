@@ -2,6 +2,7 @@ import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { landingScrollTop, pickStepRow } from '../core/chat-jump.ts'
 import { NS } from '../i18n/locales.ts'
 import { installMobileEffect } from '../platform/breakpoints.ts'
+import { isReducedMotion, reducedMotionQuery } from '../platform/motion.ts'
 import { VISIBLE_BAND_EVENT } from '../platform/visible-band.ts'
 import { firstPromptCommitted, loadChatJumpPage, USER_ROW } from './chat-jump-history.ts'
 import { addReconcilerTask } from './reconciler-adapter.ts'
@@ -48,7 +49,8 @@ export function installChatJump(ctx: ClientContext): void {
   const requests = new WeakSet<Session>()
   const unconfirmedFirst = new WeakMap<Session, string | undefined>()
   installMobileEffect(ctx, 'dsh-web-mobile: chat jump', (mobile) => {
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const motionQuery = reducedMotionQuery()
+    const reduced = (): boolean => isReducedMotion() || motionQuery?.matches === true
     let scroller: HTMLElement | null = null
     let flow: HTMLElement | null = null
     let owner: string | undefined
@@ -104,6 +106,18 @@ export function installChatJump(ctx: ClientContext): void {
     }
 
     let bandHeight = 0
+    /** 「四颗键放不放得下」这一条判定：只依赖 cluster 自己的高度与滚动区的可滚量，
+     *  不依赖那条带的上下沿。流式输出时只有 chat 变高，走这条轻路径。 */
+    const fitsNow = (): boolean => {
+      const element = scroller
+      if (!element || !cluster || !flow) return false
+      const clearance = cluster.offsetHeight / 2 + 6
+      return ownsFlow(element) && bandHeight >= clearance * 2 && Boolean(flow.querySelector(USER_ROW)) && maxScroll(element) > 1
+    }
+    const applyFits = (fits: boolean): void => {
+      cluster?.toggleAttribute('data-mobile-nav-available', fits)
+      if (!fits) setShown(false)
+    }
     const measure = (): void => {
       const element = scroller
       const host = cluster?.parentElement
@@ -115,17 +129,44 @@ export function installChatJump(ctx: ClientContext): void {
       bandHeight = Math.max(0, bottom - top)
       const clearance = cluster.offsetHeight / 2 + 6
       const fits = ownsFlow(element) && bandHeight >= clearance * 2 && Boolean(flow.querySelector(USER_ROW)) && maxScroll(element) > 1
-      cluster.toggleAttribute('data-mobile-nav-available', fits)
-      if (!fits) {
-        setShown(false)
-        return
-      }
+      applyFits(fits)
+      if (!fits) return
       const center = Math.min(bottom - clearance, Math.max(top + clearance, top + (bottom - top) * .7))
       const next = `${center - host.getBoundingClientRect().top - host.clientTop}px`
       if (cluster.style.top !== next) cluster.style.top = next
     }
     const viewport = window.visualViewport
-    const resize = new ResizeObserver(measure)
+    // 2026-12：流式输出时 chat 每来一个 token 就长高一截，ResizeObserver 因此每帧
+    // 触发一次 measure()——而 measure 要读 7 处几何并写 cluster.style.top。带子的
+    // 上下沿只跟视口/顶栏/座位有关，流式时根本不变；真正可能变的只有「四颗键还
+    // 放不放得下」。于是按触发者分流：只有 chat 变高时走轻路径（1 次高度读 +
+    // 可滚量读），其余照旧整量。
+    // 拖动期去抖（2026-12）：抽屉推移时滚动区每帧都在变，于是 ResizeObserver
+    // 每帧触发一次 measure()——而此刻布局是脏的（动画正在写 inline transform），
+    // 那 7 处几何读每帧都会逼出一次**额外**的整档布局。改成尾随去抖：动画期间
+    // 只在停下来后量一次，位置与显隐都不会错过（cluster 是侧边四键，晚一帧无感）。
+    let measureTimer = 0
+    const scheduleMeasure = (): void => {
+      if (measureTimer !== 0) window.clearTimeout(measureTimer)
+      measureTimer = window.setTimeout(() => {
+        measureTimer = 0
+        measure()
+      }, 120)
+    }
+    const resize = new ResizeObserver((entries) => {
+      const onlyFlow = entries.length > 0 && entries.every((entry) => entry.target === flow)
+      if (onlyFlow) {
+        const fits = fitsNow()
+        const wasAvailable = cluster?.hasAttribute('data-mobile-nav-available') === true
+        applyFits(fits)
+        // 短会话挂载时 fits=false，measure() 在写 top 前就返回了。流式输出把
+        // flow 撑到能放下四颗键时，这里只走轻路径不会写 top；补一次整量，
+        // 否则第一次上滑显示出来的 cluster 仍是 top:auto 的静态位置。
+        if (fits && !wasAvailable) measure()
+        return
+      }
+      scheduleMeasure()
+    })
     let seat: HTMLElement | null = null
     let header: HTMLElement | null = null
 
@@ -157,7 +198,7 @@ export function installChatJump(ctx: ClientContext): void {
 
     const cueRow = (row: HTMLElement): void => {
       cue?.cancel()
-      if (!reducedMotion.matches) cue = row.animate([{ opacity: .65 }, { opacity: 1 }], { duration: 230, easing: 'ease-out' })
+      if (!reduced()) cue = row.animate([{ opacity: .65 }, { opacity: 1 }], { duration: 230, easing: 'ease-out' })
     }
 
     const cueTail = (): void => {
@@ -182,7 +223,7 @@ export function installChatJump(ctx: ClientContext): void {
       }
       gestureAt = -Infinity
       manualScroll = false
-      const smooth = !paged && distance <= bandHeight && !reducedMotion.matches
+      const smooth = !paged && distance <= bandHeight && !reduced()
       cue?.cancel()
       selection = smooth ? { key: row.dataset.chatFlowKey, top } : null
       element.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' })
@@ -381,19 +422,23 @@ export function installChatJump(ctx: ClientContext): void {
     }
 
     const removeTask = addReconcilerTask({ name: 'chat-jump', scopes: ['*'], ensure: mount, dispose: detach })
-    window.addEventListener('resize', measure)
-    viewport?.addEventListener('resize', measure)
-    viewport?.addEventListener('scroll', measure)
-    const onMotionChange = (): void => { if (reducedMotion.matches) stopMotion() }
-    reducedMotion.addEventListener('change', onMotionChange)
-    document.addEventListener(VISIBLE_BAND_EVENT, measure)
+    window.addEventListener('resize', scheduleMeasure)
+    viewport?.addEventListener('resize', scheduleMeasure)
+    viewport?.addEventListener('scroll', scheduleMeasure)
+    const onMotionChange = (): void => { if (reduced()) stopMotion() }
+    motionQuery?.addEventListener('change', onMotionChange)
+    document.addEventListener(VISIBLE_BAND_EVENT, scheduleMeasure)
     return () => {
       removeTask()
-      reducedMotion.removeEventListener('change', onMotionChange)
-      window.removeEventListener('resize', measure)
-      viewport?.removeEventListener('resize', measure)
-      viewport?.removeEventListener('scroll', measure)
-      document.removeEventListener(VISIBLE_BAND_EVENT, measure)
+      motionQuery?.removeEventListener('change', onMotionChange)
+      window.removeEventListener('resize', scheduleMeasure)
+      viewport?.removeEventListener('resize', scheduleMeasure)
+      viewport?.removeEventListener('scroll', scheduleMeasure)
+      document.removeEventListener(VISIBLE_BAND_EVENT, scheduleMeasure)
+      if (measureTimer !== 0) {
+        window.clearTimeout(measureTimer)
+        measureTimer = 0
+      }
     }
   })
 }

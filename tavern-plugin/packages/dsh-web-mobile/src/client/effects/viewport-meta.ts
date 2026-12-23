@@ -57,12 +57,7 @@ const VIEWPORT_CONTENT = 'width=device-width, initial-scale=1, viewport-fit=cove
  * 本模块不自起 effect：`syncStableViewportHeight()` 是返回 disposer 的普通函数，
  * 调用方是 phone-chrome 的 status-bar effect（P1 拆分第五片，2026-10-12）。
  */
-import {
-  NATIVE_IME_EVENT,
-  VISIBLE_BAND_EVENT,
-  effectiveVisibleHeight,
-  isNativeImeAnimating,
-} from '../platform/visible-band.ts'
+import { VISIBLE_BAND_EVENT, effectiveVisibleHeight } from '../platform/visible-band.ts'
 
 export const STABLE_VIEWPORT_VAR = '--dsh-web-mobile-vh'
 
@@ -150,8 +145,6 @@ export function syncStableViewportHeight(): () => void {
     document.dispatchEvent(new CustomEvent(VISIBLE_BAND_EVENT))
   }
   const syncStableViewport = (): void => {
-    // 原生 APK 逐帧键盘动画期间外壳保持 100% 由 GPU translate3d 跟随，不改 :root 变量避免整树重排。
-    if (isNativeImeAnimating()) return
     const height = window.innerHeight
     const width = window.innerWidth
     const visible = window.visualViewport
@@ -198,28 +191,15 @@ export function syncStableViewportHeight(): () => void {
     }
   }
 
-  const onNativeImeSettled = (): void => {
-    if (isNativeImeAnimating()) return
-    const available = effectiveVisibleHeight()
-    const visibleValue = `${available}px`
-    pendingVisible = visibleValue
-    pendingVisibleFrames = 2
-    if (root.style.getPropertyValue('--dsha-mobile-visible-vh') !== visibleValue) {
-      publishVisible(visibleValue)
-    }
-  }
-
   syncStableViewport()
   window.addEventListener('resize', syncStableViewport)
   window.visualViewport?.addEventListener('resize', syncStableViewport)
   window.visualViewport?.addEventListener('scroll', syncStableViewport)
-  window.addEventListener(NATIVE_IME_EVENT, onNativeImeSettled)
 
   return () => {
     window.removeEventListener('resize', syncStableViewport)
     window.visualViewport?.removeEventListener('resize', syncStableViewport)
     window.visualViewport?.removeEventListener('scroll', syncStableViewport)
-    window.removeEventListener(NATIVE_IME_EVENT, onNativeImeSettled)
     if (pendingVisibleFrame !== 0) cancelAnimationFrame(pendingVisibleFrame)
     pendingVisibleFrame = 0
     root.style.removeProperty('--dsha-mobile-visible-vh')

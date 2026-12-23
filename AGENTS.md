@@ -44,7 +44,15 @@ DSH Tavern 面向已有酒馆内容生态。发挥 Agent 理解上下文、使�
 
 - 测试开发中的新功能时，先同步到本机 CLI，再在 CLI 上验证功能。用户说“同步到 CLI”时也直接执行。
 - 在仓库根目录运行 `node bin/dev-sync-cli.mjs`，将本地运行时改动同步到已安装的 CLI，报错时按错误排查。
-- 同步完成后，用常驻守护方式运行 `dsh-tavern restart` 重启服务（避免单次命令退出时顺带回收 DSH 后台进程），再通过 `dsh-tavern status` 确认服务进程存活且端口可达。
+- **严禁直接由 Orca / Agent 子进程（含 `IsDaemon: true` 托管任务）拉起 `dsh-tavern start/restart`**：否则进程会归属到 Agent/Orca 生命周期内，在会话空闲、结束或服务重启时被自动回收。必须通过系统服务管理器脱离调用者进程树启动：
+  - **macOS（`launchd`）**：先清理旧任务再由 `launchd` 直接执行（传 `PATH` 和 `HOME` 以保留 nvm / Node 路径）：
+    ```bash
+    launchctl remove com.dsh-tavern.cli-restart 2>/dev/null || true
+    launchctl submit -l com.dsh-tavern.cli-restart -- /usr/bin/env PATH="$PATH" HOME="$HOME" dsh-tavern restart
+    ```
+  - **Linux（`systemd`）**：`systemd-run --user --unit=dsh-tavern-cli-restart --collect --setenv=PATH="$PATH" -- dsh-tavern restart`（无 systemd 时改用 `setsid -f dsh-tavern restart </dev/null >/dev/null 2>&1`）。
+  - **Windows**：通过独立于调用者 Job Object 的方式（如 `Start-Process` 或计划任务）启动，避免随 Agent 终端退出被回收。
+- 触发重启后，稍等几秒再运行 `dsh-tavern status`（及必要时 `ps -o pid,ppid,pgid -p <PID>` 确认 `PPID=1`）验证服务进程存活、已脱离 Agent 进程树且端口可达；确认就绪后可清理一次性 label（如 `launchctl remove com.dsh-tavern.cli-restart 2>/dev/null || true`）。
 
 ## 发布与 CDN
 

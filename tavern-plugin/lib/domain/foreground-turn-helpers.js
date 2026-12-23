@@ -167,7 +167,7 @@ export function createPluginTurnContextProjector({
     let damperRan = false
     let damperChatId = ''
     let damperEvaluated = null
-    if ((mode === 'story' || mode === 'script') && await narrativeDamper.enabled()) {
+    if ((mode === 'story' || mode === 'script') && await narrativeDamper.enabled(str(input.gameId), header?.id)) {
       damperRan = true
       const chat = await storyContext({ sessionId: str(input.gameId) }).catch(() => null)
       damperChatId = str(chat?.id)
@@ -176,7 +176,7 @@ export function createPluginTurnContextProjector({
       let extraQuestions = []
       if (chat) {
         try {
-          const prep = await narrativeDamper.turnPrepStatus()
+          const prep = await narrativeDamper.turnPrepStatus(chat?.sessionId, chat?.id)
           const stateSnapshot = readDamperStateSnapshot(chat, { excludeAssistantIndex, fallbackForPlain: true })
           extraQuestions = await pluginApi.collectDamperQuestions({
             gameId: str(input.gameId),
@@ -197,12 +197,13 @@ export function createPluginTurnContextProjector({
         extraQuestions,
       }).catch(() => null) : null
     } else {
-      narrativeDamper.clearActive?.()
+      narrativeDamper.clearActive?.(header?.id)
       clearLiveDamperState(input.gameId)
     }
     // 插件 turnSection 在这里才跑：它们可以零延迟读取合并后的附加题答案，并把真骰结果回灌配额
+    const foregroundCandidates = mode === 'story' && header?.backgroundTasks?.foregroundCandidates === true
     const [pluginSections, styleSection] = await Promise.all([
-      Promise.resolve(pluginApi.turnContext(input)).catch(() => []),
+      Promise.resolve(pluginApi.turnContext({ ...input, foregroundCandidates })).catch(() => []),
       !input.target || input.target === 'story'
         ? styleReferenceRecall.resolveTurnSection(input).catch(error => {
             console.warn('dsh-tavern: 文风参考召回失败:', str(error?.message || error))
@@ -234,8 +235,8 @@ export function createPluginTurnContextProjector({
       }
     }
     if (mode !== 'story') return sections
-    if (header?.backgroundTasks?.foregroundCandidates === true) {
-      const candidateExtras = await Promise.resolve(pluginApi.candidate?.sections?.({ gameId: str(input.gameId), turn: input.turn })).catch(() => []) || []
+    if (foregroundCandidates) {
+      const candidateExtras = await Promise.resolve(pluginApi.candidate?.sections?.({ gameId: str(input.gameId), turn: input.turn, source: 'foreground' })).catch(() => []) || []
       for (const extra of candidateExtras) {
         if (str(extra?.text).trim()) {
           sections.push({ owner: str(extra.owner || 'dsh-tavern'), name: str(extra.name || 'candidate'), position: 'after', text: str(extra.text).trim() })

@@ -30,6 +30,21 @@ function claimAndStart(gate, sessionId, runtimeId = 'legacy') {
   return offer
 }
 
+test('执行器切换到新人物卡生命周期时放回旧任务，不交给正在初始化的文档', async () => {
+  const gate = createTavernScriptDispatch()
+  await gate.claimWithContext('s', 'owner', true, '', { lifecycleRevision: 1 })
+  const pending = gate.dispatch('s', 'MESSAGE_RECEIVED', [1], null, { lifecycleRevision: 1 })
+  const newer = await gate.claimWithContext('s', 'owner', false, '', { lifecycleRevision: 2 })
+  assert.equal(newer.event, null)
+  assert.equal((await pending).unavailable, true)
+  assert.equal(gate.status('s', 2).ready, false)
+  const ready = gate.waitUntilReady('s')
+  await gate.claimWithContext('s', 'owner', true, '', { lifecycleRevision: 2 })
+  await ready
+  assert.equal(gate.status('s', 1).ready, false)
+  assert.equal(gate.status('s', 2).ready, true)
+})
+
 test('claim 响应丢失后重放同一 offer，显式 start 后才进入执行超时', async function () {
   const gate = createTavernScriptDispatch({ claimTimeoutMs: 500, executionTimeoutMs: 100 })
   gate.touch('session-a', 'browser-a', true)

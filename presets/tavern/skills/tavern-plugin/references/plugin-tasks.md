@@ -145,7 +145,7 @@
 | `tavern.runTask({ gameId, prompt, tools, member })` | 在 `run` 里调模型；带 `member` 进该成员会话排队，不带就开临时 Agent；返回 `{ text }`。成员有自己的前缀时，`prompt` 就是送给它的一张工单（需要的正文自己用 `getTurn` 取来放进去），不能再带 `tools`；没有时 Tavern 会自动附上最近两段正文 |
 | `tavern.on(event, handler)` | 只观察一个时刻，不算任务（写日志、更新界面） |
 | `tavern.emit(name, { gameId, data })` | 发自己的事件 `插件名:name`；data ≤ 8 KB，每局 10 秒内 ≤ 60 次 |
-| `tavern.publishOutput({ gameId, turn, name, value })` / `tavern.readOutput({ gameId, turn, plugin, name })` | 把结果存进存档（≤ 64 KB），重启后也读得到；绑定到这一轮和它的正文版本 |
+| `tavern.publishOutput({ gameId, turn, name, value, textVersion? })` / `tavern.readOutput({ gameId, turn, plugin, name })` | 把结果存进存档（≤ 64 KB），重启后也读得到；绑定到这一轮和它的正文版本。传入 `textVersion` 时，版本已变化则拒绝发布 |
 
 ### `job` 的字段
 

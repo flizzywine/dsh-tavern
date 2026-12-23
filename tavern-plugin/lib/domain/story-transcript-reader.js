@@ -4,6 +4,8 @@ import { storyToolCalls } from './story-tool-calls.js'
 import { sessionViewMessageFields } from './session-view-projection.js'
 import { projectDisplayParts } from './display-source.js'
 import { stripStyleReferenceMarkup } from './style-reference-protocol.cjs'
+import { createBoundedMap, registerWeakMemoryTrimmer } from './memory-budget.js'
+import { mobileScaled } from './mobile-runtime.js'
 
 const summaryOf = message => ({
   role: message?.role,
@@ -15,11 +17,12 @@ const summaryOf = message => ({
 // server-side view. They are removed only after stable row identity is computed.
 const transportFields = Object.freeze([
   'id', 'messageUid', 'role', 'tavernRole', 'tavernHidden', 'turn', 'greeting', 'text', 'displayText',
-  'displayMode', 'projectionVersion', 'projectionWarnings', 'placeholder', 'swipeId', 'narrativeDamper', 'damperState'
+  'displayMode', 'projectionVersion', 'projectionWarnings', 'placeholder', 'swipeId', 'narrativeDamper', 'damperState',
+  'inputAttachments'
 ])
 // 会话视图投影本身不读 source，故事列表却要按请求号把宿主的提交回声换成落盘行；
 // 这里只点取请求号，不把整段 source 读进窗口。
-export const storyTranscriptMessageFields = Object.freeze([...sessionViewMessageFields, 'source.rpcId'])
+export const storyTranscriptMessageFields = Object.freeze([...sessionViewMessageFields, 'source.rpcId', 'inputAttachments'])
 function transportMessage(message, includeDisplayParts) {
   if (!message || typeof message !== 'object' || Array.isArray(message)) return message
   const result = {}
@@ -63,21 +66,15 @@ async function projectWindow(window, summaries, readToolEvents, readVariableVisi
  */
 export function createStoryTranscriptReader({
   readSessionMap, readWindow, readRecentSummaries, readChat,
-  readToolEvents, readVariableVisibility, messageFields, limit = 120, cacheSize = 12
+  readToolEvents, readVariableVisibility, messageFields, limit = 120, cacheSize = 12,
+  maxCacheBytes = mobileScaled(8, 4) * 1024 * 1024
 }) {
-  const transcriptCache = new Map()
-  function readCachedTranscript(key) {
-    const cached = transcriptCache.get(key)
-    if (!cached) return null
-    transcriptCache.delete(key)
-    transcriptCache.set(key, cached)
-    return cached
-  }
+  // An expanded history can span the entire save. Bound retained transcript
+  // copies across revisions while still returning every requested floor.
+  const transcriptCache = createBoundedMap(cacheSize, maxCacheBytes)
+  registerWeakMemoryTrimmer(transcriptCache, cache => cache.clear())
   function rememberTranscript(key, value) {
-    if (cacheSize <= 0) return value
-    transcriptCache.delete(key)
-    transcriptCache.set(key, value)
-    while (transcriptCache.size > cacheSize) transcriptCache.delete(transcriptCache.keys().next().value)
+    transcriptCache.put(key, { value })
     return value
   }
 
@@ -99,7 +96,7 @@ export function createStoryTranscriptReader({
     const key = !tools && revision > 0
       ? JSON.stringify([chatId, String(sessionId), revision, 0, messageCount - 1, messageCount])
       : null
-    const cached = key ? readCachedTranscript(key) : null
+    const cached = key ? transcriptCache.touch(key)?.value : null
     if (cached) return { ...window, storyTranscript: cached }
     const projected = await projectWindow(window, chat.messages.map(summaryOf), tools, readVariableVisibility)
     return {
@@ -125,7 +122,7 @@ export function createStoryTranscriptReader({
       const key = !tools && window.revision > 0
         ? JSON.stringify([chatId, String(sessionId), window.revision, window.from, window.to, window.messageCount, window.stamp])
         : null
-      const cached = key ? readCachedTranscript(key) : null
+      const cached = key ? transcriptCache.touch(key)?.value : null
       if (cached) return { ...window, storyTranscript: cached }
       const summaryPage = await readRecentSummaries(chatId, window.messageCount, { revision: window.revision, stamp: window.stamp })
       if (summaryPage?.revision === window.revision && summaryPage.stamp === window.stamp && summaryPage.from === 0

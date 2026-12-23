@@ -7,6 +7,7 @@
 import { patchChatSource } from './chat-answer-step.js'
 import { patchReasoningChatSource } from './chat-reasoning-fold.js'
 import { patchToolReplyStreamChatSource } from './chat-tool-reply-stream.js'
+import { patchTurnUsageTimingChatSource } from './chat-turn-usage-timing.js'
 
 export const CHAT_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-chat'
 export const TRAJECTORY_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-trajectory'
@@ -34,13 +35,14 @@ export function chatAnswerBootScript() {
   var patchChatSource = ${patchChatSource.toString()}
   var patchReasoningChatSource = ${patchReasoningChatSource.toString()}
   var patchToolReplyStreamChatSource = ${patchToolReplyStreamChatSource.toString()}
+  var patchTurnUsageTimingChatSource = ${patchTurnUsageTimingChatSource.toString()}
   var patchTrajectoryPromptOrder = ${patchTrajectoryPromptOrder.toString()}
   function patchFactory(id, factory) {
     try {
       var source = String(factory)
       var changed = false
       var patches = id === TRAJECTORY_ID ? [patchTrajectoryPromptOrder]
-        : [patchChatSource, patchReasoningChatSource, patchToolReplyStreamChatSource]
+        : [patchChatSource, patchReasoningChatSource, patchToolReplyStreamChatSource, patchTurnUsageTimingChatSource]
       for (var patch of patches) {
         var result = patch(source)
         if (result.status === 'applied') { source = result.text; changed = true }

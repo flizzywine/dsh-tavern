@@ -3,7 +3,7 @@ import { lstat, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export function createReferenceRoutes({
-  config, getDefinitions, referenceStore, referenceWrites, putReferenceImage, storeLentPicture,
+  config, getDefinitions, referenceStore, referenceWrites, putReferenceImage, referenceFromJob, storeLentPicture,
   jobs, jobsFile, readJson, readBody,
 }) {
   let referenceGcPreview
@@ -19,7 +19,9 @@ export function createReferenceRoutes({
         } else if (request.method === 'POST') {
           if (!needPanelJson('请从配图设置上传参考图')) return
           const input = await readBody(request, 44 * 1024 * 1024)
-          ok({ referenceImage: await putReferenceImage({ data: input.data, mediaType: input.mediaType, name: input.name }) })
+          const referenceImage = input.jobId ? await referenceFromJob(input.jobId, input.name)
+            : await putReferenceImage({ data: input.data, mediaType: input.mediaType, name: input.name })
+          ok({ referenceImage })
         } else fail(405, 'method-not-allowed')
       })
     },

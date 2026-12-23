@@ -12,6 +12,7 @@ const CONSOLE_ROUTES = [
   ["reference-image","reference-image"],
   ["reference-gc","reference-gc"],
   ["image-edit","image-edit"],
+  ["image-edit-status","image-edit-status"],
   ["definitions","definitions"],
   ["export-all","export-all"],
   ["import-all","import-all"],

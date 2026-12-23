@@ -168,7 +168,7 @@ function useTavernMobileHeader() {
 	const [mobile, setMobile] = React.useState(tavernMobileHeader);
 	React.useEffect(function () {
 		if (typeof window === "undefined" || !window.matchMedia) return undefined;
-		const query = window.matchMedia("(max-width: 767px)");
+		const query = window.matchMedia(DSH_PHONE_MEDIA_QUERY);
 		const onChange = function () { setMobile(tavernMobileHeader()); };
 		if (query.addEventListener) query.addEventListener("change", onChange);
 		else if (query.addListener) query.addListener(onChange);
@@ -266,7 +266,7 @@ function registerTavernStartPage(ctx, slots) {
 // folds an open panel the same way, and widening it again reopens it. Opening it yourself works as usual. While a
 // full-screen panel is open, the top strip's [data-sidebar-right-toggle] renders as 「‹ 返回」 (tavern.css),
 // paired with compact tabs, a multi-tab overview popover, system back-key (popstate) and fallback right-swipe collapse.
-const TAVERN_PHONE_PANEL_QUERY = "(max-width: 767px)", TAVERN_PHONE_DRAWER_QUERY = "(max-width: 1023px)", TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
+const TAVERN_PHONE_PANEL_QUERY = DSH_PHONE_MEDIA_QUERY, TAVERN_PHONE_DRAWER_QUERY = DSH_TABLET_MEDIA_QUERY, TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
 const TAVERN_PHONE_PANEL_SELF_BACK_MS = 1200, TAVERN_PHONE_LEFT_DRAWER_CLOSE_MS = 380;
 const TAVERN_PHONE_SWIPE_LOCK_PX = 8, TAVERN_PHONE_SWIPE_DIST_RATIO = 0.16, TAVERN_PHONE_SWIPE_MIN_PX = 56;
 const TAVERN_PHONE_SWIPE_VELOCITY = 0.45, TAVERN_PHONE_SWIPE_VEL_MIN_DX = 32, TAVERN_PHONE_SWIPE_COOLDOWN_MS = 350;
@@ -1077,8 +1077,30 @@ function installTavernPhoneTabStrip(options) {
   }
   return records.length > 0;
  }
+ // 流式正文在 [data-chat-flow] 里逐帧插入节点；整个 body 的 childList 观察
+ // 都会回调到这里。只有右侧栏、dock 标签条和本模块自己的标签 UI 变化才需要重算。
+ const tabUiSelector = "[data-sidebar-right-session], [data-sidebar-right-panel], [data-dockkit-strip], [data-dsh-mobile-tab-popover], [data-dsh-mobile-tab-backdrop], [data-dsh-mobile-tab-switcher]";
+ function affectsTabUi(records) {
+  for (let i = 0; i < records.length; i++) {
+   const record = records[i];
+   const target = record && record.target;
+   if (!target || target.nodeType !== 1) continue;
+   if (target.closest && target.closest(tabUiSelector)) return true;
+   const changed = [record.addedNodes, record.removedNodes];
+   for (let listIndex = 0; listIndex < changed.length; listIndex++) {
+    const nodes = changed[listIndex];
+    if (!nodes) continue;
+    for (let n = 0; n < nodes.length; n++) {
+     const node = nodes[n];
+     if (!node || node.nodeType !== 1) continue;
+     if ((node.matches && node.matches(tabUiSelector)) || (node.querySelector && node.querySelector(tabUiSelector))) return true;
+    }
+   }
+  }
+  return false;
+ }
  const observer = typeof view.MutationObserver === "function" && doc.body
-  ? new view.MutationObserver(records => { if (!isOwnMutation(records)) scheduleSync(); })
+  ? new view.MutationObserver(records => { if (!isOwnMutation(records) && affectsTabUi(records)) scheduleSync(); })
   : null;
  observer?.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected", "data-sidebar-right-open", "data-sidebar-right-panel", "data-state"] });
  const onKeyDown = event => {
@@ -1205,7 +1227,7 @@ function registerTavernPhonePanel(ctx) {
 // load, and for a few seconds after, an open bottom panel without a recent tap or key press is collapsed through the
 // panel's own collapse button (the sidebar store has no other write face). Opening a tab into it, or the ⋯ menu's
 // 「底部面板」 (tavernBottomPanel), opens it as usual. Its persisted state follows the host (collapsing is saved).
-const TAVERN_PHONE_BOTTOM_QUERY = "(max-width: 720px)";
+const TAVERN_PHONE_BOTTOM_QUERY = DSH_PHONE_MEDIA_QUERY;
 const tavernBottomPanel = {
  open: sidebar => { try { return sidebar?.getSnapshot()?.state?.bottomOpen === true; } catch (_) { return false; } },
  tabs: sidebar => { try { const root = sidebar?.getSnapshot()?.state?.bottomSplits; const walk = node => !node ? 0 : node.kind === "leaf" ? node.tabs.length : (node.children || []).reduce((n, child) => n + walk(child), 0); return walk(root); } catch (_) { return 0; } },

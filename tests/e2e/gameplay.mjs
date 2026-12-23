@@ -350,6 +350,8 @@ try {
       assert.ok(url, 'DSH startup timeout')
       return url
     }
+    const checkPagePlugin = process.argv.includes('--page-plugin-update')
+      ? await (await import('./page-plugin-update.mjs')).installPagePlugin(data, root) : null
     const url = await launchServer()
     restartServer = async (whileStopped) => {
       const current = new URL(page.url())
@@ -420,9 +422,19 @@ try {
       if(stageIsolation === 'activation' && message.text().includes('[dsh-tavern-stage] activation failed') && message.text().includes('E2E stage activation failure')) {report.activationFailureObserved=true;return}
       if (message.type() === 'error' && /slot entry crashed|Minified React error|activation failed|ReferenceError:/.test(message.text())) errors.push(message.text())
     })
+    if (checkPagePlugin) {
+      page.on('dialog', dialog => { errors.push(dialog.message()); void dialog.dismiss() })
+    }
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     await page.getByRole('button', { name: /^(Continue|继续)$/ }).click()
+    if (checkPagePlugin) await checkPagePlugin(page)
   })
+  if (process.argv.includes('--page-plugin-update')) {
+    assert.deepEqual(errors, [])
+    report.status = 'passed'
+    delete report.currentStep
+    break scenario
+  }
   if (startupSmokeScenario) {
     await step('在真实 DSH 中打开发布包的酒馆界面', async () => {
       assert.notEqual(applicationSource, source, '启动验收必须使用解压后的发布包')

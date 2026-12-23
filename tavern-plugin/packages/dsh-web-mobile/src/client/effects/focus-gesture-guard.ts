@@ -167,14 +167,18 @@ export function installFocusGestureGuard(ctx: ClientContext): void {
     }
 
     document.addEventListener('pointerdown', record, true)
-    document.addEventListener('touchstart', record, true)
+    // passive: the handler only records where the finger landed — it never
+    // cancels the gesture — so the browser may keep its fast scroll path
+    // (2026-12: a document-level non-passive touchstart delays the start of
+    // every scroll on the page).
+    document.addEventListener('touchstart', record, { capture: true, passive: true })
     document.addEventListener('mousedown', record, true)
     document.addEventListener('focusin', onFocusIn, true)
 
     return () => {
       document.removeEventListener('focusin', onFocusIn, true)
       document.removeEventListener('pointerdown', record, true)
-      document.removeEventListener('touchstart', record, true)
+      document.removeEventListener('touchstart', record, { capture: true })
       document.removeEventListener('mousedown', record, true)
       for (const dispose of disposers) dispose()
     }

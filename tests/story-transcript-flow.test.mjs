@@ -5,6 +5,7 @@ import { withStyleReferenceProtocol } from './helpers/style-reference-source.mjs
 import vm from 'node:vm'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { createPortal } from 'react-dom'
 import { JSDOM } from 'jsdom'
 import { createSessionSignalTransport } from '../tavern-plugin/lib/domain/session-signal-transport.js'
 import { projectStoryTranscript } from '../tavern-plugin/lib/domain/story-transcript.js'
@@ -756,3 +757,134 @@ test('点击压缩上下文或自动压缩进行中时，在对话末尾显示�
 
 
 
+
+test('切换时只用目标会话封面，无封面或图片失败时同一次等待保持同一幅插画', async t => {
+	const p = page(t)
+	const sessions = await readFile(new URL('../tavern-plugin/src/client/runtime/host-artifacts.js', import.meta.url), 'utf8')
+	vm.runInContext(sessions.slice(0, sessions.indexOf('function escapeOpeningPreviewText')), p.context)
+	p.context.tavernCardImageUrl = path => '/cover/' + path
+	const items = [
+		{ sessionId: 'a', cardPath: 'a.json', cardName: '甲' },
+		{ sessionId: 'b', cardPath: 'b.json', title: '乙' },
+		{ sessionId: 'c', cardName: '丙' }
+	]
+	p.context.publishSessionModes(items)
+	const dataModule = p.context.createTavernStoryTranscriptDataModule({ rpc: () => new Promise(() => {}) })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule })
+	const flow = sessionId => React.createElement(feature.StoryTranscriptFlow, {
+		sessionId, useChat: select => select({ legacy: {} }), useSession: select => select({})
+	})
+	const root = await mount(p, flow('a'))
+	const image = () => p.dom.window.document.querySelector('.dsh-story-vignette img')
+	const failed = node => node.dispatchEvent(new p.dom.window.Event('error'))
+	const old = image()
+	assert.equal(old.src, '/cover/a.json')
+	await act(async () => root.render(flow('b')))
+	await act(async () => failed(old))
+	assert.equal(image().src, '/cover/b.json')
+	assert.equal(p.dom.window.document.querySelector('.dsh-tavern-story-loading strong').textContent, '乙')
+	await act(async () => failed(image()))
+	const art = image().src
+	assert.match(art, /story-loading\/(rain|snow|lake|fire)\.webp$/)
+	await act(async () => p.context.publishSessionModes(items))
+	assert.equal(image().src, art)
+	await act(async () => root.render(flow('c')))
+	assert.match(image().src, /story-loading\//)
+	await act(async () => root.render(flow('b')))
+	assert.equal(image().src, '/cover/b.json')
+})
+
+test('缓存命中时正文立即挂载，首帧后交叉淡出，切换取消旧场景，减少动态效果时直接显示', async t => {
+	const p = page(t)
+	p.context.ReactDOM = { createPortal }
+	const { window } = p.dom
+	const main = window.document.querySelector('main')
+	main.setAttribute('data-conversation-scroll', '')
+	let frame
+	window.requestAnimationFrame = fn => { frame = fn; return 1 }
+	window.cancelAnimationFrame = () => { frame = undefined }
+	const timers = new Map()
+	window.setTimeout = (fn, ms) => { timers.set(ms, fn); return ms }
+	window.clearTimeout = id => timers.delete(id)
+	const dataModule = p.context.createTavernStoryTranscriptDataModule({ rpc: async () => ({}) })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule })
+	const warm = sessionId => React.createElement(feature.StoryTranscriptFlow, {
+		sessionId, transcript: transcript(messages), useChat: select => select({ legacy: {} }), useSession: select => select({})
+	})
+	const scene = () => main.querySelector('[data-story-phase]')
+	const root = await mount(p, warm('a'))
+	assert.ok(main.querySelector('.dsh-tavern-story-body'))
+	assert.equal(scene().dataset.storyPhase, 'show')
+	frame()
+	await act(async () => timers.get(360)())
+	assert.equal(scene().dataset.storyPhase, 'leave')
+	const old = scene()
+	await act(async () => root.render(warm('b')))
+	assert.equal(old.isConnected, false)
+	assert.equal(timers.has(400), false)
+	assert.equal(scene().dataset.storyPhase, 'show')
+	frame()
+	await act(async () => timers.get(360)())
+	const end = new window.Event('animationend', { bubbles: true })
+	Object.assign(end, { animationName: 'dsh-story-depart' })
+	await act(async () => scene().dispatchEvent(end))
+	assert.equal(scene(), null)
+	await act(async () => root.render(warm('b')))
+	assert.equal(scene(), null)
+	window.document.documentElement.dataset.dshMotion = 'reduced'
+	await act(async () => root.render(warm('c')))
+	assert.equal(scene(), null)
+	assert.ok(main.querySelector('.dsh-tavern-story-body'))
+})
+
+test('原生列表遮住热会话期间不启动已有入场计时，收到真实揭示后才从首帧开始动画', async t => {
+	const p = page(t)
+	p.context.ReactDOM = { createPortal }
+	const { window } = p.dom
+	const main = window.document.querySelector('main')
+	main.setAttribute('data-conversation-scroll', '')
+	window.__dshNativeStorySceneHold = 'a'
+	let frame
+	window.requestAnimationFrame = fn => { frame = fn; return 1 }
+	window.cancelAnimationFrame = () => { frame = undefined }
+	const timers = new Map()
+	window.setTimeout = (fn, ms) => { timers.set(ms, fn); return ms }
+	window.clearTimeout = id => timers.delete(id)
+	const dataModule = p.context.createTavernStoryTranscriptDataModule({ rpc: async () => ({}) })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule })
+	await mount(p, React.createElement(feature.StoryTranscriptFlow, {
+		sessionId: 'a', transcript: transcript(messages), useChat: select => select({ legacy: {} }), useSession: select => select({})
+	}))
+	const scene = () => main.querySelector('[data-story-phase]')
+	assert.equal(scene().dataset.storyPhase, 'show')
+	assert.ok(main.querySelector('.dsh-tavern-story-body'))
+	assert.equal(frame, undefined)
+	assert.equal(timers.has(360), false)
+	await act(async () => {
+		window.__dshNativeStorySceneHold = null
+		window.dispatchEvent(new window.Event('dsh-native-story-scene'))
+	})
+	assert.equal(scene().dataset.storyPhase, 'show')
+	frame()
+	await act(async () => timers.get(360)())
+	assert.equal(scene().dataset.storyPhase, 'leave')
+	const end = new window.Event('animationend', { bubbles: true })
+	Object.assign(end, { animationName: 'dsh-story-depart' })
+	await act(async () => scene().dispatchEvent(end))
+	assert.equal(scene(), null)
+	// A cached mounted target must have a fresh entrance on selecting it again.
+	await act(async () => {
+		window.__dshNativeStorySceneHold = 'a'
+		window.dispatchEvent(new window.Event('dsh-native-story-scene'))
+	})
+	assert.equal(scene().dataset.storyPhase, 'show')
+	assert.equal(timers.has(360), false)
+})
+
+test('故事切换首帧随客户端内置湖景，不依赖封面或插画请求完成', async () => {
+	const bundle = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+	const lake = await readFile(new URL('../tavern-plugin/lib/client-assets/story-loading/lake.webp', import.meta.url))
+	const background = bundle.match(/\.dsh-story-vignette\{[^}]*data:image\/webp;base64,([A-Za-z0-9+/=]+)/)
+	assert.ok(background)
+	assert.deepEqual(Buffer.from(background[1], 'base64'), lake)
+})

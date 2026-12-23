@@ -42,6 +42,20 @@ try {
       assert.equal(Object.hasOwn(view.tavernHelper.worldbook, 'entries'), false, 'descriptor must not eagerly copy the book')
     } else assert.equal(view.tavernHelper.worldbook.entries[0].uid, 7)
   }
+  const settings = await host.compat('s', '/api/settings/get')
+  assert.ok(settings.world_names.includes(book.name))
+  const profile = JSON.parse(settings.settings)
+  profile.extension_settings.sample = { enabled: true }
+  await host.compat('s', '/api/settings/save', profile)
+  assert.equal(JSON.parse((await host.compat('s', '/api/settings/get')).settings).extension_settings.sample.enabled, true)
+  const data = await host.compat('s', '/api/worldinfo/get', {name: book.name})
+  Object.assign(data.entries[7], {content: '本局资料', position: 4, depth: 3})
+  const saved = await host.compat('s', '/api/worldinfo/edit', {name: book.name, data})
+  assert.equal(saved.savedByHost, true)
+  assert.equal(saved.snapshotSynced, true)
+  const reloaded = await host.rpc('loadTavernWorldInfo', {sessionId: 's', name: book.name})
+  assert.equal(reloaded.worldInfo.entries[7].content, '本局资料')
+  assert.equal(reloaded.worldInfo.entries[7].depth, 3)
   const readWorkbench = async () => (await host.rpc('getSession', {sessionId: 'workbench', resourceSync: 1})).view
   const blank = await readWorkbench()
   assert.equal(blank.mode, 'card')

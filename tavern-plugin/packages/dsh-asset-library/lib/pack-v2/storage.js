@@ -473,8 +473,19 @@ export function createPackStorage({assetRoot, limits, cardTransactions, mediaSto
     await swap(await locate(`${tx}/new/manifest.json`), await locate(`packs/${id}/manifest.json`))
     await fault('pack-published')
     await swap(await locate(tx + '/new/@local'), await locate(`local/${id}.json`))
-    for (const name of journal.files) if (files.get(name) === null) await erase(`packs/${id}/${name}`)
+    for (const name of journal.files) if (files.get(name) === null) {
+      await erase(`packs/${id}/${name}`)
+      await removeEmptyFolders(`packs/${id}`, name)
+    }
     await fault('local-published')
+  }
+  // A folder a removed file leaves empty (a retired bundle or sprite manifest) goes with it, up to the pack root.
+  async function removeEmptyFolders(root, name) {
+    for (let dir = path.posix.dirname(name); dir !== '.'; dir = path.posix.dirname(dir)) {
+      const left = await readdir(await locate(`${root}/${dir}`)).catch(absent)
+      if (!left || left.length) return
+      await rmdir(await locate(`${root}/${dir}`))
+    }
   }
   async function publishMetadata(id, manifest, updates, local) {
     const tx = await createTransaction()

@@ -10,7 +10,6 @@ import test from 'node:test'
 
 const execute = promisify(execFile)
 const launcher = fileURLToPath(new URL('../bin/dsh-tavern.mjs', import.meta.url))
-const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 
 test('实际 CLI 创建、复用、重启和停止自己的子进程，不修改其他服务', { skip: process.platform === 'win32', timeout: 30000 }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'tavern-lifecycle-'))
@@ -29,8 +28,9 @@ test('实际 CLI 创建、复用、重启和停止自己的子进程，不修改
   await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve))
   const port = reserve.address().port
   await new Promise(resolve => reserve.close(resolve))
-  const childScript = path.join(root, 'fixture.mjs')
-  await writeFile(childScript, `import { createServer } from 'node:http';
+  const childScript = path.join(bin, 'dsh')
+  await writeFile(childScript, `#!/usr/bin/env node
+import { createServer } from 'node:http';
 const port=Number(process.argv[process.argv.indexOf('--port')+1]);
 const base = 'http://127.0.0.1:' + port;
 let tokenRequests = 0;
@@ -44,14 +44,13 @@ setTimeout(() => server.listen(port, '127.0.0.1', () => {
   setTimeout(() => console.log('dsh web: ' + base + '/?token=fixture-token'), 5500);
 }), 1500);
 process.on('SIGTERM',()=>server.close(()=>process.exit(0)));
-`)
-  await writeFile(path.join(bin, 'dsh'), '#!/bin/sh\nexec '+quote(process.execPath)+' '+quote(childScript)+' "$@"\n', { mode: 0o755 })
+`, { mode: 0o755 })
   // The launcher's checkout may carry a desktop install marker (a developer's own Desktop runs from it); this test is the CLI.
-  const env = { ...process.env, DSH_TAVERN_RUNTIME_HOST: 'cli', DSH_HOME: root, DSH_TAVERN_CLI_HOME: root, DSH_TAVERN_PORT: String(port), DSH_TAVERN_NO_OPEN: '1', PATH: bin + path.delimiter + process.env.PATH }
+  const env = { ...process.env, DSH_TAVERN_RUNTIME_HOST: 'cli', DSH_HOME: root, DSH_TAVERN_CLI_HOME: root, DSH_TAVERN_PORT: String(port), DSH_TAVERN_NO_OPEN: '1', DSH_TAVERN_SERVER_BUNDLE: '0', PATH: bin + path.delimiter + process.env.PATH }
   const run = action => execute(process.execPath, [launcher, action], { env, timeout: 12000 })
   const firstStart = run('start')
   const firstResult = firstStart.catch(error => error)
-  for (let attempt = 0; attempt < 100; attempt++) {
+  for (let attempt = 0; attempt < 300; attempt++) {
     try { ownedPid = JSON.parse(await readFile(pidFile, 'utf8')).pid; break } catch {}
     await new Promise(resolve => setTimeout(resolve, 20))
   }
@@ -87,7 +86,8 @@ process.on('SIGTERM',()=>server.close(()=>process.exit(0)));
   await assert.rejects(readFile(pidFile), { code: 'ENOENT' })
   assert.match((await run('stop')).stdout, /已停止/)
   // An HTTP listener without a usable URL must time out and clean up its detached child.
-  await writeFile(childScript, `import { writeFileSync } from 'node:fs';
+  await writeFile(childScript, `#!/usr/bin/env node
+import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 createServer((req, res) => res.writeHead(401).end()).listen(${port}, '127.0.0.1', () => {
   writeFileSync(${JSON.stringify(path.join(root, 'slow.pid'))}, String(process.pid));

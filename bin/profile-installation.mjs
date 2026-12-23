@@ -21,6 +21,8 @@ import { patchChatAnswerStep } from './chat-answer-step-patch.mjs'
 import { patchChatReasoningFold } from './chat-reasoning-fold-patch.mjs'
 import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from './settings-models-endpoints-patch.mjs'
 import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
+import { patchChatStreamBatch } from './chat-stream-batch-patch.mjs'
+import { patchChatTurnUsageTiming } from './chat-turn-usage-timing-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { patchDeepSeekStreamOption } from './deepseek-stream-option-patch.mjs'
 import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore, patchPiAiRequestPayload } from './pi-ai-nonstream-patch.mjs'
@@ -38,7 +40,7 @@ import { ensureSidebarDefaults } from './launcher-settings.mjs'
 import { assertProfileBundlesLoad } from './profile-bundle-check.mjs'
 import { nextUpdatePreparation } from './prepared-next-profile.mjs'
 import { swap as swapApp, rollback as rollbackApp, commit as commitApp } from './staged-app-install.mjs'
-import { INSTALL_HOSTS, SOURCE_ROOT, DSH_ROOT, BACKUP_ROOT, writeInstallationFile, LEGACY_DSH_ROOT, CLI_RUNTIME_ROOT, RUNTIME_HOST, argsBeforeOptionTerminator, PROFILE_DIR, LOG_DIR, SCRIPT_PATH, PROFILE, RELEASE_FILE, DEFAULT_COMMIT_URL, REQUIRED_SOURCE_FILES, findDshCommand, pinnedDesktopDsh, requireCommand, run, runInstallCommand, runInstallDsh } from './launcher-environment.mjs'
+import { INSTALL_HOSTS, SOURCE_ROOT, DSH_ROOT, BACKUP_ROOT, persistInstallationFile, LEGACY_DSH_ROOT, CLI_RUNTIME_ROOT, RUNTIME_HOST, argsBeforeOptionTerminator, PROFILE_DIR, LOG_DIR, SCRIPT_PATH, PROFILE, RELEASE_FILE, DEFAULT_COMMIT_URL, REQUIRED_SOURCE_FILES, findDshCommand, pinnedDesktopDsh, requireCommand, run, runInstallCommand, runInstallDsh } from './launcher-environment.mjs'
 
 // Own installation transaction and legacy-source discovery. Desktop never installs a CLI shim.
 export { extractDshVersion } from './dsh-compatibility.mjs'
@@ -521,7 +523,20 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
         const toolStreamed = patchChatToolReplyStream(chat.directory)
         if (toolStreamed === null) console.log('当前 DSH 的对话界面与工具流式预览补丁不符，已跳过。')
         else if (toolStreamed) console.log('已启用 submit_story 工具调用期间的思维链与正文实时流式显示。')
+        const turnTiming = patchChatTurnUsageTiming(chat.directory)
+        if (turnTiming === null) console.log('当前 DSH 的对话界面与本轮用量计时补丁不符，已跳过。')
+        else if (turnTiming) console.log('已为 DSH 本轮用量浮层加上总时长与首 token 延迟。')
       }
+      // 会话流每个 chunk 都会走一次 store 更新；在慢设备上把连续的瞬态 chunk
+      // 合并到一次提交，避免每个分片都触发一整轮 React 渲染和排版。
+      try {
+        const [sessionController] = resolveHostDependencies({ dsh, host, requiredExports: { '@deepseek-ai/dsh-api-session-controller': null } })
+        if (sessionController && !isAsarPath(sessionController.directory)) {
+          const batched = patchChatStreamBatch(sessionController.directory)
+          if (batched === null) console.log('当前 DSH 的会话流式分片合并补丁不符，已跳过。')
+          else if (batched) console.log('已启用 DSH 会话流式分片合并，减少流式渲染提交。')
+        }
+      } catch (error) { console.log(`会话流式分片合并补丁没有打上：${error?.message ?? error}`) }
       // 「继续生成」是 dsh 0.2.2-rc.5 起的主按钮：上一轮以 429/超时等可续错误收尾、输入框
       // 又为空时它顶替发送键，点它会提交一条空的 retry 消息、重跑上一轮。酒馆不需要这个入口。
       try {
@@ -639,9 +654,14 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
       console.warn(`未能记录安装提交号，不影响本次安装：${String(error?.message || error)}`)
     }
 
-    writeInstallationFile({ host, dshHome: DSH_ROOT }, path.join(publishedSource, '.dsh-tavern-local.json'))
+    const markerPersisted = persistInstallationFile({ host, dshHome: DSH_ROOT,
+      desktopExecutable: host === 'desktop' ? process.env.DSH_DESKTOP_APP_EXECUTABLE : undefined, sourceRoot: publishedSource })
+    if (!markerPersisted) {
+      console.log(`本次通过 DSH_TAVERN_CLI_HOME 安装到 ${DSH_ROOT}，保留源码目录原有的默认安装位置；后续运行请继续设置 DSH_TAVERN_CLI_HOME=${DSH_ROOT}。`)
+    }
     runtime?.commit()
-    const receipt = await recordInstallationReceipt({ sourceRoot: publishedSource, dshHome: DSH_ROOT, host, attemptId, bridgeUpdateId: bridge?.bridgeUpdateId })
+    const receipt = await recordInstallationReceipt({ sourceRoot: publishedSource, dshHome: DSH_ROOT, host, attemptId,
+      bridgeUpdateId: bridge?.bridgeUpdateId, isolatedCli: !markerPersisted })
     bridge?.commit()
     published = true
     if (prepared) commitApp(prepared.app, { retainPrevious: true })

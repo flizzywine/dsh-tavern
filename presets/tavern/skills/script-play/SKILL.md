@@ -1,6 +1,6 @@
 ---
 name: script-play
-description: "管理剧本游玩、人物卡的文风参考和 Helper 脚本静音。导入、绑定或解绑剧本，读取切块，调整游玩进度和切块大小。改卡内脚本代码用 edit-card。"
+description: "管理剧本游玩、人物卡的文风参考和 Helper 脚本静音。导入、绑定或解绑剧本，读取切块，调整游玩进度和切块大小。改卡内脚本代码直接用工作台改卡工具。"
 ---
 
 # 剧本游玩与卡片脚本
@@ -11,7 +11,7 @@ description: "管理剧本游玩、人物卡的文风参考和 Helper 脚本静�
 | --- | --- | --- |
 | 是什么 | 小说、剧情大纲等故事素材，游玩时按切块推进 | 卡里自带的 JS 程序（例如 BGM 播放器） |
 | 工具 | `tavern_script_manage` 的 `info`、`read`、`import`、`bind`、`unbind`、`browse`、`point`、`chunk-size` | `tavern_script_manage` 的 `helpers`、`mute` |
-| 修改内容 | 用文件工具改工作副本，原版不变 | 代码属于卡片，用 edit-card |
+| 修改内容 | 用文件工具改工作副本，原版不变 | 代码属于卡片，直接用工作台改卡工具修改 |
 
 ## 调用格式
 

@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 import { createTransferHandlers } from '../tavern-plugin/lib/rpc/transfer.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -54,6 +55,7 @@ function loadTransferPanelComponent(env) {
 
   let registeredTab = null
   const factory = new Function(
+    'openTavernSidebarTab',
     'React',
     'rpc',
     'usePersistentError',
@@ -69,6 +71,7 @@ function loadTransferPanelComponent(env) {
   )
 
   const feature = factory(
+    env.openTab,
     React,
     env.rpc,
     function usePersistentErrorStub() { return React.useState('') },
@@ -111,6 +114,7 @@ function loadTransferPanelComponent(env) {
     }
   })
   assert.ok(registeredTab && typeof registeredTab.component === 'function', '应成功注册 dsh-tavern:transfer 面板')
+  if (env.openTab) env.openImport = feature.openImport
   return registeredTab.component
 }
 
@@ -672,4 +676,68 @@ test('导入界面准确传递空选择、如实提示覆盖/合并、展示撤�
   assert.equal(again.disabled, false)
   await act(async () => { clickElement(again) })
   assert.ok(host.querySelector('.dsh-tavern-transfer-drop'))
+})
+
+test('聊天导入菜单允许切回只导最新进度，并提交 latest 策略', async t => {
+  const { page, calls } = await openTavernSettings(t, {
+    section: 'dsh-tavern: transfer tab',
+    contextOptions: { locale: 'zh-CN' },
+    respond(method) {
+      if (method === 'getTransferCatalog') return { parts: [] }
+      if (method === 'cardPluginScopes') return { scopes: {} }
+      if (method === 'card-upload') return { uploadId: 'upload-chat' }
+      if (method === 'previewTransferBundle') return {
+        token: 'preview-chat', bundle: { parts: [{ kind: 'chats', label: '对话与存档', importable: true,
+          items: [{ key: 'chat-old', title: '第三章', usable: true }] }] }
+      }
+      if (method === 'applyTransferBundle') return { results: [], totals: { added: 1, skipped: 0 } }
+      if (method === 'getTransferImportProgress') return {}
+    }
+  })
+  await page.getByRole('button', { name: '导入', exact: true }).click()
+  await page.locator('input[type=file]').setInputFiles({ name: 'chat.dshtransfer', mimeType: 'application/octet-stream', buffer: Buffer.from('{}') })
+  const policy = page.getByRole('button', { name: /^对话与存档 的导入方式/ })
+  await policy.click()
+  assert.equal(await page.getByRole('menuitemradio', { name: '只导最新进度（快）', exact: true }).getAttribute('aria-checked'), 'true')
+  await page.getByRole('menuitemradio', { name: '新建副本', exact: true }).click()
+  await policy.click()
+  await page.getByRole('menuitemradio', { name: '只导最新进度（快）', exact: true }).click()
+  await page.getByRole('button', { name: '确认导入', exact: true }).click()
+  await page.getByRole('button', { name: '再导入一个包', exact: true }).waitFor()
+  assert.equal(calls.find(call => call.method === 'applyTransferBundle').args.policies.chats, 'latest')
+})
+
+test('存档入口转交的备份包在导入页只预览一次，等待用户确认', async t => {
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  t.after(async () => { await act(async () => root.unmount()) })
+  const file = new dom.window.File(['zip'], '存档.dshtransfer')
+  const uploads = [], calls = []
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    uploads.push(options.body)
+    return { json: async () => ({ ok: true, uploadId: 'backup' }) }
+  })
+  let tab
+  const env = {
+    openTab(_, seed) { tab = seed; return true },
+    async rpc(method, args) {
+      if (method === 'getTransferCatalog') return { parts: [] }
+      calls.push([method, args])
+      return { token: 'preview', bundle: { name: '备份', parts: [] } }
+    }
+  }
+  const Panel = loadTransferPanelComponent(env)
+  const render = visible => act(async () => {
+    root.render(React.createElement(Panel, { tab, visible, scope: { sessionId: 'game' } }))
+  })
+  await render(true)
+  await env.openImport({}, 'game', file)
+  assert.equal(tab.type, 'dsh-tavern:transfer')
+  await render(true)
+  await render(false)
+  await render(true)
+  assert.equal(host.querySelector('.dsh-tavern-transfer-mode.is-on').textContent, '导入')
+  assert.match(host.textContent, /确认导入/)
+  assert.deepEqual(uploads, [file])
+  assert.deepEqual(calls, [['previewTransferBundle', { uploadId: 'backup' }]])
 })

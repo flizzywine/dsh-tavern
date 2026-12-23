@@ -12,7 +12,7 @@ const script = fileURLToPath(new URL('../bin/validate-desktop-profile.mjs', impo
 const startup = fileURLToPath(new URL('../bin/validate-desktop-startup.mjs', import.meta.url))
 const bridge = fileURLToPath(new URL('../tavern-plugin/packages/dsh-tavern', import.meta.url))
 // The host's own profile loader validates the profile: a real DSH install provides it.
-const hostRoot = process.env.DSH_BOOT_MODULE ? process.env.DSH_BOOT_MODULE.split(path.sep + 'node_modules' + path.sep)[0] : ''
+const hostRoot = process.env.DSH_BOOT_MODULE ? path.resolve(process.env.DSH_BOOT_MODULE).split(path.sep + 'node_modules' + path.sep)[0] : ''
 
 // ~/.dsh is shared by the official DeepSeek Harness and the community DSH NEXT. A desktop profile
 // made by one lists bundles only that app ships; the other cannot resolve them.
@@ -29,9 +29,9 @@ async function profileWith(t, bundles, name = 'desktop') {
 const env = home => ({ ...process.env, DSH_HOME: home, DSH_TAVERN_HOST_DEPENDENCY_ANCHOR: path.join(hostRoot, 'package.json') })
 
 test('原版 Desktop 切换入口：另一个桌面应用自带的插件包只提示', { skip: !hostRoot && '需要 DSH_BOOT_MODULE 指向一套 DSH' }, async t => {
-  const { home, dir } = await profileWith(t, ['dsh-tavern', '@agents-anywhere/dsh-bridge-next'])
+  const { home, dir } = await profileWith(t, ['dsh-tavern', '@fixture/foreign-desktop-bridge'])
   const { stdout } = await run(process.execPath, [script, dir], { env: env(home) })
-  assert.match(stdout, /@agents-anywhere\/dsh-bridge-next 由另一个桌面应用提供/)
+  assert.match(stdout, /@fixture\/foreign-desktop-bridge 由另一个桌面应用提供/)
   assert.match(stdout, /桌面版配置验证通过/)
 })
 

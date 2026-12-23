@@ -64,12 +64,12 @@ export function classifyWorldbookEntry(entry = {}) {
     })
     if (/\{\{|\}\}/.test(remainder)) nativeFallback = true
   }
-  const channel = worldBookChannel(entry)
   const constant = entry.constant === true
+  const channel = constant ? worldBookChannel(entry) : 'auto'
   const kind = dynamic
-    ? (constant || channel !== 'auto' ? 'dynamic-constant' : 'dynamic-conditional')
-    : channel === 'tail' ? 'static-tail'
-      : (channel === 'prefix' || constant) ? 'static-constant' : 'static-skill'
+    ? (constant ? 'dynamic-constant' : 'dynamic-conditional')
+    : !constant ? 'static-skill'
+      : channel === 'tail' ? 'static-tail' : 'static-constant'
   return { kind, channel, dynamic, constant, gateControlled, dependencies, nativeFallback, occasion: nativeFallback ? 'request' : 'dependency' }
 }
 

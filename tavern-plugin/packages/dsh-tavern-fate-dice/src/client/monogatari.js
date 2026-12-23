@@ -221,7 +221,8 @@ function fdSyncMonogatariPrefs(settings) {
 const FD_MONO_MEDIA_POOL = (() => {
   const images = Object.create(null)
   const videos = Object.create(null)
-  const inflight = Object.create(null)
+  let scope = null
+  const newScope = () => ({ controller: new AbortController(), inflight: new Set() })
 
   const candidateBases = () => {
     const list = FD_MONO_PREFS.mediaBase ? [FD_MONO_PREFS.mediaBase] : []
@@ -229,7 +230,7 @@ const FD_MONO_MEDIA_POOL = (() => {
     return list
   }
 
-  async function fetchWithCache(relPath, mimeHint) {
+  async function fetchWithCache(relPath, mimeHint, signal) {
     if (typeof fetch !== 'function') return null
     const bases = candidateBases()
     const cacheKeyUrl = `${bases[0]}/${relPath}`
@@ -240,17 +241,18 @@ const FD_MONO_MEDIA_POOL = (() => {
         const hit = await cache.match(cacheKeyUrl)
         if (hit && hit.ok) {
           const blob = await hit.blob()
-          if (blob && blob.size > 0) return URL.createObjectURL(blob)
+          if (blob && blob.size > 0) return blob
         }
       }
     } catch {}
     for (const base of bases) {
+      if (signal.aborted) return null
       try {
-        const res = await fetch(`${base}/${relPath}`, { mode: 'cors', credentials: 'omit' })
+        const res = await fetch(`${base}/${relPath}`, { mode: 'cors', credentials: 'omit', signal })
         if (!res || !res.ok) continue
         if (cache) try { await cache.put(cacheKeyUrl, res.clone()) } catch {}
         const blob = await res.blob()
-        if (blob && blob.size > 0) return URL.createObjectURL(mimeHint ? new Blob([blob], { type: mimeHint }) : blob)
+        if (blob && blob.size > 0) return mimeHint ? new Blob([blob], { type: mimeHint }) : blob
       } catch {}
     }
     return null
@@ -269,15 +271,21 @@ const FD_MONO_MEDIA_POOL = (() => {
   }
 
   function ensureMedia(store, prefix, actor, clipOrKey, field, mime, build) {
+    if (!scope) return null
     const clip = resolveClip(actor, clipOrKey)
     if (!clip) return null
     const k = `${actor}:${clip.key}`
     if (store[k]) return store[k]
     const ik = `${prefix}:${k}`
-    if (!inflight[ik]) {
-      inflight[ik] = fetchWithCache(clip[field], mime)
-        .then(blobUrl => (blobUrl ? (store[k] = build(blobUrl)) : null))
-        .finally(() => { delete inflight[ik] })
+    const { controller, inflight } = scope
+    if (!inflight.has(ik)) {
+      inflight.add(ik)
+      void fetchWithCache(clip[field], mime, controller.signal).then(blob => {
+        if (!blob || controller.signal.aborted) return
+        const url = URL.createObjectURL(blob)
+        try { store[k] = build(url) }
+        catch { URL.revokeObjectURL(url) }
+      }).catch(() => {}).finally(() => inflight.delete(ik))
     }
     return null
   }
@@ -327,12 +335,34 @@ const FD_MONO_MEDIA_POOL = (() => {
     for (const vid of Object.values(videos)) { if (vid) try { vid.pause() } catch {} }
   }
 
-  function resetForBaseChange() {
-    for (const k of Object.keys(images)) delete images[k]
-    for (const k of Object.keys(videos)) { try { videos[k].pause() } catch {}; delete videos[k] }
+  function releaseMedia() {
+    scope?.controller.abort()
+    scope = null
+    pauseAll()
+    for (const [store, isVideo] of [[images, false], [videos, true]]) {
+      for (const [key, element] of Object.entries(store)) {
+        const url = element.src
+        element.removeAttribute('src')
+        if (isVideo) { try { element.load() } catch {} }
+        URL.revokeObjectURL(url)
+        delete store[key]
+      }
+    }
   }
 
-  return { getImage, getVideo, ensureClipImage, ensureClipVideo, warmClips, warmActor, pauseAll, resetForBaseChange }
+  function resetForBaseChange() {
+    if (!scope) return
+    releaseMedia()
+    scope = newScope()
+  }
+
+  // All dice panels share these elements. Only the plugin effect and media-base changes release them.
+  function start() {
+    scope = newScope()
+    return releaseMedia
+  }
+
+  return { getImage, getVideo, ensureClipImage, ensureClipVideo, warmClips, warmActor, pauseAll, resetForBaseChange, start }
 })()
 
 function fdMonoClamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v) }

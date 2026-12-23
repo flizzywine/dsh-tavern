@@ -53,11 +53,13 @@ test('剧情罗盘已加载时，本局开关控制状态区和输入框入口',
     registerStatusSection: entry => { status = entry },
   } })
   assert.equal(panel.title, '剧情罗盘')
-  const renderStatus = () => status.render({ gameId: 'g1' })
-  const renderComposer = () => {
-    const tool = composer.render({ sessionId: 'g1' })
-    return tool.type(tool.props)
+  // Render the registered surface and its session-keyed child in this stub.
+  const render = element => {
+    while (typeof element?.type === 'function') element = element.type(element.props)
+    return element
   }
+  const renderStatus = () => render(status.render({ gameId: 'g1' }))
+  const renderComposer = () => render(composer.render({ sessionId: 'g1' }))
   assert.equal(renderStatus(), null)
   assert.equal(renderComposer(), null)
   enabled = true
@@ -2520,9 +2522,9 @@ test('附加预设选项：规范化、偏好校验、RPC 预设目录与发送�
   assert.equal(catalogRes.gamePresetPath, 'presets/default.json')
   assert.equal(catalogRes.gamePresetTitle, '默认写作预设')
 
-  // 2) 默认关闭时不传 preset（保持 undefined 兼容宿主默认设置）
+  // 2) 默认关闭时显式禁用预设，避免继承宿主后台任务设置
   await pluginApi.callHandler('plot-compass:generate', { gameId: 'g-preset', scope: 'all', wait: true })
-  assert.equal(runTaskCalls.at(-1).preset, undefined)
+  assert.equal(runTaskCalls.at(-1).preset, 'off')
 
   // 3) 切换为跟随本局预设 -> 推演与脑暴均传 preset: 'game'
   const prefGame = await pluginApi.callHandler('plot-compass:set-preferences', { gameId: 'g-preset', attachPreset: 'game' })
@@ -2545,7 +2547,7 @@ test('附加预设选项：规范化、偏好校验、RPC 预设目录与发送�
   const prefOff = await pluginApi.callHandler('plot-compass:set-preferences', { gameId: 'g-preset', attachPreset: 'off' })
   assert.equal(prefOff.plotCompass.attachPreset, 'off')
   await pluginApi.callHandler('plot-compass:generate', { gameId: 'g-preset', scope: 'all', wait: true })
-  assert.equal(runTaskCalls.at(-1).preset, undefined)
+  assert.equal(runTaskCalls.at(-1).preset, 'off')
 
   mounted.dispose()
 })
@@ -2708,6 +2710,13 @@ test('附加预设透传到 callModel：脑暴快捷建议与自动进度核对�
   const sugCustom = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-preset-cm', force: true })
   assert.equal(sugCustom.status, 'done')
   assert.deepEqual(runTaskCalls.at(-1).preset, { path: 'presets/director.json' })
+
+  // 无法直连模型时，切回关闭也必须在 runTask 中显式禁用预设。
+  delete mockLlm.stream
+  await pluginApi.callHandler('plot-compass:set-preferences', { gameId: 'g-preset-cm', attachPreset: 'off' })
+  const sugFallback = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-preset-cm', force: true })
+  assert.equal(sugFallback.status, 'done')
+  assert.equal(runTaskCalls.at(-1).preset, 'off')
 
   mounted.dispose()
 })

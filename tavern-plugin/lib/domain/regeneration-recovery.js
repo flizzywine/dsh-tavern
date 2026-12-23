@@ -4,6 +4,7 @@ import { clearRegenerationAttemptSurface, regenerationAttemptTurns, locateRegene
 import { isDeepStrictEqual } from 'node:util'
 import { createRegenerationDiscard, regenerationAttemptMessages, restoreDiscardedRegeneration, installRegenerationDiscard, retainRegenerationFailure, clearRegenerationFailure } from './regeneration-discard.js'
 import { assertRegenerationSourceCurrent } from './last-round-replacement.js'
+import { legacyMessageUid } from './message-uid.js'
 
 // Older hosts may still have finalized the detached native candidate as one
 // temporary round. Remove it only when every original row and timeline entry is
@@ -42,10 +43,11 @@ function recoveryWithDiscard(current, original) {
 }
 
 // Background writes may change variables and revision without changing the
-// story this attempt owns. Compare story identity and visible content.
+// story this attempt owns. A variable source can also acquire its legacy UID
+// when the old reply is replaced by a placeholder.
 function storyRows(messages) {
-  return messages.map(row => [row?.role, row?.turn, row?.sourceText, row?.projectionText,
-    row?.text, row?.swipeId, row?.tavernHidden, row?.is_hidden, row?.hidden, row?.messageUid, row?.regenerationDiscarded])
+  return messages.map((row, index) => [row?.role, row?.turn, row?.sourceText, row?.projectionText,
+    row?.text, row?.swipeId, row?.tavernHidden, row?.is_hidden, row?.hidden, legacyMessageUid(row, index), row?.regenerationDiscarded])
 }
 
 /**

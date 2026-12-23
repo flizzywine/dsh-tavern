@@ -6,6 +6,9 @@
  * 与宿主旧 RPC 共用同一份校验与凭据存储。密钥明文不出宿主，只回
  * { configured, source, keyName }。
  *
+ * 「启用」按对局记忆：面板带着 gameId 时走 tavern.readDamperGameConfig /
+ * updateDamperGameConfig，开关只落在这一局；模型连接和其余裁定参数仍然写全局。
+ *
  * 宿主没有这套接口时（老版本），每次调用如实报错，面板自己显示「当前宿主不支持」。
  */
 export const name = 'dsh-tavern-narrative-damper'
@@ -19,6 +22,13 @@ function requireApi(tavern) {
   }
   return tavern
 }
+
+// 老宿主没有本局接口：面板照旧读写全局。
+function gameApi(tavern) {
+  return typeof tavern?.readDamperGameConfig === 'function' && typeof tavern?.updateDamperGameConfig === 'function' ? tavern : null
+}
+
+const notAGame = error => error?.code === 'TAVERN_PLUGIN_NOT_FOUND' && /这一局不存在/.test(String(error?.message || ''))
 
 export function apply(ctx) {
   const tavern = ctx?.tavern
@@ -34,11 +44,21 @@ export function apply(ctx) {
     }
   }
 
-  // 面板打开时读一次：全局配置 + 凭据状态（不含明文）
-  handle('narrative-damper:read', async () => requireApi(tavern).readDamperSettings())
+  // 面板打开时读一次：全局配置 + 凭据状态（不含明文）；带 gameId 时是这一局生效的配置
+  handle('narrative-damper:read', async ({ gameId } = {}) => {
+    const api = requireApi(tavern)
+    const game = gameId ? gameApi(api) : null
+    if (!game) return api.readDamperSettings()
+    try { return await game.readDamperGameConfig({ gameId }) } catch (error) { if (!notAGame(error)) throw error; return api.readDamperSettings() }
+  })
 
   // 保存一处或多处设置（服务端照旧校验，非法值带 DAMPER_INVALID_CONFIG 回来）
-  handle('narrative-damper:update', async ({ values } = {}) => requireApi(tavern).updateDamperSettings({ patch: values }))
+  handle('narrative-damper:update', async ({ values, gameId, reset = false } = {}) => {
+    const api = requireApi(tavern)
+    const game = gameId ? gameApi(api) : null
+    if (!game) return api.updateDamperSettings({ patch: values })
+    try { return await game.updateDamperGameConfig({ gameId, values, reset }) } catch (error) { if (!notAGame(error)) throw error; return api.updateDamperSettings({ patch: values }) }
+  })
 
   // 保存（value 为字符串）或清除（value 为 null）决策模型密钥；环境变量名会转成键名引用
   handle('narrative-damper:set-key', async ({ provider, value } = {}) => requireApi(tavern).setDamperKey({ provider, value }))

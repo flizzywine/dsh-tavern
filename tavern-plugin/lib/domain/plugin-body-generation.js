@@ -1,5 +1,6 @@
 import { bodyGenerationFailure, bodyGenerationError } from './body-generation-failure.js'
 import { createHash, randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { buildBodyRegenerationMaterials, findBodyRegenerationFrame } from './body-regeneration-materials.js'
 import { activeStoryTurn, STORY_GENERATE_TOOL_NAME } from './story-tool-submission.js'
 import { untilAborted } from './plugin-callback.js'
@@ -9,6 +10,7 @@ import { unansweredTailIndex } from './rollback-surface.js'
 import { bodyGenerationWorldbookResults } from './body-generation-worldbook.js'
 import { frameUserInput } from './agent-input-frame.js'
 import { STCONTEXT_BODY_PROVIDER, stcontextDefaultMode } from './body-generation-providers.js'
+import { restoreDiscardedRegeneration } from './regeneration-discard.js'
 
 export const BODY_GENERATION_PROMPT = [
   '<output_method>',
@@ -99,7 +101,9 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
     const toolResults = bodyGenerationWorldbookResults(session, turn, isWorldbookPath)
     const validate = async current => {
       signal.throwIfAborted()
-      if (activeStoryTurn(session) !== turn || (await materialsFor(current, turn)).digest !== materials.digest) throw error('生成期间本轮输入、历史或状态已变化')
+      if (activeStoryTurn(session) !== turn) throw error('生成期间本轮输入、历史或状态已变化')
+      const latest = await materialsFor(current, turn)
+      if (latest.digest !== materials.digest || !isDeepStrictEqual(latest.modelHistory, materials.modelHistory)) throw error('生成期间本轮输入、历史或状态已变化')
     }
     const run = async () => {
       await updateChat(chat.id, async current => {
@@ -232,10 +236,11 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
         const selected = await nextRoute(gameId, 'regenerate', signal)
         signal.throwIfAborted()
         if (!selected.mode?.startsWith('plugin-')) return null
-        // The native path answers an unanswered player row rather than replacing the previous body.
-        const tail = unansweredTailIndex(await chatForSession(gameId))
+        // A withdrawn reply is still the retry target. Check for an unanswered
+        // player row after including the saved target in the in-memory view.
+        const chat = await chatForSession(gameId)
         signal.throwIfAborted()
-        if (tail >= 0) return null
+        if (unansweredTailIndex(restoreDiscardedRegeneration(chat)) >= 0) return null
         const provider = await providers.require(selected.provider, gameId)
         signal.throwIfAborted()
         return regenerateWithProvider({ gameId, signal, ...(expectedReply ? { expectedReply } : {}),

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import React,{act} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -49,6 +50,16 @@ test('lease HUD renders the card hud inside the stage theme scope with read, dev
     assert.equal(avatars[1].style.getPropertyValue('--face-color'),views.leaseNameColor('Emma'))
     assert.notEqual(views.leaseNameColor('Emma'),views.leaseNameColor('某人'),'two names, two colours')
   })
+})
+
+test('the plugin guide lists preloadSounds on the HUD and explains when to play the sound',async()=>{
+  const guide=await readFile(new URL('../presets/tavern/skills/tavern-plugin/references/plugin-api-ui.md',import.meta.url),'utf8')
+  const props=guide.match(/`hud`[^\n]*`\{([^}]+)\}`/)?.[1]??''
+  assert.match(props,/\bpreloadSounds\b/)
+  const preload=guide.split('\n').find(line=>line.includes('`preloadSounds(urls)`'))
+  assert.ok(preload,'missing preloadSounds(urls) reference')
+  assert.match(preload,/\bPromise\b/)
+  assert.match(preload,/\bplaySound\b/)
 })
 
 test('lease Seats draws a medallion per seat in the figure colour, with the card state and a pick for pickable seats',async()=>{

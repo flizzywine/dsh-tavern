@@ -1,11 +1,11 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { createRequire } from 'node:module'
 const { rpcFetchPriority } = createRequire(import.meta.url)('../tavern-plugin/src/client/rpc-transport.cjs')
 import { createUpdateStatusController } from '../tavern-plugin/lib/domain/update-status-controller.js'
-import { readFileSync } from 'node:fs'
-
-const source = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 function rpcFor(fetch) {
   const start = source.includes('async function readTavernJsonResponse(') ? source.indexOf('async function readTavernJsonResponse(') : source.indexOf('function rpc(method,')
   const end = source.indexOf('function rpcWithTimeout', start)
@@ -198,4 +198,11 @@ test('restartUpdate 调用 restartDesktopUpdate，自动退出失败时给出手
   assert.deepEqual(h.calls, ['restartDesktopUpdate'])
   assert.match(h.status().error, /请从应用菜单或托盘退出 DeepSeek Harness/)
   h.stop()
+})
+
+test('侧边栏更新确认不绑定会话 scope，切换对话后点击更新仍可弹出确认框', () => {
+  const sidebar = readFileSync(new URL('../tavern-plugin/src/client/features/sidebar.js', import.meta.url), 'utf8')
+  assert.match(sidebar, /const askUpdateConfirm = useTavernConfirm\(\)/)
+  assert.match(sidebar, /createUpdateStatusController\(\{[\s\S]*?confirm:\s*\(\.\.\.args\)\s*=>\s*askUpdateConfirmRef\.current\(\.\.\.args\)/)
+  assert.doesNotMatch(sidebar, /createUpdateStatusController\(\{[^}]*confirm:\s*askConfirm\b/)
 })

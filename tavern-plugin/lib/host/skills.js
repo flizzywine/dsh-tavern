@@ -31,6 +31,7 @@ export function installTavernSkillHost(ctx, {
   groupOfMode,
   sessionStore,
   agentRegistry,
+  worldbookSkillsFor = async () => [],
 }) {
   const skillTextContext = createSkillTextContext(ctx)
   const tavernSkills = createTavernSkillModule({
@@ -68,7 +69,16 @@ export function installTavernSkillHost(ctx, {
     const chat = state || await chatHeaderForSession(sessionId, ['mode', 'disabledWritingSkills'])
     if (!chat || groupOfMode(chat.mode) !== 'play') return null
     const disabled = new Set((chat.disabledWritingSkills || []).map(canonicalTavernSkillName))
-    return (await tavernSkills.list()).filter(skill => skill.agents.includes(role) && !disabled.has(skill.name))
+    const globalSkills = (await tavernSkills.list()).filter(skill => skill.agents.includes(role) && !disabled.has(skill.name))
+    if (role !== 'foreground') return globalSkills
+    const cardSkills = (await worldbookSkillsFor(sessionId, state) || []).filter(skill => !disabled.has(skill.name))
+    if (!cardSkills.length) return globalSkills
+    const merged = [...globalSkills]
+    const seen = new Set(merged.map(skill => skill.name))
+    for (const skill of cardSkills) {
+      if (!seen.has(skill.name)) { merged.push(skill); seen.add(skill.name) }
+    }
+    return merged
   }
 
   let invalidate = () => {}

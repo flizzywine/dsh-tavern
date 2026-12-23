@@ -27,11 +27,13 @@ function fixture() {
 for (const targetMode of ['card', 'story']) test(`完成 ${targetMode} 创建时只释放已经开局的准备页`, async () => {
   const { ctx, state, draft } = fixture()
   const calls = []
-  Object.assign(ctx, { setPendingOpen() {}, publishSessionMode() {}, CustomEvent: class {},
+  const dismissed = []
+  Object.assign(ctx, { nativeDismiss: { current: (...args) => dismissed.push(args) }, setPendingOpen() {}, publishSessionMode() {}, CustomEvent: class {},
     call: async (method, args) => calls.push([method, args.id]) })
   ctx.window.dispatchEvent = () => {}
   vm.runInContext(sourceFunction(sidebar, 'finishPendingOpen'), ctx)
   await ctx.finishPendingOpen({ sessionId: 'created', targetMode })
+  assert.deepEqual(dismissed, [['picker', false]])
   assert.equal(state.openingPicker, targetMode === 'card' ? draft : null)
   assert.deepEqual(calls, targetMode === 'card' ? [] : [['releaseOpeningPreparation', 'draft']])
 })

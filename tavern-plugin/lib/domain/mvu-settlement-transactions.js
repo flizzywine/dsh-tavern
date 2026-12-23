@@ -4,7 +4,7 @@ import { prepareWidgetVariableOperations, auditWidgetVariableResult, widgetVaria
 import { createMvuWorkingCopy, projectMvuReceipt } from './mvu-working-copy.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { projectTavernHelperContext } from './tavern-helper-context.js'
+import { hasMvuSnapshot, hasTavernMvuBaseline, projectTavernHelperContext } from './tavern-helper-context.js'
 import { createMvuSettlementEffect, diffMvuChanges } from './mvu-settlement-effect.js'
 import { REPLY_PROSE_FIELDS } from './reply-prose.js'
 
@@ -187,10 +187,17 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
     // An earlier lifecycle event still owns the executor. Installing an MVU
     // transaction now would reject its legitimate writes during context loading,
     // even though dispatch would eventually return busy and defer this attempt.
-    const beforeDispatch = scriptDispatch.status?.(sessionId)
+    const beforeDispatch = scriptDispatch.status?.(sessionId, expectedLifecycleRevision)
     if (beforeDispatch?.busy) {
       await record('runtime-deferred', { availability: beforeDispatch })
       return { updated: false, deferred: true, deferredReason: 'runtime-busy', context: await fullContext(current) }
+    }
+    // Card reloads can advance the saved lifecycle before the page has reloaded
+    // its iframe. Do not reserve a draft based on the old document's readiness.
+    if (Number.isSafeInteger(beforeDispatch?.lifecycleRevision) &&
+      beforeDispatch.lifecycleRevision !== expectedLifecycleRevision) {
+      await record('runtime-deferred', { availability: beforeDispatch, expectedLifecycleRevision })
+      return { updated: false, deferred: true, deferredReason: 'runtime-not-ready', context: await fullContext(current) }
     }
     const originalText = str((message.swipes && message.swipes[swipeId]) ?? message.sourceText ?? message.text)
     const eventId = 'mvu-work:' + randomUUID()
@@ -214,16 +221,13 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
     }
     settlementTransactions.set(sessionId, transaction)
     try {
-      const hasMvuSnapshot = value => value && value.stat_data !== undefined && value.schema !== undefined
       const baselineStatData = input.baselineVariables?.stat_data
       const useCurrentVariables = baselineStatData !== null && typeof baselineStatData === 'object' && !Array.isArray(baselineStatData)
       const indexedBase = settlementReaders.get(current)
       const ownBaseline = variableEdit || useCurrentVariables
       let priorId = !ownBaseline && indexedBase ? await indexedBase.previousMvu(messageId) : -1
       for (let i=ownBaseline || indexedBase ? -1 : messageId-1;i>=0;i--) {
-        const row=current.messages[i]
-        if (!row || row.placeholder === true || row.regenerationDiscarded === true || row.tavernHidden === true || row.is_hidden === true || row.hidden === true) continue
-        if (hasMvuSnapshot(row.variables?.[row.swipeId || 0])) { priorId=i; break }
+        if (hasTavernMvuBaseline(current.messages[i])) { priorId=i; break }
       }
       async function executionContext(baseline) {
         transaction.compact = input.compactContext === true || baseline?.workContextVersion === 1
@@ -241,7 +245,7 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
             }
           }
         }
-        if (indices) indices=[...new Set([...indices,messageId])].filter(i=>i<current.messages.length)
+        if (indices) indices=[...new Set([...indices,messageId,...(priorId >= 0 ? [priorId] : [])])].filter(i=>i<current.messages.length)
         const projected = await context(sessionId, transaction.draft, '', indices)
         projectCommand(transaction, projected.messages)
         if (transaction.compact) projected.transaction={eventId,sequence:work.sequence}
@@ -265,7 +269,7 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
       transaction.executionContext = executionContext
       const lazy = scriptDispatch.supportsContextProjection === true
       const eventContext = lazy ? null : await executionContext()
-      const availability = scriptDispatch.status?.(sessionId)
+      const availability = scriptDispatch.status?.(sessionId, expectedLifecycleRevision)
       const currentSnapshot=hasMvuSnapshot(transaction.draft.messages[messageId].variables?.[swipeId])
       await record('runtime-dispatch', { availability, baseline: { currentSnapshot, priorSnapshot:priorId>=0, usesCurrentFallback:!useCurrentVariables && currentSnapshot && priorId<0, usesFrozenBaseline:useCurrentVariables } })
       async function initializationRejected(error) {
@@ -284,13 +288,19 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
         await record('runtime-deferred', { availability })
         return { updated: false, deferred: true, deferredReason: 'runtime-not-ready', context: await fullContext(current) }
       }
-      const args = variableEdit ? [messageId, command] : useCurrentVariables ? [messageId, { useCurrentVariables: true }] : [messageId]
-      const dispatched = await scriptDispatch.dispatch(sessionId, variableEdit ? 'DSH_VARIABLE_EDIT' : 'MESSAGE_RECEIVED', args, eventContext, { eventId: transaction.eventId, signal: input.signal, ...(lazy ? { contextForBaseline: executionContext } : {}) })
+      // Consume the same eligible prior floor in the official browser runtime.
+      // An explicit -1 preserves the current-floor fallback without rescanning.
+      const args = variableEdit ? [messageId, command]
+        : [messageId, useCurrentVariables ? { useCurrentVariables: true } : { dshPreviousMvuMessageId: priorId }]
+      const dispatched = await scriptDispatch.dispatch(sessionId, variableEdit ? 'DSH_VARIABLE_EDIT' : 'MESSAGE_RECEIVED', args, eventContext, {
+        eventId: transaction.eventId, signal: input.signal, lifecycleRevision: expectedLifecycleRevision,
+        ...(lazy ? { contextForBaseline: executionContext } : {})
+      })
       await record('runtime-completed', { handled: dispatched.handled === true, timedOut: dispatched.timedOut === true, executionLost: dispatched.executionLost === true, claimTimedOut: dispatched.claimTimedOut === true, phase: dispatched.phase, disposed: dispatched.disposed === true, error: dispatched.error, diagnostics: dispatched.diagnostics || [] })
       if (dispatched.handled !== true) {
         if (dispatched.initializationFailed === true) return await initializationRejected(str(dispatched.error))
         if (dispatched.unavailable === true || (input.durable === true && (dispatched.disposed === true || dispatched.timedOut === true || /超时|timed?\s*out|timeout/i.test(str(dispatched.error))))) {
-          await record('runtime-deferred', { availability: scriptDispatch.status?.(sessionId) })
+          await record('runtime-deferred', { availability: scriptDispatch.status?.(sessionId, expectedLifecycleRevision) })
           return { updated: false, deferred: true, deferredReason: dispatched.claimTimedOut === true ? 'claim-timeout' : 'delivery-interrupted', context: await fullContext(current) }
         }
         if (str(dispatched.error).trim() !== '' && !dispatched.timedOut && !dispatched.disposed

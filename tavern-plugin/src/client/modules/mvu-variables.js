@@ -8,8 +8,12 @@ function TavernMvuVariables(props) {
     const raw = view.mvuVisibility || (helper && helper.mvuVisibility) || null;
     return typeof normalizeMvuVisibility === 'function' ? normalizeMvuVisibility(raw) : null;
   }, [view.mvuVisibility, helper && helper.mvuVisibility]);
-  const floor = React.useMemo(function () { return readMvuVariableFloor(helper, view.latestAssistantTurn); }, [helper, view.latestAssistantTurn]);
-  const floorKey = floor ? floor.messageId + ':' + floor.swipeId + ':' + (visibility ? JSON.stringify(visibility) : '') : '';
+  const viewFloor = React.useMemo(function () { return readMvuVariableFloor(helper, view.latestAssistantTurn); }, [helper, view.latestAssistantTurn]);
+  const floorKey = viewFloor ? JSON.stringify([props.sessionId, viewFloor.turn, viewFloor.messageId, viewFloor.swipeId, visibility]) : '';
+  const revision = helper && helper.lifecycleRevision;
+  // Reopening or saving again can precede the view refresh. Use the reply only for this snapshot.
+  const [saved, setSaved] = React.useState(null);
+  const floor = saved && saved.viewFloor === viewFloor && saved.key === floorKey && saved.revision === revision ? saved.floor : viewFloor;
   const [open, setOpen] = React.useState(false);
   const [tab, setTab] = React.useState('fields');
   const [draft, setDraft] = React.useState(null);
@@ -18,68 +22,106 @@ function TavernMvuVariables(props) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
   const [notice, setNotice] = React.useState('');
-  const loadedRef = React.useRef('');
+  const loadedRef = React.useRef(null);
+  const liveRef = React.useRef(null);
+  liveRef.current = { key: floorKey, revision, viewFloor, floor };
   const dirtyRef = React.useRef(false);
   dirtyRef.current = dirty;
 
+  function editorData(source) {
+    const data = source.statData || {};
+    return visibility && !source.displayData && typeof maskMvuStatDataForEditor === 'function'
+      ? maskMvuStatDataForEditor(data, visibility) : data;
+  }
+  // A saved projection may omit the input to revealWhen. Compare the two
+  // projections instead of testing the condition again on masked data.
+  function locked(value, display) {
+    return value === MVU_HIDDEN_SENTINEL && display !== value;
+  }
+  function hiddenField(path) {
+    const base = loadedRef.current;
+    if (!base || !base.display) return null;
+    const displayText = rawAtPath(base.display, path);
+    return locked(rawAtPath(base.data, path), displayText) ? { displayText } : null;
+  }
+  function parseDraft() {
+    const parsed = parseMvuStatData(jsonText);
+    function preserveLocks(data, base, display) {
+      if (!data || typeof data !== 'object' || !base || typeof base !== 'object') return;
+      for (const key of Object.keys(data)) {
+        if (!Object.hasOwn(base, key)) continue;
+        if (locked(base[key], display?.[key])) data[key] = MVU_HIDDEN_SENTINEL;
+        else preserveLocks(data[key], base[key], display?.[key]);
+      }
+    }
+    const base = loadedRef.current;
+    if (base && base.display) preserveLocks(parsed, base.data, base.display);
+    return parsed;
+  }
+  function loadDraft(snapshot) {
+    const data = mvuCloneJson(editorData(snapshot.floor));
+    const display = visibility && (snapshot.floor.displayData || maskMvuStatDataForDisplay(snapshot.floor.statData, visibility));
+    loadedRef.current = { key: snapshot.key, revision: snapshot.revision, data, display };
+    setDraft(data);
+    setJsonText(serializeMvuStatData(data));
+    setDirty(false);
+  }
+  // A refresh can change the floor while the field or JSON draft is still open.
+  function matchesDraft(base, current) {
+    return base && current.floor && base.key === current.key && base.revision === current.revision
+      && JSON.stringify(base.data) === JSON.stringify(editorData(current.floor));
+  }
   React.useEffect(function () {
     if (!open) return;
-    if (!floor) { loadedRef.current = ''; return; }
-    const changedFloor = loadedRef.current !== floorKey;
+    if (!floor) { loadedRef.current = null; return; }
+    const changedFloor = !loadedRef.current || loadedRef.current.key !== floorKey;
     if (dirtyRef.current && !changedFloor) return;
-    const statData = floor.statData || {};
-    const editorData = visibility && typeof maskMvuStatDataForEditor === 'function' ? maskMvuStatDataForEditor(statData, visibility) : statData;
-    setDraft(mvuCloneJson(editorData));
-    setJsonText(serializeMvuStatData(editorData));
-    setDirty(false);
-    loadedRef.current = floorKey;
+    loadDraft(liveRef.current);
     if (changedFloor) { setError(''); setNotice(''); }
-  }, [open, floorKey, floor && floor.variables]);
+  }, [open, floorKey, revision, floor && floor.variables]);
 
   function toggle() {
     if (open) setOpen(false);
-    else { loadedRef.current = ''; setTab('fields'); setError(''); setNotice(''); setOpen(true); }
+    else { loadedRef.current = null; setTab('fields'); setError(''); setNotice(''); setOpen(true); }
   }
   function editPath(path, value) {
     if (path.some(function (key) { return key === '__proto__' || key === 'constructor' || key === 'prototype'; })) {
       setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.59745582", { p0: String(path.at(-1)) }) : ('不支持的变量名：' + String(path.at(-1)))));
       return;
     }
-    if (visibility && typeof describeMvuEditorNode === 'function' && describeMvuEditorNode(value, path, visibility, floor && floor.statData)) return;
+    if (hiddenField(path)) return;
     setDraft(function (current) { return mvuSetAtPath(current, path, value); });
     setDirty(true); setNotice(''); setError('');
   }
   function switchTab(next) {
     if (next === tab) return;
     if (next === 'fields') {
-      try {
-        const parsed = parseMvuStatData(jsonText);
-        setDraft(visibility && typeof maskMvuStatDataForEditor === 'function' && floor && floor.statData
-          ? maskMvuStatDataForEditor(restoreHiddenMvuStatData(parsed, floor.statData, visibility, { lockHidden: true }), visibility)
-          : parsed);
-      }
+      try { setDraft(parseDraft()); }
       catch (e) { setError(String(e.message || e)); return; }
     } else {
-      setJsonText(serializeMvuStatData(visibility && typeof maskMvuStatDataForEditor === 'function' ? maskMvuStatDataForEditor(draft, visibility) : draft));
+      setJsonText(serializeMvuStatData(draft));
     }
     setError(''); setTab(next);
   }
   function reset() {
     if (!floor) return;
-    const base = floor.statData || {};
-    const editorData = visibility && typeof maskMvuStatDataForEditor === 'function' ? maskMvuStatDataForEditor(base, visibility) : base;
-    setDraft(mvuCloneJson(editorData));
-    setJsonText(serializeMvuStatData(editorData));
-    setDirty(false); setError(''); setNotice('');
+    loadDraft(liveRef.current);
+    setError(''); setNotice('');
+  }
+  function staleDraft() {
+    setError((globalThis.__dshTavernT?.("mvuVariables.5c3d1853") ?? "对话已变化，变量未保存。请刷新后再试。"));
+    liveTavernView.invalidate(props.sessionId);
   }
   async function save() {
     if (busy || !floor || !floor.statData) return;
+    const base = loadedRef.current;
+    if (!matchesDraft(base, liveRef.current)) return staleDraft();
     let statData = draft;
     if (tab === 'json') {
-      try { statData = parseMvuStatData(jsonText); }
+      try { statData = parseDraft(); }
       catch (e) { setError(String(e.message || e)); return; }
     }
-    if (visibility && typeof restoreHiddenMvuStatData === 'function') {
+    if (visibility && !floor.displayData && typeof restoreHiddenMvuStatData === 'function') {
       statData = restoreHiddenMvuStatData(statData, floor.statData, visibility, { lockHidden: true });
     }
     setBusy(true); setError(''); setNotice('');
@@ -88,23 +130,25 @@ function TavernMvuVariables(props) {
         sessionId: props.sessionId,
         floor: floor,
         statData: statData,
-        lifecycleRevision: helper && helper.lifecycleRevision
-      }), { variableUpdate: { afterTurn: floor.turn, before: floor.statData } }), props.sessionId);
-      if (result && result.stale) {
-        setError((globalThis.__dshTavernT?.("mvuVariables.5c3d1853") ?? "对话已变化，变量未保存。请刷新后再试。"));
+        lifecycleRevision: revision
+      }), { variableUpdate: { afterTurn: floor.turn, before: base.data } }), props.sessionId);
+      const current = liveRef.current;
+      if (current.key !== base.key) return;
+      if (result && result.stale) return staleDraft();
+      if (!matchesDraft(base, current)) {
+        loadDraft(current);
         liveTavernView.invalidate(props.sessionId);
         return;
       }
-      // a value past a limit the card brings back (clamp) is saved brought back: show what was saved
-      if (result && result.variables && result.variables.stat_data) statData = result.variables.stat_data;
-      const nextEditorData = visibility && typeof maskMvuStatDataForEditor === 'function' ? maskMvuStatDataForEditor(statData, visibility) : statData;
-      setDraft(mvuCloneJson(nextEditorData));
-      setJsonText(serializeMvuStatData(nextEditorData));
-      setDirty(false);
+      const committed = result && result.updated && result.variables && result.variables.stat_data;
+      if (committed) statData = committed;
+      const next = { ...current, floor: { ...current.floor, statData, displayData: result && result.displayData } };
+      if (committed) setSaved(next);
+      loadDraft(next);
       const clamped = result && Array.isArray(result.clamped) ? result.clamped.length : 0;
       setNotice((globalThis.__dshTavernT?.("mvuVariables.7546035d") ?? "已保存到当前楼层") + (floor.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.7fc0ecfd", { p0: floor.turn }) : ('（第 ' + floor.turn + ' 轮）')) : ' #' + floor.messageId) + '。' + (clamped ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.92c678c1", { p0: clamped }) : (clamped + ' 项超出了卡写的范围，已按范围收回。')) : '') + (globalThis.__dshTavernT?.("mvuVariables.c47d8356") ?? "下一轮生成会读取新变量。"));
       liveTavernView.invalidate(props.sessionId);
-    } catch (e) { setError(String(e.message || e)); }
+    } catch (e) { if (liveRef.current.key === base.key) setError(String(e.message || e)); }
     finally { setBusy(false); }
   }
 
@@ -137,9 +181,7 @@ function TavernMvuVariables(props) {
 
   function node(value, path, label, depth) {
     const key = JSON.stringify(path);
-    const hiddenInfo = visibility && typeof describeMvuEditorNode === 'function'
-      ? describeMvuEditorNode(rawAtPath(floor && floor.statData, path), path, visibility, floor && floor.statData)
-      : null;
+    const hiddenInfo = hiddenField(path);
     if (hiddenInfo) {
       return h(InlineRow, { key: key, className: 'dsh-mvu-field', label: label },
         h('span', { className: 'dsh-mvu-hidden', title: (globalThis.__dshTavernT?.("mvuVariables.266a0695") ?? "隐藏属性，具体数值不可查看或直接修改") }, '🔒 ' + hiddenInfo.displayText));

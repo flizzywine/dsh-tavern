@@ -87,6 +87,55 @@ test('external theme families stay out of the base payload and load once on firs
   stop()
 })
 
+test('theme discovery skips selectors for stream updates and retains late class-based entry points', async () => {
+  const dom = new JSDOM('<html data-theme="crt"><head><style></style></head><body><main></main></body></html>')
+  const {document, Element, MutationObserver} = dom.window
+  const stream = document.querySelector('main'), style = document.querySelector('style')
+  const theme = splitStageThemes(css + `
+    [data-theme="aero"] .a { color: orange; }
+    .fork-gal-config { color: teal; }
+    .fork-cg { color: purple; }
+  `, {defaultTheme:'classic'})
+  const changes = []
+  class TrackingObserver extends MutationObserver {
+    observe(target, options) {
+      changes.push(options.attributeFilter)
+      super.observe(target, options)
+    }
+  }
+  const stop = createStageThemeSheet({style, theme, document, MutationObserver:TrackingObserver})
+  assert.match(style.textContent, /green/)
+  assert.doesNotMatch(style.textContent, /orange|teal|purple/)
+  assert.ok(changes.at(-1).includes('class'))
+  for (const method of ['matches', 'querySelector', 'querySelectorAll']) {
+    Element.prototype[method] = () => assert.fail(`Unexpected ${method} during a DOM update`)
+  }
+  for (let i = 0; i < 20; i++) {
+    const line = document.createElement('p')
+    line.className = 'stream-line'
+    line.innerHTML = '<span>text</span>'
+    stream.append(line)
+    stream.classList.toggle('streaming')
+    await Promise.resolve()
+  }
+  assert.doesNotMatch(style.textContent, /orange|teal|purple/)
+  stream.classList.add('fork-gal-config')
+  const portal = document.createElement('aside')
+  portal.innerHTML = '<div><div class="fork-cg"></div></div>'
+  document.body.append(portal)
+  await Promise.resolve()
+  assert.match(style.textContent, /teal/)
+  assert.match(style.textContent, /purple/)
+  assert.ok(!changes.at(-1).includes('class'))
+  portal.firstElementChild.setAttribute('data-fk-skin-art', 'custom')
+  document.documentElement.setAttribute('data-theme', 'aero')
+  await Promise.resolve()
+  assert.match(style.textContent, /orange/)
+  assert.match(style.textContent, /white/)
+  stop()
+  dom.window.close()
+})
+
 test('an outlined node gets one shared dilate filter per size and paint, re-read on resize and skin change', async () => {
   const dom = new JSDOM('<!doctype html><html><body><div class="s" data-fk-skin="a"></div></body></html>')
   const {document, MutationObserver} = dom.window

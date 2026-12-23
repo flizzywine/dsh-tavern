@@ -14,7 +14,7 @@
 - **后台 MVU 数值涨跌钳制**、**无 MVU 卡自动维护四维状态**。
 - **判定参数**：判定阈值、请求超时上限与附加裁判准则。
 
-在「设置 → DSH Tavern → 决策模型」配置连接、密钥和模型，测试连接并指定默认决策模型。叙事阻尼、命运之骰和舞台可在各自设置中选择已保存的模型，不选则跟随默认。关闭阻尼器不影响其他用途。
+在「设置 → 模型 → 决策模型」配置连接、密钥和模型，测试连接并指定默认决策模型。叙事阻尼、命运之骰和舞台可在各自设置中选择已保存的模型，不选则跟随默认。关闭阻尼器不影响其他用途。
 
 API Key 存在宿主安全凭据库，不写进设置文件；面板只拿到 `{ configured, source, keyName }`。
 
@@ -28,6 +28,11 @@ API Key 存在宿主安全凭据库，不写进设置文件；面板只拿到 `{
 | --- | --- | --- |
 | `narrative-damper:read` | `tavern.readDamperSettings()` | 配置 + 凭据状态（不含明文） |
 | `narrative-damper:update` | `tavern.updateDamperSettings({ patch })` | 只发改动字段，校验在宿主 |
+
+面板带 `gameId`（挂在某一局下）时改走本局接口：`read` 是 `tavern.readDamperGameConfig({ gameId })`，
+`update` 是 `tavern.updateDamperGameConfig({ gameId, values, reset })`。「启用」只落在这一局，
+没记录过的对局跟随全局 `enabled`，面板里可以「跟随全局默认」清掉本局记录；模型连接和其余裁定参数仍然写全局。
+老宿主没有本局接口时照旧读写全局。
 | `narrative-damper:set-key` | `tavern.setDamperKey({ provider, value })` | `value: null` 清除；环境变量名转键名引用 |
 | `narrative-damper:test` | `tavern.testDamperConnection({ config })` | 真发一次决策请求 |
 

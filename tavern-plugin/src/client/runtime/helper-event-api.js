@@ -80,11 +80,12 @@
                 await target.eventEmit.apply(target, arguments);
             };
 
-            function waitFor(name, read, checkCurrent) {
+            function waitFor(name, read, checkCurrent, parentWin) {
                 return new Promise(function (resolve, reject) {
                     assertOpen();
                     let subscription, finished = false;
                     function stop() {
+                        parentWin?.removeEventListener?.(name, listener);
                         if (subscription && typeof subscription.stop === "function") subscription.stop();
                         else target.eventOff(name, listener);
                     }
@@ -107,12 +108,14 @@
                     pendingWaits.add(cancel);
                     try {
                         subscription = target.eventOn(name, listener);
+                        if (!finished) parentWin?.addEventListener?.(name, listener);
                         // Support a synchronous registration callback without leaking it.
                         if (finished) stop();
                         else if (checkCurrent) listener();
                     } catch (error) { finish(false, error); }
                 });
             }
+            function globalEvent(name) { return "global_" + name + "_initialized"; }
             // Convenience extension: resolves to the next emission's argument array.
             // Registration happens synchronously, so an immediate emit is not lost.
             target.eventWaitOnce = function (name) {
@@ -153,20 +156,22 @@
                     try {
                         if (Reflect.set(parentWin, name, value)) {
                             mirroredParentGlobals.set(name, value);
+                            // A visible status iframe may already be waiting on its own event bus.
+                            if (typeof parentWin.Event === "function") parentWin.dispatchEvent(new parentWin.Event(globalEvent(name)));
                         }
                     } catch {}
                 }
-                return target.eventEmitAndWait("global_" + name + "_initialized");
+                return target.eventEmitAndWait(globalEvent(name));
             };
             target.waitGlobalInitialized = async function (name) {
                 assertOpen();
                 name = globalName(name);
                 const value = readGlobal(name);
                 if (settled(value)) return value;
-                return await waitFor("global_" + name + "_initialized", function () {
+                return await waitFor(globalEvent(name), function () {
                     const current = readGlobal(name);
                     return { ready: settled(current), value: current };
-                }, true);
+                }, true, accessibleParent());
             };
             // Match the established event strings without replacing existing custom
             // constants. These are local notifications, not a cross-frame bridge.

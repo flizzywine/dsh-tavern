@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { createFileSymlink } from './helpers/file-symlink.mjs'
 
@@ -19,29 +18,18 @@ async function harness(t) {
   return { root, user, builtin, skills: createTavernSkillModule({ directory: user, builtInDirectory: builtin }) }
 }
 
-test('游玩通过一个工具保留 DSH 的正文加载和 Tavern 的受限参考读取', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
+test('游玩工具直接加载获准 Skill 正文并限制参考读取', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
   const { skills } = await harness(t)
   await skills.write({ name: 'dialogue', purpose: 'writing', description: '争执场景', body: '按场景展开',
     references: [{ path: 'references/dialogue.md', content: '参考写法' }] })
   const definitions = new Map()
-  const tools = { register: tool => definitions.set(tool.name, tool), get: name => definitions.get(name) }
+  const tools = { register: tool => definitions.set(tool.name, tool), executable: () => undefined }
   const agent = { session: { id: 'play' } }
-  const signal = new AbortController().signal
-  const { apply } = await import(new URL('../../dsh-tool-skill/lib/index.js', pathToFileURL(process.env.DSH_BOOT_MODULE)))
   let enabled = true
   let available = true
-  const nativeSkill = { name: 'dialogue', provider: 'tavern', content: '按场景展开', invocation: { modelInvocable: true } }
-  apply({ tools, on() {}, workingDirectory: { ensure: async () => '/game', environment: () => undefined, host: () => undefined }, skills: {
-    async list(lookup) {
-      assert.equal(lookup.scope, agent)
-      assert.equal(lookup.signal, signal)
-      return enabled ? [nativeSkill] : []
-    },
-    async get() { return nativeSkill }
-  } })
   registerSkillTools({ tools, tavernSkills: skills, playSkillAvailable: async () => available,
     skillRoleFor: async () => 'foreground', skillEnabledFor: async () => enabled })
-  const call = (action, path, name = 'dialogue') => definitions.get(USE_SKILL_TOOL).execute({ action, name, ...(path ? { path } : {}) }, { agent, signal })
+  const call = (action, path, name = 'dialogue') => definitions.get(USE_SKILL_TOOL).execute({ action, name, ...(path ? { path } : {}) }, { agent })
   assert.match((await call('load')).content, /<skill_content name="dialogue"[\s\S]*按场景展开/)
   await assert.rejects(call('load', undefined, 'future-host-skill'), /未分配/)
   assert.deepEqual(await call('read_reference', 'references/dialogue.md'), { content: '参考写法' })
@@ -65,7 +53,7 @@ test('运行时升级后残留的长期偏好 Skill 不会被列出或加载', a
 
 test('运行时升级后残留的已退役内置 Skill 不会被列出，但允许用户自建同名 Skill', async t => {
   const { builtin, skills } = await harness(t)
-  for (const name of ['gentle-rewrite', 'advanced-capabilities']) {
+  for (const name of ['gentle-rewrite', 'advanced-capabilities', 'card-to-mvu', 'program-driven-card', 'edit-card']) {
     await mkdir(path.join(builtin, name), { recursive: true })
     await writeFile(path.join(builtin, name, 'SKILL.md'), `---\nname: ${name}\ndescription: old\n---\n旧内容`)
     assert.equal(await skills.read(name), null)
@@ -98,13 +86,11 @@ test('工作台能读取并修改前台专用用户 Skill，无需更改分配',
   const call = (tool, args, role = 'card') => registered.get(tool).execute(args, { agent: { session: { id: role } } })
   const read = (args, role) => call('tavern_read_skill', args, role)
   const visible = createSkillGatedTools()
-  assert.deepEqual(visible(['tavern_read_skill', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card', 'tavern_set_card_cover'], { id: 'card', events: [] }), [])
+  assert.deepEqual(visible(['tavern_read_skill', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card', 'tavern_set_card_cover'], { id: 'card', events: [] }), ['tavern_validate_card', 'tavern_set_card_cover'])
   for (const [skill, expected] of [
-    ['card-to-mvu', ['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_validate_card']],
-    ['card-to-program-driven', ['tavern_audit_card', 'tavern_pack_dshcard']],
+    ['adapt-dsht', ['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_validate_card', 'tavern_set_card_cover']],
     ['create-dsh-card', ['tavern_pack_dshcard', 'tavern_validate_card', 'tavern_set_card_cover']],
-    ['debug-card', ['tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card']],
-    ['image-prompt', ['tavern_set_card_cover']]
+    ['debug-card', ['tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card', 'tavern_set_card_cover']]
   ]) {
     const event = { type: 'tool/result', data: { content: '<skill_content name="' + skill + '">' } }
     assert.deepEqual(visible(['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card', 'tavern_set_card_cover'], { id: skill, events: [event] }), expected)

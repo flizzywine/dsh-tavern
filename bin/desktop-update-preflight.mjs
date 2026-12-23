@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { windowsCommandArgs, windowsProcessProbe } from './service-process-identity.mjs'
 import desktopRuntime from './official-desktop-runtime.cjs'
 import { isLoopbackHost, resolveBindHost, serviceOrigin } from './service-address.mjs'
 
@@ -23,7 +24,7 @@ export async function findStandaloneDesktopService({ dshHome, sourceRoot, execut
 
     const exe = windowsPath(executable)
     const bootstrap = windowsPath(bootstrapFor(executable))
-    if (!exe || !bootstrap || !exe.endsWith('\\deepseek harness.exe') ||
+    if (!exe || !bootstrap || !exe.endsWith('.exe') ||
         !bootstrap.endsWith('\\@deepseek-ai\\dsh-desktop-host\\lib\\cli.js')) return null
 
     const bindHost = resolveBindHost(record.bindHost)
@@ -31,17 +32,13 @@ export async function findStandaloneDesktopService({ dshHome, sourceRoot, execut
     if (!isLoopbackHost(bindHost)) expected.push('--trusted-host', `${new URL(serviceOrigin(bindHost, record.port)).hostname}:${record.port}`)
     // Query only the recorded PID. Never propagate the command line or probe
     // errors, which could contain local paths or sensitive process arguments.
-    const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -Filter 'ProcessId = ${record.pid}' -ErrorAction Stop | ForEach-Object { [pscustomobject]@{pid=$_.ProcessId; command=$_.CommandLine; created=$_.CreationDate.ToUniversalTime().ToString('o')} | ConvertTo-Json -Compress }`],
-    { encoding: 'utf8', windowsHide: true, timeout: 3000, maxBuffer: 16 * 1024 })
+    const { stdout } = await exec(...windowsProcessProbe(record.pid))
     const current = JSON.parse(stdout)
     const age = Date.parse(record.startedAt) - Date.parse(current.created)
-    if (current.pid !== record.pid || !Number.isFinite(age) || age < 0 || age > RECORD_WRITE_GRACE_MS ||
+    if (current.pid !== record.pid || (record.startToken ? record.startToken !== current.created :
+        !Number.isFinite(age) || age < 0 || age > RECORD_WRITE_GRACE_MS) ||
         typeof current.command !== 'string') return null
-    const command = current.command.trim()
-    const tokens = [...command.matchAll(/(?:^|\s+)(?:"([^"]+)"|([^"\s]+))(?=\s|$)/g)]
-    if (tokens.map(token => token[0]).join('') !== command) return null
-    const [actualExe, ...args] = tokens.map(token => token[1] ?? token[2])
+    const [actualExe, ...args] = windowsCommandArgs(current.command)
     if (windowsPath(actualExe) !== exe || args.length !== expected.length) return null
     args[1] = windowsPath(args[1])
     return expected.every((arg, index) => arg === args[index]) ? { pid: record.pid } : null

@@ -183,16 +183,25 @@ export function createForegroundHandoff(options = {}) {
   }
 
   // startedBefore: when this process started; work begun since then is live, not left over.
-  async function recover(chatIds, { startedBefore } = {}) {
+  async function recover(chatIds, { startedBefore, prefetched, shouldYield, isCancelled } = {}) {
     if (typeof store.readChat !== 'function' || typeof tasks.recover !== 'function') return
     for (const chatId of chatIds || []) {
+      if (isCancelled?.()) return
+      if (shouldYield?.()) {
+        await new Promise(resolve => { const t = setTimeout(resolve, 60); t.unref?.() })
+        if (isCancelled?.()) return
+      }
       try {
-        const chat = await (store.readState || store.readChat)(chatId)
+        const cached = prefetched?.get?.(chatId)
+        const chat = cached ?? await (store.readState || store.readChat)(chatId)
         if (chat === undefined) continue
-        await tasks.recover(chat, {
+        const result = await tasks.recover(chat, {
           ...(startedBefore ? { startedBefore } : {}),
-          ...(store.readState ? { prefetchedState: chat } : {})
+          ...(cached || store.readState ? { prefetchedState: chat } : {})
         })
+        if (cached && result?.status && result.status !== 'unchanged' && result.chat) {
+          prefetched.set(chatId, result.chat)
+        }
       } catch (error) {
         logger.error('dsh-tavern: 恢复后台周期失败 ' + str(chatId), error && error.message || error)
       }

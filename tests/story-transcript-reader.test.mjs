@@ -24,7 +24,7 @@ function projectFields(message, fields) {
 }
 const summary = message => ({ role: message.role, turn: message.turn, greeting: message.greeting })
 
-function fixture(messages, { paged = true, revision = 7, regeneratedDshTurns, readToolEvents, readVariableVisibility } = {}) {
+function fixture(messages, { paged = true, revision = 7, regeneratedDshTurns, readToolEvents, readVariableVisibility, maxCacheBytes } = {}) {
   const state = { messages: messages.map(message => ({ ...message })), revision, summariesCalled: 0, fullReads: 0 }
   const window = (before, limit, messageFields) => {
     const end = before ?? state.messages.length
@@ -54,11 +54,31 @@ function fixture(messages, { paged = true, revision = 7, regeneratedDshTurns, re
     },
     readToolEvents,
     readVariableVisibility,
+    maxCacheBytes,
     messageFields: storyTranscriptMessageFields,
     limit: 3
   })
   return { reader, state }
 }
+
+test('展开的长历史仍完整返回，正文缓存只保留字节预算内的版本', async () => {
+  const { reader, state } = fixture(Array.from({ length: 5 }, (_, index) => ({
+    role: 'assistant', turn: index + 1, text: '正文'.repeat(3000) + index
+  })), { maxCacheBytes: 50_000 })
+
+  const first = await reader('session')
+  assert.equal((await reader('session')).storyTranscript, first.storyTranscript)
+  const expanded = await reader('session', 0)
+  assert.deepEqual(expanded.storyTranscript.messages.map(row => row.message.text), state.messages.map(row => row.text))
+  assert.ok((await reader('session', 0)).storyTranscript !== expanded.storyTranscript, '超过预算的窗口不应驻留')
+  assert.equal((await reader('session')).storyTranscript, first.storyTranscript)
+
+  state.revision++
+  const second = await reader('session')
+  assert.equal((await reader('session')).storyTranscript, second.storyTranscript)
+  state.revision--
+  assert.ok((await reader('session')).storyTranscript !== first.storyTranscript, '总预算不足时应淘汰旧版本')
+})
 
 test('变量工具的新旧轨迹都先按路径遮罩，再显示简短文本', async () => {
   const report = { available: true, action: 'read', path: '/人物', found: true, type: 'object', entries: [

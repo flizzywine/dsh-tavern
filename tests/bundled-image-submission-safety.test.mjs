@@ -1,6 +1,8 @@
 import { createImageQueue } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-queue.js'
 import { createResultSaver } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/job-output.js'
 import { createJobStore } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/job-store.js'
+import { restoreJobs } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/job-history.js'
+import { syntheticFixture } from './helpers/synthetic-link-fixture.mjs'
 import { normalizePromptUsage } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/prompt-structure.js'
 import { usesWorldbook } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/generation-selection.js'
 import test from 'node:test'
@@ -32,6 +34,28 @@ function persistence(jobs, writer) {
   return { persist, warnings, snapshots }
 }
 const trackedJob = extra => ({ id: 'tracked', state: 'running', backend: 'atlascloud', requestStarted: true, submissionTracked: true, createdAt: 1, ...extra })
+
+test('相同的大型参考资料只落盘一次，重启并删除首份作业后仍能独立保存', async t => {
+  const root = syntheticFixture(t, 'tavern-image-snapshots-')
+  const definitions = { characters: [{ id: 'one', traits: { face: '细节'.repeat(3000) } }] }
+  const jobs = new Map(['first', 'second'].map(id => [id, trackedJob({ id, state: 'done',
+    referenceSnapshot: { definitions: copy(definitions), references: [{ label: id }] } })]))
+  const initial = persistence(jobs)
+  await initial.persist({ required: true })
+  const saved = initial.snapshots[0]
+  assert.equal(saved.second.referenceSnapshot.definitionsFrom, 'first')
+  assert.equal(saved.second.referenceSnapshot.definitions, undefined)
+  const restored = new Map()
+  await restoreJobs({
+    jobs: restored, registerJob: job => restored.set(job.id, job), jobsFile: 'jobs.json',
+    cacheDir: root, cardGalleryDir: root, cardImageDir: root,
+    readJson: async (file, fallback) => file === 'jobs.json' ? saved : fallback, logger: {},
+  })
+  restored.delete('first')
+  const next = persistence(restored)
+  await next.persist({ required: true })
+  assert.deepEqual(next.snapshots[0].second.referenceSnapshot, jobs.get('second').referenceSnapshot)
+})
 
 test('required 落盘不能被前面的 best-effort 合并并吞掉失败', async () => {
   const { persist, snapshots, warnings } = persistence(new Map([['tracked', trackedJob()]]), async () => { throw new Error('mock disk full') })

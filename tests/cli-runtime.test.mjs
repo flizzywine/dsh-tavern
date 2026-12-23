@@ -99,7 +99,14 @@ test('runtime lock pins the complete DSH release with portable integrity-checked
   const lock = JSON.parse(readFileSync(new URL('../config/cli-runtime/package-lock.json', import.meta.url)))
   const manifest = JSON.parse(readFileSync(new URL('../config/cli-runtime/package.json', import.meta.url)))
   assert.deepEqual(lock.packages[''].dependencies, manifest.dependencies)
+  // SVG headers reach native metadata parsing before the raster-only admission check.
+  const atLeast = (version, minimum) => {
+    const actual = version.split('.').map(Number), required = minimum.split('.').map(Number)
+    return actual[0] > required[0] || actual[0] === required[0] && (actual[1] > required[1] || actual[1] === required[1] && actual[2] >= required[2])
+  }
+  assert.ok(atLeast(lock.packages['node_modules/sharp'].version, '0.35.5'), 'sharp must include the librsvg security fix')
   for (const [location, pkg] of Object.entries(lock.packages)) {
+    if (location.startsWith('node_modules/@img/sharp-libvips-')) assert.ok(atLeast(pkg.version, '1.3.4'), location)
     if (!location) continue
     assert.match(location, /^node_modules\//)
     assert.equal(pkg.link, undefined)

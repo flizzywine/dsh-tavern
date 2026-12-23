@@ -1,4 +1,4 @@
-import { createMvuDiagnosticExport } from './mvu-diagnostics.js'
+import { createMvuDiagnosticExport, diagnosticZip, redactDiagnostic } from './mvu-diagnostics.js'
 import { OFFICIAL_MVU_VERSION, inspectOfficialMvuAsset } from './official-mvu-assets.js'
 import { createPresetDiagnostics } from './preset-diagnostics.js'
 
@@ -10,7 +10,8 @@ export function createTavernLogExporter({
   chatForSession, sessionStore, agentRegistry, backgroundParentSessionId, getPersistence, getSessionQuery, getAttachments,
   readChatCard, readCardExtensions, worldBooks, tavernRemoteAssets,
   mvuDiagnostics, compatibilityDiagnostics, apiDiagnostics, displayRuntimeStore,
-  performanceDiagnostics, requestPerformance, sessionProjection, applicationUpdater, fullTemplateRuntime, readRuntime
+  performanceDiagnostics, requestPerformance, sessionProjection, applicationUpdater, fullTemplateRuntime, readRuntime,
+  runtimeLogs
 }) {
   // Captures from the diagnostics store, falling back to ones old saves kept inline.
   async function displayDiagnosticFrames(chat) {
@@ -19,6 +20,28 @@ export function createTavernLogExporter({
       const runtime = message.displayRuntime.version === 2 ? stored[String(message.turn)] : message.displayRuntime
       return (runtime?.frames || []).map(frame => ({ turn: message.turn, partIndex: frame.partIndex, panelId: frame.panelId, placement: frame.placement, capturedAt: frame.capturedAt, console: frame.console, errors: frame.errors, network: frame.network }))
     })
+  }
+
+  // No bound Tavern conversation (e.g. opened from the card library before any game started):
+  // still worth a bundle, since the performance/runtime data it carries is process-level, not per-session.
+  async function exportProcessDiagnostics() {
+    const notes = ['这份诊断包没有绑定到具体的 Tavern 对话：不含剧情、人物卡、预设或正文，只有服务端请求耗时、最近警告/报错与运行环境。',
+      'performance/summary.json 是当前服务进程和最近上报浏览器的限量性能摘要，不限于某一局；重启服务会清空。接口耗时可能包含模型或生图等待，不代表主线程卡顿。浏览器长任务仅统计超过 100ms 的任务；不支持该 API 时不代表没有卡顿。']
+    const entries = []
+    const performanceContent = JSON.stringify({ ...performanceDiagnostics.read(), requests: requestPerformance.read(), replyProjection: sessionProjection.stats() })
+    entries.push({ path: 'performance/summary.json', content: performanceContent })
+    const logLines = runtimeLogs ? runtimeLogs.read() : []
+    entries.push({ path: 'logs/runtime.json', content: JSON.stringify(logLines) })
+    let updateDiagnostics
+    try { updateDiagnostics = applicationUpdater?.diagnostics?.() } catch {}
+    if (updateDiagnostics) {
+      entries.push({ path: 'update/diagnostics.json', content: JSON.stringify(redactDiagnostic(updateDiagnostics)) })
+      notes.push('update/diagnostics.json 为本机更新记录，包含检查来源、回退原因和安装结果；限量保留，不补录安装此版本前的故障。')
+    }
+    const environment = { runtime: { ...readRuntime(), platform: process.platform, arch: process.arch, nodeVersion: process.version } }
+    entries.push({ path: 'environment.json', content: JSON.stringify(redactDiagnostic(environment), null, 2) })
+    entries.push({ path: 'README.txt', content: notes.join('\n') })
+    return { filename: 'dsh-tavern-diagnostics-process-' + Date.now() + '.zip', buffer: diagnosticZip(entries) }
   }
 
   return async function exportTavernLogs(requestedSessionId, options = {}) {
@@ -37,7 +60,11 @@ export function createTavernLogExporter({
       chat = parentId ? await chatForSession(parentId) : undefined
       if (chat) sessionId = parentId
     }
-    if (!chat) throw new Error('当前 Session 没有绑定 Tavern 对话')
+    if (!chat) {
+      const exported = await exportProcessDiagnostics()
+      if (options && options.format === 'buffer') return { filename: exported.filename, buffer: exported.buffer, bytes: exported.buffer.length }
+      return { filename: exported.filename, base64: exported.buffer.toString('base64') }
+    }
     const diagnostic = await mvuDiagnostics.read(sessionId)
     const backgroundSessionIds = [...new Set(diagnostic.records.map(record => record.traceSessionId).filter(Boolean))]
     let compatibilityDiagnostic

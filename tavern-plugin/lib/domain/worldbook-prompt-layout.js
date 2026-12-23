@@ -1,8 +1,8 @@
-import { classifyWorldbookEntry } from './worldbook-entry-classification.js'
+import { isWorldBookEntryLockedToTail } from './worldbook-entry-dynamic.js'
 import { mergeWorldBooks } from './worldbook-merge.js'
 import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
-import { worldBookChannel } from './worldbook-channel.js'
+import { worldBookChannel, worldBookChannelValue } from './worldbook-channel.js'
 import {
   DEFAULT_WORLD_BOOK_TOKEN_BUDGET,
   estimateWorldBookTokens,
@@ -73,7 +73,7 @@ export function buildWorldBookPromptLayout({
       revision: record.revision,
       name: record.view?.displayName || record.document?.name || '未命名世界书',
       format: record.view?.format || 'sillytavern-worldbook',
-      channel: record.view?.channel || 'auto',
+      channel: worldBookChannelValue(record.view?.channel),
       isGlobal,
       isPrimary
     }
@@ -117,12 +117,12 @@ export function buildWorldBookPromptLayout({
     originOf = entry => lookup.get(Number(entry.sourceUid)) || { bookIndex: 0, originalEntry: entry }
   }
 
-  const enabled = (effectiveRecord.view?.entries || []).filter(entry => entry.enabled !== false && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry))
-  const prefixRaw = promptOrder(enabled.filter(entry => classifyWorldbookEntry(entry).kind === 'static-constant'))
-  const tailRaw = promptOrder(enabled.filter(entry => {
-    const type = classifyWorldbookEntry(entry)
-    return type.kind === 'static-tail' || type.kind === 'dynamic-constant'
-  }))
+  const enabled = (effectiveRecord.view?.entries || []).filter(entry => entry.constant === true && entry.enabled !== false && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry))
+  // The editor sees identity macros before the play book substitutes the names.
+  const locked = new Set(enabled.filter(isWorldBookEntryLockedToTail))
+  const inTail = entry => locked.has(entry) || worldBookChannel(entry) === 'tail'
+  const prefixRaw = promptOrder(enabled.filter(entry => !inTail(entry)))
+  const tailRaw = promptOrder(enabled.filter(inTail))
 
   const settings = worldBookSettings(effectiveRecord)
 
@@ -130,11 +130,11 @@ export function buildWorldBookPromptLayout({
     const origin = originOf(entry)
     const book = books[origin.bookIndex] || books[0]
     const orig = origin.originalEntry || entry
-    const type = classifyWorldbookEntry(entry)
+    const dynamic = locked.has(entry)
     const content = String(orig.content ?? entry.content ?? '')
     const tokens = estimateWorldBookTokens(content)
     const channel = worldBookChannel(entry)
-    const chargesBudget = channel === 'tail' || (entry.constant !== true && channel === 'auto')
+    const chargesBudget = channel === 'tail'
     const budgetCost = chargesBudget ? tokens + 2 : 0
     return {
       id: `${book.index}:${orig.ref}`,
@@ -153,11 +153,11 @@ export function buildWorldBookPromptLayout({
       chargesBudget,
       budgetEvicted: false,
       zone,
-      kind: type.kind,
-      dynamic: type.dynamic,
-      lockedToTail: type.dynamic,
+      kind: dynamic ? 'dynamic-constant' : zone === 'tail' ? 'static-tail' : 'static-constant',
+      dynamic,
+      lockedToTail: dynamic,
       constant: entry.constant === true,
-      forcedChannel: entry.constant !== true && channel !== 'auto',
+      forcedChannel: false,
       channel,
       channelInherited: orig.channelInherited !== false,
       order: Number(orig.order ?? entry.order ?? 100),

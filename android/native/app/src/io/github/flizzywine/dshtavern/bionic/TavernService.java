@@ -505,8 +505,12 @@ public final class TavernService extends Service {
             String sid = ev.optString("sessionId", "");
             String title = ev.optString("title", "");
             int active = Math.max(0, ev.optInt("activeCount", activeTurnsCount));
-            activeTurnsCount = active;
-            applyWakeLock();
+            // Standalone illustration placeholders must not keep the CPU awake indefinitely.
+            int turns = Math.max(0, ev.optInt("turnCount", active));
+            if (activeTurnsCount != turns) {
+                activeTurnsCount = turns;
+                applyWakeLock();
+            }
 
             LiveStatusController live = LiveStatusController.get(this);
             SessionNotifier notifier = SessionNotifier.get(this);
@@ -514,17 +518,10 @@ public final class TavernService extends Service {
                     uiForeground, uiWebVisible, activeUiSessionId, sid
             );
 
-            if ("turn_start".equals(kind)) {
-                live.update(new LiveStatusController.Snapshot(
-                        LiveStatusController.StateKind.RUNNING,
-                        sid, "写作中", title, "正在生成回复…", Math.max(1, active)
-                ), false);
-            } else if ("attention".equals(kind)) {
+            live.update(LiveStatusController.fromEvent(ev, active),
+                    !"turn_start".equals(kind) && !"progress".equals(kind));
+            if ("attention".equals(kind)) {
                 String detail = ev.optString("detail", "");
-                live.update(new LiveStatusController.Snapshot(
-                        LiveStatusController.StateKind.ATTENTION,
-                        sid, "等你选", title, detail.isEmpty() ? "等待你的选择或确认" : detail, Math.max(1, active)
-                ), true);
                 if (!suppressBanner) {
                     notifier.postSessionAlert(
                             SessionNotifier.AlertType.ATTENTION, sid,
@@ -535,17 +532,6 @@ public final class TavernService extends Service {
                     HapticSoundEngine.get(this).haptic("threshold");
                 }
             } else if ("turn_done".equals(kind)) {
-                if (active > 0) {
-                    live.update(new LiveStatusController.Snapshot(
-                            LiveStatusController.StateKind.RUNNING,
-                            sid, "写作中", title, "仍有 " + active + " 轮对话生成中…", active
-                    ), false);
-                } else {
-                    live.update(new LiveStatusController.Snapshot(
-                            LiveStatusController.StateKind.DONE,
-                            sid, "已完成", title, "本轮回复已完成", 0
-                    ), true);
-                }
                 if (!suppressBanner) {
                     notifier.postSessionAlert(
                             SessionNotifier.AlertType.DONE, sid,
@@ -557,17 +543,6 @@ public final class TavernService extends Service {
                 }
             } else if ("turn_failed".equals(kind)) {
                 String err = ev.optString("error", "");
-                if (active > 0) {
-                    live.update(new LiveStatusController.Snapshot(
-                            LiveStatusController.StateKind.RUNNING,
-                            sid, "写作中", title, "另有对话出错，其余生成中…", active
-                    ), false);
-                } else {
-                    live.update(new LiveStatusController.Snapshot(
-                            LiveStatusController.StateKind.FAILED,
-                            sid, "出错了", title, err.isEmpty() ? "本轮生成失败" : err, 0
-                    ), true);
-                }
                 if (!suppressBanner) {
                     notifier.postSessionAlert(
                             SessionNotifier.AlertType.FAILED, sid,
@@ -576,15 +551,6 @@ public final class TavernService extends Service {
                     );
                 } else {
                     HapticSoundEngine.get(this).playErrorCue("turn:" + sid);
-                }
-            } else if ("turn_aborted".equals(kind)) {
-                if (active > 0) {
-                    live.update(new LiveStatusController.Snapshot(
-                            LiveStatusController.StateKind.RUNNING,
-                            sid, "写作中", title, "仍有 " + active + " 轮对话生成中…", active
-                    ), false);
-                } else {
-                    live.update(null, false);
                 }
             }
         } catch (Exception ignored) {
@@ -1499,6 +1465,7 @@ public final class TavernService extends Service {
 
     private void startServer() throws Exception {
         ensurePayload(false);
+        PerfBenchmark.prepareProfile(this, root);
         syncAgyProfileBundle();
         File dsh = new File(root, "home/.dsh-tavern");
         File credentials = new File(dsh, ".credentials.yaml");
