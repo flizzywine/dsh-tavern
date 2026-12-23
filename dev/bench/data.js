@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798000741058,
+  "lastUpdate": 1798022717655,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -2754,6 +2754,60 @@ window.BENCHMARK_DATA = {
             "value": 63.7,
             "unit": "MB",
             "extra": "min=62.46, max=74.04, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "codex@openai.com",
+            "name": "Codex",
+            "username": "codex"
+          },
+          "committer": {
+            "email": "codex@openai.com",
+            "name": "Codex",
+            "username": "codex"
+          },
+          "distinct": true,
+          "id": "463a4bdf56b17d3227712a3620a8e1543beb5a57",
+          "message": "fix(android): transition directly from real session list into target story scene",
+          "timestamp": "2026-12-23T17:24:56+08:00",
+          "tree_id": "161dbfa80ee151c68eee9a1a1954cb99e33ed360",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/463a4bdf56b17d3227712a3620a8e1543beb5a57"
+        },
+        "date": 1798022717104,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 344,
+            "unit": "ms",
+            "extra": "min=336, max=344, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1566,
+            "unit": "ms",
+            "extra": "min=1508, max=1598, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 335,
+            "unit": "ms",
+            "extra": "min=321, max=337, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 70.86,
+            "unit": "MB",
+            "extra": "min=68.71, max=74.09, runs=3"
           }
         ]
       }
