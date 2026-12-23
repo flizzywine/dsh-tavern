@@ -448,7 +448,7 @@ export function createStageDirector(deps) {
         const mods = await deps.mods?.prepare(chat,turn,{target,preview:true,isCurrent:current,streamSource:streamSource(''),memo:modMemo})
         const automatic = await automaticAssets(chat)
         const input = {...assets,automatic,activeStageSkin:deps.activeStageSkin,playerName:chat.macroState?.userName,playerInput:playerInputBefore(chat,chat.messages.length,assets.raw),stateSource:await deps.stateSource?.(chat,assets.raw),...(mods ? {mods} : {}),items:prepareStageItems(assets.raw,chat,chat.messages.length),condition:settledCondition(chat,chat.messages.length),engine,target,record,predecessor:recordsThrough(chat,chat.messages.length - 1,history).records,
-          opening:greeting ? await greetingEnd(assets, chat, greeting) : undefined,modelInfo:await deps.modelInfo?.(engine.directorModel)}
+          opening:greeting ? openingOf(assets,greeting).state : undefined,modelInfo:await deps.modelInfo?.(engine.directorModel)}
         job.pack = createStreamingPackDirector({input,twoChunks:true,identity:{sessionId:chat.sessionId,branchId:job.branchId,bodyOperationId:operation.id,nativeTurn:turn},
           current, openConversation:deps.openConversation,
           async prepareWindow({source,carried,signal,committed}) {
