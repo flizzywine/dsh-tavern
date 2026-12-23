@@ -43,7 +43,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private WebView web;
     private LinearLayout sheet;
     private NativeSidebar sidebar;
-    private View scrim;
+    private View scrim, sessionCover;
     private TextView heading, full, create, empty, search, settings, models;
     private final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
@@ -65,7 +65,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private VelocityTracker tracker;
     private ValueAnimator animation;
     private JSONObject deferredList;
-    private Runnable afterClose;
+    private boolean sessionFrameReady;
     static final PathInterpolator EASING = new PathInterpolator(.25f, .46f, .28f, 1f);
     private final Runnable timeout = () -> {
         if (pending != 0) {
@@ -85,6 +85,13 @@ final class NativeSessionDrawer extends FrameLayout {
     void attach(WebView view) {
         web = view;
         HapticSoundEngine.prepareSelection(getContext());
+
+        // A separate opaque surface stays behind the sliding sheet. The web
+        // renderer keeps drawing beneath it so visual-state callbacks can run.
+        sessionCover = new View(getContext());
+        sessionCover.setVisibility(INVISIBLE);
+        sessionCover.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(sessionCover, new LayoutParams(MATCH, MATCH));
 
         scrim = new View(getContext());
         scrim.setBackgroundColor(0x59000000);
@@ -174,6 +181,7 @@ final class NativeSessionDrawer extends FrameLayout {
     void theme(int background, boolean light) {
         if (sheet == null || bg == background) return;
         bg = background;
+        sessionCover.setBackgroundColor(background | 0xff000000);
         ink = light ? 0xff29201a : 0xfffaf9f5;
         muted = light ? 0xff71655d : 0xffbdb5ad;
         accent = light ? 0xff954526 : 0xffefac90;
@@ -296,7 +304,16 @@ final class NativeSessionDrawer extends FrameLayout {
                 }
             }
         } else if (pending != 0 && data.optInt("request") == pending) {
-            if ("ready".equals(type)) finish(true);
+            if ("ready".equals(type)) {
+                web.postVisualStateCallback(pending, new WebView.VisualStateCallback() {
+                    @Override public void onComplete(long request) {
+                        if (pending == request) {
+                            sessionFrameReady = true;
+                            revealSessionIfReady();
+                        }
+                    }
+                });
+            }
             if ("failed".equals(type)) finish(false);
         }
     }
@@ -345,20 +362,39 @@ final class NativeSessionDrawer extends FrameLayout {
         pages.nav.clear();
         if (!active.equals(row.id)) {
             int request = pending = nextRequest();
+            sessionFrameReady = false;
+            sessionCover.animate().cancel();
+            sessionCover.setAlpha(1);
+            sessionCover.setVisibility(VISIBLE);
             accessibility();
-            afterClose = () -> {
-                if (pending != request) return;
-                postDelayed(timeout, 10000);
-                channel.send("select", row.id, request);
-            };
+            postDelayed(timeout, 10000);
+            // Begin the exit now and let target rendering run concurrently.
+            postOnAnimation(() -> {
+                if (pending == request) channel.send("select", row.id, request);
+            });
         }
         settle(false);
     }
 
+    private void revealSessionIfReady() {
+        if (pending != 0 && sessionFrameReady && progress == 0) finish(true);
+    }
+
+    private void clearSessionCover() {
+        sessionCover.animate().cancel();
+        sessionCover.setVisibility(INVISIBLE);
+        sessionCover.setAlpha(1);
+    }
+
     private void finish(boolean ok) {
         removeCallbacks(timeout);
-        afterClose = null;
+        sessionFrameReady = false;
         pending = 0;
+        if (ok && sessionCover.getVisibility() == VISIBLE && !reduced && ValueAnimator.areAnimatorsEnabled()) {
+            sessionCover.animate().alpha(0).setDuration(140).withEndAction(() -> {
+                if (pending == 0) clearSessionCover();
+            }).start();
+        } else clearSessionCover();
         if (!ok) {
             Toast.makeText(getContext(), "未能确认会话已打开，请重新选择", Toast.LENGTH_SHORT).show();
             if (collapsed && web.isShown()) settle(true);
@@ -382,6 +418,7 @@ final class NativeSessionDrawer extends FrameLayout {
         composer.clear();
         hide();
         finish(true);
+        clearSessionCover();
         rows.clear();
         active = "";
         collapsed = false;
@@ -410,11 +447,8 @@ final class NativeSessionDrawer extends FrameLayout {
         web.setTranslationX(DrawerMotion.contentOffset(progress, width, dp(32)));
         if (progress == 0) {
             flushList();
-            // Submit the final frame before WebView starts replacing the story.
-            if (afterClose != null) {
-                postOnAnimation(afterClose);
-                afterClose = null;
-            }
+            // Closing the sheet alone does not authorize revealing any web frame.
+            revealSessionIfReady();
         }
     }
 
@@ -435,7 +469,7 @@ final class NativeSessionDrawer extends FrameLayout {
         animation = ValueAnimator.ofFloat(progress, end);
         animation.setInterpolator(EASING);
         int duration = DrawerMotion.durationMs(target, end - progress);
-        animation.setDuration(afterClose == null ? duration : Math.min(180, duration));
+        animation.setDuration(pending == 0 ? duration : Math.min(180, duration));
         animation.addUpdateListener(a -> move((float) a.getAnimatedValue()));
         animation.start();
     }
