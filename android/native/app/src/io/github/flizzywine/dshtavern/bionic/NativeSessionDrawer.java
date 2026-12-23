@@ -45,7 +45,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private NativeSidebar sidebar;
     private View scrim;
     private TextView heading, full, create, empty, search, settings, models;
-    final NativeComposer composer = new NativeComposer(this);
+    private final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
     private boolean navigation, library;
     boolean reduced;
@@ -263,18 +263,14 @@ final class NativeSessionDrawer extends FrameLayout {
         }
     }
 
-    // A DOM update can precede Chromium's first drawable frame.
-    void afterWebFrame(int request, java.util.function.LongConsumer ready) {
-        web.postVisualStateCallback(request, new WebView.VisualStateCallback() {
-            @Override public void onComplete(long id) { ready.accept(id); }
-        });
-    }
-
     void receive(String type, JSONObject data) throws JSONException {
         if ("settingsReady".equals(type)) {
             if (settingsRequest != 0 && data.optInt("request") == settingsRequest) {
-                afterWebFrame(settingsRequest, request -> {
-                    if (settingsRequest == request) hide();
+                // A DOM update can precede Chromium's first drawable frame.
+                web.postVisualStateCallback(settingsRequest, new WebView.VisualStateCallback() {
+                    @Override public void onComplete(long request) {
+                        if (settingsRequest == request) hide();
+                    }
                 });
             }
             return;
@@ -372,7 +368,6 @@ final class NativeSessionDrawer extends FrameLayout {
 
     boolean back() {
         if (settingsRequest != 0) { hide(); return true; }
-        if (composer.inline()) { composer.save(); return true; }
         if (pages != null && pages.nav.back()) return true;
         if (progress == 0 && !open && !dragging) return false;
         dragging = false;
@@ -527,7 +522,6 @@ final class NativeSessionDrawer extends FrameLayout {
     private boolean intercepted;
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
-        if (composer.inline()) return super.dispatchTouchEvent(e);
         if ((pending != 0 || settingsRequest != 0) && web.isShown()) return true;
         if (!collapsed || pages.nav.active()) return super.dispatchTouchEvent(e);
         int action = e.getActionMasked();

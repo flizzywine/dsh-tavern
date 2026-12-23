@@ -222,7 +222,6 @@ public final class MainActivity extends Activity {
                     armImeAnimWatchdog();
                     int imeBottom = Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom);
                     currentImePx = imeBottom;
-                    root.composer.move(imeBottom);
                     if (nativeBridge != null && nativeBridge.isImeSyncEnabled()) {
                         pushNativeImeFrame(imeBottom, targetImePx, true, true);
                     }
@@ -1012,7 +1011,6 @@ public final class MainActivity extends Activity {
 
     private void applyWebInsets(
             WindowInsets insets, Insets cutout, Insets bars, Insets ime, boolean fromNativeAnim) {
-        root.composer.settle(bars, ime.bottom);
         if (web == null) return;
         boolean syncMode = nativeBridge != null && nativeBridge.isImeSyncEnabled();
         int imeBottom = Math.max(0, ime.bottom);
