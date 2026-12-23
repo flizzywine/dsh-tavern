@@ -1479,14 +1479,31 @@ function createTavernStoryTranscriptFeature(deps) {
 		const [viewport, setViewport] = React.useState(undefined)
 		const [phase, setPhase] = React.useState('show')
 		const [elapsed, setElapsed] = React.useState(false)
+		// The Android list stays visible until this target can actually be drawn.
+		// Start the existing story scene's entrance clock only when that list
+		// begins to slide away, so a warm story cannot animate behind it.
+		const held = React.useSyncExternalStore(
+			React.useCallback(notify => {
+				window.addEventListener('dsh-native-story-scene', notify)
+				return () => window.removeEventListener('dsh-native-story-scene', notify)
+			}, []),
+			() => window.__dshNativeStorySceneHold === sessionId)
+		React.useLayoutEffect(() => {
+			// A previously visited session can retain its mounted component
+			// with phase=done. An explicit native selection is a new entrance.
+			if (held) {
+				setPhase('show')
+				setElapsed(false)
+			}
+		}, [held])
 		React.useLayoutEffect(() => {
 			if (typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
 				setViewport(anchor.current.closest('[data-conversation-scroll]'))
 			}
 		}, [])
 		React.useLayoutEffect(() => {
-			if (!viewport) return
-			// Count from the first frame, not the start of a potentially expensive cached render.
+			if (!viewport || held) return
+			// Count from the first visible frame, not the start of a potentially expensive cached render.
 			let timer
 			const frame = window.requestAnimationFrame(() => {
 				timer = window.setTimeout(() => setElapsed(true), 360)
@@ -1495,9 +1512,9 @@ function createTavernStoryTranscriptFeature(deps) {
 				window.cancelAnimationFrame(frame)
 				window.clearTimeout(timer)
 			}
-		}, [viewport])
+		}, [viewport, held])
 		React.useLayoutEffect(() => {
-			if (!viewport || !ready || phase === 'done') return
+			if (!viewport || held || !ready || phase === 'done') return
 			if (document.documentElement.dataset.dshMotion === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
 				setPhase('done')
 				return
@@ -1509,7 +1526,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			// Fallback when animationend is suppressed.
 			const timer = window.setTimeout(() => setPhase('done'), 400)
 			return () => window.clearTimeout(timer)
-		}, [viewport, ready, elapsed, phase])
+		}, [viewport, held, ready, elapsed, phase])
 		if (phase === 'done') return null
 		if (viewport === undefined && typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
 			return h('span', { hidden: true, ref: anchor })

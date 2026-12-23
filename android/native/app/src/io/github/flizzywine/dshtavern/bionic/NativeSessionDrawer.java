@@ -3,8 +3,6 @@ package io.github.flizzywine.dshtavern.bionic;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -43,13 +41,11 @@ final class NativeSessionDrawer extends FrameLayout {
     private LinearLayout sheet;
     private NativeSidebar sidebar;
     private View scrim;
-    private View sessionCover;
-    private boolean sessionSkeleton, sessionRevealed;
     private DrawerPages pages;
     private boolean layoutReady;
     boolean reduced;
     private final List<Row> rows = new ArrayList<>();
-    private String active = "";
+    private String active = "", pendingSession = "", unresolvedSession = "";
     int bg, ink, accent, muted, selected;
     private int width, serial, pending, panelRequest, directRequest;
     private final Runnable panelTimeout = () -> {
@@ -67,8 +63,11 @@ final class NativeSessionDrawer extends FrameLayout {
     static final PathInterpolator EASING = new PathInterpolator(.25f, .46f, .28f, 1f);
     private final Runnable timeout = () -> {
         if (pending != 0) {
+            // The page has its own request deadline. Keep the real sidebar
+            // available for retry; do not disconnect and expose an old frame.
+            int request = pending;
             finish(false);
-            channel.disconnect();
+            channel.send("revealSession", null, request);
         }
     };
 
@@ -83,31 +82,6 @@ final class NativeSessionDrawer extends FrameLayout {
     void attach(WebView view) {
         web = view;
         HapticSoundEngine.prepareSelection(getContext());
-
-        // A separate opaque surface stays behind the sliding sheet. The web
-        // renderer keeps drawing beneath it so visual-state callbacks can run.
-        sessionCover = new View(getContext()) {
-            private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-            @Override protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                if (!sessionSkeleton) return;
-                // Only slow loads need a quiet, static hint in the chat area.
-                // Never show a separate loading page, title or progress spinner.
-                line.setColor((ink & 0x00ffffff) | 0x13000000);
-                float left = getPaddingLeft() + dp(24);
-                float available = Math.max(0, getWidth() - left - getPaddingRight() - dp(24));
-                float top = getPaddingTop() + dp(82);
-                for (float portion : new float[] {.52f, .76f, .36f}) {
-                    canvas.drawRoundRect(left, top, left + available * portion,
-                            top + dp(10), dp(5), dp(5), line);
-                    top += dp(20);
-                }
-            }
-        };
-        sessionCover.setVisibility(INVISIBLE);
-        sessionCover.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        addView(sessionCover, new LayoutParams(MATCH, MATCH));
 
         scrim = new View(getContext());
         scrim.setBackgroundColor(0x59000000);
@@ -149,18 +123,16 @@ final class NativeSessionDrawer extends FrameLayout {
     void theme(int background, boolean light) {
         if (sheet == null || bg == background) return;
         bg = background;
-        sessionCover.setBackgroundColor(background | 0xff000000);
         ink = light ? 0xff29201a : 0xfffaf9f5;
         muted = light ? 0xff71655d : 0xffbdb5ad;
         accent = light ? 0xff954526 : 0xffefac90;
         selected = light ? 0x21c27d5d : 0x33d4896c;
-        sheet.setBackgroundColor(sidebar.getVisibility() == VISIBLE ? sidebar.background : bg);
-        sessionCover.invalidate();
+        int drawerBackground = sidebar.getVisibility() == VISIBLE ? sidebar.background : bg;
+        sheet.setBackgroundColor(pending != 0 ? drawerBackground | 0xff000000 : drawerBackground);
     }
 
     void insets(Insets bars, int ime) {
         if (pages != null) pages.nav.insets(bars, ime);
-        if (sessionCover != null) sessionCover.setPadding(bars.left, bars.top, bars.right, bars.bottom);
         if (sheet != null) sheet.setPadding(bars.left + dp(10), bars.top + dp(8), bars.right + dp(10), Math.max(bars.bottom, dp(10)));
     }
 
@@ -175,14 +147,15 @@ final class NativeSessionDrawer extends FrameLayout {
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         super.onSizeChanged(w, h, oldW, oldH);
         if (sheet == null || w == oldW) return;
-        if (oldW != 0) hide();
+        if (pending != 0 && !sessionFrameReady) move(1);
+        else if (oldW != 0) hide();
         else move(0);
     }
 
     void update(JSONObject data) throws JSONException {
         // Switching sessions can publish several snapshots while the sheet slides away.
         // Keep the bound rows intact until the motion ends or reverses.
-        if ((touchingSessions || (!open && progress > 0 && !dragging)) && data.getBoolean("collapsed")) {
+        if (pending != 0 || ((touchingSessions || (!open && progress > 0 && !dragging)) && data.getBoolean("collapsed"))) {
             deferredList = data;
             return;
         }
@@ -191,7 +164,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     private void flushList() {
-        if (deferredList == null) return;
+        if (pending != 0 || deferredList == null) return;
         JSONObject data = deferredList;
         deferredList = null;
         try {
@@ -260,9 +233,14 @@ final class NativeSessionDrawer extends FrameLayout {
             if ("ready".equals(type)) {
                 web.postVisualStateCallback(pending, new WebView.VisualStateCallback() {
                     @Override public void onComplete(long request) {
-                        if (pending == request) {
+                        if (pending == request && !sessionFrameReady) {
                             sessionFrameReady = true;
-                            revealSessionIfReady();
+                            // Release the target's existing story entrance at
+                            // the same instant the real list slides away.
+                            channel.send("revealSession", null, pending);
+                            // The only close animation starts against the real
+                            // drawable target, never against the previous chat.
+                            if (pending == request) settle(false);
                         }
                     }
                 });
@@ -332,67 +310,43 @@ final class NativeSessionDrawer extends FrameLayout {
         if (pending != 0 || row == null) return;
         HapticSoundEngine.sessionSelected(getContext());
         pages.nav.clear();
-        if (!active.equals(row.id)) {
-            int request = pending = nextRequest();
-            sessionFrameReady = sessionRevealed = false;
-            sessionCover.animate().cancel();
-            showSessionSkeleton(false);
-            sessionCover.setAlpha(1);
-            sessionCover.setVisibility(VISIBLE);
-            accessibility();
-            postDelayed(timeout, 10000);
-            // Begin the exit now and let target rendering run concurrently.
-            postOnAnimation(() -> {
-                if (pending == request) channel.send("select", row.id, request);
-            });
+        if (active.equals(row.id) && !unresolvedSession.equals(row.id)) {
+            settle(false);
+            return;
         }
-        settle(false);
-    }
-
-    private void showSessionSkeleton(boolean show) {
-        if (sessionSkeleton == show) return;
-        sessionSkeleton = show;
-        sessionCover.invalidate();
-    }
-
-    private void revealSessionIfReady() {
-        if (pending == 0 || !sessionFrameReady) return;
-        if (!sessionRevealed) {
-            sessionRevealed = true;
-            int request = pending;
-            // A warm target joins the running drawer motion immediately. A
-            // cold target fades in as soon as its own drawable frame arrives.
-            if (!reduced && ValueAnimator.areAnimatorsEnabled()) {
-                sessionCover.animate().alpha(0).setDuration(140).withEndAction(() -> {
-                    if (pending == request || pending == 0) clearSessionCover();
-                }).start();
-            } else clearSessionCover();
-        }
-        // Keep the selection lock until the drawer motion also finishes.
-        if (progress == 0) finish(true);
-    }
-
-    private void clearSessionCover() {
-        sessionCover.animate().cancel();
-        sessionCover.setVisibility(INVISIBLE);
-        showSessionSkeleton(false);
-        sessionCover.setAlpha(1);
+        int request = pending = nextRequest();
+        pendingSession = row.id;
+        sessionFrameReady = false;
+        if (animation != null) animation.cancel();
+        open = true;
+        dragging = eligible = false;
+        // Retain the actual full-width list and its pressed-row feedback.
+        // Start loading at once, with no intermediate native loading page.
+        sheet.setBackgroundColor(sidebar.background | 0xff000000);
+        move(1);
+        accessibility();
+        postDelayed(timeout, 10000);
+        channel.send("select", row.id, request, "scene", null);
     }
 
     private void finish(boolean ok) {
         removeCallbacks(timeout);
         sessionFrameReady = false;
         pending = 0;
-        if (!ok || !sessionRevealed) clearSessionCover();
-        sessionRevealed = false;
+        // A failed attempt may update the model before yielding a drawable
+        // frame. Clicking that same row next time must still verify its frame.
+        unresolvedSession = ok ? "" : pendingSession;
+        pendingSession = "";
+        sheet.setBackgroundColor(sidebar.background);
         if (!ok) {
             Toast.makeText(getContext(), "未能确认会话已打开，请重新选择", Toast.LENGTH_SHORT).show();
-            if (collapsed && web.isShown()) settle(true);
         }
+        flushList();
         accessibility();
     }
 
     boolean back() {
+        if (pending != 0) return true;
         if (directRequest != 0) {
             if (panelRequest != 0) cancelPanel(false);
             else channel.send("panelBack", null, directRequest);
@@ -410,9 +364,8 @@ final class NativeSessionDrawer extends FrameLayout {
         if (web == null) return;
         deferredList = null;
         directRequest = 0;
-        hide();
         finish(true);
-        clearSessionCover();
+        hide();
         rows.clear();
         active = "";
         collapsed = false;
@@ -421,6 +374,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void hide() {
+        if (!DrawerMotion.canCloseSession(pending, sessionFrameReady)) return;
         touchingSessions = false;
         removeCallbacks(panelTimeout);
         panelRequest = 0;
@@ -442,11 +396,8 @@ final class NativeSessionDrawer extends FrameLayout {
         scrim.setAlpha(progress);
         web.setTranslationX(DrawerMotion.contentOffset(progress, width, dp(32)));
         if (progress == 0) {
-            flushList();
-            // Closing the sheet alone never reveals old web content. Only
-            // show inline skeleton lines if the target genuinely is not ready.
-            if (pending != 0 && !sessionFrameReady) showSessionSkeleton(true);
-            revealSessionIfReady();
+            if (pending != 0 && sessionFrameReady) finish(true);
+            else flushList();
         }
     }
 
@@ -456,6 +407,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     private void settle(boolean target) {
+        if (!target && !DrawerMotion.canCloseSession(pending, sessionFrameReady)) return;
         if (target) flushList();
         open = target;
         if (animation != null) animation.cancel();

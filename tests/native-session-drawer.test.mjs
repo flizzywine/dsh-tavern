@@ -7,12 +7,12 @@ import vm from 'node:vm'
 const source = readFileSync(new URL('../tavern-plugin/src/client/modules/native-session-drawer.js', import.meta.url), 'utf8')
 
 function harness(localStorage) {
-  let next = 0, visible = ''
+  let next = 0, visible = '', phase = 'active'
   const sent = [], selected = [], timers = new Map(), frames = new Map()
   const host = {
     localStorage,
     document: { querySelectorAll: () => [{
-      getAttribute: () => visible, closest: () => null, getClientRects: () => [1],
+      getAttribute: name => name === "data-content-phase" ? phase : visible, closest: () => null, getClientRects: () => [1],
     }] },
     setTimeout(fn, ms) { timers.set(++next, { fn, ms }); return next },
     clearTimeout(id) { timers.delete(id) },
@@ -32,8 +32,8 @@ function harness(localStorage) {
   const { connect } = vm.runInNewContext(source + '\n;({ connect: connectTavernDrawer })')
   const channel = connect(host, port, model)
   return { port, host, sent, selected, model, channel, timers, frames,
-    receive(type, request = 0, id = 'B') { port.onmessage({ data: JSON.stringify({ type, request, id }) }) },
-    show(id) { visible = id },
+    receive(type, request = 0, id = 'B', value) { port.onmessage({ data: JSON.stringify({ type, request, id, value }) }) },
+    show(id, nextPhase = 'active') { visible = id; phase = nextPhase },
     tick(ms) {
       for (const [key, task] of [...timers]) {
         if (task.ms === ms) { timers.delete(key); task.fn() }
@@ -92,6 +92,33 @@ test('切换只走一次已存在的存档，主会话与可见区域都切到�
   assert.equal(t.timers.size, 0)
   assert.equal(t.host.__dshOpenNativeDrawer(false, true), true)
   assert.deepEqual(t.sent.at(-1), { type: 'show', reduced: true })
+})
+
+test('目标 settling、旧帧和过期揭示都不能启动目标场景，首帧确认后与原生退出同步', async () => {
+  const t = harness()
+  t.receive('attached')
+  t.receive('select', 1, 'B', 'scene')
+  assert.equal(t.host.__dshNativeStorySceneHold, 'B')
+  await setImmediate()
+  t.model.current.current = 'B'
+  t.show('B', 'settling')
+  t.tick(60)
+  assert.equal(t.frames.size, 0)
+  t.show('B')
+  t.tick(60)
+  assert.equal(t.frames.size, 1)
+  t.show('A')
+  t.paint()
+  assert.equal(t.sent.some(m => m.type === 'ready'), false)
+  t.show('B')
+  t.tick(60)
+  t.paint()
+  assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 1 })
+  t.receive('revealSession', 2)
+  assert.equal(t.host.__dshNativeStorySceneHold, 'B')
+  t.receive('revealSession', 1)
+  assert.equal(t.host.__dshNativeStorySceneHold, null)
+  assert.equal(t.timers.size, 0)
 })
 
 test('超时、拒绝、卸载和延迟响应均不能覆盖新选择', async () => {

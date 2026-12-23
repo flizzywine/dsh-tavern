@@ -114,22 +114,24 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(packSrc, /minifyRuntimePackages/)
 })
 
-test('原生会话直接进入转场，目标就绪即时揭示，慢加载仅显示静态正文占位', () => {
+test('原生会话保留真实列表，目标可绘制才一次滑入，无任何中间加载页', () => {
   const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
   const haptic = readFileSync(path.join(BIONIC_DIR, 'HapticSoundEngine.java'), 'utf8')
-  const select = drawer.slice(drawer.indexOf('void select(Row row)'), drawer.indexOf('private void revealSessionIfReady('))
+  const select = drawer.slice(drawer.indexOf('void select(Row row)'), drawer.indexOf('private void finish('))
   assert.match(drawer, /shouldDelayChildPressedState\(\) \{ return false;/)
-  assert.doesNotMatch(drawer, /sessionSpinner|sessionTitle|new ProgressBar/)
-  assert.match(drawer, /if \(!sessionSkeleton\) return;[\s\S]*canvas\.drawRoundRect/)
-  assert.match(select, /showSessionSkeleton\(false\);\s*sessionCover\.setAlpha\(1\);/)
-  assert.match(select, /HapticSoundEngine\.sessionSelected\([\s\S]*if \(!active\.equals\(row\.id\)\)/)
-  assert.match(drawer, /addView\(sessionCover,[\s\S]*addView\(scrim,[\s\S]*addView\(sheet,/)
-  assert.match(select, /sessionCover\.setAlpha\(1\);\s*sessionCover\.setVisibility\(VISIBLE\);[\s\S]*postOnAnimation\(\(\) -> \{\s*if \(pending == request\) channel\.send\("select", row\.id, request\);\s*\}\);[\s\S]*settle\(false\)/)
-  assert.match(drawer, /postVisualStateCallback\(pending, new WebView\.VisualStateCallback\(\) \{\s*@Override public void onComplete\(long request\) \{\s*if \(pending == request\) \{\s*sessionFrameReady = true;\s*revealSessionIfReady\(\);/)
-  assert.match(drawer, /if \(pending == 0 \|\| !sessionFrameReady\) return;\s*if \(!sessionRevealed\) \{[\s\S]*sessionCover\.animate\(\)\.alpha\(0\)[\s\S]*if \(progress == 0\) finish\(true\);/)
-  assert.match(drawer, /if \(progress == 0\) \{\s*flushList\(\);[\s\S]*if \(pending != 0 && !sessionFrameReady\) showSessionSkeleton\(true\);\s*revealSessionIfReady\(\);/)
+  assert.doesNotMatch(drawer, /sessionCover|sessionSkeleton|sessionSpinner|sessionTitle|new ProgressBar|drawRoundRect/)
+  assert.match(drawer, /sheet\.getLayoutParams\(\)\.width = width;/)
+  assert.match(select, /HapticSoundEngine\.sessionSelected\([\s\S]*if \(active\.equals\(row\.id\) && !unresolvedSession\.equals\(row\.id\)\) \{\s*settle\(false\);\s*return;/)
+  const pending = select.slice(select.indexOf('int request = pending'))
+  assert.match(pending, /move\(1\);[\s\S]*channel\.send\("select", row\.id, request, "scene", null\);/)
+  assert.doesNotMatch(pending, /settle\(false\)|postOnAnimation|setAlpha\(0\)/)
+  assert.match(drawer, /postVisualStateCallback\(pending, new WebView\.VisualStateCallback\(\) \{\s*@Override public void onComplete\(long request\) \{\s*if \(pending == request && !sessionFrameReady\) \{\s*sessionFrameReady = true;[\s\S]*channel\.send\("revealSession", null, pending\);[\s\S]*if \(pending == request\) settle\(false\);/)
+  assert.match(drawer, /if \(!target && !DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;/)
+  assert.match(drawer, /void hide\(\) \{\s*if \(!DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;/)
+  assert.match(drawer, /if \(progress == 0\) \{\s*if \(pending != 0 && sessionFrameReady\) finish\(true\);/)
+  assert.match(drawer, /if \(pending != 0\) return true;[\s\S]*if \(directRequest != 0\)/)
   assert.match(drawer, /removeCallbacks\(timeout\);\s*sessionFrameReady = false;\s*pending = 0;/)
-  assert.match(drawer, /sessionCover\.animate\(\)\.alpha\(0\)[\s\S]*if \(pending == request \|\| pending == 0\) clearSessionCover\(\);/)
+  assert.match(drawer, /if \(pending != 0 \|\| deferredList == null\) return;/)
   assert.doesNotMatch(select, /\.haptic\(|HapticSoundEngine\.get\(/)
   assert.match(haptic, /selectionFeedback\.execute\([\s\S]*get\(app\)[\s\S]*!engine\.isHapticsEnabled\(\)[\s\S]*uptimeMillis\(\) > deadline[\s\S]*engine\.emitTap\(0\.32f, true\)/)
   assert.match(drawer, /if \(target\) flushList\(\);/)
@@ -437,6 +439,9 @@ public final class ExperienceLogicDriver {
         System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(184f, 0f, true, 24f, true, ""));
         System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(100f, 0f, true, 24f, true, ""));
         System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(0f, 0f, false, 24f, true, pushJs));
+        check(!DrawerMotion.canCloseSession(1, false), "慢会话或未完成首帧时不能离开真实列表");
+        check(DrawerMotion.canCloseSession(1, true), "热会话首帧就绪后立即允许进入，不等待固定时长");
+        check(DrawerMotion.canCloseSession(0, false), "普通关抽屉不受切换锁限制");
         check(DrawerMotion.contentOffset(0, 360, 32) == 0, "关闭时正文必须准确归位");
         check(DrawerMotion.contentOffset(.5f, 300, 32) == 15, "拖动半程正文只轻移");
         check(DrawerMotion.contentOffset(1, 600, 32) == 32, "宽屏正文位移有上限");
@@ -834,7 +839,7 @@ test('APK 会话列表按住时保留当前行，松手或取消后应用最新�
   const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
   const list = drawer.slice(drawer.indexOf('ListView sessionList()'), drawer.indexOf('void select(Row row)'))
   assert.match(list, /ACTION_DOWN\) touchingSessions = handled;/)
-  assert.match(drawer, /if \(\(touchingSessions \|\| .*&& data\.getBoolean\("collapsed"\)\) \{\s*deferredList = data;\s*return;/)
+  assert.match(drawer, /if \(pending != 0 \|\| \(\(touchingSessions \|\| .*&& data\.getBoolean\("collapsed"\)\)\) \{\s*deferredList = data;\s*return;/)
   assert.match(list, /ACTION_UP \|\| action == MotionEvent\.ACTION_CANCEL\) \{\s*touchingSessions = false;[\s\S]*post\([\s\S]*if \(!touchingSessions && open && !dragging\) flushList\(\)/)
-  assert.match(drawer, /void hide\(\) \{\s*touchingSessions = false;/)
+  assert.match(drawer, /void hide\(\) \{\s*if \(!DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;\s*touchingSessions = false;/)
 })

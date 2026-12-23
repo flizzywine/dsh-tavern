@@ -9,6 +9,12 @@ final class DrawerMotion {
                 || subtitle.toLowerCase(java.util.Locale.ROOT).contains(needle);
     }
 
+    // A selected conversation is allowed to appear only after the target's
+    // matching drawable frame, not after a timer or a drawer gesture.
+    static boolean canCloseSession(int pending, boolean targetFrameReady) {
+        return pending == 0 || targetFrameReady;
+    }
+
     static float position(float start, float dx, int width) {
         return Math.max(0f, Math.min(1f, start + dx / Math.max(1, width)));
     }

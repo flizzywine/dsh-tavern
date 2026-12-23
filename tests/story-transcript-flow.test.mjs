@@ -837,6 +837,50 @@ test('缓存命中时正文立即挂载，首帧后交叉淡出，切换取消�
 	assert.ok(main.querySelector('.dsh-tavern-story-body'))
 })
 
+test('原生列表遮住热会话期间不启动已有入场计时，收到真实揭示后才从首帧开始动画', async t => {
+	const p = page(t)
+	p.context.ReactDOM = { createPortal }
+	const { window } = p.dom
+	const main = window.document.querySelector('main')
+	main.setAttribute('data-conversation-scroll', '')
+	window.__dshNativeStorySceneHold = 'a'
+	let frame
+	window.requestAnimationFrame = fn => { frame = fn; return 1 }
+	window.cancelAnimationFrame = () => { frame = undefined }
+	const timers = new Map()
+	window.setTimeout = (fn, ms) => { timers.set(ms, fn); return ms }
+	window.clearTimeout = id => timers.delete(id)
+	const dataModule = p.context.createTavernStoryTranscriptDataModule({ rpc: async () => ({}) })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule })
+	await mount(p, React.createElement(feature.StoryTranscriptFlow, {
+		sessionId: 'a', transcript: transcript(messages), useChat: select => select({ legacy: {} }), useSession: select => select({})
+	}))
+	const scene = () => main.querySelector('[data-story-phase]')
+	assert.equal(scene().dataset.storyPhase, 'show')
+	assert.ok(main.querySelector('.dsh-tavern-story-body'))
+	assert.equal(frame, undefined)
+	assert.equal(timers.has(360), false)
+	await act(async () => {
+		window.__dshNativeStorySceneHold = null
+		window.dispatchEvent(new window.Event('dsh-native-story-scene'))
+	})
+	assert.equal(scene().dataset.storyPhase, 'show')
+	frame()
+	await act(async () => timers.get(360)())
+	assert.equal(scene().dataset.storyPhase, 'leave')
+	const end = new window.Event('animationend', { bubbles: true })
+	Object.assign(end, { animationName: 'dsh-story-depart' })
+	await act(async () => scene().dispatchEvent(end))
+	assert.equal(scene(), null)
+	// A cached mounted target must have a fresh entrance on selecting it again.
+	await act(async () => {
+		window.__dshNativeStorySceneHold = 'a'
+		window.dispatchEvent(new window.Event('dsh-native-story-scene'))
+	})
+	assert.equal(scene().dataset.storyPhase, 'show')
+	assert.equal(timers.has(360), false)
+})
+
 test('故事切换首帧随客户端内置湖景，不依赖封面或插画请求完成', async () => {
 	const bundle = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 	const lake = await readFile(new URL('../tavern-plugin/lib/client-assets/story-loading/lake.webp', import.meta.url))

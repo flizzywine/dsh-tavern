@@ -83,6 +83,8 @@ function connectTavernDrawer(host, port, model) {
 	let refresh = 0;
 	let serial = 0;
 	let pending = null;
+	let storyHold = null;
+	let storyHoldTimeout = 0;
 	let timer = 0;
 	let frame = 0;
 	let deadline = 0;
@@ -209,6 +211,12 @@ function connectTavernDrawer(host, port, model) {
 		host.dispatchEvent(new host.Event("dsh-native-page-visibility"));
 	}
 	const send = message => port.postMessage(JSON.stringify(message));
+	function setStoryHold(request) {
+		host.clearTimeout(storyHoldTimeout);
+		storyHold = request;
+		host.__dshNativeStorySceneHold = request?.id || null;
+		host.dispatchEvent?.(new host.Event("dsh-native-story-scene"));
+	}
 	function clearPending() {
 		host.clearTimeout(timer);
 		host.clearTimeout(deadline);
@@ -218,16 +226,29 @@ function connectTavernDrawer(host, port, model) {
 	function finish(request, ok) {
 		if (disposed || pending !== request) return;
 		clearPending();
+		if (storyHold === request) {
+			if (ok) storyHoldTimeout = host.setTimeout(() => setStoryHold(null), 10000);
+			else setStoryHold(null);
+		}
 		send({ type: ok ? "ready" : "failed", request: request.request });
+	}
+	function targetVisible(request) {
+		return model.current.current === request.id && Array.from(
+			host.document.querySelectorAll("[data-conversation-session]")
+		).some(node => node.getAttribute("data-conversation-session") === request.id &&
+			node.getAttribute("data-content-phase") !== "settling" &&
+			node.getAttribute("data-conversation-variant") !== "embedded" &&
+			!node.closest("[hidden], [inert]") && node.getClientRects().length);
 	}
 	function checkVisible(request) {
 		if (disposed || pending !== request) return;
-		const visible = model.current.current === request.id && Array.from(
-			host.document.querySelectorAll("[data-conversation-session]")
-		).some(node => node.getAttribute("data-conversation-session") === request.id &&
-			!node.closest("[hidden], [inert]") && node.getClientRects().length);
-		if (visible) frame = host.requestAnimationFrame(() => finish(request, model.current.current === request.id));
-		else timer = host.setTimeout(() => checkVisible(request), 60);
+		if (targetVisible(request)) {
+			frame = host.requestAnimationFrame(() => {
+				if (disposed || pending !== request) return;
+				if (targetVisible(request)) finish(request, true);
+				else checkVisible(request);
+			});
+		} else timer = host.setTimeout(() => checkVisible(request), 60);
 	}
 	function publish() {
 		const state = model.current;
@@ -328,6 +349,7 @@ function connectTavernDrawer(host, port, model) {
 		covered(false);
 		host.clearTimeout(refresh);
 		clearPending();
+		if (storyHold) setStoryHold(null);
 		if (host.__dshOpenNativeDrawer === open) delete host.__dshOpenNativeDrawer;
 		send({ type: "detach" });
 		port.onmessage = null;
@@ -347,6 +369,10 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		const state = model.current;
+		if (message.type === "revealSession") {
+			if (storyHold?.request === message.request) setStoryHold(null);
+			return;
+		}
 		if (message.type === "cancelPanel" || message.type === "panelBack") {
 			if (direct && message.request === direct.request) {
 				const prompt = host.document.querySelector(nativePrompt);
@@ -382,14 +408,15 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		if (message.type !== "select") return;
-		// Never overlap two host replaceMain operations. The native loading
-		// surface also blocks taps until the matching request has settled.
+		// Never overlap two host replaceMain operations. The native list
+		// stays in view and blocks taps until the matching target is drawable.
 		const row = state.history.find(item => item.sessionId === message.id);
 		if (!row || pending || action || state.busy || !state.collapsed) {
 			send({ type: "failed", request: serial });
 			return;
 		}
 		pending = message;
+		if (message.value === "scene") setStoryHold(message);
 		deadline = host.setTimeout(() => finish(message, false), 8000);
 		Promise.resolve().then(() => {
 			if (!disposed && pending === message) return state.select(row);
