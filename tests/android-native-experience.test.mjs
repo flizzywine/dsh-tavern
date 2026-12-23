@@ -130,6 +130,16 @@ test('原生会话行按下高亮、松手轻震，切换遮罩先于收起并�
   assert.match(drawer, /if \(target\) flushList\(\);/)
 })
 
+test('APK 两个新建入口都收起抽屉并直接交给网页', () => {
+  const sidebar = readFileSync(path.join(BIONIC_DIR, 'NativeSidebar.java'), 'utf8')
+  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
+  const pages = readFileSync(path.join(BIONIC_DIR, 'DrawerPages.java'), 'utf8')
+  assert.match(sidebar, /create\.setOnClickListener\(v -> root\.createSession\(\)\)/)
+  assert.match(drawer, /create\.setOnClickListener\(v -> createSession\(\)\)/)
+  assert.match(drawer, /void createSession\(\) \{\s*hide\(\);\s*channel\.send\("create", null, 0\);\s*\}/)
+  assert.doesNotMatch(pages, /"library"|"startCard"|cardDetail/)
+})
+
 test('会话更多菜单交给网页时保留原生侧栏，展开后等 WebView 可绘制再隐藏', () => {
   const sidebar = readFileSync(path.join(BIONIC_DIR, 'NativeSidebar.java'), 'utf8')
   const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
@@ -147,7 +157,6 @@ test('原生抽屉动作点击先给忙碌反馈，确认或失败后再恢复�
   assert.match(submit, /if \(command != 0\) return;[\s\S]*commandIdle = idle;[\s\S]*busy\.run\(\);[\s\S]*root\.postDelayed\(commandTimeout[\s\S]*channel\.send\(/)
   assert.match(complete, /command = 0;[\s\S]*Runnable idle = commandIdle;[\s\S]*commandIdle = null;[\s\S]*if \(!ok && idle != null\) idle\.run\(\);[\s\S]*"chooseModel"\.equals/)
   assert.match(pages, /"favorite", row, !row\.favorite,\s*\(\) -> busy\(v, "正在保存…"\)/)
-  assert.match(pages, /"startCard", card, null,\s*\(\) -> busy\(v, card\.form \? "正在准备…" : "正在开始…"\)/)
   assert.match(pages, /input\.setEnabled\(false\);[\s\S]*negative\.setEnabled\(false\);[\s\S]*positive\.setEnabled\(false\);[\s\S]*positive\.setText\("正在保存…"\)/)
   assert.match(pages, /list\.setEnabled\(false\); item\.setAlpha\(0\.45f\)[\s\S]*list\.setEnabled\(true\); item\.setAlpha\(1f\)/)
   assert.match(drawer, /cell\.setAlpha\(1f\);/)

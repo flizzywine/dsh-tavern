@@ -47,7 +47,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private TextView heading, full, create, empty, search, settings, models;
     private final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
-    private boolean navigation, library;
+    private boolean navigation;
     boolean reduced;
     private ListView list;
     private final List<Row> rows = new ArrayList<>();
@@ -122,10 +122,7 @@ final class NativeSessionDrawer extends FrameLayout {
         sheet.addView(header, MATCH, dp(60));
         create = label(16, true);
         create.setText("＋  新建对话");
-        create.setOnClickListener(v -> {
-            if (library) pages.cards();
-            else showPicker();
-        });
+        create.setOnClickListener(v -> createSession());
         sheet.addView(create, MATCH, dp(48));
         list = sessionList();
         list.setDivider(null);
@@ -252,9 +249,8 @@ final class NativeSessionDrawer extends FrameLayout {
         active = data.optString("active");
         collapsed = data.getBoolean("collapsed");
         navigation = data.optInt("navigation") >= 2;
-        library = navigation && data.optBoolean("library");
         models.setVisibility(data.optBoolean("models") && !active.isEmpty() ? VISIBLE : GONE);
-        create.setText(library ? "＋  选择人物卡" : "＋  新建对话");
+        create.setText(data.optBoolean("play") ? "＋  选择人物卡" : "＋  新建对话");
         if (!collapsed) {
             if (panelRequest == 0) hide();
             else if (waitingForMenu) {
@@ -331,7 +327,6 @@ final class NativeSessionDrawer extends FrameLayout {
     boolean canEdit() { return navigation; }
 
     void closeSidebar() { settle(false); }
-    void createSession() { if (library) pages.cards(); else showPicker(); }
     void searchSessions() { pages.search(); }
     void sessionMenu(Row row) { pages.actions(row, navigation); }
     private void hideAfterDraw(int token) {
@@ -359,7 +354,7 @@ final class NativeSessionDrawer extends FrameLayout {
     void nativeSettings() { pages.settings(); }
     void nativeModels() { if (!active.isEmpty() && models.getVisibility() == VISIBLE) pages.models(active); }
 
-    void showPicker() {
+    void createSession() {
         hide();
         channel.send("create", null, 0);
     }
@@ -494,10 +489,8 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     static final class Row {
-        final String id, title, card, editTitle, script;
-        final boolean favorite, play, broken, form, chosen;
-        final long played;
-        final JSONArray saves;
+        final String id, title, card, editTitle;
+        final boolean favorite, play, chosen;
         Row(JSONObject item) throws JSONException {
             id = item.getString("id");
             title = item.getString("title");
@@ -506,20 +499,15 @@ final class NativeSessionDrawer extends FrameLayout {
             favorite = item.optBoolean("favorite");
             play = item.has("editTitle");
             editTitle = item.optString("editTitle", title);
-            broken = item.optBoolean("broken");
-            form = item.optBoolean("form");
-            script = item.optString("script");
-            played = item.optLong("played");
-            saves = item.optJSONArray("saves");
         }
     }
 
     final class Rows extends BaseAdapter {
         private final List<Row> rows;
-        private final boolean forCards;
-        Rows(List<Row> rows, boolean forCards) {
+        private final boolean forModels;
+        Rows(List<Row> rows, boolean forModels) {
             this.rows = rows;
-            this.forCards = forCards;
+            this.forModels = forModels;
         }
         @Override public int getCount() { return rows.size(); }
         @Override public Row getItem(int i) { return rows.get(i); }
@@ -543,8 +531,8 @@ final class NativeSessionDrawer extends FrameLayout {
             Row row = getItem(i);
             cell.setTag(row);
             cell.setAlpha(1f);
-            boolean current = forCards ? row.chosen : active.equals(row.id);
-            if (forCards) cell.setBackground(surface(current ? selected : Color.TRANSPARENT));
+            boolean current = forModels ? row.chosen : active.equals(row.id);
+            if (forModels) cell.setBackground(surface(current ? selected : Color.TRANSPARENT));
             else {
                 // Let View handle taps on release instead of waiting for ListView's
                 // pressed-state timeout. Scrolling still cancels the child's touch.
@@ -565,9 +553,9 @@ final class NativeSessionDrawer extends FrameLayout {
             title.setTextColor(current ? accent : ink);
             title.setTypeface(current ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             TextView card = (TextView) cell.getChildAt(1);
-            card.setText(row.broken ? "无法读取" : row.card);
+            card.setText(row.card);
             card.setTextColor(muted);
-            card.setVisibility(!row.broken && row.card.isEmpty() ? GONE : VISIBLE);
+            card.setVisibility(row.card.isEmpty() ? GONE : VISIBLE);
             return cell;
         }
     }
