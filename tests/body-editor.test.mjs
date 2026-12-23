@@ -47,17 +47,15 @@ test('编辑普通或已启用宿主正则的插件正文时使用当前身份�
   }
 })
 
-test('stale tabs, blank text and new HTML reject without writes; a running turn queues instead', async () => {
+test('stale tabs, blank text and new HTML reject without writes; a running foreground turn queues instead', async () => {
   const h = fixture(), edit = await h.editor.read(h.session.id), original = structuredClone(h.chat)
   for (const input of [{ token: 'stale', texts: ['新'] }, { token: edit.token, texts: [''] }, { token: edit.token, texts: ['<div>注入</div>'] }, { token: edit.token, texts: [] }]) await assert.rejects(h.editor.save(h.session.id, input))
-  h.busy(true)
+  h.agent.phase.kind = 'running'
   const queued = await h.editor.save(h.session.id, { token: edit.token, texts: ['新'] })
   assert.equal(queued.queued, true)
   assert.equal(queued.queuedCount, 1)
-  h.busy(false)
   // Reading is side-effect free: the editor opens while the turn runs, it only
   // must not write before the turn is over.
-  h.agent.phase.kind = 'running'
   assert.equal((await h.editor.read(h.session.id)).token, edit.token)
   h.agent.phase.kind = 'idle'
   assert.deepEqual(h.chat, original)
@@ -102,19 +100,45 @@ test('插件整段替换正文：HTML 块必须原样保留，只改文字', asy
 })
 
 
-test('编辑不再取消旧预备任务，后台忙碌时读取照常、写入排队', async () => {
+test('前台生成结束后即使后台正在结算，也允许立即保存正文编辑并中止旧结算重排新结算', async () => {
   const h = fixture()
-  const editor = createBodyEditor({ ...h.options, cancelPreparation: async () => assert.fail('retired callback') })
+  const cancelled = [], queued = []
+  const editor = createBodyEditor({
+    ...h.options,
+    cancelSettlement: async (chatId, opts) => { cancelled.push({ chatId, opts }) },
+    queueSettlement: async chatId => { queued.push(chatId) }
+  })
+  h.change(chat => {
+    chat.settleStatus = 'running'
+    chat.timeline = {
+      schemaVersion: 1,
+      branchId: 'b-1',
+      revision: 3,
+      operations: {
+        'op-settle': { id: 'op-settle', kind: 'agent', role: 'settlement', status: 'running', basedOn: { branchId: 'b-1', revision: 3 } }
+      },
+      participants: {},
+      checkpoints: []
+    }
+  })
   h.busy(true)
-  assert.equal((await editor.read(h.session.id)).parts.filter(part => part.kind === 'text')[0].text, '原正文')
-  const queued = await editor.save(h.session.id, { token: (await editor.read(h.session.id)).token, texts: ['排队正文'] })
-  assert.equal(queued.queued, true)
-  h.busy(false)
-  await editor.flushQueued(h.session.id)
-  assert.equal(h.chat.messages[1].text, '排队正文')
   const edit = await editor.read(h.session.id)
-  await editor.save(h.session.id, { token: edit.token, texts: ['改过的正文'] })
-  assert.equal(h.chat.messages[1].text, '改过的正文')
+  assert.equal(edit.parts.filter(part => part.kind === 'text')[0].text, '原正文')
+  const saved = await editor.save(h.session.id, { token: edit.token, texts: ['结算期间改过的正文'] })
+  assert.notEqual(saved?.queued, true, '后台结算中编辑正文不应排队阻塞')
+  assert.equal(h.chat.messages[1].text, '结算期间改过的正文')
+  assert.equal(h.chat.timeline.operations['op-settle'].status, 'cancelled', '旧的在途结算操作应标记为已取消')
+  assert.deepEqual(cancelled, [{ chatId: 'chat', opts: { wait: false } }])
+  assert.deepEqual(queued, ['chat'])
+
+  // 结算已完成时编辑正文，不额外重排结算。
+  h.busy(false)
+  h.change(chat => { chat.settleStatus = 'done' })
+  const edit2 = await editor.read(h.session.id)
+  await editor.save(h.session.id, { token: edit2.token, texts: ['二次修改的正文'] })
+  assert.equal(h.chat.messages[1].text, '二次修改的正文')
+  assert.equal(cancelled.length, 1)
+  assert.equal(queued.length, 1)
 })
 
 // 故事列表按 chat.messages 的位置编辑：目标行由 messageIndex 给出，turn 缺失、

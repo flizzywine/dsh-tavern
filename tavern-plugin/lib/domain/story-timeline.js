@@ -750,7 +750,16 @@ export function createStoryTimeline(options = {}) {
       if (intent.patch?.polished !== true) delete chat.messages[index].polished
       advanceStoryRevision(chat.timeline)
       // Editing keeps the same committed round, but its next settlement must
-      // bind to the edited revision. Old in-flight work still fails basedOn.
+      // bind to the edited revision. Cancel any in-flight background agent
+      // operations so a rescheduled settlement can start against the edited prose.
+      for (const operation of Object.values(chat.timeline.operations)) {
+        if (operation && operation.kind === 'agent' && operation.status === 'running') {
+          operation.status = 'cancelled'
+        }
+        if (operation && ['pending', 'running'].includes(operation.background?.phase)) {
+          operation.background = { ...operation.background, phase: 'cancelled', updatedAt: now() }
+        }
+      }
       const editedRound = backgroundBody(chat)
       if (editedRound && Number(editedRound.turn) === Number(intent.turn)) {
         editedRound.committedRevision = chat.timeline.revision

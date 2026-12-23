@@ -124,12 +124,13 @@ export async function synchronizeBodyEdits(session, chat, flush, persistChat) {
 }
 
 /** Edit prose only; do not replay macros, scripts or settlement. */
-export function createBodyEditor({ chats, sessions, timeline, activity, project, present, sessionPatch, beforeReplyEdit, queuedEditApplied, chatBackedPlay = false }) {
+export function createBodyEditor({ chats, sessions, timeline, activity, project, present, sessionPatch, beforeReplyEdit, queuedEditApplied, cancelSettlement, queueSettlement, chatBackedPlay = false }) {
   const pending = new Set()
   const isChatBackedPlay = chat => Boolean(chatBackedPlay && ['story', 'script'].includes(chat?.mode || 'story'))
-  // An edit submitted while a turn is running is not refused: it waits here and
-  // applies once that turn ends. Only the write waits — reading the row it points
-  // at is side-effect free, so the editor opens during generation too.
+  // An edit submitted while a foreground turn is running is not refused: it waits
+  // here and applies once that turn ends. Background settlement does not block
+  // editing: edits land immediately, cancel stale in-flight settlement, and
+  // reschedule settlement against the edited text when one was running.
   const waiting = new Map()
   const WAITING_LIMIT = 8
   function refuseClosedPatch(chat = null) {
@@ -138,11 +139,28 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
   }
   function generating(chat, agent) {
     return agent?.phase?.kind === 'running' || Boolean(chat && chat.regenInProgress)
-      || ['pending', 'running'].includes(chat && chat.settleStatus) || Boolean(activity(chat)?.busy)
+  }
+  function backgroundSettling(chat) {
+    return ['pending', 'running'].includes(chat && chat.settleStatus)
+      || activity(chat)?.role === 'settlement'
+      || Boolean(activity(chat)?.busy)
+  }
+  function cancelStaleTimelineBackground(chat) {
+    const operations = chat?.timeline?.operations
+    if (!operations || typeof operations !== 'object') return
+    const at = Date.now()
+    for (const operation of Object.values(operations)) {
+      if (operation && operation.kind === 'agent' && operation.status === 'running') {
+        operation.status = 'cancelled'
+      }
+      if (operation && ['pending', 'running'].includes(operation.background?.phase)) {
+        operation.background = { ...operation.background, phase: 'cancelled', updatedAt: at }
+      }
+    }
   }
   function idle(chat, agent, options) {
     if (options && options.whileBusy === true) return
-    if (generating(chat, agent)) throw new Error('请等待当前生成或后台处理完成后再编辑')
+    if (generating(chat, agent)) throw new Error('请等待当前正文生成完成后再编辑')
   }
   // Same target, later text wins: a player who edits twice while one turn runs
   // means the last version, not both writes replayed in order.
@@ -180,7 +198,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
       catch (error) {
         const message = String((error && error.message) || error)
         // Still running (or another save holds the lock): keep it for the next pass.
-        if (/等待当前生成|后台处理完成后再编辑|正在保存正文/.test(message)) { unapplied.push(entry); continue }
+        if (/等待当前正文?生成|后台处理完成后再编辑|正在保存正文/.test(message)) { unapplied.push(entry); continue }
         // The target changed under the queued text; the editor's own conflict is the report.
         console.warn('dsh-tavern: 排队编辑未应用（目标已变化）：' + message)
       }
@@ -352,7 +370,10 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
     delete chat.messages[index].sessionText
     delete chat.messages[index].polishedFrom
     if (patch.polished !== true) delete chat.messages[index].polished
-    if (kind === 'body.edit') advanceStoryRevision(chat.timeline)
+    if (kind === 'body.edit') {
+      advanceStoryRevision(chat.timeline)
+      cancelStaleTimelineBackground(chat)
+    }
     return chat
   }
   async function context(sessionId, options) {
@@ -458,6 +479,8 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
       checkedTexts(parts, texts)
       const text = joinedText(parts, texts)
       if (text === source(message)) return present(chat)
+      const shouldResettle = kind === 'body.edit' && backgroundSettling(chat)
+      if (shouldResettle && typeof cancelSettlement === 'function') await cancelSettlement(chat.id, { wait: false })
       const patch = await editPatch(chat, message, text, kind, polished, target)
       // Validate on an isolated native Session before the durable Chat intent.
       // A rejected host event must never publish an edit that future requests
@@ -468,7 +491,10 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
         if (preview) await synchronizeBodyEdits(preview, { messages: [{ ...message, ...patch }] }, async () => {})
       }
       const patched = await saveLatestFloor(sessionId, chat, message, patch, target, agent, kind)
-      if (patched) return patched
+      if (patched) {
+        if (shouldResettle && typeof queueSettlement === 'function') void queueSettlement(chat.id)
+        return patched
+      }
       const saved = await chats.update(chat.id, current => {
         idle(current, agent)
         if (token(current, latest(current)) !== input.token) throw new Error('正文或会话已变化，请重新打开编辑')
@@ -476,6 +502,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
         return timeline.apply({ chat: current, intent: { kind, turn: message.turn, patch } }).chat
       }, { source: kind === 'body.polish' ? 'foreground.body-polish' : 'foreground.body-edit' })
       if (target) await synchronizeBodyEdits(agent.session, saved, sessions.flush)
+      if (shouldResettle && typeof queueSettlement === 'function') void queueSettlement(chat.id)
       return present(saved)
     } finally { pending.delete(sessionId) }
   }
@@ -492,6 +519,8 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
       checkedTexts(parts, input.texts)
       const text = joinedText(parts, input.texts)
       if (text === source(message)) return present(chat)
+      const shouldResettle = kind === 'body.edit' && backgroundSettling(chat)
+      if (shouldResettle && typeof cancelSettlement === 'function') await cancelSettlement(chat.id, { wait: false })
       const target = isChatBackedPlay(chat) ? null : storyNativeTarget(agent, message)
       const patch = await editPatch(chat, message, text, kind, polished, target)
       // Validate on an isolated native Session before the durable Chat write, exactly
@@ -508,6 +537,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
         return applyStoryPatch(current, row.index, row.message, patch, kind)
       }, { source: kind === 'body.polish' ? 'foreground.body-polish' : 'foreground.body-edit' })
       if (target) await synchronizeBodyEdits(agent.session, saved, sessions.flush)
+      if (shouldResettle && typeof queueSettlement === 'function') void queueSettlement(chat.id)
       return present(saved)
     } finally { pending.delete(sessionId) }
   }
@@ -638,6 +668,8 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
       if (message?.playerActionId) throw new Error('此输入已绑定行动，请回退后重新提交')
       const before = storyUserText(message)
       if (text === before) return present(chat)
+      const shouldResettle = backgroundSettling(chat)
+      if (shouldResettle && typeof cancelSettlement === 'function') await cancelSettlement(chat.id, { wait: false })
       const turn = userStoryTurn(chat, index, message)
       // 游玩模式不再写回原生 session.surface，直接原子更新权威 Chat。
       const located = isChatBackedPlay(chat) ? null : userStoryFloor(agent, turn, storyUserText(message))
@@ -649,11 +681,13 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
         if (storyToken(current, row.message, row.index, 'user', messageUid) !== input.token) throw new Error('输入或会话已变化，请重新打开编辑')
         row.message.text = text
         advanceStoryRevision(current.timeline)
+        cancelStaleTimelineBackground(current)
         if (marker) row.message.bodyEdit = marker
         else delete row.message.bodyEdit
         return current
       }, { source: 'foreground.user-edit' })
       if (marker) await synchronizeBodyEdits(agent.session, saved, sessions.flush)
+      if (shouldResettle && typeof queueSettlement === 'function') void queueSettlement(chat.id)
       return present(saved)
     } finally { pending.delete(sessionId) }
   }
