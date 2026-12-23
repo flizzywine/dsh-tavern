@@ -3722,10 +3722,10 @@ body[data-ds-dark-theme] .dsh-ctx-tile.is-selected,
   color: var(--dsw-alias-label-primary);
 }
 .dsh-ctx-popover-feedback.is-error {
-  color: var(--dsh-ctx-danger, #c93b3b);
+  color: var(--dsh-ctx-danger);
 }
 .dsh-ctx-popover-feedback.is-ok {
-  color: var(--dsw-alias-state-success-primary, #1f8f4e);
+  color: var(--dsh-ctx-ok);
 }
 
 @media (max-width: 640px) {
