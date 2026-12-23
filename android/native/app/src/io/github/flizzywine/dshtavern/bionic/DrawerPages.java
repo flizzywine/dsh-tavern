@@ -27,7 +27,6 @@ final class DrawerPages {
     private DrawerNavigator.Page actionPage;
     private AlertDialog editor;
     private int command;
-    private String commandType;
     private Runnable commandIdle;
     private final Runnable commandTimeout = () -> complete(false);
 
@@ -68,20 +67,9 @@ final class DrawerPages {
         Toast.makeText(root.getContext(), text, Toast.LENGTH_SHORT).show();
     }
 
-    void actions(Row row, boolean canEdit) {
+    void actions(Row row) {
         DrawerNavigator.Page page = nav.push(row.title, true);
         LinearLayout box = page.content;
-        if (!root.sessionActions) {
-            box.addView(button("打开会话", () -> root.select(row)), MATCH, WRAP);
-            if (canEdit) {
-                String favorite = row.favorite ? "取消收藏" : "收藏会话";
-                box.addView(button(favorite, v -> submit(page, "favorite", row, !row.favorite,
-                        () -> busy(v, "正在保存…"), () -> idle(v, favorite))), MATCH, WRAP);
-                box.addView(button("重命名", () -> rename(page, row)), MATCH, WRAP);
-            }
-            return;
-        }
-
         LinearLayout shortcuts = new LinearLayout(root.getContext());
         String pin = row.pinned ? "取消置顶" : "置顶";
         TextView pinButton = button(pin, v -> submit(page, "pin", row, !row.pinned,
@@ -161,13 +149,12 @@ final class DrawerPages {
     private void submit(DrawerNavigator.Page page, String type, Row row, Object value,
                         Runnable busy, Runnable idle) {
         if (command != 0) return;
-        if (root.directPanels && ("delete".equals(type) || "deleteArchived".equals(type) || "rescue".equals(type))) {
-            root.openPanel("panel", type + ":" + row.id);
+        if ("delete".equals(type) || "deleteArchived".equals(type) || "rescue".equals(type)) {
+            root.openPanel(type + ":" + row.id);
             return;
         }
         actionPage = page;
         command = root.nextRequest();
-        commandType = type;
         commandIdle = idle;
         busy.run();
         root.postDelayed(commandTimeout, 10000);
@@ -181,8 +168,6 @@ final class DrawerPages {
         commandIdle = null;
         if (!ok && idle != null) idle.run();
         if (!ok) toast("操作未确认，请检查列表后重试");
-        else if ("rescue".equals(commandType)
-                || "delete".equals(commandType) || "deleteArchived".equals(commandType)) root.revealConfirmation();
         else {
             if (editor != null) editor.dismiss();
             if (nav.isTop(actionPage)) nav.back();

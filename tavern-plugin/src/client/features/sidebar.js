@@ -1952,29 +1952,14 @@
 				},
 				groups: groupedActiveHistory,
 				title: item => historyTitle(item, summaries[item.sessionId]),
-				full: () => props.toggleSidebar(),
 				create: () => activePluginMode ? launchPluginMode(activePluginMode) : openPicker(),
 				pluginMode: !!activePluginMode,
 				select: openSavedConversation,
-				models: current && props.nativeModels,
 				play: uiMode === "play",
 				rename: saveConversationTitle,
 				rescue: rescueConversation,
 				deleteConversation,
-				favorite: saveConversationFavorite,
-				library: uiMode === "play" && !openingPicker && !pendingChatImport && !picking ? async () => {
-					const result = await call("listCards");
-					return filterOrganizedCards(result.cards || [], TAVERN_CARD_FILTER_NONE, "", readTavernCardSort("play"), readTavernCardSortReversed("play"));
-				} : null,
-				startCard: card => {
-					// Keep the existing prepare form, import checks and stage entry.
-					sidebarStartupHandled = true;
-					props.toggleSidebar();
-					setPicking(true);
-					setMenuSession(null);
-					setError("");
-					void openPlayCard(card).catch(err => setError(String(err && err.message || err)));
-				}
+				favorite: saveConversationFavorite
 			});
 			function onSideListScroll(event) {
 				const el = event && event.currentTarget;
@@ -2705,11 +2690,6 @@
 				{ name: "sidebar.workspaces", priority: -1, children: { "tavern.sidebar.chrome": { kind: "list", scope: "root" } } },
 				function (props) { sidebarWide = Boolean(props.wide); return React.createElement(TavernSidebar, Object.assign({}, props, {
 					collapsed: !props.wide,
-					nativeModels: ctx.modelDirectories && (sessionId => {
-						const session = ctx.sessions.binding(sessionId)?.session;
-						if (!session || session.getSnapshot().removed || ctx.sessions.subagentAddress(sessionId) !== undefined) throw Error();
-						return ctx.modelDirectories.directoryFor(sessionId);
-					}),
 					embedded: true,
 					closeNarrowSidebar: closeNarrowSidebar,
 					sessions: createSessionCompat(ctx.sessions, resolveUiWorkspace(ctx)),

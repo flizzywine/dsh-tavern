@@ -97,9 +97,8 @@ final class NativeSidebar extends LinearLayout {
     }
     private void action(JSONObject spec, boolean reveal) {
         if (spec == null || spec.optBoolean("disabled")) return;
-        if (root.directPanels && spec.has("mode")) root.openPanel("panel", "mode:" + spec.optString("mode"));
-        else if (reveal && root.directPanels) root.openPanel("panel", "manage");
-        else if (reveal) root.openPanel("sidebar", spec.optString("id"));
+        if (spec.has("mode")) root.openPanel("mode:" + spec.optString("mode"));
+        else if (reveal) root.openPanel("manage");
         else root.channel.send("sidebar", spec.optString("id"), 0);
     }
     private TextView button(JSONObject spec, int size, boolean reveal) {
@@ -215,7 +214,7 @@ final class NativeSidebar extends LinearLayout {
         TextView prefs = button(settings, 13, false);
         prefs.setText("···  设置");
         prefs.setTextColor(ink);
-        prefs.setOnClickListener(v -> root.openSettings(settings == null ? null : settings.optString("id")));
+        prefs.setOnClickListener(v -> root.openSettings());
         buttons.addView(prefs, dp(70), dp(32));
         TextView version = line(data.optString("version"), 11, false);
         version.setTextColor(muted);
@@ -298,9 +297,8 @@ final class NativeSidebar extends LinearLayout {
             expand.setOnClickListener(v -> action(item.optJSONObject("expand"), false));
             more.setTextColor(muted);
             more.setOnClickListener(v -> {
-                if (row != null && root.sessionActions) root.sessionMenu(row);
-                else if (root.directPanels && item.optBoolean("archived")) root.archivedMenu(item.optString("session"), item.optString("name"));
-                else root.openSessionMenu(item.optJSONObject("menu"));
+                if (row != null) root.sessionMenu(row);
+                else if (item.optBoolean("archived")) root.archivedMenu(item.optString("session"), item.optString("name"));
             });
             cell.setOnLongClickListener(v -> { if (row != null) root.sessionMenu(row); else more.performClick(); return true; });
             cell.setOnClickListener(v -> { if (row != null) root.select(row); else more.performClick(); });

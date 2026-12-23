@@ -711,7 +711,6 @@ test('APK 原生侧栏直达选卡、管理和空模式，返回及取消不切�
   const send = (type, request, id) => page.evaluate(msg => window.sendDrawer(msg), { type, request, id })
   const received = (type, request) => page.waitForFunction(([type, request]) =>
     window.events.some(event => event.type === type && event.request === request), [type, request])
-  await page.waitForFunction(() => window.events.some(e => e.navigation === 5))
   await page.evaluate(() => window.sendDrawer({ type: 'attached', value: 4 }))
   await page.waitForFunction(() => window.events.some(e => e.layout?.modes.some(m => m.mode === 'card')))
   await send('panel', 1, 'manage')
