@@ -383,7 +383,7 @@ test('多栏与宽单栏触屏场景正确写入并清理 --dsh-sheet-left / --d
   release()
 })
 
-test('Android 原生逐帧 IME 同步：动画期间 GPU translate3d 紧贴键盘零重排，停稳原子收口，关闭平滑回落', () => {
+test('Android 原生逐帧 IME 同步：键盘是覆盖层，外壳保持满屏，停稳只交接输入栏偏移与消息流垫底', () => {
   const doc = makeDocument()
   const harness = makeView(doc, { height: 800 })
   doc.view = harness.view
@@ -395,13 +395,16 @@ test('Android 原生逐帧 IME 同步：动画期间 GPU translate3d 紧贴键�
     getImeState: () => JSON.stringify({ height: 0, target: 0, animating: false, restSafeBottom: 24 }),
   }
 
-  const frameEl = { hasAttribute: name => name === 'data-mobile-nav', padBottom: 24 }
+  // 模拟真实布局：安全区就是外壳与输入栏的底部留白，键盘留白直接垫在消息流末尾。
+  let safe = 24
+  let pad = 0
+  const frameEl = { hasAttribute: name => name === 'data-mobile-nav', padBottom: 24, style: {} }
   const lastMsg = { getBoundingClientRect: () => ({ bottom: 700 }) }
   const flow = { style: {}, isConnected: true, lastElementChild: lastMsg }
   const scroller = {
-    scrollTop: 1200,
-    scrollHeight: 2000,
-    clientHeight: 800,
+    scrollTop: 1224,
+    get scrollHeight() { return 1976 + safe + pad },
+    get clientHeight() { return 800 - safe },
     isConnected: true,
     querySelector: sel => sel === '[data-chat-flow]' ? flow : null,
   }
@@ -426,6 +429,21 @@ test('Android 原生逐帧 IME 同步：动画期间 GPU translate3d 紧贴键�
     if (selector.includes('header')) return header
     return null
   }
+  const baseStyle = doc.documentElement.style
+  baseStyle.setProperty('--dsha-safe-area-inset-bottom', '24px')
+  doc.documentElement.style = {
+    getPropertyValue: name => baseStyle.getPropertyValue(name),
+    getPropertyPriority: name => baseStyle.getPropertyPriority(name),
+    setProperty: (name, value) => {
+      baseStyle.setProperty(name, value)
+      if (name === '--dsha-safe-area-inset-bottom') {
+        safe = parseFloat(value) || 0
+        frameEl.padBottom = doc.seat.padBottom = safe
+      }
+      if (name === '--dsh-keyboard-lift') pad = parseFloat(value) || 0
+    },
+    removeProperty: name => baseStyle.removeProperty(name),
+  }
 
   const clock = { now: 1000 }
   const { installVisualViewportPin } = vm.runInNewContext(
@@ -438,149 +456,99 @@ test('Android 原生逐帧 IME 同步：动画期间 GPU translate3d 紧贴键�
   )
   const release = installVisualViewportPin(doc)
   const style = doc.documentElement.style
-  style.setProperty('--dsha-safe-area-inset-bottom', '24px')
 
   assert.deepEqual(syncCalls, [true], '初始化必须开启原生 IME 逐帧同步')
   assert.equal(typeof harness.view.__dshNativeImeFrame, 'function', '必须挂载逐帧直连回调')
 
-  // 1) 弹起动画：frame(24) + seat(24) = 48px 安全区落差，键盘在 0..48px 内不提前抬升，超过后 1:1 跟随
+  // 1) 弹起动画：GPU 位移接住键盘，外壳高度始终 100%，留白变量动画期间不动
   harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '动画期间外壳保持 100% 不重排')
+  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
   assert.equal(doc.seat.style.transform, '', '0px 帧无位移')
-
   harness.view.__dshNativeImeFrame(40, 320, true, 24, true)
   assert.equal(doc.seat.style.transform, '', '键盘尚未触及输入卡底沿前保持静止')
-
   harness.view.__dshNativeImeFrame(148, 320, true, 24, true)
   assert.equal(doc.seat.style.transform, 'translate3d(0, -100px, 0)', '键盘超过安全区后 1:1 跟随（148 - 48 = 100）')
   assert.equal(flow.style.transform, 'translate3d(0, -100px, 0)', '长对话停在底部时消息流同步平滑上移')
   assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '动画中途绝不改外壳高度')
-
+  assert.equal(pad, 0, '动画帧只写 GPU 位移，不写留白变量')
   harness.view.__dshNativeImeFrame(320, 320, true, 24, true)
   assert.equal(doc.seat.style.transform, 'translate3d(0, -272px, 0)', '终点帧精确上移 320 - 48 = 272px')
 
-  // 2) 弹起停稳：同帧原子清除 transform、收敛外壳高度为 480px、清零底部安全区并交接滚动条
-  doc.seat.padBottom = 0
-  frameEl.padBottom = 0
+  // 2) 弹起停稳：外壳仍为 100%，输入栏交给 sticky 偏移，消息流交给滚动位置
   doc.seat.getBoundingClientRect = () => ({ top: 410, left: 0, right: 390, width: 390 })
   harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
-  assert.equal(doc.seat.style.transform, '', '停稳后清除 GPU 位移')
+  assert.equal(doc.seat.style.transform, '', '停稳后清除 GPU 位移，由 --dsh-keyboard-lift 保持位置')
   assert.equal(flow.style.transform, '', '停稳后清除消息流位移')
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '480px', '停稳后外壳精准收敛为 800 - 320')
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '480px')
-  assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '0px', '停稳开键盘时底部安全区归零')
+  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '停稳后外壳保持满屏，不再收缩')
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '480px', '可视高度仍按键盘扣除，供浮层使用')
+  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '320px', '安全区归零后 320px 全部由输入栏偏移承担')
+  assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '0px', '开键盘时底部安全区归零')
   assert.equal(style.getPropertyValue('--dsh-composer-offset'), '390px', 'fixed 偏移以满屏布局高度 800 为基准（800 - 410）')
-  assert.equal(scroller.scrollTop, 1472, '长对话滚动条精确接力 1200 + 272，零跳动')
+  assert.equal(scroller.scrollTop, 1496, '跟随底部的消息流停在新的滚动底部（1224 + 272）')
+  assert.equal(pad, 320, '停稳时一次性写入留白')
 
-  // 3) 收起动画：首帧原子扩回 100% 并恢复安全区，同时用 translate3d 接住原位（零跳动），随后逐帧回落
-  // 模拟浏览器因容器从 480 扩回 800 导致的 scrollTop 自动夹紧
-  scroller.clientHeight = 528
-  let expanded = false
-  let readsAfterExpand = 0
-  harness.view.getComputedStyle = el => {
-    if (expanded) readsAfterExpand++
-    return { paddingBottom: el.padBottom + 'px' }
-  }
-  Object.defineProperty(scroller, 'scrollTop', {
-    get: () => {
-      if (expanded) readsAfterExpand++
-      return expanded ? 1200 : 1472
-    },
-    set: () => {},
-    configurable: true,
-  })
-  frameEl.style = makeStyle()
-  frameEl.style.setProperty('height', '90vh')
-  const writeFrame = frameEl.style.setProperty
-  frameEl.style.setProperty = (name, value) => {
-    writeFrame(name, value)
-    if (name === 'height' && value === '100%') expanded = true
-  }
-  const rootWrites = []
-  const writeRoot = style.setProperty
-  style.setProperty = (name, value) => {
-    rootWrites.push(name)
-    writeRoot(name, value)
-    if (name === '--dsha-safe-area-inset-bottom') {
-      frameEl.padBottom = doc.seat.padBottom = parseFloat(value)
-    }
-  }
-  style.setProperty('--dsha-mobile-visible-vh', '480px')
-  rootWrites.length = 0
+  // 3) 收起动画：安全区先回到停稳态，输入栏用 GPU 位移从 sticky 位置续接
+  doc.seat.getBoundingClientRect = () => ({ top: 700, left: 0, right: 390, width: 390 })
   harness.view.__dshNativeImeFrame(320, 0, true, 24, true)
-  assert.equal(frameEl.style.getPropertyValue('height'), '100%', '首帧只展开会话外壳')
-  assert.equal(frameEl.style.getPropertyValue('padding-bottom'), '48px', '临时预留外壳和输入栏的安全区')
-  assert.equal(doc.seat.style.transform, 'translate3d(0, -272px, 0)', '收起首帧 GPU 位移无缝接住 530px 处，视觉位移 0px')
-  assert.equal(flow.style.transform, 'translate3d(0, -272px, 0)', '收起首帧消息流无缝抵消 scrollTop 夹紧量')
-
+  assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '24px', '收起开始先恢复安全区，与原生停稳写入一致')
+  assert.equal(doc.seat.style.transform, 'translate3d(0, 48px, 0)', '恢复的 48px 安全区由位移接住，视觉位置不变')
+  assert.equal(flow.style.transform, '', '收起首帧消息流仍在原位')
+  assert.equal(pad, 320, '动画中留白变量不变，不触发布局')
   harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
-  assert.deepEqual(rootWrites, [], '键盘回落过程中不写根样式，避免唤醒全页观察器')
-  assert.equal(readsAfterExpand, 0, '收起时写入全屏布局后不能同步回读样式或滚动位置')
-  assert.equal(doc.seat.style.transform, 'translate3d(0, -136px, 0)', '收起中段 1:1 跟随下降')
-  assert.equal(flow.style.transform, 'translate3d(0, -136px, 0)', '消息流按比例平滑下降')
-
+  assert.equal(doc.seat.style.transform, 'translate3d(0, 184px, 0)', '键盘下落 136px，输入栏 1:1 跟随')
+  assert.equal(flow.style.transform, 'translate3d(0, 136px, 0)', '消息流按同一进度落到输入栏上方')
   harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
   assert.equal(doc.seat.style.transform, '', '收起停稳清除位移')
   assert.equal(flow.style.transform, '', '收起停稳清除消息流位移')
   assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
-
-  assert.equal(style.getPropertyValue('--dsha-mobile-visible-vh'), '800px')
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
   assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '24px')
-  assert.equal(frameEl.style.getPropertyValue('height'), '90vh')
-  assert.equal(frameEl.style.getPropertyValue('padding-bottom'), '')
+  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '0px')
+  assert.equal(scroller.scrollTop, 1224, '收起停稳回到原滚动底部')
 
-  // 设置弹窗依赖全局可视高度，不能只让背后的会话恢复全屏。
-  const query = doc.querySelector
-  doc.querySelector = selector => selector === '[data-shortcut-modal="settings"]' ? {} : query(selector)
+  // 4) 阅读旧消息：不在底部时不跟随，输入栏抬起/落下都不改变消息位置
+  scroller.scrollTop = 600
+  harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
+  harness.view.__dshNativeImeFrame(184, 320, true, 24, true)
+  assert.equal(flow.style.transform, '', '阅读旧消息时不被键盘推着走')
+  harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
+  assert.equal(scroller.scrollTop, 600, '阅读位置保持不变')
+  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '320px')
+  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
+  assert.equal(scroller.scrollTop, 600, '收起也不动阅读位置')
+
+  // 5) 开键盘时翻到接近末尾但没到底：收起时超出上限的部分在途中按比例让出，停稳不跳
   harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
   harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
+  scroller.scrollTop = 1300
+  harness.view.__dshNativeImeFrame(320, 0, true, 24, true)
   harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
+  assert.equal(flow.style.transform, 'translate3d(0, 38px, 0)', '30px 的回落偏移已按进度落下一半')
   harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
-  doc.querySelector = query
+  assert.equal(scroller.scrollTop, 1224, '停稳落在收起的滚动上限')
+  assert.equal(flow.style.transform, '')
 
-  // 用户在键盘弹起途中立即返回，消息应沿原路回落。
-  scroller.clientHeight = 800
-  Object.defineProperty(scroller, 'scrollTop', { value: 1200, writable: true })
-  doc.seat.getBoundingClientRect = () => ({ top: 700, width: 390, left: 0 })
+  // 6) 用户在键盘弹起途中立即返回：消息沿原路回落，不留残余位移
+  scroller.scrollTop = 1224
   harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
   harness.view.__dshNativeImeFrame(180, 320, true, 24, true)
   assert.equal(flow.style.transform, 'translate3d(0, -132px, 0)')
   harness.view.__dshNativeImeFrame(170, 0, true, 24, true)
-  assert.equal(flow.style.transform, 'translate3d(0, -122px, 0)')
+  assert.equal(flow.style.transform, 'translate3d(0, -122px, 0)', '反向从当前位置续接，不回头')
+  assert.equal(doc.seat.style.transform, 'translate3d(0, -122px, 0)')
   harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
+  assert.equal(flow.style.transform, '')
+  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '0px')
+  assert.equal(scroller.scrollTop, 1224)
 
-  // 阅读旧消息时保持位置，只有超出全屏滚动上限的部分才需要补偿。
-  for (const [top, expected] of [[600, ''], [1300, 'translate3d(0, -50px, 0)']]) {
-    scroller.clientHeight = 800
-    scroller.scrollTop = 600
-    harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
-    harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
-    scroller.clientHeight = 528
-    scroller.scrollTop = top
-    // 首帧可能被原生桥合并，直接收到收起一半时的高度。
-    harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
-    assert.equal(flow.style.transform, expected)
-    harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
-  }
-
-  scroller.clientHeight = 800
-  scroller.scrollTop = 1200
+  // 7) 设置弹窗依赖全局可视高度，停稳后仍要恢复全屏可视高度
   harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
   harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
-  scroller.clientHeight = 528
-  harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
-  scroller.scrollTop = 1200
-  harness.view.__dshNativeImeFrame(200, 320, true, 24, true)
-  assert.equal(flow.style.transform, 'translate3d(0, -152px, 0)')
-  harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
-  assert.equal(scroller.scrollTop, 1472)
-  assert.equal(frameEl.style.getPropertyValue('height'), '90vh')
-  harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
-  assert.equal(frameEl.style.getPropertyValue('height'), '100%')
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '480px')
+  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
+
   release()
-  assert.equal(frameEl.style.getPropertyValue('height'), '90vh')
-  assert.equal(frameEl.style.getPropertyValue('padding-bottom'), '')
   assert.deepEqual(syncCalls, [true, false], '卸载时关闭原生同步')
   assert.equal(harness.view.__dshNativeImeFrame, undefined)
 })
@@ -647,21 +615,27 @@ test('未触发原生逐帧动画的跳变走 dsh-go 风格 GPU 缓动，且尊�
   harness.flush()
   assert.equal(doc.card.style.transform, '', '缓动结束清除位移')
   assert.equal(openSheet.style.transform, '', '缓动结束清除抽屉位移')
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '500px', '缓动结束收敛为 800 - 300')
+  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '缓动结束外壳仍保持满屏')
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '500px', '可视高度按键盘扣除（800 - 300）')
+  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '300px', '停稳把位移交给输入栏偏移')
 
   // 系统未提供动画进度时，收起直接落位，不等下一次 rAF。
   harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
+  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '收起后外壳仍保持满屏')
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
+  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '0px')
   assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '24px')
   assert.equal(doc.card.style.transform, '')
   assert.equal(openSheet.style.transform, '')
   harness.view.__dshNativeImeFrame(300, 300, false, 0, true)
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '500px')
+  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '500px')
 
   // prefers-reduced-motion: reduce 时跳过缓动直接落位
   reduced = true
   harness.view.__dshNativeImeFrame(0, 0, false, 0, false)
   assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '开启减少动态效果后直接收口不排动画')
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
   assert.equal(doc.card.style.transform, '')
 
   release()
