@@ -188,6 +188,8 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
       'AboutDialog.java',
       'DataRepair.java',
       'DrawerChannel.java',
+      'TavernPageChannel.java',
+      'FloatingComposer.java',
       'DrawerMotion.java',
       'DrawerNavigator.java',
       'DrawerPages.java',

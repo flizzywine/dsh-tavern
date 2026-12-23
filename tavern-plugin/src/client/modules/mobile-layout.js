@@ -177,7 +177,7 @@ function createComposerMultilineController(doc, view, options) {
             card.addEventListener("compositionend", onInputEvent, true);
         }
         if (input) {
-            inputMutations?.observe(input, { childList: true, subtree: true, characterData: true });
+            inputMutations?.observe(input, { childList: true, subtree: true, characterData: true, attributeFilter: ["data-dsh-native-composer"] });
             inputResize?.observe(input);
         }
         if (scrollEl && scrollEl !== input) inputResize?.observe(scrollEl);
@@ -201,13 +201,13 @@ function createComposerMultilineController(doc, view, options) {
                 input = nextInput;
                 scrollEl = nextScroll;
                 if (input) {
-                    inputMutations?.observe(input, { childList: true, subtree: true, characterData: true });
+                    inputMutations?.observe(input, { childList: true, subtree: true, characterData: true, attributeFilter: ["data-dsh-native-composer"] });
                     inputResize?.observe(input);
                 }
                 if (scrollEl && scrollEl !== input) inputResize?.observe(scrollEl);
             }
         }
-        if (!input) {
+        if (!input || input.hasAttribute?.("data-dsh-native-composer")) {
             if (clearCardState(card)) onLayoutChange();
             return;
         }

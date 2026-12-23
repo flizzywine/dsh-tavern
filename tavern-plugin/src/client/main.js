@@ -1465,6 +1465,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/floor-text-measure.js
 
 // @include features/plugin-extensions.js
+// @include features/native-composer.js
 // @include features/player-action-draft.js
 
 // @include features/reply-observer.js
@@ -1614,6 +1615,7 @@ function clipReplayCore() {
 			});
             installTavernPresentation(ctx);
             ctx.effect(() => installTavernUiControllers(window), "dsh-tavern: ui controllers");
+            ctx.effect(() => tavernNativeComposer.install(window), "dsh-tavern: native composer");
             followTavernPagePlugins(ctx);
             // Stage registration is deferred until its optional client plugin mounts.
             const stageRegistrations = [];

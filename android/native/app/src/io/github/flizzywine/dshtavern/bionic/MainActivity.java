@@ -81,6 +81,7 @@ public final class MainActivity extends Activity {
     private static final String PREF_PERF_MONITOR = "performanceMonitor";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;
+    private FloatingComposer composer;
     private WebDownloads downloads;
     private NativeAppBridge nativeBridge;
     private ScrollView launcher;
@@ -132,6 +133,7 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         configureEdgeToEdge();
         applyPalette(resolveDarkMode(getResources().getConfiguration()));
+        composer = new FloatingComposer(this);
         root = new NativeSessionDrawer(this);
         root.setBackgroundColor(BG);
         root.addView(buildLauncher());
@@ -140,6 +142,7 @@ public final class MainActivity extends Activity {
         PackageInfo provider = WebView.getCurrentWebViewPackage();
         boolean resizeWebView = !supportsImeViewport(provider == null ? null : provider.versionName);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
+            insets = composer.pageInsets(insets);
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
             root.insets(bars, imeBottom);
@@ -777,6 +780,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                composer.disconnect();
                 root.channel.disconnect();
             }
 
@@ -1090,6 +1094,7 @@ public final class MainActivity extends Activity {
         boolean wasWeb = web.getVisibility() == View.VISIBLE;
         show(web, showWeb);
         show(launcher, !showWeb);
+        composer.sync(web, showWeb);
         root.channel.sync(web, showWeb && prefs().getBoolean("nativeSessionDrawer", true));
         TavernService.uiWebVisible = showWeb;
         syncWebPauseState();
@@ -2527,6 +2532,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        composer.dismiss();
         activityResumed = false;
         TavernService.uiForeground = false;
         HapticSoundEngine.get(this).cancelPending();
@@ -2650,6 +2656,7 @@ public final class MainActivity extends Activity {
         TavernService.uiForeground = false;
         TavernService.uiWebVisible = false;
         if (downloads != null) downloads.destroy();
+        composer.disconnect();
         root.channel.disconnect();
         web.destroy();
         super.onDestroy();
