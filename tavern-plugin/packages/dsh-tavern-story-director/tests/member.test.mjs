@@ -161,7 +161,7 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   assert.doesNotMatch(system, /已禁用的旧灯塔规则|需要检索的暗门|{{char}}|{{user}}/)
   assert.equal(openingReads, 1)
   assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), [
-    'get_character_design', 'get_guide', 'remove_character_design', 'save_character_design', 'set_guide', 'tavern_read_variables', 'tavern_recall_history'
+    'edit_worldbook', 'get_guide', 'read_worldbook', 'set_guide', 'tavern_read_variables', 'tavern_recall_history'
   ])
   const readSchema = native.requests[0].tools.find(tool => tool.name === 'tavern_read_variables').parameters
   assert.equal(readSchema.type, 'object')
