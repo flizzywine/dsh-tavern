@@ -1,11 +1,11 @@
 {
-  "versionCode": 24,
-  "versionName": "v3.7-rc8",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc8.apk",
-  "sha256": "0d16b5413e6d7a68aa62736cbe4d1723685c345db9231539b5716a551bf7fe17",
-  "size": 573414986,
+  "versionCode": 25,
+  "versionName": "v3.7-rc9",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc9.apk",
+  "sha256": "673c998bc6c99e81ec4af89d44f68540b5fac8ff1863afd940488e278ac3cc13",
+  "size": 565546570,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "内置 dsh-agy-link 与 Antigravity CLI，启动页「高级」默认开启原生会话侧栏；切换会话立即显示目标标题与原生加载动画，按住会话期间延后列表刷新，长按菜单支持置顶、重命名、存档救援与彻底删除；设置直达并等网页侧栏滑入完成后再交接，修复侧栏、键盘与过渡闪烁问题。arm64 单 ABI。",
+  "notes": "内置 dsh-agy-link 与 Antigravity CLI，启动页「高级」默认开启原生会话侧栏；原生侧栏直接打开管理、选卡与设置，移除旧版回退列表与旧协议；键盘改为覆盖层，聊天页开合不再改变布局，收起持续跟随并同步恢复安全区；移除聊天栏的展开编辑工具，切换会话直接显示目标；arm64 单 ABI。",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }
