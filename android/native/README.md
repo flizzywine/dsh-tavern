@@ -25,7 +25,7 @@
   符号版本表里的文件名，RUNPATH 改 `$ORIGIN`。Termux 的 aarch64 产物 LOAD 段按 16 KB 对齐，静态上满足 16 KB 页设备。
 - `assets/payload.bin`：DSH 运行时 + tavern profile + 源码（gzip tar，STORED 存放以便 `openFd`），首次启动由 Java 解到 `files/t`。
 - `TavernService`：前台服务（specialUse），清空环境后用 `--use-bundled-ca --expose-internals --require preload.cjs` 拉起 DSH。
-- `MainActivity`：状态页 + 全屏 WebView，支持文件选择、外链交给浏览器、按系统栏/键盘让出边距，返回键退到后台不停服务。
+- `MainActivity`：状态页 + 全屏 WebView，支持文件选择、外链交给浏览器、返回键退到后台不停服务。键盘使用 `adjustResize`，原样传递系统 Insets。[WebView 139 起](https://chromium.googlesource.com/chromium/src/+/main/android_webview/docs/insets.md)由内核调整 `visualViewport`，旧版或无法识别版本时，WebView 底边距取导航栏和键盘高度的较大值。
 
 APK 阶段新发现并处理的：
 

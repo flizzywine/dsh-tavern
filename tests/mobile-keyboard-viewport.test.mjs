@@ -105,6 +105,7 @@ const header = { getBoundingClientRect: () => ({ bottom: 44 }) }
 function installPin(options, ResizeObserver) {
   const doc = makeDocument()
   const harness = makeView(doc, options)
+  if (options?.bridge) harness.view.DshTavernNative = options.bridge
   if (ResizeObserver) harness.view.ResizeObserver = ResizeObserver
   doc.view = harness.view
   doc.defaultView = harness.view
@@ -383,262 +384,26 @@ test('多栏与宽单栏触屏场景正确写入并清理 --dsh-sheet-left / --d
   release()
 })
 
-test('Android 原生逐帧 IME 同步：键盘是覆盖层，外壳保持满屏，停稳只交接输入栏偏移与消息流垫底', () => {
-  const doc = makeDocument()
-  const harness = makeView(doc, { height: 800 })
-  doc.view = harness.view
-  doc.defaultView = harness.view
-
-  const syncCalls = []
-  harness.view.DshTavernNative = {
-    setImeSyncEnabled: on => syncCalls.push(on),
-    getImeState: () => JSON.stringify({ height: 0, target: 0, animating: false, restSafeBottom: 24 }),
+test('旧 APK 提供键盘桥时仍只跟随视口，收起无需失焦或等待下一帧', () => {
+  const calls = []
+  const bridge = {
+    setImeSyncEnabled: value => calls.push(value),
+    getImeState: () => JSON.stringify({ height: 320, target: 0, animating: true }),
   }
-
-  // 模拟真实布局：安全区就是外壳与输入栏的底部留白，键盘留白直接垫在消息流末尾。
-  let safe = 24
-  let pad = 0
-  const frameEl = { hasAttribute: name => name === 'data-mobile-nav', padBottom: 24, style: {} }
-  const lastMsg = { getBoundingClientRect: () => ({ bottom: 700 }) }
-  const flow = { style: {}, isConnected: true, lastElementChild: lastMsg }
-  const scroller = {
-    scrollTop: 1224,
-    get scrollHeight() { return 1976 + safe + pad },
-    get clientHeight() { return 800 - safe },
-    isConnected: true,
-    querySelector: sel => sel === '[data-chat-flow]' ? flow : null,
-  }
-  doc.seat = {
-    style: {},
-    padBottom: 24,
-    getBoundingClientRect: () => ({ top: 700, left: 0, right: 390, width: 390 }),
-    scrollHeight: 60, clientHeight: 60, isConnected: true, children: [],
-    querySelector: () => null,
-  }
-  doc.card = {
-    style: {},
-    getBoundingClientRect: () => ({ top: 704, left: 16, right: 374, width: 358 }),
-    isConnected: true,
-  }
-  harness.view.getComputedStyle = el => ({ paddingBottom: `${el && el.padBottom || 0}px` })
-  doc.querySelector = selector => {
-    if (selector === '[data-composer-seat]') return doc.seat
-    if (selector === '[data-composer-card]') return doc.card
-    if (selector === '[data-conversation-scroll]') return scroller
-    if (selector.includes('_frame')) return frameEl
-    if (selector.includes('header')) return header
-    return null
-  }
-  const baseStyle = doc.documentElement.style
-  baseStyle.setProperty('--dsha-safe-area-inset-bottom', '24px')
-  doc.documentElement.style = {
-    getPropertyValue: name => baseStyle.getPropertyValue(name),
-    getPropertyPriority: name => baseStyle.getPropertyPriority(name),
-    setProperty: (name, value) => {
-      baseStyle.setProperty(name, value)
-      if (name === '--dsha-safe-area-inset-bottom') {
-        safe = parseFloat(value) || 0
-        frameEl.padBottom = doc.seat.padBottom = safe
-      }
-      if (name === '--dsh-keyboard-lift') pad = parseFloat(value) || 0
-    },
-    removeProperty: name => baseStyle.removeProperty(name),
-  }
-
-  const clock = { now: 1000 }
-  const { installVisualViewportPin } = vm.runInNewContext(
-    `${layoutSource}\n;({ installVisualViewportPin })`,
-    {
-      Date: { now: () => clock.now },
-      composerOffsetPx: (layoutH, _top, rectTop) => Math.max(0, Math.round(layoutH - rectTop)),
-      sheetMaxPx: () => 300,
-    }
-  )
-  const release = installVisualViewportPin(doc)
-  const style = doc.documentElement.style
-
-  assert.deepEqual(syncCalls, [true], '初始化必须开启原生 IME 逐帧同步')
-  assert.equal(typeof harness.view.__dshNativeImeFrame, 'function', '必须挂载逐帧直连回调')
-
-  // 1) 弹起动画：GPU 位移接住键盘，外壳高度始终 100%，留白变量动画期间不动
-  harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
-  assert.equal(doc.seat.style.transform, '', '0px 帧无位移')
-  harness.view.__dshNativeImeFrame(40, 320, true, 24, true)
-  assert.equal(doc.seat.style.transform, '', '键盘尚未触及输入卡底沿前保持静止')
-  harness.view.__dshNativeImeFrame(148, 320, true, 24, true)
-  assert.equal(doc.seat.style.transform, 'translate3d(0, -100px, 0)', '键盘超过安全区后 1:1 跟随（148 - 48 = 100）')
-  assert.equal(flow.style.transform, 'translate3d(0, -100px, 0)', '长对话停在底部时消息流同步平滑上移')
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '动画中途绝不改外壳高度')
-  assert.equal(pad, 0, '动画帧只写 GPU 位移，不写留白变量')
-  harness.view.__dshNativeImeFrame(320, 320, true, 24, true)
-  assert.equal(doc.seat.style.transform, 'translate3d(0, -272px, 0)', '终点帧精确上移 320 - 48 = 272px')
-
-  // 2) 弹起停稳：外壳仍为 100%，输入栏交给 sticky 偏移，消息流交给滚动位置
-  doc.seat.getBoundingClientRect = () => ({ top: 410, left: 0, right: 390, width: 390 })
-  harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
-  assert.equal(doc.seat.style.transform, '', '停稳后清除 GPU 位移，由 --dsh-keyboard-lift 保持位置')
-  assert.equal(flow.style.transform, '', '停稳后清除消息流位移')
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '停稳后外壳保持满屏，不再收缩')
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '480px', '可视高度仍按键盘扣除，供浮层使用')
-  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '320px', '安全区归零后 320px 全部由输入栏偏移承担')
-  assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '0px', '开键盘时底部安全区归零')
-  assert.equal(style.getPropertyValue('--dsh-composer-offset'), '390px', 'fixed 偏移以满屏布局高度 800 为基准（800 - 410）')
-  assert.equal(scroller.scrollTop, 1496, '跟随底部的消息流停在新的滚动底部（1224 + 272）')
-  assert.equal(pad, 320, '停稳时一次性写入留白')
-
-  // 3) 收起动画：安全区先回到停稳态，输入栏用 GPU 位移从 sticky 位置续接
-  doc.seat.getBoundingClientRect = () => ({ top: 700, left: 0, right: 390, width: 390 })
-  harness.view.__dshNativeImeFrame(320, 0, true, 24, true)
-  assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '24px', '收起开始先恢复安全区，与原生停稳写入一致')
-  assert.equal(doc.seat.style.transform, 'translate3d(0, 48px, 0)', '恢复的 48px 安全区由位移接住，视觉位置不变')
-  assert.equal(flow.style.transform, '', '收起首帧消息流仍在原位')
-  assert.equal(pad, 320, '动画中留白变量不变，不触发布局')
-  harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
-  assert.equal(doc.seat.style.transform, 'translate3d(0, 184px, 0)', '键盘下落 136px，输入栏 1:1 跟随')
-  assert.equal(flow.style.transform, 'translate3d(0, 136px, 0)', '消息流按同一进度落到输入栏上方')
-  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
-  assert.equal(doc.seat.style.transform, '', '收起停稳清除位移')
-  assert.equal(flow.style.transform, '', '收起停稳清除消息流位移')
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
-  assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '24px')
-  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '0px')
-  assert.equal(scroller.scrollTop, 1224, '收起停稳回到原滚动底部')
-
-  // 4) 阅读旧消息：不在底部时不跟随，输入栏抬起/落下都不改变消息位置
-  scroller.scrollTop = 600
-  harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
-  harness.view.__dshNativeImeFrame(184, 320, true, 24, true)
-  assert.equal(flow.style.transform, '', '阅读旧消息时不被键盘推着走')
-  harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
-  assert.equal(scroller.scrollTop, 600, '阅读位置保持不变')
-  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '320px')
-  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
-  assert.equal(scroller.scrollTop, 600, '收起也不动阅读位置')
-
-  // 5) 开键盘时翻到接近末尾但没到底：收起时超出上限的部分在途中按比例让出，停稳不跳
-  harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
-  harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
-  scroller.scrollTop = 1300
-  harness.view.__dshNativeImeFrame(320, 0, true, 24, true)
-  harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
-  assert.equal(flow.style.transform, 'translate3d(0, 38px, 0)', '30px 的回落偏移已按进度落下一半')
-  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
-  assert.equal(scroller.scrollTop, 1224, '停稳落在收起的滚动上限')
-  assert.equal(flow.style.transform, '')
-
-  // 6) 用户在键盘弹起途中立即返回：消息沿原路回落，不留残余位移
-  scroller.scrollTop = 1224
-  harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
-  harness.view.__dshNativeImeFrame(180, 320, true, 24, true)
-  assert.equal(flow.style.transform, 'translate3d(0, -132px, 0)')
-  harness.view.__dshNativeImeFrame(170, 0, true, 24, true)
-  assert.equal(flow.style.transform, 'translate3d(0, -122px, 0)', '反向从当前位置续接，不回头')
-  assert.equal(doc.seat.style.transform, 'translate3d(0, -122px, 0)')
-  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
-  assert.equal(flow.style.transform, '')
-  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '0px')
-  assert.equal(scroller.scrollTop, 1224)
-
-  // 7) 设置弹窗依赖全局可视高度，停稳后仍要恢复全屏可视高度
-  harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
-  harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '480px')
-  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
-
-  release()
-  assert.deepEqual(syncCalls, [true, false], '卸载时关闭原生同步')
+  const { doc, harness, style, release } = installPin({ bridge, keyboardRect: { top: 480, height: 320 } })
+  doc.activeElement = { tagName: 'TEXTAREA' }
   assert.equal(harness.view.__dshNativeImeFrame, undefined)
-})
-
-test('未触发原生逐帧动画的跳变走 dsh-go 风格 GPU 缓动，且尊重 reduced-motion 与候选抽屉包含块', () => {
-  const doc = makeDocument()
-  const harness = makeView(doc, { height: 800 })
-  doc.view = harness.view
-  doc.defaultView = harness.view
-  let reduced = false
-  harness.view.matchMedia = query => ({
-    get matches() { return query.includes('reduced-motion') ? reduced : true },
-    addEventListener() {},
-    removeEventListener() {},
-  })
-  harness.view.DshTavernNative = { setImeSyncEnabled() {}, getImeState: () => '' }
-  harness.view.getComputedStyle = () => ({ paddingBottom: '0px' })
-
-  const openSheet = { style: { transform: '' }, isConnected: true }
-  const shortMsg = { getBoundingClientRect: () => ({ bottom: 180 }) }
-  const flow = { style: { transform: '' }, isConnected: true, lastElementChild: shortMsg }
-  const scroller = {
-    scrollTop: 0, scrollHeight: 800, clientHeight: 800, isConnected: true,
-    querySelector: sel => sel === '[data-chat-flow]' ? flow : null,
+  const pending = harness.pending()
+  for (const height of [480, 800, 480, 610, 480, 800]) {
+    harness.vv.height = height
+    harness.vv.dispatch('resize')
+    assert.equal(style.getPropertyValue('--dsh-shell-height'), height === 800 ? '100%' : height + 'px')
+    assert.equal(style.getPropertyValue('--dsh-vv-height'), height + 'px')
+    assert.equal(style.getPropertyValue('--dsh-keyboard-inset'), '0px')
   }
-  doc.seat = {
-    style: { transform: '' },
-    getBoundingClientRect: () => ({ top: 720, left: 0, right: 390, width: 390 }),
-    scrollHeight: 60, clientHeight: 60, isConnected: true, children: [],
-    querySelector: sel => sel.includes('dsh-tavern-candidate-question') ? openSheet : null,
-  }
-  doc.card = {
-    style: { transform: '' },
-    getBoundingClientRect: () => ({ top: 724, left: 16, right: 374, width: 358 }),
-    isConnected: true,
-  }
-  doc.querySelector = selector => {
-    if (selector === '[data-composer-seat]') return doc.seat
-    if (selector === '[data-composer-card]') return doc.card
-    if (selector === '[data-conversation-scroll]') return scroller
-    if (selector.includes('header')) return header
-    return null
-  }
-
-  const clock = { now: 1000 }
-  const { installVisualViewportPin } = vm.runInNewContext(
-    `${layoutSource}\n;({ installVisualViewportPin })`,
-    { Date: { now: () => clock.now }, composerOffsetPx: () => 0, sheetMaxPx: () => 0 }
-  )
-  const release = installVisualViewportPin(doc)
-  const style = doc.documentElement.style
-
-  // 无原生动画的一次性跳变：启动 220ms easeOutCubic 缓动，且因候选抽屉展开不给 seat 施加 transform，避免破坏 fixed 包含块
-  harness.view.__dshNativeImeFrame(300, 300, false, 0, false)
-  assert.ok(harness.pending() > 0, '非原生动画跳变应启动 rAF 缓动')
-  clock.now += 110
-  harness.flush()
-  assert.equal(doc.seat.style.transform, '', '候选抽屉展开时不给 seat 施加 transform')
-  assert.match(doc.card.style.transform, /translate3d\(0, -262\.5px, 0\)/, 'easeOutCubic 50% 进度为 1 - 0.5^3 = 0.875 → 262.5px')
-  assert.equal(openSheet.style.transform, doc.card.style.transform, '候选抽屉与输入卡同步跟随')
-  assert.equal(flow.style.transform, '', '短对话顶部消息未被键盘遮挡，不被推到顶栏后方')
-
-  clock.now += 120
-  harness.flush()
-  assert.equal(doc.card.style.transform, '', '缓动结束清除位移')
-  assert.equal(openSheet.style.transform, '', '缓动结束清除抽屉位移')
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '缓动结束外壳仍保持满屏')
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '500px', '可视高度按键盘扣除（800 - 300）')
-  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '300px', '停稳把位移交给输入栏偏移')
-
-  // 系统未提供动画进度时，收起直接落位，不等下一次 rAF。
-  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '收起后外壳仍保持满屏')
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
-  assert.equal(style.getPropertyValue('--dsh-keyboard-lift'), '0px')
-  assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '24px')
-  assert.equal(doc.card.style.transform, '')
-  assert.equal(openSheet.style.transform, '')
-  harness.view.__dshNativeImeFrame(300, 300, false, 0, true)
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '500px')
-
-  // prefers-reduced-motion: reduce 时跳过缓动直接落位
-  reduced = true
-  harness.view.__dshNativeImeFrame(0, 0, false, 0, false)
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '开启减少动态效果后直接收口不排动画')
-  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
-  assert.equal(doc.card.style.transform, '')
-
+  assert.equal(harness.pending(), pending, 'APK 不应启动逐帧轮询')
   release()
+  assert.deepEqual(calls, [])
 })
 
 test('设置内容区缩短后仅滚动到露出当前输入框，失焦后停止跟随', () => {

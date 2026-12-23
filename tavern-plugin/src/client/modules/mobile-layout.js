@@ -7,8 +7,6 @@ function narrowLayout() { return typeof window.matchMedia === "function" && wind
 const TAVERN_KEYBOARD_INSET_MIN = 8;
 // 焦点进出后自己刷这么多毫秒的帧：安卓输入法动画约 250ms，留出首尾事件的余量。
 const TAVERN_KEYBOARD_SETTLE_MS = 450;
-// 当系统或 ROM 未逐帧上报 WindowInsetsAnimation 而是一次跳变时，用轻量 GPU 位移缓动补齐手感（参考 dsh-go）。
-const TAVERN_IME_EASE_MS = 220;
 // 移动端输入框单行→多行切换的回滞余量（px）：展开变宽后，文字须明显短于单行窄列宽度才收起，避免临界字数来回抖动。
 const TAVERN_MOBILE_COMPOSER_HYSTERESIS_PX = 20;
 const TAVERN_MOBILE_COMPOSER_INPUT_SELECTOR = '[data-composer-input], [contenteditable="true"], textarea';
@@ -326,11 +324,7 @@ function createComposerMultilineController(doc, view, options) {
     };
 }
 
-// 键盘和页面必须同一帧动。安卓上 visualViewport 的 resize 要等输入法动画收尾才来，
-// 只按它锁像素就会出现「输入法先弹，页面过一会才上移」，事件漏一次还会彻底不动。
-// 所以先看布局视口本身有没有变短：变短说明原生窗口或父级 iframe 已经跟着键盘缩了，
-// 外壳直接 100% 跟随重排就是同帧的；只有键盘浮在页面之上（Chrome 的 resizes-visual）
-// 才退回 visualViewport 像素锁高，否则输入条会被键盘盖住。
+// 旧 WebView 或 iframe 缩短布局视口时直接填满容器。只缩短可视视口时按可见高度排版。
 function tavernShellHeight(layoutHeight, visualHeight) {
     const layout = Number(layoutHeight) || 0;
     if (!(layout > 0)) return null;
@@ -361,27 +355,15 @@ function installVisualViewportPin(doc) {
     if (!view || !doc.documentElement) return function () {};
     const html = doc.documentElement;
     const vv = view.visualViewport;
-    const keyboard = view.navigator && view.navigator.virtualKeyboard;
+    // APK 的键盘区域已经由系统视口扣除，不再从 VirtualKeyboard 或轮询补算。
+    const nativeWebView = Boolean(view.DshTavernNative);
+    const keyboard = !nativeWebView && view.navigator && view.navigator.virtualKeyboard;
     const narrow = view.matchMedia(TAVERN_MOBILE_QUERY);
     const touch = view.matchMedia("(pointer: coarse)");
-    const properties = ["--dsh-vv-top", "--dsh-vv-height", "--dsh-shell-height", "--dsh-keyboard-inset", "--dsh-keyboard-lift", "--dsh-composer-offset", "--dsh-sheet-max", "--dsh-header-bottom", "--dsh-composer-left", "--dsh-composer-width", "--dsh-sheet-left", "--dsh-sheet-right"];
+    const properties = ["--dsh-vv-top", "--dsh-vv-height", "--dsh-shell-height", "--dsh-keyboard-inset", "--dsh-composer-offset", "--dsh-sheet-max", "--dsh-header-bottom", "--dsh-composer-left", "--dsh-composer-width", "--dsh-sheet-left", "--dsh-sheet-right"];
     const previous = properties.map(name => [name, html.style.getPropertyValue(name), html.style.getPropertyPriority(name)]);
     let frame = 0, chaseFrame = 0, chaseUntil = 0, disposed = false, seat = null, card = null, header = null, boxDirty = true;
-    let lastInnerH = -1, lastInnerW = -1, lastVvH = -1, lastVvTop = -1, lastKbTop = -1, lastKbH = -1, lastNativeIme = -1;
-    // Android 原生 APK（API 30+）WindowInsetsAnimation 逐帧键盘同步状态：
-    // 动画期间 WebView 与外壳保持 100% 高度不重排，仅通过 GPU translate3d 逐帧贴合键盘顶沿；
-    // 动画停稳瞬间在同帧内原子清除 transform 并收敛布局高度，零跳动、零白屏。
-    let nativeImeHeight = 0, nativeImeTarget = 0, nativeImeAnimating = false, nativeRestSafeBottom = 0;
-    let animActive = false, animCurrentIme = 0, animRestSafeDrop = 0, restLayout = null;
-    let animMode = "none", animWasAtBottom = false, animStartLift = 0, animScrollDrop = 0, animOpenMaxScrollShift = 0;
-    let animSeat = null, animCard = null, animFixedSheet = null, animScroller = null, animFlow = null;
-    // 原生逐帧键盘的覆盖层状态：停稳留白、单段动画、是否跟随底部、当前消息流位移。
-    let overlayPad = 0, overlaySeg = null, overlayFollow = false, animFlowTy = 0;
-    let easeFrame = 0, easeStartAt = 0, easeFrom = 0, easeTo = 0, easeLeaving = null;
-    const reducedMotion = typeof view.matchMedia === "function" ? view.matchMedia("(prefers-reduced-motion: reduce)") : null;
-    const nativeBridge = view.DshTavernNative;
-    const hasNativeImeSync = Boolean(nativeBridge && typeof nativeBridge.setImeSyncEnabled === "function");
-    const overlayKeyboard = hasNativeImeSync;
+    let lastInnerH = -1, lastInnerW = -1, lastVvH = -1, lastVvTop = -1, lastKbTop = -1, lastKbH = -1;
     // Anything wider than the screen lets a phone browser zoom the page out to fit it: the layout viewport grows past
     // 100vw, so every overlay sized to the screen (stage CONFIG art, the phone, sheets) leaves a strip on the right.
     // A phone layout never wants that zoom-out; pinch zoom in stays.
@@ -426,584 +408,12 @@ function installVisualViewportPin(doc) {
         observer?.disconnect();
         seat = nextSeat; card = nextCard; header = nextHeader;
         for (const element of [seat, card, header]) if (element) observer?.observe(element);
+        // 外壳缩放时 sticky 输入栏只改变位置，尺寸不变。布局完成后重测菜单锚点。
+        const shell = seat?.closest?.('[data-slot="root"] > [class*="_frame"]');
+        if (shell) observer?.observe(shell);
         // A capped seat keeps its own box size while content grows, so watch its children too.
         if (seat && seat.children) for (const child of seat.children) observer?.observe(child);
         composerMultiline.bind(card);
-    }
-    function formatSafeBottomPx(value) {
-        const v = Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : 0;
-        return v === 0 ? "0px" : `${v}px`;
-    }
-    function setNativeSafeBottom(value) {
-        if (!hasNativeImeSync) return;
-        const next = formatSafeBottomPx(value);
-        if (html.style.getPropertyValue("--dsha-safe-area-inset-bottom") !== next) {
-            html.style.setProperty("--dsha-safe-area-inset-bottom", next);
-        }
-    }
-    function readComputedPadBottom(el) {
-        if (!el || typeof view.getComputedStyle !== "function") return 0;
-        try {
-            const raw = view.getComputedStyle(el).paddingBottom;
-            const n = parseFloat(raw);
-            return Number.isFinite(n) && n > 0 ? n : 0;
-        } catch (_) {
-            return 0;
-        }
-    }
-    function computeRestSafeDrop(frameEl, seatEl, restSafeBottom) {
-        if (!(restSafeBottom > 0)) return 0;
-        const framePad = readComputedPadBottom(frameEl);
-        const seatPad = readComputedPadBottom(seatEl);
-        const frameHasSafe = Boolean(frameEl && typeof frameEl.hasAttribute === "function" && frameEl.hasAttribute("data-mobile-nav"));
-        const seatHasSafe = html.classList.contains("dsh-tavern-viewport-pinned") || html.classList.contains("dsh-tavern-coarse-play");
-        const frameSafe = frameHasSafe ? Math.min(framePad, restSafeBottom) : 0;
-        const seatSafe = seatHasSafe ? Math.min(seatPad, restSafeBottom) : 0;
-        return Math.round((frameSafe + seatSafe) * 100) / 100;
-    }
-    function clearAnimTransforms() {
-        if (animSeat && animSeat.style) animSeat.style.transform = "";
-        if (animCard && animCard.style) animCard.style.transform = "";
-        if (animFixedSheet && animFixedSheet.style) animFixedSheet.style.transform = "";
-        if (animFlow && animFlow.style) animFlow.style.transform = "";
-    }
-    let restoreClosingFrame = null;
-    function publishFullHeight(fullH) {
-        setValue("--dsh-shell-height", "100%");
-        if (fullH > 0) {
-            setPx("--dsh-vv-height", fullH);
-            if (html.style.getPropertyValue("--dsha-mobile-visible-vh")) {
-                setPx("--dsha-mobile-visible-vh", fullH);
-            }
-        }
-    }
-    function expandClosingFrame(frameEl, drop) {
-        // 根变量会触发主题、消息和嵌入卡片的观察器。收起时仅展开外壳，
-        // 把外壳和输入栏即将恢复的底部留白合并预留，停稳才发布全局高度。
-        const style = frameEl.style;
-        const saved = ["height", "padding-bottom"].map(name =>
-            [name, style.getPropertyValue(name), style.getPropertyPriority(name)]);
-        style.setProperty("height", "100%", "important");
-        style.setProperty("padding-bottom", formatSafeBottomPx(drop), "important");
-        restoreClosingFrame = function () {
-            for (const [name, value, priority] of saved) {
-                if (value) style.setProperty(name, value, priority);
-                else style.removeProperty(name);
-            }
-        };
-    }
-    function resetAnimRefs() {
-        if (restoreClosingFrame) {
-            restoreClosingFrame();
-            restoreClosingFrame = null;
-        }
-        animSeat = null;
-        animCard = null;
-        animFixedSheet = null;
-        animScroller = null;
-        animFlow = null;
-        animMode = "none";
-        animWasAtBottom = false;
-        animStartLift = 0;
-        animScrollDrop = 0;
-        animOpenMaxScrollShift = 0;
-    }
-    function cancelFallbackEase() {
-        if (easeFrame) {
-            view.cancelAnimationFrame(easeFrame);
-            easeFrame = 0;
-        }
-        easeLeaving = null;
-    }
-    function applyGpuLift(imePx) {
-        if (overlayKeyboard) { applyOverlayLift(imePx); return; }
-        const clamped = Math.max(0, Number(imePx) || 0);
-        animCurrentIme = clamped;
-        const lift = Math.max(0, clamped - animRestSafeDrop);
-        const ty = lift > 0.25 ? `translate3d(0, ${-Math.round(lift * 100) / 100}px, 0)` : "";
-        if (animFixedSheet) {
-            if (animCard && animCard.isConnected && animCard.style) animCard.style.transform = ty;
-            if (animFixedSheet.isConnected && animFixedSheet.style) animFixedSheet.style.transform = ty;
-        } else if (animSeat && animSeat.isConnected && animSeat.style) {
-            animSeat.style.transform = ty;
-        }
-        if (animFlow && animFlow.isConnected && animFlow.style) {
-            let flowLift = 0;
-            if (animMode === "open" && animWasAtBottom && animOpenMaxScrollShift > 0) {
-                flowLift = Math.min(lift, animOpenMaxScrollShift);
-            } else if (animMode === "close" && animScrollDrop > 0 && animStartLift > 0) {
-                flowLift = animScrollDrop * Math.min(1, Math.max(0, lift / animStartLift));
-            }
-            animFlow.style.transform = flowLift > 0.25 ? `translate3d(0, ${-Math.round(flowLift * 100) / 100}px, 0)` : "";
-        }
-    }
-    function reverseImeLift(height) {
-        // 弹起还没停稳，滚动条尚未接手，收起时从消息当前的位移继续。
-        animStartLift = Math.max(0, height - animRestSafeDrop);
-        animScrollDrop = Math.min(animStartLift, animOpenMaxScrollShift);
-    }
-    function beginImeAnimation(startIme, targetIme, restSafeBottom) {
-        if (overlayKeyboard) { beginOverlayAnimation(startIme, targetIme, restSafeBottom); return; }
-        const frameEl = typeof doc.querySelector === "function"
-            ? doc.querySelector('[data-slot="root"] > [class*="_frame"], [data-mobile-nav="frame"]')
-            : null;
-        const currentSeat = (seat && seat.isConnected) ? seat : (typeof doc.querySelector === "function" ? doc.querySelector("[data-composer-seat]") : null);
-        const currentCard = (card && card.isConnected) ? card : (typeof doc.querySelector === "function" ? doc.querySelector("[data-composer-card]") : null);
-        const currentScroller = typeof doc.querySelector === "function" ? doc.querySelector("[data-conversation-scroll]") : null;
-        const currentFlow = currentScroller && typeof currentScroller.querySelector === "function"
-            ? currentScroller.querySelector("[data-chat-flow]")
-            : null;
-        const openSheet = currentSeat && typeof currentSeat.querySelector === "function"
-            ? currentSeat.querySelector(".dsh-tavern-candidate-question:not(.collapsed)")
-            : null;
-        const wasSettledOpen = !animActive && nativeImeHeight >= TAVERN_KEYBOARD_INSET_MIN;
-
-        animSeat = currentSeat;
-        animCard = currentCard;
-        animFixedSheet = openSheet;
-        animScroller = currentScroller;
-        animFlow = currentFlow;
-        animMode = targetIme > startIme ? "open" : (targetIme < startIme ? "close" : "resize");
-
-        if (wasSettledOpen) {
-            const prevScrollTop = currentScroller ? Number(currentScroller.scrollTop) || 0 : 0;
-            const prevScrollHeight = currentScroller ? Number(currentScroller.scrollHeight) || 0 : 0;
-            const prevClientHeight = currentScroller ? Number(currentScroller.clientHeight) || 0 : 0;
-            animWasAtBottom = Boolean(currentScroller && (prevScrollHeight - prevScrollTop - prevClientHeight <= 24));
-            const fullH = Number(view.innerHeight) || 0;
-            const settledIme = nativeImeHeight;
-            const reuseLayout = restLayout && restLayout.frame === frameEl && restLayout.seat === currentSeat
-                && restLayout.bottom === restSafeBottom && restLayout.height === fullH && restLayout.width === view.innerWidth;
-            // 原子切回 100% 满屏高度并恢复底部安全区，同时在同一帧用 translate3d 接住原位（视觉位移 0px）。
-            animActive = true;
-            nativeImeHeight = 0;
-            if (reuseLayout && targetIme === 0 && frameEl?.style && currentSeat && currentScroller && !openSheet
-                && !doc.querySelector('[data-shortcut-modal="settings"]')) {
-                expandClosingFrame(frameEl, restLayout.drop);
-            } else {
-                setNativeSafeBottom(restSafeBottom);
-                publishFullHeight(fullH);
-            }
-            // 普通收起复用弹起前的安全区，按扩容后的滚动上限计算夹紧量。
-            // 写完根样式再读 padding 或 scrollTop 会让 WebView 在动画首帧同步重排。
-            if (reuseLayout) {
-                animRestSafeDrop = restLayout.drop;
-                const growth = Math.max(0, settledIme - animRestSafeDrop);
-                const nextMax = Math.max(0, prevScrollHeight - prevClientHeight - growth);
-                animScrollDrop = Math.max(0, prevScrollTop - nextMax);
-            } else {
-                // 键盘已打开时进入页面、旋转屏幕或换了输入栏，需要重新测量。
-                animRestSafeDrop = computeRestSafeDrop(frameEl, currentSeat, restSafeBottom);
-                animScrollDrop = currentScroller ? Math.max(0, prevScrollTop - currentScroller.scrollTop) : 0;
-            }
-            animStartLift = Math.max(0, settledIme - animRestSafeDrop);
-            animOpenMaxScrollShift = 0;
-        } else if (!animActive) {
-            animRestSafeDrop = computeRestSafeDrop(frameEl, currentSeat, restSafeBottom);
-            restLayout = { frame: frameEl, seat: currentSeat, bottom: restSafeBottom, drop: animRestSafeDrop,
-                height: Number(view.innerHeight) || 0, width: view.innerWidth };
-            animScrollDrop = 0;
-            animStartLift = 0;
-            animOpenMaxScrollShift = 0;
-            if (currentScroller) {
-                const scTop = Number(currentScroller.scrollTop) || 0;
-                const scH = Number(currentScroller.scrollHeight) || 0;
-                const clH = Number(currentScroller.clientHeight) || 0;
-                animWasAtBottom = (scH - scTop - clH <= 24);
-                if (animWasAtBottom && animMode === "open") {
-                    const targetLift = Math.max(0, targetIme - animRestSafeDrop);
-                    const beforeMax = Math.max(0, scH - clH);
-                    const afterMax = Math.max(0, scH - Math.max(0, clH - targetLift));
-                    let shift = Math.max(0, afterMax - beforeMax);
-                    if (currentFlow && currentFlow.lastElementChild && currentSeat
-                        && typeof currentFlow.lastElementChild.getBoundingClientRect === "function"
-                        && typeof currentSeat.getBoundingClientRect === "function") {
-                        const lastBottom = currentFlow.lastElementChild.getBoundingClientRect().bottom;
-                        const targetSeatTop = currentSeat.getBoundingClientRect().top - targetLift;
-                        shift = Math.min(shift, Math.max(0, lastBottom - targetSeatTop));
-                    }
-                    animOpenMaxScrollShift = Math.min(targetLift, shift);
-                }
-            } else {
-                animWasAtBottom = false;
-            }
-            animActive = true;
-        } else {
-            // 动画中途变向（如未完全弹起即手势收回）：从当前帧位置无缝续接。
-            if (animMode === "close") {
-                reverseImeLift(startIme);
-            }
-        }
-        applyGpuLift(startIme);
-    }
-    function finishImeAnimation(finalIme, restSafeBottom) {
-        if (overlayKeyboard) { finishOverlayAnimation(finalIme, restSafeBottom); return; }
-        const shouldRestoreBottom = animActive && animMode === "open" && animWasAtBottom && animOpenMaxScrollShift > 0
-            && animScroller && animScroller.isConnected;
-        const prevScrollTop = shouldRestoreBottom ? (Number(animScroller.scrollTop) || 0) : 0;
-        const scrollShift = shouldRestoreBottom ? animOpenMaxScrollShift : 0;
-        const scrollerToRestore = shouldRestoreBottom ? animScroller : null;
-
-        if (finalIme < TAVERN_KEYBOARD_INSET_MIN) restLayout = null;
-        animActive = false;
-        nativeImeAnimating = false;
-        nativeImeHeight = Math.max(0, Number(finalIme) || 0);
-        nativeImeTarget = nativeImeHeight;
-        nativeRestSafeBottom = Math.max(0, Number(restSafeBottom) || 0);
-        animCurrentIme = nativeImeHeight;
-
-        // 原子收口：同帧清除 GPU 位移、更新安全区与外壳高度、并交接滚动位置。
-        clearAnimTransforms();
-        setNativeSafeBottom(nativeImeHeight >= TAVERN_KEYBOARD_INSET_MIN ? 0 : nativeRestSafeBottom);
-        if (restoreClosingFrame && nativeImeHeight < TAVERN_KEYBOARD_INSET_MIN) {
-            publishFullHeight(Number(view.innerHeight));
-        }
-        resetAnimRefs();
-        boxDirty = true;
-        sync();
-        if (scrollerToRestore) {
-            scrollerToRestore.scrollTop = prevScrollTop + scrollShift;
-        }
-    }
-    function evalEaseAt(t) {
-        const change = easeTo - easeFrom;
-        if (t >= 1) return easeTo;
-        if (easeLeaving === null) {
-            const inv = 1 - t;
-            return Math.max(0, easeFrom + change * (1 - inv * inv * inv));
-        }
-        return Math.max(0, easeFrom + t * (easeLeaving + t * (3 * change - 2 * easeLeaving + t * (easeLeaving - 2 * change))));
-    }
-    function syncGlobalImeState(height, target, animating, restSafeBottom, dispatchEvent) {
-        const st = {
-            height: Math.max(0, Number(height) || 0),
-            target: Math.max(0, Number(target) || 0),
-            animating: Boolean(animating),
-            restSafeBottom: Math.max(0, Number(restSafeBottom) || 0),
-        };
-        view.__dshNativeImeState = st;
-        if (dispatchEvent && typeof view.dispatchEvent === "function" && typeof view.CustomEvent === "function") {
-            try {
-                view.dispatchEvent(new view.CustomEvent("dsh-tavern:ime", { detail: st }));
-            } catch (_) {}
-        }
-    }
-    function startFallbackEase(targetIme, restSafeBottom) {
-        const now = Date.now();
-        let currentPos = animActive ? animCurrentIme : nativeImeHeight;
-        let leaving = null;
-        if (easeFrame) {
-            const elapsed = Math.max(0, now - easeStartAt);
-            const t = Math.min(1, elapsed / TAVERN_IME_EASE_MS);
-            const step = Math.min(0.01, Math.max(0.001, 1 - t));
-            currentPos = evalEaseAt(t);
-            const rawSpeed = (evalEaseAt(Math.min(1, t + step)) - currentPos) / step;
-            const limit = 3 * Math.abs(targetIme - currentPos);
-            leaving = Math.max(-limit, Math.min(limit, rawSpeed));
-            cancelFallbackEase();
-        }
-        easeFrom = currentPos;
-        easeTo = targetIme;
-        easeLeaving = leaving;
-        easeStartAt = now;
-        nativeImeAnimating = true;
-        nativeImeTarget = targetIme;
-        nativeRestSafeBottom = restSafeBottom;
-        syncGlobalImeState(currentPos, targetIme, true, restSafeBottom, false);
-        beginImeAnimation(currentPos, targetIme, restSafeBottom);
-        function tick() {
-            easeFrame = 0;
-            if (disposed) return;
-            const t = Math.min(1, Math.max(0, (Date.now() - easeStartAt) / TAVERN_IME_EASE_MS));
-            if (t >= 1) {
-                easeLeaving = null;
-                syncGlobalImeState(easeTo, easeTo, false, nativeRestSafeBottom, false);
-                finishImeAnimation(easeTo, nativeRestSafeBottom);
-                syncGlobalImeState(easeTo, easeTo, false, nativeRestSafeBottom, true);
-                return;
-            }
-            applyGpuLift(evalEaseAt(t));
-            easeFrame = view.requestAnimationFrame(tick);
-        }
-        easeFrame = view.requestAnimationFrame(tick);
-    }
-    function onNativeImeFrame(height, target, animating, restSafeBottom, fromNativeAnim) {
-        if (disposed) return;
-        const h = Math.max(0, Number(height) || 0);
-        const t = Math.max(0, Number(target) || 0);
-        const sb = Math.max(0, Number(restSafeBottom) || 0);
-        const isAnim = Boolean(animating);
-        const isNativeAnim = Boolean(fromNativeAnim);
-        nativeRestSafeBottom = sb;
-        if (overlayKeyboard) {
-            onOverlayImeFrame(h, t, sb, isAnim, isNativeAnim);
-            return;
-        }
-        if (!narrow.matches && !touch.matches) {
-            cancelFallbackEase();
-            if (animActive) {
-                clearAnimTransforms();
-                resetAnimRefs();
-                animActive = false;
-            }
-            nativeImeHeight = h;
-            nativeImeTarget = t;
-            nativeImeAnimating = isAnim;
-            return;
-        }
-        if (isAnim) {
-            cancelFallbackEase();
-            nativeImeAnimating = true;
-            nativeImeTarget = t;
-            if (!animActive) {
-                beginImeAnimation(h, t, sb);
-            } else {
-                const nextMode = t > h ? "open" : (t < h ? "close" : animMode);
-                if (nextMode !== animMode && nextMode !== "resize") {
-                    // 收起中途重新打开时沿用夹紧量，避免消息先跳回底部再上移。
-                    if (restoreClosingFrame && nextMode === "open") {
-                        animOpenMaxScrollShift = animScrollDrop;
-                        animWasAtBottom = animScrollDrop > 0;
-                    }
-                    animMode = nextMode;
-                    if (nextMode === "close") reverseImeLift(h);
-                }
-                applyGpuLift(h);
-            }
-            return;
-        }
-        // 停稳帧：若此前是逐帧动画，立刻原子收口；若无原生逐帧动画且发生大幅跳变，按 dsh-go 缓动曲线平滑过渡。
-        if (isNativeAnim || animActive) {
-            cancelFallbackEase();
-            finishImeAnimation(h, sb);
-            return;
-        }
-        const delta = Math.abs(h - nativeImeHeight);
-        const allowEase = !(reducedMotion && reducedMotion.matches)
-            && delta >= TAVERN_KEYBOARD_INSET_MIN
-            && Boolean((seat && seat.isConnected) || (typeof doc.querySelector === "function" && doc.querySelector("[data-composer-seat]")));
-        if (allowEase) {
-            startFallbackEase(h, sb);
-            return;
-        }
-        cancelFallbackEase();
-        finishImeAnimation(h, sb);
-    }
-    // ── 原生逐帧键盘覆盖层 ──────────────────────────────────────────────
-    // 原生 APK 开启逐帧 IME 同步时，键盘是覆盖在页面上的独立区域：外壳始终保持
-    // 满屏高度，输入栏用 sticky 的 bottom 偏移抬到键盘上方，消息流只在读者位于
-    // 底部时跟随。动画帧用 GPU 位移续接，停稳时一次性交接成 bottom 偏移与消息流
-    // 垫底，不再改外壳高度或 WebView 尺寸。
-    function findFrameElement() {
-        return typeof doc.querySelector === "function"
-            ? doc.querySelector('[data-slot="root"] > [class*="_frame"], [data-mobile-nav="frame"]')
-            : null;
-    }
-    function findConversationScroller() {
-        return typeof doc.querySelector === "function" ? doc.querySelector("[data-conversation-scroll]") : null;
-    }
-    function setOverlayPad(pixels) {
-        const next = Math.max(0, Math.round(Number(pixels) || 0));
-        overlayPad = next;
-        setPx("--dsh-keyboard-lift", next);
-    }
-    function applyOverlayLift(imePx) {
-        const ime = Math.max(0, Number(imePx) || 0);
-        animCurrentIme = ime;
-        const lift = Math.max(0, ime - animRestSafeDrop);
-        const seatTy = overlayPad - lift;
-        const flowTy = overlayFlowTyAt(ime);
-        animFlowTy = flowTy;
-        const seatValue = Math.abs(seatTy) > 0.25 ? `translate3d(0, ${Math.round(seatTy * 100) / 100}px, 0)` : "";
-        if (animFixedSheet) {
-            if (animCard && animCard.isConnected && animCard.style) animCard.style.transform = seatValue;
-            if (animFixedSheet.isConnected && animFixedSheet.style) animFixedSheet.style.transform = seatValue;
-        } else if (animSeat && animSeat.isConnected && animSeat.style) {
-            animSeat.style.transform = seatValue;
-        }
-        if (animFlow && animFlow.isConnected && animFlow.style) {
-            animFlow.style.transform = Math.abs(flowTy) > 0.25 ? `translate3d(0, ${Math.round(flowTy * 100) / 100}px, 0)` : "";
-        }
-    }
-    function overlayFlowTyAt(imePx) {
-        const seg = overlaySeg;
-        if (!seg) return animFlowTy;
-        const lift = Math.max(0, (Number(imePx) || 0) - animRestSafeDrop);
-        let progress = 1;
-        if (seg.targetLift !== seg.startLift) {
-            progress = Math.min(1, Math.max(0, (lift - seg.startLift) / (seg.targetLift - seg.startLift)));
-        }
-        return seg.flowFrom + (seg.flowTo - seg.flowFrom) * progress;
-    }
-    function beginOverlayAnimation(startIme, targetIme, restSafeBottom) {
-        const frameEl = findFrameElement();
-        const currentSeat = (seat && seat.isConnected) ? seat : (typeof doc.querySelector === "function" ? doc.querySelector("[data-composer-seat]") : null);
-        const currentCard = (card && card.isConnected) ? card : (typeof doc.querySelector === "function" ? doc.querySelector("[data-composer-card]") : null);
-        const currentScroller = findConversationScroller();
-        const currentFlow = currentScroller && typeof currentScroller.querySelector === "function"
-            ? currentScroller.querySelector("[data-chat-flow]")
-            : null;
-        const openSheet = currentSeat && typeof currentSeat.querySelector === "function"
-            ? currentSeat.querySelector(".dsh-tavern-candidate-question:not(.collapsed)")
-            : null;
-        animSeat = currentSeat;
-        animCard = currentCard;
-        animFixedSheet = openSheet;
-        animScroller = currentScroller;
-        animFlow = currentFlow;
-        const flowFrom = animActive ? overlayFlowTyAt(Number(startIme) || 0) : 0;
-        if (!animActive) {
-            // 是否跟随底部要在恢复安全区之前判断：停稳开键盘时安全区为 0，
-            // 恢复后的最大滚动位置会变大，不能拿它和原来的 scrollTop 比较。
-            let scrollTop = 0, maxScroll = 0;
-            if (currentScroller) {
-                scrollTop = Math.max(0, Number(currentScroller.scrollTop) || 0);
-                maxScroll = Math.max(0, (Number(currentScroller.scrollHeight) || 0) - (Number(currentScroller.clientHeight) || 0));
-            }
-            overlayFollow = Boolean(currentScroller) && scrollTop >= maxScroll - 24;
-            // 从停稳的开键盘状态收起时，先把底部安全区恢复回停稳态，输入栏和消息
-            // 在同一次布局里接住 48px 落差；停稳时再按它计算留白。
-            if (nativeImeHeight >= TAVERN_KEYBOARD_INSET_MIN && Number(targetIme) < Number(startIme)) {
-                setNativeSafeBottom(restSafeBottom);
-            }
-            animRestSafeDrop = computeRestSafeDrop(frameEl, currentSeat, restSafeBottom);
-        }
-        const sc = currentScroller;
-        const targetPad = Math.max(0, Number(targetIme) - animRestSafeDrop);
-        const scrollTop = sc ? Math.max(0, Number(sc.scrollTop) || 0) : 0;
-        const contentHeight = sc ? Math.max(0, (Number(sc.scrollHeight) || 0) - overlayPad) : 0;
-        const clientHeight = sc ? Number(sc.clientHeight) || 0 : 0;
-        const endMax = Math.max(0, contentHeight + targetPad - clientHeight);
-        let followEnd = Math.min(scrollTop, endMax);
-        if (overlayFollow) {
-            if (endMax <= scrollTop) {
-                followEnd = endMax;
-            } else {
-                // 只有把最后一条顶到输入栏上沿才算跟随，短对话不会被推着往上滚。
-                let need = endMax - scrollTop;
-                const last = currentFlow && currentFlow.lastElementChild;
-                if (last && currentSeat) {
-                    const lastBottom = last.getBoundingClientRect().bottom;
-                    const seatTop = currentSeat.getBoundingClientRect().top;
-                    need = Math.min(need, Math.max(0, lastBottom - (seatTop - (targetPad - overlayPad))));
-                }
-                followEnd = scrollTop + need;
-            }
-        }
-        overlaySeg = {
-            startIme: Number(startIme) || 0,
-            targetIme: Number(targetIme) || 0,
-            startLift: Math.max(0, (Number(startIme) || 0) - animRestSafeDrop),
-            targetLift: targetPad,
-            flowFrom,
-            flowTo: scrollTop - followEnd,
-        };
-        animWasAtBottom = overlayFollow;
-        animMode = targetPad > overlayPad ? "open" : (targetPad < overlayPad ? "close" : "resize");
-        animStartLift = Math.max(0, (Number(startIme) || 0) - animRestSafeDrop);
-        animTargetLift = targetPad;
-        animActive = true;
-        applyOverlayLift(startIme);
-    }
-    function finishOverlayAnimation(finalIme, restSafeBottom) {
-        const ime = Math.max(0, Number(finalIme) || 0);
-        const frameEl = findFrameElement();
-        const currentSeat = (seat && seat.isConnected) ? seat : (typeof doc.querySelector === "function" ? doc.querySelector("[data-composer-seat]") : null);
-        const sc = (animScroller && animScroller.isConnected) ? animScroller : findConversationScroller();
-        const restSafe = Math.max(0, Number(restSafeBottom) || 0);
-        const open = ime >= TAVERN_KEYBOARD_INSET_MIN;
-        const wasActive = animActive;
-        const flowTy = overlayFlowTyAt(ime);
-        const scrollTop = sc ? Math.max(0, Number(sc.scrollTop) || 0) : 0;
-        let following = wasActive ? overlayFollow : false;
-        if (!wasActive && sc) {
-            const max0 = Math.max(0, (Number(sc.scrollHeight) || 0) - (Number(sc.clientHeight) || 0));
-            following = scrollTop >= max0 - 24;
-        }
-        clearAnimTransforms();
-        animFlowTy = 0;
-        animActive = false;
-        overlaySeg = null;
-        // 键盘打开时底部安全区由键盘覆盖，收起时恢复系统导航条留白（与原生停稳写入一致）。
-        setNativeSafeBottom(open ? 0 : restSafe);
-        const drop = computeRestSafeDrop(frameEl, currentSeat, restSafe);
-        const nextPad = Math.max(0, ime - drop);
-        setOverlayPad(nextPad);
-        resetAnimRefs();
-        nativeImeHeight = ime;
-        nativeImeTarget = ime;
-        nativeImeAnimating = false;
-        nativeRestSafeBottom = restSafe;
-        if (sc) {
-            const max1 = Math.max(0, (Number(sc.scrollHeight) || 0) - (Number(sc.clientHeight) || 0));
-            let next = Math.min(scrollTop, max1);
-            if (wasActive) {
-                // 逐帧动画按最后一帧的消息流位移接力到 scrollTop，视觉位置不变。
-                next = Math.min(max1, Math.max(0, Math.round(scrollTop - flowTy)));
-            } else if (following) {
-                // 没有逐帧动画的跳变：按停稳后的布局决定消息该停在哪，短对话不会硬滚到底。
-                if (max1 <= scrollTop) {
-                    next = max1;
-                } else {
-                    let need = max1 - scrollTop;
-                    const flow = typeof sc.querySelector === "function" ? sc.querySelector("[data-chat-flow]") : null;
-                    const last = flow && flow.lastElementChild;
-                    if (last && currentSeat) {
-                        need = Math.min(need, Math.max(0, last.getBoundingClientRect().bottom - currentSeat.getBoundingClientRect().top));
-                    }
-                    next = scrollTop + need;
-                }
-            }
-            if (Math.abs(next - (Number(sc.scrollTop) || 0)) > 0.5) sc.scrollTop = next;
-        }
-        boxDirty = true;
-        sync();
-    }
-    function onOverlayImeFrame(h, t, sb, isAnim, isNativeAnim) {
-        if (!narrow.matches && !touch.matches) {
-            cancelFallbackEase();
-            if (animActive) {
-                clearAnimTransforms();
-                resetAnimRefs();
-                animActive = false;
-                overlaySeg = null;
-                animFlowTy = 0;
-            }
-            setOverlayPad(0);
-            nativeImeHeight = h;
-            nativeImeTarget = t;
-            nativeImeAnimating = isAnim;
-            return;
-        }
-        if (isAnim) {
-            cancelFallbackEase();
-            nativeImeAnimating = true;
-            nativeImeTarget = t;
-            if (!animActive) {
-                beginOverlayAnimation(h, t, sb);
-            } else {
-                const nextDir = Math.sign(t - h);
-                const currentDir = overlaySeg ? Math.sign(overlaySeg.targetIme - overlaySeg.startIme) : 0;
-                if (nextDir !== 0 && nextDir !== currentDir) beginOverlayAnimation(h, t, sb);
-                else applyOverlayLift(h);
-            }
-            return;
-        }
-        if (isNativeAnim || animActive) {
-            cancelFallbackEase();
-            finishOverlayAnimation(h, sb);
-            return;
-        }
-        const delta = Math.abs(h - nativeImeHeight);
-        const allowEase = !(reducedMotion && reducedMotion.matches)
-            && delta >= TAVERN_KEYBOARD_INSET_MIN
-            && Boolean((seat && seat.isConnected) || (typeof doc.querySelector === "function" && doc.querySelector("[data-composer-seat]")));
-        if (allowEase) {
-            startFallbackEase(h, sb);
-            return;
-        }
-        cancelFallbackEase();
-        finishOverlayAnimation(h, sb);
     }
     function snapshotChanged() {
         const innerH = Number(view.innerHeight) || 0;
@@ -1013,8 +423,7 @@ function installVisualViewportPin(doc) {
         const rect = keyboard && keyboard.boundingRect;
         const kbTop = rect && Number.isFinite(Number(rect.top)) ? Number(rect.top) : -1;
         const kbH = rect && Number.isFinite(Number(rect.height)) ? Number(rect.height) : 0;
-        const nIme = !animActive && nativeImeHeight >= TAVERN_KEYBOARD_INSET_MIN ? nativeImeHeight : 0;
-        return boxDirty || innerH !== lastInnerH || innerW !== lastInnerW || vvH !== lastVvH || vvTop !== lastVvTop || kbTop !== lastKbTop || kbH !== lastKbH || nIme !== lastNativeIme;
+        return boxDirty || innerH !== lastInnerH || innerW !== lastInnerW || vvH !== lastVvH || vvTop !== lastVvTop || kbTop !== lastKbTop || kbH !== lastKbH;
     }
     function recordSnapshot() {
         const innerH = Number(view.innerHeight) || 0;
@@ -1025,16 +434,15 @@ function installVisualViewportPin(doc) {
         const rect = keyboard && keyboard.boundingRect;
         lastKbTop = rect && Number.isFinite(Number(rect.top)) ? Number(rect.top) : -1;
         lastKbH = rect && Number.isFinite(Number(rect.height)) ? Number(rect.height) : 0;
-        lastNativeIme = !animActive && nativeImeHeight >= TAVERN_KEYBOARD_INSET_MIN ? nativeImeHeight : 0;
         boxDirty = false;
     }
     function sync() {
         frame = 0;
-        if (disposed || animActive) return;
+        if (disposed) return;
         toggleClass("dsh-tavern-coarse-play", narrow.matches);
         if (!narrow.matches && !touch.matches) {
             composerMultiline.setActive(false);
-            removeClasses("dsh-tavern-viewport-pinned", "dsh-tavern-short-viewport", "dsh-tavern-seat-scroll");
+            removeClasses("dsh-tavern-viewport-pinned", "dsh-tavern-short-viewport", "dsh-tavern-seat-scroll", "dsh-tavern-visual-keyboard");
             restore();
             holdScale(false);
             recordSnapshot();
@@ -1059,29 +467,13 @@ function installVisualViewportPin(doc) {
         const seatScroll = Boolean(seat && seat.scrollHeight > seat.clientHeight + 1);
         const viewportWidth = Number(doc.documentElement.clientWidth) || Number(view.innerWidth) || 0;
         const layoutH = Number(view.innerHeight) || height;
-        const nativeIme = !animActive && nativeImeHeight >= TAVERN_KEYBOARD_INSET_MIN ? nativeImeHeight : 0;
-        let shell, keyboardInset, visible;
-        if (overlayKeyboard) {
-            // 原生逐帧键盘是覆盖层：外壳始终满屏，键盘只决定可视高度与输入栏的
-            // sticky 偏移。页面尺寸在键盘开合中保持不变。
-            shell = "100%";
-            keyboardInset = 0;
-            visible = Math.max(0, layoutH - nativeIme);
-        } else {
-            // 原生 APK 启用逐帧 IME 同步时 WebView 保持满屏不缩尺寸，停稳后由外壳高度扣减 nativeIme；
-            // 取 Math.min 保证即使 WebView 自身缩小了 visualViewport 也不会双重扣减。
-            const effectiveVisual = nativeIme > 0
-                ? Math.min(height, Math.max(1, layoutH - nativeIme))
-                : height;
-            // 外壳高度：布局视口已被顶上去就 100%，键盘浮在页面上（含原生逐帧模式）才用可视区像素。
-            shell = tavernShellHeight(layoutH, effectiveVisual);
-            // 外壳真占多高：100% 时由布局视口决定，否则就是脚本算出来的那一段。
-            const shellHeight = shell && shell !== "100%" ? parseFloat(shell) : layoutH;
-            // 剩下的差额交给输入条自己垫：键盘压住多少就抬多少，外壳不用再动。
-            keyboardInset = keyboardPadPx(keyboard, shellHeight);
-            visible = Math.max(0, shellHeight - keyboardInset);
-        }
+        const shell = tavernShellHeight(layoutH, height);
+        const shellHeight = shell && shell !== "100%" ? parseFloat(shell) : layoutH;
+        const keyboardInset = keyboardPadPx(keyboard, shellHeight);
+        const visible = Math.max(0, shellHeight - keyboardInset);
+        recordSnapshot();
         toggleClass("dsh-tavern-viewport-pinned", true);
+        toggleClass("dsh-tavern-visual-keyboard", nativeWebView && shell !== "100%" && shell !== null);
         setValue("--dsh-shell-height", shell || "100%");
         setPx("--dsh-keyboard-inset", keyboardInset);
         // 外壳高度已经按布局视口算的时候，可视区偏移由页面自己负责，不能再叠一次。
@@ -1095,9 +487,8 @@ function installVisualViewportPin(doc) {
             // 平板多栏布局中浮层只覆盖当前聊天列，不跨过左右侧栏。
             setPx("--dsh-composer-left", bounds.left);
             setPx("--dsh-composer-width", bounds.width);
-            // position:fixed 的 bottom 以布局视口底边为基准；满屏 WebView 时须用 layoutH。
-            const fixedBottomRef = (overlayKeyboard || nativeIme > 0) ? layoutH : visible;
-            setPx("--dsh-composer-offset", composerOffsetPx(fixedBottomRef, top, rectTop));
+            // fixed 浮层锚定布局视口。外壳即将改高，此时读到的输入栏位置仍属于上一帧。
+            setPx("--dsh-composer-offset", composerOffsetPx(layoutH, top, rectTop));
             setPx("--dsh-sheet-max", sheetMaxPx(visible, rectTop - top, headerBottom));
             // 窄/中栏贴聊天列（留 8px 边距，不跨左右侧栏且不被大内边距皮肤压窄）；
             // 宽单栏（输入卡因 max-width 居中留白超过 96px）对齐输入卡宽度，避免抽屉横铺整屏。
@@ -1123,7 +514,6 @@ function installVisualViewportPin(doc) {
         // Only scroll the seat when its content really exceeds the cap: a scrolling seat clips
         // every menu that opens upward from the composer (更多, access mode, model picker).
         toggleClass("dsh-tavern-seat-scroll", seatScroll);
-        recordSnapshot();
     }
 
     function schedule() {
@@ -1139,22 +529,20 @@ function installVisualViewportPin(doc) {
         if (Date.now() < chaseUntil) chaseFrame = view.requestAnimationFrame(chase);
     }
     function chaseFor(ms) {
-        if (disposed) return;
+        if (disposed || nativeWebView) return;
         chaseUntil = Math.max(chaseUntil, Date.now() + ms);
         if (!chaseFrame) chaseFrame = view.requestAnimationFrame(chase);
     }
     function immediate() {
-        if (animActive) return;
         boxDirty = true;
         sync();
-        if (!hasNativeImeSync) chaseFor(TAVERN_KEYBOARD_SETTLE_MS);
+        chaseFor(TAVERN_KEYBOARD_SETTLE_MS);
     }
     // window.resize 与 visualViewport.resize 常在同一帧连续到达：几何已同步过时不再重复
     // 执行全量 sync()，仅续期跟随窗口，避免单帧双倍测量与样式写入。
     function onViewportChange() {
-        if (animActive) return;
         if (snapshotChanged()) sync();
-        if (!hasNativeImeSync) chaseFor(TAVERN_KEYBOARD_SETTLE_MS);
+        chaseFor(TAVERN_KEYBOARD_SETTLE_MS);
     }
     // 只有可编辑输入控件进出焦点才会唤起或收起软键盘；普通按钮（如展开/收起侧栏、切换标签）
     // 触发的 focusin/focusout 不应启动 450ms 的逐帧同步布局轮询。
@@ -1171,7 +559,6 @@ function installVisualViewportPin(doc) {
         const ce = typeof target.getAttribute === "function" ? target.getAttribute("contenteditable") : null;
         return ce === "" || ce === "true" || ce === "plaintext-only";
     }
-    // 原生 IME 停稳才缩短设置面板，此时 WebView 已做完默认的焦点滚动。
     // 只移动设置内容区，避免 scrollIntoView 连带移动抽屉和底下的会话。
     const settingsResize = typeof view.ResizeObserver === "function" ? new view.ResizeObserver(function (entries) {
         const field = doc.activeElement;
@@ -1240,47 +627,16 @@ function installVisualViewportPin(doc) {
     for (const name of ["focusin", "focusout"]) doc.addEventListener(name, onFocusChange);
     // 原生全屏切换可能只改变安全区样式，不触发窗口 resize；及时重算顶栏与浮层锚点。
     for (const name of ["fullscreenchange", "webkitfullscreenchange"]) doc.addEventListener(name, markDirtyAndSchedule);
-    // 键盘事件只有 resize/scroll 两个来源，必须在处理函数里当场改样式，再延后一帧就是肉眼可见的错位。
+    // 直接响应系统视口事件，收起时输入框仍可保持焦点。
     vv?.addEventListener("resize", onViewportChange);
     vv?.addEventListener("scroll", onViewportScroll);
     // 输入法自己的几何事件：键盘动画期间每帧都会来，比等可视化视口可靠。
     if (keyboard && typeof keyboard.addEventListener === "function") keyboard.addEventListener("geometrychange", onViewportChange);
-    if (hasNativeImeSync) {
-        view.__dshNativeImeFrame = onNativeImeFrame;
-        try {
-            const rawIme = typeof nativeBridge.getImeState === "function" ? nativeBridge.getImeState() : "";
-            if (rawIme) {
-                const parsed = JSON.parse(rawIme);
-                if (parsed && typeof parsed === "object") {
-                    nativeImeHeight = Math.max(0, Number(parsed.height) || 0);
-                    nativeImeTarget = Math.max(0, Number(parsed.target) || 0);
-                    nativeRestSafeBottom = Math.max(0, Number(parsed.restSafeBottom) || 0);
-                }
-            }
-        } catch (_) {}
-        try {
-            nativeBridge.setImeSyncEnabled(true);
-        } catch (_) {}
-    }
     narrow.addEventListener("change", markDirtyAndSchedule);
     touch.addEventListener("change", markDirtyAndSchedule);
     sync();
-    // 页面带着已经打开的键盘进入（或热重载）时，直接把停稳态落到覆盖层留白上。
-    if (overlayKeyboard && nativeImeHeight >= TAVERN_KEYBOARD_INSET_MIN) {
-        finishOverlayAnimation(nativeImeHeight, nativeRestSafeBottom);
-    }
     return function () {
         disposed = true;
-        cancelFallbackEase();
-        clearAnimTransforms();
-        resetAnimRefs();
-        animActive = false;
-        overlaySeg = null;
-        animFlowTy = 0;
-        if (hasNativeImeSync) {
-            if (view.__dshNativeImeFrame === onNativeImeFrame) delete view.__dshNativeImeFrame;
-            try { nativeBridge.setImeSyncEnabled(false); } catch (_) {}
-        }
         if (frame) view.cancelAnimationFrame(frame);
         if (chaseFrame) view.cancelAnimationFrame(chaseFrame);
         settingsResize?.disconnect();
@@ -1296,7 +652,7 @@ function installVisualViewportPin(doc) {
         if (keyboard && typeof keyboard.removeEventListener === "function") keyboard.removeEventListener("geometrychange", onViewportChange);
         narrow.removeEventListener("change", markDirtyAndSchedule);
         touch.removeEventListener("change", markDirtyAndSchedule);
-        html.classList.remove("dsh-tavern-coarse-play", "dsh-tavern-viewport-pinned", "dsh-tavern-short-viewport", "dsh-tavern-seat-scroll");
+        html.classList.remove("dsh-tavern-coarse-play", "dsh-tavern-viewport-pinned", "dsh-tavern-short-viewport", "dsh-tavern-seat-scroll", "dsh-tavern-visual-keyboard");
         restore();
         holdScale(false);
     };

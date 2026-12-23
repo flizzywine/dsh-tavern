@@ -4,7 +4,6 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import vm from 'node:vm'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
@@ -59,31 +58,23 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.doesNotMatch(mainSrc, /w\.setStatusBarColor\(color\)/, 'edge-to-edge 模式下不得把状态栏涂回不透明纯色')
   assert.doesNotMatch(mainSrc, /w\.setNavigationBarColor\(color\)/, 'edge-to-edge 模式下不得把导航栏涂回不透明纯色')
   assert.match(mainSrc, /applyLauncherInsets\(\)/)
-  assert.match(mainSrc, /applyWebInsets\(/)
-  assert.match(mainSrc, /setWindowInsetsAnimationCallback\(/)
-  assert.match(mainSrc, /WindowInsetsAnimation\.Callback\.DISPATCH_MODE_STOP/)
-  const imeMotion = mainSrc.slice(mainSrc.indexOf('public WindowInsetsAnimation.Bounds onStart'), mainSrc.indexOf('public void onEnd(WindowInsetsAnimation'))
-  assert.doesNotMatch(imeMotion, /applySettledWebInsets|targetImePx\s*(?:==|>)\s*0/, '收起时也要跟随，不能在开始或中途提前停稳')
-  assert.match(imeMotion, /pushNativeImeFrame\(currentImePx, targetImePx, true, true, null\)/)
-  assert.match(imeMotion, /pushNativeImeFrame\(imeBottom, targetImePx, true, true, null\)/)
-  assert.match(mainSrc, /pushNativeImeFrame\(imeBottom, imeBottom, false, fromNativeAnim \|\| imeBottom == 0, css\)/, '停稳与安全区必须一次性交接')
-  assert.match(mainSrc, /web\.dispatchApplyWindowInsets\(webInsets\)/)
+  assert.match(manifest, /android:windowSoftInputMode="adjustResize"/)
+  assert.match(mainSrc, /WebView\.getCurrentWebViewPackage\(\)/)
+  assert.match(mainSrc, /int bottom = Math\.max\(bars\.bottom, imeBottom\)/)
+  assert.match(mainSrc, /if \(resizeWebView\) setWebBottomMargin\(bottom\)/)
+  assert.match(mainSrc, /resizeWebView \? 0 : bars\.bottom/, '新内核不能在可视区恢复之前抢先推送导航栏留白')
+  assert.match(mainSrc, /root\.setOnApplyWindowInsetsListener\([^}]+return insets;/, '保留系统分发的原始 Insets，包括收起后的零值')
+  assert.doesNotMatch(mainSrc, /setWindowInsetsAnimationCallback|WindowInsets\.CONSUMED|dispatchApplyWindowInsets|pushNativeImeFrame/)
   assert.match(mainSrc, /nativeBridge\.repushSafeAreaInsets\(\)/)
-  assert.match(mainSrc, /nativeBridge\.repushImeState\(\)/)
   assert.match(mainSrc, /feelStreamHaptics\.setEnabled\(hapticsOn && hasMotor\)/)
   assert.match(mainSrc, /feel\.probeSummary\(\)/)
 
   const bridgeSrc = readFileSync(path.join(BIONIC_DIR, 'NativeAppBridge.java'), 'utf8')
   assert.match(bridgeSrc, /public String getSafeAreaInsets\(\)/)
-  assert.match(bridgeSrc, /public String getImeState\(\)/)
-  assert.match(bridgeSrc, /public void setImeSyncEnabled\(boolean enabled\)/)
+  assert.doesNotMatch(bridgeSrc, /getImeState|setImeSyncEnabled|imeAnimationSync|buildImePushJs/)
   assert.match(bridgeSrc, /computeWebSafeAreaCssPx\(/)
-  assert.match(bridgeSrc, /computeImeCssPx\(/)
-  assert.match(bridgeSrc, /buildImePushJs\(/)
-  assert.match(bridgeSrc, /private void evaluateInsets\(String js\)[^}]+web\.evaluateJavascript\(js, null\)/, '不能等 JS 回执才能发下一帧')
   assert.match(bridgeSrc, /--dsha-safe-area-inset-top/)
   assert.match(bridgeSrc, /--dsha-safe-area-inset-bottom/)
-  assert.match(bridgeSrc, /\.put\("imeAnimationSync", true\)/)
   assert.match(bridgeSrc, /\.put\("motorProbe", feel\.probeSummary\(\)\)/)
 
   const hapticSrc = readFileSync(path.join(BIONIC_DIR, 'HapticSoundEngine.java'), 'utf8')
@@ -402,14 +393,14 @@ public final class ExperienceLogicDriver {
         check(!LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.RUNNING, true, false), "显式清理直接撤销");
 
         // 6. NativeAppBridge edge-to-edge 安全区像素换算、格式化与键盘避让归零
-        float[] portrait = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 66, 0, 0, 2.75f);
+        float[] portrait = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 66, 0, 2.75f);
         check(Math.abs(portrait[0] - 39.27f) < 0.001f && portrait[1] == 0f
                 && Math.abs(portrait[2] - 24f) < 0.001f && portrait[3] == 0f, "2.75x 竖屏安全区换算精确");
-        float[] withIme = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 66, 0, 840, 2.75f);
-        check(Math.abs(withIme[0] - 39.27f) < 0.001f && withIme[2] == 0f, "软键盘弹出时底部安全区必须归零");
-        float[] landscape = NativeAppBridge.computeWebSafeAreaCssPx(72, 120, 48, 96, 0, 3.0f);
+        float[] legacyInsets = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 0, 0, 2.75f);
+        check(Math.abs(legacyInsets[0] - 39.27f) < 0.001f && legacyInsets[2] == 0f, "旧内核已留出底边距时不得叠加安全区");
+        float[] landscape = NativeAppBridge.computeWebSafeAreaCssPx(72, 120, 48, 96, 3.0f);
         check(landscape[0] == 24f && landscape[1] == 40f && landscape[2] == 16f && landscape[3] == 32f, "横屏四边挖孔/导航栏换算正确");
-        float[] badDensity = NativeAppBridge.computeWebSafeAreaCssPx(36, 0, 24, 0, 0, 0f);
+        float[] badDensity = NativeAppBridge.computeWebSafeAreaCssPx(36, 0, 24, 0, 0f);
         check(badDensity[0] == 36f && badDensity[2] == 24f, "异常 density 安全回退 1.0");
         check("0px".equals(NativeAppBridge.formatCssPx(0f)), "0px 格式化");
         check("0px".equals(NativeAppBridge.formatCssPx(-5f)), "负值归零");
@@ -422,23 +413,13 @@ public final class ExperienceLogicDriver {
                 && pushJs.contains("dshNativeEdgeToEdge='1'")
                 && pushJs.contains("dsh-tavern:safe-area"), "推送脚本包含四边 CSS 变量与事件");
 
-        // 7. NativeAppBridge 逐帧 IME 高度换算与推送脚本（动画热路径零 CustomEvent，停稳帧派发事件）
-        check(Math.abs(NativeAppBridge.computeImeCssPx(880, 2.75f) - 320f) < 0.001f, "2.75x 键盘高度换算精确");
-        check(NativeAppBridge.computeImeCssPx(0, 3.0f) == 0f && NativeAppBridge.computeImeCssPx(-20, 3.0f) == 0f, "非正键盘像素归零");
-        check(NativeAppBridge.computeImeCssPx(300, 0f) == 300f, "异常 density 回退 1.0");
-        check("0".equals(NativeAppBridge.formatJsNumber(0f)) && "320".equals(NativeAppBridge.formatJsNumber(320f))
-                && "123.5".equals(NativeAppBridge.formatJsNumber(123.50f)), "JS 数字格式化紧凑");
-        String animImeJs = NativeAppBridge.buildImePushJs(180.5f, 320f, true, 24f, true, "");
-        check(animImeJs.contains("__dshNativeImeFrame(180.5,320,true,24,true)")
-                && animImeJs.contains("__dshNativeImeState=")
-                && !animImeJs.contains("dsh-tavern:ime"), "动画帧直连回调且不派发 CustomEvent");
-        String settledImeJs = NativeAppBridge.buildImePushJs(320f, 320f, false, 24f, true, "");
-        check(settledImeJs.contains("__dshNativeImeFrame(320,320,false,24,true)")
-                && settledImeJs.contains("dsh-tavern:ime"), "停稳帧同时通知直连回调与 dsh-tavern:ime 事件");
-        System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(320f, 0f, true, 24f, true, ""));
-        System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(184f, 0f, true, 24f, true, ""));
-        System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(100f, 0f, true, 24f, true, ""));
-        System.out.println("IME_JS " + NativeAppBridge.buildImePushJs(0f, 0f, false, 24f, true, pushJs));
+        // 7. 依据 WebView 实际版本选择由谁缩短视口，不能从 Android 版本推断。
+        check(!MainActivity.supportsImeViewport(null), "未知版本使用布局兼容路径");
+        check(!MainActivity.supportsImeViewport("unknown"), "非数字版本兼容");
+        check(!MainActivity.supportsImeViewport("138.0.7204.0"), "M138 缩短 WebView");
+        check(MainActivity.supportsImeViewport("139.0.7258.0"), "M139 起由内核调整可视区");
+        check(MainActivity.supportsImeViewport("145.0.7632.218"), "新内核不能重复扣除键盘高度");
+
         check(!DrawerMotion.canCloseSession(1, false), "慢会话或未完成首帧时不能离开真实列表");
         check(DrawerMotion.canCloseSession(1, true), "热会话首帧就绪后立即允许进入，不等待固定时长");
         check(DrawerMotion.canCloseSession(0, false), "普通关抽屉不受切换锁限制");
@@ -477,33 +458,6 @@ public final class ExperienceLogicDriver {
       'io.github.flizzywine.dshtavern.bionic.ExperienceLogicDriver',
     ], { encoding: 'utf8' })
     assert.match(out, /ALL_JAVA_LOGIC_OK/)
-
-    // 执行 Java 真正生成的脚本，模拟渲染线程阻塞、半途反向和停稳时的安全区恢复。
-    const scripts = [...out.matchAll(/^IME_JS (.+)$/gm)].map(match => match[1])
-    assert.equal(scripts.length, 4)
-    const seen = []
-    let now = 0
-    const context = vm.createContext({
-      Date: { now: () => now },
-      window: {
-        __dshNativeImeState: { height: 320, target: 320, animating: true },
-        __dshNativeImeFrame: (height, target, animating) => seen.push([height, target, animating]),
-        dispatchEvent: event => seen.push(event.type),
-      },
-      CustomEvent: class { constructor(type) { this.type = type } },
-      document: { documentElement: { dataset: {}, style: { setProperty(name, value) {
-        if (name === '--dsha-safe-area-inset-bottom') seen.push(value)
-      } } } },
-    })
-    now = Number.MAX_SAFE_INTEGER
-    vm.runInContext(scripts[0], context) // 变向必须送达
-    now = 0
-    vm.runInContext(scripts[1], context)
-    now = Number.MAX_SAFE_INTEGER
-    vm.runInContext(scripts[2], context)
-    assert.equal(context.window.__dshNativeImeState.height, 184, '积压的同向进度不应回放')
-    vm.runInContext(scripts[3], context)
-    assert.deepEqual(seen, [[320, 0, true], [184, 0, true], [0, 0, false], 'dsh-tavern:ime', '24px', 'dsh-tavern:safe-area'])
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
@@ -694,7 +648,7 @@ test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', asyn
   assert.match(clientJs, /DshTavernNative/)
   assert.match(clientJs, /getSafeAreaInsets/)
   assert.match(clientJs, /dsh-tavern:safe-area/)
-  assert.match(clientJs, /dsh-tavern:ime/)
+  assert.doesNotMatch(clientJs, /dsh-tavern:ime|__dshNativeIme|setImeSyncEnabled/)
   assert.match(clientJs, /--dsha-safe-area-inset-bottom/)
   assert.match(clientJs, /data-dsh-thermal="light"/)
   assert.match(clientJs, /data-dsh-native-webview="1"/)

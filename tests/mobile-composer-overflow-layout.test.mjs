@@ -150,12 +150,14 @@ async function setDraftHtml(page, html) {
 }
 
 test('移动端输入框文字超出时自动展开为全宽编辑区与底部工具栏，短文本回落且无临界抖动', async t => {
-  const [layoutSource, tavernCss, themeCss, paperCss] = await Promise.all([
+  const [primitives, layout, tavernCss, themeCss, paperCss] = await Promise.all([
+    readText('../tavern-plugin/src/client/ui/primitives.js'),
     readText('../tavern-plugin/src/client/modules/mobile-layout.js'),
     readText('../tavern-plugin/lib/client-assets/tavern.css'),
     readText('../tavern-plugin/lib/client-assets/theme.css'),
     readText('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css'),
   ])
+  const layoutSource = primitives + '\n' + layout
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })

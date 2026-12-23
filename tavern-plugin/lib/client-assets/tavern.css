@@ -4867,6 +4867,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active [role="dialog"]:has(> nav[class*="_nav"]) [class*="_expander"] { width: 28px; height: 28px; flex: none; }
   body.dsh-tavern-shell-active [role="dialog"]:has(> nav[class*="_nav"]) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) { font-size: 16px; max-width: 100%; box-sizing: border-box; }
 
+  /* WebView 只缩短可视视口时，键盘挡住了导航栏。和外壳高度一起更新，避免收起时先上跳。 */
+  html.dsh-tavern-visual-keyboard { --dsha-safe-area-inset-bottom: 0px !important; }
   /* 外壳、侧面板和弹层共享 visualViewport，键盘弹出时只重排一次。 */
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active { overflow: hidden; }
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"],
@@ -4922,9 +4924,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     /* DSH 0.2.2 给激活态 .composerSeat 加了 will-change: transform，会将其变成 fixed 后代的包含块，
        导致候选抽屉的视口坐标叠加左侧栏与底部偏移后甩出列外；移动端固定抽屉期间解除该包含块。 */
     will-change: auto !important;
-    /* 原生逐帧键盘按覆盖层处理：外壳保持满屏，输入栏用 sticky 的 bottom 偏移抬到
-       键盘上方（停稳留白由 --dsh-keyboard-lift 给出），不再改外壳高度。 */
-    bottom: var(--dsh-keyboard-lift, 0px) !important;
+    bottom: 0 !important;
     /* 宿主用外侧 box-shadow 描边；候选收起后卡片紧贴滚动容器，需为上描边保留绘制空间。
        border-box 让这 4px 计入可用高度，极短窗口也不能把发送栏挤到键盘下面。 */
     box-sizing: border-box; padding-top: 4px; scroll-padding-top: 4px;
@@ -4934,10 +4934,12 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     --dsh-composer-expanded-max-height: clamp(92px, calc(var(--dsh-vv-height, 100dvh) * .30), 220px);
     max-height: max(0px, calc(var(--dsh-vv-height, 100dvh) - var(--dsh-header-bottom, 80px)));
   }
+  /* 手机外壳已在布局中留出导航栏安全区，输入栏不能再加第二份。 */
+  html.dsh-tavern-viewport-pinned[data-dsh-native-edge-to-edge] [data-mobile-nav="frame"] [data-composer-seat] {
+    padding-bottom: var(--dsh-keyboard-inset, 0px);
+  }
   /* 仅在内容确实超出上限时滚动；常态下滚动容器会裁掉从输入区向上弹出的菜单。 */
   html.dsh-tavern-viewport-pinned.dsh-tavern-seat-scroll [data-composer-seat] { overflow-y: auto; overscroll-behavior: contain; }
-  /* 键盘覆盖在消息流上时，给消息流末尾垫出同样的高度，停在底部才看得到最后一条。 */
-  html.dsh-tavern-viewport-pinned [data-chat-flow] { padding-bottom: var(--dsh-keyboard-lift, 0px); }
   body.dsh-tavern-shell-active .dsh-tavern-candidate-error-banner { max-height: calc(var(--dsh-vv-height, 100dvh) * .2); overflow-y: auto; }
   body.dsh-tavern-shell-active [data-composer-card] :is(textarea, [contenteditable="true"]) { font-size: 16px !important; }
   /* 触控命中区放大到 40px（#215）。宿主的 + 和附件按钮是 28px 的圆形底色：不改它的尺寸，
@@ -5174,7 +5176,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      将当前页面底色叠在 Canvas 上形成不透明底（兼容玻璃皮肤的半透明 --dsw-alias-bg-base），
      彻底防止滚动中的正文或「完整上下文」列表透过操作栏缝隙透字（不加 backdrop-filter/transform 以免制造包含块）。 */
   html.dsh-tavern-coarse-play [data-composer-seat] {
-    bottom: var(--dsh-keyboard-lift, 0px) !important; z-index: var(--dsh-play-z-seat);
+    bottom: 0 !important; z-index: var(--dsh-play-z-seat);
     background: linear-gradient(var(--dsw-alias-bg-base, transparent) 0 0) Canvas !important;
     padding-bottom: calc(var(--dsh-safe-bottom) + var(--dsh-keyboard-inset, 0px));
   }

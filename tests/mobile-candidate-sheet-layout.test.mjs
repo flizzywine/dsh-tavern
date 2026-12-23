@@ -169,13 +169,14 @@ function dsh022Markup({ gridCols, appInsets = false }) {
 }
 
 async function openDsh022Case(browser, viewport, options) {
-  const [tavernCss, themeCss, layoutJs, frameJs] = await Promise.all([
+  const [tavernCss, themeCss, layoutJs, frameJs, primitives] = await Promise.all([
     css('tavern.css'),
     css('theme.css'),
     layoutSource(),
     frameSource(),
+    readFile(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8'),
   ])
-  const helperJs = frameJs.slice(0, frameJs.indexOf('// @include modules/mobile-layout.js'))
+  const helperJs = primitives + '\n' + frameJs.slice(0, frameJs.indexOf('// @include modules/mobile-layout.js'))
   const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true })
   const page = await context.newPage()
   await page.setContent(dsh022Markup(options))

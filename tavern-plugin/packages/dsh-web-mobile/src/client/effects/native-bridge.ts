@@ -4,8 +4,6 @@ import { currentSessionIdOf } from '../core/sessions-compat.ts'
 export interface DshTavernNativeApi {
   getCapabilities?: () => string
   getSafeAreaInsets?: () => string
-  getImeState?: () => string
-  setImeSyncEnabled?: (enabled: boolean) => void
   haptic?: (kind: string) => void
   finished?: (dedupeKey: string) => void
   setActiveSession?: (sessionId: string) => void
