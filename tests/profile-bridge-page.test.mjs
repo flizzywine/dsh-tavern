@@ -326,30 +326,47 @@ test('启动器从旧存档补记成就，保留原卡片并继续提示新结�
       await readLibrary
     })
     await clickRefresh()
-    assert.deepEqual(tiers(), ['starter', 'bronze', 'silver', 'gold'])
-    assert.match(library.textContent, /已补记 3 项成就/)
+    // 原有「已解锁档位」gold + 「百轮存档」starter/bronze + 「旧版存档」starter/bronze/silver，不同人物卡各自独立解锁
+    assert.deepEqual(tiers(), ['gold', 'starter', 'bronze', 'starter', 'bronze', 'silver'])
+    assert.match(library.textContent, /已补记 5 项成就/)
     const saved = await readAchievementLibrary(home)
+    assert.deepEqual(saved[0], existing)
     assert.equal(saved[1].cardName, '百轮存档')
-    assert.equal(saved[1].contextChars, 202)
-    assert.equal(saved[2].turnCount, 300)
-    assert.deepEqual(saved[3], existing)
+    assert.equal(saved[2].cardName, '百轮存档')
+    assert.equal(saved[2].contextChars, 202)
+    assert.equal(saved[3].cardName, '旧版存档')
+    assert.equal(saved[5].turnCount, 300)
     const recorded = (await store.read(medalPlugin)).achievements
-    assert.equal(recorded[1].cardPath, 'cards/百轮存档.json')
-    assert.equal(recorded[1].chatId, 'recent')
-    assert.deepEqual(recorded[3], existing)
+    assert.equal(recorded[2].cardPath, 'cards/百轮存档.json')
+    assert.equal(recorded[2].chatId, 'recent')
+    assert.deepEqual(recorded[0], existing)
     assert.equal((await store.read('dsh-tavern-adventure-medal')).achievements.length, 2)
     assert.deepEqual(notifications, [])
 
+    // 同一人物卡的同档位不会重复补记
     await clickRefresh()
     assert.match(library.textContent, /没有新的成就可补记/)
     assert.deepEqual(await readAchievementLibrary(home), saved)
+
+    // 另一张新卡达到 50 轮时，尽管已有卡片拿过 starter，新卡仍应正常触发 starter 弹窗并入库
+    await writeChat('fresh-card', 55)
+    chats.push({ id: 'fresh-card', sessionId: 'fresh-game', cardName: '新人物卡', cardPath: 'cards/新人物卡.json', createdAt, updatedAt: 6, preview: { turnCount: 55 } })
+    await writeIndex()
+    await settle({ gameId: 'fresh-game' })
+    assert.deepEqual(notifications.at(-1), { gameId: 'fresh-game', name: 'achievement', data: { id: 'starter' } })
+    const claim = handlers.get(medalPlugin + '/claim-achievement')
+    assert.equal(claim({ gameId: 'fresh-game', id: 'starter' }).cardName, '新人物卡')
+    // 同一张新卡再次结算 56 轮不再重复触发 starter
+    chats.at(-1).preview.turnCount = 56
+    await writeIndex()
+    await settle({ gameId: 'fresh-game' })
+    assert.equal(notifications.length, 1)
 
     chats[0].preview.turnCount = 1000
     await writeIndex()
     const [, refreshed] = await Promise.all([settle({ gameId: 'recent-game' }), handlers.get(medalPlugin + '/refresh-achievements')()])
     assert.deepEqual(refreshed, { added: 0 })
-    assert.deepEqual(notifications, [{ gameId: 'recent-game', name: 'achievement', data: { id: 'rainbow' } }])
-    const claim = handlers.get(medalPlugin + '/claim-achievement')
+    assert.deepEqual(notifications.at(-1), { gameId: 'recent-game', name: 'achievement', data: { id: 'rainbow' } })
     assert.equal(claim({ gameId: 'recent-game', id: 'rainbow' }).title, '神话')
     assert.equal(claim({ gameId: 'recent-game', id: 'rainbow' }), null)
   } finally {

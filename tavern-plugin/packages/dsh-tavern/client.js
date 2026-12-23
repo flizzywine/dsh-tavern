@@ -470,7 +470,7 @@ window.__ModuleLoader__.load({
         refresh?.error ? h('p', { className: 'pb-error', role: 'alert' }, t(refresh.error)) : null,
         refresh?.added !== undefined ? h('p', { className: 'pb-sub', role: 'status' },
           refresh.added ? t('achievementsAdded').replace('{count}', refresh.added) : t('noNewAchievements')) : null,
-        earned.length ? h('ul', { className: 'pb-achievements' }, earned.map(tier => h(AchievementCard, { key: tier.id, tier, t }))) : null)
+        earned.length ? h('ul', { className: 'pb-achievements' }, earned.map((tier, index) => h(AchievementCard, { key: [tier.id, tier.chatId || tier.cardPath || tier.cardName || '', tier.unlockedAt || index].join(':'), tier, t }))) : null)
     }
 
     /** @param {{ t: Function, rpcCall: Function }} props */
