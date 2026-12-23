@@ -257,7 +257,7 @@ export async function annotateWorldbookEntriesWithGates({ entries, gates, contex
 
   const foregroundResult = hasForeground
     ? await projectWorldbookEntriesWithGates({
-        entries: ordinary,
+        entries,
         gates,
         context: { ...context, stage: 'foreground' },
         onError
@@ -266,7 +266,7 @@ export async function annotateWorldbookEntriesWithGates({ entries, gates, contex
 
   const settlementResult = hasSettlement
     ? await projectWorldbookEntriesWithGates({
-        entries: ordinary,
+        entries,
         gates,
         context: { ...context, stage: 'settlement' },
         onError
