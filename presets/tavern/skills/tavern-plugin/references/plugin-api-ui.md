@@ -163,7 +163,7 @@ ctx.tavernUi.registerGameModeView({
 
 **`hud(props)`：舞台上的控制面板**
 
-`hud` 收到 `{ ...props, read, device, stageControls, stageToolsShown, Avatar, Seats, playSound, FigureInput, FigureFace, GameControls }`：
+`hud` 收到 `{ ...props, read, device, stageControls, stageToolsShown, Avatar, Seats, playSound, preloadSounds, FigureInput, FigureFace, GameControls }`：
 
 - `device`：`'desktop'`、`'mobile-landscape'` 或 `'mobile-portrait'`（舞台已有的设备档位）。
 - `stageToolsShown`：舞台此刻屏幕上的顶栏是否带着工具（除 `menu`、`exit` 以外的入口）。只有 `chrome: 'card'` 的整屏画面在手机布局下是 `false`（卡要自己列出工具）；桌面上是 `true`（工具由舞台画在正上方中央，卡只画菜单和退出），没声明、读台词时也是 `true`。
@@ -178,6 +178,7 @@ ctx.tavernUi.registerGameModeView({
 - `Avatar({ name, size? })`：场景里出现的名字解析出的人物头像，`size` 默认 32（px）；认不出时是一个人形剪影，底色按名字固定取一种颜色，几个没素材的人也分得清。
 - `Seats({ seats, layout?, size?, frame?, decorate?, onPick?, label? })`：舞台画的一圈座位头像。`seats` 每项 `{ key, name, number?, caption?, self?, out?, speaking?, next?, picked?, pickable?, clickable?, dim?, tally? }`；头像外圈用人物的印象色（认不出时用按名字取的颜色，和 `Avatar` 的底色相同），状态（发言中、下一个、出局、选中、可选）由舞台统一画。`layout` 为 `'arc'`（顶部弧形，默认；画面中央站着人物时座位自动让到左右两侧，不挡脸）或 `'rows'`，即窄屏上的两行座位，有人物站着时缩成贴着左右边缘的两列小头像，不显示名字；`frame: { tint, base, width, height }` 是卡给的徽章框（`tint` 是可染色的灰度层，舞台按印象色染，`base` 叠在上面不染色，宽高是相对头像的倍数）；`decorate(seat)` 返回叠在该座位上的卡专属标记（身份图标、印章）；可选（`pickable`）或可点（`clickable`）的座位是按钮，点了调 `onPick(key, element)`。
 - `playSound(url)`：按舞台音效音量播放一个卡自带的短音效（如翻牌声），静音和音效开关都照舞台设置。
+- `preloadSounds(urls)`：提前下载并解码这些音效（返回 Promise），之后 `playSound` 同一帧就出声；和动画同步的音效（如洗牌）在动画出现前先预载。
 - `performPage(pageId, cue)`（有卡页面时才有）：让本卡的一张卡页面在舞台中央演一段（同「AI检定」裁定的页面演出，页面的 `data().perform.cue` 就是 `cue`），演完时 Promise 完成；舞台正在演另一段页面或本卡没有这一页时 Promise 失败。
 - `openPage(pageId)`（有卡页面时才有）：在舞台上打开本卡的一张卡页面，和舞台菜单里那一页的行（`stageControls` 的 `page:<页面 id>`）相同；本卡没有这一页时 Promise 失败。用它把玩法的大块界面（桌面、表单、地图）交给卡页面，见下文「卡页面读写玩法」。
 - `FigureInput({ value, onChange(text), onPick({ name, figure, face }), className?, placeholder?, maxLength?, disabled?, 'aria-label'? })`：会联想的名字输入框。玩家打字时从玩家装的全部素材包（不含别的卡的自动素材包）里找名字或别名包含这段字的人物，在框下列出头像、名字、命中的别名和素材包名（最多 8 个，完全相同的排前）；↑↓ 选、回车或点击确定，Esc 收起。选中调 `onPick`：`figure` 是人物引用（放进场景的 `figures`），`face` 是它的头像（交给 `FigureFace`）。打字只调 `onChange`，库里没有的名字照样可以手打。列表画在面板层里，不会被卡自己的滚动区裁掉。只在舞台上有；页面视图和没有它的旧版舞台里卡用普通输入框。
