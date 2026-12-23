@@ -444,7 +444,7 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
   t.after(() => browser.close())
   const page = await browser.newPage()
   await page.setContent(`<div class="dsh-tavern-sidebar" style="color:rgb(20,20,19)">
-    <div data-slot="sidebar.settings"><button>设置</button></div>
+    <div data-slot="sidebar.settings"><div data-slot="settings.launcher"><button aria-haspopup="menu">账户</button></div></div>
     <button class="dsh-tavern-side-collapse">收起</button>
     <div class="dsh-tavern-mode-switch"><button class="active">游玩</button><button>卡片</button><button>创作</button><button disabled>禁用</button></div>
     <button class="dsh-tavern-side-new">选择人物卡 · 新开游玩</button>
@@ -458,6 +458,8 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
     </section></div>
     <button class="dsh-tavern-update-button" disabled>检查更新</button>
   </div>`)
+  const launcher = readFileSync(new URL('../tavern-plugin/src/client/asset-launcher.js', import.meta.url), 'utf8')
+  await page.addScriptTag({ content: launcher.slice(launcher.indexOf('let settingsWatch = null;'), launcher.indexOf('function stageNav(')) })
   await page.addScriptTag({ content: source })
   const result = await page.evaluate(async () => {
     const calls = []
@@ -522,6 +524,13 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
     state.deleteConversation = () => {}
     send({ type: 'delete', id: 'A', request: 15 })
     if (snapshot.type !== 'done' || snapshot.request !== 15) throw Error('跳过确认时不应等待弹窗')
+    document.querySelector('[data-slot="settings.launcher"] button').onclick = () => {
+      const item = document.createElement('button')
+      item.setAttribute('role', 'menuitem')
+      item.textContent = '设置'
+      item.onclick = () => item.remove()
+      document.body.append(item)
+    }
     const beforeSettings = snapshot
     send({ type: 'sidebar', id: layout.settings.id, request: 17 })
     await frame()
@@ -546,7 +555,7 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
   assert.equal(result.layout.entries[0].expanded, true)
   assert.equal(result.layout.entries[1].session, 'A')
   assert.equal(result.layout.entries[1].preview, '推门')
-  assert.deepEqual(result.calls, ['创作', '书店1', 'full', '管理', 'full', '设置'])
+  assert.deepEqual(result.calls, ['创作', '书店1', 'full', '管理', '账户', '设置'])
 })
 
 test('置顶独立于收藏，重连保留顺序，取消后恢复原排序', () => {
@@ -620,4 +629,24 @@ test('网页面板迟到、请求替换或侧栏卸载时不交接旧画面', ()
   t.paint()
   assert.equal(t.sent.at(-1).type, 'detach')
   assert.equal(t.frames.size, 0)
+})
+
+test('网页侧栏滑入到位前不交接，避免露出正文', () => {
+  const t = harness()
+  let left = -400
+  const panel = { closest: () => null,
+    getBoundingClientRect: () => ({ width: 100, height: 100, left: 0, right: 100, top: 0, bottom: 100 }) }
+  const column = { getBoundingClientRect: () => ({ left }) }
+  const drawer = { hasAttribute: () => false,
+    querySelector: selector => selector === '[class*="_sidebarCol"]' ? column : null }
+  Object.assign(t.host, { innerWidth: 360, innerHeight: 720, performance: { now: () => 0 },
+    getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }) })
+  t.host.document.querySelector = selector => selector === '[data-sidebar-drawer]' ? drawer : panel
+  t.receive('full', 1)
+  t.model.current.collapsed = false
+  t.paint()
+  assert.notEqual(t.sent.at(-1).type, 'panelReady')
+  left = 0
+  t.paint()
+  assert.deepEqual(t.sent.at(-1), { type: 'panelReady', request: 1 })
 })

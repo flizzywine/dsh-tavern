@@ -57,7 +57,12 @@ function findSettingsEntry() {
 function openSettingsSection(name) {
     if (settingsWatch) settingsWatch();
     const settingsLabel = (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置").trim();
-    const pick = () => { const item = [...document.querySelectorAll('[data-shortcut-modal="settings"] nav button')].find(node => node.textContent.trim() === name); if (item) item.click(); return !!item; };
+    const pick = () => {
+        if (!name) return !!document.querySelector('[data-shortcut-modal="settings"]');
+        const item = [...document.querySelectorAll('[data-shortcut-modal="settings"] nav button')].find(node => node.textContent.trim() === name);
+        if (item) item.click();
+        return !!item;
+    };
     if (pick()) return;
     const entry = findSettingsEntry();
     if (!entry) { navFailed((globalThis.__dshTavernT?.("assetLauncher.857329ea") ?? "打开设置"), new Error((globalThis.__dshTavernT?.("assetLauncher.58daf6fb") ?? "找不到「设置」入口"))); return; }

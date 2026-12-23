@@ -66,9 +66,18 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 		const id = handles.get(node) + ":" + label;
 		actions.set(id, () => {
 			if (!node.isConnected || node.disabled || text(node) !== label) return;
-			if (panel) state.full();
-			node.click();
-			return panel;
+			let expand = false;
+			if (panel === nativeSettingsPanel) {
+				// The host account launcher opens a menu first, even with the drawer collapsed.
+				openSettingsSection();
+			} else {
+				if (panel) {
+					state.full();
+					expand = true;
+				}
+				node.click();
+			}
+			return { selector: panel, expand };
 		});
 		return { id, label, disabled: node.disabled, active: node.classList.contains("active") };
 	}
@@ -151,15 +160,25 @@ function connectTavernDrawer(host, port, model) {
 		if (Array.isArray(saved)) pins = new Set(saved.filter(id => typeof id === "string"));
 	} catch (_) {}
 	let panelFrame = 0;
-	function waitForPanel(request, selector, type = "panelReady") {
+	function waitForPanel(request, selector, type = "panelReady", expand = false) {
 		host.cancelAnimationFrame(panelFrame);
 		const until = host.performance.now() + 1800;
+		// The phone sidebar slides in over 240ms. Revealing the native sheet before
+		// it lands shows the conversation for the rest of the transition.
+		function drawerSettled() {
+			const drawer = host.document.querySelector?.("[data-sidebar-drawer]");
+			if (!drawer || typeof drawer.hasAttribute !== "function") return true;
+			if (drawer.hasAttribute("data-sidebar-collapsed")) return false;
+			const column = drawer.querySelector?.('[class*="_sidebarCol"]');
+			return !column || column.getBoundingClientRect().left >= -1;
+		}
 		function check() {
 			if (disposed) return;
 			const panel = host.document.querySelector(selector);
 			const style = panel && host.getComputedStyle(panel);
 			const rect = panel?.getBoundingClientRect();
-			if ((selector !== nativeFullSidebar || !model.current.collapsed) &&
+			if ((!expand || drawerSettled()) &&
+				(selector !== nativeFullSidebar || !model.current.collapsed) &&
 				rect?.width && rect.height && rect.left < host.innerWidth && rect.right > 0 &&
 				rect.top < host.innerHeight && rect.bottom > 0 && !panel.closest("[hidden], [inert]") &&
 				panel.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false &&
@@ -450,9 +469,10 @@ function connectTavernDrawer(host, port, model) {
 		if (layoutEnabled && ["sidebar", "moreHistory"].includes(message.type)) {
 			if (!state.collapsed || pending || action) return;
 			if (message.type === "sidebar") {
-				const selector = actions.get(message.id)?.();
-				if (message.request && selector) {
-					waitForPanel(message.request, selector, selector === nativeSettingsPanel ? "settingsReady" : "panelReady");
+				const target = actions.get(message.id)?.();
+				if (message.request && target?.selector) {
+					waitForPanel(message.request, target.selector,
+						target.selector === nativeSettingsPanel ? "settingsReady" : "panelReady", target.expand);
 				}
 			}
 			if (message.type === "moreHistory") state.growHistoryWindow();
@@ -482,7 +502,7 @@ function connectTavernDrawer(host, port, model) {
 				else return;
 				if (message.request) {
 					const picker = message.type === "create" && !state.pluginMode;
-					waitForPanel(message.request, picker ? nativePickerPanel : nativeFullSidebar);
+					waitForPanel(message.request, picker ? nativePickerPanel : nativeFullSidebar, "panelReady", !picker);
 				}
 			}
 			return;
