@@ -1419,7 +1419,6 @@
 			const mobileDockOpen = useMobileDockActionsOpen();
 			const imageTurn = Number(live.view && live.view.latestAssistantTurn) || 0;
 			const h = React.createElement;
-			if (!sessionMode) return null;
 			const toggleMobileDock = function () { setMobileDockActionsOpen(!mobileDockOpen); };
 			const compacting = compaction.running;
 			const localCompaction = compaction.local;
@@ -1437,6 +1436,7 @@
 				}, 6000);
 				return function () { clearTimeout(timer); };
 			}, [ownerSessionId, localCompaction && localCompaction.phase, localCompaction && localCompaction.completedAt]);
+			if (!sessionMode) return null;
 			const runningProgress = compacting && compaction.operation && compaction.operation.status === "running"
 				? compactionProgressTitle(compaction.operation)
 				: "";
