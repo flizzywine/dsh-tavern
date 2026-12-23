@@ -6,10 +6,11 @@ import vm from 'node:vm'
 
 const source = readFileSync(new URL('../tavern-plugin/src/client/modules/native-session-drawer.js', import.meta.url), 'utf8')
 
-function harness() {
+function harness(localStorage) {
   let next = 0, visible = '', full = 0
   const sent = [], selected = [], timers = new Map(), frames = new Map()
   const host = {
+    localStorage,
     document: { querySelectorAll: () => [{
       getAttribute: () => visible, closest: () => null, getClientRects: () => [1],
     }] },
@@ -469,6 +470,14 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
     const send = data => port.onmessage({data: JSON.stringify(data)})
     send({type:'attached',value:4})
     const layout = snapshot.layout
+    Object.defineProperty(window, 'localStorage', { value: { getItem: () => '["A"]' } })
+    state.groups = [{ items: state.history }]
+    let pinned
+    const pinPort = { postMessage(value) { pinned = JSON.parse(value) }, close() {} }
+    const pinChannel = connectTavernDrawer(window, pinPort, {current: state})
+    pinPort.onmessage({data: JSON.stringify({type:'attached',value:4})})
+    if (pinned.layout.entries.length !== 1 || pinned.layout.entries[0].session !== 'A') throw Error('置顶后应移除空组')
+    pinChannel.dispose()
     const press = button => send({type:'sidebar', id: button.id})
     press(layout.modes[2])
     press(layout.entries[0].group)
@@ -502,4 +511,39 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
   assert.equal(result.layout.entries[1].session, 'A')
   assert.equal(result.layout.entries[1].preview, '推门')
   assert.deepEqual(result.calls, ['创作', '书店1', 'full', '管理', 'full', '设置'])
+})
+
+test('置顶独立于收藏，重连保留顺序，取消后恢复原排序', () => {
+  const store = new Map()
+  const storage = { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) }
+  const t = harness(storage)
+  const pin = (channel, value) => channel.port.onmessage({ data: JSON.stringify({
+    type: 'pin', request: 1, id: 'A', value,
+  }) })
+  pin(t, true)
+  assert.equal(t.sent.at(-1).type, 'done')
+  assert.deepEqual(t.sent.at(-2).rows.map(row => row.id), ['A', 'B'])
+  const reopened = harness(storage)
+  assert.equal(reopened.sent[0].rows[0].pinned, true)
+  assert.equal(reopened.sent[0].rows[0].favorite, false)
+  pin(reopened, false)
+  assert.deepEqual(reopened.sent.at(-2).rows.map(row => row.id), ['B', 'A'])
+  assert.equal(reopened.sent.at(-2).rows[0].favorite, true)
+})
+
+test('救援和删除只向现有确认入口交接目标会话，拒绝错误模式、过期会话及重复请求', () => {
+  const t = harness(), calls = []
+  const state = t.model.current
+  state.rescue = row => calls.push(['rescue', row.sessionId])
+  state.deleteConversation = (row, title) => calls.push(['delete', row.sessionId, title])
+  t.receive('rescue', 1)
+  assert.equal(t.sent.at(-1).type, 'failed')
+  state.play = true
+  t.receive('rescue', 2)
+  t.receive('delete', 3)
+  t.receive('delete', 3)
+  state.history.shift()
+  t.receive('delete', 4)
+  assert.equal(t.sent.at(-1).type, 'failed')
+  assert.deepEqual(calls, [['rescue', 'B'], ['delete', 'B', '"B"']])
 })

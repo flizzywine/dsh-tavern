@@ -60,15 +60,27 @@ final class DrawerNavigator extends FrameLayout {
             back.setTextColor(root.accent);
             back.setBackground(root.surface(0));
             back.setOnClickListener(v -> back());
-            header.addView(back, WRAP, MATCH);
-            TextView heading = root.label(19, true);
+            if (bottom) {
+                android.graphics.drawable.GradientDrawable grip = new android.graphics.drawable.GradientDrawable();
+                grip.setColor(root.muted);
+                grip.setCornerRadius(root.dp(2));
+                View handle = new View(getContext());
+                handle.setBackground(grip);
+                handle.setAlpha(.4f);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(root.dp(36), root.dp(4));
+                params.gravity = Gravity.CENTER_HORIZONTAL;
+                params.topMargin = root.dp(10);
+                content.addView(handle, params);
+            } else header.addView(back, WRAP, MATCH);
+            TextView heading = root.label(bottom ? 16 : 19, true);
             heading.setTextColor(root.ink);
             heading.setText(title);
             heading.setSingleLine();
             heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
             heading.setAccessibilityHeading(true);
             header.addView(heading, new LinearLayout.LayoutParams(0, MATCH, 1));
-            content.addView(header, MATCH, root.dp(60));
+            if (bottom) header.addView(back, WRAP, MATCH);
+            content.addView(header, MATCH, root.dp(bottom ? 54 : 60));
         }
         void padding() {
             content.setPadding(bars.left + root.dp(8), bottom ? 0 : bars.top,

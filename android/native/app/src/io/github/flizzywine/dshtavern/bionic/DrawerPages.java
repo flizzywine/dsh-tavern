@@ -150,14 +150,43 @@ final class DrawerPages {
     void actions(Row row, boolean canEdit) {
         DrawerNavigator.Page page = nav.push(row.title, true);
         LinearLayout box = page.content;
-        box.addView(button("打开会话", () -> root.select(row)), MATCH, WRAP);
-        if (canEdit) {
-            String favorite = row.favorite ? "取消收藏" : "收藏会话";
-            box.addView(button(favorite, v -> submit(page, "favorite", row, !row.favorite,
-                    () -> busy(v, "正在保存…"), () -> idle(v, favorite))), MATCH, WRAP);
-            box.addView(button("重命名", () -> rename(page, row)), MATCH, WRAP);
+        if (!root.sessionActions) {
+            box.addView(button("打开会话", () -> root.select(row)), MATCH, WRAP);
+            if (canEdit) {
+                String favorite = row.favorite ? "取消收藏" : "收藏会话";
+                box.addView(button(favorite, v -> submit(page, "favorite", row, !row.favorite,
+                        () -> busy(v, "正在保存…"), () -> idle(v, favorite))), MATCH, WRAP);
+                box.addView(button("重命名", () -> rename(page, row)), MATCH, WRAP);
+            }
+            return;
         }
-        box.addView(button("完整侧栏    ›", root::showFull), MATCH, WRAP);
+
+        LinearLayout shortcuts = new LinearLayout(root.getContext());
+        String pin = row.pinned ? "取消置顶" : "置顶";
+        TextView pinButton = button(pin, v -> submit(page, "pin", row, !row.pinned,
+                () -> busy(v, "正在保存…"), () -> idle(v, pin)));
+        TextView edit = button("重命名", () -> rename(page, row));
+        for (TextView shortcut : new TextView[]{pinButton, edit}) {
+            shortcut.setGravity(Gravity.CENTER);
+            shortcut.setBackground(root.surface(root.selected));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, WRAP, 1);
+            params.setMargins(root.dp(4), 0, root.dp(4), root.dp(8));
+            shortcuts.addView(shortcut, params);
+        }
+        box.addView(shortcuts, MATCH, WRAP);
+        if (row.play) {
+            TextView rescue = button("存档救援", v -> submit(page, "rescue", row, null,
+                    () -> busy(v, "正在打开…"), () -> idle(v, "存档救援")));
+            rescue.setTextColor(root.ink);
+            box.addView(rescue, MATCH, WRAP);
+        }
+        View divider = new View(root.getContext());
+        divider.setBackgroundColor(root.selected);
+        box.addView(divider, MATCH, root.dp(1));
+        TextView delete = button("彻底删除", v -> submit(page, "delete", row, null,
+                () -> busy(v, "正在打开…"), () -> idle(v, "彻底删除")));
+        delete.setTextColor(android.graphics.Color.luminance(root.bg) > .45 ? 0xffb3261e : 0xffffa49c);
+        box.addView(delete, MATCH, WRAP);
     }
 
     private void rename(DrawerNavigator.Page page, Row row) {
@@ -225,6 +254,8 @@ final class DrawerPages {
                 if (models != null && nav.isTop(actionPage)) loadModels();
             }
         } else if (!ok) toast("操作未确认，请检查列表后重试");
+        else if ("rescue".equals(commandType)
+                || "delete".equals(commandType)) root.hide();
         else {
             if (editor != null) editor.dismiss();
             if (nav.isTop(actionPage)) nav.back();

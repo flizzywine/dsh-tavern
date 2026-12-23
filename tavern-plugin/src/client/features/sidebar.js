@@ -1934,6 +1934,7 @@
 				hasMoreHistory: () => archiveExpanded && orderedArchivedHistory.length > historyWindow ||
 					(uiMode === "play" ? groupedActiveHistory.some(group => historyGroupState[group.key] && group.items.length > historyWindow) : orderedActiveHistory.length > historyWindow),
 				history: orderedActiveHistory,
+				groups: groupedActiveHistory,
 				title: item => historyTitle(item, summaries[item.sessionId]),
 				full: () => props.toggleSidebar(),
 				create: newFromCollapsedSidebar,
@@ -1941,6 +1942,8 @@
 				models: current && props.nativeModels,
 				play: uiMode === "play",
 				rename: saveConversationTitle,
+				rescue: rescueConversation,
+				deleteConversation,
 				favorite: saveConversationFavorite,
 				library: uiMode === "play" && !openingPicker && !pendingChatImport && !picking ? async () => {
 					const result = await call("listCards");

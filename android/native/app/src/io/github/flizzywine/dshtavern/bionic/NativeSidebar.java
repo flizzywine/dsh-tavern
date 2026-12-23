@@ -285,7 +285,7 @@ final class NativeSidebar extends LinearLayout {
             TextView title = (TextView) body.getChildAt(0), preview = (TextView) body.getChildAt(1);
             TextView meta = (TextView) body.getChildAt(2), expand = (TextView) cell.getChildAt(1);
             TextView more = (TextView) cell.getChildAt(2);
-            title.setText((item.optBoolean("generating") ? "◌  " : "") + item.optString("name"));
+            title.setText((row != null && row.pinned ? "↑  " : "") + (item.optBoolean("generating") ? "◌  " : "") + item.optString("name"));
             title.setTextColor(ink);
             boolean expanded = item.optBoolean("expanded");
             preview.setText(item.optString("preview"));
@@ -302,7 +302,10 @@ final class NativeSidebar extends LinearLayout {
             expand.setContentDescription(expanded ? "收起预览" : "展开预览");
             expand.setOnClickListener(v -> action(item.optJSONObject("expand"), false));
             more.setTextColor(muted);
-            more.setOnClickListener(v -> root.openSessionMenu(item.optJSONObject("menu")));
+            more.setOnClickListener(v -> {
+                if (row != null && root.sessionActions) root.sessionMenu(row);
+                else root.openSessionMenu(item.optJSONObject("menu"));
+            });
             cell.setOnLongClickListener(v -> { if (row != null) root.sessionMenu(row); else more.performClick(); return true; });
             cell.setOnClickListener(v -> { if (row != null) root.select(row); else more.performClick(); });
             cell.setBackground(new android.graphics.drawable.RippleDrawable(

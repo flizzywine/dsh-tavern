@@ -48,6 +48,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
     private boolean navigation;
+    boolean sessionActions;
     boolean reduced;
     private ListView list;
     private final List<Row> rows = new ArrayList<>();
@@ -248,6 +249,7 @@ final class NativeSessionDrawer extends FrameLayout {
         rows.addAll(next);
         active = data.optString("active");
         collapsed = data.getBoolean("collapsed");
+        sessionActions = data.optInt("navigation") >= 4;
         navigation = data.optInt("navigation") >= 2;
         models.setVisibility(data.optBoolean("models") && !active.isEmpty() ? VISIBLE : GONE);
         create.setText(data.optBoolean("play") ? "＋  选择人物卡" : "＋  新建对话");
@@ -490,12 +492,13 @@ final class NativeSessionDrawer extends FrameLayout {
 
     static final class Row {
         final String id, title, card, editTitle;
-        final boolean favorite, play, chosen;
+        final boolean pinned, favorite, play, chosen;
         Row(JSONObject item) throws JSONException {
             id = item.getString("id");
             title = item.getString("title");
             card = item.getString("card");
             chosen = item.optBoolean("selected");
+            pinned = item.optBoolean("pinned");
             favorite = item.optBoolean("favorite");
             play = item.has("editTitle");
             editTitle = item.optString("editTitle", title);
@@ -549,7 +552,7 @@ final class NativeSessionDrawer extends FrameLayout {
                 cell.setBackground(background);
             }
             TextView title = (TextView) cell.getChildAt(0);
-            title.setText((row.chosen ? "✓  " : row.favorite ? "★  " : "") + row.title);
+            title.setText((row.chosen ? "✓  " : row.pinned ? "↑  " : row.favorite ? "★  " : "") + row.title);
             title.setTextColor(current ? accent : ink);
             title.setTypeface(current ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             TextView card = (TextView) cell.getChildAt(1);

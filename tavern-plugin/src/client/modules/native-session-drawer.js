@@ -49,7 +49,7 @@ function plainNativeDraft(input, card) {
 
 // Read the mounted phone sidebar, including extension tabs and the current skin.
 // Button handles are local to this document. Never accept a selector from Android.
-function nativeSidebarLayout(host, state, handles, actions) {
+function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	const list = state.sideList?.current;
 	const root = list?.closest(".dsh-tavern-sidebar");
 	if (!root) return null;
@@ -73,10 +73,15 @@ function nativeSidebarLayout(host, state, handles, actions) {
 	const heading = one(".dsh-tavern-history-heading");
 	if (!modes || !create || !heading) return null;
 	const entries = [];
+	// Active card groups appear in order, followed by the optional archive.
+	let groupIndex = 0;
 	for (const node of list.querySelectorAll(".dsh-tavern-history-group-toggle, .dsh-tavern-side-row")) {
 		if (node.classList.contains("dsh-tavern-history-group-toggle")) {
+			const group = state.groups?.[groupIndex++];
+			const remaining = group && pins.size ? group.items.filter(item => !pins.has(item.sessionId)).length : null;
+			if (remaining === 0) continue;
 			entries.push({ group: button(node), name: text(node.querySelector(".dsh-tavern-history-group-name")),
-				count: text(node.querySelector(".dsh-tavern-history-group-count")), expanded: !!node.parentElement.querySelector(".dsh-tavern-history-group-items") });
+				count: remaining == null ? text(node.querySelector(".dsh-tavern-history-group-count")) : String(remaining), expanded: !!node.parentElement.querySelector(".dsh-tavern-history-group-items") });
 		} else {
 			const preview = node.querySelector(".dsh-tavern-side-row-preview");
 			entries.push({ session: node.dataset.nativeSession, name: text(node.querySelector(".dsh-tavern-side-row-title")),
@@ -135,6 +140,12 @@ function connectTavernDrawer(host, port, model) {
 	const handles = Object.assign(new WeakMap(), { serial: 0 });
 	const actions = new Map();
 	let layoutEnabled = false;
+	const pinKey = "dsh-tavern-native-pins";
+	let pins = new Set();
+	try {
+		const saved = JSON.parse(host.localStorage.getItem(pinKey));
+		if (Array.isArray(saved)) pins = new Set(saved.filter(id => typeof id === "string"));
+	} catch (_) {}
 	let settingsFrame = 0;
 	function waitForSettings(request) {
 		host.cancelAnimationFrame(settingsFrame);
@@ -258,16 +269,30 @@ function connectTavernDrawer(host, port, model) {
 	function publish() {
 		const state = model.current;
 		actions.clear();
-		const layout = layoutEnabled && nativeSidebarLayout(host, state, handles, actions);
+		const layout = layoutEnabled && nativeSidebarLayout(host, state, handles, actions, pins);
 		const data = {
 			type: "list", active: state.current, collapsed: state.collapsed,
-			navigation: 3, models: !!state.models, play: !!state.play, library: !!state.library,
+			navigation: 4, models: !!state.models, play: !!state.play, library: !!state.library,
 			rows: state.history.map(row => ({
 				id: row.sessionId, title: String(state.title(row) || "").slice(0, 120),
 				card: String(row.cardName || "").slice(0, 80), favorite: !!row.favorite,
+				...(pins.has(row.sessionId) ? { pinned: true } : {}),
 				...(state.play ? { editTitle: String(row.title || "").slice(0, 80) } : {})
 			}))
 		};
+		if (pins.size) {
+			const pinned = data.rows.filter(row => row.pinned);
+			data.rows = pinned.concat(data.rows.filter(row => !row.pinned));
+			// A pinned conversation stays reachable even with its card group closed.
+			if (layout && pinned.length) {
+				const activePins = new Set(pinned.map(row => row.id));
+				const visible = new Map(layout.entries.map(entry => [entry.session, entry]));
+				layout.entries = pinned.map(row => ({
+					...visible.get(row.id), session: row.id, name: row.title, meta: row.card
+				}))
+					.concat(layout.entries.filter(entry => !activePins.has(entry.session)));
+			}
+		}
 		let snapshot = JSON.stringify(layout ? { ...data, layout } : data);
 		// Keep very large histories below DrawerChannel's message limit.
 		if (layout && snapshot.length > 2000000) {
@@ -337,7 +362,20 @@ function connectTavernDrawer(host, port, model) {
 			} else {
 				const row = state.history.find(item => item.sessionId === message.id);
 				if (!row) throw Error();
-				if (message.type === "rename") {
+				if (message.type === "pin") {
+					if (typeof message.value !== "boolean") throw Error();
+					const next = new Set(pins);
+					if (message.value) next.add(row.sessionId);
+					else next.delete(row.sessionId);
+					host.localStorage.setItem(pinKey, JSON.stringify([...next]));
+					pins = next;
+					publish();
+				} else if (message.type === "rescue" || message.type === "delete") {
+					if (message.type === "rescue" && !state.play) throw Error();
+					// Hand off to the existing confirmation dialog before dismissing the sheet.
+					if (message.type === "rescue") state.rescue(row);
+					else state.deleteConversation(row, state.title(row));
+				} else if (message.type === "rename") {
 					if (typeof message.value !== "string" || message.value.length > 80) throw Error();
 					const title = message.value.trim();
 					if (!title && !state.play) throw Error();
@@ -439,7 +477,7 @@ function connectTavernDrawer(host, port, model) {
 			else void loadCards(serial);
 			return;
 		}
-		if (["rename", "favorite", "startCard", "chooseModel", "saveDraft", "sendDraft"].includes(message.type)) {
+		if (["pin", "rescue", "delete", "rename", "favorite", "startCard", "chooseModel", "saveDraft", "sendDraft"].includes(message.type)) {
 			void perform(message);
 			return;
 		}
