@@ -22,6 +22,7 @@ import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -43,7 +44,10 @@ final class NativeSessionDrawer extends FrameLayout {
     private WebView web;
     private LinearLayout sheet;
     private NativeSidebar sidebar;
-    private View scrim, sessionCover;
+    private View scrim;
+    private LinearLayout sessionCover;
+    private ProgressBar sessionSpinner;
+    private TextView sessionTitle;
     private TextView heading, full, create, empty, search, settings, models;
     private final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
@@ -91,9 +95,19 @@ final class NativeSessionDrawer extends FrameLayout {
 
         // A separate opaque surface stays behind the sliding sheet. The web
         // renderer keeps drawing beneath it so visual-state callbacks can run.
-        sessionCover = new View(getContext());
+        sessionCover = new LinearLayout(getContext());
+        sessionCover.setOrientation(LinearLayout.VERTICAL);
+        sessionCover.setGravity(Gravity.CENTER);
+        sessionSpinner = new ProgressBar(getContext());
+        sessionCover.addView(sessionSpinner, dp(32), dp(32));
+        sessionTitle = label(16, true);
+        sessionTitle.setGravity(Gravity.CENTER);
+        sessionTitle.setMaxLines(2);
+        sessionTitle.setEllipsize(TextUtils.TruncateAt.END);
+        sessionTitle.setPadding(dp(24), dp(12), dp(24), dp(12));
+        sessionCover.addView(sessionTitle, MATCH, WRAP);
         sessionCover.setVisibility(INVISIBLE);
-        sessionCover.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        sessionCover.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         addView(sessionCover, new LayoutParams(MATCH, MATCH));
 
         scrim = new View(getContext());
@@ -187,6 +201,8 @@ final class NativeSessionDrawer extends FrameLayout {
         accent = light ? 0xff954526 : 0xffefac90;
         selected = light ? 0x21c27d5d : 0x33d4896c;
         sheet.setBackgroundColor(sidebar.getVisibility() == VISIBLE ? sidebar.background : bg);
+        sessionSpinner.setIndeterminateTintList(ColorStateList.valueOf(accent));
+        sessionTitle.setTextColor(ink);
         heading.setTextColor(ink);
         empty.setTextColor(muted);
         create.setTextColor(accent);
@@ -405,6 +421,8 @@ final class NativeSessionDrawer extends FrameLayout {
             int request = pending = nextRequest();
             sessionFrameReady = false;
             sessionCover.animate().cancel();
+            sessionTitle.setText(row.title.isEmpty() ? "加载会话…" : row.title);
+            sessionSpinner.setVisibility(reduced || !ValueAnimator.areAnimatorsEnabled() ? GONE : VISIBLE);
             sessionCover.setAlpha(1);
             sessionCover.setVisibility(VISIBLE);
             accessibility();
@@ -424,6 +442,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private void clearSessionCover() {
         sessionCover.animate().cancel();
         sessionCover.setVisibility(INVISIBLE);
+        sessionTitle.setText(null);
         sessionCover.setAlpha(1);
     }
 
