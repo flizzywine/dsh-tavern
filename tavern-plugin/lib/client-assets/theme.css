@@ -1039,8 +1039,41 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-bubble-avatar:has(> img) { background: transparent; box-shadow: none; }
 .fork-bubble-avatar-zoom:hover { box-shadow: none; filter: drop-shadow(0 3px 6px rgb(0 0 0 / .18)); }
 
-/* Compaction warning under the composer: dismissible (fork-composer, CandidateDockActions). */
-.fork-compaction-status { display: inline-flex; align-items: center; gap: 6px; }
+/* Compaction status banner above composer dock: always visible across running / failed / completed states. */
+.fork-compaction-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: min(var(--dsh-composer-card-max-width, 780px), calc(100% - 16px));
+  margin: 4px auto 2px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, .28));
+  background: var(--dsw-specific-input-major, var(--fork-surface, #fff));
+  color: var(--fork-ink, inherit);
+  font-size: var(--fork-fs-meta, 12px);
+  line-height: 1.4;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .08);
+  box-sizing: border-box;
+}
+.fork-compaction-status[data-phase="running"] {
+  border-color: color-mix(in srgb, var(--fork-accent, #4176e6) 45%, var(--dsw-alias-border-l2, transparent));
+  color: var(--fork-ink, inherit);
+}
+.fork-compaction-status[data-phase="failed"] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-danger-primary, #d94343) 50%, var(--dsw-alias-border-l2, transparent));
+  color: var(--dsw-alias-state-danger-primary, #c93b3b);
+}
+.fork-compaction-status[data-phase="completed"] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #22a55a) 45%, var(--dsw-alias-border-l2, transparent));
+  color: var(--dsw-alias-state-success-primary, #1f8f4e);
+}
+.fork-compaction-status-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .fork-compaction-dismiss { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--fork-ink-3); font-size: var(--fork-fs-body); line-height: 20px; cursor: pointer; }
 .fork-compaction-dismiss:hover { background: var(--fork-hover); color: var(--fork-ink); }
 

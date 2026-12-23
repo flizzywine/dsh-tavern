@@ -3534,6 +3534,26 @@ body[data-ds-dark-theme] .dsh-ctx-tile.is-selected,
   font-size: 12px;
   color: var(--dsh-ctx-danger);
 }
+.dsh-ctx-sheet-note {
+  margin: 6px 14px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-ctx-popover-feedback {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.08));
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-ctx-popover-feedback.is-error {
+  color: var(--dsh-ctx-danger, #c93b3b);
+}
+.dsh-ctx-popover-feedback.is-ok {
+  color: var(--dsw-alias-state-success-primary, #1f8f4e);
+}
 
 @media (max-width: 640px) {
   /* 移动端底部输入座为 sticky 悬浮，预留底部空间避免「完整上下文」末尾条目被挡住。 */

@@ -467,6 +467,18 @@
             if (typeof playControlsFeature !== "undefined" && playControlsFeature && typeof playControlsFeature.useCompactionState === "function") return playControlsFeature.useCompactionState;
             return null;
         }
+        function compactionOutcomeLabel(operation) {
+            const fg = operation && operation.foreground;
+            const bg = operation && operation.background;
+            const fgMessage = String(fg && fg.message || "").trim();
+            const noHistory = /^(No compactable history yet\.?|没有可压缩的历史)$/.test(fgMessage);
+            if ((fg && fg.status === "skipped" || noHistory) && (!operation.backgroundSessionId || !bg || bg.status === "skipped")) {
+                return (globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情");
+            }
+            return operation && operation.backgroundSessionId
+                ? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩")
+                : (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
+        }
         async function executeSessionCompaction(sessionId, currentOperation) {
             if (!sessionId) throw new Error((globalThis.__dshTavernT?.("requestContext.75dec812") ?? "当前会话未就绪"));
             const runs = resolveSharedCompactionRuns();
@@ -477,10 +489,17 @@
                 const response = await rpc("runCompaction", {}, sessionId);
                 const operation = response && response.result;
                 if (!operation) throw new Error((globalThis.__dshTavernT?.("common.3f64fe84") ?? "当前会话不支持剧情压缩"));
-                if (operation.status !== "completed") throw new Error((globalThis.__dshTavernT?.("requestContext.a2a729e7") ?? "上下文压缩未全部完成"));
+                if (operation.status !== "completed") {
+                    const detail = operation.status === "deferred" && operation.message
+                        ? String(operation.message)
+                        : (globalThis.__dshTavernT?.("requestContext.a2a729e7") ?? "上下文压缩未全部完成");
+                    throw new Error(detail);
+                }
+                const label = compactionOutcomeLabel(operation);
                 if (runs) {
-                    if (typeof runs.finish === "function" && runToken !== null) runs.finish(sessionId, runToken, null);
-                    else runs.set(sessionId, null);
+                    const completed = { phase: "completed", message: label, completedAt: Date.now() };
+                    if (typeof runs.finish === "function" && runToken !== null) runs.finish(sessionId, runToken, completed);
+                    else runs.set(sessionId, completed);
                 }
                 return operation;
             } catch (err) {
@@ -1110,6 +1129,12 @@
                             onClick: () => setShowAll(prev => !prev)
                         }, showAll ? (globalThis.__dshTavernT?.("requestContext.58a70b4b") ?? "收起明细") : ((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.738fc1a6", { p0: sortedItems.length }) : ("显示全部 " + sortedItems.length + " 项"))))
                         : null),
+                variant === "popover" && (props.compactError || props.compactionNotice || props.compacting)
+                    ? h("div", {
+                        className: "dsh-ctx-popover-feedback" + (props.compactError ? " is-error" : props.compacting ? " is-running" : " is-ok"),
+                        role: props.compactError ? "alert" : "status"
+                    }, props.compactError || (props.compacting ? (props.compactionNotice || (globalThis.__dshTavernT?.("playControls.ebc6b0d8") ?? "正在压缩前后台上下文…")) : props.compactionNotice))
+                    : null,
                 variant === "popover"
                     ? h("div", { className: "dsh-ctx-popover-footer" },
                         canCompact
@@ -1371,6 +1396,7 @@
             const [sheetState, setSheetState] = React.useState({ open: false, view: "overview", detailKey: "" });
             const [compacting, setCompacting] = React.useState(false);
             const [compactError, setCompactError] = React.useState("");
+            const [compactNotice, setCompactNotice] = React.useState("");
             const loadedRef = React.useRef(null);
             const popoverRef = React.useRef(null);
             const sharedCompactionHook = resolveSharedUseCompactionState();
@@ -1546,8 +1572,10 @@
                 if (effectiveCompacting) return;
                 setCompacting(true);
                 setCompactError("");
+                setCompactNotice("");
                 try {
-                    await executeSessionCompaction(sessionId, compaction.operation);
+                    const operation = await executeSessionCompaction(sessionId, compaction.operation);
+                    setCompactNotice(compactionOutcomeLabel(operation));
                     setRefresh(v => v + 1);
                 } catch (err) {
                     setCompactError(String(err && err.message || err));
@@ -1595,6 +1623,8 @@
                         onSelectSection: key => openFullAnalysis(key),
                         onCompact: handleCompact,
                         compacting: effectiveCompacting,
+                        compactError: compactError,
+                        compactionNotice: compactNotice,
                         onOpenFull: () => openFullAnalysis(""),
                         onClose: () => setDesktopAnchor(null)
                     })
@@ -1653,7 +1683,10 @@
                                         h("span", { className: "dsh-ctx-card-title" }, (globalThis.__dshTavernT?.("requestContext.9a1fbe0b") ?? "上下文窗口")),
                                         h("button", { type: "button", className: "dsh-ctx-close-btn", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => setSheetState({ open: false, view: "overview", detailKey: "" }) }, "×")),
                                     h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("requestContext.de8e1a77") ?? "暂无已记录的请求上下文") })),
-                            compactError ? h("p", { className: "dsh-ctx-sheet-err", role: "alert" }, compactError) : null),
+                            compactError ? h("p", { className: "dsh-ctx-sheet-err", role: "alert" }, compactError) : null,
+                            !compactError && (effectiveCompacting || compactNotice)
+                                ? h("p", { className: "dsh-ctx-sheet-note", role: "status" }, effectiveCompacting ? (globalThis.__dshTavernT?.("playControls.ebc6b0d8") ?? "正在压缩前后台上下文…") : compactNotice)
+                                : null),
                         h("div", { className: "dsh-ctx-sheet-sticky" },
                             h("button", {
                                 type: "button",
