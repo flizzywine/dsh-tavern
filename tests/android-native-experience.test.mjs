@@ -790,3 +790,12 @@ html,body{margin:0;height:100%}
   assert.ok(metrics.updateHeight <= 44, '底栏应压缩为单行高度：' + JSON.stringify(metrics))
   assert.equal(metrics.pillHit, 'settings', '宿主设置按钮仍可正常点击')
 })
+
+test('APK 会话列表按住时保留当前行，松手或取消后应用最新快照', () => {
+  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
+  const list = drawer.slice(drawer.indexOf('ListView sessionList()'), drawer.indexOf('void select(Row row)'))
+  assert.match(list, /ACTION_DOWN\) touchingSessions = handled;/)
+  assert.match(drawer, /if \(\(touchingSessions \|\| .*&& data\.getBoolean\("collapsed"\)\) \{\s*deferredList = data;\s*return;/)
+  assert.match(list, /ACTION_UP \|\| action == MotionEvent\.ACTION_CANCEL\) \{\s*touchingSessions = false;[\s\S]*post\([\s\S]*if \(!touchingSessions && open && !dragging\) flushList\(\)/)
+  assert.match(drawer, /void hide\(\) \{\s*touchingSessions = false;/)
+})

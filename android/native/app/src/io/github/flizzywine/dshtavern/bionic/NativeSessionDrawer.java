@@ -67,6 +67,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private VelocityTracker tracker;
     private ValueAnimator animation;
     private JSONObject deferredList;
+    private boolean touchingSessions;
     private boolean sessionFrameReady;
     static final PathInterpolator EASING = new PathInterpolator(.25f, .46f, .28f, 1f);
     private final Runnable timeout = () -> {
@@ -222,7 +223,8 @@ final class NativeSessionDrawer extends FrameLayout {
     void update(JSONObject data) throws JSONException {
         // Switching sessions can publish several snapshots while the sheet slides away.
         // Keep the adapter and its backing rows intact until the motion ends or reverses.
-        if (!open && progress > 0 && !dragging && data.getBoolean("collapsed")) {
+        // Rebinding a ListView detaches its pressed child and cancels long-click.
+        if ((touchingSessions || (!open && progress > 0 && !dragging)) && data.getBoolean("collapsed")) {
             deferredList = data;
             return;
         }
@@ -377,6 +379,20 @@ final class NativeSessionDrawer extends FrameLayout {
 
     ListView sessionList() {
         return new ListView(getContext()) {
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                int action = event.getActionMasked();
+                boolean handled = super.dispatchTouchEvent(event);
+                if (action == MotionEvent.ACTION_DOWN) touchingSessions = handled;
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    touchingSessions = false;
+                    // Let the row's queued click run before replacing its binding.
+                    if (deferredList != null) NativeSessionDrawer.this.post(() -> {
+                        if (!touchingSessions && open && !dragging) flushList();
+                    });
+                }
+                return handled;
+            }
+
             @Override public boolean shouldDelayChildPressedState() { return false; }
         };
     }
@@ -451,6 +467,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void hide() {
+        touchingSessions = false;
         removeCallbacks(panelTimeout);
         panelRequest = 0;
         if (pages != null) pages.clear();
