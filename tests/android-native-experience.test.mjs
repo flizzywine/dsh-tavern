@@ -130,6 +130,15 @@ test('原生会话行按下高亮、松手轻震，切换遮罩先于收起并�
   assert.match(drawer, /if \(target\) flushList\(\);/)
 })
 
+test('会话更多菜单交给网页时保留原生侧栏，展开后等 WebView 可绘制再隐藏', () => {
+  const sidebar = readFileSync(path.join(BIONIC_DIR, 'NativeSidebar.java'), 'utf8')
+  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
+  assert.match(sidebar, /root\.openSessionMenu\(item\.optJSONObject\("menu"\)\)/)
+  assert.doesNotMatch(sidebar, /action\(item\.optJSONObject\("menu"\), true\)/)
+  assert.match(drawer, /if \(!collapsed\) \{\s*if \(panelRequest == 0\) hide\(\);\s*else if \(waitingForMenu\)[^}]*hideAfterDraw\(panelRequest\)/)
+  assert.match(drawer, /web\.postVisualStateCallback\(token,[^}]*if \(panelRequest == request\) hide\(\)/)
+})
+
 test('原生抽屉动作点击先给忙碌反馈，确认或失败后再恢复并收起', () => {
   const pages = readFileSync(path.join(BIONIC_DIR, 'DrawerPages.java'), 'utf8')
   const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')

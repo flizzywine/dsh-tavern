@@ -302,7 +302,7 @@ final class NativeSidebar extends LinearLayout {
             expand.setContentDescription(expanded ? "收起预览" : "展开预览");
             expand.setOnClickListener(v -> action(item.optJSONObject("expand"), false));
             more.setTextColor(muted);
-            more.setOnClickListener(v -> action(item.optJSONObject("menu"), true));
+            more.setOnClickListener(v -> root.openSessionMenu(item.optJSONObject("menu")));
             cell.setOnLongClickListener(v -> { if (row != null) root.sessionMenu(row); else more.performClick(); return true; });
             cell.setOnClickListener(v -> { if (row != null) root.select(row); else more.performClick(); });
             cell.setBackground(new android.graphics.drawable.RippleDrawable(
