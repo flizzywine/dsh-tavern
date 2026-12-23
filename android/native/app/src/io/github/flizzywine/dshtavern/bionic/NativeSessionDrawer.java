@@ -3,6 +3,8 @@ package io.github.flizzywine.dshtavern.bionic;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -22,7 +24,6 @@ import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -45,9 +46,8 @@ final class NativeSessionDrawer extends FrameLayout {
     private LinearLayout sheet;
     private NativeSidebar sidebar;
     private View scrim;
-    private LinearLayout sessionCover;
-    private ProgressBar sessionSpinner;
-    private TextView sessionTitle;
+    private View sessionCover;
+    private boolean sessionSkeleton, sessionRevealed;
     private TextView heading, full, create, empty, search, settings, models;
     private final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
@@ -95,17 +95,25 @@ final class NativeSessionDrawer extends FrameLayout {
 
         // A separate opaque surface stays behind the sliding sheet. The web
         // renderer keeps drawing beneath it so visual-state callbacks can run.
-        sessionCover = new LinearLayout(getContext());
-        sessionCover.setOrientation(LinearLayout.VERTICAL);
-        sessionCover.setGravity(Gravity.CENTER);
-        sessionSpinner = new ProgressBar(getContext());
-        sessionCover.addView(sessionSpinner, dp(32), dp(32));
-        sessionTitle = label(16, true);
-        sessionTitle.setGravity(Gravity.CENTER);
-        sessionTitle.setMaxLines(2);
-        sessionTitle.setEllipsize(TextUtils.TruncateAt.END);
-        sessionTitle.setPadding(dp(24), dp(12), dp(24), dp(12));
-        sessionCover.addView(sessionTitle, MATCH, WRAP);
+        sessionCover = new View(getContext()) {
+            private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                if (!sessionSkeleton) return;
+                // Only slow loads need a quiet, static hint in the chat area.
+                // Never show a separate loading page, title or progress spinner.
+                line.setColor((ink & 0x00ffffff) | 0x13000000);
+                float left = getPaddingLeft() + dp(24);
+                float available = Math.max(0, getWidth() - left - getPaddingRight() - dp(24));
+                float top = getPaddingTop() + dp(82);
+                for (float portion : new float[] {.52f, .76f, .36f}) {
+                    canvas.drawRoundRect(left, top, left + available * portion,
+                            top + dp(10), dp(5), dp(5), line);
+                    top += dp(20);
+                }
+            }
+        };
         sessionCover.setVisibility(INVISIBLE);
         sessionCover.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         addView(sessionCover, new LayoutParams(MATCH, MATCH));
@@ -201,8 +209,7 @@ final class NativeSessionDrawer extends FrameLayout {
         accent = light ? 0xff954526 : 0xffefac90;
         selected = light ? 0x21c27d5d : 0x33d4896c;
         sheet.setBackgroundColor(sidebar.getVisibility() == VISIBLE ? sidebar.background : bg);
-        sessionSpinner.setIndeterminateTintList(ColorStateList.valueOf(accent));
-        sessionTitle.setTextColor(ink);
+        sessionCover.invalidate();
         heading.setTextColor(ink);
         empty.setTextColor(muted);
         create.setTextColor(accent);
@@ -218,6 +225,7 @@ final class NativeSessionDrawer extends FrameLayout {
 
     void insets(Insets bars, int ime) {
         if (pages != null) pages.nav.insets(bars, ime);
+        if (sessionCover != null) sessionCover.setPadding(bars.left, bars.top, bars.right, bars.bottom);
         if (sheet != null) sheet.setPadding(bars.left + dp(10), bars.top + dp(8), bars.right + dp(10), Math.max(bars.bottom, dp(10)));
     }
 
@@ -419,10 +427,9 @@ final class NativeSessionDrawer extends FrameLayout {
         pages.nav.clear();
         if (!active.equals(row.id)) {
             int request = pending = nextRequest();
-            sessionFrameReady = false;
+            sessionFrameReady = sessionRevealed = false;
             sessionCover.animate().cancel();
-            sessionTitle.setText(row.title.isEmpty() ? "加载会话…" : row.title);
-            sessionSpinner.setVisibility(reduced || !ValueAnimator.areAnimatorsEnabled() ? GONE : VISIBLE);
+            showSessionSkeleton(false);
             sessionCover.setAlpha(1);
             sessionCover.setVisibility(VISIBLE);
             accessibility();
@@ -435,14 +442,33 @@ final class NativeSessionDrawer extends FrameLayout {
         settle(false);
     }
 
+    private void showSessionSkeleton(boolean show) {
+        if (sessionSkeleton == show) return;
+        sessionSkeleton = show;
+        sessionCover.invalidate();
+    }
+
     private void revealSessionIfReady() {
-        if (pending != 0 && sessionFrameReady && progress == 0) finish(true);
+        if (pending == 0 || !sessionFrameReady) return;
+        if (!sessionRevealed) {
+            sessionRevealed = true;
+            int request = pending;
+            // A warm target joins the running drawer motion immediately. A
+            // cold target fades in as soon as its own drawable frame arrives.
+            if (!reduced && ValueAnimator.areAnimatorsEnabled()) {
+                sessionCover.animate().alpha(0).setDuration(140).withEndAction(() -> {
+                    if (pending == request || pending == 0) clearSessionCover();
+                }).start();
+            } else clearSessionCover();
+        }
+        // Keep the selection lock until the drawer motion also finishes.
+        if (progress == 0) finish(true);
     }
 
     private void clearSessionCover() {
         sessionCover.animate().cancel();
         sessionCover.setVisibility(INVISIBLE);
-        sessionTitle.setText(null);
+        showSessionSkeleton(false);
         sessionCover.setAlpha(1);
     }
 
@@ -450,11 +476,8 @@ final class NativeSessionDrawer extends FrameLayout {
         removeCallbacks(timeout);
         sessionFrameReady = false;
         pending = 0;
-        if (ok && sessionCover.getVisibility() == VISIBLE && !reduced && ValueAnimator.areAnimatorsEnabled()) {
-            sessionCover.animate().alpha(0).setDuration(140).withEndAction(() -> {
-                if (pending == 0) clearSessionCover();
-            }).start();
-        } else clearSessionCover();
+        if (!ok || !sessionRevealed) clearSessionCover();
+        sessionRevealed = false;
         if (!ok) {
             Toast.makeText(getContext(), "未能确认会话已打开，请重新选择", Toast.LENGTH_SHORT).show();
             if (collapsed && web.isShown()) settle(true);
@@ -508,7 +531,9 @@ final class NativeSessionDrawer extends FrameLayout {
         web.setTranslationX(DrawerMotion.contentOffset(progress, width, dp(32)));
         if (progress == 0) {
             flushList();
-            // Closing the sheet alone does not authorize revealing any web frame.
+            // Closing the sheet alone never reveals old web content. Only
+            // show inline skeleton lines if the target genuinely is not ready.
+            if (pending != 0 && !sessionFrameReady) showSessionSkeleton(true);
             revealSessionIfReady();
         }
     }
