@@ -128,3 +128,34 @@ test('补丁可匹配真实宿主 dsh-client-ui-chat 包', { skip: !realChatClie
   assert.ok(res.text.includes(CHAT_TURN_USAGE_TIMING_MARKER))
   assert.doesNotThrow(() => new Function(res.text))
 })
+
+test('详细模式缺少整轮统计时仍可打开用量浮层，保留已知计时并兼容旧补丁', () => {
+  const withAction = source => source.replace('return { TurnUsagePanel, tailData };', `
+    function actions(data, detailed) {
+      const t = key => key === 'message.turnUsage.title' ? '本轮用量' : key;
+      return { usageAction:detailed&&data.tokenUsage!==void 0?(0,react_jsx_runtime.jsx)(TurnUsagePanel,{usage:data.tokenUsage,t}):null };
+    }
+    return { actions, tailData };`)
+  const old = patchTurnUsageTimingChatSource(fixtureSource).text
+  const upgraded = patchTurnUsageTimingChatSource(withAction(old))
+  assert.equal(upgraded.status, 'applied')
+  assert.equal(upgraded.text, patchTurnUsageTimingChatSource(withAction(fixtureSource)).text)
+  assert.equal(patchTurnUsageTimingChatSource(upgraded.text).status, 'patched')
+  const { actions, tailData } = new Function(upgraded.text)()
+  const end = { event: { data: { turn: 1 }, time: 2200 } }
+  const data = tailData({}, end, { start: { time: 1000 } }, [], undefined)
+  assert.equal(data.tokenUsage, undefined)
+  assert.equal(actions(data, false).usageAction, null)
+  const render = data => {
+    const action = actions(data, true).usageAction
+    const panel = action.type(action.props)
+    assert.equal(panel.props.children[0].type, 'button')
+    return flattenPairs(panel)
+  }
+  assert.deepEqual(render(data), [
+    ['dt', 'message.turnUsage.output'], ['dd', ['数据不完整', false]],
+    ['dt', '总时长'], ['dd', '1.2s'],
+  ])
+  assert.deepEqual(render({})[1], ['dd', ['数据不完整', false]])
+  assert.deepEqual(render({ tokenUsage: { totalTokens: 10, outputTokens: 0 } })[1], ['dd', ['0 tok', false]])
+})

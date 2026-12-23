@@ -7,7 +7,26 @@ export const CHAT_TURN_USAGE_TIMING_MARKER = '/* dsh-tavern:turn-usage-timing */
 export function patchTurnUsageTimingChatSource(text) {
   const MARKER = '/* dsh-tavern:turn-usage-timing */'
   if (typeof text !== 'string') return { status: 'unmatched', text: String(text ?? '') }
-  if (text.includes(MARKER)) return { status: 'patched', text }
+  // Upgrade hosts that already have the timing patch without injecting it twice.
+  if (text.includes(MARKER)) {
+    const source = text
+    const gate = /usageAction:\s*detailed\s*&&\s*data\.tokenUsage\s*!==\s*void 0\s*\?\s*(\(0,\s*react_jsx_runtime\.jsx\)\(TurnUsagePanel,\s*\{\s*usage:\s*data\.tokenUsage)/
+    const tail = /\.\.\.tokenUsage\s*===\s*void 0\s*\?\s*\{\}\s*:\s*\{\s*tokenUsage:tavernAttachTurnTiming\(tokenUsage,context,end,turn,finalized\)/
+    const head = /function\s+TurnUsagePanel\s*\(\s*\{\s*usage\s*,\s*t\s*\}\s*\)\s*\{/
+    const start = source.search(head)
+    const end = source.indexOf('tavernRenderTurnTimingRows(usage,t)', start)
+    if (start < 0 || end < start || !gate.test(source) || !tail.test(source)) return { status: 'patched', text }
+
+    // Keep missing counts out of the host's numeric formatters and tokenUsage model.
+    const panel = source.slice(start, end)
+      .replace(head, '$&const missing=t("message.turnUsage.title")==="本轮用量"?"数据不完整":"Incomplete data";')
+      .replace(/format(?:Exact|Compact)Count\(usage\.(?:totalTokens|uncachedInputTokens|outputTokens),\s*t\)/g,
+        '(usage.tavernMissingUsage?missing:$&)')
+    const upgraded = (source.slice(0, start) + panel + source.slice(end))
+      .replace(tail, '...tokenUsage===void 0?{tavernUsageTiming:tavernAttachTurnTiming({tavernMissingUsage:true},context,end,turn,finalized)}:{tokenUsage:tavernAttachTurnTiming(tokenUsage,context,end,turn,finalized)')
+      .replace(gate, 'usageAction:detailed?$1??data.tavernUsageTiming??{tavernMissingUsage:true}')
+    return { status: upgraded === text ? 'patched' : 'applied', text: upgraded }
+  }
 
   const tailRe = /(\.\.\.tokenUsage\s*===\s*void\s*0\s*\?\s*\{\s*\}\s*:\s*\{\s*tokenUsage)(\s*\})/
   const tailMatch = tailRe.exec(text)
@@ -109,5 +128,5 @@ export function patchTurnUsageTimingChatSource(text) {
   for (const edit of edits) {
     patched = patched.slice(0, edit.start) + edit.replacement + patched.slice(edit.end)
   }
-  return { status: 'applied', text: patched }
+  return { status: 'applied', text: patchTurnUsageTimingChatSource(patched).text }
 }
