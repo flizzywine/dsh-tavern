@@ -1,52 +1,3 @@
-// This store lives alongside the sidebar, not on window. An older shell can
-// still use the drawer without offering an editor it cannot open.
-let nativeEdit = null;
-const nativeEditListeners = new Set();
-function setNativeEdit(edit) {
-	nativeEdit = edit;
-	for (const notify of nativeEditListeners) notify();
-}
-function subscribeNativeEdit(notify) {
-	nativeEditListeners.add(notify);
-	return () => nativeEditListeners.delete(notify);
-}
-
-function NativeComposerTool({ sessionId, useAccess, ctx }) {
-	const edit = React.useSyncExternalStore(subscribeNativeEdit, () => nativeEdit);
-	const denied = useAccess?.("session/prompt") === false;
-	const ref = React.useRef(null);
-	if (!edit || denied || !sessionId) return null;
-	function expand() {
-		const scope = ctx.sessions.scope(sessionId);
-		if (!scope) return;
-		const input = ctx.get("conversation").input.for(scope);
-		const button = ref.current;
-		const card = button.closest("[data-composer-card]");
-		if (!edit(sessionId, input, card, () => ref.current === button && ctx.sessions.scope(sessionId) === scope)) {
-			input.notify("error", "仅支持普通文字，请在原输入框继续编辑。");
-		}
-	}
-	return React.createElement("div", { className: "dsh-tavern-composer-tool" },
-		React.createElement("button", {
-			type: "button", ref, title: "展开编辑", "aria-label": "展开编辑", onClick: expand,
-			onMouseDown: e => e.preventDefault(),
-			style: { display: "grid", placeItems: "center", width: 36, height: 36, border: 0, padding: 0, background: "none", color: "inherit" }
-		}, React.createElement("svg", { width: 19, height: 19, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
-			strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-			React.createElement("path", { d: "M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7" }))));
-}
-
-function plainNativeDraft(input, card) {
-	const root = input.editor?.getRootElement();
-	const state = input.state.getSnapshot();
-	if (!card?.isConnected || !root?.isContentEditable || !card.contains(root) ||
-		!root.getClientRects().length || root.closest("[hidden], [inert]") || input.editor.isComposing() ||
-		state.phase !== "plain" || state.claim || state.attachmentIds.length || state.occurrences.length ||
-		input.draftEditor?.projection?.quotes?.length !== 0 || !Number.isSafeInteger(state.draftRev) ||
-		typeof state.draft !== "string" || state.draft.length > 64000) return null;
-	return state;
-}
-
 // Read the mounted phone sidebar, including extension tabs and the current skin.
 // Button handles are local to this document. Never accept a selector from Android.
 const nativeRowMenu = ".dsh-tavern-side-row-menu";
@@ -307,44 +258,7 @@ function connectTavernDrawer(host, port, model) {
 		host.dispatchEvent(new host.Event("dsh-native-page-visibility"));
 	}
 	const send = message => port.postMessage(JSON.stringify(message));
-	let draft = null, draftSerial = 0, catalog = null;
-	function edit(sessionId, input, card, live) {
-		if (disposed || pending || action || draft || !model.current.collapsed || sessionId !== model.current.current) return false;
-		const snapshot = plainNativeDraft(input, card);
-		if (!snapshot) return false;
-		const id = String(++draftSerial);
-		draft = { id, sessionId, input, card, live, rev: snapshot.draftRev };
-		send({ type: "compose", id, text: snapshot.draft });
-		return true;
-	}
-	function validDraft(entry) {
-		return !disposed && draft === entry && entry.sessionId === model.current.current &&
-			model.current.collapsed && entry.live() && plainNativeDraft(entry.input, entry.card);
-	}
-	async function applyDraft(message) {
-		const entry = draft;
-		if (!entry || entry.id !== message.id || typeof message.value !== "string" || message.value.length > 64000) throw Error();
-		const before = validDraft(entry);
-		if (!before || before.draftRev !== entry.rev) throw Error();
-		if (before.draft !== message.value) entry.input.setDraft(message.value);
-		// Let the host commit the editor projection, pending uploads, and
-		// queue/steer policy. Never submit via a separate prompt RPC.
-		const deadline = Date.now() + 3000;
-		await new Promise(resolve => {
-			const timeout = host.setTimeout(resolve, 3000);
-			host.requestAnimationFrame(() => { host.clearTimeout(timeout); resolve(); });
-		});
-		const after = validDraft(entry);
-		if (!after || after.draft !== message.value) throw Error();
-		draft = null;
-		if (message.type === "sendDraft" && message.value.trim()) {
-			const button = entry.card.querySelector("button[aria-busy]");
-			if (Date.now() >= deadline || host.document.hidden || !button || button.disabled || !button.getClientRects().length ||
-				!/^(发送消息|排队发送|插话发送|Send message|Queue message|Steer message)$/.test(button.getAttribute("aria-label"))) return "savedOnly";
-			button.click();
-		}
-		return "done";
-	}
+	let catalog = null;
 	async function loadModels(request, sessionId) {
 		const entry = catalog = { request, sessionId, rows: new Map() };
 		try {
@@ -494,9 +408,7 @@ function connectTavernDrawer(host, port, model) {
 		action = message;
 		try {
 			let outcome = "done";
-			if (message.type === "saveDraft" || message.type === "sendDraft") {
-				outcome = await applyDraft(message);
-			} else if (message.type === "chooseModel") {
+			if (message.type === "chooseModel") {
 				await chooseModel(message.id);
 			} else if (message.type === "startCard") {
 				const card = cards.get(message.id);
@@ -552,8 +464,7 @@ function connectTavernDrawer(host, port, model) {
 		disposed = true;
 		if (direct) endPanel(direct);
 		if (panelFrame) host.cancelAnimationFrame(panelFrame);
-		if (nativeEdit === edit) setNativeEdit(null);
-		draft = catalog = null;
+		catalog = null;
 		covered(false);
 		cards.clear();
 		host.clearTimeout(refresh);
@@ -574,7 +485,6 @@ function connectTavernDrawer(host, port, model) {
 				publish();
 			}
 			host.__dshOpenNativeDrawer = open;
-			if (message.value >= 3 && host.matchMedia?.("(max-width: 767px) and (pointer: coarse)").matches) setNativeEdit(edit);
 			return;
 		}
 		const state = model.current;
@@ -612,10 +522,6 @@ function connectTavernDrawer(host, port, model) {
 			covered(message.type === "covered");
 			return;
 		}
-		if (message.type === "cancelDraft") {
-			if (draft?.id === message.id) draft = null;
-			return;
-		}
 		if (message.type === "releaseModels") {
 			catalog = null;
 			return;
@@ -649,7 +555,7 @@ function connectTavernDrawer(host, port, model) {
 			else void loadCards(serial);
 			return;
 		}
-		if (["pin", "rescue", "delete", "deleteArchived", "rename", "favorite", "startCard", "chooseModel", "saveDraft", "sendDraft"].includes(message.type)) {
+		if (["pin", "rescue", "delete", "deleteArchived", "rename", "favorite", "startCard", "chooseModel"].includes(message.type)) {
 			void perform(message);
 			return;
 		}

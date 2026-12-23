@@ -2617,9 +2617,6 @@
 		function register(input) {
 			const ctx = input.ctx;
 			const slots = input.slots;
-			if (typeof window !== "undefined" && window.DshTavernNative) ctx.effect(() => slots.inject("conversation.input.right", () => slots.register({
-				name: "conversation.input.right", id: "dsh-tavern-expand-draft", order: -300
-			}, props => React.createElement(NativeComposerTool, { ...props, ctx }))), "dsh-tavern: native composer");
 			const uiConversation = ctx.get("uiConversation") || ctx.get("conversation");
 			// uiWorkspace 由 dsh-client-ui-workspace 提供；缺失时（老宿主/未加载）退化为 sessions.retain。
 			function resolveUiWorkspace() {

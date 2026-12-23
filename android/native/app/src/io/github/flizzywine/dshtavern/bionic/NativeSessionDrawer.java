@@ -49,7 +49,6 @@ final class NativeSessionDrawer extends FrameLayout {
     private View sessionCover;
     private boolean sessionSkeleton, sessionRevealed;
     private TextView heading, full, create, empty, settings;
-    private final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
     private boolean navigation;
     boolean sessionActions, directPanels;
@@ -316,12 +315,7 @@ final class NativeSessionDrawer extends FrameLayout {
             }
             return;
         }
-        if ("compose".equals(type)) {
-            if (collapsed && pending == 0 && !open && !pages.nav.active() && web.isShown()) composer.open(data);
-            else channel.send("cancelDraft", data.optString("id"), 0);
-            return;
-        }
-        if (composer.receive(type, data) || pages.receive(type, data)) return;
+        if (pages.receive(type, data)) return;
         if ("show".equals(type) || "drag".equals(type)) {
             if (!collapsed || pending != 0 || width == 0 || !web.isShown()) return;
             reduced = data.optBoolean("reduced");
@@ -516,7 +510,6 @@ final class NativeSessionDrawer extends FrameLayout {
     void reset() {
         if (web == null) return;
         deferredList = null;
-        composer.clear();
         directRequest = 0;
         hide();
         finish(true);

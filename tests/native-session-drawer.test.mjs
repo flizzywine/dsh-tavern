@@ -29,9 +29,9 @@ function harness(localStorage) {
     create: () => { selected.push("new") },
     select: row => { selected.push(row.sessionId) },
   } }
-  const { connect, editor } = vm.runInNewContext(source + '\n;({ connect: connectTavernDrawer, editor: () => nativeEdit })')
+  const { connect } = vm.runInNewContext(source + '\n;({ connect: connectTavernDrawer })')
   const channel = connect(host, port, model)
-  return { port, host, sent, selected, model, channel, timers, frames, editor, full: () => full,
+  return { port, host, sent, selected, model, channel, timers, frames, full: () => full,
     receive(type, request = 0, id = 'B') { port.onmessage({ data: JSON.stringify({ type, request, id }) }) },
     show(id) { visible = id },
     tick(ms) {
@@ -318,93 +318,6 @@ test('模型页退出、会话变化、模型下架、选择冲突和宿主拒�
     await setImmediate()
     assert.equal(t.sent.at(-1).type, 'failed')
     assert.deepEqual(t.calls, [])
-  }
-})
-
-function draftHarness() {
-  const t = harness()
-  t.host.matchMedia = () => ({ matches: true })
-  function message(data) { t.port.onmessage({ data: JSON.stringify(data) }) }
-  message({ type: 'attached' })
-  assert.equal(t.editor(), null, '旧 APK 不挂编辑按钮')
-  message({ type: 'attached', value: 3 })
-  let clicks = 0
-  const button = { getClientRects: () => [1], getAttribute: () => '发送消息', click() { clicks++ } }
-  const card = { isConnected: true, contains: () => true, querySelector: () => button }
-  const state = { draft: '原文', phase: 'plain', draftRev: 3, occurrences: [], attachmentIds: [] }
-  const root = { isContentEditable: true, getClientRects: () => [1], closest: () => null }
-  const input = {
-    state: { getSnapshot: () => state },
-    editor: { isComposing: () => false, getRootElement: () => root },
-    draftEditor: { projection: { quotes: [] } },
-    setDraft(text) { state.draft = text; state.draftRev++ },
-  }
-  return { ...t, message, input, button, state, clicks: () => clicks,
-    expand: () => t.editor()('A', input, card, () => true) }
-}
-
-test('展开编辑保留换行，保存不发送，发送仅触发一次宿主按钮，关闭侧栏实验即卸载', async () => {
-  const t = draftHarness()
-  assert.ok(t.expand())
-  assert.deepEqual(t.sent.at(-1), { type: 'compose', id: '1', text: '原文' })
-  t.message({ type: 'saveDraft', request: 1, id: '1', value: '第一行\n第二行' })
-  t.paint()
-  await setImmediate()
-  assert.equal(t.clicks(), 0)
-  assert.ok(t.expand())
-  assert.equal(t.sent.at(-1).text, '第一行\n第二行')
-  const event = { type: 'sendDraft', request: 2, id: '2', value: '继续' }
-  t.message(event)
-  t.message(event)
-  assert.equal(t.clicks(), 0)
-  t.paint()
-  await setImmediate()
-  assert.equal(t.clicks(), 1)
-  t.message({ ...event, request: 3 })
-  await setImmediate()
-  assert.equal(t.clicks(), 1)
-  t.receive('off')
-  assert.equal(t.editor(), null)
-})
-
-test('附件、引用、行动、输入法组词、已切换会话与过期草稿不会被覆盖或发送', async () => {
-  for (const alter of [
-    t => t.state.attachmentIds.push('file'),
-    t => t.input.draftEditor.projection.quotes.push({}),
-    t => t.state.occurrences.push({ source: 'tavern-player-action' }),
-    t => { t.input.editor.isComposing = () => true },
-    t => { t.model.current.current = 'B' },
-    t => t.input.setDraft('新版'),
-    t => t.message({ type: 'cancelDraft', id: '1' }),
-  ]) {
-    const t = draftHarness()
-    t.expand()
-    alter(t)
-    const before = t.state.draft
-    t.message({ type: 'sendDraft', request: 1, id: '1', value: '旧版' })
-    t.paint()
-    await setImmediate()
-    assert.equal(t.state.draft, before)
-    assert.equal(t.sent.at(-1).type, 'failed')
-    assert.equal(t.clicks(), 0)
-  }
-})
-
-test('发送按钮禁用、被停止替代或网页退到后台时只保留草稿', async () => {
-  for (const change of [
-    t => { t.button.disabled = true },
-    t => { t.button.getAttribute = () => '停止' },
-    t => { t.host.document.hidden = true },
-  ]) {
-    const t = draftHarness()
-    t.expand()
-    t.message({ type: 'sendDraft', request: 1, id: '1', value: '待确认' })
-    change(t)
-    t.paint()
-    await setImmediate()
-    assert.equal(t.state.draft, '待确认')
-    assert.equal(t.sent.at(-1).type, 'savedOnly')
-    assert.equal(t.clicks(), 0)
   }
 })
 
