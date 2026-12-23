@@ -147,6 +147,14 @@ function TavernStoryMarkdown(props) {
 
 const TAVERN_STORY_ROW_MARGIN = '150% 0px'
 
+function storyRowScrollerFollowingTail(scroller) {
+	if (!scroller) return false
+	if (typeof scroller.hasAttribute === 'function' && scroller.hasAttribute('data-chat-following-tail')) return true
+	if (typeof scroller.closest === 'function' && scroller.closest('[data-chat-following-tail]')) return true
+	if (typeof scroller.querySelector === 'function' && scroller.querySelector('[data-chat-following-tail]')) return true
+	return false
+}
+
 function createTavernStoryRowWindow(notify) {
 	const near = new Set(), measured = new Map(), estimated = new Map(), chars = new Map(), elements = new Map(), refs = new Map()
 	let measuredHeightSum = 0, measuredCharSum = 0
@@ -177,8 +185,11 @@ function createTavernStoryRowWindow(notify) {
 	}
 	// 读者眼前的那一行（滚动区顶边下的第一行）和它离顶边多远。
 	// 楼层在 DOM 中按从上到下严格递增，二分查找避免长对话每次捕获遍历数百次 getBoundingClientRect。
+	// 宿主正在跟随底部时，由宿主负责把视口贴在最新消息：此时不捕获上方旧行锚点，
+	// 避免发送新消息或软键盘收起后 restore() 把滚动条拉回上一轮并打断跟尾态。
 	function capture() {
 		if (anchor || !root || !root.isConnected) return
+		if (storyRowScrollerFollowingTail(root)) return
 		const top = root.getBoundingClientRect().top
 		const jumpToken = typeof root.getAttribute === 'function' ? (root.getAttribute('data-story-jump-token') || '') : ''
 		const rows = root.querySelectorAll('[data-story-row][data-row-key]')
@@ -197,7 +208,12 @@ function createTavernStoryRowWindow(notify) {
 			}
 		}
 		if (hit >= 0) {
-			anchor = { key: rows[hit].getAttribute('data-row-key'), offset: hitBox.top - top, jumpToken: jumpToken }
+			anchor = {
+				key: rows[hit].getAttribute('data-row-key'),
+				offset: hitBox.top - top,
+				scrollTop: Number(root.scrollTop) || 0,
+				jumpToken: jumpToken
+			}
 		}
 	}
 	function changed() {
@@ -274,10 +290,13 @@ function createTavernStoryRowWindow(notify) {
 		},
 		remember(key, textLength) { setRowChars(key, textLength) },
 		// 提交之后、绘制之前：把读者眼前那一行挪回原来的位置。
+		// 若捕获之后宿主已进入跟尾态（例如用户发送了新输入）或滚动条已被主动移动，则不再拉回旧位置。
 		restore() {
 			const held = anchor
 			anchor = null
 			if (!held || !root || !root.isConnected) return
+			if (storyRowScrollerFollowingTail(root)) return
+			if (Math.abs((Number(root.scrollTop) || 0) - held.scrollTop) > 1) return
 			const jumpToken = typeof root.getAttribute === 'function' ? (root.getAttribute('data-story-jump-token') || '') : ''
 			if (jumpToken !== held.jumpToken) return
 			const row = root.querySelector('[data-row-key="' + CSS.escape(held.key) + '"]')
@@ -1406,8 +1425,9 @@ function createTavernStoryTranscriptFeature(deps) {
 					height: rowWindow.window.height(row.key, textLength)
 				}))
 			} else {
+				const observeRow = rowWindow.window.supported && row.role === 'assistant' && !row.streaming && Number(row.floorNo) > 0
 				if (deferred) rowWindow.window.remember(row.key, textLength)
-				items.push(h(StoryTranscriptRow, { windowRef: deferred ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
+				items.push(h(StoryTranscriptRow, { windowRef: (deferred || observeRow) ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
 					sessionId: sessionId, view: projectionView, storyView: props.view, helperView: helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
 					loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 					showPlayProcess: props.showPlayProcess, showStreamReasoning: showStreamReasoning, showDamperStatus: props.showDamperStatus, useChat: props.useChat,

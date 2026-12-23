@@ -828,3 +828,136 @@ test('长会话追加流式正文时只解析一次新正文，不重扫已提�
 	assert.match(page.dom.window.document.querySelector('main').textContent, /开头，第二段，第三段/)
 	assert.deepEqual({ scans, estimates, joins }, { scans: 0, estimates: 0, joins: 2 })
 })
+
+test('跟尾态或发送新消息滚到底部后，楼层窗口 restore 不得把滚动条拉回上一轮', async t => {
+	let ioCallback = null
+	const observed = new Set()
+	class FakeIntersectionObserver {
+		constructor(cb) { ioCallback = cb }
+		observe(el) { observed.add(el) }
+		unobserve(el) { observed.delete(el) }
+		disconnect() { observed.clear() }
+	}
+	class FakeResizeObserver { observe() {} unobserve() {} disconnect() {} }
+	const page = createPage(t, {
+		IntersectionObserver: FakeIntersectionObserver,
+		ResizeObserver: FakeResizeObserver,
+		CSS: { escape: value => String(value) }
+	})
+	const doc = page.dom.window.document
+	const scroller = doc.createElement('div')
+	scroller.setAttribute('data-conversation-scroll', '')
+	const chatRoot = doc.createElement('div')
+	chatRoot.setAttribute('data-chat-following-tail', '')
+	const mountNode = doc.createElement('div')
+	chatRoot.appendChild(mountNode)
+	scroller.appendChild(chatRoot)
+	doc.body.appendChild(scroller)
+
+	let scrollTop = 2000
+	Object.defineProperty(scroller, 'scrollTop', {
+		get: () => scrollTop,
+		set: value => { scrollTop = value }
+	})
+	scroller.getBoundingClientRect = () => ({ top: 0, bottom: 400, height: 400 })
+
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const saved = story([
+		{ role: 'assistant', turn: 1, text: '第一轮' },
+		{ role: 'assistant', turn: 2, text: '第二轮' },
+		{ role: 'assistant', turn: 3, text: '第三轮' },
+		{ role: 'assistant', turn: 4, text: '第四轮' }
+	], 20)
+	const root = createRoot(mountNode)
+	page.roots.push(root)
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: saved, view: { mode: 'story' }, sessionId: 's-follow-tail-no-pullback'
+	})))
+
+	const rows = [...scroller.querySelectorAll('[data-story-row][data-row-key]')]
+	rows.forEach((row, index) => {
+		row.getBoundingClientRect = () => ({
+			top: index * 600 - scrollTop,
+			bottom: (index + 1) * 600 - scrollTop,
+			height: 600
+		})
+	})
+
+	// 场景 1：宿主处于跟尾态时，IntersectionObserver 触发旧楼层进入视野后，
+	// 即使 scrollTop 随后滚到新消息底部，restore() 也不得把它拉回旧位置。
+	const turn1 = scroller.querySelector('[data-row-key="turn:1"]')
+	await act(async () => {
+		ioCallback([{ target: turn1, isIntersecting: true }])
+		scrollTop = 2600
+		await Promise.resolve()
+	})
+	assert.equal(scrollTop, 2600, '跟尾态下 restore() 不得覆盖宿主的底部滚动位置')
+
+	// 场景 2：非跟尾态捕获锚点后，在 restore() 执行前用户发送新消息导致宿主滚动到底部（scrollTop 变化），
+	// restore() 应放弃回写，不把视口拉回上一轮。
+	chatRoot.removeAttribute('data-chat-following-tail')
+	const turn2 = scroller.querySelector('[data-row-key="turn:2"]')
+	await act(async () => {
+		ioCallback([{ target: turn2, isIntersecting: true }])
+		scrollTop = 3100
+		await Promise.resolve()
+	})
+	assert.equal(scrollTop, 3100, '捕获后 scrollTop 已被主动移走时，restore() 不得拉回旧锚点')
+})
+
+test('新一轮推进使倒数第二楼进入按需挂载区间时，已在视口附近的楼层保持挂载不闪退成占位壳', async t => {
+	let ioCallback = null
+	const observed = new Set()
+	class FakeIntersectionObserver {
+		constructor(cb) { ioCallback = cb }
+		observe(el) { observed.add(el) }
+		unobserve(el) { observed.delete(el) }
+		disconnect() { observed.clear() }
+	}
+	class FakeResizeObserver { observe() {} unobserve() {} disconnect() {} }
+	const page = createPage(t, {
+		IntersectionObserver: FakeIntersectionObserver,
+		ResizeObserver: FakeResizeObserver,
+		CSS: { escape: value => String(value) }
+	})
+	const doc = page.dom.window.document
+	const scroller = doc.createElement('div')
+	scroller.setAttribute('data-conversation-scroll', '')
+	const mountNode = doc.createElement('div')
+	scroller.appendChild(mountNode)
+	doc.body.appendChild(scroller)
+
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const before = story([
+		{ role: 'assistant', turn: 1, text: '第一轮' },
+		{ role: 'assistant', turn: 2, text: '第二轮' },
+		{ role: 'assistant', turn: 3, text: '第三轮' }
+	], 30)
+	const root = createRoot(mountNode)
+	page.roots.push(root)
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: before, view: { mode: 'story' }, sessionId: 's-warm-near'
+	})))
+
+	// 推进到第四轮前，turn:2 已被 windowRef 观察并标记为在视口附近。
+	const turn2 = scroller.querySelector('[data-row-key="turn:2"]')
+	assert.ok(observed.has(turn2), '已落定的倒数第二楼应提前纳入楼层窗口观察')
+	await act(async () => {
+		ioCallback([{ target: turn2, isIntersecting: true }])
+		await Promise.resolve()
+	})
+
+	// 新一轮落地后 floorCount 从 3 变成 4，turn:2 满足 floorCount - floorNo >= 2，但仍在 near 内不应闪退为 data-story-held。
+	const after = story([
+		{ role: 'assistant', turn: 1, text: '第一轮' },
+		{ role: 'assistant', turn: 2, text: '第二轮' },
+		{ role: 'assistant', turn: 3, text: '第三轮' },
+		{ role: 'user', text: '新输入' },
+		{ role: 'assistant', turn: 4, text: '第四轮' }
+	], 31)
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: after, view: { mode: 'story' }, sessionId: 's-warm-near'
+	})))
+	const turn2After = scroller.querySelector('[data-row-key="turn:2"]')
+	assert.equal(turn2After.hasAttribute('data-story-held'), false, '已在视口附近的楼层推进后不应闪退成占位壳')
+})
