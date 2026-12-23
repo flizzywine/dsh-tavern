@@ -572,7 +572,8 @@ function installVisualViewportPin(doc) {
             // 原子切回 100% 满屏高度并恢复底部安全区，同时在同一帧用 translate3d 接住原位（视觉位移 0px）。
             animActive = true;
             nativeImeHeight = 0;
-            if (reuseLayout && targetIme === 0 && frameEl?.style && currentSeat && currentScroller && !openSheet) {
+            if (reuseLayout && targetIme === 0 && frameEl?.style && currentSeat && currentScroller && !openSheet
+                && !doc.querySelector('[data-shortcut-modal="settings"]')) {
                 expandClosingFrame(frameEl, restLayout.drop);
             } else {
                 setNativeSafeBottom(restSafeBottom);
@@ -935,7 +936,28 @@ function installVisualViewportPin(doc) {
         const ce = typeof target.getAttribute === "function" ? target.getAttribute("contenteditable") : null;
         return ce === "" || ce === "true" || ce === "plaintext-only";
     }
+    // 原生 IME 停稳才缩短设置面板，此时 WebView 已做完默认的焦点滚动。
+    // 只移动设置内容区，避免 scrollIntoView 连带移动抽屉和底下的会话。
+    const settingsResize = typeof view.ResizeObserver === "function" ? new view.ResizeObserver(function (entries) {
+        const field = doc.activeElement;
+        for (const { target: options } of entries) {
+            if (!options.contains(field)) continue;
+            const box = options.getBoundingClientRect();
+            const input = field.getBoundingClientRect();
+            const gap = Math.min(12, (box.height - input.height) / 2);
+            if (gap < 0) continue;
+            if (input.bottom > box.bottom - gap) options.scrollTop += input.bottom - box.bottom + gap;
+            else if (input.top < box.top + gap) options.scrollTop -= box.top + gap - input.top;
+        }
+    }) : null;
     function onFocusChange(event) {
+        if (settingsResize) {
+            settingsResize.disconnect();
+            if (event?.type === "focusin" && isKeyboardTarget(event.target)) {
+                const options = event.target?.closest?.('[data-shortcut-modal="settings"] > [class*="_options"]');
+                if (options) settingsResize.observe(options);
+            }
+        }
         if (isKeyboardTarget(event && event.target)) immediate();
     }
     function onViewportScroll() {
@@ -1020,6 +1042,7 @@ function installVisualViewportPin(doc) {
         }
         if (frame) view.cancelAnimationFrame(frame);
         if (chaseFrame) view.cancelAnimationFrame(chaseFrame);
+        settingsResize?.disconnect();
         composerMultiline.dispose();
         observer?.disconnect();
         mutations?.disconnect();

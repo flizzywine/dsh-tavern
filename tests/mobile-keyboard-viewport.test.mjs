@@ -102,9 +102,10 @@ function makeView(doc, { height = 800, visual, keyboardRect } = {}) {
 
 const header = { getBoundingClientRect: () => ({ bottom: 44 }) }
 
-function installPin(options) {
+function installPin(options, ResizeObserver) {
   const doc = makeDocument()
   const harness = makeView(doc, options)
+  if (ResizeObserver) harness.view.ResizeObserver = ResizeObserver
   doc.view = harness.view
   doc.defaultView = harness.view
   doc.querySelector = selector => selector === '[data-composer-seat]' ? doc.seat : selector === '[data-composer-card]' ? doc.card : selector.includes('header') ? header : null
@@ -528,6 +529,16 @@ test('Android 原生逐帧 IME 同步：动画期间 GPU translate3d 紧贴键�
   assert.equal(frameEl.style.getPropertyValue('height'), '90vh')
   assert.equal(frameEl.style.getPropertyValue('padding-bottom'), '')
 
+  // 设置弹窗依赖全局可视高度，不能只让背后的会话恢复全屏。
+  const query = doc.querySelector
+  doc.querySelector = selector => selector === '[data-shortcut-modal="settings"]' ? {} : query(selector)
+  harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
+  harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
+  harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
+  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
+  doc.querySelector = query
+
   // 用户在键盘弹起途中立即返回，消息应沿原路回落。
   scroller.clientHeight = 800
   Object.defineProperty(scroller, 'scrollTop', { value: 1200, writable: true })
@@ -653,5 +664,32 @@ test('未触发原生逐帧动画的跳变走 dsh-go 风格 GPU 缓动，且尊�
   assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '开启减少动态效果后直接收口不排动画')
   assert.equal(doc.card.style.transform, '')
 
+  release()
+})
+
+test('设置内容区缩短后仅滚动到露出当前输入框，失焦后停止跟随', () => {
+  let resize
+  const options = {
+    scrollTop: 100,
+    contains: node => node === doc.activeElement,
+    getBoundingClientRect: () => ({ top: 100, bottom: 450, height: 350 })
+  }
+  const { doc, release } = installPin({}, class {
+    constructor(callback) { this.callback = callback }
+    observe(node) { if (node === options) { this.watching = true; resize = () => this.callback([{ target: node }]) } }
+    disconnect() { if (this.watching) resize = null }
+  })
+  const target = doc.activeElement = {
+    nodeType: 1, tagName: 'INPUT',
+    closest: selector => selector.includes('settings') ? options : null,
+    getBoundingClientRect: () => ({ top: 540 - options.scrollTop, bottom: 580 - options.scrollTop, height: 40 })
+  }
+  doc.dispatch('focusin', { type: 'focusin', target })
+  resize()
+  assert.equal(options.scrollTop, 142)
+  resize()
+  assert.equal(options.scrollTop, 142)
+  doc.dispatch('focusout', { type: 'focusout', target })
+  assert.equal(resize, null)
   release()
 })
