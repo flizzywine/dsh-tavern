@@ -339,10 +339,7 @@ export function createPlayHandlers(deps) {
         const view = await regenBody(args && args.chatId, args && args.guidance, sessionId, {
           fresh: args?.fresh === true, ...(expectedReply ? { expectedReply } : {})
         })
-        if (!view?.aborted) {
-          notifyPluginTimeline(sessionId, 'regenerate')
-          void polishPrereview.start(sessionId).catch(() => {})
-        }
+        if (!view?.aborted) void polishPrereview.start(sessionId).catch(() => {})
         return agentRegistry?.get?.(sessionId)?.phase?.kind === 'running' ? { view, sessionRunning: true } : { view }
       } finally {
         announceRegenerating(sessionId, false)

@@ -46,6 +46,81 @@ export function trimIdleCaches({ runGc = false, reason = 'idle' } = {}) {
   return trimmed
 }
 
+function estimateMemoryBytes(value, seen = new Set()) {
+  if (typeof value === 'string') return 24 + value.length * 2
+  if (value === null || typeof value !== 'object') return 8
+  if (seen.has(value)) return 8
+  seen.add(value)
+  if (Array.isArray(value)) {
+    let total = 64 + value.length * 8
+    for (let i = 0; i < value.length; i++) total += estimateMemoryBytes(value[i], seen)
+    return total
+  }
+  let total = 64
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue
+    total += 24 + key.length * 2 + estimateMemoryBytes(value[key], seen)
+  }
+  return total
+}
+
+export function measureMemory(value) {
+  try { return estimateMemoryBytes(value) } catch { return Number.POSITIVE_INFINITY }
+}
+
+export function createBoundedMap(maxEntries, maxBytes, { allowPinned = false, measure = measureMemory } = {}) {
+  const entries = new Map()
+  let bytes = 0
+  function remove(key) {
+    const existing = entries.get(key)
+    if (!existing) return
+    bytes -= existing.bytes || 0
+    entries.delete(key)
+  }
+  function touch(key) {
+    const existing = entries.get(key)
+    if (!existing) return undefined
+    entries.delete(key)
+    entries.set(key, existing)
+    return existing
+  }
+  function put(key, entry, size = measure(entry)) {
+    remove(key)
+    if (!(maxEntries > 0) || !(maxBytes > 0) || !Number.isFinite(size)) return false
+    if (size > maxBytes) {
+      if (!allowPinned) return false
+      for (const existingKey of [...entries.keys()]) remove(existingKey)
+      entries.set(key, { ...entry, bytes: size })
+      bytes += size
+      return true
+    }
+    while (entries.size && (entries.size >= maxEntries || bytes + size > maxBytes)) {
+      remove(entries.keys().next().value)
+    }
+    entries.set(key, { ...entry, bytes: size })
+    bytes += size
+    return true
+  }
+  function pruneWhere(predicate) {
+    for (const [key, entry] of [...entries]) {
+      if (predicate(entry, key)) remove(key)
+    }
+  }
+  function clear() {
+    entries.clear()
+    bytes = 0
+  }
+  return {
+    get: key => entries.get(key),
+    touch,
+    put,
+    delete: remove,
+    pruneWhere,
+    clear,
+    get size() { return entries.size },
+    get bytes() { return bytes }
+  }
+}
 export function createIdleMemoryMonitor({ idleMs = 45_000, minIntervalMs = 30_000, runGc = true } = {}) {
   let timer = null
   let disposed = false

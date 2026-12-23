@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
+import { TAVERN_PLUGIN_API_VERSION } from '../tavern-plugin/lib/domain/plugin-manifest.js'
 import { readZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 import { registerCardMigrationTools } from '../tavern-plugin/lib/tools/card-migration.js'
 
@@ -58,15 +59,22 @@ test('tavern_audit_card 和 tavern_pack_dshcard 端到端校验、继承封面�
       export const inject = ['tavern']
       export function apply(ctx) {
         const t = ctx.tavern
+        if (t.capabilities?.gameMode !== 1 || t.apiVersion !== ${TAVERN_PLUGIN_API_VERSION}) return
         t.member({ name: 'director', title: '导演', system: 'sys', tools: [] })
         t.member({ name: 'choice-advisor', title: '顾问', system: 'sys', tools: [{ name: 'submit_choices', description: 'submit', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true }) }] })
         t.gameMode({
           name: 'sim',
           title: '测试商战',
           version: 1,
-          async create() { return { state: { step: 0, history: [{ id: 'init', step: 0, playerText: '', narration: '开场', executed: [], rejected: [], usedAi: false }] }, events: [] } },
+          async create({ gameId, state, input, signal, agent }) {
+            if (!gameId || state !== null || input !== null || !(signal instanceof AbortSignal) || typeof agent !== 'function') {
+              throw new Error('缺少开局上下文')
+            }
+            signal.throwIfAborted()
+            return { state: { step: 0, history: [{ id: 'init', step: 0, playerText: '', narration: '开场', executed: [], rejected: [], usedAi: false }] }, events: [] }
+          },
           async advance({ state }) { return { state, events: [] } },
-          project({ state }) { return { state } },
+          async project({ state }) { return { state } },
         })
       }
     `)
@@ -109,6 +117,7 @@ test('tavern_audit_card 和 tavern_pack_dshcard 端到端校验、继承封面�
       sourceCard: 'cards/demo.json',
     }, {})
     assert.equal(packed.ok, true)
+    assert.deepEqual(packed.members, ['director', 'choice-advisor'])
     assert.equal(packed.hasCover, true)
     assert.ok(packed.entries.includes('assets/icon/images/main.png'))
 
@@ -120,4 +129,60 @@ test('tavern_audit_card 和 tavern_pack_dshcard 端到端校验、继承封面�
   } finally {
     await rm(dataRoot, { recursive: true, force: true })
   }
+})
+
+test('tavern_pack_dshcard 连续打包读取最新的间接依赖，校验失败时保留上一次的卡包', async t => {
+  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'dsh-card-repack-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const fr = createFileResourceStore({ dataRoot })
+  await fr.ensure()
+  const pluginDir = 'materials/repack'
+  const dir = fr.absolute(pluginDir)
+  await mkdir(dir, { recursive: true })
+  const write = (file, text) => writeFile(path.join(dir, file), text)
+  await write('package.json', JSON.stringify({ name: 'repack', version: '1.0.0', type: 'module' }))
+  await write('client.js', `window.__ModuleLoader__.load({ id: 'repack', factory: () => ({ inject: ['tavernUi'], apply() {} }) })`)
+  await write('index.mjs', `
+    import { member } from './bridge.mjs'
+    export const name = 'repack'
+    export function apply({ tavern }) {
+      tavern.member(member)
+      tavern.gameMode({
+        name: 'sim',
+        create() { return { state: { history: [] } } },
+        project({ state }) { return { state } },
+      })
+    }
+  `)
+  await write('bridge.mjs', "export { member } from './member.mjs'")
+  const registered = {}
+  registerCardMigrationTools({
+    chatForSession: async () => ({ mode: 'card' }),
+    fileResources: fr,
+    str: v => String(v ?? ''),
+    tools: { register: tool => { registered[tool.name] = tool } },
+  })
+  const pack = () => registered.tavern_pack_dshcard.execute({
+    pluginDir, output: 'materials/repack.dshcard', gameMode: 'repack:sim', title: '重打包',
+  }, {})
+
+  await write('member.mjs', "export const member = { name: 'first' }")
+  const first = await pack()
+  assert.deepEqual(first.members, ['first'])
+  const original = await readFile(first.absolutePath)
+  await write('member.mjs', `
+    import { parentPort } from 'node:worker_threads'
+    parentPort?.postMessage({ progress: 1 })
+    export const member = { name: 'second', tools: [{ name: 'speak' }] }
+  `)
+  await assert.rejects(pack(), /禁止注册 speak/)
+  assert.deepEqual(await readFile(first.absolutePath), original)
+
+  const fixed = "export const updated = { name: 'second' }"
+  await write('bridge.mjs', "export { updated as member } from './member.mjs'")
+  await write('member.mjs', fixed)
+  const second = await pack()
+  assert.deepEqual(second.members, ['second'])
+  const entries = readZipEntries(await readFile(second.absolutePath))
+  assert.equal(Buffer.from(entries.get('plugins/repack/member.mjs')).toString('utf8'), fixed)
 })

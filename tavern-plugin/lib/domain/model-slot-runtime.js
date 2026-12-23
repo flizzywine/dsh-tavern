@@ -3,7 +3,7 @@ import { DAMPER_PROVIDERS } from './narrative-damper.js'
 import { createModelSlotRegistry } from './model-slot-registry.js'
 import { CORE_MODEL_MANIFESTS, DECISION_SLOTS, modelSlotRows, resolveModelSlotOffered } from './model-slots.js'
 
-export function createModelSlotRuntime({ readTavernSettings, backgroundConfigForSession, modelSelection, llm, pluginInGame, warn }) {
+export function createModelSlotRuntime({ readTavernSettings, backgroundConfigForSession, modelSelection, llm, pluginInGame, damperEnabledFor = null, warn }) {
   const modelSlots = createModelSlotRegistry({ warn })
   const registerCore = () => modelSlots.register('core', { rows: () => modelSlotRows(CORE_MODEL_MANIFESTS, CORE_MODEL_MANIFESTS.map(row => row.id)) })
 
@@ -18,7 +18,10 @@ export function createModelSlotRuntime({ readTavernSettings, backgroundConfigFor
   async function slotDeclarations(context) {
     const rows = await modelSlots.rows(context)
     if (!context?.sessionId) return rows
-    const damper = (await readTavernSettings()).narrativeDamper?.enabled === true
+    // 阻尼器开关按对局记忆：这一局没开就不列出它用的决策模型。
+    const damper = context.sessionId && damperEnabledFor
+      ? await damperEnabledFor(context.sessionId).catch(async () => (await readTavernSettings()).narrativeDamper?.enabled === true)
+      : (await readTavernSettings()).narrativeDamper?.enabled === true
     const owners = new Set(rows.map(row => row.owner))
     const used = await Promise.all(rows.map(async row => row.kind !== 'decision' || row.id === 'decision' ? true
       : row.use === 'damper' ? damper : row.plugin ? pluginInGame(row.plugin, context.sessionId) : owners.has(row.use)))

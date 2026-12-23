@@ -25,3 +25,27 @@ test('narrative-damper 信号保留完整对象快照供实时显示与重放，
   abort.abort()
   await iterator.return()
 })
+
+test('forgetting a deleted game drops queued signals and rejects late publications', async function () {
+  const deleted = new Set()
+  const transport = createSessionSignalTransport({ isDeleted: id => deleted.has(id) })
+  const abort = new AbortController()
+  const follow = transport.follow(abort.signal, ['A', 'B'])
+  assert.deepEqual((await follow.next()).value.signals, [])
+
+  const wake = { kind: 'tavern-state', version: '1', snapshot: { storageRevision: 5 } }
+  const received = []
+  const stop = transport.subscribe('A', [], signal => received.push(signal))
+  transport.publish('A', wake)
+  deleted.add('A')
+  transport.forgetSession('A')
+  assert.equal(transport.publish('A', { ...wake, version: '2' }), false)
+  assert.equal(received.length, 1)
+  assert.deepEqual(transport.snapshot(), [])
+
+  transport.publish('B', wake)
+  assert.equal((await follow.next()).value.signal.sessionId, 'B')
+  stop()
+  abort.abort()
+  await follow.return()
+})

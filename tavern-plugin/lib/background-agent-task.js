@@ -10,10 +10,10 @@ import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import { prependSystemInstruction } from './domain/system-append.js'
 import { backgroundSystemPrompt, backgroundTaskPrompt, backgroundWorldbookUpdate, usesSharedBackgroundContext, directorTaskTools, assertDirectorToolSurface } from './domain/background-task-prompt.js'
 import { markTavernSectionsLiteral } from './domain/literal-sections.js'
-import { rewindBackgroundSurface } from './domain/background-surface.js'
+import { rewindBackgroundSurface, surfaceNodesAt } from './domain/background-surface.js'
 import { restoreSurface, sharedSurfacePrefix } from './domain/surface-restoration.js'
 import { upgradeReferences } from './domain/session-upgrade-references.js'
-import { appendSessionEvent, ensureSessionSystemHead, releaseOpeningTurn, sessionEventAt, sessionEvents } from './domain/session-events.js'
+import { appendSessionEvent, ensureSessionSystemHead, releaseOpeningTurn, sessionEventAt, sessionEvents, withSurfaceEditTurn } from './domain/session-events.js'
 // expose provider-reported director usage before the temporary agent is disposed.
 import { lastDirectorProviderUsage } from './domain/stage-director-tokens.js'
 import { randomUUID } from 'node:crypto'
@@ -21,9 +21,83 @@ import { isPresetTurnBoundaryInput, runtimePresetPhaseMessages } from './domain/
 import { ensureSessionStablePrefix, readSessionStablePrefix, sessionStablePrefixSections, withCurrentWorldbook } from './domain/session-stable-prefix.js'
 import { promptSection } from './domain/prompt-section.js'
 import { markRequestHandled, requestHandledBy } from './domain/request-lineage.js'
+import { isCompactionCheckpointMessage } from './domain/compaction-checkpoint.js'
+import { sourceProducerName } from './domain/message-source.js'
 import reminders from './domain/system-reminders.cjs'
 
 const CANDIDATE_REQUEST_PROJECTED = 'tavern-candidate-request-projection'
+const BACKGROUND_CONTEXT_POLICY = 'tavern-background-context-policy'
+const BACKGROUND_TAVERN_PRODUCERS = new Set([
+  'dsh-tavern', 'dsh-tavern-regen', 'dsh-tavern-replay', 'dsh-tavern-pure-writer', 'dsh-tavern-white-glove'
+])
+
+function isTavernBackgroundSource(source) {
+  const producer = sourceProducerName(source)
+  return BACKGROUND_TAVERN_PRODUCERS.has(producer) || producer.startsWith('dsh-tavern-')
+}
+
+function isAllowedBackgroundSection(section, allowedToolNames) {
+  const name = str(section?.name)
+  if (!name) return false
+  if (name === 'deployment:persona' || /^tavern(?:-plugin)?:/.test(name)) return true
+  if (name.startsWith('tool:')) return Boolean(allowedToolNames && allowedToolNames.has(name.slice(5)))
+  return false
+}
+
+function isAllowedBackgroundContext(entry) {
+  const name = str(entry?.name)
+  return Boolean(name) && /^tavern(?:-plugin)?:/.test(name)
+}
+
+function stripDisallowedBackgroundSystemSections(message) {
+  if (message?.role !== 'system' || !Array.isArray(message?.source?.sections) || message.source.sections.length === 0) {
+    return message
+  }
+  const sections = message.source.sections
+  const kept = sections.filter(section => {
+    const name = str(section?.name)
+    return name === 'deployment:persona' || /^tavern(?:-plugin)?:/.test(name) || name.startsWith('tool:')
+  })
+  if (kept.length === sections.length) return message
+  if (kept.length === 0) return null
+  const text = kept.map(section => str(section?.text)).filter(Boolean).join('\n\n')
+  if (!text) return null
+  return {
+    ...message,
+    source: { ...message.source, sections: kept },
+    content: [{ type: 'text', text }]
+  }
+}
+
+function filterBackgroundMessages(messages, input) {
+  const result = []
+  let changed = false
+  for (const message of messages) {
+    if (!isAllowedBackgroundMessage(message, input)) { changed = true; continue }
+    const cleaned = stripDisallowedBackgroundSystemSections(message)
+    if (cleaned !== message) changed = true
+    if (cleaned) result.push(cleaned)
+  }
+  return changed ? result : messages
+}
+
+function isAllowedBackgroundMessage(message, input) {
+  if (!message || typeof message !== 'object') return false
+  const role = message.role
+  const source = message.source
+  if (role === 'tool') return true
+  if (role === 'assistant') return !source || source.kind === 'model' || isTavernBackgroundSource(source)
+  if (role === 'system') return true
+  if (role !== 'user') return false
+  if (isTavernBackgroundSource(source)) return true
+  if (isCompactionCheckpointMessage(message)) return true
+  if (reminders.tavernIsSkillReminder(source)) {
+    const omitCatalog = allowsBackgroundSkillLoader(input) ? reminders.tavernIsEmptySkillCatalog : reminders.tavernIsSkillCatalog
+    return !omitCatalog(message)
+  }
+  if (['user', 'human'].includes(source?.kind) && !reminders.tavernIsHostSystemReminder(message)) return true
+  return false
+}
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -347,14 +421,15 @@ export function createBackgroundAgentTask(options) {
         directionCalls.set(chunk.index, call)
         state.input.onToolCallDelta({ ...call })
       })
-      // The native Skill plugin proposes catalog updates as messages. Filter them
-      // before DSH adds them to the session as well as to the next request.
+      // Allowlist background messages at pre-step: block unneeded skill catalogs and any
+      // host-injected user/developer reminders (PTC, CUA, runtime-context, future DSH updates)
+      // before DSH records them onto the background session surface.
       childCtx.on('agent/pre-step', async function (_payload, next) {
         const decision = await next()
         if (decision.kind !== 'enter') return decision
-        const omitCatalog = allowsBackgroundSkillLoader(state.input) ? reminders.tavernIsEmptySkillCatalog : reminders.tavernIsSkillCatalog
-        if (!decision.messages.some(omitCatalog)) return decision
-        return { ...decision, messages: decision.messages.filter(message => !omitCatalog(message)) }
+        const allowed = decision.messages.filter(message => isAllowedBackgroundMessage(message, state.input))
+        if (allowed.length === decision.messages.length) return decision
+        return { ...decision, messages: allowed }
       }, { prepend: true })
       // A background agent can serve several tasks. Reuse a resolved snapshot
       // only during this particular task's tool loop; never retain chat rows.
@@ -456,7 +531,13 @@ export function createBackgroundAgentTask(options) {
       childCtx.on('system-prompt/assemble', async function (_assembly, context, next) {
         return hostTools.assemble(await next(), context, async (assembly, tools) => {
           if (tools) assembly.tools = tools
-          if (director && !usesSharedBackgroundContext(state.input)) return markTavernSectionsLiteral(assembly)
+          if (Array.isArray(assembly.contexts)) {
+            assembly.contexts = assembly.contexts.filter(isAllowedBackgroundContext)
+          }
+          if (director && !usesSharedBackgroundContext(state.input)) {
+            assembly.sections = (assembly.sections || []).filter(section => isAllowedBackgroundSection(section, null))
+            return markTavernSectionsLiteral(assembly)
+          }
           const input = state.input
           const names = new Set(state.taskToolNames)
           if (!director && input.webSearchEnabled === true && (!ownsPrefix(input) || input.task === 'plugin' && input.inheritWebSearch === true)) {
@@ -473,12 +554,12 @@ export function createBackgroundAgentTask(options) {
             }
             if (state.readCapability?.tool) names.add(state.readCapability.tool.name)
           }
-          assembly.sections = (assembly.sections || []).filter(section => section && (!section.name?.startsWith('tool:') || names.has(section.name.slice(5))))
+          assembly.sections = (assembly.sections || []).filter(section => isAllowedBackgroundSection(section, names))
           assembly.tools = (assembly.tools || []).filter(tool => names.has(tool?.name))
           if (!ownsPrefix(input)) prependSystemInstruction(assembly, options.systemAppend?.(input?.sessionId))
           return markTavernSectionsLiteral(assembly)
         })
-      })
+      }, { prepend: true })
       state.refreshConfiguredTools = function () {
         if (director || ownsPrefix(state.input) || state.stableToolDisposers) return
         // Reuse the built-in registrations. Assembly only exposes tools the task can use.
@@ -503,9 +584,18 @@ export function createBackgroundAgentTask(options) {
         }).filter(function (dispose) { return typeof dispose === 'function' })
       }
       state.refreshConfiguredTools()
-      // agent/request only carries model config; tools exist at the LLM boundary.
-      if (director) childCtx.on('llm/stream', function (request, next) {
-        if (request.sessionId === state.session?.id) assertDirectorToolSurface(state.input, request.tools, state.directorTools)
+      // Enforce message allowlist at the LLM boundary as well so resumed resident background
+      // sessions drop any legacy host-injected reminders (e.g., PTC notices or working-directory contexts).
+      childCtx.on('llm/stream', function (request, next) {
+        if (request?.sessionId === state.session?.id) {
+          if (director) assertDirectorToolSurface(state.input, request.tools, state.directorTools)
+          if (request.purpose === undefined && Array.isArray(request.messages) && !requestHandledBy(request, BACKGROUND_CONTEXT_POLICY)) {
+            const allowed = filterBackgroundMessages(request.messages, state.input)
+            if (allowed !== request.messages) {
+              return childCtx.llm.stream(markRequestHandled({ ...request, messages: allowed }, BACKGROUND_CONTEXT_POLICY))
+            }
+          }
+        }
         return next()
       }, { global: true })
       childCtx.on('agent/request', async function (_payload, next) {
@@ -569,6 +659,7 @@ export function createBackgroundAgentTask(options) {
             if (pending.length) {
               return JSON.stringify({ ok: false, retryable: false, pendingRequiredTools: pending, message: '主结算已经提交完成，请不要重复调用；请继续完成剩余必交插件工具：' + pending.join('、') })
             }
+            execution?.concludeTurn?.()
             return JSON.stringify({ ok: false, retryable: false, message: '当前任务已经提交完成，请结束本轮。' })
           }
           if (current.countsTowardLimit !== false) {
@@ -692,11 +783,9 @@ export function createBackgroundAgentTask(options) {
         if (session.surface.nodes.some(seq => seq > boundary)) {
           // A later summary can replace older messages as well as contain future
           // secrets. Restore the surface as it was at the accepted node.
-          const past = session.constructor.fromRestore(session.id, structuredClone(events.filter(event => event.seq <= boundary)),
-            structuredClone(session.header), session.inheritedEventCount, 'detached')
-          const nodes = [...past.surface.nodes]
+          const nodes = surfaceNodesAt(events, boundary)
           if (sharedSurfacePrefix(events, session.surface.nodes, nodes) === nodes.length) rewindBackgroundSurface(session, boundary, agent)
-          else restoreSurface(session, nodes)
+          else withSurfaceEditTurn(session, agent, () => restoreSurface(session, nodes))
         }
       } else rewindBackgroundSurface(agent.session, input.actor ? -1 : input.rewindTo, agent, input.rewindFormatVersion || 3)
     }

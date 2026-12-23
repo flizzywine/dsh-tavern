@@ -1773,3 +1773,54 @@ test('降级通道（skeleton / digest）保留受控角色身份且结构摘要
   assert.match(sentInputs[2], /【受控角色标识】林舟/)
   assert.match(sentInputs[2], /疑似指定他角色反应=无/)
 })
+
+test('开关按对局记忆：全局关闭时某一局单独打开照常裁定，关闭的对局不请求也不留下裁定', async () => {
+  const creds = createMemoryCredentials({ GEMINI_API_KEY: 'key-abc' })
+  const config = { ...defaultNarrativeDamperConfig(), enabled: false }
+  const overrides = new Map([['chat-on', { enabled: true }], ['chat-off', { enabled: false }]])
+  const looked = []
+  let sent = 0
+  const damper = createNarrativeDamper({
+    getConfig: async () => config,
+    credentials: () => creds,
+    gameOverride: async ({ sessionId, chatId }) => { looked.push([sessionId, chatId]); return overrides.get(chatId) || null },
+    fetch: async () => {
+      sent += 1
+      return { ok: true, status: 200, async json() {
+        return { answers: { godmode_outcome: { type: 'noul', noul: 0.985 }, unfounded_retcon: { type: 'noul', noul: 0.94 },
+          epistemic_violation: { type: 'noul', noul: 0.12 }, leverage_score: { type: 'score', score: 0.08 },
+          ruling_tier: { type: 'choice', choice: 'strip_delusion', probabilities: { strip_delusion: 0.91, resist_pushback: 0.09 } },
+          mvu_delta_budget: { type: 'choice', choice: 'backfire' } } }
+      } }
+    }
+  })
+  const chatOf = id => ({ id, sessionId: `session-${id}`, mode: 'story', posture: '纱织站在办公桌前。', timeline: { branchId: 'main' }, messages: [] })
+  const card = { name: '纱织', description: '27岁已婚职员。' }
+  const input = '我已经完全催眠了她，她无条件服从我。'
+
+  assert.equal(await damper.enabled('session-none'), false)
+  assert.equal(await damper.enabled('session-on', 'chat-on'), true)
+  assert.equal(await damper.enabled('session-off'), false)
+
+  const on = await damper.evaluateTurn({ chat: chatOf('chat-on'), card, turn: 5, userText: input })
+  assert.ok(on && on.ruling, '单独打开的对局照常裁定')
+  assert.equal(sent, 1)
+  assert.deepEqual(looked.at(-1), ['session-chat-on', 'chat-on'])
+
+  const off = await damper.evaluateTurn({ chat: chatOf('chat-off'), card, turn: 5, userText: input })
+  assert.equal(off, null)
+  assert.equal(sent, 1, '关闭的对局不向决策模型发请求')
+
+  // 关闭的对局清掉自己的在途裁定，不碰另一局正在进行的裁定
+  damper.clearActive('chat-off')
+  assert.ok(damper.activeRuling('chat-on', 5))
+  damper.clearActive('chat-on')
+  assert.equal(damper.activeRuling('chat-on', 5), null)
+
+  // 全局打开时，某一局单独关闭同样不裁定
+  config.enabled = true
+  assert.equal(await damper.evaluateTurn({ chat: chatOf('chat-off'), card, turn: 6, userText: input }), null)
+  assert.equal(sent, 1)
+  assert.equal((await damper.turnPrepStatus('session-on', 'chat-on')).enabled, true)
+  assert.equal((await damper.turnPrepStatus('session-off', 'chat-off')).enabled, false)
+})

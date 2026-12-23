@@ -1,5 +1,6 @@
 import { activateWorldBook, estimateWorldBookTokens, promptOrder } from './worldbook-activation.js'
 import { isStaticWorldbookSkillEntry } from './worldbook-entry-classification.js'
+import { isWorldbookPromptSkillEntry } from './worldbook-skill-entries.js'
 import { worldbookEntryTitle } from './worldbook-entry-title.js'
 import { promptSection } from './prompt-section.js'
 import { toolResultsOf } from './tool-result-message.js'
@@ -121,7 +122,7 @@ export function recentWorldbookLookups(session, messages, options = {}) {
  * reads or restricting the searchable file set. Body token budgets do not apply
  * to titles. Runtime preprocessing has already established visibility. */
 export function worldbookTitleHints(input) {
-  const entries = (input.worldBook?.view?.entries || []).filter(isStaticWorldbookSkillEntry)
+  const entries = (input.worldBook?.view?.entries || []).filter(entry => !isWorldbookPromptSkillEntry(entry) && isStaticWorldbookSkillEntry(entry))
   const recentRefs = new Set(input.recentlyReadRefs)
   const matched = activateWorldBook({ ...input, entries, isCoolingDown: entry => recentRefs.has(entry.ref), ignoreBudget: true })
   return formatWorldbookTitleHints(promptOrder(matched.entries))

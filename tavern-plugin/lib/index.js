@@ -43,8 +43,8 @@ import { registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
 import { createForegroundWorldbookLimit } from './domain/foreground-worldbook-limit.js'
 import { registerAndroidNativeEventBridge } from './android-native-events.js'
 import { isSurfaceEditTurn } from './domain/session-events.js'
-import { createNarrativeDamper } from './domain/narrative-damper.js'
-import { createDamperSettings } from './domain/damper-settings.js'
+import { createNarrativeDamper, normalizeDamperGameOverride } from './domain/narrative-damper.js'
+import { createDamperSettings, DAMPER_GAME_DATA_OWNER } from './domain/damper-settings.js'
 import { createPlayerActions } from './domain/player-actions.js'
 import { registerGameplayTools } from './tools/gameplay.js'
 import { cardGoverns, cardOffer, cardVariableRules, cardWriteGate, modTools } from './mod-tools.js'
@@ -501,7 +501,10 @@ export async function apply(ctx, config) {
   })
   const readNativeEvents = id => readHostSessionEvents(sessionHost, id)
   let compaction = null
-  const sessionSignals = createSessionSignalTransport()
+  let conversationDeletion
+  const sessionSignals = createSessionSignalTransport({
+    isDeleted: sessionId => conversationDeletion?.isSessionDeleted(sessionId) === true
+  })
   let serverScripts = null, tavernHttpHandle = null
   // Sessions whose page last reported being visible, in front, on a desktop.
   const pagesInFront = new Map()
@@ -706,6 +709,7 @@ export async function apply(ctx, config) {
     groupOfMode,
     sessionStore,
     agentRegistry,
+    worldbookSkillsFor: (sessionId, state) => playWorldbooks?.skillsFor?.(sessionId, state) || [],
   })
   const { skillImportFiles, tavernSkills, skillRoleFor, skillEnabledFor, playSkillsFor, addPluginSkillRoot } = skillHostRuntime
 
@@ -791,6 +795,8 @@ export async function apply(ctx, config) {
   const { modelSlots, registerCore, scoringCatalog, slotDeclarations, resolveSlot, checkSlotSelection } = createModelSlotRuntime({
     readTavernSettings, backgroundConfigForSession, llm, modelSelection: (...args) => modelSelection(...args),
     pluginInGame: (owner, sessionId) => pluginApi.pluginInGame(owner, sessionId),
+    // 阻尼器开关按对局记忆（服务在下方稍后建好，这里用到时才取）。
+    damperEnabledFor: async sessionId => narrativeDamper.enabled(sessionId),
     warn: error => console.warn('dsh-tavern: 模型槽读取失败', error?.message)
   })
   ctx.effect(registerCore)
@@ -1062,13 +1068,17 @@ export async function apply(ctx, config) {
       removeChat: async function (chatId) { await chatPersistence.remove(chatId) }
     }
   })
-  const conversationDeletion = createConversationDeletionWorkflow({
+  conversationDeletion = createConversationDeletionWorkflow({
     store: profileData, deletedChatIds, removeCore: conversationRegistry.remove, gameFootprint,
     chats: { read: readChat, readSlice: chatPersistence.readSlice, readIndex, inspect: storyTimeline.inspect },
     sessions: {
       agents: agentRegistry, cancelSettlement,
       open: sessionId => ctx.get('sessionPersistence').open(sessionId, 'read'),
-      notifyRemoved: sessionId => pluginApi.gameRemoved(sessionId),
+      notifyRemoved(sessionId) {
+        sessionSignals.forgetSession(sessionId)
+        pagesInFront.delete(sessionId)
+        pluginApi.gameRemoved(sessionId)
+      },
       async release(sessionId) {
         await apiDiagnostics.forget(sessionId)
         await backgroundAgentRunner.releaseFor(sessionId)
@@ -1721,15 +1731,16 @@ export async function apply(ctx, config) {
   ctx.effect(() => () => foregroundCapabilities.dispose(), 'dsh-tavern: foreground capabilities')
   const playCardSnapshots = createPlayCardSnapshots({ worldBooks, planner: contextPlanner, readCard: readChatCard, readLatestCard, writeChat, updateChat, readRegexScripts: replyRegexScripts })
   const ensurePlayCardSnapshot = playCardSnapshots.ensure
-  async function mvuForegroundPolicyFor(chat, sessionId = chat?.sessionId) {
+  async function mvuForegroundRulesFor(chat, sessionId = chat?.sessionId, strict = false) {
     if (!chat || !['story', 'script'].includes(chat.mode || 'story')) return null
     const id = str(sessionId || chat.sessionId)
+    const read = (promise, fallback) => strict ? promise : promise.catch(() => fallback)
     const [controllers, extensions] = await Promise.all([
       id && typeof pluginApi?.mvuControllersFor === 'function'
-        ? pluginApi.mvuControllersFor(id).catch(() => [])
+        ? read(pluginApi.mvuControllersFor(id), [])
         : Promise.resolve([]),
       chat.cardPath || chat.cardId || chat.cardDefinitionSnapshot
-        ? readCardExtensionSources(chat.cardPath || chat.cardId, chat).catch(() => null)
+        ? read(readCardExtensionSources(chat.cardPath || chat.cardId, chat), null)
         : Promise.resolve(null)
     ])
     const mvuVisibility = extensions?.mvuVisibility ?? sessionProjection.visibility(chat) ?? chat.mvuVisibility ?? chat.mvu?.visibility ?? null
@@ -1740,11 +1751,11 @@ export async function apply(ctx, config) {
     const classification = controllers.length
       ? mergeDerivedAutoClassification(baseClassification, controllers)
       : baseClassification
-    return buildMvuForegroundPolicy({
-      controllers,
-      mvuVisibility,
-      classification
-    })
+    const policy = buildMvuForegroundPolicy({ controllers, mvuVisibility, classification })
+    return { policy, visibility: mvuVisibility }
+  }
+  async function mvuForegroundPolicyFor(chat, sessionId) {
+    return (await mvuForegroundRulesFor(chat, sessionId))?.policy ?? null
   }
   async function ensureNativeSystemPrefix(session, chat) {
     // Rebuilding the snapshot persists the complete Chat; a bounded history cannot.
@@ -1935,7 +1946,12 @@ export async function apply(ctx, config) {
     systemAppend: sessionId => resolveSystemAppend(sessionId),
     resolveModelSelection: async input => {
       if (input.ownModel || taskPolicy(input).ownModel) return input.selection
-      return backgroundModelSelection(await backgroundConfigForSession(input.sessionId)) || input.selection
+      const chat = await backgroundConfigForSession(input.sessionId)
+      // A retry can compact only the clerk, with no foreground Agent loaded.
+      if (input.task === 'compaction' && !chat?.backgroundModelSelection) {
+        return withForegroundTaskAgent(input.sessionId, () => backgroundModelSelection(chat))
+      }
+      return backgroundModelSelection(chat) || input.selection
     },
     resolveWebSearch: async input => taskPolicy(input).webSearch !== false && (await backgroundConfigForSession(input.sessionId))?.webSearchEnabled === true,
     resolveWorldbookSkills: async () => true,
@@ -2111,7 +2127,12 @@ export async function apply(ctx, config) {
   })
   ctx.effect(() => () => assetGeneration.dispose(), 'dsh-tavern: dispose asset generation')
   // Public extension service for third-party DSH plugins (docs/plugin-api.md).
-  const pluginMedia = createPluginMedia({ store: profileData, dataRoot })
+  let nativeEvents
+  const pluginMedia = createPluginMedia({
+    store: profileData, dataRoot,
+    onMediaChange: change => nativeEvents?.mediaChanged?.(change),
+    onChatRemoved: id => nativeEvents?.chatRemoved?.(id),
+  })
   const pluginData = createPluginData({ store: profileData })
   const pluginTurns = createPluginTurnReader({
     sessionState: sessionStateForSession,
@@ -2194,11 +2215,13 @@ export async function apply(ctx, config) {
   function notifyPluginTimeline(sessionId, kind, { turn, settled = false } = {}) {
     const id = str(sessionId)
     if (!id) return
-    pluginApi.timelineChanged(id, { kind, turn })
+    const notification = pluginApi.timelineChanged(id, { kind, turn })
     storyEvents.emit('story-rewound', { sessionId: id, kind, turn })
-    if (!settled) return
-    void pluginApi.turnSettled(id).catch(error => console.warn('dsh-tavern: 插件轮次通知失败:', str(error?.message || error)))
-    void announceCast(id).catch(error => console.warn('dsh-tavern: 台词通知失败', str(error?.message || error)))
+    if (settled) {
+      void pluginApi.turnSettled(id).catch(error => console.warn('dsh-tavern: 插件轮次通知失败:', str(error?.message || error)))
+      void announceCast(id).catch(error => console.warn('dsh-tavern: 台词通知失败', str(error?.message || error)))
+    }
+    return notification
   }
   const { readPluginMediaFile, readPluginGalleryImage, removePluginMediaVersion, removePluginPicture, pluginMediaTurns, pluginMediaForTurn, pluginGalleryItems, removePluginGalleryItems, capturePluginMediaRebind } =
     createPluginMediaViews({ pluginMedia, pluginTurns, sessionSignals, attachments: () => ctx.get('attachments'), mediaRemoved: pluginApi.mediaRemoved,
@@ -2214,7 +2237,7 @@ export async function apply(ctx, config) {
     lockEvent: event => backgroundAgentRunner.noteLock(event)
   })
   compaction = installTavernCompaction(ctx, {
-    agentRegistry, agentDefaultModel, sessionStore, foregroundSessionHost, wholeReads,
+    agentRegistry, modelSelection, foregroundSessionHost, wholeReads,
     readTavernSettings, runtimePrompt, chatForSession, chatHeaderForSession, sessionStateForSession,
     taskStateReader, chatPersistence, updateChat, updateChatHeader, sessionSignals, storyEvents,
     backgroundTasks, backgroundAgentRunner, getPluginApi: () => pluginApi, queueSettlement,
@@ -2389,9 +2412,14 @@ export async function apply(ctx, config) {
   const narrativeDamper = createNarrativeDamper({
     getConfig: (slot = 'damperDecision', sessionId) => resolveSlot('dsh.core',slot,sessionId),
     getConnection: async provider => (await readTavernSettings()).decisionConnections[provider],
-    credentials: () => ctx.get('credentials')
+    credentials: () => ctx.get('credentials'),
+    gameOverride: async ({ sessionId, chatId }) => {
+      const id = chatId || (await readSessionMap())[String(sessionId ?? '')]
+      return id ? damperGameOverride(id) : null
+    }
   })
-  damperSettingsService = createDamperSettings({ readTavernSettings, updateTavernSettings, damper: narrativeDamper })
+  const damperGameOverride = async chatId => pluginData.readGame({ chatId, owner: DAMPER_GAME_DATA_OWNER }).then(record => normalizeDamperGameOverride(record?.config), () => ({}))
+  damperSettingsService = createDamperSettings({ readTavernSettings, updateTavernSettings, damper: narrativeDamper, pluginData })
   const storyGraphRuntime = createStoryGraphRuntime({
     cardStoryGraphs,
     callGateModel: ({ sessionId, system, user, signal }) => callModel({
@@ -2517,6 +2545,7 @@ export async function apply(ctx, config) {
     modEnabled: (modId, cardPath) => cardPath ? ctx.get('tavernManagedModules')?.enabled({modId,cardPath}) ?? false : false,
     cardOffer: async chat => { const card = await readChatCard(chat); return tool => cardOffer(tool, card) },
     mvuForegroundPolicyFor,
+    mvuPanelRulesFor: (chat, sessionId) => mvuForegroundRulesFor(chat, sessionId, true),
     modTools,
     store: {
       chatForSession,
@@ -2704,7 +2733,10 @@ export async function apply(ctx, config) {
     }),
     prepareRegenerationReply: async ({ text, hostRegex, regexChat, pluginRegexScripts, projectionWarning }) =>
       projectPluginBody(text, { hostRegex, regexChat, pluginRegexScripts, projectionWarning, regexScripts: hostRegex ? await replyRegexScripts(regexChat) : undefined }),
-    notifyRegeneration: (sessionId, { turn }) => { clearLiveDamperState(sessionId); notifyPluginTimeline(sessionId, 'regenerate', { turn }) },
+    notifyRegeneration: (sessionId, { turn }) => {
+      clearLiveDamperState(sessionId)
+      return notifyPluginTimeline(sessionId, 'regenerate', { turn })
+    },
     present: presentStory,
     trace: requestPerformance,
     sessionPatch,
@@ -2845,9 +2877,8 @@ export async function apply(ctx, config) {
       return false
     }
   })
-  ctx.effect(() => foregroundSessionReaper.install())
+  ctx.effect(() => foregroundSessionReaper.install(ctx))
   ctx.on('session/event', session => { if (session?.id) foregroundSessionReaper.touch(session.id) })
-  ctx.on('agent/disposed', agent => { if (agent?.id) foregroundSessionReaper.forget(agent.id) })
 
   const foregroundSessionRotation = createForegroundSessionRotation({
     holdHostSessionTurns,
@@ -3061,6 +3092,8 @@ export async function apply(ctx, config) {
       resolveCardId: cardStorage.resolve,
     }),
     createTemplateHandlers({
+      mvuControllersFor: id => pluginApi.mvuControllersFor(id),
+      sessionVisibility: chat => sessionProjection.visibility(chat),
       agentRegistry, autoChoices, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx,
       fullTemplateRuntime, helperGenerationPreset, resolveHelperModel, helperGenerationTasks, helperHistoryAccess, messageVisibility, notifyPluginTimeline, openingPreparation,
       pagesInFront, pageInFront, projectOpeningWindow, readCardExtensions, readChatCard, readOpeningWindow, readPromptTemplateGlobalVariables, readSessionMap,
@@ -3284,6 +3317,7 @@ export async function apply(ctx, config) {
     onTick: cardUpdates.notice,
     load: async function (sessionId) { return await candidateTasks.sync(sessionId, { kind: 'candidate' }) },
     publishSignal: function (sessionId, signal) { sessionSignals.publish(sessionId, signal) },
+    onUnwatch: sessionId => sessionSignals.releaseSnapshot(sessionId, 'tavern-state'),
     fallbackIntervalMs: 5000,
     onError(error) { console.warn('dsh-tavern: 协调文件读取失败，将继续重试:', str(error && error.message || error)) }
   })
@@ -3647,7 +3681,7 @@ export async function apply(ctx, config) {
     userMessageForTurn,
     chatBackedPlay: true,
   })
-  registerAndroidNativeEventBridge({
+  nativeEvents = registerAndroidNativeEventBridge({
     ctx,
     backgroundAgentRunner,
     isSurfaceEditTurn,
@@ -3707,6 +3741,7 @@ export async function apply(ctx, config) {
       skillRoleFor,
       tavernSkills,
       tools,
+      worldbookSkillsFor: sessionId => playWorldbooks?.skillsFor?.(sessionId) || [],
     })
 
     registerAttachmentTools({

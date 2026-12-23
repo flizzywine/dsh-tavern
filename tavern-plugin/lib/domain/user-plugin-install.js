@@ -343,8 +343,9 @@ async function runtimeImports(archive, entries, { strict = true } = {}) {
     try { ({ body } = parse(bytes.toString('utf8'), { ecmaVersion: 'latest', sourceType: 'module' })) }
     catch (error) {
       // Third-party plugins can use CommonJS or syntax outside the bundled JS parser.
-      if (!strict && error instanceof SyntaxError) return
-      throw error
+      if (!(error instanceof SyntaxError)) throw error
+      if (!strict) return
+      fail('插件发布包模块语法无效：' + file + '（' + error.message + '）')
     }
     const parent = pathToFileURL(root + '/' + file, { windows: false })
     for (const statement of body) {
@@ -549,7 +550,8 @@ export function createUserPluginInstaller({ dataRoot, fetchImpl = fetch, now = (
           archive ??= readPluginFiles(downloaded.files)
           await runtimeImports(archive, [hostEntryOf(archive.pkg)], { strict: false })
         } catch (error) {
-          invalidGithubPackage(downloaded.label, error)
+          if (error.code === 'TAVERN_PLUGIN_INSTALL') invalidGithubPackage(downloaded.label, error)
+          throw error
         }
         return await place(archive, {
           kind: 'github', repo: source.owner + '/' + source.repo, ref: source.ref,

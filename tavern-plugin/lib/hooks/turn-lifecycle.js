@@ -13,6 +13,7 @@ import { synchronizeTemplateHistory } from '../domain/template-history.js'
 import { turnRepliedByModel } from '../domain/story-alignment.js'
 import { isReservingStoryTurns, isSurfaceEditTurn, sessionEvents } from '../domain/session-events.js'
 import { agentForSession } from '../domain/agent-lookup.js'
+import { abortedTurnReturnedInboxIds } from '../domain/aborted-inbox-cleanup.js'
 import { VIRTUAL_WORLDBOOK_SECTION, withVirtualWorldbook } from '../domain/worldbook-virtual-surface.js'
 import { appendStorySubmissionReminder, STORY_SUBMIT_TOOL_NAME } from '../domain/story-tool-submission.js'
 import { extractStreamedToolReplyContent, parsePartialToolReplyJson } from '../domain/tool-reply-stream-parser.js'
@@ -307,6 +308,18 @@ export function registerTurnLifecycleHooks({
     if (!event || event.type !== 'turn/end') return
     if (backgroundAgentRunner.owns(session.id)) return
     const reason = event.data && event.data.reason ? event.data.reason.kind : ''
+    if (!edit && reason === 'aborted' && event.data?.reason?.reason?.kind === 'user') {
+      const returnedIds = abortedTurnReturnedInboxIds(sessionEvents(session), event.data?.turn)
+      if (returnedIds.length > 0) {
+        queueMicrotask(() => {
+          const agent = agentForSession(ctx, session.id)
+          if (!agent?.inbox || typeof agent.inbox.remove !== 'function') return
+          for (const id of returnedIds) {
+            try { agent.inbox.remove(id) } catch (_error) { /* session or inbox closed */ }
+          }
+        })
+      }
+    }
     const committed = foregroundHandoff.end({ sessionId: session.id, turn: event.data && event.data.turn, reason, error: event.data?.reason?.error, edit })
     // Edits submitted while this turn ran are replayed now that the round cannot
     // move any more; a target that changed in between drops its text instead.

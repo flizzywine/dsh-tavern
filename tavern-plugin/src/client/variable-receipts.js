@@ -1,6 +1,6 @@
 // null requests a read-only snapshot; an obsolete receipt cannot roll state back.
 // Untouched history remains shared. This function also runs inside script iframes.
-function applyTavernVariableReceipt(previous, delta) {
+function applyTavernVariableReceipt(previous, delta, updateMessages) {
     if (previous && delta && delta.version === 2) {
         if (delta.chatId !== previous.chatId || delta.lifecycleRevision < Number(previous.lifecycleRevision || 0)) return previous;
         if (delta.lifecycleRevision !== Number(previous.lifecycleRevision || 0)) return null;
@@ -77,7 +77,8 @@ function applyTavernVariableReceipt(previous, delta) {
         const message = Object.assign({}, previousRow, copy(delta.message));
         // Retain the parent runtime's compatibility aliases without copying history.
         if (Object.prototype.hasOwnProperty.call(message, 'mes')) message.mes = message.message;
-        context.messages = applyTavernVariableReceipt.indexApi.update(previous.messages, [[delta.messageId, message]]);
+        context.messages = updateMessages ? updateMessages(previous.messages, delta.messageId, message)
+            : applyTavernVariableReceipt.indexApi.update(previous.messages, [[delta.messageId, message]]);
     } else if (delta.chatVariables) context.chatVariables = copy(delta.chatVariables);
     else if (delta.scriptVariables) context.scriptVariables = copy(delta.scriptVariables);
     else return null;

@@ -38,6 +38,7 @@
 				const [dragging, setDragging] = React.useState(false);
 				const [regexDrafts, setRegexDrafts] = React.useState({});
 				const [busy, setBusy] = React.useState(false);
+				const [newEntry, setNewEntry] = React.useState(null);
 				const importInput = React.useRef(null);
 				const presetGroups = React.useMemo(function () { return groupPresetEntriesByPhase(preset); }, [preset]);
 				// Rows mount their editor only while expanded; closed <details> would still build every form.
@@ -99,6 +100,36 @@
 				}
 				function dropZone(phase, beforeEntryKey = "") {
 					return h("div", { className: "dsh-tavern-preset-drop", "data-drop-phase": phase, "data-drop-before": beforeEntryKey, ...presetDropHandlers(phase, beforeEntryKey) });
+				}
+				function openNewEntry() {
+					const targetPath = preset && preset.path || catalog.activePresetPath || "";
+					setNewEntry({ targetPath: targetPath, name: "", role: "system", content: "", error: "", busy: false });
+				}
+				function closeNewEntry() {
+					setNewEntry(function (current) { return current && current.busy ? current : null; });
+				}
+				function patchNewEntry(patch) {
+					setNewEntry(function (current) { return current ? Object.assign({}, current, patch) : current; });
+				}
+				async function createNewEntry() {
+					if (!newEntry || newEntry.busy) return;
+					const targetPath = String(newEntry.targetPath || "");
+					const name = String(newEntry.name || "").trim();
+					const content = String(newEntry.content || "");
+					if (!targetPath) { patchNewEntry({ error: (globalThis.__dshTavernT?.("presetLibrary.0b1b8f6a") ?? "请选择目标预设") }); return; }
+					if (!name) { patchNewEntry({ error: (globalThis.__dshTavernT?.("presetLibrary.73d4d3d8") ?? "请填写条目标题") }); return; }
+					if (!content.trim()) { patchNewEntry({ error: (globalThis.__dshTavernT?.("presetLibrary.c0c1e2b7") ?? "请填写条目内容") }); return; }
+					patchNewEntry({ busy: true, error: "" });
+					try {
+						const target = catalog.presets.find(function (item) { return item.path === targetPath; });
+						await rpc("createPresetEntry", { path: targetPath, name: name, role: newEntry.role, content: content, revision: target && target.revision }, props.scope.sessionId);
+						setNewEntry(null);
+						await refresh();
+						await loadPreset(targetPath);
+						notifyTavernDataChanged(["presets", "sessions"], "presets");
+					} catch (err) {
+						patchNewEntry({ busy: false, error: String(err && err.message || err) });
+					}
 				}
 				async function savePresetEntry(entry) {
 					if (!preset) return; setBusy(true); setError("");
@@ -201,13 +232,31 @@
 					h("div", { className: "dsh-tavern-status-head" }, h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { setDetailPath(""); setPreset(null); } }, (globalThis.__dshTavernT?.("presetLibrary.d434b982") ?? "← 返回酒馆预设库")), h("div", { className: "dsh-tavern-status-title" }, preset.title)),
 					h("div", { className: "dsh-tavern-preset-detail" }, error ? h("div", { className: "dsh-tavern-dock-error" }, error) : null,
 						h("div", { className: "dsh-tavern-preset-summary" }, h("b", null, (globalThis.__dshTavernT?.("presetLibrary.1269285e") ?? "编辑前／中／后三段预设")), h("p", null, (globalThis.__dshTavernT?.("presetLibrary.5f0cdcae") ?? "前、中、后表示这些内容放在提示词的什么位置。点击条目就能修改；拖动左侧手柄可调整顺序或跨段移动，松开后自动保存。")), h("p", null, (globalThis.__dshTavernT?.("presetLibrary.ec614608") ?? "保存后可在“本局设置”中选择预设，让已保存的提示词和正则从下一轮生效；这会使提示词缓存失效。")), h("p", null, (globalThis.__dshTavernT?.("presetLibrary.2541441e") ?? "预设会影响游玩时的正文生成。DSH 和酒馆的工作方式不同，同一份预设不一定有同样的效果。")), h("p", null, (globalThis.__dshTavernT?.("presetLibrary.427bb0e0") ?? "在卡片模式里引用预设，只是让 Agent 帮你查看或修改它；负责后台工作的 Agent 默认不使用这些预设，如需附加可在“本局设置 → 功能”开启“后台任务附加预设”。"))),
-						h("div", { className: "dsh-tavern-preset-detail-actions" }, h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { exportFile(preset); } }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出")), h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { rename(preset); } }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")), h("button", { className: "dsh-tavern-btn danger", disabled: busy, onClick: function () { remove(preset); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))),
+						h("div", { className: "dsh-tavern-preset-detail-actions" }, h("button", { className: "dsh-tavern-btn primary", disabled: busy, onClick: openNewEntry }, (globalThis.__dshTavernT?.("presetLibrary.65f2e5d1") ?? "新建条目")), h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { exportFile(preset); } }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出")), h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { rename(preset); } }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")), h("button", { className: "dsh-tavern-btn danger", disabled: busy, onClick: function () { remove(preset); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))),
 						h("div", { className: "dsh-tavern-preset-section-title" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.7d4d551b", { p0: (preset.entries || []).length }) : ("提示词三段 · " + (preset.entries || []).length + " 个源条目"))),
 						phaseSection("front", (globalThis.__dshTavernT?.("presetLibrary.c3bfc086") ?? "前段"), (globalThis.__dshTavernT?.("presetLibrary.086a9e5b") ?? "放在系统提示词的开头，在 DSH 自带说明和聊天历史之前。适合写模型身份、世界背景和通用规则。"), entryGroups.front),
 						phaseSection("middle", (globalThis.__dshTavernT?.("presetLibrary.10b8b0e6") ?? "中段"), (globalThis.__dshTavernT?.("presetLibrary.4058f878") ?? "放进每轮的任务说明里，和这一轮的写作要求一起发给模型。适合写需要每轮提醒的叙事和文风要求。"), entryGroups.middle),
 						phaseSection("back", (globalThis.__dshTavernT?.("presetLibrary.d128308d") ?? "后段"), (globalThis.__dshTavernT?.("presetLibrary.f8097808") ?? "放在发给模型的内容最末尾，在本轮输入和任务说明之后。适合最后再强调输出格式、篇幅等要求。"), entryGroups.back),
 						entryGroups.unassigned.length ? h("details", { className: "dsh-tavern-preset-unassigned" }, h("summary", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.626d944d", { p0: entryGroups.unassigned.length }) : ("未进入三段 · " + entryGroups.unassigned.length + " 项"))), h("p", null, (globalThis.__dshTavernT?.("presetLibrary.77e1a52e") ?? "这些条目是人物卡、聊天历史等内容的占位，或没有排进预设的发送顺序，不会作为预设文字发给模型。")), entryGroups.unassigned.map(entryRow)) : null,
-						h("div", { className: "dsh-tavern-preset-section-title" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.4a8c040e", { p0: (preset.extractableRegexScripts || []).length }) : ("正则脚本 · " + (preset.extractableRegexScripts || []).length))), (preset.extractableRegexScripts || []).map(regexRow)));
+						h("div", { className: "dsh-tavern-preset-section-title" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.4a8c040e", { p0: (preset.extractableRegexScripts || []).length }) : ("正则脚本 · " + (preset.extractableRegexScripts || []).length))), (preset.extractableRegexScripts || []).map(regexRow)),
+						newEntry ? h(LargeModal, { open: true, title: (globalThis.__dshTavernT?.("presetLibrary.7f5f1a8c") ?? "在预设中新建条目（默认中段）"), className: "dsh-tavern-new-entry-modal", onClose: closeNewEntry },
+							h("form", { className: "dsh-tavern-new-entry-form", onSubmit: function (event) { event.preventDefault(); void createNewEntry(); } },
+								h("label", { className: "dsh-tavern-prompt-editor-field full" }, (globalThis.__dshTavernT?.("presetLibrary.8a4b1a41") ?? "目标预设"),
+									h("select", { value: newEntry.targetPath, disabled: newEntry.busy, onChange: function (event) { patchNewEntry({ targetPath: event.target.value }); } },
+										catalog.presets.filter(function (item) { return item.valid === true && item.recognized === true; }).map(function (item) { return h("option", { key: item.path, value: item.path }, item.title); }))),
+								h("label", { className: "dsh-tavern-prompt-editor-field full" }, (globalThis.__dshTavernT?.("presetLibrary.4d1b0a2f") ?? "条目标题"),
+									h("input", { type: "text", value: newEntry.name, maxLength: 200, placeholder: (globalThis.__dshTavernT?.("presetLibrary.8c3c6f20") ?? "例如：世界书召回规则"), disabled: newEntry.busy, autoFocus: true, onChange: function (event) { patchNewEntry({ name: event.target.value }); } })),
+								h("label", { className: "dsh-tavern-prompt-editor-field full" }, (globalThis.__dshTavernT?.("presetLibrary.7e1e5f42") ?? "角色"),
+									h("select", { value: newEntry.role, disabled: newEntry.busy, onChange: function (event) { patchNewEntry({ role: event.target.value }); } },
+										h("option", { value: "system" }, (globalThis.__dshTavernT?.("presetLibrary.1e2d2b4a") ?? "system（系统指令）")),
+										h("option", { value: "user" }, (globalThis.__dshTavernT?.("presetLibrary.9b0d0e31") ?? "user（用户）")),
+										h("option", { value: "assistant" }, (globalThis.__dshTavernT?.("presetLibrary.6f0c4d1e") ?? "assistant（助手）")))),
+								h("label", { className: "dsh-tavern-prompt-editor-field full" }, (globalThis.__dshTavernT?.("presetLibrary.5d2f0a77") ?? "条目内容（作为深度注入放入中段）"),
+									h("textarea", { value: newEntry.content, disabled: newEntry.busy, placeholder: (globalThis.__dshTavernT?.("presetLibrary.0f5e7c19") ?? "写入要在中段注入的提示词……"), onChange: function (event) { patchNewEntry({ content: event.target.value }); } })),
+								newEntry.error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, newEntry.error) : null,
+								h("div", { className: "dsh-tavern-preset-detail-actions" },
+									h("button", { type: "button", className: "dsh-tavern-btn", disabled: newEntry.busy, onClick: closeNewEntry }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+									h("button", { type: "submit", className: "dsh-tavern-btn primary", disabled: newEntry.busy }, newEntry.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("presetLibrary.65f2e5d1") ?? "新建条目"))))) : null);
 				}
 				// Same source as the dropdown options: the button edits exactly what is selected there.
 				const editablePreset = catalog.activePresetPath ? catalog.presets.find(function (item) { return item.path === catalog.activePresetPath && item.valid === true && item.recognized === true; }) || null : null;

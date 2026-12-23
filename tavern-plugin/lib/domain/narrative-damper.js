@@ -85,6 +85,22 @@ function parseCustomDamperUrl(rawUrl) {
   return { url }
 }
 
+// 开关按对局记忆（与命运之骰、剧情罗盘一致）：模型连接、密钥和裁定参数全档共享，
+// 只有这里列出的字段可以由某一局单独覆盖；没有记录过的对局跟随全局值。
+export const DAMPER_GAME_OVERRIDE_KEYS = Object.freeze(['enabled'])
+
+export function normalizeDamperGameOverride(value) {
+  const raw = object(value)
+  const out = {}
+  for (const key of DAMPER_GAME_OVERRIDE_KEYS) if (typeof raw[key] === 'boolean') out[key] = raw[key]
+  return out
+}
+
+export function applyDamperGameOverride(config, override) {
+  const values = normalizeDamperGameOverride(override)
+  return Object.keys(values).length ? { ...config, ...values } : config
+}
+
 export function normalizeNarrativeDamperConfig(value) {
   const defaults = defaultNarrativeDamperConfig()
   const raw = object(value)
@@ -1198,7 +1214,7 @@ export function createDecisionClient({credentials, fetch: send = globalThis.fetc
   }
 }
 
-export function createNarrativeDamper({ getConfig, getConnection, credentials, fetch: send = globalThis.fetch, log = () => {} }) {
+export function createNarrativeDamper({ getConfig, getConnection, credentials, gameOverride = null, fetch: send = globalThis.fetch, log = () => {} }) {
   const decisionCache = new Map()
   const activeTurnRulings = new Map()
   // 远端过滤的短时拦截记忆：同一提供方刚被拦过，下一轮风险内容直接降一层送审，避免重复浪费往返。
@@ -1208,6 +1224,14 @@ export function createNarrativeDamper({ getConfig, getConnection, credentials, f
   const isStickyActive = config => (Number(safetySticky.get(stickyKeyOf(config))) || 0) > Date.now()
   const markSticky = (config, tiers) => { if (tiers?.length) safetySticky.set(stickyKeyOf(config), Date.now() + 90_000) }
   const nextTierDown = tier => tier === 'full' ? 'skeleton' : 'digest'
+
+  // 这一局自己的开关盖在共享配置上：没记录过的对局拿到的就是全局配置。
+  async function configForGame(slot, sessionId, chatId) {
+    const config = normalizeNarrativeDamperConfig(await getConfig(slot, sessionId))
+    if (!gameOverride) return config
+    const override = await gameOverride({ sessionId, chatId }).catch(() => null)
+    return applyDamperGameOverride(config, override)
+  }
 
   function rememberCache(map, key, value, limit = 80) {
     if (map.has(key)) map.delete(key)
@@ -1279,8 +1303,8 @@ export function createNarrativeDamper({ getConfig, getConnection, credentials, f
   }
 
   return {
-    async enabled() {
-      return normalizeNarrativeDamperConfig(await getConfig()).enabled === true
+    async enabled(sessionId, chatId) {
+      return (await configForGame(undefined, sessionId, chatId)).enabled === true
     },
 
     credentialStatus, isReference, setKey,
@@ -1318,7 +1342,7 @@ export function createNarrativeDamper({ getConfig, getConnection, credentials, f
     async evaluateTurn({ chat, card, turn, userText, excludeAssistantIndex = -1, extraQuestions = [] }) {
       const activeKey = chat?.id ? `${chat.id}:${Number(turn) || 0}` : ''
       if (activeKey) activeTurnRulings.delete(activeKey)
-      const config = normalizeNarrativeDamperConfig(await getConfig(undefined, chat?.sessionId))
+      const config = await configForGame(undefined, chat?.sessionId, chat?.id)
       if (!config.enabled || !chat || !['story', 'script'].includes(chat.mode || 'story')) return null
       const trimmedInput = str(userText).trim()
       if (!trimmedInput) return null
@@ -1420,7 +1444,11 @@ export function createNarrativeDamper({ getConfig, getConnection, credentials, f
       return { ...entry, stateSnapshot, outcome }
     },
 
-    clearActive() { activeTurnRulings.clear() },
+    // 这一局没跑阻尼器时只丢它自己的在途裁定，别的对局正在进行的裁定不受影响。
+    clearActive(chatId) {
+      if (!chatId) { activeTurnRulings.clear(); return }
+      for (const key of activeTurnRulings.keys()) if (key.startsWith(`${str(chatId)}:`)) activeTurnRulings.delete(key)
+    },
 
     activeRuling(chatId, turn) {
       if (!chatId) return null
@@ -1473,8 +1501,8 @@ export function createNarrativeDamper({ getConfig, getConnection, credentials, f
       }
     },
 
-    async turnPrepStatus() {
-      const config = normalizeNarrativeDamperConfig(await getConfig())
+    async turnPrepStatus(sessionId, chatId) {
+      const config = await configForGame(undefined, sessionId, chatId)
       const protocol = judgeProtocolFor(config)
       return { enabled: config.enabled === true, mode: config.mode, judgeMode: judgeModeOf(config.judgeMode), protocol, capabilities: judgeCapabilitiesForProtocol(protocol) }
     },

@@ -140,7 +140,6 @@ function PhonePlayMoreItems(props) {
         visibleHeaderIds: props.visibleHeaderIds,
         excludeStatus: true
     });
-    const readout = props.renderSlot ? props.renderSlot("tavern.play.readout", {}) : null;
     return h(React.Fragment, null,
         !statusOnBar ? h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "status", onClick: function () { props.openStatus(); } }, phoneModIcon("status"), (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态")) : null,
         // 舞台、卡片舞台、BGM 与插件顶栏工具：仅在顶栏未显示时作为菜单行展示。
@@ -171,7 +170,13 @@ function PhonePlayMoreItems(props) {
                 "data-fork-phone-item": "header-settings",
                 onClick: function () { props.onOpenHeaderSettings(); }
             }, phoneModIcon("settings"), (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…"))) : null,
-        readout ? h(React.Fragment, null,
-            h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
-            h("div", { className: "fork-phone-readout", "data-keep-open": "" }, readout)) : null);
+        h(PhoneReadoutRow, { renderSlot: props.renderSlot }));
+}
+// The last row of ⋯ at phone width: the composer's model and context controls (the slot tavern.play.readout, filled by a UI plugin).
+function PhoneReadoutRow(props) {
+    const h = React.createElement;
+    const readout = props.renderSlot ? props.renderSlot("tavern.play.readout", {}) : null;
+    return readout ? h(React.Fragment, null,
+        h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
+        h("div", { className: "fork-phone-readout", "data-keep-open": "" }, readout)) : null;
 }

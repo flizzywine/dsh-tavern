@@ -22,16 +22,18 @@ test('skin performances run in an isolated frame and report missing pages to the
     window.showTestPerformance('report', {
       html: '<output>Loading</output><script>(async () => {'
         + 'const asset = await DshCardPage.asset({skin: "caption"});'
-        + 'const missing = await DshCardPage.asset({skin: "missing"}).then(() => false, () => true);'
+        + 'const assets = DshCardPage.capabilities.assets;'
+        + 'const same = await assets.get({skin: "caption"}) === asset && assets.list === DshCardPage.assets && (await assets.list())[0].skin === "caption";'
+        + 'const missing = await assets.get({skin: "missing"}).then(() => false, () => true);'
         + 'const readOnly = await DshCardPage.fillInput("blocked").then(() => false, () => true);'
-        + 'document.querySelector("output").value = [DshCardPage.data().perform.cue.label, await (await fetch(asset)).text(), missing, readOnly].join("/");'
+        + 'document.querySelector("output").value = [DshCardPage.data().perform.cue.label, await (await fetch(asset)).text(), same, missing, readOnly].join("/");'
         + '})();</script>',
       media: {caption: 'data:text/plain,Scene%20caption'},
     })
   }, SESSION)
   const selector = '.fork-gal-page-perform iframe'
   const output = page.frameLocator(selector).locator('output')
-  await output.getByText('Report/Scene caption/true/true', {exact: true}).waitFor()
+  await output.getByText('Report/Scene caption/true/true/true', {exact: true}).waitFor()
   const frame = page.locator(selector)
   assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts')
   assert.equal(await frame.evaluate(node => node.contentDocument), null)
@@ -111,11 +113,15 @@ test('M / S toggle map and status, Esc closes', {timeout: 90000}, async t => {
   await waitPage(page, null)
   await page.keyboard.press('s')
   await waitPage(page, 'status')
-  await frameOf(page, 'status').getByText('体力 7').waitFor()
+  const hp = frameOf(page, 'status').getByText('体力 7')
+  await hp.waitFor()
+  assert.deepEqual(await hp.evaluate(() => ({hp: DshCardPage.data().ledger.hp, game: DshCardPage.game()})), {hp: 7, game: null})
   await page.keyboard.press('s')
   await waitPage(page, null)
   await page.keyboard.press('s')
   await waitPage(page, 'status')
+  await hp.waitFor()
+  assert.equal(await hp.evaluate(() => DshCardPage.game()), null, 'reopening a story page never starts a game')
   await page.keyboard.press('Escape')
   await waitPage(page, null)
   // the key also works with the focus inside the page's frame (its prelude closes it)

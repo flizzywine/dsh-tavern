@@ -28,6 +28,7 @@ test('the stage takes exactly the names the core hands over and returns every na
   const given = list(ui.match(/const names=\{([^}]*)\};/)[1])
   const taken = list(entry.match(/function createStageAssetPackViews\(core\) \{\s*const \{([^}]*)\} = core;/)[1])
   assert.deepEqual([...taken].sort(), [...given].sort())
+  assert.ok(!given.includes('StageItemsPage'), 'the retired item settings page stays out of the shared names')
   const bound = list(ui.match(/\n {2}let ([^;]*);\n {2}const stageScope=/)[1])
   assert.deepEqual(list(ui.match(/const take=next=>\{\(\{([^}]*)\}=next\);\};/)[1]), bound)
   const api = ui.slice(ui.lastIndexOf('return stageExposed('))

@@ -209,9 +209,9 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
        at 390px: backdrop [0,0,390,844] z1250 over column [0,0,320,844] z40, and
        elementFromPoint(40,300) returned the backdrop). Keep in sync with the
        backdrop z in base.css. */
-    z-index: 1300 !important;
+    z-index: var(--dsh-z-drawer, 1300) !important;
     transform: translateX(-110%);
-    transition: transform .28s var(--ds-ease-in-out, ease-in-out);
+    transition: transform var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-glide);
     /* Keep the drawer's own content below the status bar / notch and above
        the bottom navigation bar / gesture bar: the drawer spans the full frame
        height (its absolute containing block is the frame's padding box, so the
@@ -446,7 +446,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       --mobile-drawer-width: 80vw;
       --mobile-drawer-duration: .28s;
       --mobile-drawer-side: 1;
-      --mobile-drawer-motion: var(--mobile-drawer-duration) var(--ds-ease-in-out, ease-in-out);
+      --mobile-drawer-motion: var(--mobile-drawer-duration) var(--dsh-ui-motion-ease-glide);
       /* Visual hierarchy (spec 2026-11-28 visual-hierarchy-design): the black
          scrim that used to press the whole main session dark is replaced by a
          light veil so the session reads as faded, not blacked out. The veil
@@ -496,11 +496,17 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     }
     [data-mobile-nav="frame"][data-mobile-drawer-drag] > [class*="_centerCol"],
     [data-mobile-nav="frame"][data-mobile-drawer-closing] > [class*="_centerCol"] {
-      transform: translateX(0px) scaleY(1);
+      /* translation only — see the note on the open state below: an animated
+         scale re-rasterizes the whole conversation subtree every frame. */
+      transform: translateX(0px);
       border-radius: 0;
     }
     [data-mobile-nav="frame"]:not([data-sidebar-collapsed], [data-mobile-drawer-closing]) > [class*="_centerCol"] {
-      transform: translateX(calc(var(--mobile-drawer-side) * var(--mobile-drawer-width))) scaleY(.96);
+      /* scaleY(.96) removed 2026-12: a changing scale forces the compositor to
+         re-rasterize the whole conversation subtree every frame of the slide
+         (2101 nodes at 390px), which is what made the text look soft while the
+         drawer moved. Translation alone stays on the compositor. */
+      transform: translateX(calc(var(--mobile-drawer-side) * var(--mobile-drawer-width)));
       border-radius: 20px;
     }
 
@@ -577,6 +583,8 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     @media (prefers-reduced-motion: reduce) {
       [data-mobile-nav="frame"] { --mobile-drawer-duration: 0s; }
     }
+    :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] { --mobile-drawer-duration: 0s; }
+
   }
 
   /* prefers-reduced-motion: the drawer's .28s slide is motion; drop it
@@ -587,6 +595,10 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       transition: none !important;
     }
   }
+  :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] > [class*="_sidebarCol"] {
+      transition: none;
+    }
+
 
   /* Drag handles are useless on touch and would float over the drawer. */
   [data-side="sidebar"],
@@ -1424,9 +1436,19 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      —— 因为 button 盒比可见胶囊大（芯片文字只占盒的一部分）。所以改成**不改几何**的
      按下效果：整体压暗（.92 ≈ 宿主 token 的观感强度；太淡店主会觉得"没变"）。胶囊类的视觉仍由宿主自己的 chip 背景负责。
      不用 position/伪元素：头部芯片里挂着宿主的弹层，改 position 会挪动包含块。 */
-  [data-mobile-nav="frame"] [data-phase] header button:active,
-  [data-mobile-nav="frame"] [data-phase] header [role="tab"]:active {
-    filter: brightness(.92);
+  /* Scoped to the popover hosts (2026-12): a plain header button (the drawer
+     toggle, Files) now gets the global press scale + its own host background,
+     so dimming it here would stack two signals on one press. The chips below
+     cannot scale — they host the host's popover — and they are the ones the
+     owner reported as 「头部 UI，没有触发反馈」, so they keep the dim. */
+  [data-mobile-nav="frame"] [data-phase] header [role="tab"]:active,
+  [data-mobile-nav="frame"] [data-phase] header button[aria-haspopup]:active,
+  [data-mobile-nav="frame"] [data-phase] header button[aria-expanded]:active {
+    /* opacity, not filter: filter repaints AND creates a containing block, and
+       the host hangs its popover inside these chips — the popover jumped on
+       press. opacity creates a stacking context only, so the chip dims without
+       moving anything. */
+    opacity: .82;
   }
   /* 头部那些 v 的翻转：**标准模式那个现在会翻** —— 规则在本文件「DSHA 集成层：预设 chip」
      那一块（搜 data-dsha-agent-preset="header" 的 svg:last-of-type 两条）。这里留一段纠正记录，
@@ -2327,12 +2349,13 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       height: auto;
       max-height: min(800px, calc(100vh - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
       max-height: min(800px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
-      /* Only a real viewport change (rotation / window resize) reaches this now,
-         so the short transition reads as a slide instead of a jump. */
-      transition: max-height .2s var(--ds-ease-out, ease-in-out);
+      /* No max-height transition (2026-12): max-height is a layout property, so
+         the old .2s tween re-laid-out the whole card on every frame. The height
+         now lands on its final value and the sheet-in animation carries the
+         entrance instead. */
       flex-direction: column !important;
       border-radius: 14px !important;
-      animation: dsh-web-mobile-sheet-in .22s var(--ds-ease-out, ease-in-out);
+      animation: dsh-web-mobile-sheet-in var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel);
     }
   }
   /* --- 手机档设置全屏（≤767 + coarse，2026-11-05 owner 真机反馈「像另一个界面、不好看」）---
@@ -2348,10 +2371,15 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      ④ 页签条细滚动条：宿主把横滚条的滚动条整个藏掉（display:none），手机上没有「还能往右滑」
         的提示；恢复成 2px 细条（与平板档同一套颜色）。
      配置文件按钮（settings.action 槽）在整个移动档隐藏，见下方同名规则。
-     入场动画：手机档不加。全屏面板上 translateY(14px) 会在底边露出一条底层内容、读起来像
-     整页跳动；淡入在 #124 里被证实会把还开着的抽屉叠印出来。宿主官方形态本身也无动画。
+     入场动画：面板**本体**与遮罩都不动（本体全屏，translateY 会在底边露出底层内容、读起来
+     像整页跳动；遮罩淡入在 #124 里被证实会把还开着的抽屉叠印出来）。2026-12 起只给面板
+     内部内容加一次 8px 的上移淡入（dsh-web-mobile-content-rise）：不动边缘、不碰遮罩，
+     两处既有约束都不触发，瞬时出现时的「像另一个界面」由内容层自己长出来化解。
      选择器只锚宿主自己的 data-shortcut-modal="settings"，不动上面那条 :is() 的形状。 */
   @media (max-width: 767px) and (pointer: coarse) {
+    [aria-modal="true"][data-shortcut-modal="settings"] > * {
+      animation: dsh-web-mobile-content-rise var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel) backwards;
+    }
     [aria-modal="true"][data-shortcut-modal="settings"] {
       max-width: none !important;
       box-sizing: border-box !important;
@@ -2385,7 +2413,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      fade never ran once (issue: settings mask, found 2026-09-27 and 2026-10-10).
      scripts/css-structure-check.mjs now fails the build on nested :has(). */
   :has(> [aria-modal="true"][data-shortcut-modal="settings"]) > [class*="_mask"] {
-    animation: dsh-web-mobile-fade .18s var(--ds-ease-out, ease-in-out);
+    animation: dsh-web-mobile-fade var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel);
   }
   @media (prefers-reduced-motion: reduce) {
     [aria-modal="true"]:is([data-shortcut-modal="settings"], :has(> :first-child > :last-child > button + button)):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]),
@@ -2393,6 +2421,11 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       animation: none !important;
     }
   }
+  :root[data-dsh-motion="reduced"] [aria-modal="true"]:is([data-shortcut-modal="settings"], :has(> :first-child > :last-child > button + button)):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]),
+:root[data-dsh-motion="reduced"] :has(> [aria-modal="true"][data-shortcut-modal="settings"]) > [class*="_mask"] {
+      animation: none;
+    }
+
   /* The export dialog (not the settings sheet) must never overflow the
      viewport: the official centered card can be wider than 390px. */
   [aria-modal="true"]:not(:has(> :first-child > :last-child > button)) {
@@ -2588,7 +2621,8 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     /* 同上：键盘不进这层的高度。这一层下面就是键盘，卡片缩一次就一定被看见，
        所以用「不含键盘的视口高度」定高 → 点搜索框时卡片纹丝不动，键盘盖住下半截。 */
     max-height: min(760px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)))) !important;
-    transition: max-height .2s var(--ds-ease-out, ease-in-out);
+    /* max-height transition removed 2026-12 (layout property → per-frame relayout
+       of the whole shortcuts card). The card lands on its final height. */
     transform: none !important;
     border-radius: 14px !important;
     /* 不做透明度淡入。改动前（#124 修法二刀，2026-09-25）设置面板的
@@ -2695,13 +2729,13 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     from { opacity: 0; transform: translateX(-14px); }
   }
   [data-mobile-nav="frame"]:has([class*="panelRow"][aria-current="page"]) [class*="_centerCol"] > * > * {
-    animation: dsh-web-mobile-panel-in .28s cubic-bezier(0, 0, .2, 1) backwards;
+    animation: dsh-web-mobile-panel-in var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-decel) backwards;
   }
   [data-mobile-nav="frame"][data-mobile-panel-exit]:not(:has([class*="panelRow"][aria-current="page"])) [class*="_centerCol"] > * > * {
     /* ease-out rather than the shared in-out curve: the panel vanishes and the
        conversation appears on the same frame, so the fade has to come up fast
        or the first frames read as a flash of empty background. */
-    animation: dsh-web-mobile-panel-reveal .18s cubic-bezier(0, 0, .2, 1) backwards;
+    animation: dsh-web-mobile-panel-reveal var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel) backwards;
   }
   /* ---------- 面板进出：从侧面滑出 / 从原路滑回（2026-10-07 店主两轮报障） ----------
      ① 第一轮：「退出的时候看着跟掉帧一样，直接回到聊天界面」—— 逐帧实测（390×844，插件页）：
@@ -2716,11 +2750,11 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   [data-mobile-nav="panel-ghost"] {
     position: fixed;
     inset: 0;
-    z-index: 1200;
+    z-index: var(--dsh-z-menu-panel, 1200);
     pointer-events: none;
     overflow: hidden;
     background: var(--dsw-alias-bg-layer-1, #fff);
-    animation: dsh-web-mobile-panel-ghost-out .28s cubic-bezier(.4, 0, .2, 1) both;
+    animation: dsh-web-mobile-panel-ghost-out var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-standard) both;
   }
   [data-mobile-nav="panel-ghost"] > * {
     width: 100%;
@@ -2770,6 +2804,12 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       animation: none !important;
     }
   }
+  :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"]:has([class*="panelRow"][aria-current="page"]) [class*="_centerCol"] > * > *,
+:root[data-dsh-motion="reduced"] [data-mobile-nav="panel-ghost"],
+:root[data-dsh-motion="reduced"] [data-mobile-nav="frame"][data-mobile-panel-exit]:not(:has([class*="panelRow"][aria-current="page"])) [class*="_centerCol"] > * > * {
+      animation: none;
+    }
+
 
   /* ---------- DSHA 集成层：预设 chip 布局（宿主 @deepseek-ai/dsh-client-ui-agent-preset
      的 DSHA 补丁标记 .dsha-preset-header-anchor / [data-dsha-agent-preset]）。
@@ -2826,7 +2866,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      svg:last-of-type 取 chip 里最后一个 svg（下拉箭头）；只有一个 svg 时同样命中。
      时长 .12s 与子代理 chip 自带的 transition 一致，两个 v 观感统一。 */
   [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"] > svg:last-of-type {
-    transition: transform .12s;
+    transition: transform var(--dsh-ui-motion-dur-instant) var(--dsh-ui-motion-ease-standard);
   }
   [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"][aria-expanded="true"] > svg:last-of-type {
     transform: rotate(180deg) !important;
@@ -2836,6 +2876,10 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       transition: none !important;
     }
   }
+  :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"] > svg:last-of-type {
+      transition: none;
+    }
+
   /* ② 真·手机档（CSS 宽 ≤ 767px）才生效的调优值。 */
   @media (max-width: 767px) and (pointer: coarse) {
     [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor {
@@ -2872,6 +2916,34 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      不动。 */
   [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] :is([aria-label="归档会话"], [aria-label="取消归档"], [aria-label="置顶会话"], [aria-label="取消置顶"], [aria-label="Archive session"], [aria-label="Unarchive session"], [aria-label="Pin session"], [aria-label="Unpin session"]) {
     display: none !important;
+  }
+
+  /* ---------- 抽屉会话行的行内热区（手机 + 平板竖屏） ----------
+     宿主行内操作按钮只有 16×16（真机实测 2026-10-29：三个按钮彼此相隔 31px，
+     手指点不中）。宽屏触屏档把它提到 40×40（misc.css.ts 的
+     @media (min-width:1024px) and (pointer:coarse)），但那条只覆盖 ≥1024：
+     手机档（≤767）与平板竖屏（768-1023）都还是 16×16，其中平板竖屏连可见性
+     都没有（宿主只在 :hover / menuOpen 显示 _rowActions，而触屏没有 hover）。
+     这里按 MOBILE_QUERY 统一口径：行抬到 44px、按钮盒 40×40、图标仍是 16px。
+     可见性由上面的 frame 作用域规则负责；本块在同一个外层媒体查询里，不再重复
+     媒体条件，也不加 !important（选择器特异度已高于宿主规则）。 */
+  [data-mobile-nav="frame"] [class*="sessionRow"] {
+    min-height: 44px;
+  }
+  [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] {
+    gap: 4px;
+  }
+  [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] button,
+  [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] [role="button"] {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 10px;
   }
 
   /* ---------- 提问卡（ask-user）头部按钮热区（issue #140） ----------

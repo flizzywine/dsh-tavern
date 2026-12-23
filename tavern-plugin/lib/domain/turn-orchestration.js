@@ -21,11 +21,13 @@ import { projectPluginBody } from './st-contract-service.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME, storyToolCallEnabled } from './story-tool-submission.js'
 import { normalizeDisabledForegroundTools, WORKBENCH_LOREBOOK_TOOL, WORKBENCH_RUNTIME_TOOLS } from './foreground-tools.js'
 import { playToolNames } from './play-request-policy.js'
-import { variableUpdateFor } from './variable-update.js'
+import { panelUpdateForStory } from './mvu-panel-derived.js'
+import { variableUpdateText } from './variable-update.js'
+import { extractCardMvuVisibility } from './mvu-visibility.js'
 import { buildGuideRequest } from './turn-guides.js'
 import { replyProse } from './reply-prose.js'
 import { captureBodyRegenerationSource, findBodyRegenerationFrame } from './body-regeneration-materials.js'
-import { frameUserInput } from './agent-input-frame.js'
+import { foregroundFrameText, frameUserInput } from './agent-input-frame.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
 import { formatForegroundDebugDirective, parseDebugPrefix } from './debug-prefix.js'
 import { readRowsAt } from './bounded-history.js'
@@ -179,6 +181,24 @@ function restoreTemplateInput(chat) {
 function rememberedFrame(chat, operationId) {
   const frame = object(chat?.foregroundFrames)[str(operationId)]
   return isObj(frame) && frame.kind === 'foreground' ? clone(frame) : null
+}
+
+function panelHint(frame) {
+  return frame.contributions?.find(item => item.source?.sectionKind === 'variable-update')
+}
+
+function samePanelSnapshot(left, right) {
+  return isDeepStrictEqual(left.messages, right.messages) && isDeepStrictEqual(left.variableUpdate, right.variableUpdate) &&
+    isDeepStrictEqual(left.promptTemplateInput, right.promptTemplateInput) && isDeepStrictEqual(left.mvuVisibility, right.mvuVisibility)
+}
+
+function refreshPanelHint(frame, hint, update) {
+  const text = update ? variableUpdateText(update) : ''
+  if (text === hint.text) return false
+  if (text) hint.text = text
+  else frame.contributions = frame.contributions.filter(item => item !== hint)
+  frame.context[hint.slot] = foregroundFrameText({ contributions: frame.contributions.filter(item => item.slot === hint.slot) })
+  return true
 }
 
 function compactArchivedFrame(frame) {
@@ -450,7 +470,8 @@ export function createTurnOrchestrator(options) {
               if (!before || !after) throw conflict('missing-message', { ...versions, index })
               if (!sameChatMessageIdentity(before, after, index) || !sameChatMessageStory(before, after)) throw conflict('message-changed', { ...versions, index })
               changedRows.set(index, after)
-              if (!isDeepStrictEqual(before.variables, after.variables)) refreshNeeded = true
+              // A floor can be hidden without touching its variables.
+              if (chat.variableUpdate?.changes?.length || !isDeepStrictEqual(before.variables, after.variables)) refreshNeeded = true
               if (index === savedUserIndex) latestUser = after
             }
           }
@@ -496,6 +517,54 @@ export function createTurnOrchestrator(options) {
     let runtimeUserText = userText, reusedRuntimeInput = false, foregroundOperation = null, preparedDamperOutcome = null
     const mode = chat.mode || 'story'
     if (isPlayMode(mode) && debugPrefix.active) runtimeUserText = debugPrefix.instruction
+    const currentUpdate = (state, sourceCard) => panelUpdateForStory(state, async () => {
+      if (options.mvuPanelRulesFor) return options.mvuPanelRulesFor(state, input.sessionId)
+      const policy = await options.mvuForegroundPolicyFor?.(state, input.sessionId)
+      const extensions = await store.readCardExtensions?.(cardPathOf(state), state)
+      const visibility = extensions?.mvuVisibility ?? state.mvuVisibility ?? state.mvu?.visibility ??
+        extractCardMvuVisibility(sourceCard ?? await store.readCard(cardPathOf(state), state))
+      return { policy, visibility }
+    })
+    async function retryPanelFrame(cached) {
+      const { operationId, basedOn } = foregroundOperation
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const reload = attempt > 0 || chatChanged
+        const state = reload ? await contextForSession(input.sessionId) : chat
+        const frame = reload ? rememberedFrame(state, operationId) : cached
+        if (!frame || state?.id !== chat.id || state.timeline?.branchId !== basedOn.branchId ||
+          state.timeline.revision !== basedOn.revision || state.timeline.operations?.[operationId]?.status !== 'running') {
+          throw preparationConflict('timeline-changed-during-retry')
+        }
+        let revision = state._storageRevision
+        const hint = panelHint(frame)
+        if (hint && refreshPanelHint(frame, hint, await currentUpdate(state))) {
+          let saved
+          if (store.patchChat && Number.isSafeInteger(revision)) {
+            saved = await store.patchChat(state.id, revision, [
+              { op: 'set', path: ['foregroundFrames', operationId], value: frame }
+            ], { source: 'foreground.prepare', returnProjection: ['id', '_storageRevision'] })
+          } else {
+            // An update that declines to write can still return the current Chat.
+            let applied = false
+            saved = await store.updateChat(state.id, current => {
+              applied = current._storageRevision === revision && (Number.isSafeInteger(revision) || samePanelSnapshot(current, state))
+              if (!applied) return undefined
+              current.foregroundFrames[operationId] = frame
+              return current
+            }, { source: 'foreground.prepare' })
+            if (!applied) continue
+          }
+          if (!saved) continue
+          revision = saved._storageRevision
+        }
+        // Even an unchanged hint can become stale while its visibility rules are loading.
+        const selected = Number.isSafeInteger(revision) && await store.readChatSlice?.(input.sessionId, [], ['id', '_storageRevision'])
+        const head = selected?.chat ?? await contextForSession(input.sessionId)
+        if (head?.id === state.id && head._storageRevision === revision &&
+          (Number.isSafeInteger(revision) || samePanelSnapshot(head, state))) return frame
+      }
+      throw preparationConflict('revision-retries-exhausted')
+    }
     if (!preview && isPlayMode(mode) && requestId && (userText || inputAttachments(input.userContent).length)) {
       if (!chat.messages.some(row => matchesRequestUser(row, requestId))) {
         await appendUser({ sessionId: input.sessionId, requestId, userText, userContent: input.userContent })
@@ -520,7 +589,8 @@ export function createTurnOrchestrator(options) {
         if (resolvedOutcome && operation?.placeholder && JSON.stringify(resolvedOutcome) !== JSON.stringify(cachedFrame.source?.narrativeDamperOutcome ?? null)) {
           await syncPlaceholderDamper(operation.placeholder.assistantIndex, resolvedOutcome)
         }
-        return { ready: true, mode, cardName: str(chat.cardName), userText: frameUserInput(cachedFrame).projectedText, frame: cachedFrame }
+        const frame = panelHint(cachedFrame) ? await retryPanelFrame(cachedFrame) : cachedFrame
+        return { ready: true, mode, cardName: str(chat.cardName), userText: frameUserInput(frame).projectedText, frame }
       }
       chatChanged = true
       const cachedRuntimeInput = runtimeInputFor(chat, turn, userText)
@@ -644,17 +714,18 @@ export function createTurnOrchestrator(options) {
     }
 
     const plannedUserName = chat.macroState?.userName, storyTurn = Number.isSafeInteger(input.storyTurn) ? input.storyTurn : turn
-    const planBody = (state, waitForGuide) => {
+    const planBody = (state, waitForGuide, variableUpdate) => {
       const templateMacros = templateWorldBook?.macroState
       const macroState = templateMacros && state.macroState?.userName !== plannedUserName ? { ...templateMacros, userName: state.macroState?.userName } : templateMacros
       return planner.plan({
         purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText, rawUserText: userText, turnMacros: input.turnMacros,
-        sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate: variableUpdateFor(state),
+        sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate,
         guideRequest: buildGuideRequest({ stage: 'body', turn, storyTurn, beforeBody: !preview, waitForGuide, signal: input.signal }),
         worldBookContext, worldBookTitleHints: foregroundWorldBook?.titleHints
       })
     }
-    const plan = await planBody(chat, true)
+    const panelUpdate = isPlayMode(mode) ? await currentUpdate(chat, card) : null
+    const plan = await planBody(chat, true, panelUpdate)
     const pluginSections = Object.hasOwn(input, 'pluginSections') && Array.isArray(input.pluginSections)
       ? clone(input.pluginSections)
       : (typeof options.pluginTurnContext === 'function' ? await options.pluginTurnContext({ gameId: input.sessionId, turn, input: userText, signal: input.signal }).catch(() => []) : [])
@@ -719,10 +790,12 @@ export function createTurnOrchestrator(options) {
       frame = await saveStoryPreparation(async latest => {
         if (tavernScriptPrompts !== undefined) latest.tavernScriptPrompts = tavernScriptPrompts
         const current = regeneration(latest, plan.systemPromptText)
-        if (isDeepStrictEqual(current.regenerationMaterials.generationState, preparedState.regenerationMaterials.generationState)
+        const latestUpdate = await currentUpdate(latest, card)
+        if (isDeepStrictEqual(latestUpdate, panelUpdate)
+          && isDeepStrictEqual(current.regenerationMaterials.generationState, preparedState.regenerationMaterials.generationState)
           && isDeepStrictEqual(latest.macroState?.userName, plannedUserName)
           && isDeepStrictEqual(current.regenerationState.tavernHelperScriptVariables, preparedState.regenerationState.tavernHelperScriptVariables)) return undefined
-        const refreshed = await planBody(latest, false)
+        const refreshed = await planBody(latest, false, latestUpdate)
         return buildFrame(latest, refreshed, regeneration(latest, refreshed.systemPromptText))
       }) || frame
     } else await savePreparation({ source: 'foreground.prepare' })

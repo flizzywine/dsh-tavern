@@ -5,7 +5,7 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { installMobileEffect, PHONE_DRAWER_QUERY } from '../platform/breakpoints.ts'
 import { foreignModalOpen, getDrawer, getFrame, getRightDrawer } from '../platform/frame.ts'
-import { drawerOpening, openDrawerAfterKeyboard } from '../platform/drawer-open.ts'
+import { drawerOpening, openNativeDrawer, openDrawerAfterKeyboard } from '../platform/drawer-open.ts'
 import { consumeIfGestured, isStrokeLocked } from './gesture-guard.ts'
 import { closeDrawerAnimated, openDrawerAnimated } from './sidebar-swipe.ts'
 
@@ -71,6 +71,8 @@ export function toggleDrawer(ctx: ClientContext): void {
   const frame = getFrame()
   if (frame !== null && frame.hasAttribute('data-sidebar-collapsed')) {
     openDrawerAfterKeyboard(() => {
+      if (window.matchMedia(PHONE_DRAWER_QUERY).matches && !foreignModalOpen() &&
+        !getRightDrawer()?.hasAttribute('data-sidebar-right-open') && openNativeDrawer(false, frame)) return
       drawerOpening() // backdrop lands in the same task as the host commit (R3)
       if (openDrawerAnimated(ctx)) return
       ctx.layout.toggleSidebar()

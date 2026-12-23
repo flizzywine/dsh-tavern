@@ -78,6 +78,8 @@ fi
 # 4) 清单 → 基础包；再用 zip 加 dex、jniLibs、载荷（载荷不压缩：已是 gzip，且 openFd 要求 STORED）
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" --manifest "$MANIFEST" -R "$OUT/res.zip" --auto-add-overlay \
   --min-sdk-version 30 --target-sdk-version 35 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
+rm -rf "$OUT/assets"; mkdir -p "$OUT/assets"
+if [ -d "$HERE/app/assets" ]; then cp -f "$HERE/app/assets/"* "$OUT/assets/"; fi
 python3 - "$OUT" <<'PY'
 import os, shutil, sys, zipfile
 out = sys.argv[1]
@@ -93,6 +95,10 @@ with zipfile.ZipFile(f'{out}/unsigned.apk', 'a') as z:
         z.write(f'{out}/payload/payload-runtime.json', 'assets/payload-runtime.json', zipfile.ZIP_DEFLATED)
     if os.path.isfile(f'{out}/payload/payload-agy-link.json'):
         z.write(f'{out}/payload/payload-agy-link.json', 'assets/payload-agy-link.json', zipfile.ZIP_DEFLATED)
+    assets = f'{out}/assets'
+    if os.path.isdir(assets):
+        for name in sorted(os.listdir(assets)):
+            z.write(f'{assets}/{name}', f'assets/{name}', zipfile.ZIP_DEFLATED)
 PY
 
 # 5) 对齐 + 签名（默认调试签名；RELEASE=1 用发布密钥）

@@ -423,7 +423,7 @@ export function apply(ctx, options = {}) {
     return await tavern.runTask({
       gameId, prompt, system, selection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText,
       tools: wrappedTools, signal,
-      ...(preset !== undefined ? { preset } : {}),
+      preset: preset ?? 'off',
       ...(Number.isFinite(Number(idleTimeoutMs)) && Number(idleTimeoutMs) > 0 ? { idleTimeoutMs: Number(idleTimeoutMs) } : {}),
       ...(typeof onProgress === 'function' ? { onProgress } : {})
     })
@@ -471,7 +471,7 @@ export function apply(ctx, options = {}) {
       const userPrompt = (Array.isArray(messages) ? messages : []).map(m => str(m.content)).join('\n\n')
       return str((await tavern.runTask({
         gameId, system, prompt: userPrompt, selection, temperature, signal,
-        ...(preset !== undefined ? { preset } : {})
+        preset: preset ?? 'off'
       }))?.text).trim()
     }
     throw new Error('没有可用的语言模型服务')

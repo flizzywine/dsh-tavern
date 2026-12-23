@@ -2,7 +2,7 @@ import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { composerOccludedPx, nextComposerTight } from '../core/composer-clearance.ts'
 import { installMobileEffect } from '../platform/breakpoints.ts'
 import { getFrame } from '../platform/frame.ts'
-import { NATIVE_IME_EVENT, effectiveVisibleHeight } from '../platform/visible-band.ts'
+import { effectiveVisibleHeight } from '../platform/visible-band.ts'
 
 /**
  * Issue #245: rotating to landscape while the composer holds focus and the soft
@@ -132,7 +132,6 @@ export function installComposerClearance(ctx: ClientContext): void {
     window.addEventListener('orientationchange', schedule)
     window.visualViewport?.addEventListener('resize', schedule)
     window.visualViewport?.addEventListener('scroll', schedule)
-    window.addEventListener(NATIVE_IME_EVENT, schedule)
     // A composer that mounts under an already-shrunk band (session switch with
     // the keyboard up) sees no resize at all; its own autofocus is the signal.
     document.addEventListener('focusin', schedule, true)
@@ -144,7 +143,6 @@ export function installComposerClearance(ctx: ClientContext): void {
       window.removeEventListener('orientationchange', schedule)
       window.visualViewport?.removeEventListener('resize', schedule)
       window.visualViewport?.removeEventListener('scroll', schedule)
-      window.removeEventListener(NATIVE_IME_EVENT, schedule)
       document.removeEventListener('focusin', schedule, true)
       document.removeEventListener('focusout', schedule, true)
       if (frame !== 0) {

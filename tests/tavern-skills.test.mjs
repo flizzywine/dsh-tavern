@@ -53,7 +53,7 @@ test('运行时升级后残留的长期偏好 Skill 不会被列出或加载', a
 
 test('运行时升级后残留的已退役内置 Skill 不会被列出，但允许用户自建同名 Skill', async t => {
   const { builtin, skills } = await harness(t)
-  for (const name of ['gentle-rewrite', 'advanced-capabilities']) {
+  for (const name of ['gentle-rewrite', 'advanced-capabilities', 'card-to-mvu', 'program-driven-card', 'edit-card']) {
     await mkdir(path.join(builtin, name), { recursive: true })
     await writeFile(path.join(builtin, name, 'SKILL.md'), `---\nname: ${name}\ndescription: old\n---\n旧内容`)
     assert.equal(await skills.read(name), null)
@@ -86,13 +86,11 @@ test('工作台能读取并修改前台专用用户 Skill，无需更改分配',
   const call = (tool, args, role = 'card') => registered.get(tool).execute(args, { agent: { session: { id: role } } })
   const read = (args, role) => call('tavern_read_skill', args, role)
   const visible = createSkillGatedTools()
-  assert.deepEqual(visible(['tavern_read_skill', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card', 'tavern_set_card_cover'], { id: 'card', events: [] }), [])
+  assert.deepEqual(visible(['tavern_read_skill', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card', 'tavern_set_card_cover'], { id: 'card', events: [] }), ['tavern_validate_card', 'tavern_set_card_cover'])
   for (const [skill, expected] of [
-    ['card-to-mvu', ['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_validate_card']],
-    ['program-driven-card', ['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_validate_card']],
+    ['adapt-dsht', ['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_validate_card', 'tavern_set_card_cover']],
     ['create-dsh-card', ['tavern_pack_dshcard', 'tavern_validate_card', 'tavern_set_card_cover']],
-    ['debug-card', ['tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card']],
-    ['image-prompt', ['tavern_set_card_cover']]
+    ['debug-card', ['tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card', 'tavern_set_card_cover']]
   ]) {
     const event = { type: 'tool/result', data: { content: '<skill_content name="' + skill + '">' } }
     assert.deepEqual(visible(['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card', 'tavern_set_card_cover'], { id: skill, events: [event] }), expected)

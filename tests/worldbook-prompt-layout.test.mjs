@@ -11,6 +11,7 @@ import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foregroun
 import { activateWorldBook, promptOrder } from '../tavern-plugin/lib/domain/worldbook-activation.js'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { browserReactScript } from './fixtures/browser-react.mjs'
+import { stageThemeCss } from './helpers/stage-theme-css.mjs'
 
 function createMemoryWorldBookEnv({ cardsData = {}, standaloneData = {}, bindings = {}, globals = [] } = {}) {
   const cardsStore = new Map(Object.entries(cardsData).map(([k, v]) => [k, structuredClone(v)]))
@@ -132,6 +133,19 @@ test('不变量对照：常驻排布的 prefix 串联正文与实际稳定前缀
   const tailStatic = layout.tail.find(item => item.title === '战斗规则')
   assert.ok(tailStatic, '显式 tail 通道条目应出现在每轮尾部')
   assert.equal(tailStatic.lockedToTail, false)
+})
+
+test('常驻排布与单书批量调整一致：身份宏可以进头部，随机内容锁在尾部', () => {
+  const entries = [
+    { ref: 'names', constant: true, content: '{{char}}认识{{user}}', channel: 'prefix' },
+    { ref: 'tail', constant: true, content: '{{user}}', channel: 'tail' },
+    { ref: 'random', constant: true, content: 'Math.random()', channel: 'prefix' }
+  ]
+  const layout = buildWorldBookPromptLayout({ records: [{ view: { entries } }] })
+  assert.deepEqual(layout.prefix.map(item => item.entryRef), ['names'])
+  assert.equal(layout.prefix[0].lockedToTail, false)
+  assert.equal(layout.tail.find(item => item.entryRef === 'tail').lockedToTail, false)
+  assert.equal(layout.tail.find(item => item.entryRef === 'random').lockedToTail, true)
 })
 
 test('尾部预算挤出判定与 activateWorldBook 一致（高 order 优先入选，低 order 超限时标记 budgetEvicted）', async () => {
@@ -292,7 +306,7 @@ test('边界场景：没有任何生效世界书时 buildWorldBookPromptLayout �
   assert.equal(promptOrder([]).length, 0)
 })
 
-test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防误触快速查看全文、调序持久化与跳原书编辑', async t => {
+async function layoutFixture(t) {
   const longBody = '北境长卷设定。'.repeat(700)
   const { card } = makeFixtures()
   card.character_book.entries[1].content = longBody
@@ -307,7 +321,7 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
     chatHeaderForSession: async () => ({ cardPath: 'cards/aethelgard.json', cardName: 'Aethelgard', mode: 'play' })
   })
 
-  const css = await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
+  const css = await stageThemeCss()
     + '\n' + await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
   const client = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   const mount = `window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?modules.react:{});}};`
@@ -325,7 +339,7 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   })()`
   const script = body => `<script>${body.replaceAll('</script', '<\\/script')}</script>`
   const html = `<!doctype html><html lang="zh"><meta charset="utf-8"><title>常驻排布验证</title><style>${css}\nhtml,body{margin:0;height:100%}main{height:100vh;display:flex;flex-direction:column}</style>` +
-    `<body><main></main>${script(await browserReactScript())}${script(mount)}${script(client)}${script(start)}</body></html>`
+    `<body data-fk-context="chat-dark"><main></main>${script(await browserReactScript())}${script(mount)}${script(client)}${script(start)}</body></html>`
 
   const server = createServer(async (req, res) => {
     if (req.method === 'GET') return req.url === '/' ? res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html) : res.writeHead(404).end()
@@ -345,10 +359,84 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
 
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
+  return { browser, url: `http://127.0.0.1:${server.address().port}/`, longBody }
+}
+
+async function checkMoveFeedback(t, cases) {
+  const { browser, url } = await layoutFixture(t)
+  for (const width of [1280, 375]) for (const { system, app, reduced } of cases) {
+    await t.test(`${width}px · 减少动态：系统${system ? '开' : '关'}、应用${app ? '开' : '关'}`, async t => {
+      const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: system ? 'reduce' : 'no-preference' })
+      t.after(() => page.close())
+      await page.goto(url)
+      await page.locator('.ap-pack-toolbar button[aria-label^="常驻排布"]').click()
+      await page.evaluate(value => window.__dshTavernMotion.setReduced(value), app)
+      assert.equal(await page.evaluate(() => window.__dshTavernMotion.isReduced()), reduced, '应用减动状态与预期一致')
+      const rows = page.locator('ul[aria-label="注入头部条目"] > li')
+      await rows.first().getByRole('button', { name: /^下移/ }).focus()
+      await page.clock.install({ time: 1000 })
+      await page.clock.pauseAt(2000)
+      await page.keyboard.press('Enter')
+      const badge = rows.nth(1).locator('[role="status"]')
+      await badge.waitFor({ timeout: 3000 })
+      assert.match(await badge.innerText(), /后移 1 位/)
+
+      // JS 时钟管移除定时器，CSS 动画单独逐帧定位，避免依赖机器帧率。
+      const start = await badge.boundingBox()
+      const { durations, frames, rowTransform } = await badge.evaluate(el => {
+        const row = el.closest('li')
+        const effects = [el, row].map(node => node.getAnimations().filter(a => a instanceof CSSAnimation))
+        const durations = effects.map(list => list.map(a => a.effect.getTiming().duration))
+        const animations = effects.flat()
+        for (const a of animations) a.pause()
+        const frames = [0, 324, 875, 1749, 1750, 1799].map(ms => {
+          for (const a of animations) a.currentTime = ms
+          const style = getComputedStyle(el)
+          return {
+            visible: el.checkVisibility({ visibilityProperty: true, opacityProperty: true }),
+            opacity: style.opacity, fill: style.backgroundColor, transform: style.transform,
+            shadow: getComputedStyle(row).boxShadow
+          }
+        })
+        return { durations, frames, rowTransform: getComputedStyle(row).transform }
+      })
+      await page.clock.runFor(1799)
+      const end = await badge.boundingBox()
+      assert.equal(await badge.count(), 1)
+      const visibleBeforeRemoval = await badge.isVisible()
+      await page.clock.runFor(1)
+      await badge.waitFor({ state: 'detached', timeout: 3000 })
+      assert.equal(await page.locator('.dsh-wbl-row.is-just-landed').count(), 0)
+
+      assert.deepEqual(durations, reduced ? [[], []] : [[1750], [720]], `浮标和行脉冲的动画时长（毫秒），首帧行变换：${rowTransform}`)
+      for (const frame of frames.slice(0, -2)) {
+        assert.ok(frame.visible && frame.opacity === '1')
+        assert.match(frame.fill, /^rgb\(/, '提示保持实色底')
+      }
+      assert.equal(frames.at(-2).visible, reduced, '1750ms 仅正常模式隐藏浮标')
+      assert.equal(visibleBeforeRemoval, reduced, '1799ms 静态提示仍然可见')
+      if (reduced) {
+        for (const frame of frames) assert.deepEqual(frame, frames[0])
+        assert.deepEqual(end, start, '浮标不能随落位行滑动')
+      } else {
+        assert.notEqual(frames[0].transform, frames[2].transform)
+        assert.notEqual(frames[0].shadow, frames[1].shadow)
+      }
+    })
+  }
+}
+
+test('常驻排布：下移浮标和行脉冲服从应用减动开关，提示按时清除', t => checkMoveFeedback(t, [
+  { system: false, app: false, reduced: false },
+  { system: false, app: true, reduced: true }
+]))
+
+test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防误触快速查看全文、调序持久化与跳原书编辑', async t => {
+  const { browser, url, longBody } = await layoutFixture(t)
   const page = await browser.newPage({ viewport: { width: 1100, height: 860 } })
   const pageErrors = []
   page.on('pageerror', err => pageErrors.push(err))
-  await page.goto(`http://127.0.0.1:${server.address().port}/`)
+  await page.goto(url)
 
   // 1) 从搜索框右侧工具按钮里、排序按钮左边的「常驻排布」图标按钮进入，条数和 token 写在悬停提示里
   const entryBtn = page.locator('.ap-pack-toolbar button.ap-icon-button[aria-label^="常驻排布"]')
@@ -373,10 +461,10 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   await page.getByRole('button', { name: '去原书编辑' }).click()
   await page.locator('.dsh-wbd-entry[data-open]').filter({ has: page.locator('button[title="北境地理"]') }).waitFor()
 
-  // 4b) 条目排序：默认书中顺序；「按注入顺序」把常驻组排成实际拼进提示词的先后（同位置内 order 小的在前，角色前在角色后之前），选择记在本机
+  // 4b) 条目排序：默认世界书内条目顺序；「按注入顺序」把常驻组排成实际拼进提示词的先后（同位置内 order 小的在前，角色前在角色后之前），选择记在本机
   const constantNames = () => page.locator('[aria-label="常驻"] .dsh-wbd-entry-name').allInnerTexts()
   assert.deepEqual(await constantNames(), ['世界观总纲', '北境地理', '势力关系', '战斗规则'])
-  await page.getByRole('button', { name: '排序：书中顺序' }).click()
+  await page.getByRole('button', { name: '排序：世界书内条目顺序' }).click()
   await page.getByRole('menuitemradio', { name: '按注入顺序' }).click()
   await page.getByRole('button', { name: '排序：注入顺序' }).waitFor()
   assert.deepEqual(await constantNames(), ['北境地理', '世界观总纲', '势力关系', '战斗规则'])

@@ -4,8 +4,6 @@ import { currentSessionIdOf } from '../core/sessions-compat.ts'
 export interface DshTavernNativeApi {
   getCapabilities?: () => string
   getSafeAreaInsets?: () => string
-  getImeState?: () => string
-  setImeSyncEnabled?: (enabled: boolean) => void
   haptic?: (kind: string) => void
   finished?: (dedupeKey: string) => void
   setActiveSession?: (sessionId: string) => void
@@ -53,6 +51,17 @@ export function triggerNativeHaptic(kind: string): void {
   } catch {
     // 忽略桥接异常
   }
+}
+
+/** 抽屉开合触感与点击触感的同拍去重窗口（ms）。点会话到抽屉真正收起要等导航
+ *  落地 + drawer-close 的 280ms 收场动画，都在这个窗口内；点开关按钮则是同帧落地。 */
+const DRAWER_THRESHOLD_DEDUPE_MS = 1000
+
+/** 一次触摸一拍：点击类触感（press/tap/toggle）之后，抽屉开合是这次点按的后续
+ *  副作用，不再补第二记 threshold；只有没有点击触感的手势滑动才由抽屉标记变化
+ *  触发过线触感。 */
+export function shouldFireDrawerThreshold(lastInteractionHapticAt: number, now: number): boolean {
+  return now - lastInteractionHapticAt >= DRAWER_THRESHOLD_DEDUPE_MS
 }
 
 /** 触发原生完成仪式（先轻后重双震 + 柔和完成音，原生侧 5s 去重）。 */
@@ -173,20 +182,82 @@ export function installNativeBridge(ctx: ClientContext): void {
       }
 
       // 3) 轻量事件委托：给移动端常用控件接入马达分档触感
-      const onClick = (event: MouseEvent): void => {
+      //    覆盖范围 2026-12 扩容：会话行是 [role="treeitem"]，之前完全没有触感；
+      //    选项、菜单单选、链接、summary 也一并纳入。
+      const PRESSABLE_SELECTOR = 'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href], summary'
+      //    按下即给（dsh-go 的 Pressable 时机，pressable.dart:96-116）：
+      //    手指落下的瞬间就有一记轻震，而不是等抬起。但可滚动容器里的行必须
+      //    等到「确实是一次点按」——滑过去的行也震的话，一次滑动就是几十下马达。
+      //    所以：不在可滚动祖先里的控件走 pointerdown 即时反馈，其余留给 click。
+      // 2026-12：先问样式、再问布局。overflow 是 auto/scroll/overlay 的祖先才可能是
+      // 滚动容器，别的一律不读布局——原来每一层都读 scrollHeight/clientHeight/
+      // scrollWidth/clientWidth（6 层 = 24 次布局读），整棵树的首次布局被这次点按
+      // 逼出来。样式读不触发布局，布局读只留给真正的滚动容器。
+      //    一次触摸一拍：点击类触感记下时刻，抽屉标记变化触发的 threshold 在同拍
+      //    窗口内让位（点会话 → 导航落地 → 收抽屉，点开关 → 开抽屉）。
+      let lastInteractionHapticAt = -Infinity
+      const fireInteractionHaptic = (kind: string): void => {
+        lastInteractionHapticAt = performance.now()
+        triggerNativeHaptic(kind)
+      }
+      const SCROLLABLE_ANCESTOR_LIMIT = 12
+      const inScrollableAncestor = (target: Element): boolean => {
+        let node: Element | null = target
+        for (let depth = 0; depth < SCROLLABLE_ANCESTOR_LIMIT && node !== null; depth += 1) {
+          const style = getComputedStyle(node)
+          if (/auto|scroll|overlay/.test(style.overflowX + style.overflowY)) {
+            if (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1) return true
+          }
+          node = node.parentElement
+        }
+        return false
+      }
+      let pressHapticFired = false
+      let pressHapticAt = 0
+      const PRESS_CLICK_WINDOW_MS = 1000
+      const onPointerDown = (event: PointerEvent): void => {
+        pressHapticFired = false
+        pressHapticAt = 0
+        if (event.pointerType === 'mouse') return
         const target = event.target instanceof Element ? event.target : null
         if (target === null) return
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return
-        const interactive = target.closest('button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="tab"]')
+        const interactive = target.closest(PRESSABLE_SELECTOR)
+        if (interactive === null) return
+        if (inScrollableAncestor(interactive)) return
+        pressHapticFired = true
+        pressHapticAt = performance.now()
+        fireInteractionHaptic('press')
+      }
+      const onClick = (event: MouseEvent): void => {
+        // drawer-close 等桥接会把一次点击重放成 detail=0 的合成 click 来完成导航；
+        // 那不是新的一次触摸，再给一记 tap 就是一次点按震两下。
+        if (!event.isTrusted) return
+        const target = event.target instanceof Element ? event.target : null
+        if (target === null) return
+        if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return
+        const interactive = target.closest(PRESSABLE_SELECTOR)
         if (interactive !== null) {
-          triggerNativeHaptic('tap')
+          // 按下已经震过就不再补一记 —— 一次触摸一拍。
+          if (pressHapticFired && performance.now() - pressHapticAt < PRESS_CLICK_WINDOW_MS) {
+            pressHapticFired = false
+            pressHapticAt = 0
+            return
+          }
+          pressHapticFired = false
+          pressHapticAt = 0
+          fireInteractionHaptic('tap')
         }
+      }
+      const onPointerCancel = (): void => {
+        pressHapticFired = false
+        pressHapticAt = 0
       }
       const onChange = (event: Event): void => {
         const target = event.target instanceof Element ? event.target : null
         if (target === null) return
         if (target.matches('input[type="checkbox"], input[type="radio"], select') || target.closest('[role="switch"]')) {
-          triggerNativeHaptic('toggle')
+          fireInteractionHaptic('toggle')
         }
       }
       const RANGE_HAPTIC_MIN_INTERVAL_MS = 65
@@ -201,10 +272,14 @@ export function installNativeBridge(ctx: ClientContext): void {
           }
         }
       }
+      document.addEventListener('pointerdown', onPointerDown, true)
+      document.addEventListener('pointercancel', onPointerCancel, true)
       document.addEventListener('click', onClick, true)
       document.addEventListener('change', onChange, true)
       document.addEventListener('input', onInput, true)
       cleanups.push(() => {
+        document.removeEventListener('pointerdown', onPointerDown, true)
+        document.removeEventListener('pointercancel', onPointerCancel, true)
         document.removeEventListener('click', onClick, true)
         document.removeEventListener('change', onChange, true)
         document.removeEventListener('input', onInput, true)
@@ -214,6 +289,7 @@ export function installNativeBridge(ctx: ClientContext): void {
       const drawerObserver = new MutationObserver((records) => {
         for (const r of records) {
           if (r.type === 'attributes' && r.attributeName === 'data-mobile-nav-drawer-open') {
+            if (!shouldFireDrawerThreshold(lastInteractionHapticAt, performance.now())) return
             triggerNativeHaptic('threshold')
             break
           }
@@ -235,14 +311,30 @@ export function installNativeBridge(ctx: ClientContext): void {
       })
       : null
 
+    // 2026-12：横向滚动时 scroll 事件按帧级频率到达，每帧都要读 scrollLeft/
+    // clientWidth/scrollWidth 三处几何。改成按帧合并：一次滑动只读一次。
+    let stripFadeFrame = 0
+    const pendingFadeStrips = new Set<HTMLElement>()
+    const flushStripFade = (): void => {
+      stripFadeFrame = 0
+      for (const el of pendingFadeStrips) updateStripFade(el)
+      pendingFadeStrips.clear()
+    }
     const onStripScroll = (event: Event): void => {
       const target = event.target
-      if (target instanceof HTMLElement && target.matches(HORIZONTAL_STRIP_SELECTOR)) {
-        updateStripFade(target)
-      }
+      if (!(target instanceof HTMLElement) || !target.matches(HORIZONTAL_STRIP_SELECTOR)) return
+      pendingFadeStrips.add(target)
+      if (stripFadeFrame !== 0) return
+      stripFadeFrame = requestAnimationFrame(flushStripFade)
     }
     document.addEventListener('scroll', onStripScroll, { capture: true, passive: true })
-    cleanups.push(() => document.removeEventListener('scroll', onStripScroll, true))
+    cleanups.push(() => {
+      document.removeEventListener('scroll', onStripScroll, true)
+      if (stripFadeFrame !== 0) {
+        cancelAnimationFrame(stripFadeFrame)
+        stripFadeFrame = 0
+      }
+    })
 
     const bindStrip = (el: HTMLElement): void => {
       if (!el.isConnected) return

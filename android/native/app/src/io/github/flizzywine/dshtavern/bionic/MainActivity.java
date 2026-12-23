@@ -2,13 +2,11 @@ package io.github.flizzywine.dshtavern.bionic;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -33,7 +31,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
-import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -80,10 +77,11 @@ public final class MainActivity extends Activity {
     static final String EXTRA_SESSION_ID = "sessionId";
     private static final int PICK_FILES = 1;
     private static final int SAVE_RESCUE = 2;
-    private static final String INSTALL_ACTION = "io.github.flizzywine.dshtavern.bionic.INSTALL_STATUS";
     private static final String PREF_THEME = "launcherTheme";
+    private static final String PREF_PERF_MONITOR = "performanceMonitor";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;
+    private FloatingComposer composer;
     private WebDownloads downloads;
     private NativeAppBridge nativeBridge;
     private ScrollView launcher;
@@ -111,22 +109,8 @@ public final class MainActivity extends Activity {
     private boolean activityStarted;
     private boolean activityResumed;
     private boolean webPaused;
+    private boolean performanceSampling;
     private Insets lastLauncherPadding = Insets.NONE;
-    private WindowInsets lastRootInsets;
-    private Insets lastCutout = Insets.NONE;
-    private Insets lastBars = Insets.NONE;
-    private int currentImePx;
-    private int targetImePx;
-    private boolean imeAnimating;
-    private final Set<WindowInsetsAnimation> activeImeAnimations = new LinkedHashSet<>();
-    private static final long IME_ANIM_WATCHDOG_MS = 650L;
-    private final Runnable imeAnimWatchdog = () -> {
-        if (!imeAnimating) return;
-        activeImeAnimations.clear();
-        imeAnimating = false;
-        currentImePx = targetImePx;
-        applySettledWebInsets(false);
-    };
     private volatile SessionNotifier.Diagnostics notifyDiagCache;
     private final Runnable deferredApkCheck = () -> send(TavernService.ACTION_APK_CHECK);
     private final ThermalMonitor.Listener thermalListener = (throttled, status) -> {
@@ -149,113 +133,53 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         configureEdgeToEdge();
         applyPalette(resolveDarkMode(getResources().getConfiguration()));
-        root = new FrameLayout(this);
+        composer = new FloatingComposer(this);
+        root = new NativeSessionDrawer(this);
         root.setBackgroundColor(BG);
-        // 全版本（Android 11–15）真正全面屏：
-        // - root 铺满整个窗口（不吃系统栏 padding），让壁纸与背景延展到透明状态栏/导航栏下方；
-        // - 原生启动页 launcher 按系统栏、挖孔与软键盘留出内边距；
-        // - WebView 在前端启用逐帧 IME 同步时始终铺满整屏（bottomMargin = 0），由 WindowInsetsAnimation.Callback
-        //   逐帧推送键盘高度给页面做 GPU 位移跟随，停稳后再收敛布局高度，避免软键盘开合时整页 WebView 尺寸跳变；
-        //   旧运行时或降级页面未认领同步时自动退回 bottomMargin 避让。
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets sysBars = insets.getInsets(WindowInsets.Type.systemBars());
-            Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
-            Insets bars = Insets.max(sysBars, cutout);
-            Insets ime = insets.getInsets(WindowInsets.Type.ime());
-            lastRootInsets = insets;
-            lastCutout = cutout;
-            lastBars = bars;
-            targetImePx = Math.max(0, ime.bottom);
-            lastLauncherPadding = Insets.of(bars.left, bars.top, bars.right, Math.max(bars.bottom, targetImePx));
-            applyLauncherInsets();
-            if (nativeBridge != null && nativeBridge.isImeSyncEnabled() && imeAnimating) {
-                return WindowInsets.CONSUMED;
-            }
-            currentImePx = targetImePx;
-            applyWebInsets(insets, cutout, bars, ime, false);
-            return WindowInsets.CONSUMED;
-        });
-        root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
-                WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
-            @Override
-            public void onPrepare(WindowInsetsAnimation animation) {
-                if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
-                activeImeAnimations.add(animation);
-                imeAnimating = true;
-                armImeAnimWatchdog();
-            }
-
-            @Override
-            public WindowInsetsAnimation.Bounds onStart(
-                    WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
-                if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
-                    activeImeAnimations.add(animation);
-                    imeAnimating = true;
-                    armImeAnimWatchdog();
-                    int lower = Math.max(0, bounds.getLowerBound().bottom);
-                    int upper = Math.max(0, bounds.getUpperBound().bottom);
-                    if (targetImePx == currentImePx && upper > lower) {
-                        targetImePx = (currentImePx <= lower) ? upper : lower;
-                    }
-                    if (nativeBridge != null && nativeBridge.isImeSyncEnabled()) {
-                        setWebBottomMargin(0);
-                        pushNativeImeFrame(currentImePx, targetImePx, true, true);
-                    }
-                }
-                return bounds;
-            }
-
-            @Override
-            public WindowInsets onProgress(
-                    WindowInsets insets, List<WindowInsetsAnimation> runningAnimations) {
-                boolean hasIme = false;
-                for (int i = 0; i < runningAnimations.size(); i++) {
-                    if ((runningAnimations.get(i).getTypeMask() & WindowInsets.Type.ime()) != 0) {
-                        hasIme = true;
-                        break;
-                    }
-                }
-                if (hasIme) {
-                    armImeAnimWatchdog();
-                    int imeBottom = Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom);
-                    currentImePx = imeBottom;
-                    if (nativeBridge != null && nativeBridge.isImeSyncEnabled()) {
-                        pushNativeImeFrame(imeBottom, targetImePx, true, true);
-                    }
-                }
-                return insets;
-            }
-
-            @Override
-            public void onEnd(WindowInsetsAnimation animation) {
-                if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
-                activeImeAnimations.remove(animation);
-                if (activeImeAnimations.isEmpty()) {
-                    handler.removeCallbacks(imeAnimWatchdog);
-                    imeAnimating = false;
-                    currentImePx = targetImePx;
-                    applySettledWebInsets(true);
-                }
-            }
-        });
         root.addView(buildLauncher());
         root.addView(buildWebView());
+        // M139 起 WebView 用系统 IME Insets 调整 visualViewport。旧内核只缩短 WebView 本身。
+        PackageInfo provider = WebView.getCurrentWebViewPackage();
+        boolean resizeWebView = !supportsImeViewport(provider == null ? null : provider.versionName);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            insets = composer.pageInsets(insets);
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            root.insets(bars, imeBottom);
+            int bottom = Math.max(bars.bottom, imeBottom);
+            lastLauncherPadding = Insets.of(bars.left, bars.top, bars.right, bottom);
+            applyLauncherInsets();
+            // 旧内核同时让出导航栏和键盘的并集，不再向网页单独补一次底部留白。
+            if (resizeWebView) setWebBottomMargin(bottom);
+            // 可视视口由 WebView 缩放时只传系统栏本身。抢先切换底部安全区会让
+            // 输入栏在仍是旧高度的页面上先跳一次，再随 visualViewport.resize 归位。
+            nativeBridge.updateSafeAreaInsets(NativeAppBridge.computeWebSafeAreaCssPx(
+                    bars.top, bars.right, resizeWebView ? 0 : bars.bottom, bars.left,
+                    getResources().getDisplayMetrics().density));
+            // 包括收起后的零值，始终交给 WebView；不截断系统分发，也不再逐帧调用 JS。
+            return insets;
+        });
+        root.attach(web);
         setContentView(root);
         applyBarColor(BG);
         root.requestApplyInsets();
 
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+        PerfBenchmark.setCallback(this::onBenchmarkFinished);
+        if (getIntent() != null && PerfBenchmark.ACTION_TEST_LOOP.equals(getIntent().getAction())) {
+            PerfBenchmark.request(this, getIntent().getData(), true);
+        }
+        if (!PerfBenchmark.isRequested()
+                && Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
         }
-        IntentFilter filter = new IntentFilter(INSTALL_ACTION);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(installReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(installReceiver, filter);
+        UpdatedReceiver.restore(this);
         ThermalMonitor tm = ThermalMonitor.get(this);
         tm.start();
         tm.addListener(thermalListener);
         boolean openFromSession = getIntent().hasExtra(EXTRA_SESSION_ID);
         showLauncher = !openFromSession && (!prefs().getBoolean("autoOpen", true) || getIntent().getBooleanExtra(EXTRA_SHOW_UPDATE, false));
-        send(TavernService.ACTION_START);
+        if (PerfBenchmark.isRequested()) showLauncher = false;
+        send(PerfBenchmark.isRequested() ? TavernService.ACTION_RESTART : TavernService.ACTION_START);
         // 错峰发起安装包检查，避免与首次解压和冷启动争抢 I/O。
         handler.postDelayed(deferredApkCheck, 2500L);
     }
@@ -265,7 +189,7 @@ public final class MainActivity extends Activity {
     private boolean darkMode;
     private int BG, CARD, TRACK, SEGMENT_TRACK, SEGMENT_CARD, HAIRLINE,
             INK, MUTED, ACCENT, DANGER, OK, WARN, SWITCH_THUMB_OFF, SWITCH_TRACK_OFF;
-    private FrameLayout root;
+    private NativeSessionDrawer root;
     private TextView statusTitle, statusDetail, footerText;
     private View statusDot;
     private Button batteryButton;
@@ -747,6 +671,12 @@ public final class MainActivity extends Activity {
             render();
         });
         listRow(tools, "分享日志", INK, v -> shareLogs());
+        divider(tools);
+        toggle(tools, "记录性能监控调试日志", PREF_PERF_MONITOR, false, this::syncPerformanceSampling);
+        TextView perfHint = label(tools, 12, MUTED, false);
+        perfHint.setText("高级开关，默认关闭。开启后仅在进入酒馆（WebView 可见）时采集帧率、内存、电量与温控快照，随日志和性能诊断导出；关闭或返回启动页即停止采样。");
+        perfHint.setPadding(dp(4), 0, dp(4), dp(10));
+        divider(tools);
         listRow(tools, "退出", INK, v -> {
             send(TavernService.ACTION_EXIT);
             finishAndRemoveTask();
@@ -771,6 +701,11 @@ public final class MainActivity extends Activity {
         advancedChevron.setText(advancedVisible ? "⌄" : "›");
         advanced = card(c, 0);
         advanced.setPadding(dp(10), dp(4), dp(10), dp(4));
+        toggle(advanced, "原生会话侧栏（实验）", "nativeSessionDrawer", true, this::render);
+        TextView drawerHint = label(advanced, 12, MUTED, false);
+        drawerHint.setText("沿用酒馆侧栏的布局和主题。");
+        drawerHint.setPadding(dp(4), 0, dp(4), dp(10));
+        divider(advanced);
         listRow(advanced, "救援存档", INK, v -> confirmRescueExport());
         TextView rescueHint = label(advanced, 12, MUTED, false);
         rescueHint.setText("不用启动酒馆也能按板块或具体条目导出存档、人物卡、世界书和设置（.dshtransfer，不含 API key），流式写盘防内存溢出；程序损坏时支持原始数据兜底。");
@@ -780,6 +715,11 @@ public final class MainActivity extends Activity {
         runtimeHint = label(advanced, 12, MUTED, false);
         runtimeHint.setText("切换不同版本的内置 DSH 运行时（按需下载，已下载版本支持离线切回，覆盖安装新版安装包时自动保留兼容的已选版本）。");
         runtimeHint.setPadding(dp(4), 0, dp(4), dp(10));
+        divider(advanced);
+        listRow(advanced, "性能基准测试（TEST_LOOP）", INK, v -> confirmBenchmark());
+        TextView benchHint = label(advanced, 12, MUTED, false);
+        benchHint.setText("临时切换到内置固定输出模型（不连外网），自动选卡、发一条消息并采样流式渲染与滚动帧间隔；测完恢复原模型配置。结果写入应用文件目录，用于 Firebase Test Lab Game Loop 测试。");
+        benchHint.setPadding(dp(4), 0, dp(4), dp(10));
         divider(advanced);
         listRow(advanced, "修复酒馆", INK, v -> confirmRepair());
         TextView repairHint = label(advanced, 12, MUTED, false);
@@ -840,14 +780,14 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                if (nativeBridge != null) nativeBridge.resetImeSyncForNavigation();
+                composer.disconnect();
+                root.channel.disconnect();
             }
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
                 if (nativeBridge != null) {
                     nativeBridge.repushSafeAreaInsets();
-                    nativeBridge.repushImeState();
                 }
             }
 
@@ -861,10 +801,10 @@ public final class MainActivity extends Activity {
                 ThermalMonitor tm = ThermalMonitor.get(MainActivity.this);
                 if (nativeBridge != null) {
                     nativeBridge.repushSafeAreaInsets();
-                    nativeBridge.repushImeState();
                     nativeBridge.pushThermalState(tm.isThrottled(), tm.currentStatus());
                 }
                 sampleWebColor();
+                PerfBenchmark.startIfReady(MainActivity.this, web, nativeBridge, loaded);
             }
 
             @Override
@@ -914,11 +854,6 @@ public final class MainActivity extends Activity {
         downloads = new WebDownloads(this, web);
         downloads.attach();
         nativeBridge = new NativeAppBridge(this, web);
-        nativeBridge.setOnImeSyncChanged(() -> {
-            if (lastRootInsets != null && !imeAnimating) {
-                applySettledWebInsets(false);
-            }
-        });
         nativeBridge.attach();
         web.setVisibility(View.GONE);
         return web;
@@ -949,9 +884,14 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void armImeAnimWatchdog() {
-        handler.removeCallbacks(imeAnimWatchdog);
-        handler.postDelayed(imeAnimWatchdog, IME_ANIM_WATCHDOG_MS);
+    static boolean supportsImeViewport(String version) {
+        if (version == null) return false;
+        int dot = version.indexOf('.');
+        try {
+            return Integer.parseInt(dot < 0 ? version : version.substring(0, dot)) >= 139;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
     }
 
     private void setWebBottomMargin(int bottomMargin) {
@@ -966,49 +906,6 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void pushNativeImeFrame(int imeBottomPx, int imeTargetPx, boolean animating, boolean fromNativeAnim) {
-        if (nativeBridge == null) return;
-        float density = getResources().getDisplayMetrics().density;
-        float imeCss = NativeAppBridge.computeImeCssPx(imeBottomPx, density);
-        float targetCss = NativeAppBridge.computeImeCssPx(imeTargetPx, density);
-        float restSafeBottomCss = NativeAppBridge.computeImeCssPx(lastBars != null ? lastBars.bottom : 0, density);
-        nativeBridge.pushImeFrame(imeCss, targetCss, animating, restSafeBottomCss, fromNativeAnim);
-    }
-
-    private void applySettledWebInsets(boolean fromNativeAnim) {
-        if (lastRootInsets == null) return;
-        Insets settledIme = Insets.of(0, 0, 0, Math.max(0, targetImePx));
-        applyWebInsets(lastRootInsets, lastCutout, lastBars, settledIme, fromNativeAnim);
-    }
-
-    private void applyWebInsets(
-            WindowInsets insets, Insets cutout, Insets bars, Insets ime, boolean fromNativeAnim) {
-        if (web == null) return;
-        boolean syncMode = nativeBridge != null && nativeBridge.isImeSyncEnabled();
-        int imeBottom = Math.max(0, ime.bottom);
-        setWebBottomMargin(syncMode ? 0 : imeBottom);
-        float density = getResources().getDisplayMetrics().density;
-        float[] css = NativeAppBridge.computeWebSafeAreaCssPx(
-                bars.top, bars.right, bars.bottom, bars.left, imeBottom, density);
-        if (nativeBridge != null) {
-            nativeBridge.updateSafeAreaInsets(css[0], css[1], css[2], css[3], false);
-            if (syncMode) {
-                pushNativeImeFrame(imeBottom, imeBottom, false, fromNativeAnim);
-            }
-        }
-        // 将系统栏与挖孔 insets 透传给 WebView（供支持 env(safe-area-inset-*) 的新版 WebView 与第三方插件使用）；
-        // 软键盘已由逐帧 IME 同步或 bottomMargin 消费，键盘弹起时同步剥离底部导航栏/挖孔 inset，避免页面再留一次底边空白。
-        Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
-        Insets webNav = imeBottom > 0 ? Insets.of(nav.left, nav.top, nav.right, 0) : nav;
-        Insets webCutout = imeBottom > 0 ? Insets.of(cutout.left, cutout.top, cutout.right, 0) : cutout;
-        WindowInsets webInsets = new WindowInsets.Builder(insets)
-                .setInsets(WindowInsets.Type.ime(), Insets.NONE)
-                .setInsets(WindowInsets.Type.navigationBars(), webNav)
-                .setInsets(WindowInsets.Type.displayCutout(), webCutout)
-                .build();
-        web.dispatchApplyWindowInsets(webInsets);
-    }
-
     /** 兜底底色与系统栏图标深浅：系统栏始终保持透明，仅按页面亮度切换浅色/深色图标。 */
     private void applyBarColor(int color) {
         if (color == barColor && root.getTag() != null) return;
@@ -1017,6 +914,7 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(color);
         Window w = getWindow();
         boolean light = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) > 150;
+        root.theme(color, light);
         WindowInsetsController c = w.getInsetsController();
         if (c == null) return;
         int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -1089,6 +987,16 @@ public final class MainActivity extends Activity {
             webPaused = true;
             web.onPause();
         }
+    }
+
+    private void syncPerformanceSampling() {
+        if (nativeBridge == null) return;
+        boolean enabled = activityResumed && web != null && web.getVisibility() == View.VISIBLE
+                && prefs().getBoolean(PREF_PERF_MONITOR, false);
+        if (enabled == performanceSampling) return;
+        performanceSampling = enabled;
+        if (enabled) nativeBridge.startPerformanceSampling();
+        else nativeBridge.stopPerformanceSampling();
     }
 
     private void syncFeelControls() {
@@ -1186,8 +1094,11 @@ public final class MainActivity extends Activity {
         boolean wasWeb = web.getVisibility() == View.VISIBLE;
         show(web, showWeb);
         show(launcher, !showWeb);
+        composer.sync(web, showWeb);
+        root.channel.sync(web, showWeb && prefs().getBoolean("nativeSessionDrawer", true));
         TavernService.uiWebVisible = showWeb;
         syncWebPauseState();
+        syncPerformanceSampling();
         if (showWeb) {
             if (!wasWeb) sampleWebColor();
             return;
@@ -1594,6 +1505,49 @@ public final class MainActivity extends Activity {
     // ---------------------------------------------------------------- 高级：修复酒馆
 
     private long repairShownAt;
+
+    // ---------------------------------------------------------------- 高级：性能基准（TEST_LOOP）
+
+    private void confirmBenchmark() {
+        dialogBuilder()
+                .setTitle("性能基准测试")
+                .setMessage("会重启酒馆，临时切换到内置的固定输出模型（固定节奏、固定长度，不连外网），"
+                        + "自动选「性能基准卡」、发一条消息，采集流式渲染与滚动的帧间隔、长任务、内存、电量与温控；"
+                        + "测完恢复原来的模型配置。\n\n结果写入应用外部文件目录（Android/data/.../files/bench/result.json），"
+                        + "也保存在应用内部 files/bench/。")
+                .setPositiveButton("开始测试", (d, w) -> startBenchmark())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void startBenchmark() {
+        if (PerfBenchmark.isRequested()) {
+            Toast.makeText(this, "基准测试已经在进行中", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PerfBenchmark.request(this, null, false);
+        showLauncher = false;
+        send(TavernService.ACTION_RESTART);
+        render();
+    }
+
+    private void onBenchmarkFinished(boolean ok, String savedPath, JSONObject report, boolean autoFinish) {
+        if (autoFinish) {
+            finish();
+            return;
+        }
+        showLauncher = true;
+        render();
+        String summary = report != null ? report.optString("summary", "") : "";
+        StringBuilder message = new StringBuilder(summary);
+        if (savedPath != null) message.append("\n\n结果文件：\n").append(savedPath);
+        dialogBuilder()
+                .setTitle(ok ? "性能基准完成" : "性能基准未完成")
+                .setMessage(message.toString())
+                .setPositiveButton("知道了", null)
+                .show();
+        send(TavernService.ACTION_RESTART);
+    }
 
     private void confirmRepair() {
         dialogBuilder()
@@ -2502,6 +2456,7 @@ public final class MainActivity extends Activity {
             params.setSize(apk.length());
             if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
             int id = installer.createSession(params);
+            boolean committed = false;
             try (PackageInstaller.Session session = installer.openSession(id)) {
                 try (InputStream in = new FileInputStream(apk); OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
                     byte[] buf = new byte[1 << 16];
@@ -2509,9 +2464,15 @@ public final class MainActivity extends Activity {
                     while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                     session.fsync(out);
                 }
-                Intent callback = new Intent(INSTALL_ACTION).setPackage(getPackageName());
+                Intent callback = UpdatedReceiver.prepare(this, id, apk);
                 int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
                 session.commit(android.app.PendingIntent.getBroadcast(this, id, callback, flags).getIntentSender());
+                committed = true;
+            } finally {
+                if (!committed) {
+                    UpdatedReceiver.discard(this, id);
+                    installer.abandonSession(id);
+                }
             }
         } catch (Exception e) {
             TavernService.updateState = "ready";
@@ -2519,21 +2480,6 @@ public final class MainActivity extends Activity {
             render();
         }
     }
-
-    private final BroadcastReceiver installReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (confirm != null) startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } else if (status != PackageInstaller.STATUS_SUCCESS) {
-                TavernService.updateState = "ready";
-                TavernService.updateMessage = "安装没有完成：" + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                render();
-            }
-        }
-    };
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -2577,19 +2523,21 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        UpdatedReceiver.restore(this);
         activityResumed = true;
         TavernService.uiForeground = true;
         syncWebPauseState();
-        if (nativeBridge != null) nativeBridge.startPerformanceSampling();
+        syncPerformanceSampling();
     }
 
     @Override
     protected void onPause() {
+        composer.dismiss();
         activityResumed = false;
         TavernService.uiForeground = false;
         HapticSoundEngine.get(this).cancelPending();
         syncWebPauseState();
-        if (nativeBridge != null) nativeBridge.stopPerformanceSampling();
+        syncPerformanceSampling();
         super.onPause();
     }
 
@@ -2604,6 +2552,13 @@ public final class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent != null && PerfBenchmark.ACTION_TEST_LOOP.equals(intent.getAction())) {
+            PerfBenchmark.request(this, intent.getData(), true);
+            showLauncher = false;
+            render();
+            send(TavernService.ACTION_RESTART);
+            return;
+        }
         send(TavernService.ACTION_START);
         if (intent.hasExtra(EXTRA_SESSION_ID)) {
             showLauncher = false;
@@ -2656,6 +2611,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (root.back()) return;
         if (web.getVisibility() == View.VISIBLE) {
             cancelBackFallback();
             if (web.canGoBack()) {
@@ -2694,14 +2650,14 @@ public final class MainActivity extends Activity {
         if (runtimeScanDialog != null && runtimeScanDialog.isShowing()) runtimeScanDialog.dismiss();
         if (runtimeDialog != null && runtimeDialog.isShowing()) runtimeDialog.dismiss();
         cancelBackFallback();
-        handler.removeCallbacks(imeAnimWatchdog);
         handler.removeCallbacks(deferredApkCheck);
         handler.removeCallbacks(poll);
         ThermalMonitor.get(this).removeListener(thermalListener);
         TavernService.uiForeground = false;
         TavernService.uiWebVisible = false;
-        unregisterReceiver(installReceiver);
         if (downloads != null) downloads.destroy();
+        composer.disconnect();
+        root.channel.disconnect();
         web.destroy();
         super.onDestroy();
     }

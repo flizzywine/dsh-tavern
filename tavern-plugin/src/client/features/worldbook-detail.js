@@ -2,9 +2,11 @@
 		// The book's page in the 舞台素材 language, like the card detail page: ‹ name ✎ … ⋯ (导出 · 重命名文件… · 在对话中引用 ·
 		// 删除世界书…), then StageSection headings — 设置 (全局生效, 说明), 人物卡 (the cards bound to it: a name opens that card's page in
 		// 人物卡库, ✕ unbinds, ＋ binds another), 条目 (search,
-		// the lamp filter, the sort (书中顺序 · 注入顺序 · 标题) and ＋ on one row; groups 常驻 · 非常驻 · 禁用 · 仅后台变量更新, each a windowed list). An entry's lamp is its
+		// the lamp filter, the sort (世界书内条目顺序 · 注入顺序 · 标题) and ＋ on one row; groups 常驻 · 非常驻 · 禁用 · 仅后台变量更新, each a windowed list). An entry's lamp is its
 		// state (蓝 常驻, 绿 非常驻, 灰 禁用). Every change saves itself when it is left (R17): one entry update per change, the book
 		// itself only when an entry is added or deleted; the head says 正在保存… / 已保存.
+		// Sorted by 注入顺序 (and not searching) a group's rows reorder (the shared useListReorder: drag, a touch hold then drag,
+		// Alt+↑↓; the row menu's 上移 / 下移): a drop writes the entries' 排序 (order) in one update, planPromptOrderMove.
 		const WORLD_BOOK_CHANNEL_OPTIONS = [
 			{ value: "prefix", label: (globalThis.__dshTavernT?.("worldbookDetail.channelPrefix") ?? "注入头部") },
 			{ value: "tail", label: (globalThis.__dshTavernT?.("worldbookDetail.channelTail") ?? "注入尾部") }
@@ -155,7 +157,7 @@
 				});
 			}
 
-			function executeMove(movedIds, targetZone, targetIndex, successLabel) {
+			async function executeMove(movedIds, targetZone, targetIndex, successLabel) {
 				if (!movedIds || !movedIds.length || props.pending > 0 || props.deleting) return;
 				const plan = planWorldBookBatchLayoutMove({
 					prefix: prefix,
@@ -169,6 +171,8 @@
 					return;
 				}
 				if (!plan.changed) return;
+				setNotice("");
+				if (!await props.onApplyOperations(plan.operations)) return;
 				const skippedText = plan.skippedLockedIds && plan.skippedLockedIds.length
 					? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookBatch.skippedLocked", { p0: plan.skippedLockedIds.length }) : ("（已跳过 " + plan.skippedLockedIds.length + " 条锁定尾部的动态条目）"))
 					: "";
@@ -191,7 +195,6 @@
 						});
 					}
 				}
-				props.onApplyOperations(plan.operations, plan.prefix.concat(plan.tail));
 			}
 
 			function moveSelected(fromZone) {
@@ -220,13 +223,14 @@
 				});
 			}
 
-			function handleUndo() {
+			async function handleUndo() {
 				if (!undoStack.length || props.pending > 0 || props.deleting) return;
 				const last = undoStack[undoStack.length - 1];
+				const ops = last.map(function (item) { return { op: "update", ref: item.ref, patch: item.patch }; });
+				setNotice("");
+				if (!await props.onApplyOperations(ops)) return;
 				setUndoStack(function (prev) { return prev.slice(0, -1); });
 				setNotice(globalThis.__dshTavernT?.("worldbookBatch.undone") ?? "已撤销上一步调整");
-				const ops = last.map(function (item) { return { op: "update", ref: item.ref, patch: item.patch }; });
-				props.onApplyOperations(ops, null);
 			}
 
 			function clearDrag() {
@@ -447,6 +451,7 @@
 					props.pending > 0
 						? h("span", { className: "dsh-wbb-status", role: "status" }, "正在保存…")
 						: (notice ? h("span", { className: "dsh-wbb-status is-ok", role: "status" }, notice) : null)),
+				props.saveNotes,
 				totalCount === 0
 					? h("div", { className: "dsh-wbb-zero" }, "这本书里还没有常驻条目。将条目状态切换为「常驻」后即可在这里批量调整注入位置与顺序。")
 					: h("div", { className: "dsh-wbb-board" },
@@ -495,12 +500,26 @@
 		function worldBookViewClone(view) { return JSON.parse(JSON.stringify(view || { displayName: "", description: "", entries: [], diagnostics: [] })); }
 		// One entry in a group: its lamp (a menu: 常驻 / 非常驻 / 禁用), the name and the quiet hint; a click opens it. `children` is
 		// the entry's fields when it opens in place.
+		// `reorder`: the row's useListReorder props when its group can be reordered; `menuItems(close)`: its right click / long
+		// press menu (the same items as ⋯). Presses and keys inside the opened fields are the fields' own.
 		function WorldBookEntryRow(props) {
 			const h = React.createElement, entry = props.entry, title = worldBookEntryTitle(entry), hint = worldBookEntryHint(entry);
 			const gateState = worldBookEntryGateState(entry), gateLabel = worldBookEntryGateLabel(gateState);
 			const effectiveOff = gateState ? gateState !== "on" : entry.enabled === false;
-			return h("li", { className: "dsh-wbd-entry", role: "option", "aria-selected": !!props.selected, "data-open": props.children ? true : undefined, "data-off": effectiveOff || undefined, "data-gate": gateState || undefined },
+			const reorder = props.reorder || {}, reorderable = !!reorder["data-reorder-id"];
+			const rowMenu = packUi.useContextMenu({ label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c95d29dd", { p0: title }) : ("「" + title + "」操作")), content: props.menuItems || null, hold: !reorderable });
+			const own = function (name) {
+				const handlers = [reorder[name], rowMenu.target[name]].filter(Boolean);
+				return handlers.length ? function (event) {
+					if (event.target && event.target.closest && event.target.closest(".dsh-wbd-editor")) return;
+					handlers.forEach(function (handler) { handler(event); });
+				} : undefined;
+			};
+			const rowProps = Object.assign({}, reorder, rowMenu.target, { onPointerDown: own("onPointerDown"), onKeyDown: own("onKeyDown"), onContextMenu: own("onContextMenu") });
+			return h("li", Object.assign(rowProps, { className: "dsh-wbd-entry", role: "option", tabIndex: -1, "aria-selected": !!props.selected, "data-open": props.children ? true : undefined, "data-off": effectiveOff || undefined, "data-gate": gateState || undefined }),
 				h("div", { className: "dsh-wbd-entry-row", onClick: props.onOpen },
+					reorderable ? h("span", { className: "dsh-wbd-entry-grip", "aria-hidden": true, title: (globalThis.__dshTavernT?.("common.2980f293") ?? "拖动排序") },
+						h("svg", { width: 10, height: 16, viewBox: "0 0 10 16", fill: "currentColor" }, [4, 8, 12].map(function (y) { return h(React.Fragment, { key: y }, h("circle", { cx: 3, cy: y, r: 1.2 }), h("circle", { cx: 7, cy: y, r: 1.2 })); }))) : null,
 					h(packUi.LampMenu, { mode: worldBookEntryLamp(entry), onOff: isMvuUpdateEntry(entry) || isMvuCodeEntry(entry), words: WORLD_BOOK_LAMP_WORDS, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c701008c", { p0: title }) : ("「" + title + "」的状态")),
 						anchorClassName: "ap-item-lamp-anchor", className: "ap-item-lamp", onChange: props.onLamp }),
 					h("button", { type: "button", className: "dsh-wbd-entry-main", "aria-expanded": !!props.selected, title: title,
@@ -509,7 +528,8 @@
 						gateLabel ? h("span", { className: "dsh-wbd-gate-badge", "data-gate": gateState }, gateLabel) : null,
 						hint ? h("span", { className: "dsh-wbd-entry-hint" }, hint) : null),
 					props.menu || null),
-				props.children || null);
+				props.children || null,
+				rowMenu.layer || null);
 		}
 		// 内容: the text reads as prose under its label (like the card page's opened texts); ✎ or a double click turns it into the
 		// field, which saves when it is left.
@@ -604,9 +624,19 @@
 				try { return normalizeWorldBookEntrySort(window.localStorage.getItem(WORLD_BOOK_ENTRY_SORT_STORAGE_KEY)); }
 				catch (_) { return "book"; }
 			});
+			const [entrySortReversed, setEntrySortReversedState] = React.useState(function () {
+				try { return window.localStorage.getItem(WORLD_BOOK_ENTRY_SORT_REVERSE_STORAGE_KEY) === "1"; }
+				catch (_) { return false; }
+			});
+			function setEntrySortReversed(value) {
+				setEntrySortReversedState(value);
+				try { window.localStorage.setItem(WORLD_BOOK_ENTRY_SORT_REVERSE_STORAGE_KEY, value ? "1" : "0"); } catch (_) {}
+			}
+			// Another sort starts 正序 (as 人物卡库).
 			function changeEntrySort(value) {
 				const next = normalizeWorldBookEntrySort(value);
 				setEntrySort(next);
+				setEntrySortReversed(false);
 				try { window.localStorage.setItem(WORLD_BOOK_ENTRY_SORT_STORAGE_KEY, next); } catch (_) {}
 			}
 			const [openRefs, setOpenRefs] = React.useState(function () { return props.initialOpenRef ? new Set([props.initialOpenRef]) : new Set(); });
@@ -650,11 +680,14 @@
 						if (mountedRef.current && err.code === "REVISION_CONFLICT") {
 							const entries = new Map(confirmedViewRef.current.entries.map(entry => [entry.ref, entry]));
 							const targets = (update.operations || []).filter(op => op.ref).map(({ ref }) => ({ ref, uid: entries.get(ref)?.sourceUid }));
-							const op = update.operations?.[0];
-							const labels = { comment: "标题", content: "内容", enabled: "启用", constant: "常驻", primaryKeys: "触发词", secondaryKeys: "二级触发词", channel: "注入位置", description: "说明", name: "书名" };
-							const fields = update.channel ? { channel: update.channel } : op?.patch || update;
-							const preview = op?.op === "add" ? "新增条目" : op?.op === "delete" ? "删除条目：" + entries.get(op.ref)?.title :
-								Object.entries(fields).map(([key, value]) => labels[key] + "：" + (key === "channel" ? WORLD_BOOK_CHANNEL_LABELS[value] || "跟随当前世界书全局设置" : typeof value === "boolean" ? (value ? "是" : "否") : String(value) || "（清空）")).join("\n");
+							const labels = { comment: "标题", content: "内容", enabled: "启用", constant: "常驻", primaryKeys: "触发词", secondaryKeys: "二级触发词", channel: "注入位置", description: "说明", name: "书名", order: "排序", position: "插入点", depth: "深度", role: "角色" };
+							const preview = (update.operations || [{ patch: update }]).map(function (op) {
+								if (op.op === "add") return "新增条目";
+								const title = entries.get(op.ref)?.title || "";
+								if (op.op === "delete") return "删除条目：" + title;
+								const fields = Object.entries(op.patch).map(([key, value]) => (labels[key] || key) + "：" + (key === "channel" ? WORLD_BOOK_CHANNEL_LABELS[value] || "跟随当前世界书全局设置" : typeof value === "boolean" ? (value ? "是" : "否") : String(value) || "（清空）"));
+								return [title, ...fields].filter(Boolean).join("\n");
+							}).join("\n\n");
 							conflict.reject({ update, targets, preview });
 						} else if (mountedRef.current) setError(err);
 					}
@@ -767,10 +800,43 @@
 			}
 			const entries = draft.entries || [];
 			const title = draft.displayName || (globalThis.__dshTavernT?.("worldbookDetail.b8fa090b") ?? "未命名世界书");
-			const entryMenu = function (entry) {
+			// 注入顺序: `ref` goes in front of `beforeRef` (null = last) within its group as shown (倒序 shows it turned round).
+			// One update with the planned 排序 writes.
+			function moveEntry(groupKey, ref, beforeRef) {
+				if (deletingRef.current || !mountedRef.current) return;
+				// A drag keeps the handler from pointerdown. After a refresh either ref may be gone or point to a different row.
+				if (entries !== draftRef.current.entries) return;
+				const group = sortWorldBookEditorGroups(groupWorldBookEditorEntries(entries, "", "all"), entries, "prompt")[groupKey].map(function (item) { return item.entry; });
+				if (entrySortReversed) {
+					// The new order as shown, turned back: the entry that follows `ref` there is the one it goes in front of.
+					const shown = group.map(function (entry) { return entry.ref; }).reverse().filter(function (key) { return key !== ref; });
+					shown.splice(beforeRef === null ? shown.length : shown.indexOf(beforeRef), 0, ref);
+					shown.reverse();
+					beforeRef = shown[shown.indexOf(ref) + 1] ?? null;
+				}
+				const find = function (key) { return group.find(function (entry) { return entry.ref === key; }) || null; };
+				const moved = find(ref);
+				if (!moved) return;
+				const plan = planPromptOrderMove(group, moved, beforeRef === null ? null : find(beforeRef));
+				if (!plan.length) return;
+				const patches = new Map(plan.map(function (item) { return [item.entry.ref, item.patch]; }));
+				return persist({ operations: plan.map(function (item) { return { op: "update", ref: item.entry.ref, patch: item.patch }; }) }, function (base) {
+					return Object.assign({}, base, { entries: (base.entries || []).map(function (entry) { return patches.has(entry.ref) ? Object.assign({}, entry, patches.get(entry.ref)) : entry; }) });
+				});
+			}
+			// An entry's menu items (⋯ and its right click / long press): 上移 · 下移 while its group reorders, 删除条目…. A pick does not
+			// reach the row (its click opens or closes the entry).
+			const entryMenuItems = function (entry, groupKey, close) {
+				const ids = (reorderIds[groupKey] || []), at = ids.indexOf(entry.ref), movable = reorderOn && ids.length > 1 && at >= 0;
+				return h(React.Fragment, null,
+					movable ? h(ui.MenuItem, { disabled: at <= 0, onClick: function (event) { event.stopPropagation(); close(); moveEntry(groupKey, entry.ref, ids[at - 1]); } }, (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移")) : null,
+					movable ? h(ui.MenuItem, { disabled: at >= ids.length - 1, onClick: function (event) { event.stopPropagation(); close(); moveEntry(groupKey, entry.ref, ids[at + 2] ?? null); } }, (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移")) : null,
+					h(ui.MenuItem, { danger: true, onClick: function () { close(); removeEntry(entry); } }, (globalThis.__dshTavernT?.("common.97470a51") ?? "删除条目")));
+			};
+			const entryMenu = function (entry, groupKey) {
 				return h(ui.Popover, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c95d29dd", { p0: worldBookEntryTitle(entry) }) : ("「" + worldBookEntryTitle(entry) + "」操作")), className: "dsh-wbd-entry-more",
 					trigger: function (t) { return h(ui.IconButton, { icon: "more", label: (globalThis.__dshTavernT?.("worldbookDetail.acd3b86a") ?? "条目操作"), "aria-expanded": t.open, className: "ap-icon-button dsh-card-row-icon", onClick: function (event) { event.stopPropagation(); t.toggle(event); } }); },
-					content: function (close) { return h(ui.MenuItem, { danger: true, onClick: function () { close(); removeEntry(entry); } }, (globalThis.__dshTavernT?.("worldbookDetail.99056fd2") ?? "删除条目…")); } });
+					content: function (close) { return entryMenuItems(entry, groupKey, close); } });
 			};
 			const currentBookChannel = worldBookChannelValue(draft.channel);
 			const editor = function (entry) {
@@ -801,11 +867,11 @@
 					name,
 					pending || saved ? h("span", { className: "ap-save-state dsh-wbd-save", role: "status" }, pending ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")) : null,
 					more));
+			const saveNotes = h(React.Fragment, null, conflict.notice, error ? h(ui.HintLine, { text: error }) : null);
 			const notes = h(React.Fragment, null,
-				conflict.notice,
+				batchOpen ? null : saveNotes,
 				props.stale && !conflict.notice ? h(ui.HintLine, { text: (globalThis.__dshTavernT?.("worldbookDetail.fcc8afeb") ?? "这本世界书在别处改过了"), action: (globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"), onAction: props.onReload }) : null,
 				props.error ? h(ui.HintLine, { text: props.error }) : null,
-				error ? h(ui.HintLine, { text: error }) : null,
 				(record.view.diagnostics || []).map(function (item, index) { return h(ui.HintLine, { key: "d" + index, text: item.message }); }));
 			// ---- 设置 and 人物卡
 			const channelGroupKeys = function (event) {
@@ -877,8 +943,16 @@
 					h(WorldBookAddMenu, { label: (globalThis.__dshTavernT?.("common.79cd85fb") ?? "绑定人物卡"), noun: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), choices: unbound.map(function (card) { return { value: card.path, name: card.name || card.path, note: "" }; }),
 						loading: false, disabled: props.bindingBusy, onOpen: function () {}, onPick: props.onBindCard })));
 			// ---- 条目
-			const groups = sortWorldBookEditorGroups(groupWorldBookEditorEntries(entries, deferredQuery, filter), entries, entrySort);
+			const groups = sortWorldBookEditorGroups(groupWorldBookEditorEntries(entries, deferredQuery, filter), entries, entrySort, entrySortReversed);
 			const narrowing = !!deferredQuery.trim() || filter !== "all";
+			// A search leaves gaps in a group, so only the whole group (the lamp filter shows whole groups) reorders.
+			const reorderOn = entrySort === "prompt" && !deferredQuery.trim() && !deleting;
+			const reorderIds = {}, reorders = {};
+			for (const group of WORLD_BOOK_ENTRY_GROUPS) {
+				const key = group.key, ids = groups[key].map(function (item) { return item.entry.ref; });
+				reorderIds[key] = ids;
+				reorders[key] = useListReorder({ ids: ids, enabled: reorderOn && ids.length > 1, onMove: function (id, beforeId) { moveEntry(key, id, beforeId); } });
+			}
 			const filterName = WORLD_BOOK_ENTRY_FILTERS.find(function (item) { return item[0] === filter; })[1];
 			const filterMenu = h(ui.Popover, { label: (globalThis.__dshTavernT?.("common.51543d15") ?? "筛选条目"), className: "ap-filter-anchor",
 				trigger: function (t) { return h(ui.Button, { className: "ap-icon-button", "data-on": filter !== "all" || undefined, "aria-label": filter === "all" ? (globalThis.__dshTavernT?.("common.51543d15") ?? "筛选条目") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.d246e184", { p0: filterName }) : ("筛选条目：" + filterName)), "aria-expanded": t.open, title: (globalThis.__dshTavernT?.("common.dcce9a14") ?? "筛选"), onClick: t.toggle }, h(ui.Glyph, { name: "filter" })); },
@@ -891,12 +965,15 @@
 			const tools = h("div", { className: "dsh-wbd-tools" },
 				h(ui.PackSearchBox, { label: (globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"), placeholder: (globalThis.__dshTavernT?.("worldbookDetail.df7533b0") ?? "搜索标题、内容或触发词"), value: query, onChange: setQuery }),
 				filterMenu,
-				h(ui.SortMenu, { sort: entrySort, onSort: changeEntrySort, sorts: WORLD_BOOK_ENTRY_SORTS }),
+				h(ui.SortMenu, { sort: entrySort, onSort: changeEntrySort, sorts: WORLD_BOOK_ENTRY_SORTS, reversed: entrySortReversed, onReverse: setEntrySortReversed }),
 				h(ui.IconButton, { icon: "plus", label: (globalThis.__dshTavernT?.("worldbookDetail.ca62aa6b") ?? "新增条目"), disabled: pending > 0, onClick: addEntry }));
-			const row = function (item) {
-				const entry = item.entry, open = openRefs.has(entry.ref);
-				return h(WorldBookEntryRow, { key: entry.ref, entry: entry, selected: open, onOpen: function () { openEntry(entry.ref); },
-					onLamp: function (mode) { return patchEntry(entry.ref, worldBookLampPatch(mode)); }, menu: open ? entryMenu(entry) : null }, open ? editor(entry) : null);
+			const row = function (groupKey) {
+				return function (item) {
+					const entry = item.entry, open = openRefs.has(entry.ref);
+					return h(WorldBookEntryRow, { key: entry.ref, entry: entry, selected: open, onOpen: function () { openEntry(entry.ref); },
+						reorder: reorders[groupKey].row(entry.ref), menuItems: function (close) { return entryMenuItems(entry, groupKey, close); },
+						onLamp: function (mode) { return patchEntry(entry.ref, worldBookLampPatch(mode)); }, menu: open ? entryMenu(entry, groupKey) : null }, open ? editor(entry) : null);
+				};
 			};
 			const shownGroups = WORLD_BOOK_ENTRY_GROUPS.filter(function (group) { return groups[group.key].length; });
 			const list = deleting ? h(PanelLoading, { shape: "fields", label: (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") })
@@ -904,7 +981,7 @@
 				: !shownGroups.length ? h(EmptyState, { query: deferredQuery, filter: filter !== "all" ? filterName : "", noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), onClear: function () { setQuery(""); setFilter("all"); } })
 				: shownGroups.map(function (group) {
 					return h(ui.StageSection, { key: group.key, level: 2, title: group.title, meta: groups[group.key].length, help: group.help, foldKey: "worldbook-detail:group:" + group.key, className: "dsh-wbd-group", reveal: narrowing },
-						h(ui.WindowedItems, { className: "dsh-wbd-entries", label: group.title, items: groups[group.key], render: row }));
+						h(ui.WindowedItems, { className: "dsh-wbd-entries" + (reorders[group.key].dragging ? " is-dragging" : ""), label: group.title, items: groups[group.key], render: row(group.key) }));
 				});
 			const entryCount = narrowing ? groups.constant.length + groups.keyword.length + groups.off.length + groups.background.length + " / " + entries.length : entries.length;
 			const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };
@@ -913,6 +990,8 @@
 			return h("div", { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
 				h("section", { className: "ap-ui dsh-wbd-detail", "aria-label": title, tabIndex: -1, onKeyDown: keys }, head, notes, body),
 				batchOpen ? h(WorldBookBatchLayoutModal, {
+					key: conflict.epoch,
+					saveNotes: saveNotes,
 					bookName: title,
 					entries: entries,
 					bookChannel: currentBookChannel,

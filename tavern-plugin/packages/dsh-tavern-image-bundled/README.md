@@ -284,7 +284,7 @@ ComfyUI 能提供采样步数时，正文插图卡和舞台会显示当前进度
 | ComfyUI | API 格式工作流，支持 Bearer / Basic 鉴权 |
 | NovelAI / 同协议第三方 | NovelAI 生图协议 |
 | OpenAI / Images 兼容中转 | Images 接口，可处理 Base64 和图片 URL 返回 |
-| Google Gemini 原生 | 原生 `generateContent` 图片响应 |
+| Google Gemini 原生 | 默认使用 `generateContent`，也可选择 Google Gemini · Interactions |
 | Banana / Gemini 聊天兼容中转 | `chat/completions` 中的图片内容或链接 |
 | Grok Images | xAI 图片接口 |
 | Seedream / 火山方舟 | Ark 图片接口 |
@@ -293,6 +293,8 @@ ComfyUI 能提供采样步数时，正文插图卡和舞台会显示当前进度
 | DSH AGY / Antigravity | 通过本机 `dsh-agy-image` 生图，支持多张参考图和自动匹配画幅 |
 | SD WebUI / Forge | `sdapi/v1/txt2img` |
 | 自定义 API | 选择 OpenAI Images、Gemini、Gemini Chat、AtlasCloud 原生异步接口、Seedream、Grok、Qwen、Anima、SD WebUI 或 NovelAI 协议 |
+
+新增「Google Gemini 原生」或「Google Gemini · Interactions」渠道时，插件默认填入 `gemini-nano-banana-3`。已有渠道继续使用保存的模型 ID。要切换模型，请在该渠道中修改「模型」，再点「保存并测试连接」。
 
 同一个提供商可以配置多条渠道，分别保存名称、地址、模型和鉴权；自定义 API 渠道可选择受支持的协议，包括 AtlasCloud。可以在自己的服务和不同中转之间切换，无需把原配置删掉再重新填写。复制渠道后，需要给副本填写自己的密钥。
 
@@ -409,7 +411,9 @@ OpenAI Images 协议的渠道（含选择该协议的自定义 API）可以设�
 
 工作流模式适合继续使用你在 ComfyUI 中调好的流程。导入的必须是 **API 格式 JSON**，普通的画布工作流 JSON 不能直接作为生成请求使用。
 
-插件会识别正负提示词、尺寸、采样参数、底模和 LoRA 等绑定。可以保存多份工作流，设定默认流程，按不同画风切换；识别不符合预期时，可以在编辑区调整绑定。
+在导入预览或已保存的工作流中展开 **手动映射**。按节点编号、标题、类型或字段内容搜索，移除误选的字段，再为正负提示词、种子、宽高、步数、CFG、Guidance 或底模添加输入字段。同一参数可以写入多个节点，宽度和高度也可以分别来自两个节点。图片输出请选择在 ComfyUI 历史记录中返回图片的节点。
+
+例如，采样器的种子接到了自定义节点 #42 的数值输入，就把「种子」映射到 #42 的对应字段。已连线的输入要选择上游节点，含 `%prompt` 或 `%negative` 的字段由占位符控制，可在节点图中编辑。导入时点「确认导入」，已有工作流点「保存映射」后再试跑。手动清空的可选映射会在重新识别和重启后保持为空。
 
 可视化编辑支持查看节点和连线、缩放和平移、拖动节点，在右侧修改已有节点的文字、数字和开关输入。保存时会备份旧文件，并保存节点位置；同一文件已被其他操作修改时，会提示重新打开，避免覆盖。
 

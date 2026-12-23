@@ -170,6 +170,8 @@ jobs:
     concurrency:
       group: github-pages
       cancel-in-progress: false
+    env:
+      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -190,8 +192,32 @@ jobs:
           git show "FETCH_HEAD:dsh-tavern-runtime.json" > "$RUNNER_TEMP/dist-manifest.json"
           node .github/scripts/write-dist-pointer.mjs "$dist_commit" "$RUNNER_TEMP/dist-manifest.json" website/dist/dist-latest.json main
       - uses: actions/upload-pages-artifact@v4
+        id: upload-pages
         with:
+          name: ${{ env.PAGES_ARTIFACT_NAME }}
           path: website/dist
+      # Wait for the exact upload to become readable through the same Actions
+      # artifact service deploy-pages queries. Retry the read before creating a deployment.
+      - name: Check Pages artifact availability
+        id: check-pages-artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          artifact-ids: ${{ steps.upload-pages.outputs.artifact_id }}
+          path: ${{ runner.temp }}/pages-artifact-check
+      - name: Wait for artifact propagation
+        if: steps.check-pages-artifact.outcome == 'failure'
+        run: sleep 10
+      - name: Recheck Pages artifact availability
+        if: steps.check-pages-artifact.outcome == 'failure'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        timeout-minutes: 1
+        with:
+          artifact-ids: ${{ steps.upload-pages.outputs.artifact_id }}
+          path: ${{ runner.temp }}/pages-artifact-check
       - name: Deploy website with dist pointer
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}

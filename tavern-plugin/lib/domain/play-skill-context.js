@@ -4,7 +4,7 @@ import { canonicalTavernSkillName } from './tavern-skills.js'
 import reminders from './system-reminders.cjs'
 
 const catalogBlock = /<available_skills>\s*([\s\S]*?)\s*<\/available_skills>/i
-const skillRow = /^- `([a-z0-9]+(?:-[a-z0-9]+)*)`:/gm
+const skillRow = /^- `([^`\r\n]+)`:/gm
 const skillTools = new Set(['skill', USE_SKILL_TOOL, 'tavern_read_skill_reference'])
 const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 

@@ -1,3 +1,4 @@
+import { sizeFields } from './comfy-workflows.js'
 import { applyModuleWorkflowValues } from './template-modules.js'
 import { applyWorkflowLora, loraBindingKey, scanWorkflowLoras } from './comfy-lora.js'
 import { activePromptBlocks } from './prompt-structure.js'
@@ -17,7 +18,7 @@ import { compileCharacterList, resolveNameTokenMatches, injectDefinitions } from
 function setBinding(prompt, items, value) {
   for (const item of items ?? []) {
     const node = prompt[item.node]
-    if (node && Object.hasOwn(node.inputs, item.input)) node.inputs[item.input] = value
+    if (node && Object.hasOwn(node.inputs, item.input) && !Array.isArray(node.inputs[item.input])) node.inputs[item.input] = value
   }
 }
 
@@ -26,22 +27,31 @@ function hasSizeInputs(inputs) {
 }
 
 export function boundSizeInputs(prompt, bindings) {
-  return [...new Set((bindings ?? []).map(item => item?.node))].map(id => prompt[id]?.inputs).filter(hasSizeInputs)
+  return sizeFields(bindings).filter(({ node, input }) => Number.isFinite(prompt[node]?.inputs?.[input]))
 }
 
-function applySize(prompt, size, workflowSizes, globalSizes, bindings) {
+function applySize(prompt, size, workflowSizes, globalSizes, bindings, manual) {
   const bound = boundSizeInputs(prompt, bindings)
+  if (manual && !bound.length) return null
   const pixels = /^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i.exec(String(size ?? '').trim())
   const preset = workflowSizes?.[size]
   let target = pixels ? { width: Number(pixels[1]), height: Number(pixels[2]) } : preset
   if (!target || !(target.width > 0 && target.height > 0)) {
     // 工作流里不同节点可能特意使用不同尺寸，默认生成时保留原图的分工。
-    if (bound.length) return { width: bound[0].width, height: bound[0].height }
+    if (bound.length) {
+      const saved = {}
+      for (const { node, input, axis } of bound) saved[axis] ??= prompt[node].inputs[input]
+      return hasSizeInputs(saved) ? saved : null
+    }
     target = globalSizes?.[size]
   }
   if (!target) return null
   // 没有绑定时跳过放大、缩放、裁剪等节点，保留后处理的尺寸。
-  const inputs = bound.length ? bound : Object.values(prompt)
+  if (bound.length) {
+    for (const { node, input, axis } of bound) prompt[node].inputs[input] = target[axis]
+    return target
+  }
+  const inputs = Object.values(prompt)
     .filter(node => hasSizeInputs(node?.inputs) && !/upscale|scale|resize|crop|pad/i.test(String(node.class_type ?? '')))
     .map(node => node.inputs)
   if (!inputs.length) return null
@@ -195,12 +205,12 @@ export function compileJob({ workflow, params, config, definitions, onStage = nu
     }
   }
 
-  const size = applySize(prompt, params.size, workflow.sizes, config.sizes, workflow.bindings?.size)
+  const size = applySize(prompt, params.size, workflow.sizes, config.sizes, workflow.bindings?.size, workflow.manualBindings?.includes('size'))
   const protectedInputs = new Set()
   for (const role of ['positive', 'negative', 'seed', 'steps', 'cfg', 'guidance']) for (const binding of [...(workflow.bindings[role] || []), ...(markers[role] || [])]) {
     protectedInputs.add(String(binding.node) + ':' + String(binding.input))
   }
-  for (const binding of workflow.bindings.size || []) for (const input of ['width', 'height']) protectedInputs.add(String(binding.node) + ':' + input)
+  for (const { node, input } of sizeFields(workflow.bindings.size)) protectedInputs.add(node + ':' + input)
   for (const item of params.moduleWorkflowValues || []) if (protectedInputs.has(item.node + ':' + item.input)) throw new Error('模块节点参数与生成映射冲突：' + item.node + '.' + item.input + '；请使用正负提示词或生成参数设置')
   const finalPrompt = applyModuleWorkflowValues({ prompt }, params.moduleWorkflowValues).prompt
   return { prompt: finalPrompt, seed, positive, negative, negativePromptEnabled: config.negativePromptEnabled !== false, promptMode, size, hits, workflowId: workflow.id, loras: loraApplied, ...(prepared.promptAssembly ? { promptAssembly: prepared.promptAssembly } : {}) }

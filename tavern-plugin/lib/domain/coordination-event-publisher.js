@@ -99,11 +99,10 @@ export function createCoordinationEventPublisher(options = {}) {
     return function () {
       if (stopped) return
       stopped = true
-      record.watchers = Math.max(0, record.watchers - 1)
-      if (record.watchers === 0 && record.timer !== null) {
-        stopInterval(record.timer)
-        record.timer = null
-      }
+      if (--record.watchers !== 0) return
+      stopInterval(record.timer)
+      records.delete(record.id)
+      options.onUnwatch?.(record.id)
     }
   }
 

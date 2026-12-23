@@ -35,13 +35,12 @@ export function pureWritingFixedSections(sections, frame) {
   return typeof prefix === 'string' ? withCurrentWorldbook(fixed, prefix) : fixed
 }
 
-/** Keep the native story history, including prose carried over by compaction. */
+/** Keep only pure story history (player inputs, compaction summaries, assistant prose) so prior white-glove injections never break prefix cache. */
 function writingConversation(messages) {
   return (messages || []).flatMap(message => {
     if (message?.role === 'user') {
-      if (!inputKind(message) && !isCompactionCheckpointMessage(message) && !tavernIsWritingInjection(message)) return []
-      const visible = tavernWithoutPrivateWritingReceipts(message)
-      return visible?.content?.length ? [visible] : []
+      if (!inputKind(message) && !isCompactionCheckpointMessage(message)) return []
+      return message?.content?.length ? [message] : []
     }
     if (message?.role !== 'assistant' || !(message.source?.kind === 'model' || !message.source)) return []
     const content = (message.content || [])
@@ -215,7 +214,9 @@ export function pureWritingInjection(frame, material) {
 }
 
 export function projectPureWritingRequest(request, { context, injection, skillInjection, frame, allowSubmitStory = false }) {
-  const messages = structuredClone(context.messages)
+  // Strip any historical white-glove injections from history so the current turn's injection
+  // is always appended at the tail and never mutates or shifts cached history prefixes.
+  const messages = structuredClone(context.messages).filter(message => !tavernIsWritingInjection(message))
   const preset = context.foregroundPreset
   if (preset) messages.push(...runtimePresetPhaseMessages(preset, 'middle'))
   if (injection) messages.push(injection)

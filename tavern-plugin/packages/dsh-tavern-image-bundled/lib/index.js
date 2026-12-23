@@ -1972,27 +1972,27 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       }
       if (action === 'image-edit' || action === 'image-edit-status') {
         if (!needMethod('POST') || !needPanelJson('请从生图面板编辑图片')) return
-        const input = await readBody(request, 96 * 1024)
-        const key = 'image-edit:' + String(input.requestId || randomUUID()).slice(0, 120)
-        const existing = findJob(key)
-        if (action === 'image-edit-status') {
-          if (!existing || (input.id && existing.id !== input.id)) return fail(404, '尚未查到原任务，请稍后再查或到生图平台确认')
-          return runJson(async () => {
+        return runJson(async () => {
+          const input = await readBody(request, 96 * 1024)
+          if (!input || typeof input !== 'object' || Array.isArray(input)) return fail(400, '请求体必须是 JSON 对象')
+          const key = 'image-edit:' + String(input.requestId || randomUUID()).slice(0, 120)
+          const existing = findJob(key)
+          if (action === 'image-edit-status') {
+            if (!existing || (input.id && existing.id !== input.id)) return fail(404, '尚未查到原任务，请稍后再查或到生图平台确认')
             await refresh(existing, { recoverCancelled: true })
-            ok({ job: publicJob(existing) })
-          })
-        }
-        if (existing) return ok({ jobId: existing.id, job: publicJob(existing) })
-        try {
-          const job = await submitImageEdit(input, { key, config, usable, inputCapacity, startJob, getJob, referenceFromJob,
-            bindEdit: deps.mediaActions?.bindEdit, jobSource })
-          ok({ jobId: job.id, job })
-        } catch (error) {
-          const job = findJob(key)
-          if (job) return ok({ jobId: job.id, job: publicJob(job) })
-          fail(400, error, { submissionNotStarted: error.requestMayHaveSucceeded !== true })
-        }
-        return
+            return ok({ job: publicJob(existing) })
+          }
+          if (existing) return ok({ jobId: existing.id, job: publicJob(existing) })
+          try {
+            const job = await submitImageEdit(input, { key, config, usable, inputCapacity, startJob, getJob, referenceFromJob,
+              bindEdit: deps.mediaActions?.bindEdit, jobSource })
+            ok({ jobId: job.id, job })
+          } catch (error) {
+            const job = findJob(key)
+            if (job) return ok({ jobId: job.id, job: publicJob(job) })
+            fail(400, error, { submissionNotStarted: error.requestMayHaveSucceeded !== true })
+          }
+        })
       }
       if (Object.hasOwn(referenceRoutes, action)) {
         return referenceRoutes[action]({ request, response, url: _url, needPanelJson, ok, fail, runJson })

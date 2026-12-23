@@ -204,7 +204,6 @@ function CgVariantMenu({variant,first,last,isDefault,only,disabled,onView,onDown
       item((globalThis.__dshTavernT?.("common.536a009a") ?? "设为默认"),onDefault,{checked:isDefault,off:isDefault,title:isDefault?(globalThis.__dshTavernT?.("assetPackCgUi.0dfe0a3b") ?? "出场时先显示这张"):undefined}),
       item((globalThis.__dshTavernT?.("common.f5e0c132") ?? "前移"),()=>onMove(-1),{off:first}),item((globalThis.__dshTavernT?.("common.1ef464f3") ?? "后移"),()=>onMove(1),{off:last}),
       item((globalThis.__dshTavernT?.("assetPackCgUi.8570a10b") ?? "替换图片…"),()=>input.current?.click?.()),
-      h('span',{key:'sep',className:'ap-cg-menu-sep',role:'separator'}),
       item((globalThis.__dshTavernT?.("assetPackCgUi.431ae484") ?? "删除差分"),onRemove,{off:only,danger:true,title:only?(globalThis.__dshTavernT?.("assetPackCgUi.82d472ee") ?? "至少保留一张差分"):undefined})):null);
 }
 // @include-protocol asset-variant-table.cjs
@@ -303,7 +302,7 @@ function CgEntryEditor({binding,pack,asset,save,remove,back=null,fresh=false}) {
   const help=(label,text)=>h(Help,{text,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))});
   const keywordSuggest=React.useMemo(()=>entryWordCandidates(pack,'cg',a=>a.recall?.keywords),[pack]);
   const title=h('div',{className:'ap-detail-title'+(back?' ap-subhead':'')},back&&h(SubpageBack,back),
-    h(CommitInput,{className:'ap-title-input','aria-label':(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),value:draft.name,validate:v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):chars(v)>256?(globalThis.__dshTavernT?.("common.a1a47436") ?? "名称最多 256 字"):'',onCommit:v=>set({name:v.trim()})}),
+    h(TitleEdit,{label:(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),nameKey:asset.id,value:draft.name,validate:v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):chars(v)>256?(globalThis.__dshTavernT?.("common.a1a47436") ?? "名称最多 256 字"):'',onCommit:v=>set({name:v.trim()})}),
     remove&&h(EntryMoreMenu,{asset,busy:false,items:entryRemoveItem({asset,pack,remove,ask:setConfirm,onError:setError})}));
   const setFocus=next=>setDraft(old=>({...old,variants:{...old.variants,entries:old.variants.entries.map(row=>row.id===variant.id?{...row,content:{...row.content,focusHints:(row.content.focusHints||[]).map(f=>f.key===focusOpen?{...f,...next}:f)}}:row)}}));
   return h('div',{ref:pane,className:'ap-detail-pane ap-cg-editor','data-disabled':draft.enabled===false||undefined},title,h(ErrorBox,{error}),

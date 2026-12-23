@@ -55,6 +55,7 @@ function loadTransferPanelComponent(env) {
 
   let registeredTab = null
   const factory = new Function(
+    'openTavernSidebarTab',
     'React',
     'rpc',
     'usePersistentError',
@@ -70,6 +71,7 @@ function loadTransferPanelComponent(env) {
   )
 
   const feature = factory(
+    env.openTab,
     React,
     env.rpc,
     function usePersistentErrorStub() { return React.useState('') },
@@ -112,6 +114,7 @@ function loadTransferPanelComponent(env) {
     }
   })
   assert.ok(registeredTab && typeof registeredTab.component === 'function', '应成功注册 dsh-tavern:transfer 面板')
+  if (env.openTab) env.openImport = feature.openImport
   return registeredTab.component
 }
 
@@ -702,4 +705,39 @@ test('聊天导入菜单允许切回只导最新进度，并提交 latest 策略
   await page.getByRole('button', { name: '确认导入', exact: true }).click()
   await page.getByRole('button', { name: '再导入一个包', exact: true }).waitFor()
   assert.equal(calls.find(call => call.method === 'applyTransferBundle').args.policies.chats, 'latest')
+})
+
+test('存档入口转交的备份包在导入页只预览一次，等待用户确认', async t => {
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  t.after(async () => { await act(async () => root.unmount()) })
+  const file = new dom.window.File(['zip'], '存档.dshtransfer')
+  const uploads = [], calls = []
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    uploads.push(options.body)
+    return { json: async () => ({ ok: true, uploadId: 'backup' }) }
+  })
+  let tab
+  const env = {
+    openTab(_, seed) { tab = seed; return true },
+    async rpc(method, args) {
+      if (method === 'getTransferCatalog') return { parts: [] }
+      calls.push([method, args])
+      return { token: 'preview', bundle: { name: '备份', parts: [] } }
+    }
+  }
+  const Panel = loadTransferPanelComponent(env)
+  const render = visible => act(async () => {
+    root.render(React.createElement(Panel, { tab, visible, scope: { sessionId: 'game' } }))
+  })
+  await render(true)
+  await env.openImport({}, 'game', file)
+  assert.equal(tab.type, 'dsh-tavern:transfer')
+  await render(true)
+  await render(false)
+  await render(true)
+  assert.equal(host.querySelector('.dsh-tavern-transfer-mode.is-on').textContent, '导入')
+  assert.match(host.textContent, /确认导入/)
+  assert.deepEqual(uploads, [file])
+  assert.deepEqual(calls, [['previewTransferBundle', { uploadId: 'backup' }]])
 })

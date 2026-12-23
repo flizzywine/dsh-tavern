@@ -766,6 +766,7 @@ export function createRoundHistory({
     const pluginRegeneration = expectedReply && (stopped ? { aborted: true } : { turn: storyTurn, textVersion: computeSceneTarget(committedChat, storyTurn).key })
     const settledChat = await finishRegeneratedRound({
       attempt, committed: committedChat,
+      notify: () => notifyRegeneration?.(effectiveSessionId, { turn: storyTurn }),
       waitForSettlement: settlement => stage('regen.settlement', () => Promise.race([settlement.then(() => true), new Promise(resolve => setTimeout(resolve, REGEN_SETTLEMENT_WAIT_MS, false))])),
       readSettled: id => stage('regen.settled-read', () => readChat(id)),
       failureSource: 'settlement.regen-failed',

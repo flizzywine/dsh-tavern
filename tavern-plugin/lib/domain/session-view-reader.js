@@ -2,83 +2,12 @@ import { createHash } from 'node:crypto'
 import { helperMessagesComplete, completeTavernHelperContext } from './tavern-helper-context.js'
 import { projectSceneImageState, projectChatBackgroundConfig } from './chat-session-state.js'
 import { isMobileRuntime, mobileScaled } from './mobile-runtime.js'
-import { registerWeakMemoryTrimmer } from './memory-budget.js'
+import { createBoundedMap, measureMemory, registerWeakMemoryTrimmer } from './memory-budget.js'
 
-function estimateViewBytes(value, seen = new Set()) {
-  if (typeof value === 'string') return 24 + value.length * 2
-  if (value === null || typeof value !== 'object') return 8
-  if (seen.has(value)) return 8
-  seen.add(value)
-  if (Array.isArray(value)) {
-    let total = 64 + value.length * 8
-    for (let i = 0; i < value.length; i++) total += estimateViewBytes(value[i], seen)
-    return total
-  }
-  let total = 64
-  for (const key in value) {
-    if (!Object.hasOwn(value, key)) continue
-    total += 24 + key.length * 2 + estimateViewBytes(value[key], seen)
-  }
-  return total
+function createViewCache(maxEntries, maxBytes, allowPinned) {
+  return createBoundedMap(maxEntries, maxBytes, { allowPinned, measure: entry => measureMemory(entry?.view) })
 }
 
-function measureView(value) {
-  try { return estimateViewBytes(value) } catch { return Number.POSITIVE_INFINITY }
-}
-
-function createBoundedMap(maxEntries, maxBytes, allowPinned = false) {
-  const entries = new Map()
-  let bytes = 0
-  function remove(key) {
-    const existing = entries.get(key)
-    if (!existing) return
-    bytes -= existing.bytes || 0
-    entries.delete(key)
-  }
-  function touch(key) {
-    const existing = entries.get(key)
-    if (!existing) return undefined
-    entries.delete(key)
-    entries.set(key, existing)
-    return existing
-  }
-  function put(key, entry, size = measureView(entry?.view)) {
-    remove(key)
-    if (!(maxEntries > 0) || !(maxBytes > 0) || !Number.isFinite(size)) return false
-    if (size > maxBytes) {
-      if (!allowPinned) return false
-      for (const existingKey of [...entries.keys()]) remove(existingKey)
-      entries.set(key, { ...entry, bytes: size })
-      bytes += size
-      return true
-    }
-    while (entries.size && (entries.size >= maxEntries || bytes + size > maxBytes)) {
-      remove(entries.keys().next().value)
-    }
-    entries.set(key, { ...entry, bytes: size })
-    bytes += size
-    return true
-  }
-  function pruneWhere(predicate) {
-    for (const [key, entry] of [...entries]) {
-      if (predicate(entry, key)) remove(key)
-    }
-  }
-  function clear() {
-    entries.clear()
-    bytes = 0
-  }
-  return {
-    get: key => entries.get(key),
-    touch,
-    put,
-    delete: remove,
-    pruneWhere,
-    clear,
-    get size() { return entries.size },
-    get bytes() { return bytes }
-  }
-}
 function identity(chat) {
   const mode = chat.mode || 'story'
   return { revision: Number(chat._storageRevision) || 0, cardPath: String(chat.cardPath ?? ''),
@@ -119,18 +48,18 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
   allowPinned = !isMobileRuntime() }) {
   // 桌面端保留适度切页缓存，并在单活跃视图超预算时仅保留该活跃项避免缓存雪崩；
   // 手机内存更紧，限制条数与总字节预算，避免长存档视图长期钉住堆空间。
-  const cache = createBoundedMap(maxViewEntries, maxViewBytes, allowPinned)
-  const openingCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes, allowPinned)
+  const cache = createViewCache(maxViewEntries, maxViewBytes, allowPinned)
+  const openingCache = createViewCache(maxOpeningEntries, maxOpeningBytes, allowPinned)
   const openingByRequest = new Map()
   const openingPending = new Map()
   const openingNegative = new Map()
-  const helperContextCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes, allowPinned)
+  const helperContextCache = createViewCache(maxOpeningEntries, maxOpeningBytes, allowPinned)
   const helperContextBySession = new Map()
   const helperContextPending = new Map()
   const helperContextInFlight = new Map()
-  const helperWindows = createBoundedMap(maxViewEntries, maxViewBytes, allowPinned)
+  const helperWindows = createViewCache(maxViewEntries, maxViewBytes, allowPinned)
   // 故事窗口的投影比视图投影更贵：同一份窗口快照被重复请求时直接复用，但同一局只保留当前 revision。
-  const storyCache = createBoundedMap(maxStoryEntries, maxStoryBytes, allowPinned)
+  const storyCache = createViewCache(maxStoryEntries, maxStoryBytes, allowPinned)
   const storyPending = new Map()
   const pending = new Map()
   const trimTarget = { cache, openingCache, openingByRequest, openingNegative, helperContextCache, helperContextBySession, helperWindows, storyCache }

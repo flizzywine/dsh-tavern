@@ -5,7 +5,9 @@ import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 
-test('Windows installer preserves failure output and separates successful paths from stderr', { skip: process.platform !== 'win32' }, async () => {
+const powershell = process.env.DSH_TEST_POWERSHELL || (process.platform === 'win32' ? 'powershell.exe' : '')
+
+test('Windows installer preserves failure output and separates successful paths from stderr', { skip: !powershell }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'installer-command-'))
   try {
     const source = (await readFile(new URL('../install.ps1', import.meta.url), 'utf8')).replaceAll('\r\n', '\n')
@@ -38,7 +40,7 @@ $fallback = Join-Path $PSScriptRoot 'fallback.txt'
 Write-UpdateLog 'installer.stage.failed' 'fallback.test' '17' '' $fallback
 `
     await writeFile(path.join(root, 'probe.ps1'), '\ufeff' + probe)
-    const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'probe.ps1')], { encoding: 'utf8' })
+    const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'probe.ps1')], { encoding: 'utf8' })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     const logs = (await readFile(path.join(root, 'logs/update-diagnostics.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse)
     const failure = logs.find(r => r.event === 'installer.stage.failed')
@@ -60,4 +62,48 @@ test('installation path validation preserves resolver stderr instead of guessing
   assert.match(validation, /Get-Content -LiteralPath \$LocationErrorFile/)
   assert.match(validation, /throw .*\$LocationReason/)
   assert.doesNotMatch(validation, /请先恢复迁移/)
+})
+
+test('Windows installer records the failed swap and shows the actual stager error', { skip: !powershell }, async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'installer-swap-'))
+  try {
+    const source = (await readFile(new URL('../install.ps1', import.meta.url), 'utf8')).replaceAll('\r\n', '\n')
+    const logger = source.match(/WriteAllText\(\$UpdateLogger, @'\n([\s\S]*?)\n'@/)[1]
+    await writeFile(path.join(root, 'logger.cjs'), logger)
+    const start = source.indexOf("  function Write-UpdateLog")
+    const functions = source.slice(start, source.indexOf("  Write-UpdateLog 'installer.started'", start))
+    const swap = source.slice(source.indexOf("      Write-InstallStatus '本地处理：正在切换到新版本"), source.indexOf('      if (-not $DependenciesRelocated) {'))
+    const renameError = "EPERM: operation not permitted, rename 'D:\\dsh-tavern\\app' -> 'D:\\dsh-tavern\\app.previous'"
+    const missingStage = '缺少已准备的新版本'
+    await writeFile(path.join(root, 'stager.cjs'), `
+      console.error(process.argv.includes('--carry-node-modules') ? ${JSON.stringify(renameError)} : ${JSON.stringify(missingStage)})
+      process.exitCode = 1
+    `)
+    const probe = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$TempDir = $PSScriptRoot
+$UpdateLogRoot = Join-Path $PSScriptRoot 'logs'
+$UpdateLogger = Join-Path $PSScriptRoot 'logger.cjs'
+$Stager = Join-Path $PSScriptRoot 'stager.cjs'
+$AppDir = Join-Path $PSScriptRoot 'app'
+function Write-InstallStatus($Message) { Write-Host $Message }
+function Assert-LastCommand($Message) { if ($LASTEXITCODE -ne 0) { throw $Message } }
+${functions}
+foreach ($ReuseAppDeps in @($true, $false)) {
+  try { ${swap} } catch { Write-Output $_.Exception.Message }
+}
+`
+    const script = path.join(root, 'probe.ps1')
+    await writeFile(script, '\ufeff' + probe)
+    const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { encoding: 'utf8' })
+    assert.ifError(result.error)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    const logs = (await readFile(path.join(root, 'logs/update-diagnostics.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse)
+    const failures = logs.filter(entry => entry.event === 'installer.stage.failed' && entry.step === 'files.swap')
+    assert.deepEqual(failures.map(entry => [entry.exitCode, entry.output]), [[1, renameError], [1, missingStage]])
+    assert.match(result.stdout, /files\.swap.*EPERM/)
+    assert.match(result.stdout, /files\.swap.*缺少已准备的新版本/)
+    assert.doesNotMatch(result.stdout, /已恢复原版本|安装目录可能被占用/)
+  } finally { await rm(root, { recursive: true, force: true }) }
 })

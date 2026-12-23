@@ -19,9 +19,18 @@ effect；`components/` 只用 `platform/` + `core/`。`tests/architecture.test.t
   （实测孤例，非本仓范式）。
 - **武装顺序是行为**：viewport meta → iOS 标记 → 稳定视口高度。meta 所有权会改视口，而稳定
   视口高度读 `window.innerHeight`，所以「先认领 meta、最后读高度」才是原行为。
-- **`panel-exit.ts` 退场是先动画后提交**：挂 `data-mobile-panel-leaving` → CSS
-  `dsh-web-mobile-panel-out`（220ms）→ `animationend` 之后才 `selectPanel()`。先提交会让宿主
-  在同一次 commit 卸载面板，动画落在 0×0 空槽上。
+- **`panel-exit.ts` 退场是「同拍提交 + 快照代理」**（2026-12 核对代码后订正：此前这里
+  写的是「先动画后提交 / `data-mobile-panel-leaving` / `dsh-web-mobile-panel-out`」，那是
+  已经作废的旧形状，代码里已无这些标记）。现行流程：挂 `data-mobile-panel-exit` →
+  `freezePanel()` 把面板**整棵拷贝**进 `[data-mobile-nav="panel-ghost"]`（fixed、
+  pointer-events:none）→ **同一拍** `selectPanel()`（宿主换回会话，不等动画）→ 拷贝用
+  `dsh-web-mobile-panel-ghost-out` 滑出（280ms，走合成器），`animationend` 或 400ms 兜底
+  收尾。两个作废的旧形状别再试回来：①「只挂标记就换面板」——React 在同一次 commit 里
+  卸载面板，动画落在 0×0 空槽上；②「先动真面板再换」——会话重挂（约 390ms）被推迟
+  220ms，店主报「空档有点久了」。快照现在挂进 frame（拿不到 frame 时退回 body）：
+  真机 390×844 触屏仿真、421 节点、5 次中位，挂 body 的边际布局 ~5.9ms、挂 frame ~2.2ms
+  （frame 不产生层叠上下文，`overflow: clip` 不裁 fixed 后代）；挂 frame 才能吃到
+  frame 作用域的 content-visibility 规则，否则拷贝要整棵布局。
 - **`panel-exit.ts` 的 history 条目必须「提前备」**：这个 WebView 会丢掉与同文档遍历同一任务
   里发出的 `pushState`（popstate 内 / 紧随 rAF / 再晚一拍的 setTimeout 都实测丢过）。所以面板
   自己一条、每下一层子页再预推一条；`popstate` 只消费已有条目、绝不补。

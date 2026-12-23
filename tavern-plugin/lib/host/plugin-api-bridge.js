@@ -514,8 +514,9 @@ export function createPluginApiBridge({
     },
     // 内置插件 dsh-tavern-narrative-damper 的面板在这里读写阻尼器设置；设置页本身不在宿主设置里。
     damperSettings: {
-      read: () => requireDamperSettings().read(),
+      read: options => requireDamperSettings().read(options),
       update: patch => requireDamperSettings().update(patch),
+      updateGameConfig: (chatId, input) => requireDamperSettings().updateGameConfig(chatId, input),
       setKey: input => requireDamperSettings().setKey(input),
       test: config => requireDamperSettings().test(config),
     },

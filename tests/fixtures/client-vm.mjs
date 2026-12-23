@@ -32,7 +32,7 @@ export function runInNewContext(source, sandbox = {}, options) {
       addEventListener() {}, removeEventListener() {},
       querySelector: () => null, querySelectorAll: () => [],
       createElement: () => ({ dataset: {}, style: {}, remove() {} }),
-      head: { appendChild() {} }
+      head: { querySelector: () => null, appendChild() {} }
     }
     sandbox.fetch ??= fetch
     sandbox.Blob ??= Blob

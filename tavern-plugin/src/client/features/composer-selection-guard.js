@@ -43,8 +43,10 @@ function inspectTavernComposerSelection(editorEl, sel) {
             hasOutsideNode = true;
         }
     }
-    const selText = sel ? String(sel.toString() || "") : "";
     const isCollapsed = sel ? sel.isCollapsed !== false : true;
+    // 折叠选区没有选中的文本；流式期间输入框每次重渲染都会走这里，
+    // Selection.toString() 会序列化整段选区并参与 DOM 读取，没必要每次都跑。
+    const selText = sel && !isCollapsed ? String(sel.toString() || "") : "";
     return { count, hasDetachedNode, hasOutsideNode, selText, isCollapsed };
 }
 

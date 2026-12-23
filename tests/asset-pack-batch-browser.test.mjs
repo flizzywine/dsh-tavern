@@ -11,7 +11,7 @@ const stylesFile = new URL('../tavern-plugin/lib/client-assets/theme.css', impor
 async function mountPack(t) {
   const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 375, height: 850 } })
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 375, height: 850 } })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('http://tavern.test/**', route => route.fulfill(route.request().isNavigationRequest()
@@ -83,7 +83,7 @@ test('a failed move explains the next step without showing filesystem details', 
   await page.getByRole('menuitem', { name:'目标包' }).click()
   const confirm = page.getByRole('dialog', { name:'移动到「目标包」' })
   await confirm.getByRole('button', { name:'移动', exact:true }).click()
-  await page.getByText(/系统不允许访问素材文件.*重新载入后再试.*（EPERM）/).waitFor()
-  assert.doesNotMatch(await page.locator('body').innerText(), /private\.json|出错了，请稍后再试/)
+  await page.getByText(/系统不允许访问素材文件.*重新载入后再试/).waitFor()
+  assert.doesNotMatch(await page.locator('body').innerText(), /EPERM|private\.json|出错了，请稍后再试/)
   assert.deepEqual(errors, [])
 })

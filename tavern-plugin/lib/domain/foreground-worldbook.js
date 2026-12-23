@@ -1,5 +1,6 @@
 import { worldbookTitleHints } from './worldbook-title-hints.js'
 import { classifyWorldbookEntry, hasWorldbookPreprocessingSyntax, isStaticWorldbookSkillEntry, isWorldbookRuntimeEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
+import { isWorldbookPromptSkillEntry } from './worldbook-skill-entries.js'
 import { activeHistoryWorldbookEntries, createWorldbookAutoInjection, recentCompletedWorldbookTurns } from './worldbook-auto-injection.js'
 import { currentVirtualState, withdrawnEntryText, virtualEntriesVersion, virtualEntryVersion, virtualDependencyHash, virtualHash, virtualScope, virtualDependencyHasDynamicValue, worldbookRegexOptions } from './worldbook-virtual-state.js'
 import { promptOrder } from './worldbook-activation.js'
@@ -173,8 +174,9 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   virtualState.execution = { requestKey, seed: executionSeed }
   const visibleRefs = new Set((worldBook?.view?.entries || []).filter(entry => entry.enabled !== false).map(entry => entry.ref))
   virtualState.visibility = { version: virtualHash(sourceEntries), refs: [...visibleRefs] }
-  const dynamicEntries = (worldBook?.view?.entries || []).filter(entry => classify(entry).dynamic)
+  const dynamicEntries = (worldBook?.view?.entries || []).filter(entry => !isWorldbookPromptSkillEntry(entry) && classify(entry).dynamic)
   const activePoolEntries = (worldBook?.view?.entries || []).filter(entry => {
+    if (isWorldbookPromptSkillEntry(entry)) return false
     const type = classify(entry)
     return type.dynamic || type.kind === 'static-tail'
   })
@@ -296,7 +298,7 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
     tailOutputs.push({ ref: entry.ref, text, location: 'foreground', ...(changedEntry?.renderHash ? { renderHash: changedEntry.renderHash } : {}) })
   }
   const staticOptionalBook = { ...worldBook, view: { ...worldBook?.view,
-    entries: (worldBook?.view?.entries || []).filter(entry => classify(entry).kind === 'static-skill' && isStaticWorldbookSkillEntry(entry)) } }
+    entries: (worldBook?.view?.entries || []).filter(entry => !isWorldbookPromptSkillEntry(entry) && classify(entry).kind === 'static-skill' && isStaticWorldbookSkillEntry(entry)) } }
   const titleInput = { worldBook: staticOptionalBook, chat, turn, userText, userTextInHistory, scanText, recentlyReadRefs, recentLookupTurns, ignorePlaceholders: true,
     random: entryRandom(virtualHash([executionSeed, requestKey]), 'title-hints'),
     ...(hasWorldbookRegex ? { regexScripts, charName: regexOptions.charName, userName: regexOptions.userName, macroState: chat?.macroState } : {}) }

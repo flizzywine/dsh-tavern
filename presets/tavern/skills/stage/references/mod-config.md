@@ -32,4 +32,4 @@
 ## 例子
 
 用户："手机电量跟着变量'手机.电量'走。"
-→ `sources` 确认这张卡的 MVU 可用 → 用 `config` 在本卡层写 `battery` 为 `{ref:{source:'mvu', path:'/手机/电量'}}` → `resolve {modId:'dsh.phone', key:'battery'}` 回读来源层和形状。如果变量还不存在，先用 card-to-mvu 加变量。工作台读不到游玩中的变量值，实际电量请用户进游戏看。
+→ `sources` 确认这张卡的 MVU 可用 → 用 `config` 在本卡层写 `battery` 为 `{ref:{source:'mvu', path:'/手机/电量'}}` → `resolve {modId:'dsh.phone', key:'battery'}` 回读来源层和形状。如果变量还不存在，先用 adapt-dsht 加变量。工作台读不到游玩中的变量值，实际电量请用户进游戏看。

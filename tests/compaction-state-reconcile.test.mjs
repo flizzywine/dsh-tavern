@@ -183,3 +183,16 @@ test('桌面与窄屏上下文触发器拦截不依赖旧 CSS Module hash，可�
   assert.equal(enBtn.closest(selector), enBtn)
   dom.window.close()
 })
+
+test('CandidateDockActions 将压缩状态横幅渲染在操作栏之外，覆盖进行中/失败/完成三态并支持关闭', () => {
+  const playControlsSource = readFileSync(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
+  assert.match(playControlsSource, /function compactionCompletedLabel\(operation\)/)
+  assert.match(playControlsSource, /const localFailed = !compacting && localCompaction && localCompaction\.phase === "failed"/)
+  assert.match(playControlsSource, /const localCompleted = !compacting && localCompaction && localCompaction\.phase === "completed"/)
+  assert.match(playControlsSource, /"data-phase": statusPhase/)
+  assert.match(playControlsSource, /statusPhase === "running" && typeof Spinner === "function" \? h\(Spinner/)
+  assert.match(playControlsSource, /return h\(React\.Fragment, null,\s*compactionStatus,\s*h\("div", \{ className: "dsh-tavern-dock-actions"/)
+  assert.match(themeCssSource, /\.fork-compaction-status\[data-phase="running"\]/)
+  assert.match(themeCssSource, /\.fork-compaction-status\[data-phase="failed"\]/)
+  assert.match(themeCssSource, /\.fork-compaction-status\[data-phase="completed"\]/)
+})

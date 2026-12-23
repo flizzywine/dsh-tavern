@@ -39,6 +39,28 @@ test('only a missing hard-link capability reaches the alternate publisher', asyn
   } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
 })
 
+test('mobile without a native link uses only the supplied no-replace publisher', async t => {
+  const { first, target } = await fixture(t)
+  const previous = process.env.DSH_ANDROID_HOST
+  process.env.DSH_ANDROID_HOST = '1'
+  t.after(() => {
+    if (previous === undefined) delete process.env.DSH_ANDROID_HOST
+    else process.env.DSH_ANDROID_HOST = previous
+  })
+  await fs.writeFile(first, 'staged', { flag: 'wx' })
+  await assert.rejects(publishStagedSessionFile(first, target), /缺少可用的原子发布方式/)
+  await assert.rejects(fs.stat(target), { code: 'ENOENT' })
+  const publisher = t.mock.fn(async (from, to) => {
+    assert.equal(from, first)
+    assert.equal(to, target)
+    throw Object.assign(new Error('destination exists'), { code: 'EEXIST' })
+  })
+  await fs.writeFile(target, 'recent progress', { flag: 'wx' })
+  await assert.rejects(publishStagedSessionFile(first, target, publisher), { code: 'EEXIST' })
+  assert.equal(publisher.mock.callCount(), 1)
+  assert.equal(await fs.readFile(target, 'utf8'), 'recent progress')
+})
+
 const koffiRoot = process.env.DSH_TEST_PUBLICATION_KOFFI_ROOT
 test('macOS exFAT without a publisher leaves the final name absent', {
   skip: process.platform !== 'darwin' || !process.env.DSH_TEST_PUBLICATION_VOLUME

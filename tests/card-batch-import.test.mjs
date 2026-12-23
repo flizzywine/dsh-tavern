@@ -1,6 +1,7 @@
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
 import { writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 const source = await readClientSource()
 const start = source.indexOf('async function importCardFiles(')
@@ -188,3 +189,60 @@ test('shared importer keeps its loading dialog open until the host finishes, inc
   await assert.rejects(importFile({ name: 'broken.dshcard' }, async method => { if (method === 'previewCardUpload') throw new Error('invalid archive') }), /invalid archive/)
   assert.equal(opened, 2); assert.equal(closed, 2)
 })
+
+for (const [label, reducedMotion, supportsAnimate] of [
+  ['减少动态效果时', true, true],
+  ['启用动画时', false, true],
+  ['缺少动画 API 时', false, false],
+]) {
+  test(`${label}，导入人物卡后关闭进度对话框并立即刷新卡库`, async t => {
+    const { window } = new JSDOM()
+    t.after(() => window.close())
+    const { document } = window
+    const events = []
+    window.HTMLDialogElement.prototype.showModal = function () { this.open = true }
+    window.HTMLDialogElement.prototype.close = function () { this.open = false; events.push('close') }
+    if (supportsAnimate) window.Element.prototype.animate = () => {
+      events.push('animate')
+      return { cancel() { events.push('cancel') } }
+    }
+
+    let error = '', status = ''
+    const file = { name: 'card.png' }
+    const globals = {
+      document, dshReducedMotion: () => reducedMotion, busy: false, cardImporting: { current: false }, cardZip: null,
+      setBusy() {}, setError: value => { error = value }, setCardImportStatus: value => { status = value },
+      fetch: async (url, { body }) => {
+        assert.equal(url, '/api/dsh-tavern/card-upload')
+        assert.equal(body, file)
+        return { json: async () => ({ ok: true, uploadId: 'upload' }) }
+      },
+      async call(method, { uploadId, name }) {
+        assert.equal(method, 'importCardUpload')
+        assert.equal(uploadId, 'upload')
+        assert.equal(name, file.name)
+        assert.equal(document.querySelector('dialog')?.open, true)
+        events.push('imported')
+        return { card: { path: 'cards/card.json' } }
+      },
+      async refresh(fields) { assert.deepEqual(fields, ['cards']); events.push('refresh') },
+      notifyDataChanged(fields) { assert.deepEqual(fields, ['cards']); events.push('notify') },
+      playerErrorText(error, { fallback }) { events.push(error.message); return fallback },
+    }
+    const progressStart = source.indexOf('function beginTavernCardImportProgress(')
+    const importStart = source.indexOf('async function importTavernCardFile(')
+    const pickerStart = source.indexOf('async function refreshImportedCards(')
+    const importPickedCards = new Function(...Object.keys(globals),
+      source.slice(progressStart, source.indexOf('async function importTavernPasswordCard(', progressStart))
+      + source.slice(importStart, source.indexOf('// No file filter on card import', importStart))
+      + source.slice(pickerStart, source.indexOf('async function newCardConversation(', pickerStart))
+      + '; return importPickedCards;')(...Object.values(globals))
+
+    await importPickedCards([file])
+    const animated = supportsAnimate && !reducedMotion
+    assert.deepEqual(events, animated ? ['animate', 'imported', 'cancel', 'close', 'refresh', 'notify'] : ['imported', 'close', 'refresh', 'notify'])
+    assert.equal(document.querySelector('dialog'), null)
+    assert.equal(error, '')
+    assert.equal(status, '已导入 1 张')
+  })
+}

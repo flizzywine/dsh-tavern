@@ -328,6 +328,23 @@ test('antigravity storyInputToolCall skips synthetic history rewriting and deliv
   assert.match(regenPayload, /第二轮正文回复/)
   assert.match(regenPayload, /第三轮行动/)
 
+  // Switching models must re-seed settings and history through `read_story_context`
+  // instead of reusing the previous model's provider-side conversation.
+  const modelSwitched = projectAntigravityRequest({
+    ...projected,
+    model: 'claude-opus-5-5',
+    messages: [
+      ...rawRequest.messages,
+      { role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '第二轮正文回复' }] },
+      { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第三轮行动' }] }
+    ]
+  }, adapterState, { isTavernGame: true })
+  assert.match(modelSwitched.agySessionLineage, /^g2-\d+$/)
+  const switchedPayload = await tool.execute({ page: 1 }, execCtx)
+  assert.match(switchedPayload, /角色卡与世界观设定内容/)
+  assert.match(switchedPayload, /第一轮正文回复/)
+  assert.match(switchedPayload, /第三轮行动/)
+
   // Oversized context paginates cleanly across pages.
   const longText = Array.from({ length: 40 }, (_, i) => `第${i + 1}段：` + '长剧情内容'.repeat(200)).join('\n\n')
   const longAdapted = projectAntigravityRequest({

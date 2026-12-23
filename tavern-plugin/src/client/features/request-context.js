@@ -390,13 +390,70 @@
                 return { ...section, tokens: estimateTavernTokens(section.text), searchText: (section.title + " " + sourceTags + " " + section.text).toLowerCase() };
             });
         }
-        function syncBootTriggerVisual(sessionId, summary) {
+        function resolvePostCompactionEstimate(operation, record, meta, summary) {
+            if (!operation || operation.status !== "completed") return null;
+            if (operation.foreground && operation.foreground.status !== "succeeded") return null;
+            const completedAt = Number(operation.completedAt) || 0;
+            if (!(completedAt > 0)) return null;
+            const recordAt = Number(record && record.createdAt) || 0;
+            if (recordAt >= completedAt) return null;
+            const cw = Number(summary?.contextWindow || meta?.contextWindow || operation.afterContextWindow) || 0;
+            if (!(cw > 0)) return null;
+            const baseTokens = Number(record?.cacheDiff?.usage?.totalInputTokens) || Number(summary?.totalTokens) || 0;
+            let estimatedTokens = null;
+            if (baseTokens > 0 && Number.isFinite(operation.savedTokens)) {
+                estimatedTokens = Math.max(Number(operation.afterTokens) || 0, Math.round(baseTokens - operation.savedTokens));
+            } else if (Number.isFinite(operation.afterTokens)) {
+                estimatedTokens = Math.round(operation.afterTokens);
+            } else if (Number.isFinite(operation.afterPercent)) {
+                estimatedTokens = Math.round((operation.afterPercent / 100) * cw);
+            }
+            if (estimatedTokens === null || !Number.isFinite(estimatedTokens)) return null;
+            const percent = Math.min(100, Math.max(0, Math.round((estimatedTokens / cw) * 100)));
+            return { percent, tokens: estimatedTokens, contextWindow: cw, completedAt };
+        }
+        function applyPostCompactionToSummary(summary, estimate) {
+            if (!summary || !estimate) return summary;
+            const cw = estimate.contextWindow || summary.contextWindow;
+            const usedPercent = cw > 0 ? Math.min(100, Math.round((estimate.tokens / cw) * 1000) / 10) : estimate.percent;
+            const freeTokens = cw > 0 ? Math.max(0, cw - estimate.tokens) : summary.freeTokens;
+            const threshold = Number(summary.compactionThresholdPercent) || 80;
+            const health = estimate.percent >= threshold ? "danger" : estimate.percent >= Math.max(60, threshold - 15) ? "warn" : "ok";
+            const nextTrigger = summary.triggerState
+                ? {
+                    ...summary.triggerState,
+                    percent: estimate.percent,
+                    level: estimate.percent > 0 ? Math.max(6, Math.min(100, estimate.percent)) : 0,
+                    tone: health === "danger" ? "danger" : (health === "warn" ? "warn" : "normal"),
+                    alertPill: health === "danger" ? (estimate.percent + "%") : ""
+                }
+                : null;
+            return {
+                ...summary,
+                totalTokens: estimate.tokens,
+                contextWindow: cw,
+                usedPercent,
+                freeTokens,
+                health,
+                postCompaction: true,
+                triggerState: nextTrigger
+            };
+        }
+        function pickLatestCompactionOperation(compaction) {
+            const serverOp = compaction && compaction.operation || null;
+            const localOp = compaction && compaction.local && compaction.local.operation || null;
+            if (!serverOp) return localOp;
+            if (!localOp) return serverOp;
+            return (Number(localOp.completedAt) || 0) >= (Number(serverOp.completedAt) || 0) ? localOp : serverOp;
+        }
+        function syncBootTriggerVisual(sessionId, summary, postCompaction) {
             if (typeof window === "undefined") return;
             const bridge = window.__dshTavernGenerationStreamMode;
             if (!bridge || typeof bridge.setContextVisual !== "function") return;
             bridge.setContextVisual({
                 sessionId: sessionId || "",
-                triggerState: summary ? summary.triggerState : null
+                triggerState: summary ? summary.triggerState : null,
+                postCompaction: postCompaction || null
             });
         }
         function safeBucketLabel(bucketKey) {
@@ -467,6 +524,18 @@
             if (typeof playControlsFeature !== "undefined" && playControlsFeature && typeof playControlsFeature.useCompactionState === "function") return playControlsFeature.useCompactionState;
             return null;
         }
+        function compactionOutcomeLabel(operation) {
+            const fg = operation && operation.foreground;
+            const bg = operation && operation.background;
+            const fgMessage = String(fg && fg.message || "").trim();
+            const noHistory = /^(No compactable history yet\.?|没有可压缩的历史)$/.test(fgMessage);
+            if ((fg && fg.status === "skipped" || noHistory) && (!operation.backgroundSessionId || !bg || bg.status === "skipped")) {
+                return (globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情");
+            }
+            return operation && operation.backgroundSessionId
+                ? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩")
+                : (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
+        }
         async function executeSessionCompaction(sessionId, currentOperation) {
             if (!sessionId) throw new Error((globalThis.__dshTavernT?.("requestContext.75dec812") ?? "当前会话未就绪"));
             const runs = resolveSharedCompactionRuns();
@@ -477,10 +546,17 @@
                 const response = await rpc("runCompaction", {}, sessionId);
                 const operation = response && response.result;
                 if (!operation) throw new Error((globalThis.__dshTavernT?.("common.3f64fe84") ?? "当前会话不支持剧情压缩"));
-                if (operation.status !== "completed") throw new Error((globalThis.__dshTavernT?.("requestContext.a2a729e7") ?? "上下文压缩未全部完成"));
+                if (operation.status !== "completed") {
+                    const detail = operation.status === "deferred" && operation.message
+                        ? String(operation.message)
+                        : (globalThis.__dshTavernT?.("requestContext.a2a729e7") ?? "上下文压缩未全部完成");
+                    throw new Error(detail);
+                }
+                const label = compactionOutcomeLabel(operation);
                 if (runs) {
-                    if (typeof runs.finish === "function" && runToken !== null) runs.finish(sessionId, runToken, null);
-                    else runs.set(sessionId, null);
+                    const completed = { phase: "completed", message: label, operation, completedAt: operation.completedAt || Date.now() };
+                    if (typeof runs.finish === "function" && runToken !== null) runs.finish(sessionId, runToken, completed);
+                    else runs.set(sessionId, completed);
                 }
                 return operation;
             } catch (err) {
@@ -1110,6 +1186,12 @@
                             onClick: () => setShowAll(prev => !prev)
                         }, showAll ? (globalThis.__dshTavernT?.("requestContext.58a70b4b") ?? "收起明细") : ((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.738fc1a6", { p0: sortedItems.length }) : ("显示全部 " + sortedItems.length + " 项"))))
                         : null),
+                variant === "popover" && (props.compactError || props.compactionNotice || props.compacting)
+                    ? h("div", {
+                        className: "dsh-ctx-popover-feedback" + (props.compactError ? " is-error" : props.compacting ? " is-running" : " is-ok"),
+                        role: props.compactError ? "alert" : "status"
+                    }, props.compactError || (props.compacting ? (props.compactionNotice || (globalThis.__dshTavernT?.("playControls.ebc6b0d8") ?? "正在压缩前后台上下文…")) : props.compactionNotice))
+                    : null,
                 variant === "popover"
                     ? h("div", { className: "dsh-ctx-popover-footer" },
                         canCompact
@@ -1209,14 +1291,23 @@
                 return rawJsonRef.current.text;
             }
             const sections = React.useMemo(() => buildEnrichedSections(request, { systemSections: record && record.systemSections }), [request, record && record.systemSections]);
-            const summary = React.useMemo(() => {
+            const rawSummary = React.useMemo(() => {
                 if (!record && !meta) return null;
                 if (typeof buildContextWindowSummary !== "function") return null;
                 return buildContextWindowSummary(record, meta, sections);
             }, [record, meta, sections]);
+            const latestCompactionOp = scope === "foreground" ? pickLatestCompactionOperation(compaction) : null;
+            const postCompaction = React.useMemo(
+                () => (scope === "foreground" ? resolvePostCompactionEstimate(latestCompactionOp, record, meta, rawSummary) : null),
+                [scope, latestCompactionOp, record, meta, rawSummary]
+            );
+            const summary = React.useMemo(
+                () => applyPostCompactionToSummary(rawSummary, postCompaction),
+                [rawSummary, postCompaction]
+            );
             React.useEffect(() => {
-                if (scope === "foreground" && summary) syncBootTriggerVisual(props.contextSessionId, summary);
-            }, [props.contextSessionId, scope, summary]);
+                if (scope === "foreground" && (summary || postCompaction)) syncBootTriggerVisual(props.contextSessionId, summary, postCompaction);
+            }, [props.contextSessionId, scope, summary, postCompaction]);
             const injection = foregroundMode === "white-glove"
                 ? sections.findLast(section => isCurrentWhiteGloveInjection(section.value, record.turn)) : undefined;
             const sourceCounts = React.useMemo(() => {
@@ -1371,6 +1462,7 @@
             const [sheetState, setSheetState] = React.useState({ open: false, view: "overview", detailKey: "" });
             const [compacting, setCompacting] = React.useState(false);
             const [compactError, setCompactError] = React.useState("");
+            const [compactNotice, setCompactNotice] = React.useState("");
             const loadedRef = React.useRef(null);
             const popoverRef = React.useRef(null);
             const sharedCompactionHook = resolveSharedUseCompactionState();
@@ -1435,15 +1527,24 @@
             }, [sessionId, refresh, panelOpen]);
 
             const sections = React.useMemo(() => buildEnrichedSections(latest.record?.request, { systemSections: latest.record?.systemSections }), [latest.record]);
-            const summary = React.useMemo(() => {
+            const rawSummary = React.useMemo(() => {
                 if (!latest.record && !latest.meta) return null;
                 if (typeof buildContextWindowSummary !== "function") return null;
                 return buildContextWindowSummary(latest.record, latest.meta, sections);
             }, [latest.record, latest.meta, sections]);
+            const latestCompactionOp = pickLatestCompactionOperation(compaction);
+            const postCompaction = React.useMemo(
+                () => resolvePostCompactionEstimate(latestCompactionOp, latest.record, latest.meta, rawSummary),
+                [latestCompactionOp, latest.record, latest.meta, rawSummary]
+            );
+            const summary = React.useMemo(
+                () => applyPostCompactionToSummary(rawSummary, postCompaction),
+                [rawSummary, postCompaction]
+            );
 
             React.useEffect(() => {
-                syncBootTriggerVisual(sessionId, summary);
-            }, [sessionId, summary]);
+                syncBootTriggerVisual(sessionId, summary, postCompaction);
+            }, [sessionId, summary, postCompaction]);
 
             const NATIVE_CONTEXT_TRIGGER_SELECTOR = [
                 '[data-composer-dock] [style*="--dsh-context-"] button',
@@ -1546,8 +1647,10 @@
                 if (effectiveCompacting) return;
                 setCompacting(true);
                 setCompactError("");
+                setCompactNotice("");
                 try {
-                    await executeSessionCompaction(sessionId, compaction.operation);
+                    const operation = await executeSessionCompaction(sessionId, compaction.operation);
+                    setCompactNotice(compactionOutcomeLabel(operation));
                     setRefresh(v => v + 1);
                 } catch (err) {
                     setCompactError(String(err && err.message || err));
@@ -1595,6 +1698,8 @@
                         onSelectSection: key => openFullAnalysis(key),
                         onCompact: handleCompact,
                         compacting: effectiveCompacting,
+                        compactError: compactError,
+                        compactionNotice: compactNotice,
                         onOpenFull: () => openFullAnalysis(""),
                         onClose: () => setDesktopAnchor(null)
                     })
@@ -1653,7 +1758,10 @@
                                         h("span", { className: "dsh-ctx-card-title" }, (globalThis.__dshTavernT?.("requestContext.9a1fbe0b") ?? "上下文窗口")),
                                         h("button", { type: "button", className: "dsh-ctx-close-btn", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => setSheetState({ open: false, view: "overview", detailKey: "" }) }, "×")),
                                     h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("requestContext.de8e1a77") ?? "暂无已记录的请求上下文") })),
-                            compactError ? h("p", { className: "dsh-ctx-sheet-err", role: "alert" }, compactError) : null),
+                            compactError ? h("p", { className: "dsh-ctx-sheet-err", role: "alert" }, compactError) : null,
+                            !compactError && (effectiveCompacting || compactNotice)
+                                ? h("p", { className: "dsh-ctx-sheet-note", role: "status" }, effectiveCompacting ? (globalThis.__dshTavernT?.("playControls.ebc6b0d8") ?? "正在压缩前后台上下文…") : compactNotice)
+                                : null),
                         h("div", { className: "dsh-ctx-sheet-sticky" },
                             h("button", {
                                 type: "button",

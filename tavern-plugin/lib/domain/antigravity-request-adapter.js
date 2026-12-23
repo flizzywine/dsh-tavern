@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import receipts from './writing-material-receipts.cjs'
+
+const { tavernWritingReceiptSections } = receipts
 
 export const ANTIGRAVITY_PROVIDER_ID = 'antigravity'
 export const ANTIGRAVITY_ADAPTED_REQUEST = 'antigravity-adapted'
@@ -929,6 +932,7 @@ function hydrateLineageMap(lineageFile) {
     const sentTailEntries = hydrateSentTailEntries(entry.sentTailEntries)
     sessions.set(key, {
       gen,
+      model: typeof entry.model === 'string' ? entry.model : '',
       historyHashes,
       lastSystemHash,
       lineageId,
@@ -950,6 +954,7 @@ function serializeLineageMap(state) {
       : undefined
     out[key] = {
       gen: entry.gen,
+      ...(entry.model ? { model: entry.model } : {}),
       historyHashes: entry.historyHashes,
       ...(entry.lastSystemHash ? { lastSystemHash: entry.lastSystemHash } : {}),
       ...(entry.lineageId ? { lineageId: entry.lineageId } : {}),
@@ -1288,6 +1293,30 @@ function parseTavernTailPartToUnits(part, seqRef) {
       }
     }
     if (units.length > 0) return units
+  }
+
+  if (form === 'inject') {
+    const sections = tavernWritingReceiptSections(text)
+    if (sections.length > 0 && sections.some(section => section.kind !== '')) {
+      const units = []
+      for (const section of sections) {
+        const secText = str(section.text).trim()
+        if (!secText) continue
+        const firstLine = secText.split(/\r?\n/, 1)[0].trim()
+        const secHash = sha256(secText)
+        const key = firstLine
+          ? `wg:${section.kind || 'section'}:${firstLine.slice(0, 80)}`
+          : `wg:${section.kind || 'section'}:h:${secHash.slice(0, 16)}`
+        units.push({
+          key,
+          kind: section.kind === '世界书' ? 'worldbook' : 'white-glove',
+          label: firstLine || section.kind || '白手套注入',
+          text: secText,
+          hash: secHash,
+        })
+      }
+      if (units.length > 0) return units
+    }
   }
 
   const idx = seqRef.value++
@@ -1630,6 +1659,7 @@ export function projectAntigravityRequest(
 
   const resolvedHome = resolveDshHome(dshHome || state?.dshHome)
   const rawSessionId = str(options.sessionId)
+  const currentModel = str(options.model)
   const purpose = options.purpose
   const nowMs = typeof now === 'function' ? Number(now()) || Date.now() : (Number.isFinite(now) ? now : Date.now())
 
@@ -1661,8 +1691,8 @@ export function projectAntigravityRequest(
 
   // Split volatile spans (such as pure-writing's dynamic `writingPreparationTail`) out of raw
   // `options.system` while keeping static `tavern:constant-worldbook` in the reusable system prefix.
-  const rawSystemSplit = splitRawSystemBySpans(str(options.system).trim(), systemSections)
-  const rawSystem = rawSystemSplit.staticSystem
+  const rawSystemSplit = splitRawSystemBySpans(str(options.system), systemSections)
+  const rawSystem = rawSystemSplit.staticSystem.trim()
   const splitVolatileSystemSections = volatileDynamicUnits.length + rawSystemSplit.volatileUnits.length
   for (const unit of rawSystemSplit.volatileUnits) volatileDynamicUnits.push(unit)
 
@@ -1722,7 +1752,11 @@ export function projectAntigravityRequest(
     isToolLoopStep = isToolLoopStepRaw
     const existing = state.sessions.get(rawSessionId)
     if (isToolLoopStep && existing) {
-      lineageEntry = { ...existing, lastActivityAt: nowMs }
+      lineageEntry = {
+        ...existing,
+        ...(currentModel ? { model: currentModel } : {}),
+        lastActivityAt: nowMs,
+      }
       isFreshConversation = false
       rebaseReason = null
       historyHashCount = existing.historyHashes.length
@@ -1734,11 +1768,17 @@ export function projectAntigravityRequest(
       historyHashCount = historyHashes.length
       const hasPoisonedAssistant = lastAssistantIdx >= 0 && isAgySafetyBannerMessage(normalizedHistory[lastAssistantIdx])
       const forceNewLineage = hasExplicitRegenMarker || hasPoisonedAssistant
+      // Provider-side conversation state is model-scoped. Switching models must
+      // mint a new lineage so the new model receives the full story history.
+      const modelChanged = existing !== undefined
+        && currentModel !== ''
+        && str(existing.model) !== currentModel
       if (!existing) {
         const afterEviction = state.evicted instanceof Set && state.evicted.has(rawSessionId)
         const gen = forceNewLineage ? 1 : 0
         lineageEntry = {
           gen,
+          model: currentModel,
           historyHashes,
           lastSystemHash: undefined,
           lineageId: mintLineageId(state, gen),
@@ -1750,7 +1790,7 @@ export function projectAntigravityRequest(
         }
         isFreshConversation = true
         rebaseReason = hasExplicitRegenMarker ? 'regen' : hasPoisonedAssistant ? 'poisoned' : 'first'
-      } else if (!forceNewLineage && isMonotonicExtension(existing.historyHashes, historyHashes)) {
+      } else if (!forceNewLineage && !modelChanged && isMonotonicExtension(existing.historyHashes, historyHashes)) {
         const idleMs = existing.lastActivityAt > 0 ? Math.max(0, nowMs - existing.lastActivityAt) : 0
         const shouldIdleRebase = isTavernGame
           && !isBackgroundAgent
@@ -1765,6 +1805,7 @@ export function projectAntigravityRequest(
           const gen = existing.gen + 1
           lineageEntry = {
             gen,
+            model: currentModel || str(existing.model),
             historyHashes,
             lastSystemHash: undefined,
             lineageId: mintLineageId(state, gen),
@@ -1781,6 +1822,7 @@ export function projectAntigravityRequest(
           prevSentTailEntries = existing.sentTailEntries || {}
           lineageEntry = {
             gen: existing.gen,
+            model: currentModel || str(existing.model),
             historyHashes,
             lastSystemHash: existing.lastSystemHash,
             lineageId: existing.lineageId || mintLineageId(state, existing.gen),
@@ -1797,6 +1839,7 @@ export function projectAntigravityRequest(
         const gen = existing.gen + 1
         lineageEntry = {
           gen,
+          model: currentModel || str(existing.model),
           historyHashes,
           lastSystemHash: undefined,
           lineageId: mintLineageId(state, gen),
@@ -1807,7 +1850,13 @@ export function projectAntigravityRequest(
           sentTailEntries: {},
         }
         isFreshConversation = true
-        rebaseReason = hasExplicitRegenMarker ? 'regen' : hasPoisonedAssistant ? 'poisoned' : 'history-mutated'
+        rebaseReason = hasExplicitRegenMarker
+          ? 'regen'
+          : hasPoisonedAssistant
+            ? 'poisoned'
+            : modelChanged
+              ? 'model-changed'
+              : 'history-mutated'
       }
       rememberSession(state, rawSessionId, lineageEntry)
     }

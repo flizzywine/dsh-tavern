@@ -157,6 +157,14 @@
   disabled: true
 - id: ui-connector-account
   disabled: true
+# DSH 0.3.0-rc.4 enables Computer Use (`cua_run_code` + persistent PTC environment
+# reminders) by default on macOS/Windows via dsh-web-app/cua.patch.yml.
+# Tavern does not use CUA or PTC mode; disable both rows to avoid injecting
+# `cua_run_code` tools and `<system-reminder>` PTC notices into foreground/background agents.
+- id: ui-cua
+  disabled: true
+- id: cua-runtime
+  disabled: true
 - insert:
     - id: dsh-tavern
       name: dsh-tavern-plugin

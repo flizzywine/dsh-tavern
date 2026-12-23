@@ -35,6 +35,28 @@ export function readInstallationFile(file = INSTALLATION_FILE) {
 export function writeInstallationFile({ host, dshHome, desktopExecutable }, file = INSTALLATION_FILE) {
   writeFileSync(file, JSON.stringify({ ...readInstallationFile(file), host, dshHome, ...(desktopExecutable ? { desktopExecutable } : {}) }) + '\n')
 }
+// `DSH_TAVERN_CLI_HOME` belongs to the current command. Installing into a
+// throwaway home (benchmarks, CI) must not repoint a source checkout's default
+// home, or the next plain `dsh-tavern` run looks in a directory that is gone.
+// Apps living inside the chosen home (install.sh / install.ps1) and the default
+// home still record it, as does an explicit reinstall of the recorded home.
+export function shouldPersistInstallationFile({ host, dshHome, sourceRoot, file, env = process.env, homeDirectory = os.homedir() }) {
+  if (host !== 'cli' || !env.DSH_TAVERN_CLI_HOME) return true
+  const target = path.resolve(dshHome)
+  const source = path.resolve(sourceRoot)
+  const relative = path.relative(target, source)
+  if (!relative || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))) return true
+  if (target === path.resolve(homeDirectory, '.dsh-tavern')) return true
+  try {
+    const recorded = readInstallationFile(file)
+    return recorded.host === 'cli' && typeof recorded.dshHome === 'string' && path.resolve(recorded.dshHome) === target
+  } catch { return false }
+}
+export function persistInstallationFile({ host = RUNTIME_HOST, dshHome = DSH_ROOT, desktopExecutable, sourceRoot = SOURCE_ROOT, env = process.env, homeDirectory = os.homedir() } = {}, file = path.join(sourceRoot, '.dsh-tavern-local.json')) {
+  if (!shouldPersistInstallationFile({ host, dshHome, sourceRoot, file, env, homeDirectory })) return false
+  writeInstallationFile({ host, dshHome, desktopExecutable }, file)
+  return true
+}
 // Install-time migration backups go to `backupRoot` (absolute) when the machine
 // keeps them on another disk; otherwise beside the profiles in <DSH home>/backups.
 export function installationBackupRoot(installation, dshHome) {

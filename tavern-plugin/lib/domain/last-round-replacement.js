@@ -95,6 +95,9 @@ export function replaceLastRound(input = {}) {
   if (!Object.hasOwn(regeneratedAssistant, 'incomplete')) delete replacement.incomplete
   if (!Object.hasOwn(regeneratedAssistant, 'incompleteReason')) delete replacement.incompleteReason
   if (!Object.hasOwn(regeneratedAssistant, 'tavernPluginData')) delete replacement.tavernPluginData
+  if (!Object.hasOwn(regeneratedAssistant, 'bodyRegenerationProcessed')) delete replacement.bodyRegenerationProcessed
+  if (!Object.hasOwn(regeneratedAssistant, 'bodyHostRegexApplied')) delete replacement.bodyHostRegexApplied
+  if (!Object.hasOwn(regeneratedAssistant, 'bodyPluginProjection')) delete replacement.bodyPluginProjection
   if (!Object.hasOwn(regeneratedAssistant, 'narrativeDamper')) delete replacement.narrativeDamper
   if (!Object.hasOwn(regeneratedAssistant, 'damperState')) delete replacement.damperState
   // The synthetic turn has its own transient storage row. The adopted reply keeps

@@ -9,6 +9,10 @@ const DEFAULT_READ_LIMIT = 12000
 const MAX_READ_LIMIT = 40000
 const MAX_FILE_READ_BYTES = 2 * 1024 * 1024
 const MAX_SEARCH_FILE_BYTES = 32 * 1024 * 1024
+const LARGE_ATTACHMENT_BYTES = 8 * 1024 * 1024
+const MAX_LARGE_ATTACHMENT_READS = 2
+const waitingLargeReads = new Set()
+let activeLargeReads = 0
 const DEFAULT_SEARCH_MAX_RESULTS = 10
 const MAX_SEARCH_MAX_RESULTS = 30
 const DEFAULT_SEARCH_CONTEXT_CHARS = 120
@@ -228,25 +232,95 @@ function decodeAttachmentText(buffer, byteTruncated) {
   }
 }
 
-async function readStreamUpTo(iterable, maxBytes) {
+function acquireLargeRead(signal) {
+  signal?.throwIfAborted()
+  if (activeLargeReads < MAX_LARGE_ATTACHMENT_READS) {
+    activeLargeReads += 1
+    return
+  }
+  return new Promise((resolve, reject) => {
+    function resume() {
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }
+    function abort() {
+      waitingLargeReads.delete(resume)
+      reject(signal.reason)
+    }
+    waitingLargeReads.add(resume)
+    signal?.addEventListener('abort', abort, { once: true })
+  })
+}
+
+function releaseLargeRead() {
+  const next = waitingLargeReads.values().next().value
+  if (next === undefined) {
+    activeLargeReads -= 1
+    return
+  }
+  waitingLargeReads.delete(next)
+  next()
+}
+
+async function readStreamUpTo(service, target, maxBytes, signal) {
+  signal?.throwIfAborted()
+  // The persisted size lets ordinary attachments fill one bounded buffer
+  // directly. Fall back to collecting chunks if the stream outgrows that size.
+  const capacity = Number.isSafeInteger(target.bytes) && target.bytes > 0 ? Math.min(target.bytes, maxBytes) : 0
+  // Delay the large allocation until the stream has delivered substantial
+  // data so an early cancellation only pays for the chunks already read.
+  let tryPreallocate = capacity > LARGE_ATTACHMENT_BYTES
+  let buffer = null
   const chunks = []
   let total = 0
   let truncated = false
-  for await (const raw of iterable) {
+  for await (const raw of service.readFileStream(target.ref, signal)) {
+    signal?.throwIfAborted()
     const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw)
-    if (total + chunk.length > maxBytes) {
-      const remain = maxBytes - total
-      if (remain > 0) {
-        chunks.push(chunk.subarray(0, remain))
-        total += remain
+    const size = Math.min(chunk.byteLength, maxBytes - total)
+    if (size > 0) {
+      if (tryPreallocate && total + size >= LARGE_ATTACHMENT_BYTES) {
+        tryPreallocate = false
+        if (total + size <= capacity) {
+          buffer = Buffer.allocUnsafe(capacity)
+          let offset = 0
+          for (const part of chunks) {
+            buffer.set(part, offset)
+            offset += part.length
+          }
+          chunks.length = 0
+        }
       }
+      if (buffer && size <= buffer.length - total) {
+        buffer.set(chunk.subarray(0, size), total)
+      } else {
+        if (buffer) {
+          chunks.push(buffer.subarray(0, total))
+          buffer = null
+        }
+        chunks.push(chunk.subarray(0, size))
+      }
+      total += size
+    }
+    if (size < chunk.byteLength) {
       truncated = true
       break
     }
-    chunks.push(chunk)
-    total += chunk.length
   }
-  return { buffer: Buffer.concat(chunks, total), truncated }
+  signal?.throwIfAborted()
+  return { buffer: buffer ? buffer.subarray(0, total) : Buffer.concat(chunks, total), truncated }
+}
+
+async function readAttachmentText(service, target, maxBytes, signal) {
+  const knownSize = Number.isSafeInteger(target.bytes) && target.bytes > 0
+  const large = maxBytes >= LARGE_ATTACHMENT_BYTES && (!knownSize || target.bytes >= LARGE_ATTACHMENT_BYTES)
+  if (large) await acquireLargeRead(signal)
+  try {
+    const { buffer, truncated } = await readStreamUpTo(service, target, maxBytes, signal)
+    return { ...decodeAttachmentText(buffer, truncated), truncated }
+  } finally {
+    if (large) releaseLargeRead()
+  }
 }
 
 function formatAttachmentList(entries) {
@@ -326,8 +400,8 @@ export async function readSessionAttachmentContent({
   }
 
   const effectiveMaxBytes = Math.max(1024, Math.min(MAX_SEARCH_FILE_BYTES, Number.isFinite(Number(maxBytes)) ? Math.floor(Number(maxBytes)) : MAX_FILE_READ_BYTES))
-  const { buffer, truncated: byteTruncated } = await readStreamUpTo(service.readFileStream(target.ref, signal), effectiveMaxBytes)
-  const decoded = decodeAttachmentText(buffer, byteTruncated)
+  const decoded = await readAttachmentText(service, target, effectiveMaxBytes, signal)
+  const byteTruncated = decoded.truncated
   if (decoded.binary) {
     return {
       name: target.name,
@@ -409,8 +483,8 @@ export async function searchSessionAttachmentContent({
     throw new Error('当前运行环境未挂载附件读取服务，无法读取附件内容')
   }
 
-  const { buffer, truncated: byteTruncated } = await readStreamUpTo(service.readFileStream(target.ref, signal), MAX_SEARCH_FILE_BYTES)
-  const decoded = decodeAttachmentText(buffer, byteTruncated)
+  const decoded = await readAttachmentText(service, target, MAX_SEARCH_FILE_BYTES, signal)
+  const byteTruncated = decoded.truncated
   if (decoded.binary) {
     return {
       name: target.name,

@@ -19,6 +19,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -64,16 +65,150 @@ final class LiveStatusController {
         final String chip;
         final String title;
         final String detail;
-        final int concurrentCount;
+        final JSONArray sessions;
 
-        Snapshot(StateKind kind, String sessionId, String chip, String title, String detail, int concurrentCount) {
+        Snapshot(StateKind kind, String sessionId, String chip, String title, String detail,
+                 JSONArray sessions) {
             this.kind = kind;
-            this.sessionId = sessionId == null ? "" : sessionId;
-            this.chip = chip == null ? "" : chip;
-            this.title = title == null ? "" : title;
-            this.detail = detail == null ? "" : detail;
-            this.concurrentCount = Math.max(0, concurrentCount);
+            this.sessionId = sessionId;
+            this.chip = chip;
+            this.title = title;
+            this.detail = detail;
+            this.sessions = sessions;
         }
+
+        String visibleDetail(long now) {
+            if (sessions == null || sessions.length() == 0) return detail;
+            StringBuilder line = new StringBuilder(detail);
+            for (int i = 0; i < Math.min(3, sessions.length()); i++) {
+                JSONObject row = sessions.optJSONObject(i);
+                if (row == null) continue;
+                if (line.length() > 0) line.append(" · ");
+                String name = row.optString("title", "");
+                if (sessions.length() > 1) {
+                    if (name.isEmpty()) name = "会话" + (i + 1);
+                    if (name.codePointCount(0, name.length()) > 10)
+                        name = name.substring(0, name.offsetByCodePoints(0, 10)) + "…";
+                    line.append(name).append(" ");
+                }
+                if (row.optBoolean("waiting")) {
+                    if (sessions.length() > 1) line.append("等你选 ");
+                } else {
+                    line.append(progressText(row, now)).append(" ");
+                }
+                long seconds = Math.max(0, now - row.optLong("startedAt", now)) / 1000;
+                line.append(seconds / 60).append(":");
+                if (seconds % 60 < 10) line.append("0");
+                line.append(seconds % 60);
+            }
+            if (sessions.length() > 3) line.append(" 等").append(sessions.length()).append("个会话");
+            return line.toString();
+        }
+    }
+
+    static String phaseLabel(String phase) {
+        switch (phase) {
+            case "think": return "思考中";
+            case "lorebook": return "查阅世界书";
+            case "tool": return "调用工具";
+            case "compact": return "整理上下文";
+            case "retry": return "重试中";
+            case "image": return "绘图中";
+            default: return "写作中";
+        }
+    }
+
+    static String progressText(JSONObject row, long now) {
+        String phase = row.optString("phase", "write");
+        StringBuilder text = new StringBuilder(phaseLabel(phase));
+        int characters = row.optInt("characters");
+        if ("write".equals(phase) && characters > 0) text.append(" ").append(characters).append("字");
+        if ("retry".equals(phase)) {
+            int retry = row.optInt("retry");
+            if (retry > 0) text.append(" 第").append(retry).append("次");
+            long seconds = (row.optLong("retryAt") - now + 999) / 1000;
+            if (seconds > 0) text.append(" 等待").append(seconds).append("秒");
+        }
+        int images = row.optInt("images");
+        if (images > 0) {
+            if (!"image".equals(phase)) text.append(" · 绘图中");
+            int ready = row.optInt("pictures");
+            text.append(" 已出").append(ready).append("/").append(ready + images).append("张");
+        }
+        return text.toString();
+    }
+
+    static String runningChip(int count) {
+        if (count <= 1) return "写作中";
+        return countLabel(count) + "生成中";
+    }
+
+    private static String countLabel(int count) {
+        return count > 99 ? "99+" : count + "个";
+    }
+
+    static String resultSummary(int done, int pictures, int failed, int aborted) {
+        java.util.StringJoiner summary = new java.util.StringJoiner(" · ");
+        if (done > pictures) summary.add((done - pictures) + " 条回复");
+        if (pictures > 0) summary.add(pictures + " 张插图");
+        if (failed > 0) summary.add(failed + " 个失败");
+        if (aborted > 0) summary.add(aborted + " 个停止");
+        return summary.toString();
+    }
+
+    static Snapshot fromEvent(JSONObject event, int active) {
+        String kind = event.optString("kind", "");
+        String sid = event.optString("sessionId", "");
+        String title = event.optString("title", "");
+        int done = event.optInt("done");
+        int failed = event.optInt("failed");
+        int aborted = event.optInt("aborted");
+        if (active > 0) {
+            // The bridge orders waiting sessions first. Older runtimes send only the event.
+            JSONArray sessions = event.optJSONArray("activeSessions");
+            JSONObject first = sessions == null ? null : sessions.optJSONObject(0);
+            if (first == null && kind.startsWith("turn_") && !kind.equals("turn_start")) {
+                sid = "";
+                title = "";
+            }
+            boolean waiting = first == null ? kind.equals("attention") : first.optBoolean("waiting");
+            if (first != null) {
+                sid = first.optString("sessionId", "");
+                title = first.optString("title", "");
+            }
+            String detail = waiting ? (first == null ? event : first).optString("detail", "") : "";
+            if (waiting && detail.isEmpty()) detail = "等待你的选择或确认";
+            if (!waiting && first == null) detail = active == 1 ? "正在生成回复" : runningChip(active);
+            if (failed > 0) detail = failed + " 个失败" + (detail.isEmpty() ? "" : " · " + detail);
+            String chip = active == 1 && first != null
+                    ? phaseLabel(first.optString("phase", "write")) : runningChip(active);
+            if (waiting) chip = active == 1 ? "等你选" : "等你选·" + Math.min(active, 99);
+            else if (failed > 0) chip = "有错·" + countLabel(active);
+            return new Snapshot(waiting ? StateKind.ATTENTION : StateKind.RUNNING,
+                    sid, chip, title, detail, sessions);
+        }
+        if (done + failed + aborted > 1) {
+            sid = event.optString("lastFailureId", sid);
+            String summary = resultSummary(done, event.optInt("picturesDone"), failed, aborted);
+            return new Snapshot(failed > 0 ? StateKind.FAILED : StateKind.DONE, sid,
+                    failed > 0 ? "有失败" : aborted > 0 ? "已结束" : "全部完成",
+                    "DSH Tavern", summary, null);
+        }
+        if ("image_failed".equals(kind))
+            return new Snapshot(StateKind.FAILED, sid, "绘图失败", title, "打开会话查看插图", null);
+        if ("image_done".equals(kind))
+            return new Snapshot(StateKind.DONE, sid, "绘图完成", title, "插图已生成", null);
+        if ("turn_failed".equals(kind)) {
+            String error = event.optString("error", "");
+            return new Snapshot(StateKind.FAILED, sid, "出错了", title,
+                    error.isEmpty() ? "本轮生成失败" : error, null);
+        }
+        if ("turn_done".equals(kind)) {
+            int characters = event.optInt("characters");
+            String detail = characters > 0 ? "本轮回复已完成 · " + characters + "字" : "本轮回复已完成";
+            return new Snapshot(StateKind.DONE, sid, "已完成", title, detail, null);
+        }
+        return null;
     }
 
     static final class Capability {
@@ -139,23 +274,19 @@ final class LiveStatusController {
         }
     }
 
-    static String publicLine(StateKind kind) {
-        switch (kind) {
-            case ATTENTION: return "等待你的选择或确认";
-            case DONE: return "有一轮回复已完成";
-            case FAILED: return "本轮生成遇到问题";
-            case RUNNING:
-            default: return "正在生成回复…";
-        }
+    static String publicLine(Snapshot snapshot) {
+        if (snapshot.sessions != null && snapshot.sessions.length() > 1)
+            return snapshot.sessions.length() + " 个会话进行中";
+        if (snapshot.kind == StateKind.ATTENTION) return "等待你的选择或确认";
+        return snapshot.chip;
     }
 
     /** 构造小米 HyperOS 焦点通知参数 JSON；锁屏时强制脱敏，且保证 UTF-8 字节数不超过 3072。 */
     static String buildHyperOsParamJson(Snapshot s, boolean locked, int protocolVersion) {
         String word = trimChip(s.chip, s.kind);
         String title = locked || s.title.isEmpty() ? "DSH Tavern" : s.title;
-        String content = locked || s.detail.isEmpty() ? publicLine(s.kind) : s.detail;
+        String content = locked ? publicLine(s) : s.visibleDetail(System.currentTimeMillis());
         int proto = Math.max(1, Math.min(3, protocolVersion));
-        int extraOthers = Math.max(0, s.concurrentCount - 1);
         while (true) {
             try {
                 JSONObject pic = new JSONObject().put("type", 1).put("pic", MIUI_PIC_ICON);
@@ -164,9 +295,6 @@ final class LiveStatusController {
                         .put("picInfo", pic)
                         .put("textInfo", new JSONObject().put("title", word));
                 JSONObject bigArea = new JSONObject().put("imageTextInfoLeft", left);
-                if (!locked && extraOthers > 0) {
-                    bigArea.put("textInfo", new JSONObject().put("title", "+" + extraOthers));
-                }
                 JSONObject island = new JSONObject()
                         .put("islandProperty", 1)
                         .put("bigIslandArea", bigArea)
@@ -323,6 +451,7 @@ final class LiveStatusController {
     }
 
     private void applyOnWorker(boolean explicitClear, boolean fromHoldTimeout) {
+        worker.removeCallbacks(flushTask);
         ensureChannel();
         NotificationManager nm = appContext.getSystemService(NotificationManager.class);
         if (nm == null) return;
@@ -350,6 +479,7 @@ final class LiveStatusController {
             shown = target;
             lastPostedAtMs = SystemClock.elapsedRealtime();
             ensureUnlockReceiver(locked);
+            if (!locked && target.sessions != null) worker.postDelayed(flushTask, 15_000L);
         } catch (Exception ignored) {
         }
     }
@@ -379,10 +509,9 @@ final class LiveStatusController {
         );
         int iconRes = resolveSmallIcon();
         String chip = trimChip(s.chip, s.kind);
-        String pubText = publicLine(s.kind);
+        String pubText = publicLine(s);
         String visibleTitle = locked || s.title.isEmpty() ? "DSH Tavern" : s.title;
-        String visibleDetail = locked || s.detail.isEmpty() ? pubText : s.detail;
-        int extraOthers = Math.max(0, s.concurrentCount - 1);
+        String visibleDetail = locked ? pubText : s.visibleDetail(System.currentTimeMillis());
 
         Notification publicVersion = new Notification.Builder(appContext, CHANNEL_LIVE)
                 .setSmallIcon(iconRes)
@@ -402,9 +531,8 @@ final class LiveStatusController {
                 .setPublicVersion(publicVersion)
                 .setColor(s.kind == StateKind.FAILED ? 0xffc64545 : 0xffc27d5d);
 
-        if (!locked && extraOthers > 0) {
-            b.setSubText("+" + extraOthers);
-        }
+        if (!locked && s.sessions != null && s.sessions.length() > 1)
+            b.setStyle(new Notification.BigTextStyle().bigText(visibleDetail));
         if (s.kind == StateKind.RUNNING) {
             b.setProgress(0, 0, true);
         }

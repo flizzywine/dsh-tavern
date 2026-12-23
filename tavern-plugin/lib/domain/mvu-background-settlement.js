@@ -6,7 +6,7 @@ import { createBackgroundTaskFrame } from './agent-input-frame.js'
 import { variableDiagnosticSummary } from './mvu-diagnostics.js'
 import { normalizeBackgroundTasks } from './tavern-settings.js'
 import { resolveRuntimeMacroText } from './runtime-content-projection.js'
-import { createMvuWriteGate, operationPointers, pathsOverlap, pointerSegments, variablesPointer } from './mvu-write-gate.js'
+import { createMvuWriteGate, operationPointers, pathsOverlap, pointerSegments, segmentMvuOperations, variablesPointer } from './mvu-write-gate.js'
 import { clampMvuSubmissionOperationsWithReport } from './narrative-damper.js'
 import { formatSettlementDebugDirective, normalizeDebugDirective } from './debug-prefix.js'
 import {
@@ -59,7 +59,7 @@ export const MVU_SUBMIT_UPDATE_TOOL = Object.freeze({
   description: [
     '提交本轮正文确认的变量变化，以返回的实际执行校验结果为准。变量通过本工具提交，不在回复中输出 XML 变量协议；人物卡中的变量含义、更新条件和校验规则仍须遵守。',
     '所有写入值使用 valueJson 提交 JSON 编码字符串，不使用 value；对象必须编码完整对象，数字不能用布尔值代替。',
-    '最多提交三次。若 ok=false 且 segmented=true：kept 里的改动已经留下，不要再交；只重交 rejected 里改好的几条（对照 current、allowed、reason），放弃它们就提交空 operations。',
+    '最多提交三次。若 ok=false 且 segmented=true：kept 中的改动会随补交一起执行，请按 rejected 的顺序重交修正后的改动（对照 current、allowed、reason），放弃它们就提交空 operations。',
     '若 ok=false、retryable=true 且没有 segmented：整批修改未保存，读取 error、failures 和 runtimeDiagnostics，根据 currentVariables 与变量结构修正完整 operations 后重试；这时提交空 operations 等于放弃这些变化，所以先修好失败项再提交。不要原样反复提交。',
     '返回 ok=true 或 retryable=false 后停止调用本工具，不能重复执行已成功的变量更新，也不能绕过人物卡校验。'
   ].join('\n'),
@@ -218,17 +218,20 @@ function segmentedRejection(audit) {
   return { kept: audit.segments.filter(segment => segment.id !== 'side' && segment.id !== 'rules' && !segment.failures.length).flatMap(segment => segment.operations), rejected: failing }
 }
 
+const MAX_SEGMENT_REJECTION_ROWS = 40
+
 // What goes back for each rejected operation: what it sent, the value now, what is allowed and why; nothing else of the state.
 function rejectionRows(segments, baseline) {
   return segments.flatMap(segment => segment.operations.map(operation => {
     const failure = segment.failures.find(item => item.operation === operation.op && item.path === operation.path)
       || segment.failures.find(item => operationPointers(operation).some(pointer => pathsOverlap(item.path, pointer)))
     const current = valueAtPointer(baseline, variablesPointer(operation.path))
-    return { path: operation.path, op: operation.op, ...(Object.hasOwn(operation, 'value') ? { submitted: clone(operation.value) } : {}),
+    return { path: operation.path, op: operation.op, ...(operation.op === 'move' ? { from: operation.from } : {}),
+      ...(Object.hasOwn(operation, 'value') ? { submitted: clone(operation.value) } : {}),
       ...(current.exists ? { current: clone(current.value) } : {}), ...(failure?.allowed ? { allowed: failure.allowed } : {}),
       reason: failure ? failure.message : '同一段里的另一条改动没通过，这一条和它一起退回',
       ...(failure?.existingKeys ? { existingKeys: failure.existingKeys } : {}) }
-  })).slice(0, 40)
+  }))
 }
 
 function pointerSegment(value) {
@@ -1151,8 +1154,7 @@ export function createMvuSettlementModule(options = {}) {
   }
 
   // `kept`: the background's operations an earlier attempt of this settlement already passed (segmented validation). They run
-  // again with this submission from the same baseline, so the result equals saving them first; an operation of this
-  // submission that touches a kept path is ignored (a kept delta sent twice would add twice).
+  // again with this submission from the same baseline. A new dependency needs an explicitly ordered full batch.
   async function applySubmission(input, frame, submission, diagnosticId, backfill = {}, kept = []) {
     const forceBypass = frame.taskRules.forceBypass === true
     const gate = gateOf(input, frame)
@@ -1194,8 +1196,21 @@ export function createMvuSettlementModule(options = {}) {
         try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: forceBypass ? 'derived-paths-dropped' : 'code-owned-paths-dropped', operations: codeDropped }) } catch { /* Diagnostics must not change settlement behaviour. */ }
       }
     }
-    const keptPointers = kept.flatMap(operationPointers)
-    const ignored = submission.operations.filter(operation => operationPointers(operation).some(pointer => keptPointers.some(item => pathsOverlap(pointer, item))))
+    const baseAfterTools = withToolOperations(input.currentVariables, own)
+    const ignored = []
+    if (kept.length && submission.operations.length) {
+      const keptSet = new Set(kept)
+      const isRepeated = operation => kept.some(previous => previous.op === operation.op
+        && variablesPointer(previous.path) === variablesPointer(operation.path)
+        && (operation.op !== 'move' || variablesPointer(previous.from) === variablesPointer(operation.from))
+        && sameValue(previous.value, operation.value))
+      const newOperations = new Set(submission.operations.filter(operation => !isRepeated(operation)))
+      const conflict = segmentMvuOperations([...kept, ...submission.operations], baseAfterTools)
+        .find(segment => segment.operations.some(operation => keptSet.has(operation))
+          && segment.operations.some(operation => newOperations.has(operation)))
+      if (conflict) return { retryOrderConflict: conflict.operations.map(operation => operation.path), baseAfterTools }
+      ignored.push(...submission.operations.filter(operation => !newOperations.has(operation)))
+    }
     const activeLlmOps = [...kept, ...submission.operations.filter(operation => !ignored.includes(operation))]
     const explicitPaths = forceBypass ? [...new Set(activeLlmOps.flatMap(operationPointers))] : []
     const isExplicitlyProtected = op => {
@@ -1207,7 +1222,7 @@ export function createMvuSettlementModule(options = {}) {
 
     // Stage 1 Hybrid contract pre-check: reject Hybrid(split) whole-object replace/remove and Hybrid(additive) replace via segmentedRejection before Stage 2/3.
     if (classification && !forceBypass && activeLlmOps.length) {
-      const contracts = gate.checkOperationContracts(activeLlmOps, { source: 'settlement' })
+      const contracts = gate.checkOperationContracts(activeLlmOps, { source: 'settlement', before: baseAfterTools })
       if (contracts.failures.length) {
         const audit = {
           changes: [],
@@ -1233,7 +1248,6 @@ export function createMvuSettlementModule(options = {}) {
       }
     }
 
-    const baseAfterTools = withToolOperations(input.currentVariables, own)
     let damper = null
     let background
     let allRuleOps = own
@@ -1754,6 +1768,19 @@ export function createMvuSettlementModule(options = {}) {
         result = { submission, receipt: { version: 1, status: 'error', summary: feedback.error, diagnosticId, changes: [], sideEffects: [], failures: [{ message: feedback.error }] } }
         return feedback
       }
+      if (applied.retryOrderConflict) {
+        kept = []
+        rejectedRows = []
+        const error = '补交与之前保留的改动存在路径或数组下标的顺序依赖。本轮改动尚未保存，请把之前保留的改动和本次修正一起按执行顺序提交完整 operations。'
+        const failures = [...new Set(applied.retryOrderConflict)].map(path => ({ path, rule: 'retry-order', message: error }))
+        feedback = { ok: false, retryable: attempt < maxAttempts, rolledBack: true, error, failures,
+          ...retryPromptState(applied.baseAfterTools, frame.authoritativeState.variableSchema, frame.authoritativeState.variableClassification),
+          attemptsRemaining: maxAttempts - attempt }
+        result = { variables: clone(input.currentVariables), receipt: { version: 1, status: 'error', summary: error,
+          diagnosticId, changes: [], sideEffects: [], failures } }
+        await record('retry-order-conflict', { paths: applied.retryOrderConflict })
+        return feedback
+      }
       if (applied.applied.deferred === true) {
         await record('deferred')
         const receipt = pendingReceipt(applied.applied, diagnosticId, applied.damper, applied.forceBypass)
@@ -1793,7 +1820,14 @@ export function createMvuSettlementModule(options = {}) {
           ...(applied.damper ? { damper: applied.damper } : {}) }
       }
       if (input.onPrepared && audit.failures.length === 0) await input.onPrepared(clone(result))
-      const segments = !final && rolledBack && applied.applied.retryable === true ? segmentedRejection(audit) : null
+      const retrySegments = !final && rolledBack && applied.applied.retryable === true ? segmentedRejection(audit) : null
+      const rejectionCount = retrySegments?.rejected.reduce((count, segment) => count + segment.operations.length, 0) ?? 0
+      // A partial list of rejected operations can leave later array indexes pointing at the wrong elements.
+      const segments = rejectionCount > MAX_SEGMENT_REJECTION_ROWS ? null : retrySegments
+      if (!segments && rolledBack) {
+        kept = []
+        rejectedRows = []
+      }
       if (segments) {
         kept = segments.kept
         rejectedRows = rejectionRows(segments.rejected, withToolOperations(input.currentVariables, toolOperationsOf(toolRowsWith(input, frame.taskRules.toolResults, backfill))))
@@ -1803,7 +1837,7 @@ export function createMvuSettlementModule(options = {}) {
           ...(applied.ignored.length ? { ignored: [...new Set(applied.ignored.map(operation => operation.path))] } : {}),
           rejected: rejectedRows,
           runtimeDiagnostics: applied.applied.diagnostics || [],
-          note: 'kept 里的改动已经留下，不要再交（再交会被忽略）；只重交 rejected 里改好的几条，放弃它们就交空数组 operations: []。',
+          note: 'kept 中的改动会随补交一起执行。请按 rejected 中的顺序重交修正后的改动，放弃它们就交空数组 operations: []。重复的改动会被忽略。',
           attemptsRemaining: maxAttempts - attempt
         }
       } else feedback = {

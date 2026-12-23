@@ -4,7 +4,7 @@ import { lastTavernHelperVariables } from './tavern-helper-context.js'
 export const storyContextMessageFields = Object.freeze([
   'role', 'tavernRole', 'turn', 'greeting', 'text', 'sourceText', 'projectionText', 'source',
   'swipeId', 'swipes', 'variables', 'messageUid',
-  'ts', 'native', 'placeholder', 'tavernHidden', 'regenerationDiscarded', 'damperState',
+  'ts', 'native', 'placeholder', 'tavernHidden', 'is_hidden', 'hidden', 'regenerationDiscarded', 'damperState',
   'foregroundToolResults', 'worldbookEntries',
   // A new foreground capability epoch reuses the last director's judge result.
   'stageDirectionAssetPacks.stats.judge.probabilities', 'stageDirectionAssetPacks.end.cast'

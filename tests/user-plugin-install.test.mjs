@@ -90,6 +90,13 @@ test('STcontext 手动检查和更新只接受官方附件，核对包内运行�
     assert.doesNotMatch(client, /slots\.inject\('settings\.section'/)
   })
 
+  await t.test('发布包模块语法错误保留安装错误码和文件名', async t => {
+    const { installer, digest } = await fixture(t, files => { files['lib/generation.mjs'] = 'export function (' })
+    await assert.rejects(installer.update(folder, 'v0.8.3:' + digest), {
+      code: 'TAVERN_PLUGIN_INSTALL', message: /模块语法无效.*lib\/generation\.mjs/,
+    })
+  })
+
   for (const [label, change, reason, status] of [
     ['包名大小写错误', files => { files['package.json'].name = folder.toLowerCase() }, /包名或版本与 Release 不符/, 'error'],
     ['worker 缺失', files => { delete files['lib/worker.mjs'] }, /缺少 lib\/worker\.mjs/, 'error'],

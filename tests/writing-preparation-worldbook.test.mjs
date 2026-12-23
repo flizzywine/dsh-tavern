@@ -6,10 +6,11 @@ import { createWritingPreparation } from '../tavern-plugin/lib/domain/writing-pr
 import { createWritingPreparationSources } from '../tavern-plugin/lib/domain/writing-preparation-sources.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 
-test('白手套旧资料只留引用，动态快照留在本轮任务中，正文仍用原始上下文', () => {
+test('白手套历史注入不留在对话历史中间，动态快照留在本轮任务中，本轮注入仅插在最后保缓存', () => {
   const original = '【世界书 · 旧塔】\n石塔坐北朝南。\n\n【剧情记忆 · 第 2 轮】\n他找到了罗盘。\n\n【当前状态】\n他还有三文钱。'
   const previous = pureWritingInjection({ frameId: 'previous', turn: 2 }, original)
-  const player = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '看门里有什么。' }] }
+  const reply = { id: 'a2', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '风从石塔缝隙里吹进来。' }] }
+  const player = { id: 'u3', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '看门里有什么。' }] }
   const task = { role: 'user', source: { kind: 'plugin:dsh-tavern', form: 'writing-preparation-task' }, content: [{ type: 'text', text: '查本轮资料。' }] }
   const tools = { role: 'assistant', content: [{ type: 'tool-call', name: 'find_worldbook', id: 'find', arguments: '{}' }] }
   const context = state => {
@@ -17,22 +18,47 @@ test('白手套旧资料只留引用，动态快照留在本轮任务中，正�
       source: { worldBook: { variableConstantRefs: ['status'] }, regenerationMaterials: { worldbookEntries: [{ ref: 'status', text: state }] },
         card: { systemPromptText: '固定人物规则' } }, contributions: []
     })
-    return pureWritingContext(sections.map(section => section.text).join('\n\n'), [previous, player], sections)
+    return pureWritingContext(sections.map(section => section.text).join('\n\n'), [previous, reply, player], sections)
   }
   const old = context('门关着。'), latest = context('门打开了。')
   const request = projectWritingPreparationRequest({ messages: [task, tools] }, latest)
   assert.equal(request.system, projectWritingPreparationRequest({ messages: [task] }, old).system)
   assert.match(request.system, /固定人物规则/)
   assert.doesNotMatch(request.system, /门打开了/)
-  const index = request.messages[0].content[0].text
-  assert.match(index, /已交接资料索引[\s\S]*旧塔[\s\S]*第 2 轮[\s\S]*三文钱/)
-  assert.doesNotMatch(index, /石塔坐北朝南|找到了罗盘/)
+  assert.equal(request.messages.some(m => m.source?.form === 'inject'), false, '历史白手套注入不再留在对话历史中')
+  assert.equal(request.messages[0].role, 'assistant')
+  assert.equal(request.messages[0].content[0].text, '风从石塔缝隙里吹进来。')
   assert.deepEqual(request.messages[1], player)
   assert.match(request.messages[2].content.at(-1).text, /<writing_current_worldbook>[\s\S]*门打开了/)
   assert.deepEqual(request.messages.at(-1), tools)
-  const foreground = projectPureWritingRequest({}, { context: latest })
+  const currentInjection = pureWritingInjection({ frameId: 'current', turn: 3 }, '【世界书 · 门廊】\n门廊漆黑一片。')
+  const foreground = projectPureWritingRequest({}, { context: latest, injection: currentInjection })
   assert.match(foreground.system, /门打开了/)
-  assert.equal(foreground.messages[0].content[0].text, original)
+  assert.deepEqual(foreground.messages.map(m => m.role), ['assistant', 'user', 'user'])
+  assert.equal(foreground.messages[0].content[0].text, '风从石塔缝隙里吹进来。')
+  assert.equal(foreground.messages[1].content[0].text, '看门里有什么。')
+  assert.equal(foreground.messages[2].content[0].text, '【世界书 · 门廊】\n门廊漆黑一片。')
+})
+
+test('白手套多轮正文请求保持稳定历史前缀，上一轮注入不插入历史中间破坏缓存', () => {
+  const u1 = { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '推开大门。' }] }
+  const inj1 = pureWritingInjection({ frameId: 'f1', turn: 1 }, '【世界书 · 钟楼】\n塔钟整点鸣响。\n\n【写作指引】\n保持克制。')
+  const a1 = { id: 'a1', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '木门吱呀一声打开。' }] }
+  const u2 = { id: 'u2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '往里走两步。' }] }
+  const inj2 = pureWritingInjection({ frameId: 'f2', turn: 2 }, '【世界书 · 大厅】\n大厅空无一人。')
+
+  const turn1Ctx = pureWritingContext('固定系统', [u1])
+  const turn1Req = projectPureWritingRequest({}, { context: turn1Ctx, injection: inj1 })
+
+  // 即使原生 surface 回放时在 u1 与 a1 之间保留了 inj1，第 2 轮正文请求也会剥离历史注入，只把 inj2 放在最后
+  const turn2Ctx = pureWritingContext('固定系统', [u1, inj1, a1, u2])
+  const turn2Req = projectPureWritingRequest({}, { context: turn2Ctx, injection: inj2 })
+
+  assert.deepEqual(turn2Req.messages[0], turn1Req.messages[0], '第 1 轮玩家输入前缀字节一致')
+  assert.equal(turn2Req.messages[1].role, 'assistant')
+  assert.equal(turn2Req.messages[2].id, 'u2')
+  assert.equal(turn2Req.messages[3].id, 'f2:inject', '当轮白手套注入插在最后')
+  assert.equal(turn2Req.messages.length, 4)
 })
 
 test('白手套跳过历史索引里已有的世界书，仅返回并交接新资料', async () => {
@@ -92,14 +118,15 @@ test('白手套可以直接使用本轮自动注入正文，主动检索只交�
   assert.equal(material, '【世界书 · 侧门】\n侧门朝北。')
 })
 
-test('white glove shows plot references by title and recognizes the same reference in legacy history', async () => {
+test('white glove shows plot references by title and strips legacy injections from pureWritingContext', async () => {
   const frame = { frameId: 'writing', turn: 2 }
   const legacy = '【世界书 · [mvu_plot] 钟楼】\n塔钟在整点响。'
   const saved = pureWritingInjection({ frameId: 'previous', turn: 1 }, legacy)
   const player = { id: 'player', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '去钟楼' }] }
   const storedContext = { messages: [saved, player] }
   const visibleContext = pureWritingContext('', storedContext.messages)
-  assert.equal(visibleContext.messages[0].content[0].text, '### 钟楼\n塔钟在整点响。')
+  assert.equal(visibleContext.messages.length, 1)
+  assert.equal(visibleContext.messages[0].content[0].text, '去钟楼')
   assert.equal(saved.content[0].text, legacy)
 
   const preparation = createWritingPreparation({
@@ -119,10 +146,12 @@ test('white glove shows plot references by title and recognizes the same referen
   })
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
   const entry = await preparation.forGame('game')
-  for (const context of [storedContext, visibleContext]) {
-    assert.equal((await preparation.prepare(entry, { gameId: 'game', frame, context })).material,
-      '### 钟楼\n塔钟改在半点响。\n\n【世界书 · 侧门】\n侧门朝北。')
-  }
+  // Explicitly passed legacy context still deduplicates matching plot references
+  assert.equal((await preparation.prepare(entry, { gameId: 'game', frame, context: storedContext })).material,
+    '### 钟楼\n塔钟改在半点响。\n\n【世界书 · 侧门】\n侧门朝北。')
+  // Pure context (stripped of historical injections) hands off all plot references cleanly by title
+  assert.equal((await preparation.prepare(entry, { gameId: 'game', frame, context: visibleContext })).material,
+    '### 钟楼\n塔钟在整点响。\n\n### 钟楼\n塔钟改在半点响。\n\n【世界书 · 侧门】\n侧门朝北。')
 })
 
 test('白手套每次查到前缀里的静态常驻 mvu_plot 都交接原文', async () => {

@@ -181,10 +181,17 @@
 				popup.options = options && typeof options === "object" ? options : {};
 				popup.root = null;
 				popup.resolve = null;
+				let stopWatching = null;
 				async function complete(result) {
-					if (popup.root) popup.root.remove();
+					const root = popup.root;
 					popup.root = null;
-					parent.postMessage({ type: "dsh-tavern-helper-ui-close", token: token }, "*");
+					if (root) {
+						stopWatching?.();
+						stopWatching = null;
+						if (root.open) root.close();
+						root.remove();
+						if (root.ownerDocument === document) parent.postMessage({ type: "dsh-tavern-helper-ui-close", token: token }, "*");
+					}
 					if (popup.resolve) { const resolve = popup.resolve; popup.resolve = null; resolve(result); }
 					return result;
 				}
@@ -192,13 +199,24 @@
 				popup.completeNegative = function () { return complete(false); };
 				popup.show = function () {
 					if (popup.root) return Promise.resolve(false);
-					const overlay = document.createElement("div");
-					overlay.setAttribute("data-dsh-helper-popup", "");
-					overlay.style.cssText = "position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px;background:rgba(0,0,0,.64);box-sizing:border-box";
-					const panel = document.createElement("section");
-					panel.style.cssText = "width:min(920px,100%);max-height:90vh;overflow:auto;border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:16px;background:#15191f;color:#eef4fb;box-shadow:0 24px 80px rgba(0,0,0,.5);box-sizing:border-box";
-					if (title) { const heading = document.createElement("h2"); heading.textContent = String(title); panel.appendChild(heading); }
 					const node = content && content.jquery ? content[0] : content;
+					const frameWindow = document.defaultView;
+					const artifacts = frameWindow?.frameElement?.__dshTavernHostArtifacts;
+					// Trusted card nodes can depend on the parent document's styles and live DOM.
+					const hostDocument = artifacts && parent.document;
+					const inHost = hostDocument && node?.ownerDocument === hostDocument;
+					const targetDocument = inHost ? hostDocument : document;
+					const overlay = targetDocument.createElement(inHost ? "dialog" : "div");
+					overlay.setAttribute("data-dsh-helper-popup", "");
+					if (inHost) {
+						overlay.className = "dsh-tavern-prompt";
+						overlay.style.cssText = "width:min(920px,calc(100% - 48px));max-width:none;max-height:90vh;padding:0;border:0;background:transparent;overflow:visible";
+					} else {
+						overlay.style.cssText = "position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px;background:rgba(0,0,0,.64);box-sizing:border-box";
+					}
+					const panel = targetDocument.createElement("section");
+					panel.style.cssText = "width:min(920px,100%);max-height:90vh;overflow:auto;border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:16px;background:#15191f;color:#eef4fb;box-shadow:0 24px 80px rgba(0,0,0,.5);box-sizing:border-box";
+					if (title) { const heading = targetDocument.createElement("h2"); heading.textContent = String(title); panel.appendChild(heading); }
 					if (node && typeof node.nodeType === "number") panel.appendChild(node);
 					else if (node !== undefined && node !== null) {
 						const text = document.createElement("div");
@@ -207,9 +225,9 @@
 						else { text.style.whiteSpace = "pre-wrap"; text.textContent = raw; }
 						panel.appendChild(text);
 					}
-					const actions = document.createElement("div");
+					const actions = targetDocument.createElement("div");
 					actions.style.cssText = "display:flex;justify-content:flex-end;gap:10px;margin-top:14px";
-					const close = document.createElement("button");
+					const close = targetDocument.createElement("button");
 					close.type = "button"; close.textContent = String(popup.options.okButton || (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"));
 					close.style.cssText = "border:1px solid rgba(255,255,255,.24);border-radius:9px;padding:7px 14px;background:#273241;color:#fff;cursor:pointer";
 					close.addEventListener("click", popup.completeAffirmative);
@@ -217,16 +235,43 @@
 					const cancelButton = popup.options.cancelButton;
 					const hasCancel = cancelButton === true || (typeof cancelButton === "string" && cancelButton !== "") || (type === "confirm" && cancelButton !== false);
 					if (hasCancel) {
-						const cancel = document.createElement("button");
+						const cancel = targetDocument.createElement("button");
 						cancel.type = "button"; cancel.textContent = typeof cancelButton === "string" && cancelButton ? cancelButton : (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消");
 						cancel.style.cssText = "border:1px solid color-mix(in srgb,currentColor 24%,transparent);border-radius:9px;padding:7px 14px;background:none;color:inherit;cursor:pointer";
 						cancel.addEventListener("click", popup.completeNegative);
 						actions.appendChild(cancel);
 					}
-					panel.appendChild(actions); overlay.appendChild(panel); document.body.appendChild(overlay);
+					panel.appendChild(actions); overlay.appendChild(panel);
 					popup.root = overlay;
-					parent.postMessage({ type: "dsh-tavern-helper-ui-open", token: token }, "*");
-					return new Promise(function (resolve) { popup.resolve = resolve; });
+					const result = new Promise(function (resolve) { popup.resolve = resolve; });
+					try {
+						if (inHost) {
+							const body = targetDocument.body;
+							const abort = function () { if (popup.root === overlay) return popup.completeNegative(); };
+							const observer = new frameWindow.MutationObserver(function () {
+								if (overlay.parentNode !== body || !overlay.isConnected) abort();
+							});
+							stopWatching = function () {
+								observer.disconnect();
+								frameWindow.removeEventListener("pagehide", abort);
+							};
+							overlay.addEventListener("cancel", function (event) { event.preventDefault(); abort(); });
+							overlay.addEventListener("close", abort);
+							frameWindow.addEventListener("pagehide", abort, { once: true });
+							artifacts.trackNode(overlay);
+							body.appendChild(overlay);
+							observer.observe(body, { childList: true });
+							overlay.showModal();
+							if (close.checkVisibility?.({ visibilityProperty: true }) === false) abort();
+						} else {
+							document.body.appendChild(overlay);
+							parent.postMessage({ type: "dsh-tavern-helper-ui-open", token: token }, "*");
+						}
+					} catch (error) {
+						popup.completeNegative();
+						return Promise.reject(error);
+					}
+					return result;
 				};
 			}
 			return HelperPopup;
