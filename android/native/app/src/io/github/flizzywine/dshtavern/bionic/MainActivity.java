@@ -2,12 +2,9 @@ package io.github.flizzywine.dshtavern.bionic;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.content.pm.ApplicationInfo;
@@ -80,7 +77,6 @@ public final class MainActivity extends Activity {
     static final String EXTRA_SESSION_ID = "sessionId";
     private static final int PICK_FILES = 1;
     private static final int SAVE_RESCUE = 2;
-    private static final String INSTALL_ACTION = "io.github.flizzywine.dshtavern.bionic.INSTALL_STATUS";
     private static final String PREF_THEME = "launcherTheme";
     private static final String PREF_PERF_MONITOR = "performanceMonitor";
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -256,9 +252,7 @@ public final class MainActivity extends Activity {
                 && Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
         }
-        IntentFilter filter = new IntentFilter(INSTALL_ACTION);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(installReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(installReceiver, filter);
+        UpdatedReceiver.restore(this);
         ThermalMonitor tm = ThermalMonitor.get(this);
         tm.start();
         tm.addListener(thermalListener);
@@ -2588,6 +2582,7 @@ public final class MainActivity extends Activity {
             params.setSize(apk.length());
             if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
             int id = installer.createSession(params);
+            boolean committed = false;
             try (PackageInstaller.Session session = installer.openSession(id)) {
                 try (InputStream in = new FileInputStream(apk); OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
                     byte[] buf = new byte[1 << 16];
@@ -2595,9 +2590,15 @@ public final class MainActivity extends Activity {
                     while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                     session.fsync(out);
                 }
-                Intent callback = new Intent(INSTALL_ACTION).setPackage(getPackageName());
+                Intent callback = UpdatedReceiver.prepare(this, id, apk);
                 int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
                 session.commit(android.app.PendingIntent.getBroadcast(this, id, callback, flags).getIntentSender());
+                committed = true;
+            } finally {
+                if (!committed) {
+                    UpdatedReceiver.discard(this, id);
+                    installer.abandonSession(id);
+                }
             }
         } catch (Exception e) {
             TavernService.updateState = "ready";
@@ -2605,21 +2606,6 @@ public final class MainActivity extends Activity {
             render();
         }
     }
-
-    private final BroadcastReceiver installReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (confirm != null) startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } else if (status != PackageInstaller.STATUS_SUCCESS) {
-                TavernService.updateState = "ready";
-                TavernService.updateMessage = "安装没有完成：" + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                render();
-            }
-        }
-    };
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -2663,6 +2649,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        UpdatedReceiver.restore(this);
         activityResumed = true;
         TavernService.uiForeground = true;
         syncWebPauseState();
@@ -2794,7 +2781,6 @@ public final class MainActivity extends Activity {
         ThermalMonitor.get(this).removeListener(thermalListener);
         TavernService.uiForeground = false;
         TavernService.uiWebVisible = false;
-        unregisterReceiver(installReceiver);
         if (downloads != null) downloads.destroy();
         root.channel.disconnect();
         web.destroy();
