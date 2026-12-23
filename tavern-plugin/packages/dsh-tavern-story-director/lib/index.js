@@ -130,7 +130,10 @@ export function apply(ctx) {
   }
 
   async function publish(gameId, state, phase, anchor) {
-    try { await tavern.publishState({ gameId, name: 'director', data: await present(gameId, state, phase, anchor) }) } catch {}
+    let data
+    try { data = await present(gameId, state, phase, anchor) }
+    catch { data = { ...state, phase: phase || '' } }
+    try { await tavern.publishState({ gameId, name: 'director', data }) } catch {}
   }
 
   async function save(gameId, state) {

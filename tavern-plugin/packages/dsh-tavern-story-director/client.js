@@ -374,7 +374,7 @@ window.__ModuleLoader__.load({
           version = id
           const ordinal = ++request
           void ui.callHost(plugin + '/state', { gameId }).then(value => {
-            if (!disposed && ordinal === request) setState(current => current ? { ...current, guideQueue: value.guideQueue } : current)
+            if (!disposed && ordinal === request) setState(current => current ? { ...current, phase: value.phase ?? '', guideQueue: value.guideQueue } : current)
           }, () => {})
         })
         return () => { disposed = true; stop() }
@@ -384,7 +384,7 @@ window.__ModuleLoader__.load({
         if (!guideOpen || visible === false) return
         let disposed = false
         void ui.callHost(plugin + '/state', { gameId }).then(value => {
-          if (!disposed) setState(current => current ? { ...current, guideQueue: value.guideQueue } : value)
+          if (!disposed) setState(current => current ? { ...current, phase: value.phase ?? '', guideQueue: value.guideQueue } : value)
         }, () => {})
         return () => { disposed = true }
       }, [ui, gameId, visible, guideOpen])
@@ -447,6 +447,8 @@ window.__ModuleLoader__.load({
           if (submitting.current !== request) return
           setQuestion(draft => draft === '' ? question : draft)
           setError(failure.message || String(failure))
+          setState(current => current && current.phase === 'chat' ? { ...current, phase: '' } : current)
+          setActivity(current => current?.requestId === request.requestId ? null : current)
         } finally {
           if (submitting.current === request) {
             submitting.current = null
@@ -486,7 +488,7 @@ window.__ModuleLoader__.load({
         } catch (failure) {
           setError(failure.message || String(failure))
           void ui.callHost(plugin + '/state', { gameId }).then(value => {
-            setState(current => current ? { ...current, guideQueue: value.guideQueue } : value)
+            setState(current => current ? { ...current, phase: value.phase ?? '', guideQueue: value.guideQueue } : value)
           }, () => {})
           return false
         } finally {
@@ -501,6 +503,7 @@ window.__ModuleLoader__.load({
           applyResponse(await ui.callHost(plugin + '/set-model', { gameId, selection }))
         } catch (failure) {
           setError(failure.message || String(failure))
+          setState(current => current && current.phase === 'compact' ? { ...current, phase: '' } : current)
         } finally {
           setSwitching(false)
         }
@@ -525,6 +528,7 @@ window.__ModuleLoader__.load({
           setCompactNotice(msg + pct)
         } catch (failure) {
           setError(failure.message || String(failure))
+          setState(current => current && current.phase === 'compact' ? { ...current, phase: '' } : current)
         } finally {
           setCompactingLocal(false)
         }

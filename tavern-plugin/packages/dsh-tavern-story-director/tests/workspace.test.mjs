@@ -421,3 +421,79 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     await act(async () => { root.unmount() })
   }
 })
+
+test('导演发送失败或遗漏 idle 推送后，Guide 队列的删除与清空按钮仍可正常操作', async t => {
+  const dom = new JSDOM('<!doctype html><div id="host"></div>', { pretendToBeVisual: true })
+  const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
+  t.after(() => {
+    Object.assign(globalThis, { window: previous.window, document: previous.document, HTMLElement: previous.HTMLElement, IS_REACT_ACT_ENVIRONMENT: previous.act })
+    dom.window.close()
+  })
+
+  const React = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { createElement: h, act } = React
+  let definition
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  vm.runInNewContext(source, {
+    window: { __ModuleLoader__: { load(value) { definition = value } }, confirm: () => true }, document, AbortController
+  })
+  const module = definition.factory(id => id === 'react' ? React : { Menu: () => null })
+  const director = 'dsh-tavern-story-director'
+  const listeners = new Map()
+  let state = {
+    conversationId: 'conv-err',
+    model: { provider: 'openai', model: 'gpt-4o' },
+    guideQueue: { used: [], pending: ['第一条', '第二条'], usedCount: 0 },
+    turns: [], reviews: [], phase: ''
+  }
+  const emit = (name, value) => { for (const fn of listeners.get(name) ?? []) fn(value) }
+  let panel = null
+  const ui = {
+    registerPanel(entry) { panel = entry },
+    watchState(_gameId, name, fn) {
+      const set = listeners.get(name) ?? new Set()
+      set.add(fn); listeners.set(name, set)
+      return () => set.delete(fn)
+    },
+    async callHost(method, args) {
+      if (method === director + '/state') return structuredClone(state)
+      if (method === director + '/models') return { catalog: [{ provider: 'openai', label: 'OpenAI', models: [{ id: 'gpt-4o', name: 'GPT-4o' }] }] }
+      if (method === director + '/send') {
+        // 模拟后端先推送 phase='chat'，随后模型返回空内容报错且未收到 idle 推送
+        emit('director', { ...structuredClone(state), phase: 'chat' })
+        throw new Error('model returned a completed response with no content')
+      }
+      if (method === director + '/set-queue') {
+        state = { ...state, guideQueue: { used: [], pending: args.items, usedCount: 0 } }
+        return structuredClone(state)
+      }
+      throw new Error('unexpected ' + method)
+    }
+  }
+  module.apply({ tavernUi: ui, effect: create => t.after(create()), get: () => null })
+  const host = dom.window.document.getElementById('host')
+  const root = createRoot(host)
+  try {
+    await act(async () => { root.render(h(panel.render, { gameId: 'game', visible: true })) })
+    // 触发一次失败发送
+    const composer = host.querySelector('textarea[aria-label="给侧边导演的想法"]')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(composer, '帮我安排下一轮')
+      composer.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    await act(async () => { host.querySelector('button[aria-label="发送"]').click() })
+    // 打开 Guide 面板并删除第一条
+    await act(async () => {
+      ;[...host.querySelectorAll('button')].find(b => b.textContent.startsWith('Guide')).click()
+    })
+    const deleteButtons = [...host.querySelectorAll('.tavern-director-queue-item button')].filter(b => b.textContent === '删除')
+    assert.equal(deleteButtons.length, 2)
+    assert.equal(deleteButtons[0].disabled, false, '发送失败后删除按钮不得卡在 disabled 状态')
+    await act(async () => { deleteButtons[0].click() })
+    assert.deepEqual(state.guideQueue.pending, ['第二条'])
+  } finally {
+    await act(async () => { root.unmount() })
+  }
+})
