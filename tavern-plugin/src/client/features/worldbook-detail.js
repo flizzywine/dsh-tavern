@@ -659,7 +659,7 @@
 				}
 				return persist(update, null);
 			}, setError);
-			function persist(update, applyView) {
+			function persist(update, applyView, baseline) {
 				if (applyView) {
 					draftRef.current = applyView(draftRef.current);
 					setDraft(draftRef.current);
@@ -672,12 +672,12 @@
 				return props.enqueueWrite(async function () {
 					let result;
 					try {
-						result = await rpc("updateWorldBook", { source: source, expectedRevision: revision.current, lean: !!applyView, update: update }, props.sessionId);
+						result = await rpc("updateWorldBook", { source: source, expectedRevision: baseline ? baseline.revision : revision.current, lean: !!applyView, update: update }, props.sessionId);
 						revision.current = result.revision;
 					} catch (err) {
 						batchFailed.current = true;
 						// The error itself, not its text: its code and field path say what was rejected.
-						if (mountedRef.current && err.code === "REVISION_CONFLICT") {
+						if (mountedRef.current && err.code === "REVISION_CONFLICT" && !baseline) {
 							const entries = new Map(confirmedViewRef.current.entries.map(entry => [entry.ref, entry]));
 							const targets = (update.operations || []).filter(op => op.ref).map(({ ref }) => ({ ref, uid: entries.get(ref)?.sourceUid }));
 							const labels = { comment: "标题", content: "内容", enabled: "启用", constant: "常驻", primaryKeys: "触发词", secondaryKeys: "二级触发词", channel: "注入位置", description: "说明", name: "书名", order: "排序", position: "插入点", depth: "深度", role: "角色" };
@@ -775,6 +775,9 @@
 				setOpenRefs(function (current) { return new Set(current).add(created.ref); });
 			}
 			async function removeEntry(entry) {
+				// An embedded ref is only an identity within the revision shown in the confirmation.
+				if (revision.current == null || !draftRef.current.entries.includes(entry)) return;
+				const baseline = { revision: revision.current };
 				if (!await askConfirm((globalThis.__dshTavernT?.("worldbookDetail.fbdb4a74") ?? "删除后不能恢复。"), { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.d6c06345", { p0: worldBookEntryTitle(entry) }) : ("删除条目「" + worldBookEntryTitle(entry) + "」？")), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: "worldbook-entry" })) return;
 				if (!mountedRef.current || deletingRef.current) return;
 				// Embedded refs are array offsets. Do not accept actions on the old rows during a splice.
@@ -782,7 +785,7 @@
 				setDeleting(true);
 				try {
 					const before = draftRef.current;
-					const result = await persist({ operations: [{ op: "delete", ref: entry.ref }] }, null);
+					const result = await persist({ operations: [{ op: "delete", ref: entry.ref }] }, null, baseline);
 					if (!result || !mountedRef.current) return;
 					const remaining = before.entries.filter(item => item.ref !== entry.ref);
 					setOpenRefs(current => {
@@ -805,7 +808,8 @@
 			function moveEntry(groupKey, ref, beforeRef) {
 				if (deletingRef.current || !mountedRef.current) return;
 				// A drag keeps the handler from pointerdown. After a refresh either ref may be gone or point to a different row.
-				if (entries !== draftRef.current.entries) return;
+				if (revision.current == null || entries !== draftRef.current.entries) return;
+				const baseline = { revision: revision.current };
 				const group = sortWorldBookEditorGroups(groupWorldBookEditorEntries(entries, "", "all"), entries, "prompt")[groupKey].map(function (item) { return item.entry; });
 				if (entrySortReversed) {
 					// The new order as shown, turned back: the entry that follows `ref` there is the one it goes in front of.
@@ -822,7 +826,7 @@
 				const patches = new Map(plan.map(function (item) { return [item.entry.ref, item.patch]; }));
 				return persist({ operations: plan.map(function (item) { return { op: "update", ref: item.entry.ref, patch: item.patch }; }) }, function (base) {
 					return Object.assign({}, base, { entries: (base.entries || []).map(function (entry) { return patches.has(entry.ref) ? Object.assign({}, entry, patches.get(entry.ref)) : entry; }) });
-				});
+				}, baseline);
 			}
 			// An entry's menu items (⋯ and its right click / long press): 上移 · 下移 while its group reorders, 删除条目…. A pick does not
 			// reach the row (its click opens or closes the entry).
