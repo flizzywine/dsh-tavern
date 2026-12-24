@@ -15,9 +15,11 @@ Individual bundled modules, plugins, and third-party libraries retain their resp
 | Project / 项目 | Upstream / 来源 | License / 许可证 | Role / 说明 |
 | --- | --- | --- | --- |
 | **DeepSeek Harness (DSH)** | DSH Runtime Ecosystem | Upstream Licenses | Core agent & plugin runtime framework; early Android packaging also drew on DSHA concepts. / 底层 Agent 与插件运行框架。 |
+| **dsh-better-sidebar** | <https://github.com/omdsh-dev/DSH-better-sidebar> (© 2026 dsh-external) | MIT | Enhanced sidebar, file tree, and tab service plugin for DSH. / DSH 侧边栏增强与文件树/标签页服务插件。 |
+| **dsh-pocket** | <https://github.com/shaobeichen/dsh-pocket> | GPL-2.0 | Optional mobile companion plugin for LAN/remote QR-code access to desktop DSH. / 可选移动端局域网/公网扫码同屏访问插件。 |
 | **dsh-web-mobile** | <https://github.com/mexiaosqwq/dsh-web-mobile> (© 2026 mexiaosqwq) | MIT | Mobile portrait layout and touch UI adapter for DSH. / 移动端竖屏布局与触控适配插件。 |
 | **dsh-agy-link** | <https://github.com/bigmalove/dsh-agy-link> | MIT | Optional Antigravity (`agy`) integration plugin for OAuth model access & quota management. / 可选 Antigravity 接入插件。 |
-| **dsh-mnemon** | <https://github.com/omdsh-dev/dsh-mnemon> | MIT | Memory and retrieval plugin dependency in the DSH ecosystem. / 记忆与检索侧插件依赖。 |
+| **dsh-mnemon** | <https://github.com/omdsh-dev/dsh-mnemon> | MIT | Memory and retrieval plugin dependencies (`dsh-mnemon`, `dsh-mnemon-source-runtime`, `dsh-mnemon-source-documents`). / 记忆与检索侧插件依赖。 |
 | **SillyTavern (Macros)** | <https://github.com/SillyTavern/SillyTavern> | AGPL-3.0 | Adapted macro engine compatibility (`tavern-plugin/lib/vendor/sillytavern-macros`). / 酒馆宏引擎语法与行为兼容改编来源。 |
 | **ST-Prompt-Template** | <https://github.com/zonde306/ST-Prompt-Template> | AGPL-3.0 | Adapted EJS / prompt template engine (`tavern-plugin/lib/vendor/st-prompt-template`). / EJS / 提示词模板引擎兼容改编来源。 |
 | **MagVarUpdate** | <https://github.com/MagicalAstrogy/MagVarUpdate> (© 2025 MagicalAstrogy & StageDog) | MIT | Variable update mechanics & JSON Patch compatibility (`tavern-plugin/lib/vendor/magvarupdate`). / 状态变量更新机制与兼容参考来源。 |
@@ -29,12 +31,21 @@ Individual bundled modules, plugins, and third-party libraries retain their resp
 - **zip.js** — BSD-3-Clause (`tavern-plugin/lib/vendor/zipjs/LICENSE`, © 2023 Gildas Lormeau)
 - **OpenCC** — Apache-2.0 (`tavern-plugin/shared/OpenCC-LICENSE.txt`)
 - **mathjs** — Apache-2.0 (`package.json`)
+- **Server, Image & Parsing Libraries** (`package.json` / `tavern-plugin/package.json`):
+  - **sharp** (Apache-2.0), **@jsquash/jpeg**, **@jsquash/png**, **@jsquash/webp** (Apache-2.0) — Image processing and Wasm codecs
+  - **jsdom** (MIT), **parse5** (MIT) — HTML parsing and DOM compatibility
+  - **acorn** (MIT), **chevrotain** (Apache-2.0) — Script and expression parsing
+  - **ws** (MIT), **undici** (MIT), **schemastery** (MIT), **yaml** (ISC) — Transport, schema validation, and YAML parsing
 - **Flexoki** — MIT. The light appearance preset adapts the [Flexoki](https://stephango.com/flexoki) palette. / 浅色外观预设采用 Flexoki 配色。 [Bundled license and attribution / 随附许可与署名](tavern-plugin/packages/dsh-dream-skin/lib/FLEXOKI-LICENSE.txt)
 - **Obsidian Minimal / Nord** — MIT. The Nord appearance presets adapt the palette roles from [Obsidian Minimal](https://github.com/kepano/obsidian-minimal) and [Nord](https://github.com/nordtheme/nord). / Nord 外观预设采用 Minimal 与 Nord 的配色语义。 [Bundled license and attribution / 随附许可与署名](tavern-plugin/packages/dsh-dream-skin/lib/NORD-LICENSE.txt)
 - **Everforest / Obsidian Minimal** — MIT. The dark appearance preset adapts [Everforest](https://github.com/sainnhe/everforest) and [Obsidian Minimal’s Everforest variant](https://github.com/kepano/obsidian-minimal/blob/master/src/scss/color-schemes/everforest.scss). / 深色外观预设采用 Everforest 与 Obsidian Minimal 的 Everforest 配色。 [Bundled license and attribution / 随附许可与署名](tavern-plugin/packages/dsh-dream-skin/lib/EVERFOREST-LICENSE.txt)
 - **Frontend Vendor Assets** (`tavern-plugin/lib/vendor/runtime-assets/SOURCES.md`):
   - Font Awesome Free (MIT / CC-BY 4.0 fonts)
-  - Tailwind CSS Browser, Vue, Vue Router, jQuery, jQuery UI, jQuery UI Touch Punch, Three.js, Marked, Lodash, YAML, Zod, `@chenglou/pretext` (MIT)
+  - PixiJS & `pixi-filters` (`tavern-plugin/lib/vendor/runtime-assets/pixi/`, MIT, © Mathew Groves, Chad Engler)
+  - Tailwind CSS Browser, Vue, Vue Router, jQuery, jQuery UI, jQuery UI Touch Punch, Three.js, Marked, Lodash, YAML (ISC), Zod, `@chenglou/pretext` (MIT)
+- **Optional User-Installed Stage Runtimes** (not bundled; downloaded or imported by the user on demand):
+  - Live2D Cubism Core & `pixi-live2d-display` (subject to Live2D Proprietary Software License / MIT)
+  - Spine Runtime (`pixi-spine`, subject to the Esoteric Software Spine Runtimes License)
 - **UI Audio Assets**:
   - `tavern-plugin/lib/client-assets/ui-sfx/CREDITS.md` (Original & CC0-1.0)
   - `tavern-plugin/lib/vendor/runtime-assets/gal-stage/CREDITS.md` (AI-generated audio, no third-party recordings)

@@ -95,13 +95,17 @@ function findButtons(node, out = []) {
 
 test('desktop About module covers all attributions and legal clauses in zh/en and matches THIRD_PARTY_NOTICES', () => {
   const mod = loadAboutModule()
-  assert.equal(mod.TAVERN_ABOUT_CREDITS.length, 10)
+  assert.equal(mod.TAVERN_ABOUT_CREDITS.length, 14)
   assert.equal(mod.TAVERN_ABOUT_CLAUSES.length, 6)
 
   const zh = mod.formatTavernAboutPlainText(false, 'DSH Tavern v3.7.0 · abc1234')
   const en = mod.formatTavernAboutPlainText(true, 'DSH Tavern v3.7.0 · abc1234')
 
   for (const needle of [
+    'dsh-better-sidebar',
+    'https://github.com/omdsh-dev/DSH-better-sidebar',
+    'dsh-pocket',
+    'https://github.com/shaobeichen/dsh-pocket',
     'dsh-web-mobile',
     'https://github.com/mexiaosqwq/dsh-web-mobile',
     'dsh-agy-link',
@@ -110,6 +114,11 @@ test('desktop About module covers all attributions and legal clauses in zh/en an
     'ST-Prompt-Template',
     'MagVarUpdate',
     'DeepSeek Harness (DSH)',
+    'Flexoki',
+    'Everforest',
+    'PixiJS',
+    'sharp',
+    'chevrotain',
     'AGPL-3.0',
     'https://github.com/flizzywine/dsh-tavern',
   ]) {
