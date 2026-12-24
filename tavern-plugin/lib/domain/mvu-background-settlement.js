@@ -1067,6 +1067,49 @@ function applyOperationsToVariables(value, operations) {
   return variables
 }
 
+// A ruling's `from` may be a calculated default, not a saved key. Resolve this after
+// merging the records (including old ones and backfills), against the retry baseline.
+function resolveToolWrites(rows, { currentVariables, backfillTools }) {
+  let baseline = currentVariables
+  // Only track key presence in this ordered patch. MVU still applies every value.
+  const presence = new Map()
+  const operations = rows.flatMap(row => {
+    const resolved = resolveSubmissionPaths(row, currentVariables).operations
+    const owned = backfillTools?.find(tool => tool.definition.name === row.tool)?.owns
+    for (const operation of resolved) {
+      const { op, path, value } = operation
+      if (op === 'insert' || op === 'add' || op === 'remove') {
+        presence.set(path, op !== 'remove')
+        continue
+      }
+      if (!owned?.length || op !== 'replace' || !['number', 'string', 'boolean'].includes(typeof value)) continue
+      const parts = pointerSegments(path), key = parts.at(-1)
+      const parent = valueAtPointer(currentVariables, path.slice(0, path.lastIndexOf('/'))).value
+      if (!parent || typeof parent !== 'object' || Array.isArray(parent)) continue
+      // Ownership of a container or a descendant is not a declaration of this field.
+      if (parts.some(part => part.startsWith('$')) || !owned.some(pattern => pathsOverlap(path, pattern) && pointerSegments(pattern).length === parts.length)) continue
+      const saved = Object.hasOwn(parent, key)
+      if (!(presence.get(path) ?? saved)) {
+        operation.op = 'insert'
+        presence.set(path, true)
+      }
+      if (saved) continue
+      // Official MVU accepts a named key in a closed object. Declare only that key
+      // on the draft, leaving the value to MVU, the card hooks and the write gate.
+      const parents = parts.slice(1, -1)
+      const parentSchema = root => parents.reduce((node, part) => node?.properties?.[part], root)
+      const schema = parentSchema(baseline.schema)
+      if (schema?.type !== 'object' || schema.extensible !== false || Object.hasOwn(schema.properties || {}, key)) continue
+      if (baseline === currentVariables) baseline = { ...currentVariables, schema: clone(currentVariables.schema) }
+      const target = parentSchema(baseline.schema)
+      target.properties ??= {}
+      target.properties[key] = generateSchema({ [key]: value }).properties[key]
+    }
+    return resolved
+  })
+  return { operations, baseline }
+}
+
 // An old closed schema may predate a controller's new top-level field.
 // Admit only that controller's explicit code-only add on the transaction copy.
 // MVU still applies and validates the value, and the saved retry baseline stays intact.
@@ -1167,7 +1210,7 @@ export function createMvuSettlementModule(options = {}) {
     submission = resolveSubmissionPaths(submission, input.currentVariables)
     // The tools' values are the host's to write: the background's operations on those paths are dropped (its copy of
     // a tool value, or a guess at it, would only race the settled one) and recorded, the rest is written after them.
-    const own = resolveSubmissionPaths({ operations: toolOperationsOf(rows) }, input.currentVariables).operations
+    const { operations: own, baseline: toolBaseline } = resolveToolWrites(rows, input)
     // A tool writing a whole new object (a rules party's new member page) claims only the rule-owned paths inside it
     // (ownedPaths): the rest of the page, like a colleague's name and ARC, is the background's to fill in after it.
     const ruled = frame.taskRules.ownedPaths.length > 0
@@ -1252,7 +1295,7 @@ export function createMvuSettlementModule(options = {}) {
     let background
     let allRuleOps = own
     let wireOperations
-    let baselineVariables = input.currentVariables
+    let baselineVariables = toolBaseline
     let preparedClamped = []
     let preparedUnchanged = new Set()
     let sourceMap = null
