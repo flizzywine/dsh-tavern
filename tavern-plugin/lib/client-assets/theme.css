@@ -368,7 +368,7 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 [data-dsh-fork-session="play"] .dsh-tavern-illustration { position: relative; align-items: stretch; gap: 8px; margin: 4px 0 2px; }
 [data-dsh-fork-session="play"] .dsh-tavern-illustration > .dsh-tavern-image-preview { overflow: hidden; border-radius: 14px; }
 [data-dsh-fork-session="play"] .dsh-tavern-illustration img { width: 100%; max-width: 100%; height: auto; max-height: 70svh; object-fit: cover; border-radius: 14px; }
-[data-dsh-fork-session="play"] .dsh-tavern-illustration[data-running] img { filter: saturate(.6) brightness(.85); transition: filter .3s; }
+[data-dsh-fork-session="play"] .dsh-tavern-illustration[data-running] img { filter: saturate(.6) brightness(.85); opacity: .84; transition: opacity var(--dsh-motion-dur-normal, 220ms) var(--dsh-motion-ease-out, ease-out); }
 [data-dsh-fork-session="play"] .dsh-tavern-image-actions {
   position: absolute; top: 10px; right: 10px; gap: 2px; padding: 3px; border-radius: 999px;
   background: var(--fk-current-mediaChip, #16141c); visibility: hidden;
@@ -1581,6 +1581,8 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 .fork-fold-chevron { display: inline-grid; flex: none; place-items: center; width: 16px; color: var(--fork-ink-3); transition: transform .15s; }
 .fork-bubble-section-head[aria-expanded="false"] .fork-fold-chevron { transform: rotate(-90deg); }
 .fork-bubble-section.is-folded > :not(.fork-bubble-section-head) { display: none !important; }
+.fork-modal-section[data-fold-entering="true"] > :not(.fork-bubble-section-head) { animation: dsh-fold-enter var(--dsh-motion-dur-fast, 160ms) var(--dsh-motion-ease-out, ease-out); }
+:root[data-dsh-motion="reduced"] .fork-modal-section[data-fold-entering="true"] > :not(.fork-bubble-section-head) { animation: none; }
 .fork-bubble-section.is-folded { padding-bottom: 2px; }
 .fork-pack-head { display: grid; gap: 8px; min-width: 0; }
 .fork-pack-head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
@@ -4019,7 +4021,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-player[data-kind=sfx] { background: linear-gradient(135deg, color-mix(in srgb, #2fae9a 26%, var(--fork-hover)), var(--fork-hover)); }
 .ap-player[data-kind=ambience] { background: linear-gradient(135deg, color-mix(in srgb, #4a8fe0 24%, var(--fork-hover)), var(--fork-hover)); }
 .ap-player-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ap-progress { position: relative; height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--fork-ink) 16%, transparent); }
+.ap-progress { position: relative; height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--fork-ink) 16%, transparent); contain: layout style; }
 .ap-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--fork-accent); transition: width .25s linear; }
 .ap-player-time { font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; }
 /* the entry's 音量 after the time — speaker, short slider, (?); wraps under it when narrow. */
@@ -6087,7 +6089,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-cat-detail[data-sheet] > .ap-cat-more { margin-bottom: 18px; }
 
 /* Download progress. */
-.ap-cat-progress { position: relative; height: 6px; margin: 2px 0 0; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--fork-ink) 11%, var(--fk-current-bgSolid, Canvas)); }
+.ap-cat-progress { position: relative; height: 6px; margin: 2px 0 0; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--fork-ink) 11%, var(--fk-current-bgSolid, Canvas)); contain: layout style; }
 .ap-cat-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--fork-accent); transition: width .3s linear; }
 .ap-cat-progress[data-state=paused] > span { background: color-mix(in srgb, var(--fork-accent) 45%, var(--fk-current-bgSolid, Canvas)); }
 .ap-cat-progress[data-state=failed] > span { background: var(--ap-error); }
@@ -7591,7 +7593,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-budget { display: flex; flex-direction: column; gap: 4px; padding: 0 2px 8px; }
 .dsh-wbl-budget-meta { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fork-fs-meta); color: var(--fork-ink-3); }
 .dsh-wbl-budget-meta .is-danger { color: var(--fork-danger); font-weight: 650; }
-.dsh-wbl-budget-track { height: 5px; border-radius: 999px; background: var(--dsh-wbl-track); overflow: hidden; }
+.dsh-wbl-budget-track { height: 5px; border-radius: 999px; background: var(--dsh-wbl-track); overflow: hidden; contain: layout style; }
 .dsh-wbl-budget-fill { height: 100%; border-radius: 999px; background: var(--fork-warn); transition: width 0.26s var(--dsh-motion-ease-out), background 0.18s ease; }
 .dsh-wbl-budget-fill.is-over { background: var(--fork-danger); }
 
@@ -7633,7 +7635,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-tag.is-evict { background: color-mix(in srgb, var(--fork-danger) 14%, var(--fk-current-bgSolid)); color: color-mix(in srgb, var(--fork-danger) 65%, var(--fork-ink)); }
 
 .dsh-wbl-bar-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.dsh-wbl-bar-track { flex: 1; height: 14px; border-radius: 5px; background: var(--dsh-wbl-track); overflow: hidden; }
+.dsh-wbl-bar-track { flex: 1; height: 14px; border-radius: 5px; background: var(--dsh-wbl-track); overflow: hidden; contain: layout style; }
 .dsh-wbl-bar-fill { box-sizing: border-box; height: 100%; min-width: 8px; border-radius: 4px; background: color-mix(in srgb, var(--wbl-book, var(--fork-accent)) 34%, var(--dsh-wbl-track)); border: 1px solid var(--wbl-book, var(--fork-accent)); transition: width 0.28s var(--dsh-motion-ease-out); }
 .dsh-wbl-row.is-dynamic .dsh-wbl-bar-fill { background-image: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--fork-surface) 28%, transparent) 0 4px, transparent 4px 8px); }
 
@@ -7738,6 +7740,38 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
   --dsh-tavern-press-scale: none;
 }
 @media (pointer: coarse) {
+  :where(
+    .dsh-tavern-settings-row,
+    .ap-cg-compose,
+    .ap-pack-row,
+    .ap-cast-voice-go,
+    .ap-switch-row,
+    .fork-cfg-drop,
+    .dsh-tavern-wblib-row,
+    .dsh-ctx-waffle-cell,
+    .dsh-tavern-history-manager-row,
+    .dsh-wbd-entry-row,
+    .dsh-tavern-wbsw-switch,
+    .dsh-tavern-wbsw-row
+  ) {
+    transition: scale 130ms var(--dsh-motion-ease-out, cubic-bezier(0, 0, .2, 1));
+  }
+  :root[data-dsh-motion="reduced"] :where(
+    .dsh-tavern-settings-row,
+    .ap-cg-compose,
+    .ap-pack-row,
+    .ap-cast-voice-go,
+    .ap-switch-row,
+    .fork-cfg-drop,
+    .dsh-tavern-wblib-row,
+    .dsh-ctx-waffle-cell,
+    .dsh-tavern-history-manager-row,
+    .dsh-wbd-entry-row,
+    .dsh-tavern-wbsw-switch,
+    .dsh-tavern-wbsw-row
+  ) {
+    transition: none;
+  }
   :where(
     .dsh-tavern-settings-row,
     .ap-cg-compose,

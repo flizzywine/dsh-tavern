@@ -214,8 +214,20 @@ export function installNativeBridge(ctx: ClientContext): void {
       }
       let pressHapticFired = false
       let pressHapticAt = 0
+      let pendingPressTimer = 0
+      let pressOriginX = 0
+      let pressOriginY = 0
       const PRESS_CLICK_WINDOW_MS = 1000
+      const SCROLL_PRESS_DELAY_MS = 90
+      const SCROLL_PRESS_SLOP_PX = 8
+      const cancelPendingPress = (): void => {
+        if (pendingPressTimer !== 0) {
+          window.clearTimeout(pendingPressTimer)
+          pendingPressTimer = 0
+        }
+      }
       const onPointerDown = (event: PointerEvent): void => {
+        cancelPendingPress()
         pressHapticFired = false
         pressHapticAt = 0
         if (event.pointerType === 'mouse') return
@@ -224,12 +236,32 @@ export function installNativeBridge(ctx: ClientContext): void {
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return
         const interactive = target.closest(PRESSABLE_SELECTOR)
         if (interactive === null) return
-        if (inScrollableAncestor(interactive)) return
+        if (inScrollableAncestor(interactive)) {
+          pressOriginX = event.clientX
+          pressOriginY = event.clientY
+          pendingPressTimer = window.setTimeout(() => {
+            pendingPressTimer = 0
+            pressHapticFired = true
+            pressHapticAt = performance.now()
+            fireInteractionHaptic('press')
+          }, SCROLL_PRESS_DELAY_MS)
+          return
+        }
         pressHapticFired = true
         pressHapticAt = performance.now()
         fireInteractionHaptic('press')
       }
+      const onPointerMove = (event: PointerEvent): void => {
+        if (pendingPressTimer === 0) return
+        if (Math.hypot(event.clientX - pressOriginX, event.clientY - pressOriginY) > SCROLL_PRESS_SLOP_PX) {
+          cancelPendingPress()
+        }
+      }
+      const onPointerUp = (): void => {
+        cancelPendingPress()
+      }
       const onClick = (event: MouseEvent): void => {
+        cancelPendingPress()
         // drawer-close 等桥接会把一次点击重放成 detail=0 的合成 click 来完成导航；
         // 那不是新的一次触摸，再给一记 tap 就是一次点按震两下。
         if (!event.isTrusted) return
@@ -250,6 +282,7 @@ export function installNativeBridge(ctx: ClientContext): void {
         }
       }
       const onPointerCancel = (): void => {
+        cancelPendingPress()
         pressHapticFired = false
         pressHapticAt = 0
       }
@@ -273,12 +306,17 @@ export function installNativeBridge(ctx: ClientContext): void {
         }
       }
       document.addEventListener('pointerdown', onPointerDown, true)
+      document.addEventListener('pointermove', onPointerMove, { capture: true, passive: true })
+      document.addEventListener('pointerup', onPointerUp, true)
       document.addEventListener('pointercancel', onPointerCancel, true)
       document.addEventListener('click', onClick, true)
       document.addEventListener('change', onChange, true)
       document.addEventListener('input', onInput, true)
       cleanups.push(() => {
+        cancelPendingPress()
         document.removeEventListener('pointerdown', onPointerDown, true)
+        document.removeEventListener('pointermove', onPointerMove, true)
+        document.removeEventListener('pointerup', onPointerUp, true)
         document.removeEventListener('pointercancel', onPointerCancel, true)
         document.removeEventListener('click', onClick, true)
         document.removeEventListener('change', onChange, true)

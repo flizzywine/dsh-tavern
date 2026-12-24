@@ -509,7 +509,7 @@ var BASE_CSS = `
 [data-mobile-nav="chat-jump"][data-mobile-nav-available][data-mobile-nav-shown="1"] {
   --mobile-nav-chat-jump-shift: 0px;
   opacity: 1;
-  transition-duration: .18s;
+  transition-duration: var(--dsh-ui-motion-dur-fast);
 }
 [data-mobile-nav="chat-jump"][data-mobile-nav-available][data-mobile-nav-shown="1"] > button {
   pointer-events: auto;
@@ -5307,6 +5307,40 @@ function pinchFactor(prev, next) {
 function doubleTapTarget(state2) {
   return state2.scale <= MIN_SCALE ? { scale: DOUBLE_TAP_SCALE, x: 0, y: 0 } : identityZoom();
 }
+function dismissProgress(dy, viewportHeight) {
+  if (!Number.isFinite(dy) || dy <= 0) return 0;
+  const span = Number.isFinite(viewportHeight) && viewportHeight > 0 ? Math.max(220, viewportHeight * 0.45) : 320;
+  return Math.min(1, dy / span);
+}
+function dismissScale(progress) {
+  const p = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
+  return 1 - 0.15 * p;
+}
+function dismissOpacity(progress) {
+  const p = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
+  return Math.max(0.25, 1 - 0.72 * p);
+}
+function shouldDismissDrag(dy, velocityY, viewportHeight) {
+  if (!Number.isFinite(dy) || dy <= 0) return false;
+  const h = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 800;
+  const threshold = Math.min(120, Math.max(72, h * 0.14));
+  if (dy >= threshold) return true;
+  return dy > 24 && Number.isFinite(velocityY) && velocityY >= 0.55;
+}
+function stepInertia(state2, vx, vy, dtMs, viewport) {
+  const dt = Number.isFinite(dtMs) ? Math.min(34, Math.max(0, dtMs)) : 0;
+  const safeVx = Number.isFinite(vx) ? vx : 0;
+  const safeVy = Number.isFinite(vy) ? vy : 0;
+  if (dt === 0) return { state: { ...state2 }, vx: safeVx, vy: safeVy, done: Math.hypot(safeVx, safeVy) < 0.04 };
+  const nextRaw = { scale: state2.scale, x: state2.x + safeVx * dt, y: state2.y + safeVy * dt };
+  const clamped = clampTranslation(nextRaw, viewport);
+  const decay = Math.exp(-dt / 140);
+  const hitX = Math.abs(clamped.x - nextRaw.x) > 0.01;
+  const hitY = Math.abs(clamped.y - nextRaw.y) > 0.01;
+  const nextVx = hitX ? 0 : safeVx * decay;
+  const nextVy = hitY ? 0 : safeVy * decay;
+  return { state: clamped, vx: nextVx, vy: nextVy, done: Math.hypot(nextVx, nextVy) < 0.04 };
+}
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/image-lightbox-zoom.ts
 function createImageLightboxZoomTask() {
@@ -5317,6 +5351,106 @@ function createImageLightboxZoomTask() {
   let pan = null;
   let pinch = null;
   let lastTap = null;
+  let transitionTimer = 0;
+  let dismissTimer = 0;
+  let inertiaFrame = 0;
+  let inertiaLastTime = 0;
+  let inertiaVx = 0;
+  let inertiaVy = 0;
+  let samples2 = [];
+  let dismissDrag = null;
+  const SAMPLES_WINDOW_MS = 60;
+  const ZOOM_EASE = "transform 220ms cubic-bezier(.32, .72, 0, 1)";
+  const triggerHaptic = (kind) => {
+    try {
+      window.DshTavernNative?.haptic?.(kind);
+    } catch {
+    }
+  };
+  const pushSample2 = (t, x, y) => {
+    samples2.push({ t, x, y });
+    const cutoff = t - SAMPLES_WINDOW_MS;
+    while (samples2.length > 2 && samples2[0].t < cutoff) samples2.shift();
+  };
+  const sampleVelocity = (now) => {
+    if (samples2.length < 2) return { x: 0, y: 0 };
+    const cutoff = now - SAMPLES_WINDOW_MS;
+    let first = samples2[0];
+    for (let i = 0; i < samples2.length; i += 1) {
+      if (samples2[i].t >= cutoff) {
+        first = samples2[i];
+        break;
+      }
+    }
+    const last = samples2[samples2.length - 1];
+    const dt = last.t - first.t;
+    if (dt <= 0) return { x: 0, y: 0 };
+    return { x: (last.x - first.x) / dt, y: (last.y - first.y) / dt };
+  };
+  const clearTransition = () => {
+    if (transitionTimer !== 0) {
+      window.clearTimeout(transitionTimer);
+      transitionTimer = 0;
+    }
+    if (image !== null) {
+      image.removeEventListener("transitionend", onTransitionEnd);
+      image.style.transition = "";
+    }
+    if (root !== null) root.style.transition = "";
+  };
+  const clearDismissTimer = () => {
+    if (dismissTimer !== 0) {
+      window.clearTimeout(dismissTimer);
+      dismissTimer = 0;
+    }
+  };
+  const stopInertia = () => {
+    if (inertiaFrame !== 0) {
+      cancelAnimationFrame(inertiaFrame);
+      inertiaFrame = 0;
+    }
+    inertiaVx = 0;
+    inertiaVy = 0;
+  };
+  const onTransitionEnd = (event) => {
+    if (event.target === image && event.propertyName === "transform") clearTransition();
+  };
+  const animateTransformOnce = (durationMs, easing) => {
+    if (image === null) return;
+    clearTransition();
+    image.style.transition = `transform ${durationMs}ms ${easing}`;
+    image.addEventListener("transitionend", onTransitionEnd);
+    transitionTimer = window.setTimeout(clearTransition, durationMs + 40);
+  };
+  const requestClose = () => {
+    if (root === null) return;
+    const closeBtn = root.querySelector("button[aria-label], button");
+    if (closeBtn !== null) {
+      closeBtn.click();
+      return;
+    }
+    root.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  };
+  const runInertiaStep = (now) => {
+    inertiaFrame = 0;
+    if (image === null || zoom.scale <= MIN_SCALE) return;
+    const dt = inertiaLastTime > 0 ? now - inertiaLastTime : 16;
+    inertiaLastTime = now;
+    const step = stepInertia(zoom, inertiaVx, inertiaVy, dt, viewport());
+    zoom = step.state;
+    inertiaVx = step.vx;
+    inertiaVy = step.vy;
+    paint();
+    if (!step.done) inertiaFrame = requestAnimationFrame(runInertiaStep);
+  };
+  const startInertia = (vx, vy) => {
+    stopInertia();
+    if (isReducedMotion() || zoom.scale <= MIN_SCALE || Math.hypot(vx, vy) <= 0.12) return;
+    inertiaVx = vx;
+    inertiaVy = vy;
+    inertiaLastTime = performance.now();
+    inertiaFrame = requestAnimationFrame(runInertiaStep);
+  };
   const viewport = () => ({
     width: window.innerWidth,
     height: window.innerHeight
@@ -5331,12 +5465,17 @@ function createImageLightboxZoomTask() {
   };
   const clearImage = () => {
     if (image === null) return;
+    image.removeEventListener("transitionend", onTransitionEnd);
     image.style.transform = "";
     image.style.transformOrigin = "";
+    image.style.transition = "";
     image.style.willChange = "";
     image = null;
   };
   const detach = () => {
+    stopInertia();
+    clearTransition();
+    clearDismissTimer();
     if (root !== null) {
       root.removeEventListener("pointerdown", onPointerDown);
       root.removeEventListener("pointermove", onPointerMove);
@@ -5344,12 +5483,16 @@ function createImageLightboxZoomTask() {
       root.removeEventListener("pointercancel", onPointerCancel);
       root.removeEventListener("gesturestart", onGestureStart);
       root.removeEventListener("touchmove", onTouchMove);
+      root.style.opacity = "";
+      root.style.transition = "";
       if (root.getAttribute("data-mobile-nav") === "image-lightbox") {
         root.removeAttribute("data-mobile-nav");
       }
     }
     clearImage();
     pointers.clear();
+    samples2 = [];
+    dismissDrag = null;
     pan = null;
     pinch = null;
     lastTap = null;
@@ -5382,11 +5525,19 @@ function createImageLightboxZoomTask() {
   };
   const onPointerDown = (event) => {
     if (event.pointerType === "mouse") return;
+    stopInertia();
+    clearTransition();
+    clearDismissTimer();
+    if (root !== null && dismissDrag === null) root.style.opacity = "";
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.size >= 2) {
+      dismissDrag = null;
+      if (root !== null) root.style.opacity = "";
       startPinch();
       return;
     }
+    samples2 = [{ t: event.timeStamp, x: event.clientX, y: event.clientY }];
+    dismissDrag = null;
     pan = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -5403,6 +5554,8 @@ function createImageLightboxZoomTask() {
     pointers.set(event.pointerId, point);
     if (pointers.size >= 2) {
       if (pinch === null) {
+        dismissDrag = null;
+        if (root !== null) root.style.opacity = "";
         startPinch();
         return;
       }
@@ -5428,6 +5581,26 @@ function createImageLightboxZoomTask() {
     const dx = point.x - pan.startX;
     const dy = point.y - pan.startY;
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) pan.moved = true;
+    pushSample2(event.timeStamp, point.x, point.y);
+    if (zoom.scale <= MIN_SCALE) {
+      if (dismissDrag === null && Math.hypot(dx, dy) > 8 && dy > 0 && dy > Math.abs(dx) * 1.2) {
+        dismissDrag = { pointerId: event.pointerId, dx, dy, crossed: false };
+      }
+      if (dismissDrag !== null && dismissDrag.pointerId === event.pointerId && image !== null && root !== null) {
+        dismissDrag.dx = dx;
+        dismissDrag.dy = dy;
+        const vh = viewport().height;
+        const p = dismissProgress(dy, vh);
+        image.style.transform = `translate3d(${dx * 0.35}px, ${dy}px, 0) scale(${dismissScale(p)})`;
+        root.style.opacity = String(dismissOpacity(p));
+        const vel = sampleVelocity(event.timeStamp);
+        if (!dismissDrag.crossed && shouldDismissDrag(dy, vel.y, vh)) {
+          dismissDrag.crossed = true;
+          triggerHaptic("threshold");
+        }
+      }
+      return;
+    }
     zoom = clampTranslation({ scale: zoom.scale, x: pan.originX + dx, y: pan.originY + dy }, viewport());
     paint();
   };
@@ -5441,6 +5614,7 @@ function createImageLightboxZoomTask() {
       const remaining = [...pointers.entries()][0];
       pinch = null;
       pan = null;
+      dismissDrag = null;
       if (remaining !== void 0) {
         const [id, point] = remaining;
         pan = {
@@ -5455,17 +5629,60 @@ function createImageLightboxZoomTask() {
       }
       return;
     }
+    const activeDismiss = dismissDrag;
+    dismissDrag = null;
+    if (activeDismiss !== null && activeDismiss.pointerId === event.pointerId) {
+      pan = null;
+      pinch = null;
+      lastTap = null;
+      const vel2 = sampleVelocity(event.timeStamp);
+      const vh = viewport().height;
+      samples2 = [];
+      if (shouldDismissDrag(activeDismiss.dy, vel2.y, vh)) {
+        if (!isReducedMotion() && image !== null && root !== null) {
+          image.style.transition = "transform 150ms cubic-bezier(.4, 0, 1, 1)";
+          root.style.transition = "opacity 150ms cubic-bezier(.4, 0, 1, 1)";
+          image.style.transform = `translate3d(${activeDismiss.dx * 0.35}px, ${Math.max(vh * 0.38, activeDismiss.dy + 120)}px, 0) scale(0.84)`;
+          root.style.opacity = "0";
+          dismissTimer = window.setTimeout(() => {
+            dismissTimer = 0;
+            requestClose();
+          }, 150);
+        } else {
+          requestClose();
+        }
+        return;
+      }
+      if (!isReducedMotion() && image !== null && root !== null) {
+        animateTransformOnce(200, "cubic-bezier(.32, .72, 0, 1)");
+        root.style.transition = "opacity 200ms cubic-bezier(.32, .72, 0, 1)";
+        root.style.opacity = "";
+      } else if (root !== null) {
+        root.style.opacity = "";
+      }
+      zoom = identityZoom();
+      paint();
+      return;
+    }
     const tap = pan;
     pan = null;
     pinch = null;
-    if (tap === null || tap.pointerId !== event.pointerId || !tap.startedOnImage || tap.moved) {
+    const vel = sampleVelocity(event.timeStamp);
+    samples2 = [];
+    if (tap === null || tap.pointerId !== event.pointerId || !tap.startedOnImage) {
       lastTap = null;
+      return;
+    }
+    if (tap.moved) {
+      lastTap = null;
+      if (zoom.scale > MIN_SCALE) startInertia(vel.x, vel.y);
       return;
     }
     const at = Date.now();
     if (lastTap !== null && at - lastTap.at <= 320 && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= 28) {
       zoom = clampTranslation(doubleTapTarget(zoom), viewport());
       lastTap = null;
+      if (!isReducedMotion()) animateTransformOnce(220, "cubic-bezier(.32, .72, 0, 1)");
       paint();
       return;
     }
@@ -5475,6 +5692,13 @@ function createImageLightboxZoomTask() {
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
     if (pointers.size === 0) {
+      if (dismissDrag !== null) {
+        dismissDrag = null;
+        if (root !== null) root.style.opacity = "";
+        zoom = identityZoom();
+        paint();
+      }
+      samples2 = [];
       pan = null;
       lastTap = null;
     }
@@ -6273,6 +6497,10 @@ function endStroke(ctx, event, direction, viewportWidthPx) {
   }
   if (verdict === "files") {
     filesToggleFn();
+    try {
+      window.DshTavernNative?.haptic?.("threshold");
+    } catch {
+    }
     markStrokeConsumed(event.target);
     cooldownUntil = performance.now() + COOLDOWN_MS;
   }
@@ -9310,8 +9538,20 @@ function installNativeBridge(ctx) {
       };
       let pressHapticFired = false;
       let pressHapticAt = 0;
+      let pendingPressTimer = 0;
+      let pressOriginX = 0;
+      let pressOriginY = 0;
       const PRESS_CLICK_WINDOW_MS = 1e3;
+      const SCROLL_PRESS_DELAY_MS = 90;
+      const SCROLL_PRESS_SLOP_PX = 8;
+      const cancelPendingPress = () => {
+        if (pendingPressTimer !== 0) {
+          window.clearTimeout(pendingPressTimer);
+          pendingPressTimer = 0;
+        }
+      };
       const onPointerDown = (event) => {
+        cancelPendingPress();
         pressHapticFired = false;
         pressHapticAt = 0;
         if (event.pointerType === "mouse") return;
@@ -9320,12 +9560,32 @@ function installNativeBridge(ctx) {
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return;
         const interactive = target.closest(PRESSABLE_SELECTOR);
         if (interactive === null) return;
-        if (inScrollableAncestor(interactive)) return;
+        if (inScrollableAncestor(interactive)) {
+          pressOriginX = event.clientX;
+          pressOriginY = event.clientY;
+          pendingPressTimer = window.setTimeout(() => {
+            pendingPressTimer = 0;
+            pressHapticFired = true;
+            pressHapticAt = performance.now();
+            fireInteractionHaptic("press");
+          }, SCROLL_PRESS_DELAY_MS);
+          return;
+        }
         pressHapticFired = true;
         pressHapticAt = performance.now();
         fireInteractionHaptic("press");
       };
+      const onPointerMove = (event) => {
+        if (pendingPressTimer === 0) return;
+        if (Math.hypot(event.clientX - pressOriginX, event.clientY - pressOriginY) > SCROLL_PRESS_SLOP_PX) {
+          cancelPendingPress();
+        }
+      };
+      const onPointerUp = () => {
+        cancelPendingPress();
+      };
       const onClick = (event) => {
+        cancelPendingPress();
         if (!event.isTrusted) return;
         const target = event.target instanceof Element ? event.target : null;
         if (target === null) return;
@@ -9343,6 +9603,7 @@ function installNativeBridge(ctx) {
         }
       };
       const onPointerCancel = () => {
+        cancelPendingPress();
         pressHapticFired = false;
         pressHapticAt = 0;
       };
@@ -9366,12 +9627,17 @@ function installNativeBridge(ctx) {
         }
       };
       document.addEventListener("pointerdown", onPointerDown, true);
+      document.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
+      document.addEventListener("pointerup", onPointerUp, true);
       document.addEventListener("pointercancel", onPointerCancel, true);
       document.addEventListener("click", onClick, true);
       document.addEventListener("change", onChange, true);
       document.addEventListener("input", onInput, true);
       cleanups.push(() => {
+        cancelPendingPress();
         document.removeEventListener("pointerdown", onPointerDown, true);
+        document.removeEventListener("pointermove", onPointerMove, true);
+        document.removeEventListener("pointerup", onPointerUp, true);
         document.removeEventListener("pointercancel", onPointerCancel, true);
         document.removeEventListener("click", onClick, true);
         document.removeEventListener("change", onChange, true);

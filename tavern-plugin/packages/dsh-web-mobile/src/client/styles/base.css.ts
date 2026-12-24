@@ -377,7 +377,7 @@ export const BASE_CSS = `
 [data-mobile-nav="chat-jump"][data-mobile-nav-available][data-mobile-nav-shown="1"] {
   --mobile-nav-chat-jump-shift: 0px;
   opacity: 1;
-  transition-duration: .18s;
+  transition-duration: var(--dsh-ui-motion-dur-fast);
 }
 [data-mobile-nav="chat-jump"][data-mobile-nav-available][data-mobile-nav-shown="1"] > button {
   pointer-events: auto;

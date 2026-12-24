@@ -25,6 +25,25 @@ final class DrawerMotion {
         return Math.max(90, Math.round((opening ? 285 : 245) * (float) Math.sqrt(remaining)));
     }
 
+    // Critically damped spring position for momentum-preserving drawer/sheet settling.
+    static float springPosition(float start, float target, float velocityFractionPerSec, float elapsedSec) {
+        if (elapsedSec <= 0f) return Math.max(0f, Math.min(1f, start));
+        float x0 = start - target;
+        float v0 = Math.max(-12f, Math.min(12f, velocityFractionPerSec));
+        float omega = 14f;
+        float decay = (float) Math.exp(-omega * elapsedSec);
+        float value = target + (x0 + (v0 + omega * x0) * elapsedSec) * decay;
+        return Math.max(0f, Math.min(1f, value));
+    }
+
+    // Shorten settle duration slightly when finger velocity already points toward target.
+    static int springDurationMs(boolean opening, float distance, float velocityFractionPerSec) {
+        int base = durationMs(opening, distance);
+        float toward = distance >= 0f ? velocityFractionPerSec : -velocityFractionPerSec;
+        float speedBoost = Math.max(0f, Math.min(6f, toward)) * 18f;
+        return Math.max(110, Math.min(340, Math.round(base * 1.15f - speedBoost)));
+    }
+
     static float contentOffset(float progress, int width, int limit) {
         return progress * Math.min(width * .1f, limit);
     }

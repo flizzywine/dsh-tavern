@@ -177,7 +177,7 @@ function createTransferFeatureModule() {
 			},
 				h("div", {
 					className: "dsh-tavern-transfer-meter-fill",
-					style: pct !== null ? { width: pct + "%" } : undefined
+					style: pct !== null ? { transform: "scaleX(" + Math.max(0, Math.min(1, pct / 100)) + ")" } : undefined
 				})
 			) : null,
 			options.detail ? h("span", { className: "dsh-tavern-transfer-progress-sub" }, options.detail) : null,

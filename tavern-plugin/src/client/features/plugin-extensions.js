@@ -2125,8 +2125,15 @@
 			const cornerCount = (canStar ? 1 : 0) + (mention ? 1 : 0) + (menu && content ? 1 : 0);
 			const hasCorner = cornerCount > 0;
 			const placeholder = !card.imageUrl || imageFailed;
+			const staggerStyle = props.staggerIndex !== undefined && props.staggerIndex !== null
+				? { "--dsh-stagger-i": String(props.staggerIndex) }
+				: null;
+			const itemStyle = hasCorner
+				? Object.assign({ "--dsh-tavern-card-corner-n": String(cornerCount) }, staggerStyle || undefined)
+				: (staggerStyle || undefined);
 			return h("div", Object.assign({ className: "dsh-tavern-card-grid-item" + (hasCorner ? " has-corner" : "") + (input.selecting ? " picking" : "") + (selected ? " selected" : "") + (card.starred ? " starred" : "") + (card.error ? " broken" : ""),
-				style: hasCorner ? { "--dsh-tavern-card-corner-n": String(cornerCount) } : undefined }, menu && menu.target),
+				"data-dsh-stagger": staggerStyle ? "true" : undefined,
+				style: itemStyle }, menu && menu.target),
 				h("button", Object.assign({
 					type: "button", className: "dsh-tavern-card-grid-open" + (placeholder ? " is-placeholder" : ""),
 					title: card.error || [card.name, card.fileName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.fc8d22fd", { p0: card.fileName }) : ("文件：" + card.fileName)) : "", script ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.743d310c", { p0: script }) : ("剧本：" + script)) : (globalThis.__dshTavernT?.("pluginExtensions.ba286961") ?? "自由故事"), card.tags.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.93966fd0", { p0: card.tags.join("、") }) : ("标签：" + card.tags.join("、"))) : "", card.starred ? (globalThis.__dshTavernT?.("pluginExtensions.2d2cdabf") ?? "已收藏") : ""].filter(Boolean).join("\n"),
@@ -2166,7 +2173,12 @@
 			const h = React.createElement;
 			const input = props.input, columns = input.columns;
 			const [, bumpAspect] = React.useState(0);
+			const [staggerActive, setStaggerActive] = React.useState(true);
 			const rafRef = React.useRef(null);
+			React.useEffect(function () {
+				const timer = setTimeout(function () { setStaggerActive(false); }, 420);
+				return function () { clearTimeout(timer); };
+			}, []);
 			const scheduleRelayout = React.useCallback(function () {
 				if (rafRef.current) return;
 				const schedule = typeof requestAnimationFrame === "function" ? requestAnimationFrame : function (fn) { return setTimeout(fn, 16); };
@@ -2185,12 +2197,14 @@
 			}, []);
 			if (!input.cards.length) return h(EmptyState, { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" });
 			const buckets = distributeMasonryColumns(input.cards, columns);
+			const staggerIndexByPath = staggerActive ? new Map(input.cards.slice(0, 8).map(function (card, idx) { return [card.path, idx]; })) : null;
 			return h("div", { className: "dsh-tavern-card-grid-container" },
 				h("div", { className: "dsh-tavern-card-grid dsh-tavern-card-masonry" + (columns >= 5 ? " dense" : ""), style: { "--dsh-tavern-card-grid-cols": String(columns) } },
 					buckets.map(function (bucket, colIndex) {
 						return h("div", { key: colIndex, className: "dsh-tavern-card-masonry-col" },
 							bucket.map(function (card) {
-								return h(TavernCardGridItem, { key: card.path, card: card, input: input, onAspect: scheduleRelayout });
+								const staggerIndex = staggerIndexByPath && staggerIndexByPath.has(card.path) ? staggerIndexByPath.get(card.path) : undefined;
+								return h(TavernCardGridItem, { key: card.path, card: card, input: input, staggerIndex: staggerIndex, onAspect: scheduleRelayout });
 							}));
 					})));
 		}

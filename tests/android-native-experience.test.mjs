@@ -446,6 +446,12 @@ public final class ExperienceLogicDriver {
         check(DrawerMotion.matches("ABC", "中文 · 标签", true, "bc", true), "会话名称忽略大小写");
         check(DrawerMotion.matches("ABC", "中文 · 标签", false, "标签", false), "标签搜索");
         check(!DrawerMotion.matches("ABC", "中文", false, "", true), "仅收藏过滤");
+        check(DrawerMotion.springPosition(0.3f, 1f, 0f, 0f) == 0.3f, "弹簧 t=0 保持起点");
+        check(DrawerMotion.springPosition(0.3f, 1f, 2f, 1.5f) > 0.999f, "弹簧收尾贴近终点");
+        check(DrawerMotion.springPosition(0.3f, 1f, 6f, 0.05f) > DrawerMotion.springPosition(0.3f, 1f, 0f, 0.05f), "同向初速度加快前段收敛");
+        check(DrawerMotion.springPosition(0.3f, 1f, -100f, 0.05f) >= 0f && DrawerMotion.springPosition(0.3f, 1f, 100f, 0.05f) <= 1f, "弹簧输出始终钳制在 [0, 1]");
+        check(DrawerMotion.springDurationMs(true, 1f, 4f) < DrawerMotion.springDurationMs(true, 1f, 0f), "同向甩动缩短落位时长");
+        check(DrawerMotion.springDurationMs(true, 0.01f, 10f) >= 110 && DrawerMotion.springDurationMs(true, 1f, -10f) <= 340, "弹簧时长钳制在合理区间");
         System.out.println("ALL_JAVA_LOGIC_OK");
     }
 }
@@ -801,4 +807,14 @@ test('APK 会话列表按住时保留当前行，松手或取消后应用最新�
   assert.match(drawer, /if \(pending != 0 \|\| \(\(touchingSessions \|\| .*&& data\.getBoolean\("collapsed"\)\)\) \{\s*deferredList = data;\s*return;/)
   assert.match(list, /ACTION_UP \|\| action == MotionEvent\.ACTION_CANCEL\) \{\s*touchingSessions = false;[\s\S]*post\([\s\S]*if \(!touchingSessions && open && !dragging\) flushList\(\)/)
   assert.match(drawer, /void hide\(\) \{\s*if \(cancelledRequest != 0 \|\| !DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;\s*touchingSessions = false;/)
+  assert.match(drawer, /settle\(DrawerMotion\.settle\(progress, velocity, startedOpen, cancelled\), velocity\)/)
+  assert.match(drawer, /DrawerMotion\.springPosition\(/)
+  const nav = readFileSync(path.join(BIONIC_DIR, 'DrawerNavigator.java'), 'utf8')
+  const composer = readFileSync(path.join(BIONIC_DIR, 'FloatingComposer.java'), 'utf8')
+  assert.match(nav, /animatePage\(pop, speedPx\)/)
+  assert.match(nav, /pageBelow\(this\)/)
+  assert.match(nav, /0\.12f \* \(1f - f\)/)
+  assert.match(composer, /TransitionManager\.beginDelayedTransition\(card, transition\)/)
+  assert.match(composer, /dismissAnimated\(panel, backdrop, row, window, exiting\)/)
+  assert.match(composer, /if \(dialog == panel\) \{[\s\S]*Insets safe = insets\.getInsets/)
 })

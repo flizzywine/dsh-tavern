@@ -212,6 +212,30 @@ function useSlidingIndicator(containerRef, activeKey, options) {
     };
 }
 
+function useLeavingPresence(open, durationMs) {
+    const isOpen = Boolean(open);
+    const delay = typeof durationMs === "number" && durationMs > 0 ? durationMs : 0;
+    const isReduced = function () {
+        if (typeof dshReducedMotion === "function") return dshReducedMotion();
+        return Boolean(typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced");
+    };
+    const [state, setState] = React.useState(function () { return { open: isOpen, leaving: false }; });
+    if (state.open !== isOpen) {
+        setState({ open: isOpen, leaving: !isOpen && delay > 0 && !isReduced() });
+    }
+    React.useEffect(function () {
+        if (!state.leaving) return undefined;
+        const timer = setTimeout(function () {
+            setState(function (current) { return current.leaving ? { open: false, leaving: false } : current; });
+        }, delay);
+        return function () { clearTimeout(timer); };
+    }, [state.leaving, delay]);
+    return {
+        mounted: isOpen || state.leaving,
+        leaving: !isOpen && state.leaving,
+    };
+}
+
 const dshTransientEnterCleanups = typeof WeakMap === "function" ? new WeakMap() : null;
 
 function triggerTransientEnter(el, attrName, options) {

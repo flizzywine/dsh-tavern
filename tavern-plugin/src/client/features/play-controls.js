@@ -141,6 +141,7 @@
                 const available = Boolean(useTavernSessionMode(owner));
                 const [busy, setBusy] = React.useState(false);
                 const [open, setOpen] = React.useState(false);
+                const menuPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(open, 100) : { mounted: open, leaving: false };
                 const root = React.useRef(null);
                 // 「底部面板」 opens or folds the bottom workbench (collapsed on a phone at load);
                 // listed only while it holds tabs, since the host's own toggle is hidden in Tavern.
@@ -254,8 +255,8 @@
 				return React.createElement("div", { className: "dsh-tavern-more-actions dsh-tavern-export-menu", ref: root },
                     React.createElement("button", { type: "button", className: "dsh-tavern-export-action", "aria-haspopup": "menu", "aria-expanded": open, "aria-busy": busy, "aria-label": (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), title: isUnifiedMobileMore ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("playControls.134b8ab0") ?? "更多：导出存档、日志、纯对话 TXT"), "data-fork-more": "", onClick: function () { setOpen(value => !value); } }, busy ? "…" : "⋯"), // low-frequency, folded behind ⋯
                     // Closed menus must not advertise role=menu: the host counts any [role=menu] as an open modal and lets sidebar shortcuts fall through to it.
-                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: open ? "menu" : undefined, "aria-label": isUnifiedMobileMore ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("common.18889679") ?? "导出"), hidden: !open, onKeyDown: phone ? phoneModMenuKeys : undefined,
-                        onClick: function (event) { if (event.target.closest("button:not(:disabled)") && !event.target.closest("[data-keep-open]")) setOpen(false); } },
+                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: open ? "menu" : undefined, "data-leaving": menuPresence.leaving ? "true" : undefined, "aria-label": isUnifiedMobileMore ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("common.18889679") ?? "导出"), hidden: !menuPresence.mounted, onKeyDown: phone ? phoneModMenuKeys : undefined,
+                        onClick: function (event) { if (!menuPresence.leaving && event.target.closest("button:not(:disabled)") && !event.target.closest("[data-keep-open]")) setOpen(false); } },
                         phone ? React.createElement(PhonePlayMoreItems, {
                                 open,
                                 sessionId: props.sessionId,
@@ -1326,6 +1327,7 @@
 
 		function TavernMoreActions(props) {
 			const [open, setOpen] = React.useState(false);
+			const menuPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(open, 100) : { mounted: open, leaving: false };
 			const [placement, setPlacement] = React.useState(null);
 			const root = React.useRef(null);
 			const trigger = React.useRef(null);
@@ -1398,14 +1400,14 @@
 				return function () { document.removeEventListener("pointerdown", closeOutside, true); document.removeEventListener("keydown", closeOnEscape); };
 			}, [open]);
 			const canPortal = typeof ReactDOM !== "undefined" && !!ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && !!document.body;
-			const menuContent = React.createElement("div", { ref: menuRef, className: "dsh-tavern-more-menu", role: open ? "menu" : undefined, hidden: !open, style: placement || undefined, onKeyDown: menuKeys, onClick: function (event) { if (event.target && event.target.closest && event.target.closest("button:not(:disabled)")) closeMenu(); } },
+			const menuContent = React.createElement("div", { ref: menuRef, className: "dsh-tavern-more-menu", role: open ? "menu" : undefined, "data-leaving": menuPresence.leaving ? "true" : undefined, hidden: !menuPresence.mounted, style: placement || undefined, onKeyDown: menuKeys, onClick: function (event) { if (!menuPresence.leaving && event.target && event.target.closest && event.target.closest("button:not(:disabled)")) closeMenu(); } },
 				React.createElement(TavernStopBackgroundAction, Object.assign({}, props, { inMenu: true })),
 				React.createElement(TavernEditBodyAction, props),
 				React.createElement(TavernRollbackAction, props),
 				React.createElement(TavernUndoRollbackAction, props),
 				React.createElement(TavernDebugButton, { sessionId: props.sessionId, role: "menuitem", label: (globalThis.__dshTavernT?.("playControls.c54cacc5") ?? "遇到问题？交给调试 Agent") }),
 				React.createElement(TavernCompactionAction, Object.assign({}, props, { inMenu: true })));
-			const renderedMenu = open && canPortal
+			const renderedMenu = menuPresence.mounted && canPortal
 				? ReactDOM.createPortal(React.createElement("div", { ref: portalRef, className: "dsh-tavern-more-actions", style: { position: "static" } }, menuContent), document.body)
 				: (canPortal ? null : menuContent);
 			const moreLabel = (globalThis.__dshTavernT?.("playControls.1d0df48b") ?? "更多 ▾");

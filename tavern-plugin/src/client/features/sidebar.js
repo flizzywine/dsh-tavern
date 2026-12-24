@@ -848,6 +848,7 @@
 			const sillyTavernChatFile = React.useRef(null);
 			const saveImportMenu = React.useRef(null);
 			const [saveImportMenuOpen, setSaveImportMenuOpen] = React.useState(false);
+			const saveImportMenuPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(saveImportMenuOpen, 100) : { mounted: saveImportMenuOpen, leaving: false };
 			// A SillyTavern chat chosen before its card: held until that card's opening page is ready.
 			const [pendingChatImport, setPendingChatImport] = React.useState(null);
 			const initialImportRef = React.useRef(null);
@@ -2479,7 +2480,7 @@
 						h("input", { ref: sillyTavernChatFile, type: "file", accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; event.target.value = ""; void chooseSillyTavernChat(file); } }),
 						h("div", { className: "dsh-tavern-more-actions dsh-tavern-save-import-menu", ref: saveImportMenu },
 							dshCardButton({ variant: "outline", size: "sm", disabled: busy, "aria-haspopup": "menu", "aria-expanded": saveImportMenuOpen, onClick: function () { setSaveImportMenuOpen(function (value) { return !value; }); } }, (globalThis.__dshTavernT?.("sidebar.8a4ecce6") ?? "导入存档"), dshCardIcon("chevDown", 13)),
-							h("div", { className: "dsh-tavern-more-menu dsh-card-native-menu", role: saveImportMenuOpen ? "menu" : undefined, "aria-label": (globalThis.__dshTavernT?.("sidebar.8a4ecce6") ?? "导入存档"), hidden: !saveImportMenuOpen, onClick: function (event) { if (event.target.closest("button:not(:disabled)")) setSaveImportMenuOpen(false); } },
+							h("div", { className: "dsh-tavern-more-menu dsh-card-native-menu", role: saveImportMenuOpen ? "menu" : undefined, "data-leaving": saveImportMenuPresence.leaving ? "true" : undefined, "aria-label": (globalThis.__dshTavernT?.("sidebar.8a4ecce6") ?? "导入存档"), hidden: !saveImportMenuPresence.mounted, onClick: function (event) { if (event.target.closest("button:not(:disabled)")) setSaveImportMenuOpen(false); } },
 								h("button", { type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("sidebar.d2d183cf") ?? "在其他电脑的 DSH Tavern 导出的存档，作为一局新游戏继续玩"), onClick: function () { if (saveImportFile.current) saveImportFile.current.click(); } }, (globalThis.__dshTavernT?.("sidebar.f42aaa62") ?? "DSH Tavern 存档（.dshsave）")),
 								h("button", { type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("sidebar.f66fe161") ?? "SillyTavern 导出的聊天记录，需要对应的人物卡"), onClick: function () { if (sillyTavernChatFile.current) sillyTavernChatFile.current.click(); } }, (globalThis.__dshTavernT?.("sidebar.965735dd") ?? "SillyTavern 聊天记录（.jsonl）")))),
 						dshCardIconButton({ icon: dshCardIcon("close", 16), label: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: closePicker }))),
@@ -2563,6 +2564,11 @@
 				...pluginWorkbenchTasks.filter(entry => !entry.modeTab)
 			].sort((a, b) => a.order - b.order);
 			const workbenchOpen = !collapsed && picking && uiMode === "card";
+			const workbenchPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(workbenchOpen, 120) : { mounted: workbenchOpen, leaving: false };
+			const playPickerVisible = !collapsed && picking && uiMode === "play" && !cardUpdate.open;
+			const playPickerPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(playPickerVisible, 120) : { mounted: playPickerVisible, leaving: false };
+			const lastPlayPickerRef = React.useRef(null);
+			const lastCardPickerRef = React.useRef(null);
 			const taskRenderer = workbenchOpen ? tavernUiExtensions.workbenchTaskRenderer() : null;
 			React.useLayoutEffect(function () {
 				if (!workbenchOpen) return;
@@ -2924,8 +2930,8 @@
 					!updateMessage || updateStatus.phase === "idle" || updateStatus.phase === "loading" || upToDateQuiet || updateAvailableQuiet ? null : h("div", { className: "dsh-tavern-update-status" + (updateStatus.phase === "failed" || updateStatus.phase === "check-failed" || updateStatus.phase === "blocked" || updateStatus.stalled || Boolean(updateStatus.error) ? " error" : ""), role: "status", "data-mobile-update-detail": mobileUpdateDetailVisible ? "visible" : "hidden" }, updateMessage)
 				),
 				!collapsed ? historyManagerPanel : null,
-				!collapsed && (openingPicker || (picking && uiMode === "play")) ? portalOverlay(h("div", { key: "play-picker", className: "dsh-tavern-picker-overlay", style: { display: picking && uiMode === "play" && !cardUpdate.open ? undefined : "none" }, onMouseDown: function (event) { if (event.target === event.currentTarget) closePicker(); } }, playPicker)) : null,
-                workbenchOpen ? portalOverlay(h("div", { key: "card-picker", className: "dsh-tavern-picker-overlay", onMouseDown: function (event) { if (event.target === event.currentTarget) closePicker(); } }, cardPicker)) : null,
+				!collapsed && (openingPicker || (picking && uiMode === "play") || playPickerPresence.leaving) ? portalOverlay(h("div", { key: "play-picker", className: "dsh-tavern-picker-overlay", "data-leaving": playPickerPresence.leaving ? "true" : undefined, "aria-hidden": playPickerPresence.leaving ? true : undefined, style: { display: playPickerPresence.mounted ? undefined : "none" }, onMouseDown: function (event) { if (!playPickerPresence.leaving && event.target === event.currentTarget) closePicker(); } }, playPickerPresence.leaving && lastPlayPickerRef.current ? lastPlayPickerRef.current : (lastPlayPickerRef.current = playPicker))) : null,
+                workbenchPresence.mounted ? portalOverlay(h("div", { key: "card-picker", className: "dsh-tavern-picker-overlay", "data-leaving": workbenchPresence.leaving ? "true" : undefined, "aria-hidden": workbenchPresence.leaving ? true : undefined, onMouseDown: function (event) { if (!workbenchPresence.leaving && event.target === event.currentTarget) closePicker(); } }, workbenchPresence.leaving && lastCardPickerRef.current ? lastCardPickerRef.current : (lastCardPickerRef.current = cardPicker))) : null,
 				cardZipImport ? cardZipImport.element : null
 			));
 		}

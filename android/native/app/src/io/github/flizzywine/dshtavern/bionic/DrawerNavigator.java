@@ -89,9 +89,22 @@ final class DrawerNavigator extends FrameLayout {
         void position(float f) {
             fraction = f;
             if (bottom) content.setTranslationY(content.getHeight() * f);
-            else content.setTranslationX(getWidth() * f);
+            else {
+                content.setTranslationX(getWidth() * f);
+                Page prev = pageBelow(this);
+                if (prev != null) prev.content.setTranslationX(-getWidth() * 0.12f * (1f - f));
+            }
             dim.setAlpha(1 - f);
         }
+    }
+
+    private Page pageBelow(Page current) {
+        boolean found = false;
+        for (Page item : stack) {
+            if (found) return item;
+            if (item == current) found = true;
+        }
+        return null;
     }
 
     DrawerNavigator(NativeSessionDrawer root) {
@@ -120,8 +133,10 @@ final class DrawerNavigator extends FrameLayout {
         stop();
         dismissKeyboard();
         if (!stack.isEmpty()) {
-            stack.peek().position(0);
-            stack.peek().setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            Page prev = stack.peek();
+            prev.position(0);
+            prev.content.setTranslationX(0f);
+            prev.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         }
         root.blockDrawer(true);
         Page page = new Page(title, bottom);
@@ -182,8 +197,10 @@ final class DrawerNavigator extends FrameLayout {
             root.blockDrawer(false);
             cover(false);
         } else {
-            stack.peek().setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-            stack.peek().position(0);
+            Page top = stack.peek();
+            top.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            top.content.setTranslationX(0f);
+            top.position(0);
         }
     }
 
@@ -200,6 +217,10 @@ final class DrawerNavigator extends FrameLayout {
     }
 
     private void animatePage(boolean pop) {
+        animatePage(pop, 0f);
+    }
+
+    private void animatePage(boolean pop, float velocityPxPerSec) {
         stop();
         Page page = stack.peek();
         popping = pop;
@@ -209,10 +230,17 @@ final class DrawerNavigator extends FrameLayout {
             settlePage(page, pop);
             return;
         }
-        animator = ValueAnimator.ofFloat(fraction, end);
-        animator.setDuration(DrawerMotion.durationMs(!pop, end - fraction));
-        animator.setInterpolator(NativeSessionDrawer.EASING);
-        animator.addUpdateListener(a -> page.position((float) a.getAnimatedValue()));
+        float startFraction = fraction;
+        int extent = Math.max(1, page.bottom ? page.content.getHeight() : page.getWidth());
+        float vFrac = velocityPxPerSec / extent;
+        int duration = DrawerMotion.springDurationMs(!pop, end - startFraction, vFrac);
+        animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(duration);
+        animator.setInterpolator(new android.view.animation.LinearInterpolator());
+        animator.addUpdateListener(a -> {
+            float frac = (float) a.getAnimatedValue();
+            page.position(frac >= 1f ? end : DrawerMotion.springPosition(startFraction, end, vFrac, frac * (duration / 1000f)));
+        });
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator a) {
                 animator = null;
@@ -263,10 +291,11 @@ final class DrawerNavigator extends FrameLayout {
                 page.position(DrawerMotion.position(dragStart, distance, extent));
                 if (action == MotionEvent.ACTION_UP) {
                     velocity.computeCurrentVelocity(1000);
-                    float speed = (page.bottom ? velocity.getYVelocity() : velocity.getXVelocity()) / density;
+                    float speedPx = page.bottom ? velocity.getYVelocity() : velocity.getXVelocity();
+                    float speed = speedPx / density;
                     boolean pop = DrawerMotion.settle(fraction, speed, false, false);
                     if (pop) dismissKeyboard();
-                    animatePage(pop);
+                    animatePage(pop, speedPx);
                 }
                 return true;
             }

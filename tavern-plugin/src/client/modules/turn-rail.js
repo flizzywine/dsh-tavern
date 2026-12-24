@@ -199,10 +199,22 @@ function createStoryFloorRail(root, options) {
 			if (undoRow === row) undoRow = null;
 		}, flashMs);
 	}
-	function hideUndo() {
+	function leavePill(node, immediate) {
+		if (!node) return;
+		const reduced = Boolean(doc && doc.documentElement && doc.documentElement.getAttribute && doc.documentElement.getAttribute("data-dsh-motion") === "reduced");
+		if (immediate || reduced || !host || typeof host.setTimeout !== "function" || typeof node.setAttribute !== "function") {
+			node.remove();
+			return;
+		}
+		node.setAttribute("data-leaving", "true");
+		if (node.style) node.style.pointerEvents = "none";
+		host.setTimeout(function () { node.remove(); }, 110);
+	}
+	function hideUndo(immediate) {
 		if (undoTimer) { host.clearTimeout(undoTimer); undoTimer = 0; }
-		if (undoBox) undoBox.remove();
+		const node = undoBox;
 		undoBox = null;
+		leavePill(node, immediate);
 	}
 	// 跳完在刻度列下面挂一个「回到刚才」：误触时一键回到原处的 scrollTop。
 	function offerUndo(from) {
@@ -239,12 +251,13 @@ function createStoryFloorRail(root, options) {
 		undoTimer = host.setTimeout(hideUndo, undoMs);
 	}
 	// 双击的两步：先选定（刻度变粗 + 边上提示「再点一下」），窗口内再点同一下才跳。
-	function disarm() {
+	function disarm(immediate) {
 		if (armTimer) { host.clearTimeout(armTimer); armTimer = 0; }
 		armedFloor = null;
 		for (const [, tick] of ticks) tick.button.removeAttribute("data-armed");
-		if (hintBox) hintBox.remove();
+		const node = hintBox;
 		hintBox = null;
+		leavePill(node, immediate);
 	}
 	function arm(floor, button) {
 		disarm();
@@ -530,8 +543,8 @@ function createStoryFloorRail(root, options) {
 		}
 		if (key !== floorsKey || compact !== wasCompact) {
 			floorsKey = key;
-			hideUndo();
-			disarm();
+			hideUndo(true);
+			disarm(true);
 			if (rail) rail.remove();
 			rail = list.length ? build(list) : null;
 			if (rail && doc && doc.body) doc.body.appendChild(rail);
@@ -703,8 +716,8 @@ function createStoryFloorRail(root, options) {
 			if (frame) { host.clearTimeout(frame); frame = 0; }
 			if (retryTimer) { host.clearTimeout(retryTimer); retryTimer = 0; }
 			cancelJumpSettle();
-			hideUndo();
-			disarm();
+			hideUndo(true);
+			disarm(true);
 			if (flashTimer) { host.clearTimeout(flashTimer); flashTimer = 0; }
 			if (undoRow) { undoRow.removeAttribute("data-floor-flash"); undoRow = null; }
 			releaseHostNavs();
