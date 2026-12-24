@@ -4,7 +4,7 @@ import { clearRegenerationAttemptSurface, regenerationAttemptTurns, locateRegene
 import { isDeepStrictEqual } from 'node:util'
 import { createRegenerationDiscard, regenerationAttemptMessages, restoreDiscardedRegeneration, installRegenerationDiscard, retainRegenerationFailure, clearRegenerationFailure } from './regeneration-discard.js'
 import { assertRegenerationSourceCurrent } from './last-round-replacement.js'
-import { legacyMessageUid } from './message-uid.js'
+import { legacyMessageUid, validMessageUid } from './message-uid.js'
 
 // Older hosts may still have finalized the detached native candidate as one
 // temporary round. Remove it only when every original row and timeline entry is
@@ -46,8 +46,113 @@ function recoveryWithDiscard(current, original) {
 // story this attempt owns. A variable source can also acquire its legacy UID
 // when the old reply is replaced by a placeholder.
 function storyRows(messages) {
-  return messages.map((row, index) => [row?.role, row?.turn, row?.sourceText, row?.projectionText,
-    row?.text, row?.swipeId, row?.tavernHidden, row?.is_hidden, row?.hidden, legacyMessageUid(row, index), row?.regenerationDiscarded])
+  return messages.map(row => [row?.role, row?.turn, row?.swipeId, row?.tavernHidden, row?.is_hidden,
+    row?.hidden, row?.regenerationDiscarded, row?.placeholder === true,
+    // A placeholder is the candidate target, never a player edit: any prose
+    // written into it while the attempt runs still invalidates the candidate.
+    row?.placeholder === true ? [row?.sourceText, row?.projectionText, row?.text] : null])
+}
+
+function explicitUid(row) {
+  return validMessageUid(row?.messageUid) ? row.messageUid : null
+}
+
+// A replacement may give an old row its legacy UID while the candidate runs.
+// The acquired UID is derived from the pre-candidate prose, so it still matches
+// a player's edit made after the acquisition.
+function sameStoryUid(expected, current, index) {
+  const expectedUid = explicitUid(expected)
+  if (expectedUid) return explicitUid(current) === expectedUid
+  const currentUid = explicitUid(current)
+  if (!currentUid) return true
+  return currentUid === legacyMessageUid({ ...expected, messageUid: undefined }, index)
+}
+
+function sameStoryRows(expected, current) {
+  if (expected.length !== current.length) return false
+  for (let index = 0; index < expected.length; index++) {
+    if (!sameStoryUid(expected[index], current[index], index)) return false
+    if (!isDeepStrictEqual(storyRows([expected[index]]), storyRows([current[index]]))) return false
+  }
+  return true
+}
+
+// Prose and edit markers are the player's to change while a candidate runs.
+// Everything that identifies or places a row stays in the exact-match list above.
+const EDITABLE_ROW_FIELDS = Object.freeze(['swipes', 'swipeId', 'sourceText', 'projectionText', 'text',
+  'displayText', 'displayMode', 'projectionVersion', 'projectionWarnings', 'displayParts',
+  'polished', 'polishedFrom', 'bodyEdit'])
+
+function editableRowPatch(row, original) {
+  const patch = {}
+  let changed = false
+  for (const key of EDITABLE_ROW_FIELDS) {
+    const left = row?.[key], right = original?.[key]
+    if (isDeepStrictEqual(left, right)) continue
+    patch[key] = left === undefined ? undefined : structuredClone(left)
+    changed = true
+  }
+  return changed ? patch : null
+}
+
+function sameStoryTurn(left, right) {
+  if (left === undefined || left === null || right === undefined || right === null) {
+    return (left === undefined || left === null) && (right === undefined || right === null)
+  }
+  return Number(left) === Number(right)
+}
+
+/**
+ * Find prose the player saved while this candidate ran. The candidate was built
+ * from the pre-regeneration save, so its commit would otherwise write the old
+ * row back. Row identity, role and placement still have to match; the target
+ * placeholder is never treated as an edit.
+ */
+export function collectStoryEditsDuringRegeneration(originalChat, before) {
+  const originalMessages = Array.isArray(originalChat?.messages) ? originalChat.messages : []
+  const beforeMessages = Array.isArray(before?.messages) ? before.messages : []
+  const edits = []
+  for (let index = 0; index < beforeMessages.length; index++) {
+    const row = beforeMessages[index], original = originalMessages[index]
+    if (!row || !original || row.role !== original.role) continue
+    if (row.regenerationDiscarded === true || (row.role === 'assistant' && row.placeholder === true)) continue
+    // Rows without an explicit UID are matched by their position and anchors;
+    // legacyMessageUid includes the prose, so it cannot identify an edited row.
+    const uid = explicitUid(row)
+    if (!sameStoryUid(original, row, index)) continue
+    if ((!uid && (row.id ?? null) !== (original.id ?? null)) || !sameStoryTurn(row.turn, original.turn)) continue
+    const patch = editableRowPatch(row, original)
+    if (patch) edits.push({ uid, index, role: row.role, turn: row.turn, patch })
+  }
+  return edits
+}
+
+export function applyStoryEditsDuringRegeneration(edits, chat) {
+  const messages = Array.isArray(chat?.messages) ? chat.messages : []
+  if (!Array.isArray(edits) || edits.length === 0 || messages.length === 0) return chat
+  const byUid = new Map()
+  for (let index = 0; index < messages.length; index++) {
+    const uid = validMessageUid(messages[index]?.messageUid) ? messages[index].messageUid : null
+    if (uid) byUid.set(uid, index)
+  }
+  for (const edit of edits) {
+    let index = edit.uid ? byUid.get(edit.uid) : undefined
+    if (index === undefined) {
+      const candidate = messages[edit.index]
+      if (!candidate || candidate.role !== edit.role) continue
+      if (!sameStoryTurn(candidate.turn, edit.turn)) continue
+      if (edit.uid && explicitUid(candidate) && explicitUid(candidate) !== edit.uid) continue
+      index = edit.index
+    }
+    const target = messages[index]
+    if (!target || target.role !== edit.role) continue
+    if (target.regenerationDiscarded === true || (target.role === 'assistant' && target.placeholder === true)) continue
+    for (const [key, value] of Object.entries(edit.patch)) {
+      if (value === undefined) delete target[key]
+      else target[key] = value
+    }
+  }
+  return chat
 }
 
 /**
@@ -98,7 +203,7 @@ export function createRegenerationRecovery({ chats, sessions, isActive, chatBack
 
     function checkStoryRows(current) {
       const expected = regenerationAttemptMessages(originalChat.messages, current.regenRecovery.discarded)
-      if (!isDeepStrictEqual(storyRows(current.messages), storyRows(expected))) throw stale('重新生成期间历史消息已经变化')
+      if (!sameStoryRows(expected, current.messages)) throw stale('重新生成期间历史消息已经变化')
     }
 
     function begin(validate, details = {}) {
@@ -147,7 +252,9 @@ export function createRegenerationRecovery({ chats, sessions, isActive, chatBack
         checkPrepared(current)
         checkBranch(current)
         if (provider) checkStoryRows(current)
+        const playerEdits = collectStoryEditsDuringRegeneration(originalChat, current)
         apply(current)
+        applyStoryEditsDuringRegeneration(playerEdits, current)
         current.regenInProgress = true
         current.regenRecovery = { ...current.regenRecovery, phase: 'committed', projection }
         if (provider) delete current.bodyGenerationCandidate

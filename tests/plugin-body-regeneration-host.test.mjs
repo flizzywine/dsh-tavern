@@ -148,22 +148,34 @@ test('插件正文重生成经过原生 MVU 存档和宿主入口', async t => {
     assert.equal(calls, 2)
   })
 
-  for (const id of ['text-change', 'uid-change']) {
-    await t.test(`${id} is rejected during generation`, async () => {
-      await seed(id, { existingUid: 'initial-input' })
-      const mutation = id === 'text-change' ? { text: '并发编辑后的输入' } : { messageUid: 'replacement-input' }
-      generate = async () => {
-        await chats.update(id, current => {
-          Object.assign(current.messages[0], mutation)
-          return current
-        })
-        return { text: '不得提交的候选' }
-      }
-      await assert.rejects(regenerateTurn(id), { code: 'TAVERN_PLUGIN_STALE_VERSION', message: '重新生成期间历史消息已经变化' })
-      const current = await chats.read(id)
-      assert.equal(current.messages.length, 1)
-      for (const [key, value] of Object.entries(mutation)) assert.equal(current.messages[0][key], value)
-      assert.equal(current.regenInProgress, undefined)
-    })
-  }
+  await t.test('a text edit saved while the candidate runs is kept in the commit', async () => {
+    await seed('text-change', { existingUid: 'initial-input' })
+    generate = async () => {
+      await chats.update('text-change', current => {
+        current.messages[0].text = '并发编辑后的输入'
+        return current
+      })
+      return { text: '新候选正文' }
+    }
+    await regenerateTurn('text-change')
+    const current = await chats.read('text-change')
+    assert.deepEqual(current.messages.map(row => row.text), ['并发编辑后的输入', '新候选正文'])
+    assert.equal(current.regenInProgress, undefined)
+  })
+
+  await t.test('a row identity change is still rejected during generation', async () => {
+    await seed('uid-change', { existingUid: 'initial-input' })
+    generate = async () => {
+      await chats.update('uid-change', current => {
+        current.messages[0].messageUid = 'replacement-input'
+        return current
+      })
+      return { text: '不得提交的候选' }
+    }
+    await assert.rejects(regenerateTurn('uid-change'), { code: 'TAVERN_PLUGIN_STALE_VERSION', message: '重新生成期间历史消息已经变化' })
+    const current = await chats.read('uid-change')
+    assert.equal(current.messages.length, 1)
+    assert.equal(current.messages[0].messageUid, 'replacement-input')
+    assert.equal(current.regenInProgress, undefined)
+  })
 })

@@ -461,8 +461,8 @@
 				const failedTurns = Array.isArray(liveState.view?.failedUserInputTurns) ? liveState.view.failedUserInputTurns : [];
 				const committedEdit = editableTurns.some(value => Number(value) === Number(turn));
 				const failedEdit = failedTurns.some(value => Number(value) === Number(turn));
-				// A running turn no longer hides the editor: opening it only reads, and the
-				// save is held until that turn ends (see body-editor's queued save).
+				// A running turn does not hide the editor: opening it only reads, and a
+				// story row save lands immediately in Chat-backed play.
 				const canEdit = playView && latestUserTurn > 0 && Number(turn) === Number(latestUserTurn)
 					&& liveState.view?.canEditBody !== false && (committedEdit || failedEdit);
 				async function fork() {

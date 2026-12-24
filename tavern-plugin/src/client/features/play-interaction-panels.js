@@ -335,10 +335,9 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             try {
                 const result = await rpc("polishBody", { guidance, requestId: pending.id }, props.sessionId);
                 if (polishRequest.current !== pending) return;
-                received = !result.queued;
+                received = true;
                 const skipped = result.edits.filter(edit => edit.status !== "ok").length;
-                if (result.queued) setReviewNote((globalThis.__dshTavernT?.("playInteractionPanels.c1b4d660") ?? "精修已排队，等当前回合结束后保存。"));
-                else if (result.guidance) { setGuidance(result.guidance); setReviewNote((globalThis.__dshTavernT?.("playInteractionPanels.67222c11") ?? "审稿没有按格式输出修改清单，内容已填进意见框，可以按意见重新生成")); }
+                if (result.guidance) { setGuidance(result.guidance); setReviewNote((globalThis.__dshTavernT?.("playInteractionPanels.67222c11") ?? "审稿没有按格式输出修改清单，内容已填进意见框，可以按意见重新生成")); }
                 else if (!result.view) setReviewNote(skipped ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("playInteractionPanels.e8890d2e", { p0: skipped }) : ("审稿给出的 " + skipped + " 条修改都没在正文里找到原文，正文没有改动")) : (globalThis.__dshTavernT?.("playInteractionPanels.cfbb33ac") ?? "审稿没有发现需要修改的地方"));
                 else {
                     liveTavernView.setView(props.sessionId, result.view);
