@@ -233,7 +233,7 @@ function CgVariants({binding,pack,packId,draft,variant,files,blobs,busy,onSelect
           h('span',{className:'ap-cg-tile-art'},busy?h(Spinner,{key:'upload'}):h(Glyph,{name:'plus'}))),
         h('input',{ref:add,type:'file',multiple:true,accept:IMAGE_ACCEPT,hidden:true,tabIndex:-1,'aria-label':(globalThis.__dshTavernT?.("assetPackCgUi.fc94d620") ?? "选择差分图片"),onChange:e=>{const picked=[...(e.target.files||[])];e.target.value='';if(picked.length)upload(picked);}}))),
     big&&h(CgVariantView,{binding,packId,variant,files,blobs,onClose:()=>setBig(false)}),
-    h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackCgUi.12a7cef0") ?? "所选差分"),columns:1,className:'ap-cg-variant-fields'},
+    h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackCgUi.12a7cef0") ?? "所选差分"),columns:1,pencil:true,className:'ap-cg-variant-fields'},
       h(InlineField,{key:'label:'+variant.id,kind:'text',label:(globalThis.__dshTavernT?.("assetPackCgUi.3065f599") ?? "差分名称"),value:variant.name||'',placeholder:(globalThis.__dshTavernT?.("common.287a1d10") ?? "未填写"),maxLength:32,validate:v=>v.trim()?'':(globalThis.__dshTavernT?.("assetPackCgUi.aa6399c5") ?? "请填写差分名称"),onCommit:name=>update({name})}),
       h(InlineField,{key:'action:'+variant.id,kind:'text',multiline:true,label:(globalThis.__dshTavernT?.("assetPackCgUi.549c390d") ?? "动作描述"),help:h(Help,{text:CG_ACTION_HELP,label:(globalThis.__dshTavernT?.("assetPackCgUi.733f2c24") ?? "动作描述 说明")}),value:variant.content.description||'',placeholder:(globalThis.__dshTavernT?.("assetPackCgUi.d3db900d") ?? "例：低头扒饭"),maxLength:80,onCommit:description=>update({content:{...variant.content,description}})}),
       // 叠字: optional title / line over the picture; 出现方式 only once there are words.
@@ -256,7 +256,7 @@ function CgFocusHints({draft,open,setOpen,set}) {
       list.map(f=>h('button',{key:f.key,type:'button',className:'ap-cg-focus-chip','aria-pressed':f.key===open,onClick:()=>setOpen(f.key)},f.label)),
       list.length<CG_FOCUS_MAX&&h('button',{type:'button',className:'ap-cg-add-chip','aria-label':(globalThis.__dshTavernT?.("assetPackCgUi.bb561140") ?? "添加焦点"),title:(globalThis.__dshTavernT?.("assetPackCgUi.bb561140") ?? "添加焦点"),onClick:addFocus},h(Glyph,{name:'plus'}))),
     focus&&h('div',{className:'ap-cg-focus-detail',role:'group','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1b028de0", { p0: focus.label }) : (focus.label+'设置'))},
-      h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackCgUi.8cc03f11") ?? "焦点设置"),columns:1,className:'ap-cg-focus-fields'},
+      h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackCgUi.8cc03f11") ?? "焦点设置"),columns:1,pencil:true,className:'ap-cg-focus-fields'},
         h(InlineField,{key:'name:'+focus.key,kind:'text',label:(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),controlLabel:(globalThis.__dshTavernT?.("assetPackCgUi.1e7653ea") ?? "构图名称"),value:focus.label||'',maxLength:32,validate:v=>v.trim()?'':(globalThis.__dshTavernT?.("common.1502ce6c") ?? "请填写名称"),onCommit:label=>patch('label',label)})),
       h('span',{className:'ap-cg-focus-tools'},h(IconButton,{icon:'remove',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.28171ce5", { p0: focus.label }) : ('删除焦点 '+focus.label)),onClick:removeFocus}))));
 }
@@ -310,14 +310,14 @@ function CgEntryEditor({binding,pack,asset,save,remove,back=null,fresh=false}) {
     h(CgPreview,{binding,packId:pack.manifest.id,assetId:asset.id,variant,files,blobs,focus,onFocus:setFocus,view,setView,playing,exiting,
       onPlay:()=>{if(!playing){setExiting(false);setPlaying(true);}else stopPlay();},onExited:endPlay}),
     // 启用 is part of 触发策略 (蓝灯 / 绿灯 / 关闭); the separate 启用 switch is gone.
-    h(InlineGrid,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5c4234a8", { p0: draft.name }) : (draft.name+' 设置')),columns:1,className:'ap-entry-fields'},
+    h(InlineGrid,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5c4234a8", { p0: draft.name }) : (draft.name+' 设置')),columns:1,pencil:true,className:'ap-entry-fields'},
       h(InlineRow,{label:(globalThis.__dshTavernT?.("common.8cde6460") ?? "触发策略"),help:help((globalThis.__dshTavernT?.("common.8cde6460") ?? "触发策略"),(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.8ade16a9", { p0: LAMP_HELP }) : (LAMP_HELP+' 关闭：这张 CG 不再用于舞台。')))},h(LampMenu,{mode:entryLamp(draft,false),named:true,label:(globalThis.__dshTavernT?.("common.8cde6460") ?? "触发策略"),onChange:mode=>setDraft(current=>setEntryLamp(current,mode))})),
       triggerFields({value:draft.recall.keywords,suggest:keywordSuggest,fresh:fresh&&draft.enabled===false,onCommit:keywords=>setDraft(current=>applyEntryFields(current,{recall:{keywords},top:{}}))}),
       h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("assetPackCgUi.9a5db404") ?? "出现条件"),help:help((globalThis.__dshTavernT?.("assetPackCgUi.9a5db404") ?? "出现条件"),CG_WHEN_HELP),hideEmpty:true,placeholder:(globalThis.__dshTavernT?.("assetPackCgUi.36805341") ?? "/好感/某人 >= 60"),value:cgWhenText(draft.recall.when),maxLength:1000,
         validate:v=>cgParseWhen(v).error||'',onCommit:v=>setDraft(current=>{const {when}=cgParseWhen(v),recall={...current.recall};if(when)recall.when=when;else delete recall.when;return {...current,recall};})}),
       // 详情 is the inline multi-line field of the audio editors; it fills the draft on Enter / blur.
-      // 使用情景 (directorNote; always shown, like 触发词), then the owner's 备注 (`remark`, never sent) in the same draft.
-      h(InlineField,{kind:'text',multiline:true,label:NOTE_LABEL,className:'ap-note-field',help:help(NOTE_LABEL,(globalThis.__dshTavernT?.("assetPackCgUi.d60a375c") ?? "会和名称一起发给导演，用来判断什么时候展示这张 CG。写什么情景下用它，最多 300 字。")),placeholder:NOTE_PLACEHOLDER,value:draft.directorNote||'',
+      // 使用情景 (directorNote; a 「＋ 使用情景」 chip while empty), then the owner's 备注 (`remark`, never sent) in the same draft.
+      h(InlineField,{kind:'text',multiline:true,label:NOTE_LABEL,className:'ap-note-field',hideEmpty:true,help:help(NOTE_LABEL,(globalThis.__dshTavernT?.("assetPackCgUi.d60a375c") ?? "会和名称一起发给导演，用来判断什么时候展示这张 CG。写什么情景下用它，最多 300 字。")),placeholder:NOTE_PLACEHOLDER,value:draft.directorNote||'',
         validate:v=>chars(v)>300?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.a9e5ac1c", { p0: NOTE_LABEL }) : (NOTE_LABEL+'最多 300 字')):'',onCommit:directorNote=>set({directorNote})}),
       remarkField({value:draft.remark,onCommit:v=>setDraft(current=>withRemark(current,v))}),
       // 画风: what a CG painted for this pack (a card's 自动素材 pack: the pictures the image plugin draws in play) gets.

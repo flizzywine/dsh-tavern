@@ -3607,7 +3607,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-search { position: relative; display: flex; flex: 1; align-items: center; min-width: 0; }
 .ap-search > .ap-glyph { position: absolute; left: 12px; width: 14px; height: 14px; color: var(--ap-ink-3); pointer-events: none; }
 .ap-ui .ap-search > input { width: 100%; min-height: 0; height: 32px; padding: 0 14px 0 32px; border-color: transparent; border-radius: 16px; background: var(--fork-hover); }
-.ap-ui .ap-search > input { border-color: var(--fork-accent); background: var(--ap-field); }
+.ap-ui .ap-search > input:focus { border-color: var(--fork-accent); background: var(--ap-field); }
 .ap-search.is-compact { margin: 4px; }
 .ap-ui .ap-search.is-compact > input { height: 28px; font-size: var(--fork-fs-body); }
 .ap-file-item input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
@@ -4292,7 +4292,8 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-ui button.ap-voice-play[aria-pressed=true] { border-color: transparent; }
 .ap-voice-play .fork-spinner { --fork-spinner-size: 14px; }
 
-.ap-fe-section { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--ap-border); }
+/* sections are told apart by their headings and the space above them, never a rule (owner 12-20 「删除愚蠢的分割线」). */
+.ap-fe-section { margin-top: 28px; }
 .ap-fe-section > .ap-sub { align-items: center; min-height: 28px; margin: 0 0 12px; font-size: var(--fork-fs-body); letter-spacing: .02em; }
 .ap-fe-section > .ap-sub > span:not(.ap-sub-tools) { font-size: var(--fork-fs-body); }
 .ap-sub { display: flex; align-items: baseline; gap: 6px; margin: 14px 0 8px; color: var(--fork-ink); font-size: var(--fork-fs-meta); font-weight: 600; letter-spacing: .04em; }
@@ -6233,7 +6234,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-stand.ap-stand-missing { display: grid; place-items: center; color: var(--fork-ink-3, var(--fork-ink-2)); }
 .ap-stand.ap-stand-missing > svg { width: 40%; height: 40%; }
 /* 基础设定: the basic fields' heading, the 服装 / 差分 heading's style; the tabs' hairline above already separates it. */
-.ap-fe-section.is-basic { margin-top: 4px; padding-top: 0; border-top: 0; }
+.ap-fe-section.is-basic { margin-top: 4px; }
 /* The name row: name · lamp · ⋯ — its right edge is the 服装 / 差分 rows' (lamp or switch, then ⋯). */
 .ap-title-tools { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
 /* 形象色: the swatch only (the code is inside the picker). */
@@ -6313,6 +6314,20 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .fork-inline-field textarea.fork-inline-input { grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-width: 0; height: 100%; min-height: 0; margin: 0; padding: 9px 6px 8px; border: 0; border-radius: 6px;
   background: transparent; box-shadow: none; outline: none; color: inherit; font: inherit; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; resize: none; cursor: text; }
 .fork-inline-field textarea.fork-inline-input::placeholder { color: var(--fork-ink-3, GrayText); }
+/* a `pencil` text field at rest (owner 12-20): the value is plain text — no box, no tint — with the name's small ✎ after it.
+   The text sits where the editor's text sits (same padding and line height), so opening it moves nothing. A long or
+   multi-line value wraps beside the ✎, which stays on its first line. */
+.fork-inline-field[data-pencil]:not([data-editing]) > .fork-inline-value { flex-wrap: nowrap; align-items: flex-start; }
+.fork-inline-field[data-pencil]:not([data-editing]) { cursor: auto; }
+.fork-inline-read { flex: 0 1 auto; min-width: 0; padding: 4px 6px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fork-ink); cursor: text; }
+.fork-inline-field[data-multiline] .fork-inline-read { padding: 9px 6px 8px; }
+.fork-inline-read[data-empty] { color: var(--fork-ink-3, GrayText); }
+.fork-inline-field button.fork-inline-pencil { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 0; margin: -1px 0 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--fork-ink-3); cursor: pointer; }
+.fork-inline-field[data-multiline] button.fork-inline-pencil { margin-top: 4px; }
+.fork-inline-field button.fork-inline-pencil:hover { background: none; color: var(--fork-ink); }
+.fork-inline-field button.fork-inline-pencil:focus-visible { color: var(--fork-ink); outline: 2px solid var(--fork-accent); outline-offset: 0; }
+.fork-inline-pencil > .fork-inline-glyph { width: 16px; height: 16px; color: inherit; }
+@media (max-width: 600px) { .fork-inline-field button.fork-inline-pencil { width: 36px; height: 36px; margin-top: -4px; } .fork-inline-field[data-multiline] button.fork-inline-pencil { margin-top: 1px; } }
 .fork-inline-unit { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 /* the quiet length count a text field with `count` shows near its limit, at the end of its own line. */
 .fork-inline-count { margin-left: auto; padding: 0 6px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; }
@@ -6369,7 +6384,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .fork-inline-color-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .fork-inline-color-row > :first-child { flex: 1; min-width: 0; }
 .fork-inline-palette { display: grid; grid-template-columns: repeat(6, 26px); gap: 8px; padding: 0 2px; }
-.fork-inline-pop button.fork-inline-palette-swatch { width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 18%, transparent); }
+.fork-inline-pop button.fork-inline-palette-swatch, .fork-inline-pop button.fork-inline-palette-swatch:hover { width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 18%, transparent); }
 .fork-inline-pop button.fork-inline-palette-swatch[aria-pressed=true] { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px var(--fork-accent); }
 .fork-inline-pop .fork-inline-field { --fork-inline-label-w: 3em; min-height: 32px; padding: 0 2px; }
 /* chips: removable words and one dashed ＋ that opens into a field while focused or holding a draft. */
