@@ -16,7 +16,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { stopService } from './service-lifecycle.mjs'
 import { installCliRuntime, migrateCliHome } from './cli-runtime.mjs'
 import { adaptedDshVersion, minNodeVersion, extractDshVersion, assertCompatibleDshVersion, dshCompatibilityNotice, isKeepCliRuntime } from './dsh-compatibility.mjs'
-import { assertStorageCompatibleWithRuntime, backupPre04Storages, defaultStoragePaths, isDsh04OrLater, isDshBelow04, isRestorePre04StorageEnabled } from './storage-compatibility.mjs'
+import { assertStorageCompatibleWithRuntime, defaultStoragePaths, isDshBelow04, isRestorePre04StorageEnabled } from './storage-compatibility.mjs'
 import { patchThemeFontLimit } from './theme-font-limit.mjs'
 import { patchChatAnswerStep } from './chat-answer-step-patch.mjs'
 import { patchChatReasoningFold } from './chat-reasoning-fold-patch.mjs'
@@ -273,41 +273,19 @@ export async function recordInstalledRelease(options = {}) {
   return release
 }
 
+// Installation can be staged while the desktop is live. Never swap the
+// active directory here. The selected host repeats this check under its
+// exclusive lease before opening storage, including on a direct desktop boot.
 export function guardProfileStorageForDshVersion({
-  dshHome = DSH_ROOT,
-  profile = PROFILE,
-  dshVersion,
-  fromVersion = '',
-  restorePre04Backup = isRestorePre04StorageEnabled(),
-  logger = console,
+  dshHome = DSH_ROOT, profile = PROFILE, dshVersion, restorePre04Backup = isRestorePre04StorageEnabled(),
 } = {}) {
-  const { storagesRoot, backupRoot } = defaultStoragePaths(dshHome, profile)
-  if (isDsh04OrLater(dshVersion)) {
-    const normalizedFrom = isDshBelow04(fromVersion) ? String(fromVersion).trim() : ''
-    const backup = backupPre04Storages({
-      storagesRoot,
-      backupRoot,
-      fromVersion: normalizedFrom,
-      toVersion: dshVersion,
-    })
-    if (backup.backedUp) {
-      logger.log?.(`已自动备份升级前的存储域（v2 → DSH ${dshVersion}）：${backup.backupDir}`)
-    }
-    return { action: backup.backedUp ? 'backed-up' : (backup.reused ? 'backup-reused' : 'noop'), backup }
+  const paths = defaultStoragePaths(dshHome, profile)
+  if (!isDshBelow04(dshVersion) || existsSync(path.join(paths.backupRoot, 'activation', 'pending.json'))) return
+  try { assertStorageCompatibleWithRuntime({ ...paths, targetVersion: dshVersion }) }
+  catch (error) {
+    if (error.code !== 'STORAGE_V3_DOWNGRADE_BLOCKED' || !restorePre04Backup || !error.backupAvailable) throw error
+    console.log('存储恢复将在启动旧版宿主时执行，请在启动时保留 DSH_TAVERN_RESTORE_PRE_04_STORAGE=1。')
   }
-  if (isDshBelow04(dshVersion)) {
-    const check = assertStorageCompatibleWithRuntime({
-      storagesRoot,
-      backupRoot,
-      targetVersion: dshVersion,
-      restorePre04Backup: Boolean(restorePre04Backup),
-    })
-    if (check.restored) {
-      logger.log?.(`已归档 v3 存储至 ${check.archivedV3Dir}，并从备份 ${check.restoredFromBackupDir} 恢复 v2 存储以兼容 DSH ${dshVersion}。`)
-    }
-    return { action: check.restored ? 'restored' : 'compatible', check }
-  }
-  return { action: 'skipped' }
 }
 
 export async function installProfile(host = RUNTIME_HOST, { guiRoot, restorePre04Backup = isRestorePre04StorageEnabled() } = {}) {
@@ -393,17 +371,7 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
       const imported = importUserHome({ source: process.env.DSH_TAVERN_IMPORT_HOME, target: DSH_ROOT })
       console.log(`${imported.alreadyImported ? '已继承过该目录，保留当前进度' : '旧目录数据继承完成'}；双方备份：${imported.backup}`)
     }
-    let previousInstalledDshVersion = ''
-    try {
-      previousInstalledDshVersion = String(loadProfileManifest({ profileDir: PROFILE_DIR })?.dshTavern?.dshVersion || '')
-    } catch {}
-    guardProfileStorageForDshVersion({
-      dshHome: DSH_ROOT,
-      profile: PROFILE,
-      dshVersion,
-      fromVersion: previousInstalledDshVersion,
-      restorePre04Backup,
-    })
+    guardProfileStorageForDshVersion({ dshVersion, restorePre04Backup })
     // DSH_TAVERN_UNIFIED_DESKTOP: both desktop hosts publish the same profile and launcher.
     if (host === 'desktop' || host === 'next') {
       const launcherGate = host === 'next' && process.env.DSH_TAVERN_LAUNCHER_INSTALL === '1' ? process.env.DSH_TAVERN_PUBLISH_GATE : undefined

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { rm } from 'node:fs/promises'
+import { lstat, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { waitForWritableSession } from './agent-readiness.js'
 import { plainReplyProse } from './reply-prose.js'
@@ -143,22 +143,46 @@ export function createSaveTransferLoaders({
     return await workspace?.detachSession?.(sessionId)
   }
 
-  async function removePersistedSession(sessionId, cwd) {
+  // Older backends have no deletion reservation. Capture the identity of
+  // the directory only if it was absent before the successful create.
+  async function legacyCreationProof(sessionId, cwd) {
+    const persistence = ctx.get('sessionPersistence')
+    if (!persistence?.locate || typeof persistence.reserveDeletion === 'function') return
+    let dir
+    try {
+      dir = path.dirname(persistence.locate({ id: sessionId, cwd }).path)
+      if (!path.isAbsolute(dir) || path.basename(dir) !== sessionId) return
+      await lstat(dir)
+    } catch (error) {
+      if (!dir || error.code !== 'ENOENT') return
+      return async () => {
+        const stat = await lstat(dir, { bigint: true }).catch(() => null)
+        if (stat?.isDirectory() && stat.ino) return { dir, dev: stat.dev, ino: stat.ino }
+      }
+    }
+  }
+
+  async function removePersistedSession(sessionId, cwd, ownership) {
     const persistence = ctx.get('sessionPersistence')
     if (!persistence) return
     if (typeof persistence.reserveDeletion === 'function') {
-      let reservation
-      try {
-        reservation = await persistence.reserveDeletion(sessionId)
-        await reservation.delete()
-        return
-      } catch {
-        await reservation?.release?.().catch(() => {})
+      // A busy writer or a refused reservation is authoritative, including on JSONL.
+      const reservation = await persistence.reserveDeletion(sessionId)
+      try { await reservation.delete() }
+      catch (error) {
+        try { await reservation.release?.() } catch {}
+        throw error
       }
+      return
     }
-    let located
-    try { located = persistence.locate?.({ id: sessionId, cwd }) } catch {}
-    if (located?.path) await rm(path.dirname(located.path), { recursive: true, force: true })
+    if (!ownership) return
+    const located = persistence.locate?.({ id: sessionId, cwd })
+    if (!located?.path) return
+    const dir = path.dirname(located.path)
+    if (dir !== ownership.dir) return
+    const stat = await lstat(dir, { bigint: true })
+    if (!stat.isDirectory() || stat.dev !== ownership.dev || stat.ino !== ownership.ino) return
+    await rm(dir, { recursive: true, force: true })
   }
 
   let importGameSavePromise = null
@@ -202,30 +226,44 @@ export function createSaveTransferLoaders({
       },
       pluginApi: { importGame: input => getPluginApi().importGame(input) },
       sessions: {
-        create: async ({ sessionId, events, cwd, preset }) => {
+        create: async ({ sessionId, events, cwd, preset, onCreated }) => {
           const selection = agentDefaultModel?.currentSelection?.() || {}
           const agents = ctx.get('agents')
           const sessionData = ctx.get('sessionData')
+          const proof = await legacyCreationProof(sessionId, cwd)
           if (typeof sessionData?.create === 'function' && typeof agents?.createFromData === 'function') {
             const data = await sessionData.create(
               sessionId,
               { cwd, isSeeded: true, agentPreset: preset },
               { seed: events, inheritedEventCount: events.length }
             )
+            // 0.3 requires explicit create mode to append the inherited session/end-seed marker.
             let options
             try {
               options = {
+                mode: 'create',
                 agentOptions: { provider: selection.provider, model: selection.model },
                 setup: tavernPresetSetup(preset),
               }
             } catch (error) {
-              await data?.close?.().catch(() => {})
+              try {
+                await data.close()
+                onCreated(await proof?.())
+              } catch { /* an unclosed writer must not be removed */ }
               throw error
             }
             // Host takes ownership of `data` on entry to `createFromData` and closes it on failure.
-            return await agents.createFromData(data, options)
+            try {
+              const handle = await agents.createFromData(data, options)
+              onCreated(await proof?.())
+              return handle
+            } catch (error) {
+              // On startup failure only a host reservation can prove the writer was released.
+              if (typeof ctx.get('sessionPersistence')?.reserveDeletion === 'function') onCreated()
+              throw error
+            }
           }
-          return await agents.create({
+          const handle = await agents.create({
             sessionId,
             seed: events,
             inheritedEventCount: events.length,
@@ -233,6 +271,8 @@ export function createSaveTransferLoaders({
             agentOptions: { provider: selection.provider, model: selection.model },
             setup: tavernPresetSetup(preset),
           })
+          onCreated(await proof?.())
+          return handle
         },
         flush: session => sessionStore.flush(session),
         attach: async (sessionId, cwd) => (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.attachSession(sessionId),

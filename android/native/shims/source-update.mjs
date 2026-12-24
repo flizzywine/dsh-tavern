@@ -12,6 +12,7 @@
 //   rollback --root <t>                       更新失败：换回 *.prev 与备份的 profile
 //   runtime-list           --root <t>                          列出本地已安装的 DSH 运行时槽位与兼容性
 //   runtime-check-compat   --root <t> --version <ver>          检查指定 DSH 版本是否与当前源码和 Node 兼容
+//   runtime-guard          --root <t> [--prepared]            启动前检查实际链接，冷启动先回退未完成的切换
 //   runtime-switch-prepare --root <t> --id <id>                （服务已停）备份并切换软链接与 profile-slot
 //   runtime-commit         --root <t>                          运行时切换成功：清理备份并刷新槽位状态
 //   runtime-rollback       --root <t>                          运行时切换失败：原样恢复上一运行时与 profile
@@ -70,8 +71,8 @@ const readJson = async file => JSON.parse(await readFile(file, 'utf8'))
 
 async function loadStorageCompatibility(root) {
   const candidates = [
-    ...(root ? [path.join(root, 'src', 'bin', 'storage-compatibility.mjs')] : []),
     path.join(HERE, 'storage-compatibility.mjs'),
+    ...(root ? [path.join(root, 'src', 'bin', 'storage-compatibility.mjs')] : []),
     path.resolve(HERE, '../../../bin/storage-compatibility.mjs'),
   ]
   for (const candidate of candidates) {
@@ -1362,7 +1363,62 @@ async function runtimeCheckCompat(root, opts = {}) {
   result({ kind: 'runtime-compat', ...compat })
 }
 
+function switchPaths(previous, target) {
+  return [...new Set([...CONFIG_BACKUPS, PROFILE + '/node_modules', STORAGES_REL,
+    STORAGES_BACKUP_REL + '/active-migration.json',
+    'src/tavern-plugin/node_modules/@deepseek-ai',
+    'src/tavern-plugin/node_modules/.dsh-host-deps.json',
+    RUNTIMES_DIR + '/' + previous + '/profile-slot',
+    RUNTIMES_DIR + '/' + target + '/profile-slot',
+  ])]
+}
+
+async function saveSwitchJournal(root, prevId, targetId, bundled) {
+  const backupDir = path.join(root, RUNTIME_SWITCH_BACKUP)
+  await rm(backupDir, { recursive: true, force: true })
+  await mkdir(backupDir, { recursive: true })
+
+  // Publish the journal only after every original is safe. Missing paths
+  // also matter: an unsuccessful install may create them for the first time.
+  const saved = []
+  for (const rel of switchPaths(validateRuntimeId(prevId), targetId)) {
+    const source = path.join(root, rel)
+    try { await lstat(source) } catch (error) {
+      if (error.code === 'ENOENT') continue
+      throw error
+    }
+    await copyTree(source, path.join(backupDir, rel))
+    saved.push(rel)
+  }
+  const tmp = path.join(backupDir, 'meta.json.tmp')
+  await writeFile(tmp, JSON.stringify({
+    schema: 2, previous: prevId, target: targetId, bundled, saved,
+    createdAt: new Date().toISOString(),
+  }), { flush: true })
+  await rename(tmp, path.join(backupDir, 'meta.json'))
+}
+
+async function recoverRuntimeSwitch(root) {
+  try { await lstat(path.join(root, RUNTIME_SWITCH_BACKUP, 'meta.json')) }
+  catch (error) {
+    if (error.code === 'ENOENT') return
+    throw error
+  }
+  await runtimeRollback(root, { silent: true })
+}
+
 async function runtimeSwitchPrepare(root, opts = {}) {
+  await recoverRuntimeSwitch(root)
+  await recoverHostStorage(root)
+  try {
+    await prepareRuntime(root, opts)
+  } catch (error) {
+    await recoverRuntimeSwitch(root)
+    throw error
+  }
+}
+
+async function prepareRuntime(root, opts) {
   const targetId = validateRuntimeId(opts.id)
   const { active: prevId, bundled } = await ensureRuntimeSlots(root)
   if (!prevId) throw new Error('当前没有可切换的基准 DSH 运行时')
@@ -1375,12 +1431,12 @@ async function runtimeSwitchPrepare(root, opts = {}) {
   const compat = await evaluateRuntimeCompatibility(root, targetVer, { nodeVersion })
   if (!compat.compatible) throw new Error(compat.reason)
 
-  const prevVer = await readRuntimeVersionFromDir(path.join(root, RUNTIMES_DIR, prevId, 'runtime')) || prevId
   const storageCompat = await loadStorageCompatibility(root)
   const storagesRoot = path.join(root, STORAGES_REL)
   const storagesBackupRoot = path.join(root, STORAGES_BACKUP_REL)
   const restorePre04Storage = Boolean(opts['restore-pre-04-storage'])
   const storageInspection = storageCompat.inspectStorageDomains(storagesRoot)
+  if (storageInspection.corruptDomains.length) throw new Error('无法确认当前存储版本，已停止切换')
 
   // 降级阻断检查放在最前：未通过时不改动任何活动运行时状态、软链接或备份目录。
   if (storageCompat.isDshBelow04(targetVer) && storageInspection.hasV3Domains) {
@@ -1411,99 +1467,24 @@ async function runtimeSwitchPrepare(root, opts = {}) {
     }
   }
 
-  if (prevId === targetId) {
-    let storageRestore = null
-    if (storageCompat.isDshBelow04(targetVer) && storageInspection.hasV3Domains && restorePre04Storage) {
-      try {
-        storageRestore = storageCompat.assertStorageCompatibleWithRuntime({
-          storagesRoot,
-          backupRoot: storagesBackupRoot,
-          targetVersion: targetVer,
-          restorePre04Backup: true,
-        })
-      } catch (error) {
-        throw withStorageResultDetails(error, 'storage-pre-04-backup-unavailable')
-      }
-    }
+  if (prevId === targetId && !(storageCompat.isDshBelow04(targetVer) && storageInspection.hasV3Domains)) {
     result({
-      kind: 'runtime-switch-prepared',
-      noop: true,
-      previous: prevId,
-      target: targetId,
-      targetVersion: targetVer,
-      reusedProfileSlot: true,
+      kind: 'runtime-switch-prepared', noop: true, previous: prevId, target: targetId,
+      targetVersion: targetVer, reusedProfileSlot: true,
       hasOfflineStore: await exists(path.join(targetSlot, 'offline-store')),
-      ...(storageRestore?.restored ? {
-        restoredPre04Storage: true,
-        archivedV3Dir: storageRestore.archivedV3Dir,
-        restoredFromBackupDir: storageRestore.restoredFromBackupDir,
-      } : {}),
     })
     return
   }
 
-  const backupDir = path.join(root, RUNTIME_SWITCH_BACKUP)
-  await rm(backupDir, { recursive: true, force: true })
-  await mkdir(backupDir, { recursive: true })
-
-  // 备份当前完整 profile、settings、storages 与 tavern-plugin 的宿主链接，确保任何失败都能原子回退。
-  const saved = []
-  for (const rel of [...CONFIG_BACKUPS, `${PROFILE}/node_modules`]) {
-    const source = path.join(root, rel)
-    if (!await lexists(source)) continue
-    const dest = path.join(backupDir, rel)
-    await mkdir(path.dirname(dest), { recursive: true })
-    if (rel.endsWith('node_modules')) await copyTree(source, dest)
-    else await cp(source, dest, { recursive: true, verbatimSymlinks: true })
-    saved.push(rel)
-  }
-  const storagesExisted = await lexists(storagesRoot)
-  if (storagesExisted) {
-    const dest = path.join(backupDir, STORAGES_REL)
-    await mkdir(path.dirname(dest), { recursive: true })
-    await copyTree(storagesRoot, dest)
-    saved.push(STORAGES_REL)
-  }
-  const hostDepsDir = path.join(root, 'src', 'tavern-plugin', 'node_modules', '@deepseek-ai')
-  const hostStamp = path.join(root, 'src', 'tavern-plugin', 'node_modules', '.dsh-host-deps.json')
-  if (await exists(hostDepsDir)) {
-    const dest = path.join(backupDir, 'src/tavern-plugin/node_modules/@deepseek-ai')
-    await mkdir(path.dirname(dest), { recursive: true })
-    await cp(hostDepsDir, dest, { recursive: true, verbatimSymlinks: true })
-    saved.push('src/tavern-plugin/node_modules/@deepseek-ai')
-  }
-  if (await exists(hostStamp)) {
-    const dest = path.join(backupDir, 'src/tavern-plugin/node_modules/.dsh-host-deps.json')
-    await mkdir(path.dirname(dest), { recursive: true })
-    await cp(hostStamp, dest)
-    saved.push('src/tavern-plugin/node_modules/.dsh-host-deps.json')
-  }
-  // 同时备份目标槽位原本的 profile-slot（若存在），避免切换失败时丢失。
-  const targetProfileSlot = path.join(targetSlot, 'profile-slot')
-  const targetHadProfileSlot = await exists(targetProfileSlot)
-  if (targetHadProfileSlot) {
-    await copyTree(targetProfileSlot, path.join(backupDir, 'target-profile-slot'))
-  }
-  await writeFile(path.join(backupDir, 'meta.json'), `${JSON.stringify({
-    previous: prevId,
-    previousVersion: prevVer,
-    target: targetId,
-    targetVersion: targetVer,
-    bundled,
-    saved,
-    storagesExisted,
-    targetHadProfileSlot,
-    createdAt: new Date().toISOString(),
-  }, null, 2)}\n`)
+  await saveSwitchJournal(root, prevId, targetId, bundled)
 
   // 从 <0.4.0-0 跨入 >=0.4.0-0 时，留存持久化的 pre-dsh-0.4 存储备份（不随 runtimeCommit 删除）。
   let pre04Backup = null
-  if (storageCompat.isDshBelow04(prevVer) && storageCompat.isDsh04OrLater(targetVer)) {
+  if (storageCompat.isDsh04OrLater(targetVer) && !storageInspection.hasV3Domains) {
     status('正在持久化备份 DSH 0.4 升级前的工作区存储')
     pre04Backup = storageCompat.backupPre04Storages({
       storagesRoot,
       backupRoot: storagesBackupRoot,
-      fromVersion: prevVer,
       toVersion: targetVer,
     })
   }
@@ -1523,21 +1504,24 @@ async function runtimeSwitchPrepare(root, opts = {}) {
     }
   }
 
-  const srcFp = await currentSourceFingerprintSafe(root)
-  // 把当前旧运行时的 profile 依赖树归档到旧槽位，供之后离线秒切回来。
-  status(`正在保存当前运行环境（${prevId}）的离线快照`)
-  await saveProfileSlot(root, prevId, srcFp, { copy: false })
+  let restored = { reused: true }
+  if (prevId !== targetId) {
+    const srcFp = await currentSourceFingerprintSafe(root)
+    // 把当前旧运行时的 profile 依赖树归档到旧槽位，供之后离线秒切回来。
+    status(`正在保存当前运行环境（${prevId}）的离线快照`)
+    await saveProfileSlot(root, prevId, srcFp, { copy: false })
 
-  // 若目标槽位已有匹配的 profile-slot，直接原子换入；否则拷贝回旧 node_modules 供 pnpm 增量复用。
-  const restored = await restoreProfileSlot(root, targetId, srcFp)
-  if (!restored.reused) {
-    const prevNodeModules = path.join(root, RUNTIMES_DIR, prevId, 'profile-slot', 'node_modules')
-    if (await exists(prevNodeModules)) {
-      await copyTree(prevNodeModules, path.join(root, PROFILE, 'node_modules'))
-    }
-    const prevPkg = path.join(root, RUNTIMES_DIR, prevId, 'profile-slot', 'package.json')
-    if (await exists(prevPkg)) {
-      await cp(prevPkg, path.join(root, PROFILE, 'package.json'))
+    // 若目标槽位已有匹配的 profile-slot，直接原子换入；否则拷贝回旧 node_modules 供 pnpm 增量复用。
+    restored = await restoreProfileSlot(root, targetId, srcFp)
+    if (!restored.reused) {
+      const prevNodeModules = path.join(root, RUNTIMES_DIR, prevId, 'profile-slot', 'node_modules')
+      if (await exists(prevNodeModules)) {
+        await copyTree(prevNodeModules, path.join(root, PROFILE, 'node_modules'))
+      }
+      const prevPkg = path.join(root, RUNTIMES_DIR, prevId, 'profile-slot', 'package.json')
+      if (await exists(prevPkg)) {
+        await cp(prevPkg, path.join(root, PROFILE, 'package.json'))
+      }
     }
   }
 
@@ -1565,63 +1549,81 @@ async function runtimeSwitchPrepare(root, opts = {}) {
   })
 }
 
+async function finishRuntimeSwitch(root) {
+  const backup = path.join(root, RUNTIME_SWITCH_BACKUP)
+  const done = backup + '.finished-' + process.pid + '-' + Date.now()
+  await rename(backup, done)
+  await rm(done, { recursive: true, force: true }).catch(() => {})
+  await rm(path.join(root, 'pnpm-store'), { recursive: true, force: true }).catch(() => {})
+}
+
 async function runtimeCommit(root) {
-  await rm(path.join(root, RUNTIME_SWITCH_BACKUP), { recursive: true, force: true })
-  await rm(path.join(root, 'pnpm-store'), { recursive: true, force: true })
   const state = await ensureRuntimeSlots(root)
+  await finishRuntimeSwitch(root)
   result({ kind: 'runtime-committed', active: state.active, bundled: state.bundled })
 }
 
-async function runtimeRollback(root) {
+async function recoverHostStorage(root) {
+  const storage = await loadStorageCompatibility(root)
+  storage.recoverStorageActivation({
+    storagesRoot: path.join(root, STORAGES_REL),
+    backupRoot: path.join(root, STORAGES_BACKUP_REL),
+  })
+}
+
+async function runtimeRollback(root, { silent = false } = {}) {
   const backupDir = path.join(root, RUNTIME_SWITCH_BACKUP)
-  const metaFile = path.join(backupDir, 'meta.json')
-  if (!await exists(metaFile)) throw new Error('没有可回退的运行时切换备份')
-  const meta = await readJson(metaFile)
-  const prevId = meta.previous
-  const targetId = meta.target
-
-  // 恢复原运行时软链接与激活记录
-  await setRuntimeSymlink(root, prevId)
-  await writeFile(path.join(root, ACTIVE_RUNTIME_FILE), `${JSON.stringify({
-    active: prevId, bundled: meta.bundled || prevId,
-  }, null, 2)}\n`)
-
-  // 恢复目标槽位原本的 profile-slot（如果有）
-  const targetSlotProfile = path.join(root, RUNTIMES_DIR, targetId, 'profile-slot')
-  const savedTargetSlot = path.join(backupDir, 'target-profile-slot')
-  if (meta.targetHadProfileSlot && await exists(savedTargetSlot)) {
-    await rm(targetSlotProfile, { recursive: true, force: true })
-    await rename(savedTargetSlot, targetSlotProfile)
+  const meta = await readJson(path.join(backupDir, 'meta.json'))
+  const prevId = validateRuntimeId(meta.previous)
+  const targetId = validateRuntimeId(meta.target)
+  const paths = switchPaths(prevId, targetId)
+  if (!Array.isArray(meta.saved) || meta.saved.some(rel => !paths.includes(rel))) {
+    throw new Error('运行时切换备份清单损坏')
   }
-
-  // 恢复切换前的 profile、settings、storages、node_modules 与宿主依赖软链接
+  await recoverHostStorage(root)
+  // Never consume a journal entry. A second interruption (even during a
+  // directory replacement) can replay the same originals on the next start.
   const restored = []
-  for (const rel of meta.saved || []) {
-    const from = path.join(backupDir, rel)
-    if (!await lexists(from)) continue
+  for (const rel of paths) {
     const target = path.join(root, rel)
-    if (rel === STORAGES_REL) {
-      await restorePathAtomically(from, target)
-    } else {
-      await rm(target, { recursive: true, force: true })
-      await mkdir(path.dirname(target), { recursive: true })
-      await rename(from, target)
+    let from = path.join(backupDir, rel)
+    let saved = meta.saved.includes(rel)
+    if (meta.schema !== 2) {
+      // Old APKs used a separate name for the target slot.
+      if (rel === RUNTIMES_DIR + '/' + targetId + '/profile-slot' && meta.targetHadProfileSlot) {
+        from = path.join(backupDir, 'target-profile-slot')
+        saved = true
+      } else if (!saved && !(rel === STORAGES_REL && meta.storagesExisted === false)) continue
     }
+    if (!saved) {
+      await rm(target, { recursive: true, force: true })
+      continue
+    }
+    const stage = path.join(backupDir, 'restore.tmp')
+    await copyTree(from, stage)
+    await restorePathAtomically(stage, target)
     restored.push(rel)
   }
-  // 若切换前不存在 storages/，则清理切换失败中途可能生成的 v3 storages/，避免旧运行时启动崩溃。
-  if (meta.storagesExisted === false) {
-    const storagesRoot = path.join(root, STORAGES_REL)
-    if (await lexists(storagesRoot)) {
-      await rm(storagesRoot, { recursive: true, force: true })
-    }
-  }
-  // 旧槽位的 profile-slot 刚在 prepare 时移走，现已通过备份还原到 profiles/tavern，清掉重复副本
-  await rm(path.join(root, RUNTIMES_DIR, prevId, 'profile-slot'), { recursive: true, force: true })
-  await rm(backupDir, { recursive: true, force: true })
-  await rm(path.join(root, 'pnpm-store'), { recursive: true, force: true })
+  await setRuntimeSymlink(root, prevId)
+  await writeFile(path.join(root, ACTIVE_RUNTIME_FILE), JSON.stringify({
+    active: prevId, bundled: meta.bundled || prevId,
+  }), { flush: true })
+  await finishRuntimeSwitch(root)
+  if (!silent) result({ kind: 'runtime-rolled-back', active: prevId, target: targetId, restored })
+}
 
-  result({ kind: 'runtime-rolled-back', active: prevId, target: targetId, restored })
+async function runtimeGuard(root, opts) {
+  if (!opts.prepared) await recoverRuntimeSwitch(root)
+  await recoverHostStorage(root)
+  const storage = await loadStorageCompatibility(root)
+  const targetVersion = await readRuntimeVersionFromDir(path.join(root, RUNTIME_LINK_REL))
+  if (!storage.parseDshSemver(targetVersion)) throw new Error('无法识别当前运行时版本，已停止启动')
+  const storagesRoot = path.join(root, STORAGES_REL)
+  const backupRoot = path.join(root, STORAGES_BACKUP_REL)
+  const { inspection } = storage.assertStorageCompatibleWithRuntime({ storagesRoot, backupRoot, targetVersion })
+  if (inspection.corruptDomains.length) throw new Error('无法确认当前存储版本，已停止启动')
+  storage.backupPre04Storages({ storagesRoot, backupRoot, toVersion: targetVersion })
+  result({ kind: 'runtime-guarded', targetVersion })
 }
 
 async function runtimeRemove(root, opts = {}) {
@@ -1641,6 +1643,19 @@ async function runtimeRemove(root, opts = {}) {
  *   禁止静默切入 version-mismatch 崩溃，改为返回 storageVersionMismatch 与备份可用状态（仅显式要求时恢复）。
  */
 async function runtimeReconcile(root, opts = {}) {
+  await recoverRuntimeSwitch(root)
+  await recoverHostStorage(root)
+  try {
+    const outcome = await reconcileTarget(root, opts)
+    if (outcome.restoredPre04Storage) await finishRuntimeSwitch(root)
+    result(outcome)
+  } catch (error) {
+    await recoverRuntimeSwitch(root)
+    throw error
+  }
+}
+
+async function reconcileTarget(root, opts) {
   const bundledId = validateRuntimeId(opts.bundled)
   const nodeVersion = String(opts['node-version'] || process.versions.node).replace(/^v/, '')
   const restorePre04Storage = Boolean(opts['restore-pre-04-storage'])
@@ -1653,14 +1668,17 @@ async function runtimeReconcile(root, opts = {}) {
   const storageCompat = await loadStorageCompatibility(root)
   const storagesRoot = path.join(root, STORAGES_REL)
   const storagesBackupRoot = path.join(root, STORAGES_BACKUP_REL)
-  const bundledVer = await readRuntimeVersionFromDir(path.join(root, RUNTIMES_DIR, bundledId, 'runtime')) || bundledId
+  const bundledVer = await readRuntimeVersionFromDir(path.join(root, RUNTIMES_DIR, bundledId, 'runtime'))
 
-  const guardTargetActivation = (targetVer, targetId, { previous = null, fallbackReason = '' } = {}) => {
+  const guardTargetActivation = async (targetVer, targetId, { previous = null, fallbackReason = '' } = {}) => {
+    if (!storageCompat.parseDshSemver(targetVer)) throw new Error('无法识别目标 DSH 版本')
     const inspection = storageCompat.inspectStorageDomains(storagesRoot)
+    if (inspection.corruptDomains.length) throw new Error('无法确认当前存储版本，已停止切换')
     if (storageCompat.isDshBelow04(targetVer) && inspection.hasV3Domains) {
       const backupInfo = storageCompat.findLatestVerifiedPre04Backup(storagesBackupRoot)
       const v3Domains = inspection.v3Domains.map(d => ({ domain: d.domain, file: d.file, version: d.version }))
       if (restorePre04Storage && backupInfo.hasVerifiedBackup) {
+        await saveSwitchJournal(root, prevState?.active || bundledId, validateRuntimeId(targetId), prevState?.bundled || bundledId)
         const restoreRes = storageCompat.assertStorageCompatibleWithRuntime({
           storagesRoot,
           backupRoot: storagesBackupRoot,
@@ -1724,39 +1742,32 @@ async function runtimeReconcile(root, opts = {}) {
   }
 
   if (preferred === bundledId) {
-    const guard = guardTargetActivation(bundledVer, bundledId)
-    if (guard.blocked) {
-      result(guard.payload)
-      return
-    }
+    const guard = await guardTargetActivation(bundledVer, bundledId)
+    if (guard.blocked) return guard.payload
     await setRuntimeSymlink(root, bundledId)
     await writeFile(activeFile, `${JSON.stringify({ active: bundledId, bundled: bundledId }, null, 2)}\n`)
-    result({
+    return {
       kind: 'runtime-reconciled',
       action: 'bundled',
       active: bundledId,
       bundled: bundledId,
       needsAlign: false,
       ...guard.storageFields,
-    })
-    return
+    }
   }
 
   const preferredRt = path.join(root, RUNTIMES_DIR, preferred, 'runtime')
   const preferredVer = await readRuntimeVersionFromDir(preferredRt)
   if (!preferredVer) {
     const reason = `此前选择的运行时 ${preferred} 已不存在，已自动切回内置版本 ${bundledId}`
-    const guard = guardTargetActivation(bundledVer, bundledId, {
+    const guard = await guardTargetActivation(bundledVer, bundledId, {
       previous: preferred,
       fallbackReason: `此前选择的运行时 ${preferred} 已不存在，拟切回内置版本 ${bundledId}`,
     })
-    if (guard.blocked) {
-      result(guard.payload)
-      return
-    }
+    if (guard.blocked) return guard.payload
     await setRuntimeSymlink(root, bundledId)
     await writeFile(activeFile, `${JSON.stringify({ active: bundledId, bundled: bundledId }, null, 2)}\n`)
-    result({
+    return {
       kind: 'runtime-reconciled',
       action: 'fallback',
       previous: preferred,
@@ -1765,24 +1776,20 @@ async function runtimeReconcile(root, opts = {}) {
       needsAlign: false,
       reason,
       ...guard.storageFields,
-    })
-    return
+    }
   }
 
   const compat = await evaluateRuntimeCompatibility(root, preferredVer, { nodeVersion })
   if (!compat.compatible) {
     const reason = `此前选择的 DSH ${preferredVer} 与新版不兼容（${compat.reason}），已自动切回内置版本 ${bundledId}`
-    const guard = guardTargetActivation(bundledVer, bundledId, {
+    const guard = await guardTargetActivation(bundledVer, bundledId, {
       previous: preferred,
       fallbackReason: `此前选择的 DSH ${preferredVer} 与新版不兼容（${compat.reason}），拟切回内置版本 ${bundledId}`,
     })
-    if (guard.blocked) {
-      result(guard.payload)
-      return
-    }
+    if (guard.blocked) return guard.payload
     await setRuntimeSymlink(root, bundledId)
     await writeFile(activeFile, `${JSON.stringify({ active: bundledId, bundled: bundledId }, null, 2)}\n`)
-    result({
+    return {
       kind: 'runtime-reconciled',
       action: 'fallback',
       previous: preferred,
@@ -1791,15 +1798,11 @@ async function runtimeReconcile(root, opts = {}) {
       needsAlign: false,
       reason,
       ...guard.storageFields,
-    })
-    return
+    }
   }
 
-  const keepGuard = guardTargetActivation(preferredVer, preferred, { previous: preferred })
-  if (keepGuard.blocked) {
-    result(keepGuard.payload)
-    return
-  }
+  const keepGuard = await guardTargetActivation(preferredVer, preferred, { previous: preferred })
+  if (keepGuard.blocked) return keepGuard.payload
 
   // 用户选的运行时仍然兼容：先将新版 APK 解出的 bundled profile 归档到 bundled 槽位（供后续离线切回），
   // 再把软链接指回用户选择的运行时，并交由安装器对齐 profile 与宿主链接。
@@ -1808,7 +1811,7 @@ async function runtimeReconcile(root, opts = {}) {
   const restored = await restoreProfileSlot(root, preferred, srcFp)
   await setRuntimeSymlink(root, preferred)
   await writeFile(activeFile, `${JSON.stringify({ active: preferred, bundled: bundledId }, null, 2)}\n`)
-  result({
+  return {
     kind: 'runtime-reconciled',
     action: 'kept',
     active: preferred,
@@ -1818,7 +1821,7 @@ async function runtimeReconcile(root, opts = {}) {
     hasOfflineStore: await exists(path.join(root, RUNTIMES_DIR, preferred, 'offline-store')),
     needsAlign: true,
     ...keepGuard.storageFields,
-  })
+  }
 }
 
 async function main() {
@@ -1838,6 +1841,7 @@ async function main() {
   if (command === 'rollback') return rollback(root)
   if (command === 'runtime-list') return runtimeList(root, opts)
   if (command === 'runtime-check-compat') return runtimeCheckCompat(root, opts)
+  if (command === 'runtime-guard') return runtimeGuard(root, opts)
   if (command === 'runtime-switch-prepare') return runtimeSwitchPrepare(root, opts)
   if (command === 'runtime-commit') return runtimeCommit(root)
   if (command === 'runtime-rollback') return runtimeRollback(root)

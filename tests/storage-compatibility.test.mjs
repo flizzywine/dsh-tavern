@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { EventEmitter, once } from 'node:events'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import YAML from 'yaml'
 import {
   PRE_04_BACKUP_PREFIX,
   V3_ARCHIVE_PREFIX,
   assertStorageCompatibleWithRuntime,
   backupPre04Storages,
+  beginStorageActivation,
   defaultStoragePaths,
   findLatestVerifiedPre04Backup,
   inspectStorageDomains,
@@ -248,7 +250,7 @@ test('backupPre04Storages 在跨入 0.4.0-alpha.1 时持久化备份含 SHA-256�
   assert.equal(second.backedUp, false)
   assert.equal(second.reused, true)
   assert.equal(second.backupDir, first.backupDir)
-  assert.equal(readdirSync(backupRoot).length, 1)
+  assert.equal(readdirSync(backupRoot).filter(n => n.startsWith(PRE_04_BACKUP_PREFIX)).length, 1)
 
   // 篡改旧备份文件后 SHA-256 校验失败，再次调用会新建完整备份
   await writeFile(path.join(first.backupDir, 'storages', 'workspace.json'), '{"tampered":true}\n')
@@ -581,25 +583,15 @@ test('CLI / Desktop 安装与启动守卫（profile-installation.mjs & service-l
   await put(path.join(storagesRoot, 'workspace.json'), unitJson('workspace', 2))
   await put(path.join(storagesRoot, 'schedule.json'), unitJson('schedule', 2))
 
-  // 1) 安装 >=0.4.0-0 自动调用 backupPre04Storages
-  const logs = []
-  const installRes = guardProfileStorageForDshVersion({
-    dshHome: home,
-    dshVersion: '0.4.0-alpha.1',
-    fromVersion: '0.3.0-rc.4',
-    logger: { log: msg => logs.push(msg) },
-  })
-  assert.equal(installRes.action, 'backed-up')
-  assert.ok(installRes.backup.backupDir)
+  const upgrade = { dshHome: home, dshVersion: '0.4.0-alpha.1' }
+  guardProfileStorageForDshVersion(upgrade)
+  assert.equal(existsSync(backupRoot), false)
+  const start = guardServiceStorageForDshVersion(upgrade)
   assert.equal(findLatestVerifiedPre04Backup(backupRoot).hasVerifiedBackup, true)
-
-  // 再次启动 0.4.0-alpha.1（仍是 v2 时）：幂等复用已有备份
-  const startReuse = guardServiceStorageForDshVersion({
-    dshHome: home,
-    dshVersion: '0.4.0-alpha.1',
-    logger: { log: () => {} },
-  })
-  assert.equal(startReuse.action, 'backup-reused')
+  assert.throws(() => guardServiceStorageForDshVersion(upgrade), /仍由其他进程使用/)
+  await put(path.join(storagesRoot, 'workspace.json'), unitJson('workspace', 3))
+  start.commit()
+  start.release()
 
   // 2) 升级为 v3 后，CLI/Desktop 安装或启动 <0.4.0-0 默认被阻断
   await put(path.join(storagesRoot, 'workspace.json'), unitJson('workspace', 3))
@@ -612,16 +604,23 @@ test('CLI / Desktop 安装与启动守卫（profile-installation.mjs & service-l
     error => error.code === 'STORAGE_V3_DOWNGRADE_BLOCKED',
   )
 
-  // 3) 显式允许恢复时：归档 v3 并恢复 v2
-  const startRestored = guardServiceStorageForDshVersion({
-    dshHome: home,
-    dshVersion: '0.2.2-rc.5',
-    restorePre04Backup: true,
-    logger: { log: () => {} },
-  })
-  assert.equal(startRestored.action, 'restored')
+  const downgrade = { dshHome: home, dshVersion: '0.2.2-rc.5', restorePre04Backup: true }
+  guardProfileStorageForDshVersion(downgrade)
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
+  const failed = guardServiceStorageForDshVersion(downgrade)
   assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 2)
-  assert.equal(inspectStorageDomains(path.join(startRestored.check.archivedV3Dir, 'storages')).domains.workspace.version, 3)
+  await put(path.join(storagesRoot, 'failed.json'), '{}')
+  failed.rollback()
+  failed.release()
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
+  assert.equal(existsSync(path.join(storagesRoot, 'failed.json')), false)
+
+  const restored = guardServiceStorageForDshVersion(downgrade)
+  restored.commit()
+  restored.release()
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 2)
+  const archive = readdirSync(backupRoot).find(name => name.startsWith(V3_ARCHIVE_PREFIX))
+  assert.equal(inspectStorageDomains(path.join(backupRoot, archive, 'storages')).domains.workspace.version, 3)
 
   // 4) detectRuntimeDshVersion 可从 CLI 运行时与 --version 回退路径准确识别 0.4.0-alpha.1 版本
   const fakeRuntime = path.join(home, 'fake-runtime')
@@ -662,5 +661,248 @@ test('apk-upgrade-smoke.mjs ensureCredentialsYamlWithMarker 始终产出非空�
     assert.equal(typeof parsed, 'object', `${item.label} 解析结果应为非空 YAML 映射`)
     assert.notEqual(parsed, null, `${item.label} 解析结果不得为 null（避免 0.4.0 credentials 异常）`)
     assert.equal(Array.isArray(parsed), false, `${item.label} 解析结果不得为数组`)
+  }
+})
+
+test('A → B → A 复用原快照后恢复 A，缺失、额外文件或链接都不能改选 B', async t => {
+  const { profileData } = await makeAndroidRoot(t)
+  const storagesRoot = path.join(profileData, 'storages')
+  const backupRoot = path.join(profileData, 'storages-backups')
+  const workspace = path.join(storagesRoot, 'workspace.json')
+  let index = 0
+  const snapshots = []
+  for (const label of ['A', 'B', 'A']) {
+    await put(workspace, unitJson('workspace', 2, { label }))
+    snapshots.push(backupPre04Storages({
+      storagesRoot, backupRoot, toVersion: '0.4.0-alpha.1', now: new Date(1730000000000 + 1000 * index++),
+    }))
+  }
+  assert.equal(snapshots[2].reused, true)
+  assert.equal(snapshots[2].backupDir, snapshots[0].backupDir)
+  const restore = () => assertStorageCompatibleWithRuntime({
+    storagesRoot, backupRoot, targetVersion: '0.3.0-rc.4', restorePre04Backup: true,
+  })
+  await put(workspace, unitJson('workspace', 3))
+  assert.equal(restore().restoredFromBackupDir, snapshots[0].backupDir)
+  assert.equal(JSON.parse(await readFile(workspace)).tables.label, 'A')
+  await put(workspace, unitJson('workspace', 3))
+  const extra = path.join(snapshots[0].backupDir, 'storages', 'extra')
+  await put(extra, 'unexpected')
+  assert.throws(restore, { code: 'STORAGE_PRE_04_BACKUP_UNAVAILABLE' })
+  await rm(extra)
+  await mkdir(extra)
+  assert.equal(verifyPre04Backup(snapshots[0].backupDir).valid, false)
+  await rm(extra, { recursive: true })
+  await symlink(storagesRoot, extra, 'junction')
+  assert.equal(verifyPre04Backup(snapshots[0].backupDir).valid, false)
+  assert.throws(restore, { code: 'STORAGE_PRE_04_BACKUP_UNAVAILABLE' })
+  await rm(extra)
+  await rm(snapshots[0].backupDir, { recursive: true })
+  assert.throws(restore, { code: 'STORAGE_PRE_04_BACKUP_UNAVAILABLE' })
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
+})
+
+test('Android prepare 目标槽位损坏立即回退，未提交或回退中断后下次启动可以重放', async t => {
+  const activeVersion = '0.4.0-alpha.1'
+  const target = '0.3.0-rc.2'
+  const { root, profileData } = await makeAndroidRoot(t, { activeVersion })
+  const storagesRoot = path.join(profileData, 'storages')
+  const backupRoot = path.join(profileData, 'storages-backups')
+  backupPre04Storages({ storagesRoot, backupRoot, toVersion: activeVersion })
+  const workspace = path.join(storagesRoot, 'workspace.json')
+  const original = unitJson('workspace', 3, { label: 'original' })
+  await put(workspace, original)
+  const pkg = path.join(root, 'home', '.dsh-tavern', 'profiles', 'tavern', 'package.json')
+  const originalPkg = await readFile(pkg, 'utf8')
+  const slot = path.join(root, 'runtimes', target, 'profile-slot', '.slot-meta.json')
+  const journal = path.join(root, 'runtime-switch-backup')
+  const prepare = ['runtime-switch-prepare', '--id', target, '--restore-pre-04-storage', '--node-version', '24.24.0']
+  const verify = async () => {
+    assert.equal(await readFile(workspace, 'utf8'), original)
+    assert.equal(await readFile(pkg, 'utf8'), originalPkg)
+    assert.equal(JSON.parse(await readFile(path.join(root, 'active-runtime.json'))).active, activeVersion)
+    assert.equal(existsSync(journal), false)
+  }
+  await put(slot, '{bad')
+  const failed = runToolRaw(root, ...prepare)
+  assert.notEqual(failed.status, 0)
+  assert.match(failed.out, /JSON/)
+  await verify()
+  assert.equal(await readFile(slot, 'utf8'), '{bad')
+  const reconcile = runToolRaw(root, 'runtime-reconcile', '--preferred', target, '--bundled', activeVersion,
+    '--restore-pre-04-storage', '--node-version', '24.24.0')
+  assert.notEqual(reconcile.status, 0)
+  assert.match(reconcile.out, /JSON/)
+  await verify()
+  await rm(slot)
+  assert.equal(runTool(root, ...prepare).restoredPre04Storage, true)
+  assert.equal(runTool(root, 'runtime-guard', '--prepared').targetVersion, target)
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 2)
+  // Interrupt rollback after earlier entries were restored. Repair the
+  // inaccessible journal entry, then replay on the normal cold-start path.
+  const savedPkg = path.join(journal, path.relative(root, pkg))
+  await rm(savedPkg)
+  assert.notEqual(runToolRaw(root, 'runtime-rollback').status, 0)
+  assert.equal(existsSync(path.join(journal, 'meta.json')), true)
+  await put(savedPkg, originalPkg)
+  assert.equal(runTool(root, 'runtime-guard').targetVersion, activeVersion)
+  await verify()
+  assert.equal(runTool(root, 'runtime-guard').targetVersion, activeVersion)
+})
+
+test('Android 直接启动按实际链接目标阻断内置旧宿主，显式同槽恢复也可回退', async t => {
+  const { root, profileData } = await makeAndroidRoot(t)
+  const storagesRoot = path.join(profileData, 'storages')
+  const backupRoot = path.join(profileData, 'storages-backups')
+  backupPre04Storages({ storagesRoot, backupRoot, toVersion: '0.4.0-alpha.1' })
+  await put(path.join(storagesRoot, 'workspace.json'), unitJson('workspace', 3))
+  const blocked = runToolRaw(root, 'runtime-guard')
+  assert.notEqual(blocked.status, 0)
+  assert.match(blocked.out, /version-mismatch/)
+  const prep = runTool(root, 'runtime-switch-prepare', '--id', '0.2.2-rc.5', '--restore-pre-04-storage', '--node-version', '24.24.0')
+  assert.equal(prep.noop, false)
+  assert.equal(prep.restoredPre04Storage, true)
+  runTool(root, 'runtime-rollback')
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
+})
+
+test('CLI 进程在升级中退出，下一次旧宿主启动先恢复原目录与快照绑定', async t => {
+  const { root, profileData } = await makeAndroidRoot(t)
+  const dshHome = path.join(root, 'home', '.dsh-tavern')
+  const storagesRoot = path.join(profileData, 'storages')
+  const backupRoot = path.join(profileData, 'storages-backups')
+  const workspace = path.join(storagesRoot, 'workspace.json')
+  const bound = backupPre04Storages({ storagesRoot, backupRoot, toVersion: '0.4.0-alpha.1' })
+  await put(workspace, unitJson('workspace', 2, { label: 'next' }))
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', [
+    'import { beginStorageActivation } from ' + JSON.stringify(new URL('../bin/storage-compatibility.mjs', import.meta.url).href),
+    'import { writeFileSync } from "node:fs"',
+    'beginStorageActivation(' + JSON.stringify({ storagesRoot, backupRoot, targetVersion: '0.4.0-alpha.1' }) + ')',
+    'writeFileSync(' + JSON.stringify(workspace) + ', ' + JSON.stringify(unitJson('workspace', 3)) + ')',
+    'process.exit(34)',
+  ].join('\n')], { encoding: 'utf8', windowsHide: true })
+  assert.equal(child.status, 34, child.stderr)
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
+  const start = guardServiceStorageForDshVersion({ dshHome, dshVersion: '0.3.0-rc.4' })
+  try {
+    assert.equal(JSON.parse(await readFile(workspace)).tables.label, 'next')
+    assert.equal(findLatestVerifiedPre04Backup(backupRoot).validBackup.backupDir, bound.backupDir)
+    start.commit()
+  } finally { start.release() }
+})
+
+test('direct desktop boot guards the real JSON backend until Tavern and HTTP are both ready', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
+  const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
+  const { boot, getDshRuntimeVersion } = await import(bootUrl.href)
+  const modern = isDsh04OrLater(getDshRuntimeVersion?.())
+  const root = await mkdtemp(path.join(os.tmpdir(), 'tavern-storage-host-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const storagesRoot = path.join(root, 'storages')
+  const backupRoot = path.join(root, 'storages-backups')
+  const workspace = path.join(storagesRoot, 'workspace.json')
+  const pending = path.join(backupRoot, 'activation', 'pending.json')
+  const config = path.join(root, 'profile.yml')
+  await mkdir(storagesRoot)
+  await writeFile(workspace, '{"unit":{"name":"workspace","version":2}}')
+  if (!modern) {
+    backupPre04Storages({ storagesRoot, backupRoot, toVersion: '0.4.0-alpha.1' })
+    await writeFile(workspace, '{"unit":{"name":"workspace","version":3}}')
+    const old = process.env.DSH_TAVERN_RESTORE_PRE_04_STORAGE
+    process.env.DSH_TAVERN_RESTORE_PRE_04_STORAGE = '1'
+    t.after(() => {
+      if (old === undefined) delete process.env.DSH_TAVERN_RESTORE_PRE_04_STORAGE
+      else process.env.DSH_TAVERN_RESTORE_PRE_04_STORAGE = old
+    })
+  }
+  await writeFile(config, [
+    '- id: storage',
+    '  name: ' + new URL('../../dsh-storage/lib/index.js', bootUrl).href,
+    '- id: tavern-storage-json',
+    '  name: ' + new URL('../tavern-plugin/lib/storage-json.js', import.meta.url).href,
+    '  config:',
+    '    root: ' + JSON.stringify(storagesRoot),
+    '- id: storage-domain',
+    '  name: ' + new URL('../../dsh-storage-domain/lib/index.js', bootUrl).href,
+    '  config:',
+    '    backend: json',
+  ].join('\n'))
+  for (const success of [false, true]) {
+    const ctx = await boot('tavern-storage-test', config)
+    try {
+      assert.ok(ctx.get('storage')?.domain)
+      assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 2)
+      assert.equal(findLatestVerifiedPre04Backup(backupRoot).hasVerifiedBackup, true)
+      if (modern) await writeFile(workspace, '{"unit":{"name":"workspace","version":3}}')
+      const server = new EventEmitter()
+      ctx.emit('tavern/storage-ready', { server })
+      assert.equal(existsSync(pending), true)
+      if (success) server.emit('listening')
+      assert.equal(existsSync(pending), !success)
+    } finally { await ctx.fiber.dispose() }
+    assert.equal(existsSync(pending), false)
+    assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, success === modern ? 3 : 2)
+  }
+})
+
+test('CLI 启动器提前退出后，已就绪宿主保留独占权并提交存储', { timeout: 15000 }, async t => {
+  const { profileData } = await makeAndroidRoot(t)
+  const storagesRoot = path.join(profileData, 'storages')
+  const backupRoot = path.join(profileData, 'storages-backups')
+  const options = { storagesRoot, backupRoot, targetVersion: '0.4.0-alpha.1' }
+  const launcher = spawn(process.execPath, ['--input-type=module', '-e', [
+    'import { beginStorageActivation } from ' + JSON.stringify(new URL('../bin/storage-compatibility.mjs', import.meta.url).href),
+    'const activation = beginStorageActivation(' + JSON.stringify(options) + ')',
+    'process.send(activation.token)',
+    'process.once("message", () => process.exit(0))',
+  ].join('\n')], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true })
+  const exited = once(launcher, 'exit')
+  t.after(() => { if (launcher.exitCode === null) launcher.kill() })
+  const [join] = await Promise.race([once(launcher, 'message'), exited.then(() => { throw Error('启动器未创建存储锁') })])
+  const host = beginStorageActivation({ ...options, join })
+  const pending = path.join(backupRoot, 'activation', 'pending.json')
+  try {
+    await put(path.join(storagesRoot, 'workspace.json'), unitJson('workspace', 3))
+    host.commit()
+    assert.equal(existsSync(pending), true)
+    launcher.send('exit')
+    await exited
+    assert.throws(() => beginStorageActivation(options), /仍由其他进程使用/)
+    for (let i = 0; i < 50 && existsSync(pending); i++) await new Promise(resolve => setTimeout(resolve, 50))
+    assert.equal(existsSync(pending), false)
+  } finally { host.release() }
+  const next = beginStorageActivation(options)
+  try {
+    assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
+    next.commit()
+  } finally { next.release() }
+})
+
+test('CLI 启动失败时必须先停写入进程，才能换回原存储', { timeout: 15000 }, async t => {
+  const { stopStartupChild } = await import('../bin/service-startup.mjs')
+  const { profileData } = await makeAndroidRoot(t)
+  const storagesRoot = path.join(profileData, 'storages')
+  const backupRoot = path.join(profileData, 'storages-backups')
+  const workspace = path.join(storagesRoot, 'workspace.json')
+  const original = await readFile(workspace, 'utf8')
+  const options = { storagesRoot, backupRoot, targetVersion: '0.4.0-alpha.1' }
+  const activation = beginStorageActivation(options)
+  const child = spawn(process.execPath, ['--input-type=module', '-e', [
+    'import { beginStorageActivation } from ' + JSON.stringify(new URL('../bin/storage-compatibility.mjs', import.meta.url).href),
+    'import { writeFileSync } from "node:fs"',
+    'beginStorageActivation(' + JSON.stringify({ ...options, join: activation.token }) + ')',
+    'writeFileSync(' + JSON.stringify(workspace) + ', ' + JSON.stringify(unitJson('workspace', 3)) + ')',
+    'process.send("writing")',
+    'setInterval(() => {}, 1000)',
+  ].join('\n')], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true })
+  try {
+    await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw Error('宿主提早退出') })])
+    assert.throws(() => activation.rollback(), /宿主尚未退出/)
+    assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
+    await stopStartupChild(child)
+    activation.rollback()
+    assert.equal(await readFile(workspace, 'utf8'), original)
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill()
+    activation.release()
   }
 })

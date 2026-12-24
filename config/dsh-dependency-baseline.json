@@ -145,6 +145,10 @@
     "@deepseek-ai/dsh-session",
     "@deepseek-ai/dsh-tools"
   ],
+  "tavern-plugin/lib/storage-json.js": [
+    "@deepseek-ai/dsh-storage",
+    "@deepseek-ai/dsh-storage-json"
+  ],
   "tavern-plugin/lib/domain/host-deepseek-stream-patch.js": [
     "@deepseek-ai/dsh-llm-deepseek"
   ],

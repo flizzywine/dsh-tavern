@@ -16,7 +16,8 @@ import { patchChatTurnUsageTiming } from './chat-turn-usage-timing-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { resolveDesktopAsarCommand, resolveDshCliEntry, resolveHostDependencies } from './plugin-dependencies.mjs'
 import { extractDshVersion } from './dsh-compatibility.mjs'
-import { assertStorageCompatibleWithRuntime, backupPre04Storages, defaultStoragePaths, isDsh04OrLater, isDshBelow04, isRestorePre04StorageEnabled } from './storage-compatibility.mjs'
+import { assertDesktopStopped } from './import-user-home.mjs'
+import { beginStorageActivation, defaultStoragePaths, isRestorePre04StorageEnabled } from './storage-compatibility.mjs'
 import { proxyEnvironment } from './system-proxy.mjs'
 import { buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, lowMemoryNodeArgs, lowMemoryProcessEnv, minifyRuntimePackages, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from './runtime-startup-optimization.mjs'
 import path from 'node:path'
@@ -567,40 +568,9 @@ export function detectRuntimeDshVersion({
 }
 
 export function guardServiceStorageForDshVersion({
-  dshHome = DSH_ROOT,
-  profile = PROFILE,
-  dshVersion,
-  fromVersion = '',
-  restorePre04Backup = isRestorePre04StorageEnabled(),
-  logger = console,
+  dshHome = DSH_ROOT, profile = PROFILE, dshVersion, restorePre04Backup = isRestorePre04StorageEnabled(),
 } = {}) {
-  const { storagesRoot, backupRoot } = defaultStoragePaths(dshHome, profile)
-  if (isDsh04OrLater(dshVersion)) {
-    const normalizedFrom = isDshBelow04(fromVersion) ? String(fromVersion).trim() : ''
-    const backup = backupPre04Storages({
-      storagesRoot,
-      backupRoot,
-      fromVersion: normalizedFrom,
-      toVersion: dshVersion,
-    })
-    if (backup.backedUp) {
-      logger.log?.(`启动前已自动备份升级前的存储域（v2 → DSH ${dshVersion}）：${backup.backupDir}`)
-    }
-    return { action: backup.backedUp ? 'backed-up' : (backup.reused ? 'backup-reused' : 'noop'), backup }
-  }
-  if (isDshBelow04(dshVersion)) {
-    const check = assertStorageCompatibleWithRuntime({
-      storagesRoot,
-      backupRoot,
-      targetVersion: dshVersion,
-      restorePre04Backup: Boolean(restorePre04Backup),
-    })
-    if (check.restored) {
-      logger.log?.(`启动前已归档 v3 存储至 ${check.archivedV3Dir}，并从备份 ${check.restoredFromBackupDir} 恢复 v2 存储以兼容 DSH ${dshVersion}。`)
-    }
-    return { action: check.restored ? 'restored' : 'compatible', check }
-  }
-  return { action: 'skipped' }
+  return beginStorageActivation({ ...defaultStoragePaths(dshHome, profile), targetVersion: dshVersion, restorePre04Backup })
 }
 
 export async function startService({ restorePre04Backup = isRestorePre04StorageEnabled() } = {}) {
@@ -647,14 +617,21 @@ export async function startService({ restorePre04Backup = isRestorePre04StorageE
   const runtimeHost = RUNTIME_HOST
   const dsh = findDshCommand(runtimeHost)
   const detectedDshVersion = detectRuntimeDshVersion({ dsh, host: runtimeHost })
-  if (detectedDshVersion) {
-    guardServiceStorageForDshVersion({
-      dshHome: DSH_ROOT,
-      profile: PROFILE,
-      dshVersion: detectedDshVersion,
-      restorePre04Backup,
-    })
-  }
+  if (runtimeHost === 'desktop' || runtimeHost === 'next') assertDesktopStopped([DSH_ROOT])
+  const activation = guardServiceStorageForDshVersion({ dshVersion: detectedDshVersion, restorePre04Backup })
+  let child
+  try {
+    const result = await launchService({ state, runtimeHost, dsh, timeoutMs, storageToken: activation.token, spawned: proc => { child = proc } })
+    activation.commit()
+    return result
+  } catch (error) {
+    if (child?.pid && child.exitCode === null && child.signalCode === null) await stopStartupChild(child)
+    activation.rollback()
+    throw error
+  } finally { activation.release() }
+}
+
+async function launchService({ state, runtimeHost, dsh, timeoutMs, storageToken, spawned }) {
   const prefixScanStarted = performance.now()
   const [prefixRepairs] = await Promise.all([
     migrateSessionPrefixEvents({
@@ -707,7 +684,6 @@ export async function startService({ restorePre04Backup = isRestorePre04StorageE
   const logOffset = existsSync(LOG_FILE) ? statSync(LOG_FILE).size : 0
   const startupLog = (event, details = {}) => appendFileSync(LOG_FILE, JSON.stringify({ at: new Date().toISOString(), event, ...details }) + '\n')
   startupLog('service.starting', { node: process.version, executable: invocation.command, entry: invocation.args.find(arg => !arg.startsWith('--')) || invocation.args[0], cwd: SOURCE_ROOT, home: DSH_ROOT, bindHost: state.bindHost, port: state.port, timeoutMs, prefixScanMs })
-  const logDescriptor = openSync(LOG_FILE, 'a')
   let child
   const serverBundleEntry = process.env.DSH_TAVERN_SERVER_BUNDLE === '0'
     ? null
@@ -721,6 +697,7 @@ export async function startService({ restorePre04Backup = isRestorePre04StorageE
     ...lowMemoryProcessEnv(),
     ...compileCacheEnv({ dshHome: DSH_ROOT }),
     ...runtimeEnvironment({ installation: false }),
+    DSH_TAVERN_STORAGE_LEASE: storageToken,
     ...(serverBundleEntry ? { DSH_TAVERN_SERVER_BUNDLE: serverBundleEntry } : {}),
     ...(invocation.env ?? {}),
   }
@@ -730,6 +707,7 @@ export async function startService({ restorePre04Backup = isRestorePre04StorageE
       if (spawnEnv[key] === undefined) spawnEnv[key] = value
     }
   } catch {}
+  const logDescriptor = openSync(LOG_FILE, 'a')
   try {
     child = spawn(invocation.command, invocation.args, {
       cwd: SOURCE_ROOT,
@@ -744,6 +722,7 @@ export async function startService({ restorePre04Backup = isRestorePre04StorageE
       child.once('spawn', resolve)
       child.once('error', reject)
     })
+    spawned(child)
     startupLog('service.spawned', { pid: child.pid })
     child.once('exit', (code, signal) => {
       try { startupLog('service.exited', { pid: child.pid, code, signal }) } catch {}

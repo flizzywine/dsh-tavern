@@ -184,7 +184,7 @@ test('旧版单目录布局自动迁移为多槽位软链接，并准确评估�
 
   const linkStat = await lstat(path.join(root, 'home', '.dsh-tavern', 'runtime'))
   assert.equal(linkStat.isSymbolicLink(), true)
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.2.2-rc.5/runtime')
+  assert.equal((await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime'))).replaceAll('\\', '/'), '../../runtimes/0.2.2-rc.5/runtime')
 
   const badNode = await evaluateRuntimeCompatibility(root, '0.3.0-rc.2', { nodeVersion: '24.10.0' })
   assert.equal(badNode.compatible, false)
@@ -208,7 +208,7 @@ test('多槽位切换与离线切回：保留用户 cordis.patch.yml，二次互
   assert.equal(prep1.previous, '0.2.2-rc.5')
   assert.equal(prep1.target, '0.3.0-rc.2')
   assert.equal(prep1.reusedProfileSlot, false)
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.3.0-rc.2/runtime')
+  assert.equal((await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime'))).replaceAll('\\', '/'), '../../runtimes/0.3.0-rc.2/runtime')
   assert.equal(await readFile(path.join(root, 'home', '.dsh-tavern', 'profiles', 'tavern', 'cordis.patch.yml'), 'utf8'), 'user-model: deepseek\n')
 
   // 模拟安装器为 0.3.0-rc.2 装好 dsh-better-sidebar@0.35.1 后提交
@@ -286,7 +286,7 @@ test('切换失败自动回滚：完整还原原软链接、profile 依赖、用
   const rolled = runTool(root, 'runtime-rollback')
   assert.equal(rolled.kind, 'runtime-rolled-back')
   assert.equal(rolled.active, '0.2.2-rc.5')
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.2.2-rc.5/runtime')
+  assert.equal((await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime'))).replaceAll('\\', '/'), '../../runtimes/0.2.2-rc.5/runtime')
   const sidebar = JSON.parse(await readFile(path.join(root, 'home', '.dsh-tavern', 'profiles', 'tavern', 'node_modules', 'dsh-better-sidebar', 'package.json'), 'utf8'))
   assert.equal(sidebar.version, '0.33.0')
   const stamp = JSON.parse(await readFile(path.join(root, 'src', 'tavern-plugin', 'node_modules', '.dsh-host-deps.json'), 'utf8'))
@@ -316,7 +316,7 @@ test('覆盖安装新版 APK 后校对运行时：兼容则保持用户选择，
   assert.equal(kept.active, '0.3.0-rc.2')
   assert.equal(kept.bundled, '0.2.2-rc.5')
   assert.equal(kept.needsAlign, true)
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.3.0-rc.2/runtime')
+  assert.equal((await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime'))).replaceAll('\\', '/'), '../../runtimes/0.3.0-rc.2/runtime')
   assert.equal(existsSync(path.join(root, 'runtimes', '0.2.2-rc.5', 'profile-slot', 'node_modules')), true)
 
   // 2) 不兼容场景：Node 版本过低无法支撑 0.3.0-rc.2 → 自动切回内置 0.2.2-rc.5
@@ -324,7 +324,7 @@ test('覆盖安装新版 APK 后校对运行时：兼容则保持用户选择，
   assert.equal(fallback.action, 'fallback')
   assert.equal(fallback.active, '0.2.2-rc.5')
   assert.match(fallback.reason, /不兼容/)
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.2.2-rc.5/runtime')
+  assert.equal((await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime'))).replaceAll('\\', '/'), '../../runtimes/0.2.2-rc.5/runtime')
 })
 
 test('0.3 ↔ 0.4 存储 v3 跨版本守卫：自动备份 v2、失败回滚 storages/、阻断直接降级并支持显式恢复', async (t) => {
@@ -401,6 +401,6 @@ public class Probe {
     .filter(f => f.endsWith('.java'))
     .map(f => path.join(appSrc, f))
   execFileSync(javac, ['-nowarn', '-encoding', 'UTF-8', '-source', '11', '-target', '11', '-classpath', jars, '-d', tmp, ...javaFiles, probeSrc], { encoding: 'utf8' })
-  const out = execFileSync(java, ['-cp', `${tmp}:${jars}`, 'io.github.flizzywine.dshtavern.bionic.Probe'], { encoding: 'utf8' })
+  const out = execFileSync(java, ['-cp', `${tmp}${path.delimiter}${jars}`, 'io.github.flizzywine.dshtavern.bionic.Probe'], { encoding: 'utf8' })
   assert.match(out, /JAVA_PROBE_OK/)
 })

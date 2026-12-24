@@ -91,7 +91,7 @@ test('Windows CIM probe correlates the start time and command of an isolated CLI
   const entry = path.join(home, 'runtime/node_modules/@deepseek-ai/dsh/lib/bin.js')
   mkdirSync(path.dirname(entry), { recursive: true })
   writeFileSync(entry, 'console.log("ready"); setInterval(() => {}, 1000)')
-  const child = spawn(process.execPath, [entry, ...suffix.split(' ')], { windowsHide: true })
+  const child = spawn(process.env.DSH_TEST_NODE_EXECUTABLE || process.execPath, [entry, ...suffix.split(' ')], { windowsHide: true })
   const exited = once(child, 'exit')
   try {
     await once(child.stdout, 'data')

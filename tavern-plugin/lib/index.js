@@ -4008,7 +4008,6 @@ export async function apply(ctx, config) {
     const startedAt = Date.now()
     await conversationDeletion.resumePending(pendingChatDeletions)
     const recoveredIndex = await initializeRuntimeState()
-    settleRuntimeReadiness({ ok: true })
     const postBootGc = setTimeout(() => {
       if (typeof globalThis.gc === 'function') {
         try { globalThis.gc() } catch {}
@@ -4023,6 +4022,8 @@ export async function apply(ctx, config) {
     })
     ctx.effect(() => cancelHistoryRecovery, 'dsh-tavern: deferred history recovery')
     idleMemory.touch()
+    ctx.emit?.('tavern/storage-ready', { server: ctx.get('webServer')?.server })
+    settleRuntimeReadiness({ ok: true })
   } catch (error) {
     settleRuntimeReadiness({ ok: false, error })
     throw error

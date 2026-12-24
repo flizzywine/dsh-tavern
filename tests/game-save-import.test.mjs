@@ -132,9 +132,9 @@ for (const failure of ['create', 'flush', 'plugins', 'publish']) test('import co
   await assert.rejects(h.run(archive()), /failed/)
   assert.ok(h.calls.includes('remove-chat'))
   assert.ok(h.calls.includes('rollback'))
-  // Even if sessions.create fails after materializing seeded data, cleanup still detaches and removes any orphan session.
-  assert.equal(h.calls.includes('detach'), true)
-  assert.equal(h.calls.includes('remove-session'), true)
+  // Failed acquisition is not proof this import owns an existing session.
+  assert.equal(h.calls.includes('detach'), failure !== 'create')
+  assert.equal(h.calls.includes('remove-session'), failure !== 'create')
   assert.equal(h.calls.includes('dispose'), failure !== 'create')
   if (failure !== 'publish') assert.equal(h.calls.includes('publish'), false)
   await assert.rejects(h.run(archive()), /failed/)

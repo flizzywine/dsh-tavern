@@ -642,7 +642,14 @@ public final class TavernService extends Service {
                 && installed.optString("branch").equals(bundled.optString("branch"));
     }
 
+    private void recoverInterruptedSwitch() throws Exception {
+        if (new File(root, "runtime-switch-backup/meta.json").isFile()) {
+            tool("runtime-rollback");
+        }
+    }
+
     private void ensurePayload(boolean force) throws Exception {
+        recoverInterruptedSwitch();
         File marker = new File(getFilesDir(), "payload-" + installStamp() + ".done");
         if (marker.exists() && !force) return;
         setPhase("preparing", "正在准备程序文件");
@@ -658,17 +665,17 @@ public final class TavernService extends Service {
         if (upgrade) {
             status = force ? "正在重置程序文件（存档和设置保留）" : "正在替换程序文件（存档和设置保留）";
             for (String dir : PROGRAM_DIRS) {
+                if (!newBundledRuntime.isEmpty() && dir.equals("home/.dsh-tavern/runtime/")) continue;
                 if (keepSource && dir.equals("src/")) continue;
                 if (keepAgyLink && dir.equals("agy-link/")) continue;
                 deleteTree(new File(root, dir));
             }
-            // 删除旧的 home/.dsh-tavern/runtime（软链接或旧版真实目录）；只替换新 APK 自带槽位，保留用户另行下载的其他槽位。
-            deleteTree(new File(root, "home/.dsh-tavern/runtime"));
+            // 多槽位 APK 由 reconcile 检查后再发布链接和激活记录。
+            if (newBundledRuntime.isEmpty()) deleteTree(new File(root, "home/.dsh-tavern/runtime"));
             if (!newBundledRuntime.isEmpty()) {
                 deleteTree(new File(root, "runtimes/" + newBundledRuntime));
             }
             cleanupRuntimeTempFiles();
-            deleteTree(new File(root, "runtime-switch-backup"));
             deleteTree(new File(root, "src.next"));
             deleteTree(new File(root, "agy-link.next"));
             deleteTree(new File(root, "pnpm-store"));
@@ -682,7 +689,8 @@ public final class TavernService extends Service {
         status = upgrade ? status : "首次启动，正在解压（约 1.3 GB，通常二三十秒）";
         progress = 0;
         TarExtractor extractor = new TarExtractor(root, path -> !isProgram(path),
-                path -> (keepSource && path.startsWith("src/")) || (keepAgyLink && path.startsWith("agy-link/")));
+                path -> (!newBundledRuntime.isEmpty() && (path.equals("home/.dsh-tavern/runtime") || path.equals("active-runtime.json")))
+                        || (keepSource && path.startsWith("src/")) || (keepAgyLink && path.startsWith("agy-link/")));
         try (AssetFileDescriptor fd = getAssets().openFd("payload.bin")) {
             final long total = fd.getLength();
             InputStream raw = new FilterInputStream(fd.createInputStream()) {
@@ -704,10 +712,9 @@ public final class TavernService extends Service {
         }
         rewriteRoot(root);
         // 覆盖安装新版 APK 后：若用户此前手动切到了其他运行时槽位，校验其仍兼容新源码与新 Node 时继续保持。
-        if (upgrade && !force && !newBundledRuntime.isEmpty() && !prevActiveRuntime.isEmpty()
-                && !prevActiveRuntime.equals(newBundledRuntime)
-                && new File(root, "runtimes/" + prevActiveRuntime + "/runtime").isDirectory()) {
-            reconcileRuntimeAfterUpgrade(newBundledRuntime, prevActiveRuntime);
+        if (!newBundledRuntime.isEmpty()) {
+            String preferred = force || prevActiveRuntime.isEmpty() ? newBundledRuntime : prevActiveRuntime;
+            reconcileRuntimeAfterUpgrade(newBundledRuntime, preferred);
         }
         refreshActiveRuntimeInfo();
         File[] old = getFilesDir().listFiles((dir, name) -> name.startsWith("payload-") && name.endsWith(".done"));
@@ -727,6 +734,7 @@ public final class TavernService extends Service {
      * 结果写进 repairReport 给界面弹窗，完整报告在 files/logs/repair.log。
      */
     private void repair() throws Exception {
+        recoverInterruptedSwitch();
         long started = System.currentTimeMillis();
         List<String> report = new ArrayList<>();
         setPhase("preparing", "正在修复：清理更新留下的中间产物");
@@ -1464,7 +1472,16 @@ public final class TavernService extends Service {
     }
 
     private void startServer() throws Exception {
-        ensurePayload(false);
+        startServer(false);
+    }
+
+    private void startServer(boolean prepared) throws Exception {
+        if (prepared) {
+            tool("runtime-guard", "--prepared");
+        } else {
+            ensurePayload(false);
+            tool("runtime-guard");
+        }
         PerfBenchmark.prepareProfile(this, root);
         syncAgyProfileBundle();
         File dsh = new File(root, "home/.dsh-tavern");
@@ -1775,9 +1792,10 @@ public final class TavernService extends Service {
                 else if (other.length() < 4000) other.append(line).append('\n');
             }
         }
-        p.waitFor();
+        int code = p.waitFor();
         if (result == null) throw new IOException("更新工具没有返回结果：" + other);
         if ("error".equals(result.optString("kind"))) throw new IOException(result.optString("error"));
+        if (code != 0) throw new IOException("更新工具异常退出：" + code);
         return result;
     }
 
@@ -2162,30 +2180,34 @@ public final class TavernService extends Service {
         }
     }
 
-    private void reconcileRuntimeAfterUpgrade(String bundledId, String prevActive) {
-        try {
-            status = "正在核对已选择的 DSH 运行环境（" + prevActive + "）";
-            JSONObject rec = tool("runtime-reconcile", "--bundled", bundledId, "--preferred", prevActive);
-            String action = rec.optString("action");
-            if ("kept".equals(action)) {
-                boolean needsAlign = rec.optBoolean("needsAlign", true);
-                if (needsAlign) {
-                    try {
-                        status = "正在为 DSH " + prevActive + " 对齐新版配置";
-                        tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", prevActive);
-                        log("覆盖安装后已保留用户选择的 DSH 运行时：" + prevActive);
-                    } catch (Throwable alignErr) {
-                        log("覆盖安装后对齐 DSH " + prevActive + " 失败，自动切回内置版本 " + bundledId + "：" + alignErr.getMessage());
-                        tool("runtime-reconcile", "--bundled", bundledId, "--preferred", bundledId);
-                    }
-                } else {
+    private JSONObject checkedReconcile(String bundledId, String preferred) throws Exception {
+        JSONObject rec = tool("runtime-reconcile", "--bundled", bundledId, "--preferred", preferred);
+        if ("blocked".equals(rec.optString("action")) || rec.optBoolean("storageVersionMismatch", false)) {
+            throw new IOException(rec.optString("reason", "当前存储与目标 DSH 版本不兼容"));
+        }
+        return rec;
+    }
+
+    private void reconcileRuntimeAfterUpgrade(String bundledId, String prevActive) throws Exception {
+        status = "正在核对已选择的 DSH 运行环境（" + prevActive + "）";
+        JSONObject rec = checkedReconcile(bundledId, prevActive);
+        String action = rec.optString("action");
+        if ("kept".equals(action)) {
+            boolean needsAlign = rec.optBoolean("needsAlign", true);
+            if (needsAlign) {
+                try {
+                    status = "正在为 DSH " + prevActive + " 对齐新版配置";
+                    tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", prevActive);
                     log("覆盖安装后已保留用户选择的 DSH 运行时：" + prevActive);
+                } catch (Throwable alignErr) {
+                    log("覆盖安装后对齐 DSH " + prevActive + " 失败，自动切回内置版本 " + bundledId + "：" + alignErr.getMessage());
+                    checkedReconcile(bundledId, bundledId);
                 }
-            } else if ("fallback".equals(action)) {
-                log("覆盖安装后运行环境回退：" + rec.optString("reason", "已切回内置版本 " + bundledId));
+            } else {
+                log("覆盖安装后已保留用户选择的 DSH 运行时：" + prevActive);
             }
-        } catch (Throwable t) {
-            log("覆盖安装后核对 DSH 运行环境失败（继续使用内置版本 " + bundledId + "）：" + t.getMessage());
+        } else if ("fallback".equals(action)) {
+            log("覆盖安装后运行环境回退：" + rec.optString("reason", "已切回内置版本 " + bundledId));
         }
     }
 
@@ -2523,7 +2545,7 @@ public final class TavernService extends Service {
             notes.add("安装器对齐配置与补丁完成");
 
             setPhase("updating", "正在使用 DSH " + id + " 启动酒馆");
-            startServer();
+            startServer(true);
             boolean ok = waitRunning(180_000);
             if (!ok) {
                 throw new IOException("DSH " + id + " 启动失败（" + (lastExit != null ? lastExit : "启动超时") + "）");

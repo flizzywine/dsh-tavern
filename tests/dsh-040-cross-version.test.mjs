@@ -394,7 +394,11 @@ const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 45000 }
 test('real DSH 0.4.0: dsh-app-boot loadOverlayPatches + composeEntries verifies cordis.patch.yml defaults, user overrides, auxiliary-model slot runtime, and 0.2/0.3 skip warnings', native, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
   const bootRequire = createRequire(process.env.DSH_BOOT_MODULE)
-  const { boot, composeEntries, loadOverlayPatches } = await import(bootUrl.href)
+  const { boot, composeEntries, loadOverlayPatches, getDshRuntimeVersion } = await import(bootUrl.href)
+  if (typeof getDshRuntimeVersion !== 'function' ||
+      /^0\.[23]\./.test(getDshRuntimeVersion())) {
+    return t.skip('auxiliary-model slots require DSH 0.4')
+  }
   const basePatchPath = bootRequire.resolve('@deepseek-ai/dsh-base/cordis.patch.yml')
   const auxSlotUrl = pathToFileURL(bootRequire.resolve('@deepseek-ai/dsh-auxiliary-model/slot')).href
   const auxIndexUrl = pathToFileURL(bootRequire.resolve('@deepseek-ai/dsh-auxiliary-model')).href
@@ -406,6 +410,8 @@ test('real DSH 0.4.0: dsh-app-boot loadOverlayPatches + composeEntries verifies 
   // 1. Real 0.4.0 base + Tavern bundle patch: session-environment disabled, auxiliary-model-session-title -> primary.
   const warnings04 = []
   const composed04 = composeEntries([basePatches, tavernPatches], msg => warnings04.push(msg))
+  assert.equal(composed04.find(row => row.id === 'storage-json')?.disabled, true)
+  assert.equal(composed04.find(row => row.id === 'tavern-storage-json')?.name, 'dsh-tavern-plugin/storage-json')
   const envRow = composed04.find(row => row.id === 'session-environment')
   assert.ok(envRow, '0.4.0 dsh-base must declare session-environment')
   assert.equal(envRow.disabled, true, 'tavern-plugin/cordis.patch.yml must disable session-environment on 0.4.0')
@@ -520,7 +526,7 @@ test('real DSH 0.4.0: dsh-app-boot loadOverlayPatches + composeEntries verifies 
   )
 })
 
-test('real DSH 0.4.0: end-to-end .dshtransfer roundtrip (0.3 -> real 0.4 sessionData/createFromData -> live 0.4 turn & export -> strict 0.2/0.3 import)', native, async t => {
+test('real selected DSH: import seeded .dshtransfer, resume, complete first turn, and export again', native, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
   // Trigger lazy host-session-patch preload on dsh-session before booting dsh-session-data-persisted.
   await import(new URL('../../dsh-session/lib/index.js', bootUrl).href).catch(() => {})

@@ -35,6 +35,7 @@
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
     "./package.json": "./package.json",
+    "./storage-json": "./lib/storage-json.js",
     "./compaction": "./lib/agent-compaction.js",
     "./host-tools": "./lib/host/tools.js",
     "./html-strip": "./lib/domain/html-strip.js",

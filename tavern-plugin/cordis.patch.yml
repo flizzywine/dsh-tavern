@@ -23,9 +23,15 @@
 - id: session-persistence-jsonl
   config:
     root: !!js dshHomePath('profile-data', 'tavern', 'sessions')
+# The desktop can launch this profile without going through the Tavern CLI.
+# Interpose before the native JSON backend becomes available to Workspace.
 - id: storage-json
-  config:
-    root: !!js dshHomePath('profile-data', 'tavern', 'storages')
+  disabled: true
+- insert:
+    - id: tavern-storage-json
+      name: dsh-tavern-plugin/storage-json
+      config:
+        root: !!js dshHomePath('profile-data', 'tavern', 'storages')
 - id: bash-sandbox
   config:
     timeoutMs: 600000

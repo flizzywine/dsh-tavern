@@ -442,7 +442,7 @@ test('dsh-agy-link 合并热更新端到端：检查 → 暂存 → 切换 → �
   assert.equal(await exists(path.join(root, 'agy-link/node_modules/qrcode/package.json')), true, '原有 qrcode 依赖被直接沿用')
   const linkInfo = await lstat(path.join(profileDir, 'node_modules/dsh-agy-link'))
   assert.equal(linkInfo.isSymbolicLink(), true)
-  assert.equal(await readlink(path.join(profileDir, 'node_modules/dsh-agy-link')), '../../../../../agy-link')
+  assert.equal((await readlink(path.join(profileDir, 'node_modules/dsh-agy-link'))).replaceAll('\\', '/'), '../../../../../agy-link')
   const updatedProfilePkg = JSON.parse(await readFile(path.join(profileDir, 'package.json'), 'utf8'))
   assert.equal(updatedProfilePkg.dependencies['dsh-agy-link'], 'link:../../../../agy-link')
   assert.equal(updatedProfilePkg.dshTavern.managedBundles.includes('dsh-agy-link'), false, '自动清理旧版误写入的 managedBundles')

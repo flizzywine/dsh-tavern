@@ -6,11 +6,9 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   renameSync,
   rmdirSync,
   statSync,
-  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -23,7 +21,7 @@ import path from 'node:path'
 export const STORAGE_V3_MIN_DSH_VERSION = '0.4.0-0'
 export const PRE_04_BACKUP_PREFIX = 'pre-dsh-0.4-'
 export const V3_ARCHIVE_PREFIX = 'v3-before-downgrade-'
-export const STORAGE_BACKUP_SCHEMA_VERSION = 1
+export const STORAGE_BACKUP_SCHEMA_VERSION = 2
 
 export const TRACKED_STORAGE_DOMAINS = Object.freeze({
   workspace: Object.freeze({ name: 'workspace', file: 'workspace.json', minV3Version: 3, pre04MaxVersion: 2 }),
@@ -97,12 +95,6 @@ function sha256FileSync(filePath) {
   return sha256Buffer(readFileSync(filePath))
 }
 
-function targetStatSync(filePath) {
-  try { return statSync(filePath) } catch { return undefined }
-}
-
-// Libuv-only recursive copy/remove/rename: avoids Node native cpSync/rmSync bugs
-// on non-ASCII Windows paths and retries brief Windows EBUSY/EPERM locks.
 function renameWithRetrySync(from, to, { timeout = 5000, interval = 50 } = {}) {
   const deadline = Date.now() + timeout
   for (;;) {
@@ -119,20 +111,7 @@ function renameWithRetrySync(from, to, { timeout = 5000, interval = 50 } = {}) {
 
 function copyTreeSync(from, to) {
   const info = lstatSync(from)
-  if (info.isSymbolicLink()) {
-    const linkTarget = readlinkSync(from)
-    mkdirSync(path.dirname(to), { recursive: true })
-    if (process.platform !== 'win32') symlinkSync(linkTarget, to)
-    else if (targetStatSync(path.resolve(path.dirname(from), linkTarget))?.isFile()) symlinkSync(linkTarget, to, 'file')
-    else if (path.isAbsolute(linkTarget)) symlinkSync(linkTarget, to, 'junction')
-    else {
-      try { symlinkSync(linkTarget, to, 'dir') } catch (error) {
-        if (error?.code !== 'EPERM') throw error
-        symlinkSync(path.resolve(path.dirname(to), linkTarget), to, 'junction')
-      }
-    }
-    return
-  }
+  if (!info.isFile() && !info.isDirectory()) throw new Error('存储目录包含链接或特殊文件：' + from)
   if (info.isDirectory()) {
     mkdirSync(to, { recursive: true })
     for (const name of readdirSync(from)) {
@@ -175,7 +154,7 @@ function writeJsonAtomicSync(filePath, data) {
   mkdirSync(path.dirname(filePath), { recursive: true })
   const tmpPath = `${filePath}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
   try {
-    writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8')
+    writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, { encoding: 'utf8', flush: true })
     renameWithRetrySync(tmpPath, filePath)
   } catch (error) {
     try { removeTreeSync(tmpPath) } catch {}
@@ -197,13 +176,18 @@ function uniqueDirectoryPath(parentDir, baseName) {
 }
 
 function collectFilesManifestSync(rootDir) {
-  const files = {}
-  const checksums = {}
+  const files = Object.create(null)
+  const checksums = Object.create(null)
   if (!rootDir || !existsSync(rootDir)) return { files, checksums }
   const rootAbs = path.resolve(rootDir)
 
+  if (!lstatSync(rootAbs).isDirectory()) throw new Error('存储根必须为真实目录：' + rootAbs)
   function visit(currentDir) {
     const entries = readdirSync(currentDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))
+    if (currentDir !== rootAbs && !entries.length) {
+      const key = path.relative(rootAbs, currentDir).split(path.sep).join('/') + '/'
+      checksums[key] = sha256Buffer('')
+    }
     for (const entry of entries) {
       const fullPath = path.join(currentDir, entry.name)
       const info = lstatSync(fullPath)
@@ -211,7 +195,7 @@ function collectFilesManifestSync(rootDir) {
         visit(fullPath)
         continue
       }
-      if (!info.isFile()) continue
+      if (!info.isFile()) throw new Error('存储目录包含链接或特殊文件：' + fullPath)
       const relPosix = path.relative(rootAbs, fullPath).split(path.sep).join('/')
       const content = readFileSync(fullPath)
       const sha256 = sha256Buffer(content)
@@ -368,7 +352,8 @@ export function verifyPre04Backup(backupDir) {
   const resolvedDir = path.resolve(backupDir)
   const name = path.basename(resolvedDir)
   const metaPath = path.join(resolvedDir, 'meta.json')
-  if (!existsSync(metaPath)) {
+  if (!lstatSync(resolvedDir, { throwIfNoEntry: false })?.isDirectory() ||
+      !lstatSync(metaPath, { throwIfNoEntry: false })?.isFile()) {
     return { valid: false, backupDir: resolvedDir, name, reason: '缺少 meta.json' }
   }
   let meta
@@ -382,7 +367,7 @@ export function verifyPre04Backup(backupDir) {
   }
   const storagesSubdir = typeof meta.storagesSubdir === 'string' && meta.storagesSubdir ? meta.storagesSubdir : 'storages'
   const storagesDir = path.resolve(resolvedDir, storagesSubdir)
-  if (storagesDir !== resolvedDir && !storagesDir.startsWith(resolvedDir + path.sep)) {
+  if (storagesSubdir !== 'storages') {
     return { valid: false, backupDir: resolvedDir, name, reason: 'meta.json 中 storagesSubdir 路径非法' }
   }
   if (!existsSync(storagesDir)) {
@@ -392,32 +377,20 @@ export function verifyPre04Backup(backupDir) {
   if (!checksums || typeof checksums !== 'object' || Array.isArray(checksums) || Object.keys(checksums).length === 0) {
     return { valid: false, backupDir: resolvedDir, name, reason: 'meta.json 缺少有效的 checksums 清单' }
   }
-  for (const [relPosix, expectedSha] of Object.entries(checksums)) {
-    if (typeof expectedSha !== 'string' || !/^[0-9a-f]{64}$/i.test(expectedSha)) {
-      return { valid: false, backupDir: resolvedDir, name, reason: `文件 ${relPosix} 的 SHA-256 格式无效` }
+  try {
+    const actual = collectFilesManifestSync(storagesDir)
+    if (!sameChecksums(actual.checksums, checksums)) {
+      return { valid: false, backupDir: resolvedDir, name, reason: '备份文件清单或 SHA-256 校验失败' }
     }
-    const targetFile = path.resolve(storagesDir, ...relPosix.split('/'))
-    if (!targetFile.startsWith(storagesDir + path.sep)) {
-      return { valid: false, backupDir: resolvedDir, name, reason: `非法备份文件路径：${relPosix}` }
-    }
-    let info
-    try { info = lstatSync(targetFile) } catch { info = null }
-    if (!info || !info.isFile()) {
-      return { valid: false, backupDir: resolvedDir, name, reason: `备份文件缺失：${relPosix}` }
-    }
-    const actualSha = sha256FileSync(targetFile)
-    if (actualSha !== expectedSha.toLowerCase()) {
-      return {
-        valid: false,
-        backupDir: resolvedDir,
-        name,
-        reason: `备份文件 ${relPosix} SHA-256 校验失败（期望 ${expectedSha.slice(0, 12)}，实际 ${actualSha.slice(0, 12)}）`,
-      }
-    }
+  } catch (error) {
+    return { valid: false, backupDir: resolvedDir, name, reason: error.message }
   }
   const inspection = inspectStorageDomains(storagesDir)
   if (inspection.hasV3Domains) {
     return { valid: false, backupDir: resolvedDir, name, reason: '备份内包含 v3+ 存储域，不能作为 pre-0.4 恢复源' }
+  }
+  if (inspection.corruptDomains.length) {
+    return { valid: false, backupDir: resolvedDir, name, reason: '升级前的存储域已损坏' }
   }
   if (!inspection.hasPre04Domains) {
     return { valid: false, backupDir: resolvedDir, name, reason: '备份内不包含有效的 v2（<=2）核心存储域' }
@@ -454,10 +427,15 @@ export function findLatestVerifiedPre04Backup(backupRoot) {
   })
 
   const validBackups = inspected.filter(item => item.valid)
+  // A → B → A can reuse A. Never substitute B if A is missing or corrupt.
+  const binding = readMigrationBinding(resolvedRoot)
+  const selected = binding
+    ? validBackups.find(item => item.name === binding.name && sha256FileSync(path.join(item.backupDir, 'meta.json')) === binding.digest)
+    : (inspected.length === 1 && validBackups[0]?.meta.schemaVersion === 1 ? validBackups[0] : null)
   const invalidBackups = inspected.filter(item => !item.valid)
   return {
-    hasVerifiedBackup: validBackups.length > 0,
-    validBackup: validBackups[0] || null,
+    hasVerifiedBackup: Boolean(selected),
+    validBackup: selected || null,
     validBackups,
     invalidBackups,
   }
@@ -468,7 +446,7 @@ export function findLatestVerifiedPre04Backup(backupRoot) {
  * 持久备份至 <backupRoot>/pre-dsh-0.4-<timestamp>/ 并写入 meta.json 与 SHA-256。
  * 若已存在内容完全一致且通过校验的备份，幂等复用不重复创建。
  */
-export function backupPre04Storages({ storagesRoot, backupRoot, fromVersion = '', toVersion = '', now = () => new Date() }) {
+function createSnapshot({ storagesRoot, backupRoot, fromVersion = '', toVersion = '', now = () => new Date() }) {
   const inspection = inspectStorageDomains(storagesRoot)
   if (!isDsh04OrLater(toVersion)) {
     return { backedUp: false, reused: false, skipped: true, reason: 'target-below-0.4', backupDir: null, meta: null, inspection }
@@ -560,6 +538,29 @@ export function backupPre04Storages({ storagesRoot, backupRoot, fromVersion = ''
   }
 }
 
+export const MIGRATION_FILE = 'active-migration.json'
+
+function readMigrationBinding(root) {
+  const file = path.join(root, MIGRATION_FILE)
+  const info = lstatSync(file, { throwIfNoEntry: false })
+  if (!info) return null
+  if (!info.isFile()) throw new Error('升级快照记录必须是普通文件。')
+  const state = JSON.parse(readFileSync(file, 'utf8'))
+  if (!state?.name || !state.digest) throw new Error('升级快照记录损坏，已停止恢复。')
+  return state
+}
+
+export function backupPre04Storages(options) {
+  const snapshot = createSnapshot(options)
+  if (snapshot.backupDir) {
+    writeJsonAtomicSync(path.join(options.backupRoot, MIGRATION_FILE), {
+      name: path.basename(snapshot.backupDir),
+      digest: sha256FileSync(path.join(snapshot.backupDir, 'meta.json')),
+    })
+  }
+  return snapshot
+}
+
 function archiveV3StoragesSync({ storagesRoot, backupRoot, targetVersion, restoredFromBackupDir, inspection, now }) {
   const resolvedStorages = path.resolve(storagesRoot)
   const resolvedBackupRoot = path.resolve(backupRoot)
@@ -573,6 +574,7 @@ function archiveV3StoragesSync({ storagesRoot, backupRoot, targetVersion, restor
     const stagedStorages = path.join(stagingDir, 'storages')
     copyTreeSync(resolvedStorages, stagedStorages)
     const manifest = collectFilesManifestSync(stagedStorages)
+    if (!sameChecksums(manifest.checksums, collectFilesManifestSync(resolvedStorages).checksums)) throw new Error('归档期间存储目录发生了变化。')
     const domainVersions = Object.fromEntries(
       Object.entries(inspection.domains)
         .filter(([, detail]) => detail.status === 'ok' && detail.version !== null)
@@ -702,7 +704,7 @@ export function assertStorageCompatibleWithRuntime({
   if (!backupInfo.hasVerifiedBackup) {
     const invalidReasons = backupInfo.invalidBackups.length > 0
       ? `（检测到 ${backupInfo.invalidBackups.length} 份备份但校验失败：${backupInfo.invalidBackups.map(b => `${b.name}: ${b.reason}`).join('；')}）`
-      : '（未找到任何 pre-dsh-0.4-* 备份目录）'
+      : '（未找到与本次升级匹配的快照）'
     const message = [
       `无法执行降级存储恢复：目标运行时 DSH ${targetVersion} 需要 v2 存储，当前 storages/ 为 v3（${v3Summary}），但没有通过 SHA-256 校验的 pre-dsh-0.4 备份可用${invalidReasons}。`,
       '已保持当前 storages/ 原样未改动。请保持使用 DSH 0.4.x 运行时，或使用 .dshtransfer 导出对局存档后再导入旧环境。',
@@ -748,6 +750,177 @@ export function assertStorageCompatibleWithRuntime({
     previousInspection: inspection,
     archivedV3Dir: archiveDir,
     restoredFromBackupDir: backup.backupDir,
-    restoredFiles: Object.keys(backup.meta.checksums).sort(),
+    restoredFiles: Object.keys(backup.meta.checksums).filter(key => !key.endsWith('/')).sort(),
+  }
+}
+
+// Both the installed launcher and the desktop's direct JSON backend use this
+// lease. Publish a non-empty directory atomically. Only remove a stale owner's
+// unique file, never a replacement owner's lock.
+function alive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0); return true } catch (error) { return error.code !== 'ESRCH' }
+}
+
+function acquireStorageLease(root, version, join) {
+  mkdirSync(root, { recursive: true })
+  if (!lstatSync(root).isDirectory()) throw Error('存储备份根必须为真实目录')
+  const lock = path.join(root, 'activation.lock')
+  const token = join || randomBytes(16).toString('hex')
+  if (!/^[0-9a-f]{32}$/.test(token)) throw Error('存储启动凭据无效')
+  const owner = path.join(lock, token)
+  const read = file => JSON.parse(readFileSync(file, 'utf8'))
+  const busy = () => Error('酒馆存储仍由其他进程使用，请先关闭正在运行的宿主。')
+  if (join) {
+    const state = read(owner)
+    if (state.version !== version || !alive(state.pid) || state.host) throw busy()
+    writeJsonAtomicSync(owner, { ...state, host: process.pid })
+  } else {
+    const stage = lock + '-' + token
+    mkdirSync(stage)
+    try {
+      writeJsonAtomicSync(path.join(stage, token), { pid: process.pid, version })
+      if (existsSync(lock)) {
+        if (!lstatSync(lock).isDirectory()) throw Error('存储锁目录无效')
+        const previous = readdirSync(lock).find(name => /^[0-9a-f]{32}$/.test(name))
+        if (previous) {
+          const file = path.join(lock, previous)
+          const state = read(file)
+          if (alive(state.pid) || alive(state.host)) throw busy()
+          for (const name of readdirSync(lock)) {
+            if (name.startsWith(previous + '.tmp-')) unlinkSync(path.join(lock, name))
+          }
+          unlinkSync(file)
+        }
+        rmdirSync(lock)
+      }
+      renameSync(stage, lock)
+    } finally { removeTreeSync(stage) }
+  }
+  return {
+    token,
+    launcherAlive: () => existsSync(owner) && alive(read(owner).pid),
+    hostAlive: () => existsSync(owner) && alive(read(owner).host),
+    release() {
+      if (!existsSync(owner)) return
+      const state = read(owner)
+      if ((join && alive(state.pid)) || (!join && alive(state.host))) return
+      unlinkSync(owner)
+      rmdirSync(lock)
+    },
+  }
+}
+
+// The original directory stays intact until readiness. The journal precedes
+// both renames. If recovery itself stops after putting the original back,
+// the absent "original" directory tells the next recovery to leave it alone.
+function activationJournal({ storagesRoot, backupRoot }) {
+  const pending = path.join(backupRoot, 'activation')
+  const pendingInfo = lstatSync(pending, { throwIfNoEntry: false })
+  if (pendingInfo && !pendingInfo.isDirectory()) throw Error('存储事务目录无效')
+  const journal = path.join(pending, 'pending.json')
+  const original = path.join(pending, 'original')
+  const binding = path.join(backupRoot, MIGRATION_FILE)
+  const finish = () => {
+    if (!existsSync(pending)) return
+    const done = pending + '.finished-' + randomBytes(8).toString('hex')
+    renameWithRetrySync(pending, done)
+    try { removeTreeSync(done) } catch { /* committed garbage is never replayed */ }
+  }
+  const recover = () => {
+    if (!existsSync(journal)) {
+      if (existsSync(original)) throw Error('存储事务记录缺失，请保留原始目录并检查备份。')
+      finish()
+      return
+    }
+    const record = JSON.parse(readFileSync(journal, 'utf8'))
+    if (typeof record.existed !== 'boolean') throw Error('存储事务记录损坏')
+    if (existsSync(original)) {
+      if (!lstatSync(original).isDirectory()) throw Error('原始存储目录无效')
+      if (existsSync(storagesRoot)) renameWithRetrySync(storagesRoot, path.join(pending, 'failed-' + randomBytes(6).toString('hex')))
+      renameWithRetrySync(original, storagesRoot)
+    } else if (!record.existed) removeTreeSync(storagesRoot)
+    if (record.binding) writeJsonAtomicSync(binding, record.binding)
+    else removeTreeSync(binding)
+    finish()
+  }
+  return { finish, recover, journal, original, binding }
+}
+
+// Android can restart with an interrupted host startup inside an interrupted
+// runtime switch. Unwind the inner transaction first, while the host is down.
+export function recoverStorageActivation(paths) {
+  if (!existsSync(paths.backupRoot)) return
+  const lease = acquireStorageLease(paths.backupRoot, 'recovery')
+  try { activationJournal(paths).recover() } finally { lease.release() }
+}
+
+export function beginStorageActivation({ storagesRoot, backupRoot, targetVersion, restorePre04Backup = false, join }) {
+  if (!parseDshSemver(targetVersion)) throw Error('无法确定 DSH 运行时版本，未启动酒馆。')
+  const lease = acquireStorageLease(backupRoot, targetVersion, join)
+  let tx
+  try { tx = activationJournal({ storagesRoot, backupRoot }) }
+  catch (error) { lease.release(); throw error }
+  const { finish, recover, journal, original, binding } = tx
+  let settled = false
+  let checkLauncher
+  const activation = {
+    token: lease.token,
+    release() {
+      clearTimeout(checkLauncher)
+      lease.release()
+    },
+    commit() {
+      if (settled) return
+      // The launcher normally commits after its external readiness probe.
+      // If it dies between the host's ready event and that probe, a healthy
+      // detached host must not lose subsequent writes on its next restart.
+      if (join && existsSync(journal) && lease.launcherAlive()) {
+        clearTimeout(checkLauncher)
+        checkLauncher = setTimeout(activation.commit, 250)
+        checkLauncher.unref()
+        return
+      }
+      finish()
+      settled = true
+    },
+    rollback() {
+      if (settled || join) return
+      if (lease.hostAlive()) throw Error('宿主尚未退出，保留存储恢复记录。')
+      recover()
+      settled = true
+    },
+  }
+  if (join) return activation
+  try { recover() } catch (error) { lease.release(); throw error }
+  try {
+    const info = lstatSync(storagesRoot, { throwIfNoEntry: false })
+    if (info && !info.isDirectory()) throw Error('存储根必须为真实目录')
+    const inspection = inspectStorageDomains(storagesRoot)
+    if (inspection.corruptDomains.length) throw Error('无法确认存储版本：' + inspection.corruptDomains.map(d => d.file).join('、'))
+    const upgrading = isDsh04OrLater(targetVersion) && !inspection.hasV3Domains
+    const downgrading = isDshBelow04(targetVersion) && inspection.hasV3Domains
+    if (downgrading && !restorePre04Backup) assertStorageCompatibleWithRuntime({ storagesRoot, backupRoot, targetVersion })
+    if (upgrading || downgrading) {
+      const existed = inspection.exists
+      const manifest = collectFilesManifestSync(storagesRoot)
+      writeJsonAtomicSync(journal, { existed, binding: readMigrationBinding(backupRoot) })
+      if (existed) {
+        renameWithRetrySync(storagesRoot, original)
+        copyTreeSync(original, storagesRoot)
+        if (!sameChecksums(manifest.checksums, collectFilesManifestSync(storagesRoot).checksums)) throw Error('存储工作副本校验失败')
+      }
+      if (upgrading) {
+        const backup = backupPre04Storages({ storagesRoot, backupRoot, toVersion: targetVersion })
+        // A fresh installation cannot borrow a snapshot left by an older profile.
+        if (!backup.backupDir) writeJsonAtomicSync(binding, { name: 'none', digest: 'none' })
+      } else {
+        assertStorageCompatibleWithRuntime({ storagesRoot, backupRoot, targetVersion, restorePre04Backup })
+      }
+    }
+    return activation
+  } catch (error) {
+    try { activation.rollback() } finally { lease.release() }
+    throw error
   }
 }

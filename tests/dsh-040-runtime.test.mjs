@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -565,7 +565,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
     }).toString('base64')
   }
 
-  function buildLoaderEnv({ failCreateFromData = false, failSetupBeforeCreateFromData = false, legacyHost = false, reserveDeletionFails = false } = {}) {
+  function buildLoaderEnv({ failCreateFromData = false, failSetupBeforeCreateFromData = false, legacyHost = false, reserveDeletionFails = false, failAcquire = false, failDispose = false, failDelete = false, failClose = false, failFlush = false, preexisting = false } = {}) {
     const openWriters = new Set()
     const liveAgents = new Map()
     const workspaceSessions = new Set()
@@ -578,7 +578,10 @@ test('save import: createFromData ownership (no double data.close) and real seed
     const sessionFileFor = id => path.join(sessionDirFor(id), 'session.jsonl')
 
     const persistence = {
-      locate: ({ id }) => ({ path: sessionFileFor(id) }),
+      locate: ({ id }) => {
+        if (preexisting) mkdirSync(sessionDirFor(id), { recursive: true })
+        return { path: sessionFileFor(id) }
+      },
       ...(legacyHost ? {} : {
         async reserveDeletion(id) {
           if (reserveDeletionFails) throw new Error('SESSION_DELETE_UNSUPPORTED')
@@ -587,6 +590,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
           const reservation = {
             released: false,
             async delete() {
+              if (failDelete) throw new Error('busy')
               if (dir) await rm(dir, { recursive: true, force: true })
               reservations.delete(id)
             },
@@ -607,6 +611,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
         const dir = sessionDirFor(sessionId)
         await mkdir(dir, { recursive: true })
         await writeFile(sessionFileFor(sessionId), JSON.stringify({ header: { id: sessionId, ...meta }, seed: options.seed }) + '\n')
+        if (failAcquire) throw new Error('session already exists')
         openWriters.add(sessionId)
         closeCounts.set(sessionId, 0)
         return {
@@ -614,6 +619,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
           seed: options.seed,
           inheritedEventCount: options.inheritedEventCount,
           async close() {
+            if (failClose) throw new Error('close failed')
             closeCounts.set(sessionId, (closeCounts.get(sessionId) || 0) + 1)
             openWriters.delete(sessionId)
           },
@@ -633,6 +639,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
             return {
               agent,
               async dispose() {
+                if (failDispose) throw new Error('dispose failed')
                 liveAgents.delete(session.id)
                 await data.close()
               },
@@ -684,7 +691,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
       tavernVersion: '3.1.0',
       uid: prefix => `${prefix}-${++uidCounter}`,
       agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) },
-      sessionStore: { flush: async () => {} },
+      sessionStore: { flush: async () => { if (failFlush) throw new Error('flush failed') } },
       profileData: { writeBytes: async () => {} },
       fileResources: {
         list: async () => [],
@@ -749,14 +756,31 @@ test('save import: createFromData ownership (no double data.close) and real seed
   assert.equal(existsSync(failBeforeEnv.sessionDirFor(preFailedId)), false, 'seeded dir must be cleaned up')
   assert.equal(failBeforeEnv.openWriters.size, 0)
 
-  // Case 4: reserveDeletion throws (e.g. SQLite or lock error) -> gracefully falls back to locate + rm.
+  // Case 4: failed reservation, deletion, acquisition or release must never force a directory removal.
   const fallbackRmEnv = buildLoaderEnv({ failCreateFromData: true, reserveDeletionFails: true })
   await assert.rejects(
     fallbackRmEnv.loaders.importGameSave({ fileB64: makeSaveB64() }),
     /agent startup exploded after seed write/
   )
   const fallbackSessionId = fallbackRmEnv.createdCalls[0].sessionId
-  assert.equal(existsSync(fallbackRmEnv.sessionDirFor(fallbackSessionId)), false, 'fallback locate + rm cleans up seeded dir')
+  assert.equal(existsSync(fallbackRmEnv.sessionDirFor(fallbackSessionId)), true)
+  assert.equal(okEnv.createdCalls[1].options.mode, 'create')
+  for (const opts of [{ failAcquire: true }, { failDispose: true }, { failDelete: true, failCreateFromData: true }]) {
+    const env = buildLoaderEnv(opts)
+    await assert.rejects(env.loaders.importGameSave({ fileB64: makeSaveB64() }), /already exists|dispose failed|startup exploded/)
+    assert.equal(existsSync(env.sessionDirFor(env.createdCalls[0].sessionId)), true)
+    assert.equal(env.reservations.size, 0)
+    assert.equal(env.publishedChats.size, 0)
+  }
+
+  const unclosed = buildLoaderEnv({ failClose: true, failSetupBeforeCreateFromData: true })
+  await assert.rejects(unclosed.loaders.importGameSave({ fileB64: makeSaveB64() }))
+  assert.equal(existsSync(unclosed.sessionDirFor(unclosed.createdCalls[0].sessionId)), true)
+  for (const preexisting of [false, true]) {
+    const env = buildLoaderEnv({ legacyHost: true, failFlush: true, preexisting })
+    await assert.rejects(env.loaders.importGameSave({ fileB64: makeSaveB64() }), /flush failed/)
+    assert.equal(existsSync(env.sessionDirFor(env.createdCalls[0].input.sessionId)), preexisting)
+  }
 
   // Case 5: Legacy host without sessionData / createFromData falls back to agents.create.
   const legacyEnv = buildLoaderEnv({ legacyHost: true })
