@@ -148,6 +148,22 @@
 						h("button", { type: "submit", className: "dsh-tavern-wb-queue-primary", disabled: disabled || !draft.trim() || pending.length >= WORKBENCH_QUEUE_LIMIT }, "追加"))));
 		}
 
+		function formatWorkbenchTime(ts) {
+			const value = Number(ts) || 0;
+			if (!value) return "";
+			try {
+				const date = new Date(value);
+				const pad = n => String(n).padStart(2, "0");
+				const now = new Date();
+				if (date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()) {
+					return pad(date.getHours()) + ":" + pad(date.getMinutes());
+				}
+				return (date.getMonth() + 1) + "/" + date.getDate() + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+			} catch (_) {
+				return "";
+			}
+		}
+
 		function WorkbenchPlayChatPickerModal(props) {
 			const h = React.createElement;
 			const [loading, setLoading] = React.useState(true);
@@ -163,7 +179,7 @@
 				let alive = true;
 				setLoading(true);
 				setError("");
-				call("listSessions").then(function (result) {
+				rpc("listSessions").then(function (result) {
 					if (!alive) return;
 					const rows = Array.isArray(result && result.sessions) ? result.sessions : [];
 					const playRows = rows.filter(function (row) {
@@ -319,7 +335,7 @@
 										const title = rowTitle(item);
 										const preview = rowPreview(item);
 										const isCurrent = Boolean(linked && (linked.chatId === item.chatId || linked.sessionId === item.sessionId));
-										const time = typeof formatTime === "function" ? formatTime(item.updatedAt || item.createdAt) : "";
+										const time = formatWorkbenchTime(item.updatedAt || item.createdAt);
 										return h("div", {
 											key: item.sessionId,
 											role: "button",
@@ -354,7 +370,7 @@
 
 			const refresh = React.useCallback(function () {
 				if (!enabled || !sessionId) return;
-				call("getLinkedPlayChat", { sessionId: sessionId }).then(function (result) {
+				rpc("getLinkedPlayChat", { sessionId: sessionId }, sessionId).then(function (result) {
 					setState({
 						linked: (result && result.linked) || null,
 						guideQueue: (result && result.guideQueue) || null,
@@ -394,12 +410,12 @@
 				setBusy(true);
 				setError("");
 				try {
-					const result = await call("attachPlayChatDebug", {
+					const result = await rpc("attachPlayChatDebug", {
 						targetSessionId: sessionId,
 						sourceSessionId: item.sessionId,
 						replace: true,
 						title: title
-					});
+					}, sessionId);
 					setState({
 						linked: (result && result.linked) || null,
 						guideQueue: (result && result.guideQueue) || null,
@@ -419,7 +435,7 @@
 				setBusy(true);
 				setError("");
 				try {
-					await call("detachPlayChat", { targetSessionId: sessionId });
+					await rpc("detachPlayChat", { targetSessionId: sessionId }, sessionId);
 					setState({ linked: null, guideQueue: null, loaded: true });
 					setGuideOpen(false);
 					setPickerOpen(false);
@@ -436,11 +452,11 @@
 				setBusy(true);
 				setError("");
 				try {
-					const result = await call("setLinkedPlayChatGuideQueue", {
+					const result = await rpc("setLinkedPlayChatGuideQueue", {
 						sessionId: sessionId,
 						items: items,
 						expectedUsed: state.guideQueue ? state.guideQueue.usedCount : undefined
-					});
+					}, sessionId);
 					setState({
 						linked: (result && result.linked) || state.linked,
 						guideQueue: (result && result.guideQueue) || null,
