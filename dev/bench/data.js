@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798103663680,
+  "lastUpdate": 1798104230379,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3564,6 +3564,60 @@ window.BENCHMARK_DATA = {
             "value": 70.25,
             "unit": "MB",
             "extra": "min=64.22, max=74.54, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "656103ad60e60d5f37aa928cc7e6a1f99e245eaa",
+          "message": "fix(mobile): start sent-draft handoff without waiting for bubble\n\nLaunch the draft on request admission, retarget the same layer when the real bubble appears, and make the flight/arrow launch more visible. Keeps the real bubble hidden only while the layer exists.",
+          "timestamp": "2026-12-24T17:16:15+08:00",
+          "tree_id": "553a58a97e7cbb9608bb9eb36dd21185ac0febed",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/656103ad60e60d5f37aa928cc7e6a1f99e245eaa"
+        },
+        "date": 1798104229081,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 356,
+            "unit": "ms",
+            "extra": "min=320, max=356, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1808,
+            "unit": "ms",
+            "extra": "min=1634, max=1881, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 353,
+            "unit": "ms",
+            "extra": "min=335, max=379, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 69.28,
+            "unit": "MB",
+            "extra": "min=64.12, max=70.68, runs=3"
           }
         ]
       }
