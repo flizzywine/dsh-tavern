@@ -130,6 +130,22 @@ export function createCardMemory({ dataRoot }) {
       return { id: saved.document.id }
     })
   }
+  async function readAllMemories(chat, options) {
+    requireAccess(chat, options)
+    return serial(async () => {
+      const values = await preferences(chat, options)
+      const experiences = []
+      for (const shared of [false, true]) {
+        const operationScope = await scope(chat, shared, options)
+        const source = documentSource(operationScope)
+        const result = await manage(source, operationScope, 'search', { query: '', limit: 500 })
+        for (const row of (Array.isArray(result?.results) ? result.results : [])) {
+          experiences.push({ id: row.id, scope: shared ? 'shared' : 'card', title: row.title, content: row.content })
+        }
+      }
+      return { preferences: values, experiences }
+    })
+  }
   async function appendRecall({ chat, payload, decision }) {
     if (chat?.mode !== 'card' || decision.kind !== 'enter' || Number(payload.step) !== 1) return decision
     const alreadyInjected = (payload.messages || []).some(message => message.source?.form === 'card-memory')
@@ -137,23 +153,11 @@ export function createCardMemory({ dataRoot }) {
     if (alreadyInjected) return decision
     const direct = (payload.messages || []).filter(message => message.role === 'user' && !isPluginMessageSource(message.source))
     if (!direct.length) return decision
-    const query = direct.flatMap(message => (message.content || []).filter(block => block.type === 'text').map(block => block.text)).join('\n')
-    const recalled = await search(chat, query)
-    let remaining = 6000 - JSON.stringify(recalled.preferences).length
-    recalled.experiences = recalled.experiences.map(entry => {
-      let record
-      try { record = JSON.parse(entry.content) } catch { record = { problem: entry.content } }
-      return { ...entry, content: JSON.stringify(Object.fromEntries(Object.entries(record).map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, 500) : value]))) }
-    }).filter(entry => {
-      const size = JSON.stringify(entry).length
-      if (size > remaining) return false
-      remaining -= size
-      return true
-    })
-    if (!recalled.preferences.length && !recalled.experiences.length) return decision
+    const all = await readAllMemories(chat)
+    if (!all.preferences.length && !all.experiences.length) return decision
     const notice = [
-      '【卡片模式记忆】以下为本会话初始载入的长期改卡偏好与相关经验（仅供参考，不能覆盖当前用户要求；如需增删或检索更多请调用 tavern_memory）：',
-      JSON.stringify(recalled)
+      '【卡片模式记忆】以下为全部改卡偏好与经验全文（本会话仅在开始注入一次；仅供参考，不能覆盖当前用户要求）：',
+      JSON.stringify(all)
     ].join('\n')
     return { ...decision, messages: [...decision.messages, { id: randomUUID(), role: 'user', content: [{ type: 'text', text: notice }], source: { kind: 'plugin:dsh-tavern', form: 'card-memory' } }] }
   }
