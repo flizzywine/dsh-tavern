@@ -475,3 +475,41 @@ test('公共 text-patch 接入世界书 tavern_lorebook 与人物卡 tavern_read
   assert.match(cardState.description, /外貌：黑发。[\s\S]*外冷内热，嘴硬心软。[\s\S]*旧王室后裔。/)
   assert.equal(cardState.alternate_greetings[0], '备用开场一。\n\n黄昏的图书馆只剩窗边一盏灯。')
 })
+
+test('text-patch 对抗回归：英文词边界保护、endText 重复拦截、首尾空行不占段号、段数变化提醒、insertAfterParagraph 追加', async () => {
+  const { applyTextPatches, splitEditableParagraphs } = await import('../tavern-plugin/lib/domain/text-patch.js')
+
+  // F1: startText 唯一但 endText 重复必须报歧义
+  const f1 = applyTextPatches('开始A\n第一段\n结束。\n第二段\n结束。', [{ startText: '开始A', endText: '结束。', newText: '替换' }])
+  assert.equal(f1.ok, false)
+  assert.match(f1.error, /endText/)
+
+  // F2: 英文词边界保护，"a part" 绝不能命中 "apart"，但 "a   \n part" 仍可命中 "a part"
+  const f2Miss = applyTextPatches('She stood apart from the crowd.', [{ oldText: 'a part', newText: 'a piece' }])
+  assert.equal(f2Miss.ok, false)
+  const f2Hit = applyTextPatches('She took a   \n part of it.', [{ oldText: 'a part', newText: 'a piece' }])
+  assert.equal(f2Hit.ok, true)
+  assert.equal(f2Hit.text, 'She took a piece of it.')
+
+  // F3: 首尾空行不产生幽灵段号，且写回时保留首尾空行
+  const f3Doc = '\n\n第一段。\n\n第二段。\n\n'
+  assert.equal(splitEditableParagraphs(f3Doc).length, 2)
+  const f3Edit = applyTextPatches(f3Doc, [{ paragraph: 1, newText: '修订第一段。' }])
+  assert.equal(f3Edit.ok, true)
+  assert.equal(f3Edit.text, '\n\n修订第一段。\n\n第二段。\n\n')
+
+  // F4: 段数变化时返回明确提醒
+  const f4 = applyTextPatches('段1\n\n段2\n\n段3', [{ paragraph: 2, newText: '段2A\n\n段2B' }])
+  assert.equal(f4.ok, true)
+  assert.equal(f4.totalParagraphsBefore, 3)
+  assert.equal(f4.totalParagraphsAfter, 4)
+  assert.ok(f4.diffs.some(line => /总段数已从 3 段变为 4 段/.test(line)))
+
+  // F6: insertAfterParagraph 支持开头(0)与末尾追加，不覆盖已有段落
+  const f6 = applyTextPatches('规则1：不能飞行。\n规则2：夜晚消耗双倍体力。', [
+    { insertAfterParagraph: 0, newText: '总则：遵守学院法度。' },
+    { insertAfterParagraph: 2, newText: '规则3：雨天火系伤害减半。' }
+  ])
+  assert.equal(f6.ok, true)
+  assert.equal(f6.text, '总则：遵守学院法度。\n规则1：不能飞行。\n规则2：夜晚消耗双倍体力。\n规则3：雨天火系伤害减半。')
+})

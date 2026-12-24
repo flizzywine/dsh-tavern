@@ -5,15 +5,26 @@ export const TEXT_PATCH_ITEM_SCHEMA = Object.freeze({
     paragraph: { type: 'integer', description: '按单个段号替换（1-based，对应带 [Pn] 段号的读取结果）。' },
     startParagraph: { type: 'integer', description: '按段号范围替换的起始段号（1-based）。' },
     endParagraph: { type: 'integer', description: '按段号范围替换的结束段号（1-based）。' },
-    startText: { type: 'string', description: '首尾锚点替换的开头十余字（须唯一命中区间）。' },
-    endText: { type: 'string', description: '首尾锚点替换的结尾十余字（须唯一命中区间）。' },
-    oldText: { type: 'string', description: '短句精确替换的原文片段（须全局唯一；自动容错多余空格与换行）。' },
-    newText: { type: 'string', required: true, description: '替换后的新文本（传空字符串可删除目标段落/片段）。' }
+    insertAfterParagraph: { type: 'integer', description: '在指定段号之后插入新段落（0 表示插到最开头，填末段号表示追加到末尾），不覆盖已有段落。' },
+    startText: { type: 'string', description: '首尾锚点替换的开头十余字（须全局唯一）。' },
+    endText: { type: 'string', description: '首尾锚点替换的结尾十余字（须在 startText 之后唯一命中）。' },
+    oldText: { type: 'string', description: '短句精确替换的原文片段（须全局唯一；自动容错中文侧多余空格与换行，保护英文词边界）。' },
+    newText: { type: 'string', required: true, description: '替换或插入的新文本（替换模式下传空字符串可删除目标段落/片段）。' }
   }
 })
 
-export function splitEditableParagraphs(text) {
-  const parts = String(text || '').split(/(\r?\n(?:[ \t]*\r?\n)*)/)
+export function parseEditableParagraphs(text) {
+  const raw = String(text || '')
+  if (!raw.trim()) {
+    return { leadingSep: raw, paragraphs: [], trailingSep: '' }
+  }
+  const leadMatch = raw.match(/^(?:[ \t]*\r?\n)+/)
+  const leadingSep = leadMatch ? leadMatch[0] : ''
+  const afterLead = raw.slice(leadingSep.length)
+  const trailMatch = afterLead.match(/(?:\r?\n[ \t]*)+$/)
+  const trailingSep = trailMatch ? trailMatch[0] : ''
+  const core = trailingSep ? afterLead.slice(0, afterLead.length - trailingSep.length) : afterLead
+  const parts = core.split(/(\r?\n(?:[ \t]*\r?\n)*)/)
   const paragraphs = []
   for (let i = 0; i < parts.length; i += 2) {
     paragraphs.push({
@@ -22,35 +33,66 @@ export function splitEditableParagraphs(text) {
       sepAfter: parts[i + 1] ?? ''
     })
   }
-  return paragraphs
+  return { leadingSep, paragraphs, trailingSep }
 }
 
-export function joinEditableParagraphs(paragraphs) {
-  return paragraphs.map((p, idx) => p.text + (idx < paragraphs.length - 1 ? (p.sepAfter || '\n\n') : '')).join('')
+export function splitEditableParagraphs(text) {
+  return parseEditableParagraphs(text).paragraphs
+}
+
+export function joinEditableParagraphs(parsed) {
+  const { leadingSep = '', paragraphs = [], trailingSep = '' } = Array.isArray(parsed)
+    ? { leadingSep: '', paragraphs: parsed, trailingSep: '' }
+    : (parsed || {})
+  if (!paragraphs.length) return leadingSep + trailingSep
+  const body = paragraphs
+    .map((p, idx) => p.text + (idx < paragraphs.length - 1 ? (p.sepAfter || '\n\n') : ''))
+    .join('')
+  return leadingSep + body + trailingSep
+}
+
+function isAsciiWordChar(ch) {
+  return Boolean(ch) && /^[A-Za-z0-9_]$/.test(ch)
+}
+
+function normalizeWithOrigMap(text) {
+  const normChars = []
+  const origIndices = []
+  const s = String(text || '')
+  let i = 0
+  while (i < s.length) {
+    if (/\s/.test(s[i])) {
+      const spaceStart = i
+      while (i < s.length && /\s/.test(s[i])) i += 1
+      const prev = normChars.length > 0 ? normChars[normChars.length - 1] : ''
+      const next = i < s.length ? s[i] : ''
+      if (isAsciiWordChar(prev) && isAsciiWordChar(next)) {
+        normChars.push(' ')
+        origIndices.push(spaceStart)
+      }
+      continue
+    }
+    normChars.push(s[i])
+    origIndices.push(i)
+    i += 1
+  }
+  return { norm: normChars.join(''), origIndices }
 }
 
 export function normalizedFindSpans(haystack, needle) {
-  const normChars = []
-  const origIndices = []
-  for (let i = 0; i < haystack.length; i += 1) {
-    const ch = haystack[i]
-    if (/\s/.test(ch)) continue
-    normChars.push(ch)
-    origIndices.push(i)
-  }
-  const normHay = normChars.join('')
-  const normNeedle = String(needle || '').replace(/\s+/g, '')
-  if (!normNeedle) return []
+  const hay = normalizeWithOrigMap(haystack)
+  const ndl = normalizeWithOrigMap(needle).norm
+  if (!ndl) return []
   const spans = []
   let from = 0
   while (true) {
-    const at = normHay.indexOf(normNeedle, from)
+    const at = hay.norm.indexOf(ndl, from)
     if (at < 0) break
-    const startOrig = origIndices[at]
-    const lastNormIdx = at + normNeedle.length - 1
-    const endOrig = origIndices[lastNormIdx] + 1
+    const startOrig = hay.origIndices[at]
+    const lastNormIdx = at + ndl.length - 1
+    const endOrig = hay.origIndices[lastNormIdx] + 1
     spans.push({ start: startOrig, end: endOrig })
-    from = at + normNeedle.length
+    from = at + ndl.length
   }
   return spans
 }
@@ -95,50 +137,107 @@ function previewSnippet(text, maxLen = 36) {
   return clean.length > maxLen ? clean.slice(0, maxLen) + '…' : clean
 }
 
+function countTotalParagraphs(parts) {
+  return parts.reduce((sum, part) => sum + splitEditableParagraphs(part).length, 0)
+}
+
 export function applyTextPatches(textParts, replacements, options = {}) {
   const isSingleString = typeof textParts === 'string'
   const next = isSingleString ? [textParts] : textParts.slice()
   const spanBoundaryError = options.spanBoundaryError || '跨越了不可合并的区块边界，请拆分成前后分别修订。'
   const readHint = options.readHint || '请先读取带段号的原文。'
+  const totalBefore = countTotalParagraphs(next)
 
-  const paraEntries = []
+  const paraOps = []
   const textEntries = []
   for (let i = 0; i < replacements.length; i += 1) {
     const entry = replacements[i]
     if (!entry || typeof entry !== 'object') {
       return { ok: false, error: `第 ${i + 1} 条替换格式无效。` }
     }
-    const isPara = entry.paragraph !== undefined || entry.startParagraph !== undefined || entry.endParagraph !== undefined
-    if (isPara) paraEntries.push({ entry, idx: i })
-    else textEntries.push({ entry, idx: i })
+    const isInsert = entry.insertAfterParagraph !== undefined
+    const isReplacePara = entry.paragraph !== undefined || entry.startParagraph !== undefined || entry.endParagraph !== undefined
+    if (isInsert && isReplacePara) {
+      return { ok: false, error: `第 ${i + 1} 条操作不能同时指定 insertAfterParagraph 与 paragraph/startParagraph。` }
+    }
+    if (isInsert) {
+      const afterP = Number(entry.insertAfterParagraph)
+      if (!Number.isSafeInteger(afterP) || afterP < 0) {
+        return { ok: false, error: `第 ${i + 1} 条插入的 insertAfterParagraph 须为 >= 0 的整数。` }
+      }
+      if (typeof entry.newText !== 'string' || !entry.newText.trim()) {
+        return { ok: false, error: `第 ${i + 1} 条插入的 newText 不能为空。` }
+      }
+      paraOps.push({ kind: 'insert', entry, idx: i, sortKey: afterP, afterP })
+    } else if (isReplacePara) {
+      const startP = Number(entry.startParagraph ?? entry.paragraph)
+      const endP = Number(entry.endParagraph ?? entry.paragraph ?? startP)
+      if (!Number.isSafeInteger(startP) || !Number.isSafeInteger(endP) || startP < 1 || endP < startP) {
+        return { ok: false, error: `第 ${i + 1} 条替换的段号范围无效（startParagraph/endParagraph 须为递增正整数）。` }
+      }
+      paraOps.push({ kind: 'replace', entry, idx: i, sortKey: startP, startP, endP })
+    } else {
+      textEntries.push({ entry, idx: i })
+    }
   }
 
-  const resolvedParas = []
-  for (const { entry, idx } of paraEntries) {
-    const startP = Number(entry.startParagraph ?? entry.paragraph)
-    const endP = Number(entry.endParagraph ?? entry.paragraph ?? startP)
-    if (!Number.isSafeInteger(startP) || !Number.isSafeInteger(endP) || startP < 1 || endP < startP) {
-      return { ok: false, error: `第 ${idx + 1} 条替换的段号范围无效（startParagraph/endParagraph 须为递增正整数）。` }
-    }
-    resolvedParas.push({ entry, idx, startP, endP })
-  }
-  resolvedParas.sort((a, b) => b.startP - a.startP)
-  for (let i = 1; i < resolvedParas.length; i += 1) {
-    if (resolvedParas[i].endP >= resolvedParas[i - 1].startP) {
-      return { ok: false, error: `段号替换范围存在重叠（[P${resolvedParas[i].startP}-P${resolvedParas[i].endP}] 与 [P${resolvedParas[i - 1].startP}-P${resolvedParas[i - 1].endP}]），请合并后重试。` }
+  // Sort paragraph operations descending (inserts after the same paragraph run before replacing that paragraph)
+  paraOps.sort((a, b) => b.sortKey - a.sortKey || (a.kind === 'insert' ? -1 : 1))
+  const replaceOpsOnly = paraOps.filter(op => op.kind === 'replace')
+  for (let i = 1; i < replaceOpsOnly.length; i += 1) {
+    if (replaceOpsOnly[i].endP >= replaceOpsOnly[i - 1].startP) {
+      return { ok: false, error: `段号替换范围存在重叠（[P${replaceOpsOnly[i].startP}-P${replaceOpsOnly[i].endP}] 与 [P${replaceOpsOnly[i - 1].startP}-P${replaceOpsOnly[i - 1].endP}]），请合并后重试。` }
     }
   }
 
   const diffs = []
   let appliedCount = 0
 
-  for (const { entry, idx, startP, endP } of resolvedParas) {
+  for (const op of paraOps) {
+    const parsedParts = next.map(t => parseEditableParagraphs(t))
+    if (op.kind === 'insert') {
+      const newText = op.entry.newText
+      if (op.afterP === 0) {
+        const parsed = parsedParts[0]
+        const sep = parsed.paragraphs[0]?.sepAfter || '\n\n'
+        parsed.paragraphs.unshift({ index: 1, text: newText, sepAfter: sep })
+        next[0] = joinEditableParagraphs(parsed)
+        diffs.push(`[插于开头] +「${previewSnippet(newText)}」`)
+        appliedCount += 1
+        continue
+      }
+      let cursor = 0
+      let located = null
+      for (let partIdx = 0; partIdx < parsedParts.length; partIdx += 1) {
+        const paras = parsedParts[partIdx].paragraphs
+        for (let localIdx = 0; localIdx < paras.length; localIdx += 1) {
+          cursor += 1
+          if (cursor === op.afterP) { located = { partIdx, localIdx }; break }
+        }
+        if (located) break
+      }
+      if (!located) {
+        return { ok: false, error: `第 ${op.idx + 1} 条插入的 insertAfterParagraph=${op.afterP} 超出范围（当前共 ${cursor} 段）。` }
+      }
+      const parsed = parsedParts[located.partIdx]
+      const paras = parsed.paragraphs
+      const prevSep = paras[located.localIdx].sepAfter || (located.localIdx > 0 ? paras[located.localIdx - 1].sepAfter : '') || '\n\n'
+      const nextSep = paras[located.localIdx].sepAfter
+      paras[located.localIdx].sepAfter = prevSep
+      paras.splice(located.localIdx + 1, 0, { index: located.localIdx + 2, text: newText, sepAfter: nextSep })
+      next[located.partIdx] = joinEditableParagraphs(parsed)
+      diffs.push(`[插于 P${op.afterP} 后] +「${previewSnippet(newText)}」`)
+      appliedCount += 1
+      continue
+    }
+
+    const { entry, idx, startP, endP } = op
     const newText = typeof entry.newText === 'string' ? entry.newText : ''
-    const partParas = next.map(t => splitEditableParagraphs(t))
     let cursor = 0
     const targets = []
-    for (let partIdx = 0; partIdx < partParas.length; partIdx += 1) {
-      for (let localIdx = 0; localIdx < partParas[partIdx].length; localIdx += 1) {
+    for (let partIdx = 0; partIdx < parsedParts.length; partIdx += 1) {
+      const paras = parsedParts[partIdx].paragraphs
+      for (let localIdx = 0; localIdx < paras.length; localIdx += 1) {
         cursor += 1
         if (cursor >= startP && cursor <= endP) targets.push({ partIdx, localIdx })
       }
@@ -151,7 +250,8 @@ export function applyTextPatches(textParts, replacements, options = {}) {
       return { ok: false, error: `第 ${idx + 1} 条替换${spanBoundaryError}` }
     }
     const partIdx = targets[0].partIdx
-    const paras = partParas[partIdx]
+    const parsed = parsedParts[partIdx]
+    const paras = parsed.paragraphs
     const firstLocal = targets[0].localIdx
     const lastLocal = targets[targets.length - 1].localIdx
     const beforeSlice = paras.slice(firstLocal, lastLocal + 1).map(p => p.text).join('\n')
@@ -161,7 +261,7 @@ export function applyTextPatches(textParts, replacements, options = {}) {
       const sepAfter = paras[lastLocal].sepAfter
       paras.splice(firstLocal, lastLocal - firstLocal + 1, { index: firstLocal + 1, text: newText, sepAfter })
     }
-    next[partIdx] = joinEditableParagraphs(paras)
+    next[partIdx] = joinEditableParagraphs(parsed)
     const label = startP === endP ? `P${startP}` : `P${startP}-P${endP}`
     diffs.push(`[${label}] 「${previewSnippet(beforeSlice)}」→「${previewSnippet(newText)}」`)
     appliedCount += 1
@@ -175,27 +275,40 @@ export function applyTextPatches(textParts, replacements, options = {}) {
       if (!startNeedle || !endNeedle) {
         return { ok: false, error: `第 ${idx + 1} 条锚点替换需要同时提供非空的 startText 和 endText。` }
       }
-      const spans = []
+      const startHits = []
       for (let p = 0; p < next.length; p += 1) {
         let from = 0
         while (true) {
           const s = next[p].indexOf(startNeedle, from)
           if (s < 0) break
-          const e = next[p].indexOf(endNeedle, s + startNeedle.length)
-          if (e < 0) break
-          spans.push({ part: p, start: s, end: e + endNeedle.length })
+          startHits.push({ part: p, start: s })
           from = s + startNeedle.length
         }
       }
-      if (spans.length === 0) {
-        return { ok: false, error: `第 ${idx + 1} 条锚点替换未找到由 startText 到 endText 的区间，${readHint}` }
+      if (startHits.length === 0) {
+        return { ok: false, error: `第 ${idx + 1} 条锚点替换未找到 startText，${readHint}` }
       }
-      if (spans.length > 1) {
-        return { ok: false, error: `第 ${idx + 1} 条锚点替换命中了 ${spans.length} 处区间，请加长 startText/endText 或改用段号替换。` }
+      if (startHits.length > 1) {
+        return { ok: false, error: `第 ${idx + 1} 条锚点替换的 startText 命中了 ${startHits.length} 处，请加长 startText 或改用段号替换。` }
       }
-      const hit = spans[0]
-      const beforeSlice = next[hit.part].slice(hit.start, hit.end)
-      next[hit.part] = next[hit.part].slice(0, hit.start) + newText + next[hit.part].slice(hit.end)
+      const { part, start } = startHits[0]
+      const endHits = []
+      let endFrom = start + startNeedle.length
+      while (true) {
+        const e = next[part].indexOf(endNeedle, endFrom)
+        if (e < 0) break
+        endHits.push(e + endNeedle.length)
+        endFrom = e + endNeedle.length
+      }
+      if (endHits.length === 0) {
+        return { ok: false, error: `第 ${idx + 1} 条锚点替换未在 startText 之后找到 endText，${readHint}` }
+      }
+      if (endHits.length > 1) {
+        return { ok: false, error: `第 ${idx + 1} 条锚点替换在 startText 之后命中了 ${endHits.length} 处 endText（存在歧义），请加长 endText 或改用段号替换。` }
+      }
+      const end = endHits[0]
+      const beforeSlice = next[part].slice(start, end)
+      next[part] = next[part].slice(0, start) + newText + next[part].slice(end)
       diffs.push(`[锚点] 「${previewSnippet(beforeSlice)}」→「${previewSnippet(newText)}」`)
       appliedCount += 1
       continue
@@ -203,7 +316,7 @@ export function applyTextPatches(textParts, replacements, options = {}) {
 
     const oldText = typeof entry.oldText === 'string' ? entry.oldText : ''
     if (!oldText) {
-      return { ok: false, error: `第 ${idx + 1} 条替换缺少定位条件（请提供 paragraph / startParagraph+endParagraph / startText+endText / oldText 之一）。` }
+      return { ok: false, error: `第 ${idx + 1} 条替换缺少定位条件（请提供 paragraph / startParagraph+endParagraph / insertAfterParagraph / startText+endText / oldText 之一）。` }
     }
     const literalHits = []
     for (let p = 0; p < next.length; p += 1) {
@@ -241,9 +354,14 @@ export function applyTextPatches(textParts, replacements, options = {}) {
     appliedCount += 1
   }
 
+  const totalAfter = countTotalParagraphs(next)
+  if (totalAfter !== totalBefore) {
+    diffs.push(`注意：总段数已从 ${totalBefore} 段变为 ${totalAfter} 段，后续若继续按段号修订请先重新 read 获取最新段号。`)
+  }
+
   return isSingleString
-    ? { ok: true, text: next[0], texts: next, appliedCount, diffs }
-    : { ok: true, texts: next, appliedCount, diffs }
+    ? { ok: true, text: next[0], texts: next, appliedCount, diffs, totalParagraphsBefore: totalBefore, totalParagraphsAfter: totalAfter }
+    : { ok: true, texts: next, appliedCount, diffs, totalParagraphsBefore: totalBefore, totalParagraphsAfter: totalAfter }
 }
 
 export function formatPatchDiffs(diffs) {
