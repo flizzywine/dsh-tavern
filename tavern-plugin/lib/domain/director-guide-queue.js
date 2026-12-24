@@ -330,6 +330,7 @@ export function formatLinkedPlayChatContext({ sourceChat, editorChat, rawQueue, 
     '- 查更早剧情或核对细节：用 `tavern_recall_history`（按关键词搜索或按轮次 `turn` 读取，核对单轮时 `radius` 设为 0）。',
     '- 查该局面板变量/数值状态：用 `tavern_read_variables`（以已保存值为准）。',
     '- 查看/编辑该局待用 Guide 队列：用 `tavern_get_guide` / `tavern_set_guide`（每条保持简短笼统 1～2 句，只定大致方向或基调，不替正文写分镜与台词；只讨论时不擅自修改，等玩家确认后再写入）。',
+    '- 事后修订关联对局的任意一轮正文：用 `tavern_edit_play_story`（优先用 `replacements` 做局部精确替换，或用 `text` 整轮重写；只讨论时不擅自修订正文，等玩家明确要求或确认后再落盘）。',
     '- 排查正则、模型原文、真实请求、世界书召回或 iframe 异常：用 `tavern_read_play_chat`（从 `layer="overview"` 开始按需下钻）。',
     '- 修改人物卡或世界书前先确认目标；只讨论时不擅自落盘，等玩家明确要求或确认后再修改。'
   ].join('\n')

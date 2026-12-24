@@ -221,3 +221,58 @@ test('卡片工作台关联游玩对话的 Guide 队列读写与上下文格式�
   assert.equal(removed.ok, true)
   assert.deepEqual(inspectGuideQueue(source).pending, ['雨停后去天台谈心', '第二天社团招新'])
 })
+
+test('卡片工作台通过 tavern_edit_play_story 事后局部修订或整轮重写关联对局正文', async () => {
+  const { registerDirectorGuideTools } = await import('../tavern-plugin/lib/tools/director-guide.js')
+  const { source, editor } = chats()
+  editor.workspace.mountedResources = [createPlayChatDebugReference(editor, source, 2, { title: '校园日常' })]
+
+  const savedCalls = []
+  const timelineEvents = []
+  const currentTexts = ['她推开教室门，看见窗外正下着细雨。']
+  const registered = new Map()
+  registerDirectorGuideTools({
+    chatForSession: async () => editor,
+    resolveLinkedPlayChat: async () => source,
+    getGuideQueue: async () => ({ used: [], pending: [], currentTurn: 2 }),
+    editGuideQueue: async () => ({ ok: true, pending: [], currentTurn: 2, summary: '' }),
+    bodyEditor: {
+      async read(_sessionId, { messageIndex }) {
+        return { messageIndex, token: 'tok-1', turn: 2, parts: [{ kind: 'text', text: currentTexts[0] }] }
+      },
+      async save(_sessionId, payload) {
+        savedCalls.push(payload)
+        currentTexts[0] = payload.texts[0]
+        return { ok: true }
+      }
+    },
+    notifyPluginTimeline: (sessionId, kind, detail) => timelineEvents.push([sessionId, kind, detail]),
+    tools: { register(def) { registered.set(def.name, def) } }
+  })
+
+  const editTool = registered.get('tavern_edit_play_story')
+  const partial = await editTool.execute({
+    turn: 2,
+    replacements: [{ oldText: '正下着细雨', newText: '夕阳斜照在课桌上' }]
+  }, {})
+  assert.equal(partial.ok, true)
+  assert.match(partial.text, /局部修订 1 处/)
+  assert.equal(currentTexts[0], '她推开教室门，看见窗外夕阳斜照在课桌上。')
+  assert.equal(savedCalls[0].messageIndex, 2)
+  assert.deepEqual(timelineEvents, [[source.sessionId, 'edit', { turn: 2 }]])
+
+  const miss = await editTool.execute({
+    turn: 2,
+    replacements: [{ oldText: '不存在的句子', newText: 'x' }]
+  }, {})
+  assert.equal(miss.ok, false)
+  assert.match(miss.text, /未在目标轮次正文中找到/)
+
+  const rewrite = await editTool.execute({
+    turn: 2,
+    text: '走廊尽头传来下课铃声，她轻轻合上了笔记本。'
+  }, {})
+  assert.equal(rewrite.ok, true)
+  assert.match(rewrite.text, /整轮重写/)
+  assert.equal(currentTexts[0], '走廊尽头传来下课铃声，她轻轻合上了笔记本。')
+})

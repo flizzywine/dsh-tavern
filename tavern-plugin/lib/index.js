@@ -3924,6 +3924,8 @@ export async function apply(ctx, config) {
       resolveLinkedPlayChat,
       getGuideQueue: getGuideQueueForSession,
       editGuideQueue: editGuideQueueForSession,
+      bodyEditor,
+      notifyPluginTimeline,
       tools,
     })
 
