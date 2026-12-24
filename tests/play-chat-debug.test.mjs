@@ -279,3 +279,87 @@ test('卡片工作台通过 tavern_edit_play_story 事后局部修订或整轮�
   assert.match(rewrite.text, /整轮重写/)
   assert.equal(currentTexts[0], '走廊尽头传来下课铃声，她轻轻合上了笔记本。')
 })
+
+test('tavern_edit_play_story 支持带段号读取、按段号/首尾锚点/空白容错局部替换，并拦截跨 HTML 边界', async () => {
+  const { registerDirectorGuideTools } = await import('../tavern-plugin/lib/tools/director-guide.js')
+  const { source, editor } = chats()
+  editor.workspace.mountedResources = [createPlayChatDebugReference(editor, source, 2, { title: '长文修订测试' })]
+  source._storageRevision = 12
+
+  const partsState = [
+    [
+      '第一段：雨夜站台。',
+      '“你终于来了。”她轻声说道。',
+      '第三段：时钟指向十一点半，  \r\n远处的列车鸣笛声穿过潮湿空气。',
+      '“你终于来了。”她轻声说道。'
+    ].join('\n\n'),
+    '状态栏之后的正文：他接过旧钥匙。'
+  ]
+  const registered = new Map()
+  registerDirectorGuideTools({
+    chatForSession: async () => editor,
+    resolveLinkedPlayChat: async () => source,
+    getGuideQueue: async () => ({ used: [], pending: [], currentTurn: 2 }),
+    editGuideQueue: async () => ({ ok: true, pending: [], currentTurn: 2, summary: '' }),
+    bodyEditor: {
+      async read(_sessionId, { messageIndex, revision }) {
+        return {
+          messageIndex,
+          revision,
+          token: 'tok-2',
+          turn: 2,
+          parts: [
+            { kind: 'text', text: partsState[0] },
+            { kind: 'html' },
+            { kind: 'text', text: partsState[1] }
+          ]
+        }
+      },
+      async save(_sessionId, payload) {
+        partsState[0] = payload.texts[0]
+        partsState[1] = payload.texts[1]
+        return { ok: true }
+      }
+    },
+    tools: { register(def) { registered.set(def.name, def) } }
+  })
+
+  const editTool = registered.get('tavern_edit_play_story')
+
+  // 1) 带段号按关键词定位读取
+  const readHit = await editTool.execute({ action: 'read', turn: 2, query: '十一点半' }, {})
+  assert.equal(readHit.ok, true)
+  assert.match(readHit.text, /\[P3\]/)
+
+  // 2) 重复台词按段号精准只改 [P5]（因为第3句含 \r\n 拆成 [P3][P4]）
+  const byPara = await editTool.execute({
+    action: 'edit',
+    turn: 2,
+    replacements: [{ paragraph: 5, newText: '“我就知道你会来。”她抬头微笑。' }]
+  }, {})
+  assert.equal(byPara.ok, true)
+  assert.match(byPara.text, /\[P5\]/)
+  assert.match(partsState[0], /“你终于来了。”她轻声说道。[\s\S]*“我就知道你会来。”她抬头微笑。/)
+
+  // 3) 忽略空白漂移的唯一局部替换 + 首尾锚点替换
+  const byDriftAndAnchor = await editTool.execute({
+    action: 'edit',
+    turn: 2,
+    replacements: [
+      { oldText: '时钟指向十一点半，远处的列车鸣笛声', newText: '时钟指向午夜，远处的汽笛声' },
+      { startText: '状态栏之后的', endText: '旧钥匙。', newText: '状态栏之后的正文：他紧紧握住了那把旧钥匙。' }
+    ]
+  }, {})
+  assert.equal(byDriftAndAnchor.ok, true)
+  assert.match(partsState[0], /时钟指向午夜，远处的汽笛声穿过潮湿空气。/)
+  assert.equal(partsState[1], '状态栏之后的正文：他紧紧握住了那把旧钥匙。')
+
+  // 4) 跨 HTML 边界必须安全拦截（此时 [P1]..[P4] 在前，[P5] 在 HTML 后）
+  const crossHtml = await editTool.execute({
+    action: 'edit',
+    turn: 2,
+    replacements: [{ startParagraph: 4, endParagraph: 5, newText: '非法跨块' }]
+  }, {})
+  assert.equal(crossHtml.ok, false)
+  assert.match(crossHtml.text, /HTML/)
+})
