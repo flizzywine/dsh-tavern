@@ -132,6 +132,8 @@ function galEnter(sessionId, target) {
     }
     galOpen(sessionId, target);
 }
+// A button a card's plugin placed: it may outlive its floor, so it acts only while its game is the open one.
+function galEnterCurrent(sessionId) { if (getSessionId() === sessionId) galEnter(sessionId); }
 function galOpen(sessionId, target) {
     if (!galStageAvailable.get()) return;
     playCue("open"); // ui-sfx.js (fetches only this cue; the rest follow the entry)
@@ -223,7 +225,7 @@ function galStageShortcut(isBlocked = () => false) {
         window.removeEventListener("keydown", onKey, true);
     };
 }
-return {galKeyboardFocus:() => document.documentElement.hasAttribute("data-fork-keynav"), galCoverChat, galUncover, galHandover, galHandoverEnd, galStageAvailable, galStageLifetime, galActive, galEntering, galEnter, galOpen, galMenuRequest, galEscapeLock, galLeave, galLeaveNow, galStageShortcut,
+return {galKeyboardFocus:() => document.documentElement.hasAttribute("data-fork-keynav"), galCoverChat, galUncover, galHandover, galHandoverEnd, galStageAvailable, galStageLifetime, galActive, galEntering, galEnter, galEnterCurrent, galOpen, galMenuRequest, galEscapeLock, galLeave, galLeaveNow, galStageShortcut,
     getEntry: () => galEntry,
     getEntryPage: () => galEntryPage,
     visit: () => galVisit,

@@ -953,9 +953,6 @@ function createTavernStoryTranscriptFeature(deps) {
 								h('span', { className: 'dsh-tavern-story-regen-bar' }),
 								h('span', { className: 'dsh-tavern-story-regen-bar' }),
 								h('span', { className: 'dsh-tavern-story-regen-bar' })))
-						: row.greeting && typeof GalStageOpeningEntry === 'function'
-							// the opening floor of a card played on the stage is its opening panel, the greeting inside (stage views.cjs OpeningEntry)
-							? tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), h(GalStageOpeningEntry, { sessionId: props.sessionId }, h('div', { className: 'dsh-tavern-story-body' }, turnBody)), h('div', { className: 'dsh-tavern-story-body' }, turnBody))
 							: h('div', { className: 'dsh-tavern-story-body' }, turnBody),
 			row.greeting && !props.running && props.helperView?.tavernHelper?.openingHost
 				? h(TavernOpeningNav, { sessionId: props.sessionId, opening: props.helperView.tavernHelper.openingHost,

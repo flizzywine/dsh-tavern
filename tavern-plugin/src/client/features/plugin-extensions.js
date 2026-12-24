@@ -1413,8 +1413,16 @@
 				return rows.length ? React.createElement(TavernPluginDialogueBubbles, {sessionId:input.gameId,
 					owner:JSON.stringify([input.gameId, input.turn, view.key]), lines:rows}) : null;
 			};
-			const rendered = view.render({...input, renderBubbles});
+			const stageEntry = input.greeting === true && input.settled ? React.createElement(tavernStageEntry(input.gameId)) : null;
+			const rendered = view.render({...input, renderBubbles, stageEntry});
 			return rendered === null || rendered === undefined ? props.fallback : rendered;
+		}
+		// The stage button a card may place in its opening: one component per game, bound to that game and taking no props, so an
+		// element a plugin keeps or copies still means that game only. Kept, so a redraw never remounts the button.
+		const tavernStageEntries = new Map();
+		function tavernStageEntry(gameId) {
+			if (!tavernStageEntries.has(gameId)) tavernStageEntries.set(gameId, () => tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), React.createElement(GalStageEntryButton, {sessionId: gameId})));
+			return tavernStageEntries.get(gameId);
 		}
 		/** A turn's story in the chosen plugin look; Tavern's own rendering when there is none or it fails. */
 		function tavernTurnViewElement(choice, input, body) {

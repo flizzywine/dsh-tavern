@@ -1452,7 +1452,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 }
 .fork-gal-toggle { display: inline-flex; align-items: center; gap: 4px; }
 .fork-gal-toggle.on { color: var(--fork-accent); }
-/* the opening floor's way into the stage for a card played there (stage views.cjs OpeningEntry) */
 /* Effects quality (machine preference): low = dimmed sparkle with a slash */
 /* Background library */
 .fork-bg-tags { display: flex; flex-wrap: wrap; gap: 6px; }
