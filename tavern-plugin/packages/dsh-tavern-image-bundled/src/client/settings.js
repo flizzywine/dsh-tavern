@@ -1950,32 +1950,45 @@
       function workflowCard() {
         const list = data.workflows || []
         const legacySelection = config.promptSystem === 'worldbook'
-        // 判定"读到的详情是不是当前这张"：file 或 id 任一匹配即可（file 由前端补进来）
-        const detail = (wfDetail && (String(wfDetail.file ?? '') === String(wfOpen) || String(wfDetail.__id ?? '') === String(wfOpen))) ? wfDetail : null
+        const generation = workflowRead.current
+        const detail = wfDetail?.file === wfOpen ? wfDetail : null
+        const activeValues = detail && wfValues?.__file === detail.file ? wfValues : null
 
         const mappingDirty = Object.keys(detail?.draft || {}).length > 0
-        const valuesDirty = Object.keys(wfValues?.edited || {}).length > 0
+        const valuesDirty = Object.keys(activeValues?.edited || {}).length > 0
         const sizeNodeCount = new Set((detail?.bindings?.size || []).map(item => item.node)).size
 
-        async function openWorkflow(file, force = false) {
+        function openWorkflow(file, force = false, note = '') {
           const request = ++workflowRead.current
+          setWfDetail(null)
+          if (!force && wfOpen === file) { setWfOpen(''); setWfValues(null); return }
+          setWfOpen(file)
+          return readWorkflow(file, request, note)
+        }
+
+        async function readWorkflow(file, request, note) {
           setWfValues(null)
-          if (!force && wfOpen === file) { setWfOpen(''); setWfDetail(null); return }
-          setWfOpen(file); setWfDetail(null); setWfNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
+          setWfNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
           try {
             const r = await post('/workflow-bindings', { file })
             if (request !== workflowRead.current) return
             if (!r?.ok) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f0a9e088", { p0: r?.error || '' }) : ('读失败：' + (r?.error || '')))); return }
             setWfDetail({ ...r.workflow, file, mapping: r.mapping, revision: r.revision, fields: r.fields || [], loraOrderPairs: r.loraOrderPairs || [] })
-            setWfNote('')
-            const baseName = String(file).split(/[\\/]/).pop()
             try {
-              const v = await post('/workflow-values', { file: baseName })
+              const v = await post('/workflow-values', { file, revision: r.revision })
               if (request !== workflowRead.current) return
-              setWfValues(v?.ok ? { ...v.values, __file: baseName } : { __file: baseName, __error: String(v?.error || (globalThis.__dshTavernT?.("imageSettings.6add7de7") ?? "接口没返回数据")) })
-            } catch (e) { if (request === workflowRead.current) setWfValues({ __file: baseName, __error: String(e?.message ?? e) }) }
+              setWfValues(v?.ok ? { ...v.values, __file: file, __revision: r.revision }
+                : { __file: file, __error: String(v?.error || (globalThis.__dshTavernT?.("imageSettings.6add7de7") ?? "接口没返回数据")) })
+              setWfNote(v?.ok ? note : '')
+            } catch (e) {
+              if (request !== workflowRead.current) return
+              setWfValues({ __file: file, __error: String(e?.message ?? e) })
+              setWfNote('')
+            }
             post('/loras-available', {}).then(x => { if (x?.ok && (x.loras || []).length) setLoraList(x.loras) }).catch(() => {})
-          } catch (e) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f0a9e088", { p0: e?.message ?? e }) : ('读失败：' + (e?.message ?? e)))) }
+          } catch (e) {
+            if (request === workflowRead.current) setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f0a9e088", { p0: e?.message ?? e }) : ('读失败：' + (e?.message ?? e))))
+          }
         }
 
         function patchLora(lora, patch) {
@@ -2017,27 +2030,34 @@
 
         /** 保存简单编辑的参数值。 */
         async function saveWfValues() {
-          if (!wfValues) return
-          const v = wfValues
+          const v = activeValues
+          if (generation !== workflowRead.current || !v?.__revision || v.saving || mappingDirty) return
           const payload = {}
           for (const key of Object.keys(v.edited || {})) {
             if (['positive', 'negative', 'model'].includes(key)) payload[key] = v[key]
             else if (v[key] !== '' && Number.isFinite(Number(v[key]))) payload[key] = Number(v[key])
           }
+          const request = ++workflowRead.current
+          setWfValues({ ...v, saving: true })
           try {
-            const r = await post('/workflow-values', { file: v.__file, revision: detail.revision, values: payload })
+            const r = await post('/workflow-values', { file: detail.file, revision: v.__revision, values: payload })
+            if (request !== workflowRead.current) return
             if (!r?.ok) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: r?.error || '' }) : ('保存失败：' + (r?.error || '')))); return }
             if (!r.changed?.length) {
               setWfNote('没有可保存的参数修改，请检查字段映射和输入值')
               return
             }
             setWfDetail(current => current?.file === detail.file ? { ...current, revision: r.revision, mapping: r.mapping || current.mapping } : current)
-            setWfValues(current => current === v ? { ...current, edited: {} } : current)
+            setWfValues({ ...v, __revision: r.revision, edited: {} })
             setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.1389ed8b", { p0: (r.changed || []).join('、') }) : ('✓ 已保存（' + (r.changed || []).join('、') + '）')))
             if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageSettings.d50b81db") ?? "工作流参数已保存"))
             const st2 = await jsonFetch(BASE + '/state?view=panel', { cache: 'no-store' }).catch(() => null)
-            if (st2) receiveState(st2)
-          } catch (e) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: e?.message ?? e }) : ('保存失败：' + (e?.message ?? e)))) }
+            if (request === workflowRead.current && st2) receiveState(st2)
+          } catch (e) {
+            if (request === workflowRead.current) setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: e?.message ?? e }) : ('保存失败：' + (e?.message ?? e))))
+          } finally {
+            if (request === workflowRead.current) setWfValues(current => current?.saving ? { ...current, saving: false } : current)
+          }
         }
 
         async function testWorkflow(wf) {
@@ -2088,12 +2108,16 @@
         }
 
         async function saveMapping(mapping) {
+          if (generation !== workflowRead.current) return
           const result = await post('/workflow-bindings', { file: detail.file, revision: detail.revision, patch: { mapping } })
           if (!result?.ok) throw new Error(result?.error || '保存映射失败')
-          await openWorkflow(detail.file, true)
+          if (generation !== workflowRead.current) return
+          const reading = openWorkflow(detail.file, true, '映射已保存')
+          const request = workflowRead.current
+          await reading
+          if (request !== workflowRead.current) return
           const state = await jsonFetch(BASE + '/state?view=panel', { cache: 'no-store' })
-          if (state) receiveState(state)
-          setWfNote('映射已保存')
+          if (request === workflowRead.current && state) receiveState(state)
         }
         const importOutput = wfImportPreview?.draft?.outputNode || wfImportPreview?.outputNode
         const importBindings = { ...wfImportPreview?.bindings, ...wfImportPreview?.draft }
@@ -2196,7 +2220,7 @@
                         try {
                           const r = await post('/workflow', { id: wf.id, remove: true })
                           if (r?.state) receiveState(r.state)
-                          setWfOpen('')
+                          if (wfOpen === wf.file && generation === workflowRead.current) await openWorkflow(wf.file)
                         } catch (error) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9eaf5841", { p0: error?.message ?? error }) : ('删除失败：' + (error?.message ?? error)))) }
                       } }, (globalThis.__dshTavernT?.("common.2f752c00") ?? "移除")),
                       legacySelection && isCurrent ? h('label', { style: S.row },
@@ -2220,6 +2244,7 @@
         )
 
         function workflowParameters(detail) {
+          const wfValues = activeValues
           const loras = detail.bindings?.loras || []
           const compatibleRange = (from, to) => {
             const start = Math.min(from, to), end = Math.max(from, to)
@@ -2228,14 +2253,18 @@
           const lbl = (text, extra) => h('span', { style: { ...S.label, minWidth: '74px', ...extra } }, text)
           const areaStyle = { ...S.input, flex: 1, minWidth: '200px', minHeight: '54px', fontFamily: 'ui-monospace, Consolas, monospace', resize: 'vertical', boxSizing: 'border-box' }
           const editableValue = key => {
+            if (wfValues?.saving) return false
             const mapping = detail.mapping
             if (!mapping) return true
             if (mapping.markers[key]?.length) return false
             return Boolean(mapping.bindings[key]?.length || (key === 'cfg' && mapping.bindings.guidance?.length))
           }
-          const updateValue = (key, value) => setWfValues(current => ({
-            ...current, [key]: value, edited: { ...current.edited, [key]: true },
-          }))
+          const updateValue = (key, value) => {
+            if (generation !== workflowRead.current) return
+            setWfValues(current => current?.__file === detail.file && !current.saving ? {
+              ...current, [key]: value, edited: { ...current.edited, [key]: true },
+            } : current)
+          }
           const wfPromptRow = (text, key) => h('div', { style: { ...S.row, alignItems: 'flex-start' } }, lbl(text, { paddingTop: '6px' }),
             h('textarea', { disabled: !editableValue(key), value: wfValues[key] ?? '', style: areaStyle, onChange: e => updateValue(key, e.target.value) }))
           const wfNum = (key, placeholder, extra = {}) => h('input', { type: 'number', disabled: !editableValue(key), value: wfValues[key] ?? '', placeholder, style: { ...S.input, width: '88px' }, ...extra,
@@ -2256,11 +2285,9 @@
                 h('div', { style: S.row }, lbl((globalThis.__dshTavernT?.("imageSettings.4bdd408f") ?? "底模")),
                   h('input', { type: 'text', disabled: !editableValue('model'), value: wfValues.model ?? '', placeholder: (globalThis.__dshTavernT?.("imageSettings.56127008") ?? "比如 anima-turbo-v1.safetensors"), style: { ...S.input, flex: 1, minWidth: '200px' }, onChange: e => updateValue('model', e.target.value) })),
                 h('div', { style: S.row },
-                  h('button', { style: { ...buttonStyle, borderColor: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 60%, transparent)', color: 'var(--dsw-alias-brand-primary)', fontWeight: 600 }, onClick: saveWfValues }, (globalThis.__dshTavernT?.("imageSettings.255436f0") ?? "💾 保存参数")),
-                  h('button', { style: buttonStyle, onClick: async () => {
-                    const v = await post('/workflow-values', { file: wfValues.__file }).catch(() => null)
-                    if (v?.ok) setWfValues({ ...v.values, __file: wfValues.__file })
-                    setWfNote((globalThis.__dshTavernT?.("common.9e7b7e10") ?? "已重新读取"))
+                  h('button', { disabled: wfValues.saving, style: { ...buttonStyle, borderColor: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 60%, transparent)', color: 'var(--dsw-alias-brand-primary)', fontWeight: 600 }, onClick: saveWfValues }, (globalThis.__dshTavernT?.("imageSettings.255436f0") ?? "💾 保存参数")),
+                  h('button', { disabled: wfValues.saving, style: buttonStyle, onClick: () => {
+                    if (!wfValues.saving && generation === workflowRead.current) return readWorkflow(detail.file, ++workflowRead.current, (globalThis.__dshTavernT?.("common.9e7b7e10") ?? "已重新读取"))
                   } }, (globalThis.__dshTavernT?.("imageSettings.f4a59b0f") ?? "↻ 重新读取"))))
                 : h('div', { style: { color: wfValues?.__error ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-tertiary)', marginBottom: '10px' } },
                   wfValues?.__error ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.3c6738fe", { p0: wfValues.__error }) : ('读参数失败：' + wfValues.__error + '　（多半是宿主没重启，重启 DSH 后再试）')) : (globalThis.__dshTavernT?.("imageSettings.12ed01c0") ?? "读取参数中…"))),
@@ -2378,7 +2405,7 @@
       const editor = imageEditSource ? h(ImageEditWorkbench, { key: imageEditSource.url, workflows, config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null
       const graphEditor = wfGraphFile ? h(WorkflowGraphEditor, { key: wfGraphFile, file: wfGraphFile, post,
         onClose: () => setWfGraphFile(''),
-        onSaved: () => { setWfGraphFile(''); setWfOpen(''); setWfDetail(null); setWfNote((globalThis.__dshTavernT?.("imageSettings.512202a7") ?? "工作流已保存")) },
+        onSaved: () => { workflowRead.current++; setWfGraphFile(''); setWfOpen(''); setWfDetail(null); setWfValues(null); setWfNote((globalThis.__dshTavernT?.("imageSettings.512202a7") ?? "工作流已保存")) },
       }) : null
 
       const enabled = config.imageEnabled === true
