@@ -28,6 +28,7 @@ async function mount(t) {
     }
     const replies = {
       cardPluginScopes: { scopes: { scoped: ['other.json'] } },
+      listMobileCardImports: { available: true, files: [], storageAccessible: true },
       listCards: { cards: [{ name: 'Fixture card', path: cardPath }] },
       listSessions: { sessions: [] },
       listWorkbenchTasks: { tasks },
@@ -106,9 +107,12 @@ async function mount(t) {
           }, owner + ' ' + count)
           if (fail !== 'portal') return button
           return React.createElement(React.Fragment, null, button, props.view === 'home' &&
-            modules['react-dom'].createPortal(React.createElement('button', {
-              type: 'button', onClick: () => { void props.startTask('edit') },
-            }, 'Portal edit'), document.body))
+            modules['react-dom'].createPortal(React.createElement(React.Fragment, null,
+              React.createElement('button', {
+                type: 'button', onClick: () => { void props.startTask('edit') },
+              }, 'Portal edit'),
+              React.createElement('button', { type: 'button', onClick: props.closeDialog }, 'Portal close')),
+            document.body))
         },
       })
     }
@@ -151,10 +155,16 @@ async function mount(t) {
   }
 }
 
+const focused = locator => locator.evaluate(node => node === document.activeElement)
+
 test('首页按注册顺序选全局 renderer，公开只读任务，撤销或渲染失效时恢复宿主首页', async t => {
   const app = await mount(t)
   await app.open()
   await app.button(/新建人物卡/).first().waitFor()
+  await app.page.keyboard.press('Shift+Tab')
+  assert.equal(await focused(app.button('更多任务')), true)
+  await app.page.keyboard.press('Tab')
+  assert.equal(await focused(app.button('关闭')), true)
   await app.button('更多任务').click()
   await app.button(/Dynamic/).waitFor()
   await app.register('scoped')
@@ -209,6 +219,10 @@ test('渲染更新抛错后旧动作失效，默认首页仍可启动', async t 
   const blank = app.button(/空白开始/)
   await blank.waitFor()
   assert.equal(await app.dialog.evaluate(dialog => dialog.contains(document.activeElement)), true)
+  await app.page.keyboard.press('Shift+Tab')
+  assert.equal(await focused(app.button('更多任务')), true)
+  await app.page.keyboard.press('Tab')
+  assert.equal(await focused(app.button('关闭')), true)
   await app.page.evaluate(() => window.failedRenderer.startTask('blank'))
   assert.equal(app.starts.length, 0)
   await app.page.evaluate(async () => {
@@ -277,18 +291,35 @@ test('键盘焦点随工作台页面移动，外置浮层按 view 收起，关�
   await app.dialog.waitFor()
 
   const portalEdit = app.page.getByRole('button', { name: 'Portal edit' })
+  const portalClose = app.page.getByRole('button', { name: 'Portal close' })
   await portalEdit.waitFor()
-  const focused = locator => locator.evaluate(node => node === document.activeElement)
+  async function tabTo(key, target) {
+    // The portal's position in the document can differ from its position in the React tree.
+    for (let i = 0; i < 16; i++) {
+      await app.page.keyboard.press(key)
+      if (await focused(target)) return
+    }
+    assert.fail(`${key} did not reach ${target}`)
+  }
   assert.equal(await focused(app.dialog), true)
-  await app.page.keyboard.press('Shift+Tab')
-  assert.equal(await focused(app.renderer), true)
   await app.page.keyboard.press('Tab')
   assert.equal(await focused(app.button('关闭')), true)
+  await app.page.keyboard.press('Tab')
+  assert.equal(await focused(app.renderer), true)
+  await tabTo('Tab', portalEdit)
+  await app.page.keyboard.press('Tab')
+  assert.equal(await focused(portalClose), true)
+  await app.page.keyboard.press('Shift+Tab')
+  assert.equal(await focused(portalEdit), true)
+  await tabTo('Shift+Tab', app.renderer)
+  await tabTo('Shift+Tab', portalClose)
+  await app.page.keyboard.press('Shift+Tab')
+  assert.equal(await focused(portalEdit), true)
 
-  await portalEdit.focus()
   await app.page.keyboard.press('Enter')
   await app.button(/Fixture card/).first().waitFor()
   await portalEdit.waitFor({ state: 'detached' })
+  await portalClose.waitFor({ state: 'detached' })
   assert.equal(await app.dialog.evaluate(dialog => dialog.contains(document.activeElement)), true)
 
   await app.button('返回').focus()
@@ -298,6 +329,30 @@ test('键盘焦点随工作台页面移动，外置浮层按 view 收起，关�
   await app.page.keyboard.press('Escape')
   await app.dialog.waitFor({ state: 'detached' })
   assert.equal(await focused(opener), true)
+  assert.deepEqual(app.errors, [])
+})
+
+test('导入子弹窗内按 Escape 保留子弹窗和外层工作台', async t => {
+  const app = await mount(t)
+  await app.open()
+  await app.button(/修改人物卡/).click()
+  await app.button('导入人物卡').click()
+  const picker = app.dialog.getByRole('dialog', { name: '从手机下载目录导入人物卡' })
+  const search = picker.getByRole('searchbox')
+  await search.click()
+  await app.page.keyboard.press('Escape')
+  assert.equal(await app.dialog.isVisible(), true)
+  assert.equal(await picker.isVisible(), true)
+  assert.equal(await focused(search), true)
+
+  await picker.getByRole('button', { name: '关闭', exact: true }).click()
+  await picker.waitFor({ state: 'detached' })
+  assert.equal(await app.dialog.isVisible(), true)
+  await app.button('返回').click()
+  await app.button(/修改人物卡/).waitFor()
+  await app.page.keyboard.press('Escape')
+  await app.dialog.waitFor({ state: 'detached' })
+  assert.equal(app.starts.length, 0)
   assert.deepEqual(app.errors, [])
 })
 

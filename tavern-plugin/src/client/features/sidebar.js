@@ -25,15 +25,18 @@
 			React.useLayoutEffect(() => { focusWorkbenchDialog(panel.current); }, [panel]);
 			return children;
 		}
-		function WorkbenchTaskRenderer({ renderer, startTask, closeDialog, ...props }) {
-			const mounted = React.useRef(false);
+		function WorkbenchTaskRenderer({ renderer, activeRenderer, startTask, closeDialog, ...props }) {
+			const instance = React.useRef({});
 			// This component sits inside the error boundary, so fallback revokes its actions even if the registration stays active.
 			React.useLayoutEffect(function () {
-				mounted.current = true;
-				return () => { mounted.current = false; };
-			}, []);
+				const current = instance.current;
+				activeRenderer.current = current;
+				return () => {
+					if (activeRenderer.current === current) activeRenderer.current = null;
+				};
+			}, [activeRenderer]);
 			function canAct() {
-				return mounted.current && tavernUiExtensions.workbenchTaskRenderer() === renderer;
+				return activeRenderer.current === instance.current && tavernUiExtensions.workbenchTaskRenderer() === renderer;
 			}
 			return React.createElement(renderer.render, {
 				...props,
@@ -258,6 +261,7 @@
 			const [cardEntry, setCardEntry] = React.useState("");
 			const workbenchHome = React.useRef(null);
 			const workbenchLaunching = React.useRef(false);
+			const activeWorkbenchRenderer = React.useRef(null);
 			const workbenchPanel = React.useRef(null);
 			const workbenchOpener = React.useRef(null);
 			const [moreWorkbenchTasksOpen, setMoreWorkbenchTasksOpen] = React.useState(false);
@@ -2391,18 +2395,21 @@
 				if (workbenchOpen) focusWorkbenchDialog(workbenchPanel.current);
 			}, [workbenchOpen, cardEntry, taskRenderer]);
 			function workbenchDialogKeys(event) {
-				if (event.defaultPrevented || !event.currentTarget.contains(event.target)) return;
+				const panel = event.currentTarget;
+				const dialogSelector = '[role="dialog"], [role="alertdialog"], dialog';
+				if (event.defaultPrevented || event.target.closest?.(dialogSelector) !== panel) return;
 				if (event.key === "Escape") {
 					if (overlayEscape(event)) return;
 					event.preventDefault();
 					event.stopPropagation();
 					closePicker();
+					return;
 				}
-				if (event.key !== "Tab") return;
-				const panel = event.currentTarget;
+				// The plugin home may place focusable controls in a portal outside this panel.
+				if (event.key !== "Tab" || (!cardEntry && activeWorkbenchRenderer.current)) return;
 				const active = panel.ownerDocument.activeElement;
 				const items = Array.from(panel.querySelectorAll("button, input, select, textarea, a[href], [tabindex], [contenteditable]"))
-					.filter(node => node.tabIndex >= 0 && !node.matches(":disabled") && node.getClientRects().length
+					.filter(node => node.closest(dialogSelector) === panel && node.tabIndex >= 0 && !node.matches(":disabled") && node.getClientRects().length
 						&& panel.ownerDocument.defaultView.getComputedStyle(node).visibility === "visible");
 				const first = items[0], last = items.at(-1);
 				if (!items.length || !items.includes(active) || active === (event.shiftKey ? first : last)) {
@@ -2453,6 +2460,7 @@
 					fallback: cardEntry ? null : h(WorkbenchTaskFallback, { panel: workbenchPanel }, defaultWorkbenchHome) },
 					h(WorkbenchTaskRenderer, {
 						renderer: taskRenderer,
+						activeRenderer: activeWorkbenchRenderer,
 						tasks: Object.freeze(workbenchTasks.map(entry => Object.freeze({
 							key: entry.task,
 							task: entry.task === "blank" ? null : entry.task,
