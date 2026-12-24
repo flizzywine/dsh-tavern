@@ -48,21 +48,6 @@ export function locateUserEditFloor(session, targetSeq) {
   return current === null ? null : { seq: Number(current.seq), event: current, turn: 0 }
 }
 
-// The newest player input on the surface. Edits are appended inside their own
-// edit turn, so a turn-bounded scan cannot see a replaced input; the latest
-// message is what the quick edit action targets.
-export function latestUserInputFloor(session) {
-  const nodes = session && session.surface && Array.isArray(session.surface.nodes) ? session.surface.nodes : null
-  if (nodes === null) return null
-  const bySeq = new Map(sessionEvents(session).map(event => [event.seq, event]))
-  for (let index = nodes.length - 1; index >= 0; index -= 1) {
-    const seq = Number(nodes[index])
-    const event = bySeq.get(seq)
-    if (event && event.type === 'user/message' && inputKind(event.data) === 'player') return { seq, event, turn: 0 }
-  }
-  return null
-}
-
 export function userInputText(event) {
   const content = event && event.data && Array.isArray(event.data.content) ? event.data.content : []
   return content.filter(part => part && part.type === 'text').map(part => String(part.text ?? '')).join('')

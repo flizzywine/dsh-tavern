@@ -5,7 +5,7 @@ import { cardAssetRawOperations, readCardAssetExtension } from './domain/card-as
 import { createHash } from 'node:crypto'
 import { isImmutableJson } from './domain/freeze-json.js'
 import { emptyCardVariableBindings, validateVariableSlots, validateVariableTarget, variableTargetKey, listCardVariableProviders } from './domain/card-variable-bindings.js'
-import { check, shape, text, cloneJson, canonicalJson } from '../packages/dsh-presentation-protocol/src/asset-pack-json.js'
+import { check, cloneJson, canonicalJson } from '../packages/dsh-presentation-protocol/src/asset-pack-json.js'
 import { validateAssetRef, validateUuid } from '../packages/dsh-presentation-protocol/src/asset-packs.js'
 
 // A frozen workspace (the card storage's shared read) cannot change, so its revision is hashed once.

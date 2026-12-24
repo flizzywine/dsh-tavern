@@ -34,17 +34,6 @@ const HEADER_RETRIES = 10
 const QUEUE_POLL_MS = 1000
 const QUEUE_MAX_MS = 15 * 60 * 1000
 
-/**
- * Begins a queued task (`begin(onQueued)`): resolves `{ taskRun }` once begun, or
- * `{ queued: true, begun }` as soon as it waits for its member's slot, so a click returns at once.
- */
-export function beginOrQueue(begin) {
-  let markQueued
-  const waiting = new Promise(resolve => { markQueued = resolve })
-  const begun = begin(() => markQueued())
-  return Promise.race([begun.then(taskRun => ({ taskRun })), waiting.then(() => ({ queued: true, begun }))])
-}
-
 export function createBackgroundTaskCoordinator(options = {}) {
   const store = options.store
   const timeline = options.timeline

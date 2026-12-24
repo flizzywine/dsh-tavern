@@ -313,10 +313,6 @@ const FigureOutfitTile=(React.memo||(c=>c))(function FigureOutfitTile({binding,p
     !picking&&onLamp&&h(OutfitLamp,{outfit,onChange:mode=>onLamp(outfit.key,mode)}),
     !picking&&empty&&upload&&h('span',{className:'ap-slot-anchor'},h(SlotUpload,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.9b5ec8b0", { p0: outfit.label }) : ('上传「'+outfit.label+'」的立绘')),disabled:upload.disabled,onFile:file=>upload.pick(outfit,file)})));
 });
-// One labelled property: label above the control on desktop, a label column on the phone (CSS only).
-function Prop({label,className,children,...rest}) {
-  return h('div',{className:'ap-prop'+(className?' '+className:''),...rest},h('span',{className:'ap-prop-key'},label),h('div',{className:'ap-prop-value'},children));
-}
 // the preview's view controls. Wheel (or pinch) zooms around the pointer,
 // drag (also Shift + drag, one finger) pans, double-click / 0 / Home resets; + / - and the arrow keys work on the focused
 // card. A quiet cluster of translucent discs on the card's bottom-right edge — 放大 / 缩小 / 复原 — makes it
@@ -627,7 +623,6 @@ function EmotionDetail({row,validName,save,onClose,media,stand=null,status=null,
 // 差分 stands in silently — outfit.fallbackEmotions + fallbackTo, set from the tile menu's 「设置回退 ›」 or the detail's
 // 「回退」 field through setFigureEmotionFallback); 'covered' is a stale mark under a real picture (the picture wins).
 // The corner ⚠ 「不需要」 disc is gone: one way to say it, with the stand-in named.
-const FALLBACK_STATES={has:(globalThis.__dshTavernT?.("assetPackFigureUi.b69e0e0f") ?? "有图"),missing:(globalThis.__dshTavernT?.("assetPackFigureUi.b77a5f2a") ?? "缺图"),fallback:(globalThis.__dshTavernT?.("common.dedece75") ?? "回退"),covered:(globalThis.__dshTavernT?.("assetPackFigureUi.b69e0e0f") ?? "有图")};
 const STAND_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.ac44f876") ?? "这套服装缺这个差分的图时，舞台上改用哪个差分的图；选「无回退」则用默认差分并提示缺图。");
 // The 「回退」 choices of one 差分: '' (无回退), the default 差分, or any other declared 差分 (Live2D, 立绘 and 头像 alike).
 function standInValue(outfit,id){return outfit?.fallbackEmotions?.includes(id)?outfit.fallbackTo?.[id]||outfit.defaultEmotion:'';}

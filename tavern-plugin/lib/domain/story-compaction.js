@@ -1,5 +1,5 @@
 import { promptSection } from './prompt-section.js'
-import { sessionEvents, sessionSurfaceEvents } from './session-events.js'
+import { sessionSurfaceEvents } from './session-events.js'
 import { isPluginSource, isProducerSource } from './message-source.js'
 import { isCompactionCheckpointMessage } from './compaction-checkpoint.js'
 import { estimateCjkText } from './cjk-compaction.js'

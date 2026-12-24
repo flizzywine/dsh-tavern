@@ -158,56 +158,6 @@ export function retainPublishedStateImages(before, after, avatarRewrites = new M
   // A replacement keeps the image identity, so old chats show the current picture.
 }
 
-// Explicit technical replacement: same authored pose, new raster and source-bound geometry.
-// This is deliberately separate from artistic replacement, which still creates an identity.
-// Image pools and unmigrated per-state emotions (the state key is the image) share this one transaction.
-export function replaceStateImageResolution(figure, sprites, input) {
-  const {outfitKey,imageId,image,assets,renderer={},avatar,avatarCrop,avatarCropAuto,anatomy,removeImageId,retained}=input
-  const outfit=figure.outfits.find(o=>o.key===outfitKey),sprite=sprites[outfit?.sprite?.manifestKey],table=imageContract.spriteImageTable(sprite),pools=outfit?.sprite?.imagePools
-  check(['layered-static-sprites','static-sprites'].includes(sprite?.kind) && table?.[imageId] && (pools ? figure.schemaVersion===2 : !removeImageId && figure.emotions.some(state=>state.id===imageId)),'$.imageId','Resolution replacement requires an existing layered whole image')
-  if(pools) {
-    const active=Object.values(pools).some(pool=>pool.imageIds.includes(removeImageId||imageId))
-    // retained: an image no pool offers any more, kept so old chats still show it; it must be named as such.
-    if(retained)check(!active&&!removeImageId,'$.imageId','A retained image is in no pool')
-    else check(active||removeImageId&&!table[removeImageId]&&Object.values(pools).some(pool=>pool.imageIds.includes(imageId)),'$.imageId','Resolution target must be active')
-  }
-  for(const [resource,hash] of Object.entries(assets)) {
-    check(!outfit.sprite.assets[resource]||outfit.sprite.assets[resource]===hash,'$.assets','Use a new resource path for changed pixels')
-    outfit.sprite.assets[resource]=hash
-  }
-  for(const [key,components] of Object.entries(renderer)) {
-    check(key==='mouthSets','$.renderer','Resolution replacement supports only source-bound whole-image mouths')
-    for(const [id,component] of Object.entries(components)) {
-      check(!sprite[key]?.[id]||canonicalJson(sprite[key][id])===canonicalJson(component),'$.renderer','Use a new mouth-set identity for changed pixels')
-      ;(sprite[key]||={})[id]=structuredClone(component)
-    }
-  }
-  table[imageId]=structuredClone(image)
-  if(avatar!==undefined)(outfit.avatars||={})[imageId]=avatar
-  for(const [key,value] of Object.entries({avatarCrop,avatarCropAuto,anatomy})) {
-    if(value!==undefined)(outfit.sprite[key]||={})[imageId]=structuredClone(value)
-    else if(outfit.sprite[key])delete outfit.sprite[key][imageId]
-  }
-  if(removeImageId) {
-    check(removeImageId!==imageId,'$.removeImageId','Cannot remove the preserved identity')
-    for(const pool of Object.values(pools)) {
-      pool.imageIds=[...new Set(pool.imageIds.map(id=>id===removeImageId?imageId:id))]
-      if(pool.defaultImageId===removeImageId)pool.defaultImageId=imageId
-    }
-    delete table[removeImageId]
-    if(outfit.avatars)delete outfit.avatars[removeImageId]
-    for(const key of ['avatarCrop','avatarCropAuto','anatomy'])if(outfit.sprite[key])delete outfit.sprite[key][removeImageId]
-    const policies=figure.extensions?.['dsh.mouth']?.images?.[outfitKey]
-    if(policies?.[removeImageId]){policies[imageId]=policies[removeImageId];delete policies[removeImageId]}
-  }
-  const sets=new Set(Object.values(table).map(entry=>entry.mouthSet))
-  for(const id of Object.keys(sprite.mouthSets||{}))if(!sets.has(id))delete sprite.mouthSets[id]
-  if(sprite.mouthAtlas&&!sets.has(undefined))delete sprite.mouthAtlas
-  const resources=new Set(spriteResourcePaths(sprite))
-  for(const resource of Object.keys(outfit.sprite.assets))if(!resources.has(resource))delete outfit.sprite.assets[resource]
-  return imageId
-}
-
 function validateAvatarReplacements(before,after,rows) {
   check(Array.isArray(rows),'$.avatarReplacements','Expected an array')
   const replaced=new Map()

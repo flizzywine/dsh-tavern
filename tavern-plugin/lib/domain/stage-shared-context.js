@@ -28,17 +28,6 @@ function assertPlainProjection(values) {
   }
 }
 
-// The same historical source rule used by the scene-image adapter: the following
-// body's beforeRevision contains this target's settled card and Guide.
-export async function readStageStateAtTarget(chat, target, { readRevision, targetOf }) {
-  const next = (chat.timeline?.checkpoints || []).find(item => Number(item.turn) > target.turn && Number.isSafeInteger(item.beforeRevision))
-  if (!next) return undefined
-  const historical = await readRevision(chat.id, next.beforeRevision)
-  if (!historical || latestTurn(historical) !== target.turn || historical.settleStatus !== 'done') return undefined
-  try { return targetOf(historical, target.turn).key === target.key ? historical : undefined }
-  catch { return undefined }
-}
-
 export function createStageSharedContext({ planner, readCard, ensureStablePrefix, currentWorldbook, foregroundReads, stateAtTarget, worldbookAtTarget, targetOf }) {
   return async function prepareStageSharedContext(chat, target, { readOnly = false } = {}) {
     // Detach before any async adapter. A concurrent MVU/Guide edit cannot mutate

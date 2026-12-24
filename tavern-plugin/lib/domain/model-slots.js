@@ -55,16 +55,3 @@ export async function resolveModelSlotOffered(input, efforts) {
   if ((await efforts(chosen))?.some(row => row.id === input.slot.reasoning)) return chosen
   return resolveModelSlot({ ...input, slot: { ...input.slot, reasoning: undefined } })
 }
-
-// The caller backs up once and persists through the existing settings owners.
-// Existing slot values (including an explicit null) always win over legacy data.
-export function migrateModelSlots(settings, legacySelections) {
-  const next = structuredClone(settings)
-  next.modModels ||= {}
-  for (const { modId, slotId, selection } of legacySelections) {
-    if (!selection || typeof selection !== 'object') continue
-    next.modModels[modId] ||= {}
-    if (!Object.hasOwn(next.modModels[modId], slotId)) next.modModels[modId][slotId] = structuredClone(selection)
-  }
-  return next
-}

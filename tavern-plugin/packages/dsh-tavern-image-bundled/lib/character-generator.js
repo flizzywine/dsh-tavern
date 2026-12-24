@@ -26,12 +26,6 @@ export const TRAIT_BLOCKS = [
 
 export const AGE_BANDS = ['child', 'teen', 'adult']
 
-const AGE_WORDING = {
-  child: 'child（未满 18）。年龄段词照实写进外貌块：loli / young girl / petite 这类词该写就写；版型、体型、气质都按这个年龄段写。',
-  teen: 'teen（青少年）。年龄段词照实写：teenager / young girl；版型与气质按这个年龄段写。',
-  adult: 'adult。年龄段词照实写：young woman / mature woman 等。',
-}
-
 function textOf(value) {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
   return typeof value === 'string' ? value.trim() : ''
@@ -41,97 +35,6 @@ function listOf(value) {
   if (!value) return []
   if (Array.isArray(value)) return value.map(textOf).filter(Boolean)
   return String(value).split(/[,，、]/).map(s => s.trim()).filter(Boolean)
-}
-
-/**
- * 组装「按卡片批量生成角色」的提示词。
- *
- * @param {object} input
- * @param {Array}  [input.prototypes] 卡片里提取出的原型角色（charactersFromCardBook 的结果）
- * @param {string} [input.cardName]   卡片名，仅用于提示
- * @param {string} [input.cardContext] 卡片设定正文（description / personality / scenario 摘要）
- * @param {number} [input.count]      要生成几个角色，1–12
- * @param {string} [input.ageBand]    child / teen / adult
- * @param {number|string} [input.age] 具体年龄或年龄描述（如 14 / "十四五岁"），可空
- * @param {boolean} [input.nsfw]      是否包含 NSFW 分块内容
- * @param {string} [input.preference] 额外偏好（如「古风」「学院」「末世」）
- * @param {Array}  [input.existing]   人物库里已存在的角色（用于避免重名）
- */
-export function buildCharacterBatchPrompt({
-  prototypes = [],
-  cardName = '',
-  cardContext = '',
-  count = 3,
-  ageBand = 'child',
-  age = '',
-  nsfw = true,
-  preference = '',
-  existing = [],
-} = {}) {
-  const safeCount = Math.max(1, Math.min(12, Number.isFinite(Number(count)) ? Math.trunc(Number(count)) : 3))
-  const safeAge = AGE_BANDS.includes(ageBand) ? ageBand : 'child'
-  const ageText = textOf(age) || (safeAge === 'child' ? '未满 18' : safeAge === 'teen' ? '青少年' : '成年')
-  const existingNames = (Array.isArray(existing) ? existing : []).map(c => textOf(c?.name)).filter(Boolean)
-
-  const protoLines = []
-  for (const proto of (Array.isArray(prototypes) ? prototypes : []).slice(0, 12)) {
-    const name = textOf(proto?.name)
-    if (!name) continue
-    const look = textOf(proto?.traits?.feature) || textOf(proto?.traits?.face) || ''
-    protoLines.push('- ' + name + (look ? '：' + look.slice(0, 160) : ''))
-  }
-
-  const blockLines = TRAIT_BLOCKS.map(([key, hint]) => '- `' + key + '`：' + hint)
-
-  const system = [
-    '你是角色设定师，为一部虚构作品批量创建角色，输出严格的 JSON 数组。',
-    '',
-    cardName ? '来源卡片：' + cardName : '来源卡片：（未指定）',
-    cardContext ? '卡片设定摘要：\n' + cardContext.slice(0, 3000) : '',
-    '',
-    protoLines.length
-      ? '卡片里已有的角色（作为同世界的风格参照，不要照抄，也不要重名）：\n' + protoLines.join('\n')
-      : '卡片里没有可参照的角色，按卡片的题材与氛围自行定风格。',
-    '',
-    '要求：',
-    '- 数量：' + safeCount + ' 个角色',
-    '- 年龄：**' + ageText + '**。' + AGE_WORDING[safeAge],
-    '- 类型：' + (nsfw
-      ? '**每个角色都要写 NSFW 分块**（bodyNSFW / bodyNSFWBack / lowerNSFW / lowerNSFWBack），内容具体，与 SFW 分块同样是英文 Tag。'
-      : '只写 SFW 分块，NSFW 分块留空字符串。'),
-    '- 偏好：' + (textOf(preference) || '无特别偏好，按卡片题材发挥'),
-    '- 名字不重复' + (existingNames.length ? '，且不要与人物库已有角色重名：' + existingNames.join('、') : ''),
-    '- 每个角色都要有独立的气质，不要 N 个都是同一种',
-    '- 每个角色额外产出 2–4 套服装（字段见下）',
-    '',
-    '## 角色的 traits 分块（全部英文 Tag，逗号分隔）',
-    ...blockLines,
-    '',
-    '### traits 硬规则',
-    '- **年龄段词必须写进 `face`、`faceBack`、`bodySFW`、`bodySFWBack` 四处**（正背面都要，因为一张图只调其中一面）',
-    '- **`negative` 里绝对不能出现年龄词**（loli / child / young girl / flat chest / petite），也不能写发色体型等本体特征——那会把角色特征压掉',
-    '- `feature` 只写气质与画风（innocent / seductive / cold / gentle / ethereal …），不写年龄',
-    '- 正面只写正面看得见的部位，背面只写背面看得见的部位，不许互相串',
-    '',
-    '## 服装字段（每个角色 2–4 套）',
-    '- `name` 中文名（如「校服」「夏日便装」）',
-    '- `upper` / `lower` / `shoes` 英文 Tag，必填',
-    '人物栏只写脸和身形。衣服另填 upper、lower、shoes，配饰按穿戴位置写，长袍分写领袖和裙摆。upperBack、lowerBack 各写该部位背影时看得见的完整外观，未填沿用正面。negative 可空。',
-    '- `nsfw` 只用于私密场景时 true' + (nsfw ? '' : '（本次不要 nsfw 服装）'),
-    '- `default` 最多一套 true',
-    '',
-    '输出格式：只输出 JSON 数组，不要解释文字、不要 markdown 围栏：',
-    '[{"name":"林小满","match":"Lin Xiaoman, 小满","traits":{"feature":"innocent, curious","face":"black hair, twin tails, ((amber eyes)), petite, young girl","faceBack":"black hair, twin tails, nape, petite, young girl","bodySFW":"slim, small frame, young girl","bodySFWBack":"narrow back, young girl","lowerSFW":"slim legs","lowerSFWBack":"slim legs, ankles","bodyNSFW":"flat chest, bare shoulders","bodyNSFWBack":"smooth back","lowerNSFW":"slim thighs","lowerNSFWBack":"slim thighs","negative":""},"outfits":[{"name":"校服","upper":"white sailor blouse, red ribbon","lower":"pleated navy skirt","shoes":"black mary janes","upperBack":"white sailor collar, navy trim","lowerBack":"","negative":"","nsfw":false,"default":true}]}]',
-  ].filter(Boolean).join('\n')
-
-  return {
-    system,
-    text: '请生成 ' + safeCount + ' 个角色，年龄 ' + ageText + (textOf(preference) ? '，偏好：' + textOf(preference) : '') + '。',
-    count: safeCount,
-    ageBand: safeAge,
-    age: ageText,
-    nsfw: Boolean(nsfw),
-  }
 }
 
 /** 从模型输出里抠 JSON 数组，容忍围栏与废话。 */
@@ -228,32 +131,4 @@ export function parseCharacters(text) {
     })
   }
   return { characters, dropped }
-}
-
-/**
- * 年龄词安全检查：确保 negative 里没有把角色本体特征（含年龄）写进去。
- * 这是 design-rules.md 的硬规则，写进代码防回归。
- */
-const NEGATIVE_FORBIDDEN = [
-  'loli', 'child', 'young girl', 'little girl', 'flat chest', 'petite',
-  'teen', 'teenager', 'underage', 'kid', 'minor',
-]
-
-export function sanitizeNegative(traits) {
-  const next = { ...(traits || {}) }
-  const negative = textOf(next.negative)
-  if (!negative) { next.negative = ''; return next }
-  const kept = negative
-    .split(',')
-    .map(s => s.trim())
-    .filter(Boolean)
-    .filter(token => !NEGATIVE_FORBIDDEN.some(bad => token.toLowerCase().includes(bad)))
-  next.negative = kept.join(', ')
-  return next
-}
-
-/** 批量生成时钳制：每个请求最多几个角色。 */
-export function clampCharacterCount(count, max = 12) {
-  const each = Math.max(1, Math.min(12, Number.isFinite(Number(count)) ? Math.trunc(Number(count)) : 3))
-  return { count: each, max: Math.max(1, Math.min(60, Number.isFinite(Number(max)) ? Math.trunc(Number(max)) : 12)) }
 }
