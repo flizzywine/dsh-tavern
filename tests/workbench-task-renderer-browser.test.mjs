@@ -100,10 +100,15 @@ async function mount(t) {
           const [count, setCount] = React.useState(0)
           if (fail === true || (fail === 'update' && count > 0)) throw Error('fixture renderer failure')
           window.latest = props
-          return React.createElement('button', {
+          const button = React.createElement('button', {
             type: 'button', 'data-testid': 'renderer', 'data-view': props.view, 'data-busy': props.busy,
             onClick: () => setCount(count + 1),
           }, owner + ' ' + count)
+          if (fail !== 'portal') return button
+          return React.createElement(React.Fragment, null, button, props.view === 'home' &&
+            modules['react-dom'].createPortal(React.createElement('button', {
+              type: 'button', onClick: () => { void props.startTask('edit') },
+            }, 'Portal edit'), document.body))
         },
       })
     }
@@ -203,6 +208,7 @@ test('渲染更新抛错后旧动作失效，默认首页仍可启动', async t 
   await app.renderer.click()
   const blank = app.button(/空白开始/)
   await blank.waitFor()
+  assert.equal(await app.dialog.evaluate(dialog => dialog.contains(document.activeElement)), true)
   await app.page.evaluate(() => window.failedRenderer.startTask('blank'))
   assert.equal(app.starts.length, 0)
   await app.page.evaluate(async () => {
@@ -260,6 +266,41 @@ test('选卡和资源页使用原有选择流程，往返保留 renderer，关�
   assert.deepEqual(app.errors, [])
 })
 
+test('键盘焦点随工作台页面移动，外置浮层按 view 收起，关闭后回到入口', async t => {
+  const app = await mount(t)
+  await app.register('theme', 'portal')
+  await app.open()
+  await app.button('关闭').click()
+  const opener = app.page.getByRole('button', { name: /新建卡片工作台对话/ })
+  await opener.focus()
+  await app.page.keyboard.press('Enter')
+  await app.dialog.waitFor()
+
+  const portalEdit = app.page.getByRole('button', { name: 'Portal edit' })
+  await portalEdit.waitFor()
+  const focused = locator => locator.evaluate(node => node === document.activeElement)
+  assert.equal(await focused(app.dialog), true)
+  await app.page.keyboard.press('Shift+Tab')
+  assert.equal(await focused(app.renderer), true)
+  await app.page.keyboard.press('Tab')
+  assert.equal(await focused(app.button('关闭')), true)
+
+  await portalEdit.focus()
+  await app.page.keyboard.press('Enter')
+  await app.button(/Fixture card/).first().waitFor()
+  await portalEdit.waitFor({ state: 'detached' })
+  assert.equal(await app.dialog.evaluate(dialog => dialog.contains(document.activeElement)), true)
+
+  await app.button('返回').focus()
+  await app.page.keyboard.press('Enter')
+  await portalEdit.waitFor()
+  assert.equal(await focused(app.dialog), true)
+  await app.page.keyboard.press('Escape')
+  await app.dialog.waitFor({ state: 'detached' })
+  assert.equal(await focused(opener), true)
+  assert.deepEqual(app.errors, [])
+})
+
 test('原有启动链处理内置、空白和动态任务，busy 防同帧重复启动与关闭', async t => {
   const app = await mount(t)
   await app.register('theme')
@@ -277,6 +318,8 @@ test('原有启动链处理内置、空白和动态任务，busy 防同帧重复
     assert.deepEqual(app.starts.map(start => start.cardTask), ['create'])
     await app.start('fixture/launch')
     await app.page.evaluate(() => window.latest.closeDialog())
+    await app.button('关闭').focus()
+    await app.page.keyboard.press('Escape')
     assert.equal(await app.dialog.isVisible(), true)
   } finally { release() }
   await app.dialog.waitFor({ state: 'detached' })
