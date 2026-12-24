@@ -18,10 +18,6 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.text.style.ReplacementSpan;
 import android.text.style.StyleSpan;
-import android.transition.ChangeBounds;
-import android.transition.Fade;
-import android.transition.TransitionManager;
-import android.transition.TransitionSet;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -349,43 +345,9 @@ final class FloatingComposer extends TavernPageChannel {
         }
     }
 
-    private void animateCardLayout(ViewGroup card) {
-        if (card == null || !card.isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) return;
-        TransitionSet transition = new TransitionSet()
-                .setOrdering(TransitionSet.ORDERING_TOGETHER)
-                .addTransition(new ChangeBounds())
-                .addTransition(new Fade())
-                .setDuration(150)
-                .setInterpolator(new DecelerateInterpolator());
-        TransitionManager.beginDelayedTransition(card, transition);
-    }
-
-    private void dismissAnimated(Dialog panel, FrameLayout backdrop, LinearLayout row, Window window, boolean[] exiting) {
-        if (dialog != panel || exiting[0]) return;
-        if (!ValueAnimator.areAnimatorsEnabled()) {
-            panel.dismiss();
-            return;
-        }
-        exiting[0] = true;
-        backdrop.animate().cancel();
-        row.animate().cancel();
-        row.animate().translationY(dp(16)).alpha(0f).setDuration(125)
-                .setInterpolator(new DecelerateInterpolator()).start();
-        ValueAnimator shade = ValueAnimator.ofInt(0x44, 0);
-        shade.setDuration(140);
-        shade.addUpdateListener(anim -> {
-            if (dialog == panel) backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | 0x050909);
-        });
-        shade.start();
-        WindowInsetsController controller = window.getInsetsController();
-        if (controller != null) controller.hide(WindowInsets.Type.ime());
-        backdrop.postDelayed(() -> { if (dialog == panel) panel.dismiss(); }, 280);
-    }
-
     private final class QuickPanel {
         final EditText field;
         final ComposerLayout layout;
-        final ViewGroup card;
         final LinearLayout wrap;
         final TextView title;
         final ScrollView scroll;
@@ -394,11 +356,10 @@ final class FloatingComposer extends TavernPageChannel {
         final int accent;
         String openName;
 
-        QuickPanel(EditText field, ComposerLayout layout, ViewGroup card, LinearLayout wrap, TextView title,
+        QuickPanel(EditText field, ComposerLayout layout, LinearLayout wrap, TextView title,
                    ScrollView scroll, LinearLayout list, int ink, int accent) {
             this.field = field;
             this.layout = layout;
-            this.card = card;
             this.wrap = wrap;
             this.title = title;
             this.scroll = scroll;
@@ -412,7 +373,6 @@ final class FloatingComposer extends TavernPageChannel {
                 hide();
                 return;
             }
-            animateCardLayout(card);
             openName = name;
             title.setText(heading);
             list.removeAllViews();
@@ -445,7 +405,6 @@ final class FloatingComposer extends TavernPageChannel {
 
         void hide() {
             if (wrap.getVisibility() == View.GONE) return;
-            animateCardLayout(card);
             wrap.setVisibility(View.GONE);
             openName = null;
             layout.apply();
@@ -600,22 +559,15 @@ final class FloatingComposer extends TavernPageChannel {
         window.setNavigationBarColor(Color.TRANSPARENT);
         window.setNavigationBarContrastEnforced(false);
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        final boolean[] sent = {false};
-        final boolean[] exiting = {false};
-        boolean animateOpen = ValueAnimator.areAnimatorsEnabled();
         FrameLayout backdrop = new FrameLayout(activity);
-        backdrop.setBackgroundColor(animateOpen ? 0x00050909 : 0x44050909);
+        backdrop.setBackgroundColor(0x44050909);
+        backdrop.setOnClickListener(v -> panel.dismiss());
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.BOTTOM);
         row.setClickable(true);
         row.setClipChildren(false);
         row.setClipToPadding(false);
         row.setPadding(dp(8), dp(4), dp(8), dp(4));
-        if (animateOpen) {
-            row.setTranslationY(dp(20));
-            row.setAlpha(0f);
-        }
-        backdrop.setOnClickListener(v -> dismissAnimated(panel, backdrop, row, window, exiting));
         backdrop.addView(row, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM));
 
         LinearLayout card = new LinearLayout(activity);
@@ -698,7 +650,7 @@ final class FloatingComposer extends TavernPageChannel {
         tools.setPadding(0, dp(2), 0, 0);
 
         ComposerLayout layout = new ComposerLayout(field, panelWrap, symbols);
-        QuickPanel quickPanel = new QuickPanel(field, layout, card, panelWrap, panelTitle, panelScroll, panelList, ink, accent);
+        QuickPanel quickPanel = new QuickPanel(field, layout, panelWrap, panelTitle, panelScroll, panelList, ink, accent);
         panelClose.setOnClickListener(v -> quickPanel.hide());
 
         card.addView(panelWrap, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -748,7 +700,6 @@ final class FloatingComposer extends TavernPageChannel {
         TextView person = button("@", "插入人物", ink, 17, () -> quickPanel.toggle("人物", "插入人物", characters));
         TextView expand = button("⤢", "展开编辑", ink, 17, () -> {});
         expand.setOnClickListener(v -> {
-            animateCardLayout(card);
             layout.expanded = !layout.expanded;
             layout.apply();
             expand.setTextColor(layout.expanded ? accent : ink);
@@ -759,7 +710,6 @@ final class FloatingComposer extends TavernPageChannel {
 
         TextView swap = button("{}", "快捷符号", dim, 14, () -> {});
         swap.setOnClickListener(v -> {
-            animateCardLayout(card);
             symbols.setVisibility(symbols.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
             swap.setTextColor(symbols.getVisibility() == View.VISIBLE ? dim : accent);
             layout.apply();
@@ -801,6 +751,8 @@ final class FloatingComposer extends TavernPageChannel {
         send.setAlpha(enabled ? 1f : .4f);
         // Keep old frontends compatible. Only the new page explicitly opts in.
         final boolean animateSend = event.optBoolean("sendMotion", false) && ValueAnimator.areAnimatorsEnabled();
+        final boolean[] sent = {false};
+        final boolean[] exiting = {false};
         send.setOnClickListener(v -> {
             if (exiting[0] || sent[0] || dialog != panel) return;
             send.setSelected(true);
@@ -851,7 +803,7 @@ final class FloatingComposer extends TavernPageChannel {
         backdrop.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
                 WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
             @Override public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
-                if (dialog == panel) {
+                if (exiting[0] && dialog == panel) {
                     Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
                             | WindowInsets.Type.ime());
                     backdrop.setPadding(safe.left + dp(9), safe.top + dp(6), safe.right + dp(9), safe.bottom + dp(8));
@@ -901,18 +853,6 @@ final class FloatingComposer extends TavernPageChannel {
         field.requestFocus();
         window.setWindowAnimations(0);
         panel.show();
-        if (animateOpen) {
-            row.animate().translationY(0f).alpha(1f).setDuration(170)
-                    .setInterpolator(new DecelerateInterpolator()).start();
-            ValueAnimator enterShade = ValueAnimator.ofInt(0, 0x44);
-            enterShade.setDuration(170);
-            enterShade.addUpdateListener(anim -> {
-                if (dialog == panel && !exiting[0]) {
-                    backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | 0x050909);
-                }
-            });
-            enterShade.start();
-        }
         WindowInsetsController controller = window.getInsetsController();
         if (controller != null) {
             int icons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
