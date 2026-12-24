@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { syncBuiltinESMExports } from 'node:module'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, renameSync, realpathSync, existsSync, readdirSync, rmSync, cpSync, symlinkSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { removeTreeSync } from '../bin/portable-fs.mjs'
 import { switchProfile, renameWithRetry, readLastResult, scheduleSwitch, waitForExit } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { listBackups, validateTarget, listProfiles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
@@ -37,6 +37,74 @@ function job(request) {
   writeFileSync(path, JSON.stringify(request))
   return path
 }
+
+function putJson(file, value) {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify(value))
+}
+
+function launcherStorageFixture(t, host = 'desktop') {
+  const request = fixture(t)
+  const home = dirname(request.profilesRoot)
+  const mac = process.platform === 'darwin'
+  const resources = mac ? join(home, 'Harness.app/Contents/Resources') : join(home, 'Harness/resources')
+  const executable = mac ? join(home, 'Harness.app/Contents/MacOS/Harness') : join(home, 'Harness/Harness.exe')
+  const app = join(resources, 'app')
+  const kernel = host === 'next' ? app : join(app, 'dsh')
+  putJson(join(app, 'package.json'), { name: host === 'next' ? 'dsh-desktop-next' : '@deepseek-ai/dsh-desktop' })
+  putJson(join(kernel, 'node_modules/@deepseek-ai/dsh-app-boot/package.json'), { name: '@deepseek-ai/dsh-app-boot', version: '0.3.0-rc.4' })
+  return {
+    request: { ...request, host, home, relaunch: executable },
+    paths: { host, home, profilesDir: request.profilesRoot, activeDir: request.liveDir, activeName: 'desktop' },
+    executable,
+    writeStorage: version => putJson(join(home, 'profile-data/tavern/storages/workspace.json'), { unit: { version } }),
+  }
+}
+
+test('desktop rejects v3 from the default/manual target and rechecks after the GUI exits', async t => {
+  const { request, paths, executable, writeStorage } = launcherStorageFixture(t)
+  writeStorage(3)
+  assert.throws(() => validateTarget(paths, 'tavern', executable), { code: 'STORAGE_V3_DOWNGRADE_BLOCKED' })
+  const callbacks = []
+  const blocked = await runSwitchJob(job(request), {
+    wait: async () => { callbacks.push('wait') },
+    relaunch: () => { callbacks.push('relaunch') },
+  })
+  assert.equal(blocked, 1)
+  assert.deepEqual(callbacks, [])
+  assert.equal(readLastResult(request.stateDir).code, 'STORAGE_V3_DOWNGRADE_BLOCKED')
+  assert.equal(readFileSync(join(request.liveDir, 'save'), 'utf8'), 'desktop bytes')
+
+  writeStorage(2)
+  assert.equal(validateTarget(paths, 'tavern', executable).name, 'tavern')
+  assert.equal(await runSwitchJob(job(request), {
+    wait: async () => { writeStorage(3) },
+    relaunch: () => { callbacks.push('relaunch') },
+  }), 1)
+  assert.deepEqual(callbacks, [])
+  assert.equal(readFileSync(join(request.liveDir, 'save'), 'utf8'), 'desktop bytes')
+
+  writeStorage(2)
+  assert.equal(await runSwitchJob(job(request), {
+    wait: async () => {},
+    relaunch: () => { callbacks.push('relaunch') },
+  }), 0)
+  assert.equal(realpathSync(request.liveDir), realpathSync(request.targetDir))
+  assert.deepEqual(callbacks, ['relaunch'])
+})
+
+test('NEXT managed install checks the runtime and storage before scheduling a restart', async t => {
+  const { request, writeStorage } = launcherStorageFixture(t, 'next')
+  writeStorage(3)
+  const calls = []
+  assert.equal(await runSwitchJob(job({ ...request, mode: 'install' }), {
+    wait: async () => { calls.push('wait') },
+    perform: async () => { calls.push('install') },
+    relaunch: () => { calls.push('relaunch') },
+  }), 1)
+  assert.equal(readLastResult(request.stateDir).code, 'STORAGE_V3_DOWNGRADE_BLOCKED')
+  assert.deepEqual(calls, [])
+})
 
 test('Windows sharing retries are bounded; permanent and non-Windows errors are not retried', async () => {
   for (const code of ['EBUSY', 'EPERM', 'EACCES']) {

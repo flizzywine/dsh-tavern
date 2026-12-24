@@ -65,7 +65,7 @@ mkdir -p "$STAGE/usr/lib/dsh-android"
 cp -f "$HERE/shims/android-preload.cjs" "$STAGE/usr/lib/dsh-android/preload.cjs"
 # 源码热更新工具：放在 usr（只随 APK 更新），不受热更新替换 src 的影响。
 cp -f "$HERE/shims/source-update.mjs" "$STAGE/usr/lib/dsh-android/source-update.mjs"
-cp -f "$HERE/../../bin/storage-compatibility.mjs" "$STAGE/usr/lib/dsh-android/storage-compatibility.mjs"
+cp -f "$HERE/../../tavern-plugin/packages/dsh-tavern/lib/storage-compatibility.mjs" "$STAGE/usr/lib/dsh-android/storage-compatibility.mjs"
 cp -f "$HERE/shims/agy-link-patch.mjs" "$STAGE/usr/lib/dsh-android/agy-link-patch.mjs"
 cp -f "$STAGE/src/bin/download.cjs" "$STAGE/usr/lib/dsh-android/download.cjs"
 

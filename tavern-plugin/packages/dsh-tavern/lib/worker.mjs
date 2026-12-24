@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, appendFileSync, rmSync, rmdirSync, lstatSync, realpathSync, openSync, fsyncSync, closeSync, renameSync } from 'node:fs'
-import { join, dirname, resolve } from 'node:path'
+import { basename, join, dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { once } from 'node:events'
 import { execFile, spawn } from 'node:child_process'
@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { inflateRawSync } from 'node:zlib'
 import { installPublishGate, nextUpdateRestartMarker, processAlive, publishResult, stagesNextUpdate, waitForExit, switchProfile, relaunchApp } from './helper.mjs'
 import { waitForOwnedExit } from './processes.mjs'
-import { hasInstalledBridge, hasNextTavern, readManifest } from './state.mjs'
+import { hasInstalledBridge, hasNextTavern, readManifest, validateLauncherStorage } from './state.mjs'
 import { downloadInstaller } from './installer-download.mjs'
 import { recordProfileContinuation } from './startup-profile.mjs'
 import { tavernScript } from './shortcut.mjs'
@@ -236,6 +236,14 @@ async function performJob(request, options) {
   }
 }
 
+function validateSwitchStorage(request) {
+  const paths = { host: request.host, home: request.home ?? dirname(request.stateDir), profilesDir: request.profilesRoot }
+  const validate = name => validateLauncherStorage(paths, name, request.relaunch ?? '')
+  if (request.mode === 'link' && request.targetDir) validate(basename(request.targetDir))
+  if (['link', 'unlink'].includes(request.mode)) validate('desktop')
+  if (request.host === 'next' && request.mode === 'install') validate('tavern')
+}
+
 /** Run outside the profiles tree; never relaunch an app after failed recovery. */
 export async function runSwitchJob(job, {
   wait = waitForExit, waitOwned = waitForOwnedExit, perform = performJob,
@@ -246,6 +254,7 @@ export async function runSwitchJob(job, {
   let request
   let exited = false
   let recoveryRequired = false
+  let preventRelaunch = false
   let failed = false
   let outcome
   const persist = result => {
@@ -261,6 +270,7 @@ export async function runSwitchJob(job, {
     }
     log(`已排队 ${request.stamp} (${request.mode})。`)
     try {
+      validateSwitchStorage(request)
       const stagedUpdate = stagesNextUpdate(request)
       const waitForDesktop = async () => {
         if (request.ownership) await waitOwned(request.ownership)
@@ -271,6 +281,7 @@ export async function runSwitchJob(job, {
         if (!stagedUpdate && ['install', 'relocate', 'uninstall'].includes(request.mode) && request.ownership?.descendants?.length) {
           await waitOwned({ roots: request.ownership.descendants }, { timeout: 15000 })
         }
+        validateSwitchStorage(request)
       }
       if (!stagedUpdate && (request.mode !== 'install' || request.host === 'next')) await waitForDesktop()
       // Ancestry alone cannot identify the holder of a directory lock.
@@ -292,6 +303,7 @@ export async function runSwitchJob(job, {
     } catch (error) {
       failed = true
       recoveryRequired = error.recoveryRequired === true
+      preventRelaunch = error.preventRelaunch === true
       log('ERROR: ' + error.message)
       persist({ status: 'failed', message: error.message, code: error.code, recoveryRequired })
     }
@@ -299,7 +311,7 @@ export async function runSwitchJob(job, {
     failed = true
     log('ERROR: ' + error.message)
   } finally {
-    if (exited && !recoveryRequired && request?.relaunch) {
+    if (exited && !recoveryRequired && !preventRelaunch && request?.relaunch) {
       try {
         const child = relaunch(request.relaunch, { continueProfile: request.host !== 'next' })
         if (child) await once(child, 'spawn')

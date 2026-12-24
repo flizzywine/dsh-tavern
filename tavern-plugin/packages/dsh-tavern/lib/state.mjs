@@ -16,6 +16,7 @@ import { homedir } from 'node:os'
 import { inspectInstallation } from './installation.mjs'
 import { readDefaultProfile } from './startup-profile.mjs'
 import { installPublishGate, nextUpdatePreparation, originalBackup, readLastResult } from './helper.mjs'
+import { defaultStoragePaths, guardStorageActivation, isDsh04OrLater } from './storage-compatibility.mjs'
 export { readLastResult } from './helper.mjs'
 
 /** Throw a coded bridge error the RPC layer turns into a structured failure. */
@@ -198,6 +199,41 @@ export function detectAppExe() {
   return undefined
 }
 
+// The detached switch worker runs under the same Electron binary, so reads in
+// app.asar follow the relaunch application's package layout in both processes.
+function launcherRuntimeVersion(executable, host) {
+  if (!executable) return ''
+  const resources = executable.endsWith('.app') ? join(executable, 'Contents', 'Resources')
+    : process.platform === 'darwin' ? resolve(dirname(executable), '../Resources')
+    : join(dirname(executable), 'resources')
+  const name = host === 'next' ? 'dsh-desktop-next' : '@deepseek-ai/dsh-desktop'
+  for (const dir of ['app', 'app.asar']) {
+    const app = join(resources, dir)
+    if (readManifest(app)?.name !== name) continue
+    const root = host === 'next' ? app : join(app, 'dsh')
+    const version = readManifest(join(root, 'node_modules', '@deepseek-ai', 'dsh-app-boot'))?.version
+    if (typeof version === 'string') return version
+  }
+  return ''
+}
+
+export function validateLauncherStorage(paths, profile, executable = detectAppExe()) {
+  if (typeof profile !== 'string' || profile === '' || basename(profile) !== profile || ['.', '..'].includes(profile)) {
+    fail('bad-target', '无法确认待启动的 Profile。')
+  }
+  const version = launcherRuntimeVersion(executable, paths.host)
+  const home = paths.home ?? dirname(paths.profilesDir)
+  try {
+    if (isDsh04OrLater(version) && version !== '0.4.0-alpha.1') {
+      fail('unsupported-host-preview', '目前仅支持 DSH 0.4.0-alpha.1 预览。')
+    }
+    guardStorageActivation({ ...defaultStoragePaths(home, profile), targetVersion: version })
+  } catch (error) {
+    error.preventRelaunch = true
+    throw error
+  }
+}
+
 /**
  * Read the tail of the helper log so the UI can show the last operation.
  * @param {string} logPath - log file written by the helper script.
@@ -378,7 +414,7 @@ export function hasInstalledBridge(manifest, dir) {
  * @param {unknown} name - requested profile directory name.
  * @returns {{ name: string, dir: string, warnings: string[] }} the validated target.
  */
-export function validateTarget(paths, name) {
+export function validateTarget(paths, name, executable = detectAppExe()) {
   if (typeof name !== 'string' || name.trim() === '') fail('bad-target', 'A profile name is required.')
   const trimmed = name.trim()
   if (trimmed !== basename(trimmed) || trimmed === '.' || trimmed === '..') {
@@ -394,6 +430,8 @@ export function validateTarget(paths, name) {
   if (!hasInstalledBridge(manifest, dir)) {
     fail('no-bridge', `"${trimmed}" does not enable the Tavern launcher, so the app could not switch back from it.`)
   }
+  validateLauncherStorage(paths, trimmed, executable)
+  if (paths.host !== 'next' && trimmed !== 'desktop') validateLauncherStorage(paths, 'desktop', executable)
   const warnings = []
   const dependencyCount = Object.keys(manifest?.dependencies ?? {}).length
   if (dependencyCount === 0) {

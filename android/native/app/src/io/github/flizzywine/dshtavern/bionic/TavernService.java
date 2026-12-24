@@ -2265,12 +2265,16 @@ public final class TavernService extends Service {
                 if (needsAlign) {
                     try {
                         status = "正在为 DSH " + prevActive + " 对齐新版配置";
-                        tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", prevActive);
+                        tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", prevActive, "--runtime-switch");
+                        tool("runtime-commit");
                         log("覆盖安装后已保留用户选择的 DSH 运行时：" + prevActive);
                     } catch (Throwable alignErr) {
                         log("覆盖安装后对齐 DSH " + prevActive + " 失败，自动切回内置版本 " + bundledId + "：" + alignErr.getMessage());
-                        JSONObject fallback = tool("runtime-reconcile", "--bundled", bundledId, "--preferred", bundledId);
-                        if ("blocked".equals(fallback.optString("action"))) throw new IOException(fallback.optString("reason"));
+                        requireRuntimeWritersStopped();
+                        JSONObject fallback = tool("runtime-rollback");
+                        if (!bundledId.equals(fallback.optString("active"))) {
+                            throw new IOException("未能确认内置运行时与 Profile 已恢复。", alignErr);
+                        }
                     }
                 } else {
                     log("覆盖安装后已保留用户选择的 DSH 运行时：" + prevActive);

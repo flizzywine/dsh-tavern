@@ -346,6 +346,63 @@ test('Android prepare failure and startup recovery restore runtime, profile and 
   assert.equal(existsSync(path.join(root, 'runtime-switch-backup')), false)
 })
 
+test('Android validates every rollback image before the first write and can re-enter interrupted restoration', async t => {
+  const { root, profileData } = await makeAndroidRoot(t)
+  const journal = path.join(root, 'runtime-switch-backup')
+  const active = path.join(root, 'active-runtime.json')
+  const profile = path.join(root, 'home/.dsh-tavern/profiles/tavern/package.json')
+  const storages = path.join(profileData, 'storages')
+  const workspace = path.join(storages, 'workspace.json')
+  const schedule = path.join(storages, 'schedule.json')
+  const savedSchedule = path.join(journal, path.relative(root, schedule))
+  const savedProfile = path.join(journal, path.relative(root, profile))
+  runTool(root, 'runtime-switch-prepare', '--id', '0.4.0-alpha.1', '--node-version', '24.24.0')
+  await put(workspace, unitJson('workspace', 3))
+  await put(schedule, unitJson('schedule', 3))
+  await put(profile, '{"candidate":true}')
+  const liveFiles = [active, profile, workspace, schedule]
+  const current = await Promise.all(liveFiles.map(file => readFile(file, 'utf8')))
+  const originalSchedule = await readFile(savedSchedule, 'utf8')
+  const originalProfile = await readFile(savedProfile, 'utf8')
+
+  await rm(savedSchedule)
+  for (const content of [null, unitJson('schedule', 2, { altered: true })]) {
+    if (content) await put(savedSchedule, content)
+    const failed = runToolRaw(root, 'runtime-recover')
+    assert.notEqual(failed.status, 0)
+    assert.match(failed.result.error, /恢复镜像内容缺失或校验失败/)
+    assert.deepEqual(await Promise.all(liveFiles.map(file => readFile(file, 'utf8'))), current)
+    assert.equal(existsSync(path.join(journal, 'meta.json')), true)
+  }
+  await put(savedSchedule, originalSchedule)
+  await put(savedProfile, '{"tampered":true}')
+  assert.notEqual(runToolRaw(root, 'runtime-recover').status, 0)
+  assert.deepEqual(await Promise.all(liveFiles.map(file => readFile(file, 'utf8'))), current)
+  await put(savedProfile, originalProfile)
+
+  if (process.platform !== 'win32') {
+    const interrupt = path.join(root, 'interrupt-restore.mjs')
+    await put(interrupt, `
+      import fs from 'node:fs/promises'
+      import { syncBuiltinESMExports } from 'node:module'
+      const rename = fs.rename
+      fs.rename = (from, to) => {
+        if (from === ${JSON.stringify(storages + '.runtime-restore')}) process.kill(process.pid, 'SIGKILL')
+        return rename(from, to)
+      }
+      syncBuiltinESMExports()
+    `)
+    const killed = spawnSync(process.execPath, ['--import', interrupt, TOOL, 'runtime-recover', '--root', root])
+    assert.equal(killed.signal, 'SIGKILL')
+    assert.equal(await readFile(active, 'utf8'), current[0])
+    assert.equal(existsSync(path.join(journal, 'meta.json')), true)
+  }
+  assert.equal(runTool(root, 'runtime-recover').active, '0.2.2-rc.5')
+  assert.equal(await readFile(schedule, 'utf8'), originalSchedule)
+  assert.equal(await readFile(profile, 'utf8'), originalProfile)
+  assert.equal(runTool(root, 'runtime-recover').noop, true)
+})
+
 test('assertStorageCompatibleWithRuntime 默认阻断 v3 降级并列明 3 条安全路径；显式恢复先归档 v3 再原子恢复 v2 且不动 sessions/data', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'downgrade-guard-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -607,11 +664,11 @@ test('source-update.mjs：无有效 pre-0.4 备份时的显式降级阻断、APK
   assert.equal(existsSync(path.join(root, 'runtime-switch-backup')), false)
   assert.equal(normalizeLink(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime'))), '../../runtimes/0.4.0-alpha.1/runtime')
 
-  // 2) APK 真实目录布局：source-update.mjs 在 <root>/usr/lib/dsh-android/，storage-compatibility.mjs 在 <root>/src/bin/
+  // APK packages the storage guard beside the shim, independently of hot-updated source.
   const apkShimDir = path.join(root, 'usr', 'lib', 'dsh-android')
   await put(path.join(apkShimDir, 'source-update.mjs'), await readFile(TOOL, 'utf8'))
   await put(path.join(apkShimDir, 'agy-link-patch.mjs'), await readFile(path.join(REPO, 'android', 'native', 'shims', 'agy-link-patch.mjs'), 'utf8'))
-  await put(path.join(root, 'src', 'bin', 'storage-compatibility.mjs'), await readFile(path.join(REPO, 'bin', 'storage-compatibility.mjs'), 'utf8'))
+  await put(path.join(apkShimDir, 'storage-compatibility.mjs'), await readFile(path.join(REPO, 'tavern-plugin', 'packages', 'dsh-tavern', 'lib', 'storage-compatibility.mjs'), 'utf8'))
 
   const apkProc = spawnSync(process.execPath, [
     path.join(apkShimDir, 'source-update.mjs'),

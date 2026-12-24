@@ -309,6 +309,8 @@ test('runtime-remove 拒绝删除当前激活槽位，允许删除未激活槽�
 test('覆盖安装新版 APK 后校对运行时：兼容则保持用户选择，不兼容则自动切回内置版本', async (t) => {
   const root = await makeApkRoot(t, { bundledVersion: '0.2.2-rc.5' })
   await makeFakeDshRuntime(path.join(root, 'runtimes', '0.3.0-rc.2', 'runtime'), '0.3.0-rc.2')
+  const rootModules = path.join(root, 'src/node_modules/.modules.yaml')
+  await put(rootModules, '{"storeDir":"bundled-offline-store"}')
 
   // 1) 兼容场景：新 APK 内置 0.2.2-rc.5，用户之前选了 0.3.0-rc.2 → 保持 0.3.0-rc.2，并归档 0.2.2 的 profile-slot
   const kept = runTool(root, 'runtime-reconcile', '--bundled', '0.2.2-rc.5', '--preferred', '0.3.0-rc.2', '--node-version', '24.24.0')
@@ -319,12 +321,44 @@ test('覆盖安装新版 APK 后校对运行时：兼容则保持用户选择，
   assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.3.0-rc.2/runtime')
   assert.equal(existsSync(path.join(root, 'runtimes', '0.2.2-rc.5', 'profile-slot', 'node_modules')), true)
 
+  // Mirror the Java failure branch after the installer has rewritten both
+  // the active dependencies and the host dependency links.
+  const profile = path.join(root, 'home/.dsh-tavern/profiles/tavern')
+  const sidebar = path.join(profile, 'node_modules/dsh-better-sidebar/package.json')
+  const manifest = path.join(profile, 'package.json')
+  const deps = path.join(root, 'src/tavern-plugin/node_modules/@deepseek-ai')
+  const stamp = path.join(root, 'src/tavern-plugin/node_modules/.dsh-host-deps.json')
+  const files = [sidebar, manifest, stamp, rootModules]
+  const original = await Promise.all(files.map(file => readFile(file, 'utf8')))
+  for (const file of [...files, path.join(deps, 'failed-alignment')]) {
+    await put(file, 'partly aligned for preferred host')
+  }
+  assert.throws(() => runTool(root, 'runtime-reconcile', '--bundled', '0.2.2-rc.5', '--preferred', '0.2.2-rc.5'))
+  assert.throws(() => runTool(root, 'runtime-guard'))
+  const installerLock = path.join(root, 'home/.dsh-tavern/.tavern-install.lock')
+  await mkdir(installerLock)
+  assert.throws(() => runTool(root, 'runtime-rollback'), error => error.stdout.includes('Profile 安装尚未安全结束'))
+  assert.equal(await readFile(stamp, 'utf8'), 'partly aligned for preferred host')
+  assert.equal(existsSync(path.join(root, 'runtime-switch-backup/meta.json')), true)
+  await rm(installerLock, { recursive: true })
+  assert.equal(runTool(root, 'runtime-rollback').active, '0.2.2-rc.5')
+  assert.deepEqual(await Promise.all(files.map(file => readFile(file, 'utf8'))), original)
+  assert.equal(existsSync(deps), false)
+  assert.equal(runTool(root, 'runtime-guard').version, '0.2.2-rc.5')
+
   // 2) 不兼容场景：Node 版本过低无法支撑 0.3.0-rc.2 → 自动切回内置 0.2.2-rc.5
   const fallback = runTool(root, 'runtime-reconcile', '--bundled', '0.2.2-rc.5', '--preferred', '0.3.0-rc.2', '--node-version', '24.10.0')
   assert.equal(fallback.action, 'fallback')
   assert.equal(fallback.active, '0.2.2-rc.5')
   assert.match(fallback.reason, /不兼容/)
   assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.2.2-rc.5/runtime')
+})
+
+test('APK Java alignment commits only after installation and rolls back before a bundled start', async () => {
+  const source = await readFile(path.join(REPO, 'android/native/app/src/io/github/flizzywine/dshtavern/bionic/TavernService.java'), 'utf8')
+  const body = source.slice(source.indexOf('private void reconcileRuntimeAfterUpgrade('), source.indexOf('private void loadRuntimeCatalog('))
+  assert.match(body, /tool\("runtime-reconcile"[^]*tool\("install"[^]*"--runtime-switch"\);\s*tool\("runtime-commit"\);[^]*catch \(Throwable alignErr\)[^]*requireRuntimeWritersStopped\(\);\s*JSONObject fallback = tool\("runtime-rollback"\)/)
+  assert.match(body, /if \(!bundledId\.equals\(fallback\.optString\("active"\)\)\)\s*\{\s*throw new IOException/)
 })
 
 test('0.3 ↔ 0.4 存储 v3 跨版本守卫：自动备份 v2、失败回滚 storages/、阻断直接降级并支持显式恢复', async (t) => {

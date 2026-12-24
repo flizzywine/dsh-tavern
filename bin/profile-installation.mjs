@@ -657,6 +657,7 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
           const deadline = Date.now() + 15 * 60_000
           while (!existsSync(prepared.gate) && Date.now() < deadline) await delay(250)
           if (!existsSync(prepared.gate) || readFileSync(prepared.gate, 'utf8') !== 'publish') throw Error('未完成重启确认，已取消配置切换。')
+          guardProfileStorageForDshVersion({ dshVersion })
           prepared.assertUnchanged()
           const { originalBridgeDeferred } = bridge.finish(profile, () => {
             swapApp(prepared.app, { nextBridge: bridge.bridgeUpdateId })

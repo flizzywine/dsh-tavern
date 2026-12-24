@@ -13,7 +13,7 @@ import { captureOwnedProcesses } from './lib/processes.mjs'
 import { requestDesktopQuit } from './lib/quit.mjs'
 import { confirmNextUpdate, originalBackup, recordPendingQuitStatus, relaunchApp, scheduleSwitch } from './lib/helper.mjs'
 import { createTavernShortcut } from './lib/shortcut.mjs'
-import { canInstallTavern, detectAppExe, fail, isActiveTavern, isDesktopApp, isOfficialDesktopApp, isDesktopTavernWindow, launcherPaths, readLinkTarget, statusPayload, validateTarget } from './lib/state.mjs'
+import { canInstallTavern, detectAppExe, fail, isActiveTavern, isDesktopApp, isOfficialDesktopApp, isDesktopTavernWindow, launcherPaths, readLinkTarget, statusPayload, validateLauncherStorage, validateTarget } from './lib/state.mjs'
 import { consumeProfileContinuation, initializeDefaultProfile, setDefaultProfile, startupSwitchMode } from './lib/startup-profile.mjs'
 
 /** Shared RPC channel owned by this plugin; the browser half calls it by name. */
@@ -202,15 +202,17 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
   }
   const management = ['relocate', 'uninstall'].includes(mode)
     ? validateInstallationRequest(paths, mode, request) : undefined
-  const target = mode === 'link' ? validateTarget(paths, request.target) : undefined
+  const relaunch = next || mode === 'install' ? process.execPath : detectAppExe()
+  const target = mode === 'link' ? validateTarget(paths, request.target, relaunch) : undefined
   if (mode === 'unlink' && (!readLinkTarget(paths.activeDir) || !originalBackup(paths.profilesDir, paths.stateDir))) {
     fail('no-backup', '找不到当前切换对应的原版 desktop 备份，未安排重启。')
   }
-  const relaunch = next || mode === 'install' ? process.execPath : detectAppExe()
   if (!relaunch) fail('no-app', '找不到 DeepSeek Harness，未安排重启。')
   if (!process.versions.electron || !process.send || process.ppid <= 1) {
     fail('not-desktop', '请在 DSH 桌面中执行此操作。')
   }
+  if (mode === 'unlink') validateLauncherStorage(paths, 'desktop', relaunch)
+  if (next && mode === 'install') validateLauncherStorage(paths, 'tavern', relaunch)
   // Snapshot before quitting: detached children lose a trustworthy parent once it exits.
   const ownership = await captureOwnedProcesses([process.pid, process.ppid])
   const result = await scheduleSwitch({ ...management, mode, host: paths.host, appDir: updateInstallation?.logicalAppDir,
@@ -267,6 +269,7 @@ async function handleCall(ctx, endpoint, payload) {
     if (endpoint === 'set-default') {
       if (paths.host === 'next' || !isOfficialDesktopApp() || basename(paths.activeDir) !== 'desktop') fail('not-desktop', '请在官方桌面中设置默认配置。')
       if (payload?.profile === 'tavern') validateTarget(paths, 'tavern')
+      else if (payload?.profile === 'desktop') validateLauncherStorage(paths, 'desktop')
       return { ok: true, value: setDefaultProfile(paths.home, payload?.profile) }
     }
     if (endpoint === 'restart-update') return { ok: true, value: confirmNextUpdate(paths, payload?.stamp) }
