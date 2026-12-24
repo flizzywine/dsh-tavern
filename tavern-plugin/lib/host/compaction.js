@@ -171,6 +171,7 @@ export function installTavernCompaction(ctx, {
     })
     if (result.changed && result.compaction) {
       await updateChat(chat.id, current => {
+        if (preview) signal?.throwIfAborted()
         if (result.compaction.throughMessageUid && Array.isArray(current.messages)) {
           const cutIdx = current.messages.findLastIndex(row => row?.role === 'assistant' && Number(row.turn) === Number(result.compaction.throughTurn))
           if (cutIdx >= 0 && !current.messages[cutIdx].messageUid) {
@@ -321,6 +322,9 @@ export function installTavernCompaction(ctx, {
       }
       const chat = await chatHeaderForSession(target.session.id, ['mode'])
       if (!chat || !['story', 'script'].includes(chat.mode)) return fallback()
+      // Alpha.1 foreground overflow is owned by the terminal request hook.
+      // Only it can turn a committed Chat checkpoint into a body retry.
+      if (preview && trigger === 'context-overflow') return null
       const pendingMessages = pendingCompactionMessages.get(target) || []
       const forcedChatCompact = () => compactChatForeground(target.session.id, { agent: target, signal, retainRoundsOverride: 0 })
       return compactForegroundIfNeeded({

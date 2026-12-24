@@ -70,8 +70,9 @@ export function registerRequestHooks({
 
   // The supported host lines dispatch different terminal events. Use only the
   // native event to avoid running the same recovery twice on bridged hosts.
+  const preview = hostCompatibility?.version === '0.4.0-alpha.1'
   const finishEvents = hostCompatibility
-    ? [hostCompatibility.version === '0.4.0-alpha.1' ? 'agent/request-finish' : 'agent/request-error']
+    ? [preview ? 'agent/request-finish' : 'agent/request-error']
     : ['agent/request-finish', 'agent/request-error']
   // 前台 story/script 上下文溢出时，在 Chat 侧直接执行强制压缩并触发重试，
   // 不依赖 DSH 宿主检查 session.surface.replaceGeneration。
@@ -87,7 +88,7 @@ export function registerRequestHooks({
       if (!head || !isPlayMode(head.mode)) return await next()
       const key = `${sessionId}:${Number(payload.turn) || 0}`
       const used = overflowAttempts.get(key) || 0
-      if (used >= 2) return await next()
+      if (used >= (preview ? 1 : 2)) return preview ? undefined : await next()
       overflowAttempts.set(key, used + 1)
       if (overflowAttempts.size > 64) overflowAttempts.delete(overflowAttempts.keys().next().value)
       try {
@@ -97,7 +98,9 @@ export function registerRequestHooks({
       } catch (error) {
         console.warn('dsh-tavern: Chat 侧溢出强制压缩失败', sessionId, error?.message || error)
       }
-      return await next()
+      // Only this hook can acknowledge a new Chat checkpoint with a resend.
+      // Alpha.1's native recovery measures Session surface progress instead.
+      return preview ? undefined : await next()
     }
     for (const event of finishEvents) ctx.on(event, handleOverflow, { prepend: true })
   }
