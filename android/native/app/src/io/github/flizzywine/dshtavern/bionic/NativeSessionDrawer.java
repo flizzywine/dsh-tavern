@@ -407,10 +407,6 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     private void settle(boolean target) {
-        settle(target, 0f);
-    }
-
-    private void settle(boolean target, float velocityDpPerSec) {
         if (!target && !DrawerMotion.canCloseSession(pending, sessionFrameReady)) return;
         if (target) flushList();
         open = target;
@@ -420,26 +416,11 @@ final class NativeSessionDrawer extends FrameLayout {
             move(end);
             return;
         }
-        float startProgress = progress;
-        float distance = end - startProgress;
-        if (pending != 0) {
-            animation = ValueAnimator.ofFloat(startProgress, end);
-            animation.setInterpolator(EASING);
-            int duration = DrawerMotion.durationMs(target, distance);
-            animation.setDuration(Math.min(180, duration));
-            animation.addUpdateListener(a -> move((float) a.getAnimatedValue()));
-            animation.start();
-            return;
-        }
-        float vFrac = (velocityDpPerSec * density) / Math.max(1, width);
-        int duration = DrawerMotion.springDurationMs(target, distance, vFrac);
-        animation = ValueAnimator.ofFloat(0f, 1f);
-        animation.setInterpolator(new android.view.animation.LinearInterpolator());
-        animation.setDuration(duration);
-        animation.addUpdateListener(a -> {
-            float frac = (float) a.getAnimatedValue();
-            move(frac >= 1f ? end : DrawerMotion.springPosition(startProgress, end, vFrac, frac * (duration / 1000f)));
-        });
+        animation = ValueAnimator.ofFloat(progress, end);
+        animation.setInterpolator(EASING);
+        int duration = DrawerMotion.durationMs(target, end - progress);
+        animation.setDuration(pending == 0 ? duration : Math.min(180, duration));
+        animation.addUpdateListener(a -> move((float) a.getAnimatedValue()));
         animation.start();
     }
 
@@ -511,7 +492,7 @@ final class NativeSessionDrawer extends FrameLayout {
             tracker = null;
             if (dragging) {
                 dragging = false;
-                settle(DrawerMotion.settle(progress, velocity, startedOpen, cancelled), velocity);
+                settle(DrawerMotion.settle(progress, velocity, startedOpen, cancelled));
             }
         }
         return intercepted || super.dispatchTouchEvent(e);
