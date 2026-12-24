@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798120998872,
+  "lastUpdate": 1798124199751,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3996,6 +3996,60 @@ window.BENCHMARK_DATA = {
             "value": 71.09,
             "unit": "MB",
             "extra": "min=63.98, max=73.57, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "793c53b2eef92613758a58fd5a094dd79c886b46",
+          "message": "fix(android): 恢复 0d050ce720 原生侧栏剧情入场同步与取消切换改动",
+          "timestamp": "2026-12-24T22:49:22+08:00",
+          "tree_id": "57de5db90502f006ce489aae2a30d0979a9b7bab",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/793c53b2eef92613758a58fd5a094dd79c886b46"
+        },
+        "date": 1798124197910,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 476,
+            "unit": "ms",
+            "extra": "min=432, max=492, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2214,
+            "unit": "ms",
+            "extra": "min=2199, max=2541, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 631,
+            "unit": "ms",
+            "extra": "min=630, max=696, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 69.22,
+            "unit": "MB",
+            "extra": "min=64.6, max=71.51, runs=3"
           }
         ]
       }
