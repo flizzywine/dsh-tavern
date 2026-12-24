@@ -64,6 +64,14 @@ function bubbleColor(character, colors, alias) {
 const bubbleStore = (function () {
     const entries = new Map();
     const listeners = new Set(), watches = new Map();
+    // While the stage service is away the host answers with 对话气泡 and 舞台模式 off, the same as a card that has them off.
+    // So each entry carries the stage visit it was asked in (none while no stage stands on the session): off settings
+    // from outside this visit are read once more (loadForStage), whichever the reason was. readIn: the visit the data itself
+    // came in; a failed read keeps both.
+    const visits = new Map();
+    let lastVisit = 0;
+    const visitOf = sessionId => visits.get(sessionId)?.id;
+    const givesNoStage = data => Boolean(data?.config && !data.config.enabled && !data.config.stage?.enabled);
     function remember(sessionId, entry) {
         entries.delete(sessionId); entries.set(sessionId, entry);
         while (entries.size > 64) entries.delete(entries.keys().next().value);
@@ -73,21 +81,46 @@ const bubbleStore = (function () {
         const current = entries.get(sessionId);
         // A renewal supersedes an in-flight read.
         if (current && !renew && (current.loading || current.data)) return;
-        const request = { loading: true, data: current && current.data || null };
+        const request = { loading: true, data: current && current.data || null, readIn: current?.readIn, lostTo: current?.lostTo, visit: visitOf(sessionId) };
         remember(sessionId, request);
         rpc("getDialogueBubbles", { sessionId: sessionId }, sessionId).then(function (data) {
             if (entries.get(sessionId) !== request) return;
-            remember(sessionId, { loading: false, data: data });
+            remember(sessionId, { loading: false, data: data, readIn: request.visit, visit: request.visit });
             emit();
         }, function (error) {
-            const revoked = ["FORBIDDEN", "REVISION_CONFLICT", "CONSUMER_UNAVAILABLE", "ASSET_LIBRARY_UNAVAILABLE"].includes(error?.code);
-            if (entries.get(sessionId) === request) entries.set(sessionId, { loading: false, data: revoked ? null : request.data });
+            // REVISION_CONFLICT is no answer: something was written while the settings were read. It keeps them, as an offline read does.
+            const revoked = ["FORBIDDEN", "CONSUMER_UNAVAILABLE", "ASSET_LIBRARY_UNAVAILABLE"].includes(error?.code);
+            if (entries.get(sessionId) === request) {
+                const data = revoked ? null : request.data;
+                // Off settings from before the standing stage do not say this card is off: as good as none.
+                const visit = visitOf(sessionId), outdated = visit !== undefined && request.readIn !== visit && givesNoStage(data);
+                entries.set(sessionId, { loading: false, data, lostTo: revoked ? error.code : request.lostTo, readIn: request.readIn, failedIn: !data || outdated ? visit : undefined, visit: request.visit });
+                emit();
+            }
         });
     }
     return {
         subscribe(fn) { listeners.add(fn); return function () { listeners.delete(fn); }; },
         get(sessionId) { const entry = entries.get(sessionId); if (entry) remember(sessionId, entry); return entry ? entry.data : null; },
+        // The last read failed for the stage standing here and there are no settings to go on with (none, or outdated off
+        // ones). A failure from before it came is not its own: it reads for itself first.
+        failed(sessionId) { const visit = visitOf(sessionId); return visit !== undefined && entries.get(sessionId)?.failedIn === visit; },
+        // The code of the read that took the settings away, until a read brings settings again.
+        lostTo(sessionId) { return entries.get(sessionId)?.lostTo; },
+        // A read ended without settings.
+        unread(sessionId) { const entry = entries.get(sessionId); return Boolean(entry && !entry.loading && !entry.data); },
         load: load,
+        // A stage consumer stands on this session until released; consumers standing together share one visit.
+        visit(sessionId) {
+            const visit = visits.get(sessionId) || { id: ++lastVisit, count: 0 };
+            visits.set(sessionId, visit);
+            visit.count++;
+            return () => { if (--visit.count === 0) visits.delete(sessionId); };
+        },
+        loadForStage(sessionId) {
+            const entry = entries.get(sessionId);
+            load(sessionId, givesNoStage(entry?.data) && !entry.loading && entry.visit !== visitOf(sessionId));
+        },
         watch(sessionId) {
             let watch = watches.get(sessionId);
             if (!watch) {
@@ -113,17 +146,26 @@ const bubbleStore = (function () {
                 if (entry.data?.cardPath === data.cardPath) entries.set(id, {loading:false, data:update(entry.data)});
             }
             const temporarySpeakerColors = entries.get(sessionId)?.data?.temporarySpeakerColors;
-            remember(sessionId, {loading:false, data:{temporarySpeakerColors, ...data}}); emit();
+            remember(sessionId, {loading:false, data:{temporarySpeakerColors, ...data}, readIn:visitOf(sessionId), visit:visitOf(sessionId)}); emit();
         },
         invalidate(sessionId) { entries.delete(sessionId); emit(); }
     };
 })();
-function useBubbles(sessionId, wanted, select) {
+// stage: the caller is the stage itself, wanted only while its service is up.
+function useBubbles(sessionId, wanted, select, stage = false) {
     const data = React.useSyncExternalStore(bubbleStore.subscribe, function () {
         const value = bubbleStore.get(sessionId);
         return select ? select(value) : value;
     });
-    React.useEffect(function () { if (wanted) bubbleStore.load(sessionId); }, [wanted, sessionId, data]);
+    React.useEffect(function () { if (wanted && stage) return bubbleStore.visit(sessionId); }, [wanted, sessionId, stage]);
+    const asked = React.useRef(null);
+    React.useEffect(function () {
+        const again = wanted && asked.current === sessionId;
+        asked.current = wanted ? sessionId : null;
+        // Settings lost to a failed read come back with the next renewal, not at once.
+        if (!wanted || again && bubbleStore.unread(sessionId)) return;
+        (stage ? bubbleStore.loadForStage : bubbleStore.load)(sessionId);
+    }, [wanted, sessionId, data, stage]);
     React.useEffect(function () { if (wanted) return bubbleStore.watch(sessionId); }, [wanted, sessionId]);
     return data;
 }

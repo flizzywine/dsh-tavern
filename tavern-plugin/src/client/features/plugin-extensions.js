@@ -1358,7 +1358,7 @@
 		// ephemeral stage snapshot per session. Memory only: never Story Timeline, stage state or a save.
 		// The stage attaches as consumer; with no consumer the game keeps its page view.
 		function createTavernStageLeases() {
-			const leases = new Map(), consumers = new Map(), watchers = new Map();
+			const leases = new Map(), consumers = new Map(), watchers = new Map(), refused = new Set();
 			function notify(sessionId) { for (const fn of Array.from(watchers.get(sessionId) || [])) fn(leases.get(sessionId) || null); }
 			return Object.freeze({
 				publish(sessionId, lease) { leases.set(sessionId, Object.freeze({ owner: lease.owner, scene: lease.scene, hud: lease.hud || null, props: lease.props, game: lease.game || null })); notify(sessionId); },
@@ -1369,11 +1369,16 @@
 					return function () { set.delete(fn); if (!set.size && watchers.get(sessionId) === set) watchers.delete(sessionId); };
 				},
 				attach(sessionId) {
+					refused.delete(sessionId);
 					consumers.set(sessionId, (consumers.get(sessionId) || 0) + 1); notify(sessionId);
 					let attached = true;
 					return function () { if (!attached) return; attached = false; const count = consumers.get(sessionId) - 1; if (count > 0) consumers.set(sessionId, count); else consumers.delete(sessionId); notify(sessionId); };
 				},
-				attached(sessionId) { return consumers.has(sessionId); }
+				attached(sessionId) { return consumers.has(sessionId); },
+				// The stage client is here but cannot take this session (it failed, or its settings cannot be read): until it attaches,
+				// the game shows its page view instead of waiting for it.
+				refuse(sessionId) { refused.add(sessionId); notify(sessionId); },
+				refused(sessionId) { return refused.has(sessionId); }
 			});
 		}
 		const tavernStageLeases = createTavernStageLeases();

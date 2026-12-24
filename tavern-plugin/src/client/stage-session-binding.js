@@ -48,6 +48,14 @@ const stageClientProblem = {
     subscribe: listener => stageClientLoader ? stageClientLoader.status.subscribe(listener) : () => {},
     get: () => stageClientLoader?.status.getSnapshot() ?? null
 };
+// The stage was taken away from a session it was showing (stage views.cjs): the play event says why, in the order the causes
+// can be told apart. 'settings_off' is the host's answer that the card's stage is off, whoever or whatever made it say so.
+const STAGE_SETTINGS_LOST = {FORBIDDEN: 'revoked', CONSUMER_UNAVAILABLE: 'assets_unavailable', ASSET_LIBRARY_UNAVAILABLE: 'assets_unavailable'};
+function reportStageExit(sessionId, threw) {
+    const away = stageClientProblem.get() || stageWantedOf(liveTavernView.getSnapshot(sessionId)) && !stageClientLoader?.availability.getSnapshot();
+    const reason = threw ? 'render_error' : STAGE_SETTINGS_LOST[bubbleStore.lostTo(sessionId)] || (away ? 'service_unavailable' : 'settings_off');
+    tavernPlayEvents.emit('stage_exit', sessionId, {reason});
+}
 // What a page that needs the stage client shows until the client is bound (舞台设置, 舞台素材, 舞台引擎): the wait, or why the
 // client is not coming in plain words with the way to fix it. Every such page holds the client itself (galStageHold), so
 // switching tabs or restarting never leaves one without its view.

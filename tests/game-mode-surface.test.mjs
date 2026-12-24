@@ -210,9 +210,10 @@ test('page, inline and stage views show progress while notifications outpace rea
       };
       const tavernUiExtensions = { gameModeView: id => views[id] };
       const tavernStageLeases = {
-        subscribe: () => () => {}, attached: id => id === 'stage', release() {},
+        subscribe: () => () => {}, attached: id => id === 'stage', refused: () => false, release() {},
         publish(id, lease) { document.getElementById(id).textContent = renderProgress(lease.props); },
       };
+      const liveTavernView = { getSnapshot: () => null, subscribe: () => () => {} }, stageClientProblem = { get: () => null, subscribe: () => () => {} };
       const rpc = async (_, args, id) => {
         if (args.op !== 'view') throw new Error('Unexpected ' + args.op);
         const mode = { key: id, cursor: 0, length: 1, revision, data: {},
@@ -526,7 +527,8 @@ async function mountGameCard({ start, attached, failCreate = false }) {
       render:p=>React.createElement('span',null,'page game',p.Cast&&React.createElement(p.Cast)),stage:{scene:p=>({seats:p.data.seats})}};
     const tavernUiExtensions={gameModeView:()=>view};
     window.creates=0; window.leases=[];
-    const tavernStageLeases={subscribe:()=>()=>{},attached:()=>${attached},publish:(id,lease)=>window.leases.push(lease.scene),release(){}};
+    const offView={view:{stage:{dialogue:false,stage:false}}}, liveTavernView={getSnapshot:()=>offView,subscribe:()=>()=>{}}, stageClientProblem={get:()=>null,subscribe:()=>()=>{}};
+    const tavernStageLeases={subscribe:()=>()=>{},attached:()=>${attached},refused:()=>false,publish:(id,lease)=>window.leases.push(lease.scene),release(){}};
     let game=null;
     const rpc=async (_,args)=>{
       if(args.op==='view')return {mode:game};

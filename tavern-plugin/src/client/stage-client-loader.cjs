@@ -98,7 +98,11 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
         let value;
         try { value = await runtime.read({ workbench: demand === 'workbench' }); }
         catch (error) {
-            if (current === lifetime && expected === lifetime.revision) { setReady(false); setProblem(errorProblem(error)); report(error); }
+            if (current !== lifetime || expected !== lifetime.revision) return;
+            // No answer (a break in the connection wakes this read too) is not "no stage": a client that is up stays up until the
+            // server says otherwise; the next wake asks again.
+            if (!ready || !lifetime.fiber) { setReady(false); setProblem(errorProblem(error)); }
+            report(error);
             return;
         }
         if (current !== lifetime || expected !== lifetime.revision) return;
