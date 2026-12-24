@@ -420,6 +420,19 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 .dsh-tavern-story-loading[data-story-phase="leave"] {
   animation: dsh-story-depart .32s ease-in-out both;
 }
+/* Desktop can finish mid-entrance. Reverse from the current opacity
+   without restarting at full opacity or hiding the ready transcript. */
+.dsh-tavern-story-loading:is([data-story-phase="enter"], [data-story-phase="exit"]) {
+  animation: none;
+  transition: opacity .3s ease-in-out;
+}
+@starting-style {
+  .dsh-tavern-story-loading[data-story-phase="enter"] { opacity: 0; }
+}
+.dsh-tavern-story-loading[data-story-phase="exit"] {
+  opacity: 0;
+  transition-duration: .16s;
+}
 .dsh-story-vignette {
   width: min(100%, 560px, 80dvh); aspect-ratio: 2; position: relative; overflow: hidden;
   background: url("/api/dsh-tavern/client-assets/story-loading/lake.webp") center 30% / cover no-repeat;
@@ -460,9 +473,9 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 @keyframes dsh-story-rain { to { background-position: 0 134px, 0 291px; } }
 @keyframes dsh-story-glow { 0%, 44% { opacity: .28; } 25%, 100% { opacity: .9; } }
 :root[data-dsh-motion="reduced"] .dsh-story-vignette::after,
-:root[data-dsh-motion="reduced"] .dsh-tavern-story-loading { animation: none; }
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-loading { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .dsh-story-vignette::after, .dsh-tavern-story-loading { animation: none; }
+  .dsh-story-vignette::after, .dsh-tavern-story-loading[data-story-transcript] { animation: none; transition: none; }
 }
 .dsh-tavern-story-error { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--dsh-tavern-accent-error); }
 .dsh-tavern-story-input .dsh-tavern-user-bubble { box-sizing: border-box; max-width: min(525px, 82%); }

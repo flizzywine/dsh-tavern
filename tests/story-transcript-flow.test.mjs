@@ -760,6 +760,7 @@ test('点击压缩上下文或自动压缩进行中时，在对话末尾显示�
 
 test('切换时只用目标会话封面，无封面或图片失败时同一次等待保持同一幅插画', async t => {
 	const p = page(t)
+	p.dom.window.DshTavernNative = {}
 	const sessions = await readFile(new URL('../tavern-plugin/src/client/runtime/host-artifacts.js', import.meta.url), 'utf8')
 	vm.runInContext(sessions.slice(0, sessions.indexOf('function escapeOpeningPreviewText')), p.context)
 	p.context.tavernCardImageUrl = path => '/cover/' + path
@@ -794,10 +795,71 @@ test('切换时只用目标会话封面，无封面或图片失败时同一次�
 	assert.equal(image().src, '/cover/b.json')
 })
 
-test('缓存命中时正文立即挂载，首帧后交叉淡出，切换取消旧场景，减少动态效果时直接显示', async t => {
+test('桌面端只在等待 200ms 后渐入，正文就绪立即反向淡出，连切取消旧计时', async t => {
 	const p = page(t)
 	p.context.ReactDOM = { createPortal }
 	const { window } = p.dom
+	const main = window.document.querySelector('main')
+	main.setAttribute('data-conversation-scroll', '')
+	const clock = syncClock()
+	window.setTimeout = clock.schedule
+	window.clearTimeout = clock.cancel
+	const advance = ms => act(() => clock.advance(ms))
+	const dataModule = p.context.createTavernStoryTranscriptDataModule({ rpc: () => new Promise(() => {}) })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule })
+	const flow = (sessionId, ready) => React.createElement(feature.StoryTranscriptFlow, {
+		sessionId, transcript: ready ? transcript(messages) : null,
+		useChat: select => select({ legacy: {} }), useSession: select => select({})
+	})
+	const scene = () => main.querySelector('[data-story-phase]')
+	const root = await mount(p, flow('cached', true))
+	assert.ok(main.querySelector('.dsh-tavern-story-body'))
+	assert.equal(scene(), null)
+	await act(async () => root.render(flow('fast')))
+	await advance(199)
+	assert.equal(scene(), null)
+	await act(async () => root.render(flow('fast', true)))
+	await advance(300)
+	assert.equal(scene(), null)
+	await act(async () => root.render(flow('old')))
+	await advance(150)
+	await act(async () => root.render(flow('slow')))
+	await advance(199)
+	assert.equal(scene(), null)
+	await advance(1)
+	const cover = scene()
+	assert.equal(cover.dataset.storyPhase, 'enter')
+	await act(async () => root.render(flow('slow', true)))
+	assert.ok(main.querySelector('.dsh-tavern-story-body'))
+	assert.equal(scene(), cover)
+	assert.equal(cover.dataset.storyPhase, 'exit')
+	const end = new window.Event('transitionend', { bubbles: true })
+	Object.assign(end, { propertyName: 'opacity' })
+	await act(async () => cover.querySelector('span').dispatchEvent(end))
+	assert.equal(scene(), cover)
+	await act(async () => cover.dispatchEvent(end))
+	assert.equal(scene(), null)
+
+	await act(async () => root.render(flow('long')))
+	await advance(600)
+	assert.equal(scene().dataset.storyPhase, 'enter')
+	await act(async () => root.render(flow('long', true)))
+	assert.equal(scene().dataset.storyPhase, 'exit')
+	await advance(400)
+	assert.equal(scene(), null, '没有收到 transitionend 也要移除封面')
+	window.document.documentElement.dataset.dshMotion = 'reduced'
+	await act(async () => root.render(flow('reduced')))
+	await advance(200)
+	assert.ok(scene())
+	await act(async () => root.render(flow('reduced', true)))
+	assert.equal(scene(), null)
+})
+
+test('触屏缓存命中时正文立即挂载，首帧后交叉淡出，切换取消旧场景，减少动态效果时直接显示', async t => {
+	const p = page(t)
+	p.context.ReactDOM = { createPortal }
+	const { window } = p.dom
+	window.matchMedia = query => ({ matches: query === '(pointer: coarse)' })
 	const main = window.document.querySelector('main')
 	main.setAttribute('data-conversation-scroll', '')
 	let frame

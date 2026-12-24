@@ -1477,7 +1477,6 @@ function createTavernStoryTranscriptFeature(deps) {
 		// restore its scroll position immediately, even on the very first commit.
 		const anchor = React.useRef(null)
 		const [viewport, setViewport] = React.useState(undefined)
-		const [phase, setPhase] = React.useState('show')
 		const [elapsed, setElapsed] = React.useState(false)
 		// The Android list stays visible until this target can actually be drawn.
 		// Start the existing story scene's entrance clock only when that list
@@ -1488,6 +1487,15 @@ function createTavernStoryTranscriptFeature(deps) {
 				return () => window.removeEventListener('dsh-native-story-scene', notify)
 			}, []),
 			() => window.__dshNativeStorySceneHold === sessionId)
+		// Choose once per opening. A fast desktop read never mounts the cover.
+		const [phase, setPhase] = React.useState(() =>
+			held || window.DshTavernNative || window.matchMedia?.('(pointer: coarse)').matches ? 'show' : 'wait')
+		const waiting = phase === 'wait'
+		React.useLayoutEffect(() => {
+			if (!waiting || ready || held) return
+			const timer = window.setTimeout(() => setPhase('enter'), 200)
+			return () => window.clearTimeout(timer)
+		}, [waiting, ready, held])
 		React.useLayoutEffect(() => {
 			// A previously visited session can retain its mounted component
 			// with phase=done. An explicit native selection is a new entrance.
@@ -1497,12 +1505,12 @@ function createTavernStoryTranscriptFeature(deps) {
 			}
 		}, [held])
 		React.useLayoutEffect(() => {
-			if (typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
+			if (!waiting && typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
 				setViewport(anchor.current.closest('[data-conversation-scroll]'))
 			}
-		}, [])
+		}, [waiting])
 		React.useLayoutEffect(() => {
-			if (!viewport || held) return
+			if (!viewport || held || phase !== 'show') return
 			// Count from the first visible frame, not the start of a potentially expensive cached render.
 			let timer
 			const frame = window.requestAnimationFrame(() => {
@@ -1512,9 +1520,9 @@ function createTavernStoryTranscriptFeature(deps) {
 				window.cancelAnimationFrame(frame)
 				window.clearTimeout(timer)
 			}
-		}, [viewport, held])
+		}, [viewport, held, phase])
 		React.useLayoutEffect(() => {
-			if (!viewport || held || !ready || phase === 'done') return
+			if (!viewport || held || !ready || phase === 'done' || phase === 'wait') return
 			if (document.documentElement.dataset.dshMotion === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
 				setPhase('done')
 				return
@@ -1523,22 +1531,29 @@ function createTavernStoryTranscriptFeature(deps) {
 				if (elapsed) setPhase('leave')
 				return
 			}
-			// Fallback when animationend is suppressed.
+			if (phase === 'enter') {
+				setPhase('exit')
+				return
+			}
+			// Fallback when the animation or transition end event is suppressed.
 			const timer = window.setTimeout(() => setPhase('done'), 400)
 			return () => window.clearTimeout(timer)
 		}, [viewport, held, ready, elapsed, phase])
-		if (phase === 'done') return null
+		if (waiting || phase === 'done') return null
 		if (viewport === undefined && typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
 			return h('span', { hidden: true, ref: anchor })
 		}
-		if (!viewport) return ready ? null : h(StoryScene, { sessionId })
+		if (!viewport) return ready ? null : h(StoryScene, { sessionId, phase })
 		return ReactDOM.createPortal(h(StoryScene, { sessionId, phase, ready,
+			onTransitionEnd: event => {
+				if (phase === 'exit' && event.target === event.currentTarget && event.propertyName === 'opacity') setPhase('done')
+			},
 			onEnd: event => {
 				if (event.animationName === 'dsh-story-depart') setPhase('done')
 			} }), viewport)
 	}
 
-	function StoryScene({ sessionId, phase, ready, onEnd }) {
+	function StoryScene({ sessionId, phase, ready, onEnd, onTransitionEnd }) {
 		// The flow subscribes to the session list. Keep one draw across idle → loading and list refreshes.
 		const story = typeof tavernSessionModes !== 'undefined' && tavernSessionModes.stories.get(sessionId)
 		const cover = story?.cardPath ? tavernCardImageUrl(story.cardPath) : ''
@@ -1547,7 +1562,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		const scene = cover && failed !== cover ? 'cover' : fallback
 		const src = scene === 'cover' ? cover : '/api/dsh-tavern/client-assets/story-loading/' + scene + '.webp'
 		return h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-loading', role: ready ? undefined : 'status',
-			'aria-hidden': ready || undefined, 'data-story-transcript': 'story', 'data-story-phase': phase, onAnimationEnd: onEnd },
+			'aria-hidden': ready || undefined, 'data-story-transcript': 'story', 'data-story-phase': phase, onAnimationEnd: onEnd, onTransitionEnd },
 			h('div', { className: 'dsh-story-vignette', 'data-scene': scene, 'aria-hidden': true },
 				h('img', { key: src, alt: '', src, decoding: 'async',
 					onError: scene === 'cover' ? () => setFailed(cover) : undefined })),
