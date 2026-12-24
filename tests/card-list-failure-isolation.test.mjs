@@ -12,14 +12,16 @@ const replies = {
   listWorkbenchTasks: { tasks: [{ task: 'fixture/reading' }] },
 }
 
-function fixture(failed) {
+function fixture(failed, workbenchReply = () => replies.listWorkbenchTasks) {
   const state = { cards: ['previous-card'], history: ['previous-session'], tasks: [], tasksLoaded: false, errors: [], calls: [] }
   const ctx = vm.createContext({
     async call(method) {
       state.calls.push(method)
       if (method === failed) throw new Error('unreadable file')
+      if (method === 'listWorkbenchTasks') return workbenchReply()
       return replies[method]
     },
+    workbenchTaskRequest: { current: 0 },
     setCards(value) { state.cards = value },
     setHistory(value) { state.history = value },
     setPluginWorkbenchTasks(value) { state.tasks = value },
@@ -30,6 +32,17 @@ function fixture(failed) {
   vm.runInContext(refreshSource, ctx)
   return { state, refresh: ctx.refreshNow }
 }
+
+test('a late task refresh cannot reintroduce a removed plugin task', async () => {
+  const { promise, resolve } = Promise.withResolvers()
+  let calls = 0
+  const { refresh, state } = fixture(null, () => ++calls === 1 ? promise : { tasks: [] })
+  const previous = refresh(['plugins'])
+  await refresh(['plugins'])
+  resolve(replies.listWorkbenchTasks)
+  await previous
+  assert.deepEqual(state.tasks, [])
+})
 
 for (const failed of Object.keys(replies)) {
   test('sidebar independently refreshes surviving data when ' + failed + ' fails', async () => {

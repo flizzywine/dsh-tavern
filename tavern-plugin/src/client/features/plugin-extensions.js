@@ -32,6 +32,7 @@
 			const composerTools = [];
 			const headerTools = [];
 			const modeLaunchers = new Map();
+			const workbenchTaskRenderers = [];
 			const scriptReaderExtensions = [];
 			const variableReceiptSummaries = [];
 			// Latest reply per session, fed by the observer in the composer dock (reply-observer.js):
@@ -460,7 +461,8 @@
 
 			const service = {
 				ctx: undefined,
-				apiVersion: 13,
+				apiVersion: 14,
+				capabilities: Object.freeze({ workbenchTaskRenderer: 1 }),
 				// Tavern's own controls (apiVersion 9+, extended in UI Architecture Phase 3), so a plugin's UI looks and behaves
 				// like Tavern's without copying CSS: Slider, Segmented, Switch, SearchBox, Icon, Spinner, EmptyState,
 				// DecisionModelField, plus canonical Button, Badge, Tabs, FieldRow, Section and placeFloating.
@@ -1228,6 +1230,17 @@
 						return addTo(cardListViews, entry);
 					}, "tavernUi.registerCardListView()");
 				},
+				registerWorkbenchTaskRenderer(input) {
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerWorkbenchTaskRenderer requires a valid id");
+					if (typeof input.render !== "function") throw new TypeError("registerWorkbenchTaskRenderer requires a render function");
+					const owner = ownerOf(this);
+					const key = owner + ":" + input.id;
+					const render = input.render;
+					return owned(this, function () {
+						if (workbenchTaskRenderers.some(renderer => renderer.key === key)) throw new Error("Workbench task renderer already registered: " + key);
+						return addTo(workbenchTaskRenderers, { key, owner, render, registration: version });
+					}, "tavernUi.registerWorkbenchTaskRenderer()");
+				},
 				registerModeLauncher(input) {
 					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.09ae0280") ?? "registerModeLauncher 的 id 只能用小写字母、数字、点、下划线和连字符"));
 					if (typeof input.open !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.373a2e0c") ?? "registerModeLauncher 需要 open 函数"));
@@ -1335,6 +1348,7 @@
 				composerTools: function () { return composerTools.slice(); },
 				headerTools: function () { return headerTools.slice(); },
 				modeLauncher: function (task) { return modeLaunchers.get(String(task || "")) || null; },
+				workbenchTaskRenderer: function () { return workbenchTaskRenderers.find(entry => tavernPluginAllowed(entry.owner, "")) || null; },
 				scriptReaderExtensions: function () { return scriptReaderExtensions.slice(); }
 			};
 		}
