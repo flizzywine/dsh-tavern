@@ -165,25 +165,10 @@ function GalStageToggle(props) {
     const enabled = React.useSyncExternalStore(galStageAvailable.subscribe, galStageAvailable.get);
     return enabled && stageViews ? React.createElement(stageViews.Toggle, props) : null;
 }
-// The card's standard fields the opening panel shows: its name, its cover (the card image; the panel drops a cover that
-// fails to load, i.e. a card without one) and its creator notes. One stable object per change, so the panel re-renders only when one of them does.
-const GAL_OPENING_CARD_PATHS = [['card', 'path'], ['card', 'name'], ['card', 'creator_notes']];
-function useGalOpeningCard(sessionId) {
-    const subscribe = React.useCallback(notify => sessionId ? liveTavernView.subscribe(sessionId, notify, GAL_OPENING_CARD_PATHS) : () => {}, [sessionId]);
-    const read = React.useCallback(() => {
-        const view = sessionId ? liveTavernView.getSnapshot(sessionId)?.view : null;
-        return [String(view?.card?.name || ''), (view?.card?.path ? tavernCardImageUrl(String(view.card.path)) : ''), String(view?.card?.creator_notes || '')].join('\u0000');
-    }, [sessionId]);
-    const key = React.useSyncExternalStore(subscribe, read, read);
-    return React.useMemo(() => { const [name, cover, notes] = key.split('\u0000'); return {name, cover, notes}; }, [key]);
-}
-function GalStageOpeningMarkdown(props) { return React.createElement(TavernColoredMarkdown, { text: props.text }); }
-// The opening floor: its greeting (children) in the card's opening panel when the card is played on the stage (stage
-// views.cjs OpeningEntry); without the stage, the greeting as it is.
-function GalStageOpeningEntry(props) {
+// The way into this game's stage for a card's own opening (plugin-extensions.js TavernTurnPluginView): nothing without a stage.
+function GalStageEntryButton(props) {
     const enabled = React.useSyncExternalStore(galStageAvailable.subscribe, galStageAvailable.get);
-    const card = useGalOpeningCard(props.sessionId);
-    return enabled && stageViews?.OpeningEntry ? React.createElement(stageViews.OpeningEntry, { sessionId: props.sessionId, card }, props.children) : React.createElement(React.Fragment, null, props.children);
+    return enabled && stageViews ? React.createElement(stageViews.EntryButton, props) : null;
 }
 function bindStageViews(createViews) {
     if (stageViews) throw new Error('Stage views already mounted');
@@ -209,7 +194,7 @@ function bindStageViews(createViews) {
         skinResources:{setTimeout,clearTimeout,classic:BUILTIN_STAGE_SKINS.classic},
         skinContract:{stageSkinImageOf,stageSkinSliceEdges,stageSkinScreenFiles,stageSkinPortraitOrder,skinContrast},
         skinReadableInk:forkSurfaces.readableInk,
-        useBubbles, Icon, Markdown:GalStageOpeningMarkdown,
+        useBubbles, Icon,
         controller:{useLiveView:useLiveTavernView,storyTurn:tavernStoryTurnForDshTurn,useCoordination:useTavernCoordination,rpc,phoneCall:()=>typeof phoneModCall==='object'?phoneModCall:null,
             optimisticRegen:{
                 subscribe:listener=>typeof tavernOptimisticStoryTransitions!=='undefined'&&tavernOptimisticStoryTransitions?tavernOptimisticStoryTransitions.subscribe(listener):()=>{},
