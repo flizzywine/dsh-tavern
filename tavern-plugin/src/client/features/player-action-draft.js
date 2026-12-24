@@ -159,7 +159,7 @@ const tavernPlayerActionDrafts = createPlayerActionDrafts(
 function TavernPlayerActionComposer({ sessionId, input }) {
     const [chips, setChips] = React.useState([]);
     const [recovery, setRecovery] = React.useState([]);
-    React.useLayoutEffect(() => tavernNativeComposer.bind(input), [input]);
+    React.useLayoutEffect(() => tavernNativeComposer.bind(input, sessionId), [sessionId, input]);
     React.useLayoutEffect(() => tavernPlayerActionDrafts.bind(sessionId, input), [sessionId, input]);
     React.useLayoutEffect(() => {
         const editor = input.editor;

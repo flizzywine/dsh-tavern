@@ -662,6 +662,47 @@
             candidateErrorText: error => playerErrorText(error || (globalThis.__dshTavernT?.("playControls.bf80aaff") ?? "候选生成未完成"), { fallback: (globalThis.__dshTavernT?.("playControls.bf80aaff") ?? "候选生成未完成") }),
             bodyErrorText: error => playerErrorText(error, { fallback: (globalThis.__dshTavernT?.("playControls.a4c45e96") ?? "重新生成没有完成") }), timers: window
         });
+        const quickActionsHost = typeof window !== "undefined" ? window
+            : (typeof globalThis !== "undefined" ? globalThis : null);
+        if (quickActionsHost) {
+            quickActionsHost.__dshTavernNativeQuickActions = (sessionId) => {
+                const requestedSessionId = Array.isArray(sessionId) ? sessionId[0] : sessionId;
+                const characters = new Set();
+                const addName = value => {
+                    const name = typeof value === "string" ? value.trim() : "";
+                    if (name) characters.add(name);
+                };
+                let view = null;
+                try { view = liveTavernView.getSnapshot(requestedSessionId)?.view; } catch (_) {}
+                addName(view?.card?.name);
+                addName(view?.playerName);
+                if (Array.isArray(view?.tavernHelper?.characters)) {
+                    for (const character of view.tavernHelper.characters) {
+                        addName(character?.name);
+                        addName(character?.name2);
+                    }
+                }
+                const suggestions = [];
+                const panel = interactions.candidates.getSnapshot();
+                if (panel?.sessionId === requestedSessionId && panel.phase === "ready" && Array.isArray(panel.choices)) {
+                    const seen = new Set();
+                    for (const choice of panel.choices) {
+                        if (!choice || typeof choice !== "object") continue;
+                        if (choice.type !== undefined && choice.type !== null && choice.type !== "action") continue;
+                        const text = typeof choice.text === "string" ? choice.text.trim() : "";
+                        if (!text || seen.has(text)) continue;
+                        seen.add(text);
+                        suggestions.push(text);
+                        if (suggestions.length >= 12) break;
+                    }
+                }
+                return {
+                    characters: [...characters].slice(0, 20),
+                    suggestions,
+                    phrases: ["（继续剧情）", "（等待对方回应）", "我留意了一下四周。", "（时间跳转到第二天清晨）", "（场外：）"]
+                };
+            };
+        }
         const setCandidatePanel = interactions.candidates.set;
         const setCandidateGuidePanel = interactions.guide.set;
         const setRegenPanel = interactions.regeneration.set;
