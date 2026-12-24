@@ -108,6 +108,7 @@ import { createWorkflow } from './domain/workflow.js'
 import { BACKGROUND_TASK_CATALOG, registerBackgroundTasks } from './domain/background-tasks.js'
 import { createPluginSettlementProgress } from './domain/plugin-settlement-progress.js'
 import { readHostCompatibility } from './domain/host-compatibility.js'
+import { installHostDeepSeekStreamPatch } from './domain/host-deepseek-stream-patch.js'
 import { installHostSessionPatch } from './domain/host-session-patch.js'
 import { installHostSubprocessPatch } from './domain/host-subprocess-patch.js'
 import { installSessionLogAutoRepair, repairStoredSessionLog } from './domain/session-log-repair.js'
@@ -440,6 +441,12 @@ export async function apply(ctx, config) {
     ctx.effect(() => restoreSubprocess)
   } catch (error) {
     console.warn('dsh-tavern: Windows 后台窗口补丁未安装：' + error.message)
+  }
+  try {
+    const restoreDeepSeekStream = await installHostDeepSeekStreamPatch({ persistence })
+    ctx.effect(() => restoreDeepSeekStream)
+  } catch (error) {
+    console.warn('dsh-tavern: DeepSeek 非流式补丁未安装：' + error.message)
   }
   const sessionPatch = await installHostSessionPatch({
     persistence,

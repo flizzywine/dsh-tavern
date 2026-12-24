@@ -417,8 +417,8 @@ export function installCompactionPolicy(engine, handler, { beforeRegion, selectR
     return compactNow(originalNow, agent, signal, sourceCommandId)
   }
   if (manual) engine.compactNow = manual
-  const pressure = compactPressure && typeof originalPressure === 'function' && function (agent, proposedHeader, signal, modelSwitch) {
-    return compactPressure(originalPressure, agent, proposedHeader, signal, modelSwitch)
+  const pressure = compactPressure && typeof originalPressure === 'function' && function (agent, proposedHeader, signal, modelSwitch, ...rest) {
+    return compactPressure(originalPressure, agent, proposedHeader, signal, modelSwitch, ...rest)
   }
   if (pressure) engine.compactPressure = pressure
   if ((beforeRegion || selectRegion) && typeof originalRegion !== 'function') throw new Error('当前 DSH 缺少压缩区间保护接口')

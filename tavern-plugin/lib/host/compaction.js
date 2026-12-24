@@ -255,14 +255,14 @@ export function installTavernCompaction(ctx, {
         return backgroundAgentRunner.owns(target.session.id) || chat?.mode === 'card'
           ? compactWholeTurnsNow(engine, native, target, signal, sourceCommandId) : native.call(engine, target, signal, sourceCommandId)
       },
-      compactPressure: async (native, target, proposedHeader, signal, modelSwitch) => {
+      compactPressure: async (native, target, proposedHeader, signal, modelSwitch, ...rest) => {
         // 堵住 DSH 宿主切换模型时绕过 compactIfNeeded 直接调用 compactPressure 报错 MODEL_SWITCH_COMPACTION_FAILED 的缺口：
         // 前台 story/script 的模型请求历史由权威 Chat 投影构建，不再以膨胀的原生 session.surface 判定压力。
         if (!backgroundAgentRunner.owns(target.session.id)) {
           const chat = await chatHeaderForSession(target.session.id, ['mode'])
           if (chat && ['story', 'script'].includes(chat.mode)) return null
         }
-        return native.call(engine, target, proposedHeader, signal, modelSwitch)
+        return native.call(engine, target, proposedHeader, signal, modelSwitch, ...rest)
       },
       selectRegion: async (target, range) => {
         if (backgroundAgentRunner.owns(target.session.id)) return wholeTurnCompactionRange(target.session, range.start, range.end)

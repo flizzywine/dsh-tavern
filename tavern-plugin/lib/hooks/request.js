@@ -1,6 +1,6 @@
 import { virtualWorldbookRestoreRefs } from '../domain/worldbook-virtual-surface.js'
 import { worldbookContextDelta } from '../domain/worldbook-context-delta.js'
-import { isContextOverflow, normalizeProviderOverflow } from '../domain/provider-overflow.js'
+import { isContextOverflow, normalizeProviderOverflow, requestFailureOf } from '../domain/provider-overflow.js'
 import { synchronizeBodyEdits } from '../domain/body-editor.js'
 import { randomUUID } from 'node:crypto'
 import { promptSection } from '../domain/prompt-section.js'
@@ -71,11 +71,14 @@ export function registerRequestHooks({
   // 不依赖 DSH 宿主检查 session.surface.replaceGeneration。
   if (typeof chatOverflowCompaction === 'function') {
     const overflowAttempts = new Map()
-    ctx.on('agent/request-error', async function (payload, next) {
+    const handleOverflow = async function (payload, next) {
       const sessionId = payload?.agent?.session?.id
-      if (!sessionId || backgroundAgentRunner.owns(sessionId) || !isContextOverflow(payload?.failure)) return await next()
+      const failure = requestFailureOf(payload)
+      if (!sessionId || backgroundAgentRunner.owns(sessionId) || !isContextOverflow(failure)) return await next()
+      if (payload?.signal?.aborted) return undefined
       const head = await chatHeaderForSession(sessionId, ['mode'])
-      if (!head || !['story', 'script'].includes(head.mode)) return await next()
+      if (payload?.signal?.aborted) return undefined
+      if (!head || !isPlayMode(head.mode)) return await next()
       const key = `${sessionId}:${Number(payload.turn) || 0}`
       const used = overflowAttempts.get(key) || 0
       if (used >= 2) return await next()
@@ -83,17 +86,37 @@ export function registerRequestHooks({
       if (overflowAttempts.size > 64) overflowAttempts.delete(overflowAttempts.keys().next().value)
       try {
         const result = await chatOverflowCompaction(sessionId, { agent: payload.agent, signal: payload.signal })
+        if (payload?.signal?.aborted) return undefined
         if (result?.changed) return { kind: 'retry' }
       } catch (error) {
         console.warn('dsh-tavern: Chat 侧溢出强制压缩失败', sessionId, error?.message || error)
       }
       return await next()
-    }, { prepend: true })
+    }
+    ctx.on('agent/request-finish', handleOverflow, { prepend: true })
+    ctx.on('agent/request-error', handleOverflow, { prepend: true })
   }
 
+  ctx.on('agent/request-finish', tavernRetryLimiter.handle, { prepend: true })
   ctx.on('agent/request-error', tavernRetryLimiter.handle, { prepend: true })
+
+  // DSH 0.4.0+ dsh-compaction-basic intercepts `max-tokens` (with `maxTokens !== undefined`)
+  // and returns `{ kind: 'retry', beforeResend }`, discarding streamed partial prose / submit_story
+  // and resending the turn. Block that resend for Tavern foreground play and background agents;
+  // non-Tavern and `card` workbench sessions continue to the host handler.
+  ctx.on('agent/request-finish', async function (payload, next) {
+    if (payload?.reason?.kind !== 'max-tokens') return await next()
+    const sessionId = payload?.agent?.session?.id
+    if (!sessionId) return await next()
+    if (backgroundAgentRunner.owns(sessionId)) return undefined
+    const head = typeof chatHeaderForSession === 'function' ? await chatHeaderForSession(sessionId, ['mode']) : null
+    if (head && isPlayMode(head.mode)) return undefined
+    return await next()
+  }, { prepend: true })
+
   // Registered last with prepend, so it runs first: the retry limiter and DSH's
   // overflow compaction both see the normalized code.
+  ctx.on('agent/request-finish', normalizeProviderOverflow, { prepend: true })
   ctx.on('agent/request-error', normalizeProviderOverflow, { prepend: true })
 
   // Native clock and Skill hooks can append messages after the Tavern decision.

@@ -87,9 +87,13 @@ async function makeApkRoot(t, { compat, legacyLayout = false, bundledVersion = '
 test('DSH_TAVERN_KEEP_CLI_RUNTIME=1 放行范围内 DSH 版本并按版本线校验 Node 要求', () => {
   assert.throws(() => assertCompatibleDshVersion('0.3.0-rc.2', 'cli', '24.24.0', { keepCliRuntime: false }), /独立 DSH 版本不符/)
   assert.doesNotThrow(() => assertCompatibleDshVersion('0.3.0-rc.2', 'cli', '24.24.0', { keepCliRuntime: true }))
+  assert.doesNotThrow(() => assertCompatibleDshVersion('0.4.0-alpha.1', 'cli', '24.24.0', { keepCliRuntime: true }))
   assert.throws(() => assertCompatibleDshVersion('0.3.0-rc.2', 'cli', '24.10.0', { keepCliRuntime: true }), /需要 Node\.js/)
-  assert.throws(() => assertCompatibleDshVersion('0.4.0', 'cli', '24.24.0', { keepCliRuntime: true }), /不在支持范围内/)
+  assert.throws(() => assertCompatibleDshVersion('0.4.0-alpha.1', 'cli', '24.10.0', { keepCliRuntime: true }), /需要 Node\.js/)
+  assert.throws(() => assertCompatibleDshVersion('0.5.0-alpha.1', 'cli', '24.24.0', { keepCliRuntime: true }), /不在支持范围内/)
+  assert.throws(() => assertCompatibleDshVersion('0.5.0', 'cli', '24.24.0', { keepCliRuntime: true }), /不在支持范围内/)
   assert.match(dshCompatibilityNotice('0.3.0-rc.2', 'cli', { keepCliRuntime: true }), /在支持范围内/)
+  assert.match(dshCompatibilityNotice('0.4.0-alpha.1', 'cli', { keepCliRuntime: true }), /在支持范围内/)
   assert.equal(adaptedDshVersion.length > 0, true)
 })
 
@@ -131,11 +135,11 @@ test('installPluginDependencies 在非宿主依赖完整时原地离线更新 5 
     private: true,
     dependencies: {
       'local-extra': '1.0.0',
-      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.1 <0.4.0',
-      '@deepseek-ai/dsh-tools': '>=0.2.0-rc.1 <0.4.0',
-      '@deepseek-ai/dsh-skill-filesystem': '>=0.2.0-rc.1 <0.4.0',
-      '@deepseek-ai/dsh-subagent': '>=0.2.0-rc.1 <0.4.0',
-      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.1 <0.4.0',
+      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.1 <0.5.0-0',
+      '@deepseek-ai/dsh-tools': '>=0.2.0-rc.1 <0.5.0-0',
+      '@deepseek-ai/dsh-skill-filesystem': '>=0.2.0-rc.1 <0.5.0-0',
+      '@deepseek-ai/dsh-subagent': '>=0.2.0-rc.1 <0.5.0-0',
+      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.1 <0.5.0-0',
     },
   }))
   await put(path.join(pluginDir, 'node_modules', '.modules.yaml'), 'storeDir: /tmp/store\n')
@@ -321,6 +325,43 @@ test('覆盖安装新版 APK 后校对运行时：兼容则保持用户选择，
   assert.equal(fallback.active, '0.2.2-rc.5')
   assert.match(fallback.reason, /不兼容/)
   assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.2.2-rc.5/runtime')
+})
+
+test('0.3 ↔ 0.4 存储 v3 跨版本守卫：自动备份 v2、失败回滚 storages/、阻断直接降级并支持显式恢复', async (t) => {
+  const root = await makeApkRoot(t, { bundledVersion: '0.3.0-rc.2' })
+  await makeFakeDshRuntime(path.join(root, 'runtimes', '0.4.0-alpha.1', 'runtime'), '0.4.0-alpha.1')
+  const storagesDir = path.join(root, 'home', '.dsh-tavern', 'profile-data', 'tavern', 'storages')
+  const backupsDir = path.join(root, 'home', '.dsh-tavern', 'profile-data', 'tavern', 'storages-backups')
+  const workspaceJson = path.join(storagesDir, 'workspace.json')
+  await put(workspaceJson, JSON.stringify({ unit: { version: 2 }, workspaces: [{ id: 'w1', path: '/a' }] }))
+
+  // 1) 0.3 → 0.4 prepare creates pre-0.4 backup; simulated mid-switch v3 upgrade + rollback restores v2.
+  const prepFail = runTool(root, 'runtime-switch-prepare', '--id', '0.4.0-alpha.1', '--node-version', '24.24.0')
+  assert.equal(prepFail.kind, 'runtime-switch-prepared')
+  assert.ok(readdirSync(backupsDir).some(name => name.startsWith('pre-dsh-0.4-')))
+  await put(workspaceJson, JSON.stringify({ unit: { version: 3 }, workspaces: [{ id: 'w1', defaultEnvironmentId: 'e1' }] }))
+  const rolled = runTool(root, 'runtime-rollback')
+  assert.equal(rolled.kind, 'runtime-rolled-back')
+  assert.equal(JSON.parse(await readFile(workspaceJson, 'utf8')).unit.version, 2)
+
+  // 2) Successful 0.3 → 0.4 commit + storage upgraded to v3; direct downgrade to 0.3 is blocked without mutation.
+  runTool(root, 'runtime-switch-prepare', '--id', '0.4.0-alpha.1', '--node-version', '24.24.0')
+  await put(workspaceJson, JSON.stringify({ unit: { version: 3 }, workspaces: [{ id: 'w1', defaultEnvironmentId: 'e1' }] }))
+  assert.equal(runTool(root, 'runtime-commit').active, '0.4.0-alpha.1')
+  let blockedErr = ''
+  try {
+    runTool(root, 'runtime-switch-prepare', '--id', '0.3.0-rc.2', '--node-version', '24.24.0')
+  } catch (error) {
+    blockedErr = String(error?.stdout || error?.stderr || error?.message || error)
+  }
+  assert.match(blockedErr, /storageVersionMismatch|version.*3|v3/i)
+  assert.equal(JSON.parse(await readFile(path.join(root, 'active-runtime.json'), 'utf8')).active, '0.4.0-alpha.1')
+
+  // 3) Explicit --restore-pre-04-storage archives v3 and restores verified v2 before preparing 0.3.
+  const restored = runTool(root, 'runtime-switch-prepare', '--id', '0.3.0-rc.2', '--node-version', '24.24.0', '--restore-pre-04-storage')
+  assert.equal(restored.kind, 'runtime-switch-prepared')
+  assert.equal(JSON.parse(await readFile(workspaceJson, 'utf8')).unit.version, 2)
+  assert.ok(readdirSync(backupsDir).some(name => name.startsWith('v3-before-downgrade-')))
 })
 
 test('Java 侧 TavernService.isProgram 与 MainActivity.compareSemverSimple 契约一致', async (t) => {

@@ -55,7 +55,7 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
       }
       const content = createGameSaveImportContent(save, { chatId, sessionId, cardPath, replacedRefs })
       const { prepare, rename, renameJson } = content
-      let written = false, created = false, saved
+      let written = false, sessionAttempted = false, saved
       const cwd = path.join(dataRoot, 'resources')
       // 一局存档要盖上千个目录，逐目录 fsync 在手机上就是几十秒。导入期间攒着，
       // 让这局可见之前一次性落盘；崩在中间只会留下用户看不见的半成品。
@@ -89,11 +89,11 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
         markStage('current')
         // 5. Native session: same events and sequence numbers under the new id and this install's cwd.
         const events = renameJson(save.session.events)
+        sessionAttempted = true
         let handle
         try {
           handle = await sessions.create({ sessionId, events, cwd, preset: str(save.session.header?.agentPreset) || 'tavern' })
         } catch (error) { throw new Error('存档包已损坏：模型会话记录无法恢复（' + str(error?.message || error).slice(0, 200) + '）') }
-        created = true
         try { await sessions.flush(handle.agent.session) } finally { await handle.dispose() }
         await sessions.attach(sessionId, cwd)
         markStage('session')
@@ -125,7 +125,7 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
         markStage('publish')
       } catch (error) {
         await settleDurability().catch(() => {})
-        if (created) {
+        if (sessionAttempted) {
           try { await sessions.detach(sessionId, cwd) } catch {}
           try { await sessions.remove(sessionId, cwd) } catch {}
         }

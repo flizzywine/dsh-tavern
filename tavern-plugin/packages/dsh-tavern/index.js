@@ -311,7 +311,7 @@ function rejectRequest(ctx, req, peer) {
     if (typeof connection?.requestRejection === 'function') {
       return connection.requestRejection({ headers: req.headers })
     }
-    const auth = ctx?.get?.('connection.authentication')
+    const auth = ctx?.get?.('connection:authentication') ?? ctx?.get?.('connection.authentication')
     if (auth && typeof auth.authenticate === 'function') {
       if (typeof connection?.isTrustedRequest === 'function' && !connection.isTrustedRequest({ headers: req.headers })) return 403
       const admission = auth.authenticate({ headers: req.headers })

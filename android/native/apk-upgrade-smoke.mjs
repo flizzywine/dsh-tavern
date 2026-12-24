@@ -3,11 +3,38 @@
 // 另查新版的两项修复：日志里没有 Invalid namespace，「开始更新」被拦下并提示在启动页更新。
 //   node android/native/apk-upgrade-smoke.mjs --from v1.apk [--to new.apk]
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { mkdirSync, writeFileSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { _android as android } from 'playwright'
 
+/**
+ * 确保 `.credentials.yaml` 在追加升级标记注释前保持为非空合法 YAML，
+ * 避免空白/纯注释或缺少末尾换行的文件触发 DSH 0.4.0 `credentials (required)` 启动拒绝。
+ */
+export function ensureCredentialsYamlWithMarker(existingContent, marker) {
+  const raw = typeof existingContent === 'string' ? existingContent.replace(/\r\n/g, '\n') : ''
+  const markerText = String(marker || '').trim()
+  const normalizedMarker = markerText.startsWith('#') ? markerText : `# ${markerText}`
+  const hasYamlBody = raw.split('\n').some(line => {
+    const trimmed = line.trim()
+    return trimmed.length > 0
+      && !trimmed.startsWith('#')
+      && trimmed !== '---'
+      && trimmed !== '...'
+      && trimmed !== 'null'
+      && trimmed !== '~'
+  })
+  if (hasYamlBody) {
+    const base = raw.endsWith('\n') ? raw : `${raw}\n`
+    return `${base}${normalizedMarker}\n`
+  }
+  const commentLines = raw.split('\n').filter(line => line.trim().startsWith('#'))
+  const preservedComments = commentLines.length > 0 ? `${commentLines.join('\n')}\n` : ''
+  return `${preservedComments}{}\n${normalizedMarker}\n`
+}
+
+async function main() {
+const { _android: android } = await import('playwright')
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../..')
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback }
 const PKG = 'io.github.flizzywine.dshtavern.bionic'
@@ -23,6 +50,14 @@ const adb = (...a) => execFileSync('adb', a, { windowsHide: true, encoding: 'utf
 const runAs = cmd => adb('shell', `run-as ${PKG} sh -c '${cmd.replace(/'/g, `'\\''`)}'`)
 const pushAs = (local, remote) => {
   const r = spawnSync('adb', ['exec-in', 'run-as', PKG, 'sh', '-c', `mkdir -p '${dirname(remote)}' && cat > '${remote}'`], { windowsHide: true, input: readFileSync(local) })
+  if (r.status !== 0) throw new Error(`写入 ${remote} 失败：${r.stderr}`)
+}
+const pushTextAs = (text, remote, mode = '') => {
+  const chmodPart = mode ? ` && chmod ${mode} '${remote}'` : ''
+  const r = spawnSync('adb', ['exec-in', 'run-as', PKG, 'sh', '-c', `mkdir -p '${dirname(remote)}' && cat > '${remote}'${chmodPart}`], {
+    windowsHide: true,
+    input: Buffer.from(text, 'utf8'),
+  })
   if (r.status !== 0) throw new Error(`写入 ${remote} 失败：${r.stderr}`)
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -99,7 +134,9 @@ try {
   })
   const before = {}
   await step('旧版：留下用户改动（凭据、模型设置、自定义文件）', () => {
-    runAs(`echo "${MARK}" >> ${H}/.credentials.yaml`)
+    let existingCreds = ''
+    try { existingCreds = runAs(`cat ${H}/.credentials.yaml 2>/dev/null || true`) } catch {}
+    pushTextAs(ensureCredentialsYamlWithMarker(existingCreds, MARK), `${H}/.credentials.yaml`, '600')
     runAs(`echo "${MARK}" >> ${H}/profiles/tavern/cordis.patch.yml`)
     runAs(`echo "${MARK}" > ${DATA}/user-note.txt`)
     before.chats = runAs(`ls ${DATA}/chats`).trim().split(/\s+/).filter(Boolean)
@@ -214,4 +251,15 @@ try {
   writeFileSync(join(OUT, 'report.json'), JSON.stringify(report, null, 2))
   await device?.close().catch(() => {})
   console.log('报告：' + join(OUT, 'report.json'))
+}
+}
+
+let isEntryPoint = false
+try {
+  isEntryPoint = Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+} catch {
+  isEntryPoint = Boolean(process.argv[1]) && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+}
+if (isEntryPoint) {
+  await main()
 }

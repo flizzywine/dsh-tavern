@@ -63,7 +63,7 @@ async function signalHarness(format, { holdDisposal = false } = {}) {
       $stream(options) { return options },
     },
     get(name) {
-      assert.equal(name, 'remote.tavernSignals')
+      assert.ok(name === 'remote:tavernSignals' || name === 'remote.tavernSignals', `unexpected service lookup: ${name}`)
       return { follow(ids, signal) { follows.push({ ids: Array.from(ids), signal }); return [] } }
     },
     provide(name, value) { assert.equal(name, 'tavernSessionSignals'); provided = value },

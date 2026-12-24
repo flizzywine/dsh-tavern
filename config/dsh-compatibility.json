@@ -1,7 +1,7 @@
 {
   "adaptedDshVersion": "0.2.2-rc.5",
   "minDshVersion": "0.2.0-rc.2",
-  "belowDshVersion": "0.4.0",
+  "belowDshVersion": "0.5.0",
   "blockedDshVersions": [],
   "minNodeVersion": "24.9.0",
   "nodeRequirements": [
@@ -39,6 +39,13 @@
         "version": "0.35.1",
         "minDshVersion": "0.3.0-rc.1",
         "patch": "patches/dsh-better-sidebar@0.35.1.patch"
+      }
+    },
+    "0.4": {
+      "dsh-better-sidebar": {
+        "version": "0.36.0",
+        "minDshVersion": "0.4.0-alpha.1",
+        "patch": "patches/dsh-better-sidebar@0.36.0.patch"
       }
     }
   },

@@ -137,6 +137,30 @@ export function createSaveTransferLoaders({
     return await fn(...args)
   }
 
+  async function detachSessionWorkspace(sessionId, cwd) {
+    const registry = ctx.get('workspaceRegistry')
+    const workspace = registry?.resolveBySession?.(sessionId) ?? (await registry?.resolveByPath?.(cwd))
+    return await workspace?.detachSession?.(sessionId)
+  }
+
+  async function removePersistedSession(sessionId, cwd) {
+    const persistence = ctx.get('sessionPersistence')
+    if (!persistence) return
+    if (typeof persistence.reserveDeletion === 'function') {
+      let reservation
+      try {
+        reservation = await persistence.reserveDeletion(sessionId)
+        await reservation.delete()
+        return
+      } catch {
+        await reservation?.release?.().catch(() => {})
+      }
+    }
+    let located
+    try { located = persistence.locate?.({ id: sessionId, cwd }) } catch {}
+    if (located?.path) await rm(path.dirname(located.path), { recursive: true, force: true })
+  }
+
   let importGameSavePromise = null
   const importGameSave = async (...args) => {
     const fn = await (importGameSavePromise ??= Promise.all([
@@ -178,9 +202,30 @@ export function createSaveTransferLoaders({
       },
       pluginApi: { importGame: input => getPluginApi().importGame(input) },
       sessions: {
-        create: ({ sessionId, events, cwd, preset }) => {
+        create: async ({ sessionId, events, cwd, preset }) => {
           const selection = agentDefaultModel?.currentSelection?.() || {}
-          return ctx.get('agents').create({
+          const agents = ctx.get('agents')
+          const sessionData = ctx.get('sessionData')
+          if (typeof sessionData?.create === 'function' && typeof agents?.createFromData === 'function') {
+            const data = await sessionData.create(
+              sessionId,
+              { cwd, isSeeded: true, agentPreset: preset },
+              { seed: events, inheritedEventCount: events.length }
+            )
+            let options
+            try {
+              options = {
+                agentOptions: { provider: selection.provider, model: selection.model },
+                setup: tavernPresetSetup(preset),
+              }
+            } catch (error) {
+              await data?.close?.().catch(() => {})
+              throw error
+            }
+            // Host takes ownership of `data` on entry to `createFromData` and closes it on failure.
+            return await agents.createFromData(data, options)
+          }
+          return await agents.create({
             sessionId,
             seed: events,
             inheritedEventCount: events.length,
@@ -191,8 +236,8 @@ export function createSaveTransferLoaders({
         },
         flush: session => sessionStore.flush(session),
         attach: async (sessionId, cwd) => (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.attachSession(sessionId),
-        detach: async (sessionId, cwd) => (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.detachSession(sessionId),
-        remove: (sessionId, cwd) => rm(path.dirname(ctx.get('sessionPersistence').locate({ id: sessionId, cwd }).path), { recursive: true, force: true }),
+        detach: detachSessionWorkspace,
+        remove: removePersistedSession,
       },
     })))
     return await fn(...args)
@@ -261,11 +306,8 @@ export function createSaveTransferLoaders({
     } finally {
       await handle.dispose()
       if (!published) {
-        await (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.detachSession(sessionId).catch(() => {})
-        try {
-          const located = ctx.get('sessionPersistence')?.locate?.({ id: sessionId, cwd })
-          if (located?.path) await rm(path.dirname(located.path), { recursive: true, force: true }).catch(() => {})
-        } catch {}
+        try { await detachSessionWorkspace(sessionId, cwd) } catch {}
+        try { await removePersistedSession(sessionId, cwd) } catch {}
       }
     }
   }

@@ -15,6 +15,8 @@ import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
 import { patchChatTurnUsageTiming } from './chat-turn-usage-timing-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { resolveDesktopAsarCommand, resolveDshCliEntry, resolveHostDependencies } from './plugin-dependencies.mjs'
+import { extractDshVersion } from './dsh-compatibility.mjs'
+import { assertStorageCompatibleWithRuntime, backupPre04Storages, defaultStoragePaths, isDsh04OrLater, isDshBelow04, isRestorePre04StorageEnabled } from './storage-compatibility.mjs'
 import { proxyEnvironment } from './system-proxy.mjs'
 import { buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, lowMemoryNodeArgs, lowMemoryProcessEnv, minifyRuntimePackages, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from './runtime-startup-optimization.mjs'
 import path from 'node:path'
@@ -508,7 +510,100 @@ export function serviceDshArgs(bindHost, port) {
   return args
 }
 
-export async function startService() {
+export function detectRuntimeDshVersion({
+  dsh,
+  host = RUNTIME_HOST,
+  env = process.env,
+  platform = process.platform,
+  run = spawnSync,
+} = {}) {
+  try {
+    const cliEntry = resolveDshCliEntry({ dsh, env, platform })
+    if (cliEntry && !isAsarPath(cliEntry)) {
+      let dir = path.dirname(cliEntry)
+      for (let depth = 0; depth < 6; depth += 1) {
+        const pkgFile = path.join(dir, 'package.json')
+        if (existsSync(pkgFile)) {
+          try {
+            const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'))
+            if ((pkg.name === '@deepseek-ai/dsh' || pkg.name === '@deepseek-ai/dsh-desktop-host') && typeof pkg.version === 'string' && pkg.version.trim()) {
+              return pkg.version.trim()
+            }
+          } catch {}
+        }
+        const parent = path.dirname(dir)
+        if (parent === dir) break
+        dir = parent
+      }
+    }
+  } catch {}
+
+  try {
+    const invocation = resolveDshInvocation(dsh, ['--version'], host, process.execPath, env, platform)
+    const pinned = invocation.args[0] === '--expose-internals'
+    if (platform === 'win32' && !pinned) {
+      const desktop = host === 'desktop' ? resolveDesktopAsarCommand({ dsh, env, platform }) : null
+      if (desktop) {
+        invocation.command = desktop.command
+        invocation.args = ['--expose-internals', desktop.entry, ...invocation.args]
+        invocation.env = { ...(invocation.env ?? {}), ...desktop.env }
+      } else {
+        invocation.args = [resolveDshCliEntry({ dsh, env, platform }), ...invocation.args]
+        invocation.command = process.execPath
+      }
+    }
+    const probed = run(invocation.command, invocation.args, {
+      env: { ...env, ...(invocation.env ?? {}) },
+      encoding: 'utf8',
+      timeout: 15_000,
+      shell: false,
+      windowsHide: true,
+    })
+    if (!probed.error && probed.status === 0) {
+      return extractDshVersion(probed.stdout || probed.stderr || '')
+    }
+  } catch {}
+  return ''
+}
+
+export function guardServiceStorageForDshVersion({
+  dshHome = DSH_ROOT,
+  profile = PROFILE,
+  dshVersion,
+  fromVersion = '',
+  restorePre04Backup = isRestorePre04StorageEnabled(),
+  logger = console,
+} = {}) {
+  const { storagesRoot, backupRoot } = defaultStoragePaths(dshHome, profile)
+  if (isDsh04OrLater(dshVersion)) {
+    const normalizedFrom = isDshBelow04(fromVersion) ? String(fromVersion).trim() : ''
+    const backup = backupPre04Storages({
+      storagesRoot,
+      backupRoot,
+      fromVersion: normalizedFrom,
+      toVersion: dshVersion,
+    })
+    if (backup.backedUp) {
+      logger.log?.(`启动前已自动备份升级前的存储域（v2 → DSH ${dshVersion}）：${backup.backupDir}`)
+    }
+    return { action: backup.backedUp ? 'backed-up' : (backup.reused ? 'backup-reused' : 'noop'), backup }
+  }
+  if (isDshBelow04(dshVersion)) {
+    const check = assertStorageCompatibleWithRuntime({
+      storagesRoot,
+      backupRoot,
+      targetVersion: dshVersion,
+      restorePre04Backup: Boolean(restorePre04Backup),
+    })
+    if (check.restored) {
+      logger.log?.(`启动前已归档 v3 存储至 ${check.archivedV3Dir}，并从备份 ${check.restoredFromBackupDir} 恢复 v2 存储以兼容 DSH ${dshVersion}。`)
+    }
+    return { action: check.restored ? 'restored' : 'compatible', check }
+  }
+  return { action: 'skipped' }
+}
+
+export async function startService({ restorePre04Backup = isRestorePre04StorageEnabled() } = {}) {
   verifyProfile()
   ensureSidebarDefaults()
   const timeoutMs = startupTimeoutMs(RUNTIME_HOST)
@@ -551,6 +646,15 @@ export async function startService() {
 
   const runtimeHost = RUNTIME_HOST
   const dsh = findDshCommand(runtimeHost)
+  const detectedDshVersion = detectRuntimeDshVersion({ dsh, host: runtimeHost })
+  if (detectedDshVersion) {
+    guardServiceStorageForDshVersion({
+      dshHome: DSH_ROOT,
+      profile: PROFILE,
+      dshVersion: detectedDshVersion,
+      restorePre04Backup,
+    })
+  }
   const prefixScanStarted = performance.now()
   const [prefixRepairs] = await Promise.all([
     migrateSessionPrefixEvents({

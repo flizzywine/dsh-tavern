@@ -57,6 +57,8 @@ const ACTIVE_RUNTIME_FILE = 'active-runtime.json'
 const RUNTIME_META_FILE = '.runtime-meta.json'
 const RUNTIME_LINK_REL = 'home/.dsh-tavern/runtime'
 const RUNTIME_SWITCH_BACKUP = 'runtime-switch-backup'
+const STORAGES_REL = 'home/.dsh-tavern/profile-data/tavern/storages'
+const STORAGES_BACKUP_REL = 'home/.dsh-tavern/profile-data/tavern/storages-backups'
 const PROFILE_SLOT_ITEMS = ['node_modules', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches']
 const CONFIG_BACKUPS = ['home/.dsh-tavern/settings.yaml', `${PROFILE}/cordis.patch.yml`, `${PROFILE}/package.json`,
   `${PROFILE}/pnpm-lock.yaml`, `${PROFILE}/pnpm-workspace.yaml`, `${PROFILE}/patches`]
@@ -65,6 +67,58 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const exists = file => stat(file).then(() => true, () => false)
 const lexists = file => lstat(file).then(() => true, () => false)
 const readJson = async file => JSON.parse(await readFile(file, 'utf8'))
+
+async function loadStorageCompatibility(root) {
+  const candidates = [
+    ...(root ? [path.join(root, 'src', 'bin', 'storage-compatibility.mjs')] : []),
+    path.join(HERE, 'storage-compatibility.mjs'),
+    path.resolve(HERE, '../../../bin/storage-compatibility.mjs'),
+  ]
+  for (const candidate of candidates) {
+    if (await exists(candidate)) {
+      return import(pathToFileURL(candidate).href)
+    }
+  }
+  throw new Error('找不到存储兼容性模块（storage-compatibility.mjs）')
+}
+
+function withStorageResultDetails(error, fallbackReason) {
+  if (!error || typeof error !== 'object') return error
+  if (error.storageVersionMismatch || error.code === 'STORAGE_V3_DOWNGRADE_BLOCKED' || error.code === 'STORAGE_PRE_04_BACKUP_UNAVAILABLE') {
+    error.resultDetails = {
+      code: error.code || 'STORAGE_V3_DOWNGRADE_BLOCKED',
+      reason: fallbackReason || error.code || 'storage-v3-downgrade-blocked',
+      storageVersionMismatch: true,
+      backupAvailable: Boolean(error.backupAvailable),
+      latestBackupDir: error.latestBackupDir || null,
+      v3Domains: Array.isArray(error.v3Domains) ? error.v3Domains : [],
+      ...(error.targetVersion ? { targetVersion: error.targetVersion } : {}),
+    }
+  }
+  return error
+}
+
+async function restorePathAtomically(from, target) {
+  await mkdir(path.dirname(target), { recursive: true })
+  const oldTmp = `${target}.rollback-old-${process.pid}-${Date.now()}`
+  let movedOld = false
+  if (await lexists(target)) {
+    await rm(oldTmp, { recursive: true, force: true })
+    await rename(target, oldTmp)
+    movedOld = true
+  }
+  try {
+    await rename(from, target)
+  } catch (error) {
+    if (movedOld && await lexists(oldTmp) && !await lexists(target)) {
+      await rename(oldTmp, target).catch(() => {})
+    }
+    throw error
+  }
+  if (movedOld) {
+    await rm(oldTmp, { recursive: true, force: true }).catch(() => {})
+  }
+}
 
 async function depFields(file) {
   try {
@@ -1146,7 +1200,7 @@ export async function ensureRuntimeSlots(root) {
   if (!active && await lexists(linkPath)) {
     const info = await lstat(linkPath)
     if (info.isSymbolicLink()) {
-      const resolved = await readlink(linkPath).catch(() => '')
+      const resolved = (await readlink(linkPath).catch(() => '')).replace(/\\/g, '/')
       const m = resolved.match(/runtimes\/([^/]+)\/runtime\/?$/)
       if (m && validIds.includes(m[1])) active = m[1]
     }
@@ -1321,7 +1375,56 @@ async function runtimeSwitchPrepare(root, opts = {}) {
   const compat = await evaluateRuntimeCompatibility(root, targetVer, { nodeVersion })
   if (!compat.compatible) throw new Error(compat.reason)
 
+  const prevVer = await readRuntimeVersionFromDir(path.join(root, RUNTIMES_DIR, prevId, 'runtime')) || prevId
+  const storageCompat = await loadStorageCompatibility(root)
+  const storagesRoot = path.join(root, STORAGES_REL)
+  const storagesBackupRoot = path.join(root, STORAGES_BACKUP_REL)
+  const restorePre04Storage = Boolean(opts['restore-pre-04-storage'])
+  const storageInspection = storageCompat.inspectStorageDomains(storagesRoot)
+
+  // 降级阻断检查放在最前：未通过时不改动任何活动运行时状态、软链接或备份目录。
+  if (storageCompat.isDshBelow04(targetVer) && storageInspection.hasV3Domains) {
+    if (!restorePre04Storage) {
+      try {
+        storageCompat.assertStorageCompatibleWithRuntime({
+          storagesRoot,
+          backupRoot: storagesBackupRoot,
+          targetVersion: targetVer,
+          restorePre04Backup: false,
+        })
+      } catch (error) {
+        throw withStorageResultDetails(error, 'storage-v3-downgrade-blocked')
+      }
+    }
+    const backupInfo = storageCompat.findLatestVerifiedPre04Backup(storagesBackupRoot)
+    if (!backupInfo.hasVerifiedBackup) {
+      try {
+        storageCompat.assertStorageCompatibleWithRuntime({
+          storagesRoot,
+          backupRoot: storagesBackupRoot,
+          targetVersion: targetVer,
+          restorePre04Backup: true,
+        })
+      } catch (error) {
+        throw withStorageResultDetails(error, 'storage-pre-04-backup-unavailable')
+      }
+    }
+  }
+
   if (prevId === targetId) {
+    let storageRestore = null
+    if (storageCompat.isDshBelow04(targetVer) && storageInspection.hasV3Domains && restorePre04Storage) {
+      try {
+        storageRestore = storageCompat.assertStorageCompatibleWithRuntime({
+          storagesRoot,
+          backupRoot: storagesBackupRoot,
+          targetVersion: targetVer,
+          restorePre04Backup: true,
+        })
+      } catch (error) {
+        throw withStorageResultDetails(error, 'storage-pre-04-backup-unavailable')
+      }
+    }
     result({
       kind: 'runtime-switch-prepared',
       noop: true,
@@ -1330,6 +1433,11 @@ async function runtimeSwitchPrepare(root, opts = {}) {
       targetVersion: targetVer,
       reusedProfileSlot: true,
       hasOfflineStore: await exists(path.join(targetSlot, 'offline-store')),
+      ...(storageRestore?.restored ? {
+        restoredPre04Storage: true,
+        archivedV3Dir: storageRestore.archivedV3Dir,
+        restoredFromBackupDir: storageRestore.restoredFromBackupDir,
+      } : {}),
     })
     return
   }
@@ -1338,7 +1446,7 @@ async function runtimeSwitchPrepare(root, opts = {}) {
   await rm(backupDir, { recursive: true, force: true })
   await mkdir(backupDir, { recursive: true })
 
-  // 备份当前完整 profile、settings 与 tavern-plugin 的宿主链接，确保任何失败都能原子回退。
+  // 备份当前完整 profile、settings、storages 与 tavern-plugin 的宿主链接，确保任何失败都能原子回退。
   const saved = []
   for (const rel of [...CONFIG_BACKUPS, `${PROFILE}/node_modules`]) {
     const source = path.join(root, rel)
@@ -1348,6 +1456,13 @@ async function runtimeSwitchPrepare(root, opts = {}) {
     if (rel.endsWith('node_modules')) await copyTree(source, dest)
     else await cp(source, dest, { recursive: true, verbatimSymlinks: true })
     saved.push(rel)
+  }
+  const storagesExisted = await lexists(storagesRoot)
+  if (storagesExisted) {
+    const dest = path.join(backupDir, STORAGES_REL)
+    await mkdir(path.dirname(dest), { recursive: true })
+    await copyTree(storagesRoot, dest)
+    saved.push(STORAGES_REL)
   }
   const hostDepsDir = path.join(root, 'src', 'tavern-plugin', 'node_modules', '@deepseek-ai')
   const hostStamp = path.join(root, 'src', 'tavern-plugin', 'node_modules', '.dsh-host-deps.json')
@@ -1371,12 +1486,42 @@ async function runtimeSwitchPrepare(root, opts = {}) {
   }
   await writeFile(path.join(backupDir, 'meta.json'), `${JSON.stringify({
     previous: prevId,
+    previousVersion: prevVer,
     target: targetId,
+    targetVersion: targetVer,
     bundled,
     saved,
+    storagesExisted,
     targetHadProfileSlot,
     createdAt: new Date().toISOString(),
   }, null, 2)}\n`)
+
+  // 从 <0.4.0-0 跨入 >=0.4.0-0 时，留存持久化的 pre-dsh-0.4 存储备份（不随 runtimeCommit 删除）。
+  let pre04Backup = null
+  if (storageCompat.isDshBelow04(prevVer) && storageCompat.isDsh04OrLater(targetVer)) {
+    status('正在持久化备份 DSH 0.4 升级前的工作区存储')
+    pre04Backup = storageCompat.backupPre04Storages({
+      storagesRoot,
+      backupRoot: storagesBackupRoot,
+      fromVersion: prevVer,
+      toVersion: targetVer,
+    })
+  }
+
+  // 降级到 <0.4.0-0 且显式允许恢复 pre-0.4 备份时：先归档当前 v3 再原子恢复 v2。
+  let storageRestore = null
+  if (storageCompat.isDshBelow04(targetVer)) {
+    try {
+      storageRestore = storageCompat.assertStorageCompatibleWithRuntime({
+        storagesRoot,
+        backupRoot: storagesBackupRoot,
+        targetVersion: targetVer,
+        restorePre04Backup: restorePre04Storage,
+      })
+    } catch (error) {
+      throw withStorageResultDetails(error, 'storage-v3-downgrade-blocked')
+    }
+  }
 
   const srcFp = await currentSourceFingerprintSafe(root)
   // 把当前旧运行时的 profile 依赖树归档到旧槽位，供之后离线秒切回来。
@@ -1407,6 +1552,16 @@ async function runtimeSwitchPrepare(root, opts = {}) {
     targetVersion: targetVer,
     reusedProfileSlot: restored.reused,
     hasOfflineStore: await exists(path.join(targetSlot, 'offline-store')),
+    ...(pre04Backup?.backupDir ? {
+      pre04StorageBackup: pre04Backup.backupDir,
+      pre04StorageBackupCreated: Boolean(pre04Backup.backedUp),
+      pre04StorageBackupReused: Boolean(pre04Backup.reused),
+    } : {}),
+    ...(storageRestore?.restored ? {
+      restoredPre04Storage: true,
+      archivedV3Dir: storageRestore.archivedV3Dir,
+      restoredFromBackupDir: storageRestore.restoredFromBackupDir,
+    } : {}),
   })
 }
 
@@ -1439,16 +1594,27 @@ async function runtimeRollback(root) {
     await rename(savedTargetSlot, targetSlotProfile)
   }
 
-  // 恢复切换前的 profile、settings、node_modules 与宿主依赖软链接
+  // 恢复切换前的 profile、settings、storages、node_modules 与宿主依赖软链接
   const restored = []
   for (const rel of meta.saved || []) {
     const from = path.join(backupDir, rel)
     if (!await lexists(from)) continue
     const target = path.join(root, rel)
-    await rm(target, { recursive: true, force: true })
-    await mkdir(path.dirname(target), { recursive: true })
-    await rename(from, target)
+    if (rel === STORAGES_REL) {
+      await restorePathAtomically(from, target)
+    } else {
+      await rm(target, { recursive: true, force: true })
+      await mkdir(path.dirname(target), { recursive: true })
+      await rename(from, target)
+    }
     restored.push(rel)
+  }
+  // 若切换前不存在 storages/，则清理切换失败中途可能生成的 v3 storages/，避免旧运行时启动崩溃。
+  if (meta.storagesExisted === false) {
+    const storagesRoot = path.join(root, STORAGES_REL)
+    if (await lexists(storagesRoot)) {
+      await rm(storagesRoot, { recursive: true, force: true })
+    }
   }
   // 旧槽位的 profile-slot 刚在 prepare 时移走，现已通过备份还原到 profiles/tavern，清掉重复副本
   await rm(path.join(root, RUNTIMES_DIR, prevId, 'profile-slot'), { recursive: true, force: true })
@@ -1471,27 +1637,123 @@ async function runtimeRemove(root, opts = {}) {
 /**
  * 覆盖安装新版 APK 后调用：检查用户此前选中的运行时是否仍兼容新源码与新 Node。
  * - 若兼容：保持用户选中的运行时并更新 bundled 标记，返回 needsAlign 告知是否需重跑一次安装器对齐 profile。
- * - 若不兼容或缺失：自动切回新 APK 内置默认运行时并说明原因。
+ * - 若不兼容或缺失：拟切回新 APK 内置默认运行时；但若 storages/ 已是 DSH 0.4+ v3 且目标内置运行时 <0.4.0-0，
+ *   禁止静默切入 version-mismatch 崩溃，改为返回 storageVersionMismatch 与备份可用状态（仅显式要求时恢复）。
  */
 async function runtimeReconcile(root, opts = {}) {
   const bundledId = validateRuntimeId(opts.bundled)
   const nodeVersion = String(opts['node-version'] || process.versions.node).replace(/^v/, '')
+  const restorePre04Storage = Boolean(opts['restore-pre-04-storage'])
   const activeFile = path.join(root, ACTIVE_RUNTIME_FILE)
   const prevState = await exists(activeFile) ? await readJson(activeFile).catch(() => null) : null
   const preferred = typeof opts.preferred === 'string' && opts.preferred.trim()
     ? opts.preferred.trim()
     : (prevState?.active || bundledId)
 
+  const storageCompat = await loadStorageCompatibility(root)
+  const storagesRoot = path.join(root, STORAGES_REL)
+  const storagesBackupRoot = path.join(root, STORAGES_BACKUP_REL)
+  const bundledVer = await readRuntimeVersionFromDir(path.join(root, RUNTIMES_DIR, bundledId, 'runtime')) || bundledId
+
+  const guardTargetActivation = (targetVer, targetId, { previous = null, fallbackReason = '' } = {}) => {
+    const inspection = storageCompat.inspectStorageDomains(storagesRoot)
+    if (storageCompat.isDshBelow04(targetVer) && inspection.hasV3Domains) {
+      const backupInfo = storageCompat.findLatestVerifiedPre04Backup(storagesBackupRoot)
+      const v3Domains = inspection.v3Domains.map(d => ({ domain: d.domain, file: d.file, version: d.version }))
+      if (restorePre04Storage && backupInfo.hasVerifiedBackup) {
+        const restoreRes = storageCompat.assertStorageCompatibleWithRuntime({
+          storagesRoot,
+          backupRoot: storagesBackupRoot,
+          targetVersion: targetVer,
+          restorePre04Backup: true,
+        })
+        return {
+          blocked: false,
+          storageFields: {
+            storageVersionMismatch: false,
+            backupAvailable: true,
+            latestBackupDir: backupInfo.validBackup.backupDir,
+            restoredPre04Storage: true,
+            archivedV3Dir: restoreRes.archivedV3Dir,
+            restoredFromBackupDir: restoreRes.restoredFromBackupDir,
+          },
+        }
+      }
+      const v3Label = v3Domains.map(d => `${d.file} (v${d.version})`).join('、')
+      const blockReason = [
+        fallbackReason ? `${fallbackReason}；` : '',
+        `但当前 storages/ 已升级为 DSH 0.4.x v3 格式（${v3Label}），已阻止静默切回旧版运行时 ${targetVer}（否则会触发 version-mismatch 启动崩溃）。`,
+        backupInfo.hasVerifiedBackup
+          ? '已检测到通过 SHA-256 校验的 pre-0.4 备份；如确认降级请显式传入 --restore-pre-04-storage（将先归档 v3 再恢复 v2）。'
+          : '当前未找到可用的 pre-0.4 备份；请继续使用 DSH 0.4.x 运行时或通过 .dshtransfer 迁移存档。',
+      ].join('')
+      return {
+        blocked: true,
+        payload: {
+          kind: 'runtime-reconciled',
+          action: 'blocked',
+          ...(previous ? { previous } : {}),
+          active: prevState?.active || preferred,
+          bundled: bundledId,
+          bundledVersion: bundledVer,
+          attemptedTarget: targetId,
+          attemptedVersion: targetVer,
+          needsAlign: false,
+          storageVersionMismatch: true,
+          v3Domains,
+          backupAvailable: backupInfo.hasVerifiedBackup,
+          latestBackupDir: backupInfo.validBackup?.backupDir || null,
+          restoreRequested: restorePre04Storage,
+          reason: blockReason,
+        },
+      }
+    }
+    if (storageCompat.isDsh04OrLater(targetVer) && inspection.hasPre04Domains && !inspection.hasV3Domains) {
+      const backup = storageCompat.backupPre04Storages({
+        storagesRoot,
+        backupRoot: storagesBackupRoot,
+        fromVersion: '',
+        toVersion: targetVer,
+      })
+      return {
+        blocked: false,
+        storageFields: backup.backupDir ? { pre04StorageBackup: backup.backupDir } : {},
+      }
+    }
+    return { blocked: false, storageFields: {} }
+  }
+
   if (preferred === bundledId) {
+    const guard = guardTargetActivation(bundledVer, bundledId)
+    if (guard.blocked) {
+      result(guard.payload)
+      return
+    }
     await setRuntimeSymlink(root, bundledId)
     await writeFile(activeFile, `${JSON.stringify({ active: bundledId, bundled: bundledId }, null, 2)}\n`)
-    result({ kind: 'runtime-reconciled', action: 'bundled', active: bundledId, bundled: bundledId, needsAlign: false })
+    result({
+      kind: 'runtime-reconciled',
+      action: 'bundled',
+      active: bundledId,
+      bundled: bundledId,
+      needsAlign: false,
+      ...guard.storageFields,
+    })
     return
   }
 
   const preferredRt = path.join(root, RUNTIMES_DIR, preferred, 'runtime')
   const preferredVer = await readRuntimeVersionFromDir(preferredRt)
   if (!preferredVer) {
+    const reason = `此前选择的运行时 ${preferred} 已不存在，已自动切回内置版本 ${bundledId}`
+    const guard = guardTargetActivation(bundledVer, bundledId, {
+      previous: preferred,
+      fallbackReason: `此前选择的运行时 ${preferred} 已不存在，拟切回内置版本 ${bundledId}`,
+    })
+    if (guard.blocked) {
+      result(guard.payload)
+      return
+    }
     await setRuntimeSymlink(root, bundledId)
     await writeFile(activeFile, `${JSON.stringify({ active: bundledId, bundled: bundledId }, null, 2)}\n`)
     result({
@@ -1501,13 +1763,23 @@ async function runtimeReconcile(root, opts = {}) {
       active: bundledId,
       bundled: bundledId,
       needsAlign: false,
-      reason: `此前选择的运行时 ${preferred} 已不存在，已自动切回内置版本 ${bundledId}`,
+      reason,
+      ...guard.storageFields,
     })
     return
   }
 
   const compat = await evaluateRuntimeCompatibility(root, preferredVer, { nodeVersion })
   if (!compat.compatible) {
+    const reason = `此前选择的 DSH ${preferredVer} 与新版不兼容（${compat.reason}），已自动切回内置版本 ${bundledId}`
+    const guard = guardTargetActivation(bundledVer, bundledId, {
+      previous: preferred,
+      fallbackReason: `此前选择的 DSH ${preferredVer} 与新版不兼容（${compat.reason}），拟切回内置版本 ${bundledId}`,
+    })
+    if (guard.blocked) {
+      result(guard.payload)
+      return
+    }
     await setRuntimeSymlink(root, bundledId)
     await writeFile(activeFile, `${JSON.stringify({ active: bundledId, bundled: bundledId }, null, 2)}\n`)
     result({
@@ -1517,8 +1789,15 @@ async function runtimeReconcile(root, opts = {}) {
       active: bundledId,
       bundled: bundledId,
       needsAlign: false,
-      reason: `此前选择的 DSH ${preferredVer} 与新版不兼容（${compat.reason}），已自动切回内置版本 ${bundledId}`,
+      reason,
+      ...guard.storageFields,
     })
+    return
+  }
+
+  const keepGuard = guardTargetActivation(preferredVer, preferred, { previous: preferred })
+  if (keepGuard.blocked) {
+    result(keepGuard.payload)
     return
   }
 
@@ -1538,6 +1817,7 @@ async function runtimeReconcile(root, opts = {}) {
     reusedProfileSlot: restored.reused,
     hasOfflineStore: await exists(path.join(root, RUNTIMES_DIR, preferred, 'offline-store')),
     needsAlign: true,
+    ...keepGuard.storageFields,
   })
 }
 
@@ -1567,5 +1847,12 @@ async function main() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('source-update.mjs')) {
-  main().catch(error => { result({ kind: 'error', error: String(error.message || error) }); process.exitCode = 1 })
+  main().catch(error => {
+    result({
+      kind: 'error',
+      error: String(error?.message || error),
+      ...(error?.resultDetails || {}),
+    })
+    process.exitCode = 1
+  })
 }
