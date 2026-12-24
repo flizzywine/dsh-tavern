@@ -306,7 +306,6 @@ export function createResourceHandlers(deps) {
       const chat = await chatForSession(sessionId)
       if (!chat || groupOfMode(chat.mode) !== 'play') throw new Error('请先打开游玩会话')
       if (typeof args.path !== 'string') throw new Error('请选择预设')
-      if ((await sessionActivity(sessionId))?.busy || agentRegistry.get(sessionId)?.phase?.kind === 'running') throw new Error('请等待当前生成和后台任务完成后再应用预设')
       const snapshot = args.path === '' ? null : await runtimePresets.fullSnapshot(args.path)
       // Only a new turn while the preset loaded is a conflict; display receipts and the like keep writing the save.
       const saved = await updateChat(chat.id, current => {
