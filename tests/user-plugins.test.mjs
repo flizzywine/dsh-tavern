@@ -2,9 +2,33 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { parse } from 'yaml'
 import { loaderReload, readPatchedUserPlugins, syncUserPlugins, watchUserPlugins } from '../tavern-plugin/lib/domain/user-plugins.js'
+
+test('换版按旧入口的原始盘符和文件 URL 卸载，不影响其他作用域的同名插件', async () => {
+  const id = 'tavern-user-plugin-sample'
+  const cwdRoot = path.parse(process.cwd()).root
+  // POSIX has one root; still exercise both literal paths and encoded file URLs below.
+  for (const root of new Set([cwdRoot.toUpperCase(), cwdRoot.toLowerCase()])) {
+    const guard = folder => path.join(root, '测试 卡', folder, '.tavern-entry.mjs')
+    const old = guard('旧 版'), next = guard('新 版'), other = guard('另一张卡')
+    const url = file => pathToFileURL(file).href
+    for (const current of [old, url(old)]) {
+      const active = new Set([url(old), url(other)])
+      const row = name => ({ options: { name }, update(patch) {
+        Object.assign(this.options, patch)
+        if (this.options.disabled) assert.ok(active.delete(this.options.name))
+        else active.add(this.options.name)
+      } })
+      const rows = new Map([['first:' + id, row(current)], ['second:' + id, row(other)]])
+      const reload = loaderReload({ locate: () => 'first:tavern', resolve: key => rows.get(key) }, {})
+      await reload(id, next)
+      assert.deepEqual(active, new Set([url(next), url(other)]))
+    }
+  }
+})
 
 async function home(t) {
   const dshHome = await mkdtemp(path.join(tmpdir(), 'user-plugins-'))
