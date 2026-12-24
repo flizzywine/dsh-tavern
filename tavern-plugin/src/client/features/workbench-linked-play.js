@@ -135,17 +135,15 @@
 						})),
 				h("form", { className: "dsh-tavern-wb-queue-add", onSubmit: addEntry },
 					h("textarea", {
-						value: draft, rows: 2, maxLength: WORKBENCH_GUIDE_LIMIT,
+						value: draft, rows: 1, maxLength: WORKBENCH_GUIDE_LIMIT,
 						disabled: disabled || pending.length >= WORKBENCH_QUEUE_LIMIT,
-						placeholder: pending.length >= WORKBENCH_QUEUE_LIMIT ? "待用队列已满（最多 24 条）" : "追加一条待用 Guide（Ctrl/⌘+Enter 保存）…",
+						placeholder: pending.length >= WORKBENCH_QUEUE_LIMIT ? "待用队列已满（最多 24 条）" : "追加下一轮 Guide（Ctrl/⌘+Enter）…",
 						onChange: function (event) { setDraft(event.currentTarget.value); },
 						onKeyDown: function (event) {
 							if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); void addEntry(); }
 						}
 					}),
-					h("div", { className: "dsh-tavern-wb-queue-add-bar" },
-						h("span", { className: "dsh-tavern-wb-queue-hint" }, "与侧边导演共享同一份队列，按顺序每轮注入一条"),
-						h("button", { type: "submit", className: "dsh-tavern-wb-queue-primary", disabled: disabled || !draft.trim() || pending.length >= WORKBENCH_QUEUE_LIMIT }, "追加"))));
+					h("button", { type: "submit", className: "dsh-tavern-wb-queue-primary", disabled: disabled || !draft.trim() || pending.length >= WORKBENCH_QUEUE_LIMIT }, "追加")));
 		}
 
 		function useWorkbenchLinkedPlay(sessionId, running, enabled) {

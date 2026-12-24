@@ -8765,10 +8765,13 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
   font-size: 11px; font-weight: 600;
 }
 .dsh-tavern-wb-guide {
-  flex: none; max-height: 42vh; overflow: auto; margin: 0 0 6px; padding: 10px;
+  flex: none; width: 100%; max-width: min(560px, var(--dsh-composer-card-max-width, 780px));
+  box-sizing: border-box; max-height: 36vh; overflow: auto;
+  margin: 0 auto 8px; padding: 10px 12px;
   border: 1px solid var(--dsh-tavern-accent-hairline, var(--dsw-alias-border-l2));
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--dsh-tavern-accent-cream, var(--dsw-alias-bg-layer-1));
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--dsw-alias-label-primary, #000) 6%, transparent);
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-xxs-12);
 }
@@ -8826,12 +8829,15 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-tavern-wb-queue-icon:hover:not(:disabled) { background: var(--dsw-alias-fill-2); color: var(--dsw-alias-label-primary); }
 .dsh-tavern-wb-queue-icon:disabled { opacity: .35; cursor: default; }
 .dsh-tavern-wb-queue-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-.dsh-tavern-wb-queue-edit, .dsh-tavern-wb-queue-add { display: flex; flex-direction: column; gap: 6px; }
+.dsh-tavern-wb-queue-edit { display: flex; flex-direction: column; gap: 6px; }
+.dsh-tavern-wb-queue-add { display: flex; align-items: flex-end; gap: 8px; }
+.dsh-tavern-wb-queue-add textarea { flex: 1 1 auto; min-height: 32px; resize: vertical; }
+.dsh-tavern-wb-queue-add .dsh-tavern-wb-queue-primary { flex: none; height: 32px; padding: 0 12px; }
 .dsh-tavern-wb-queue-edit textarea, .dsh-tavern-wb-queue-add textarea {
   box-sizing: border-box; display: block; width: 100%; resize: vertical;
   background: var(--dsw-specific-input-major, var(--dsw-alias-bg-base)); color: inherit;
   border: 1px solid var(--dsh-tavern-accent-hairline, var(--dsw-alias-border-l2)); border-radius: 8px;
-  font: inherit; line-height: 1.5; padding: 6px 8px; outline: none;
+  font: inherit; line-height: 1.45; padding: 6px 10px; outline: none;
 }
 .dsh-tavern-wb-queue-edit textarea:focus, .dsh-tavern-wb-queue-add textarea:focus {
   border-color: var(--dsh-tavern-accent, var(--dsw-alias-brand-primary));
