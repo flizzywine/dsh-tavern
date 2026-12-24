@@ -61,24 +61,3 @@ test('宿主列表始终没有该会话时返回明确的错误码', async funct
     code: 'TAVERN_SESSION_NOT_LISTED', message: /已不在宿主列表中/
   })
 })
-
-test('native cancellation during list recovery cannot call replaceMain afterwards', async () => {
-  let release, known = false
-  const gate = new Promise(resolve => { release = resolve })
-  const opened = []
-  const recovery = client.createSessionListRecoveryModule({
-    summary: () => known, binding: () => known,
-    refresh: async () => { await gate; known = true },
-    open: id => { if (!known) throw new Error('sessions.retain: unknown session'); opened.push(id) }
-  })
-  const controller = new AbortController()
-  const pending = recovery.open('B', controller.signal)
-  const rejection = assert.rejects(pending, { name: 'AbortError' })
-  await Promise.resolve()
-  controller.abort()
-  release()
-  await rejection
-  assert.deepEqual(opened, [])
-  await recovery.open('C')
-  assert.deepEqual(opened, ['C'])
-})

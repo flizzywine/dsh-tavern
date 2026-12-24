@@ -1630,8 +1630,8 @@ function createTavernStoryTranscriptFeature(deps) {
 		if (viewport === undefined && typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
 			return h('span', { hidden: true, ref: anchor })
 		}
-		if (!viewport) return ready ? null : h(StoryScene, { sessionId, phase, held })
-		return ReactDOM.createPortal(h(StoryScene, { sessionId, phase, ready, held,
+		if (!viewport) return ready ? null : h(StoryScene, { sessionId, phase })
+		return ReactDOM.createPortal(h(StoryScene, { sessionId, phase, ready,
 			onTransitionEnd: event => {
 				if (phase === 'exit' && event.target === event.currentTarget && event.propertyName === 'opacity') setPhase('done')
 			},
@@ -1640,7 +1640,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			} }), viewport)
 	}
 
-	function StoryScene({ sessionId, phase, ready, held, onEnd, onTransitionEnd }) {
+	function StoryScene({ sessionId, phase, ready, onEnd, onTransitionEnd }) {
 		// The flow subscribes to the session list. Keep one draw across idle → loading and list refreshes.
 		const story = typeof tavernSessionModes !== 'undefined' && tavernSessionModes.stories.get(sessionId)
 		const cover = story?.cardPath ? tavernCardImageUrl(story.cardPath) : ''
@@ -1649,7 +1649,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		const scene = cover && failed !== cover ? 'cover' : fallback
 		const src = scene === 'cover' ? cover : '/api/dsh-tavern/client-assets/story-loading/' + scene + '.webp'
 		return h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-loading', role: ready ? undefined : 'status',
-			'aria-hidden': ready || undefined, 'data-story-transcript': 'story', 'data-story-phase': phase, 'data-story-session': sessionId, 'data-story-held': held || undefined, onAnimationEnd: onEnd, onTransitionEnd },
+			'aria-hidden': ready || undefined, 'data-story-transcript': 'story', 'data-story-phase': phase, onAnimationEnd: onEnd, onTransitionEnd },
 			h('div', { className: 'dsh-story-vignette', 'data-scene': scene, 'aria-hidden': true },
 				h('img', { key: src, alt: '', src, decoding: 'async',
 					onError: scene === 'cover' ? () => setFailed(cover) : undefined })),
@@ -1662,7 +1662,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		const transcript = props.transcript || state.transcript
 		let error = null
 		if (state.status === 'error') {
-			error = h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-error', role: 'alert', 'data-story-transcript': 'story', 'data-story-fallback-session': props.sessionId },
+			error = h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-error', role: 'alert', 'data-story-transcript': 'story' },
 				h('span', null, (globalThis.__dshTavernT?.("storyTranscriptList.cb128ee2") ?? "故事历史读取失败")),
 				props.store ? h('button', { type: 'button', className: 'dsh-tavern-btn', onClick: function () {
 					void props.store.read(props.sessionId, { historyFrom: props.historyFrom, force: true })
@@ -1779,9 +1779,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		}), [props.useChat, props.useSession, props.useInput, props.inputActions])
 
 		if (!storyActive) {
-			return h(React.Fragment, null,
-				h('span', { hidden: true, 'data-story-fallback-session': sessionId }),
-				props.renderNative ? props.renderNative() : h('div', { role: 'alert' }, (globalThis.__dshTavernT?.("storyTranscriptList.c4dd9202") ?? "原生聊天记录暂不可用")))
+			return props.renderNative ? props.renderNative() : h('div', { role: 'alert' }, (globalThis.__dshTavernT?.("storyTranscriptList.c4dd9202") ?? "原生聊天记录暂不可用"))
 		}
 		return h(TavernStoryTranscriptContent, Object.assign({}, props, {
 			store: store,

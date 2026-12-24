@@ -1174,12 +1174,10 @@
 					void prefetchTavernStoryTranscript(sessionId);
 				} catch (_) { /* 预取是加速，不是切换的前提 */ }
 			}
-			async function openSessionWhenReady(sessionId, signal) {
-				signal?.throwIfAborted();
+			async function openSessionWhenReady(sessionId) {
 				sidebarStartupHandled = true;
 				prefetchStoryOnSwitch(sessionId);
-				await sessionListRecoveryRef.current.open(sessionId, signal);
-				signal?.throwIfAborted();
+				await sessionListRecoveryRef.current.open(sessionId);
 				// 切过来就立刻把这一局的视图读出来。不这么做的话，按钮先拿着切换前那份
 				// 视图（多半是空会话的）判定，要等它自己重试或者玩家点开「更多」——那里的
 				// 菜单项一挂载就 invalidate——才恢复。等一个渲染周期，让订阅先挂上。
@@ -1202,12 +1200,10 @@
 				}
 				await openSavedConversation(item);
 			}
-			async function openSavedConversation(item, signal) {
-				await openSessionWhenReady(item.sessionId, signal);
-				signal?.throwIfAborted();
+			async function openSavedConversation(item) {
+				await openSessionWhenReady(item.sessionId);
 				if (summaries[item.sessionId]?.blank || (isPlayMode(item.mode) && (item.preview?.messageCount ?? 0) === 0)) {
 					await call("ensureOpening", { sessionId: item.sessionId });
-					signal?.throwIfAborted();
 					liveTavernView.invalidate(item.sessionId);
 				}
 			}
@@ -2149,9 +2145,6 @@
 				create: () => activePluginMode ? launchPluginMode(activePluginMode) : openPicker(),
 				pluginMode: !!activePluginMode,
 				select: openSavedConversation,
-				// Read the synchronous workspace selection, including a replaceMain
-				// that has not yet reached the sidebar's next React commit.
-				currentSession: () => props.sessions.current,
 				play: uiMode === "play",
 				rename: saveConversationTitle,
 				rescue: rescueConversation,

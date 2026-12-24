@@ -213,8 +213,7 @@ function createSessionCompat(sessions, uiWorkspace) {
 		}
 		return knownSession(target);
 	}
-	compat.open = function (sessionId, signal) {
-		signal?.throwIfAborted();
+	compat.open = function (sessionId) {
 		if (sessionId && typeof sessionId === "object" && typeof sessionId.childSessionId === "string" && sessionId.childSessionId) {
 			return openTarget(sessionId);
 		}
@@ -222,7 +221,6 @@ function createSessionCompat(sessions, uiWorkspace) {
 		if (!target) return compat.clear();
 		if (knownSession(target)) return openTarget(target);
 		return ensureKnownSession(target, 3).then(function (known) {
-			signal?.throwIfAborted();
 			// 基线里始终没有这一行：交给调用方处理（recovery 判定 unknown session 后
 			// 继续等待，或直接把「会话不存在」暴露给用户）。
 			if (!known && typeof compat.onMissingSession === "function") compat.onMissingSession(target);
@@ -277,7 +275,7 @@ function sessionListAdapters(sessions) {
 			return (typeof sessions.binding === "function" ? sessions.binding(sessionId) : undefined) || readRow(sessionId);
 		},
 		refresh: function () { return typeof sessions.refresh === "function" ? sessions.refresh() : Promise.resolve(); },
-		open: function (sessionId, signal) { return sessions.open(sessionId, signal); },
+		open: function (sessionId) { return sessions.open(sessionId); },
 		isUnknownSession: function (error) {
 			// 0.1.5 选中未知会话报 sessions.select；0.2.0 的 retain 报 sessions.retain。
 			return /sessions\.(select|retain): unknown session/i.test(String(error && error.message || error || ""));

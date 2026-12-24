@@ -47,8 +47,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private final List<Row> rows = new ArrayList<>();
     private String active = "", pendingSession = "", unresolvedSession = "";
     int bg, ink, accent, muted, selected;
-    private int width, serial, pending, panelRequest, directRequest, cancelledRequest;
-    private boolean sceneHandoff;
+    private int width, serial, pending, panelRequest, directRequest;
     private final Runnable panelTimeout = () -> {
         if (directRequest != 0) cancelPanel(true);
         else panelRequest = 0;
@@ -66,12 +65,9 @@ final class NativeSessionDrawer extends FrameLayout {
         if (pending != 0) {
             // The page has its own request deadline. Keep the real sidebar
             // available for retry; do not disconnect and expose an old frame.
-            if (sceneHandoff) cancelSelection(true);
-            else {
-                int request = pending;
-                finish(false);
-                channel.send("revealSession", null, request);
-            }
+            int request = pending;
+            finish(false);
+            channel.send("revealSession", null, request);
         }
     };
 
@@ -132,7 +128,7 @@ final class NativeSessionDrawer extends FrameLayout {
         accent = light ? 0xff954526 : 0xffefac90;
         selected = light ? 0x21c27d5d : 0x33d4896c;
         int drawerBackground = sidebar.getVisibility() == VISIBLE ? sidebar.background : bg;
-        sheet.setBackgroundColor(pending != 0 || cancelledRequest != 0 ? drawerBackground | 0xff000000 : drawerBackground);
+        sheet.setBackgroundColor(pending != 0 ? drawerBackground | 0xff000000 : drawerBackground);
     }
 
     void insets(Insets bars, int ime) {
@@ -157,7 +153,6 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void update(JSONObject data) throws JSONException {
-        sceneHandoff = data.optInt("sceneHandoff") >= 2;
         // Switching sessions can publish several snapshots while the sheet slides away.
         // Keep the bound rows intact until the motion ends or reverses.
         if (pending != 0 || ((touchingSessions || (!open && progress > 0 && !dragging)) && data.getBoolean("collapsed"))) {
@@ -187,26 +182,17 @@ final class NativeSessionDrawer extends FrameLayout {
         rows.addAll(next);
         active = data.optString("active");
         collapsed = data.getBoolean("collapsed");
-        if (!collapsed && panelRequest == 0 && cancelledRequest == 0) hide();
+        if (!collapsed && panelRequest == 0) hide();
         JSONObject layout = data.optJSONObject("layout");
         if (layout != null) {
             layoutReady = true;
             sidebar.setVisibility(VISIBLE);
             sidebar.bind(layout, active, rows);
-            sheet.setBackgroundColor(cancelledRequest != 0 ? sidebar.background | 0xff000000 : sidebar.background);
+            sheet.setBackgroundColor(sidebar.background);
         }
     }
 
     void receive(String type, JSONObject data) throws JSONException {
-        if ("cancelled".equals(type)) {
-            if (cancelledRequest != 0 && data.optInt("request") == cancelledRequest) {
-                cancelledRequest = 0;
-                sheet.setBackgroundColor(sidebar.background);
-                flushList();
-                active = data.optString("id", active);
-            }
-            return;
-        }
         if ("panelFailed".equals(type) || "panelClosed".equals(type)) {
             if (directRequest == 0 || directRequest != data.optInt("request")) return;
             removeCallbacks(panelTimeout);
@@ -248,28 +234,19 @@ final class NativeSessionDrawer extends FrameLayout {
                 web.postVisualStateCallback(pending, new WebView.VisualStateCallback() {
                     @Override public void onComplete(long request) {
                         if (pending == request && !sessionFrameReady) {
-                            // The DOM may have changed while Chromium posted a
-                            // visual state. Ask the new page bridge to revalidate.
-                            if (sceneHandoff) channel.send("checkReveal", null, pending);
-                            else revealSession((int) request);
+                            sessionFrameReady = true;
+                            // Release the target's existing story entrance at
+                            // the same instant the real list slides away.
+                            channel.send("revealSession", null, pending);
+                            // The only close animation starts against the real
+                            // drawable target, never against the previous chat.
+                            if (pending == request) settle(false);
                         }
                     }
                 });
             }
-            if ("revealReady".equals(type) && sceneHandoff) revealSession(data.optInt("request"));
-            if ("failed".equals(type)) {
-                if (sceneHandoff && !sessionFrameReady) cancelledRequest = pending;
-                finish(false);
-            }
+            if ("failed".equals(type)) finish(false);
         }
-    }
-
-    private void revealSession(int request) {
-        if (pending != request || sessionFrameReady) return;
-        sessionFrameReady = true;
-        // Release CSS and JS clocks when the real list starts sliding away.
-        channel.send("revealSession", null, request);
-        if (pending == request) settle(false);
     }
 
     void blockDrawer(boolean block) {
@@ -293,7 +270,7 @@ final class NativeSessionDrawer extends FrameLayout {
     void openSettings() { openPanel("settings"); }
 
     void openPanel(String id) {
-        if (panelRequest != 0 || cancelledRequest != 0) return;
+        if (panelRequest != 0) return;
         panelRequest = directRequest = nextRequest();
         postDelayed(panelTimeout, 2000);
         channel.send("panel", id, panelRequest);
@@ -333,11 +310,10 @@ final class NativeSessionDrawer extends FrameLayout {
         if (pending != 0 || row == null) return;
         HapticSoundEngine.sessionSelected(getContext());
         pages.nav.clear();
-        if (active.equals(row.id) && cancelledRequest == 0 && !unresolvedSession.equals(row.id)) {
+        if (active.equals(row.id) && !unresolvedSession.equals(row.id)) {
             settle(false);
             return;
         }
-        cancelledRequest = 0;
         int request = pending = nextRequest();
         pendingSession = row.id;
         sessionFrameReady = false;
@@ -353,19 +329,7 @@ final class NativeSessionDrawer extends FrameLayout {
         channel.send("select", row.id, request, "scene", null);
     }
 
-    private void cancelSelection(boolean timedOut) {
-        if (pending == 0 || sessionFrameReady) return;
-        // Keep the mounted list. Invalidate the native request *before* sending
-        // the cancellation, so late ready/visual callbacks cannot close it.
-        int request = pending;
-        cancelledRequest = request;
-        channel.send("cancelSession", null, request);
-        finish(false, timedOut);
-    }
-
-    private void finish(boolean ok) { finish(ok, !ok); }
-
-    private void finish(boolean ok, boolean notify) {
+    private void finish(boolean ok) {
         removeCallbacks(timeout);
         sessionFrameReady = false;
         pending = 0;
@@ -373,8 +337,8 @@ final class NativeSessionDrawer extends FrameLayout {
         // frame. Clicking that same row next time must still verify its frame.
         unresolvedSession = ok ? "" : pendingSession;
         pendingSession = "";
-        sheet.setBackgroundColor(cancelledRequest != 0 ? sidebar.background | 0xff000000 : sidebar.background);
-        if (notify) {
+        sheet.setBackgroundColor(sidebar.background);
+        if (!ok) {
             Toast.makeText(getContext(), "未能确认会话已打开，请重新选择", Toast.LENGTH_SHORT).show();
         }
         flushList();
@@ -382,14 +346,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     boolean back() {
-        if (pending != 0) {
-            if (sceneHandoff && !sessionFrameReady) cancelSelection(false);
-            return true;
-        }
-        // A cancelled target may already have replaced the host main. Let the
-        // list remain interactive but do not expose it on a second back until
-        // the original frame has been restored or the user selects a new row.
-        if (cancelledRequest != 0) return true;
+        if (pending != 0) return true;
         if (directRequest != 0) {
             if (panelRequest != 0) cancelPanel(false);
             else channel.send("panelBack", null, directRequest);
@@ -406,8 +363,7 @@ final class NativeSessionDrawer extends FrameLayout {
     void reset() {
         if (web == null) return;
         deferredList = null;
-        directRequest = cancelledRequest = 0;
-        sceneHandoff = false;
+        directRequest = 0;
         finish(true);
         hide();
         rows.clear();
@@ -418,7 +374,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void hide() {
-        if (cancelledRequest != 0 || !DrawerMotion.canCloseSession(pending, sessionFrameReady)) return;
+        if (!DrawerMotion.canCloseSession(pending, sessionFrameReady)) return;
         touchingSessions = false;
         removeCallbacks(panelTimeout);
         panelRequest = 0;
@@ -455,7 +411,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     private void settle(boolean target, float velocityDpPerSec) {
-        if (!target && (cancelledRequest != 0 || !DrawerMotion.canCloseSession(pending, sessionFrameReady))) return;
+        if (!target && !DrawerMotion.canCloseSession(pending, sessionFrameReady)) return;
         if (target) flushList();
         open = target;
         if (animation != null) animation.cancel();
@@ -511,7 +467,7 @@ final class NativeSessionDrawer extends FrameLayout {
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         if ((pending != 0 || panelRequest != 0) && web.isShown()) return true;
-        if (cancelledRequest != 0 || !collapsed || pages.nav.active()) return super.dispatchTouchEvent(e);
+        if (!collapsed || pages.nav.active()) return super.dispatchTouchEvent(e);
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             flushList();
