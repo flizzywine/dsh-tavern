@@ -100,7 +100,7 @@ test('原生矩形按实际 WebView CSS 像素换算，之后宿主点击不会�
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
 })
 
-test('桌面鼠标短按发送：箭头即时上推、无跨屏克隆层，真实气泡垂直上浮且 Optimistic 替换无缝续播', async t => {
+test('桌面鼠标短按发送：箭头即时上推、无预起飞重影，气泡同尺寸 GPU 平滑滑行且 Optimistic 替换与滚动跟随准确落位', async t => {
   const page = await open(t, { desktop: true })
   assert.equal(await page.evaluate(() => motion.enabled()), true)
   await page.evaluate(() => {
@@ -108,77 +108,89 @@ test('桌面鼠标短按发送：箭头即时上推、无跨屏克隆层，真�
     motion.arm('s', input, 'click')
     motion.admit('s', '新消息', 'desk-1')
   })
-  // 气泡挂载前不创建跨屏克隆层，仅即时播放发送键箭头动画。
+  // 气泡挂载前不创建预起飞克隆层，仅即时播放发送键箭头动画。
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
   assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null), 150)
 
-  const enterInfo = await page.evaluate(async () => {
+  const flightInfo = await page.evaluate(async () => {
     const bubble = mount('desk-1')
-    const finalRect = bubble.getBoundingClientRect()
-    // MutationObserver 回调在微任务队列中、绘制前执行。
+    const bubbleRect = bubble.getBoundingClientRect()
+    const inputRect = document.querySelector('.draft').getBoundingClientRect()
     await Promise.resolve()
-    const anim = bubble.getAnimations()[0]
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const anim = layer?.getAnimations?.()[0]
     const timing = anim?.effect?.getTiming?.() || {}
     return {
-      attr: bubble.getAttribute('data-dsh-send-enter'),
-      visibility: getComputedStyle(bubble).visibility,
-      handoffCount: document.querySelectorAll('[data-dsh-send-handoff]').length,
-      flightCount: document.querySelectorAll('.dsh-tavern-send-flight').length,
+      profile: layer?.dataset?.dshSendProfile,
+      phase: layer?.dataset?.dshSendPhase,
+      layerWidth: parseFloat(layer?.style?.width || '0'),
+      layerHeight: parseFloat(layer?.style?.height || '0'),
+      bubbleWidth: bubbleRect.width,
+      bubbleHeight: bubbleRect.height,
+      bubbleVis: getComputedStyle(bubble).visibility,
+      srcHidden: document.querySelector('.draft').hasAttribute('data-dsh-send-source-hidden'),
       duration: timing.duration,
       easing: timing.easing,
-      startRight: finalRect.right,
-      finalTop: finalRect.top
+      inputLeft: inputRect.left,
+      bubbleLeft: bubbleRect.left,
+      startLeft: layer ? layer.getBoundingClientRect().left : NaN
     }
   })
-  assert.equal(enterInfo.attr, 'desktop')
-  assert.equal(enterInfo.visibility, 'visible')
-  assert.equal(enterInfo.handoffCount, 0)
-  assert.equal(enterInfo.flightCount, 0)
-  assert.equal(enterInfo.duration, 220)
-  assert.equal(enterInfo.easing, 'cubic-bezier(0.22, 1, 0.36, 1)')
+  assert.equal(flightInfo.profile, 'desktop')
+  assert.equal(flightInfo.phase, 'flight')
+  assert.ok(Math.abs(flightInfo.layerWidth - flightInfo.bubbleWidth) < 1, `飞行层宽度应锁定为最终气泡宽度：layer=${flightInfo.layerWidth}, bubble=${flightInfo.bubbleWidth}`)
+  assert.ok(Math.abs(flightInfo.layerHeight - flightInfo.bubbleHeight) < 1, `飞行层高度应锁定为最终气泡高度：layer=${flightInfo.layerHeight}, bubble=${flightInfo.bubbleHeight}`)
+  assert.equal(flightInfo.bubbleVis, 'hidden')
+  assert.equal(flightInfo.srcHidden, true, '宿主未清空草稿前应临时隐藏输入框原文消除双影')
+  assert.equal(flightInfo.easing, 'cubic-bezier(0.32, 0.08, 0.18, 1)')
+  assert.ok(flightInfo.duration >= 250 && flightInfo.duration <= 350, `桌面时长应在 250..350ms 区间，实得 ${flightInfo.duration}`)
+  // 第 0 帧应贴合输入框起点，而非首帧跳到对话框中间。
+  assert.ok(Math.abs(flightInfo.startLeft - flightInfo.inputLeft) < 40, `第 0 帧应贴近输入框起点：startLeft=${flightInfo.startLeft}, inputLeft=${flightInfo.inputLeft}`)
+  assert.equal(await page.locator('[data-dsh-send-request="old"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
 
-  const sample = await page.evaluate(async () => {
-    const el = document.querySelector('[data-dsh-send-request="desk-1"]')
-    const baseRight = parseFloat(getComputedStyle(el).right)
-    const r0 = el.getBoundingClientRect()
-    const beforeReplaceTime = Number(el.getAnimations()[0]?.currentTime ?? 0)
-    await new Promise(r => setTimeout(r, 60))
-    const prevTime = Number(el.getAnimations()[0]?.currentTime ?? beforeReplaceTime)
-    el.remove()
-    const replaced = mount('desk-1')
-    await Promise.resolve()
-    const rAfter = replaced.getBoundingClientRect()
-    const resumedTime = Number(replaced.getAnimations()[0]?.currentTime ?? 0)
+  // 宿主清空草稿后立即恢复输入框；Optimistic 替换和滚动后仍准确跟踪并无重播。
+  const trackInfo = await page.evaluate(async () => {
+    const draft = document.querySelector('.draft')
+    draft.textContent = ''
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const srcHiddenAfterClear = draft.hasAttribute('data-dsh-send-source-hidden')
+
+    const prevAnim = document.querySelector('.dsh-tavern-send-flight')?.getAnimations?.()[0]
+    const prevTime = Number(prevAnim?.currentTime ?? 0)
+    const oldBubble = document.querySelector('[data-dsh-send-request="desk-1"]')
+    oldBubble.remove()
+    const nextBubble = mount('desk-1')
+    nextBubble.style.bottom = '96px'
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const resumedAnim = layer?.getAnimations?.()[0]
+    const nextRect = nextBubble.getBoundingClientRect()
     return {
-      startTop: r0.top,
-      startRight: r0.right,
-      afterRight: rAfter.right,
-      baseRight,
+      srcHiddenAfterClear,
+      nextVis: getComputedStyle(nextBubble).visibility,
+      sameAnim: prevAnim === resumedAnim,
+      resumedTime: Number(resumedAnim?.currentTime ?? 0),
       prevTime,
-      resumedTime,
-      replacedAttr: replaced.getAttribute('data-dsh-send-enter')
+      layerStyleLeft: parseFloat(layer?.style?.left || '0'),
+      layerStyleTop: parseFloat(layer?.style?.top || '0'),
+      nextLeft: nextRect.left,
+      nextTop: nextRect.top
     }
   })
-  // 气泡始终贴在右侧气泡列，不漂到对话框中间；且从下方上浮。
-  assert.ok(Math.abs(sample.startRight - enterInfo.startRight) < 6, `气泡不应横移偏离右侧列：start=${sample.startRight}, final=${enterInfo.startRight}`)
-  assert.ok(Math.abs(sample.afterRight - enterInfo.startRight) < 6, `替换后气泡不应偏离右侧列：after=${sample.afterRight}, final=${enterInfo.startRight}`)
-  assert.ok(sample.startTop > enterInfo.finalTop, `气泡应从下方上浮：startTop=${sample.startTop}, finalTop=${enterInfo.finalTop}`)
-  assert.equal(sample.replacedAttr, 'desktop')
-  assert.ok(sample.resumedTime >= sample.prevTime - 1 && sample.resumedTime > 0, `Optimistic 替换应续播而非从 0 重播：prev=${sample.prevTime}, resumed=${sample.resumedTime}`)
+  assert.equal(trackInfo.srcHiddenAfterClear, false, '草稿清空后必须立即移除隐藏属性')
+  assert.equal(trackInfo.nextVis, 'hidden')
+  assert.equal(trackInfo.sameAnim, true, 'Optimistic 替换不应重启动画')
+  assert.ok(trackInfo.resumedTime >= trackInfo.prevTime)
+  assert.ok(Math.abs(trackInfo.layerStyleLeft - trackInfo.nextLeft) < 1)
+  assert.ok(Math.abs(trackInfo.layerStyleTop - trackInfo.nextTop) < 1)
 
-  await page.waitForFunction(() => !document.querySelector('[data-dsh-send-enter]'))
-  const settled = await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => ({
-    opacity: getComputedStyle(el).opacity,
-    transform: getComputedStyle(el).transform,
-    top: el.getBoundingClientRect().top
-  }))
-  assert.equal(settled.opacity, '1')
-  assert.ok(settled.transform === 'none' || settled.transform === 'matrix(1, 0, 0, 1, 0, 0)')
-  assert.ok(Math.abs(settled.top - enterInfo.finalTop) < 1)
+  await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
 })
 
-test('桌面键盘 Enter 发送触发图标与气泡入场；停止按钮不播图标动画；无气泡时静默收尾', async t => {
+test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播图标动画；无气泡时静默收尾', async t => {
   const page = await open(t, { desktop: true })
   await page.evaluate(() => {
     motion.arm('s', input, 'enter')
@@ -187,8 +199,12 @@ test('桌面键盘 Enter 发送触发图标与气泡入场；停止按钮不播�
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
   assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null), 150)
   await page.evaluate(() => mount('desk-enter'))
-  assert.equal(await page.locator('[data-dsh-send-request="desk-enter"]').getAttribute('data-dsh-send-enter'), 'desktop')
-  await page.waitForFunction(() => !document.querySelector('[data-dsh-send-enter]'))
+  const ghost = page.locator('.dsh-tavern-send-flight')
+  await ghost.waitFor()
+  assert.equal(await ghost.getAttribute('data-dsh-send-profile'), 'desktop')
+  assert.equal(await ghost.getAttribute('data-dsh-send-phase'), 'flight')
+  await ghost.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
 
   // 停止图标按钮不播箭头动画；始终无气泡时静默收尾无残留。
   await page.evaluate(() => {
@@ -201,7 +217,7 @@ test('桌面键盘 Enter 发送触发图标与气泡入场；停止按钮不播�
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
   await page.waitForTimeout(720)
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
-  assert.equal(await page.locator('[data-dsh-send-enter]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
 })
 
 test('桌面减少动态效果关闭动效', async t => {
@@ -216,7 +232,7 @@ test('桌面减少动态效果关闭动效', async t => {
     mount('desk-reduced')
   })
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
-  assert.equal(await page.locator('[data-dsh-send-enter]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
 
   const reducedPage = await open(t, { desktop: true, reducedMotion: 'reduce' })
@@ -227,7 +243,7 @@ test('桌面减少动态效果关闭动效', async t => {
     mount('desk-os-reduced')
   })
   assert.equal(await reducedPage.locator('.dsh-tavern-send-flight').count(), 0)
-  assert.equal(await reducedPage.locator('[data-dsh-send-enter]').count(), 0)
+  assert.equal(await reducedPage.locator('[data-dsh-send-source-hidden]').count(), 0)
   assert.equal(await reducedPage.locator('[data-dsh-send-handoff]').count(), 0)
 })
 

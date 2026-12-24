@@ -7139,7 +7139,14 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
   backface-visibility: hidden;
 }
 [data-dsh-send-handoff] { visibility: hidden !important; }
-[data-dsh-send-enter="desktop"] { transform-origin: right bottom; will-change: transform, opacity; }
+.dsh-tavern-send-flight[data-dsh-send-profile="desktop"] {
+  transform-origin: left top;
+  will-change: transform, opacity, background-color, box-shadow;
+}
+[data-dsh-send-source-hidden], [data-dsh-send-source-hidden] * {
+  color: transparent !important;
+  caret-color: transparent !important;
+}
 
 /* 桌面与触屏共用输入卡描边。图层稍后淡入，轻点发送不闪烁；进度和长按共用同一时钟。 */
 .dsh-tavern-send-trace {
