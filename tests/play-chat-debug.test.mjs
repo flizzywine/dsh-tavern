@@ -269,7 +269,7 @@ test('卡片工作台通过 tavern_edit_play_story 事后局部修订或整轮�
     replacements: [{ oldText: '不存在的句子', newText: 'x' }]
   }, {})
   assert.equal(miss.ok, false)
-  assert.match(miss.text, /未在目标轮次正文中找到/)
+  assert.match(miss.text, /未找到匹配片段/)
 
   const rewrite = await editTool.execute({
     turn: 2,
@@ -362,4 +362,116 @@ test('tavern_edit_play_story 支持带段号读取、按段号/首尾锚点/空�
   }, {})
   assert.equal(crossHtml.ok, false)
   assert.match(crossHtml.text, /HTML/)
+})
+
+test('公共 text-patch 接入世界书 tavern_lorebook 与人物卡 tavern_read_card / tavern_update_card 局部修订', async () => {
+  const { registerWorldbookTools } = await import('../tavern-plugin/lib/tools/worldbook.js')
+  const { registerCardReadingTools } = await import('../tavern-plugin/lib/tools/card-reading.js')
+  const { registerCardEditingTools } = await import('../tavern-plugin/lib/tools/card-editing.js')
+
+  const editorChat = { id: 'chat-wb', mode: 'card', cardPath: 'cards/学院.json', workspace: { mountedResources: [] } }
+  const wbEntry = {
+    ref: 'entry:0',
+    comment: '学院设定集',
+    constant: true,
+    content: [
+      '第一条：学院位于山顶。',
+      '第二条：学生分为三院，彼此竞争。',
+      '第三条：夜晚十点后禁止出入禁林。'
+    ].join('\n\n')
+  }
+  const wbTools = new Map()
+  registerWorldbookTools({
+    chatForSession: async () => editorChat,
+    checkCard: async () => ({ valid: true, errors: [], warnings: [] }),
+    readChatCard: async () => ({ name: '学院', character_book: { entries: [wbEntry] } }),
+    str: v => (v == null ? '' : String(v)),
+    tools: { register(def) { wbTools.set(def.name, def) } },
+    worldBooks: {
+      async get() { return { view: { displayName: '学院世界书', entryCount: 1, entries: [wbEntry] } } },
+      async bound() { return { source: { kind: 'card', cardPath: 'cards/学院.json' }, view: { displayName: '学院世界书', entryCount: 1, entries: [wbEntry] } } },
+      async update(_source, request) {
+        const op = request.operations[0]
+        if (op?.patch?.content !== undefined) wbEntry.content = op.patch.content
+        return { view: { displayName: '学院世界书', entryCount: 1, entries: [wbEntry] } }
+      }
+    }
+  })
+
+  const lorebook = wbTools.get('tavern_lorebook')
+  const wbRead = await lorebook.execute({ action: 'read', ref: 'entry:0', numbered: true }, {})
+  assert.match(wbRead.text, /\[P1\] 第一条/)
+  assert.match(wbRead.text, /\[P3\] 第三条/)
+
+  const wbUpdate = await lorebook.execute({
+    action: 'update',
+    path: 'cards/学院.json',
+    operations: [{
+      op: 'update',
+      ref: 'entry:0',
+      contentEdits: [{ paragraph: 2, newText: '第二条：学生分为四院，每季度举办大比。' }]
+    }]
+  }, {})
+  assert.match(wbUpdate.text, /entry:0 \[P2\]/)
+  assert.match(wbEntry.content, /第一条：学院位于山顶。/)
+  assert.match(wbEntry.content, /第二条：学生分为四院，每季度举办大比。/)
+  assert.match(wbEntry.content, /第三条：夜晚十点后禁止出入禁林。/)
+
+  const cardState = {
+    name: '林雾',
+    description: '外貌：黑发。\n\n性格：冷淡。\n\n秘密：其实是旧王室后裔。',
+    first_mes: '雨落下来。\n\n她撑开黑伞，看着十六岁的少年。\n\n远处钟声响起。',
+    alternate_greetings: ['备用开场一。\n\n午后的图书馆很安静。']
+  }
+  const cardTools = new Map()
+  registerCardReadingTools({
+    cardMemory: {},
+    cardPreparation: { raw: c => c, present: ({ card }) => card },
+    checkCard: async () => ({ valid: true, errors: [], warnings: [] }),
+    chatForSession: async () => editorChat,
+    fileResources: {},
+    readCard: async () => cardState,
+    readCardWorkspace: async () => cardState,
+    readChatCard: async () => cardState,
+    str: v => (v == null ? '' : String(v)),
+    tools: { register(def) { cardTools.set(def.name, def) } }
+  })
+  registerCardEditingTools({
+    activeTurnOf: () => 1,
+    cardPreparation: { present: ({ card }) => card },
+    chatForSession: async () => editorChat,
+    checkCard: async () => ({ valid: true, errors: [], warnings: [] }),
+    readCardWorkspace: async () => cardState,
+    str: v => (v == null ? '' : String(v)),
+    tools: { register(def) { cardTools.set(def.name, def) } },
+    turnOrchestrator: {
+      async saveChanges({ fields }) {
+        Object.assign(cardState, fields)
+        return { saved: true, path: 'cards/学院.json', mode: 'card', changed: true, createsCard: false, changedFields: Object.keys(fields || {}) }
+      }
+    },
+    worldBooks: {}
+  })
+
+  const readCard = cardTools.get('tavern_read_card')
+  const updateCard = cardTools.get('tavern_update_card')
+  const readFm = await readCard.execute({ action: 'field', field: 'first_mes', numbered: true }, {})
+  assert.match(readFm.text, /\[P2\] 她撑开黑伞/)
+  const readAlt = await readCard.execute({ action: 'field', field: 'alternate_greetings', greetingIndex: 0, numbered: true }, {})
+  assert.match(readAlt.text, /\[P2\] 午后的图书馆很安静/)
+
+  const patched = await updateCard.execute({
+    fieldEdits: [
+      { field: 'first_mes', edits: [{ oldText: '十六岁的少年', newText: '十八岁的青年' }] },
+      { field: 'description', edits: [{ paragraph: 2, newText: '性格：外冷内热，嘴硬心软。' }] },
+      { field: 'alternate_greetings', greetingIndex: 0, edits: [{ paragraph: 2, newText: '黄昏的图书馆只剩窗边一盏灯。' }] }
+    ]
+  }, {})
+  assert.equal(patched.saved, true)
+  assert.match(patched.diffSummary, /first_mes/)
+  assert.match(patched.diffSummary, /description \[P2\]/)
+  assert.match(patched.diffSummary, /alternate_greetings\[0\] \[P2\]/)
+  assert.equal(cardState.first_mes, '雨落下来。\n\n她撑开黑伞，看着十八岁的青年。\n\n远处钟声响起。')
+  assert.match(cardState.description, /外貌：黑发。[\s\S]*外冷内热，嘴硬心软。[\s\S]*旧王室后裔。/)
+  assert.equal(cardState.alternate_greetings[0], '备用开场一。\n\n黄昏的图书馆只剩窗边一盏灯。')
 })

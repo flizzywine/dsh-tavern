@@ -3,6 +3,12 @@ import { WORKBENCH_LOREBOOK_TOOL } from '../domain/foreground-tools.js'
 import { normalizeResourcePath, resourceKind } from '../domain/file-resources.js'
 import { WORLD_BOOK_PATCH_FIELDS } from '../domain/worldbook-resource.js'
 import { VALIDATION_SCHEMA, validationText } from './card-validation-check.js'
+import {
+  applyTextPatches,
+  formatPatchDiffs,
+  readEditableParagraphs,
+  TEXT_PATCH_ITEM_SCHEMA,
+} from '../domain/text-patch.js'
 
 const ENTRY_ALIASES = { keys: 'primaryKeys', key: 'primaryKeys', secondary_keys: 'secondaryKeys', keysecondary: 'secondaryKeys', insertion_order: 'order', title: 'comment', name: 'comment', disable: 'disable' }
 
@@ -10,13 +16,23 @@ const HIDDEN_FIELDS = new Set(['ref', 'rawEntry', 'sourceUid', 'sourcePath', 'ti
 
 // The model reads entries to edit them: the prose stays verbatim, unset
 // settings and the duplicated raw source entry are left out.
-function entryText(ref, entry) {
+function entryText(ref, entry, readOptions = null) {
   const settings = {}
   for (const [key, value] of Object.entries(entry || {})) {
     if (HIDDEN_FIELDS.has(key) || value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue
     settings[key] = value
   }
-  return '[' + ref + '] ' + text(entry && entry.comment) + '\n设置：' + JSON.stringify(settings) + '\n正文：\n' + text(entry && entry.content)
+  const rawContent = text(entry && entry.content)
+  if (readOptions && (readOptions.numbered || readOptions.contentQuery || readOptions.fromParagraph !== undefined || readOptions.toParagraph !== undefined)) {
+    const view = readEditableParagraphs(rawContent, {
+      query: readOptions.contentQuery,
+      fromParagraph: readOptions.fromParagraph,
+      toParagraph: readOptions.toParagraph
+    })
+    const note = `（共 ${view.totalParagraphs} 段，当前返回 ${view.returnedCount} 段${view.truncated ? '；可用 fromParagraph/toParagraph 或 contentQuery 继续查看' : ''}）`
+    return '[' + ref + '] ' + text(entry && entry.comment) + '\n设置：' + JSON.stringify(settings) + '\n正文' + note + '：\n' + (view.returnedCount ? view.text : '（未找到匹配段落）')
+  }
+  return '[' + ref + '] ' + text(entry && entry.comment) + '\n设置：' + JSON.stringify(settings) + '\n正文：\n' + rawContent
 }
 
 function text(value) { return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value)) }
@@ -72,12 +88,16 @@ export function registerWorldbookTools({
 
   tools.register(defineTool({
     name: WORKBENCH_LOREBOOK_TOOL,
-    description: '在卡片工作台读取或修改世界书（支持独立世界书 worldbooks/... 和人物卡内置世界书 cards/...，省略 path 时操作当前人物卡绑定的世界书）。action="read" 按编号、关键词或分页读取条目；action="update" 提交条目级最小修改（不要重写整本），改内置世界书时结果自动附带整卡格式校验。',
+    description: '在卡片工作台读取或修改世界书（支持独立世界书 worldbooks/... 和人物卡内置世界书 cards/...，省略 path 时操作当前人物卡绑定的世界书）。action="read" 按编号、关键词或分页读取条目（读长条目时可传 numbered=true / contentQuery / fromParagraph / toParagraph 查看带 [P1][P2]… 段号的正文）；action="update" 提交条目级最小修改（改长条目正文优先用 contentEdits 按段号、首尾锚点或短句局部替换，避免整条覆盖吞掉旧设定），改内置世界书时结果自动附带整卡格式校验。',
     parameters: {
       action: { type: 'string', enum: ['read', 'update'], required: true },
       path: { type: 'string', description: '独立世界书为 worldbooks/...，人物卡内置世界书为 cards/...；省略时使用当前绑定书。合并书须指定源路径重新读取编号后再修改' },
       ref: { type: 'string', description: 'read 用：目录中的条目编号，例如 entry:0' },
-      query: { type: 'string', description: 'read 用：可选关键词' },
+      query: { type: 'string', description: 'read 用：可选关键词（按条目搜索）' },
+      numbered: { type: 'boolean', description: 'read 用：为 true 时在条目正文中标注 [P1][P2]… 段号，便于后续 contentEdits 精准局部修改' },
+      contentQuery: { type: 'string', description: 'read 用：在条目正文内按关键词定位匹配段落及前后各 1 段（自动带段号）' },
+      fromParagraph: { type: 'integer', description: 'read 用：条目正文起始段号（1-based，自动带段号）' },
+      toParagraph: { type: 'integer', description: 'read 用：条目正文结束段号（1-based，自动带段号）' },
       offset: { type: 'integer', description: 'read 用：可选的 1 起始条目序号' },
       limit: { type: 'integer', description: 'read 用：读取 1~10 条，默认 3' },
       name: { type: 'string', description: 'update 用：可选的新世界书名称' },
@@ -91,6 +111,11 @@ export function registerWorldbookTools({
             op: { type: 'string', required: true, enum: ['update', 'add', 'delete'] },
             ref: { type: 'string' },
             patch: { type: 'object', additionalProperties: true, description: 'update 的字段，与 entry 使用相同字段名' },
+            contentEdits: {
+              type: 'array',
+              description: 'update 可选：对条目现有 content 做局部精确替换（推荐用于长条目，避免整条重写吞设定），支持段号、首尾锚点或空白容错 oldText；与 patch.content 二选一',
+              items: TEXT_PATCH_ITEM_SCHEMA
+            },
             entry: { type: 'object', additionalProperties: true, description: 'add 的新条目字段：comment 标题、content 正文、primaryKeys 关键词数组（也接受 keys）、secondaryKeys、enabled、constant、order 等' }
           }
         }
@@ -135,7 +160,13 @@ export function registerWorldbookTools({
         const limit = Math.min(10, Math.max(1, Number(args.limit) || 3))
         const entries = filtered.slice(offset - 1, offset - 1 + limit).map(function (entry) { return { ref: str(entry.ref), entry } })
         if (entries.length === 0) return { text: '没有找到符合条件的世界书条目。' }
-        const body = entries.map(function (item) { return entryText(item.ref, item.entry) }).join('\n\n')
+        const readOptions = {
+          numbered: args.numbered === true,
+          contentQuery: str(args.contentQuery).trim(),
+          fromParagraph: args.fromParagraph,
+          toParagraph: args.toParagraph
+        }
+        const body = entries.map(function (item) { return entryText(item.ref, item.entry, readOptions) }).join('\n\n')
         return { text: '世界书《' + (str(record.view.displayName) || '未命名') + '》· 共 ' + allEntries.length + ' 条\n\n' + body }
       }
       if (action !== 'update') throw new Error('不支持的世界书操作：' + action)
@@ -144,8 +175,14 @@ export function registerWorldbookTools({
       const source = requestedPath ? bookSource(requestedPath) : await boundWriteSource(chat, args.operations)
       // Accept the SillyTavern spellings models naturally use; only fields that
       // would otherwise be silently dropped are reported.
-      const operations = (Array.isArray(args.operations) ? args.operations : []).map(operation => {
+      const rawOps = Array.isArray(args.operations) ? args.operations : []
+      const needsExisting = rawOps.some(op => op && op.op === 'update' && Array.isArray(op.contentEdits) && op.contentEdits.length > 0)
+      const existingRecord = needsExisting ? await worldBooks.get(source) : null
+      const existingEntries = Array.isArray(existingRecord?.view?.entries) ? existingRecord.view.entries : []
+      const editDiffs = []
+      const operations = rawOps.map(operation => {
         const next = { ...operation }
+        delete next.contentEdits
         for (const key of ['entry', 'patch']) {
           if (!operation || typeof operation[key] !== 'object' || operation[key] === null) continue
           const fields = {}
@@ -158,6 +195,20 @@ export function registerWorldbookTools({
           if (unknown.length) throw new Error('世界书条目不认识字段 ' + unknown.join('、') + '，写入会丢失。可用字段：' + WORLD_BOOK_PATCH_FIELDS.join('、'))
           next[key] = fields
         }
+        if (operation?.op === 'update' && Array.isArray(operation.contentEdits) && operation.contentEdits.length > 0) {
+          if (next.patch && Object.prototype.hasOwnProperty.call(next.patch, 'content')) {
+            throw new Error('同一条操作中 patch.content 与 contentEdits 不能同时使用')
+          }
+          const ref = str(operation.ref).trim()
+          const target = existingEntries.find(entry => str(entry.ref) === ref)
+          if (!target) throw new Error('未找到要局部修改的世界书条目：' + (ref || '（缺少 ref）'))
+          const applied = applyTextPatches(text(target.content), operation.contentEdits, {
+            readHint: '请先用 action="read" 且 numbered=true 读取该条目带段号正文。'
+          })
+          if (!applied.ok) throw new Error(`世界书条目 ${ref} 局部修改失败：${applied.error}`)
+          next.patch = { ...(next.patch || {}), content: applied.text }
+          for (const diff of applied.diffs) editDiffs.push(`${ref} ${diff}`)
+        }
         return next
       })
       const request = { operations }
@@ -165,7 +216,7 @@ export function registerWorldbookTools({
       if (Object.prototype.hasOwnProperty.call(args, 'description')) request.description = args.description
       const result = await worldBooks.update(source, request)
       const validation = source.kind === 'card' ? await checkCard(chat, source.cardPath) : undefined
-      const summary = '世界书《' + str(result.view.displayName) + '》已修改并生效 · ' + (Number(result.view.entryCount) || 0) + ' 条' + (validation ? '\n' + validationText(validation) : '')
+      const summary = '世界书《' + str(result.view.displayName) + '》已修改并生效 · ' + (Number(result.view.entryCount) || 0) + ' 条' + formatPatchDiffs(editDiffs) + (validation ? '\n' + validationText(validation) : '')
       return validation ? { text: summary, validation } : { text: summary }
     }
   }))
