@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798098013625,
+  "lastUpdate": 1798100840585,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3402,6 +3402,60 @@ window.BENCHMARK_DATA = {
             "value": 73.57,
             "unit": "MB",
             "extra": "min=73.24, max=74.23, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "ea8a4e4903e667d42e14cccbcd5ddcda2b01e274",
+          "message": "feat(mobile): hand off sent drafts to real chat bubbles",
+          "timestamp": "2026-12-24T16:20:20+08:00",
+          "tree_id": "7844754f587cd3195b64b30c7a09cc836c930455",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/ea8a4e4903e667d42e14cccbcd5ddcda2b01e274"
+        },
+        "date": 1798100839491,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 492,
+            "unit": "ms",
+            "extra": "min=488, max=512, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 3083,
+            "unit": "ms",
+            "extra": "min=3005, max=3226, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 575,
+            "unit": "ms",
+            "extra": "min=566, max=614, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 73.32,
+            "unit": "MB",
+            "extra": "min=63.79, max=73.97, runs=3"
           }
         ]
       }
