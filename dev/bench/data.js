@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798084483221,
+  "lastUpdate": 1798088165181,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3186,6 +3186,60 @@ window.BENCHMARK_DATA = {
             "value": 70.99,
             "unit": "MB",
             "extra": "min=69.04, max=73.55, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5368bacab10fdfd9908b0ec1ff13e53dc60f4664",
+          "message": "fix(stage): keep greetings readable and let card views place the stageEntry button (#2287)",
+          "timestamp": "2026-12-24T13:49:19+09:00",
+          "tree_id": "202c699dce5a0663dc71d193c7b378da697c1b82",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/5368bacab10fdfd9908b0ec1ff13e53dc60f4664"
+        },
+        "date": 1798088163976,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 492,
+            "unit": "ms",
+            "extra": "min=484, max=496, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 3181,
+            "unit": "ms",
+            "extra": "min=3148, max=3215, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 589,
+            "unit": "ms",
+            "extra": "min=539, max=589, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 73.44,
+            "unit": "MB",
+            "extra": "min=63.59, max=73.85, runs=3"
           }
         ]
       }
