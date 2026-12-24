@@ -73,11 +73,15 @@ export function createSessionListRecoveryModule(options) {
 		return task;
 	}
 
-	async function open(sessionId) {
-		try { await options.open(sessionId); return; }
+	async function open(sessionId, signal) {
+		signal?.throwIfAborted();
+		try { await options.open(sessionId, signal); signal?.throwIfAborted(); return; }
 		catch (error) { if (!isUnknownSession(error)) throw error; }
+		signal?.throwIfAborted();
 		await wait(sessionId);
-		await options.open(sessionId);
+		signal?.throwIfAborted();
+		await options.open(sessionId, signal);
+		signal?.throwIfAborted();
 	}
 
 	return Object.freeze({ ready: ready, wait: wait, open: open });

@@ -86,7 +86,7 @@ function connectTavernDrawer(host, port, model) {
 	let serial = 0;
 	let pending = null;
 	let storyHold = null;
-	let storyHoldTimeout = 0;
+	let restoration = null;
 	let timer = 0;
 	let frame = 0;
 	let deadline = 0;
@@ -223,7 +223,6 @@ function connectTavernDrawer(host, port, model) {
 	}
 	const send = message => port.postMessage(JSON.stringify(message));
 	function setStoryHold(request) {
-		host.clearTimeout(storyHoldTimeout);
 		storyHold = request;
 		host.__dshNativeStorySceneHold = request?.id || null;
 		host.dispatchEvent?.(new host.Event("dsh-native-story-scene"));
@@ -234,30 +233,106 @@ function connectTavernDrawer(host, port, model) {
 		host.cancelAnimationFrame(frame);
 		pending = null;
 	}
+	function stopRestoration() {
+		if (!restoration) return;
+		restoration.controller.abort();
+		host.clearTimeout(restoration.timer);
+		restoration = null;
+	}
 	function finish(request, ok) {
 		if (disposed || pending !== request) return;
 		clearPending();
-		if (storyHold === request) {
-			if (ok) storyHoldTimeout = host.setTimeout(() => setStoryHold(null), 10000);
-			else setStoryHold(null);
-		}
+		if (!ok) request.controller.abort();
+		if (storyHold === request) setStoryHold(null);
 		send({ type: ok ? "ready" : "failed", request: request.request });
 	}
+	function inViewport(node) {
+		if (!node || !node.getClientRects().length || node.closest("[hidden], [inert], [aria-hidden=true]")) return false;
+		// checkVisibility includes display:none and content-visibility. Explicitly
+		// check ancestors as well for older Android WebViews.
+		if (node.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
+		for (let el = node; el; el = el.parentElement) {
+			const style = host.getComputedStyle(el);
+			if (style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0) return false;
+		}
+		const rect = node.getBoundingClientRect();
+		const viewport = host.visualViewport;
+		const left = viewport?.offsetLeft || 0, top = viewport?.offsetTop || 0;
+		return rect.width > 0 && rect.height > 0 &&
+			rect.right > left && rect.bottom > top &&
+			rect.left < left + (viewport?.width || host.innerWidth) &&
+			rect.top < top + (viewport?.height || host.innerHeight);
+	}
 	function targetVisible(request) {
-		return model.current.current === request.id && Array.from(
-			host.document.querySelectorAll("[data-conversation-session]")
-		).some(node => node.getAttribute("data-conversation-session") === request.id &&
-			node.getAttribute("data-content-phase") !== "settling" &&
-			node.getAttribute("data-conversation-variant") !== "embedded" &&
-			!node.closest("[hidden], [inert]") && node.getClientRects().length);
+		if (model.current.current !== request.id) return false;
+		const primary = Array.from(host.document.querySelectorAll("[data-conversation-session]")).filter(node => {
+			// DSH 0.2.2-rc.5 marks embedded ConversationContent with the CSS
+			// module's _embeddedBody class, not data-conversation-variant.
+			if (node.closest('[data-conversation-variant="embedded"], [class*="_embeddedBody"], .embeddedBody')) return false;
+			if (!inViewport(node)) return false;
+			return Array.from(node.querySelectorAll("[data-conversation-scroll]")).some(scroll =>
+				scroll.closest("[data-conversation-session]") === node && inViewport(scroll));
+		});
+		// A retained or transitioning previous main is not a drawable target.
+		if (primary.length !== 1 || primary[0].getAttribute("data-conversation-session") !== request.id ||
+			primary[0].getAttribute("data-content-phase") === "settling") return false;
+		if (!request.expectStory) return true;
+		// A host scroll viewport can exist several frames before the story
+		// portal. Require the mounted target's held original scene (or the
+		// renderer's deliberate native/error fallback), never an empty shell.
+		return Array.from(primary[0].querySelectorAll("[data-conversation-scroll]")).some(scroll =>
+			scroll.closest("[data-conversation-session]") === primary[0] && inViewport(scroll) &&
+			Array.from(scroll.querySelectorAll("[data-story-session], [data-story-fallback-session]")).some(scene =>
+				scene.closest("[data-conversation-scroll]") === scroll &&
+				(scene.getAttribute("data-story-fallback-session") === request.id ||
+					scene.getAttribute("data-story-session") === request.id && scene.hasAttribute("data-story-held") && scene.getClientRects().length)));
+	}
+	function cancelSession(request, failed = false) {
+		if (pending !== request) return;
+		clearPending();
+		request.controller.abort();
+		if (storyHold === request) setStoryHold(null);
+		if (failed) send({ type: "failed", request: request.request });
+		stopRestoration();
+		const previous = request.previous;
+		if (!previous) return;
+		const controller = new host.AbortController();
+		const recovery = restoration = { request: request.request, controller };
+		// Cancel can arrive after replaceMain. Restore the original main under
+		// the still visible list. A newer selection aborts this recovery too.
+		const state = model.current;
+		const current = state.currentSession?.() ?? state.current;
+		const row = state.history.find(item => item.sessionId === previous);
+		Promise.resolve().then(() => {
+			controller.signal.throwIfAborted();
+			if (current === request.id && previous !== current && row) return state.select(row, controller.signal);
+		}).then(() => {
+			if (restoration !== recovery) return;
+			let remaining = 132;
+			const bounded = () => {
+				if (restoration !== recovery) return;
+				if (remaining-- === 0) return stopRestoration();
+				if (targetVisible({ id: previous })) {
+					stopRestoration();
+					publish();
+					send({ type: "cancelled", request: request.request, id: previous });
+				} else recovery.timer = host.setTimeout(bounded, 60);
+			};
+			bounded();
+		}, () => { if (restoration === recovery) stopRestoration(); });
 	}
 	function checkVisible(request) {
 		if (disposed || pending !== request) return;
 		if (targetVisible(request)) {
 			frame = host.requestAnimationFrame(() => {
 				if (disposed || pending !== request) return;
-				if (targetVisible(request)) finish(request, true);
-				else checkVisible(request);
+				if (targetVisible(request)) {
+					if (request.value !== "scene") finish(request, true);
+					else {
+						request.ready = true;
+						send({ type: "ready", request: request.request });
+					}
+				} else checkVisible(request);
 			});
 		} else timer = host.setTimeout(() => checkVisible(request), 60);
 	}
@@ -266,7 +341,7 @@ function connectTavernDrawer(host, port, model) {
 		actions.clear();
 		const layout = layoutEnabled && nativeSidebarLayout(host, state, handles, actions, pins);
 		const data = {
-			type: "list", active: state.current, collapsed: state.collapsed,
+			type: "list", active: state.current, collapsed: state.collapsed, sceneHandoff: 2,
 			rows: state.history.map(row => ({
 				id: row.sessionId, title: String(state.title(row) || "").slice(0, 120),
 				card: String(row.cardName || "").slice(0, 80), favorite: !!row.favorite,
@@ -359,7 +434,9 @@ function connectTavernDrawer(host, port, model) {
 		if (panelFrame) host.cancelAnimationFrame(panelFrame);
 		covered(false);
 		host.clearTimeout(refresh);
+		pending?.controller.abort();
 		clearPending();
+		stopRestoration();
 		if (storyHold) setStoryHold(null);
 		if (host.__dshOpenNativeDrawer === open) delete host.__dshOpenNativeDrawer;
 		send({ type: "detach" });
@@ -380,7 +457,22 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		const state = model.current;
+		if (message.type === "cancelSession") {
+			if (pending?.request === message.request) cancelSession(pending);
+			return;
+		}
+		if (message.type === "checkReveal") {
+			if (pending?.request === message.request && pending.ready) {
+				if (targetVisible(pending)) send({ type: "revealReady", request: message.request });
+				else {
+					pending.ready = false;
+					checkVisible(pending);
+				}
+			}
+			return;
+		}
 		if (message.type === "revealSession") {
+			if (pending?.request === message.request && pending.ready) clearPending();
 			if (storyHold?.request === message.request) setStoryHold(null);
 			return;
 		}
@@ -426,21 +518,30 @@ function connectTavernDrawer(host, port, model) {
 		const row = state.history.find(item => item.sessionId === message.id);
 		if (!row || pending || action || state.busy || !state.collapsed) {
 			send({ type: "failed", request: serial });
+			if (!pending && targetVisible({ id: state.current })) send({ type: "cancelled", request: serial, id: state.current });
 			return;
 		}
+		stopRestoration();
 		pending = message;
+		message.controller = new host.AbortController();
+		message.previous = state.currentSession?.() ?? state.current;
+		message.expectStory = message.value === "scene" && state.play === true;
 		if (message.value === "scene") setStoryHold(message);
-		deadline = host.setTimeout(() => finish(message, false), 8000);
+		deadline = host.setTimeout(() => {
+			if (message.value === "scene") cancelSession(message, true);
+			else finish(message, false);
+		}, 8000);
 		Promise.resolve().then(() => {
-			if (!disposed && pending === message) return state.select(row);
+			if (!disposed && pending === message) return state.select(row, message.controller.signal);
 		}).then(() => checkVisible(message), async () => {
 			// An opening can fail after replaceMain. Restore only if the failed
 			// target is still selected and the previous save is still available.
 			if (disposed || pending !== message) return;
+			if (message.value === "scene") return cancelSession(message, true);
 			const latest = model.current;
 			const previousRow = latest.history.find(item => item.sessionId === state.current);
 			if (previousRow && state.current !== message.id && latest.current === message.id) {
-				try { await latest.select(previousRow); } catch (_) { /* report failure below */ }
+				try { await latest.select(previousRow, message.controller.signal); } catch (_) { /* report failure below */ }
 			}
 			finish(message, false);
 		});
