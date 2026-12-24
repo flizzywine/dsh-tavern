@@ -7964,27 +7964,37 @@ function installChatJump(ctx) {
 }
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/composer-plus-toggle.ts
-var ADD_SELECTOR = '[class*="uV2eYG_add"]';
+var CARD_SELECTOR = "[data-composer-card]";
 var MENU_SELECTOR = "[data-trigger-menu]";
 var EDITOR_SELECTOR = "[data-composer-input]";
-var isVisible = (el) => {
-  const box = el.getBoundingClientRect();
-  return box.width > 0 && box.height > 0 && el.getClientRects().length > 0;
-};
-var openMenu = () => {
-  for (const el of document.querySelectorAll(MENU_SELECTOR)) if (isVisible(el)) return el;
+function plusCard(event) {
+  const target = event.target;
+  if (!(target instanceof Element)) return null;
+  const button = target.closest("button");
+  if (button === null || !(button.classList.contains("uV2eYG_add") || button.getAttribute("aria-haspopup") === "listbox" && Array.from(button.classList).some((name) => name.endsWith("_add")))) return null;
+  const card = button.closest(CARD_SELECTOR);
+  return card instanceof HTMLElement ? card : null;
+}
+function openMenu(card) {
+  for (const el of card.querySelectorAll(MENU_SELECTOR)) {
+    if (el.closest(CARD_SELECTOR) !== card || el.closest("[hidden], [inert]")) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width > 0 && box.height > 0 && el.getClientRects().length > 0 && window.getComputedStyle(el).visibility === "visible") return el;
+  }
   return null;
-};
-var editorEl = () => {
-  const el = document.querySelector(EDITOR_SELECTOR);
-  return el instanceof HTMLElement ? el : null;
-};
-var dropEditorFocus = () => {
-  const editor = editorEl();
+}
+function editorEl(card) {
+  for (const el of card.querySelectorAll(EDITOR_SELECTOR)) {
+    if (el instanceof HTMLElement && el.closest(CARD_SELECTOR) === card) return el;
+  }
+  return null;
+}
+var dropEditorFocus = (card) => {
+  const editor = editorEl(card);
   if (editor !== null && document.activeElement === editor) editor.blur();
 };
-var escapeEditor = () => {
-  const editor = editorEl();
+var escapeEditor = (card) => {
+  const editor = editorEl(card);
   if (editor === null) return;
   editor.dispatchEvent(
     new KeyboardEvent("keydown", {
@@ -7998,53 +8008,53 @@ var escapeEditor = () => {
   );
 };
 function installComposerPlusToggle(ctx) {
-  installMobileEffect(ctx, "dsh-web-mobile: composer plus toggle", () => {
-    let openBeforeClick = false;
+  ctx.effect(() => {
+    const openBefore = /* @__PURE__ */ new WeakMap();
+    const onClickCapture = (event) => {
+      const card = plusCard(event);
+      if (card !== null && openMenu(card) !== null) openBefore.set(event, card);
+    };
+    const onClickBubble = (event) => {
+      const card = openBefore.get(event);
+      openBefore.delete(event);
+      if (card && card.isConnected && plusCard(event) === card && openMenu(card) !== null) escapeEditor(card);
+    };
+    document.addEventListener("click", onClickCapture, true);
+    document.addEventListener("click", onClickBubble, false);
+    return () => {
+      document.removeEventListener("click", onClickCapture, true);
+      document.removeEventListener("click", onClickBubble, false);
+    };
+  }, "dsh-web-mobile: composer plus toggle");
+  installMobileEffect(ctx, "dsh-web-mobile: composer plus keyboard guard", () => {
     let collapseTimers = [];
     const cancelCollapse = () => {
       for (const id of collapseTimers) window.clearTimeout(id);
       collapseTimers = [];
     };
-    const onClickCapture = (event) => {
-      const target = event.target;
-      openBeforeClick = target instanceof Element && target.closest(ADD_SELECTOR) !== null && openMenu() !== null;
-    };
     const onPointerDown = (event) => {
       const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (target.closest(ADD_SELECTOR) === null) return;
-      dropEditorFocus();
+      if (target instanceof Element && target.closest(EDITOR_SELECTOR)) cancelCollapse();
+      const card = plusCard(event);
+      if (card !== null) dropEditorFocus(card);
     };
     const onClickBubble = (event) => {
-      const wasOpen = openBeforeClick;
-      openBeforeClick = false;
-      const target = event.target;
-      if (!(target instanceof Element) || target.closest(ADD_SELECTOR) === null) return;
-      if (wasOpen && openMenu() !== null) escapeEditor();
+      const card = plusCard(event);
+      if (card === null) return;
       cancelCollapse();
       for (const delay of [120, 320, 640]) {
         collapseTimers.push(
           window.setTimeout(() => {
-            if (openMenu() !== null) dropEditorFocus();
+            if (card.isConnected && openMenu(card) !== null) dropEditorFocus(card);
           }, delay)
         );
       }
     };
-    const onEditorPointerDown = (event) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (target.closest(EDITOR_SELECTOR) === null) return;
-      cancelCollapse();
-    };
     document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("pointerdown", onEditorPointerDown, true);
-    document.addEventListener("click", onClickCapture, true);
     document.addEventListener("click", onClickBubble, false);
     return () => {
       cancelCollapse();
       document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("pointerdown", onEditorPointerDown, true);
-      document.removeEventListener("click", onClickCapture, true);
       document.removeEventListener("click", onClickBubble, false);
     };
   });
