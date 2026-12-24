@@ -1,11 +1,11 @@
 {
-  "versionCode": 26,
-  "versionName": "v3.7-rc10",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc10.apk",
-  "sha256": "4c5e794d788a405ad460a8cd72be7ba3ff0af4dcfb891e5a74644e290de79c34",
-  "size": 565554762,
+  "versionCode": 27,
+  "versionName": "v3.7-rc11",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc11.apk",
+  "sha256": "73b491e4ea455f9aca43e3c0b172979a4085ba5b6e32cfbb44d523b0eb678a3f",
+  "size": 566439498,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "内置 dsh-agy-link 与 Antigravity CLI；启动页「高级」默认开启原生会话侧栏；新增独立悬浮输入框接管草稿，键盘只调整输入窗，聊天页不再随键盘缩放；WebView 接管键盘调整并只保留一次导航栏安全区；进程重建后恢复应用内安装状态；会话列表直接过渡到目标剧情；修复候选操作栏在会话模式切换时的 hooks 顺序；arm64 单 ABI。",
+  "notes": "内置 dsh-agy-link 0.6.180 与 Antigravity CLI（仍由启动页「高级」按需开启）；启动页「高级」默认开启原生会话侧栏；悬浮输入框新增快捷符号栏、人物/灵感/常用语面板、撤销（长按重做）与展开编辑，并实时渲染列表、粗体和斜体 Markdown；原生侧栏与原生存档入口同步，切换会话可取消并恢复原会话，剧情场景动画只在原生揭示时入场；移动端长按发送沿输入卡描边显示重新生成进度；修复舞台开场白与卡片入口、MVU 滑动残留、世界书条目操作修订及插件包替换释放问题；arm64 单 ABI。",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }
