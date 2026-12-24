@@ -1516,15 +1516,6 @@
 					onSave: linkedPlay.saveGuideQueue,
 					onClose: function () { linkedPlay.setGuideOpen(false); }
 				}) : null,
-				isCardWorkbench && linkedPlay.pickerOpen ? h(WorkbenchPlayChatPickerModal, {
-					sessions: props.sessions,
-					linked: linkedPlay.linked,
-					busy: linkedPlay.busy,
-					onSelect: linkedPlay.selectPlayChat,
-					onDetach: linkedPlay.detachPlayChat,
-					onOpenPlayChat: props.openSession,
-					onClose: function () { linkedPlay.setPickerOpen(false); }
-				}) : null,
 				h("div", { className: "dsh-tavern-dock-actions",
 					"data-mobile-collapsed": !mobileDockOpen || undefined,
 					"data-compacting": compacting || undefined },
@@ -1532,7 +1523,7 @@
 						isPlayMode(sessionMode) ? React.createElement(CandidateAction, Object.assign({}, props, { messageId: latestMessageId })) : null,
 						isPlayMode(sessionMode) && live.view && !live.view.canClearIncompleteReply ? React.createElement(TavernPluginComposerActions, { sessionId: props.sessionId, turn: imageTurn, running: running }) : null,
 						isPlayMode(sessionMode) ? React.createElement(TavernScriptButtonMenu, { key: "script-buttons:" + props.sessionId, sessionId: props.sessionId }) : null,
-						isCardWorkbench ? React.createElement(WorkbenchLinkedPlayControls, { ctrl: linkedPlay }) : null),
+						isCardWorkbench ? React.createElement(WorkbenchLinkedPlayControls, { ctrl: linkedPlay, onOpenPlayChat: props.openSession }) : null),
 					isPlayMode(sessionMode) ? React.createElement(TavernMoreActions, Object.assign({}, props, { compacting: compacting })) : React.createElement(TavernCompactionAction, props)
 				),
 				h(MobileDockActionsToggle, { open: mobileDockOpen, onToggle: toggleMobileDock })
