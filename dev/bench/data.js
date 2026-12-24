@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798108253564,
+  "lastUpdate": 1798111883075,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3672,6 +3672,60 @@ window.BENCHMARK_DATA = {
             "value": 73.14,
             "unit": "MB",
             "extra": "min=63.96, max=73.37, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "479acce940a5387bdeb424d20a1bf34dc301c785",
+          "message": "feat(ui): 补齐 P2 主会话切换与顶部视图切入淡入动效",
+          "timestamp": "2026-12-24T19:21:14+08:00",
+          "tree_id": "c3d9b7a1773d6f3bf8ef708de0390fc7d43ae9b2",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/479acce940a5387bdeb424d20a1bf34dc301c785"
+        },
+        "date": 1798111881743,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 524,
+            "unit": "ms",
+            "extra": "min=476, max=552, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2444,
+            "unit": "ms",
+            "extra": "min=2360, max=2519, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 489,
+            "unit": "ms",
+            "extra": "min=447, max=496, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=149.9, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 74.06,
+            "unit": "MB",
+            "extra": "min=73.06, max=74.12, runs=3"
           }
         ]
       }
