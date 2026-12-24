@@ -36,6 +36,132 @@ function settingsNavIconCss(entries) {
             + row + "::before { content: \"\"; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: " + mask + "; mask: " + mask + "; }\n";
     }).join("");
 }
+function isOpaqueSettingsNavBg(value) {
+    const raw = String(value || "").trim().toLowerCase();
+    if (!raw || raw === "transparent" || raw === "rgba(0, 0, 0, 0)") return false;
+    const rgba = /^rgba?\(([^)]+)\)$/.exec(raw);
+    if (rgba) {
+        const parts = rgba[1].split(/[,\s/]+/).filter(Boolean);
+        if (parts.length >= 4) return parseFloat(parts[3]) > 0.01;
+    }
+    return true;
+}
+
+function installSettingsNavMotion(doc) {
+    if (!doc || !doc.body || !doc.defaultView || typeof doc.querySelectorAll !== "function" || typeof attachDomSlidingIndicator !== "function") {
+        return function () {};
+    }
+    const view = doc.defaultView;
+    const Observer = view && view.MutationObserver;
+    if (!Observer) return function () {};
+    const lists = new Map();
+    const listSelector = '[data-shortcut-modal="settings"] nav [class*="_navList"]';
+    const activeSelector = 'button[aria-current="true"], button[aria-current="page"], button[aria-selected="true"], button[class*="_navCellActive"]';
+    let frame = 0, pendingAnimate = false;
+
+    function isIndicatorNode(node) {
+        return Boolean(node && node.nodeType === 1 && typeof node.hasAttribute === "function" && node.hasAttribute("data-dsh-host-tab-indicator"));
+    }
+    function isOwnIndicatorMutation(records) {
+        if (!records || !records.length) return false;
+        for (const record of records) {
+            if (record.type !== "childList") return false;
+            const touched = [...(record.addedNodes || []), ...(record.removedNodes || [])];
+            if (!touched.length || !touched.every(isIndicatorNode)) return false;
+        }
+        return true;
+    }
+    function apply() {
+        const allowAnimate = pendingAnimate;
+        pendingAnimate = false;
+        frame = 0;
+        for (const [list, entry] of Array.from(lists)) {
+            if (list.isConnected) continue;
+            entry.observer.disconnect();
+            entry.indicator.dispose();
+            lists.delete(list);
+        }
+        lists.forEach(function (entry) {
+            entry.indicator.update(allowAnimate);
+        });
+    }
+    function schedule(allowAnimate) {
+        if (allowAnimate) pendingAnimate = true;
+        if (frame) return;
+        frame = view.requestAnimationFrame ? view.requestAnimationFrame(apply) : view.setTimeout(apply, 0);
+    }
+    function watch(list) {
+        if (lists.has(list)) return;
+        const indicator = attachDomSlidingIndicator(list, {
+            doc: doc,
+            view: view,
+            variant: "pill",
+            selector: activeSelector,
+            watchTheme: true,
+            getKey: function (btn) { return String(btn.textContent || "").trim() || btn; },
+            resolveStyle: function (target, _container, win) {
+                const cs = win && typeof win.getComputedStyle === "function" ? win.getComputedStyle(target) : null;
+                const radius = cs && cs.borderRadius && cs.borderRadius !== "0px" ? cs.borderRadius : "10px";
+                const bg = cs ? String(cs.backgroundColor || "") : "";
+                const shadow = cs && cs.boxShadow && cs.boxShadow !== "none" ? cs.boxShadow : "";
+                if (isOpaqueSettingsNavBg(bg)) {
+                    return { variant: "pill", bg: bg, radius: radius, shadow: shadow };
+                }
+                return { variant: "pill", radius: radius, shadow: shadow };
+            },
+            onActiveChange: function () {
+                if (typeof triggerTransientEnter !== "function" || typeof list.closest !== "function") return;
+                const modal = list.closest('[data-shortcut-modal="settings"]');
+                const optionsEl = modal && typeof modal.querySelector === "function" ? modal.querySelector('[class*="_options"]') : null;
+                if (optionsEl) triggerTransientEnter(optionsEl, "data-dsh-settings-pane-enter", { doc: doc, view: view });
+            }
+        });
+        const observer = new Observer(function (records) {
+            if (isOwnIndicatorMutation(records)) return;
+            if (records.some(function (record) {
+                return record.type === "childList" || record.attributeName === "aria-current" || record.attributeName === "aria-selected" || record.attributeName === "class";
+            })) {
+                schedule(true);
+            }
+        });
+        observer.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current", "aria-selected", "class"] });
+        lists.set(list, { observer: observer, indicator: indicator });
+        schedule(false);
+    }
+    function discover() {
+        for (const list of doc.querySelectorAll(listSelector)) watch(list);
+        schedule(false);
+    }
+    const bodyObserver = new Observer(function (records) {
+        for (const record of records) {
+            if (record.type !== "childList") continue;
+            for (const node of [...record.addedNodes, ...record.removedNodes]) {
+                if (node.nodeType !== 1 || isIndicatorNode(node)) continue;
+                if ((node.matches && node.matches(listSelector)) || (node.querySelector && node.querySelector(listSelector))) {
+                    discover();
+                    return;
+                }
+            }
+        }
+    });
+    bodyObserver.observe(doc.body, { childList: true, subtree: true });
+    discover();
+    return function () {
+        bodyObserver.disconnect();
+        lists.forEach(function (entry) {
+            entry.observer.disconnect();
+            entry.indicator.dispose();
+        });
+        lists.clear();
+        if (frame) {
+            if (view.cancelAnimationFrame) view.cancelAnimationFrame(frame);
+            else view.clearTimeout(frame);
+            frame = 0;
+        }
+        pendingAnimate = false;
+    };
+}
+
 function installSettingsNavIcons(slots, doc) {
     const style = doc.createElement("style");
     style.dataset.plugin = "dsh-tavern-plugin";
@@ -44,5 +170,6 @@ function installSettingsNavIcons(slots, doc) {
     const sync = () => { style.textContent = settingsNavIconCss(slots.entries("settings.section")); };
     sync();
     const off = slots.subscribe("settings.section", sync);
-    return () => { off(); style.remove(); };
+    const offMotion = installSettingsNavMotion(doc);
+    return () => { offMotion(); off(); style.remove(); };
 }

@@ -96,7 +96,12 @@ function useSlidingIndicator(containerRef, activeKey, options) {
     const readyRef = React.useRef(false);
     const lastKeyRef = React.useRef(activeKey);
     const rafRef = React.useRef(0);
+    const animatingUntilRef = React.useRef(0);
     const useIsoLayoutEffect = React.useLayoutEffect || React.useEffect;
+
+    function nowMs() {
+        return typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+    }
 
     function cancelFrame() {
         if (rafRef.current && typeof cancelAnimationFrame === "function") {
@@ -116,6 +121,7 @@ function useSlidingIndicator(containerRef, activeKey, options) {
             container.removeAttribute("data-sliding-animate");
             el.style.opacity = "0";
             readyRef.current = false;
+            animatingUntilRef.current = 0;
             return;
         }
         let x = 0, y = 0, w = 0, bh = 0;
@@ -137,17 +143,22 @@ function useSlidingIndicator(containerRef, activeKey, options) {
             container.removeAttribute("data-sliding-animate");
             el.style.opacity = "0";
             readyRef.current = false;
+            animatingUntilRef.current = 0;
             return;
         }
         const keyChanged = lastKeyRef.current !== activeKey;
         const shouldAnimate = Boolean(allowAnimate && readyRef.current && keyChanged);
+        const now = nowMs();
+        const keepTransition = Boolean(!shouldAnimate && readyRef.current && !keyChanged && now < animatingUntilRef.current);
         lastKeyRef.current = activeKey;
         cancelFrame();
-        if (!shouldAnimate) {
-            el.dataset.instant = "true";
-        } else {
+        if (shouldAnimate) {
+            animatingUntilRef.current = now + 260;
             delete el.dataset.instant;
             container.dataset.slidingAnimate = "true";
+        } else if (!keepTransition) {
+            animatingUntilRef.current = 0;
+            el.dataset.instant = "true";
         }
         if (variant === "underline") {
             el.style.width = "1px";
@@ -160,7 +171,7 @@ function useSlidingIndicator(containerRef, activeKey, options) {
         }
         el.style.opacity = "1";
         container.dataset.sliding = "ready";
-        if (!shouldAnimate) {
+        if (!shouldAnimate && !keepTransition) {
             const release = function () {
                 rafRef.current = 0;
                 if (indicatorRef.current) delete indicatorRef.current.dataset.instant;
@@ -312,8 +323,12 @@ function attachDomSlidingIndicator(container, options) {
     let lastKey = null;
     let lastTarget = null;
     let rafId = 0;
+    let animatingUntil = 0;
     let disposed = false;
 
+    function nowMs() {
+        return view.performance && typeof view.performance.now === "function" ? view.performance.now() : Date.now();
+    }
     function roundPx(value) {
         return Math.round(value * 100) / 100;
     }
@@ -331,6 +346,7 @@ function attachDomSlidingIndicator(container, options) {
     }
     function resetHidden() {
         cancelFrame();
+        animatingUntil = 0;
         container.removeAttribute("data-sliding");
         container.removeAttribute("data-sliding-animate");
         if (indicator.style) {
@@ -408,15 +424,22 @@ function attachDomSlidingIndicator(container, options) {
         const prevTarget = lastTarget;
         const keyChanged = lastKey !== nextKey;
         const shouldAnimate = Boolean(allowAnimate && ready && keyChanged && !resample);
+        const now = nowMs();
+        const keepTransition = Boolean(!shouldAnimate && !resample && ready && !keyChanged && now < animatingUntil);
         lastKey = nextKey;
         lastTarget = target;
         cancelFrame();
-        if (!shouldAnimate) {
-            indicator.dataset.instant = "true";
-            if (resample) container.removeAttribute("data-sliding-animate");
-        } else {
+        if (shouldAnimate) {
+            animatingUntil = now + 260;
             delete indicator.dataset.instant;
             container.dataset.slidingAnimate = "true";
+        } else if (keepTransition) {
+            // 过渡窗口内容器尺寸因标签显隐关闭键或宽度变化触发 ResizeObserver 时，
+            // 保留当前 CSS transition 并直接更新终点几何，避免瞬移打断滑块。
+        } else {
+            animatingUntil = 0;
+            indicator.dataset.instant = "true";
+            if (resample) container.removeAttribute("data-sliding-animate");
         }
         if (resolvedVariant === "underline") {
             indicator.style.width = "1px";
@@ -430,7 +453,7 @@ function attachDomSlidingIndicator(container, options) {
         indicator.style.opacity = "1";
         container.dataset.sliding = "ready";
         if (shouldAnimate && onActiveChange) onActiveChange(target, prevTarget);
-        if (!shouldAnimate) {
+        if (!shouldAnimate && !keepTransition) {
             const release = function () {
                 rafId = 0;
                 if (!disposed && indicator) delete indicator.dataset.instant;
@@ -463,6 +486,7 @@ function attachDomSlidingIndicator(container, options) {
     function dispose() {
         if (disposed) return;
         disposed = true;
+        animatingUntil = 0;
         cancelFrame();
         if (ro) { try { ro.disconnect(); } catch (_) {} ro = null; }
         if (themeObserver) { try { themeObserver.disconnect(); } catch (_) {} themeObserver = null; }
