@@ -37,7 +37,7 @@ const web = name => ({ name, version: '1.0.0', dsh: { client: { platform: 'web' 
 test('only session switches request a graph and an incompatible host prompts once without replacing the page', async () => {
   const { readFile } = await import('node:fs/promises')
   const source = await readFile(new URL('../tavern-plugin/src/client/features/card-plugins.js', import.meta.url), 'utf8')
-  const body = source.slice(source.indexOf('function followTavernPagePlugins'), source.indexOf('/** Whether a plugin may show itself'))
+  const body = source.slice(source.indexOf('const tavernCardPluginScopes'), source.indexOf('/** Whether a plugin may show itself'))
   const notices = [], window = new EventTarget()
   // The in-app error center keeps focus in the page.
   let visible
@@ -46,7 +46,11 @@ test('only session switches request a graph and an incompatible host prompts onc
     resolve(source) { if (source === visible) visible = undefined }
   }
   let current = 'A', calls = 0, syncs = 0, notify, dispose, rev = 'new'
-  const rpc = async () => { calls++; return { settled: true, graph: { entries: [{ id: 'dsh-tavern-plugin', rev }] } } }
+  const rpc = async method => {
+    if (method === 'cardPluginScopes') return { scopes: {} }
+    calls++
+    return { settled: true, graph: { entries: [{ id: 'dsh-tavern-plugin', rev }] } }
+  }
   const follow = new Function('window', 'rpc', 'tavernMainSessionId', 'console', 'tavernErrorHub', body + '; return followTavernPagePlugins')(
     window, rpc, () => current, { warn() {} }, tavernErrorHub)
   follow({ inject: (_, run) => run({
@@ -79,6 +83,51 @@ test('only session switches request a graph and an incompatible host prompts onc
   dispose()
   assert.equal(visible, undefined)
   assert.equal(notify, null)
+})
+
+test('only the latest switch publishes scopes, including after failed reads and partial unloads', async t => {
+  const { readFile } = await import('node:fs/promises')
+  const source = await readFile(new URL('../tavern-plugin/src/client/features/card-plugins.js', import.meta.url), 'utf8')
+  const body = source.slice(source.indexOf('const tavernCardPluginScopes'), source.indexOf('function useTavernCardPluginScopes'))
+  let current = 'a', notify, fail = '', rev = '1', delay, syncs = 0
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const rpc = async method => {
+    if (method === 'pagePluginGraph') return { settled: true, graph: { entries: [{ id: 'slot', rev }] } }
+    const scopes = { slot: [current] }
+    if (delay) await delay.promise
+    if (fail === 'read') throw new Error('offline')
+    return { scopes }
+  }
+  const entries = { sync() { syncs++; if (fail === 'sync') throw new Error('partial unload') } }
+  const view = { getSnapshot: id => ({ view: { card: { path: id } } }) }
+  const { follow, store, allowed } = new Function('window', 'rpc', 'tavernMainSessionId', 'liveTavernView', 'console', 'tavernErrorHub',
+    body + '; return { follow: followTavernPagePlugins, store: tavernCardPluginScopes, allowed: tavernPluginAllowed }')(
+    new EventTarget(), rpc, () => current, view, { warn() {} }, { report() {}, resolve() {} })
+  follow({ inject: (_, run) => run({ modules: { entries }, effect: fn => t.after(fn()),
+    sessions: { list: { subscribe(fn) { notify = fn; return () => {} } } } }) })
+  const open = id => { current = id; notify() }
+  await store.load()
+  const seen = []
+  t.after(store.subscribe(() => { if (store.get()) seen.push(store.get().slot[0]) }))
+  delay = Promise.withResolvers()
+  open('b'); await tick()
+  open('c'); open('d')
+  assert.equal(allowed('slot', 'a'), false)
+  delay.resolve(); delay = null
+  await tick()
+  assert.deepEqual(seen, ['d'])
+  assert.equal(allowed('global', 'd'), true)
+  fail = 'read'; open('a'); await tick()
+  assert.equal(store.get(), null)
+  fail = 'sync'; rev = '2'; open('b'); await tick()
+  await store.load()
+  assert.equal(store.get(), null)
+  const before = syncs
+  fail = ''; rev = '1'; open('c'); await tick()
+  assert.equal(syncs, before + 1, 'repair partially changed registrations even on return to the old revision')
+  assert.deepEqual(seen, ['d', 'c'])
+  assert.equal(allowed('slot', 'c'), true)
+  assert.equal(allowed('global', 'c'), true)
 })
 
 test('refreshes the enabled client artifact before returning a same-name graph, leaving the host alone', async t => {

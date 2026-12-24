@@ -275,28 +275,44 @@ async function advanceGame(game, input, answered) {
 function SessionPanel(props) {
     return React.createElement(PluginPanel, {...props, GameSurface:PanelGameSurface});
 }
-function PanelGameSurface({panel, input}) {
+function PanelGameSurface({panel, input, admitted}) {
     const {gameId:sessionId, capabilities} = input;
-    const scope = React.useMemo(() => ({open: true, stops: new Set()}), [sessionId, panel]);
+    // Child render and layout precede the parent's layout on reveal. Read admission
+    // from the actual panel registration, not the order in which React runs effects.
+    const scope = React.useMemo(() => ({open: true, disposed: false, admitted, subscriptions: new Map()}), [sessionId, panel]);
     React.useLayoutEffect(() => {
-        scope.open = true;
-        return () => { scope.open = false; for (const stop of scope.stops) stop(); };
+        scope.disposed = false; scope.open = true;
+        return () => {
+            scope.open = false;
+            scope.paused = gameMark(gameProjection(leases?.get(sessionId)?.game));
+        };
+    }, [scope]);
+    // A focused editor can regain admission without a Suspense reveal. Each subscriber compares its last game mark.
+    React.useLayoutEffect(() => {
+        for (const notify of scope.subscriptions.values()) notify();
+    }, [scope, admitted]);
+    React.useEffect(() => () => {
+        scope.disposed = true;
+        for (const stop of scope.subscriptions.keys()) stop();
     }, [scope]);
     const game = React.useMemo(() => {
-        const current = () => scope.open ? leases?.get(sessionId)?.game : null;
+        const active = () => !scope.disposed && (scope.admitted ? scope.admitted() : scope.open);
+        const current = () => active() ? leases?.get(sessionId)?.game : null;
         const read = () => copy(gameProjection(current()));
-        return Object.freeze({read, advance: input => advanceGame(current(), input), subscribe(fn) {
+        return Object.freeze({read, advance: input => advanceGame(scope.open && current(), input), subscribe(fn) {
             if (typeof fn !== 'function') throw new TypeError('onGame 需要一个函数');
-            if (!scope.open || !leases) return () => {};
-            let mark = gameMark(gameProjection(current()));
-            const off = leases.subscribe(sessionId, () => {
+            if (!active() || !leases) return () => {};
+            let mark = scope.open ? gameMark(gameProjection(current())) : scope.paused;
+            const notify = () => {
+                if (!scope.open || !active()) return;
                 const next = gameProjection(current()), key = gameMark(next);
                 if (mark === key) return;
                 mark = key;
                 try { fn(copy(next)); } catch (error) { window.console.error(error); }
-            });
-            const stop = () => { if (scope.stops.delete(stop)) off(); };
-            scope.stops.add(stop);
+            };
+            const off = leases.subscribe(sessionId, notify);
+            const stop = () => { if (scope.subscriptions.delete(stop)) off(); };
+            scope.subscriptions.set(stop, notify);
             return stop;
         }});
     }, [scope, sessionId]);

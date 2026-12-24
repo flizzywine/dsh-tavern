@@ -41,6 +41,14 @@
 			const MAX_IDLE_REPLY_STATES = 16;
 			const replyStates = new Map();
 			const replySubscribers = new Map();
+			const replyObservers = new Map();
+			// A synchronous resource notice can interrupt a fan-out after the snapshot is
+			// recorded but before every recipient has seen it. Keep that distinction local.
+			const sending = new WeakMap();
+			function dispatchSnapshot(state, recipients, send) {
+				sending.set(state, recipients);
+				try { send(); } finally { sending.delete(state); }
+			}
 			const replyPresenterFailures = new Map();
 			const replyPresenterDisabled = new Set();
 			const stageViewWarnedOwners = new Set();
@@ -59,6 +67,7 @@
 			const LEASE_MAX_TTL_MS = 10 * 60 * 1000;
 			const leases = new Map();
 			const leaseWatchers = new Map();
+			const latestLeaseEvent = new WeakMap();
 			const listeners = new Set();
 			// Tavern's own context, for the sidebar a plugin panel opens in (set at apply).
 			let host = null;
@@ -134,21 +143,46 @@
 				if (!scope || !conversation) throw new Error((globalThis.__dshTavernT?.("pluginExtensions.13e5ca42") ?? "这一局没有在当前页面打开，无法使用输入框"));
 				return { input: conversation.input.for(scope), text: input.text };
 			}
+			function currentReply(sessionId) {
+				const record = replyStates.get(sessionId);
+				if (record?.active && record.samePath()) return record.state;
+			}
 			function replySnapshot(sessionId) {
-				const record = replyStates.get(String(sessionId || ""));
-				return record ? record.state : replyStateOf(sessionId, null);
+				const state = currentReply(String(sessionId || ""));
+				return state || replyStateOf(sessionId, null);
 			}
 			// Called by the observer while a reply streams; identical states are dropped so a
 			// Vue side repaint cannot feed itself back through the API.
 			function publishReply(value) {
 				const sessionId = String(value && value.sessionId || "");
 				if (sessionId === "") return;
-				const state = replyStateOf(sessionId, value);
+				let state = replyStateOf(sessionId, value);
 				const text = JSON.stringify(state);
 				const previous = replyStates.get(sessionId);
-				if (previous && previous.text === text) return;
+				// A composer remount resumes the same publication only for listeners that missed it.
+				if (previous && previous.text === text && previous.samePath()) {
+					if (previous.active) return;
+					state = previous.state;
+				}
+				// A path round trip invalidates this publication, even before the next graph notice.
+				// Keep the last state for work status, but never hand its text to another card.
+				const live = typeof liveTavernView !== "undefined" && liveTavernView;
+				const path = live && live.getSnapshot(sessionId).view?.card?.path;
+				let valid = true;
+				function samePath() {
+					if (valid && live && live.getSnapshot(sessionId).view?.card?.path !== path) valid = false;
+					return valid;
+				}
+				let unsubscribe = live ? live.subscribe?.(sessionId, samePath, [["card", "path"]], { deferLoad: true }) : null;
+				const publication = { state, text, active: true, samePath, stop };
+				function stop() {
+					publication.active = false;
+					unsubscribe?.();
+					unsubscribe = null;
+				}
+				previous?.stop();
 				replyStates.delete(sessionId);
-				replyStates.set(sessionId, { state: state, text: text });
+				replyStates.set(sessionId, publication);
 				if (replyStates.size > MAX_IDLE_REPLY_STATES) {
 					let idleCount = 0;
 					for (const id of replyStates.keys()) {
@@ -157,18 +191,20 @@
 					for (const id of Array.from(replyStates.keys())) {
 						if (idleCount <= MAX_IDLE_REPLY_STATES) break;
 						if (id === sessionId || replySubscribers.has(id) || workStatusRecords.has(id)) continue;
+						replyStates.get(id).stop();
 						replyStates.delete(id);
 						idleCount -= 1;
 					}
 				}
 				const record = workStatusRecords.get(sessionId);
-				if (record) refreshWorkStatus(record, { settle: true, notify: true });
-				const entries = replySubscribers.get(sessionId);
-				if (!entries) return;
-				for (const entry of Array.from(entries)) {
-					if (!tavernPluginAllowed(entry.owner, sessionId)) continue;
-					entry.listener(state);
-				}
+				const entries = new Set(replySubscribers.get(sessionId));
+				dispatchSnapshot(state, entries, () => {
+					if (record) refreshWorkStatus(record, { settle: true, notify: true });
+					for (const entry of entries) {
+						if (currentReply(sessionId) !== state) break;
+						if (entry.last !== state && tavernPluginAllowed(entry.owner, sessionId)) entry.listener(state);
+					}
+				});
 			}
 			function presentReply(input) {
 				const sessionId = String(input && input.sessionId || "");
@@ -271,11 +307,13 @@
 					&& left.turn === right.turn && left.tool === right.tool && left.phase === right.phase && left.role === right.role && left.error === right.error;
 			}
 			function notifyWorkStatus(record) {
-				for (const entry of Array.from(record.listeners)) {
-					if (!tavernPluginAllowed(entry.owner, record.sessionId)) continue;
-					try { entry.listener(record.state); }
-					catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.8af9cca7", { p0: entry.owner }) : ("插件 " + entry.owner + " 的工作状态回调")), error); } catch (_) {} }
-				}
+				const entries = new Set(record.listeners), state = record.state;
+				dispatchSnapshot(state, entries, () => {
+					for (const entry of entries) {
+						if (!workStatusSame(state, record.state)) break;
+						if (tavernPluginAllowed(entry.owner, record.sessionId)) entry.listener(state);
+					}
+				});
 			}
 			/**
 			 * Recompute one session's status. `settle` turns a busy→idle edge into a success
@@ -358,13 +396,22 @@
 				if (!set) { set = new Set(); leaseWatchers.set(key, set); }
 				return set;
 			}
+			function deliverLease(entry, snapshot, cause) {
+				if (entry.waiting) entry.waiting.missed = null;
+				try { entry.listener(snapshot ? Object.assign({}, snapshot) : null, cause); }
+				catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.432528c1", { p0: entry.owner }) : ("插件 " + entry.owner + " 的占用锁回调")), error); } catch (_) {} }
+			}
 			function notifyLease(key, snapshot, cause) {
 				const set = leaseWatchers.get(key);
 				if (!set) return;
+				// A synchronous callback can change this same lock, even without changing its ID.
+				const event = { snapshot, cause };
+				latestLeaseEvent.set(set, event);
 				for (const entry of Array.from(set)) {
-					if (!tavernPluginAllowed(entry.owner, entry.sessionId)) continue;
-					try { entry.listener(snapshot ? Object.assign({}, snapshot) : null, cause); }
-					catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.432528c1", { p0: entry.owner }) : ("插件 " + entry.owner + " 的占用锁回调")), error); } catch (_) {} }
+					if (latestLeaseEvent.get(set) !== event) break;
+					if (!set.has(entry)) continue;
+					if (tavernPluginAllowed(entry.owner, entry.sessionId)) deliverLease(entry, snapshot, cause);
+					else if (entry.waiting) entry.waiting.missed = event;
 				}
 			}
 			function purgeLease(key) {
@@ -711,17 +758,21 @@
 									}, [gameId]);
 									React.useSyncExternalStore(subscribeCard, getCardPath, getCardPath);
 								}
+								const surface = gameId && typeof tavernCardPluginScopes !== "undefined" && tavernCardPluginScopes.surface?.(gameId, owner);
+								if (surface?.Wait) return React.createElement(React.Suspense, { key: gameId, fallback: null }, React.createElement(surface.Wait));
 								if (gameId && scopes === null) return null;
 								if (gameId && !tavernPluginAllowed(owner, gameId)) return React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.9fe7f492") ?? "这是另一张人物卡的插件面板。"));
 								const panelBody = gameId
 									? React.createElement(render, { gameId: gameId, visible: props.visible !== false, capabilities: available })
 									: React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.fa049e77") ?? "请先打开一局游戏。"));
-								return React.createElement(tavernPluginBoundary(), { owner: owner, fallback: React.createElement("p", { className: "dsh-tavern-plugin-panel-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.4f5758e1", { p0: owner }) : ("插件 " + owner + " 的面板出错了"))) },
+								const content = React.createElement(tavernPluginBoundary(), { owner: owner, fallback: React.createElement("p", { className: "dsh-tavern-plugin-panel-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.4f5758e1", { p0: owner }) : ("插件 " + owner + " 的面板出错了"))) },
 									isWhiteGlovePanel
 										? React.createElement("div", { className: "dsh-white-glove-panel-shell" }, React.createElement(WhiteGloveGlobalDefaultPanel, { visible: props.visible !== false }), panelBody)
 										: panelBody);
+								return surface ? React.createElement(React.Suspense, { key: gameId, fallback: null },
+									React.createElement("div", { key: surface.key, "data-plugin-draft": "", style: { display: "contents" } }, content)) : content;
 							} }) : null;
-						panels.set(tabId, { owner, title, render, capabilities, stage, stageSize, stageReader, roundAction });
+						panels.set(tabId, { owner, title, render, capabilities, stage, stageSize, stageReader, roundAction, registration: version });
 						changed();
 						return function () { if (typeof dispose === "function") dispose(); panels.delete(tabId); changed(); };
 					}, "tavernUi.registerPanel()");
@@ -799,6 +850,7 @@
 							owner: owner,
 							listener: function (state) {
 								if (disposed) return;
+								entry.last = state;
 								try { listener(state); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: owner }) : ("插件 " + owner)), error); } catch (_) {} }
 							}
 						};
@@ -829,6 +881,7 @@
 							owner: owner,
 							listener: function (state) {
 								if (disposed) return;
+								entry.last = state;
 								try { listener(state); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.8af9cca7", { p0: owner }) : ("插件 " + owner + " 的工作状态回调")), error); } catch (_) {} }
 							}
 						};
@@ -901,6 +954,7 @@
 						return function () {
 							const set = leaseWatchers.get(key);
 							if (!set) return;
+							entry.waiting?.cancel();
 							set.delete(entry);
 							if (!set.size) leaseWatchers.delete(key);
 						};
@@ -932,7 +986,7 @@
 					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.31542b01") ?? "registerComposerSlot 的 id 只能用小写字母、数字、点、下划线和连字符"));
 					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.62ed5c16") ?? "registerComposerSlot 需要 render 函数"));
 					const owner = ownerOf(this);
-					const entry = { key: owner + ":" + input.id, owner: owner, modes: modesOf(input.modes, "registerComposerSlot"), render: input.render };
+					const entry = { registration: version, key: owner + ":" + input.id, owner: owner, modes: modesOf(input.modes, "registerComposerSlot"), render: input.render };
 					return owned(this, function () {
 						if (composerSlots.some(function (slot) { return slot.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.7bc6f12c", { p0: input.id }) : ("输入框停靠区 " + input.id + " 已注册")));
 						return addTo(composerSlots, entry);
@@ -946,7 +1000,7 @@
 					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.dfc4c18c") ?? "registerComposerTool 的 id 只能用小写字母、数字、点、下划线和连字符"));
 					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.887c6eff") ?? "registerComposerTool 需要 render 函数"));
 					const owner = ownerOf(this);
-					const entry = { key: owner + ":" + input.id, owner: owner, modes: modesOf(input.modes, "registerComposerTool"), render: input.render };
+					const entry = { registration: version, key: owner + ":" + input.id, owner: owner, modes: modesOf(input.modes, "registerComposerTool"), render: input.render };
 					return owned(this, function () {
 						if (composerTools.some(function (tool) { return tool.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.4580acaf", { p0: input.id }) : ("输入栏工具 " + input.id + " 已注册")));
 						return addTo(composerTools, entry);
@@ -1338,7 +1392,100 @@
 				startGroups: function () { return startGroups.map(function (group) { return { title: group.title, tabs: group.tabs.slice() }; }); },
 				// Reply observation (fed by the composer-dock observer) and the two workbench
 				// registries. Tavern's renderer uses presentReply/composerSlotFor directly.
+				// The last composer leaving a game must not keep its live view and reads alive.
+				observeReplies(sessionId) {
+					replyObservers.set(sessionId, (replyObservers.get(sessionId) || 0) + 1);
+					return () => {
+						const remaining = replyObservers.get(sessionId) - 1;
+						if (remaining) replyObservers.set(sessionId, remaining);
+						else {
+							replyObservers.delete(sessionId);
+							replyStates.get(sessionId)?.stop();
+						}
+					};
+				},
 				publishReply: publishReply,
+				// Only subscriptions present before invalidation may catch up. Keep the last
+				// event per subscriber, not a queue of intermediate lock holders.
+				parkLeases(prove) {
+					const waiting = new Map();
+					for (const [key, set] of leaseWatchers) for (const entry of set) {
+						if (!tavernPluginAllowed(entry.owner, entry.sessionId)) continue;
+						const grant = prove(entry.owner, entry.sessionId);
+						if (!grant) continue;
+						// Reentrant notices take ownership of any delivery still outstanding.
+						const previous = entry.waiting;
+						const missed = previous?.grant.current() ? previous.missed : null;
+						previous?.cancel();
+						const item = { key, set, grant, missed, cancel: () => discard(entry, item) };
+						entry.waiting = item;
+						waiting.set(entry, item);
+					}
+					function discard(entry, item) {
+						item.grant.stop?.();
+						waiting.delete(entry);
+						if (entry.waiting === item) entry.waiting = null;
+					}
+					return {
+						block(path) {
+							for (const [entry, item] of waiting) if (item.grant.path === path) discard(entry, item);
+						},
+						narrow(revisions, owners, scopes) {
+							for (const [entry, item] of waiting) {
+								if (!item.grant.valid(revisions, owners, scopes)) discard(entry, item);
+							}
+						},
+						finish(confirmed) {
+							for (const [entry, item] of waiting) {
+								const { key, set, missed: event } = item;
+								// Expiry can itself notify, unsubscribe or start another read.
+								if (confirmed && event) purgeLease(key);
+								if (entry.waiting !== item) continue;
+								const send = confirmed && event && latestLeaseEvent.get(set) === event && set.has(entry)
+									&& item.grant.current() && tavernPluginAllowed(entry.owner, entry.sessionId);
+								discard(entry, item);
+								if (send) deliverLease(entry, event.snapshot, event.cause);
+							}
+						}
+					};
+				},
+				parkReplies(sessionId, continuous) {
+					function capture(entries, read, same) {
+						if (!entries?.size) return;
+						const before = read(), interrupted = sending.get(before);
+						const original = Array.from(entries).filter(entry => tavernPluginAllowed(entry.owner, sessionId));
+						return retained => {
+							const state = read();
+							if (!state || state.streaming) return;
+							const pending = new Set();
+							for (const entry of original) {
+								if (!entries.has(entry) || !retained.has(entry.owner) || same(entry.last, state)) continue;
+								if (!same(before, state) || interrupted?.has(entry)) pending.add(entry);
+							}
+							return { state, pending, deliver() {
+								for (const entry of pending) {
+									if (!continuous() || !same(read(), state)) break;
+									if (entries.has(entry) && tavernPluginAllowed(entry.owner, sessionId)) entry.listener(state);
+								}
+							} };
+						};
+					}
+					const work = workStatusRecords.get(sessionId);
+					const status = capture(work?.listeners, () => work.state, workStatusSame);
+					const reply = capture(replySubscribers.get(sessionId), () => currentReply(sessionId), Object.is);
+					return (retained, deliverLeases) => {
+						// Any callback can interrupt a later batch before its first delivery.
+						const workBatch = status?.(retained), replyBatch = reply?.(retained);
+						const batches = [workBatch, replyBatch].filter(Boolean);
+						for (const batch of batches) sending.set(batch.state, batch.pending);
+						try { deliverLeases(); for (const batch of batches) batch.deliver(); }
+						finally {
+							// A nested read already holds this set. Revoke its handoff before the original ticket closes.
+							if (replyBatch && !continuous()) replyBatch.pending.clear();
+							for (const batch of batches) sending.delete(batch.state);
+						}
+					};
+				},
 				replySnapshot: replySnapshot,
 				presentReply: presentReply,
 				replyPresenters: function () { return replyPresenters.slice(); },
@@ -1491,14 +1638,29 @@
 		// stage: what the stage lends the panel it opened (stage.borrow, the stage's plugin docs); absent in the sidebar.
 		function TavernStagePluginPanel({ sessionId, plugin, id, stagePageId, reader, entryAnchor, stage, capabilities, GameSurface }) {
 			useTavernUiExtensions();
-			useTavernCardPluginScopes();
+			const surface = useTavernCardPluginScopes({ sessionId, owner: plugin });
 			const panel = tavernUiExtensions.stagePanel(sessionId, plugin, id), h = React.createElement;
 			const available = React.useMemo(() => Object.freeze({...panel?.capabilities, ...capabilities}), [panel, capabilities]);
+			// Suspense hides its DOM and drops the selection. Reuse only the committed editor,
+			// never a new panel or a grant, while this card's permissions are being checked.
+			const draft = React.useRef(null), committed = React.useRef(null);
+			let content;
+			React.useLayoutEffect(() => {
+				if (!surface?.Wait) committed.current = content && { content, key: surface?.key, id };
+			});
+			if (surface?.Wait) {
+				const last = committed.current;
+				if (surface.focused && surface.focused === draft.current && last?.key === surface.key && last.id === id) return last.content;
+				return h(React.Suspense, { fallback: null, key: sessionId }, h(surface.Wait));
+			}
 			if (!panel) return h("p", { role: "status" }, (globalThis.__dshTavernT?.("pluginExtensions.00a8858e") ?? "这局游戏的插件面板已不可用。"));
 			const input = { gameId: sessionId, visible: true, stagePageId, stage, capabilities: available, ...(panel.stageReader && reader ? {reader, entryAnchor} : {}) };
-			return h(tavernPluginBoundary(), {
-				owner: panel.owner, fallback: h("p", { role: "alert" }, (globalThis.__dshTavernT?.("pluginExtensions.e9f6e3ad") ?? "插件面板加载失败。"))
-			}, GameSurface ? h(GameSurface, {panel, input}) : h(panel.render, input));
+			content = h(React.Suspense, { fallback: null, key: sessionId }, h(tavernPluginBoundary(), {
+				key: JSON.stringify([surface?.key, panel.registration]), owner: panel.owner, fallback: h("p", { role: "alert" }, (globalThis.__dshTavernT?.("pluginExtensions.e9f6e3ad") ?? "插件面板加载失败。"))
+			}, h("div", { ref: draft, "data-plugin-draft": "", style: { display: "contents" } }, GameSurface ? h(GameSurface, {
+				panel, input, admitted: () => tavernUiExtensions.stagePanel(sessionId, plugin, id) === panel && (!surface || surface.current())
+			}) : h(panel.render, input))));
+			return content;
 		}
 		// The plugins' pages of the stage's 设置 for this game (registerStageSettings), in registration order: [{ key, title }].
 		function useTavernStagePluginSettings(sessionId) {
@@ -1514,7 +1676,8 @@
 				React.createElement(page.render, { gameId: sessionId, compact: compact, Items: Items }));
 		}
 		async function findTavernStagePluginPanel(sessionId, plugin, id) {
-			await tavernCardPluginScopes.load();
+			// Looking up a panel must not unmount the current game's drafts and reply listeners.
+			await tavernCardPluginScopes.load({ keep: true });
 			const panel = tavernUiExtensions.stagePanel(sessionId, plugin, id);
 			return panel ? {title: panel.title, size: panel.stageSize, ...(panel.stageReader ? {stageReader:true} : {})} : null;
 		}
