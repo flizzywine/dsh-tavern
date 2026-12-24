@@ -101,7 +101,7 @@ function createTavernSendMotion(view) {
         const tight = { left: r.left, top, width, height };
         return validRect(tight) ? tight : fallback;
     }
-    function captureDesktopSource(root, rawRect, card) {
+    function captureSource(root, rawRect, card, isNative) {
         const rs = view.getComputedStyle(root);
         const padL = parseFloat(rs.paddingLeft) || 0;
         const padT = parseFloat(rs.paddingTop) || 0;
@@ -113,8 +113,15 @@ function createTavernSendMotion(view) {
             fontStyle: rs.fontStyle,
             lineHeight: rs.lineHeight,
             letterSpacing: rs.letterSpacing,
-            color: rs.color
+            color: rs.color,
+            padding: rs.padding || "0"
         };
+        if (isNative) {
+            return {
+                style,
+                clipBox: { left: rawRect.left, top: rawRect.top, width: rawRect.width, height: rawRect.height, scrollOffset: 0 }
+            };
+        }
         let clipRect = rawRect;
         let cur = root.parentElement;
         while (cur && cur !== doc.body) {
@@ -297,7 +304,7 @@ function createTavernSendMotion(view) {
         if (!validRect(rawRect)) return;
         const rect = profile === "desktop" ? measureDesktopOrigin(root, rawRect) : rawRect;
         if (!validRect(rect)) return;
-        const desktopSource = profile === "desktop" ? captureDesktopSource(root, rawRect, card) : null;
+        const sourceSnap = captureSource(root, rawRect, card, source === "native");
         const rawCardRect = card ? card.getBoundingClientRect() : null;
         const cardRect = validRect(rawCardRect) ? rawCardRect : null;
         const candidateButton = (profile === "desktop" ? (source === "click" || source === "enter") : source === "click")
@@ -306,7 +313,7 @@ function createTavernSendMotion(view) {
         const button = profile === "desktop"
             ? (candidateButton && !candidateButton.querySelector("svg rect") ? candidateButton : null)
             : candidateButton;
-        armed = { sessionId: String(sessionId), text, source, profile, root, rect, desktopSource, cardRect, button, at: now() };
+        armed = { sessionId: String(sessionId), text, source, profile, root, rect, sourceSnap, cardRect, button, at: now() };
     }
     function find(job) {
         const nodes = doc.querySelectorAll("[data-dsh-send-request][data-dsh-send-session]");
@@ -323,18 +330,21 @@ function createTavernSendMotion(view) {
     function makeLayer(job) {
         if (job.layer) return job.layer;
         const cfg = PROFILES[job.profile];
-        const sourceStyle = view.getComputedStyle(job.root);
+        const sourceStyle = job.sourceSnap?.style || view.getComputedStyle(job.root);
+        const clip = job.source !== "native" ? job.sourceSnap?.clipBox : null;
+        const clipped = Boolean(clip && validRect(clip) && clip.height < job.rect.height - 2);
+        const box = clipped ? clip : job.rect;
         const layer = doc.createElement("div");
         layer.className = "dsh-tavern-send-flight";
         layer.dataset.dshSendProfile = job.profile;
         layer.setAttribute("aria-hidden", "true");
         layer.textContent = job.text;
-        Object.assign(layer.style, { left: job.rect.left + "px", top: job.rect.top + "px",
-            width: job.rect.width + "px", height: job.rect.height + "px",
+        Object.assign(layer.style, { left: box.left + "px", top: box.top + "px",
+            width: box.width + "px", height: box.height + "px",
             fontFamily: sourceStyle.fontFamily, color: sourceStyle.color,
             lineHeight: sourceStyle.lineHeight, fontSize: sourceStyle.fontSize,
             letterSpacing: sourceStyle.letterSpacing,
-            padding: sourceStyle.padding || "0",
+            padding: clipped ? "0px" : (sourceStyle.padding || "0"),
             borderRadius: cfg.initialRadius, backgroundColor: "transparent" });
         job.layer = layer;
         return layer;
@@ -359,7 +369,7 @@ function createTavernSendMotion(view) {
         const padB = parseFloat(style.paddingBottom) || 0;
         const endContentWidth = Math.max(1, end.width - padL - padR);
         const endContentHeight = Math.max(1, end.height - padT - padB);
-        const clip = job.desktopSource?.clipBox;
+        const clip = job.sourceSnap?.clipBox;
         const needsMorph = Boolean(clip && validRect(clip) && (
             job.rect.width > endContentWidth + 12 ||
             endContentHeight > clip.height + 16 ||
@@ -385,7 +395,7 @@ function createTavernSendMotion(view) {
                 borderRadius: style.borderRadius,
                 backgroundColor: style.backgroundColor
             });
-            const srcStyle = job.desktopSource.style;
+            const srcStyle = job.sourceSnap.style;
             const srcView = doc.createElement("div");
             srcView.textContent = job.text;
             Object.assign(srcView.style, {
@@ -506,6 +516,7 @@ function createTavernSendMotion(view) {
     // anyway, then retarget the same layer the moment the requested bubble exists.
     function launch(job) {
         const cfg = PROFILES.mobile;
+        if (job.source !== "native") hideSource(job);
         const layer = makeLayer(job);
         if (!layer.isConnected) doc.body.appendChild(layer);
         if (typeof layer.animate !== "function") return dispose(job);
@@ -540,10 +551,12 @@ function createTavernSendMotion(view) {
         const end = target.getBoundingClientRect(), start = job.rect;
         if (!validRect(end) || !validRect(start) || typeof target.animate !== "function") return dispose(job);
         const style = view.getComputedStyle(target);
+        if (job.source !== "native") hideSource(job);
         const layer = makeLayer(job);
         const existed = layer.isConnected;
         if (!existed) doc.body.appendChild(layer);
         if (typeof layer.animate !== "function") return dispose(job);
+        const currentRect = existed ? layer.getBoundingClientRect() : null;
         const current = snapshot(layer);
         cancelLayers(job);
         if (job.target && job.target !== target) job.target.removeAttribute("data-dsh-send-handoff");
@@ -552,35 +565,136 @@ function createTavernSendMotion(view) {
         target.setAttribute("data-dsh-send-handoff", "");
         job.phase = "flight";
         layer.dataset.dshSendPhase = "flight";
-        if (style.fontFamily) layer.style.fontFamily = style.fontFamily;
-        if (style.fontWeight) layer.style.fontWeight = style.fontWeight;
-        if (style.fontStyle) layer.style.fontStyle = style.fontStyle;
-        const dx = end.left - start.left, dy = end.top - start.top;
-        const arc = Math.min(22, Math.abs(dy) * .12);
+        const startBox = existed && validRect(currentRect) ? currentRect : start;
+        const fromX = startBox.left - end.left;
+        const fromY = startBox.top - end.top;
         const m = matrix(current.transform);
-        const tx = m ? m.m41 : 0, ty = m ? m.m42 : 0;
         const scale = m ? Math.sqrt(m.a * m.a + m.b * m.b) : 1;
+        const padL = parseFloat(style.paddingLeft) || 0;
+        const padT = parseFloat(style.paddingTop) || 0;
+        const padR = parseFloat(style.paddingRight) || 0;
+        const padB = parseFloat(style.paddingBottom) || 0;
+        const endContentWidth = Math.max(1, end.width - padL - padR);
+        const endContentHeight = Math.max(1, end.height - padT - padB);
+        const clip = job.sourceSnap?.clipBox;
+        const srcContentWidth = Math.max(1, clip?.width || startBox.width);
+        const srcVisibleHeight = Math.max(1, clip?.height || startBox.height);
+        const needsMorph = Boolean(job.sourceSnap && (
+            (Math.abs(srcContentWidth - endContentWidth) > 28 && job.text.length > 16) ||
+            endContentHeight > srcVisibleHeight + 24 ||
+            (clip?.scrollOffset || 0) > 2
+        ));
+        // Anchor the layer at the bubble's final position so live scroll
+        // tracking only needs to update left/top without restarting the animation.
+        layer.style.left = end.left + "px";
+        layer.style.top = end.top + "px";
         const flight = Math.max(cfg.minFlightMs, duration);
-        const animation = layer.animate([
-            { transform: "translate3d(" + tx + "px," + ty + "px,0) scale(" + scale + ")",
-                width: current.width, height: current.height, padding: current.padding,
-                borderRadius: current.borderRadius, backgroundColor: current.backgroundColor,
-                color: current.color, fontSize: current.fontSize, opacity: current.opacity,
-                boxShadow: current.boxShadow },
-            { transform: "translate3d(" + (tx + (dx - tx) * .55) + "px," + (ty + (dy - ty) * .55 - arc) + "px,0) scale(" +
-                    (scale + (1 - scale) * .55) + ")", opacity: 1,
-                boxShadow: "0 8px 22px rgba(0,0,0,.14)", offset: .55 },
-            { transform: "translate3d(" + dx + "px," + dy + "px,0) scale(1)",
-                width: end.width + "px", height: end.height + "px", padding: style.padding,
-                borderRadius: style.borderRadius, backgroundColor: style.backgroundColor,
-                color: style.color, fontSize: style.fontSize, opacity: 1,
-                letterSpacing: style.letterSpacing, lineHeight: style.lineHeight,
-                boxShadow: shadow(style.boxShadow) }
-        ], { duration: flight, easing: cfg.easing, fill: "forwards" });
+        let animation;
+        if (needsMorph) {
+            layer.dataset.dshSendMorph = "true";
+            Object.assign(layer.style, {
+                width: end.width + "px",
+                height: end.height + "px",
+                padding: "0px",
+                borderRadius: style.borderRadius,
+                backgroundColor: style.backgroundColor
+            });
+            const srcStyle = job.sourceSnap.style;
+            const srcView = doc.createElement("div");
+            srcView.textContent = job.text;
+            Object.assign(srcView.style, {
+                position: "absolute",
+                left: "0px",
+                top: (-(clip?.scrollOffset || 0)) + "px",
+                width: srcContentWidth + "px",
+                fontFamily: srcStyle.fontFamily,
+                fontSize: srcStyle.fontSize,
+                fontWeight: srcStyle.fontWeight,
+                fontStyle: srcStyle.fontStyle,
+                lineHeight: srcStyle.lineHeight,
+                letterSpacing: srcStyle.letterSpacing,
+                color: srcStyle.color,
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                pointerEvents: "none"
+            });
+            const dstView = doc.createElement("div");
+            dstView.textContent = job.text;
+            Object.assign(dstView.style, {
+                position: "absolute",
+                left: padL + "px",
+                top: padT + "px",
+                width: endContentWidth + "px",
+                fontFamily: style.fontFamily,
+                fontSize: style.fontSize,
+                fontWeight: style.fontWeight,
+                fontStyle: style.fontStyle,
+                lineHeight: style.lineHeight,
+                letterSpacing: style.letterSpacing,
+                color: style.color,
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                pointerEvents: "none"
+            });
+            layer.replaceChildren(srcView, dstView);
+            animation = layer.animate([
+                { transform: "translate3d(" + fromX + "px," + fromY + "px,0) scale(" + scale + ")",
+                    width: startBox.width + "px", height: startBox.height + "px",
+                    borderRadius: current.borderRadius, backgroundColor: current.backgroundColor,
+                    boxShadow: current.boxShadow, opacity: current.opacity },
+                { backgroundColor: style.backgroundColor, offset: .28 },
+                { height: end.height + "px", boxShadow: "0 8px 22px rgba(0,0,0,.14)", offset: .48 },
+                { transform: "translate3d(0,0,0) scale(1)",
+                    width: end.width + "px", height: end.height + "px",
+                    borderRadius: style.borderRadius, backgroundColor: style.backgroundColor,
+                    boxShadow: shadow(style.boxShadow), opacity: 1 }
+            ], { duration: flight, easing: cfg.easing, fill: "forwards" });
+            const srcAnim = srcView.animate([
+                { opacity: 1 },
+                { opacity: 0, offset: .25 },
+                { opacity: 0 }
+            ], { duration: flight, easing: "ease-out", fill: "forwards" });
+            const dstAnim = dstView.animate([
+                { opacity: 0 },
+                { opacity: 0, offset: .28 },
+                { opacity: 1, offset: .6 },
+                { opacity: 1 }
+            ], { duration: flight, easing: "ease-out", fill: "forwards" });
+            track(job, srcAnim);
+            track(job, dstAnim);
+        } else {
+            delete layer.dataset.dshSendMorph;
+            if (style.fontFamily) layer.style.fontFamily = style.fontFamily;
+            if (style.fontWeight) layer.style.fontWeight = style.fontWeight;
+            if (style.fontStyle) layer.style.fontStyle = style.fontStyle;
+            const arc = Math.min(22, Math.abs(fromY) * .12);
+            animation = layer.animate([
+                { transform: "translate3d(" + fromX + "px," + fromY + "px,0) scale(" + scale + ")",
+                    width: current.width, height: current.height, padding: current.padding,
+                    borderRadius: current.borderRadius, backgroundColor: current.backgroundColor,
+                    color: current.color, fontSize: current.fontSize, opacity: current.opacity,
+                    boxShadow: current.boxShadow },
+                { transform: "translate3d(" + (fromX * .45) + "px," + (fromY * .45 - arc) + "px,0) scale(" +
+                        (scale + (1 - scale) * .55) + ")", opacity: 1,
+                    boxShadow: "0 8px 22px rgba(0,0,0,.14)", offset: .55 },
+                { transform: "translate3d(0,0,0) scale(1)",
+                    width: end.width + "px", height: end.height + "px", padding: style.padding,
+                    borderRadius: style.borderRadius, backgroundColor: style.backgroundColor,
+                    color: style.color, fontSize: style.fontSize, opacity: 1,
+                    letterSpacing: style.letterSpacing, lineHeight: style.lineHeight,
+                    boxShadow: shadow(style.boxShadow) }
+            ], { duration: flight, easing: cfg.easing, fill: "forwards" });
+        }
         job.animation = track(job, animation);
+        if (job.source !== "native") {
+            if (job.placeholderTimer != null) view.clearTimeout(job.placeholderTimer);
+            job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), Math.round(flight * .55));
+        }
         view.clearTimeout(job.timer);
         job.timer = view.setTimeout(() => dispose(job), flight + 140);
-        animation.finished.then(() => dispose(job), () => {});
+        animation.finished.then(() => {
+            if (active === job && job.animation === animation) dispose(job);
+        }, () => {});
     }
     function admit(sessionId, text, requestId) {
         const job = armed;
@@ -593,7 +707,7 @@ function createTavernSendMotion(view) {
         job.budget = job.source === "native" ? cfg.nativeBudget : cfg.budget;
         active = job;
         try {
-            if (job.profile === "desktop") hidePlaceholder(job);
+            if (job.source !== "native") hidePlaceholder(job);
             if (job.button?.isConnected) {
                 const icon = job.button.querySelector("svg");
                 job.iconAnimation = icon?.animate?.([
@@ -637,16 +751,15 @@ function createTavernSendMotion(view) {
                     // should simply appear, not make a faint layer swell back up.
                     if (job.phase === "fade" && Number(snapshot(job.layer).opacity) < .35) return dispose(job);
                     animateToTarget(job, next, Math.max(cfg.minFlightMs, job.budget - (now() - job.startedAt)));
+                    schedule();
                     return;
                 }
                 if (next !== job.target) {
-                    const r = next.getBoundingClientRect(), d = job.destination;
-                    if (job.profile !== "desktop" && (Math.abs(r.top - d.top) > 12 || Math.abs(r.left - d.left) > 12)) return dispose(job);
                     job.target?.removeAttribute("data-dsh-send-handoff");
                     job.target = next;
                     next.setAttribute("data-dsh-send-handoff", "");
                 }
-                if (job.profile === "desktop" && job.phase === "flight" && job.layer) {
+                if (job.phase === "flight" && job.layer && job.target) {
                     const r = job.target.getBoundingClientRect();
                     if (validRect(r) && (Math.abs(r.left - job.destination.left) > .5 || Math.abs(r.top - job.destination.top) > .5)) {
                         job.layer.style.left = r.left + "px";
@@ -658,10 +771,9 @@ function createTavernSendMotion(view) {
             }
             job.observer = new view.MutationObserver(() => {
                 if (active !== job || job.disposed) return;
-                // Catch the new bubble (and desktop optimistic replacement) before
-                // paint whenever possible, so it does not flash in one frame and
-                // overlap with the flight layer.
-                if (!job.target || (job.profile === "desktop" && !job.target.isConnected)) inspect();
+                // Catch the new bubble (and optimistic replacement) before paint
+                // whenever possible, so it does not flash in one frame and overlap.
+                if (!job.target || !job.target.isConnected) inspect();
                 else schedule();
             });
             job.observer.observe(doc.body, { childList: true, subtree: true, attributes: true,

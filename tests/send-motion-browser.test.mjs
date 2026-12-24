@@ -366,6 +366,108 @@ test('移动与桌面 profile 互不干扰：移动端保持原有 mobile 配置
   await ghost.waitFor({ state: 'detached' })
 })
 
+test('移动端 Web 防重合、滚动跟随与 Optimistic 同步隐藏', async t => {
+  const page = await open(t, { desktop: false })
+  await page.evaluate(() => {
+    const card = document.querySelector('.card')
+    const draft = document.querySelector('.draft')
+    const ph = document.createElement('div')
+    ph.className = 'placeholder'
+    ph.dataset.composerPlaceholder = 'true'
+    ph.textContent = '下一步行动'
+    card.insertBefore(ph, draft.nextSibling)
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'mob-anti-overlap')
+  })
+  const state = await page.evaluate(() => ({
+    srcHidden: document.querySelector('.draft').hasAttribute('data-dsh-send-source-hidden'),
+    phHidden: document.querySelector('.draft').hasAttribute('data-dsh-send-placeholder-hidden'),
+    phOpacity: getComputedStyle(document.querySelector('[data-composer-placeholder]')).opacity
+  }))
+  assert.deepEqual(state, { srcHidden: true, phHidden: true, phOpacity: '0' })
+
+  const follow = await page.evaluate(async () => {
+    const b1 = mount('mob-anti-overlap')
+    await Promise.resolve()
+    b1.remove()
+    const b2 = mount('mob-anti-overlap')
+    b2.style.bottom = '110px'
+    await Promise.resolve()
+    const syncVis = getComputedStyle(b2).visibility
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const b2Rect = b2.getBoundingClientRect()
+    return {
+      syncVis,
+      layerTop: parseFloat(layer?.style?.top || '0'),
+      targetTop: b2Rect.top
+    }
+  })
+  assert.equal(follow.syncVis, 'hidden', '移动端 Optimistic 替换应在绘制前同步隐藏新气泡')
+  assert.ok(Math.abs(follow.layerTop - follow.targetTop) < 1, `移动端飞行层应实时跟随目标气泡：layerTop=${follow.layerTop}, targetTop=${follow.targetTop}`)
+
+  await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
+})
+
+test('移动端长多行重排文本启用双视图变形且保留 mobile 曲线，预起飞不穿出输入卡', async t => {
+  const page = await open(t, { desktop: false })
+  const info = await page.evaluate(async () => {
+    const draftText = '他起身绕过柜台，走到一旁的黄铜手冲壶前，壶嘴正冒着细白的蒸汽。\n窗外雨点敲打着铁皮雨棚，发出密集的沙沙声。他顺手拿起一只干净的陶杯，偏过头看向我。\n“要来杯热红茶吗？刚煮好的，算我请客。”'
+    const card = document.querySelector('.card')
+    const draft = document.querySelector('.draft')
+    const grow = document.createElement('div')
+    grow.style.cssText = 'flex:1;max-height:110px;overflow-y:auto'
+    card.style.cssText = 'position:fixed;left:10px;right:10px;bottom:14px;height:auto;display:flex;align-items:flex-end;padding:8px 10px'
+    card.insertBefore(grow, draft)
+    grow.appendChild(draft)
+    draft.style.cssText = 'width:100%;font-size:16px;line-height:24px;white-space:pre-wrap'
+    draft.innerHTML = '<p><span>他起身绕过柜台，走到一旁的黄铜手冲壶前，壶嘴正冒着细白的蒸汽。</span><br><span>窗外雨点敲打着铁皮雨棚，发出密集的沙沙声。他顺手拿起一只干净的陶杯，偏过头看向我。</span><br><span>“要来杯热红茶吗？刚煮好的，算我请客。”</span></p>'
+    const longInput = {
+      state: { getSnapshot: () => ({ draft: draftText, phase: 'plain', attachmentIds: [], occurrences: [] }) },
+      editor: { getRootElement: () => draft, isComposing: () => false },
+      draftEditor: { projection: { quotes: [] } }
+    }
+    const cardBottom = card.getBoundingClientRect().bottom
+    motion.arm('s', longInput, 'click')
+    motion.admit('s', draftText, 'mob-long')
+    const launchLayer = document.querySelector('.dsh-tavern-send-flight')
+    const launchBottom = launchLayer ? launchLayer.getBoundingClientRect().bottom : Infinity
+    const bubble = mount('mob-long', 's', draftText)
+    bubble.style.maxWidth = '82%'
+    bubble.style.fontSize = '16px'
+    bubble.style.lineHeight = '24px'
+    bubble.style.whiteSpace = 'pre-wrap'
+    await Promise.resolve()
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const srcView = layer?.children?.[0]
+    const timing = layer?.getAnimations?.()[0]?.effect?.getTiming?.() || {}
+    return {
+      profile: layer?.dataset?.dshSendProfile,
+      morph: layer?.dataset?.dshSendMorph,
+      childCount: layer?.children?.length ?? 0,
+      srcColor: srcView ? getComputedStyle(srcView).color : null,
+      easing: timing.easing,
+      cardBottom,
+      launchBottom
+    }
+  })
+  assert.equal(info.profile, 'mobile')
+  assert.equal(info.morph, 'true')
+  assert.equal(info.childCount, 2)
+  assert.notEqual(info.srcColor, 'rgba(0, 0, 0, 0)')
+  assert.equal(info.easing, 'cubic-bezier(0.2, 0.75, 0.23, 1)')
+  assert.ok(info.launchBottom <= info.cardBottom + 1, `移动端预起飞不应穿出输入卡底缘：launchBottom=${info.launchBottom}, cardBottom=${info.cardBottom}`)
+
+  await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-request="mob-long"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
+  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
+})
+
 test('长按未提交、拒绝/不同会话与减少动态效果均不制造动效', async t => {
   const page = await open(t)
   await page.evaluate(() => {
