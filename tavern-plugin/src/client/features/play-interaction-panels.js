@@ -31,7 +31,35 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         const directMode = candidatePickMode === "send" && typeof props.inputActions?.submit === "function";
         const [added, setAdded] = React.useState([]);
         const [activeTab, setActiveTab] = React.useState("featured");
+        const questionTabsRef = React.useRef(null);
+        const questionBodyRef = React.useRef(null);
+        const prevTabKeyRef = React.useRef(null);
         const expanded = Boolean(panel && panel.expanded);
+        const isPlayPanel = Boolean(isPlayMode(sessionMode) && panel && panel.phase !== "error");
+        const isScriptMode = sessionMode === "script";
+        const decodeChoice = typeof decodeUnicodeEscapes === "function" ? decodeUnicodeEscapes : String;
+        const normalizedItems = isPlayPanel ? (panel.choices || []).map(function (choice, index) {
+            return candidateTabs.normalizeCandidateChoice(choice, index, decodeChoice);
+        }) : [];
+        const computedTabs = isPlayPanel ? buildCandidateTabs(normalizedItems, isScriptMode) : { hasTabs: false, tabs: [], current: { key: "featured", kind: "featured", items: [] } };
+        const computedCurrentTab = computedTabs.hasTabs ? (computedTabs.tabs.find(function (tab) { return tab.key === activeTab; }) || computedTabs.tabs[0]) : computedTabs.current;
+        const questionTabsSliding = useSlidingIndicator(questionTabsRef, computedCurrentTab ? computedCurrentTab.key : "", {
+            enabled: Boolean(isPlayPanel && computedTabs.hasTabs && expanded),
+            variant: "pill",
+            selector: 'button[role="tab"][aria-selected="true"]',
+            deps: [computedTabs.tabs.length, expanded],
+        });
+        React.useEffect(function () {
+            if (!isPlayPanel || !computedTabs.hasTabs || !expanded) {
+                prevTabKeyRef.current = null;
+                return;
+            }
+            const nextKey = computedCurrentTab ? computedCurrentTab.key : "";
+            if (prevTabKeyRef.current !== null && prevTabKeyRef.current !== nextKey && questionBodyRef.current && typeof triggerTransientEnter === "function") {
+                triggerTransientEnter(questionBodyRef.current, "data-mode-fade");
+            }
+            prevTabKeyRef.current = nextKey;
+        }, [isPlayPanel, computedTabs.hasTabs, expanded, computedCurrentTab && computedCurrentTab.key]);
         function setExpanded(value) {
             if (panel) setCandidatePanel(Object.assign({}, panel, { expanded: value }));
         }
@@ -61,15 +89,11 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                     h("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", "aria-hidden": "true" },
                         h("path", { d: "M4 4l8 8M12 4l-8 8" }))));
         }
-        const isScript = sessionMode === "script";
+        const isScript = isScriptMode;
         const summary = panel.phase === "loading" ? (globalThis.__dshTavernT?.("common.9fea7c2d") ?? "正在生成候选项…") : (isScript ? (globalThis.__dshTavernT?.("playInteractionPanels.906790dc") ?? "跟随剧本") : "");
-        // decode double-escaped model output for choices stored before the host fix.
-        const decode = typeof decodeUnicodeEscapes === "function" ? decodeUnicodeEscapes : String;
-        const items = (panel.choices || []).map(function (choice, index) {
-            return candidateTabs.normalizeCandidateChoice(choice, index, decode);
-        });
-        const tabs = buildCandidateTabs(items, isScript);
-        const currentTab = tabs.hasTabs ? (tabs.tabs.find(function (tab) { return tab.key === activeTab; }) || tabs.tabs[0]) : tabs.current;
+        const items = normalizedItems;
+        const tabs = computedTabs;
+        const currentTab = computedCurrentTab;
         const visibleItems = currentTab.items;
         // 默认点击选项追加到输入框，再点一次移除；开启「直发」模式时直接入队发送。
         function pick(index, event) {
@@ -122,14 +146,14 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                         h("path", { d: "M4 10l4-4 4 4" })))),
             hasContent ? h("div", { className: "dsh-tavern-question-collapse", "aria-hidden": expanded ? undefined : "true" },
                 h("div", { className: "dsh-tavern-question-collapse-inner" },
-                    tabs.hasTabs ? h("div", { className: "dsh-tavern-question-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("playInteractionPanels.7c282dd9") ?? "行动视角切换"), onKeyDown: onTabKeyDown }, tabs.tabs.map(function (tab) {
+                    tabs.hasTabs ? h("div", { ref: questionTabsRef, className: "dsh-tavern-question-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("playInteractionPanels.7c282dd9") ?? "行动视角切换"), onKeyDown: onTabKeyDown }, questionTabsSliding.element, tabs.tabs.map(function (tab) {
                         const isSelectedTab = tab.key === currentTab.key;
                         const hasPicked = (tab.kind !== "featured" || tab.custom) && tab.items.some(function (item) { return added.includes(item.index); });
                         return h("button", { key: tab.key, type: "button", role: "tab", "data-tab": tab.key, "data-kind": tab.kind, className: "dsh-tavern-question-tab" + (isSelectedTab ? " active" : "") + (hasPicked ? " has-picked" : ""), "aria-selected": isSelectedTab ? "true" : "false", tabIndex: expanded && isSelectedTab ? 0 : -1, onClick: function () { setActiveTab(tab.key); } },
                             h("span", { className: "dsh-tavern-question-tab-label" }, tab.label),
                             hasPicked ? h("span", { className: "dsh-tavern-question-tab-picked" }, "✓") : null);
                     })) : null,
-                    h("div", { className: "dsh-tavern-question-body" }, visibleItems.map(function (item, visibleIndex) {
+                    h("div", { ref: questionBodyRef, className: "dsh-tavern-question-body" }, visibleItems.map(function (item, visibleIndex) {
                         const isAdded = added.includes(item.index);
                         const badges = candidateItemBadges(item, currentTab.kind);
                         const actorAttr = item.actor || (Array.isArray(item.actors) && item.actors.length > 0 ? item.actors.join(",") : undefined);

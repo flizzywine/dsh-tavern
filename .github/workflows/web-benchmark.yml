@@ -213,6 +213,11 @@ jobs:
             echo "Skipping history publication for superseded revision $GITHUB_SHA."
           fi
 
+      - name: Restore generated client before publishing history
+        if: steps.publish.outputs.current == 'true'
+        # The candidate build rewrites this tracked bundle, and the benchmark action switches branches.
+        run: git restore --source=HEAD --worktree -- tavern-plugin/lib/client.js
+
       - name: Store benchmark history
         if: steps.publish.outputs.current == 'true'
         uses: benchmark-action/github-action-benchmark@4322e5726e6334590d251fc4f92bec0efafc45dc

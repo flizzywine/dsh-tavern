@@ -1,8 +1,4 @@
 // The base remains immutable. The same compositor drives PIXI and the full GAL dialogue portrait.
-function layeredSpriteBundle(model, requested, view = 'stage', fallback = '') {
-    const pack = model && model.spritePack, state = layeredSpriteState(pack, requested, fallback);
-    return state ? { pack, state, view: state[view], key: model.id + ':' + state.id + ':' + view, revision: JSON.stringify([model.id, state.id, state[view], layeredSpriteAtlas(pack, state), state.mouthFrames, state.initialPhoneme]) } : null;
-}
 function layeredSpriteUrls(bundle) {
     return bundle ? [bundle.view.src, layeredSpriteAtlas(bundle.pack, bundle.state)?.src, bundle.view.mouthOcclusionMask, ...(bundle.view.blink?.blend === 'replace' ? [bundle.view.blink.closed, bundle.view.blink.half] : [])].filter(Boolean) : [];
 }

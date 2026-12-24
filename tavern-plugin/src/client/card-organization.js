@@ -382,10 +382,6 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       divider('tools'),
       toolRow('new', '＋', (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faac09ce", { p0: tagLabel }) : ('新建' + tagLabel)), () => { filterPop.close(false); void nameTag(); }, disabled),
       tags.length ? toolRow('manage', '', manageLabel, () => { filterPop.close(false); setManaging(true); }, false) : null];
-  }  function popupButton(popup, props, ...children) {
-    return h('button', Object.assign({ ref: popup.trigger, type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': popup.open,
-      onClick: () => popup.setOpen(!popup.open),
-      onKeyDown: event => { if (event.key === 'ArrowDown' && !popup.open) { event.preventDefault(); popup.setOpen(true); } } }, props), ...children);
   }
   // One toolbar row, grouped input → view density → data actions → page actions: the search, the columns stepper
   // (− n ＋), then filter · sort · multi-select, then the caller's tools (人物卡库's 导入); a quick-filter pill strip below

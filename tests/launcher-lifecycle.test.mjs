@@ -31,6 +31,7 @@ test('实际 CLI 创建、复用、重启和停止自己的子进程，不修改
   const childScript = path.join(bin, 'dsh')
   await writeFile(childScript, `#!/usr/bin/env node
 import { createServer } from 'node:http';
+if (process.argv.includes('--version')) { console.log('0.2.2-rc.5'); process.exit(0); }
 const port=Number(process.argv[process.argv.indexOf('--port')+1]);
 const base = 'http://127.0.0.1:' + port;
 let tokenRequests = 0;
@@ -89,6 +90,7 @@ process.on('SIGTERM',()=>server.close(()=>process.exit(0)));
   await writeFile(childScript, `#!/usr/bin/env node
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+if (process.argv.includes('--version')) { console.log('0.2.2-rc.5'); process.exit(0); }
 createServer((req, res) => res.writeHead(401).end()).listen(${port}, '127.0.0.1', () => {
   writeFileSync(${JSON.stringify(path.join(root, 'slow.pid'))}, String(process.pid));
 });

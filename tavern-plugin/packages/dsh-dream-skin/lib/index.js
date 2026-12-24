@@ -310,7 +310,7 @@ function connectionRejection(ctx, req, peer) {
 	const connection = ctx.get("connection");
 	if (peer !== void 0) {
 		if (peer?.signal?.aborted) return 401;
-		const auth = ctx.get?.("connection.authentication");
+		const auth = ctx.get?.("connection:authentication") ?? ctx.get?.("connection.authentication");
 		if (auth && typeof auth.authenticate === "function") {
 			if (typeof connection?.isTrustedRequest === "function" && !connection.isTrustedRequest(req)) return 403;
 			const admission = auth.authenticate(req);
@@ -320,7 +320,7 @@ function connectionRejection(ctx, req, peer) {
 	}
 	if (!connection) return 503;
 	if (typeof connection.requestRejection === "function") return connection.requestRejection(req);
-	const auth = ctx.get?.("connection.authentication");
+	const auth = ctx.get?.("connection:authentication") ?? ctx.get?.("connection.authentication");
 	if (auth && typeof auth.authenticate === "function") {
 		if (typeof connection.isTrustedRequest === "function" && !connection.isTrustedRequest(req)) return 403;
 		const admission = auth.authenticate(req);

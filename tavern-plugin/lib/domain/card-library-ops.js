@@ -222,7 +222,7 @@ export function createCardLibraryOps({
     return await getCardLeftovers().remove({ cardPath: normalized, cardId })
   }
 
-  async function cardViewOf(card, chat) {
+  async function cardViewOf(card, chat, as = 'view') {
     if (card === null || card === undefined) {
       const draft = chat.workspace && chat.workspace.draft ? chat.workspace.draft : {}
       return {
@@ -241,7 +241,7 @@ export function createCardLibraryOps({
         character_book: null,
       }
     }
-    const view = Object.assign(cardPreparation.present({ card, as: 'view' }), { path: str(card.path || chat.cardPath) })
+    const view = Object.assign(cardPreparation.present({ card, as }), { path: str(card.path || chat.cardPath) })
     if (view.path && view.extensions) {
       const projectImages = await castAssets.cardImageProjection(view.path)
       if (projectImages) return projectImages(view)

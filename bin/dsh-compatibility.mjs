@@ -14,6 +14,7 @@ if (classifyDshVersion(adaptedDshVersion, compatibility).status !== 'allowed') t
 // and prereleases their packages support.
 export function hostLinePackages(dshVersion) {
   const normalized = String(dshVersion || '')
+  if (classifyDshVersion(normalized, compatibility).status !== 'allowed') return {}
   const exactLine = normalized.match(/^\d+\.\d+\.\d+/)?.[0]
   const minorLine = normalized.match(/^\d+\.\d+/)?.[0]
   const table = compatibility.hostLinePackages || {}

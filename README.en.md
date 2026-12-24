@@ -4,7 +4,7 @@
 
 <p align="center">
 
-> **Desktop supports official DeepSeek Harness 0.2.x / 0.3.x and DSH NEXT.** See [Quick Start](#quick-start) for installation steps on each platform.
+> **Desktop supports official DeepSeek Harness 0.2.x / 0.3.x and DSH NEXT.** DSH `0.4.0-alpha.1` is available as a compatibility preview. See [Quick Start](#quick-start) for installation steps.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/flizzywine/dsh-tavern/main/docs/assets/brand/dsh-tavern-lockup-on-dark.svg">
     <img src="docs/assets/brand/dsh-tavern-lockup.svg" width="360" alt="DSH Tavern">
@@ -134,7 +134,11 @@ Card Workbench and Play Mode are one unified product, not two separate tools. Te
 
 ### Desktop (Windows / macOS)
 
-First install official [DeepSeek Harness](https://deepseek.com/harness/), open it, and finish initial setup. Recommended: DSH core **0.2.2-rc.5 or newer 0.2.x / 0.3.x**, with bundled Node.js **24.9 or newer**. Then choose **either** installation method below.
+First install official [DeepSeek Harness](https://deepseek.com/harness/), open it, and finish initial setup. Use DSH core **0.2.2-rc.5 or a newer 0.2.x or 0.3.x release**, with bundled Node.js **24.9 or newer** (`^24.22.3 || >=26.13.1` for 0.2.3+, 0.3.x, and 0.4.0-alpha.1). Then choose either installation method below.
+
+> **Trying DSH `0.4.0-alpha.1`.** This host uses v3 workspace and schedule storage. Tavern checks storage compatibility in its CLI and desktop installers and during Profile switches it manages. The official desktop app manages its own launches and updates. NEXT manages its native Profile switcher. Keep the original environment and use `.dshtransfer` to move playthroughs into a separate environment. Android launchers with protected runtime switching verify the backup before switching. An explicit downgrade restores the snapshot associated with that upgrade and retains a v3 archive.
+>
+> Uninstalling Tavern preserves both sets of Profile data. If the current host cannot read the original storage, NEXT can remove Tavern and stay closed. If the official desktop still uses Tavern through its desktop link, use a host that can read the original data before removing Tavern.
 
 #### Option 1: Manual Install (via DSH UI)
 
@@ -183,7 +187,7 @@ Once the command finishes, reopen DeepSeek Harness and switch to Tavern from **S
 
 ### DSH NEXT (Windows / macOS)
 
-Open DSH NEXT first and complete initial setup. Recommended: DSH core **0.2.2-rc.5 or newer 0.2.x / 0.3.x** with bundled Node.js **24.9 or newer**. Tavern installs into its own `tavern` Profile and uses NEXT's native Profile switcher.
+Open DSH NEXT first and complete initial setup. Use DSH core **0.2.2-rc.5 or a newer 0.2.x or 0.3.x release**, with bundled Node.js **24.9 or newer** (`^24.22.3 || >=26.13.1` for 0.2.3+ and 0.3.x). Tavern installs into its own `tavern` Profile and uses NEXT's native Profile switcher.
 
 If NEXT shares the same `DSH_HOME` as official Desktop and official Desktop is currently in Tavern, first switch official Desktop back to standard DSH under **Settings → Tavern Launcher**, then quit official Desktop. This restores the real `profiles/desktop` directory so NEXT can switch back to the standard Profile cleanly.
 
@@ -220,13 +224,14 @@ Once complete, open DSH NEXT and switch to Tavern from **Settings → Tavern Lau
 
 #### Native APK (Beta, Recommended)
 
-Install and play directly: [Download APK (v3.7-rc11)](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc11.apk) (or visit the [Latest Release](https://github.com/flizzywine/dsh-tavern/releases/latest)).
+Install and play directly: [Download APK (v3.7-rc12)](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc12.apk) (or visit the [Latest Release](https://github.com/flizzywine/dsh-tavern/releases/latest)).
 
 Rebuilt from the ground up — **completely leaving behind Ubuntu + proot containers and Termux CLI**, running Tavern directly on native Android Node.js for dramatically better smoothness:
 
 - **Silky smooth & ultra-responsive**: Eliminates `proot` syscall interception I/O overhead and stutter — file reads/writes, module loading, card opening, and MVU background settlement are all much faster with lower heat and battery drain. First launch takes ~**20 seconds**; daily cold starts take only **5–6 seconds**.
 - **Native session drawer**: Enabled by default under Advanced on the launcher page. In portrait, open it from the top-left button or swipe to pick character cards, switch models, search, favorite, or rename sessions, and long-press a session to pin, rename, rescue, or delete it. Management, card selection, and settings open directly; the drawer follows Tavern's mobile layout, theme, and session grouping. Switching sessions keeps the list visible until the target can be drawn, then transitions straight into the story without a separate loading screen; cancelling mid-switch restores the previous session. Upgrades keep a manual opt-out.
-- **Live Updates & polish**: Android Live Updates summarize concurrent sessions and prioritize pending confirmations while tracking reasoning, writing progress, tools, retries, context compaction, and session images. The WebView now handles keyboard resizing with a single bottom navigation inset; the chat bar stays in place with a single-line draft preview while a separate floating input window takes over draft editing, so the chat page no longer scales with the keyboard. The floating window adds a quick-symbol bar, character/inspiration/phrases panels, undo (long-press to redo), and expand editing, and renders list, bold, and italic Markdown live; long-pressing Send on mobile outlines the input card with regeneration progress. The native drawer stays in sync with the original story entrance. In-app install state is restored if the process is recreated, and a failed install keeps the APK for retry; the candidate action bar keeps React hooks in order when switching session modes.
+- **Live Updates & polish**: Android Live Updates summarize concurrent sessions and prioritize pending confirmations while tracking reasoning, writing progress, tools, retries, context compaction, and session images. The WebView now handles keyboard resizing with a single bottom navigation inset; the chat bar stays in place with a single-line draft preview while a separate floating input window takes over draft editing, so the chat page no longer scales with the keyboard. The floating window adds a quick-symbol bar, character/inspiration/phrases panels, undo (long-press to redo), and expand editing, and renders list, bold, and italic Markdown live; long-pressing Send on mobile outlines the input card with regeneration progress, and sent drafts hand off to real chat bubbles; overlay exits, the lightbox, and list motion are smoother. The native drawer stays in sync with the original story entrance. In-app install state is restored if the process is recreated, and a failed install keeps the APK for retry; the candidate action bar keeps React hooks in order when switching session modes.
+- **Workbench & story director**: The workbench links story and play-chat context with a shared guide queue; the new play-story editor reads numbered turns and supports paragraph/anchor edits with whitespace tolerance, sharing text patches across story, worldbook, and card editing. The latest regenerated body version is archived, and the director now reads and edits worldbooks directly, showing context usage and supporting context compaction.
 - **Built-in dsh-agy-link**: Bundles dsh-agy-link and the Antigravity CLI, opt-in from Advanced. This build is arm64-only.
 - **Lighter footprint**: Drops the entire Ubuntu image; the current arm64 build with dsh-agy-link is ~**540 MB** (legacy container APK: ~686 MB).
 - **Truly offline out of the box**: Runtime dependencies, pnpm, metadata cache, and 20 common SillyTavern-compatible card stylesheets are all bundled — no internet needed for first launch or opening cards.

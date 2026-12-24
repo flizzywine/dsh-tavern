@@ -306,11 +306,6 @@ export function normalizeMvuClassification(input) {
   return validateMvuClassification(input).normalized
 }
 
-export function hasMvuClassification(classification) {
-  const rules = normalizeMvuClassification(classification)
-  return Boolean(rules && Object.keys(rules).length > 0)
-}
-
 function initialValuesFromCard(data) {
   if (!isPlainObject(data)) return null
   const block = /<initvar>([\s\S]*?)<\/initvar>/i.exec(str(data.first_mes))
@@ -527,8 +522,6 @@ export function isProtectedMixedContainer(classification, pathOrSegments) {
   const compiled = compileRules(rules)
   return compiled.entries.some(entry => entry.rule.llm === false && entry.rule.code === true && prefixCouldMatchPattern(segments, entry.pSegs))
 }
-
-export const isHybridSplitContainer = isProtectedMixedContainer
 
 /**
  * Deterministic PRNG seeded by `seedParts` (string or array of strings/numbers).

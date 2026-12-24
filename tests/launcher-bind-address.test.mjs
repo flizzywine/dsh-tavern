@@ -107,6 +107,7 @@ for (const bindHost of ['127.0.0.2', '::1']) {
     const fixture = path.join(bin, 'dsh')
     await writeFile(fixture, `#!/usr/bin/env node
 import { createServer } from 'node:http';
+if (process.argv.includes('--version')) { console.log('0.2.2-rc.5'); process.exit(0); }
 const option = name => process.argv[process.argv.indexOf(name) + 1];
 const host = option('--host'), port = Number(option('--port'));
 const origin = 'http://' + (host.includes(':') ? '[' + host + ']' : host) + ':' + port;

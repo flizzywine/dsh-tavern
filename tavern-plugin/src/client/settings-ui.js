@@ -72,25 +72,6 @@ function Icon(props) {
         h("path", { d: ICON_PATHS[props.name] || "" }));
 }
 
-// Foldable settings sections: the whole header toggles (except its buttons / switches / inputs);
-// the choice is remembered per section. Folded sections keep only their header (CSS).
-const FOLD_PREF = "fork-settings-fold";
-function useFold(key, initialOpen) {
-    const [open, setOpen] = React.useState(function () {
-        try { const saved = JSON.parse(localStorage.getItem(FOLD_PREF) || "{}")[key]; return typeof saved === "boolean" ? saved : initialOpen !== false; } catch (_) { return initialOpen !== false; }
-    });
-    function set(next) {
-        setOpen(next);
-        try { const all = JSON.parse(localStorage.getItem(FOLD_PREF) || "{}"); all[key] = next; localStorage.setItem(FOLD_PREF, JSON.stringify(all)); } catch (_) {}
-    }
-    const head = {
-        className: "fork-bubble-section-head is-foldable", tabIndex: 0, "aria-expanded": open, title: open ? (globalThis.__dshTavernT?.("settingsUi.a5ce8379") ?? "点击收起") : (globalThis.__dshTavernT?.("settingsUi.b98e8359") ?? "点击展开"),
-        onClick: event => { if (event.target.closest("button, input, select, textarea, label, a, [role='tooltip'], .fork-help-tip")) return; set(!open); },
-        onKeyDown: event => { if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) { event.preventDefault(); set(!open); } }
-    };
-    return [open, head, React.createElement("span", { className: "fork-fold-chevron", "aria-hidden": true }, React.createElement(Icon, { name: "chevron", size: 14 }))];
-}
-
 // Floating panels (menus, tooltips) are placed in viewport coordinates from the trigger's rect: below it
 // (above when there is more room there), starting at its left edge (or its right edge with align "end"),
 // flipped and then clamped so they never leave the viewport or, inside a modal, its content area (the

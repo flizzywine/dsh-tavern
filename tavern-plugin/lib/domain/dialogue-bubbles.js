@@ -3,8 +3,9 @@ import { prompt } from '../prompt-catalog.js'
 import figureResolution from '../../packages/dsh-presentation-protocol/src/figure-resolution.cjs'
 const { createSpeakerHandleResolver } = figureResolution
 // optional height fields never infer a height for legacy characters.
-import { figureCharacter } from './figure-scale.js'
-import { matchBubbleMood, figureBubbleMoods, bubbleCharacter, effectiveVoiceLanguage, voiceTranslates } from '../../src/client/bubble-line.cjs'
+import figureScale from '../../packages/dsh-presentation-protocol/src/figure-scale.cjs'
+const { figureCharacter } = figureScale
+import { figureBubbleMoods, bubbleCharacter, effectiveVoiceLanguage, voiceTranslates } from '../../src/client/bubble-line.cjs'
 import { validateFigureEmotions, emotionPromptOptions } from '../../packages/dsh-asset-library/lib/asset-packs/figure-emotions.js'
 import { normalizeStageWidgetTuning } from '../../src/client/widget-contracts.cjs'
 import { updateWorldBookDocument } from './worldbook-resource.js'
@@ -104,10 +105,6 @@ export function effectiveBubbleMoods(config, alias) {
   return figureBubbleMoods(base, bubbleCharacter(config, alias)?.emotions)
 }
 
-// Historical detailed words remain aliases, even though new instructions use only labels.
-export function resolveBubbleMood(value, config, alias) {
-  return matchBubbleMood(value, effectiveBubbleMoods(config, alias))
-}
 const ALIAS = /^[a-z0-9_]{1,32}$/
 const VOICE_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/
 const BACKEND_VOICE_ID = /^[a-z0-9][a-z0-9_-]{0,39}(?:\/[a-z0-9][a-z0-9_-]{0,39})?$/
@@ -245,10 +242,6 @@ export function resolveBubbleVoiceConfig(config, voices = []) {
 export const BUBBLE_WORLDBOOK_COMMENT = BUBBLE_FORMAT_TITLE
 // Earlier entry names; an unmarked entry with one of them is still ours, and sync renames it.
 export const LEGACY_BUBBLE_WORLDBOOK_COMMENTS = Object.freeze([...LEGACY_BUBBLE_FORMAT_TITLES, '对白格式（由「对话气泡」设置维护）', '对话气泡格式（由「对话气泡」设置维护）', '说话人名单'])
-
-export function bubbleInstruction(config, options = {}) {
-  return bubbleInstructionPreview(config, options).instruction
-}
 
 // one constant roster groups identical variant sets; only prompt identities use short handles.
 // The worldbook sync and prompt view consume the same rendering.
@@ -395,10 +388,6 @@ export function bubbleInstructionPreview(config, options = {}) {
   ].filter(section => section.text) : sections.filter(section => section.text)
   return { instruction: current.enabled ? promptSection('dialogue_format', segments.map(section => section.text).join('\n')) : '', sections, defaultFormat, segments: current.enabled ? segments : [] }
 
-}
-
-export function normalizeVoicePrefs(input) {
-  return { version: 1, enabled: input && typeof input.enabled === 'boolean' ? input.enabled : null }
 }
 
 function bubbleBookKey(source, cardPath) {

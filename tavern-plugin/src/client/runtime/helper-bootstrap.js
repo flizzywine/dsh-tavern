@@ -892,6 +892,7 @@
 			window.submitTavernInput = function (text) { return call("submitTavernHelperInput", { text: String(text || "") }); };
             const backgroundModel = modules.installBackgroundModel({ window: window, request: call, context: function () { return state; } });
 			facade = modules.installFacade({ projectMvuSettings: backgroundModel.projectMvuSettings, normalizeMvuSettings: backgroundModel.normalizeMvuSettings, readGlobalRegexes: function () { return regexGroups().global.map(rawRegex); }, installCompatibility: modules.installCompatibility, installContext: modules.installContext, currentScript: currentScript, post: transport.post, createChatData: modules.createChatData, readMessage:readMessage, decorateMessage:decorateHistoryRow,
+                characterScriptsEnabled: metadata.scripts.some(script => script.id && !script.system),
                 messageEntries: messages => {
                     const api = modules.applyVariableReceipt.indexApi;
                     return api.info(messages) ? api.entries(messages) : Object.entries(messages);

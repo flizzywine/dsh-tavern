@@ -560,6 +560,12 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 .dsh-tavern-candidate-question > .dsh-tavern-question-body,
 .dsh-tavern-candidate-question > .dsh-tavern-question-sub { flex: 1 0 100%; }
 .dsh-tavern-candidate-question .dsh-tavern-question-tabs { gap: 4px; margin: 2px 0 6px; padding: 0; }
+.dsh-tavern-candidate-question .dsh-tavern-question-tabs > .dsh-sliding-indicator.is-pill {
+  border: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline));
+  border-radius: 999px;
+  background: var(--fork-surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .04);
+}
 .dsh-tavern-candidate-question .dsh-tavern-question-tab {
   height: 26px;
   padding: 0 10px;
@@ -576,6 +582,11 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   background: var(--fork-surface);
   color: var(--fork-ink);
   box-shadow: 0 1px 2px rgb(0 0 0 / .04);
+}
+.dsh-tavern-candidate-question .dsh-tavern-question-tabs[data-sliding="ready"] .dsh-tavern-question-tab.active {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 .dsh-tavern-question-free {
   width: auto;

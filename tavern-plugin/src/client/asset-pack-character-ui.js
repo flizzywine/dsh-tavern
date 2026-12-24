@@ -114,11 +114,6 @@ function emotionSlot(figure,sprites,id,outfit=figure?.outfits?.find(o=>o.enabled
 }
 
 // ---------- Live2D (panel-ui-design.md §六之三) ----------
-// library preview prefers Live2D; cast appearance never mutates the figure.
-function figureForm(info) {
-  const o=info.outfit;if(!o)return null;
-  return o.live2d?'live2d':o.sprite?'sprite':null;
-}
 // A pack Live2D emotionMap entry is an expression name or {expression?, motion?} (asset-packs.md).
 const live2dExpression=entry=>typeof entry==='string'?entry:entry&&typeof entry.expression==='string'?entry.expression:'';
 const live2dMotion=entry=>entry&&typeof entry==='object'&&typeof entry.motion==='string'?entry.motion:'';
@@ -249,15 +244,3 @@ function useUpload() {
 // while no avatar file existed) is gone; 「从立绘裁切…」 frames the 立绘 into an avatar file (figure editor, ImageFramer).
 // Where a stored crop came from (the figure editor's head box trusts an author's crop over estimated anatomy).
 function cropSource(outfit,stateId){const s=outfit?.sprite;if(s?.avatarCrop?.[stateId])return 'state';if(outfit?.avatarCrop)return 'outfit';if(s?.avatarCropAuto?.[stateId])return 'auto';return 'default';}
-// A thumbnail with small round icon buttons pinned to its corners (`pos`: br / bl / tr). An action with `onFile` is an
-// image upload (a label around a hidden file input, so it stays keyboard-reachable); the rest are icon buttons.
-function MediaTile({className,actions=[],children}) {
-  return h('span',{className:'ap-media'+(className?' '+className:'')},children,
-    actions.filter(Boolean).map(a=>a.onFile?h(IconUpload,{key:a.label,...a}):
-      h(Button,{key:a.label,className:'ap-overlay','data-pos':a.pos,'aria-label':a.label,title:a.label,disabled:a.disabled,onClick:a.onClick},h(Glyph,{name:a.icon}))));
-}
-// Image upload as an icon: pinned to a thumbnail corner (`pos`) or a plain icon button in a tool group.
-function IconUpload({label,onFile,disabled,pos,icon='upload'}) {
-  return h('label',{className:(pos?'ap-overlay':'ap-icon-button')+' ap-file-button','data-pos':pos,'data-disabled':disabled||undefined,title:label},h(Glyph,{name:icon}),
-    h('input',{type:'file',accept:IMAGE_ACCEPT,'aria-label':label,disabled,onChange:e=>{const file=e.target.files?.[0];e.target.value='';if(file)onFile(file);}}));
-}

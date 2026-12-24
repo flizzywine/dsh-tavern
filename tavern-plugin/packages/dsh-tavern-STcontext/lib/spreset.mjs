@@ -1,4 +1,4 @@
-import { renderMacros, createMacroEnvironment } from './macros.mjs';
+import { renderMacros } from './macros.mjs';
 import { parseRegex } from './regex.mjs';
 import { inspectScript } from './script-syntax.mjs';
 import { transformHelperRequest } from './helper.mjs';

@@ -301,12 +301,6 @@ export function normalizeDefaultPromptTemplate(value) {
   return { ...preset, structure: { ...preset.structure } }
 }
 
-/** Read the custom template for a channel or workflow without starting a generation. */
-export function resolvePromptTemplate(config, { workflow, channel } = {}) {
-  const preset = effectivePromptPreset(promptConfigForTarget(config, workflow, channel))
-  return preset?.structure ? { id: preset.id, name: preset.name, ...preset.structure } : null
-}
-
 export function effectivePromptPreset(config = {}) {
   const selected = String(config.activePromptPreset ?? '')
   const resolved = config.resolvedPromptTemplate

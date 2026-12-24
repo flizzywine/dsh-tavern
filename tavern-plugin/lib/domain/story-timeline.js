@@ -373,13 +373,6 @@ export function createStoryTimeline(options = {}) {
     }
   }
 
-  function updateBackground(chat, phase, role) {
-    const operation = backgroundBody(chat)
-    if (operation === undefined) return null
-    operation.background = { phase, role, updatedAt: now() }
-    return operation
-  }
-
   function updateSettlementBackground(chat, operation, phase) {
     const linked = chat.timeline.operations[str(operation && operation.roundOperationId)]
     const round = linked && linked.kind === 'body' && linked.status === 'completed'

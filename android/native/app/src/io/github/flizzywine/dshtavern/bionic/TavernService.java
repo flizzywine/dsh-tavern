@@ -82,7 +82,8 @@ public final class TavernService extends Service {
             EXTRA_RESCUE_INCLUDE_IMAGES = "rescueIncludeImages",
             EXTRA_RESCUE_RAW_ONLY = "rescueRawOnly",
             EXTRA_RUNTIME_ID = "runtimeId",
-            EXTRA_RUNTIME_JSON = "runtimeJson";
+            EXTRA_RUNTIME_JSON = "runtimeJson",
+            EXTRA_RESTORE_PRE_04_STORAGE = "restorePre04Storage";
     static final String PREFS = "launcher";
     // 新版安装包的发布信息：先读 GitHub raw（不滞后），失败再读 jsDelivr。与酒馆 Release 解耦，发新酒馆版本不影响它。
     static final String[] APK_FEEDS = {
@@ -305,13 +306,14 @@ public final class TavernService extends Service {
         final boolean rescueRawOnly = intent != null && intent.getBooleanExtra(EXTRA_RESCUE_RAW_ONLY, false);
         final String runtimeId = intent != null ? intent.getStringExtra(EXTRA_RUNTIME_ID) : null;
         final String runtimeJson = intent != null ? intent.getStringExtra(EXTRA_RUNTIME_JSON) : null;
+        final boolean restorePre04Storage = intent != null && intent.getBooleanExtra(EXTRA_RESTORE_PRE_04_STORAGE, false);
         // 被系统杀掉后重建（START_STICKY 送来 null intent）：用户之前想让它运行，就接着运行。
-        ops.execute(() -> handle(action, rescueSelection, rescueIncludeImages, rescueRawOnly, runtimeId, runtimeJson));
+        ops.execute(() -> handle(action, rescueSelection, rescueIncludeImages, rescueRawOnly, runtimeId, runtimeJson, restorePre04Storage));
         return START_STICKY;
     }
 
     private void handle(String action, String rescueSelection, boolean rescueIncludeImages, boolean rescueRawOnly,
-                        String runtimeId, String runtimeJson) {
+                        String runtimeId, String runtimeJson, boolean restorePre04Storage) {
         try {
             switch (action) {
                 case ACTION_START:
@@ -423,7 +425,7 @@ public final class TavernService extends Service {
                     maintenanceBusy = true;
                     applyWakeLock();
                     try {
-                        switchRuntime(runtimeId, runtimeJson);
+                        switchRuntime(runtimeId, runtimeJson, restorePre04Storage);
                     } finally {
                         maintenanceBusy = false;
                         applyWakeLock();
@@ -643,6 +645,7 @@ public final class TavernService extends Service {
     }
 
     private void ensurePayload(boolean force) throws Exception {
+        recoverInterruptedRuntimeSwitch();
         File marker = new File(getFilesDir(), "payload-" + installStamp() + ".done");
         if (marker.exists() && !force) return;
         setPhase("preparing", "正在准备程序文件");
@@ -653,6 +656,18 @@ public final class TavernService extends Service {
         String newBundledRuntime = bundledRtMeta != null ? bundledRtMeta.optString("id", "").trim() : "";
         JSONObject prevActiveObj = upgrade ? readJson(new File(root, "active-runtime.json")) : null;
         String prevActiveRuntime = prevActiveObj != null ? prevActiveObj.optString("active", "").trim() : "";
+        if (upgrade) {
+            try {
+                checkUnmanagedRuntimeStorage(bundledRtMeta == null ? "" : bundledRtMeta.optString("version", newBundledRuntime));
+            } catch (IOException blocked) {
+                // Keep the previous extracted payload runnable when an APK brings an
+                // incompatible default. Do not delete its runtime, profile or marker.
+                if (force) throw blocked;
+                checkActiveRuntimeStorage();
+                log("暂缓应用 APK 内置运行时：" + blocked.getMessage());
+                return;
+            }
+        }
         long started = System.currentTimeMillis();
         root.mkdirs();
         if (upgrade) {
@@ -668,7 +683,6 @@ public final class TavernService extends Service {
                 deleteTree(new File(root, "runtimes/" + newBundledRuntime));
             }
             cleanupRuntimeTempFiles();
-            deleteTree(new File(root, "runtime-switch-backup"));
             deleteTree(new File(root, "src.next"));
             deleteTree(new File(root, "agy-link.next"));
             deleteTree(new File(root, "pnpm-store"));
@@ -727,6 +741,11 @@ public final class TavernService extends Service {
      * 结果写进 repairReport 给界面弹窗，完整报告在 files/logs/repair.log。
      */
     private void repair() throws Exception {
+        recoverInterruptedRuntimeSwitch();
+        if (new File(root, "home").isDirectory()) {
+            JSONObject bundled = payloadRuntime();
+            checkUnmanagedRuntimeStorage(bundled == null ? "" : bundled.optString("version", bundled.optString("id")));
+        }
         long started = System.currentTimeMillis();
         List<String> report = new ArrayList<>();
         setPhase("preparing", "正在修复：清理更新留下的中间产物");
@@ -1463,8 +1482,80 @@ public final class TavernService extends Service {
         if (killed > 0) log("已清理 " + killed + " 个残留的酒馆服务端进程");
     }
 
+    private String activeRuntimePackageVersion() {
+        JSONObject pkg = readJson(new File(root, "home/.dsh-tavern/runtime/lib/node_modules/@deepseek-ai/dsh/package.json"));
+        return pkg == null ? "" : pkg.optString("version", "");
+    }
+
+    private void checkActiveRuntimeStorage() throws Exception {
+        if (new File(root, "usr/lib/dsh-android/storage-compatibility.mjs").isFile()) tool("runtime-guard");
+        else checkUnmanagedRuntimeStorage(activeRuntimePackageVersion());
+    }
+
+    private void checkUnmanagedRuntimeStorage(String version) throws IOException {
+        File storage = new File(root, "home/.dsh-tavern/profile-data/tavern/storages");
+        if (Files.isSymbolicLink(storage.toPath())) throw new IOException("存储目录是链接，已阻止切换。");
+        if (!storage.exists()) return;
+        String[] entries = storage.list();
+        if (entries == null) throw new IOException("无法读取存储目录，已阻止切换。");
+        if (entries.length == 0) return;
+        if (!version.matches("\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?")) throw new IOException("无法识别目标 DSH 版本，已阻止切换。");
+        boolean modern = MainActivity.compareSemverSimple(version, "0.4.0-0") >= 0;
+        boolean hasModernStorage = false;
+        for (String name : new String[]{"workspace.json", "schedule.json"}) {
+            File file = new File(storage, name);
+            if (Files.isSymbolicLink(file.toPath())) throw new IOException("存储文件是链接：" + name);
+            if (!file.exists()) continue;
+            JSONObject doc = readJson(file);
+            JSONObject unit = doc == null ? null : doc.optJSONObject("unit");
+            Object value = unit == null ? (doc == null ? null : doc.opt("version")) : unit.opt("version");
+            if (!(value instanceof Integer) && !(value instanceof Long)) throw new IOException("无法识别存储版本：" + name);
+            boolean modernDomain = ((Number) value).longValue() >= 3;
+            if (modern != modernDomain) throw new IOException("DSH " + version + " 与 " + name + " 的存储版本不一致，请使用运行环境切换。");
+            hasModernStorage |= modernDomain;
+        }
+        if (modern && !hasModernStorage) throw new IOException("已有存储缺少可验证的 v3 格式，请使用运行环境切换。");
+    }
+
+    private void requireRuntimeWritersStopped() throws IOException, InterruptedException {
+        killLingeringServerNodes();
+        for (int attempt = 0; attempt < 30; attempt++) {
+            File[] processes = new File("/proc").listFiles();
+            if (processes == null) break;
+            boolean writing = false;
+            for (File entry : processes) {
+                if (!entry.getName().matches("\\d+")) continue;
+                try {
+                    String cmd = new String(Files.readAllBytes(new File(entry, "cmdline").toPath()), StandardCharsets.UTF_8);
+                    if (cmd.contains(root.getPath() + "/") && (isLingeringServerCommand(cmd) || cmd.contains("/source-update.mjs"))) {
+                        writing = true;
+                        break;
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+            if (!writing) return;
+            Thread.sleep(100);
+        }
+        throw new IOException("无法确认原运行时和切换工具均已停止，已保留存储与恢复记录。");
+    }
+
+    private void recoverInterruptedRuntimeSwitch() throws Exception {
+        if (!new File(root, "runtime-switch-backup").exists()) return;
+        requireRuntimeWritersStopped();
+        tool("runtime-recover");
+    }
+
     private void startServer() throws Exception {
-        ensurePayload(false);
+        startServer(false);
+    }
+
+    private void startServer(boolean preparedSwitch) throws Exception {
+        if (preparedSwitch) tool("runtime-guard", "--prepared");
+        else {
+            ensurePayload(false);
+            checkActiveRuntimeStorage();
+        }
         PerfBenchmark.prepareProfile(this, root);
         syncAgyProfileBundle();
         File dsh = new File(root, "home/.dsh-tavern");
@@ -1681,7 +1772,9 @@ public final class TavernService extends Service {
         stopping = true;
         setPhase("stopping", "正在停止");
         p.destroy();
-        if (!p.waitFor(8, TimeUnit.SECONDS)) p.destroyForcibly().waitFor(3, TimeUnit.SECONDS);
+        if (!p.waitFor(8, TimeUnit.SECONDS) && !p.destroyForcibly().waitFor(3, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("酒馆进程尚未退出，已停止切换。");
+        }
         process = null;
         url = null;
         activeTurnsCount = 0;
@@ -2162,7 +2255,7 @@ public final class TavernService extends Service {
         }
     }
 
-    private void reconcileRuntimeAfterUpgrade(String bundledId, String prevActive) {
+    private void reconcileRuntimeAfterUpgrade(String bundledId, String prevActive) throws Exception {
         try {
             status = "正在核对已选择的 DSH 运行环境（" + prevActive + "）";
             JSONObject rec = tool("runtime-reconcile", "--bundled", bundledId, "--preferred", prevActive);
@@ -2172,20 +2265,27 @@ public final class TavernService extends Service {
                 if (needsAlign) {
                     try {
                         status = "正在为 DSH " + prevActive + " 对齐新版配置";
-                        tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", prevActive);
+                        tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", prevActive, "--runtime-switch");
+                        tool("runtime-commit");
                         log("覆盖安装后已保留用户选择的 DSH 运行时：" + prevActive);
                     } catch (Throwable alignErr) {
                         log("覆盖安装后对齐 DSH " + prevActive + " 失败，自动切回内置版本 " + bundledId + "：" + alignErr.getMessage());
-                        tool("runtime-reconcile", "--bundled", bundledId, "--preferred", bundledId);
+                        requireRuntimeWritersStopped();
+                        JSONObject fallback = tool("runtime-rollback");
+                        if (!bundledId.equals(fallback.optString("active"))) {
+                            throw new IOException("未能确认内置运行时与 Profile 已恢复。", alignErr);
+                        }
                     }
                 } else {
                     log("覆盖安装后已保留用户选择的 DSH 运行时：" + prevActive);
                 }
             } else if ("fallback".equals(action)) {
                 log("覆盖安装后运行环境回退：" + rec.optString("reason", "已切回内置版本 " + bundledId));
+            } else if ("blocked".equals(action)) {
+                throw new IOException(rec.optString("reason"));
             }
         } catch (Throwable t) {
-            log("覆盖安装后核对 DSH 运行环境失败（继续使用内置版本 " + bundledId + "）：" + t.getMessage());
+            throw new IOException("覆盖安装后核对 DSH 运行环境失败：" + t.getMessage(), t);
         }
     }
 
@@ -2474,7 +2574,7 @@ public final class TavernService extends Service {
         }
     }
 
-    private void switchRuntime(String targetId, String remoteJson) {
+    private void switchRuntime(String targetId, String remoteJson, boolean restorePre04Storage) {
         long started = System.currentTimeMillis();
         List<String> notes = new ArrayList<>();
         if (targetId == null || targetId.trim().isEmpty()) {
@@ -2502,13 +2602,17 @@ public final class TavernService extends Service {
             // 校验通过后再停服执行原子切换
             wantRunning = true;
             stopServer();
+            requireRuntimeWritersStopped();
+            recoverInterruptedRuntimeSwitch();
             setPhase("updating", "正在切换 DSH 运行环境至 " + id);
             progress = -1;
 
-            JSONObject prep = tool("runtime-switch-prepare", "--id", id);
+            JSONObject prep = restorePre04Storage
+                    ? tool("runtime-switch-prepare", "--id", id, "--restore-pre-04-storage")
+                    : tool("runtime-switch-prepare", "--id", id);
             if (prep.optBoolean("noop", false)) {
                 startServer();
-                waitRunning(180_000);
+                if (!waitRunning(180_000)) throw new IOException("原运行环境未能启动。");
                 sourceInfo = describeSource();
                 finishRuntimeReport(true, "当前已在运行 DSH " + id + "。", notes, started);
                 return;
@@ -2519,11 +2623,11 @@ public final class TavernService extends Service {
             notes.add("已从 " + prevId + " 切换软链接至 " + id + (reusedSlot ? "（复用离线依赖快照）" : "（首次初始化槽位依赖）"));
 
             setPhase("updating", reusedSlot ? "正在离线校验并对齐 DSH " + id + " 配置" : "正在为 DSH " + id + " 对齐依赖与配置");
-            tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", id);
+            tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", id, "--runtime-switch");
             notes.add("安装器对齐配置与补丁完成");
 
             setPhase("updating", "正在使用 DSH " + id + " 启动酒馆");
-            startServer();
+            startServer(true);
             boolean ok = waitRunning(180_000);
             if (!ok) {
                 throw new IOException("DSH " + id + " 启动失败（" + (lastExit != null ? lastExit : "启动超时") + "）");
@@ -2543,6 +2647,7 @@ public final class TavernService extends Service {
             if (prepared) {
                 try {
                     stopServer();
+                    requireRuntimeWritersStopped();
                     setPhase("updating", "切换失败，正在回退到原运行环境");
                     JSONObject back = tool("runtime-rollback");
                     String backId = back.optString("active", "");
