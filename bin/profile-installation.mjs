@@ -16,7 +16,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { stopService } from './service-lifecycle.mjs'
 import { installCliRuntime, migrateCliHome } from './cli-runtime.mjs'
 import { adaptedDshVersion, minNodeVersion, extractDshVersion, assertCompatibleDshVersion, dshCompatibilityNotice, isKeepCliRuntime } from './dsh-compatibility.mjs'
-import { assertStorageCompatibleWithRuntime, backupPre04Storages, defaultStoragePaths, isDsh04OrLater, isDshBelow04, isRestorePre04StorageEnabled } from './storage-compatibility.mjs'
+import { defaultStoragePaths, guardStorageActivation } from './storage-compatibility.mjs'
 import { patchThemeFontLimit } from './theme-font-limit.mjs'
 import { patchChatAnswerStep } from './chat-answer-step-patch.mjs'
 import { patchChatReasoningFold } from './chat-reasoning-fold-patch.mjs'
@@ -277,40 +277,24 @@ export function guardProfileStorageForDshVersion({
   dshHome = DSH_ROOT,
   profile = PROFILE,
   dshVersion,
-  fromVersion = '',
-  restorePre04Backup = isRestorePre04StorageEnabled(),
-  logger = console,
+  preparedUpgrade = false,
 } = {}) {
-  const { storagesRoot, backupRoot } = defaultStoragePaths(dshHome, profile)
-  if (isDsh04OrLater(dshVersion)) {
-    const normalizedFrom = isDshBelow04(fromVersion) ? String(fromVersion).trim() : ''
-    const backup = backupPre04Storages({
-      storagesRoot,
-      backupRoot,
-      fromVersion: normalizedFrom,
-      toVersion: dshVersion,
-    })
-    if (backup.backedUp) {
-      logger.log?.(`已自动备份升级前的存储域（v2 → DSH ${dshVersion}）：${backup.backupDir}`)
-    }
-    return { action: backup.backedUp ? 'backed-up' : (backup.reused ? 'backup-reused' : 'noop'), backup }
-  }
-  if (isDshBelow04(dshVersion)) {
-    const check = assertStorageCompatibleWithRuntime({
-      storagesRoot,
-      backupRoot,
-      targetVersion: dshVersion,
-      restorePre04Backup: Boolean(restorePre04Backup),
-    })
-    if (check.restored) {
-      logger.log?.(`已归档 v3 存储至 ${check.archivedV3Dir}，并从备份 ${check.restoredFromBackupDir} 恢复 v2 存储以兼容 DSH ${dshVersion}。`)
-    }
-    return { action: check.restored ? 'restored' : 'compatible', check }
-  }
-  return { action: 'skipped' }
+  return guardStorageActivation({ ...defaultStoragePaths(dshHome, profile), targetVersion: dshVersion, preparedUpgrade })
 }
 
-export async function installProfile(host = RUNTIME_HOST, { guiRoot, restorePre04Backup = isRestorePre04StorageEnabled() } = {}) {
+function hasPreparedAndroidRuntime(dshVersion) {
+  if (process.env.DSH_TAVERN_ANDROID_RUNTIME_TRANSACTION !== dshVersion) return false
+  const root = path.resolve(DSH_ROOT, '..', '..')
+  if (DSH_ROOT !== path.join(root, 'home', '.dsh-tavern')) return false
+  const journal = JSON.parse(readFileSync(path.join(root, 'runtime-switch-backup', 'meta.json'), 'utf8'))
+  const active = JSON.parse(readFileSync(path.join(root, 'active-runtime.json'), 'utf8'))
+  if (journal.phase !== 'prepared' || journal.target !== active.active || journal.targetVersion !== dshVersion) {
+    throw new Error('运行时切换记录与待安装的 Android Profile 不一致。')
+  }
+  return true
+}
+
+export async function installProfile(host = RUNTIME_HOST, { guiRoot } = {}) {
   const nextApp = host === 'next' && process.env.DSH_TAVERN_PREPARE_NEXT_APP
   const prepared = nextApp ? nextUpdatePreparation({
     app: nextApp, sourceRoot: SOURCE_ROOT, home: DSH_ROOT, profileDir: PROFILE_DIR, gate: process.env.DSH_TAVERN_PUBLISH_GATE,
@@ -345,7 +329,7 @@ export async function installProfile(host = RUNTIME_HOST, { guiRoot, restorePre0
   const runInstall = (command, args, options = {}) => stage(options.label || command, () => runInstallCommand(command, args, { ...options, ...supervisedOptions() }))
   const runDsh = (command, args, options = {}) => stage(args.includes('--dump-config') ? '验证 Tavern 配置' : '读取 DSH 版本', () => runInstallDsh(command, args, { ...options, ...supervisedOptions() }))
   try {
-    const receipt = await installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoot, prepared, restorePre04Backup })
+    const receipt = await installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoot, prepared })
     // A manual local install is authoritative only after the same complete
     // validation/finalization path succeeds. Nested installs leave final status
     // to their updater, which still has to verify the bootstrap outcome.
@@ -357,13 +341,16 @@ export async function installProfile(host = RUNTIME_HOST, { guiRoot, restorePre0
   } finally { if (safeToRelease) lease.release() }
 }
 
-async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoot, prepared, restorePre04Backup }) {
+async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoot, prepared }) {
   const publishGate = host === 'desktop' && process.env.DSH_TAVERN_LATE_PUBLISH === '1' ? process.env.DSH_TAVERN_PUBLISH_GATE : undefined
   const installInactive = Boolean(publishGate && process.env.DSH_TAVERN_INSTALL_INACTIVE === '1')
   const preparingForPid = publishGate ? Number(process.env.DSH_TAVERN_PREPARING_DESKTOP_PID) : undefined
   if (publishGate && (!Number.isInteger(preparingForPid) || preparingForPid <= 1)) throw Error('缺少正在准备安装的桌面进程。')
   requireCommand('node', `请安装 Node.js ${minNodeVersion} 或更高版本`)
-  if (host === 'cli' && !isKeepCliRuntime()) assertCompatibleDshVersion(adaptedDshVersion, host)
+  if (host === 'cli' && !isKeepCliRuntime()) {
+    assertCompatibleDshVersion(adaptedDshVersion, host)
+    guardProfileStorageForDshVersion({ dshVersion: adaptedDshVersion })
+  }
   requireCommand('pnpm', '请运行 npm install -g pnpm')
   verifySource()
   if (existsSync(path.join(LOG_DIR, 'tavern.pid.json'))) {
@@ -376,6 +363,7 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
   }
   if (host === 'cli' && migrateCliHome({ source: LEGACY_DSH_ROOT, target: DSH_ROOT })) {
     console.log(`已复制旧 CLI 配置与游戏数据到 ${DSH_ROOT}；原数据保持不变。`)
+    if (!isKeepCliRuntime()) guardProfileStorageForDshVersion({ dshVersion: adaptedDshVersion })
   }
   const runtime = host === 'cli' ? await installCliRuntime({ root: CLI_RUNTIME_ROOT, run: runInstall }) : null
   if (runtime?.reused) console.log('已复用版本匹配且可启动的独立 DSH，无需重新下载。')
@@ -389,21 +377,15 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
     assertCompatibleDshVersion(dshVersion, host)
     console.log(dshCompatibilityNotice(dshVersion, host))
 
+    const preparedUpgrade = hasPreparedAndroidRuntime(dshVersion)
+    guardProfileStorageForDshVersion({ dshVersion, preparedUpgrade })
     if (host === 'desktop' && process.env.DSH_TAVERN_IMPORT_HOME) {
-      const imported = importUserHome({ source: process.env.DSH_TAVERN_IMPORT_HOME, target: DSH_ROOT })
+      const imported = importUserHome({
+        source: process.env.DSH_TAVERN_IMPORT_HOME, target: DSH_ROOT,
+        beforePublish: ({ backup }) => guardProfileStorageForDshVersion({ dshHome: path.join(backup, 'staged'), dshVersion }),
+      })
       console.log(`${imported.alreadyImported ? '已继承过该目录，保留当前进度' : '旧目录数据继承完成'}；双方备份：${imported.backup}`)
     }
-    let previousInstalledDshVersion = ''
-    try {
-      previousInstalledDshVersion = String(loadProfileManifest({ profileDir: PROFILE_DIR })?.dshTavern?.dshVersion || '')
-    } catch {}
-    guardProfileStorageForDshVersion({
-      dshHome: DSH_ROOT,
-      profile: PROFILE,
-      dshVersion,
-      fromVersion: previousInstalledDshVersion,
-      restorePre04Backup,
-    })
     // DSH_TAVERN_UNIFIED_DESKTOP: both desktop hosts publish the same profile and launcher.
     if (host === 'desktop' || host === 'next') {
       const launcherGate = host === 'next' && process.env.DSH_TAVERN_LAUNCHER_INSTALL === '1' ? process.env.DSH_TAVERN_PUBLISH_GATE : undefined

@@ -3727,6 +3727,7 @@ export async function apply(ctx, config) {
   })
 
   registerRequestHooks({
+    hostCompatibility,
     openingRequest: conversationInitialization.openingRequest,
     gameModes: pluginApi.gameModes,
     projectWorldbookRecovery: async (chat, options) => playWorldbooks.projectPrefix(chat, await readChatCard(chat), options),

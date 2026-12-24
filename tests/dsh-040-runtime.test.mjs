@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -66,6 +67,28 @@ function makeSession(id = 'play-session') {
     },
   }
 }
+
+test('a bridged request failure triggers Tavern overflow handling only on the native event', async () => {
+  for (const version of ['0.3.0-rc.4', '0.4.0-alpha.1']) {
+    const ctx = createWaterfallCtx()
+    let compacted = 0
+    registerRequestHooks({
+      ctx, hostCompatibility: { version },
+      backgroundAgentRunner: { owns: () => false },
+      chatHeaderForSession: async () => ({ mode: 'story' }),
+      chatOverflowCompaction: async () => { compacted++; return { changed: true } },
+      tavernRetryLimiter: { handle: (_payload, next) => next() },
+    })
+    const base = { agent: { session: makeSession() }, turn: 1, step: 1 }
+    const failure = { code: CONTEXT_WINDOW_EXCEEDED, message: 'too long' }
+    const decisions = await Promise.all([
+      ctx.dispatch('agent/request-finish', { ...base, attemptId: 1, reason: { kind: 'error', failure } }),
+      ctx.dispatch('agent/request-error', { ...base, failure }),
+    ])
+    assert.equal(compacted, 1)
+    assert.deepEqual(decisions[version === '0.4.0-alpha.1' ? 0 : 1], { kind: 'retry' })
+  }
+})
 
 test('provider-overflow: requestFailureOf and normalizeProviderOverflow cover agent/request-finish and legacy agent/request-error', () => {
   // Normal finishes yield undefined and stay untouched.
@@ -565,7 +588,10 @@ test('save import: createFromData ownership (no double data.close) and real seed
     }).toString('base64')
   }
 
-  function buildLoaderEnv({ failCreateFromData = false, failSetupBeforeCreateFromData = false, legacyHost = false, reserveDeletionFails = false } = {}) {
+  function buildLoaderEnv({
+    failCreateFromData = false, failSetupBeforeCreateFromData = false, legacyHost = false,
+    reserveDeletionFails = false, version = '0.4.0-alpha.1', failLegacyCreate = false, failLegacyDispose = false,
+  } = {}) {
     const openWriters = new Set()
     const liveAgents = new Map()
     const workspaceSessions = new Set()
@@ -649,12 +675,16 @@ test('save import: createFromData ownership (no double data.close) and real seed
         const dir = sessionDirFor(input.sessionId)
         await mkdir(dir, { recursive: true })
         await writeFile(sessionFileFor(input.sessionId), JSON.stringify({ id: input.sessionId }) + '\n')
+        if (failLegacyCreate) throw new Error('legacy startup failed after writing the session')
         const session = { id: input.sessionId, events: input.seed }
         const agent = { session }
         liveAgents.set(session.id, agent)
         return {
           agent,
-          async dispose() { liveAgents.delete(session.id) },
+          async dispose() {
+            if (failLegacyDispose) throw new Error('legacy writer was not disposed')
+            liveAgents.delete(session.id)
+          },
         }
       },
     }
@@ -682,6 +712,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
       ctx: { get: name => services.get(name) },
       dataRoot,
       tavernVersion: '3.1.0',
+      hostCompatibility: { version: legacyHost ? '0.3.0-rc.4' : version },
       uid: prefix => `${prefix}-${++uidCounter}`,
       agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) },
       sessionStore: { flush: async () => {} },
@@ -737,32 +768,37 @@ test('save import: createFromData ownership (no double data.close) and real seed
   assert.equal(failStartEnv.openWriters.size, 0, 'write handle must be released')
   assert.equal(failStartEnv.reservations.size, 0, 'deletion reservation must be completed')
 
-  // Case 3: Error BEFORE calling agents.createFromData (tavernPresetSetup throws) still closes data once and removes seeded dir.
+  // Validate preset setup before acquiring ownership of the session data.
   const failBeforeEnv = buildLoaderEnv({ failSetupBeforeCreateFromData: true })
   await assert.rejects(
     failBeforeEnv.loaders.importGameSave({ fileB64: makeSaveB64() }),
     /preset setup failed before createFromData/
   )
-  const preFailedId = failBeforeEnv.createdCalls[0].sessionId
-  assert.equal(failBeforeEnv.createdCalls.length, 1, 'agents.createFromData should not be called')
-  assert.equal(failBeforeEnv.closeCounts.get(preFailedId), 1, 'caller must close data when failing before createFromData')
-  assert.equal(existsSync(failBeforeEnv.sessionDirFor(preFailedId)), false, 'seeded dir must be cleaned up')
+  assert.equal(failBeforeEnv.createdCalls.length, 0, 'a bad preset must not seed a session')
   assert.equal(failBeforeEnv.openWriters.size, 0)
 
-  // Case 4: reserveDeletion throws (e.g. SQLite or lock error) -> gracefully falls back to locate + rm.
+  // A backend can refuse deletion while the session belongs to another writer.
   const fallbackRmEnv = buildLoaderEnv({ failCreateFromData: true, reserveDeletionFails: true })
   await assert.rejects(
     fallbackRmEnv.loaders.importGameSave({ fileB64: makeSaveB64() }),
     /agent startup exploded after seed write/
   )
   const fallbackSessionId = fallbackRmEnv.createdCalls[0].sessionId
-  assert.equal(existsSync(fallbackRmEnv.sessionDirFor(fallbackSessionId)), false, 'fallback locate + rm cleans up seeded dir')
+  assert.equal(existsSync(fallbackRmEnv.sessionDirFor(fallbackSessionId)), true, 'preserve the session when deletion is refused')
 
-  // Case 5: Legacy host without sessionData / createFromData falls back to agents.create.
-  const legacyEnv = buildLoaderEnv({ legacyHost: true })
+  // 0.3.0-rc.4 exposes both APIs and still needs the legacy seed path.
+  const legacyEnv = buildLoaderEnv({ version: '0.3.0-rc.4' })
   const legacyResult = await legacyEnv.loaders.importGameSave({ fileB64: makeSaveB64() })
   assert.equal(legacyEnv.createdCalls.map(c => c.kind).join(','), 'agents.create')
   assert.equal(existsSync(legacyEnv.sessionDirFor(legacyResult.sessionId)), true)
+
+  const failedLegacy = buildLoaderEnv({ legacyHost: true, failLegacyCreate: true })
+  await assert.rejects(failedLegacy.loaders.importGameSave({ fileB64: makeSaveB64() }), /legacy startup failed/)
+  assert.equal(existsSync(failedLegacy.sessionDirFor(failedLegacy.createdCalls[0].input.sessionId)), false)
+
+  const stillOpen = buildLoaderEnv({ legacyHost: true, failLegacyDispose: true })
+  await assert.rejects(stillOpen.loaders.importGameSave({ fileB64: makeSaveB64() }), /legacy writer was not disposed/)
+  assert.equal(existsSync(stillOpen.sessionDirFor(stillOpen.createdCalls[0].input.sessionId)), true)
 })
 
 test('Workspace v3: getResourceWorkspace handles defaultEnvironmentId, multi-workspace same directory, relocation, and legacy fallback', async () => {
@@ -982,7 +1018,11 @@ test('P2 compaction: cjk-compaction uses independent DEFAULT_CJK_COMPACTION_RETR
   assert.equal(cappedAtDefault.compactCalls, 2, 'must NOT reuse maxOverflowRetries=5')
 })
 
-const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
+const bootModule = process.env.DSH_BOOT_MODULE
+const native = {
+  skip: !bootModule || createRequire(bootModule)('@deepseek-ai/dsh-app-boot/package.json').version !== '0.4.0-alpha.1',
+  timeout: 30000,
+}
 
 test('real DSH 0.4.0: session-persistence-jsonl + sessionData.create + agents.createFromData cleans up seed and handles on start failure', native, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
@@ -1087,6 +1127,7 @@ test('real DSH 0.4.0: session-persistence-jsonl + sessionData.create + agents.cr
     ctx: wrappedCtx,
     dataRoot,
     tavernVersion: '3.1.0',
+    hostCompatibility: { version: '0.4.0-alpha.1' },
     uid: prefix => `${prefix}-real-1`,
     agentDefaultModel: { currentSelection: () => ({ provider: 'fake', model: 'm' }) },
     sessionStore: ctx.get('sessions'),

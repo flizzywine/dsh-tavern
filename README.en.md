@@ -4,7 +4,7 @@
 
 <p align="center">
 
-> **Desktop supports official DeepSeek Harness 0.2.x / 0.3.x / 0.4.x (including 0.4.0-alpha.1) and DSH NEXT.** See [Quick Start](#quick-start) for installation steps on each platform.
+> **Desktop supports official DeepSeek Harness 0.2.x / 0.3.x and DSH NEXT.** DSH `0.4.0-alpha.1` is available as a compatibility preview. See [Quick Start](#quick-start) for installation steps.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/flizzywine/dsh-tavern/main/docs/assets/brand/dsh-tavern-lockup-on-dark.svg">
     <img src="docs/assets/brand/dsh-tavern-lockup.svg" width="360" alt="DSH Tavern">
@@ -134,9 +134,9 @@ Card Workbench and Play Mode are one unified product, not two separate tools. Te
 
 ### Desktop (Windows / macOS)
 
-First install official [DeepSeek Harness](https://deepseek.com/harness/), open it, and finish initial setup. Recommended: DSH core **0.2.2-rc.5 or newer 0.2.x / 0.3.x / 0.4.x (including 0.4.0-alpha.1)**, with bundled Node.js **24.9 or newer** (`^24.22.3 || >=26.13.1` for 0.2.3+ / 0.3.x / 0.4.x). Then choose **either** installation method below.
+First install official [DeepSeek Harness](https://deepseek.com/harness/), open it, and finish initial setup. Use DSH core **0.2.2-rc.5 or a newer 0.2.x or 0.3.x release**, with bundled Node.js **24.9 or newer** (`^24.22.3 || >=26.13.1` for 0.2.3+, 0.3.x, and 0.4.0-alpha.1). Then choose either installation method below.
 
-> **Upgrading to DSH 0.4.x**: First launch on DSH 0.4.x (such as `0.4.0-alpha.1`) upgrades workspace and schedule storage to v3; Tavern automatically backs up the prior v2 storage to `storages-backups/pre-dsh-0.4-*` beforehand. Once upgraded to v3, **direct downgrade** back to 0.2.x / 0.3.x is blocked; to roll back, follow the prompt to restore from the pre-0.4 backup or export/import playthroughs via `.dshtransfer`.
+> **Trying DSH `0.4.0-alpha.1`.** This host uses v3 workspace and schedule storage. The Tavern desktop and CLI launchers block switches to a version that cannot safely open the existing storage. The official desktop app manages its own launches and updates. Keep the original environment and use `.dshtransfer` to move playthroughs into a separate environment. Android launchers with protected runtime switching verify the backup before switching. An explicit downgrade restores the snapshot associated with that upgrade and retains a v3 archive.
 
 #### Option 1: Manual Install (via DSH UI)
 
@@ -185,7 +185,7 @@ Once the command finishes, reopen DeepSeek Harness and switch to Tavern from **S
 
 ### DSH NEXT (Windows / macOS)
 
-Open DSH NEXT first and complete initial setup. Recommended: DSH core **0.2.2-rc.5 or newer 0.2.x / 0.3.x / 0.4.x (including 0.4.0-alpha.1)** with bundled Node.js **24.9 or newer** (`^24.22.3 || >=26.13.1` for 0.2.3+ / 0.3.x / 0.4.x). Tavern installs into its own `tavern` Profile and uses NEXT's native Profile switcher (upgrading to DSH 0.4.x upgrades workspace storage to v3, so direct downgrade back to 0.2.x / 0.3.x is likewise blocked).
+Open DSH NEXT first and complete initial setup. Use DSH core **0.2.2-rc.5 or a newer 0.2.x or 0.3.x release**, with bundled Node.js **24.9 or newer** (`^24.22.3 || >=26.13.1` for 0.2.3+ and 0.3.x). Tavern installs into its own `tavern` Profile and uses NEXT's native Profile switcher.
 
 If NEXT shares the same `DSH_HOME` as official Desktop and official Desktop is currently in Tavern, first switch official Desktop back to standard DSH under **Settings → Tavern Launcher**, then quit official Desktop. This restores the real `profiles/desktop` directory so NEXT can switch back to the standard Profile cleanly.
 

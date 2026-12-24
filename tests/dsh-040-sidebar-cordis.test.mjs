@@ -143,7 +143,7 @@ function parseTopLevelCordisRows(yamlText) {
   return rows
 }
 
-test('patches/dsh-better-sidebar@0.36.0.patch: LF line endings, expected file set, keepMounted, clues v3, <0.5.0-0, and no renameWorkspaceEntry', () => {
+test('patches/dsh-better-sidebar@0.36.0.patch: LF line endings, expected file set, keepMounted, clues v3, <0.4.0-0 || 0.4.0-alpha.1, and no renameWorkspaceEntry', () => {
   const rawBytes = readBytes('patches/dsh-better-sidebar@0.36.0.patch')
   assert.equal(rawBytes.includes(0x0d), false, 'patch must use LF line endings only (no CR bytes)')
 
@@ -188,17 +188,16 @@ test('patches/dsh-better-sidebar@0.36.0.patch: LF line endings, expected file se
     assert.ok(hunk.includes('environments?.mainDirectory?.('), 'each lib/index.js clues hunk must fall back to environments.mainDirectory')
   }
 
-  // package.json engines.dsh and @deepseek-ai/dsh-* peerDependencies strictly <0.5.0-0 (NOT <0.5.0)
+  // The sidebar supports its existing 0.3 line and the reviewed 0.4 preview.
   const pkgSection = sections.get('package.json')
-  assert.ok(pkgSection.includes('+"    \\"dsh\\": \\">=0.3.0-rc.1 <0.5.0-0\\","'.slice(1)) || pkgSection.includes('+    "dsh": ">=0.3.0-rc.1 <0.5.0-0",'))
   const addedRanges = [...pkgSection.matchAll(/^\+\s+"(@deepseek-ai\/dsh-[^"]+|dsh)":\s+"([^"]+)",?\s*$/gm)]
   assert.equal(addedRanges.length, 15, 'expected engines.dsh + 14 @deepseek-ai/dsh-* peerDependencies')
   for (const [, key, range] of addedRanges) {
-    assert.equal(range, '>=0.3.0-rc.1 <0.5.0-0', `${key} must be strictly >=0.3.0-rc.1 <0.5.0-0`)
-    for (const okVer of ['0.3.0-rc.1', '0.3.1', '0.4.0-alpha.1', '0.4.0', '0.4.9']) {
+    assert.equal(range, '>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-alpha.1', `${key} must be strictly >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-alpha.1`)
+    for (const okVer of ['0.3.0-rc.1', '0.3.1', '0.4.0-alpha.1']) {
       assert.equal(satisfiesRangeIncludePrerelease(okVer, range), true, `${key} (${range}) must accept ${okVer}`)
     }
-    for (const badVer of ['0.2.3', '0.5.0-alpha.1', '0.5.0-rc.1', '0.5.0']) {
+    for (const badVer of ['0.2.3', '0.4.0-alpha.0', '0.4.0-alpha.2', '0.4.0', '0.5.0-alpha.1', '0.5.0']) {
       assert.equal(satisfiesRangeIncludePrerelease(badVer, range), false, `${key} (${range}) must reject ${badVer}`)
     }
   }

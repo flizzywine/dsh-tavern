@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { rm } from 'node:fs/promises'
+import { lstat, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { waitForWritableSession } from './agent-readiness.js'
 import { plainReplyProse } from './reply-prose.js'
@@ -143,22 +143,39 @@ export function createSaveTransferLoaders({
     return await workspace?.detachSession?.(sessionId)
   }
 
-  async function removePersistedSession(sessionId, cwd) {
+  // A legacy backend may expose only the file location. Prove the generated
+  // session directory was absent before starting the import.
+  async function prepareSessionImport(sessionId, cwd) {
+    const persistence = ctx.get('sessionPersistence')
+    const location = await persistence?.locate?.({ id: sessionId, cwd })
+    if (!location?.path) return null
+    const directory = path.dirname(location.path)
+    try {
+      await lstat(directory)
+    } catch (error) {
+      if (error.code === 'ENOENT') return directory
+      throw error
+    }
+    throw new Error('导入目标会话目录已存在：' + sessionId)
+  }
+
+  async function removePersistedSession(sessionId, cwd, newDirectory) {
     const persistence = ctx.get('sessionPersistence')
     if (!persistence) return
     if (typeof persistence.reserveDeletion === 'function') {
-      let reservation
+      const reservation = await persistence.reserveDeletion(sessionId)
       try {
-        reservation = await persistence.reserveDeletion(sessionId)
         await reservation.delete()
-        return
-      } catch {
-        await reservation?.release?.().catch(() => {})
+      } finally {
+        await reservation.release?.()
       }
+      return
     }
-    let located
-    try { located = persistence.locate?.({ id: sessionId, cwd }) } catch {}
-    if (located?.path) await rm(path.dirname(located.path), { recursive: true, force: true })
+    if (!newDirectory) return
+    const location = await persistence.locate?.({ id: sessionId, cwd })
+    if (location?.path && path.dirname(location.path) === newDirectory) {
+      await rm(newDirectory, { recursive: true, force: true })
+    }
   }
 
   let importGameSavePromise = null
@@ -202,26 +219,22 @@ export function createSaveTransferLoaders({
       },
       pluginApi: { importGame: input => getPluginApi().importGame(input) },
       sessions: {
+        prepare: prepareSessionImport,
         create: async ({ sessionId, events, cwd, preset }) => {
           const selection = agentDefaultModel?.currentSelection?.() || {}
           const agents = ctx.get('agents')
           const sessionData = ctx.get('sessionData')
-          if (typeof sessionData?.create === 'function' && typeof agents?.createFromData === 'function') {
+          const usesNewSeedFormat = hostCompatibility?.version === '0.4.0-alpha.1'
+          const options = {
+            agentOptions: { provider: selection.provider, model: selection.model },
+            setup: tavernPresetSetup(preset),
+          }
+          if (usesNewSeedFormat && typeof sessionData?.create === 'function' && typeof agents?.createFromData === 'function') {
             const data = await sessionData.create(
               sessionId,
               { cwd, isSeeded: true, agentPreset: preset },
               { seed: events, inheritedEventCount: events.length }
             )
-            let options
-            try {
-              options = {
-                agentOptions: { provider: selection.provider, model: selection.model },
-                setup: tavernPresetSetup(preset),
-              }
-            } catch (error) {
-              await data?.close?.().catch(() => {})
-              throw error
-            }
             // Host takes ownership of `data` on entry to `createFromData` and closes it on failure.
             return await agents.createFromData(data, options)
           }
@@ -230,8 +243,7 @@ export function createSaveTransferLoaders({
             seed: events,
             inheritedEventCount: events.length,
             meta: { cwd, isSeeded: true, agentPreset: preset },
-            agentOptions: { provider: selection.provider, model: selection.model },
-            setup: tavernPresetSetup(preset),
+            ...options,
           })
         },
         flush: session => sessionStore.flush(session),
@@ -279,14 +291,16 @@ export function createSaveTransferLoaders({
     const sessionId = 'session-' + randomUUID()
     const cwd = path.join(dataRoot, 'resources')
     const selection = agentDefaultModel?.currentSelection?.() || {}
-    const handle = await ctx.get('agents').create({
-      sessionId,
-      meta: { cwd, agentPreset: 'tavern' },
-      agentOptions: { provider: selection.provider, model: selection.model },
-      setup: tavernPresetSetup(),
-    })
+    const newDirectory = await prepareSessionImport(sessionId, cwd)
+    let handle
     let published = false
     try {
+      handle = await ctx.get('agents').create({
+        sessionId,
+        meta: { cwd, agentPreset: 'tavern' },
+        agentOptions: { provider: selection.provider, model: selection.model },
+        setup: tavernPresetSetup(),
+      })
       const workspace = await ctx.get('workspaceRegistry')?.resolveByPath(cwd)
       if (workspace) await workspace.attachSession(sessionId)
       const imported = await chatHistoryImporter.import({
@@ -304,10 +318,17 @@ export function createSaveTransferLoaders({
       const chat = await chatForSession(sessionId).catch(() => null)
       return { ...imported, ...(chat?.id ? { chatId: str(chat.id) } : {}), ...(chat?.title ? { title: str(chat.title) } : {}) }
     } finally {
-      await handle.dispose()
-      if (!published) {
-        try { await detachSessionWorkspace(sessionId, cwd) } catch {}
-        try { await removePersistedSession(sessionId, cwd) } catch {}
+      let disposed = false
+      try {
+        await handle?.dispose()
+        disposed = true
+      } finally {
+        if (!published) {
+          try {
+            await removePersistedSession(sessionId, cwd, disposed ? newDirectory : null)
+            await detachSessionWorkspace(sessionId, cwd)
+          } catch {}
+        }
       }
     }
   }

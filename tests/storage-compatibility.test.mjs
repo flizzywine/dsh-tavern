@@ -17,7 +17,6 @@ import {
   inspectStorageDomains,
   isDsh04OrLater,
   isDshBelow04,
-  isRestorePre04StorageEnabled,
   verifyPre04Backup,
 } from '../bin/storage-compatibility.mjs'
 import { guardProfileStorageForDshVersion } from '../bin/profile-installation.mjs'
@@ -77,7 +76,7 @@ async function makeAndroidRoot(t, {
   bundledVersion = '0.2.2-rc.5',
   extraRuntimes = ['0.3.0-rc.2', '0.4.0-alpha.1'],
   activeVersion = bundledVersion,
-  belowDshVersion = '0.5.0',
+  belowDshVersion = '0.4.0',
   withStorages = true,
   workspaceVersion = 2,
   scheduleVersion = 2,
@@ -148,10 +147,6 @@ test('prerelease 边界判定：0.4.0-alpha.1 与 0.4.0-0 均视为 >=0.4.0-0，
     assert.equal(isDsh04OrLater(invalid), false)
     assert.equal(isDshBelow04(invalid), false)
   }
-  assert.equal(isRestorePre04StorageEnabled({ DSH_TAVERN_RESTORE_PRE_04_STORAGE: '1' }), true)
-  assert.equal(isRestorePre04StorageEnabled({ DSH_TAVERN_RESTORE_PRE_04_STORAGE: 'true' }), true)
-  assert.equal(isRestorePre04StorageEnabled({ DSH_TAVERN_RESTORE_PRE_04_STORAGE: '0' }), false)
-  assert.equal(isRestorePre04StorageEnabled({}), false)
 })
 
 test('inspectStorageDomains 正确识别 v2/v3、缺失文件、损坏文件、SQLite 文件，不误判 session_projcache', async (t) => {
@@ -248,7 +243,7 @@ test('backupPre04Storages 在跨入 0.4.0-alpha.1 时持久化备份含 SHA-256�
   assert.equal(second.backedUp, false)
   assert.equal(second.reused, true)
   assert.equal(second.backupDir, first.backupDir)
-  assert.equal(readdirSync(backupRoot).length, 1)
+  assert.equal(readdirSync(backupRoot).filter(name => name.startsWith(PRE_04_BACKUP_PREFIX)).length, 1)
 
   // 篡改旧备份文件后 SHA-256 校验失败，再次调用会新建完整备份
   await writeFile(path.join(first.backupDir, 'storages', 'workspace.json'), '{"tampered":true}\n')
@@ -272,6 +267,83 @@ test('backupPre04Storages 在跨入 0.4.0-alpha.1 时持久化备份含 SHA-256�
   const skipV3 = backupPre04Storages({ storagesRoot, backupRoot, fromVersion: '', toVersion: '0.4.0' })
   assert.equal(skipV3.backedUp, false)
   assert.equal(skipV3.reason, 'already-v3')
+})
+
+test('downgrade selects the migration snapshot even when it reused an older backup', async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'storage-backup-association-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const { storagesRoot, backupRoot } = defaultStoragePaths(home)
+  const workspace = path.join(storagesRoot, 'workspace.json')
+  const first = unitJson('workspace', 2, { workspaces: { a: { id: 'a' } } })
+  await put(workspace, first)
+  await mkdir(path.join(storagesRoot, 'empty'))
+  const backup = day => backupPre04Storages({ storagesRoot, backupRoot, toVersion: '0.4.0-alpha.1', now: new Date(day) })
+  const a = backup('2026-12-20')
+  await put(workspace, unitJson('workspace', 2, { workspaces: { b: { id: 'b' } } }))
+  const b = backup('2026-12-21')
+  await put(workspace, first)
+  assert.equal(backup('2026-12-22').backupDir, a.backupDir)
+  assert.equal(findLatestVerifiedPre04Backup(backupRoot).validBackup.backupDir, b.backupDir)
+
+  const savedStorage = path.join(a.backupDir, 'storages')
+  await rm(path.join(savedStorage, 'empty'), { recursive: true })
+  assert.equal(verifyPre04Backup(a.backupDir).valid, false)
+  await mkdir(path.join(savedStorage, 'empty'))
+  await put(path.join(savedStorage, 'extra'), 'extra')
+  assert.equal(verifyPre04Backup(a.backupDir).valid, false)
+  await rm(path.join(savedStorage, 'extra'))
+  await symlink(path.join(b.backupDir, 'storages', 'workspace.json'), path.join(savedStorage, 'extra'))
+  assert.equal(verifyPre04Backup(a.backupDir).valid, false)
+  const downgrade = () => assertStorageCompatibleWithRuntime({
+    storagesRoot, backupRoot, targetVersion: '0.3.0-rc.4', restorePre04Backup: true,
+  })
+  await put(workspace, unitJson('workspace', 3))
+  assert.throws(downgrade, { code: 'STORAGE_PRE_04_BACKUP_UNAVAILABLE' })
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
+  await rm(path.join(savedStorage, 'extra'))
+  assert.equal(downgrade().restoredFromBackupDir, a.backupDir)
+  assert.equal(await readFile(workspace, 'utf8'), first)
+})
+
+test('Android prepare failure and startup recovery restore runtime, profile and storages together', async t => {
+  const { root, profileData } = await makeAndroidRoot(t)
+  const home = path.join(root, 'home', '.dsh-tavern')
+  const active = path.join(root, 'active-runtime.json')
+  const profile = path.join(home, 'profiles', 'tavern', 'package.json')
+  const workspace = path.join(profileData, 'storages', 'workspace.json')
+  const previousProfile = await readFile(profile, 'utf8')
+  const previousWorkspace = await readFile(workspace, 'utf8')
+  const switchTo = (id, ...args) => runTool(root, 'runtime-switch-prepare', '--id', id, '--node-version', '24.24.0', ...args)
+  const activate = () => switchTo('0.4.0-alpha.1')
+  const targetMeta = path.join(root, 'runtimes', '0.3.0-rc.2', 'profile-slot', '.slot-meta.json')
+
+  const apkAttempt = runTool(root, 'runtime-reconcile', '--bundled', '0.4.0-alpha.1', '--preferred', '0.4.0-alpha.1', '--node-version', '24.24.0')
+  assert.equal(apkAttempt.action, 'blocked')
+  assert.equal(JSON.parse(await readFile(active, 'utf8')).active, '0.2.2-rc.5')
+  activate()
+  assert.equal(runTool(root, 'runtime-guard', '--prepared').prepared, true)
+  const secondPrepare = runToolRaw(root, 'runtime-switch-prepare', '--id', '0.3.0-rc.2', '--node-version', '24.24.0')
+  assert.notEqual(secondPrepare.status, 0)
+  await put(workspace, unitJson('workspace', 3))
+  await put(profile, '{"damaged":true}')
+  assert.equal(runTool(root, 'runtime-recover').active, '0.2.2-rc.5')
+  assert.equal(await readFile(workspace, 'utf8'), previousWorkspace)
+  assert.equal(await readFile(profile, 'utf8'), previousProfile)
+  assert.equal(runTool(root, 'runtime-recover').noop, true)
+
+  activate()
+  const migrated = unitJson('workspace', 3)
+  await put(workspace, migrated)
+  await put(path.join(profileData, 'storages', 'schedule.json'), unitJson('schedule', 3))
+  runTool(root, 'runtime-commit')
+  await put(targetMeta, '{')
+  const downgrade = runToolRaw(root, 'runtime-switch-prepare', '--id', '0.3.0-rc.2', '--node-version', '24.24.0', '--restore-pre-04-storage')
+  assert.notEqual(downgrade.status, 0)
+  assert.equal(await readFile(workspace, 'utf8'), migrated)
+  assert.equal(await readFile(profile, 'utf8'), previousProfile)
+  assert.equal(await readFile(targetMeta, 'utf8'), '{')
+  assert.equal(JSON.parse(await readFile(active, 'utf8')).active, '0.4.0-alpha.1')
+  assert.equal(existsSync(path.join(root, 'runtime-switch-backup')), false)
 })
 
 test('assertStorageCompatibleWithRuntime 默认阻断 v3 降级并列明 3 条安全路径；显式恢复先归档 v3 再原子恢复 v2 且不动 sessions/data', async (t) => {
@@ -512,16 +584,9 @@ test('source-update.mjs runtimeReconcile：0.4.x + v3 回退到 <0.4.0 内置运
   assert.equal(JSON.parse(await readFile(path.join(root, 'active-runtime.json'), 'utf8')).active, '0.4.0-alpha.1')
   assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
 
-  // 2) 显式传入 --restore-pre-04-storage 后，允许归档 v3 并恢复 v2 后回退内置 0.2.2-rc.5
-  const restored = runTool(root, 'runtime-reconcile', '--bundled', '0.2.2-rc.5', '--preferred', '0.4.0-alpha.1', '--node-version', '24.10.0', '--restore-pre-04-storage')
-  assert.equal(restored.kind, 'runtime-reconciled')
-  assert.equal(restored.action, 'fallback')
-  assert.equal(restored.active, '0.2.2-rc.5')
-  assert.equal(restored.storageVersionMismatch, false)
-  assert.equal(restored.restoredPre04Storage, true)
-  assert.ok(path.basename(restored.archivedV3Dir).startsWith(V3_ARCHIVE_PREFIX))
-  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 2)
-  assert.equal(normalizeLink(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime'))), '../../runtimes/0.2.2-rc.5/runtime')
+  const explicit = runTool(root, 'runtime-reconcile', '--bundled', '0.2.2-rc.5', '--preferred', '0.4.0-alpha.1', '--node-version', '24.10.0', '--restore-pre-04-storage')
+  assert.equal(explicit.action, 'blocked', 'APK reconciliation cannot restore without the switch journal')
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
 })
 
 test('source-update.mjs：无有效 pre-0.4 备份时的显式降级阻断、APK usr/lib 布局加载与缺失槽位 reconcile 守卫', async (t) => {
@@ -564,7 +629,6 @@ test('source-update.mjs：无有效 pre-0.4 备份时的显式降级阻断、APK
   assert.equal(apkReconcile.action, 'blocked')
   assert.equal(apkReconcile.storageVersionMismatch, true)
   assert.equal(apkReconcile.backupAvailable, false)
-  assert.equal(apkReconcile.restoreRequested, true)
   assert.equal(inspectStorageDomains(path.join(profileData, 'storages')).domains.workspace.version, 3)
 
   // 3) preferred === bundledId (<0.4.0) 且 storages 已是 v3 时，reconcile 同样阻断静默降级
@@ -581,25 +645,12 @@ test('CLI / Desktop 安装与启动守卫（profile-installation.mjs & service-l
   await put(path.join(storagesRoot, 'workspace.json'), unitJson('workspace', 2))
   await put(path.join(storagesRoot, 'schedule.json'), unitJson('schedule', 2))
 
-  // 1) 安装 >=0.4.0-0 自动调用 backupPre04Storages
-  const logs = []
-  const installRes = guardProfileStorageForDshVersion({
-    dshHome: home,
-    dshVersion: '0.4.0-alpha.1',
-    fromVersion: '0.3.0-rc.4',
-    logger: { log: msg => logs.push(msg) },
-  })
-  assert.equal(installRes.action, 'backed-up')
-  assert.ok(installRes.backup.backupDir)
-  assert.equal(findLatestVerifiedPre04Backup(backupRoot).hasVerifiedBackup, true)
-
-  // 再次启动 0.4.0-alpha.1（仍是 v2 时）：幂等复用已有备份
-  const startReuse = guardServiceStorageForDshVersion({
-    dshHome: home,
-    dshVersion: '0.4.0-alpha.1',
-    logger: { log: () => {} },
-  })
-  assert.equal(startReuse.action, 'backup-reused')
+  for (const guard of [guardProfileStorageForDshVersion, guardServiceStorageForDshVersion]) {
+    assert.throws(() => guard({ dshHome: home, dshVersion: '0.4.0-alpha.1' }),
+      error => error.code === 'STORAGE_UPGRADE_REQUIRES_TRANSACTION')
+    assert.equal(guard({ dshHome: home, dshVersion: '0.3.0-rc.4' }).domains.workspace.version, 2)
+  }
+  assert.equal(existsSync(backupRoot), false)
 
   // 2) 升级为 v3 后，CLI/Desktop 安装或启动 <0.4.0-0 默认被阻断
   await put(path.join(storagesRoot, 'workspace.json'), unitJson('workspace', 3))
@@ -612,16 +663,11 @@ test('CLI / Desktop 安装与启动守卫（profile-installation.mjs & service-l
     error => error.code === 'STORAGE_V3_DOWNGRADE_BLOCKED',
   )
 
-  // 3) 显式允许恢复时：归档 v3 并恢复 v2
-  const startRestored = guardServiceStorageForDshVersion({
-    dshHome: home,
-    dshVersion: '0.2.2-rc.5',
-    restorePre04Backup: true,
-    logger: { log: () => {} },
+  assert.throws(() => guardServiceStorageForDshVersion({ dshHome: home, dshVersion: '0.2.2-rc.5', restorePre04Backup: true }), {
+    code: 'STORAGE_V3_DOWNGRADE_BLOCKED',
   })
-  assert.equal(startRestored.action, 'restored')
-  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 2)
-  assert.equal(inspectStorageDomains(path.join(startRestored.check.archivedV3Dir, 'storages')).domains.workspace.version, 3)
+  assert.equal(inspectStorageDomains(storagesRoot).domains.workspace.version, 3)
+  assert.equal(existsSync(backupRoot), false)
 
   // 4) detectRuntimeDshVersion 可从 CLI 运行时与 --version 回退路径准确识别 0.4.0-alpha.1 版本
   const fakeRuntime = path.join(home, 'fake-runtime')

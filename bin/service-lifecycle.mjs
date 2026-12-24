@@ -16,7 +16,7 @@ import { patchChatTurnUsageTiming } from './chat-turn-usage-timing-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { resolveDesktopAsarCommand, resolveDshCliEntry, resolveHostDependencies } from './plugin-dependencies.mjs'
 import { extractDshVersion } from './dsh-compatibility.mjs'
-import { assertStorageCompatibleWithRuntime, backupPre04Storages, defaultStoragePaths, isDsh04OrLater, isDshBelow04, isRestorePre04StorageEnabled } from './storage-compatibility.mjs'
+import { defaultStoragePaths, guardStorageActivation } from './storage-compatibility.mjs'
 import { proxyEnvironment } from './system-proxy.mjs'
 import { buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, lowMemoryNodeArgs, lowMemoryProcessEnv, minifyRuntimePackages, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from './runtime-startup-optimization.mjs'
 import path from 'node:path'
@@ -566,44 +566,11 @@ export function detectRuntimeDshVersion({
   return ''
 }
 
-export function guardServiceStorageForDshVersion({
-  dshHome = DSH_ROOT,
-  profile = PROFILE,
-  dshVersion,
-  fromVersion = '',
-  restorePre04Backup = isRestorePre04StorageEnabled(),
-  logger = console,
-} = {}) {
-  const { storagesRoot, backupRoot } = defaultStoragePaths(dshHome, profile)
-  if (isDsh04OrLater(dshVersion)) {
-    const normalizedFrom = isDshBelow04(fromVersion) ? String(fromVersion).trim() : ''
-    const backup = backupPre04Storages({
-      storagesRoot,
-      backupRoot,
-      fromVersion: normalizedFrom,
-      toVersion: dshVersion,
-    })
-    if (backup.backedUp) {
-      logger.log?.(`启动前已自动备份升级前的存储域（v2 → DSH ${dshVersion}）：${backup.backupDir}`)
-    }
-    return { action: backup.backedUp ? 'backed-up' : (backup.reused ? 'backup-reused' : 'noop'), backup }
-  }
-  if (isDshBelow04(dshVersion)) {
-    const check = assertStorageCompatibleWithRuntime({
-      storagesRoot,
-      backupRoot,
-      targetVersion: dshVersion,
-      restorePre04Backup: Boolean(restorePre04Backup),
-    })
-    if (check.restored) {
-      logger.log?.(`启动前已归档 v3 存储至 ${check.archivedV3Dir}，并从备份 ${check.restoredFromBackupDir} 恢复 v2 存储以兼容 DSH ${dshVersion}。`)
-    }
-    return { action: check.restored ? 'restored' : 'compatible', check }
-  }
-  return { action: 'skipped' }
+export function guardServiceStorageForDshVersion({ dshHome = DSH_ROOT, profile = PROFILE, dshVersion } = {}) {
+  return guardStorageActivation({ ...defaultStoragePaths(dshHome, profile), targetVersion: dshVersion })
 }
 
-export async function startService({ restorePre04Backup = isRestorePre04StorageEnabled() } = {}) {
+export async function startService() {
   verifyProfile()
   ensureSidebarDefaults()
   const timeoutMs = startupTimeoutMs(RUNTIME_HOST)
@@ -646,15 +613,7 @@ export async function startService({ restorePre04Backup = isRestorePre04StorageE
 
   const runtimeHost = RUNTIME_HOST
   const dsh = findDshCommand(runtimeHost)
-  const detectedDshVersion = detectRuntimeDshVersion({ dsh, host: runtimeHost })
-  if (detectedDshVersion) {
-    guardServiceStorageForDshVersion({
-      dshHome: DSH_ROOT,
-      profile: PROFILE,
-      dshVersion: detectedDshVersion,
-      restorePre04Backup,
-    })
-  }
+  guardServiceStorageForDshVersion({ dshVersion: detectRuntimeDshVersion({ dsh, host: runtimeHost }) })
   const prefixScanStarted = performance.now()
   const [prefixRepairs] = await Promise.all([
     migrateSessionPrefixEvents({

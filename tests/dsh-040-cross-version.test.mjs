@@ -250,6 +250,7 @@ function createMockHostRuntime({ mode, dataRoot }) {
     ctx: { get: name => services.get(name) },
     dataRoot,
     tavernVersion: '3.7.0',
+    hostCompatibility: { version: mode === '0.4' ? '0.4.0-alpha.1' : '0.3.0-rc.4' },
     uid: prefix => `${prefix}-${mode.replace(/[^a-z0-9]/gi, '')}-${++uidCounter}`,
     agentRegistry: new Map(),
     agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }) },
@@ -390,8 +391,11 @@ test('cross-version .dshtransfer portable roundtrip: 0.3 export -> 0.4 sessionDa
 })
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 45000 }
+const nativeVersion = process.env.DSH_BOOT_MODULE
+  ? createRequire(process.env.DSH_BOOT_MODULE)('@deepseek-ai/dsh-app-boot/package.json').version
+  : ''
 
-test('real DSH 0.4.0: dsh-app-boot loadOverlayPatches + composeEntries verifies cordis.patch.yml defaults, user overrides, auxiliary-model slot runtime, and 0.2/0.3 skip warnings', native, async t => {
+test('real DSH 0.4.0: dsh-app-boot loadOverlayPatches + composeEntries verifies cordis.patch.yml defaults, user overrides, auxiliary-model slot runtime, and 0.2/0.3 skip warnings', { ...native, skip: nativeVersion !== '0.4.0-alpha.1' }, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
   const bootRequire = createRequire(process.env.DSH_BOOT_MODULE)
   const { boot, composeEntries, loadOverlayPatches } = await import(bootUrl.href)
@@ -520,7 +524,7 @@ test('real DSH 0.4.0: dsh-app-boot loadOverlayPatches + composeEntries verifies 
   )
 })
 
-test('real DSH 0.4.0: end-to-end .dshtransfer roundtrip (0.3 -> real 0.4 sessionData/createFromData -> live 0.4 turn & export -> strict 0.2/0.3 import)', native, async t => {
+test('real DSH: import legacy .dshtransfer, resume a turn, and export for older hosts', native, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
   // Trigger lazy host-session-patch preload on dsh-session before booting dsh-session-data-persisted.
   await import(new URL('../../dsh-session/lib/index.js', bootUrl).href).catch(() => {})
@@ -653,6 +657,7 @@ test('real DSH 0.4.0: end-to-end .dshtransfer roundtrip (0.3 -> real 0.4 session
     ctx: wrappedCtx04,
     dataRoot: dataRoot04,
     tavernVersion: '3.7.0',
+    hostCompatibility: { version: nativeVersion },
     uid: prefix => `${prefix}-real04-${++uidCounter}`,
     agentRegistry: realAgents,
     agentDefaultModel: { currentSelection: () => ({ provider: 'xver-fake', model: 'story' }) },
@@ -721,8 +726,9 @@ test('real DSH 0.4.0: end-to-end .dshtransfer roundtrip (0.3 -> real 0.4 session
   const apply04 = await harness04.importer.apply({ manifest: bundle03.manifest, files: bundle03.files })
   assert.deepEqual(apply04.results[0].failed, [])
   assert.equal(apply04.results[0].added, 1)
-  assert.deepEqual(callLog, ['sessionData.create', 'agents.createFromData'])
-  assert.equal(closeCalls, 1)
+  const usesNewSeedFormat = nativeVersion === '0.4.0-alpha.1'
+  assert.deepEqual(callLog, usesNewSeedFormat ? ['sessionData.create', 'agents.createFromData'] : ['agents.create'])
+  assert.equal(closeCalls, usesNewSeedFormat ? 1 : 0)
 
   const imported04ChatId = apply04.results[0].chatIds[0]
   const imported04Chat = publishedChats04.get(imported04ChatId)

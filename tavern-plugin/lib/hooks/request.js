@@ -51,6 +51,7 @@ export function registerRequestHooks({
   chatOverflowCompaction,
   ctx,
   foregroundStrategies,
+  hostCompatibility,
   mvuForegroundPolicyFor,
   openingRequest,
   persistClearedBodyEdits,
@@ -67,6 +68,11 @@ export function registerRequestHooks({
     return await requestPerformance.run('generateRequest', sessionId, () => next())
   })
 
+  // The supported host lines dispatch different terminal events. Use only the
+  // native event to avoid running the same recovery twice on bridged hosts.
+  const finishEvents = hostCompatibility
+    ? [hostCompatibility.version === '0.4.0-alpha.1' ? 'agent/request-finish' : 'agent/request-error']
+    : ['agent/request-finish', 'agent/request-error']
   // 前台 story/script 上下文溢出时，在 Chat 侧直接执行强制压缩并触发重试，
   // 不依赖 DSH 宿主检查 session.surface.replaceGeneration。
   if (typeof chatOverflowCompaction === 'function') {
@@ -93,12 +99,10 @@ export function registerRequestHooks({
       }
       return await next()
     }
-    ctx.on('agent/request-finish', handleOverflow, { prepend: true })
-    ctx.on('agent/request-error', handleOverflow, { prepend: true })
+    for (const event of finishEvents) ctx.on(event, handleOverflow, { prepend: true })
   }
 
-  ctx.on('agent/request-finish', tavernRetryLimiter.handle, { prepend: true })
-  ctx.on('agent/request-error', tavernRetryLimiter.handle, { prepend: true })
+  for (const event of finishEvents) ctx.on(event, tavernRetryLimiter.handle, { prepend: true })
 
   // DSH 0.4.0+ dsh-compaction-basic intercepts `max-tokens` (with `maxTokens !== undefined`)
   // and returns `{ kind: 'retry', beforeResend }`, discarding streamed partial prose / submit_story
@@ -116,8 +120,7 @@ export function registerRequestHooks({
 
   // Registered last with prepend, so it runs first: the retry limiter and DSH's
   // overflow compaction both see the normalized code.
-  ctx.on('agent/request-finish', normalizeProviderOverflow, { prepend: true })
-  ctx.on('agent/request-error', normalizeProviderOverflow, { prepend: true })
+  for (const event of finishEvents) ctx.on(event, normalizeProviderOverflow, { prepend: true })
 
   // Native clock and Skill hooks can append messages after the Tavern decision.
   // Filter the clock before DSH commits the step to the session history.
