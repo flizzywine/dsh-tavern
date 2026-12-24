@@ -23,6 +23,7 @@ import { applyChatPluginData, validateChatPluginRequest, assertPluginJson } from
 import { advanceStoryRevision } from './story-timeline.js'
 import {
   appendTavernHelperMessages,
+  boundedTavernSwipeId,
   deleteTavernHelperMessages,
   lastTavernHelperVariables,
   normalizeMessageId,
@@ -256,7 +257,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     const fields = variableMutationFields(option.type).concat(windowed || baseline.displayFrameVersion === 1 ? windowedVariableMutationFields : [])
     let selected = await options.resolveChatSlice(str(sessionId), [], fields)
     const matches = value => value?.denseMessages && (windowed || (value.chat.id === baseline.chatId
-      && value.chat._storageRevision === baseline.stateRevision
+      && (baseline.displayFrameVersion === 1 || value.chat._storageRevision === baseline.stateRevision)
       && (value.chat.tavernHelperLifecycleRevision || 0) === baseline.lifecycleRevision
       && mutationIsCurrent(value.chat, expectedLifecycleRevision) && value.chat.mvu?.enabled === true))
     if (!matches(selected)) return null
@@ -283,6 +284,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     const displayFrame = contextBaseline?.displayFrameVersion === 1
     const matchesScope = chat => mutationIsCurrent(chat, expectedLifecycleRevision)
       && (!(issueHistory || displayFrame) || contextBaseline.chatId === chat.id)
+      && (!displayFrame || contextBaseline.lifecycleRevision === (chat.tavernHelperLifecycleRevision || 0))
     const variableContext = async current => {
       if (issueHistory && !displayFrame && !settlement.has(str(sessionId))) {
         const window = await options.resolveVariableWindow?.(str(sessionId), STORY_OPENING_WINDOW, variableWindowFields)
@@ -350,12 +352,37 @@ export function createTavernScriptHostAdapter(options = {}) {
       return { updated: true, target: { type: 'character' }, characterVariables: structuredClone(saved) }
     }
     const canPatch = canPatchChat(chat, sessionId)
-    const messageId = canPatch && option?.type === 'message' ? scoped?.messageId ?? normalizeMessageId(chat.messages ?? [], option.message_id) : undefined
+    const baseRevision = chat._storageRevision
+    const olderFrame = displayFrame && option?.type === 'message' && contextBaseline.stateRevision !== baseRevision
+    let messageId
+    if (canPatch && option?.type === 'message') {
+      try { messageId = scoped?.messageId ?? normalizeMessageId(chat.messages ?? [], option.message_id) }
+      catch (error) {
+        if (olderFrame) return stale(chat)
+        throw error
+      }
+    }
     const row = messageId === undefined ? null : chat.messages[messageId]
+    if (olderFrame) {
+      // The replacement contains a whole snapshot. Only apply it to an unchanged target swipe.
+      const revision = contextBaseline.stateRevision
+      if (!Number.isSafeInteger(revision) || revision < 0 || revision >= baseRevision || !row) return stale(chat)
+      const slice = await options.resolveChatSliceAt?.(str(sessionId), revision, [messageId], variableMutationFields('message'))
+      const original = slice?.denseMessages ? slice.chat : await options.readChatRevision?.(chat.id, revision).catch(error => {
+        if (error?.code !== 'DSH_TAVERN_REVISION_NOT_FOUND') throw error
+      })
+      const prior = original?.messages[slice?.denseMessages ? 0 : messageId]
+      const priorCount = slice?.denseMessages ? slice.messageCount : original?.messages.length
+      const swipe = Object.hasOwn(option, 'swipe_id') ? Math.max(0, Number(option.swipe_id) || 0)
+        : boundedTavernSwipeId(row.swipeId, row.swipes?.length || 0, row.variables?.length || 0)
+      const relative = option.message_id == null || option.message_id === 'latest' || Number(option.message_id) < 0
+      if (!original || original._storageRevision !== revision || !sameChatScope(original, chat)
+        || (relative && priorCount !== chat.messages.length) || !sameVariableMessage(prior, row, messageId)
+        || !isDeepStrictEqual(prior.variables?.[swipe], row.variables?.[swipe])) return stale(chat)
+    }
     const before = !canPatch ? null : row
       ? { ...row, variables: Array.isArray(row.variables) ? row.variables.slice() : row.variables }
       : { variables: chat.variables, macroState: chat.macroState, tavernHelperScriptVariables: chat.tavernHelperScriptVariables && { ...chat.tavernHelperScriptVariables } }
-    const baseRevision = chat._storageRevision
     const compact = canPatch && contextBaseline?.chatId === chat.id
       && contextBaseline.stateRevision === baseRevision
       && contextBaseline.lifecycleRevision === (chat.tavernHelperLifecycleRevision || 0)
