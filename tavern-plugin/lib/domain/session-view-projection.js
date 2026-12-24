@@ -226,7 +226,7 @@ export function createSessionViewProjection({
         ? requestPerformance.stage('cardStage', () => readLiveCardStage(chat.cardPath)) : null
     ])
     const activity = activityOf(chat)
-    const { debugTurns, latestAssistantTurn: latestStoryTurn, latestAssistantMessageId, displayRoundOrder, polishedTurns, autoPolishedTurns } = latestTurnFields(chat, !storyTranscriptRead)
+    const { debugTurns, latestAssistantTurn: latestStoryTurn, latestAssistantMessageId, latestReplyVersion, displayRoundOrder, polishedTurns, autoPolishedTurns } = latestTurnFields(chat, !storyTranscriptRead)
     const forkTurnsByMessageId = storyTranscriptRead ? {} : forkTurnsForChat(chat)
     const {inputSources,inputTemplateDisplays}=inputFieldsProjection.project(persistedProjection ? chat : {...chat,_storageRevision:undefined}, options.inputChanges)
     const openingHost = sessionOpeningDescriptor(chat, card)
@@ -323,6 +323,7 @@ export function createSessionViewProjection({
       // distances from this list; no saved turn or native mapping is rewritten.
       displayRoundOrder,
       latestAssistantMessageId,
+      latestReplyVersion,
       forkTurnsByMessageId,
       latestAssistantTurn: latestStoryTurn,
       // While a body is being replaced, stream text belongs to the story row
@@ -402,13 +403,23 @@ export function createSessionViewProjection({
       debugTurns.push({ turn, preview: source.slice(0, 90), chars: source.length })
     }
     const latestAssistantTurn = Number(debugTurns[0]?.turn) || 0
+    const latestReplyVersion = latestAssistantRow && latestAssistantRow === messages.at(-1)
+      && latestAssistantRow.greeting !== true && latestAssistantRow.placeholder !== true
+      && Array.isArray(latestAssistantRow.swipes) && latestAssistantRow.swipes.length > 1
+      ? {
+        turn: latestAssistantTurn,
+        messageUid: str(latestAssistantRow.messageUid || ''),
+        swipeId: Math.max(0, Math.min(latestAssistantRow.swipes.length - 1, Number(latestAssistantRow.swipeId) || 0)),
+        count: latestAssistantRow.swipes.length
+      }
+      : null
     if (isPlayChat(chat)) {
       const latestAssistantMessageId = str(latestAssistantRow?.messageUid || latestAssistantRow?.id)
-      return { debugTurns, latestAssistantTurn, latestAssistantMessageId, displayRoundOrder, polishedTurns, autoPolishedTurns }
+      return { debugTurns, latestAssistantTurn, latestAssistantMessageId, latestReplyVersion, displayRoundOrder, polishedTurns, autoPolishedTurns }
     }
     const liveSession = includeNative ? sessionStore.get(str(chat.sessionId)) || agentRegistry.get(str(chat.sessionId))?.session : null
     const latestAssistant = includeNative && latestAssistantTurn > 0 ? assistantResultForTurn(liveSession, latestAssistantTurn) : null
-    return { debugTurns, latestAssistantTurn, latestAssistantMessageId: str(latestAssistant?.event?.data?.message?.id), displayRoundOrder, polishedTurns, autoPolishedTurns }
+    return { debugTurns, latestAssistantTurn, latestAssistantMessageId: str(latestAssistant?.event?.data?.message?.id), latestReplyVersion, displayRoundOrder, polishedTurns, autoPolishedTurns }
   }
   function replyProjectionsOf(chat) {
     const messages = Array.isArray(chat && chat.messages) ? chat.messages : []

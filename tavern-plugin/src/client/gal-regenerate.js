@@ -41,7 +41,23 @@ async function galStopRegeneration(sessionId, target, started, turn) {
     finally { notifyRegenerating(sessionId, false, { foreground: false }); }
 }
 
+async function galSwitchReplyVersion(sessionId, swipeId, version) {
+    const result = await rpc("switchReplyVersion", {
+        swipeId,
+        ...(version && version.turn ? { turn: version.turn } : {}),
+        ...(version && version.messageUid ? { messageUid: version.messageUid } : {})
+    }, sessionId);
+    if (result && result.view && typeof liveTavernView !== "undefined" && liveTavernView && typeof liveTavernView.setView === "function") {
+        liveTavernView.setView(sessionId, result.view);
+    }
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsh-tavern-story-mutated", { detail: { sessionId } }));
+    liveTavernView.invalidate(sessionId);
+    if (typeof tavernStoryInputChanged === "function") tavernStoryInputChanged(window, sessionId);
+}
+
 function GalRegenerate(props) {
     const messageId=props.useChat(latestTavernAssistantMessageId);
-    return stageViews ? React.createElement(stageViews.regenerate.Regenerate,{...props,messageId,commands:{submit:galSubmitRegeneration,stop:galStopRegeneration}}) : null;
+    const live=useLiveTavernView(props.sessionId,"gal-regen:"+String(messageId||""));
+    const replyVersion=live.view&&live.view.latestReplyVersion||null;
+    return stageViews ? React.createElement(stageViews.regenerate.Regenerate,{...props,messageId,replyVersion,commands:{submit:galSubmitRegeneration,stop:galStopRegeneration,switchVersion:galSwitchReplyVersion}}) : null;
 }

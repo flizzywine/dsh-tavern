@@ -461,6 +461,58 @@ function createTavernStoryTranscriptFeature(deps) {
 			h('circle', { cx: '12', cy: '12', r: '3' }))
 	}
 
+	function StoryReplyVersionNav(props) {
+		const [switching, setSwitching] = React.useState(false)
+		const count = Math.max(1, Number(props.count) || 1)
+		const current = Math.max(0, Math.min(count - 1, Number(props.swipeId) || 0))
+		if (count <= 1) return null
+		async function select(nextSwipeId) {
+			if (switching || props.disabled || nextSwipeId < 0 || nextSwipeId >= count || nextSwipeId === current) return
+			const id = String(props.sessionId || '')
+			setSwitching(true)
+			try {
+				const result = await rpc('switchReplyVersion', {
+					swipeId: nextSwipeId,
+					...(props.turn ? { turn: props.turn } : {}),
+					...(props.messageUid ? { messageUid: props.messageUid } : {})
+				}, id)
+				if (result && result.view && typeof liveTavernView !== 'undefined' && liveTavernView && typeof liveTavernView.setView === 'function') {
+					liveTavernView.setView(id, result.view)
+				}
+				if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsh-tavern-story-mutated', { detail: { sessionId: id } }))
+				if (typeof tavernErrorHub !== 'undefined' && tavernErrorHub && typeof tavernErrorHub.resolve === 'function') tavernErrorHub.resolve('切换正文版本')
+			} catch (error) {
+				if (typeof tavernErrorHub !== 'undefined' && tavernErrorHub && typeof tavernErrorHub.report === 'function') tavernErrorHub.report('切换正文版本', error)
+			} finally {
+				if (typeof liveTavernView !== 'undefined' && liveTavernView && typeof liveTavernView.invalidate === 'function') liveTavernView.invalidate(id)
+				if (typeof tavernStoryInputChanged === 'function') tavernStoryInputChanged(window, id)
+				setSwitching(false)
+			}
+		}
+		const disabled = switching || Boolean(props.disabled)
+		const label = '正文版本 ' + (current + 1) + '/' + count
+		return h('span', { className: 'dsh-tavern-reply-version-nav', role: 'group', 'aria-label': label },
+			h('button', {
+				type: 'button',
+				className: 'dsh-tavern-reply-version-btn',
+				disabled: disabled || current <= 0,
+				'aria-label': '上一版正文',
+				title: '上一版正文',
+				onClick: function () { void select(current - 1) }
+			}, h('svg', { width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+				h('path', { d: 'M10 3.5L5.5 8 10 12.5' }))),
+			h('span', { className: 'dsh-tavern-reply-version-count', 'aria-live': 'polite' }, (current + 1) + '/' + count),
+			h('button', {
+				type: 'button',
+				className: 'dsh-tavern-reply-version-btn',
+				disabled: disabled || current >= count - 1,
+				'aria-label': '下一版正文',
+				title: '下一版正文',
+				onClick: function () { void select(current + 1) }
+			}, h('svg', { width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+				h('path', { d: 'M6 3.5L10.5 8 6 12.5' }))))
+	}
+
 	function StoryTranscriptActions(props) {
 		const row = props.row, transcript = props.transcript
 		const [busy, setBusy] = React.useState('')
@@ -580,7 +632,23 @@ function createTavernStoryTranscriptFeature(deps) {
 		const turn = row.key === 'turn:' + row.legacyTurn ? row.legacyTurn : null
 		const assistantActions = replyActions && row.role === 'assistant' && isPlayMode(props.view?.mode)
 		const actionProps = { sessionId: props.sessionId, turn }
+		const rowVersionCount = Number(row.message && row.message.replyVersionCount) || 0
+		const viewVersion = props.latest && props.view && props.view.latestReplyVersion ? props.view.latestReplyVersion : null
+		const versionCount = rowVersionCount > 1 ? rowVersionCount : (viewVersion && Number(viewVersion.count) > 1 ? Number(viewVersion.count) : 0)
+		const versionSwipeId = rowVersionCount > 1
+			? Math.max(0, Number(row.message && row.message.swipeId) || 0)
+			: (viewVersion ? Math.max(0, Number(viewVersion.swipeId) || 0) : 0)
+		const versionNav = props.latest && row.role === 'assistant' && !row.greeting && !row.streaming && versionCount > 1
+			? h(StoryReplyVersionNav, {
+				sessionId: props.sessionId,
+				turn: turn || (viewVersion ? viewVersion.turn : null),
+				messageUid: row.messageUid || (viewVersion ? viewVersion.messageUid : ''),
+				swipeId: versionSwipeId,
+				count: versionCount,
+				disabled: Boolean(busy) || props.running === true
+			}) : null
 		return h('div', { className: 'dsh-tavern-story-row-actions', 'data-story-latest-actions': props.latest || undefined },
+			versionNav,
 			row.role === 'user' ? hideButton : copyButton,
 			editButton,
 			row.role === 'user' ? copyButton : hideButton,

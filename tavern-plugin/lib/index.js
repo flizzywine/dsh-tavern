@@ -2687,7 +2687,7 @@ export async function apply(ctx, config) {
     return await readIndex()
   }
   // ---------- 重新生成正文（生成即替换，无确认） ----------
-  const { regenerate: nativeRegenBody, regenerateWithProvider, recover: recoverRegeneration, rollback: rollbackTurn, rollbackTo: rollbackToTurn, interrupt: interruptTurn, undoRollback: undoRollbackTurn } = createRoundHistory({
+  const { regenerate: nativeRegenBody, regenerateWithProvider, switchReplyVersion, recover: recoverRegeneration, rollback: rollbackTurn, rollbackTo: rollbackToTurn, interrupt: interruptTurn, undoRollback: undoRollbackTurn } = createRoundHistory({
     chatBackedPlay: true,
     toolNetworkFor: name => pluginApi.toolNetworkFor(name),
     extractWorldbookReadEntries: (session, turn) => playWorldbooks.extractTurnReadEntries(session, turn),
@@ -3188,7 +3188,7 @@ export async function apply(ctx, config) {
       candidateGenerator, candidateTasks, chatForSession, compactionAbort, conversationBackgroundSettings,
       conversationGuides, ctx, messageDeletion, messageVisibility,
       notifyPluginTimeline, pluginSettlementProgress, readBackgroundSuppression, readTavernSettings, reconcileStory,
-      reconcileWhenIdle, regenBody, requestPerformance, retrySettlement, rollbackTurn,
+      reconcileWhenIdle, regenBody, requestPerformance, retrySettlement, rollbackTurn, switchReplyVersion,
       rollbackToTurn, rotateForegroundSession: (sessionId, options) => foregroundSessionRotation.rotate(sessionId, options), runtimeGeneration, sessionActivity, sessionOperation, sessionSignals, sessionStateForSession,
       sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str, syncBoundPlayerPersona, templateHistoryFrom,
       turnOrchestrator, undoRollbackTurn, updateChat, view, withCompactionSession, withForegroundTaskAgent,

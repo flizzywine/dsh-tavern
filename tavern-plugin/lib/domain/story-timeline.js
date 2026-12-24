@@ -2,6 +2,7 @@ import { createScopedMessages } from './scoped-messages.js'
 import { applyWidgetVariableIntent, assertWidgetSettlementAdmission, cancelWidgetVariableEdits } from './widget-variable-transaction.js'
 import { participantOf } from './background-members.js'
 import { clearRegenerationFailure } from './regeneration-discard.js'
+import { switchReplyVersionInChat } from './reply-versions.js'
 function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
 }
@@ -789,6 +790,68 @@ export function createStoryTimeline(options = {}) {
       }
       chat.candidateAgent = null
       value = { status: 'edited', revision: chat.timeline.revision }
+    }
+    else if (intent.kind === 'body.switch-version') {
+      cancelWidgetVariableEdits(chat)
+      const index = latestCommittedAssistantIndex(chat.messages)
+      if (index !== chat.messages.length - 1 || chat.messages[index]?.greeting) {
+        throw new Error('只能切换最新一轮正文的版本')
+      }
+      if (intent.turn !== undefined && Number(intent.turn) > 0 && Number(chat.messages[index]?.turn) !== Number(intent.turn)) {
+        throw new Error('最新一轮正文已变化，请刷新后重试')
+      }
+      if (typeof intent.messageUid === 'string' && intent.messageUid && chat.messages[index]?.messageUid && chat.messages[index].messageUid !== intent.messageUid) {
+        throw new Error('最新一轮正文已变化，请刷新后重试')
+      }
+      const switched = switchReplyVersionInChat(chat, index, intent.swipeId)
+      if (!switched.changed) {
+        value = { status: 'unchanged', revision: chat.timeline.revision, swipeId: switched.swipeId, count: switched.count, needsSettlement: false }
+      } else {
+        advanceStoryRevision(chat.timeline)
+        for (const operation of Object.values(chat.timeline.operations)) {
+          if (operation && operation.kind === 'agent' && operation.status === 'running') {
+            operation.status = 'cancelled'
+          }
+          if (operation && ['pending', 'running'].includes(operation.background?.phase)) {
+            operation.background = { ...operation.background, phase: 'cancelled', updatedAt: now() }
+          }
+        }
+        const round = backgroundBody(chat)
+        const activeTurn = Number(chat.messages[index]?.turn) || 0
+        if (round && (!activeTurn || Number(round.turn) === activeTurn)) {
+          round.committedRevision = chat.timeline.revision
+          const targetPhase = switched.needsSettlement
+            ? 'pending'
+            : (chat.settleStatus === 'failed' ? 'failed' : 'completed')
+          round.background = { phase: targetPhase, role: 'settlement', updatedAt: now() }
+        }
+        const checkpoint = chat.timeline.checkpoints.at(-1)
+        for (const [role, participant] of Object.entries(chat.timeline.participants)) {
+          if (!persistentParticipant(participant.lifetime)) continue
+          const previous = object(checkpoint?.participants?.[role])
+          const source = participantCheckpointSource(previous)
+          const needsSession = !str(participant.sessionId)
+          const boundary = participant.requiresNewSessionOnRewind !== true && source?.sessionId === participant.sessionId ? source.boundary : -1
+          chat.timeline.participants[role] = {
+            ...participant,
+            status: needsSession ? 'needs-session' : 'needs-rewind',
+            sessionId: needsSession ? '' : participant.sessionId,
+            formatVersion: source?.formatVersion || 3,
+            boundary: needsSession ? null : boundary,
+            rewindTo: needsSession ? null : boundary,
+            syncedRevision: null,
+            updatedAt: now()
+          }
+        }
+        chat.candidateAgent = null
+        value = {
+          status: 'switched',
+          revision: chat.timeline.revision,
+          swipeId: switched.swipeId,
+          count: switched.count,
+          needsSettlement: switched.needsSettlement
+        }
+      }
     }
     else if (intent.kind === 'body.polish') {
       // 自动精修: the same reply in better words. Its settlement, choices, stage and the background

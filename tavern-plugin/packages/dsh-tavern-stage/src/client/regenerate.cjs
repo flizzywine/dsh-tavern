@@ -12,12 +12,13 @@ const React={...react,useEffect:effect(react.useEffect),useLayoutEffect:effect(r
     return react.createElement(type,guarded,...children);
 }};
 function GalRegenerate(props) {
-    const {submit:galSubmitRegeneration,stop:galStopRegeneration}=props.commands;
+    const {submit:galSubmitRegeneration,stop:galStopRegeneration,switchVersion:galSwitchReplyVersion}=props.commands;
     const h = React.createElement;
     const messageId = props.messageId;
     const [target, setTarget] = React.useState("body");
     const [guidance, setGuidance] = React.useState("");
     const [busy, setBusy] = React.useState(false);
+    const [switchingVersion, setSwitchingVersion] = React.useState(false);
     // stopping - the wait shows 「正在停止」 until the run has ended.
     const [stopping, setStopping] = React.useState(false);
     const stopRef = React.useRef(false); // 停止 was asked for this submit
@@ -115,8 +116,23 @@ function GalRegenerate(props) {
         ["director", (globalThis.__dshTavernT?.("stageRegenerate.a369bc55") ?? "舞台指导"), (globalThis.__dshTavernT?.("stageRegenerate.5b119bf7") ?? "保留正文与变量，重新生成本轮演出")],
         ["choices", (globalThis.__dshTavernT?.("stageRegenerate.221ee0cc") ?? "选项"), (globalThis.__dshTavernT?.("stageRegenerate.159151a1") ?? "保留正文、变量与舞台，只重新生成本轮选项")]
     ];
+    const replyVersion = props.replyVersion && Number(props.replyVersion.count) > 1 ? props.replyVersion : null;
+    async function switchReplyVersion(nextSwipeId) {
+        if (!replyVersion || typeof galSwitchReplyVersion !== "function" || busy || switchingVersion || props.busy || props.historical) return;
+        const count = Number(replyVersion.count);
+        if (nextSwipeId < 0 || nextSwipeId >= count || nextSwipeId === Number(replyVersion.swipeId)) return;
+        setSwitchingVersion(true);
+        try {
+            await galSwitchReplyVersion(props.sessionId, nextSwipeId, replyVersion);
+            if (!disposed && lifetime.current.active) props.onClose();
+        } catch (error) {
+            if (!disposed && lifetime.current.active) report("切换正文版本", error);
+        } finally {
+            if (!disposed && lifetime.current.active) setSwitchingVersion(false);
+        }
+    }
     // fork-gal-confirm: the stage's confirm dialogs, drawn by a skin's art.confirm (stage-skin-adv.md).
-    return h("form", { ref: root, className: "fork-gal-menu-panel fork-gal-regenerate fork-gal-confirm", role: "dialog", "aria-modal": true, "aria-label": (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), "aria-busy": busy, onSubmit: submit,
+    return h("form", { ref: root, className: "fork-gal-menu-panel fork-gal-regenerate fork-gal-confirm", role: "dialog", "aria-modal": true, "aria-label": (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), "aria-busy": busy || switchingVersion, onSubmit: submit,
         onClick: event => event.stopPropagation(), onKeyDown: event => event.stopPropagation(), onContextMenu: event => { event.preventDefault(); event.stopPropagation(); dismiss(); } },
         // the empty first child: dsh-pocket's phone stylesheet otherwise takes this dialog (h2 ending in the 「?」 button) for DSH's
         // settings dialog — the stopgap of Modal in src/client/asset-pack-ui.js (bug:asset-figure-dialog-phone), deleted with it.
@@ -125,8 +141,14 @@ function GalRegenerate(props) {
         h("h2", null, (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), typeof HelpTip === "function" ? h(HelpTip, { label: (globalThis.__dshTavernT?.("stageRegenerate.abd7f947") ?? "重新生成说明") }, targets.map(([id, label, note]) => h("span", { key: id }, label + "：" + note))) : null),
         // the target is the shared Segmented in the stage skin (was native
         // radios); ←→ choose, each option keeps its one-line title.
-        h(Segmented, { base: "fork-gal-config-seg", className: "fork-gal-regenerate-targets", label: (globalThis.__dshTavernT?.("stageRegenerate.6c583522") ?? "重新生成目标"), value: target, disabled: busy, onChange: setTarget,
+        h(Segmented, { base: "fork-gal-config-seg", className: "fork-gal-regenerate-targets", label: (globalThis.__dshTavernT?.("stageRegenerate.6c583522") ?? "重新生成目标"), value: target, disabled: busy || switchingVersion, onChange: setTarget,
             options: targets.map(([id, label, note]) => [id, label, false, note, { "data-target": id }]) }),
+        target === "body" && replyVersion && !props.historical ? h("div", { className: "fork-gal-regenerate-versions", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginTop: "6px" } },
+            h("span", { className: "fork-gal-confirm-label" }, "已存正文版本"),
+            h("span", { className: "dsh-tavern-reply-version-nav", role: "group", "aria-label": "正文版本 " + (Number(replyVersion.swipeId) + 1) + "/" + Number(replyVersion.count) },
+                h("button", { type: "button", className: "dsh-tavern-reply-version-btn", disabled: busy || switchingVersion || props.busy || Number(replyVersion.swipeId) <= 0, "aria-label": "上一版正文", title: "上一版正文", onClick: () => void switchReplyVersion(Number(replyVersion.swipeId) - 1) }, "‹"),
+                h("span", { className: "dsh-tavern-reply-version-count" }, (Number(replyVersion.swipeId) + 1) + "/" + Number(replyVersion.count)),
+                h("button", { type: "button", className: "dsh-tavern-reply-version-btn", disabled: busy || switchingVersion || props.busy || Number(replyVersion.swipeId) >= Number(replyVersion.count) - 1, "aria-label": "下一版正文", title: "下一版正文", onClick: () => void switchReplyVersion(Number(replyVersion.swipeId) + 1) }, "›"))) : null,
         // the words in a span: a skin's drawn dialog (art.confirm.label) sets them on its label plate.
         h("label", { className: "fork-gal-regenerate-guidance" }, h("span", { className: "fork-gal-confirm-label" }, (globalThis.__dshTavernT?.("stageRegenerate.66e4412e") ?? "本次指导（可选）")),
             h(TextArea, { rows: 2, value: guidance, disabled: busy, onChange: setGuidance })),

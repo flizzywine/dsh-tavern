@@ -349,7 +349,12 @@ test('被截断的重新生成保留已生成的部分正文，两种路径结�
   }
   const strip = chat => {
     const value = comparable(chat)
-    if (value.messages?.length) value.messages.at(-1).ts = 0
+    if (value.messages?.length) {
+      value.messages.at(-1).ts = 0
+      if (Array.isArray(value.messages.at(-1).replyVersions)) {
+        for (const entry of value.messages.at(-1).replyVersions) if (entry && 'ts' in entry) entry.ts = 0
+      }
+    }
     if (value.nativeSync) value.nativeSync.at = 0
     for (const op of Object.values(value.timeline.operations)) if (op.regenerationId) op.regenerationId = 'R'
     return JSON.parse(JSON.stringify(value).replace(/tavern-regen:[0-9a-f-]+/g, 'tavern-regen:R'))

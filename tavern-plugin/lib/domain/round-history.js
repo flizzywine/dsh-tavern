@@ -704,7 +704,7 @@ export function createRoundHistory({
       const { chat: next, operationId: bodyOperationId } = commitRegeneratedRound({
         timeline: storyTimeline, chat: draft, turn: storyTurn, userText: str(originalUser?.text), baseline,
         frame: cloneFrame(candidateFrame), frameTurn: storyTurn, projectionWarnings: prose.projectionWarnings,
-        replacement: failedTail ? { appendMessages: [...failedTailMessages, row] } : { originalChat, row, assistantIndex: oldAssistantIndex, inputIndex, messageUid: targetMessageUid }
+        replacement: failedTail ? { appendMessages: [...failedTailMessages, row] } : { originalChat, row, assistantIndex: oldAssistantIndex, inputIndex, messageUid: targetMessageUid, guidance: guide }
       })
       const appendAnchor = appending ? attemptNativeAnchor(session, eventStart, syntheticTurn) : null
       const rewriteFailedTail = failedTail && (keptStreamed || appendAnchor === null)
@@ -1232,5 +1232,72 @@ export function createRoundHistory({
     }
   }
 
-  return Object.freeze({ regenerate, regenerateWithProvider, recover: regenerationRecovery.recover, rollback: rollbackTurn, rollbackTo: rollbackToTurn, interrupt: interruptTurn, undoRollback })
+  async function switchReplyVersion(sessionId, options = {}) {
+    const id = str(sessionId)
+    const chat = await loadFullChat(id, options.chatId)
+    if (!chat) throw new Error('聊天不存在')
+    if (!['story', 'script'].includes(chat.mode || 'story')) throw new Error('当前对话不支持切换正文版本')
+    if (pendingRegenerations.has(chat.id) || pendingRollbacks.has(chat.id)) {
+      throw new Error('正文正在重新生成或回退，请等待完成后再切换版本')
+    }
+    const agent = sessions.get(chat.sessionId || id)
+    if (agent?.phase?.kind === 'running' || chat.regenInProgress) {
+      throw new Error('请等待当前正文生成完成后再切换版本')
+    }
+    const swipeId = Number(options.swipeId)
+    if (!Number.isInteger(swipeId) || swipeId < 0) throw new Error('目标正文版本不合法')
+    pendingRegenerations.add(chat.id)
+    try {
+      if (typeof cancelSettlement === 'function') {
+        await cancelSettlement(chat.id, { wait: false }).catch(() => {})
+      }
+      let switched = null
+      let activeTurn = 0
+      const saved = await updateChat(chat.id, current => {
+        if (sessions.get(current.sessionId || id)?.phase?.kind === 'running' || current.regenInProgress) {
+          throw new Error('请等待当前正文生成完成后再切换版本')
+        }
+        const applied = storyTimeline.apply({
+          chat: current,
+          detach: false,
+          intent: {
+            kind: 'body.switch-version',
+            swipeId,
+            ...(options.turn !== undefined ? { turn: Number(options.turn) } : {}),
+            ...(typeof options.messageUid === 'string' && options.messageUid ? { messageUid: options.messageUid } : {})
+          }
+        })
+        switched = applied.value
+        const latestRow = applied.chat.messages?.at(-1)
+        activeTurn = Number(latestRow?.turn) || 0
+        if (switched.status === 'switched') {
+          applied.chat.tavernHelperLifecycleRevision = Math.max(0, Number(applied.chat.tavernHelperLifecycleRevision) || 0) + 1
+          return applied.chat
+        }
+        return undefined
+      }, { source: 'foreground.switch-reply-version' })
+      const effectiveChat = saved || chat
+      if (switched?.status === 'switched') {
+        try { await notifyRegeneration?.(effectiveChat.sessionId || id, { turn: activeTurn }) } catch {}
+        try { await replyCommitted?.(effectiveChat.sessionId || id, effectiveChat._storageRevision) } catch {}
+        if (switched.needsSettlement && typeof queueSettlement === 'function') {
+          void Promise.resolve().then(() => queueSettlement(effectiveChat.id)).catch(error => {
+            console.warn('dsh-tavern: 切换正文版本后补结失败', String(error?.message || error))
+          })
+        }
+      }
+      const result = await view(effectiveChat, await readChatCard(effectiveChat))
+      result.switchedVersion = {
+        changed: switched?.status === 'switched',
+        swipeId: switched?.swipeId ?? swipeId,
+        count: switched?.count ?? 1,
+        turn: activeTurn
+      }
+      return result
+    } finally {
+      pendingRegenerations.delete(chat.id)
+    }
+  }
+
+  return Object.freeze({ regenerate, regenerateWithProvider, switchReplyVersion, recover: regenerationRecovery.recover, rollback: rollbackTurn, rollbackTo: rollbackToTurn, interrupt: interruptTurn, undoRollback })
 }
