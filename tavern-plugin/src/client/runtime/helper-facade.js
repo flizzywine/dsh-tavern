@@ -607,6 +607,15 @@
                 return chatData.save();
             }
 			const extensionSettings = Object.assign(Object.create(null), copy(context().extensionSettings || {}));
+			function projectSetting(object, key, read) {
+				const target = object && typeof object === "object" && !Array.isArray(object) ? object : {};
+				return new Proxy(target, { get(settings, field) { return field === key ? read(settings[field]) : settings[field]; } });
+			}
+			function enabledCharacterKeys() {
+				const character = options.characterScriptsEnabled ? sillyTavern.characters?.[sillyTavern.characterId] : undefined;
+				// The legacy Helper uses the display name. Workshop also checks the ST avatar.
+				return [...new Set([character?.avatar, character?.name].filter(Boolean))];
+			}
 			// Tavern applies enabled card regexes without ST's per-avatar opt-in.
 			// Project that host-owned permission without persisting a fabricated setting.
 			const settingsView = (official = false) => new Proxy(extensionSettings, {
@@ -617,6 +626,8 @@
 				get: function (target, key) {
                     if (key === "mvu_settings" && options.projectMvuSettings) return options.projectMvuSettings(target[key], official);
                     if (key === "regex" && !Array.isArray(target.regex)) return options.readGlobalRegexes ? options.readGlobalRegexes() : [];
+					if (key === "tavern_helper") return projectSetting(target[key], "script", script =>
+						projectSetting(script, "enabled", enabled => projectSetting(enabled, "characters", enabledCharacterKeys)));
 					if (key !== "character_allowed_regex") return target[key];
 					const allowed = Array.isArray(target[key]) ? target[key].slice() : [];
 					const character = context().character;

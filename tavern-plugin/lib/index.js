@@ -1562,7 +1562,7 @@ export async function apply(ctx, config) {
       return readTavernHelperScriptTrees(source)
     }
     const card = await readChatCard(chat)
-    if (kind === 'card') return cardViewOf(card, chat)
+    if (kind === 'card') return cardViewOf(card, chat, groupOfMode(chat.mode) === 'play' ? 'session-card' : 'view')
     const record = await worldBooks.bound(chat.cardPath, card, chat)
     return record ? projectTavernHelperWorldbook(record.view) : null
   } })
