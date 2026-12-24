@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -591,6 +591,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
   function buildLoaderEnv({
     failCreateFromData = false, failSetupBeforeCreateFromData = false, legacyHost = false,
     reserveDeletionFails = false, version = '0.4.0-alpha.1', failLegacyCreate = false, failLegacyDispose = false,
+    failFlush = false, replaceAtFlush = false, failSeedAcquire = false,
   } = {}) {
     const openWriters = new Set()
     const liveAgents = new Map()
@@ -633,6 +634,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
         const dir = sessionDirFor(sessionId)
         await mkdir(dir, { recursive: true })
         await writeFile(sessionFileFor(sessionId), JSON.stringify({ header: { id: sessionId, ...meta }, seed: options.seed }) + '\n')
+        if (failSeedAcquire) throw new Error('seed acquisition failed')
         openWriters.add(sessionId)
         closeCounts.set(sessionId, 0)
         return {
@@ -715,7 +717,15 @@ test('save import: createFromData ownership (no double data.close) and real seed
       hostCompatibility: { version: legacyHost ? '0.3.0-rc.4' : version },
       uid: prefix => `${prefix}-${++uidCounter}`,
       agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) },
-      sessionStore: { flush: async () => {} },
+      sessionStore: { async flush(session) {
+        if (replaceAtFlush) {
+          const dir = sessionDirFor(session.id)
+          await rename(dir, dir + '-original')
+          await mkdir(dir)
+          await writeFile(path.join(dir, 'keep'), 'other owner')
+        }
+        if (failFlush) throw new Error('flush failed')
+      } },
       profileData: { writeBytes: async () => {} },
       fileResources: {
         list: async () => [],
@@ -786,15 +796,33 @@ test('save import: createFromData ownership (no double data.close) and real seed
   const fallbackSessionId = fallbackRmEnv.createdCalls[0].sessionId
   assert.equal(existsSync(fallbackRmEnv.sessionDirFor(fallbackSessionId)), true, 'preserve the session when deletion is refused')
 
-  // 0.3.0-rc.4 exposes both APIs and still needs the legacy seed path.
-  const legacyEnv = buildLoaderEnv({ version: '0.3.0-rc.4' })
+  // 0.3 needs explicit create mode when the two seeded-session APIs are present.
+  const host03 = buildLoaderEnv({ version: '0.3.0-rc.4' })
+  const result03 = await host03.loaders.importGameSave({ fileB64: makeSaveB64() })
+  assert.equal(host03.createdCalls.map(c => c.kind).join(','), 'sessionData.create,agents.createFromData')
+  assert.equal(host03.createdCalls[1].options.mode, 'create')
+  assert.equal(existsSync(host03.sessionDirFor(result03.sessionId)), true)
+
+  const legacyEnv = buildLoaderEnv({ legacyHost: true })
   const legacyResult = await legacyEnv.loaders.importGameSave({ fileB64: makeSaveB64() })
   assert.equal(legacyEnv.createdCalls.map(c => c.kind).join(','), 'agents.create')
   assert.equal(existsSync(legacyEnv.sessionDirFor(legacyResult.sessionId)), true)
 
   const failedLegacy = buildLoaderEnv({ legacyHost: true, failLegacyCreate: true })
   await assert.rejects(failedLegacy.loaders.importGameSave({ fileB64: makeSaveB64() }), /legacy startup failed/)
-  assert.equal(existsSync(failedLegacy.sessionDirFor(failedLegacy.createdCalls[0].input.sessionId)), false)
+  assert.equal(existsSync(failedLegacy.sessionDirFor(failedLegacy.createdCalls[0].input.sessionId)), true)
+
+  const failedSeed = buildLoaderEnv({ failSeedAcquire: true })
+  await assert.rejects(failedSeed.loaders.importGameSave({ fileB64: makeSaveB64() }), /seed acquisition failed/)
+  assert.equal(existsSync(failedSeed.sessionDirFor(failedSeed.createdCalls[0].sessionId)), true)
+
+  for (const replaceAtFlush of [false, true]) {
+    const env = buildLoaderEnv({ legacyHost: true, failFlush: true, replaceAtFlush })
+    await assert.rejects(env.loaders.importGameSave({ fileB64: makeSaveB64() }), /flush failed/)
+    const dir = env.sessionDirFor(env.createdCalls[0].input.sessionId)
+    assert.equal(existsSync(dir), replaceAtFlush)
+    if (replaceAtFlush) assert.equal(existsSync(path.join(dir, 'keep')), true)
+  }
 
   const stillOpen = buildLoaderEnv({ legacyHost: true, failLegacyDispose: true })
   await assert.rejects(stillOpen.loaders.importGameSave({ fileB64: makeSaveB64() }), /legacy writer was not disposed/)

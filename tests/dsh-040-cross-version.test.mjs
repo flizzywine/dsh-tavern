@@ -574,7 +574,7 @@ test('real DSH: import legacy .dshtransfer, resume a turn, and export for older 
   t.after(() => ctx.stop?.() ?? ctx.dispose?.())
 
   if (typeof ctx.get('sessionData')?.create !== 'function' || typeof ctx.get('agents')?.createFromData !== 'function') {
-    t.skip('host does not expose 0.4.0 sessionData.create + agents.createFromData')
+    t.skip('host does not expose sessionData.create + agents.createFromData')
     return
   }
 
@@ -597,7 +597,7 @@ test('real DSH: import legacy .dshtransfer, resume a turn, and export for older 
   }
   ctx.llm.registerAdapter(['deepseek-official', 'xver-fake'], new EchoAdapter())
 
-  // Spy on real sessionData.create and agents.createFromData to verify exact 0.4 path is taken.
+  // Spy on the host APIs that acquire the seeded Session and start its Agent.
   const realSessionData = ctx.get('sessionData')
   const realAgents = ctx.get('agents')
   const callLog = []
@@ -616,6 +616,7 @@ test('real DSH: import legacy .dshtransfer, resume a turn, and export for older 
       if (prop === 'createFromData') {
         return async (...args) => {
           callLog.push('agents.createFromData')
+          assert.equal(args[1].mode, 'create')
           return await target.createFromData(...args)
         }
       }
@@ -726,9 +727,8 @@ test('real DSH: import legacy .dshtransfer, resume a turn, and export for older 
   const apply04 = await harness04.importer.apply({ manifest: bundle03.manifest, files: bundle03.files })
   assert.deepEqual(apply04.results[0].failed, [])
   assert.equal(apply04.results[0].added, 1)
-  const usesNewSeedFormat = nativeVersion === '0.4.0-alpha.1'
-  assert.deepEqual(callLog, usesNewSeedFormat ? ['sessionData.create', 'agents.createFromData'] : ['agents.create'])
-  assert.equal(closeCalls, usesNewSeedFormat ? 1 : 0)
+  assert.deepEqual(callLog, ['sessionData.create', 'agents.createFromData'])
+  assert.equal(closeCalls, 1)
 
   const imported04ChatId = apply04.results[0].chatIds[0]
   const imported04Chat = publishedChats04.get(imported04ChatId)

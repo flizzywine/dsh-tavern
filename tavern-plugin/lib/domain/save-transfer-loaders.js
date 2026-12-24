@@ -143,13 +143,16 @@ export function createSaveTransferLoaders({
     return await workspace?.detachSession?.(sessionId)
   }
 
-  // A legacy backend may expose only the file location. Prove the generated
-  // session directory was absent before starting the import.
-  async function prepareSessionImport(sessionId, cwd) {
-    const persistence = ctx.get('sessionPersistence')
-    const location = await persistence?.locate?.({ id: sessionId, cwd })
+  async function sessionDirectory(sessionId, cwd) {
+    const location = await ctx.get('sessionPersistence')?.locate?.({ id: sessionId, cwd })
     if (!location?.path) return null
     const directory = path.dirname(location.path)
+    return path.isAbsolute(directory) && path.basename(directory) === sessionId ? directory : null
+  }
+
+  async function prepareSessionImport(sessionId, cwd) {
+    const directory = await sessionDirectory(sessionId, cwd)
+    if (!directory) return null
     try {
       await lstat(directory)
     } catch (error) {
@@ -159,9 +162,17 @@ export function createSaveTransferLoaders({
     throw new Error('导入目标会话目录已存在：' + sessionId)
   }
 
-  async function removePersistedSession(sessionId, cwd, newDirectory) {
+  // Legacy persistence lacks reservations. Record the directory instance only
+  // after our create succeeds, before flushing or releasing the write handle.
+  async function captureSessionOwnership(directory) {
+    if (!directory || typeof ctx.get('sessionPersistence')?.reserveDeletion === 'function') return null
+    const stat = await lstat(directory, { bigint: true }).catch(() => null)
+    return stat?.isDirectory() && stat.ino ? { directory, dev: stat.dev, ino: stat.ino } : null
+  }
+
+  async function removePersistedSession(sessionId, cwd, ownership) {
     const persistence = ctx.get('sessionPersistence')
-    if (!persistence) return
+    if (!persistence) return false
     if (typeof persistence.reserveDeletion === 'function') {
       const reservation = await persistence.reserveDeletion(sessionId)
       try {
@@ -169,13 +180,15 @@ export function createSaveTransferLoaders({
       } finally {
         await reservation.release?.()
       }
-      return
+      return true
     }
-    if (!newDirectory) return
-    const location = await persistence.locate?.({ id: sessionId, cwd })
-    if (location?.path && path.dirname(location.path) === newDirectory) {
-      await rm(newDirectory, { recursive: true, force: true })
-    }
+    if (!ownership) return false
+    const directory = await sessionDirectory(sessionId, cwd)
+    if (directory !== ownership.directory) return false
+    const stat = await lstat(directory, { bigint: true })
+    if (!stat.isDirectory() || stat.dev !== ownership.dev || stat.ino !== ownership.ino) return false
+    await rm(directory, { recursive: true, force: true })
+    return true
   }
 
   let importGameSavePromise = null
@@ -220,23 +233,25 @@ export function createSaveTransferLoaders({
       pluginApi: { importGame: input => getPluginApi().importGame(input) },
       sessions: {
         prepare: prepareSessionImport,
-        create: async ({ sessionId, events, cwd, preset }) => {
+        capture: captureSessionOwnership,
+        create: async ({ sessionId, events, cwd, preset, onSeeded }) => {
           const selection = agentDefaultModel?.currentSelection?.() || {}
           const agents = ctx.get('agents')
           const sessionData = ctx.get('sessionData')
-          const usesNewSeedFormat = hostCompatibility?.version === '0.4.0-alpha.1'
           const options = {
             agentOptions: { provider: selection.provider, model: selection.model },
             setup: tavernPresetSetup(preset),
           }
-          if (usesNewSeedFormat && typeof sessionData?.create === 'function' && typeof agents?.createFromData === 'function') {
+          if (typeof sessionData?.create === 'function' && typeof agents?.createFromData === 'function') {
             const data = await sessionData.create(
               sessionId,
               { cwd, isSeeded: true, agentPreset: preset },
               { seed: events, inheritedEventCount: events.length }
             )
-            // Host takes ownership of `data` on entry to `createFromData` and closes it on failure.
-            return await agents.createFromData(data, options)
+            onSeeded()
+            // 0.3 needs explicit create mode to append the inherited end-seed marker.
+            // The host takes ownership of data at entry, including on failure.
+            return await agents.createFromData(data, { ...options, mode: 'create' })
           }
           return await agents.create({
             sessionId,
@@ -292,7 +307,7 @@ export function createSaveTransferLoaders({
     const cwd = path.join(dataRoot, 'resources')
     const selection = agentDefaultModel?.currentSelection?.() || {}
     const newDirectory = await prepareSessionImport(sessionId, cwd)
-    let handle
+    let handle, ownership
     let published = false
     try {
       handle = await ctx.get('agents').create({
@@ -301,6 +316,7 @@ export function createSaveTransferLoaders({
         agentOptions: { provider: selection.provider, model: selection.model },
         setup: tavernPresetSetup(),
       })
+      ownership = await captureSessionOwnership(newDirectory)
       const workspace = await ctx.get('workspaceRegistry')?.resolveByPath(cwd)
       if (workspace) await workspace.attachSession(sessionId)
       const imported = await chatHistoryImporter.import({
@@ -321,12 +337,11 @@ export function createSaveTransferLoaders({
       let disposed = false
       try {
         await handle?.dispose()
-        disposed = true
+        disposed = Boolean(handle)
       } finally {
-        if (!published) {
+        if (!published && disposed) {
           try {
-            await removePersistedSession(sessionId, cwd, disposed ? newDirectory : null)
-            await detachSessionWorkspace(sessionId, cwd)
+            if (await removePersistedSession(sessionId, cwd, ownership)) await detachSessionWorkspace(sessionId, cwd)
           } catch {}
         }
       }
