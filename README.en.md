@@ -220,7 +220,7 @@ Once complete, open DSH NEXT and switch to Tavern from **Settings → Tavern Lau
 
 #### Native APK (Beta, Recommended)
 
-Install and play directly: [Download APK (v3.7-rc11)](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc11.apk) (or visit the [Latest Release](https://github.com/flizzywine/dsh-tavern/releases/latest)).
+Install and play directly: [Download APK (v3.7-rc12)](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc12.apk) (or visit the [Latest Release](https://github.com/flizzywine/dsh-tavern/releases/latest)).
 
 Rebuilt from the ground up — **completely leaving behind Ubuntu + proot containers and Termux CLI**, running Tavern directly on native Android Node.js for dramatically better smoothness:
 
