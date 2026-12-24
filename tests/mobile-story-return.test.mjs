@@ -7,13 +7,14 @@ const css = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css'
 const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
 const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
 const sidebarStartSrc = readFileSync(new URL('../tavern-plugin/src/client/modules/sidebar-start.js', import.meta.url), 'utf8')
+const primitives = readFileSync(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8')
 const mainActivitySrc = readFileSync(new URL('../android/native/app/src/io/github/flizzywine/dshtavern/bionic/MainActivity.java', import.meta.url), 'utf8')
 
 function loadPhonePanelHelpers() {
   const start = sidebarStartSrc.indexOf('const TAVERN_PHONE_PANEL_QUERY =')
   const end = sidebarStartSrc.indexOf('function registerTavernPhonePanel(')
   assert.ok(start >= 0 && end > start, '应能定位 sidebar-start.js 中的移动端右栏辅助函数')
-  const snippet = sidebarStartSrc.slice(start, end)
+  const snippet = primitives + '\n' + sidebarStartSrc.slice(start, end)
   const sandbox = { Date, Math, Number, String, Boolean }
   vm.createContext(sandbox)
   vm.runInContext(snippet + '\nthis.__exports = { tavernFullscreenRightPanelEl, tavernSidebarCollapsed, tavernMobileLeftDrawerFrame, tavernMobileLeftDrawerOpen, tavernHasModalAboveLeftDrawer, tavernCollapseMobileLeftDrawer, tavernPhonePanelSwipeBlocked, createTavernPhonePanelBackGuard, installTavernPhonePanelSwipe };', sandbox)
@@ -586,7 +587,7 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
 
   const start = sidebarStartSrc.indexOf('const TAVERN_PHONE_PANEL_QUERY =')
   const end = sidebarStartSrc.indexOf('function registerTavernPhonePanel(')
-  const helperScript = sidebarStartSrc.slice(start, end)
+  const helperScript = primitives + '\n' + sidebarStartSrc.slice(start, end)
   const hostCss = `
     body { margin: 0; font-family: sans-serif; font-size: 16px; }
     .host_panel { position: fixed; inset: 0; display: flex; flex-direction: column; background: #fff; }
