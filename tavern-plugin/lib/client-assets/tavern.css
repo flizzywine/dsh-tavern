@@ -761,6 +761,9 @@ body.dsh-tavern-shell-active .dsh-tavern-sidebar .dsh-tavern-mode-switch[data-sl
 @keyframes dsh-mode-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dsh-tab-panel-in { from { opacity: 0; transform: translate3d(0, 4px, 0); } to { opacity: 1; transform: none; } }
 @keyframes dsh-fold-enter { from { opacity: 0; transform: translate3d(0, -4px, 0); } to { opacity: 1; transform: none; } }
+@keyframes dsh-session-enter { from { opacity: .28; } to { opacity: 1; } }
+[data-chat-flow][data-dsh-session-enter="true"] { animation: dsh-session-enter var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out); }
+.dsh-tavern-full-context { animation: dsh-mode-fade-in 140ms var(--dsh-motion-ease-out); }
 .dsh-tavern-side-list[data-mode-enter="forward"] { animation: dsh-mode-enter-forward var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out); }
 .dsh-tavern-side-list[data-mode-enter="backward"] { animation: dsh-mode-enter-backward var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out); }
 [data-mode-fade="true"] { animation: dsh-mode-fade-in var(--dsh-motion-dur-instant) var(--dsh-motion-ease-out); }
@@ -1009,7 +1012,7 @@ body[data-dsh-pocket-layout="mobile"] .dsh-tavern-picker-overlay > [aria-modal="
 :root[data-dsh-motion="reduced"] .dsh-tavern-card-grid-open,
 :root[data-dsh-motion="reduced"] .dsh-tavern-card-grid-cover,
 :root[data-dsh-motion="reduced"] .dsh-tavern-card-grid-corner { transition: none; transform: none; }
-.dsh-tavern-greeting-preview { display: block; width: 100%; height: min(52vh, 560px); overflow: auto; overflow-anchor: none; box-sizing: border-box; margin: 8px 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-specific-sidebar-fill); }
+.dsh-tavern-greeting-preview { display: block; width: 100%; height: min(52vh, 560px); overflow: auto; overflow-anchor: none; box-sizing: border-box; margin: 8px 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-specific-sidebar-fill); animation: dsh-mode-fade-in 140ms var(--dsh-motion-ease-out); }
 /* 卡内脚本（如外置小手机）初始化时会把自己所在的 iframe 设成 pointer-events:none。开场预览的 iframe 就是页面本身，可见帧必须保持可点击；隐藏的待替换帧和准备中的预览仍然不接收点击。 */
 .dsh-tavern-greeting-preview:not([data-dsh-tavern-preview-busy="true"]) .dsh-tavern-message-frame:not([aria-hidden="true"]) { pointer-events: auto !important; }
 /* 选卡/开局准备页展开时收起卡片自带的悬浮应用（如外置小手机），避免盖住开场白预览和 letter 列表；
@@ -2305,6 +2308,9 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
   :root[data-dsh-motion="reduced"] .dsh-tavern-history-group-items,
   :root[data-dsh-motion="reduced"] .dsh-tavern-history-manager-group-items,
   :root[data-dsh-motion="reduced"] .dsh-tavern-mvu-receipt[open] > .dsh-tavern-mvu-receipt-body,
+  :root[data-dsh-motion="reduced"] [data-chat-flow][data-dsh-session-enter="true"],
+  :root[data-dsh-motion="reduced"] .dsh-tavern-full-context,
+  :root[data-dsh-motion="reduced"] .dsh-tavern-greeting-preview,
   :root[data-dsh-motion="reduced"] .dsh-tavern-status-runtime > [role="tabpanel"]:not([hidden]) { animation: none; }
 .dsh-tavern-group-manager { width: min(440px, calc(100vw - 32px)); max-height: 80vh; border: 1px solid var(--dsw-alias-border-l2, #454750); border-radius: 12px; background: var(--dsw-specific-sidebar-fill, #202124); color: var(--dsw-alias-label-primary, #eee); padding: 0; }
 .dsh-tavern-group-manager::backdrop { background: #0008; }

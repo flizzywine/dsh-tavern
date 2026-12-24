@@ -467,3 +467,60 @@ test('P1 浏览器实测：历史分组折叠旋转、InlineMenu 两拍过渡、
   assert.equal(reducedP1.inlinePopDur, '0s')
   assert.equal(reducedP1.inlineGlyphDur, '0s')
 })
+
+test('P2：主会话切换纯 opacity 淡入（避让 StoryLoading）、视图页签与开场白淡入及减弱动效', async t => {
+  assert.match(sidebarSrc, /data-dsh-session-enter/, 'sidebar.js 应在会话切换时触发 data-dsh-session-enter')
+  assert.match(sidebarSrc, /\[data-story-phase\]/, 'sidebar.js 应在 StoryLoading 在场时避让避免叠播')
+  assert.match(tavernCss, /@keyframes dsh-session-enter/, 'tavern.css 应定义 dsh-session-enter')
+  assert.match(tavernCss, /:root\[data-dsh-motion="reduced"\] \.dsh-tavern-full-context/, 'tavern.css 应对 full-context 接入减弱动效')
+  assert.match(tavernCss, /:root\[data-dsh-motion="reduced"\] \.dsh-tavern-greeting-preview/, 'tavern.css 应对 greeting-preview 接入减弱动效')
+
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox'],
+  })
+  t.after(() => browser.close())
+
+  const page = await browser.newPage({ viewport: { width: 1024, height: 720 } })
+  await page.setContent(`<!doctype html><html><body class="dsh-tavern-shell-active">
+    <div data-conversation-session="s2">
+      <div data-conversation-scroll>
+        <div data-chat-flow id="flow">会话内容</div>
+      </div>
+    </div>
+    <section class="dsh-tavern-full-context" id="ctx-view">完整上下文</section>
+    <div class="dsh-tavern-greeting-preview" id="greet">开场白</div>
+  </body></html>`)
+  await page.addStyleTag({ content: tavernCss })
+
+  const active = await page.evaluate(() => {
+    const flow = document.getElementById('flow')
+    flow.dataset.dshSessionEnter = 'true'
+    flow.addEventListener('animationend', e => { if (e.target === flow) flow.removeAttribute('data-dsh-session-enter') })
+    return {
+      flowAnim: getComputedStyle(flow).animationName,
+      flowTransform: getComputedStyle(flow).transform,
+      ctxAnim: getComputedStyle(document.getElementById('ctx-view')).animationName,
+      greetAnim: getComputedStyle(document.getElementById('greet')).animationName,
+    }
+  })
+  assert.equal(active.flowAnim, 'dsh-session-enter')
+  assert.equal(active.flowTransform, 'none', '主会话淡入不应修改 transform')
+  assert.equal(active.ctxAnim, 'dsh-mode-fade-in')
+  assert.equal(active.greetAnim, 'dsh-mode-fade-in')
+  await page.waitForFunction(() => !document.getElementById('flow').hasAttribute('data-dsh-session-enter'))
+
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-dsh-motion', 'reduced')
+    document.getElementById('flow').dataset.dshSessionEnter = 'true'
+  })
+  const reduced = await page.evaluate(() => ({
+    flowAnim: getComputedStyle(document.getElementById('flow')).animationName,
+    ctxAnim: getComputedStyle(document.getElementById('ctx-view')).animationName,
+    greetAnim: getComputedStyle(document.getElementById('greet')).animationName,
+  }))
+  assert.equal(reduced.flowAnim, 'none')
+  assert.equal(reduced.ctxAnim, 'none')
+  assert.equal(reduced.greetAnim, 'none')
+})

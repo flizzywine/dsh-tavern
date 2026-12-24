@@ -549,6 +549,58 @@
 					cleanups.forEach(function (fn) { fn(); });
 				};
 			}, [uiMode, modeOrder]);
+			const prevSessionIdRef = React.useRef(current);
+			React.useEffect(function () {
+				const previous = prevSessionIdRef.current;
+				prevSessionIdRef.current = current;
+				if (!current || !previous || previous === current || typeof document === "undefined") return undefined;
+				let frame = 0, timer = 0, activeFlow = null, onEnd = null, stopped = false;
+				function cleanup() {
+					stopped = true;
+					if (frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+					frame = 0;
+					if (timer && typeof window !== "undefined") window.clearTimeout(timer);
+					timer = 0;
+					if (activeFlow) {
+						if (onEnd) activeFlow.removeEventListener("animationend", onEnd);
+						activeFlow.removeAttribute("data-dsh-session-enter");
+						activeFlow = null;
+						onEnd = null;
+					}
+				}
+				function run() {
+					frame = 0;
+					if (stopped) return;
+					const candidates = document.querySelectorAll("[data-conversation-session]");
+					let sessionEl = null;
+					for (let i = 0; i < candidates.length; i++) {
+						const node = candidates[i];
+						if (node.getAttribute("data-conversation-session") !== current) continue;
+						if (node.closest && node.closest('[data-conversation-variant="embedded"], [class*="_embeddedBody"], .embeddedBody')) continue;
+						sessionEl = node;
+						break;
+					}
+					if (!sessionEl) return;
+					const scrollEl = sessionEl.querySelector("[data-conversation-scroll]");
+					// StoryLoading 已在场时由 dsh-story-arrive 接管，不叠播两次淡入。
+					if (scrollEl && scrollEl.querySelector("[data-story-phase]")) return;
+					const flowEl = (scrollEl || sessionEl).querySelector("[data-chat-flow]");
+					if (!flowEl) return;
+					activeFlow = flowEl;
+					flowEl.removeAttribute("data-dsh-session-enter");
+					void flowEl.offsetWidth;
+					flowEl.dataset.dshSessionEnter = "true";
+					onEnd = function (event) {
+						if (event && event.target !== flowEl) return;
+						cleanup();
+					};
+					flowEl.addEventListener("animationend", onEnd);
+					timer = typeof window !== "undefined" ? window.setTimeout(cleanup, 220) : 0;
+				}
+				if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(run);
+				else run();
+				return cleanup;
+			}, [current]);
 			React.useEffect(function () {
 				// 收起来就收回一屏窗口：下次展开仍然只排第一屏。
 				if (collapsed) {
