@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798088165181,
+  "lastUpdate": 1798089111354,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3240,6 +3240,60 @@ window.BENCHMARK_DATA = {
             "value": 73.44,
             "unit": "MB",
             "extra": "min=63.59, max=73.85, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "80c99d86569d6f652f168a001be2648195134963",
+          "message": "feat(android): 原生悬浮输入框加入快捷符号与实时 Markdown\n\n- 原生输入卡增加符号栏、人物/灵感/常用语面板、撤销/重做和展开\\n- 输入时用 Span 渲染列表圆点与斜体/粗体，底层仍保留 Markdown 源\\n- 页面把当前会话人物名和已有行动候选随输入框打开下发\\n- 补充原生快捷输入结构与客户端桥接测试",
+          "timestamp": "2026-12-24T13:05:00+08:00",
+          "tree_id": "3cb8bec7e67d2ac6c40375ff31fb49f954911726",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/80c99d86569d6f652f168a001be2648195134963"
+        },
+        "date": 1798089110015,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 488,
+            "unit": "ms",
+            "extra": "min=468, max=508, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2648,
+            "unit": "ms",
+            "extra": "min=2596, max=2759, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 532,
+            "unit": "ms",
+            "extra": "min=476, max=577, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.6,
+            "unit": "MB",
+            "extra": "min=68.8, max=74.38, runs=3"
           }
         ]
       }
