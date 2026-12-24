@@ -7043,14 +7043,51 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
 .dsh-tavern-auto-polished { font-size: 12px; color: var(--dsh-tavern-accent-muted); margin-top: 2px; }
 :root:not(.dsh-tavern-polish-enabled) .dsh-tavern-auto-polished { display: none; }
 
-/* 长按发送键 1 秒：按住时描一圈进度，触发后短暂高亮。 */
-/* ready 在手指落下前由脚本标记：禁止浏览器把发送键上的按住抢成滚动、选中或系统长按菜单。 */
-.dsh-tavern-send-hold-ready { touch-action: none !important; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.dsh-tavern-send-hold { position: relative; }
-.dsh-tavern-send-hold::after { content: ""; position: absolute; inset: -5px; border-radius: inherit; border: 2px solid var(--dsh-tavern-accent); opacity: .12; pointer-events: none; animation: dsh-tavern-send-hold 1s linear forwards; }
-.dsh-tavern-send-hold-fired { animation: dsh-tavern-send-hold-fired 900ms ease-out; }
-@keyframes dsh-tavern-send-hold { 0% { opacity: .12; transform: scale(.96); } 100% { opacity: .8; transform: scale(1.04); } }
-@keyframes dsh-tavern-send-hold-fired { 0% { filter: brightness(1.25); } 100% { filter: none; } }
+/* 手机端从发送键下方起笔。图层稍后淡入，轻点发送不闪烁；两条路径共用同一时钟。 */
+.dsh-tavern-send-trace {
+  position: absolute; inset: 0; z-index: var(--dsh-z-sticky); border-radius: inherit;
+  pointer-events: none; user-select: none; overflow: hidden;
+  color: var(--dsh-ui-accent, Highlight);
+  animation: dsh-send-reveal 120ms 110ms ease-out both;
+}
+.dsh-tavern-send-caption {
+  position: absolute; inset: auto 0 0; height: calc(var(--key-size) + 2 * var(--key-bottom));
+  display: flex; align-items: center; gap: 9px; padding: 0 calc(var(--key-right) + var(--key-size) + 12px) 0 19px;
+  background: var(--dsh-ui-surface-raised, Canvas); font: 550 var(--dsh-ui-fs-md)/1.4 var(--dsh-ui-font-sans);
+}
+.dsh-tavern-send-caption span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dsh-tavern-send-caption svg {
+  flex: none; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; animation: dsh-send-turn var(--hold-time) linear both;
+}
+.dsh-tavern-send-disc {
+  position: absolute; right: var(--key-right); bottom: var(--key-bottom);
+  width: var(--key-size); height: var(--key-size); border-radius: 50%; display: grid; place-items: center;
+  color: var(--dsh-ui-on-accent); background: var(--dsh-ui-accent);
+  box-shadow: 0 0 0 5px var(--dsh-ui-accent-soft); transform: scale(.9);
+}
+.dsh-tavern-send-disc svg:last-child, .dsh-tavern-send-trace.is-fired .dsh-tavern-send-disc svg:first-child { display: none; }
+.dsh-tavern-send-rail {
+  position: absolute; top: 1.5px; left: 1.5px; width: calc(100% - 3px); height: calc(100% - 3px);
+  transform: rotate(180deg); overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round;
+  filter: drop-shadow(0 0 3px currentColor);
+}
+.dsh-tavern-send-rail rect { stroke-width: 2.5; animation: dsh-send-draw var(--hold-time) linear both; }
+.dsh-tavern-send-rail rect:last-child { stroke-width: 6; }
+.dsh-tavern-send-trace.is-fired { animation: dsh-send-fade 180ms 440ms ease-in both; }
+.dsh-tavern-send-trace.is-fired .dsh-tavern-send-rail rect { animation: none; stroke-dashoffset: 0; }
+.dsh-tavern-send-trace.is-fired .dsh-tavern-send-rail rect:last-child { display: none; }
+.dsh-tavern-send-trace.is-fired .dsh-tavern-send-disc { transform: scale(1); transition: transform 200ms var(--dsh-motion-ease-spring); }
+.dsh-tavern-send-trace.is-fired .dsh-tavern-send-disc svg:last-child { display: block; animation: none; }
+@keyframes dsh-send-reveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dsh-send-fade { from { opacity: 1; } to { opacity: 0; } }
+@keyframes dsh-send-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes dsh-send-turn { from { transform: rotate(0); } to { transform: rotate(-360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .dsh-tavern-send-caption svg { animation: none; }
+  .dsh-tavern-send-trace.is-fired .dsh-tavern-send-disc { transition: none; }
+  .dsh-tavern-send-rail { filter: none; }
+}
 /* Opening setup v2 (docs/specs/opening-setup-v2.md §3): the card's form on the prep page. Card tokens --dsh-opening-*
    fall back to the host theme; phone is one column, desktop centre or split (left art, right form). */
 .dsh-tavern-greeting-preview:has(> .dsh-opening-setup) { height: min(78vh, 900px); }

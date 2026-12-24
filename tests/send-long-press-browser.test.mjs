@@ -89,6 +89,8 @@ test('桌面端长按发送键 1 秒直接重新生成正文，松手的那次�
   const { page, center } = await open(t, backend)
   await page.mouse.move(center.x, center.y)
   await page.mouse.down()
+  assert.equal(await page.locator('.dsh-tavern-send-trace').count(), 0)
+  assert.equal(await page.locator('#send.dsh-tavern-send-hold').count(), 1)
   await page.waitForTimeout(1400)
   await page.mouse.up()
   await page.waitForTimeout(200)
@@ -131,6 +133,46 @@ test('触屏按住 1 秒稳定重新生成，轻微移动不会取消', async t 
   await touchHold(page, center, { move: { x: 12, y: 8 } })
   assert.equal(regenerations(backend).length, 1)
   assert.deepEqual(regenArgs(backend), { guidance: '', fresh: true, sessionId: 'game' })
+  assert.equal(await page.evaluate(() => window.__sends), 0)
+})
+
+test('触屏长按沿整张输入卡描边，滑开清除，按满后展示确认并保留草稿', async t => {
+  const backend = fixture()
+  const { page, center } = await open(t, backend, { mobile: true })
+  const card = page.locator('[data-composer-card]')
+  await card.evaluate(node => {
+    node.style.borderRadius = '14px'
+    node.insertAdjacentHTML('afterbegin', '<textarea data-composer-input>未发送的草稿</textarea>')
+  })
+  const bounds = await card.boundingBox()
+  const trace = card.locator('.dsh-tavern-send-trace')
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, dx = 0) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x: center.x + dx, y: center.y, id: 1 }]
+  })
+  await touch('touchStart')
+  await page.waitForTimeout(380)
+  assert.deepEqual(await trace.boundingBox(), bounds)
+  assert.equal(await trace.locator('span').textContent(), '重新生成')
+  const progress = await trace.locator('rect').first().evaluate(rect => parseFloat(getComputedStyle(rect).strokeDashoffset))
+  assert.ok(progress > 0 && progress < 1, '描边正在推进')
+  assert.equal(await trace.evaluate(node => getComputedStyle(node).pointerEvents), 'none')
+  await touch('touchMove', -45)
+  await touch('touchEnd')
+  assert.equal(await trace.count(), 0)
+  assert.equal(regenerations(backend).length, 0)
+  await touch('touchStart')
+  // 在触发的首帧读取确认态，避免慢机器上的跨进程断言落入淡出阶段。
+  const fired = await page.waitForFunction(() => {
+    const layer = document.querySelector('.dsh-tavern-send-trace.is-fired')
+    return layer && { opacity: getComputedStyle(layer).opacity, label: layer.querySelector('span').textContent }
+  })
+  await touch('touchEnd')
+  await cdp.detach()
+  assert.deepEqual(await fired.jsonValue(), { opacity: '1', label: '正在重新生成正文…' })
+  await trace.waitFor({ state: 'detached' })
+  assert.equal(await card.locator('textarea').inputValue(), '未发送的草稿')
+  assert.equal(regenerations(backend).length, 1)
   assert.equal(await page.evaluate(() => window.__sends), 0)
 })
 
@@ -184,6 +226,7 @@ test('原生 touchcancel 才表示本次触摸结束，不会迟发重新生成'
     await cdp.detach()
   }
   await page.waitForTimeout(1200)
+  assert.equal(await page.locator('.dsh-tavern-send-trace').count(), 0)
   assert.equal(regenerations(backend).length, 0)
   assert.equal(await page.evaluate(() => window.__sends), 0)
 })
