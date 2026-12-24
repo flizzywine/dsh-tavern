@@ -234,6 +234,9 @@
   "tavern-plugin/lib/tools/card-reading.js": [
     "@deepseek-ai/dsh-tools"
   ],
+  "tavern-plugin/lib/tools/director-guide.js": [
+    "@deepseek-ai/dsh-tools"
+  ],
   "tavern-plugin/lib/tools/gameplay.js": [
     "@deepseek-ai/dsh-tools"
   ],
