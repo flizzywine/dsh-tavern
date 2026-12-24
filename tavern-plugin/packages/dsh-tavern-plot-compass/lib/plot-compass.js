@@ -1053,14 +1053,6 @@ export function plotCompassBodyText(compassRaw, { blueprint = null } = {}) {
   return promptSection('plot_compass', lines.join('\n'))
 }
 
-function makeCompassSection(chat, render, options = {}) {
-  if (!chat || !['story', 'script'].includes(chat.mode || 'story') || !isPlotCompassEnabled(chat)) return null
-  const text = render(chat.plotCompass, options)
-  return text ? { kind: 'plot-compass', required: false, text } : null
-}
-
-export const plotCompassBodySection = (chat, options = {}) => makeCompassSection(chat, plotCompassBodyText, options)
-
 export function plotCompassCandidateText(compassRaw, { blueprint = null } = {}) {
   const { compass, shortTerm: pinnedShort, midTerm: pinnedMid, longTerm: pinnedLong } = activePlotCompassRoutes(compassRaw)
   const activeGoal = activePlotCompassGoal(compass)
@@ -1106,8 +1098,6 @@ export function plotCompassCandidateText(compassRaw, { blueprint = null } = {}) 
   lines.push('- Free-improvisation quota: Always keep at least 1–2 `actors` / `featured` choices completely UNTAGGED and unbound by any compass route—purely improvising on immediate character chemistry, micro-expressions, cheeky impulses, or unexpected scene details. NEVER generate preachy, therapy-speak, or passive "observe calmly / talk it out rationally" filler choices.')
   return promptSection('plot_compass_candidates', lines.join('\n'))
 }
-
-export const plotCompassCandidateSection = (chat, options = {}) => makeCompassSection(chat, plotCompassCandidateText, options)
 
 export function plotCompassSettlementNote(source) {
   const ctx = resolveEnabledSource(source)
@@ -1643,9 +1633,6 @@ export function parsePlotCompassProgressOutcome(rawText, validKeys, validRoutes 
   }
   return { completed, lapsed, ...(rejectedCompleted.length > 0 ? { rejectedCompleted } : {}) }
 }
-
-export const parsePlotCompassProgressResponse = (rawText, validKeys, options = {}) =>
-  parsePlotCompassProgressOutcome(rawText, validKeys, [], options).completed
 
 export function applyPlotCompassAutoProgress(previousRaw, completedOrOutcome, { turn = 0, now = Date.now() } = {}) {
   const next = readPlotCompass(previousRaw)

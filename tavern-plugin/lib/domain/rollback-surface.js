@@ -576,12 +576,6 @@ export function anchoredToSaveRow(target, row) {
   return nonNegInt(reply) && reply === Number(target?.assistantSeq)
 }
 
-/** 消息面上的正文文本：投影、修复写回的条目会带着别的轮号，正文本身才是它。 */
-export function surfaceReplyText({ events = [], seq } = {}) {
-  const event = eventAt(events, seq)
-  return event?.type === 'assistant/message' ? contentText(event.data?.message) : ''
-}
-
 export function locateRollbackSurface(input) {
   const events = arr(input?.events), nodes = arr(input?.nodes)
   let userIndex = -1

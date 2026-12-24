@@ -4,7 +4,7 @@
 // 前提：stage-payload.sh 的产物已解包到 --root。模型是 tests/e2e/model.mjs 的固定输出，不联网。
 // 验收：开局 → 发一轮 → 正文出现 → 刷新仍在 → 杀进程重启后仍在（会话落盘，含 flock 替身路径）。
 import { spawn, execFileSync } from 'node:child_process'
-import { writeFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
