@@ -1,5 +1,6 @@
 package io.github.flizzywine.dshtavern.bionic;
 
+import android.animation.ValueAnimator;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -9,12 +10,14 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,9 +33,19 @@ final class NativeSidebar extends LinearLayout {
     private final Map<String, NativeSessionDrawer.Row> rows = new HashMap<>();
     private JSONArray entries;
     private boolean more;
-    private String active, lastChrome = "";
+    private String active, lastChrome = "", lastChromeStructure = "", lastActiveMode = "";
+    private FrameLayout modeHost;
+    private View modeIndicator;
+    private final List<TextView> modeViews = new ArrayList<>();
+    private final List<String> modeKeys = new ArrayList<>();
+    private ValueAnimator modeAnimator;
+    private boolean modeIndicatorReady;
     int background;
     private int ink, muted, accent, selected, border, fill, track, tab;
+
+    private boolean animateMotion() {
+        return !root.reduced && ValueAnimator.areAnimatorsEnabled();
+    }
 
     NativeSidebar(NativeSessionDrawer root) {
         super(root.getContext());
@@ -97,8 +110,10 @@ final class NativeSidebar extends LinearLayout {
     }
     private void action(JSONObject spec, boolean reveal) {
         if (spec == null || spec.optBoolean("disabled")) return;
-        if (spec.has("mode")) root.openPanel("mode:" + spec.optString("mode"));
-        else if (reveal) root.openPanel("manage");
+        if (spec.has("mode")) {
+            HapticSoundEngine.sessionSelected(getContext());
+            root.openPanel("mode:" + spec.optString("mode"));
+        } else if (reveal) root.openPanel("manage");
         else root.channel.send("sidebar", spec.optString("id"), 0);
     }
     private TextView button(JSONObject spec, int size, boolean reveal) {
@@ -134,15 +149,130 @@ final class NativeSidebar extends LinearLayout {
         // History updates must not replace the focused header or footer controls.
         layout.remove("entries");
         String chrome = layout.toString();
-        if (!lastChrome.equals(chrome)) {
+        String activeMode = activeModeKey(layout);
+        String chromeStructure = chromeWithoutModeActive(layout);
+        if (!lastChromeStructure.equals(chromeStructure)) {
+            lastChromeStructure = chromeStructure;
             lastChrome = chrome;
+            lastActiveMode = activeMode;
             header(layout);
             footer(layout);
+        } else if (!lastChrome.equals(chrome)) {
+            lastChrome = chrome;
+            int prevIdx = modeKeys.indexOf(lastActiveMode);
+            int nextIdx = modeKeys.indexOf(activeMode);
+            lastActiveMode = activeMode;
+            applyModeStyles(nextIdx, animateMotion());
+            if (animateMotion() && prevIdx >= 0 && nextIdx >= 0 && prevIdx != nextIdx) {
+                animateListModeEnter(nextIdx > prevIdx ? 1 : -1);
+            }
         }
         history.notifyDataSetChanged();
     }
 
+    private String activeModeKey(JSONObject layout) {
+        JSONArray tabs = layout.optJSONArray("modes");
+        if (tabs == null) return "";
+        for (int i = 0; i < tabs.length(); i++) {
+            JSONObject spec = tabs.optJSONObject(i);
+            if (spec != null && spec.optBoolean("active")) return spec.optString("mode", String.valueOf(i));
+        }
+        return "";
+    }
+
+    private String chromeWithoutModeActive(JSONObject layout) {
+        try {
+            JSONObject copy = new JSONObject(layout.toString());
+            JSONArray tabs = copy.optJSONArray("modes");
+            if (tabs != null) {
+                for (int i = 0; i < tabs.length(); i++) {
+                    JSONObject spec = tabs.optJSONObject(i);
+                    if (spec != null) spec.remove("active");
+                }
+            }
+            return copy.toString();
+        } catch (Exception ignored) {
+            return layout.toString();
+        }
+    }
+
+    private void animateListModeEnter(int direction) {
+        list.animate().cancel();
+        list.setAlpha(0f);
+        list.setTranslationX(dp(direction >= 0 ? 10 : -10));
+        list.animate().alpha(1f).translationX(0f).setDuration(160L)
+                .setInterpolator(NativeSessionDrawer.EASING).start();
+    }
+
+    private void applyModeStyles(int activeIdx, boolean animate) {
+        for (int i = 0; i < modeViews.size(); i++) {
+            TextView v = modeViews.get(i);
+            boolean on = i == activeIdx;
+            v.setTextColor(on ? accent : muted);
+            v.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+        positionModeIndicator(activeIdx, animate);
+    }
+
+    private void positionModeIndicator(int activeIdx, boolean animate) {
+        if (modeHost == null || modeIndicator == null) return;
+        if (activeIdx < 0 || activeIdx >= modeViews.size()) {
+            if (modeAnimator != null) modeAnimator.cancel();
+            modeIndicator.setVisibility(INVISIBLE);
+            modeIndicatorReady = false;
+            return;
+        }
+        TextView target = modeViews.get(activeIdx);
+        View row = target.getParent() instanceof View ? (View) target.getParent() : null;
+        if (row == null || target.getWidth() <= 0 || target.getHeight() <= 0) {
+            modeHost.post(() -> positionModeIndicator(modeKeys.indexOf(lastActiveMode), false));
+            return;
+        }
+        float toX = row.getLeft() + target.getLeft();
+        float toY = row.getTop() + target.getTop();
+        int toW = target.getWidth();
+        int toH = target.getHeight();
+        if (modeAnimator != null) modeAnimator.cancel();
+        ViewGroup.LayoutParams lp = modeIndicator.getLayoutParams();
+        if (!animate || !modeIndicatorReady) {
+            lp.width = toW;
+            lp.height = toH;
+            modeIndicator.setLayoutParams(lp);
+            modeIndicator.setTranslationX(toX);
+            modeIndicator.setTranslationY(toY);
+            modeIndicator.setVisibility(VISIBLE);
+            modeIndicatorReady = true;
+            return;
+        }
+        float fromX = modeIndicator.getTranslationX();
+        float fromY = modeIndicator.getTranslationY();
+        int fromW = lp.width > 0 ? lp.width : modeIndicator.getWidth();
+        int fromH = lp.height > 0 ? lp.height : modeIndicator.getHeight();
+        modeIndicator.setVisibility(VISIBLE);
+        modeAnimator = ValueAnimator.ofFloat(0f, 1f);
+        modeAnimator.setDuration(220L);
+        modeAnimator.setInterpolator(NativeSessionDrawer.EASING);
+        modeAnimator.addUpdateListener(anim -> {
+            float f = (Float) anim.getAnimatedValue();
+            modeIndicator.setTranslationX(fromX + (toX - fromX) * f);
+            modeIndicator.setTranslationY(fromY + (toY - fromY) * f);
+            ViewGroup.LayoutParams cur = modeIndicator.getLayoutParams();
+            int nw = Math.round(fromW + (toW - fromW) * f);
+            int nh = Math.round(fromH + (toH - fromH) * f);
+            if (cur.width != nw || cur.height != nh) {
+                cur.width = nw;
+                cur.height = nh;
+                modeIndicator.setLayoutParams(cur);
+            }
+        });
+        modeAnimator.start();
+    }
+
     private void header(JSONObject data) {
+        if (modeAnimator != null) modeAnimator.cancel();
+        modeIndicatorReady = false;
+        modeViews.clear();
+        modeKeys.clear();
         top.removeAllViews();
         LinearLayout head = bar();
         ImageView logo = new ImageView(getContext());
@@ -151,22 +281,34 @@ final class NativeSidebar extends LinearLayout {
         logo.setClipToOutline(true);
         logo.setContentDescription("DSH Tavern");
         head.addView(logo, dp(28), dp(28));
+        LinearLayout modesOuter = column();
+        modesOuter.setBackground(shape(track, 9, 0));
+        modesOuter.setPadding(dp(2), dp(2), dp(2), dp(2));
+        modeHost = new FrameLayout(getContext());
+        modeIndicator = new View(getContext());
+        modeIndicator.setBackground(shape(tab, 7, 0));
+        modeIndicator.setElevation(dp(1));
+        modeIndicator.setVisibility(INVISIBLE);
+        modeHost.addView(modeIndicator, new FrameLayout.LayoutParams(0, 0, Gravity.TOP | Gravity.LEFT));
         LinearLayout modes = column();
-        modes.setBackground(shape(track, 9, 0));
-        modes.setPadding(dp(2), dp(2), dp(2), dp(2));
         JSONArray tabs = data.optJSONArray("modes");
         int count = tabs.length(), columns = count <= 4 ? count : (count + 1) / 2;
+        int activeIdx = -1;
         for (int i = 0; i < count; i += columns) {
             LinearLayout row = bar();
             for (int j = 0; j < columns; j++) {
-                JSONObject spec = tabs.optJSONObject(i + j);
+                int idx = i + j;
+                JSONObject spec = tabs.optJSONObject(idx);
                 TextView v = button(spec, 13, false);
                 if (spec == null) v.setVisibility(INVISIBLE);
-                else if (spec.optBoolean("active")) {
-                    v.setBackground(shape(tab, 7, 0));
-                    v.setTextColor(accent);
-                    v.setTypeface(Typeface.DEFAULT_BOLD);
-                    v.setElevation(dp(1));
+                else {
+                    modeKeys.add(spec.optString("mode", String.valueOf(idx)));
+                    modeViews.add(v);
+                    if (spec.optBoolean("active")) {
+                        activeIdx = modeViews.size() - 1;
+                        v.setTextColor(accent);
+                        v.setTypeface(Typeface.DEFAULT_BOLD);
+                    }
                 }
                 LayoutParams cell = flex(dp(30));
                 if (j > 0) cell.leftMargin = dp(3);
@@ -174,9 +316,13 @@ final class NativeSidebar extends LinearLayout {
             }
             modes.addView(row, MATCH, WRAP);
         }
+        modeHost.addView(modes, new FrameLayout.LayoutParams(MATCH, WRAP));
+        modesOuter.addView(modeHost, MATCH, WRAP);
         LayoutParams params = flex(WRAP);
         params.leftMargin = params.rightMargin = dp(8);
-        head.addView(modes, params);
+        head.addView(modesOuter, params);
+        final int initialActive = activeIdx;
+        modeHost.post(() -> positionModeIndicator(initialActive, false));
         TextView close = button(null, 12, false);
         close.setText("‹  " + data.optString("collapse"));
         close.setBackground(shape(background, 17, border));
@@ -248,7 +394,26 @@ final class NativeSidebar extends LinearLayout {
                 name.setTextColor(ink);
                 name.setText(item.optString("name"));
                 TextView arrow = (TextView) cell.getChildAt(0);
-                arrow.setRotation(item.optBoolean("expanded") ? 90 : 0);
+                boolean expanded = item.optBoolean("expanded");
+                JSONObject groupSpec = item.optJSONObject("group");
+                String groupId = (groupSpec != null ? groupSpec.optString("id", "") : "") + ":" + item.optString("name");
+                String prevTag = arrow.getTag() instanceof String ? (String) arrow.getTag() : "";
+                String prevGroup = "";
+                boolean prevExpanded = expanded;
+                int sep = prevTag.lastIndexOf('|');
+                if (sep >= 0) {
+                    prevGroup = prevTag.substring(0, sep);
+                    prevExpanded = "1".equals(prevTag.substring(sep + 1));
+                }
+                arrow.setTag(groupId + "|" + (expanded ? "1" : "0"));
+                arrow.animate().cancel();
+                float targetRot = expanded ? 90f : 0f;
+                if (groupId.equals(prevGroup) && prevExpanded != expanded && animateMotion()) {
+                    arrow.animate().rotation(targetRot).setDuration(180L)
+                            .setInterpolator(NativeSessionDrawer.EASING).start();
+                } else {
+                    arrow.setRotation(targetRot);
+                }
                 arrow.setTextColor(muted);
                 count.setText(item.optString("count"));
                 count.setTextColor(muted);
