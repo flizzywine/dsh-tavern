@@ -212,6 +212,249 @@ function useSlidingIndicator(containerRef, activeKey, options) {
     };
 }
 
+const dshTransientEnterCleanups = typeof WeakMap === "function" ? new WeakMap() : null;
+
+function triggerTransientEnter(el, attrName, options) {
+    const opts = options || {};
+    const doc = opts.doc || (el && el.ownerDocument) || (typeof document !== "undefined" ? document : null);
+    const view = opts.view || (doc && doc.defaultView) || (typeof window !== "undefined" ? window : null);
+    if (!el || !attrName || typeof el.setAttribute !== "function") return function () {};
+    if (doc && doc.documentElement && typeof doc.documentElement.getAttribute === "function" && doc.documentElement.getAttribute("data-dsh-motion") === "reduced") {
+        return function () {};
+    }
+    let attrMap = dshTransientEnterCleanups ? dshTransientEnterCleanups.get(el) : null;
+    if (attrMap && attrMap.has(attrName)) {
+        const prevCleanup = attrMap.get(attrName);
+        if (typeof prevCleanup === "function") prevCleanup();
+    }
+    let timer = 0, cleaned = false;
+    function onEnd(event) {
+        if (event && event.target !== el) return;
+        cleanup();
+    }
+    function cleanup() {
+        if (cleaned) return;
+        cleaned = true;
+        if (timer && view && typeof view.clearTimeout === "function") view.clearTimeout(timer);
+        timer = 0;
+        if (typeof el.removeEventListener === "function") el.removeEventListener("animationend", onEnd);
+        if (typeof el.removeAttribute === "function") el.removeAttribute(attrName);
+        if (attrMap && attrMap.get(attrName) === cleanup) attrMap.delete(attrName);
+    }
+    if (dshTransientEnterCleanups) {
+        if (!attrMap) {
+            attrMap = new Map();
+            dshTransientEnterCleanups.set(el, attrMap);
+        }
+        attrMap.set(attrName, cleanup);
+    }
+    if (typeof el.removeAttribute === "function") el.removeAttribute(attrName);
+    void el.offsetWidth;
+    el.setAttribute(attrName, "true");
+    if (typeof el.addEventListener === "function") el.addEventListener("animationend", onEnd);
+    const durationMs = typeof opts.durationMs === "number" ? opts.durationMs : 220;
+    if (view && typeof view.setTimeout === "function") timer = view.setTimeout(cleanup, durationMs);
+    return cleanup;
+}
+
+function attachDomSlidingIndicator(container, options) {
+    const opts = options || {};
+    const doc = opts.doc || (container && container.ownerDocument) || (typeof document !== "undefined" ? document : null);
+    const view = opts.view || (doc && doc.defaultView) || (typeof window !== "undefined" ? window : null);
+    if (!container || !doc || !view || typeof container.querySelector !== "function") {
+        return { update: function () {}, dispose: function () {} };
+    }
+    const selector = opts.selector || '[role="tab"][aria-selected="true"]';
+    const resolveStyle = typeof opts.resolveStyle === "function" ? opts.resolveStyle : null;
+    const staticVariant = opts.variant || "underline";
+    const getKey = typeof opts.getKey === "function"
+        ? opts.getKey
+        : function (target) { return (target && (target.getAttribute("data-tavern-view-tab") || target.getAttribute("data-dockkit-tab") || String(target.textContent || "").trim())) || target; };
+    const measureTarget = typeof opts.measureTarget === "function" ? opts.measureTarget : null;
+    const onActiveChange = typeof opts.onActiveChange === "function" ? opts.onActiveChange : null;
+    const watchTheme = opts.watchTheme === true;
+
+    let indicator = container.querySelector(":scope > [data-dsh-host-tab-indicator]") || container.querySelector("[data-dsh-host-tab-indicator]");
+    if (!indicator) {
+        indicator = doc.createElement("span");
+        indicator.setAttribute("data-dsh-host-tab-indicator", "true");
+        indicator.setAttribute("aria-hidden", "true");
+        indicator.className = "dsh-sliding-indicator is-" + staticVariant;
+        container.appendChild(indicator);
+    }
+
+    let resolvedVariant = resolveStyle ? "" : staticVariant;
+    let ready = false;
+    let lastKey = null;
+    let lastTarget = null;
+    let rafId = 0;
+    let disposed = false;
+
+    function roundPx(value) {
+        return Math.round(value * 100) / 100;
+    }
+    function cancelFrame() {
+        if (!rafId) return;
+        if (typeof view.cancelAnimationFrame === "function") view.cancelAnimationFrame(rafId);
+        else if (typeof view.clearTimeout === "function") view.clearTimeout(rafId);
+        rafId = 0;
+    }
+    function clearStyleVars() {
+        if (!container.style || typeof container.style.removeProperty !== "function") return;
+        container.style.removeProperty("--dsh-dock-ind-bg");
+        container.style.removeProperty("--dsh-dock-ind-radius");
+        container.style.removeProperty("--dsh-dock-ind-shadow");
+    }
+    function resetHidden() {
+        cancelFrame();
+        container.removeAttribute("data-sliding");
+        container.removeAttribute("data-sliding-animate");
+        if (indicator.style) {
+            indicator.style.opacity = "0";
+            indicator.style.width = "0px";
+            indicator.style.height = "0px";
+            indicator.style.transform = "translate3d(0px, 0px, 0)";
+        }
+        ready = false;
+    }
+    function applyResolvedStyle(target, needSample) {
+        if (!resolveStyle) {
+            if (resolvedVariant !== staticVariant) {
+                resolvedVariant = staticVariant;
+                indicator.className = "dsh-sliding-indicator is-" + resolvedVariant;
+            }
+            if (container.dataset) container.dataset.slidingVariant = resolvedVariant;
+            return;
+        }
+        if (!needSample && resolvedVariant) return;
+        container.removeAttribute("data-sliding");
+        let spec = null;
+        try { spec = resolveStyle(target, container, view); } catch (_) { spec = null; }
+        const nextVariant = spec && spec.variant === "pill" ? "pill" : "underline";
+        resolvedVariant = nextVariant;
+        indicator.className = "dsh-sliding-indicator is-" + nextVariant;
+        if (container.dataset) container.dataset.slidingVariant = nextVariant;
+        if (nextVariant === "pill" && container.style && typeof container.style.setProperty === "function") {
+            if (spec.bg) container.style.setProperty("--dsh-dock-ind-bg", spec.bg);
+            else container.style.removeProperty("--dsh-dock-ind-bg");
+            if (spec.radius) container.style.setProperty("--dsh-dock-ind-radius", spec.radius);
+            else container.style.removeProperty("--dsh-dock-ind-radius");
+            if (spec.shadow) container.style.setProperty("--dsh-dock-ind-shadow", spec.shadow);
+            else container.style.removeProperty("--dsh-dock-ind-shadow");
+        } else {
+            clearStyleVars();
+        }
+    }
+    function measure(target) {
+        if (measureTarget) return measureTarget(target, container, view, resolvedVariant || staticVariant);
+        if (typeof target.getBoundingClientRect !== "function" || typeof container.getBoundingClientRect !== "function") {
+            return { x: 0, y: 0, w: 0, h: 0 };
+        }
+        const cr = container.getBoundingClientRect();
+        const tr = target.getBoundingClientRect();
+        return {
+            x: tr.left - cr.left + (container.scrollLeft || 0) - (container.clientLeft || 0),
+            y: tr.top - cr.top + (container.scrollTop || 0) - (container.clientTop || 0),
+            w: tr.width,
+            h: tr.height,
+        };
+    }
+    function update(allowAnimate, resample) {
+        if (disposed || !container.isConnected) return;
+        const target = container.querySelector(selector);
+        if (!target) {
+            lastKey = null;
+            lastTarget = null;
+            resetHidden();
+            return;
+        }
+        if (indicator.parentElement !== container) container.appendChild(indicator);
+        const needSample = Boolean(resolveStyle && (resample || !ready || !resolvedVariant));
+        applyResolvedStyle(target, needSample);
+        const box = measure(target);
+        const x = box ? Number(box.x) || 0 : 0;
+        const y = box ? Number(box.y) || 0 : 0;
+        const w = box ? Number(box.w) || 0 : 0;
+        const h = box ? Number(box.h) || 0 : 0;
+        if (!(w > 0) || !(h > 0)) {
+            resetHidden();
+            return;
+        }
+        const nextKey = getKey(target);
+        const prevTarget = lastTarget;
+        const keyChanged = lastKey !== nextKey;
+        const shouldAnimate = Boolean(allowAnimate && ready && keyChanged && !resample);
+        lastKey = nextKey;
+        lastTarget = target;
+        cancelFrame();
+        if (!shouldAnimate) {
+            indicator.dataset.instant = "true";
+            if (resample) container.removeAttribute("data-sliding-animate");
+        } else {
+            delete indicator.dataset.instant;
+            container.dataset.slidingAnimate = "true";
+        }
+        if (resolvedVariant === "underline") {
+            indicator.style.width = "1px";
+            indicator.style.height = "";
+            indicator.style.transform = "translate3d(" + roundPx(x) + "px, " + roundPx(y + h - 2) + "px, 0) scaleX(" + roundPx(w) + ")";
+        } else {
+            indicator.style.width = roundPx(w) + "px";
+            indicator.style.height = roundPx(h) + "px";
+            indicator.style.transform = "translate3d(" + roundPx(x) + "px, " + roundPx(y) + "px, 0)";
+        }
+        indicator.style.opacity = "1";
+        container.dataset.sliding = "ready";
+        if (shouldAnimate && onActiveChange) onActiveChange(target, prevTarget);
+        if (!shouldAnimate) {
+            const release = function () {
+                rafId = 0;
+                if (!disposed && indicator) delete indicator.dataset.instant;
+                ready = true;
+            };
+            if (typeof view.requestAnimationFrame === "function") {
+                rafId = view.requestAnimationFrame(release);
+            } else {
+                release();
+            }
+        }
+    }
+
+    const onResize = function () { update(false, false); };
+    let ro = null;
+    if (typeof view.ResizeObserver === "function") {
+        ro = new view.ResizeObserver(onResize);
+        ro.observe(container);
+    }
+    if (typeof view.addEventListener === "function") view.addEventListener("resize", onResize);
+
+    let themeObserver = null;
+    if (watchTheme && typeof view.MutationObserver === "function") {
+        themeObserver = new view.MutationObserver(function () { update(false, true); });
+        const attrs = ["class", "data-ds-dark-theme", "data-dream-skin", "data-dsh-bloom-backdrop", "style"];
+        if (doc.documentElement) themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: attrs });
+        if (doc.body) themeObserver.observe(doc.body, { attributes: true, attributeFilter: attrs });
+    }
+
+    function dispose() {
+        if (disposed) return;
+        disposed = true;
+        cancelFrame();
+        if (ro) { try { ro.disconnect(); } catch (_) {} ro = null; }
+        if (themeObserver) { try { themeObserver.disconnect(); } catch (_) {} themeObserver = null; }
+        if (typeof view.removeEventListener === "function") view.removeEventListener("resize", onResize);
+        if (indicator && indicator.parentElement === container) {
+            try { indicator.remove(); } catch (_) {}
+        }
+        container.removeAttribute("data-sliding");
+        container.removeAttribute("data-sliding-animate");
+        container.removeAttribute("data-sliding-variant");
+        clearStyleVars();
+    }
+
+    return { update: update, dispose: dispose };
+}
+
 function DshTabs(props) {
     const h = React.createElement;
     const p = props || {};

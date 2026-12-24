@@ -2301,7 +2301,9 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
   :root[data-dsh-motion="reduced"] .dsh-tavern-panel-tab,
   :root[data-dsh-motion="reduced"] .dsh-tavern-history-group-chevron,
   :root[data-dsh-motion="reduced"] .dsh-tavern-history-manager-group-head > .fork-icon,
-  :root[data-dsh-motion="reduced"] .dsh-tavern-history-card-trigger > svg { transition: none; }
+  :root[data-dsh-motion="reduced"] .dsh-tavern-history-card-trigger > svg,
+  :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-conversation-tabs] > button[role="tab"],
+  :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-dockkit-strip-tabs] [role="tab"] { transition: none; }
   :root[data-dsh-motion="reduced"] .dsh-tavern-side-list[data-mode-enter],
   :root[data-dsh-motion="reduced"] [data-mode-fade="true"],
   :root[data-dsh-motion="reduced"] .dsh-tab-panel-enter,
@@ -2309,6 +2311,8 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
   :root[data-dsh-motion="reduced"] .dsh-tavern-history-manager-group-items,
   :root[data-dsh-motion="reduced"] .dsh-tavern-mvu-receipt[open] > .dsh-tavern-mvu-receipt-body,
   :root[data-dsh-motion="reduced"] [data-chat-flow][data-dsh-session-enter="true"],
+  :root[data-dsh-motion="reduced"] [data-dsh-view-enter="true"],
+  :root[data-dsh-motion="reduced"] [data-dsh-pane-enter="true"],
   :root[data-dsh-motion="reduced"] .dsh-tavern-full-context,
   :root[data-dsh-motion="reduced"] .dsh-tavern-greeting-preview,
   :root[data-dsh-motion="reduced"] .dsh-tavern-status-runtime > [role="tabpanel"]:not([hidden]) { animation: none; }
@@ -8603,6 +8607,50 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
   }
   [data-sliding-animate="true"] > .dsh-sliding-indicator.is-underline:not([data-instant="true"]) {
     transition: transform var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out);
+  }
+
+  body.dsh-tavern-shell-active [data-conversation-tabs] {
+    position: relative;
+  }
+  body.dsh-tavern-shell-active [data-conversation-tabs] > button[role="tab"] {
+    transition: color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out);
+  }
+  body.dsh-tavern-shell-active [data-conversation-tabs] > .dsh-sliding-indicator.is-underline {
+    z-index: 1;
+    border-radius: 2px 2px 0 0;
+    background: var(--dsw-alias-brand-primary, var(--dsh-ui-accent, var(--dsh-tavern-accent)));
+  }
+  body.dsh-tavern-shell-active [data-conversation-tabs][data-sliding="ready"] > button[role="tab"]::after {
+    opacity: 0 !important;
+  }
+
+  body.dsh-tavern-shell-active [data-dockkit-strip-tabs] {
+    position: relative;
+    isolation: isolate;
+  }
+  body.dsh-tavern-shell-active [data-dockkit-strip-tabs] [role="tab"] {
+    position: relative;
+    z-index: 1;
+    transition: color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out);
+  }
+  body.dsh-tavern-shell-active [data-dockkit-strip-tabs] > .dsh-sliding-indicator.is-pill {
+    border-radius: var(--dsh-dock-ind-radius, 8px);
+    background: var(--dsh-dock-ind-bg, var(--dsh-bloom-side-card, var(--dsw-alias-interactive-bg-active, var(--dsw-alias-interactive-bg-hover))));
+    box-shadow: var(--dsh-dock-ind-shadow, none);
+  }
+  body.dsh-tavern-shell-active [data-dockkit-strip-tabs] > .dsh-sliding-indicator.is-underline {
+    z-index: 2;
+    border-radius: 2px 2px 0 0;
+    background: var(--dsw-alias-brand-primary, var(--dsh-ui-accent, var(--dsh-tavern-accent)));
+  }
+  body.dsh-tavern-shell-active [data-dockkit-strip-tabs][data-sliding="ready"][data-sliding-variant="pill"] [role="tab"][aria-selected="true"] {
+    background: transparent !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+  [data-dsh-view-enter="true"],
+  [data-dsh-pane-enter="true"] {
+    animation: dsh-mode-fade-in 140ms var(--dsh-motion-ease-out);
   }
 
   .dsh-ui-tabs {

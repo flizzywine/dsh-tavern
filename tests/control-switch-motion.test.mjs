@@ -524,3 +524,304 @@ test('P2：主会话切换纯 opacity 淡入（避让 StoryLoading）、视图�
   assert.equal(reduced.ctxAnim, 'none')
   assert.equal(reduced.greetAnim, 'none')
 })
+
+test('宿主标签栏实测：顶部视图下划线滑动与淡入、右侧 Dockkit 胶囊/纸张下划线自适应及减弱动效', async t => {
+  const viewTabsSrc = read('tavern-plugin/src/client/modules/view-tabs.js')
+  const sidebarStartSrc = read('tavern-plugin/src/client/modules/sidebar-start.js')
+  const paperCss = read('tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css')
+  const stripStart = sidebarStartSrc.indexOf('const TAVERN_PHONE_PANEL_QUERY =')
+  const stripEnd = sidebarStartSrc.indexOf('function registerTavernPhonePanel(')
+  assert.ok(stripStart >= 0 && stripEnd > stripStart, '应能定位 sidebar-start.js 中的标签栏辅助逻辑')
+  const dockStripScript = sidebarStartSrc.slice(stripStart, stripEnd)
+
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox'],
+  })
+  t.after(() => browser.close())
+
+  // A. 顶部视图标签栏（桌面宿主 --dsh-tab-hit-inline: 10px）+ 右侧 Dockkit 默认胶囊皮肤
+  {
+    const page = await browser.newPage({ viewport: { width: 1024, height: 720 } })
+    t.after(() => page.close())
+    await page.setContent(`<!doctype html><html><body class="dsh-tavern-shell-active">
+      <style>
+        body { margin: 0; padding: 20px; font-family: sans-serif; }
+        .wSkVaW_tabs { display: flex; align-items: center; }
+        .wSkVaW_viewTabs { display: flex; gap: 32px; }
+        .wSkVaW_tab {
+          --dsh-tab-hit-inline: 10px;
+          position: relative; box-sizing: border-box;
+          margin: 0 calc(-1 * var(--dsh-tab-hit-inline));
+          padding: 10px var(--dsh-tab-hit-inline) 9px;
+          border: 0; background: transparent; font-size: 13px; cursor: pointer;
+        }
+        .wSkVaW_tab::after {
+          content: ''; position: absolute; left: var(--dsh-tab-hit-inline); right: var(--dsh-tab-hit-inline); bottom: 0; height: 2px; background: rgb(65, 118, 230); opacity: 0;
+        }
+        .wSkVaW_tab[aria-selected="true"]::after { opacity: 1; }
+        .host_pane { display: flex; flex-direction: column; width: 380px; margin-top: 24px; }
+        .host_tabStrip { display: flex; align-items: center; gap: 6px; padding: 6px; }
+        .host_stripTabs { display: flex; align-items: center; gap: 4px; overflow-x: auto; flex: 1 1 auto; min-width: 0; }
+        .host_tab { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: transparent; cursor: pointer; white-space: nowrap; }
+        .host_tab[aria-selected="true"] { background: rgb(238, 242, 247); border-radius: 8px; }
+        .host_paneBody { padding: 12px; }
+      </style>
+      <div data-phase="active">
+        <header>
+          <div class="wSkVaW_tabs">
+            <div class="wSkVaW_viewTabs" role="tablist" data-conversation-tabs="">
+              <button type="button" role="tab" aria-selected="true" class="wSkVaW_tab">对话</button>
+              <button type="button" role="tab" aria-selected="false" class="wSkVaW_tab">轨迹</button>
+              <button type="button" role="tab" aria-selected="false" class="wSkVaW_tab">完整上下文</button>
+              <button type="button" role="tab" aria-selected="false" class="wSkVaW_tab">画廊</button>
+            </div>
+          </div>
+        </header>
+        <main id="host-view-body">对话正文</main>
+      </div>
+      <div data-sidebar-right-panel="dock" data-sidebar-right-open="true">
+        <div class="host_pane" data-dockkit-pane="p1">
+          <div class="host_tabStrip" role="tablist" data-dockkit-strip="p1">
+            <div class="host_stripTabs" role="presentation" data-dockkit-strip-tabs="p1">
+              <div role="tab" aria-selected="true" class="host_tab" data-dockkit-tab="t1"><span data-dockkit-tab-title>素材库</span></div>
+              <div role="tab" aria-selected="false" class="host_tab" data-dockkit-tab="t2"><span data-dockkit-tab-title>舞台素材</span></div>
+              <div role="tab" aria-selected="false" class="host_tab" data-dockkit-tab="t3"><span data-dockkit-tab-title>酒馆状态</span></div>
+            </div>
+          </div>
+          <div class="host_paneBody" id="dock-body">面板内容</div>
+        </div>
+      </div>
+    </body></html>`)
+    await page.addStyleTag({ content: tavernCss })
+    await page.addStyleTag({ content: themeCss })
+    await page.addScriptTag({
+      content: `
+        const displayPreferences = {
+          snapshot: () => ({ viewTabs: { items: ['chat', 'trajectory', 'dsh-tavern:full-context', 'dsh-tavern:gallery'] } }),
+          subscribe: () => () => {}
+        };
+        ${primitivesSrc}
+        ${viewTabsSrc}
+        ${dockStripScript}
+        window.__viewTabs = installTavernViewTabLayout({
+          document,
+          slots: {
+            entries: () => [
+              { options: { id: 'chat', label: '对话' } },
+              { options: { id: 'trajectory', label: '轨迹' } },
+              { options: { id: 'dsh-tavern:full-context', label: '完整上下文' } },
+              { options: { id: 'dsh-tavern:gallery', label: '画廊' } }
+            ]
+          }
+        });
+        window.__dockStrip = installTavernPhoneTabStrip({
+          view: window,
+          doc: document,
+          narrow: window.matchMedia('(max-width: 767px)')
+        });
+      `,
+    })
+    await page.waitForFunction(() => {
+      const vtRow = document.querySelector('[data-conversation-tabs]')
+      const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
+      const vtInd = vtRow?.querySelector('[data-dsh-host-tab-indicator]')
+      const dockInd = dockRow?.querySelector('[data-dsh-host-tab-indicator]')
+      return vtRow?.dataset.sliding === 'ready' && dockRow?.dataset.sliding === 'ready'
+        && vtInd && dockInd && !vtInd.hasAttribute('data-instant') && !dockInd.hasAttribute('data-instant')
+    })
+
+    const init = await page.evaluate(() => {
+      const vtRow = document.querySelector('[data-conversation-tabs]')
+      const vtInd = vtRow.querySelector('[data-dsh-host-tab-indicator]')
+      const vtBtn = vtRow.querySelector('button[aria-selected="true"]')
+      const vtBtnRect = vtBtn.getBoundingClientRect()
+      const vtRowRect = vtRow.getBoundingClientRect()
+      const vtCs = getComputedStyle(vtBtn)
+      const vtMatch = /translate3d\(([-\d.]+)px,\s*[-\d.]+px,\s*[-\d.]+(?:px)?\)\s*scaleX\(([-\d.]+)\)/.exec(vtInd.style.transform)
+      const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
+      const dockInd = dockRow.querySelector('[data-dsh-host-tab-indicator]')
+      const dockBtn = dockRow.querySelector('[role="tab"][aria-selected="true"]')
+      return {
+        vtReady: vtRow.dataset.sliding,
+        vtAnimate: vtRow.dataset.slidingAnimate || null,
+        vtAfterOpacity: getComputedStyle(vtBtn, '::after').opacity,
+        vtX: vtMatch ? parseFloat(vtMatch[1]) : NaN,
+        vtW: vtMatch ? parseFloat(vtMatch[2]) : NaN,
+        vtExpectX: vtBtnRect.left - vtRowRect.left + parseFloat(vtCs.paddingLeft),
+        vtExpectW: vtBtnRect.width - parseFloat(vtCs.paddingLeft) - parseFloat(vtCs.paddingRight),
+        dockReady: dockRow.dataset.sliding,
+        dockVariant: dockRow.dataset.slidingVariant,
+        dockIndBg: getComputedStyle(dockInd).backgroundColor,
+        dockIndRadius: getComputedStyle(dockInd).borderRadius,
+        dockActiveBg: getComputedStyle(dockBtn).backgroundColor,
+      }
+    })
+    assert.equal(init.vtReady, 'ready')
+    assert.equal(init.vtAnimate, null, '顶部视图首次挂载不应飞入')
+    assert.equal(init.vtAfterOpacity, '0', '应隐藏宿主静态 ::after 下划线')
+    assert.ok(Math.abs(init.vtX - init.vtExpectX) <= 1.5, `顶部下划线 X(${init.vtX}) 应对齐文字左缘(${init.vtExpectX})`)
+    assert.ok(Math.abs(init.vtW - init.vtExpectW) <= 1.5, `顶部下划线宽(${init.vtW}) 应对齐文字宽(${init.vtExpectW})`)
+    assert.equal(init.dockReady, 'ready')
+    assert.equal(init.dockVariant, 'pill', '默认胶囊皮肤应识别为 pill 模式')
+    assert.equal(init.dockIndBg, 'rgb(238, 242, 247)', '胶囊滑块应 1:1 承接宿主选中底色')
+    assert.equal(init.dockIndRadius, '8px')
+    assert.equal(init.dockActiveBg, 'rgba(0, 0, 0, 0)', '激活 tab 自身底色应透明化以免双影')
+
+    // 模拟切换 tab
+    const afterSwitch = await page.evaluate(async () => {
+      const vtRow = document.querySelector('[data-conversation-tabs]')
+      const vtBtns = vtRow.querySelectorAll('button[role="tab"]')
+      vtBtns[0].setAttribute('aria-selected', 'false')
+      vtBtns[2].setAttribute('aria-selected', 'true')
+      const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
+      const dockTabs = dockRow.querySelectorAll('[role="tab"]')
+      dockTabs[0].setAttribute('aria-selected', 'false')
+      dockTabs[2].setAttribute('aria-selected', 'true')
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const viewBody = document.getElementById('host-view-body')
+      const dockBody = document.getElementById('dock-body')
+      const vtInd = vtRow.querySelector('[data-dsh-host-tab-indicator]')
+      const dockInd = dockRow.querySelector('[data-dsh-host-tab-indicator]')
+      return {
+        vtAnimate: vtRow.dataset.slidingAnimate,
+        vtDur: getComputedStyle(vtInd).transitionDuration,
+        viewEnter: viewBody.getAttribute('data-dsh-view-enter'),
+        viewAnim: getComputedStyle(viewBody).animationName,
+        viewTransform: getComputedStyle(viewBody).transform,
+        dockAnimate: dockRow.dataset.slidingAnimate,
+        dockDur: getComputedStyle(dockInd).transitionDuration,
+        paneEnter: dockBody.getAttribute('data-dsh-pane-enter'),
+        paneAnim: getComputedStyle(dockBody).animationName,
+        paneTransform: getComputedStyle(dockBody).transform,
+      }
+    })
+    assert.equal(afterSwitch.vtAnimate, 'true')
+    assert.notEqual(afterSwitch.vtDur, '0s')
+    assert.equal(afterSwitch.viewEnter, 'true')
+    assert.equal(afterSwitch.viewAnim, 'dsh-mode-fade-in')
+    assert.equal(afterSwitch.viewTransform, 'none', '视图淡入不应修改 transform')
+    assert.equal(afterSwitch.dockAnimate, 'true')
+    assert.notEqual(afterSwitch.dockDur, '0s')
+    assert.equal(afterSwitch.paneEnter, 'true')
+    assert.equal(afterSwitch.paneAnim, 'dsh-mode-fade-in')
+    assert.equal(afterSwitch.paneTransform, 'none', '面板淡入不应修改 transform')
+
+    await page.waitForFunction(() =>
+      !document.getElementById('host-view-body').hasAttribute('data-dsh-view-enter')
+      && !document.getElementById('dock-body').hasAttribute('data-dsh-pane-enter')
+    )
+
+    // 减弱动效 data-dsh-motion="reduced"
+    await page.evaluate(() => document.documentElement.setAttribute('data-dsh-motion', 'reduced'))
+    const reduced = await page.evaluate(async () => {
+      const vtRow = document.querySelector('[data-conversation-tabs]')
+      const vtBtns = vtRow.querySelectorAll('button[role="tab"]')
+      vtBtns[2].setAttribute('aria-selected', 'false')
+      vtBtns[1].setAttribute('aria-selected', 'true')
+      const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
+      const dockTabs = dockRow.querySelectorAll('[role="tab"]')
+      dockTabs[2].setAttribute('aria-selected', 'false')
+      dockTabs[1].setAttribute('aria-selected', 'true')
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+      return {
+        vtDur: getComputedStyle(vtRow.querySelector('[data-dsh-host-tab-indicator]')).transitionDuration,
+        dockDur: getComputedStyle(dockRow.querySelector('[data-dsh-host-tab-indicator]')).transitionDuration,
+        viewEnter: document.getElementById('host-view-body').hasAttribute('data-dsh-view-enter'),
+        paneEnter: document.getElementById('dock-body').hasAttribute('data-dsh-pane-enter'),
+      }
+    })
+    assert.equal(reduced.vtDur, '0s')
+    assert.equal(reduced.dockDur, '0s')
+    assert.equal(reduced.viewEnter, false)
+    assert.equal(reduced.paneEnter, false)
+  }
+
+  // B. 纸张皮肤（paper.css）：顶部 padding:0 对齐 & 右侧 Dockkit 自动降级 underline 并扣除关闭位 padding
+  {
+    const page = await browser.newPage({ viewport: { width: 1024, height: 720 } })
+    t.after(() => page.close())
+    await page.setContent(`<!doctype html><html><body class="dsh-tavern-shell-active" data-dream-skin="paper">
+      <style>
+        body { margin: 0; padding: 20px; font-family: sans-serif; }
+        .host_pane { display: flex; flex-direction: column; width: 420px; margin-top: 20px; }
+        .host_tabStrip { display: flex; align-items: center; }
+        .host_stripTabs { display: flex; align-items: center; overflow-x: auto; flex: 1 1 auto; min-width: 0; }
+        .host_tab { position: relative; display: flex; align-items: center; cursor: pointer; white-space: nowrap; }
+      </style>
+      <div data-slot="conversation.session.header">
+        <div class="wSkVaW_tabs" role="tablist" data-conversation-tabs="">
+          <button type="button" role="tab" aria-selected="true" class="wSkVaW_tab wSkVaW_tabActive">对话</button>
+          <button type="button" role="tab" aria-selected="false" class="wSkVaW_tab">轨迹</button>
+        </div>
+      </div>
+      <div data-sidebar-right-panel="dock" data-sidebar-right-open="true">
+        <div class="host_pane" data-dockkit-pane="p1">
+          <div class="host_tabStrip" role="tablist" data-dockkit-strip="p1">
+            <div class="host_stripTabs" role="presentation" data-dockkit-strip-tabs="p1">
+              <div role="tab" aria-selected="true" class="host_tab" data-dockkit-tab="t1"><span data-dockkit-tab-title>素材库</span></div>
+              <div role="tab" aria-selected="false" class="host_tab" data-dockkit-tab="t2"><span data-dockkit-tab-title>舞台素材</span></div>
+            </div>
+          </div>
+          <div id="paper-body">内容</div>
+        </div>
+      </div>
+    </body></html>`)
+    await page.addStyleTag({ content: tavernCss })
+    await page.addStyleTag({ content: themeCss })
+    await page.addStyleTag({ content: paperCss })
+    await page.addScriptTag({
+      content: `
+        const displayPreferences = {
+          snapshot: () => ({ viewTabs: { items: ['chat', 'trajectory'] } }),
+          subscribe: () => () => {}
+        };
+        ${primitivesSrc}
+        ${viewTabsSrc}
+        ${dockStripScript}
+        installTavernViewTabLayout({
+          document,
+          slots: { entries: () => [{ options: { id: 'chat', label: '对话' } }, { options: { id: 'trajectory', label: '轨迹' } }] }
+        });
+        installTavernPhoneTabStrip({
+          view: window,
+          doc: document,
+          narrow: window.matchMedia('(max-width: 767px)')
+        });
+      `,
+    })
+    await page.waitForFunction(() => {
+      const vtRow = document.querySelector('[data-conversation-tabs]')
+      const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
+      const vtInd = vtRow?.querySelector('[data-dsh-host-tab-indicator]')
+      const dockInd = dockRow?.querySelector('[data-dsh-host-tab-indicator]')
+      return vtRow?.dataset.sliding === 'ready' && dockRow?.dataset.sliding === 'ready'
+        && vtInd && dockInd && !vtInd.hasAttribute('data-instant') && !dockInd.hasAttribute('data-instant')
+    })
+
+    const paper = await page.evaluate(() => {
+      const vtRow = document.querySelector('[data-conversation-tabs]')
+      const vtInd = vtRow.querySelector('[data-dsh-host-tab-indicator]')
+      const vtBtn = vtRow.querySelector('button[aria-selected="true"]')
+      const vtMatch = /translate3d\(([-\d.]+)px,\s*[-\d.]+px,\s*[-\d.]+(?:px)?\)\s*scaleX\(([-\d.]+)\)/.exec(vtInd.style.transform)
+      const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
+      const dockInd = dockRow.querySelector('[data-dsh-host-tab-indicator]')
+      const dockBtn = dockRow.querySelector('[role="tab"][aria-selected="true"]')
+      const dockCs = getComputedStyle(dockBtn)
+      const dockMatch = /translate3d\(([-\d.]+)px,\s*[-\d.]+px,\s*[-\d.]+(?:px)?\)\s*scaleX\(([-\d.]+)\)/.exec(dockInd.style.transform)
+      return {
+        vtW: vtMatch ? parseFloat(vtMatch[2]) : NaN,
+        vtBtnW: vtBtn.getBoundingClientRect().width,
+        dockVariant: dockRow.dataset.slidingVariant,
+        dockIndClass: dockInd.className,
+        dockW: dockMatch ? parseFloat(dockMatch[2]) : NaN,
+        dockExpectW: dockBtn.getBoundingClientRect().width - parseFloat(dockCs.paddingLeft) - parseFloat(dockCs.paddingRight),
+      }
+    })
+    assert.ok(Math.abs(paper.vtW - paper.vtBtnW) <= 1.5, `纸张皮肤下顶部下划线宽(${paper.vtW}) 应对齐按钮宽(${paper.vtBtnW})`)
+    assert.equal(paper.dockVariant, 'underline', '纸张皮肤透明标签应自动切换为 underline 模式')
+    assert.match(paper.dockIndClass, /is-underline/)
+    assert.ok(Math.abs(paper.dockW - paper.dockExpectW) <= 1.5, `纸张皮肤下右栏下划线宽(${paper.dockW}) 应扣除右侧关闭位 padding(${paper.dockExpectW})`)
+  }
+})
