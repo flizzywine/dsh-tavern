@@ -7150,8 +7150,27 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
 .dsh-tavern-send-caption {
   position: absolute; inset: auto 0 0; height: calc(var(--key-size) + 2 * var(--key-bottom));
   display: flex; align-items: center; gap: 9px; padding: 0 calc(var(--key-right) + var(--key-size) + 12px) 0 19px;
-  background: var(--dsh-ui-surface-raised, Canvas); font: 550 var(--dsh-ui-fs-md)/1.4 var(--dsh-ui-font-sans);
+  /* The composer owns its surface (possibly glass painted by ::before).
+     Do not lay a second opaque or translucent fill over that material. */
+  background: transparent; font: 550 var(--dsh-ui-fs-md)/1.4 var(--dsh-ui-font-sans);
 }
+/* Replace only the visible controls, not their layout or hit targets. Crossfade
+   in sync with the caption; a short press before the reveal delay never hides
+   a control. On a single-line mobile card the caption also replaces the input
+   area; keep multiline and desktop drafts untouched. */
+[data-composer-card]:has(> .dsh-tavern-send-trace) {
+  --dsh-send-underlay: dsh-send-underlay-out 120ms 110ms ease-out forwards;
+}
+[data-composer-card]:has(> .dsh-tavern-send-trace.is-fired) {
+  --dsh-send-underlay: dsh-send-underlay-in 180ms 440ms ease-in both;
+}
+[data-composer-card]:has(> .dsh-tavern-send-trace) > [class*="_row"] > :is([class*="_tools"], [class*="_trailing"]),
+[data-composer-card]:has(> .dsh-tavern-send-trace) > button.dsh-tavern-send-hold-ready,
+html.dsh-tavern-coarse-play [data-composer-card]:not([data-mobile-multiline="true"]):has(> .dsh-tavern-send-trace) > :is([data-input-scroll], [class*="_scroll"]) {
+  animation: var(--dsh-send-underlay);
+}
+@keyframes dsh-send-underlay-out { to { opacity: 0; } }
+@keyframes dsh-send-underlay-in { from { opacity: 0; } }
 .dsh-tavern-send-caption span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dsh-tavern-send-caption svg {
   flex: none; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2;

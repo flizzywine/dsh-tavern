@@ -1,5 +1,7 @@
 import test from './helpers/parallel-test.mjs'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import sharp from 'sharp'
 import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 
 // 长按发送键 1 秒直接重新生成本轮正文：开关在 设置 › 高级（longPressSendRegenerate）。
@@ -121,6 +123,83 @@ test('桌面端长按发送键 1 秒也沿整张输入卡描边、完成确认�
   // 空意见 = 跳过意见面板的那次重新生成；fresh 跳过旧正文改写判断。
   assert.deepEqual(regenArgs(backend), { guidance: '', fresh: true, sessionId: 'game' })
   assert.equal(await page.evaluate(() => window.__sends), 0)
+})
+
+test('桌面端描边沿用输入卡实际材质，暖陶土与深色壁纸底部不重新涂白或变暗', async t => {
+  const backend = fixture()
+  const { page } = await open(t, backend)
+  const themes = JSON.parse(readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/tavern-themes.json', import.meta.url), 'utf8'))
+  const card = page.locator('[data-composer-card]')
+  await card.evaluate(node => {
+    node.style.width='640px'
+    node.style.height='150px'
+    // rc11 / current desktop InputBar 的实际控制行结构。
+    const send=node.querySelector('#send')
+    send.className='uV2eYG_primary dsh-tavern-send-hold-ready'
+    Object.assign(send.style,{position:'absolute',left:'auto',top:'auto',right:'18px',bottom:'12px'})
+    const row=document.createElement('div')
+    row.className='uV2eYG_row'
+    row.style.cssText='position:absolute;inset:auto 0 0;height:48px;display:flex;justify-content:space-between'
+    row.innerHTML='<div class="uV2eYG_tools"><button>＋</button></div><div class="uV2eYG_trailing"></div>'
+    row.lastElementChild.appendChild(send)
+    node.appendChild(row)
+    const draft=document.createElement('div')
+    draft.setAttribute('data-input-scroll','')
+    draft.textContent='期望留在输入卡中的草稿'
+    node.prepend(draft)
+  })
+  // Dream Skin 的材质由透明 card 的 ::before 绘制，颜色不等于 input-major。
+  // 使用仓库 theme tokens 与材质的实际 opacity 结构，而不是给测试 HUD 配色。
+  await page.addStyleTag({content: [
+    'body[data-test-composer] { background:var(--test-composer-wallpaper) }',
+    'body[data-test-composer] [data-composer-card] { background:transparent; isolation:isolate; }',
+    'body[data-test-composer] [data-composer-card]::before { content:""; position:absolute; inset:0; border-radius:inherit; z-index:-1; pointer-events:none;',
+    'background:color-mix(in srgb,var(--test-composer-base) var(--test-composer-opacity),transparent); backdrop-filter:blur(8px); }'
+  ].join(' ')})
+  const trace = card.locator('.dsh-tavern-send-trace')
+  const colors = async () => {
+    const {data,info}=await sharp(await card.screenshot()).ensureAlpha().raw().toBuffer({resolveWithObject:true})
+    const pick = (x,y) => {
+      const at=(Math.floor(y)*info.width+Math.floor(x))*4
+      return [...data.slice(at,at+3)]
+    }
+    return { upper:pick(info.width*.63,40), lower:pick(info.width*.63,info.height-20) }
+  }
+  for (const [id,wallpaper,opacity] of [
+    ['tavern-terracotta','#faf9f5','85%'],
+    ['tavern-terracotta-dark','linear-gradient(145deg,#59435e,#203852)','55%']
+  ]) {
+    const theme=themes.find(entry=>entry.id===id)
+    await page.evaluate(({tokens,wallpaper,opacity})=>{
+      document.body.setAttribute('data-test-composer','')
+      for(const [name,value] of Object.entries(tokens)) document.body.style.setProperty(name,value)
+      document.body.style.setProperty('--test-composer-wallpaper',wallpaper)
+      document.body.style.setProperty('--test-composer-base',tokens['--dsw-alias-bg-base'])
+      document.body.style.setProperty('--test-composer-opacity',opacity)
+    },{tokens:theme.tokens,wallpaper,opacity})
+    const key=await page.locator('#send').boundingBox()
+    const before=await colors()
+    await page.mouse.move(key.x+key.width/2,key.y+key.height/2)
+    await page.mouse.down()
+    await page.waitForFunction(()=>{
+      const layer=document.querySelector('.dsh-tavern-send-trace')
+      const tools=document.querySelector('.uV2eYG_tools')
+      return layer && getComputedStyle(layer).opacity==='1' && getComputedStyle(tools).opacity==='0'
+    })
+    const computed=await trace.locator('.dsh-tavern-send-caption').evaluate(node=>getComputedStyle(node).backgroundColor)
+    assert.equal(computed,'rgba(0, 0, 0, 0)')
+    assert.equal(await card.locator('[data-input-scroll]').evaluate(node=>getComputedStyle(node).opacity),'1')
+    assert.equal(await card.locator('.uV2eYG_trailing').evaluate(node=>getComputedStyle(node).opacity),'0')
+    const after=await colors()
+    assert.deepEqual(after,before,id+': 描边期间上下两处实际像素都不改变')
+    await page.mouse.move(key.x-65,key.y+key.height/2)
+    await page.mouse.up()
+    await trace.waitFor({state:'detached'})
+    assert.equal(await card.locator('.uV2eYG_tools').evaluate(node=>getComputedStyle(node).opacity),'1')
+    assert.equal(await card.locator('.uV2eYG_trailing').evaluate(node=>getComputedStyle(node).opacity),'1')
+  }
+  assert.equal(regenerations(backend).length,0)
+  assert.equal(await page.evaluate(()=>window.__sends),0)
 })
 
 test('桌面端按住不到 1 秒就松开，清空描边并照常发送这次点击', async t => {
@@ -253,6 +332,46 @@ test('触屏长按沿整张输入卡描边，滑开清除，按满后展示确�
   assert.equal(await card.locator('textarea').inputValue(), '未发送的草稿')
   assert.equal(regenerations(backend).length, 1)
   assert.equal(await page.evaluate(() => window.__sends), 0)
+})
+
+test('触屏单行时淡出被确认条覆盖的草稿，多行则保留草稿区域且松手复原', async t => {
+  const backend=fixture()
+  const {page}=await open(t,backend,{mobile:true})
+  const card=page.locator('[data-composer-card]')
+  await card.evaluate(node=>{
+    document.documentElement.classList.add('dsh-tavern-coarse-play')
+    const send=node.querySelector('#send')
+    const row=document.createElement('div')
+    row.className='uV2eYG_row'
+    row.innerHTML='<div class="uV2eYG_tools"><button>＋</button></div><div class="uV2eYG_trailing"></div>'
+    row.lastElementChild.appendChild(send)
+    node.appendChild(row)
+    const input=document.createElement('div')
+    input.setAttribute('data-input-scroll','')
+    input.textContent='测试草稿'
+    node.prepend(input)
+  })
+  const trace=card.locator('.dsh-tavern-send-trace')
+  const cdp=await page.context().newCDPSession(page)
+  try {
+    for(const multiline of [false,true]){
+      await card.evaluate((node,multi)=>node.setAttribute('data-mobile-multiline',String(multi)),multiline)
+      const key=await page.locator('#send').boundingBox()
+      const point={x:key.x+key.width/2,y:key.y+key.height/2,id:1}
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]})
+      await page.waitForFunction(()=>getComputedStyle(document.querySelector('.uV2eYG_tools')).opacity==='0')
+      assert.equal(await trace.locator('.dsh-tavern-send-caption').evaluate(node=>getComputedStyle(node).backgroundColor),'rgba(0, 0, 0, 0)')
+      assert.equal(await card.locator('[data-input-scroll]').evaluate(node=>getComputedStyle(node).opacity),multiline?'1':'0')
+      assert.equal(await card.locator('.uV2eYG_trailing').evaluate(node=>getComputedStyle(node).opacity),'0')
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...point,x:point.x-50}]})
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+      await trace.waitFor({state:'detached'})
+      assert.equal(await card.locator('[data-input-scroll]').evaluate(node=>getComputedStyle(node).opacity),'1')
+      assert.equal(await card.locator('.uV2eYG_tools').evaluate(node=>getComputedStyle(node).opacity),'1')
+      assert.equal(await card.locator('[data-input-scroll]').textContent(),'测试草稿')
+    }
+  } finally { await cdp.detach() }
+  assert.equal(regenerations(backend).length,0)
 })
 
 test('触屏按住期间即使 pointercancel 被触发，1 秒后仍只重新生成一次', async t => {
