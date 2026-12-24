@@ -52,7 +52,12 @@ function tavernReplyReveal(row, options) {
     const listeners = [];
     const observers = [];
     const canObserve = typeof host.ResizeObserver === "function" && typeof host.setTimeout === "function";
-    let frame = null, expireTimer = null, stopped = false;
+    let frame = null, expireTimer = null, anchorTimer = null, anchorMarked = false, stopped = false;
+    function clearAnchor() {
+        if (anchorTimer !== null && typeof host.clearTimeout === "function") host.clearTimeout(anchorTimer);
+        anchorTimer = null;
+        if (row && typeof row.removeAttribute === "function") row.removeAttribute("data-dsh-reveal-anchor");
+    }
     function stop() {
         if (stopped) return;
         stopped = true;
@@ -60,6 +65,7 @@ function tavernReplyReveal(row, options) {
         frame = null;
         if (expireTimer !== null && typeof host.clearTimeout === "function") host.clearTimeout(expireTimer);
         expireTimer = null;
+        clearAnchor();
         while (observers.length > 0) {
             try { observers.pop().disconnect(); } catch (_) {}
         }
@@ -68,11 +74,25 @@ function tavernReplyReveal(row, options) {
             host.removeEventListener(entry[0], entry[1], true);
         }
     }
+    function markAnchor() {
+        if (anchorMarked || !row || typeof row.setAttribute !== "function") return;
+        const reduced = Boolean(host.document && host.document.documentElement
+            && typeof host.document.documentElement.getAttribute === "function"
+            && host.document.documentElement.getAttribute("data-dsh-motion") === "reduced");
+        if (reduced) return;
+        anchorMarked = true;
+        row.setAttribute("data-dsh-reveal-anchor", "true");
+        if (typeof host.setTimeout === "function") {
+            anchorTimer = host.setTimeout(clearAnchor, 300);
+        }
+    }
     function place() {
         const floor = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
         const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
         const target = Math.max(0, Math.min(floor, scroller.scrollTop + top - padding));
-        if (Math.abs(scroller.scrollTop - target) > 0.5) scroller.scrollTop = target;
+        const delta = Math.abs(scroller.scrollTop - target);
+        if (delta > 0.5) scroller.scrollTop = target;
+        if (delta > 48) markAnchor();
     }
     function syncOnce() {
         frame = null;

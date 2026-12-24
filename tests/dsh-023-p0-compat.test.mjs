@@ -1692,6 +1692,7 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
   const { hostLinePackages } = await import('../bin/dsh-compatibility.mjs')
   const compat = JSON.parse(readFileSync(new URL('../config/dsh-compatibility.json', import.meta.url), 'utf8'))
   assert.equal(compat.belowDshVersion, '0.4.0')
+  assert.deepEqual(compat.previewDshVersions, ['0.4.0-alpha.1'])
   const expected03 = {
     'dsh-better-sidebar': {
       version: '0.35.1',
@@ -1717,7 +1718,7 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
   const rootPkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(rootPkg.devDependencies['dsh-web-mobile'], 'link:./tavern-plugin/packages/dsh-web-mobile')
   const mobilePkg = JSON.parse(readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/package.json', import.meta.url), 'utf8'))
-  assert.equal(mobilePkg.peerDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.2.2-rc.1 <0.4.0-0')
+  assert.equal(mobilePkg.peerDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1')
   const mobileClient = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
   const mobileServer = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/index.js', import.meta.url), 'utf8')
   assert.equal(mobileClient.includes('installSessionMenuDelete'), false, 'bundled dsh-web-mobile must not include deleted session-menu module')

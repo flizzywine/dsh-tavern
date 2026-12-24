@@ -1,12 +1,20 @@
 import type { ReconcilerTask } from '../core/reconciler-core.ts'
 import {
   clampTranslation,
+  dismissOpacity,
+  dismissProgress,
+  dismissScale,
   doubleTapTarget,
   identityZoom,
+  MIN_SCALE,
   pinchFactor,
+  shouldDismissDrag,
+  stepInertia,
   zoomAround,
 } from '../core/image-zoom-core.ts'
 import type { Point, ZoomState } from '../core/image-zoom-core.ts'
+import { createFrameClock } from '../core/raf-scheduler.ts'
+import { isReducedMotion } from '../platform/motion.ts'
 
 /**
  * Image lightbox zoom (dsh-client-ui-primitives ImageLightbox).
@@ -56,6 +64,124 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
     anchor: Point
   } | null = null
   let lastTap: { at: number; x: number; y: number } | null = null
+  let transitionTimer = 0
+  let dismissTimer = 0
+  let inertiaFrame = 0
+  const inertiaClock = createFrameClock()
+  let inertiaVx = 0
+  let inertiaVy = 0
+  let samples: Array<{ t: number; x: number; y: number }> = []
+  let dismissDrag: {
+    pointerId: number
+    dx: number
+    dy: number
+    crossed: boolean
+  } | null = null
+
+  const SAMPLES_WINDOW_MS = 60
+  const ZOOM_EASE = 'transform 220ms cubic-bezier(.32, .72, 0, 1)'
+
+  const triggerHaptic = (kind: string): void => {
+    try {
+      (window as Window & { DshTavernNative?: { haptic?: (k: string) => void } }).DshTavernNative?.haptic?.(kind)
+    } catch {
+      // 忽略桥接异常
+    }
+  }
+
+  const pushSample = (t: number, x: number, y: number): void => {
+    samples.push({ t, x, y })
+    const cutoff = t - SAMPLES_WINDOW_MS
+    while (samples.length > 2 && samples[0]!.t < cutoff) samples.shift()
+  }
+
+  const sampleVelocity = (now: number): Point => {
+    if (samples.length < 2) return { x: 0, y: 0 }
+    const cutoff = now - SAMPLES_WINDOW_MS
+    let first = samples[0]!
+    for (let i = 0; i < samples.length; i += 1) {
+      if (samples[i]!.t >= cutoff) {
+        first = samples[i]!
+        break
+      }
+    }
+    const last = samples[samples.length - 1]!
+    const dt = last.t - first.t
+    if (dt <= 0) return { x: 0, y: 0 }
+    return { x: (last.x - first.x) / dt, y: (last.y - first.y) / dt }
+  }
+
+  const clearTransition = (): void => {
+    if (transitionTimer !== 0) {
+      window.clearTimeout(transitionTimer)
+      transitionTimer = 0
+    }
+    if (image !== null) {
+      image.removeEventListener('transitionend', onTransitionEnd)
+      image.style.transition = ''
+    }
+    if (root !== null) root.style.transition = ''
+  }
+
+  const clearDismissTimer = (): void => {
+    if (dismissTimer !== 0) {
+      window.clearTimeout(dismissTimer)
+      dismissTimer = 0
+    }
+  }
+
+  const stopInertia = (): void => {
+    if (inertiaFrame !== 0) {
+      cancelAnimationFrame(inertiaFrame)
+      inertiaFrame = 0
+    }
+    inertiaClock.reset()
+    inertiaVx = 0
+    inertiaVy = 0
+  }
+
+  const onTransitionEnd = (event: TransitionEvent): void => {
+    if (event.target === image && event.propertyName === 'transform') clearTransition()
+  }
+
+  const animateTransformOnce = (durationMs: number, easing: string): void => {
+    if (image === null) return
+    clearTransition()
+    image.style.transition = `transform ${durationMs}ms ${easing}`
+    image.addEventListener('transitionend', onTransitionEnd)
+    transitionTimer = window.setTimeout(clearTransition, durationMs + 40)
+  }
+
+  const requestClose = (): void => {
+    if (root === null) return
+    const closeBtn = root.querySelector<HTMLButtonElement>('button[aria-label], button')
+    if (closeBtn !== null) {
+      closeBtn.click()
+      return
+    }
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  }
+
+  const runInertiaStep = (now: number): void => {
+    inertiaFrame = 0
+    if (image === null || zoom.scale <= MIN_SCALE) return
+    const { dt } = inertiaClock.step(now)
+    const step = stepInertia(zoom, inertiaVx, inertiaVy, dt > 0 ? dt : 16, viewport())
+    zoom = step.state
+    inertiaVx = step.vx
+    inertiaVy = step.vy
+    paint()
+    if (!step.done) inertiaFrame = requestAnimationFrame(runInertiaStep)
+  }
+
+  const startInertia = (vx: number, vy: number): void => {
+    stopInertia()
+    if (isReducedMotion() || zoom.scale <= MIN_SCALE || Math.hypot(vx, vy) <= 0.12) return
+    inertiaVx = vx
+    inertiaVy = vy
+    inertiaClock.step(performance.now())
+    inertiaFrame = requestAnimationFrame(runInertiaStep)
+  }
 
   const viewport = (): { width: number; height: number } => ({
     width: window.innerWidth,
@@ -76,13 +202,18 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
 
   const clearImage = (): void => {
     if (image === null) return
+    image.removeEventListener('transitionend', onTransitionEnd)
     image.style.transform = ''
     image.style.transformOrigin = ''
+    image.style.transition = ''
     image.style.willChange = ''
     image = null
   }
 
   const detach = (): void => {
+    stopInertia()
+    clearTransition()
+    clearDismissTimer()
     if (root !== null) {
       root.removeEventListener('pointerdown', onPointerDown)
       root.removeEventListener('pointermove', onPointerMove)
@@ -90,12 +221,16 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
       root.removeEventListener('pointercancel', onPointerCancel)
       root.removeEventListener('gesturestart', onGestureStart)
       root.removeEventListener('touchmove', onTouchMove)
+      root.style.opacity = ''
+      root.style.transition = ''
       if (root.getAttribute('data-mobile-nav') === 'image-lightbox') {
         root.removeAttribute('data-mobile-nav')
       }
     }
     clearImage()
     pointers.clear()
+    samples = []
+    dismissDrag = null
     pan = null
     pinch = null
     lastTap = null
@@ -134,11 +269,19 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
 
   const onPointerDown = (event: PointerEvent): void => {
     if (event.pointerType === 'mouse') return
+    stopInertia()
+    clearTransition()
+    clearDismissTimer()
+    if (root !== null && dismissDrag === null) root.style.opacity = ''
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (pointers.size >= 2) {
+      dismissDrag = null
+      if (root !== null) root.style.opacity = ''
       startPinch()
       return
     }
+    samples = [{ t: event.timeStamp, x: event.clientX, y: event.clientY }]
+    dismissDrag = null
     pan = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -156,6 +299,8 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
     pointers.set(event.pointerId, point)
     if (pointers.size >= 2) {
       if (pinch === null) {
+        dismissDrag = null
+        if (root !== null) root.style.opacity = ''
         startPinch()
         return
       }
@@ -181,6 +326,26 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
     const dx = point.x - pan.startX
     const dy = point.y - pan.startY
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) pan.moved = true
+    pushSample(event.timeStamp, point.x, point.y)
+    if (zoom.scale <= MIN_SCALE) {
+      if (dismissDrag === null && Math.hypot(dx, dy) > 8 && dy > 0 && dy > Math.abs(dx) * 1.2) {
+        dismissDrag = { pointerId: event.pointerId, dx, dy, crossed: false }
+      }
+      if (dismissDrag !== null && dismissDrag.pointerId === event.pointerId && image !== null && root !== null) {
+        dismissDrag.dx = dx
+        dismissDrag.dy = dy
+        const vh = viewport().height
+        const p = dismissProgress(dy, vh)
+        image.style.transform = `translate3d(${dx * 0.35}px, ${dy}px, 0) scale(${dismissScale(p)})`
+        root.style.opacity = String(dismissOpacity(p))
+        const vel = sampleVelocity(event.timeStamp)
+        if (!dismissDrag.crossed && shouldDismissDrag(dy, vel.y, vh)) {
+          dismissDrag.crossed = true
+          triggerHaptic('threshold')
+        }
+      }
+      return
+    }
     zoom = clampTranslation({ scale: zoom.scale, x: pan.originX + dx, y: pan.originY + dy }, viewport())
     paint()
   }
@@ -197,6 +362,7 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
       const remaining = [...pointers.entries()][0]
       pinch = null
       pan = null
+      dismissDrag = null
       if (remaining !== undefined) {
         const [id, point] = remaining
         pan = {
@@ -211,11 +377,53 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
       }
       return
     }
+    const activeDismiss = dismissDrag
+    dismissDrag = null
+    if (activeDismiss !== null && activeDismiss.pointerId === event.pointerId) {
+      pan = null
+      pinch = null
+      lastTap = null
+      const vel = sampleVelocity(event.timeStamp)
+      const vh = viewport().height
+      samples = []
+      if (shouldDismissDrag(activeDismiss.dy, vel.y, vh)) {
+        if (!isReducedMotion() && image !== null && root !== null) {
+          image.style.transition = 'transform 150ms cubic-bezier(.4, 0, 1, 1)'
+          root.style.transition = 'opacity 150ms cubic-bezier(.4, 0, 1, 1)'
+          image.style.transform = `translate3d(${activeDismiss.dx * 0.35}px, ${Math.max(vh * 0.38, activeDismiss.dy + 120)}px, 0) scale(0.84)`
+          root.style.opacity = '0'
+          dismissTimer = window.setTimeout(() => {
+            dismissTimer = 0
+            requestClose()
+          }, 150)
+        } else {
+          requestClose()
+        }
+        return
+      }
+      if (!isReducedMotion() && image !== null && root !== null) {
+        animateTransformOnce(200, 'cubic-bezier(.32, .72, 0, 1)')
+        root.style.transition = 'opacity 200ms cubic-bezier(.32, .72, 0, 1)'
+        root.style.opacity = ''
+      } else if (root !== null) {
+        root.style.opacity = ''
+      }
+      zoom = identityZoom()
+      paint()
+      return
+    }
     const tap = pan
     pan = null
     pinch = null
-    if (tap === null || tap.pointerId !== event.pointerId || !tap.startedOnImage || tap.moved) {
+    const vel = sampleVelocity(event.timeStamp)
+    samples = []
+    if (tap === null || tap.pointerId !== event.pointerId || !tap.startedOnImage) {
       lastTap = null
+      return
+    }
+    if (tap.moved) {
+      lastTap = null
+      if (zoom.scale > MIN_SCALE) startInertia(vel.x, vel.y)
       return
     }
     const at = Date.now()
@@ -226,6 +434,7 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
     ) {
       zoom = clampTranslation(doubleTapTarget(zoom), viewport())
       lastTap = null
+      if (!isReducedMotion()) animateTransformOnce(220, 'cubic-bezier(.32, .72, 0, 1)')
       paint()
       return
     }
@@ -236,6 +445,13 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
     pointers.delete(event.pointerId)
     if (pointers.size < 2) pinch = null
     if (pointers.size === 0) {
+      if (dismissDrag !== null) {
+        dismissDrag = null
+        if (root !== null) root.style.opacity = ''
+        zoom = identityZoom()
+        paint()
+      }
+      samples = []
       pan = null
       lastTap = null
     }

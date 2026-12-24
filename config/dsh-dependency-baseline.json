@@ -77,9 +77,11 @@
     "@deepseek-ai/schemastery"
   ],
   "bin/service-lifecycle.mjs": [
+    "@deepseek-ai/dsh",
     "@deepseek-ai/dsh-client-ui-chat",
     "@deepseek-ai/dsh-client-ui-conversation",
-    "@deepseek-ai/dsh-client-ui-settings-models"
+    "@deepseek-ai/dsh-client-ui-settings-models",
+    "@deepseek-ai/dsh-desktop-host"
   ],
   "bin/settings-models-endpoints-patch.mjs": [
     "@deepseek-ai/dsh-client-ui-settings-models"
@@ -124,6 +126,7 @@
   ],
   "tavern-plugin/lib/domain/chat-answer-boot-patch.js": [
     "@deepseek-ai/dsh-client-ui-chat",
+    "@deepseek-ai/dsh-client-ui-settings-models",
     "@deepseek-ai/dsh-client-ui-trajectory"
   ],
   "tavern-plugin/lib/domain/chat-stream-batch.js": [
@@ -141,6 +144,9 @@
   "tavern-plugin/lib/domain/host-compatibility.js": [
     "@deepseek-ai/dsh-session",
     "@deepseek-ai/dsh-tools"
+  ],
+  "tavern-plugin/lib/domain/host-deepseek-stream-patch.js": [
+    "@deepseek-ai/dsh-llm-deepseek"
   ],
   "tavern-plugin/lib/domain/host-package-resolution.js": [
     "@deepseek-ai/dsh-session-persistence"
@@ -232,6 +238,9 @@
     "@deepseek-ai/dsh-tools"
   ],
   "tavern-plugin/lib/tools/card-reading.js": [
+    "@deepseek-ai/dsh-tools"
+  ],
+  "tavern-plugin/lib/tools/director-guide.js": [
     "@deepseek-ai/dsh-tools"
   ],
   "tavern-plugin/lib/tools/gameplay.js": [

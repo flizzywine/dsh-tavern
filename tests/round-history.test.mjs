@@ -249,8 +249,10 @@ for (const checkpoint of [false, true]) test('重新生成的 ready 与候选行
     try { return await task() } finally { stage = previous; stages.push(name) } } }
   const result = await h.create().regenerate('chat', '', 'session')
   assert.equal(result.adopted.text, '新正文3')
-  // The bounded window carried the candidate row: its variables still reach the new floor.
-  assert.deepEqual(h.chat.messages.at(-1).variables, [{ hp: 7 }])
+  // The bounded window carried the candidate row: its variables still reach the new version.
+  const latestRow = h.chat.messages.at(-1)
+  assert.equal(latestRow.swipeId, 1)
+  assert.deepEqual(latestRow.variables[latestRow.swipeId], { hp: 7 })
   assert.ok(counters.recent >= 2)
   // load + settled read remain the only complete reads of one regeneration.
   assert.equal(reads, 2)
@@ -275,7 +277,9 @@ test('没有有界尾部窗口时两处回退到整读，重新生成照旧完�
   assert.equal(reads, 4, 'load + ready + stored candidate + settled read')
   assert.ok(counters.recent >= 2)
   for (const name of ['regen.ready', 'regen.read-candidate']) assert.ok(stages.includes(name), name)
-  assert.deepEqual(h.chat.messages.at(-1).variables, [{ hp: 7 }])
+  const latestRow = h.chat.messages.at(-1)
+  assert.equal(latestRow.swipeId, 1)
+  assert.deepEqual(latestRow.variables[latestRow.swipeId], { hp: 7 })
 })
 
 test('rc.1 snapshot-only history supports regeneration and rollback without rewriting native events', async () => {
@@ -609,7 +613,8 @@ test('重新创建流程模块后连续重生成仍替换原轮次；回退恢�
   const h = harness({ checkpoint: true, journal: true })
   await h.create().regenerate('chat', '', 'session')
   const result = await h.create().regenerate('chat', '', 'session')
-  assert.deepEqual(result.messages[2].swipes, ['新正文4'])
+  assert.deepEqual(result.messages[2].swipes, ['旧正文', '新正文3', '新正文4'])
+  assert.equal(result.messages[2].swipeId, 2)
   assert.deepEqual(result.suppressedDshTurns, [3, 4])
   assert.deepEqual(result.regeneratedDshTurns, { '2': 4 })
   assert.equal(result.adopted.hiddenTurn, 2)
@@ -1503,7 +1508,9 @@ test('重生成沿用已确认行动与付款前变量，回退删除该行动',
   const result = await h.create().regenerate('chat', '', 'session')
   assert.equal(result.messages.length, 3)
   assert.deepEqual(result.messages.at(-1).playerAction, action)
-  assert.equal(result.messages.at(-1).variables[0].stat_data.balance, 10)
+  const latestReply = result.messages.at(-1)
+  assert.equal(latestReply.swipeId, 1)
+  assert.equal(latestReply.variables[latestReply.swipeId].stat_data.balance, 10)
   const rolled = await h.create().rollback('session', 'chat')
   assert.equal(rolled.messages.some(row => row.playerAction || row.playerActionId), false)
   await h.create().undoRollback("session", "chat")

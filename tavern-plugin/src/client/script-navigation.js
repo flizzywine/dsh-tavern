@@ -124,7 +124,7 @@ function ScriptNavigation(props) {
             h("div", { className: "dsh-tavern-status-label" }, (globalThis.__dshTavernT?.("scriptNavigation.ead243e1") ?? "剧本进度")),
             page ? h("span", { className: "dsh-script-nav-count" }, ended ? (globalThis.__dshTavernT?.("scriptNavigation.97abfb54") ?? "剧本已结束") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptNavigation.23f10ef3", { p0: current, p1: page.totalChunks }) : ("第 " + current + " / " + page.totalChunks + " 块"))) : null),
         page && page.totalChunks ? h("div", { className: "dsh-script-nav-progress", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": page.totalChunks, "aria-valuenow": Math.min(page.cursor, page.totalChunks) },
-            h("span", { style: { width: Math.round(Math.min(page.cursor, page.totalChunks) / page.totalChunks * 100) + "%" } })) : null,
+            h("span", { style: { transform: "scaleX(" + Math.max(0, Math.min(1, Math.min(page.cursor, page.totalChunks) / page.totalChunks)) + ")" } })) : null,
         error ? h("p", { role: "alert" }, error) : null,
         notice ? h("p", { role: "status", className: "dsh-script-nav-notice" }, notice) : null,
         props.busy ? h("p", null, (globalThis.__dshTavernT?.("scriptNavigation.e14e4a91") ?? "正在生成，暂时不能更改起点或推进字数。")) : null,

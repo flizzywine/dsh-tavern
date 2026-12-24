@@ -331,3 +331,87 @@ test('系统「减弱动效」并入应用内的单一事实源', async () => {
   )
   assert.ok(/data-dsh-motion/, '缺少 data-dsh-motion 属性写入')
 })
+
+test('滚动区内触感使用 90ms 延迟与 8px 位移取消，灯箱具备双击平滑与下拉关闭数学', async () => {
+  assert.match(nativeBridge, /SCROLL_PRESS_DELAY_MS = 90/, '滚动区按压延迟应为 90ms')
+  assert.match(nativeBridge, /SCROLL_PRESS_SLOP_PX = 8/, '滚动区滑动取消阈值应为 8px')
+  assert.match(nativeBridge, /document\.addEventListener\('pointermove', onPointerMove, \{ capture: true, passive: true \}\)/, 'pointermove 应为 passive')
+
+  const zoomCore = await read('src/client/core/image-zoom-core.ts')
+  const lightbox = await read('src/client/effects/image-lightbox-zoom.ts')
+  for (const name of ['dismissProgress', 'dismissScale', 'dismissOpacity', 'shouldDismissDrag', 'stepInertia']) {
+    assert.ok(zoomCore.includes(`export function ${name}(`), `image-zoom-core.ts 缺少 ${name}`)
+  }
+  assert.match(lightbox, /animateTransformOnce\(220, 'cubic-bezier\(\.32, \.72, 0, 1\)'\)/, '双击缩放应带 220ms 过渡')
+  assert.match(lightbox, /triggerHaptic\('threshold'\)/, '下拉越过关闭阈值应触发 threshold 触感')
+  assert.match(lightbox, /startInertia\(vel\.x, vel\.y\)/, '放大平移抬手应启动惯性滑动')
+  assert.ok(!/document\.addEventListener\('(?:pointerdown|pointermove|touchmove|gesturestart)'/.test(lightbox), '灯箱监听不得挂到 document')
+
+  // 验证构建产物中的纯函数行为
+  const built = await read('lib/client.js')
+  const extract = (name) => {
+    const start = built.indexOf(`function ${name}(`)
+    assert.ok(start >= 0, `构建产物缺少 ${name}`)
+    let depth = 0, i = built.indexOf('{', start)
+    for (; i < built.length; i += 1) {
+      if (built[i] === '{') depth += 1
+      else if (built[i] === '}' && --depth === 0) break
+    }
+    return built.slice(start, i + 1)
+  }
+  const math = new Function(`
+    var MIN_SCALE = 1, MAX_SCALE = 4;
+    ${extract('clampScale')}
+    ${extract('identityZoom')}
+    ${extract('clampTranslation')}
+    ${extract('dismissProgress')}
+    ${extract('dismissScale')}
+    ${extract('dismissOpacity')}
+    ${extract('shouldDismissDrag')}
+    ${extract('stepInertia')}
+    return { dismissProgress, dismissScale, dismissOpacity, shouldDismissDrag, stepInertia };
+  `)()
+  assert.equal(math.dismissProgress(-20, 800), 0)
+  assert.ok(math.dismissProgress(180, 800) > 0.4 && math.dismissProgress(180, 800) < 0.6)
+  assert.equal(math.dismissProgress(2000, 800), 1)
+  assert.equal(math.dismissScale(0), 1)
+  assert.ok(Math.abs(math.dismissScale(1) - 0.85) < 0.001)
+  assert.ok(math.dismissOpacity(1) >= 0.25)
+  assert.equal(math.shouldDismissDrag(120, 0, 800), true)
+  assert.equal(math.shouldDismissDrag(40, 0.7, 800), true)
+  assert.equal(math.shouldDismissDrag(40, 0.1, 800), false)
+  const step = math.stepInertia({ scale: 2, x: 0, y: 0 }, 0.8, 0, 100, { width: 400, height: 800 })
+  assert.ok(step.state.x > 0 && step.state.x <= 200)
+  assert.ok(step.vx < 0.8)
+  assert.equal(step.done, false)
+})
+
+test('P2 防跳帧时钟 createFrameClock 钳制长帧并接入灯箱惯性', async () => {
+  const rafCore = await read('src/client/core/raf-scheduler.ts')
+  const lightbox = await read('src/client/effects/image-lightbox-zoom.ts')
+  assert.match(rafCore, /export const MAX_FRAME_STEP_MS = 34/)
+  assert.match(rafCore, /export function createFrameClock\(/)
+  assert.match(lightbox, /import \{ createFrameClock \} from '\.\.\/core\/raf-scheduler\.ts'/)
+  assert.match(lightbox, /inertiaClock\.step\(now\)/)
+
+  const built = await read('lib/client.js')
+  const start = built.indexOf('function createFrameClock(')
+  assert.ok(start >= 0, '构建产物缺少 createFrameClock')
+  let depth = 0, i = built.indexOf('{', start)
+  for (; i < built.length; i += 1) {
+    if (built[i] === '{') depth += 1
+    else if (built[i] === '}' && --depth === 0) break
+  }
+  const createFrameClock = new Function(`
+    var MAX_FRAME_STEP_MS = 34;
+    ${built.slice(start, i + 1)}
+    return createFrameClock;
+  `)()
+  const clock = createFrameClock()
+  assert.deepEqual(clock.step(1000), { time: 1000, dt: 0, skipped: 0 })
+  assert.deepEqual(clock.step(1016), { time: 1016, dt: 16, skipped: 0 })
+  assert.deepEqual(clock.step(1216), { time: 1050, dt: 34, skipped: 166 })
+  assert.deepEqual(clock.step(1232), { time: 1066, dt: 16, skipped: 166 })
+  clock.reset()
+  assert.deepEqual(clock.step(500), { time: 500, dt: 0, skipped: 0 })
+})

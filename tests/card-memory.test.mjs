@@ -52,3 +52,36 @@ test('tavern_memory 单工具路由偏好与经验操作，旧三工具不再注
   assert.deepEqual(empty.preferences, [])
   assert.deepEqual(empty.experiences, [])
 })
+
+test('appendRecall 在无记忆时不注入，有记忆时直接注入全部记忆全文且整个会话只注入一次', { skip: process.platform === 'win32' ? 'Native Mnemon dependency aborts with 0xC0000409' : false }, async t => {
+  const { memory, chat } = await fixture(t)
+  const userMsg = { role: 'user', content: [{ type: 'text', text: '随便聊点别的无关话题' }] }
+  const emptyResult = await memory.appendRecall({
+    chat,
+    payload: { step: 1, messages: [userMsg] },
+    decision: { kind: 'enter', messages: [] }
+  })
+  assert.equal(emptyResult.messages.length, 0)
+
+  const longProblem = '这是一段超过五百字的完整经验正文：' + '保留完整细节不要截断。'.repeat(60)
+  await memory.preference(chat, { action: 'add', content: '保留原卡格式' })
+  await memory.experience(chat, { title: '完整经验不截断', problem: longProblem, status: 'unverified' })
+  const firstResult = await memory.appendRecall({
+    chat,
+    payload: { step: 1, messages: [userMsg] },
+    decision: { kind: 'enter', messages: [] }
+  })
+  assert.equal(firstResult.messages.length, 1)
+  assert.equal(firstResult.messages[0].source?.form, 'card-memory')
+  const injectedText = firstResult.messages[0].content[0].text
+  assert.match(injectedText, /保留原卡格式/)
+  assert.ok(injectedText.includes(longProblem), '应直接注入记忆全文而不按关键词检索或截断')
+
+  // 后续轮次 payload.messages 中已有 card-memory，不再重复注入
+  const secondResult = await memory.appendRecall({
+    chat,
+    payload: { step: 1, messages: [userMsg, firstResult.messages[0], { role: 'user', content: [{ type: 'text', text: '再改第二段' }] }] },
+    decision: { kind: 'enter', messages: [] }
+  })
+  assert.equal(secondResult.messages.length, 0)
+})

@@ -155,6 +155,9 @@ export function createPluginApiBridge({
   getControlledToolNames,
   getSetPlayerName,
   getListTavernSessions,
+  getGuideQueue,
+  setGuideQueue,
+  resolveDirectorGuideSection,
   notifyPluginTimeline,
 }) {
   async function readPluginCard(sessionId) {
@@ -808,6 +811,9 @@ export function createPluginApiBridge({
     },
     // Tavern decides where its own tools show; a plugin may only scope the tools it registered.
     isControlledTool: name => getControlledToolNames().has(name),
+    getGuideQueue,
+    setGuideQueue,
+    resolveDirectorGuideSection,
     skills: tavernSkills,
     addSkillRoot: addPluginSkillRoot,
     registerWorldbookStrategy: playWorldbooks.registerStrategy,
@@ -903,6 +909,49 @@ export function createPluginApiBridge({
       }
     },
     runTask: runPluginTask,
+    getTaskContext: async ({ gameId, sessionId, selection } = {}) => {
+      const targetId = str(sessionId)
+      if (!targetId) return null
+      const session = sessionStore.get(targetId) || agentRegistry.get(targetId)?.session || null
+      const meter = ctx.get?.('tokenMeter')
+      let pressure = null
+      if (session && typeof meter?.contextPressure === 'function') {
+        try { pressure = meter.contextPressure(session) } catch { pressure = null }
+      }
+      let usedTokens = Number(pressure?.projectedTokens ?? pressure?.pressureTokens)
+      let contextWindow = Number(pressure?.contextWindow)
+      if (!(Number.isFinite(usedTokens) && usedTokens >= 0) && typeof modelRequestLog?.latestForSession === 'function') {
+        const chat = gameId ? await chatHeaderForSession(gameId, ['id']).catch(() => null) : null
+        const latest = await modelRequestLog.latestForSession(targetId, '', chat?.id, { scope: 'background', summaryOnly: true }).catch(() => null)
+        const recorded = Number(latest?.cacheDiff?.usage?.totalInputTokens)
+        if (Number.isFinite(recorded) && recorded >= 0) usedTokens = recorded
+      }
+      if (selection?.provider && selection?.model && typeof llm?.resolveModelInfo === 'function') {
+        const info = await Promise.resolve(llm.resolveModelInfo(selection.provider, selection.model)).catch(() => null)
+        const modelWindow = Number(info?.context?.contextWindow)
+        if (Number.isFinite(modelWindow) && modelWindow > 0) contextWindow = modelWindow
+      }
+      if (!(Number.isFinite(usedTokens) && usedTokens >= 0 && Number.isFinite(contextWindow) && contextWindow > 0)) return null
+      return {
+        usedTokens: Math.round(usedTokens),
+        contextWindow: Math.round(contextWindow),
+        percent: Math.min(100, Math.max(0, Math.round((usedTokens / contextWindow) * 100)))
+      }
+    },
+    compactTaskSession: async ({ gameId, sessionId, selection, signal } = {}) => {
+      const targetId = str(sessionId)
+      if (!targetId) throw new Error('没有可压缩的子代理会话')
+      const result = await backgroundAgentRunner.compact({
+        sessionId: targetId,
+        parentSessionId: str(gameId),
+        ...(selection?.provider && selection?.model ? { selection } : {}),
+        signal,
+      })
+      return {
+        compacted: Boolean(result),
+        message: result ? '压缩完成' : '没有可压缩的历史',
+      }
+    },
     async readStoryRevision(sessionId) {
       const chat = await chatHeaderForSession(sessionId, ['id', '_storageRevision', 'timeline.branchId'])
       return Number.isSafeInteger(chat?._storageRevision) ? JSON.stringify([chat.id, chat.timeline?.branchId, chat._storageRevision]) : null

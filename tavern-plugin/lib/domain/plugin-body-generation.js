@@ -1,6 +1,5 @@
 import { bodyGenerationFailure, bodyGenerationError } from './body-generation-failure.js'
 import { createHash, randomUUID } from 'node:crypto'
-import { isDeepStrictEqual } from 'node:util'
 import { buildBodyRegenerationMaterials, findBodyRegenerationFrame } from './body-regeneration-materials.js'
 import { activeStoryTurn, STORY_GENERATE_TOOL_NAME } from './story-tool-submission.js'
 import { untilAborted } from './plugin-callback.js'
@@ -25,6 +24,12 @@ const routeMismatch = Symbol('body-generation-route-mismatch')
 const error = (message, stage) => Object.assign(new Error(message), {
   code: 'TAVERN_PLUGIN_BODY_GENERATION_FAILED', ...(stage ? { stage, [routeMismatch]: stage === 'route' } : {}) })
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+// History prose is the player's to edit while the provider runs. Everything
+// else in the frozen materials (input, card, worldbook, requirements) must match.
+function materialsFingerprint(materials) {
+  const { digest: _digest, history: _history, modelHistory: _modelHistory, ...stable } = materials || {}
+  return digest(stable)
+}
 
 function configuredBodyGeneration(settings) {
   return { mode: settings?.storyGenerationMode ?? 'host',
@@ -90,7 +95,9 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
     const operationId = materials.target.operationId
     const key = chat.id + ':' + operationId
     const existing = chat.timeline.operations[operationId].bodyGeneration
-    if (existing?.status === 'ready' && existing.materialsDigest === materials.digest) {
+    if (existing?.status === 'ready' && (existing.stableMaterialsDigest
+      ? existing.stableMaterialsDigest === materialsFingerprint(materials)
+      : existing.materialsDigest === materials.digest)) {
       signal.throwIfAborted()
       await providers.require(selected.provider, session.id)
       return existing.receipt
@@ -103,7 +110,8 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
       signal.throwIfAborted()
       if (activeStoryTurn(session) !== turn) throw error('生成期间本轮输入、历史或状态已变化')
       const latest = await materialsFor(current, turn)
-      if (latest.digest !== materials.digest || !isDeepStrictEqual(latest.modelHistory, materials.modelHistory)) throw error('生成期间本轮输入、历史或状态已变化')
+      if (materialsFingerprint(latest) !== materialsFingerprint(materials)) throw error('生成期间本轮输入、历史或状态已变化')
+      materials = latest
     }
     const run = async () => {
       await updateChat(chat.id, async current => {
@@ -115,7 +123,7 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
         const frame = findBodyRegenerationFrame(current, turn)
         frame.source = { ...frame.source, bodyGenerationToolResults: toolResults }
         materials = await materialsFor(current, turn)
-        current.timeline.operations[operationId].bodyGeneration = { status: 'running', materialsDigest: materials.digest, provider: selected.provider }
+        current.timeline.operations[operationId].bodyGeneration = { status: 'running', materialsDigest: materials.digest, stableMaterialsDigest: materialsFingerprint(materials), provider: selected.provider }
         return current
       }, { source: 'foreground.plugin-generation-start' })
       try {
@@ -133,7 +141,7 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
           if (provider.registration !== snapshot.registration) throw error('正文生成插件已更换，请重新生成')
           signal.throwIfAborted()
           current.timeline.operations[operationId].bodyGeneration = {
-            status: 'ready', materialsDigest: materials.digest, provider: selected.provider, receipt,
+            status: 'ready', materialsDigest: materials.digest, stableMaterialsDigest: materialsFingerprint(materials), provider: selected.provider, receipt,
             ...(result.regexScripts !== undefined ? { regexScripts: result.regexScripts } : {}),
             ...(result.projectionWarning ? { projectionWarning: result.projectionWarning } : {}),
           }
@@ -187,7 +195,9 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
       const stored = chat?.timeline?.operations?.[frame?.operationId]?.bodyGeneration
       if (!result?.pluginBodyGeneration || stored?.status !== 'ready' || stored.receipt.text.trim() !== result.text
         || stored.receipt.operationId !== result.operationId) throw bodyGenerationError(stored?.failure || result?.failure ? { failure: stored?.failure || result.failure } : stored?.error || result?.generationError || '本轮未通过正文生成插件成功提交，请重新生成')
-      if ((await materialsFor(chat, turn)).digest !== stored.materialsDigest) throw error('插件正文对应的材料已过期')
+      const latest = await materialsFor(chat, turn)
+      if (stored.stableMaterialsDigest ? materialsFingerprint(latest) !== stored.stableMaterialsDigest
+        : latest.digest !== stored.materialsDigest) throw error('插件正文对应的材料已过期')
     },
     tool: {
       name: STORY_GENERATE_TOOL_NAME,

@@ -41,21 +41,6 @@ export function cleanBody(text) {
   return out.replace(/[，,]{2,}/g, '，').replace(/^[，,]+|[，,]+$/g, '').trim()
 }
 
-/** 40 岁 → 三十出头（插件规则要求整体下压一档，避免画老） */
-export function youngifyAge(text) {
-  const s = String(text ?? '')
-  return s.replace(/(\d{1,3})\s*岁/, (m, n) => {
-    const age = Number(n)
-    if (!Number.isFinite(age)) return m
-    if (age <= 22) return '十八九岁'
-    if (age <= 28) return '二十五六岁'
-    if (age <= 34) return '二十七八岁'
-    if (age <= 42) return '三十出头'
-    if (age <= 50) return '三十五岁左右'
-    return '四十出头'
-  })
-}
-
 function clip(value, max = MAX_TRAIT_LEN) {
   return String(value ?? '').trim().slice(0, max)
 }
@@ -95,29 +80,6 @@ export function roleToDefinition(name, role = {}) {
     traits: { feature: [look, identity ? `身份：${identity}` : ''].filter(Boolean).join('，'), face: look, bodySFW: body },
     outfits: wear ? [makeDefaultOutfit({ upper: clip(wear.外层 ?? ''), shoes: clip(wear.鞋袜 ?? ''), accessory: clip(wear.内衣 ?? '') })] : [],
   })
-}
-
-/** 从任意文本里抓 <initvar> JSON */
-export function parseInitvar(text) {
-  const src = String(text ?? '')
-  const m = /<initvar>([\s\S]*?)<\/initvar>/i.exec(src)
-  if (!m) return null
-  const body = m[1].trim()
-  try {
-    const data = JSON.parse(body)
-    return data && typeof data === 'object' ? data : null
-  } catch {
-    return null
-  }
-}
-
-/** MVU 变量对象 → 角色条目数组 */
-export function charactersFromVariables(vars) {
-  const roles = vars && typeof vars === 'object' ? vars['角色'] ?? vars.characters : null
-  if (!roles || typeof roles !== 'object') return []
-  return Object.entries(roles)
-    .filter(([name, role]) => String(name).trim() && role && typeof role === 'object')
-    .map(([name, role]) => roleToDefinition(name, role))
 }
 
 const NON_ROLE_PREFIX = /^(?:地点|场景|位置|区域|世界观|设定|背景|规则|系统|势力|组织|物品|道具|事件|任务|技能|地图|建筑|店铺|场所)$/i
@@ -225,22 +187,6 @@ export function mergeCharacters(existing, incoming) {
     else report.skipped.push(fresh.name)
   }
   return { characters: list, report }
-}
-
-/** 一次性导入：变量优先，其次卡世界书 */
-export function importCharacters({ texts = [], card = null, existing = [] } = {}) {
-  const found = []
-  for (const text of texts) {
-    const vars = parseInitvar(text)
-    if (vars) {
-      const chars = charactersFromVariables(vars)
-      if (chars.length) { found.push(...chars); break }
-    }
-  }
-  if (card) found.push(...charactersFromCardBook(card))
-  if (!found.length) return { characters: existing, report: { added: [], updated: [], skipped: [] }, source: 'none' }
-  const { characters, report } = mergeCharacters(existing, found)
-  return { characters, report, source: found[0].id.startsWith('import-') ? 'variables' : 'cardbook' }
 }
 
 

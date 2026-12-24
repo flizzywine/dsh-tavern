@@ -234,7 +234,7 @@ export function createPluginBodyRegeneration(deps) {
       const tailIsInput = tail?.role === 'user' && text(tail.text) === text(failedInput)
       const replacement = failedMode
         ? { appendMessages: clone(original.messages).concat(tailIsInput ? [row] : [originalUser, row]) }
-        : { originalChat: original, row, assistantIndex: index, inputIndex, messageUid: replacedUid, dropNativeAnchor: saveOnly }
+        : { originalChat: original, row, assistantIndex: index, inputIndex, messageUid: replacedUid, dropNativeAnchor: saveOnly, guidance }
       draft = commitRegeneratedRound({
         timeline, chat: draft, turn: bodyTurn, userText: text(originalUser?.text), baseline,
         frame: frame ? clone(frame) : null, frameTurn: failedMode ? bodyTurn : undefined, replacement,
@@ -340,9 +340,4 @@ function bodyStillOnSurface(session, oldSeq, oldTurn) {
     const declared = Number(event.data?.message?.source?.tavernStoryTurn)
     return Number(event.data?.turn) === Number(oldTurn) || (Number.isSafeInteger(oldTurn) && oldTurn > 0 && declared === Number(oldTurn))
   })
-}
-
-function storyTurnOfEvent(event) {
-  const original = event?.type === 'assistant/message' ? event.data?.message?.source?.tavernStoryTurn : undefined
-  return Number.isSafeInteger(Number(original)) ? Number(original) : Number(event?.data?.turn)
 }

@@ -57,6 +57,9 @@
                     try {
                         handle = begin.call(session, { ...input, onRetire(result) { retire(); input.onRetire?.call(this, result); } });
                     } catch (error) { retire(); throw error; }
+                    if (handle?.requestId && typeof tavernSendMotion !== "undefined") {
+                        try { tavernSendMotion.admit(sessionId, text, handle.requestId); } catch (_) {}
+                    }
                     if (handle?.requestId) Promise.resolve()
                         .then(function () { return persistTavernPlayerInput(hostWindow, sessionId, text, handle.requestId); })
                         .catch(function (error) {
@@ -458,8 +461,8 @@
 				const failedTurns = Array.isArray(liveState.view?.failedUserInputTurns) ? liveState.view.failedUserInputTurns : [];
 				const committedEdit = editableTurns.some(value => Number(value) === Number(turn));
 				const failedEdit = failedTurns.some(value => Number(value) === Number(turn));
-				// A running turn no longer hides the editor: opening it only reads, and the
-				// save is held until that turn ends (see body-editor's queued save).
+				// A running turn does not hide the editor: opening it only reads, and a
+				// story row save lands immediately in Chat-backed play.
 				const canEdit = playView && latestUserTurn > 0 && Number(turn) === Number(latestUserTurn)
 					&& liveState.view?.canEditBody !== false && (committedEdit || failedEdit);
 				async function fork() {
@@ -1201,10 +1204,8 @@
                 const tavernBody = legacyGreeting ? React.createElement(TavernLegacyGreeting, {key:props.sessionId+":greeting", source:greetingSource, sessionId:props.sessionId, executeSlash:props.executeSlash}, rendered) : rendered;
                 // A plugin's look for the whole turn (registerTurnView) wraps Tavern's own rendering.
                 const body = playView && !waitingForHistory ? tavernTurnViewElement(turnView, { gameId: props.sessionId, turn: storyTurn, settled: settled, streaming: data.status === "running",
-                    greeting: greetingId === 0, text: (data.blocks || []).filter(block => block && block.kind === "text").map(block => String(block.text || "")).join("\n"),
+                    greeting: projection?.body?.greeting === true, text: (data.blocks || []).filter(block => block && block.kind === "text").map(block => String(block.text || "")).join("\n"),
                     lines: bubbleCastLines(projection && projection.body) }, tavernBody) : tavernBody;
-                // The opening floor of a card played on the stage is its opening panel, the greeting inside (stage views.cjs OpeningEntry).
-                const floorBody = playView && settled && greetingId === 0 ? tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), React.createElement(GalStageOpeningEntry, { sessionId: props.sessionId }, body), body) : body;
                 const refusalNotice = settled && !sessionTransitioning ? tavernModelRefusalNotice((data.blocks || []).filter(block => block && block.kind === "text").map(block => String(block.text || "")).join("\n")) : "";
                 const refusalNode = refusalNotice ? React.createElement("div", { className: "dsh-tavern-refusal-notice", role: "note" }, refusalNotice) : null;
 				// Plugin media without a found anchor goes after the text.
@@ -1222,7 +1223,7 @@
 					? React.createElement(TavernTurnReasoning, { key: "turn-reasoning", turn: turnRef, fallbackBlocks: data.blocks, streaming: data.status === "running" || Boolean(turnRef && turnRef.status !== "closed"),
 						reasoningView: liveState.view || currentView, depth: Math.max(0, roundDistance) })
 					: null;
-				return React.createElement("div", { ref:historyNode, className: "dsh-tavern-assistant", "data-streaming": data.status === "running" || undefined }, deletionNode, foldBack, modFloorNodes, turnReasoningNode, floorBody, openingNav, gameSurface, refusalNode, pendingMessage, pluginMediaNode, illustrationDraft, pluginActions, mvuReceiptNode, inlineStatus);
+				return React.createElement("div", { ref:historyNode, className: "dsh-tavern-assistant", "data-streaming": data.status === "running" || undefined }, deletionNode, foldBack, modFloorNodes, turnReasoningNode, body, openingNav, gameSurface, refusalNode, pendingMessage, pluginMediaNode, illustrationDraft, pluginActions, mvuReceiptNode, inlineStatus);
 			}
 			function TavernForkAssistantAction(props) {
 				const liveState = useScopedLiveTavernView(props.sessionId, String(props.messageId || ""), [["mode"], ["forkTurnsByMessageId", String(props.messageId || "")]]);

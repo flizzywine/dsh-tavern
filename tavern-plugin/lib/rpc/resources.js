@@ -85,10 +85,24 @@ export function createResourceHandlers(deps) {
         const registry = ctx.get('workspaceRegistry')
         const workspace = registry?.get(workspaceId)
         if (!workspace) return { workspaceId }
+        const hasLegacyPath = typeof workspace.path === 'string' && workspace.path !== ''
+        const workspacePath = hasLegacyPath
+          ? workspace.path
+          : registry.environments?.mainDirectory?.(workspace.defaultEnvironmentId)
+        if (!workspacePath) return { workspaceId }
+        if (typeof registry.findByMainDirectory === 'function') {
+          const matches = await registry.findByMainDirectory(workspacePath)
+          if (Array.isArray(matches)) {
+            if (matches.some(item => item?.id === workspace.id)) return { workspaceId: workspace.id }
+            if (matches.length === 1) return { workspaceId: matches[0].id }
+            if (matches.length > 1) return { workspaceId: workspace.id }
+            return { path: workspacePath }
+          }
+        }
         // A directory junction can leave the stored path behind after relocation.
         // Use the host's canonical lookup before session.create can publish an unattached session.
-        const resolved = await registry.resolveByPath(workspace.path)
-        return resolved ? { workspaceId: resolved.id } : { path: workspace.path }
+        const resolved = await registry.resolveByPath(workspacePath)
+        return resolved ? { workspaceId: resolved.id } : { path: workspacePath }
       }
       return { path: dataRoot + '/resources' }
     },
@@ -306,7 +320,6 @@ export function createResourceHandlers(deps) {
       const chat = await chatForSession(sessionId)
       if (!chat || groupOfMode(chat.mode) !== 'play') throw new Error('请先打开游玩会话')
       if (typeof args.path !== 'string') throw new Error('请选择预设')
-      if ((await sessionActivity(sessionId))?.busy || agentRegistry.get(sessionId)?.phase?.kind === 'running') throw new Error('请等待当前生成和后台任务完成后再应用预设')
       const snapshot = args.path === '' ? null : await runtimePresets.fullSnapshot(args.path)
       // Only a new turn while the preset loaded is a conflict; display receipts and the like keep writing the save.
       const saved = await updateChat(chat.id, current => {

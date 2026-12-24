@@ -4,6 +4,12 @@ import { planCardTextReplace } from '../domain/card-text-replace.js'
 import { planMvuApply, surveyMvuCard, surveyText } from '../domain/mvu-card-apply.js'
 import { searchCardRaw } from '../domain/card-reading.js'
 import { normalizeResourcePath } from '../domain/file-resources.js'
+import { applyTextPatches, formatPatchDiffs, TEXT_PATCH_ITEM_SCHEMA } from '../domain/text-patch.js'
+
+const PATCHABLE_CARD_FIELDS = Object.freeze([
+  'description', 'personality', 'scenario', 'first_mes', 'mes_example',
+  'system_prompt', 'post_history_instructions', 'creator_notes', 'alternate_greetings'
+])
 
 export function registerCardEditingTools({
   activeTurnOf,
@@ -18,7 +24,7 @@ export function registerCardEditingTools({
 }) {
   tools.register(defineTool({
     name: 'tavern_update_card',
-    description: '仅当用户明确要求或确认修改时，立即保存最小的人物卡变更；保存后自动校验磁盘文件并在结果中返回，无需再调用 tavern_validate_card；有错误时修正后再保存。path 可指定任意人物卡，省略时改当前打开的卡；无需事先挂载或引用。空白工作台会直接创建并绑定正式人物卡文件，这时要同时写好角色名和玩家身份。另存为副本时先调用 tavern_copy_card，由工具保留源卡 PNG。只讨论时不要调用。',
+    description: '仅当用户明确要求或确认修改时，立即保存最小的人物卡变更；保存后自动校验磁盘文件并在结果中返回，无需再调用 tavern_validate_card；有错误时修正后再保存。path 可指定任意人物卡，省略时改当前打开的卡；无需事先挂载或引用。修改长文本字段（如 first_mes、description、scenario、alternate_greetings）的其中几段时，优先用 fieldEdits 按段号、首尾锚点或短句局部替换，避免整篇重写吞掉原有设定。空白工作台会直接创建并绑定正式人物卡文件，这时要同时写好角色名和玩家身份。另存为副本时先调用 tavern_copy_card，由工具保留源卡 PNG。只讨论时不要调用。',
     parameters: {
       path: { type: 'string', description: '可选的人物卡路径，如 cards/角色 v2.json；省略时修改当前打开的人物卡' },
       fields: {
@@ -36,6 +42,19 @@ export function registerCardEditingTools({
           tags: { type: 'array', items: { type: 'string' } },
           alternate_greetings: { type: 'array', items: { type: 'string' } },
           player: { type: 'string', description: '新建人物卡时用于约束 {{user}} 视角的玩家身份' }
+        }
+      },
+      fieldEdits: {
+        type: 'array',
+        description: '可选：对人物卡长文本字段做局部精确替换（推荐用于 first_mes、description、scenario、alternate_greetings 等长字段），支持段号、首尾锚点或空白容错 oldText',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            field: { type: 'string', required: true, enum: PATCHABLE_CARD_FIELDS, description: '要局部修订的人物卡字段' },
+            greetingIndex: { type: 'integer', description: '当 field="alternate_greetings" 时指定 0-based 备用开场序号（默认 0）' },
+            edits: { type: 'array', required: true, items: TEXT_PATCH_ITEM_SCHEMA, description: '局部替换列表' }
+          }
         }
       },
       rawOperations: {
@@ -61,30 +80,74 @@ export function registerCardEditingTools({
           changed: { type: 'boolean', required: true },
           createsCard: { type: 'boolean', required: true },
           changedFields: { type: 'array', required: true, items: { type: 'string' } },
+          diffSummary: { type: 'string' },
           validation: VALIDATION_SCHEMA
         }
       },
       render: function (_args, value) {
         const detail = value.changedFields.length > 0 ? '：' + value.changedFields.join('、') : ''
         const where = value.path ? '（' + value.path + '）' : ''
+        const diffs = value.diffSummary || ''
         const check = value.validation ? '\n' + validationText(value.validation) : ''
-        if (value.createsCard) return [{ type: 'text', text: '已创建并绑定正式人物卡' + detail + check }]
+        if (value.createsCard) return [{ type: 'text', text: '已创建并绑定正式人物卡' + detail + diffs + check }]
         if (!value.changed) return [{ type: 'text', text: '提交内容与当前设定相同，无需改动' + where + check }]
-        return [{ type: 'text', text: '已保存人物卡变更' + where + detail + check }]
+        return [{ type: 'text', text: '已保存人物卡变更' + where + detail + diffs + check }]
       }
     },
     async execute(args, exec) {
       const sessionId = exec && exec.agent && exec.agent.session ? exec.agent.session.id : ''
+      const chat = await chatForSession(sessionId)
+      const mergedFields = args.fields ? { ...args.fields } : {}
+      const editDiffs = []
+      if (Array.isArray(args.fieldEdits) && args.fieldEdits.length > 0) {
+        const targetPath = str(args.path).trim() || str(chat && chat.cardPath).trim()
+        const workspace = targetPath ? await readCardWorkspace(targetPath) : undefined
+        const currentCard = workspace ? cardPreparation.present({ card: workspace, as: 'card' }) : ((chat && chat.workspace && chat.workspace.draft) || {})
+        for (const item of args.fieldEdits) {
+          const field = str(item?.field).trim()
+          if (!PATCHABLE_CARD_FIELDS.includes(field)) throw new Error('不支持局部修订的人物卡字段：' + field)
+          if (!Array.isArray(item?.edits) || item.edits.length === 0) throw new Error(`字段 ${field} 的 edits 不能为空`)
+          if (field === 'alternate_greetings') {
+            const list = Array.isArray(mergedFields.alternate_greetings)
+              ? mergedFields.alternate_greetings.slice()
+              : (Array.isArray(currentCard.alternate_greetings) ? currentCard.alternate_greetings.slice() : [])
+            const idx = Number(item.greetingIndex ?? 0)
+            if (!Number.isSafeInteger(idx) || idx < 0 || idx >= list.length) {
+              throw new Error(`alternate_greetings 不存在索引 ${idx}（共 ${list.length} 条）`)
+            }
+            const applied = applyTextPatches(str(list[idx]), item.edits, {
+              readHint: `请先用 tavern_read_card（field="alternate_greetings", greetingIndex=${idx}, numbered=true）读取带段号原文。`
+            })
+            if (!applied.ok) throw new Error(`人物卡 alternate_greetings[${idx}] 局部修订失败：${applied.error}`)
+            list[idx] = applied.text
+            mergedFields.alternate_greetings = list
+            for (const diff of applied.diffs) editDiffs.push(`alternate_greetings[${idx}] ${diff}`)
+          } else {
+            if (Object.prototype.hasOwnProperty.call(mergedFields, field) && args.fields && Object.prototype.hasOwnProperty.call(args.fields, field)) {
+              throw new Error(`同一请求中 fields.${field} 与 fieldEdits(${field}) 不能同时使用`)
+            }
+            const currentText = Object.prototype.hasOwnProperty.call(mergedFields, field) ? str(mergedFields[field]) : str(currentCard[field])
+            const applied = applyTextPatches(currentText, item.edits, {
+              readHint: `请先用 tavern_read_card（field="${field}", numbered=true）读取带段号原文。`
+            })
+            if (!applied.ok) throw new Error(`人物卡字段 ${field} 局部修订失败：${applied.error}`)
+            mergedFields[field] = applied.text
+            for (const diff of applied.diffs) editDiffs.push(`${field} ${diff}`)
+          }
+        }
+      }
       const result = await turnOrchestrator.saveChanges({
         sessionId,
         turn: activeTurnOf(exec),
         path: args.path,
-        fields: args.fields,
+        fields: Object.keys(mergedFields).length > 0 ? mergedFields : args.fields,
         rawOperations: args.rawOperations
       })
-      const chat = await chatForSession(sessionId)
-      const cardPath = result.path || (chat && chat.cardPath) || ''
-      return cardPath ? { ...result, validation: await checkCard(chat, cardPath) } : result
+      const updatedChat = await chatForSession(sessionId)
+      const cardPath = result.path || (updatedChat && updatedChat.cardPath) || ''
+      const diffSummary = formatPatchDiffs(editDiffs)
+      const out = diffSummary ? { ...result, diffSummary } : result
+      return cardPath ? { ...out, validation: await checkCard(updatedChat, cardPath) } : out
     }
   }))
 

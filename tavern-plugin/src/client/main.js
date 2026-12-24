@@ -1465,6 +1465,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/floor-text-measure.js
 
 // @include features/plugin-extensions.js
+// @include features/send-motion.js
 // @include features/native-composer.js
 // @include features/player-action-draft.js
 
@@ -1551,6 +1552,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include features/subagent-header-menu.js
 // @include-domain play-interaction-flow.js
 // @include features/play-interaction-panels.js
+// @include features/workbench-linked-play.js
 // @include features/play-controls.js
 
 // @include-domain system-prompt-sections.cjs
@@ -1616,6 +1618,7 @@ function clipReplayCore() {
             installTavernPresentation(ctx);
             ctx.effect(() => installTavernUiControllers(window), "dsh-tavern: ui controllers");
             ctx.effect(() => tavernNativeComposer.install(window), "dsh-tavern: native composer");
+            ctx.effect(() => tavernSendMotion.install(), "dsh-tavern: send motion");
             followTavernPagePlugins(ctx);
             // Stage registration is deferred until its optional client plugin mounts.
             const stageRegistrations = [];

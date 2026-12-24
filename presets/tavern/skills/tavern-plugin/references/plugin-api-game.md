@@ -4,7 +4,7 @@
 
 ## `apiVersion`
 
-当前为 `8`，向后兼容旧版接口；浏览器侧的 `tavernUi.apiVersion` 单独计数（当前为 `13`）。调用新增的 provider 接口前检查对应能力标记；旧宿主缺少能力时关闭相关功能并说明原因。
+当前为 `8`，向后兼容旧版接口；浏览器侧的 `tavernUi.apiVersion` 单独计数（当前为 `14`）。调用新增的 provider 接口前检查对应能力标记；旧宿主缺少能力时关闭相关功能并说明原因。
 
 ## 宿主行为策略 `hostBehavior({ backgroundAgents })`
 

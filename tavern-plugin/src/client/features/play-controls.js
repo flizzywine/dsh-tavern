@@ -141,6 +141,7 @@
                 const available = Boolean(useTavernSessionMode(owner));
                 const [busy, setBusy] = React.useState(false);
                 const [open, setOpen] = React.useState(false);
+                const menuPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(open, 100) : { mounted: open, leaving: false };
                 const root = React.useRef(null);
                 // 「底部面板」 opens or folds the bottom workbench (collapsed on a phone at load);
                 // listed only while it holds tabs, since the host's own toggle is hidden in Tavern.
@@ -254,8 +255,8 @@
 				return React.createElement("div", { className: "dsh-tavern-more-actions dsh-tavern-export-menu", ref: root },
                     React.createElement("button", { type: "button", className: "dsh-tavern-export-action", "aria-haspopup": "menu", "aria-expanded": open, "aria-busy": busy, "aria-label": (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), title: isUnifiedMobileMore ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("playControls.134b8ab0") ?? "更多：导出存档、日志、纯对话 TXT"), "data-fork-more": "", onClick: function () { setOpen(value => !value); } }, busy ? "…" : "⋯"), // low-frequency, folded behind ⋯
                     // Closed menus must not advertise role=menu: the host counts any [role=menu] as an open modal and lets sidebar shortcuts fall through to it.
-                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: open ? "menu" : undefined, "aria-label": isUnifiedMobileMore ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("common.18889679") ?? "导出"), hidden: !open, onKeyDown: phone ? phoneModMenuKeys : undefined,
-                        onClick: function (event) { if (event.target.closest("button:not(:disabled)") && !event.target.closest("[data-keep-open]")) setOpen(false); } },
+                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: open ? "menu" : undefined, "data-leaving": menuPresence.leaving ? "true" : undefined, "aria-label": isUnifiedMobileMore ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("common.18889679") ?? "导出"), hidden: !menuPresence.mounted, onKeyDown: phone ? phoneModMenuKeys : undefined,
+                        onClick: function (event) { if (!menuPresence.leaving && event.target.closest("button:not(:disabled)") && !event.target.closest("[data-keep-open]")) setOpen(false); } },
                         phone ? React.createElement(PhonePlayMoreItems, {
                                 open,
                                 sessionId: props.sessionId,
@@ -662,6 +663,47 @@
             candidateErrorText: error => playerErrorText(error || (globalThis.__dshTavernT?.("playControls.bf80aaff") ?? "候选生成未完成"), { fallback: (globalThis.__dshTavernT?.("playControls.bf80aaff") ?? "候选生成未完成") }),
             bodyErrorText: error => playerErrorText(error, { fallback: (globalThis.__dshTavernT?.("playControls.a4c45e96") ?? "重新生成没有完成") }), timers: window
         });
+        const quickActionsHost = typeof window !== "undefined" ? window
+            : (typeof globalThis !== "undefined" ? globalThis : null);
+        if (quickActionsHost) {
+            quickActionsHost.__dshTavernNativeQuickActions = (sessionId) => {
+                const requestedSessionId = Array.isArray(sessionId) ? sessionId[0] : sessionId;
+                const characters = new Set();
+                const addName = value => {
+                    const name = typeof value === "string" ? value.trim() : "";
+                    if (name) characters.add(name);
+                };
+                let view = null;
+                try { view = liveTavernView.getSnapshot(requestedSessionId)?.view; } catch (_) {}
+                addName(view?.card?.name);
+                addName(view?.playerName);
+                if (Array.isArray(view?.tavernHelper?.characters)) {
+                    for (const character of view.tavernHelper.characters) {
+                        addName(character?.name);
+                        addName(character?.name2);
+                    }
+                }
+                const suggestions = [];
+                const panel = interactions.candidates.getSnapshot();
+                if (panel?.sessionId === requestedSessionId && panel.phase === "ready" && Array.isArray(panel.choices)) {
+                    const seen = new Set();
+                    for (const choice of panel.choices) {
+                        if (!choice || typeof choice !== "object") continue;
+                        if (choice.type !== undefined && choice.type !== null && choice.type !== "action") continue;
+                        const text = typeof choice.text === "string" ? choice.text.trim() : "";
+                        if (!text || seen.has(text)) continue;
+                        seen.add(text);
+                        suggestions.push(text);
+                        if (suggestions.length >= 12) break;
+                    }
+                }
+                return {
+                    characters: [...characters].slice(0, 20),
+                    suggestions,
+                    phrases: ["（继续剧情）", "（等待对方回应）", "我留意了一下四周。", "（时间跳转到第二天清晨）", "（场外：）"]
+                };
+            };
+        }
         const setCandidatePanel = interactions.candidates.set;
         const setCandidateGuidePanel = interactions.guide.set;
         const setRegenPanel = interactions.regeneration.set;
@@ -1099,13 +1141,13 @@
 				try {
 					const result = await rpc("getBodyEdit", props.messageId ? { replyMessageId: props.messageId } : {}, props.sessionId);
 					setRegenPanel(null); setCandidatePanel(null); setCandidateGuidePanel(null);
-					setBodyEditPanel({ sessionId: props.sessionId, edit: result.edit, texts: result.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }), busy: false, queued: false, error: "" });
+					setBodyEditPanel({ sessionId: props.sessionId, edit: result.edit, texts: result.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }), busy: false, error: "" });
 				} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"), error); }
 				finally { setBusy(false); }
 			}
 			if (!props.messageId && (!live.view || !(live.view.canEditBody ?? live.view.canRollback))) return null;
 			// Reading the reply is side-effect free, so a running turn does not close the
-			// editor: the save itself waits for that turn (bodyEditor's queued save).
+			// editor: a story row is Chat-only and its save lands immediately.
 			return React.createElement("button", { role: "menuitem", disabled: busy, onClick: openEditor }, busy ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"));
 		}
 		function BodyEditPanel(props) {
@@ -1118,7 +1160,7 @@
 				function open(event) {
 					const detail = event && event.detail ? event.detail : {};
 					if (!detail.edit || detail.sessionId !== props.sessionId) return;
-					setBodyEditPanel({ sessionId: detail.sessionId, edit: detail.edit, texts: Array.isArray(detail.texts) ? detail.texts : [], busy: false, queued: false, error: "" });
+					setBodyEditPanel({ sessionId: detail.sessionId, edit: detail.edit, texts: Array.isArray(detail.texts) ? detail.texts : [], busy: false, error: "" });
 				}
 				window.addEventListener("dsh-tavern-open-body-edit", open);
 				return function () { window.removeEventListener("dsh-tavern-open-body-edit", open); };
@@ -1168,15 +1210,6 @@
 							edit = refreshed.edit;
 						}
 					}
-					if (result && result.queued === true) {
-						if (editToken && transitions && typeof transitions.revertBodyEdit === "function") transitions.revertBodyEdit(props.sessionId, editToken);
-						// The round this row belongs to is still running: the save is held and
-						// lands when it ends, so nothing is written and the panel says so.
-						setBodyEditPanel(Object.assign({}, panel, { busy: false, queued: true, error: "" }));
-						liveTavernView.invalidate(props.sessionId);
-						tavernCoordination.invalidate(props.sessionId);
-						return;
-					}
 					if (result && typeof result.composerText === "string") {
 						if (editToken && transitions && typeof transitions.revertBodyEdit === "function") transitions.revertBodyEdit(props.sessionId, editToken);
 						// A failed turn was withdrawn; hand the edited text back to the composer.
@@ -1208,10 +1241,9 @@
 			let textIndex = 0;
 			return h("div", { className: "dsh-tavern-question fork-body-edit", role: "region", "aria-label": label },
 				h("div", { className: "dsh-tavern-question-head" }, h("span", null, label)),
-				panel.queued === true ? h("div", { className: "dsh-tavern-question-sub", role: "status" }, (globalThis.__dshTavernT?.("playControls.3ea0ec89") ?? "已排队：这一轮生成结束后自动应用，不用再点保存。"))
-					: panel.edit.role === "user" ? h("div", { className: "dsh-tavern-question-sub" }, failed
+				panel.edit.role === "user" ? h("div", { className: "dsh-tavern-question-sub" }, failed
 						? (globalThis.__dshTavernT?.("playControls.e19a573b") ?? "这是失败轮的输入。保存只改文字，不会自动重试；要按新文字重发，先点「撤回这条输入」把它放回输入框，再发送。")
-						: running ? (globalThis.__dshTavernT?.("playControls.1dcb127f") ?? "正在生成：保存会等这一轮结束后生效；需要新回复时再点「重新生成正文」。")
+						: running ? (globalThis.__dshTavernT?.("playControls.7ff5da69") ?? "正在生成：保存会立刻改到这条输入，这一轮已经开始的生成不会改用新文字；需要新回复时保存后再点「重新生成正文」。")
 							: (globalThis.__dshTavernT?.("playControls.9417f1e4") ?? "只改这一条输入，不会自动重写已生成的回复；需要新回复时保存后再点「重新生成正文」。")) : null,
 				panel.error ? h("div", { className: "dsh-tavern-choice-error", role: "alert" }, panel.error) : null,
 				h("div", { style: { maxHeight: "50vh", overflowY: "auto" } }, panel.edit.parts.map(function (part, index) {
@@ -1220,11 +1252,11 @@
 					const current = textIndex++;
 					return h("textarea", { key: index, className: "dsh-tavern-regen-input", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.9cd9b9a4", { p0: current + 1 }) : ("正文文本 " + (current + 1))), rows: Math.min(60, Math.max(3, panel.texts[current].split("\n").length)), value: panel.texts[current], disabled: panel.busy, onChange: function (event) {
 						const texts = panel.texts.slice(); texts[current] = event.target.value;
-						setBodyEditPanel(Object.assign({}, panel, { texts: texts, queued: false }));
+						setBodyEditPanel(Object.assign({}, panel, { texts: texts }));
 					} });
 				})),
 				h("div", { className: "dsh-tavern-question-foot" },
-					h("button", { className: "dsh-tavern-question-primary", disabled: panel.busy, onClick: save }, panel.queued === true ? (globalThis.__dshTavernT?.("playControls.8beb7754") ?? "重新排队") : panel.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
+					h("button", { className: "dsh-tavern-question-primary", disabled: panel.busy, onClick: save }, panel.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
 					h("button", { className: "dsh-tavern-question-free", disabled: panel.busy, onClick: function () { setBodyEditPanel(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))));
 		}
 
@@ -1295,6 +1327,7 @@
 
 		function TavernMoreActions(props) {
 			const [open, setOpen] = React.useState(false);
+			const menuPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(open, 100) : { mounted: open, leaving: false };
 			const [placement, setPlacement] = React.useState(null);
 			const root = React.useRef(null);
 			const trigger = React.useRef(null);
@@ -1367,14 +1400,14 @@
 				return function () { document.removeEventListener("pointerdown", closeOutside, true); document.removeEventListener("keydown", closeOnEscape); };
 			}, [open]);
 			const canPortal = typeof ReactDOM !== "undefined" && !!ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && !!document.body;
-			const menuContent = React.createElement("div", { ref: menuRef, className: "dsh-tavern-more-menu", role: open ? "menu" : undefined, hidden: !open, style: placement || undefined, onKeyDown: menuKeys, onClick: function (event) { if (event.target && event.target.closest && event.target.closest("button:not(:disabled)")) closeMenu(); } },
+			const menuContent = React.createElement("div", { ref: menuRef, className: "dsh-tavern-more-menu", role: open ? "menu" : undefined, "data-leaving": menuPresence.leaving ? "true" : undefined, hidden: !menuPresence.mounted, style: placement || undefined, onKeyDown: menuKeys, onClick: function (event) { if (!menuPresence.leaving && event.target && event.target.closest && event.target.closest("button:not(:disabled)")) closeMenu(); } },
 				React.createElement(TavernStopBackgroundAction, Object.assign({}, props, { inMenu: true })),
 				React.createElement(TavernEditBodyAction, props),
 				React.createElement(TavernRollbackAction, props),
 				React.createElement(TavernUndoRollbackAction, props),
 				React.createElement(TavernDebugButton, { sessionId: props.sessionId, role: "menuitem", label: (globalThis.__dshTavernT?.("playControls.c54cacc5") ?? "遇到问题？交给调试 Agent") }),
 				React.createElement(TavernCompactionAction, Object.assign({}, props, { inMenu: true })));
-			const renderedMenu = open && canPortal
+			const renderedMenu = menuPresence.mounted && canPortal
 				? ReactDOM.createPortal(React.createElement("div", { ref: portalRef, className: "dsh-tavern-more-actions", style: { position: "static" } }, menuContent), document.body)
 				: (canPortal ? null : menuContent);
 			const moreLabel = (globalThis.__dshTavernT?.("playControls.1d0df48b") ?? "更多 ▾");
@@ -1417,6 +1450,8 @@
 			const live = useLiveTavernView(ownerSessionId, String(running) + ":" + String(latestMessageId || ""));
 			const compaction = useCompactionState(ownerSessionId, [["contextCompaction"]]);
 			const mobileDockOpen = useMobileDockActionsOpen();
+			const isCardWorkbench = !address && sessionMode === "card";
+			const linkedPlay = useWorkbenchLinkedPlay(ownerSessionId, running, isCardWorkbench);
 			const imageTurn = Number(live.view && live.view.latestAssistantTurn) || 0;
 			const h = React.createElement;
 			const toggleMobileDock = function () { setMobileDockActionsOpen(!mobileDockOpen); };
@@ -1476,13 +1511,21 @@
 				h(MobileDockActionsToggle, { open: mobileDockOpen, onToggle: toggleMobileDock })) : null;
 			return h(React.Fragment, null,
 				compactionStatus,
+				isCardWorkbench && linkedPlay.guideOpen && linkedPlay.linked && !linkedPlay.linked.missing ? h(WorkbenchGuideQueuePanel, {
+					queue: linkedPlay.guideQueue,
+					disabled: linkedPlay.busy || Boolean(linkedPlay.linked.generating),
+					error: linkedPlay.error,
+					onSave: linkedPlay.saveGuideQueue,
+					onClose: function () { linkedPlay.setGuideOpen(false); }
+				}) : null,
 				h("div", { className: "dsh-tavern-dock-actions",
 					"data-mobile-collapsed": !mobileDockOpen || undefined,
 					"data-compacting": compacting || undefined },
 					h("div", { className: "dsh-tavern-dock-actions-primary" },
 						isPlayMode(sessionMode) ? React.createElement(CandidateAction, Object.assign({}, props, { messageId: latestMessageId })) : null,
 						isPlayMode(sessionMode) && live.view && !live.view.canClearIncompleteReply ? React.createElement(TavernPluginComposerActions, { sessionId: props.sessionId, turn: imageTurn, running: running }) : null,
-						isPlayMode(sessionMode) ? React.createElement(TavernScriptButtonMenu, { key: "script-buttons:" + props.sessionId, sessionId: props.sessionId }) : null),
+						isPlayMode(sessionMode) ? React.createElement(TavernScriptButtonMenu, { key: "script-buttons:" + props.sessionId, sessionId: props.sessionId }) : null,
+						isCardWorkbench ? React.createElement(WorkbenchLinkedPlayControls, { ctrl: linkedPlay, onOpenPlayChat: props.openSession }) : null),
 					isPlayMode(sessionMode) ? React.createElement(TavernMoreActions, Object.assign({}, props, { compacting: compacting })) : React.createElement(TavernCompactionAction, props)
 				),
 				h(MobileDockActionsToggle, { open: mobileDockOpen, onToggle: toggleMobileDock })
@@ -1906,6 +1949,7 @@
                     !ctx.sessions.subagentAddress(props.sessionId) && React.createElement(tavernReplyObserverFeature.GamePage, { sessionId: props.sessionId, sessions: ctx.sessions }),
                     React.createElement(CandidateDockActions, Object.assign({}, props, {
 					sessions: ctx.sessions,
+					openSession: target => createSessionCompat(ctx.sessions, ctx.get("uiWorkspace")).open(target),
 					executeCompact: function (sessionId) { return ctx.remote.commands.execute(sessionId, "/compact", []); }
 				}))); }
 			)), "dsh-tavern: candidate dock actions");

@@ -45,6 +45,57 @@ function makeBookView(name, entries) {
   return { displayName: name, description: '', channel: 'auto', format: 'dsh-worldbook', entries, diagnostics: [] }
 }
 
+for (const stableIds of [true, false]) test(`删除确认保留原世界书版本（${stableIds ? '有 ID' : '旧卡无 ID'}）`, async t => {
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  page.setDefaultTimeout(5000)
+  const source = { kind: 'card', cardPath: 'cards/confirmation.json' }
+  let revision = 1
+  let book = { name: '书', entries: ['前置', 'A', 'B'].map((comment, index) => ({
+    ...(stableIds ? { id: 100 + index } : {}), comment, content: comment, constant: true
+  })) }
+  const writes = []
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    if (method === 'updateWorldBook') {
+      const args = route.request().postDataJSON()
+      writes.push(args)
+      if (revision !== args.expectedRevision) return route.fulfill({ json: { ok: false, errorCode: 'REVISION_CONFLICT', error: '内容已被修改，请重新载入' } })
+      book = updateWorldBookDocument(book, args.update).document
+      revision++
+    }
+    return route.fulfill({ json: { ok: true, source, revision, view: inspectWorldBookDocument(book), standalone: [], embedded: [] } })
+  })
+  await openWorldBookLibrary(page, source)
+  const row = title => page.locator('.dsh-wbd-entry').filter({ has: page.locator('button[title="' + title + '"]') })
+  const openDelete = async () => {
+    if (await row('A').getAttribute('data-open') === null) await row('A').locator('.dsh-wbd-entry-main').click()
+    await row('A').getByRole('button', { name: '条目操作' }).click()
+    await page.getByText('删除条目', { exact: true }).click()
+    await page.getByText('删除条目「A」？', { exact: true }).waitFor()
+  }
+  await openDelete()
+  book = updateWorldBookDocument(book, { operations: [{ op: 'delete', ref: 'entry:0' }] }).document
+  revision++
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('dsh-tavern-data-changed', {
+    detail: { kinds: ['cards', 'worldbooks'], source: 'coordination' }
+  })))
+  await row('前置').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '删除', exact: true }).click()
+  await page.getByText('内容已被修改，请重新载入', { exact: true }).waitFor()
+  assert.deepEqual(writes.map(args => [args.expectedRevision, args.update.operations[0].ref]), [[1, 'entry:1']])
+  assert.deepEqual(book.entries.map(entry => entry.comment), ['A', 'B'])
+  assert.equal(await page.getByText('重新应用', { exact: true }).count(), 0)
+
+  await openDelete()
+  await page.getByRole('button', { name: '删除', exact: true }).click()
+  await row('A').waitFor({ state: 'detached' })
+  assert.deepEqual(writes.map(args => [args.expectedRevision, args.update.operations[0].ref]), [[1, 'entry:1'], [2, 'entry:0']])
+  assert.deepEqual(book.entries.map(entry => entry.comment), ['B'])
+})
+
 test('内嵌世界书冲突后只在玩家确认重新应用时写入原条目', async t => {
   const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())

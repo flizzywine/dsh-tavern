@@ -128,6 +128,17 @@ test('current turn exports complete history and frozen state; successful duplica
   assert.equal(receipt(fixture().session, value, { error: true }), null)
 })
 
+test('生成期间改过的历史正文不使插件回执过期，冻结材料仍只校验本轮输入与设定', async () => {
+  let f
+  f = fixture(async () => {
+    f.mutate(chat => { chat.messages[0].text = '生成期间改过的开场' })
+    return { text: '插件完整正文' }
+  })
+  const value = await f.run()
+  assert.equal(f.state.messages[0].text, '生成期间改过的开场')
+  await f.controller.validateResult(f.session, 2, receipt(f.session, value))
+})
+
 for (const retainRounds of [0, 1]) test(`a bodyGenerator can send the host summary with retainRounds=${retainRounds}`, async () => {
   let observed, request
   const f = fixture(async ({ materials }) => {

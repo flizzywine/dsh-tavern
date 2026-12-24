@@ -32,6 +32,7 @@
 			const composerTools = [];
 			const headerTools = [];
 			const modeLaunchers = new Map();
+			const workbenchTaskRenderers = [];
 			const scriptReaderExtensions = [];
 			const variableReceiptSummaries = [];
 			// Latest reply per session, fed by the observer in the composer dock (reply-observer.js):
@@ -460,7 +461,8 @@
 
 			const service = {
 				ctx: undefined,
-				apiVersion: 13,
+				apiVersion: 14,
+				capabilities: Object.freeze({ workbenchTaskRenderer: 1 }),
 				// Tavern's own controls (apiVersion 9+, extended in UI Architecture Phase 3), so a plugin's UI looks and behaves
 				// like Tavern's without copying CSS: Slider, Segmented, Switch, SearchBox, Icon, Spinner, EmptyState,
 				// DecisionModelField, plus canonical Button, Badge, Tabs, FieldRow, Section and placeFloating.
@@ -1228,6 +1230,17 @@
 						return addTo(cardListViews, entry);
 					}, "tavernUi.registerCardListView()");
 				},
+				registerWorkbenchTaskRenderer(input) {
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerWorkbenchTaskRenderer requires a valid id");
+					if (typeof input.render !== "function") throw new TypeError("registerWorkbenchTaskRenderer requires a render function");
+					const owner = ownerOf(this);
+					const key = owner + ":" + input.id;
+					const render = input.render;
+					return owned(this, function () {
+						if (workbenchTaskRenderers.some(renderer => renderer.key === key)) throw new Error("Workbench task renderer already registered: " + key);
+						return addTo(workbenchTaskRenderers, { key, owner, render, registration: version });
+					}, "tavernUi.registerWorkbenchTaskRenderer()");
+				},
 				registerModeLauncher(input) {
 					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.09ae0280") ?? "registerModeLauncher 的 id 只能用小写字母、数字、点、下划线和连字符"));
 					if (typeof input.open !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.373a2e0c") ?? "registerModeLauncher 需要 open 函数"));
@@ -1335,6 +1348,7 @@
 				composerTools: function () { return composerTools.slice(); },
 				headerTools: function () { return headerTools.slice(); },
 				modeLauncher: function (task) { return modeLaunchers.get(String(task || "")) || null; },
+				workbenchTaskRenderer: function () { return workbenchTaskRenderers.find(entry => tavernPluginAllowed(entry.owner, "")) || null; },
 				scriptReaderExtensions: function () { return scriptReaderExtensions.slice(); }
 			};
 		}
@@ -1413,8 +1427,16 @@
 				return rows.length ? React.createElement(TavernPluginDialogueBubbles, {sessionId:input.gameId,
 					owner:JSON.stringify([input.gameId, input.turn, view.key]), lines:rows}) : null;
 			};
-			const rendered = view.render({...input, renderBubbles});
+			const stageEntry = input.greeting === true && input.settled ? React.createElement(tavernStageEntry(input.gameId)) : null;
+			const rendered = view.render({...input, renderBubbles, stageEntry});
 			return rendered === null || rendered === undefined ? props.fallback : rendered;
+		}
+		// The stage button a card may place in its opening: one component per game, bound to that game and taking no props, so an
+		// element a plugin keeps or copies still means that game only. Kept, so a redraw never remounts the button.
+		const tavernStageEntries = new Map();
+		function tavernStageEntry(gameId) {
+			if (!tavernStageEntries.has(gameId)) tavernStageEntries.set(gameId, () => tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), React.createElement(GalStageEntryButton, {sessionId: gameId})));
+			return tavernStageEntries.get(gameId);
 		}
 		/** A turn's story in the chosen plugin look; Tavern's own rendering when there is none or it fails. */
 		function tavernTurnViewElement(choice, input, body) {
@@ -2103,8 +2125,15 @@
 			const cornerCount = (canStar ? 1 : 0) + (mention ? 1 : 0) + (menu && content ? 1 : 0);
 			const hasCorner = cornerCount > 0;
 			const placeholder = !card.imageUrl || imageFailed;
+			const staggerStyle = props.staggerIndex !== undefined && props.staggerIndex !== null
+				? { "--dsh-stagger-i": String(props.staggerIndex) }
+				: null;
+			const itemStyle = hasCorner
+				? Object.assign({ "--dsh-tavern-card-corner-n": String(cornerCount) }, staggerStyle || undefined)
+				: (staggerStyle || undefined);
 			return h("div", Object.assign({ className: "dsh-tavern-card-grid-item" + (hasCorner ? " has-corner" : "") + (input.selecting ? " picking" : "") + (selected ? " selected" : "") + (card.starred ? " starred" : "") + (card.error ? " broken" : ""),
-				style: hasCorner ? { "--dsh-tavern-card-corner-n": String(cornerCount) } : undefined }, menu && menu.target),
+				"data-dsh-stagger": staggerStyle ? "true" : undefined,
+				style: itemStyle }, menu && menu.target),
 				h("button", Object.assign({
 					type: "button", className: "dsh-tavern-card-grid-open" + (placeholder ? " is-placeholder" : ""),
 					title: card.error || [card.name, card.fileName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.fc8d22fd", { p0: card.fileName }) : ("文件：" + card.fileName)) : "", script ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.743d310c", { p0: script }) : ("剧本：" + script)) : (globalThis.__dshTavernT?.("pluginExtensions.ba286961") ?? "自由故事"), card.tags.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.93966fd0", { p0: card.tags.join("、") }) : ("标签：" + card.tags.join("、"))) : "", card.starred ? (globalThis.__dshTavernT?.("pluginExtensions.2d2cdabf") ?? "已收藏") : ""].filter(Boolean).join("\n"),
@@ -2144,7 +2173,12 @@
 			const h = React.createElement;
 			const input = props.input, columns = input.columns;
 			const [, bumpAspect] = React.useState(0);
+			const [staggerActive, setStaggerActive] = React.useState(true);
 			const rafRef = React.useRef(null);
+			React.useEffect(function () {
+				const timer = setTimeout(function () { setStaggerActive(false); }, 420);
+				return function () { clearTimeout(timer); };
+			}, []);
 			const scheduleRelayout = React.useCallback(function () {
 				if (rafRef.current) return;
 				const schedule = typeof requestAnimationFrame === "function" ? requestAnimationFrame : function (fn) { return setTimeout(fn, 16); };
@@ -2163,12 +2197,14 @@
 			}, []);
 			if (!input.cards.length) return h(EmptyState, { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" });
 			const buckets = distributeMasonryColumns(input.cards, columns);
+			const staggerIndexByPath = staggerActive ? new Map(input.cards.slice(0, 8).map(function (card, idx) { return [card.path, idx]; })) : null;
 			return h("div", { className: "dsh-tavern-card-grid-container" },
 				h("div", { className: "dsh-tavern-card-grid dsh-tavern-card-masonry" + (columns >= 5 ? " dense" : ""), style: { "--dsh-tavern-card-grid-cols": String(columns) } },
 					buckets.map(function (bucket, colIndex) {
 						return h("div", { key: colIndex, className: "dsh-tavern-card-masonry-col" },
 							bucket.map(function (card) {
-								return h(TavernCardGridItem, { key: card.path, card: card, input: input, onAspect: scheduleRelayout });
+								const staggerIndex = staggerIndexByPath && staggerIndexByPath.has(card.path) ? staggerIndexByPath.get(card.path) : undefined;
+								return h(TavernCardGridItem, { key: card.path, card: card, input: input, staggerIndex: staggerIndex, onAspect: scheduleRelayout });
 							}));
 					})));
 		}

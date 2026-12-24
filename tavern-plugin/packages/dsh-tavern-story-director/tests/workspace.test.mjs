@@ -69,6 +69,14 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     notifyResourceChanges(kinds) { calls.push(['notifyResourceChanges', kinds]) },
     async callHost(name, args) {
       calls.push([name, args])
+      if (name === director + '/compact') {
+        state = {
+          ...state,
+          contextUsage: { usedTokens: 12000, contextWindow: 100000, percent: 12 },
+          lastCompaction: { compacted: true, message: '压缩完成', at: Date.now() }
+        }
+        return state
+      }
       if (name === director + '/state') return state
       if (name === director + '/characters') return structuredClone(charactersArchive)
       if (name === director + '/save-character') {
@@ -109,13 +117,13 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
       if (name === director + '/send') {
         pendingSend = Promise.withResolvers()
         await pendingSend.promise
-        const savedCharacters = args.question.includes('人物设计') ? ['沈砚舟'] : undefined
+        const worldbookChanges = args.question.includes('世界书') ? ['修改「林柚」'] : undefined
         state = {
           ...state,
           guideQueue: { used: state.guideQueue.used, pending: [direction], usedCount: state.guideQueue.used.length },
           traceSessionId: 'director-trace',
           turns: [...state.turns, { id: args.requestId, question: args.question, reply: '先从钟楼的异动展开。', applied: true,
-            appliedQueue: [direction], ...(savedCharacters ? { savedCharacters } : {}), traceSessionId: 'director-trace' }]
+            appliedQueue: [direction], ...(worldbookChanges ? { worldbookChanges } : {}), traceSessionId: 'director-trace' }]
         }
         return state
       }
@@ -165,9 +173,11 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.equal(input.rows, 1)
     const edit = value => setFieldValue(input, value)
     assert.deepEqual(Array.from(shortcuts.querySelectorAll('button'), button => button.textContent),
-      ['Guide', '人物档案 (1)', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏', '人物设计'])
+      ['Guide', '查看轨迹', '压缩上下文', '重开对话', '讨论后续剧情', '调控剧情节奏', '更新世界书'])
     const traceButton = [...shortcuts.querySelectorAll('button')].find(button => button.textContent === '查看轨迹')
     assert.equal(traceButton.disabled, true)
+    const compactButton = [...shortcuts.querySelectorAll('button')].find(button => button.textContent === '压缩上下文')
+    assert.equal(compactButton.disabled, true)
     assert.ok(shortcuts.compareDocumentPosition(input) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)
 
     // 打开合并后的 Guide 队列面板并测试队列操作：新增、多行编辑、上下移动、删除、清空、已用回看
@@ -229,51 +239,22 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     await click('清空待用')
     assert.deepEqual(Array.from(calls.at(-1)[1].items), [])
     assert.equal(shortcuts.querySelector('button').textContent, 'Guide')
-
-    // 打开人物档案面板时自动收起 Guide 队列，支持查看、行内修改与删除确认
-    await click('人物档案 (1)')
-    assert.equal(host.querySelector('.tavern-director-queue-list'), null)
-    const characterPanel = host.querySelector('.tavern-director-characters')
-    assert.ok(characterPanel)
-    assert.match(characterPanel.textContent, /人物档案.*1 份.*沈砚舟.*渡口守灯人.*青灯客.*灰麻长衣/)
-    await act(async () => {
-      ;[...characterPanel.querySelectorAll('button')].find(button => button.textContent === '编辑').click()
-    })
-    const aliasInput = host.querySelector('input[aria-label="沈砚舟的别名"]')
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(aliasInput, '青灯客、老沈')
-      aliasInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    })
-    const appearanceBox = host.querySelector('textarea[aria-label="沈砚舟的外貌"]')
-    await setFieldValue(appearanceBox, '灰麻长衣，衣领别银羽徽章')
-    await click('保存修改')
-    const saveCall = calls.findLast(([method]) => method === director + '/save-character')
-    assert.deepEqual(Array.from(saveCall[1].aliases), ['青灯客', '老沈'])
-    assert.equal(saveCall[1].appearance, '灰麻长衣，衣领别银羽徽章')
-    assert.match(characterPanel.textContent, /已保存「沈砚舟」并同步本局世界书.*银羽徽章/)
-    await act(async () => {
-      ;[...characterPanel.querySelectorAll('button')].find(button => button.textContent === '删除').click()
-    })
-    await click('确认删除')
-    assert.match(characterPanel.textContent, /档案已删除。手动编辑过的世界书条目已保留。.*本局还没有人物档案/)
-    assert.equal([...shortcuts.querySelectorAll('button')][1].textContent, '人物档案')
-    await click('人物档案')
-    assert.equal(host.querySelector('.tavern-director-characters'), null)
+    await click('Guide')
 
     const callsBeforeDrafting = calls.length
     await click('讨论后续剧情')
     assert.match(input.value, /可选走向.*冲突.*伏笔/)
     assert.equal(document.activeElement, input)
-    await click('人物设计')
-    assert.match(input.value, /^根据当前剧情和已有设定.*本局世界书.*五项/)
+    await click('更新世界书')
+    assert.match(input.value, /^先查阅本卡绑定的世界书.*更新到世界书条目中/)
     assert.equal(document.activeElement, input)
-    assert.equal(calls.length, callsBeforeDrafting, '点击人物设计只填入提示词，不自动发送')
+    assert.equal(calls.length, callsBeforeDrafting, '点击更新世界书只填入提示词，不自动发送')
     await click('调控剧情节奏')
     assert.match(input.value, /^和我商量接下来几轮怎么调整节奏.*铺垫、阻力和角色反应空间/)
     await edit('让失踪案从钟楼开始。人物关系慢一点。')
     await click('讨论后续剧情')
-    await click('人物设计')
-    assert.match(input.value, /^根据当前剧情和已有设定.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
+    await click('更新世界书')
+    assert.match(input.value, /^先查阅本卡绑定的世界书.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
     await click('调控剧情节奏')
     assert.match(input.value, /^和我商量接下来几轮怎么调整节奏.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
     assert.equal(calls.length, callsBeforeDrafting)
@@ -366,13 +347,27 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.equal(traceButton.disabled, true)
     assert.equal(shortcuts.querySelector('button').textContent, 'Guide')
     assert.doesNotMatch(host.textContent, /查看子代理轨迹/)
-    await edit('人物设计：补充守灯人沈砚舟。')
+    await edit('更新世界书：补充林柚的新设定。')
     await click('发送')
     assert.equal(calls.at(-1)[1].conversationId, 'new-conversation')
     await act(async () => { pendingSend.resolve() })
     assert.equal(calls.at(-1)[0], 'notifyResourceChanges')
     assert.deepEqual(Array.from(calls.at(-1)[1]), ['cards', 'worldbooks'])
-    assert.match(host.querySelector('.tavern-director-transcript').textContent, /已保存人物档案：沈砚舟[\s\S]*已写入世界书：沈砚舟/)
+    assert.match(host.querySelector('.tavern-director-transcript').textContent, /已更新世界书：修改「林柚」/)
+
+    // 侧边导演展示上下文百分比并支持点击压缩上下文，压缩后立即刷新百分比与反馈
+    await act(async () => {
+      state = { ...state, contextUsage: { usedTokens: 42000, contextWindow: 100000, percent: 42 } }
+      watches.get('director')?.(state)
+    })
+    const ctxButton = host.querySelector('.tavern-director-context')
+    assert.ok(ctxButton)
+    assert.equal(ctxButton.textContent, '42%')
+    assert.equal(compactButton.disabled, false)
+    await click('压缩上下文')
+    assert.equal(calls.at(-1)[0], director + '/compact')
+    assert.equal(host.querySelector('.tavern-director-context').textContent, '12%')
+    assert.match(host.querySelector('.tavern-director-feedback[role="status"]').textContent, /压缩完成（当前约 12%）/)
 
     const slots = new Map(), tabs = new Map()
     let retained, released = 0
@@ -422,6 +417,82 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.equal(host.querySelector('.tavern-director-transcript'), null)
     await act(async () => { root.render(renderNativeTab(false)) })
     assert.equal(released, 1)
+  } finally {
+    await act(async () => { root.unmount() })
+  }
+})
+
+test('导演发送失败或遗漏 idle 推送后，Guide 队列的删除与清空按钮仍可正常操作', async t => {
+  const dom = new JSDOM('<!doctype html><div id="host"></div>', { pretendToBeVisual: true })
+  const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
+  t.after(() => {
+    Object.assign(globalThis, { window: previous.window, document: previous.document, HTMLElement: previous.HTMLElement, IS_REACT_ACT_ENVIRONMENT: previous.act })
+    dom.window.close()
+  })
+
+  const React = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { createElement: h, act } = React
+  let definition
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  vm.runInNewContext(source, {
+    window: { __ModuleLoader__: { load(value) { definition = value } }, confirm: () => true }, document, AbortController
+  })
+  const module = definition.factory(id => id === 'react' ? React : { Menu: () => null })
+  const director = 'dsh-tavern-story-director'
+  const listeners = new Map()
+  let state = {
+    conversationId: 'conv-err',
+    model: { provider: 'openai', model: 'gpt-4o' },
+    guideQueue: { used: [], pending: ['第一条', '第二条'], usedCount: 0 },
+    turns: [], reviews: [], phase: ''
+  }
+  const emit = (name, value) => { for (const fn of listeners.get(name) ?? []) fn(value) }
+  let panel = null
+  const ui = {
+    registerPanel(entry) { panel = entry },
+    watchState(_gameId, name, fn) {
+      const set = listeners.get(name) ?? new Set()
+      set.add(fn); listeners.set(name, set)
+      return () => set.delete(fn)
+    },
+    async callHost(method, args) {
+      if (method === director + '/state') return structuredClone(state)
+      if (method === director + '/models') return { catalog: [{ provider: 'openai', label: 'OpenAI', models: [{ id: 'gpt-4o', name: 'GPT-4o' }] }] }
+      if (method === director + '/send') {
+        // 模拟后端先推送 phase='chat'，随后模型返回空内容报错且未收到 idle 推送
+        emit('director', { ...structuredClone(state), phase: 'chat' })
+        throw new Error('model returned a completed response with no content')
+      }
+      if (method === director + '/set-queue') {
+        state = { ...state, guideQueue: { used: [], pending: args.items, usedCount: 0 } }
+        return structuredClone(state)
+      }
+      throw new Error('unexpected ' + method)
+    }
+  }
+  module.apply({ tavernUi: ui, effect: create => t.after(create()), get: () => null })
+  const host = dom.window.document.getElementById('host')
+  const root = createRoot(host)
+  try {
+    await act(async () => { root.render(h(panel.render, { gameId: 'game', visible: true })) })
+    // 触发一次失败发送
+    const composer = host.querySelector('textarea[aria-label="给侧边导演的想法"]')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(composer, '帮我安排下一轮')
+      composer.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    await act(async () => { host.querySelector('button[aria-label="发送"]').click() })
+    // 打开 Guide 面板并删除第一条
+    await act(async () => {
+      ;[...host.querySelectorAll('button')].find(b => b.textContent.startsWith('Guide')).click()
+    })
+    const deleteButtons = [...host.querySelectorAll('.tavern-director-queue-item button')].filter(b => b.textContent === '删除')
+    assert.equal(deleteButtons.length, 2)
+    assert.equal(deleteButtons[0].disabled, false, '发送失败后删除按钮不得卡在 disabled 状态')
+    await act(async () => { deleteButtons[0].click() })
+    assert.deepEqual(state.guideQueue.pending, ['第二条'])
   } finally {
     await act(async () => { root.unmount() })
   }

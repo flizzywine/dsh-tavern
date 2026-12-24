@@ -594,12 +594,15 @@ export function createCardPreparation(options = {}) {
     editable.alternate_greetings = clone(card.alternate_greetings || [])
     editable.character_book = clone(card.character_book || null)
     if (request.as === 'editable') return editable
-    if (request.as === 'view') {
-      // Card scripts read their own version marks here (TavernHelper getCharacter). Regex and
-      // helper scripts are large and reach scripts through their own channels.
+    if (request.as === 'view' || request.as === 'session-card') {
+      // The bound card is fetched lazily. Its compatibility view keeps authored
+      // Regex fields for ST consumers, separately from the effective runtime rules.
       const data = rawData(rawOf(request.card))
       const extensions = {}
       for (const [key, value] of Object.entries(object(data.extensions) ? data.extensions : {})) if (!['regex_scripts', 'tavern_helper', 'tavernhelper_scripts'].includes(key.toLowerCase())) extensions[key] = clone(value)
+      if (request.as === 'session-card' && Array.isArray(data.extensions?.regex_scripts)) {
+        extensions.regex_scripts = clone(data.extensions.regex_scripts)
+      }
       return Object.assign({ id: card.id }, editable, { character_version: str(data.character_version), extensions })
     }
     if (request.as === 'detail') {

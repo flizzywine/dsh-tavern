@@ -27,6 +27,8 @@ import {
 const PLUGIN = name
 /** 一轮最多读几轮原文去整理（一次整理的窗口）。 */
 const WINDOW_MAX = 12
+/** getHistory 每次最多查 50 个轮号。 */
+const HISTORY_PAGE = 50
 /** 簿子条数上限（宿主一条按轮数据 64 KB，160 条 × 320 字约 52 KB）。 */
 const ENTRIES_MAX = 160, ENTRIES_MIN = 40
 /** 快照指针找不回时，往回找几跳，每跳几轮。 */
@@ -206,14 +208,23 @@ export function apply(ctx) {
   /** 取这几轮的原文：玩家说了什么 + 角色写了什么。 */
   async function turnTexts(gameId, from, to) {
     const out = []
-    for (let turn = Math.max(1, from); turn <= to && out.length < WINDOW_MAX * 3; turn++) {
-      let reply = null, input = ''
-      try { reply = await tavern.getTurn({ gameId, turn }) } catch { /* 这一轮读不到 */ }
+    for (let turn = from; turn <= to; turn++) {
+      const reply = await tavern.getTurn({ gameId, turn })
       if (!reply || !String(reply.text || '').trim()) continue
+      let input = ''
       try { input = (await tavern.getRequestContext({ gameId, turn }))?.input || '' } catch { /* 没有留档 */ }
       out.push({ turn, user: String(input || '').slice(0, 4000), reply: String(reply.text).slice(0, 8000), textVersion: reply.textVersion })
     }
     return out
+  }
+
+  async function nextStoryTurn(gameId, from, head, signal) {
+    for (let start = from; start <= head; start += HISTORY_PAGE) {
+      signal.throwIfAborted()
+      const history = await tavern.getHistory({ gameId, from: start, to: Math.min(head, start + HISTORY_PAGE - 1) })
+      if (history.length) return Math.min(...history.map(reply => reply.turn))
+    }
+    return null
   }
 
   const hasMember = typeof tavern.member === 'function'
@@ -310,14 +321,19 @@ export function apply(ctx) {
       const latest = since === 0 && behind > window * 2
       const from = latest ? Math.max(1, head - window + 1) : since + 1
       const to = Math.min(head, from + window - 1)
-      const turns = await turnTexts(gameId, from, to)
+      let turns = await turnTexts(gameId, from, to)
+      if (!turns.length && to < head) {
+        // 重生成会消耗宿主轮号。先确认旧窗口没有正文，再从下一个真实剧情轮开始读一窗。
+        const next = await nextStoryTurn(gameId, from, head, signal)
+        if (next !== null && next > to) turns = await turnTexts(gameId, next, Math.min(head, next + window - 1))
+      }
       if (!turns.length) return { ok: false, reason: '这几轮读不到正文' }
+      const range = { from: turns[0].turn, to: turns.at(-1).turn }
       const book = await readBook(gameId, turn ?? head)
       const started = Date.now()
-      const notes = await askPass({ gameId, entries: book.entries, turns, range: { from, to }, latest, signal, askNames: settings.askNames })
+      const notes = await askPass({ gameId, entries: book.entries, turns, range, latest, signal, askNames: settings.askNames })
       signal.throwIfAborted()
-      if (!notes) return { ok: false, reason: '模型没有交回条目', turns: [from, to] }
-      const range = { from: turns[0].turn, to: turns.at(-1).turn }
+      if (!notes) return { ok: false, reason: '模型没有交回条目', turns: [range.from, range.to] }
       const merged = mergeEntries(book.entries, notes, { locate: placeEntries(turns, range), max: settings.maxEntries, dedupe: settings.dedupe })
       const written = await writeBook(gameId, turn ?? head, textVersion, merged, { by: force ? 'manual' : 'tidy', model: notes.model ?? null, turns: behind, max: settings.maxEntries })
       if (!written.ok) return { ok: false, reason: written.reason }

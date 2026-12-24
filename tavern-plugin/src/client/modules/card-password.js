@@ -80,16 +80,3 @@ async function importTavernPasswordCard(run, name, cleanup, askPassword = askTav
         }
     } finally { password = undefined; }
 }
-
-async function encryptTavernCardFile(file, call, decrypt = false) {
-    const password = decrypt ? undefined : await askTavernCardPassword({ name: file.name, confirm: true });
-    if (!decrypt && password === null) return null;
-    const response = await fetch('/api/dsh-tavern/card-upload', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
-    const reply = await response.json();
-    if (!reply?.ok) throw new Error(reply?.error || (globalThis.__dshTavernT?.("cardPassword.a1841a9f") ?? "人物卡上传失败"));
-    try {
-        if (decrypt) return await importTavernPasswordCard(value => call('decryptCardUpload', { uploadId: reply.uploadId, name: file.name, password: value }), file.name, () => call('discardCardUpload', { uploadId: reply.uploadId }), options => askTavernCardPassword({ ...options, action: (globalThis.__dshTavernT?.("cardPassword.36bf2c85") ?? "解密并下载") }));
-        return await call('encryptCardUpload', { uploadId: reply.uploadId, name: file.name, password });
-    }
-    catch (error) { await call('discardCardUpload', { uploadId: reply.uploadId }).catch(() => {}); throw error; }
-}

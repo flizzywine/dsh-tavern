@@ -47,7 +47,7 @@ function PageView({ GameControls }) {
 
 ### 独立页面的宿主面板
 
-`presentation: 'page'` 的 `render` 可选接收 `hostPanels` 和 `openHostPanel`。`hostPanels` 是当前局可用的只读清单，条目为 `{ id, title, mode: 'readonly' }`。清单可随着玩法推进、回退或调试视图设置变化。浏览器 API 版本仍为 13，直接检查这两个 props。旧宿主可省略它们。
+`presentation: 'page'` 的 `render` 可选接收 `hostPanels` 和 `openHostPanel`。`hostPanels` 是当前局可用的只读清单，条目为 `{ id, title, mode: 'readonly' }`。清单可随着玩法推进、回退或调试视图设置变化。这两个 props 在浏览器 API 13 时已提供。旧宿主可省略它们，使用前直接检查这两个 props。
 
 `openHostPanel(id, { gameId, trigger? })` 返回布尔值。传入此次 `render` 的 `gameId`，可用 `trigger` 指定页内触发按钮（`HTMLElement`）。宿主在独立页面上方打开面板并处理滚动、焦点与 Esc，关闭后恢复到触发元素。页面原有输入与场景保持挂载。过时回调、其他局、清单之外的面板或不可用的页面返回 `false`。原来的 `ctx.tavernUi.openPanel` 仍打开原生侧栏。
 
@@ -96,7 +96,7 @@ ctx.tavernUi.registerGameModeView({
 
 只要这一局没有舞台在消费借用，就渲染 `render` 页面视图，与 `presentation: 'page'` 相同。这包括：玩家关闭舞台（模组四态开关或本卡设置）、舞台未加载、舞台出错、片段导出。`scene()` 抛错时同样回到页面视图，并显示错误。不用舞台的卡不会加载舞台代码。
 
-舞台能演这一局（已加载、本卡舞台开着）时，玩家从舞台退回对话也仍算舞台在消费：对话里不弹页面视图，开场楼层是卡的开场面板（卡封面、卡名、开场白、「回到舞台」按钮，`creator_notes` 非空时可展开「阅读介绍」，按 Markdown 渲染），点按钮回到舞台上的这一局。面板只读卡的标准字段，卡不用另外声明。
+舞台能演这一局（已加载、本卡舞台开着）时，玩家从舞台退回对话也仍算舞台在消费：对话里不弹页面视图，开场白照普通正文显示，顶栏「舞台」回到舞台上的这一局。想在开场楼层放封面、介绍和醒目的「进入舞台」按钮，由卡自己用 `registerTurnView` 画，按钮用它收到的 `stageEntry`。
 
 **跟这一局的导演**：玩法注册时声明了 `director: true`（见 plugin-api-game.md）的局，每个节点的新台词由舞台导演导一遍，借用时**卡给了就以卡为准，卡没给才跟导演**：不写 `background`（场景和每句都没写）就是导演选的背景和时段，不写 `actors` 就站导演的在场人物（按导演的顺序；写了 `actors`，哪怕是 `[]`，就以卡为准），本卡人物穿导演给的服装；不写 `music`、`look`、`screen` 就是导演的音乐、滤镜和持续画面效果；天气卡不能写，跟导演。台词、HUD、`checks`、`marks`、`beat`、`sfx` 不变。导演还没导完第一个节点时，和没声明一样。
 **`scene(props)` → `StageScene | null`**
@@ -490,6 +490,15 @@ ctx.tavernUi.submitInput({ gameId, text: '我举盾格挡，然后反击。' })
 - `regenerateCandidates(gameId, guidance?)`：触发指定会话的候选项重新生成，可选传入 `guidance` 字符串指导方向。当前界面不支持时返回拒绝的 Promise。
 - `forkGame(gameId, { turn?, titleSuffix? })`：从指定会话（可选在 `turn` 轮处，附带 `titleSuffix` 标题后缀）发起对话分叉，返回 Promise `{ gameId }`（新分叉的会话 ID）。
 
+## `registerWorkbenchTaskRenderer({ id, render })`
+
+替换卡片工作台「选择起始任务」弹窗的首页内容。通过 `ctx.tavernUi.capabilities?.workbenchTaskRenderer === 1` 检查支持（浏览器 API 14 起）。`id` 使用 1–64 个小写字母、数字、点、下划线或连字符，首字符为字母或数字。`render` 作为 React 组件挂载。
+
+- `tasks` 是按宿主顺序排列的只读数组，每项包含 `key`、`task`、`label`、`description`、`primary`、`order`、`source`（`'builtin'` 或 `'plugin'`）。启动时传回 `key`。空白开始的 `task` 为 `null`。带顶层 `modeTab` 的插件任务仍从各自的模式入口启动。
+- `startTask(key)` 走原有启动流程，`closeDialog()` 关闭弹窗。动作只在当前 renderer 实例仍挂载、首页空闲时生效。用 `busy` 禁用按钮，并在用户点击时调用当前 props 中的回调。切换页面、卸载或渲染失败后的旧回调和已移除的任务键会被忽略。
+- `view` 为 `'home'` 或 `'child'`。进入宿主的选卡或资源页时，首页组件保持挂载，宿主容器内的内容会隐藏。插件通过 React portal 等方式挂到容器外的浮层，应在 `view === 'child'` 时自行收起，也可以将浮层挂在首页容器内，随首页一起隐藏。返回时保留首页组件状态，关闭弹窗后卸载。遮罩、标题栏、二级页和数据继续由宿主管理。
+- 仅全局插件的注册会生效。采用仍有效的第一项注册，同一插件重复使用同一个 `id` 会报错。注册返回注销函数，插件卸载时自动撤销。撤销当前项后采用下一项。没有可用项或当前组件渲染报错时显示宿主原有首页。
+
 ## `registerModeLauncher({ id, open })`
 
 为宿主侧 `workbenchTask({ id, modeTab })` 注册自定义的新建对话启动器（例如弹出宫格书架选择小说再开始阅读）。两端插件归属和 `id` 必须一致；注册随插件卸载撤销。
@@ -662,9 +671,22 @@ ctx.tavernUi.registerTurnView({
 | `lines` | 这一轮对话气泡的台词（同宿主侧 `getCast` 的 `lines`），写完前或没有气泡时为空数组 |
 | `children` | Tavern 自己渲染好的这一轮正文（含人物卡的 HTML 界面、正文标记、插件媒体的位置） |
 | `renderBubbles(lines, options?)` | 将插件的台词画成普通对话的原生气泡。每行传 `{ id, alias?, name?, mood?, text, recording?, stageAnchor? }`，`id` 是稳定的行标识，`alias` 和 `mood` 用于解析已绑定的人物与表情。有 `name` 的行显示角色气泡，没有 `name` 的行显示旁白。`recording` 是本插件 `assets/` 内录音的相对路径，显示在角色头像边上，可直接播放录音。 |
+| `stageEntry` | 宿主的「进入舞台 / 回到舞台」按钮（React 元素），由插件决定放在哪、长什么样。只在写完的开场白这一轮给，其他轮为 `null`；这张卡没有可用的舞台时它什么也不画。此字段在浏览器 API 13 时已提供。旧宿主没有这个字段（`undefined`），使用前直接检查它 |
 
 指定 `options.stageReader: { pageId, panelId }` 时，带 `stageAnchor` 的角色气泡可从该句进入舞台。`pageId` 是本卡声明的舞台页面，`panelId` 是本插件注册的全屏舞台阅读面板。通过沙漏进入时，面板的 `render` 收到 `entryAnchor` 作为回看的起点。插件自行解析此标识并决定是否写入游玩进度。
 
+卡自己画开场楼层：
+
+```js
+ctx.tavernUi.registerTurnView({
+  id: 'opening', label: '开场',
+  render: ({ greeting, stageEntry, children }) => greeting && stageEntry
+    ? h('section', { className: 'my-opening' }, h('h2', null, '卡名'), children, h('div', { className: 'my-actions' }, stageEntry))
+    : null,                                            // 其他轮和旧宿主照 Tavern 自己的显示
+})
+```
+
+- `stageEntry` 是一个普通 `button`，默认样式的优先级为零，用自己容器里的选择器（如 `.my-actions > button`）就能改。文字和点击由宿主决定：只进入这一局，这一局不是当前打开的局时点了无效；传参数或复制它都不能改成别的局。插件没有打开舞台的函数。
 - 每一轮只由收尾的那一步显示一次，不会重复。
 - 注册后默认用插件的样式；「酒馆状态」页出现「正文样式」选择，玩家可以选回内置，这台浏览器记住选择（卡内插件带的样式按卡记住）。插件卸载后回到内置。
 - `render` 返回 `null` 或出错时用 Tavern 自己的显示，错误写进错误提示。卡内插件的样式只用于它那张卡的局。

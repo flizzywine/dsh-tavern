@@ -52,6 +52,8 @@ ctx.tavern.workbenchTask({
 
 一张卡的完整 JSON（Tavern 实际在玩的工作版），只读副本。结构就是 SillyTavern 人物卡：v2/v3 卡的扩展数据在 `data.extensions` 下，例如酒馆助手脚本在 `data.extensions.tavern_helper.scripts`。
 
+兼容 SillyTavern 的卡内脚本可从 `SillyTavern.getContext().characters[characterId].data.extensions.regex_scripts` 读取本局人物卡的原始角色正则。共享脚本运行时通过 `extensionSettings.tavern_helper.script.enabled.characters` 提供当前角色的脚本状态。该列表由宿主根据卡内脚本的加载清单生成，脚本启停在 Tavern 的人物卡脚本设置中管理。
+
 ### `updateCardRaw({ card, operations })`
 
 用 JSON Pointer 改这张卡的工作版：

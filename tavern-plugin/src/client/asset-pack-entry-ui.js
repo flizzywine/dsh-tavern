@@ -355,18 +355,6 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
         (choices||(onOff?['on','off']:['constant','keyword','off'])).map(value=>h('button',{key:value,type:'button',role:'menuitemradio','aria-checked':mode===value,className:'fork-inline-option ap-lamp-opt','data-mode':value,onClick:()=>pick(value)},
           h('span',{className:'ap-lamp-dot'}),h('span',{className:'ap-lamp-opt-name'},words[value]),mode===value?h(Glyph,{name:'check'}):null))):null);
   }
-  // the segmented LampSwitch is gone — every lamp is the LampMenu above.
-  // Trigger words as removable chips plus an add field (Enter, comma or blur adds).
-  // one add language — the field is a small dashed ＋ chip that opens into a text field while focused or holding a draft.
-  // `split` / `validate` let a figure's 触发词 (aliases) use the same chips with their own rules.
-  function KeywordChips({words,onChange,label=(globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"),split=splitKeywords,validate=keywordProblem}) {
-    const [draft,setDraft]=React.useState(''),[error,setError]=React.useState('');
-    function add(){if(!draft.trim())return;const next=[...new Set([...words,...split(draft)])],problem=validate(next);if(problem){setError(problem);return;}setError('');setDraft('');if(next.length!==words.length)onChange(next);}
-    return h('div',{className:'ap-keys'},words.map(word=>h('span',{key:word,className:'ap-key'},word,h('button',{type:'button','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1dc2f4d6", { p0: label, p1: word }) : ('删除'+label+' '+word)),onClick:()=>onChange(words.filter(w=>w!==word))},h(Glyph,{name:'close'})))),
-      h('label',{className:'ap-key-add','data-draft':draft?true:undefined,title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5e953141", { p0: label }) : ('添加'+label))},h(Glyph,{name:'plus'}),
-        h('input',{className:'ap-key-input','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5e953141", { p0: label }) : ('添加'+label)),value:draft,'aria-invalid':!!error||undefined,onChange:e=>{setDraft(e.target.value);setError('');},onKeyDown:e=>{if(e.key==='Enter'||e.key===','||e.key==='，'||(e.key==='、'&&split!==splitKeywords)){e.preventDefault();add();}},onBlur:add})),
-      error&&h('span',{className:'ap-field-error',role:'alert'},error));
-  }
   // Volume slider: the shared Slider (inline-field.js) in percent, 5% steps; saves when the drag ends. `onDraft`
   // follows the drag (live preview).
   function VolumeSlider({value,onCommit,onDraft,label=(globalThis.__dshTavernT?.("assetPackEntryUi.1aa999a5") ?? "音量"),className=''}) {

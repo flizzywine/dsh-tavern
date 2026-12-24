@@ -89,3 +89,53 @@ export function pinchFactor(prev: Point, next: Point): number {
 export function doubleTapTarget(state: ZoomState): ZoomState {
   return state.scale <= MIN_SCALE ? { scale: DOUBLE_TAP_SCALE, x: 0, y: 0 } : identityZoom()
 }
+
+/** Normalized drag-to-dismiss progress in [0, 1] for downward pulls at 1:1 scale. */
+export function dismissProgress(dy: number, viewportHeight: number): number {
+  if (!Number.isFinite(dy) || dy <= 0) return 0
+  const span = Number.isFinite(viewportHeight) && viewportHeight > 0 ? Math.max(220, viewportHeight * 0.45) : 320
+  return Math.min(1, dy / span)
+}
+
+/** Image scale during a downward drag-to-dismiss gesture (1 → 0.85). */
+export function dismissScale(progress: number): number {
+  const p = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0
+  return 1 - 0.15 * p
+}
+
+/** Backdrop opacity during a downward drag-to-dismiss gesture (1 → 0.28, floor 0.25). */
+export function dismissOpacity(progress: number): number {
+  const p = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0
+  return Math.max(0.25, 1 - 0.72 * p)
+}
+
+/** Whether a downward drag release should close the lightbox. */
+export function shouldDismissDrag(dy: number, velocityY: number, viewportHeight: number): boolean {
+  if (!Number.isFinite(dy) || dy <= 0) return false
+  const h = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 800
+  const threshold = Math.min(120, Math.max(72, h * 0.14))
+  if (dy >= threshold) return true
+  return dy > 24 && Number.isFinite(velocityY) && velocityY >= 0.55
+}
+
+/** One clamped exponential-decay inertia step for zoomed panning. */
+export function stepInertia(
+  state: ZoomState,
+  vx: number,
+  vy: number,
+  dtMs: number,
+  viewport: Size,
+): { state: ZoomState; vx: number; vy: number; done: boolean } {
+  const dt = Number.isFinite(dtMs) ? Math.min(34, Math.max(0, dtMs)) : 0
+  const safeVx = Number.isFinite(vx) ? vx : 0
+  const safeVy = Number.isFinite(vy) ? vy : 0
+  if (dt === 0) return { state: { ...state }, vx: safeVx, vy: safeVy, done: Math.hypot(safeVx, safeVy) < 0.04 }
+  const nextRaw: ZoomState = { scale: state.scale, x: state.x + safeVx * dt, y: state.y + safeVy * dt }
+  const clamped = clampTranslation(nextRaw, viewport)
+  const decay = Math.exp(-dt / 140)
+  const hitX = Math.abs(clamped.x - nextRaw.x) > 0.01
+  const hitY = Math.abs(clamped.y - nextRaw.y) > 0.01
+  const nextVx = hitX ? 0 : safeVx * decay
+  const nextVy = hitY ? 0 : safeVy * decay
+  return { state: clamped, vx: nextVx, vy: nextVy, done: Math.hypot(nextVx, nextVy) < 0.04 }
+}

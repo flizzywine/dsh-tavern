@@ -538,6 +538,20 @@ function achievementChat(row) {
   return typeof row?.id === 'string' && row.id !== '' && ['story', 'script'].includes(row.mode || 'story') && row.requestMode !== 'sillytavern'
 }
 
+function achievementCardKey(item) {
+  const cardPath = str(item?.cardPath).trim()
+  if (cardPath) return 'path:' + cardPath
+  const cardName = str(item?.cardName).trim()
+  if (cardName) return 'name:' + cardName
+  const chatId = str(item?.chatId || item?.id).trim()
+  if (chatId) return 'chat:' + chatId
+  return ''
+}
+
+function achievementSlotKey(item, tierId = item?.id) {
+  return achievementCardKey(item) + '\u0000' + str(tierId)
+}
+
 function createAchievementSnapshot(dataRoot) {
   let coverReader
   async function openCoverReader() {
@@ -590,11 +604,19 @@ function createAchievementRecorder(tavern, dataRoot, snapshot) {
   let ledger
   let tail = Promise.resolve()
   const notifications = new Map()
+  const tiersById = new Map(ACHIEVEMENTS.map(tier => [tier.id, tier]))
 
   function serial(work) {
     const result = tail.then(work)
     tail = result.catch(() => {})
     return result
+  }
+
+  function isValidEarnedRecord(record) {
+    return record?.earned === true
+      && typeof record.id === 'string' && record.id !== ''
+      && Number.isSafeInteger(record.unlockedAt)
+      && record.unlockedAt > 0 && record.unlockedAt <= 8.64e15
   }
 
   async function loadLedger({ fresh = false } = {}) {
@@ -609,18 +631,28 @@ function createAchievementRecorder(tavern, dataRoot, snapshot) {
       }
     }
     if (stored != null && (stored.version !== 1 || !Array.isArray(stored.achievements))) throw new Error('无法读取该版本的成就库')
-    const records = new Map((stored?.achievements || []).filter(tier => tier?.id).map(tier => [tier.id, tier]))
-    const achievements = ACHIEVEMENTS.map(tier => {
-      const record = records.get(tier.id)
-      records.delete(tier.id)
-      // Earlier versions could grant a tier at startup without recording an unlock.
-      if (!record || (record.earned === true && (!Number.isSafeInteger(record.unlockedAt)
-        || record.unlockedAt <= 0 || record.unlockedAt > 8.64e15))) {
+    const seen = new Set()
+    const achievements = []
+    for (const record of stored?.achievements || []) {
+      if (!record || typeof record !== 'object' || !record.id) {
         needsSave = true
-        return { ...tier, earned: false, unlockedAt: null }
+        continue
       }
-      return { ...record, ...tier }
-    }).concat([...records.values()])
+      if (!isValidEarnedRecord(record)) {
+        // Earlier versions could store unearned placeholders or grants without unlockedAt.
+        needsSave = true
+        continue
+      }
+      const tier = tiersById.get(record.id)
+      const normalized = tier ? { ...record, ...tier } : { ...record }
+      const key = achievementSlotKey(normalized)
+      if (seen.has(key)) {
+        needsSave = true
+        continue
+      }
+      seen.add(key)
+      achievements.push(normalized)
+    }
     const updated = { ...stored, version: 1, achievements }
     if (needsSave) await tavern.savePluginData({ data: updated })
     ledger = updated
@@ -640,25 +672,30 @@ function createAchievementRecorder(tavern, dataRoot, snapshot) {
   function refresh() {
     return serial(async () => {
       const current = await loadLedger({ fresh: true })
-      const missing = current.achievements.slice(0, ACHIEVEMENTS.length).filter(tier => !tier.earned)
-      if (!missing.length) return { added: 0 }
+      const owned = new Set(current.achievements.map(record => achievementSlotKey(record)))
 
       const rows = await readIndex(dataRoot).catch(error => {
         if (error.cause?.code === 'ENOENT') return []
         throw error
       })
-      const unlocked = new Map()
+      const added = []
       for (const row of rows.filter(achievementChat).sort((a, b) => lastPlayedOf(b) - lastPlayedOf(a))) {
         if (await isAutomationTestChat(dataRoot, row)) continue
+        const cardKey = achievementCardKey(row)
+        const missingForCard = ACHIEVEMENTS.filter(tier => !owned.has(cardKey + '\u0000' + tier.id))
+        if (!missingForCard.length) continue
         const progress = await achievementProgress(dataRoot, row)
-        const reached = missing.filter(tier => !unlocked.has(tier.id) && progress.turnCount >= tier.rounds)
+        const reached = missingForCard.filter(tier => progress.turnCount >= tier.rounds)
         if (!reached.length) continue
         const unlock = await unlockFromChat(row, progress)
-        for (const tier of reached) unlocked.set(tier.id, { ...tier, ...unlock })
-        if (unlocked.size === missing.length) break
+        for (const tier of reached) {
+          const entry = { ...tier, ...unlock }
+          owned.add(cardKey + '\u0000' + tier.id)
+          added.push(entry)
+        }
       }
-      if (unlocked.size) await saveLedger(current, current.achievements.map(tier => unlocked.get(tier.id) ?? tier))
-      return { added: unlocked.size }
+      if (added.length) await saveLedger(current, current.achievements.concat(added))
+      return { added: added.length }
     })
   }
 
@@ -666,17 +703,20 @@ function createAchievementRecorder(tavern, dataRoot, snapshot) {
     if (event.greeting || !event.gameId) return
     return serial(async () => {
       const current = await loadLedger()
-      if (current.achievements.every(tier => tier.earned)) return
       const row = (await readIndex(dataRoot)).find(chat => chat?.sessionId === event.gameId)
       if (!achievementChat(row) || await isAutomationTestChat(dataRoot, row)) return
+      const owned = new Set(current.achievements.map(record => achievementSlotKey(record)))
+      const cardKey = achievementCardKey(row)
+      const missingForCard = ACHIEVEMENTS.filter(tier => !owned.has(cardKey + '\u0000' + tier.id))
+      if (!missingForCard.length) return
       const progress = await achievementProgress(dataRoot, row)
-      const qualifies = tier => !tier.earned && progress.turnCount >= tier.rounds
-      if (!current.achievements.some(qualifies)) return
+      const reached = missingForCard.filter(tier => progress.turnCount >= tier.rounds)
+      if (!reached.length) return
       const unlock = await unlockFromChat(row, progress)
-      const achievements = current.achievements.map(tier => qualifies(tier) ? { ...tier, ...unlock } : tier)
-      const newest = achievements.findLast((tier, i) => tier !== current.achievements[i])
+      const created = reached.map(tier => ({ ...tier, ...unlock }))
+      const newest = created.at(-1)
 
-      await saveLedger(current, achievements)
+      await saveLedger(current, current.achievements.concat(created))
       notifications.set(event.gameId, { tier: newest, expiresAt: Date.now() + NOTIFICATION_TTL_MS })
       await tavern.publishState({ gameId: event.gameId, name: 'achievement', data: { id: newest.id } })
     })

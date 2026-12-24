@@ -1,4 +1,5 @@
 import { READABLE_CARD_FIELDS, readCardField, searchCardRaw } from '../domain/card-reading.js'
+import { readEditableParagraphs } from '../domain/text-patch.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { VALIDATION_SCHEMA } from './card-validation-check.js'
 import { normalizeResourcePath, resourceKind } from '../domain/file-resources.js'
@@ -98,6 +99,11 @@ export function registerCardReadingTools({
       action: { type: 'string', enum: ['field', 'raw', 'search'], description: '操作类型；省略时按 query→search、pointer→raw、其余→field 自动判断' },
       path: { type: 'string', description: '可选的人物卡相对路径；省略时读取当前人物卡或尚未创建的新卡设定' },
       field: { type: 'string', enum: READABLE_CARD_FIELDS, description: 'action="field" 必填：要读取的人物卡字段' },
+      greetingIndex: { type: 'integer', description: 'action="field" 且 field="alternate_greetings" 可选：0-based 备用开场序号' },
+      numbered: { type: 'boolean', description: 'action="field" 可选：为 true 时返回带 [P1][P2]… 段号的正文，便于后续 tavern_update_card fieldEdits 局部修订' },
+      contentQuery: { type: 'string', description: 'action="field" 可选：在字段正文内按关键词定位匹配段落及前后各 1 段（自动带段号）' },
+      fromParagraph: { type: 'integer', description: 'action="field" 可选：起始段号（1-based，自动带段号）' },
+      toParagraph: { type: 'integer', description: 'action="field" 可选：结束段号（1-based，自动带段号）' },
       pointer: { type: 'string', description: 'action="raw" 用：JSON Pointer，例如 /data/extensions/regex_scripts；省略读根节点' },
       query: { type: 'string', description: 'action="search" 必填：要找的文字，默认字面不区分大小写' },
       regex: { type: 'boolean', description: 'action="search" 用：为 true 时把 query 当作 JavaScript 正则' },
@@ -145,6 +151,30 @@ export function registerCardReadingTools({
         ? await readCard(resourcePath)
         : (str(chat.cardPath) === '' ? ((chat.workspace && chat.workspace.draft) || {}) : await readChatCard(chat))
       if (card === undefined) throw new Error('人物卡资源不存在: ' + resourcePath)
+      const wantNumbered = args.numbered === true || Boolean(str(args.contentQuery).trim()) || args.fromParagraph !== undefined || args.toParagraph !== undefined || args.greetingIndex !== undefined
+      if (wantNumbered && args.field) {
+        let rawText
+        let fieldLabel = args.field
+        if (args.field === 'alternate_greetings') {
+          const list = Array.isArray(card.alternate_greetings) ? card.alternate_greetings : []
+          const idx = Number(args.greetingIndex ?? 0)
+          if (!Number.isSafeInteger(idx) || idx < 0 || idx >= list.length) {
+            throw new Error(`alternate_greetings 不存在索引 ${idx}（共 ${list.length} 条）`)
+          }
+          rawText = str(list[idx])
+          fieldLabel = `alternate_greetings[${idx}]`
+        } else {
+          rawText = str(card[args.field])
+        }
+        if (rawText === '') return { text: '人物卡字段 ' + fieldLabel + ' 为空。' }
+        const view = readEditableParagraphs(rawText, {
+          query: str(args.contentQuery).trim(),
+          fromParagraph: args.fromParagraph,
+          toParagraph: args.toParagraph
+        })
+        const header = `人物卡字段 ${fieldLabel}（共 ${view.totalParagraphs} 段，当前返回 ${view.returnedCount} 段${view.truncated ? '；可用 fromParagraph/toParagraph 或 contentQuery 继续查看' : ''}）：`
+        return { text: header + '\n\n' + (view.returnedCount ? view.text : '（未找到匹配段落）') }
+      }
       const value = readCardField(card, args)
       return { text: value.totalChars === 0 ? ('人物卡字段 ' + value.field + ' 为空。') : ('人物卡字段 ' + value.field + ' · 第 ' + value.from + '~' + value.to + ' 字 / 共 ' + value.totalChars + ' 字\n\n' + value.text) }
     }

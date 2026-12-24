@@ -20,8 +20,27 @@ export function isUnrecognizedOverflow(failure) {
   return UNRECOGNIZED_OVERFLOW.some(pattern => pattern.test(text))
 }
 
-/** agent/request-error handler: relabel before later handlers read the code. */
+/** Extract failure from DSH 0.4+ `agent/request-finish` or legacy `agent/request-error`. */
+export function requestFailureOf(payload) {
+  if (payload?.reason !== undefined && payload?.reason !== null) {
+    return (payload.reason.kind === 'error' || payload.reason.kind === 'aborted')
+      ? payload.reason.failure
+      : undefined
+  }
+  return payload?.failure
+}
+
+/** agent/request-finish / agent/request-error handler: relabel before later handlers read the code. */
 export function normalizeProviderOverflow(payload, next) {
-  if (isUnrecognizedOverflow(payload?.failure)) payload.failure = { ...payload.failure, code: CONTEXT_WINDOW_EXCEEDED }
+  const failure = requestFailureOf(payload)
+  if (isUnrecognizedOverflow(failure)) {
+    const normalized = { ...failure, code: CONTEXT_WINDOW_EXCEEDED }
+    if (payload?.reason !== undefined && payload?.reason !== null) {
+      if (Object.isFrozen(payload.reason)) payload.reason = { ...payload.reason, failure: normalized }
+      else payload.reason.failure = normalized
+    } else if (payload) {
+      payload.failure = normalized
+    }
+  }
   return next()
 }

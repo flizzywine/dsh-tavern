@@ -42,6 +42,11 @@ function transportMessage(message, includeDisplayParts) {
     if (Object.hasOwn(message, 'message')) result.message = message.message
     if (Object.hasOwn(message, 'content')) result.content = message.content
   }
+  if (result.role === 'assistant' && result.greeting !== true && result.placeholder !== true
+    && Array.isArray(message.swipes) && message.swipes.length > 1) {
+    result.replyVersionCount = message.swipes.length
+    if (!Number.isInteger(result.swipeId) || result.swipeId < 0) result.swipeId = 0
+  }
   if (includeDisplayParts && result.role === 'assistant' && result.placeholder !== true
     && (result.displayMode === 'html' || result.displayMode === 'rich') && typeof result.displayText === 'string') {
     result.displayParts = projectDisplayParts(stripStyleReferenceMarkup(result.displayText)).parts

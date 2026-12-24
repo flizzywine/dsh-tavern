@@ -335,7 +335,7 @@ const stageClientPlugin = (() => {
                     views.controller=own(createStageController({React:options.React,window,document,views,navigation:options.navigation,services:{...(options.controller || {dialogue:{},figures:{}}),ClipStatus:clipExport?.ClipStatus},legacy:options.controllerLegacy || {},options}));
                     // A session's stage is the consumer of its lease while it can show that game (views.cjs StageStandby), open or
                     // not: while none is attached (stage off for the card, not loaded, failed) the game keeps its page view.
-                    Object.assign(views,own(createStageViews({...options,GalStage:views.controller.Stage,leases:host.stageLeases||null,useGalEntryLoader:admission.useLoader,usePages:views.statusPanel?.usePages,portable:views.device.portable})));
+                    Object.assign(views,own(createStageViews({...options,GalStage:views.controller.Stage,leases:host.stageLeases||null,useGalEntryLoader:admission.useLoader,portable:views.device.portable})));
                     if(options.globalSettings)views.GlobalSettings=createStageSettingsModule({React:options.React,...options.globalSettings,CubismCoreEntry:live2d?.Entry}).TavernStageSettingsSection;
                     // 素材库 / 舞台 tab pages: loaded on demand from stage-asset-pack-ui.mjs only when a workbench view mounts.
                     if(options.assetPack){

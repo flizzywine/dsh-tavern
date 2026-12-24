@@ -289,3 +289,35 @@ test('one member holds one conversation at a time within an action', async t => 
   await modes.execute('game', { op: 'advance', revision: doc.revision })
   assert.deepEqual(doc.frames[1].conversationCheckpoints, { 'plugin:pair:director': { traceSessionId: 'session', traceBoundary: 3 } })
 })
+
+test('resident plugin member without history option persists and reuses its session across restarts', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'resident-member-restart-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const data = createPluginData({ store: createProfileDataStore({ dataRoot: root }) })
+  t.after(registerPluginMember({ owner: 'memory-book', name: 'memorist', title: '记忆员', system: '整理记忆。' }))
+  const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE)
+  t.after(() => native.dispose())
+  const tasks = createPluginTaskExecution({
+    runTask: input => native.runBackground({
+      ...input,
+      sessionId: input.gameId,
+      task: 'plugin',
+      persistent: Boolean(input.member),
+      selection: { provider: 'scene-fixture', model: 'fixture-text' },
+      ownPrefix: true,
+      taskText: input.prompt,
+      messages: []
+    }),
+    data,
+    requireGame: async sessionId => ({ chatId: 'test-chat', sessionId }),
+    choicesFor: async () => ({ disabled: new Set() }),
+    recordError: (...args) => { throw new Error('task error: ' + args.join(' ')) },
+    reservedToolNames: new Set()
+  })
+
+  const first = await tasks.runAgent('memory-book', { gameId: 'scene-parent', member: 'memorist', prompt: '第一批剧情' })
+  assert.ok(first.traceSessionId)
+  await native.restart()
+  const second = await tasks.runAgent('memory-book', { gameId: 'scene-parent', member: 'memorist', prompt: '第二批剧情' })
+  assert.equal(second.traceSessionId, first.traceSessionId, '重启后应复用同一个常驻插件成员会话，而不是新建子代理')
+})

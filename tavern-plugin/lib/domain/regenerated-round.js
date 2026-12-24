@@ -19,8 +19,8 @@ export function commitRegeneratedRound({ timeline, chat, turn, userText, baselin
     outcome: { status: 'success' }, apply(current) {
       if (replacement.appendMessages) current.messages = replacement.appendMessages
       else {
-        const { originalChat, row, assistantIndex, inputIndex, messageUid, dropNativeAnchor } = replacement
-        const result = replaceLastRound({ originalChat, regeneratedChat: current, replacement: row, assistantIndex, inputIndex })
+        const { originalChat, row, assistantIndex, inputIndex, messageUid, dropNativeAnchor, guidance } = replacement
+        const result = replaceLastRound({ originalChat, regeneratedChat: current, replacement: row, assistantIndex, inputIndex, guidance })
         if (messageUid) result.assistant.messageUid = messageUid
         if (dropNativeAnchor) delete result.assistant.nativeAnchor
         current.messages = result.chat.messages

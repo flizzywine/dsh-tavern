@@ -25,7 +25,8 @@ export function compareDshVersions(a, b) {
 }
 
 export function dshRangeLabel(policy) {
-  return `${policy.minDshVersion} ≤ 版本 < ${policy.belowDshVersion}`
+  const range = `${policy.minDshVersion} ≤ 版本 < ${policy.belowDshVersion}`
+  return policy.previewDshVersions?.length ? range + '，预览版 ' + policy.previewDshVersions.join('、') : range
 }
 
 // Range plus blocklist: any version in [minDshVersion, belowDshVersion) runs unless
@@ -36,6 +37,7 @@ export function classifyDshVersion(version, policy) {
   const base = { version: version || '', allowedRange: dshRangeLabel(policy) }
   if (!parseVersion(version)) return { ...base, status: 'blocked', reason: version ? `无法识别 DSH 版本 ${version}` : '无法识别当前 DSH 版本' }
   if ((policy.blockedDshVersions || []).includes(version)) return { ...base, status: 'blocked', reason: `DSH ${version} 已知与酒馆不兼容` }
+  if (policy.previewDshVersions?.includes(version)) return { ...base, status: 'allowed', reason: '' }
   if (compareDshVersions(version, policy.minDshVersion) < 0 || compareDshVersions(version.replace(/-.*/, ''), policy.belowDshVersion) >= 0) {
     return { ...base, status: 'blocked', reason: `DSH ${version} 不在支持范围内` }
   }

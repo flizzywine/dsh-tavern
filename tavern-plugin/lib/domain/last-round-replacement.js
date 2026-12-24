@@ -1,5 +1,6 @@
 import { unansweredTailIndex } from './rollback-surface.js'
 import { computeSceneTarget } from './scene-illustration.js'
+import { appendReplyVersion } from './reply-versions.js'
 
 export function assertPluginRegenerationTarget(chat, target) {
   if (!target) return
@@ -71,14 +72,8 @@ export function replaceLastRound(input = {}) {
   if (userIndex >= 0 && (!originalUser || originalUser.role !== 'user')) throw new Error('原正文的玩家输入行已变化')
   if (!regeneratedAssistant || regeneratedAssistant.role !== 'assistant') throw new Error('重新生成没有产生助手回复')
 
-  const selected = selectedIndex(regeneratedAssistant)
-  const source = Array.isArray(regeneratedAssistant.swipes) && regeneratedAssistant.swipes[selected] !== undefined
-    ? str(regeneratedAssistant.swipes[selected])
-    : str(regeneratedAssistant.sourceText || regeneratedAssistant.text)
   const replacement = Object.assign({}, clone(originalAssistant), clone(regeneratedAssistant), {
-    turn: originalAssistant.turn,
-    swipeId: 0,
-    swipes: [source]
+    turn: originalAssistant.turn
   })
   delete replacement.bodyEdit
   // The reply replacing it is written by this conversation, so the row is no longer
@@ -91,6 +86,8 @@ export function replaceLastRound(input = {}) {
   delete replacement.variableEdits
   delete replacement.placeholder
   delete replacement.regenerationDiscarded
+  delete replacement.polished
+  delete replacement.polishedFrom
   if (!Object.hasOwn(regeneratedAssistant, 'mvu')) delete replacement.mvu
   if (!Object.hasOwn(regeneratedAssistant, 'incomplete')) delete replacement.incomplete
   if (!Object.hasOwn(regeneratedAssistant, 'incompleteReason')) delete replacement.incompleteReason
@@ -100,6 +97,8 @@ export function replaceLastRound(input = {}) {
   if (!Object.hasOwn(regeneratedAssistant, 'bodyPluginProjection')) delete replacement.bodyPluginProjection
   if (!Object.hasOwn(regeneratedAssistant, 'narrativeDamper')) delete replacement.narrativeDamper
   if (!Object.hasOwn(regeneratedAssistant, 'damperState')) delete replacement.damperState
+  if (!Object.hasOwn(regeneratedAssistant, 'foregroundToolResults')) delete replacement.foregroundToolResults
+  if (!Object.hasOwn(regeneratedAssistant, 'worldbookEntries')) delete replacement.worldbookEntries
   // The synthetic turn has its own transient storage row. The adopted reply keeps
   // the original story message identity, including when its variables settle later.
   if (originalAssistant.messageUid) replacement.messageUid = originalAssistant.messageUid
@@ -108,9 +107,13 @@ export function replaceLastRound(input = {}) {
   // the round keeps the original reply's anchor, never the synthetic turn's.
   if (originalAssistant.nativeAnchor) replacement.nativeAnchor = clone(originalAssistant.nativeAnchor)
   else delete replacement.nativeAnchor
-  if (Array.isArray(originalAssistant.variables) || Array.isArray(regeneratedAssistant.variables)) {
-    replacement.variables = [clone(Array.isArray(regeneratedAssistant.variables) ? regeneratedAssistant.variables[selected] || {} : {})]
-  }
+  appendReplyVersion({
+    originalChat,
+    originalAssistant,
+    replacement,
+    regeneratedAssistant,
+    guidance: input.guidance
+  })
   // Update the target pair in the full original array. Later user inputs and
   // completed rounds were never part of this generation and must survive it.
   regeneratedChat.messages = originalChat.messages.slice()

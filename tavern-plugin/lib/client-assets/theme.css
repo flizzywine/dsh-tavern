@@ -368,7 +368,7 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 [data-dsh-fork-session="play"] .dsh-tavern-illustration { position: relative; align-items: stretch; gap: 8px; margin: 4px 0 2px; }
 [data-dsh-fork-session="play"] .dsh-tavern-illustration > .dsh-tavern-image-preview { overflow: hidden; border-radius: 14px; }
 [data-dsh-fork-session="play"] .dsh-tavern-illustration img { width: 100%; max-width: 100%; height: auto; max-height: 70svh; object-fit: cover; border-radius: 14px; }
-[data-dsh-fork-session="play"] .dsh-tavern-illustration[data-running] img { filter: saturate(.6) brightness(.85); transition: filter .3s; }
+[data-dsh-fork-session="play"] .dsh-tavern-illustration[data-running] img { filter: saturate(.6) brightness(.85); opacity: .84; transition: opacity var(--dsh-motion-dur-normal, 220ms) var(--dsh-motion-ease-out, ease-out); }
 [data-dsh-fork-session="play"] .dsh-tavern-image-actions {
   position: absolute; top: 10px; right: 10px; gap: 2px; padding: 3px; border-radius: 999px;
   background: var(--fk-current-mediaChip, #16141c); visibility: hidden;
@@ -560,6 +560,12 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 .dsh-tavern-candidate-question > .dsh-tavern-question-body,
 .dsh-tavern-candidate-question > .dsh-tavern-question-sub { flex: 1 0 100%; }
 .dsh-tavern-candidate-question .dsh-tavern-question-tabs { gap: 4px; margin: 2px 0 6px; padding: 0; }
+.dsh-tavern-candidate-question .dsh-tavern-question-tabs > .dsh-sliding-indicator.is-pill {
+  border: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline));
+  border-radius: 999px;
+  background: var(--fork-surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .04);
+}
 .dsh-tavern-candidate-question .dsh-tavern-question-tab {
   height: 26px;
   padding: 0 10px;
@@ -576,6 +582,11 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   background: var(--fork-surface);
   color: var(--fork-ink);
   box-shadow: 0 1px 2px rgb(0 0 0 / .04);
+}
+.dsh-tavern-candidate-question .dsh-tavern-question-tabs[data-sliding="ready"] .dsh-tavern-question-tab.active {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 .dsh-tavern-question-free {
   width: auto;
@@ -1452,7 +1463,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 }
 .fork-gal-toggle { display: inline-flex; align-items: center; gap: 4px; }
 .fork-gal-toggle.on { color: var(--fork-accent); }
-/* the opening floor's way into the stage for a card played there (stage views.cjs OpeningEntry) */
 /* Effects quality (machine preference): low = dimmed sparkle with a slash */
 /* Background library */
 .fork-bg-tags { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1582,6 +1592,8 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 .fork-fold-chevron { display: inline-grid; flex: none; place-items: center; width: 16px; color: var(--fork-ink-3); transition: transform .15s; }
 .fork-bubble-section-head[aria-expanded="false"] .fork-fold-chevron { transform: rotate(-90deg); }
 .fork-bubble-section.is-folded > :not(.fork-bubble-section-head) { display: none !important; }
+.fork-modal-section[data-fold-entering="true"] > :not(.fork-bubble-section-head) { animation: dsh-fold-enter var(--dsh-motion-dur-fast, 160ms) var(--dsh-motion-ease-out, ease-out); }
+:root[data-dsh-motion="reduced"] .fork-modal-section[data-fold-entering="true"] > :not(.fork-bubble-section-head) { animation: none; }
 .fork-bubble-section.is-folded { padding-bottom: 2px; }
 .fork-pack-head { display: grid; gap: 8px; min-width: 0; }
 .fork-pack-head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
@@ -2289,10 +2301,14 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
    100%, flex-shrink: 0) and anything taller scrolls here, by wheel, touch and keyboard. */
 .fork-tab-scroll { display: flex; flex-direction: column; flex: 1 1 auto; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .ap-library > .ap-head { align-items: center; }
-.ap-segmented { display: inline-flex; flex: none; padding: 3px; border: 1px solid var(--dsh-ui-border, var(--ap-border)); border-radius: var(--dsh-ui-radius-md, 10px); background: var(--dsh-ui-surface-sunken, var(--fork-hover)); }
-.ap-ui .ap-segmented button { min-width: 48px; min-height: 0; height: 26px; padding: 0 var(--dsh-ui-space-3, 12px); border: 0; border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-2)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); font-weight: 500; }
+.ap-segmented { position: relative; isolation: isolate; display: inline-flex; flex: none; padding: 3px; border: 1px solid var(--dsh-ui-border, var(--ap-border)); border-radius: var(--dsh-ui-radius-md, 10px); background: var(--dsh-ui-surface-sunken, var(--fork-hover)); }
+.ap-ui .ap-segmented > .dsh-sliding-indicator.is-pill { border-radius: var(--dsh-ui-radius-sm, 6px); background: Canvas; background: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface)), var(--dsh-ui-surface-lowest, var(--fork-surface))), Canvas; box-shadow: 0 1px 2px color-mix(in srgb, var(--dsh-ui-text, currentColor) 10%, transparent); }
+.ap-ui .ap-segmented button { position: relative; z-index: 1; min-width: 48px; min-height: 0; height: 26px; padding: 0 var(--dsh-ui-space-3, 12px); border: 0; border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-2)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); font-weight: 500; transition: color var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
 .ap-ui .ap-segmented button:hover:not(:disabled) { border: 0; background: transparent; color: var(--dsh-ui-text, var(--fork-ink)); }
 .ap-ui .ap-segmented button[aria-pressed=true] { border: 0; background: Canvas; background: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface)), var(--dsh-ui-surface-lowest, var(--fork-surface))), Canvas; color: var(--dsh-ui-text, var(--fork-ink)); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--dsh-ui-text, currentColor) 10%, transparent); }
+.ap-ui .ap-segmented[data-sliding="ready"] > button[aria-pressed=true] { background: transparent; box-shadow: none; }
+:root[data-dsh-motion="reduced"] .ap-ui .ap-segmented button,
+:root[data-dsh-motion="reduced"] .ap-ui .ap-fe-tabs > button { transition: none; }
 .ap-tabs { display: flex; flex-wrap: wrap; gap: 4px 22px; border-bottom: 1px solid var(--ap-border); }
 .ap-ui .ap-tabs button { position: relative; min-height: 0; height: 36px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
 .ap-ui .ap-tabs button:hover:not(:disabled) { background: transparent; color: var(--fork-ink); }
@@ -2685,8 +2701,13 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-popover-anchor { position: relative; display: inline-block; }
 /* useContextMenu: a long press opens the row's / tile's own menu, so it never starts the system's text selection or callout. */
 .ap-ui [data-hold-menu], .ap-ui [data-hold-menu] * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+@keyframes dsh-pop-in-down { from { opacity: 0; transform: translate3d(0, -4px, 0) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes dsh-pop-in-up { from { opacity: 0; transform: translate3d(0, 4px, 0) scale(.97); } to { opacity: 1; transform: none; } }
 .ap-popover { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; width: max-content; max-width: min(340px, 86vw); max-height: 320px; overflow: auto; padding: 4px;
   border: .5px solid var(--ap-border-strong); border-radius: 10px; background: var(--fk-current-bgSolid, Canvas); color: var(--fk-current-fg, CanvasText); box-shadow: var(--fk-current-shadow); }
+.ap-popover[data-pop-open="true"] { transform-origin: top center; animation: dsh-pop-in-down 140ms var(--fork-ease); }
+.ap-popover[data-pop-open="true"][data-placement="top"] { transform-origin: bottom center; animation-name: dsh-pop-in-up; }
+:root[data-dsh-motion="reduced"] .ap-popover[data-pop-open="true"] { animation: none; }
 .ap-ui .ap-menu-item { display: flex; justify-content: flex-start; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; font-size: var(--fork-fs-body); }
 .ap-ui .ap-menu-item.is-danger { color: var(--ap-error); }
 .ap-ui button.ap-chip-button { min-height: 26px; margin-left: 8px; padding: 0 12px; font-size: var(--fork-fs-meta); }
@@ -3826,10 +3847,12 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 /* one underline tab strip, never wrapping; what does not fit goes into 「更多」. Overflowed
    tabs (and an idle 「更多」) stay in the layout only to be measured. */
 .ap-pack-kinds { position: relative; display: flex; flex: none; flex-wrap: nowrap; align-items: stretch; margin: 8px 14px 0; border-bottom: 1px solid var(--ap-border); }
-.ap-kind-tabs-line { display: flex; flex-wrap: nowrap; min-width: 0; }
-.ap-ui .ap-kind-tabs-line > button { flex: none; gap: 1px; min-height: 0; height: 36px; padding: 0 9px; border: 0; border-radius: 0; background: none; color: var(--fork-ink); font-size: var(--fork-fs-body); }
+.ap-kind-tabs-line { position: relative; display: flex; flex-wrap: nowrap; min-width: 0; }
+.ap-kind-tabs-line > .dsh-sliding-indicator.is-underline { background: var(--fork-accent); }
+.ap-ui .ap-kind-tabs-line > button { position: relative; z-index: 1; flex: none; gap: 1px; min-height: 0; height: 36px; padding: 0 9px; border: 0; border-radius: 0; background: none; color: var(--fork-ink); font-size: var(--fork-fs-body); transition: color var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
 .ap-ui .ap-kind-tabs-line > button:hover:not(:disabled) { background: none; color: var(--fork-accent); }
 .ap-ui .ap-kind-tabs-line > button[aria-selected=true] { color: var(--fork-accent); font-weight: 600; box-shadow: inset 0 -2px 0 var(--fork-accent); }
+.ap-ui .ap-kind-tabs-line[data-sliding="ready"] > button[aria-selected=true] { box-shadow: none; }
 .ap-ui .ap-kind-tabs-line > button:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; border-radius: 6px; }
 .ap-pack-kinds sup { align-self: flex-start; margin-top: 8px; font-size: 10px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
 .ap-ui .ap-kind-tabs-line > button[data-overflow] { position: absolute; visibility: hidden; pointer-events: none; }
@@ -4009,7 +4032,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-player[data-kind=sfx] { background: linear-gradient(135deg, color-mix(in srgb, #2fae9a 26%, var(--fork-hover)), var(--fork-hover)); }
 .ap-player[data-kind=ambience] { background: linear-gradient(135deg, color-mix(in srgb, #4a8fe0 24%, var(--fork-hover)), var(--fork-hover)); }
 .ap-player-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ap-progress { position: relative; height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--fork-ink) 16%, transparent); }
+.ap-progress { position: relative; height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--fork-ink) 16%, transparent); contain: layout style; }
 .ap-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--fork-accent); transition: width .25s linear; }
 .ap-player-time { font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; }
 /* the entry's 音量 after the time — speaker, short slider, (?); wraps under it when narrow. */
@@ -4619,10 +4642,12 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
    编辑 (the figure as it plays) and 生图 (only what image generation needs). Generation keeps the add language: an empty
    slot is the dashed outline of what it makes, holding ✦ instead of ＋ (＋ adds a file, ✦ makes a picture). One request is
    one sheet: the picture large, its ⚠ checks beside it, the decision at the foot. Opaque surfaces only; no opacity. */
-.ap-fe-tabs { display: flex; gap: 24px; margin: 0 0 16px; border-bottom: 1px solid var(--ap-border); }
-.ap-ui .ap-fe-tabs > button { display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 34px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
+.ap-fe-tabs { position: relative; display: flex; gap: 24px; margin: 0 0 16px; border-bottom: 1px solid var(--ap-border); }
+.ap-fe-tabs > .dsh-sliding-indicator.is-underline { background: var(--fork-accent); }
+.ap-ui .ap-fe-tabs > button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 34px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fork-ink-2); font-size: var(--fork-fs-body); transition: color var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
 .ap-ui .ap-fe-tabs > button:hover:not(:disabled) { background: none; color: var(--fork-ink); }
 .ap-ui .ap-fe-tabs > button[aria-selected=true] { color: var(--fork-ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--fork-accent); }
+.ap-ui .ap-fe-tabs[data-sliding="ready"] > button[aria-selected=true] { box-shadow: none; }
 .ap-ui .ap-fe-tabs > button:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; border-radius: 6px; }
 .ap-fe-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--fork-accent); }
 .ap-gen-tab { display: grid; gap: 30px; min-width: 0; padding-top: 4px; }
@@ -5796,6 +5821,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .ap-ui .ap-vx-inline :is(button.ap-vx-name, .ap-vx-name-tools button, button.ap-voice-pick, button.ap-vx-say-play, .ap-voice-mood) { min-height: 36px; }
   .ap-vx-save { margin-left: auto; }
   .ap-ui .ap-popover.is-floating:has(> .ap-vx-pick) { top: auto !important; bottom: 0; left: 0 !important; right: 0; width: auto !important; max-width: none !important; max-height: 85dvh !important; border-radius: 16px 16px 0 0; padding: 12px 12px 20px; }
+  .ap-ui .ap-popover.is-floating[data-pop-open="true"]:has(> .ap-vx-pick) { transform-origin: bottom center; animation-name: dsh-pop-in-up; }
   .ap-vx-pick { flex: 1; width: auto; max-width: none; }
   .ap-vx-row { min-height: 44px; }
   .ap-modal-scrim:has(> .ap-vx-add-modal) { padding: 0; }
@@ -6075,7 +6101,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-cat-detail[data-sheet] > .ap-cat-more { margin-bottom: 18px; }
 
 /* Download progress. */
-.ap-cat-progress { position: relative; height: 6px; margin: 2px 0 0; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--fork-ink) 11%, var(--fk-current-bgSolid, Canvas)); }
+.ap-cat-progress { position: relative; height: 6px; margin: 2px 0 0; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--fork-ink) 11%, var(--fk-current-bgSolid, Canvas)); contain: layout style; }
 .ap-cat-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--fork-accent); transition: width .3s linear; }
 .ap-cat-progress[data-state=paused] > span { background: color-mix(in srgb, var(--fork-accent) 45%, var(--fk-current-bgSolid, Canvas)); }
 .ap-cat-progress[data-state=failed] > span { background: var(--ap-error); }
@@ -6349,6 +6375,13 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 /* Floating (portal into <body>, inline-field.js useInlinePopup): placed by the script with position: fixed, above
    dialogs and the dock; never clipped by an overflow: hidden panel. */
 .fork-inline-pop[data-floating] { z-index: var(--fk-z-inline); right: auto; bottom: auto; }
+.fork-inline-pop[data-pop-state="entering"] { opacity: 0; transform: translate3d(0, -4px, 0) scale(.97); transform-origin: top center; }
+.fork-inline-pop[data-pop-state="entering"][data-up="true"] { transform: translate3d(0, 4px, 0) scale(.97); transform-origin: bottom center; }
+.fork-inline-pop[data-pop-state="open"] { opacity: 1; transform: none; transition: opacity var(--dsh-motion-dur-instant, 120ms) var(--fork-ease), transform var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
+.fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"] { transition: transform var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
+.fork-inline-trigger[aria-expanded="true"] > .fork-inline-glyph[data-glyph="chevDown"] { transform: rotate(180deg); }
+:root[data-dsh-motion="reduced"] .fork-inline-pop[data-pop-state] { opacity: 1; transform: none; transition: none; }
+:root[data-dsh-motion="reduced"] .fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"] { transition: none; }
 /* A list taller than the window's room scrolls with no scrollbar (R22): a shade sits inside each edge that has more, the
    vertical form of the horizontal strips' fade (scroll-driven, no script; nothing shows when the list fits), so a cut at a
    group boundary never reads as the end. An inset shadow, not a mask: the popup keeps its drop shadow and menu tint.
@@ -7586,7 +7619,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-budget { display: flex; flex-direction: column; gap: 4px; padding: 0 2px 8px; }
 .dsh-wbl-budget-meta { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fork-fs-meta); color: var(--fork-ink-3); }
 .dsh-wbl-budget-meta .is-danger { color: var(--fork-danger); font-weight: 650; }
-.dsh-wbl-budget-track { height: 5px; border-radius: 999px; background: var(--dsh-wbl-track); overflow: hidden; }
+.dsh-wbl-budget-track { height: 5px; border-radius: 999px; background: var(--dsh-wbl-track); overflow: hidden; contain: layout style; }
 .dsh-wbl-budget-fill { height: 100%; border-radius: 999px; background: var(--fork-warn); transition: width 0.26s var(--dsh-motion-ease-out), background 0.18s ease; }
 .dsh-wbl-budget-fill.is-over { background: var(--fork-danger); }
 
@@ -7628,7 +7661,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-tag.is-evict { background: color-mix(in srgb, var(--fork-danger) 14%, var(--fk-current-bgSolid)); color: color-mix(in srgb, var(--fork-danger) 65%, var(--fork-ink)); }
 
 .dsh-wbl-bar-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.dsh-wbl-bar-track { flex: 1; height: 14px; border-radius: 5px; background: var(--dsh-wbl-track); overflow: hidden; }
+.dsh-wbl-bar-track { flex: 1; height: 14px; border-radius: 5px; background: var(--dsh-wbl-track); overflow: hidden; contain: layout style; }
 .dsh-wbl-bar-fill { box-sizing: border-box; height: 100%; min-width: 8px; border-radius: 4px; background: color-mix(in srgb, var(--wbl-book, var(--fork-accent)) 34%, var(--dsh-wbl-track)); border: 1px solid var(--wbl-book, var(--fork-accent)); transition: width 0.28s var(--dsh-motion-ease-out); }
 .dsh-wbl-row.is-dynamic .dsh-wbl-bar-fill { background-image: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--fork-surface) 28%, transparent) 0 4px, transparent 4px 8px); }
 
@@ -7733,6 +7766,38 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
   --dsh-tavern-press-scale: none;
 }
 @media (pointer: coarse) {
+  :where(
+    .dsh-tavern-settings-row,
+    .ap-cg-compose,
+    .ap-pack-row,
+    .ap-cast-voice-go,
+    .ap-switch-row,
+    .fork-cfg-drop,
+    .dsh-tavern-wblib-row,
+    .dsh-ctx-waffle-cell,
+    .dsh-tavern-history-manager-row,
+    .dsh-wbd-entry-row,
+    .dsh-tavern-wbsw-switch,
+    .dsh-tavern-wbsw-row
+  ) {
+    transition: scale 130ms var(--dsh-motion-ease-out, cubic-bezier(0, 0, .2, 1));
+  }
+  :root[data-dsh-motion="reduced"] :where(
+    .dsh-tavern-settings-row,
+    .ap-cg-compose,
+    .ap-pack-row,
+    .ap-cast-voice-go,
+    .ap-switch-row,
+    .fork-cfg-drop,
+    .dsh-tavern-wblib-row,
+    .dsh-ctx-waffle-cell,
+    .dsh-tavern-history-manager-row,
+    .dsh-wbd-entry-row,
+    .dsh-tavern-wbsw-switch,
+    .dsh-tavern-wbsw-row
+  ) {
+    transition: none;
+  }
   :where(
     .dsh-tavern-settings-row,
     .ap-cg-compose,

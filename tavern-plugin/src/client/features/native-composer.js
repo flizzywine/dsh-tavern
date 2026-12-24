@@ -7,6 +7,18 @@ function nativeComposerLabels(projection) {
     return labels;
 }
 
+function nativeComposerQuickItems(items, limit) {
+    if (!Array.isArray(items)) return [];
+    const result = [];
+    for (const item of items) {
+        const value = String(item ?? "").trim();
+        if (!value) continue;
+        result.push(value);
+        if (result.length >= limit) break;
+    }
+    return result;
+}
+
 // Native chips occupy one U+FFFC each, just like detectText. Edit only the
 // gaps between surviving chips, right to left, to retain Lexical node identities.
 function applyNativeComposerText(input, original, result) {
@@ -53,9 +65,9 @@ function createNativeComposer() {
         else root.setAttribute("inputmode", binding.mode);
     }
 
-    function bind(input) {
+    function bind(input, sessionId) {
         if (typeof window === "undefined" || !window.DshTavernNative || !input?.editor?.registerRootListener) return;
-        const binding = { input };
+        const binding = { input, sessionId };
         const off = input.editor.registerRootListener(root => {
             if (binding.root) {
                 if (port) arm(binding, false);
@@ -110,9 +122,17 @@ function createNativeComposer() {
         const color = primary && getComputedStyle(primary).backgroundColor.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
         const accent = color && Math.max(...color.slice(1)) - Math.min(...color.slice(1)) > 30
             ? (+color[1] << 16) | (+color[2] << 8) | +color[3] : undefined;
+        let quick = {};
+        try {
+            quick = globalThis.__dshTavernNativeQuickActions?.([binding.sessionId]) || {};
+        } catch (_) {}
+        const characters = nativeComposerQuickItems(quick.characters, 20);
+        const suggestions = nativeComposerQuickItems(quick.suggestions, 12);
+        const phrases = nativeComposerQuickItems(quick.phrases, 12);
         const request = ++serial;
         const message = {
-            type: "open", request, text, dark, accent, labels: nativeComposerLabels(projection),
+            type: "open", request, text, dark, accent, sendMotion: typeof tavernSendMotion !== "undefined" && tavernSendMotion.enabled(), labels: nativeComposerLabels(projection),
+            characters, suggestions, phrases,
             caret: last?.rev === snapshot.draftRev ? last.caret : text.length,
             attachments: snapshot.attachmentIds.length > 0,
             hint: root.getAttribute("data-placeholder") || globalThis.__dshTavernT?.("playControls.614e8ccb") || "下一步行动",
@@ -147,7 +167,12 @@ function createNativeComposer() {
             if (editors.get(root) !== binding || !root.isConnected || active ||
                 input.state.getSnapshot().draftRev !== updated.draftRev) return;
             const button = root.closest("[data-composer-card]")?.querySelector('button[class*="_primary"][aria-busy="false"]');
-            if (button && !button.disabled && !button.querySelector("svg rect")) button.click();
+            if (button && !button.disabled && !button.querySelector("svg rect")) {
+                if (result.origin && typeof tavernSendMotion !== "undefined") {
+                    try { tavernSendMotion.arm(binding.sessionId, input, "native", result.origin); } catch (_) {}
+                }
+                button.click();
+            }
             else input.notify("info", "暂时无法发送，已保留草稿。");
         });
     }

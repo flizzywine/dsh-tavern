@@ -51,28 +51,38 @@ import { installMobileEffect } from '../platform/breakpoints.ts'
  * 菜单本来就关着时（第一击的开启路径）完全不介入。
  */
 
-/** 宿主加号按钮（dsh-client-ui-conversation 0.2.2 的 uV2eYG_add）；带包前缀，
- *  不再用裸 `_add` 子串——它会误中 `_addon`/`_address` 一类无关类名。 */
-const ADD_SELECTOR = '[class*="uV2eYG_add"]'
-/** slash/命令候选菜单的根：MenuView 自带这个标记，比样式哈希稳定。 */
+/** Only the actual host command launcher, not an unrelated _addon/_address
+ * class or another card's plus. Accept future CSS module hashes as well. */
+const CARD_SELECTOR = '[data-composer-card]'
 const MENU_SELECTOR = '[data-trigger-menu]'
-/** Lexical 的可编辑根：Escape 只在这里被宿主映射成命令。 */
 const EDITOR_SELECTOR = '[data-composer-input]'
 
-/** 收起后 React 会立刻摘掉节点，这里再兜一层"看得见才算开着"。 */
-const isVisible = (el: Element): boolean => {
-  const box = el.getBoundingClientRect()
-  return box.width > 0 && box.height > 0 && el.getClientRects().length > 0
+function plusCard(event: Event): HTMLElement | null {
+  const target = event.target
+  if (!(target instanceof Element)) return null
+  const button = target.closest('button')
+  if (button === null || !(button.classList.contains('uV2eYG_add') ||
+      button.getAttribute('aria-haspopup') === 'listbox' && Array.from(button.classList).some(name => name.endsWith('_add')))) return null
+  const card = button.closest(CARD_SELECTOR)
+  return card instanceof HTMLElement ? card : null
 }
 
-const openMenu = (): Element | null => {
-  for (const el of document.querySelectorAll(MENU_SELECTOR)) if (isVisible(el)) return el
+/** The MenuView is inside its owning composer; embedded composers may coexist. */
+function openMenu(card: HTMLElement): Element | null {
+  for (const el of card.querySelectorAll(MENU_SELECTOR)) {
+    if (el.closest(CARD_SELECTOR) !== card || el.closest('[hidden], [inert]')) continue
+    const box = el.getBoundingClientRect()
+    if (box.width > 0 && box.height > 0 && el.getClientRects().length > 0 &&
+        window.getComputedStyle(el).visibility === 'visible') return el
+  }
   return null
 }
 
-const editorEl = (): HTMLElement | null => {
-  const el = document.querySelector(EDITOR_SELECTOR)
-  return el instanceof HTMLElement ? el : null
+function editorEl(card: HTMLElement): HTMLElement | null {
+  for (const el of card.querySelectorAll(EDITOR_SELECTOR)) {
+    if (el instanceof HTMLElement && el.closest(CARD_SELECTOR) === card) return el
+  }
+  return null
 }
 
 /**
@@ -86,14 +96,14 @@ const editorEl = (): HTMLElement | null => {
  * 守卫那套影子只拦**程序化 focus()**，拦不到这条 IME 路径，所以必须主动收：
  * 按下加号的捕获阶段先把 DOM 焦点放掉，IME 就没有可依附的编辑面。
  */
-const dropEditorFocus = (): void => {
-  const editor = editorEl()
+const dropEditorFocus = (card: HTMLElement): void => {
+  const editor = editorEl(card)
   if (editor !== null && document.activeElement === editor) editor.blur()
 }
 
 /** 走宿主自己的关闭路径。菜单没开时它一路 no-op（`arbitrate` 回 'pass'），可以放心重发。 */
-const escapeEditor = (): void => {
-  const editor = editorEl()
+const escapeEditor = (card: HTMLElement): void => {
+  const editor = editorEl(card)
   if (editor === null) return
   editor.dispatchEvent(
     new KeyboardEvent('keydown', {
@@ -108,68 +118,64 @@ const escapeEditor = (): void => {
 }
 
 export function installComposerPlusToggle(ctx: ClientContext): void {
-  installMobileEffect(ctx, 'dsh-web-mobile: composer plus toggle', () => {
-    /** 这一击落下之前菜单开着吗（捕获阶段读，早于宿主 onClick）。 */
-    let openBeforeClick = false
-    /** 菜单开着期间的兜底收键盘计时器；用户一点编辑面就全部取消。 */
-    let collapseTimers: number[] = []
+  // 这个 toggle 缺口与屏幕尺寸、指针类型和软键盘无关。桌面同样会在
+  // focusDraftEditor 时清掉 launcher，因此纯关闭补偿必须常驻。
+  ctx.effect(() => {
+    const openBefore = new WeakMap<Event, HTMLElement>()
+    const onClickCapture = (event: Event): void => {
+      const card = plusCard(event)
+      if (card !== null && openMenu(card) !== null) openBefore.set(event, card)
+    }
+    const onClickBubble = (event: Event): void => {
+      const card = openBefore.get(event)
+      openBefore.delete(event)
+      // React 的宿主 onClick 已经跑完。如果它自己正常关闭，完全不介入；
+      // 仍开着则走这一张卡的 Lexical Escape。首击和键入 / 不会触发。
+      if (card && card.isConnected && plusCard(event) === card && openMenu(card) !== null) escapeEditor(card)
+    }
+    document.addEventListener('click', onClickCapture, true)
+    document.addEventListener('click', onClickBubble, false)
+    return () => {
+      document.removeEventListener('click', onClickCapture, true)
+      document.removeEventListener('click', onClickBubble, false)
+    }
+  }, 'dsh-web-mobile: composer plus toggle')
 
+  // 放焦点、收 IME 仍然只属于手机档，绝不在鼠标桌面模仿软键盘保护。
+  installMobileEffect(ctx, 'dsh-web-mobile: composer plus keyboard guard', () => {
+    let collapseTimers: number[] = []
     const cancelCollapse = (): void => {
       for (const id of collapseTimers) window.clearTimeout(id)
       collapseTimers = []
     }
 
-    const onClickCapture = (event: Event): void => {
-      const target = event.target
-      openBeforeClick =
-        target instanceof Element && target.closest(ADD_SELECTOR) !== null && openMenu() !== null
-    }
-
     const onPointerDown = (event: Event): void => {
       const target = event.target
-      if (!(target instanceof Element)) return
-      if (target.closest(ADD_SELECTOR) === null) return
-      // 断掉 IME 的依附面（见 dropEditorFocus 的注释）。
-      dropEditorFocus()
+      if (target instanceof Element && target.closest(EDITOR_SELECTOR)) cancelCollapse()
+      const card = plusCard(event)
+      if (card !== null) dropEditorFocus(card)
     }
 
     const onClickBubble = (event: Event): void => {
-      const wasOpen = openBeforeClick
-      openBeforeClick = false
-      const target = event.target
-      if (!(target instanceof Element) || target.closest(ADD_SELECTOR) === null) return
-      // 宿主那套 focus → track(clearLauncher) → toggle 此刻已经跑完：
-      // 菜单还开着 = 它的关闭分支又被吃了，由我们关；已经关掉就什么都不做。
-      if (wasOpen && openMenu() !== null) escapeEditor()
-      // 兜底：宿主可能在"菜单打开后的 effect"里再聚焦一次，把键盘重新顶起来。
-      // 只在菜单开着时按，用户一碰编辑面就全撤（见 onEditorPointerDown）。
+      const card = plusCard(event)
+      if (card === null) return
+      // 兜底：宿主可能在菜单打开后的 effect 里再聚焦一次，把键盘顶起来。
+      // 用户一点编辑面就撤掉全部计时器，不与手指抢焦点。
       cancelCollapse()
       for (const delay of [120, 320, 640]) {
         collapseTimers.push(
           window.setTimeout(() => {
-            if (openMenu() !== null) dropEditorFocus()
+            if (card.isConnected && openMenu(card) !== null) dropEditorFocus(card)
           }, delay),
         )
       }
     }
 
-    /** 用户点了编辑面 = 要打字，任何兜底收键盘立刻作废（别和手指抢）。 */
-    const onEditorPointerDown = (event: Event): void => {
-      const target = event.target
-      if (!(target instanceof Element)) return
-      if (target.closest(EDITOR_SELECTOR) === null) return
-      cancelCollapse()
-    }
-
     document.addEventListener('pointerdown', onPointerDown, true)
-    document.addEventListener('pointerdown', onEditorPointerDown, true)
-    document.addEventListener('click', onClickCapture, true)
     document.addEventListener('click', onClickBubble, false)
     return () => {
       cancelCollapse()
       document.removeEventListener('pointerdown', onPointerDown, true)
-      document.removeEventListener('pointerdown', onEditorPointerDown, true)
-      document.removeEventListener('click', onClickCapture, true)
       document.removeEventListener('click', onClickBubble, false)
     }
   })

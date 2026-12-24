@@ -110,21 +110,88 @@
 			const Observer = view && view.MutationObserver;
 			if (!Observer) return function () { };
 			const rows = new Map();
-			let frame = 0;
+			let frame = 0, pendingAnimate = false;
+			function isIndicatorNode(node) {
+				return Boolean(node && node.nodeType === 1 && typeof node.hasAttribute === "function" && node.hasAttribute("data-dsh-host-tab-indicator"));
+			}
+			function isOwnIndicatorMutation(records) {
+				if (!records || !records.length) return false;
+				for (const record of records) {
+					if (record.type !== "childList") return false;
+					const touched = [...(record.addedNodes || []), ...(record.removedNodes || [])];
+					if (!touched.length) return false;
+					if (!touched.every(isIndicatorNode)) return false;
+				}
+				return true;
+			}
+			function triggerViewEnter(row) {
+				if (typeof triggerTransientEnter !== "function" || typeof row.closest !== "function") return;
+				const phase = row.closest("[data-phase]");
+				if (!phase) return;
+				let headerBlock = row;
+				while (headerBlock && headerBlock.parentElement !== phase) headerBlock = headerBlock.parentElement;
+				if (!headerBlock || headerBlock.parentElement !== phase) return;
+				let bodyEl = null;
+				for (let sibling = headerBlock.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+					if (sibling.nodeType !== 1 || sibling.hidden) continue;
+					bodyEl = sibling;
+					break;
+				}
+				if (!bodyEl) return;
+				if (typeof bodyEl.querySelector === "function" && (bodyEl.querySelector(".dsh-tavern-full-context") || bodyEl.querySelector("[data-story-phase]"))) return;
+				if (typeof bodyEl.matches === "function" && (bodyEl.matches(".dsh-tavern-full-context") || bodyEl.matches("[data-story-phase]"))) return;
+				triggerTransientEnter(bodyEl, "data-dsh-view-enter", { doc: doc, view: view });
+			}
+			function createIndicator(row) {
+				if (typeof attachDomSlidingIndicator !== "function") return null;
+				return attachDomSlidingIndicator(row, {
+					doc: doc,
+					view: view,
+					variant: "underline",
+					selector: 'button[role="tab"][aria-selected="true"]',
+					getKey: function (btn) {
+						return btn.getAttribute("data-tavern-view-tab") || String(btn.textContent || "").trim() || btn;
+					},
+					measureTarget: function (target, container, win) {
+						if (typeof target.getBoundingClientRect !== "function" || typeof container.getBoundingClientRect !== "function") {
+							return { x: 0, y: 0, w: 0, h: 0 };
+						}
+						const cr = container.getBoundingClientRect();
+						const tr = target.getBoundingClientRect();
+						const cs = win && typeof win.getComputedStyle === "function" ? win.getComputedStyle(target) : null;
+						const padL = cs ? (parseFloat(cs.paddingLeft) || 0) : 0;
+						const padR = cs ? (parseFloat(cs.paddingRight) || 0) : 0;
+						return {
+							x: tr.left - cr.left + (container.scrollLeft || 0) - (container.clientLeft || 0) + padL,
+							y: tr.top - cr.top + (container.scrollTop || 0) - (container.clientTop || 0),
+							w: Math.max(0, tr.width - padL - padR),
+							h: tr.height
+						};
+					},
+					onActiveChange: function () { triggerViewEnter(row); }
+				});
+			}
 			function apply() {
+				const allowAnimate = pendingAnimate;
+				pendingAnimate = false;
 				frame = 0;
-				for (const [row, observer] of Array.from(rows)) {
+				for (const [row, entry] of Array.from(rows)) {
 					if (row.isConnected) continue;
-					observer.disconnect();
+					entry.observer.disconnect();
+					if (entry.indicator) entry.indicator.dispose();
 					rows.delete(row);
 				}
 				if (!rows.size) return;
 				const preferences = displayPreferences.snapshot();
 				const entries = tavernViewTabEntries(slots), current = tavernViewTabItems(preferences?.viewTabs);
 				const availability = { polishEnabled: preferences?.polishEnabled };
-				rows.forEach(function (_observer, row) { applyTavernViewTabRow(row, entries, current, availability); });
+				rows.forEach(function (entry, row) {
+					applyTavernViewTabRow(row, entries, current, availability);
+					if (entry.indicator) entry.indicator.update(allowAnimate);
+				});
 			}
-			function schedule() {
+			function schedule(allowAnimate) {
+				if (allowAnimate) pendingAnimate = true;
 				if (frame) return;
 				frame = view.requestAnimationFrame ? view.requestAnimationFrame(apply) : view.setTimeout(apply, 0);
 			}
@@ -132,39 +199,45 @@
 				if (rows.has(row)) return;
 				// 一个标签行内部的增删与选中变化就够了；正文流式更新不会进来。
 				const observer = new Observer(function (records) {
-					if (records.some(record => record.type === "childList" || record.attributeName === "aria-selected")) schedule();
+					if (isOwnIndicatorMutation(records)) return;
+					if (records.some(record => record.type === "childList" || record.attributeName === "aria-selected")) schedule(true);
 				});
-				observer.observe(row, { childList: true, attributes: true, attributeFilter: ["aria-selected"] });
-				rows.set(row, observer);
-				schedule();
+				observer.observe(row, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+				const indicator = createIndicator(row);
+				rows.set(row, { observer: observer, indicator: indicator });
+				schedule(false);
 			}
 			function discover() {
 				for (const row of doc.querySelectorAll("[data-conversation-tabs]")) watch(row);
-				schedule();
+				schedule(false);
 			}
 			// 空会话切到有内容、换会话或重挂布局时，标签行会被整体增删。
 			const observer = new Observer(function (records) {
 				for (const record of records) {
 					if (record.type !== "childList") continue;
 					for (const node of [...record.addedNodes, ...record.removedNodes]) {
-						if (node.nodeType !== 1) continue;
+						if (node.nodeType !== 1 || isIndicatorNode(node)) continue;
 						if (node.matches("[data-conversation-tabs]") || node.querySelector("[data-conversation-tabs]")) { discover(); return; }
 					}
 				}
 			});
 			observer.observe(doc.body, { childList: true, subtree: true });
 			discover();
-			const stopPreferences = typeof displayPreferences.subscribe === "function" ? displayPreferences.subscribe(schedule) : function () { };
+			const stopPreferences = typeof displayPreferences.subscribe === "function" ? displayPreferences.subscribe(function () { schedule(false); }) : function () { };
 			return function () {
 				stopPreferences();
 				observer.disconnect();
-				rows.forEach(item => item.disconnect());
+				rows.forEach(function (entry) {
+					entry.observer.disconnect();
+					if (entry.indicator) entry.indicator.dispose();
+				});
 				rows.clear();
 				if (frame) {
 					if (view.cancelAnimationFrame) view.cancelAnimationFrame(frame);
 					else view.clearTimeout(frame);
 				}
 				frame = 0;
+				pendingAnimate = false;
 			};
 		}
 

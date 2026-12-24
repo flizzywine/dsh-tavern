@@ -1,6 +1,44 @@
 import {inflateSync, deflateSync, crc32} from 'node:zlib'
-import {resizeImage} from './sprite-blink-patch.js'
-import {pngSize,imageKind,imageDimensions} from '../../packages/dsh-asset-library/lib/pack-v2/media.js'
+import {pngSize} from '../../packages/dsh-asset-library/lib/pack-v2/media.js'
+
+function resampleAxis(src, sw, sh, dw, horizontal) {
+  const n = horizontal ? sw : sh, lines = horizontal ? sh : sw, out = new Float32Array((horizontal ? dw * sh : sw * dw) * 4)
+  const scale = n / dw, support = Math.max(1, scale)
+  for (let i = 0; i < dw; i++) {
+    const center = (i + 0.5) * scale - 0.5, lo = Math.max(0, Math.floor(center - support)), hi = Math.min(n - 1, Math.ceil(center + support))
+    const weights = []
+    let total = 0
+    for (let j = lo; j <= hi; j++) {
+      const w = Math.max(0, 1 - Math.abs(j - center) / support)
+      weights.push(w); total += w
+    }
+    for (let line = 0; line < lines; line++) {
+      let r = 0, g = 0, b = 0, a = 0
+      for (let j = lo, k = 0; j <= hi; j++, k++) {
+        const w = weights[k]
+        if (!w) continue
+        const s = (horizontal ? line * sw + j : j * sw + line) * 4
+        r += src[s] * w; g += src[s + 1] * w; b += src[s + 2] * w; a += src[s + 3] * w
+      }
+      const d = (horizontal ? line * dw + i : i * sw + line) * 4
+      out[d] = r / total; out[d + 1] = g / total; out[d + 2] = b / total; out[d + 3] = a / total
+    }
+  }
+  return out
+}
+function resizeImage(image, width, height) {
+  if (image.width === width && image.height === height) return { width, height, data: new Uint8ClampedArray(image.data) }
+  const pre = new Float32Array(image.data.length)
+  for (let i = 0; i < pre.length; i += 4) { const a = image.data[i + 3] / 255; pre[i] = image.data[i] * a; pre[i + 1] = image.data[i + 1] * a; pre[i + 2] = image.data[i + 2] * a; pre[i + 3] = image.data[i + 3] }
+  const tmp = resampleAxis(pre, image.width, image.height, width, true)
+  const res = resampleAxis(tmp, width, image.height, height, false)
+  const out = { width, height, data: new Uint8ClampedArray(width * height * 4) }
+  for (let i = 0; i < res.length; i += 4) {
+    const a = res[i + 3], k = a > 0 ? 255 / a : 0
+    out.data[i] = res[i] * k; out.data[i + 1] = res[i + 1] * k; out.data[i + 2] = res[i + 2] * k; out.data[i + 3] = a
+  }
+  return out
+}
 
 const unsupported = () => { throw Object.assign(new Error('此图片需要非交错、8/16 bit PNG；请先通过普通图片导入转换'), {code:'UNSUPPORTED_IMAGE'}) }
 const paeth = (a,b,c) => { const p = a+b-c, x = Math.abs(p-a), y = Math.abs(p-b), z = Math.abs(p-c); return x <= y && x <= z ? a : y <= z ? b : c }
@@ -165,21 +203,3 @@ export function encodeAssetRgba({width,height,data}) {
 }
 
 export const VISIBLE_ALPHA_THRESHOLD = 8
-const alignmentFail = message => {throw Object.assign(new Error(message),{code:'ALIGNMENT_REQUIRED'})}
-export function registerSprite(bytes, anchorBytes, landmarks, anchorLandmarks) {
-  const image=decodeAssetRgba(bytes), kind=imageKind(anchorBytes)
-  if(kind!=='png'&&!anchorLandmarks)alignmentFail('Non-PNG base sprite requires measured --anchor-landmarks; the base image is not converted')
-  // Explicit landmarks need only the anchor canvas, not a PNG decode of its pixels.
-  const [width,height]=imageDimensions(anchorBytes,kind),anchor={width,height}
-  const box=checkAssetImage(bytes,'sprite').bbox, target=anchorLandmarks?null:checkAssetImage(anchorBytes,'sprite').bbox
-  if (!box || !anchorLandmarks&&!target) alignmentFail('Empty sprite cannot be registered')
-  const estimate=b=>({headTop:b.y,feet:b.y+b.h,supportX:b.x+b.w/2})
-  const from=landmarks || estimate(box), to=anchorLandmarks || estimate(target)
-  for (const [p,canvas] of [[from,image],[to,anchor]]) if (![p.headTop,p.feet,p.supportX].every(Number.isFinite) || p.headTop<0 || p.feet<=p.headTop || p.feet>canvas.height || p.supportX<0 || p.supportX>canvas.width) alignmentFail('Invalid headTop/feet/supportX landmarks')
-  const scale=(to.feet-to.headTop)/(from.feet-from.headTop), dx=Math.round(to.supportX-from.supportX*scale),dy=Math.round(to.feet-from.feet*scale)
-  if (scale<0.25 || scale>4) alignmentFail('Registration scale outside 0.25..4')
-  if (image.width*image.height*scale*scale>32*1024**2) alignmentFail('Scaled image exceeds 32 Mpixel processing limit')
-  const {data,clipped}=placeSprite(image,scale,dx,dy,anchor.width,anchor.height)
-  if(clipped) alignmentFail(`Registration would crop ${clipped} nontransparent pixels; supply measured landmarks or record a legitimate pose exception`)
-  return {bytes:scale===1&&dx===0&&dy===0&&image.width===anchor.width&&image.height===anchor.height?bytes:encodeAssetRgba({width:anchor.width,height:anchor.height,data}),transform:{scale,dx,dy,clippedPixels:0},warnings:landmarks&&anchorLandmarks?[]:[{code:'ESTIMATED_LANDMARKS',severity:'warning',message:'Alpha bounds are a proxy, not head/feet recognition; use measured landmarks for raised hands, ornaments or bent poses.'}]}
-}

@@ -693,7 +693,7 @@ export function createTavernPluginApi(deps) {
     throw new TypeError('selector 必须是条目 uid、标题或匹配对象')
   }
 
-  async function resolveBoundWorldbooksForGame(caller, rawGameId) {
+  async function resolveBoundWorldbooksForGame(caller, rawGameId, { allowCreateCardBook = false } = {}) {
     const owner = ownerOf(caller)
     const id = gameIdOf(isPlainObj(rawGameId) ? rawGameId.gameId : rawGameId)
     const game = await requireEnabledGame(owner, id)
@@ -704,7 +704,10 @@ export function createTavernPluginApi(deps) {
     let locators = []
     if (typeof deps.worldBooks.binding === 'function') {
       const bound = await deps.worldBooks.binding(cardPath)
-      if (!bound || bound.kind === 'none') throw fail('当前对局没有绑定的世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+      if (!bound || bound.kind === 'none') {
+        if (allowCreateCardBook) return { game, books: [], fallbackCardLocator: { kind: 'card', cardPath } }
+        throw fail('当前对局没有绑定的世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+      }
       if (bound.kind === 'multiple') {
         locators = (Array.isArray(bound.books) ? bound.books : [])
           .filter(book => book && book.available !== false && book.source)
@@ -712,7 +715,10 @@ export function createTavernPluginApi(deps) {
       } else if (bound.available !== false && bound.source) {
         locators = [bound.source]
       }
-      if (!locators.length) throw fail('当前对局绑定的世界书不可用', 'TAVERN_PLUGIN_NOT_FOUND')
+      if (!locators.length) {
+        if (allowCreateCardBook) return { game, books: [], fallbackCardLocator: { kind: 'card', cardPath } }
+        throw fail('当前对局绑定的世界书不可用', 'TAVERN_PLUGIN_NOT_FOUND')
+      }
     } else {
       locators = [{ kind: 'card', cardPath }]
     }
@@ -722,8 +728,11 @@ export function createTavernPluginApi(deps) {
       const record = await deps.worldBooks.read(locator)
       if (record) books.push({ locator, record })
     }
-    if (!books.length) throw fail('当前对局绑定的世界书不可用', 'TAVERN_PLUGIN_NOT_FOUND')
-    return { game, books }
+    if (!books.length) {
+      if (allowCreateCardBook) return { game, books: [], fallbackCardLocator: { kind: 'card', cardPath } }
+      throw fail('当前对局绑定的世界书不可用', 'TAVERN_PLUGIN_NOT_FOUND')
+    }
+    return { game, books, fallbackCardLocator: { kind: 'card', cardPath } }
   }
 
   async function listBoundWorldbookEntries(caller, gameId) {
@@ -775,6 +784,79 @@ export function createTavernPluginApi(deps) {
   async function setBoundWorldbookEntryEnabled(caller, gameId, selector, enabled) {
     if (typeof enabled !== 'boolean') throw new TypeError('enabled 必须是布尔值')
     return await updateBoundWorldbookEntry(caller, gameId, selector, { enabled })
+  }
+
+  async function addBoundWorldbookEntry(caller, gameId, entry, options = {}) {
+    const normalizedEntry = normalizeWorldbookEntryPatch(entry)
+    if (!normalizedEntry.content || !normalizedEntry.content.trim()) {
+      throw new TypeError('新增世界书条目必须提供非空 content')
+    }
+    if (typeof deps.worldBooks?.update !== 'function') throw fail('当前版本不支持修改世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+    const { books, fallbackCardLocator } = await resolveBoundWorldbooksForGame(caller, gameId, { allowCreateCardBook: true })
+    const requestedPath = typeof options?.path === 'string' ? options.path.trim() : ''
+    let target = null
+    if (requestedPath) {
+      target = books.find(book => (book.locator.cardPath || book.locator.path) === requestedPath) || null
+      if (!target) throw fail('当前对局未绑定指定世界书：' + requestedPath, 'TAVERN_PLUGIN_NOT_FOUND')
+    } else {
+      target = books[0] || { locator: fallbackCardLocator, record: null }
+    }
+    const defaults = {
+      enabled: true,
+      constant: false,
+      selective: false,
+      primaryKeys: [],
+      secondaryKeys: [],
+      order: 100,
+      ...normalizedEntry,
+    }
+    const expectedRevision = target.record?.revision !== undefined ? target.record.revision : undefined
+    const updated = await deps.worldBooks.update(
+      target.locator,
+      { operations: [{ op: 'add', entry: defaults }] },
+      expectedRevision
+    )
+    const refreshed = await deps.worldBooks.read(target.locator)
+    const entries = Array.isArray(refreshed?.entries) ? refreshed.entries : []
+    const added = entries.at(-1)
+    const source = updated?.source || target.locator
+    return added
+      ? structuredClone(summarizeWorldbookEntry(added, source, updated?.revision))
+      : structuredClone({ comment: defaults.comment || '', content: defaults.content, source, revision: updated?.revision })
+  }
+
+  async function deleteBoundWorldbookEntry(caller, gameId, selector) {
+    assertWorldbookSelector(selector)
+    if (typeof deps.worldBooks?.update !== 'function') throw fail('当前版本不支持修改世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+    const { books } = await resolveBoundWorldbooksForGame(caller, gameId)
+    let matchedBook = null
+    let matchedEntry = null
+    for (const book of books) {
+      const entries = Array.isArray(book.record.entries) ? book.record.entries : []
+      const found = entries.find(entry => matchWorldbookEntrySelector(entry, selector))
+      if (found) {
+        matchedBook = book
+        matchedEntry = found
+        break
+      }
+    }
+    if (!matchedBook || !matchedEntry) {
+      const label = typeof selector === 'object' ? JSON.stringify(selector) : String(selector)
+      throw fail('找不到匹配的世界书条目：' + label, 'TAVERN_PLUGIN_NOT_FOUND')
+    }
+    const expectedRevision = matchedBook.record.revision !== undefined ? matchedBook.record.revision : undefined
+    const updated = await deps.worldBooks.update(
+      matchedBook.locator,
+      { operations: [{ op: 'delete', ref: matchedEntry.ref }] },
+      expectedRevision
+    )
+    return structuredClone({
+      deleted: true,
+      ref: matchedEntry.ref,
+      comment: matchedEntry.comment || matchedEntry.title || '',
+      source: updated?.source || matchedBook.locator,
+      revision: updated?.revision ?? null,
+    })
   }
 
   const service = {
@@ -1299,6 +1381,18 @@ export function createTavernPluginApi(deps) {
         return { enabled: defaultOn === true }
       }
       return null
+    },
+
+    async getGuideQueue({ gameId } = {}) {
+      const game = await requireGame(gameId)
+      if (typeof deps.getGuideQueue !== 'function') throw new Error('当前 Tavern 不支持共享 Guide 队列')
+      return await deps.getGuideQueue(game.sessionId)
+    },
+
+    async setGuideQueue({ gameId, items, expectedUsed } = {}) {
+      const game = await requireGame(gameId)
+      if (typeof deps.setGuideQueue !== 'function') throw new Error('当前 Tavern 不支持共享 Guide 队列')
+      return await deps.setGuideQueue(game.sessionId, items, { expectedUsed })
     },
 
     async savePluginData({ data } = {}) {
@@ -1983,6 +2077,28 @@ export function createTavernPluginApi(deps) {
       })
     },
 
+    async getTaskContext({ gameId, sessionId, selection } = {}) {
+      const owner = ownerOf(this)
+      const game = await requireGame(owner, gameId)
+      if (typeof deps.getTaskContext !== 'function') return null
+      const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+      if (!sid) return null
+      return await deps.getTaskContext({ gameId: game.sessionId, sessionId: sid, selection })
+    },
+
+    async compactTaskSession({ gameId, sessionId, selection, signal } = {}) {
+      const owner = ownerOf(this)
+      const game = await requireEnabledGame(owner, gameId)
+      if (typeof deps.compactTaskSession !== 'function') throw new Error('当前版本不支持压缩子代理上下文')
+      const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+      if (!sid) throw new Error('没有可压缩的对话历史')
+      const result = await deps.compactTaskSession({ gameId: game.sessionId, sessionId: sid, selection, signal })
+      const context = typeof deps.getTaskContext === 'function'
+        ? await deps.getTaskContext({ gameId: game.sessionId, sessionId: sid, selection }).catch(() => null)
+        : null
+      return { ...result, ...(context ? { context } : {}) }
+    },
+
     bodyGenerator({ name, title, prepare, generate, controlInput = false } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
@@ -2326,7 +2442,9 @@ export function createTavernPluginApi(deps) {
       return Object.freeze({
         listEntries: gameId => listBoundWorldbookEntries(caller, gameId),
         setEntryEnabled: (gameId, selector, enabled) => setBoundWorldbookEntryEnabled(caller, gameId, selector, enabled),
-        updateEntry: (gameId, selector, patch) => updateBoundWorldbookEntry(caller, gameId, selector, patch)
+        updateEntry: (gameId, selector, patch) => updateBoundWorldbookEntry(caller, gameId, selector, patch),
+        addEntry: (gameId, entry, options) => addBoundWorldbookEntry(caller, gameId, entry, options),
+        deleteEntry: (gameId, selector) => deleteBoundWorldbookEntry(caller, gameId, selector)
       })
     }
   }
@@ -2656,11 +2774,26 @@ export function createTavernPluginApi(deps) {
   }
 
   async function guideSections(gameId, { beforeBody, waitForGuide = beforeBody, signal, turn, storyTurn } = {}) {
-    if (!guideSources.size || !gameId) return []
-    const { game, disabled } = await choicesFor(gameId)
-    if (!game) return []
+    if (!gameId) return []
     const context = { gameId, ...(beforeBody ? { beforeBody: true, waitForGuide } : {}), ...(Number.isSafeInteger(turn) ? { turn } : {}), ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {}) }
-    return (await collectSections(guideSources, context, 'Guide 来源', disabled, signal))
+    const results = []
+    if (typeof deps.resolveDirectorGuideSection === 'function') {
+      try {
+        const coreGuide = await deps.resolveDirectorGuideSection(gameId, context)
+        if (typeof coreGuide === 'string' && coreGuide.trim()) {
+          results.push({ name: 'tavern:director-guide-queue', owner: 'dsh-tavern', text: coreGuide.trim() })
+        }
+      } catch (error) {
+        recordError(gameId, 'dsh-tavern', 'Guide 队列', error)
+      }
+    }
+    if (guideSources.size) {
+      const { game, disabled } = await choicesFor(gameId)
+      if (game) {
+        results.push(...await collectSections(guideSources, context, 'Guide 来源', disabled, signal))
+      }
+    }
+    return results
       .filter(g => !/<%|%>|(?:^|\n)\s*@@|@INJECT|\[(?:GENERATE:|RENDER:)/i.test(g.text))
       .map(g => ({ ...g, text: g.text.slice(0, 2000) }))
   }

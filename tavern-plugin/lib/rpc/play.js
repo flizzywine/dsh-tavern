@@ -409,6 +409,20 @@ export function createPlayHandlers(deps) {
       notifyPluginTimeline(sessionId, 'edit', { settled: true })
       return { view: result.view, deletedCount: result.deletedCount }
     },
+    async switchReplyVersion(args) {
+      const sessionId = str(args && args.sessionId)
+      if (!sessionId) throw new Error('缺少会话')
+      if (await pluginApi?.gameModes?.active(sessionId)) throw new Error('当前玩法模式不支持切换正文版本')
+      autoChoices.cancel(sessionId)
+      await reconcileStory(sessionId)
+      const view = await deps.switchReplyVersion(sessionId, {
+        chatId: args?.chatId,
+        swipeId: args?.swipeId,
+        turn: args?.turn,
+        messageUid: args?.messageUid
+      })
+      return { view }
+    },
     async rollbackTurn(args) {
       if (await pluginApi?.gameModes?.active(args?.sessionId)) throw new Error('请使用玩法面板的回退一步')
       await reconcileStory(args && args.sessionId)

@@ -213,10 +213,27 @@ export function createBackgroundAgentSessions(options, task) {
     return JSON.stringify([str(input.sessionId), memberFor(input)])
   }
 
+  async function retireDisplacedSession(id, parentId, { notify = true } = {}) {
+    if (!id || !parentId) return
+    abandonedSessions.add(id)
+    try { await options.retirement?.retire(id, parentId) }
+    catch (retireError) { console.warn('dsh-tavern: 替代退休旧后台会话状态保存失败', id, retireError) }
+    if (notify) {
+      options.onRetired?.(id, parentId)
+      void options.retirement?.prune?.(parentId)?.catch?.(() => {})
+    }
+  }
+
   async function releaseSuperseded(key) {
     for (const [id, resident] of residentHandles) {
       if (resident.key !== key || residentSessionByParent.get(key) === id || activeSessions.has(id)) continue
-      if ((resident.retryAt || 0) <= now()) await releaseResident(id, resident)
+      if ((resident.retryAt || 0) <= now()) {
+        await releaseResident(id, resident)
+        if (abandonedSessions.has(id)) {
+          options.onRetired?.(id, resident.parentSessionId)
+          void options.retirement?.prune?.(resident.parentSessionId)?.catch?.(() => {})
+        }
+      }
     }
   }
 
@@ -326,9 +343,11 @@ export function createBackgroundAgentSessions(options, task) {
             const corrupted = corruptedStoredSession(error) || (input.writingPreparation && corruptedWritingToolLog(error))
             if (!missingSession(error) && !corrupted) throw error
             if (corrupted) {
-              abandonedSessions.add(traceSessionId)
-              if (residentSessionByParent.get(key) === traceSessionId) residentSessionByParent.delete(key)
-              console.warn(`dsh-tavern: 持久后台会话 ${traceSessionId} 校验失败，已放弃并自动重建：${str(error.message || error)}`)
+              const corruptedId = traceSessionId
+              abandonedSessions.add(corruptedId)
+              if (residentSessionByParent.get(key) === corruptedId) residentSessionByParent.delete(key)
+              if (persistent && !gameConversation) await retireDisplacedSession(corruptedId, str(input.sessionId))
+              console.warn(`dsh-tavern: 持久后台会话 ${corruptedId} 校验失败，已放弃并自动重建：${str(error.message || error)}`)
             }
             handle = undefined
             traceSessionId = makeId()
@@ -345,8 +364,11 @@ export function createBackgroundAgentSessions(options, task) {
               throw new Error('持久后台 Agent 的父会话或任务类型不匹配，未创建替代会话')
             }
             if (savedDescriptor && STALE_BACKGROUND_PROVIDERS.has(savedDescriptor.provider)) {
+              const staleId = traceSessionId
               await handle.dispose()
               handle = undefined
+              if (residentSessionByParent.get(key) === staleId) residentSessionByParent.delete(key)
+              if (persistent && !gameConversation) await retireDisplacedSession(staleId, str(input.sessionId))
               traceSessionId = makeId()
             }
           }
@@ -386,9 +408,13 @@ export function createBackgroundAgentSessions(options, task) {
       catalogChild(parent, handle.agent.session, descriptor)
       if (conversation) Object.assign(conversation, { handle, state, traceSessionId })
       if (persistent) {
+        const previousResidentId = residentSessionByParent.get(key)
         resident = { handle, state, parentSessionId: str(input.sessionId), key, queueKey: queueKey(input), lastUsedAt: now() }
         residentHandles.set(traceSessionId, resident)
         residentSessionByParent.set(key, traceSessionId)
+        if (!gameConversation && previousResidentId && previousResidentId !== traceSessionId && !activeSessions.has(previousResidentId)) {
+          await retireDisplacedSession(previousResidentId, str(input.sessionId), { notify: !residentHandles.has(previousResidentId) })
+        }
       }
     }
     // A failed preparation can leave the assistant call in the trace before DSH rejects its receipt.
@@ -401,6 +427,7 @@ export function createBackgroundAgentSessions(options, task) {
       requestSessions.delete(traceSessionId)
       try { await handle.dispose() }
       catch (error) { console.warn('dsh-tavern: 无法释放有无效工具调用的白手套会话', traceSessionId, error?.message || error) }
+      await retireDisplacedSession(traceSessionId, str(input.sessionId))
       return execute({ ...input, newSession: true })
     }
     let taskInput = input
@@ -705,12 +732,15 @@ export function createBackgroundAgentSessions(options, task) {
     // Joint game maintenance names the parent even for a cold clerk. Standalone
     // commands share the resident queue but keep their own model routing.
     const parentSessionId = str(input.parentSessionId)
+    const explicitSelection = input.selection && str(input.selection.provider) && str(input.selection.model)
+      ? { provider: str(input.selection.provider), model: str(input.selection.model) }
+      : null
     const owner = resident?.parentSessionId || parentSessionId
-    const run = () => compactSession(sessionId, parentSessionId, input.signal)
+    const run = () => compactSession(sessionId, parentSessionId, input.signal, explicitSelection)
     return owner ? enqueue(resident?.queueKey || owner, owner, run) : run()
   }
 
-  async function compactSession(sessionId, parentSessionId, signal = new AbortController().signal) {
+  async function compactSession(sessionId, parentSessionId, signal = new AbortController().signal, explicitSelection = null) {
     if (stopped) throw new Error('后台 Agent 管理器已关闭')
     signal.throwIfAborted()
     if (activeSessions.has(sessionId)) throw new Error('后台 Agent 正在执行任务，请等待完成后再压缩')
@@ -730,13 +760,13 @@ export function createBackgroundAgentSessions(options, task) {
       }
       signal.throwIfAborted()
       if (typeof agent.whenIdle === 'function') await agent.whenIdle()
-      if (!parentSessionId || !options.resolveModelSelection) return await compactAgent(agent, signal)
+      if (!explicitSelection && (!parentSessionId || !options.resolveModelSelection)) return await compactAgent(agent, signal)
       // Native /compact reads the previous request header. Bind the parent's current
       // choice only while this queued command runs, not to the resident's next turn.
       const previous = requestContexts.get(sessionId)
-      const selection = await options.resolveModelSelection({ sessionId: parentSessionId, task: 'compaction' })
+      const selection = explicitSelection || await options.resolveModelSelection({ sessionId: parentSessionId, task: 'compaction' })
       if (!selection) throw new Error('未找到可用的后台压缩模型')
-      requestContexts.set(sessionId, { scope: 'background', task: 'compaction', parentSessionId, selection })
+      requestContexts.set(sessionId, { scope: 'background', task: 'compaction', parentSessionId: parentSessionId || sessionId, selection })
       try { return await compactAgent(agent, signal) }
       finally {
         if (previous) requestContexts.set(sessionId, previous)

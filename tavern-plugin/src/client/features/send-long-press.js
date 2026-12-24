@@ -7,10 +7,8 @@ const TAVERN_SEND_TOUCH_HIT_SLOP = 10;
 const TAVERN_SEND_TOUCH_MOVE_SLOP = 24;
 const TAVERN_SEND_HOLD_LABELS = /^(发送消息|排队发送|插话发送|停止|Send message|Queue message|Steer message|Stop)$/;
 const TAVERN_SEND_HOLD_READY_CLASS = "dsh-tavern-send-hold-ready";
-const TAVERN_SEND_HOLD_CLASS = "dsh-tavern-send-hold";
-const TAVERN_SEND_HOLD_FIRED_CLASS = "dsh-tavern-send-hold-fired";
 
-// 进度沿输入卡走，手指遮住发送键时也能看到。临时图层不替换宿主编辑器或按钮。
+// 鼠标和触屏共用沿输入卡的进度与确认；临时图层不替换宿主编辑器或按钮。
 function showTavernSendTrace(button) {
     const card = button.closest("[data-composer-card]");
     const layer = document.createElement("div");
@@ -143,11 +141,6 @@ function TavernSendLongPress(props) {
             });
             return nearest;
         }
-        function repaint(button, busy) {
-            if (!button) return;
-            button.classList.remove(TAVERN_SEND_HOLD_CLASS);
-            if (busy) button.classList.add(TAVERN_SEND_HOLD_FIRED_CLASS);
-        }
         function release(cancelled) {
             const press = held;
             if (timer !== null) { window.clearTimeout(timer); timer = null; }
@@ -157,7 +150,6 @@ function TavernSendLongPress(props) {
             held = null;
             if (!press) return false;
             if (!press.fired) clearTrace();
-            repaint(press.button, false);
             if (press.source === "pointer") {
                 try {
                     if (press.button.hasPointerCapture && press.button.hasPointerCapture(press.id)) press.button.releasePointerCapture(press.id);
@@ -170,6 +162,9 @@ function TavernSendLongPress(props) {
             const press = held;
             if (!press) return;
             press.fired = true;
+            if (press.pointerType === "touch" || press.source === "touch") {
+                try { window.DshTavernNative?.haptic?.("threshold"); } catch (_) {}
+            }
             const button = press.button;
             const sessionId = current.current;
             // 松手紧跟一次 click，这次点击属于长按，不能把输入框的内容发出去。
@@ -179,7 +174,7 @@ function TavernSendLongPress(props) {
                 trace.classList.add("is-fired");
                 trace.querySelector("span").textContent = globalThis.__dshTavernT?.("playControls.ce456c34") ?? "正在重新生成正文…";
                 traceTimer = window.setTimeout(clearTrace, 650);
-            } else repaint(button, true);
+            }
             // 每次完成长按都进入同一个提交流程；忙碌、目标与历史校验由 regenBody 决定并上报原因。
             try {
                 notifyRegenerating(sessionId, true);
@@ -187,7 +182,6 @@ function TavernSendLongPress(props) {
             }
             catch (error) { /* interactions 已经上报这次失败（错误中心里有完整原因） */ }
             finally {
-                window.setTimeout(function () { button.classList.remove(TAVERN_SEND_HOLD_FIRED_CLASS); }, 900);
                 // 正文换了、视图与故事列表一起收尾，玩家不必刷新页面看新的一楼。
                 notifyRegenerating(sessionId, false);
                 notifyTavernDataChanged(["sessions"], "play-controls");
@@ -197,10 +191,7 @@ function TavernSendLongPress(props) {
             if (held || !button) return;
             held = { button: button, source: source, id: id, pointerType: pointerType, x: x, y: y, startedAt: Date.now(), fired: false };
             clearTrace();
-            button.classList.remove(TAVERN_SEND_HOLD_FIRED_CLASS);
-            if (pointerType === "touch" || document.documentElement.classList.contains("dsh-tavern-coarse-play")) {
-                trace = showTavernSendTrace(button);
-            } else button.classList.add(TAVERN_SEND_HOLD_CLASS);
+            trace = showTavernSendTrace(button);
             if (source === "pointer") {
                 try { if (button.setPointerCapture) button.setPointerCapture(id); }
                 catch (error) { /* disabled 按钮可能拒绝捕获；window 上的监听仍然完整。 */ }

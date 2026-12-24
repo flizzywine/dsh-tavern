@@ -30,24 +30,3 @@ export const intensityOf=settings=>Object.hasOwn(INTENSITIES,settings?.values?.i
 export function textcardHistory({style,text,sub}) {
   return {kind:'textcard',style,text:text.join(' / '),parts:[...text],...(sub?{sub}:{})}
 }
-export function textcardPayload(params,intensity='standard') {
-  const preset=PRESETS[params.style],scale=INTENSITIES[intensity].scale
-  let steps=[...params.text]
-  if(preset.build && steps.length===1) {
-    const letters=[...steps[0]],count=Math.min(8,letters.length)
-    steps=Array.from({length:count},(_,i)=>letters.slice(0,Math.ceil((i+1)*letters.length/count)).join(''))
-  }
-  if(params.style==='count' && steps.length===1 && /^[0-7]$/.test(steps[0]))steps=Array.from({length:Number(steps[0])+1},(_,i)=>String(Number(steps[0])-i))
-  // Full-screen transitions need 9-frame spacing even at the strongest intensity.
-  const base=Math.max(preset.colour?9:3,Math.round(preset.frames*scale))
-  let stepFrames
-  if(preset.sequence)stepFrames=steps.map(()=>base)
-  else if(preset.build) {
-    const first=Math.max(3,Math.floor(base/2/Math.max(1,steps.length-1)))
-    stepFrames=steps.map((_,i)=>i===steps.length-1?Math.max(9,base-first*(steps.length-1)):first)
-  } else stepFrames=[Math.max(9,base)]
-  const markers={recall:'\u56de\u60f3',aside:'\u9591\u8a71\u4f11\u984c',ad:'\u4ee5\u4e0b\u5ee3\u544a',next:'\u6b21\u56de'}
-  const shown=preset.build?[steps.at(-1)]:preset.sequence?steps:params.style==='marker'?[markers[params.text[0]] || params.text[0]]:params.text
-  const history=textcardHistory({...params,text:shown})
-  return {version:1,playback:'live-once',...(params.placement?{placement:params.placement}:{}),style:params.style,parts:[...params.text],...(params.sub?{sub:params.sub}:{}),text:history.text+(params.sub?' / '+params.sub:''),intensity,steps,frames:stepFrames.reduce((a,b)=>a+b,0),stepFrames,fps:24,minColourFrames:9,history}
-}

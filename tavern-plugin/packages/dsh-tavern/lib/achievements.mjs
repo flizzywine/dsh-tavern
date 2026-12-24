@@ -68,7 +68,7 @@ export async function readAchievementLibrary(home, { sourceRoot } = {}) {
   }
   if (raw === undefined) return []
   const saved = JSON.parse(raw)
-  if (saved?.version !== 1 || !Array.isArray(saved.achievements) || saved.achievements.length > 100) {
+  if (saved?.version !== 1 || !Array.isArray(saved.achievements) || saved.achievements.length > 5000) {
     throw new Error('成就库格式无效')
   }
   // The original Profile may read the ledger before Tavern has migrated old grants.
@@ -87,6 +87,8 @@ export async function readAchievementLibrary(home, { sourceRoot } = {}) {
       earned: true,
       unlockedAt: tier.unlockedAt,
       ...(typeof tier.cardName === 'string' ? { cardName: tier.cardName } : {}),
+      ...(typeof tier.cardPath === 'string' && tier.cardPath ? { cardPath: tier.cardPath } : {}),
+      ...(typeof tier.chatId === 'string' && tier.chatId ? { chatId: tier.chatId } : {}),
       ...(Number.isSafeInteger(tier.contextChars) && tier.contextChars >= 0
         ? { contextChars: tier.contextChars } : {}),
       ...(Number.isSafeInteger(tier.turnCount) && tier.turnCount >= 0

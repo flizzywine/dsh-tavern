@@ -3,17 +3,26 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { setImmediate } from 'node:timers/promises'
 import vm from 'node:vm'
+import { chromium } from 'playwright'
+import { browserReactScript } from './fixtures/browser-react.mjs'
 
 const source = readFileSync(new URL('../tavern-plugin/src/client/modules/native-session-drawer.js', import.meta.url), 'utf8')
 
 function harness(localStorage) {
   let next = 0, visible = '', phase = 'active'
   const sent = [], selected = [], timers = new Map(), frames = new Map()
+  const bounds = { left: 0, top: 0, width: 300, height: 600, right: 300, bottom: 600 }
+  const body = {
+    getAttribute: name => name === "data-content-phase" ? phase : visible, closest: () => null,
+    getClientRects: () => [bounds], getBoundingClientRect: () => bounds,
+    querySelectorAll: () => [scroll]
+  }
+  const scroll = { closest: selector => selector === "[data-conversation-session]" ? body : null,
+    getClientRects: () => [bounds], getBoundingClientRect: () => bounds }
   const host = {
-    localStorage,
-    document: { querySelectorAll: () => [{
-      getAttribute: name => name === "data-content-phase" ? phase : visible, closest: () => null, getClientRects: () => [1],
-    }] },
+    localStorage, AbortController, innerWidth: 400, innerHeight: 800,
+    getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }),
+    document: { querySelectorAll: () => [body] },
     setTimeout(fn, ms) { timers.set(++next, { fn, ms }); return next },
     clearTimeout(id) { timers.delete(id) },
     requestAnimationFrame(fn) { frames.set(++next, fn); return next },
@@ -116,6 +125,8 @@ test('目标 settling、旧帧和过期揭示都不能启动目标场景，首�
   assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 1 })
   t.receive('revealSession', 2)
   assert.equal(t.host.__dshNativeStorySceneHold, 'B')
+  t.receive('checkReveal', 1)
+  assert.deepEqual(t.sent.at(-1), { type: 'revealReady', request: 1 })
   t.receive('revealSession', 1)
   assert.equal(t.host.__dshNativeStorySceneHold, null)
   assert.equal(t.timers.size, 0)
@@ -390,3 +401,166 @@ test('网页面板迟到、请求替换或侧栏卸载时不交接旧画面', ()
   assert.equal(t.sent.at(-1).type, 'detach')
   assert.equal(t.frames.size, 0)
 })
+
+test('取消尚未完成的切换使旧令牌立即失效；恢复原会话，后选目标不被迟到的 select 覆盖', async () => {
+  const t = harness()
+  t.show('A')
+  let late
+  t.model.current.select = (row, signal) => {
+    if (row.sessionId === 'B') return new Promise(resolve => {
+      late = () => { if (!signal.aborted) t.model.current.current = 'B'; resolve() }
+    })
+    t.model.current.current = row.sessionId
+  }
+  t.receive('select', 1, 'B', 'scene')
+  await setImmediate()
+  t.receive('cancelSession', 1)
+  await setImmediate()
+  assert.equal(t.host.__dshNativeStorySceneHold, null)
+  assert.ok(t.sent.some(m => m.type === 'cancelled' && m.request === 1))
+  t.model.current.history.push({ sessionId: 'C', title: 'C' })
+  t.receive('select', 2, 'C', 'scene')
+  late()
+  await setImmediate()
+  t.show('C')
+  t.tick(60)
+  t.paint()
+  assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 2 })
+  t.receive('checkReveal', 1)
+  t.receive('revealSession', 1)
+  assert.equal(t.host.__dshNativeStorySceneHold, 'C')
+  t.receive('checkReveal', 2)
+  t.receive('revealSession', 2)
+  assert.equal(t.host.__dshNativeStorySceneHold, null)
+  assert.equal(t.model.current.current, 'C')
+})
+
+test('取消已 replaceMain 但尚未揭示的会话时，在真实列表下恢复原会话', async () => {
+  const t = harness()
+  t.model.current.select = row => {
+    t.model.current.current = row.sessionId
+    t.show(row.sessionId)
+  }
+  t.receive('select', 1, 'B', 'scene')
+  await setImmediate()
+  t.paint()
+  assert.equal(t.sent.at(-1).type, 'ready')
+  t.receive('cancelSession', 1)
+  await setImmediate()
+  assert.equal(t.model.current.current, 'A')
+  assert.ok(t.sent.some(m => m.type === 'cancelled' && m.id === 'A'))
+  t.receive('checkReveal', 1)
+  t.receive('revealSession', 1)
+  assert.equal(t.host.__dshNativeStorySceneHold, null)
+  assert.equal(t.sent.some(m => m.type === 'revealReady'), false)
+})
+
+test('Chromium：真实 StoryScene/React portal 与生产 CSS 直到原生揭示才从首帧入场，排除 rc10 嵌入及屏外旧帧', async (t) => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: {width: 390, height: 840}, hasTouch: true })
+  await page.setContent(`<style>body{margin:0}main{position:relative;width:390px;height:800px}.scroll{position:relative;height:100%}</style>
+    <main id="old" data-conversation-content data-conversation-session="A" data-content-phase="active"><div class="scroll" data-conversation-scroll>A</div></main>
+    <main id="embedded" class="wSkVaW_body wSkVaW_embeddedBody" data-conversation-content data-conversation-session="B" data-content-phase="active" style="position:absolute;inset:0"><div class="scroll" data-conversation-scroll>embedded B</div></main>
+    <main id="target" data-conversation-content data-conversation-session="B" data-content-phase="settling" style="position:absolute;left:-5000px;top:0"><div class="scroll" data-conversation-scroll><div id="root"></div><div data-chat-flow>target B</div></div></main>
+    <aside id="list" style="position:fixed;inset:0;background:white;z-index:20">真实会话列表</aside>`)
+  await page.addStyleTag({content: readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')})
+  const list = readFileSync(new URL('../tavern-plugin/src/client/features/story-transcript-list.js', import.meta.url), 'utf8')
+  const scene = list.slice(list.indexOf('function StoryLoading('), list.indexOf('function TavernStoryTranscriptContent('))
+  await page.addScriptTag({content: (await browserReactScript()) + '\nconst React = modules.react, ReactDOM = modules["react-dom"], h = React.createElement;'+scene+'\n'+source})
+  await page.evaluate(() => {
+    window.sent = []
+    const port = window.port = { postMessage: x => sent.push(JSON.parse(x)), close() {} }
+    const model = { current: { current: 'A', collapsed: true, busy: false, play: true, history: [{sessionId:'A'}, {sessionId:'B'}], title: () => '', select: row => { model.current.current = row.sessionId } } }
+    window.model = model
+    window.channel = connectTavernDrawer(window, port, model)
+    window.receive = (type, request, id='B', value='scene') => port.onmessage({data:JSON.stringify({type,request,id,value})})
+    receive('select',1)
+    window.reactRoot = modules['react-dom/client'].createRoot(document.getElementById('root'))
+    reactRoot.render(h(StoryLoading, {sessionId:'B',ready:true}))
+  })
+  await page.locator('[data-story-held]').waitFor({state:'attached'})
+  await page.waitForTimeout(170)
+  assert.equal(await page.evaluate(() => sent.some(m => m.type === 'ready')), false, 'embedded B must not pass while main A remains')
+  await page.evaluate(() => {
+    document.querySelector('#embedded').remove()
+    document.querySelector('#target').dataset.contentPhase = 'active'
+  })
+  await page.waitForTimeout(170)
+  assert.equal(await page.evaluate(() => sent.some(m => m.type === 'ready')), false, 'offscreen B must not pass')
+  await page.evaluate(() => { document.querySelector('#target').style.left = '0px' })
+  await page.waitForTimeout(130)
+  assert.equal(await page.evaluate(() => sent.some(m => m.type === 'ready')), false, 'two visible primary frames must not pass')
+  await page.evaluate(() => {
+    document.querySelector('#old').remove()
+    document.querySelector('[data-story-session]').removeAttribute('data-story-session')
+  })
+  await page.waitForTimeout(150)
+  assert.equal(await page.evaluate(() => sent.some(m => m.type === 'ready')), false, 'target shell without confirmed story scene must not pass')
+  await page.evaluate(() => document.querySelector('[data-story-held]').setAttribute('data-story-session','B'))
+  await page.waitForFunction(() => sent.some(m => m.type === 'ready' && m.request === 1))
+  const before = await page.locator('[data-story-held]').evaluate(node => ({
+    opacity: getComputedStyle(node).opacity, css: node.getAnimations().map(a=>a.animationName), textHidden: getComputedStyle(document.querySelector('[data-chat-flow]')).opacity
+  }))
+  assert.deepEqual(before, {opacity:'0', css:[], textHidden:'0'})
+  // A renderer change after the first ready must not start native exit.
+  await page.evaluate(() => { document.querySelector('#target').style.left = '-5000px'; receive('checkReveal',1) })
+  await page.waitForTimeout(95)
+  assert.equal(await page.evaluate(() => sent.some(m => m.type === 'revealReady')), false)
+  await page.evaluate(() => document.querySelector('#target').style.left = '0px')
+  await page.waitForFunction(() => sent.filter(m => m.type === 'ready').length === 2)
+  await page.evaluate(() => receive('checkReveal',1))
+  await page.waitForFunction(() => sent.some(m => m.type === 'revealReady' && m.request === 1))
+  // Sample browser-computed opacity and the actual CSS playback head at the
+  // first revealed frame (no synthetic animationend or mocked RAF).
+  const after = await page.evaluate(async () => {
+    document.querySelector('#list').remove()
+    receive('revealSession',1)
+    await new Promise(r => requestAnimationFrame(r))
+    const node = document.querySelector('[data-story-phase]')
+    return { held: node.hasAttribute('data-story-held'), opacity: Number(getComputedStyle(node).opacity),
+      animations: node.getAnimations().map(a=>({name:a.animationName,time:a.currentTime})) }
+  })
+  assert.equal(after.held, false)
+  assert.ok(after.opacity < 1, JSON.stringify(after))
+  assert.ok(after.animations.some(a => a.name === 'dsh-story-arrive' && a.time < 160), JSON.stringify(after))
+  await page.waitForFunction(() => !document.querySelector('[data-story-phase]'))
+  // A warm retained component must mount a fresh scene on a real selection.
+  await page.evaluate(() => { model.current.current='A'; receive('select',2); })
+  await page.locator('[data-story-held]').waitFor({state:'attached'})
+  await page.waitForTimeout(220)
+  assert.equal(await page.locator('[data-story-held]').evaluate(n => n.getAnimations().length), 0)
+  await page.waitForFunction(() => sent.some(m => m.type==='ready' && m.request===2))
+  const reopened = await page.evaluate(async () => {
+    receive('checkReveal',2); receive('revealSession',2)
+    await new Promise(r => requestAnimationFrame(r))
+    return document.querySelector('[data-story-phase]').getAnimations().map(a=>a.animationName)
+  })
+  assert.ok(reopened.includes('dsh-story-arrive'))
+  await page.waitForFunction(() => !document.querySelector('[data-story-phase]'))
+})
+
+for (const signal of ['panelBack', 'cancelPanel']) {
+  test('skipping confirmation waits for deletion even after ' + signal, async () => {
+    const t = harness(), calls = []
+    let finish
+    t.host.document.querySelector = () => null
+    t.model.current.manage = () => {}
+    t.model.current.deleteConversation = row => {
+      calls.push(row.sessionId)
+      return new Promise(resolve => { finish = resolve })
+    }
+    t.receive('attached')
+    t.receive('panel', 1, 'delete:B')
+    await setImmediate()
+    assert.deepEqual(t.sent.filter(x => x.request), [])
+    t.receive(signal, 1)
+    t.receive('panel', 2, 'delete:B')
+    assert.deepEqual(calls, ['B'])
+    assert.deepEqual(t.sent.filter(x => x.request), [{ type: 'panelFailed', request: 2 }])
+    finish(true)
+    await setImmediate()
+    assert.deepEqual(t.sent.filter(x => x.request === 1), [{ type: 'panelReady', request: 1, terminal: true }])
+    assert.equal(t.host.__dshOpenNativeDrawer(false, false), true)
+  })
+}

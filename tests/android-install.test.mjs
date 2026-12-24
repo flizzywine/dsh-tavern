@@ -130,7 +130,7 @@ test('Android 入口在 Tavern 离线时仍可启动更新或修复', async (t) 
   assert.deepEqual(await manager.status(), {
     installed: true,
     online: false,
-    update: { phase: 'idle', host: 'android', currentVersion: '1.1.0', currentCommit },
+    update: { phase: 'idle', host: 'android', currentVersion: '1.1.0', currentCommit, updateSource: 'auto' },
   })
   const started = await manager.update()
   assert.equal(started.installed, true)
@@ -140,7 +140,7 @@ test('Android 入口在 Tavern 离线时仍可启动更新或修复', async (t) 
   assert.match(attemptId, /^[0-9a-f-]{36}$/)
   assert.ok(Number.isFinite(startedAt))
   assert.deepEqual({ ...update, stage: update.stage, progressAt: update.progressAt }, { phase: 'running', host: 'android', currentVersion: '1.1.0', currentCommit,
-    latestVersion: '1.1.0', latestCommit, checkSource: 'github-manifest', cancellable: false, pid: 0, stage: undefined, progressAt: undefined, stalled: false })
+    latestVersion: '1.1.0', latestCommit, checkSource: 'github-manifest', updateSource: 'auto', cancellable: false, pid: 0, stage: undefined, progressAt: undefined, stalled: false })
   assert.deepEqual(calls[0].args.slice(0, 4), [launcher, 'update', '--host', 'android'])
 })
 

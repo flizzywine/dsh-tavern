@@ -140,9 +140,43 @@ function TurnActions(props) {
         latest ? h(LatestReplyActions, props) : h(TurnMenu, props));
 }
 
+function LatestReplyVersionNav(props) {
+    const h = React.createElement;
+    const live = useLiveTavernView(props.sessionId, "reply-version:" + String(props.messageId || ""));
+    const version = live.view && live.view.latestReplyVersion;
+    const [switching, setSwitching] = React.useState(false);
+    if (!version || Number(version.count) <= 1) return null;
+    const count = Number(version.count);
+    const current = Math.max(0, Math.min(count - 1, Number(version.swipeId) || 0));
+    const busy = switching || Boolean(live.view && live.view.regenInProgress);
+    async function select(nextSwipeId) {
+        if (busy || nextSwipeId < 0 || nextSwipeId >= count || nextSwipeId === current) return;
+        setSwitching(true);
+        try {
+            await rpc("switchReplyVersion", { swipeId: nextSwipeId, turn: version.turn, messageUid: version.messageUid }, props.sessionId);
+            tavernErrorHub.resolve("切换正文版本");
+        } catch (error) {
+            tavernErrorHub.report("切换正文版本", error);
+        } finally {
+            liveTavernView.invalidate(props.sessionId);
+            if (typeof tavernStoryInputChanged === "function") tavernStoryInputChanged(window, props.sessionId);
+            setSwitching(false);
+        }
+    }
+    return h("span", { className: "dsh-tavern-reply-version-nav", role: "group", "aria-label": "正文版本 " + (current + 1) + "/" + count },
+        h("button", { type: "button", className: "dsh-tavern-reply-version-btn", disabled: busy || current <= 0, "aria-label": "上一版正文", title: "上一版正文", onClick: function () { void select(current - 1); } },
+            h("svg", { width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+                h("path", { d: "M10 3.5L5.5 8 10 12.5" }))),
+        h("span", { className: "dsh-tavern-reply-version-count", "aria-live": "polite" }, (current + 1) + "/" + count),
+        h("button", { type: "button", className: "dsh-tavern-reply-version-btn", disabled: busy || current >= count - 1, "aria-label": "下一版正文", title: "下一版正文", onClick: function () { void select(current + 1); } },
+            h("svg", { width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+                h("path", { d: "M6 3.5L10.5 8 6 12.5" }))));
+}
+
 function LatestReplyActions(props) {
     const h = React.createElement;
     return h(React.Fragment, null,
+        props.onEdit ? null : h(LatestReplyVersionNav, props),
         h("span", { "data-fork-turn": "regen" }, h(CandidateAction, { ...props, only: "regen" })),
         h(TurnMenu, { ...props, latest: true }));
 }
@@ -281,25 +315,4 @@ function useCompactionState(sessionId, paths) {
         settled: settled,
         running: Boolean(serverRunning || (localRunning && !settled))
     };
-}
-function CompactionLine(props) {
-    const h = React.createElement;
-    const status = useCompactionState(props.sessionId);
-    const local = status.local, live = status.live, state = status.state;
-    const warning = state && state.warning || "";
-    if (!isPlayMode(live.view && live.view.mode) || status.running) return null;
-    let phase = null, text = "";
-    // A failed run's text is diagnostic; players see only the history line 「这次未能整理较早的剧情。」.
-    const failedRun = local && local.phase === "failed" || warning && status.operation && status.operation.status !== "completed";
-    if (failedRun && !debugViewOn()) return null;
-    if (local && local.phase === "failed") { phase = "failed"; text = local.message || (globalThis.__dshTavernT?.("turnActions.da641c5a") ?? "压缩未完成"); }
-    else if (warning) { phase = "failed"; text = compactionMessage(warning); }
-    if (!phase) return null;
-    function dismiss() {
-        compactionRuns.set(props.sessionId, null);
-        if (warning) rpc("dismissCompactionWarning", { sessionId: props.sessionId }, props.sessionId).then(function () { liveTavernView.invalidate(props.sessionId); }, function (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.ea28ccdf") ?? "关闭压缩提示"), error); });
-    }
-    return h("div", { className: "fork-compaction-line", "data-phase": phase, role: "status" },
-        h("span", { className: "fork-compaction-text", title: text }, phase === "running" ? h(Spinner, { className: "fork-compaction-dots" }) : null, text),
-        phase === "failed" ? h("button", { type: "button", className: "fork-compaction-dismiss", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: dismiss }, "×") : null);
 }

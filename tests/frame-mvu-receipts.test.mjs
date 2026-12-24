@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { readRowsAt } from '../tavern-plugin/lib/domain/bounded-history.js'
 import vm from './fixtures/client-vm.mjs'
 import { stubFrameDependencyImports } from './fixtures/frame-dependency-imports.mjs'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
@@ -16,17 +17,18 @@ const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.m
 const english = JSON.parse(await readFile(new URL('../tavern-plugin/locales/en.json', import.meta.url), 'utf8'))
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-async function panel(t, { floors = 3, visibility, history = false, translated = false } = {}) {
+async function panel(t, { floors = 3, visibility, history = false, translated = false, swipe = 0, native = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'display-mvu-receipt-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
-  const open = () => createChatPersistence({ store: createChatJournalStore({ dataRoot: dir }) })
+  const open = () => createChatPersistence({ store: createChatJournalStore({ dataRoot: dir, newConversations: native }) })
   const storage = open()
   const id = 'chat'
   const values = { stat_data: { pad: 'x'.repeat(4096), bag: { apple: 1 }, ...(visibility ? { private: 'fixture-secret' } : {}) } }
   const original = {
     id, sessionId: 'session', cardPath: 'fixture.json', mode: 'story', mvu: { enabled: true },
     messages: Array.from({ length: floors }, (_, index) => ({
-      id: 'floor-' + index, role: 'assistant', text: 'x', swipes: ['x'], swipeId: 0, variables: [values]
+      id: 'floor-' + index, role: 'assistant', text: 'x', swipes: swipe ? ['other', 'x'] : ['x'],
+      swipeId: swipe, variables: swipe ? [{ stat_data: { isolated: true } }, values] : [values]
     }))
   }
   await storage.write(original)
@@ -43,6 +45,8 @@ async function panel(t, { floors = 3, visibility, history = false, translated = 
   const hooks = {}
   const adapter = createTavernScriptHostAdapter({
     resolveChat, resolveChatSlice: (_, indices, fields) => storage.readSlice(activeChat, indices, fields),
+    resolveChatSliceAt: (_, revision, indices, fields) => readRowsAt(storage.readWindow, activeChat, revision, indices, fields),
+    readChatRevision: storage.readRevision,
     resolveVariableWindow: (_, limit, fields) => storage.readWindow(activeChat, { limit, fields }),
     writeChat: (...args) => storage.write(...args),
     async patchChat(chat, revision, changes, metadata) {
@@ -75,13 +79,15 @@ async function panel(t, { floors = 3, visibility, history = false, translated = 
   }
   const props = { sessionId: original.sessionId, content: '<button>Remove apple</button>',
     panelId: 'inventory', persistent: true, eager: true, turn: 1, helperContext: await context() }
+  const invalidations = []
   const lifecycle = client.createTavernMessageFrameLifecycle(props, {
-    window: host, invalidate() {},
+    window: host, invalidate: sessionId => invalidations.push(sessionId),
     async rpc(method, args, sessionId) {
       assert.equal(method, 'updateTavernHelperVariables')
       assert.equal(sessionId, args.sessionId)
       args = JSON.parse(JSON.stringify(args))
       calls.push(args)
+      await hooks.beforeRpc?.()
       const body = JSON.stringify({ ok: true, ...await routes[method](args), runtimeGeneration: 'fixture' })
       const result = JSON.parse(body)
       wire.push({ bytes: Buffer.byteLength(body), result })
@@ -110,13 +116,17 @@ async function panel(t, { floors = 3, visibility, history = false, translated = 
   parent.postMessage({ type: 'dsh-tavern-frame-ready', token: frame.token })
   const option = { type: 'message', message_id: 'latest' }
   const read = () => child.Mvu.getMvuData(option).stat_data
-  const saved = async () => (await open().read(activeChat)).messages.at(-1).variables[0].stat_data
+  const savedCandidates = async () => (await open().read(activeChat)).messages.at(-1).variables.map(value => value.stat_data)
+  const saved = async () => (await savedCandidates())[swipe]
   const write = change => {
     const data = child.Mvu.getMvuData(option)
     change(data.stat_data)
     return child.Mvu.replaceMvuData(data, option)
   }
-  return { child, read, saved, write, calls, replies, wire, hooks, access, fullReads, lifecycle, props,
+  return { child, read, saved, savedCandidates, write, calls, replies, wire, hooks, access, fullReads, lifecycle, props, invalidations,
+    writeLegacy: stat_data => routes.updateTavernHelperVariables({
+      sessionId: props.sessionId, option: { type: 'message', message_id: floors - 1 }, variables: { stat_data }
+    }),
     changeStorage: change => storage.update(id, chat => { change(chat); return chat }),
     refresh: async () => lifecycle.update({ ...props, helperContext: await context() }),
     async replaceChat() {
@@ -193,6 +203,38 @@ test('a stale storage baseline preserves replacement semantics and reconciles co
   await assert.rejects(run.write(data => { data.bag.pear = 3 }), /变量写入目标或字段已变化/)
   assert.equal(run.read().bag.pear, 2)
   assert.equal((await run.saved()).bag.pear, 9)
+})
+
+for (const history of [false, true]) test(`a queued display write cannot overwrite a newer value (history access: ${history})`, async t => {
+  const run = await panel(t, { history, swipe: 1, floors: 64, native: history })
+  let release, reached
+  const waiting = new Promise(resolve => { release = resolve })
+  const dispatched = new Promise(resolve => { reached = resolve })
+  t.after(release)
+  run.hooks.beforeRpc = () => { reached(); return waiting }
+  const rejected = assert.rejects(run.write(data => { data.bag.pear = 2 }), /变量未保存/)
+  await dispatched
+  await run.changeStorage(chat => { chat.messages.at(-1).variables[1].stat_data.bag.apple = 4 })
+  await run.refresh()
+  release()
+  await rejected
+  assert.deepEqual(run.wire[0].result, { ok: true, updated: false, stale: true, runtimeGeneration: 'fixture' })
+  assert.deepEqual(run.invalidations, ['session'])
+  assert.deepEqual({ ...run.read().bag }, { apple: 4 })
+  const [other, selected] = await run.savedCandidates()
+  assert.deepEqual(other, { isolated: true })
+  assert.deepEqual(selected.bag, { apple: 4 })
+  delete run.hooks.beforeRpc
+  await run.write(data => { data.bag.pear = 2 })
+  assert.equal(run.wire[1].result.contextDelta?.messageId, 63)
+  assert.deepEqual((await run.saved()).bag, { apple: 4, pear: 2 })
+})
+
+test('the legacy message replacement protocol still writes without a display baseline', async t => {
+  const run = await panel(t, { swipe: 1 })
+  const result = await run.writeLegacy({ legacy: true })
+  assert.equal(result.updated, true)
+  assert.deepEqual(await run.savedCandidates(), [{ isolated: true }, { legacy: true }])
 })
 
 test('old display baselines cannot write into a replaced chat or new lifecycle', async t => {

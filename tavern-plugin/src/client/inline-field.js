@@ -36,7 +36,7 @@ const INLINE_GLYPHS = { chevDown: "M4.5 6.5 8 10l3.5-3.5", chevRight: "M6.5 4.5 
     edit: "M10.6 2.9a1.4 1.4 0 0 1 2 2L5.5 12 2.8 12.7l.7-2.7zM9.4 4.1l2 2", eyedropper: "M10 3.2l2.8 2.8M11.6 2.4a1.4 1.4 0 0 1 2 2L12 6 10 4zM9.4 4.6l2 2-5.6 5.6-2.6.9.9-2.6z", warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1" };
 function InlineGlyph(props) {
     const h = React.createElement;
-    return h("svg", { className: "fork-inline-glyph", width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
+    return h("svg", { className: "fork-inline-glyph", "data-glyph": props.name, width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
         h("path", { d: INLINE_GLYPHS[props.name], stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" }));
 }
 // the one reset control — a quiet 30px rotate-arrow icon
@@ -153,11 +153,19 @@ function useWindowFullscreen(open, options) {
     }, [open]);
 }
 function useInlinePopup({ focusSelector, alignEnd = false } = {}) {
-    const [open, setOpen] = React.useState(false), [place, setPlace] = React.useState(null), root = React.useRef(null), trigger = React.useRef(null), pop = React.useRef(null);
-    const close = refocus => { setOpen(false); setPlace(null); if (refocus && trigger.current && trigger.current.focus) trigger.current.focus(); };
+    const [open, setOpen] = React.useState(false), [place, setPlace] = React.useState(null), [popOpen, setPopOpen] = React.useState(false), root = React.useRef(null), trigger = React.useRef(null), pop = React.useRef(null);
+    const close = refocus => { setOpen(false); setPlace(null); setPopOpen(false); if (refocus && trigger.current && trigger.current.focus) trigger.current.focus(); };
     const floating = inlineCanPortal();
     // outside press / Esc through the shared popup stack (only the topmost popup closes).
-    useOverlay(open, () => [root.current, pop.current], reason => { setOpen(false); setPlace(null); if (reason === "escape" && trigger.current && trigger.current.focus) trigger.current.focus(); });
+    useOverlay(open, () => [root.current, pop.current], reason => { setOpen(false); setPlace(null); setPopOpen(false); if (reason === "escape" && trigger.current && trigger.current.focus) trigger.current.focus(); });
+    React.useEffect(function () {
+        if (!open || (floating && !place)) { setPopOpen(false); return undefined; }
+        let frame = 0;
+        const enter = () => { frame = 0; setPopOpen(true); };
+        if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(enter);
+        else enter();
+        return () => { if (frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame); };
+    }, [open, floating, Boolean(place)]);
     (React.useLayoutEffect || React.useEffect)(function () {
         if (!open || !floating || typeof window === "undefined") return;
         const update = () => {
@@ -188,10 +196,11 @@ function useInlinePopup({ focusSelector, alignEnd = false } = {}) {
     // The popup element: props of the .fork-inline-pop node and its children.
     const layer = (props, ...children) => {
         const style = floating ? { position: "fixed", top: place ? place.top : -9999, left: place ? place.left : -9999, maxHeight: place ? place.maxHeight : undefined, visibility: place ? undefined : "hidden" } : undefined;
-        const node = React.createElement("div", { ...props, ref: pop, style, "data-floating": floating || undefined, "data-up": place && place.up || undefined }, ...children);
+        const popState = (floating && !place) ? undefined : (popOpen ? "open" : "entering");
+        const node = React.createElement("div", { ...props, ref: pop, style, "data-floating": floating || undefined, "data-up": place && place.up || undefined, "data-pop-state": popState }, ...children);
         return floating ? ReactDOM.createPortal(React.createElement("div", { className: "ap-ui ap-layer fork-inline-layer" }, node), document.body) : node;
     };
-    return { open, setOpen: next => { if (!next) setPlace(null); setOpen(next); }, close, root, trigger, pop, keys, layer };
+    return { open, setOpen: next => { if (!next) { setPlace(null); setPopOpen(false); } setOpen(next); }, close, root, trigger, pop, keys, layer };
 }
 // ↑ ↓ Home End walk a menu's items.
 function inlineMenuKeys(event) {
@@ -664,6 +673,14 @@ function Switch(props) {
 // `fork-gal-config-seg` on the stage, drawn in --gal-ui-*).
 function Segmented(props) {
     const h = React.createElement, p = props || {}, options = p.options || [], value = p.value;
+    const segRef = React.useRef(null);
+    const slidingEnabled = p.sliding !== false && (!p.base || p.base === "ap-segmented");
+    const sliding = useSlidingIndicator(segRef, value, {
+        enabled: slidingEnabled,
+        variant: "pill",
+        selector: 'button[aria-pressed="true"]',
+        deps: [options.length],
+    });
     const live = options.filter(o => !(p.disabled || o[2])), stop = options.some(o => o[0] === value) ? value : live[0] && live[0][0];
     const keys = e => {
         if (p.onKeyDown) p.onKeyDown(e);
@@ -677,7 +694,8 @@ function Segmented(props) {
         const i = options.findIndex(o => o[0] === v), buttons = e.currentTarget && e.currentTarget.querySelectorAll ? e.currentTarget.querySelectorAll("button") : null;
         if (buttons && buttons[i] && buttons[i].focus) buttons[i].focus();
     };
-    return h("div", { className: (p.base || "ap-segmented") + (p.className ? " " + p.className : ""), role: "radiogroup", "aria-label": p.label, onKeyDown: keys },
+    return h("div", { ref: segRef, className: (p.base || "ap-segmented") + (p.className ? " " + p.className : ""), role: "radiogroup", "aria-label": p.label, onKeyDown: keys },
+        sliding.element,
         options.map(([v, text, off, title, extra]) => h("button", { key: String(v), type: "button", role: "radio", "aria-checked": value === v, "aria-pressed": value === v,
             tabIndex: v === stop ? 0 : -1, disabled: p.disabled || off || undefined, title, ...extra, onClick: () => { if (value !== v) p.onChange(v); } }, text)));
 }

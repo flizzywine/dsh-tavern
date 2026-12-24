@@ -20,10 +20,18 @@
 			React.useEffect(function () { if (newest) setSelected(newest.id); }, [props.sessionId, newest && newest.activation]);
 			const ids = statuses.map(function (panel) { return panel.viewId; }).concat(manual.map(function (entry) { return entry.id; }));
 			const active = ids.includes(selected) ? selected : ids[0];
+			const panelTabsRef = React.useRef(null);
+			const panelTabsSliding = useSlidingIndicator(panelTabsRef, active, {
+				enabled: Boolean(view && ids.length > 1),
+				variant: "pill",
+				selector: 'button[aria-selected="true"]',
+				deps: [ids.join(",")],
+			});
 			if (!view || !ids.length) return null;
 			const h = React.createElement;
 			const runtime = h("section", { className: "dsh-tavern-status-runtime" + (ids.length === 1 ? " single-panel" : "") },
-				h("div", { className: "dsh-tavern-panel-toolbar" }, ids.length > 1 ? h("div", { className: "dsh-tavern-panel-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("common.846dedf8") ?? "人物卡面板") },
+				h("div", { className: "dsh-tavern-panel-toolbar" }, ids.length > 1 ? h("div", { ref: panelTabsRef, className: "dsh-tavern-panel-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("common.846dedf8") ?? "人物卡面板") },
+					panelTabsSliding.element,
 					statuses.concat(manual.map(function (entry) { return { viewId: entry.id, title: entry.title }; })).map(function (panel) {
 						return h("button", { key: panel.viewId, role: "tab", type: "button", "aria-selected": active === panel.viewId,
 							className: "dsh-tavern-panel-tab", onClick: function () { setSelected(panel.viewId); } }, panel.title || (globalThis.__dshTavernT?.("turnHistory.c6651916") ?? "角色状态"));

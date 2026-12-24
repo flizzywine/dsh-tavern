@@ -16,14 +16,6 @@
 
 const __dshStCompatLwbInstances = new WeakMap();
 
-function resolveStVirtualDomBridge(hostWindow) {
-    const win = hostWindow || (typeof window !== "undefined" ? window : null);
-    if (!win) return null;
-    if (win.__dshStCompat && win.__dshStCompat.virtualDom) return win.__dshStCompat.virtualDom;
-    if (win.__dshStVirtualDomBridge) return win.__dshStVirtualDomBridge;
-    return null;
-}
-
 function createStCompatLwbBridge({
     window: defaultWindow,
     lwbStreaming,
