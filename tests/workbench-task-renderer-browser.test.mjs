@@ -97,8 +97,8 @@ async function mount(t) {
       return ui.registerWorkbenchTaskRenderer({
         id: 'fixture',
         render(props) {
-          if (fail) throw Error('fixture renderer failure')
           const [count, setCount] = React.useState(0)
+          if (fail === true || (fail === 'update' && count > 0)) throw Error('fixture renderer failure')
           window.latest = props
           return React.createElement('button', {
             type: 'button', 'data-testid': 'renderer', 'data-view': props.view, 'data-busy': props.busy,
@@ -169,7 +169,7 @@ test('首页按注册顺序选全局 renderer，公开只读任务，撤销或�
   assert.equal(snapshot.tasks.at(-1).task, null)
 
   await app.page.evaluate(() => {
-    const old = window.latest
+    const old = window.oldRegistration = window.latest
     window.unload('first')
     void old.startTask('blank')
     old.closeDialog()
@@ -177,12 +177,42 @@ test('首页按注册顺序选全局 renderer，公开只读任务，撤销或�
   await app.button('second 0').waitFor()
   await app.unload('second')
   await app.button(/Dynamic/).waitFor()
+  await app.register('first')
+  await app.button('first 0').waitFor()
+  await app.page.evaluate(async () => {
+    await window.oldRegistration.startTask('blank')
+    window.oldRegistration.closeDialog()
+  })
+  await app.button('first 0').waitFor()
+  await app.unload('first')
   await app.register('broken', true)
   await app.button(/Dynamic/).waitFor()
   assert.equal(app.starts.length, 0)
   await app.button(/空白开始/).click()
   await app.dialog.waitFor({ state: 'detached' })
   assert.equal(app.starts.at(-1).cardTask, '')
+  assert.deepEqual(app.errors, [])
+})
+
+test('渲染更新抛错后旧动作失效，默认首页仍可启动', async t => {
+  const app = await mount(t)
+  await app.register('theme', 'update')
+  await app.open()
+  await app.button('theme 0').waitFor()
+  await app.page.evaluate(() => { window.failedRenderer = window.latest })
+  await app.renderer.click()
+  const blank = app.button(/空白开始/)
+  await blank.waitFor()
+  await app.page.evaluate(() => window.failedRenderer.startTask('blank'))
+  assert.equal(app.starts.length, 0)
+  await app.page.evaluate(async () => {
+    window.failedRenderer.closeDialog()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+  assert.equal(await app.dialog.isVisible(), true)
+  await blank.click()
+  await app.dialog.waitFor({ state: 'detached' })
+  assert.deepEqual(app.starts.map(start => start.cardTask), [''])
   assert.deepEqual(app.errors, [])
 })
 

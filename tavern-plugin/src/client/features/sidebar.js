@@ -17,6 +17,22 @@
 			return React.createElement("div", Object.assign({}, props, { role: "dialog", ["aria-modal"]: "true" }),
 				React.createElement("i", { className: "dsh-tavern-dialog-guard", hidden: true }), ...children);
 		}
+		function WorkbenchTaskRenderer({ renderer, startTask, closeDialog, ...props }) {
+			const mounted = React.useRef(false);
+			// This component sits inside the error boundary, so fallback revokes its actions even if the registration stays active.
+			React.useLayoutEffect(function () {
+				mounted.current = true;
+				return () => { mounted.current = false; };
+			}, []);
+			function canAct() {
+				return mounted.current && tavernUiExtensions.workbenchTaskRenderer() === renderer;
+			}
+			return React.createElement(renderer.render, {
+				...props,
+				startTask: async key => { if (canAct()) await startTask(key); },
+				closeDialog: () => { if (canAct()) closeDialog(); },
+			});
+		}
 		function tavernPluginModeTabs(tasks) {
 			return (Array.isArray(tasks) ? tasks : [])
 				.filter(function (entry) { return entry && typeof entry.task === "string" && entry.task && entry.modeTab && typeof entry.modeTab.label === "string" && entry.modeTab.label; })
@@ -2357,7 +2373,7 @@
 			});
 			function currentWorkbenchHome() {
 				const home = workbenchHome.current;
-				return home?.scope === homeScope && !workbenchLaunching.current && taskRenderer === tavernUiExtensions.workbenchTaskRenderer() ? home : null;
+				return home?.scope === homeScope && !workbenchLaunching.current ? home : null;
 			}
 			async function startWorkbenchTask(key) {
 				const home = currentWorkbenchHome();
@@ -2389,7 +2405,8 @@
 					workbenchTasks.filter(entry => !entry.primary).map(renderWorkbenchTask))) : null;
 			const workbenchHomeContent = taskRenderer ? h("div", { hidden: Boolean(cardEntry) },
 				h(tavernPluginBoundary(), { key: taskRenderer.registration, owner: taskRenderer.owner, fallback: defaultWorkbenchHome },
-					h(taskRenderer.render, {
+					h(WorkbenchTaskRenderer, {
+						renderer: taskRenderer,
 						tasks: Object.freeze(workbenchTasks.map(entry => Object.freeze({
 							key: entry.task,
 							task: entry.task === "blank" ? null : entry.task,
