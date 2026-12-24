@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798079178336,
+  "lastUpdate": 1798082058514,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3024,6 +3024,60 @@ window.BENCHMARK_DATA = {
             "value": 72.95,
             "unit": "MB",
             "extra": "min=67.98, max=74.04, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "c1541b74d81b2555802a77bc1214a0ea9517c4ca",
+          "message": "perf(story): 桌面会话等待读取超过 200ms 再渐入封面，正文就绪立即淡出\n\n触屏和 Android 原生侧栏保留原有入场时序。桌面快开跳过封面挂载，慢开使用可中断的透明度过渡，切换目标时取消旧计时。",
+          "timestamp": "2026-12-24T11:08:57+08:00",
+          "tree_id": "a55ffba643356a8756f315504004a0a698071b8b",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/c1541b74d81b2555802a77bc1214a0ea9517c4ca"
+        },
+        "date": 1798082057287,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 360,
+            "unit": "ms",
+            "extra": "min=344, max=396, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1511,
+            "unit": "ms",
+            "extra": "min=1452, max=1578, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 314,
+            "unit": "ms",
+            "extra": "min=313, max=341, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=100, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.16,
+            "unit": "MB",
+            "extra": "min=70.51, max=73.71, runs=3"
           }
         ]
       }
