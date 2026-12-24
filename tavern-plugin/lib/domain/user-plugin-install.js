@@ -82,6 +82,14 @@ async function fetchOk(fetchImpl, url, accept, signal, host = 'GitHub') {
   return response
 }
 
+const COMMIT_SHA = /^[0-9a-f]{40}$/i
+const JSDELIVR_DEFAULT_BRANCHES = ['main', 'master']
+
+// 分支名里可能带 '/'，jsDelivr 把 @ 后面的整段当 ref，编码后仍指向同一个分支或标签。
+const jsdelivrVersion = ref => encodeURIComponent(String(ref))
+
+const isHeadRef = ref => !ref || String(ref).trim().toUpperCase() === 'HEAD'
+
 async function defaultBranchCommit(source, fetchImpl, timeoutMs) {
   try {
     return await withDeadline(async signal => {
@@ -89,7 +97,7 @@ async function defaultBranchCommit(source, fetchImpl, timeoutMs) {
       const response = await fetchOk(fetchImpl, url, 'application/vnd.github+json', signal)
       if (!response.ok) return null
       const [commit] = await response.json()
-      return /^[a-f0-9]{40}$/i.test(commit?.sha) ? commit.sha : null
+      return COMMIT_SHA.test(commit?.sha) ? commit.sha : null
     }, Math.min(timeoutMs, 5000), '读取 GitHub 默认分支提交超时')
   } catch { return null }
 }
@@ -127,17 +135,19 @@ async function* pluginZipChunks(response, expectedSize) {
 async function githubArchive(source, { fetchImpl, timeoutMs, file }) {
   const api = `https://api.github.com/repos/${source.owner}/${source.repo}`
   const archive = `https://codeload.github.com/${source.owner}/${source.repo}/zip`
-  let ref = source.ref, label = source.ref ? source.ref : '默认分支', warning = ''
+  let ref = source.ref, label = source.ref ? source.ref : '默认分支', warning = '', apiUnavailable = false
   if (!ref) {
     try {
       const latest = await fetchOk(fetchImpl, api + '/releases/latest', 'application/vnd.github+json', AbortSignal.timeout(5000))
       if (latest.ok) { const release = await latest.json(); ref = release.tag_name; label = 'Release ' + release.tag_name }
       // 404 是正常的无 Release；其他失败都说明降级原因。
       else if (latest.status !== 404) {
+        if (latest.status === 403 || latest.status === 429) apiUnavailable = true
         const reason = latest.status === 403 ? 'GitHub 访问次数受限' : 'HTTP ' + latest.status
         warning = 'Release 信息暂不可用（' + reason + '），已改用默认分支'
       }
     } catch (error) {
+      if (error?.network || error?.timeout || error?.name === 'TimeoutError' || error?.name === 'AbortError') apiUnavailable = true
       warning = 'Release 信息暂不可用（' + error.message + '），已改用默认分支'
     }
   }
@@ -168,34 +178,59 @@ async function githubArchive(source, { fetchImpl, timeoutMs, file }) {
       : { files: readZipEntries(bytes, { label: '插件 ZIP', fail, ...PLUGIN_ZIP_LIMITS }) }
     return { ...content, ref: ref || 'HEAD', label, warning }
   } catch (error) {
-    // 换线路时也要把「为什么没装成 Release」带上，不然回退成功后解释就没了。
+    // 换线路时也要把「为什么没装成 Release」和已拿到的具体 ref 带上，不然回退成功后解释或版本就丢了。
     if (warning) error.warning = warning
+    if (ref && !isHeadRef(ref)) error.ref = ref
+    if (apiUnavailable) error.apiUnavailable = true
     throw error
   }
 }
 
+async function fetchJsdelivrListing(source, specifier, fetchImpl, signal, { allowMissing = false } = {}) {
+  const version = jsdelivrVersion(specifier)
+  const listing = await fetchOk(fetchImpl, `${JSDELIVR_API}/${source.owner}/${source.repo}@${version}?structure=flat`, 'application/json', signal, 'jsDelivr')
+  if (listing.status === 404) {
+    if (allowMissing) return null
+    fail('jsDelivr 上找不到 ' + source.owner + '/' + source.repo + '@' + specifier + '，可能仓库不存在或是私有的')
+  }
+  if (!listing.ok) fail('读取 jsDelivr 文件列表失败（HTTP ' + listing.status + '）')
+  let payload
+  try { payload = await listing.json() } catch (error) { fail('jsDelivr 文件列表无法解析（' + error.message + '）') }
+  return { specifier, version, payload }
+}
+
+// jsDelivr 的 @HEAD 文件列表可能缓存陈旧导致少下文件（#2206）：回退前先解析到具体 ref（Release 标签、提交号、分支或标签），绝不请求 @HEAD 列表。
+async function resolveJsdelivrListing(source, { fetchImpl, ref, commit }, signal) {
+  if (!isHeadRef(ref)) return fetchJsdelivrListing(source, String(ref), fetchImpl, signal)
+  if (commit) {
+    const found = await fetchJsdelivrListing(source, commit, fetchImpl, signal, { allowMissing: true })
+    if (found) return found
+  }
+  for (const branch of JSDELIVR_DEFAULT_BRANCHES) {
+    const found = await fetchJsdelivrListing(source, branch, fetchImpl, signal, { allowMissing: true })
+    if (found) return found
+  }
+  const resolved = await fetchOk(fetchImpl, `${JSDELIVR_API}/${source.owner}/${source.repo}/resolved`, 'application/json', signal, 'jsDelivr')
+  if (resolved.ok) {
+    let payload
+    try { payload = await resolved.json() } catch (error) { fail('jsDelivr 版本信息无法解析（' + error.message + '）') }
+    const tag = typeof payload?.version === 'string' ? payload.version.trim() : ''
+    if (tag && !isHeadRef(tag)) return fetchJsdelivrListing(source, tag, fetchImpl, signal)
+  } else if (resolved.status !== 404) {
+    fail('解析 jsDelivr 版本失败（HTTP ' + resolved.status + '）')
+  }
+  fail('jsDelivr 上找不到 ' + source.owner + '/' + source.repo + ' 可用的分支或版本，请指定分支地址，或确认仓库是公开的')
+}
+
 /**
  * 备用线路：GitHub 连不上（国内网络常见只封 github.com）时改从 jsDelivr 拉同一份代码。
- * 默认分支尽量用同一个提交读取清单和文件；显式 ref 原样传递。
- * GitHub API 也不可达时，保留 @HEAD 回退，但 CDN 上的别名可能滞后。
+ * 回退时先解析到具体 ref（Release 标签、提交号、默认分支或标签），不用可能陈旧的 @HEAD 文件列表。
  */
-async function jsdelivrArchive(source, { fetchImpl, timeoutMs }) {
-  const repo = source.owner + '/' + source.repo
-  const requested = source.ref || 'HEAD'
-  const commit = source.ref ? null : await defaultBranchCommit(source, fetchImpl, timeoutMs)
+async function jsdelivrArchive(source, { fetchImpl, timeoutMs, ref, apiUnavailable = false }) {
+  const commit = isHeadRef(ref) && !apiUnavailable ? await defaultBranchCommit(source, fetchImpl, timeoutMs) : null
   return withDeadline(async signal => {
-    // 分支名可能含有 '/'，编码后仍指向同一个分支。
-    const list = ref => fetchOk(fetchImpl, `${JSDELIVR_API}/${repo}@${encodeURIComponent(ref)}?structure=flat`, 'application/json', signal, 'jsDelivr')
-    let specifier = commit || requested
-    let listing = await list(specifier)
-    if (commit && listing.status === 404) {
-      specifier = requested
-      listing = await list(specifier)
-    }
-    if (listing.status === 404) fail('jsDelivr 上找不到 ' + source.owner + '/' + source.repo + '@' + specifier + '，可能仓库不存在或是私有的')
-    if (!listing.ok) fail('读取 jsDelivr 文件列表失败（HTTP ' + listing.status + '）')
-    let payload
-    try { payload = await listing.json() } catch (error) { fail('jsDelivr 文件列表无法解析（' + error.message + '）') }
+    const { specifier, version, payload } = await resolveJsdelivrListing(source, { fetchImpl, ref, commit }, signal)
+    const prefix = `${JSDELIVR_CDN}/${source.owner}/${source.repo}@${version}`
     const wanted = (Array.isArray(payload?.files) ? payload.files : [])
       .map(item => ({ path: String(item?.name || ''), size: Number(item?.size) || 0 }))
       // 列表里是仓库根目录的绝对路径（/lib/x.js），和 ZIP 内条目一个写法。
@@ -208,7 +243,6 @@ async function jsdelivrArchive(source, { fetchImpl, timeoutMs }) {
     }
     if (total > JSDELIVR_MAX_TOTAL) fail('插件超过 150 MB，jsDelivr 下载不合适，请下载 ZIP 后上传')
     const files = new Map()
-    const prefix = `${JSDELIVR_CDN}/${repo}@${encodeURIComponent(specifier)}`
     let next = 0
     const worker = async () => {
       while (next < wanted.length) {
@@ -240,14 +274,19 @@ export async function downloadGithubPlugin(source, { fetchImpl = fetch, timeoutM
   let fallback
   try {
     // 备用线路要逐文件下载（几十到几百个请求），给 GitHub 那条 ZIP 通道四倍的预算。
-    fallback = await jsdelivrArchive(source, { fetchImpl, timeoutMs: timeoutMs * 4 })
+    fallback = await jsdelivrArchive(source, {
+      fetchImpl,
+      timeoutMs: timeoutMs * 4,
+      ref: primary.ref || source.ref,
+      apiUnavailable: Boolean(primary.apiUnavailable),
+    })
   } catch (error) {
     const reason = String(error?.message || error)
     fail(primary.message + '；备用线路 jsDelivr 也没成功（' + reason + '）。' + DOWNLOAD_HINT)
   }
   // GitHub 那边「连不上」的说明和这里的「已改用 jsDelivr」是同一件事，别在一句话里说两遍。
   const earlier = primary.warning && primary.warning.includes('连不上 GitHub') ? '' : primary.warning
-  const freshness = /^[a-f0-9]{40}$/i.test(fallback.ref) ? '' : '无法确认 jsDelivr 上的引用是否为最新'
+  const freshness = COMMIT_SHA.test(fallback.ref) ? '' : '无法确认 jsDelivr 上的引用是否为最新'
   const notes = [earlier, '连不上 GitHub，已改用 jsDelivr（' + fallback.ref + '）', freshness].filter(Boolean)
   return { ...fallback, warning: notes.join('；') }
 }
