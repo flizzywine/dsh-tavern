@@ -11,12 +11,21 @@ const html = `<meta name="viewport" content="width=device-width, initial-scale=1
 .card{position:fixed;bottom:12px;left:10px;right:10px;height:50px}.draft{width:250px;height:44px;display:inline-block}
 button{width:40px;height:40px}</style><div class="chat" data-conversation-scroll></div>
 <div class="card" data-composer-card><div class="draft" data-composer-input>新消息</div><button class="x_primary" aria-busy="false"><svg viewBox="0 0 12 12"><path d="M6 10V2"/></svg></button></div>`
-async function open(t, { reducedMotion = 'no-preference' } = {}) {
+const desktopHtml = `<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;font:14px sans-serif}.chat{position:fixed;inset:0 0 96px;overflow:auto}
+.bubble{position:absolute;right:250px;bottom:48px;background:#f1e4db;border-radius:22px;padding:10px 16px;font-size:14px;line-height:24px}
+.card{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);width:780px;height:64px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;padding:0 12px}
+.draft{width:720px;padding:10px 14px;font-size:14px;line-height:24px;box-sizing:border-box}
+button{width:36px;height:36px;flex:none}</style><div class="chat" data-conversation-scroll></div>
+<div class="card" data-composer-card><div class="draft" data-composer-input>新消息</div><button class="x_primary" aria-busy="false"><svg viewBox="0 0 12 12"><path d="M6 10V2"/></svg></button></div>`
+async function open(t, { reducedMotion = 'no-preference', desktop = false } = {}) {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined, headless: true,
     args: ['--no-sandbox'] })
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion })
-  await page.setContent(html)
+  const page = await browser.newPage(desktop
+    ? { viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false, reducedMotion }
+    : { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion })
+  await page.setContent(desktop ? desktopHtml : html)
   await page.addStyleTag({content:css})
   await page.addScriptTag({content:source + `
     window.motion = tavernSendMotion;
@@ -89,6 +98,124 @@ test('原生矩形按实际 WebView CSS 像素换算，之后宿主点击不会�
   await page.evaluate(() => motion.cancel())
   assert.equal(await ghost.count(), 0)
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
+})
+
+test('桌面鼠标短按发送播放独立桌面过渡，起始宽度紧贴文本且不留隐藏气泡', async t => {
+  const page = await open(t, { desktop: true })
+  assert.equal(await page.evaluate(() => motion.enabled()), true)
+  await page.evaluate(() => {
+    mount('old')
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'desk-1')
+  })
+  const ghost = page.locator('.dsh-tavern-send-flight')
+  await ghost.waitFor()
+  const launchInfo = await ghost.evaluate(el => {
+    const anim = el.getAnimations()[0]
+    const timing = anim?.effect?.getTiming?.() || {}
+    return {
+      profile: el.dataset.dshSendProfile,
+      phase: el.dataset.dshSendPhase,
+      width: parseFloat(el.style.width),
+      padding: el.style.padding,
+      easing: timing.easing,
+      duration: timing.duration,
+      iconDuration: document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null
+    }
+  })
+  assert.equal(launchInfo.profile, 'desktop')
+  assert.equal(launchInfo.phase, 'launch')
+  assert.ok(launchInfo.width > 0 && launchInfo.width < 200, `桌面起飞宽度应紧贴正文而非整栏宽，实得 ${launchInfo.width}`)
+  assert.equal(launchInfo.easing, 'cubic-bezier(0.22, 1, 0.36, 1)')
+  assert.equal(launchInfo.duration, 110)
+  assert.equal(launchInfo.iconDuration, 150)
+
+  await page.evaluate(() => mount('desk-1'))
+  await page.waitForFunction(() => document.querySelector('.dsh-tavern-send-flight')?.dataset.dshSendPhase === 'flight')
+  const flightEasing = await ghost.evaluate(el => el.getAnimations()[0]?.effect?.getTiming?.()?.easing)
+  assert.equal(flightEasing, 'cubic-bezier(0.22, 1, 0.36, 1)')
+  assert.equal(await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => getComputedStyle(el).visibility), 'hidden')
+  assert.equal(await page.locator('[data-dsh-send-request="old"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
+
+  await ghost.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
+  assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
+})
+
+test('桌面键盘 Enter 发送触发桌面动效与图标动画；停止按钮不播图标动画；无气泡时自动收尾', async t => {
+  const page = await open(t, { desktop: true })
+  await page.evaluate(() => {
+    motion.arm('s', input, 'enter')
+    motion.admit('s', '新消息', 'desk-enter')
+  })
+  const ghost = page.locator('.dsh-tavern-send-flight')
+  await ghost.waitFor()
+  const info = await ghost.evaluate(el => ({
+    profile: el.dataset.dshSendProfile,
+    phase: el.dataset.dshSendPhase,
+    iconDuration: document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null
+  }))
+  assert.deepEqual(info, { profile: 'desktop', phase: 'launch', iconDuration: 150 })
+  await ghost.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
+
+  await page.evaluate(() => {
+    const svg = document.querySelector('button svg')
+    svg.innerHTML = '<rect x="3" y="3" width="6" height="6"/>'
+    motion.arm('s', input, 'enter')
+    motion.admit('s', '新消息', 'desk-stop-icon')
+  })
+  await ghost.waitFor()
+  assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.().length ?? 0), 0, '停止图标按钮不应播放发送箭头动画')
+  await ghost.waitFor({ state: 'detached' })
+})
+
+test('桌面减少动态效果关闭动效', async t => {
+  const page = await open(t, { desktop: true })
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-dsh-motion', 'reduced')
+  })
+  assert.equal(await page.evaluate(() => motion.enabled()), false)
+  await page.evaluate(() => {
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'desk-reduced')
+    mount('desk-reduced')
+  })
+  assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
+
+  const reducedPage = await open(t, { desktop: true, reducedMotion: 'reduce' })
+  assert.equal(await reducedPage.evaluate(() => motion.enabled()), false)
+  await reducedPage.evaluate(() => {
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'desk-os-reduced')
+    mount('desk-os-reduced')
+  })
+  assert.equal(await reducedPage.locator('.dsh-tavern-send-flight').count(), 0)
+  assert.equal(await reducedPage.locator('[data-dsh-send-handoff]').count(), 0)
+})
+
+test('移动与桌面 profile 互不干扰：移动端保持原有 mobile 配置与曲线', async t => {
+  const page = await open(t, { desktop: false })
+  await page.evaluate(() => {
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'mob-profile')
+  })
+  const ghost = page.locator('.dsh-tavern-send-flight')
+  await ghost.waitFor()
+  const mobileInfo = await ghost.evaluate(el => {
+    const timing = el.getAnimations()[0]?.effect?.getTiming?.() || {}
+    return {
+      profile: el.dataset.dshSendProfile,
+      easing: timing.easing,
+      duration: timing.duration
+    }
+  })
+  assert.deepEqual(mobileInfo, { profile: 'mobile', easing: 'cubic-bezier(0.2, 0.75, 0.23, 1)', duration: 120 })
+  await page.evaluate(() => mount('mob-profile'))
+  await page.waitForFunction(() => document.querySelector('.dsh-tavern-send-flight')?.dataset.dshSendPhase === 'flight')
+  assert.equal(await ghost.evaluate(el => el.getAnimations()[0]?.effect?.getTiming?.()?.easing), 'cubic-bezier(0.2, 0.75, 0.23, 1)')
+  await ghost.waitFor({ state: 'detached' })
 })
 
 test('长按未提交、拒绝/不同会话与减少动态效果均不制造动效', async t => {
