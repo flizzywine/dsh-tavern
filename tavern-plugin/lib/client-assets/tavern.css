@@ -7091,6 +7091,14 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
 .dsh-tavern-auto-polished { font-size: 12px; color: var(--dsh-tavern-accent-muted); margin-top: 2px; }
 :root:not(.dsh-tavern-polish-enabled) .dsh-tavern-auto-polished { display: none; }
 
+/* Short send: one decor-only, request-matched copy of the actual player bubble. */
+.dsh-tavern-send-flight {
+  position: fixed; pointer-events: none; z-index: var(--dsh-z-floating-tool, 3000);
+  box-sizing: border-box; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
+  transform-origin: top left;
+}
+[data-dsh-send-handoff] { visibility: hidden !important; }
+
 /* 手机端从发送键下方起笔。图层稍后淡入，轻点发送不闪烁；两条路径共用同一时钟。 */
 .dsh-tavern-send-trace {
   position: absolute; inset: 0; z-index: var(--dsh-z-sticky); border-radius: inherit;

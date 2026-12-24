@@ -845,7 +845,9 @@ function createTavernStoryTranscriptFeature(deps) {
 				is_user: userMessageId !== null ? 'true' : undefined
 			}),
 				renderedAttachments,
-				showBubble ? h('div', { className: 'dsh-tavern-user-bubble' },
+				showBubble ? h('div', { className: 'dsh-tavern-user-bubble',
+                    'data-dsh-send-session': props.sessionId,
+                    'data-dsh-send-request': !templateDisplay && !renderedAttachments ? row.requestId || undefined : undefined },
 					templateDisplay && typeof TavernMessageFrame === 'function'
 						? h(TavernMessageFrame, { content: templateDisplay, sessionId: String(props.sessionId || ''), turn: Number(row.inputTurnKey) || 0, partIndex: 'user-template', frameOwner: props.frameOwner, trustedCardMode: trustedCardMode, eager: true })
 						: h('div', { className: 'dsh-tavern-story-body mes_text', style: { whiteSpace: 'pre-wrap' } }, userText)) : null,

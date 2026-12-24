@@ -131,7 +131,7 @@ function createNativeComposer() {
         const phrases = nativeComposerQuickItems(quick.phrases, 12);
         const request = ++serial;
         const message = {
-            type: "open", request, text, dark, accent, labels: nativeComposerLabels(projection),
+            type: "open", request, text, dark, accent, sendMotion: typeof tavernSendMotion !== "undefined" && tavernSendMotion.enabled(), labels: nativeComposerLabels(projection),
             characters, suggestions, phrases,
             caret: last?.rev === snapshot.draftRev ? last.caret : text.length,
             attachments: snapshot.attachmentIds.length > 0,
@@ -167,7 +167,12 @@ function createNativeComposer() {
             if (editors.get(root) !== binding || !root.isConnected || active ||
                 input.state.getSnapshot().draftRev !== updated.draftRev) return;
             const button = root.closest("[data-composer-card]")?.querySelector('button[class*="_primary"][aria-busy="false"]');
-            if (button && !button.disabled && !button.querySelector("svg rect")) button.click();
+            if (button && !button.disabled && !button.querySelector("svg rect")) {
+                if (result.origin && typeof tavernSendMotion !== "undefined") {
+                    try { tavernSendMotion.arm(binding.sessionId, input, "native", result.origin); } catch (_) {}
+                }
+                button.click();
+            }
             else input.notify("info", "暂时无法发送，已保留草稿。");
         });
     }

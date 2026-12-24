@@ -1,5 +1,6 @@
 package io.github.flizzywine.dshtavern.bionic;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.Canvas;
@@ -23,6 +24,8 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowInsetsAnimation;
+import android.webkit.WebView;
 import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -59,11 +62,44 @@ final class FloatingComposer extends TavernPageChannel {
 
     private final Activity activity;
     private Dialog dialog;
+    private WebView page;
     private boolean suppressIme;
 
     FloatingComposer(Activity activity) {
         super("dsh-native-composer-v1");
         this.activity = activity;
+    }
+
+    @Override void sync(WebView web, boolean enabled) {
+        page = enabled ? web : null;
+        super.sync(web, enabled);
+    }
+
+    // Positions are relative to the real WebView in physical pixels. The page
+    // converts using its current CSS viewport width, not a guessed density.
+    private JSONObject sendOrigin(EditText field) throws JSONException {
+        if (page == null || page.getWidth() <= 0 || field.getWidth() <= 0 || field.getHeight() <= 0) return null;
+        int[] from = new int[2], to = new int[2];
+        field.getLocationOnScreen(from);
+        page.getLocationOnScreen(to);
+        return new JSONObject().put("left", from[0] - to[0]).put("top", from[1] - to[1])
+                .put("width", field.getWidth()).put("height", field.getHeight())
+                .put("viewportWidth", page.getWidth());
+    }
+
+    private void postComposerResult(int request, EditText field, boolean send, JSONObject origin) throws JSONException {
+        Editable text = field.getText();
+        JSONArray chips = new JSONArray();
+        for (Chip chip : text.getSpans(0, text.length(), Chip.class)) {
+            int at = text.getSpanStart(chip);
+            if (at >= 0 && at < text.length() && text.charAt(at) == '\ufffc')
+                chips.put(new JSONObject().put("at", at).put("index", chip.index));
+        }
+        JSONObject result = new JSONObject().put("type", "result").put("request", request)
+                .put("send", send).put("text", text.toString())
+                .put("chips", chips).put("caret", field.getSelectionEnd());
+        if (origin != null) result.put("origin", origin);
+        post(result);
     }
 
     // Some Android versions dispatch the dialog's IME to the Activity as well.
@@ -622,6 +658,7 @@ final class FloatingComposer extends TavernPageChannel {
         card.addView(tools, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         UndoHistory history = new UndoHistory(field);
+        final float[] arrowLaunch = {0f};
         final View send = new View(activity) {
             final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas canvas) {
@@ -629,6 +666,8 @@ final class FloatingComposer extends TavernPageChannel {
                 paint.setColor(accent);
                 canvas.drawCircle(cx, cy, dp(20), paint);
                 paint.setColor(Color.luminance(accent) > .4f ? 0xff10312c : Color.WHITE);
+                paint.setAlpha(Math.round(255 * (1f - arrowLaunch[0])));
+                cy -= dp(18) * arrowLaunch[0];
                 paint.setStrokeWidth(dp(2));
                 paint.setStrokeCap(Paint.Cap.ROUND);
                 canvas.drawLine(cx, cy + dp(9), cx, cy - dp(9), paint);
@@ -697,9 +736,68 @@ final class FloatingComposer extends TavernPageChannel {
         boolean enabled = hasAttachments || TextUtils.getTrimmedLength(field.getText()) > 0;
         send.setEnabled(enabled);
         send.setAlpha(enabled ? 1f : .4f);
+        // Keep old frontends compatible. Only the new page explicitly opts in.
+        final boolean animateSend = event.optBoolean("sendMotion", false) && ValueAnimator.areAnimatorsEnabled();
+        final boolean[] sent = {false};
+        final boolean[] exiting = {false};
         send.setOnClickListener(v -> {
+            if (exiting[0] || sent[0] || dialog != panel) return;
             send.setSelected(true);
-            panel.dismiss();
+            if (!animateSend) {
+                panel.dismiss();
+                return;
+            }
+            try {
+                JSONObject origin = sendOrigin(field);
+                // Admission and the existing revision/caret checks on the page
+                // happen immediately; dismissal is no longer the submission gate.
+                sent[0] = true;
+                exiting[0] = true;
+                postComposerResult(request, field, true, origin);
+            } catch (JSONException invalid) {
+                sent[0] = false;
+                exiting[0] = false;
+                panel.dismiss();
+                return;
+            }
+            field.setAlpha(0f);
+            send.setClickable(false);
+            send.animate().scaleX(.93f).scaleY(.93f).setDuration(90).start();
+            ValueAnimator launch = ValueAnimator.ofFloat(0f, 1f);
+            launch.setDuration(110);
+            launch.addUpdateListener(anim -> {
+                if (dialog != panel) return;
+                arrowLaunch[0] = (Float) anim.getAnimatedValue();
+                send.invalidate();
+            });
+            launch.start();
+            row.animate().translationY(dp(18)).alpha(0f).setDuration(175).start();
+            ValueAnimator shade = ValueAnimator.ofInt(0x44, 0);
+            shade.setDuration(230);
+            shade.addUpdateListener(anim -> {
+                if (dialog == panel) backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | 0x050909);
+            });
+            shade.start();
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) controller.hide(WindowInsets.Type.ime());
+            // Some OEM keyboards deliver no animation callbacks. Do not leave
+            // a transparent intercepting dialog over the conversation.
+            backdrop.postDelayed(() -> { if (dialog == panel) panel.dismiss(); }, 360);
+        });
+        backdrop.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            @Override public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
+                if (exiting[0] && dialog == panel) {
+                    Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                            | WindowInsets.Type.ime());
+                    backdrop.setPadding(safe.left + dp(9), safe.top + dp(6), safe.right + dp(9), safe.bottom + dp(8));
+                }
+                return insets;
+            }
+            @Override public void onEnd(WindowInsetsAnimation animation) {
+                if (exiting[0] && dialog == panel && (animation.getTypeMask() & WindowInsets.Type.ime()) != 0)
+                    panel.dismiss();
+            }
         });
 
         backdrop.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -707,7 +805,9 @@ final class FloatingComposer extends TavernPageChannel {
             @Override public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
                 boolean visible = insets.isVisible(WindowInsets.Type.ime());
                 if (seenKeyboard && !visible) {
-                    panel.dismiss();
+                    // The final insets are reported before the animation frames.
+                    // A sending dialog follows onProgress and closes onEnd.
+                    if (!exiting[0]) panel.dismiss();
                     return insets;
                 }
                 seenKeyboard |= visible;
@@ -727,19 +827,9 @@ final class FloatingComposer extends TavernPageChannel {
             if (dialog != panel) return;
             dialog = null;
             activity.getWindow().getDecorView().requestApplyInsets();
-            try {
-                Editable text = field.getText();
-                JSONArray chips = new JSONArray();
-                for (Chip chip : text.getSpans(0, text.length(), Chip.class)) {
-                    int at = text.getSpanStart(chip);
-                    if (at >= 0 && at < text.length() && text.charAt(at) == '\ufffc')
-                        chips.put(new JSONObject().put("at", at).put("index", chip.index));
-                }
-                post(new JSONObject().put("type", "result").put("request", request)
-                        .put("send", send.isSelected()).put("text", text.toString())
-                        .put("chips", chips).put("caret", field.getSelectionEnd()));
-            } catch (JSONException invalid) {
-                disconnect();
+            if (!sent[0]) {
+                try { postComposerResult(request, field, send.isSelected(), null); }
+                catch (JSONException invalid) { disconnect(); }
             }
         });
         dialog = panel;

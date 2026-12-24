@@ -24,7 +24,10 @@ function createPlayerActionDrafts(send, allowed) {
             if (draft?.sending) return;
             const snapshot = input.state.getSnapshot();
             const refs = references(snapshot);
-            if (!refs.length) return original.apply(this, args);
+            if (!refs.length) {
+                try { if (typeof tavernSendMotion !== "undefined") tavernSendMotion.arm(gameId, input, args[1]); } catch (_) {}
+                return original.apply(this, args);
+            }
             if (args[1] !== "click" && args[1] !== "enter") {
                 input.notify("error", "请使用输入框的发送键提交待发行动。");
                 return;

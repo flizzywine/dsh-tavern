@@ -57,6 +57,9 @@
                     try {
                         handle = begin.call(session, { ...input, onRetire(result) { retire(); input.onRetire?.call(this, result); } });
                     } catch (error) { retire(); throw error; }
+                    if (handle?.requestId && typeof tavernSendMotion !== "undefined") {
+                        try { tavernSendMotion.admit(sessionId, text, handle.requestId); } catch (_) {}
+                    }
                     if (handle?.requestId) Promise.resolve()
                         .then(function () { return persistTavernPlayerInput(hostWindow, sessionId, text, handle.requestId); })
                         .catch(function (error) {
