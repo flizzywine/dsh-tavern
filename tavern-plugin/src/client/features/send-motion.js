@@ -21,17 +21,12 @@ function createTavernSendMotion(view) {
             initialRadius: "8px"
         },
         desktop: {
-            launchMs: 110,
-            fadeMs: 130,
             waitMs: 650,
-            minFlightMs: 160,
-            maxFlightMs: 270,
+            enterMs: 220,
             easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-            launchEasing: "cubic-bezier(0.22, 1, 0.36, 1)",
             iconDuration: 150,
             iconUp: -10,
-            iconDown: 7,
-            initialRadius: "12px"
+            iconDown: 7
         }
     };
     let armed = null, active = null, lastPointer = null;
@@ -49,48 +44,6 @@ function createTavernSendMotion(view) {
         return !view.DshTavernNative && !view.matchMedia?.("(pointer: coarse)").matches
             ? "desktop"
             : "mobile";
-    }
-    function measureDesktopOrigin(root, rootRect) {
-        if (!doc.createTreeWalker || !doc.createRange) return null;
-        const walker = doc.createTreeWalker(root, view.NodeFilter?.SHOW_TEXT ?? 4);
-        let firstNode = null, firstOffset = 0, lastNode = null, lastOffset = 0;
-        let node;
-        while ((node = walker.nextNode())) {
-            const value = node.nodeValue || "";
-            const firstMatch = value.search(/\S/);
-            if (firstMatch === -1) continue;
-            if (!firstNode) { firstNode = node; firstOffset = firstMatch; }
-            const trimmedEnd = value.replace(/\s+$/, "").length;
-            lastNode = node;
-            lastOffset = trimmedEnd;
-        }
-        if (!firstNode || !lastNode) return null;
-        let r;
-        try {
-            const range = doc.createRange();
-            range.setStart(firstNode, firstOffset);
-            range.setEnd(lastNode, lastOffset);
-            r = range.getBoundingClientRect();
-        } catch (_) { return null; }
-        if (!validRect(r)) return null;
-        if (r.top < rootRect.top - 4 || r.bottom > rootRect.bottom + 4 ||
-            r.left < rootRect.left - 4 || r.right > rootRect.right + 4) return null;
-        const sourceStyle = view.getComputedStyle(root);
-        const lineHeight = parseFloat(sourceStyle.lineHeight);
-        const fontSize = parseFloat(sourceStyle.fontSize) || 14;
-        let top, height;
-        if (Number.isFinite(lineHeight) && r.height <= lineHeight) {
-            const padY = (lineHeight - r.height) / 2;
-            top = Math.max(rootRect.top, r.top - padY);
-            height = Math.min(rootRect.bottom - top, Math.ceil(lineHeight));
-        } else {
-            const padY = Number.isFinite(lineHeight) ? Math.max(0, Math.min(6, (lineHeight - fontSize) / 2)) : 0;
-            top = Math.max(rootRect.top, r.top - padY);
-            height = Math.min(rootRect.bottom - top, Math.ceil(r.height + padY * 2 + 1));
-        }
-        const width = Math.min(Math.max(1, rootRect.right - r.left), Math.ceil(r.width) + 4);
-        const tight = { left: r.left, top, width, height };
-        return validRect(tight) ? tight : null;
     }
     function validRect(r) {
         return r && [r.left, r.top, r.width, r.height].every(Number.isFinite) &&
@@ -152,6 +105,7 @@ function createTavernSendMotion(view) {
         job.iconAnimation?.cancel();
         job.layer?.remove();
         job.target?.removeAttribute("data-dsh-send-handoff");
+        job.target?.removeAttribute("data-dsh-send-enter");
         if (active === job) active = null;
     }
     function cancel() { armed = null; dispose(active); }
@@ -171,19 +125,7 @@ function createTavernSendMotion(view) {
         cancel();
         const card = root.closest("[data-composer-card]");
         const profile = resolveProfile(source);
-        let rect, tightOrigin = false;
-        if (source === "native") {
-            rect = nativeRect(origin);
-        } else {
-            const rootRect = root.getBoundingClientRect();
-            const tight = profile === "desktop" ? measureDesktopOrigin(root, rootRect) : null;
-            if (tight) {
-                rect = tight;
-                tightOrigin = true;
-            } else {
-                rect = rootRect;
-            }
-        }
+        const rect = source === "native" ? nativeRect(origin) : root.getBoundingClientRect();
         if (!validRect(rect)) return;
         const rawCardRect = card ? card.getBoundingClientRect() : null;
         const cardRect = validRect(rawCardRect) ? rawCardRect : null;
@@ -193,7 +135,7 @@ function createTavernSendMotion(view) {
         const button = profile === "desktop"
             ? (candidateButton && !candidateButton.querySelector("svg rect") ? candidateButton : null)
             : candidateButton;
-        armed = { sessionId: String(sessionId), text, source, profile, root, rect, tightOrigin, cardRect, button, at: now() };
+        armed = { sessionId: String(sessionId), text, source, profile, root, rect, cardRect, button, at: now() };
     }
     function find(job) {
         const nodes = doc.querySelectorAll("[data-dsh-send-request][data-dsh-send-session]");
@@ -221,42 +163,62 @@ function createTavernSendMotion(view) {
             fontFamily: sourceStyle.fontFamily, color: sourceStyle.color,
             lineHeight: sourceStyle.lineHeight, fontSize: sourceStyle.fontSize,
             letterSpacing: sourceStyle.letterSpacing,
-            padding: job.tightOrigin ? "0px" : (sourceStyle.padding || "0"),
+            padding: sourceStyle.padding || "0",
             borderRadius: cfg.initialRadius, backgroundColor: "transparent" });
         job.layer = layer;
         return layer;
     }
+    // Desktop animates the real bubble in place along the right message column
+    // with GPU-only transform/opacity, avoiding cross-screen jumps and reflow.
+    function animateDesktopEnter(job, target, elapsed) {
+        const cfg = PROFILES.desktop;
+        const end = target.getBoundingClientRect();
+        if (!validRect(end) || typeof target.animate !== "function") return dispose(job);
+        const startTime = Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0;
+        if (startTime >= cfg.enterMs - 24) return dispose(job);
+        cancelLayers(job);
+        if (job.target && job.target !== target) job.target.removeAttribute("data-dsh-send-enter");
+        job.target = target;
+        job.destination = end;
+        job.phase = "enter";
+        if (!job.enterStartedAt) job.enterStartedAt = now() - startTime;
+        const composerTop = validRect(job.cardRect) ? job.cardRect.top : job.rect.top;
+        const gap = Math.max(0, composerTop - end.bottom);
+        const liftY = job.enterLiftY ?? (job.enterLiftY = Math.round(Math.max(28, Math.min(48, 28 + gap * .22))));
+        target.setAttribute("data-dsh-send-enter", "desktop");
+        // 中间帧只设 opacity，transform 仅在 0% -> 100% 之间插值，保证单一平滑曲线无折角。
+        const animation = target.animate([
+            { transform: "translate3d(0," + liftY + "px,0) scale(.96)", opacity: 0 },
+            { opacity: 1, offset: .35 },
+            { transform: "translate3d(0,0,0) scale(1)", opacity: 1 }
+        ], { duration: cfg.enterMs, easing: cfg.easing });
+        if (startTime > 0) {
+            try { animation.currentTime = startTime; } catch (_) {}
+        }
+        job.animation = track(job, animation);
+        view.clearTimeout(job.timer);
+        job.timer = view.setTimeout(() => dispose(job), Math.max(40, cfg.enterMs - startTime) + 120);
+        animation.finished.then(() => {
+            if (active === job && job.animation === animation) dispose(job);
+        }, () => {});
+    }
     // The real bubble may not be in the DOM yet. Lift the draft on acceptance
     // anyway, then retarget the same layer the moment the requested bubble exists.
     function launch(job) {
-        const cfg = PROFILES[job.profile];
+        const cfg = PROFILES.mobile;
         const layer = makeLayer(job);
         if (!layer.isConnected) doc.body.appendChild(layer);
         if (typeof layer.animate !== "function") return dispose(job);
         const start = job.rect;
-        let keyframes;
-        if (job.profile === "desktop") {
-            const lift = Math.max(8, Math.min(16, start.height * .38));
-            const columnRight = validRect(job.cardRect) ? job.cardRect.right : view.innerWidth;
-            const right = Math.max(6, Math.min(24, Math.max(0, columnRight - (start.left + start.width)) * .06 + 4));
-            keyframes = [
-                { transform: "translate3d(0,0,0) scale(1)", opacity: 1, boxShadow: "0 0 0 rgba(0,0,0,0)" },
-                { transform: "translate3d(" + right * .7 + "px," + (-lift * .82) + "px,0) scale(1.01)",
-                    opacity: .98, boxShadow: "0 0 0 rgba(0,0,0,0)", offset: .68 },
-                { transform: "translate3d(" + right + "px," + (-lift) + "px,0) scale(1)",
-                    opacity: .96, boxShadow: "0 0 0 rgba(0,0,0,0)" }
-            ];
-        } else {
-            const lift = Math.max(18, Math.min(30, start.height * .55));
-            const right = Math.max(2, Math.min(14, (view.innerWidth - start.left - start.width) * .22 + 4));
-            keyframes = [
-                { transform: "translate3d(0,0,0) scale(1)", opacity: 1, boxShadow: "0 0 0 rgba(0,0,0,0)" },
-                { transform: "translate3d(" + right * .72 + "px," + (-lift * .84) + "px,0) scale(1.04)",
-                    opacity: 1, boxShadow: "0 12px 28px rgba(0,0,0,.18)", offset: .7 },
-                { transform: "translate3d(" + right + "px," + (-lift) + "px,0) scale(1.02)",
-                    opacity: 1, boxShadow: "0 8px 20px rgba(0,0,0,.12)" }
-            ];
-        }
+        const lift = Math.max(18, Math.min(30, start.height * .55));
+        const right = Math.max(2, Math.min(14, (view.innerWidth - start.left - start.width) * .22 + 4));
+        const keyframes = [
+            { transform: "translate3d(0,0,0) scale(1)", opacity: 1, boxShadow: "0 0 0 rgba(0,0,0,0)" },
+            { transform: "translate3d(" + right * .72 + "px," + (-lift * .84) + "px,0) scale(1.04)",
+                opacity: 1, boxShadow: "0 12px 28px rgba(0,0,0,.18)", offset: .7 },
+            { transform: "translate3d(" + right + "px," + (-lift) + "px,0) scale(1.02)",
+                opacity: 1, boxShadow: "0 8px 20px rgba(0,0,0,.12)" }
+        ];
         job.phase = "launch";
         layer.dataset.dshSendPhase = "launch";
         const animation = layer.animate(keyframes, { duration: cfg.launchMs, easing: cfg.launchEasing, fill: "forwards" });
@@ -274,7 +236,7 @@ function createTavernSendMotion(view) {
         }, () => {});
     }
     function animateToTarget(job, target, duration) {
-        const cfg = PROFILES[job.profile];
+        const cfg = PROFILES.mobile;
         const end = target.getBoundingClientRect(), start = job.rect;
         if (!validRect(end) || !validRect(start) || typeof target.animate !== "function") return dispose(job);
         const style = view.getComputedStyle(target);
@@ -294,36 +256,20 @@ function createTavernSendMotion(view) {
         if (style.fontWeight) layer.style.fontWeight = style.fontWeight;
         if (style.fontStyle) layer.style.fontStyle = style.fontStyle;
         const dx = end.left - start.left, dy = end.top - start.top;
+        const arc = Math.min(22, Math.abs(dy) * .12);
         const m = matrix(current.transform);
         const tx = m ? m.m41 : 0, ty = m ? m.m42 : 0;
         const scale = m ? Math.sqrt(m.a * m.a + m.b * m.b) : 1;
-        let arc, midOffset, midProgress, midScale, midShadow, flight;
-        if (job.profile === "desktop") {
-            const dist = Math.hypot(dx - tx, dy - ty);
-            const base = Math.round(Math.max(185, Math.min(cfg.maxFlightMs, 170 + dist * .14)));
-            flight = existed ? Math.max(cfg.minFlightMs, base - (now() - job.startedAt)) : base;
-            arc = Math.min(10, Math.abs(dy) * .06);
-            midOffset = .52;
-            midProgress = .56;
-            midScale = scale + (1 - scale) * .6;
-            midShadow = "0 4px 14px rgba(0,0,0,.08)";
-        } else {
-            arc = Math.min(22, Math.abs(dy) * .12);
-            midOffset = .55;
-            midProgress = .55;
-            midScale = scale + (1 - scale) * .55;
-            midShadow = "0 8px 22px rgba(0,0,0,.14)";
-            flight = Math.max(cfg.minFlightMs, duration);
-        }
+        const flight = Math.max(cfg.minFlightMs, duration);
         const animation = layer.animate([
             { transform: "translate3d(" + tx + "px," + ty + "px,0) scale(" + scale + ")",
                 width: current.width, height: current.height, padding: current.padding,
                 borderRadius: current.borderRadius, backgroundColor: current.backgroundColor,
                 color: current.color, fontSize: current.fontSize, opacity: current.opacity,
                 boxShadow: current.boxShadow },
-            { transform: "translate3d(" + (tx + (dx - tx) * midProgress) + "px," + (ty + (dy - ty) * midProgress - arc) + "px,0) scale(" +
-                    midScale + ")", opacity: 1,
-                boxShadow: midShadow, offset: midOffset },
+            { transform: "translate3d(" + (tx + (dx - tx) * .55) + "px," + (ty + (dy - ty) * .55 - arc) + "px,0) scale(" +
+                    (scale + (1 - scale) * .55) + ")", opacity: 1,
+                boxShadow: "0 8px 22px rgba(0,0,0,.14)", offset: .55 },
             { transform: "translate3d(" + dx + "px," + dy + "px,0) scale(1)",
                 width: end.width + "px", height: end.height + "px", padding: style.padding,
                 borderRadius: style.borderRadius, backgroundColor: style.backgroundColor,
@@ -344,7 +290,7 @@ function createTavernSendMotion(view) {
         const cfg = PROFILES[job.profile];
         job.id = String(requestId);
         job.startedAt = now();
-        job.budget = job.source === "native" ? cfg.nativeBudget : (cfg.budget || cfg.maxFlightMs);
+        job.budget = job.source === "native" ? cfg.nativeBudget : cfg.budget;
         active = job;
         try {
             if (job.button?.isConnected) {
@@ -358,8 +304,14 @@ function createTavernSendMotion(view) {
             }
             job.timer = view.setTimeout(() => dispose(job), cfg.waitMs);
             const target = find(job);
-            if (target) animateToTarget(job, target, job.budget);
-            else launch(job);
+            if (target) {
+                if (job.profile === "desktop") animateDesktopEnter(job, target, 0);
+                else animateToTarget(job, target, job.budget);
+            } else if (job.profile === "desktop") {
+                job.phase = "waiting";
+            } else {
+                launch(job);
+            }
             if (job.disposed) return;
             function schedule() {
                 if (active === job && job.frame == null) job.frame = view.requestAnimationFrame(inspect);
@@ -369,18 +321,27 @@ function createTavernSendMotion(view) {
                 if (active !== job || !enabled() || !job.root.isConnected || doc.hidden) return dispose(job);
                 const next = find(job);
                 if (!next) {
-                    if (job.phase === "flight") dispose(job);
+                    if (job.phase === "flight" || job.phase === "enter") dispose(job);
                     else schedule(); // also handles the host scrolling the new row into view
                     return;
                 }
                 if (!job.target) {
+                    if (job.profile === "desktop") {
+                        animateDesktopEnter(job, next, 0);
+                        return;
+                    }
                     // A bubble that arrives while the fallback is almost gone
                     // should simply appear, not make a faint layer swell back up.
                     if (job.phase === "fade" && Number(snapshot(job.layer).opacity) < .35) return dispose(job);
-                    animateToTarget(job, next, job.profile === "desktop" ? 0 : Math.max(cfg.minFlightMs, job.budget - (now() - job.startedAt)));
+                    animateToTarget(job, next, Math.max(cfg.minFlightMs, job.budget - (now() - job.startedAt)));
                     return;
                 }
                 if (next !== job.target) {
+                    if (job.profile === "desktop") {
+                        const elapsed = Number(job.animation?.currentTime) || (now() - (job.enterStartedAt || job.startedAt));
+                        animateDesktopEnter(job, next, elapsed);
+                        return;
+                    }
                     const r = next.getBoundingClientRect(), d = job.destination;
                     if (Math.abs(r.top - d.top) > 12 || Math.abs(r.left - d.left) > 12) return dispose(job);
                     job.target?.removeAttribute("data-dsh-send-handoff");
@@ -390,9 +351,9 @@ function createTavernSendMotion(view) {
             }
             job.observer = new view.MutationObserver(() => {
                 if (active !== job || job.disposed) return;
-                // Catch the new bubble before paint whenever possible, so it does
-                // not flash in one frame and then get hidden by the handoff.
-                if (!job.target) inspect();
+                // Catch the new bubble (and desktop optimistic replacement) before
+                // paint whenever possible, so it does not flash un-animated for one frame.
+                if (!job.target || job.profile === "desktop") inspect();
                 else schedule();
             });
             job.observer.observe(doc.body, { childList: true, subtree: true, attributes: true,

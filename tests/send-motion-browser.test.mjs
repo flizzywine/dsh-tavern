@@ -100,7 +100,7 @@ test('原生矩形按实际 WebView CSS 像素换算，之后宿主点击不会�
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
 })
 
-test('桌面鼠标短按发送播放独立桌面过渡，起始宽度紧贴文本且不留隐藏气泡', async t => {
+test('桌面鼠标短按发送：箭头即时上推、无跨屏克隆层，真实气泡垂直上浮且 Optimistic 替换无缝续播', async t => {
   const page = await open(t, { desktop: true })
   assert.equal(await page.evaluate(() => motion.enabled()), true)
   await page.evaluate(() => {
@@ -108,66 +108,100 @@ test('桌面鼠标短按发送播放独立桌面过渡，起始宽度紧贴文�
     motion.arm('s', input, 'click')
     motion.admit('s', '新消息', 'desk-1')
   })
-  const ghost = page.locator('.dsh-tavern-send-flight')
-  await ghost.waitFor()
-  const launchInfo = await ghost.evaluate(el => {
-    const anim = el.getAnimations()[0]
+  // 气泡挂载前不创建跨屏克隆层，仅即时播放发送键箭头动画。
+  assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
+  assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null), 150)
+
+  const enterInfo = await page.evaluate(async () => {
+    const bubble = mount('desk-1')
+    const finalRect = bubble.getBoundingClientRect()
+    // MutationObserver 回调在微任务队列中、绘制前执行。
+    await Promise.resolve()
+    const anim = bubble.getAnimations()[0]
     const timing = anim?.effect?.getTiming?.() || {}
     return {
-      profile: el.dataset.dshSendProfile,
-      phase: el.dataset.dshSendPhase,
-      width: parseFloat(el.style.width),
-      padding: el.style.padding,
-      easing: timing.easing,
+      attr: bubble.getAttribute('data-dsh-send-enter'),
+      visibility: getComputedStyle(bubble).visibility,
+      handoffCount: document.querySelectorAll('[data-dsh-send-handoff]').length,
+      flightCount: document.querySelectorAll('.dsh-tavern-send-flight').length,
       duration: timing.duration,
-      iconDuration: document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null
+      easing: timing.easing,
+      startRight: finalRect.right,
+      finalTop: finalRect.top
     }
   })
-  assert.equal(launchInfo.profile, 'desktop')
-  assert.equal(launchInfo.phase, 'launch')
-  assert.ok(launchInfo.width > 0 && launchInfo.width < 200, `桌面起飞宽度应紧贴正文而非整栏宽，实得 ${launchInfo.width}`)
-  assert.equal(launchInfo.easing, 'cubic-bezier(0.22, 1, 0.36, 1)')
-  assert.equal(launchInfo.duration, 110)
-  assert.equal(launchInfo.iconDuration, 150)
+  assert.equal(enterInfo.attr, 'desktop')
+  assert.equal(enterInfo.visibility, 'visible')
+  assert.equal(enterInfo.handoffCount, 0)
+  assert.equal(enterInfo.flightCount, 0)
+  assert.equal(enterInfo.duration, 220)
+  assert.equal(enterInfo.easing, 'cubic-bezier(0.22, 1, 0.36, 1)')
 
-  await page.evaluate(() => mount('desk-1'))
-  await page.waitForFunction(() => document.querySelector('.dsh-tavern-send-flight')?.dataset.dshSendPhase === 'flight')
-  const flightEasing = await ghost.evaluate(el => el.getAnimations()[0]?.effect?.getTiming?.()?.easing)
-  assert.equal(flightEasing, 'cubic-bezier(0.22, 1, 0.36, 1)')
-  assert.equal(await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => getComputedStyle(el).visibility), 'hidden')
-  assert.equal(await page.locator('[data-dsh-send-request="old"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
+  const sample = await page.evaluate(async () => {
+    const el = document.querySelector('[data-dsh-send-request="desk-1"]')
+    const baseRight = parseFloat(getComputedStyle(el).right)
+    const r0 = el.getBoundingClientRect()
+    const beforeReplaceTime = Number(el.getAnimations()[0]?.currentTime ?? 0)
+    await new Promise(r => setTimeout(r, 60))
+    const prevTime = Number(el.getAnimations()[0]?.currentTime ?? beforeReplaceTime)
+    el.remove()
+    const replaced = mount('desk-1')
+    await Promise.resolve()
+    const rAfter = replaced.getBoundingClientRect()
+    const resumedTime = Number(replaced.getAnimations()[0]?.currentTime ?? 0)
+    return {
+      startTop: r0.top,
+      startRight: r0.right,
+      afterRight: rAfter.right,
+      baseRight,
+      prevTime,
+      resumedTime,
+      replacedAttr: replaced.getAttribute('data-dsh-send-enter')
+    }
+  })
+  // 气泡始终贴在右侧气泡列，不漂到对话框中间；且从下方上浮。
+  assert.ok(Math.abs(sample.startRight - enterInfo.startRight) < 6, `气泡不应横移偏离右侧列：start=${sample.startRight}, final=${enterInfo.startRight}`)
+  assert.ok(Math.abs(sample.afterRight - enterInfo.startRight) < 6, `替换后气泡不应偏离右侧列：after=${sample.afterRight}, final=${enterInfo.startRight}`)
+  assert.ok(sample.startTop > enterInfo.finalTop, `气泡应从下方上浮：startTop=${sample.startTop}, finalTop=${enterInfo.finalTop}`)
+  assert.equal(sample.replacedAttr, 'desktop')
+  assert.ok(sample.resumedTime >= sample.prevTime - 1 && sample.resumedTime > 0, `Optimistic 替换应续播而非从 0 重播：prev=${sample.prevTime}, resumed=${sample.resumedTime}`)
 
-  await ghost.waitFor({ state: 'detached' })
-  assert.equal(await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
+  await page.waitForFunction(() => !document.querySelector('[data-dsh-send-enter]'))
+  const settled = await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => ({
+    opacity: getComputedStyle(el).opacity,
+    transform: getComputedStyle(el).transform,
+    top: el.getBoundingClientRect().top
+  }))
+  assert.equal(settled.opacity, '1')
+  assert.ok(settled.transform === 'none' || settled.transform === 'matrix(1, 0, 0, 1, 0, 0)')
+  assert.ok(Math.abs(settled.top - enterInfo.finalTop) < 1)
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
 })
 
-test('桌面键盘 Enter 发送触发桌面动效与图标动画；停止按钮不播图标动画；无气泡时自动收尾', async t => {
+test('桌面键盘 Enter 发送触发图标与气泡入场；停止按钮不播图标动画；无气泡时静默收尾', async t => {
   const page = await open(t, { desktop: true })
   await page.evaluate(() => {
     motion.arm('s', input, 'enter')
     motion.admit('s', '新消息', 'desk-enter')
   })
-  const ghost = page.locator('.dsh-tavern-send-flight')
-  await ghost.waitFor()
-  const info = await ghost.evaluate(el => ({
-    profile: el.dataset.dshSendProfile,
-    phase: el.dataset.dshSendPhase,
-    iconDuration: document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null
-  }))
-  assert.deepEqual(info, { profile: 'desktop', phase: 'launch', iconDuration: 150 })
-  await ghost.waitFor({ state: 'detached' })
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
+  assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null), 150)
+  await page.evaluate(() => mount('desk-enter'))
+  assert.equal(await page.locator('[data-dsh-send-request="desk-enter"]').getAttribute('data-dsh-send-enter'), 'desktop')
+  await page.waitForFunction(() => !document.querySelector('[data-dsh-send-enter]'))
 
+  // 停止图标按钮不播箭头动画；始终无气泡时静默收尾无残留。
   await page.evaluate(() => {
     const svg = document.querySelector('button svg')
     svg.innerHTML = '<rect x="3" y="3" width="6" height="6"/>'
     motion.arm('s', input, 'enter')
     motion.admit('s', '新消息', 'desk-stop-icon')
   })
-  await ghost.waitFor()
   assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.().length ?? 0), 0, '停止图标按钮不应播放发送箭头动画')
-  await ghost.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
+  await page.waitForTimeout(720)
+  assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-enter]').count(), 0)
 })
 
 test('桌面减少动态效果关闭动效', async t => {
@@ -182,6 +216,7 @@ test('桌面减少动态效果关闭动效', async t => {
     mount('desk-reduced')
   })
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-enter]').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
 
   const reducedPage = await open(t, { desktop: true, reducedMotion: 'reduce' })
@@ -192,6 +227,7 @@ test('桌面减少动态效果关闭动效', async t => {
     mount('desk-os-reduced')
   })
   assert.equal(await reducedPage.locator('.dsh-tavern-send-flight').count(), 0)
+  assert.equal(await reducedPage.locator('[data-dsh-send-enter]').count(), 0)
   assert.equal(await reducedPage.locator('[data-dsh-send-handoff]').count(), 0)
 })
 

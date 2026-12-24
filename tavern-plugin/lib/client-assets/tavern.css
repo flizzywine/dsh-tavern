@@ -7139,6 +7139,7 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
   backface-visibility: hidden;
 }
 [data-dsh-send-handoff] { visibility: hidden !important; }
+[data-dsh-send-enter="desktop"] { transform-origin: right bottom; will-change: transform, opacity; }
 
 /* 桌面与触屏共用输入卡描边。图层稍后淡入，轻点发送不闪烁；进度和长按共用同一时钟。 */
 .dsh-tavern-send-trace {
