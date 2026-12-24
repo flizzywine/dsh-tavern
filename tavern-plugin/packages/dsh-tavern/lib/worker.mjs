@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, appendFileSync, rmSync, rmdirSync, lstatSync, realpathSync, openSync, fsyncSync, closeSync, renameSync } from 'node:fs'
-import { join, dirname, resolve } from 'node:path'
+import { basename, join, dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { once } from 'node:events'
 import { execFile, spawn } from 'node:child_process'
@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { inflateRawSync } from 'node:zlib'
 import { installPublishGate, nextUpdateRestartMarker, processAlive, publishResult, stagesNextUpdate, waitForExit, switchProfile, relaunchApp } from './helper.mjs'
 import { waitForOwnedExit } from './processes.mjs'
-import { hasInstalledBridge, hasNextTavern, readManifest } from './state.mjs'
+import { hasInstalledBridge, hasNextTavern, readManifest, validateDesktopLaunch, validateLauncherStorage, validateOriginalRestore } from './state.mjs'
 import { downloadInstaller } from './installer-download.mjs'
 import { recordProfileContinuation } from './startup-profile.mjs'
 import { tavernScript } from './shortcut.mjs'
@@ -179,7 +179,9 @@ async function performJob(request, options) {
   if (request.mode === 'link' && !hasInstalledBridge(readManifest(request.targetDir), request.targetDir)) {
     throw Error('目标配置的酒馆启动器缺失或不完整，未修改当前入口。')
   }
-  if (!['relocate', 'uninstall'].includes(request.mode)) return switchProfile(request, options)
+  if (!['relocate', 'uninstall'].includes(request.mode)) {
+    return switchProfile(request, { ...options, beforePublish: () => validateSwitchStorage(request) })
+  }
   const require = createRequire(import.meta.url)
   const { acquireInstallation } = require('./installation-state.cjs')
   const lease = acquireInstallation({ dshHome: request.home, sourceRoot: request.installation.appDir })
@@ -190,6 +192,7 @@ async function performJob(request, options) {
     const { assertInstallationIdle } = await import('./installation-processes.mjs')
     await assertInstallationIdle(request)
     if (request.mode === 'uninstall' && lstatSync(request.liveDir).isSymbolicLink()) {
+      validateOriginalRestore(jobPaths(request), request.relaunch ?? '')
       if (realpathSync(request.liveDir) !== realpathSync(fresh.installation.profileDir)) throw new Error('desktop 入口不是当前酒馆，未修改其他 profile。')
       // Record intent before the two-step desktop restore: a crash here must
       // also fence standalone installers, not only the bridge pending queue.
@@ -202,7 +205,10 @@ async function performJob(request, options) {
       })
       writeRestore('preparing')
       try {
-        await switchProfile({ ...request, mode: 'unlink' }, { ...options, rename: (from, to) => lease.withOwnership(() => renameSync(from, to)) })
+        await switchProfile({ ...request, mode: 'unlink' }, {
+          ...options, beforePublish: () => validateOriginalRestore(jobPaths(request), request.relaunch ?? ''),
+          rename: (from, to) => lease.withOwnership(() => renameSync(from, to)),
+        })
         writeRestore('completed')
       } catch (error) {
         if (!error.recoveryRequired) {
@@ -236,6 +242,21 @@ async function performJob(request, options) {
   }
 }
 
+function jobPaths(request) {
+  return { host: request.host, home: request.home ?? dirname(request.stateDir), profilesDir: request.profilesRoot }
+}
+
+function validateSwitchStorage(request) {
+  const paths = jobPaths(request)
+  const validate = name => validateLauncherStorage(paths, name, request.relaunch ?? '')
+  if (request.mode === 'link' && request.targetDir) validate(basename(request.targetDir))
+  if (['link', 'unlink'].includes(request.mode)) validate('desktop')
+  if (request.host === 'next' && request.mode === 'install') {
+    validate('tavern')
+    validateDesktopLaunch(paths, request.relaunch ?? '')
+  }
+}
+
 /** Run outside the profiles tree; never relaunch an app after failed recovery. */
 export async function runSwitchJob(job, {
   wait = waitForExit, waitOwned = waitForOwnedExit, perform = performJob,
@@ -246,6 +267,7 @@ export async function runSwitchJob(job, {
   let request
   let exited = false
   let recoveryRequired = false
+  let preventRelaunch = false
   let failed = false
   let outcome
   const persist = result => {
@@ -261,6 +283,7 @@ export async function runSwitchJob(job, {
     }
     log(`已排队 ${request.stamp} (${request.mode})。`)
     try {
+      validateSwitchStorage(request)
       const stagedUpdate = stagesNextUpdate(request)
       const waitForDesktop = async () => {
         if (request.ownership) await waitOwned(request.ownership)
@@ -271,6 +294,7 @@ export async function runSwitchJob(job, {
         if (!stagedUpdate && ['install', 'relocate', 'uninstall'].includes(request.mode) && request.ownership?.descendants?.length) {
           await waitOwned({ roots: request.ownership.descendants }, { timeout: 15000 })
         }
+        validateSwitchStorage(request)
       }
       if (!stagedUpdate && (request.mode !== 'install' || request.host === 'next')) await waitForDesktop()
       // Ancestry alone cannot identify the holder of a directory lock.
@@ -286,12 +310,17 @@ export async function runSwitchJob(job, {
         }
         try { recordProfileContinuation(request.home || dirname(resolve(request.stateDir)), request.mode === 'link' ? 'tavern' : 'desktop') } catch {}
       }
-      const message = stagedUpdate ? '酒馆更新完成。' : request.mode === 'install' ? '酒馆安装完成。' : '切换完成。'
-      persist({ status: 'succeeded', message, updated: stagedUpdate, warning: result?.warning })
+      const message = stagedUpdate ? '酒馆更新完成。' : request.mode === 'install' ? '酒馆安装完成。'
+        : request.mode === 'uninstall' ? '酒馆已卸载，资料已保留。' : '切换完成。'
+      if (result?.relaunchWarning) preventRelaunch = true
+      const warning = result?.relaunchWarning ?? result?.warning
+      persist({ status: 'succeeded', message, updated: stagedUpdate, warning })
+      if (warning) log(warning)
       log(message)
     } catch (error) {
       failed = true
       recoveryRequired = error.recoveryRequired === true
+      preventRelaunch = error.preventRelaunch === true
       log('ERROR: ' + error.message)
       persist({ status: 'failed', message: error.message, code: error.code, recoveryRequired })
     }
@@ -299,17 +328,28 @@ export async function runSwitchJob(job, {
     failed = true
     log('ERROR: ' + error.message)
   } finally {
-    if (exited && !recoveryRequired && request?.relaunch) {
+    if (exited && !recoveryRequired && !preventRelaunch && request?.relaunch) {
       try {
+        validateDesktopLaunch(jobPaths(request), request.relaunch)
         const child = relaunch(request.relaunch, { continueProfile: request.host !== 'next' })
         if (child) await once(child, 'spawn')
         log('已发起桌面启动。')
       } catch (error) {
-        failed = true
-        const message = `${outcome?.message ?? ''} 无法重新打开桌面，请手动启动：${error.message}`
+        const blocked = error.preventRelaunch === true
+        const message = blocked
+          ? '未重新打开桌面。请使用与当前 Profile 资料兼容的宿主。' + error.message
+          : '无法重新打开桌面，请手动启动：' + error.message
         log('ERROR: ' + message)
-        const code = outcome?.status === 'succeeded' ? 'relaunch-failed' : outcome?.code
-        try { persist({ ...outcome, status: 'failed', code, message }) } catch (writeError) {
+        try {
+          if (blocked && request.mode === 'uninstall' && outcome?.status === 'succeeded') {
+            persist({ ...outcome, warning: message })
+          } else {
+            failed = true
+            const code = outcome?.status === 'succeeded' ? (blocked && error.code || 'relaunch-failed') : outcome?.code
+            persist({ ...outcome, status: 'failed', code, message: `${outcome?.message ?? ''} ${message}` })
+          }
+        } catch (writeError) {
+          failed = true
           log('ERROR: 无法保存启动失败记录：' + writeError.message)
         }
       }

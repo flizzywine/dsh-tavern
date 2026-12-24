@@ -77,8 +77,11 @@ export function originalBackup(profilesRoot, stateDir) {
 }
 
 // The caller must own the operation lock and have waited for Desktop and its Host to exit.
-export async function switchProfile({ mode, profilesRoot, stateDir, liveDir, targetDir, stamp }, { rename = renameSync, link = symlinkSync, removeLink = unlinkSync, retry = {} } = {}) {
-  const move = (from, to) => renameWithRetry(from, to, { rename, ...retry })
+export async function switchProfile({ mode, profilesRoot, stateDir, liveDir, targetDir, stamp }, { rename = renameSync, link = symlinkSync, removeLink = unlinkSync, retry = {}, beforePublish = () => {} } = {}) {
+  const move = (from, to, check = () => {}) => renameWithRetry(from, to, { ...retry, rename: (source, target) => {
+    check()
+    return rename(source, target)
+  } })
   const root = realpathSync(profilesRoot)
   if (resolve(liveDir) !== join(resolve(profilesRoot), 'desktop')) throw new Error('只允许切换 desktop 入口')
   const linked = present(liveDir) && lstatSync(liveDir).isSymbolicLink()
@@ -105,7 +108,7 @@ export async function switchProfile({ mode, profilesRoot, stateDir, liveDir, tar
     await move(liveDir, previous)
     moved = true
     if (!linked && receipt) writeJsonAtomic(receipt, { name: basename(previous) })
-    await move(mode === 'link' ? staged : destination, liveDir)
+    await move(mode === 'link' ? staged : destination, liveDir, beforePublish)
   } catch (error) {
     failure = error
     if (moved) {
