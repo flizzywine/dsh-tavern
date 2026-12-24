@@ -539,3 +539,28 @@ test('Chromium：真实 StoryScene/React portal 与生产 CSS 直到原生揭示
   assert.ok(reopened.includes('dsh-story-arrive'))
   await page.waitForFunction(() => !document.querySelector('[data-story-phase]'))
 })
+
+for (const signal of ['panelBack', 'cancelPanel']) {
+  test('skipping confirmation waits for deletion even after ' + signal, async () => {
+    const t = harness(), calls = []
+    let finish
+    t.host.document.querySelector = () => null
+    t.model.current.manage = () => {}
+    t.model.current.deleteConversation = row => {
+      calls.push(row.sessionId)
+      return new Promise(resolve => { finish = resolve })
+    }
+    t.receive('attached')
+    t.receive('panel', 1, 'delete:B')
+    await setImmediate()
+    assert.deepEqual(t.sent.filter(x => x.request), [])
+    t.receive(signal, 1)
+    t.receive('panel', 2, 'delete:B')
+    assert.deepEqual(calls, ['B'])
+    assert.deepEqual(t.sent.filter(x => x.request), [{ type: 'panelFailed', request: 2 }])
+    finish(true)
+    await setImmediate()
+    assert.deepEqual(t.sent.filter(x => x.request === 1), [{ type: 'panelReady', request: 1, terminal: true }])
+    assert.equal(t.host.__dshOpenNativeDrawer(false, false), true)
+  })
+}

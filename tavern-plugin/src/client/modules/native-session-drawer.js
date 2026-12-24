@@ -157,7 +157,16 @@ function connectTavernDrawer(host, port, model) {
 				const result = confirmSession(state, id.slice(0, split), id.slice(split + 1));
 				// Players can disable individual confirmations.
 				route.node = host.document.querySelector(nativePrompt);
-				if (!route.node) return endPanel(route, { terminal: true });
+				if (!route.node) {
+					// Without a confirmation dialog the operation itself must finish before handoff.
+					action = message;
+					const finishAction = ok => {
+						action = null;
+						endPanel(route, ok === false ? { failed: true } : { terminal: true });
+					};
+					Promise.resolve(result).then(finishAction, () => finishAction(false));
+					return;
+				}
 				route.kind = "confirm";
 				waitForPanel(request, nativePrompt);
 				Promise.resolve(result).then(value => endPanel(route, { restore: value === false }), () => endPanel(route, { restore: true }));
@@ -467,6 +476,8 @@ function connectTavernDrawer(host, port, model) {
 		}
 		if (message.type === "cancelPanel" || message.type === "panelBack") {
 			if (direct && message.request === direct.request) {
+				// With confirmation skipped there is no panel to dismiss. Keep the route for the result.
+				if (action?.request === direct.request) return;
 				const prompt = host.document.querySelector(nativePrompt);
 				if (message.type === "cancelPanel") cancelPanel(direct);
 				else if (prompt) dismissDialog(prompt);
