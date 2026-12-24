@@ -480,9 +480,6 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 @keyframes dsh-story-glow { 0%, 44% { opacity: .28; } 25%, 100% { opacity: .9; } }
 :root[data-dsh-motion="reduced"] .dsh-story-vignette::after,
 :root[data-dsh-motion="reduced"] .dsh-tavern-story-loading { animation: none; transition: none; }
-@media (prefers-reduced-motion: reduce) {
-  .dsh-story-vignette::after, .dsh-tavern-story-loading[data-story-transcript] { animation: none; transition: none; }
-}
 .dsh-tavern-story-error { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--dsh-tavern-accent-error); }
 .dsh-tavern-story-input .dsh-tavern-user-bubble { box-sizing: border-box; max-width: min(525px, 82%); }
 .dsh-tavern-illustration { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
@@ -7228,15 +7225,10 @@ html.dsh-tavern-coarse-play [data-composer-card]:not([data-mobile-multiline="tru
 @keyframes dsh-send-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes dsh-send-turn { from { transform: rotate(0); } to { transform: rotate(-360deg); } }
 /* The linear progress still communicates the hold duration; skip ornamental
-   spin, spring and glow for both the in-app and system reduced-motion setting. */
+   spin, spring and glow through the shared data-dsh-motion setting. */
 :root[data-dsh-motion="reduced"] .dsh-tavern-send-caption svg { animation: none; }
 :root[data-dsh-motion="reduced"] .dsh-tavern-send-trace.is-fired .dsh-tavern-send-disc { transition: none; }
 :root[data-dsh-motion="reduced"] .dsh-tavern-send-rail { filter: none; }
-@media (prefers-reduced-motion: reduce) {
-  .dsh-tavern-send-caption svg { animation: none; }
-  .dsh-tavern-send-trace.is-fired .dsh-tavern-send-disc { transition: none; }
-  .dsh-tavern-send-rail { filter: none; }
-}
 /* Opening setup v2 (docs/specs/opening-setup-v2.md §3): the card's form on the prep page. Card tokens --dsh-opening-*
    fall back to the host theme; phone is one column, desktop centre or split (left art, right form). */
 .dsh-tavern-greeting-preview:has(> .dsh-opening-setup) { height: min(78vh, 900px); }
