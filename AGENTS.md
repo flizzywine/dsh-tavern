@@ -45,14 +45,30 @@ DSH Tavern 面向已有酒馆内容生态。发挥 Agent 理解上下文、使�
 - 测试开发中的新功能时，先同步到本机 CLI，再在 CLI 上验证功能。用户说“同步到 CLI”时也直接执行。
 - 在仓库根目录运行 `node bin/dev-sync-cli.mjs`，将本地运行时改动同步到已安装的 CLI，报错时按错误排查。
 - **严禁直接由 Orca / Agent 子进程（含 `IsDaemon: true` 托管任务）拉起 `dsh-tavern start/restart`**：否则进程会归属到 Agent/Orca 生命周期内，在会话空闲、结束或服务重启时被自动回收。必须通过系统服务管理器脱离调用者进程树启动：
-  - **macOS（`launchd`）**：先清理旧任务再由 `launchd` 直接执行（传 `PATH` 和 `HOME` 以保留 nvm / Node 路径）：
+  - **macOS（`launchd`）**：**严禁使用 `launchctl submit`**——它默认带 `OnDemand = false`（等价于 `KeepAlive = true`）且 `AbandonProcessGroup = false`，会导致 `dsh-tavern restart` 退出后每 10 秒被 `launchd` 循环重跑、不断杀旧进程并换新 token，使浏览器一直停在“正在重新连接”；而 `launchctl remove` 又会连带杀掉刚拉起的守护进程。必须用临时 plist 配合 `launchctl bootstrap` 显式声明 `RunAtLoad = true`、`KeepAlive = false`、`AbandonProcessGroup = true`（传 `PATH` 和 `HOME` 以保留 nvm / Node 路径）：
     ```bash
-    launchctl remove com.dsh-tavern.cli-restart 2>/dev/null || true
-    launchctl submit -l com.dsh-tavern.cli-restart -- /usr/bin/env PATH="$PATH" HOME="$HOME" dsh-tavern restart
+    PLIST="/tmp/com.dsh-tavern.cli-restart.plist"
+    UID_NUM="$(id -u)"
+    launchctl bootout "gui/$UID_NUM/com.dsh-tavern.cli-restart" 2>/dev/null || true
+    cat > "$PLIST" <<EOF
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0"><dict>
+      <key>Label</key><string>com.dsh-tavern.cli-restart</string>
+      <key>ProgramArguments</key><array>
+        <string>/usr/bin/env</string><string>PATH=$PATH</string><string>HOME=$HOME</string>
+        <string>dsh-tavern</string><string>restart</string>
+      </array>
+      <key>RunAtLoad</key><true/>
+      <key>KeepAlive</key><false/>
+      <key>AbandonProcessGroup</key><true/>
+    </dict></plist>
+    EOF
+    launchctl bootstrap "gui/$UID_NUM" "$PLIST"
     ```
   - **Linux（`systemd`）**：`systemd-run --user --unit=dsh-tavern-cli-restart --collect --setenv=PATH="$PATH" -- dsh-tavern restart`（无 systemd 时改用 `setsid -f dsh-tavern restart </dev/null >/dev/null 2>&1`）。
   - **Windows**：通过独立于调用者 Job Object 的方式（如 `Start-Process` 或计划任务）启动，避免随 Agent 终端退出被回收。
-- 触发重启后，稍等几秒再运行 `dsh-tavern status`（及必要时 `ps -o pid,ppid,pgid -p <PID>` 确认 `PPID=1`）验证服务进程存活、已脱离 Agent 进程树且端口可达；确认就绪后可清理一次性 label（如 `launchctl remove com.dsh-tavern.cli-restart 2>/dev/null || true`）。
+- 触发重启后，稍等几秒再运行 `dsh-tavern status`（及必要时 `ps -o pid,ppid,pgid -p <PID>` 确认 `PPID=1`）验证服务进程存活、已脱离 Agent 进程树且端口可达；确认就绪后再清理一次性任务（macOS：`launchctl bootout "gui/$(id -u)/com.dsh-tavern.cli-restart" 2>/dev/null || true; rm -f /tmp/com.dsh-tavern.cli-restart.plist`，并复查 `dsh-tavern status` 确认同一 PID 仍存活）。
 
 ## 发布与 CDN
 
