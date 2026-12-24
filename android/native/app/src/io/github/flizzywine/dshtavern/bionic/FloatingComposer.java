@@ -27,6 +27,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowInsetsAnimation;
 import android.webkit.WebView;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -663,11 +664,23 @@ final class FloatingComposer extends TavernPageChannel {
             final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas canvas) {
                 float cx = getWidth() / 2f, cy = getHeight() / 2f;
+                float launch = arrowLaunch[0];
+                paint.setStyle(Paint.Style.FILL);
                 paint.setColor(accent);
+                paint.setAlpha(255);
                 canvas.drawCircle(cx, cy, dp(20), paint);
-                paint.setColor(Color.luminance(accent) > .4f ? 0xff10312c : Color.WHITE);
-                paint.setAlpha(Math.round(255 * (1f - arrowLaunch[0])));
-                cy -= dp(18) * arrowLaunch[0];
+                int arrowColor = Color.luminance(accent) > .4f ? 0xff10312c : Color.WHITE;
+                if (launch > 0f) {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(dp(2));
+                    paint.setColor(arrowColor);
+                    paint.setAlpha(Math.round(140 * (1f - launch)));
+                    canvas.drawCircle(cx, cy, dp(8) + dp(12) * launch, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                }
+                paint.setColor(arrowColor);
+                paint.setAlpha(Math.round(255 * (1f - launch)));
+                cy -= dp(24) * launch;
                 paint.setStrokeWidth(dp(2));
                 paint.setStrokeCap(Paint.Cap.ROUND);
                 canvas.drawLine(cx, cy + dp(9), cx, cy - dp(9), paint);
@@ -762,18 +775,21 @@ final class FloatingComposer extends TavernPageChannel {
             }
             field.setAlpha(0f);
             send.setClickable(false);
-            send.animate().scaleX(.93f).scaleY(.93f).setDuration(90).start();
+            send.animate().scaleX(.84f).scaleY(.84f).setDuration(90).start();
             ValueAnimator launch = ValueAnimator.ofFloat(0f, 1f);
-            launch.setDuration(110);
+            launch.setDuration(120);
+            launch.setInterpolator(new DecelerateInterpolator());
             launch.addUpdateListener(anim -> {
                 if (dialog != panel) return;
                 arrowLaunch[0] = (Float) anim.getAnimatedValue();
                 send.invalidate();
             });
             launch.start();
-            row.animate().translationY(dp(18)).alpha(0f).setDuration(175).start();
+            // The page starts its draft flight on admission; clear the native
+            // card fast enough that the flight is not hidden behind it.
+            row.animate().translationY(dp(22)).alpha(0f).setDuration(135).start();
             ValueAnimator shade = ValueAnimator.ofInt(0x44, 0);
-            shade.setDuration(230);
+            shade.setDuration(160);
             shade.addUpdateListener(anim -> {
                 if (dialog == panel) backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | 0x050909);
             });

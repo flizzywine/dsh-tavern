@@ -7095,7 +7095,8 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
 .dsh-tavern-send-flight {
   position: fixed; pointer-events: none; z-index: var(--dsh-z-floating-tool, 3000);
   box-sizing: border-box; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
-  transform-origin: top left;
+  transform-origin: top left; will-change: transform, opacity, width, height, box-shadow;
+  backface-visibility: hidden;
 }
 [data-dsh-send-handoff] { visibility: hidden !important; }
 
