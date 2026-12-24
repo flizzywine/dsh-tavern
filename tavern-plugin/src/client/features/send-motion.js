@@ -22,16 +22,18 @@ function createTavernSendMotion(view) {
         },
         desktop: {
             waitMs: 650,
-            minFlightMs: 250,
-            maxFlightMs: 350,
-            easing: "cubic-bezier(0.32, 0.08, 0.18, 1)",
-            iconDuration: 150,
+            minFlightMs: 380,
+            maxFlightMs: 480,
+            easing: "cubic-bezier(0.38, 0.04, 0.22, 1)",
+            iconDuration: 220,
             iconUp: -10,
             iconDown: 7
         }
     };
     let armed = null, active = null, lastPointer = null;
+    const placeholderFadeTimers = new WeakMap();
     const normalize = text => String(text || "").trim();
+    const compact = text => String(text || "").replace(/\s+/g, "");
     const enabled = () => Boolean(doc &&
         !view.matchMedia?.("(prefers-reduced-motion: reduce)").matches &&
         doc.documentElement.getAttribute("data-dsh-motion") !== "reduced");
@@ -101,22 +103,74 @@ function createTavernSendMotion(view) {
     }
     function hideSource(job) {
         if (!job?.root?.isConnected || job.sourceHidden) return;
-        if (normalize(job.root.textContent) !== job.text) return;
-        const onInput = () => revealSource(job);
+        if (compact(job.root.textContent) !== compact(job.text)) return;
+        if (!job.onSourceInput) {
+            const onInput = () => { revealSource(job); revealPlaceholder(job, false); };
+            job.onSourceInput = onInput;
+            job.root.addEventListener("input", onInput, { capture: true });
+        }
         job.sourceHidden = true;
-        job.onSourceInput = onInput;
         job.root.setAttribute("data-dsh-send-source-hidden", "");
-        job.root.addEventListener("input", onInput, { capture: true });
     }
     function revealSource(job) {
         if (!job) return;
-        if (job.onSourceInput && job.root) {
-            try { job.root.removeEventListener("input", job.onSourceInput, true); } catch (_) {}
-            job.onSourceInput = null;
-        }
         if (job.sourceHidden) {
             job.sourceHidden = false;
             job.root?.removeAttribute("data-dsh-send-source-hidden");
+        }
+        if (!job.placeholderHidden && job.onSourceInput && job.root) {
+            try { job.root.removeEventListener("input", job.onSourceInput, true); } catch (_) {}
+            job.onSourceInput = null;
+        }
+    }
+    function hidePlaceholder(job) {
+        if (!job?.root?.isConnected) return;
+        const prevFade = placeholderFadeTimers.get(job.root);
+        if (prevFade != null) {
+            view.clearTimeout(prevFade);
+            placeholderFadeTimers.delete(job.root);
+        }
+        job.root.removeAttribute("data-dsh-send-placeholder-fade");
+        if (!job.onSourceInput) {
+            const onInput = () => { revealSource(job); revealPlaceholder(job, false); };
+            job.onSourceInput = onInput;
+            job.root.addEventListener("input", onInput, { capture: true });
+        }
+        job.placeholderHidden = true;
+        job.root.setAttribute("data-dsh-send-placeholder-hidden", "");
+    }
+    function revealPlaceholder(job, smooth) {
+        if (!job) return;
+        if (job.placeholderTimer != null) {
+            view.clearTimeout(job.placeholderTimer);
+            job.placeholderTimer = null;
+        }
+        const wasHidden = job.placeholderHidden;
+        job.placeholderHidden = false;
+        const root = job.root;
+        if (root) {
+            root.removeAttribute("data-dsh-send-placeholder-hidden");
+            const prevFade = placeholderFadeTimers.get(root);
+            if (prevFade != null) {
+                view.clearTimeout(prevFade);
+                placeholderFadeTimers.delete(root);
+            }
+            if (smooth && wasHidden && root.isConnected) {
+                root.setAttribute("data-dsh-send-placeholder-fade", "");
+                const timer = view.setTimeout(() => {
+                    if (placeholderFadeTimers.get(root) === timer) {
+                        placeholderFadeTimers.delete(root);
+                        root.removeAttribute("data-dsh-send-placeholder-fade");
+                    }
+                }, 220);
+                placeholderFadeTimers.set(root, timer);
+            } else if (!smooth) {
+                root.removeAttribute("data-dsh-send-placeholder-fade");
+            }
+        }
+        if (!job.sourceHidden && job.onSourceInput && root) {
+            try { root.removeEventListener("input", job.onSourceInput, true); } catch (_) {}
+            job.onSourceInput = null;
         }
     }
     function validRect(r) {
@@ -175,8 +229,10 @@ function createTavernSendMotion(view) {
         job.observer?.disconnect();
         if (job.frame != null) view.cancelAnimationFrame(job.frame);
         if (job.timer != null) view.clearTimeout(job.timer);
+        if (job.placeholderTimer != null) { view.clearTimeout(job.placeholderTimer); job.placeholderTimer = null; }
         cancelLayers(job);
         revealSource(job);
+        revealPlaceholder(job, false);
         job.iconAnimation?.cancel();
         job.layer?.remove();
         job.target?.removeAttribute("data-dsh-send-handoff");
@@ -287,19 +343,22 @@ function createTavernSendMotion(view) {
         const fromX = job.rect.left - (end.left + padL);
         const fromY = job.rect.top - (end.top + padT);
         const dist = Math.hypot(fromX, fromY);
-        const flight = Math.round(Math.max(cfg.minFlightMs, Math.min(cfg.maxFlightMs, 215 + dist * .18)));
+        const flight = Math.round(Math.max(cfg.minFlightMs, Math.min(cfg.maxFlightMs, 330 + dist * .24)));
         job.phase = "flight";
         const animation = layer.animate([
-            { transform: "translate3d(" + fromX + "px," + fromY + "px,0) scale(.98)",
+            { transform: "translate3d(" + fromX + "px," + fromY + "px,0) scale(.985)",
                 backgroundColor: transparentOf(style.backgroundColor),
-                boxShadow: "0 0 0 rgba(0,0,0,0)", opacity: .98 },
+                boxShadow: "0 0 0 rgba(0,0,0,0)", opacity: 1 },
             { backgroundColor: style.backgroundColor,
-                boxShadow: "0 8px 22px rgba(0,0,0,.09)", opacity: 1, offset: .35 },
+                boxShadow: "0 10px 26px rgba(0,0,0,.08)", opacity: 1, offset: .28 },
+            { boxShadow: "0 4px 12px rgba(0,0,0,.04)", offset: .75 },
             { transform: "translate3d(0,0,0) scale(1)",
                 backgroundColor: style.backgroundColor,
                 boxShadow: shadow(style.boxShadow), opacity: 1 }
         ], { duration: flight, easing: cfg.easing, fill: "forwards" });
         job.animation = track(job, animation);
+        if (job.placeholderTimer != null) view.clearTimeout(job.placeholderTimer);
+        job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), Math.round(flight * .55));
         view.clearTimeout(job.timer);
         job.timer = view.setTimeout(() => dispose(job), flight + 140);
         animation.finished.then(() => {
@@ -397,6 +456,7 @@ function createTavernSendMotion(view) {
         job.budget = job.source === "native" ? cfg.nativeBudget : cfg.budget;
         active = job;
         try {
+            if (job.profile === "desktop") hidePlaceholder(job);
             if (job.button?.isConnected) {
                 const icon = job.button.querySelector("svg");
                 job.iconAnimation = icon?.animate?.([
@@ -423,7 +483,7 @@ function createTavernSendMotion(view) {
             function inspect() {
                 job.frame = null;
                 if (active !== job || !enabled() || !job.root.isConnected || doc.hidden) return dispose(job);
-                if (job.sourceHidden && normalize(job.root.textContent) !== job.text) revealSource(job);
+                if (job.sourceHidden && compact(job.root.textContent) !== compact(job.text)) revealSource(job);
                 const next = find(job);
                 if (!next) {
                     if (job.phase === "flight") dispose(job);
@@ -461,9 +521,10 @@ function createTavernSendMotion(view) {
             }
             job.observer = new view.MutationObserver(() => {
                 if (active !== job || job.disposed) return;
-                // Catch the new bubble before paint whenever possible, so it does
-                // not flash in one frame and then get hidden by the handoff.
-                if (!job.target) inspect();
+                // Catch the new bubble (and desktop optimistic replacement) before
+                // paint whenever possible, so it does not flash in one frame and
+                // overlap with the flight layer.
+                if (!job.target || (job.profile === "desktop" && !job.target.isConnected)) inspect();
                 else schedule();
             });
             job.observer.observe(doc.body, { childList: true, subtree: true, attributes: true,

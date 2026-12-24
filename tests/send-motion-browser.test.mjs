@@ -13,11 +13,14 @@ button{width:40px;height:40px}</style><div class="chat" data-conversation-scroll
 <div class="card" data-composer-card><div class="draft" data-composer-input>新消息</div><button class="x_primary" aria-busy="false"><svg viewBox="0 0 12 12"><path d="M6 10V2"/></svg></button></div>`
 const desktopHtml = `<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body{margin:0;font:14px sans-serif}.chat{position:fixed;inset:0 0 96px;overflow:auto}
-.bubble{position:absolute;right:250px;bottom:48px;background:#f1e4db;border-radius:22px;padding:10px 16px;font-size:14px;line-height:24px}
+.bubble{position:absolute;right:250px;bottom:48px;background:#f1e4db;border-radius:22px;padding:10px 16px;font-size:14px;line-height:24px;white-space:pre-wrap}
 .card{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);width:780px;height:64px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;padding:0 12px}
+.grow{position:relative;flex:none}
 .draft{width:720px;padding:10px 14px;font-size:14px;line-height:24px;box-sizing:border-box}
+.draft p{margin:0}
+.placeholder{position:absolute;left:14px;top:10px;color:#999;pointer-events:none;font-size:14px;line-height:24px}
 button{width:36px;height:36px;flex:none}</style><div class="chat" data-conversation-scroll></div>
-<div class="card" data-composer-card><div class="draft" data-composer-input>新消息</div><button class="x_primary" aria-busy="false"><svg viewBox="0 0 12 12"><path d="M6 10V2"/></svg></button></div>`
+<div class="card" data-composer-card><div class="grow"><div class="draft" data-composer-input>新消息</div><div class="placeholder" data-composer-placeholder="true">下一步行动</div></div><button class="x_primary" aria-busy="false"><svg viewBox="0 0 12 12"><path d="M6 10V2"/></svg></button></div>`
 async function open(t, { reducedMotion = 'no-preference', desktop = false } = {}) {
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined, headless: true,
     args: ['--no-sandbox'] })
@@ -100,17 +103,25 @@ test('原生矩形按实际 WebView CSS 像素换算，之后宿主点击不会�
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
 })
 
-test('桌面鼠标短按发送：箭头即时上推、无预起飞重影，气泡同尺寸 GPU 平滑滑行且 Optimistic 替换与滚动跟随准确落位', async t => {
+test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位符与原文、气泡舒缓滑行且 Optimistic 替换同步隐藏无闪烁', async t => {
   const page = await open(t, { desktop: true })
   assert.equal(await page.evaluate(() => motion.enabled()), true)
-  await page.evaluate(() => {
+  const admitState = await page.evaluate(() => {
     mount('old')
     motion.arm('s', input, 'click')
     motion.admit('s', '新消息', 'desk-1')
+    return {
+      flightCount: document.querySelectorAll('.dsh-tavern-send-flight').length,
+      iconDuration: document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null,
+      phHidden: document.querySelector('.draft').hasAttribute('data-dsh-send-placeholder-hidden'),
+      phOpacity: getComputedStyle(document.querySelector('[data-composer-placeholder]')).opacity
+    }
   })
-  // 气泡挂载前不创建预起飞克隆层，仅即时播放发送键箭头动画。
-  assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
-  assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null), 150)
+  // 气泡挂载前不创建预起飞克隆层，立即播放图标动画并隐藏兄弟占位符避免重合。
+  assert.equal(admitState.flightCount, 0)
+  assert.equal(admitState.iconDuration, 220)
+  assert.equal(admitState.phHidden, true)
+  assert.equal(admitState.phOpacity, '0')
 
   const flightInfo = await page.evaluate(async () => {
     const bubble = mount('desk-1')
@@ -132,7 +143,6 @@ test('桌面鼠标短按发送：箭头即时上推、无预起飞重影，气�
       duration: timing.duration,
       easing: timing.easing,
       inputLeft: inputRect.left,
-      bubbleLeft: bubbleRect.left,
       startLeft: layer ? layer.getBoundingClientRect().left : NaN
     }
   })
@@ -142,13 +152,12 @@ test('桌面鼠标短按发送：箭头即时上推、无预起飞重影，气�
   assert.ok(Math.abs(flightInfo.layerHeight - flightInfo.bubbleHeight) < 1, `飞行层高度应锁定为最终气泡高度：layer=${flightInfo.layerHeight}, bubble=${flightInfo.bubbleHeight}`)
   assert.equal(flightInfo.bubbleVis, 'hidden')
   assert.equal(flightInfo.srcHidden, true, '宿主未清空草稿前应临时隐藏输入框原文消除双影')
-  assert.equal(flightInfo.easing, 'cubic-bezier(0.32, 0.08, 0.18, 1)')
-  assert.ok(flightInfo.duration >= 250 && flightInfo.duration <= 350, `桌面时长应在 250..350ms 区间，实得 ${flightInfo.duration}`)
-  // 第 0 帧应贴合输入框起点，而非首帧跳到对话框中间。
+  assert.equal(flightInfo.easing, 'cubic-bezier(0.38, 0.04, 0.22, 1)')
+  assert.ok(flightInfo.duration >= 380 && flightInfo.duration <= 480, `桌面时长应在 380..480ms 区间，实得 ${flightInfo.duration}`)
   assert.ok(Math.abs(flightInfo.startLeft - flightInfo.inputLeft) < 40, `第 0 帧应贴近输入框起点：startLeft=${flightInfo.startLeft}, inputLeft=${flightInfo.inputLeft}`)
   assert.equal(await page.locator('[data-dsh-send-request="old"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
 
-  // 宿主清空草稿后立即恢复输入框；Optimistic 替换和滚动后仍准确跟踪并无重播。
+  // Optimistic 替换必须在微任务阶段即同步隐藏新气泡，避免闪 1 帧重合。
   const trackInfo = await page.evaluate(async () => {
     const draft = document.querySelector('.draft')
     draft.textContent = ''
@@ -161,13 +170,15 @@ test('桌面鼠标短按发送：箭头即时上推、无预起飞重影，气�
     oldBubble.remove()
     const nextBubble = mount('desk-1')
     nextBubble.style.bottom = '96px'
+    await Promise.resolve()
+    const syncReplacedVis = getComputedStyle(nextBubble).visibility
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
     const layer = document.querySelector('.dsh-tavern-send-flight')
     const resumedAnim = layer?.getAnimations?.()[0]
     const nextRect = nextBubble.getBoundingClientRect()
     return {
       srcHiddenAfterClear,
-      nextVis: getComputedStyle(nextBubble).visibility,
+      syncReplacedVis,
       sameAnim: prevAnim === resumedAnim,
       resumedTime: Number(resumedAnim?.currentTime ?? 0),
       prevTime,
@@ -178,7 +189,7 @@ test('桌面鼠标短按发送：箭头即时上推、无预起飞重影，气�
     }
   })
   assert.equal(trackInfo.srcHiddenAfterClear, false, '草稿清空后必须立即移除隐藏属性')
-  assert.equal(trackInfo.nextVis, 'hidden')
+  assert.equal(trackInfo.syncReplacedVis, 'hidden', 'Optimistic 替换后新气泡应在绘制前同步隐藏')
   assert.equal(trackInfo.sameAnim, true, 'Optimistic 替换不应重启动画')
   assert.ok(trackInfo.resumedTime >= trackInfo.prevTime)
   assert.ok(Math.abs(trackInfo.layerStyleLeft - trackInfo.nextLeft) < 1)
@@ -188,6 +199,37 @@ test('桌面鼠标短按发送：箭头即时上推、无预起飞重影，气�
   assert.equal(await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-composer-placeholder]').evaluate(el => getComputedStyle(el).opacity), '1')
+})
+
+test('桌面 Lexical 多行 <br> 草稿同样临时隐藏原文，避免双影重合', async t => {
+  const page = await open(t, { desktop: true })
+  const result = await page.evaluate(async () => {
+    const draftText = '第一行\n第二行'
+    const draftEl = document.querySelector('.draft')
+    draftEl.innerHTML = '<p><span>第一行</span><br><span>第二行</span></p>'
+    const multiInput = {
+      state: { getSnapshot: () => ({ draft: draftText, phase: 'plain', attachmentIds: [], occurrences: [] }) },
+      editor: { getRootElement: () => draftEl, isComposing: () => false },
+      draftEditor: { projection: { quotes: [] } }
+    }
+    motion.arm('s', multiInput, 'click')
+    motion.admit('s', draftText, 'desk-multi')
+    mount('desk-multi', 's', draftText)
+    await Promise.resolve()
+    return {
+      srcHidden: draftEl.hasAttribute('data-dsh-send-source-hidden'),
+      phHidden: draftEl.hasAttribute('data-dsh-send-placeholder-hidden'),
+      spanColor: getComputedStyle(draftEl.querySelector('span')).color
+    }
+  })
+  assert.equal(result.srcHidden, true, '多行 <br> 草稿应匹配 compact 文本并隐藏原文')
+  assert.equal(result.phHidden, true)
+  assert.equal(result.spanColor, 'rgba(0, 0, 0, 0)')
+  await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
 })
 
 test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播图标动画；无气泡时静默收尾', async t => {
@@ -197,7 +239,7 @@ test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播�
     motion.admit('s', '新消息', 'desk-enter')
   })
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
-  assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null), 150)
+  assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null), 220)
   await page.evaluate(() => mount('desk-enter'))
   const ghost = page.locator('.dsh-tavern-send-flight')
   await ghost.waitFor()
@@ -205,6 +247,7 @@ test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播�
   assert.equal(await ghost.getAttribute('data-dsh-send-phase'), 'flight')
   await ghost.waitFor({ state: 'detached' })
   assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
 
   // 停止图标按钮不播箭头动画；始终无气泡时静默收尾无残留。
   await page.evaluate(() => {
@@ -218,6 +261,7 @@ test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播�
   await page.waitForTimeout(720)
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
 })
 
 test('桌面减少动态效果关闭动效', async t => {

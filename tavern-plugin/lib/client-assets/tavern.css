@@ -7147,6 +7147,13 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
   color: transparent !important;
   caret-color: transparent !important;
 }
+[data-dsh-send-placeholder-hidden] ~ :is([data-composer-placeholder], [class*="_placeholder"]) {
+  opacity: 0 !important;
+  transition: none !important;
+}
+[data-dsh-send-placeholder-fade] ~ :is([data-composer-placeholder], [class*="_placeholder"]) {
+  transition: opacity 200ms ease-out;
+}
 
 /* 桌面与触屏共用输入卡描边。图层稍后淡入，轻点发送不闪烁；进度和长按共用同一时钟。 */
 .dsh-tavern-send-trace {
