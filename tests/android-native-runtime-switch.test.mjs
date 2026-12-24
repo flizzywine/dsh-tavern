@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { existsSync, readdirSync } from 'node:fs'
-import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -354,11 +355,75 @@ test('覆盖安装新版 APK 后校对运行时：兼容则保持用户选择，
   assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.2.2-rc.5/runtime')
 })
 
+test('cold APK recovery fences live and uncertain installers and reclaims only an aged, exited owner', async t => {
+  const root = await makeApkRoot(t)
+  const dshHome = path.join(root, 'home/.dsh-tavern')
+  const ownership = path.join(REPO, 'bin/installation-state.cjs')
+  const { acquireInstallation } = createRequire(import.meta.url)(ownership)
+  const ownerFile = path.join(dshHome, '.tavern-install.lock/owner.json')
+  const pointer = path.join(root, 'active-runtime.json')
+  const journal = path.join(root, 'runtime-switch-backup/meta.json')
+  const workspace = path.join(dshHome, 'profile-data/tavern/storages/workspace.json')
+  const schedule = path.join(dshHome, 'profile-data/tavern/storages/schedule.json')
+  const deps = path.join(root, 'src/tavern-plugin/node_modules/.dsh-host-deps.json')
+  const verify = files => Promise.all(files.map(file => readFile(file, 'utf8')))
+  const changed = [workspace, schedule, deps]
+  for (const file of [workspace, schedule]) await put(file, JSON.stringify({ unit: { version: 2 }, before: file }))
+  await put(deps, 'bundled host dependencies')
+  const original = await verify(changed)
+  const preferred = '0.3.0-rc.2'
+  await makeFakeDshRuntime(path.join(root, 'runtimes', preferred, 'runtime'), preferred)
+  runTool(root, 'runtime-reconcile', '--bundled', '0.2.2-rc.5', '--preferred', preferred, '--node-version', '24.24.0')
+  for (const file of changed) await put(file, 'incomplete alignment')
+  const retained = [...changed, pointer, journal]
+  const before = await verify(retained)
+  const pending = message => assert.throws(() => runTool(root, 'runtime-recover'), error => error.stdout.includes(message))
+  const ageOwner = async () => {
+    const owner = JSON.parse(await readFile(ownerFile, 'utf8'))
+    const earlier = Date.now() - 120_000
+    await put(ownerFile, JSON.stringify({ ...owner, startedAt: earlier, updatedAt: earlier }))
+    await utimes(ownerFile, earlier / 1000, earlier / 1000)
+  }
+
+  const live = acquireInstallation({ dshHome })
+  await ageOwner()
+  pending('尚未确认所有写入者均已退出')
+  assert.equal(live.owner.pid, process.pid)
+  assert.deepEqual(await verify(retained), before)
+  live.release()
+
+  await put(ownerFile, '{')
+  pending('无法核实锁的所有者')
+  assert.equal(await readFile(ownerFile, 'utf8'), '{')
+  assert.deepEqual(await verify(retained), before)
+  await rm(path.dirname(ownerFile), { recursive: true })
+
+  const abandoned = spawnSync(process.execPath, ['-e',
+    'require(process.argv[1]).acquireInstallation({dshHome:process.argv[2]}); process.kill(process.pid,"SIGKILL");',
+    ownership, dshHome])
+  assert.notEqual(abandoned.status, 0, String(abandoned.stderr))
+  const owner = JSON.parse(await readFile(ownerFile, 'utf8'))
+  assert.equal(owner.pid, abandoned.pid)
+  assert.throws(() => process.kill(owner.pid, 0), { code: 'ESRCH' })
+  pending('尚未确认所有写入者均已退出')
+  assert.deepEqual(await verify(retained), before)
+  await ageOwner()
+  assert.equal(runTool(root, 'runtime-recover').active, '0.2.2-rc.5')
+  assert.deepEqual(await verify(changed), original)
+  assert.equal(existsSync(path.dirname(ownerFile)), false)
+  assert.equal(existsSync(journal), false)
+  assert.deepEqual(runTool(root, 'runtime-recover'), { kind: 'runtime-recovery', noop: true })
+  assert.equal(runTool(root, 'runtime-guard').version, '0.2.2-rc.5')
+})
+
 test('APK Java alignment commits only after installation and rolls back before a bundled start', async () => {
   const source = await readFile(path.join(REPO, 'android/native/app/src/io/github/flizzywine/dshtavern/bionic/TavernService.java'), 'utf8')
   const body = source.slice(source.indexOf('private void reconcileRuntimeAfterUpgrade('), source.indexOf('private void loadRuntimeCatalog('))
   assert.match(body, /tool\("runtime-reconcile"[^]*tool\("install"[^]*"--runtime-switch"\);\s*tool\("runtime-commit"\);[^]*catch \(Throwable alignErr\)[^]*requireRuntimeWritersStopped\(\);\s*JSONObject fallback = tool\("runtime-rollback"\)/)
   assert.match(body, /if \(!bundledId\.equals\(fallback\.optString\("active"\)\)\)\s*\{\s*throw new IOException/)
+  assert.match(source, /private void ensurePayload\([^)]*\)[^{]*\{\s*recoverInterruptedRuntimeSwitch\(\);/)
+  assert.match(source, /private void repair\(\)[^{]*\{\s*recoverInterruptedRuntimeSwitch\(\);/)
+  assert.match(source, /private void recoverInterruptedRuntimeSwitch\(\)[^{]*\{[^}]*requireRuntimeWritersStopped\(\);\s*tool\("runtime-recover"\);/)
 })
 
 test('0.3 ↔ 0.4 存储 v3 跨版本守卫：自动备份 v2、失败回滚 storages/、阻断直接降级并支持显式恢复', async (t) => {

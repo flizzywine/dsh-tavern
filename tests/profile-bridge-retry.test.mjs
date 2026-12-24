@@ -3,13 +3,17 @@ import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { syncBuiltinESMExports } from 'node:module'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, renameSync, realpathSync, existsSync, readdirSync, rmSync, cpSync, symlinkSync, unlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, renameSync, realpathSync, existsSync, readdirSync, rmSync, copyFileSync, cpSync, symlinkSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { removeTreeSync } from '../bin/portable-fs.mjs'
 import { switchProfile, renameWithRetry, readLastResult, scheduleSwitch, waitForExit } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { listBackups, validateTarget, listProfiles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 import { runSwitchJob } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
+import { validateInstallationRequest } from '../tavern-plugin/packages/dsh-tavern/lib/installation.mjs'
+import { apply } from '../tavern-plugin/packages/dsh-tavern/index.js'
 
 function fixture(t) {
   const home = mkdtempSync(join(tmpdir(), 'pb-retry-'))
@@ -57,7 +61,7 @@ function launcherStorageFixture(t, host = 'desktop') {
     request: { ...request, host, home, relaunch: executable },
     paths: { host, home, profilesDir: request.profilesRoot, activeDir: request.liveDir, activeName: 'desktop' },
     executable,
-    writeStorage: version => putJson(join(home, 'profile-data/tavern/storages/workspace.json'), { unit: { version } }),
+    writeStorage: (version, profile = 'tavern') => putJson(join(home, 'profile-data', profile, 'storages/workspace.json'), { unit: { version } }),
   }
 }
 
@@ -104,6 +108,111 @@ test('NEXT managed install checks the runtime and storage before scheduling a re
   }), 1)
   assert.equal(readLastResult(request.stateDir).code, 'STORAGE_V3_DOWNGRADE_BLOCKED')
   assert.deepEqual(calls, [])
+})
+
+test('desktop revalidates the published Profile immediately before the relaunch callback', async t => {
+  const { request, writeStorage } = launcherStorageFixture(t)
+  writeStorage(2)
+  let launched = false
+  assert.equal(await runSwitchJob(job(request), {
+    wait: async () => {},
+    stopStandalone: async () => { writeStorage(3) },
+    relaunch: () => { launched = true },
+  }), 1)
+  assert.equal(realpathSync(request.liveDir), realpathSync(request.targetDir))
+  assert.equal(launched, false)
+  assert.equal(readLastResult(request.stateDir).code, 'STORAGE_V3_DOWNGRADE_BLOCKED')
+})
+
+test('openOriginal checks the effective desktop Profile before launching or focusing the app', async t => {
+  const { request, executable, writeStorage } = launcherStorageFixture(t)
+  putJson(executable, {})
+  t.mock.property(process, 'env', { ...process.env, DSH_HOME: request.home, DSH_DESKTOP_NODE_EXECUTABLE: executable })
+  if (typeof process.send === 'function') t.mock.property(process, 'send', undefined)
+  let handle
+  apply({
+    connection: { rpc: { handle: (_channel, handler) => { handle = handler } } },
+    effect() {},
+  })
+  let launches = 0
+  t.mock.method(childProcess, 'spawn', () => {
+    launches++
+    const child = Object.assign(new EventEmitter(), { unref() {} })
+    queueMicrotask(() => child.emit('spawn'))
+    return child
+  })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  writeStorage(3, 'desktop')
+  assert.equal((await handle('openOriginal')).error.code, 'STORAGE_V3_DOWNGRADE_BLOCKED')
+  writeStorage(2, 'desktop')
+  await switchProfile(request)
+  writeStorage(3)
+  assert.equal((await handle('openOriginal')).error.code, 'STORAGE_V3_DOWNGRADE_BLOCKED')
+  const relocated = join(request.home, 'relocated/profile')
+  mkdirSync(dirname(relocated))
+  renameSync(request.targetDir, relocated)
+  unlinkSync(request.liveDir)
+  for (const entry of [request.liveDir, request.targetDir]) {
+    symlinkSync(relocated, entry, process.platform === 'win32' ? 'junction' : 'dir')
+  }
+  assert.equal((await handle('openOriginal')).error.code, 'STORAGE_V3_DOWNGRADE_BLOCKED')
+  assert.equal(launches, 0)
+  writeStorage(2)
+  assert.deepEqual(await handle('openOriginal'), { ok: true, value: { opened: true } })
+  assert.equal(launches, 1)
+})
+
+for (const [host, linked, initialVersion, exitVersion] of [
+  ['desktop', true, 2, 3], ['desktop', false, 3, 3], ['next', false, 2, 3],
+  ['desktop', true, 2, 2], ['next', false, 2, 2],
+]) test(`uninstall preserves both storage roots and fences original activation (${host}, linked=${linked}, v${exitVersion})`, async t => {
+  const { request, paths, writeStorage } = launcherStorageFixture(t, host)
+  const app = join(request.home, 'apps/dsh-tavern')
+  putJson(join(app, 'package.json'), { name: 'dsh-profile-tavern' })
+  putJson(join(app, '.dsh-tavern-local.json'), { host, dshHome: request.home })
+  putJson(join(request.home, 'logs/tavern-installation.json'), { host, dshHome: request.home, sourceRoot: app })
+  putJson(join(request.liveDir, 'package.json'), { name: 'dsh-profile-desktop', dsh: { profile: { bundles: [] } } })
+  putJson(join(request.targetDir, 'package.json'), { name: 'dsh-profile-tavern', dsh: { profile: { bundles: ['dsh-tavern'] } } })
+  const worker = join(request.home, 'worker')
+  cpSync(new URL('../tavern-plugin/packages/dsh-tavern/lib', import.meta.url), worker, { recursive: true })
+  copyFileSync(new URL('../bin/installation-state.cjs', import.meta.url), join(worker, 'installation-state.cjs'))
+  const { runSwitchJob: detached } = await import(pathToFileURL(join(worker, 'worker.mjs')).href)
+  // Replace only native process inventory, the wait callback and GUI spawn.
+  const inventory = process.platform === 'win32'
+    ? '{"rows":[{"pid":42,"name":"fixture-idle.exe"}]}'
+    : '42 /usr/bin/fixture-idle\n'
+  const fakeInventory = () => assert.fail('use the promisified process inventory')
+  fakeInventory[promisify.custom] = async () => ({ stdout: inventory, stderr: '' })
+  t.mock.property(childProcess, 'execFile', fakeInventory)
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  const selection = join(request.home, 'desktop-next.json')
+  if (host === 'next') putJson(selection, { version: 1, active: 'tavern' })
+  if (linked) await switchProfile(request)
+  writeStorage(2)
+  writeStorage(initialVersion, 'desktop')
+  const activation = validateInstallationRequest({
+    ...paths, activeDir: host === 'next' ? request.targetDir : request.liveDir, stateDir: request.stateDir,
+  }, 'uninstall', { confirmed: true })
+  let launches = 0
+  const blocked = linked && exitVersion === 3
+  const code = await detached(job({ ...request, ...activation }), {
+    wait: async () => { writeStorage(exitVersion, 'desktop') },
+    relaunch: () => { launches++ },
+  })
+  const status = readLastResult(request.stateDir)
+  assert.equal(code, blocked ? 1 : 0, JSON.stringify(status))
+  assert.equal(launches, exitVersion === 2 ? 1 : 0)
+  assert.equal(existsSync(app), blocked)
+  assert.equal(existsSync(request.targetDir), blocked)
+  assert.equal(readFileSync(join(request.liveDir, 'save'), 'utf8'), blocked ? 'tavern bytes' : 'desktop bytes')
+  assert.equal(readFileSync(join(request.home, 'profile-data/tavern/storages/workspace.json'), 'utf8'), '{"unit":{"version":2}}')
+  assert.deepEqual(JSON.parse(readFileSync(join(request.home, 'profile-data/desktop/storages/workspace.json'), 'utf8')), { unit: { version: exitVersion } })
+  assert.equal(status.status, blocked ? 'failed' : 'succeeded')
+  if (blocked) assert.equal(status.code, 'STORAGE_V3_DOWNGRADE_BLOCKED')
+  if (exitVersion === 3) assert.match(blocked ? status.message : status.warning, /兼容/)
+  if (host === 'next') assert.equal(JSON.parse(readFileSync(selection, 'utf8')).active, exitVersion === 2 ? 'desktop' : 'tavern')
 })
 
 test('Windows sharing retries are bounded; permanent and non-Windows errors are not retried', async () => {

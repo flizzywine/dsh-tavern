@@ -1598,11 +1598,37 @@ async function runtimeCommit(root) {
   result({ kind: 'runtime-committed', active: state.active, bundled: state.bundled })
 }
 
-async function restoreRuntimeSwitch(root) {
-  if (await lexists(path.join(root, PROFILE_INSTALLATION_LOCK))) {
-    throw new Error('Profile 安装尚未安全结束，已保留活动资料与恢复记录。')
-  }
+async function restoreRuntimeSwitch(root, { recover = false } = {}) {
   const backupDir = path.join(root, RUNTIME_SWITCH_BACKUP)
+  const dshHome = path.join(root, 'home/.dsh-tavern')
+  let ownership
+  try {
+    ownership = require.resolve('./installation-state.cjs')
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error
+    ownership = require.resolve('../../../bin/installation-state.cjs')
+  }
+  const { acquireInstallation } = require(ownership)
+  let lease
+  try {
+    // The installer rechecks abandoned writers under the generation fence.
+    // Holding the new lease prevents an installer or second recovery from
+    // starting while we restore profile files and publish the old runtime.
+    lease = acquireInstallation({ dshHome, sourceRoot: path.join(root, 'src') })
+  } catch (error) {
+    if (error.code !== 'INSTALLATION_BUSY') throw error
+    const detail = error.owner?.state === 'uncertain' ? '无法核实锁的所有者' : '尚未确认所有写入者均已退出'
+    throw new Error('Profile 安装尚未安全结束（' + detail + '），已保留活动资料与恢复记录。', { cause: error })
+  }
+  try {
+    if (recover && !await lexists(backupDir)) return { kind: 'runtime-recovery', noop: true }
+    return await restoreRuntimeImage(root, backupDir)
+  } finally {
+    lease.release()
+  }
+}
+
+async function restoreRuntimeImage(root, backupDir) {
   const meta = await readJson(path.join(backupDir, 'meta.json'))
   if (Number.isSafeInteger(meta.ownerPid) && meta.ownerPid > 1 && meta.ownerPid !== process.pid) {
     try {
@@ -1655,7 +1681,7 @@ async function restoreRuntimeSwitch(root) {
 async function runtimeRecover(root) {
   const backupDir = path.join(root, RUNTIME_SWITCH_BACKUP)
   if (!await lexists(backupDir)) return result({ kind: 'runtime-recovery', noop: true })
-  result(await restoreRuntimeSwitch(root))
+  result(await restoreRuntimeSwitch(root, { recover: true }))
 }
 
 async function runtimeGuard(root, opts) {

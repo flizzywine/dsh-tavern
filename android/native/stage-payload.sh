@@ -67,7 +67,7 @@ cp -f "$HERE/shims/android-preload.cjs" "$STAGE/usr/lib/dsh-android/preload.cjs"
 cp -f "$HERE/shims/source-update.mjs" "$STAGE/usr/lib/dsh-android/source-update.mjs"
 cp -f "$HERE/../../tavern-plugin/packages/dsh-tavern/lib/storage-compatibility.mjs" "$STAGE/usr/lib/dsh-android/storage-compatibility.mjs"
 cp -f "$HERE/shims/agy-link-patch.mjs" "$STAGE/usr/lib/dsh-android/agy-link-patch.mjs"
-cp -f "$STAGE/src/bin/download.cjs" "$STAGE/usr/lib/dsh-android/download.cjs"
+cp -f "$STAGE/src/bin/download.cjs" "$STAGE/src/bin/installation-state.cjs" "$STAGE/usr/lib/dsh-android/"
 
 # 2-agy) WITH_AGY=1：内置 CA 证书包，并将 dsh-agy-link 安装到独立目录 <root>/agy-link（供 APK 内热更新，
 #        profile 通过相对 link:../../../../agy-link 引用，避免酒馆热更新时被 pnpm 覆盖或误删）。

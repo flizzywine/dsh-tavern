@@ -218,18 +218,52 @@ function launcherRuntimeVersion(executable, host) {
 }
 
 export function validateLauncherStorage(paths, profile, executable = detectAppExe()) {
-  if (typeof profile !== 'string' || profile === '' || basename(profile) !== profile || ['.', '..'].includes(profile)) {
-    fail('bad-target', '无法确认待启动的 Profile。')
-  }
-  const version = launcherRuntimeVersion(executable, paths.host)
-  const home = paths.home ?? dirname(paths.profilesDir)
   try {
+    if (typeof profile !== 'string' || profile === '' || basename(profile) !== profile || ['.', '..'].includes(profile)) {
+      fail('bad-target', '无法确认待启动的 Profile。')
+    }
+    const version = launcherRuntimeVersion(executable, paths.host)
+    const home = paths.home ?? dirname(paths.profilesDir)
     if (isDsh04OrLater(version) && version !== '0.4.0-alpha.1') {
       fail('unsupported-host-preview', '目前仅支持 DSH 0.4.0-alpha.1 预览。')
     }
     guardStorageActivation({ ...defaultStoragePaths(home, profile), targetVersion: version })
   } catch (error) {
     error.preventRelaunch = true
+    throw error
+  }
+}
+
+// Resolve the Profile the requested application will actually open.
+export function validateDesktopLaunch(paths, executable) {
+  if (paths.host === 'next') {
+    let selected = 'desktop'
+    try {
+      selected = JSON.parse(readFileSync(join(paths.home, 'desktop-next.json'), 'utf8')).active ?? selected
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw Object.assign(
+        new Error('无法确认 NEXT 要启动的 Profile，请检查 desktop-next.json。', { cause: error }),
+        { code: 'bad-target', preventRelaunch: true },
+      )
+    }
+    return validateLauncherStorage(paths, selected, executable)
+  }
+  validateLauncherStorage(paths, 'desktop', executable)
+  const desktopDir = join(paths.profilesDir, 'desktop')
+  const link = readLinkTarget(desktopDir)
+  if (!link) return
+  let name = basename(link)
+  try {
+    if (realpathSync(desktopDir) === realpathSync(join(paths.profilesDir, 'tavern'))) name = 'tavern'
+  } catch { /* An ordinary link to another Profile needs no Tavern alias. */ }
+  validateLauncherStorage(paths, name, executable)
+}
+
+export function validateOriginalRestore(paths, executable) {
+  try {
+    validateLauncherStorage(paths, 'desktop', executable)
+  } catch (error) {
+    error.message = '卸载已暂停：当前 desktop 入口仍指向酒馆。先使用与原版 Profile 资料兼容的宿主，再卸载酒馆。' + error.message
     throw error
   }
 }

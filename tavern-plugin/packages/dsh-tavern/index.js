@@ -13,7 +13,7 @@ import { captureOwnedProcesses } from './lib/processes.mjs'
 import { requestDesktopQuit } from './lib/quit.mjs'
 import { confirmNextUpdate, originalBackup, recordPendingQuitStatus, relaunchApp, scheduleSwitch } from './lib/helper.mjs'
 import { createTavernShortcut } from './lib/shortcut.mjs'
-import { canInstallTavern, detectAppExe, fail, isActiveTavern, isDesktopApp, isOfficialDesktopApp, isDesktopTavernWindow, launcherPaths, readLinkTarget, statusPayload, validateLauncherStorage, validateTarget } from './lib/state.mjs'
+import { canInstallTavern, detectAppExe, fail, isActiveTavern, isDesktopApp, isOfficialDesktopApp, isDesktopTavernWindow, launcherPaths, readLinkTarget, statusPayload, validateDesktopLaunch, validateLauncherStorage, validateOriginalRestore, validateTarget } from './lib/state.mjs'
 import { consumeProfileContinuation, initializeDefaultProfile, setDefaultProfile, startupSwitchMode } from './lib/startup-profile.mjs'
 
 /** Shared RPC channel owned by this plugin; the browser half calls it by name. */
@@ -122,6 +122,7 @@ async function dispatchUpdaterAction({ updater, method, paths, payload, canUpdat
     if (next || !isOfficialDesktopApp()) fail('not-desktop', '请在官方 DeepSeek Harness 中重启应用。')
     const current = await updater.status()
     if (!current.awaitingDesktopExit) fail('update-not-ready', '新版尚未准备好，或当前更新已结束。')
+    validateDesktopLaunch(paths, process.execPath)
     const closesApp = await requestDesktopQuit({ pid: process.ppid, executable: process.execPath })
     return { ...current, canUpdate, closesApp }
   }
@@ -212,7 +213,11 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
     fail('not-desktop', '请在 DSH 桌面中执行此操作。')
   }
   if (mode === 'unlink') validateLauncherStorage(paths, 'desktop', relaunch)
-  if (next && mode === 'install') validateLauncherStorage(paths, 'tavern', relaunch)
+  if (mode === 'uninstall' && readLinkTarget(management.liveDir)) validateOriginalRestore(paths, relaunch)
+  if (next && mode === 'install') {
+    validateLauncherStorage(paths, 'tavern', relaunch)
+    validateDesktopLaunch(paths, relaunch)
+  }
   // Snapshot before quitting: detached children lose a trustworthy parent once it exits.
   const ownership = await captureOwnedProcesses([process.pid, process.ppid])
   const result = await scheduleSwitch({ ...management, mode, host: paths.host, appDir: updateInstallation?.logicalAppDir,
@@ -233,9 +238,10 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
 }
 
 /** From the standalone DSH 酒馆 window: bring up (or start) the Desktop app, which runs the original DSH. */
-async function openOriginal() {
-  const exe = detectAppExe()
+async function openOriginal(paths) {
+  const exe = paths.host === 'next' ? process.execPath : detectAppExe()
   if (!exe) fail('no-app', '找不到 DeepSeek Harness，请手动打开它。')
+  validateDesktopLaunch(paths, exe)
   await once(relaunchApp(exe), 'spawn')
   return { opened: true }
 }
@@ -272,11 +278,17 @@ async function handleCall(ctx, endpoint, payload) {
       else if (payload?.profile === 'desktop') validateLauncherStorage(paths, 'desktop')
       return { ok: true, value: setDefaultProfile(paths.home, payload?.profile) }
     }
-    if (endpoint === 'restart-update') return { ok: true, value: confirmNextUpdate(paths, payload?.stamp) }
+    if (endpoint === 'restart-update') {
+      if (paths.host === 'next') {
+        validateLauncherStorage(paths, 'tavern', process.execPath)
+        validateDesktopLaunch(paths, process.execPath)
+      }
+      return { ok: true, value: confirmNextUpdate(paths, payload?.stamp) }
+    }
     if (updateActions.has(endpoint)) return { ok: true, value: await runUpdate(updateActions.get(endpoint), paths, payload) }
     if (['link', 'unlink', 'install', 'relocate', 'uninstall'].includes(endpoint)) return { ok: true, value: await runSwitch(endpoint, paths, payload) }
     if (endpoint === 'shortcut' && paths.host !== 'next') return { ok: true, value: createTavernShortcut({ paths }) }
-    if (endpoint === 'openOriginal') return { ok: true, value: await openOriginal() }
+    if (endpoint === 'openOriginal') return { ok: true, value: await openOriginal(paths) }
     fail('not-found', `Unknown endpoint ${JSON.stringify(endpoint)}.`)
   } catch (error) {
     return {

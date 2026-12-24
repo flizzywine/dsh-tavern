@@ -137,6 +137,8 @@ Card Workbench and Play Mode are one unified product, not two separate tools. Te
 First install official [DeepSeek Harness](https://deepseek.com/harness/), open it, and finish initial setup. Use DSH core **0.2.2-rc.5 or a newer 0.2.x or 0.3.x release**, with bundled Node.js **24.9 or newer** (`^24.22.3 || >=26.13.1` for 0.2.3+, 0.3.x, and 0.4.0-alpha.1). Then choose either installation method below.
 
 > **Trying DSH `0.4.0-alpha.1`.** This host uses v3 workspace and schedule storage. Tavern checks storage compatibility in its CLI and desktop installers and during Profile switches it manages. The official desktop app manages its own launches and updates. NEXT manages its native Profile switcher. Keep the original environment and use `.dshtransfer` to move playthroughs into a separate environment. Android launchers with protected runtime switching verify the backup before switching. An explicit downgrade restores the snapshot associated with that upgrade and retains a v3 archive.
+>
+> Uninstalling Tavern preserves both sets of Profile data. If the current host cannot read the original storage, NEXT can remove Tavern and stay closed. If the official desktop still uses Tavern through its desktop link, use a host that can read the original data before removing Tavern.
 
 #### Option 1: Manual Install (via DSH UI)
 

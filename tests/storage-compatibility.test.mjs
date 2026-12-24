@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readlink, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -396,6 +396,12 @@ test('Android validates every rollback image before the first write and can re-e
     assert.equal(killed.signal, 'SIGKILL')
     assert.equal(await readFile(active, 'utf8'), current[0])
     assert.equal(existsSync(path.join(journal, 'meta.json')), true)
+    assert.match(runToolRaw(root, 'runtime-recover').result.error, /尚未确认所有写入者均已退出/)
+    const ownerFile = path.join(root, 'home/.dsh-tavern/.tavern-install.lock/owner.json')
+    const owner = JSON.parse(await readFile(ownerFile, 'utf8'))
+    const earlier = Date.now() - 120_000
+    await put(ownerFile, JSON.stringify({ ...owner, startedAt: earlier }))
+    await utimes(ownerFile, earlier / 1000, earlier / 1000)
   }
   assert.equal(runTool(root, 'runtime-recover').active, '0.2.2-rc.5')
   assert.equal(await readFile(schedule, 'utf8'), originalSchedule)
