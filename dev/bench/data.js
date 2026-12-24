@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798100840585,
+  "lastUpdate": 1798101697943,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3456,6 +3456,60 @@ window.BENCHMARK_DATA = {
             "value": 73.32,
             "unit": "MB",
             "extra": "min=63.79, max=73.97, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "c7b69d24fc8f2a9b87d6d3b639fd97369cc16edc",
+          "message": "fix(preset): 生成中切换本局预设立即生效\n\n本局预设只写 Chat 头部的 runtimePresetSnapshot；正在生成的回合沿用开始时的\n快照，下一次请求才使用新预设。去掉生成与后台任务进行中的拒绝条件，与旧消息\n编辑保持一致；预设读取期间若出现了新一轮消息，仍拒绝覆盖当前存档。",
+          "timestamp": "2026-12-24T16:32:11+08:00",
+          "tree_id": "b3cb79644cadbed9c9124d03173085679034f789",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/c7b69d24fc8f2a9b87d6d3b639fd97369cc16edc"
+        },
+        "date": 1798101696689,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 460,
+            "unit": "ms",
+            "extra": "min=420, max=560, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2472,
+            "unit": "ms",
+            "extra": "min=2395, max=2474, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 422,
+            "unit": "ms",
+            "extra": "min=412, max=436, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 133.2,
+            "unit": "ms",
+            "extra": "min=16.8, max=133.3, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.74,
+            "unit": "MB",
+            "extra": "min=72.44, max=73.83, runs=3"
           }
         ]
       }
