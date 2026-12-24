@@ -503,6 +503,7 @@ export function replayablePersistedTurn(chat, { events = [], nodes = [] } = {}) 
 
 function activeTailPlayerInputs({ events = [], nodes = [], currentRequestId = '' } = {}) {
   const activeRpcIds = new Set()
+  const submittedRpcIds = new Set()
   const unkeyedTexts = new Map()
   const reqId = trimStr(currentRequestId)
   if (reqId) activeRpcIds.add(reqId)
@@ -521,6 +522,12 @@ function activeTailPlayerInputs({ events = [], nodes = [], currentRequestId = ''
   }
   const queues = new Map()
   for (const event of arr(events)) {
+    // Actual player messages remain story history even when failure cleanup
+    // shadows their native model surface. An inbox insertion alone is not proof.
+    if (isNewPlayerInput(event) && !isRollbackUserTombstone(event)) {
+      const rpcId = trimStr(event.data?.source?.rpcId)
+      if (rpcId) submittedRpcIds.add(rpcId)
+    }
     if (event?.type !== 'agent/inbox/spliced') continue
     const target = typeof event.data?.target === 'string' && event.data.target ? event.data.target : 'next-turn'
     const queue = queues.get(target) || []
@@ -528,22 +535,23 @@ function activeTailPlayerInputs({ events = [], nodes = [], currentRequestId = ''
     queues.set(target, queue)
   }
   for (const queue of queues.values()) for (const item of queue) track(item?.source, item)
-  return { activeRpcIds, unkeyedTexts }
+  return { activeRpcIds, submittedRpcIds, unkeyedTexts }
 }
 
-// Identify unanswered native tail user rows absent from both cleaned surface and live inbox.
+// Prune only orphaned, unsubmitted placeholders. A durable player message is
+// independent of whether the model produced a reply or the native surface retained it.
 export function supersededTailPlayerInputIndices(messages, options = {}) {
   const length = Number(messages?.length)
   if (!posInt(length)) return []
-  const { activeRpcIds, unkeyedTexts } = activeTailPlayerInputs(options)
+  const { activeRpcIds, submittedRpcIds, unkeyedTexts } = activeTailPlayerInputs(options)
   const indices = []
   for (let i = length - 1; i >= 0; i--) {
     const row = obj(messages[i])
     if (!row) break
     if (row.role === 'assistant') { if (row.placeholder !== true) break; continue }
-    if (row.role !== 'user' || row.native !== true || row.greeting === true || posInt(Number(row.turn))) continue
+    if (row.role !== 'user' || row.native !== true || row.greeting === true || posInt(Number(row.turn)) || row.placeholder !== true) continue
     const rpcId = trimStr(row.source?.rpcId)
-    if (rpcId && activeRpcIds.has(rpcId)) continue
+    if (rpcId && (activeRpcIds.has(rpcId) || submittedRpcIds.has(rpcId))) continue
     const text = String(row.sourceText ?? row.text ?? '').trim()
     const remaining = text ? (unkeyedTexts.get(text) || 0) : 0
     if (remaining > 0) { unkeyedTexts.set(text, remaining - 1); continue }
