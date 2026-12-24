@@ -1552,6 +1552,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include features/subagent-header-menu.js
 // @include-domain play-interaction-flow.js
 // @include features/play-interaction-panels.js
+// @include features/workbench-linked-play.js
 // @include features/play-controls.js
 
 // @include-domain system-prompt-sections.cjs

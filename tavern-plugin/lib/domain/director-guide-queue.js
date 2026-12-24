@@ -1,0 +1,355 @@
+import { createHash } from 'node:crypto'
+
+export const GUIDE_LIMIT = 1600
+export const QUEUE_LIMIT = 24
+export const QUEUE_HISTORY_LIMIT = 48
+export const GUIDE_PREFIX = '【侧边导演方向参考（仅作本轮大致走向参考；具体场景衔接、节奏、台词、角色反应与细节请结合当前剧情和人物性格自由发挥，不必机械照搬）】\n'
+
+const EMBEDDED_DIRECTIVE = /<%|%>|{{|(?:^|\n)\s*@@|@INJECT|\[(?:GENERATE:|RENDER:)/i
+const EXCERPT_LENGTH = 6000
+const PROSE_BUDGET = 12000
+const MIN_EXCERPT_LENGTH = 400
+const RECENT_STORY_BUDGET = 20000
+const MAX_GUIDE_SECTION_LENGTH = 16000
+const MAX_CONTEXT_LENGTH = 40000
+
+const clean = value => typeof value === 'string' ? value.trim() : ''
+const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+const section = (name, text) => `<${name}>\n${text}\n</${name}>`
+
+export function allowedGuideText(text) {
+  return text.length > 0 && text.length <= GUIDE_LIMIT && !EMBEDDED_DIRECTIVE.test(text)
+}
+
+export function validateGuideQueueItems(items) {
+  if (!Array.isArray(items) || items.length > QUEUE_LIMIT || items.some(item => typeof item !== 'string' || !allowedGuideText(clean(item)))) {
+    throw new Error(`请提供最多 ${QUEUE_LIMIT} 条纯文本 Guide，每条 1 至 ${GUIDE_LIMIT} 字。`)
+  }
+  return items.map(clean)
+}
+
+export function normalizeGuideQueue(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  if (Array.isArray(raw.pending)) {
+    return {
+      used: Array.isArray(raw.used)
+        ? raw.used.filter(entry => Number.isSafeInteger(entry?.turn) && typeof entry.text === 'string')
+        : [],
+      afterTurn: Number.isSafeInteger(raw.afterTurn) ? raw.afterTurn : 0,
+      pending: raw.pending.filter(item => typeof item === 'string')
+    }
+  }
+  if (Array.isArray(raw.items)) {
+    return {
+      used: [],
+      afterTurn: Number.isSafeInteger(raw.afterTurn) ? raw.afterTurn : 0,
+      pending: raw.items.filter(item => typeof item === 'string')
+    }
+  }
+  return null
+}
+
+function messageTextVersion(message) {
+  const text = clean(message?.text)
+  if (!text) return ''
+  return createHash('sha256').update(text).digest('hex').slice(0, 16)
+}
+
+export function committedStoryTurns(chat) {
+  const rows = []
+  const messages = Array.isArray(chat?.messages) ? chat.messages : []
+  let pendingUser = ''
+  let inferredTurn = 1
+  for (const message of messages) {
+    if (!message || typeof message !== 'object') continue
+    if (message.tavernHidden === true || message.is_hidden === true || message.hidden === true) continue
+    if (message.role === 'user') {
+      const text = clean(message.text)
+      if (text) pendingUser = text
+      inferredTurn += 1
+      continue
+    }
+    if (message.role !== 'assistant') continue
+    const text = clean(message.text)
+    if (!text) continue
+    const turn = Math.max(1, Number(message.turn) || (message.greeting === true ? 1 : inferredTurn))
+    rows.push({
+      turn,
+      input: pendingUser,
+      text,
+      greeting: message.greeting === true,
+      textVersion: messageTextVersion(message)
+    })
+    pendingUser = ''
+  }
+  return rows.sort((a, b) => a.turn - b.turn)
+}
+
+export function latestPlayTurnState(chat, { generating = false } = {}) {
+  const rows = committedStoryTurns(chat)
+  const last = rows.at(-1)
+  if (!last) {
+    return { turn: 0, textVersion: '', greeting: false, generating: Boolean(generating) }
+  }
+  return {
+    turn: last.turn,
+    textVersion: last.textVersion,
+    greeting: last.greeting,
+    generating: Boolean(generating)
+  }
+}
+
+function savedTurnsAfter(rows, afterTurn, latest, through = latest.turn, limit = Infinity) {
+  if (limit <= 0) return []
+  const end = Math.min(through, latest.turn)
+  if (end <= afterTurn) return []
+  const saved = []
+  for (const row of rows) {
+    if (row.turn <= afterTurn || row.turn > end) continue
+    if (row.greeting && row.turn === latest.turn) continue
+    if (!saved.includes(row.turn)) saved.push(row.turn)
+    if (saved.length >= limit) break
+  }
+  return saved
+}
+
+export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generating = false } = {}) {
+  const rows = committedStoryTurns(chat)
+  const latest = latestPlayTurnState(chat, { generating })
+  const queue = normalizeGuideQueue(rawQueue)
+  if (!queue) {
+    return { used: [], pending: [], afterTurn: latest.turn, currentTurn: latest.turn, generating: latest.generating }
+  }
+  const priorUsed = queue.used.filter(entry => entry.turn <= latest.turn && !(latest.greeting && entry.turn === latest.turn))
+  const effectiveAfterTurn = Math.min(queue.afterTurn, latest.turn)
+  const consumedTurns = savedTurnsAfter(rows, effectiveAfterTurn, latest, latest.turn, queue.pending.length)
+  const newlyUsed = consumedTurns.map((turn, index) => ({ turn, text: queue.pending[index] }))
+  return {
+    used: [...priorUsed, ...newlyUsed],
+    pending: queue.pending.slice(consumedTurns.length),
+    afterTurn: latest.turn,
+    currentTurn: latest.turn,
+    generating: latest.generating
+  }
+}
+
+export function guideTextForChatTurn(chat, rawQueue = chat?.directorGuideQueue, storyTurn, { generating = false } = {}) {
+  const rows = committedStoryTurns(chat)
+  const latest = latestPlayTurnState(chat, { generating })
+  const queue = normalizeGuideQueue(rawQueue)
+  if (!queue) return ''
+  const effectiveAfterTurn = Math.min(queue.afterTurn, latest.turn)
+  if (!Number.isSafeInteger(storyTurn)) {
+    if (!queue.pending.length) return ''
+    const { pending } = inspectGuideQueue(chat, queue, { generating })
+    return pending[0] ?? ''
+  }
+  const recorded = queue.used.findLast(entry => entry.turn === storyTurn && entry.turn <= latest.turn)
+  if (recorded) return recorded.text
+  if (!queue.pending.length) return ''
+  if (storyTurn <= effectiveAfterTurn) return ''
+  const prior = savedTurnsAfter(rows, effectiveAfterTurn, latest, storyTurn - 1, queue.pending.length + 1)
+  return queue.pending[prior.length] ?? ''
+}
+
+export function guideSectionForChatTurn(chat, rawQueue = chat?.directorGuideQueue, storyTurn, options = {}) {
+  const entry = guideTextForChatTurn(chat, rawQueue, storyTurn, options)
+  return entry ? GUIDE_PREFIX + entry : ''
+}
+
+export function buildUpdatedGuideQueue(chat, rawQueue, items, { generating = false, expectedUsed } = {}) {
+  if (generating) throw new Error('请等当前正文保存后再修改 Guide 队列')
+  const entries = validateGuideQueueItems(items)
+  const resolved = inspectGuideQueue(chat, rawQueue, { generating })
+  if (expectedUsed !== undefined && resolved.used.length !== expectedUsed) {
+    throw new Error('正文已推进，请确认最新 Guide 队列后再保存')
+  }
+  return {
+    used: resolved.used.slice(-QUEUE_HISTORY_LIMIT),
+    afterTurn: resolved.currentTurn,
+    pending: entries
+  }
+}
+
+export function applyGuideQueueAction(chat, rawQueue, { action, position, text, items } = {}, { generating = false } = {}) {
+  const op = clean(action)
+  if (!['append', 'insert', 'update', 'remove', 'replace'].includes(op)) {
+    return { ok: false, error: '请明确指定 action："append"、"insert"、"update"、"remove" 或 "replace"。' }
+  }
+  if (generating) {
+    return { ok: false, error: '请等当前正文保存后再修改 Guide 队列' }
+  }
+  const existing = inspectGuideQueue(chat, rawQueue, { generating })
+  const currentPending = existing.pending.slice()
+  const rawItems = items !== undefined ? items : (typeof text === 'string' ? [text] : undefined)
+  let nextPending, summary
+  try {
+    if (op === 'append') {
+      const added = validateGuideQueueItems(rawItems)
+      if (!added.length) return { ok: false, error: 'append 至少需要 1 条 Guide；如需清空请使用 action: "replace" 且 items: []。' }
+      nextPending = validateGuideQueueItems([...currentPending, ...added])
+      summary = `已追加到 Guide 队列（当前待用 ${nextPending.length} 条）`
+    } else if (op === 'insert') {
+      const maxPos = currentPending.length + 1
+      if (!Number.isSafeInteger(position) || position < 1 || position > maxPos) {
+        return { ok: false, error: `insert 的 position 须为 1 至 ${maxPos} 之间的整数。` }
+      }
+      const inserted = validateGuideQueueItems(rawItems)
+      if (!inserted.length) return { ok: false, error: 'insert 至少需要 1 条 Guide。' }
+      currentPending.splice(position - 1, 0, ...inserted)
+      nextPending = validateGuideQueueItems(currentPending)
+      summary = `已在第 ${position} 位插入 Guide（当前待用 ${nextPending.length} 条）`
+    } else if (op === 'update') {
+      if (!currentPending.length) return { ok: false, error: '当前待用队列为空，无法修改；请使用 append 或 insert 添加。' }
+      if (!Number.isSafeInteger(position) || position < 1 || position > currentPending.length) {
+        return { ok: false, error: `update 的 position 须为 1 至 ${currentPending.length} 之间的整数。` }
+      }
+      const rawText = typeof text === 'string' ? text : (Array.isArray(items) && items.length === 1 ? items[0] : undefined)
+      const [updatedText] = validateGuideQueueItems([rawText])
+      currentPending[position - 1] = updatedText
+      nextPending = validateGuideQueueItems(currentPending)
+      summary = `已修改第 ${position} 条 Guide（当前待用 ${nextPending.length} 条）`
+    } else if (op === 'remove') {
+      if (!currentPending.length) return { ok: false, error: '当前待用队列为空，没有可删除的条目。' }
+      if (!Number.isSafeInteger(position) || position < 1 || position > currentPending.length) {
+        return { ok: false, error: `remove 的 position 须为 1 至 ${currentPending.length} 之间的整数。` }
+      }
+      currentPending.splice(position - 1, 1)
+      nextPending = currentPending
+      summary = nextPending.length ? `已删除第 ${position} 条 Guide（当前待用 ${nextPending.length} 条）` : '已清空待用 Guide'
+    } else {
+      nextPending = validateGuideQueueItems(items)
+      summary = nextPending.length ? `已更新 Guide 队列（待用 ${nextPending.length} 条）` : '已清空待用 Guide'
+    }
+  } catch (error) {
+    return { ok: false, error: error.message }
+  }
+  const queue = buildUpdatedGuideQueue(chat, rawQueue, nextPending, { generating })
+  return {
+    ok: true,
+    queue,
+    pending: nextPending,
+    summary,
+    currentTurn: existing.currentTurn
+  }
+}
+
+function describeTurn(turn, text, note) {
+  const input = clean(turn.input).slice(0, 400)
+  return [`第 ${turn.turn} 轮`, input && '玩家的行动：' + escape(input),
+    text && section('正文', escape(text)), note].filter(Boolean).join('\n\n')
+}
+
+function excerptOf(row, limit = EXCERPT_LENGTH) {
+  const prose = clean(row.text)
+  if (prose.length <= limit) return describeTurn(row, prose)
+  const safeLimit = Math.max(0, limit)
+  const head = Math.floor(safeLimit / 3)
+  const tail = safeLimit - head
+  const body = safeLimit > 0
+    ? prose.slice(0, head) + '\n\n（中段略）\n\n' + (tail > 0 ? prose.slice(-tail) : '')
+    : '（正文略）'
+  return describeTurn(row, body, '需要完整正文时，可以用 tavern_recall_history 查阅这一轮。')
+}
+
+function omittedNotice(firstTurn, lastTurn, count) {
+  return count === 1
+    ? `更早的正文（第 ${firstTurn} 轮）因篇幅限制已省略，需要查阅时请用 tavern_recall_history 查阅。`
+    : `更早的正文（第 ${firstTurn} 至第 ${lastTurn} 轮，共 ${count} 轮）因篇幅限制已省略，需要查阅时请用 tavern_recall_history 按轮次或关键词检索。`
+}
+
+function formatRecentStories(stories, budget) {
+  if (!stories?.length || budget <= 0) return ''
+  const proseLimit = Math.min(EXCERPT_LENGTH, Math.max(MIN_EXCERPT_LENGTH, Math.floor(PROSE_BUDGET / stories.length)))
+  const kept = []
+  let keptLength = 0
+  for (let i = stories.length - 1; i >= 0; i--) {
+    const entry = excerptOf(stories[i], proseLimit)
+    const nextKeptLength = keptLength + (kept.length ? 2 : 0) + entry.length
+    const noticeLength = i > 0 ? omittedNotice(stories[0].turn, stories[i - 1].turn, i).length + 2 : 0
+    if (nextKeptLength + noticeLength > budget) break
+    kept.push(entry)
+    keptLength = nextKeptLength
+  }
+  if (!kept.length) {
+    const last = stories.at(-1)
+    const fallback = excerptOf(last, Math.min(proseLimit, Math.max(200, budget - 200)))
+    return fallback.slice(0, budget)
+  }
+  kept.reverse()
+  const omittedCount = stories.length - kept.length
+  if (omittedCount > 0) {
+    kept.unshift(omittedNotice(stories[0].turn, stories[omittedCount - 1].turn, omittedCount))
+  }
+  return kept.join('\n\n')
+}
+
+export function formatGuideQueueSummary(turn, queue, budget = MAX_GUIDE_SECTION_LENGTH) {
+  if (!queue?.length) return '目前没有待用的 Guide。'
+  const header = `当前待用 ${queue.length} 条（按 1-based 序号依次注入后续轮次；可用 tavern_get_guide 查看，用 tavern_set_guide 执行 append / insert / update / remove / replace）：`
+  const lines = [header]
+  let used = header.length
+  for (let index = 0; index < queue.length; index++) {
+    const line = `${index + 1}. [预计第 ${turn + index + 1} 轮] ${escape(queue[index])}`
+    const remaining = queue.length - index
+    const tailNotice = `（其余 ${remaining} 条已省略，请用 tavern_get_guide 查看完整待用队列。）`
+    const nextLength = used + 1 + line.length + (remaining > 1 ? 1 + tailNotice.length : 0)
+    if (nextLength > budget) {
+      lines.push(tailNotice)
+      break
+    }
+    lines.push(line)
+    used += 1 + line.length
+  }
+  return lines.join('\n')
+}
+
+export function formatLinkedPlayChatContext({ sourceChat, editorChat, rawQueue, sessionTitle = '' } = {}) {
+  const rows = committedStoryTurns(sourceChat)
+  const latest = latestPlayTurnState(sourceChat)
+  const resolvedQueue = inspectGuideQueue(sourceChat, rawQueue ?? sourceChat?.directorGuideQueue)
+  const sourceCardName = clean(sourceChat?.cardName) || clean(sourceChat?.cardPath) || '未命名人物卡'
+  const sourceCardPath = clean(sourceChat?.cardPath)
+  const editorCardPath = clean(editorChat?.cardPath)
+  const sameCard = Boolean(editorCardPath && sourceCardPath && editorCardPath === sourceCardPath)
+  const title = clean(sessionTitle) || clean(sourceChat?.title) || sourceCardName
+
+  const metaLines = [
+    `当前工作台已关联游玩对话：「${escape(title)}」（ref: play-chat:${escape(clean(sourceChat?.id))}）`,
+    `该对局所属人物卡：${escape(sourceCardName)}${sourceCardPath ? `（${escape(sourceCardPath)}）` : ''}`,
+    latest.turn > 0 ? `当前进度：第 ${latest.turn} 轮（共 ${rows.length} 轮已保存正文）。` : '当前进度：尚未产生正文。',
+    sameCard
+      ? '该对局与当前工作台编辑的是同一张人物卡。'
+      : (editorCardPath
+        ? `注意：该对局属于「${escape(sourceCardName)}」，与当前工作台正在编辑的人物卡（${escape(clean(editorChat?.cardName) || editorCardPath)}）不同。分析剧情、提炼设定或修改当前人物卡/世界书时请分清来源与目标。`
+        : '当前为空白工作台，可基于关联对局的剧情分析、演化并创建新的人物卡或世界书。')
+  ]
+
+  const guidance = [
+    '你可以像侧边导演一样结合这份关联对局资料与玩家自然交流：分析剧情、探讨人物弧光与伏笔、规划后续走向并调整该局 Guide 队列、提炼设定修改世界书或人物卡，或在玩家需要时排查运行与展示问题。',
+    '- 查更早剧情或核对细节：用 `tavern_recall_history`（按关键词搜索或按轮次 `turn` 读取，核对单轮时 `radius` 设为 0）。',
+    '- 查该局面板变量/数值状态：用 `tavern_read_variables`（以已保存值为准）。',
+    '- 查看/编辑该局待用 Guide 队列：用 `tavern_get_guide` / `tavern_set_guide`（每条保持简短笼统 1～2 句，只定大致方向或基调，不替正文写分镜与台词；只讨论时不擅自修改，等玩家确认后再写入）。',
+    '- 排查正则、模型原文、真实请求、世界书召回或 iframe 异常：用 `tavern_read_play_chat`（从 `layer="overview"` 开始按需下钻）。',
+    '- 修改人物卡或世界书前先确认目标；只讨论时不擅自落盘，等玩家明确要求或确认后再修改。'
+  ].join('\n')
+
+  const guideSection = section('Guide队列', formatGuideQueueSummary(latest.turn, resolvedQueue.pending, MAX_GUIDE_SECTION_LENGTH))
+  const fixedLength = section('关联游玩对话', [...metaLines, guidance, guideSection].join('\n\n')).length
+  const storyWrapperLength = '\n\n'.length + section('最近正文', '').length
+  const storyBudget = Math.min(RECENT_STORY_BUDGET, Math.max(0, MAX_CONTEXT_LENGTH - fixedLength - storyWrapperLength))
+  // Always include the latest 6 turns within budget so the workbench has immediate plot awareness.
+  const recentRows = rows.slice(-6)
+  const omittedEarlier = rows.length - recentRows.length
+  let recentStories = formatRecentStories(recentRows, storyBudget)
+  if (omittedEarlier > 0 && recentStories) {
+    recentStories = omittedNotice(rows[0].turn, rows[omittedEarlier - 1].turn, omittedEarlier) + '\n\n' + recentStories
+  }
+
+  return section('关联游玩对话', [
+    metaLines.join('\n'),
+    guidance,
+    recentStories && section('最近正文', recentStories),
+    guideSection
+  ].filter(Boolean).join('\n\n'))
+}

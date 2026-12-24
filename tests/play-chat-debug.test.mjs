@@ -147,8 +147,17 @@ test('工作台换绑游玩记录时替换旧引用并立即刷新投影，同�
   assert.equal(diagnostics[0].chatId, newPlay.id)
   assert.equal(diagnostics[0].status, 'available')
 
-  // 跨人物卡的游玩记录仍被拒绝
-  await assert.rejects(() => workbench.attachPlayChatDebug('editor', otherCardPlay.sessionId, 2, { replace: true }), /不一致/)
+  // 跨人物卡的游玩记录允许关联（用于跨卡分析剧情、演化新卡），并在引用中记录来源人物卡
+  const cross = await workbench.attachPlayChatDebug('editor', otherCardPlay.sessionId, 2, { replace: true, title: '跨卡参考局' })
+  assert.equal(cross.chatId, otherCardPlay.id)
+  assert.equal(cross.cardPath, otherCardPlay.cardPath)
+  assert.equal(cross.title, '跨卡参考局')
+  assert.equal(editor.workspace.mountedResources.length, 2)
+  assert.equal(editor.workspace.mountedResources[0].kind, 'script')
+  assert.equal(editor.workspace.mountedResources[1].chatId, otherCardPlay.id)
+
+  // 重新换绑回 newPlay，再验证 detachPlayChat 会移除游玩记录并保留其他挂载资源
+  await workbench.attachPlayChatDebug('editor', newPlay.sessionId, 2, { replace: true })
 
   // 换绑后 tavern_read_play_chat 不传 ref 直接命中新局
   let tool
@@ -163,4 +172,52 @@ test('工作台换绑游玩记录时替换旧引用并立即刷新投影，同�
   const sessionLayer = await tool.execute({ layer: 'session' }, {})
   assert.equal(sessionLayer.chatId, newPlay.id)
   assert.equal(sessionLayer.text, '新局正文')
+
+  const detached = await workbench.detachPlayChat('editor')
+  assert.equal(detached.detached, true)
+  assert.equal(editor.workspace.mountedResources.length, 1)
+  assert.equal(editor.workspace.mountedResources[0].kind, 'script')
+})
+
+test('卡片工作台关联游玩对话的 Guide 队列读写与上下文格式化', async () => {
+  const { applyGuideQueueAction, formatLinkedPlayChatContext, guideSectionForChatTurn, inspectGuideQueue } = await import('../tavern-plugin/lib/domain/director-guide-queue.js')
+  const { registerDirectorGuideTools } = await import('../tavern-plugin/lib/tools/director-guide.js')
+  const { source, editor } = chats()
+  editor.workspace.mountedResources = [createPlayChatDebugReference(editor, source, 2, { title: '校园日常' })]
+
+  const added = applyGuideQueueAction(source, null, { action: 'append', items: ['雨停后去天台谈心', '第二天社团招新'] })
+  assert.equal(added.ok, true)
+  source.directorGuideQueue = added.queue
+  assert.match(guideSectionForChatTurn(source, source.directorGuideQueue, 3), /雨停后去天台谈心/)
+
+  const inserted = applyGuideQueueAction(source, source.directorGuideQueue, { action: 'insert', position: 1, items: ['先在走廊撞见旧友'] })
+  assert.equal(inserted.ok, true)
+  source.directorGuideQueue = inserted.queue
+  assert.deepEqual(inspectGuideQueue(source).pending, ['先在走廊撞见旧友', '雨停后去天台谈心', '第二天社团招新'])
+
+  const context = formatLinkedPlayChatContext({ sourceChat: source, editorChat: editor, sessionTitle: '校园日常' })
+  assert.match(context, /校园日常/)
+  assert.match(context, /Session 正文/)
+  assert.match(context, /先在走廊撞见旧友/)
+  assert.match(context, /tavern_recall_history/)
+  assert.match(context, /tavern_set_guide/)
+
+  const registered = new Map()
+  registerDirectorGuideTools({
+    chatForSession: async () => editor,
+    resolveLinkedPlayChat: async () => source,
+    getGuideQueue: async () => inspectGuideQueue(source),
+    editGuideQueue: async (_id, args) => {
+      const res = applyGuideQueueAction(source, source.directorGuideQueue, args)
+      if (res.ok) source.directorGuideQueue = res.queue
+      return res
+    },
+    tools: { register(def) { registered.set(def.name, def) } }
+  })
+  const got = await registered.get('tavern_get_guide').execute({ position: 1 }, {})
+  assert.equal(got.ok, true)
+  assert.match(got.text, /先在走廊撞见旧友/)
+  const removed = await registered.get('tavern_set_guide').execute({ action: 'remove', position: 1 }, {})
+  assert.equal(removed.ok, true)
+  assert.deepEqual(inspectGuideQueue(source).pending, ['雨停后去天台谈心', '第二天社团招新'])
 })

@@ -1448,6 +1448,8 @@
 			const live = useLiveTavernView(ownerSessionId, String(running) + ":" + String(latestMessageId || ""));
 			const compaction = useCompactionState(ownerSessionId, [["contextCompaction"]]);
 			const mobileDockOpen = useMobileDockActionsOpen();
+			const isCardWorkbench = !address && sessionMode === "card";
+			const linkedPlay = useWorkbenchLinkedPlay(ownerSessionId, running, isCardWorkbench);
 			const imageTurn = Number(live.view && live.view.latestAssistantTurn) || 0;
 			const h = React.createElement;
 			const toggleMobileDock = function () { setMobileDockActionsOpen(!mobileDockOpen); };
@@ -1507,13 +1509,30 @@
 				h(MobileDockActionsToggle, { open: mobileDockOpen, onToggle: toggleMobileDock })) : null;
 			return h(React.Fragment, null,
 				compactionStatus,
+				isCardWorkbench && linkedPlay.guideOpen && linkedPlay.linked && !linkedPlay.linked.missing ? h(WorkbenchGuideQueuePanel, {
+					queue: linkedPlay.guideQueue,
+					disabled: linkedPlay.busy || Boolean(linkedPlay.linked.generating),
+					error: linkedPlay.error,
+					onSave: linkedPlay.saveGuideQueue,
+					onClose: function () { linkedPlay.setGuideOpen(false); }
+				}) : null,
+				isCardWorkbench && linkedPlay.pickerOpen ? h(WorkbenchPlayChatPickerModal, {
+					sessions: props.sessions,
+					linked: linkedPlay.linked,
+					busy: linkedPlay.busy,
+					onSelect: linkedPlay.selectPlayChat,
+					onDetach: linkedPlay.detachPlayChat,
+					onOpenPlayChat: props.openSession,
+					onClose: function () { linkedPlay.setPickerOpen(false); }
+				}) : null,
 				h("div", { className: "dsh-tavern-dock-actions",
 					"data-mobile-collapsed": !mobileDockOpen || undefined,
 					"data-compacting": compacting || undefined },
 					h("div", { className: "dsh-tavern-dock-actions-primary" },
 						isPlayMode(sessionMode) ? React.createElement(CandidateAction, Object.assign({}, props, { messageId: latestMessageId })) : null,
 						isPlayMode(sessionMode) && live.view && !live.view.canClearIncompleteReply ? React.createElement(TavernPluginComposerActions, { sessionId: props.sessionId, turn: imageTurn, running: running }) : null,
-						isPlayMode(sessionMode) ? React.createElement(TavernScriptButtonMenu, { key: "script-buttons:" + props.sessionId, sessionId: props.sessionId }) : null),
+						isPlayMode(sessionMode) ? React.createElement(TavernScriptButtonMenu, { key: "script-buttons:" + props.sessionId, sessionId: props.sessionId }) : null,
+						isCardWorkbench ? React.createElement(WorkbenchLinkedPlayControls, { ctrl: linkedPlay }) : null),
 					isPlayMode(sessionMode) ? React.createElement(TavernMoreActions, Object.assign({}, props, { compacting: compacting })) : React.createElement(TavernCompactionAction, props)
 				),
 				h(MobileDockActionsToggle, { open: mobileDockOpen, onToggle: toggleMobileDock })
@@ -1937,6 +1956,7 @@
                     !ctx.sessions.subagentAddress(props.sessionId) && React.createElement(tavernReplyObserverFeature.GamePage, { sessionId: props.sessionId, sessions: ctx.sessions }),
                     React.createElement(CandidateDockActions, Object.assign({}, props, {
 					sessions: ctx.sessions,
+					openSession: target => createSessionCompat(ctx.sessions, ctx.get("uiWorkspace")).open(target),
 					executeCompact: function (sessionId) { return ctx.remote.commands.execute(sessionId, "/compact", []); }
 				}))); }
 			)), "dsh-tavern: candidate dock actions");

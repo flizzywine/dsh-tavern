@@ -57,6 +57,16 @@ import { registerCardMigrationTools } from './tools/card-migration.js'
 import { createCardValidationCheck } from './tools/card-validation-check.js'
 import { createSkillGatedTools } from './domain/skill-gated-tools.js'
 import { registerPlayChatTool } from './tools/play-chat.js'
+import { registerDirectorGuideTools, WORKBENCH_GUIDE_TOOLS } from './tools/director-guide.js'
+import {
+  applyGuideQueueAction,
+  buildUpdatedGuideQueue,
+  formatLinkedPlayChatContext,
+  guideSectionForChatTurn,
+  inspectGuideQueue,
+  latestPlayTurnState,
+  normalizeGuideQueue,
+} from './domain/director-guide-queue.js'
 import { registerRuntimeHealthTool } from './tools/runtime-health.js'
 import { registerScriptTool } from './tools/script.js'
 import { registerWorldbookTools } from './tools/worldbook.js'
@@ -134,7 +144,7 @@ import { appendHelperUserSessionContext } from './domain/helper-user-session-con
 import { userMessageForTurn, requestIdForTurn, requestIdForMessages } from './domain/session-turn-input.js'
 import { createStoryReconciliation } from './domain/story-reconciliation.js'
 import { sessionOpeningDescriptor } from './domain/session-opening.js'
-import { createWorkbenchResources } from './domain/workbench-resources.js'
+import { createWorkbenchResources, linkedPlayChatReference } from './domain/workbench-resources.js'
 import { createCardOpeningRuntime } from './domain/card-opening-runtime.js'
 import { createScriptLibrary } from './domain/script-library.js'
 import { sessionEvents } from './domain/session-events.js'
@@ -1189,18 +1199,39 @@ export async function apply(ctx, config) {
   saveMaintenance.catchUp()
   const historyRecall = createHistoryRecall()
   const foregroundRecallScopes = new WeakMap()
+  async function resolveLinkedPlayChat(editorChat) {
+    if (!editorChat || (editorChat.mode || 'story') !== 'card') return null
+    const ref = linkedPlayChatReference(editorChat)
+    if (!ref || !ref.chatId) return null
+    const sourceChat = await readChat(ref.chatId)
+    if (!sourceChat) return null
+    const mode = sourceChat.mode || 'story'
+    if (mode !== 'story' && mode !== 'script') return null
+    return sourceChat
+  }
+
   async function historyRecallChat(sessionId) {
     const chat = await chatForSession(sessionId)
     if (chat === undefined) throw new Error('当前 Session 没有对应的 Tavern Chat')
     const mode = chat.mode || 'story'
+    if (mode === 'card') {
+      const linked = await resolveLinkedPlayChat(chat)
+      if (!linked) throw new Error('当前卡片工作台尚未关联游玩对话')
+      return linked
+    }
     if (mode !== 'story' && mode !== 'script') throw new Error('历史正文只能在游玩模式中检索')
     return chat
   }
   async function recallHistoryForSession(sessionId, args, scope, audience, binding) {
+    const requester = await readOnlyChatForSession(sessionId)
+    const isCardLinked = Boolean(requester && (requester.mode || 'story') === 'card')
     const chat = await historyRecallChat(sessionId)
     if (binding) {
       const display = binding.anchor.para === undefined ? null : await replyDisplayForChat(chat, await readChatCard(chat), true)
       return historyRecall.recall({ ...args, chat: projectContextHistory(chat, binding, display), scope, audience })
+    }
+    if (isCardLinked) {
+      return historyRecall.recall(Object.assign({}, args || {}, { chat, scope, audience, trackCooldown: false }))
     }
     let result
     await updateChat(chat.id, current => {
@@ -1316,7 +1347,7 @@ export async function apply(ctx, config) {
     replaceCard, revertCardUpdate, listCards, listTavernResources, replaceCardVariables,
     setCardPlugins, duplicateCard, deleteCard, removeDeletedCardLeftovers, cardViewOf,
   } = cardLibraryOps
-  const { publishResourceWorkspace, attachPlayChatDebug } = createWorkbenchResources({
+  const { publishResourceWorkspace, attachPlayChatDebug, detachPlayChat } = createWorkbenchResources({
     root: dataRoot + '/resources', listCards, fileResources, readChat, chatForSession, writeChat
   })
   const helperGenerationPreset = async (name, snapshot) => {
@@ -2164,6 +2195,106 @@ export async function apply(ctx, config) {
     pluginApi: () => pluginApi, cardSpeech: (input, origin) => stageRuntime.assets.cardSpeech(input, origin)
   })
   // ---------- 插件接口：读人物卡与历史、改变量、后台任务（docs/plugin-api.md） ----------
+  async function readEffectiveGuideQueueRaw(chat) {
+    if (!chat) return null
+    if (chat.directorGuideQueue) return chat.directorGuideQueue
+    try {
+      const legacy = await pluginDataStore.readGame({ chatId: chat.id, owner: 'dsh-tavern-story-director' })
+      if (legacy?.queue) return normalizeGuideQueue(legacy.queue)
+    } catch {}
+    return null
+  }
+
+  function isPlayChatGenerating(chat) {
+    if (!chat?.sessionId) return false
+    return agentRegistry.get(chat.sessionId)?.phase?.kind === 'running' || chat.regenInProgress === true
+  }
+
+  async function getGuideQueueForSession(gameId) {
+    const chat = await readOnlyChatForSession(gameId)
+    if (!chat) throw new Error('游玩对话不存在')
+    const rawQueue = await readEffectiveGuideQueueRaw(chat)
+    return inspectGuideQueue(chat, rawQueue, { generating: isPlayChatGenerating(chat) })
+  }
+
+  async function setGuideQueueForSession(gameId, items, { expectedUsed } = {}) {
+    const chat = await readOnlyChatForSession(gameId)
+    if (!chat) throw new Error('游玩对话不存在')
+    const generating = isPlayChatGenerating(chat)
+    const rawQueue = await readEffectiveGuideQueueRaw(chat)
+    const nextQueue = buildUpdatedGuideQueue(chat, rawQueue, items, { generating, expectedUsed })
+    await updateChat(chat.id, current => ({ ...current, directorGuideQueue: nextQueue }), { source: 'director-guide-queue', touchUpdatedAt: false })
+    return inspectGuideQueue({ ...chat, directorGuideQueue: nextQueue }, nextQueue, { generating })
+  }
+
+  async function editGuideQueueForSession(gameId, actionArgs) {
+    const chat = await readOnlyChatForSession(gameId)
+    if (!chat) return { ok: false, error: '游玩对话不存在' }
+    const generating = isPlayChatGenerating(chat)
+    const rawQueue = await readEffectiveGuideQueueRaw(chat)
+    const result = applyGuideQueueAction(chat, rawQueue, actionArgs, { generating })
+    if (!result.ok) return result
+    await updateChat(chat.id, current => ({ ...current, directorGuideQueue: result.queue }), { source: 'director-guide-queue', touchUpdatedAt: false })
+    return result
+  }
+
+  async function resolveDirectorGuideSection(gameId, { turn, storyTurn = turn } = {}) {
+    const chat = await readOnlyChatForSession(gameId)
+    if (!chat) return ''
+    const rawQueue = await readEffectiveGuideQueueRaw(chat)
+    if (!rawQueue) return ''
+    return guideSectionForChatTurn(chat, rawQueue, storyTurn, { generating: isPlayChatGenerating(chat) })
+  }
+
+  async function getLinkedPlayChatState(sessionId) {
+    const editorChat = await readOnlyChatForSession(sessionId)
+    if (!editorChat || (editorChat.mode || 'story') !== 'card') {
+      return { linked: null, guideQueue: null }
+    }
+    const ref = linkedPlayChatReference(editorChat)
+    if (!ref || !ref.chatId) return { linked: null, guideQueue: null }
+    const sourceChat = await readChat(ref.chatId)
+    if (!sourceChat) {
+      return { linked: { ...ref, missing: true }, guideQueue: null }
+    }
+    const latest = latestPlayTurnState(sourceChat, { generating: isPlayChatGenerating(sourceChat) })
+    const rawQueue = await readEffectiveGuideQueueRaw(sourceChat)
+    const guideQueue = inspectGuideQueue(sourceChat, rawQueue, { generating: latest.generating })
+    const summary = sessionStore.get(sourceChat.sessionId)
+    const title = str(summary?.title || sourceChat.title || ref.title || sourceChat.cardName).trim()
+    return {
+      linked: {
+        ref: ref.path,
+        chatId: str(sourceChat.id),
+        sessionId: str(sourceChat.sessionId),
+        title: title || str(sourceChat.cardName) || '游玩对话',
+        cardPath: str(sourceChat.cardPath),
+        cardName: str(sourceChat.cardName),
+        turn: latest.turn,
+        generating: latest.generating,
+        sameCard: Boolean(editorChat.cardPath && sourceChat.cardPath && editorChat.cardPath === sourceChat.cardPath),
+        updatedAt: Number(sourceChat.updatedAt || sourceChat.createdAt) || 0,
+        missing: false
+      },
+      guideQueue: {
+        used: guideQueue.used,
+        pending: guideQueue.pending,
+        usedCount: guideQueue.used.length,
+        currentTurn: guideQueue.currentTurn,
+        generating: guideQueue.generating
+      }
+    }
+  }
+
+  async function setLinkedPlayChatGuideQueue(sessionId, items, options = {}) {
+    const editorChat = await readOnlyChatForSession(sessionId)
+    if (!editorChat || (editorChat.mode || 'story') !== 'card') throw new Error('只能在卡片工作台中修改关联对话的 Guide 队列')
+    const linked = await resolveLinkedPlayChat(editorChat)
+    if (!linked) throw new Error('当前工作台尚未关联游玩对话')
+    await setGuideQueueForSession(linked.sessionId, items, options)
+    return await getLinkedPlayChatState(sessionId)
+  }
+
   const pluginApiBridge = createPluginApiBridge({
     ctx, llm, dataRoot, tavernVersion: TAVERN_PACKAGE_VERSION, profileData, fileResources,
     agentRegistry, sessionStore, foregroundSessionHost, withForegroundTaskAgent, sessionPatch, sessionSignals,
@@ -2197,6 +2328,9 @@ export async function apply(ctx, config) {
     getControlledToolNames: () => controlledToolNames,
     getSetPlayerName: () => setPlayerName,
     getListTavernSessions: () => listTavernSessions,
+    getGuideQueue: getGuideQueueForSession,
+    setGuideQueue: setGuideQueueForSession,
+    resolveDirectorGuideSection,
     notifyPluginTimeline: (...args) => notifyPluginTimeline(...args),
   })
   pluginApi = pluginApiBridge.pluginApi
@@ -3077,7 +3211,8 @@ export async function apply(ctx, config) {
   }
   const rpcHandlers = Object.assign(Object.create(null),
     createMaintenanceHandlers({
-      TAVERN_PACKAGE_VERSION, agentRegistry, applicationUpdater, attachPlayChatDebug, backgroundAgentRunner,
+      TAVERN_PACKAGE_VERSION, agentRegistry, applicationUpdater, attachPlayChatDebug, detachPlayChat,
+      getLinkedPlayChatState, setLinkedPlayChatGuideQueue, backgroundAgentRunner,
       chatForSession, chatHeaderForSession, compatibilityDiagnostics, ctx, displayRuntimeCaptures, exportTavernLogs,
       hostCompatibility, llm, modelRequestLog, modelSelection, mvuDiagnostics, offlineUpdateUploads, pluginApi, preparedSaveSessions,
       readChat, readChatCard, readSessionMap, readTavernSettings, saveUpgrade, sessionPatch, sessionStateForSession,
@@ -3482,7 +3617,7 @@ export async function apply(ctx, config) {
   }
 
   const skillGatedTools = createSkillGatedTools({ pluginSkills: name => pluginApi.toolSkillsFor(name) })
-  const controlledToolNames = new Set([...modTools.map(tool => tool.name), STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'tavern_read_variables', QUERY_LOREBOOK_TOOL, ...WORLDBOOK_ACCESS_TOOLS, ...CARD_MEMORY_TOOLS, 'bash', 'pwsh', ...dshFileToolNames, 'apply_patch', USE_SKILL_TOOL, READ_ATTACHMENT_TOOL, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'web_search', 'web_fetch', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_replace_card_text', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_read_play_chat', 'tavern_read_script', 'tavern_recall_history', 'worldbook_search', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_LOREBOOK_TOOL, 'tavern_preset', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_update_card', 'tavern_validate_card'])
+  const controlledToolNames = new Set([...modTools.map(tool => tool.name), STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'tavern_read_variables', QUERY_LOREBOOK_TOOL, ...WORLDBOOK_ACCESS_TOOLS, ...CARD_MEMORY_TOOLS, 'bash', 'pwsh', ...dshFileToolNames, 'apply_patch', USE_SKILL_TOOL, READ_ATTACHMENT_TOOL, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'web_search', 'web_fetch', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_replace_card_text', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_GUIDE_TOOLS, 'tavern_read_script', 'tavern_recall_history', 'worldbook_search', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_LOREBOOK_TOOL, 'tavern_preset', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_update_card', 'tavern_validate_card'])
   const foregroundStrategies = createForegroundOrchestrationStrategies({
     nativePlay: {
       keepTransientFramesOffSurface: true,
@@ -3547,7 +3682,26 @@ export async function apply(ctx, config) {
         const withAttachment = groupOfMode(mode) === 'play' && hasSessionFileAttachments({ chat, session }) && !names.includes(READ_ATTACHMENT_TOOL)
           ? [...names, READ_ATTACHMENT_TOOL]
           : names
-        return skillGatedTools(withAttachment, session)
+        const gated = skillGatedTools(withAttachment, session)
+        if (mode === 'card' && linkedPlayChatReference(chat)) {
+          const extras = ['tavern_recall_history', 'tavern_read_variables', ...WORKBENCH_GUIDE_TOOLS, 'tavern_read_play_chat']
+          for (const name of extras) {
+            if (!gated.includes(name)) gated.push(name)
+          }
+        }
+        return gated
+      },
+      linkedPlayChatContext: async function (_sessionId, editorChat) {
+        const sourceChat = await resolveLinkedPlayChat(editorChat)
+        if (!sourceChat) return ''
+        const rawQueue = await readEffectiveGuideQueueRaw(sourceChat)
+        const summary = sessionStore.get(sourceChat.sessionId)
+        return formatLinkedPlayChatContext({
+          sourceChat,
+          editorChat,
+          rawQueue,
+          sessionTitle: str(summary?.title || sourceChat.title)
+        })
       },
       pluginToolsUnlocked: function (sessionId, names) {
         return skillGatedTools(names, sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session)
@@ -3757,7 +3911,21 @@ export async function apply(ctx, config) {
       isBackgroundSession: sessionId => backgroundAgentRunner.owns(sessionId),
     })
 
-    registerVariableReadTool({tools,defineTool,chatForSession:readOnlyChatForSession,mvuForegroundPolicyFor})
+    registerVariableReadTool({
+      tools,
+      defineTool,
+      chatForSession: readOnlyChatForSession,
+      resolveVariableChat: async chat => (chat && (chat.mode || 'story') === 'card') ? (await resolveLinkedPlayChat(chat) || chat) : chat,
+      mvuForegroundPolicyFor
+    })
+
+    registerDirectorGuideTools({
+      chatForSession: readOnlyChatForSession,
+      resolveLinkedPlayChat,
+      getGuideQueue: getGuideQueueForSession,
+      editGuideQueue: editGuideQueueForSession,
+      tools,
+    })
 
     const checkCard = createCardValidationCheck({ cardMemory, fileResources, cardChecks: modTools.filter(tool => tool.checkCard).map(tool => tool.checkCard) })
     registerCardReadingTools({

@@ -1383,6 +1383,18 @@ export function createTavernPluginApi(deps) {
       return null
     },
 
+    async getGuideQueue({ gameId } = {}) {
+      const game = await requireGame(gameId)
+      if (typeof deps.getGuideQueue !== 'function') throw new Error('当前 Tavern 不支持共享 Guide 队列')
+      return await deps.getGuideQueue(game.sessionId)
+    },
+
+    async setGuideQueue({ gameId, items, expectedUsed } = {}) {
+      const game = await requireGame(gameId)
+      if (typeof deps.setGuideQueue !== 'function') throw new Error('当前 Tavern 不支持共享 Guide 队列')
+      return await deps.setGuideQueue(game.sessionId, items, { expectedUsed })
+    },
+
     async savePluginData({ data } = {}) {
       const owner = ownerOf(this)
       if (!deps.pluginData) throw new Error('当前 Tavern 不支持插件数据')
@@ -2762,11 +2774,26 @@ export function createTavernPluginApi(deps) {
   }
 
   async function guideSections(gameId, { beforeBody, waitForGuide = beforeBody, signal, turn, storyTurn } = {}) {
-    if (!guideSources.size || !gameId) return []
-    const { game, disabled } = await choicesFor(gameId)
-    if (!game) return []
+    if (!gameId) return []
     const context = { gameId, ...(beforeBody ? { beforeBody: true, waitForGuide } : {}), ...(Number.isSafeInteger(turn) ? { turn } : {}), ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {}) }
-    return (await collectSections(guideSources, context, 'Guide 来源', disabled, signal))
+    const results = []
+    if (typeof deps.resolveDirectorGuideSection === 'function') {
+      try {
+        const coreGuide = await deps.resolveDirectorGuideSection(gameId, context)
+        if (typeof coreGuide === 'string' && coreGuide.trim()) {
+          results.push({ name: 'tavern:director-guide-queue', owner: 'dsh-tavern', text: coreGuide.trim() })
+        }
+      } catch (error) {
+        recordError(gameId, 'dsh-tavern', 'Guide 队列', error)
+      }
+    }
+    if (guideSources.size) {
+      const { game, disabled } = await choicesFor(gameId)
+      if (game) {
+        results.push(...await collectSections(guideSources, context, 'Guide 来源', disabled, signal))
+      }
+    }
+    return results
       .filter(g => !/<%|%>|(?:^|\n)\s*@@|@INJECT|\[(?:GENERATE:|RENDER:)/i.test(g.text))
       .map(g => ({ ...g, text: g.text.slice(0, 2000) }))
   }
