@@ -2380,7 +2380,7 @@ export async function apply(ctx, config) {
     lockEvent: event => backgroundAgentRunner.noteLock(event)
   })
   compaction = installTavernCompaction(ctx, {
-    agentRegistry, modelSelection, foregroundSessionHost, wholeReads,
+    agentRegistry, hostCompatibility, modelSelection, foregroundSessionHost, wholeReads,
     readTavernSettings, runtimePrompt, chatForSession, chatHeaderForSession, sessionStateForSession,
     taskStateReader, chatPersistence, updateChat, updateChatHeader, sessionSignals, storyEvents,
     backgroundTasks, backgroundAgentRunner, getPluginApi: () => pluginApi, queueSettlement,
