@@ -52,7 +52,7 @@ function loadClientModule(dom) {
   return loaded
 }
 
-function createFakeHost({ runTask } = {}) {
+function createFakeHost({ runTask, beforeSaveTurnData } = {}) {
   const handles = new Map()
   const events = new Map()
   const turnData = new Map()
@@ -90,13 +90,24 @@ function createFakeHost({ runTask } = {}) {
     async readGameData({ gameId }) { return gameData.get(gameId) || null },
     async saveGameData({ gameId, data }) { gameData.set(gameId, structuredClone(data)) },
     async readTurnData({ gameId, turn }) { return turnData.get(`${gameId}:${turn}`) || null },
-    async saveTurnData({ gameId, turn, data }) { turnData.set(`${gameId}:${turn}`, { turn, data: structuredClone(data) }) },
+    async saveTurnData({ gameId, turn, data }) {
+      beforeSaveTurnData?.()
+      turnData.set(`${gameId}:${turn}`, { turn, data: structuredClone(data) })
+    },
     async getTurnState({ gameId }) {
       const list = [...turns.keys()].filter(k => k.startsWith(`${gameId}:`)).map(k => Number(k.split(':')[1]))
       const maxTurn = list.length ? Math.max(...list) : 0
       return maxTurn ? { turn: maxTurn, textVersion: `v${maxTurn}` } : null
     },
     async getTurn({ gameId, turn }) { return turns.get(`${gameId}:${turn}`) || null },
+    async getHistory({ gameId, from, to }) {
+      const replies = []
+      for (let turn = from; turn <= Math.min(to, from + 49); turn++) {
+        const reply = turns.get(`${gameId}:${turn}`)
+        if (reply) replies.push({ turn, text: reply.text })
+      }
+      return replies
+    },
     async getRequestContext({ gameId, turn }) { return reqCtx.get(`${gameId}:${turn}`) || null },
     async getPlayerName() { return { playerName: '阿明' } },
     async publishState(payload) { published.push(payload) },
@@ -133,6 +144,28 @@ function createFakeHost({ runTask } = {}) {
     },
   }
 }
+
+test('连续轮保持整理间隔，跨过多页空轮后只在快照写入成功时推进', async () => {
+  let stale = false
+  const host = createFakeHost({ beforeSaveTurnData() {
+    if (stale) throw Object.assign(new Error('版本已替换'), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+  } })
+  const gameId = 'g1'
+  host.setNextTaskNotes({ entries: [{ kind: 'event', title: '测试条目', text: '剧情已经发生。' }] })
+  for (const turn of [1, 2, 3, 4, 5, 6, 7, 8, 110, 111]) host.setTurn(gameId, turn, '', `正文 ${turn}`)
+  const settle = turn => host.settlementTask.run({ gameId, turn, textVersion: `v${turn}` })
+  assert.equal((await settle(7)).ok, false)
+  const first = await settle(8)
+  assert.deepEqual([first.from, first.to], [1, 8])
+
+  stale = true
+  await assert.rejects(host.call('tidy', { gameId }), /剧情已经改写/)
+  assert.equal((await host.call('list', { gameId })).tidiedThrough, 8)
+  stale = false
+  const resumed = await host.call('tidy', { gameId })
+  assert.deepEqual([resumed.from, resumed.to], [110, 111])
+  assert.equal((await host.call('list', { gameId })).tidiedThrough, 111)
+})
 
 test('卸载时取消正在整理的模型，迟到完成也不写入记忆', async () => {
   let started, finish

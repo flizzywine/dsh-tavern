@@ -18,7 +18,7 @@ if (process.env[FIXTURE_FLAG] === '1') {
   // scene worldbook refs and a seeded native Session into it.
   console.log('conversation-fork-service: ' + JSON.stringify(await runServiceFixture()))
 } else {
-  test('故事消息分叉走真实服务：空白目标、精确前缀、revision 校验、turn 前缀集合、旧 atSeq 路径', async () => {
+  test('故事消息分叉走真实服务，保留前缀、旧 atSeq 路径和缺号存档的记忆簿进度', async () => {
     const root = await mkdtemp(join(tmpdir(), 'tavern-fork-service-'))
     try {
       const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], {
@@ -65,7 +65,7 @@ async function runServiceFixture() {
     const events = []
     const add = (type, data) => events.push({ seq: events.length, type, data })
     for (const [index, round] of rounds.entries()) {
-      const turn = index + 1
+      const turn = round.turn ?? index + 1
       add('turn/start', { turn })
       add('step/start', { turn, step: 1 })
       add('user/message', { id: `u${turn}`, role: 'user', content: text(round.user), source: { kind: 'user' } })
@@ -85,8 +85,8 @@ async function runServiceFixture() {
   }
   // Import goes through the real RPC: it materializes the Chat, every reachable history
   // revision and a seeded native Session, exactly like a save opened on this machine.
-  async function importGame({ id, sessionId, messages, rounds, revisions = [], checkpoints = [], scene }) {
-    const state = chatState({ id, sessionId, messages, checkpoints })
+  async function importGame({ id, sessionId, messages, rounds, revisions = [], checkpoints = [], scene, stateFields }) {
+    const state = { ...chatState({ id, sessionId, messages, checkpoints }), ...stateFields }
     const save = buildGameSave({
       chat: state,
       revisions: revisions.map(item => ({ revision: item.revision, state: chatState({ id, sessionId, messages: item.messages }) })),
@@ -369,6 +369,66 @@ async function runServiceFixture() {
     await host.rpc('appendStoryRounds', { sessionId: source.sessionId, rounds: [{ user: '离开客栈', assistant: '走回大街' }] })
     assert.equal((await transcriptRows(source.sessionId)).at(-1)[1], '走回大街')
     assert.equal((await transcriptRows(target)).at(-1)[1], '她递来菜单')
+
+    // A sparse legacy save and its real fork should both resume at the next story reply.
+    const { apply: applyMemoryBook, name: memoryBook } = await load('../tavern-plugin/packages/dsh-tavern-memory-book/index.mjs')
+    const { runningUserPlugins } = await load('../tavern-plugin/lib/domain/user-plugins.js')
+    runningUserPlugins.set(memoryBook, { runtimeName: memoryBook, origin: 'global' })
+    const prompts = []
+    let modelResult = ''
+    const tavern = Object.assign(Object.create(host.services.get('tavern')), {
+      ctx: { fiber: { name: memoryBook } },
+      async runTask({ prompt }) { prompts.push(prompt); return { text: modelResult } },
+    })
+    applyMemoryBook({ tavern })
+    const storyTurns = [1, 8, 9, 18, 19, 20, 21, 24, 25, 26, 28, 30, 34]
+    const regeneratedDshTurns = { 9: 17, 21: 23, 26: 27, 28: 29, 30: 33, 34: 35 }
+    const sparseRows = storyTurns.flatMap(turn => [row('user', `输入 ${turn}`), row('assistant', `钥匙 ${turn}`, turn)])
+    const sparse = await importGame({ id: 'source-memory', sessionId: 'session-memory', messages: sparseRows,
+      rounds: storyTurns.map(turn => ({ turn: regeneratedDshTurns[turn] ?? turn, user: `输入 ${turn}`, assistant: `钥匙 ${turn}` })),
+      stateFields: { regeneratedDshTurns } })
+    const oldBook = [{ kind: 'thing', title: '旧记忆', text: '已经记录的事情', from: 9, to: 9, pinned: true }]
+    const oldVersion = (await tavern.getTurn({ gameId: sparse.sessionId, turn: 9 })).textVersion
+    await tavern.saveTurnData({ gameId: sparse.sessionId, turn: 9, textVersion: oldVersion, data: { book: oldBook } })
+    await tavern.saveGameData({ gameId: sparse.sessionId, data: { tidiedThrough: 9, bookTurn: 9, mirror: { turn: 9, entries: oldBook } } })
+    const before = await chatOf(sparse.sessionId)
+    const sparseRevision = (await host.rpc('getStoryTranscript', { sessionId: sparse.sessionId })).revision
+    const sparsePlan = await host.rpc('prepareConversationFork', { chatId: sparse.chatId, messageIndex: sparseRows.length - 1, revision: sparseRevision })
+    const sparseForkId = 'session-memory-fork'
+    const sparseFork = Session.create(sparseForkId)
+    sessions.set(sparseForkId, sparseFork)
+    await host.rpc('forkChat', { chatId: sparse.chatId, sessionId: sparse.sessionId, targetSessionId: sparseForkId,
+      messageIndex: sparsePlan.messageIndex, sourceRevision: sparsePlan.sourceRevision, atSeq: sparsePlan.atSeq, messageUid: sparsePlan.messageUid })
+
+    assert.notEqual((await tavern.getTurn({ gameId: sparseForkId, turn: 9 })).textVersion, oldVersion)
+    const games = [sparseForkId, sparse.sessionId]
+    const call = async (gameId, name) => (await host.rpc('callPluginHandler', { name: `${memoryBook}/${name}`, args: { gameId } })).result
+    const failures = []
+    for (const gameId of games) {
+      assert.equal((await tavern.readGameData({ gameId })).tidiedThrough, 9)
+      assert.deepEqual((await tavern.readTurnData({ gameId, turn: 9 })).data.book, oldBook)
+      assert.deepEqual(await tavern.getHistory({ gameId, from: 10, to: 17 }), [])
+      assert.deepEqual((await tavern.getHistory({ gameId, from: 10, to: 34 })).map(reply => reply.turn), storyTurns.slice(3))
+      failures.push((await failureOf(call(gameId, 'tidy')))?.split('\n')[0])
+      assert.equal((await tavern.readGameData({ gameId })).tidiedThrough, 9)
+    }
+    assert.deepEqual(failures, ['模型没有交回条目', '模型没有交回条目'])
+    modelResult = '<记忆条目>\n[物品] 钥匙 18\n第十八轮找到钥匙。\n</记忆条目>'
+    for (const gameId of games) {
+      const { from, to } = await call(gameId, 'tidy')
+      assert.deepEqual([from, to], [18, 25])
+      assert.deepEqual([...prompts.at(-1).matchAll(/〔第 (\d+) 轮〕/g)].map(match => Number(match[1])), [18, 19, 20, 21, 24, 25])
+      assert.match(prompts.at(-1), /【角色】钥匙 21/)
+      const page = await call(gameId, 'list')
+      assert.equal(page.tidiedThrough, 25)
+      assert.equal((await tavern.readGameData({ gameId })).tidiedThrough, 25)
+      assert.equal(page.entries.find(entry => entry.title === '钥匙 18').from, 18)
+      assert.equal(page.entries.find(entry => entry.title === '旧记忆').pinned, true)
+    }
+    const after = await chatOf(sparse.sessionId)
+    assert.deepEqual(after.messages, before.messages)
+    assert.deepEqual(after.regeneratedDshTurns, regeneratedDshTurns)
+    evidence.sparseMemoryBook = { storyTurns, regeneratedDshTurns, savedProgress: 9, tidiedThrough: 25, verifiedGames: 2 }
   } finally { await host.dispose() }
   return evidence
 }
