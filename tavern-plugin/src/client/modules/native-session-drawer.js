@@ -44,8 +44,10 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 		}
 	}
 	// Canvas resolves CSS Color 4 and translucent theme colors into Android ARGB.
-	const colors = { ink: style(root).color, muted: style(heading).color, accent: style(modes.querySelector(".active")).color,
-			track: style(modes).backgroundColor, tab: style(modes.querySelector(".active")).backgroundColor,
+	const activeMode = modes.querySelector(".active");
+	const modeIndicator = modes.dataset.sliding === "ready" ? modes.querySelector(".dsh-sliding-indicator") : null;
+	const colors = { ink: style(root).color, muted: style(heading).color, accent: style(activeMode).color,
+			track: style(modes).backgroundColor, tab: style(modeIndicator || activeMode).backgroundColor,
 			border: style(create).borderTopColor, fill: style(create).backgroundColor,
 			bg: style(one(".dsh-tavern-side-collapse")).backgroundColor,
 			selected: style(list.querySelector(".dsh-tavern-side-row.active")).backgroundColor };

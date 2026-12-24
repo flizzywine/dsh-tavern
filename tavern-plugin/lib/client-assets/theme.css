@@ -2288,10 +2288,14 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
    100%, flex-shrink: 0) and anything taller scrolls here, by wheel, touch and keyboard. */
 .fork-tab-scroll { display: flex; flex-direction: column; flex: 1 1 auto; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .ap-library > .ap-head { align-items: center; }
-.ap-segmented { display: inline-flex; flex: none; padding: 3px; border: 1px solid var(--dsh-ui-border, var(--ap-border)); border-radius: var(--dsh-ui-radius-md, 10px); background: var(--dsh-ui-surface-sunken, var(--fork-hover)); }
-.ap-ui .ap-segmented button { min-width: 48px; min-height: 0; height: 26px; padding: 0 var(--dsh-ui-space-3, 12px); border: 0; border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-2)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); font-weight: 500; }
+.ap-segmented { position: relative; isolation: isolate; display: inline-flex; flex: none; padding: 3px; border: 1px solid var(--dsh-ui-border, var(--ap-border)); border-radius: var(--dsh-ui-radius-md, 10px); background: var(--dsh-ui-surface-sunken, var(--fork-hover)); }
+.ap-ui .ap-segmented > .dsh-sliding-indicator.is-pill { border-radius: var(--dsh-ui-radius-sm, 6px); background: Canvas; background: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface)), var(--dsh-ui-surface-lowest, var(--fork-surface))), Canvas; box-shadow: 0 1px 2px color-mix(in srgb, var(--dsh-ui-text, currentColor) 10%, transparent); }
+.ap-ui .ap-segmented button { position: relative; z-index: 1; min-width: 48px; min-height: 0; height: 26px; padding: 0 var(--dsh-ui-space-3, 12px); border: 0; border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-2)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); font-weight: 500; transition: color var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
 .ap-ui .ap-segmented button:hover:not(:disabled) { border: 0; background: transparent; color: var(--dsh-ui-text, var(--fork-ink)); }
 .ap-ui .ap-segmented button[aria-pressed=true] { border: 0; background: Canvas; background: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface)), var(--dsh-ui-surface-lowest, var(--fork-surface))), Canvas; color: var(--dsh-ui-text, var(--fork-ink)); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--dsh-ui-text, currentColor) 10%, transparent); }
+.ap-ui .ap-segmented[data-sliding="ready"] > button[aria-pressed=true] { background: transparent; box-shadow: none; }
+:root[data-dsh-motion="reduced"] .ap-ui .ap-segmented button,
+:root[data-dsh-motion="reduced"] .ap-ui .ap-fe-tabs > button { transition: none; }
 .ap-tabs { display: flex; flex-wrap: wrap; gap: 4px 22px; border-bottom: 1px solid var(--ap-border); }
 .ap-ui .ap-tabs button { position: relative; min-height: 0; height: 36px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
 .ap-ui .ap-tabs button:hover:not(:disabled) { background: transparent; color: var(--fork-ink); }
@@ -3825,10 +3829,12 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 /* one underline tab strip, never wrapping; what does not fit goes into 「更多」. Overflowed
    tabs (and an idle 「更多」) stay in the layout only to be measured. */
 .ap-pack-kinds { position: relative; display: flex; flex: none; flex-wrap: nowrap; align-items: stretch; margin: 8px 14px 0; border-bottom: 1px solid var(--ap-border); }
-.ap-kind-tabs-line { display: flex; flex-wrap: nowrap; min-width: 0; }
-.ap-ui .ap-kind-tabs-line > button { flex: none; gap: 1px; min-height: 0; height: 36px; padding: 0 9px; border: 0; border-radius: 0; background: none; color: var(--fork-ink); font-size: var(--fork-fs-body); }
+.ap-kind-tabs-line { position: relative; display: flex; flex-wrap: nowrap; min-width: 0; }
+.ap-kind-tabs-line > .dsh-sliding-indicator.is-underline { background: var(--fork-accent); }
+.ap-ui .ap-kind-tabs-line > button { position: relative; z-index: 1; flex: none; gap: 1px; min-height: 0; height: 36px; padding: 0 9px; border: 0; border-radius: 0; background: none; color: var(--fork-ink); font-size: var(--fork-fs-body); transition: color var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
 .ap-ui .ap-kind-tabs-line > button:hover:not(:disabled) { background: none; color: var(--fork-accent); }
 .ap-ui .ap-kind-tabs-line > button[aria-selected=true] { color: var(--fork-accent); font-weight: 600; box-shadow: inset 0 -2px 0 var(--fork-accent); }
+.ap-ui .ap-kind-tabs-line[data-sliding="ready"] > button[aria-selected=true] { box-shadow: none; }
 .ap-ui .ap-kind-tabs-line > button:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; border-radius: 6px; }
 .ap-pack-kinds sup { align-self: flex-start; margin-top: 8px; font-size: 10px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
 .ap-ui .ap-kind-tabs-line > button[data-overflow] { position: absolute; visibility: hidden; pointer-events: none; }
@@ -4617,10 +4623,12 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
    编辑 (the figure as it plays) and 生图 (only what image generation needs). Generation keeps the add language: an empty
    slot is the dashed outline of what it makes, holding ✦ instead of ＋ (＋ adds a file, ✦ makes a picture). One request is
    one sheet: the picture large, its ⚠ checks beside it, the decision at the foot. Opaque surfaces only; no opacity. */
-.ap-fe-tabs { display: flex; gap: 24px; margin: 0 0 16px; border-bottom: 1px solid var(--ap-border); }
-.ap-ui .ap-fe-tabs > button { display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 34px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
+.ap-fe-tabs { position: relative; display: flex; gap: 24px; margin: 0 0 16px; border-bottom: 1px solid var(--ap-border); }
+.ap-fe-tabs > .dsh-sliding-indicator.is-underline { background: var(--fork-accent); }
+.ap-ui .ap-fe-tabs > button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 34px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fork-ink-2); font-size: var(--fork-fs-body); transition: color var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
 .ap-ui .ap-fe-tabs > button:hover:not(:disabled) { background: none; color: var(--fork-ink); }
 .ap-ui .ap-fe-tabs > button[aria-selected=true] { color: var(--fork-ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--fork-accent); }
+.ap-ui .ap-fe-tabs[data-sliding="ready"] > button[aria-selected=true] { box-shadow: none; }
 .ap-ui .ap-fe-tabs > button:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; border-radius: 6px; }
 .ap-fe-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--fork-accent); }
 .ap-gen-tab { display: grid; gap: 30px; min-width: 0; padding-top: 4px; }

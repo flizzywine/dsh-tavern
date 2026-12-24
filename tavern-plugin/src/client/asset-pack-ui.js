@@ -1669,7 +1669,7 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
   // 新建条目: 「…」 lists the kinds that can be made (the open tab's kind first); the list's own 「＋ 新建<种类>」 row stays the
   // one-press way for the open kind. The menu floats, so on a phone it opens upwards or scrolls instead of being cut off.
   function PackKindNav({present,current,onSwitch,onNew,newBusy=false}) {
-    const ref=React.useRef(null),refocus=React.useRef(false),[box,setBox]=React.useState(null),label=k=>kinds[k];
+    const ref=React.useRef(null),tabsLineRef=React.useRef(null),refocus=React.useRef(false),[box,setBox]=React.useState(null),label=k=>kinds[k];
     (React.useLayoutEffect||React.useEffect)(()=>{const el=ref.current;if(!el||typeof ResizeObserver==='undefined')return;
       const measure=()=>{const widths={};for(const t of el.querySelectorAll('[role=tab][data-kind]'))widths[t.dataset.kind]=t.offsetWidth;
         const next={avail:el.clientWidth-(el.querySelector('.ap-kind-more-anchor')?.offsetWidth||40),widths};setBox(b=>JSON.stringify(b)===JSON.stringify(next)?b:next);};
@@ -1678,12 +1678,13 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     const go=k=>{refocus.current=true;onSwitch(k);};
     const keys=e=>{const i=present.indexOf(current),n=present.length,step={ArrowRight:1,ArrowLeft:-1,Home:-i,End:n-1-i}[e.key];if(step===undefined)return;e.preventDefault();go(present[(i+step+n)%n]);};
     const shown=fitKinds(present,current,box),hidden=present.filter(k=>!shown.includes(k));
+    const sliding=useSlidingIndicator(tabsLineRef,current,{variant:'underline',selector:'button[aria-selected="true"]:not([data-overflow])',deps:[shown.join(',')]});
     const makeable=onNew?[...NEW_KINDS.filter(k=>k===current),...NEW_KINDS.filter(k=>k!==current)]:[];
     // (新建条目) the strip shows from one kind on. An empty pack has none (its page is the kinds).
     if(!present.length)return null;
     const menuLabel=globalThis.__dshTavernT?.("assetPackUi.e7621462")??'分类与新建';
     return h('div',{ref,className:'ap-pack-kinds'},
-      h('div',{role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackUi.c7d30a46") ?? "素材分类"),className:'ap-kind-tabs-line',onKeyDown:keys},present.map(k=>h('button',{key:k,type:'button',role:'tab','data-kind':k,
+      h('div',{ref:tabsLineRef,role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackUi.c7d30a46") ?? "素材分类"),className:'ap-kind-tabs-line',onKeyDown:keys},sliding.element,present.map(k=>h('button',{key:k,type:'button',role:'tab','data-kind':k,
         'data-overflow':hidden.includes(k)||undefined,'aria-selected':k===current,tabIndex:k===current?0:-1,'aria-label':label(k),onClick:()=>onSwitch(k)},h('span',null,kinds[k])))),
       (hidden.length>0||makeable.length>0)&&h(Popover,{label:menuLabel,className:'ap-kind-more-anchor',float:true,limit:420,
         trigger:({toggle,open})=>h(IconButton,{icon:'more',label:menuLabel,className:'ap-icon-button ap-kind-more','aria-haspopup':'menu','aria-expanded':open,onClick:toggle}),

@@ -584,6 +584,14 @@ function Switch(props) {
 // `fork-gal-config-seg` on the stage, drawn in --gal-ui-*).
 function Segmented(props) {
     const h = React.createElement, p = props || {}, options = p.options || [], value = p.value;
+    const segRef = React.useRef(null);
+    const slidingEnabled = p.sliding !== false && (!p.base || p.base === "ap-segmented");
+    const sliding = useSlidingIndicator(segRef, value, {
+        enabled: slidingEnabled,
+        variant: "pill",
+        selector: 'button[aria-pressed="true"]',
+        deps: [options.length],
+    });
     const live = options.filter(o => !(p.disabled || o[2])), stop = options.some(o => o[0] === value) ? value : live[0] && live[0][0];
     const keys = e => {
         if (p.onKeyDown) p.onKeyDown(e);
@@ -597,7 +605,8 @@ function Segmented(props) {
         const i = options.findIndex(o => o[0] === v), buttons = e.currentTarget && e.currentTarget.querySelectorAll ? e.currentTarget.querySelectorAll("button") : null;
         if (buttons && buttons[i] && buttons[i].focus) buttons[i].focus();
     };
-    return h("div", { className: (p.base || "ap-segmented") + (p.className ? " " + p.className : ""), role: "radiogroup", "aria-label": p.label, onKeyDown: keys },
+    return h("div", { ref: segRef, className: (p.base || "ap-segmented") + (p.className ? " " + p.className : ""), role: "radiogroup", "aria-label": p.label, onKeyDown: keys },
+        sliding.element,
         options.map(([v, text, off, title, extra]) => h("button", { key: String(v), type: "button", role: "radio", "aria-checked": value === v, "aria-pressed": value === v,
             tabIndex: v === stop ? 0 : -1, disabled: p.disabled || off || undefined, title, ...extra, onClick: () => { if (value !== v) p.onChange(v); } }, text)));
 }

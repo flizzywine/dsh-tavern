@@ -922,10 +922,13 @@ function SpriteMouth({binding,packId,outfit,manifest,state,audio,style}) {
 // 立绘 / 头像 are generated from 「编辑」, so a new 立绘 / 头像 waiting for a decision dots 「编辑」 and a new 设定图 dots 「生图」;
 // a voice that cannot speak dots 「声音」 in the warning colour (`silent`). Without the generation tools there is no 「生图」.
 function FigureTabs({tab,setTab,waiting,silent,gen=true}) {
+  const tabsRef=React.useRef(null);
+  const sliding=useSlidingIndicator(tabsRef,tab,{variant:'underline',selector:'button[aria-selected="true"]',deps:[gen]});
   const tabs=[['edit',(globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑")],...(gen?[['gen',(globalThis.__dshTavernT?.("assetPackFigureUi.9612faea") ?? "生图")]]:[]),['voice',(globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音")]],go=next=>{if(next!==tab)setTab(next);};
   const keys=e=>{const i=tabs.findIndex(([v])=>v===tab),n=tabs.length,step={ArrowRight:1,ArrowLeft:-1,Home:-i,End:n-1-i}[e.key];if(step===undefined)return;e.preventDefault();
     const next=tabs[(i+step+n)%n][0];go(next);e.currentTarget.querySelector?.('[data-tab="'+next+'"]')?.focus?.();};
-  return h('div',{className:'ap-fe-tabs',role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.84724b9d") ?? "人物页面"),onKeyDown:keys},
+  return h('div',{ref:tabsRef,className:'ap-fe-tabs',role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.84724b9d") ?? "人物页面"),onKeyDown:keys},
+    sliding.element,
     tabs.map(([value,label])=>{const dot=value==='voice'?silent&&h('span',{className:'ap-fe-tab-dot is-warn','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.b04d3a23") ?? "不能发声")}):waiting?.[value]&&h('span',{className:'ap-fe-tab-dot','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.702fda21") ?? "有新图")});
       return h('button',{key:value,type:'button',role:'tab','data-tab':value,'aria-selected':tab===value,tabIndex:tab===value?0:-1,onClick:()=>go(value),
         title:value==='voice'?(silent?(globalThis.__dshTavernT?.("assetPackFigureUi.b04d3a23") ?? "不能发声"):undefined):waiting?.[value]?(globalThis.__dshTavernT?.("assetPackFigureUi.bb632f8b") ?? "有新图等你选"):undefined},label,dot||null);}));
@@ -1324,6 +1327,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
       // 「生图」 is 设定 and this outfit's 生成 records; a record picks its 差分 and view here.
       // gen-ui b5: 「生图」 is the outfits and this outfit's 差分 wall; a tile picks its 差分 in the preview.
       // the 配图 人物库 record of this figure (its 外貌, outfits' text and reference images) sits under the gen tab.
+      h('div',{key:voiceOpen?'voice':tab,className:'dsh-tab-panel-enter'},
       voiceOpen?h(VoiceTab,{binding,pack,figure,rows:figureDeclaredRows(figure,pack),status:voiceStatus,preview:voicePreview,speech,commitVoice,nav}):
       tab==='gen'?h(React.Fragment,null,h(FigureGenTab,{binding,pack,figure,outfit,onOutfit:pickOutfit,write,writeOutfit,gen,identityBoard,removeFigureImage,
         settei:{upload:importSettei,remove:removeFigureImage?(figureId,outfitKey)=>removeFigureImage(figureId,outfitKey,null,'settei'):null},
@@ -1374,6 +1378,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
           upload:importFigureImage&&takes(r.id)?file=>pick('sprite',r.id,file):null,uploadAvatar:importFigureImage?(file,imageId)=>pick('avatar',r.id,file,outfit,{imageId}):null}):null,
         aimNew:outfit?(id,label,generate=true)=>write(f=>({emotions:label?[...(f.emotions||[]),{id,label}]:f.emotions})).then(r=>{if(r&&generate&&onGen)openDialog('sprite',id,'gen');return r;}):null}),
       )),
+      ),
       tileInput,bigView,voicePreview.dialog,
       framing&&h(Modal,{title:framing.kind==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.88e8f815") ?? "调整头像"):(globalThis.__dshTavernT?.("assetPackFigureUi.87a52b7a") ?? "调整立绘"),className:'ap-framer-modal',closable:false,onClose:()=>setFraming(null)},h(ImageFramer,{key:framing.file.name+framing.file.size,file:framing.file,square:framing.kind==='avatar',start:framing.start||null,onCancel:()=>setFraming(null),onDone:finishFraming})),
       spineOpen&&outfit&&h(SpineDialog,{key:outfit.key,binding,pack,figure,outfit,onClose:()=>setSpineOpen(false),

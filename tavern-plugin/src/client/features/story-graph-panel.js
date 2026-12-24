@@ -162,6 +162,8 @@
 				const [selectedId, setSelectedId] = React.useState("");
 				const [inspectorTab, setInspectorTab] = React.useState("worldbook");
 				const [bookScope, setBookScope] = React.useState("stage"); // "stage" | "effective"
+				const sgTabsRef = React.useRef(null);
+				const sgSegRef = React.useRef(null);
 				const [entryFilter, setEntryFilter] = React.useState("all");
 				const [entryQuery, setEntryQuery] = React.useState("");
 
@@ -382,6 +384,16 @@
 				const visibleEntries = collectEntries();
 
 				const cardSelectValue = isLiveMode ? "__live__" : (activeGraph.cardPath || "");
+				const sgTabsSliding = useSlidingIndicator(sgTabsRef, inspectorTab, {
+					variant: "pill",
+					selector: 'button[aria-selected="true"]',
+					deps: [isGlobalSelected, isLiveMode, loading, Boolean(selectedNode)],
+				});
+				const sgSegSliding = useSlidingIndicator(sgSegRef, bookScope, {
+					variant: "pill",
+					selector: "button.is-active",
+					deps: [inspectorTab, isGlobalSelected, loading, Boolean(selectedNode)],
+				});
 				const headerControls = h("div", { className: "dsh-sg-header-actions" },
 					(catalog.length > 1 || (liveGraph && catalog.some(function (c) { return c.cardPath !== liveGraph.cardPath; })))
 						? h(InlineMenu, {
@@ -586,7 +598,8 @@
 							),
 
 							// Sub-tabs
-							h("div", { className: "dsh-sg-tabs", role: "tablist" },
+							h("div", { ref: sgTabsRef, className: "dsh-sg-tabs", role: "tablist" },
+								sgTabsSliding.element,
 								h("button", {
 									type: "button",
 									role: "tab",
@@ -611,9 +624,10 @@
 							),
 
 							// Tab 1: WorldBook Content
-							inspectorTab === "worldbook" ? h("div", { className: "dsh-sg-tab-body" },
+							inspectorTab === "worldbook" ? h("div", { key: "worldbook", className: "dsh-sg-tab-body dsh-tab-panel-enter" },
 								h("div", { className: "dsh-sg-wb-toolbar" },
-									!isGlobalSelected ? h("div", { className: "dsh-sg-segmented" },
+									!isGlobalSelected ? h("div", { ref: sgSegRef, className: "dsh-sg-segmented" },
+										sgSegSliding.element,
 										h("button", {
 											type: "button",
 											className: bookScope === "stage" ? "is-active" : "",
@@ -667,7 +681,7 @@
 								if (liveCand) (liveCand.conditions || []).forEach(function (c) { liveCondSat[c.id] = c.satisfied; });
 								const incoming = incomingById[selectedNode.id] || [];
 								const outgoing = (selectedNode.next || []).map(function (id) { return nodeById[id]; }).filter(Boolean);
-								return h("div", { className: "dsh-sg-tab-body dsh-sg-flow-body" },
+								return h("div", { key: "flow", className: "dsh-sg-tab-body dsh-sg-flow-body dsh-tab-panel-enter" },
 									h("div", { className: "dsh-sg-block" },
 										h("h4", null, (globalThis.__dshTavernT?.("storyGraphPanel.23004424") ?? "进入本阶段的条件") + (conds.length ? "（" + (selectedNode.entry.mode === "all" ? (globalThis.__dshTavernT?.("storyGraphPanel.b7c3a486") ?? "全部满足") : (globalThis.__dshTavernT?.("storyGraphPanel.56ffc8c3") ?? "任一满足")) + "）" : "")),
 										conds.length
@@ -726,7 +740,7 @@
 							})() : null,
 
 							// Tab 3: Live Gate Debugger & Logs
-							inspectorTab === "debug" && isLiveMode ? h("div", { className: "dsh-sg-tab-body dsh-sg-debug-body" },
+							inspectorTab === "debug" && isLiveMode ? h("div", { key: "debug", className: "dsh-sg-tab-body dsh-sg-debug-body dsh-tab-panel-enter" },
 								h("div", { className: "dsh-sg-block" },
 									h("h4", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.e73d13b4", { p0: liveGraph.currentNode.title }) : ("当前阶段（" + liveGraph.currentNode.title + "）候选后继进度"))),
 									(liveGraph.nextCandidates || []).length
