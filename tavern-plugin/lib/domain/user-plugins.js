@@ -424,8 +424,11 @@ export function loaderReload(loader, fiber) {
   const located = loader.locate(fiber) || '', prefix = located.slice(0, located.lastIndexOf(':') + 1)
   return async (id, entry) => {
     const row = loader.resolve(prefix + id)
-    // The client bundle registry removes the old source by the name on its disposing entry.
-    await row.update({ disabled: true })
+    // Profile refresh can restore a literal path, but the client registry keyed the old source by file URL.
+    const current = row.options?.name
+    await row.update(current && path.isAbsolute(current)
+      ? { name: pathToFileURL(current).href, disabled: true }
+      : { disabled: true })
     await row.update({ name: pathToFileURL(entry).href, disabled: null })
     return row.fiber
   }
