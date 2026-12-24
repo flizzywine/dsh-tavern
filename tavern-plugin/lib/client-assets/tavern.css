@@ -571,6 +571,7 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 .dsh-tavern-mvu-receipt[data-status="stale"] .dsh-tavern-mvu-receipt-dot { background: #c4842a; }
 .dsh-tavern-mvu-receipt[data-status="partial"] .dsh-tavern-mvu-receipt-dot, .dsh-tavern-mvu-receipt[data-status="error"] .dsh-tavern-mvu-receipt-dot, .dsh-tavern-mvu-receipt[data-status="interrupted"] .dsh-tavern-mvu-receipt-dot { background: #dc5e5e; }
 .dsh-tavern-mvu-receipt-body { display: grid; gap: 8px; padding: 0 10px 9px; border-top: 1px solid var(--dsw-alias-border-l2); }
+.dsh-tavern-mvu-receipt[open] > .dsh-tavern-mvu-receipt-body { animation: dsh-fold-enter 140ms var(--dsh-motion-ease-out); }
 .dsh-tavern-mvu-receipt-reason { margin-top: 8px; color: var(--dsw-alias-label-primary); }
 .dsh-tavern-mvu-change { display: grid; gap: 2px; padding: 6px 8px; border-radius: 7px; background: var(--dsw-alias-bg-base); }
 .dsh-tavern-mvu-change-path { color: var(--dsh-tavern-accent); font-family: ui-monospace,SFMono-Regular,Menlo,monospace; overflow-wrap: anywhere; }
@@ -759,6 +760,7 @@ body.dsh-tavern-shell-active .dsh-tavern-sidebar .dsh-tavern-mode-switch[data-sl
 @keyframes dsh-mode-enter-backward { from { opacity: 0; transform: translate3d(-8px, 0, 0); } to { opacity: 1; transform: none; } }
 @keyframes dsh-mode-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dsh-tab-panel-in { from { opacity: 0; transform: translate3d(0, 4px, 0); } to { opacity: 1; transform: none; } }
+@keyframes dsh-fold-enter { from { opacity: 0; transform: translate3d(0, -4px, 0); } to { opacity: 1; transform: none; } }
 .dsh-tavern-side-list[data-mode-enter="forward"] { animation: dsh-mode-enter-forward var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out); }
 .dsh-tavern-side-list[data-mode-enter="backward"] { animation: dsh-mode-enter-backward var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out); }
 [data-mode-fade="true"] { animation: dsh-mode-fade-in var(--dsh-motion-dur-instant) var(--dsh-motion-ease-out); }
@@ -1817,8 +1819,9 @@ body.dsh-tavern-shell-active [data-dsh-panel-host] { overflow: clip; }
 /* A collapsed group hides its rows: its head keeps the mark while one of them generates. */
 .dsh-tavern-history-group-spinner { display: inline-flex; flex: 0 0 auto; color: inherit; opacity: .8; }
 .dsh-tavern-history-group-spinner > .fork-spinner { --fork-spinner-size: 11px; }
-.dsh-tavern-history-group-chevron { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--dsw-alias-label-secondary); }
-.dsh-tavern-history-group-items { display: flex; flex-direction: column; gap: 4px; }
+.dsh-tavern-history-group-chevron { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--dsw-alias-label-secondary); transition: transform var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out); }
+.dsh-tavern-history-group-toggle[aria-expanded="true"] .dsh-tavern-history-group-chevron { transform: rotate(90deg); }
+.dsh-tavern-history-group-items { display: flex; flex-direction: column; gap: 4px; animation: dsh-fold-enter 140ms var(--dsh-motion-ease-out); }
 
 .dsh-tavern-history-group-items .dsh-tavern-side-row-meta > span:last-child { white-space: nowrap; flex-shrink: 0; }
 /* 分组内的行已经在「游玩历史」下，模式名（故事/剧本）是恒定的噪声；留给预览和轮数。 */
@@ -1836,7 +1839,8 @@ body.dsh-tavern-shell-active [data-dsh-panel-host] { overflow: clip; }
 .dsh-tavern-history-manager-select { width: 150px; min-width: 0; }
 .dsh-tavern-history-card-trigger { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 32px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; padding: 4px 10px; background: transparent; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .dsh-tavern-history-card-trigger:hover, .dsh-tavern-history-card-trigger[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-hover); }
-.dsh-tavern-history-card-trigger > svg { flex: none; }
+.dsh-tavern-history-card-trigger > svg { flex: none; transition: transform var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out); }
+.dsh-tavern-history-card-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .fork-inline-pop.dsh-tavern-history-card-popup { display: flex; flex-direction: column; gap: 4px; width: min(320px, calc(100vw - 16px)); min-width: 0; max-width: none; overflow: hidden; }
 .dsh-tavern-history-card-popup > input { flex: none; width: 100%; min-width: 0; margin: 0; }
 .dsh-tavern-history-card-options { min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -1854,8 +1858,9 @@ body.dsh-tavern-shell-active [data-dsh-panel-host] { overflow: clip; }
 button.dsh-tavern-history-manager-group-head { min-height: 32px; cursor: pointer; }
 button.dsh-tavern-history-manager-group-head:hover { background: var(--dsw-alias-interactive-bg-hover); }
 button.dsh-tavern-history-manager-group-head:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
-.dsh-tavern-history-manager-group-head > .fork-icon { flex: none; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-history-manager-group-head > .fork-icon { flex: none; color: var(--dsw-alias-label-secondary); transition: transform var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out); }
 .dsh-tavern-history-manager-group-head[aria-expanded="false"] > .fork-icon { transform: rotate(-90deg); }
+.dsh-tavern-history-manager-group-items { animation: dsh-fold-enter 140ms var(--dsh-motion-ease-out); }
 .dsh-tavern-history-manager-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-tavern-history-manager-empty { padding: 28px 8px; color: var(--dsw-alias-label-secondary); font-size: 13px; text-align: center; }
 .dsh-tavern-history-manager-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 10px 6px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
@@ -2290,10 +2295,16 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
   :root[data-dsh-motion="reduced"] .dsh-tavern-mode-switch button,
   :root[data-dsh-motion="reduced"] .dsh-ui-tab,
   :root[data-dsh-motion="reduced"] .dsh-sg-tab,
-  :root[data-dsh-motion="reduced"] .dsh-tavern-panel-tab { transition: none; }
+  :root[data-dsh-motion="reduced"] .dsh-tavern-panel-tab,
+  :root[data-dsh-motion="reduced"] .dsh-tavern-history-group-chevron,
+  :root[data-dsh-motion="reduced"] .dsh-tavern-history-manager-group-head > .fork-icon,
+  :root[data-dsh-motion="reduced"] .dsh-tavern-history-card-trigger > svg { transition: none; }
   :root[data-dsh-motion="reduced"] .dsh-tavern-side-list[data-mode-enter],
   :root[data-dsh-motion="reduced"] [data-mode-fade="true"],
   :root[data-dsh-motion="reduced"] .dsh-tab-panel-enter,
+  :root[data-dsh-motion="reduced"] .dsh-tavern-history-group-items,
+  :root[data-dsh-motion="reduced"] .dsh-tavern-history-manager-group-items,
+  :root[data-dsh-motion="reduced"] .dsh-tavern-mvu-receipt[open] > .dsh-tavern-mvu-receipt-body,
   :root[data-dsh-motion="reduced"] .dsh-tavern-status-runtime > [role="tabpanel"]:not([hidden]) { animation: none; }
 .dsh-tavern-group-manager { width: min(440px, calc(100vw - 32px)); max-height: 80vh; border: 1px solid var(--dsw-alias-border-l2, #454750); border-radius: 12px; background: var(--dsw-specific-sidebar-fill, #202124); color: var(--dsw-alias-label-primary, #eee); padding: 0; }
 .dsh-tavern-group-manager::backdrop { background: #0008; }

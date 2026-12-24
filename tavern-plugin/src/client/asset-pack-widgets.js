@@ -131,9 +131,9 @@ function Popover({label,trigger,className,content,fit=false,limit=320,stopClicks
   },[open,floating,placed]);
   const items=open&&content(close);
   const popover=open&&(floating?h(TopLayer,null,h('div',{className:'ap-popover-anchor is-floating'+(className?' '+className:'')},
-      h('div',{ref:menu,className:'ap-popover is-floating','data-placement':place?.up?'top':'bottom',role:'menu','aria-label':label,
+      h('div',{ref:menu,className:'ap-popover is-floating','data-placement':place?.up?'top':'bottom','data-pop-open':placed?'true':undefined,role:'menu','aria-label':label,
         style:place?{top:place.top+'px',left:place.left+'px',maxHeight:Math.min(limit,place.maxHeight)+'px',...(place.minWidth?{minWidth:place.minWidth+'px'}:{})}:{top:'0px',left:'0px',visibility:'hidden'}},items))):
-    h('div',{className:'ap-popover',role:'menu','aria-label':label},items));
+    h('div',{className:'ap-popover','data-pop-open':'true',role:'menu','aria-label':label},items));
   return h('div',{className:'ap-popover-anchor'+(className?' '+className:''),ref:root,onClick:stopClicks?e=>e.stopPropagation():undefined,onKeyDown:e=>{if(e.key==='Escape'&&open){e.stopPropagation();close();root.current?.querySelector?.('button')?.focus?.();}}},
     trigger({open,toggle}),popover);
 }
@@ -217,7 +217,7 @@ function useContextMenu({label,content,onMenu=null,hold=true,disabled=false,limi
   // (a press that starts in the menu is a real choice).
   const lifted=event=>{if(!press.current.held)return;event.preventDefault();event.stopPropagation();};
   const layer=at&&!off&&h(TopLayer,null,h('div',{className:'ap-popover-anchor is-floating',onClick:stop,onClickCapture:lifted,onPointerDown:event=>{press.current.held=false;stop(event);},onContextMenu:event=>{event.preventDefault();stop(event);},onKeyDown:keys},
-    h('div',{ref:menu,className:'ap-popover is-floating ap-context-menu',role:'menu','aria-label':label,'data-placement':place?.up?'top':'bottom',
+    h('div',{ref:menu,className:'ap-popover is-floating ap-context-menu',role:'menu','aria-label':label,'data-placement':place?.up?'top':'bottom','data-pop-open':placed?'true':undefined,
       style:place?{top:place.top+'px',left:place.left+'px',maxHeight:Math.min(limit,place.maxHeight)+'px'}:{top:'0px',left:'0px',visibility:'hidden'}},content(close))));
   return {target,trigger,layer,show:el=>{if(!off)open(el);}};
 }

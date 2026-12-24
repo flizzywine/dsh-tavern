@@ -2688,8 +2688,13 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-popover-anchor { position: relative; display: inline-block; }
 /* useContextMenu: a long press opens the row's / tile's own menu, so it never starts the system's text selection or callout. */
 .ap-ui [data-hold-menu], .ap-ui [data-hold-menu] * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+@keyframes dsh-pop-in-down { from { opacity: 0; transform: translate3d(0, -4px, 0) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes dsh-pop-in-up { from { opacity: 0; transform: translate3d(0, 4px, 0) scale(.97); } to { opacity: 1; transform: none; } }
 .ap-popover { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; width: max-content; max-width: min(340px, 86vw); max-height: 320px; overflow: auto; padding: 4px;
   border: .5px solid var(--ap-border-strong); border-radius: 10px; background: var(--fk-current-bgSolid, Canvas); color: var(--fk-current-fg, CanvasText); box-shadow: var(--fk-current-shadow); }
+.ap-popover[data-pop-open="true"] { transform-origin: top center; animation: dsh-pop-in-down 140ms var(--fork-ease); }
+.ap-popover[data-pop-open="true"][data-placement="top"] { transform-origin: bottom center; animation-name: dsh-pop-in-up; }
+:root[data-dsh-motion="reduced"] .ap-popover[data-pop-open="true"] { animation: none; }
 .ap-ui .ap-menu-item { display: flex; justify-content: flex-start; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; font-size: var(--fork-fs-body); }
 .ap-ui .ap-menu-item.is-danger { color: var(--ap-error); }
 .ap-ui button.ap-chip-button { min-height: 26px; margin-left: 8px; padding: 0 12px; font-size: var(--fork-fs-meta); }
@@ -5802,6 +5807,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .ap-ui .ap-vx-inline :is(button.ap-vx-name, .ap-vx-name-tools button, button.ap-voice-pick, button.ap-vx-say-play, .ap-voice-mood) { min-height: 36px; }
   .ap-vx-save { margin-left: auto; }
   .ap-ui .ap-popover.is-floating:has(> .ap-vx-pick) { top: auto !important; bottom: 0; left: 0 !important; right: 0; width: auto !important; max-width: none !important; max-height: 85dvh !important; border-radius: 16px 16px 0 0; padding: 12px 12px 20px; }
+  .ap-ui .ap-popover.is-floating[data-pop-open="true"]:has(> .ap-vx-pick) { transform-origin: bottom center; animation-name: dsh-pop-in-up; }
   .ap-vx-pick { flex: 1; width: auto; max-width: none; }
   .ap-vx-row { min-height: 44px; }
   .ap-modal-scrim:has(> .ap-vx-add-modal) { padding: 0; }
@@ -6341,6 +6347,13 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 /* Floating (portal into <body>, inline-field.js useInlinePopup): placed by the script with position: fixed, above
    dialogs and the dock; never clipped by an overflow: hidden panel. */
 .fork-inline-pop[data-floating] { z-index: var(--fk-z-inline); right: auto; bottom: auto; }
+.fork-inline-pop[data-pop-state="entering"] { opacity: 0; transform: translate3d(0, -4px, 0) scale(.97); transform-origin: top center; }
+.fork-inline-pop[data-pop-state="entering"][data-up="true"] { transform: translate3d(0, 4px, 0) scale(.97); transform-origin: bottom center; }
+.fork-inline-pop[data-pop-state="open"] { opacity: 1; transform: none; transition: opacity var(--dsh-motion-dur-instant, 120ms) var(--fork-ease), transform var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
+.fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"] { transition: transform var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
+.fork-inline-trigger[aria-expanded="true"] > .fork-inline-glyph[data-glyph="chevDown"] { transform: rotate(180deg); }
+:root[data-dsh-motion="reduced"] .fork-inline-pop[data-pop-state] { opacity: 1; transform: none; transition: none; }
+:root[data-dsh-motion="reduced"] .fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"] { transition: none; }
 /* A list taller than the window's room scrolls with no scrollbar (R22): a shade sits inside each edge that has more, the
    vertical form of the horizontal strips' fade (scroll-driven, no script; nothing shows when the list fits), so a cut at a
    group boundary never reads as the end. An inset shadow, not a mask: the popup keeps its drop shadow and menu tint.

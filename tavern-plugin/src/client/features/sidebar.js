@@ -2035,7 +2035,7 @@
 						onToggle: function () { toggle(); setMenuSession(null); },
 						onNewPlay: function () { newPlayFromGroup(group); },
 						onManage: function () { openHistoryManager(); setManagerCardFilter(group.key); }
-					}, h("span", { className: "dsh-tavern-history-group-chevron", "aria-hidden": true }, expanded ? sidebarIcon("IconChevronDownOutlineRegular", 14, "▾") : sidebarIcon("IconChevronRightOutlineRegular", 14, "▸")),
+					}, h("span", { className: "dsh-tavern-history-group-chevron", "aria-hidden": true }, sidebarIcon("IconChevronRightOutlineRegular", 14, "▸")),
 						// A collapsed group hides its rows, so its head carries the same mark when one of them generates.
 						group.items.some(function (item) { return sessionGenerating(item.sessionId); }) ? h("span", { className: "dsh-tavern-history-group-spinner", role: "status", "aria-label": (globalThis.__dshTavernT?.("sidebar.fde439fe") ?? "有对话正在生成") }, h(Spinner, {})) : null,
 						h("span", { className: "dsh-tavern-history-group-name" }, group.name), h("span", { className: "dsh-tavern-history-group-count" }, group.items.length)),
@@ -2252,7 +2252,7 @@
 							});
 						} }, h(Icon, { name: "chevron", size: 14 }), label));
 				return h("section", { key: group.key, className: "dsh-tavern-history-manager-group", "aria-label": group.name }, header,
-					folded ? null : group.items.map(item => renderManagerRow(item, archived || favoritedGroup ? "" : group.name)));
+					folded ? null : h("div", { className: "dsh-tavern-history-manager-group-items" }, group.items.map(item => renderManagerRow(item, archived || favoritedGroup ? "" : group.name))));
 			}
 			const historyManagerPanel = historyManagerOpen ? h(packUi.Modal, {
 				key: "history-manager", className: "dsh-tavern-history-manager",

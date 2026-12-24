@@ -66,8 +66,11 @@ test('静态约束：各高频切换控件接入滑动指示器，舞台皮肤�
   const tavernReducedQueries = tavernClean.match(/@media[^{]*prefers-reduced-motion/g) || []
   assert.equal(tavernReducedQueries.length, 2, `tavern.css 不应新增 prefers-reduced-motion（当前 ${tavernReducedQueries.length}）`)
   const themeClean = themeCss.replace(/\/\*[\s\S]*?\*\//g, '')
-  const reducedQueries = themeClean.match(/@media[^{]*prefers-reduced-motion/g) || []
-  assert.equal(reducedQueries.length, 1, 'theme.css 应仅保留既有一条 prefers-reduced-motion')
+  assert.equal(themeClean.match(/@media[^{]*prefers-reduced-motion/g)?.length, 1, 'theme.css 应仅保留既有一条 prefers-reduced-motion')
+  assert.match(themeClean, /animation:\s*fork-vscroll-edges/, 'theme.css 应保留 fork-vscroll-edges 滚动阴影动画')
+  assert.match(read('tavern-plugin/src/client/asset-pack-widgets.js'), /data-pop-open/, 'Popover 与 useContextMenu 应挂载 data-pop-open')
+  assert.match(inlineFieldSrc, /data-pop-state/, 'useInlinePopup 应挂载 data-pop-state 两拍过渡')
+  assert.match(sidebarSrc, /IconChevronRightOutlineRegular/, '历史分组折叠箭头应保持单一图标由 CSS 旋转')
 })
 
 test('浏览器实测：mode-switch / DshTabs / Segmented 滑块跟随、方向性入场与清理、减弱动效与抽屉取色', async t => {
@@ -322,4 +325,145 @@ test('vm 兼容：nativeSidebarLayout 在缺少滑块节点时仍正常读取激
   const host = { document: sandbox.document, getComputedStyle: () => ({ color: 'rgb(1,2,3)', backgroundColor: 'rgb(4,5,6)', borderTopColor: 'rgb(7,8,9)' }) }
   const res = sandbox.__layout(host, { sideList: { current: listEl } }, Object.assign(new WeakMap(), { serial: 0 }), new Map())
   assert.ok(res && typeof res.colors.tab === 'number')
+})
+
+test('P1 浏览器实测：历史分组折叠旋转、InlineMenu 两拍过渡、Popover 方向进场及减弱动效', async t => {
+  const reactBundle = await bundleReactBrowserRuntime()
+  const glyphStart = inlineFieldSrc.indexOf('const INLINE_GLYPHS =')
+  const glyphEnd = inlineFieldSrc.indexOf('function ResetButton(', glyphStart)
+  const placeStart = inlineFieldSrc.indexOf('function inlinePlace(')
+  const placeEnd = inlineFieldSrc.indexOf('function inlineNumberProblem(', placeStart)
+  const menuStart = inlineFieldSrc.indexOf('function InlineMenu(p)')
+  const menuEnd = inlineFieldSrc.indexOf('function InlineColor(', menuStart)
+  const inlineSubset = [
+    inlineFieldSrc.slice(glyphStart, glyphEnd),
+    inlineFieldSrc.slice(placeStart, placeEnd),
+    inlineFieldSrc.slice(menuStart, menuEnd),
+  ].join('\n')
+
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox'],
+  })
+  t.after(() => browser.close())
+
+  const page = await browser.newPage({ viewport: { width: 1024, height: 720 } })
+  await page.setContent(`<!doctype html><html><body class="dsh-tavern-shell-active">
+    <style>
+      body { margin: 0; padding: 24px; font-family: sans-serif; }
+      .dsh-tavern-sidebar { width: 260px; }
+    </style>
+    <div id="app"></div>
+  </body></html>`)
+  await page.addStyleTag({ content: tavernCss })
+  await page.addStyleTag({ content: themeCss })
+  await page.addScriptTag({ content: reactBundle })
+  await page.addScriptTag({
+    content: `
+      window.ReactDOM = { createPortal: (node) => node };
+      ${primitivesSrc}
+      ${inlineSubset}
+      const h = React.createElement;
+      function P1Demo() {
+        const [expanded, setExpanded] = React.useState(false);
+        const [val, setVal] = React.useState('a');
+        const [popDown, setPopDown] = React.useState(false);
+        const [popUp, setPopUp] = React.useState(false);
+        return h('div', null,
+          h('div', { className: 'dsh-tavern-sidebar' },
+            h('section', { className: 'dsh-tavern-history-group' },
+              h('button', { type: 'button', className: 'dsh-tavern-history-group-toggle', 'aria-expanded': expanded, onClick: () => setExpanded(v => !v) },
+                h('span', { className: 'dsh-tavern-history-group-chevron', 'aria-hidden': true }, '▸'),
+                h('span', { className: 'dsh-tavern-history-group-name' }, '测试分组')
+              ),
+              expanded ? h('div', { className: 'dsh-tavern-history-group-items' },
+                h('div', { className: 'dsh-tavern-side-row' }, '条目一')
+              ) : null
+            )
+          ),
+          h('div', { className: 'ap-ui' },
+            h(InlineMenu, { name: '排序', value: val, options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }], onCommit: setVal }),
+            h('div', { className: 'ap-popover-anchor' },
+              h('button', { type: 'button', id: 'btn-pop-down', onClick: () => setPopDown(v => !v) }, '下弹'),
+              popDown ? h('div', { className: 'ap-popover', id: 'pop-down', 'data-placement': 'bottom', 'data-pop-open': 'true', role: 'menu' }, '菜单内容') : null
+            ),
+            h('div', { className: 'ap-popover-anchor' },
+              h('button', { type: 'button', id: 'btn-pop-up', onClick: () => setPopUp(v => !v) }, '上弹'),
+              popUp ? h('div', { className: 'ap-popover', id: 'pop-up', 'data-placement': 'top', 'data-pop-open': 'true', role: 'menu' }, '上弹菜单') : null
+            )
+          )
+        );
+      }
+      createRoot(document.getElementById('app')).render(h(P1Demo));
+    `,
+  })
+
+  // 1. 历史分组展开：箭头目标旋转 90°，子列表播放 dsh-fold-enter
+  await page.click('.dsh-tavern-history-group-toggle')
+  await page.waitForSelector('.dsh-tavern-history-group-items')
+  const groupState = await page.evaluate(() => {
+    const chev = document.querySelector('.dsh-tavern-history-group-chevron')
+    const items = document.querySelector('.dsh-tavern-history-group-items')
+    return {
+      chevTransition: getComputedStyle(chev).transitionProperty,
+      chevTransformRule: chev.matches('.dsh-tavern-history-group-toggle[aria-expanded="true"] .dsh-tavern-history-group-chevron'),
+      itemsAnim: getComputedStyle(items).animationName,
+    }
+  })
+  assert.equal(groupState.chevTransition, 'transform')
+  assert.equal(groupState.chevTransformRule, true)
+  assert.equal(groupState.itemsAnim, 'dsh-fold-enter')
+  await page.waitForTimeout(220)
+  const rotatedMatrix = await page.evaluate(() => getComputedStyle(document.querySelector('.dsh-tavern-history-group-chevron')).transform)
+  assert.equal(rotatedMatrix, 'matrix(0, 1, -1, 0, 0, 0)', '展开后箭头应旋转 90 度')
+
+  // 2. InlineMenu 打开：data-pop-state 推进到 open，chevDown 图标旋转 180°，保留 fork-vscroll-edges
+  await page.click('.fork-inline-trigger')
+  await page.waitForFunction(() => document.querySelector('.fork-inline-pop')?.dataset.popState === 'open')
+  const inlineState = await page.evaluate(() => {
+    const pop = document.querySelector('.fork-inline-pop')
+    const glyph = document.querySelector('.fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"]')
+    return {
+      popState: pop.dataset.popState,
+      popTransition: getComputedStyle(pop).transitionProperty,
+      glyphTransition: getComputedStyle(glyph).transitionProperty,
+    }
+  })
+  assert.equal(inlineState.popState, 'open')
+  assert.match(inlineState.popTransition, /opacity/)
+  assert.match(inlineState.popTransition, /transform/)
+  assert.equal(inlineState.glyphTransition, 'transform')
+  await page.waitForTimeout(220)
+  const inlineChevronMatrix = await page.evaluate(() => getComputedStyle(document.querySelector('.fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"]')).transform)
+  assert.equal(inlineChevronMatrix, 'matrix(-1, 0, 0, -1, 0, 0)', 'InlineMenu 展开后箭头应旋转 180 度')
+
+  // 3. Popover 上下方向动画名区分
+  await page.click('#btn-pop-down')
+  await page.click('#btn-pop-up')
+  const popAnims = await page.evaluate(() => ({
+    down: getComputedStyle(document.querySelector('#pop-down')).animationName,
+    up: getComputedStyle(document.querySelector('#pop-up')).animationName,
+  }))
+  assert.equal(popAnims.down, 'dsh-pop-in-down')
+  assert.equal(popAnims.up, 'dsh-pop-in-up')
+
+  // 4. 减弱动效 data-dsh-motion="reduced" 全部归零
+  await page.evaluate(() => document.documentElement.setAttribute('data-dsh-motion', 'reduced'))
+  await page.click('.fork-inline-trigger')
+  await page.waitForSelector('.fork-inline-pop')
+  const reducedP1 = await page.evaluate(() => ({
+    chevDur: getComputedStyle(document.querySelector('.dsh-tavern-history-group-chevron')).transitionDuration,
+    itemsAnim: getComputedStyle(document.querySelector('.dsh-tavern-history-group-items')).animationName,
+    popDownAnim: getComputedStyle(document.querySelector('#pop-down')).animationName,
+    popUpAnim: getComputedStyle(document.querySelector('#pop-up')).animationName,
+    inlinePopDur: getComputedStyle(document.querySelector('.fork-inline-pop')).transitionDuration,
+    inlineGlyphDur: getComputedStyle(document.querySelector('.fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"]')).transitionDuration,
+  }))
+  assert.equal(reducedP1.chevDur, '0s')
+  assert.equal(reducedP1.itemsAnim, 'none')
+  assert.equal(reducedP1.popDownAnim, 'none')
+  assert.equal(reducedP1.popUpAnim, 'none')
+  assert.equal(reducedP1.inlinePopDur, '0s')
+  assert.equal(reducedP1.inlineGlyphDur, '0s')
 })
