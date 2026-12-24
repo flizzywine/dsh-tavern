@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798114839449,
+  "lastUpdate": 1798116376666,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3780,6 +3780,60 @@ window.BENCHMARK_DATA = {
             "value": 71.18,
             "unit": "MB",
             "extra": "min=71.05, max=71.74, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "417e5779d0927dc0b127a4fc45c9de2fe58d003c",
+          "message": "feat(ui): 补齐宿主顶部视图与 Dockkit 标签栏滑动及切入淡入动效",
+          "timestamp": "2026-12-24T20:39:26+08:00",
+          "tree_id": "f0d3e2ea6242e23869a7a8c9a3d2629b8301656b",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/417e5779d0927dc0b127a4fc45c9de2fe58d003c"
+        },
+        "date": 1798116374796,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 396,
+            "unit": "ms",
+            "extra": "min=380, max=444, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2562,
+            "unit": "ms",
+            "extra": "min=2526, max=2879, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 695,
+            "unit": "ms",
+            "extra": "min=684, max=769, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 70.91,
+            "unit": "MB",
+            "extra": "min=64.62, max=71.75, runs=3"
           }
         ]
       }
