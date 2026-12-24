@@ -259,11 +259,15 @@ function createStoryFloorRail(root, options) {
 		hintBox = null;
 		leavePill(node, immediate);
 	}
+	function triggerRailHaptic(kind) {
+		try { host?.DshTavernNative?.haptic?.(kind); } catch (_) {}
+	}
 	function arm(floor, button) {
 		disarm();
 		armedFloor = floor;
 		armedScrollTop = scope ? (scope.scrollTop || 0) : 0;
 		button.setAttribute("data-armed", "");
+		triggerRailHaptic("tick");
 		const hint = doc.createElement("span");
 		hint.className = "dsh-tavern-turn-rail-hint";
 		hint.setAttribute("aria-hidden", "true");
@@ -364,7 +368,7 @@ function createStoryFloorRail(root, options) {
 			// 手机上就算量到了宽布局，也不会退回单击跳。
 			function activate(touch) {
 				if (!touch) { jump(floor); return; }
-				if (armedFloor === floor) { jump(floor); return; }
+				if (armedFloor === floor) { triggerRailHaptic("tap"); jump(floor); return; }
 				arm(floor, button);
 			}
 			button.addEventListener("pointerdown", function (event) {

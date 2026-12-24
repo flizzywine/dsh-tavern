@@ -162,6 +162,9 @@ function TavernSendLongPress(props) {
             const press = held;
             if (!press) return;
             press.fired = true;
+            if (press.pointerType === "touch" || press.source === "touch") {
+                try { window.DshTavernNative?.haptic?.("threshold"); } catch (_) {}
+            }
             const button = press.button;
             const sessionId = current.current;
             // 松手紧跟一次 click，这次点击属于长按，不能把输入框的内容发出去。

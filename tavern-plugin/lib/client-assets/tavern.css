@@ -8924,8 +8924,12 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
   from { opacity: 0; transform: translate3d(0, 8px, 0); }
   to { opacity: 1; transform: none; }
 }
-.dsh-tavern-card-grid-item[data-dsh-stagger="true"] {
+.dsh-tavern-card-grid-item[data-dsh-stagger="true"],
+.dsh-tavern-worldbook-row[data-dsh-stagger="true"] {
   animation: dsh-list-stagger-in 200ms var(--dsh-motion-ease-out) calc(var(--dsh-stagger-i, 0) * 26ms) backwards;
+}
+.dsh-tavern-worldbook-list[data-dragging] .dsh-tavern-worldbook-row {
+  animation: none;
 }
 @media (max-width: 720px) {
   .dsh-ctx-tile {
@@ -8936,7 +8940,8 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 :root[data-dsh-motion="reduced"] .dsh-tavern-turn-rail-undo,
 :root[data-dsh-motion="reduced"] .dsh-tavern-turn-rail-hint,
 :root[data-dsh-motion="reduced"] [data-dsh-reveal-anchor="true"],
-:root[data-dsh-motion="reduced"] .dsh-tavern-card-grid-item[data-dsh-stagger="true"] {
+:root[data-dsh-motion="reduced"] .dsh-tavern-card-grid-item[data-dsh-stagger="true"],
+:root[data-dsh-motion="reduced"] .dsh-tavern-worldbook-row[data-dsh-stagger="true"] {
   animation: none;
 }
 html[data-dsh-thermal="light"] .dsh-tavern-image-pending-frame::after,
@@ -8944,6 +8949,7 @@ html[data-dsh-thermal="light"] .dsh-tavern-story-regen-bar::after,
 html[data-dsh-thermal="light"] body.dsh-tavern-sessions-pending [data-phase="hero"]::after,
 html[data-dsh-thermal="light"] .dsh-tavern-status-dot.running,
 html[data-dsh-thermal="light"] .dsh-tavern-card-grid-item[data-dsh-stagger="true"],
+html[data-dsh-thermal="light"] .dsh-tavern-worldbook-row[data-dsh-stagger="true"],
 html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   animation: none !important;
 }

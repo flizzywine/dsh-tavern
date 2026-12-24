@@ -473,7 +473,7 @@ html [data-mobile-nav="frame"]::after {
   z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: rgba(0, 0, 0, .45);
   opacity: 0;
-  transition: opacity var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-standard);
+  transition: opacity var(--dsh-ui-motion-dur-base) var(--dsh-ui-motion-ease-standard);
   pointer-events: none;
 }
 html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {

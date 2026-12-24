@@ -870,6 +870,11 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const worldBookChoices = availableWorldBooks.filter(function (item) { return !(item.kind === "card" && item.cardPath === cardPath); });
 			const boundWorldBookIds = boundWorldBooks.map(function (book) { return worldBookChoiceValue(book.source); });
 			const worldBookReorder = useListReorder({ ids: boundWorldBookIds, enabled: !worldBookBusy && boundWorldBooks.length > 1, onMove: moveWorldBook });
+			const [wbStaggerActive, setWbStaggerActive] = React.useState(true);
+			React.useEffect(function () {
+				const timer = setTimeout(function () { setWbStaggerActive(false); }, 420);
+				return function () { clearTimeout(timer); };
+			}, []);
 			const ownWorldBookValue = worldBookChoiceValue({ kind: "card", cardPath: cardPath });
 			const worldBookAddChoices = (ownWorldBook && typeof ownWorldBook === "object" ? [{ value: ownWorldBookValue, name: ownWorldBookName, note: (globalThis.__dshTavernT?.("common.0120d1e8") ?? "本卡自带") }] : [])
 				.concat(worldBookChoices.map(function (item) { return { value: worldBookChoiceValue(item), name: item.name, note: worldBookSourceLabel(item, cardPath) }; }))
@@ -918,7 +923,10 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 						const id = boundWorldBookIds[index], open = book.available && typeof props.onOpenWorldBook === "function";
 						// The binding names only the book; its catalog row carries the cards bound to it (as in the 添加 menu above).
 						const where = worldBookSourceLabel(availableWorldBooks.find(function (item) { return worldBookChoiceValue(item) === id; }) || book.source, cardPath);
-						return h("li", { key: id, className: "dsh-tavern-worldbook-row" + (book.available ? "" : " is-missing"), role: "option", "aria-selected": false, tabIndex: 0, ...worldBookReorder.row(id) },
+						const reorderProps = worldBookReorder.row(id);
+						const wbStagger = wbStaggerActive && !worldBookReorder.dragging && index < 8;
+						const wbStyle = wbStagger ? Object.assign({}, reorderProps.style, { "--dsh-stagger-i": String(index) }) : reorderProps.style;
+						return h("li", Object.assign({ key: id, className: "dsh-tavern-worldbook-row" + (book.available ? "" : " is-missing"), role: "option", "aria-selected": false, tabIndex: 0 }, reorderProps, wbStagger ? { "data-dsh-stagger": "true", style: wbStyle } : null),
 							h("div", { className: "dsh-card-fold-row" },
 								boundWorldBooks.length > 1 ? h("span", { className: "dsh-tavern-worldbook-grip", "aria-hidden": true, title: (globalThis.__dshTavernT?.("common.2980f293") ?? "拖动排序") },
 									h("svg", { width: 10, height: 16, viewBox: "0 0 10 16", fill: "currentColor" }, [4, 8, 12].map(function (y) { return h(React.Fragment, { key: y }, h("circle", { cx: 3, cy: y, r: 1.2 }), h("circle", { cx: 7, cy: y, r: 1.2 })); }))) : null,

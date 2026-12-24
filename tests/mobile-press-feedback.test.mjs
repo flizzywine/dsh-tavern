@@ -385,3 +385,33 @@ test('滚动区内触感使用 90ms 延迟与 8px 位移取消，灯箱具备双
   assert.ok(step.vx < 0.8)
   assert.equal(step.done, false)
 })
+
+test('P2 防跳帧时钟 createFrameClock 钳制长帧并接入灯箱惯性', async () => {
+  const rafCore = await read('src/client/core/raf-scheduler.ts')
+  const lightbox = await read('src/client/effects/image-lightbox-zoom.ts')
+  assert.match(rafCore, /export const MAX_FRAME_STEP_MS = 34/)
+  assert.match(rafCore, /export function createFrameClock\(/)
+  assert.match(lightbox, /import \{ createFrameClock \} from '\.\.\/core\/raf-scheduler\.ts'/)
+  assert.match(lightbox, /inertiaClock\.step\(now\)/)
+
+  const built = await read('lib/client.js')
+  const start = built.indexOf('function createFrameClock(')
+  assert.ok(start >= 0, '构建产物缺少 createFrameClock')
+  let depth = 0, i = built.indexOf('{', start)
+  for (; i < built.length; i += 1) {
+    if (built[i] === '{') depth += 1
+    else if (built[i] === '}' && --depth === 0) break
+  }
+  const createFrameClock = new Function(`
+    var MAX_FRAME_STEP_MS = 34;
+    ${built.slice(start, i + 1)}
+    return createFrameClock;
+  `)()
+  const clock = createFrameClock()
+  assert.deepEqual(clock.step(1000), { time: 1000, dt: 0, skipped: 0 })
+  assert.deepEqual(clock.step(1016), { time: 1016, dt: 16, skipped: 0 })
+  assert.deepEqual(clock.step(1216), { time: 1050, dt: 34, skipped: 166 })
+  assert.deepEqual(clock.step(1232), { time: 1066, dt: 16, skipped: 166 })
+  clock.reset()
+  assert.deepEqual(clock.step(500), { time: 500, dt: 0, skipped: 0 })
+})

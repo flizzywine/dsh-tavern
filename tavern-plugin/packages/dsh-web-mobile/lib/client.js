@@ -605,7 +605,7 @@ html [data-mobile-nav="frame"]::after {
   z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: rgba(0, 0, 0, .45);
   opacity: 0;
-  transition: opacity var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-standard);
+  transition: opacity var(--dsh-ui-motion-dur-base) var(--dsh-ui-motion-ease-standard);
   pointer-events: none;
 }
 html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
@@ -3420,7 +3420,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     pointer-events: none;
     overflow: hidden;
     background: var(--dsw-alias-bg-layer-1, #fff);
-    animation: dsh-web-mobile-panel-ghost-out var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-standard) both;
+    animation: dsh-web-mobile-panel-ghost-out var(--dsh-ui-motion-dur-base) var(--dsh-ui-motion-ease-standard) both;
   }
   [data-mobile-nav="panel-ghost"] > * {
     width: 100%;
@@ -5342,6 +5342,35 @@ function stepInertia(state2, vx, vy, dtMs, viewport) {
   return { state: clamped, vx: nextVx, vy: nextVy, done: Math.hypot(nextVx, nextVy) < 0.04 };
 }
 
+// tavern-plugin/packages/dsh-web-mobile/src/client/core/raf-scheduler.ts
+var MAX_FRAME_STEP_MS = 34;
+function createFrameClock(maxStepMs = MAX_FRAME_STEP_MS) {
+  const limit = Number.isFinite(maxStepMs) && maxStepMs > 0 ? maxStepMs : MAX_FRAME_STEP_MS;
+  let initialized = false;
+  let lastRaw = 0;
+  let totalSkipped = 0;
+  return {
+    step(rawTimestampMs) {
+      const raw = Number.isFinite(rawTimestampMs) ? rawTimestampMs : lastRaw;
+      if (!initialized) {
+        initialized = true;
+        lastRaw = raw;
+        return { time: raw, dt: 0, skipped: 0 };
+      }
+      const rawDelta = Math.max(0, raw - lastRaw);
+      const dt = Math.min(limit, rawDelta);
+      totalSkipped += Math.max(0, rawDelta - dt);
+      lastRaw = raw;
+      return { time: raw - totalSkipped, dt, skipped: totalSkipped };
+    },
+    reset() {
+      initialized = false;
+      lastRaw = 0;
+      totalSkipped = 0;
+    }
+  };
+}
+
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/image-lightbox-zoom.ts
 function createImageLightboxZoomTask() {
   let root = null;
@@ -5354,7 +5383,7 @@ function createImageLightboxZoomTask() {
   let transitionTimer = 0;
   let dismissTimer = 0;
   let inertiaFrame = 0;
-  let inertiaLastTime = 0;
+  const inertiaClock = createFrameClock();
   let inertiaVx = 0;
   let inertiaVy = 0;
   let samples2 = [];
@@ -5409,6 +5438,7 @@ function createImageLightboxZoomTask() {
       cancelAnimationFrame(inertiaFrame);
       inertiaFrame = 0;
     }
+    inertiaClock.reset();
     inertiaVx = 0;
     inertiaVy = 0;
   };
@@ -5434,9 +5464,8 @@ function createImageLightboxZoomTask() {
   const runInertiaStep = (now) => {
     inertiaFrame = 0;
     if (image === null || zoom.scale <= MIN_SCALE) return;
-    const dt = inertiaLastTime > 0 ? now - inertiaLastTime : 16;
-    inertiaLastTime = now;
-    const step = stepInertia(zoom, inertiaVx, inertiaVy, dt, viewport());
+    const { dt } = inertiaClock.step(now);
+    const step = stepInertia(zoom, inertiaVx, inertiaVy, dt > 0 ? dt : 16, viewport());
     zoom = step.state;
     inertiaVx = step.vx;
     inertiaVy = step.vy;
@@ -5448,7 +5477,7 @@ function createImageLightboxZoomTask() {
     if (isReducedMotion() || zoom.scale <= MIN_SCALE || Math.hypot(vx, vy) <= 0.12) return;
     inertiaVx = vx;
     inertiaVy = vy;
-    inertiaLastTime = performance.now();
+    inertiaClock.step(performance.now());
     inertiaFrame = requestAnimationFrame(runInertiaStep);
   };
   const viewport = () => ({

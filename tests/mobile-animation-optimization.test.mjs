@@ -716,3 +716,19 @@ test('P0/P1 移动端高频浮层退场、窄屏底部 Sheet、残余非合成�
   assert.doesNotMatch(themeCss, /\.dsh-tavern-illustration\[data-running\] img\s*\{[^}]*transition:[^;]*filter/)
   assert.match(themeCss, /\.fork-modal-section\[data-fold-entering="true"\]/)
 })
+
+test('P2 触感语义联动与世界书首屏错开入场（拖拽/减动效/温控守卫）', async () => {
+  const sendLongPress = await readFile(new URL('../tavern-plugin/src/client/features/send-long-press.js', import.meta.url), 'utf8')
+  const turnRail = await readFile(new URL('../tavern-plugin/src/client/modules/turn-rail.js', import.meta.url), 'utf8')
+  const cardLibrary = await readFile(new URL('../tavern-plugin/src/client/features/card-library.js', import.meta.url), 'utf8')
+
+  assert.match(sendLongPress, /DshTavernNative\?\.haptic\?\.\("threshold"\)/)
+  assert.match(turnRail, /function triggerRailHaptic\(kind\)/)
+  assert.match(turnRail, /triggerRailHaptic\("tick"\)/)
+  assert.match(turnRail, /if \(armedFloor === floor\) \{ triggerRailHaptic\("tap"\); jump\(floor\); return; \}/)
+  assert.match(cardLibrary, /wbStaggerActive && !worldBookReorder\.dragging && index < 8/)
+  assert.match(tavernCss, /\.dsh-tavern-worldbook-row\[data-dsh-stagger="true"\]/)
+  assert.match(tavernCss, /\.dsh-tavern-worldbook-list\[data-dragging\] \.dsh-tavern-worldbook-row\s*\{\s*animation:\s*none;\s*\}/)
+  assert.match(tavernCss, /:root\[data-dsh-motion="reduced"\][\s\S]*\.dsh-tavern-worldbook-row\[data-dsh-stagger="true"\]/)
+  assert.match(tavernCss, /html\[data-dsh-thermal="light"\][\s\S]*\.dsh-tavern-worldbook-row\[data-dsh-stagger="true"\]/)
+})

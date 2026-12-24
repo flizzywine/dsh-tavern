@@ -2754,7 +2754,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     pointer-events: none;
     overflow: hidden;
     background: var(--dsw-alias-bg-layer-1, #fff);
-    animation: dsh-web-mobile-panel-ghost-out var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-standard) both;
+    animation: dsh-web-mobile-panel-ghost-out var(--dsh-ui-motion-dur-base) var(--dsh-ui-motion-ease-standard) both;
   }
   [data-mobile-nav="panel-ghost"] > * {
     width: 100%;

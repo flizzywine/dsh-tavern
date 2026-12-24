@@ -13,6 +13,7 @@ import {
   zoomAround,
 } from '../core/image-zoom-core.ts'
 import type { Point, ZoomState } from '../core/image-zoom-core.ts'
+import { createFrameClock } from '../core/raf-scheduler.ts'
 import { isReducedMotion } from '../platform/motion.ts'
 
 /**
@@ -66,7 +67,7 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
   let transitionTimer = 0
   let dismissTimer = 0
   let inertiaFrame = 0
-  let inertiaLastTime = 0
+  const inertiaClock = createFrameClock()
   let inertiaVx = 0
   let inertiaVy = 0
   let samples: Array<{ t: number; x: number; y: number }> = []
@@ -134,6 +135,7 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
       cancelAnimationFrame(inertiaFrame)
       inertiaFrame = 0
     }
+    inertiaClock.reset()
     inertiaVx = 0
     inertiaVy = 0
   }
@@ -163,9 +165,8 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
   const runInertiaStep = (now: number): void => {
     inertiaFrame = 0
     if (image === null || zoom.scale <= MIN_SCALE) return
-    const dt = inertiaLastTime > 0 ? now - inertiaLastTime : 16
-    inertiaLastTime = now
-    const step = stepInertia(zoom, inertiaVx, inertiaVy, dt, viewport())
+    const { dt } = inertiaClock.step(now)
+    const step = stepInertia(zoom, inertiaVx, inertiaVy, dt > 0 ? dt : 16, viewport())
     zoom = step.state
     inertiaVx = step.vx
     inertiaVy = step.vy
@@ -178,7 +179,7 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
     if (isReducedMotion() || zoom.scale <= MIN_SCALE || Math.hypot(vx, vy) <= 0.12) return
     inertiaVx = vx
     inertiaVy = vy
-    inertiaLastTime = performance.now()
+    inertiaClock.step(performance.now())
     inertiaFrame = requestAnimationFrame(runInertiaStep)
   }
 
