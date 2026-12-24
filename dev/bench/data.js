@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798111883075,
+  "lastUpdate": 1798114839449,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3726,6 +3726,60 @@ window.BENCHMARK_DATA = {
             "value": 74.06,
             "unit": "MB",
             "extra": "min=73.06, max=74.12, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "bc8bd46106e6aaae0c163ccc6f6ecbfccac598ef",
+          "message": "fix(ui): 桌面长多行重排草稿改用双视图无重叠变形避免第 0 帧跳变\n\n- arm() 时在隐藏原文前采集输入框计算样式与滚动裁剪框（captureDesktopSource）；\n- 检测到草稿宽于气泡内容区、气泡高于输入可见区或存在滚动偏移时，启用 Magic-Move 双视图无重叠接力变形：外壳从输入裁剪框平滑展开至气泡尺寸（高度在 46% 先行展开），srcView 在 0%→22% 淡出、dstView 在 24%→54% 淡入，全程零重排、不穿出输入卡、无双折行叠影；\n- 短文本继续走单层纯 GPU 滑行；移动端保持不变。",
+          "timestamp": "2026-12-24T20:07:32+08:00",
+          "tree_id": "4b5e30e4abc4a5a54ee5d1c829e1ecbb93c1b83a",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/bc8bd46106e6aaae0c163ccc6f6ecbfccac598ef"
+        },
+        "date": 1798114837808,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 344,
+            "unit": "ms",
+            "extra": "min=328, max=348, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1762,
+            "unit": "ms",
+            "extra": "min=1683, max=2326, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 589,
+            "unit": "ms",
+            "extra": "min=491, max=627, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 71.18,
+            "unit": "MB",
+            "extra": "min=71.05, max=71.74, runs=3"
           }
         ]
       }
