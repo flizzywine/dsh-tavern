@@ -490,6 +490,15 @@ ctx.tavernUi.submitInput({ gameId, text: '我举盾格挡，然后反击。' })
 - `regenerateCandidates(gameId, guidance?)`：触发指定会话的候选项重新生成，可选传入 `guidance` 字符串指导方向。当前界面不支持时返回拒绝的 Promise。
 - `forkGame(gameId, { turn?, titleSuffix? })`：从指定会话（可选在 `turn` 轮处，附带 `titleSuffix` 标题后缀）发起对话分叉，返回 Promise `{ gameId }`（新分叉的会话 ID）。
 
+## `registerWorkbenchTaskRenderer({ id, render })`
+
+替换卡片工作台「选择起始任务」弹窗的首页内容。通过 `ctx.tavernUi.capabilities?.workbenchTaskRenderer === 1` 检查支持（浏览器 API 14 起）。`id` 使用 1–64 个小写字母、数字、点、下划线或连字符，首字符为字母或数字。`render` 作为 React 组件挂载。
+
+- `tasks` 是按宿主顺序排列的只读数组，每项包含 `key`、`task`、`label`、`description`、`primary`、`order`、`source`（`'builtin'` 或 `'plugin'`）。启动时传回 `key`。空白开始的 `task` 为 `null`。带顶层 `modeTab` 的插件任务仍从各自的模式入口启动。
+- `startTask(key)` 走原有启动流程，`closeDialog()` 关闭弹窗。动作仅在当前首页空闲时生效。用 `busy` 禁用按钮，并在用户点击时调用当前 props 中的回调。过期回调和已移除的任务键会被忽略。
+- `view` 为 `'home'` 或 `'child'`。进入宿主的选卡或资源页时，首页组件保持挂载且隐藏。返回时保留组件状态，关闭弹窗后卸载。遮罩、标题栏、二级页和数据继续由宿主管理。
+- 仅全局插件的注册会生效。采用仍有效的第一项注册，同一插件重复使用同一个 `id` 会报错。注册返回注销函数，插件卸载时自动撤销。撤销当前项后采用下一项。没有可用项或当前组件渲染报错时显示宿主原有首页。
+
 ## `registerModeLauncher({ id, open })`
 
 为宿主侧 `workbenchTask({ id, modeTab })` 注册自定义的新建对话启动器（例如弹出宫格书架选择小说再开始阅读）。两端插件归属和 `id` 必须一致；注册随插件卸载撤销。

@@ -92,7 +92,7 @@ test('apiVersion 13：speak 支持 voice.figure 与 voice.browser（兼容 readi
       ? { browser: true, voice: args.voice.browser, text: args.text }
       : { url: '/api/audio/1', mediaType: 'audio/wav' }
   })
-  assert.equal(env.tavernUi.apiVersion, 13)
+  assert.equal(env.tavernUi.apiVersion, 14)
 
   // Figure voice (including extra `name` field as returned by readingVoices()).
   const ok1 = await env.tavernUi.speak({

@@ -232,9 +232,12 @@
 			const [uiMode, setUiMode] = React.useState("play");
 			const [trustedCardMode, setTrustedCardMode] = React.useState(true);
 			const [cardEntry, setCardEntry] = React.useState("");
+			const workbenchHome = React.useRef(null);
+			const workbenchLaunching = React.useRef(false);
 			const [moreWorkbenchTasksOpen, setMoreWorkbenchTasksOpen] = React.useState(false);
 			const [pluginWorkbenchTasks, setPluginWorkbenchTasks] = React.useState([]);
 			const [workbenchTasksLoaded, setWorkbenchTasksLoaded] = React.useState(false);
+			const workbenchTaskRequest = React.useRef(0);
 			const uiExtensionsVersion = typeof useTavernUiExtensions === "function" ? useTavernUiExtensions() : 0;
 			const pluginModeTabs = React.useMemo(function () {
 				return tavernPluginModeTabs(pluginWorkbenchTasks);
@@ -750,11 +753,14 @@
 				return task;
 			}
 			function refreshWorkbenchTasks() {
+				const request = ++workbenchTaskRequest.current;
 				return call("listWorkbenchTasks").then(function (result) {
+					if (request !== workbenchTaskRequest.current) return;
 					setPluginWorkbenchTasks(result && Array.isArray(result.tasks) ? result.tasks : []);
 					setWorkbenchTasksLoaded(true);
 					tavernErrorHub.resolve((globalThis.__dshTavernT?.("sidebar.2e200be8") ?? "工作台起始任务"));
 				}, function (error) {
+					if (request !== workbenchTaskRequest.current) return;
 					setWorkbenchTasksLoaded(true);
 					tavernErrorHub.report((globalThis.__dshTavernT?.("sidebar.2e200be8") ?? "工作台起始任务"), error);
 				});
@@ -892,7 +898,8 @@
 				void call("preparePlayStart").catch(function (error) { console.warn("dsh-tavern: 游戏启动资源预热失败，将在开始时读取", error); });
 			}
 			function closePicker(navigate) {
-				if (busy) return;
+				if (busy || workbenchLaunching.current) return;
+				workbenchHome.current = null;
 				nativeDismiss.current?.("picker", navigate !== true);
 				cardBatch.reset();
 				setPendingChatImport(null);
@@ -934,12 +941,16 @@
 				if (task === "preset") return await loadPresetInitialResources();
 				return await loadSourceInitialResources();
 			}
+			function enterWorkbenchChild(task) {
+				workbenchHome.current = null;
+				setCardEntry(task);
+			}
 			async function openResourcePicker(task) {
 				setBusy(true); setError("");
 				try {
 					setInitialResources(await loadInitialResources(task));
 					setSelectedInitialResources({});
-					setCardEntry(task);
+					enterWorkbenchChild(task);
 				} catch (err) { setError(String(err && err.message || err)); }
 				finally { setBusy(false); }
 			}
@@ -1088,6 +1099,7 @@
                     if (id) void call("releaseOpeningPreparation", { id: id }).catch(function () {});
                 }
                 nativeDismiss.current?.("picker", false);
+                workbenchHome.current = null;
                 setPicking(false); setCardEntry("");
 			}
 			const conversationLifecycle = createConversationLifecycleModule({
@@ -2327,34 +2339,80 @@
 					: null);
 			const workbenchTasks = [
 				{ task: "create", order: 10, primary: true, label: (globalThis.__dshTavernT?.("sidebar.fec2a2ef") ?? "新建人物卡"), description: (globalThis.__dshTavernT?.("sidebar.f3845f3a") ?? "逐题问答确定角色与开场，可选 MVU 变量和前端美化，先看草图再建卡"), start: () => newCardConversation(null, "create", (globalThis.__dshTavernT?.("sidebar.fec2a2ef") ?? "新建人物卡")) },
-				{ task: "edit", order: 20, primary: true, label: (globalThis.__dshTavernT?.("sidebar.e536b24e") ?? "修改人物卡"), description: (globalThis.__dshTavernT?.("sidebar.4e6bc053") ?? "先选择人物卡，再追加修改任务提示词"), start: () => setCardEntry("edit") },
-				{ task: "mvu", order: 40, label: (globalThis.__dshTavernT?.("sidebar.e0edbaf1") ?? "把人物卡转成 MVU 版"), description: (globalThis.__dshTavernT?.("sidebar.b26f8ff6") ?? "转换为 MVU 后，状态栏绝对不会掉格式"), start: () => setCardEntry("mvu") },
+				{ task: "edit", order: 20, primary: true, label: (globalThis.__dshTavernT?.("sidebar.e536b24e") ?? "修改人物卡"), description: (globalThis.__dshTavernT?.("sidebar.4e6bc053") ?? "先选择人物卡，再追加修改任务提示词"), start: () => enterWorkbenchChild("edit") },
+				{ task: "mvu", order: 40, label: (globalThis.__dshTavernT?.("sidebar.e0edbaf1") ?? "把人物卡转成 MVU 版"), description: (globalThis.__dshTavernT?.("sidebar.b26f8ff6") ?? "转换为 MVU 后，状态栏绝对不会掉格式"), start: () => enterWorkbenchChild("mvu") },
 				{ task: "writing-skill", order: 50, label: (globalThis.__dshTavernT?.("sidebar.7055fd35") ?? "创建写作 Skill"), description: (globalThis.__dshTavernT?.("sidebar.334d99eb") ?? "从素材中提炼写作提示词，明确适用与禁用场景，用于前台正文写作"), start: () => openResourcePicker("writing-skill") },
 				{ task: "extract", order: 60, label: (globalThis.__dshTavernT?.("sidebar.1b0ca6a7") ?? "从剧本新建人物卡"), description: (globalThis.__dshTavernT?.("sidebar.cff1730e") ?? "先选择至少一份剧本，再进入工作台"), start: () => openResourcePicker("extract") },
 				{ task: "resource-edit", order: 70, label: (globalThis.__dshTavernT?.("sidebar.780399af") ?? "修改剧本 / 世界书 / 预设"), description: (globalThis.__dshTavernT?.("sidebar.98aa3e95") ?? "先选择一个目标，再进入工作台修改"), start: () => openResourcePicker("resource-edit") },
 				{ task: "blank", order: 80, primary: true, label: (globalThis.__dshTavernT?.("sidebar.2a528cc9") ?? "空白开始"), description: (globalThis.__dshTavernT?.("sidebar.f0dd4a31") ?? "不追加任务提示词，自由使用完整卡片 Agent"), start: () => newCardConversation(null) },
 				...pluginWorkbenchTasks.filter(entry => !entry.modeTab)
 			].sort((a, b) => a.order - b.order);
+			const workbenchOpen = !collapsed && picking && uiMode === "card";
+			const taskRenderer = workbenchOpen ? tavernUiExtensions.workbenchTaskRenderer() : null;
+			// Rotate the actions when the renderer or page changes, even when the renderer stays mounted.
+			const homeScope = React.useMemo(() => ({}), [workbenchOpen, cardEntry, taskRenderer]);
+			React.useLayoutEffect(function () {
+				workbenchHome.current = workbenchOpen && !cardEntry && !busy ? { scope: homeScope, tasks: workbenchTasks, closePicker, newCardConversation } : null;
+				return () => { workbenchHome.current = null; };
+			});
+			function currentWorkbenchHome() {
+				const home = workbenchHome.current;
+				return home?.scope === homeScope && !workbenchLaunching.current && taskRenderer === tavernUiExtensions.workbenchTaskRenderer() ? home : null;
+			}
+			async function startWorkbenchTask(key) {
+				const home = currentWorkbenchHome();
+				const entry = home?.tasks.find(task => task.task === key);
+				if (!entry) return;
+				workbenchLaunching.current = true;
+				try {
+					if (entry.start) await entry.start();
+					else await home.newCardConversation(null, entry.task, entry.label);
+				} catch (_) {
+					// The host start path already reports this failure in the dialog.
+				} finally { workbenchLaunching.current = false; }
+			}
+			function closeWorkbenchDialog() {
+				currentWorkbenchHome()?.closePicker();
+			}
 			function renderWorkbenchTask(entry) {
 				return h("button", { key: entry.task, type: "button", className: "dsh-tavern-card-pick", disabled: busy,
-					onClick: entry.start || (() => newCardConversation(null, entry.task, entry.label))
+					onClick: () => startWorkbenchTask(entry.task)
 				}, h("b", null, entry.label), entry.description ? h("span", null, entry.description) : null);
 			}
+			const defaultWorkbenchHome = !cardEntry ? h(React.Fragment, null,
+				workbenchTasks.filter(entry => entry.primary).map(renderWorkbenchTask),
+				h("button", { type: "button", className: "dsh-tavern-card-pick dsh-tavern-workbench-more", disabled: busy,
+					"aria-expanded": moreWorkbenchTasksOpen, "aria-controls": "dsh-tavern-more-workbench-tasks",
+					onClick: () => setMoreWorkbenchTasksOpen(open => !open)
+				}, (globalThis.__dshTavernT?.("sidebar.bacfb53f") ?? "更多任务"), h(Icon, { name: "chevron", size: 16 })),
+				h("div", { id: "dsh-tavern-more-workbench-tasks", hidden: !moreWorkbenchTasksOpen },
+					workbenchTasks.filter(entry => !entry.primary).map(renderWorkbenchTask))) : null;
+			const workbenchHomeContent = taskRenderer ? h("div", { hidden: Boolean(cardEntry) },
+				h(tavernPluginBoundary(), { key: taskRenderer.registration, owner: taskRenderer.owner, fallback: defaultWorkbenchHome },
+					h(taskRenderer.render, {
+						tasks: Object.freeze(workbenchTasks.map(entry => Object.freeze({
+							key: entry.task,
+							task: entry.task === "blank" ? null : entry.task,
+							label: entry.label,
+							description: entry.description,
+							primary: entry.primary === true,
+							order: entry.order,
+							source: entry.task.includes("/") ? "plugin" : "builtin",
+						}))),
+						busy,
+						view: cardEntry ? "child" : "home",
+						startTask: startWorkbenchTask,
+						closeDialog: closeWorkbenchDialog,
+					}))) : defaultWorkbenchHome;
 			const workbenchDrop = useTavernCardDrop(importPickedCards, cardEntry === "edit" || cardEntry === "mvu");
 			const cardPicker = tavernDialogPanel({ className: "dsh-tavern-card-picker" + ((cardEntry === "edit" || cardEntry === "mvu") ? " is-gallery" : "") + (workbenchDrop.dragging ? " is-dropping" : ""), "aria-label": (globalThis.__dshTavernT?.("sidebar.c0107e76") ?? "选择卡片工作台起始任务"), ...workbenchDrop.handlers }, pickerError,
 				h("div", { className: "dsh-tavern-card-picker-head" }, cardEntry ? dshCardButton({ variant: "ghost", size: "sm", icon: dshCardIcon("chevLeft", 14), onClick: function () { setCardEntry(""); } }, (globalThis.__dshTavernT?.("common.11d02415") ?? "返回")) : h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.d729281e") ?? "选择起始任务")), cardEntry === "writing-skill" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.3444fd23") ?? "选择参考素材（至少 1 份）")) : cardEntry === "extract" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.9cbb06ce") ?? "选择初始剧本（至少 1 份）")) : cardEntry === "mvu" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.cd205d52") ?? "选择要转换的人物卡")) : cardEntry === "resource-edit" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.e48ebee0") ?? "选择一个编辑目标")) : null, h("span", { className: "dsh-tavern-spacer" }), cardEntry === "edit" || cardEntry === "mvu" ? h(MobileCardImportButton, { inputRef: fileRef, disabled: busy, onImported: refreshImportedCards }) : null, initialImportButtons, dshCardIconButton({ icon: dshCardIcon("close", 16), label: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: closePicker })),
 				cardImportNotice,
 				h("input", { ref: initialImportRef, type: "file", style: { display: "none" }, onChange: function (e) { const f = e.target.files && e.target.files[0]; if (f) importInitialResource(f, initialImportKindRef.current); e.target.value = ""; } }),
+				workbenchHomeContent,
 				(cardEntry === "edit" || cardEntry === "mvu") ? h(React.Fragment, null, workbenchCards, workbenchDrop.overlay)
 					: cardEntry === "writing-skill" || cardEntry === "extract" || cardEntry === "resource-edit" ? initialResourcePicker
-					: h(React.Fragment, null,
-						workbenchTasks.filter(entry => entry.primary).map(renderWorkbenchTask),
-						h("button", { type: "button", className: "dsh-tavern-card-pick dsh-tavern-workbench-more", disabled: busy,
-							"aria-expanded": moreWorkbenchTasksOpen, "aria-controls": "dsh-tavern-more-workbench-tasks",
-							onClick: () => setMoreWorkbenchTasksOpen(open => !open)
-						}, (globalThis.__dshTavernT?.("sidebar.bacfb53f") ?? "更多任务"), h(Icon, { name: "chevron", size: 16 })),
-						h("div", { id: "dsh-tavern-more-workbench-tasks", hidden: !moreWorkbenchTasksOpen },
-							workbenchTasks.filter(entry => !entry.primary).map(renderWorkbenchTask)))
+					: null
 			);
 			const updateMessage = updateStatus.phase === "checking"
 				? (globalThis.__dshTavernT?.("sidebar.ca226aa9") ?? "正在向 GitHub 核实最新构建…")
@@ -2610,7 +2668,7 @@
 				),
 				!collapsed ? historyManagerPanel : null,
 				!collapsed && (openingPicker || (picking && uiMode === "play")) ? portalOverlay(h("div", { key: "play-picker", className: "dsh-tavern-picker-overlay", style: { display: picking && uiMode === "play" && !cardUpdate.open ? undefined : "none" }, onMouseDown: function (event) { if (event.target === event.currentTarget) closePicker(); } }, playPicker)) : null,
-                !collapsed && picking && uiMode === "card" ? portalOverlay(h("div", { key: "card-picker", className: "dsh-tavern-picker-overlay", onMouseDown: function (event) { if (event.target === event.currentTarget) closePicker(); } }, cardPicker)) : null,
+                workbenchOpen ? portalOverlay(h("div", { key: "card-picker", className: "dsh-tavern-picker-overlay", onMouseDown: function (event) { if (event.target === event.currentTarget) closePicker(); } }, cardPicker)) : null,
 				cardZipImport ? cardZipImport.element : null
 			));
 		}
