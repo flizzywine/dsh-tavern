@@ -51,6 +51,8 @@ jobs:
     concurrency:
       group: memory-measure-${{ github.event.pull_request.number || github.run_id }}
       cancel-in-progress: true
+    outputs:
+      artifact-attempt: ${{ steps.upload.outputs.artifact-id && github.run_attempt }}
     defaults:
       run:
         shell: bash
@@ -150,6 +152,7 @@ jobs:
           fi
 
       - name: Upload raw memory measurements
+        id: upload
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
         with:
@@ -159,7 +162,11 @@ jobs:
           if-no-files-found: error
 
   history:
-    if: always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Failed measurements and regressions still have verdicts worth recording if uploaded.
+    if: >-
+      !cancelled() && needs.measure.result != 'cancelled' &&
+      needs.measure.outputs.artifact-attempt == github.run_attempt &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: measure
     runs-on: ubuntu-24.04
     timeout-minutes: 5
