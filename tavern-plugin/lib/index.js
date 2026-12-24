@@ -785,7 +785,8 @@ export async function apply(ctx, config) {
   const workflow = createWorkflow({ events: storyEvents, tasks: BACKGROUND_TASK_CATALOG })
   const settlementJobs = createSettlementJobs({ run: (...args) => wholeReads.scope('结算', () => settlementRun.runCycle(...args)), onSettled: (...args) => settlementRun.onSettled(...args) })
   const scriptContinuity = createScriptContinuity()
-  const storyTimeline = createStoryTimeline({ id: uid, now: Date.now })
+  let isBackgroundSessionRetired = () => false
+  const storyTimeline = createStoryTimeline({ id: uid, now: Date.now, isSessionRetired: id => isBackgroundSessionRetired(id) })
   const cardPreparation = createCardPreparation({ id: function () { return uid('card') }, now: Date.now })
   const { readCardWorkspace, readSharedCardWorkspace, readCard, readChatCard, readLatestCard,
     cardStageExtension, readLiveCardStage, readCardExtensionSources, readCardExtensions } = createCardWorkspaceReader({
@@ -1902,6 +1903,7 @@ export async function apply(ctx, config) {
   const { backgroundRetirement, backgroundCatalog } = installBackgroundSessionLifecycle(ctx, {
     profileData, readState: taskStateReader.forSession, agentRegistry, sessionStore, gameFootprint, sessionSignals
   })
+  isBackgroundSessionRetired = id => backgroundRetirement.ids().has(id)
   const branchOrigin = startLegacySessionRepairs(ctx, {
     dataRoot, loadCatalog: sessionPatch.loadSessionCatalog,
     isLive: id => Boolean(sessionStore.get(id) || agentRegistry.get(id)),

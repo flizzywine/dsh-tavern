@@ -172,6 +172,7 @@ function cancelUncommittedOperations(operations, now = Date.now) {
 export function createStoryTimeline(options = {}) {
   const makeId = typeof options.id === 'function' ? options.id : function (prefix) { return prefix + '-' + Math.random().toString(36).slice(2) }
   const now = typeof options.now === 'function' ? options.now : Date.now
+  const isSessionRetired = typeof options.isSessionRetired === 'function' ? options.isSessionRetired : () => false
 
   function ensure(source, detach = true) {
     const chat = detach ? clone(source || {}) : (source || {})
@@ -497,11 +498,11 @@ export function createStoryTimeline(options = {}) {
 
   function participantCheckpointSource(value) {
     const participant = object(value)
-    if (str(participant.sessionId) !== '' && Number.isSafeInteger(participant.boundary)) {
+    if (str(participant.sessionId) !== '' && Number.isSafeInteger(participant.boundary) && !isSessionRetired(participant.sessionId)) {
       return { sessionId: participant.sessionId, boundary: participant.boundary, ...(participant.formatVersion ? { formatVersion: participant.formatVersion } : {}) }
     }
     const pending = object(participant.forkFrom)
-    if (str(pending.sessionId) !== '' && Number.isSafeInteger(pending.boundary)) {
+    if (str(pending.sessionId) !== '' && Number.isSafeInteger(pending.boundary) && !isSessionRetired(pending.sessionId)) {
       return { sessionId: pending.sessionId, boundary: pending.boundary, ...(pending.formatVersion ? { formatVersion: pending.formatVersion } : {}) }
     }
     return null
@@ -696,8 +697,8 @@ export function createStoryTimeline(options = {}) {
       source = sourceSurvivesCompaction(participant, source)
       source = sourceSurvivesCompaction(object(currentParticipants[role]), source)
       // A checkpoint owns story state, not the identity of the resident worker.
-      // Imported history may precede its first task: reset task context in place.
-      if (source === null && str(currentParticipant.sessionId) !== '') {
+      // Imported history or a retired checkpoint session resets the live worker in place.
+      if (source === null && str(currentParticipant.sessionId) !== '' && !isSessionRetired(currentParticipant.sessionId)) {
         source = { sessionId: currentParticipant.sessionId, boundary: -1 }
       }
       nextParticipants[role] = {
@@ -778,7 +779,7 @@ export function createStoryTimeline(options = {}) {
         if (!persistentParticipant(participant.lifetime)) continue
         const previous = object(checkpoint?.participants?.[role])
         const source = participantCheckpointSource(previous)
-        const needsSession = !str(participant.sessionId)
+        const needsSession = !str(participant.sessionId) || isSessionRetired(participant.sessionId)
         const boundary = participant.requiresNewSessionOnRewind !== true && source?.sessionId === participant.sessionId ? source.boundary : -1
         chat.timeline.participants[role] = {
           ...participant, status: needsSession ? 'needs-session' : 'needs-rewind',
@@ -830,7 +831,7 @@ export function createStoryTimeline(options = {}) {
           if (!persistentParticipant(participant.lifetime)) continue
           const previous = object(checkpoint?.participants?.[role])
           const source = participantCheckpointSource(previous)
-          const needsSession = !str(participant.sessionId)
+          const needsSession = !str(participant.sessionId) || isSessionRetired(participant.sessionId)
           const boundary = participant.requiresNewSessionOnRewind !== true && source?.sessionId === participant.sessionId ? source.boundary : -1
           chat.timeline.participants[role] = {
             ...participant,
@@ -903,8 +904,8 @@ export function createStoryTimeline(options = {}) {
         const participant = object(chat.timeline.participants[role])
         if (!persistentParticipant(participant.lifetime)) continue
         let source = sourceSurvivesCompaction(participant, participantCheckpointSource(participant))
-        // No surviving boundary: reset the same worker's task history in place, as a rollback does.
-        if (source === null && str(participant.sessionId) !== '') {
+        // No surviving boundary: reset the same live worker's task history in place, as a rollback does.
+        if (source === null && str(participant.sessionId) !== '' && !isSessionRetired(participant.sessionId)) {
           source = { sessionId: participant.sessionId, boundary: -1 }
         }
         participants[role] = {

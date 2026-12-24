@@ -1032,3 +1032,69 @@ test('玩法成员按 checkpoint 回退时不依赖 Session.fromRestore', async 
     assert.ok(visibleTexts.includes('回退后的新发言'))
   }
 })
+
+test('replacing a resident non-gameConversation session retires the displaced session', async () => {
+  const retired = []
+  const onRetired = []
+  const disposed = []
+  let seq = 0
+  const parent = { id: 'parent-displace', session: { header: {}, events: [], append() {} } }
+  const makeAgent = id => {
+    const events = []
+    const session = {
+      id,
+      header: { id, version: 4, parentSession: parent.id },
+      events,
+      surface: { nodes: [] },
+      append(type, data) { const event = { seq: events.length, type, data }; events.push(event); return event }
+    }
+    let work = Promise.resolve()
+    return {
+      session,
+      followup() {
+        work = Promise.resolve().then(() => {
+          session.append('assistant/message', { message: { role: 'assistant', content: [{ type: 'text', text: '完成:' + id }] } })
+        })
+      },
+      async whenIdle() { await work }
+    }
+  }
+  const runner = createBackgroundAgentRunner({
+    id: () => 'bg-' + (++seq),
+    retirement: {
+      async isRetired(id) { return retired.some(([retiredId]) => retiredId === id) },
+      async retire(id, parentId) { retired.push([id, parentId]) }
+    },
+    onRetired: (id, parentId) => onRetired.push([id, parentId]),
+    agents: {
+      get: id => id === parent.id ? parent : undefined,
+      async create(options) {
+        await options.setup({
+          systemPrompt: { section() {}, suppressRuntimeContext() {} },
+          on() {},
+          tools: { presentAs() {}, restrict() {}, register() { return () => {} } }
+        })
+        return { agent: makeAgent(options.sessionId), async dispose() { disposed.push(options.sessionId) } }
+      }
+    }
+  })
+  try {
+    const first = await runner.run({
+      sessionId: parent.id, task: 'settlement', persistent: true,
+      selection: { provider: 'test', model: 'scripted' },
+      system: '规则', messages: [], tools: []
+    })
+    assert.equal(first.traceSessionId, 'bg-1')
+    const second = await runner.run({
+      sessionId: parent.id, task: 'settlement', persistent: true, newSession: true,
+      selection: { provider: 'test', model: 'scripted' },
+      system: '规则', messages: [], tools: []
+    })
+    assert.equal(second.traceSessionId, 'bg-2')
+    assert.deepEqual(retired, [['bg-1', parent.id]])
+    assert.deepEqual(onRetired, [['bg-1', parent.id]])
+    assert.deepEqual(disposed, ['bg-1'])
+  } finally {
+    await runner.dispose()
+  }
+})
