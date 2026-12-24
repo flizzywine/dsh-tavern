@@ -230,6 +230,7 @@ test('卡片工作台通过 tavern_edit_play_story 事后局部修订或整轮�
   const savedCalls = []
   const timelineEvents = []
   const currentTexts = ['她推开教室门，看见窗外正下着细雨。']
+  source._storageRevision = 7
   const registered = new Map()
   registerDirectorGuideTools({
     chatForSession: async () => editor,
@@ -237,10 +238,12 @@ test('卡片工作台通过 tavern_edit_play_story 事后局部修订或整轮�
     getGuideQueue: async () => ({ used: [], pending: [], currentTurn: 2 }),
     editGuideQueue: async () => ({ ok: true, pending: [], currentTurn: 2, summary: '' }),
     bodyEditor: {
-      async read(_sessionId, { messageIndex }) {
-        return { messageIndex, token: 'tok-1', turn: 2, parts: [{ kind: 'text', text: currentTexts[0] }] }
+      async read(_sessionId, { messageIndex, revision }) {
+        assert.equal(revision, 7)
+        return { messageIndex, revision, token: 'tok-1', turn: 2, parts: [{ kind: 'text', text: currentTexts[0] }] }
       },
       async save(_sessionId, payload) {
+        assert.equal(payload.revision, 7)
         savedCalls.push(payload)
         currentTexts[0] = payload.texts[0]
         return { ok: true }

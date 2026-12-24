@@ -3684,7 +3684,7 @@ export async function apply(ctx, config) {
           : names
         const gated = skillGatedTools(withAttachment, session)
         if (mode === 'card' && linkedPlayChatReference(chat)) {
-          const extras = ['tavern_recall_history', 'tavern_read_variables', ...WORKBENCH_GUIDE_TOOLS, 'tavern_read_play_chat']
+          const extras = ['tavern_recall_history', 'tavern_read_variables', ...WORKBENCH_GUIDE_TOOLS]
           for (const name of extras) {
             if (!gated.includes(name)) gated.push(name)
           }

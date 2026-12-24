@@ -257,7 +257,8 @@ export function registerDirectorGuideTools({
         return { ok: false, text: requestedTurn ? `关联对局中不存在第 ${requestedTurn} 轮可修订正文。` : '关联对局尚无可修订正文。' }
       }
       try {
-        const edit = await bodyEditor.read(linked.sessionId, { messageIndex: target.index })
+        const revision = Math.max(0, Number(linked._storageRevision) || 0)
+        const edit = await bodyEditor.read(linked.sessionId, { messageIndex: target.index, revision })
         const textParts = (edit.parts || []).filter(part => part && part.kind === 'text').map(part => String(part.text || ''))
         if (!textParts.length) {
           return { ok: false, text: `第 ${target.turn} 轮没有可编辑的正文段落。` }
@@ -282,6 +283,8 @@ export function registerDirectorGuideTools({
         }
         const result = await bodyEditor.save(linked.sessionId, {
           messageIndex: edit.messageIndex,
+          revision: edit.revision ?? revision,
+          ...(edit.messageUid ? { messageUid: edit.messageUid } : {}),
           token: edit.token,
           texts: nextTexts
         })
