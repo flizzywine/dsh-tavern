@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798117165780,
+  "lastUpdate": 1798118606072,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -3888,6 +3888,60 @@ window.BENCHMARK_DATA = {
             "value": 69.99,
             "unit": "MB",
             "extra": "min=64.43, max=74.01, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "ca46d0c4c417c5d70eb7dad28f1862c1c5e89085",
+          "message": "feat(mobile): 落地 P2 动效优化（防跳帧时钟、触感联动、不对称退场与列表错开）",
+          "timestamp": "2026-12-24T21:16:27+08:00",
+          "tree_id": "d25cfe6f71b23d5e7e0aef763897b8e855c1ce7b",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/ca46d0c4c417c5d70eb7dad28f1862c1c5e89085"
+        },
+        "date": 1798118604812,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 416,
+            "unit": "ms",
+            "extra": "min=412, max=432, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2545,
+            "unit": "ms",
+            "extra": "min=2482, max=2555, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 679,
+            "unit": "ms",
+            "extra": "min=663, max=738, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 71.16,
+            "unit": "MB",
+            "extra": "min=68.15, max=73.33, runs=3"
           }
         ]
       }
