@@ -134,6 +134,7 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
     return {
       profile: layer?.dataset?.dshSendProfile,
       phase: layer?.dataset?.dshSendPhase,
+      morph: layer?.dataset?.dshSendMorph ?? null,
       layerWidth: parseFloat(layer?.style?.width || '0'),
       layerHeight: parseFloat(layer?.style?.height || '0'),
       bubbleWidth: bubbleRect.width,
@@ -148,6 +149,7 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
   })
   assert.equal(flightInfo.profile, 'desktop')
   assert.equal(flightInfo.phase, 'flight')
+  assert.equal(flightInfo.morph, null, '短单行文本应走单层纯 GPU 滑行路径')
   assert.ok(Math.abs(flightInfo.layerWidth - flightInfo.bubbleWidth) < 1, `飞行层宽度应锁定为最终气泡宽度：layer=${flightInfo.layerWidth}, bubble=${flightInfo.bubbleWidth}`)
   assert.ok(Math.abs(flightInfo.layerHeight - flightInfo.bubbleHeight) < 1, `飞行层高度应锁定为最终气泡高度：layer=${flightInfo.layerHeight}, bubble=${flightInfo.bubbleHeight}`)
   assert.equal(flightInfo.bubbleVis, 'hidden')
@@ -228,6 +230,56 @@ test('桌面 Lexical 多行 <br> 草稿同样临时隐藏原文，避免双影�
   assert.equal(result.phHidden, true)
   assert.equal(result.spanColor, 'rgba(0, 0, 0, 0)')
   await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
+})
+
+test('桌面长多行重排文本启用 Magic-Move 双视图变形，第 0 帧不穿出输入卡且文字非透明', async t => {
+  const page = await open(t, { desktop: true })
+  const info = await page.evaluate(async () => {
+    const draftText = '他起身绕过柜台，走到一旁的黄铜手冲壶前，壶嘴正冒着细白的蒸汽。窗外雨点敲打着铁皮雨棚，发出密集的沙沙声。\n他顺手拿起一只干净的陶杯，偏过头看向我：“我叫林砚，这儿的看店人。要来杯热红茶吗？刚煮好的，算我请客。”\n我点点头在吧台边坐下，看着琥珀色的茶汤缓缓注入杯中，温热的茶香立刻驱散了身上沾染的寒意。'
+    const card = document.querySelector('.card')
+    const grow = document.querySelector('.grow')
+    const draftEl = document.querySelector('.draft')
+    Object.assign(card.style, { height: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '8px', padding: '8px 12px', bottom: '24px' })
+    Object.assign(grow.style, { maxHeight: '120px', overflowY: 'auto' })
+    draftEl.style.fontSize = '20px'
+    draftEl.style.lineHeight = '30px'
+    draftEl.innerHTML = '<p><span>他起身绕过柜台，走到一旁的黄铜手冲壶前，壶嘴正冒着细白的蒸汽。窗外雨点敲打着铁皮雨棚，发出密集的沙沙声。</span><br><span>他顺手拿起一只干净的陶杯，偏过头看向我：“我叫林砚，这儿的看店人。要来杯热红茶吗？刚煮好的，算我请客。”</span><br><span>我点点头在吧台边坐下，看着琥珀色的茶汤缓缓注入杯中，温热的茶香立刻驱散了身上沾染的寒意。</span></p>'
+    const longInput = {
+      state: { getSnapshot: () => ({ draft: draftText, phase: 'plain', attachmentIds: [], occurrences: [] }) },
+      editor: { getRootElement: () => draftEl, isComposing: () => false },
+      draftEditor: { projection: { quotes: [] } }
+    }
+    const cardRect = card.getBoundingClientRect()
+    motion.arm('s', longInput, 'click')
+    motion.admit('s', draftText, 'desk-long')
+    const bubble = mount('desk-long', 's', draftText)
+    bubble.style.maxWidth = '420px'
+    bubble.style.fontSize = '20px'
+    bubble.style.lineHeight = '30px'
+    await Promise.resolve()
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const lr = layer?.getBoundingClientRect()
+    const srcView = layer?.children?.[0]
+    return {
+      profile: layer?.dataset?.dshSendProfile,
+      morph: layer?.dataset?.dshSendMorph,
+      childCount: layer?.children?.length ?? 0,
+      srcColor: srcView ? getComputedStyle(srcView).color : null,
+      cardBottom: cardRect.bottom,
+      layerBottom: lr ? lr.bottom : Infinity
+    }
+  })
+  assert.equal(info.profile, 'desktop')
+  assert.equal(info.morph, 'true')
+  assert.equal(info.childCount, 2)
+  assert.notEqual(info.srcColor, 'rgba(0, 0, 0, 0)', '源文本层不应误读到隐藏后的透明色')
+  assert.ok(info.layerBottom <= info.cardBottom + 1, `第 0 帧图层底边不应穿出输入卡：layerBottom=${info.layerBottom}, cardBottom=${info.cardBottom}`)
+
+  await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-request="desk-long"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
+  assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
 })

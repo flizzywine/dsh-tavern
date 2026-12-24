@@ -101,6 +101,44 @@ function createTavernSendMotion(view) {
         const tight = { left: r.left, top, width, height };
         return validRect(tight) ? tight : fallback;
     }
+    function captureDesktopSource(root, rawRect, card) {
+        const rs = view.getComputedStyle(root);
+        const padL = parseFloat(rs.paddingLeft) || 0;
+        const padT = parseFloat(rs.paddingTop) || 0;
+        const padR = parseFloat(rs.paddingRight) || 0;
+        const style = {
+            fontFamily: rs.fontFamily,
+            fontSize: rs.fontSize,
+            fontWeight: rs.fontWeight,
+            fontStyle: rs.fontStyle,
+            lineHeight: rs.lineHeight,
+            letterSpacing: rs.letterSpacing,
+            color: rs.color
+        };
+        let clipRect = rawRect;
+        let cur = root.parentElement;
+        while (cur && cur !== doc.body) {
+            const ov = view.getComputedStyle(cur).overflowY;
+            const isScroller = ov === "auto" || ov === "scroll" || ov === "hidden" || ov === "clip" ||
+                cur.matches?.("[data-input-scroll], [class*=\"_scroll\"]");
+            if (isScroller) {
+                const cr = cur.getBoundingClientRect();
+                if (validRect(cr)) { clipRect = cr; break; }
+            }
+            if (cur === card) break;
+            cur = cur.parentElement;
+        }
+        const visTop = Math.max(rawRect.top + padT, clipRect.top);
+        const visBottom = Math.min(rawRect.bottom, clipRect.bottom);
+        const visLeft = rawRect.left + padL;
+        const visWidth = Math.max(1, rawRect.width - padL - padR);
+        const visHeight = Math.max(1, visBottom - visTop);
+        const scrollOffset = Math.max(0, visTop - (rawRect.top + padT));
+        return {
+            style,
+            clipBox: { left: visLeft, top: visTop, width: visWidth, height: visHeight, scrollOffset }
+        };
+    }
     function hideSource(job) {
         if (!job?.root?.isConnected || job.sourceHidden) return;
         if (compact(job.root.textContent) !== compact(job.text)) return;
@@ -259,6 +297,7 @@ function createTavernSendMotion(view) {
         if (!validRect(rawRect)) return;
         const rect = profile === "desktop" ? measureDesktopOrigin(root, rawRect) : rawRect;
         if (!validRect(rect)) return;
+        const desktopSource = profile === "desktop" ? captureDesktopSource(root, rawRect, card) : null;
         const rawCardRect = card ? card.getBoundingClientRect() : null;
         const cardRect = validRect(rawCardRect) ? rawCardRect : null;
         const candidateButton = (profile === "desktop" ? (source === "click" || source === "enter") : source === "click")
@@ -267,7 +306,7 @@ function createTavernSendMotion(view) {
         const button = profile === "desktop"
             ? (candidateButton && !candidateButton.querySelector("svg rect") ? candidateButton : null)
             : candidateButton;
-        armed = { sessionId: String(sessionId), text, source, profile, root, rect, cardRect, button, at: now() };
+        armed = { sessionId: String(sessionId), text, source, profile, root, rect, desktopSource, cardRect, button, at: now() };
     }
     function find(job) {
         const nodes = doc.querySelectorAll("[data-dsh-send-request][data-dsh-send-session]");
@@ -300,8 +339,9 @@ function createTavernSendMotion(view) {
         job.layer = layer;
         return layer;
     }
-    // Desktop flies a GPU-only copy sized to the final bubble from the exact
-    // draft text origin, hiding both real bubble and un-cleared source text.
+    // Desktop flies a GPU-only copy sized to the final bubble for short text.
+    // For long/wrapping or clipped drafts, use a non-overlapping dual-view morph
+    // so text never re-wraps or spills out of the composer on frame 0.
     function animateDesktopFlight(job, target) {
         const cfg = PROFILES.desktop;
         const end = target.getBoundingClientRect();
@@ -313,49 +353,146 @@ function createTavernSendMotion(view) {
         job.destination = end;
         target.setAttribute("data-dsh-send-handoff", "");
         hideSource(job);
+        const padL = parseFloat(style.paddingLeft) || 0;
+        const padT = parseFloat(style.paddingTop) || 0;
+        const padR = parseFloat(style.paddingRight) || 0;
+        const padB = parseFloat(style.paddingBottom) || 0;
+        const endContentWidth = Math.max(1, end.width - padL - padR);
+        const endContentHeight = Math.max(1, end.height - padT - padB);
+        const clip = job.desktopSource?.clipBox;
+        const needsMorph = Boolean(clip && validRect(clip) && (
+            job.rect.width > endContentWidth + 12 ||
+            endContentHeight > clip.height + 16 ||
+            clip.scrollOffset > 2
+        ));
         const layer = job.layer || doc.createElement("div");
         layer.className = "dsh-tavern-send-flight";
         layer.dataset.dshSendProfile = "desktop";
         layer.dataset.dshSendPhase = "flight";
         layer.setAttribute("aria-hidden", "true");
-        layer.textContent = job.text;
-        Object.assign(layer.style, {
-            left: end.left + "px",
-            top: end.top + "px",
-            width: end.width + "px",
-            height: end.height + "px",
-            padding: style.padding,
-            borderRadius: style.borderRadius,
-            fontFamily: style.fontFamily,
-            fontSize: style.fontSize,
-            fontWeight: style.fontWeight,
-            fontStyle: style.fontStyle,
-            lineHeight: style.lineHeight,
-            letterSpacing: style.letterSpacing,
-            color: style.color,
-            backgroundColor: style.backgroundColor
-        });
         job.layer = layer;
         if (!layer.isConnected) doc.body.appendChild(layer);
         if (typeof layer.animate !== "function") return dispose(job);
-        const padL = parseFloat(style.paddingLeft) || 0;
-        const padT = parseFloat(style.paddingTop) || 0;
-        const fromX = job.rect.left - (end.left + padL);
-        const fromY = job.rect.top - (end.top + padT);
-        const dist = Math.hypot(fromX, fromY);
-        const flight = Math.round(Math.max(cfg.minFlightMs, Math.min(cfg.maxFlightMs, 330 + dist * .24)));
-        job.phase = "flight";
-        const animation = layer.animate([
-            { transform: "translate3d(" + fromX + "px," + fromY + "px,0) scale(.985)",
-                backgroundColor: transparentOf(style.backgroundColor),
-                boxShadow: "0 0 0 rgba(0,0,0,0)", opacity: 1 },
-            { backgroundColor: style.backgroundColor,
-                boxShadow: "0 10px 26px rgba(0,0,0,.08)", opacity: 1, offset: .28 },
-            { boxShadow: "0 4px 12px rgba(0,0,0,.04)", offset: .75 },
-            { transform: "translate3d(0,0,0) scale(1)",
-                backgroundColor: style.backgroundColor,
-                boxShadow: shadow(style.boxShadow), opacity: 1 }
-        ], { duration: flight, easing: cfg.easing, fill: "forwards" });
+        let flight, animation;
+        if (needsMorph) {
+            layer.dataset.dshSendMorph = "true";
+            Object.assign(layer.style, {
+                left: end.left + "px",
+                top: end.top + "px",
+                width: end.width + "px",
+                height: end.height + "px",
+                padding: "0px",
+                borderRadius: style.borderRadius,
+                backgroundColor: style.backgroundColor
+            });
+            const srcStyle = job.desktopSource.style;
+            const srcView = doc.createElement("div");
+            srcView.textContent = job.text;
+            Object.assign(srcView.style, {
+                position: "absolute",
+                left: "0px",
+                top: (-clip.scrollOffset) + "px",
+                width: clip.width + "px",
+                fontFamily: srcStyle.fontFamily,
+                fontSize: srcStyle.fontSize,
+                fontWeight: srcStyle.fontWeight,
+                fontStyle: srcStyle.fontStyle,
+                lineHeight: srcStyle.lineHeight,
+                letterSpacing: srcStyle.letterSpacing,
+                color: srcStyle.color,
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                pointerEvents: "none"
+            });
+            const dstView = doc.createElement("div");
+            dstView.textContent = job.text;
+            Object.assign(dstView.style, {
+                position: "absolute",
+                left: padL + "px",
+                top: padT + "px",
+                width: endContentWidth + "px",
+                fontFamily: style.fontFamily,
+                fontSize: style.fontSize,
+                fontWeight: style.fontWeight,
+                fontStyle: style.fontStyle,
+                lineHeight: style.lineHeight,
+                letterSpacing: style.letterSpacing,
+                color: style.color,
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                pointerEvents: "none"
+            });
+            layer.replaceChildren(srcView, dstView);
+            const fromX = clip.left - end.left;
+            const fromY = clip.top - end.top;
+            const dist = Math.hypot(fromX, fromY);
+            flight = Math.round(Math.max(400, Math.min(490, 350 + dist * .24)));
+            job.phase = "flight";
+            animation = layer.animate([
+                { transform: "translate3d(" + fromX + "px," + fromY + "px,0)",
+                    width: clip.width + "px", height: clip.height + "px",
+                    borderRadius: "14px",
+                    backgroundColor: transparentOf(style.backgroundColor),
+                    boxShadow: "0 0 0 rgba(0,0,0,0)" },
+                { backgroundColor: style.backgroundColor,
+                    boxShadow: "0 10px 26px rgba(0,0,0,.08)", offset: .26 },
+                { height: end.height + "px", offset: .46 },
+                { boxShadow: "0 4px 12px rgba(0,0,0,.04)", offset: .78 },
+                { transform: "translate3d(0,0,0)",
+                    width: end.width + "px", height: end.height + "px",
+                    borderRadius: style.borderRadius,
+                    backgroundColor: style.backgroundColor,
+                    boxShadow: shadow(style.boxShadow) }
+            ], { duration: flight, easing: cfg.easing, fill: "forwards" });
+            const srcAnim = srcView.animate([
+                { opacity: 1 },
+                { opacity: 0, offset: .22 },
+                { opacity: 0 }
+            ], { duration: flight, easing: "ease-out", fill: "forwards" });
+            const dstAnim = dstView.animate([
+                { opacity: 0 },
+                { opacity: 0, offset: .24 },
+                { opacity: 1, offset: .54 },
+                { opacity: 1 }
+            ], { duration: flight, easing: "ease-out", fill: "forwards" });
+            track(job, srcAnim);
+            track(job, dstAnim);
+        } else {
+            delete layer.dataset.dshSendMorph;
+            layer.textContent = job.text;
+            Object.assign(layer.style, {
+                left: end.left + "px",
+                top: end.top + "px",
+                width: end.width + "px",
+                height: end.height + "px",
+                padding: style.padding,
+                borderRadius: style.borderRadius,
+                fontFamily: style.fontFamily,
+                fontSize: style.fontSize,
+                fontWeight: style.fontWeight,
+                fontStyle: style.fontStyle,
+                lineHeight: style.lineHeight,
+                letterSpacing: style.letterSpacing,
+                color: style.color,
+                backgroundColor: style.backgroundColor
+            });
+            const fromX = job.rect.left - (end.left + padL);
+            const fromY = job.rect.top - (end.top + padT);
+            const dist = Math.hypot(fromX, fromY);
+            flight = Math.round(Math.max(cfg.minFlightMs, Math.min(cfg.maxFlightMs, 330 + dist * .24)));
+            job.phase = "flight";
+            animation = layer.animate([
+                { transform: "translate3d(" + fromX + "px," + fromY + "px,0) scale(.985)",
+                    backgroundColor: transparentOf(style.backgroundColor),
+                    boxShadow: "0 0 0 rgba(0,0,0,0)", opacity: 1 },
+                { backgroundColor: style.backgroundColor,
+                    boxShadow: "0 10px 26px rgba(0,0,0,.08)", opacity: 1, offset: .28 },
+                { boxShadow: "0 4px 12px rgba(0,0,0,.04)", offset: .75 },
+                { transform: "translate3d(0,0,0) scale(1)",
+                    backgroundColor: style.backgroundColor,
+                    boxShadow: shadow(style.boxShadow), opacity: 1 }
+            ], { duration: flight, easing: cfg.easing, fill: "forwards" });
+        }
         job.animation = track(job, animation);
         if (job.placeholderTimer != null) view.clearTimeout(job.placeholderTimer);
         job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), Math.round(flight * .55));
