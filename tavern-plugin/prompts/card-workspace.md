@@ -11,8 +11,8 @@
   - `copy`: duplicate a card (preserving PNG cover) by passing `copyName`; edit the returned `path` afterwards.
   - `isolateWorldbook`: copy and rebind a shared standalone `worldbooks/...` file to this card before single-card edits.
 - JSON layout cheat sheet:
-  - Card (`cards/...`): fields under `/raw/data/{name,description,personality,scenario,first_mes,mes_example,alternate_greetings,tags,extensions}` and embedded worldbook under `/raw/data/character_book/entries/<idx>`.
+  - Card (`cards/...`): fields under `/raw/data/{name,description,personality,scenario,first_mes,mes_example,alternate_greetings,tags,extensions}`; embedded worldbook entries under `/raw/data/character_book/entries/<idx>` with `{id, comment, keys, content, constant, enabled}`.
   - Standalone worldbook (`worldbooks/...`): `/entries/<key>/{comment,key,keysecondary,content,constant,disable,order}`.
   - Preset (`presets/...`): `/prompts/<idx>/{identifier,name,content}` and `/prompt_order/<group>/order/<idx>/{identifier,enabled}`.
-- Read only the target resource and its linked files; do not scan the whole library or run ad-hoc shell scripts when `tavern_json` can inspect or patch directly. Static validation does not execute scripts or MVU settlement.
+- Read only the target resource and its linked files; do not scan other cards or run ad-hoc shell scripts when `tavern_json` can inspect or patch directly. `tavern_json(patch)` returns a full diff + validation receipt; when it passes, do not re-read/validate unless another edit is needed. Static validation does not execute scripts or MVU settlement.
 </card_workspace>

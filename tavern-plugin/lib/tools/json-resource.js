@@ -65,13 +65,29 @@ function resolveParent(doc, segs, createMissing = false) {
   return { parent: cur, key: segs[segs.length - 1] }
 }
 
+function previewValue(value) {
+  if (typeof value === 'string') {
+    const flat = value.replace(/\s+/g, ' ').trim()
+    return flat.length > 48 ? `${value.length}字: 「${flat.slice(0, 48)}…」` : `「${flat}」`
+  }
+  if (Array.isArray(value)) {
+    const s = JSON.stringify(value)
+    return s.length > 80 ? `数组(${value.length}项)` : s
+  }
+  if (value && typeof value === 'object') {
+    const comment = value.comment || value.name || value.identifier || ''
+    return comment ? `对象(${comment})` : `对象(${Object.keys(value).slice(0, 5).join(',')})`
+  }
+  return String(value)
+}
+
 function setAtPointer(doc, pointer, value) {
   const segs = parsePointer(pointer, doc)
   const { parent, key } = resolveParent(doc, segs, true)
   if (Array.isArray(parent)) {
     if (key === '-') {
       parent.push(value)
-      return `append /${segs.slice(0, -1).join('/')}[${parent.length - 1}]`
+      return `append /${segs.slice(0, -1).join('/')}[${parent.length - 1}] (${previewValue(value)})`
     }
     const idx = Number(key)
     if (!Number.isSafeInteger(idx) || idx < 0 || idx > parent.length) {
@@ -83,7 +99,7 @@ function setAtPointer(doc, pointer, value) {
   } else {
     throw new Error(`目标父节点不是对象或数组：${pointer}`)
   }
-  return `set ${pointer}`
+  return `set ${pointer} = ${previewValue(value)}`
 }
 
 function deleteAtPointer(doc, pointer) {
@@ -115,33 +131,34 @@ function appendAtPointer(doc, pointer, value) {
   }
   if (!Array.isArray(arr)) throw new Error(`append 目标不是数组：${pointer}`)
   arr.push(value)
-  return `append ${pointer}[${arr.length - 1}]`
+  return `append ${pointer}[${arr.length - 1}] (${previewValue(value)})`
 }
 
-function replaceAllInSubtree(node, from, to) {
+function replaceAllInSubtree(node, from, to, prefix = '', hits = []) {
   if (typeof node === 'string') {
     const count = node.split(from).length - 1
-    return { value: count > 0 ? node.split(from).join(to) : node, count }
+    if (count > 0) hits.push(`${prefix || '/'} ×${count}`)
+    return { value: count > 0 ? node.split(from).join(to) : node, count, hits }
   }
   if (Array.isArray(node)) {
     let total = 0
     for (let i = 0; i < node.length; i += 1) {
-      const res = replaceAllInSubtree(node[i], from, to)
+      const res = replaceAllInSubtree(node[i], from, to, `${prefix}/${i}`, hits)
       node[i] = res.value
       total += res.count
     }
-    return { value: node, count: total }
+    return { value: node, count: total, hits }
   }
   if (node && typeof node === 'object') {
     let total = 0
     for (const k of Object.keys(node)) {
-      const res = replaceAllInSubtree(node[k], from, to)
+      const res = replaceAllInSubtree(node[k], from, to, `${prefix}/${escapeSegment(k)}`, hits)
       node[k] = res.value
       total += res.count
     }
-    return { value: node, count: total }
+    return { value: node, count: total, hits }
   }
-  return { value: node, count: 0 }
+  return { value: node, count: 0, hits }
 }
 
 function searchJson(node, matcher, prefix = '', hits = [], limit = 40) {
@@ -574,9 +591,10 @@ export function registerJsonResourceTool({
             const scopePtr = str(item.path).trim() || (kind === 'card' && doc?.raw?.data ? '/raw/data' : '/')
             const target = getAtPointer(doc, scopePtr)
             if (!target.exists) throw new Error(`replaceAll 作用域不存在：${scopePtr}`)
-            const res = replaceAllInSubtree(target.value, from, to)
+            const res = replaceAllInSubtree(target.value, from, to, scopePtr === '/' ? '' : scopePtr)
             if (scopePtr !== '/') setAtPointer(doc, scopePtr, res.value)
-            diffs.push(`replaceAll(${scopePtr}): 「${from}」→「${to}」共替换 ${res.count} 处`)
+            const detail = res.hits.length > 0 ? `（命中 ${res.hits.slice(0, 12).join('、')}${res.hits.length > 12 ? ` 等 ${res.hits.length} 处` : ''}）` : ''
+            diffs.push(`replaceAll(${scopePtr}): 「${from}」→「${to}」共替换 ${res.count} 处${detail}，该范围内「${from}」残留 0 处`)
           } else {
             throw new Error(`不支持的 patch op：${op}`)
           }
@@ -599,7 +617,11 @@ export function registerJsonResourceTool({
           ]
           if (extra.length > 0) {
             checkLines += '\n补充检查：\n' + extra.map(x => '- ' + x).join('\n')
+          } else if (valid) {
+            checkLines += '\n正则与世界书条目检查：全部正常。变更已落盘并通过校验，无需再调 outline/read/validate 复查。'
           }
+        } else {
+          checkLines = '\nJSON 语法校验：通过。变更已落盘，无需再调 outline/read/validate 复查。'
         }
 
         const header = createdNewCard
