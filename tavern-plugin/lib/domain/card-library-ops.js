@@ -45,7 +45,6 @@ export function createCardLibraryOps({
   cardDeletion,
   cardPlugins,
   cardPluginRuntime,
-  cardStoryGraphs,
   cardOrganization,
   scriptOrganization,
   castAssets,
@@ -202,7 +201,6 @@ export function createCardLibraryOps({
     const result = await cardDeletion.remove(normalized)
     if (result.deleted) {
       if (plugins.length) await cardPlugins.remove({ cardKey: castAssets.keyOf(normalized), cardPath: normalized, plugins })
-      await cardStoryGraphs.remove(normalized)
       await cardOrganization.movePath(normalized, null)
       await movePlayerPersonaBinding(normalized)
       await getCardLeftovers().remove({ cardPath: normalized, cardId })

@@ -438,7 +438,7 @@ test('公共 text-patch 接入世界书 tavern_lorebook 与人物卡 tavern_read
   })
   registerCardEditingTools({
     activeTurnOf: () => 1,
-    cardPreparation: { present: ({ card }) => card },
+    cardPreparation: { present: ({ card, as }) => { assert.equal(as, 'editable'); return card } },
     chatForSession: async () => editorChat,
     checkCard: async () => ({ valid: true, errors: [], warnings: [] }),
     readCardWorkspace: async () => cardState,

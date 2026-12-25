@@ -246,6 +246,9 @@
   "tavern-plugin/lib/tools/gameplay.js": [
     "@deepseek-ai/dsh-tools"
   ],
+  "tavern-plugin/lib/tools/json-resource.js": [
+    "@deepseek-ai/dsh-tools"
+  ],
   "tavern-plugin/lib/tools/play-chat.js": [
     "@deepseek-ai/dsh-tools"
   ],
@@ -262,6 +265,9 @@
     "@deepseek-ai/dsh-tools"
   ],
   "tavern-plugin/lib/tools/skills.js": [
+    "@deepseek-ai/dsh-tools"
+  ],
+  "tavern-plugin/lib/tools/style-reference.js": [
     "@deepseek-ai/dsh-tools"
   ],
   "tavern-plugin/lib/tools/user-profile.js": [

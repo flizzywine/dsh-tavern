@@ -147,7 +147,7 @@ export function apply(ctx) {
 | [读取游戏](plugin-api-game.md) | 回合写完、读正文与人物卡、历史、时间线变化、改最新一轮、按意见重新生成最新一轮、MVU provider |
 | [正文、结算与任务](plugin-api-prompt.md) | 往正文请求、世界书、后台结算、候选、压缩里添加内容；结算任务、手动任务、`runTask`、`handle` |
 | [媒体与数据](plugin-api-data.md) | 挂图片等媒体、按轮与整局数据、插件数据、本局配置项、插件在哪些局生效 |
-| [人物卡、Skill 与演出](plugin-api-cards.md) | 人物卡库、改卡、Skill、台词标注、角色素材 |
+| [人物卡、Skill 与演出](plugin-api-cards.md) | 人物卡库、改卡、对局绑定世界书（`boundWorldbookEntries: 1`）、Skill、台词标注、角色素材 |
 | [后台任务与任务表](plugin-tasks.md) | 任务表与成员：`job`、`member`、`needs` 与产出、`on`、`emit`、`publishOutput`；后台任务页怎么看 |
 | [浏览器侧 tavernUi](plugin-api-ui.md) | 显示媒体、正文标记、按钮、面板、舞台、配音与音乐 |
 | [皮肤](interface-skin.md) | 只换外观不写代码：一个 .css 文件，可用的变量与类名 |
@@ -160,7 +160,9 @@ Tavern 只给顶层会话（玩家的游戏会话）加回合上下文和「【�
 
 ## 注册世界书召回策略
 
-`ctx.tavern.worldbookStrategy({ name, label, description, enabled, select })` 注册静态非常驻世界书的自动注入策略。启用条件由插件代码决定。`enabled: true` 用于插件有权限的全部对局，也可以传 `enabled({ gameId })` 按局判断，默认关闭。函数可异步，Tavern 每次准备正文时检查，等待上限为 5 秒。宿主为 `name` 添加插件命名空间，返回取消注册的函数。用 `ctx.tavern.capabilities?.worldbookStrategy === 1`、`worldbookStaticSelection === 1` 与 `worldbookStrategyControl === 1` 检查策略注册、静态选择与插件控制支持。
+`ctx.tavern.worldbookStrategy({ name, label, description, enabled, maxEntries, select })` 注册静态非常驻世界书的自动注入策略。启用条件由插件代码决定。`enabled: true` 用于插件有权限的全部对局，也可以传 `enabled({ gameId })` 按局判断，默认关闭。函数可异步，Tavern 每次准备正文时检查，等待上限为 5 秒。宿主为 `name` 添加插件命名空间，返回取消注册的函数。用 `ctx.tavern.capabilities?.worldbookStrategy === 1`、`worldbookStaticSelection === 1` 与 `worldbookStrategyControl === 1` 检查策略注册、静态选择与插件控制支持。
+
+`maxEntries` 可选，指定本轮成功采用此策略时最多新注入几条正文。省略或传 `undefined` 时默认为 5，其他值必须是 1–20 的整数，否则注册时抛出 `RangeError`。使用 `ctx.tavern.capabilities?.worldbookStrategyMaxEntries === 1` 检查支持；内置策略及回退到内置策略的回合上限仍为 5。所有策略都受世界书 `token_budget` 约束。
 
 ```js
 ctx.tavern.worldbookStrategy({
@@ -178,7 +180,7 @@ ctx.tavern.worldbookStrategy({
 
 `select` 在准备游玩正文时执行，可异步，等待上限为 5 秒。输入是独立副本，含 `gameId`、`purpose: 'generation'`、`userText`、`history`、`scanText`、`entries`。历史按时间正序提供最多 20 条近期可用的玩家或助手消息，跳过开场白和占位消息。每条消息含 `role`、`text`，有保存编号时还含 `turn`。脚本或插件显式提供的扫描文本在 `scanText` 中。
 
-`entries` 包含本局可见、启用、使用自动通道的静态非常驻条目。字段为 `ref`、`sourceUid`、`sourcePath`、`title`、`content`、`constant`、`primaryKeys`、`secondaryKeys`、`order`、`position`、`depth`、`role`、`coolingDown`。返回其中的 `ref` 数组，按想要的顺序排列。空数组表示本轮跳过自动注入。Tavern 负责原文注入、去重、每轮 5 条上限、Token 预算，以及基于未压缩权威历史的冷却与持久化：本轮选中的条目随助手消息写入 `worldbookEntries` 并在历史前缀中只读保留，同版本条目在未压缩历史中视为冷却中，所在楼层被压缩/隐藏/删除/回退重生成或条目停用/改写/世界书 epoch 变化后解除冷却。常驻、固定通道、动态模板、MVU 和 Agent 主动读取继续各自运行。
+`entries` 包含本局可见、启用、使用自动通道的静态非常驻条目。字段为 `ref`、`sourceUid`、`sourcePath`、`title`、`content`、`constant`、`primaryKeys`、`secondaryKeys`、`order`、`position`、`depth`、`role`、`coolingDown`。返回其中的 `ref` 数组，按想要的顺序排列。空数组表示本轮跳过自动注入。Tavern 负责原文注入、去重、每轮条数上限、Token 预算，以及基于未压缩权威历史的冷却与持久化：本轮选中的条目随助手消息写入 `worldbookEntries` 并在历史前缀中只读保留，同版本条目在未压缩历史中视为冷却中，所在楼层被压缩/隐藏/删除/回退重生成或条目停用/改写/世界书 epoch 变化后解除冷却。常驻、固定通道、动态模板、MVU 和 Agent 主动读取继续各自运行。
 
 卡内插件只参与所属人物卡的游戏。只有一个策略启用时才调用它的 `select`。无人启用、多个策略同时启用，或选择回调异常、超时、返回非法引用时，Tavern 当轮采用内置策略。插件卸载后，服务会移除其策略。旧版对局设置中的策略值会被忽略。
 

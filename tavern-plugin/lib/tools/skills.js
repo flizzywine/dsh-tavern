@@ -37,12 +37,16 @@ export function registerSkillTools({
 
   async function readReference({ name, path }, { agent }) {
     const skill = await modelSkill(name, agent)
+    const normalizedPath = String(path || '').trim().replace(/^\.?\//, '')
+    if (!normalizedPath || /^skill\.md$/i.test(normalizedPath)) {
+      return { content: skill.source === 'worldbook' ? skill.content : tavernSkillBody(skill.content) }
+    }
     if (skill.source === 'worldbook') {
-      const ref = findWorldbookSkillReference(skill, path)
+      const ref = findWorldbookSkillReference(skill, normalizedPath)
       if (!ref) throw new Error(`Skill「${skill.name}」中没有找到参考条目「${path}」`)
       return { content: ref.content }
     }
-    return { content: await tavernSkills.readReference(skill.name, path) }
+    return { content: await tavernSkills.readReference(skill.name, normalizedPath) }
   }
 
   tools.register(defineTool({

@@ -175,7 +175,7 @@ export function registerDirectorGuideTools({
 
   tools.register(defineTool({
     name: 'tavern_edit_play_story',
-    description: '读取或事后修订当前工作台关联游玩对话中某一轮的可编辑正文（自动保留内嵌 HTML/状态栏并同步投影与会话）。修订长正文时建议先用 action="read"（可传 query 按关键词定位，或 fromParagraph/toParagraph 分页）查看带 [P1][P2]… 段号的同源原文，再用 action="edit" 配合 replacements 做局部修订：支持按段号（paragraph 或 startParagraph+endParagraph，改长段零抄写误差）、首尾锚点（startText+endText）、或短句替换（oldText，支持唯一空白容错）；整轮重写才用 text。只讨论时不擅自修订，等玩家明确要求或确认后再调用。',
+    description: '读取或事后修订关联游玩对话中指定轮次的正文（保留内嵌 HTML/状态栏并同步投影）。修订长正文先用 action="read"（支持 query/分页）取带 [P1] 段号原文，再用 action="edit" 配合 replacements 按段号/锚点/oldText 局部替换；整轮重写用 text。仅讨论时不调用。',
     parameters: {
       action: {
         type: 'string',

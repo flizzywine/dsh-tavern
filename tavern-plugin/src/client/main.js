@@ -1543,8 +1543,6 @@ function formatTavernReasoningText(text, options = {}) {
 
 // @include features/card-library.js
 
-// @include features/story-graph-panel.js
-
 // @include features/turn-history.js
 
 // @include modules/conversation-settings.js
@@ -1935,7 +1933,25 @@ function clipReplayCore() {
 					const conversation = ctx.get("conversation");
 					if (!actx || !conversation) throw new Error((globalThis.__dshTavernT?.("common.55a6bee6") ?? "当前对话输入框不可用"));
 					const input = conversation.input.for(actx);
-					input.setDraft(withMention(input.state.getSnapshot().draft, resourceMention(kind, path, label)));
+					const snapshot = input.state.getSnapshot();
+					if (kind === "card" && input.draftEditor && (!snapshot.phase || snapshot.phase === "plain") && !input.editor?.isComposing?.()) {
+						const safePath = String(path || "").replace(/\\/g, "/").replace(/["\r\n]/g, "");
+						if (safePath) {
+							const clip = "@\"" + safePath + "\"";
+							const cardName = String(label || safePath.replace(/^cards\//, "").replace(/\.json$/i, "")).trim() || safePath;
+							const existingText = String(snapshot.draft || "");
+							const sep = existingText.trim() === "" ? "" : (/\s$/.test(existingText) ? "" : " ");
+							const offset = existingText.length + sep.length;
+							const nextText = existingText + sep + clip + " ";
+							const nextRefs = (snapshot.occurrences || []).map(function (ref) {
+								return { source: ref.source, ref: ref.ref, label: ref.label, clipboardText: ref.clipboardText, offset: ref.offset, length: ref.length };
+							}).concat([{ source: "tavern-card-ref", ref: safePath, label: cardName, clipboardText: clip, offset: offset, length: clip.length }]);
+							input.setDraft({ text: nextText, references: nextRefs });
+							if (typeof input.focus === "function") input.focus();
+							return;
+						}
+					}
+					input.setDraft(withMention(snapshot.draft, resourceMention(kind, path, label)));
 				} catch (err) {
 					console.warn("dsh-tavern: resource mention failed", err);
 					tavernErrorHub.report((globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用"), err);
@@ -2006,6 +2022,29 @@ function clipReplayCore() {
 					appendMentions();
 					return;
 				}
+				if (task === "edit") {
+					const draft = String(input.state.getSnapshot().draft || "");
+					const supplement = [draft, taskSupplement].filter(Boolean).join("\n\n");
+					const resourceSection = mentions ? "\n\n" + tagged("initial_script", mentions) : "";
+					const extra = [resourceSection.trim(), supplement.trim()].filter(Boolean).join("\n\n");
+					if (targetPath) {
+						const clip = "@\"" + targetPath + "\"";
+						const cardName = String((card && card.name) || targetPath.replace(/^cards\//, "").replace(/\.json$/i, "")).trim() || targetPath;
+						const text = extra ? (clip + " " + extra) : (clip + " ");
+						if (input.draftEditor) {
+							input.setDraft({
+								text: text,
+								references: [{ source: "tavern-card-ref", ref: targetPath, label: cardName, clipboardText: clip, offset: 0, length: clip.length }]
+							});
+						} else {
+							input.setDraft(text);
+						}
+					} else {
+						input.setDraft(extra);
+					}
+					if (typeof input.focus === "function") input.focus();
+					return;
+				}
 				const result = await rpc("getCardTaskPrompt", { task: task }, sessionId);
 				if (result?.workbench) {
 					if (result.text) input.setDraft(result.text);
@@ -2021,11 +2060,6 @@ function clipReplayCore() {
 					appendMentions();
 					return;
 				}
-				if (task === "edit") {
-					const target = targetPath ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.e39898b7", { p0: targetPath }) : ("\n\n目标卡：@\"" + targetPath + "\"")) : "";
-					input.setDraft((target ? target.trimStart() + "\n\n" : "") + taskPrompt + resourceSection + (supplement ? "\n\n" + supplement : ""));
-					return;
-				}
 				const taskText = "<card_task>" + label + "</card_task>" + targetSection + "\n\n" + taskPrompt + resourceSection;
 				input.setDraft(taskText + (supplement ? "\n\n" + supplement : ""));
 			}
@@ -2037,13 +2071,38 @@ function clipReplayCore() {
 			assistantRendererFeature.register({ ctx: ctx, slots: slots });
 			storyTranscriptFeature.register({ ctx: ctx, slots: slots });
 			tavernReplyObserverFeature.register({ ctx: ctx, slots: slots });
+			ctx.inject(["inputTriggers"], function (child) {
+				if (!child.inputTriggers || typeof child.inputTriggers.registerSource !== "function") return;
+				child.effect(function () {
+					return child.inputTriggers.registerSource({
+						trigger: "@",
+						name: "tavern-card-ref",
+						showGroupTitle: false,
+						candidates: function () { return Promise.resolve([]); },
+						onPick: function () { return undefined; },
+						codec: {
+							clipboardText: function (ref) { return "@\"" + String(ref || "") + "\""; },
+							serialize: function (ref) { return Promise.resolve("@\"" + String(ref || "") + "\""); }
+						}
+					});
+				}, "dsh-tavern: card reference serializer");
+			});
 			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register({
 				name: "conversation.input.dock", id: "dsh-tavern-player-action-draft", order: 500
 			}, function (props) {
 				const scope = ctx.sessions.scope(props.sessionId);
 				const conversation = ctx.get("conversation");
 				if (!scope || !conversation || (typeof props.useAccess === "function" && props.useAccess("session/prompt") === false)) return null;
-				return React.createElement(TavernPlayerActionComposer, { sessionId: props.sessionId, input: conversation.input.for(scope) });
+				return React.createElement(TavernPlayerActionComposer, {
+					sessionId: props.sessionId,
+					input: conversation.input.for(scope),
+					openCard: function (cardPath) {
+						if (!cardPath) return;
+						void openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: { cardPath: cardPath } }, { sessionId: props.sessionId }).then(function (opened) {
+							if (opened) expandTavernRightColumn(ctx);
+						});
+					}
+				});
 			})), "dsh-tavern: player action draft");
 			ctx.effect(function () {
 				return slots.inject("conversation.input.right", function () { return slots.register({
@@ -2103,7 +2162,6 @@ function clipReplayCore() {
 				});
 			}, "dsh-tavern: worldbook switcher panel");
 cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
-			storyGraphPanelFeature.register({ ctx: ctx });
 			transferFeature.register({ ctx: ctx });
 			ctx.effect(function () {
 				reconcileLibraryTabTitles();

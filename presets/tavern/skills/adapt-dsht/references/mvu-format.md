@@ -1,6 +1,6 @@
 # MVU 卡格式约定
 
-MVU 卡就是一张普通人物卡，按下面的约定写几处内容。`tavern_apply_mvu` 会按这些约定写入开场初值、两条世界书条目和两条正则（面板 HTML 可由你在 `panel.html` 里给出，美元符号照常写）。也都可以直接改：字段用 `tavern_update_card`（`rawOperations` 可改 `extensions/regex_scripts`），世界书条目用 `tavern_lorebook`（`action: "update"`），也可以用文件编辑器或脚本直接改卡片 JSON（字段都在 `raw.data` 下）。改完调用 `tavern_validate_card`，按 errors 修正。
+MVU 卡就是一张普通人物卡，按下面的约定写几处内容。`tavern_apply_mvu` 会按这些约定一次写入开场初值、两条世界书条目和两条正则（面板 HTML 可由你在 `panel.html` 里给出，美元符号照常写）。局部修改字段、扩展正则与世界书条目也都可以直接用 `tavern_json`（`action: "patch"`，字段都在 `/raw/data` 下），保存时自动校验；若直接用文件编辑器或脚本改 JSON，改完调用 `tavern_json`（`action: "validate"`），按 errors 修正。
 
 ## 1. 开场初值
 
@@ -99,7 +99,7 @@ body{margin:0;font:14px/1.6 system-ui,sans-serif;color:var(--dsh-theme-text,Canv
 
 ## 4. 隐藏属性（只展示属性名，隐藏具体数值）
 
-需要让玩家看到存在某项属性（如好感度、黑化值、怀疑度）但看不到具体数字时，底层 `<initvar>` 和 `[mvu_update]` 照常使用数字维护与结算，在 `tavern_apply_mvu` 的 `visibility` 参数（写入 `extensions.dsh_tavern.mvuVisibility`）里声明路径规则（支持 `*` 单段通配符适配动态新增角色）：
+需要让玩家看到存在某项属性（如好感度、黑化值、怀疑度）但看不到具体数字时，底层 `<initvar>` 和 `[mvu_update]` 照常使用数字维护与结算，在 `tavern_apply_mvu` 的 `visibility` 参数（写入 `/raw/data/extensions/dsh_tavern/mvuVisibility`）里声明路径规则（支持 `*` 单段通配符适配动态新增角色）：
 
 - `mode: "masked"`（纯迷雾）：面板显示 `placeholder`（默认 `"？？？"`），变量回执仅提示「已发生变化」，不透涨跌方向。
 - `mode: "trend"`（迷雾 + 趋势）：面板显示 `"？？？"`，变量回执只提示 `略有上升 ↑` / `大幅上升 ↑↑` / `略有下降 ↓`（阈值可用 `largeDelta` 调整，默认 `10`），不显示具体前后值与差值。

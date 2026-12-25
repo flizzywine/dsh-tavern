@@ -590,7 +590,8 @@
 		}
 		function WorldBookDetail(props) {
 			const askConfirm = useTavernConfirm(props.sessionId);
-			const h = React.createElement, ui = packUi, record = props.record, source = record.source;
+			const h = React.createElement, ui = packUi, record = props.record, source = record.source, embedded = props.embedded === true;
+			const changeSource = props.changeSource || "worldbooks";
 			const [draft, setDraft] = React.useState(function () { return worldBookViewClone(record.view); });
 			const draftRef = React.useRef(draft);
 			draftRef.current = draft;
@@ -717,7 +718,7 @@
 							if (props.onDirty) props.onDirty(false, source);
 						}
 					}
-					if (result) notifyTavernDataChanged(["worldbooks", "cards"], mountedRef.current ? "worldbooks" : "");
+					if (result) notifyTavernDataChanged(["worldbooks", "cards"], mountedRef.current ? changeSource : "");
 					return result;
 				});
 			}
@@ -803,6 +804,18 @@
 			}
 			const entries = draft.entries || [];
 			const title = draft.displayName || (globalThis.__dshTavernT?.("worldbookDetail.b8fa090b") ?? "未命名世界书");
+			const onSummaryChangeRef = React.useRef(props.onSummaryChange);
+			onSummaryChangeRef.current = props.onSummaryChange;
+			const saveState = pending ? "saving" : saved ? "saved" : "";
+			React.useEffect(function () {
+				if (typeof onSummaryChangeRef.current !== "function") return;
+				onSummaryChangeRef.current({
+					displayName: draft.displayName || "",
+					entryCount: entries.length,
+					enabledCount: entries.filter(function (entry) { return entry && entry.enabled !== false; }).length,
+					saveState: saveState
+				});
+			}, [draft.displayName, entries, saveState]);
 			// 注入顺序: `ref` goes in front of `beforeRef` (null = last) within its group as shown (倒序 shows it turned round).
 			// One update with the planned 排序 writes.
 			function moveEntry(groupKey, ref, beforeRef) {
@@ -902,10 +915,16 @@
 			const constantBatchCount = entries.filter(function (entry) {
 				return entry && entry.constant === true && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry);
 			}).length;
-			const settings = h(ui.StageSection, { key: "settings", title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), foldKey: "worldbook-detail:settings" },
+			const settingsMeta = [
+				source.kind === "standalone" && props.globalEnabled ? (globalThis.__dshTavernT?.("common.3af2ad9a") ?? "全局生效") : "",
+				WORLD_BOOK_CHANNEL_LABELS[currentBookChannel]
+			].filter(Boolean).join(" · ");
+			const settings = h(ui.StageSection, { key: "settings", level: embedded ? 2 : 1, defaultFolded: embedded, title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), meta: embedded ? settingsMeta : undefined, foldKey: embedded ? "card-worldbook:settings" : "worldbook-detail:settings", className: embedded ? "dsh-wbd-embedded-settings" : undefined },
 				source.kind === "standalone" ? h(ui.SwitchRow, { icon: "globe", label: (globalThis.__dshTavernT?.("common.3af2ad9a") ?? "全局生效"), checked: props.globalEnabled, disabled: props.busy, onChange: props.onToggleGlobal,
 					help: (globalThis.__dshTavernT?.("worldbookDetail.0a79e5df") ?? "所有人物卡都使用这本书。新对话直接生效；已有对话要重新载入人物卡和世界书，这会覆盖对话里对世界书的修改。") }) : null,
 				h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), columns: 1, className: "dsh-wbd-fields" },
+					embedded ? h(InlineField, { key: "name", kind: "text", label: (globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"), value: draft.displayName || "",
+						onCommit: function (value) { if (value.trim()) return saveMeta("name", value.trim()); } }) : null,
 					h(InlineRow, {
 						key: "channel", label: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"),
 						help: h(HelpTip, { label: (globalThis.__dshTavernT?.("worldbookDetail.6dd1e0cf") ?? "整本注入位置 说明") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c9643c9c", { p0: WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] }) : ("设置本书常驻条目的全局默认注入位置（选「跟随当前世界书全局设置」的常驻条目会自动跟随；单独覆盖过的条目保留自身设置）。当前默认：" + WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] + "。非常驻条目统一在命中触发词后注入尾部。")))
@@ -933,7 +952,7 @@
 			const relations = props.associations;
 			const bound = relations ? relations.boundCards || [] : null;
 			const unbound = relations ? (relations.cards || []).filter(function (card) { return !card.bound; }) : [];
-			const cards = h(ui.StageSection, { key: "cards", title: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), meta: bound ? bound.length : undefined, foldKey: "worldbook-detail:cards",
+			const cards = embedded ? null : h(ui.StageSection, { key: "cards", title: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), meta: bound ? bound.length : undefined, foldKey: "worldbook-detail:cards",
 				help: (globalThis.__dshTavernT?.("worldbookDetail.21c7e76d") ?? "绑定了这本书的人物卡。一张卡绑多本书时，书里设定互相矛盾，AI 可能会混淆。") },
 				!bound ? h(PanelLoading, { shape: "rows", count: 1, label: (globalThis.__dshTavernT?.("common.c1719848") ?? "正在读取人物卡…") }) : h(React.Fragment, null,
 					bound.length ? h("ul", { className: "dsh-wbd-cards", "aria-label": (globalThis.__dshTavernT?.("common.6ca11c45") ?? "已绑定的人物卡") }, bound.map(function (card) {
@@ -970,7 +989,8 @@
 				h(ui.PackSearchBox, { label: (globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"), placeholder: (globalThis.__dshTavernT?.("worldbookDetail.df7533b0") ?? "搜索标题、内容或触发词"), value: query, onChange: setQuery }),
 				filterMenu,
 				h(ui.SortMenu, { sort: entrySort, onSort: changeEntrySort, sorts: WORLD_BOOK_ENTRY_SORTS, reversed: entrySortReversed, onReverse: setEntrySortReversed }),
-				h(ui.IconButton, { icon: "plus", label: (globalThis.__dshTavernT?.("worldbookDetail.ca62aa6b") ?? "新增条目"), disabled: pending > 0, onClick: addEntry }));
+				h(ui.IconButton, { icon: "plus", label: (globalThis.__dshTavernT?.("worldbookDetail.ca62aa6b") ?? "新增条目"), disabled: pending > 0, onClick: addEntry }),
+				embedded ? more : null);
 			const row = function (groupKey) {
 				return function (item) {
 					const entry = item.entry, open = openRefs.has(entry.ref);
@@ -984,24 +1004,31 @@
 				: !entries.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目") })
 				: !shownGroups.length ? h(EmptyState, { query: deferredQuery, filter: filter !== "all" ? filterName : "", noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), onClear: function () { setQuery(""); setFilter("all"); } })
 				: shownGroups.map(function (group) {
-					return h(ui.StageSection, { key: group.key, level: 2, title: group.title, meta: groups[group.key].length, help: group.help, foldKey: "worldbook-detail:group:" + group.key, className: "dsh-wbd-group", reveal: narrowing },
+					return h(ui.StageSection, { key: group.key, level: 2, title: group.title, meta: groups[group.key].length, help: group.help, foldKey: (embedded ? "card-worldbook:group:" : "worldbook-detail:group:") + group.key, className: "dsh-wbd-group", reveal: narrowing },
 						h(ui.WindowedItems, { className: "dsh-wbd-entries" + (reorders[group.key].dragging ? " is-dragging" : ""), label: group.title, items: groups[group.key], render: row(group.key) }));
 				});
-			const entryCount = narrowing ? groups.constant.length + groups.keyword.length + groups.off.length + groups.background.length + " / " + entries.length : entries.length;
+			const entryCount = narrowing ? groups.constant.length + groups.keyword.length + groups.off.length + groups.background.length + groups.code.length + " / " + entries.length : entries.length;
 			const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };
+			const batchModal = batchOpen ? h(WorldBookBatchLayoutModal, {
+				key: conflict.epoch,
+				saveNotes: saveNotes,
+				bookName: title,
+				entries: entries,
+				bookChannel: currentBookChannel,
+				pending: pending,
+				deleting: deleting,
+				onApplyOperations: applyBatchOperations,
+				onClose: function () { setBatchOpen(false); }
+			}) : null;
+			if (embedded) {
+				return h("div", { className: "dsh-wbd-embedded" },
+					notes,
+					h(React.Fragment, { key: conflict.epoch }, settings, tools, list),
+					batchModal);
+			}
 			const body = h(React.Fragment, { key: conflict.epoch }, settings, cards,
 				h(ui.StageSection, { key: "entries", title: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), meta: entryCount, foldKey: "worldbook-detail:entries" }, tools, list));
 			return h("div", { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
 				h("section", { className: "ap-ui dsh-wbd-detail", "aria-label": title, tabIndex: -1, onKeyDown: keys }, head, notes, body),
-				batchOpen ? h(WorldBookBatchLayoutModal, {
-					key: conflict.epoch,
-					saveNotes: saveNotes,
-					bookName: title,
-					entries: entries,
-					bookChannel: currentBookChannel,
-					pending: pending,
-					deleting: deleting,
-					onApplyOperations: applyBatchOperations,
-					onClose: function () { setBatchOpen(false); }
-				}) : null);
+				batchModal);
 		}

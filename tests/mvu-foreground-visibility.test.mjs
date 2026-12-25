@@ -21,7 +21,6 @@ import {
   sessionVariableDirectorySection
 } from '../tavern-plugin/lib/domain/session-variable-directory.js'
 import { sessionStablePrefixSections } from '../tavern-plugin/lib/domain/session-stable-prefix.js'
-import { formatVariableDirectoryDelta } from '../tavern-plugin/lib/domain/story-graph-mvu.js'
 import { readVariables, registerVariableReadTool, renderVariableRead } from '../tavern-plugin/lib/domain/read-variables.js'
 import {
   PROMPT_PROSE as CHANGES_PROSE,
@@ -259,16 +258,6 @@ test('入口 1：<variable_directory> 过滤隐藏路径、空壳父对象与全
   const preFrozen = createMemorySession('s-dir-prefrozen')
   ensureSessionVariableDirectory(preFrozen, allHiddenChat, null)
   assert.equal(projectVariableDirectorySection(sessionVariableDirectorySection(preFrozen), allHiddenChat, policy), null)
-
-  // 4) formatVariableDirectoryDelta also filters hidden paths and returns '' when empty
-  const delta = formatVariableDirectoryDelta('第二章', [
-    { path: '/生理周期/新字段', type: 'number' },
-    { path: '/关系/阶段好感上限', type: 'number' },
-    { path: '/任务/主线', type: 'string' }
-  ], policy)
-  assert.match(delta, /\/任务\/主线/)
-  assert.doesNotMatch(delta, /生理周期|阶段好感上限/)
-  assert.equal(formatVariableDirectoryDelta('第二章', [{ path: '/系统门控/新开关', type: 'boolean' }], policy), '')
 })
 
 test('入口 2：tavern_read_variables 拦截隐藏路径的 list / search / read，不影响无 policy 后台查询与传统卡', async () => {
@@ -662,8 +651,7 @@ test('hideDirectoryFromForeground: true（及 foregroundVariableDirectory: false
     assert.equal(sessionStablePrefixSections(resumedSession, '', chat, policy).some(s => s.name === 'tavern:variable-directory'), false)
     assert.equal(sessionStablePrefixSections(resumedSession, '', null, policy).some(s => s.name === 'tavern:variable-directory'), false)
 
-    // 3) Story-graph variable directory delta and directory entry filtering are also suppressed
-    assert.equal(formatVariableDirectoryDelta('第二幕', [{ path: '/关系/好感度', type: 'number' }], policy), '')
+    // 3) Directory entry filtering is also suppressed
     assert.deepEqual(filterDirectoryEntriesForForeground([{ path: '/关系/好感度', type: 'number' }], policy, statData), [])
 
     // 4) Foreground request.tools hides tavern_read_variables via turnOrchestrator + selectPlayTools
@@ -718,7 +706,6 @@ test('hideDirectoryFromForeground: true（及 foregroundVariableDirectory: false
   assert.match(legacyDir.text, /<variable_directory>/)
   assert.match(legacyDir.text, /"\/关系\/好感度"/)
   assert.ok(sessionStablePrefixSections(legacySession, '', chat, legacyPolicy).some(s => s.name === 'tavern:variable-directory'))
-  assert.match(formatVariableDirectoryDelta('第二幕', [{ path: '/关系/好感度', type: 'number' }], legacyPolicy), /<variable_directory_delta>/)
 
   const legacyOrchestrator = createTurnOrchestrator({
     frameBuilder: { build: () => ({}) },

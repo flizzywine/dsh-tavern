@@ -13,16 +13,36 @@ function useTavernCardActions(opts) {
     opts.setBusy(true); opts.onError('');
     try { return await work(); } catch (error) { report(error); } finally { opts.setBusy(false); }
   }
-  // The library name (a local display name); empty puts the card's own name back.
+  // Renames the underlying card file AND updates JSON raw.data.name (card.name),
+  // clearing any separate displayName override so file, UI and <character_card_name> stay unified.
   async function rename(card) {
     if (opts.busy) return;
     const current = nameOf(card);
     await askTavernText({ title: (globalThis.__dshTavernT?.("cardActions.a1bdc291") ?? "重命名人物卡"), initialValue: current, description: (globalThis.__dshTavernT?.("cardActions.a75f8293") ?? "留空恢复默认名称。"), allowEmpty: true, maxLength: 120,
       onSubmit: async function (displayName) {
-        if (displayName === current) return;
-        await rpc('organizeCards', { action: 'cards', paths: [card.path], displayName });
+        const trimmed = String(displayName || '').trim();
+        const defaultName = String(card.name || '').trim();
+        const targetName = trimmed || defaultName;
+        if (!targetName) return;
+        const currentStem = String(card.path || '').replace(/^.*\//, '').replace(/\.json$/i, '');
+        if (targetName === current && targetName === defaultName && currentStem === targetName && !card.displayName) return;
+        let nextPath = card.path;
+        if (currentStem !== targetName) {
+          const renamed = await rpc('renameResource', { path: card.path, name: targetName });
+          if (renamed && renamed.resource && renamed.resource.path) nextPath = renamed.resource.path;
+        }
+        if (defaultName !== targetName) {
+          await rpc('updateCard', { path: nextPath, patch: { name: targetName } });
+        }
+        await rpc('organizeCards', { action: 'cards', paths: [nextPath], displayName: '' });
+        if (nextPath !== card.path || defaultName !== targetName) {
+          if (typeof opts.onRenamed === 'function') await opts.onRenamed(card.path, nextPath, targetName);
+          if (typeof window !== 'undefined' && nextPath !== card.path) {
+            window.dispatchEvent(new CustomEvent('dsh-tavern-card-renamed', { detail: { oldPath: card.path, path: nextPath, name: targetName } }));
+          }
+        }
         await opts.refresh();
-        notifyTavernDataChanged(['cards'], 'cards');
+        notifyTavernDataChanged(['cards', 'sessions'], 'cards');
       } });
   }
   // A separate card to edit or experiment with; the original file is not touched.

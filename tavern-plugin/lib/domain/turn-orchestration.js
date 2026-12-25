@@ -672,21 +672,6 @@ export function createTurnOrchestrator(options) {
       return { ready: true, mode, cardName: card === null ? (str(state.draft?.name) || '卡片工作台') : card.name, text: plan.text }
     }
 
-    let storyGraphVariableDelta = ''
-    if (!preview && chat.regenInProgress !== true && typeof options.evaluateStoryGraph === 'function') {
-      const prevAssistant = (chat.messages || []).findLast(m => m?.role === 'assistant' && m.placeholder !== true && str(m.text).trim() !== '')
-      const gateResult = await options.evaluateStoryGraph({ chat, card, cardPath, turn, previousStory: prevAssistant ? str(prevAssistant.text) : '', userText: runtimeUserText, signal: input.signal })
-      if (gateResult?.variablesUpdated === true) {
-        const latest = await contextForSession(input.sessionId)
-        if (latest) {
-          chat = { ...chat, _storageRevision: latest._storageRevision, messages: latest.messages, ...(latest.variables !== undefined ? { variables: latest.variables } : {}) }
-          preparationBase = captureChatHeader(latest)
-        }
-      }
-      if (gateResult?.storyGraphState) { chat.storyGraphState = gateResult.storyGraphState; chatChanged = true }
-      if (typeof gateResult?.variableDirectoryDelta === 'string' && gateResult.variableDirectoryDelta.trim()) storyGraphVariableDelta = gateResult.variableDirectoryDelta
-    }
-
     let foregroundWorldBook = null
     if (typeof options.projectForegroundWorldbook === 'function') {
       await savePreparation({ source: 'foreground.prepare-worldbook' })
@@ -730,7 +715,6 @@ export function createTurnOrchestrator(options) {
       ? clone(input.pluginSections)
       : (typeof options.pluginTurnContext === 'function' ? await options.pluginTurnContext({ gameId: input.sessionId, turn, input: userText, signal: input.signal }).catch(() => []) : [])
     if (action) pluginSections.push({ owner: action.owner, name: action.name, position: 'last', text: action.prompt })
-    if (storyGraphVariableDelta) pluginSections.push({ owner: 'dsh-tavern', name: 'story-graph-variable-delta', position: 'after', text: storyGraphVariableDelta })
     const capabilityUpdate = foregroundWorldBook && typeof options.foregroundCapabilityUpdate === 'function' ? await options.foregroundCapabilityUpdate({ chat, userText: runtimeUserText }) : null
     const source = frameSource(chat, card, foregroundOperation)
     if (debugPrefix.active) {
@@ -1271,7 +1255,7 @@ export function createTurnOrchestrator(options) {
     }
     if (pluginGeneration && isPlayMode(mode)) storyTools.push(STORY_GENERATE_TOOL_NAME)
     if (mode === 'card') {
-      const names = [...CARD_MEMORY_TOOLS, 'web_search', 'web_fetch', shellToolName, ...dshFileToolNames, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_replace_card_text', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_LOREBOOK_TOOL, 'tavern_preset', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_update_card', 'tavern_validate_card']
+      const names = [...CARD_MEMORY_TOOLS, 'web_search', 'web_fetch', shellToolName, ...dshFileToolNames, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'tavern_save_skill', ...cordisToolNames, 'tavern_json', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_RUNTIME_TOOLS, 'tavern_style_reference', 'tavern_set_card_cover']
       return { visible: names, callable: names }
     }
     const modTools = [], replayOnly = new Set(), cardOffer = await options.cardOffer?.(chat)
