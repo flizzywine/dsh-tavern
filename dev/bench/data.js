@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798181277806,
+  "lastUpdate": 1798190098440,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4374,6 +4374,60 @@ window.BENCHMARK_DATA = {
             "value": 73.43,
             "unit": "MB",
             "extra": "min=64.62, max=74.62, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "055c71c919205c30b669f9a109e8761959539893",
+          "message": "fix(mobile): 避免会话切换时顶层遮罩与内层加载动画先后重播",
+          "timestamp": "2026-12-25T17:08:56+08:00",
+          "tree_id": "007eb942b572962c06eae7bc3acc21e204b125c9",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/055c71c919205c30b669f9a109e8761959539893"
+        },
+        "date": 1798190097582,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 320,
+            "unit": "ms",
+            "extra": "min=316, max=356, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1846,
+            "unit": "ms",
+            "extra": "min=1830, max=1907, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 545,
+            "unit": "ms",
+            "extra": "min=536, max=569, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 73.29,
+            "unit": "MB",
+            "extra": "min=72.44, max=74.3, runs=3"
           }
         ]
       }
