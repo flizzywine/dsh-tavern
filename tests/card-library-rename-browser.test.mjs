@@ -121,14 +121,13 @@ test('人物卡编辑遇到工作台修改：重新载入展示新值，明确�
   assert.equal(card.description, '草稿')
 })
 
-test('重命名人物卡同步修改底层文件名和展示名，保留 JSON 角色名称', async t => {
+test('重命名人物卡同步修改底层文件名和 JSON 角色名称', async t => {
   const fileName = '示例卡文件.json'
   const cardPath = 'cards/' + fileName
   const characterName = '示例角色'
   const newName = '自定展示名'
   const renamedFileName = newName + '.json'
   const renamedPath = 'cards/' + renamedFileName
-  const restoredPath = 'cards/' + characterName + '.json'
   const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN' })
@@ -151,6 +150,11 @@ test('重命名人物卡同步修改底层文件名和展示名，保留 JSON �
       card.path = 'cards/' + args.name + '.json'
       return route.fulfill({ json: { ok: true, resource: { kind: 'card', path: card.path } } })
     }
+    if (method === 'updateCard') {
+      assert.equal(args.path, card.path)
+      if (args.patch && typeof args.patch.name === 'string') card.name = args.patch.name
+      return route.fulfill({ json: { ok: true, card } })
+    }
     if (method === 'organizeCards') {
       displayName = args.displayName
       return route.fulfill({ json: { ok: true, groups: [] } })
@@ -172,29 +176,15 @@ test('重命名人物卡同步修改底层文件名和展示名，保留 JSON �
   await page.evaluate(() => window.reopenCardLibrary())
   await reloaded
   await expectTitle(newName)
-  // the file name is no line under the card name (主人 11-24): the name's tooltip says the renamed file.
   assert.equal(await title.getAttribute('title'), renamedFileName)
-  // the card's own 角色名称 is untouched (no updateCard, checked below).
-  await page.getByRole('button', { name: '返回人物卡库', exact: true }).click()
-  await page.getByRole('searchbox', { name: '搜索人物卡' }).fill(newName)
-  await page.getByRole('button', { name: newName, exact: true }).click()
-  await rename.click()
-  assert.equal(await input.inputValue(), newName)
-  await input.fill('')
-  await input.press('Enter')
-  await expectTitle(characterName)
-  assert.equal(card.path, restoredPath)
+  assert.equal(card.name, newName)
+  assert.equal(card.path, renamedPath)
   const fileRenames = requests.filter(({ method }) => method === 'renameResource').map(({ args: { path, name } }) => ({ path, name }))
-  assert.deepEqual(fileRenames, [
-    { path: cardPath, name: newName },
-    { path: renamedPath, name: characterName },
-  ])
+  assert.deepEqual(fileRenames, [{ path: cardPath, name: newName }])
+  const cardUpdates = requests.filter(({ method }) => method === 'updateCard').map(({ args: { path, patch } }) => ({ path, patch }))
+  assert.deepEqual(cardUpdates, [{ path: renamedPath, patch: { name: newName } }])
   const renames = requests.filter(({ method }) => method === 'organizeCards').map(({ args: { action, paths, displayName } }) => ({ action, paths, displayName }))
-  assert.deepEqual(renames, [
-    { action: 'cards', paths: [renamedPath], displayName: newName },
-    { action: 'cards', paths: [restoredPath], displayName: '' },
-  ])
-  assert.ok(!requests.some(({ method }) => method === 'updateCard'))
+  assert.deepEqual(renames, [{ action: 'cards', paths: [renamedPath], displayName: '' }])
   assert.deepEqual(errors, [])
 })
 
@@ -537,9 +527,11 @@ test('人物卡保存未完成时切换到另一张卡，迟到响应不会覆�
   await renamed
   const renameCall = requests.find(r => r.method === 'renameResource')
   assert.deepEqual({ path: renameCall.args.path, name: renameCall.args.name }, { path: 'cards/Bob.json', name: 'Bob Renamed' })
+  const updateNameCall = requests.find(r => r.method === 'updateCard' && r.args.path === 'cards/Bob Renamed.json')
+  assert.deepEqual(updateNameCall.args.patch, { name: 'Bob Renamed' })
   const orgCall = requests.find(r => r.method === 'organizeCards')
   assert.deepEqual(orgCall.args.paths, ['cards/Bob Renamed.json'])
-  assert.equal(orgCall.args.displayName, 'Bob Renamed')
+  assert.equal(orgCall.args.displayName, '')
   assert.deepEqual(errors, [])
 })
 

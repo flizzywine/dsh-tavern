@@ -13,8 +13,8 @@ function useTavernCardActions(opts) {
     opts.setBusy(true); opts.onError('');
     try { return await work(); } catch (error) { report(error); } finally { opts.setBusy(false); }
   }
-  // Renames the underlying card file (keeping JSON card.name intact for {{char}}),
-  // and syncs displayName so the UI shows the chosen name; empty restores card.name.
+  // Renames the underlying card file AND updates JSON raw.data.name (card.name),
+  // clearing any separate displayName override so file, UI and <character_card_name> stay unified.
   async function rename(card) {
     if (opts.busy) return;
     const current = nameOf(card);
@@ -22,20 +22,23 @@ function useTavernCardActions(opts) {
       onSubmit: async function (displayName) {
         const trimmed = String(displayName || '').trim();
         const defaultName = String(card.name || '').trim();
-        const targetFileName = trimmed || defaultName;
+        const targetName = trimmed || defaultName;
+        if (!targetName) return;
         const currentStem = String(card.path || '').replace(/^.*\//, '').replace(/\.json$/i, '');
-        if (trimmed === current && !(!trimmed && card.displayName) && currentStem === targetFileName) return;
+        if (targetName === current && targetName === defaultName && currentStem === targetName && !card.displayName) return;
         let nextPath = card.path;
-        if (targetFileName) {
-          const renamed = await rpc('renameResource', { path: card.path, name: targetFileName });
+        if (currentStem !== targetName) {
+          const renamed = await rpc('renameResource', { path: card.path, name: targetName });
           if (renamed && renamed.resource && renamed.resource.path) nextPath = renamed.resource.path;
         }
-        const nextDisplayName = trimmed && trimmed !== defaultName ? trimmed : '';
-        await rpc('organizeCards', { action: 'cards', paths: [nextPath], displayName: nextDisplayName });
-        if (nextPath !== card.path) {
-          if (typeof opts.onRenamed === 'function') await opts.onRenamed(card.path, nextPath, targetFileName);
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('dsh-tavern-card-renamed', { detail: { oldPath: card.path, path: nextPath, name: targetFileName } }));
+        if (defaultName !== targetName) {
+          await rpc('updateCard', { path: nextPath, patch: { name: targetName } });
+        }
+        await rpc('organizeCards', { action: 'cards', paths: [nextPath], displayName: '' });
+        if (nextPath !== card.path || defaultName !== targetName) {
+          if (typeof opts.onRenamed === 'function') await opts.onRenamed(card.path, nextPath, targetName);
+          if (typeof window !== 'undefined' && nextPath !== card.path) {
+            window.dispatchEvent(new CustomEvent('dsh-tavern-card-renamed', { detail: { oldPath: card.path, path: nextPath, name: targetName } }));
           }
         }
         await opts.refresh();
