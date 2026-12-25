@@ -1506,8 +1506,19 @@
 		// ephemeral stage snapshot per session. Memory only: never Story Timeline, stage state or a save.
 		// The stage attaches as consumer; with no consumer the game keeps its page view.
 		function createTavernStageLeases() {
-			const leases = new Map(), consumers = new Map(), watchers = new Map();
+			const leases = new Map(), consumers = new Map(), watchers = new Map(), refused = new Set(), off = new Map();
 			function notify(sessionId) { for (const fn of Array.from(watchers.get(sessionId) || [])) fn(leases.get(sessionId) || null); }
+			function retain(counts, sessionId) {
+				counts.set(sessionId, (counts.get(sessionId) || 0) + 1); notify(sessionId);
+				let held = true;
+				return function () {
+					if (!held) return;
+					held = false;
+					const count = counts.get(sessionId) - 1;
+					if (count > 0) counts.set(sessionId, count); else counts.delete(sessionId);
+					notify(sessionId);
+				};
+			}
 			return Object.freeze({
 				publish(sessionId, lease) { leases.set(sessionId, Object.freeze({ owner: lease.owner, scene: lease.scene, hud: lease.hud || null, props: lease.props, game: lease.game || null })); notify(sessionId); },
 				release(sessionId, owner) { const lease = leases.get(sessionId); if (!lease || lease.owner !== owner) return; leases.delete(sessionId); notify(sessionId); },
@@ -1516,12 +1527,14 @@
 					const set = watchers.get(sessionId) || new Set(); set.add(fn); watchers.set(sessionId, set);
 					return function () { set.delete(fn); if (!set.size && watchers.get(sessionId) === set) watchers.delete(sessionId); };
 				},
-				attach(sessionId) {
-					consumers.set(sessionId, (consumers.get(sessionId) || 0) + 1); notify(sessionId);
-					let attached = true;
-					return function () { if (!attached) return; attached = false; const count = consumers.get(sessionId) - 1; if (count > 0) consumers.set(sessionId, count); else consumers.delete(sessionId); notify(sessionId); };
-				},
-				attached(sessionId) { return consumers.has(sessionId); }
+				attach(sessionId) { refused.delete(sessionId); return retain(consumers, sessionId); },
+				attached(sessionId) { return consumers.has(sessionId); },
+				// Unlike a failure, a confirmed off setting only speaks for this visit.
+				stageOff(sessionId) { return retain(off, sessionId); },
+				// The stage client is here but cannot take this session (it failed, or its settings cannot be read): until it attaches,
+				// the game shows its page view instead of waiting for it.
+				refuse(sessionId) { refused.add(sessionId); notify(sessionId); },
+				refused(sessionId, { includeOff = false } = {}) { return refused.has(sessionId) || (includeOff && off.has(sessionId)); }
 			});
 		}
 		const tavernStageLeases = createTavernStageLeases();

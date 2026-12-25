@@ -430,6 +430,7 @@
 				: (input && input.script ? [input.script] : []);
 			const metadata = {
 				token: String(input && input.token || ""),
+				trustedCardMode: input?.trustedCardMode !== false,
 				previewScope: input?.previewScope === true,
 				officialMvu: scripts.some(function (script) { return script && script.system === "official-mvu"; }),
 				scripts: scripts.map(function (script) {
@@ -530,7 +531,9 @@
         function buildTavernHelperScriptDocument(input) {
 			const trustedCardMode = input?.trustedCardMode !== false;
 			const parts = buildTavernHelperScriptParts(input);
+			const worldInfoScript = trustedCardMode ? " dsh-app://app/scripts/world-info.js" : "";
+			const worldInfoRoutes = trustedCardMode ? " dsh-app://app/api/settings/ dsh-app://app/api/worldinfo/" : "";
 			return '<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="' + (trustedCardMode ? 'strict-origin-when-cross-origin' : 'no-referrer') + '">'
-				+ '<meta http-equiv="Content-Security-Policy" content="default-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; script-src dsh-app://app/api/dsh-tavern/ \'unsafe-inline\' \'unsafe-eval\' https: http: data: blob:; connect-src dsh-app://app/api/dsh-tavern/ https: http: wss: data: blob:; img-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; style-src dsh-app://app/api/dsh-tavern/ \'unsafe-inline\' https: http:; object-src \'none\'; base-uri \'none\'; form-action \'none\'">'
+				+ '<meta http-equiv="Content-Security-Policy" content="default-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; script-src dsh-app://app/api/dsh-tavern/' + worldInfoScript + ' \'unsafe-inline\' \'unsafe-eval\' https: http: data: blob:; connect-src dsh-app://app/api/dsh-tavern/' + worldInfoRoutes + ' https: http: wss: data: blob:; img-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; style-src dsh-app://app/api/dsh-tavern/ \'unsafe-inline\' https: http:; object-src \'none\'; base-uri \'none\'; form-action \'none\'">'
 				+ parts.head + '</head><body>' + parts.body + '</body></html>';
         }

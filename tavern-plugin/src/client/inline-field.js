@@ -31,7 +31,9 @@
 // <InlineRow label help? multiline?> — the same row around any other control (switch, slider, text area).
 const INLINE_GLYPHS = { chevDown: "M4.5 6.5 8 10l3.5-3.5", chevRight: "M6.5 4.5 10 8l-3.5 3.5", check: "M3.5 8.5l3 3 6-7", plus: "M8 3.5v9M3.5 8h9", close: "M5 5l6 6M11 5l-6 6",
     // the one rotate-arrow reset glyph (the panel's IconButton icon:'reset' reads this path too).
-    reset: "M3.2 6.5A5 5 0 1 1 3.5 10M3 3v3.5h3.5", eyedropper: "M10 3.2l2.8 2.8M11.6 2.4a1.4 1.4 0 0 1 2 2L12 6 10 4zM9.4 4.6l2 2-5.6 5.6-2.6.9.9-2.6z", warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1" };
+    reset: "M3.2 6.5A5 5 0 1 1 3.5 10M3 3v3.5h3.5",
+    // the one ✎ — a pencil field's and a title's (the asset library's Glyph `edit` reads this path).
+    edit: "M10.6 2.9a1.4 1.4 0 0 1 2 2L5.5 12 2.8 12.7l.7-2.7zM9.4 4.1l2 2", eyedropper: "M10 3.2l2.8 2.8M11.6 2.4a1.4 1.4 0 0 1 2 2L12 6 10 4zM9.4 4.6l2 2-5.6 5.6-2.6.9.9-2.6z", warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1" };
 function InlineGlyph(props) {
     const h = React.createElement;
     return h("svg", { className: "fork-inline-glyph", "data-glyph": props.name, width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
@@ -219,23 +221,51 @@ function inlineNumberProblem(text, p, name) {
 // right after the label.
 function InlineText(p) {
     const h = React.createElement, number = p.kind === "number", shown = v => v === null || v === undefined ? "" : String(v);
-    const [draft, setDraft] = React.useState(shown(p.value)), last = React.useRef(shown(p.value)), focused = React.useRef(false), cancelled = React.useRef(false);
-    React.useEffect(function () { const next = shown(p.value); if (next !== last.current) { last.current = next; if (!focused.current) { setDraft(next); p.report(""); } } }, [p.value]);
+    const [draft, setDraft] = React.useState(shown(p.value)), last = React.useRef(shown(p.value)), focused = React.useRef(false);
+    React.useEffect(function () {
+        const next = shown(p.value);
+        if (next === last.current) return;
+        // Focus alone is not an edit. Follow the snapshot until the pencil draft diverges.
+        const follow = !focused.current || (p.pencil && draft === last.current);
+        last.current = next;
+        if (follow) { setDraft(next); p.report(""); }
+    }, [p.value]);
     function commit() {
         const text = number || p.trim !== false ? draft.trim() : draft;
-        if (text === last.current) { p.report(""); if (text !== draft) setDraft(text); return true; }
-        const problem = (number ? inlineNumberProblem(text, p, p.name) : "") || "", value = number ? (text ? Number(text) : null) : text;
-        const message = problem || (p.validate ? p.validate(value) || "" : "");
-        p.report(message);
-        if (message) return false;
+        // A retained conflict draft looks unchanged on reopen, but hasn't been saved.
+        const unchanged = text === last.current && !p.retryDraft;
+        const value = number ? (text ? Number(text) : null) : text;
+        // A pencil editor must still validate unchanged text before closing (e.g. a required name).
+        if (!unchanged || p.onDone) {
+            const message = (number ? inlineNumberProblem(text, p, p.name) : "") || (p.validate ? p.validate(value) || "" : "");
+            if (message) { p.report(message); return false; }
+        }
+        p.report("");
+        if (unchanged) { if (text !== draft) setDraft(text); return true; }
         last.current = text; setDraft(text); p.onCommit(value); return true;
     }
     const step = dir => { const n = Number(draft); if (!Number.isFinite(n)) return; let v = n + dir * (p.step || 1); if (p.min !== undefined) v = Math.max(p.min, v); if (p.max !== undefined) v = Math.min(p.max, v); setDraft(String(+v.toFixed(6))); p.report(""); };
+    // Ignore only the blur caused by closing this editor, never the next edit's blur.
+    let closed = false;
     const keys = event => {
         if (event.isComposing || event.keyCode === 229) return;
-        if (event.key === "Enter") { event.preventDefault(); if (commit() && event.currentTarget && event.currentTarget.blur) event.currentTarget.blur(); }
-        else if (event.key === "Escape" && (draft !== last.current || p.error)) { event.stopPropagation(); event.preventDefault(); cancelled.current = true; setDraft(last.current); p.report(""); if (event.currentTarget && event.currentTarget.blur) event.currentTarget.blur(); }
+        if (event.key === "Enter") {
+            event.preventDefault();
+            if (!commit()) return;
+            if (p.onDone) { closed = true; p.onDone("enter"); }
+            else event.currentTarget?.blur?.();
+        }
+        // a pencil field's editor (`onDone`) is the innermost layer: Esc always closes it, changed or not.
+        else if (event.key === "Escape" && (p.onDone || draft !== last.current || p.error)) {
+            event.stopPropagation(); event.preventDefault(); closed = true; setDraft(last.current); p.report("");
+            if (p.onDone) p.onDone("escape"); else event.currentTarget?.blur?.();
+        }
         else if (number && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); step(event.key === "ArrowUp" ? 1 : -1); }
+    };
+    const onBlur = () => {
+        focused.current = false;
+        if (closed) { closed = false; return; }
+        if (commit() && p.onDone) p.onDone("blur");
     };
     // `multiline` (text only) — a paragraph that wraps inside the value
     // column instead of scrolling sideways: a borderless text area that grows with its text (the same mirrored span sizes
@@ -250,7 +280,7 @@ function InlineText(p) {
             disabled: p.disabled, title: p.title, "aria-label": p.name, "aria-invalid": p.error ? true : undefined, "aria-describedby": p.error ? p.errorId : undefined, "data-fork-draft": draft !== last.current || undefined,
             onFocus: () => { focused.current = true; }, onChange: event => { setDraft(p.lines ? event.target.value.replace(/\r\n?/g, "\n") : event.target.value.replace(/\s*[\r\n]+\s*/g, " ")); p.report(""); },
             onKeyDown: event => { if (p.lines && event.key === "Enter" && !event.ctrlKey && !event.metaKey) return; keys(event); },
-            onBlur: () => { focused.current = false; if (cancelled.current) { cancelled.current = false; return; } commit(); } })), count);
+            onBlur })), count);
     // `secret` masks the value (a password box) and the sizing mirror only counts it.
     return h(React.Fragment, null,
         h("span", { className: "fork-inline-edit", "data-value": ((p.secret ? "•".repeat(draft.length) : draft) || p.placeholder || "") + " " },
@@ -258,7 +288,7 @@ function InlineText(p) {
                 inputMode: number ? (p.integer ? "numeric" : "decimal") : undefined, value: draft, placeholder: p.placeholder, maxLength: p.maxLength, spellCheck: false, autoComplete: p.secret ? "new-password" : "off",
                 disabled: p.disabled, title: p.title, "aria-label": p.name, "aria-invalid": p.error ? true : undefined, "aria-describedby": p.error ? p.errorId : undefined, "data-fork-draft": draft !== last.current || undefined,
                 onFocus: () => { focused.current = true; }, onChange: event => { setDraft(event.target.value); p.report(""); }, onKeyDown: keys,
-                onBlur: () => { focused.current = false; if (cancelled.current) { cancelled.current = false; return; } commit(); } })),
+                onBlur })),
         p.unit ? h("span", { className: "fork-inline-unit" }, p.unit) : null);
 }
 function InlineMenu(p) {
@@ -410,6 +440,16 @@ function InlineLink(p) {
         p.before || null, h("span", { className: "fork-inline-text" }, p.value || p.placeholder || "—"), p.after || null, h(InlineGlyph, { name: "chevRight" }));
 }
 const INLINE_KINDS = { text: InlineText, number: InlineText, menu: InlineMenu, color: InlineColor, chips: InlineChips, link: InlineLink };
+// The detail view reports failures and resolves to undefined for its other controls.
+// Mark only its own handled promise, not the service request or the shared write queue.
+const INLINE_KEEP_DRAFT = Symbol("keepInlineDraft");
+function inlineWrite(request, report) {
+    const handled = request.catch(error => {
+        if (error?.code === "REVISION_CONFLICT") handled[INLINE_KEEP_DRAFT] = true;
+        report(error);
+    });
+    return handled;
+}
 function InlineField(props) {
     const h = React.createElement, p = props || {}, kind = INLINE_KINDS[p.kind] ? p.kind : "text", root = React.useRef(null);
     const [own, setError] = React.useState(""), id = React.useId ? React.useId() : "fork-inline", errorId = id + "-error";
@@ -433,16 +473,65 @@ function InlineField(props) {
         if (control.tagName === "INPUT" || control.tagName === "TEXTAREA") { control.focus(); const end = control.value.length; try { control.setSelectionRange(end, end); } catch (_) { /* not a text box */ } }
         else if (control.click) control.click();
     };
-    // `autoEdit` (a row the grid just took out of its 「＋ 名称」 chip): focus the control once, like a click on the field.
+    // `pencil` (text only): at rest the value reads as plain text with a small ✎ (owner 12-20: no box at rest); the ✎, a
+    // double click or — on touch, which has no double click — a tap opens the usual editor. Enter / blur save (Ctrl/Cmd+Enter
+    // with `lines`), Esc puts it back; either way it is text again (`onRest(how)` tells InlineGrid, which folds a row left
+    // empty back into its 「＋ 名称」 chip). `autoEdit` opens it at once.
+    const pencil = !!p.pencil && kind === "text";
+    const [editing, setEditing] = React.useState(!!p.autoEdit), [pending, setPending] = React.useState(null);
+    const pen = React.useRef(null), refocus = React.useRef(false), pointer = React.useRef("");
+    const submitted = React.useRef(null);
+    const shown = pending ? pending.text : p.value;
+    const done = how => {
+        if (how !== "blur") refocus.current = true;
+        setEditing(false);
+        // onDone runs in the same event as onCommit, before the next render.
+        if (p.onRest) p.onRest(how, !String(submitted.current ?? shown ?? "").trim());
+        submitted.current = null;
+    };
+    const commitSaved = text => {
+        const result = p.onCommit(text);
+        submitted.current = text;
+        if (!result?.then) { setPending(null); return result; }
+        // The owner can report a refusal and resolve, or return the same normalized value.
+        // Only the latest write may retire its optimistic text, never an earlier snapshot.
+        const write = { text };
+        setPending(write);
+        const finish = next => setPending(current => current === write ? next : current);
+        result.then(() => finish(result[INLINE_KEEP_DRAFT] ? { text, conflict: true } : null), error => { finish(null); setError(playerErrorText(error)); });
+        return result;
+    };
+    const edit = () => {
+        if (p.disabled) return;
+        // A refreshed snapshot can empty the stored field while its editor or conflict draft is still live.
+        if (p.onPencilOpen) p.onPencilOpen();
+        setEditing(true);
+    };
+    React.useEffect(function () {
+        if (!editing && !pending && p.onPencilSettled) p.onPencilSettled();
+    }, [editing, pending, p.onPencilSettled]);
+    // focus the control: once for a non-pencil `autoEdit` row, each time a pencil field opens; a pencil field closed by a key
+    // hands the focus back to its ✎.
     React.useEffect(function () {
         const node = root.current;
-        if (!p.autoEdit || !node || !node.querySelector) return;
+        if (pencil && !editing) { if (refocus.current) { refocus.current = false; if (pen.current && pen.current.focus) pen.current.focus(); } return; }
+        if (!(pencil ? editing : p.autoEdit) || !node || !node.querySelector) return;
         const control = node.querySelector(kind === "chips" ? ".fork-inline-chip-add input" : ".fork-inline-value input, .fork-inline-value textarea, .fork-inline-value button");
-        if (control && control.focus) control.focus();
-    }, []);
-    return h("div", { ref: root, className: "fork-inline-field" + (p.className ? " " + p.className : ""), "data-kind": kind, "data-add-key": p.addKey, "data-multiline": p.multiline && kind === "text" || undefined, "data-wide": p.wide || undefined, "data-bare": p.hideLabel || undefined, "data-invalid": error ? true : undefined, "data-disabled": p.disabled || undefined, onClick: activate },
+        if (control && control.focus) { control.focus(); if (pencil && control.setSelectionRange) { const end = control.value.length; try { control.setSelectionRange(end, end); } catch (_) { /* not a text box */ } } }
+    }, [pencil ? editing : 0]);
+    let value;
+    if (pencil && !editing) {
+        const text = String(shown ?? "");
+        const tap = event => { const type = event.pointerType || (event.nativeEvent && event.nativeEvent.pointerType) || pointer.current; if (type === "touch" || type === "pen") edit(); };
+        value = h(React.Fragment, null,
+            h("span", { className: "fork-inline-read", "data-empty": text ? undefined : true, "data-lines": p.multiline || undefined, title: p.title,
+                onPointerDown: event => { pointer.current = event.pointerType || ""; }, onClick: tap, onDoubleClick: edit }, text || p.placeholder || ""),
+            p.disabled ? null : h("button", { ref: pen, type: "button", className: "fork-inline-pencil", "aria-label": "修改" + name, title: "修改" + name, onClick: edit }, h(InlineGlyph, { name: "edit" })));
+    }
+    else value = h(INLINE_KINDS[kind], { ...p, kind, name, error, errorId, report: setError, ...(pencil ? { onDone: done, onCommit: commitSaved, value: shown, retryDraft: pending?.conflict } : null) });
+    return h("div", { ref: root, className: "fork-inline-field" + (p.className ? " " + p.className : ""), "data-kind": kind, "data-add-key": p.addKey, "data-multiline": p.multiline && kind === "text" || undefined, "data-wide": p.wide || undefined, "data-bare": p.hideLabel || undefined, "data-pencil": pencil || undefined, "data-editing": pencil && editing || undefined, "data-invalid": error ? true : undefined, "data-disabled": p.disabled || undefined, onClick: pencil && !editing ? undefined : activate },
         h("span", { className: "fork-inline-label" + (p.hideLabel ? " is-hidden" : "") }, h("span", { className: "fork-inline-label-text" }, p.label), p.help || null),
-        h("span", { className: "fork-inline-value" }, h(INLINE_KINDS[kind], { ...p, kind, name, error, errorId, report: setError }), p.trail || null),
+        h("span", { className: "fork-inline-value" }, value, p.trail || null),
         error ? h("span", { className: "fork-inline-error", id: errorId, role: "alert" }, error) : null);
 }
 // <InlineRow label help? multiline? wide? className?>children</InlineRow>
@@ -465,23 +554,33 @@ function InlineRow(props) {
 // replaces the plain button when the add needs a menu: chip = { props, children } for the trigger button.
 function InlineSectionAdd() { return null; }
 const inlineEmptyValue = v => v === null || v === undefined || v === "" || v === 0 || (Array.isArray(v) && !v.length);
-const inlineDraftEmpty = node => !node.querySelector(".fork-inline-chip") && [...node.querySelectorAll("input, textarea")].every(input => !String(input.value || "").trim());
+const inlineDraftEmpty = node => !node.querySelector(".fork-inline-chip") && !node.querySelector(".fork-inline-read:not([data-empty])") && [...node.querySelectorAll("input, textarea")].every(input => !String(input.value || "").trim());
 function InlineGrid(props) {
     const h = React.createElement, p = props || {}, root = React.useRef(null);
     const [opened, setOpened] = React.useState(() => new Set()), [refocus, setRefocus] = React.useState(null);
     const rows = [], adds = [];
     // A row's identity for its chip: its own key, else its position among the children as written.
-    const clone = (child, extra) => React.cloneElement ? React.cloneElement(child, extra) : h(child.type, { ...child.props, ...extra });
+    // (without cloneElement — a minimal React — the element's own children go along)
+    const clone = (child, extra) => React.cloneElement ? React.cloneElement(child, extra) : h(child.type, { ...child.props, ...extra }, ...(Array.isArray(child.children) ? child.children : []));
     [].concat(p.children).flat(Infinity).forEach((child, index) => {
         if (child === null || child === undefined || child === false || child === true) return;
-        const q = child.props, key = child.key ?? "i" + index;
+        const q = child.props, key = child.key ?? (q && q.key) ?? "i" + index;
         if (!q) { rows.push(child); return; }
         if (child.type === InlineSectionAdd) { adds.push({ key, name: q.label, control: q.label, onAdd: q.onAdd, render: q.render }); return; }
-        if (!q.hideEmpty) { rows.push(child); return; }
+        // `pencil` on the grid: every text field in it reads as text with a ✎ (a field's own `pencil: false` keeps its box).
+        const pen = p.pencil && child.type === InlineField && (q.kind === undefined || q.kind === "text") && q.pencil === undefined ? { pencil: true } : null;
+        // Every row carries its key: a row coming out of (or folding into) its chip shifts the rows after it, and matched by
+        // position a field would take over its neighbour's state (an opened pencil field showing closed).
+        if (!q.hideEmpty) { rows.push(pen || child.key == null ? clone(child, { key, ...pen }) : child); return; }
         const empty = inlineEmptyValue(q.value), open = opened.has(key);
         if (empty && !open) adds.push({ key, name: typeof q.label === "string" ? q.label : q.controlLabel || "", control: q.controlLabel || (typeof q.label === "string" ? q.label : ""), menu: q.kind === "menu" ? q : null });
-        else rows.push(clone(child, { addKey: key, autoEdit: open && empty }));
+        else rows.push(clone(child, { key, ...pen, addKey: key, autoEdit: open && empty, ...(pen || q.pencil ? {
+            onPencilOpen: open ? undefined : () => expand(key),
+            onPencilSettled: open ? () => fold(key, false) : undefined,
+            onRest: (how, left) => { if (left) fold(key, how !== "blur"); },
+        } : null) }));
     });
+    function expand(key) { setOpened(s => new Set(s).add(key)); }
     const fold = (key, chip) => { setOpened(s => { const next = new Set(s); next.delete(key); return next; }); if (chip) setRefocus(key); };
     const field = target => target && target.closest ? target.closest("[data-add-key]") : null;
     React.useEffect(function () {
@@ -510,7 +609,7 @@ function InlineGrid(props) {
                 children: [h(InlineGlyph, { key: "g", name: "plus" }), h("span", { key: "t" }, add.name)] };
             if (add.render) return h(React.Fragment, { key: add.key }, add.render(chip));
             if (add.menu) return h(React.Fragment, { key: add.key }, h(InlineMenu, { ...add.menu, name: add.control, chip }), add.menu.trail || null);
-            return h("button", { key: add.key, ...chip.props, onClick: add.onAdd ? () => add.onAdd() : () => setOpened(s => new Set(s).add(add.key)) }, ...chip.children);
+            return h("button", { key: add.key, ...chip.props, onClick: add.onAdd ? () => add.onAdd() : () => expand(add.key) }, ...chip.children);
         })) : null);
 }
 // the one search box — the only boxed text input, here at the outer level

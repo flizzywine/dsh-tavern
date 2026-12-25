@@ -558,6 +558,7 @@
         applyTavernVariableReceipt.turnFields = createTurnFieldIndex();
 
 		function installTavernHelperFacade(options) {
+			// @include runtime/character-world-info.js
 			// A worldbook document keeps its own read receipt by object identity.
 			// A later read (or a deep-copied document) must never lend a baseline
 			// to an old object just because it shares a name.
@@ -682,6 +683,9 @@
 			const helperNames = ["formatAsTavernRegexedString", "isCharacterTavernRegexesEnabled", "getMessageId", "getIframeName", "errorCatched", "retrieveDisplayedMessage", "initializeGlobal", "waitGlobalInitialized", "triggerSlash", "generateRaw", "injectPrompts", "uninjectPrompts", "getScriptId", "getScriptName", "getScriptInfo", "replaceScriptInfo", "getScriptButtons", "getAllEnabledScriptButtons", "replaceScriptButtons", "updateScriptButtonsWith", "appendInexistentScriptButtons", "getButtonEvent", "getCharData", "getCurrentCharacterName", "getCurrentMessageId", "getLastMessageId", "getChatMessages", "setChatMessages", "createChatMessages", "deleteChatMessages", "getVariables", "getAllVariables", "replaceVariables", "insertOrAssignVariables", "insertVariables", "updateVariablesWith", "deleteVariable", "getTavernRegexes", "replaceTavernRegexes", "updateTavernRegexesWith", "importRawTavernRegex", "replaceWorldbook", "createWorldbookEntries", "deleteWorldbookEntries", "rebindCharWorldbooks", "setLorebookEntries", "createLorebookEntries", "deleteLorebookEntries", "getLorebooks", "getWorldbookNames", "getCharWorldbookNames", "getGlobalWorldbookNames", "getChatWorldbookName", "getWorldbook", "getLorebookEntries", "getCharLorebooks", "getCurrentCharPrimaryLorebook", "getLorebookSettings", "setLorebookSettings", "updateWorldbookWith", "getTavernHelperVersion", "substitudeMacros", "iframe_events", "tavern_events"];
 			for (const name of helperNames) Object.defineProperty(helper, name, { enumerable: true, configurable: true, get: function () { return window[name]; }, set: function (value) { window[name] = value; } });
 			window.TavernHelper = helper;
+			const sessionId = () => String(context().sessionId || context().frameStorageScope?.sessionId || "");
+			const worldInfoBridge = createCharacterWorldInfo(window, () => sillyTavern,
+				() => JSON.stringify([sessionId(), context().chatId, context().lifecycleRevision, context().character?.path]));
 			const sillyTavern = {
                 variables: Object.freeze({ local: localVariables.api }),
 				Popup: HelperPopup,
@@ -704,8 +708,8 @@
 				// The SillyTavern routes card scripts call are answered in the page (modules/script-card-update.js).
 				getRequestHeaders: function () {
 					const headers = { "Content-Type": "application/json", "X-CSRF-Token": "dsh-tavern" };
-					const sessionId = String(context().sessionId || "");
-					if (sessionId) headers["X-DSH-Tavern-Session-Id"] = sessionId;
+					if (sessionId()) headers["X-DSH-Tavern-Session-Id"] = sessionId();
+					if (worldInfoBridge.binding()) headers["X-DSH-Native-WorldInfo"] = "v1";
 					return headers;
 				},
 				getCurrentChatId: function () { return String(context().chatId || ""); },
@@ -724,6 +728,9 @@
 				reloadCurrentChat: async function () {
 					await call("getTavernHelperContext", {});
 				},
+				dshWorldInfo: worldInfoBridge,
+				updateWorldInfoList: worldInfoBridge.refresh,
+				reloadWorldInfoEditor: name => { worldInfoBridge.cache.delete(name); },
 				loadWorldInfo: async function (name) {
 					let result;
 					if (window.__dshTavernHelperCompatibility?.isLocalWorldbook(String(name || "").trim())) {

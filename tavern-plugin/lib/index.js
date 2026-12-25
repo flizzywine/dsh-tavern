@@ -551,7 +551,11 @@ export async function apply(ctx, config) {
   })
   const sourceRoot = fileURLToPath(new URL('../../', import.meta.url))
   const dataRoot = resolveTavernDataRoot()
-  const fileResources = createFileResourceStore({ dataRoot })
+  const fileResources = createFileResourceStore({
+    dataRoot,
+    readWorldbookCommit: async chatId =>
+      (await chatPersistence.readSlice(chatId, [], ['openingWorldbookSnapshot.compatibilityRevision']))?.chat?.openingWorldbookSnapshot?.compatibilityRevision,
+  })
   const cardPluginRuntime = await createCardPluginRuntime({
     dataRoot, cardPaths: () => fileResources.list('card'), loader: ctx.get('loader'), fiber: ctx.fiber,
     appReady: ctx.get('appReady'),
@@ -937,7 +941,7 @@ export async function apply(ctx, config) {
       write: async function (path, text) { return await fileResources.writeWorking(path, text) },
       bindingForCard: async function (cardPath) { return await fileResources.worldBookBindingForCard(cardPath) },
       bind: async function (cardPath, path) { return await fileResources.bindWorldBook(cardPath, path) },
-      bindMany: async function (cardPath, sources) { return await fileResources.bindWorldBooks(cardPath, sources) },
+      bindMany: (...args) => fileResources.bindWorldBooks(...args),
       unbind: async function (cardPath) { return await fileResources.unbindWorldBook(cardPath) }
     },
     cards: {
@@ -1397,6 +1401,7 @@ export async function apply(ctx, config) {
     }
   })
   const tavernScriptHostAdapter = createTavernScriptHostAdapter({
+    prepareCompatibilityBinding: (...args) => playCardSnapshots.prepareCompatibilityBinding(...args),
     replyRegexScripts,
     presetRegexScripts,
     issueHelperHistoryAccess: helperHistoryAccess.issue,
