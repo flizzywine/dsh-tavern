@@ -1602,7 +1602,7 @@
 				try {
 					// Another page or an upload RPC may have imported this card without notifying this page.
 					if (card.gameMode && !tavernUiExtensions.gameModeView(card.gameMode)) {
-						await Promise.all([syncTavernPagePlugins?.(), tavernCardPluginScopes.load()]);
+						await Promise.all([syncTavernPagePlugins?.({ keep: true }), tavernCardPluginScopes.load()]);
 					}
 					const startsItself = card.entryStart === true || (!card.hasOpeningForm && Boolean(card.gameMode)) || (card.hasOpeningForm && Boolean(card.openingPage));
 					if (startsItself && await stageOpens(card)) {

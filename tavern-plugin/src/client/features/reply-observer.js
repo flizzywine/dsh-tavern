@@ -70,6 +70,9 @@
 				}, [sessionId, partial, nodes, runningCalls, running, mode,
 					cardSave && cardSave.turn, cardSave && cardSave.path, cardSave && cardSave.createsCard, cardSave && cardSave.changed]);
 				React.useEffect(function () {
+					if (sessionId !== "") return tavernUiExtensions.observeReplies(sessionId);
+				}, [sessionId]);
+				React.useEffect(function () {
 					if (sessionId !== "") tavernUiExtensions.publishReply(state);
 				}, [state, sessionId]);
 				return null;
@@ -421,11 +424,12 @@
 					});
 				const busy = props.useSession(function (snapshot) { return snapshot.running === true; });
 
-				if (sessionId === "" || matchingSlots.length === 0) return null;
+				const { Wait } = tavernCardPluginScopes.surface(sessionId);
+				if (sessionId === "" || !Wait && matchingSlots.length === 0) return null;
 				const h = React.createElement;
-				return h(React.Fragment, null, matchingSlots.map(function (slot) {
+				return h(React.Suspense, { fallback: null, key: sessionId }, Wait ? h(Wait) : matchingSlots.map(function (slot) {
 					const fallback = h("div", { className: "dsh-tavern-plugin-slot-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dc3bee3a", { p0: slot.owner }) : ("插件 " + slot.owner + " 的界面出错了")));
-					return h("div", { key: slot.key || slot.owner, className: "dsh-tavern-composer-slot", "data-plugin": slot.owner },
+					return h("div", { key: JSON.stringify([tavernCardPluginScopes.surface(sessionId, slot.owner).key, slot.key, slot.registration]), className: "dsh-tavern-composer-slot", "data-plugin-draft": "", "data-plugin": slot.owner },
 						h(tavernPluginBoundary(), { owner: slot.owner, fallback: fallback },
 							h(slot.render, { sessionId: sessionId, busy: busy === true })));
 				}));
@@ -447,10 +451,11 @@
 					});
 				const busy = props.useSession(function (snapshot) { return snapshot.running === true; });
 
-				if (sessionId === "" || matchingTools.length === 0) return null;
+				const { Wait } = tavernCardPluginScopes.surface(sessionId);
+				if (sessionId === "" || !Wait && matchingTools.length === 0) return null;
 				const h = React.createElement;
-				return h(React.Fragment, null, matchingTools.map(function (tool) {
-					return h("div", { key: tool.key || tool.owner, className: "dsh-tavern-composer-tool", "data-plugin": tool.owner },
+				return h(React.Suspense, { fallback: null, key: sessionId }, Wait ? h(Wait) : matchingTools.map(function (tool) {
+					return h("div", { key: JSON.stringify([tavernCardPluginScopes.surface(sessionId, tool.owner).key, tool.key, tool.registration]), className: "dsh-tavern-composer-tool", "data-plugin-draft": "", "data-plugin": tool.owner },
 						h(tavernPluginBoundary(), { owner: tool.owner, fallback: null },
 							h(tool.render, { sessionId: sessionId, busy: busy === true })));
 				}));
