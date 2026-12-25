@@ -16,12 +16,72 @@ function removeTavernCardReference(input, occurrenceId) {
     if (ref && input.draftEditor.replaceText(composerRefSpanFor(input.draftEditor, ref), "")) input.focus();
 }
 
+const tavernCardChipCache = {
+    cards: new Map(),
+    loaded: false,
+    inflight: null,
+    version: 0,
+    listeners: new Set()
+};
+
+function notifyTavernCardChipListeners() {
+    tavernCardChipCache.version += 1;
+    tavernCardChipCache.listeners.forEach(fn => { try { fn(); } catch (_) {} });
+}
+
+function refreshTavernCardChipCache() {
+    if (typeof rpc !== "function") return Promise.resolve();
+    if (tavernCardChipCache.inflight) return tavernCardChipCache.inflight;
+    tavernCardChipCache.inflight = rpc("listCards", {}).then(result => {
+        const next = new Map();
+        for (const item of (result && Array.isArray(result.cards) ? result.cards : [])) {
+            if (item && item.path) next.set(String(item.path), item);
+        }
+        tavernCardChipCache.cards = next;
+        tavernCardChipCache.loaded = true;
+        notifyTavernCardChipListeners();
+    }, () => {}).finally(() => {
+        tavernCardChipCache.inflight = null;
+    });
+    return tavernCardChipCache.inflight;
+}
+
+function useTavernCardChipMeta(path, fallbackLabel) {
+    const [, setTick] = React.useState(0);
+    React.useEffect(() => {
+        if (!path) return;
+        const onUpdate = () => setTick(n => n + 1);
+        tavernCardChipCache.listeners.add(onUpdate);
+        if (!tavernCardChipCache.loaded || !tavernCardChipCache.cards.has(path)) {
+            void refreshTavernCardChipCache();
+        }
+        function onDataChanged(event) {
+            if (typeof tavernDataChangeAffects === "function" && !tavernDataChangeAffects(event, ["cards"], "")) return;
+            void refreshTavernCardChipCache();
+        }
+        if (typeof window !== "undefined") window.addEventListener("dsh-tavern-data-changed", onDataChanged);
+        return () => {
+            tavernCardChipCache.listeners.delete(onUpdate);
+            if (typeof window !== "undefined") window.removeEventListener("dsh-tavern-data-changed", onDataChanged);
+        };
+    }, [path]);
+    const entry = path ? tavernCardChipCache.cards.get(path) : null;
+    const liveName = entry && typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : "";
+    const hasImage = entry ? entry.hasImage !== false : true;
+    return {
+        label: liveName || String(fallbackLabel || path || "人物卡"),
+        hasImage
+    };
+}
+
 function TavernCardRefChip({ refItem, onRemove, onOpen }) {
-    const [broken, setBroken] = React.useState(false);
+    const [brokenUrl, setBrokenUrl] = React.useState("");
     const h = React.createElement;
     const path = String(refItem.ref || "");
-    const label = String(refItem.label || path || "人物卡");
-    const coverUrl = path && typeof tavernCardImageUrl === "function" ? tavernCardImageUrl(path) : "";
+    const meta = useTavernCardChipMeta(path, refItem.label);
+    const label = meta.label;
+    const coverUrl = path && meta.hasImage && typeof tavernCardImageUrl === "function" ? tavernCardImageUrl(path) : "";
+    const broken = Boolean(coverUrl) && brokenUrl === coverUrl;
     const initial = label.trim().slice(0, 1) || "?";
     return h("span", {
         className: "fork-card-ref-chip",
@@ -38,7 +98,7 @@ function TavernCardRefChip({ refItem, onRemove, onOpen }) {
                 src: coverUrl,
                 alt: "",
                 decoding: "async",
-                onError: () => setBroken(true)
+                onError: () => setBrokenUrl(coverUrl)
             })
             : h("span", { className: "fork-card-ref-thumb is-fallback", "aria-hidden": true }, initial),
         h("span", { className: "fork-card-ref-label" }, label),
