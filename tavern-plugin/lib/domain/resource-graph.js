@@ -34,7 +34,6 @@ export function createResourceGraph(options = {}) {
       await options.cardOrganization?.movePath(renamed.oldPath, renamed.path)
       await options.castAssets?.movePath(renamed.oldPath, renamed.path)
       await options.cardPlugins?.movePath(renamed.oldPath, renamed.path)
-      await options.cardStoryGraphs?.movePath?.(renamed.oldPath, renamed.path)
       await options.movePlayerPersonaBinding?.(renamed.oldPath, renamed.path)
       await checkpoint(operation, 'card-assets-moved')
     }

@@ -59,7 +59,6 @@ test('静态约束：各高频切换控件接入滑动指示器，舞台皮肤�
   assert.match(read('tavern-plugin/src/client/asset-pack-ui.js'), /useSlidingIndicator\(tabsLineRef,\s*current/, 'PackKindNav 应接入下划线滑块')
   assert.match(read('tavern-plugin/src/client/asset-pack-setup-ui.js'), /useSlidingIndicator\(tabsLineRef,\s*step/, 'StageSetupSteps 应接入下划线滑块')
   assert.match(read('tavern-plugin/src/client/asset-pack-figure-ui.js'), /useSlidingIndicator\(tabsRef,\s*tab/, 'FigureTabs 应接入下划线滑块')
-  assert.match(read('tavern-plugin/src/client/features/story-graph-panel.js'), /useSlidingIndicator\(sgTabsRef,\s*inspectorTab/, 'story-graph-panel 应接入页签滑块')
   assert.match(read('tavern-plugin/src/client/features/turn-history.js'), /useSlidingIndicator\(panelTabsRef,\s*active/, 'turn-history 应接入面板页签滑块')
 
   const tavernClean = tavernCss.replace(/\/\*[\s\S]*?\*\//g, '')

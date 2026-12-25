@@ -216,8 +216,6 @@ import { createCardArchiveUploads, createUploads } from './domain/uploads.js'
 import { createCardPlugins, createCardPluginUpdates } from './domain/card-plugins.js'
 import { tmpdir } from 'node:os'
 import { createCardFiles } from './domain/card-files.js'
-import { createCardStoryGraphs } from './domain/card-story-graph.js'
-import { createStoryGraphRuntime } from './domain/story-graph-runtime.js'
 import { createSettlementItems, settlementToolContext } from './domain/background-pipeline.js'
 import { createTavernCompatibilityDiagnosticStore } from './domain/tavern-compatibility-diagnostics.js'
 import { createMvuDiagnosticStore } from './domain/mvu-diagnostics.js'
@@ -915,8 +913,6 @@ export async function apply(ctx, config) {
       return worldBookSummaryCaches[kind].read(path)
     }
   }
-  const storyGraphEnabled = process.env.DSH_TAVERN_STORY_GRAPH === '1'
-  const cardStoryGraphs = createCardStoryGraphs({ dataRoot })
   async function backupBubbleTitle(kind, identity, original) {
     const folder = path.join(dataRoot, 'recovery', 'bubble-format-title', kind)
     const file = path.join(folder, encodeURIComponent(identity) + '.json')
@@ -926,7 +922,6 @@ export async function apply(ctx, config) {
   }
   const worldBooks = createWorldBookLibrary({
     normalizePath: normalizeResourcePath,
-    storyGraphs: storyGraphEnabled ? cardStoryGraphs : undefined,
     backupBubbleTitle: (source, document) => backupBubbleTitle('worldbooks', source.cardPath || source.path, document),
     summaries: { standalone: cachedWorldBookSummary('standalone'), card: cachedWorldBookSummary('card') },
     resources: {
@@ -1318,7 +1313,6 @@ export async function apply(ctx, config) {
   resourceGraph = createResourceGraph({
     castAssets,
     cardPlugins,
-    cardStoryGraphs,
     cardOrganization,
     movePlayerPersonaBinding,
     scriptOrganization,
@@ -1341,13 +1335,13 @@ export async function apply(ctx, config) {
   // Card files in and out: imports (JSON, PNG, CHARX, DSH card, plugin formats) and exports.
   const { replaceCard: replaceCardFiles, revertCardUpdate: revertCardFiles, importCard, importCardArchiveFile, importPackArchiveFile, previewCardArchiveFile, discardCardArchivePreview, importPluginCardFile, presentCardText, exportCardPng, exportCardFile, cardArchives, listCardExportPacks, listCardReleases, clearCardReleases, addCardReleaseFromFile, estimateCardUpdate, recoverCardUpdates } = createCardFiles({
     cardPreparation, fileResources, castAssets, assetPacks, cardPlugins, cardSummaries, presetLibrary, importPreset,
-    readCardWorkspace, worldBooks, cardStoryGraphs, pluginApi: () => pluginApi, pluginData: pluginDataStore, assetLibrary: () => ctx.get('assetLibrary'), prepareCardAssets: () => stageSwitch.ensure(),
+    readCardWorkspace, worldBooks, pluginApi: () => pluginApi, pluginData: pluginDataStore, assetLibrary: () => ctx.get('assetLibrary'), prepareCardAssets: () => stageSwitch.ensure(),
     withCardBackup: (...args) => ctx.get('assetLibraryCardBackup')(...args), backupPack: (...args) => ctx.get('assetLibraryPackBackup')(...args), exportRoot: path.join(dataRoot, 'exports'), mediaStore,
     syncBubbles: path => dialogueBubbles.sync(worldBooks, path)
   })
   cardLibraryOps = createCardLibraryOps({
     fileResources, cardStorage, cardPreparation, cardSummaries, cardDeletion, cardPlugins, cardPluginRuntime,
-    cardStoryGraphs, cardOrganization, scriptOrganization, castAssets, conversationRegistry, listSources,
+    cardOrganization, scriptOrganization, castAssets, conversationRegistry, listSources,
     readCardWorkspace, updateCard, updateIndex, readChat, writeChat, movePlayerPersonaBinding,
     replaceCardFiles, revertCardFiles, getCardLeftovers: () => cardLeftovers,
   })
@@ -1589,10 +1583,6 @@ export async function apply(ctx, config) {
     const started = await requestPerformance.stage('initializeConversation', () => conversationInitialization.start({ cardPath, sessionId, mode, openingId, userName, requestMode, preparation, cardTask, playerPersonaId }))
     if (playable) {
       const chat = await chatForSession(sessionId).catch(() => null)
-      if (storyGraphEnabled && chat && !chat.storyGraphState) {
-        const initialGraph = await storyGraphRuntime.initializeForCard(chat.cardPath).catch(() => null)
-        if (initialGraph) await updateChatHeader(chat.id, header => ({ ...header, storyGraphState: initialGraph }), { source: 'story-graph.init' }).catch(() => {})
-      }
       gameTitles.name(sessionId, chat?.cardName)
     }
     return started
@@ -1895,7 +1885,7 @@ export async function apply(ctx, config) {
     async readChat(sessionId) {
       const selected = await worldbookFileHistory.forSession(sessionId, {
         lastAssistant: true, messageFields: ['role', 'turn'],
-        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState', 'storyGraphState', 'runtimePresetSnapshot', 'regexOverrides']
+        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState', 'runtimePresetSnapshot', 'regexOverrides']
       })
       return selected ? normalizeChat(selected.chat) : chatForSession(sessionId)
     },
@@ -2567,24 +2557,7 @@ export async function apply(ctx, config) {
   })
   const damperGameOverride = async chatId => pluginData.readGame({ chatId, owner: DAMPER_GAME_DATA_OWNER }).then(record => normalizeDamperGameOverride(record?.config), () => ({}))
   damperSettingsService = createDamperSettings({ readTavernSettings, updateTavernSettings, damper: narrativeDamper, pluginData })
-  const storyGraphRuntime = createStoryGraphRuntime({
-    cardStoryGraphs,
-    callGateModel: ({ sessionId, system, user, signal }) => callModel({
-      sessionId, background: true, system, messages: [{ role: 'user', content: user }], temperature: 0, maxTokens: 512, signal
-    }),
-    updateChat,
-    updateChatHeader,
-    chatForSession,
-    listCardPaths: () => fileResources.list('card'),
-    readCardName: async cardPath => {
-      const doc = await readCard(cardPath).catch(() => undefined)
-      return str(doc?.data?.name || doc?.name || '')
-    },
-    mvuForegroundPolicyFor,
-    logger: console
-  })
   const mvuSettlementEngine = createMvuSettlementEngine({ mvuSettlement, mvuUpdateRules: playWorldbooks.mvuRules, backgroundModelSelection, tavernScriptDispatch, settlementParticipants,
-    extraVariableLimits: storyGraphEnabled ? storyGraphRuntime.extraVariableLimits : undefined,
     narrativeDamper, pluginApi, readPendingTurn: gameId => pluginTurns.readPendingTurn(gameId),
     mvuVisibilityFor: async chat => {
       const extensions = chat?.cardPath || chat?.cardId || chat?.cardDefinitionSnapshot
@@ -2681,7 +2654,6 @@ export async function apply(ctx, config) {
     // Either direction needs submit_story declared: output to submit this turn,
     // input because the replayed history calls name that tool.
     prepareBodyGeneration: sessionId => prepStage('prep.stagePre', () => pluginBodyGeneration.prepare(sessionId)),
-    evaluateStoryGraph: storyGraphEnabled ? (input => prepStage('prep.storyGraphGate', () => storyGraphRuntime.evaluateBeforeTurn(input))) : undefined,
     extractForegroundChoices: extractConfiguredForegroundChoices,
     bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
     activeDamperRuling: (chatId, turn) => narrativeDamper.activeRuling(chatId, turn),
@@ -3381,11 +3353,6 @@ export async function apply(ctx, config) {
   cardRecoveryTimer.unref?.()
   ctx.effect(() => () => clearTimeout(cardRecoveryTimer), 'dsh-tavern: deferred card update recovery')
   // The reading voice of tavernUi.playReading (story-reading.js): a library figure, or the one 旁白声音 points at when none is given.
-  rpcHandlers.listStoryGraphCards = async () => storyGraphEnabled ? { enabled: true, ...(await storyGraphRuntime.listGraphCards()) } : { enabled: false, cards: [] }
-  rpcHandlers.getCardStoryGraph = async args => storyGraphEnabled ? storyGraphRuntime.getCardGraph(normalizeResourcePath(args?.path, 'card')) : { storyGraph: null }
-  rpcHandlers.getStoryGraphState = async args => storyGraphEnabled ? storyGraphRuntime.getStatus(str(args?.sessionId)) : { storyGraph: null }
-  rpcHandlers.testStoryGraphGate = async args => storyGraphEnabled ? storyGraphRuntime.testGate(str(args?.sessionId), str(args?.userText)) : { ok: false, error: '剧情图功能未启用' }
-  rpcHandlers.switchStoryGraphNode = async args => storyGraphEnabled ? storyGraphRuntime.switchNode(str(args?.sessionId), str(args?.nodeId)) : { ok: false, error: '剧情图功能未启用' }
   rpcHandlers.openReadingVoice = async args => speech.openReading(args && Object.hasOwn(args, 'figure') ? args.figure : undefined)
   rpcHandlers.resolveSpeakerColors = async (args, method, serverTemplate, authority) => {
     if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
