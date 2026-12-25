@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798125155989,
+  "lastUpdate": 1798168236533,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4104,6 +4104,60 @@ window.BENCHMARK_DATA = {
             "value": 64.15,
             "unit": "MB",
             "extra": "min=64.04, max=69.87, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "247f8888aa25512ecbd6fc73a9ac000239428a99",
+          "message": "feat(mobile): 气泡对话编辑改为独立窗口，不再随键盘缩放聊天页",
+          "timestamp": "2026-12-25T11:04:12+08:00",
+          "tree_id": "8619a91807bb98f142db45b761c7ef4bacf4fac3",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/247f8888aa25512ecbd6fc73a9ac000239428a99"
+        },
+        "date": 1798168235399,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 412,
+            "unit": "ms",
+            "extra": "min=408, max=416, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2266,
+            "unit": "ms",
+            "extra": "min=2201, max=2371, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 648,
+            "unit": "ms",
+            "extra": "min=642, max=677, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=133.3, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 68.28,
+            "unit": "MB",
+            "extra": "min=63.44, max=69.81, runs=3"
           }
         ]
       }
