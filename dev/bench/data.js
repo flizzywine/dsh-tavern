@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798222524409,
+  "lastUpdate": 1798226487986,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4590,6 +4590,60 @@ window.BENCHMARK_DATA = {
             "value": 70.93,
             "unit": "MB",
             "extra": "min=64.31, max=72.26, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3165eedd967c875e85a4f16246a39ed88d58dfcb",
+          "message": "fix(plugins): mount card plugin changes without a page refresh (#2301)\n\n* fix(plugins): mount card plugin changes without a page refresh\n\n* test(plugins): cover panel resubscription and consecutive draft refreshes in browser\n\n* fix(plugins): resume panel subscriptions and draft focus after refreshes\n\n* test(plugins): expose stale wake grants and interrupted work status delivery\n\n* fix(plugins): revoke stale wake grants and scope nested work delivery to the current card\n\n* test(plugins): check reply revocation before the next wake\n\n* fix(plugins): narrow reply access on both graph reads before deferring sync\n\n---------\n\nCo-authored-by: DSH Ops <dsh-ops@localhost>",
+          "timestamp": "2026-12-26T04:12:29+09:00",
+          "tree_id": "ba5aa05eef34389d9fc01de8238cb7fc5b84f9a5",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/3165eedd967c875e85a4f16246a39ed88d58dfcb"
+        },
+        "date": 1798226486393,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 424,
+            "unit": "ms",
+            "extra": "min=380, max=428, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2420,
+            "unit": "ms",
+            "extra": "min=2363, max=2516, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 684,
+            "unit": "ms",
+            "extra": "min=638, max=801, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 133.3,
+            "unit": "ms",
+            "extra": "min=116.7, max=133.3, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 70.71,
+            "unit": "MB",
+            "extra": "min=63.64, max=71.07, runs=3"
           }
         ]
       }
