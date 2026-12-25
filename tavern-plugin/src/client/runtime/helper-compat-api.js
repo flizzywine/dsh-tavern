@@ -163,7 +163,10 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     }, 'hybrid', true);
     const nativeRebindCharWorldbooks = typeof w.rebindCharWorldbooks === 'function' ? w.rebindCharWorldbooks : null;
     const charBindingKey = name => 'character:' + String(!name || name === 'current' ? state().characterName || 'current' : name);
-    expose('getCharWorldbookNames', name => copy(library().bindings[charBindingKey(name)] || nativeBooks.getCharWorldbookNames?.(name) || { primary: nativeBookName(), additional: [] }), 'hybrid', true);
+    expose('getCharWorldbookNames', name => copy(
+        (!name || name === 'current' || name === state().characterName) && w.SillyTavern?.dshWorldInfo?.binding()
+        || library().bindings[charBindingKey(name)] || nativeBooks.getCharWorldbookNames?.(name)
+        || { primary: nativeBookName(), additional: [] }), 'hybrid', true);
     expose('rebindCharWorldbooks', async (name, binding) => {
         const next = { primary: null, additional: [], ...copy(binding) };
         const names = [next.primary, ...list(next.additional)].filter(v => typeof v === 'string' && v.trim());

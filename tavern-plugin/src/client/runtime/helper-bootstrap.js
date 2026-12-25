@@ -627,8 +627,8 @@
 					await events.emit("MESSAGE_DELETED", (state.messages || []).length);
 				}
 			};
-			window.getWorldbookNames = function () { return state.worldbook && state.worldbook.name ? [state.worldbook.name] : []; };
-			window.getCharWorldbookNames = function () { return { primary: state.worldbook && state.worldbook.name || null, additional: [] }; };
+			window.getWorldbookNames = function () { return [...new Set([...(window.SillyTavern?.dshWorldInfo?.names || []), state.worldbook?.name].filter(Boolean))]; };
+			window.getCharWorldbookNames = function () { return window.SillyTavern?.dshWorldInfo?.binding() || { primary: state.worldbook && state.worldbook.name || null, additional: [] }; };
 			// Global and extra bound books reach scripts merged into the game's one book; there is no separate chat book.
 			window.getGlobalWorldbookNames = function () { return []; };
 			window.getChatWorldbookName = function () { return null; };
@@ -992,9 +992,14 @@
 					window.addEventListener("unload", disposeLwb, { once: true });
 				}
 			})();
+			const worldInfoReady = metadata.trustedCardMode !== false && state.stCompat !== false
+				&& (state.sessionId || state.frameStorageScope?.sessionId) && typeof window.location?.protocol === "string"
+				? window.SillyTavern.getContext().updateWorldInfoList().catch(() => {})
+				: null;
 			const ready = Promise.all([
 				import(new URL("/api/dsh-tavern/vendor/runtime-assets/zod/index.mjs",document.baseURI).href),
-				import(new URL("/api/dsh-tavern/vendor/runtime-assets/yaml/index.mjs",document.baseURI).href)
+				import(new URL("/api/dsh-tavern/vendor/runtime-assets/yaml/index.mjs",document.baseURI).href),
+				worldInfoReady
 			]).then(function (modules) { window.z = modules[0]; window.YAML = modules[1]; return true; });
 			window.__dshTavernHelperReady = ready;
 			void ready.catch(function (error) {
