@@ -16,6 +16,7 @@ import { homedir } from 'node:os'
 import { inspectInstallation } from './installation.mjs'
 import { readDefaultProfile } from './startup-profile.mjs'
 import { installPublishGate, nextUpdatePreparation, originalBackup, readLastResult } from './helper.mjs'
+import { defaultStoragePaths, guardStorageActivation, isDsh04OrLater } from './storage-compatibility.mjs'
 export { readLastResult } from './helper.mjs'
 
 /** Throw a coded bridge error the RPC layer turns into a structured failure. */
@@ -198,6 +199,75 @@ export function detectAppExe() {
   return undefined
 }
 
+// The detached switch worker runs under the same Electron binary, so reads in
+// app.asar follow the relaunch application's package layout in both processes.
+function launcherRuntimeVersion(executable, host) {
+  if (!executable) return ''
+  const resources = executable.endsWith('.app') ? join(executable, 'Contents', 'Resources')
+    : process.platform === 'darwin' ? resolve(dirname(executable), '../Resources')
+    : join(dirname(executable), 'resources')
+  const name = host === 'next' ? 'dsh-desktop-next' : '@deepseek-ai/dsh-desktop'
+  for (const dir of ['app', 'app.asar']) {
+    const app = join(resources, dir)
+    if (readManifest(app)?.name !== name) continue
+    const root = host === 'next' ? app : join(app, 'dsh')
+    const version = readManifest(join(root, 'node_modules', '@deepseek-ai', 'dsh-app-boot'))?.version
+    if (typeof version === 'string') return version
+  }
+  return ''
+}
+
+export function validateLauncherStorage(paths, profile, executable = detectAppExe()) {
+  try {
+    if (typeof profile !== 'string' || profile === '' || basename(profile) !== profile || ['.', '..'].includes(profile)) {
+      fail('bad-target', '无法确认待启动的 Profile。')
+    }
+    const version = launcherRuntimeVersion(executable, paths.host)
+    const home = paths.home ?? dirname(paths.profilesDir)
+    if (isDsh04OrLater(version) && version !== '0.4.0-alpha.1') {
+      fail('unsupported-host-preview', '目前仅支持 DSH 0.4.0-alpha.1 预览。')
+    }
+    guardStorageActivation({ ...defaultStoragePaths(home, profile), targetVersion: version })
+  } catch (error) {
+    error.preventRelaunch = true
+    throw error
+  }
+}
+
+// Resolve the Profile the requested application will actually open.
+export function validateDesktopLaunch(paths, executable) {
+  if (paths.host === 'next') {
+    let selected = 'desktop'
+    try {
+      selected = JSON.parse(readFileSync(join(paths.home, 'desktop-next.json'), 'utf8')).active ?? selected
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw Object.assign(
+        new Error('无法确认 NEXT 要启动的 Profile，请检查 desktop-next.json。', { cause: error }),
+        { code: 'bad-target', preventRelaunch: true },
+      )
+    }
+    return validateLauncherStorage(paths, selected, executable)
+  }
+  validateLauncherStorage(paths, 'desktop', executable)
+  const desktopDir = join(paths.profilesDir, 'desktop')
+  const link = readLinkTarget(desktopDir)
+  if (!link) return
+  let name = basename(link)
+  try {
+    if (realpathSync(desktopDir) === realpathSync(join(paths.profilesDir, 'tavern'))) name = 'tavern'
+  } catch { /* An ordinary link to another Profile needs no Tavern alias. */ }
+  validateLauncherStorage(paths, name, executable)
+}
+
+export function validateOriginalRestore(paths, executable) {
+  try {
+    validateLauncherStorage(paths, 'desktop', executable)
+  } catch (error) {
+    error.message = '卸载已暂停：当前 desktop 入口仍指向酒馆。先使用与原版 Profile 资料兼容的宿主，再卸载酒馆。' + error.message
+    throw error
+  }
+}
+
 /**
  * Read the tail of the helper log so the UI can show the last operation.
  * @param {string} logPath - log file written by the helper script.
@@ -378,7 +448,7 @@ export function hasInstalledBridge(manifest, dir) {
  * @param {unknown} name - requested profile directory name.
  * @returns {{ name: string, dir: string, warnings: string[] }} the validated target.
  */
-export function validateTarget(paths, name) {
+export function validateTarget(paths, name, executable = detectAppExe()) {
   if (typeof name !== 'string' || name.trim() === '') fail('bad-target', 'A profile name is required.')
   const trimmed = name.trim()
   if (trimmed !== basename(trimmed) || trimmed === '.' || trimmed === '..') {
@@ -394,6 +464,8 @@ export function validateTarget(paths, name) {
   if (!hasInstalledBridge(manifest, dir)) {
     fail('no-bridge', `"${trimmed}" does not enable the Tavern launcher, so the app could not switch back from it.`)
   }
+  validateLauncherStorage(paths, trimmed, executable)
+  if (paths.host !== 'next' && trimmed !== 'desktop') validateLauncherStorage(paths, 'desktop', executable)
   const warnings = []
   const dependencyCount = Object.keys(manifest?.dependencies ?? {}).length
   if (dependencyCount === 0) {

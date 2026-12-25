@@ -17,6 +17,7 @@ import { inspectRecordedProcess } from './service-process-identity.mjs'
 import { startupTimeoutMs } from './service-startup.mjs'
 import { assertDesktopStopped } from './import-user-home.mjs'
 import { processAlive, relaunchApp } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { validateDesktopLaunch } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 import { recordProfileContinuation } from '../tavern-plugin/packages/dsh-tavern/lib/startup-profile.mjs'
 
 // Own update execution and durable terminal outcomes, including installed-but-needs-restart.
@@ -196,6 +197,7 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
   const writeUpdateStatus = value => state.write(value, { attemptId })
   const controller = new AbortController()
   const desktopGate = options.host === 'desktop' && options.desktopPids ? installationState.desktopPublishGate(lease.lockDir) : ''
+  const desktopPaths = { home: dshHome, profilesDir: path.join(dshHome, 'profiles') }
   const desktopExitGraceMs = Number.isFinite(options.desktopExitGraceMs) ? Math.max(0, options.desktopExitGraceMs) : 15_000
   let desktopPublishing = false
   let desktopExitedAt = 0
@@ -223,6 +225,7 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
       }
       lease.withOwnership(() => {
         if (installationState.cancellationRequested(dshHome, attemptId)) return
+        validateDesktopLaunch(desktopPaths, process.execPath)
         writeFileSync(desktopGate + '.tmp', 'publish', { flag: 'wx', mode: 0o600 })
         renameSync(desktopGate + '.tmp', desktopGate)
         desktopPublishing = true
@@ -480,11 +483,13 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
     }
     if (reopenDesktop) {
       const reportRelaunchError = error => {
-        log('请重新打开 DeepSeek Harness：' + error.message)
+        const hint = error.preventRelaunch ? '未重新打开桌面。请使用与当前 Profile 资料兼容的宿主。' : '请重新打开 DeepSeek Harness：'
+        log(hint + error.message)
         if (options.statusFile) recordUpdateDiagnostic(path.dirname(options.statusFile), { event: 'updater.desktop-relaunch.failed', attemptId, error: error.message })
       }
-      try { recordProfileContinuation(dshHome, 'tavern') } catch {}
       try {
+        validateDesktopLaunch(desktopPaths, process.execPath)
+        try { recordProfileContinuation(dshHome, 'tavern') } catch {}
         (options.relaunchDesktop || relaunchApp)(process.execPath, { continueProfile: true, env: withoutAppliedSystemProxy() })?.once('error', reportRelaunchError)
       } catch (error) { reportRelaunchError(error) }
     }

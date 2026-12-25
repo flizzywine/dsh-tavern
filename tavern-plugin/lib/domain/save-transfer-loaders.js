@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { rm } from 'node:fs/promises'
+import { lstat, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { waitForWritableSession } from './agent-readiness.js'
 import { plainReplyProse } from './reply-prose.js'
@@ -137,6 +137,60 @@ export function createSaveTransferLoaders({
     return await fn(...args)
   }
 
+  async function detachSessionWorkspace(sessionId, cwd) {
+    const registry = ctx.get('workspaceRegistry')
+    const workspace = registry?.resolveBySession?.(sessionId) ?? (await registry?.resolveByPath?.(cwd))
+    return await workspace?.detachSession?.(sessionId)
+  }
+
+  async function sessionDirectory(sessionId, cwd) {
+    const location = await ctx.get('sessionPersistence')?.locate?.({ id: sessionId, cwd })
+    if (!location?.path) return null
+    const directory = path.dirname(location.path)
+    return path.isAbsolute(directory) && path.basename(directory) === sessionId ? directory : null
+  }
+
+  async function prepareSessionImport(sessionId, cwd) {
+    const directory = await sessionDirectory(sessionId, cwd)
+    if (!directory) return null
+    try {
+      await lstat(directory)
+    } catch (error) {
+      if (error.code === 'ENOENT') return directory
+      throw error
+    }
+    throw new Error('导入目标会话目录已存在：' + sessionId)
+  }
+
+  // Legacy persistence lacks reservations. Record the directory instance only
+  // after our create succeeds, before flushing or releasing the write handle.
+  async function captureSessionOwnership(directory) {
+    if (!directory || typeof ctx.get('sessionPersistence')?.reserveDeletion === 'function') return null
+    const stat = await lstat(directory, { bigint: true }).catch(() => null)
+    return stat?.isDirectory() && stat.ino ? { directory, dev: stat.dev, ino: stat.ino } : null
+  }
+
+  async function removePersistedSession(sessionId, cwd, ownership) {
+    const persistence = ctx.get('sessionPersistence')
+    if (!persistence) return false
+    if (typeof persistence.reserveDeletion === 'function') {
+      const reservation = await persistence.reserveDeletion(sessionId)
+      try {
+        await reservation.delete()
+      } finally {
+        await reservation.release?.()
+      }
+      return true
+    }
+    if (!ownership) return false
+    const directory = await sessionDirectory(sessionId, cwd)
+    if (directory !== ownership.directory) return false
+    const stat = await lstat(directory, { bigint: true })
+    if (!stat.isDirectory() || stat.dev !== ownership.dev || stat.ino !== ownership.ino) return false
+    await rm(directory, { recursive: true, force: true })
+    return true
+  }
+
   let importGameSavePromise = null
   const importGameSave = async (...args) => {
     const fn = await (importGameSavePromise ??= Promise.all([
@@ -178,21 +232,39 @@ export function createSaveTransferLoaders({
       },
       pluginApi: { importGame: input => getPluginApi().importGame(input) },
       sessions: {
-        create: ({ sessionId, events, cwd, preset }) => {
+        prepare: prepareSessionImport,
+        capture: captureSessionOwnership,
+        create: async ({ sessionId, events, cwd, preset, onSeeded }) => {
           const selection = agentDefaultModel?.currentSelection?.() || {}
-          return ctx.get('agents').create({
+          const agents = ctx.get('agents')
+          const sessionData = ctx.get('sessionData')
+          const options = {
+            agentOptions: { provider: selection.provider, model: selection.model },
+            setup: tavernPresetSetup(preset),
+          }
+          if (typeof sessionData?.create === 'function' && typeof agents?.createFromData === 'function') {
+            const data = await sessionData.create(
+              sessionId,
+              { cwd, isSeeded: true, agentPreset: preset },
+              { seed: events, inheritedEventCount: events.length }
+            )
+            onSeeded()
+            // 0.3 needs explicit create mode to append the inherited end-seed marker.
+            // The host takes ownership of data at entry, including on failure.
+            return await agents.createFromData(data, { ...options, mode: 'create' })
+          }
+          return await agents.create({
             sessionId,
             seed: events,
             inheritedEventCount: events.length,
             meta: { cwd, isSeeded: true, agentPreset: preset },
-            agentOptions: { provider: selection.provider, model: selection.model },
-            setup: tavernPresetSetup(preset),
+            ...options,
           })
         },
         flush: session => sessionStore.flush(session),
         attach: async (sessionId, cwd) => (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.attachSession(sessionId),
-        detach: async (sessionId, cwd) => (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.detachSession(sessionId),
-        remove: (sessionId, cwd) => rm(path.dirname(ctx.get('sessionPersistence').locate({ id: sessionId, cwd }).path), { recursive: true, force: true }),
+        detach: detachSessionWorkspace,
+        remove: removePersistedSession,
       },
     })))
     return await fn(...args)
@@ -234,14 +306,17 @@ export function createSaveTransferLoaders({
     const sessionId = 'session-' + randomUUID()
     const cwd = path.join(dataRoot, 'resources')
     const selection = agentDefaultModel?.currentSelection?.() || {}
-    const handle = await ctx.get('agents').create({
-      sessionId,
-      meta: { cwd, agentPreset: 'tavern' },
-      agentOptions: { provider: selection.provider, model: selection.model },
-      setup: tavernPresetSetup(),
-    })
+    const newDirectory = await prepareSessionImport(sessionId, cwd)
+    let handle, ownership
     let published = false
     try {
+      handle = await ctx.get('agents').create({
+        sessionId,
+        meta: { cwd, agentPreset: 'tavern' },
+        agentOptions: { provider: selection.provider, model: selection.model },
+        setup: tavernPresetSetup(),
+      })
+      ownership = await captureSessionOwnership(newDirectory)
       const workspace = await ctx.get('workspaceRegistry')?.resolveByPath(cwd)
       if (workspace) await workspace.attachSession(sessionId)
       const imported = await chatHistoryImporter.import({
@@ -259,13 +334,16 @@ export function createSaveTransferLoaders({
       const chat = await chatForSession(sessionId).catch(() => null)
       return { ...imported, ...(chat?.id ? { chatId: str(chat.id) } : {}), ...(chat?.title ? { title: str(chat.title) } : {}) }
     } finally {
-      await handle.dispose()
-      if (!published) {
-        await (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.detachSession(sessionId).catch(() => {})
-        try {
-          const located = ctx.get('sessionPersistence')?.locate?.({ id: sessionId, cwd })
-          if (located?.path) await rm(path.dirname(located.path), { recursive: true, force: true }).catch(() => {})
-        } catch {}
+      let disposed = false
+      try {
+        await handle?.dispose()
+        disposed = Boolean(handle)
+      } finally {
+        if (!published && disposed) {
+          try {
+            if (await removePersistedSession(sessionId, cwd, ownership)) await detachSessionWorkspace(sessionId, cwd)
+          } catch {}
+        }
       }
     }
   }

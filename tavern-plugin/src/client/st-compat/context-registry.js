@@ -601,6 +601,14 @@ function installStVirtualContext(options) {
 		const current = buildCurrentCharacterView();
 		if (!current) return false;
 		const data = current.data && typeof current.data === "object" ? current.data : current;
+		const submitted = safeCopy(data);
+		const originalRegexes = (cachedCharSource?.data || cachedCharSource)?.extensions?.regex_scripts;
+		// Reading the session snapshot must not cause an unrelated edit to submit
+		// its old Regex list over a newer library copy.
+		if (context().characterResourceAccess && Array.isArray(originalRegexes)
+			&& JSON.stringify(submitted.extensions?.regex_scripts) === JSON.stringify(originalRegexes)) {
+			delete submitted.extensions.regex_scripts;
+		}
 		const payload = {
 			avatar: current.avatar || current.path || "",
 			name: data.name || current.name || "",
@@ -616,7 +624,7 @@ function installStVirtualContext(options) {
 			tags: Array.isArray(data.tags) ? safeCopy(data.tags) : undefined,
 			creator: data.creator,
 			character_version: data.character_version,
-			data: safeCopy(data)
+			data: submitted
 		};
 		if (typeof win.fetch === "function") {
 			const headers = typeof facade.getRequestHeaders === "function"

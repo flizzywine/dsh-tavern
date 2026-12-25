@@ -14,8 +14,9 @@ const chatId = 'fixture-chat'
 const marker = 'public-shell-marker@1'
 const loader = { id: 'fixture-loader', type: 'script', enabled: true, content: '```js\n// ' + marker + '\n```' }
 const disabled = { id: 'disabled', type: 'script', enabled: false, content: '// disabled marker\n' + 'x'.repeat(3_897_054) }
-const snapshot = { name: 'Snapshot', first_mes: 'Opening', extensions: { tavern_helper: { scripts: [loader, disabled] } } }
-const live = { ...snapshot, extensions: { tavern_helper: { scripts: [{ ...loader, content: '// New library copy' }] } } }
+const regex = { id: 'snapshot-regex', scriptName: 'Snapshot regex', findRegex: '/before/g', replaceString: 'after', disabled: true, placement: [2], custom: { scope: 'snapshot' } }
+const snapshot = { name: 'Snapshot', first_mes: 'Opening', extensions: { regex_scripts: [regex], tavern_helper: { scripts: [loader, disabled] } } }
+const live = { ...snapshot, extensions: { regex_scripts: [{ ...regex, id: 'library-regex' }], tavern_helper: { scripts: [{ ...loader, content: '// New library copy' }] } } }
 const journal = createChatJournalStore({ dataRoot: root })
 await mkdir(join(root, 'resources', 'cards'), { recursive: true })
 await writeFile(join(root, 'sessions.json'), JSON.stringify({ [sessionId]: chatId }))
@@ -77,13 +78,25 @@ try {
   assert.equal((await host.readSessionResource(scriptAccess.token)).body, coldResource)
   console.log(`script resource ${Buffer.byteLength(coldResource)} bytes; HTTP handler ${coldHttpMs.toFixed(2)} ms cold / ${(performance.now() - warmStart).toFixed(2)} ms warm; local parse and assertion ${(warmStart - start).toFixed(2)} ms`)
 
-  const app = helperHostHarness({ ...helper, characterResourceAccess: cardAccess }, { scripts: view.tavernHelperScripts, XMLHttpRequest: FixtureXHR })
+  let savedCard
+  const app = helperHostHarness({ ...helper, characterResourceAccess: cardAccess }, {
+    scripts: view.tavernHelperScripts, XMLHttpRequest: FixtureXHR,
+    fetch: async (_url, { body }) => { savedCard = JSON.parse(body); return { ok: true, status: 200 } }
+  })
   const w = app.window
   w.__dshTavernHelperSetCurrentScript(loader.id)
   assert.deepEqual(xhr, [])
   const ctx = w.SillyTavern.getContext()
   const character = ctx.characters[ctx.characterId]
   assert.equal(character.data.name, snapshot.name)
+  assert.deepEqual(JSON.parse(JSON.stringify(character.data.extensions.regex_scripts)), [regex])
+  const enabledCharacters = () => ctx.extensionSettings.tavern_helper.script.enabled.characters
+  assert.ok(enabledCharacters().includes(character.avatar), 'Workshop checks the avatar key')
+  assert.ok(enabledCharacters().includes(character.name), 'Tavern Helper 4.8 checks the name key')
+  assert.equal(ctx.characters.length, 1)
+  const otherCharacter = ctx.getOneCharacter('other-character.png')
+  app.reply(app.calls().at(-1), {})
+  assert.equal(await otherCharacter, undefined)
   assert.equal(character.shallow, undefined)
   const fromGetCharacter = await w.getCharacter('current')
   const charData = w.getCharData('current')
@@ -107,6 +120,30 @@ try {
   w.replaceScriptTrees([{ id: 'global' }], { type: 'global' })
   assert.equal(w.getScriptTrees({ type: 'global' })[0].id, 'global')
   assert.equal(w.getScriptTrees({ type: 'preset' }).length, 0)
+
+  await ctx.saveCharacter()
+  assert.equal(savedCard.data.extensions.regex_scripts, undefined, 'unrelated saves omit the authored snapshot Regex')
+  character.data.extensions.regex_scripts[0].disabled = false
+  await ctx.saveCharacter()
+  assert.equal(savedCard.data.extensions.regex_scripts[0].disabled, false)
+
+  const saveSettings = ctx.saveSettingsDebounced()
+  await new Promise(resolve => setImmediate(resolve))
+  const settingsCall = app.calls().at(-1)
+  assert.equal(settingsCall.method, 'saveTavernExtensionSettings')
+  assert.equal(settingsCall.args.settings.tavern_helper, undefined)
+  app.reply(settingsCall, { updated: true, extensionSettings: {} })
+  await saveSettings
+
+  // Muting the last card script leaves only host-owned scripts in an MVU frame.
+  await host.rpc('setCardScriptMuted', { sessionId, id: loader.id, muted: true })
+  const { view: muted } = await host.rpc('getSession', viewArgs)
+  assert.deepEqual(muted.tavernHelperScripts, [])
+  const off = helperHostHarness({ ...helper, characterResourceAccess: cardAccess, extensionSettings: {
+    tavern_helper: { script: { enabled: { characters: [character.avatar, 'other-character.png'] } } }
+  } }, { scripts: [...muted.tavernHelperScripts, { id: '__dsh_official_mvu__', system: 'official-mvu', content: '' }], XMLHttpRequest: FixtureXHR })
+  assert.equal(off.window.SillyTavern.getContext().extensionSettings.tavern_helper.script.enabled.characters.length, 0)
+  await host.rpc('setCardScriptMuted', { sessionId, id: loader.id, muted: false })
 
   const full = (await host.rpc('getTavernHelperContext', { sessionId })).context
   assert.equal(full.characterScriptAccess.revision, full.stateRevision)
@@ -132,6 +169,9 @@ try {
   const reload = ctx.getOneCharacter()
   app.reply(app.calls().at(-1), { contextWindow })
   const nextCharacter = await reload
+  assert.equal(nextCharacter.data.extensions.regex_scripts, undefined)
+  assert.ok(enabledCharacters().includes(nextCharacter.avatar))
+  assert.ok(!enabledCharacters().includes(character.avatar))
   assert.equal(w.getScriptTrees().length, 0)
   assert.ok(!xhr.includes(refreshed.characterScriptAccess.token))
   assert.equal(source(nextCharacter.data)[0].content, nextLoader.content)

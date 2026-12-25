@@ -89,7 +89,7 @@ async function harness(t, { gatewaySource, cordis }) {
       $stream(options) { const stream = new gateway.RemoteStream(connection, options); streams.push(stream); return stream },
     },
     get(name) {
-      assert.equal(name, 'remote.tavernSignals')
+      assert.ok(name === 'remote:tavernSignals' || name === 'remote.tavernSignals', `unexpected service lookup: ${name}`)
       return { follow(ids, abortSignal) { const queue = followQueue(ids, abortSignal); follows.push(queue); return queue } }
     },
     provide(name, value) { assert.equal(name, 'tavernSessionSignals'); service = value },

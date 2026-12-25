@@ -316,24 +316,3 @@ function useCompactionState(sessionId, paths) {
         running: Boolean(serverRunning || (localRunning && !settled))
     };
 }
-function CompactionLine(props) {
-    const h = React.createElement;
-    const status = useCompactionState(props.sessionId);
-    const local = status.local, live = status.live, state = status.state;
-    const warning = state && state.warning || "";
-    if (!isPlayMode(live.view && live.view.mode) || status.running) return null;
-    let phase = null, text = "";
-    // A failed run's text is diagnostic; players see only the history line 「这次未能整理较早的剧情。」.
-    const failedRun = local && local.phase === "failed" || warning && status.operation && status.operation.status !== "completed";
-    if (failedRun && !debugViewOn()) return null;
-    if (local && local.phase === "failed") { phase = "failed"; text = local.message || (globalThis.__dshTavernT?.("turnActions.da641c5a") ?? "压缩未完成"); }
-    else if (warning) { phase = "failed"; text = compactionMessage(warning); }
-    if (!phase) return null;
-    function dismiss() {
-        compactionRuns.set(props.sessionId, null);
-        if (warning) rpc("dismissCompactionWarning", { sessionId: props.sessionId }, props.sessionId).then(function () { liveTavernView.invalidate(props.sessionId); }, function (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.ea28ccdf") ?? "关闭压缩提示"), error); });
-    }
-    return h("div", { className: "fork-compaction-line", "data-phase": phase, role: "status" },
-        h("span", { className: "fork-compaction-text", title: text }, phase === "running" ? h(Spinner, { className: "fork-compaction-dots" }) : null, text),
-        phase === "failed" ? h("button", { type: "button", className: "fork-compaction-dismiss", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: dismiss }, "×") : null);
-}

@@ -1,5 +1,5 @@
 import { promptSection } from './prompt-section.js'
-import { sessionEvents, sessionSurfaceEvents } from './session-events.js'
+import { sessionSurfaceEvents } from './session-events.js'
 import { isPluginSource, isProducerSource } from './message-source.js'
 import { isCompactionCheckpointMessage } from './compaction-checkpoint.js'
 import { estimateCjkText } from './cjk-compaction.js'
@@ -179,6 +179,7 @@ export const STORY_SUMMARY_NOTE = promptSection('story_summary_note', '以下按
 // Carried volumes may use at most this share of the model's context window.
 export const STORY_VOLUMES_WINDOW_SHARE = 0.15
 const VOLUME_HEADER = /^【[^】\n]*(?:剧情摘要|前情总览)[^】\n]*】/gm
+const RECENT_MESSAGES_BLOCK = /<recent-messages>[\s\S]*?<\/recent-messages>/g
 const isCheckpoint = message => message?.role === 'user' && message.source !== null && typeof message.source === 'object' && 'compactionId' in message.source
 
 /** The volumes the latest summary holds; a summary written before volumes counts as one 前情总览. */
@@ -187,7 +188,9 @@ export function storySummaryVolumes(history) {
   const texts = (Array.isArray(checkpoint?.content) ? checkpoint.content : [])
     .filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text)
     // The native framing (preamble + tags), the note and the carried transcript are not volumes.
-    .filter(text => text.trim() && !text.includes('compacted-summary>') && !text.startsWith('<story_summary_note>\n') && !text.startsWith('【剧情摘要说明】') && !TRANSCRIPT_HEADER.test(text))
+    .filter(text => !text.includes('compacted-summary>'))
+    .map(text => text.replace(RECENT_MESSAGES_BLOCK, '').trim())
+    .filter(text => text && !text.startsWith('<story_summary_note>\n') && !text.startsWith('【剧情摘要说明】') && !TRANSCRIPT_HEADER.test(text))
   const volumes = []
   const legacy = text => ({ text: '【前情总览】\n' + text.trim(), through: null })
   for (const text of texts) {

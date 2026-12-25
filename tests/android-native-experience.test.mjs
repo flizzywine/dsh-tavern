@@ -117,6 +117,9 @@ test('原生会话保留真实列表，目标可绘制才一次滑入，无任�
   assert.match(pending, /move\(1\);[\s\S]*channel\.send\("select", row\.id, request, "scene", null\);/)
   assert.doesNotMatch(pending, /settle\(false\)|postOnAnimation|setAlpha\(0\)/)
   assert.match(drawer, /postVisualStateCallback\(pending,[\s\S]*if \(pending == request && !sessionFrameReady\)[\s\S]*channel.send\("checkReveal", null, pending\)/)
+  assert.match(drawer, /private final Runnable revealFallback =/)
+  assert.match(drawer, /postDelayed\(revealFallback, 100\);/)
+  assert.match(drawer, /removeCallbacks\(revealFallback\);\s*revealFallbackRequest = 0;/)
   assert.match(drawer, /"revealReady"\.equals\(type\) && sceneHandoff/)
   assert.match(drawer, /private void revealSession\(int request\) \{[\s\S]*sessionFrameReady = true;[\s\S]*channel\.send\("revealSession", null, request\);[\s\S]*if \(pending == request\) settle\(false\);/)
   assert.match(drawer, /if \(!target && \(cancelledRequest != 0 \|\| !DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\)\) return;/)
@@ -148,6 +151,13 @@ test('APK 新建、管理和确认弹窗等网页绘制后再收起抽屉，Logo
   assert.match(pages, /root\.openPanel\(type \+ ":" \+ row\.id\)/)
   assert.doesNotMatch(pages, /revealConfirmation|directPanels|sessionActions/)
   assert.doesNotMatch(pages, /"library"|"startCard"|cardDetail/)
+  // 模式切换滑块、列表方向性过渡、分组折叠箭头平滑旋转与减弱动效门控
+  assert.match(sidebar, /private View modeIndicator;/)
+  assert.match(sidebar, /ValueAnimator\.ofFloat\(0f, 1f\)/)
+  assert.match(sidebar, /setInterpolator\(NativeSessionDrawer\.EASING\)/)
+  assert.match(sidebar, /animateListModeEnter\(/)
+  assert.match(sidebar, /arrow\.animate\(\)\.rotation\(targetRot\)\.setDuration\(180L\)/)
+  assert.match(sidebar, /!root\.reduced && ValueAnimator\.areAnimatorsEnabled\(\)/)
 })
 
 test('原生侧栏不再保留旧版列表和切回网页侧栏的入口', () => {
@@ -446,12 +456,6 @@ public final class ExperienceLogicDriver {
         check(DrawerMotion.matches("ABC", "中文 · 标签", true, "bc", true), "会话名称忽略大小写");
         check(DrawerMotion.matches("ABC", "中文 · 标签", false, "标签", false), "标签搜索");
         check(!DrawerMotion.matches("ABC", "中文", false, "", true), "仅收藏过滤");
-        check(DrawerMotion.springPosition(0.3f, 1f, 0f, 0f) == 0.3f, "弹簧 t=0 保持起点");
-        check(DrawerMotion.springPosition(0.3f, 1f, 2f, 1.5f) > 0.999f, "弹簧收尾贴近终点");
-        check(DrawerMotion.springPosition(0.3f, 1f, 6f, 0.05f) > DrawerMotion.springPosition(0.3f, 1f, 0f, 0.05f), "同向初速度加快前段收敛");
-        check(DrawerMotion.springPosition(0.3f, 1f, -100f, 0.05f) >= 0f && DrawerMotion.springPosition(0.3f, 1f, 100f, 0.05f) <= 1f, "弹簧输出始终钳制在 [0, 1]");
-        check(DrawerMotion.springDurationMs(true, 1f, 4f) < DrawerMotion.springDurationMs(true, 1f, 0f), "同向甩动缩短落位时长");
-        check(DrawerMotion.springDurationMs(true, 0.01f, 10f) >= 110 && DrawerMotion.springDurationMs(true, 1f, -10f) <= 340, "弹簧时长钳制在合理区间");
         System.out.println("ALL_JAVA_LOGIC_OK");
     }
 }
@@ -807,14 +811,4 @@ test('APK 会话列表按住时保留当前行，松手或取消后应用最新�
   assert.match(drawer, /if \(pending != 0 \|\| \(\(touchingSessions \|\| .*&& data\.getBoolean\("collapsed"\)\)\) \{\s*deferredList = data;\s*return;/)
   assert.match(list, /ACTION_UP \|\| action == MotionEvent\.ACTION_CANCEL\) \{\s*touchingSessions = false;[\s\S]*post\([\s\S]*if \(!touchingSessions && open && !dragging\) flushList\(\)/)
   assert.match(drawer, /void hide\(\) \{\s*if \(cancelledRequest != 0 \|\| !DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;\s*touchingSessions = false;/)
-  assert.match(drawer, /settle\(DrawerMotion\.settle\(progress, velocity, startedOpen, cancelled\), velocity\)/)
-  assert.match(drawer, /DrawerMotion\.springPosition\(/)
-  const nav = readFileSync(path.join(BIONIC_DIR, 'DrawerNavigator.java'), 'utf8')
-  const composer = readFileSync(path.join(BIONIC_DIR, 'FloatingComposer.java'), 'utf8')
-  assert.match(nav, /animatePage\(pop, speedPx\)/)
-  assert.match(nav, /pageBelow\(this\)/)
-  assert.match(nav, /0\.12f \* \(1f - f\)/)
-  assert.match(composer, /TransitionManager\.beginDelayedTransition\(card, transition\)/)
-  assert.match(composer, /dismissAnimated\(panel, backdrop, row, window, exiting\)/)
-  assert.match(composer, /if \(dialog == panel\) \{[\s\S]*Insets safe = insets\.getInsets/)
 })

@@ -1,6 +1,5 @@
 import { applyPendingOpeningCommand, parseOpeningCommand, parsePendingOpeningCommand } from './opening-command.js'
 import { parseOpeningScriptStart, resolveOpeningSetup, openingWorldbookEnabled, applyOpeningVariables } from './opening-setup.js'
-import { worldbookContentDigest } from './worldbook-version.js'
 import { projectFullPromptTemplateState, applyFullPromptTemplateState } from './full-prompt-template-state.js'
 import { projectTavernHelperScripts } from './tavern-helper-scripts.js'
 import { mutateScriptPrompts } from './tavern-script-prompts.js'

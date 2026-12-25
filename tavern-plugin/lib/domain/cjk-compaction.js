@@ -3,6 +3,9 @@ import { surfaceTurnKeys, wholeTurnKeepIndex } from './context-turns.js'
 import { readCompactionPressure, requirePressureNumber } from './compaction-pressure-guard.js'
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u
 
+export const DEFAULT_CJK_COMPACTION_RETRIES = 1
+export const DEFAULT_RETAIN_RATIO = 0.16
+
 export function estimateCjkText(text = '') {
   if (typeof text !== 'string' || text.length === 0) return 0
   let units = 0
@@ -83,7 +86,7 @@ export async function compactCjkIfNeeded({ engine, agent, trigger, signal, nativ
     const capacity = requirePressureNumber(info?.context?.contextWindow, 'capacity', true)
     const threshold = requirePressureNumber(Math.floor(capacity * policy.thresholdRatio), 'threshold', true)
     const retain = requirePressureNumber(override.retainRatio !== undefined ? Math.floor(capacity * override.retainRatio)
-      : policy.retainTokens ?? Math.floor(capacity * policy.retainRatio), 'retained tail')
+      : policy.retainTokens ?? Math.floor(capacity * (policy.retainRatio ?? DEFAULT_RETAIN_RATIO)), 'retained tail')
     if (retain >= threshold) throw new Error('Tavern compaction: retained tail must be smaller than the threshold')
     const measurement = measureCompactionSurface(session, meter)
     requirePressureNumber(measurement.totalTokens, 'input tokens')
@@ -104,8 +107,11 @@ export async function compactCjkIfNeeded({ engine, agent, trigger, signal, nativ
   measurement = measureCompactionSurface(session, meter)
   // pruning and every retry must still meet the admission threshold.
   const targetTokens = threshold
+  const compactionRetries = Number.isInteger(policy.compactionRetries) && policy.compactionRetries >= 0
+    ? policy.compactionRetries
+    : DEFAULT_CJK_COMPACTION_RETRIES
   let result = null, tailBudget = retain
-  for (let attempt = 0; attempt <= policy.compactionRetries && measurement.totalTokens >= targetTokens; attempt++) {
+  for (let attempt = 0; attempt <= compactionRetries && measurement.totalTokens >= targetTokens; attempt++) {
     let range = selectCjkCompactionRange(session, measurement, tailBudget, balancedBefore)
     // Avoid spending a call on just the old summary, even on the first attempt.
     while (!range && tailBudget > 0) {

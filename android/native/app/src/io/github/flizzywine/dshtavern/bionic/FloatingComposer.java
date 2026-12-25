@@ -18,11 +18,8 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.text.style.ReplacementSpan;
 import android.text.style.StyleSpan;
-import android.transition.ChangeBounds;
-import android.transition.Fade;
-import android.transition.TransitionManager;
-import android.transition.TransitionSet;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -36,6 +33,7 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -48,6 +46,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -67,8 +66,21 @@ final class FloatingComposer extends TavernPageChannel {
 
     private final Activity activity;
     private Dialog dialog;
+    private ActiveBodyEdit bodyEditSession;
     private WebView page;
     private boolean suppressIme;
+
+    private static final class ActiveBodyEdit {
+        final int request;
+        final Runnable onSaved;
+        final Consumer<String> onError;
+
+        ActiveBodyEdit(int request, Runnable onSaved, Consumer<String> onError) {
+            this.request = request;
+            this.onSaved = onSaved;
+            this.onError = onError;
+        }
+    }
 
     FloatingComposer(Activity activity) {
         super("dsh-native-composer-v1");
@@ -119,14 +131,28 @@ final class FloatingComposer extends TavernPageChannel {
     @Override void receive(String type, JSONObject event) throws JSONException {
         if ("ready".equals(type)) {
             attached = true;
-            post(new JSONObject().put("type", "attached"));
+            post(new JSONObject().put("type", "attached").put("bodyEdit", true));
         } else if (attached && "open".equals(type)) {
             int request = event.getInt("request");
             if (dialog != null || !activity.hasWindowFocus() || activity.isFinishing()) {
                 post(new JSONObject().put("type", "cancel").put("request", request));
                 return;
             }
-            open(request, event);
+            if ("body-edit".equals(event.optString("mode"))) {
+                openBodyEdit(request, event);
+            } else {
+                open(request, event);
+            }
+        } else if ("editSaved".equals(type)) {
+            int request = event.optInt("request", -1);
+            if (bodyEditSession != null && bodyEditSession.request == request) {
+                bodyEditSession.onSaved.run();
+            }
+        } else if ("editError".equals(type)) {
+            int request = event.optInt("request", -1);
+            if (bodyEditSession != null && bodyEditSession.request == request) {
+                bodyEditSession.onError.accept(event.optString("message", "保存失败"));
+            }
         } else if ("close".equals(type)) {
             dismiss();
         }
@@ -137,6 +163,7 @@ final class FloatingComposer extends TavernPageChannel {
     }
 
     @Override void reset() {
+        bodyEditSession = null;
         if (dialog != null) {
             dialog.setOnDismissListener(null);
             dialog.dismiss();
@@ -328,6 +355,8 @@ final class FloatingComposer extends TavernPageChannel {
         final EditText field;
         final View panel;
         final View symbols;
+        boolean bodyEdit;
+        View[] extraFixed;
         int available;
         boolean expanded;
 
@@ -340,6 +369,25 @@ final class FloatingComposer extends TavernPageChannel {
         void apply() {
             if (available <= 0) return;
             int line = Math.max(dp(24), field.getLineHeight());
+            if (bodyEdit) {
+                int extra = 0;
+                if (extraFixed != null) {
+                    for (View view : extraFixed) {
+                        if (view != null && view.getVisibility() == View.VISIBLE) {
+                            int measured = view.getHeight();
+                            extra += measured > 0 ? measured : dp(38);
+                        }
+                    }
+                }
+                int fixed = dp(76)
+                        + extra
+                        + (symbols.getVisibility() == View.VISIBLE ? dp(38) : 0)
+                        + (panel.getVisibility() == View.VISIBLE ? dp(136) : 0);
+                int desired = expanded ? available : line * 8 + dp(20);
+                int max = Math.max(dp(48), Math.min(desired, available - fixed));
+                field.setMaxHeight(max);
+                return;
+            }
             int desired = line * (expanded ? 12 : 5) + dp(20);
             int fixed = dp(84)
                     + (symbols.getVisibility() == View.VISIBLE ? dp(38) : 0)
@@ -349,43 +397,9 @@ final class FloatingComposer extends TavernPageChannel {
         }
     }
 
-    private void animateCardLayout(ViewGroup card) {
-        if (card == null || !card.isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) return;
-        TransitionSet transition = new TransitionSet()
-                .setOrdering(TransitionSet.ORDERING_TOGETHER)
-                .addTransition(new ChangeBounds())
-                .addTransition(new Fade())
-                .setDuration(150)
-                .setInterpolator(new DecelerateInterpolator());
-        TransitionManager.beginDelayedTransition(card, transition);
-    }
-
-    private void dismissAnimated(Dialog panel, FrameLayout backdrop, LinearLayout row, Window window, boolean[] exiting) {
-        if (dialog != panel || exiting[0]) return;
-        if (!ValueAnimator.areAnimatorsEnabled()) {
-            panel.dismiss();
-            return;
-        }
-        exiting[0] = true;
-        backdrop.animate().cancel();
-        row.animate().cancel();
-        row.animate().translationY(dp(16)).alpha(0f).setDuration(125)
-                .setInterpolator(new DecelerateInterpolator()).start();
-        ValueAnimator shade = ValueAnimator.ofInt(0x44, 0);
-        shade.setDuration(140);
-        shade.addUpdateListener(anim -> {
-            if (dialog == panel) backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | 0x050909);
-        });
-        shade.start();
-        WindowInsetsController controller = window.getInsetsController();
-        if (controller != null) controller.hide(WindowInsets.Type.ime());
-        backdrop.postDelayed(() -> { if (dialog == panel) panel.dismiss(); }, 280);
-    }
-
     private final class QuickPanel {
         final EditText field;
         final ComposerLayout layout;
-        final ViewGroup card;
         final LinearLayout wrap;
         final TextView title;
         final ScrollView scroll;
@@ -394,11 +408,10 @@ final class FloatingComposer extends TavernPageChannel {
         final int accent;
         String openName;
 
-        QuickPanel(EditText field, ComposerLayout layout, ViewGroup card, LinearLayout wrap, TextView title,
+        QuickPanel(EditText field, ComposerLayout layout, LinearLayout wrap, TextView title,
                    ScrollView scroll, LinearLayout list, int ink, int accent) {
             this.field = field;
             this.layout = layout;
-            this.card = card;
             this.wrap = wrap;
             this.title = title;
             this.scroll = scroll;
@@ -412,7 +425,6 @@ final class FloatingComposer extends TavernPageChannel {
                 hide();
                 return;
             }
-            animateCardLayout(card);
             openName = name;
             title.setText(heading);
             list.removeAllViews();
@@ -445,7 +457,6 @@ final class FloatingComposer extends TavernPageChannel {
 
         void hide() {
             if (wrap.getVisibility() == View.GONE) return;
-            animateCardLayout(card);
             wrap.setVisibility(View.GONE);
             openName = null;
             layout.apply();
@@ -542,6 +553,28 @@ final class FloatingComposer extends TavernPageChannel {
         }
     }
 
+    private static final class PartUndoState {
+        final List<UndoSnapshot> undo = new ArrayList<>();
+        final List<UndoSnapshot> redo = new ArrayList<>();
+        UndoSnapshot last;
+    }
+
+    private void saveUndoState(UndoHistory history, PartUndoState target) {
+        target.undo.clear();
+        target.undo.addAll(history.undo);
+        target.redo.clear();
+        target.redo.addAll(history.redo);
+        target.last = history.last;
+    }
+
+    private void loadUndoState(UndoHistory history, PartUndoState source) {
+        history.undo.clear();
+        history.undo.addAll(source.undo);
+        history.redo.clear();
+        history.redo.addAll(source.redo);
+        history.last = source.last != null ? source.last : history.snapshot();
+    }
+
     private static final class MarkdownMarkerSpan extends ReplacementSpan {
         final boolean bullet;
         final Paint dot;
@@ -573,6 +606,477 @@ final class FloatingComposer extends TavernPageChannel {
         }
     }
 
+    private void openBodyEdit(int request, JSONObject event) throws JSONException {
+        JSONArray rawTexts = event.optJSONArray("texts");
+        if (rawTexts == null || rawTexts.length() == 0) {
+            post(new JSONObject().put("type", "cancel").put("request", request));
+            return;
+        }
+        final List<String> originalTexts = new ArrayList<>(rawTexts.length());
+        final List<String> drafts = new ArrayList<>(rawTexts.length());
+        final int[] carets = new int[rawTexts.length()];
+        final List<PartUndoState> undoStates = new ArrayList<>(rawTexts.length());
+        for (int i = 0; i < rawTexts.length(); i++) {
+            String value = rawTexts.optString(i, "");
+            originalTexts.add(value);
+            drafts.add(value);
+            carets[i] = value.length();
+            PartUndoState st = new PartUndoState();
+            st.last = new UndoSnapshot(value, new ArrayList<>(), value.length());
+            undoStates.add(st);
+        }
+
+        boolean dark = event.optBoolean("dark");
+        int surface = dark ? 0xff182523 : 0xfffffdf9;
+        int ink = dark ? 0xfff4f7f7 : 0xff29241f;
+        int dim = withAlpha(ink, 0x99);
+        int accent = event.optInt("accent", dark ? 0xff56e1cb : 0xffa9583b) | 0xff000000;
+        int errorBg = dark ? 0xff462222 : 0xfffbeaea;
+        int errorInk = dark ? 0xffffa8a8 : 0xffa63232;
+        String titleText = event.optString("title", "编辑正文");
+        String subtitleText = event.optString("subtitle", "").trim();
+        boolean hasHtml = event.optBoolean("hasHtml", false);
+        String htmlHint = event.optString("htmlHint", "HTML 内容保持原样").trim();
+        String saveLabel = event.optString("saveLabel", "保存");
+        String savingLabel = event.optString("savingLabel", "保存中…");
+        String cancelLabel = event.optString("cancelLabel", "取消");
+        final List<String> characters = strings(event.optJSONArray("characters"), 20);
+        List<String> loadedPhrases = strings(event.optJSONArray("phrases"), 12);
+        final List<String> phrases = loadedPhrases.isEmpty()
+                ? new ArrayList<>(Arrays.asList(DEFAULT_PHRASES)) : loadedPhrases;
+
+        Dialog panel = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
+        Window window = panel.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setDecorFitsSystemWindows(false);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        window.setAttributes(params);
+        window.setStatusBarContrastEnforced(false);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        window.setNavigationBarContrastEnforced(false);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+
+        FrameLayout backdrop = new FrameLayout(activity);
+        backdrop.setBackgroundColor(0x55050909);
+
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.BOTTOM);
+        row.setClickable(true);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        row.setPadding(dp(8), dp(4), dp(8), dp(4));
+        backdrop.addView(row, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM));
+
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClickable(true);
+        card.setClipChildren(false);
+        card.setPadding(dp(12), dp(8), dp(12), dp(10));
+        GradientDrawable bg = rounded(surface, dp(20));
+        bg.setStroke(dp(1), withAlpha(accent, 77));
+        card.setBackground(bg);
+        card.setElevation(dp(8));
+        row.addView(card, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        // 1. 顶部标题栏
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(2), 0, 0, dp(4));
+
+        TextView titleView = new TextView(activity);
+        titleView.setText(titleText);
+        titleView.setTextSize(14);
+        titleView.setTextColor(ink);
+        titleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        header.addView(titleView, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+
+        if (hasHtml && !htmlHint.isEmpty()) {
+            TextView htmlPill = new TextView(activity);
+            htmlPill.setText(htmlHint);
+            htmlPill.setTextSize(11);
+            htmlPill.setTextColor(dim);
+            htmlPill.setSingleLine(true);
+            htmlPill.setEllipsize(TextUtils.TruncateAt.END);
+            htmlPill.setPadding(dp(7), dp(2), dp(7), dp(2));
+            htmlPill.setBackground(rounded(withAlpha(ink, 18), dp(10)));
+            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            pillParams.setMargins(dp(8), 0, dp(4), 0);
+            header.addView(htmlPill, pillParams);
+        }
+
+        View headerSpacer = new View(activity);
+        header.addView(headerSpacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
+
+        TextView cancelBtn = new TextView(activity);
+        cancelBtn.setText(cancelLabel);
+        cancelBtn.setTextSize(14);
+        cancelBtn.setTextColor(dim);
+        cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setMinHeight(dp(36));
+        cancelBtn.setPadding(dp(10), 0, dp(6), 0);
+        cancelBtn.setClickable(true);
+        cancelBtn.setFocusable(false);
+        header.addView(cancelBtn, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        card.addView(header, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        // 2. 副标题
+        TextView subtitleView = new TextView(activity);
+        subtitleView.setText(subtitleText);
+        subtitleView.setTextSize(12);
+        subtitleView.setTextColor(dim);
+        subtitleView.setMaxLines(3);
+        subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+        subtitleView.setPadding(dp(2), 0, dp(2), dp(6));
+        subtitleView.setVisibility(subtitleText.isEmpty() ? View.GONE : View.VISIBLE);
+        card.addView(subtitleView, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        // 3. 错误提示条
+        TextView errorView = new TextView(activity);
+        errorView.setTextSize(13);
+        errorView.setTextColor(errorInk);
+        errorView.setPadding(dp(10), dp(7), dp(10), dp(7));
+        errorView.setBackground(rounded(errorBg, dp(10)));
+        errorView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams errorParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        errorParams.setMargins(0, 0, 0, dp(6));
+        card.addView(errorView, errorParams);
+
+        // 4. 多段切换条
+        HorizontalScrollView partScroll = new HorizontalScrollView(activity);
+        partScroll.setHorizontalScrollBarEnabled(false);
+        partScroll.setVisibility(drafts.size() > 1 ? View.VISIBLE : View.GONE);
+        LinearLayout partStrip = new LinearLayout(activity);
+        partStrip.setOrientation(LinearLayout.HORIZONTAL);
+        partStrip.setGravity(Gravity.CENTER_VERTICAL);
+        partStrip.setPadding(0, 0, 0, dp(6));
+        partScroll.addView(partStrip, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        card.addView(partScroll, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        // 5. 快捷面板
+        LinearLayout panelWrap = new LinearLayout(activity);
+        panelWrap.setOrientation(LinearLayout.VERTICAL);
+        panelWrap.setVisibility(View.GONE);
+        LinearLayout panelHeader = new LinearLayout(activity);
+        panelHeader.setOrientation(LinearLayout.HORIZONTAL);
+        panelHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView panelTitle = new TextView(activity);
+        panelTitle.setTextSize(14);
+        panelTitle.setTextColor(accent);
+        panelTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        panelHeader.addView(panelTitle, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+        TextView panelClose = new TextView(activity);
+        panelClose.setText("×");
+        panelClose.setTextSize(18);
+        panelClose.setTextColor(dim);
+        panelClose.setGravity(Gravity.CENTER);
+        panelClose.setPadding(dp(8), dp(2), dp(8), dp(2));
+        panelClose.setContentDescription("关闭");
+        panelClose.setClickable(true);
+        panelClose.setFocusable(false);
+        panelHeader.addView(panelClose, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        panelWrap.addView(panelHeader, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        ScrollView panelScroll = new ScrollView(activity);
+        LinearLayout panelList = new LinearLayout(activity);
+        panelList.setOrientation(LinearLayout.VERTICAL);
+        panelScroll.addView(panelList, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        panelWrap.addView(panelScroll, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        // 6. 快捷符号栏
+        LinearLayout symbols = new LinearLayout(activity);
+        symbols.setOrientation(LinearLayout.HORIZONTAL);
+        symbols.setGravity(Gravity.CENTER_VERTICAL);
+        symbols.setPadding(0, dp(2), 0, dp(2));
+
+        // 7. 主编辑框
+        EditText field = new EditText(activity);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_ENTER_ACTION);
+        field.setTextColor(ink);
+        field.setHintTextColor((ink & 0xffffff) | 0x99000000);
+        field.setHint(event.optString("hint", "输入内容…"));
+        field.setTextSize(16);
+        field.setLineSpacing(dp(3), 1f);
+        field.setGravity(Gravity.START | Gravity.TOP);
+        field.setBackground(null);
+        field.setMinHeight(dp(96));
+        field.setMaxHeight(dp(220));
+        field.setPadding(dp(2), dp(6), dp(2), dp(8));
+        field.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        field.setVerticalScrollBarEnabled(true);
+        field.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        field.setText(drafts.get(0));
+        field.setSelection(drafts.get(0).length());
+        updateMarkdownSpans(field.getText(), accent);
+
+        // 8. 底部工具栏
+        LinearLayout tools = new LinearLayout(activity);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setPadding(0, dp(6), 0, 0);
+
+        ComposerLayout layout = new ComposerLayout(field, panelWrap, symbols);
+        layout.bodyEdit = true;
+        layout.extraFixed = new View[]{header, subtitleView, errorView, partScroll};
+        QuickPanel quickPanel = new QuickPanel(field, layout, panelWrap, panelTitle, panelScroll, panelList, ink, accent);
+        panelClose.setOnClickListener(v -> quickPanel.hide());
+
+        card.addView(panelWrap, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        card.addView(symbols, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        card.addView(field, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        card.addView(tools, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        UndoHistory history = new UndoHistory(field);
+        final int[] activePart = {0};
+        final boolean[] busy = {false};
+        final boolean[] finished = {false};
+        final boolean[] imeVisible = {false};
+        final List<TextView> partTabs = new ArrayList<>();
+
+        Runnable syncActivePart = () -> {
+            int idx = activePart[0];
+            drafts.set(idx, field.getText().toString());
+            carets[idx] = Math.max(0, Math.min(field.getText().length(), field.getSelectionEnd()));
+            saveUndoState(history, undoStates.get(idx));
+        };
+
+        Runnable refreshPartTabs = () -> {
+            for (int i = 0; i < partTabs.size(); i++) {
+                TextView tab = partTabs.get(i);
+                boolean selected = i == activePart[0];
+                tab.setTextColor(selected ? (Color.luminance(accent) > .4f ? 0xff10312c : Color.WHITE) : dim);
+                tab.setBackground(rounded(selected ? accent : withAlpha(ink, 18), dp(14)));
+            }
+        };
+
+        if (drafts.size() > 1) {
+            for (int i = 0; i < drafts.size(); i++) {
+                final int targetIdx = i;
+                TextView tab = new TextView(activity);
+                tab.setText("第 " + (i + 1) + " 段");
+                tab.setTextSize(12);
+                tab.setGravity(Gravity.CENTER);
+                tab.setPadding(dp(11), dp(5), dp(11), dp(5));
+                tab.setMinHeight(dp(28));
+                tab.setClickable(true);
+                tab.setFocusable(false);
+                tab.setOnClickListener(v -> {
+                    if (busy[0] || targetIdx == activePart[0]) return;
+                    syncActivePart.run();
+                    activePart[0] = targetIdx;
+                    history.applying = true;
+                    String nextText = drafts.get(targetIdx);
+                    field.setText(nextText);
+                    int nextCaret = Math.max(0, Math.min(nextText.length(), carets[targetIdx]));
+                    field.setSelection(nextCaret);
+                    updateMarkdownSpans(field.getText(), accent);
+                    history.applying = false;
+                    loadUndoState(history, undoStates.get(targetIdx));
+                    refreshPartTabs.run();
+                    field.requestFocus();
+                });
+                partTabs.add(tab);
+                LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+                tabParams.setMargins(0, 0, dp(6), 0);
+                partStrip.addView(tab, tabParams);
+            }
+            refreshPartTabs.run();
+        }
+
+        TextView quote = button("「」", "对话引号", ink, 17, () -> insertPair(field, "「", "」"));
+        TextView action = button("* *", "动作描写", ink, 17, () -> insertPair(field, "*", "*"));
+        TextView bracket = button("（ ）", "括号", ink, 17, () -> insertPair(field, "（", "）"));
+        TextView ellipsis = button("…", "省略号", ink, 17, () -> insertQuickText(field, "……", false));
+        TextView list = button("-", "列表项", ink, 17, () -> insertListMarker(field));
+        TextView person = button("@", "插入人物", ink, 17, () -> quickPanel.toggle("人物", "插入人物", characters));
+        TextView expand = button("⤢", "展开编辑", ink, 17, () -> {});
+        expand.setOnClickListener(v -> {
+            layout.expanded = !layout.expanded;
+            layout.apply();
+            expand.setTextColor(layout.expanded ? accent : ink);
+        });
+        for (TextView btn : new TextView[]{quote, action, bracket, ellipsis, list, person, expand}) {
+            symbols.addView(btn, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        }
+
+        TextView swap = button("{}", "快捷符号", dim, 14, () -> {});
+        swap.setOnClickListener(v -> {
+            symbols.setVisibility(symbols.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            swap.setTextColor(symbols.getVisibility() == View.VISIBLE ? dim : accent);
+            layout.apply();
+        });
+        TextView phraseButton = button("常用语", "常用语", dim, 14,
+                () -> quickPanel.toggle("常用语", "常用语", phrases));
+        TextView undo = button("↶", "撤销（长按重做）", dim, 17, history::undo);
+        undo.setLongClickable(true);
+        undo.setOnLongClickListener(v -> {
+            history.redo();
+            return true;
+        });
+
+        TextView saveBtn = new TextView(activity);
+        saveBtn.setText(saveLabel);
+        saveBtn.setTextSize(14);
+        saveBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        saveBtn.setTextColor(Color.luminance(accent) > .4f ? 0xff10312c : Color.WHITE);
+        saveBtn.setGravity(Gravity.CENTER);
+        saveBtn.setMinHeight(dp(36));
+        saveBtn.setPadding(dp(18), 0, dp(18), 0);
+        saveBtn.setBackground(rounded(accent, dp(18)));
+        saveBtn.setClickable(true);
+        saveBtn.setFocusable(false);
+
+        tools.addView(swap, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        tools.addView(phraseButton, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        tools.addView(undo, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        View toolSpacer = new View(activity);
+        tools.addView(toolSpacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
+        tools.addView(saveBtn, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+
+        final View[] interactiveViews = {field, cancelBtn, saveBtn, swap, phraseButton, undo,
+                quote, action, bracket, ellipsis, list, person, expand};
+
+        Runnable applyBusy = () -> {
+            boolean enabled = !busy[0];
+            for (View v : interactiveViews) {
+                v.setEnabled(enabled);
+                v.setAlpha(enabled ? 1f : 0.55f);
+            }
+            for (TextView tab : partTabs) {
+                tab.setEnabled(enabled);
+            }
+            saveBtn.setText(busy[0] ? savingLabel : saveLabel);
+        };
+
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable text) {
+                boolean composing = BaseInputConnection.getComposingSpanStart(text) >= 0;
+                if (!composing) {
+                    updateMarkdownSpans(text, accent);
+                    if (!history.applying) history.record();
+                }
+            }
+        });
+
+        cancelBtn.setOnClickListener(v -> {
+            if (!busy[0]) panel.dismiss();
+        });
+
+        saveBtn.setOnClickListener(v -> {
+            if (busy[0] || finished[0] || dialog != panel) return;
+            syncActivePart.run();
+            busy[0] = true;
+            errorView.setVisibility(View.GONE);
+            applyBusy.run();
+            layout.apply();
+            try {
+                JSONArray payloadTexts = new JSONArray();
+                for (String value : drafts) payloadTexts.put(value);
+                post(new JSONObject().put("type", "submit").put("request", request).put("texts", payloadTexts));
+            } catch (JSONException invalid) {
+                busy[0] = false;
+                applyBusy.run();
+                errorView.setText("无法提交编辑内容");
+                errorView.setVisibility(View.VISIBLE);
+                layout.apply();
+            }
+        });
+
+        // 遮罩点击：未修改直接关；已修改且键盘弹出时只收键盘；已修改且键盘收起时忽略防误触。
+        backdrop.setOnClickListener(v -> {
+            if (busy[0]) return;
+            syncActivePart.run();
+            boolean dirty = false;
+            for (int i = 0; i < drafts.size(); i++) {
+                if (!drafts.get(i).equals(originalTexts.get(i))) {
+                    dirty = true;
+                    break;
+                }
+            }
+            if (!dirty) {
+                panel.dismiss();
+            } else if (imeVisible[0]) {
+                WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) controller.hide(WindowInsets.Type.ime());
+            }
+        });
+
+        // 系统返回键：非 busy 状态可关闭，busy 状态拦截避免中断提交反馈。
+        panel.setOnKeyListener((d, keyCode, keyEvent) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && keyEvent.getAction() == KeyEvent.ACTION_UP) {
+                if (busy[0]) return true;
+                panel.dismiss();
+                return true;
+            }
+            return false;
+        });
+
+        // 绝不因键盘收起而自动 dismiss，只动态调整可用高度和底部内边距。
+        backdrop.setOnApplyWindowInsetsListener((view, insets) -> {
+            imeVisible[0] = insets.isVisible(WindowInsets.Type.ime());
+            Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.ime());
+            int free = activity.getWindowManager().getCurrentWindowMetrics().getBounds().height()
+                    - safe.top - safe.bottom - dp(24);
+            layout.available = Math.max(0, free);
+            layout.apply();
+            view.setPadding(safe.left + dp(9), safe.top + dp(6), safe.right + dp(9), safe.bottom + dp(8));
+            return insets;
+        });
+
+        ActiveBodyEdit session = new ActiveBodyEdit(request, () -> {
+            if (dialog != panel) return;
+            finished[0] = true;
+            busy[0] = false;
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) controller.hide(WindowInsets.Type.ime());
+            panel.dismiss();
+        }, message -> {
+            if (dialog != panel) return;
+            busy[0] = false;
+            applyBusy.run();
+            errorView.setText(message != null && !message.isEmpty() ? message : "保存失败");
+            errorView.setVisibility(View.VISIBLE);
+            layout.apply();
+            field.requestFocus();
+        });
+
+        panel.setContentView(backdrop);
+        window.setLayout(MATCH_PARENT, MATCH_PARENT);
+        panel.setOnDismissListener(d -> {
+            if (dialog != panel) return;
+            dialog = null;
+            if (bodyEditSession == session) bodyEditSession = null;
+            activity.getWindow().getDecorView().requestApplyInsets();
+            if (!finished[0]) {
+                try { post(new JSONObject().put("type", "cancel").put("request", request)); }
+                catch (JSONException invalid) { disconnect(); }
+            }
+        });
+        dialog = panel;
+        bodyEditSession = session;
+        suppressIme = true;
+        field.requestFocus();
+        window.setWindowAnimations(0);
+        panel.show();
+        layout.apply();
+        WindowInsetsController controller = window.getInsetsController();
+        if (controller != null) {
+            int icons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            controller.setSystemBarsAppearance(dark ? 0 : icons, icons);
+            controller.show(WindowInsets.Type.ime());
+        }
+    }
+
     private void open(int request, JSONObject event) throws JSONException {
         boolean dark = event.optBoolean("dark");
         int surface = dark ? 0xff182523 : 0xfffffdf9;
@@ -600,22 +1104,15 @@ final class FloatingComposer extends TavernPageChannel {
         window.setNavigationBarColor(Color.TRANSPARENT);
         window.setNavigationBarContrastEnforced(false);
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        final boolean[] sent = {false};
-        final boolean[] exiting = {false};
-        boolean animateOpen = ValueAnimator.areAnimatorsEnabled();
         FrameLayout backdrop = new FrameLayout(activity);
-        backdrop.setBackgroundColor(animateOpen ? 0x00050909 : 0x44050909);
+        backdrop.setBackgroundColor(0x44050909);
+        backdrop.setOnClickListener(v -> panel.dismiss());
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.BOTTOM);
         row.setClickable(true);
         row.setClipChildren(false);
         row.setClipToPadding(false);
         row.setPadding(dp(8), dp(4), dp(8), dp(4));
-        if (animateOpen) {
-            row.setTranslationY(dp(20));
-            row.setAlpha(0f);
-        }
-        backdrop.setOnClickListener(v -> dismissAnimated(panel, backdrop, row, window, exiting));
         backdrop.addView(row, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM));
 
         LinearLayout card = new LinearLayout(activity);
@@ -698,7 +1195,7 @@ final class FloatingComposer extends TavernPageChannel {
         tools.setPadding(0, dp(2), 0, 0);
 
         ComposerLayout layout = new ComposerLayout(field, panelWrap, symbols);
-        QuickPanel quickPanel = new QuickPanel(field, layout, card, panelWrap, panelTitle, panelScroll, panelList, ink, accent);
+        QuickPanel quickPanel = new QuickPanel(field, layout, panelWrap, panelTitle, panelScroll, panelList, ink, accent);
         panelClose.setOnClickListener(v -> quickPanel.hide());
 
         card.addView(panelWrap, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -748,7 +1245,6 @@ final class FloatingComposer extends TavernPageChannel {
         TextView person = button("@", "插入人物", ink, 17, () -> quickPanel.toggle("人物", "插入人物", characters));
         TextView expand = button("⤢", "展开编辑", ink, 17, () -> {});
         expand.setOnClickListener(v -> {
-            animateCardLayout(card);
             layout.expanded = !layout.expanded;
             layout.apply();
             expand.setTextColor(layout.expanded ? accent : ink);
@@ -759,7 +1255,6 @@ final class FloatingComposer extends TavernPageChannel {
 
         TextView swap = button("{}", "快捷符号", dim, 14, () -> {});
         swap.setOnClickListener(v -> {
-            animateCardLayout(card);
             symbols.setVisibility(symbols.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
             swap.setTextColor(symbols.getVisibility() == View.VISIBLE ? dim : accent);
             layout.apply();
@@ -801,6 +1296,8 @@ final class FloatingComposer extends TavernPageChannel {
         send.setAlpha(enabled ? 1f : .4f);
         // Keep old frontends compatible. Only the new page explicitly opts in.
         final boolean animateSend = event.optBoolean("sendMotion", false) && ValueAnimator.areAnimatorsEnabled();
+        final boolean[] sent = {false};
+        final boolean[] exiting = {false};
         send.setOnClickListener(v -> {
             if (exiting[0] || sent[0] || dialog != panel) return;
             send.setSelected(true);
@@ -851,7 +1348,7 @@ final class FloatingComposer extends TavernPageChannel {
         backdrop.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
                 WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
             @Override public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
-                if (dialog == panel) {
+                if (exiting[0] && dialog == panel) {
                     Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
                             | WindowInsets.Type.ime());
                     backdrop.setPadding(safe.left + dp(9), safe.top + dp(6), safe.right + dp(9), safe.bottom + dp(8));
@@ -901,18 +1398,6 @@ final class FloatingComposer extends TavernPageChannel {
         field.requestFocus();
         window.setWindowAnimations(0);
         panel.show();
-        if (animateOpen) {
-            row.animate().translationY(0f).alpha(1f).setDuration(170)
-                    .setInterpolator(new DecelerateInterpolator()).start();
-            ValueAnimator enterShade = ValueAnimator.ofInt(0, 0x44);
-            enterShade.setDuration(170);
-            enterShade.addUpdateListener(anim -> {
-                if (dialog == panel && !exiting[0]) {
-                    backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | 0x050909);
-                }
-            });
-            enterShade.start();
-        }
         WindowInsetsController controller = window.getInsetsController();
         if (controller != null) {
             int icons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS

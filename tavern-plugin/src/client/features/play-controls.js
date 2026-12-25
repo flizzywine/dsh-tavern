@@ -1121,15 +1121,48 @@
                         React.createElement("path", { d: "M5 5v14" }), React.createElement("path", { d: "M19 12H9m4-5-5 5 5 5" }))));
         }
 
-		const bodyEditPanel = { value: null, listeners: new Set() };
+		const bodyEditPanel = { value: null, listeners: new Set(), openSerial: 0 };
 		function setBodyEditPanel(value) {
 			bodyEditPanel.value = value;
 			bodyEditPanel.listeners.forEach(function (listener) { listener(value); });
+		}
+		function nextBodyEditOpenId() {
+			bodyEditPanel.openSerial += 1;
+			return bodyEditPanel.openSerial;
 		}
 		function useBodyEditPanel() {
 			const [value, setValue] = React.useState(bodyEditPanel.value);
 			React.useEffect(function () { bodyEditPanel.listeners.add(setValue); return function () { bodyEditPanel.listeners.delete(setValue); }; }, []);
 			return value;
+		}
+		function isMobileBodyEditViewport() {
+			if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+			const mobileQuery = typeof DSH_TABLET_MEDIA_QUERY === "string" ? DSH_TABLET_MEDIA_QUERY : "(max-width: 1023px)";
+			return window.matchMedia(mobileQuery).matches || window.matchMedia("(pointer: coarse)").matches;
+		}
+		function useMobileBodyEditSheet() {
+			const [mobile, setMobile] = React.useState(isMobileBodyEditViewport);
+			React.useEffect(function () {
+				if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+				const mobileQuery = typeof DSH_TABLET_MEDIA_QUERY === "string" ? DSH_TABLET_MEDIA_QUERY : "(max-width: 1023px)";
+				const narrowMq = window.matchMedia(mobileQuery);
+				const coarseMq = window.matchMedia("(pointer: coarse)");
+				function sync() { setMobile(narrowMq.matches || coarseMq.matches); }
+				sync();
+				narrowMq.addEventListener("change", sync);
+				coarseMq.addEventListener("change", sync);
+				return function () {
+					narrowMq.removeEventListener("change", sync);
+					coarseMq.removeEventListener("change", sync);
+				};
+			}, []);
+			return mobile;
+		}
+		function bodyEditSubtitleOf(edit, failed, running) {
+			if (!edit || edit.role !== "user") return "";
+			if (failed) return (globalThis.__dshTavernT?.("playControls.e19a573b") ?? "这是失败轮的输入。保存只改文字，不会自动重试；要按新文字重发，先点「撤回这条输入」把它放回输入框，再发送。");
+			if (running) return (globalThis.__dshTavernT?.("playControls.7ff5da69") ?? "正在生成：保存会立刻改到这条输入，这一轮已经开始的生成不会改用新文字；需要新回复时保存后再点「重新生成正文」。");
+			return (globalThis.__dshTavernT?.("playControls.9417f1e4") ?? "只改这一条输入，不会自动重写已生成的回复；需要新回复时保存后再点「重新生成正文」。");
 		}
 		function TavernEditBodyAction(props) {
 			const [busy, setBusy] = React.useState(false);
@@ -1141,7 +1174,7 @@
 				try {
 					const result = await rpc("getBodyEdit", props.messageId ? { replyMessageId: props.messageId } : {}, props.sessionId);
 					setRegenPanel(null); setCandidatePanel(null); setCandidateGuidePanel(null);
-					setBodyEditPanel({ sessionId: props.sessionId, edit: result.edit, texts: result.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }), busy: false, error: "" });
+					setBodyEditPanel({ openId: nextBodyEditOpenId(), sessionId: props.sessionId, edit: result.edit, texts: result.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }), busy: false, error: "" });
 				} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"), error); }
 				finally { setBusy(false); }
 			}
@@ -1152,6 +1185,7 @@
 		}
 		function BodyEditPanel(props) {
 			const panel = useBodyEditPanel();
+			const mobileSheet = useMobileBodyEditSheet();
 			const running = props.useSession(function (snapshot) { return snapshot.running === true; });
 			const h = React.createElement;
 			// The user-message edit button lives in another feature module; it opens
@@ -1160,20 +1194,35 @@
 				function open(event) {
 					const detail = event && event.detail ? event.detail : {};
 					if (!detail.edit || detail.sessionId !== props.sessionId) return;
-					setBodyEditPanel({ sessionId: detail.sessionId, edit: detail.edit, texts: Array.isArray(detail.texts) ? detail.texts : [], busy: false, error: "" });
+					setBodyEditPanel({ openId: nextBodyEditOpenId(), sessionId: detail.sessionId, edit: detail.edit, texts: Array.isArray(detail.texts) ? detail.texts : [], busy: false, error: "" });
 				}
 				window.addEventListener("dsh-tavern-open-body-edit", open);
 				return function () { window.removeEventListener("dsh-tavern-open-body-edit", open); };
 			}, [props.sessionId]);
-			if (!panel || panel.sessionId !== props.sessionId) return null;
-			const label = panel.edit.role === "user" ? (globalThis.__dshTavernT?.("common.295f07f9") ?? "编辑这条输入") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文");
-			const failed = panel.edit.failed === true;
-			async function save() {
-				setBodyEditPanel(Object.assign({}, panel, { busy: true, error: "" }));
+			const isOpen = Boolean(panel && panel.sessionId === props.sessionId);
+			const canUseNative = Boolean(
+				isOpen
+				&& !panel.nativeFallback
+				&& typeof tavernNativeComposer !== "undefined"
+				&& tavernNativeComposer
+				&& typeof tavernNativeComposer.supportsBodyEdit === "function"
+				&& tavernNativeComposer.supportsBodyEdit()
+				&& Array.isArray(panel.texts)
+				&& panel.texts.length > 0
+			);
+			const label = isOpen
+				? (panel.edit.role === "user" ? (globalThis.__dshTavernT?.("common.295f07f9") ?? "编辑这条输入") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"))
+				: "";
+			const failed = Boolean(isOpen && panel.edit.failed === true);
+			const subtitle = isOpen ? bodyEditSubtitleOf(panel.edit, failed, running) : "";
+			async function save(overrideTexts) {
+				if (!isOpen) return { ok: false, error: "" };
+				const nextTexts = Array.isArray(overrideTexts) ? overrideTexts : panel.texts;
+				setBodyEditPanel(Object.assign({}, panel, { texts: nextTexts, busy: true, error: "" }));
 				const transitions = typeof tavernOptimisticStoryTransitions !== "undefined" ? tavernOptimisticStoryTransitions : null;
 				const parts = Array.isArray(panel.edit.parts) ? panel.edit.parts : [];
 				const pureTextEdit = !running && !failed && parts.length > 0 && parts.every(function (part) { return part && part.kind === "text"; });
-				const optimisticText = pureTextEdit ? panel.texts.join("\n") : "";
+				const optimisticText = pureTextEdit ? nextTexts.join("\n") : "";
 				const editToken = pureTextEdit && transitions && typeof transitions.startBodyEdit === "function"
 					? transitions.startBodyEdit(props.sessionId, {
 						uid: panel.edit.messageUid,
@@ -1189,7 +1238,7 @@
 					// legacy native inputs retain turn+seq. Text equality alone is not identity.
 					for (let attempt = 0; ; attempt++) {
 						try {
-							result = await rpc("saveBodyEdit", { token: edit.token, role: edit.role, index: edit.index, turn: edit.turn, seq: edit.seq, messageIndex: edit.messageIndex, revision: edit.revision, messageUid: edit.messageUid, texts: panel.texts }, props.sessionId);
+							result = await rpc("saveBodyEdit", { token: edit.token, role: edit.role, index: edit.index, turn: edit.turn, seq: edit.seq, messageIndex: edit.messageIndex, revision: edit.revision, messageUid: edit.messageUid, texts: nextTexts }, props.sessionId);
 							break;
 						} catch (error) {
 							const storyRetry = Number.isSafeInteger(edit.messageIndex);
@@ -1218,46 +1267,128 @@
 						tavernCoordination.invalidate(props.sessionId);
 						setBodyEditPanel(null);
 						window.dispatchEvent(new CustomEvent("dsh-tavern-story-mutated", { detail: { sessionId: props.sessionId } }));
-					if (result.composerText.trim() !== "" && props.inputActions && typeof props.inputActions.setDraft === "function") props.inputActions.setDraft(result.composerText);
-						return;
+						if (result.composerText.trim() !== "" && props.inputActions && typeof props.inputActions.setDraft === "function") props.inputActions.setDraft(result.composerText);
+						return { ok: true };
 					}
 					if (editToken && transitions && typeof transitions.commitBodyEdit === "function") transitions.commitBodyEdit(props.sessionId, editToken);
 					else if (!editToken && transitions && typeof transitions.flashRowUpdated === "function") {
 						transitions.flashRowUpdated(props.sessionId, { uid: edit.messageUid, absoluteIndex: edit.messageIndex });
 					}
 					const before = panel.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }).join("\n");
-					const editChars = tavernPlayEvents.editChars(before, panel.texts.join("\n"));
+					const editChars = tavernPlayEvents.editChars(before, nextTexts.join("\n"));
 					if (editChars) tavernPlayEvents.emit(panel.edit.role === "user" ? "input_rewrite" : "ai_edit", props.sessionId, { editChars: editChars });
 					liveTavernView.setView(props.sessionId, result.view);
 					notifyTavernDataChanged(["sessions"], "play-controls");
 					tavernCoordination.invalidate(props.sessionId);
 					window.dispatchEvent(new CustomEvent("dsh-tavern-story-mutated", { detail: { sessionId: props.sessionId } }));
 					setBodyEditPanel(null);
+					return { ok: true };
 				} catch (error) {
+					const message = String(error && error.message || error);
 					if (editToken && transitions && typeof transitions.revertBodyEdit === "function") transitions.revertBodyEdit(props.sessionId, editToken);
-					setBodyEditPanel(Object.assign({}, panel, { busy: false, error: String(error.message || error) }));
+					setBodyEditPanel(Object.assign({}, panel, { texts: nextTexts, busy: false, error: message }));
+					return { ok: false, error: message };
 				}
 			}
+			const saveRef = React.useRef(save);
+			saveRef.current = save;
+			const panelRef = React.useRef(panel);
+			panelRef.current = panel;
+			React.useLayoutEffect(function () {
+				if (!canUseNative || !panel) return;
+				const currentOpenId = panel.openId;
+				const hasHtml = Array.isArray(panel.edit.parts) && panel.edit.parts.some(function (part) { return part && part.kind === "html"; });
+				const handle = tavernNativeComposer.openBodyEdit({
+					sessionId: props.sessionId,
+					title: label,
+					subtitle: subtitle,
+					hasHtml: hasHtml,
+					htmlHint: (globalThis.__dshTavernT?.("playControls.6870c2e7") ?? "HTML 内容保持原样"),
+					texts: panel.texts,
+					saveLabel: (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"),
+					savingLabel: (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…"),
+					cancelLabel: (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"),
+					onSubmit: function (submittedTexts) {
+						void saveRef.current(submittedTexts).then(function (res) {
+							if (res && res.ok) handle.notifySaved();
+							else handle.notifyError(res && res.error || "保存失败");
+						});
+					},
+					onCancel: function () {
+						if (bodyEditPanel.value && bodyEditPanel.value.openId === currentOpenId) {
+							setBodyEditPanel(null);
+						}
+					}
+				});
+				if (!handle) {
+					setBodyEditPanel(Object.assign({}, panelRef.current || panel, { nativeFallback: true }));
+					return;
+				}
+				return function () { handle.close(); };
+			}, [panel && panel.openId, panel && panel.sessionId, canUseNative]);
+			React.useEffect(function () {
+				if (!isOpen || canUseNative || !mobileSheet) return;
+				const html = typeof document !== "undefined" ? document.documentElement : null;
+				if (html && html.classList) html.classList.add("dsh-tavern-body-edit-open");
+				function onKeyDown(event) {
+					if (event.key !== "Escape" || event.defaultPrevented) return;
+					const current = panelRef.current;
+					if (current && current.busy) return;
+					event.preventDefault();
+					setBodyEditPanel(null);
+				}
+				if (typeof window !== "undefined") window.addEventListener("keydown", onKeyDown);
+				return function () {
+					if (html && html.classList) html.classList.remove("dsh-tavern-body-edit-open");
+					if (typeof window !== "undefined") window.removeEventListener("keydown", onKeyDown);
+				};
+			}, [isOpen, canUseNative, mobileSheet]);
+			if (!isOpen || canUseNative) return null;
+			const isDirty = Array.isArray(panel.edit.parts)
+				&& JSON.stringify(panel.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; })) !== JSON.stringify(panel.texts);
 			let textIndex = 0;
-			return h("div", { className: "dsh-tavern-question fork-body-edit", role: "region", "aria-label": label },
-				h("div", { className: "dsh-tavern-question-head" }, h("span", null, label)),
-				panel.edit.role === "user" ? h("div", { className: "dsh-tavern-question-sub" }, failed
-						? (globalThis.__dshTavernT?.("playControls.e19a573b") ?? "这是失败轮的输入。保存只改文字，不会自动重试；要按新文字重发，先点「撤回这条输入」把它放回输入框，再发送。")
-						: running ? (globalThis.__dshTavernT?.("playControls.7ff5da69") ?? "正在生成：保存会立刻改到这条输入，这一轮已经开始的生成不会改用新文字；需要新回复时保存后再点「重新生成正文」。")
-							: (globalThis.__dshTavernT?.("playControls.9417f1e4") ?? "只改这一条输入，不会自动重写已生成的回复；需要新回复时保存后再点「重新生成正文」。")) : null,
-				panel.error ? h("div", { className: "dsh-tavern-choice-error", role: "alert" }, panel.error) : null,
-				h("div", { style: { maxHeight: "50vh", overflowY: "auto" } }, panel.edit.parts.map(function (part, index) {
-					if (part.kind === "html") return h("div", { key: index, className: "dsh-tavern-question-sub" }, (globalThis.__dshTavernT?.("playControls.6870c2e7") ?? "HTML 内容保持原样"));
-					if (part.kind !== "text") return null;
-					const current = textIndex++;
-					return h("textarea", { key: index, className: "dsh-tavern-regen-input", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.9cd9b9a4", { p0: current + 1 }) : ("正文文本 " + (current + 1))), rows: Math.min(60, Math.max(3, panel.texts[current].split("\n").length)), value: panel.texts[current], disabled: panel.busy, onChange: function (event) {
+			const bodyContent = panel.edit.parts.map(function (part, index) {
+				if (part.kind === "html") return h("div", { key: index, className: "dsh-tavern-question-sub" }, (globalThis.__dshTavernT?.("playControls.6870c2e7") ?? "HTML 内容保持原样"));
+				if (part.kind !== "text") return null;
+				const current = textIndex++;
+				const lineCount = String(panel.texts[current] ?? "").split("\n").length;
+				return h("textarea", {
+					key: index,
+					className: "dsh-tavern-regen-input",
+					"aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.9cd9b9a4", { p0: current + 1 }) : ("正文文本 " + (current + 1))),
+					rows: mobileSheet ? Math.min(10, Math.max(4, lineCount)) : Math.min(60, Math.max(3, lineCount)),
+					value: panel.texts[current],
+					disabled: panel.busy,
+					onChange: function (event) {
 						const texts = panel.texts.slice(); texts[current] = event.target.value;
 						setBodyEditPanel(Object.assign({}, panel, { texts: texts }));
-					} });
-				})),
-				h("div", { className: "dsh-tavern-question-foot" },
-					h("button", { className: "dsh-tavern-question-primary", disabled: panel.busy, onClick: save }, panel.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
-					h("button", { className: "dsh-tavern-question-free", disabled: panel.busy, onClick: function () { setBodyEditPanel(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))));
+					}
+				});
+			});
+			const foot = h("div", { className: "dsh-tavern-question-foot" },
+				h("button", { className: "dsh-tavern-question-primary", disabled: panel.busy, onClick: function () { void save(); } }, panel.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
+				h("button", { className: "dsh-tavern-question-free", disabled: panel.busy, onClick: function () { setBodyEditPanel(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")));
+			if (mobileSheet && typeof bodyPortal === "function") {
+				return bodyPortal(h("div", {
+					className: "dsh-body-edit-backdrop",
+					onPointerDown: function (event) {
+						if (event.target === event.currentTarget && !panel.busy && !isDirty) setBodyEditPanel(null);
+					}
+				}, h("div", { className: "dsh-tavern-question fork-body-edit dsh-body-edit-sheet", role: "dialog", "aria-modal": "true", "aria-label": label },
+					h("div", { className: "dsh-tavern-question-head" },
+						h("span", null, label),
+						h("button", { type: "button", className: "dsh-tavern-question-close", disabled: panel.busy, "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: function () { setBodyEditPanel(null); } }, "×")),
+					subtitle ? h("div", { className: "dsh-tavern-question-sub" }, subtitle) : null,
+					panel.error ? h("div", { className: "dsh-tavern-choice-error", role: "alert" }, panel.error) : null,
+					h("div", { className: "dsh-body-edit-body" + (panel.texts.length > 1 ? " is-multipart" : "") }, bodyContent),
+					foot)));
+			}
+			return h("div", { className: "dsh-tavern-question fork-body-edit", role: "region", "aria-label": label },
+				h("div", { className: "dsh-tavern-question-head" }, h("span", null, label)),
+				subtitle ? h("div", { className: "dsh-tavern-question-sub" }, subtitle) : null,
+				panel.error ? h("div", { className: "dsh-tavern-choice-error", role: "alert" }, panel.error) : null,
+				h("div", { style: { maxHeight: "50vh", overflowY: "auto" } }, bodyContent),
+				foot);
 		}
 
         // @include modules/background-wait.js

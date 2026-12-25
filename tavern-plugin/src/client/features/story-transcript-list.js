@@ -1574,28 +1574,42 @@ function createTavernStoryTranscriptFeature(deps) {
 				return () => window.removeEventListener('dsh-native-story-scene', notify)
 			}, []),
 			() => window.__dshNativeStorySceneHold === sessionId)
+		const coveredByTopLevel = React.useSyncExternalStore(
+			React.useCallback(notify => {
+				window.addEventListener('dsh-story-transition-change', notify)
+				return () => window.removeEventListener('dsh-story-transition-change', notify)
+			}, []),
+			() => {
+				const cover = typeof tavernStoryTransitionCover !== 'undefined' ? tavernStoryTransitionCover : window.__dshStoryTransitionCover
+				return Boolean(cover && typeof cover.isCovering === 'function' && cover.isCovering(sessionId))
+			})
 		// Choose once per opening. A fast desktop read never mounts the cover.
 		const [phase, setPhase] = React.useState(() =>
-			held || window.DshTavernNative || window.matchMedia?.('(pointer: coarse)').matches ? 'show' : 'wait')
+			coveredByTopLevel ? 'done'
+				: (held || window.DshTavernNative || window.matchMedia?.('(pointer: coarse)').matches ? 'show' : 'wait'))
 		const waiting = phase === 'wait'
 		React.useLayoutEffect(() => {
-			if (!waiting || ready || held) return
+			if (coveredByTopLevel && phase !== 'done') setPhase('done')
+		}, [coveredByTopLevel, phase])
+		React.useLayoutEffect(() => {
+			if (coveredByTopLevel || !waiting || ready || held) return
 			const timer = window.setTimeout(() => setPhase('enter'), 200)
 			return () => window.clearTimeout(timer)
-		}, [waiting, ready, held])
+		}, [coveredByTopLevel, waiting, ready, held])
 		React.useLayoutEffect(() => {
 			// A previously visited session can retain its mounted component
 			// with phase=done. An explicit native selection is a new entrance.
-			if (held) {
+			if (held && !coveredByTopLevel) {
 				setPhase('show')
 				setElapsed(false)
 			}
-		}, [held])
+		}, [held, coveredByTopLevel])
 		React.useLayoutEffect(() => {
-			if (!waiting && typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
+			if (coveredByTopLevel || waiting || phase === 'done') return
+			if (typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal && anchor.current) {
 				setViewport(anchor.current.closest('[data-conversation-scroll]'))
 			}
-		}, [waiting])
+		}, [coveredByTopLevel, waiting, phase])
 		React.useLayoutEffect(() => {
 			if (!viewport || held || phase !== 'show') return
 			// Count from the first visible frame, not the start of a potentially expensive cached render.
@@ -1626,7 +1640,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			const timer = window.setTimeout(() => setPhase('done'), 400)
 			return () => window.clearTimeout(timer)
 		}, [viewport, held, ready, elapsed, phase])
-		if (waiting || phase === 'done') return null
+		if (coveredByTopLevel || waiting || phase === 'done') return null
 		if (viewport === undefined && typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
 			return h('span', { hidden: true, ref: anchor })
 		}
@@ -1742,6 +1756,11 @@ function createTavernStoryTranscriptFeature(deps) {
 			historyFrom: controller.historyFrom, enabled, active: storyActive, running, partial,
 			transcript, view, externalHistory: storyExternalHistory
 		})
+		React.useEffect(function () {
+			if (!sessionId || !(ownsHistory || state.status === 'error' || !storyActive)) return
+			const cover = typeof tavernStoryTransitionCover !== 'undefined' ? tavernStoryTransitionCover : (typeof window !== 'undefined' ? window.__dshStoryTransitionCover : null)
+			if (cover && typeof cover.markReady === 'function') cover.markReady(sessionId)
+		}, [sessionId, ownsHistory, state.status, storyActive])
 		React.useEffect(function () {
 			// Only prune native rows after their replacement has committed. A
 			// different slot renderer can win, or this flow can unmount.

@@ -3,7 +3,6 @@ export const normalizeItemName = value => String(value).normalize('NFKC').trim()
 const text = value => typeof value === 'string' && normalizeItemName(value).length > 0
 const count = value => Number.isSafeInteger(value) && value >= 0
 const refusal = (code, retryable = false, candidates) => ({ok:false, error:{code, message:code, retryable, ...(candidates?.length ? {candidates:candidates.slice(0,3).map(item => item.name)} : {})}})
-export const itemBindingRefusal = refusal
 
 /** resolved is the existing variable registry's resolved inventory slot. */
 export function projectItems(pinned, resolved, {scopeKey, fixedOwner = null, ownerMapped = false, counted = true} = {}) {
@@ -56,72 +55,4 @@ export function diffItems(before, after) {
   }
   return {ok:true, beforeRevision:before.revision, afterRevision:after.revision, mappingKey:after.mappingKey,
     scopeKey:after.scopeKey, ownerMapped:after.ownerMapped, changes}
-}
-
-function scoped(items, inventory, scope) {
-  if (inventory.scopeKey !== scope?.scopeKey) return refusal('HOLDER_UNRESOLVED')
-  if (inventory.ownerMapped && !text(scope.ownerKey)) return refusal('HOLDER_UNRESOLVED')
-  return {ok:true, items:items.filter(item => !inventory.ownerMapped || item.ownerKey === scope.ownerKey)}
-}
-function choose(name, items, single, missing) {
-  const normalized = normalizeItemName(name)
-  const exact = items.filter(item => normalizeItemName(item.name) === normalized)
-  if (exact.length > 1) return refusal('AMBIGUOUS_ITEM',true,exact)
-  if (exact.length === 1) return {ok:true,item:exact[0],strategy:'S2-exact'}
-  const partial = items.filter(item => {
-    const other = normalizeItemName(item.name)
-    return normalized.includes(other) || other.includes(normalized)
-  })
-  if (partial.length > 1) return refusal('AMBIGUOUS_ITEM',true,partial)
-  if (partial.length === 1) return {ok:true,item:partial[0],strategy:'S2-substring'}
-  if (single && items.length === 1) return {ok:true,item:items[0],strategy:'S3-single'}
-  return refusal(single && items.length > 1 ? 'AMBIGUOUS_ITEM' : missing,true,items)
-}
-export function bindChange(intent, diff, scope) {
-  if (!['gain','lose'].includes(intent?.action) || !text(intent.name)) return refusal('INVALID_OP',true)
-  if (!diff?.ok) return diff || refusal('INVENTORY_UNAVAILABLE')
-  const candidates = scoped(diff.changes.filter(item => item.action === intent.action),diff,scope)
-  if (!candidates.ok) return candidates
-  const bound = choose(intent.name,candidates.items,true,'NO_CHANGE_MATCH')
-  if (!bound.ok) return bound
-  return {...structuredClone(bound), beforeRevision:diff.beforeRevision, afterRevision:diff.afterRevision, mappingKey:diff.mappingKey}
-}
-export function bindShow(intent, inventory, scope) {
-  if (intent?.action !== 'show' || !text(intent.name)) return refusal('INVALID_OP',true)
-  if (!inventory?.complete) return refusal('INVENTORY_UNAVAILABLE')
-  const candidates = scoped(inventory.items.filter(item => !item.counted || item.count > 0),inventory,scope)
-  if (!candidates.ok) return candidates
-  const bound = choose(intent.name,candidates.items,false,'ITEM_NOT_FOUND')
-  if (!bound.ok) return bound
-  return {...structuredClone(bound), revision:inventory.revision, mappingKey:inventory.mappingKey}
-}
-
-// reply.at is the current compact director's canonical, 1-based paragraph ID.
-export const itemPlaySchema = {
-  type:'object', properties:{op:{const:'item.play'}, action:{enum:['gain','lose','show']},
-    name:{type:'string',minLength:1}, at:{type:'integer',minimum:1}},
-  required:['op','action','name','at'], additionalProperties:false,
-}
-export function validateItemPlay(op, anchors) {
-  if (!op || Array.isArray(op) || Object.keys(op).length !== 4 || !Object.keys(op).every(key => ['op','action','name','at'].includes(key))
-    || op.op !== 'item.play' || !['gain','lose','show'].includes(op.action) || !text(op.name)
-    || Buffer.byteLength(op.name) > 192 || Buffer.byteLength(JSON.stringify(op)) > 512) return refusal('INVALID_OP',true)
-  if (!Number.isSafeInteger(op.at) || op.at < 1 || !anchors.includes(op.at)) return refusal('INVALID_ANCHOR',true)
-  return {ok:true}
-}
-
-export function itemInventoryPrompt(inventory, scope, {enabled = false, s4 = false} = {}) {
-  if (!enabled || !s4 || !inventory?.complete) return ''
-  const candidates = scoped(inventory.items.filter(item => !item.counted || item.count > 0),inventory,scope)
-  if (!candidates.ok) return ''
-  const names = [], seen = new Set()
-  for (const item of candidates.items) {
-    const normalized = normalizeItemName(item.name)
-    if (seen.has(normalized)) continue
-    seen.add(normalized)
-    if (names.length === 12) break
-    if (Buffer.byteLength(JSON.stringify({inventory:[...names,item.name]})) > 1024) continue
-    names.push(item.name)
-  }
-  return names.length ? JSON.stringify({inventory:names}) : ''
 }

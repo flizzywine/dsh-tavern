@@ -4,7 +4,7 @@
 
 <p align="center">
 
-> **桌面版支持官方 DeepSeek Harness 0.2.x / 0.3.x 和 DSH NEXT**。各平台的安装步骤见[快速开始](#快速开始)。
+> **桌面版支持官方 DeepSeek Harness 0.2.x / 0.3.x 和 DSH NEXT。** DSH `0.4.0-alpha.1` 提供预览兼容。各平台的安装步骤见[快速开始](#快速开始)。
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/flizzywine/dsh-tavern/main/docs/assets/brand/dsh-tavern-lockup-on-dark.svg">
     <img src="docs/assets/brand/dsh-tavern-lockup.svg" width="360" alt="DSH 酒馆">
@@ -134,7 +134,11 @@
 
 ### 桌面版（Windows / macOS）
 
-先安装官方 [DeepSeek Harness](https://deepseek.com/harness/)，打开并完成初始设置。推荐使用 **0.2.2-rc.5 或更新的 0.2.x / 0.3.x** DSH 内核，宿主自带的 Node.js 须为 **24.9 或更新版本**。然后在下方 **任选一种** 安装方式。
+先安装官方 [DeepSeek Harness](https://deepseek.com/harness/)，打开并完成初始设置。推荐使用 **0.2.2-rc.5 或更新的 0.2.x / 0.3.x** DSH 内核，宿主自带的 Node.js 须为 **24.9 或更新版本**（0.2.3+、0.3.x 和 0.4.0-alpha.1 须为 `^24.22.3 || >=26.13.1`）。然后在下方 **任选一种** 安装方式。
+
+> **试用 DSH `0.4.0-alpha.1`**。这个宿主使用 v3 工作区与定时任务存储。酒馆的 CLI 和桌面安装入口，以及酒馆启动器管理的桌面 Profile 切换，会检查目标存储。官方桌面应用自行启动和更新、NEXT 原生 Profile 切换由宿主管理。建议保留原环境并用 `.dshtransfer` 将对局迁入独立的新环境。支持受保护切换的 Android 启动器会在切换前校验备份；显式降级时只恢复本次升级对应的快照，并保留 v3 归档。
+>
+> 卸载酒馆时会保留两份 Profile 资料。原版存储与当前宿主不兼容时，NEXT 可以卸载酒馆并停在关闭状态。官方桌面若仍通过 desktop 链接使用酒馆，须先切换到能读取原版资料的宿主，再卸载酒馆。
 
 #### 方式一：手动安装（在 DSH 界面操作）
 
@@ -183,7 +187,7 @@ curl -fsSL 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-ma
 
 ### DSH NEXT（Windows / macOS）
 
-先打开 DSH NEXT 完成初始设置。推荐使用内核为 **0.2.2-rc.5 或更新的 0.2.x / 0.3.x**、宿主自带 Node.js **24.9 或更新版本**的版本。酒馆安装在独立的 `tavern` Profile 中，NEXT 使用自己的 Profile 切换功能。
+先打开 DSH NEXT 完成初始设置。推荐使用内核为 **0.2.2-rc.5 或更新的 0.2.x / 0.3.x**、宿主自带 Node.js **24.9 或更新版本**（0.2.3+ 和 0.3.x 须为 `^24.22.3 || >=26.13.1`）的版本。酒馆安装在独立的 `tavern` Profile 中，NEXT 使用自己的 Profile 切换功能。
 
 如果 NEXT 和官方桌面共用同一个 `DSH_HOME`，且官方桌面当前在酒馆中，请先在官方桌面的 **设置 → 酒馆启动器** 切回原版 DSH，再退出官方桌面。这样会恢复真实的 `profiles/desktop` 目录，NEXT 才能切回原版 Profile。
 
@@ -220,13 +224,14 @@ curl -fsSL 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-arch
 
 #### 原生版 APK（Beta，推荐）
 
-直接安装即玩：[下载 APK（v3.7-rc11）](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc11.apk)（或前往 [最新 Release](https://github.com/flizzywine/dsh-tavern/releases/latest) 获取最新版）。
+直接安装即玩：[下载 APK（v3.7-rc13）](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc13.apk)（或前往 [最新 Release](https://github.com/flizzywine/dsh-tavern/releases/latest) 获取最新版）。
 
 全新底层重构，**彻底告别 Ubuntu + proot 容器与 Termux 命令行**，用 Android 原生 Node 直接驱动酒馆，**流畅度远超容器方案**：
 
 - **丝滑流畅、响应极快**：摆脱 `proot` 系统调用拦截带来的严重 I/O 拖慢与卡顿，文件读写、模块加载、人物卡打开与 MVU 后台结算全面提速，发热和耗电也明显更低；首次启动约 **20 秒**就绪，日常冷启动仅 **5–6 秒**。
 - **原生会话侧栏**：启动页「高级 → 原生会话侧栏（实验）」默认开启；手机竖屏点左上角或右滑即可选卡、切换模型、搜索、收藏或改名会话，长按会话可置顶、重命名、存档救援或彻底删除；管理、选卡与设置直接打开，侧栏沿用酒馆手机布局、主题和会话分组。切换会话时列表保持显示，目标可绘制后直接过渡到剧情，不再展示独立加载页；中途取消会恢复原会话；升级会保留手动关闭的选择。
-- **灵动岛与细节优化**：Android 灵动岛可汇总并发会话并优先提示待确认请求，跟踪思考、写作字数、工具、重试、上下文整理和会话配图；键盘改由 WebView 接管调整并只保留一次底部导航安全区，聊天栏保持原位并显示单行草稿预览，独立悬浮输入框接管草稿编辑，聊天页不再随键盘缩放；悬浮输入框新增快捷符号栏、人物/灵感/常用语面板、撤销（长按重做）与展开编辑，并实时渲染列表、粗体和斜体 Markdown；移动端长按发送沿输入卡描边显示重新生成进度；原生侧栏与原生存档入口同步；进程重建后恢复应用内安装状态，安装失败保留 APK 供重试；修复候选操作栏在会话模式切换时的 hooks 顺序。
+- **灵动岛与细节优化**：Android 灵动岛可汇总并发会话并优先提示待确认请求，跟踪思考、写作字数、工具、重试、上下文整理和会话配图；键盘改由 WebView 接管调整并只保留一次底部导航安全区，聊天栏保持原位并显示单行草稿预览，独立悬浮输入框接管草稿编辑，聊天页不再随键盘缩放；悬浮输入框新增快捷符号栏、人物/灵感/常用语面板、撤销（长按重做）与展开编辑，并实时渲染列表、粗体和斜体 Markdown；移动端长按发送沿输入卡描边显示重新生成进度，发送后的草稿会交接为真实聊天气泡；浮层退场、灯箱与列表动效进一步顺滑；原生侧栏与原生存档入口同步；进程重建后恢复应用内安装状态，安装失败保留 APK 供重试；修复候选操作栏在会话模式切换时的 hooks 顺序；气泡对话编辑改为独立窗口，不再随键盘缩放聊天页；优化标签滑动与原生侧栏揭示等待链，消除强制重排；修复原生侧栏设置入口重复触感；新增顶层即时过渡遮罩，点击会话立即收起侧栏并播放加载动画，并修复遮罩接管时 StoryLoading 空引用导致的会话空白；同步上游兼容性、安装恢复与旧存档导入修复。
+- **工作台与剧情导演**：工作台联动剧本与对局正文、共享引导队列；新增 play 正文编辑工具，支持编号读取、段落/锚点修改与空白容错，文本补丁在正文、世界书和人物卡之间共享；最新一轮重生成正文会保留版本存档；导演改用世界书直接读写工具，显示上下文用量并支持上下文压缩。
 - **内置 dsh-agy-link**：随包提供 dsh-agy-link 与 Antigravity CLI，可在启动页「高级」按需开启；当前安装包为 arm64。
 - **体积更轻**：去掉整个 Ubuntu 镜像，当前内置 dsh-agy-link 的 arm64 安装包约 **540 MB**（旧容器版约 686 MB）。
 - **真正离线开箱**：运行依赖、pnpm、元数据缓存及人物卡常用的 20 个 SillyTavern 兼容样式表全部内置，首次启动和打开人物卡无需联网。
