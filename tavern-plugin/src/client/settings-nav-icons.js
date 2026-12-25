@@ -132,12 +132,37 @@ function installSettingsNavMotion(doc) {
         for (const list of doc.querySelectorAll(listSelector)) watch(list);
         schedule(false);
     }
+    const settingsModalSelector = '[data-shortcut-modal="settings"]';
+    const ignoreSubtree = "[data-conversation-session], [data-chat-flow], [data-conversation-scroll], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-sidebar-drawer]";
     const bodyObserver = new Observer(function (records) {
-        for (const record of records) {
-            if (record.type !== "childList") continue;
-            for (const node of [...record.addedNodes, ...record.removedNodes]) {
-                if (node.nodeType !== 1 || isIndicatorNode(node)) continue;
-                if ((node.matches && node.matches(listSelector)) || (node.querySelector && node.querySelector(listSelector))) {
+        if (lists.size > 0) {
+            for (const list of lists.keys()) {
+                if (!list.isConnected) { schedule(false); break; }
+            }
+        }
+        const checkedTargets = new Set();
+        const ignoredTargets = new Set();
+        for (let i = 0; i < records.length; i++) {
+            const record = records[i];
+            if (record.type !== "childList" || !record.addedNodes || !record.addedNodes.length) continue;
+            const target = record.target;
+            if (target && target.nodeType === 1) {
+                if (ignoredTargets.has(target)) continue;
+                if (!checkedTargets.has(target)) {
+                    checkedTargets.add(target);
+                    if (typeof target.closest === "function" && target.closest(ignoreSubtree)) {
+                        ignoredTargets.add(target);
+                        continue;
+                    }
+                }
+            }
+            const added = record.addedNodes;
+            for (let j = 0; j < added.length; j++) {
+                const node = added[j];
+                if (!node || node.nodeType !== 1 || isIndicatorNode(node)) continue;
+                if ((node.matches && node.matches(settingsModalSelector))
+                    || (node.closest && node.closest(settingsModalSelector))
+                    || (node.querySelector && node.querySelector(settingsModalSelector))) {
                     discover();
                     return;
                 }

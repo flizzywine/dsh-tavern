@@ -89,12 +89,15 @@
 			if (!plan.length) return 0;
 			let visible = 0;
 			for (const item of plan) {
-				if (item.id) item.button.setAttribute("data-tavern-view-tab", item.id);
-				item.button.style.display = item.visible ? "" : "none";
-				item.button.style.order = item.visible ? String(item.order) : "";
+				if (item.id && item.button.getAttribute("data-tavern-view-tab") !== item.id) item.button.setAttribute("data-tavern-view-tab", item.id);
+				const nextDisplay = item.visible ? "" : "none";
+				if (item.button.style.display !== nextDisplay) item.button.style.display = nextDisplay;
+				const nextOrder = item.visible ? String(item.order) : "";
+				if (item.button.style.order !== nextOrder) item.button.style.order = nextOrder;
 				if (item.visible) visible += 1;
 			}
-			row.setAttribute("data-tavern-view-tabs", String(visible));
+			const nextVisible = String(visible);
+			if (row.getAttribute("data-tavern-view-tabs") !== nextVisible) row.setAttribute("data-tavern-view-tabs", nextVisible);
 			// 当前视图被隐藏时切到第一个可见标签，否则页面会停在一个没有入口的标签上。
 			const active = plan.find(item => item.button.getAttribute("aria-selected") === "true");
 			const fallback = plan.find(item => item.visible);
@@ -211,13 +214,38 @@
 				for (const row of doc.querySelectorAll("[data-conversation-tabs]")) watch(row);
 				schedule(false);
 			}
-			// 空会话切到有内容、换会话或重挂布局时，标签行会被整体增删。
+			// 空会话切到有内容、换会话或重挂布局时，标签行会被整体增删；跳过正文流和抽屉内部节点以免全树扫描。
+			const ignoreSubtree = "[data-chat-flow], [data-conversation-scroll], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-sidebar-drawer]";
 			const observer = new Observer(function (records) {
-				for (const record of records) {
-					if (record.type !== "childList") continue;
-					for (const node of [...record.addedNodes, ...record.removedNodes]) {
-						if (node.nodeType !== 1 || isIndicatorNode(node)) continue;
-						if (node.matches("[data-conversation-tabs]") || node.querySelector("[data-conversation-tabs]")) { discover(); return; }
+				if (rows.size > 0) {
+					for (const row of rows.keys()) {
+						if (!row.isConnected) { schedule(false); break; }
+					}
+				}
+				const checkedTargets = new Set();
+				const ignoredTargets = new Set();
+				for (let i = 0; i < records.length; i++) {
+					const record = records[i];
+					if (record.type !== "childList" || !record.addedNodes || !record.addedNodes.length) continue;
+					const target = record.target;
+					if (target && target.nodeType === 1) {
+						if (ignoredTargets.has(target)) continue;
+						if (!checkedTargets.has(target)) {
+							checkedTargets.add(target);
+							if (typeof target.closest === "function" && target.closest(ignoreSubtree)) {
+								ignoredTargets.add(target);
+								continue;
+							}
+						}
+					}
+					const added = record.addedNodes;
+					for (let j = 0; j < added.length; j++) {
+						const node = added[j];
+						if (!node || node.nodeType !== 1 || isIndicatorNode(node)) continue;
+						if ((node.matches && node.matches("[data-conversation-tabs]")) || (node.querySelector && node.querySelector("[data-conversation-tabs]"))) {
+							discover();
+							return;
+						}
 					}
 				}
 			});
