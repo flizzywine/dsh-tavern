@@ -796,6 +796,9 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
   display: block; margin: 0; padding: 6px 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none;
   color: var(--fork-ink); font: var(--dsh-content-font-size, 15px)/1.75 var(--fork-font-ui); resize: none; field-sizing: content;
 }
+.dsh-body-edit-backdrop .dsh-tavern-question.fork-body-edit.dsh-body-edit-sheet .dsh-tavern-regen-input {
+  field-sizing: fixed !important; resize: none; font-size: 16px; line-height: 1.65;
+}
 .fork-body-edit .dsh-tavern-regen-input:focus { border: 0; box-shadow: none; }
 .fork-body-edit .dsh-tavern-regen-input + .dsh-tavern-regen-input,
 .fork-body-edit .dsh-tavern-question-sub { border-top: 1px dashed var(--fork-hairline); }

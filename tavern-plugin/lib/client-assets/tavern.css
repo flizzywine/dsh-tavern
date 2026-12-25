@@ -5005,6 +5005,11 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     width: 100%; height: var(--dsh-shell-height, 100dvh) !important;
     min-height: 0 !important; box-sizing: border-box;
   }
+  /* 独立气泡编辑浮层打开期间，锁定底层聊天外壳不随软键盘缩放；仅浮层自身适配可视区。 */
+  html.dsh-tavern-viewport-pinned.dsh-tavern-body-edit-open body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"] {
+    top: 0 !important;
+    height: 100% !important;
+  }
   /* 固定定位的外壳自成层叠上下文：better-sidebar 的底部工作台挂在 body 上（fixed, z 25），会盖住外壳里的整屏右栏、手机抽屉和宿主设置。
      这些整屏层打开时把外壳整体抬到工作台之上。 */
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:has([data-sidebar-right-panel="fullscreen"][data-sidebar-right-open], [role="dialog"][aria-modal="true"]),
@@ -9001,4 +9006,78 @@ html[data-dsh-thermal="light"] .dsh-tavern-card-grid-item[data-dsh-stagger="true
 html[data-dsh-thermal="light"] .dsh-tavern-worldbook-row[data-dsh-stagger="true"],
 html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   animation: none !important;
+}
+
+/* 移动端独立气泡编辑浮层（脱离聊天外壳与输入座，仅自身适配可视视口） */
+.dsh-body-edit-backdrop {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--dsh-vv-top, 0px);
+  height: var(--dsh-vv-height, 100dvh);
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: max(8px, var(--dsh-safe-top, 0px)) max(8px, var(--dsh-safe-right, 0px)) max(8px, var(--dsh-safe-bottom, 0px)) max(8px, var(--dsh-safe-left, 0px));
+  box-sizing: border-box;
+  background: rgba(5, 9, 9, 0.36);
+  overscroll-behavior: contain;
+}
+.dsh-body-edit-backdrop .dsh-tavern-question.fork-body-edit.dsh-body-edit-sheet {
+  width: 100%;
+  max-width: var(--dsh-composer-card-max-width, 780px);
+  max-height: 100%;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.24);
+}
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-tavern-question-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px 8px;
+  cursor: default;
+}
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-tavern-question-sub,
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-tavern-choice-error {
+  flex: none;
+}
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-body-edit-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+.dsh-body-edit-backdrop .dsh-tavern-question.fork-body-edit.dsh-body-edit-sheet .dsh-tavern-regen-input {
+  field-sizing: fixed !important;
+  resize: none;
+  font-size: 16px;
+  line-height: 1.65;
+  min-height: 140px;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+.dsh-body-edit-backdrop .dsh-tavern-question.fork-body-edit.dsh-body-edit-sheet .dsh-body-edit-body.is-multipart .dsh-tavern-regen-input {
+  flex: 0 0 auto;
+  min-height: 120px;
+}
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-tavern-question-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline));
 }
