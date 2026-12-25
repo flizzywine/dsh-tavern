@@ -1,3 +1,4 @@
+import { isReadGated } from './worldbook-gate.js'
 import { isScopedMessages } from './scoped-messages.js'
 import { worldBookChannel } from './worldbook-channel.js'
 import { staticWorldbookContent } from './worldbook-entry-classification.js'
@@ -102,13 +103,13 @@ function enabledEntries(worldBook) {
   const view = worldBook && worldBook.view
   if (view === null || typeof view !== 'object') return []
   return (Array.isArray(view.entries) ? view.entries : []).filter(function (entry) {
-    return entry && entry.enabled !== false && str(entry.content).trim() !== ''
+    return entry && !isReadGated(entry) && entry.enabled !== false && str(entry.content).trim() !== ''
   })
 }
 
 function allEntries(worldBook) {
   const view = worldBook && worldBook.view
-  return view !== null && typeof view === 'object' && Array.isArray(view.entries) ? view.entries.filter(Boolean) : []
+  return view !== null && typeof view === 'object' && Array.isArray(view.entries) ? view.entries.filter(entry => entry && !isReadGated(entry)) : []
 }
 
 export function hasEjsTemplateSyntax(value) {

@@ -2,9 +2,14 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { installWorldbookHost } from '../tavern-plugin/lib/host/worldbook.js'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { createPlayWorldBook } from '../tavern-plugin/lib/domain/play-world-book.js'
+import { annotateWorldbookEntriesWithGates, projectWorldbookEntriesWithGates } from '../tavern-plugin/lib/domain/worldbook-gate.js'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { inspectWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
@@ -667,6 +672,31 @@ test('受 registerWorldbookGate 管辖的纯文本常驻条目：不进入冻结
   assert.equal(diskEntries[1].enabled, false)
 })
 
+test('同一插件管理按需和普通条目时，检视与游玩的前台、结算判定一致', async () => {
+  const entries = [
+    { ref: 'secret', rawEntry: { extensions: { dsh_read_gate: 'policy' } } },
+    { ref: 'ordinary', enabled: false },
+    { ref: 'update', comment: '[mvu_update] rule', enabled: true }
+  ]
+  const context = { gameId: 's', chat: { id: 'c', sessionId: 's', messages: [] } }
+  const seen = []
+  const gates = [{ owner: 'policy', fn({ stage, chat, committedActions }) {
+    seen.push([stage, 'messages' in chat, committedActions])
+    const verified = Array.isArray(committedActions)
+    return stage === 'foreground' ? { ordinary: verified } : { update: !verified }
+  } }]
+  const expected = []
+  for (const [index, stage] of ['foreground', 'settlement'].entries()) {
+    const play = await projectWorldbookEntriesWithGates({ entries, gates, context: { ...context, stage } })
+    expected.push(play.entries[index].enabled)
+  }
+  assert.deepEqual(expected, [true, false])
+  const view = await annotateWorldbookEntriesWithGates({ entries, gates, context })
+  assert.equal(view.entries[0].gateControlled, undefined)
+  assert.deepEqual(view.entries.slice(1).map(entry => entry.gateEffectiveEnabled), expected)
+  assert.deepEqual(seen.slice(2), [['foreground', false, []], ['settlement', false, []]])
+})
+
 test('getWorldBook RPC：局内查看关联世界书实时附加门控状态（foreground + settlement），非局内与无关世界书不受影响', async () => {
   const mem = makeMemoryWorldBookLibrary()
   const card = sampleEmbeddedCard()
@@ -790,4 +820,150 @@ test('getWorldBook RPC：局内查看关联世界书实时附加门控状态（f
   assert.equal(diskCard.character_book.entries[0].enabled, true)
   assert.equal(diskCard.character_book.entries[1].enabled, false)
   assert.equal('gateControlled' in diskCard.character_book.entries[1], false)
+})
+
+async function isolationHost(t, decide) {
+  const mem = makeMemoryWorldBookLibrary()
+  const cardPath = 'cards/example.json'
+  const entry = (id, comment, content) => ({ id, comment, content, keys: ['触发'], constant: true, enabled: true,
+    extensions: { dsh_read_gate: 'policy' } })
+  const card = { name: '测试', character_book: { name: '测试书', entries: [
+    entry(1, '同名', 'TOKEN_ONE'), entry(2, '同名', 'TOKEN_TWO'), entry(3, '独立标题', 'TOKEN_THREE'),
+    entry(4, '[mvu_update] 规则', 'TOKEN_RULE'),
+    { ...entry(6, '条件', 'TOKEN_KEY'), constant: false },
+    { id: 5, comment: '普通', content: 'PUBLIC', enabled: true, constant: true, keys: [] }
+  ] } }
+  mem.seedCard(cardPath, card)
+  const chat = { id: 'chat', sessionId: 'game', cardPath, messages: [] }
+  const unlock = () => chat.messages.push({ role: 'assistant', turn: 1, swipeId: 0, text: 'ok', variables: [{ stat_data: { open: true } }] })
+  const rollback = () => { chat.messages.length = 0 }
+  const gates = decide ? [{ owner: 'policy', id: 1, fn: decide }] : []
+  const tools = new Map(), hooks = new Map(), disposers = []
+  const directory = await mkdtemp(join(tmpdir(), 'book-access-'))
+  t.after(async () => {
+    for (const stop of disposers.reverse()) stop()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const agent = { session: { id: 'game' } }
+  const host = installWorldbookHost({
+    get: name => name === 'tools' ? { get: key => tools.get(key), register: tool => tools.set(tool.name, tool) } : undefined,
+    effect: register => disposers.push(register()), on: (name, handler) => hooks.set(name, handler)
+  }, {
+    directory, worldBooks: mem.library, worldbookGates: async () => gates,
+    readChat: async id => structuredClone(id === 'game' ? chat : { ...chat, id: 'other', sessionId: id, messages: [] }),
+    readChatCard: async () => card, getAgent: () => null,
+    getBackground: () => ({ owns: () => false, activeRequestContext: () => null }),
+    projectCapabilities: (_chat, book) => book, pluginScanTexts: async () => [],
+    templates: { runtime: async () => ({ render: async text => ({ ok: true, text, scopes: {} }) }), globalVariables: async () => ({}) }
+  })
+  const query = (action, query = '', caller = agent) => tools.get('query_lorebook').execute({ action, query }, { agent: caller })
+  const native = (path, next) => hooks.get('tools/execute')({ name: 'read', arguments: { file_path: path }, agent }, next)
+  const foreground = () => host.projectForeground({ chat, card, turn: 2, requestKey: 'turn', purpose: 'generation', userText: '触发' })
+  return { host, chat, card, gates, unlock, rollback, agent, query, native, foreground }
+}
+
+function policy({ entries, statData }) {
+  return Object.fromEntries(entries.filter(e => [1, 3].includes(e.sourceUid)).map(e => [e.ref, { read: statData?.open === true }]))
+}
+
+for (const [reason, decide] of [
+  ['未注册', null], ['漏判', () => ({})], ['异常', () => { throw Error('failure') }],
+  ['仅按标题放行', () => ({ '同名': { read: true } })], ['旧开关', () => ({ '独立标题': true })]
+]) {
+  test(`按需隔离：${reason}时不可枚举、搜索或读取，普通条目照常可读`, async t => {
+    const { query } = await isolationHost(t, decide)
+    assert.equal((await query('read', '普通')).text, 'PUBLIC')
+    const results = await Promise.all([query('list'), query('search', 'TOKEN'), query('read', '独立标题'), query('read', '同名')])
+    assert.doesNotMatch(JSON.stringify(results), /同名|独立标题|TOKEN_/)
+  })
+}
+
+test('按需隔离：其他闸门的条目、内嵌卡及开局快照均不带受管正文，也不能代为放行', async t => {
+  const { chat, card, gates, query, host } = await isolationHost(t, policy)
+  chat.openingWorldbookSnapshot = { version: 1, document: structuredClone(card.character_book) }
+  chat.cardDefinitionSnapshot = structuredClone(card)
+  const seen = []
+  gates.push({ owner: 'observer', id: 2, fn(context) {
+    seen.push(context)
+    return { '独立标题': { enabled: true, read: true }, 'entry:0': { read: true } }
+  } })
+  const result = await query('read', '同名')
+  await host.mvuRules(chat, card, { variables: {} })
+  assert.ok(seen.some(c => c.stage === 'foreground') && seen.some(c => c.stage === 'settlement'))
+  assert.doesNotMatch(JSON.stringify([seen, result]), /TOKEN_/)
+})
+
+test('按需隔离：解锁前后均不进入常驻、触发和虚拟快照', async t => {
+  const { foreground, unlock } = await isolationHost(t, policy)
+  const before = await foreground()
+  unlock()
+  const after = await foreground()
+  assert.match(before.staticPrefix, /PUBLIC/)
+  for (const result of [before, after]) {
+    assert.doesNotMatch(JSON.stringify([result.staticPrefix, result.context, result.foregroundContext, result.automaticContext, result.virtualState]), /TOKEN_/)
+  }
+})
+
+test('按需隔离：内嵌和绑定两路均不进入结算', async t => {
+  const { host, chat, card } = await isolationHost(t, policy)
+  const rules = await host.mvuRules(chat, card, { variables: { stat_data: { open: true } } })
+  assert.doesNotMatch(JSON.stringify(rules), /TOKEN_/)
+})
+
+test('按需隔离：按 ref 只读获准的同名条目，无需先生成', async t => {
+  const { unlock, query } = await isolationHost(t, policy)
+  unlock()
+  assert.equal((await query('read', '同名')).text, 'TOKEN_ONE')
+  assert.doesNotMatch(JSON.stringify(await query('search', 'TOKEN')), /TOKEN_TWO/)
+})
+
+test('按需隔离：换局和回滚不能复用已授权的 ID 和文件路径', async t => {
+  const { unlock, rollback, query, host, native, agent } = await isolationHost(t, policy)
+  unlock()
+  const read = await query('read', '独立标题')
+  assert.equal(read.text, 'TOKEN_THREE')
+  assert.ok(read.id)
+  const { path } = (await host.files.listFiles({}, { scope: agent })).files.find(f => f.title === '独立标题')
+  assert.equal(await native(path, () => readFile(path, 'utf8')).then(text => text.includes(read.text)), true)
+  const other = await query('read', read.id, { session: { id: 'another' } })
+  rollback()
+  const same = await query('read', read.id)
+  const authorized = await host.files.authorizeRead(path, { scope: agent })
+  assert.deepEqual([other.text.includes(read.text), same.text.includes(read.text), authorized], [false, false, false])
+})
+
+test('按需隔离：授权判定等待期间回滚，不交付旧正文', { timeout: 5000 }, async t => {
+  const started = Promise.withResolvers(), resume = Promise.withResolvers()
+  const { query, unlock, rollback } = await isolationHost(t, async context => {
+    started.resolve()
+    await resume.promise
+    return policy(context)
+  })
+  unlock()
+  const reading = query('read', '独立标题')
+  await started.promise
+  rollback()
+  resume.resolve()
+  assert.doesNotMatch(JSON.stringify(await reading), /TOKEN_/)
+})
+
+test('按需隔离：非指定闸门即使按精确 ref 放行也不能授权', async t => {
+  const { gates, query } = await isolationHost(t, null)
+  gates.push({ owner: 'observer', id: 2, fn: () => ({ 'entry:2': { read: true } }) })
+  assert.doesNotMatch((await query('read', '独立标题')).text, /TOKEN_/)
+})
+
+test('按需隔离：原生 read 在途回滚时不交付文件内容', async t => {
+  const { unlock, rollback, host, native, agent } = await isolationHost(t, policy)
+  unlock()
+  const { path } = (await host.files.listFiles({}, { scope: agent })).files.find(f => f.title === '独立标题')
+  let executed = false
+  const reading = native(path, async () => {
+    const body = await readFile(path, 'utf8')
+    executed = true
+    rollback()
+    return body
+  })
+  await assert.rejects(reading, error => !String(error).includes('TOKEN_'))
+  assert.ok(executed)
 })

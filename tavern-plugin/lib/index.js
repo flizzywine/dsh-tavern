@@ -286,7 +286,7 @@ import { resourceWorkspaceContext } from './domain/workspace-resources.js'
 import { createWorldBookLibrary } from './domain/worldbook-library.js'
 import { migrateChatBubbleTitles } from './domain/worldbook-entry-title.js'
 import { createWorldbookRecallLog } from './domain/worldbook-recall-log.js'
-import { installWorldbookHost } from './host/worldbook.js'
+import { installWorldbookHost, worldbookFileWindow } from './host/worldbook.js'
 import { resolveHostToolSchemas } from './host/tools.js'
 import { hasWorldbookCooldownHistory } from './domain/worldbook-auto-injection.js'
 import { normalizeDisabledForegroundTools, QUERY_LOREBOOK_TOOL, READ_ATTACHMENT_TOOL, USE_SKILL_TOOL, WORLDBOOK_ACCESS_TOOLS, WORKBENCH_LOREBOOK_TOOL, WORKBENCH_RUNTIME_TOOLS } from './domain/foreground-tools.js'
@@ -1882,19 +1882,19 @@ export async function apply(ctx, config) {
     const state = session && ctx.get('sessionProjections')?.stateOf?.(session, 'modelSelection')
     return state?.pending ?? session?.requestHeader?.()?.config ?? state?.lastUsed ?? modelSelection(sessionId)
   }
+  async function readWorldbookFileChat(sessionId, managed) {
+    const selected = await worldbookFileHistory.forSession(sessionId, worldbookFileWindow(managed))
+    return selected ? normalizeChat(selected.chat) : chatForSession(sessionId)
+  }
   const playWorldbooks = installWorldbookHost(ctx, {
     directory: path.join(dataRoot, 'worldbook-files'),
     worldBooks, readChatCard,
     readRegexScripts: replyRegexScripts,
     resolveWorldbookBudget: (chat, signal) => modelMacroValues(foregroundMacroSelection(chat.sessionId), true, llm, signal),
-    readHeader: sessionId => chatHeaderForSession(sessionId, ['mode']),
-    async readChat(sessionId) {
-      const selected = await worldbookFileHistory.forSession(sessionId, {
-        lastAssistant: true, messageFields: ['role', 'turn'],
-        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState', 'storyGraphState', 'runtimePresetSnapshot', 'regexOverrides']
-      })
-      return selected ? normalizeChat(selected.chat) : chatForSession(sessionId)
-    },
+    readHeader: sessionId => chatHeaderForSession(sessionId, ['mode', '_storageRevision']),
+    readChat: id => readWorldbookFileChat(id, false),
+    readGateChat: id => readWorldbookFileChat(id, true),
+    readWindow: chatPersistence.readWindow,
     getAgent: id => agentRegistry.get(id), flushSession: session => sessionStore.flush(session),
     getBackground: () => backgroundAgentRunner,
     projectCapabilities: (chat, book, options) => foregroundCapabilities.project(chat, book, options),

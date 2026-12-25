@@ -10,7 +10,7 @@ import { mvuRuleTextKey, renderMvuNpcRegistrations, selectMvuNpcRegistrations } 
 import { isIdentityOnlyEntry, withIdentityNames } from './worldbook-entry-classification.js'
 import { cardWritesTo, deliveredBubbleEntries, unmarkedBubbleTitle } from './dialogue-bubbles.js'
 import { currentVariableSnapshot } from './read-variables.js'
-import { projectWorldbookEntriesWithGates } from './worldbook-gate.js'
+import { isReadGated, projectWorldbookEntriesWithGates, withoutReadGatedBook } from './worldbook-gate.js'
 
 // An entry that only names the player or the card reads as plain text with this game's names: constants stay in the
 // fixed prefix, non-constants enter static auto-injection and static files, and a rename refreshes them on the next request.
@@ -224,16 +224,12 @@ export function selectMvuSettlementRules(entries, { chat = {}, target, worldBook
 
 // The world book a game plays with, as the background and recall read it. cardBubbles(cardPath): the card's
 // 对话气泡, 'on' | 'off' | null (card-stage-settings.js cardBubbleChoice).
-export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries = async () => [], worldbookGates = async () => [], onWorldbookGateError, readOnlyTemplateRuntime, globalVariables = async () => ({}), cardBubbles = async () => null }) {
-  async function applyGates(entries, { chat, card, stage, statData }) {
-    if (!Array.isArray(entries) || !entries.length || typeof worldbookGates !== 'function') {
-      return { entries, changed: false }
-    }
+export function createPlayWorldBook({ worldBooks, readChatCard, readWindow, poolEntries = async () => [], worldbookGates = async () => [], onWorldbookGateError, readOnlyTemplateRuntime, globalVariables = async () => ({}), cardBubbles = async () => null }) {
+  async function applyGates(entries, { chat, card, stage, statData, lookup }) {
+    if (!entries?.length) return { entries, changed: false }
     const gates = await worldbookGates(chat?.sessionId || '')
-    if (!Array.isArray(gates) || !gates.length) return { entries, changed: false }
     return await projectWorldbookEntriesWithGates({
-      entries,
-      gates,
+      entries, gates, lookup, readWindow,
       context: { gameId: chat?.sessionId || '', chat, card, stage, statData },
       onError: onWorldbookGateError
     })
@@ -269,8 +265,8 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries = as
     catch { return Infinity }
   }
   // What recall, world book search and screening read: the bound book plus plugin entries (tavern.worldbookEntries).
-  async function playWorldBook(chat, card) {
-    const record = await worldBooks.bound(chat.cardPath, card, chat)
+  async function playWorldBook(chat, card, { lookup = false, bound } = {}) {
+    const record = bound === undefined ? await worldBooks.bound(chat.cardPath, card, chat) : bound
     const played = await withDeliveredBubbles(record, chat, cardBubbles, worldBooks)
     let result
     if (!chat?.sessionId) {
@@ -281,12 +277,16 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries = as
     }
     if (!result?.view?.entries?.length) return result
     const statData = currentVariableSnapshot(chat).snapshot ?? null
-    const { entries: gatedEntries, changed } = await applyGates(result.view.entries, { chat, card, stage: 'foreground', statData })
+    const { entries: gatedEntries, readable, changed } = await applyGates(result.view.entries, { chat, card, stage: 'foreground', statData, lookup })
     if (!changed) return result
+    const isolated = result.view.entries.some(isReadGated)
     return {
       ...result,
+      ...(readable?.length && { readable }),
+      ...(isolated && { document: withoutReadGatedBook(result.document) }),
       view: {
         ...result.view,
+        ...(isolated && { raw: withoutReadGatedBook(result.view.raw), entryCount: gatedEntries.length }),
         entries: gatedEntries,
         enabledCount: gatedEntries.filter(entry => entry.enabled !== false).length
       }
