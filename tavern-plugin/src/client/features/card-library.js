@@ -1003,12 +1003,12 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 						h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.b122f813") ?? "基本信息"), columns: 1, className: "dsh-card-fields" }, textFields),
 						scriptError ? h(ui.HintLine, { text: scriptError }) : null,
 						!styleField && styleReferenceError ? h(ui.HintLine, { text: styleReferenceError }) : null),
-					h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), meta: boundWorldBooks.length, foldKey: "card-detail:worldbooks", help: (globalThis.__dshTavernT?.("cardLibrary.2430ba15") ?? "绑定多本时，书里设定互相矛盾，AI 可能会混淆。") }, worldBookPanel),
-					packSection,
-					styleSection,
 					h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.05adbf55") ?? "开场白"), meta: 1 + altItems.length, foldKey: "card-detail:greetings" },
 						h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.05adbf55") ?? "开场白"), columns: 1, className: "dsh-card-fields" }, greetings)),
+					packSection,
+					styleSection,
 					h(TavernCardPluginsSection, { path: cardPath }),
+					h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), meta: boundWorldBooks.length, foldKey: "card-detail:worldbooks", help: (globalThis.__dshTavernT?.("cardLibrary.2430ba15") ?? "绑定多本时，书里设定互相矛盾，AI 可能会混淆。") }, worldBookPanel),
 					extensionTotal ? h(ui.StageSection, { title: (globalThis.__dshTavernT?.("cardLibrary.837f2554") ?? "扩展内容"), meta: extensionTotal, foldKey: "card-detail:extensions", defaultFolded: true,
 						help: (globalThis.__dshTavernT?.("cardLibrary.c11a9bd9") ?? "只读：卡里的正则、脚本和其他扩展，这里不执行。") }, extensionPanel()) : null));
 		}

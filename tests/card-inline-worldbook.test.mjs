@@ -75,4 +75,7 @@ test('人物卡详情直接内嵌首本世界书并隔离嵌套拖拽排序', as
   assert.match(source, /defaultOpenedBookRef\.current\s*=\s*firstAvailableBookId/)
   assert.match(source, /event\.target\.closest\("\.dsh-card-wb-body"\)/)
   assert.match(source, /row\.closest\('\[role=listbox\]'\)\s*!==\s*list/)
+  const greetingsIdx = source.indexOf('foldKey: "card-detail:greetings"')
+  const worldbooksIdx = source.indexOf('foldKey: "card-detail:worldbooks"')
+  assert.ok(greetingsIdx > 0 && worldbooksIdx > 0 && greetingsIdx < worldbooksIdx, '人物卡详情中「开场白」应位于「世界书」之前')
 })
