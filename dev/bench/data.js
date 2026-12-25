@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798198447170,
+  "lastUpdate": 1798219522311,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4482,6 +4482,60 @@ window.BENCHMARK_DATA = {
             "value": 73.78,
             "unit": "MB",
             "extra": "min=63.42, max=73.99, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e32c008c27dd3b52f67c79c407fe68e315253416",
+          "message": "fix(game-mode): keep games on their stage and fall back to their own page (#2300)\n\n* fix(game-mode): keep games on their stage and fall back to their own page\n\n* test(stage): distinguish idle releases and settled fallback from pending game visits\n\n* fix(stage): ignore released chats and keep game pages for confirmed off visits\n\n* test(stage): expose cold game fallback loops and blocked page clicks\n\n* fix(stage): keep failed cold starts playable and uncover fallback game pages\n\n---------\n\nCo-authored-by: DSH Ops <dsh-ops@localhost>",
+          "timestamp": "2026-12-26T02:15:50+09:00",
+          "tree_id": "e0269592292e09e7f677725aacf8ee04ab4b62f6",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/e32c008c27dd3b52f67c79c407fe68e315253416"
+        },
+        "date": 1798219520701,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 488,
+            "unit": "ms",
+            "extra": "min=468, max=520, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2579,
+            "unit": "ms",
+            "extra": "min=2559, max=2749, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 507,
+            "unit": "ms",
+            "extra": "min=501, max=738, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 149.9,
+            "unit": "ms",
+            "extra": "min=33.3, max=150, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 74.25,
+            "unit": "MB",
+            "extra": "min=72.9, max=74.65, runs=3"
           }
         ]
       }
