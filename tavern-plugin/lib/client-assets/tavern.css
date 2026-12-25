@@ -7886,9 +7886,20 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-card-detail .dsh-tavern-worldbook-grip { margin-left: -16px; }
 .dsh-card-detail .dsh-tavern-worldbook-row:is(:hover, :focus-within) .dsh-tavern-worldbook-grip { opacity: 1; }
 .dsh-card-book-link > .ap-glyph:last-child { flex: none; width: 12px; height: 12px; color: var(--fork-ink-3); }
-.ap-ui.dsh-card-detail button.dsh-card-book-link:hover:not(:disabled) .dsh-card-book-name { color: var(--fork-accent); }
+.ap-ui.dsh-card-detail button.dsh-card-book-link:hover:not(:disabled) .dsh-card-book-name,
+.ap-ui.dsh-card-detail button.dsh-card-book-toggle:hover:not(:disabled) .dsh-card-book-name { color: var(--fork-accent); }
 .dsh-card-book-link > .ap-glyph:first-child { width: 14px; height: 14px; }
+.dsh-card-book-toggle > .ap-glyph:nth-child(2) { flex: none; width: 14px; height: 14px; color: var(--fork-ink-3); }
 .dsh-card-book-name { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-card-detail .ap-save-state.dsh-card-wb-save { position: static; flex: none; min-height: 0; padding: 0 6px; white-space: nowrap; }
+.dsh-card-wb-body { padding: 4px 0 12px 18px; user-select: text; -webkit-user-select: text; }
+.dsh-wbd-embedded { display: flex; flex-direction: column; min-width: 0; }
+.dsh-wbd-embedded > .dsh-wbd-embedded-settings { padding-top: 2px; padding-bottom: 4px; }
+.dsh-wbd-embedded > .dsh-wbd-tools { position: sticky; top: 0; z-index: 2; }
+.dsh-wbd-embedded .dsh-wbd-tools > .dsh-wbd-more { flex: none; }
+@container (max-width: 560px) {
+  .dsh-card-wb-body { padding-left: 8px; }
+}
 .ap-ui.dsh-card-detail button.dsh-tavern-worldbook-add-row { width: 100%; height: 34px; min-height: 0; margin-top: 6px; border: 1px dashed var(--ap-border-strong); border-radius: var(--fork-radius); color: var(--fork-ink-3); }
 .dsh-card-detail .fork-inline-anchor.dsh-tavern-worldbook-add-anchor { margin-top: 0; }
 /* 素材包 */
