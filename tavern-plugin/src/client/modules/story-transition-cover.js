@@ -3,7 +3,7 @@
 // .dsh-tavern-story-loading / .dsh-story-vignette 加载动画；待目标会话离开
 // settling 且正文/降级视图就绪后平滑淡出。
 function isPrimarySessionSettled(host, sessionId) {
-	if (!host || !host.document || !sessionId) return false;
+	if (!host || !host.document || !sessionId) return null;
 	const nodes = host.document.querySelectorAll("[data-conversation-session]");
 	const primary = [];
 	const viewport = host.visualViewport;
@@ -37,11 +37,12 @@ function isPrimarySessionSettled(host, sessionId) {
 		}
 		if (visibleScrolls.length) primary.push({ node, scrolls: visibleScrolls });
 	}
-	if (primary.length !== 1) return false;
+	if (primary.length !== 1) return null;
 	const target = primary[0].node;
-	if (target.getAttribute("data-conversation-session") !== sessionId) return false;
-	if (target.getAttribute("data-content-phase") === "settling") return false;
-	return primary[0].scrolls;
+	if (target.getAttribute("data-conversation-session") !== sessionId) return null;
+	const phase = target.getAttribute("data-content-phase") || "";
+	if (phase === "settling") return null;
+	return { node: target, scrolls: primary[0].scrolls, phase };
 }
 
 function createStoryTransitionCover(host) {
@@ -176,19 +177,6 @@ function createStoryTransitionCover(host) {
 			if (scroll.querySelector(".dsh-tavern-story-body, .dsh-tavern-story-empty, .dsh-tavern-story-error, " + fallbackSelector)) {
 				return true;
 			}
-			const flow = scroll.querySelector("[data-chat-flow]");
-			if (flow && !scroll.querySelector("[data-story-phase]") && flow.children && flow.children.length > 0) {
-				// 忽略宿主仍处于 loading 提示的占位文本，避免在真实正文到来前撤掉遮罩。
-				let hasRealContent = false;
-				for (let j = 0; j < flow.children.length; j++) {
-					const child = flow.children[j];
-					if (child && !child.hidden && child.getAttribute?.("data-story-switch-cover") !== "true") {
-						const cls = String(child.className || "");
-						if (!/hint|loading/i.test(cls)) { hasRealContent = true; break; }
-					}
-				}
-				if (hasRealContent) return true;
-			}
 		}
 		return false;
 	}
@@ -198,9 +186,9 @@ function createStoryTransitionCover(host) {
 		entry.pollTimer = host.setTimeout(() => {
 			entry.pollTimer = 0;
 			if (active !== entry || entry.targetReady || entry.phase !== "show") return;
-			const scrolls = isPrimarySessionSettled(host, entry.sessionId);
-			if (scrolls) {
-				if (entry.kind === "plain" || entry.contentReady || hasStoryDomReady(scrolls, entry.sessionId)) {
+			const settled = isPrimarySessionSettled(host, entry.sessionId);
+			if (settled) {
+				if (entry.kind === "plain" || settled.phase === "hero" || entry.contentReady || hasStoryDomReady(settled.scrolls, entry.sessionId)) {
 					markTargetReady(entry);
 					return;
 				}
@@ -336,8 +324,8 @@ function createStoryTransitionCover(host) {
 		if (!matches(sessionId)) return false;
 		const entry = active;
 		entry.contentReady = true;
-		const scrolls = isPrimarySessionSettled(host, entry.sessionId);
-		if (scrolls) {
+		const settled = isPrimarySessionSettled(host, entry.sessionId);
+		if (settled) {
 			markTargetReady(entry);
 		}
 		return true;

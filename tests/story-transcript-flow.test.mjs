@@ -955,6 +955,8 @@ test('顶层即时过渡遮罩接管当前会话时 StoryLoading 避让，正文
 	const p = page(t)
 	p.context.ReactDOM = { createPortal }
 	const { window } = p.dom
+	window.DshTavernNative = {}
+	window.matchMedia = query => ({ matches: query === '(pointer: coarse)' })
 	const main = window.document.querySelector('main')
 	main.setAttribute('data-conversation-scroll', '')
 	const readyCalls = []
@@ -972,10 +974,12 @@ test('顶层即时过渡遮罩接管当前会话时 StoryLoading 避让，正文
 	const root = await mount(p, flow('a', false))
 	assert.equal(main.querySelector('[data-story-phase]'), null, '顶层遮罩接管期间 StoryLoading 不得叠播')
 	await act(async () => root.render(flow('a', true)))
+	assert.ok(main.querySelector('.dsh-tavern-story-body'), '移动端顶层遮罩接管期间正文应正常挂载不崩溃')
 	assert.ok(readyCalls.includes('a'), '正文就绪后应通知顶层遮罩 markReady')
 	await act(async () => {
 		covering = ''
 		window.dispatchEvent(new window.Event('dsh-story-transition-change'))
 	})
-	assert.equal(main.querySelector('[data-story-phase]'), null)
+	assert.equal(main.querySelector('[data-story-phase]'), null, '顶层遮罩撤出后 StoryLoading 不得二次弹出')
+	assert.ok(main.querySelector('.dsh-tavern-story-body'), '顶层遮罩撤出后正文仍完整保留')
 })

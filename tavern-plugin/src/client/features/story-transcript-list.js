@@ -1585,26 +1585,31 @@ function createTavernStoryTranscriptFeature(deps) {
 			})
 		// Choose once per opening. A fast desktop read never mounts the cover.
 		const [phase, setPhase] = React.useState(() =>
-			held || window.DshTavernNative || window.matchMedia?.('(pointer: coarse)').matches ? 'show' : 'wait')
+			coveredByTopLevel ? 'done'
+				: (held || window.DshTavernNative || window.matchMedia?.('(pointer: coarse)').matches ? 'show' : 'wait'))
 		const waiting = phase === 'wait'
 		React.useLayoutEffect(() => {
-			if (!waiting || ready || held) return
+			if (coveredByTopLevel && phase !== 'done') setPhase('done')
+		}, [coveredByTopLevel, phase])
+		React.useLayoutEffect(() => {
+			if (coveredByTopLevel || !waiting || ready || held) return
 			const timer = window.setTimeout(() => setPhase('enter'), 200)
 			return () => window.clearTimeout(timer)
-		}, [waiting, ready, held])
+		}, [coveredByTopLevel, waiting, ready, held])
 		React.useLayoutEffect(() => {
 			// A previously visited session can retain its mounted component
 			// with phase=done. An explicit native selection is a new entrance.
-			if (held) {
+			if (held && !coveredByTopLevel) {
 				setPhase('show')
 				setElapsed(false)
 			}
-		}, [held])
+		}, [held, coveredByTopLevel])
 		React.useLayoutEffect(() => {
-			if (!waiting && typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
+			if (coveredByTopLevel || waiting || phase === 'done') return
+			if (typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal && anchor.current) {
 				setViewport(anchor.current.closest('[data-conversation-scroll]'))
 			}
-		}, [waiting])
+		}, [coveredByTopLevel, waiting, phase])
 		React.useLayoutEffect(() => {
 			if (!viewport || held || phase !== 'show') return
 			// Count from the first visible frame, not the start of a potentially expensive cached render.

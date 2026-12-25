@@ -676,6 +676,8 @@ test('Chromium：顶层即时遮罩无需等待宿主 settling 即交接揭示�
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 840 }, hasTouch: true })
+  const pageErrors = []
+  page.on('pageerror', err => pageErrors.push(err))
   await page.setContent(`<style>body{margin:0}main{position:relative;width:390px;height:800px}.scroll{position:relative;height:100%}</style>
     <main id="old" data-conversation-content data-conversation-session="A" data-content-phase="active"><div class="scroll" data-conversation-scroll>A</div></main>
     <aside id="list" style="position:fixed;inset:0;background:white;z-index:1300">真实会话列表</aside>`)
@@ -683,7 +685,7 @@ test('Chromium：顶层即时遮罩无需等待宿主 settling 即交接揭示�
   const coverSrc = readFileSync(new URL('../tavern-plugin/src/client/modules/story-transition-cover.js', import.meta.url), 'utf8')
   const listSrc = readFileSync(new URL('../tavern-plugin/src/client/features/story-transcript-list.js', import.meta.url), 'utf8')
   const sceneSrc = listSrc.slice(listSrc.indexOf('function StoryLoading('), listSrc.indexOf('function TavernStoryTranscriptContent('))
-  await page.addScriptTag({ content: (await browserReactScript()) + '\nconst React = modules.react, ReactDOM = modules["react-dom"], h = React.createElement;\n' + coverSrc + '\n' + sceneSrc + '\n' + source })
+  await page.addScriptTag({ content: 'window.DshTavernNative = {};\n' + (await browserReactScript()) + '\nconst React = modules.react, ReactDOM = modules["react-dom"], h = React.createElement;\n' + coverSrc + '\n' + sceneSrc + '\n' + source })
 
   await page.evaluate(() => {
     window.sent = []
@@ -764,7 +766,7 @@ test('Chromium：顶层即时遮罩无需等待宿主 settling 即交接揭示�
   assert.deepEqual(revealed.selectedCalls, ['B'])
   assert.ok(revealed.anims.includes('dsh-story-arrive'), JSON.stringify(revealed))
 
-  // 3. 目标 B 挂载 StoryLoading 时因顶层遮罩接管而返回 null，不叠播两层动画。
+  // 3. 目标 B 挂载 StoryLoading 与正文时因顶层遮罩接管而返回 null，不崩溃、不叠播两层动画。
   const storyLoadingCount = await page.evaluate(async () => {
     const old = document.querySelector('#old')
     old.setAttribute('data-conversation-session', 'B')
@@ -773,19 +775,35 @@ test('Chromium：顶层即时遮罩无需等待宿主 settling 即交接揭示�
     const root = document.createElement('div')
     scroll.appendChild(root)
     window.__testRoot = modules['react-dom/client'].createRoot(root)
-    window.__testRoot.render(h(StoryLoading, { sessionId: 'B', ready: false }))
+    window.__testRoot.render(h(React.Fragment, null,
+      h(StoryLoading, { sessionId: 'B', ready: true }),
+      h('div', { className: 'dsh-tavern-story-body' }, '正文 B')))
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-    return document.querySelectorAll('.dsh-tavern-story-loading').length
+    return {
+      loadingCount: document.querySelectorAll('.dsh-tavern-story-loading').length,
+      bodyText: document.querySelector('.dsh-tavern-story-body')?.textContent || '',
+    }
   })
-  assert.equal(storyLoadingCount, 1, '只允许顶层遮罩一层 .dsh-tavern-story-loading')
+  assert.equal(storyLoadingCount.loadingCount, 1, '只允许顶层遮罩一层 .dsh-tavern-story-loading')
+  assert.equal(storyLoadingCount.bodyText, '正文 B', '移动端挂载 StoryLoading 不得抛出异常卸载正文')
 
-  // 4. 目标 B 离开 settling 且 markReady('B') 后（满 360ms），播 dsh-story-depart 并自动移除。
+  // 4. 目标 B 离开 settling 且 markReady('B') 后（满 360ms），播 dsh-story-depart 并自动移除，且内层 StoryLoading 不二次弹出。
   await page.evaluate(() => {
     window.__dshStoryTransitionCover.markReady('B')
     document.querySelector('#old').setAttribute('data-content-phase', 'active')
   })
   await page.waitForFunction(() => document.querySelector('[data-story-switch-cover]')?.getAttribute('data-story-phase') === 'leave')
   await page.waitForFunction(() => !document.querySelector('[data-story-switch-cover]'))
+  const afterDepart = await page.evaluate(async () => {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    return {
+      loadingCount: document.querySelectorAll('.dsh-tavern-story-loading').length,
+      bodyText: document.querySelector('.dsh-tavern-story-body')?.textContent || '',
+    }
+  })
+  assert.equal(afterDepart.loadingCount, 0, '顶层遮罩撤出后内层 StoryLoading 不得二次弹出')
+  assert.equal(afterDepart.bodyText, '正文 B', '遮罩撤出后正文仍完整保留')
+  assert.deepEqual(pageErrors, [], '整个切换过程不应产生任何未捕获页面错误')
 
   // 5. 揭示前 cancelSession 零脏状态撤回。
   await page.evaluate(() => {
@@ -861,4 +879,5 @@ test('Chromium：顶层即时遮罩无需等待宿主 settling 即交接揭示�
   })
   assert.equal(plainElapsed.hasVignette, false)
   assert.equal(plainElapsed.phase, 'leave', 'plain 模式 markReady 后立刻进入 leave，无需等 360ms')
+  assert.deepEqual(pageErrors, [], '所有切换分支均不得产生未捕获页面错误')
 })

@@ -246,28 +246,36 @@ function connectTavernDrawer(host, port, model) {
 		const cover = getTransitionCover();
 		return Boolean(cover && typeof cover.isVisible === "function" && cover.isVisible(request.id, request.coverToken));
 	}
-	function startBackgroundSelect(request, row) {
+	function startBackgroundSelect(request, row, deferFrame = false) {
 		abortActiveSwitch();
 		const controller = new host.AbortController();
 		const switchTask = activeSwitch = { id: row.sessionId, request: request.request, controller, coverToken: request.coverToken };
-		Promise.resolve().then(() => {
+		const run = () => {
 			if (disposed || activeSwitch !== switchTask || controller.signal.aborted) return;
-			return model.current.select(row, controller.signal);
-		}).catch(async err => {
-			if (disposed || activeSwitch !== switchTask || controller.signal.aborted) return;
-			getTransitionCover()?.cancel?.(row.sessionId, request.coverToken);
-			const latest = model.current;
-			if (request.previous && request.previous !== row.sessionId && latest.current === row.sessionId) {
-				const previousRow = latest.history.find(item => item.sessionId === request.previous);
-				if (previousRow) {
-					try { await latest.select(previousRow, controller.signal); } catch (_) {}
+			Promise.resolve().then(() => {
+				if (disposed || activeSwitch !== switchTask || controller.signal.aborted) return;
+				return model.current.select(row, controller.signal);
+			}).catch(async err => {
+				if (disposed || activeSwitch !== switchTask || controller.signal.aborted) return;
+				getTransitionCover()?.cancel?.(row.sessionId, request.coverToken);
+				const latest = model.current;
+				if (request.previous && request.previous !== row.sessionId && latest.current === row.sessionId) {
+					const previousRow = latest.history.find(item => item.sessionId === request.previous);
+					if (previousRow) {
+						try { await latest.select(previousRow, controller.signal); } catch (_) {}
+					}
 				}
-			}
-			try { latest.onError?.(err); } catch (_) {}
-			publish();
-		}).finally(() => {
-			if (activeSwitch === switchTask) activeSwitch = null;
-		});
+				try { latest.onError?.(err); } catch (_) {}
+				publish();
+			}).finally(() => {
+				if (activeSwitch === switchTask) activeSwitch = null;
+			});
+		};
+		if (deferFrame && typeof host.requestAnimationFrame === "function") {
+			host.requestAnimationFrame(run);
+		} else {
+			run();
+		}
 	}
 	function clearPending() {
 		host.clearTimeout(timer);
@@ -558,16 +566,12 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		if (message.type === "revealSession") {
-			if (pending?.request === message.request && pending.ready) {
+			if (pending?.request === message.request && (pending.ready || pending.coverToken)) {
 				const req = pending;
 				clearPending();
 				if (req.coverToken) {
 					getTransitionCover()?.releaseHold?.(req.id, req.coverToken);
-					const runSelect = () => {
-						if (!disposed) startBackgroundSelect(req, req.row);
-					};
-					if (typeof host.requestAnimationFrame === "function") host.requestAnimationFrame(runSelect);
-					else Promise.resolve().then(runSelect);
+					startBackgroundSelect(req, req.row, true);
 				}
 			}
 			if (storyHold?.request === message.request) setStoryHold(null);
