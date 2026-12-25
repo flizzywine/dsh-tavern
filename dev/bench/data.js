@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798168236533,
+  "lastUpdate": 1798170408970,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4158,6 +4158,60 @@ window.BENCHMARK_DATA = {
             "value": 68.28,
             "unit": "MB",
             "extra": "min=63.44, max=69.81, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "740fa9ab4ab16b94c1ae965972a9d2fa3851c24a",
+          "message": "fix(android): 恢复原生侧栏设置入口的单次触感",
+          "timestamp": "2026-12-25T11:09:35+08:00",
+          "tree_id": "76faff07e209225b00c8a8f8460c6e75c530afd4",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/740fa9ab4ab16b94c1ae965972a9d2fa3851c24a"
+        },
+        "date": 1798170407481,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 504,
+            "unit": "ms",
+            "extra": "min=480, max=508, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2685,
+            "unit": "ms",
+            "extra": "min=2580, max=2688, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 711,
+            "unit": "ms",
+            "extra": "min=512, max=716, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=150, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 74.34,
+            "unit": "MB",
+            "extra": "min=71.02, max=74.47, runs=3"
           }
         ]
       }
