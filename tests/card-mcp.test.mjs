@@ -112,34 +112,47 @@ test('dsh-tavern card mcp serves full card authoring workflow over stdio MCP', a
   const names = new Set(list.result.tools.map(tool => tool.name))
   for (const expected of [
     'tavern_list_resources',
+    'tavern_json',
+    'tavern_apply_mvu',
+    'tavern_style_reference',
+    'tavern_memory',
+    'tavern_set_card_cover',
+    'tavern_read_skill_reference',
+  ]) {
+    assert.ok(names.has(expected), `missing tool ${expected}`)
+  }
+  for (const retired of [
     'tavern_update_card',
     'tavern_read_card',
     'tavern_validate_card',
     'tavern_lorebook',
-    'tavern_apply_mvu',
-    'tavern_read_skill_reference',
+    'tavern_preset',
+    'tavern_audit_card',
+    'tavern_copy_card',
+    'tavern_pack_dshcard',
   ]) {
-    assert.ok(names.has(expected), `missing tool ${expected}`)
+    assert.equal(names.has(retired), false, `retired tool should not be exposed via MCP: ${retired}`)
   }
   for (const tool of list.result.tools) {
     assert.equal(tool.inputSchema.type, 'object')
   }
 
-  // 1. Create a new card from blank workbench.
+  // 1. Create a new card from blank workbench via tavern_json.
   const created = await client.request('tools/call', {
-    name: 'tavern_update_card',
+    name: 'tavern_json',
     arguments: {
-      fields: {
-        name: '林雾',
-        player: '刚到海港小镇的旅人',
-        description: '海港灯塔的守塔人，话不多但记得每艘归航的船。',
-        first_mes: '雨点打在灯塔铁门上，林雾提着马灯探出身来：“这么晚还靠岸，船没事吧？”',
-      },
+      action: 'patch',
+      createName: '林雾',
+      player: '刚到海港小镇的旅人',
+      ops: [
+        { op: 'set', path: '/raw/data/description', value: '海港灯塔的守塔人，话不多但记得每艘归航的船。' },
+        { op: 'set', path: '/raw/data/first_mes', value: '雨点打在灯塔铁门上，林雾提着马灯探出身来：“这么晚还靠岸，船没事吧？”' },
+      ],
     },
   })
   assert.equal(created.result.isError, false, JSON.stringify(created.result))
   const createText = created.result.content[0].text
-  assert.match(createText, /已创建并绑定正式人物卡/)
+  assert.match(createText, /已创建并保存正式人物卡/)
   assert.match(createText, /格式校验：通过/)
 
   // 2. List resources and verify currentCard is bound.
@@ -152,46 +165,56 @@ test('dsh-tavern card mcp serves full card authoring workflow over stdio MCP', a
   assert.equal(listData.cards.length, 1)
   assert.equal(listData.currentCard, listData.cards[0])
 
-  // 3. Read back field.
+  // 3. Read back field via tavern_json.
   const readBack = await client.request('tools/call', {
-    name: 'tavern_read_card',
-    arguments: { action: 'field', field: 'description' },
+    name: 'tavern_json',
+    arguments: { action: 'read', pointer: '/raw/data/description' },
   })
   assert.equal(readBack.result.isError, false)
   assert.match(readBack.result.content[0].text, /海港灯塔的守塔人/)
 
-  // 4. Add a lorebook entry to the embedded worldbook and read it back.
+  // 4. Add a lorebook entry to the embedded worldbook and search it back.
   const loreAdded = await client.request('tools/call', {
-    name: 'tavern_lorebook',
+    name: 'tavern_json',
     arguments: {
-      action: 'update',
-      operations: [
+      action: 'patch',
+      ops: [
         {
-          op: 'add',
-          entry: {
+          op: 'append',
+          path: '/raw/data/character_book/entries',
+          value: {
+            id: 0,
             comment: '地点·老灯塔',
-            primaryKeys: ['灯塔', '老灯塔'],
+            keys: ['灯塔', '老灯塔'],
             content: '建在北礁石上的石砌灯塔，一层堆满缆绳和航海日志。',
+            constant: false,
+            enabled: true,
           },
         },
       ],
     },
   })
   assert.equal(loreAdded.result.isError, false, JSON.stringify(loreAdded.result))
+  const loreSearch = await client.request('tools/call', {
+    name: 'tavern_json',
+    arguments: { action: 'search', query: '老灯塔' },
+  })
+  assert.equal(loreSearch.result.isError, false)
+  assert.match(loreSearch.result.content[0].text, /\/raw\/data\/character_book\/entries\/0\/comment/)
   const loreRead = await client.request('tools/call', {
-    name: 'tavern_lorebook',
-    arguments: { action: 'read', query: '老灯塔' },
+    name: 'tavern_json',
+    arguments: { action: 'read', pointer: '/raw/data/character_book/entries/0/content' },
   })
   assert.equal(loreRead.result.isError, false)
   assert.match(loreRead.result.content[0].text, /建在北礁石上的石砌灯塔/)
 
-  // 5. Validate the card explicitly.
+  // 5. Validate the card explicitly via tavern_json.
   const validated = await client.request('tools/call', {
-    name: 'tavern_validate_card',
-    arguments: {},
+    name: 'tavern_json',
+    arguments: { action: 'validate' },
   })
   assert.equal(validated.result.isError, false)
-  assert.equal(JSON.parse(validated.result.content[0].text).valid, true)
+  assert.match(validated.result.content[0].text, /格式校验：通过/)
 
   // 6. Read a built-in skill reference directly from presets/tavern/skills.
   const ref = await client.request('tools/call', {
@@ -202,34 +225,13 @@ test('dsh-tavern card mcp serves full card authoring workflow over stdio MCP', a
   assert.ok(ref.result.content[0].text.length > 50)
 })
 
-test('card mcp keeps plugin logs on stderr and only JSON-RPC frames on stdout when packing', async t => {
-  const data = await mkdtemp(path.join(os.tmpdir(), 'dsh-card-mcp-pack-'))
+test('card mcp keeps only JSON-RPC frames on stdout during tool calls', async t => {
+  const data = await mkdtemp(path.join(os.tmpdir(), 'dsh-card-mcp-stdout-'))
   t.after(() => rm(data, { recursive: true, force: true }))
-  const pluginDir = 'materials/counter'
-  const dir = path.join(data, 'resources', pluginDir)
-  await mkdir(dir, { recursive: true })
-  await writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'counter', version: '1.0.0', type: 'module' }))
-  await writeFile(path.join(dir, 'client.js'), `window.__ModuleLoader__.load({ id: 'counter', factory: () => ({ inject: ['tavernUi'], apply() {} }) })`)
-  await writeFile(path.join(dir, 'index.mjs'), `
-    export const name = 'counter'
-    export function apply({ tavern }) {
-      console.log('counter plugin loaded')
-      console.info('counter plugin ready')
-      tavern.gameMode({
-        name: 'count',
-        create() { return { state: { history: [] } } },
-        project({ state }) { return { state } },
-      })
-    }
-  `)
-
   const input = [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test-client', version: '1.0.0' } } },
     { jsonrpc: '2.0', method: 'notifications/initialized' },
-    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: {
-      name: 'tavern_pack_dshcard',
-      arguments: { pluginDir, output: 'materials/counter.dshcard', gameMode: 'counter:count', title: 'Counter' },
-    } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
   ].map(message => JSON.stringify(message) + '\n').join('')
   const { status, stdout, stderr, error } = spawnSync(process.execPath, [CLI_ENTRY, 'card', 'mcp', '--data-dir', data], {
     cwd: REPO_ROOT, input, encoding: 'utf8', timeout: 30000, windowsHide: true,
@@ -238,10 +240,7 @@ test('card mcp keeps plugin logs on stderr and only JSON-RPC frames on stdout wh
   assert.equal(status, 0, stderr)
   const frames = stdout.trimEnd().split(/\r?\n/).map(line => JSON.parse(line))
   assert.deepEqual(frames.map(({ jsonrpc, id }) => [jsonrpc, id]), [['2.0', 1], ['2.0', 2]])
-  assert.equal(frames[1].result.isError, false, JSON.stringify(frames[1]))
-  assert.equal(JSON.parse(frames[1].result.content[0].text).ok, true)
-  assert.match(stderr, /counter plugin loaded/)
-  assert.match(stderr, /counter plugin ready/)
+  assert.ok(Array.isArray(frames[1].result.tools) && frames[1].result.tools.some(tool => tool.name === 'tavern_json'))
 })
 
 test('initCardWorkspace generates scoped AGY and Codex configs pointing to single skill source', async t => {

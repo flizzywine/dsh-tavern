@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
+import { createCardWorkbenchRuntime, MCP_CARD_WORKBENCH_TOOLS } from '../tavern-plugin/lib/card-mcp.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const PROMPTS_DIR = path.join(ROOT, 'tavern-plugin/prompts')
@@ -236,4 +239,34 @@ test('所有卡片工作台工具 description 长度受控，避免冗余 schema
     }
   }
   assert.deepEqual(violations, [])
+})
+
+test('外部 Agent 卡片工作台 MCP 暴露的工具集与内置 mode === "card" 白名单保持严格一致', async t => {
+  const tmpData = await mkdtemp(path.join(os.tmpdir(), 'dsh-mcp-parity-'))
+  t.after(() => rm(tmpData, { recursive: true, force: true }))
+
+  const runtime = await createCardWorkbenchRuntime({ dataDir: tmpData, sourceRoot: ROOT })
+  const mcpNames = new Set(runtime.listTools().map(tool => tool.name))
+  const cardCallable = collectCardModeCallableTools()
+
+  // 1. MCP exposed tools must exactly match MCP_CARD_WORKBENCH_TOOLS
+  assert.deepEqual([...mcpNames].sort(), [...MCP_CARD_WORKBENCH_TOOLS].sort())
+
+  // 2. Every MCP tool (except MCP-only tavern_list_resources) must be callable in built-in mode === "card", and never retired
+  for (const name of mcpNames) {
+    assert.equal(RETIRED_TOOL_NAMES.has(name), false, `MCP 暴露了已废弃工具 ${name}`)
+    if (name === 'tavern_list_resources') continue
+    assert.ok(cardCallable.has(name), `MCP 暴露了不在内置 mode === "card" 白名单中的工具 ${name}`)
+  }
+
+  // 3. Every offline core Card Workbench tool in mode === "card" must be exposed by MCP
+  const hostOnlyCardTools = new Set(['tavern_read_play_chat', 'tavern_read_runtime_health'])
+  const turnSrc = readFileSync(path.join(ROOT, 'tavern-plugin/lib/domain/turn-orchestration.js'), 'utf8')
+  const cardBlock = turnSrc.match(/if \(mode === 'card'\) \{[\s\S]*?const names = \[([\s\S]*?)\]/)
+  const directCardTools = new Set([...cardBlock[1].matchAll(/'(tavern_[a-z0-9_]+)'/g)].map(m => m[1]))
+  if (cardBlock[1].includes('CARD_MEMORY_TOOLS')) directCardTools.add('tavern_memory')
+  for (const name of directCardTools) {
+    if (hostOnlyCardTools.has(name)) continue
+    assert.ok(mcpNames.has(name), `内置卡片工作台核心工具 ${name} 未同步暴露到外部 Agent MCP`)
+  }
 })
