@@ -384,6 +384,7 @@ final class NativeSessionDrawer extends FrameLayout {
         removeCallbacks(timeout);
         sessionFrameReady = false;
         pending = 0;
+        if (ok && !pendingSession.isEmpty()) active = pendingSession;
         // A failed attempt may update the model before yielding a drawable
         // frame. Clicking that same row next time must still verify its frame.
         unresolvedSession = ok ? "" : pendingSession;

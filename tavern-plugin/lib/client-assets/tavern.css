@@ -408,6 +408,33 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
   opacity: 0; animation: none;
 }
 .dsh-tavern-story-loading[data-story-held] .dsh-story-vignette::after { animation: none; }
+/* Top-level immediate transition cover: covers the old session before the host
+   leaves settling and mounts conversation.chat.flow. */
+.dsh-tavern-story-switch-cover {
+  position: fixed; inset: 0; z-index: 950; min-height: 0;
+  padding: var(--fork-safe-top, 0px) 16px var(--fork-safe-bottom, 0px);
+  background: var(--dsw-alias-bg-base, var(--dsh-ui-bg, #faf9f5));
+  pointer-events: auto; overflow: hidden; animation: none;
+}
+.dsh-tavern-story-switch-cover[data-story-held] {
+  opacity: 1; animation: none;
+}
+.dsh-tavern-story-switch-cover[data-story-held] > * {
+  opacity: 0; animation: none;
+}
+.dsh-tavern-story-switch-cover:not([data-story-held])[data-story-phase="show"] > * {
+  animation: dsh-story-arrive .16s ease-out backwards;
+}
+.dsh-tavern-story-switch-cover[data-story-phase="leave"] {
+  pointer-events: none;
+  animation: dsh-story-depart .32s ease-in-out both;
+}
+.dsh-tavern-story-switch-cover[data-story-kind="plain"] {
+  transition: opacity .16s ease-out;
+}
+.dsh-tavern-story-switch-cover[data-story-kind="plain"][data-story-phase="leave"] {
+  animation: none; opacity: 0; pointer-events: none;
+}
 [data-conversation-scroll] > .dsh-tavern-story-loading {
   position: absolute; inset: 0 0 var(--dsh-composer-height, 0px); min-height: 0;
   z-index: 1; pointer-events: none; overflow: hidden; padding: 0;
@@ -479,7 +506,9 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 @keyframes dsh-story-rain { to { background-position: 0 134px, 0 291px; } }
 @keyframes dsh-story-glow { 0%, 44% { opacity: .28; } 25%, 100% { opacity: .9; } }
 :root[data-dsh-motion="reduced"] .dsh-story-vignette::after,
-:root[data-dsh-motion="reduced"] .dsh-tavern-story-loading { animation: none; transition: none; }
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-loading,
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-switch-cover,
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-switch-cover > * { animation: none; transition: none; }
 .dsh-tavern-story-error { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--dsh-tavern-accent-error); }
 .dsh-tavern-story-input .dsh-tavern-user-bubble { box-sizing: border-box; max-width: min(525px, 82%); }
 .dsh-tavern-illustration { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }

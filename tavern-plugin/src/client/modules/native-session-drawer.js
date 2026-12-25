@@ -85,6 +85,8 @@ function connectTavernDrawer(host, port, model) {
 	let refresh = 0;
 	let serial = 0;
 	let pending = null;
+	let activeSwitch = null;
+	let pendingPublish = false;
 	let storyHold = null;
 	let restoration = null;
 	let timer = 0;
@@ -231,11 +233,51 @@ function connectTavernDrawer(host, port, model) {
 		host.__dshNativeStorySceneHold = request?.id || null;
 		host.dispatchEvent?.(new host.Event("dsh-native-story-scene"));
 	}
+	function getTransitionCover() {
+		return typeof tavernStoryTransitionCover !== "undefined" ? tavernStoryTransitionCover : host.__dshStoryTransitionCover;
+	}
+	function abortActiveSwitch() {
+		if (!activeSwitch) return;
+		activeSwitch.controller.abort();
+		activeSwitch = null;
+	}
+	function coverVisible(request) {
+		if (!request || !request.coverToken) return false;
+		const cover = getTransitionCover();
+		return Boolean(cover && typeof cover.isVisible === "function" && cover.isVisible(request.id, request.coverToken));
+	}
+	function startBackgroundSelect(request, row) {
+		abortActiveSwitch();
+		const controller = new host.AbortController();
+		const switchTask = activeSwitch = { id: row.sessionId, request: request.request, controller, coverToken: request.coverToken };
+		Promise.resolve().then(() => {
+			if (disposed || activeSwitch !== switchTask || controller.signal.aborted) return;
+			return model.current.select(row, controller.signal);
+		}).catch(async err => {
+			if (disposed || activeSwitch !== switchTask || controller.signal.aborted) return;
+			getTransitionCover()?.cancel?.(row.sessionId, request.coverToken);
+			const latest = model.current;
+			if (request.previous && request.previous !== row.sessionId && latest.current === row.sessionId) {
+				const previousRow = latest.history.find(item => item.sessionId === request.previous);
+				if (previousRow) {
+					try { await latest.select(previousRow, controller.signal); } catch (_) {}
+				}
+			}
+			try { latest.onError?.(err); } catch (_) {}
+			publish();
+		}).finally(() => {
+			if (activeSwitch === switchTask) activeSwitch = null;
+		});
+	}
 	function clearPending() {
 		host.clearTimeout(timer);
 		host.clearTimeout(deadline);
 		host.cancelAnimationFrame(frame);
 		pending = null;
+		if (pendingPublish && !disposed) {
+			pendingPublish = false;
+			if (!refresh) refresh = host.setTimeout(() => { refresh = 0; publish(); }, 250);
+		}
 	}
 	function stopRestoration() {
 		if (!restoration) return;
@@ -245,6 +287,7 @@ function connectTavernDrawer(host, port, model) {
 	}
 	function finish(request, ok) {
 		if (disposed || pending !== request) return;
+		if (!ok && request.coverToken) getTransitionCover()?.cancel?.(request.id, request.coverToken);
 		clearPending();
 		if (!ok) request.controller.abort();
 		if (storyHold === request) setStoryHold(null);
@@ -334,6 +377,18 @@ function connectTavernDrawer(host, port, model) {
 			};
 			bounded();
 		}, () => { if (restoration === recovery) stopRestoration(); });
+	}
+	function checkCoverVisible(request) {
+		if (disposed || pending !== request) return;
+		if (coverVisible(request)) {
+			frame = host.requestAnimationFrame(() => {
+				if (disposed || pending !== request) return;
+				if (coverVisible(request)) {
+					request.ready = true;
+					send({ type: "ready", request: request.request });
+				} else checkCoverVisible(request);
+			});
+		} else timer = host.setTimeout(() => checkCoverVisible(request), 16);
 	}
 	function checkVisible(request) {
 		if (disposed || pending !== request) return;
@@ -449,6 +504,8 @@ function connectTavernDrawer(host, port, model) {
 		covered(false);
 		host.clearTimeout(refresh);
 		pending?.controller.abort();
+		abortActiveSwitch();
+		if (pending?.coverToken) getTransitionCover()?.cancel?.(pending.id, pending.coverToken);
 		clearPending();
 		stopRestoration();
 		if (storyHold) setStoryHold(null);
@@ -472,12 +529,27 @@ function connectTavernDrawer(host, port, model) {
 		}
 		const state = model.current;
 		if (message.type === "cancelSession") {
-			if (pending?.request === message.request) cancelSession(pending);
+			if (pending?.request === message.request) {
+				if (pending.coverToken) {
+					const req = pending;
+					clearPending();
+					req.controller.abort();
+					getTransitionCover()?.cancel?.(req.id, req.coverToken);
+					publish();
+					send({ type: "cancelled", request: req.request, id: req.previous });
+				} else cancelSession(pending);
+			}
 			return;
 		}
 		if (message.type === "checkReveal") {
 			if (pending?.request === message.request && pending.ready) {
-				if (targetVisible(pending)) send({ type: "revealReady", request: message.request });
+				if (pending.coverToken) {
+					if (coverVisible(pending)) send({ type: "revealReady", request: message.request });
+					else {
+						pending.ready = false;
+						checkCoverVisible(pending);
+					}
+				} else if (targetVisible(pending)) send({ type: "revealReady", request: message.request });
 				else {
 					pending.ready = false;
 					checkVisible(pending);
@@ -486,7 +558,18 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		if (message.type === "revealSession") {
-			if (pending?.request === message.request && pending.ready) clearPending();
+			if (pending?.request === message.request && pending.ready) {
+				const req = pending;
+				clearPending();
+				if (req.coverToken) {
+					getTransitionCover()?.releaseHold?.(req.id, req.coverToken);
+					const runSelect = () => {
+						if (!disposed) startBackgroundSelect(req, req.row);
+					};
+					if (typeof host.requestAnimationFrame === "function") host.requestAnimationFrame(runSelect);
+					else Promise.resolve().then(runSelect);
+				}
+			}
 			if (storyHold?.request === message.request) setStoryHold(null);
 			return;
 		}
@@ -536,9 +619,33 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		stopRestoration();
+		abortActiveSwitch();
 		pending = message;
 		message.controller = new host.AbortController();
 		message.previous = state.currentSession?.() ?? state.current;
+		message.row = row;
+		const cover = message.value === "scene" ? getTransitionCover() : null;
+		if (cover && typeof cover.begin === "function") {
+			try { state.prefetch?.(row.sessionId); } catch (_) {}
+			const kind = state.play === false ? "plain" : (state.play === true || !row.mode || row.mode !== "card" ? "story" : "plain");
+			message.coverToken = cover.begin(row.sessionId, {
+				held: true,
+				kind,
+				title: typeof state.title === "function" ? state.title(row) : "",
+				cardPath: row.cardPath || "",
+			});
+			deadline = host.setTimeout(() => {
+				if (pending === message) {
+					const req = message;
+					clearPending();
+					req.controller.abort();
+					cover.cancel?.(req.id, req.coverToken);
+					send({ type: "failed", request: req.request });
+				}
+			}, 8000);
+			checkCoverVisible(message);
+			return;
+		}
 		message.expectStory = message.value === "scene" && state.play === true;
 		if (message.value === "scene") setStoryHold(message);
 		deadline = host.setTimeout(() => {
@@ -563,7 +670,12 @@ function connectTavernDrawer(host, port, model) {
 	publish();
 	return {
 		schedule() {
-			if (disposed || refresh) return;
+			if (disposed) return;
+			if (pending) {
+				pendingPublish = true;
+				return;
+			}
+			if (refresh) return;
 			refresh = host.setTimeout(() => { refresh = 0; publish(); }, 50);
 		},
 		dispose

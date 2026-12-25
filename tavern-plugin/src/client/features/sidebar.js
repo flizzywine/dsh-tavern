@@ -583,8 +583,11 @@
 					}
 					if (!sessionEl) return;
 					const scrollEl = sessionEl.querySelector("[data-conversation-scroll]");
-					// StoryLoading 已在场时由 dsh-story-arrive 接管，不叠播两次淡入。
+					// StoryLoading 或顶层过渡遮罩已在场时由 dsh-story-arrive 接管，不叠播两次淡入。
 					if (scrollEl && scrollEl.querySelector("[data-story-phase]")) return;
+					const cover = typeof tavernStoryTransitionCover !== "undefined" ? tavernStoryTransitionCover : (typeof window !== "undefined" ? window.__dshStoryTransitionCover : null);
+					if (cover && typeof cover.hasActiveCover === "function" && cover.hasActiveCover()) return;
+					if (document.querySelector('[data-story-switch-cover][data-story-phase]')) return;
 					const flowEl = (scrollEl || sessionEl).querySelector("[data-chat-flow]");
 					if (!flowEl) return;
 					activeFlow = flowEl;
@@ -1206,12 +1209,31 @@
 				setError("");
 			}
 			async function openSidebarConversation(item) {
+				const isMobile = narrowLayout() || Boolean(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+				const cover = typeof tavernStoryTransitionCover !== "undefined" ? tavernStoryTransitionCover : (typeof window !== "undefined" ? window.__dshStoryTransitionCover : null);
+				let coverToken = 0;
+				if (isMobile && item && item.sessionId && item.sessionId !== current) {
+					prefetchStoryOnSwitch(item.sessionId);
+					if (cover && typeof cover.begin === "function") {
+						coverToken = cover.begin(item.sessionId, {
+							held: false,
+							kind: isPlayMode(item.mode || "story") ? "story" : "plain",
+							title: historyTitle(item, summaries[item.sessionId]),
+							cardPath: item.cardPath || "",
+						});
+					}
+				}
 				if (narrowLayout() && typeof props.closeNarrowSidebar === "function") {
 					props.closeNarrowSidebar();
 					// Give the shell a paint before replacing the main session.
 					await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 				}
-				await openSavedConversation(item);
+				try {
+					await openSavedConversation(item);
+				} catch (err) {
+					if (coverToken && cover && typeof cover.cancel === "function") cover.cancel(item.sessionId, coverToken);
+					throw err;
+				}
 			}
 			async function openSavedConversation(item, signal) {
 				await openSessionWhenReady(item.sessionId, signal);
@@ -2160,6 +2182,8 @@
 				create: () => activePluginMode ? launchPluginMode(activePluginMode) : openPicker(),
 				pluginMode: !!activePluginMode,
 				select: openSavedConversation,
+				prefetch: prefetchStoryOnSwitch,
+				onError: err => setError(String(err && err.message || err)),
 				// Read the synchronous workspace selection, including a replaceMain
 				// that has not yet reached the sidebar's next React commit.
 				currentSession: () => props.sessions.current,
