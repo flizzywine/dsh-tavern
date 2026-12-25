@@ -1800,8 +1800,11 @@ export async function apply(ctx, config) {
     // Rebuilding the snapshot persists the complete Chat; a bounded history cannot.
     if (isScopedMessages(chat?.messages) && playCardSnapshots.settled(chat) === undefined) chat = await chatForSession(session.id)
     const before = readSessionStablePrefix(session)
-    const revision = Number(chat.cardContextRevision) || 0
     const cardAgent = chat.mode === 'card' && chat.cardEditContext?.version !== 1
+    if (chat.mode === 'card' && chat.cardPath) {
+      await playCardSnapshots.syncCardWorkbench(chat)
+    }
+    const revision = Number(chat.cardContextRevision) || 0
     const text = !cardAgent && before?.version === 3 && revision <= before.revision ? '' : await ensurePlayCardSnapshot(chat)
     const prefix = await ensureSessionStablePrefix(session, text, stablePrefixStorage, revision)
     const foregroundPolicy = cardAgent ? null : await mvuForegroundPolicyFor(chat, session.id)
