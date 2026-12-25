@@ -9,8 +9,8 @@ AI检定（`dsh.dice`）、数据删除（`dsh.redaction`）、文字演出（`d
 声明写在卡的 `data.extensions.dsh_tavern.modSystem` 里，和本卡的设置值放在一起：
 
 ```js
-tavern_update_card({ rawOperations: [
-  { op: 'set', path: '/data/extensions/dsh_tavern/modSystem', value: {
+tavern_json({ action: 'patch', ops: [
+  { op: 'set', path: '/raw/data/extensions/dsh_tavern/modSystem', value: {
     version: 2,
     mods: { 'dsh.redaction': 'on' },
     packs: {},

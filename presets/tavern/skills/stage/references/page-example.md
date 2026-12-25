@@ -275,8 +275,8 @@
 两张卡都只 `set` 整个 `pages` 数组：
 
 ```js
-tavern_update_card({ rawOperations: [
-  { op: 'set', path: '/data/extensions/dsh_tavern/pages', value: [ /* 上面的声明，html 换成对应的 HTML 字符串 */ ] }
+tavern_json({ action: 'patch', ops: [
+  { op: 'set', path: '/raw/data/extensions/dsh_tavern/pages', value: [ /* 上面的声明，html 换成对应的 HTML 字符串 */ ] }
 ] })
 ```
 

@@ -556,6 +556,147 @@
 				catalogWarning ? h(packUi.HintLine, { text: catalogWarning }) : null,
 				list));
 		}
+		// Inline worldbook detail embedded inside 人物卡详情: shares the same write queue, editor,
+		// conflict handling and batch layout modal as 世界书库, without opening a second sidebar tab.
+		function InlineWorldBookPanel(props) {
+			const askConfirm = useTavernConfirm(props.sessionId);
+			const h = React.createElement, source = props.source;
+			const sourceId = source ? (source.kind === "card" ? "card:" + source.cardPath : "standalone:" + source.path) : "";
+			const changeSource = "card-worldbook:" + sourceId;
+			const [record, setRecord] = React.useState(null);
+			const [loading, setLoading] = React.useState(true);
+			const [busy, setBusy] = React.useState(false);
+			const [recordStale, setRecordStale] = React.useState(false);
+			const [error, setError] = usePersistentError((globalThis.__dshTavernT?.("worldbookDetail.cbe956cc") ?? "世界书编辑"));
+			const recordRef = React.useRef(null);
+			recordRef.current = record;
+			const draftDirty = React.useRef(false);
+			const loadSeq = React.useRef(0);
+			const mountedRef = React.useRef(true);
+			React.useEffect(function () {
+				mountedRef.current = true;
+				return function () { mountedRef.current = false; };
+			}, []);
+			const loadBook = React.useCallback(function (conditional) {
+				if (!source) return Promise.resolve();
+				const seq = ++loadSeq.current;
+				const current = recordRef.current;
+				const known = conditional && current && worldBookSameSource(current.source, source) ? current.revision : null;
+				const args = known === undefined || known === null ? { source: source } : { source: source, ifRevision: known };
+				if (!conditional) { setLoading(true); setError(""); setRecordStale(false); }
+				return bookWrites.wait(sourceId).then(function () {
+					if (!mountedRef.current || loadSeq.current !== seq) return;
+					return rpcWithTimeout("getWorldBook", args, props.sessionId);
+				}).then(function (result) {
+					if (!mountedRef.current || loadSeq.current !== seq || !result) return;
+					if (result.unchanged === true) { setLoading(false); return; }
+					if (conditional && document.activeElement?.closest?.(".dsh-card-wb-body .fork-inline-field")) {
+						setRecordStale(true);
+						return;
+					}
+					setRecord(result);
+					setRecordStale(false);
+					setLoading(false);
+				}, function (err) {
+					if (!mountedRef.current || loadSeq.current !== seq) return;
+					if (!conditional) { setError(String(err && err.message || err)); setLoading(false); }
+				});
+			}, [sourceId, props.sessionId]);
+			React.useEffect(function () {
+				draftDirty.current = false;
+				setRecord(null);
+				setRecordStale(false);
+				loadBook(false);
+			}, [loadBook]);
+			React.useEffect(function () {
+				function onData(event) {
+					if (!tavernDataChangeAffects(event, ["worldbooks", "cards"], changeSource)) return;
+					if (draftDirty.current) { setRecordStale(true); return; }
+					loadBook(true);
+				}
+				window.addEventListener("dsh-tavern-data-changed", onData);
+				return function () { window.removeEventListener("dsh-tavern-data-changed", onData); };
+			}, [changeSource, loadBook]);
+			async function toggleGlobal(enabled) {
+				if (!record || busy) return;
+				setBusy(true); setError("");
+				try {
+					const result = await rpc("setGlobalWorldBook", { source: source, enabled: enabled }, props.sessionId);
+					if (mountedRef.current) setRecord(function (previous) { return previous ? Object.assign({}, previous, { globalEnabled: result.globalEnabled }) : previous; });
+					notifyTavernDataChanged(["worldbooks"], changeSource);
+				} catch (err) { if (mountedRef.current) setError(String(err && err.message || err)); }
+				finally { if (mountedRef.current) setBusy(false); }
+			}
+			async function exportFile() {
+				if (!record) return;
+				try {
+					const result = await rpc("exportWorldBook", { source: source }, props.sessionId);
+					const item = result.worldBook;
+					downloadTavernBlob(new Blob([JSON.stringify(item.document, null, 2)], { type: "application/json" }), (item.name || (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书")) + ".json");
+				} catch (err) { if (mountedRef.current) setError(String(err && err.message || err)); }
+			}
+			async function renameFile() {
+				if (!record || source.kind !== "standalone" || busy) return;
+				const current = source.path.split("/").pop();
+				const name = await askTavernText({ title: (globalThis.__dshTavernT?.("worldbookLibrary.78af0fbc") ?? "重命名世界书文件"), initialValue: current, maxLength: 120 });
+				if (name === null || name === current) return;
+				setBusy(true); setError("");
+				try {
+					await rpc("renameResource", { path: source.path, name: name, expectedRevision: record.revision }, props.sessionId);
+					notifyTavernDataChanged(["worldbooks", "cards"], "");
+				} catch (err) { if (mountedRef.current) setError(String(err && err.message || err)); }
+				finally { if (mountedRef.current) setBusy(false); }
+			}
+			async function removeBook() {
+				if (!record || busy) return;
+				const bookName = record.view && record.view.displayName || "";
+				const detail = source.kind === "card"
+					? (globalThis.__dshTavernT?.("worldbookLibrary.e0dc7c45") ?? "将移除人物卡内的整本世界书，保留人物卡其他内容，并解除相关绑定。")
+					: (globalThis.__dshTavernT?.("worldbookLibrary.acd4c777") ?? "工作版和原版都会删除，并解除相关绑定。");
+				if (!await askConfirm(detail, { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.2bf4cf44", { p0: bookName }) : ("删除世界书“" + bookName + "”？")), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: "worldbook" })) return;
+				setBusy(true); setError("");
+				try {
+					await rpc("deleteWorldBook", { source: source, expectedRevision: record.revision }, props.sessionId);
+					notifyTavernDataChanged(["worldbooks", "cards"], "");
+					if (typeof props.onDeleted === "function") props.onDeleted();
+				} catch (err) { if (mountedRef.current) setError(String(err && err.message || err)); }
+				finally { if (mountedRef.current) setBusy(false); }
+			}
+			if (loading && !record) return h(PanelLoading, { shape: "fields", label: (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…") });
+			if (!record) return h(packUi.HintLine, { text: error || (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "世界书读取失败"), action: (globalThis.__dshTavernT?.("common.7784972f") ?? "重新读取"), onAction: function () { loadBook(false); } });
+			const bookPath = source.kind === "card" ? source.cardPath : source.path;
+			return h(WorldBookDetail, {
+				key: sourceId,
+				embedded: true,
+				changeSource: changeSource,
+				record: record,
+				sessionId: props.sessionId,
+				stale: recordStale,
+				error: error,
+				busy: busy,
+				enqueueWrite: function (write) { return bookWrites.enqueue(sourceId, write); },
+				onReload: function () { if (!draftDirty.current) return loadBook(false); },
+				onDirty: function (value) {
+					draftDirty.current = value;
+					if (!value) setRecordStale(false);
+				},
+				onSaved: function (result) {
+					setRecord(function (current) {
+						if (!current || !current.source) return current;
+						const next = typeof result === "function" ? result(current) : result;
+						if (!next || !next.source || !worldBookSameSource(next.source, current.source)) return current;
+						return next;
+					});
+				},
+				onSummaryChange: props.onSummaryChange,
+				globalEnabled: record.globalEnabled === true,
+				onToggleGlobal: toggleGlobal,
+				onExport: exportFile,
+				onRename: source.kind === "standalone" ? renameFile : null,
+				onDelete: removeBook,
+				onMention: typeof props.onMention === "function" ? function () { props.onMention("worldbook", bookPath, record.view.displayName); } : null
+			});
+		}
 		function register(input) {
 			const ctx = input.ctx;
 			const appendMention = input.appendMention;
@@ -574,6 +715,6 @@
 				}
 			}), "dsh-tavern: Better Sidebar worldbook library tab");
 		}
-		return Object.freeze({ register: register });
+		return Object.freeze({ register: register, InlineWorldBookPanel: InlineWorldBookPanel });
 		}
 		const worldBookLibraryFeature = createWorldBookLibraryFeatureModule();

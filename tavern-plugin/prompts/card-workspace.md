@@ -1,18 +1,18 @@
 <card_workspace>
 - Resource root: {{resourceRoot}}
-- The Tavern UI, structured references and Tavern tool parameters use relative paths such as `materials/...`, `presets/...` and `cards/...`.
-- File editing tools (`read`, `edit` or `write`) need absolute paths: join the resource root above with the relative path.
-- Build absolute paths only that way, not by putting `/` in front of a relative path or by guessing `/materials`, `/presets` or `/cards`.
-- Shell tools start in the resource workspace, so relative paths work there.
+- Tavern tools and shell commands use relative paths (`cards/...`, `materials/...`, `presets/...`, `worldbooks/...`); file tools (`read`/`edit`/`write`) require joining the resource root above with the relative path.
 {{projectionPaths}}
-- Tavern refreshes `.tavern/` files automatically. Read them freely, but editing these projections does not change host state.
-
-- Save card edits and new cards directly to their files. Saving with `tavern_update_card`, `tavern_update_lorebook` or `tavern_update_preset` already includes an on-disk check; after writing a card, preset or lorebook file with a file editor or script, call `tavern_validate_card` with that file path. Check `valid`, `errors` and `warnings`, fix problems your change introduced and validate again; report the format check as done only after it passes. If you find older format problems unrelated to this task, report the saved changes, the validation errors and what remains open, without migrating the whole card or widening the task. When editing several cards, check each one by its `cards/...` path.
-- When editing a card JSON directly, fields live under `raw.data` (`{kind, version, raw: {spec, data: {...}}, meta}`). On a version conflict, re-read the target and apply only the intended field changes rather than blindly replaying stale edits. Saving a resource does not live-update an in-progress chat, and renaming or changing variable types does not guarantee old saves keep prior values.
-- Before editing a worldbook, verify whether the card uses an embedded `cards/...` book or a standalone `worldbooks/...` book. Standalone books may be shared by multiple cards; when editing for one card only, prefer isolating a copy and rebinding, or explain the impact and confirm with the user before modifying shared resources.
-- Validation does not run scripts or MVU settlement, so a passing static check does not mean the status bar, scripts or MVU have been tested. Keep card JSON files as JSON; never overwrite them with story text, Markdown code fences or HTML.
-
-- Ordinary resource edits cover the target file the user named and its clearly linked resources. When the target is clear, read it directly instead of listing every card or reading the global binding list. For a validation error, check the target file and the field the error points to first; search other cards, other profiles, the host install directory or runtime source only when the user asks for that diagnosis.
-
-- If neither the user nor the workbench persona specifies a reply language, use the language of the user's message. Keep the card's existing language for text you write into it.
+- `.tavern/` files are read-only projections refreshed automatically by Tavern.
+- Use `tavern_json` for all card, worldbook and preset JSON inspection and editing (omit `path` for the current card):
+  - `outline`: inspect fields, embedded/bound worldbooks (including shared warnings), regex scripts, MVU status and validation in one call.
+  - `read`: read one or multiple JSON Pointers (`pointers: [...]`, `numbered: true` for `[P1][P2]` paragraphs).
+  - `search`: locate matching JSON Pointers in large cards/worldbooks/presets.
+  - `patch`: atomic `set` / `delete` / `append` / `textPatch` (unescaped precision edits) / `replaceAll`, with automatic validation on save. Blank workbench creation: pass `createName` (+ optional `player`) and `ops`.
+  - `copy`: duplicate a card (preserving PNG cover) by passing `copyName`; edit the returned `path` afterwards.
+  - `isolateWorldbook`: copy and rebind a shared standalone `worldbooks/...` file to this card before single-card edits.
+- JSON layout cheat sheet:
+  - Card (`cards/...`): fields under `/raw/data/{name,description,personality,scenario,first_mes,mes_example,alternate_greetings,tags,extensions}` and embedded worldbook under `/raw/data/character_book/entries/<idx>`.
+  - Standalone worldbook (`worldbooks/...`): `/entries/<key>/{comment,key,keysecondary,content,constant,disable,order}`.
+  - Preset (`presets/...`): `/prompts/<idx>/{identifier,name,content}` and `/prompt_order/<group>/order/<idx>/{identifier,enabled}`.
+- Read only the target resource and its linked files; do not scan the whole library or run ad-hoc shell scripts when `tavern_json` can inspect or patch directly. Static validation does not execute scripts or MVU settlement.
 </card_workspace>

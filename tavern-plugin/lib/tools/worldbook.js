@@ -88,7 +88,7 @@ export function registerWorldbookTools({
 
   tools.register(defineTool({
     name: WORKBENCH_LOREBOOK_TOOL,
-    description: '在卡片工作台读取或修改世界书（支持独立世界书 worldbooks/... 和人物卡内置世界书 cards/...，省略 path 时操作当前人物卡绑定的世界书）。action="read" 按编号、关键词或分页读取条目（读长条目时可传 numbered=true / contentQuery / fromParagraph / toParagraph 查看带 [P1][P2]… 段号的正文）；action="update" 提交条目级最小修改（改长条目正文优先用 contentEdits 按段号、首尾锚点或短句局部替换，避免整条覆盖吞掉旧设定），改内置世界书时结果自动附带整卡格式校验。',
+    description: '卡片工作台读写世界书（独立书 worldbooks/... 或内置书 cards/...，省略 path 时为当前卡绑定书）。action="read" 查条目（长条目可传 numbered=true/contentQuery/分页）；action="update" 提交最小修改（长条目优先用 contentEdits 局部替换），改内置书自动校验整卡。',
     parameters: {
       action: { type: 'string', enum: ['read', 'update'], required: true },
       path: { type: 'string', description: '独立世界书为 worldbooks/...，人物卡内置世界书为 cards/...；省略时使用当前绑定书。合并书须指定源路径重新读取编号后再修改' },

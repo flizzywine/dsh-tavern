@@ -881,3 +881,109 @@ test('Chromium：顶层即时遮罩无需等待宿主 settling 即交接揭示�
   assert.equal(plainElapsed.phase, 'leave', 'plain 模式 markReady 后立刻进入 leave，无需等 360ms')
   assert.deepEqual(pageErrors, [], '所有切换分支均不得产生未捕获页面错误')
 })
+
+test('Chromium：顶层遮罩不被短暂 hero 提前撤出，撤出后防晚挂重弹并缓存 404 封面', async (t) => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 840 }, hasTouch: true })
+  const pageErrors = []
+  page.on('pageerror', err => pageErrors.push(err))
+  const coverRequests = []
+  await page.route('**/api/dsh-tavern/card-image**', route => {
+    coverRequests.push(route.request().url())
+    return route.fulfill({ status: 404, body: 'not found' })
+  })
+  await page.setContent(`<style>body{margin:0}main{position:relative;width:390px;height:800px}.scroll{position:relative;height:100%}</style>
+    <main id="main" data-conversation-content data-conversation-session="B" data-content-phase="hero"><div class="scroll" data-conversation-scroll><div id="root"></div></div></main>`)
+  await page.addStyleTag({ content: readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8') })
+  const coverSrc = readFileSync(new URL('../tavern-plugin/src/client/modules/story-transition-cover.js', import.meta.url), 'utf8')
+  const listSrc = readFileSync(new URL('../tavern-plugin/src/client/features/story-transcript-list.js', import.meta.url), 'utf8')
+  const sceneSrc = listSrc.slice(listSrc.indexOf('function StoryLoading('), listSrc.indexOf('function TavernStoryTranscriptContent('))
+  await page.addScriptTag({
+    content: 'window.DshTavernNative = {};\nwindow.tavernCardImageUrl = p => "https://tavern.test/api/dsh-tavern/card-image?path=" + encodeURIComponent(p);\n' +
+      (await browserReactScript()) + '\nconst React = modules.react, ReactDOM = modules["react-dom"], h = React.createElement;\n' +
+      coverSrc + '\n' + sceneSrc,
+  })
+
+  // 1. 短暂 data-content-phase="hero"（450ms）不得提前撤出 story 顶层遮罩。
+  await page.evaluate(() => {
+    window.__dshStoryTransitionCover.begin('B', { kind: 'story', held: false, title: '乙', cardPath: 'missing.json' })
+  })
+  await page.waitForTimeout(450)
+  const duringHero = await page.evaluate(() => {
+    const el = document.querySelector('[data-story-switch-cover]')
+    return {
+      exists: Boolean(el),
+      phase: el?.getAttribute('data-story-phase'),
+      covering: window.__dshStoryTransitionCover.isCovering('B'),
+      handled: window.__dshStoryTransitionCover.isHandled('B'),
+    }
+  })
+  assert.deepEqual(duringHero, { exists: true, phase: 'show', covering: true, handled: true })
+
+  // 2. 正文就绪并切回 active 后正常淡出并移除，且撤出后 isCovering=false、isHandled=true。
+  await page.evaluate(() => {
+    document.querySelector('#main').setAttribute('data-content-phase', 'active')
+    window.__dshStoryTransitionCover.markReady('B')
+  })
+  await page.waitForFunction(() => document.querySelector('[data-story-switch-cover]')?.getAttribute('data-story-phase') === 'leave')
+  await page.waitForFunction(() => !document.querySelector('[data-story-switch-cover]'))
+  assert.deepEqual(await page.evaluate(() => ({
+    covering: window.__dshStoryTransitionCover.isCovering('B'),
+    handled: window.__dshStoryTransitionCover.isHandled('B'),
+  })), { covering: false, handled: true })
+
+  // 3. 遮罩撤出后晚挂载或卸载重挂 StoryLoading(ready=false/true) 不得二次弹出。
+  const lateMount = await page.evaluate(async () => {
+    const rootEl = document.querySelector('#root')
+    const r = modules['react-dom/client'].createRoot(rootEl)
+    r.render(h(React.Fragment, null,
+      h(StoryLoading, { sessionId: 'B', ready: false }),
+      h('div', { className: 'dsh-tavern-story-body' }, '正文 B')))
+    await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)))
+    const countFalse = document.querySelectorAll('.dsh-tavern-story-loading').length
+    r.unmount()
+    const r2 = modules['react-dom/client'].createRoot(rootEl)
+    r2.render(h(React.Fragment, null,
+      h(StoryLoading, { sessionId: 'B', ready: true }),
+      h('div', { className: 'dsh-tavern-story-body' }, '正文 B')))
+    await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)))
+    return {
+      countFalse,
+      countTrue: document.querySelectorAll('.dsh-tavern-story-loading').length,
+      bodyText: document.querySelector('.dsh-tavern-story-body')?.textContent || '',
+    }
+  })
+  assert.deepEqual(lateMount, { countFalse: 0, countTrue: 0, bodyText: '正文 B' })
+
+  // 4. noteSession('C') 清除 B 的近期接管记录；cancel 不写入近期接管记录。
+  const recentLifecycle = await page.evaluate(() => {
+    const cover = window.__dshStoryTransitionCover
+    cover.noteSession('C')
+    const afterSwitch = cover.isHandled('B')
+    const tok = cover.begin('D', { kind: 'story', held: false, title: '丁' })
+    cover.cancel('D', tok)
+    return { afterSwitch, afterCancel: cover.isHandled('D') }
+  })
+  assert.deepEqual(recentLifecycle, { afterSwitch: false, afterCancel: false })
+
+  // 5. 404 封面在首次失败后被缓存，第二次 begin('B') 直接走 fallback 场景不再发起 404 请求。
+  assert.equal(coverRequests.length, 1, '首次 begin 应尝试请求封面')
+  const secondBegin = await page.evaluate(() => {
+    const cover = window.__dshStoryTransitionCover
+    const tok = cover.begin('B', { kind: 'story', held: false, title: '乙', cardPath: 'missing.json' })
+    const el = document.querySelector('[data-story-switch-cover]')
+    const vignette = el?.querySelector('.dsh-story-vignette')
+    const img = vignette?.querySelector('img')
+    const res = {
+      scene: vignette?.getAttribute('data-scene') || '',
+      src: img?.getAttribute('src') || '',
+    }
+    cover.cancel('B', tok)
+    return res
+  })
+  assert.notEqual(secondBegin.scene, 'cover', '已 404 的封面不应再次使用 data-scene="cover"')
+  assert.match(secondBegin.src, /\/api\/dsh-tavern\/client-assets\/story-loading\/(rain|fire|snow|lake)\.webp$/)
+  assert.equal(coverRequests.length, 1, '已 404 的封面不应再次发起请求')
+  assert.deepEqual(pageErrors, [], '回归用例不应产生未捕获页面错误')
+})

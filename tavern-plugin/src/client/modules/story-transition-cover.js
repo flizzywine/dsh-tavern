@@ -46,8 +46,12 @@ function isPrimarySessionSettled(host, sessionId) {
 }
 
 function createStoryTransitionCover(host) {
+	const RECENT_COVER_TTL_MS = 15000;
+	const HERO_SETTLE_GRACE_MS = 1800;
 	let serial = 0;
 	let active = null;
+	let recent = null;
+	const failedCovers = new Set();
 	const fallbackScenes = ["rain", "fire", "snow", "lake"];
 
 	function emit() {
@@ -56,6 +60,20 @@ function createStoryTransitionCover(host) {
 				host.dispatchEvent(new host.Event("dsh-story-transition-change"));
 			}
 		} catch (_) {}
+	}
+
+	function noteSession(sessionId) {
+		const id = String(sessionId || "");
+		if (id && recent && recent.sessionId !== id) {
+			recent = null;
+			emit();
+		}
+	}
+
+	if (host && typeof host.addEventListener === "function") {
+		host.addEventListener("dsh-tavern-session-changed", event => {
+			noteSession(event?.detail?.sessionId);
+		});
 	}
 
 	function reducedMotion() {
@@ -91,7 +109,7 @@ function createStoryTransitionCover(host) {
 		}
 	}
 
-	function teardown(entry) {
+	function teardown(entry, options = {}) {
 		if (!entry) return;
 		clearTimers(entry);
 		if (entry.el) {
@@ -102,6 +120,9 @@ function createStoryTransitionCover(host) {
 		entry.onAnimEnd = null;
 		entry.onTransEnd = null;
 		if (active === entry) {
+			if (options.recordRecent !== false && entry.shown) {
+				recent = { sessionId: entry.sessionId, token: entry.token, at: Date.now() };
+			}
 			active = null;
 			emit();
 		}
@@ -181,6 +202,15 @@ function createStoryTransitionCover(host) {
 		return false;
 	}
 
+	function hasStoryLoadingOrTranscript(scrolls) {
+		for (let i = 0; i < scrolls.length; i++) {
+			const scroll = scrolls[i];
+			if (!scroll.querySelector) continue;
+			if (scroll.querySelector("[data-story-phase], [data-story-transcript]")) return true;
+		}
+		return false;
+	}
+
 	function schedulePoll(entry) {
 		if (active !== entry || entry.targetReady || entry.phase !== "show") return;
 		entry.pollTimer = host.setTimeout(() => {
@@ -188,10 +218,22 @@ function createStoryTransitionCover(host) {
 			if (active !== entry || entry.targetReady || entry.phase !== "show") return;
 			const settled = isPrimarySessionSettled(host, entry.sessionId);
 			if (settled) {
-				if (entry.kind === "plain" || settled.phase === "hero" || entry.contentReady || hasStoryDomReady(settled.scrolls, entry.sessionId)) {
+				if (entry.kind === "plain" || entry.contentReady || hasStoryDomReady(settled.scrolls, entry.sessionId)) {
+					entry.heroSince = 0;
 					markTargetReady(entry);
 					return;
 				}
+				if (settled.phase === "hero" && !entry.held && !hasStoryLoadingOrTranscript(settled.scrolls)) {
+					if (!entry.heroSince) entry.heroSince = Date.now();
+					if (Date.now() - entry.heroSince >= HERO_SETTLE_GRACE_MS) {
+						markTargetReady(entry);
+						return;
+					}
+				} else {
+					entry.heroSince = 0;
+				}
+			} else {
+				entry.heroSince = 0;
 			}
 			schedulePoll(entry);
 		}, 50);
@@ -208,7 +250,8 @@ function createStoryTransitionCover(host) {
 		const id = String(sessionId || "");
 		const doc = host?.document;
 		if (!id || !doc || !doc.body || typeof doc.createElement !== "function") return 0;
-		if (active) teardown(active);
+		if (active) teardown(active, { recordRecent: false });
+		recent = null;
 		const token = ++serial;
 		const kind = options.kind === "plain" ? "plain" : "story";
 		const held = options.held === true;
@@ -226,7 +269,8 @@ function createStoryTransitionCover(host) {
 		if (kind === "story") {
 			const meta = typeof tavernSessionModes !== "undefined" && tavernSessionModes?.stories?.get?.(id);
 			const rawCardPath = options.cardPath || meta?.cardPath || "";
-			const coverUrl = rawCardPath && typeof tavernCardImageUrl === "function" ? tavernCardImageUrl(rawCardPath) : "";
+			const rawCoverUrl = rawCardPath && typeof tavernCardImageUrl === "function" ? tavernCardImageUrl(rawCardPath) : "";
+			const coverUrl = rawCoverUrl && !failedCovers.has(rawCoverUrl) ? rawCoverUrl : "";
 			const fallbackScene = fallbackScenes[Math.floor(Math.random() * fallbackScenes.length)];
 			const vignette = doc.createElement("div");
 			vignette.className = "dsh-story-vignette";
@@ -239,6 +283,7 @@ function createStoryTransitionCover(host) {
 			if (coverUrl) {
 				img.onerror = () => {
 					img.onerror = null;
+					failedCovers.add(coverUrl);
 					vignette.setAttribute("data-scene", fallbackScene);
 					img.src = "/api/dsh-tavern/client-assets/story-loading/" + fallbackScene + ".webp";
 				};
@@ -262,6 +307,8 @@ function createStoryTransitionCover(host) {
 			sessionId: id,
 			kind,
 			held,
+			shown: !held,
+			heroSince: 0,
 			phase: "show",
 			elapsed: false,
 			contentReady: false,
@@ -290,6 +337,8 @@ function createStoryTransitionCover(host) {
 		const entry = active;
 		if (!entry.held) return true;
 		entry.held = false;
+		entry.shown = true;
+		entry.heroSince = 0;
 		entry.el.removeAttribute("data-story-held");
 		armElapsed(entry);
 		maybeDepart(entry);
@@ -316,6 +365,17 @@ function createStoryTransitionCover(host) {
 		return Boolean(active && active.sessionId === String(sessionId || ""));
 	}
 
+	function isHandled(sessionId) {
+		const id = String(sessionId || "");
+		if (!id) return false;
+		if (active && active.sessionId === id) return true;
+		if (recent && recent.sessionId === id) {
+			if (Date.now() - recent.at <= RECENT_COVER_TTL_MS) return true;
+			recent = null;
+		}
+		return false;
+	}
+
 	function hasActiveCover() {
 		return Boolean(active && active.el && active.el.isConnected);
 	}
@@ -333,7 +393,7 @@ function createStoryTransitionCover(host) {
 
 	function cancel(sessionId, token) {
 		if (!matches(sessionId, token)) return false;
-		teardown(active);
+		teardown(active, { recordRecent: false });
 		return true;
 	}
 
@@ -342,8 +402,10 @@ function createStoryTransitionCover(host) {
 		releaseHold,
 		isVisible,
 		isCovering,
+		isHandled,
 		hasActiveCover,
 		markReady,
+		noteSession,
 		cancel,
 	});
 }

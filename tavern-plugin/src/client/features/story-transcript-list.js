@@ -1581,7 +1581,10 @@ function createTavernStoryTranscriptFeature(deps) {
 			}, []),
 			() => {
 				const cover = typeof tavernStoryTransitionCover !== 'undefined' ? tavernStoryTransitionCover : window.__dshStoryTransitionCover
-				return Boolean(cover && typeof cover.isCovering === 'function' && cover.isCovering(sessionId))
+				return Boolean(cover && (
+					(typeof cover.isHandled === 'function' && cover.isHandled(sessionId)) ||
+					(typeof cover.isCovering === 'function' && cover.isCovering(sessionId))
+				))
 			})
 		// Choose once per opening. A fast desktop read never mounts the cover.
 		const [phase, setPhase] = React.useState(() =>

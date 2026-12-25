@@ -140,6 +140,38 @@ test('插件任务开场按原文预填，留空时保留现有草稿', async ()
   assert.equal(draft, '  生图要求\n')
 })
 
+test('修改人物卡任务仅插入人物卡缩略图引用芯片并聚焦，不注入额外介绍文案', async () => {
+  const source = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+  let draft = ''
+  let focused = false
+  let rpcCalled = false
+  const input = {
+    draftEditor: {},
+    state: { getSnapshot: () => ({ draft: '' }) },
+    setDraft: value => { draft = value },
+    focus: () => { focused = true }
+  }
+  const ctx = vm.createContext({
+    ctx: { sessions: { scope: id => id }, get: () => ({ input: { for: () => input } }) },
+    rpc: async () => { rpcCalled = true; return { text: '<card_edit>ignored</card_edit>' } }
+  })
+  vm.runInContext(sourceFunction(source, 'injectTaskPrompt'), ctx)
+  await ctx.injectTaskPrompt('wb-1', 'edit', '修改人物卡', { path: 'cards/林栖.json', name: '林栖' }, [])
+  assert.equal(rpcCalled, false)
+  assert.equal(focused, true)
+  assert.deepEqual(JSON.parse(JSON.stringify(draft)), {
+    text: '@"cards/林栖.json" ',
+    references: [{
+      source: 'tavern-card-ref',
+      ref: 'cards/林栖.json',
+      label: '林栖',
+      clipboardText: '@"cards/林栖.json"',
+      offset: 0,
+      length: '@"cards/林栖.json"'.length
+    }]
+  })
+})
+
 test('workbenchTask 支持 modeTab 顶层模式校验、状态发布与会话摘要 task 透传', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   const publishedSignals = []
   const identities = new Map([

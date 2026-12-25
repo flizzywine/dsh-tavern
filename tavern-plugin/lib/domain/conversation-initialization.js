@@ -168,7 +168,7 @@ export function createConversationInitialization(options) {
     if (playerPersona) chat.playerPersona = structuredClone(playerPersona)
     if (groupOfMode(chatMode) === 'play' && (importDraft || playerPersonaId != null)) chat.playerPersonaOverride = true
     // Card-bound card sessions, including the edit task, keep the card Agent persona
-    // and receive the foreground card + constant-worldbook snapshot, frozen at start.
+    // and receive the foreground card + constant-worldbook snapshot, refreshed when the card or lorebook changes.
     // Play sessions keep no world book copy: they read the library, so an edit to
     // the book or the card takes effect in games that are already running.
     // Sessions created by the retired edit experiment keep their cardEditContext.

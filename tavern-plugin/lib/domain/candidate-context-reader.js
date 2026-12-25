@@ -9,13 +9,13 @@ export const candidateContextFields = Object.freeze([...taskStateFields,
   'macroState','playerPersona','guides','backgroundTasks','candidateTabs','backgroundModelSelection','backgroundModelRevision','modelSetVersion',
   'webSearchEnabled','scriptState','scriptOptOut','openingPrepared','settleStatus','settleError','cardContextRevision',
   'variables','promptTemplateInput','promptTemplateInitialVariables','worldBookRandomState','worldBookVirtualState',
-  'openingWorldbookSnapshot','worldbookLibraryDigest','storyGraphState',
+  'openingWorldbookSnapshot','worldbookLibraryDigest',
   ...['name','description','personality','scenario','mes_example','system_prompt','post_history_instructions']
     .map(key=>'cardDefinitionSnapshot.'+key)
 ])
 
 const worldbookFields = [
-  'id', 'sessionId', 'mode', 'cardPath', 'cardName', 'macroState', 'storyGraphState',
+  'id', 'sessionId', 'mode', 'cardPath', 'cardName', 'macroState',
   'cardDefinitionSnapshot.name', 'openingWorldbookSnapshot', 'worldbookLibraryDigest', 'worldBookVirtualState'
 ]
 const turnFields = ['role', 'turn', 'placeholder', 'regenerationDiscarded']
