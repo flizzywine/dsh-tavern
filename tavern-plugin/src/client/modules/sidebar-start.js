@@ -1199,21 +1199,35 @@ function installTavernPhoneTabStrip(options) {
  // 流式正文在 [data-chat-flow] 里逐帧插入节点；整个 body 的 childList 观察
  // 都会回调到这里。只有右侧栏、底部面板、dock 标签条和本模块自己的标签 UI 变化才需要重算。
  const tabUiSelector = "[data-sidebar-right-session], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-dockkit-strip], [data-dsh-mobile-tab-popover], [data-dsh-mobile-tab-backdrop], [data-dsh-mobile-tab-switcher]";
+ const ignoreFlowSelector = "[data-chat-flow], [data-conversation-scroll]";
  function affectsTabUi(records) {
+  if (stripStates.size > 0) {
+   for (const strip of stripStates.keys()) {
+    if (!strip.isConnected) return true;
+   }
+  }
+  if (openPopover && !openPopover.strip.isConnected) return true;
+  const checkedTargets = new Set();
+  const ignoredTargets = new Set();
   for (let i = 0; i < records.length; i++) {
    const record = records[i];
    const target = record && record.target;
    if (!target || target.nodeType !== 1) continue;
-   if (target.closest && target.closest(tabUiSelector)) return true;
-   const changed = [record.addedNodes, record.removedNodes];
-   for (let listIndex = 0; listIndex < changed.length; listIndex++) {
-    const nodes = changed[listIndex];
-    if (!nodes) continue;
-    for (let n = 0; n < nodes.length; n++) {
-     const node = nodes[n];
-     if (!node || node.nodeType !== 1) continue;
-     if ((node.matches && node.matches(tabUiSelector)) || (node.querySelector && node.querySelector(tabUiSelector))) return true;
+   if (ignoredTargets.has(target)) continue;
+   if (!checkedTargets.has(target)) {
+    checkedTargets.add(target);
+    if (target.closest && target.closest(tabUiSelector)) return true;
+    if (target.closest && target.closest(ignoreFlowSelector)) {
+     ignoredTargets.add(target);
+     continue;
     }
+   }
+   const nodes = record.addedNodes;
+   if (!nodes || !nodes.length) continue;
+   for (let n = 0; n < nodes.length; n++) {
+    const node = nodes[n];
+    if (!node || node.nodeType !== 1) continue;
+    if ((node.matches && node.matches(tabUiSelector)) || (node.querySelector && node.querySelector(tabUiSelector))) return true;
    }
   }
   return false;

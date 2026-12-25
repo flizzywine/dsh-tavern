@@ -262,7 +262,7 @@ function triggerTransientEnter(el, attrName, options) {
         const prevCleanup = attrMap.get(attrName);
         if (typeof prevCleanup === "function") prevCleanup();
     }
-    let timer = 0, cleaned = false;
+    let timer = 0, rafId = 0, cleaned = false;
     function onEnd(event) {
         if (event && event.target !== el) return;
         cleanup();
@@ -270,6 +270,11 @@ function triggerTransientEnter(el, attrName, options) {
     function cleanup() {
         if (cleaned) return;
         cleaned = true;
+        if (rafId) {
+            if (view && typeof view.cancelAnimationFrame === "function") view.cancelAnimationFrame(rafId);
+            else if (view && typeof view.clearTimeout === "function") view.clearTimeout(rafId);
+            rafId = 0;
+        }
         if (timer && view && typeof view.clearTimeout === "function") view.clearTimeout(timer);
         timer = 0;
         if (typeof el.removeEventListener === "function") el.removeEventListener("animationend", onEnd);
@@ -283,12 +288,23 @@ function triggerTransientEnter(el, attrName, options) {
         }
         attrMap.set(attrName, cleanup);
     }
-    if (typeof el.removeAttribute === "function") el.removeAttribute(attrName);
-    void el.offsetWidth;
-    el.setAttribute(attrName, "true");
-    if (typeof el.addEventListener === "function") el.addEventListener("animationend", onEnd);
     const durationMs = typeof opts.durationMs === "number" ? opts.durationMs : 220;
-    if (view && typeof view.setTimeout === "function") timer = view.setTimeout(cleanup, durationMs);
+    function arm() {
+        if (cleaned) return;
+        el.setAttribute(attrName, "true");
+        if (typeof el.addEventListener === "function") el.addEventListener("animationend", onEnd);
+        if (view && typeof view.setTimeout === "function") timer = view.setTimeout(cleanup, durationMs);
+    }
+    const hadAttr = typeof el.hasAttribute === "function" && el.hasAttribute(attrName);
+    if (!hadAttr) {
+        arm();
+    } else {
+        if (typeof el.removeAttribute === "function") el.removeAttribute(attrName);
+        const startNext = function () { rafId = 0; arm(); };
+        if (view && typeof view.requestAnimationFrame === "function") rafId = view.requestAnimationFrame(startNext);
+        else if (view && typeof view.setTimeout === "function") rafId = view.setTimeout(startNext, 0);
+        else arm();
+    }
     return cleanup;
 }
 
@@ -467,7 +483,48 @@ function attachDomSlidingIndicator(container, options) {
         }
     }
 
-    const onResize = function () { update(false, false); };
+    let pendingSyncRaf = 0;
+    let pendingResample = false;
+    function cancelSyncFrame() {
+        if (!pendingSyncRaf) return;
+        if (typeof view.cancelAnimationFrame === "function") view.cancelAnimationFrame(pendingSyncRaf);
+        else if (typeof view.clearTimeout === "function") view.clearTimeout(pendingSyncRaf);
+        pendingSyncRaf = 0;
+    }
+    function scheduleSync(resample) {
+        if (disposed || !container.isConnected) return;
+        if (resample) pendingResample = true;
+        if (pendingSyncRaf) return;
+        const run = function () {
+            pendingSyncRaf = 0;
+            const doResample = pendingResample;
+            pendingResample = false;
+            if (disposed || !container.isConnected) return;
+            if (container.getClientRects && !container.getClientRects().length) return;
+            update(false, doResample);
+        };
+        if (typeof view.requestAnimationFrame === "function") pendingSyncRaf = view.requestAnimationFrame(run);
+        else if (typeof view.setTimeout === "function") pendingSyncRaf = view.setTimeout(run, 0);
+        else run();
+    }
+    const THEME_CLASS_RE = /(?:^|[-_])(dark|light|theme|skin)(?:$|[-_])/i;
+    function readThemeClassSignature() {
+        const parts = [];
+        const nodes = [doc.documentElement, doc.body];
+        for (let i = 0; i < nodes.length; i++) {
+            const node = nodes[i];
+            const list = node && node.classList;
+            if (!list || !list.length) continue;
+            const matched = [];
+            for (let j = 0; j < list.length; j++) {
+                const name = list[j];
+                if (THEME_CLASS_RE.test(name)) matched.push(name);
+            }
+            if (matched.length) parts.push(i + ":" + matched.sort().join(","));
+        }
+        return parts.join("|");
+    }
+    const onResize = function () { scheduleSync(false); };
     let ro = null;
     if (typeof view.ResizeObserver === "function") {
         ro = new view.ResizeObserver(onResize);
@@ -476,9 +533,26 @@ function attachDomSlidingIndicator(container, options) {
     if (typeof view.addEventListener === "function") view.addEventListener("resize", onResize);
 
     let themeObserver = null;
+    let lastThemeClasses = watchTheme ? readThemeClassSignature() : "";
     if (watchTheme && typeof view.MutationObserver === "function") {
-        themeObserver = new view.MutationObserver(function () { update(false, true); });
-        const attrs = ["class", "data-ds-dark-theme", "data-dream-skin", "data-dsh-bloom-backdrop", "style"];
+        themeObserver = new view.MutationObserver(function (records) {
+            let needResample = false;
+            let classChanged = false;
+            for (let i = 0; i < records.length; i++) {
+                const name = records[i] && records[i].attributeName;
+                if (name === "class") classChanged = true;
+                else if (name) { needResample = true; break; }
+            }
+            if (!needResample && classChanged) {
+                const nextSig = readThemeClassSignature();
+                if (nextSig !== lastThemeClasses) {
+                    lastThemeClasses = nextSig;
+                    needResample = true;
+                }
+            }
+            if (needResample) scheduleSync(true);
+        });
+        const attrs = ["data-ds-dark-theme", "data-dream-skin", "data-dsh-bloom-backdrop", "class"];
         if (doc.documentElement) themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: attrs });
         if (doc.body) themeObserver.observe(doc.body, { attributes: true, attributeFilter: attrs });
     }
@@ -487,6 +561,8 @@ function attachDomSlidingIndicator(container, options) {
         if (disposed) return;
         disposed = true;
         animatingUntil = 0;
+        pendingResample = false;
+        cancelSyncFrame();
         cancelFrame();
         if (ro) { try { ro.disconnect(); } catch (_) {} ro = null; }
         if (themeObserver) { try { themeObserver.disconnect(); } catch (_) {} themeObserver = null; }
