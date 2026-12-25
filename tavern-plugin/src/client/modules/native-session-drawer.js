@@ -636,7 +636,7 @@ function connectTavernDrawer(host, port, model) {
 				held: true,
 				kind,
 				title: typeof state.title === "function" ? state.title(row) : "",
-				cardPath: row.cardPath || "",
+				cardPath: typeof state.resolveCardPath === "function" ? state.resolveCardPath(row) : (row.cardPath || ""),
 			});
 			deadline = host.setTimeout(() => {
 				if (pending === message) {

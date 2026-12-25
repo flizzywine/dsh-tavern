@@ -552,6 +552,8 @@
 				const previous = prevSessionIdRef.current;
 				prevSessionIdRef.current = current;
 				if (!current || !previous || previous === current || typeof document === "undefined") return undefined;
+				const transitionCover = typeof tavernStoryTransitionCover !== "undefined" ? tavernStoryTransitionCover : (typeof window !== "undefined" ? window.__dshStoryTransitionCover : null);
+				if (transitionCover && typeof transitionCover.noteSession === "function") transitionCover.noteSession(current);
 				let frame = 0, enterFrame = 0, timer = 0, activeFlow = null, onEnd = null, stopped = false;
 				function cleanup() {
 					stopped = true;
@@ -587,6 +589,7 @@
 					if (scrollEl && scrollEl.querySelector("[data-story-phase]")) return;
 					const cover = typeof tavernStoryTransitionCover !== "undefined" ? tavernStoryTransitionCover : (typeof window !== "undefined" ? window.__dshStoryTransitionCover : null);
 					if (cover && typeof cover.hasActiveCover === "function" && cover.hasActiveCover()) return;
+					if (cover && typeof cover.isHandled === "function" && cover.isHandled(current)) return;
 					if (document.querySelector('[data-story-switch-cover][data-story-phase]')) return;
 					const flowEl = (scrollEl || sessionEl).querySelector("[data-chat-flow]");
 					if (!flowEl) return;
@@ -1208,6 +1211,15 @@
 				}, 450);
 				setError("");
 			}
+			function transitionCardPath(item) {
+				const cardPath = item && item.cardPath ? item.cardPath : "";
+				if (!cardPath) return "";
+				if (Array.isArray(cards) && cards.length > 0) {
+					const matched = cards.find(function (card) { return card && card.path === cardPath; });
+					if (matched && matched.hasImage === false) return "";
+				}
+				return cardPath;
+			}
 			async function openSidebarConversation(item) {
 				const isMobile = narrowLayout() || Boolean(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
 				const cover = typeof tavernStoryTransitionCover !== "undefined" ? tavernStoryTransitionCover : (typeof window !== "undefined" ? window.__dshStoryTransitionCover : null);
@@ -1219,7 +1231,7 @@
 							held: false,
 							kind: isPlayMode(item.mode || "story") ? "story" : "plain",
 							title: historyTitle(item, summaries[item.sessionId]),
-							cardPath: item.cardPath || "",
+							cardPath: transitionCardPath(item),
 						});
 					}
 				}
@@ -2183,6 +2195,7 @@
 				pluginMode: !!activePluginMode,
 				select: openSavedConversation,
 				prefetch: prefetchStoryOnSwitch,
+				resolveCardPath: transitionCardPath,
 				onError: err => setError(String(err && err.message || err)),
 				// Read the synchronous workspace selection, including a replaceMain
 				// that has not yet reached the sidebar's next React commit.
