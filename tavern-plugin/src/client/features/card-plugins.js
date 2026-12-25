@@ -193,7 +193,7 @@
 				invalidate: function (keep) { needsSync = true; if (!keep) publish(null); },
 				needsSync: function () { return needsSync; },
 				retainDuringSync(reply, kept) {
-					// Only subtract while registrations change: the same installed revision, still granted. Grants wait for afterSync.
+					// Only subtract: a card can revoke access without changing the bundle. Grants wait for afterSync.
 					if (!scopes || !globals) return publish(null);
 					globals = new Set(reply.globalOwners.filter(id => globals.has(id) && kept.has(id)));
 					publish(Object.fromEntries(Object.entries(scopes).filter(([id]) => kept.has(id)).map(([id, cards]) =>
@@ -274,10 +274,10 @@
 					const unchanged = healthy && appliedSignature && nextSignature === appliedSignature;
 					// A pending host has no new bindings. Leave the current view (or forced invalidation) intact.
 					if (unchanged && !reply.settled) throw new Error("Plugin sync incomplete");
+					const kept = healthy && unchangedPlugins(reply);
+					if (kept) tavernCardPluginScopes.retainDuringSync(reply, kept);
 					if (!unchanged) {
-						const kept = healthy && unchangedPlugins(reply);
-						if (kept) tavernCardPluginScopes.retainDuringSync(reply, kept);
-						else {
+						if (!kept) {
 							confirmedEntries = null;
 							tavernCardPluginScopes.cancelDrafts();
 							tavernCardPluginScopes.invalidate();

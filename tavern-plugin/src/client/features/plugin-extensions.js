@@ -340,9 +340,10 @@
 				}
 				const next = projectWorkStatus(record.sessionId, input, record);
 				record.busy = busy;
-				const changed = !workStatusSame(record.state, next);
+				// An equal list notification must keep the snapshot that keys an interrupted delivery.
+				if (workStatusSame(record.state, next)) return record.state;
 				record.state = next;
-				if (changed && options && options.notify) notifyWorkStatus(record);
+				if (options && options.notify) notifyWorkStatus(record);
 				return next;
 			}
 			function ensureWorkStatusRecord(sessionId) {
@@ -1480,8 +1481,8 @@
 						for (const batch of batches) sending.set(batch.state, batch.pending);
 						try { deliverLeases(); for (const batch of batches) batch.deliver(); }
 						finally {
-							// A nested read already holds this set. Revoke its handoff before the original ticket closes.
-							if (replyBatch && !continuous()) replyBatch.pending.clear();
+							// Nested reads share these sets. Neither work nor replies can follow a broken card path.
+							if (!continuous()) for (const batch of batches) batch.pending.clear();
 							for (const batch of batches) sending.delete(batch.state);
 						}
 					};
