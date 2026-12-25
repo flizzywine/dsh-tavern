@@ -497,12 +497,19 @@ html[data-dsh-native-webview="1"] *::after {
 html[data-dsh-native-webview="1"] [data-mobile-nav="session-log-menu"] {
   background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #fff));
 }
-/* APK 长按由酒馆的操作菜单处理。编辑区保留系统选字和粘贴。
-   排除名单里的四处是供玩家复制的内容，连同子元素按各自的样式选字；:where 不抬高这条规则的优先级。 */
+/* APK 只在界面 chrome 上禁用长按选字；聊天正文（DSH 会话消息流与酒馆助手正文）必须能长按选字复制，
+   长按操作菜单由各自组件的 [data-hold-menu] 样式自行禁选。编辑区保留系统选字和粘贴。
+   排除名单里的内容连同子元素按各自的样式选字；:where 不抬高这条规则的优先级。 */
 html[data-dsh-native-webview="1"] body :not(input, textarea, [contenteditable], [contenteditable] *,
   :where(.dsh-tavern-error-message, .dsh-tavern-error-raw, .dsh-tavern-image-plan dd, .dsh-wbl-preview-text),
-  :where(.dsh-tavern-error-message, .dsh-tavern-error-raw, .dsh-tavern-image-plan dd, .dsh-wbl-preview-text) *) {
+  :where(.dsh-tavern-error-message, .dsh-tavern-error-raw, .dsh-tavern-image-plan dd, .dsh-wbl-preview-text) *,
+  :where([data-chat-flow], .dsh-tavern-assistant),
+  :where([data-chat-flow], .dsh-tavern-assistant) *) {
   user-select: none;
+}
+/* 正文容器的祖先仍会命中上面的禁选规则；在正文容器上显式恢复选字，子元素继承。 */
+html[data-dsh-native-webview="1"] body :is([data-chat-flow], .dsh-tavern-assistant) {
+  user-select: text;
 }
 html[data-dsh-native-webview="1"] body :is(input, textarea, [contenteditable]:not([contenteditable="false"])) {
   user-select: text;

@@ -800,12 +800,16 @@ html,body{margin:0;height:100%}
   assert.equal(metrics.nativeAttr, '1')
   assert.deepEqual(await page.evaluate(() => {
     const box = document.createElement('div')
-    box.innerHTML = '<p>正文</p><textarea></textarea><input><div contenteditable="true">输入</div>'
+    box.innerHTML = '<p>界面</p><div data-chat-flow><p>原生正文</p></div><div class="dsh-tavern-assistant"><p>酒馆正文</p></div><textarea></textarea><input><div contenteditable="true">输入</div>'
     document.body.appendChild(box)
-    const values = Array.from(box.children, node => getComputedStyle(node).userSelect)
+    const flow = box.querySelector('[data-chat-flow]')
+    const assistant = box.querySelector('.dsh-tavern-assistant')
+    const values = [box.querySelector('p'), flow, flow.querySelector('p'), assistant, assistant.querySelector('p'),
+      box.querySelector('textarea'), box.querySelector('input'), box.querySelector('[contenteditable]')]
+      .map(node => getComputedStyle(node).userSelect)
     box.remove()
     return values
-  }), ['none', 'text', 'text', 'text'], 'APK 正文长按不选字，输入区仍能复制粘贴')
+  }), ['none', 'text', 'text', 'text', 'text', 'text', 'text', 'text'], 'APK 界面 chrome 不选字；聊天正文可长按选字复制，输入区仍可复制粘贴')
   assert.equal(metrics.checkVisible, false, '检查更新、离线安装包、进行更新按钮应全部隐藏')
   assert.equal(metrics.sourceVisible, false, '更新源下拉框应隐藏')
   assert.equal(metrics.statusVisible, false, '更新状态行应隐藏')
