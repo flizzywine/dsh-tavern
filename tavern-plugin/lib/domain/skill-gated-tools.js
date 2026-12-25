@@ -9,7 +9,7 @@ const SKILL_TOOLS = Object.freeze({
   'tavern-plugin': [...cordisToolNames],
   'create-skill': ['tavern_read_skill', 'tavern_save_skill'],
   'create-writing-skill': ['tavern_read_skill', 'tavern_save_skill'],
-  'adapt-dsht': ['tavern_audit_card', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_pack_dshcard'],
+  'adapt-dsht': ['tavern_audit_card', 'tavern_apply_mvu', 'tavern_pack_dshcard'],
   'create-dsh-card': ['tavern_pack_dshcard'],
   'debug-card': ['tavern_read_play_chat', 'tavern_read_runtime_health'],
 })

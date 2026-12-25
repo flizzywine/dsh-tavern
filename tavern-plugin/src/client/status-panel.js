@@ -20,53 +20,6 @@ function StatusTabIcon(props) {
             : GaugeIcon ? h(GaugeIcon, { size: props.size, width: props.size, height: props.size }) : null);
 }
 
-function StoryGraphStatusSection(props) {
-    const h = React.createElement;
-    const [graph, setGraph] = React.useState(null);
-
-    React.useEffect(function () {
-        let alive = true;
-        if (!props.sessionId) { setGraph(null); return; }
-        rpc("getStoryGraphState", { sessionId: props.sessionId }).then(function (result) {
-            if (!alive) return;
-            setGraph(result && result.storyGraph ? result.storyGraph : null);
-        }).catch(function () { if (alive) setGraph(null); });
-        return function () { alive = false; };
-    }, [props.sessionId, props.revision]);
-
-    if (!graph || !graph.currentNode) return null;
-
-    const trail = (graph.visitedNodes || []).map(function (n) { return n.title; }).join(" → ");
-    const globalCount = (graph.globalWorldbooks || []).length;
-    const activeBooks = (graph.globalWorldbooks || []).concat(graph.activeWorldbook ? [graph.activeWorldbook] : []);
-    const activeEntries = activeBooks.reduce(function (acc, b) { return acc + (b.enabledCount || 0); }, 0);
-    const totalStages = (graph.nodesDetail || graph.allNodes || []).length;
-
-    return h("section", { className: "fork-status-section" },
-        h("header", null,
-            h("h3", null, (globalThis.__dshTavernT?.("common.77141e85") ?? "剧情图")),
-            h("span", { className: "fork-status-count" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("statusPanel.e40fa759", { p0: (graph.visitedNodes || []).length, p1: totalStages }) : ((graph.visitedNodes || []).length + "/" + totalStages + " 阶段")))
-        ),
-        h("div", { className: "dsh-sg-summary-card" },
-            h("div", { className: "dsh-sg-summary-top" },
-                h("div", null,
-                    h("strong", null, graph.currentNode.title),
-                    graph.currentNode.isTerminal ? (globalThis.__dshTavernT?.("common.c50a7be5") ?? "（终局）") : ""
-                ),
-                typeof props.openStoryGraph === "function" ? h("button", {
-                    type: "button",
-                    className: "dsh-tavern-btn",
-                    onClick: props.openStoryGraph
-                }, (globalThis.__dshTavernT?.("common.94a81bdc") ?? "打开剧情图面板 ↗")) : null
-            ),
-            trail ? h("div", { style: { fontSize: "12px", opacity: 0.78, lineHeight: 1.5 } }, (globalThis.__dshTavernT?.("common.e25bf060") ?? "轨迹："), trail) : null,
-            h("div", { style: { fontSize: "11.5px", opacity: 0.72 } },
-                (globalThis.__dshTavernT?.("statusPanel.4a9227da") ?? "当前生效世界书：全局 ") + globalCount + (globalThis.__dshTavernT?.("statusPanel.18635874") ?? " 本") + (graph.activeWorldbook ? (globalThis.__dshTavernT?.("statusPanel.f559b14d") ?? " + 阶段 1 本") : "") + (globalThis.__dshTavernT?.("statusPanel.e9b6bd47") ?? "（共 ") + activeEntries + (globalThis.__dshTavernT?.("statusPanel.6b6221d0") ?? " 条启用）")
-            )
-        )
-    );
-}
-
 function StatusPanelView(p) {
     const h = React.createElement;
     const view = p.view, running = p.running;
@@ -135,11 +88,6 @@ function StatusPanelView(p) {
                     busy: running || view.activity?.busy || view.regenInProgress }) : null,
             view.mode === "story" && view.requestMode !== "sillytavern" && view.card.path ? h(BoundScriptJoin, { key: p.props.sessionId + ":" + view.card.path, sessionId: p.props.sessionId, cardPath: view.card.path,
                     busy: running || view.activity?.busy || view.regenInProgress }) : null,
-            h(StoryGraphStatusSection, {
-                sessionId: p.props.sessionId,
-                revision: view.revision || view.storageRevision || (view.messages && view.messages.length) || 0,
-                openStoryGraph: function () { p.props.openStyleTab("dsh-tavern:story-graph", { mode: "live" }); }
-            }),
 
             section("guide", "Guide", h("span", { className: "fork-status-count", title: (globalThis.__dshTavernT?.("statusPanel.1cf4ff4c") ?? "Guide 会注入之后的正文、候选与变量结算") }, guides.length ? String(guides.length) : ""),
                 h(React.Fragment, null,

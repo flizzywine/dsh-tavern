@@ -4,6 +4,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { Worker } from 'node:worker_threads'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { surveyMvuCard, surveyText } from '../domain/mvu-card-apply.js'
 import { normalizeResourcePath } from '../domain/file-resources.js'
 import { pluginManifestProblem } from '../domain/plugin-manifest.js'
 import { writeZipEntries } from '../domain/zip-entries.js'
@@ -85,7 +86,7 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
 
   tools.register(defineTool({
     name: 'tavern_audit_card',
-    description: '仅卡片模式：1 步结构化审计任意人物卡，自动分类全部世界书条目（mvu / narrative / worldview / event / other）、统计字数与正则脚本，并可按 readIndices 同次精读指定条目，替代反复调用 tavern_lorebook 或手写审计脚本。',
+    description: '仅卡片模式：一步结构化审计任意人物卡，返回字段字数、各开场 <initvar>/<mvu-status/> 与旧状态协议体检（mvuSurvey）、世界书分类统计（mvu / narrative / worldview / event / other）、正则和脚本；可按 readIndices 同次精读指定世界书条目。',
     parameters: {
       path: { type: 'string', description: '人物卡路径，如 cards/商业.json；省略时为当前人物卡' },
       readIndices: { type: 'array', items: { type: 'integer' }, description: '可选：顺便读取正文的指定世界书索引（如 [0, 4, 42]，建议不超过 6 条）' },
@@ -143,6 +144,7 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
       const ext = d.extensions && typeof d.extensions === 'object' ? d.extensions : {}
       const regexCount = Array.isArray(ext.regex_scripts) ? ext.regex_scripts.length : 0
       const hasCover = typeof fileResources.hasCardImage === 'function' ? await fileResources.hasCardImage(cardPath).catch(() => false) : false
+      const mvuSurvey = surveyText(surveyMvuCard(raw))
 
       return {
         path: cardPath,
@@ -158,6 +160,7 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
         lorebookTotal: entries.length,
         lorebookByCategory: counts,
         lorebook,
+        mvuSurvey,
         ...(excerpts.length ? { excerpts } : {}),
       }
     },

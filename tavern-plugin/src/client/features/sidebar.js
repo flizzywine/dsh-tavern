@@ -1032,6 +1032,7 @@
 				if (!readyTavernSession || narrowLayout() || typeof props.openConversationSettingsTab !== "function") return;
 				props.openConversationSettingsTab(readyTavernSession);
 			}, [readyTavernSession]);
+			const autoOpenedCardSessionRef = React.useRef("");
 			React.useEffect(function () {
 				if (!readyCardSession || narrowLayout()) return;
 				if (!workbenchTasksLoaded && readyCardTask && readyCardTask.includes("/")) return;
@@ -1041,11 +1042,19 @@
 					if (panelTabId && typeof props.openPluginModeTab === "function") props.openPluginModeTab(readyCardSession, panelTabId);
 					return;
 				}
-				if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(readyCardSession);
+				const targetCardPath = (readyCardTask === "edit" || readyCardTask === "mvu") && readyCardEntry && readyCardEntry.cardPath ? readyCardEntry.cardPath : "";
+				const openKey = readyCardSession + ":" + targetCardPath;
+				if (autoOpenedCardSessionRef.current === openKey) return;
+				autoOpenedCardSessionRef.current = openKey;
+				if (targetCardPath) {
+					if (typeof props.openCardLibraryTab === "function") void props.openCardLibraryTab(readyCardSession, targetCardPath);
+					return;
+				}
+				if (typeof props.openResourcesTab === "function") props.openResourcesTab(readyCardSession);
 				if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(readyCardSession);
 				if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(readyCardSession);
-				if (typeof props.openResourcesTab === "function") props.openResourcesTab(readyCardSession);
-			}, [readyCardSession, readyCardTask, workbenchTasksLoaded, pluginModeByTask, uiExtensionsVersion]);
+				if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(readyCardSession);
+			}, [readyCardSession, readyCardTask, readyCardEntry && readyCardEntry.cardPath, workbenchTasksLoaded, pluginModeByTask, uiExtensionsVersion]);
 			React.useEffect(function () {
 				if (current && history.some(entry => entry.sessionId === current && entry.mode === "card") && props.cleanWorkspaceDraft) return props.cleanWorkspaceDraft(current);
 			}, [current, history]);
@@ -1299,10 +1308,16 @@
 						if (panelTabId && typeof props.openPluginModeTab === "function") props.openPluginModeTab(pending.sessionId, panelTabId);
 						else if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar();
 					} else {
-						if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(pending.sessionId);
-						if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(pending.sessionId);
-						if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(pending.sessionId);
-						if (typeof props.openResourcesTab === "function") props.openResourcesTab(pending.sessionId);
+						const targetCardPath = (pending.task === "edit" || pending.task === "mvu") && pending.card && pending.card.path ? pending.card.path : "";
+						autoOpenedCardSessionRef.current = pending.sessionId + ":" + targetCardPath;
+						if (targetCardPath) {
+							if (typeof props.openCardLibraryTab === "function") void props.openCardLibraryTab(pending.sessionId, targetCardPath);
+						} else {
+							if (typeof props.openResourcesTab === "function") props.openResourcesTab(pending.sessionId);
+							if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(pending.sessionId);
+							if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(pending.sessionId);
+							if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(pending.sessionId);
+						}
 					}
 					if (pending.task) await props.injectTaskPrompt(pending.sessionId, pending.task, pending.label, pending.card, pending.selectedResources || [], pending.taskSupplement);
 					else (pending.selectedResources || []).forEach(function (resource) { props.appendMention(pending.sessionId, resource.kind, resource.path, resource.title); });
@@ -2603,7 +2618,7 @@
 					: null);
 			const workbenchTasks = [
 				{ task: "create", order: 10, primary: true, label: (globalThis.__dshTavernT?.("sidebar.fec2a2ef") ?? "新建人物卡"), description: (globalThis.__dshTavernT?.("sidebar.f3845f3a") ?? "逐题问答确定角色与开场，可选 MVU 变量和前端美化，先看草图再建卡"), start: () => newCardConversation(null, "create", (globalThis.__dshTavernT?.("sidebar.fec2a2ef") ?? "新建人物卡")) },
-				{ task: "edit", order: 20, primary: true, label: (globalThis.__dshTavernT?.("sidebar.e536b24e") ?? "修改人物卡"), description: (globalThis.__dshTavernT?.("sidebar.4e6bc053") ?? "先选择人物卡，再追加修改任务提示词"), start: () => enterWorkbenchChild("edit") },
+				{ task: "edit", order: 20, primary: true, label: (globalThis.__dshTavernT?.("sidebar.e536b24e") ?? "修改人物卡"), description: "选择人物卡并在右侧打开详情，直接开始修改", start: () => enterWorkbenchChild("edit") },
 				{ task: "mvu", order: 40, label: (globalThis.__dshTavernT?.("sidebar.e0edbaf1") ?? "把人物卡转成 MVU 版"), description: (globalThis.__dshTavernT?.("sidebar.b26f8ff6") ?? "转换为 MVU 后，状态栏绝对不会掉格式"), start: () => enterWorkbenchChild("mvu") },
 				{ task: "writing-skill", order: 50, label: (globalThis.__dshTavernT?.("sidebar.7055fd35") ?? "创建写作 Skill"), description: (globalThis.__dshTavernT?.("sidebar.334d99eb") ?? "从素材中提炼写作提示词，明确适用与禁用场景，用于前台正文写作"), start: () => openResourcePicker("writing-skill") },
 				{ task: "extract", order: 60, label: (globalThis.__dshTavernT?.("sidebar.1b0ca6a7") ?? "从剧本新建人物卡"), description: (globalThis.__dshTavernT?.("sidebar.cff1730e") ?? "先选择至少一份剧本，再进入工作台"), start: () => openResourcePicker("extract") },
@@ -3129,7 +3144,18 @@
 						if (narrowLayout()) closeNarrowSidebar();
 						if (await transferFeature.openImport(ctx, sessionId, file)) expandTavernRightColumn(ctx);
 					},
-					openCardLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: null }, { sessionId: sessionId }); },
+					openCardLibraryTab: function (sessionId, cardPath) {
+						if (narrowLayout()) return closeNarrowSidebar();
+						const meta = cardPath ? { cardPath: cardPath } : null;
+						const opened = openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: meta }, { sessionId: sessionId });
+						if (cardPath) {
+							return Promise.resolve(opened).then(function (ok) {
+								if (ok) expandTavernRightColumn(ctx);
+								return ok;
+							});
+						}
+						return opened;
+					},
 					openPresetLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:presets" }, { sessionId: sessionId }); },
 					openWorldBookLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:worldbooks" }, { sessionId: sessionId }); },
 					openResourcesTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:resources" }, { sessionId: sessionId }); },

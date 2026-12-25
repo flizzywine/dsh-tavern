@@ -63,7 +63,7 @@
 ### 人物卡设置保存
 
 - `SillyTavern.getContext().saveCharacter()` 与 `saveCharacterDebounced()` 保留完整人物卡保存能力；脚本侧兼容设置应优先使用 `writeExtensionField()` / `writeExtensionFieldBulk()`。
-- 共享脚本运行时可从 `SillyTavern.getContext().characters[characterId].data.extensions.regex_scripts` 读取本局人物卡的原始角色正则，包含禁用条目和作者字段。`getTavernRegexes()` 返回应用了本局覆盖的运行时视图。
+- 共享脚本运行时可从 `SillyTavern.getContext().characters[characterId].data.extensions.regex_scripts` 读取本局人物卡的原始角色正则，包含禁用条目和作者字段。有无开局世界书快照的存档均支持此读取。`getTavernRegexes()` 返回应用了本局覆盖的运行时视图。
 - `SillyTavern.getContext().extensionSettings.tavern_helper.script.enabled.characters` 按当前共享脚本文档的卡内脚本加载清单投影。若有卡内脚本被宿主选中加载，列表包含当前角色的显示名和头像标识。若脚本全部停用或仅加载宿主管理的核心，则返回空列表。该列表用于兼容读取，保存插件设置时使用原始设置。
 - 扩展字段写入只向 `merge-attributes` 提交实际改变的 `data.extensions` 字段，不重发缓存中的整张卡。250 ms 防抖内同一目标卡/聊天的字段合并为一次请求，不同卡与聊天的待提交字段、请求头和旧快照互不串用。
 - 请求在途时产生的新扩展修改保留到下一次提交，前一次成功回执不会覆盖或清除新修改；修改仍遵守服务端递归合并、数组整体替换、`__@@UNSET@@__` 删除和原型污染键过滤，并继续保护 `dsh_tavern`。
