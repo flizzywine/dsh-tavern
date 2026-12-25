@@ -102,31 +102,3 @@ export async function resolveBoundConfig(manifest,global,card,options) {
   const resolved=await boundConfigValues(manifest,global.config[manifest.id]?.values || {},card.config[manifest.id]?.values || {},options)
   return {...resolveConfig(manifest,global,card,{resolvedValues:resolved.values,skin:options.skin,assetAvailable:options.assetAvailable}),notices:resolved.notices}
 }
-export function exportModClosure({manifests,global,card,usedMods=[],usedPacks=[],selectedMods=[],selectedPacks=[]}) {
-  const checklist={mods:usedMods.filter(id=>global.mods[id]===true && card.mods[id]===undefined),packs:usedPacks.filter(id=>global.packs[id]===true && card.packs[id]===undefined)}
-  for(const [kind,selected] of [['mods',selectedMods],['packs',selectedPacks]])for(const id of selected)if(!checklist[kind].includes(id))throw modError('MOD_EXPORT_SELECTION','Only global-only used items belong on this checklist',{kind,id})
-  let exported=structuredClone(card)
-  // Performance now belongs to core; stale card choices must not request retired executable code.
-  delete exported.mods['dsh.performance'];delete exported.config['dsh.performance']
-  for(const id of selectedMods)exported.mods[id]='on'
-  for(const id of selectedPacks)exported.packs[id]='on'
-  const roots=Object.keys(exported.mods).filter(id=>exported.mods[id]==='on')
-  const resolved=resolveMods({manifests,global:emptyGlobalMods(),card:exported,autoEnable:roots});exported=resolved.card
-  const ids=new Set([...Object.keys(exported.mods),...Object.keys(exported.config)])
-  const mods=manifests.filter(m=>ids.has(m.id)).map(m=>m.id).sort()
-  return {card:exported,mods,packs:Object.keys(exported.packs).sort(),checklist,notices:resolved.notices,confirmations:resolved.confirmations,missing:[...ids].filter(id=>!mods.includes(id)),edges:resolved.edges}
-}
-// Pure steps run on a draft; the storage owner publishes config/data plus the lock together.
-export function migrateModData({manifest,config,data,steps}) {
-  let next=structuredClone({config,data})
-  for(const [kind,target] of [['config',manifest.config.version],['data',manifest.dataVersion]]) {
-    if(next[kind].version>target)throw modError('MOD_MIGRATION_REQUIRED','Downgrade is not supported')
-    while(next[kind].version<target) {
-      const from=next[kind].version,upgrade=steps[kind]?.[from]
-      if(!upgrade)throw modError('MOD_MIGRATION_REQUIRED','No upgrade path',{kind,from,target})
-      next[kind]={version:from+1,values:upgrade(structuredClone(next[kind].values))}
-    }
-  }
-  assertSchema(manifest.config.schema,fixedConfigValues(manifest,{},next.config.values))
-  return next
-}

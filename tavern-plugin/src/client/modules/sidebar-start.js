@@ -800,6 +800,38 @@ function installTavernPhoneTabStrip(options) {
  let disposed = false, rafId = 0, syncTimer = 0, pendingAnimate = false;
  const stripStates = new Map(); // strip -> { tabsEl, switcherBtn, onScroll, resizeObserver, sliding }
  let openPopover = null; // { strip, backdrop, popover, listEl, titleEl, addBtn }
+ const leavingNodes = new Set(); // { node, timer, onEnd }
+ function isReducedMotion() {
+  return Boolean(doc.documentElement && typeof doc.documentElement.getAttribute === "function" && doc.documentElement.getAttribute("data-dsh-motion") === "reduced");
+ }
+ function finishLeaving(entry) {
+  if (!entry) return;
+  leavingNodes.delete(entry);
+  if (entry.timer) { try { view.clearTimeout(entry.timer); } catch (_) {} entry.timer = 0; }
+  if (entry.onEnd && typeof entry.node.removeEventListener === "function") {
+   try { entry.node.removeEventListener("animationend", entry.onEnd); } catch (_) {}
+  }
+  try { entry.node.remove(); } catch (_) {}
+ }
+ function flushLeaving() {
+  for (const entry of [...leavingNodes]) finishLeaving(entry);
+ }
+ function removeWithExit(node) {
+  if (!node) return;
+  if (disposed || isReducedMotion() || typeof node.setAttribute !== "function") {
+   try { node.remove(); } catch (_) {}
+   return;
+  }
+  node.setAttribute("data-leaving", "true");
+  const entry = { node, timer: 0, onEnd: null };
+  entry.onEnd = event => {
+   if (event && event.target !== node) return;
+   finishLeaving(entry);
+  };
+  if (typeof node.addEventListener === "function") node.addEventListener("animationend", entry.onEnd);
+  entry.timer = view.setTimeout(() => finishLeaving(entry), 150);
+  leavingNodes.add(entry);
+ }
  const tTabsTitle = () => globalThis.__dshTavernT?.("sidebarStart.mobileTabsTitle") ?? "标签页";
  const tTabsAria = count => globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebarStart.mobileTabsAria", { p0: count }) : `已打开 ${count} 个标签页`;
  const tNewTab = () => globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建";
@@ -851,8 +883,16 @@ function installTavernPhoneTabStrip(options) {
   if (!openPopover) return;
   const { strip, backdrop, popover } = openPopover;
   openPopover = null;
-  try { backdrop.remove(); } catch (_) {}
-  try { popover.remove(); } catch (_) {}
+  if (typeof backdrop.removeAttribute === "function") backdrop.removeAttribute("data-dsh-mobile-tab-backdrop");
+  if (typeof popover.removeAttribute === "function") {
+   popover.removeAttribute("data-dsh-mobile-tab-popover");
+   popover.removeAttribute("role");
+   popover.removeAttribute("aria-modal");
+  }
+  if (backdrop.style) backdrop.style.pointerEvents = "none";
+  if (popover.style) popover.style.pointerEvents = "none";
+  removeWithExit(backdrop);
+  removeWithExit(popover);
   const st = stripStates.get(strip);
   if (st && st.switcherBtn) {
    st.switcherBtn.setAttribute("aria-expanded", "false");
@@ -945,6 +985,7 @@ function installTavernPhoneTabStrip(options) {
  function togglePopover(strip) {
   if (openPopover && openPopover.strip === strip) { closePopover(true); return; }
   closePopover(false);
+  flushLeaving();
   if (!isNarrow() || !doc.body) return;
   const backdrop = doc.createElement("div");
   backdrop.className = "dsh-tavern-mobile-tab-backdrop";
@@ -1146,10 +1187,10 @@ function installTavernPhoneTabStrip(options) {
    const record = records[i];
    const target = record && record.target;
    if (!target || target.nodeType !== 1) return false;
-   if (target.closest && target.closest("[data-dsh-mobile-tab-popover], [data-dsh-mobile-tab-backdrop], [data-dsh-mobile-tab-switcher], [data-dsh-host-tab-indicator]")) continue;
+   if (target.closest && target.closest("[data-dsh-mobile-tab-popover], [data-dsh-mobile-tab-backdrop], .dsh-tavern-mobile-tab-popover, .dsh-tavern-mobile-tab-backdrop, [data-dsh-mobile-tab-switcher], [data-dsh-host-tab-indicator]")) continue;
    if (record.type === "childList") {
     const touched = [...(record.addedNodes || []), ...(record.removedNodes || [])];
-    if (touched.length > 0 && touched.every(isIndicatorNode)) continue;
+    if (touched.length > 0 && touched.every(node => isIndicatorNode(node) || (node && node.nodeType === 1 && node.matches && node.matches(".dsh-tavern-mobile-tab-popover, .dsh-tavern-mobile-tab-backdrop")))) continue;
    }
    return false;
   }
@@ -1158,21 +1199,35 @@ function installTavernPhoneTabStrip(options) {
  // 流式正文在 [data-chat-flow] 里逐帧插入节点；整个 body 的 childList 观察
  // 都会回调到这里。只有右侧栏、底部面板、dock 标签条和本模块自己的标签 UI 变化才需要重算。
  const tabUiSelector = "[data-sidebar-right-session], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-dockkit-strip], [data-dsh-mobile-tab-popover], [data-dsh-mobile-tab-backdrop], [data-dsh-mobile-tab-switcher]";
+ const ignoreFlowSelector = "[data-chat-flow], [data-conversation-scroll]";
  function affectsTabUi(records) {
+  if (stripStates.size > 0) {
+   for (const strip of stripStates.keys()) {
+    if (!strip.isConnected) return true;
+   }
+  }
+  if (openPopover && !openPopover.strip.isConnected) return true;
+  const checkedTargets = new Set();
+  const ignoredTargets = new Set();
   for (let i = 0; i < records.length; i++) {
    const record = records[i];
    const target = record && record.target;
    if (!target || target.nodeType !== 1) continue;
-   if (target.closest && target.closest(tabUiSelector)) return true;
-   const changed = [record.addedNodes, record.removedNodes];
-   for (let listIndex = 0; listIndex < changed.length; listIndex++) {
-    const nodes = changed[listIndex];
-    if (!nodes) continue;
-    for (let n = 0; n < nodes.length; n++) {
-     const node = nodes[n];
-     if (!node || node.nodeType !== 1) continue;
-     if ((node.matches && node.matches(tabUiSelector)) || (node.querySelector && node.querySelector(tabUiSelector))) return true;
+   if (ignoredTargets.has(target)) continue;
+   if (!checkedTargets.has(target)) {
+    checkedTargets.add(target);
+    if (target.closest && target.closest(tabUiSelector)) return true;
+    if (target.closest && target.closest(ignoreFlowSelector)) {
+     ignoredTargets.add(target);
+     continue;
     }
+   }
+   const nodes = record.addedNodes;
+   if (!nodes || !nodes.length) continue;
+   for (let n = 0; n < nodes.length; n++) {
+    const node = nodes[n];
+    if (!node || node.nodeType !== 1) continue;
+    if ((node.matches && node.matches(tabUiSelector)) || (node.querySelector && node.querySelector(tabUiSelector))) return true;
    }
   }
   return false;
@@ -1206,6 +1261,7 @@ function installTavernPhoneTabStrip(options) {
   }
   if (syncTimer) { view.clearTimeout(syncTimer); syncTimer = 0; }
   closePopover(false);
+  flushLeaving();
   backGuard.dispose();
   observer?.disconnect();
   for (const [strip, state] of [...stripStates.entries()]) cleanupStrip(strip, state);

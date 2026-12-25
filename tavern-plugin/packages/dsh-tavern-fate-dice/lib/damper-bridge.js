@@ -7,8 +7,6 @@ import {
   resolveDomainChoice, resolveEffectiveCapability, tierToRuleBonus
 } from './auto-profiler.js'
 
-export const DAMPER_QUESTION_PREFIX = 'fd_'
-
 const SENSITIVITY_THRESHOLDS = Object.freeze({ strict: 0.35, normal: 0.55, rare: 0.78 })
 const DIFFICULTY_CRITERIA = Object.freeze({
   trivial: '极易：几乎没有阻碍，仅微小意外才可能出错',
@@ -37,11 +35,6 @@ export function hasLegitimateActionAttempt(text) {
     if (!NEGATION_PREFIX_CUE.test(clauseBefore)) return true
   }
   return false
-}
-
-export function resolveJudgeProtocol(status = {}) {
-  const caps = status?.capabilities || {}
-  return caps.choice && caps.score ? (status?.provider === 'gemini' ? 'gemini' : 'structured') : 'noul'
 }
 
 function hasUsableProfile(profile) {

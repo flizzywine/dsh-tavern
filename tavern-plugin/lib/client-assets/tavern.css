@@ -408,6 +408,33 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
   opacity: 0; animation: none;
 }
 .dsh-tavern-story-loading[data-story-held] .dsh-story-vignette::after { animation: none; }
+/* Top-level immediate transition cover: covers the old session before the host
+   leaves settling and mounts conversation.chat.flow. */
+.dsh-tavern-story-switch-cover {
+  position: fixed; inset: 0; z-index: 950; min-height: 0;
+  padding: var(--fork-safe-top, 0px) 16px var(--fork-safe-bottom, 0px);
+  background: var(--dsw-alias-bg-base, var(--dsh-ui-bg, #faf9f5));
+  pointer-events: auto; overflow: hidden; animation: none;
+}
+.dsh-tavern-story-switch-cover[data-story-held] {
+  opacity: 1; animation: none;
+}
+.dsh-tavern-story-switch-cover[data-story-held] > * {
+  opacity: 0; animation: none;
+}
+.dsh-tavern-story-switch-cover:not([data-story-held])[data-story-phase="show"] > * {
+  animation: dsh-story-arrive .16s ease-out backwards;
+}
+.dsh-tavern-story-switch-cover[data-story-phase="leave"] {
+  pointer-events: none;
+  animation: dsh-story-depart .32s ease-in-out both;
+}
+.dsh-tavern-story-switch-cover[data-story-kind="plain"] {
+  transition: opacity .16s ease-out;
+}
+.dsh-tavern-story-switch-cover[data-story-kind="plain"][data-story-phase="leave"] {
+  animation: none; opacity: 0; pointer-events: none;
+}
 [data-conversation-scroll] > .dsh-tavern-story-loading {
   position: absolute; inset: 0 0 var(--dsh-composer-height, 0px); min-height: 0;
   z-index: 1; pointer-events: none; overflow: hidden; padding: 0;
@@ -479,10 +506,9 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 @keyframes dsh-story-rain { to { background-position: 0 134px, 0 291px; } }
 @keyframes dsh-story-glow { 0%, 44% { opacity: .28; } 25%, 100% { opacity: .9; } }
 :root[data-dsh-motion="reduced"] .dsh-story-vignette::after,
-:root[data-dsh-motion="reduced"] .dsh-tavern-story-loading { animation: none; transition: none; }
-@media (prefers-reduced-motion: reduce) {
-  .dsh-story-vignette::after, .dsh-tavern-story-loading[data-story-transcript] { animation: none; transition: none; }
-}
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-loading,
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-switch-cover,
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-switch-cover > * { animation: none; transition: none; }
 .dsh-tavern-story-error { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--dsh-tavern-accent-error); }
 .dsh-tavern-story-input .dsh-tavern-user-bubble { box-sizing: border-box; max-width: min(525px, 82%); }
 .dsh-tavern-illustration { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
@@ -1179,11 +1205,13 @@ body.dsh-tavern-picker-open #auto-message-notification-container { visibility: h
 .dsh-tavern-question.collapsed .dsh-tavern-question-head { margin-bottom: 0; }
 .dsh-tavern-question-close { margin-left: auto; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; font-size: 16px; line-height: 1; }
 .dsh-tavern-question-sub { color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 400; }
-.dsh-tavern-question-tabs { display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none; margin: 4px 0 2px; padding: 2px 0; }
+.dsh-tavern-question-tabs { position: relative; isolation: isolate; display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none; margin: 4px 0 2px; padding: 2px 0; }
 .dsh-tavern-question-tabs::-webkit-scrollbar { display: none; }
-.dsh-tavern-question-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-pill); background: var(--dsh-ui-surface-lowest); color: var(--dsh-ui-text-secondary); font: inherit; font-size: var(--dsh-ui-fs-xs); font-weight: 500; line-height: 1.3; cursor: pointer; transition: background-color var(--dsh-motion-dur-instant) ease-out, color var(--dsh-motion-dur-instant) ease-out, border-color var(--dsh-motion-dur-instant) ease-out; }
+.dsh-tavern-question-tabs > .dsh-sliding-indicator.is-pill { border: 1px solid var(--dsh-ui-accent-border); border-radius: var(--dsh-ui-radius-pill); background: var(--dsh-ui-accent-soft); }
+.dsh-tavern-question-tab { position: relative; z-index: 1; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-pill); background: var(--dsh-ui-surface-lowest); color: var(--dsh-ui-text-secondary); font: inherit; font-size: var(--dsh-ui-fs-xs); font-weight: 500; line-height: 1.3; cursor: pointer; transition: background-color var(--dsh-motion-dur-instant) ease-out, color var(--dsh-motion-dur-instant) ease-out, border-color var(--dsh-motion-dur-instant) ease-out; }
 .dsh-tavern-question-tab:hover { color: var(--dsh-ui-text); background: var(--dsh-ui-hover); }
 .dsh-tavern-question-tab.active { border-color: var(--dsh-ui-accent-border); background: var(--dsh-ui-accent-soft); color: var(--dsh-ui-accent); font-weight: 600; }
+.dsh-tavern-question-tabs[data-sliding="ready"] .dsh-tavern-question-tab.active { border-color: transparent; background: transparent; }
 .dsh-tavern-question-tab.has-picked:not(.active) { border-color: var(--dsh-ui-accent-border); color: var(--dsh-ui-text); }
 .dsh-tavern-question-tab-label { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-tavern-question-tab-picked { font-size: 10px; font-weight: 700; opacity: .78; }
@@ -1746,10 +1774,12 @@ body.dsh-tavern-shell-active [data-dsh-panel-host] { overflow: clip; }
 
 .dsh-ledger-toggle { display: flex; justify-content: space-between; width: 100%; padding: 0; border: 0; background: transparent; font-size: 14px; font-weight: 600; }
 .dsh-ledger-toggle span { font-size: 12px; font-weight: 400; opacity: .65; }
-.dsh-ledger-tabs { display: flex; gap: var(--dsh-ui-space-1); margin: var(--dsh-ui-space-3) 0; padding: 3px; border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-md); background: var(--dsh-ui-surface-sunken); }
-.dsh-ledger-tabs button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 28px; border: 0; background: transparent; border-radius: var(--dsh-ui-radius-sm); padding: 4px var(--dsh-ui-space-2); font: inherit; font-size: var(--dsh-ui-fs-xs); font-weight: 500; color: var(--dsh-ui-text-secondary); cursor: pointer; transition: background-color var(--dsh-motion-dur-instant) ease-out, color var(--dsh-motion-dur-instant) ease-out; }
+.dsh-ledger-tabs { position: relative; isolation: isolate; display: flex; gap: var(--dsh-ui-space-1); margin: var(--dsh-ui-space-3) 0; padding: 3px; border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-md); background: var(--dsh-ui-surface-sunken); }
+.dsh-ledger-tabs > .dsh-sliding-indicator.is-pill { border-radius: var(--dsh-ui-radius-sm); background: var(--dsh-ui-surface-lowest); box-shadow: 0 1px 2px color-mix(in srgb, var(--dsh-ui-text) 10%, transparent); }
+.dsh-ledger-tabs button { position: relative; z-index: 1; display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 28px; border: 0; background: transparent; border-radius: var(--dsh-ui-radius-sm); padding: 4px var(--dsh-ui-space-2); font: inherit; font-size: var(--dsh-ui-fs-xs); font-weight: 500; color: var(--dsh-ui-text-secondary); cursor: pointer; transition: background-color var(--dsh-motion-dur-instant) ease-out, color var(--dsh-motion-dur-instant) ease-out; }
 .dsh-ledger-tabs button:hover:not(:disabled) { color: var(--dsh-ui-text); }
 .dsh-ledger-tabs [aria-selected="true"] { color: var(--dsh-ui-text); background: var(--dsh-ui-surface-lowest); box-shadow: 0 1px 2px color-mix(in srgb, var(--dsh-ui-text) 10%, transparent); font-weight: 600; }
+.dsh-ledger-tabs[data-sliding="ready"] [aria-selected="true"] { background: transparent; box-shadow: none; }
 
 /* MVU variables: inspect and edit the current floor without touching the story. */
 .dsh-mvu-variables { font-size: 13px; line-height: 1.55; }
@@ -2307,11 +2337,14 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
   :root[data-dsh-motion="reduced"] .dsh-ui-tab,
   :root[data-dsh-motion="reduced"] .dsh-sg-tab,
   :root[data-dsh-motion="reduced"] .dsh-tavern-panel-tab,
+  :root[data-dsh-motion="reduced"] .dsh-tavern-question-tab,
+  :root[data-dsh-motion="reduced"] .dsh-ledger-tabs button,
   :root[data-dsh-motion="reduced"] .dsh-tavern-history-group-chevron,
   :root[data-dsh-motion="reduced"] .dsh-tavern-history-manager-group-head > .fork-icon,
   :root[data-dsh-motion="reduced"] .dsh-tavern-history-card-trigger > svg,
   :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-conversation-tabs] > button[role="tab"],
-  :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-dockkit-strip-tabs] [role="tab"] { transition: none; }
+  :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-dockkit-strip-tabs] [role="tab"],
+  :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-shortcut-modal="settings"] nav [class*="_navList"] > button { transition: none; }
   :root[data-dsh-motion="reduced"] .dsh-tavern-side-list[data-mode-enter],
   :root[data-dsh-motion="reduced"] [data-mode-fade="true"],
   :root[data-dsh-motion="reduced"] .dsh-tab-panel-enter,
@@ -2321,6 +2354,9 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
   :root[data-dsh-motion="reduced"] [data-chat-flow][data-dsh-session-enter="true"],
   :root[data-dsh-motion="reduced"] [data-dsh-view-enter="true"],
   :root[data-dsh-motion="reduced"] [data-dsh-pane-enter="true"],
+  :root[data-dsh-motion="reduced"] [data-dsh-settings-pane-enter="true"],
+  :root[data-dsh-motion="reduced"] .dsh-tavern-mobile-tab-backdrop,
+  :root[data-dsh-motion="reduced"] .dsh-tavern-mobile-tab-popover,
   :root[data-dsh-motion="reduced"] .dsh-tavern-full-context,
   :root[data-dsh-motion="reduced"] .dsh-tavern-greeting-preview,
   :root[data-dsh-motion="reduced"] .dsh-tavern-status-runtime > [role="tabpanel"]:not([hidden]) { animation: none; }
@@ -4998,6 +5034,11 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     width: 100%; height: var(--dsh-shell-height, 100dvh) !important;
     min-height: 0 !important; box-sizing: border-box;
   }
+  /* 独立气泡编辑浮层打开期间，锁定底层聊天外壳不随软键盘缩放；仅浮层自身适配可视区。 */
+  html.dsh-tavern-viewport-pinned.dsh-tavern-body-edit-open body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"] {
+    top: 0 !important;
+    height: 100% !important;
+  }
   /* 固定定位的外壳自成层叠上下文：better-sidebar 的底部工作台挂在 body 上（fixed, z 25），会盖住外壳里的整屏右栏、手机抽屉和宿主设置。
      这些整屏层打开时把外壳整体抬到工作台之上。 */
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:has([data-sidebar-right-panel="fullscreen"][data-sidebar-right-open], [role="dialog"][aria-modal="true"]),
@@ -6336,9 +6377,25 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   }
 }
 /* 移动端多标签下拉总览弹层 */
+@keyframes dsh-mobile-tab-pop-in {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes dsh-mobile-tab-pop-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate3d(0, -4px, 0) scale(.985); }
+}
+@keyframes dsh-mobile-tab-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
 .dsh-tavern-mobile-tab-backdrop {
   position: fixed; inset: 0; z-index: 59;
   background: color-mix(in srgb, #000 18%, transparent);
+  animation: dsh-mode-fade-in 120ms var(--dsh-motion-ease-out);
+}
+.dsh-tavern-mobile-tab-backdrop[data-leaving="true"] {
+  animation: dsh-mobile-tab-fade-out 110ms var(--dsh-motion-ease-in) forwards;
 }
 .dsh-tavern-mobile-tab-popover {
   position: fixed; z-index: 60; box-sizing: border-box;
@@ -6352,6 +6409,11 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   color: var(--dsw-alias-label-primary, inherit);
   box-shadow: 0 12px 32px rgba(0, 0, 0, .18);
   font-family: var(--dsh-tavern-font-sans, inherit);
+  transform-origin: top right;
+  animation: dsh-mobile-tab-pop-in 140ms var(--dsh-motion-ease-out);
+}
+.dsh-tavern-mobile-tab-popover[data-leaving="true"] {
+  animation: dsh-mobile-tab-pop-out 110ms var(--dsh-motion-ease-in) forwards;
 }
 .dsh-tavern-mobile-tab-popover-head {
   display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px;
@@ -7228,15 +7290,10 @@ html.dsh-tavern-coarse-play [data-composer-card]:not([data-mobile-multiline="tru
 @keyframes dsh-send-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes dsh-send-turn { from { transform: rotate(0); } to { transform: rotate(-360deg); } }
 /* The linear progress still communicates the hold duration; skip ornamental
-   spin, spring and glow for both the in-app and system reduced-motion setting. */
+   spin, spring and glow through the shared data-dsh-motion setting. */
 :root[data-dsh-motion="reduced"] .dsh-tavern-send-caption svg { animation: none; }
 :root[data-dsh-motion="reduced"] .dsh-tavern-send-trace.is-fired .dsh-tavern-send-disc { transition: none; }
 :root[data-dsh-motion="reduced"] .dsh-tavern-send-rail { filter: none; }
-@media (prefers-reduced-motion: reduce) {
-  .dsh-tavern-send-caption svg { animation: none; }
-  .dsh-tavern-send-trace.is-fired .dsh-tavern-send-disc { transition: none; }
-  .dsh-tavern-send-rail { filter: none; }
-}
 /* Opening setup v2 (docs/specs/opening-setup-v2.md §3): the card's form on the prep page. Card tokens --dsh-opening-*
    fall back to the host theme; phone is one column, desktop centre or split (left art, right form). */
 .dsh-tavern-greeting-preview:has(> .dsh-opening-setup) { height: min(78vh, 900px); }
@@ -8658,8 +8715,28 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
     background-color: transparent !important;
     box-shadow: none !important;
   }
+  body.dsh-tavern-shell-active [data-shortcut-modal="settings"] nav [class*="_navList"] {
+    position: relative;
+    isolation: isolate;
+  }
+  body.dsh-tavern-shell-active [data-shortcut-modal="settings"] nav [class*="_navList"] > button {
+    position: relative;
+    z-index: 1;
+    transition: color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out);
+  }
+  body.dsh-tavern-shell-active [data-shortcut-modal="settings"] nav [class*="_navList"] > .dsh-sliding-indicator.is-pill {
+    border-radius: var(--dsh-dock-ind-radius, 10px);
+    background: var(--dsh-dock-ind-bg, var(--dsw-alias-interactive-bg-active, var(--dsw-alias-interactive-bg-hover)));
+    box-shadow: var(--dsh-dock-ind-shadow, none);
+  }
+  body.dsh-tavern-shell-active [data-shortcut-modal="settings"] nav [class*="_navList"][data-sliding="ready"][data-sliding-variant="pill"] > button:is([aria-current="true"], [aria-current="page"], [aria-selected="true"], [class*="_navCellActive"]) {
+    background: transparent !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
   [data-dsh-view-enter="true"],
-  [data-dsh-pane-enter="true"] {
+  [data-dsh-pane-enter="true"],
+  [data-dsh-settings-pane-enter="true"] {
     animation: dsh-mode-fade-in 140ms var(--dsh-motion-ease-out);
   }
 
@@ -8920,6 +8997,12 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 [data-dsh-reveal-anchor="true"] {
   animation: dsh-reply-reveal-anchor 260ms var(--dsh-motion-ease-out);
 }
+body.dsh-tavern-shell-active [aria-modal="true"][data-shortcut-modal="settings"] > [data-dsh-settings-pane-enter="true"] {
+  animation: dsh-mode-fade-in 140ms var(--dsh-motion-ease-out);
+}
+:root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [aria-modal="true"][data-shortcut-modal="settings"] > [data-dsh-settings-pane-enter="true"] {
+  animation: none;
+}
 @keyframes dsh-list-stagger-in {
   from { opacity: 0; transform: translate3d(0, 8px, 0); }
   to { opacity: 1; transform: none; }
@@ -8952,4 +9035,78 @@ html[data-dsh-thermal="light"] .dsh-tavern-card-grid-item[data-dsh-stagger="true
 html[data-dsh-thermal="light"] .dsh-tavern-worldbook-row[data-dsh-stagger="true"],
 html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   animation: none !important;
+}
+
+/* 移动端独立气泡编辑浮层（脱离聊天外壳与输入座，仅自身适配可视视口） */
+.dsh-body-edit-backdrop {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--dsh-vv-top, 0px);
+  height: var(--dsh-vv-height, 100dvh);
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: max(8px, var(--dsh-safe-top, 0px)) max(8px, var(--dsh-safe-right, 0px)) max(8px, var(--dsh-safe-bottom, 0px)) max(8px, var(--dsh-safe-left, 0px));
+  box-sizing: border-box;
+  background: rgba(5, 9, 9, 0.36);
+  overscroll-behavior: contain;
+}
+.dsh-body-edit-backdrop .dsh-tavern-question.fork-body-edit.dsh-body-edit-sheet {
+  width: 100%;
+  max-width: var(--dsh-composer-card-max-width, 780px);
+  max-height: 100%;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.24);
+}
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-tavern-question-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px 8px;
+  cursor: default;
+}
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-tavern-question-sub,
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-tavern-choice-error {
+  flex: none;
+}
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-body-edit-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+.dsh-body-edit-backdrop .dsh-tavern-question.fork-body-edit.dsh-body-edit-sheet .dsh-tavern-regen-input {
+  field-sizing: fixed !important;
+  resize: none;
+  font-size: 16px;
+  line-height: 1.65;
+  min-height: 140px;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+.dsh-body-edit-backdrop .dsh-tavern-question.fork-body-edit.dsh-body-edit-sheet .dsh-body-edit-body.is-multipart .dsh-tavern-regen-input {
+  flex: 0 0 auto;
+  min-height: 120px;
+}
+.dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-tavern-question-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline));
 }

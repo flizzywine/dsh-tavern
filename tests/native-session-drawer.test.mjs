@@ -91,10 +91,10 @@ test('切换只走一次已存在的存档，主会话与可见区域都切到�
   assert.deepEqual(t.sent.at(-1), { type: 'failed', request: 3 })
   t.model.current.current = 'B'
   t.show('A')
-  t.tick(60)
+  t.tick(16)
   assert.equal(t.frames.size, 0)
   t.show('B')
-  t.tick(60)
+  t.tick(16)
   assert.equal(t.frames.size, 1)
   t.paint()
   assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 2 })
@@ -111,16 +111,16 @@ test('目标 settling、旧帧和过期揭示都不能启动目标场景，首�
   await setImmediate()
   t.model.current.current = 'B'
   t.show('B', 'settling')
-  t.tick(60)
+  t.tick(16)
   assert.equal(t.frames.size, 0)
   t.show('B')
-  t.tick(60)
+  t.tick(16)
   assert.equal(t.frames.size, 1)
   t.show('A')
   t.paint()
   assert.equal(t.sent.some(m => m.type === 'ready'), false)
   t.show('B')
-  t.tick(60)
+  t.tick(16)
   t.paint()
   assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 1 })
   t.receive('revealSession', 2)
@@ -368,6 +368,57 @@ test('置顶独立于收藏，重连保留顺序，取消后恢复原排序', ()
   assert.deepEqual(reopened.sent.at(-2).rows.map(row => row.id), ['B', 'A'])
   assert.equal(reopened.sent.at(-2).rows[0].favorite, true)
 })
+test('原生侧栏设置只反馈一次；宿主的合成点按不重复振，网页真实点按仍有反馈', async t => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ isMobile: true, hasTouch: true })
+  const launcher = readFileSync(new URL('../tavern-plugin/src/client/asset-launcher.js', import.meta.url), 'utf8')
+  const { build } = await import('esbuild')
+  const { fileURLToPath } = await import('node:url')
+  const bridge = await build({ entryPoints: [fileURLToPath(new URL('../tavern-plugin/packages/dsh-web-mobile/src/client/effects/native-bridge.ts', import.meta.url))],
+    bundle: true, write: false, format: 'iife', globalName: 'mobile' })
+  await page.setContent('<div data-slot="settings.launcher"><button aria-haspopup="menu">账户</button></div>')
+  await page.addScriptTag({ content: bridge.outputFiles[0].text })
+  await page.addScriptTag({ content: launcher.slice(launcher.indexOf('let settingsWatch'), launcher.indexOf('function stageNav')) + '\n' + source })
+  await page.evaluate(() => {
+    window.pulses = []; window.events = []; window.replies = []
+    window.DshTavernNative = { haptic(kind) { pulses.push(kind) } }
+    mobile.installNativeBridge({ effect(run) { run() } })
+    const launch = document.querySelector('button')
+    launch.onclick = event => {
+      events.push(event.isTrusted)
+      const item = document.createElement('button')
+      item.setAttribute('role', 'menuitem'); item.textContent = '设置'
+      item.onclick = e => {
+        events.push(e.isTrusted); item.remove()
+        const panel = document.createElement('section')
+        panel.dataset.shortcutModal = 'settings'; panel.textContent = '设置'; document.body.append(panel)
+      }
+      document.body.append(item)
+    }
+    const port = { postMessage(data) { replies.push(JSON.parse(data)) }, close() {} }
+    const state = { collapsed: true, current: 'A', history: [], manage() {}, nativeDismiss: {} }
+    connectTavernDrawer(window, port, { current: state })
+    window.requestSettings = request => port.onmessage({ data: JSON.stringify({ type: 'panel', id: 'settings', request }) })
+    requestSettings(1); requestSettings(1); requestSettings(2)
+  })
+  await page.waitForFunction(() => replies.some(r => r.type === 'panelReady' && r.request === 1))
+  assert.deepEqual(await page.evaluate(() => events), [false, false], '宿主入口和菜单都由 JS 代点')
+  assert.deepEqual(await page.evaluate(() => pulses), ['tap'], '一次原生点击只有一次触感，包括重放/忙碌请求')
+  await page.evaluate(() => document.querySelector('section').remove())
+  await page.waitForFunction(() => replies.some(r => r.type === 'panelClosed'))
+  await page.locator('[aria-haspopup=menu]').tap()
+  await page.getByRole('menuitem').tap()
+  assert.deepEqual(await page.evaluate(() => events), [false, false, true, true])
+  assert.equal(await page.evaluate(() => pulses.length), 3, '网页路径每次真实点按仍只反馈一次')
+  await page.evaluate(() => {
+    document.querySelector('section').remove()
+    DshTavernNative.haptic = () => { throw Error('bridge unavailable') }
+    requestSettings(3)
+  })
+  await page.waitForFunction(() => replies.some(r => r.type === 'panelReady' && r.request === 3))
+})
+
 test('网页面板迟到、请求替换或侧栏卸载时不交接旧画面', () => {
   const t = harness()
   let time = 0
@@ -423,7 +474,7 @@ test('取消尚未完成的切换使旧令牌立即失效；恢复原会话，�
   late()
   await setImmediate()
   t.show('C')
-  t.tick(60)
+  t.tick(16)
   t.paint()
   assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 2 })
   t.receive('checkReveal', 1)
@@ -564,3 +615,269 @@ for (const signal of ['panelBack', 'cancelPanel']) {
     assert.equal(t.host.__dshOpenNativeDrawer(false, false), true)
   })
 }
+
+test('inViewport 优先使用 checkVisibility 并避免重复校验 scroll', async () => {
+  let gcsCalls = 0
+  let scrollCheckCalls = 0
+  const bounds = { left: 0, top: 0, width: 300, height: 600, right: 300, bottom: 600 }
+  const scene = {
+    getAttribute: name => name === 'data-story-session' ? 'B' : null,
+    hasAttribute: name => name === 'data-story-held',
+    closest: selector => selector === '[data-conversation-scroll]' ? scroll : null,
+    getClientRects: () => [bounds],
+  }
+  const scroll = {
+    closest: selector => selector === '[data-conversation-session]' ? body : null,
+    getClientRects: () => [bounds],
+    getBoundingClientRect: () => bounds,
+    checkVisibility: () => { scrollCheckCalls++; return true },
+    querySelectorAll: () => [scene],
+  }
+  const body = {
+    getAttribute: name => name === 'data-content-phase' ? 'active' : 'B',
+    closest: () => null,
+    getClientRects: () => [bounds],
+    getBoundingClientRect: () => bounds,
+    checkVisibility: () => true,
+    querySelectorAll: () => [scroll],
+  }
+  const sent = [], timers = new Map(), frames = new Map()
+  let next = 0
+  const host = {
+    AbortController, innerWidth: 400, innerHeight: 800,
+    getComputedStyle: () => { gcsCalls++; return { display: 'block', visibility: 'visible', opacity: '1' } },
+    document: { querySelectorAll: () => [body] },
+    setTimeout(fn, ms) { timers.set(++next, { fn, ms }); return next },
+    clearTimeout(id) { timers.delete(id) },
+    requestAnimationFrame(fn) { frames.set(++next, fn); return next },
+    cancelAnimationFrame(id) { frames.delete(id) },
+  }
+  const port = { postMessage(data) { sent.push(JSON.parse(data)) }, close() {} }
+  const model = { current: {
+    current: 'A', collapsed: true, busy: false, play: true,
+    history: [{ sessionId: 'A', title: 'A' }, { sessionId: 'B', title: 'B' }],
+    title: row => row.title,
+    select: row => { model.current.current = row.sessionId },
+    nativeDismiss: { current: null },
+  } }
+  const { connect } = vm.runInNewContext(source + '\n;({ connect: connectTavernDrawer })')
+  connect(host, port, model)
+  port.onmessage({ data: JSON.stringify({ type: 'select', request: 1, id: 'B', value: 'scene' }) })
+  await setImmediate()
+  assert.equal(gcsCalls, 0, 'checkVisibility 可用时不应遍历祖先调用 getComputedStyle')
+  assert.equal(scrollCheckCalls, 1, '单次 targetVisible 不应对同一 scroll 重复调用 inViewport')
+  for (const [key, fn] of [...frames]) { frames.delete(key); fn() }
+  assert.equal(gcsCalls, 0)
+  assert.equal(scrollCheckCalls, 2)
+  assert.deepEqual(sent.at(-1), { type: 'ready', request: 1 })
+})
+
+test('Chromium：顶层即时遮罩无需等待宿主 settling 即交接揭示、起播原版动画，并避免 StoryLoading 叠播', async (t) => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 840 }, hasTouch: true })
+  const pageErrors = []
+  page.on('pageerror', err => pageErrors.push(err))
+  await page.setContent(`<style>body{margin:0}main{position:relative;width:390px;height:800px}.scroll{position:relative;height:100%}</style>
+    <main id="old" data-conversation-content data-conversation-session="A" data-content-phase="active"><div class="scroll" data-conversation-scroll>A</div></main>
+    <aside id="list" style="position:fixed;inset:0;background:white;z-index:1300">真实会话列表</aside>`)
+  await page.addStyleTag({ content: readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8') })
+  const coverSrc = readFileSync(new URL('../tavern-plugin/src/client/modules/story-transition-cover.js', import.meta.url), 'utf8')
+  const listSrc = readFileSync(new URL('../tavern-plugin/src/client/features/story-transcript-list.js', import.meta.url), 'utf8')
+  const sceneSrc = listSrc.slice(listSrc.indexOf('function StoryLoading('), listSrc.indexOf('function TavernStoryTranscriptContent('))
+  await page.addScriptTag({ content: 'window.DshTavernNative = {};\n' + (await browserReactScript()) + '\nconst React = modules.react, ReactDOM = modules["react-dom"], h = React.createElement;\n' + coverSrc + '\n' + sceneSrc + '\n' + source })
+
+  await page.evaluate(() => {
+    window.sent = []
+    window.prefetched = []
+    window.selectedCalls = []
+    window.errors = []
+    const port = { postMessage: x => sent.push(JSON.parse(x)), close() {} }
+    const model = {
+      current: {
+        current: 'A', collapsed: true, busy: false, play: true,
+        history: [
+          { sessionId: 'A', title: '甲' },
+          { sessionId: 'B', title: '乙' },
+          { sessionId: 'C', title: '丙' },
+        ],
+        title: row => row.title,
+        prefetch: id => prefetched.push(id),
+        onError: err => errors.push(String(err && err.message || err)),
+        select: (row, signal) => {
+          selectedCalls.push(row.sessionId)
+          if (window.__selectImpl) return window.__selectImpl(row, signal)
+          model.current.current = row.sessionId
+        },
+        nativeDismiss: { current: null },
+      },
+    }
+    window.model = model
+    window.channel = connectTavernDrawer(window, port, model)
+    window.receive = (type, request, id = 'B', value = 'scene') => port.onmessage({ data: JSON.stringify({ type, request, id, value }) })
+    receive('attached', 0)
+  })
+
+  // 1. 收到 select 后：0ms 抢跑 prefetch + 挂载顶层遮罩，不等待 state.select 或离开 settling 即发 ready。
+  const heldState = await page.evaluate(async () => {
+    receive('select', 1, 'B', 'scene')
+    const cover = document.querySelector('[data-story-switch-cover]')
+    if (!cover) throw Error('top-level cover must mount synchronously')
+    const child = cover.firstElementChild
+    return {
+      prefetched: [...prefetched],
+      selectedCalls: [...selectedCalls],
+      held: cover.hasAttribute('data-story-held'),
+      coverOpacity: getComputedStyle(cover).opacity,
+      childOpacity: child ? getComputedStyle(child).opacity : null,
+      childAnims: child ? child.getAnimations().length : -1,
+    }
+  })
+  assert.deepEqual(heldState.prefetched, ['B'])
+  assert.deepEqual(heldState.selectedCalls, [], '握手阶段不应阻塞在 state.select 上')
+  assert.equal(heldState.held, true)
+  assert.equal(heldState.coverOpacity, '1', '外层遮罩必须立即不透明以遮住旧会话 A')
+  assert.equal(heldState.childOpacity, '0', '揭示前内部剧场元素保持静止隐藏')
+  assert.equal(heldState.childAnims, 0, '揭示前内部剧场元素不得偷跑动画')
+
+  await page.waitForFunction(() => sent.some(m => m.type === 'ready' && m.request === 1))
+  assert.deepEqual(await page.evaluate(() => selectedCalls), [], '旧会话 A 仍在场且未完成 select，ready 已秒回')
+
+  // 2. checkReveal 秒回 revealReady；revealSession 后立刻解冻播动画、解锁抽屉并在后台发起 select。
+  await page.evaluate(() => receive('checkReveal', 1, 'B', 'scene'))
+  await page.waitForFunction(() => sent.some(m => m.type === 'revealReady' && m.request === 1))
+
+  const revealed = await page.evaluate(async () => {
+    document.querySelector('#list').remove()
+    receive('revealSession', 1, 'B', 'scene')
+    const canReopenImmediately = window.__dshOpenNativeDrawer(false, false)
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const cover = document.querySelector('[data-story-switch-cover]')
+    const child = cover?.firstElementChild
+    return {
+      canReopenImmediately,
+      held: cover?.hasAttribute('data-story-held'),
+      selectedCalls: [...selectedCalls],
+      anims: child ? child.getAnimations().map(a => a.animationName) : [],
+    }
+  })
+  assert.equal(revealed.canReopenImmediately, true, 'revealSession 后抽屉立刻解锁可再次打开')
+  assert.equal(revealed.held, false)
+  assert.deepEqual(revealed.selectedCalls, ['B'])
+  assert.ok(revealed.anims.includes('dsh-story-arrive'), JSON.stringify(revealed))
+
+  // 3. 目标 B 挂载 StoryLoading 与正文时因顶层遮罩接管而返回 null，不崩溃、不叠播两层动画。
+  const storyLoadingCount = await page.evaluate(async () => {
+    const old = document.querySelector('#old')
+    old.setAttribute('data-conversation-session', 'B')
+    old.setAttribute('data-content-phase', 'settling')
+    const scroll = old.querySelector('[data-conversation-scroll]')
+    const root = document.createElement('div')
+    scroll.appendChild(root)
+    window.__testRoot = modules['react-dom/client'].createRoot(root)
+    window.__testRoot.render(h(React.Fragment, null,
+      h(StoryLoading, { sessionId: 'B', ready: true }),
+      h('div', { className: 'dsh-tavern-story-body' }, '正文 B')))
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    return {
+      loadingCount: document.querySelectorAll('.dsh-tavern-story-loading').length,
+      bodyText: document.querySelector('.dsh-tavern-story-body')?.textContent || '',
+    }
+  })
+  assert.equal(storyLoadingCount.loadingCount, 1, '只允许顶层遮罩一层 .dsh-tavern-story-loading')
+  assert.equal(storyLoadingCount.bodyText, '正文 B', '移动端挂载 StoryLoading 不得抛出异常卸载正文')
+
+  // 4. 目标 B 离开 settling 且 markReady('B') 后（满 360ms），播 dsh-story-depart 并自动移除，且内层 StoryLoading 不二次弹出。
+  await page.evaluate(() => {
+    window.__dshStoryTransitionCover.markReady('B')
+    document.querySelector('#old').setAttribute('data-content-phase', 'active')
+  })
+  await page.waitForFunction(() => document.querySelector('[data-story-switch-cover]')?.getAttribute('data-story-phase') === 'leave')
+  await page.waitForFunction(() => !document.querySelector('[data-story-switch-cover]'))
+  const afterDepart = await page.evaluate(async () => {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    return {
+      loadingCount: document.querySelectorAll('.dsh-tavern-story-loading').length,
+      bodyText: document.querySelector('.dsh-tavern-story-body')?.textContent || '',
+    }
+  })
+  assert.equal(afterDepart.loadingCount, 0, '顶层遮罩撤出后内层 StoryLoading 不得二次弹出')
+  assert.equal(afterDepart.bodyText, '正文 B', '遮罩撤出后正文仍完整保留')
+  assert.deepEqual(pageErrors, [], '整个切换过程不应产生任何未捕获页面错误')
+
+  // 5. 揭示前 cancelSession 零脏状态撤回。
+  await page.evaluate(() => {
+    selectedCalls.length = 0
+    receive('select', 2, 'C', 'scene')
+  })
+  assert.equal(await page.evaluate(() => Boolean(document.querySelector('[data-story-switch-cover]'))), true)
+  await page.evaluate(() => receive('cancelSession', 2, 'C', 'scene'))
+  assert.equal(await page.evaluate(() => Boolean(document.querySelector('[data-story-switch-cover]'))), false)
+  assert.equal(await page.evaluate(() => sent.some(m => m.type === 'cancelled' && m.request === 2)), true)
+  assert.deepEqual(await page.evaluate(() => selectedCalls), [])
+
+  // 6. 后台 select 失败自动撤遮罩、恢复原会话并调用 onError。
+  await page.evaluate(() => {
+    model.current.current = 'A'
+    selectedCalls.length = 0
+    errors.length = 0
+    window.__selectImpl = row => {
+      if (row.sessionId === 'B') {
+        model.current.current = 'B'
+        return Promise.reject(Error('boom'))
+      }
+      model.current.current = row.sessionId
+    }
+    receive('select', 3, 'B', 'scene')
+  })
+  await page.waitForFunction(() => sent.some(m => m.type === 'ready' && m.request === 3))
+  await page.evaluate(() => {
+    receive('checkReveal', 3, 'B', 'scene')
+    receive('revealSession', 3, 'B', 'scene')
+  })
+  await page.waitForFunction(() => errors.length === 1)
+  assert.equal(await page.evaluate(() => model.current.current), 'A')
+  assert.equal(await page.evaluate(() => Boolean(document.querySelector('[data-story-switch-cover]'))), false)
+  assert.deepEqual(await page.evaluate(() => errors), ['boom'])
+
+  // 7. 快速连切 A -> B -> C 时，新遮罩替换旧遮罩且仅打开最终目标 C。
+  await page.evaluate(() => {
+    window.__selectImpl = row => {
+      model.current.current = row.sessionId
+      return new Promise(() => {})
+    }
+    selectedCalls.length = 0
+    receive('select', 4, 'B', 'scene')
+  })
+  await page.waitForFunction(() => sent.some(m => m.type === 'ready' && m.request === 4))
+  await page.evaluate(() => {
+    receive('checkReveal', 4, 'B', 'scene')
+    receive('revealSession', 4, 'B', 'scene')
+    receive('select', 5, 'C', 'scene')
+  })
+  await page.waitForFunction(() => sent.some(m => m.type === 'ready' && m.request === 5))
+  const afterRapid = await page.evaluate(() => ({
+    coverCount: document.querySelectorAll('[data-story-switch-cover]').length,
+    coverSession: document.querySelector('[data-story-switch-cover]')?.getAttribute('data-story-session'),
+  }))
+  assert.deepEqual(afterRapid, { coverCount: 1, coverSession: 'C' })
+
+  // 8. 非游玩模式 plain 纯底色过渡无 360ms 强制等待。
+  const plainElapsed = await page.evaluate(async () => {
+    const cover = window.__dshStoryTransitionCover
+    const start = performance.now()
+    const token = cover.begin('P', { kind: 'plain', held: false })
+    const el = document.querySelector('[data-story-switch-cover]')
+    const hasVignette = Boolean(el?.querySelector('.dsh-story-vignette'))
+    const main = document.querySelector('#old')
+    main.setAttribute('data-conversation-session', 'P')
+    main.setAttribute('data-content-phase', 'active')
+    cover.markReady('P')
+    const phase = el?.getAttribute('data-story-phase')
+    cover.cancel('P', token)
+    return { hasVignette, phase, dt: Math.round(performance.now() - start) }
+  })
+  assert.equal(plainElapsed.hasVignette, false)
+  assert.equal(plainElapsed.phase, 'leave', 'plain 模式 markReady 后立刻进入 leave，无需等 360ms')
+  assert.deepEqual(pageErrors, [], '所有切换分支均不得产生未捕获页面错误')
+})

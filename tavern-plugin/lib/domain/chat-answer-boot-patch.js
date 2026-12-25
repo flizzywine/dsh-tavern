@@ -6,11 +6,13 @@
 // (a changed shape, a CSP without eval) leaves the original factory in place.
 import { patchChatSource } from './chat-answer-step.js'
 import { patchReasoningChatSource } from './chat-reasoning-fold.js'
+import { patchSettingsModelsSource } from './settings-models-endpoints.js'
 import { patchToolReplyStreamChatSource } from './chat-tool-reply-stream.js'
 import { patchTurnUsageTimingChatSource } from './chat-turn-usage-timing.js'
 
 export const CHAT_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-chat'
 export const TRAJECTORY_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-trajectory'
+export const SETTINGS_MODELS_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-settings-models'
 
 // The initial prompt for a real request belongs to that request's turn. Hoisting
 // that cell ahead of an opening turn also hoists its entire turn in the layout.
@@ -32,8 +34,10 @@ export function chatAnswerBootScript() {
   return `(function () {
   var CHAT_ID = ${JSON.stringify(CHAT_UI_MODULE_ID)}
   var TRAJECTORY_ID = ${JSON.stringify(TRAJECTORY_UI_MODULE_ID)}
+  var SETTINGS_MODELS_ID = ${JSON.stringify(SETTINGS_MODELS_UI_MODULE_ID)}
   var patchChatSource = ${patchChatSource.toString()}
   var patchReasoningChatSource = ${patchReasoningChatSource.toString()}
+  var patchSettingsModelsSource = ${patchSettingsModelsSource.toString()}
   var patchToolReplyStreamChatSource = ${patchToolReplyStreamChatSource.toString()}
   var patchTurnUsageTimingChatSource = ${patchTurnUsageTimingChatSource.toString()}
   var patchTrajectoryPromptOrder = ${patchTrajectoryPromptOrder.toString()}
@@ -42,6 +46,7 @@ export function chatAnswerBootScript() {
       var source = String(factory)
       var changed = false
       var patches = id === TRAJECTORY_ID ? [patchTrajectoryPromptOrder]
+        : id === SETTINGS_MODELS_ID ? [patchSettingsModelsSource]
         : [patchChatSource, patchReasoningChatSource, patchToolReplyStreamChatSource, patchTurnUsageTimingChatSource]
       for (var patch of patches) {
         var result = patch(source)
@@ -57,7 +62,7 @@ export function chatAnswerBootScript() {
   }
   function installed(load) {
     return function (registration) {
-      if (registration && (registration.id === CHAT_ID || registration.id === TRAJECTORY_ID) && typeof registration.factory === 'function') {
+      if (registration && (registration.id === CHAT_ID || registration.id === TRAJECTORY_ID || registration.id === SETTINGS_MODELS_ID) && typeof registration.factory === 'function') {
         var factory = patchFactory(registration.id, registration.factory)
         if (factory !== registration.factory) registration = Object.assign({}, registration, { factory: factory })
       }

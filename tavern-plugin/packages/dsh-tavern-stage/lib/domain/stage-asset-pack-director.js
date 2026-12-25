@@ -12,7 +12,7 @@ import { initializeStateImages, admitStateImages, hasStateImagePools } from '../
 import {recallFigures} from '../../../../lib/domain/figure-recall.js'
 // inactive P3 task body. P6 supplies the existing coordinator/checkpoint adapter.
 // No asset writer, composition registration, legacy baseline reader, or story commit lives here.
-import { ASSET_PACK_FORMAT, assetRefKey, validateAssetRef, validateFigureRef, validateSceneSelection } from '../../../dsh-presentation-protocol/src/asset-packs.js'
+import { ASSET_PACK_FORMAT, assetRefKey } from '../../../dsh-presentation-protocol/src/asset-packs.js'
 import { assertJson, canonicalJson, check, parseJson, shape } from '../../../dsh-presentation-protocol/src/asset-pack-json.js'
 import { readCardAssetExtension } from '../../../../lib/domain/card-asset-bindings.js'
 import { deepFreeze, codepointCompare } from '../../../../lib/domain/asset-pack-lexical.js'
@@ -332,12 +332,6 @@ export function buildAssetPackRequest(prepared, incremental = true, progress, gu
   const enabled = kind => ({ backgrounds: d.scene, music: d.music, sfx: d.events && d.sfx, looks: d.lighting, widgets: d.widgets, props: !!context.items?.enabled, performances:d.performance, cg: d.cg, ambience: d.sound })[kind]
   // constants never inherit recall rank, carried state or per-turn metadata.
   const fixedRow = row => row.ref.kind !== 'props' && row.reasons.includes('constant')
-  const candidateNote = (kind, row) => {
-    if (kind === 'performances') return row.performanceNote
-    const {directorNote, extensions} = row.asset
-    return kind === 'music' && extensions?.[automaticMusicOrigin]?.generated === true
-      ? [directorNote, automaticMusicCue].filter(Boolean).join(' ') : directorNote
-  }
   const cataloguePart = fixed => Object.fromEntries(Object.entries(context.catalogue.candidates).filter(([kind]) => enabled(kind)).map(([kind, rows]) => [kind,
     rows.filter(row => fixedRow(row) === fixed).slice().sort((a, b) => codepointCompare(assetRefKey(a.ref), assetRefKey(b.ref))).map(row => kind === 'cg' ? {...cgPromptRow(row, context.actors),label:row.asset.name} : ({ ref: row.ref, label: row.asset.name, directorNote: kind === 'performances' ? row.performanceNote : kind === 'music' && row.asset.extensions?.[automaticMusicOrigin]?.generated
       ? `${row.asset.directorNote} ${automaticMusicCue}` : row.asset.directorNote,

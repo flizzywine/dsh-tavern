@@ -520,14 +520,10 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     return partial?full:need;
   }
   const packCount=(pack,kind)=>pack?.counts?(kind?pack.counts[kind]||0:Object.values(pack.counts).reduce((sum,n)=>sum+n,0)):kind?kindCount(pack?.manifest,kind):totalCount(pack?.manifest);
-  const kindCounts=manifest=>KIND_ORDER.map(key=>({key,label:kinds[key],count:kindCount(manifest,key)})).filter(c=>c.count);
   // The library's entry search (name, note, tag, text, a figure's aliases, an entry's trigger words); 设置向导 › 挑选素材 reuses it.
   const entryMatches=(a,kind,needle)=>!needle||[a.name,a.directorNote,...(a.kind==='sfx'?[audioCategories[a.category]]:assetTags.paths(a.category)),a.text,...(kind==='figures'?[]:a.recall?.keywords||[]),...(a.aliases||[])].some(v=>String(v||'').toLowerCase().includes(needle));
   const packItems=orderedPackItems;
   const figureAvatar=(figure,sprites)=>selectFigureAvatar(figure,sprites);
-  // First outfit with a sprite: its default state's standing image (layered `stage.src` or static `src`), resolved to a pack hash.
-  const figureStanding=(figure,sprites)=>{for(const outfit of figure?.outfits||[]){const manifest=outfit.sprite&&sprites?.[outfit.sprite.manifestKey],state=emotionState(outfit,manifest,outfit.defaultEmotion || figure.emotions?.[0]?.id || 'calm'),path=state?.stage?.src||state?.src,hash=path&&outfit.sprite.assets?.[path];if(hash)return hash;}return null;};
-  const packCover=pack=>{const background=pack.manifest.assets.find(a=>a.kind==='backgrounds'&&a.enabled&&entryContent(a).media);return background?{hash:entryContent(background).media}:Object.values(pack.figures||{}).map(figure=>figureAvatar(figure,pack.sprites)).find(Boolean);};
   // Leases media only once the thumbnail scrolls near view; a pack can hold hundreds of backgrounds.
   // A revoked lease (pack written meanwhile) gets one fresh lease before the tile reports failure.
   // No placeholder → image flash: while an image is on its way the box stays empty at its reserved size (no letter);
@@ -540,13 +536,6 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
   function thumbUrl({packId,hash,size=256}) { return '/api/dsh-asset-library/v2/thumbnail?v=2&packId='+encodeURIComponent(packId)+'&hash='+encodeURIComponent(hash)+(size===256?'':'&size='+size); }
   const THUMB_SIZES=[256,512,1024],screenDpr=()=>globalThis.devicePixelRatio||1;
   const thumbTier=px=>THUMB_SIZES.find(size=>size>=px)||null;
-  async function thumbManifest(packId) {
-    const response=await fetch('/api/dsh-asset-library/v2/thumbnails?packId='+encodeURIComponent(packId));
-    if(!response.ok)throw new Error('Thumbnail manifest unavailable');
-    return new Set((await response.json()).hashes);
-  }
-  // The host warms installed packs even when no asset browser is mounted.
-  function thumbWarmup(binding,pack) { return ()=>{}; }
   function Thumb({binding,packId,hash,crop,label,className='ap-thumb',style}) {
     const key=packId+'\n'+hash,cached=peekMedia(binding,packId,hash);
     const [visible,setVisible]=React.useState(typeof IntersectionObserver==='undefined'||!!cached),[lease,setLease]=React.useState(null),[failed,setFailed]=React.useState(false),[attempt,setAttempt]=React.useState(0);

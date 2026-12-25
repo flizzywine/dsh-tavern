@@ -1,11 +1,11 @@
 {
-  "versionCode": 27,
-  "versionName": "v3.7-rc11",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc11.apk",
-  "sha256": "73b491e4ea455f9aca43e3c0b172979a4085ba5b6e32cfbb44d523b0eb678a3f",
-  "size": 566439498,
+  "versionCode": 32,
+  "versionName": "v3.7-rc13",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc13.apk",
+  "sha256": "086b5b310f72eba5165fdfbe5ae0890e7163ef946b18278d0a4be604196738b2",
+  "size": 566545994,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "内置 dsh-agy-link 0.6.180 与 Antigravity CLI（仍由启动页「高级」按需开启）；启动页「高级」默认开启原生会话侧栏；悬浮输入框新增快捷符号栏、人物/灵感/常用语面板、撤销（长按重做）与展开编辑，并实时渲染列表、粗体和斜体 Markdown；原生侧栏与原生存档入口同步，切换会话可取消并恢复原会话，剧情场景动画只在原生揭示时入场；移动端长按发送沿输入卡描边显示重新生成进度；修复舞台开场白与卡片入口、MVU 滑动残留、世界书条目操作修订及插件包替换释放问题；arm64 单 ABI。",
+  "notes": "基于 v3.7 最新源码（0b4b6b2680）重打包（arm64，versionCode 32）：内置 dsh-agy-link 0.6.180 与 Antigravity CLI 1.6.4；启动页「高级」默认开启原生会话侧栏；修复顶层过渡遮罩接管时 StoryLoading 空引用导致的会话空白；包含顶层即时过渡、气泡对话独立编辑窗口、侧栏揭示性能优化、侧栏设置单次触感及上游兼容性修复。",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }

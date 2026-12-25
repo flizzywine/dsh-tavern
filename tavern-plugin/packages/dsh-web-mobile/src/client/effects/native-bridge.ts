@@ -64,15 +64,6 @@ export function shouldFireDrawerThreshold(lastInteractionHapticAt: number, now: 
   return now - lastInteractionHapticAt >= DRAWER_THRESHOLD_DEDUPE_MS
 }
 
-/** 触发原生完成仪式（先轻后重双震 + 柔和完成音，原生侧 5s 去重）。 */
-export function triggerNativeFinished(dedupeKey: string): void {
-  try {
-    getNativeBridge()?.finished?.(dedupeKey)
-  } catch {
-    // 忽略桥接异常
-  }
-}
-
 /** 计算横向滚动容器的边缘渐隐状态：仅在确实有溢出内容被挡住的一侧渐隐。 */
 export function computeHorizontalEdgeFade(scrollLeft: number, clientWidth: number, scrollWidth: number): '' | 'left' | 'right' | 'both' {
   if (scrollWidth <= clientWidth + 2) return ''

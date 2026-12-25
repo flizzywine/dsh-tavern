@@ -1,6 +1,6 @@
 export { ASSET_KINDS } from '../shared/asset-pack-refs.js'
 export const BUNDLE_KINDS = Object.freeze(['live2d', 'spine', 'widget', 'skin', 'performance', 'entrance', 'video', 'other'])
-import { assertJson, check, shape, text, integer, bool, oneOf, version, array, unique, extensions, record, relativePath, validateUuid, validateShortId, validateHash, ASSET_KINDS } from './common.js'
+import { assertJson, check, shape, text, integer, bool, oneOf, array, unique, extensions, record, relativePath, validateUuid, validateShortId, validateHash, ASSET_KINDS } from './common.js'
 import { validateFiles } from './hash.js'
 import { validateCopiedFrom } from './copied-from.js'
 import { MOD_PRIVATE_PATH } from '../pack-v2/mod-private.js'

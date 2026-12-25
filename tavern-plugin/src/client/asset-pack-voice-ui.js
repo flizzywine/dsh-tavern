@@ -501,12 +501,6 @@ function voiceSourceService(catalog,source){
   if(voicePortableFish(source))return services.find(s=>s.portable)||null;
   return services.find(s=>s.id===source.serviceId)||(services.length===1?services[0]:null);
 }
-// The parameters saved in a voice (variants.normal.tuning of its source), read-only: 「语速 +10% · 音高 +25%」.
-function voiceParamsText(spec,sourceId){
-  const source=spec.sources[sourceId],tuning=spec.variants?.normal?.tuning?.[sourceId]||{};
-  return (VOICE_TUNING[source?.provider]||[]).filter(def=>tuning[def.key]!==undefined&&tuning[def.key]!==null&&tuning[def.key]!==''&&tuning[def.key]!==def.base)
-    .map(def=>def.kind?def.label+' '+tuning[def.key]:def.label+' '+tuneText(def,tuning[def.key])).join(' · ');
-}
 // The parameters that are set (a voice keeps only these).
 const voiceSetParams=params=>Object.fromEntries(Object.entries(params||{}).filter(([,v])=>v!==undefined&&v!==null&&v!==''));
 // A new voice with the parameters chosen while making it: they are its 原声 tuning of that source.

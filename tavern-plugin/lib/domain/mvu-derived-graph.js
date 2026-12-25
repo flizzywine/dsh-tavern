@@ -441,35 +441,6 @@ export function extractDerivedOnlyClassification(classification, controllers = n
 }
 
 /**
- * Collect canonical paths of all derived nodes across controllers that are NOT explicitly
- * marked `foregroundVisible: true`. Later controllers override earlier ones on duplicate paths.
- */
-export function extractDerivedForegroundHidden(controllers) {
-  if (!Array.isArray(controllers) || !controllers.length) return []
-  const visibility = new Map()
-  for (const controller of controllers) {
-    if (!controller || typeof controller !== 'object') continue
-    if (controller.derivedGraph && Array.isArray(controller.derivedGraph.evaluators)) {
-      for (const node of controller.derivedGraph.evaluators) {
-        if (node?.path) visibility.set(node.path, node.foregroundVisible === true)
-      }
-    } else if (isPlainObject(controller.derived)) {
-      for (const [rawPath, rawDef] of Object.entries(controller.derived)) {
-        const canonical = normalizeMvuClassificationPointer(rawPath)
-        if (canonical && canonical !== '/') {
-          visibility.set(canonical, isPlainObject(rawDef) && rawDef.foregroundVisible === true)
-        }
-      }
-    }
-  }
-  const hidden = []
-  for (const [path, fgVisible] of visibility.entries()) {
-    if (!fgVisible) hidden.push(path)
-  }
-  return hidden
-}
-
-/**
  * Extract derived paths explicitly marked `foregroundVisible: true` across controllers
  * (respecting controller override order).
  */

@@ -1489,6 +1489,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/story-external-history.js
 // @include host/chat-flow.js
 // @include modules/turn-rail.js
+// @include modules/story-transition-cover.js
 // @include features/story-transcript-list.js
 
 // @include features/card-list.js

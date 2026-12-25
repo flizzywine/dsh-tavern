@@ -506,46 +506,43 @@
 				const dir = nextIndex >= prevIndex ? "forward" : "backward";
 				prevUiModeRef.current = uiMode;
 				const cleanups = [];
-				const listEl = sideListRef.current;
-				if (listEl) {
-					listEl.removeAttribute("data-mode-enter");
-					void listEl.offsetWidth;
-					listEl.dataset.modeEnter = dir;
-					const clearList = function () {
-						listEl.removeAttribute("data-mode-enter");
-					};
-					const onListEnd = function (event) {
-						if (event && event.target !== listEl) return;
-						clearList();
-					};
-					listEl.addEventListener("animationend", onListEnd);
-					const listTimer = typeof window !== "undefined" ? window.setTimeout(clearList, 220) : 0;
-					cleanups.push(function () {
-						listEl.removeEventListener("animationend", onListEnd);
-						if (listTimer && typeof window !== "undefined") window.clearTimeout(listTimer);
-						clearList();
-					});
-				}
-				[headingTextRef.current, newBtnTextRef.current].forEach(function (node) {
+				const scheduleEnter = function (node, attr, value, timeoutMs) {
 					if (!node) return;
-					node.removeAttribute("data-mode-fade");
-					void node.offsetWidth;
-					node.dataset.modeFade = "true";
-					const clearFade = function () {
-						node.removeAttribute("data-mode-fade");
-					};
-					const onFadeEnd = function (event) {
+					let frameId = 0, timerId = 0, stopped = false;
+					const clear = function () { node.removeAttribute(attr); };
+					const onEnd = function (event) {
 						if (event && event.target !== node) return;
-						clearFade();
+						clear();
 					};
-					node.addEventListener("animationend", onFadeEnd);
-					const fadeTimer = typeof window !== "undefined" ? window.setTimeout(clearFade, 200) : 0;
+					const arm = function () {
+						if (stopped) return;
+						node.setAttribute(attr, value);
+						node.addEventListener("animationend", onEnd);
+						timerId = typeof window !== "undefined" ? window.setTimeout(clear, timeoutMs) : 0;
+					};
+					if (node.hasAttribute(attr)) {
+						node.removeAttribute(attr);
+						const runNext = function () { frameId = 0; arm(); };
+						if (typeof requestAnimationFrame === "function") frameId = requestAnimationFrame(runNext);
+						else if (typeof window !== "undefined") frameId = window.setTimeout(runNext, 0);
+						else arm();
+					} else {
+						arm();
+					}
 					cleanups.push(function () {
-						node.removeEventListener("animationend", onFadeEnd);
-						if (fadeTimer && typeof window !== "undefined") window.clearTimeout(fadeTimer);
-						clearFade();
+						stopped = true;
+						if (frameId) {
+							if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameId);
+							else if (typeof window !== "undefined") window.clearTimeout(frameId);
+						}
+						node.removeEventListener("animationend", onEnd);
+						if (timerId && typeof window !== "undefined") window.clearTimeout(timerId);
+						clear();
 					});
-				});
+				};
+				scheduleEnter(sideListRef.current, "data-mode-enter", dir, 220);
+				scheduleEnter(headingTextRef.current, "data-mode-fade", "true", 200);
+				scheduleEnter(newBtnTextRef.current, "data-mode-fade", "true", 200);
 				return function () {
 					cleanups.forEach(function (fn) { fn(); });
 				};
@@ -555,11 +552,13 @@
 				const previous = prevSessionIdRef.current;
 				prevSessionIdRef.current = current;
 				if (!current || !previous || previous === current || typeof document === "undefined") return undefined;
-				let frame = 0, timer = 0, activeFlow = null, onEnd = null, stopped = false;
+				let frame = 0, enterFrame = 0, timer = 0, activeFlow = null, onEnd = null, stopped = false;
 				function cleanup() {
 					stopped = true;
 					if (frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
 					frame = 0;
+					if (enterFrame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(enterFrame);
+					enterFrame = 0;
 					if (timer && typeof window !== "undefined") window.clearTimeout(timer);
 					timer = 0;
 					if (activeFlow) {
@@ -572,6 +571,7 @@
 				function run() {
 					frame = 0;
 					if (stopped) return;
+					if (typeof window !== "undefined" && window.DshTavernNative) return;
 					const candidates = document.querySelectorAll("[data-conversation-session]");
 					let sessionEl = null;
 					for (let i = 0; i < candidates.length; i++) {
@@ -583,20 +583,32 @@
 					}
 					if (!sessionEl) return;
 					const scrollEl = sessionEl.querySelector("[data-conversation-scroll]");
-					// StoryLoading 已在场时由 dsh-story-arrive 接管，不叠播两次淡入。
+					// StoryLoading 或顶层过渡遮罩已在场时由 dsh-story-arrive 接管，不叠播两次淡入。
 					if (scrollEl && scrollEl.querySelector("[data-story-phase]")) return;
+					const cover = typeof tavernStoryTransitionCover !== "undefined" ? tavernStoryTransitionCover : (typeof window !== "undefined" ? window.__dshStoryTransitionCover : null);
+					if (cover && typeof cover.hasActiveCover === "function" && cover.hasActiveCover()) return;
+					if (document.querySelector('[data-story-switch-cover][data-story-phase]')) return;
 					const flowEl = (scrollEl || sessionEl).querySelector("[data-chat-flow]");
 					if (!flowEl) return;
 					activeFlow = flowEl;
-					flowEl.removeAttribute("data-dsh-session-enter");
-					void flowEl.offsetWidth;
-					flowEl.dataset.dshSessionEnter = "true";
 					onEnd = function (event) {
 						if (event && event.target !== flowEl) return;
 						cleanup();
 					};
-					flowEl.addEventListener("animationend", onEnd);
-					timer = typeof window !== "undefined" ? window.setTimeout(cleanup, 220) : 0;
+					const arm = function () {
+						enterFrame = 0;
+						if (stopped) return;
+						flowEl.dataset.dshSessionEnter = "true";
+						flowEl.addEventListener("animationend", onEnd);
+						timer = typeof window !== "undefined" ? window.setTimeout(cleanup, 220) : 0;
+					};
+					if (flowEl.hasAttribute("data-dsh-session-enter")) {
+						flowEl.removeAttribute("data-dsh-session-enter");
+						if (typeof requestAnimationFrame === "function") enterFrame = requestAnimationFrame(arm);
+						else arm();
+					} else {
+						arm();
+					}
 				}
 				if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(run);
 				else run();
@@ -1187,20 +1199,41 @@
 					try { if (liveTavernView && typeof liveTavernView.invalidate === "function") liveTavernView.invalidate(sessionId); } catch (_) { /* 订阅方自己会重试 */ }
 					try { if (tavernCoordination && typeof tavernCoordination.invalidate === "function") tavernCoordination.invalidate(sessionId); } catch (_) { /* 同上 */ }
 				}, 80);
-				// Last-opened ordering is bookkeeping, not a first-paint dependency. Keep its
-				// write → list refresh order off the critical path to mounting the transcript.
-				void Promise.resolve().then(function () { return call("markConversationOpened", { sessionId: sessionId }); })
-					.then(function () { return refresh(["sessions"]); })
-					.catch(function (error) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.9536c25e", { p0: String(error && error.message || error) }) : ("更新最近打开顺序失败：" + String(error && error.message || error)))); });
+				// Last-opened ordering is bookkeeping, not a first-paint dependency. Defer it
+				// past the opening RPC burst and native sidebar snapshot publish.
+				window.setTimeout(function () {
+					void call("markConversationOpened", { sessionId: sessionId })
+						.then(function () { return refresh(["sessions"]); })
+						.catch(function (error) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.9536c25e", { p0: String(error && error.message || error) }) : ("更新最近打开顺序失败：" + String(error && error.message || error)))); });
+				}, 450);
 				setError("");
 			}
 			async function openSidebarConversation(item) {
+				const isMobile = narrowLayout() || Boolean(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+				const cover = typeof tavernStoryTransitionCover !== "undefined" ? tavernStoryTransitionCover : (typeof window !== "undefined" ? window.__dshStoryTransitionCover : null);
+				let coverToken = 0;
+				if (isMobile && item && item.sessionId && item.sessionId !== current) {
+					prefetchStoryOnSwitch(item.sessionId);
+					if (cover && typeof cover.begin === "function") {
+						coverToken = cover.begin(item.sessionId, {
+							held: false,
+							kind: isPlayMode(item.mode || "story") ? "story" : "plain",
+							title: historyTitle(item, summaries[item.sessionId]),
+							cardPath: item.cardPath || "",
+						});
+					}
+				}
 				if (narrowLayout() && typeof props.closeNarrowSidebar === "function") {
 					props.closeNarrowSidebar();
 					// Give the shell a paint before replacing the main session.
 					await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 				}
-				await openSavedConversation(item);
+				try {
+					await openSavedConversation(item);
+				} catch (err) {
+					if (coverToken && cover && typeof cover.cancel === "function") cover.cancel(item.sessionId, coverToken);
+					throw err;
+				}
 			}
 			async function openSavedConversation(item, signal) {
 				await openSessionWhenReady(item.sessionId, signal);
@@ -2149,6 +2182,8 @@
 				create: () => activePluginMode ? launchPluginMode(activePluginMode) : openPicker(),
 				pluginMode: !!activePluginMode,
 				select: openSavedConversation,
+				prefetch: prefetchStoryOnSwitch,
+				onError: err => setError(String(err && err.message || err)),
 				// Read the synchronous workspace selection, including a replaceMain
 				// that has not yet reached the sidebar's next React commit.
 				currentSession: () => props.sessions.current,
