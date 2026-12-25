@@ -82,7 +82,7 @@ test('真实卡片 Agent 请求沿用性格和建卡 Skill', { skip: !process.en
     assert.doesNotMatch(request.system, /固定偏好/)
     assert.match(request.system, /回复语言优先遵循用户明确要求，其次沿用以下性格的语言约定。/)
     assert.ok(request.system.includes(persona + '\n</card_agent_persona>'))
-    assert.match(request.system, /If neither the user nor the workbench persona specifies a reply language/)
+    assert.match(request.system, /<card_workspace>[\s\S]*Resource root: "\/fixture-resources"[\s\S]*tavern_lorebook/)
     assert.doesNotMatch(request.system, /不应自动替换|不可丢失的固定背景/)
     assert.ok(request.messages.filter(m => m.role !== 'system').every(m => !JSON.stringify(m.content).includes('固定偏好')))
     const systemMessages = request.messages.filter(m => m.role === 'system')
