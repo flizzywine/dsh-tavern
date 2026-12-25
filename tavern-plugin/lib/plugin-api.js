@@ -205,7 +205,7 @@ export function createTavernPluginApi(deps) {
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1,
-    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
+    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
@@ -2359,11 +2359,14 @@ export function createTavernPluginApi(deps) {
       return register.call(this, handlers, name, { owner, handler }, 'tavern.handle()', '处理函数 ' + name + ' 已被注册，请在名字前加上插件名')
     },
 
-    worldbookStrategy({ name, label, description = '', enabled = false, select } = {}) {
+    worldbookStrategy({ name, label, description = '', enabled = false, maxEntries, select } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
       if (typeof select !== 'function') throw new TypeError('select 必须是函数')
       if (typeof enabled !== 'boolean' && typeof enabled !== 'function') throw new TypeError('enabled 必须是布尔值或函数')
+      if (maxEntries !== undefined && (!Number.isInteger(maxEntries) || maxEntries < 1 || maxEntries > 20)) {
+        throw new RangeError('maxEntries 必须是 1–20 的整数')
+      }
       if (!deps.registerWorldbookStrategy) throw new Error('世界书策略服务不可用')
       const id = 'plugin-' + createHash('sha256').update(owner).digest('hex').slice(0, 16) + '-' + name
       return owned(this, () => {
@@ -2404,7 +2407,7 @@ export function createTavernPluginApi(deps) {
             return [...new Set(refs)]
           } catch (error) { input.signal?.throwIfAborted(); recordError(gameId, owner, '世界书策略 ' + name, error); return null }
         }
-        const dispose = deps.registerWorldbookStrategy({ id, label, description, shouldUse, select: selectForGame })
+        const dispose = deps.registerWorldbookStrategy({ id, label, description, maxEntries, shouldUse, select: selectForGame })
         return () => { active = false; dispose() }
       }, 'tavern.worldbookStrategy()')
     },
