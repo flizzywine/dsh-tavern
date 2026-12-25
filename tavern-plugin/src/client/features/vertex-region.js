@@ -2,6 +2,13 @@
 // 通过 globalThis[Symbol.for('dsh.vertexRegion')] 发布，由 bin/settings-models-endpoints-patch.mjs 注入到
 // dsh-client-ui-settings-models 的 ProviderEditor 中。
 function createVertexRegionFeature({ React, rpc }) {
+	// The legacy controller keeps all state and RPCs; the optional UI owns presentation.
+	function renderVertexControlsUi(name, children) {
+		const controls = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.SettingsControls;
+		const View = controls && controls[name];
+		return typeof View === "function" ? React.createElement(View, null, children) : children;
+	}
+
 	const VERTEX_REGIONS = [
 		{ id: "global", label: (globalThis.__dshTavernT?.("vertexRegion.f0ab8954") ?? "全球") },
 		{ id: "asia-east1", label: (globalThis.__dshTavernT?.("vertexRegion.61943548") ?? "台湾") },
@@ -226,7 +233,7 @@ function createVertexRegionFeature({ React, rpc }) {
 					? (globalThis.__dshTavernT ? globalThis.__dshTavernT("vertexRegion.9f03f85d", { p0: urlLocation }) : ("Gemini 3/4 仅在 global 地区可用；当前已切换到 " + urlLocation + "。"))
 					: "";
 
-		return h("div", { className: (props.fieldClassName ? props.fieldClassName + " " : "") + "dsh-vertex-region-field", ref: rootRef },
+		return renderVertexControlsUi("VertexRegionUi", h("div", { className: (props.fieldClassName ? props.fieldClassName + " " : "") + "dsh-vertex-region-field", ref: rootRef },
 			h("span", { className: props.labelClassName || "dsh-vertex-region-label" }, (globalThis.__dshTavernT?.("vertexRegion.f358f130") ?? "地区 (Region)")),
 			h("div", { className: "dsh-vertex-region-anchor" },
 				h("button", {
@@ -309,7 +316,7 @@ function createVertexRegionFeature({ React, rpc }) {
 				})
 			) : null,
 			regionHint ? h("p", { className: "dsh-vertex-region-hint" }, regionHint) : null
-		);
+		));
 	}
 
 	function register(ctx) {

@@ -52,7 +52,9 @@ async function buildModernUiBundle() {
       },
     ],
   })
-  const js = result.outputFiles.find((f) => f.path.endsWith('.js'))?.text ?? ''
+  const jsFile = result.outputFiles.find((f) => f.path.endsWith('.js') || f.path === '<stdout>')
+  if (!jsFile) throw new Error('The modern UI bundle did not produce JavaScript')
+  const js = jsFile.text
   const [tokensCssRaw, kitCssRaw] = await Promise.all([
     readFile(path.join(uiKitDistDir, 'tokens/dsh-host.css'), 'utf8'),
     readFile(path.join(uiKitDistDir, 'index.css'), 'utf8'),

@@ -21,6 +21,36 @@ import {
 } from './overlays/ConfirmHost.tsx'
 import { AboutBodyUi, TavernAboutSectionUi, TavernAboutModalUi } from './overlays/AboutDialog.tsx'
 import { TavernErrorCenterUi, notifyErrorToast } from './overlays/ErrorCenter.tsx'
+import {
+  GlobalSettings,
+  TavernSettingsSectionUi,
+  ConversationStorageConversionUi,
+  GlobalPlayDefaultsUi,
+  ModelProfileEditorUi,
+} from './settings/GlobalSettings.tsx'
+import {
+  ConversationSettingsUi,
+  ConversationSettingsLoadingUi,
+  ConversationSettingsActionUi,
+} from './settings/ConversationSettings.tsx'
+import { SettingsControls } from './settings/SettingsControls.tsx'
+import * as ModConfigPanel from './settings/ModConfigPanel.tsx'
+
+export const settings = {
+  GlobalSettings,
+  TavernSettingsSectionUi,
+  ConversationStorageConversionUi,
+  GlobalPlayDefaultsUi,
+  ModelProfileEditorUi,
+  ConversationSettings: {
+    ConversationSettingsUi,
+    ConversationSettingsLoadingUi,
+    ConversationSettingsActionUi,
+  },
+  ConversationSettingsAction: ConversationSettingsActionUi,
+  SettingsControls,
+  ModConfigPanel,
+}
 
 export const overlays = {
   askConfirmViaUi,
