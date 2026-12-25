@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798170408970,
+  "lastUpdate": 1798171077822,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4212,6 +4212,60 @@ window.BENCHMARK_DATA = {
             "value": 74.34,
             "unit": "MB",
             "extra": "min=71.02, max=74.47, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "94f266124e623428f5fec38f1853189b0e83a65b",
+          "message": "chore(android-native): 发布 v3.7-rc13（versionCode 30）的安装包信息\n\n安装包已上传到 v3.7 Release，下载回来核对过字节数、SHA-256 与签名指纹。",
+          "timestamp": "2026-12-25T11:50:46+08:00",
+          "tree_id": "4dbb810a0852a6b6953d2d23c564fe0c1eba6f1c",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/94f266124e623428f5fec38f1853189b0e83a65b"
+        },
+        "date": 1798171076238,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 548,
+            "unit": "ms",
+            "extra": "min=500, max=572, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2940,
+            "unit": "ms",
+            "extra": "min=2893, max=3279, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 549,
+            "unit": "ms",
+            "extra": "min=521, max=607, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 73.27,
+            "unit": "MB",
+            "extra": "min=63.31, max=73.28, runs=3"
           }
         ]
       }
