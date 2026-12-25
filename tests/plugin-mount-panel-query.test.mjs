@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
+import { sourceFunction } from './fixtures/source-function.mjs'
 
 function feature(file, from, until) {
   const source = readFileSync(new URL(`../tavern-plugin/src/client/features/${file}.js`, import.meta.url), 'utf8')
@@ -12,7 +13,7 @@ function feature(file, from, until) {
 }
 
 const options = { timeout: 15000 }
-async function setup(t) {
+async function setup(t, { stage = false } = {}) {
   const browser = await chromium.launch({ headless: true,
     ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
   t.after(() => browser.close())
@@ -64,9 +65,10 @@ async function setup(t) {
     const panel = modules['react-dom/client'].createRoot(document.querySelector('aside'))
     function render() {
       dock.render(h(TavernComposerSlot, { sessionId: current, useSession: read => read({}) }))
-      panel.render(h(TavernStagePluginPanel, { sessionId: current, plugin: 'slot', id: 'board' }))
+      panel.render(h(window.StagePanel || TavernStagePluginPanel, { sessionId: current, plugin: 'slot', id: 'board' }))
     }
   ` })
+  if (stage) await installStage(page)
   await page.evaluate(async () => {
     changed()
     await tavernCardPluginScopes.load()
@@ -76,7 +78,10 @@ async function setup(t) {
     }
     plugin('shared').registerComposerSlot({ id: 'draft', render: () => h(Draft, { id: 'global-draft' }) })
     plugin('slot').registerPanel({ id: 'board', title: 'board', stage: true, stageOnly: true,
-      render: () => h(Draft, { id: 'card-panel' }) })
+      render: window.StagePanel ? ({ capabilities }) => {
+        React.useEffect(() => watchGame(capabilities.game), [capabilities.game])
+        return h(Draft, { id: 'card-panel' })
+      } : () => h(Draft, { id: 'card-panel' }) })
     render()
   })
   await page.fill('#global-draft', 'global work')
@@ -194,3 +199,103 @@ test('a late wake and panel queries cannot restore a disabled panel or its reply
   assert.deepEqual([result.pending, result.settled, result.mounts, result.seen], [null, null, [], ['before']])
   assert.deepEqual(result.final.drafts.map(([id]) => id), ['global-draft'])
 })
+
+async function installStage(page) {
+  const main = readFileSync(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')
+  const stage = readFileSync(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/status-panel.cjs', import.meta.url), 'utf8')
+  await page.addScriptTag({ content: `
+    ${sourceFunction(main, 'tavernDataChangeAffects')}
+    ${sourceFunction(stage, 'createStageStatusPanel')}
+    const listeners = new Set(), updates = []
+    let revision = 1, peak = 0, game, stop
+    const leases = {
+      get: () => ({ game: { key: 'play', revision, data: {} } }),
+      subscribe(id, fn) {
+        const deliver = () => fn()
+        listeners.add(deliver)
+        peak = Math.max(peak, listeners.size)
+        return () => listeners.delete(deliver)
+      }
+    }
+    window.StagePanel = createStageStatusPanel({ React, window, document, PluginPanel: TavernStagePluginPanel, leases }).PluginPanel
+    function watchGame(api) {
+      game = api
+      listen()
+      return () => stop()
+    }
+    function listen() { stop = game.subscribe(value => updates.push(value?.revision)) }
+    function push() { revision++; for (const notify of [...listeners]) notify() }
+    function hold(source) {
+      host.held = false
+      host.gate = Promise.withResolvers()
+      window.dispatchEvent(new CustomEvent('dsh-tavern-data-changed', { detail: { source, kinds: ['cards'] } }))
+      if (!host.held) throw Error('refresh did not reach the graph transport')
+    }
+    async function release() {
+      host.gate.resolve()
+      host.gate = null
+      await tavernCardPluginScopes.load()
+    }
+  ` })
+}
+
+for (const source of ['resources', 'worldbooks']) for (const resubscribe of [false, true]) {
+  test(`focused stage panel: ${source}, ${resubscribe ? 'replace' : 'keep'} subscription while checking access`, options, async t => {
+    const page = await setup(t, { stage: true })
+    await page.click('#card-panel')
+    const result = await page.evaluate(async ({ source, resubscribe }) => {
+      await paint()
+      const input = document.activeElement
+      push()
+      hold(source)
+      await paint()
+      if (resubscribe) { stop(); listen() }
+      push()
+      const pending = [game.read(), input === document.activeElement, updates.slice()]
+      await release()
+      await paint()
+      const restored = [game.read()?.revision, document.activeElement === input, listeners.size]
+      updates.length = 0
+      push()
+      await paint()
+      const received = updates.slice()
+      stop()
+      push()
+      return { pending, restored, received, peak, remaining: listeners.size, afterStop: updates }
+    }, { source, resubscribe })
+    assert.deepEqual(result, {
+      pending: [null, true, [2]], restored: [3, true, 1], received: [4], peak: 1, remaining: 0, afterStop: [4],
+    })
+  })
+}
+
+for (const id of ['card-panel', 'global-draft']) for (const mode of ['single', 'double', 'move focus']) {
+  test(`card refresh: ${id}, ${mode}, preserve selection without stealing focus`, options, async t => {
+    const page = await setup(t, { stage: true })
+    await page.click('#' + id)
+    const before = await page.evaluate(async ({ id, mode }) => {
+      const input = document.getElementById(id)
+      input.setSelectionRange(2, 6, 'backward')
+      await paint()
+      const value = input.value
+      document.body.appendChild(document.createElement('input')).id = 'other'
+      hold('cards')
+      await paint()
+      await release()
+      // Observe the revealed editor before the first restoration frame, then hold
+      // the second graph across that frame without yielding to another task.
+      if (!input.getClientRects().length) throw Error('first refresh did not reveal the editor')
+      if (mode !== 'single') hold('cards')
+      await paint()
+      return value
+    }, { id, mode })
+    if (mode === 'move focus') await page.click('#other')
+    const after = await page.evaluate(async ({ id, mode }) => {
+      if (mode !== 'single') await release()
+      await paint()
+      const input = document.getElementById(id)
+      return [document.activeElement.id, input.value, input.selectionStart, input.selectionEnd, input.selectionDirection]
+    }, { id, mode })
+    assert.deepEqual(after, [mode === 'move focus' ? 'other' : id, before, 2, 6, 'backward'])
+  })
+}
