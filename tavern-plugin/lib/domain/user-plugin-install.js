@@ -88,7 +88,7 @@ const JSDELIVR_DEFAULT_BRANCHES = ['main', 'master']
 // 分支名里可能带 '/'，jsDelivr 把 @ 后面的整段当 ref，编码后仍指向同一个分支或标签。
 const jsdelivrVersion = ref => encodeURIComponent(String(ref))
 
-const isHeadRef = ref => !ref || String(ref).trim().toUpperCase() === 'HEAD'
+const isHeadRef = ref => !ref || ref === 'HEAD'
 
 async function defaultBranchCommit(source, fetchImpl, timeoutMs) {
   try {
