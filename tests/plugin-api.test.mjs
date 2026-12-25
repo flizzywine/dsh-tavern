@@ -481,6 +481,7 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1,
     bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1, streamingMedia: 1 })
   assert.equal(Object.isFrozen(tavern.capabilities), true)
+  assert.equal(tavern.capabilities.boundWorldbookEntries, undefined, 'without a worldbook reader')
   assert.equal(tavern.mvuProviderRegistered, undefined, 'registration guard is internal, not a plugin service method')
   assert.equal(h.api.mvuProviderRegistered('card-provider'), true)
   const input = { gameId: 'game-1', turn: 3, textVersion: 'caller-version', currentVariables: { stat_data: { hp: 10 } }, signal: new AbortController().signal }

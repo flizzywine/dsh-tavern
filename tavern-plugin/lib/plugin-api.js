@@ -224,6 +224,7 @@ export function createTavernPluginApi(deps) {
     ...(deps.readCharacterDesign && deps.saveCharacterDesign && deps.removeCharacterDesign ? { characterDesignTools: 1 } : {}),
     ...(deps.narrativeDamper ? { narrativeDamper: 1 } : {}),
     ...(deps.worldBooks ? { worldbookEntryControl: 1 } : {}),
+    ...(typeof deps.worldBooks?.read === 'function' ? { boundWorldbookEntries: 1 } : {}),
     ...(deps.readReplyPrefix ? { replyPrefix: 1 } : {}),
     streamingMedia: 1
   })
@@ -741,7 +742,7 @@ export function createTavernPluginApi(deps) {
     for (const { locator, record } of books) {
       const source = record.source || locator
       for (const entry of Array.isArray(record.entries) ? record.entries : []) {
-        entries.push(summarizeWorldbookEntry(entry, source))
+        entries.push(summarizeWorldbookEntry(entry, source, record.revision))
       }
     }
     return structuredClone(entries)
