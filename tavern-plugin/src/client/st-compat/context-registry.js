@@ -605,7 +605,7 @@ function installStVirtualContext(options) {
 		const originalRegexes = (cachedCharSource?.data || cachedCharSource)?.extensions?.regex_scripts;
 		// Reading the session snapshot must not cause an unrelated edit to submit
 		// its old Regex list over a newer library copy.
-		if (context().characterResourceAccess && Array.isArray(originalRegexes)
+		if (Array.isArray(originalRegexes)
 			&& JSON.stringify(submitted.extensions?.regex_scripts) === JSON.stringify(originalRegexes)) {
 			delete submitted.extensions.regex_scripts;
 		}

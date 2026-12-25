@@ -11,6 +11,8 @@ const root = resolveTavernDataRoot()
 const path = 'cards/synthetic.json'
 const sessionId = 'fixture-session'
 const chatId = 'fixture-chat'
+const legacySessionId = 'fixture-session-without-worldbook-snapshot'
+const legacyChatId = 'fixture-chat-without-worldbook-snapshot'
 const marker = 'public-shell-marker@1'
 const loader = { id: 'fixture-loader', type: 'script', enabled: true, content: '```js\n// ' + marker + '\n```' }
 const disabled = { id: 'disabled', type: 'script', enabled: false, content: '// disabled marker\n' + 'x'.repeat(3_897_054) }
@@ -19,7 +21,7 @@ const snapshot = { name: 'Snapshot', first_mes: 'Opening', extensions: { regex_s
 const live = { ...snapshot, extensions: { regex_scripts: [{ ...regex, id: 'library-regex' }], tavern_helper: { scripts: [{ ...loader, content: '// New library copy' }] } } }
 const journal = createChatJournalStore({ dataRoot: root })
 await mkdir(join(root, 'resources', 'cards'), { recursive: true })
-await writeFile(join(root, 'sessions.json'), JSON.stringify({ [sessionId]: chatId }))
+await writeFile(join(root, 'sessions.json'), JSON.stringify({ [sessionId]: chatId, [legacySessionId]: legacyChatId }))
 const preparation = createCardPreparation()
 await writeFile(join(root, 'resources', path), JSON.stringify(preparation.create({ kind: 'import', payload: live })))
 await journal.update(chatId, () => ({
@@ -30,6 +32,12 @@ await journal.update(chatId, () => ({
 }))
 
 await journal.upgradeStorage(chatId)
+await journal.update(legacyChatId, () => ({
+  id: legacyChatId, sessionId: legacySessionId, _storageRevision: 1, mode: 'story', cardPath: path,
+  cardDefinitionSnapshot: snapshot, conversationFeaturesVersion: 1, backgroundConfigVersion: 1,
+  messages: [{ role: 'assistant', turn: 1, text: 'Opening' }],
+}))
+await journal.upgradeStorage(legacyChatId)
 
 const host = await createPluginHost({ config: { stage: false } })
 const viewArgs = { sessionId, resourceSync: 1, viewSync: 1, openingWindow: 1 }
@@ -50,6 +58,27 @@ class FixtureXHR {
 }
 const source = c => c.extensions.tavern_helper.scripts
 try {
+  const legacy = (await host.rpc('getSession', { ...viewArgs, sessionId: legacySessionId })).view
+  assert.equal(legacy.cardResourceAccess, undefined)
+  let savedInlineCard
+  const legacyFrame = helperHostHarness({
+    ...legacy.tavernHelper, character: legacy.card, characterResourceAccess: legacy.cardResourceAccess ?? null,
+  }, {
+    scripts: legacy.tavernHelperScripts,
+    fetch: async (_url, { body }) => { savedInlineCard = JSON.parse(body); return { ok: true, status: 200 } },
+  })
+  const legacyContext = legacyFrame.window.SillyTavern.getContext()
+  const inlineCharacter = legacyContext.characters[legacyContext.characterId]
+  const inlineRegexes = inlineCharacter.data.extensions.regex_scripts ?? []
+  assert.deepEqual(JSON.parse(JSON.stringify(inlineRegexes)), [regex])
+  inlineCharacter.data.description = 'Unrelated edit'
+  await legacyContext.saveCharacter()
+  assert.equal(savedInlineCard.data.description, 'Unrelated edit')
+  assert.equal(savedInlineCard.data.extensions.regex_scripts, undefined)
+  inlineRegexes[0].replaceString = 'Intentional Regex edit'
+  await legacyContext.saveCharacter()
+  assert.equal(savedInlineCard.data.extensions.regex_scripts[0].replaceString, 'Intentional Regex edit')
+
   const { view } = await host.rpc('getSession', viewArgs)
   const helper = view.tavernHelper
   assert.ok(helper.characterScriptAccess)
