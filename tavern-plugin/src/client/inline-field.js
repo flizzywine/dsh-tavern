@@ -222,7 +222,14 @@ function inlineNumberProblem(text, p, name) {
 function InlineText(p) {
     const h = React.createElement, number = p.kind === "number", shown = v => v === null || v === undefined ? "" : String(v);
     const [draft, setDraft] = React.useState(shown(p.value)), last = React.useRef(shown(p.value)), focused = React.useRef(false);
-    React.useEffect(function () { const next = shown(p.value); if (next !== last.current) { last.current = next; if (!focused.current) { setDraft(next); p.report(""); } } }, [p.value]);
+    React.useEffect(function () {
+        const next = shown(p.value);
+        if (next === last.current) return;
+        // Focus alone is not an edit. Follow the snapshot until the pencil draft diverges.
+        const follow = !focused.current || (p.pencil && draft === last.current);
+        last.current = next;
+        if (follow) { setDraft(next); p.report(""); }
+    }, [p.value]);
     function commit() {
         const text = number || p.trim !== false ? draft.trim() : draft;
         // A retained conflict draft looks unchanged on reopen, but hasn't been saved.
