@@ -494,7 +494,15 @@ function InlineField(props) {
         result.then(() => finish(result[INLINE_KEEP_DRAFT] ? { text, conflict: true } : null), error => { finish(null); setError(playerErrorText(error)); });
         return result;
     };
-    const edit = () => { if (!p.disabled) setEditing(true); };
+    const edit = () => {
+        if (p.disabled) return;
+        // A refreshed snapshot can empty the stored field while its editor or conflict draft is still live.
+        if (p.onPencilOpen) p.onPencilOpen();
+        setEditing(true);
+    };
+    React.useEffect(function () {
+        if (!editing && !pending && p.onPencilSettled) p.onPencilSettled();
+    }, [editing, pending, p.onPencilSettled]);
     // focus the control: once for a non-pencil `autoEdit` row, each time a pencil field opens; a pencil field closed by a key
     // hands the focus back to its ✎.
     React.useEffect(function () {
@@ -559,9 +567,13 @@ function InlineGrid(props) {
         if (!q.hideEmpty) { rows.push(pen || child.key == null ? clone(child, { key, ...pen }) : child); return; }
         const empty = inlineEmptyValue(q.value), open = opened.has(key);
         if (empty && !open) adds.push({ key, name: typeof q.label === "string" ? q.label : q.controlLabel || "", control: q.controlLabel || (typeof q.label === "string" ? q.label : ""), menu: q.kind === "menu" ? q : null });
-        // a pencil row opened from its chip goes back to the chip when its editor closes still (or newly) empty.
-        else rows.push(clone(child, { key, ...pen, addKey: key, autoEdit: open && empty, onRest: open && (pen || q.pencil) ? (how, left) => { if (left) fold(key, how !== "blur"); } : q.onRest }));
+        else rows.push(clone(child, { key, ...pen, addKey: key, autoEdit: open && empty, ...(pen || q.pencil ? {
+            onPencilOpen: open ? undefined : () => expand(key),
+            onPencilSettled: open ? () => fold(key, false) : undefined,
+            onRest: (how, left) => { if (left) fold(key, how !== "blur"); },
+        } : null) }));
     });
+    function expand(key) { setOpened(s => new Set(s).add(key)); }
     const fold = (key, chip) => { setOpened(s => { const next = new Set(s); next.delete(key); return next; }); if (chip) setRefocus(key); };
     const field = target => target && target.closest ? target.closest("[data-add-key]") : null;
     React.useEffect(function () {
@@ -590,7 +602,7 @@ function InlineGrid(props) {
                 children: [h(InlineGlyph, { key: "g", name: "plus" }), h("span", { key: "t" }, add.name)] };
             if (add.render) return h(React.Fragment, { key: add.key }, add.render(chip));
             if (add.menu) return h(React.Fragment, { key: add.key }, h(InlineMenu, { ...add.menu, name: add.control, chip }), add.menu.trail || null);
-            return h("button", { key: add.key, ...chip.props, onClick: add.onAdd ? () => add.onAdd() : () => setOpened(s => new Set(s).add(add.key)) }, ...chip.children);
+            return h("button", { key: add.key, ...chip.props, onClick: add.onAdd ? () => add.onAdd() : () => expand(add.key) }, ...chip.children);
         })) : null);
 }
 // the one search box — the only boxed text input, here at the outer level
