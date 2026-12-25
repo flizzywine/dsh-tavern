@@ -23,7 +23,8 @@ function useTavernCardActions(opts) {
         const trimmed = String(displayName || '').trim();
         const defaultName = String(card.name || '').trim();
         const targetFileName = trimmed || defaultName;
-        if (trimmed === current && !(!trimmed && card.displayName)) return;
+        const currentStem = String(card.path || '').replace(/^.*\//, '').replace(/\.json$/i, '');
+        if (trimmed === current && !(!trimmed && card.displayName) && currentStem === targetFileName) return;
         let nextPath = card.path;
         if (targetFileName) {
           const renamed = await rpc('renameResource', { path: card.path, name: targetFileName });

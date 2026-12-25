@@ -1933,7 +1933,25 @@ function clipReplayCore() {
 					const conversation = ctx.get("conversation");
 					if (!actx || !conversation) throw new Error((globalThis.__dshTavernT?.("common.55a6bee6") ?? "当前对话输入框不可用"));
 					const input = conversation.input.for(actx);
-					input.setDraft(withMention(input.state.getSnapshot().draft, resourceMention(kind, path, label)));
+					const snapshot = input.state.getSnapshot();
+					if (kind === "card" && input.draftEditor && (!snapshot.phase || snapshot.phase === "plain") && !input.editor?.isComposing?.()) {
+						const safePath = String(path || "").replace(/\\/g, "/").replace(/["\r\n]/g, "");
+						if (safePath) {
+							const clip = "@\"" + safePath + "\"";
+							const cardName = String(label || safePath.replace(/^cards\//, "").replace(/\.json$/i, "")).trim() || safePath;
+							const existingText = String(snapshot.draft || "");
+							const sep = existingText.trim() === "" ? "" : (/\s$/.test(existingText) ? "" : " ");
+							const offset = existingText.length + sep.length;
+							const nextText = existingText + sep + clip + " ";
+							const nextRefs = (snapshot.occurrences || []).map(function (ref) {
+								return { source: ref.source, ref: ref.ref, label: ref.label, clipboardText: ref.clipboardText, offset: ref.offset, length: ref.length };
+							}).concat([{ source: "tavern-card-ref", ref: safePath, label: cardName, clipboardText: clip, offset: offset, length: clip.length }]);
+							input.setDraft({ text: nextText, references: nextRefs });
+							if (typeof input.focus === "function") input.focus();
+							return;
+						}
+					}
+					input.setDraft(withMention(snapshot.draft, resourceMention(kind, path, label)));
 				} catch (err) {
 					console.warn("dsh-tavern: resource mention failed", err);
 					tavernErrorHub.report((globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用"), err);
