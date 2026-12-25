@@ -329,30 +329,30 @@ export function registerJsonResourceTool({
 }) {
   tools.register(defineTool({
     name: 'tavern_json',
-    description: '统一读写与精修酒馆 JSON 资源（cards/、worldbooks/、presets/；省略 path 默认当前卡）。支持 outline（结构总览+校验）、read（批量按 JSON Pointer 读取）、search（全文检索定位）、patch（原子 set/delete/append/textPatch/replaceAll 并自动校验）及 isolateWorldbook（隔离共享独立世界书）。',
+    description: '读写与精修酒馆 JSON（cards/、worldbooks/、presets/；省略 path 默认当前卡）：outline（总览+校验）、read（批量 JSON Pointer）、search（全文定位）、patch（原子 set/delete/append/textPatch/replaceAll 并校验）、copy（复制人物卡含封面）、isolateWorldbook（隔离共享独立世界书）。',
     parameters: {
-      action: { type: 'string', required: true, enum: ['outline', 'read', 'search', 'patch', 'validate', 'isolateWorldbook'] },
-      path: { type: 'string', description: '资源相对路径（cards/...、worldbooks/...、presets/...）；省略时默认当前卡片' },
-      pointer: { type: 'string', description: 'read 用：单个 JSON Pointer（如 /raw/data/first_mes 或 /prompts/10）' },
-      pointers: { type: 'array', items: { type: 'string' }, description: 'read 用：一次批量读取多个 JSON Pointer' },
-      numbered: { type: 'boolean', description: 'read 用：为 true 时给字符串附带 [P1][P2] 段号' },
-      query: { type: 'string', description: 'search 用：子串或 /正则/flags' },
-      createName: { type: 'string', description: 'patch 在空白工作台新建正式卡时必填：角色名' },
-      player: { type: 'string', description: '新建正式卡时的玩家身份说明（可选）' },
-      copyName: { type: 'string', description: 'isolateWorldbook 可选：新独立世界书文件名（不含 .json）' },
+      action: { type: 'string', required: true, enum: ['outline', 'read', 'search', 'patch', 'validate', 'copy', 'isolateWorldbook'] },
+      path: { type: 'string', description: '资源相对路径；省略默认当前卡' },
+      pointer: { type: 'string', description: 'read：单个 JSON Pointer' },
+      pointers: { type: 'array', items: { type: 'string' }, description: 'read：批量 JSON Pointer' },
+      numbered: { type: 'boolean', description: 'read：字符串附带 [P1][P2] 段号' },
+      query: { type: 'string', description: 'search：子串或 /正则/flags' },
+      createName: { type: 'string', description: 'patch 空白建卡：角色名' },
+      player: { type: 'string', description: '空白建卡：玩家身份（可选）' },
+      copyName: { type: 'string', description: 'copy：副本名称；isolateWorldbook：新世界书文件名（可选）' },
       ops: {
         type: 'array',
-        description: 'patch 用：原子操作列表（set / delete / append / textPatch / replaceAll）',
+        description: 'patch：原子操作列表',
         items: {
           type: 'object',
           additionalProperties: false,
           properties: {
             op: { type: 'string', required: true, enum: ['set', 'delete', 'append', 'textPatch', 'replaceAll'] },
-            path: { type: 'string', description: '目标 JSON Pointer（replaceAll 可省略，默认整卡 /raw/data）' },
-            value: { type: 'json', description: 'set / append 的新值' },
-            edits: { type: 'array', items: TEXT_PATCH_ITEM_SCHEMA, description: 'textPatch 用：对长文本做无转义局部替换/删除/插入' },
-            from: { type: 'string', description: 'replaceAll 用：查找文本' },
-            to: { type: 'string', description: 'replaceAll 用：替换为文本' },
+            path: { type: 'string', description: '目标 JSON Pointer（replaceAll 可省略）' },
+            value: { type: 'json', description: 'set/append 值' },
+            edits: { type: 'array', items: TEXT_PATCH_ITEM_SCHEMA, description: 'textPatch 局部替换列表' },
+            from: { type: 'string', description: 'replaceAll 查找文本' },
+            to: { type: 'string', description: 'replaceAll 替换文本' },
           },
         },
       },
@@ -373,6 +373,20 @@ export function registerJsonResourceTool({
       const sessionId = exec?.agent?.session?.id || ''
       const chat = await chatForSession(sessionId)
       const action = str(args.action).trim()
+
+      // Special case: copy card (preserves PNG cover binary)
+      if (action === 'copy') {
+        const srcCard = str(args.path).trim() || str(chat?.cardPath).trim()
+        if (!srcCard) throw new Error('copy 需要指定源人物卡路径或当前已打开人物卡')
+        const copyName = str(args.copyName).trim()
+        if (!copyName) throw new Error('copy 需要提供 copyName（副本名称）')
+        const copied = await fileResources.copyCard(srcCard, copyName)
+        return {
+          path: copied.path,
+          valid: true,
+          text: `已创建独立副本：${copied.path}（来源：${copied.sourcePath}，封面已复制：${copied.imageCopied ? '是' : '否'}）。后续修改副本请显式传入 path="${copied.path}"。`,
+        }
+      }
 
       // Special case: isolateWorldbook
       if (action === 'isolateWorldbook') {

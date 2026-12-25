@@ -35,7 +35,7 @@ description: "为人物卡配置舞台演出、素材包绑定与对话气泡，
 2. 用 `tavern_read_skill_reference`（name 为 `create-dsh-card`）读取 [references/format-and-stage.md](references/format-and-stage.md)，确认目标格式版本、字段位置和舞台前置条件。
 3. 用 `tavern_json`（`action: "patch"`；新建时传 `createName` 与 `player` 及 `ops`）保存角色设定、场景、完整开场、示例对话、世界书条目（`/raw/data/character_book/entries`，写法照 `create-card` 的 `references/worldbook-entries.md`，用 `tavern_read_skill_reference` 读取）与扩展字段（`/raw/data/extensions/...`）。沿用已有素材包的真实 ID 和版本，保留其他扩展。人物与开场引用只能指向真实存在的素材。用户仅要求导出卡包时，保留原卡模式。
 4. 缺少素材时明确缺项。可以先完成文字卡并报告舞台尚未就绪；生成收费素材、启用模型或运行额外插件须遵循用户当前授权。需要独立插件行为时，加载 `tavern-plugin` 查公开接口；舞台展示由内置舞台承担。
-5. 查看保存回执的校验结果；直接改文件后用 `tavern_json`（`action: "validate"`）。按参考中的交付要求检查版本、素材及导出。含随卡程序插件的卡包可用 `tavern_pack_dshcard` 校验并打包；普通卡包或含随卡文本素材的卡包可引导用户从人物卡库导出。只有实际生成可下载文件，才能报告已导出，不虚构工具或下载链接。
+5. 查看保存回执的校验结果；直接改文件后用 `tavern_json`（`action: "validate"`）。按参考中的交付要求检查版本、素材及导出。普通卡包或含随卡文本素材的卡包可引导用户从人物卡库导出；含随卡程序插件的 `.dshcard` ZIP 可按目录规范打包。只有实际生成可下载文件，才能报告已导出，不虚构工具或下载链接。
 
 ## 交付
 

@@ -1255,7 +1255,7 @@ export function createTurnOrchestrator(options) {
     }
     if (pluginGeneration && isPlayMode(mode)) storyTools.push(STORY_GENERATE_TOOL_NAME)
     if (mode === 'card') {
-      const names = [...CARD_MEMORY_TOOLS, 'web_search', 'web_fetch', shellToolName, ...dshFileToolNames, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'tavern_save_skill', ...cordisToolNames, 'tavern_json', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_RUNTIME_TOOLS, 'tavern_style_reference', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_pack_dshcard']
+      const names = [...CARD_MEMORY_TOOLS, 'web_search', 'web_fetch', shellToolName, ...dshFileToolNames, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'tavern_save_skill', ...cordisToolNames, 'tavern_json', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_RUNTIME_TOOLS, 'tavern_style_reference', 'tavern_set_card_cover']
       return { visible: names, callable: names }
     }
     const modTools = [], replayOnly = new Set(), cardOffer = await options.cardOffer?.(chat)

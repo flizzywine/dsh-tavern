@@ -213,44 +213,44 @@ export function registerCardEditingTools({
 
   tools.register(defineTool({
     name: 'tavern_apply_mvu',
-    description: '一次写入并校验 MVU 结构：在各开场末尾写入 <initvar>（自动加 $meta.strictSet）与 <mvu-status/>，更新 [mvu_update]（常驻）与 [initvar]（禁用）条目及状态面板/隐藏正则；可用 remove 同次清理旧状态块、旧条目和旧正则。省略部分保持不变，可反复增量调用。',
+    description: '一次装配并校验 MVU 结构：写各开场 <initvar>（自动加 $meta.strictSet）与 <mvu-status/>、更新 [mvu_update]/[initvar] 条目及面板/隐藏正则，可同次 remove 旧协议。省略项保持不变。',
     parameters: {
-      path: { type: 'string', description: '可选的人物卡路径；省略时改当前人物卡' },
-      variables: { type: 'json', description: '变量默认初值对象（stat_data 结构），各开场共用；省略时保留各开场现有初值' },
-      openings: { type: 'array', items: { type: 'json' }, description: '可选，按开场顺序（first_mes、alternate_greetings…）给出与默认值不同的字段，只写不同的部分，深合并到 variables；某个开场无差异写 null' },
-      rules: { type: 'string', description: '[mvu_update] 规则正文：每个字段在什么剧情事实下怎么变；省略时保留现有规则' },
+      path: { type: 'string', description: '人物卡路径；省略默认当前卡' },
+      variables: { type: 'json', description: '默认 stat_data 初值对象' },
+      openings: { type: 'array', items: { type: 'json' }, description: '各开场差异初值（按序深合并到 variables，无差异传 null）' },
+      rules: { type: 'string', description: '[mvu_update] 更新规则正文' },
       remove: {
         type: 'object', additionalProperties: false,
-        description: '可选，同一次保存里清理旧状态协议',
+        description: '同次清理旧协议',
         properties: {
-          fromOpenings: { type: 'string', description: 'JavaScript 正则源码，从每个开场删除匹配内容（如旧状态块 "\\n*<状态>[\\s\\S]*?</状态>"）；都不匹配时报错不保存' },
-          entries: { type: 'array', items: { type: 'string' }, description: '要删除的内置世界书条目编号，如 entry:3' },
-          regex: { type: 'array', items: { type: 'string' }, description: '要删除的正则：序号、JSON Pointer 或 id' }
+          fromOpenings: { type: 'string', description: '从各开场删除匹配的 JS 正则源码' },
+          entries: { type: 'array', items: { type: 'string' }, description: '要删的世界书条目编号（如 entry:3）' },
+          regex: { type: 'array', items: { type: 'string' }, description: '要删的正则序号/指针/id' }
         }
       },
       panel: {
         type: 'object', additionalProperties: false,
-        description: '状态面板。给 html 用你写的完整 HTML（美元符号照常写，工具会转义）；不给 html 时按 title/sections/accent 生成标准面板；省略整个 panel 时保留已有面板，没有则按变量自动生成',
+        description: '状态面板：传 html 用完整自定义 HTML，或传 title/sections/accent 生成标准面板',
         properties: {
           html: { type: 'string' },
           title: { type: 'string' },
-          accent: { type: 'string', description: '主色，如 #8b3a2e' },
+          accent: { type: 'string' },
           sections: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
             title: { type: 'string' },
             fields: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
-              path: { type: 'string', required: true, description: '变量路径，如 /状态/体力' },
+              path: { type: 'string', required: true },
               label: { type: 'string' },
               kind: { type: 'string', enum: ['text', 'bar', 'list'] },
-              max: { type: 'number', description: 'bar 的满值，默认 100' },
-              yes: { type: 'string', description: '布尔值为 true 时显示的词，如 在线；默认 是' },
-              no: { type: 'string', description: '布尔值为 false 时显示的词，如 离线；默认 否' }
+              max: { type: 'number' },
+              yes: { type: 'string' },
+              no: { type: 'string' }
             } } }
           } } }
         }
       },
       visibility: {
         type: 'json',
-        description: '可选，隐藏属性规则映射（键为相对 stat_data 的路径或含 * 通配符路径，如 "/人物/*/好感度"）。每项支持 mode: "masked"（纯迷雾，默认显示 ？？？、回执仅提示已发生变化）、"trend"（迷雾+趋势，回执显示上升 ↑ / 下降 ↓ 不透具体数值）、"tiered"（模糊档位，配合 tiers: [[0,"戒备"],[60,"信赖"]] 显示阶段词，默认带趋势与跨档提示）、"unlisted"（连名字一起不列出：变量面板、回执和状态栏里都没有这一项，玩家不知道它存在；对象的字段全是 unlisted 时对象也不列出），可选 placeholder、largeDelta 及预留字段 revealWhen；传 {} 清空隐藏规则'
+        description: '隐藏属性规则映射（路径 -> {mode: masked|trend|tiered|unlisted, tiers?, placeholder?}；{} 清空）'
       }
     },
     output: {

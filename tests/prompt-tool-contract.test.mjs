@@ -68,7 +68,9 @@ const RETIRED_TOOL_NAMES = new Set([
   'tavern_lorebook',
   'tavern_preset',
   'tavern_validate_card',
-  'tavern_audit_card'
+  'tavern_audit_card',
+  'tavern_copy_card',
+  'tavern_pack_dshcard'
 ])
 
 function collectCardModeCallableTools() {

@@ -9,7 +9,7 @@ description: "将已有（或新建后的）人物卡适配、改造或局部维
 
 ## 第一步：体检原卡并选择改造层级
 
-1. **副本与归属**：新建任务中的卡直接修改；改造已有卡默认先用 `tavern_copy_card` 建独立副本保留原卡（用户明确要求原地修改时按指定目标操作）。独立世界书可能被多卡共享，不因复制人物卡就认为世界书已隔离；先核对绑定，影响授权外资源时说明并确认。
+1. **副本与归属**：新建任务中的卡直接修改；改造已有卡默认先用 `tavern_json`（`action: "copy"`, `copyName`）建独立副本保留原卡（用户明确要求原地修改时按指定目标操作）。独立世界书可能被多卡共享，不因复制人物卡就认为世界书已隔离；先核对绑定，单卡修改时用 `tavern_json`（`action: "isolateWorldbook"`）隔离。
 2. **盘点现状**：先用 `tavern_json`（`action: "outline"`）一步查看字段长度、世界书条目与共享绑定、正则脚本、MVU 状态及格式校验，再按需用 `tavern_json`（`action: "read"` 或 `"search"`）精读具体指针内容。
 3. **按复杂度选层（严禁对简单卡过度设计）**：
    - **层 1 · 标准 MVU 适配（零随卡插件）**：适用于普通文字卡加变量、ERA / 文本状态块迁移、切用 DSH Tavern 内置候选项、或仅需声明式掷骰/资源消费规则（`dsh.rules`）的卡片。直接用 `tavern_apply_mvu` 装配，不引入随卡 JS 插件。
@@ -29,7 +29,7 @@ description: "将已有（或新建后的）人物卡适配、改造或局部维
 
 1. **梳理字段与旧协议**：列清旧显示项、变量路径、类型、初值与更新依据；固定设定留在原文。从 ERA 等旧状态协议迁移时，分清持久状态、更新命令与展示脚本：状态逐字段映射成 MVU 变量，计算与触发条件写进 `[mvu_update]`（或层 2 的程序控制器），前台不再输出旧命令。
 2. **装配初值、规则与面板**：
-   - 优先用 `tavern_apply_mvu` 一次提交默认初值、各开场差异值、更新规则和面板；工具自动装配开场标记、世界书条目和正则，不必重写开场正文。标准字段、扩展字段与世界书条目均可用 `tavern_json`（`action: "patch"`）原子修改（字段位于 `/raw/data/...`）。
+   - 优先用 `tavern_apply_mvu` 一次提交默认初值、各开场差异值、更新规则和面板；工具自动装配开场标记、世界书条目和正则，不必重写开场正文。局部调整已有 MVU 卡的标准字段、初值或世界书条目时，可直接用 `tavern_json`（`action: "patch"`）原子修改（字段位于 `/raw/data/...`）。
    - 每个开场末尾写 `<initvar>` 和 `<mvu-status/>`。字段结构一致，值按各自场景填写，不借其他开场补齐；根包含 `"$meta": {"strictSet": true}`，让数组按字面值写入。玩法中会增减的数组和对象须标为可扩展（数组放 `"$__META_EXTENSIBLE__$"` 元素，对象写 `"$meta": {"extensible": true}`），否则后台加不进元素。
    - 世界书 `[mvu_update]` 条目定义字段变化依据，只根据已发生的事实结算；公式和机制来自原卡。增删改名时同步所有开场、规则与面板引用。
    - **局部修改已有 MVU 卡**：按实际卡片定位初值、更新规则、约束脚本与面板，不假定外部 MVU 卡已采用同一种布局。改开场正文时保留末尾 `<initvar>` 和 `<mvu-status/>`；外部约束脚本无法可靠同步时报告具体缺口，不强行重新转换。
@@ -66,7 +66,7 @@ description: "将已有（或新建后的）人物卡适配、改造或局部维
    - 功能子模块（如 `economy.mjs`、`phone.mjs`、`appointments.mjs`、`timeline-store.mjs`）的所有状态变更须基于上一轮前态重算，保证**重试不叠加、回退与分叉各自独立继承**。
 3. **纯中文白盒世界书与 `[mvu_code]`**：世界书分为 `[initvar]`、`[mvu_update]`（常驻基础项 + 默认关闭的阶段任务项，纯中文零 EJS）、前台门控条目（默认 `enabled: false`，由 `registerWorldbookGate` 实时开关，避免嵌套 EJS）和 `[mvu_code]`（构建脚本自动生成，前后台 0 Token）。
 4. **轻量侧栏 UI（`tavernUi`）**：前端插件通过 `window.__ModuleLoader__.load` 注册 `{ name, inject: ['tavernUi'], apply(ctx) }`，用 `ui.registerStatusSection` 注册侧栏分标签面板；操作通过结构化小卡片写入输入框，不绕过正文偷改存档；按需用 `ui.registerMediaRenderer` 与 `ui.registerVariableReceiptSummary` 渲染正文卡片与结算回执。
-5. **单元测试与 `.dshcard` 打包**：为 DAG、经济、日程、投影与 UI 编写本地 `node --test` 单元测试并全部通过；用 `tavern_pack_dshcard` 校验并打包标准 `.dshcard` ZIP 卡包（含 `card.json`、`dsh.json`、`plugins/<pluginName>/`、`assets/icon/images/main.*`，声明 `requires: { tavernApi: 8 }`，不设独立 `gameMode`）。
+5. **单元测试与 `.dshcard` 打包**：为 DAG、经济、日程、投影与 UI 编写本地 `node --test` 单元测试并全部通过；按目录规范打包标准 `.dshcard` ZIP 卡包（含 `card.json`、`dsh.json`、`plugins/<pluginName>/`、`assets/icon/images/main.*`，声明 `requires: { tavernApi: 8 }`，不设独立 `gameMode`）。
 
 ---
 

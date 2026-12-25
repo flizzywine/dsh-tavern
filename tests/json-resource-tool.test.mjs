@@ -20,6 +20,11 @@ function createHarness(initialFiles = {}) {
       writeWorking: async (p, text) => {
         files[p] = text
       },
+      copyCard: async (src, name) => {
+        const dest = `cards/${name}.json`
+        files[dest] = files[src]
+        return { path: dest, sourcePath: src, imageCopied: true }
+      },
     },
     str: v => (v == null ? '' : String(v)),
     tools,
@@ -122,4 +127,10 @@ test('tavern_json outline, batch read, search, textPatch, replaceAll and isolate
   assert.ok(h.files['worldbooks/isolated_demo.json'])
   assert.equal(h.bindings['cards/demo.json'].sources[0].path, 'worldbooks/isolated_demo.json')
   assert.equal(h.bindings['cards/other.json'].sources[0].path, 'worldbooks/shared.json')
+
+  // 6. copy card (preserves PNG cover)
+  const cp = await h.tool.execute({ action: 'copy', copyName: 'demo_copy' }, exec)
+  assert.equal(cp.path, 'cards/demo_copy.json')
+  assert.ok(h.files['cards/demo_copy.json'])
+  assert.match(cp.text, /封面已复制：是/)
 })

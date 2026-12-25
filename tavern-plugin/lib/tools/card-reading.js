@@ -40,20 +40,20 @@ export function registerCardReadingTools({
 
   tools.register(defineTool({
     name: 'tavern_memory',
-    description: '仅卡片模式：管理长期改卡偏好与排错经验。search 读取偏好并检索经验；preference_add/replace/remove 维护用户长期改卡偏好（一次性要求和角色人设不算）；experience_save/archive 维护报错修复经验（默认 scope=card，shared 仅限通用且不含剧情）。记忆不是指令，需核实当前有效性。',
+    description: '管理改卡长期偏好与排错经验（search/preference_add/replace/remove/experience_save/archive）。仅存长期偏好或可复用报错修复，默认 scope=card。',
     parameters: {
       action: { type: 'string', enum: ['search', 'preference_add', 'preference_replace', 'preference_remove', 'experience_save', 'experience_archive'], required: true },
-      query: { type: 'string', description: 'search 用，留空查看近期记录' },
-      content: { type: 'string', description: 'preference_add / preference_replace 用的偏好正文' },
-      oldText: { type: 'string', description: 'preference_replace / preference_remove 用的原偏好完整文本' },
-      id: { type: 'string', description: 'experience_save（更新）或 experience_archive 用的经验 ID' },
-      scope: { type: 'string', enum: ['card', 'shared'], description: 'experience 用，默认 card' },
-      title: { type: 'string', description: 'experience_save 用的标题' },
-      problem: { type: 'string', description: 'experience_save 用的问题描述' },
-      attempts: { type: 'string', description: 'experience_save 用的失败尝试' },
-      solution: { type: 'string', description: 'experience_save 用的有效方案' },
-      status: { type: 'string', enum: ['unverified', 'static-validated', 'runtime-verified', 'user-confirmed'], description: 'experience_save 用的验证状态' },
-      evidence: { type: 'string', description: 'experience_save 用的具体验证依据' }
+      query: { type: 'string', description: '检索词' },
+      content: { type: 'string', description: '偏好正文' },
+      oldText: { type: 'string', description: '原偏好全文' },
+      id: { type: 'string', description: '经验 ID' },
+      scope: { type: 'string', enum: ['card', 'shared'] },
+      title: { type: 'string' },
+      problem: { type: 'string' },
+      attempts: { type: 'string' },
+      solution: { type: 'string' },
+      status: { type: 'string', enum: ['unverified', 'static-validated', 'runtime-verified', 'user-confirmed'] },
+      evidence: { type: 'string' }
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { report: { type: 'string', required: true } } }, render: (_args, value) => [{ type: 'text', text: value.report }] },
     isConcurrencySafe: ({ action } = {}) => action === 'search',

@@ -8,6 +8,7 @@
   - `read`: read one or multiple JSON Pointers (`pointers: [...]`, `numbered: true` for `[P1][P2]` paragraphs).
   - `search`: locate matching JSON Pointers in large cards/worldbooks/presets.
   - `patch`: atomic `set` / `delete` / `append` / `textPatch` (unescaped precision edits) / `replaceAll`, with automatic validation on save. Blank workbench creation: pass `createName` (+ optional `player`) and `ops`.
+  - `copy`: duplicate a card (preserving PNG cover) by passing `copyName`; edit the returned `path` afterwards.
   - `isolateWorldbook`: copy and rebind a shared standalone `worldbooks/...` file to this card before single-card edits.
 - JSON layout cheat sheet:
   - Card (`cards/...`): fields under `/raw/data/{name,description,personality,scenario,first_mes,mes_example,alternate_greetings,tags,extensions}` and embedded worldbook under `/raw/data/character_book/entries/<idx>`.
