@@ -1,6 +1,6 @@
 ---
 name: adapt-dsht
-description: "将人物卡适配、改造或局部维护为 DSH Tavern 版本：标准 MVU 适配与局部维护（加入或修改 MVU 变量、开场初值、后台更新规则与状态栏，迁移 ERA/旧状态协议并切用内置候选项），或程序化深度适配（MVU + 随卡程序控制插件的 .dshcard 卡包，含 DAG/tick 推算、世界书门控、零 EJS、界面直控交互与侧栏 UI）。也适用于从零制作程序型人物卡；游玩故障诊断使用 debug-card，舞台素材演出使用 create-dsh-card / stage。"
+description: "将已有（或新建后的）人物卡适配、改造或局部维护为 DSH Tavern MVU / 程序化版本：标准 MVU 适配（变量、开场初值、后台更新规则、状态栏、迁移 ERA/旧状态协议），或程序化深度适配（MVU + 随卡程序控制插件 .dshcard，含 DAG/tick、世界书门控、零 EJS、界面直控与侧栏 UI）。从零创作普通/文字卡用 create-card，舞台素材演出用 create-dsh-card / stage，游玩故障诊断用 debug-card。"
 ---
 
 # 适配 DSH Tavern 人物卡（标准 MVU / 程序化升级）
@@ -10,7 +10,7 @@ description: "将人物卡适配、改造或局部维护为 DSH Tavern 版本：
 ## 第一步：体检原卡并选择改造层级
 
 1. **副本与归属**：新建任务中的卡直接修改；改造已有卡默认先用 `tavern_copy_card` 建独立副本保留原卡（用户明确要求原地修改时按指定目标操作）。独立世界书可能被多卡共享，不因复制人物卡就认为世界书已隔离；先核对绑定，影响授权外资源时说明并确认。
-2. **盘点现状**：先用 `tavern_audit_card` 与 `tavern_mvu_overview` 查看开场首尾、文件结构、世界书、EJS/宏、正则、脚本和旧状态协议，再按需读取设定、各开场、绑定世界书与相关脚本。若从零新建，先与用户确认题材、角色、变量结构与核心子系统。
+2. **盘点现状**：先用 `tavern_audit_card` 一步查看开场首尾、MVU 状态（`<initvar>` / `<mvu-status/>` / 旧协议标记）、文件结构、世界书分类、正则与脚本，再按需用 `readIndices` 或 `tavern_read_card` 精读具体内容。
 3. **按复杂度选层（严禁对简单卡过度设计）**：
    - **层 1 · 标准 MVU 适配（零随卡插件）**：适用于普通文字卡加变量、ERA / 文本状态块迁移、切用 DSH Tavern 内置候选项、或仅需声明式掷骰/资源消费规则（`dsh.rules`）的卡片。直接用 `tavern_apply_mvu` 装配，不引入随卡 JS 插件。
    - **层 2 · 程序化深度适配（MVU + 随卡插件 `.dshcard`）**：适用于存在确定性公式推导/时间周期推进（DAG + `tick`）、复杂 EJS 条件门控、购物/背包/转账等界面直控交互、手机/日程等工具或后台同步子系统，或需要重构外部复杂 Helper 脚本与面板的卡片。沿用标准 MVU 与纯文字对话体验，搭配右侧栏轻量状态面板与随卡插件（`requires.tavernApi: 8`），不再重写整套全屏独立 `gameMode`（参考示例：[《同居女友》林微 v2.0](https://github.com/flizzywine/dshcard-linwei)）。

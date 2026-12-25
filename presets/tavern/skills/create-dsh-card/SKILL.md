@@ -1,6 +1,6 @@
 ---
 name: create-dsh-card
-description: "创建或迁移 DSH 原生人物卡、制作 .dshcard 卡包，配置对话气泡、舞台声明和素材绑定，并核对格式版本与交付结果。用户明确需要 DSH 卡包、素材舞台或旧 galgame 卡迁移时使用；传统通用文字卡与 SillyTavern 兼容卡使用 create-card。"
+description: "为人物卡配置舞台演出、素材包绑定与对话气泡，迁移旧 galgame 卡或打包交付 .dshcard 素材卡包。专注舞台/素材/卡包交付；纯文字或标准 MVU 原创新卡用 create-card，已有卡 MVU/程序化逻辑改造用 adapt-dsht。"
 ---
 
 # 创建 DSH 人物卡

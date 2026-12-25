@@ -117,7 +117,6 @@ test('dsh-tavern card mcp serves full card authoring workflow over stdio MCP', a
     'tavern_validate_card',
     'tavern_lorebook',
     'tavern_apply_mvu',
-    'tavern_mvu_overview',
     'tavern_read_skill_reference',
   ]) {
     assert.ok(names.has(expected), `missing tool ${expected}`)

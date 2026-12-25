@@ -1,7 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { VALIDATION_SCHEMA, validationText } from './card-validation-check.js'
 import { planCardTextReplace } from '../domain/card-text-replace.js'
-import { planMvuApply, surveyMvuCard, surveyText } from '../domain/mvu-card-apply.js'
+import { planMvuApply } from '../domain/mvu-card-apply.js'
 import { searchCardRaw } from '../domain/card-reading.js'
 import { normalizeResourcePath } from '../domain/file-resources.js'
 import { applyTextPatches, formatPatchDiffs, TEXT_PATCH_ITEM_SCHEMA } from '../domain/text-patch.js'
@@ -212,31 +212,8 @@ export function registerCardEditingTools({
   }))
 
   tools.register(defineTool({
-    name: 'tavern_mvu_overview',
-    description: '只读：一次列出人物卡里与加 MVU 相关的全貌——设定字段长度、每个开场（位置、长度、开头、是否已有 <initvar>/<mvu-status/>）、现有变量、内置世界书每条（编号、标题、触发方式、长度）、正则和脚本，并按关键词标出可能的旧状态栏、变量、候选项协议。转 MVU 或改 MVU 卡时先调用它，再按需读具体内容，不必用命令行遍历卡片文件。',
-    parameters: {
-      path: { type: 'string', description: '可选的人物卡路径；省略时读当前人物卡' }
-    },
-    output: {
-      schema: { type: 'object', additionalProperties: false, properties: { path: { type: 'string', required: true }, text: { type: 'string', required: true } } },
-      render: function (_args, value) { return [{ type: 'text', text: value.path + '\n' + value.text }] }
-    },
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      const sessionId = exec && exec.agent && exec.agent.session ? exec.agent.session.id : ''
-      const chat = await chatForSession(sessionId)
-      const requested = str(args.path).trim() || str(chat && chat.cardPath)
-      if (requested === '') throw new Error('空白工作台还没有正式人物卡')
-      const cardPath = normalizeResourcePath(requested, 'card')
-      const workspace = await readCardWorkspace(cardPath)
-      if (workspace === undefined) throw new Error('人物卡资源不存在: ' + cardPath)
-      return { path: cardPath, text: surveyText(surveyMvuCard(cardPreparation.raw(workspace))) }
-    }
-  }))
-
-  tools.register(defineTool({
     name: 'tavern_apply_mvu',
-    description: '把 MVU 结构一次写进人物卡并保存：你给出变量、各开场的不同值、更新规则和面板，工具负责机械部分——在每个开场末尾写入 <initvar>（自动加 $meta.strictSet，替换旧的）和 <mvu-status/>，新增或更新世界书 [mvu_update]（常驻，自动补提交说明）与 [initvar]（禁用）条目，新增或更新状态面板正则和隐藏入口正则；可用 remove 在同一次保存里删掉开场里的旧状态块、旧状态说明条目和旧正则；其他内容不动。省略的部分保持卡里现有内容，可反复调用只改其中一部分。保存后自动校验，结果就是已保存的内容，无需再读文件核对。之后仍可用其他工具细调。',
+    description: '一次写入并校验 MVU 结构：在各开场末尾写入 <initvar>（自动加 $meta.strictSet）与 <mvu-status/>，更新 [mvu_update]（常驻）与 [initvar]（禁用）条目及状态面板/隐藏正则；可用 remove 同次清理旧状态块、旧条目和旧正则。省略部分保持不变，可反复增量调用。',
     parameters: {
       path: { type: 'string', description: '可选的人物卡路径；省略时改当前人物卡' },
       variables: { type: 'json', description: '变量默认初值对象（stat_data 结构），各开场共用；省略时保留各开场现有初值' },

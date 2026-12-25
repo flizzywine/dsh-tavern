@@ -1,6 +1,6 @@
 ---
 name: create-card
-description: "从零创建原创人物卡：补齐角色、玩家身份、世界与开场，选择 MVU 和前端美化，需要时先预览 HTML 草图，再创建并校验。已有卡的普通文字与字段修改直接用工作台改卡工具完成，DSH 原生卡、舞台卡或 .dshcard 卡包用 create-dsh-card，从剧本抽取不使用本 Skill。"
+description: "从零创建原创文字/MVU 人物卡：补齐角色、玩家身份、世界与开场，可选 MVU 和前端美化，需要时先预览 HTML 草图，再创建并校验。已有卡的普通修改直接用工作台工具；已有卡转 MVU 或程序化升级用 adapt-dsht；舞台素材与 .dshcard 卡包交付用 create-dsh-card；从剧本抽取不使用本 Skill。"
 ---
 
 # 新建人物卡

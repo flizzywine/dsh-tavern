@@ -53,6 +53,7 @@ function collectRegisteredToolNames() {
 }
 
 const RETIRED_TOOL_NAMES = new Set([
+  'tavern_mvu_overview',
   'tavern_update_lorebook',
   'tavern_read_lorebook',
   'tavern_read_worldbook',
@@ -158,4 +159,19 @@ test('所有 card-task-*.md 提示词均已在 prompt-catalog.js 中注册，且
 
   const sidebarSrc = readFileSync(path.join(ROOT, 'tavern-plugin/src/client/features/sidebar.js'), 'utf8')
   assert.doesNotMatch(sidebarSrc, /先选择人物卡，再追加修改任务提示词/, '修改人物卡起始任务已不再追加提示词，侧栏描述应与行为一致')
+})
+
+test('所有卡片工作台工具 description 长度受控，避免冗余 schema 占满上下文', () => {
+  const toolDir = path.join(ROOT, 'tavern-plugin/lib/tools')
+  const violations = []
+  for (const file of readdirSync(toolDir)) {
+    if (!file.endsWith('.js')) continue
+    const src = readFileSync(path.join(toolDir, file), 'utf8')
+    for (const m of src.matchAll(/name:\s*(?:'(tavern_[a-z0-9_]+)'|WORKBENCH_LOREBOOK_TOOL)[\s\S]{0,400}?description:\s*'([^']*)'/g)) {
+      const name = m[1] || 'tavern_lorebook'
+      const desc = m[2]
+      if (desc.length > 220) violations.push(`${file} ${name} description 过长（${desc.length} > 220 字符）`)
+    }
+  }
+  assert.deepEqual(violations, [])
 })
