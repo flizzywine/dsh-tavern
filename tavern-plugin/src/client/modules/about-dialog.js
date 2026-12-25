@@ -278,6 +278,12 @@ function TavernAboutSection() {
             copyTimerRef.current = setTimeout(function () { setCopied(false); }, 2200);
         }
     }
+    const ModernSection = typeof tavernModernUi !== "undefined" && tavernModernUi?.overlays?.TavernAboutSectionUi;
+    if (ModernSection) return h(ModernSection, {
+        en, setLang, setCopied, resolvedVersionParts, inline: true, copyLabel,
+        onCopy: function () { void handleCopy(); }, credits: TAVERN_ABOUT_CREDITS, clauses: TAVERN_ABOUT_CLAUSES,
+        repoUrl: TAVERN_ABOUT_REPO_URL, licenseUrl: TAVERN_ABOUT_LICENSE_URL, noticesUrl: TAVERN_ABOUT_NOTICES_URL
+    });
     return h("div", { className: "dsh-tavern-settings-section dsh-tavern-about-section" },
         renderTavernAboutBody(h, {
             en, setLang, setCopied, resolvedVersionParts,
@@ -328,6 +334,13 @@ function TavernAboutModal({ open, onClose, versionLabel, hostLabel, rpc: rpcFn }
 
     const copyLabel = copied ? (en ? "Copied ✓" : "已复制 ✓") : (en ? "Copy Notice" : "复制声明");
     const closeLabel = en ? "Close" : "关闭";
+
+    const ModernModal = typeof tavernModernUi !== "undefined" && tavernModernUi?.overlays?.TavernAboutModalUi;
+    if (ModernModal) return h(ModernModal, {
+        open, onClose, en, setLang, setCopied, resolvedVersionParts, inline: false, copyLabel,
+        onCopy: function () { void handleCopy(); }, credits: TAVERN_ABOUT_CREDITS, clauses: TAVERN_ABOUT_CLAUSES,
+        repoUrl: TAVERN_ABOUT_REPO_URL, licenseUrl: TAVERN_ABOUT_LICENSE_URL, noticesUrl: TAVERN_ABOUT_NOTICES_URL
+    });
 
     if (ModalComponent) {
         const foot = h("footer", { className: "dsh-tavern-about-foot" },

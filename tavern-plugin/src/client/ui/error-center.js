@@ -328,7 +328,13 @@
 					else { setCopyState("failed"); setDetailsOpen(true); }
 				});
 			}
-			const panel = h("section", {
+			const ModernErrorCenter = typeof tavernModernUi !== "undefined" && tavernModernUi?.overlays?.TavernErrorCenterUi;
+			const panel = ModernErrorCenter ? h(ModernErrorCenter, {
+				item: item, message: said, diagnosticText: text, time: formatErrorTime(item.lastAt),
+				copyState: copyState, detailsOpen: detailsOpen, onCopy: handleCopy, onClear: tavernErrorHub.clear,
+				onDetailsOpenChange: setDetailsOpen, onPauseChange: setPaused,
+				translate: function (key, params, fallback) { return globalThis.__dshTavernT?.(key, params) ?? fallback; }
+			}) : h("section", {
 				className: "dsh-tavern-error-center fk-surface",
 				"data-level": "popover",
 				role: "region",

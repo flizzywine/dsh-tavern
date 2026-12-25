@@ -11,6 +11,30 @@ import {
   type TavernClientBridge,
 } from './bridge.tsx'
 import { HostJsonBlock, HostMarkdown } from './host-rich.tsx'
+import {
+  askConfirmViaUi,
+  CardPasswordDialogUi,
+  askCardPasswordViaUi,
+  beginCardImportProgressViaUi,
+  CardUpdateDialogUi,
+  askCardPackWayViaUi,
+} from './overlays/ConfirmHost.tsx'
+import { AboutBodyUi, TavernAboutSectionUi, TavernAboutModalUi } from './overlays/AboutDialog.tsx'
+import { TavernErrorCenterUi, notifyErrorToast } from './overlays/ErrorCenter.tsx'
+
+export const overlays = {
+  askConfirmViaUi,
+  CardPasswordDialogUi,
+  askCardPasswordViaUi,
+  beginCardImportProgressViaUi,
+  CardUpdateDialogUi,
+  askCardPackWayViaUi,
+  AboutBodyUi,
+  TavernAboutSectionUi,
+  TavernAboutModalUi,
+  TavernErrorCenterUi,
+  notifyErrorToast,
+}
 
 /**
  * Mounts a single persistent <TavernUIProvider renderOverlayHost /> into document.body

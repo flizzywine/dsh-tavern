@@ -56,6 +56,15 @@ function DshButton(props) {
     const p = props || {};
     const variant = p.variant || "secondary";
     const size = p.size || "md";
+    if (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Button) {
+        return h(tavernModernUi.UI.Button, {
+            type: p.type || "button", variant: variant === "danger" || variant === "secondary" ? "outline" : variant,
+            danger: variant === "danger", size, loading: p.loading, disabled: Boolean(p.disabled || p.loading),
+            className: p.className, title: p.title, "aria-label": p.ariaLabel || p["aria-label"],
+            "aria-pressed": p.pressed != null ? Boolean(p.pressed) : p["aria-pressed"],
+            onClick: p.onClick, ref: p.buttonRef,
+        }, p.children);
+    }
     const cls = [
         "dsh-ui-btn",
         "is-" + variant,
@@ -79,6 +88,9 @@ function DshBadge(props) {
     const h = React.createElement;
     const p = props || {};
     const tone = p.tone || "neutral";
+    if (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Badge) {
+        return h(tavernModernUi.UI.Badge, { tone, className: p.className, title: p.title }, p.children);
+    }
     const cls = ["dsh-ui-badge", "is-" + tone, p.className || ""].filter(Boolean).join(" ");
     return h("span", { className: cls, title: p.title }, p.children);
 }
@@ -88,6 +100,10 @@ function DshTabs(props) {
     const p = props || {};
     const items = Array.isArray(p.items) ? p.items : [];
     const listRef = React.useRef(null);
+    if (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Tabs) {
+        return h(tavernModernUi.UI.Tabs, { items, value: p.value, onChange: p.onChange,
+            label: p.label || p["aria-label"], className: p.className });
+    }
     function onKeyDown(event) {
         if (!items.length) return;
         const enabled = items.filter(item => !item.disabled);
@@ -130,6 +146,11 @@ function DshTabs(props) {
 function DshFieldRow(props) {
     const h = React.createElement;
     const p = props || {};
+    if (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Field) {
+        return h(tavernModernUi.UI.Field, { label: p.label || "", description: p.description, error: p.error,
+            className: [p.inline ? "is-inline" : "", p.className || ""].filter(Boolean).join(" ") },
+            p.control != null ? p.control : p.children);
+    }
     const cls = ["dsh-ui-field", p.inline ? "is-inline" : "", p.className || ""].filter(Boolean).join(" ");
     return h("div", { className: cls },
         h("div", { className: "dsh-ui-field-meta" },
@@ -144,6 +165,10 @@ function DshFieldRow(props) {
 function DshSection(props) {
     const h = React.createElement;
     const p = props || {};
+    if (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Section) {
+        return h(tavernModernUi.UI.Section, { title: p.title || "", description: p.subtitle,
+            action: p.actions, variant: "plain", className: p.className }, p.children);
+    }
     const cls = ["dsh-ui-section", p.className || ""].filter(Boolean).join(" ");
     return h("section", { className: cls },
         (p.title || p.subtitle || p.actions) ? h("header", { className: "dsh-ui-section-head" },
