@@ -76,7 +76,7 @@
 				for (const id of ticket.retained) resets.set(id, (resets.get(id) || 0) + 1);
 				ticket.retained.clear();
 			}
-			function captureFocus() {
+			function captureFocus(session, path) {
 				const doc = window.document, node = doc?.activeElement;
 				if (!node?.matches('textarea,input') || !node.closest('[data-plugin-draft]')) return;
 				const range = typeof node.selectionStart === 'number' ? [node.selectionStart, node.selectionEnd, node.selectionDirection] : null;
@@ -85,15 +85,23 @@
 				const leave = () => { moved = true; };
 				doc.addEventListener('focusin', leave, true);
 				doc.addEventListener('pointerdown', leave, true);
-				return confirmed => {
+				return function restore(confirmed) {
 					const clear = () => {
 						doc.removeEventListener('focusin', leave, true);
 						doc.removeEventListener('pointerdown', leave, true);
 					};
 					if (!confirmed) return clear();
 					window.requestAnimationFrame(() => {
+						// A second refresh can hide the same editor before this frame.
+						// Transfer the selection and the original user-movement guard together.
+						if (moved || !node.isConnected || doc.activeElement !== doc.body) return clear();
+						if (parked) {
+							if (parked.session !== session || parked.path !== path || parked.restoreFocus) return clear();
+							parked.restoreFocus = restore;
+							return;
+						}
 						clear();
-						if (moved || !node.isConnected || !node.getClientRects().length || doc.activeElement !== doc.body) return;
+						if (!node.getClientRects().length) return;
 						node.focus({ preventScroll: true });
 						if (range) node.setSelectionRange(...range);
 					});
@@ -138,7 +146,7 @@
 					const pending = new Promise(resolve => { done = resolve; });
 					const active = window.document?.activeElement;
 					const focused = resourceRefresh && !hidden && path && active?.matches('textarea,input') ? active.closest('[data-plugin-draft]') : null;
-					const ticket = { session, path, entries, globals, retained, pending, done, resume, focused, restoreFocus: captureFocus(),
+					const ticket = { session, path, entries, globals, retained, pending, done, resume, focused, restoreFocus: captureFocus(session, path),
 						Wait() { if (parked?.session === session) throw parked.pending; return null; } };
 					parked = ticket;
 					if (path === "" && hidden) return finishDrafts();

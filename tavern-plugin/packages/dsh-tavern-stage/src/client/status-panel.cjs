@@ -301,17 +301,21 @@ function PanelGameSurface({panel, input, admitted}) {
         const read = () => copy(gameProjection(current()));
         return Object.freeze({read, advance: input => advanceGame(scope.open && current(), input), subscribe(fn) {
             if (typeof fn !== 'function') throw new TypeError('onGame 需要一个函数');
-            if (!active() || !leases) return () => {};
+            if (scope.disposed || !leases) return () => {};
             let mark = scope.open ? gameMark(gameProjection(current())) : scope.paused;
+            // A mounted editor can resubscribe during a permission check. Keep the
+            // request local until the panel is admitted again.
+            let off;
             const notify = () => {
                 if (!scope.open || !active()) return;
+                off ??= leases.subscribe(sessionId, notify);
                 const next = gameProjection(current()), key = gameMark(next);
                 if (mark === key) return;
                 mark = key;
                 try { fn(copy(next)); } catch (error) { window.console.error(error); }
             };
-            const off = leases.subscribe(sessionId, notify);
-            const stop = () => { if (scope.subscriptions.delete(stop)) off(); };
+            if (active()) off = leases.subscribe(sessionId, notify);
+            const stop = () => { if (scope.subscriptions.delete(stop)) off?.(); };
             scope.subscriptions.set(stop, notify);
             return stop;
         }});
