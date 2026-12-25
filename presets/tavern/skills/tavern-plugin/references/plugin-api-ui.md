@@ -398,6 +398,7 @@ const stop = ctx.tavernUi.onPlayEvent((event) => {
 | `voice_replay` | 点了语音按钮重播 | 舞台上另有 `page` |
 | `page` | 舞台上离开一页（翻页、暂停阅读或关掉页面） | `page`、`dwellMs`（只算页面可见、未暂停的时间）、`skipped` |
 | `auto_on`、`auto_off`、`skip` | 舞台的 AUTO 开关、开始快进 | — |
+| `stage_exit` | 舞台正显示这一局时被收走（玩家自己离开不算） | `reason`：`settings_off`、`revoked`、`service_unavailable`、`assets_unavailable`、`render_error` |
 
 - 只有计数和序号，不含任何正文文字。`editChars` 是改动的字数（去掉前后相同的部分），不是长度差。
 - 插件在这一局被关掉时收不到这一局的事件。
