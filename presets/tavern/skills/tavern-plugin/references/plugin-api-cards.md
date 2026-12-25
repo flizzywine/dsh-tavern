@@ -1,6 +1,6 @@
 # 插件开发：人物卡、Skill 与演出
 
-宿主侧 `ctx.tavern` 中读写人物卡库与 Skill、台词标注与角色素材的接口。
+宿主侧 `ctx.tavern` 中读写人物卡库、世界书与 Skill、台词标注与角色素材的接口。
 
 ## `workbenchTask({ id, label, description?, order?, intro?, inherit?, system?, tools?, modeTab? })`
 
@@ -91,6 +91,22 @@ await ctx.tavern.updateCardRaw({ card, operations, expectedRevision: revision })
 - `listWorldbooks()`：只读列出世界书目录（全局插件返回独立世界书与卡内内置世界书；卡内插件仅返回自身卡片的内置世界书）。
 - `readWorldbook({ path?, card? })`：按独立世界书路径（`worldbooks/...`）或人物卡 ID（`cards/...`）读取世界书条目，返回 `{ source, name, revision, globalEnabled, entries }`。独立世界书仅向全局插件开放。
 - `updateWorldbook({ path?, card?, operations?, name?, description?, expectedRevision? })`：修改独立世界书或卡内内置世界书，返回 `{ source, name, revision, entryCount }`。传入 `expectedRevision` 且与当前版本不一致时报 `TAVERN_PLUGIN_REVISION_CONFLICT`。独立世界书仅向全局插件开放，卡内世界书按人物卡作用域鉴权。
+
+### `worldbook.listEntries(gameId)`
+
+```js
+if (ctx.tavern.capabilities?.boundWorldbookEntries === 1) {
+  const entries = await ctx.tavern.worldbook.listEntries(gameId)
+  // 使用当前绑定书的条目摘要
+}
+```
+
+- `gameId` 是已有游玩对话的非空字符串 ID，也接受 `{ gameId }`。沿用宿主的对局访问检查：全局插件可读取可访问的游玩对话，卡内插件限其所属人物卡的对局（越界报 `TAVERN_PLUGIN_SCOPE`）。卡内插件可以通过该对局读取其绑定的独立世界书。按文件路径直接调用 `readWorldbook` 读取独立书仍仅限全局插件。
+- 每次按对局的人物卡查当前库绑定。多本书按绑定顺序平铺，各书保留原条目顺序，标为不可用或未读到记录的书会跳过。找不到对局、未绑定人物卡、没有绑定书或没有可用的书时报 `TAVERN_PLUGIN_NOT_FOUND`。有可读的绑定书但没有条目时返回 `[]`。
+- 返回条目数组，每项有 `uid`、`sourceUid`、`ref`、`title`、`comment`、`enabled`、`constant`、`content`、`primaryKeys`、`secondaryKeys`、`order`、`position`、`depth`、`role`、`source` 和 `revision`。`source` 标识所属书（`kind: 'card'` 的 `cardPath`，或 `kind: 'standalone'` 的 `path`）。`uid` 和 `ref` 可能跨书重复，区分条目时带上 `source`。
+- `revision` 是所属书读取记录的版本，可按 `source` 和有效的 `revision` 比较同一本书的内容版本。它不代表绑定清单或整局状态的版本。宿主读取记录没有可用版本时提供 `null`，旧读取记录省略此字段时条目也会省略。`null` 或字段缺失时无法用版本判断内容是否变化。
+- 这是库里保存的条目，包含停用条目。读取时不应用世界书闸门，也不合入开场快照、对局私有书、额外全局书、剧情图或插件动态条目。`enabled` 和 `content` 表示保存值，召回策略 `select` 收到的是宿主另行筛选的本轮候选。
+- 旧宿主缺少能力标记时，跳过依赖绑定书版本的功能。`listWorldbooks()` 与 `readWorldbook({ card })` 可用于读取卡内原始世界书，无法作为对局绑定书的等价回退。
 
 ### `listPresets({ gameId? })`
 

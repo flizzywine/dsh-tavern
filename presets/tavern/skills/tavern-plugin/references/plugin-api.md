@@ -147,7 +147,7 @@ export function apply(ctx) {
 | [读取游戏](plugin-api-game.md) | 回合写完、读正文与人物卡、历史、时间线变化、改最新一轮、按意见重新生成最新一轮、MVU provider |
 | [正文、结算与任务](plugin-api-prompt.md) | 往正文请求、世界书、后台结算、候选、压缩里添加内容；结算任务、手动任务、`runTask`、`handle` |
 | [媒体与数据](plugin-api-data.md) | 挂图片等媒体、按轮与整局数据、插件数据、本局配置项、插件在哪些局生效 |
-| [人物卡、Skill 与演出](plugin-api-cards.md) | 人物卡库、改卡、Skill、台词标注、角色素材 |
+| [人物卡、Skill 与演出](plugin-api-cards.md) | 人物卡库、改卡、对局绑定世界书（`boundWorldbookEntries: 1`）、Skill、台词标注、角色素材 |
 | [后台任务与任务表](plugin-tasks.md) | 任务表与成员：`job`、`member`、`needs` 与产出、`on`、`emit`、`publishOutput`；后台任务页怎么看 |
 | [浏览器侧 tavernUi](plugin-api-ui.md) | 显示媒体、正文标记、按钮、面板、舞台、配音与音乐 |
 | [皮肤](interface-skin.md) | 只换外观不写代码：一个 .css 文件，可用的变量与类名 |
