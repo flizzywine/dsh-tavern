@@ -163,3 +163,51 @@ for(const event of ['online','visibilitychange','pageshow']) test('offline phone
   assert.ok(result.reads > 0)
   assert.ok(!result.mounted.includes('slot:b'))
 })
+
+for (const failSecond of [false, true]) test(`wake after another window disables B: second read ${failSecond ? 'fails' : 'succeeds'}`, { timeout: 15000 }, async t => {
+  const { pc, phone } = await setup(t, 'b')
+  const page = phone.page
+  await page.evaluate(() => {
+    const events = { a: [], b: [], global: [] }
+    for (const [id, session, name] of [['a', 'a', 'slot'], ['b', 'b', 'slot'], ['global', 'b', 'shared']]) {
+      const plugin = Object.create(tavernUiExtensions.service, { ctx: { value: { fiber: { name } } } })
+      plugin.watchReply(session, state => { if (state.text) events[id].push(state.text) })
+    }
+    window.sample = text => {
+      for (const sessionId of ['a', 'b']) tavernUiExtensions.publishReply({ sessionId, text, turn: 1 })
+      return structuredClone(events)
+    }
+  })
+  assert.deepEqual(await page.evaluate(() => sample('before')), { a: ['before'], b: ['before'], global: ['before'] })
+  assert.deepEqual((await pc.toggle()).visible, ['shared:b'])
+  const result = await page.evaluate(async failSecond => {
+    const request = window.transport, replies = []
+    const held = Promise.withResolvers(), gate = Promise.withResolvers()
+    window.transport = async (method, args) => {
+      const reply = await request(method, args)
+      if (method === 'pagePluginGraph') {
+        replies.push(reply)
+        if (replies.length === 2) { held.resolve(); await gate.promise }
+      }
+      return reply
+    }
+    const before = window.reads
+    window.dispatchEvent(new Event('online'))
+    if (window.reads === before) throw Error('wake did not refresh the graph')
+    const finished = tavernCardPluginScopes.load()
+    await held.promise
+    const pending = sample('pending')
+    if (failSecond) gate.reject(Error('offline'))
+    else gate.resolve()
+    await finished
+    const after = sample('after')
+    window.transport = request
+    await frame()
+    return { first: replies[0].scopes.slot, pending, after, recovered: sample('recovered') }
+  }, failSecond)
+  const expected = (...texts) => ({ a: texts, b: ['before'], global: texts })
+  assert.deepEqual(result, {
+    first: ['cards/a.json'], pending: expected('before', 'pending'), after: expected('before', 'pending', 'after'),
+    recovered: expected('before', 'pending', 'after', 'recovered'),
+  }, JSON.stringify(result))
+})

@@ -4,6 +4,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
+import { sourceFunction } from './fixtures/source-function.mjs'
 
 function feature(file, from, until) {
   const source = readFileSync(new URL(`../tavern-plugin/src/client/features/${file}.js`, import.meta.url), 'utf8')
@@ -12,7 +13,7 @@ function feature(file, from, until) {
   return source.slice(start, end)
 }
 
-async function setup(t) {
+async function setup(t, initialCard = 'b') {
   const browser = await chromium.launch({ headless: true,
     ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
   t.after(() => browser.close())
@@ -24,7 +25,8 @@ async function setup(t) {
   await page.setContent('<main></main><aside></aside>')
   await page.addScriptTag({ content: await browserReactScript() + `
     const React = modules.react, ReactDOM = modules['react-dom'], h = React.createElement, DshUi = null
-    const liveTavernView = { getSnapshot: id => ({ view: { mode: 'card', card: { path: 'cards/' + id } } }) }
+    let currentCard = ${JSON.stringify(initialCard)}
+    const liveTavernView = { getSnapshot: id => ({ view: { mode: 'card', card: { path: 'cards/' + (id === 'b' ? currentCard : id) } } }) }
     const useLiveTavernView = liveTavernView.getSnapshot, tavernMainSessionId = () => 'b'
     const warnings = [], tavernErrorHub = { report() { warnings.push('shown') }, resolve() { warnings.push('cleared') } }
     const host = { reads: 0, cards: ['cards/a', 'cards/b'], offline: false }
@@ -188,3 +190,59 @@ test('plot compass keeps the novel tab, pasted 5000 characters and textarea focu
   assert.deepEqual({ tab: await selected(), after }, { tab: before, after: [{ length: 5000, focused: true }] })
   assert.equal(await area.inputValue(), draft)
 })
+
+for (const mode of ['plain', 'nested', 'equal list then nested', 'switch then nested']) {
+  test(`work status during resource refresh: ${mode}`, options, async t => {
+    const page = await setup(t, 'a')
+    const main = readFileSync(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')
+    await page.addScriptTag({ content: sourceFunction(main, 'tavernDataChangeAffects') })
+    const result = await page.evaluate(async mode => {
+      const listChanges = new Set(), pathChanges = new Set()
+      const subscribe = (set, fn) => { set.add(fn); return () => set.delete(fn) }
+      const list = { getSnapshot: () => ({ byId: { b: { id: 'b', running: false } } }),
+        subscribe: fn => subscribe(listChanges, fn) }
+      tavernUiExtensions.attachHost({ sessions: { list } })
+      // One session changes cards; the plugin is enabled on both and stays installed.
+      liveTavernView.subscribe = (id, fn, paths) => paths.some(path => path[0] === 'card') ? subscribe(pathChanges, fn) : () => {}
+      const refresh = () => window.dispatchEvent(new CustomEvent('dsh-tavern-data-changed', {
+        detail: { source: 'resources', kinds: ['cards'] },
+      }))
+      const ui = plugin('slot'), first = [], second = [], replies = []
+      const label = state => [currentCard, state.state, state.turn]
+      ui.watchReply('b', state => { if (state.text) replies.push([currentCard, state.text]) })
+      ui.watchWorkStatus('b', state => {
+        first.push(label(state))
+        if (state.state !== 'waiting' || state.turn !== 1 || first.length !== 2) return
+        if (mode === 'equal list then nested') for (const fn of [...listChanges]) fn()
+        if (mode === 'switch then nested') {
+          currentCard = 'b'
+          for (const fn of [...pathChanges]) fn()
+        }
+        if (mode !== 'plain') refresh()
+      })
+      ui.watchWorkStatus('b', state => second.push(label(state)))
+      const send = (turn, text) => tavernUiExtensions.publishReply({ sessionId: 'b', turn, text, busy: true, tool: 'ask_user_question' })
+      const before = host.reads
+      host.gate = Promise.withResolvers()
+      refresh()
+      if (host.reads === before || !listChanges.size) throw Error('missing graph read or session list listener')
+      const finished = tavernCardPluginScopes.load()
+      send(1, 'question A')
+      const paused = [first.length, second.length, replies.length]
+      host.gate.resolve()
+      await finished
+      await paint()
+      const nestedRead = host.reads > before + 2
+      send(2, 'next')
+      send(2, 'next')
+      return { paused, nestedRead, first, second, replies }
+    }, mode)
+    const switched = mode === 'switch then nested', card = switched ? 'b' : 'a'
+    const idle = ['a', 'idle', 0], waiting = ['a', 'waiting', 1], next = [card, 'waiting', 2]
+    assert.deepEqual(result, {
+      paused: [1, 1, 0], nestedRead: mode !== 'plain',
+      first: [idle, waiting, next], second: switched ? [idle, next] : [idle, waiting, next],
+      replies: switched ? [['b', 'next']] : [['a', 'question A'], ['a', 'next']],
+    }, JSON.stringify(result))
+  })
+}
