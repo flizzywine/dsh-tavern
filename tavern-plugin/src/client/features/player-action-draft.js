@@ -66,7 +66,11 @@ function useTavernCardChipMeta(path, fallbackLabel) {
         };
     }, [path]);
     const entry = path ? tavernCardChipCache.cards.get(path) : null;
-    const liveName = entry && typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : "";
+    const liveName = entry
+        ? (typeof entry.displayName === "string" && entry.displayName.trim()
+            ? entry.displayName.trim()
+            : (typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : ""))
+        : "";
     const hasImage = entry ? entry.hasImage !== false : true;
     return {
         label: liveName || String(fallbackLabel || path || "人物卡"),
@@ -301,8 +305,56 @@ function TavernPlayerActionComposer({ sessionId, input, openCard }) {
         const offRoot = editor.registerRootListener(sync);
         const offDraft = input.state.subscribe(sync);
         const offNotice = input.notices.subscribe(sync);
+        function onCardRenamed(event) {
+            const detail = event && event.detail;
+            if (!detail || !detail.oldPath || !detail.path || detail.oldPath === detail.path) return;
+            const snapshot = input.state.getSnapshot();
+            if (!snapshot || snapshot.phase !== "plain" || input.editor?.isComposing?.()) return;
+            const matching = (snapshot.occurrences || []).filter(ref => ref.source === tavernCardReference && ref.ref === detail.oldPath);
+            if (!matching.length) return;
+            const nextClip = '@"' + detail.path + '"';
+            const nextLabel = String(detail.name || detail.path).trim() || detail.path;
+            const text = String(snapshot.draft || "");
+            let nextText = "";
+            let cursor = 0;
+            const nextRefs = [];
+            for (const ref of (snapshot.occurrences || [])) {
+                nextText += text.slice(cursor, ref.offset);
+                const nextOffset = nextText.length;
+                if (ref.source === tavernCardReference && ref.ref === detail.oldPath) {
+                    nextText += nextClip;
+                    nextRefs.push({
+                        source: ref.source,
+                        ref: detail.path,
+                        label: nextLabel,
+                        clipboardText: nextClip,
+                        offset: nextOffset,
+                        length: nextClip.length
+                    });
+                } else {
+                    const seg = text.slice(ref.offset, ref.offset + ref.length);
+                    nextText += seg;
+                    nextRefs.push({
+                        source: ref.source,
+                        ref: ref.ref,
+                        label: ref.label,
+                        clipboardText: ref.clipboardText,
+                        offset: nextOffset,
+                        length: seg.length
+                    });
+                }
+                cursor = ref.offset + ref.length;
+            }
+            nextText += text.slice(cursor);
+            input.setDraft({ text: nextText, references: nextRefs });
+            void refreshTavernCardChipCache();
+        }
+        if (typeof window !== "undefined") window.addEventListener("dsh-tavern-card-renamed", onCardRenamed);
         sync();
-        return () => { offNotice(); offDraft(); offRoot(); };
+        return () => {
+            if (typeof window !== "undefined") window.removeEventListener("dsh-tavern-card-renamed", onCardRenamed);
+            offNotice(); offDraft(); offRoot();
+        };
     }, [input]);
     const h = React.createElement;
     const portals = chips.map(({ ref, mount }) => ReactDOM.createPortal(

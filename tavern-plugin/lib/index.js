@@ -1318,6 +1318,7 @@ export async function apply(ctx, config) {
   resourceGraph = createResourceGraph({
     castAssets,
     cardPlugins,
+    cardStoryGraphs,
     cardOrganization,
     movePlayerPersonaBinding,
     scriptOrganization,

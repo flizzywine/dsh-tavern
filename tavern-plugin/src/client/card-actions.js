@@ -13,16 +13,32 @@ function useTavernCardActions(opts) {
     opts.setBusy(true); opts.onError('');
     try { return await work(); } catch (error) { report(error); } finally { opts.setBusy(false); }
   }
-  // The library name (a local display name); empty puts the card's own name back.
+  // Renames the underlying card file (keeping JSON card.name intact for {{char}}),
+  // and syncs displayName so the UI shows the chosen name; empty restores card.name.
   async function rename(card) {
     if (opts.busy) return;
     const current = nameOf(card);
     await askTavernText({ title: (globalThis.__dshTavernT?.("cardActions.a1bdc291") ?? "重命名人物卡"), initialValue: current, description: (globalThis.__dshTavernT?.("cardActions.a75f8293") ?? "留空恢复默认名称。"), allowEmpty: true, maxLength: 120,
       onSubmit: async function (displayName) {
-        if (displayName === current) return;
-        await rpc('organizeCards', { action: 'cards', paths: [card.path], displayName });
+        const trimmed = String(displayName || '').trim();
+        const defaultName = String(card.name || '').trim();
+        const targetFileName = trimmed || defaultName;
+        if (trimmed === current && !(!trimmed && card.displayName)) return;
+        let nextPath = card.path;
+        if (targetFileName) {
+          const renamed = await rpc('renameResource', { path: card.path, name: targetFileName });
+          if (renamed && renamed.resource && renamed.resource.path) nextPath = renamed.resource.path;
+        }
+        const nextDisplayName = trimmed && trimmed !== defaultName ? trimmed : '';
+        await rpc('organizeCards', { action: 'cards', paths: [nextPath], displayName: nextDisplayName });
+        if (nextPath !== card.path) {
+          if (typeof opts.onRenamed === 'function') await opts.onRenamed(card.path, nextPath, targetFileName);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('dsh-tavern-card-renamed', { detail: { oldPath: card.path, path: nextPath, name: targetFileName } }));
+          }
+        }
         await opts.refresh();
-        notifyTavernDataChanged(['cards'], 'cards');
+        notifyTavernDataChanged(['cards', 'sessions'], 'cards');
       } });
   }
   // A separate card to edit or experiment with; the original file is not touched.

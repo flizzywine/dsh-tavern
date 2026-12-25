@@ -178,6 +178,13 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				displayName: cardLibraryDisplayName, update: cardUpdate, uploadCover: cardCover.pick,
 				// With the pack service 导出 is the one export sheet; without it the card's page keeps the format menu.
 				exportCard: function (item) { if (dshExport.open) dshExport.open(item, { hasImage: item.hasImage }); else loadCard(item.path); },
+				onRenamed: function (oldPath, nextPath) {
+					if (oldPath !== selectedPathRef.current) return;
+					selectedPathRef.current = nextPath;
+					setSelectedPath(nextPath);
+					props.ctx.betterSidebar.updateTab(props.tab.id, { meta: { cardPath: nextPath } });
+					return loadCard(nextPath);
+				},
 				onDuplicated: function (path) { if (selectedPathRef.current) return loadCard(path); },
 				onDeleted: function (path) { if (path === selectedPathRef.current) { cardRequest.current += 1; setSelectedPath(""); setCard(null); } },
 				select: function (path) { if (selectedPathRef.current) clearCard(); cardBatch.begin([path]); } });

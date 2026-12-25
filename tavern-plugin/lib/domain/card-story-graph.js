@@ -120,6 +120,19 @@ export function createCardStoryGraphs({ dataRoot, cardKeyOf = cardPath => create
     await rm(cardDir(cardPath), { recursive: true, force: true }).catch(() => {})
   }
 
+  async function movePath(fromPath, toPath) {
+    if (!fromPath || !toPath || fromPath === toPath) return
+    invalidate(fromPath)
+    invalidate(toPath)
+    const fromDir = cardDir(fromPath)
+    const toDir = cardDir(toPath)
+    if (fromDir === toDir) return
+    await mkdir(baseDir, { recursive: true })
+    await rm(toDir, { recursive: true, force: true }).catch(() => {})
+    try { await rename(fromDir, toDir) }
+    catch (err) { if (err?.code !== 'ENOENT') throw err }
+  }
+
   async function readForCard(cardPath) {
     if (!cardPath) return null
     const key = cardKeyOf(cardPath)
@@ -188,5 +201,5 @@ export function createCardStoryGraphs({ dataRoot, cardKeyOf = cardPath => create
     return { manifest: { path: GRAPH_ENTRY_PATH }, entries }
   }
 
-  return Object.freeze({ install, remove, readForCard, collect, invalidate })
+  return Object.freeze({ install, remove, movePath, readForCard, collect, invalidate })
 }
