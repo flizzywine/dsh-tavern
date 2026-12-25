@@ -36,9 +36,13 @@ async function mount({ kind, field, locale }) {
       if (window.conflicts) {
         window.conflicts--
         pack.revision = 'r' + (window.writes.length + 1)
-        target(item)[field] = '外部' + pack.revision
+        target(item)[field] = window.emptyConflict ? null : '外部' + pack.revision
       }
       if (expectedRevision !== pack.revision) throw Object.assign(new Error('stale'), { code: 'REVISION_CONFLICT' })
+      if (window.delayClear && row.guidance === null) {
+        await new Promise(resolve => { window.releaseClear = resolve })
+        item.name = '清空已返回'
+      }
       Object.assign(item, structuredClone(row))
       pack.revision += '+'
       return { snapshot: structuredClone(pack) }
@@ -49,7 +53,7 @@ async function mount({ kind, field, locale }) {
   window.openPack()
 }
 
-async function editor(t, browser, kind, field, label, locale = 'zh') {
+async function openEditor(t, browser, kind, field, label, locale = 'zh') {
   const width = kind === 'figures' ? 375 : 1280
   const page = await browser.newPage({ viewport: { width, height: 850 }, hasTouch: width === 375, locale })
   const errors = []
@@ -92,6 +96,12 @@ async function editor(t, browser, kind, field, label, locale = 'zh') {
     return read.textContent()
   }
   const enter = ['guidance', 'text'].includes(field) ? 'Control+Enter' : 'Enter'
+  return { page, pen, box, submit, read, alert, writes, refresh, reload, enter }
+}
+
+async function editor(...args) {
+  const controls = await openEditor(...args)
+  const { submit, enter, writes, alert, read } = controls
   await submit(enter)
   await submit('Tab')
   assert.deepEqual(await writes(), [])
@@ -99,10 +109,58 @@ async function editor(t, browser, kind, field, label, locale = 'zh') {
   await alert.waitFor()
   assert.equal(await read.textContent(), '我的草稿')
   assert.equal((await writes()).length, 2)
-  return { page, submit, read, alert, writes, refresh, reload, enter }
+  return controls
 }
 
 const attempts = (...revisions) => revisions.map(revision => [revision, '我的草稿'])
+test('素材铅笔：人物使用情景从非空变为空时按编辑状态收起', async t => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const setup = t => openEditor(t, browser, 'figures', 'guidance', '人物使用情景')
+  await t.test('外部清空后连续两次冲突，保留铅笔草稿供重交', async t => {
+    const { page, pen, box, enter, alert, writes, read, reload } = await setup(t)
+    await page.evaluate(() => { window.emptyConflict = true })
+    await pen.click()
+    assert.equal(await box.inputValue(), '原值')
+    await box.fill('我的草稿')
+    await box.press(enter)
+    await alert.waitFor()
+    assert.deepEqual(await writes(), attempts('r1', 'r2'))
+    assert.equal(await read.isVisible(), true, '冲突后仍应显示草稿而非添加按钮')
+    assert.equal(await read.textContent(), '我的草稿')
+    await pen.click()
+    assert.equal(await box.inputValue(), '我的草稿')
+    await box.press(enter)
+    assert.deepEqual(await writes(), attempts('r1', 'r2', 'r2', 'r3'))
+    assert.equal(await reload(), '我的草稿')
+  })
+  for (const reopen of [true, false]) await t.test(reopen ? '清空回包晚于第二稿，输入框保留焦点和内容' : '正常清空成功后收回添加按钮', async t => {
+    const { page, pen, box, enter, submit, writes, reload } = await setup(t)
+    await page.evaluate(() => { window.conflicts = 0; window.delayClear = true })
+    await submit(enter, '')
+    assert.deepEqual(await writes(), [['r1', null]])
+    if (reopen) {
+      await pen.click()
+      await box.fill('第二稿')
+      assert.equal(await box.evaluate(node => node === document.activeElement), true)
+    }
+    await page.evaluate(() => window.releaseClear())
+    await page.locator('.ap-pack-right[aria-label="清空已返回"]').waitFor()
+    if (!reopen) {
+      await page.getByRole('button', { name: '添加人物使用情景', exact: true }).waitFor()
+      assert.equal(await pen.count(), 0)
+      assert.equal(await box.count(), 0)
+      return
+    }
+    assert.equal(await box.isVisible(), true, '清空回包不应卸载正在编辑的第二稿')
+    assert.equal(await box.evaluate(node => node === document.activeElement), true)
+    assert.equal(await box.inputValue(), '第二稿')
+    await box.press(enter)
+    assert.deepEqual(await writes(), [['r1', null], ['r1+', '第二稿']])
+    assert.equal(await reload(), '第二稿')
+  })
+})
+
 for (const [kind, field, label, locale] of [['props', 'directorNote', '使用情景'], ['figures', 'guidance', '人物使用情景'],
   ['props', 'inventoryId', 'Inventory ID', 'en'], ['figures', 'label', 'Outfit name', 'en']]) {
   test(`素材铅笔：${label}最终冲突后，原稿直接重交`, async t => {
