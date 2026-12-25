@@ -349,12 +349,13 @@ export function createWorldbookAutoInjection() {
       ranked = pluginRefs.map(ref => byRef.get(ref)).filter(entry => entry && !isCoolingDown(entry)).map(entry => ({ entry }))
     }
 
-    // 2. 本轮新命中自动注入（受单轮 MAX_ENTRIES 与 tokenBudget 约束）；
+    // 2. 本轮新命中自动注入（受条数上限与 tokenBudget 约束）；
     //    本轮提交后将沉入 chat.messages[i].worldbookEntries，随历史前缀保留直至压缩退役。
     const selected = [], selectedRefs = new Set()
+    const maxEntries = pluginRefs === null ? MAX_ENTRIES : strategy.maxEntries ?? MAX_ENTRIES
     let remainingBudget = tokenBudget
     for (const { entry, score } of ranked) {
-      if (selected.length >= MAX_ENTRIES) break
+      if (selected.length >= maxEntries) break
       const body = bodyOf(entry)
       const formatted = formatAutomaticEntry(entry, body)
       if (!formatted || formatted.cost > remainingBudget) continue
