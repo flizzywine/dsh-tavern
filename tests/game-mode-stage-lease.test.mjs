@@ -27,6 +27,7 @@ test('stage view lends a lease while a consumer is attached and falls back to th
   })
 
   let progress, refresh
+  const offView = { view: { stage: { dialogue: false, stage: false } } }
   const ballot = Promise.withResolvers()
   const mode = { key: 'card:mode', revision: 3, cursor: 1, length: 2, data: { day: 1 } }
   let version = 0, scene = { actors: [{ name: '凛', emotion: '微笑' }], lines: [{ id: 'l1', speaker: '凛', text: '早。' }] }
@@ -43,6 +44,8 @@ test('stage view lends a lease while a consumer is attached and falls back to th
       return () => {}
     } },
     tavernPluginBoundary: () => props => props.children,
+    // 舞台模式 off for this card until a consumer attaches
+    liveTavernView: { getSnapshot: () => offView, subscribe: () => () => {} }, stageClientProblem: { get: () => null, subscribe: () => () => {} },
     tavernUiExtensions: { gameModeView: key => views.get(key) }, randomId: () => 'action-' + advances.length,
     rpc: async (_, args) => {
       if (args.op === 'advance') {

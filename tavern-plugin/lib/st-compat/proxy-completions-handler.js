@@ -847,8 +847,23 @@ export function createProxyCompletionsHandler({
     })
   }
 
+  function withoutBindingProjection(settings) {
+    if (!host?.readCharacterWorldbooks) return settings
+    const { _dshCharacterWorldbooks, ...copy } = settings
+    if (copy.world_info_settings?.world_info && typeof copy.world_info_settings.world_info === 'object'
+      && !Array.isArray(copy.world_info_settings.world_info)) {
+      const { charLore, ...worldInfo } = copy.world_info_settings.world_info
+      const { world_info, ...worldSettings } = copy.world_info_settings
+      if (Object.keys(worldInfo).length) worldSettings.world_info = worldInfo
+      if (Object.keys(worldSettings).length) copy.world_info_settings = worldSettings
+      else delete copy.world_info_settings
+    }
+    return copy
+  }
+
   async function saveSettings(sessionId, incoming, restore = false, windowVersion) {
-    const { _dshReadVersion: source, ...submitted } = incoming
+    const { _dshReadVersion: source, ...fields } = incoming
+    const submitted = withoutBindingProjection(fields)
     const continuing = settingsVersions.isContinuation(sessionId, SETTINGS_FILE, windowVersion, source)
     const version = continuing || source === undefined ? windowVersion : source
     const profile = Boolean(host && sessionId)
@@ -858,7 +873,7 @@ export function createProxyCompletionsHandler({
       await storage.writeJson(SETTINGS_FILE, submitted)
       return { scope: 'compat', _dshReadVersion: settingsVersions.remember(sessionId, SETTINGS_FILE, submitted) }
     }
-    const base = version === undefined ? {} : settingsVersions.lookup(sessionId, SETTINGS_FILE, version)
+    const base = withoutBindingProjection(version === undefined ? {} : settingsVersions.lookup(sessionId, SETTINGS_FILE, version))
     const next = { ...base, ...submitted }
     const local = { ...submitted }
     const original = { ...base }
@@ -905,7 +920,18 @@ export function createProxyCompletionsHandler({
       switch (action) {
         case 'get': {
           const settings = await readSettings(sessionId)
-          const version = settingsVersions.remember(sessionId, SETTINGS_FILE, settings, { reuse: true })
+          const binding = host?.readCharacterWorldbooks && sessionId
+            ? await host.readCharacterWorldbooks(sessionId) : null
+          const version = settingsVersions.remember(sessionId, SETTINGS_FILE, binding
+            ? { ...settings, _dshCharacterWorldbooks: binding } : settings, { reuse: true })
+          if (binding) {
+            const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+            const current = object(settings.world_info_settings)
+            const charLore = binding.additional.length ? [{ name: binding.key, extraBooks: binding.additional }] : []
+            settings.world_info_settings = { ...current, world_info: { ...object(current.world_info), charLore } }
+            const { target, ...projection } = binding
+            settings._dshCharacterWorldbooks = projection
+          }
           if (host && sessionId) settings._dshReadVersion = version
           const worldNames = typeof listAllWorldNames === 'function'
             ? await listAllWorldNames(sessionId)
@@ -928,6 +954,16 @@ export function createProxyCompletionsHandler({
         case 'save': {
           const parsed = await parseRequestBody(req)
           const incoming = parsed.data && typeof parsed.data === 'object' ? parsed.data : {}
+          if (host?.saveCharacterWorldbooks && Object.hasOwn(incoming, '_dshBindCharacterWorldbooks')) {
+            const { _dshBindCharacterWorldbooks: binding, _dshReadVersion: version, ...other } = incoming
+            if (!sessionId || !binding || Object.keys(other).length) {
+              throw Object.assign(new Error('世界书绑定必须单独保存并绑定会话'), { status: 400 })
+            }
+            const base = settingsVersions.lookup(sessionId, SETTINGS_FILE, version)
+            const next = await host.saveCharacterWorldbooks(sessionId, binding.key, binding.additional, base._dshCharacterWorldbooks)
+            sendJson(res, 200, { result: 'ok', scope: 'host', binding: next })
+            return true
+          }
           const saved = await saveSettings(sessionId, incoming, false, req.headers?.['x-dsh-read-version'])
           sendJson(res, 200, { result: 'ok', ...saved }, saved._dshReadVersion ? { 'X-DSH-Read-Version': saved._dshReadVersion } : {})
           return true
