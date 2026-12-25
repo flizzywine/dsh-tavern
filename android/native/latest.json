@@ -1,11 +1,11 @@
 {
-  "versionCode": 31,
+  "versionCode": 32,
   "versionName": "v3.7-rc13",
   "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc13.apk",
-  "sha256": "419e648bfed49908a66af9fbea4147bd03bcdd05e5c02f69f7be4acc7d11a671",
-  "size": 566554186,
+  "sha256": "086b5b310f72eba5165fdfbe5ae0890e7163ef946b18278d0a4be604196738b2",
+  "size": 566545994,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "基于 v3.7 最新源码（f5d552e3da）重打包（arm64，versionCode 31）：内置 dsh-agy-link 0.6.180 与 Antigravity CLI 1.6.4；启动页「高级」默认开启原生会话侧栏；新增顶层即时过渡遮罩，点击会话立即收起侧栏并播放加载动画；包含气泡对话独立编辑窗口、标签滑动与侧栏揭示性能优化、侧栏设置单次触感及上游兼容性修复。",
+  "notes": "基于 v3.7 最新源码（0b4b6b2680）重打包（arm64，versionCode 32）：内置 dsh-agy-link 0.6.180 与 Antigravity CLI 1.6.4；启动页「高级」默认开启原生会话侧栏；修复顶层过渡遮罩接管时 StoryLoading 空引用导致的会话空白；包含顶层即时过渡、气泡对话独立编辑窗口、侧栏揭示性能优化、侧栏设置单次触感及上游兼容性修复。",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }
