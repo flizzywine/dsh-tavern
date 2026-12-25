@@ -535,6 +535,23 @@
             }
             function clearSelected() { setSelected(new Set()); }
 
+            // Keep the existing state and RPC flow shared with the fallback view.
+            const ModernRegexLibrary = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.RegexLibrary?.RegexLibraryTabUi;
+            if (ModernRegexLibrary) return h(ModernRegexLibrary, {
+                data, error, notice, busy, query, filter, stateFilter, selectedCount, visibleEntries,
+                openKeys, drafts, newDraft, formError, tests, chainOpen, chainTest, chainResult,
+                importInput, counts, stateCounts, enabledCount, playMode,
+                setQuery, setFilter, setStateFilter, setDrafts, setOpenKeys, setNewDraft, setFormError,
+                setTests, setChainOpen, setChainTest, setChainResult,
+                load, importFiles, exportAll, bulkExport, bulkSetEnabled, bulkDelete,
+                selectAllVisible, clearSelected, isSelected, toggleSelected, toggleOpen, patchDraft,
+                startNew, patchTest, runPreview, enabledScripts, matches, writeGlobal, saveDraft,
+                removeEntry, duplicateEntry, moveEntry, toggleGlobal, setOverride, copyToGlobal,
+                regexEntryScript, regexDraftFromEntry, regexDraftScript, regexDraftSignature,
+                regexPlacementText, regexLayerText, regexSourceLabel, regexPreviewOptions,
+                REGEX_PLACEMENTS, REGEX_SAMPLE
+            });
+
             function switchButton(source, entry) {
                 return h("button", {
                     type: "button", role: "switch", disabled: busy,

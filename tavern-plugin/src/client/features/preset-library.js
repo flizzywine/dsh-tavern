@@ -226,6 +226,15 @@
 						h("div", { className: "dsh-tavern-preset-phase-head" }, h("div", null, h("div", { className: "dsh-tavern-preset-phase-title" }, title), h("div", { className: "dsh-tavern-preset-phase-description" }, description)), h("span", { className: "dsh-tavern-preset-phase-count" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: entries.length }) : (entries.length + " 项")))),
 						entries.map(entry => h(React.Fragment, { key: entry.entryKey }, dropZone(phase, entry.entryKey), entryRow(entry))), dropZone(phase), entries.length ? null : h("div", { className: "dsh-tavern-preset-phase-empty" }, (globalThis.__dshTavernT?.("presetLibrary.09410215") ?? "此段暂无提示词，可将条目拖到这里")));
 				}
+				const ModernPresetLibrary = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.PresetHub?.PresetLibraryUi;
+				if (ModernPresetLibrary) return h(ModernPresetLibrary, {
+					catalog, preset, detailPath, busy, error, groups: presetGroups, newEntry, dragging, dragEntry, setDragging,
+					openRows, rowToggle, presetDropHandlers, entryValue, regexValue, entryDraft, regexDraft,
+					updateEntryDraft, updateRegexDraft, movePresetEntry, togglePresetEntry, togglePresetRegex,
+					savePresetEntry, savePresetRegex, openNewEntry, closeNewEntry, patchNewEntry, createNewEntry,
+					importFile, selectPreset, loadPreset, rename, exportFile, remove, appendMention: props.appendMention,
+					back: function () { setDetailPath(""); setPreset(null); }
+				});
 				if (preset && preset.path === detailPath) {
 					const entryGroups = presetGroups;
 					return h("div", { className: "dsh-tavern-presets" + (dragging ? " is-dragging" : "") },

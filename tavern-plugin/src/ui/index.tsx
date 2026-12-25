@@ -35,6 +35,17 @@ import {
 } from './settings/ConversationSettings.tsx'
 import { SettingsControls } from './settings/SettingsControls.tsx'
 import * as ModConfigPanel from './settings/ModConfigPanel.tsx'
+import { RegexLibrary } from './workbenches/RegexLibrary.tsx'
+import { SkillsAndGuides } from './workbenches/SkillsAndGuides.tsx'
+import { PlayerPersonas } from './workbenches/PlayerPersonas.tsx'
+import { PresetHub } from './workbenches/PresetHub.tsx'
+
+export const workbenches = {
+  RegexLibrary,
+  SkillsAndGuides,
+  PlayerPersonas,
+  PresetHub,
+}
 
 export const settings = {
   GlobalSettings,

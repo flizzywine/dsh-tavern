@@ -2,6 +2,11 @@
 		// object per render throws away its render cache (same rule as the message frame).
 		const tavernSkillsMarkdownLabels = { code: { copyLabel: (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"), copiedLabel: (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") }, footnotes: (globalThis.__dshTavernT?.("common.49a132a7") ?? "脚注") };
 		function TavernSkillsTab(props) {
+            const Modern = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.SkillsAndGuides?.SkillsTabUi;
+            if (Modern) return React.createElement(Modern, { ...props, legacyHelpers: { useTavernConfirm, usePersistentError, bytesToBase64, decodeTextResource, PanelLoading, EmptyState } });
+            return React.createElement(TavernSkillsTabLegacy, props);
+        }
+		function TavernSkillsTabLegacy(props) {
             const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
 			const h = React.createElement;
 			const [skills, setSkills] = React.useState([]);

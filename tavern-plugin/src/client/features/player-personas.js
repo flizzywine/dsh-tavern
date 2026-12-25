@@ -34,7 +34,12 @@ function PlayerPersonaBindings({ persona, library, busy, change, askConfirm }) {
                 disabled: busy, onOpen: () => {}, onPick: bind }));
 }
 
-function PlayerPersonaTab({ sessionId, invalidateView }) {
+function PlayerPersonaTab(props) {
+    const Modern = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.PlayerPersonas?.PlayerPersonaTabUi;
+    return Modern ? React.createElement(Modern, { ...props, rpc, useTavernConfirm }) : React.createElement(PlayerPersonaTabLegacy, props);
+}
+
+function PlayerPersonaTabLegacy({ sessionId, invalidateView }) {
     const h = React.createElement;
     const askConfirm = useTavernConfirm();
     const [library, setLibrary] = React.useState(null);
