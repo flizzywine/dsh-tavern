@@ -148,6 +148,10 @@ function connectTavernDrawer(host, port, model) {
 				show("settings");
 				route.controller = new host.AbortController();
 				if (openSettingsSection(undefined, route.controller.signal) === false) endPanel(route, { failed: true });
+				else {
+					// The native footer owns this tap; the host opens settings through untrusted clicks.
+					try { host.DshTavernNative?.haptic?.("tap"); } catch (_) {}
+				}
 			} else if (id === "manage") {
 				show("manage");
 				state.manage();

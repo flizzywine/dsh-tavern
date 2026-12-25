@@ -368,6 +368,57 @@ test('置顶独立于收藏，重连保留顺序，取消后恢复原排序', ()
   assert.deepEqual(reopened.sent.at(-2).rows.map(row => row.id), ['B', 'A'])
   assert.equal(reopened.sent.at(-2).rows[0].favorite, true)
 })
+test('原生侧栏设置只反馈一次；宿主的合成点按不重复振，网页真实点按仍有反馈', async t => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ isMobile: true, hasTouch: true })
+  const launcher = readFileSync(new URL('../tavern-plugin/src/client/asset-launcher.js', import.meta.url), 'utf8')
+  const { build } = await import('esbuild')
+  const { fileURLToPath } = await import('node:url')
+  const bridge = await build({ entryPoints: [fileURLToPath(new URL('../tavern-plugin/packages/dsh-web-mobile/src/client/effects/native-bridge.ts', import.meta.url))],
+    bundle: true, write: false, format: 'iife', globalName: 'mobile' })
+  await page.setContent('<div data-slot="settings.launcher"><button aria-haspopup="menu">账户</button></div>')
+  await page.addScriptTag({ content: bridge.outputFiles[0].text })
+  await page.addScriptTag({ content: launcher.slice(launcher.indexOf('let settingsWatch'), launcher.indexOf('function stageNav')) + '\n' + source })
+  await page.evaluate(() => {
+    window.pulses = []; window.events = []; window.replies = []
+    window.DshTavernNative = { haptic(kind) { pulses.push(kind) } }
+    mobile.installNativeBridge({ effect(run) { run() } })
+    const launch = document.querySelector('button')
+    launch.onclick = event => {
+      events.push(event.isTrusted)
+      const item = document.createElement('button')
+      item.setAttribute('role', 'menuitem'); item.textContent = '设置'
+      item.onclick = e => {
+        events.push(e.isTrusted); item.remove()
+        const panel = document.createElement('section')
+        panel.dataset.shortcutModal = 'settings'; panel.textContent = '设置'; document.body.append(panel)
+      }
+      document.body.append(item)
+    }
+    const port = { postMessage(data) { replies.push(JSON.parse(data)) }, close() {} }
+    const state = { collapsed: true, current: 'A', history: [], manage() {}, nativeDismiss: {} }
+    connectTavernDrawer(window, port, { current: state })
+    window.requestSettings = request => port.onmessage({ data: JSON.stringify({ type: 'panel', id: 'settings', request }) })
+    requestSettings(1); requestSettings(1); requestSettings(2)
+  })
+  await page.waitForFunction(() => replies.some(r => r.type === 'panelReady' && r.request === 1))
+  assert.deepEqual(await page.evaluate(() => events), [false, false], '宿主入口和菜单都由 JS 代点')
+  assert.deepEqual(await page.evaluate(() => pulses), ['tap'], '一次原生点击只有一次触感，包括重放/忙碌请求')
+  await page.evaluate(() => document.querySelector('section').remove())
+  await page.waitForFunction(() => replies.some(r => r.type === 'panelClosed'))
+  await page.locator('[aria-haspopup=menu]').tap()
+  await page.getByRole('menuitem').tap()
+  assert.deepEqual(await page.evaluate(() => events), [false, false, true, true])
+  assert.equal(await page.evaluate(() => pulses.length), 3, '网页路径每次真实点按仍只反馈一次')
+  await page.evaluate(() => {
+    document.querySelector('section').remove()
+    DshTavernNative.haptic = () => { throw Error('bridge unavailable') }
+    requestSettings(3)
+  })
+  await page.waitForFunction(() => replies.some(r => r.type === 'panelReady' && r.request === 3))
+})
+
 test('网页面板迟到、请求替换或侧栏卸载时不交接旧画面', () => {
   const t = harness()
   let time = 0
