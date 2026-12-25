@@ -1032,6 +1032,7 @@
 				if (!readyTavernSession || narrowLayout() || typeof props.openConversationSettingsTab !== "function") return;
 				props.openConversationSettingsTab(readyTavernSession);
 			}, [readyTavernSession]);
+			const autoOpenedCardSessionRef = React.useRef("");
 			React.useEffect(function () {
 				if (!readyCardSession || narrowLayout()) return;
 				if (!workbenchTasksLoaded && readyCardTask && readyCardTask.includes("/")) return;
@@ -1041,15 +1042,18 @@
 					if (panelTabId && typeof props.openPluginModeTab === "function") props.openPluginModeTab(readyCardSession, panelTabId);
 					return;
 				}
-				const editCardPath = readyCardTask === "edit" && readyCardEntry && readyCardEntry.cardPath ? readyCardEntry.cardPath : "";
-				const otherOpens = [];
-				if (!editCardPath && typeof props.openCardLibraryTab === "function") otherOpens.push(props.openCardLibraryTab(readyCardSession));
-				if (typeof props.openPresetLibraryTab === "function") otherOpens.push(props.openPresetLibraryTab(readyCardSession));
-				if (typeof props.openWorldBookLibraryTab === "function") otherOpens.push(props.openWorldBookLibraryTab(readyCardSession));
-				if (typeof props.openResourcesTab === "function") otherOpens.push(props.openResourcesTab(readyCardSession));
-				if (editCardPath && typeof props.openCardLibraryTab === "function") {
-					void Promise.all(otherOpens).then(function () { props.openCardLibraryTab(readyCardSession, editCardPath); });
+				const targetCardPath = (readyCardTask === "edit" || readyCardTask === "mvu") && readyCardEntry && readyCardEntry.cardPath ? readyCardEntry.cardPath : "";
+				const openKey = readyCardSession + ":" + targetCardPath;
+				if (autoOpenedCardSessionRef.current === openKey) return;
+				autoOpenedCardSessionRef.current = openKey;
+				if (targetCardPath) {
+					if (typeof props.openCardLibraryTab === "function") void props.openCardLibraryTab(readyCardSession, targetCardPath);
+					return;
 				}
+				if (typeof props.openResourcesTab === "function") props.openResourcesTab(readyCardSession);
+				if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(readyCardSession);
+				if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(readyCardSession);
+				if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(readyCardSession);
 			}, [readyCardSession, readyCardTask, readyCardEntry && readyCardEntry.cardPath, workbenchTasksLoaded, pluginModeByTask, uiExtensionsVersion]);
 			React.useEffect(function () {
 				if (current && history.some(entry => entry.sessionId === current && entry.mode === "card") && props.cleanWorkspaceDraft) return props.cleanWorkspaceDraft(current);
@@ -1304,14 +1308,15 @@
 						if (panelTabId && typeof props.openPluginModeTab === "function") props.openPluginModeTab(pending.sessionId, panelTabId);
 						else if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar();
 					} else {
-						const editCardPath = pending.task === "edit" && pending.card && pending.card.path ? pending.card.path : "";
-						const otherOpens = [];
-						if (!editCardPath && typeof props.openCardLibraryTab === "function") otherOpens.push(props.openCardLibraryTab(pending.sessionId));
-						if (typeof props.openPresetLibraryTab === "function") otherOpens.push(props.openPresetLibraryTab(pending.sessionId));
-						if (typeof props.openWorldBookLibraryTab === "function") otherOpens.push(props.openWorldBookLibraryTab(pending.sessionId));
-						if (typeof props.openResourcesTab === "function") otherOpens.push(props.openResourcesTab(pending.sessionId));
-						if (editCardPath && typeof props.openCardLibraryTab === "function") {
-							void Promise.all(otherOpens).then(function () { props.openCardLibraryTab(pending.sessionId, editCardPath); });
+						const targetCardPath = (pending.task === "edit" || pending.task === "mvu") && pending.card && pending.card.path ? pending.card.path : "";
+						autoOpenedCardSessionRef.current = pending.sessionId + ":" + targetCardPath;
+						if (targetCardPath) {
+							if (typeof props.openCardLibraryTab === "function") void props.openCardLibraryTab(pending.sessionId, targetCardPath);
+						} else {
+							if (typeof props.openResourcesTab === "function") props.openResourcesTab(pending.sessionId);
+							if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(pending.sessionId);
+							if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(pending.sessionId);
+							if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(pending.sessionId);
 						}
 					}
 					if (pending.task) await props.injectTaskPrompt(pending.sessionId, pending.task, pending.label, pending.card, pending.selectedResources || [], pending.taskSupplement);
