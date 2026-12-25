@@ -105,6 +105,21 @@ async function openPictureStage(browser, {width, height, mobile = false}, fixtur
   return {page, context, errors}
 }
 
+test('skip reaches the next dialogue without stopping on a ready insert page', {timeout:30000}, async () => {
+  const browser = await chromium.launch({headless:true, args:['--mute-audio']})
+  try {
+    const {page, errors} = await openPictureStage(browser, {width:1280, height:720})
+    page.setDefaultTimeout(5000)
+    await page.locator('.fork-gal-stage[data-entry="ready"] .fork-gal-text .fork-gal-next:not(.is-waiting)').waitFor()
+    await Promise.all([
+      Promise.race([page.getByText('Synthetic dusk.').waitFor(), page.waitForEvent('pageerror')]),
+      page.locator('.fork-gal-controls [data-action="skip"]').click()
+    ])
+    assert.deepEqual(errors, [])
+    assert.equal(await page.locator('.fork-gal-picture-page').count(), 0)
+  } finally { await browser.close() }
+})
+
 test('insert page: manual click and Space advance; AUTO can pause and resume without changing pages', {timeout:30000}, async () => {
   const browser = await chromium.launch({headless:true, args:['--mute-audio']})
   try {
