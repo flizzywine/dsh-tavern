@@ -248,12 +248,15 @@ function connectTavernDrawer(host, port, model) {
 	}
 	function inViewport(node) {
 		if (!node || !node.getClientRects().length || node.closest("[hidden], [inert], [aria-hidden=true]")) return false;
-		// checkVisibility includes display:none and content-visibility. Explicitly
-		// check ancestors as well for older Android WebViews.
-		if (node.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
-		for (let el = node; el; el = el.parentElement) {
-			const style = host.getComputedStyle(el);
-			if (style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0) return false;
+		// checkVisibility covers display:none, content-visibility, opacity and visibility
+		// in Chromium/modern Android WebViews without walking ancestors via getComputedStyle.
+		if (typeof node.checkVisibility === "function") {
+			if (node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) === false) return false;
+		} else {
+			for (let el = node; el; el = el.parentElement) {
+				const style = host.getComputedStyle(el);
+				if (style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0) return false;
+			}
 		}
 		const rect = node.getBoundingClientRect();
 		const viewport = host.visualViewport;
@@ -265,23 +268,30 @@ function connectTavernDrawer(host, port, model) {
 	}
 	function targetVisible(request) {
 		if (model.current.current !== request.id) return false;
-		const primary = Array.from(host.document.querySelectorAll("[data-conversation-session]")).filter(node => {
+		const primary = [];
+		const nodes = host.document.querySelectorAll("[data-conversation-session]");
+		for (let i = 0; i < nodes.length; i++) {
+			const node = nodes[i];
 			// DSH 0.2.2-rc.5 marks embedded ConversationContent with the CSS
 			// module's _embeddedBody class, not data-conversation-variant.
-			if (node.closest('[data-conversation-variant="embedded"], [class*="_embeddedBody"], .embeddedBody')) return false;
-			if (!inViewport(node)) return false;
-			return Array.from(node.querySelectorAll("[data-conversation-scroll]")).some(scroll =>
-				scroll.closest("[data-conversation-session]") === node && inViewport(scroll));
-		});
+			if (node.closest('[data-conversation-variant="embedded"], [class*="_embeddedBody"], .embeddedBody')) continue;
+			if (!inViewport(node)) continue;
+			const visibleScrolls = [];
+			const scrolls = node.querySelectorAll("[data-conversation-scroll]");
+			for (let j = 0; j < scrolls.length; j++) {
+				const scroll = scrolls[j];
+				if (scroll.closest("[data-conversation-session]") === node && inViewport(scroll)) visibleScrolls.push(scroll);
+			}
+			if (visibleScrolls.length) primary.push({ node, scrolls: visibleScrolls });
+		}
 		// A retained or transitioning previous main is not a drawable target.
-		if (primary.length !== 1 || primary[0].getAttribute("data-conversation-session") !== request.id ||
-			primary[0].getAttribute("data-content-phase") === "settling") return false;
+		if (primary.length !== 1 || primary[0].node.getAttribute("data-conversation-session") !== request.id ||
+			primary[0].node.getAttribute("data-content-phase") === "settling") return false;
 		if (!request.expectStory) return true;
 		// A host scroll viewport can exist several frames before the story
 		// portal. Require the mounted target's held original scene (or the
 		// renderer's deliberate native/error fallback), never an empty shell.
-		return Array.from(primary[0].querySelectorAll("[data-conversation-scroll]")).some(scroll =>
-			scroll.closest("[data-conversation-session]") === primary[0] && inViewport(scroll) &&
+		return primary[0].scrolls.some(scroll =>
 			Array.from(scroll.querySelectorAll("[data-story-session], [data-story-fallback-session]")).some(scene =>
 				scene.closest("[data-conversation-scroll]") === scroll &&
 				(scene.getAttribute("data-story-fallback-session") === request.id ||
@@ -334,7 +344,7 @@ function connectTavernDrawer(host, port, model) {
 					}
 				} else checkVisible(request);
 			});
-		} else timer = host.setTimeout(() => checkVisible(request), 60);
+		} else timer = host.setTimeout(() => checkVisible(request), 16);
 	}
 	function publish() {
 		const state = model.current;

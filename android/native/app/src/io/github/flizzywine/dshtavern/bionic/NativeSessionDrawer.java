@@ -47,7 +47,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private final List<Row> rows = new ArrayList<>();
     private String active = "", pendingSession = "", unresolvedSession = "";
     int bg, ink, accent, muted, selected;
-    private int width, serial, pending, panelRequest, directRequest, cancelledRequest;
+    private int width, serial, pending, panelRequest, directRequest, cancelledRequest, revealFallbackRequest;
     private boolean sceneHandoff;
     private final Runnable panelTimeout = () -> {
         if (directRequest != 0) cancelPanel(true);
@@ -61,6 +61,11 @@ final class NativeSessionDrawer extends FrameLayout {
     private JSONObject deferredList;
     private boolean touchingSessions;
     private boolean sessionFrameReady;
+    private final Runnable revealFallback = () -> {
+        int request = revealFallbackRequest;
+        revealFallbackRequest = 0;
+        if (request != 0 && pending == request && !sessionFrameReady) revealSession(request);
+    };
     static final PathInterpolator EASING = new PathInterpolator(.25f, .46f, .28f, 1f);
     private final Runnable timeout = () -> {
         if (pending != 0) {
@@ -250,8 +255,12 @@ final class NativeSessionDrawer extends FrameLayout {
                         if (pending == request && !sessionFrameReady) {
                             // The DOM may have changed while Chromium posted a
                             // visual state. Ask the new page bridge to revalidate.
-                            if (sceneHandoff) channel.send("checkReveal", null, pending);
-                            else revealSession((int) request);
+                            if (sceneHandoff) {
+                                channel.send("checkReveal", null, pending);
+                                revealFallbackRequest = pending;
+                                removeCallbacks(revealFallback);
+                                postDelayed(revealFallback, 100);
+                            } else revealSession((int) request);
                         }
                     }
                 });
@@ -266,6 +275,8 @@ final class NativeSessionDrawer extends FrameLayout {
 
     private void revealSession(int request) {
         if (pending != request || sessionFrameReady) return;
+        removeCallbacks(revealFallback);
+        revealFallbackRequest = 0;
         sessionFrameReady = true;
         // Release CSS and JS clocks when the real list starts sliding away.
         channel.send("revealSession", null, request);
@@ -355,6 +366,8 @@ final class NativeSessionDrawer extends FrameLayout {
 
     private void cancelSelection(boolean timedOut) {
         if (pending == 0 || sessionFrameReady) return;
+        removeCallbacks(revealFallback);
+        revealFallbackRequest = 0;
         // Keep the mounted list. Invalidate the native request *before* sending
         // the cancellation, so late ready/visual callbacks cannot close it.
         int request = pending;
@@ -366,6 +379,8 @@ final class NativeSessionDrawer extends FrameLayout {
     private void finish(boolean ok) { finish(ok, !ok); }
 
     private void finish(boolean ok, boolean notify) {
+        removeCallbacks(revealFallback);
+        revealFallbackRequest = 0;
         removeCallbacks(timeout);
         sessionFrameReady = false;
         pending = 0;
@@ -405,6 +420,8 @@ final class NativeSessionDrawer extends FrameLayout {
 
     void reset() {
         if (web == null) return;
+        removeCallbacks(revealFallback);
+        revealFallbackRequest = 0;
         deferredList = null;
         directRequest = cancelledRequest = 0;
         sceneHandoff = false;

@@ -91,10 +91,10 @@ test('切换只走一次已存在的存档，主会话与可见区域都切到�
   assert.deepEqual(t.sent.at(-1), { type: 'failed', request: 3 })
   t.model.current.current = 'B'
   t.show('A')
-  t.tick(60)
+  t.tick(16)
   assert.equal(t.frames.size, 0)
   t.show('B')
-  t.tick(60)
+  t.tick(16)
   assert.equal(t.frames.size, 1)
   t.paint()
   assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 2 })
@@ -111,16 +111,16 @@ test('目标 settling、旧帧和过期揭示都不能启动目标场景，首�
   await setImmediate()
   t.model.current.current = 'B'
   t.show('B', 'settling')
-  t.tick(60)
+  t.tick(16)
   assert.equal(t.frames.size, 0)
   t.show('B')
-  t.tick(60)
+  t.tick(16)
   assert.equal(t.frames.size, 1)
   t.show('A')
   t.paint()
   assert.equal(t.sent.some(m => m.type === 'ready'), false)
   t.show('B')
-  t.tick(60)
+  t.tick(16)
   t.paint()
   assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 1 })
   t.receive('revealSession', 2)
@@ -423,7 +423,7 @@ test('取消尚未完成的切换使旧令牌立即失效；恢复原会话，�
   late()
   await setImmediate()
   t.show('C')
-  t.tick(60)
+  t.tick(16)
   t.paint()
   assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 2 })
   t.receive('checkReveal', 1)
@@ -564,3 +564,59 @@ for (const signal of ['panelBack', 'cancelPanel']) {
     assert.equal(t.host.__dshOpenNativeDrawer(false, false), true)
   })
 }
+
+test('inViewport 优先使用 checkVisibility 并避免重复校验 scroll', async () => {
+  let gcsCalls = 0
+  let scrollCheckCalls = 0
+  const bounds = { left: 0, top: 0, width: 300, height: 600, right: 300, bottom: 600 }
+  const scene = {
+    getAttribute: name => name === 'data-story-session' ? 'B' : null,
+    hasAttribute: name => name === 'data-story-held',
+    closest: selector => selector === '[data-conversation-scroll]' ? scroll : null,
+    getClientRects: () => [bounds],
+  }
+  const scroll = {
+    closest: selector => selector === '[data-conversation-session]' ? body : null,
+    getClientRects: () => [bounds],
+    getBoundingClientRect: () => bounds,
+    checkVisibility: () => { scrollCheckCalls++; return true },
+    querySelectorAll: () => [scene],
+  }
+  const body = {
+    getAttribute: name => name === 'data-content-phase' ? 'active' : 'B',
+    closest: () => null,
+    getClientRects: () => [bounds],
+    getBoundingClientRect: () => bounds,
+    checkVisibility: () => true,
+    querySelectorAll: () => [scroll],
+  }
+  const sent = [], timers = new Map(), frames = new Map()
+  let next = 0
+  const host = {
+    AbortController, innerWidth: 400, innerHeight: 800,
+    getComputedStyle: () => { gcsCalls++; return { display: 'block', visibility: 'visible', opacity: '1' } },
+    document: { querySelectorAll: () => [body] },
+    setTimeout(fn, ms) { timers.set(++next, { fn, ms }); return next },
+    clearTimeout(id) { timers.delete(id) },
+    requestAnimationFrame(fn) { frames.set(++next, fn); return next },
+    cancelAnimationFrame(id) { frames.delete(id) },
+  }
+  const port = { postMessage(data) { sent.push(JSON.parse(data)) }, close() {} }
+  const model = { current: {
+    current: 'A', collapsed: true, busy: false, play: true,
+    history: [{ sessionId: 'A', title: 'A' }, { sessionId: 'B', title: 'B' }],
+    title: row => row.title,
+    select: row => { model.current.current = row.sessionId },
+    nativeDismiss: { current: null },
+  } }
+  const { connect } = vm.runInNewContext(source + '\n;({ connect: connectTavernDrawer })')
+  connect(host, port, model)
+  port.onmessage({ data: JSON.stringify({ type: 'select', request: 1, id: 'B', value: 'scene' }) })
+  await setImmediate()
+  assert.equal(gcsCalls, 0, 'checkVisibility 可用时不应遍历祖先调用 getComputedStyle')
+  assert.equal(scrollCheckCalls, 1, '单次 targetVisible 不应对同一 scroll 重复调用 inViewport')
+  for (const [key, fn] of [...frames]) { frames.delete(key); fn() }
+  assert.equal(gcsCalls, 0)
+  assert.equal(scrollCheckCalls, 2)
+  assert.deepEqual(sent.at(-1), { type: 'ready', request: 1 })
+})

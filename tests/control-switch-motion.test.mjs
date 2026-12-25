@@ -1129,3 +1129,123 @@ test('移动端 390×844 实测：Dockkit 宽度变化不打断滑块、顶部�
   assert.equal(reducedCheck.qDur, '0s')
   assert.equal(reducedCheck.mDur, '0s')
 })
+
+test('性能回归：无同步 offsetWidth 重排，style/非主题类变更不重采样滑块，正文流插入不扫设置导航', async t => {
+  assert.doesNotMatch(primitivesSrc, /void\s+\w+\.offsetWidth/, 'primitives.js 不应使用 void el.offsetWidth 强制同步重排')
+  assert.doesNotMatch(sidebarSrc, /void\s+\w+\.offsetWidth/, 'sidebar.js 不应使用 void el.offsetWidth 强制同步重排')
+  const viewTabsSrc = read('tavern-plugin/src/client/modules/view-tabs.js')
+  const sidebarStartSrc = read('tavern-plugin/src/client/modules/sidebar-start.js')
+  const settingsNavSrc = read('tavern-plugin/src/client/settings-nav-icons.js')
+  const stripStart = sidebarStartSrc.indexOf('const TAVERN_PHONE_PANEL_QUERY =')
+  const stripEnd = sidebarStartSrc.indexOf('function registerTavernPhonePanel(')
+  const dockStripScript = sidebarStartSrc.slice(stripStart, stripEnd)
+
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined,
+    headless: true,
+    args: ['--no-sandbox'],
+  })
+  t.after(() => browser.close())
+
+  const page = await browser.newPage({ viewport: { width: 1024, height: 720 } })
+  t.after(() => page.close())
+  await page.setContent(`<!doctype html><html><body class="dsh-tavern-shell-active">
+    <style>
+      .host_pane { display: flex; flex-direction: column; width: 380px; }
+      .host_stripTabs { display: flex; align-items: center; gap: 4px; }
+      .host_tab { padding: 4px 10px; border-radius: 8px; background: transparent; }
+      .host_tab[aria-selected="true"] { background: rgb(238, 242, 247); }
+    </style>
+    <div data-conversation-session="s1">
+      <div data-conversation-scroll>
+        <div data-chat-flow id="flow"></div>
+      </div>
+    </div>
+    <div data-sidebar-right-panel="dock" data-sidebar-right-open="true">
+      <div class="host_pane" data-dockkit-pane="p1">
+        <div role="tablist" data-dockkit-strip="p1">
+          <div class="host_stripTabs" role="presentation" data-dockkit-strip-tabs="p1">
+            <div role="tab" aria-selected="true" class="host_tab" data-dockkit-tab="t1"><span data-dockkit-tab-title>素材</span></div>
+            <div role="tab" aria-selected="false" class="host_tab" data-dockkit-tab="t2"><span data-dockkit-tab-title>状态</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body></html>`)
+  await page.addStyleTag({ content: tavernCss })
+  await page.addScriptTag({
+    content: `
+      window.__navQueryCount = 0;
+      const origQS = Element.prototype.querySelector;
+      Element.prototype.querySelector = function (sel) {
+        if (typeof sel === 'string' && sel.includes('_navList')) window.__navQueryCount++;
+        return origQS.call(this, sel);
+      };
+      const displayPreferences = {
+        snapshot: () => ({ viewTabs: { items: ['chat'] } }),
+        subscribe: () => () => {}
+      };
+      ${primitivesSrc}
+      ${viewTabsSrc}
+      ${dockStripScript}
+      ${settingsNavSrc}
+      installTavernPhoneTabStrip({ view: window, doc: document, narrow: window.matchMedia('(max-width: 767px)') });
+      installSettingsNavIcons({ entries: () => [], subscribe: () => () => {} }, document);
+    `,
+  })
+  await page.waitForFunction(() => {
+    const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
+    const ind = dockRow?.querySelector('[data-dsh-host-tab-indicator]')
+    return dockRow?.dataset.sliding === 'ready' && ind && !ind.hasAttribute('data-instant')
+  })
+
+  const result = await page.evaluate(async () => {
+    const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
+    let slidingAttrRemoved = 0
+    const watch = new MutationObserver(records => {
+      for (const r of records) {
+        if (r.type === 'attributes' && r.attributeName === 'data-sliding' && !dockRow.hasAttribute('data-sliding')) {
+          slidingAttrRemoved++
+        }
+      }
+    })
+    watch.observe(dockRow, { attributes: true, attributeFilter: ['data-sliding'] })
+
+    const origGcs = window.getComputedStyle
+    let dockGcsCount = 0
+    window.getComputedStyle = function (el, pseudo) {
+      if (el && el.closest && el.closest('[data-dockkit-strip-tabs]')) dockGcsCount++
+      return origGcs.call(window, el, pseudo)
+    }
+
+    // 修改 html/body style 与非主题类名，不应触发滑块重采样
+    document.documentElement.style.setProperty('--dsh-test-inset', '12px')
+    document.body.style.setProperty('--dsh-test-body', '1px')
+    document.body.classList.add('dsh-tavern-sessions-pending')
+    document.body.classList.remove('dsh-tavern-sessions-pending')
+    document.body.classList.add('dsh-tavern-picker-open')
+
+    // 正文流批量插入节点，不应扫描设置导航 _navList
+    const navBefore = window.__navQueryCount
+    const flow = document.getElementById('flow')
+    for (let i = 0; i < 30; i++) {
+      const p = document.createElement('div')
+      p.innerHTML = '<span>段落 ' + i + '</span>'
+      flow.appendChild(p)
+    }
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+    watch.disconnect()
+    window.getComputedStyle = origGcs
+    return {
+      slidingAttrRemoved,
+      dockGcsCount,
+      navScanDelta: window.__navQueryCount - navBefore,
+      dockReady: dockRow.dataset.sliding,
+    }
+  })
+
+  assert.equal(result.slidingAttrRemoved, 0, '修改 style 或非主题类名不应重置 data-sliding')
+  assert.equal(result.dockGcsCount, 0, '修改 style 或非主题类名不应触发 Dockkit 滑块 getComputedStyle 重采样')
+  assert.equal(result.navScanDelta, 0, '正文流插入节点不应触发设置导航 _navList 扫描')
+  assert.equal(result.dockReady, 'ready')
+})
