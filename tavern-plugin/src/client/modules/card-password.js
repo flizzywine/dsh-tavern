@@ -1,6 +1,15 @@
 let activeTavernCardPassword = null;
 function askTavernCardPassword(options = {}) {
     if (activeTavernCardPassword || typeof document === 'undefined') return Promise.resolve(null);
+    if (document.body && typeof ReactDOMClient !== 'undefined' && ReactDOMClient?.createRoot && typeof tavernModernUi !== 'undefined' && tavernModernUi?.overlays?.askCardPasswordViaUi) {
+        const active = {};
+        activeTavernCardPassword = active;
+        try {
+            return Promise.resolve(tavernModernUi.overlays.askCardPasswordViaUi(ReactDOMClient, options))
+                .catch(() => null)
+                .finally(() => { if (activeTavernCardPassword === active) activeTavernCardPassword = null; });
+        } catch (_) { activeTavernCardPassword = null; }
+    }
     return new Promise(resolve => {
         const opener = document.activeElement;
         const dialog = document.createElement('dialog'); dialog.className = 'dsh-tavern-prompt';
@@ -45,6 +54,10 @@ function askTavernCardPassword(options = {}) {
 }
 
 function beginTavernCardImportProgress(name, options = {}) {
+    if (typeof document === 'undefined' || !document.body) return { update() {}, close() {} };
+    if (typeof ReactDOMClient !== 'undefined' && ReactDOMClient?.createRoot && typeof tavernModernUi !== 'undefined' && tavernModernUi?.overlays?.beginCardImportProgressViaUi) {
+        try { return tavernModernUi.overlays.beginCardImportProgressViaUi(ReactDOMClient, name, options); } catch (_) { /* use the legacy dialog */ }
+    }
     const dialog = document.createElement('dialog'); dialog.className = 'dsh-tavern-prompt';
     dialog.style.cssText = 'inset:0;margin:auto;height:fit-content;max-height:calc(100vh - 32px);max-width:calc(100vw - 32px)';
     dialog.setAttribute('aria-label', options.title || (globalThis.__dshTavernT?.("cardPassword.dd26f63d") ?? "正在导入人物卡"));

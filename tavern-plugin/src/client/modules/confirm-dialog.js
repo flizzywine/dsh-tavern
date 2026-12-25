@@ -8,6 +8,30 @@ function askTavernConfirm(message, options) {
     const opts = options || {};
     if (typeof document === 'undefined' || opts.signal?.aborted || activeTavernConfirmation) return Promise.resolve(false);
     if (opts.hide && hiddenConfirms.has(opts.hide)) return Promise.resolve(true);
+    if (typeof tavernModernUi !== 'undefined' && tavernModernUi?.overlays?.askConfirmViaUi && tavernModernUi.getGlobalTavernUiController?.()) {
+        const active = {};
+        const controller = new AbortController();
+        activeTavernConfirmation = active;
+        const abort = () => controller.abort();
+        opts.signal?.addEventListener('abort', abort, { once: true });
+        window.addEventListener('pagehide', abort);
+        window.addEventListener('popstate', abort);
+        window.addEventListener('hashchange', abort);
+        if (opts.signal?.aborted) abort();
+        return Promise.resolve().then(() => tavernModernUi.overlays.askConfirmViaUi(message, { ...opts, signal: controller.signal }))
+            .then(result => {
+                if (!result?.confirmed || controller.signal.aborted || opts.signal?.aborted) return false;
+                if (opts.hide && result.dontAskAgain) hiddenConfirms.hide(opts.hide);
+                return true;
+            }, () => false)
+            .finally(() => {
+                opts.signal?.removeEventListener('abort', abort);
+                window.removeEventListener('pagehide', abort);
+                window.removeEventListener('popstate', abort);
+                window.removeEventListener('hashchange', abort);
+                if (activeTavernConfirmation === active) activeTavernConfirmation = null;
+            });
+    }
     return new Promise(resolve => {
         const opener = document.activeElement;
         const dialog = document.createElement('dialog');

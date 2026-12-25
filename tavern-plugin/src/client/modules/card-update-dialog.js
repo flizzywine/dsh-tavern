@@ -79,6 +79,9 @@ function TavernCardUpdateCard(props) {
 //   packs [{packId, title, choices, removed}], way / onWay, file / pick, result (after the update) / revert.
 //   request {source, changes[], current, incoming} instead of a file: the card's own script asks for this update (script-card-update.js).
 function TavernCardUpdateDialog(props) {
+    if (typeof tavernModernUi !== 'undefined' && tavernModernUi?.overlays?.CardUpdateDialogUi) {
+        return React.createElement(tavernModernUi.overlays.CardUpdateDialogUi, { ...props, PackList: TavernCardPackList });
+    }
     const h = React.createElement, p = props, ui = packUi;
     const importing = p.mode === 'import', title = importing ? (globalThis.__dshTavernT?.("common.0d4948c9") ?? "导入人物卡") : (globalThis.__dshTavernT?.("cardUpdateDialog.1485623e") ?? "更新人物卡");
     const head = h('header', { className: 'fork-card-update-head' }, h('h2', null, title), h(ui.IconButton, { icon: 'close', label: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), disabled: p.busy, onClick: p.close }));
@@ -193,6 +196,10 @@ function useTavernCardUpdate({ call, onChanged }) {
 // 导入人物卡 when the card carries another version of an installed pack, or packs with program files: resolves to
 // 'update' or 'merge', or null (取消).
 function askTavernCardPackWay(file, staged) {
+    if (typeof document === 'undefined' || !document.body) return Promise.resolve(null);
+    if (typeof ReactDOMClient !== 'undefined' && ReactDOMClient?.createRoot && typeof tavernModernUi !== 'undefined' && tavernModernUi?.overlays?.askCardPackWayViaUi) {
+        try { return tavernModernUi.overlays.askCardPackWayViaUi(ReactDOMClient, file, staged, TavernCardPackList); } catch (_) { /* use the legacy dialog */ }
+    }
     return new Promise(resolve => {
         const container = document.createElement('div');
         document.body.append(container);
