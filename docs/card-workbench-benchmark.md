@@ -106,7 +106,19 @@
 
 ---
 
-## 6. 复现方式
+## 6. 基于 Trace 的第二轮精调复测
+
+针对上述轨迹中暴露的“保存后冗余回读”和“建卡查世界书字段结构”问题，落地 3 项小改动（`tavern_json(patch)` 返回详尽改动指针摘要与免复查确认、`card-workspace.md` 补 1 行世界书条目最小字段模板、`tavern_read_skill_reference` 兼容 `SKILL.md` 路径）后复测：
+
+| 题号 | Baseline（旧 20 工具） | Arm B（15 工具） | **精调后（最终版）** | vs Baseline | 工具轨迹 |
+|---|---:|---:|---:|---:|---|
+| `01-create-blank-card` | 151,644 / 10 轮 | 129,172 / 8 轮 | **60,545 / 5 轮** | **-60.1%** | `skill`×1 + `read_skill_ref`×1 + `tavern_json`×2（0 `bash`） |
+| `04-batch-replace-rename` | 34,178 / 3 轮 | 53,914 / 5 轮 | **25,234 / 3 轮** | **-26.2%** | `tavern_json`×3（0 `bash`，反超原专用替换工具） |
+| `09-audit-and-fix-broken-card` | 187,680 / 12 轮 | 49,096 / 4 轮 | **34,056 / 4 轮** | **-81.9%** | `tavern_json`×3（`outline`→`read`→`patch`，0 复查、0 `bash`） |
+
+---
+
+## 7. 复现方式
 
 本机启动 `dsh-tavern` 后，在仓库根目录运行本地评测脚本：
 

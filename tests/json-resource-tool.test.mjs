@@ -114,6 +114,8 @@ test('tavern_json outline, batch read, search, textPatch, replaceAll and isolate
     ],
   }, exec)
   assert.equal(patchRes.valid, true)
+  assert.match(patchRes.text, /残留 0 处/)
+  assert.match(patchRes.text, /无需再调 outline\/read\/validate 复查/)
   const saved = JSON.parse(h.files['cards/demo.json'])
   assert.equal(saved.raw.data.first_mes, '第一段白玉茶盏。\n\n第二段保留句。')
   assert.deepEqual(saved.raw.data.tags, ['古风', '悬疑'])
