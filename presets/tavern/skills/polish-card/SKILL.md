@@ -10,7 +10,7 @@ description: "精修人物卡里的文字：开场白、示例对话、描述、
 ## 准备
 
 1. 用 `tavern_read_skill_reference` 读取本 Skill 的 [references/review-standards.md](references/review-standards.md)。这是前台精修使用的同一份审稿标准，开场白和示例对话照它审。
-2. 用 `tavern_read_card` 读取人物卡，用 `tavern_lorebook`（`action: "read"`）读取绑定的世界书。先通读设定，了解人物的性格、出身、口癖和世界观，再开始审。
+2. 用 `tavern_json`（`action: "outline"` 与 `action: "read"`）读取人物卡字段与绑定的世界书。先通读设定，了解人物的性格、出身、口癖和世界观，再开始审。
 3. 用户只点名了某一部分（例如“精修开场白”）时，只审那一部分。
 4. 按下面「文风联想」找好范本，再开始改。
 
@@ -56,8 +56,8 @@ description: "精修人物卡里的文字：开场白、示例对话、描述、
 
 ## 怎么改
 
-- **局部修改优先按段号/锚点提交**：先用 `tavern_read_card`（`action: "field"`, `numbered: true`）读取带 `[P1][P2]…` 段号的原文，再用 `tavern_update_card` 的 `fieldEdits` 按段号（`paragraph` / `startParagraph`+`endParagraph`）、首尾锚点或 `oldText` 局部替换，避免整段抄写误差。需要跨字段/全卡统一批量替换同一词句时，再用 `tavern_replace_card_text`（可用 `pointers` 限定范围、`expectedCount` 校验处数）。
-- 世界书条目（内置或独立绑定）用 `tavern_lorebook`（`action: "read"` 带 `numbered: true`，再用 `action: "update"` 配合 `contentEdits`）做局部修订。
+- **局部修改优先用 `tavern_json` 的 `textPatch`**：先用 `tavern_json`（`action: "read"`, `pointers: [...]`, `numbered: true`）读取带 `[P1][P2]…` 段号的原文，再用 `tavern_json`（`action: "patch"`）的 `textPatch` 按段号（`paragraph` / `startParagraph`+`endParagraph`）、首尾锚点或 `oldText` 局部替换，避免整段抄写误差。需要跨字段/全卡统一批量替换同一词句时，用 `patch` 里的 `replaceAll` 操作。
+- 世界书条目（内置 `/raw/data/character_book/entries/<idx>/content` 或独立 `worldbooks/...` 的 `/entries/<key>/content`）同样用 `tavern_json`（`read` 带 `numbered: true`，再 `patch` 配合 `textPatch`）做局部修订。
 - 要删某段就将 `newText` 写为空字符串；可以改短语、一句，也可以整段重写或压缩。
 - 措辞问题改短语或一句，替换要贴合人物和场面，不要换成另一个套话；拖沓的段落整段删去或压缩；需要调整顺序时，把涉及的整段作为 `find`，`replace` 写成调整好的版本。
 - 可以补动作、细节、对白，但情节走向、人物关系、设定事实不变；改完的地方要和前后文接得上。
@@ -70,4 +70,4 @@ description: "精修人物卡里的文字：开场白、示例对话、描述、
 
 全部改完后，先注明这次用的范本（出处），再按位置列出每处修改，从 1 起连续编号：位置（字段名或条目标题）、一句话理由、原文 → 改后（较长的只引开头和结尾）。最后附一句：要撤销某几处，告诉编号即可。
 
-用户要求撤销时，用 `tavern_update_card`（`fieldEdits`）或 `tavern_lorebook`（`contentEdits`）把对应位置的改后文字换回原文。
+用户要求撤销时，用 `tavern_json`（`action: "patch"` 的 `textPatch`）把对应位置的改后文字换回原文。

@@ -61,7 +61,45 @@ const RETIRED_TOOL_NAMES = new Set([
   'tavern_update_preset',
   'tavern_read_preset',
   'tavern_read_card_raw',
-  'tavern_search_card'
+  'tavern_search_card',
+  'tavern_read_card',
+  'tavern_update_card',
+  'tavern_replace_card_text',
+  'tavern_lorebook',
+  'tavern_preset',
+  'tavern_validate_card',
+  'tavern_audit_card'
+])
+
+function collectCardModeCallableTools() {
+  const turnSrc = readFileSync(path.join(ROOT, 'tavern-plugin/lib/domain/turn-orchestration.js'), 'utf8')
+  const cardBlock = turnSrc.match(/if \(mode === 'card'\) \{[\s\S]*?const names = \[([\s\S]*?)\]/)
+  assert.ok(cardBlock, '应能定位 mode === "card" 工具白名单')
+  const set = new Set([...cardBlock[1].matchAll(/'(tavern_[a-z0-9_]+)'/g)].map(m => m[1]))
+  if (cardBlock[1].includes('CARD_MEMORY_TOOLS')) set.add('tavern_memory')
+  if (cardBlock[1].includes('WORKBENCH_RUNTIME_TOOLS')) set.add('tavern_read_runtime_health')
+  if (cardBlock[1].includes('cordisToolNames')) {
+    const pkgDir = path.join(ROOT, 'tavern-plugin/packages')
+    for (const ext of ['.js', '.mjs', '.cjs']) {
+      for (const f of walkFiles(pkgDir, ext)) {
+        if (f.includes('/node_modules/') || f.includes('/vendor/')) continue
+        const src = readFileSync(f, 'utf8')
+        for (const m of src.matchAll(/(?:name:\s*['"]|['"])(tavern_[a-z0-9_]+)['"]/g)) {
+          set.add(m[1])
+        }
+      }
+    }
+  }
+  return set
+}
+
+// Play-mode-only tool names documented in mod/plugin API reference files.
+const PLAY_MODE_DOC_TOOLS = new Set([
+  'tavern_roll',
+  'tavern_check',
+  'tavern_recall_history',
+  'tavern_read_variables',
+  'tavern_use_skill'
 ])
 
 // Runtime identifiers that match tavern_* naming but are event names rather than tools.
@@ -103,6 +141,28 @@ test('卡片工作台工具白名单无重复、无废弃别名，且与 control
     assert.equal(RETIRED_TOOL_NAMES.has(name), false, `mode === "card" 不应包含已废弃工具 ${name}`)
     assert.ok(indexSrc.includes(`'${name}'`), `controlledToolNames 缺少工作台工具 ${name}`)
   }
+})
+
+test('所有内置 Skill 与卡片工作台提示词引用的 tavern_* 工具名均在 mode === "card" 实际可调用白名单中', () => {
+  const cardCallable = collectCardModeCallableTools()
+  const cardMdFiles = [
+    ...walkFiles(SKILLS_DIR, '.md'),
+    ...walkFiles(PROMPTS_DIR, '.md').filter(f => path.basename(f).startsWith('card-'))
+  ]
+  const errors = []
+  for (const file of cardMdFiles) {
+    const rel = path.relative(ROOT, file)
+    const text = readFileSync(file, 'utf8')
+    for (const m of text.matchAll(/`(tavern_[a-z0-9_]+)`/g)) {
+      const name = m[1]
+      if (NON_TOOL_IDENTIFIERS.has(name)) continue
+      if (PLAY_MODE_DOC_TOOLS.has(name) && (rel.includes('/references/') || rel.endsWith('create-skill/SKILL.md'))) continue
+      if (!cardCallable.has(name)) {
+        errors.push(`${rel} 引用了不在卡片工作台可调用白名单中的工具 \`${name}\``)
+      }
+    }
+  }
+  assert.deepEqual(errors, [])
 })
 
 test('所有内置 Skill 元数据完整、name 唯一，且所有相对 references 链接指向真实文件', () => {
