@@ -789,7 +789,7 @@ function useListReorder({ids,enabled,onMove}) {
   React.useEffect(()=>()=>live.current?.stop(),[]);
   // The row whose upper half holds y (insert in front of it), or null past the last row. Rows are read from the DOM, so a
   // windowed list counts only what is mounted — the rows around the pointer always are.
-  const beforeAt=(list,y)=>{for(const row of list.querySelectorAll('[data-reorder-id]')){const r=row.getBoundingClientRect();if(y<r.top+r.height/2)return row.dataset.reorderId;}return null;};
+  const beforeAt=(list,y)=>{for(const row of list.querySelectorAll('[data-reorder-id]')){if(row.closest('[role=listbox]')!==list)continue;const r=row.getBoundingClientRect();if(y<r.top+r.height/2)return row.dataset.reorderId;}return null;};
   // A drop that leaves the order as it is (onto itself or the row right after it) shows no marker and writes nothing.
   const changes=(id,before)=>{const at=ids.indexOf(id);return before!==id&&before!==(ids[at+1]??null);};
   function down(e,id) {

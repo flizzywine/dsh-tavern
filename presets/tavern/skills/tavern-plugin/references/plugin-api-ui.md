@@ -343,7 +343,7 @@ const stop = ctx.tavernUi.watchReply(gameId, (state) => {
 | `text` | 最新一条助手回复的纯文本；生成中是当前已写出的部分 |
 | `streaming` | 正在逐字写（已经拿到部分文字） |
 | `busy` | 这一轮还在跑（生成正文或执行工具），此时 `text` 可能还是上一轮 |
-| `tool` | 正在执行的工具名（如 `tavern_update_card`），拿不到时 `null` |
+| `tool` | 正在执行的工具名（如 `tavern_json`），拿不到时 `null` |
 | `cardSave` | 工作台最近一次落盘：`{ turn, path, createsCard, changed }`，没有时 `null` |
 | `cardSaved` | 这一轮刚创建的新卡路径（`createsCard`），否则 `null` |
 | `changed` | 这一轮改过或创建了这张卡（含工具直接保存），否则 `false` |

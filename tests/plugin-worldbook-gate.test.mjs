@@ -200,10 +200,12 @@ test('registerWorldbookGate：前台 playWorldBook 动态开关与动态修改�
   // 注册 gate：动态关闭 uid=1，动态开启并改写「隐藏剧情：深夜天台」的内容/常驻/触发词，同时尝试污染 context
   const seenContexts = []
   let manualDispose
+  let tavern
   const fiber = await root.plugin({
     name: 'gate-plugin',
     inject: ['tavern'],
     apply(ctx) {
+      tavern = ctx.tavern
       manualDispose = ctx.tavern.registerWorldbookGate(context => {
         seenContexts.push(structuredClone(context))
         // 故意尝试篡改 context，验证不会污染宿主
@@ -241,6 +243,13 @@ test('registerWorldbookGate：前台 playWorldBook 动态开关与动态修改�
   assert.equal(e2.content, '【动态投影】今夜天台微风正好，阶段 2 剧情已解锁。')
   assert.equal(e2.constant, true)
   assert.deepEqual(e2.primaryKeys, ['天台', '夜风'])
+
+  const savedEntries = await tavern.worldbook.listEntries('game-1')
+  assert.equal(seenContexts.length, 1, '读取保存条目不会调用闸门')
+  assert.equal(savedEntries.find(entry => entry.uid === 1).enabled, true)
+  const savedRooftop = savedEntries.find(entry => entry.uid === 2)
+  assert.equal(savedRooftop.enabled, false)
+  assert.equal(savedRooftop.content, '阶段二解锁的深夜天台设定。')
 
   // 宿主 chat.messages、磁盘卡片原条目均未被污染
   assert.equal(chat.messages[0].variables[0].stat_data.关系.阶段索引, 2)
@@ -426,7 +435,7 @@ test('ctx.tavern.worldbook：持久化 listEntries / setEntryEnabled / updateEnt
       '10': { uid: 10, comment: '独立设定', key: ['港湾'], content: '海港旧址。', disable: false, constant: false }
     }
   })
-  mem.seedCard('cards/standalone-bound.json', { name: '海港角色' })
+  mem.seedCard('cards/standalone-bound.json', { ...sampleEmbeddedCard(), name: '海港角色' })
   mem.setBinding('cards/standalone-bound.json', { kind: 'standalone', path: 'worldbooks/shared.json' })
 
   const games = {
@@ -438,7 +447,10 @@ test('ctx.tavern.worldbook：持久化 listEntries / setEntryEnabled / updateEnt
   const root = new cordis.Context()
   t.after(() => root.registry?.clear?.())
   const identities = new Map()
-  const cardScopes = new Map([['card-only-plugin', { cards: ['cards/linwei.json'] }]])
+  const cardScopes = new Map([
+    ['card-only-plugin', { cards: ['cards/linwei.json'] }],
+    ['harbor-plugin', { cards: ['cards/standalone-bound.json'] }]
+  ])
   const install = root.plugin.bind(root)
   root.plugin = (plugin, ...args) => {
     identities.set(plugin.name, { runtimeName: plugin.name, origin: cardScopes.has(plugin.name) ? 'card' : 'global' })
@@ -463,12 +475,16 @@ test('ctx.tavern.worldbook：持久化 listEntries / setEntryEnabled / updateEnt
 
   let globalTavern
   let cardTavern
+  let harborTavern
   await root.plugin({ name: 'global-wb-plugin', inject: ['tavern'], apply(ctx) { globalTavern = ctx.tavern } })
   await root.plugin({ name: 'card-only-plugin', inject: ['tavern'], apply(ctx) { cardTavern = ctx.tavern } })
+  await root.plugin({ name: 'harbor-plugin', inject: ['tavern'], apply(ctx) { harborTavern = ctx.tavern } })
   await tick()
 
   assert.equal(globalTavern.capabilities.worldbookGate, 1)
   assert.equal(globalTavern.capabilities.worldbookEntryControl, 1)
+  assert.equal(globalTavern.capabilities.boundWorldbookEntries, 1)
+  assert.equal(harborTavern.capabilities.boundWorldbookEntries, 1)
 
   // 1. listEntries 列出内嵌绑定世界书摘要
   const list1 = await globalTavern.worldbook.listEntries('game-1')
@@ -481,6 +497,8 @@ test('ctx.tavern.worldbook：持久化 listEntries / setEntryEnabled / updateEnt
 
   // 2. setEntryEnabled 按 uid 持久化切换开关并刷新版本号
   const revBefore = await mem.library.revision({ kind: 'card', cardPath: 'cards/linwei.json' })
+  assert.ok(revBefore)
+  assert.ok(list1.every(entry => entry.revision === revBefore))
   const toggled = await globalTavern.worldbook.setEntryEnabled('game-1', 2, true)
   assert.equal(toggled.uid, 2)
   assert.equal(toggled.enabled, true)
@@ -509,11 +527,15 @@ test('ctx.tavern.worldbook：持久化 listEntries / setEntryEnabled / updateEnt
   assert.equal(refreshed.title, '已解锁：深夜天台')
   assert.equal(refreshed.content, '持久化改写后的天台内容。')
   assert.equal(refreshed.enabled, true)
+  assert.equal(refreshed.revision, updated.revision)
 
   // 4. 独立世界书绑定同样支持真实读写与持久化
   const standaloneList = await globalTavern.worldbook.listEntries('game-standalone')
   assert.equal(standaloneList.length, 1)
   assert.equal(standaloneList[0].uid, 10)
+  assert.deepEqual(await harborTavern.worldbook.listEntries({ gameId: 'game-standalone' }), standaloneList)
+  assert.equal((await harborTavern.readWorldbook({ card: 'cards/standalone-bound.json' })).entries[0].sourceUid, 1)
+  await assert.rejects(harborTavern.readWorldbook({ path: 'worldbooks/shared.json' }), { code: 'TAVERN_PLUGIN_SCOPE' })
   await globalTavern.worldbook.setEntryEnabled('game-standalone', '独立设定', false)
   const parsedStandalone = JSON.parse(mem.files.get('worldbooks/shared.json'))
   assert.equal(parsedStandalone.entries['10'].disable, true, '独立世界书持久化写入 disable=true')
@@ -530,6 +552,32 @@ test('ctx.tavern.worldbook：持久化 listEntries / setEntryEnabled / updateEnt
   await assert.rejects(globalTavern.worldbook.updateEntry('game-1', 1, {}), TypeError)
   await assert.rejects(globalTavern.worldbook.updateEntry('game-1', 1, { unknownField: 123 }), /不支持修改世界书条目字段/)
   await assert.rejects(globalTavern.worldbook.updateEntry('game-1', '', { enabled: false }), TypeError)
+
+  // 多书按绑定顺序平铺，跳过不可用项，各条目保留自己的来源和版本。
+  mem.setBinding('cards/linwei.json', { kind: 'multiple', sources: [
+    { kind: 'standalone', path: 'worldbooks/shared.json' },
+    { kind: 'standalone', path: 'worldbooks/unavailable.json' },
+    { kind: 'embedded', cardPath: 'cards/linwei.json' }
+  ] })
+  const combined = await cardTavern.worldbook.listEntries('game-1')
+  const sharedSource = { kind: 'standalone', path: 'worldbooks/shared.json' }
+  const sharedRevision = await mem.library.revision(sharedSource)
+  assert.ok(sharedRevision)
+  assert.notEqual(sharedRevision, updated.revision)
+  assert.deepEqual(combined[0].source, sharedSource)
+  assert.equal(combined[0].uid, 10)
+  assert.equal(combined[0].revision, sharedRevision)
+  assert.equal(combined[0].enabled, false)
+  assert.deepEqual(combined.slice(1), list2)
+
+  const readWithRevision = mem.pluginWorldBooksDeps.read
+  mem.pluginWorldBooksDeps.read = async locator => {
+    const { revision: _revision, ...record } = await readWithRevision(locator)
+    return locator.kind === 'standalone' ? { ...record, revision: null } : record
+  }
+  const withoutVersions = await cardTavern.worldbook.listEntries('game-1')
+  assert.equal(withoutVersions[0].revision, null)
+  assert.ok(withoutVersions.slice(1).every(entry => !Object.hasOwn(entry, 'revision')))
 })
 
 test('受 registerWorldbookGate 管辖的纯文本常驻条目：不进入冻结 staticPrefix，关→开必注入一次，持续开启不重复，关→再开再次注入', { skip: !cordis }, async t => {
