@@ -275,9 +275,10 @@ export function createWorldBookLibrary(options = {}) {
         const descriptor = await descriptorOf(source, source.kind === 'card' && source.cardPath === normalized ? card : undefined, read)
         return { kind, source: descriptor.source, name: descriptor.name, available: true }
       }))
-      if (books.length === 0) return { kind: 'none', source: null, name: '', available: true }
-      if (books.length === 1) return books[0]
-      return { kind: 'multiple', books, source: books[0].source, name: books.map(book => book.name || '世界书不可用').join('、'), available: books.every(book => book.available) }
+      const revision = stored.compatibilityRevision ? { compatibilityRevision: stored.compatibilityRevision } : {}
+      if (books.length === 0) return { kind: 'none', source: null, name: '', available: true, ...revision }
+      if (books.length === 1) return { ...books[0], ...revision }
+      return { kind: 'multiple', books, source: books[0].source, name: books.map(book => book.name || '世界书不可用').join('、'), available: books.every(book => book.available), ...revision }
     }
     if (stored.kind === 'none') return { kind: 'none', source: null, name: '', available: true }
     if (stored.kind === 'standalone') {
@@ -368,7 +369,7 @@ export function createWorldBookLibrary(options = {}) {
   const snapshotViewCache = new WeakMap()
   const snapshotTemplateCache = new WeakMap()
 
-  async function resolveBound(cardPath, card, chat, templateOnly = false, includeGlobals = true) {
+  async function resolveBound(cardPath, card, chat, templateOnly = false, includeGlobals = true, overrideSources) {
     if (chat?.openingWorldbookSnapshot?.version === 1) {
       const snapshot = chat.openingWorldbookSnapshot
       if (snapshot.document === null) return null
@@ -400,6 +401,7 @@ export function createWorldBookLibrary(options = {}) {
     const records = new Map()
     const blankWorkspace = chat?.mode === 'card' && str(cardPath) === ''
     const normalizedCardPath = blankWorkspace ? '' : normalizePath(cardPath, 'card')
+    let compatibilityRevision
     function read(locator) {
       const source = sourceOf(locator)
       const key = JSON.stringify(source)
@@ -407,11 +409,12 @@ export function createWorldBookLibrary(options = {}) {
         source.kind === 'card' && source.cardPath === normalizedCardPath ? card : undefined, templateOnly))
       return records.get(key)
     }
-    let localSources = []
-    if (!blankWorkspace) {
+    let localSources = overrideSources ? [...overrideSources] : []
+    if (!blankWorkspace && !overrideSources) {
       card ??= await cards.read(normalizedCardPath)
       if (card === undefined) throw new Error('人物卡不存在: ' + normalizedCardPath)
       const current = await binding(normalizedCardPath, { card, read })
+      compatibilityRevision = current.compatibilityRevision
       if (current.available !== true) throw new Error('绑定的世界书不存在，请重新绑定或解绑')
       localSources = current.kind === 'multiple' ? current.books.map(book => book.source) : current.source ? [current.source] : []
     }
@@ -431,7 +434,7 @@ export function createWorldBookLibrary(options = {}) {
     const key = await unchangedStandaloneSet(sources)
     if (key !== null) {
       const cached = resolved.get(key)
-      if (cached !== undefined) { resolved.delete(key); resolved.set(key, cached); return forChat(cached, chat) }
+      if (cached !== undefined) { resolved.delete(key); resolved.set(key, cached); return forChat(cached, chat, compatibilityRevision) }
     }
     let record
     if (sources.length === 1) record = await read(sources[0])
@@ -441,7 +444,11 @@ export function createWorldBookLibrary(options = {}) {
       record = { source: books[0].source, generation: mergedGeneration(books), document: merged.document, mergedSources: merged.sources, view: inspectWorldBookDocument(merged.document) }
     }
     if (key !== null) remember(key, record)
-    return forChat(record, chat)
+    return forChat(record, chat, compatibilityRevision)
+  }
+
+  function previewBindings(cardPath, card, chat, sources) {
+    return resolveBound(cardPath, card, chat, false, true, sources)
   }
 
   // A game without its own copy re-resolves the library on every turn and view.
@@ -457,7 +464,8 @@ export function createWorldBookLibrary(options = {}) {
   const RESOLVED_LIMIT = 12
   // Only a merged book is game-local: one book writes back to the library, so a
   // script edit takes effect everywhere, while a merged set needs a private copy.
-  function forChat(record, chat) {
+  function forChat(record, chat, compatibilityRevision) {
+    if (compatibilityRevision) record = { ...record, compatibilityRevision }
     return record.mergedSources ? { ...record, localChatId: chat?.id } : record
   }
   function remember(key, record) {
@@ -644,7 +652,7 @@ export function createWorldBookLibrary(options = {}) {
     return await setBindings(normalized, books.map(book => book.source).concat([source]))
   }
 
-  async function setBindings(cardPath, locators) {
+  async function setBindings(cardPath, locators, transaction) {
     const normalized = normalizePath(cardPath, 'card')
     if (!Array.isArray(locators)) throw new Error('世界书绑定需要有序列表')
     const sources = locators.map(sourceOf)
@@ -657,7 +665,7 @@ export function createWorldBookLibrary(options = {}) {
         if (!owner?.character_book) throw new Error('该人物卡没有自带世界书')
       }
     }
-    await resources.bindMany(normalized, sources.map(source => source.kind === 'card' ? { kind: 'embedded', cardPath: source.cardPath } : source))
+    await resources.bindMany(normalized, sources.map(source => source.kind === 'card' ? { kind: 'embedded', cardPath: source.cardPath } : source), transaction)
     return await binding(normalized)
   }
 
@@ -723,6 +731,18 @@ export function createWorldBookLibrary(options = {}) {
       return await publish(record.source, saved?.card?.character_book ?? document, undefined, saved?.fileRevision)
     }
     await resources.write(record.source.path, JSON.stringify(document, null, 2))
+    if (afterWrite) {
+      forgetPath(record.source.path)
+      try { await afterWrite(document) }
+      catch (error) {
+        try {
+          await resources.write(record.source.path, JSON.stringify(record.document, null, 2))
+        } catch (rollback) {
+          throw new AggregateError([error, rollback], '本局世界书未同步，且无法恢复资料库世界书')
+        } finally { forgetPath(record.source.path) }
+        throw error
+      }
+    }
     return await publish(record.source, document, view)
   })
 
@@ -795,5 +815,5 @@ export function createWorldBookLibrary(options = {}) {
     return { removed: source.cardPath, kind: 'embedded' }
   }
 
-  return Object.freeze({ catalog, get, revision, setGlobal, binding, associations, bound, promptLayout, templateSnapshot, bind, setBindings, unbind, import: importBook, update, replaceNative, mutate, export: exportBook, characterBookForCard, rename: serializeMutation(rename), remove: serializeMutation(remove) })
+  return Object.freeze({ catalog, get, revision, setGlobal, binding, associations, bound, previewBindings, promptLayout, templateSnapshot, bind, setBindings, unbind, import: importBook, update, replaceNative, mutate, export: exportBook, characterBookForCard, rename: serializeMutation(rename), remove: serializeMutation(remove) })
 }

@@ -54,6 +54,10 @@ ctx.tavern.workbenchTask({
 
 兼容 SillyTavern 的卡内脚本可从 `SillyTavern.getContext().characters[characterId].data.extensions.regex_scripts` 读取本局人物卡的原始角色正则，包括没有开局世界书快照的存档。共享脚本运行时通过 `extensionSettings.tavern_helper.script.enabled.characters` 提供当前角色的脚本状态。该列表由宿主根据卡内脚本的加载清单生成，脚本启停在 Tavern 的人物卡脚本设置中管理。
 
+游玩中的 SillyTavern 扩展可从 `scripts/world-info.js` 读取 `world_info.charLore`、`world_names`，并调用 `loadWorldInfo` 和 `charSetAuxWorlds`。`charSetAuxWorlds` 使用当前角色 `avatar` 去掉最后一个扩展名后的键，把第二个参数作为完整辅助书列表，空列表解除辅助绑定。宿主保留主书，将变更应用到当前对话，并保存为该人物卡的默认绑定。新局继承最新绑定。同卡其他旧局有开局快照时继续使用各自的快照，无快照时随资料库绑定更新。
+
+`/api/settings/get` 在绑定会话时提供同一份兼容投影。设置保存和快照恢复不会把 `charLore` 当作可编辑的绑定数据。脚本应通过 `charSetAuxWorlds` 保存，并在成功后重新读取。
+
 ### `updateCardRaw({ card, operations })`
 
 用 JSON Pointer 改这张卡的工作版：
