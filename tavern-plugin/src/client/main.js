@@ -2071,6 +2071,22 @@ function clipReplayCore() {
 			assistantRendererFeature.register({ ctx: ctx, slots: slots });
 			storyTranscriptFeature.register({ ctx: ctx, slots: slots });
 			tavernReplyObserverFeature.register({ ctx: ctx, slots: slots });
+			ctx.inject(["inputTriggers"], function (child) {
+				if (!child.inputTriggers || typeof child.inputTriggers.registerSource !== "function") return;
+				child.effect(function () {
+					return child.inputTriggers.registerSource({
+						trigger: "@",
+						name: "tavern-card-ref",
+						showGroupTitle: false,
+						candidates: function () { return Promise.resolve([]); },
+						onPick: function () { return undefined; },
+						codec: {
+							clipboardText: function (ref) { return "@\"" + String(ref || "") + "\""; },
+							serialize: function (ref) { return Promise.resolve("@\"" + String(ref || "") + "\""); }
+						}
+					});
+				}, "dsh-tavern: card reference serializer");
+			});
 			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register({
 				name: "conversation.input.dock", id: "dsh-tavern-player-action-draft", order: 500
 			}, function (props) {
