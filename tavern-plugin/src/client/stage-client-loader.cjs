@@ -124,6 +124,8 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
             void refresh(current);
             return () => { if (holds.delete(token)) void refresh(current); };
         },
+        // A retained tab is still open even when another tab is current.
+        tracks: sessionId => current?.sessions.has(sessionId),
         loaded: () => Boolean(current?.fiber && !current.loading),
         start() {
             if (current) throw new Error('Stage client loader already started');

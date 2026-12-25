@@ -218,10 +218,10 @@
 				});
 				const watchStageClient = React.useCallback(function (changed) { return stageCapable ? stageClientProblem.subscribe(changed) : function () {}; }, [stageCapable]);
 				const stageBlocked = React.useSyncExternalStore(watchStageClient, function () { return stageCapable && stageClientProblem.get() !== null; });
-				const stageRefused = React.useSyncExternalStore(watchConsumers, function () { return stageCapable && tavernStageLeases.refused(sessionId); });
+				const stageDeclined = React.useSyncExternalStore(watchConsumers, function () { return stageCapable && tavernStageLeases.refused(sessionId, { includeOff: true }); });
 				const stageStood = React.useRef(false);
 				if (stageAttached) stageStood.current = true;
-				const stagePending = stageCapable && !stageAttached && !stageStood.current && stageWanted && !stageBlocked && !stageRefused;
+				const stagePending = stageCapable && !stageAttached && !stageStood.current && stageWanted && !stageBlocked && !stageDeclined;
                 const pageNeedsCast = stageCapable && !stageAttached && !stagePending;
                 React.useEffect(() => pageNeedsCast && typeof galStageHold === 'function' ? galStageHold() : undefined, [pageNeedsCast]);
                 if (typeof packUi !== 'undefined') packUi.stageScope.use();

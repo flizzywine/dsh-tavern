@@ -23,10 +23,10 @@ function dispose() {
     if (errors.length) throw new AggregateError(errors, 'Stage host cleanup failed');
 }
 const {galStageAvailable, galCoverChat, galUncover, galHandoverEnd, galActive, galMenuRequest, galEscapeLock, galLeave, galEnter, galEnterCurrent} = navigation;
-function useGalOn(sessionId) {
+function useGalOn(sessionId, onStageOff) {
     const enabled = React.useSyncExternalStore(galStageAvailable.subscribe, galStageAvailable.get);
     const active = React.useSyncExternalStore(galActive.subscribe, galActive.get);
-    const data = useBubbles(sessionId, enabled && Boolean(sessionId), undefined, true);
+    const data = useBubbles(sessionId, enabled && Boolean(sessionId), undefined, true, onStageOff);
     // The stage opens with 对话气泡 or 舞台模式 on for this card: either is a way the card shows on it (the two are independent).
     const available = !disposed && enabled && Boolean(data && data.cardPath && data.config && (data.config.enabled || data.config.stage?.enabled));
     // 舞台模式 in effect for this card (card-stage-settings.js effectiveCardStage, projected as config.stage.enabled): the one
@@ -150,7 +150,7 @@ function boundaryType() {
 // to the chat; the chat's way back is the header's 舞台 and a card's own opening (GalStageEntryButton). Inside the boundary: a failed
 // stage detaches and the game keeps its page view.
 function StageStandby(props) {
-    const state = useGalOn(props.sessionId);
+    const state = useGalOn(props.sessionId, leases.stageOff);
     const unreadable = React.useSyncExternalStore(watchSettings, () => settingsFailed(props.sessionId));
     React.useEffect(() => state.leasable ? leases.attach(props.sessionId) : undefined, [props.sessionId, state.leasable]);
     React.useEffect(() => { if (unreadable) leases.refuse(props.sessionId); }, [props.sessionId, unreadable]);

@@ -71,7 +71,7 @@ const bubbleStore = (function () {
     const visits = new Map();
     let lastVisit = 0;
     const visitOf = sessionId => visits.get(sessionId)?.id;
-    const givesNoStage = data => Boolean(data?.config && !data.config.enabled && !data.config.stage?.enabled);
+    const givesNoStage = data => Boolean(data?.config && !data.config.stage?.enabled);
     function remember(sessionId, entry) {
         entries.delete(sessionId); entries.set(sessionId, entry);
         while (entries.size > 64) entries.delete(entries.keys().next().value);
@@ -111,11 +111,24 @@ const bubbleStore = (function () {
         unread(sessionId) { const entry = entries.get(sessionId); return Boolean(entry && !entry.loading && !entry.data); },
         load: load,
         // A stage consumer stands on this session until released; consumers standing together share one visit.
-        visit(sessionId) {
+        visit(sessionId, onStageOff) {
             const visit = visits.get(sessionId) || { id: ++lastVisit, count: 0 };
             visits.set(sessionId, visit);
             visit.count++;
-            return () => { if (--visit.count === 0) visits.delete(sessionId); };
+            // Only a standby needs this signal. A cached off answer from another visit
+            // cannot decide while the new read is pending; a confirmed one survives a failed renewal.
+            let release;
+            const sync = () => {
+                const entry = entries.get(sessionId);
+                if (entry?.readIn === visit.id && givesNoStage(entry.data)) release ??= onStageOff(sessionId);
+                else { release?.(); release = null; }
+            };
+            if (onStageOff) { listeners.add(sync); sync(); }
+            return () => {
+                if (--visit.count === 0) visits.delete(sessionId);
+                listeners.delete(sync);
+                release?.();
+            };
         },
         loadForStage(sessionId) {
             const entry = entries.get(sessionId);
@@ -152,12 +165,12 @@ const bubbleStore = (function () {
     };
 })();
 // stage: the caller is the stage itself, wanted only while its service is up.
-function useBubbles(sessionId, wanted, select, stage = false) {
+function useBubbles(sessionId, wanted, select, stage = false, onStageOff) {
     const data = React.useSyncExternalStore(bubbleStore.subscribe, function () {
         const value = bubbleStore.get(sessionId);
         return select ? select(value) : value;
     });
-    React.useEffect(function () { if (wanted && stage) return bubbleStore.visit(sessionId); }, [wanted, sessionId, stage]);
+    React.useEffect(function () { if (wanted && stage) return bubbleStore.visit(sessionId, onStageOff); }, [wanted, sessionId, stage, onStageOff]);
     const asked = React.useRef(null);
     React.useEffect(function () {
         const again = wanted && asked.current === sessionId;

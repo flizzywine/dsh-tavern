@@ -52,6 +52,8 @@ const stageClientProblem = {
 // can be told apart. 'settings_off' is the host's answer that the card's stage is off, whoever or whatever made it say so.
 const STAGE_SETTINGS_LOST = {FORBIDDEN: 'revoked', CONSUMER_UNAVAILABLE: 'assets_unavailable', ASSET_LIBRARY_UNAVAILABLE: 'assets_unavailable'};
 function reportStageExit(sessionId, threw) {
+    // Dropping the last demand lowers availability before React unmounts the old chat.
+    if (!threw && stageClientLoader?.tracks?.(sessionId) === false) return;
     const away = stageClientProblem.get() || stageWantedOf(liveTavernView.getSnapshot(sessionId)) && !stageClientLoader?.availability.getSnapshot();
     const reason = threw ? 'render_error' : STAGE_SETTINGS_LOST[bubbleStore.lostTo(sessionId)] || (away ? 'service_unavailable' : 'settings_off');
     tavernPlayEvents.emit('stage_exit', sessionId, {reason});
