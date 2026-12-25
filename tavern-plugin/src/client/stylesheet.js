@@ -1,4 +1,4 @@
-const DSH_UI_LAYER_PREAMBLE = '@layer dsh.host, dsh.tokens, dsh.base, dsh.primitives, dsh.shell, dsh.features, dsh.plugins, dsh.skin, dsh.responsive;\n';
+const DSH_UI_LAYER_PREAMBLE = '@layer dsh.host, dsh.legacy, dsh.tokens, dsh.base, dsh.primitives, dsh.shell, dsh.features, dsh.plugins, dsh.responsive;\n';
 
 function appendEngineStylesheet(doc, style) {
     const tailAnchor = doc.head.querySelector(DSH_HOST_TAIL_STYLESHEET_SELECTOR);
@@ -6,32 +6,41 @@ function appendEngineStylesheet(doc, style) {
     else doc.head.appendChild(style);
 }
 
-function installTavernStylesheet(doc, css, features) {
-    css = DSH_UI_LAYER_PREAMBLE + css + '\n' + DSH_HOST_UPDATE_INDICATOR_CSS;
+function upsertEngineStyleNode(doc, key, text) {
+    let node = doc.querySelector('style[data-plugin-css="' + key + '"]');
+    if (!node) {
+        node = doc.createElement('style');
+        node.dataset.plugin = 'dsh-tavern-plugin';
+        node.dataset.pluginCss = key;
+        node.textContent = text;
+        appendEngineStylesheet(doc, node);
+    } else if (node.textContent !== text) {
+        node.textContent = text;
+    }
+    return node;
+}
+
+function installTavernStylesheet(doc, css, features, uiTokensCss, uiKitCss) {
+    // Legacy tavern.css and theme.css sit in @layer dsh.legacy (lowest business priority)
+    // so modern @dsh-tavern/ui tokens (@layer dsh.tokens) and primitives (@layer dsh.primitives)
+    // are strictly insulated from unlayered legacy selector overrides.
+    const layeredLegacy = DSH_UI_LAYER_PREAMBLE + '@layer dsh.legacy {\n' + css + '\n}\n@layer dsh.host {\n' + DSH_HOST_UPDATE_INDICATOR_CSS + '\n}';
     const id = 'dsh-tavern-plugin/tavern.css';
     const selector = '[data-plugin-css="' + id + '"]';
     const active = doc.__dshTavernStylesheet;
     if (active) { active.dispose(); delete doc.__dshTavernStylesheet; }
-    let style = doc.querySelector('style' + selector);
-    if (!style) {
-        style = doc.createElement('style');
-        style.dataset.plugin = 'dsh-tavern-plugin';
-        style.dataset.pluginCss = id;
-        style.textContent = css;
-        appendEngineStylesheet(doc, style);
-    } else if (style.textContent !== css) style.textContent = css;
+    const style = upsertEngineStyleNode(doc, id, layeredLegacy);
     const parts = Array.isArray(features) ? features : [features];
     for (let i = 0; i < parts.length; i++) {
         const key = i ? 'dsh-tavern-plugin/features-after-stage.css' : 'dsh-tavern-plugin/features.css';
-        let featureStyle = doc.querySelector('[data-plugin-css="' + key + '"]');
-        if (!featureStyle) {
-            featureStyle = doc.createElement('style');
-            featureStyle.dataset.pluginCss = key;
-            appendEngineStylesheet(doc, featureStyle);
-        }
-        // Rewriting identical text re-parses the whole feature sheet and lays the page out again;
-        // a reinstalled stylesheet with unchanged features must stay a no-op.
-        if (featureStyle.textContent !== parts[i]) featureStyle.textContent = parts[i];
+        const wrapped = parts[i] ? '@layer dsh.legacy {\n' + parts[i] + '\n}' : '';
+        upsertEngineStyleNode(doc, key, wrapped);
+    }
+    if (uiTokensCss) {
+        upsertEngineStyleNode(doc, 'dsh-tavern-plugin/ui-tokens.css', '@layer dsh.tokens {\n' + uiTokensCss + '\n}');
+    }
+    if (uiKitCss) {
+        upsertEngineStyleNode(doc, 'dsh-tavern-plugin/ui-kit.css', '@layer dsh.primitives {\n' + uiKitCss + '\n}');
     }
     // Retire old link loaders only after the bundled styles are installed.
     for (const node of doc.querySelectorAll(selector)) if (node !== style) node.remove();

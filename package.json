@@ -55,7 +55,6 @@
         "@deepseek-ai/dsh-web-app",
         "dsh-web-mobile",
         "dsh-better-sidebar",
-        "dsh-dream-skin",
         "dsh-tavern-plugin",
         "dsh-tavern-remote",
         "dsh-asset-library",

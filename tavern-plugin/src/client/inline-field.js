@@ -97,6 +97,15 @@ function overlayInstall() {
     document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !event.defaultPrevented) overlayEscape(event); });
 }
 function overlayPush(entry) {
+    if (typeof window !== "undefined" && window.__dshTavernOverlayStack && typeof window.__dshTavernOverlayStack.push === "function") {
+        const reg = window.__dshTavernOverlayStack;
+        const id = "legacy-overlay-" + (reg.nextId++);
+        return reg.push({
+            id: id,
+            getNodes: function () { return (entry.nodes && entry.nodes()) || []; },
+            onClose: function (reason) { entry.close && entry.close(reason); }
+        });
+    }
     overlayInstall(); overlayStack.push(entry);
     return function () { const at = overlayStack.indexOf(entry); if (at >= 0) overlayStack.splice(at, 1); };
 }

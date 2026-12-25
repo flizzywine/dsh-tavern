@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "baseUrl": ".",
+    "typeRoots": ["../../dsh-tavern-ui-dumi/node_modules/@types"],
+    "paths": {
+      "react": ["../../dsh-tavern-ui-dumi/node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["../../dsh-tavern-ui-dumi/node_modules/@types/react/jsx-runtime.d.ts"],
+      "react-dom": ["../../dsh-tavern-ui-dumi/node_modules/@types/react-dom/index.d.ts"],
+      "@dsh-tavern/ui": ["../../dsh-tavern-ui-dumi/kit/dist/index.d.ts"],
+      "@dsh-tavern/ui/*": ["../../dsh-tavern-ui-dumi/kit/dist/*"]
+    }
+  },
+  "include": ["src/ui/**/*"]
+}

@@ -1,0 +1,66 @@
+import React from 'react'
+import * as UI from '@dsh-tavern/ui'
+import {
+  TavernUiRoot,
+  getGlobalTavernBridge,
+  getGlobalTavernUiController,
+  setGlobalTavernBridge,
+  useRpc,
+  useT,
+  useTavernBridge,
+  type TavernClientBridge,
+} from './bridge.tsx'
+import { HostJsonBlock, HostMarkdown } from './host-rich.tsx'
+
+/**
+ * Mounts a single persistent <TavernUIProvider renderOverlayHost /> into document.body
+ * so imperative confirm / prompt / toast calls from both modern TSX and legacy JS
+ * share one OverlayStack and one Portal host.
+ */
+export function mountGlobalOverlayHost(
+  ReactDOM: { createRoot?: (el: Element) => { render: (node: React.ReactNode) => void; unmount: () => void } } | null,
+  bridge: TavernClientBridge,
+): () => void {
+  setGlobalTavernBridge(bridge)
+  if (typeof document === 'undefined' || !document.body || !ReactDOM?.createRoot) {
+    return () => {
+      if (getGlobalTavernBridge() === bridge) setGlobalTavernBridge(null)
+    }
+  }
+  let container = document.getElementById('dsh-tavern-ui-overlay-host')
+  if (!container) {
+    container = document.createElement('div')
+    container.id = 'dsh-tavern-ui-overlay-host'
+    container.dataset.dshTavernOverlayHost = 'true'
+    document.body.appendChild(container)
+  }
+  const root = ReactDOM.createRoot(container)
+  root.render(
+    <TavernUiRoot bridge={bridge} renderOverlayHost>
+      {null}
+    </TavernUiRoot>,
+  )
+  return () => {
+    try {
+      root.unmount()
+    } catch {
+      // ignore unmount race during hot reload
+    }
+    container?.remove()
+    if (getGlobalTavernBridge() === bridge) setGlobalTavernBridge(null)
+  }
+}
+
+export {
+  UI,
+  TavernUiRoot,
+  setGlobalTavernBridge,
+  getGlobalTavernBridge,
+  getGlobalTavernUiController,
+  useTavernBridge,
+  useRpc,
+  useT,
+  HostMarkdown,
+  HostJsonBlock,
+}
+export type { TavernClientBridge }

@@ -11,6 +11,24 @@ window.__ModuleLoader__.load({
 			let DshUi = require("@deepseek-ai/dsh-client-ui-primitives");
 			// portals the sidebar theme menu into the host logo row.
 			let ReactDOM = (function () { try { return require("react-dom"); } catch (_) { return null; } })();
+			let ReactDOMClient = (function () { try { return require("react-dom/client"); } catch (_) { return ReactDOM; } })();
+			const tavernModernUi = (function () {
+				function modernRequire(id) {
+					if (id === "react") return React;
+					if (id === "react-dom") return ReactDOM;
+					if (id === "react/jsx-runtime" || id === "react/jsx-dev-runtime") {
+						try { return require(id); } catch (_) {
+							const jsx = function (type, props, key) {
+								if (key === undefined) return React.createElement(type, props);
+								return React.createElement(type, Object.assign({}, props, { key: key }));
+							};
+							return { Fragment: React.Fragment, jsx: jsx, jsxs: jsx, jsxDEV: jsx };
+						}
+					}
+					return require(id);
+				}
+				return (__TAVERN_MODERN_UI_FACTORY__)(modernRequire);
+			})();
 
 		// @include i18n.js
 
@@ -22,7 +40,7 @@ window.__ModuleLoader__.load({
 		// @include stylesheet.js
         // @include surfaces.cjs
 		// @include hscroll.js
-		if (typeof document !== "undefined") { installTavernStylesheet(document, __TAVERN_BUNDLED_CSS__, __TAVERN_FEATURE_CSS__);  }
+		if (typeof document !== "undefined") { installTavernStylesheet(document, __TAVERN_BUNDLED_CSS__, __TAVERN_FEATURE_CSS__, __TAVERN_UI_TOKENS_CSS__, __TAVERN_UI_KIT_CSS__);  }
 		// @include hidden-confirms.js
 		// @include spinner.js
 		// @include panel-loading.cjs
@@ -1804,6 +1822,39 @@ function clipReplayCore() {
 				});
 			});
 			if (typeof ctx.provide === "function") ctx.provide("tavernUi", tavernUiExtensions.service);
+			if (tavernModernUi && typeof tavernModernUi.mountGlobalOverlayHost === "function") {
+				const modernBridge = {
+					rpc: rpc,
+					t: function (key, params, fallback) {
+						if (typeof globalThis.__dshTavernT === "function") {
+							const out = globalThis.__dshTavernT(key, params);
+							if (out !== undefined && out !== null) return out;
+						}
+						return fallback !== undefined ? fallback : key;
+					},
+					isZh: function () { return typeof isTavernZh === "function" ? isTavernZh() : true; },
+					openSidebarTab: function (seed, options) { return openTavernSidebarTab(ctx, seed, options); },
+					notifyDataChanged: function (topics, source) { if (typeof notifyTavernDataChanged === "function") notifyTavernDataChanged(topics, source); },
+					notifySettingsChanged: function () { if (typeof notifyTavernDataChanged === "function") notifyTavernDataChanged(["settings"], "ui"); },
+					reportError: function (contextLabel, error) { if (typeof tavernErrorHub !== "undefined" && tavernErrorHub?.report) tavernErrorHub.report(contextLabel, error); },
+					askConfirm: function (message, options) { return askTavernConfirm(message, options); },
+					hostDshUi: DshUi,
+					ctx: ctx,
+					runtime: {
+						liveTavernView: typeof liveTavernView !== "undefined" ? liveTavernView : null,
+						tavernErrorHub: typeof tavernErrorHub !== "undefined" ? tavernErrorHub : null,
+						tavernCardImageUrl: typeof tavernCardImageUrl === "function" ? tavernCardImageUrl : null,
+						noteTavernCardCoverChanged: typeof noteTavernCardCoverChanged === "function" ? noteTavernCardCoverChanged : null,
+						importTavernCardFile: typeof importTavernCardFile === "function" ? importTavernCardFile : null,
+						openSettingsSection: typeof openSettingsSection === "function" ? openSettingsSection : null,
+						packClient: typeof packClient === "function" ? packClient : null,
+						packNav: typeof packNav !== "undefined" ? packNav : null,
+					}
+				};
+				ctx.effect(function () {
+					return tavernModernUi.mountGlobalOverlayHost(ReactDOMClient, modernBridge);
+				}, "dsh-tavern: modern ui overlay host");
+			}
 			if (typeof ctx.provide === "function") ctx.provide("tavernLauncherUi", {
 				AboutModal: TavernAboutModal,
 				HostCompatibility: TavernLauncherHostCompatibility
