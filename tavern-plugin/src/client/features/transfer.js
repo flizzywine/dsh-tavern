@@ -907,6 +907,17 @@ function createTransferFeatureModule() {
 		}
 
 		const exportInfo = buildExportProgressInfo()
+		const ModernTransfer = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.ResourcesAndTransfer?.TransferUi
+		if (ModernTransfer) return h(ModernTransfer, { model: {
+			busy, loadingCatalog, catalog, groups, parts, fileInput, bodyRef, mode, setMode, error,
+			importing, stats, chatsSelected, includeImages, setIncludeImages, exported, exportInfo,
+			exportRef, savingExport, openParts, setOpenParts, openImport, setOpenImport,
+			refresh, chosenItems, totalBytes, partBytes, isSelected, togglePart, toggleItem,
+			quickSelect, setSelected, setExported, fmtBytes, fmtTime, saveExport, submitExport,
+			pickImportFile, readImportFile, downloadMigrationScript, planTotals, setPolicy,
+			toggleImportPart, toggleImportItem, undoImport, setImporting, applyProgressText, applyImport,
+			hasNativeDownload: function () { return typeof hasNativeTavernDownload === "function" && hasNativeTavernDownload() }
+		} })
 
 		return h("div", { className: "dsh-tavern-transfer" },
 			h("div", { className: "dsh-tavern-status-head dsh-tavern-transfer-head" },

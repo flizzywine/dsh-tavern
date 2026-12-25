@@ -543,6 +543,18 @@
 			const layoutBtnLabel = layoutSum
 				? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.196e3c2b", { p0: layoutSum.totalCount, p1: wblFmtTokens(layoutSum.totalTokens) }) : ("常驻排布：当前启用的 " + layoutSum.totalCount + " 条 · " + wblFmtTokens(layoutSum.totalTokens)))
 				: (globalThis.__dshTavernT?.("common.31e7951f") ?? "常驻排布");
+			const ModernWorldBookLibrary = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.WorldbookWorkbench?.WorldBookLibraryUi;
+			if (ModernWorldBookLibrary) return h(ModernWorldBookLibrary, {
+				catalog: catalog, loading: loading, error: error, catalogWarning: catalogWarning, busy: busy,
+				rows: rows, shown: shown, searchQuery: searchQuery, setSearchQuery: setSearchQuery,
+				sortMode: sortMode, sortReversed: sortReversed, sorts: WORLD_BOOK_SORTS, changeSortMode: changeSortMode, setSortReversed: setSortReversed,
+				scope: scope, cardPath: catalog && catalog.sessionCardPath || "", mention: sessionMode === "card",
+				sourceLabel: worldBookSourceLabel, recallSteps: WORLD_BOOK_RECALL_STEPS, recallNotes: WORLD_BOOK_RECALL_NOTES,
+				layoutBtnLabel: layoutBtnLabel, onLayout: function () { setLayoutOpen(true); }, refresh: refresh,
+				onImport: importFile, onOpen: function (row) { load(row.source); },
+				onMention: function (row) { props.appendMention("worldbook", row.resourcePath, row.name); },
+				onCopy: copyBook, onExport: exportBook, onDelete: function (row) { remove(row.source, row.name, row.revision); }
+			});
 			return h("div", { className: "fork-tab-scroll dsh-tavern-wblib" }, h("div", { className: "ap-ui ap-library" },
 				h("header", { className: "ap-head" },
 					h("h2", null, (globalThis.__dshTavernT?.("worldbookLibrary.4fc71981") ?? "世界书库"), h(WorldBookRecallGuide))),

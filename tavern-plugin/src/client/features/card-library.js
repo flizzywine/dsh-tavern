@@ -16,7 +16,16 @@ function cardExportFormats(hasImage, exportFile, encrypt) {
 
 // One long text of the card page (角色描述, 开场白 …): a row that reads › label · its first line; open, the whole text reads as
 // plain prose (no box), and ✎ (or a double click) turns it into the field, which saves when it is left.
-function CardTextFold({ label, value, open, onToggle, onCommit, disabled }) {
+function CardTextFold(props) {
+    const modern = typeof tavernModernUi !== 'undefined' && tavernModernUi && tavernModernUi.workbenches && tavernModernUi.workbenches.CardLibrary;
+    if (modern && modern.CardTextFoldUi) return React.createElement(modern.CardTextFoldUi, Object.assign({}, props, {
+        InlineField,
+        editLabel: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.99341213", { p0: props.label }) : ("编辑" + props.label)),
+        editTitle: (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑")
+    }));
+    return React.createElement(CardTextFoldLegacy, props);
+}
+function CardTextFoldLegacy({ label, value, open, onToggle, onCommit, disabled }) {
     const h = React.createElement, [editing, setEditing] = React.useState(false);
     const preview = String(value || "").replace(/\s+/g, " ").trim();
     return h("div", { className: "dsh-card-fold", "data-open": open || undefined },
@@ -350,11 +359,13 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const visible = organization.visible;
 			// "@" quotes a card into the card workspace conversation; only there does it mean anything.
 			const mentionButton = sessionMode === "card" ? function (item) { return dshCardIconButton({ icon: h("span", { className: "dsh-tavern-card-mention-glyph", "aria-hidden": true }, "@"), className: "dsh-tavern-card-mention dsh-tavern-card-corner-btn", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.142f7b48", { p0: item.name }) : ("在对话中引用：" + item.name)), title: (globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用"), onClick: function (event) { event.stopPropagation(); props.appendMention(item.path, item.name); } }); } : null;
+			const headerActions = h("div", { className: "dsh-tavern-library-head-actions" },
+				h(MobileCardImportButton, { inputRef: importInput, activateRef: mobileImport, batch: false, disabled: busy, onImported: async function (imported) { await refreshCards(); await loadCard(imported.path); notifyTavernDataChanged(["cards"], "cards"); } }),
+				h("input", { ref: importInput, type: "file", multiple: true, accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) { const files = Array.from(event.target.files || []); event.target.value = ""; void importCardFiles(files); } }));
+			const libraryTitle = (globalThis.__dshTavernT?.("cardLibrary.b72f199d") ?? "人物卡库");
+			const modernLibrary = typeof tavernModernUi !== "undefined" && tavernModernUi && tavernModernUi.workbenches && tavernModernUi.workbenches.CardLibrary;
 			return h("div", { className: "dsh-tavern-library dsh-tavern-card-library" + (libraryDrop.dragging ? " is-dropping" : ""), 'aria-busy': !!transferStatus, ...libraryDrop.handlers },
-				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("cardLibrary.b72f199d") ?? "人物卡库")),
-					h("div", { className: "dsh-tavern-library-head-actions" },
-						h(MobileCardImportButton, { inputRef: importInput, activateRef: mobileImport, batch: false, disabled: busy, onImported: async function (imported) { await refreshCards(); await loadCard(imported.path); notifyTavernDataChanged(["cards"], "cards"); } }),
-						h("input", { ref: importInput, type: "file", multiple: true, accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) { const files = Array.from(event.target.files || []); event.target.value = ""; void importCardFiles(files); } }))),
+				modernLibrary && modernLibrary.CardLibraryHeaderUi ? h(modernLibrary.CardLibraryHeaderUi, { title: libraryTitle, actions: headerActions }) : h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, libraryTitle), headerActions),
 				// Only while importing, or to say how the last import went.
 				transferStatus || importStatus ? h("div", { className: "dsh-tavern-question-sub dsh-tavern-card-import-hint", role: "status", 'aria-live': 'polite', style: { display: 'flex', alignItems: 'center', gap: 10 } },
 					transferStatus ? h('span', { style: { flexShrink: 0 }, 'aria-hidden': true }, h(Spinner)) : null,

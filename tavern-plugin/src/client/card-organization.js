@@ -4,12 +4,18 @@ function dshCardUi() {
   return typeof DshUi !== 'undefined' && DshUi ? DshUi : null;
 }
 
+function dshCardModernUi() {
+  return typeof tavernModernUi !== 'undefined' && tavernModernUi && tavernModernUi.UI || null;
+}
+
 // React.forwardRef / React.memo components are objects with $$typeof or render(), not plain functions.
 function dshCardIsComponent(value) {
   return typeof value === 'function' || (value !== null && typeof value === 'object' && ('$$typeof' in value || typeof value.render === 'function'));
 }
 
 function dshCardHasTooltip() {
+  const modern = dshCardModernUi();
+  if (modern && dshCardIsComponent(modern.Tooltip)) return true;
   const ui = dshCardUi();
   return Boolean(ui && dshCardIsComponent(ui.Tooltip));
 }
@@ -56,9 +62,26 @@ const DSH_CARD_ICON_MAP = {
   chevRight: ['IconChevronRightOutlineRegular'],
   script: ['IconPlanOutlineRegular']
 };
+const DSH_CARD_REGISTERED_ICONS = new WeakMap();
 
 function dshCardIcon(name, size = 15, extraClass = '') {
   const h = React.createElement;
+  const modern = dshCardModernUi();
+  if (modern && dshCardIsComponent(modern.Icon) && typeof modern.registerIcons === 'function' && DSH_CARD_ICON_PATHS[name]) {
+    // Register the existing artwork so filled stars and sort direction retain their meaning.
+    const iconName = 'dsh-card-' + name + '-' + size;
+    let registered = DSH_CARD_REGISTERED_ICONS.get(modern);
+    if (!registered) { registered = new Set(); DSH_CARD_REGISTERED_ICONS.set(modern, registered); }
+    if (!registered.has(iconName)) {
+      modern.registerIcons({ [iconName]: () => h('svg', {
+        viewBox: '0 0 24 24', width: size, height: size,
+        fill: name === 'starFilled' ? 'currentColor' : 'none', stroke: 'currentColor',
+        strokeWidth: name === 'more' ? 2.4 : 1.75, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true
+      }, h('path', { d: DSH_CARD_ICON_PATHS[name] })) });
+      registered.add(iconName);
+    }
+    return h(modern.Icon, { name: iconName, size, className: extraClass ? 'dsh-card-ui-icon ' + extraClass : 'dsh-card-ui-icon' });
+  }
   const ui = dshCardUi();
   const candidates = DSH_CARD_ICON_MAP[name];
   if (ui && candidates) {
@@ -80,6 +103,8 @@ function dshCardIcon(name, size = 15, extraClass = '') {
 }
 
 function dshCardTooltip(label, child, side = 'bottom') {
+  const modern = dshCardModernUi();
+  if (label && modern && dshCardIsComponent(modern.Tooltip)) return React.createElement(modern.Tooltip, { label, side }, child);
   const ui = dshCardUi();
   if (!label || !ui || !dshCardIsComponent(ui.Tooltip)) return child;
   return React.createElement(ui.Tooltip, { label, side, portal: true }, child);
@@ -91,6 +116,11 @@ function dshCardButton(props, ...children) {
   const { variant = 'outline', size = 'sm', icon, danger, className = '', ...rest } = props || {};
   const toneClass = danger ? ' is-danger' : '';
   const fullClass = ('dsh-card-ui-btn is-' + variant + ' is-' + size + toneClass + (className ? ' ' + className : '')).trim();
+  const modern = dshCardModernUi();
+  if (modern && dshCardIsComponent(modern.Button)) {
+    const mappedVariant = variant === 'primary' ? 'primary' : variant === 'ghost' ? 'ghost' : 'outline';
+    return h(modern.Button, Object.assign({ variant: mappedVariant, size, icon, danger, className: fullClass }, rest), ...children);
+  }
   if (ui && dshCardIsComponent(ui.Button)) {
     const mappedVariant = variant === 'primary' ? 'primary' : variant === 'ghost' ? 'ghost' : 'outline';
     return h(ui.Button, Object.assign({ variant: mappedVariant, size, icon, className: fullClass }, rest), ...children);
@@ -105,6 +135,15 @@ function dshCardIconButton(props) {
   const cls = ('dsh-card-ui-icon-btn' + (active ? ' is-active' : '') + (danger ? ' is-danger' : '') + (className ? ' ' + className : '')).trim();
   const tipText = title || label;
   const hasNativeTip = Boolean(tipText && dshCardHasTooltip());
+  const modern = dshCardModernUi();
+  if (modern && dshCardIsComponent(modern.IconButton) && icon && icon.type === modern.Icon && icon.props && icon.props.name) {
+    const btn = React.createElement(modern.IconButton, Object.assign({
+      name: icon.props.name, label, variant: 'ghost', size: 'sm', tooltip: false, danger,
+      className: 'dsh-card-ui-btn is-ghost is-sm' + (danger ? ' is-danger ' : ' ') + cls,
+      title: hasNativeTip ? undefined : tipText, 'data-on': active ? true : undefined
+    }, rest));
+    return dshCardTooltip(tipText, btn, tooltipSide);
+  }
   const btn = dshCardButton(Object.assign({
     variant: 'ghost', size: 'sm', className: cls,
     'aria-label': label,
@@ -118,6 +157,11 @@ function dshCardInput(props) {
   const h = React.createElement;
   const ui = dshCardUi();
   const { className = '', ...rest } = props || {};
+  const modern = dshCardModernUi();
+  if (modern && dshCardIsComponent(modern.Input)) {
+    const hostClass = ('dsh-card-ui-input-host' + (className ? ' ' + className : '')).trim();
+    return h(modern.Input, Object.assign({ className: hostClass }, rest));
+  }
   if (ui && dshCardIsComponent(ui.Input)) {
     const hostClass = ('dsh-card-ui-input-host' + (className ? ' ' + className : '')).trim();
     return h(ui.Input, Object.assign({ className: hostClass }, rest));
@@ -132,6 +176,10 @@ function dshCardPill(props, ...children) {
   const ui = dshCardUi();
   const { active, className = '', ...rest } = props || {};
   const fullClass = ('dsh-card-ui-pill' + (active ? ' is-active' : '') + (className ? ' ' + className : '')).trim();
+  const modern = dshCardModernUi();
+  if (modern && dshCardIsComponent(modern.Button)) {
+    return h(modern.Button, Object.assign({ variant: 'ghost', size: 'sm', className: fullClass, 'aria-pressed': Boolean(active) }, rest), ...children);
+  }
   if (ui && dshCardIsComponent(ui.Pill)) {
     return h(ui.Pill, Object.assign({ active: Boolean(active), className: fullClass }, rest), ...children);
   }
@@ -143,6 +191,11 @@ function dshCardTag(props, ...children) {
   const ui = dshCardUi();
   const { tone = 'quiet', className = '', ...rest } = props || {};
   const fullClass = ('dsh-card-ui-tag' + (className ? ' ' + className : '')).trim();
+  const modern = dshCardModernUi();
+  if (modern && dshCardIsComponent(modern.Badge)) {
+    const mappedTone = ['accent', 'success', 'warning', 'error'].includes(tone) ? tone : 'neutral';
+    return h(modern.Badge, Object.assign({ tone: mappedTone, className: fullClass }, rest), ...children);
+  }
   if (ui && dshCardIsComponent(ui.Tag)) {
     return h(ui.Tag, Object.assign({ tone, className: fullClass }, rest), ...children);
   }
@@ -398,7 +451,8 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
     const hasStarred = !scripts && cards.some(card => card.starred);
     const showPills = !scripts && (tags.length > 0 || hasStarred || active);
     const ui = dshCardUi();
-    const nativeInput = Boolean(ui && dshCardIsComponent(ui.Input));
+    const modern = dshCardModernUi();
+    const nativeInput = Boolean(modern && dshCardIsComponent(modern.Input) || ui && dshCardIsComponent(ui.Input));
     const tagManagerBody = tags.length ? h('div', { className: 'dsh-tavern-group-manager-list' }, tags.map(tag => h('div', { key: tag, className: 'dsh-tavern-group-manager-row' },
       h('span', null, tag),
       dshCardButton({ variant: 'ghost', size: 'sm', disabled, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faa99d6d", { p0: tagLabel, p1: tag }) : ('重命名' + tagLabel + '：' + tag)), onClick: () => nameTag(tag) }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")),

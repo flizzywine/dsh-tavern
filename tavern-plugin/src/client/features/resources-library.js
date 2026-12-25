@@ -644,6 +644,14 @@
 					});
 				}
 
+				const ModernResources = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.ResourcesAndTransfer?.ResourcesLibraryUi;
+				if (ModernResources) return h(ModernResources, { model: {
+					resources, loaded, organization, busy, error, sourceInput, importSourceResource, refresh,
+					appendMention: props.appendMention, renameResource, deleteResource, formatCharsCompact, formatScriptStats,
+					guide: h(ScriptLibraryGuide),
+					open: function (item, read) { setOpenedPath(item.path); setReading(read); }
+				} });
+
 				// ST JSONL files may have no registered MIME type, so let the importer check the file.
 				const importButton = h(packUi.IconButton, {
 					icon: "download",

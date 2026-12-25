@@ -220,6 +220,9 @@ function createWorldBookSwitcherFeatureModule() {
 				const root = rootRef.current;
 				if (!root || root.contains(event.target)) return;
 				if (state.anchor && state.anchor.contains(event.target)) return;
+				// The modern picker portals its menu alongside the panel, outside the clipped shell.
+				const portal = root.parentElement;
+				if (portal && portal.hasAttribute("data-worldbook-switcher-portal") && portal.contains(event.target)) return;
 				// the book menu (InlineField) opens in the shared popup layer on <body>; a pick there is inside.
 				if (event.target && event.target.closest && event.target.closest(".fork-inline-layer")) return;
 				closeWorldBookSwitcher();
@@ -282,6 +285,13 @@ function createWorldBookSwitcherFeatureModule() {
 				.some(value => String(value || "").toLocaleLowerCase().includes(needle));
 		}) : allEntries;
 		const groups = wbCatalogGroups(catalog);
+		const ModernWorldBookSwitcher = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.WorldbookWorkbench?.WorldBookSwitcherUi;
+		if (ModernWorldBookSwitcher) return h(ModernWorldBookSwitcher, {
+			rootRef: rootRef, geometry: geometry, book: book, groups: groups, entries: entries, allEntries: allEntries,
+			loading: loading, error: error, query: query, needle: needle, setQuery: setQuery,
+			selectKey: function (value) { const row = (catalog ? catalog.all : []).find(item => item.key === value); if (row) void selectRow(row); },
+			openLibrary: openLibrary, toggleEntry: function (entry, enabled) { void toggleEntry(entry, enabled); }, rowLabel: wbRowLabel
+		});
 
 		return h("div", {
 			ref: rootRef,

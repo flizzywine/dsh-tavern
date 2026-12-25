@@ -13,6 +13,7 @@ window.__ModuleLoader__.load({
 			let ReactDOM = (function () { try { return require("react-dom"); } catch (_) { return null; } })();
 			let ReactDOMClient = (function () { try { return require("react-dom/client"); } catch (_) { return ReactDOM; } })();
 			const tavernModernUi = (function () {
+				if (!React || typeof React.createContext !== "function") return null;
 				function modernRequire(id) {
 					if (id === "react") return React;
 					if (id === "react-dom") return ReactDOM;

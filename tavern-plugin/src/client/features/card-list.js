@@ -171,6 +171,16 @@
 					if (allSelected) setPaths(previous => previous.filter(path => !visible.some(card => card.path === path)));
 					else setPaths(previous => Array.from(new Set(previous.concat(visible.map(card => card.path)))));
 				}
+				const modern = typeof tavernModernUi !== "undefined" && tavernModernUi && tavernModernUi.workbenches && tavernModernUi.workbenches.CardLibrary;
+				if (modern && modern.CardBatchToolbarUi) return h(modern.CardBatchToolbarUi, {
+					notice, label: (globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),
+					exitLabel: (globalThis.__dshTavernT?.("common.c194fdd6") ?? "退出多选"),
+					count: selected.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.ecf401e4", { p0: selected.length }) : ("已选 " + selected.length + " 张")) : (globalThis.__dshTavernT?.("cardList.f43e0937") ?? "点卡片选择"),
+					selectLabel: allSelected ? (globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选") : (globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选"),
+					deleteLabel: running.current ? (globalThis.__dshTavernT?.("common.91647936") ?? "正在删除…") : (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),
+					busy, selectDisabled: busy || !visible.length, deleteDisabled: busy || !selected.length,
+					onExit: reset, onSelect: toggleAll, onDelete: removeSelected, extra
+				});
 				return h("div", { className: "dsh-tavern-card-batch-dock" },
 					notice ? h("div", { role: "status", className: "dsh-tavern-card-batch-notice" }, notice) : null,
 					h("div", { className: "dsh-tavern-card-batch", role: "toolbar", "aria-label": (globalThis.__dshTavernT?.("common.83c68005") ?? "多选") },
