@@ -199,7 +199,7 @@
 					publish(Object.fromEntries(Object.entries(scopes).filter(([id]) => kept.has(id)).map(([id, cards]) =>
 						[id, cards.filter(path => reply.scopes[id]?.includes(path))])));
 				},
-				async afterSync(current, before, signature) {
+				async afterSync(current, before, signature, narrowSnapshot) {
 					// The host shares concurrent scope reads. Drain any pre-change read first.
 					if (loading) await loading.catch(() => {});
 					if (!current()) return;
@@ -210,7 +210,7 @@
 						if (!current()) return;
 					}
 					const after = await rpc('pagePluginGraph');
-					narrowDrafts(after);
+					narrowSnapshot(after);
 					if (!current()) return;
 					if (!after.settled || signature(before.graph) !== signature(after.graph)) throw new Error('Plugin graph changed');
 					if (before.scopes && (!after.scopes || !after.globalOwners)) throw new Error('Plugin snapshot missing');
@@ -248,9 +248,14 @@
 				const entries = child.modules.entries;
 				let asking = null, again = null, stopped = false, warned = false, appliedSignature = "";
 				let confirmedEntries = null;
-				function unchangedPlugins(reply) {
-					if (!confirmedEntries || !reply.settled || !reply.scopes || !reply.globalOwners) return null;
-					return new Set(reply.graph.entries.filter(row => confirmedEntries.has(row.id) && confirmedEntries.get(row.id) === row.rev).map(row => row.id));
+				// Either read can revoke live access, even if a queued wake or a graph change prevents confirmation.
+				function narrowSnapshot(reply) {
+					if (stopped) return null;
+					tavernCardPluginScopes.narrowDrafts(reply);
+					if (!confirmedEntries || !reply.settled || !reply.graph || !reply.scopes || !reply.globalOwners) return null;
+					const kept = new Set(reply.graph.entries.filter(row => confirmedEntries.has(row.id) && confirmedEntries.get(row.id) === row.rev).map(row => row.id));
+					tavernCardPluginScopes.retainDuringSync(reply, kept);
+					return kept;
 				}
 				function graphSignature(graph) {
 					if (!graph || !Array.isArray(graph.entries)) return "";
@@ -261,7 +266,7 @@
 					warned = false;
 				}
 				async function applyGraph(reply) {
-					if (!stopped) tavernCardPluginScopes.narrowDrafts(reply);
+					const kept = narrowSnapshot(reply);
 					if (!isCurrent()) return;
 					if (!reply.graph) throw new Error("Plugin graph unavailable");
 					const host = child.modules.manifest?.modules?.find(row => row.id === "dsh-tavern-plugin");
@@ -274,10 +279,8 @@
 					const unchanged = healthy && appliedSignature && nextSignature === appliedSignature;
 					// A pending host has no new bindings. Leave the current view (or forced invalidation) intact.
 					if (unchanged && !reply.settled) throw new Error("Plugin sync incomplete");
-					const kept = healthy && unchangedPlugins(reply);
-					if (kept) tavernCardPluginScopes.retainDuringSync(reply, kept);
 					if (!unchanged) {
-						if (!kept) {
+						if (!healthy || !kept) {
 							confirmedEntries = null;
 							tavernCardPluginScopes.cancelDrafts();
 							tavernCardPluginScopes.invalidate();
@@ -290,7 +293,7 @@
 							throw new Error("Plugin sync incomplete", { cause: failures });
 						}
 					}
-					await tavernCardPluginScopes.afterSync(isCurrent, reply, graphSignature);
+					await tavernCardPluginScopes.afterSync(isCurrent, reply, graphSignature, narrowSnapshot);
 					if (!isCurrent()) return;
 					appliedSignature = nextSignature;
 					if (!unchanged) confirmedEntries = new Map(reply.graph.entries.map(row => [row.id, row.rev]));
