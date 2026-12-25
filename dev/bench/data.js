@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798219522311,
+  "lastUpdate": 1798222524409,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4536,6 +4536,60 @@ window.BENCHMARK_DATA = {
             "value": 74.25,
             "unit": "MB",
             "extra": "min=72.9, max=74.65, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e03aae43d52424a2c30c5adc9ef535abe03aff42",
+          "message": "fix(ui): isolate asset pencil drafts and keep timer seconds directly editable (#2288)\n\n* fix(ui): isolate asset pencil drafts and keep timer seconds directly editable\n\n* test(ui): reproduce lost pencil drafts when figure guidance becomes empty\n\n* fix(ui): keep optional pencil rows mounted while editing or retaining a draft\n\n* test(ui): expose stale inventory writes on blur after a subscribed update\n\n* fix(ui): follow subscribed values in untouched pencil editors",
+          "timestamp": "2026-12-26T03:09:52+09:00",
+          "tree_id": "3955070eb0fb2d98a531135fc616b371ff88be11",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/e03aae43d52424a2c30c5adc9ef535abe03aff42"
+        },
+        "date": 1798222523123,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 356,
+            "unit": "ms",
+            "extra": "min=352, max=404, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1971,
+            "unit": "ms",
+            "extra": "min=1860, max=1998, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 551,
+            "unit": "ms",
+            "extra": "min=541, max=650, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 70.93,
+            "unit": "MB",
+            "extra": "min=64.31, max=72.26, runs=3"
           }
         ]
       }
