@@ -41,12 +41,17 @@ async function setup(t) {
         net.arrived.resolve()
         await net.release.promise
       }
+      if (n === net.failAt) {
+        net.trace.push('offline')
+        throw Error('offline')
+      }
       const graph = { entries: net.ids.map(id => ({ id, rev: '1' })) }
       // The host does not attach scopes or global owners to an unsettled graph.
       if (net.pending || n === net.unsettledAt) return { graph, settled: false }
       const scopes = {}
       if (net.ids.includes('slot')) scopes.slot = net.cards
       if (net.ids.includes('extra')) scopes.extra = ['cards/b']
+      net.trace?.push({ ids: [...net.ids], cards: scopes.slot?.slice() ?? null })
       return { graph, settled: true, globalOwners: ['shared'], scopes }
     }
     ${feature('card-plugins', 'const tavernCardPluginScopes', 'function useTavernCardPlugins(')}
@@ -184,3 +189,50 @@ for (const removed of [false, true]) test(`disable between two reads, module rem
   const after = await page.evaluate(async () => { await wake(); return snapshot() })
   assert.deepEqual(after.buttons, ['shared:b'])
 })
+
+for (const mode of ['removed', 'extra module', 'queued offline', 'queued offline without revocation']) {
+  test(`new replies before another wake: ${mode}`, options, async t => {
+    const page = await setup(t)
+    const queued = mode.startsWith('queued'), revoked = mode !== 'queued offline without revocation'
+    const result = await page.evaluate(async ({ mode, queued, revoked }) => {
+      net.cards = ['cards/a', 'cards/b']
+      await wake()
+      const a = []
+      plugin('slot').watchReply('a', state => { if (state.text) a.push(state.text) })
+      function publish(text) {
+        tavernUiExtensions.publishReply({ sessionId: 'a', turn: 1, text })
+        reply(text)
+      }
+      publish('before')
+      net.trace = []
+      net.holdAt = net.reads + (queued ? 1 : 2)
+      net.arrived = Promise.withResolvers()
+      net.release = Promise.withResolvers()
+      const before = net.reads
+      window.dispatchEvent(new Event('online'))
+      if (net.reads === before) throw Error('online did not start a graph read')
+      const finished = tavernCardPluginScopes.load()
+      await net.arrived.promise
+      if (revoked) net.cards = ['cards/a']
+      if (queued) {
+        net.failAt = net.reads + 1
+        pulse()
+      } else {
+        net.ids = mode === 'removed' ? ['shared'] : ['shared', 'slot', 'extra']
+      }
+      net.release.resolve()
+      await finished
+      // No recovery read: check the live subscriptions, not the eventual button layout.
+      publish('fresh')
+      return { trace: net.trace, a, b: seen.slot, global: seen.shared }
+    }, { mode, queued, revoked })
+    const both = { ids: ['shared', 'slot'], cards: ['cards/a', 'cards/b'] }
+    const onlyA = { ids: ['shared', 'slot'], cards: ['cards/a'] }
+    const changed = mode === 'removed' ? { ids: ['shared'], cards: null } : { ...onlyA, ids: [...onlyA.ids, 'extra'] }
+    const all = ['before', 'fresh']
+    assert.deepEqual(result, {
+      trace: queued ? [revoked ? onlyA : both, 'offline'] : [both, changed],
+      a: mode === 'removed' ? ['before'] : all, b: revoked ? ['before'] : all, global: all,
+    }, JSON.stringify(result))
+  })
+}
