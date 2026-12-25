@@ -24,9 +24,9 @@ export function registerCardEditingTools({
 }) {
   tools.register(defineTool({
     name: 'tavern_update_card',
-    description: '仅当用户明确要求或确认修改时，立即保存最小的人物卡变更；保存后自动校验磁盘文件并在结果中返回，无需再调用 tavern_validate_card；有错误时修正后再保存。path 可指定任意人物卡，省略时改当前打开的卡；无需事先挂载或引用。修改长文本字段（如 first_mes、description、scenario、alternate_greetings）的其中几段时，优先用 fieldEdits 按段号、首尾锚点或短句局部替换，避免整篇重写吞掉原有设定。空白工作台会直接创建并绑定正式人物卡文件，这时要同时写好角色名和玩家身份。另存为副本时先调用 tavern_copy_card，由工具保留源卡 PNG。只讨论时不要调用。',
+    description: '保存最小的人物卡修改并自动校验（无需再调 tavern_validate_card）。path 省略时改当前卡；改长文本局部段落优先用 fieldEdits；空白工作台会直接创建新卡（需填 name 和 player）；另存副本先用 tavern_copy_card；仅讨论时不调用。',
     parameters: {
-      path: { type: 'string', description: '可选的人物卡路径，如 cards/角色 v2.json；省略时修改当前打开的人物卡' },
+      path: { type: 'string', description: '人物卡路径（如 cards/角色.json），省略时改当前卡' },
       fields: {
         type: 'object', additionalProperties: false,
         properties: {
@@ -46,20 +46,20 @@ export function registerCardEditingTools({
       },
       fieldEdits: {
         type: 'array',
-        description: '可选：对人物卡长文本字段做局部精确替换（推荐用于 first_mes、description、scenario、alternate_greetings 等长字段），支持段号、首尾锚点或空白容错 oldText',
+        description: '长文本字段局部替换（支持段号、首尾锚点或 oldText）',
         items: {
           type: 'object',
           additionalProperties: false,
           properties: {
-            field: { type: 'string', required: true, enum: PATCHABLE_CARD_FIELDS, description: '要局部修订的人物卡字段' },
-            greetingIndex: { type: 'integer', description: '当 field="alternate_greetings" 时指定 0-based 备用开场序号（默认 0）' },
+            field: { type: 'string', required: true, enum: PATCHABLE_CARD_FIELDS, description: '目标字段' },
+            greetingIndex: { type: 'integer', description: 'alternate_greetings 的 0-based 序号（默认 0）' },
             edits: { type: 'array', required: true, items: TEXT_PATCH_ITEM_SCHEMA, description: '局部替换列表' }
           }
         }
       },
       rawOperations: {
         type: 'array',
-        description: '仅用于标准字段和专用资源工具无法覆盖的扩展字段；不能修改世界书。按 JSON Pointer 对完整工作 raw 做最小 set/delete 修改',
+        description: '按 JSON Pointer 对完整 raw 做最小 set/delete（仅用于扩展字段，不可改世界书）',
         items: {
           type: 'object', additionalProperties: false,
           properties: {
@@ -102,7 +102,7 @@ export function registerCardEditingTools({
       if (Array.isArray(args.fieldEdits) && args.fieldEdits.length > 0) {
         const targetPath = str(args.path).trim() || str(chat && chat.cardPath).trim()
         const workspace = targetPath ? await readCardWorkspace(targetPath) : undefined
-        const currentCard = workspace ? cardPreparation.present({ card: workspace, as: 'card' }) : ((chat && chat.workspace && chat.workspace.draft) || {})
+        const currentCard = workspace ? cardPreparation.present({ card: workspace, as: 'editable' }) : ((chat && chat.workspace && chat.workspace.draft) || {})
         for (const item of args.fieldEdits) {
           const field = str(item?.field).trim()
           if (!PATCHABLE_CARD_FIELDS.includes(field)) throw new Error('不支持局部修订的人物卡字段：' + field)
@@ -153,7 +153,7 @@ export function registerCardEditingTools({
 
   tools.register(defineTool({
     name: 'tavern_replace_card_text',
-    description: '仅当用户明确要求修改时，在整张人物卡里批量替换文字并立即保存：标准字段、开场、内置世界书条目（标题、关键词、正文）、正则和脚本一次改完，保存后自动校验。结果列出每个位置替换了几处、全卡剩余几处，以此为准，无需再搜索或用脚本复核。只想改部分位置时用 pointers 限定（可填 tavern_read_card action="search" 返回的 pointer 或其上级，如 /data/character_book/entries/8）；填 expectedCount 时实际处数不符则不改。不处理绑定的独立世界书。',
+    description: '在整张人物卡（标准字段、开场、内置世界书、正则和脚本）中批量替换文字并保存校验；可用 pointers 限定位置、expectedCount 校验处数。不处理外部独立世界书。',
     parameters: {
       path: { type: 'string', description: '可选的人物卡路径；省略时修改当前人物卡' },
       find: { type: 'string', required: true, description: '要替换的文字；默认按字面匹配，不区分大小写' },
