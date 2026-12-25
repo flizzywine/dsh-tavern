@@ -1041,11 +1041,16 @@
 					if (panelTabId && typeof props.openPluginModeTab === "function") props.openPluginModeTab(readyCardSession, panelTabId);
 					return;
 				}
-				if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(readyCardSession);
-				if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(readyCardSession);
-				if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(readyCardSession);
-				if (typeof props.openResourcesTab === "function") props.openResourcesTab(readyCardSession);
-			}, [readyCardSession, readyCardTask, workbenchTasksLoaded, pluginModeByTask, uiExtensionsVersion]);
+				const editCardPath = readyCardTask === "edit" && readyCardEntry && readyCardEntry.cardPath ? readyCardEntry.cardPath : "";
+				const otherOpens = [];
+				if (!editCardPath && typeof props.openCardLibraryTab === "function") otherOpens.push(props.openCardLibraryTab(readyCardSession));
+				if (typeof props.openPresetLibraryTab === "function") otherOpens.push(props.openPresetLibraryTab(readyCardSession));
+				if (typeof props.openWorldBookLibraryTab === "function") otherOpens.push(props.openWorldBookLibraryTab(readyCardSession));
+				if (typeof props.openResourcesTab === "function") otherOpens.push(props.openResourcesTab(readyCardSession));
+				if (editCardPath && typeof props.openCardLibraryTab === "function") {
+					void Promise.all(otherOpens).then(function () { props.openCardLibraryTab(readyCardSession, editCardPath); });
+				}
+			}, [readyCardSession, readyCardTask, readyCardEntry && readyCardEntry.cardPath, workbenchTasksLoaded, pluginModeByTask, uiExtensionsVersion]);
 			React.useEffect(function () {
 				if (current && history.some(entry => entry.sessionId === current && entry.mode === "card") && props.cleanWorkspaceDraft) return props.cleanWorkspaceDraft(current);
 			}, [current, history]);
@@ -1299,10 +1304,15 @@
 						if (panelTabId && typeof props.openPluginModeTab === "function") props.openPluginModeTab(pending.sessionId, panelTabId);
 						else if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar();
 					} else {
-						if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(pending.sessionId);
-						if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(pending.sessionId);
-						if (typeof props.openWorldBookLibraryTab === "function") props.openWorldBookLibraryTab(pending.sessionId);
-						if (typeof props.openResourcesTab === "function") props.openResourcesTab(pending.sessionId);
+						const editCardPath = pending.task === "edit" && pending.card && pending.card.path ? pending.card.path : "";
+						const otherOpens = [];
+						if (!editCardPath && typeof props.openCardLibraryTab === "function") otherOpens.push(props.openCardLibraryTab(pending.sessionId));
+						if (typeof props.openPresetLibraryTab === "function") otherOpens.push(props.openPresetLibraryTab(pending.sessionId));
+						if (typeof props.openWorldBookLibraryTab === "function") otherOpens.push(props.openWorldBookLibraryTab(pending.sessionId));
+						if (typeof props.openResourcesTab === "function") otherOpens.push(props.openResourcesTab(pending.sessionId));
+						if (editCardPath && typeof props.openCardLibraryTab === "function") {
+							void Promise.all(otherOpens).then(function () { props.openCardLibraryTab(pending.sessionId, editCardPath); });
+						}
 					}
 					if (pending.task) await props.injectTaskPrompt(pending.sessionId, pending.task, pending.label, pending.card, pending.selectedResources || [], pending.taskSupplement);
 					else (pending.selectedResources || []).forEach(function (resource) { props.appendMention(pending.sessionId, resource.kind, resource.path, resource.title); });
@@ -3129,7 +3139,18 @@
 						if (narrowLayout()) closeNarrowSidebar();
 						if (await transferFeature.openImport(ctx, sessionId, file)) expandTavernRightColumn(ctx);
 					},
-					openCardLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: null }, { sessionId: sessionId }); },
+					openCardLibraryTab: function (sessionId, cardPath) {
+						if (narrowLayout()) return closeNarrowSidebar();
+						const meta = cardPath ? { cardPath: cardPath } : null;
+						const opened = openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: meta }, { sessionId: sessionId });
+						if (cardPath) {
+							return Promise.resolve(opened).then(function (ok) {
+								if (ok) expandTavernRightColumn(ctx);
+								return ok;
+							});
+						}
+						return opened;
+					},
 					openPresetLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:presets" }, { sessionId: sessionId }); },
 					openWorldBookLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:worldbooks" }, { sessionId: sessionId }); },
 					openResourcesTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:resources" }, { sessionId: sessionId }); },

@@ -1220,6 +1220,63 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
   line-height: inherit;
 }
 .fork-action-chip-remove:hover, .fork-action-chip-remove:focus-visible { background: var(--fork-surface-2); color: var(--fork-ink); }
+[data-composer-chip="tavern-card-ref"]:has(> .fork-card-ref-chip) > span:not(.fork-card-ref-chip) { display: none; }
+.fork-card-ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 5px 2px 3px;
+  border-radius: 8px;
+  border: 1px solid var(--fork-hairline);
+  vertical-align: middle;
+  background: var(--fork-hover);
+  color: var(--fork-ink);
+  font-size: var(--fork-ui-size, 13px);
+  line-height: 1.25;
+  cursor: pointer;
+}
+.fork-card-ref-chip:hover {
+  border-color: color-mix(in srgb, var(--fork-accent) 45%, var(--fork-hairline));
+}
+.fork-card-ref-thumb {
+  flex: none;
+  width: 24px;
+  height: 32px;
+  border-radius: 5px;
+  object-fit: cover;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--fork-surface-2);
+  color: var(--fork-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.fork-card-ref-label {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.fork-card-ref-remove {
+  appearance: none;
+  flex: none;
+  margin: 0;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fork-ink-2);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.fork-card-ref-remove:hover, .fork-card-ref-remove:focus-visible {
+  background: var(--fork-surface-2);
+  color: var(--fork-ink);
+}
 /* Re-settle: circular arrow right after the title's turn/count. */
 .fork-var-retry {
   flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: -4px; padding: 0;

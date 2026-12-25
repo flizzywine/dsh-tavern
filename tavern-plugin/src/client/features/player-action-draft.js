@@ -1,4 +1,58 @@
 const playerActionReference = "tavern-player-action";
+const tavernCardReference = "tavern-card-ref";
+
+function composerRefSpanFor(editor, ref) {
+    let start = ref.offset;
+    for (const atom of [...editor.projection.occurrences, ...editor.projection.quotes]) {
+        if (atom.offset < ref.offset) start -= atom.length - 1;
+    }
+    return { start, end: start + 1 };
+}
+
+function removeTavernCardReference(input, occurrenceId) {
+    if (!input || !input.draftEditor || (typeof input.canInsertReferences === "function" && !input.canInsertReferences()) || input.editor?.isComposing?.()) return;
+    const refs = (input.state.getSnapshot().occurrences || []).filter(item => item.source === tavernCardReference);
+    const ref = refs.find(item => item.occurrenceId === occurrenceId);
+    if (ref && input.draftEditor.replaceText(composerRefSpanFor(input.draftEditor, ref), "")) input.focus();
+}
+
+function TavernCardRefChip({ refItem, onRemove, onOpen }) {
+    const [broken, setBroken] = React.useState(false);
+    const h = React.createElement;
+    const path = String(refItem.ref || "");
+    const label = String(refItem.label || path || "人物卡");
+    const coverUrl = path && typeof tavernCardImageUrl === "function" ? tavernCardImageUrl(path) : "";
+    const initial = label.trim().slice(0, 1) || "?";
+    return h("span", {
+        className: "fork-card-ref-chip",
+        title: label + (path ? " · 点击查看人物卡详情" : ""),
+        onMouseDown: event => event.preventDefault(),
+        onClick: event => {
+            event.stopPropagation();
+            if (typeof onOpen === "function" && path) onOpen(path);
+        }
+    },
+        coverUrl && !broken
+            ? h("img", {
+                className: "fork-card-ref-thumb",
+                src: coverUrl,
+                alt: "",
+                decoding: "async",
+                onError: () => setBroken(true)
+            })
+            : h("span", { className: "fork-card-ref-thumb is-fallback", "aria-hidden": true }, initial),
+        h("span", { className: "fork-card-ref-label" }, label),
+        h("button", {
+            type: "button",
+            className: "fork-card-ref-remove",
+            "aria-label": "移除人物卡引用",
+            onClick: event => {
+                event.stopPropagation();
+                onRemove();
+            }
+        }, "×")
+    );
+}
 
 function createPlayerActionDrafts(send, allowed) {
     // The editor carries a native atomic reference and its readable clipboard text.
@@ -159,8 +213,9 @@ const tavernPlayerActionDrafts = createPlayerActionDrafts(
     tavernPluginAllowed
 );
 
-function TavernPlayerActionComposer({ sessionId, input }) {
+function TavernPlayerActionComposer({ sessionId, input, openCard }) {
     const [chips, setChips] = React.useState([]);
+    const [cardChips, setCardChips] = React.useState([]);
     const [recovery, setRecovery] = React.useState([]);
     React.useLayoutEffect(() => tavernNativeComposer.bind(input, sessionId), [sessionId, input]);
     React.useLayoutEffect(() => tavernPlayerActionDrafts.bind(sessionId, input), [sessionId, input]);
@@ -168,17 +223,25 @@ function TavernPlayerActionComposer({ sessionId, input }) {
         const editor = input.editor;
         if (!editor) return;
         function sync() {
-            const mounts = editor.getRootElement()?.querySelectorAll('[data-composer-chip="' + playerActionReference + '"]');
-            const refs = tavernPlayerActionDrafts.references(input.state.getSnapshot());
+            const root = editor.getRootElement();
+            const snapshot = input.state.getSnapshot();
+            const mounts = root?.querySelectorAll('[data-composer-chip="' + playerActionReference + '"]');
+            const refs = tavernPlayerActionDrafts.references(snapshot);
             const next = refs.flatMap((ref, index) => mounts?.[index] ? [{ ref, mount: mounts[index] }] : []);
             setChips(previous => previous.length === next.length && previous.every((chip, index) =>
                 chip.mount === next[index].mount && chip.ref.occurrenceId === next[index].ref.occurrenceId) ? previous : next);
+            const cardMounts = root?.querySelectorAll('[data-composer-chip="' + tavernCardReference + '"]');
+            const cardRefs = (snapshot.occurrences || []).filter(ref => ref.source === tavernCardReference);
+            const nextCards = cardRefs.flatMap((ref, index) => cardMounts?.[index] ? [{ ref, mount: cardMounts[index] }] : []);
+            setCardChips(previous => previous.length === nextCards.length && previous.every((chip, index) =>
+                chip.mount === nextCards[index].mount && chip.ref.occurrenceId === nextCards[index].ref.occurrenceId) ? previous : nextCards);
             const pending = tavernPlayerActionDrafts.recoverable(input);
             setRecovery(previous => pending.length === 0 && previous.length === 0 ? previous : pending);
         }
         const offRoot = editor.registerRootListener(sync);
         const offDraft = input.state.subscribe(sync);
         const offNotice = input.notices.subscribe(sync);
+        sync();
         return () => { offNotice(); offDraft(); offRoot(); };
     }, [input]);
     const h = React.createElement;
@@ -190,7 +253,14 @@ function TavernPlayerActionComposer({ sessionId, input }) {
             h("button", { type: "button", className: "fork-action-chip-remove", "aria-label": "删除待发行动",
                 onClick: event => { event.stopPropagation(); tavernPlayerActionDrafts.remove(input, ref.occurrenceId); } }, "×")),
         mount, ref.occurrenceId));
-    return [...portals, ...recovery.map(entry => h("button", { type: "button", key: entry.draft.ref,
+    const cardPortals = cardChips.map(({ ref, mount }) => ReactDOM.createPortal(
+        h(TavernCardRefChip, {
+            refItem: ref,
+            onOpen: openCard,
+            onRemove: () => removeTavernCardReference(input, ref.occurrenceId)
+        }),
+        mount, "card:" + ref.occurrenceId));
+    return [...portals, ...cardPortals, ...recovery.map(entry => h("button", { type: "button", key: entry.draft.ref,
         onClick: () => tavernPlayerActionDrafts.recover(input, entry) },
         "恢复发送失败的草稿：" + entry.savedDraft.references[0].label))];
 }

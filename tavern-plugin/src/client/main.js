@@ -2006,6 +2006,29 @@ function clipReplayCore() {
 					appendMentions();
 					return;
 				}
+				if (task === "edit") {
+					const draft = String(input.state.getSnapshot().draft || "");
+					const supplement = [draft, taskSupplement].filter(Boolean).join("\n\n");
+					const resourceSection = mentions ? "\n\n" + tagged("initial_script", mentions) : "";
+					const extra = [resourceSection.trim(), supplement.trim()].filter(Boolean).join("\n\n");
+					if (targetPath) {
+						const clip = "@\"" + targetPath + "\"";
+						const cardName = String((card && card.name) || targetPath.replace(/^cards\//, "").replace(/\.json$/i, "")).trim() || targetPath;
+						const text = extra ? (clip + " " + extra) : (clip + " ");
+						if (input.draftEditor) {
+							input.setDraft({
+								text: text,
+								references: [{ source: "tavern-card-ref", ref: targetPath, label: cardName, clipboardText: clip, offset: 0, length: clip.length }]
+							});
+						} else {
+							input.setDraft(text);
+						}
+					} else {
+						input.setDraft(extra);
+					}
+					if (typeof input.focus === "function") input.focus();
+					return;
+				}
 				const result = await rpc("getCardTaskPrompt", { task: task }, sessionId);
 				if (result?.workbench) {
 					if (result.text) input.setDraft(result.text);
@@ -2019,11 +2042,6 @@ function clipReplayCore() {
 				if (task === "debug-play") {
 					input.setDraft((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.2802ca60", { p0: taskPrompt + targetSection, p1: supplement.trim() }) : (taskPrompt + targetSection + "\n\n" + supplement.trim() + "\n\n请排查引用的游玩记录，说明异常原因和修改建议。")));
 					appendMentions();
-					return;
-				}
-				if (task === "edit") {
-					const target = targetPath ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.e39898b7", { p0: targetPath }) : ("\n\n目标卡：@\"" + targetPath + "\"")) : "";
-					input.setDraft((target ? target.trimStart() + "\n\n" : "") + taskPrompt + resourceSection + (supplement ? "\n\n" + supplement : ""));
 					return;
 				}
 				const taskText = "<card_task>" + label + "</card_task>" + targetSection + "\n\n" + taskPrompt + resourceSection;
@@ -2043,7 +2061,16 @@ function clipReplayCore() {
 				const scope = ctx.sessions.scope(props.sessionId);
 				const conversation = ctx.get("conversation");
 				if (!scope || !conversation || (typeof props.useAccess === "function" && props.useAccess("session/prompt") === false)) return null;
-				return React.createElement(TavernPlayerActionComposer, { sessionId: props.sessionId, input: conversation.input.for(scope) });
+				return React.createElement(TavernPlayerActionComposer, {
+					sessionId: props.sessionId,
+					input: conversation.input.for(scope),
+					openCard: function (cardPath) {
+						if (!cardPath) return;
+						void openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: { cardPath: cardPath } }, { sessionId: props.sessionId }).then(function (opened) {
+							if (opened) expandTavernRightColumn(ctx);
+						});
+					}
+				});
 			})), "dsh-tavern: player action draft");
 			ctx.effect(function () {
 				return slots.inject("conversation.input.right", function () { return slots.register({
