@@ -158,8 +158,13 @@ function StageStandby(props) {
     // leaving it, or going to another chat, is not: the stage could still show it. A stage that threw is told by the boundary.
     const lease = useLease(props.sessionId), shown = React.useRef('');
     React.useEffect(() => {
-        const taken = shown.current === 'game' ? !state.leasable : shown.current === 'story' && !state.available;
-        shown.current = state.leasable && lease ? 'game' : state.on ? 'story' : '';
+        const lostGame = shown.current === 'game' && !state.leasable;
+        const taken = lostGame || (shown.current === 'story' && !state.available);
+        // Bubbles can keep the story portal above the returning game page. Only
+        // leave the open stage that just lost its game, not a story or another chat.
+        const uncoverGame = lostGame && state.on && galActive.get() === props.sessionId;
+        shown.current = state.leasable && lease ? 'game' : state.on && !uncoverGame ? 'story' : '';
+        if (uncoverGame) (navigation.galLeaveNow || galLeave)();
         if (taken) stageExited(props.sessionId);
     }, [props.sessionId, state.available, state.leasable, state.on, lease]);
     React.useEffect(() => () => { if (shown.current && (disposed || !galStageAvailable.get())) stageExited(props.sessionId); }, [props.sessionId]);

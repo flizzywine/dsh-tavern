@@ -223,7 +223,10 @@
 				if (stageAttached) stageStood.current = true;
 				const stagePending = stageCapable && !stageAttached && !stageStood.current && stageWanted && !stageBlocked && !stageDeclined;
                 const pageNeedsCast = stageCapable && !stageAttached && !stagePending;
-                React.useEffect(() => pageNeedsCast && typeof galStageHold === 'function' ? galStageHold() : undefined, [pageNeedsCast]);
+                // An enabled session already requests the client. Taking a workbench hold on its
+                // failure would clear the error, hide this page and release the hold in a loop.
+                const pageNeedsHold = pageNeedsCast && !stageWanted;
+                React.useEffect(() => pageNeedsHold && typeof galStageHold === 'function' ? galStageHold() : undefined, [pageNeedsHold]);
                 if (typeof packUi !== 'undefined') packUi.stageScope.use();
                 const castViews = pageNeedsCast && typeof stageViews !== 'undefined' ? stageViews?.lease : null;
                 const pageCast = React.useMemo(() => castViews?.pageCast({read:(figures, names) => gameFigureRows(sessionId, figures, names), revision:usePackRevision}), [sessionId, castViews]);
