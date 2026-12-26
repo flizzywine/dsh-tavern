@@ -5364,12 +5364,14 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     gap: 0 2px !important; padding: 6px 6px 6px 4px !important; border-radius: 14px !important;
   }
   /* 顶部提示占第一行、附件栏占第二行，各自横跨整卡；跳转最新的锚点是绝对定位，不参与网格。
-     [data-slot="conversation.input.attachments"] 自身是 display:contents，其子元素不能放在 `[data-composer-card] > :is(...)` 里匹配。
+     [data-slot="conversation.input.attachments"] 自身是 display:contents，其子元素不能放在 `[data-composer-card] > :is(...)` 里匹配；
+     DSH 0.4.0-rc.1 起宿主在其外又包了一层同样为 display:contents 的 `.uV2eYG_attachments`，需同时兼容直系与包装两种层级。
      宿主附件栏自带 margin-bottom:-6px 以抵消列布局 12px gap；改成行距 0 的网格后需改回正间距，避免向下盖住输入框。 */
   html.dsh-tavern-coarse-play [data-composer-card] > [class*="_accessory"] {
     grid-column: 1 / -1; grid-row: 1;
   }
-  html.dsh-tavern-coarse-play [data-composer-card] > [data-slot="conversation.input.attachments"] > * {
+  html.dsh-tavern-coarse-play [data-composer-card] > [data-slot="conversation.input.attachments"] > *,
+  html.dsh-tavern-coarse-play [data-composer-card] > [class*="_attachments"] > [data-slot="conversation.input.attachments"] > * {
     grid-column: 1 / -1; grid-row: 2; margin-bottom: 6px;
   }
   html.dsh-tavern-coarse-play [data-composer-card] > :is([data-input-scroll], [class*="_scroll"]) {
@@ -5417,7 +5419,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > [class*="_accessory"] {
     grid-column: 1 / -1; grid-row: 1; padding: 0 4px 6px;
   }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > [data-slot="conversation.input.attachments"] > * {
+  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > [data-slot="conversation.input.attachments"] > *,
+  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > [class*="_attachments"] > [data-slot="conversation.input.attachments"] > * {
     grid-column: 1 / -1; grid-row: 2; margin-bottom: 6px;
   }
   html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > :is([data-input-scroll], [class*="_scroll"]) {
