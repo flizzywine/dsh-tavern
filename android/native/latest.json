@@ -1,11 +1,11 @@
 {
-  "versionCode": 32,
-  "versionName": "v3.7-rc13",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc13.apk",
-  "sha256": "086b5b310f72eba5165fdfbe5ae0890e7163ef946b18278d0a4be604196738b2",
-  "size": 566545994,
+  "versionCode": 33,
+  "versionName": "v3.7-rc14",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc14.apk",
+  "sha256": "d231f70aa9169be4f9e51b20276a158f7450e3a826c8a212931cd64b68e4cda1",
+  "size": 566591050,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "基于 v3.7 最新源码（0b4b6b2680）重打包（arm64，versionCode 32）：内置 dsh-agy-link 0.6.180 与 Antigravity CLI 1.6.4；启动页「高级」默认开启原生会话侧栏；修复顶层过渡遮罩接管时 StoryLoading 空引用导致的会话空白；包含顶层即时过渡、气泡对话独立编辑窗口、侧栏揭示性能优化、侧栏设置单次触感及上游兼容性修复。",
+  "notes": "基于 v3.7 最新源码（1f01fbc1b1）重打包（arm64，versionCode 33）：内置 dsh-agy-link 0.6.180 与 Antigravity CLI 1.6.4；启动页「高级」默认开启原生会话侧栏；移动端设置新增可编辑的底部常用栏，并可在「全部」目录中切换设置分区；修复 APK 设置页铺满 WebView 时的系统栏、键盘与横屏挖孔避让。",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }
