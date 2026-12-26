@@ -96,14 +96,21 @@ final class FloatingComposer extends TavernPageChannel {
 
     // Positions are relative to the real WebView in physical pixels. The page
     // converts using its current CSS viewport width, not a guessed density.
-    private JSONObject sendOrigin(EditText field) throws JSONException {
+    private JSONObject sendOrigin(EditText field, View card, GradientDrawable background) throws JSONException {
         if (page == null || page.getWidth() <= 0 || field.getWidth() <= 0 || field.getHeight() <= 0) return null;
         int[] from = new int[2], to = new int[2];
         field.getLocationOnScreen(from);
         page.getLocationOnScreen(to);
-        return new JSONObject().put("left", from[0] - to[0]).put("top", from[1] - to[1])
+        JSONObject origin = new JSONObject().put("left", from[0] - to[0]).put("top", from[1] - to[1])
                 .put("width", field.getWidth()).put("height", field.getHeight())
                 .put("viewportWidth", page.getWidth());
+        // The dialog has its own palette and includes the toolbars. Hand off
+        // the whole surface, not just the transparent EditText inside it.
+        card.getLocationOnScreen(from);
+        return origin.put("surface", background.getColor().getDefaultColor() & 0xffffff)
+                .put("card", new JSONObject().put("left", from[0] - to[0]).put("top", from[1] - to[1])
+                        .put("width", card.getWidth()).put("height", card.getHeight())
+                        .put("radius", background.getCornerRadius()));
     }
 
     // Carry only the visible run offsets and baselines. The result already
@@ -1361,7 +1368,7 @@ final class FloatingComposer extends TavernPageChannel {
                 return;
             }
             try {
-                JSONObject origin = sendOrigin(field);
+                JSONObject origin = sendOrigin(field, card, bg);
                 if (blendText && origin != null) addSendLayout(origin, field);
                 // Admission and the existing revision/caret checks on the page
                 // happen immediately; dismissal is no longer the submission gate.
@@ -1392,7 +1399,9 @@ final class FloatingComposer extends TavernPageChannel {
             row.animate().translationY(blendText ? 0 : dp(22)).alpha(0f)
                     .setDuration(blendText ? 110 : 135).start();
             ValueAnimator shade = ValueAnimator.ofInt(0x44, 0);
-            shade.setDuration(160);
+            // Clear the scrim before the WebView surface becomes visible
+            // through the dialog, otherwise an identical color looks darker.
+            shade.setDuration(blendText ? 65 : 160);
             shade.addUpdateListener(anim -> {
                 if (dialog == panel) backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | 0x050909);
             });

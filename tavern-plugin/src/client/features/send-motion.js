@@ -20,7 +20,7 @@ function createTavernSendMotion(view) {
             initialRadius: "8px"
         },
         native: {
-            launchMs: 185,
+            launchMs: 220,
             holdMs: 260,
             fadeMs: 150,
             waitMs: 850,
@@ -233,8 +233,11 @@ function createTavernSendMotion(view) {
     function nativeRect(origin, draft) {
         if (!origin || !Number.isFinite(origin.viewportWidth) || origin.viewportWidth <= 0) return null;
         const scale = view.innerWidth / origin.viewportWidth;
-        const r = { left: origin.left * scale, top: origin.top * scale,
-            width: origin.width * scale, height: origin.height * scale };
+        const rect = box => ({ left: box.left * scale, top: box.top * scale,
+            width: box.width * scale, height: box.height * scale });
+        const r = rect(origin);
+        if (Number.isInteger(origin.surface)) r.surface = "#" + origin.surface.toString(16).padStart(6, "0");
+        if (validRect(origin.card)) r.card = { ...rect(origin.card), radius: origin.card.radius * scale };
         if (origin.layout?.lines?.length) r.layout = { ...origin.layout, scale, draft };
         return validRect(r) ? r : null;
     }
@@ -555,13 +558,11 @@ function createTavernSendMotion(view) {
     function launchNative(job, target) {
         const cfg = PROFILES.native, box = job.rect;
         const layer = makeLayer(job);
-        const theme = view.getComputedStyle(job.root);
         const measured = box.layout && nativeTextPreview(layer, box);
         if (!measured) estimatedNativePreview(layer, box);
         Object.assign(layer.style, {
             borderRadius: "22px",
-            backgroundColor: theme.getPropertyValue("--dsw-specific-bubble").trim() || "Canvas",
-            color: theme.getPropertyValue("--dsw-alias-label-primary").trim() || job.sourceSnap.style.color,
+            backgroundColor: box.surface || "Canvas",
             boxShadow: "0 6px 18px rgba(0,0,0,.13)", willChange: "transform, opacity"
         });
         doc.body.appendChild(layer);
@@ -570,18 +571,28 @@ function createTavernSendMotion(view) {
         if (!measured) layer.style.top = box.top + Math.max(0, (Math.min(box.height, 116) - rect.height) / 2) + "px";
         const lift = Math.max(0, Math.min(34, rect.top - 12));
         const right = Math.max(0, Math.min(12, view.innerWidth - rect.right - 8));
-        const surface = theme.getPropertyValue("--dsw-specific-input-major").trim() || layer.style.backgroundColor;
         hideSource(job);
         if (target) takeTarget(job, target);
         job.phase = layer.dataset.dshSendPhase = "launch";
-        // Hold the glyphs still through the dialog crossfade. Grow the
-        // background under them before lifting, without a ring or zoom.
-        const rest = "translate3d(0,0,0)";
+        // Replace the fading dialog edge for edge. Inverse padding keeps
+        // the text still as the card contracts around it. Keep the native
+        // fill throughout the lift, even if the user row arrives late.
+        const rest = { transform: "translate3d(0,0,0)", boxShadow: "0 0 0 rgba(0,0,0,0)" };
+        if (measured && box.card) {
+            const card = box.card, dx = card.left - rect.left, dy = card.top - rect.top;
+            Object.assign(rest, {
+                transform: "translate3d(" + dx + "px," + dy + "px,0)",
+                width: card.width + "px", height: card.height + "px",
+                paddingLeft: (parseFloat(layer.style.paddingLeft) - dx) + "px",
+                paddingTop: (parseFloat(layer.style.paddingTop) - dy) + "px",
+                boxShadow: "0 3px 10px rgba(0,0,0,.09)",
+                borderRadius: card.radius + "px"
+            });
+        }
         layer.style.transform = "translate3d(" + right + "px," + (-lift) + "px,0)";
         const animation = layer.animate([
-            { transform: rest, backgroundColor: surface,
-                boxShadow: "0 0 0 rgba(0,0,0,0)", borderRadius: "10px" },
-            { transform: rest, boxShadow: "0 0 0 rgba(0,0,0,0)", offset: .42, easing: "cubic-bezier(.35,0,.45,1)" },
+            rest,
+            { ...rest, offset: .32, easing: "cubic-bezier(.35,0,.32,1)" },
             { transform: layer.style.transform }
         ], { duration: cfg.launchMs, fill: "backwards" });
         waitForTarget(job, animation);
@@ -614,7 +625,8 @@ function createTavernSendMotion(view) {
         const flight = Math.round(Math.min(cfg.maxFlightMs, cfg.minFlightMs + distance * .2));
         const from = {
             transform: "translate3d(" + x + "px," + y + "px,0) scale(" + scale + ")",
-            backgroundColor: current.backgroundColor, boxShadow: current.boxShadow, opacity: current.opacity
+            backgroundColor: current.backgroundColor, borderRadius: current.borderRadius,
+            boxShadow: current.boxShadow, opacity: current.opacity
         };
         if (Math.abs(start.height - end.height * scale) > 4) from.height = start.height / scale + "px";
         Object.assign(preview.style, { position: "absolute", left: "0", top: "0", padding: current.padding,
@@ -624,7 +636,8 @@ function createTavernSendMotion(view) {
             from,
             { transform: "translate3d(" + x * .46 + "px," + (y * .5 - arc) + "px,0) scale(1)",
                 boxShadow: "0 8px 20px rgba(0,0,0,.16)", opacity: 1, offset: .52 },
-            { transform: "translate3d(0,0,0) scale(1)", boxShadow: shadow(style.boxShadow), opacity: 1 }
+            { transform: "translate3d(0,0,0) scale(1)", backgroundColor: style.backgroundColor,
+                borderRadius: style.borderRadius, boxShadow: shadow(style.boxShadow), opacity: 1 }
         ], { duration: flight, easing: cfg.easing, fill: "forwards" });
         finishFlight(job, animation, flight);
     }

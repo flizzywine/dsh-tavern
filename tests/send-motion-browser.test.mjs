@@ -166,6 +166,52 @@ test('APK 从滚动后可见的文字原位接手，按原生基线、字号和�
   assert.equal(state.raised[0].fontSize, state.first[0].fontSize)
 })
 
+test('APK 整张输入卡原色收拢，飞行时才过渡到当前消息的实际底色', async t => {
+  const page = await open(t)
+  const frames = await page.evaluate(async () => {
+    document.body.style.setProperty('--dsw-specific-input-major', '#ffffff')
+    document.body.style.setProperty('--dsw-specific-bubble', '#ff0000')
+    const bubble = mount('card')
+    bubble.style.backgroundColor = '#476283'
+    motion.arm('s', input, 'native', {
+      left: 56, top: 700, width: 668, height: 88, viewportWidth: 780, surface: 0x102133,
+      card: { left: 36, top: 620, width: 708, height: 260, radius: 42 },
+      layout: { fontSize: 34, color: 0xffffff, clipTop: 12, clipBottom: 76,
+        lines: [{ start: 0, end: 3, left: 0, width: 102, baseline: 56 }] }
+    })
+    motion.admit('s', '新消息', 'card')
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const launch = layer.getAnimations()[0]
+    launch.pause()
+    function sample(animation, progress) {
+      animation.currentTime = animation.effect.getTiming().duration * progress
+      const r = layer.getBoundingClientRect()
+      const css = getComputedStyle(layer)
+      const glyph = layer.querySelector('text')
+      const baseline = glyph?.getStartPositionOfChar(0).matrixTransform(glyph.getScreenCTM())
+      return { bounds: [r.left, r.top, r.width, r.height].map(Math.round), radius: css.borderRadius,
+        color: css.backgroundColor, x: Math.round(baseline?.x), y: Math.round(baseline?.y) }
+    }
+    const first = sample(launch, 0), still = sample(launch, .25)
+    const shrinking = sample(launch, .6), lifted = sample(launch, .99)
+    launch.finish()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const flight = layer.getAnimations().find(a => a.playState === 'running')
+    flight.pause()
+    const from = sample(flight, 0), mid = sample(flight, .4), end = sample(flight, .999)
+    motion.cancel()
+    return { first, still, shrinking, lifted, from, mid, end, target: getComputedStyle(bubble).backgroundColor }
+  })
+  assert.deepEqual(frames.first, { bounds: [18, 310, 354, 130], radius: '21px', color: 'rgb(16, 33, 51)', x: 28, y: 378 })
+  assert.deepEqual(frames.still, frames.first)
+  assert.ok(frames.shrinking.bounds[2] < 354 && frames.shrinking.bounds[2] > frames.lifted.bounds[2])
+  assert.ok(frames.shrinking.x >= 28 && frames.shrinking.x <= 40, '收拢时文字不能跟随卡片边缘向左跳动')
+  for (const frame of [frames.shrinking, frames.lifted, frames.from]) assert.equal(frame.color, frames.first.color)
+  assert.notEqual(frames.mid.color, frames.first.color)
+  assert.notEqual(frames.mid.color, frames.target)
+  assert.equal(frames.end.color, frames.target)
+})
+
 test('APK 同步出现的长消息先随键盘收起，换行固定，滚动与替换不重播也不扯动起点', async t => {
   const page = await open(t)
   const launch = await page.evaluate(() => {

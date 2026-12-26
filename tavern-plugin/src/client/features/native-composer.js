@@ -164,7 +164,7 @@ function createNativeComposer() {
             hint: root.getAttribute("data-placeholder") || globalThis.__dshTavernT?.("playControls.614e8ccb") || "下一步行动",
             sendLabel: globalThis.__dshTavernT?.("storyDirectorClient.1214d633") || "发送"
         };
-        active = { binding, request, text, rev: snapshot.draftRev, root };
+        active = { binding, request, text, rev: snapshot.draftRev, root, dark };
         port.postMessage(JSON.stringify(message));
     }
 
@@ -249,7 +249,7 @@ function createNativeComposer() {
             }
             return;
         }
-        const { binding, text, rev, root } = active;
+        const { binding, text, rev, root, dark } = active;
         active = null;
         if (result.type !== "result") return;
         const { input } = binding;
@@ -274,7 +274,10 @@ function createNativeComposer() {
             const button = root.closest("[data-composer-card]")?.querySelector('button[class*="_primary"][aria-busy="false"]');
             if (button && !button.disabled && !button.querySelector("svg rect")) {
                 if (result.origin && typeof tavernSendMotion !== "undefined") {
-                    try { tavernSendMotion.arm(binding.sessionId, input, "native", result.origin); } catch (_) {}
+                    // Older shells use these fixed FloatingComposer colors and
+                    // only return the field bounds. New shells report the fill.
+                    const surface = result.origin.surface ?? (dark ? 0x182523 : 0xfffdf9);
+                    try { tavernSendMotion.arm(binding.sessionId, input, "native", { ...result.origin, surface }); } catch (_) {}
                 }
                 button.click();
             }
