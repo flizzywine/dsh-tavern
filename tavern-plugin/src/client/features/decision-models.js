@@ -1,14 +1,7 @@
-// The legacy controllers keep all state and RPCs; the optional UI owns presentation.
-function renderDecisionControlsUi(name, children) {
-    const controls = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.SettingsControls;
-    const View = controls && controls[name];
-    return typeof View === "function" ? React.createElement(View, { switchType: typeof Switch === "function" ? Switch : undefined }, children) : children;
-}
-
 // Decision models: the connections (provider, model, endpoint, key) and the default decision model are managed by the
 // host here, independent of which plugins are mounted. A plugin only picks, through DecisionModelField, whether its use
 // follows the default or one saved connection; it never handles addresses or credentials.
-function DecisionEditor({askConfirm, buttonClassName = "dsh-tavern-btn"}) {
+function DecisionEditor({askConfirm}) {
 	const h = React.createElement;
 	const [view, setView] = React.useState(null), [draft, setDraft] = React.useState(null);
 	const [busy, setBusy] = React.useState(false), [notice, setNotice] = React.useState(""), [failure, setFailure] = React.useState("");
@@ -19,7 +12,7 @@ function DecisionEditor({askConfirm, buttonClassName = "dsh-tavern-btn"}) {
 		read().then(result => { if (active) setView(result); }, error => { if (active) setFailure(error.message); });
 		return () => { active = false; };
 	}, []);
-	if (!view) return renderDecisionControlsUi("DecisionEditorUi", h("span", {role:failure ? "alert" : "status"}, failure || "正在读取决策模型…"));
+	if (!view) return React.createElement(tavernModernUi.TavernUiRoot, null, h("span", {role:failure ? "alert" : "status"}, failure || "正在读取决策模型…"));
 	const {connections, providers, config} = view;
 	const provider = draft?.provider || config.provider;
 	const saved = connections.find(row => row.provider === provider);
@@ -69,8 +62,8 @@ function DecisionEditor({askConfirm, buttonClassName = "dsh-tavern-btn"}) {
 		return refresh();
 	});
 	const field = (label, props) => h(InlineField,{setting:true,label,disabled:busy,...props});
-	const button = (text,onClick,disabled) => h("button",{type:"button",className:buttonClassName,disabled:busy || disabled,onClick},text);
-	return renderDecisionControlsUi("DecisionEditorUi", h("div", {className:"dsh-decision-models"},
+	const button = (text,onClick,disabled) => h(tavernModernUi.UI.Button,{type:"button",variant:"outline",disabled:busy || disabled,onClick},text);
+	return React.createElement(tavernModernUi.TavernUiRoot, null, h("div", {className:"dsh-decision-models"},
 		h(DecisionModelMenu,{view,slotId:"decision",busy,onCommit:selection=>run(async()=>{
 			await saveDecisionSelection(rpc,"decision",selection);
 			return refresh();
@@ -93,7 +86,7 @@ function DecisionEditor({askConfirm, buttonClassName = "dsh-tavern-btn"}) {
 // settings.models.footer slot. The connections are not tied to any one plugin, so they live on the models page.
 function DecisionModelsSection() {
 	const askConfirm = useTavernConfirm();
-	return renderDecisionControlsUi("DecisionModelsSectionUi", React.createElement("section", {className:"dsh-decision-sec", "aria-labelledby":"dsh-decision-title"},
+	return React.createElement(tavernModernUi.TavernUiRoot, null, React.createElement("section", {className:"dsh-decision-sec", "aria-labelledby":"dsh-decision-title"},
 		React.createElement("h2", {id:"dsh-decision-title", className:"dsh-decision-title"}, "决策模型"),
 		React.createElement(DecisionEditor, {askConfirm})));
 }
@@ -144,7 +137,7 @@ function DecisionModelField({slotId,onSaved}) {
 		} catch(cause) { setError(cause.message); }
 		finally { setBusy(false); }
 	}
-	return renderDecisionControlsUi("DecisionModelFieldUi", React.createElement(React.Fragment,null,
+	return React.createElement(tavernModernUi.TavernUiRoot, null, React.createElement(React.Fragment,null,
 		view && React.createElement(DecisionModelMenu,{view,slotId,busy,onCommit:choose}),
 		error && React.createElement("span",{role:"alert"},error)));
 }

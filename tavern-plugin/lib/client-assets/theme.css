@@ -736,9 +736,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-status-menu > div > button small { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 
 /* ---------- Conversation settings tab: fewer words ---------- */
-.dsh-local-settings .dsh-local-intro,
-.dsh-local-settings .dsh-local-help,
-.dsh-local-settings .dsh-local-field > .dsh-tavern-settings-desc { display: none; }
 .dsh-local-settings .dsh-tavern-status-head { padding: 12px 14px 10px; }
 .dsh-local-settings .dsh-tavern-status-head strong { font-size: 14px; font-weight: 600; }
 .dsh-local-settings .dsh-local-warning { margin: 6px 0 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
@@ -1650,7 +1647,7 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 .dsh-tavern-card-picker, .dsh-tavern-card-picker .dsh-tavern-greeting-preview {
   background-image: linear-gradient(var(--fork-surface), var(--fork-surface)), linear-gradient(Canvas, Canvas);
 }
-.dsh-tavern-card-picker .dsh-tavern-card-picker-foot, .dsh-tavern-card-picker > :last-child:not(.dsh-tavern-greeting-preview) { background-color: transparent; }
+.dsh-tavern-card-picker > :last-child:not(.dsh-tavern-greeting-preview) { background-color: transparent; }
 /* ---------- Asset libraries ---------- */
 /* Source badge on library items: subtle, read-only marker */
 .fork-asset-badge { flex: none; padding: 0 6px; border: 1px solid var(--fork-hairline); border-radius: 999px; background: var(--fk-current-hover, var(--fork-hover, Canvas)); color: var(--fork-ink-3); font: 500 10.5px/1.6 var(--fork-font-ui); white-space: nowrap; }
@@ -2772,7 +2769,6 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 @media (pointer: coarse) { .ap-switch-hit { margin-block: -8px; padding-block: 8px; } }
 @media (pointer: coarse) { .ap-ui button.ap-kind-jump { width: 32px; height: 32px; } }
 
-
 /* 开场画面: one row per greeting (scene thumbnail + first line); the editor is a single dialog, no inner boxes. */
 /* 开场设置 opens in place. Its head reads like every section's: the title, the chevron and the 「?」, then (closed) a
    compact summary on the right (主角 face + name, the first greeting's picture, BGM); a click anywhere on the head folds.
@@ -2988,13 +2984,13 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .dsh-tavern-global-settings .dsh-tavern-global-defaults { gap: 8px; }
 /* A folding entry inside a card (自定义顶栏 in 显示与交互) is one more row of that card, never a card in the card (R2):
    its summary is the row, hairline above it like the rest. */
-.dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section) { padding: 2px 16px; border-color: var(--fork-hairline); border-radius: var(--fork-radius-lg); }
+.dsh-tavern-global-settings :is(.dsh-local-section) { padding: 2px 16px; border-color: var(--fork-hairline); border-radius: var(--fork-radius-lg); }
 .dsh-tavern-global-settings :is(.dsh-local-section > h3, .dsh-tavern-gs-subhead) { display: flex; align-items: center; gap: 4px; margin: 0; padding: 12px 0 2px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 500; line-height: 1.5; }
 .dsh-tavern-global-settings .dsh-tavern-settings-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; min-height: 44px; margin: 0; padding: 6px 0; box-sizing: border-box; cursor: default; }
 /* One hairline above every row but the first of its card (slot rows sit in a display: contents wrapper, so no `+`). */
-.dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section, .dsh-tavern-settings-group) .dsh-tavern-settings-row, .dsh-tavern-global-settings .fork-runtime + .fork-runtime { border-top: 1px solid var(--fork-hairline); }
-.dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section, .dsh-tavern-settings-group) > .dsh-tavern-settings-row:first-child,
-.dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section) > :first-child:not(.dsh-tavern-settings-row) > .dsh-tavern-settings-row:first-child,
+.dsh-tavern-global-settings :is(.dsh-local-section, .dsh-tavern-settings-group) .dsh-tavern-settings-row, .dsh-tavern-global-settings .fork-runtime + .fork-runtime { border-top: 1px solid var(--fork-hairline); }
+.dsh-tavern-global-settings :is(.dsh-local-section, .dsh-tavern-settings-group) > .dsh-tavern-settings-row:first-child,
+.dsh-tavern-global-settings :is(.dsh-local-section) > :first-child:not(.dsh-tavern-settings-row) > .dsh-tavern-settings-row:first-child,
 .dsh-tavern-global-settings :is(h3, .dsh-tavern-gs-subhead) + .dsh-tavern-settings-row { border-top: 0; }
 .dsh-tavern-global-settings .dsh-tavern-settings-copy { flex: 1 1 10em; min-width: 0; }
 .dsh-tavern-global-settings .dsh-tavern-settings-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; color: var(--fork-ink); font-size: var(--fork-fs-body); font-weight: 400; line-height: 1.5; }
@@ -3022,8 +3018,6 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .dsh-tavern-global-settings .dsh-tavern-compaction-settings { display: flex; flex-direction: column; gap: 0; padding: 0 0 10px; }
 .dsh-tavern-global-settings .fork-runtime { padding: 6px 0; }
 .dsh-tavern-global-settings .fork-runtime-head strong { font-weight: 400; }
-.dsh-tavern-settings-loading { display: flex; justify-content: center; padding: 12px 0; }
-.dsh-tavern-settings-alert { margin: 8px 0; color: var(--fork-warn); overflow-wrap: anywhere; }
 .dsh-tavern-text-btn { appearance: none; min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--fork-accent); font: inherit; cursor: pointer; }
 .dsh-tavern-text-btn:focus-visible { outline: var(--fork-focus); outline-offset: 2px; border-radius: 4px; }
 @media (max-width: 720px) { .dsh-tavern-global-settings .dsh-tavern-settings-control > .fork-inline-field { min-height: 36px; } }
@@ -3037,8 +3031,8 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .dsh-tavern-profile-open > .dsh-tavern-settings-title { overflow-wrap: anywhere; }
 .dsh-tavern-profile-open > .fork-inline-glyph { flex: none; width: 12px; height: 12px; color: var(--fork-ink-3); }
 .dsh-tavern-profile-open:focus-visible { border-radius: 4px; outline: var(--fork-focus); outline-offset: 2px; }
-.dsh-tavern-global-settings :is(.dsh-tavern-profile-add-row, .dsh-tavern-profile-adds) { margin: 0; padding: 10px 0; }
-.dsh-tavern-global-settings :is(.dsh-tavern-profile-add-row, .dsh-tavern-profile-adds):not(:first-child) { border-top: 1px solid var(--fork-hairline); }
+.dsh-tavern-global-settings :is(.dsh-tavern-profile-adds) { margin: 0; padding: 10px 0; }
+.dsh-tavern-global-settings :is(.dsh-tavern-profile-adds):not(:first-child) { border-top: 1px solid var(--fork-hairline); }
 button.fork-inline-add-field.dsh-tavern-profile-add { padding: 0 10px; }
 .dsh-tavern-profile-page { display: flex; flex-direction: column; gap: 12px; }
 /* the head alone wears the panel look (.ap-ui: ‹, ⋯ and its menu); the page under it is the settings card. */
@@ -3470,7 +3464,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
    Opt-in: the stage writes data-narration-layout only for a skin that declares art.narration; every other skin keeps
    its own narration box (no centre dim, no band). The :is(..., .fork-gal-stage) only lifts specificity over skin layouts. */
 @keyframes fork-narration-line-in { from { opacity: 0; transform: translateY(var(--nar-rise)); } to { opacity: 1; transform: none; } }
-
 
 .fork-status-tab-icon { display: inline-grid; place-items: center; flex: none; }
 .fork-status-tab-spinner { --fork-spinner-size: 14px; }
@@ -5871,7 +5864,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-cat-risk-line { display: block; }
 .ap-ui .ap-cat-risk-line code { display: inline; padding: 0; background: none; color: var(--fork-ink); font: inherit; overflow-wrap: anywhere; }
 
-
 /* A styled single choice (menu of radios) instead of a native select. */
 .ap-cat-select-anchor { max-width: 100%; }
 /* the catalogue's choices read as their value with a chevron (like InlineField menus). */
@@ -7274,10 +7266,8 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
 
 /* Local settings use one label column across inline editors and legacy fields. */
 .dsh-local-settings .dsh-local-section { border-color: color-mix(in srgb, var(--fork-ink) 23%, transparent); }
-.dsh-local-settings .fork-inline-field,
-.dsh-local-settings .dsh-local-profile { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px 16px; align-items: start; }
-.dsh-local-settings .fork-inline-label,
-.dsh-local-settings .dsh-local-label { padding-top: 8px; color: var(--fork-ink-2); }
+.dsh-local-settings .fork-inline-field { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px 16px; align-items: start; }
+.dsh-local-settings .fork-inline-label { padding-top: 8px; color: var(--fork-ink-2); }
 .dsh-local-settings .fork-inline-value,
 .dsh-local-settings .fork-inline-anchor,
 .dsh-local-settings .fork-inline-edit { width: 100%; min-width: 0; }
@@ -7289,31 +7279,11 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
 .dsh-local-settings .fork-inline-trigger:focus-visible,
 .dsh-local-settings select:focus-visible,
 .dsh-local-settings input.fork-edit:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.dsh-local-settings .dsh-local-profile > [role="alert"] { grid-column: 1 / -1; }
-.dsh-local-background-model { display: flex; align-items: center; gap: 8px; }
-.dsh-local-background-model > .fork-inline-field:first-child { flex: 1; }
-.dsh-local-settings .dsh-local-background-model > .fork-inline-field[data-bare] { grid-template-columns: minmax(0, 1fr); max-width: 40%; }
 @container (max-width: 479px) {
-  .dsh-local-settings .fork-inline-field,
-  .dsh-local-settings .dsh-local-profile { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .dsh-local-settings .dsh-local-background-model > .fork-inline-field:first-child { grid-template-columns: max-content minmax(0, 1fr); }
+  .dsh-local-settings .fork-inline-field { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 }
 .dsh-local-settings .fork-inline-field button.fork-inline-trigger { min-height: 36px; height: auto; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--fork-surface); justify-content: space-between; }
-.dsh-local-settings .dsh-local-profile .dsh-tavern-profile-game { min-width: 0; padding: 0; margin: 0; }
-.dsh-local-settings .dsh-local-profile select.dsh-tavern-settings-select { max-width: none; margin: 0; }
 .dsh-local-settings .fork-inline-field[data-kind] > .fork-inline-value { margin: 0; }
-.dsh-local-play-settings .fork-inline-field { min-height: 36px; }
-.dsh-local-play-settings .dsh-local-profile > .dsh-local-label { display: flex; align-items: center; gap: 4px; }
-.dsh-local-settings .dsh-local-play-settings .fork-inline-field .fork-inline-value :is(button.fork-inline-trigger, input.fork-inline-input.fork-edit),
-.dsh-local-settings .dsh-local-play-settings select.dsh-tavern-settings-select {
-  height: 36px; min-height: 36px; padding-block: 0; padding-inline-start: 10px;
-  border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent);
-  border-radius: 6px; background-color: var(--fork-surface); box-shadow: none;
-  color: var(--fork-ink);
-}
-.dsh-local-settings .dsh-local-play-settings .fork-inline-field .fork-inline-value input.fork-inline-input.fork-edit:focus-visible {
-  outline: 2px solid var(--fork-accent); outline-offset: 1px;
-}
 
 /* Polish settings and results share a compact, clearly bounded layout. */
 .dsh-tavern-polish-compare { container-type: inline-size; padding: 24px; }
@@ -7659,14 +7629,14 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
    按压规则，这里补上。≤1023 的触屏由外壳覆盖，两边都是 :where()、特异度相同，
    后注入的外壳样式表胜出，不会出现两套缩放相乘。 */
 @media (pointer: coarse) and (hover: hover) {
-  :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-haspopup], [aria-expanded], .dsh-tavern-btn, .dsh-card-primary, .ap-variant-chip, .ap-gw-hit, .fork-gal-generate-turn, .fd-reroll-btn, .fd-presend-btn, .dsh-wbl-handle, .ap-still-canvas, .ap-framer-stage)) {
+  :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-haspopup], [aria-expanded], .dsh-tavern-btn, .ap-variant-chip, .ap-gw-hit, .fork-gal-generate-turn, .fd-reroll-btn, .fd-presend-btn, .dsh-wbl-handle, .ap-still-canvas, .ap-framer-stage)) {
     box-shadow: inset 0 0 0 100vmax var(--dsw-alias-interactive-bg-active, color-mix(in srgb, currentColor 8%, transparent));
     scale: var(--dsh-tavern-press-scale);
     transition: scale 90ms cubic-bezier(0, 0, .2, 1);
   }
 }
 @media (min-width: 1024px) and (pointer: coarse) {
-  :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-haspopup], [aria-expanded], .dsh-tavern-btn, .dsh-card-primary, .ap-variant-chip, .ap-gw-hit, .fork-gal-generate-turn, .fd-reroll-btn, .fd-presend-btn, .dsh-wbl-handle, .ap-still-canvas, .ap-framer-stage)) {
+  :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [aria-haspopup], [aria-expanded], .dsh-tavern-btn, .ap-variant-chip, .ap-gw-hit, .fork-gal-generate-turn, .fd-reroll-btn, .fd-presend-btn, .dsh-wbl-handle, .ap-still-canvas, .ap-framer-stage)) {
     box-shadow: inset 0 0 0 100vmax var(--dsw-alias-interactive-bg-active, color-mix(in srgb, currentColor 8%, transparent));
     scale: var(--dsh-tavern-press-scale);
     transition: scale 90ms cubic-bezier(0, 0, .2, 1);

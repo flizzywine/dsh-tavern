@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 
 const read = path => readFileSync(new URL('../../tavern-plugin/src/client/' + path, import.meta.url), 'utf8')
-const SHARED = ['InlineGrid', 'InlineRow', 'SearchBox', 'PanelBoundary', 'EmptyState', 'Switch', 'Segmented', 'TextArea', 'InlineAdd', 'PanelLoading']
+const SHARED = ['InlineGrid', 'InlineRow', 'SearchBox', 'EmptyState', 'Switch', 'Segmented', 'TextArea', 'InlineAdd', 'PanelLoading']
 
 export function clientControls(React) {
   const shared = new Function('React', read('inline-field.js') + '\n' + read('panel-loading.cjs') + '\nreturn {' + SHARED.join(',') + '}')(React)

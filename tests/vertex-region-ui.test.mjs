@@ -41,6 +41,10 @@ function withDom(run) {
     })
 }
 
+function confirmRegion(container) {
+  return [...container.querySelectorAll('.dsh-vertex-region-actions button')].find(button => button.textContent === '确定')
+}
+
 function setInputValue(input, value) {
   const setter = Object.getOwnPropertyDescriptor(input.ownerDocument.defaultView.HTMLInputElement.prototype, 'value').set
   setter.call(input, value)
@@ -124,7 +128,7 @@ test('VertexRegionField：打开下拉过滤地区、选择新加坡并确定后
 
     // 选中并点击确定
     act(() => { options[0].click() })
-    const confirmBtn = container.querySelector('.dsh-vertex-region-btn.is-primary')
+    const confirmBtn = confirmRegion(container)
     act(() => { confirmBtn.click() })
 
     assert.equal(
@@ -141,7 +145,7 @@ test('VertexRegionField：打开下拉过滤地区、选择新加坡并确定后
     const customOption = container.querySelector('.dsh-vertex-region-option.is-custom')
     assert.ok(customOption)
     act(() => { customOption.click() })
-    act(() => { container.querySelector('.dsh-vertex-region-btn.is-primary').click() })
+    act(() => { confirmRegion(container).click() })
     assert.equal(
       updates.at(-1),
       'https://europe-west12-aiplatform.googleapis.com/v1/projects/379270002840/locations/europe-west12',
@@ -183,7 +187,7 @@ test('VertexRegionField：baseURL 缺少 project 时先自动探测，探测不�
     const tokyo = [...container.querySelectorAll('.dsh-vertex-region-option')]
       .find(el => el.textContent.includes('asia-northeast1'))
     act(() => { tokyo.click() })
-    act(() => { container.querySelector('.dsh-vertex-region-btn.is-primary').click() })
+    act(() => { confirmRegion(container).click() })
     assert.equal(updates.length, 0)
 
     // 再填 Project ID → 立刻拼出东京端点

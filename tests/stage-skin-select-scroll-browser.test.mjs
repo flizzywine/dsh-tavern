@@ -5,6 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
+import { installWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 import { stageThemeCss } from './helpers/stage-theme-css.mjs'
 import { stageClientPage } from './helpers/stage-client-page.mjs'
@@ -21,7 +22,9 @@ async function mount(page) {
   // the core's one floating panel (settings-ui.js), as gal-stage.js hands it to the stage
   const settings = await read('src/client/settings-ui.js')
   sources.push(settings.slice(settings.indexOf('function floatingPanelPlace('), settings.indexOf('function HelpTip(')))
-  await page.addScriptTag({ content: await browserReactScript() + `
+  await page.addScriptTag({ content: await browserReactScript() })
+  await installWorkbenchUi(page)
+  await page.addScriptTag({ content: `
 const React=modules.react, ReactDOM=modules['react-dom'];window.React=React;window.ReactDOM={...modules['react-dom'],...modules['react-dom/client']};
 const tavernFonts={subscribe:()=>()=>{},getSnapshot:()=>0,resolve:()=>({family:'serif'}),ensure:async()=>{},list:()=>[],catalog:()=>[],override:()=>null,setOverride(){},setContext(){},context:()=>({})};
 const forkUiSfx={play(){}}; function useForkUiSfxControls(){} function Icon(props){return React.createElement('svg',{className:'fork-icon',width:props.size||16,height:props.size||16});}

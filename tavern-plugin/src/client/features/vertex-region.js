@@ -227,7 +227,7 @@ function createVertexRegionFeature({ React, rpc }) {
 					: "";
 
 		const kit = tavernModernUi.UI;
-		return h(tavernModernUi.settings.SettingsControls.VertexRegionUi, null, h("div", { className: (props.fieldClassName ? props.fieldClassName + " " : "") + "dsh-vertex-region-field", ref: rootRef },
+		return h(tavernModernUi.TavernUiRoot, null, h("div", { className: (props.fieldClassName ? props.fieldClassName + " " : "") + "dsh-vertex-region-field", ref: rootRef },
 			h("span", { className: props.labelClassName || "dsh-vertex-region-label" }, (globalThis.__dshTavernT?.("vertexRegion.f358f130") ?? "地区 (Region)")),
 			h("div", { className: "dsh-vertex-region-anchor" },
 				h("button", {
@@ -282,14 +282,12 @@ function createVertexRegionFeature({ React, rpc }) {
 						!filtered.length && !customCandidate ? h("li", { className: "dsh-vertex-region-empty" }, (globalThis.__dshTavernT?.("vertexRegion.3b181c3a") ?? "没有匹配的地区")) : null
 					),
 					h("div", { className: "dsh-vertex-region-actions" },
-						h("button", {
-							type: "button",
-							className: "dsh-vertex-region-btn",
+						h(kit.Button, {
+							type: "button", size: "sm", variant: "outline",
 							onClick: function () { setOpen(false); }
 						}, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
-						h("button", {
-							type: "button",
-							className: "dsh-vertex-region-btn is-primary",
+						h(kit.Button, {
+							type: "button", size: "sm", variant: "primary",
 							disabled: !normalizeLocation(draftRegion),
 							onClick: function () { applyRegion(draftRegion); }
 						}, (globalThis.__dshTavernT?.("vertexRegion.f526c899") ?? "确定"))

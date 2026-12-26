@@ -40,14 +40,10 @@ function InlineGlyph(props) {
 // the one reset control — a quiet 30px rotate-arrow icon
 // button, its name and tooltip the exact action (「恢复为全局」, 「全部恢复为自动…」). <ResetButton label onClick disabled className>.
 function ResetButton(props) {
-    const IconButton = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.IconButton;
-    if (IconButton) return React.createElement(IconButton, {
+    return React.createElement(tavernModernUi.UI.IconButton, {
         name: "reset", label: props.label, title: props.label, tooltip: false, disabled: props.disabled, onClick: props.onClick,
         className: "fork-cfg-icon fork-reset-button" + (props.className ? " " + props.className : "")
     });
-    const h = React.createElement, p = props || {};
-    return h("button", { type: "button", className: "fork-cfg-icon fork-reset-button" + (p.className ? " " + p.className : ""), "aria-label": p.label, title: p.label, disabled: p.disabled || undefined, onClick: p.onClick },
-        h(InlineGlyph, { name: "reset" }));
 }
 // One popup (menu / colour picker) anchored to its trigger. Outside pointer, Esc (focus returns to the trigger) or Tab
 // closes it; opening focuses the checked item, else the first control.
@@ -549,31 +545,6 @@ function SearchBox(props) {
 //   the search box clears itself), className }.
 const EMPTY_GLYPHS = { search: "M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3 13.5 13.5", filter: "M2.5 4h11M4.5 8h7M6.5 12h3",
     empty: "M2.5 9 4.2 3.5h7.6L13.5 9v3.5h-11zM2.5 9h3l.8 1.5h3.4l.8-1.5h3", off: "M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM4.2 4.2l7.6 7.6" };
-// the one per-panel error boundary inside 舞台设置 and the 素材库 editor. A panel
-// (a StageSection body, the entry list, an entry's detail) that throws while rendering shows only ⚠ 「这一项暂时无法显示」 + 重试 in
-// its own place — never the exception text — and every sibling panel keeps working; the error goes to the console for
-// debugging. <PanelBoundary name resetKey lead>children</PanelBoundary>: `lead` (optional) stays above the line in
-// the failed state (a phone detail pane's ‹ back, so the page is never a dead end); a new `resetKey` (another entry, a new pack
-// revision) or 重试 renders the children again. The class is made on first use (React is the host's, absent at bundle load).
-let panelBoundaryType = null;
-function PanelBoundary(props) {
-    const h = React.createElement;
-    if (!panelBoundaryType) panelBoundaryType = class PanelBoundaryView extends React.Component {
-        constructor(p) { super(p); this.state = { failed: false }; this.retry = () => this.setState({ failed: false }); }
-        static getDerivedStateFromError() { return { failed: true }; }
-        componentDidCatch(error, info) { console.error("[dsh-tavern] panel " + (this.props.name || "") + " failed to render:", error, info && info.componentStack || ""); }
-        componentDidUpdate(prev) { if (this.state.failed && prev.resetKey !== this.props.resetKey) this.setState({ failed: false }); }
-        render() {
-            if (!this.state.failed) return this.props.children === undefined ? null : this.props.children;
-            const line = h("p", { className: "ap-hint-line fork-panel-error", role: "alert", "data-panel": this.props.name || undefined },
-                h("span", { className: "ap-hint-mark", "aria-hidden": true }, h(InlineGlyph, { name: "warning" })),
-                h("span", null, (globalThis.__dshTavernT?.("inlineField.b18e318a") ?? "这一项暂时无法显示")),
-                h("button", { type: "button", className: "ap-hint-chip", onClick: this.retry }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")));
-            return this.props.lead ? h(React.Fragment, null, this.props.lead, line) : line;
-        }
-    };
-    return h(panelBoundaryType, props);
-}
 function EmptyState(props) {
     const h = React.createElement, p = props || {};
     const q = String(p.query || "").trim(), searching = !!q, filtered = !!p.filter, noun = p.noun || (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目");

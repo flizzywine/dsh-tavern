@@ -132,8 +132,7 @@ function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("asset
 function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage, HelpTip, emotions, prepareImage: prepareImageOverride, live2d: live2dOption, spine: spineKit, timeGrade, modClients = typeof tavernModClients === 'undefined' ? { slot: () => [], register() {} } : tavernModClients} = {}) {
   const h = React.createElement;
   function AssetPackPanelBoundary(props) {
-    const Modern=typeof tavernModernUi!=='undefined'&&tavernModernUi?.workbenches?.AssetPackPrimitives?.PackPanelBoundaryUi;
-    return Modern?h(Modern,{...props,InlineGlyph}):h(PanelBoundary,props);
+    return h(tavernModernUi.workbenches.AssetPackPrimitives.PackPanelBoundaryUi, { ...props, InlineGlyph });
   }
   // The Live2D preview kit: the stage's Live2D module, bound with the stage pages (stageScope.bind, views.live2dKit), else
   // the one given here. The pages that read it draw only once the stage is bound.

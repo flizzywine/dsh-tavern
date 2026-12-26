@@ -9,7 +9,7 @@ const read = path => readFile(new URL('../tavern-plugin/' + path, import.meta.ur
 test('the inline voice editor puts the controls above five voices per page', async t => {
   const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 600, height: 780 } })
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 600, height: 780 } })
   page.setDefaultTimeout(5000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
