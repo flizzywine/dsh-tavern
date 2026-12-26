@@ -117,22 +117,22 @@ function WorldBookLibraryRowUi({ row, m }: { row: LibraryRow; m: LibraryModel })
     }}>
     {context.menu}
     <span className="ap-pack-title">
-      {row.available ? <Button variant="ghost" className="ap-pack-name" title={row.name}
+      {row.available ? <Button variant="ghost" size="sm" className="ap-pack-name" style={{ paddingInline: 0, height: 'auto', minHeight: 0, justifyContent: 'flex-start', fontWeight: 500 }} title={row.name}
         aria-label={t('common.bb6cc13a', '打开 ' + row.name, { p0: row.name })}
         aria-keyshortcuts={context.targetProps['aria-keyshortcuts']} onClick={event => { event.stopPropagation(); m.onOpen(row) }}>{row.name}</Button>
         : <Text className="ap-pack-name is-missing" title={t('common.6f2a0e46', '这本世界书已被删除或移走')}><Icon name="warning" />{t('common.9dd90580', '找不到这本世界书')}</Text>}
       {row.primary ? <Popover label={t('common.0bc681d6', '主书')}
         trigger={trigger => <Tooltip label={t('worldbookLibrary.98bb558d', '主书：游戏里新建的人物写进这本。在人物卡库的世界书列表里拖动排序可以换主书。')}>
-          <Button {...trigger} variant="ghost" className="dsh-tavern-worldbook-primary">{t('common.0bc681d6', '主书')}</Button>
+          <Button {...trigger} variant="ghost" size="sm" className="dsh-tavern-worldbook-primary">{t('common.0bc681d6', '主书')}</Button>
         </Tooltip>}>
         {t('worldbookLibrary.98bb558d', '主书：游戏里新建的人物写进这本。在人物卡库的世界书列表里拖动排序可以换主书。')}
       </Popover> : null}
-      {where ? <Text className="dsh-tavern-wblib-where" title={where}>{where}</Text> : null}
+      {where ? <Text variant="caption" tone="secondary" className="dsh-tavern-wblib-where" title={where}>{where}</Text> : null}
       {row.diagnostics ? <Text className="ap-hint-mark" role="img"
         aria-label={t('worldbookLibrary.b155c0f5', row.diagnostics + ' 个诊断', { p0: row.diagnostics })}
         title={t('worldbookLibrary.b155c0f5', row.diagnostics + ' 个诊断', { p0: row.diagnostics })}><Icon name="warning" /></Text> : null}
     </span>
-    {row.available ? <Text className="dsh-tavern-wblib-count"
+    {row.available ? <Text variant="caption" tone="secondary" className="dsh-tavern-wblib-count"
       title={t('worldbookLibrary.f7dc5e65', '启用 ' + row.enabledCount + ' 条，共 ' + row.entryCount + ' 条', { p0: row.enabledCount, p1: row.entryCount })}>{count}</Text> : null}
     {row.options.length ? <span onClick={event => event.stopPropagation()}>
       <Select className="ap-state-anchor" value={row.state} disabled={!!m.scope.pending[row.id]}
@@ -151,31 +151,36 @@ export function WorldBookLibraryUi(m: LibraryModel) {
   const sortLabel = t('common.c4368cea', '排序：' + sortName, { p0: sortName }) + '，' + direction
   return <TavernUiRoot>
     <div className="fork-tab-scroll dsh-tavern-wblib"><div className="ap-ui ap-library">
-      <PanelHeader title={t('worldbookLibrary.4fc71981', '世界书库')}>
-        <HelpTip label={t('worldbookLibrary.cc01a705', '世界书如何召回')} title={t('worldbookLibrary.cc01a705', '世界书如何召回')}>
+      <PanelHeader
+        title={t('worldbookLibrary.4fc71981', '世界书库')}
+        divider
+        badge={<HelpTip label={t('worldbookLibrary.cc01a705', '世界书如何召回')} title={t('worldbookLibrary.cc01a705', '世界书如何召回')}>
           <ol>{m.recallSteps.map((step: { title: string; body: string }) => <li key={step.title}><b>{step.title}</b><span>{step.body}</span></li>)}</ol>
           <ul>{m.recallNotes.map((note: string) => <li key={note}>{note}</li>)}</ul>
-        </HelpTip>
-      </PanelHeader>
+        </HelpTip>}
+      />
       <input ref={input} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={event => {
         const file = event.currentTarget.files?.[0]; m.onImport(file); event.currentTarget.value = ''
       }} />
-      <Toolbar className="ap-pack-toolbar" wrap={false}>
-        <SearchInput label={t('worldbookLibrary.fa3094ee', '搜索世界书')} placeholder={t('worldbookLibrary.87a4b154', '搜索世界书或人物卡')}
-          value={m.searchQuery} onChange={event => m.setSearchQuery(event.target.value)} onClear={() => m.setSearchQuery('')} />
-        <IconButton name="layers" label={m.layoutBtnLabel} onClick={m.onLayout} />
-        <Popover label={t('common.dc35af8d', '排序')} open={sortOpen} onOpenChange={setSortOpen}
-          trigger={trigger => <IconButton {...trigger} name="sort" label={sortLabel} />}>
-          <Segmented aria-label={t('common.dc35af8d', '排序')} value={m.sortReversed ? 'reverse' : 'forward'}
-            options={[{ value: 'forward', label: t('cardOrganization.sortForward', '正序') }, { value: 'reverse', label: t('cardOrganization.sortReverse', '倒序') }]}
-            onValueChange={value => m.setSortReversed(value === 'reverse')} />
-          <div role="menu">{m.sorts.map(([value, label]: string[]) => <Button key={value} variant="ghost" role="menuitemradio" aria-checked={m.sortMode === value}
-            onClick={() => { if (m.sortMode === value) m.setSortReversed(!m.sortReversed); else { m.changeSortMode(value); setSortOpen(false) } }}>
-            {t('common.4ddcaa93', '按' + label, { p0: label })}
-          </Button>)}</div>
-        </Popover>
-        <IconButton name="download" label={t('common.0270837c', '导入世界书')} disabled={m.busy} onClick={() => input.current?.click()} />
-      </Toolbar>
+      <Toolbar
+        wrap={false}
+        leading={<SearchInput label={t('worldbookLibrary.fa3094ee', '搜索世界书')} placeholder={t('worldbookLibrary.87a4b154', '搜索世界书或人物卡')}
+          value={m.searchQuery} onChange={event => m.setSearchQuery(event.target.value)} onClear={() => m.setSearchQuery('')} />}
+        trailing={<>
+          <IconButton name="layers" label={m.layoutBtnLabel} onClick={m.onLayout} />
+          <Popover label={t('common.dc35af8d', '排序')} open={sortOpen} onOpenChange={setSortOpen}
+            trigger={trigger => <IconButton {...trigger} name="sort" label={sortLabel} />}>
+            <Segmented aria-label={t('common.dc35af8d', '排序')} value={m.sortReversed ? 'reverse' : 'forward'}
+              options={[{ value: 'forward', label: t('cardOrganization.sortForward', '正序') }, { value: 'reverse', label: t('cardOrganization.sortReverse', '倒序') }]}
+              onValueChange={value => m.setSortReversed(value === 'reverse')} />
+            <div role="menu">{m.sorts.map(([value, label]: string[]) => <Button key={value} variant="ghost" role="menuitemradio" aria-checked={m.sortMode === value}
+              onClick={() => { if (m.sortMode === value) m.setSortReversed(!m.sortReversed); else { m.changeSortMode(value); setSortOpen(false) } }}>
+              {t('common.4ddcaa93', '按' + label, { p0: label })}
+            </Button>)}</div>
+          </Popover>
+          <IconButton name="download" label={t('common.0270837c', '导入世界书')} disabled={m.busy} onClick={() => input.current?.click()} />
+        </>}
+      />
       {m.error ? <Alert tone="error" action={<Button variant="ghost" onClick={m.refresh}>{t('common.7784972f', '重新读取')}</Button>}>{m.error}</Alert> : null}
       {m.catalogWarning ? <Alert tone="warning">{m.catalogWarning}</Alert> : null}
       {!m.catalog ? (m.loading ? <PanelSkeleton shape="rows" label={t('common.3e46f2f1', '正在读取世界书…')} /> : null)

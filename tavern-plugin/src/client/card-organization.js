@@ -158,6 +158,11 @@ function dshCardInput(props) {
   const ui = dshCardUi();
   const { className = '', ...rest } = props || {};
   const modern = dshCardModernUi();
+  if (rest.type === 'search' && modern && dshCardIsComponent(modern.SearchInput)) {
+    const { type: _t, icon: _i, ...searchRest } = rest;
+    const hostClass = ('dsh-card-ui-input-host' + (className ? ' ' + className : '')).trim();
+    return h(modern.SearchInput, Object.assign({ className: hostClass }, searchRest));
+  }
   if (modern && dshCardIsComponent(modern.Input)) {
     const hostClass = ('dsh-card-ui-input-host' + (className ? ' ' + className : '')).trim();
     return h(modern.Input, Object.assign({ className: hostClass }, rest));

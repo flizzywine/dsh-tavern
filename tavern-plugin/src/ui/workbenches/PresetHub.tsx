@@ -1,5 +1,5 @@
 import React from 'react'
-import { Alert, Badge, Button, Dialog, EmptyState, Inline, Input, ListItem, PanelHeader, Section, Select, SettingRow, Stack, SubpageHeader, Switch, Textarea, Toolbar } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, Inline, Input, ListItem, PanelHeader, Section, Select, SettingRow, Stack, SubpageHeader, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge'
 
 type HubProps = {
@@ -17,26 +17,58 @@ export function PresetHubTabUi(p: HubProps) {
   const fileRef = React.useRef<HTMLInputElement>(null)
   const s = p.summary
   const rows = s && [
-    { id: 'preset', title: tr('common.f1553bb2', '酒馆预设'), hint: tr('presetHub.a114f8fb', '新游戏默认使用；每局可在本局设置中单独切换'), label: tr('common.e764fd0e', '新游戏默认预设'), value: s.activePresetPath, select: p.selectPreset, options: [{ value: '', label: tr('common.3ff56450', '不使用酒馆预设（默认）') }, ...s.presets.map((x: any) => ({ value: x.path, label: x.title }))] },
-    { id: 'systemPrompts', title: tr('common.19398128', '系统提示词'), hint: tr('presetHub.71621bd0', '对所有游戏生效'), label: tr('common.1b080c86', '系统提示词方案'), value: s.promptSets.activeId, select: p.selectPromptSet, options: s.promptSets.sets.map((x: any) => ({ value: x.id, label: (globalThis as any).__dshTavernI18n?.translateText?.(x.name) ?? x.name })) },
-    { id: 'cardPersonas', title: tr('common.dd810c0e', '卡片工作台性格'), hint: tr('presetHub.ae80f954', '卡片 Agent 使用；对所有卡片会话生效'), label: tr('common.dd810c0e', '卡片工作台性格'), value: s.activePersonaId, select: p.selectPersona, options: [{ value: '', label: tr('common.fc105a5a', '空白（默认）') }, ...s.personas.map((x: any) => ({ value: x.id, label: x.name }))] },
+    { id: 'preset', icon: 'layers' as const, title: tr('common.f1553bb2', '酒馆预设'), hint: tr('presetHub.a114f8fb', '新游戏默认使用；每局可在本局设置中单独切换'), label: tr('common.e764fd0e', '新游戏默认预设'), value: s.activePresetPath, select: p.selectPreset, options: [{ value: '', label: tr('common.3ff56450', '不使用酒馆预设（默认）') }, ...s.presets.map((x: any) => ({ value: x.path, label: x.title }))] },
+    { id: 'systemPrompts', icon: 'hash' as const, title: tr('common.19398128', '系统提示词'), hint: tr('presetHub.71621bd0', '对所有游戏生效'), label: tr('common.1b080c86', '系统提示词方案'), value: s.promptSets.activeId, select: p.selectPromptSet, options: s.promptSets.sets.map((x: any) => ({ value: x.id, label: (globalThis as any).__dshTavernI18n?.translateText?.(x.name) ?? x.name })) },
+    { id: 'cardPersonas', icon: 'user' as const, title: tr('common.dd810c0e', '卡片工作台性格'), hint: tr('presetHub.ae80f954', '卡片 Agent 使用；对所有卡片会话生效'), label: tr('common.dd810c0e', '卡片工作台性格'), value: s.activePersonaId, select: p.selectPersona, options: [{ value: '', label: tr('common.fc105a5a', '空白（默认）') }, ...s.personas.map((x: any) => ({ value: x.id, label: x.name }))] },
   ]
-  if (p.section) return <TavernUiRoot><Stack gap={12}><Button onClick={() => p.setSection('')}>{tr('presetHub.f745239c', '← 返回预设')}</Button>{p.detail}</Stack></TavernUiRoot>
+  if (p.section) return <TavernUiRoot><Stack gap={12}><Button size="sm" onClick={() => p.setSection('')}>{tr('presetHub.f745239c', '← 返回预设')}</Button>{p.detail}</Stack></TavernUiRoot>
   return <TavernUiRoot><Stack gap={12}>
-    <PanelHeader title={tr('common.9a0158b4', '预设')}><Inline gap={8}>
-      <Button disabled={p.busy} onClick={() => fileRef.current?.click()}>{tr('common.60e2bcad', '导入')}</Button>
-      <Button variant="primary" disabled={p.busy || p.exporting !== null} onClick={p.beginExport}>{tr('common.aa093cf6', '导出…')}</Button>
+    <PanelHeader title={tr('common.9a0158b4', '预设')} divider><Inline gap={8}>
+      <Button size="sm" disabled={p.busy} onClick={() => fileRef.current?.click()}>{tr('common.60e2bcad', '导入')}</Button>
+      <Button size="sm" variant="primary" disabled={p.busy || p.exporting !== null} onClick={p.beginExport}>{tr('common.aa093cf6', '导出…')}</Button>
       <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e => { const file = e.target.files?.[0]; if (file) p.importBundle(file); e.target.value = '' }} />
     </Inline></PanelHeader>
     {p.exporting && <Section title={tr('presetHub.7c4c10c2', '选择要导出的内容')}>
       <Stack gap={8}>{['preset', 'systemPrompts'].map(part => <SettingRow key={part} title={p.partNames[part]} description={p.available[part] ? p.currentName(part) : tr('presetHub.2336c979', '未选择，无法导出')}>
         <Switch label={tr('presetHub.d53c516f', '导出' + p.partNames[part], { p0: p.partNames[part] })} checked={!!p.exporting?.[part] && p.available[part] === true} disabled={p.busy || !p.available[part]} onCheckedChange={checked => p.setExporting((current: any) => ({ ...current, [part]: checked }))} />
-      </SettingRow>)}<Inline gap={8}><Button disabled={p.busy} onClick={() => p.setExporting(null)}>{tr('common.4d0b4688', '取消')}</Button><Button variant="primary" disabled={p.busy || !p.chosen.length} onClick={p.exportBundle}>{tr('presetHub.6fd38a85', '导出所选')}</Button></Inline></Stack>
+      </SettingRow>)}<Inline gap={8}><Button size="sm" disabled={p.busy} onClick={() => p.setExporting(null)}>{tr('common.4d0b4688', '取消')}</Button><Button size="sm" variant="primary" disabled={p.busy || !p.chosen.length} onClick={p.exportBundle}>{tr('presetHub.6fd38a85', '导出所选')}</Button></Inline></Stack>
     </Section>}
     {p.error && <Alert tone="error" role="alert">{p.error}</Alert>}{p.notice && <Alert tone="success" role="status">{p.notice}</Alert>}
     {rows ? rows.map((row: any) => <section key={row.id} aria-label={row.title}>
-      <SettingRow title={row.title} description={row.hint} disabled={p.busy} onClick={() => p.setSection(row.id)}>{tr('presetHub.296c2ec0', '详情 ›')}</SettingRow>
-      <Select aria-label={row.label} value={row.value} disabled={p.busy} options={row.options} onValueChange={row.select} />
+      <Card>
+        <Stack gap={12}>
+          <button
+            type="button"
+            disabled={p.busy}
+            onClick={() => p.setSection(row.id)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: 0, border: 0,
+              background: 'transparent', textAlign: 'left', cursor: p.busy ? 'not-allowed' : 'pointer', color: 'inherit',
+            }}
+          >
+            <span style={{
+              flex: 'none', width: 34, height: 34, borderRadius: 'var(--dsh-ui-radius-md)',
+              background: 'var(--dsh-ui-accent-soft)', color: 'var(--dsh-ui-accent)',
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            }} aria-hidden="true">
+              <Icon name={row.icon} size={17} />
+            </span>
+            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <Text as="strong" style={{ fontSize: 'var(--dsh-ui-fs-md)', fontWeight: 600 }}>{row.title}</Text>
+              <Text as="span" tone="secondary" style={{ fontSize: 'var(--dsh-ui-fs-xs)', lineHeight: 1.4 }}>{row.hint}</Text>
+            </span>
+            <span style={{
+              flex: 'none', padding: '4px 10px', borderRadius: 'var(--dsh-ui-radius-pill)',
+              border: '1px solid color-mix(in srgb, var(--dsh-ui-accent) 30%, transparent)',
+              background: 'var(--dsh-ui-accent-soft)', color: 'var(--dsh-ui-accent)',
+              fontSize: 'var(--dsh-ui-fs-xs)', fontWeight: 500, whiteSpace: 'nowrap',
+            }}>{tr('presetHub.296c2ec0', '详情 ›')}</span>
+          </button>
+          <div style={{ paddingLeft: 46 }}>
+            <Select aria-label={row.label} value={row.value} disabled={p.busy} options={row.options} onValueChange={row.select} />
+          </div>
+        </Stack>
+      </Card>
     </section>) : p.loading}
   </Stack></TavernUiRoot>
 }

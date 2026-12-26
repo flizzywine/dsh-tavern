@@ -258,6 +258,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
         <PanelHeader
           title={tGlobal('common.7b0eeec8', 'Skill 库')}
           description={tGlobal('skills.2c223f80', '拖动 Skill 调整用途，不需要的 Skill 可直接删除。')}
+          divider
         >
           <input
             ref={importInput}
@@ -328,8 +329,8 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                 })
               }}
             >
-              <Section title={title} badge={<Badge size="sm">{items.length}</Badge>} collapsible defaultOpen>
-                <Stack gap={8} style={{ padding: 10 }}>
+              <Section title={title} badge={<Badge size="sm">{items.length}</Badge>} variant="plain" collapsible defaultOpen>
+                <Stack gap={8} style={{ paddingTop: 8 }}>
                   {items.length ? (
                     items.map((skill) => (
                       <Card
@@ -347,12 +348,13 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                         }}
                       >
                         <Stack gap={8}>
-                          <Inline gap={8} align="center" justify="between">
-                            <Inline gap={8} align="center">
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%' }}>
+                            <Inline gap={4} align="center" style={{ minWidth: 0, flex: 1 }}>
                               <Icon name="drag" size={14} />
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                style={{ paddingInline: 4, fontWeight: 600 }}
                                 disabled={busy}
                                 onClick={() =>
                                   void run(async () =>
@@ -362,6 +364,8 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                               >
                                 {skill.name}
                               </Button>
+                            </Inline>
+                            <Inline gap={4} align="center" style={{ flex: 'none' }}>
                               <Badge size="sm">
                                 {skill.source === 'builtin'
                                   ? tGlobal('common.09ceea76', '内置')
@@ -369,15 +373,14 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                                     ? tGlobal('common.76fcd732', '插件')
                                     : tGlobal('skills.b5f0bfe1', '自建')}
                               </Badge>
-                            </Inline>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              danger
-                              disabled={busy}
-                              onClick={async () => {
-                                const ok = await askConfirm(
-                                  tGlobal('skills.7987f17f', 'Skill 和它的参考文件都会删除。'),
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                danger
+                                disabled={busy}
+                                onClick={async () => {
+                                  const ok = await askConfirm(
+                                    tGlobal('skills.7987f17f', 'Skill 和它的参考文件都会删除。'),
                                   {
                                     title: tGlobal('skills.aa494571', `删除 Skill “${skill.name}”？`, { p0: skill.name }),
                                     confirmText: tGlobal('common.3755f56f', '删除'),
@@ -395,7 +398,8 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                             >
                               {tGlobal('common.3755f56f', '删除')}
                             </Button>
-                          </Inline>
+                            </Inline>
+                          </div>
                           {skill.description && (
                             <div
                               style={{ cursor: 'pointer' }}
@@ -588,16 +592,14 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
           <EmptyState icon="book" title={tGlobal('guideLibrary.0fee25f0', '方案')} />
         ) : (
           items.map((item) => (
-            <Section
-              key={item.id}
-              title={item.name}
-              action={
-                <Button size="sm" disabled={busy || Boolean(editing)} onClick={() => void rename(item)}>
-                  {tGlobal('common.1cd80fd7', '重命名')}
-                </Button>
-              }
-            >
-              <Stack gap={12} style={{ padding: 12 }}>
+            <Card key={item.id}>
+              <Stack gap={12}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <Text as="strong" style={{ fontSize: 'var(--dsh-ui-fs-md)', fontWeight: 600 }}>{item.name}</Text>
+                  <Button size="sm" variant="ghost" disabled={busy || Boolean(editing)} onClick={() => void rename(item)}>
+                    {tGlobal('common.1cd80fd7', '重命名')}
+                  </Button>
+                </div>
                 {editing?.id !== item.id ? (
                   <>
                     <details>
@@ -691,7 +693,7 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
                   </Stack>
                 )}
               </Stack>
-            </Section>
+            </Card>
           ))
         )}
       </Stack>

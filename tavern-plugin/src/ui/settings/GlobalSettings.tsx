@@ -52,12 +52,14 @@ function DirectTextInput({ value, onCommit, label, disabled, maxLength, placehol
     if (next !== String(value ?? '')) onCommit(next)
   }
   return <Input
+    size="sm"
     aria-label={label}
     value={draft}
     disabled={disabled}
     maxLength={maxLength}
     placeholder={placeholder}
     className={className}
+    style={{ width: '148px' }}
     onChange={event => setDraft(event.target.value)}
     onBlur={commit}
     onKeyDown={event => {
@@ -95,17 +97,30 @@ export function ConversationStorageConversionUi({ title, help, notice, busy, onC
   title: string; help: string; notice: string; busy: boolean; onConvert: (format: number) => void; upgradeLabel: string; revertLabel: string
 }) {
   return <Row title={title} help={help} note={notice}><Inline gap={8}>
-    <Button type="button" disabled={busy} onClick={() => onConvert(3)}>{upgradeLabel}</Button>
-    <Button type="button" disabled={busy} onClick={() => onConvert(2)}>{revertLabel}</Button>
+    <Button size="sm" type="button" disabled={busy} onClick={() => onConvert(3)}>{upgradeLabel}</Button>
+    <Button size="sm" type="button" disabled={busy} onClick={() => onConvert(2)}>{revertLabel}</Button>
   </Inline></Row>
 }
 
 export function GlobalPlayDefaultsUi({ basicTitle, featureTitle, basic, features, message, loading }: {
   basicTitle: string; featureTitle: string; basic: ReactNode; features: ReactNode; message: string; loading: boolean
 }) {
-  return <div className="dsh-tavern-settings-section dsh-tavern-global-defaults" aria-busy={loading || undefined}>
-    <Section title={basicTitle} variant="settings">{React.Children.toArray(basic)}</Section>
-    <Section title={featureTitle} variant="settings">{React.Children.toArray(features)}</Section>
+  const subhead: React.CSSProperties = {
+    padding: '10px 0 4px',
+    fontSize: 'var(--dsh-ui-fs-xs)',
+    fontWeight: 600,
+    color: 'var(--dsh-ui-text-muted)',
+    borderTop: 0,
+  }
+  return <div className="dsh-tavern-global-defaults" aria-busy={loading || undefined} style={{ borderTop: 0 }}>
+    <section aria-label={basicTitle}>
+      <div style={subhead}>{basicTitle}</div>
+      {React.Children.toArray(basic)}
+    </section>
+    <section aria-label={featureTitle} style={{ borderTop: 'var(--dsh-ui-hairline) solid var(--dsh-ui-border)' }}>
+      <div style={{ ...subhead, paddingTop: 12 }}>{featureTitle}</div>
+      {React.Children.toArray(features)}
+    </section>
     {message ? <Text as="p" role="status">{message}</Text> : null}
   </div>
 }
@@ -154,11 +169,13 @@ function ProfileRow({ profile, disabled, onOpen, onApply }: { profile: Profile; 
   </div>
 }
 function ProfileAdd({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
-  return <div className="dsh-tavern-profile-add-row"><Button type="button" variant="ghost" className="fork-inline-add-field dsh-tavern-profile-add"
+  return <div className="dsh-tavern-profile-add-row" style={{ padding: '8px 0' }}><Button type="button" variant="outline" size="sm" className="fork-inline-add-field dsh-tavern-profile-add"
+    style={{ width: 28, height: 28, padding: 0, borderRadius: 999 }}
     aria-label="添加模型方案" title="添加模型方案" disabled={disabled} onClick={onClick}><Icon name="plus" /></Button></div>
 }
 
-const primitives = { Row, Field, Switch, Button, Group, ProfileRow, ProfileAdd, ConversationStorageConversionUi, GlobalPlayDefaultsUi, ModelProfileEditorUi, getOverlayCount }
+const CompactButton = (props: React.ComponentProps<typeof Button>) => <Button size="sm" {...props} />
+const primitives = { Row, Field, Switch, Button: CompactButton, Group, ProfileRow, ProfileAdd, ConversationStorageConversionUi, GlobalPlayDefaultsUi, ModelProfileEditorUi, getOverlayCount }
 export function TavernSettingsSectionUi({ Legacy, ...props }: { Legacy: ComponentType<any>; [key: string]: any }) {
   return <TavernUiRoot><Legacy {...props} modern={primitives} /></TavernUiRoot>
 }
