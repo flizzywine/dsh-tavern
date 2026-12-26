@@ -300,7 +300,7 @@ function createMockHostRuntime({ mode, dataRoot, version }) {
   }
 }
 
-for (const previewVersion of ['0.4.0-alpha.1', '0.4.0-alpha.2']) {
+for (const previewVersion of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1']) {
   test(`cross-version .dshtransfer portable roundtrip (${previewVersion}): 0.3 export -> 0.4 sessionData.create/createFromData -> 0.4 export (no environment/change) -> strict 0.2/0.3 import`, async t => {
     const root = await mkdtemp(path.join(tmpdir(), 'dsh-040-xver-portable-'))
     t.after(() => rm(root, { recursive: true, force: true }))

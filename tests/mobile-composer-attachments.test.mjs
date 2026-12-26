@@ -1,5 +1,6 @@
 // 手机端输入卡（dsh-tavern-coarse-play 与 dsh-fork-phone-play）改为三列网格后，
-// 宿主的附件槽 [data-slot="conversation.input.attachments"] 外层带 display:contents，
+// 宿主的附件槽 [data-slot="conversation.input.attachments"] 外层带 display:contents
+// （DSH 0.4.0-rc.1 起其外又包了一层同样为 display:contents 的 `.uV2eYG_attachments`），
 // 其子元素附件栏不能放在 `[data-composer-card] > :is(...)` 里匹配，否则会落回第 1 列把输入框挤窄或盖住；
 // 同时需把附件栏的负 margin-bottom 改为正间距，并将 40px 触控热区限定在工具行按钮，不撑大卡片移除键。
 import test from 'node:test'
@@ -18,7 +19,11 @@ const hostCss = `
 .uV2eYG_input{box-sizing:border-box;min-height:36px;padding:4px 8px 0 14px;outline:none}
 .uV2eYG_input p{margin:0}
 .uV2eYG_row{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;min-width:0;padding:2px 8px 6px;display:flex}
+.uV2eYG_attachments,.uV2eYG_model{display:contents}
+.uV2eYG_card>.uV2eYG_scroll,.uV2eYG_card>.uV2eYG_row,.uV2eYG_card>.uV2eYG_accessory,.uV2eYG_card>.uV2eYG_overlayAnchor,.uV2eYG_card>.uV2eYG_attachments{--dsh-chat-content-width:initial;--dsh-composer-card-max-width:initial}
+.uV2eYG_row[data-model-compact] .uV2eYG_model{--dsh-composer-model-text-display:none;--dsh-composer-model-icon-display:block}
 .uV2eYG_tools,.uV2eYG_modes,.uV2eYG_trailing{align-items:center;min-width:0;display:flex}
+.uV2eYG_standardControls{align-items:center;min-width:0;display:flex}
 .uV2eYG_tools,.uV2eYG_modes{gap:12px}
 .uV2eYG_trailing{flex:none;gap:12px;margin-left:auto}
 .uV2eYG_add{width:28px;height:28px;border-radius:999px;flex:none;display:grid;place-items:center}
@@ -31,20 +36,27 @@ const hostCss = `
 .gSkjMW_remove{width:18px;height:18px;border-radius:50%;position:absolute;top:6px;right:6px}
 `
 
-function buildMarkup({ htmlClass, withAccessory, fileCount }) {
+function buildMarkup({ htmlClass, withAccessory, fileCount, wrappedAttachments = false, multiline = false, wrappedModel = false }) {
   const items = Array.from({ length: fileCount }, (_, index) =>
     `<div class="JVDQca_item"><div class="gSkjMW_card"><span>file-${index}.json</span><button class="gSkjMW_remove" type="button">×</button></div></div>`
   ).join('')
+  const attachmentsSlot = `<div data-slot="conversation.input.attachments" style="display:contents">
+          ${fileCount > 0 ? `<div class="_54WpYG_rail"><div class="JVDQca_root"><div class="JVDQca_rail" role="group">${items}</div></div></div>` : ''}
+        </div>`
+  const attachments = wrappedAttachments
+    ? `<div class="uV2eYG_attachments">${attachmentsSlot}</div>`
+    : attachmentsSlot
+  const modelControl = wrappedModel
+    ? `<div class="uV2eYG_standardControls"><div class="uV2eYG_model"><button class="fork-model-trigger" type="button">M</button></div></div>`
+    : `<button class="fork-model-trigger" type="button">M</button>`
   return `<!doctype html><html class="${htmlClass}"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body class="dsh-tavern-shell-active">
 <div data-dsh-fork-session="play">
   <div data-composer-seat style="padding:0 16px">
     <div>
-      <div class="uV2eYG_card" data-composer-card="true">
+      <div class="uV2eYG_card" data-composer-card="true"${multiline ? ' data-mobile-multiline="true"' : ''}>
         <div class="uV2eYG_overlayAnchor" data-composer-overlay="true"></div>
         ${withAccessory ? '<div class="uV2eYG_accessory"><span>顶部提示</span></div>' : ''}
-        <div data-slot="conversation.input.attachments" style="display:contents">
-          ${fileCount > 0 ? `<div class="_54WpYG_rail"><div class="JVDQca_root"><div class="JVDQca_rail" role="group">${items}</div></div></div>` : ''}
-        </div>
+        ${attachments}
         <div class="uV2eYG_scroll" data-input-scroll="true">
           <div class="uV2eYG_grow">
             <div class="uV2eYG_input" data-composer-input="true" contenteditable="true"><p>测试输入</p></div>
@@ -57,7 +69,7 @@ function buildMarkup({ htmlClass, withAccessory, fileCount }) {
             <div data-slot="conversation.input.left" style="display:contents"></div>
           </div>
           <div class="uV2eYG_trailing">
-            <button class="fork-model-trigger" type="button">M</button>
+            ${modelControl}
             <button class="uV2eYG_primary" type="button">↑</button>
           </div>
         </div>
@@ -146,4 +158,92 @@ test('手机端输入框挂载附件后不遮挡、不挤窄输入框，且不�
   assert.ok(Math.abs(coarseAfterMobile.svgWidth - 16) <= 0.5 && Math.abs(coarseAfterMobile.svgHeight - 16) <= 0.5, `加载本地 dsh-web-mobile 后发送键图标应保持 16px(${coarseAfterMobile.svgWidth}x${coarseAfterMobile.svgHeight})`)
   const phoneAfterMobile = await measureWithMobile('dsh-tavern-viewport-pinned dsh-tavern-coarse-play dsh-fork-phone-play')
   assert.ok(Math.abs(phoneAfterMobile.width - 36) <= 0.5 && Math.abs(phoneAfterMobile.height - 36) <= 0.5, `加载本地 dsh-web-mobile 后 phone-play 发送键应保持 36px(${phoneAfterMobile.width}x${phoneAfterMobile.height})`)
+})
+
+test('附件槽兼容直系（<=0.4.0-alpha.2）与包装（0.4.0-rc.1 .uV2eYG_attachments）DOM，单行与多行均占满第 2 行', async t => {
+  const [tavernCss, themeCss] = await Promise.all([css('tavern.css'), css('theme.css')])
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  const inspect = async ({ htmlClass, wrappedAttachments, multiline, styles }) => {
+    await page.setContent(buildMarkup({
+      htmlClass,
+      withAccessory: true,
+      fileCount: 2,
+      wrappedAttachments,
+      multiline,
+      wrappedModel: wrappedAttachments,
+    }))
+    await page.addStyleTag({ content: hostCss })
+    for (const content of styles) await page.addStyleTag({ content })
+    return page.evaluate(() => {
+      const box = selector => {
+        const el = document.querySelector(selector)
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
+      }
+      const rail = document.querySelector('._54WpYG_rail')
+      const railStyle = getComputedStyle(rail)
+      return {
+        gridColumn: railStyle.gridColumn,
+        gridRow: railStyle.gridRow,
+        marginBottom: railStyle.marginBottom,
+        card: box('[data-composer-card]'),
+        acc: box('.uV2eYG_accessory'),
+        rail: box('._54WpYG_rail'),
+        input: box('[data-input-scroll]'),
+        tools: box('.uV2eYG_tools'),
+        trailing: box('.uV2eYG_trailing'),
+        send: box('.uV2eYG_primary'),
+        remove: box('.gSkjMW_remove'),
+      }
+    })
+  }
+
+  const cases = [
+    { label: 'tavern.css 单行 直系', htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play', wrappedAttachments: false, multiline: false, styles: [tavernCss] },
+    { label: 'tavern.css 单行 rc.1 包装', htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play', wrappedAttachments: true, multiline: false, styles: [tavernCss] },
+    { label: 'tavern.css 多行 直系', htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play', wrappedAttachments: false, multiline: true, styles: [tavernCss] },
+    { label: 'tavern.css 多行 rc.1 包装', htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play', wrappedAttachments: true, multiline: true, styles: [tavernCss] },
+    { label: 'theme.css 单行 直系', htmlClass: 'dsh-fork-phone-play', wrappedAttachments: false, multiline: false, styles: [themeCss] },
+    { label: 'theme.css 单行 rc.1 包装', htmlClass: 'dsh-fork-phone-play', wrappedAttachments: true, multiline: false, styles: [themeCss] },
+    { label: 'theme.css 多行 直系', htmlClass: 'dsh-fork-phone-play', wrappedAttachments: false, multiline: true, styles: [themeCss] },
+    { label: 'theme.css 多行 rc.1 包装', htmlClass: 'dsh-fork-phone-play', wrappedAttachments: true, multiline: true, styles: [themeCss] },
+  ]
+
+  for (const item of cases) {
+    const view = await inspect(item)
+    assert.equal(view.gridColumn, '1 / -1', `${item.label}: grid-column 应为 1 / -1`)
+    assert.equal(view.gridRow, '2', `${item.label}: grid-row 应为 2`)
+    assert.equal(view.marginBottom, '6px', `${item.label}: margin-bottom 应为 6px`)
+    assert.ok(view.rail.width >= view.card.width - 16, `${item.label}: 附件栏应横跨整张输入卡 (${view.rail.width} vs ${view.card.width})`)
+    assert.ok(view.acc.bottom <= view.rail.top + 0.5, `${item.label}: 顶部提示应位于附件栏上方`)
+    assert.ok(view.rail.bottom <= view.input.top + 0.5, `${item.label}: 附件栏不应压住输入框`)
+    assert.ok(view.remove.width <= 20 && view.remove.height <= 20, `${item.label}: 附件移除按钮保持宿主小尺寸`)
+    if (!item.multiline) {
+      assert.ok(view.tools.right <= view.input.left + 0.5 && view.input.right <= view.trailing.left + 0.5, `${item.label}: 单行维持三列有序排列`)
+    } else {
+      assert.ok(view.input.width >= view.card.width - 24, `${item.label}: 多行输入框应铺满整卡`)
+    }
+  }
+
+  // 非 _attachments 包装层不应误命中 rc.1 兼容规则
+  await page.setContent(buildMarkup({
+    htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play',
+    withAccessory: false,
+    fileCount: 1,
+    wrappedAttachments: false,
+  }).replace(
+    '<div data-slot="conversation.input.attachments"',
+    '<div class="unrelated_wrapper" style="display:contents"><div data-slot="conversation.input.attachments"'
+  ).replace('</div>\n        <div class="uV2eYG_scroll"', '</div></div>\n        <div class="uV2eYG_scroll"'))
+  await page.addStyleTag({ content: hostCss })
+  await page.addStyleTag({ content: tavernCss })
+  const unrelated = await page.evaluate(() => {
+    const s = getComputedStyle(document.querySelector('._54WpYG_rail'))
+    return { gridColumn: s.gridColumn, gridRow: s.gridRow }
+  })
+  assert.notEqual(unrelated.gridColumn, '1 / -1', '非 _attachments 包装层不应被误匹配')
 })
