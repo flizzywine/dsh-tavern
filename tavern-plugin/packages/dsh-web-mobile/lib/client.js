@@ -9334,9 +9334,10 @@ function FilesRowShare({ hostId, sessionId, readFileRange, t }) {
   latest.current = { busyPath, share, t };
   const decorateRef = (0, import_react.useRef)(null);
   (0, import_react.useEffect)(() => {
-    const root = anchorRef.current?.closest('[data-files-state="tree"]') ?? null;
-    const body = root?.querySelector("[data-files-body]") ?? null;
-    if (body === null) return void 0;
+    const anchor = anchorRef.current;
+    const scope = anchor?.closest('[data-files-state="tree"]') ?? anchor?.closest("[data-files-page]") ?? null;
+    if (scope === null) return void 0;
+    const findBody = () => scope.matches('[data-files-state="tree"]') ? scope.querySelector("[data-files-body]") : scope.querySelector('[data-files-state="tree"] [data-files-body]');
     const onClick = (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -9345,9 +9346,14 @@ function FilesRowShare({ hostId, sessionId, readFileRange, t }) {
       if (path) latest.current.share(path);
     };
     const decorate = () => {
+      const body = findBody();
+      if (body === null) return;
       const { busyPath: busy, t: tr } = latest.current;
       for (const stale of body.querySelectorAll(`[data-mobile-nav="${ROW_BUTTON}"]`)) {
-        if (stale.parentElement?.getAttribute("data-files-entry") !== "file") stale.remove();
+        if (stale.parentElement?.getAttribute("data-files-entry") !== "file") {
+          stale.removeEventListener("click", onClick);
+          stale.remove();
+        }
       }
       for (const row of body.querySelectorAll('li[data-files-entry="file"]')) {
         let button = row.querySelector(`:scope > [data-mobile-nav="${ROW_BUTTON}"]`);
@@ -9379,13 +9385,18 @@ function FilesRowShare({ hostId, sessionId, readFileRange, t }) {
       });
     };
     const observer = new MutationObserver(schedule);
-    observer.observe(body, { childList: true, subtree: true });
+    observer.observe(scope, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-files-state"]
+    });
     decorate();
     return () => {
       observer.disconnect();
       if (raf !== 0) cancelAnimationFrame(raf);
       decorateRef.current = null;
-      for (const button of body.querySelectorAll(`[data-mobile-nav="${ROW_BUTTON}"]`)) {
+      for (const button of scope.querySelectorAll(`[data-mobile-nav="${ROW_BUTTON}"]`)) {
         button.removeEventListener("click", onClick);
         button.remove();
       }
@@ -9402,17 +9413,11 @@ function FilesRowShare({ hostId, sessionId, readFileRange, t }) {
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/file-share.ts
 function installFileShare(ctx) {
-  let mounted = false;
-  const mount = (scope) => {
-    if (mounted) return;
-    scope.effect(() => {
-      const stopLocale = scope.locale.register(FILE_SHARE_NS, { zh: fileShareZh, en: fileShareEn });
-      mounted = true;
-      return () => {
-        mounted = false;
-        stopLocale();
-      };
-    }, "dsh-web-mobile: file-share dictionaries");
+  ctx.inject(["slots", "locale", "remote", "remote.workspaceFiles"], (scope) => {
+    scope.effect(
+      () => scope.locale.register(FILE_SHARE_NS, { zh: fileShareZh, en: fileShareEn }),
+      "dsh-web-mobile: file-share dictionaries"
+    );
     const useTarget = typeof ctx.sessions?.searchStream === "function";
     const { remote } = scope;
     const inject2 = () => ({
@@ -9451,10 +9456,7 @@ function installFileShare(ctx) {
         for (const stop of stops) stop();
       };
     });
-  };
-  for (const service of ["remote:workspaceFiles", "remote.workspaceFiles"]) {
-    ctx.inject(["slots", "locale", "remote", service], mount);
-  }
+  });
 }
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/core/sessions-compat.ts

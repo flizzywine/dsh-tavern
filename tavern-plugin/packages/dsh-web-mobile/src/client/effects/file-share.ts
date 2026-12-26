@@ -60,27 +60,17 @@ interface SessionsCapabilityHost {
  * @param ctx - client root context.
  */
 export function installFileShare(ctx: ClientContext): void {
-  // Compatibility across host generations:
-  // - alpha.1 / alpha.2 use Cordis inject name `remote:workspaceFiles`
-  // - legacy (<=0.2.x) uses `remote.workspaceFiles`
-  // Neither is in the root inject list so hosts without the namespace stay a
-  // quiet no-op. `mounted` guarantees that a host (or compat shim) exposing
-  // both inject names registers locale and slots at most once.
-  let mounted = false
+  // Single inject: 0.4 alpha.1/2 Cordis normalizes '.' to ':' internally,
+  // while 0.2.2-rc.5 matches the dotted name directly. Keeping it out of the
+  // root inject list leaves hosts without workspaceFiles as a quiet no-op.
+  ctx.inject(['slots', 'locale', 'remote', 'remote.workspaceFiles'], (scope) => {
+    scope.effect(
+      () => scope.locale.register(FILE_SHARE_NS, { zh: fileShareZh, en: fileShareEn }),
+      'dsh-web-mobile: file-share dictionaries',
+    )
 
-  const mount = (scope: ClientContext): void => {
-    if (mounted) return
-    scope.effect(() => {
-      const stopLocale = scope.locale.register(FILE_SHARE_NS, { zh: fileShareZh, en: fileShareEn })
-      mounted = true
-      return () => {
-        mounted = false
-        stopLocale()
-      }
-    }, 'dsh-web-mobile: file-share dictionaries')
-
-    // alpha.1 already uses the new service name. Only alpha.2 introduced
-    // sessions.searchStream and switched even local reads to { path }.
+    // Only alpha.2 introduced sessions.searchStream and switched even local
+    // reads to { path, hostId? }; 0.2.x and alpha.1 take a string path.
     const useTarget = typeof (ctx as unknown as SessionsCapabilityHost).sessions?.searchStream === 'function'
     const { remote } = scope as unknown as { remote: { workspaceFiles: WorkspaceFilesApi } }
     const inject = (): FileShareInject => ({
@@ -121,11 +111,7 @@ export function installFileShare(ctx: ClientContext): void {
         for (const stop of stops) stop()
       }
     })
-  }
-
-  for (const service of ['remote:workspaceFiles', 'remote.workspaceFiles']) {
-    ctx.inject(['slots', 'locale', 'remote', service], mount)
-  }
+  })
 }
 
 import type {} from '@deepseek-ai/dsh-client-locale/client'

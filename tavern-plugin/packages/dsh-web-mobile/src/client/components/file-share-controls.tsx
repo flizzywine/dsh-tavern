@@ -300,9 +300,17 @@ export function FilesRowShare({ hostId, sessionId, readFileRange, t }: FileShare
   const decorateRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
-    const root = anchorRef.current?.closest<HTMLElement>('[data-files-state="tree"]') ?? null
-    const body = root?.querySelector<HTMLElement>('[data-files-body]') ?? null
-    if (body === null) return undefined
+    const anchor = anchorRef.current
+    const scope = anchor?.closest<HTMLElement>('[data-files-state="tree"]')
+      ?? anchor?.closest<HTMLElement>('[data-files-page]')
+      ?? null
+    if (scope === null) return undefined
+
+    const findBody = (): HTMLElement | null => (
+      scope.matches('[data-files-state="tree"]')
+        ? scope.querySelector<HTMLElement>('[data-files-body]')
+        : scope.querySelector<HTMLElement>('[data-files-state="tree"] [data-files-body]')
+    )
 
     const onClick = (event: MouseEvent): void => {
       event.preventDefault()
@@ -313,9 +321,14 @@ export function FilesRowShare({ hostId, sessionId, readFileRange, t }: FileShare
     }
 
     const decorate = (): void => {
+      const body = findBody()
+      if (body === null) return
       const { busyPath: busy, t: tr } = latest.current
       for (const stale of body.querySelectorAll<HTMLButtonElement>(`[data-mobile-nav="${ROW_BUTTON}"]`)) {
-        if (stale.parentElement?.getAttribute('data-files-entry') !== 'file') stale.remove()
+        if (stale.parentElement?.getAttribute('data-files-entry') !== 'file') {
+          stale.removeEventListener('click', onClick)
+          stale.remove()
+        }
       }
       for (const row of body.querySelectorAll<HTMLElement>('li[data-files-entry="file"]')) {
         let button = row.querySelector<HTMLButtonElement>(`:scope > [data-mobile-nav="${ROW_BUTTON}"]`)
@@ -353,16 +366,21 @@ export function FilesRowShare({ hostId, sessionId, readFileRange, t }: FileShare
         decorate()
       })
     }
-    // childList only: our own aria/disabled writes never re-trigger it, and
-    // the appended buttons settle in one extra (idempotent) pass.
+    // childList + data-files-state only: our own aria/disabled writes never
+    // re-trigger it, and appended buttons settle in one extra (idempotent) pass.
     const observer = new MutationObserver(schedule)
-    observer.observe(body, { childList: true, subtree: true })
+    observer.observe(scope, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-files-state'],
+    })
     decorate()
     return () => {
       observer.disconnect()
       if (raf !== 0) cancelAnimationFrame(raf)
       decorateRef.current = null
-      for (const button of body.querySelectorAll<HTMLButtonElement>(`[data-mobile-nav="${ROW_BUTTON}"]`)) {
+      for (const button of scope.querySelectorAll<HTMLButtonElement>(`[data-mobile-nav="${ROW_BUTTON}"]`)) {
         button.removeEventListener('click', onClick)
         button.remove()
       }

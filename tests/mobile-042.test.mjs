@@ -23,77 +23,46 @@ const loadFunction = (source, name, globals = {}) => {
   return new Function(...Object.keys(globals), `${code}\nreturn ${name}`)(...Object.values(globals))
 }
 
-function createFakeCordisHost({ services = ['remote:workspaceFiles'], sessions = { search() {} }, readBytes }) {
+function createCordisHost({ normalizeColon = false, sessions = { search() {} }, readBytes }) {
+  const normalize = (name) => (normalizeColon ? name.replace(/\./g, ':') : name)
+  const services = new Set(['slots', 'locale', 'remote', normalizeColon ? 'remote:workspaceFiles' : 'remote.workspaceFiles'])
   const injectCalls = []
-  const localeRegistrations = []
-  const slotRegistrations = []
-  const cleanups = []
-  const available = new Set(['slots', 'locale', 'remote', ...services])
+  const locales = []
+  const slots = []
+  let localeDisposed = 0
 
-  const makeScope = (serviceName) => {
-    const scopeCleanups = []
-    const scope = {
-      sessions,
-      remote: { workspaceFiles: { readBytes } },
-      effect(fn) {
-        const stop = fn()
-        if (typeof stop === 'function') scopeCleanups.push(stop)
+  const scope = {
+    sessions,
+    remote: { workspaceFiles: { readBytes } },
+    effect(fn) {
+      const stop = fn()
+      if (typeof stop === 'function') scope._disposers.push(stop)
+    },
+    _disposers: [],
+    locale: {
+      register(ns, dicts) {
+        locales.push({ ns, dicts })
+        return () => { localeDisposed += 1 }
       },
-      locale: {
-        register(ns, dicts) {
-          localeRegistrations.push({ ns, dicts, serviceName })
-          return () => {}
-        },
+    },
+    slots: {
+      inject(_name, fn) { return fn() },
+      register(config, component) {
+        slots.push({ config, component })
+        return () => {}
       },
-      slots: {
-        inject(slotName, registerFn) {
-          const stop = registerFn()
-          return () => {
-            if (typeof stop === 'function') stop()
-          }
-        },
-        register(config, component) {
-          slotRegistrations.push({ config, component, serviceName })
-          return () => {}
-        },
-      },
-      dispose() {
-        while (scopeCleanups.length > 0) {
-          const stop = scopeCleanups.pop()
-          stop()
-        }
-      },
-    }
-    cleanups.push(() => scope.dispose())
-    return scope
+    },
   }
 
   const ctx = {
     sessions,
-    inject(deps, callback) {
-      injectCalls.push({ deps, callback })
-      if (deps.every((dep) => available.has(dep))) {
-        const scope = makeScope(deps[deps.length - 1])
-        callback(scope)
-        return scope
-      }
-      return null
+    inject(deps, cb) {
+      injectCalls.push(deps)
+      if (deps.every((d) => services.has(normalize(d)))) cb(scope)
     },
   }
 
-  const triggerService = (serviceName) => {
-    available.add(serviceName)
-    for (const call of injectCalls) {
-      if (call.deps.includes(serviceName) && call.deps.every((dep) => available.has(dep))) {
-        const scope = makeScope(serviceName)
-        call.callback(scope)
-        return scope
-      }
-    }
-    return null
-  }
-
-  return { ctx, injectCalls, localeRegistrations, slotRegistrations, triggerService, cleanups }
+  return { ctx, scope, injectCalls, locales, slots, get localeDisposed() { return localeDisposed } }
 }
 
 const installFileShareGlobals = () => ({
@@ -107,137 +76,221 @@ const installFileShareGlobals = () => ({
   },
 })
 
-test('installFileShare 兼容 remote:workspaceFiles 与 remote.workspaceFiles 且不重复注册', { skip: !hasBundle }, async () => {
-  const source = await readFile(installedUrl, 'utf8')
-  const installFileShare = loadFunction(source, 'installFileShare', installFileShareGlobals())
-
-  // 1) alpha.1 / alpha.2 仅提供 remote:workspaceFiles
-  const newHost = createFakeCordisHost({
-    services: ['remote:workspaceFiles'],
-    sessions: { searchStream() {} },
-    readBytes: async () => ({ ok: true, value: { offset: 0, data: new Uint8Array(), eof: true } }),
-  })
-  installFileShare(newHost.ctx)
-  assert.deepEqual(
-    newHost.injectCalls.map((c) => c.deps[c.deps.length - 1]),
-    ['remote:workspaceFiles', 'remote.workspaceFiles'],
-    '同时监听新旧两种 Cordis 注入名',
-  )
-  assert.equal(newHost.localeRegistrations.length, 1, '新版宿主只注册一次 locale')
-  assert.equal(newHost.slotRegistrations.length, 2, '新版宿主注册两个 actions slot')
-
-  // 2) 旧版仅提供 remote.workspaceFiles
-  const legacyHost = createFakeCordisHost({
-    services: ['remote.workspaceFiles'],
-    sessions: { search() {} },
-    readBytes: async () => ({ ok: true, value: { offset: 0, data: new Uint8Array(), eof: true } }),
-  })
-  installFileShare(legacyHost.ctx)
-  assert.equal(legacyHost.localeRegistrations.length, 1, '旧版宿主只注册一次 locale')
-  assert.equal(legacyHost.slotRegistrations.length, 2, '旧版宿主注册两个 actions slot')
-
-  // 3) 同时暴露新旧两种服务名时不得重复注册
-  const dualHost = createFakeCordisHost({
-    services: ['remote:workspaceFiles', 'remote.workspaceFiles'],
-    sessions: { searchStream() {} },
-    readBytes: async () => ({ ok: true, value: { offset: 0, data: new Uint8Array(), eof: true } }),
-  })
-  installFileShare(dualHost.ctx)
-  assert.equal(dualHost.localeRegistrations.length, 1, '双注入名共存时不得重复注册 locale')
-  assert.equal(dualHost.slotRegistrations.length, 2, '双注入名共存时不得重复注册 slots')
-
-  // 4) 卸载释放后可重新挂载
-  dualHost.cleanups[0]()
-  dualHost.triggerService('remote:workspaceFiles')
-  assert.equal(dualHost.localeRegistrations.length, 2, 'scope 卸载后守卫重置，允许重新挂载')
-  assert.equal(dualHost.slotRegistrations.length, 4, '重新挂载后重新注册两个 slots')
-})
-
-test('readFileRange 依据 ctx.sessions.searchStream 区分新旧版接口，远程失败不得回退本机', { skip: !hasBundle }, async () => {
+test('installFileShare 单次注入兼容新旧 Cordis 名称归一化、双 slot 与远程参数', { skip: !hasBundle }, async () => {
   const source = await readFile(installedUrl, 'utf8')
   const installFileShare = loadFunction(source, 'installFileShare', installFileShareGlobals())
   const range = { offset: 0, length: 1024 }
   const signal = new AbortController().signal
 
-  // 1) alpha.1：注入名是 remote:workspaceFiles，但 sessions 只有 search（无 searchStream）→ 旧版字符串参数
-  const alpha1Calls = []
-  const alpha1Host = createFakeCordisHost({
-    services: ['remote:workspaceFiles'],
-    sessions: { search() {} },
-    readBytes: async (...args) => {
-      alpha1Calls.push(args)
-      return { ok: true, value: { offset: 0, data: new Uint8Array([1]), eof: true } }
-    },
-  })
-  installFileShare(alpha1Host.ctx)
-  const alpha1Read = alpha1Host.slotRegistrations[0].config.inject().readFileRange
-  await alpha1Read('s-a1', '/ws/a.txt', range, signal)
-  assert.equal(alpha1Calls.length, 1)
-  assert.deepEqual(alpha1Calls[0], ['s-a1', '/ws/a.txt', { range }, signal], 'alpha.1 必须走旧版字符串 path 参数')
+  // 1) 0.2.2-rc.5（点号原样匹配）与 0.4 alpha.1（点号归一化为冒号、无 searchStream）
+  for (const normalizeColon of [false, true]) {
+    const calls = []
+    const host = createCordisHost({
+      normalizeColon,
+      sessions: { search() {} },
+      readBytes: async (...args) => {
+        calls.push(args)
+        return { ok: true, value: { offset: 0, data: new Uint8Array([1]), eof: true } }
+      },
+    })
+    installFileShare(host.ctx)
+    assert.deepEqual(host.injectCalls, [['slots', 'locale', 'remote', 'remote.workspaceFiles']])
+    assert.equal(host.locales.length, 1)
+    assert.deepEqual(host.slots.map((s) => s.config.name), [
+      'sidebar.right.tab.document.actions',
+      'sidebar.right.tab.files.actions',
+    ])
 
-  // 2) 旧版（无 searchStream）若意外传入 hostId，不得剥离 hostId 回退本机读取
-  const legacyRemoteRes = await alpha1Read('s-a1', '/srv/secret.txt', range, signal, 'ssh-prod')
-  assert.equal(legacyRemoteRes.ok, false, '旧版接口不支持远程 hostId 时必须直接失败')
-  assert.equal(alpha1Calls.length, 1, '不得静默剥离 hostId 回退调用本机 readBytes')
+    const read = host.slots[0].config.inject().readFileRange
+    await read('s1', '/ws/a.txt', range, signal)
+    assert.deepEqual(calls, [['s1', '/ws/a.txt', { range }, signal]])
 
-  // 3) alpha.2 本机文件（无 hostId，但有 ctx.sessions.searchStream）→ 仍必须传对象 { path }，不能凭 hostId 判断新版
-  const alpha2Calls = []
-  const alpha2Host = createFakeCordisHost({
-    services: ['remote:workspaceFiles'],
+    const remoteErr = await read('s1', '/srv/secret.txt', range, signal, 'ssh-prod')
+    assert.equal(remoteErr.ok, false)
+    assert.equal(calls.length, 1, '旧版接口带 hostId 必须直接失败，不得回退本地')
+
+    for (const stop of host.scope._disposers) stop()
+    assert.equal(host.localeDisposed, 1, 'effect 必须返回 locale disposer')
+  }
+
+  // 2) 0.4 alpha.2（冒号归一化 + searchStream）：本机/远程均走对象参数，远程失败与异常绝不回退本地
+  const a2Calls = []
+  let mode = 'ok'
+  const a2Host = createCordisHost({
+    normalizeColon: true,
     sessions: { searchStream() {} },
     readBytes: async (...args) => {
-      alpha2Calls.push(args)
+      a2Calls.push(args)
+      if (mode === 'fail') return { ok: false, error: { code: 'remote/unreachable' } }
+      if (mode === 'throw') throw new Error('ssh closed')
       return { ok: true, value: { offset: 0, data: new Uint8Array([2]), eof: true } }
     },
   })
-  installFileShare(alpha2Host.ctx)
-  const alpha2Read = alpha2Host.slotRegistrations[0].config.inject().readFileRange
-  await alpha2Read('s-a2', '/local/readme.md', range, signal)
-  assert.equal(alpha2Calls.length, 1)
-  assert.deepEqual(alpha2Calls[0], ['s-a2', { path: '/local/readme.md' }, { range }, signal], 'alpha.2 本机文件也必须传对象 target')
-  assert.equal('hostId' in alpha2Calls[0][1], false, '本机文件 target 不应带空 hostId 字段')
+  installFileShare(a2Host.ctx)
+  assert.deepEqual(a2Host.injectCalls, [['slots', 'locale', 'remote', 'remote.workspaceFiles']])
+  const a2Read = a2Host.slots[1].config.inject().readFileRange
 
-  // 4) alpha.2 远程主机文件 → 保留 hostId
-  await alpha2Read('s-a2', '/remote/app.log', range, signal, 'ssh-dev')
-  assert.equal(alpha2Calls.length, 2)
-  assert.deepEqual(
-    alpha2Calls[1],
-    ['s-a2', { path: '/remote/app.log', hostId: 'ssh-dev' }, { range }, signal],
-    'alpha.2 远程文件必须保留 hostId',
-  )
+  await a2Read('s2', '/local/readme.md', range, signal)
+  assert.deepEqual(a2Calls[0], ['s2', { path: '/local/readme.md' }, { range }, signal])
+  assert.equal('hostId' in a2Calls[0][1], false)
 
-  // 5) alpha.2 远程读取返回 ok:false 时不得回退本机重试
-  const failCalls = []
-  const failHost = createFakeCordisHost({
-    services: ['remote:workspaceFiles'],
-    sessions: { searchStream() {} },
-    readBytes: async (...args) => {
-      failCalls.push(args)
-      return { ok: false, error: { code: 'remote/unreachable', message: 'host offline' } }
-    },
-  })
-  installFileShare(failHost.ctx)
-  const failRead = failHost.slotRegistrations[0].config.inject().readFileRange
-  const failRes = await failRead('s-r1', '/etc/hosts', range, signal, 'ssh-box')
+  await a2Read('s2', '/remote/app.log', range, signal, 'ssh-dev')
+  assert.deepEqual(a2Calls[1], ['s2', { path: '/remote/app.log', hostId: 'ssh-dev' }, { range }, signal])
+
+  mode = 'fail'
+  const failRes = await a2Read('s2', '/etc/hosts', range, signal, 'ssh-box')
   assert.equal(failRes.ok, false)
-  assert.equal(failCalls.length, 1, '远程返回失败后仅调用一次，不得回退本机重试')
-  assert.deepEqual(failCalls[0][1], { path: '/etc/hosts', hostId: 'ssh-box' })
+  assert.equal(a2Calls.length, 3)
 
-  // 6) alpha.2 远程读取抛异常时同样不得回退本机重试
-  const rejectCalls = []
-  const rejectHost = createFakeCordisHost({
-    services: ['remote:workspaceFiles'],
-    sessions: { searchStream() {} },
-    readBytes: async (...args) => {
-      rejectCalls.push(args)
-      throw new Error('ssh transport closed')
-    },
-  })
-  installFileShare(rejectHost.ctx)
-  const rejectRead = rejectHost.slotRegistrations[0].config.inject().readFileRange
-  await assert.rejects(() => rejectRead('s-r2', '/etc/hosts', range, signal, 'ssh-box'), /ssh transport closed/)
-  assert.equal(rejectCalls.length, 1, '远程抛异常后仅调用一次，不得回退本机重试')
-  assert.deepEqual(rejectCalls[0][1], { path: '/etc/hosts', hostId: 'ssh-box' })
+  mode = 'throw'
+  await assert.rejects(() => a2Read('s2', '/etc/hosts', range, signal, 'ssh-box'), /ssh closed/)
+  assert.equal(a2Calls.length, 4)
+})
+
+test('FilesRowShare 真实 DOM 回归：页头/内容并列、面板隔离、点击传参、延迟/替换与清理', { skip: !hasBundle }, async t => {
+  const source = await readFile(installedUrl, 'utf8')
+  const fnCode = functionSource(source, 'FilesRowShare')
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+
+  await page.setContent(`
+    <section data-files-page id="panel-a">
+      <header data-slot="a"></header>
+      <div data-files-content></div>
+    </section>
+    <section data-files-page id="panel-b">
+      <header data-slot="b"></header>
+      <div>
+        <div data-files-state="tree">
+          <div data-files-body>
+            <ul><li data-files-entry="file" data-files-path="/b/only.txt"><button>only</button></li></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+    <div data-files-state="tree" id="panel-legacy">
+      <header data-slot="legacy"></header>
+      <div data-files-body>
+        <ul><li data-files-entry="file" data-files-path="/legacy/old.txt"><button>old</button></li></ul>
+      </div>
+    </div>
+  `)
+
+  const result = await page.evaluate(async (code) => {
+    const shared = []
+    const nextFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const reactIds = [...new Set(code.match(/\bimport_react\d*\b/g) ?? [])]
+    const jsxIds = [...new Set(code.match(/\bimport_jsx_runtime\d*\b/g) ?? [])]
+
+    const mount = (slotEl, hostId) => {
+      const effects = []
+      const hooks = {
+        useRef: (current) => ({ current }),
+        useEffect: (fn) => { effects.push(fn) },
+      }
+      const jsx = {
+        Fragment: Symbol('Fragment'),
+        jsx: (type, props) => ({ type, props }),
+        jsxs: (type, props) => ({ type, props }),
+        jsxDEV: (type, props) => ({ type, props }),
+      }
+      const env = {
+        useFileShare: (_sid, _read, _t, hid) => ({
+          busyPath: null,
+          share: (path) => shared.push({ path, hostId: hid }),
+          toast: null,
+        }),
+        ROW_BUTTON: 'file-share-row',
+        canShareFiles: () => false,
+        platformDeps: () => ({}),
+        SHARE_SVG: '<svg></svg>',
+        DOWNLOAD_SVG: '<svg></svg>',
+        shareLabel: (_t, name) => `share:${name}`,
+        fileNameOf: (p) => p.split('/').pop() || p,
+        useRef: hooks.useRef,
+        useEffect: hooks.useEffect,
+        Fragment: jsx.Fragment,
+        jsx: jsx.jsx,
+        jsxs: jsx.jsxs,
+        jsxDEV: jsx.jsx,
+      }
+      for (const id of reactIds) env[id] = hooks
+      for (const id of jsxIds) env[id] = jsx
+
+      const FilesRowShare = new Function(...Object.keys(env), `${code}\nreturn FilesRowShare`)(...Object.values(env))
+      const tree = FilesRowShare({ hostId, sessionId: 's1', readFileRange: async () => ({ ok: true }), t: (k) => k })
+      const children = Array.isArray(tree?.props?.children) ? tree.props.children : [tree]
+      const anchorVNode = children.find((c) => c?.type === 'span' && c?.props?.ref)
+      const span = document.createElement('span')
+      span.hidden = true
+      span.dataset.mobileNav = anchorVNode.props['data-mobile-nav']
+      slotEl.appendChild(span)
+      anchorVNode.props.ref.current = span
+
+      const cleanups = effects.map((fn) => fn()).filter((c) => typeof c === 'function')
+      return () => {
+        for (const stop of cleanups) stop()
+        span.remove()
+      }
+    }
+
+    const count = (sel) => document.querySelectorAll(`${sel} [data-mobile-nav="file-share-row"]`).length
+
+    // 1) 挂载 panel-a（延迟 body）与 panel-legacy（旧版嵌套锚点），不挂载 panel-b（无 data-files-content）
+    const unmountA = mount(document.querySelector('[data-slot="a"]'), 'ssh-a')
+    const unmountLegacy = mount(document.querySelector('[data-slot="legacy"]'), undefined)
+    const initial = { a: count('#panel-a'), b: count('#panel-b'), legacy: count('#panel-legacy') }
+
+    // 2) panel-a 延迟挂载 tree/body（含目录与文件），不得重复按钮或误装到目录，且不污染 panel-b
+    document.querySelector('#panel-a [data-files-content]').innerHTML = `
+      <div data-files-state="tree"><div data-files-body><ul>
+        <li data-files-entry="dir" data-files-path="/a/sub"><button>sub</button></li>
+        <li data-files-entry="file" data-files-path="/a/doc.md"><button>doc</button></li>
+      </ul></div></div>`
+    await nextFrames()
+    const afterDelay = {
+      aDir: count('#panel-a [data-files-entry="dir"]'),
+      aFile: count('#panel-a [data-files-entry="file"]'),
+      b: count('#panel-b'),
+    }
+    document.querySelector('#panel-a [data-mobile-nav="file-share-row"]').click()
+
+    // 3) 整体替换 panel-a 的 body（刷新）后重新挂载按钮并传递新路径
+    document.querySelector('#panel-a [data-files-state="tree"]').innerHTML = `
+      <div data-files-body><ul>
+        <li data-files-entry="file" data-files-path="/a/fresh.md"><button>fresh</button></li>
+      </ul></div>`
+    await nextFrames()
+    const afterReplace = count('#panel-a')
+    document.querySelector('#panel-a [data-mobile-nav="file-share-row"]').click()
+
+    // 4) panel-b（无 data-files-content 属性）独立挂载后只装饰自身
+    const unmountB = mount(document.querySelector('[data-slot="b"]'), 'ssh-b')
+    const bMounted = count('#panel-b')
+    document.querySelector('#panel-b [data-mobile-nav="file-share-row"]').click()
+
+    // 5) 卸载 panel-a 清理自身按钮，不影响 panel-b 与 panel-legacy
+    unmountA()
+    const afterUnmountA = { a: count('#panel-a'), b: count('#panel-b'), legacy: count('#panel-legacy') }
+    unmountB()
+    unmountLegacy()
+    const afterUnmountAll = { b: count('#panel-b'), legacy: count('#panel-legacy') }
+
+    return { initial, afterDelay, afterReplace, bMounted, afterUnmountA, afterUnmountAll, shared }
+  }, fnCode)
+
+  assert.deepEqual(result.initial, { a: 0, b: 0, legacy: 1 })
+  assert.deepEqual(result.afterDelay, { aDir: 0, aFile: 1, b: 0 })
+  assert.equal(result.afterReplace, 1)
+  assert.equal(result.bMounted, 1)
+  assert.deepEqual(result.afterUnmountA, { a: 0, b: 1, legacy: 1 })
+  assert.deepEqual(result.afterUnmountAll, { b: 0, legacy: 0 })
+  assert.deepEqual(result.shared, [
+    { path: '/a/doc.md', hostId: 'ssh-a' },
+    { path: '/a/fresh.md', hostId: 'ssh-a' },
+    { path: '/b/only.txt', hostId: 'ssh-b' },
+  ])
 })
 
 test('可见轨迹表接管横向手势，返回聊天后恢复侧滑，并保留旧版覆盖层', async t => {
