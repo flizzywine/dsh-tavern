@@ -4151,9 +4151,11 @@ header [class*="_headerMenuButton"] { display: none !important; }
 
 /* Native navigation portals must remain reachable above imported card overlays.
    Card-owned roots are marked by the artifact scope, regardless of card format.
-   Include data-model-menu (ModelSelect switches role to "group" in model/detail panes)
-   and data-menu-popup (searchable host menus). */
-body.dsh-tavern-shell-active > :is([role="tree"], [role="menu"], [role="listbox"], [data-model-menu], [data-menu-popup]):not([data-dsh-tavern-host-artifact]) {
+   Include both direct body portals and host useDocumentPortal() wrappers
+   ([data-document-portal]), plus data-model-menu (ModelSelect switches role to
+   "group" in model/detail panes) and data-menu-popup (searchable host menus). */
+body.dsh-tavern-shell-active > :is([role="tree"], [role="menu"], [role="listbox"], [data-model-menu], [data-menu-popup]):not([data-dsh-tavern-host-artifact]),
+body.dsh-tavern-shell-active > [data-document-portal] > :is([role="tree"], [role="menu"], [role="listbox"], [data-model-menu], [data-menu-popup]):not([data-dsh-tavern-host-artifact]) {
   z-index: var(--dsh-z-portal-max) !important;
 }
 
