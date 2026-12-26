@@ -108,6 +108,7 @@ test('migrated views do not ship their retired markup or styles', () => {
     'dsh-tavern-about-modal', 'fork-card-update-packs',
     'dsh-card-primary', 'dsh-tavern-script-primary', 'dsh-wbd-sub',
     'dsh-tavern-gs-card', 'dsh-vertex-region-btn',
+    'dsh-ui-btn', 'dsh-ui-badge', 'dsh-ui-tab', 'dsh-ui-field', 'dsh-ui-section',
   ]
   for (const file of ['client.js', 'client-assets/tavern.css', 'client-assets/theme.css']) {
     const contents = readFileSync(path.join(root, 'tavern-plugin/lib', file), 'utf8')

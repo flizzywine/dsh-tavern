@@ -139,6 +139,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       } }
     }
     window.client.apply(host)
+    window.__tavernTestUi = services.tavernUi
     if (section === 'opening form') Settings = window.__openingForm
     if (sidebarStart) services.tavernUi.registerStartGroup({ title: '舞台装置', tabs: ['dsh-asset-library:library'] })
     // A renamed or removed section would otherwise leave the test waiting forever.

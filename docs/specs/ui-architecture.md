@@ -100,7 +100,7 @@
 
 ### 3.3 统一组件原语与 Overlay 协议
 
-将 `tavern-plugin/src/client/ui/` 扩建为引擎唯一原语库，并通过 `ctx.tavernUi.components` 完整暴露给所有插件，逐步淘汰编译期复制粘贴的 `tavern-plugin/shared/plugin-workbench.css`：
+基础组件由 `@dsh-tavern/ui` 提供。插件通过 `ctx.tavernUi.components` 使用 `Button`、`Badge`、`Tabs`、`FieldRow` 和 `Section`。`src/client/ui/primitives.js` 负责转换插件参数（如 `warn` → `warning`、`FieldRow.control` → `Field` 子元素），并保留独立的 `placeFloating()` 定位工具。组件样式由 `stylesheet.js` 将组件库 CSS 注入 `dsh.primitives` 层。
 
 - **统一 Overlay 协议**：`Modal`（含 `LargeModal`）、`ConfirmDialog`、`Sheet / Drawer`、`Popover / Menu` 共用唯一 `OverlayManager`（统一 Portal 容器、栈式 `Escape` 关闭、遮罩点击、焦点陷阱与焦点归还）与唯一视口防溢出定位函数 `placeFloating()`。
 - **统一基础原语**：`Button`（Primary / Secondary / Ghost / Danger）、`IconButton`、`Input / Textarea / Select`、`Switch / Slider / Segmented / SearchBox`、`FieldRow / SettingsSection`、`Tabs`、`Icon`（单一图标注册表）、`Toast / Banner / ErrorCenter`、`Card / Badge / EmptyState / Spinner`。
