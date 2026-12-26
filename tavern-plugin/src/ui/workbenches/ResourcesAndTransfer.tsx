@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react'
-import { Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Icon, IconButton, Inline, ListItem, PanelHeader, PanelSkeleton, Progress, Section, Segmented, Select, Stack, SubpageHeader, Switch, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Icon, IconButton, Inline, List, ListItem, ListRow, PanelHeader, PanelSkeleton, Progress, Section, Segmented, Select, Stack, SubpageHeader, Switch, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 type Model = Record<string, any>
@@ -126,14 +126,27 @@ function ResourceRow({ item, model: m }: { item: Model; model: Model }) {
   const moreLabel = t('resourcesLibrary.47545c73', '更多操作：' + item.title, { p0: item.title })
   const rowMeta = item.readError ? t('common.d9f607a2', '读取失败') : item.chapterCount ? t('resourcesLibrary.b158618b', item.chapterCount + ' 章', { p0: item.chapterCount }) : m.formatCharsCompact(item.sourceChars)
   const styleText = styleCards.length === 1 ? t('resourcesLibrary.b9b45436', '文风 · ' + styleCards[0].name, { p0: styleCards[0].name }) : t('resourcesLibrary.2a1871a0', '文风 · ' + styleCards.length + ' 张卡', { p0: styleCards.length })
-  return <div {...menu.targetProps} role="listitem" style={{ borderBottom: 'var(--dsh-ui-hairline) solid var(--dsh-ui-border)' }}>
-    {menu.menu}
-    <ListItem as="div" title={item.title || item.name || item.path} aria-label={t('common.bb6cc13a', '打开 ' + (item.title || item.name || item.path), { p0: item.title || item.name || item.path })} onClick={open}
-      meta={(item.styleReferenceGlobal === true || boundCard || styleCards.length > 0) ? <Inline gap={4} align="center" style={{ flexWrap: 'wrap' }}>{item.styleReferenceGlobal === true && <Badge tone="accent" title={t('resourcesLibrary.882a613e', '当前设为全局默认文风参考')}>{t('resourcesLibrary.6e11572b', '全局文风')}</Badge>}{boundCard && <Badge title={t('resourcesLibrary.feacc5a3', '已绑定为「' + boundCard.name + '」的剧本', { p0: boundCard.name })}>{t('resourcesLibrary.33678960', '剧本 · ' + boundCard.name, { p0: boundCard.name })}</Badge>}{styleCards.length > 0 && <Badge title={t('resourcesLibrary.c4747b60', '文风参考绑定：' + styleCards.map((card: Model) => card.name).join('、'), { p0: styleCards.map((card: Model) => card.name).join('、') })}>{styleText}</Badge>}</Inline> : undefined}>
-      {rowMeta && <Text title={item.readError || m.formatScriptStats(item)} variant="caption" tone="secondary" style={{ whiteSpace: 'nowrap' }}>{rowMeta}</Text>}
-      <Dropdown variant="ghost" size="sm" label={moreLabel} iconOnly icon={<Icon name="more" />} items={items.map(({ onSelect: _onSelect, ...entry }) => entry)} onClick={event => event.stopPropagation()} onSelect={id => items.find(entry => entry.id === id && 'onSelect' in entry)?.onSelect?.()} />
-    </ListItem>
-  </div>
+  return (
+    <ListRow {...menu.targetProps}>
+      {menu.menu}
+      <ListItem
+        as="div"
+        title={item.title || item.name || item.path}
+        aria-label={t('common.bb6cc13a', '打开 ' + (item.title || item.name || item.path), { p0: item.title || item.name || item.path })}
+        onClick={open}
+        meta={(item.styleReferenceGlobal === true || boundCard || styleCards.length > 0) ? (
+          <Inline gap={4} align="center" wrap>
+            {item.styleReferenceGlobal === true && <Badge tone="accent" size="sm" title={t('resourcesLibrary.882a613e', '当前设为全局默认文风参考')}>{t('resourcesLibrary.6e11572b', '全局文风')}</Badge>}
+            {boundCard && <Badge size="sm" title={t('resourcesLibrary.feacc5a3', '已绑定为「' + boundCard.name + '」的剧本', { p0: boundCard.name })}>{t('resourcesLibrary.33678960', '剧本 · ' + boundCard.name, { p0: boundCard.name })}</Badge>}
+            {styleCards.length > 0 && <Badge size="sm" title={t('resourcesLibrary.c4747b60', '文风参考绑定：' + styleCards.map((card: Model) => card.name).join('、'), { p0: styleCards.map((card: Model) => card.name).join('、') })}>{styleText}</Badge>}
+          </Inline>
+        ) : undefined}
+      >
+        {rowMeta && <Text title={item.readError || m.formatScriptStats(item)} variant="caption" tone="secondary" tabular>{rowMeta}</Text>}
+        <Dropdown variant="ghost" size="sm" label={moreLabel} iconOnly icon={<Icon name="more" />} items={items.map(({ onSelect: _onSelect, ...entry }) => entry)} onClick={event => event.stopPropagation()} onSelect={id => items.find(entry => entry.id === id && 'onSelect' in entry)?.onSelect?.()} />
+      </ListItem>
+    </ListRow>
+  )
 }
 
 export function ResourcesToolbarUi({ toolbar, importButton }: { toolbar: (extra: ReactNode) => ReactNode; importButton: ReactNode }) {
@@ -163,13 +176,13 @@ export function ResourcesExcerptUi(p: { loading: boolean; excerpt: string; meta:
 
 export function ResourcesLibraryUi({ model: m }: { model: Model }) {
   const importButton = <IconButton name="download" label={t('resourcesLibrary.ad2b602d', '导入小说或剧本')} disabled={m.organization.disabled} onClick={() => m.sourceInput.current?.click()} />
-  return <TavernUiRoot><div className="fork-tab-scroll dsh-tavern-wblib dsh-tavern-script-lib"><Stack gap={12}>
+  return <TavernUiRoot><Stack gap={12}>
     <PanelHeader title={t('resourcesLibrary.adba3022', '剧本库')} badge={m.guide} divider />
-    <input ref={m.sourceInput} type="file" style={{ display: 'none' }} onChange={event => { const file = event.target.files?.[0]; void m.importSourceResource(file); event.target.value = '' }} />
+    <input ref={m.sourceInput} type="file" hidden onChange={event => { const file = event.target.files?.[0]; void m.importSourceResource(file); event.target.value = '' }} />
     <ResourcesToolbarUi toolbar={m.organization.toolbar} importButton={importButton} />
-    {m.error && <Alert tone="error" action={<Button onClick={m.refresh}>{t('common.7784972f', '重新读取')}</Button>}>{m.error}</Alert>}
-    {!m.loaded ? <PanelSkeleton shape="rows" label={t('resourcesLibrary.4fae9262', '正在读取剧本库…')} /> : !m.resources.length ? <EmptyState title={t('inlineField.533ad213', '还没有剧本', { p0: t('common.16d62386', '剧本') })} /> : !m.organization.visible.length ? <EmptyState compact title={t('resourcesLibrary.cfae0a97', '没有匹配的剧本')} /> : <div role="list" aria-label={t('common.16d62386', '剧本')} style={{ borderTop: 'var(--dsh-ui-hairline) solid var(--dsh-ui-border)' }}>{m.organization.visible.map((item: Model) => <ResourceRow key={item.path} item={item} model={m} />)}</div>}
-  </Stack></div></TavernUiRoot>
+    {m.error && <Alert tone="error" action={<Button size="sm" onClick={m.refresh}>{t('common.7784972f', '重新读取')}</Button>}>{m.error}</Alert>}
+    {!m.loaded ? <PanelSkeleton shape="rows" label={t('resourcesLibrary.4fae9262', '正在读取剧本库…')} /> : !m.resources.length ? <EmptyState title={t('inlineField.533ad213', '还没有剧本', { p0: t('common.16d62386', '剧本') })} /> : !m.organization.visible.length ? <EmptyState compact title={t('resourcesLibrary.cfae0a97', '没有匹配的剧本')} /> : <List aria-label={t('common.16d62386', '剧本')}>{m.organization.visible.map((item: Model) => <ResourceRow key={item.path} item={item} model={m} />)}</List>}
+  </Stack></TavernUiRoot>
 }
 
 export const ResourcesAndTransfer = { ResourcesLibraryUi, ResourcesToolbarUi, ResourcesDetailUi, ResourcesExcerptUi, TransferUi }

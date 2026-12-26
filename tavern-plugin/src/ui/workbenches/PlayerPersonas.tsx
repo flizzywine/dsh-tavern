@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   Alert, Badge, Button, EmptyState, Field, Icon, IconButton, Inline, Input,
-  ListItem, PanelHeader, PanelSkeleton, Popover, SearchInput, Section, Stack, SubpageHeader,
+  List, ListItem, ListRow, PanelHeader, PanelSkeleton, Popover, SearchInput, Section, Stack, SubpageHeader,
   Switch, Text, Textarea, Toolbar,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot, type TavernRpcFn } from '../bridge.tsx'
@@ -147,10 +147,11 @@ function PlayerPersonaContent({ sessionId, invalidateView, rpc, useTavernConfirm
   const counts = new Map<string, number>()
   for (const id of Object.values(library?.cardDefaults || {})) counts.set(id, (counts.get(id) || 0) + 1)
   const noun = t('playerPersonas.aa30c5ee', '玩家设定')
-  return <section className="fork-tab-scroll dsh-tavern-wblib" aria-label={title}>
+  return <section aria-label={title}>
     <Stack gap={12}>
       <PanelHeader title={title} divider />
       <Toolbar
+        wrap={false}
         leading={<SearchInput label={t('playerPersonas.3c8ef28e', '搜索人设')} placeholder={t('playerPersonas.3c8ef28e', '搜索人设')} value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} />}
         trailing={<Button disabled={!library || busy} onClick={() => edit({ name: '', description: '' })}>{t('playerPersonas.fc7deaff', '新建玩家设定')}</Button>}
       />
@@ -158,21 +159,19 @@ function PlayerPersonaContent({ sessionId, invalidateView, rpc, useTavernConfirm
       {!library ? !error && <PanelSkeleton shape="rows" label={t('playerPersonas.86480780', '正在读取玩家设定…')} /> :
         !items.length ? <EmptyState title={t('inlineField.533ad213', '还没有' + noun, { p0: noun })} /> :
         !shown.length ? <EmptyState title={t('inlineField.81bb7afb', `没有找到「${query.trim()}」`, { p0: query.trim() })} action={<Button size="sm" onClick={() => setQuery('')}>{t('inlineField.318ea18e', '清除搜索')}</Button>} /> :
-        <div role="list" aria-label={noun} style={{ borderTop: 'var(--dsh-ui-hairline) solid var(--dsh-ui-border)' }}>{shown.map(item => {
+        <List aria-label={noun}>{shown.map(item => {
           const count = counts.get(item.id || '') || 0
-          return <div key={item.id} role="listitem" style={{ borderBottom: 'var(--dsh-ui-hairline) solid var(--dsh-ui-border)' }}>
+          return <ListRow key={item.id}>
             <ListItem
               title={item.name}
               aria-label={t('common.bb6cc13a', '打开 ' + item.name, { p0: item.name })}
               onClick={() => edit(item)}
             >
-              <Inline gap={4} align="center">
-                {item.id === library.defaultId && <Badge tone="accent">{t('common.e0523a66', '全局默认')}</Badge>}
-                {!!count && <Badge>{t('playerPersonas.8b2c31a2', `绑定 ${count} 张人物卡`, { p0: count })}</Badge>}
-              </Inline>
+              {item.id === library.defaultId && <Badge tone="accent">{t('common.e0523a66', '全局默认')}</Badge>}
+              {!!count && <Badge>{t('playerPersonas.8b2c31a2', `绑定 ${count} 张人物卡`, { p0: count })}</Badge>}
             </ListItem>
-          </div>
-        })}</div>}
+          </ListRow>
+        })}</List>}
     </Stack>
   </section>
 }

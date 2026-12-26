@@ -4,7 +4,7 @@ import { TavernUiRoot } from '../bridge.tsx'
 
 /** The host retains ownership of state, file inputs, actions and RPCs. */
 function CardLibraryHeaderUi({ title, actions }: { title: string; actions: ReactNode }) {
-  return <div className="dsh-tavern-status-head" style={{ padding: '16px 16px 10px' }}><PanelHeader title={title}>{actions}</PanelHeader></div>
+  return <PanelHeader title={title} divider>{actions}</PanelHeader>
 }
 
 type CardBatchToolbarUiProps = {

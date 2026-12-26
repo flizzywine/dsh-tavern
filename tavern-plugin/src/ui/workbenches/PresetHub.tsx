@@ -1,5 +1,5 @@
 import React from 'react'
-import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, Inline, Input, ListItem, PanelHeader, Section, Select, SettingRow, Stack, SubpageHeader, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, IconBadge, Inline, Input, ListItem, PanelHeader, Section, Select, SettingRow, Stack, SubpageHeader, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge'
 
 type HubProps = {
@@ -35,38 +35,21 @@ export function PresetHubTabUi(p: HubProps) {
     </Section>}
     {p.error && <Alert tone="error" role="alert">{p.error}</Alert>}{p.notice && <Alert tone="success" role="status">{p.notice}</Alert>}
     {rows ? rows.map((row: any) => <section key={row.id} aria-label={row.title}>
-      <Card>
-        <Stack gap={12}>
-          <button
-            type="button"
+      <Card padding="sm">
+        <Stack gap={8}>
+          <ListItem
+            as="div"
+            leading={<IconBadge icon={row.icon} tone="accent" />}
+            title={row.title}
+            description={row.hint}
             disabled={p.busy}
             onClick={() => p.setSection(row.id)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: 0, border: 0,
-              background: 'transparent', textAlign: 'left', cursor: p.busy ? 'not-allowed' : 'pointer', color: 'inherit',
-            }}
           >
-            <span style={{
-              flex: 'none', width: 34, height: 34, borderRadius: 'var(--dsh-ui-radius-md)',
-              background: 'var(--dsh-ui-accent-soft)', color: 'var(--dsh-ui-accent)',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            }} aria-hidden="true">
-              <Icon name={row.icon} size={17} />
-            </span>
-            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <Text as="strong" style={{ fontSize: 'var(--dsh-ui-fs-md)', fontWeight: 600 }}>{row.title}</Text>
-              <Text as="span" tone="secondary" style={{ fontSize: 'var(--dsh-ui-fs-xs)', lineHeight: 1.4 }}>{row.hint}</Text>
-            </span>
-            <span style={{
-              flex: 'none', padding: '4px 10px', borderRadius: 'var(--dsh-ui-radius-pill)',
-              border: '1px solid color-mix(in srgb, var(--dsh-ui-accent) 30%, transparent)',
-              background: 'var(--dsh-ui-accent-soft)', color: 'var(--dsh-ui-accent)',
-              fontSize: 'var(--dsh-ui-fs-xs)', fontWeight: 500, whiteSpace: 'nowrap',
-            }}>{tr('presetHub.296c2ec0', '详情 ›')}</span>
-          </button>
-          <div style={{ paddingLeft: 46 }}>
-            <Select aria-label={row.label} value={row.value} disabled={p.busy} options={row.options} onValueChange={row.select} />
-          </div>
+            <Button size="sm" variant="soft" pill disabled={p.busy} onClick={() => p.setSection(row.id)}>
+              {tr('presetHub.296c2ec0', '详情 ›')}
+            </Button>
+          </ListItem>
+          <Select aria-label={row.label} value={row.value} disabled={p.busy} options={row.options} onValueChange={row.select} />
         </Stack>
       </Card>
     </section>) : p.loading}

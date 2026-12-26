@@ -1,7 +1,7 @@
 import React, { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import {
-  Button, Dropdown, Icon, Inline, InlineEdit, Input, Section, Select, SettingRow,
-  SubpageHeader, Switch, Text, getOverlayCount,
+  Button, Dropdown, Icon, IconButton, Inline, InlineEdit, Input, Section, Select, SettingRow,
+  Stack, SubpageHeader, Switch, Text, getOverlayCount,
   type SelectOption,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
@@ -59,7 +59,6 @@ function DirectTextInput({ value, onCommit, label, disabled, maxLength, placehol
     maxLength={maxLength}
     placeholder={placeholder}
     className={className}
-    style={{ width: '148px' }}
     onChange={event => setDraft(event.target.value)}
     onBlur={commit}
     onKeyDown={event => {
@@ -105,24 +104,11 @@ export function ConversationStorageConversionUi({ title, help, notice, busy, onC
 export function GlobalPlayDefaultsUi({ basicTitle, featureTitle, basic, features, message, loading }: {
   basicTitle: string; featureTitle: string; basic: ReactNode; features: ReactNode; message: string; loading: boolean
 }) {
-  const subhead: React.CSSProperties = {
-    padding: '10px 0 4px',
-    fontSize: 'var(--dsh-ui-fs-xs)',
-    fontWeight: 600,
-    color: 'var(--dsh-ui-text-muted)',
-    borderTop: 0,
-  }
-  return <div className="dsh-tavern-global-defaults" aria-busy={loading || undefined} style={{ borderTop: 0 }}>
-    <section aria-label={basicTitle}>
-      <div style={subhead}>{basicTitle}</div>
-      {React.Children.toArray(basic)}
-    </section>
-    <section aria-label={featureTitle} style={{ borderTop: 'var(--dsh-ui-hairline) solid var(--dsh-ui-border)' }}>
-      <div style={{ ...subhead, paddingTop: 12 }}>{featureTitle}</div>
-      {React.Children.toArray(features)}
-    </section>
-    {message ? <Text as="p" role="status">{message}</Text> : null}
-  </div>
+  return <Stack gap={8} className="dsh-tavern-global-defaults" aria-busy={loading || undefined}>
+    <Section title={basicTitle} variant="plain">{React.Children.toArray(basic)}</Section>
+    <Section title={featureTitle} variant="plain">{React.Children.toArray(features)}</Section>
+    {message ? <Text as="p" role="status" variant="caption" tone="secondary">{message}</Text> : null}
+  </Stack>
 }
 
 type Use = { key: string; label: string; kind?: string; initialEffort?: unknown; follow?: string }
@@ -169,9 +155,7 @@ function ProfileRow({ profile, disabled, onOpen, onApply }: { profile: Profile; 
   </div>
 }
 function ProfileAdd({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
-  return <div className="dsh-tavern-profile-add-row" style={{ padding: '8px 0' }}><Button type="button" variant="outline" size="sm" className="fork-inline-add-field dsh-tavern-profile-add"
-    style={{ width: 28, height: 28, padding: 0, borderRadius: 999 }}
-    aria-label="添加模型方案" title="添加模型方案" disabled={disabled} onClick={onClick}><Icon name="plus" /></Button></div>
+  return <SettingRow title=""><IconButton name="plus" variant="outline" size="sm" label="添加模型方案" disabled={disabled} onClick={onClick} /></SettingRow>
 }
 
 const CompactButton = (props: React.ComponentProps<typeof Button>) => <Button size="sm" {...props} />
