@@ -27,6 +27,8 @@
 					notifyTavernDataChanged(["card-personas"], "card-personas");
 				} catch (error) { fail(error); }
 			}
+			const Editor = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.PresetHub?.CardPersonasUi;
+			if (Editor) return h(Editor, { state, active, text, dirty, manage, edit: value => setState(current => ({ ...current, draft: value, error: "", notice: "" })) });
 			const body = state.loading ? h("div", { className: "dsh-tavern-status-empty" }, (globalThis.__dshTavernT?.("cardPersonas.7a2f066a") ?? "正在读取性格…"))
 				: active === null ? h("div", { className: "dsh-tavern-status-empty" }, state.items.length > 0 ? (globalThis.__dshTavernT?.("cardPersonas.c1b06f48") ?? "当前为空白：卡片 Agent 不带自定义性格。从上方选择一个性格，或新建一个。") : (globalThis.__dshTavernT?.("cardPersonas.9a2443c0") ?? "当前为空白：卡片 Agent 不带自定义性格。点击上方「新建」自建性格。"))
 				: h("div", { className: "dsh-tavern-prompt-editor" },

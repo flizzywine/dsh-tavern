@@ -40,7 +40,7 @@ import { SkillsAndGuides } from './workbenches/SkillsAndGuides.tsx'
 import { PlayerPersonas } from './workbenches/PlayerPersonas.tsx'
 import { PresetHub } from './workbenches/PresetHub.tsx'
 import { WorldbookWorkbench } from './workbenches/WorldbookWorkbench.tsx'
-import { CardLibrary } from './workbenches/CardLibrary.tsx'
+import { CardLibrary, LibraryPage } from './workbenches/CardLibrary.tsx'
 import { ResourcesAndTransfer } from './workbenches/ResourcesAndTransfer.tsx'
 import { AssetPackPrimitives } from './workbenches/AssetPackPrimitives.tsx'
 import { InlineFieldPrimitives } from './workbenches/InlineFieldPrimitives.tsx'
@@ -52,6 +52,7 @@ export const workbenches = {
   PresetHub,
   WorldbookWorkbench,
   CardLibrary,
+  LibraryPage,
   ResourcesAndTransfer,
   AssetPackPrimitives,
   InlineFieldPrimitives,

@@ -369,7 +369,7 @@ async function checkMoveFeedback(t, cases) {
       const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: system ? 'reduce' : 'no-preference' })
       t.after(() => page.close())
       await page.goto(url)
-      await page.locator('.ap-pack-toolbar button[aria-label^="常驻排布"]').click()
+      await page.locator('button[aria-label^="常驻排布"]').click()
       await page.evaluate(value => window.__dshTavernMotion.setReduced(value), app)
       assert.equal(await page.evaluate(() => window.__dshTavernMotion.isReduced()), reduced, '应用减动状态与预期一致')
       const rows = page.locator('ul[aria-label="注入头部条目"] > li')
@@ -439,10 +439,10 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   await page.goto(url)
 
   // 1) 从搜索框右侧工具按钮里、排序按钮左边的「常驻排布」图标按钮进入，条数和 token 写在悬停提示里
-  const entryBtn = page.locator('.ap-pack-toolbar button.ap-icon-button[aria-label^="常驻排布"]')
+  const entryBtn = page.locator('button[aria-label^="常驻排布"]')
   await entryBtn.waitFor()
-  assert.equal(await entryBtn.evaluate(el => Boolean(el.nextElementSibling?.querySelector('button[aria-label^="排序"]'))), true, '常驻排布按钮应紧挨排序按钮左边')
-  await page.waitForFunction(() => /^常驻排布：当前启用的 \d+ 条 · /.test(document.querySelector('.ap-pack-toolbar button[aria-label^="常驻排布"]')?.title || ''))
+  assert.equal(await entryBtn.evaluate(el => Array.from(el.closest('.dt-page').querySelectorAll('button')).find((button, i, all) => all[i - 1] === el)?.getAttribute('aria-label')?.startsWith('排序')), true, '常驻排布按钮应紧挨排序按钮左边')
+  await page.waitForFunction(() => /^常驻排布：当前启用的 \d+ 条 · /.test(document.querySelector('button[aria-label^="常驻排布"]')?.getAttribute('aria-label') || ''))
   await entryBtn.click()
   await page.locator('.dsh-wbl-page').waitFor()
 
@@ -469,7 +469,7 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   await page.getByRole('button', { name: '排序：注入顺序' }).waitFor()
   assert.deepEqual(await constantNames(), ['北境地理', '世界观总纲', '势力关系', '战斗规则'])
   assert.equal(await page.evaluate(() => localStorage.getItem('dsh-tavern-worldbook-entry-sort')), 'prompt')
-  await page.locator('button.dsh-card-back').click()
+  await page.getByRole('button', { name: '返回世界书库', exact: true }).click()
   await page.locator('.dsh-wbl-page').waitFor()
 
   // 5) 桌面端点击「下移」按钮调整注入头部第一条顺序，校验缓存中断徽章与持久化回读
@@ -486,7 +486,7 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   // 6) 移动端 390px 视口验证：无横向溢出、条目更紧凑（不高过桌面端），显式查看按钮可打开底部预览
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
-  await page.locator('.ap-pack-toolbar button[aria-label^="常驻排布"]').click()
+  await page.locator('button[aria-label^="常驻排布"]').click()
   await page.locator('.dsh-wbl-page').waitFor()
   const reloadedNames = await page.locator('ul[aria-label="注入头部条目"] .dsh-wbl-name').allInnerTexts()
   assert.deepEqual(reloadedNames, afterNames, '刷新后应保持已持久化的新顺序')

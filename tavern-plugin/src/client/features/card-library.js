@@ -1012,8 +1012,9 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 						h("button", { type: "button", className: "dsh-card-fold-head", disabled: pack.missing, title: pack.missing ? (globalThis.__dshTavernT?.("cardLibrary.d1ce3d00") ?? "本机没有这个素材包") : (globalThis.__dshTavernT?.("cardLibrary.de5952e6") ?? "在舞台素材里打开"), onClick: function () { openCardStagePack(pack.id, props.sessionId); } },
 							h(ui.Glyph, { name: "stage" }), h("span", { className: "dsh-card-book-name" }, pack.name), h("span", { className: "dsh-card-fold-preview" }, pack.note)));
 				}))) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") })) : null;
-			return h("div", { className: "fork-tab-scroll dsh-card-detail-scroll" },
-				h("section", { key: conflict.epoch, className: "ap-ui dsh-card-detail", "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
+			const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
+			return h(Page || "div", Page ? { className: "ap-ui dsh-card-detail" } : { className: "fork-tab-scroll dsh-card-detail-scroll" },
+				h("section", { key: conflict.epoch, className: Page ? undefined : "ap-ui dsh-card-detail", "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
 					head,
 					conflict.notice,
 					props.stale && !conflict.notice ? h(ui.HintLine, { text: "这张人物卡在别处改过了", action: "重新载入", onAction: () => loadLatestCard().catch(setError) }) : null,

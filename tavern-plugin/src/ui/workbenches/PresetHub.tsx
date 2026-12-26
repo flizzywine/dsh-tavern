@@ -1,3 +1,4 @@
+import { CardPersonasUi, SystemPromptsUi } from './PromptEditors'
 import React from 'react'
 import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, IconBadge, Inline, Input, ListItem, PanelHeader, PanelPage, Section, Select, SettingRow, Stack, SubpageHeader, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge'
@@ -21,7 +22,7 @@ export function PresetHubTabUi(p: HubProps) {
     { id: 'systemPrompts', icon: 'hash' as const, title: tr('common.19398128', '系统提示词'), hint: tr('presetHub.71621bd0', '对所有游戏生效'), label: tr('common.1b080c86', '系统提示词方案'), value: s.promptSets.activeId, select: p.selectPromptSet, options: s.promptSets.sets.map((x: any) => ({ value: x.id, label: (globalThis as any).__dshTavernI18n?.translateText?.(x.name) ?? x.name })) },
     { id: 'cardPersonas', icon: 'user' as const, title: tr('common.dd810c0e', '卡片工作台性格'), hint: tr('presetHub.ae80f954', '卡片 Agent 使用；对所有卡片会话生效'), label: tr('common.dd810c0e', '卡片工作台性格'), value: s.activePersonaId, select: p.selectPersona, options: [{ value: '', label: tr('common.fc105a5a', '空白（默认）') }, ...s.personas.map((x: any) => ({ value: x.id, label: x.name }))] },
   ]
-  if (p.section) return <TavernUiRoot><PanelPage><Button size="sm" onClick={() => p.setSection('')}>{tr('presetHub.f745239c', '← 返回预设')}</Button>{p.detail}</PanelPage></TavernUiRoot>
+  if (p.section) return <TavernUiRoot><PanelPage><Inline><Button size="sm" variant="ghost" onClick={() => p.setSection('')}>{tr('presetHub.f745239c', '← 返回预设')}</Button></Inline>{p.detail}</PanelPage></TavernUiRoot>
   return <TavernUiRoot><PanelPage>
     <PanelHeader title={tr('common.9a0158b4', '预设')}><Inline gap={8}>
       <Button size="sm" disabled={p.busy} onClick={() => fileRef.current?.click()}>{tr('common.60e2bcad', '导入')}</Button>
@@ -124,7 +125,7 @@ export function PresetLibraryUi(p: any) {
   }
   const title = tr('presetLibrary.62edb1ba', '酒馆预设库')
   if (preset && preset.path === p.detailPath) return <TavernUiRoot><div className={'dsh-tavern-presets' + (p.dragging ? ' is-dragging' : '')}><Stack gap={12}>
-    <Button disabled={busy} onClick={p.back}>{tr('presetLibrary.d434b982', '← 返回酒馆预设库')}</Button><SubpageHeader title={preset.title} />
+    <SubpageHeader onBack={busy ? undefined : p.back} backLabel={tr('presetLibrary.d434b982', '← 返回酒馆预设库')} title={preset.title} />
     {feedback}
     <div className="dsh-tavern-preset-summary"><b>{tr('presetLibrary.1269285e', '编辑前／中／后三段预设')}</b>
       <p>{tr('presetLibrary.5f0cdcae', '前、中、后表示这些内容放在提示词的什么位置。点击条目就能修改；拖动左侧手柄可调整顺序或跨段移动，松开后自动保存。')}</p>
@@ -148,7 +149,7 @@ export function PresetLibraryUi(p: any) {
     </Stack></form></Dialog>}
   </Stack></div></TavernUiRoot>
   return <TavernUiRoot><div className="dsh-tavern-presets"><Stack gap={12}>
-    <PanelHeader title={title} description={tr('presetLibrary.21f966ed', '导入、选择和修改酒馆预设')}><Button variant="primary" disabled={busy} onClick={() => fileRef.current?.click()}>{tr('presetLibrary.02e07ac3', '导入酒馆预设')}</Button><input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={event => { const file = event.target.files?.[0]; if (file) p.importFile(file); event.target.value = '' }} /></PanelHeader>
+    <PanelHeader title={title} help={tr('presetLibrary.21f966ed', '导入、选择和修改酒馆预设')}><Button variant="primary" disabled={busy} onClick={() => fileRef.current?.click()}>{tr('presetLibrary.02e07ac3', '导入酒馆预设')}</Button><input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={event => { const file = event.target.files?.[0]; if (file) p.importFile(file); event.target.value = '' }} /></PanelHeader>
     {feedback}
     <SettingRow title={tr('common.e764fd0e', '新游戏默认预设')}><Inline gap={8}><Select aria-label={tr('common.e764fd0e', '新游戏默认预设')} value={catalog.activePresetPath} disabled={busy} options={[{ value: '', label: tr('common.3ff56450', '不使用酒馆预设（默认）') }, ...validPresets.map((item: any) => ({ value: item.path, label: item.title }))]} onValueChange={p.selectPreset} /><Button disabled={busy || !editablePreset} title={editablePreset ? tr('presetLibrary.8544a166', '打开“' + editablePreset.title + '”，修改它的提示词和正则', { p0: editablePreset.title }) : tr('presetLibrary.bf2d35af', '先选择一个酒馆预设，再编辑它')} onClick={() => editablePreset && p.loadPreset(editablePreset.path)}>{tr('presetLibrary.01d92624', '编辑当前预设')}</Button></Inline></SettingRow>
     <details className="dsh-tavern-preset-summary dsh-tavern-external-preset-notice dsh-tavern-help"><summary><strong>{catalog.activePresetPath ? tr('presetLibrary.c8c73610', '当前预设：' + catalog.activePresetTitle, { p0: catalog.activePresetTitle }) : tr('presetLibrary.40f8fe5b', '当前使用内置设置')}</strong><span>{tr('presetLibrary.15683f6c', '使用说明')}</span></summary>
@@ -168,4 +169,4 @@ export function PresetLibraryUi(p: any) {
   </Stack></div></TavernUiRoot>
 }
 
-export const PresetHub = { PresetHubTabUi, PresetLibraryUi }
+export const PresetHub = { CardPersonasUi, SystemPromptsUi, PresetHubTabUi, PresetLibraryUi }

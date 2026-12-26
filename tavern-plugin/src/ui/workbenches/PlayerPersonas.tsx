@@ -126,11 +126,11 @@ function PlayerPersonaContent({ sessionId, invalidateView, rpc, useTavernConfirm
   }
   const feedback = error ? <Alert tone="error" role="alert" action={!library ? <Button onClick={() => { setError(''); setAttempt(attempt + 1) }}>{t('common.7784972f', '重新读取')}</Button> : undefined}>{error}</Alert> : notice ? <Alert tone="success" role="status">{notice}</Alert> : null
   const title = t('common.3a7693f9', '人设管理')
-  if (draft && library) return <PanelPage role="region" aria-label={title} className="dsh-tavern-player-personas" gap={16}>
+  if (draft && library) return <PanelPage role="region" aria-label={title}>
       <SubpageHeader parent={title} backLabel={t('assetPackUi.7329a389', '返回' + title, { p0: title })} title={saved?.name || t('playerPersonas.fc7deaff', '新建玩家设定')} onBack={() => void back()} />
       {feedback}
       <form onSubmit={event => { event.preventDefault(); if (library && !busy && dirty && draft.name.trim()) void change('save', draft) }}>
-        <Stack gap={16}>
+        <Stack gap={12}>
           <Field label={t('common.1be7ae4f', '名称')}><Input value={draft.name} maxLength={80} disabled={busy} autoFocus={!draft.id} onChange={event => setDraft({ ...draft, name: event.target.value })} /></Field>
           <Field label={t('playerPersonas.f6e67296', '设定描述')}><Textarea value={draft.description} maxLength={16000} rows={4} disabled={busy} placeholder={t('playerPersonas.3bde75e0', '例如：{{user}} 是一名旅行医师，曾在 {{char}} 的家乡行医。')} onChange={event => setDraft({ ...draft, description: event.target.value })} /></Field>
           <Inline gap={8}><Button type="submit" variant="primary" disabled={!library || busy || !dirty || !draft.name.trim()}>{t('playerPersonas.392c3093', '保存设定')}</Button>{saved && <Button type="button" danger disabled={busy} onClick={() => void remove()}>{t('playerPersonas.0f96e336', '删除设定')}</Button>}</Inline>

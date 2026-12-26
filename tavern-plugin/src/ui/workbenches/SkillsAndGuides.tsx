@@ -225,7 +225,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
           </Card>
           {(doc.references || []).map((ref: any) => (
             <Section key={ref.path} title={ref.path} collapsible defaultOpen={false}>
-              <div style={{ padding: 12 }}>
+              <Stack gap={8}>
                 {skillDraft && !skillPreview ? (
                   <Textarea
                     aria-label={ref.path}
@@ -245,7 +245,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                 ) : (
                   <HostMarkdown text={ref.content} labels={markdownLabels} />
                 )}
-              </div>
+              </Stack>
             </Section>
           ))}
         </PanelPage>
@@ -300,12 +300,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                       : 'card')),
           )
           return (
-            <div
-              key={group}
-              style={{
-                borderRadius: 'var(--dsh-ui-radius-lg)',
-                outline: dropGroup === group ? '2px dashed var(--dsh-ui-accent)' : undefined,
-              }}
+            <Stack key={group} dropTarget={dropGroup === group}
               onDragOver={(event) => {
                 if (!dragging || busy) return
                 event.preventDefault()
@@ -400,8 +395,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                             </Inline>
                           </Inline>
                           {skill.description && (
-                            <div
-                              style={{ cursor: 'pointer' }}
+                            <Button variant="ghost" size="sm" disabled={busy}
                               onClick={() =>
                                 void run(async () =>
                                   setOpened(await rpcFn('getSkill', { name: skill.name }, sessionId)),
@@ -411,7 +405,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                               <Text variant="caption" tone="secondary">
                                 {skill.description}
                               </Text>
-                            </div>
+                            </Button>
                           )}
                           {group === 'foreground' && typeof skill.defaultEnabled === 'boolean' && (
                             <Inline gap={8} align="center" justify="between">
@@ -426,10 +420,10 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                             </Inline>
                           )}
                           <details>
-                            <summary style={{ cursor: 'pointer', fontSize: 'var(--dsh-ui-fs-xs)', color: 'var(--dsh-ui-text-secondary)' }}>
+                            <summary>
                               {tGlobal('skills.41392fa3', '调整用途')}
                             </summary>
-                            <Inline gap={12} style={{ paddingTop: 6, flexWrap: 'wrap' }}>
+                            <Inline gap={12}>
                               {roles.map(([role, label]) => (
                                 <Checkbox
                                   key={role}
@@ -459,7 +453,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                   )}
                 </Stack>
               </Section>
-            </div>
+            </Stack>
           )
         })}
 
@@ -572,17 +566,15 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
   return (
     <TavernUiRoot>
       <PanelPage>
-        <PanelHeader title={tGlobal('common.75f5f0a8', 'Guide 库')}>
+        <PanelHeader title={tGlobal('common.75f5f0a8', 'Guide 库')} help={tGlobal(
+            'guideLibrary.b4f6aaa8',
+            'Guide 会注入模型上下文，用来引导剧情走向和文风。在酒馆状态中保存本局 Guide，在这里选择方案加载。加载会追加到本局，不替换已有指导。',
+          )}>
           <Button size="sm" disabled={busy} icon={<Icon name="refresh" size={14} />} onClick={() => void refresh()}>
             {tGlobal('common.38108eaa', '刷新')}
           </Button>
         </PanelHeader>
-        <Text variant="caption" tone="secondary">
-          {tGlobal(
-            'guideLibrary.b4f6aaa8',
-            'Guide 会注入模型上下文，用来引导剧情走向和文风。在酒馆状态中保存本局 Guide，在这里选择方案加载。加载会追加到本局，不替换已有指导。',
-          )}
-        </Text>
+
         {error && <Alert tone="error">{error}</Alert>}
         {notice && <Alert tone="info">{notice}</Alert>}
         {items === null ? (
@@ -602,12 +594,12 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
                 {editing?.id !== item.id ? (
                   <>
                     <details>
-                      <summary style={{ cursor: 'pointer', fontSize: 'var(--dsh-ui-fs-sm)' }}>
+                      <summary>
                         {tGlobal('guideLibrary.174cc731', `查看指导（${item.guides.length} 条）`, {
                           p0: item.guides.length,
                         })}
                       </summary>
-                      <Stack gap={8} style={{ paddingTop: 8 }}>
+                      <Stack gap={8}>
                         {item.guides.map((text: string, idx: number) => (
                           <Text key={idx} variant="body" tone="secondary">
                             {text}
@@ -615,7 +607,7 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
                         ))}
                       </Stack>
                     </details>
-                    <Inline gap={8} style={{ flexWrap: 'wrap' }}>
+                    <Inline gap={8}>
                       <Button
                         size="sm"
                         variant="primary"
@@ -669,7 +661,7 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
                         />
                       </Stack>
                     ))}
-                    <Inline gap={8} style={{ flexWrap: 'wrap' }}>
+                    <Inline gap={8}>
                       <Button
                         size="sm"
                         disabled={busy || drafts.length >= 20}

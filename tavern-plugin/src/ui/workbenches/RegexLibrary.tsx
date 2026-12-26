@@ -307,7 +307,7 @@ export function RegexLibraryTabUi(m: Model) {
               aria-label={t('regexLibrary.63b2603c', '选择 ') + (entry.name || unnamed)}
               onCheckedChange={() => m.toggleSelected(source, entry.key)}
             />
-            <div style={{ flex: 1, minWidth: 0 }}>{item}</div>
+            <Stack grow>{item}</Stack>
           </Inline>
         ) : item}
         {open ? (

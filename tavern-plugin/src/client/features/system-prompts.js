@@ -61,6 +61,8 @@
 				try { accept(await rpc("manageSystemPromptSet", { action: action, id: id, name: name }), action === "select" ? (globalThis.__dshTavernT?.("systemPrompts.057e7d69") ?? "已切换方案，将从下一次请求开始生效。") : action === "delete" ? (globalThis.__dshTavernT?.("systemPrompts.2664b593") ?? "方案已删除，已切换到其他方案。") : action === "rename" ? (globalThis.__dshTavernT?.("common.231733f9") ?? "已重命名。") : (globalThis.__dshTavernT?.("systemPrompts.55aef803") ?? "已新建方案并切换使用。")); }
 				catch (error) { setState(function (current) { return Object.assign({}, current, { busy: false, error: String(error && error.message || error) }); }); }
 			}
+			const Editor = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.PresetHub?.SystemPromptsUi;
+			if (Editor) return h(Editor, { state, draft, edit, save, restore, restoreAll, toggleSystemAppend, manageSet, exportSet });
 			function row(item) {
 				const value = draft(item); const dirty = value !== String(item.text || "");
 				const tr = s => globalThis.__dshTavernI18n?.translateText?.(s) ?? s;

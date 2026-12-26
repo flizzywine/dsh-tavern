@@ -244,25 +244,27 @@
 					goToChapter: load,
 					goToChunk: goToChunk
 				};
-				return h("div", { className: "dsh-tavern-resources dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
-					h("header", { className: "ap-ui dsh-script-reader-head" },
+				const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
+				const ReaderButton = Page ? tavernModernUi.UI.Button : "button";
+				return h(Page || "div", { className: Page ? "ap-ui dsh-tavern-script-reader" : "dsh-tavern-resources dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
+					h("header", { className: Page ? undefined : "ap-ui dsh-script-reader-head" },
 						h("div", { className: "dsh-card-title-row" },
 							h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.e7e01b5c") ?? "返回详情"), title: (globalThis.__dshTavernT?.("resourcesLibrary.e7e01b5c") ?? "返回详情"), onClick: onBack }, h(ui.Glyph, { name: "back" })),
 							h("h2", { className: "dsh-card-name", title: item.title }, h("span", { className: "dsh-card-name-text" }, item.title)),
 							page ? h("span", { className: "dsh-script-reader-count" }, page.pageCount > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.e5b803e8", { p0: page.page, p1: page.pageCount, p2: unit }) : ("第 " + page.page + " / " + page.pageCount + " " + unit)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.0aa690d2", { p0: unit }) : ("共 1 " + unit))) : null,
-							h("button", { type: "button", className: "dsh-script-reader-tool" + (showToc ? " active" : ""), "aria-pressed": showToc, title: (globalThis.__dshTavernT?.("resourcesLibrary.06b50033") ?? "章节目录"), onClick: toggleToc }, (globalThis.__dshTavernT?.("resourcesLibrary.41e5243e") ?? "目录")),
-							h("button", { type: "button", className: "dsh-script-reader-tool" + (showTypo ? " active" : ""), "aria-pressed": showTypo, title: (globalThis.__dshTavernT?.("resourcesLibrary.607d57db") ?? "阅读排版设置"), onClick: () => setShowTypo(v => !v) }, "Aa")),
+							h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool" + (showToc ? " active" : ""), "aria-pressed": showToc, title: (globalThis.__dshTavernT?.("resourcesLibrary.06b50033") ?? "章节目录"), onClick: toggleToc }, (globalThis.__dshTavernT?.("resourcesLibrary.41e5243e") ?? "目录")),
+							h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool" + (showTypo ? " active" : ""), "aria-pressed": showTypo, title: (globalThis.__dshTavernT?.("resourcesLibrary.607d57db") ?? "阅读排版设置"), onClick: () => setShowTypo(v => !v) }, "Aa")),
 						showTypo ? h("div", { className: "dsh-script-reader-typo" },
 							h("span", { className: "dsh-script-reader-typo-group" },
 								(globalThis.__dshTavernT?.("common.576ccdb1") ?? "字号"),
-								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.310f7fc7") ?? "减小字号"), onClick: () => updatePrefs({ fontSize: Math.max(12, prefs.fontSize - 1) }) }, "−"),
+								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.310f7fc7") ?? "减小字号"), onClick: () => updatePrefs({ fontSize: Math.max(12, prefs.fontSize - 1) }) }, "−"),
 								h("span", { className: "dsh-script-reader-typo-val" }, prefs.fontSize),
-								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.72b41be9") ?? "增大字号"), onClick: () => updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) }) }, "+")),
+								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.72b41be9") ?? "增大字号"), onClick: () => updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) }) }, "+")),
 							h("span", { className: "dsh-script-reader-typo-group" },
 								(globalThis.__dshTavernT?.("resourcesLibrary.514b541a") ?? "行距"),
-								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.eb70121f") ?? "减小行距"), onClick: () => updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }) }, "−"),
+								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.eb70121f") ?? "减小行距"), onClick: () => updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }) }, "−"),
 								h("span", { className: "dsh-script-reader-typo-val" }, prefs.lineHeight.toFixed(1)),
-								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.6b24a791") ?? "增大行距"), onClick: () => updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }) }, "+")),
+								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.6b24a791") ?? "增大行距"), onClick: () => updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }) }, "+")),
 							!isChapterMode ? h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("resourcesLibrary.4963880a") ?? "每页字数"), value: prefs.pageSize,
 								options: SCRIPT_READER_PAGE_SIZES, onCommit: pageSize => updatePrefs({ pageSize }) }) : null) : null),
 					error ? h("div", { className: "ap-ui dsh-script-reader-error", role: "alert" },
@@ -467,8 +469,9 @@
 								h("button", { type: "button", className: "dsh-tavern-btn", onClick: props.onOpenReader }, (globalThis.__dshTavernT?.("resourcesLibrary.1ac9bf61") ?? "查看完整内容")))));
 
 				const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };
-				return h("div", { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
-					h("section", { className: "ap-ui dsh-wbd-detail dsh-script-detail", "aria-label": item.title, tabIndex: -1, onKeyDown: keys },
+				const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
+			return h(Page || "div", Page ? { className: "ap-ui dsh-wbd-detail dsh-script-detail" } : { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
+					h("section", { className: Page ? undefined : "ap-ui dsh-wbd-detail dsh-script-detail", "aria-label": item.title, tabIndex: -1, onKeyDown: keys },
 						head,
 						props.error ? h(ui.HintLine, { text: props.error }) : null,
 						scriptBindingSection,
@@ -802,25 +805,27 @@
 					else if (event.key === "ArrowRight" && !loading && hasNext) { event.preventDefault(); setOffset(data.nextOffset); }
 				};
 
-				return h("div", { className: "dsh-tavern-resources dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
-					h("header", { className: "ap-ui dsh-script-reader-head" },
+				const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
+				const ReaderButton = Page ? tavernModernUi.UI.Button : "button";
+				return h(Page || "div", { className: Page ? "ap-ui dsh-tavern-script-reader" : "dsh-tavern-resources dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
+					h("header", { className: Page ? undefined : "ap-ui dsh-script-reader-head" },
 						h("div", { className: "dsh-card-title-row" },
 							h("h2", { className: "dsh-card-name", title: title }, h("span", { className: "dsh-card-name-text" }, title)),
 							data && !data.binary ? h("span", { className: "dsh-script-reader-count" },
 								totalPages > 1 ? ("第 " + pageNo + " / " + totalPages + " 页") : (formatCharsCompact(data.totalChars) || "1 页")) : null,
-							data && !data.binary && data.text ? h("button", { type: "button", className: "dsh-script-reader-tool", title: copied ? "已复制" : "复制当前页", onClick: copyPage }, copied ? "已复制" : "复制") : null,
-							h("button", { type: "button", className: "dsh-script-reader-tool" + (showTypo ? " active" : ""), "aria-pressed": showTypo, title: "阅读排版设置", onClick: function () { setShowTypo(function (v) { return !v; }); } }, "Aa")),
+							data && !data.binary && data.text ? h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", title: copied ? "已复制" : "复制当前页", onClick: copyPage }, copied ? "已复制" : "复制") : null,
+							h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool" + (showTypo ? " active" : ""), "aria-pressed": showTypo, title: "阅读排版设置", onClick: function () { setShowTypo(function (v) { return !v; }); } }, "Aa")),
 						showTypo ? h("div", { className: "dsh-script-reader-typo" },
 							h("span", { className: "dsh-script-reader-typo-group" },
 								"字号",
-								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "减小字号", onClick: function () { updatePrefs({ fontSize: Math.max(12, prefs.fontSize - 1) }); } }, "−"),
+								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": "减小字号", onClick: function () { updatePrefs({ fontSize: Math.max(12, prefs.fontSize - 1) }); } }, "−"),
 								h("span", { className: "dsh-script-reader-typo-val" }, prefs.fontSize),
-								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "增大字号", onClick: function () { updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) }); } }, "+")),
+								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": "增大字号", onClick: function () { updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) }); } }, "+")),
 							h("span", { className: "dsh-script-reader-typo-group" },
 								"行距",
-								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "减小行距", onClick: function () { updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }); } }, "−"),
+								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": "减小行距", onClick: function () { updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }); } }, "−"),
 								h("span", { className: "dsh-script-reader-typo-val" }, prefs.lineHeight.toFixed(1)),
-								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "增大行距", onClick: function () { updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }); } }, "+"))) : null),
+								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": "增大行距", onClick: function () { updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }); } }, "+"))) : null),
 					error ? h("div", { className: "ap-ui dsh-script-reader-error", role: "alert" },
 						h(ui.HintLine, { text: error, action: "重试", onAction: function () { retry(function (n) { return n + 1; }); } })) : null,
 					h("div", { ref: bodyRef, key: targetKey + ":" + offset, className: "dsh-tavern-resource-body dsh-tavern-script-reading-area", role: "region", "aria-label": "附件内容", "aria-busy": loading, tabIndex: 0 },

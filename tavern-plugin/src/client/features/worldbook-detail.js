@@ -975,7 +975,13 @@
 							h("span", { className: "ap-lamp-dot" }), h("span", { className: "ap-lamp-opt-name" }, item[1]), filter === item[0] ? h("span", { className: "ap-state-check" }, h(ui.Glyph, { name: "check" })) : null);
 					});
 				} });
-			const tools = h("div", { className: "dsh-wbd-tools" },
+			const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
+			const tools = kit ? h(kit.Toolbar, { className: "dsh-wbd-tools", wrap: false,
+				leading: h(kit.SearchInput, { label: (globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"), placeholder: (globalThis.__dshTavernT?.("worldbookDetail.df7533b0") ?? "搜索标题、内容或触发词"), value: query, onChange: event => setQuery(event.target.value), onClear: () => setQuery("") }),
+				trailing: h(React.Fragment, null, filterMenu,
+					h(ui.SortMenu, { sort: entrySort, onSort: changeEntrySort, sorts: WORLD_BOOK_ENTRY_SORTS, reversed: entrySortReversed, onReverse: setEntrySortReversed }),
+					h(kit.IconButton, { name: "plus", label: (globalThis.__dshTavernT?.("worldbookDetail.ca62aa6b") ?? "新增条目"), disabled: pending > 0, onClick: addEntry }))
+			}) : h("div", { className: "dsh-wbd-tools" },
 				h(ui.PackSearchBox, { label: (globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"), placeholder: (globalThis.__dshTavernT?.("worldbookDetail.df7533b0") ?? "搜索标题、内容或触发词"), value: query, onChange: setQuery }),
 				filterMenu,
 				h(ui.SortMenu, { sort: entrySort, onSort: changeEntrySort, sorts: WORLD_BOOK_ENTRY_SORTS, reversed: entrySortReversed, onReverse: setEntrySortReversed }),
@@ -1000,8 +1006,9 @@
 			const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };
 			const body = h(React.Fragment, { key: conflict.epoch }, settings, cards,
 				h(ui.StageSection, { key: "entries", title: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), meta: entryCount, foldKey: "worldbook-detail:entries" }, tools, list));
-			return h("div", { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
-				h("section", { className: "ap-ui dsh-wbd-detail", "aria-label": title, tabIndex: -1, onKeyDown: keys }, head, notes, body),
+			const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
+			return h(Page || "div", Page ? { className: "ap-ui dsh-wbd-detail" } : { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
+				h("section", { className: Page ? undefined : "ap-ui dsh-wbd-detail", "aria-label": title, tabIndex: -1, onKeyDown: keys }, head, notes, body),
 				batchOpen ? h(WorldBookBatchLayoutModal, {
 					key: conflict.epoch,
 					saveNotes: saveNotes,

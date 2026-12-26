@@ -704,9 +704,10 @@
 				window.addEventListener("keydown", onEsc);
 			}
 
+			const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
 			if (loading && !layout) {
-				return h("div", { className: "fork-tab-scroll dsh-wbl-scroll" },
-					h("div", { className: "ap-ui dsh-wbl-page" },
+				return h(Page || "div", Page ? { className: "ap-ui" } : { className: "fork-tab-scroll dsh-wbl-scroll" },
+					h("div", { className: (Page ? "" : "ap-ui ") + "dsh-wbl-page" },
 						h(PanelLoading, { shape: "rows", label: (globalThis.__dshTavernT?.("worldbookLayout.79f84d34") ?? "正在计算常驻条目排布…") })));
 			}
 
@@ -828,8 +829,8 @@
 				}
 			};
 
-			return h("div", { className: "fork-tab-scroll dsh-wbl-scroll" },
-				h("section", { ref: rootRef, className: "ap-ui dsh-wbl-page", "aria-label": titleText, tabIndex: -1, onKeyDown: pageKeys },
+			return h(Page || "div", Page ? { className: "ap-ui" } : { className: "fork-tab-scroll dsh-wbl-scroll" },
+				h("section", { ref: rootRef, className: (Page ? "" : "ap-ui ") + "dsh-wbl-page", "aria-label": titleText, tabIndex: -1, onKeyDown: pageKeys },
 					h("header", { className: "dsh-wbl-head" },
 						h("div", { className: "dsh-wbl-head-row" },
 							h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("common.20f4da75") ?? "返回世界书库"), title: (globalThis.__dshTavernT?.("common.20f4da75") ?? "返回世界书库"), onClick: props.onBack }, h(packUi.Glyph, { name: "back" })),

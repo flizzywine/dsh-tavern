@@ -234,9 +234,9 @@ type DetailHeaderProps = {
 }
 
 export function WorldBookDetailHeaderUi(p: DetailHeaderProps) {
-  return <TavernUiRoot><SubpageHeader className="dsh-wbd-head" onBack={p.onBack} backLabel={p.backLabel}
+  return <TavernUiRoot><SubpageHeader onBack={p.onBack} backLabel={p.backLabel}
     title={p.editing ? '' : <><span className="dsh-card-name-text" title={p.title}>{p.title}</span>
-      <IconButton name="edit" label={p.renameLabel} title={p.renameLabel} tooltip={false} className="ap-icon-button dsh-card-rename" onClick={p.onRename} /></>}
+      <IconButton name="edit" label={p.renameLabel} title={p.renameLabel} tooltip={false} size="sm" className="dsh-card-rename" onClick={p.onRename} /></>}
     badge={p.editing} actions={<>{p.saveState && <span className="ap-save-state dsh-wbd-save" role="status">{p.saveState}</span>}{p.more}</>} />
   </TavernUiRoot>
 }

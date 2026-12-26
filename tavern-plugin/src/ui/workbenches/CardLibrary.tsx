@@ -3,7 +3,7 @@ import { Button, Card, Icon, IconButton, PanelHeader, PanelPage, SubpageHeader, 
 import { TavernUiRoot } from '../bridge.tsx'
 
 /** Unified page shell for 人物卡库 so its margins, background, and scroll match every other sidebar tab. */
-function CardLibraryShellUi({ children, ...props }: ComponentProps<typeof PanelPage>) {
+export function LibraryPage({ children, ...props }: ComponentProps<typeof PanelPage>) {
   return <TavernUiRoot><PanelPage {...props}>{children}</PanelPage></TavernUiRoot>
 }
 
@@ -64,7 +64,7 @@ function CardTextFoldUi({ label, value, open, disabled, editLabel, editTitle, on
         <span className="dsh-card-fold-label">{label}</span>
         <span className="dsh-card-fold-preview">{open ? '' : preview}</span>
       </Button>
-      {open && !editing && !disabled && <IconButton name="edit" label={editLabel} title={editTitle} tooltip={false} className="ap-icon-button dsh-card-fold-edit" onClick={() => setEditing(true)} />}
+      {open && !editing && !disabled && <IconButton name="edit" label={editLabel} title={editTitle} tooltip={false} size="sm" className="dsh-card-fold-edit" onClick={() => setEditing(true)} />}
     </div>
     {open && <div className="dsh-card-fold-body" onBlur={event => { if (editing && !event.currentTarget.contains(event.relatedTarget)) setTimeout(() => setEditing(false), 0) }}>
       {editing ? <InlineField kind="text" multiline lines wide hideLabel label={label} value={value} autoEdit onCommit={onCommit} /> :
@@ -81,9 +81,8 @@ type CardDetailHeaderProps = {
 
 function CardDetailHeaderUi(p: CardDetailHeaderProps) {
   return <TavernUiRoot><div className="dsh-card-head">
-    <div className="dsh-card-banner" data-empty={p.coverUrl ? undefined : true}>{p.coverUrl && <img className="dsh-card-banner-bg" src={p.coverUrl} alt="" aria-hidden="true" />}</div>
     <SubpageHeader onBack={p.onBack} backLabel={p.backLabel} title={<span className="dsh-card-name" title={p.pathLabel}><span className="dsh-card-name-text" title={p.pathLabel}>{p.title}</span>
-      {p.onRename && <IconButton name="edit" label={p.renameLabel} title={p.renameLabel} tooltip={false} className="ap-icon-button dsh-card-rename" disabled={p.busy} onClick={p.onRename} />}</span>} actions={p.more} />
+      {p.onRename && <IconButton name="edit" label={p.renameLabel} title={p.renameLabel} tooltip={false} size="sm" className="dsh-card-rename" disabled={p.busy} onClick={p.onRename} />}</span>} actions={p.more} />
     <div className="dsh-card-hero">{p.cover}<div className="dsh-card-side">{p.settings}<Text as="div" className="dsh-card-counts">{p.counts}</Text></div>{p.play}</div>
   </div></TavernUiRoot>
 }
@@ -97,4 +96,4 @@ function CardDetailSectionsUi(p: { packs: { id: string; name: string; note: stri
     </li>)}</ul></TavernUiRoot>
 }
 
-export const CardLibrary = { CardLibraryShellUi, CardLibraryHeaderUi, CardBatchToolbarUi, CardTextFoldUi, CardDetailHeaderUi, CardDetailSectionsUi }
+export const CardLibrary = { CardLibraryShellUi: LibraryPage, CardLibraryHeaderUi, CardBatchToolbarUi, CardTextFoldUi, CardDetailHeaderUi, CardDetailSectionsUi }
