@@ -24,8 +24,11 @@ const SETTINGS_NAV_ICONS = {
     "dsh-tavern-about": "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 7.2v3.6M8 5.1h.01"
 };
 const SETTINGS_NAV_ROW = '[data-shortcut-modal="settings"] nav [class*="_navList"] > button';
+function settingsSectionIds(entries) {
+    return entries.map(entry => entry.options).sort((a, b) => (a.order || 0) - (b.order || 0)).map(row => row.id || "");
+}
 function settingsNavIconCss(entries) {
-    const ids = entries.map(entry => ({ id: entry.options.id || "", order: entry.options.order || 0 })).sort((a, b) => a.order - b.order).map(row => row.id);
+    const ids = settingsSectionIds(entries);
     return ids.map((id, index) => {
         const path = SETTINGS_NAV_ICONS[id];
         if (!path) return "";

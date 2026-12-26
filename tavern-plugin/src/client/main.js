@@ -58,6 +58,7 @@ window.__ModuleLoader__.load({
 		// @include-domain mvu-visibility.js
 		// @include tab-icons.js
 		// @include settings-nav-icons.js
+		// @include mobile-settings-nav.js
 		// @include variable-bindings.cjs
 		// @include pack-transport.js
 		// @include asset-pack-binding.js
@@ -2125,6 +2126,9 @@ function clipReplayCore() {
 				name: "settings.models.footer", id: "dsh-tavern-decision-models", order: 100
 			}, DecisionModelsSection)), "dsh-tavern: decision models on the models page");
 			if (typeof document !== "undefined") ctx.effect(() => installSettingsNavIcons(slots, document), "dsh-tavern: settings navigation icons");
+			ctx.effect(() => slots.inject("settings.action", () => slots.register({
+				name: "settings.action", id: "dsh-tavern-mobile-nav", order: 100
+			}, () => React.createElement(MobileSettingsNav, { slots }))), "dsh-tavern: mobile settings navigation");
 			createVertexRegionFeature({ React: React, rpc: rpc, SearchBox: SearchBox, InlineField: InlineField }).register(ctx);
 			// The voice plugin's 配音 page lists browser speech as a 语音服务 row; the 🔊 line button speaks through the voice
 			// service, so the Tavern has no speech settings of its own.

@@ -2,6 +2,7 @@
 
 // Stroke icons on a 24-unit grid; label goes on the surrounding button.
 const ICON_PATHS = {
+    palette: "M12 3a9 9 0 1 0 0 18c1.7 0 2.3-1.3 1.5-2.5-1.5-2.4.2-4.5 2.5-4.5h2a3 3 0 0 0 3-3c0-4.5-4-8-9-8ZM7 10h.15M11 7.5h.15M15.5 8.5h.15M7.8 14.5h.15",
     plus: "M12 5v14M5 12h14",
     upload: "M12 15V4M7.5 8.5 12 4l4.5 4.5M5 14.5v4A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-4",
     download: "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 14.5v4A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-4",

@@ -8978,3 +8978,166 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   padding: 8px 12px 10px;
   border-top: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline));
 }
+
+/* Only replace the host strip once the mobile action slot has a complete section list.
+   Older shells without that slot keep the horizontal navigation above. */
+body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][aria-modal="true"]:has(> .dsh-settings-dock) {
+  display: flex !important;
+  flex-direction: column !important;
+  --dsh-settings-active: color-mix(in srgb, var(--dsh-ui-accent) 72%, var(--dsh-ui-text));
+}
+body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][aria-modal="true"]:has(> .dsh-settings-dock):has(> nav) > :is(nav[class*="_nav"], [class*="_header"], [class*="_navTitle"]) {
+  display: none !important;
+}
+/* The pet checks its own size while loading. Keep it mounted behind the modal. */
+body:has(.dsh-settings-dock) #desktop-pet-stage { z-index: 0 !important; }
+/* The host's General and Models views repeat the section name in their first heading. */
+[data-shortcut-modal="settings"]:has(> .dsh-settings-heading[data-section="general"]) [class$="_section"] > h2[class$="_title"]:first-child,
+[data-shortcut-modal="settings"]:has(> .dsh-settings-heading[data-section="models"]) [class$="_sectionHeader"] > h2[class$="_title"]:first-child {
+  display: none;
+}
+body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][aria-modal="true"]:has(> .dsh-settings-dock):has(> nav) > [class*="_options"] {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-top: 8px !important;
+  overscroll-behavior: contain;
+}
+.dsh-settings-heading, .dsh-settings-dock, .dsh-settings-sheet {
+  box-sizing: border-box;
+  color: var(--dsh-ui-text);
+  flex: none;
+}
+.dsh-settings-heading {
+  order: -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 16px;
+  border-bottom: 1px solid var(--dsh-ui-border);
+}
+.dsh-settings-heading strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.dsh-settings-heading, .dsh-settings-dock, .dsh-settings-grid) > button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 0;
+  box-sizing: border-box;
+  color: inherit;
+  font: inherit;
+  line-height: 1.35;
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsh-ui-radius-md);
+  padding: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dsh-settings-heading > button { min-width: 44px; font-size: 15px; font-weight: 550; color: var(--dsh-settings-active); }
+.dsh-settings-heading > button:disabled { opacity: .45; }
+.dsh-settings-dock {
+  display: flex;
+  order: 1;
+  gap: 3px;
+  padding: 6px 8px 8px;
+  background: var(--dsh-ui-surface);
+  border-top: 1px solid var(--dsh-ui-border);
+}
+.dsh-settings-dock > button, .dsh-settings-grid > button {
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 55px;
+  color: var(--dsh-ui-text-secondary);
+  font-size: 12px;
+  padding-inline: 2px;
+}
+.dsh-settings-dock > button > span {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.dsh-settings-dock, .dsh-settings-grid) > button:is([aria-current="page"], [aria-pressed="true"]) {
+  color: var(--dsh-settings-active);
+  background: var(--dsh-ui-accent-soft);
+  font-weight: 600;
+}
+:is(.dsh-settings-heading, .dsh-settings-dock, .dsh-settings-grid) > button:active { background: var(--dsh-ui-hover); }
+.dsh-settings-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  background: var(--dsw-alias-bg-mask-1, var(--dsh-ui-scrim));
+}
+.dsh-settings-scrim > .dsh-settings-sheet[aria-modal="true"] {
+  display: flex;
+  flex-direction: column;
+  background: var(--dsh-ui-surface);
+  width: 100%;
+  max-width: 100% !important;
+  max-height: 96%;
+  border-radius: var(--dsh-ui-radius-xl) var(--dsh-ui-radius-xl) 0 0;
+}
+.dsh-settings-sheet > .dsh-settings-heading { border: none; padding: 8px 6px 4px 16px; }
+.dsh-settings-sheet .dsh-settings-heading button:last-child { color: var(--dsh-ui-text-secondary); }
+.dsh-settings-directory { padding: 0 12px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.dsh-settings-directory h3, .dsh-settings-directory p {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--dsh-ui-text-secondary);
+  margin: 0 4px 8px;
+}
+.dsh-settings-directory section + section { margin-top: 15px; }
+.dsh-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  background: var(--dsh-ui-surface-sunken);
+  border-radius: var(--dsh-ui-radius-lg);
+  padding: 5px;
+}
+.dsh-settings-grid > button {
+  font-size: 13px;
+  min-height: 72px;
+  color: var(--dsh-ui-text);
+  overflow-wrap: anywhere;
+}
+.dsh-settings-grid b {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 16px;
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsh-ui-on-accent);
+  background: var(--dsh-settings-active);
+}
+@media (max-width: 359px) {
+  .dsh-settings-grid > button { font-size: 12px; }
+  .dsh-settings-dock { padding-inline: 4px; }
+}
+@media (max-height: 480px) {
+  .dsh-settings-dock > button { flex-direction: row; min-height: 44px; }
+  .dsh-settings-dock { padding-block: 2px; }
+  .dsh-settings-grid > button { min-height: 56px; }
+  .dsh-settings-directory section + section { margin-top: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-dsh-motion="reduced"]) .dsh-settings-sheet { animation: dsh-settings-rise 160ms ease-out; }
+}
+@keyframes dsh-settings-rise { from { transform: translateY(12%); opacity: .5; } }
