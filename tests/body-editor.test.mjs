@@ -186,6 +186,7 @@ test('故事直选：陈旧 revision、越界、role 不符与过期 token 都�
   // 存档计数被后台推进不再作废面板 token：行正文没变就照常写入。
   const bumped = await h.editor.save(h.session.id, { token: edit.token, messageIndex: 2, revision: 2, role: 'assistant', texts: ['新'] })
   assert.equal(bumped.messages[2].text, '新')
+  assert.equal(bumped.messages[2].storyEdited, true)
 })
 
 test('原生回复菜单可以定位旧正文，保存时只改指定楼层和对应模型消息', async () => {

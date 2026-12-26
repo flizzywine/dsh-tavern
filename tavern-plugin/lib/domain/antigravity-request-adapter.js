@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -934,6 +934,7 @@ function hydrateLineageMap(lineageFile) {
       gen,
       model: typeof entry.model === 'string' ? entry.model : '',
       historyHashes,
+      ...(typeof entry.storyTip === 'string' ? { storyTip: entry.storyTip } : {}),
       lastSystemHash,
       lineageId,
       explicitLineage: entry.explicitLineage === true,
@@ -956,6 +957,7 @@ function serializeLineageMap(state) {
       gen: entry.gen,
       ...(entry.model ? { model: entry.model } : {}),
       historyHashes: entry.historyHashes,
+      ...(entry.storyTip ? { storyTip: entry.storyTip } : {}),
       ...(entry.lastSystemHash ? { lastSystemHash: entry.lastSystemHash } : {}),
       ...(entry.lineageId ? { lineageId: entry.lineageId } : {}),
       ...(entry.explicitLineage ? { explicitLineage: true } : {}),
@@ -1742,6 +1744,7 @@ export function projectAntigravityRequest(
   // 3) Persistent lineage tracking + Idle-Aware Epoch Rebase for main foreground chat sessions.
   let lineageEntry = null
   let agySessionLineage
+  let agyStoryTurn
   let isToolLoopStep = false
   let isFreshConversation = true
   let rebaseReason = null
@@ -1767,7 +1770,12 @@ export function projectAntigravityRequest(
       const historyHashes = normalizedHistory.map(hashMessage)
       historyHashCount = historyHashes.length
       const hasPoisonedAssistant = lastAssistantIdx >= 0 && isAgySafetyBannerMessage(normalizedHistory[lastAssistantIdx])
-      const forceNewLineage = hasExplicitRegenMarker || hasPoisonedAssistant
+      // The last completed pair has never appeared in historyHashes yet.
+      // Check it before merging player text with worldbook injections.
+      const editedLatest = isTavernGame && existing && historyHashes.length > existing.historyHashes.length
+        && historyRaw.slice(historyRaw.findLastIndex((m, i) => i < lastRawAssistantIdx && m.role === 'assistant') + 1)
+          .some(m => m.source?.storyEdited === true)
+      const forceNewLineage = hasExplicitRegenMarker || hasPoisonedAssistant || editedLatest
       // Provider-side conversation state is model-scoped. Switching models must
       // mint a new lineage so the new model receives the full story history.
       const modelChanged = existing !== undefined
@@ -1857,6 +1865,16 @@ export function projectAntigravityRequest(
             : modelChanged
               ? 'model-changed'
               : 'history-mutated'
+      }
+      // Carry a one-use reference to the last projected turn, never a native
+      // session ID or a step index. Older bridges still see a fresh lineage
+      // and a complete request. The new bridge validates the committed prefix.
+      if (isTavernGame && !isBackgroundAgent && !hasPoisonedAssistant && options.agyStoryContextTool !== true) {
+        const id = randomUUID()
+        const canRewind = existing?.storyTip && !modelChanged && (rebaseReason === 'regen' || rebaseReason === 'history-mutated')
+        const lineage = existing?.explicitLineage || existing?.gen > 0 ? existing.lineageId : ''
+        agyStoryTurn = { id, ...(canRewind ? { rewind: { lineage, tip: existing.storyTip } } : {}) }
+        lineageEntry.storyTip = id
       }
       rememberSession(state, rawSessionId, lineageEntry)
     }
@@ -2026,6 +2044,7 @@ export function projectAntigravityRequest(
     ...(purpose !== undefined ? { purpose } : {}),
     ...(agyScope || {}),
     ...(agySessionLineage ? { agySessionLineage } : {}),
+    ...(agyStoryTurn ? { agyStoryTurn } : {}),
     ...(stepToolsOverride ? { hostStepTools: stepToolsOverride } : {}),
   }
   delete nextOptions.agyStoryContextTool

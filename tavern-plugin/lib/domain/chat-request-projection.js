@@ -452,7 +452,7 @@ export function projectChatHistoryMessages({
         id: stableId,
         role: 'user',
         content,
-        source: { kind: 'user' }
+        source: { kind: 'user', ...(row.storyEdited ? { storyEdited: true } : {}) }
       })
     } else {
       if (!text.trim()) continue
@@ -487,6 +487,7 @@ export function projectChatHistoryMessages({
         source: {
           kind: 'model',
           provider: 'dsh-tavern',
+          ...(row.storyEdited ? { storyEdited: true } : {}),
           model: row.greeting ? 'character-card' : 'chat-history'
         }
       })

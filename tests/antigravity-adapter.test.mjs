@@ -14,7 +14,7 @@ import {
   projectAntigravityRequest,
   syncAntigravityOverrides,
 } from '../tavern-plugin/lib/domain/antigravity-request-adapter.js'
-import { projectChatBackedPlayMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { projectChatBackedPlayMessages, projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingSystemSections } from '../tavern-plugin/lib/domain/pure-writing-request.js'
 import { projectRuntimePresetRequest } from '../tavern-plugin/lib/domain/runtime-preset-lifecycle.js'
 import systemPromptSections from '../tavern-plugin/lib/domain/system-prompt-sections.cjs'
@@ -1450,4 +1450,58 @@ test('registerModelStreamHooks 记录 antigravityCache 诊断元数据并向适�
   assert.equal(logged[0].antigravityCache.reusedSession, false)
   assert.equal(logged[0].antigravityCache.tailTotalUnits, 1)
   assert.equal(downstream.length, 1)
+})
+
+test('story rewind references only the prior foreground turn and preserves a full fallback', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tavern-rewind-'))
+  try {
+    const settings = { lineageFile: join(dir, 'state.json'), isForwardSystemPromptEnabled: () => true }
+    let state = createAntigravityAdapterState(settings)
+    const send = (messages, extra = {}, context = {}) => projectAntigravityRequest({
+      sessionId: 'story', provider: 'antigravity', model: 'gemini-4-neon', messages, ...extra,
+    }, state, { isTavernGame: true, ...context })
+    const opening = msg('assistant', 'opening')
+    const first = [opening, msg('user', 'first')]
+    const second = [...first, msg('assistant', 'chapter one'), msg('user', 'second')]
+    const a = send(first)
+    const b = send(second)
+    assert.ok(a.agyStoryTurn.id)
+    assert.equal(b.agyStoryTurn.rewind, undefined)
+    state = createAntigravityAdapterState(settings)
+    const regen = send(second)
+    assert.deepEqual(regen.agyStoryTurn.rewind, { lineage: '', tip: b.agyStoryTurn.id })
+    assert.notEqual(regen.agyStoryTurn.id, b.agyStoryTurn.id)
+    assert.match(regen.agySessionLineage, /^g1-/)
+    assert.equal(regen.messages[2].content[0].text, 'chapter one')
+    const edited = send([...first, msg('assistant', 'edited chapter'), msg('user', 'third')])
+    assert.deepEqual(edited.agyStoryTurn.rewind, { lineage: regen.agySessionLineage, tip: regen.agyStoryTurn.id })
+    const rollback = send(first)
+    assert.deepEqual(rollback.agyStoryTurn.rewind, { lineage: edited.agySessionLineage, tip: edited.agyStoryTurn.id })
+    assert.equal(send(first, { model: 'other' }).agyStoryTurn.rewind, undefined)
+    assert.equal(send(first, {}, { isBackgroundAgent: true }).agyStoryTurn, undefined)
+    assert.equal(send(first, {}, { isTavernGame: false }).agyStoryTurn, undefined)
+    assert.equal(send(first, { agyStoryContextTool: true }).agyStoryTurn, undefined)
+    assert.equal(send(first, { purpose: 'compaction' }).agyStoryTurn, undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('edits to the most recently completed pair trigger one rewind before the next turn', () => {
+  for (const role of ['user', 'assistant']) {
+    const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+    const send = messages => projectAntigravityRequest({
+      sessionId: 'edited', provider: 'antigravity', model: 'gemini-4-neon', messages,
+    }, state, { isTavernGame: true })
+    const a = send([msg('user', 'first')])
+    const history = projectChatHistoryMessages({ chat: { mode: 'story', messages: [
+      { role: 'user', text: 'player', storyEdited: role === 'user' },
+      { role: 'assistant', text: 'prose', storyEdited: role === 'assistant' },
+    ] } })
+    const second = [...history, msg('user', 'second')]
+    const b = send(second)
+    assert.deepEqual(b.agyStoryTurn.rewind, { lineage: '', tip: a.agyStoryTurn.id })
+    const c = send([...second, msg('assistant', 'reply'), msg('user', 'third')])
+    assert.equal(c.agyStoryTurn.rewind, undefined)
+  }
 })

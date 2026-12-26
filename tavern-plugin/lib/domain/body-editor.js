@@ -354,6 +354,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
     const patch = {
       ...replyProse(text, { ...reply, projectionText: text }),
       // The scene stays the original reply's (scene-illustration.js), however often it is reworded.
+      ...(kind === 'body.edit' ? { storyEdited: true } : {}),
       ...(kind === 'body.polish' ? { polishedFrom: message.polishedFrom || sceneSourceDigest(source(message)) } : {}),
       ...(polished ? { polished: true } : {}),
       ...(target ? { bodyEdit: { formatVersion: 4, id: 'tavern-body-edit:' + randomUUID(), seq: target.assistantSeq, turn: target.turn } } : {})
@@ -742,6 +743,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
         const row = storyRow(current, { messageIndex: index, revision, messageUid }, 'user')
         if (storyToken(current, row.message, row.index, 'user', messageUid) !== input.token) throw new Error('输入或会话已变化，请重新打开编辑')
         row.message.text = text
+        row.message.storyEdited = true
         if (!foregroundGenerating(current, agent)) advanceStoryRevision(current.timeline)
         cancelStaleTimelineBackground(current)
         if (marker) row.message.bodyEdit = marker
@@ -802,6 +804,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
           if (before !== context.text) throw new Error('输入或会话已变化，请重新打开编辑')
           if (!found) throw new Error('输入或会话已变化，请重新打开编辑')
           found.message.text = text
+          found.message.storyEdited = true
           if (!foregroundGenerating(current, agent)) advanceStoryRevision(current.timeline)
           return current
         }, { source: 'foreground.user-edit' })
@@ -846,6 +849,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
         advanceStoryRevision(current.timeline)
         if (existing) {
           existing.message.text = text
+          existing.message.storyEdited = true
           existing.message.bodyEdit = { id: editId, seq: located.seq, turn, role: 'user' }
         }
         return current
