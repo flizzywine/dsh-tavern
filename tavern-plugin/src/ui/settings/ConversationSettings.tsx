@@ -32,9 +32,10 @@ function Group({ title, meta, help, foldKey, defaultFolded, action, className, c
     }}>{children}</Section>
 }
 
-type FieldOption = { value: any; label: string; group?: string; note?: string; disabled?: boolean }
+type FieldOption = { value: any; label: string; group?: string; note?: string; title?: string; disabled?: boolean }
 type FieldProps = {
   kind?: 'menu' | 'text' | 'number'; label: string; controlLabel?: string; hideLabel?: boolean
+  secret?: boolean; unit?: string; integer?: boolean; announceValue?: boolean; className?: string
   value: any; options?: FieldOption[]; disabled?: boolean
   error?: string; help?: ReactNode; placeholder?: string; maxLength?: number; min?: number; max?: number; step?: number
   validate?: (value: any) => string; onCommit: (value: any) => void | Promise<void>
@@ -57,9 +58,9 @@ function Editable({ kind, label, value, error, validate, onCommit, numberProblem
     last.current = text; setDraft(text); void onCommit(next); return true
   }
   const problem = localError || error
-  return <><Input type="text" inputMode={kind === 'number' ? 'decimal' : undefined} aria-label={label}
+  return <><Input type={props.secret ? 'password' : 'text'} inputMode={kind === 'number' ? (props.integer ? 'numeric' : 'decimal') : undefined} aria-label={label}
     aria-invalid={problem ? true : undefined} aria-describedby={problem ? errorId : undefined}
-    value={draft} placeholder={props.placeholder} maxLength={props.maxLength} disabled={props.disabled} spellCheck={false} autoComplete="off"
+    value={draft} placeholder={props.placeholder} maxLength={props.maxLength} disabled={props.disabled} spellCheck={false} autoComplete={props.secret ? "new-password" : "off"}
     onFocus={() => { focused.current = true }} onChange={event => { setDraft(event.target.value); setLocalError('') }}
     onBlur={() => { focused.current = false; if (cancelled.current) cancelled.current = false; else commit() }}
     onKeyDown={event => {
@@ -73,13 +74,13 @@ function Editable({ kind, label, value, error, validate, onCommit, numberProblem
         if (props.max !== undefined) next = Math.min(props.max, next)
         setDraft(String(+next.toFixed(6))); setLocalError('')
       }
-    }} />{problem ? <Text id={errorId} as="span" role="alert" tone="error">{problem}</Text> : null}</>
+    }} />{props.unit && <Text variant="caption">{props.unit}</Text>}{problem ? <Text id={errorId} as="span" role="alert" tone="error">{problem}</Text> : null}</>
 }
 function Field({ kind, label, controlLabel, hideLabel, value, options = [], error, help, validate, onCommit, numberProblem, ...props }: FieldProps) {
   const name = controlLabel || label
   const selected = options.findIndex(option => Object.is(option.value, value))
   const control = kind === 'menu'
-    ? <Select label={name} value={selected < 0 ? '' : String(selected)} options={options.map((option, index) => ({ value: String(index), label: option.label, group: option.group, description: option.note, disabled: option.disabled }))}
+    ? <Select label={name} className={props.className} aria-label={props.announceValue ? name + '：' + (options[selected]?.label ?? '') : undefined} value={selected < 0 ? '' : String(selected)} options={options.map((option, index) => ({ value: String(index), label: option.label, group: option.group, description: option.note ?? option.title, disabled: option.disabled }))}
         disabled={props.disabled} placeholder={props.placeholder} onValueChange={index => { const option = options[Number(index)]; if (option) onCommit(option.value) }} />
     : <Editable {...props} label={name} value={value} kind={kind} error={error} validate={validate} onCommit={onCommit} numberProblem={numberProblem} />
   if (hideLabel) return control
@@ -87,6 +88,10 @@ function Field({ kind, label, controlLabel, hideLabel, value, options = [], erro
     {control}{kind === 'menu' && error ? <Text as="span" role="alert" tone="error">{error}</Text> : null}
   </SettingRow>
 }
+export function SettingsFieldUi(props: FieldProps) {
+  return <TavernUiRoot><Field {...props} announceValue /></TavernUiRoot>
+}
+
 function Row({ label, help, className, children }: { label: string; help?: ReactNode; className?: string; children?: ReactNode }) {
   return <SettingRow title={label} help={helpContent(help)} helpLabel={helpLabel(label)} className={className}>{children}</SettingRow>
 }

@@ -1032,6 +1032,7 @@
                     h("circle", { className: "dsh-ctx-sparkline-dot", cx: last.x, cy: last.y, r: 2.8 })));
         }
         function TavernContextOverviewCard(props) {
+            const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
             const h = React.createElement;
             const summary = props.summary;
             const variant = props.variant || "full";
@@ -1133,9 +1134,9 @@
                         }),
                         variant === "full" && canCompact
                             ? h("div", { className: "dsh-ctx-compact-wrap" },
-                                h("button", {
+                                h(kit?.Button || "button", {
                                     type: "button",
-                                    className: "dsh-ctx-action-btn is-primary",
+                                    ...(kit ? { size: "sm", variant: "primary" } : { className: "dsh-ctx-action-btn is-primary" }),
                                     disabled: props.compacting || props.compactDisabled,
                                     onClick: props.onCompact
                                 }, props.compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("requestContext.c9610111") ?? "手动压缩上下文")),
@@ -1195,15 +1196,15 @@
                 variant === "popover"
                     ? h("div", { className: "dsh-ctx-popover-footer" },
                         canCompact
-                            ? h("button", {
+                            ? h(kit?.Button || "button", {
                                 type: "button",
-                                className: "dsh-ctx-action-btn",
+                                ...(kit ? { size: "sm", variant: "outline" } : { className: "dsh-ctx-action-btn" }),
                                 disabled: props.compacting || props.compactDisabled,
                                 onClick: props.onCompact
                             }, props.compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"))
                             : h("span", { className: "dsh-ctx-footer-hint" }, props.record ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.51763f84", { p0: props.record.turn, p1: props.record.step }) : ("第 " + props.record.turn + " 轮 · 步骤 " + props.record.step))) : ""),
                         props.onOpenFull
-                            ? h("button", { type: "button", className: "dsh-ctx-action-btn is-primary", onClick: props.onOpenFull }, (globalThis.__dshTavernT?.("requestContext.6c8cd4d1") ?? "完整分析 ›"))
+                            ? h(kit?.Button || "button", { type: "button", ...(kit ? { size: "sm", variant: "primary" } : { className: "dsh-ctx-action-btn is-primary" }), onClick: props.onOpenFull }, (globalThis.__dshTavernT?.("requestContext.6c8cd4d1") ?? "完整分析 ›"))
                             : null)
                     : null);
         }
@@ -1372,7 +1373,8 @@
                 if (deferredQuery && !section.searchText.includes(deferredQuery)) return false;
                 return true;
             }), [sections, sourceFilter, deferredQuery]);
-            return h("section", { className: "dsh-tavern-full-context" },
+            const panels = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.SessionPanels;
+            return h(panels?.SessionPage || "section", { className: "dsh-tavern-full-context" },
                 summary
                     ? h(TavernContextOverviewCard, {
                         summary,
@@ -1403,13 +1405,15 @@
                     h("span", null, request?.model || ""),
                     h("time", null, new Date(record.createdAt).toLocaleString())) : null,
                 renderCacheDiffSummary(h, record, jumpToSection),
+                panels ? h(panels.ContextTools, { query, setQuery, available: !!request, copied: copyState === "copied", copy: copyJson, download: downloadJson }) :
                 h("div", { className: "dsh-context-toolbar" },
                     h("input", { type: "search", "aria-label": (globalThis.__dshTavernT?.("requestContext.ab958d91") ?? "搜索完整上下文"), placeholder: (globalThis.__dshTavernT?.("requestContext.0bb91121") ?? "搜索提示词、来源（如世界书/预设/插件）、消息或工具…"), value: query, onChange: e => setQuery(e.target.value) }),
                     request ? h("button", { onClick: copyJson }, copyState === "copied" ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("requestContext.651cff29") ?? "复制 JSON")) : null,
                     request ? h("button", { onClick: downloadJson }, (globalThis.__dshTavernT?.("requestContext.e8d627e9") ?? "下载 JSON")) : null),
                 request && sourceCounts.length > 1 ? h("div", { className: "dsh-context-source-filters", role: "group", "aria-label": (globalThis.__dshTavernT?.("requestContext.36dd4344") ?? "按来源筛选") },
-                    h("button", { type: "button", className: "dsh-context-filter-chip" + (sourceFilter === "all" ? " is-active" : ""), onClick: () => setSourceFilter("all") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.76df1d00", { p0: sections.length }) : ("全部 (" + sections.length + ")"))),
-                    sourceCounts.map(item => h("button", {
+                    h(panels ? tavernModernUi.UI.Button : "button", { ...(panels ? { size: "sm", variant: sourceFilter === "all" ? "soft" : "ghost", "aria-pressed": sourceFilter === "all" } : {}), type: "button", className: "dsh-context-filter-chip" + (sourceFilter === "all" ? " is-active" : ""), onClick: () => setSourceFilter("all") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.76df1d00", { p0: sections.length }) : ("全部 (" + sections.length + ")"))),
+                    sourceCounts.map(item => h(panels ? tavernModernUi.UI.Button : "button", {
+                        ...(panels ? { size: "sm", variant: sourceFilter === item.key ? "soft" : "ghost", "aria-pressed": sourceFilter === item.key } : {}),
                         key: item.key,
                         type: "button",
                         className: "dsh-context-filter-chip is-src-" + item.key + (sourceFilter === item.key ? " is-active" : ""),
@@ -1453,6 +1457,7 @@
             );
         }
         function TavernContextWindowOverlay(props) {
+            const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
             const h = React.createElement;
             const sessionId = props.sessionId || "";
             const [latest, setLatest] = React.useState({ record: null, meta: null });
@@ -1710,7 +1715,7 @@
                         h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("requestContext.de8e1a77") ?? "暂无已记录的请求上下文") }),
                         h("div", { className: "dsh-ctx-popover-footer" },
                             h("span", null),
-                            h("button", { type: "button", className: "dsh-ctx-action-btn is-primary", onClick: () => openFullAnalysis("") }, (globalThis.__dshTavernT?.("requestContext.6c8cd4d1") ?? "完整分析 ›"))))))
+                            h(kit?.Button || "button", { type: "button", ...(kit ? { size: "sm", variant: "primary" } : { className: "dsh-ctx-action-btn is-primary" }), onClick: () => openFullAnalysis("") }, (globalThis.__dshTavernT?.("requestContext.6c8cd4d1") ?? "完整分析 ›"))))))
                 : null;
 
             const modalNode = fullModalOpen
@@ -1763,16 +1768,16 @@
                                 ? h("p", { className: "dsh-ctx-sheet-note", role: "status" }, effectiveCompacting ? (globalThis.__dshTavernT?.("playControls.ebc6b0d8") ?? "正在压缩前后台上下文…") : compactNotice)
                                 : null),
                         h("div", { className: "dsh-ctx-sheet-sticky" },
-                            h("button", {
+                            h(kit?.Button || "button", {
                                 type: "button",
-                                className: "dsh-ctx-action-btn",
+                                ...(kit ? { size: "sm", variant: "outline" } : { className: "dsh-ctx-action-btn" }),
                                 disabled: effectiveCompacting,
                                 onClick: handleCompact
                             }, effectiveCompacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")),
                             focusKey
-                                ? h("button", {
+                                ? h(kit?.Button || "button", {
                                     type: "button",
-                                    className: "dsh-ctx-action-btn is-primary",
+                                    ...(kit ? { size: "sm", variant: "primary" } : { className: "dsh-ctx-action-btn is-primary" }),
                                     onClick: () => openSheetDetail(focusKey)
                                 }, summary?.firstBreakKey ? (globalThis.__dshTavernT?.("requestContext.f6fb7862") ?? "查看断层原文 ›") : (globalThis.__dshTavernT?.("requestContext.1b95d4c7") ?? "查看重点原文 ›"))
                                 : null))

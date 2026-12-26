@@ -233,6 +233,7 @@ function createVertexRegionFeature({ React, rpc }) {
 					? (globalThis.__dshTavernT ? globalThis.__dshTavernT("vertexRegion.9f03f85d", { p0: urlLocation }) : ("Gemini 3/4 仅在 global 地区可用；当前已切换到 " + urlLocation + "。"))
 					: "";
 
+		const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
 		return renderVertexControlsUi("VertexRegionUi", h("div", { className: (props.fieldClassName ? props.fieldClassName + " " : "") + "dsh-vertex-region-field", ref: rootRef },
 			h("span", { className: props.labelClassName || "dsh-vertex-region-label" }, (globalThis.__dshTavernT?.("vertexRegion.f358f130") ?? "地区 (Region)")),
 			h("div", { className: "dsh-vertex-region-anchor" },
@@ -256,10 +257,9 @@ function createVertexRegionFeature({ React, rpc }) {
 				},
 					h("div", { className: "dsh-vertex-region-filter" },
 						h("span", { className: "dsh-vertex-region-filter-label" }, (globalThis.__dshTavernT?.("vertexRegion.5270860e") ?? "过滤")),
-						h("input", {
+						h(kit?.SearchInput || "input", {
 							ref: filterRef,
-							type: "text",
-							className: "dsh-vertex-region-filter-input",
+							...(kit ? { onClear: () => setFilter("") } : { type: "text", className: "dsh-vertex-region-filter-input" }),
 							value: filter,
 							placeholder: (globalThis.__dshTavernT?.("vertexRegion.69f1a0ae") ?? "输入文本以进行过滤"),
 							"aria-label": (globalThis.__dshTavernT?.("vertexRegion.927ff177") ?? "过滤地区"),
@@ -304,10 +304,10 @@ function createVertexRegionFeature({ React, rpc }) {
 				) : null
 			),
 			showProjectInput ? h("div", { className: "dsh-vertex-project-row" },
-				h("input", {
+				h(kit?.Input || "input", {
 					ref: projectRef,
 					type: "text",
-					className: props.inputClassName || "dsh-vertex-project-input",
+					className: kit ? undefined : props.inputClassName || "dsh-vertex-project-input",
 					value: manualProject,
 					placeholder: probing ? (globalThis.__dshTavernT?.("vertexRegion.2f0ff449") ?? "正在自动识别 Project ID…") : (globalThis.__dshTavernT?.("vertexRegion.88b427f0") ?? "填写 GCP Project ID（用于生成地区端点）"),
 					"aria-label": "GCP Project ID",

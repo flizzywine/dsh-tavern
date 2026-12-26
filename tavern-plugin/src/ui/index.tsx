@@ -33,6 +33,7 @@ import {
   ConversationSettingsLoadingUi,
   ConversationSettingsActionUi,
 } from './settings/ConversationSettings.tsx'
+import { ProviderRoutingUi } from './settings/ProviderRouting.tsx'
 import { SettingsControls } from './settings/SettingsControls.tsx'
 import * as ModConfigPanel from './settings/ModConfigPanel.tsx'
 import { RegexLibrary } from './workbenches/RegexLibrary.tsx'
@@ -45,7 +46,10 @@ import { ResourcesAndTransfer } from './workbenches/ResourcesAndTransfer.tsx'
 import { AssetPackPrimitives } from './workbenches/AssetPackPrimitives.tsx'
 import { InlineFieldPrimitives } from './workbenches/InlineFieldPrimitives.tsx'
 
+import { SessionPanels } from './workbenches/SessionPanels.tsx'
+
 export const workbenches = {
+  SessionPanels,
   RegexLibrary,
   SkillsAndGuides,
   PlayerPersonas,
@@ -71,6 +75,7 @@ export const settings = {
   },
   ConversationSettingsAction: ConversationSettingsActionUi,
   SettingsControls,
+  ProviderRoutingUi,
   ModConfigPanel,
 }
 

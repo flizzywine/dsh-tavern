@@ -261,6 +261,10 @@ test('桌面端拦截原生上下文按钮弹出 426px Magpie 浮层、切 Waffl
   const targetTile = modal.locator('[data-ctx-tile^="msg:0#"]')
   await targetTile.hover()
   await modal.locator('.dsh-ctx-tip.is-placed').waitFor({ state: 'visible' })
+  // Tooltip placement can finish before the staggered tile entrance and opacity transition.
+  await modal.locator('.dsh-ctx-tile.is-free').first().evaluate(async tile => {
+    await Promise.allSettled(tile.getAnimations().map(animation => animation.finished))
+  })
   const hoverCheck = await modal.evaluate(el => {
     const map = el.querySelector('.dsh-ctx-treemap')
     const active = el.querySelector('[data-ctx-tile^="msg:0#"]')

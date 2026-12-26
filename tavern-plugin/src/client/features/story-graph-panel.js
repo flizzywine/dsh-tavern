@@ -313,6 +313,11 @@
 					}
 				}
 
+				const panels = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.SessionPanels;
+				const kit = panels && tavernModernUi.UI;
+				if (panels && !activeGraph) return h(panels.GraphStatus, {
+					loading, error, openCard: () => props.openCard(""), refresh: () => setRefreshNonce(n => n + 1)
+				});
 				if (loading && !activeGraph) {
 					return h("div", { className: "fork-tab-scroll dsh-sg-panel" },
 						h("div", { className: "dsh-sg-empty" }, h(Spinner, null), h("span", null, (globalThis.__dshTavernT?.("storyGraphPanel.7c4e8dcf") ?? "正在读取剧情图…")))
@@ -382,7 +387,7 @@
 				const visibleEntries = collectEntries();
 
 				const cardSelectValue = isLiveMode ? "__live__" : (activeGraph.cardPath || "");
-				const headerControls = h("div", { className: "dsh-sg-header-actions" },
+				const headerControls = h(kit?.Inline || "div", kit ? { gap: 8 } : { className: "dsh-sg-header-actions" },
 					(catalog.length > 1 || (liveGraph && catalog.some(function (c) { return c.cardPath !== liveGraph.cardPath; })))
 						? h(InlineMenu, {
 							controlClassName: "dsh-sg-select",
@@ -406,12 +411,12 @@
 							})
 						)
 						: null,
-					activeGraph.cardPath ? h("button", {
+					activeGraph.cardPath ? h(kit?.Button || "button", { ...(kit ? { size: "sm" } : {}),
 						type: "button",
 						className: "dsh-tavern-btn",
 						onClick: function () { props.openCard(activeGraph.cardPath); }
 					}, (globalThis.__dshTavernT?.("common.38ec06f9") ?? "打开人物卡 ↗")) : null,
-					h("button", {
+					h(kit?.Button || "button", { ...(kit ? { size: "sm" } : {}),
 						type: "button",
 						className: "dsh-tavern-btn",
 						title: (globalThis.__dshTavernT?.("storyGraphPanel.05e28527") ?? "刷新剧情图"),
@@ -419,10 +424,16 @@
 					}, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))
 				);
 
-				return h("div", { className: "fork-tab-scroll dsh-sg-panel" },
+				return h(panels?.SessionPage || "div", panels ? null : { className: "fork-tab-scroll dsh-sg-panel" },
 					h("div", { className: "dsh-sg-shell" },
 						// 1. Header
-						h("header", { className: "dsh-sg-header" },
+						panels ? h(panels.GraphHeader, {
+							title: activeGraph.title || (globalThis.__dshTavernT?.("common.77141e85") ?? "剧情图"),
+							mode: isLiveMode ? (globalThis.__dshTavernT?.("storyGraphPanel.a1e43705") ?? "游玩实况") : (globalThis.__dshTavernT?.("storyGraphPanel.0b91a763") ?? "卡片预览"),
+							summary: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.5a52c74d", { p0: (activeGraph.cardName ? activeGraph.cardName + " · " : "")
+									+ nodes.length, p1: globalBooks.length, p2: nodes.filter(function (n) { return Boolean(n.worldbook); }).length }) : ((activeGraph.cardName ? activeGraph.cardName + " · " : "")
+									+ nodes.length + " 个阶段 · 全局 " + globalBooks.length + " 本 + 阶段 " + nodes.filter(function (n) { return Boolean(n.worldbook); }).length + " 本世界书"))
+						}, headerControls) : h("header", { className: "dsh-sg-header" },
 							h("div", { className: "dsh-sg-header-main" },
 								h("div", { className: "dsh-sg-title-line" },
 									h("h2", null, activeGraph.title || (globalThis.__dshTavernT?.("common.77141e85") ?? "剧情图")),
@@ -576,7 +587,7 @@
 									)
 								),
 								!isGlobalSelected && isLiveMode && selectedNode.id !== currentId
-									? h("button", {
+									? h(kit?.Button || "button", { ...(kit ? { size: "sm" } : {}),
 										type: "button",
 										className: "dsh-tavern-btn dsh-sg-switch-btn",
 										disabled: Boolean(switchingId) || liveBusy,
@@ -705,7 +716,7 @@
 														h("div", { className: "dsh-sg-branch-head" },
 															h("strong", null, "→ " + target.title),
 															h("code", null, target.id),
-															h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setSelectedId(target.id); } }, (globalThis.__dshTavernT?.("storyGraphPanel.4f1a3e77") ?? "查看该阶段"))
+															h(kit?.Button || "button", { ...(kit ? { size: "sm" } : {}), type: "button", className: "dsh-tavern-btn", onClick: function () { setSelectedId(target.id); } }, (globalThis.__dshTavernT?.("storyGraphPanel.4f1a3e77") ?? "查看该阶段"))
 														),
 														tConds.length
 															? h("div", { className: "dsh-sg-branch-conds" },
@@ -735,7 +746,7 @@
 												h("div", { className: "dsh-sg-branch-head" },
 													h("strong", null, cand.title),
 													h("span", { className: "dsh-sg-tag" }, cand.mode === "all" ? (globalThis.__dshTavernT?.("storyGraphPanel.b7c3a486") ?? "全部满足") : (globalThis.__dshTavernT?.("storyGraphPanel.56ffc8c3") ?? "任一满足")),
-													h("button", {
+													h(kit?.Button || "button", { ...(kit ? { size: "sm" } : {}),
 														type: "button",
 														className: "dsh-tavern-btn",
 														disabled: Boolean(switchingId) || liveBusy,
@@ -759,7 +770,7 @@
 									h("h4", null, (globalThis.__dshTavernT?.("storyGraphPanel.c5030596") ?? "试跑门控（Dry-Run，不修改存档）")),
 									h("p", { className: "dsh-sg-muted" }, (globalThis.__dshTavernT?.("storyGraphPanel.b0d1d71d") ?? "输入一句模拟玩家行动，调用后台门控模型查看会命中哪些条件与证据。")),
 									h("div", { className: "dsh-sg-gate-form" },
-										h("textarea", {
+										h(kit?.Textarea || "textarea", {
 											className: "dsh-sg-gate-textarea",
 											rows: 2,
 											value: gateInput,
@@ -767,7 +778,7 @@
 											placeholder: (globalThis.__dshTavernT?.("storyGraphPanel.71a98007") ?? "例如：我趁女管家转身倒茶时，悄悄推开了西翼书房的门…"),
 											onChange: function (e) { setGateInput(e.target.value); }
 										}),
-										h("button", {
+										h(kit?.Button || "button", { ...(kit ? { size: "sm" } : {}),
 											type: "button",
 											className: "dsh-tavern-btn dsh-sg-switch-btn",
 											disabled: gateTesting || liveBusy || !gateInput.trim(),

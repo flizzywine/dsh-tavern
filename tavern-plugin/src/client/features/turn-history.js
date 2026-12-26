@@ -8,6 +8,7 @@
 		}
 		function TavernPersistentStatusRuntime(props) {
 			const entries = React.useSyncExternalStore(tavernPanelRegistry.subscribe, tavernPanelRegistry.inspect);
+			const panelPrefix = React.useId();
 			const [selected, setSelected] = React.useState("");
 			const [refreshes, setRefreshes] = React.useState({});
 			const view = props.view;
@@ -22,15 +23,23 @@
 			const active = ids.includes(selected) ? selected : ids[0];
 			if (!view || !ids.length) return null;
 			const h = React.createElement;
+			const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
+			const panels = statuses.concat(manual.map(entry => ({ viewId: entry.id, title: entry.title }))).map((panel, index) => ({
+				id: panel.viewId, panelId: panelPrefix + "-" + index,
+				label: panel.title || (globalThis.__dshTavernT?.("turnHistory.c6651916") ?? "角色状态")
+			}));
 			const runtime = h("section", { className: "dsh-tavern-status-runtime" + (ids.length === 1 ? " single-panel" : "") },
-				h("div", { className: "dsh-tavern-panel-toolbar" }, ids.length > 1 ? h("div", { className: "dsh-tavern-panel-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("common.846dedf8") ?? "人物卡面板") },
-					statuses.concat(manual.map(function (entry) { return { viewId: entry.id, title: entry.title }; })).map(function (panel) {
-						return h("button", { key: panel.viewId, role: "tab", type: "button", "aria-selected": active === panel.viewId,
-							className: "dsh-tavern-panel-tab", onClick: function () { setSelected(panel.viewId); } }, panel.title || (globalThis.__dshTavernT?.("turnHistory.c6651916") ?? "角色状态"));
+				h("div", { className: "dsh-tavern-panel-toolbar" }, ids.length > 1 ? kit ? h(kit.Tabs, {
+					label: globalThis.__dshTavernT?.("common.846dedf8") ?? "人物卡面板", value: active, onValueChange: setSelected,
+					size: "sm", className: "dsh-tavern-panel-tabs", items: panels
+				}) : h("div", { className: "dsh-tavern-panel-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("common.846dedf8") ?? "人物卡面板") },
+					panels.map(function (panel) {
+						return h("button", { key: panel.id, role: "tab", type: "button", "aria-controls": panel.panelId, "aria-selected": active === panel.id,
+							className: "dsh-tavern-panel-tab", onClick: function () { setSelected(panel.id); } }, panel.label);
 					})) : null,
-                    statuses.some(panel => panel.viewId === active) ? h("button", { type: "button", className: "dsh-tavern-panel-refresh", "aria-label": (globalThis.__dshTavernT?.("turnHistory.a6346cde") ?? "放大面板"), title: (globalThis.__dshTavernT?.("turnHistory.3cd0f8e6") ?? "全屏查看此面板"), onClick: function (event) { expandTavernFrame(event.currentTarget.closest(".dsh-tavern-status-runtime")?.querySelector('[role="tabpanel"]:not([hidden])'), { title: statuses.find(panel => panel.viewId === active)?.title || (globalThis.__dshTavernT?.("turnHistory.c6651916") ?? "角色状态") }); } }, "⤢") : null,
-                    statuses.some(panel => panel.viewId === active) ? h("button", { type: "button", className: "dsh-tavern-panel-refresh", "aria-label": (globalThis.__dshTavernT?.("turnHistory.7cc7f07a") ?? "刷新状态"), title: (globalThis.__dshTavernT?.("turnHistory.d00e0a48") ?? "重新加载此面板，未保存的输入会清空"), onClick: function () { tavernRetainedFrames.invalidatePanel(props.sessionId, active); setRefreshes(function (previous) { return Object.assign({}, previous, { [active]: (previous[active] || 0) + 1 }); }); } }, "↻") : null),
-				statuses.map(function (statusView) { return h("div", { key: props.sessionId + statusView.viewId, role: "tabpanel", hidden: active !== statusView.viewId,
+                    statuses.some(panel => panel.viewId === active) ? h(kit?.Button || "button", { ...(kit ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-tavern-panel-refresh", "aria-label": (globalThis.__dshTavernT?.("turnHistory.a6346cde") ?? "放大面板"), title: (globalThis.__dshTavernT?.("turnHistory.3cd0f8e6") ?? "全屏查看此面板"), onClick: function (event) { expandTavernFrame(event.currentTarget.closest(".dsh-tavern-status-runtime")?.querySelector('[role="tabpanel"]:not([hidden])'), { title: statuses.find(panel => panel.viewId === active)?.title || (globalThis.__dshTavernT?.("turnHistory.c6651916") ?? "角色状态") }); } }, "⤢") : null,
+                    statuses.some(panel => panel.viewId === active) ? h(kit?.Button || "button", { ...(kit ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-tavern-panel-refresh", "aria-label": (globalThis.__dshTavernT?.("turnHistory.7cc7f07a") ?? "刷新状态"), title: (globalThis.__dshTavernT?.("turnHistory.d00e0a48") ?? "重新加载此面板，未保存的输入会清空"), onClick: function () { tavernRetainedFrames.invalidatePanel(props.sessionId, active); setRefreshes(function (previous) { return Object.assign({}, previous, { [active]: (previous[active] || 0) + 1 }); }); } }, "↻") : null),
+				statuses.map(function (statusView, index) { return h("div", { id: panels[index].panelId, "aria-label": panels[index].label, key: props.sessionId + statusView.viewId, role: "tabpanel", hidden: active !== statusView.viewId,
 					"data-status-view-id": statusView.viewId, "data-template-revision": statusView.templateRevision },
 					h(TavernMessageFrame, {
 					key: props.sessionId + statusView.viewId + (refreshes[statusView.viewId] || 0),
@@ -42,7 +51,7 @@
 					eager: true, persistent: true, executeSlash: props.executeSlash,
 					observeMvuView: false, runtimeReporting: true
 				})); }),
-				manual.map(function (entry) { return h("div", { key: entry.id, role: "tabpanel", hidden: active !== entry.id },
+				manual.map(function (entry, index) { return h("div", { id: panels[statuses.length + index].panelId, "aria-label": panels[statuses.length + index].label, key: entry.id, role: "tabpanel", hidden: active !== entry.id },
 					h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { tavernPanelRegistry.pin(entry.id, false); } }, (globalThis.__dshTavernT?.("turnHistory.1448392e") ?? "返回正文栏")),
 					h(TavernDockedPanel, { id: entry.id })); })
 			);

@@ -95,6 +95,13 @@
 				return h("div", { className: "dsh-opening-group" }, h("span", { className: "dsh-opening-group-title" }, field.label),
 					budget ? h("span", { className: "dsh-opening-group-points", "data-over": budget.left < 0 || undefined, role: "status" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("openingSetupForm.dc6b1b2b", { p0: budget.left }) : ("剩余 " + budget.left + " 点"))) : null);
 			}
+			const ModernField = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.SessionPanels?.OpeningField;
+			if (ModernField && ctx.modern && !ctx.inFrame && field.type !== "multi") {
+				const options = openingSetupOptions(field);
+				if (!options.some(option => option.desc || option.image)) {
+					return h(ModernField, { ...ctx, field, options });
+				}
+			}
 			if (field.type === "name" || field.type === "text") {
 				return h("div", { className: "dsh-opening-field", "data-type": field.type },
 					h(InlineField, { kind: "text", label: field.label, value: value || "", placeholder: field.placeholder || (field.type === "name" ? (globalThis.__dshTavernT?.("common.5630b886") ?? "你") : (globalThis.__dshTavernT?.("common.287a1d10") ?? "未填写")), multiline: field.multiline || undefined, lines: field.multiline || undefined,
@@ -163,19 +170,28 @@
 			if (image && setup.theme.image === "cover") style["--dsh-opening-image"] = 'url("' + image + '")';
 			if (setup.theme && setup.theme.accent) style["--fork-accent"] = setup.theme.accent;
 			const control = function (field, inFrame) {
-				return createOpeningFieldControl(field, { value: field.key ? values[field.key] : undefined, budget: budgets.get(field.key || field), card: props.card, inFrame: inFrame, disabled: state.busy || props.disabled,
+				return createOpeningFieldControl(field, { value: field.key ? values[field.key] : undefined, budget: budgets.get(field.key || field), card: props.card, modern: !!kit, inFrame: inFrame, disabled: state.busy || props.disabled,
 					onChange: function (value) { setValue(field.key, value); } });
 			};
-			const startButton = h("button", { type: "button", className: "dsh-tavern-question-primary dsh-opening-start", disabled: state.busy || props.disabled || undefined, onClick: start }, state.busy ? h(React.Fragment, null, h(Spinner, {}), (globalThis.__dshTavernT?.("openingSetupForm.207b7492") ?? " 正在开局…")) : (globalThis.__dshTavernT?.("common.79cc871c") ?? "开始"));
+			const kit = typeof tavernModernUi !== "undefined" && !setup.template && tavernModernUi?.UI;
+			// Keep author-supplied colors local to the form. Templates own their own styles.
+			if (kit) {
+				const colors = { accent: ["accent"], bg: ["bg"], surface: ["surface", "surface-raised", "surface-sunken"], text: ["text"], muted: ["text-secondary", "text-muted"] };
+				for (const [key, tokens] of Object.entries(colors)) {
+					const color = style["--dsh-opening-" + key] || (key === "accent" && setup.theme?.accent);
+					if (color) for (const token of tokens) style["--dsh-ui-" + token] = color;
+				}
+			}
+			const startButton = h(kit?.Button || "button", { ...(kit ? { variant: "primary" } : {}), type: "button", className: "dsh-tavern-question-primary dsh-opening-start", disabled: state.busy || props.disabled || undefined, onClick: start }, state.busy ? h(React.Fragment, null, h(Spinner, {}), (globalThis.__dshTavernT?.("openingSetupForm.207b7492") ?? " 正在开局…")) : (globalThis.__dshTavernT?.("common.79cc871c") ?? "开始"));
 			const error = state.error ? h("p", { className: "dsh-opening-error", role: "alert" }, state.error) : null;
 			const head = setup.title || setup.intro ? h("header", { className: "dsh-opening-head" }, setup.title ? h("h2", { className: "dsh-opening-title" }, setup.title) : null, setup.intro ? h("p", { className: "dsh-opening-intro" }, setup.intro) : null) : null;
 			const body = setup.template
 				? h(OpeningSetupTemplate, { setup: setup, values: values, shown: shown, control: control, busy: state.busy, onStart: start, startButton: startButton, error: error })
-				: h(React.Fragment, null, head, h("div", { className: "dsh-opening-fields" }, setup.fields.filter(function (field) { return shown.has(field.key || field); }).map(function (field, index) {
+				: h(kit ? tavernModernUi.TavernUiRoot : React.Fragment, null, head, h(kit?.Stack || "div", kit ? { gap: 12 } : { className: "dsh-opening-fields" }, setup.fields.filter(function (field) { return shown.has(field.key || field); }).map(function (field, index) {
 					return h(React.Fragment, { key: field.key || "f" + index }, control(field, false));
 				})), h("div", { className: "dsh-opening-actions" }, startButton, error));
-			// ap-ui: the shared controls (InlineField, Segmented, Switch, Slider) take their panel look inside it (ui-design R23).
-			return h("div", { className: "dsh-opening-setup ap-ui", "data-opening-setup": setup.template ? "template" : "form", "data-layout": setup.theme && setup.theme.layout === "split" && image ? "split" : "center", style: style },
+			// Keep template controls in their original theme scope.
+			return h("div", { className: kit ? "dsh-opening-setup" : "dsh-opening-setup ap-ui", "data-opening-setup": setup.template ? "template" : "form", "data-layout": setup.theme && setup.theme.layout === "split" && image ? "split" : "center", style: style },
 				image && !setup.template ? h("div", { className: "dsh-opening-art", "aria-hidden": true }) : null,
 				h("div", { className: "dsh-opening-panel" }, body),
 				// The greeting stays laid out but out of sight; display:none would stop its frame.

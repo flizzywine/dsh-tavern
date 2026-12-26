@@ -61,7 +61,8 @@ function BgmPanel(props) {
         centred.current = true;
     }, [currentKey, list.length > 0]);
     const stop = event => event.stopPropagation();
-    const control = (icon, label, action, disabled, className) => h("button", { type: "button", className: "fork-bgm-button" + (className ? " " + className : ""),
+    const kit = props.chat && typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
+    const control = (icon, label, action, disabled, className) => h(kit?.Button || "button", { ...(kit ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "fork-bgm-button" + (className ? " " + className : ""),
         title: label, "aria-label": label, disabled: Boolean(disabled), onClick: action }, h(Icon, { name: icon, size: 18 }));
     function arrows(event) {
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -84,6 +85,9 @@ function BgmPanel(props) {
                 control("prev", (globalThis.__dshTavernT?.("bgmPlayer.e8fa515a") ?? "上一首"), () => bgmPlayer.step(-1), !s.tracks.length),
                 control(playing ? "pause" : "play", playing ? (globalThis.__dshTavernT?.("common.130448bc") ?? "暂停") : (globalThis.__dshTavernT?.("common.21925350") ?? "播放"), () => bgmPlayer.pause(playing), !s.current, "fork-bgm-play fk-on-accent"),
                 control("next", (globalThis.__dshTavernT?.("bgmPlayer.bacea782") ?? "下一首"), () => bgmPlayer.step(1), !s.tracks.length)),
+            kit ? h(kit.SearchInput, { label: globalThis.__dshTavernT?.("bgmPlayer.7d31fd48") ?? "搜索曲目",
+                placeholder: globalThis.__dshTavernT?.("common.f0409080") ?? "搜索", value: query,
+                onChange: event => setQuery(event.target.value), onClear: () => setQuery("") }) :
             h(SearchBox, { className: "fork-bgm-search", icon: h(Icon, { name: "search", size: 15 }), value: query, placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"), label: (globalThis.__dshTavernT?.("bgmPlayer.7d31fd48") ?? "搜索曲目"), onChange: setQuery }),
             s.error ? h("p", { className: "fork-bgm-error", role: "alert" }, (globalThis.__dshTavernT?.("bgmPlayer.0de62876") ?? "载入失败")) : null,
             list.length ? h("ul", { ref: listRef, className: "fork-bgm-list", "aria-label": (globalThis.__dshTavernT?.("bgmPlayer.3ea58645") ?? "曲目"), onKeyDown: arrows },

@@ -59,11 +59,13 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
   await page.goto('http://tavern.test/')
   if (beforeRender) await page.evaluate(beforeRender)
   let script = await browserReactScript()
-  script += `window.__ModuleLoader__={load(definition){window.client=definition.factory(name=>name==='react'?modules.react:{});}};`
+  script += `window.__ModuleLoader__={load(definition){window.client=definition.factory(name=>name==='react'||name==='react-dom'?modules[name]:{});}};`
   await page.addScriptTag({ content: script })
   let source = exposeModelSlotGroups ? await readClientSource() : await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   // the core's slot rows component, for a page that also mounts the stage's settings (they take it as an option)
   if (exposeModelSlotGroups) source = source.replace('function TavernModelSlotGroups({', 'window.__modelSlotGroups = TavernModelSlotGroups; function TavernModelSlotGroups({')
+  // The opening editor normally lives inside a greeting, outside the host slot registry.
+  if (pageSection === 'opening form') source = source.replace('function OpeningSetupForm(props)', 'window.__openingForm = OpeningSetupForm; function OpeningSetupForm(props)')
   await page.addScriptTag({ content: source })
   const section = provided || sidebarStart ? '' : pageSection || (sessionId ? 'dsh-tavern: conversation settings tab' : 'dsh-tavern: settings section')
   await page.evaluate(async ({ section, provided, sessionId, stageClient, sidebarStart, displayPreferences, renderPropsCode }) => {
@@ -86,7 +88,14 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     const testSignals = new EventTarget()
     window.__tavernTestSignal = (id, kind) => testSignals.dispatchEvent(new Event(id + ':' + kind))
     const host = {
-      inject(names, apply) { if (sidebarStart && names[0] === 'sidebarRightTabs') apply(host); return { dispose() {} } },
+      inject(names, apply) {
+        if (sidebarStart && names[0] === 'sidebarRightTabs') apply(host)
+        if (names[0] === 'remote.llm' && section.startsWith('dsh-tavern: provider card extras for ')) {
+          const settingsNs = section.split(' ').at(-1)
+          apply({ ...host, remote: { llm: { listConfigurableProviders: async () => ({ ok: true, value: [{ settingsNs }] }) } } })
+        }
+        return { dispose() {} }
+      },
       // A provided panel (e.g. ttsLineSpeechSettings, placed by another plugin's page) renders as the page itself.
       provide(name, value) { services[name] = value; if (name === provided) Settings = () => value.render() },
       plugin(plugin) { return plugin.apply(stageCtx) },
@@ -117,9 +126,20 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       } },
       effect(run, label) { if (label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
       (sessionId && label === 'dsh-tavern: player personas tab') || (displayPreferences && label === 'dsh-tavern: global display preferences')) return run() },
-      slots: { inject(name, run) { window.__tavernTestSlots.push(name); return run() }, register(_spec, Component) { Settings = Component } }
+      slots: { inject(name, run) { window.__tavernTestSlots.push(name); return run() }, register(spec, Component) {
+        if (spec?.name !== 'settings.models.provider-card') { Settings = Component; return }
+        // The host mounts the editor as a sibling of the provider-card slot.
+        Settings = function ProviderRow(props) {
+          const [open, setOpen] = modules.react.useState(true)
+          const h = modules.react.createElement
+          return h('li', null, h(Component, props),
+            h('button', { onClick: () => setOpen(!open) }, '切换编辑器'),
+            open && h('div', null, h('details', null, h('summary', null, '自定义设置'))))
+        }
+      } }
     }
     window.client.apply(host)
+    if (section === 'opening form') Settings = window.__openingForm
     if (sidebarStart) services.tavernUi.registerStartGroup({ title: '舞台装置', tabs: ['dsh-asset-library:library'] })
     // A renamed or removed section would otherwise leave the test waiting forever.
     for (const deadline = Date.now() + 3000; !Settings; await new Promise(resolve => setTimeout(resolve, 10)))

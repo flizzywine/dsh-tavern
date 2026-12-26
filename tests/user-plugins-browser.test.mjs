@@ -174,7 +174,7 @@ test('手机宽度下插件卡片的正文不被按钮挤成逐字换行', async
 })
 
 // 移动端触控壳（body.dsh-tavern-shell-active + 16px 输入字号）与较长插件目录路径下：
-// InlineField 镜像占位文案和底部目录路径都不能把 .dsh-tavern-user-plugins 网格撑出卡片；
+// 地址输入框和底部目录路径都不能把 .dsh-tavern-user-plugins 网格撑出卡片；
 // 安装输入框单独占满首行，「安装 / 上传 ZIP」「检查更新」和插件操作按钮都在卡片内可见。
 test('手机窄屏与长路径下酒馆插件页不横向溢出且安装栏自动换行', async t => {
   const plugins = [
@@ -206,12 +206,12 @@ test('手机窄屏与长路径下酒馆插件页不横向溢出且安装栏自�
       if (method === 'checkUserPluginUpdates') return { plugins: plugins.map(p => ({ folder: p.folder, status: 'latest' })) }
     },
   })
-  const input = page.locator('.dsh-tavern-user-plugins-install input.fork-inline-input')
+  const input = page.getByRole('textbox', { name: '插件地址' })
   await page.locator('.dsh-tavern-user-plugin').first().waitFor()
   await input.fill('https://github.com/some-very-long-organization-name/some-very-long-dsh-tavern-plugin-repository')
   const metrics = await page.evaluate(() => {
-    const card = document.querySelector('.dsh-tavern-gs-card').getBoundingClientRect()
-    const field = document.querySelector('.dsh-tavern-user-plugins-install > .fork-inline-field').getBoundingClientRect()
+    const card = document.querySelector('.dsh-tavern-user-plugins').getBoundingClientRect()
+    const field = document.querySelector('.dsh-tavern-user-plugins-install input:not([type=file])').parentElement.getBoundingClientRect()
     const installBtn = document.querySelector('.dsh-tavern-user-plugins-install .dsh-tavern-btn.primary').getBoundingClientRect()
     const zipBtn = document.querySelectorAll('.dsh-tavern-user-plugins-install .dsh-tavern-btn')[1].getBoundingClientRect()
     const checkBtn = document.querySelector('.dsh-tavern-user-plugins-head .dsh-tavern-btn').getBoundingClientRect()

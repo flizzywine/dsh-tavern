@@ -44,14 +44,14 @@ function renderSettingsControlsUi(name, children) {
                 h("h3", { className: "dsh-tavern-gs-subhead" }, (globalThis.__dshTavernT?.("common.c8798fb1") ?? "上下文压缩"),
                     typeof HelpTip === "function" ? h(HelpTip, { label: (globalThis.__dshTavernT?.("settings.6d90c091") ?? "上下文压缩说明") }, (globalThis.__dshTavernT?.("settings.5a6e3663") ?? "把较早的剧情压成摘要，前后台都适用；手动模式下只有你主动压缩才执行，按轮数或占用比例才自动触发，请求超限时仍会尝试恢复，原始剧情记录不删。改动即时保存，在下一个安全边界生效。")) : null),
                 policy ? h(TavernSettingRow, { ...note("mode"), title: (globalThis.__dshTavernT?.("settings.97e9cd85") ?? "压缩模式"), help: (globalThis.__dshTavernT?.("settings.da977950") ?? "手动（默认，不按容量自动压缩）、每 N 轮或上下文达到一定比例时自动压缩。") },
-                    h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("settings.97e9cd85") ?? "压缩模式"), hideLabel: true, value: policy.mode, disabled: busy, onCommit: value => save("mode", value),
+                    h(InlineField, { setting: true, kind: "menu", label: (globalThis.__dshTavernT?.("settings.97e9cd85") ?? "压缩模式"), hideLabel: true, value: policy.mode, disabled: busy, onCommit: value => save("mode", value),
                         options: [{ value: "manual", label: (globalThis.__dshTavernT?.("settings.6a796686") ?? "手动压缩（默认，不自动触发）") }, { value: "rounds", label: (globalThis.__dshTavernT?.("settings.e732d730") ?? "每 N 轮自动压缩") }, { value: "percent", label: (globalThis.__dshTavernT?.("settings.472db603") ?? "上下文达到 X% 自动压缩") }] })) : null,
                 policy && policy.mode !== "manual" ? h(TavernSettingRow, { ...note(policy.mode), title: rounds ? (globalThis.__dshTavernT?.("settings.50b90a6f") ?? "剧情轮数") : (globalThis.__dshTavernT?.("settings.dafb5b06") ?? "上下文占用"),
                         help: rounds ? (globalThis.__dshTavernT?.("settings.616342c9") ?? "1–1000 轮；重写同一轮、工具调用和生图不计轮数。") : (globalThis.__dshTavernT?.("settings.6b2a80c1") ?? "10–95%，按估算；模型窗口未知时会提示，可改用轮数模式。") },
-                    h(InlineField, { kind: "number", label: rounds ? (globalThis.__dshTavernT?.("settings.50b90a6f") ?? "剧情轮数") : (globalThis.__dshTavernT?.("settings.d4d2ec54") ?? "上下文占用百分比"), hideLabel: true, integer: true, min: rounds ? 1 : 10, max: rounds ? 1000 : 95, unit: rounds ? (globalThis.__dshTavernT?.("settings.f8880e7f") ?? "轮") : "%",
+                    h(InlineField, { setting: true, kind: "number", label: rounds ? (globalThis.__dshTavernT?.("settings.50b90a6f") ?? "剧情轮数") : (globalThis.__dshTavernT?.("settings.d4d2ec54") ?? "上下文占用百分比"), hideLabel: true, integer: true, min: rounds ? 1 : 10, max: rounds ? 1000 : 95, unit: rounds ? (globalThis.__dshTavernT?.("settings.f8880e7f") ?? "轮") : "%",
                         value: policy[policy.mode], disabled: busy, onCommit: value => save(policy.mode, value) })) : null,
                 policy ? h(TavernSettingRow, { ...note("retainRounds"), title: (globalThis.__dshTavernT?.("settings.43f1ef01") ?? "保留最近原文"), help: (globalThis.__dshTavernT?.("settings.6c08ccd6") ?? "压缩后保留最近几轮原文（0–100，默认 10，0 表示全部压缩）；原文太长时按模型窗口少留，超限保护不保留。") },
-                    h(InlineField, { kind: "number", label: (globalThis.__dshTavernT?.("settings.e555eeeb") ?? "压缩后保留最近几轮原文"), hideLabel: true, integer: true, min: 0, max: 100, unit: (globalThis.__dshTavernT?.("settings.f8880e7f") ?? "轮"), value: policy.retainRounds ?? 10, disabled: busy,
+                    h(InlineField, { setting: true, kind: "number", label: (globalThis.__dshTavernT?.("settings.e555eeeb") ?? "压缩后保留最近几轮原文"), hideLabel: true, integer: true, min: 0, max: 100, unit: (globalThis.__dshTavernT?.("settings.f8880e7f") ?? "轮"), value: policy.retainRounds ?? 10, disabled: busy,
                         onCommit: value => save("retainRounds", value) })) : null,
                 loadError ? h("p", { role: "alert", className: "dsh-tavern-gs-notice is-alert" }, "⚠ " + (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: loadError }) : ("读取失败：" + loadError))) : null));
         }
@@ -133,12 +133,12 @@ function renderSettingsControlsUi(name, children) {
             const note = modelKey && reasoning.key === modelKey && reasoning.error ? "⚠ " + reasoning.error : "";
             const title = props.title || props.label;
             const picks = [
-                h(InlineField, { key: "model", kind: "menu", label: props.label, hideLabel: true, value: key, disabled: props.disabled, options: models, className: "dsh-tavern-model-pick",
+                h(InlineField, { setting: true, key: "model", kind: "menu", label: props.label, hideLabel: true, value: key, disabled: props.disabled, options: models, className: "dsh-tavern-model-pick",
                     onCommit: value => {
                         if (modeOptions && modeOptions.some(item => item.value === value)) return props.onChange(value);
                         return props.onChange(value ? JSON.parse(value) : null);
                     } }),
-                props.kind === "scoring" || props.kind === "decision" ? null : h(InlineField, { key: "effort", kind: "menu", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f357bfa7", { p0: props.label }) : (props.label + "推理强度")), hideLabel: true, value: effort, disabled: props.disabled || !modelKey || !efforts.length, className: "dsh-tavern-effort-pick",
+                props.kind === "scoring" || props.kind === "decision" ? null : h(InlineField, { setting: true, key: "effort", kind: "menu", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f357bfa7", { p0: props.label }) : (props.label + "推理强度")), hideLabel: true, value: effort, disabled: props.disabled || !modelKey || !efforts.length, className: "dsh-tavern-effort-pick",
                     options: [{ value: "", label: isModelObject ? (globalThis.__dshTavernT?.("common.1562044f") ?? "模型默认") : idleEffortLabel }].concat(effort && !efforts.some(item => item.id === effort) ? [{ value: effort, label: effort }] : [], efforts.map(item => ({ value: item.id, label: item.name || item.id }))),
                     onCommit: value => props.onChange({ ...selection, reasoningEffort: value || null }) })];
             // `inline`: the stage panel's row (舞台引擎) — name and 「?」 left, model · effort on the right edge (InlineRow).
@@ -524,14 +524,21 @@ function renderSettingsControlsUi(name, children) {
             const sourceLabel = function (source) { return source.kind === "builtin" ? (source.releaseRepo ? (globalThis.__dshTavernT?.("settings.cbdf07a4") ?? "内置插件 · 支持单独更新") : (globalThis.__dshTavernT?.("settings.8a00108b") ?? "内置插件 · 默认启用，随酒馆更新，不可删除")) : source.kind === "github" ? "GitHub · " + source.repo + (source.resolved ? " · " + source.resolved : "") : source.kind === "zip" ? (globalThis.__dshTavernT?.("settings.785a3393") ?? "ZIP 上传") : source.kind === "managed" ? (globalThis.__dshTavernT?.("settings.8610a4ee") ?? "舞台模组 · 由模组管理器维护") : (globalThis.__dshTavernT?.("settings.9df0fdf5") ?? "手动放入"); };
             // 卡内插件由人物卡库管理，内置舞台模组在「管理模组」里。
             const plugins = (data?.plugins || []).filter(({ source }) => source.kind !== "card" && !(source.kind === "managed" && source.builtin));
-            return renderSettingsControlsUi("TavernUserPluginsSettingsUi", h("div", { className: "dsh-tavern-user-plugins" },
-                h("div", { className: "dsh-tavern-user-plugins-install" },
+            const ui = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.SettingsControls;
+            const kit = ui && tavernModernUi.UI;
+            const installActions = h(React.Fragment, null,
+                    h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: busy, onClick: installUrl }, busy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : (globalThis.__dshTavernT?.("common.087db63a") ?? "安装")),
+                    h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { if (zipInput.current) zipInput.current.click(); } }, (globalThis.__dshTavernT?.("settings.6a8d3586") ?? "上传 ZIP")),
+                    h("input", { ref: zipInput, type: "file", accept: ".zip,application/zip", hidden: true, onChange: installZip }));
+            return renderSettingsControlsUi("TavernUserPluginsSettingsUi", h(kit?.Stack || "div", { className: "dsh-tavern-user-plugins" },
+                ui ? h(ui.PluginInstallUi, {
+                    label: globalThis.__dshTavernT?.("settings.fd6d6480") ?? "插件地址", value: url, disabled: busy, onChange: setUrl,
+                    placeholder: globalThis.__dshTavernT?.("settings.5949fe4d") ?? "粘贴插件的 GitHub 地址，例如 https://github.com/作者/仓库"
+                }, installActions) : h("div", { className: "dsh-tavern-user-plugins-install" },
                     // the shared inline text field; Enter keeps the address, 安装 installs it.
                     h(InlineField, { kind: "text", label: (globalThis.__dshTavernT?.("settings.fd6d6480") ?? "插件地址"), hideLabel: true, value: url, disabled: busy, placeholder: (globalThis.__dshTavernT?.("settings.5949fe4d") ?? "粘贴插件的 GitHub 地址，例如 https://github.com/作者/仓库"),
                         onCommit: function (value) { setUrl(value); } }),
-                    h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: busy, onClick: installUrl }, busy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : (globalThis.__dshTavernT?.("common.087db63a") ?? "安装")),
-                    h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { if (zipInput.current) zipInput.current.click(); } }, (globalThis.__dshTavernT?.("settings.6a8d3586") ?? "上传 ZIP")),
-                    h("input", { ref: zipInput, type: "file", accept: ".zip,application/zip", style: { display: "none" }, onChange: installZip })),
+                    installActions),
                 h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("settings.8e9b80a2") ?? "插件会运行在你的电脑上，只装信任的作者发布的插件。有 Release 时安装最新 Release，否则安装默认分支；连不上 GitHub 时会自动改用 jsDelivr，两边都不通时可以在仓库页面下载 ZIP 后上传。")),
                 notice ? h("p", { className: "dsh-tavern-user-plugins-notice", role: "status" }, notice) : null,
                 error ? h("p", { className: "dsh-tavern-settings-error", role: "alert" }, error) : null,
@@ -541,10 +548,23 @@ function renderSettingsControlsUi(name, children) {
                         ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || checking, onClick: function () { void checkUpdates(true); } }, checking ? (globalThis.__dshTavernT?.("settings.5fc65af5") ?? "检查中…") : (globalThis.__dshTavernT?.("common.a6df3858") ?? "检查更新"))
                         : null) : null,
                 data && plugins.length === 0 ? h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.76fcd732") ?? "插件") }) : null,
-                plugins.length ? h("ul", { className: "dsh-tavern-user-plugins-list" }, plugins.map(function (plugin) {
+                plugins.length ? h(kit?.Stack || "ul", kit ? { gap: 12 } : { className: "dsh-tavern-user-plugins-list" }, plugins.map(function (plugin) {
                     const managed = plugin.source.kind === "managed";
                     const updateInfo = updates && updates[plugin.folder];
                     const hasOwnIcon = typeof builtinPluginIconPath === "function" && Boolean(builtinPluginIconPath(plugin.name));
+                    const actions = h(React.Fragment, null,
+                            managed ? h("button", {type:"button", className:"dsh-tavern-btn", onClick:()=>setManageOpen(true)}, (globalThis.__dshTavernT?.("settings.67f2147e") ?? "管理模组")) : h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { toggle(plugin); } }, plugin.enabled === false ? (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用") : (globalThis.__dshTavernT?.("common.d989e551") ?? "停用")),
+                            canCheckPluginUpdates(plugin) ? updateAction(plugin) : null,
+                            (managed || plugin.source.kind === "builtin") ? null : h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: function () { void remove(plugin); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")));
+                    if (ui) return h(ui.PluginRowUi, {
+                        key: plugin.folder, name: plugin.name, version: plugin.version, state: plugin.state,
+                        icon: h("span", { className: "dsh-tavern-user-plugin-icon" + (hasOwnIcon ? " is-builtin" : ""), "aria-hidden": true },
+                            typeof renderPluginGlyph === "function" ? renderPluginGlyph(plugin.name, 19) : null),
+                        status: stateLabel[plugin.state] || plugin.state,
+                        statusTitle: plugin.state === "restart" ? (globalThis.__dshTavernT?.("settings.4a57cbe0") ?? "插件文件已更新，重启 DSH 后会加载新版本，这里自动变回「已启用」") : undefined,
+                        update: canCheckPluginUpdates(plugin) ? updateBadge(plugin) : null, description: plugin.description,
+                        source: sourceLabel(plugin.source), reason: plugin.source.kind === "builtin" ? updateInfo?.reason : null, error: plugin.reason
+                    }, actions);
                     return h("li", { key: plugin.folder, className: "dsh-tavern-user-plugin is-" + plugin.state },
                         h("div", { className: "dsh-tavern-user-plugin-main" },
                             h("span", { className: "dsh-tavern-user-plugin-icon" + (hasOwnIcon ? " is-builtin" : ""), "aria-hidden": true },
@@ -558,12 +578,10 @@ function renderSettingsControlsUi(name, children) {
                                 plugin.source.kind === "builtin" && updateInfo?.reason ? h("span", { className: "dsh-tavern-user-plugin-source" }, updateInfo.reason) : null,
                                 plugin.reason ? h("span", { className: "dsh-tavern-settings-error" }, plugin.reason) : null)),
                         h("div", { className: "dsh-tavern-user-plugin-actions" },
-                            managed ? h("button", {type:"button", className:"dsh-tavern-btn", onClick:()=>setManageOpen(true)}, (globalThis.__dshTavernT?.("settings.67f2147e") ?? "管理模组")) : h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { toggle(plugin); } }, plugin.enabled === false ? (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用") : (globalThis.__dshTavernT?.("common.d989e551") ?? "停用")),
-                            canCheckPluginUpdates(plugin) ? updateAction(plugin) : null,
-                            (managed || plugin.source.kind === "builtin") ? null : h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: function () { void remove(plugin); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))));
+                            actions));
                 })) : null,
                 manageOpen ? h(StagePackView, {view:ui=>ui.mods.ModManager, rpc, onClose:()=>setManageOpen(false)}) : null,
-                h("div", { className: "dsh-tavern-user-plugins-folder" },
+                h(kit?.Stack || "div", { className: "dsh-tavern-user-plugins-folder" },
                     h("span", { className: "dsh-tavern-settings-desc", title: data ? data.dir : "" }, data ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("settings.2b0deca7", { p0: data.dir }) : ("插件文件夹：" + data.dir)) : ""),
                     h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { void rpc("openUserPluginsFolder").catch(function (err) { setError(String(err && err.message || err)); }); } }, (globalThis.__dshTavernT?.("settings.641ed25f") ?? "打开插件文件夹")))));
         }

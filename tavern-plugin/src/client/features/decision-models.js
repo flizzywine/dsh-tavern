@@ -68,7 +68,7 @@ function DecisionEditor({askConfirm, buttonClassName = "dsh-tavern-btn"}) {
 		await rpc("setNarrativeDamperKey",{provider,value:null});
 		return refresh();
 	});
-	const field = (label, props) => h(InlineField,{label,disabled:busy,...props});
+	const field = (label, props) => h(InlineField,{setting:true,label,disabled:busy,...props});
 	const button = (text,onClick,disabled) => h("button",{type:"button",className:buttonClassName,disabled:busy || disabled,onClick},text);
 	return renderDecisionControlsUi("DecisionEditorUi", h("div", {className:"dsh-decision-models"},
 		h(DecisionModelMenu,{view,slotId:"decision",busy,onCommit:selection=>run(async()=>{
@@ -115,7 +115,7 @@ function DecisionModelMenu({view,slotId,busy,onCommit}) {
 			? row.model + " · " + decisionProviderName(providers,row.provider) : row.model
 	}));
 	if (!primary) options.unshift({value:"",label:"跟随默认",title:config.model});
-	return React.createElement(InlineField,{label:"决策模型",kind:"menu",options,disabled:busy,
+	return React.createElement(InlineField,{setting:true,label:"决策模型",kind:"menu",options,disabled:busy,
 		value:primary ? config.provider : selections[slotId]?.provider || "",
 		onCommit:value=>{
 			const row = connections.find(item => item.provider === value);

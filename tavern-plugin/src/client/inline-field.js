@@ -422,6 +422,10 @@ function InlineLink(p) {
 }
 const INLINE_KINDS = { text: InlineText, number: InlineText, menu: InlineMenu, color: InlineColor, chips: InlineChips, link: InlineLink };
 function InlineField(props) {
+    // Only simple settings opt in. Asset and template controls keep their own focus and popup contracts.
+    if (props?.setting && typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.SettingsControls?.SettingsFieldUi) {
+        return React.createElement(tavernModernUi.settings.SettingsControls.SettingsFieldUi, { ...props, numberProblem: inlineNumberProblem });
+    }
     const Modern = inlineFieldModern("InlineFieldUi");
     return React.createElement(Modern || InlineFieldLegacy, Modern ? { ...props, Legacy: InlineFieldLegacy } : props);
 }

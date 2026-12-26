@@ -85,15 +85,48 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 		return { node, row };
 	}
 
-	function routingMount(row) {
-		return mountProviderEditorExtension(row, "dsh-tavern-provider-routing");
+	// The host replaces the editor when a provider row opens or closes.
+	// All extensions in the same row share one observer, never watching portal content.
+	const editorRows = new WeakMap();
+	function useProviderEditorMount(anchor, className) {
+		const [mount, setMount] = React.useState(null);
+		React.useEffect(() => {
+			const row = anchor.current?.closest("li");
+			if (!row) return;
+			let group = editorRows.get(row);
+			if (!group) {
+				const listeners = new Set();
+				const observer = new MutationObserver(() => listeners.forEach(refresh => refresh()));
+				observer.observe(row, { childList: true });
+				group = { listeners, observer };
+				editorRows.set(row, group);
+			}
+			let mountedNode;
+			const update = () => {
+				const next = mountProviderEditorExtension(row, className);
+				if (mountedNode && mountedNode !== next?.node) mountedNode.remove();
+				mountedNode = next?.node;
+				setMount(current => current?.node === next?.node ? current : next);
+			};
+			group.listeners.add(update);
+			update();
+			return () => {
+				group.listeners.delete(update);
+				mountedNode?.remove();
+				if (!group.listeners.size) {
+					group.observer.disconnect();
+					editorRows.delete(row);
+				}
+			};
+		}, [anchor, className]);
+		return mount;
 	}
 
 	function ProviderRouting(props) {
 		const h = React.createElement;
 		const provider = props.provider.provider;
 		const anchor = React.useRef(null);
-		const [mount, setMount] = React.useState(null);
+		const mount = useProviderEditorMount(anchor, "dsh-tavern-provider-routing");
 		const [expanded, setExpanded] = React.useState(false);
 		const [routingMap, setRoutingMap] = React.useState({});
 		const [models, setModels] = React.useState([]);
@@ -109,19 +142,6 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 		const [nanoResult, setNanoResult] = React.useState(null);
 		const [nanoCacheOnly, setNanoCacheOnly] = React.useState(false);
 		const [nanoFilter, setNanoFilter] = React.useState("");
-
-		React.useEffect(function () {
-			const row = anchor.current?.closest("li");
-			if (!row) return;
-			const update = function () {
-				const next = routingMount(row);
-				setMount(function (current) { return current?.node === next?.node ? current : next; });
-			};
-			update();
-			const observer = new MutationObserver(update);
-			observer.observe(row, { childList: true });
-			return function () { observer.disconnect(); };
-		}, []);
 
 		const applySettingsPayload = React.useCallback(function (result) {
 			const settings = result && result.settings ? result.settings : {};
@@ -157,7 +177,6 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 			});
 			return function () {
 				active = false;
-				mount.node.remove();
 			};
 		}, [mount, provider, applySettingsPayload]);
 
@@ -276,8 +295,16 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 				|| (item.quantization && item.quantization.toLowerCase().includes(filterQuery));
 		});
 
+		const Routing = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.ProviderRoutingUi;
 		const panel = mount ? ReactDOM.createPortal(
-			h("details", {
+			Routing ? h(Routing, {
+				tr, expanded, setExpanded, configuredEntries, activeModel, activeEntry, selectedModel, customModel,
+				setCustomModel, optionIds, busy, statusText, error, manualInput, setManualInput, handleAddManual, handleRemoveOnly,
+				selectModel: id => { setSelectedModel(id); setStatusText(""); setError(""); },
+				clear: id => saveModelRouting(id, [], false), handleToggleFallbacks, isNanoGpt, nanoLoading, nanoError,
+				nanoResult, nanoProviders, nanoFilter, setNanoFilter, nanoCacheOnly, setNanoCacheOnly,
+				handleFetchNanoGpt, filteredNanoProviders, handleToggleUpstream, formatPricePerMillion
+			}) : h("details", {
 				className: "dsh-tavern-routing-details",
 				open: expanded,
 				onToggle: function (event) { setExpanded(event.currentTarget.open); }
@@ -518,7 +545,7 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 	}
 
 	return {
-		ProviderRouting: ProviderRouting,
+		ProviderRouting, useProviderEditorMount,
 		findProviderEditorFoldAnchor: findProviderEditorFoldAnchor,
 		mountProviderEditorExtension: mountProviderEditorExtension
 	};

@@ -147,7 +147,14 @@
 				} catch (e) { if (revision === galleryRevision.current) setNotice(String(e.message || e)); }
 				finally { if (revision === galleryRevision.current) setBusy(false); }
 			}
-			return h("section", { className: "dsh-tavern-full-context dsh-tavern-gallery" + (picking ? " is-picking" : "") },
+			const panels = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.SessionPanels;
+			return h(panels?.SessionPage || "section", { className: "dsh-tavern-full-context dsh-tavern-gallery" + (picking ? " is-picking" : "") },
+				panels ? h(panels.GalleryHeader, {
+					count: shots.length, ready: !!currentItems, failed: !!notice, busy, picking, selected: chosen.length, refresh: load,
+					begin: () => { setRevealed(""); setPicking(true); }, finish: () => { setPicking(false); setPicked({}); },
+					toggleAll: () => setPicked(chosen.length === shots.length ? {} : Object.fromEntries(shots.map(shot => [shot.id, true]))),
+					remove: () => void remove(chosen)
+				}) : h(React.Fragment, null,
 				h("header", { className: "dsh-context-header" },
 					h("div", null, h("h3", null, (globalThis.__dshTavernT?.("common.7032f8c7") ?? "画廊")), h("p", null, currentItems ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.526fe979", { p0: shots.length }) : ("本局共 " + shots.length + " 张，按轮次排列")) : notice ? (globalThis.__dshTavernT?.("common.d9f607a2") ?? "读取失败") : (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))),
 					h("div", { className: "dsh-tavern-gallery-tools" },
@@ -158,7 +165,7 @@
 				picking ? h("div", { className: "dsh-context-toolbar" },
 						h("button", { type: "button", disabled: busy, onClick: function () { setPicked(chosen.length === shots.length ? {} : Object.fromEntries(shots.map(function (shot) { return [shot.id, true]; }))); } }, chosen.length === shots.length ? (globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选") : (globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选")),
 						h("button", { type: "button", className: "danger", disabled: busy || !chosen.length, onClick: function () { void remove(chosen); } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.1a662166", { p0: chosen.length }) : ("删除选中的 " + chosen.length + " 张"))),
-						h("button", { type: "button", disabled: busy, onClick: function () { setPicking(false); setPicked({}); } }, (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"))) : null,
+						h("button", { type: "button", disabled: busy, onClick: function () { setPicking(false); setPicked({}); } }, (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"))) : null),
 				notice ? h("p", { role: "status" }, notice) : null,
 				currentItems && !shots.length ? h("p", { className: "dsh-context-empty" }, (globalThis.__dshTavernT?.("sceneImages.ee94dcab") ?? "这一局还没有插图。")) : null,
 				rows.map(function (row) {
@@ -174,12 +181,15 @@
 										event.currentTarget.focus({ preventScroll: true }); setRevealed(shot.id);
 									} else openSceneImagePreview(shot.url, event.currentTarget, null, { urls: urls, index: urls.indexOf(shot.url), previews: true });
 								} }, h("img", { src: shot.url, alt: shot.version.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), loading: "lazy" })),
-								picking ? h("label", { className: "dsh-tavern-gallery-pick" }, h("input", { type: "checkbox", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.6ad151b9", { p0: shot.item.turn }) : ("选择第 " + shot.item.turn + " 轮插图")), checked: Boolean(picked[shot.id]), disabled: busy, onChange: function (event) { toggle(shot, event.target.checked); } }))
+								picking ? panels ? h("div", { className: "dsh-tavern-gallery-pick" }, h(tavernModernUi.UI.Checkbox, {
+									"aria-label": globalThis.__dshTavernT?.("sceneImages.6ad151b9", { p0: shot.item.turn }) ?? ("选择第 " + shot.item.turn + " 轮插图"),
+									checked: Boolean(picked[shot.id]), disabled: busy, onCheckedChange: checked => toggle(shot, checked)
+								})) : h("label", { className: "dsh-tavern-gallery-pick" }, h("input", { type: "checkbox", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.6ad151b9", { p0: shot.item.turn }) : ("选择第 " + shot.item.turn + " 轮插图")), checked: Boolean(picked[shot.id]), disabled: busy, onChange: function (event) { toggle(shot, event.target.checked); } }))
 									: h("footer", { className: "dsh-tavern-gallery-actions" },
 										h("span", { title: shot.version.description }, shot.version.description),
-										h("button", { type: "button", className: "dsh-tavern-gallery-delete", "aria-label": (globalThis.__dshTavernT?.("sceneImages.4d1f719e") ?? "删除这张图片"), title: (globalThis.__dshTavernT?.("sceneImages.4d1f719e") ?? "删除这张图片"), disabled: busy, onClick: function () { void remove([shot]); } }, h(DshUi.IconTrashOutlineRegular, null)),
-										cardMode && shot.item.provider ? h("button", {
-											type: "button", className: "dsh-tavern-btn", "aria-label": (globalThis.__dshTavernT?.("sceneImages.4996c0cf") ?? "引用这张图"),
+										h(panels ? tavernModernUi.UI.Button : "button", { ...(panels ? { size: "sm", variant: "ghost", danger: true } : {}), type: "button", className: "dsh-tavern-gallery-delete", "aria-label": (globalThis.__dshTavernT?.("sceneImages.4d1f719e") ?? "删除这张图片"), title: (globalThis.__dshTavernT?.("sceneImages.4d1f719e") ?? "删除这张图片"), disabled: busy, onClick: function () { void remove([shot]); } }, panels ? h(tavernModernUi.UI.Icon, { name: "trash", size: 14 }) : h(DshUi.IconTrashOutlineRegular, null)),
+										cardMode && shot.item.provider ? h(panels ? tavernModernUi.UI.Button : "button", {
+											type: "button", ...(panels ? { size: "sm" } : { className: "dsh-tavern-btn" }), "aria-label": (globalThis.__dshTavernT?.("sceneImages.4996c0cf") ?? "引用这张图"),
 											disabled: referencing?.sessionId === props.gallerySessionId,
 											onClick: function (event) { void reference(shot, event.currentTarget); },
 										}, referencing?.sessionId === props.gallerySessionId && referencing.id === shot.id ? (globalThis.__dshTavernT?.("sceneImages.12c5c83f") ?? "正在添加…") : (globalThis.__dshTavernT?.("common.23c0e102") ?? "引用")) : null));

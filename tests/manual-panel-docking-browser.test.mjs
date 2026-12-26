@@ -13,7 +13,7 @@ test('无 MVU / Helper 的冷、热面板单击固定、返回正文及重复固
   t.after(() => browser.close())
   for (const eager of [false, true]) for (const panels of ['all', 'pinned']) {
     await t.test(`eager=${eager}, panels=${panels}`, async () => {
-      const page = await browser.newPage()
+      const page = await browser.newPage({ locale: 'zh-CN' })
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
       try {
@@ -85,4 +85,42 @@ test('无 MVU / Helper 的冷、热面板单击固定、返回正文及重复固
       } finally { await page.close() }
     })
   }
+})
+
+test('状态标签通过键盘切换后放大当前面板，保留原有 iframe 和输入', async t => {
+  const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {})
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 340, height: 740 } })
+  page.setDefaultTimeout(5000)
+  await page.route('http://tavern.test/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    const asset = await readTavernRuntimeAsset(path)
+    if (asset) return route.fulfill({ contentType: asset.mediaType, body: asset.body })
+    if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    return route.fulfill({ contentType: 'application/json', body: '{"ok":true}' })
+  })
+  await page.goto('http://tavern.test/')
+  await page.addScriptTag({ content: await browserReactScript() })
+  await page.addScriptTag({ content: 'window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};' })
+  await page.addScriptTag({ content: source })
+  await page.evaluate(() => {
+    const view = { mode: 'story', tavernHelper: {}, tavernStatusViews: ['行囊', '属性'].map((title, i) =>
+      ({ title, viewId: 'view' + i, content: '<input id="answer" value="' + title + '">' })) }
+    modules['react-dom/client'].createRoot(document.querySelector('main')).render(
+      modules.react.createElement(client.TavernPersistentStatusRuntime, { sessionId: 'status', view }))
+  })
+  const first = page.getByRole('tab', { name: '行囊' })
+  const input = page.frameLocator('[data-status-view-id="view0"] iframe').locator('#answer')
+  await input.fill('一把剑')
+  await first.press('ArrowRight')
+  const active = page.getByRole('tabpanel', { name: '属性' })
+  await active.waitFor()
+  assert.equal(await page.locator('[role=tabpanel]').count(), 2)
+  assert.equal(await page.getByRole('tab', { selected: true }).getAttribute('aria-controls'), await active.getAttribute('id'))
+  await page.getByRole('button', { name: '放大面板' }).click()
+  await page.getByRole('dialog', { name: '属性' }).waitFor()
+  await page.keyboard.press('Escape')
+  await first.click()
+  assert.equal(await input.inputValue(), '一把剑')
 })
