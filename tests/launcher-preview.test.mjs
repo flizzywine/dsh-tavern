@@ -24,7 +24,7 @@ function mockInstall(root, version) {
 test('desktop launcher 0.4 preview versions match config', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-launcher-preview-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  assert.ok(Array.isArray(previewDshVersions) && previewDshVersions.length >= 2)
+  assert.deepEqual(previewDshVersions, ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1'])
   for (const version of previewDshVersions) {
     const { tmp, executable } = mockInstall(root, version)
     assert.doesNotThrow(() => validateLauncherStorage({ home: tmp, host: 'desktop' }, 'tavern', executable))

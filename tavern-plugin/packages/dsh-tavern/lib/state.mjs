@@ -217,7 +217,7 @@ function launcherRuntimeVersion(executable, host) {
   return ''
 }
 
-const SUPPORTED_HOST_PREVIEW_VERSIONS = ['0.4.0-alpha.1', '0.4.0-alpha.2']
+const SUPPORTED_HOST_PREVIEW_VERSIONS = ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1']
 
 export function validateLauncherStorage(paths, profile, executable = detectAppExe()) {
   try {
