@@ -156,7 +156,8 @@ test('APK 新建、管理和确认弹窗等网页绘制后再收起抽屉，Logo
   assert.match(sidebar, /ValueAnimator\.ofFloat\(0f, 1f\)/)
   assert.match(sidebar, /setInterpolator\(NativeSessionDrawer\.EASING\)/)
   assert.match(sidebar, /animateListModeEnter\(/)
-  assert.match(sidebar, /arrow\.animate\(\)\.rotation\(targetRot\)\.setDuration\(180L\)/)
+  assert.doesNotMatch(sidebar, /modeIndicator\.setElevation|chromeWithoutModeActive/)
+  assert.match(sidebar, /ObjectAnimator\.ofFloat\(arrow, View\.ROTATION, target\)/)
   assert.match(sidebar, /!root\.reduced && ValueAnimator\.areAnimatorsEnabled\(\)/)
 })
 
@@ -181,6 +182,33 @@ test('原生抽屉动作点击先给忙碌反馈，确认或失败后再恢复�
   assert.doesNotMatch(pages, /chooseModel|releaseModels/)
   assert.doesNotMatch(drawer, /cell\.setAlpha\(1f\);/)
 })
+
+// Set DSH_ANDROID_TEST_SERIAL to an emulator with animations enabled. Use a
+// separate package so this never replaces the installed Tavern or its data.
+function runSidebarTest(tc, tmp, dexDir, serial) {
+  const tools = path.dirname(tc.aapt2)
+  const pkg = 'io.github.flizzywine.dshtavern.sidebartest'
+  const runner = 'io.github.flizzywine.dshtavern.bionic.NativeSidebarTest'
+  const manifest = path.join(tmp, 'AndroidManifest.xml')
+  const apk = path.join(tmp, 'sidebar.apk')
+  const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', timeout: 30000 })
+  writeFileSync(manifest, `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${pkg}">
+    <application><activity android:name="android.app.Activity"/></application>
+    <instrumentation android:name="${runner}" android:targetPackage="${pkg}"/>
+  </manifest>`)
+  execFileSync(tc.aapt2, ['link', '-o', apk, '-I', tc.jar, '--manifest', manifest, '--min-sdk-version', '30'])
+  execFileSync('zip', ['-q', apk, 'classes.dex'], { cwd: dexDir })
+  const key = path.join(tmp, 'test.jks')
+  execFileSync(path.join(path.dirname(tc.java), 'keytool'), ['-genkeypair', '-alias', 'test', '-keyalg', 'RSA',
+    '-dname', 'CN=Test', '-keystore', key, '-storepass', 'android', '-keypass', 'android'], { stdio: 'pipe' })
+  execFileSync(path.join(tools, 'apksigner'), ['sign', '--ks', key, '--ks-pass', 'pass:android', apk])
+  adb('install', apk)
+  try {
+    assert.match(adb('shell', 'am', 'instrument', '-w', pkg + '/' + runner), /result=SIDEBAR_OK/)
+  } finally {
+    adb('uninstall', pkg)
+  }
+}
 
 test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) => {
   const tc = findToolchain()
@@ -224,6 +252,8 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
       'WebDownloads.java',
     ].map(f => path.join(BIONIC_DIR, f))
 
+    const serial = process.env.DSH_ANDROID_TEST_SERIAL
+    if (serial) javaFiles.push(path.join(REPO, 'tests/fixtures/NativeSidebarTest.java'))
     execFileSync(tc.javac, [
       '-encoding', 'UTF-8', '-source', '11', '-target', '11',
       '-classpath', tc.jar,
@@ -235,6 +265,8 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
       .trim().split('\n').filter(Boolean)
     execFileSync(tc.d8, ['--min-api', '30', '--lib', tc.jar, '--output', dexDir, ...classFiles], { stdio: 'pipe' })
     assert.ok(existsSync(path.join(dexDir, 'classes.dex')), 'd8 必须生成 classes.dex')
+
+    if (serial) runSidebarTest(tc, tmp, dexDir, serial)
 
     // 校验真实资源与清单能正常经 aapt2 compile + link 打包
     const resDir = path.join(tmp, 'res')

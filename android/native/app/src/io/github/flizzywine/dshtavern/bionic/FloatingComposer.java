@@ -1,5 +1,6 @@
 package io.github.flizzywine.dshtavern.bionic;
 
+import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
@@ -846,12 +847,37 @@ final class FloatingComposer extends TavernPageChannel {
             saveUndoState(history, undoStates.get(idx));
         };
 
+        final boolean tabMotion = event.optBoolean("tabMotion");
+        final int selectedInk = Color.luminance(accent) > .4f ? 0xff10312c : Color.WHITE;
+        final int idleFill = withAlpha(ink, 18);
         Runnable refreshPartTabs = () -> {
             for (int i = 0; i < partTabs.size(); i++) {
                 TextView tab = partTabs.get(i);
                 boolean selected = i == activePart[0];
-                tab.setTextColor(selected ? (Color.luminance(accent) > .4f ? 0xff10312c : Color.WHITE) : dim);
-                tab.setBackground(rounded(selected ? accent : withAlpha(ink, 18), dp(14)));
+                if (tab.isSelected() == selected) continue;
+                tab.setSelected(selected);
+                int color = selected ? selectedInk : dim;
+                int fill = selected ? accent : idleFill;
+                GradientDrawable pill = (GradientDrawable) tab.getBackground();
+                if (tab.getTag() instanceof ValueAnimator) ((ValueAnimator) tab.getTag()).cancel();
+                if (!tabMotion || !tab.isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) {
+                    tab.setTextColor(color);
+                    pill.setColor(fill);
+                    continue;
+                }
+                int fromText = tab.getCurrentTextColor();
+                int fromFill = pill.getColor().getDefaultColor();
+                ArgbEvaluator colors = new ArgbEvaluator();
+                ValueAnimator transition = ValueAnimator.ofFloat(0f, 1f);
+                transition.setDuration(160L);
+                transition.setInterpolator(NativeSessionDrawer.EASING);
+                transition.addUpdateListener(anim -> {
+                    float f = (float) anim.getAnimatedValue();
+                    tab.setTextColor((int) colors.evaluate(f, fromText, color));
+                    pill.setColor((int) colors.evaluate(f, fromFill, fill));
+                });
+                tab.setTag(transition);
+                transition.start();
             }
         };
 
@@ -861,6 +887,8 @@ final class FloatingComposer extends TavernPageChannel {
                 TextView tab = new TextView(activity);
                 tab.setText("第 " + (i + 1) + " 段");
                 tab.setTextSize(12);
+                tab.setTextColor(dim);
+                tab.setBackground(rounded(idleFill, dp(14)));
                 tab.setGravity(Gravity.CENTER);
                 tab.setPadding(dp(11), dp(5), dp(11), dp(5));
                 tab.setMinHeight(dp(28));

@@ -202,6 +202,7 @@ function createNativeComposer() {
             type: "open",
             mode: "body-edit",
             request,
+            tabMotion: typeof tavernSendMotion !== "undefined" && tavernSendMotion.enabled(),
             title: options.title || "编辑正文",
             subtitle: options.subtitle || "",
             hasHtml: options.hasHtml === true,

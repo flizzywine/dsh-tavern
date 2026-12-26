@@ -34,7 +34,7 @@ test('FloatingComposer 实现独立气泡编辑窗口协议、防误触与键盘
   assert.doesNotMatch(editBlock, /seenKeyboard\s*&&\s*!visible[\s\S]*?dismiss\(\)/, '键盘收起不得自动关闭气泡编辑窗口')
 })
 
-function createMockComposerHarness({ attachedPayload }) {
+function createMockComposerHarness({ attachedPayload, motion = true }) {
   const sent = []
   let portToClient = null
   const listeners = new Map()
@@ -55,6 +55,7 @@ function createMockComposerHarness({ attachedPayload }) {
   }
   view.top = view
   const context = {
+    tavernSendMotion: { enabled: () => motion },
     window: view,
     document: doc,
     getComputedStyle() {
@@ -112,6 +113,7 @@ test('native-composer 对旧版 APK 自动降级，对新版 APK 完整支持异
   assert.ok(handle)
   const openMsg = modern.sent.find(msg => msg.type === 'open')
   assert.equal(openMsg.mode, 'body-edit')
+  assert.equal(openMsg.tabMotion, true)
   assert.equal(openMsg.title, '编辑正文')
   assert.equal(openMsg.hasHtml, true)
   assert.deepEqual([...openMsg.texts], ['第一段', '第二段'])
@@ -152,6 +154,13 @@ test('native-composer 对旧版 APK 自动降级，对新版 APK 完整支持异
   assert.equal(modern.api.supportsBodyEdit(), false)
   assert.deepEqual({ ...cancelled.at(-1) }, { detached: true })
   modern.cleanup()
+})
+
+test('减弱动效时原生分段编辑器禁用标签过渡', async () => {
+  const h = await createMockComposerHarness({ attachedPayload: { type: 'attached', bodyEdit: true }, motion: false })
+  h.api.openBodyEdit({ texts: ['第一段', '第二段'] })
+  assert.equal(h.sent.find(msg => msg.type === 'open').tabMotion, false)
+  h.cleanup()
 })
 
 test('移动端独立气泡编辑浮层：键盘高度反复变化时底层聊天壳完全静止', async () => {
