@@ -396,3 +396,14 @@ test('record 轻量保存合法 systemSections 偏移，不改动 request 正文
   assert.deepEqual(latest.systemSections, created.systemSections)
   assert.equal(latest.request.system, system)
 })
+
+test('确认回退后的尾部去重统计覆盖请求开始时的全量估计', async () => {
+  const log = createModelRequestLog(storageFixture().adapters)
+  const { id } = await log.record({
+    chat: { id: 'chat' }, options: { sessionId: 'session', provider: 'antigravity', model: 'story', messages: [] },
+    antigravityCache: { reusedSession: false, tailSkippedUnits: 0 },
+  })
+  const antigravityCache = { reusedSession: true, tailSkippedUnits: 3 }
+  await log.complete({ chatId: 'chat', id, antigravityCache, finish: { kind: 'stop' } })
+  assert.deepEqual((await log.evidence('chat')).requests[0].antigravityCache, antigravityCache)
+})

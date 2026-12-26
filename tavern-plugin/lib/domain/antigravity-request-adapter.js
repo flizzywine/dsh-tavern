@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { readTailHistory, tailHistoryBefore, tailStateAfter } from './antigravity-tail-history.js'
 import receipts from './writing-material-receipts.cjs'
 
 const { tavernWritingReceiptSections } = receipts
@@ -934,7 +935,7 @@ function hydrateLineageMap(lineageFile) {
       gen,
       model: typeof entry.model === 'string' ? entry.model : '',
       historyHashes,
-      ...(typeof entry.storyTip === 'string' ? { storyTip: entry.storyTip } : {}),
+      ...(typeof entry.storyTip === 'string' ? { storyTip: entry.storyTip, tailHistory: readTailHistory(entry.tailHistory) } : {}),
       lastSystemHash,
       lineageId,
       explicitLineage: entry.explicitLineage === true,
@@ -958,6 +959,7 @@ function serializeLineageMap(state) {
       ...(entry.model ? { model: entry.model } : {}),
       historyHashes: entry.historyHashes,
       ...(entry.storyTip ? { storyTip: entry.storyTip } : {}),
+      ...(entry.tailHistory?.length ? { tailHistory: entry.tailHistory } : {}),
       ...(entry.lastSystemHash ? { lastSystemHash: entry.lastSystemHash } : {}),
       ...(entry.lineageId ? { lineageId: entry.lineageId } : {}),
       ...(entry.explicitLineage ? { explicitLineage: true } : {}),
@@ -1590,6 +1592,18 @@ function applyTailWatermarkPolicy(
   }
 }
 
+function assembleTailMessages(history, trailing, continuation, blocks) {
+  if (continuation) {
+    const messages = appendContinuationUserMessage(history)
+    const texts = blocks.filter(block => block?.type === 'text').map(block => block.text)
+    return texts.length ? prependDynamicTextsToTrailingUser(messages, texts) : messages
+  }
+  if (!blocks.length) return history.slice()
+  const baseUser = trailing.find(msg => msg?.role === 'user' && !isTavernPluginUserMessage(msg))
+    || trailing.find(msg => msg?.role === 'user')
+  return [...history, { ...baseUser, role: 'user', content: blocks, source: { kind: 'user' } }]
+}
+
 function attachAntigravityCacheMeta(target, meta) {
   Object.defineProperty(target, ANTIGRAVITY_CACHE_META, {
     value: Object.freeze(meta),
@@ -1745,6 +1759,7 @@ export function projectAntigravityRequest(
   let lineageEntry = null
   let agySessionLineage
   let agyStoryTurn
+  let previousStory
   let isToolLoopStep = false
   let isFreshConversation = true
   let rebaseReason = null
@@ -1870,6 +1885,7 @@ export function projectAntigravityRequest(
       // session ID or a step index. Older bridges still see a fresh lineage
       // and a complete request. The new bridge validates the committed prefix.
       if (isTavernGame && !isBackgroundAgent && !hasPoisonedAssistant && options.agyStoryContextTool !== true) {
+        previousStory = existing
         const id = randomUUID()
         const canRewind = existing?.storyTip && !modelChanged && (rebaseReason === 'regen' || rebaseReason === 'history-mutated')
         const lineage = existing?.explicitLineage || existing?.gen > 0 ? existing.lineageId : ''
@@ -1903,41 +1919,60 @@ export function projectAntigravityRequest(
 
   if (useTailWatermark) {
     const trailingItems = extractTrailingItems(trailingRaw, volatileDynamicUnits)
-    const applied = applyTailWatermarkPolicy(trailingItems, prevSentTailEntries, {
-      isFreshConversation,
-      turnSeq,
-      shortKeepChars: tailShortKeepChars,
-      shortKeepBudget: tailShortKeepBudget,
-      refreshInterval: tailRefreshInterval,
-    })
+    const projectTail = (entries, seq, fresh) => {
+      const applied = applyTailWatermarkPolicy(trailingItems, entries, {
+        isFreshConversation: fresh,
+        turnSeq: seq,
+        shortKeepChars: tailShortKeepChars,
+        shortKeepBudget: tailShortKeepBudget,
+        refreshInterval: tailRefreshInterval,
+      })
+      return { applied, messages: assembleTailMessages(normalizedHistory, trailingRaw, isContinuation, applied.blocks) }
+    }
+    const { applied, messages } = projectTail(prevSentTailEntries, turnSeq, isFreshConversation)
+    normalizedMessages = messages
     tailStats = applied.stats
     lineageEntry.sentTailEntries = applied.nextSentTailEntries
     lineageEntry.accumulatedTailChars = (lineageEntry.accumulatedTailChars || 0) + applied.addedTailChars
+    if (previousStory && !isFreshConversation) {
+      lineageEntry.tailHistory = tailHistoryBefore(previousStory, applied.nextSentTailEntries)
+    }
     persistLineageState(state)
 
-    if (isContinuation) {
-      normalizedMessages = appendContinuationUserMessage(normalizedHistory)
-      const dynamicTexts = applied.blocks
-        .filter(block => block && block.type === 'text' && typeof block.text === 'string')
-        .map(block => block.text)
-      if (dynamicTexts.length > 0) {
-        normalizedMessages = prependDynamicTextsToTrailingUser(normalizedMessages, dynamicTexts)
+    // Leave the full tail in the request for old providers and fresh retries.
+    // The bridge supplies the actual retained turn only after a verified rewind.
+    if (agyStoryTurn?.rewind) {
+      // This local callback must stay out of request logs and structuredClone.
+      const tailAfter = (retainedId, fullText) => {
+        if (finalMessages.at(-1)?.content?.[0]?.text !== fullText) return
+        if (state.sessions.get(rawSessionId) !== lineageEntry) return
+        const retained = tailStateAfter(previousStory, retainedId)
+        if (!retained) return
+        const seq = retained.turnSeq + 1
+        const projected = projectTail(retained.sentTailEntries, seq, false)
+        const tail = !forwardSystemPrompt && effectiveSystem
+          ? prependSystemToTrailingUser(projected.messages, effectiveSystem)
+          : projected.messages
+        const last = tail.at(-1)
+        if (last?.role !== 'user' || last.content.length !== 1 || last.content[0].type !== 'text') return
+        const { nextSentTailEntries, addedTailChars, stats } = projected.applied
+        return {
+          text: last.content[0].text,
+          commit() {
+            if (state.sessions.get(rawSessionId) !== lineageEntry) return
+            lineageEntry.turnSeq = seq
+            lineageEntry.accumulatedTailChars = retained.accumulatedTailChars + addedTailChars
+            lineageEntry.sentTailEntries = nextSentTailEntries
+            lineageEntry.tailHistory = tailHistoryBefore(retained, nextSentTailEntries)
+            persistLineageState(state)
+            attachAntigravityCacheMeta(nextOptions, {
+              ...getAntigravityCacheMeta(nextOptions), ...stats, reusedSession: true,
+              turnSeq: seq, accumulatedTailChars: lineageEntry.accumulatedTailChars,
+            })
+          },
+        }
       }
-    } else if (applied.blocks.length > 0) {
-      const baseUser = trailingRaw.find(msg => msg?.role === 'user' && !isTavernPluginUserMessage(msg))
-        || trailingRaw.find(msg => msg?.role === 'user')
-        || {}
-      normalizedMessages = [
-        ...normalizedHistory,
-        {
-          ...baseUser,
-          role: 'user',
-          content: applied.blocks,
-          source: { kind: 'user' },
-        },
-      ]
-    } else {
-      normalizedMessages = normalizedHistory.slice()
+      Object.defineProperty(agyStoryTurn, 'tailAfter', { value: tailAfter })
     }
   } else {
     const normalizedTrailing = mergeConsecutiveTavernUsers(trailingRaw)

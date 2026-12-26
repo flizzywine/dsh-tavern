@@ -705,7 +705,7 @@ test('tavern-settings drops antigravityStoryToolGuard and silently ignores a sta
   assert.throws(() => applyTavernSettingsPatch({}, { antigravityDisableCompaction: 'yes' }))
 })
 
-function createStreamHarness({ chatForSession, chatHeaderForSession, antigravitySettings }) {
+function createStreamHarness({ chatForSession, chatHeaderForSession, antigravitySettings, onRequest, onComplete }) {
   const listeners = []
   const downstream = []
   const logged = []
@@ -724,6 +724,7 @@ function createStreamHarness({ chatForSession, chatHeaderForSession, antigravity
           const fn = listeners[index++]
           if (!fn) {
             downstream.push(structuredClone(opts))
+            onRequest?.(opts)
             return (async function * () {
               yield { type: 'text-delta', index: 0, text: 'story reply' }
               yield { type: 'finish', reason: { kind: 'stop' } }
@@ -749,7 +750,7 @@ function createStreamHarness({ chatForSession, chatHeaderForSession, antigravity
     modelRequestLog: {
       list: async () => [],
       record: async (entry) => { logged.push(entry); return { id: 'rec-1' } },
-      complete: async () => {},
+      complete: async entry => onComplete?.(entry),
     },
     modelSelection: () => null,
     playSkillsFor: async () => [],
@@ -1504,4 +1505,117 @@ test('edits to the most recently completed pair trigger one rewind before the ne
     const c = send([...second, msg('assistant', 'reply'), msg('user', 'third')])
     assert.equal(c.agyStoryTurn.rewind, undefined)
   }
+})
+
+test('原地回退按保留轮次恢复尾部水印，连续重生成不推迟长预设刷新', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tavern-tail-rewind-'))
+  try {
+    const settings = { lineageFile: join(dir, 'lineage.json'), isForwardSystemPromptEnabled: () => true }
+    let state = createAntigravityAdapterState(settings)
+    const style = '长文风正文'.repeat(110)
+    const history = []
+    const send = (player, balance, secret) => {
+      const entries = [{ ref: 'law', text: '城门宵禁' }, { ref: 'coins', text: '金币' + balance }]
+      if (secret) entries.push({ ref: 'secret', text: '密道开启' })
+      const kind = 'plugin:dsh-tavern'
+      return projectAntigravityRequest({
+        sessionId: 'castle', provider: 'antigravity', model: 'gemini-4-neon',
+        messages: [...history, msg('user', player),
+          msg('user', 'lore', { kind, form: 'worldbook-snapshot', worldbookEntries: entries }),
+          msg('user', style, { kind, sections: [
+            { name: 'tavern:runtime-preset-back', entryId: 'style', entryName: '文风', text: style },
+            { name: 'tavern:runtime-preset-back', entryId: 'short', text: '短提醒' },
+          ] }),
+        ],
+      }, state, { isTavernGame: true, tailRefreshInterval: 3 })
+    }
+    const text = req => req.messages.at(-1).content[0].text
+    const after = (req, retained) => req.agyStoryTurn.tailAfter(retained.agyStoryTurn.id, text(req))
+    const first = send('进城', 10, true)
+    history.push(msg('user', '进城'), msg('assistant', '城内'))
+    const second = send('购物', 8, false)
+    history.push(msg('user', '购物'), msg('assistant', '买完'))
+    const third = send('探索', 6, true)
+    assert.match(text(third), /密道开启/)
+    assert.doesNotMatch(text(third), /城门宵禁|长文风正文/)
+    state = createAntigravityAdapterState(settings)
+    const regen = send('探索', 8, true)
+    assert.match(text(regen), /城门宵禁/)
+    assert.match(text(regen), /长文风正文/)
+    assert.equal(structuredClone(regen).agyStoryTurn.tailAfter, undefined)
+    assert.equal(regen.agyStoryTurn.tailAfter('unknown', text(regen)), undefined)
+    assert.equal(regen.agyStoryTurn.tailAfter(second.agyStoryTurn.id, 'modified'), undefined)
+    const compact = after(regen, second)
+    assert.match(compact.text, /探索/)
+    assert.match(compact.text, /密道开启/)
+    assert.match(compact.text, /短提醒/)
+    assert.match(compact.text, /沿用前文预设规范/)
+    assert.doesNotMatch(compact.text, /城门宵禁|长文风正文|金币/)
+    assert.equal(state.sessions.get('castle').turnSeq, 1, '未确认恢复前保留完整请求的水印')
+    compact.commit()
+    assert.equal(getAntigravityCacheMeta(regen).turnSeq, 3)
+    assert.equal(getAntigravityCacheMeta(regen).tailSkippedUnits, 3)
+    const again = send('探索', 9, true)
+    const reroll = after(again, second)
+    assert.match(reroll.text, /金币9/)
+    assert.match(reroll.text, /密道开启/)
+    assert.doesNotMatch(reroll.text, /城门宵禁|长文风正文/)
+    reroll.commit()
+    history.push(msg('user', '探索'), msg('assistant', '新线索'))
+    const fourth = send('调查', 9, true)
+    assert.match(text(fourth), /长文风正文/)
+    assert.match(text(fourth), /城门宵禁/)
+    assert.doesNotMatch(text(fourth), /金币|密道开启/)
+    history.splice(2)
+    state = createAntigravityAdapterState(settings)
+    const back = send('回到城内', 10, true)
+    const restored = after(back, first)
+    assert.doesNotMatch(restored.text, /金币|密道开启|长文风正文|城门宵禁/)
+    restored.commit()
+    assert.equal(state.sessions.get('castle').turnSeq, 2)
+    assert.equal(state.sessions.get('castle').accumulatedTailChars,
+      getAntigravityCacheMeta(first).accumulatedTailChars + '短提醒'.length + restored.text.match(/\[沿用前文预设规范：.*?\]/)[0].length)
+    const stale = send('再试', 10, true)
+    assert.equal(after(stale, second), undefined, '已被截掉的旧分支不能恢复')
+    const candidate = after(stale, first)
+    const latest = send('新请求', 11, true)
+    candidate.commit()
+    assert.equal(state.sessions.get('castle').storyTip, latest.agyStoryTurn.id)
+    assert.equal(state.sessions.get('castle').turnSeq, 1)
+    assert.doesNotMatch(readFileSync(settings.lineageFile, 'utf8'), /长文风正文|回到城内/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('酒馆流转发保留本地回退回调，完成日志采用确认后的去重统计', async () => {
+  const chat = { id: 'chat-rewind', sessionId: 'story-1', mode: 'story' }
+  let first, completed
+  const { collect, logged } = createStreamHarness({
+    chatForSession: async () => chat,
+    chatHeaderForSession: async () => chat,
+    onRequest(req) {
+      const turn = req.agyStoryTurn
+      if (turn.rewind) {
+        const projected = turn.tailAfter(first, req.messages.at(-1).content[0].text)
+        assert.doesNotMatch(projected.text, /尾部规则/)
+        assert.match(projected.text, /第二轮/)
+        projected.commit()
+      }
+      first ??= turn.id
+    },
+    onComplete(entry) { completed = entry },
+  })
+  const run = history => collect({
+    provider: 'antigravity', model: 'gemini-4-neon', sessionId: 'story-1',
+    messages: [...history, msg('user', '尾部规则', { kind: 'plugin:dsh-tavern', form: 'writing-rules' })],
+  })
+  const a = [msg('user', '第一轮')]
+  const b = [...a, msg('assistant', '第一轮回复'), msg('user', '第二轮')]
+  await run(a)
+  await run(b)
+  await run(b)
+  assert.equal(logged.at(-1).antigravityCache.reusedSession, false)
+  assert.equal(completed.antigravityCache.reusedSession, true)
+  assert.equal(completed.antigravityCache.tailSkippedUnits, 1)
 })

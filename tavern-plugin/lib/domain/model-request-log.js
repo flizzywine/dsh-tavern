@@ -273,6 +273,7 @@ export function createModelRequestLog(options = {}) {
     const result = {
       createdAt,
       status: interrupted ? 'interrupted' : error !== '' ? 'failed' : 'completed',
+      ...(input.antigravityCache && typeof input.antigravityCache === 'object' ? { antigravityCache: input.antigravityCache } : {}),
       ...(input.timing ? {timing:input.timing} : {}),
       ...(input.usage ? { usage: providerUsage(input.usage) } : {}),
       completedAt,
