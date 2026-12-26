@@ -6,7 +6,7 @@
 
 <p align="center">
 
-> **桌面版支持官方 DeepSeek Harness 0.2.x / 0.3.x 和 DSH NEXT。** DSH `0.4.0-alpha.1` 提供预览兼容。各平台的安装步骤见[快速开始](#快速开始)。
+> **桌面版支持官方 DeepSeek Harness 0.2.x / 0.3.x 和 DSH NEXT。** DSH `0.4.0-alpha.1` / `0.4.0-alpha.2` 提供预览兼容。各平台的安装步骤见[快速开始](#快速开始)。
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/flizzywine/dsh-tavern/main/docs/assets/brand/dsh-tavern-lockup-on-dark.svg">
     <img src="../../../docs/assets/brand/dsh-tavern-lockup.svg" width="360" alt="DSH 酒馆">
@@ -136,9 +136,9 @@
 
 ### 桌面版（Windows / macOS）
 
-先安装官方 [DeepSeek Harness](https://deepseek.com/harness/)，打开并完成初始设置。推荐使用 **0.2.2-rc.5 或更新的 0.2.x / 0.3.x** DSH 内核，宿主自带的 Node.js 须为 **24.9 或更新版本**（0.2.3+、0.3.x 和 0.4.0-alpha.1 须为 `^24.22.3 || >=26.13.1`）。然后在下方 **任选一种** 安装方式。
+先安装官方 [DeepSeek Harness](https://deepseek.com/harness/)，打开并完成初始设置。推荐使用 **0.2.2-rc.5 或更新的 0.2.x / 0.3.x** DSH 内核，宿主自带的 Node.js 须为 **24.9 或更新版本**（0.2.3+、0.3.x 和 0.4.0-alpha.1 / 0.4.0-alpha.2 须为 `^24.22.3 || >=26.13.1`）。然后在下方 **任选一种** 安装方式。
 
-> **试用 DSH `0.4.0-alpha.1`**。这个宿主使用 v3 工作区与定时任务存储。酒馆的 CLI 和桌面安装入口，以及酒馆启动器管理的桌面 Profile 切换，会检查目标存储。官方桌面应用自行启动和更新、NEXT 原生 Profile 切换由宿主管理。建议保留原环境并用 `.dshtransfer` 将对局迁入独立的新环境。支持受保护切换的 Android 启动器会在切换前校验备份；显式降级时只恢复本次升级对应的快照，并保留 v3 归档。
+> **试用 DSH `0.4.0-alpha.1` / `0.4.0-alpha.2`**。这些预览版宿主使用 v3 工作区与定时任务存储。酒馆的 CLI 和桌面安装入口，以及酒馆启动器管理的桌面 Profile 切换，会检查目标存储。官方桌面应用自行启动和更新、NEXT 原生 Profile 切换由宿主管理。建议保留原环境并用 `.dshtransfer` 将对局迁入独立的新环境。支持受保护切换的 Android 启动器会在切换前校验备份；显式降级时只恢复本次升级对应的快照，并保留 v3 归档。
 >
 > 卸载酒馆时会保留两份 Profile 资料。原版存储与当前宿主不兼容时，NEXT 可以卸载酒馆并停在关闭状态。官方桌面若仍通过 desktop 链接使用酒馆，须先切换到能读取原版资料的宿主，再卸载酒馆。
 

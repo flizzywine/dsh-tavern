@@ -17,9 +17,22 @@ const REPO = fileURLToPath(new URL('..', import.meta.url))
 
 function runTool(root, ...args) {
   const out = execFileSync(process.execPath, [TOOL, ...args, '--root', root], { encoding: 'utf8' })
-  const line = out.trim().split('\n').filter(l => l.startsWith('RESULT ')).pop()
+  const line = out.trim().split(/\r?\n/).filter(l => l.startsWith('RESULT ')).pop()
   assert.ok(line, `工具未输出 RESULT：\n${out}`)
   return JSON.parse(line.slice(7))
+}
+
+async function readRuntimeLink(root) {
+  return (await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime'))).replaceAll('\\', '/')
+}
+
+function findLatestAndroidJar(platformsDir) {
+  return readdirSync(platformsDir)
+    .filter(name => name.startsWith('android-'))
+    .map(name => ({ name, jar: path.join(platformsDir, name, 'android.jar') }))
+    .filter(({ jar }) => existsSync(jar))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
+    .pop()?.jar || ''
 }
 
 async function put(file, content = '') {
@@ -80,7 +93,7 @@ async function makeApkRoot(t, { compat, legacyLayout = false, bundledVersion = '
       id: bundledVersion, version: bundledVersion, label: `DSH ${bundledVersion}`, channel: 'stable', from: 'apk',
     }))
     await put(path.join(root, 'active-runtime.json'), JSON.stringify({ active: bundledVersion, bundled: bundledVersion }))
-    await symlink(`../../runtimes/${bundledVersion}/runtime`, path.join(root, 'home', '.dsh-tavern', 'runtime'))
+    await symlink(`../../runtimes/${bundledVersion}/runtime`, path.join(root, 'home', '.dsh-tavern', 'runtime'), 'dir')
   }
   return root
 }
@@ -89,12 +102,16 @@ test('DSH_TAVERN_KEEP_CLI_RUNTIME=1 放行范围内 DSH 版本并按版本线校
   assert.throws(() => assertCompatibleDshVersion('0.3.0-rc.2', 'cli', '24.24.0', { keepCliRuntime: false }), /独立 DSH 版本不符/)
   assert.doesNotThrow(() => assertCompatibleDshVersion('0.3.0-rc.2', 'cli', '24.24.0', { keepCliRuntime: true }))
   assert.doesNotThrow(() => assertCompatibleDshVersion('0.4.0-alpha.1', 'cli', '24.24.0', { keepCliRuntime: true }))
+  assert.doesNotThrow(() => assertCompatibleDshVersion('0.4.0-alpha.2', 'cli', '24.24.0', { keepCliRuntime: true }))
   assert.throws(() => assertCompatibleDshVersion('0.3.0-rc.2', 'cli', '24.10.0', { keepCliRuntime: true }), /需要 Node\.js/)
   assert.throws(() => assertCompatibleDshVersion('0.4.0-alpha.1', 'cli', '24.10.0', { keepCliRuntime: true }), /需要 Node\.js/)
+  assert.throws(() => assertCompatibleDshVersion('0.4.0-alpha.2', 'cli', '24.10.0', { keepCliRuntime: true }), /需要 Node\.js/)
+  assert.throws(() => assertCompatibleDshVersion('0.4.0-alpha.3', 'cli', '24.24.0', { keepCliRuntime: true }), /不在支持范围内/)
   assert.throws(() => assertCompatibleDshVersion('0.5.0-alpha.1', 'cli', '24.24.0', { keepCliRuntime: true }), /不在支持范围内/)
   assert.throws(() => assertCompatibleDshVersion('0.5.0', 'cli', '24.24.0', { keepCliRuntime: true }), /不在支持范围内/)
   assert.match(dshCompatibilityNotice('0.3.0-rc.2', 'cli', { keepCliRuntime: true }), /在支持范围内/)
   assert.match(dshCompatibilityNotice('0.4.0-alpha.1', 'cli', { keepCliRuntime: true }), /在支持范围内/)
+  assert.match(dshCompatibilityNotice('0.4.0-alpha.2', 'cli', { keepCliRuntime: true }), /在支持范围内/)
   assert.equal(adaptedDshVersion.length > 0, true)
 })
 
@@ -185,14 +202,22 @@ test('旧版单目录布局自动迁移为多槽位软链接，并准确评估�
 
   const linkStat = await lstat(path.join(root, 'home', '.dsh-tavern', 'runtime'))
   assert.equal(linkStat.isSymbolicLink(), true)
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.2.2-rc.5/runtime')
+  assert.equal(await readRuntimeLink(root), '../../runtimes/0.2.2-rc.5/runtime')
 
   const badNode = await evaluateRuntimeCompatibility(root, '0.3.0-rc.2', { nodeVersion: '24.10.0' })
   assert.equal(badNode.compatible, false)
   assert.equal(badNode.needsApkForNode, true)
   const goodNode = await evaluateRuntimeCompatibility(root, '0.3.0-rc.2', { nodeVersion: '24.24.0' })
   assert.equal(goodNode.compatible, true)
+  const badNodeAlpha2 = await evaluateRuntimeCompatibility(root, '0.4.0-alpha.2', { nodeVersion: '24.10.0' })
+  assert.equal(badNodeAlpha2.compatible, false)
+  assert.equal(badNodeAlpha2.needsApkForNode, true)
+  const goodNodeAlpha2 = await evaluateRuntimeCompatibility(root, '0.4.0-alpha.2', { nodeVersion: '24.24.0' })
+  assert.equal(goodNodeAlpha2.compatible, true)
+  const unsupportedAlpha3 = await evaluateRuntimeCompatibility(root, '0.4.0-alpha.3', { nodeVersion: '24.24.0' })
+  assert.equal(unsupportedAlpha3.compatible, false)
   assert.ok(compareSemver('0.2.2-rc.5', '0.3.0-rc.2') < 0)
+  assert.ok(compareSemver('0.4.0-alpha.1', '0.4.0-alpha.2') < 0)
 })
 
 test('多槽位切换与离线切回：保留用户 cordis.patch.yml，二次互切复用离线 profile-slot', async (t) => {
@@ -209,7 +234,7 @@ test('多槽位切换与离线切回：保留用户 cordis.patch.yml，二次互
   assert.equal(prep1.previous, '0.2.2-rc.5')
   assert.equal(prep1.target, '0.3.0-rc.2')
   assert.equal(prep1.reusedProfileSlot, false)
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.3.0-rc.2/runtime')
+  assert.equal(await readRuntimeLink(root), '../../runtimes/0.3.0-rc.2/runtime')
   assert.equal(await readFile(path.join(root, 'home', '.dsh-tavern', 'profiles', 'tavern', 'cordis.patch.yml'), 'utf8'), 'user-model: deepseek\n')
 
   // 模拟安装器为 0.3.0-rc.2 装好 dsh-better-sidebar@0.35.1 后提交
@@ -260,7 +285,7 @@ test('归档槽位前按本机真实平台与路径刷新 .dsh-profile-deps.json
   // 模拟 Android /data/user/0 与 /data/data 路径别名：通过目录软链接引用同一目标时，profile 指纹必须一致
   const { profileDependencyFingerprint } = await import('../bin/dependency-fingerprint.mjs')
   const aliasDir = path.join(root, 'alias-root')
-  await symlink(path.join(root, 'src'), aliasDir)
+  await symlink(path.join(root, 'src'), aliasDir, 'dir')
   const fpReal = profileDependencyFingerprint({
     profileDir,
     workspaceText: 'packages:\n  - .\n',
@@ -287,7 +312,7 @@ test('切换失败自动回滚：完整还原原软链接、profile 依赖、用
   const rolled = runTool(root, 'runtime-rollback')
   assert.equal(rolled.kind, 'runtime-rolled-back')
   assert.equal(rolled.active, '0.2.2-rc.5')
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.2.2-rc.5/runtime')
+  assert.equal(await readRuntimeLink(root), '../../runtimes/0.2.2-rc.5/runtime')
   const sidebar = JSON.parse(await readFile(path.join(root, 'home', '.dsh-tavern', 'profiles', 'tavern', 'node_modules', 'dsh-better-sidebar', 'package.json'), 'utf8'))
   assert.equal(sidebar.version, '0.33.0')
   const stamp = JSON.parse(await readFile(path.join(root, 'src', 'tavern-plugin', 'node_modules', '.dsh-host-deps.json'), 'utf8'))
@@ -319,7 +344,7 @@ test('覆盖安装新版 APK 后校对运行时：兼容则保持用户选择，
   assert.equal(kept.active, '0.3.0-rc.2')
   assert.equal(kept.bundled, '0.2.2-rc.5')
   assert.equal(kept.needsAlign, true)
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.3.0-rc.2/runtime')
+  assert.equal(await readRuntimeLink(root), '../../runtimes/0.3.0-rc.2/runtime')
   assert.equal(existsSync(path.join(root, 'runtimes', '0.2.2-rc.5', 'profile-slot', 'node_modules')), true)
 
   // Mirror the Java failure branch after the installer has rewritten both
@@ -352,7 +377,7 @@ test('覆盖安装新版 APK 后校对运行时：兼容则保持用户选择，
   assert.equal(fallback.action, 'fallback')
   assert.equal(fallback.active, '0.2.2-rc.5')
   assert.match(fallback.reason, /不兼容/)
-  assert.equal(await readlink(path.join(root, 'home', '.dsh-tavern', 'runtime')), '../../runtimes/0.2.2-rc.5/runtime')
+  assert.equal(await readRuntimeLink(root), '../../runtimes/0.2.2-rc.5/runtime')
 })
 
 test('cold APK recovery fences live and uncertain installers and reclaims only an aged, exited owner', async t => {
@@ -472,7 +497,7 @@ test('Java 侧 TavernService.isProgram 与 MainActivity.compareSemverSimple 契�
     t.skip('未检测到 Android SDK，跳过 Java 静态方法实测')
     return
   }
-  const jars = execFileSync('sh', ['-c', `ls "${platformsDir}"/android-*/android.jar 2>/dev/null | sort -V | tail -1`], { encoding: 'utf8' }).trim()
+  const jars = findLatestAndroidJar(platformsDir)
   if (!jars) {
     t.skip('未找到 android.jar')
     return
@@ -500,6 +525,6 @@ public class Probe {
     .filter(f => f.endsWith('.java'))
     .map(f => path.join(appSrc, f))
   execFileSync(javac, ['-nowarn', '-encoding', 'UTF-8', '-source', '11', '-target', '11', '-classpath', jars, '-d', tmp, ...javaFiles, probeSrc], { encoding: 'utf8' })
-  const out = execFileSync(java, ['-cp', `${tmp}:${jars}`, 'io.github.flizzywine.dshtavern.bionic.Probe'], { encoding: 'utf8' })
+  const out = execFileSync(java, ['-cp', [tmp, jars].join(path.delimiter), 'io.github.flizzywine.dshtavern.bionic.Probe'], { encoding: 'utf8' })
   assert.match(out, /JAVA_PROBE_OK/)
 })

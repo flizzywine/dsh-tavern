@@ -9,6 +9,7 @@ import { compactionFailureMessage } from '../domain/compaction-failure.js'
 import { warnCompactionPressureOnce } from '../domain/compaction-pressure-guard.js'
 import { wholeTurnCompactionRange } from '../domain/context-turns.js'
 import { compactForegroundIfNeeded } from '../domain/foreground-compaction.js'
+import { isPreviewHost } from '../domain/host-compatibility.js'
 import { sessionEvents } from '../domain/session-events.js'
 import { RETAINED_ROUNDS_WINDOW_SHARE, STORY_VOLUMES_WINDOW_SHARE, estimateStoryTokens } from '../domain/story-compaction.js'
 import { compactWholeTurnsNow } from '../domain/whole-turn-maintenance.js'
@@ -40,7 +41,7 @@ export function installTavernCompaction(ctx, {
   getPluginApi,
   queueSettlement,
 }) {
-  const preview = hostCompatibility?.version === '0.4.0-alpha.1'
+  const preview = isPreviewHost(hostCompatibility)
   const compactionTimers = new Map()
   const compactionAbort = new AbortController()
   const overflowingCompactions = new Set()
@@ -322,7 +323,7 @@ export function installTavernCompaction(ctx, {
       }
       const chat = await chatHeaderForSession(target.session.id, ['mode'])
       if (!chat || !['story', 'script'].includes(chat.mode)) return fallback()
-      // Alpha.1 foreground overflow is owned by the terminal request hook.
+      // DSH 0.4 preview foreground overflow is owned by the terminal request hook.
       // Only it can turn a committed Chat checkpoint into a body retry.
       if (preview && trigger === 'context-overflow') return null
       const pendingMessages = pendingCompactionMessages.get(target) || []

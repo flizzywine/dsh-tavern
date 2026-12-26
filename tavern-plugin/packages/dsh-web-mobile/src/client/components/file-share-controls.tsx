@@ -15,16 +15,17 @@ import { FILE_SHARE_NS } from './file-share-locale.ts'
 import type { FileShareKey } from './file-share-locale.ts'
 
 /**
- * Host 0.2.0 slot contracts this feature contributes to (declared by
+ * Host 0.2.0+ slot contracts this feature contributes to (declared by
  * ui-sidebar-files and ui-sidebar-documentpreview; the repo's locked
  * dsh-client-ui-slots 0.1.0-rc.6 typings predate them). Both are session
- * list slots whose owner passes `{ absolutePath }` (files: the tree root;
- * document: the previewed file's Host path, rendered only once it is known).
+ * list slots whose owner passes `{ absolutePath, hostId? }` (files: the tree
+ * root; document: the previewed file's Host path, rendered only once it is
+ * known; alpha.2 adds optional `hostId` for remote workspaces).
  */
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
-    'sidebar.right.tab.files.actions': { kind: 'list'; scope: 'session'; owner: { absolutePath: string } }
-    'sidebar.right.tab.document.actions': { kind: 'list'; scope: 'session'; owner: { absolutePath: string } }
+    'sidebar.right.tab.files.actions': { kind: 'list'; scope: 'session'; owner: { absolutePath: string; hostId?: string } }
+    'sidebar.right.tab.document.actions': { kind: 'list'; scope: 'session'; owner: { absolutePath: string; hostId?: string } }
   }
 }
 
@@ -34,12 +35,14 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
  * @param path - absolute or workspace-relative path.
  * @param range - byte window.
  * @param signal - cancellation.
+ * @param hostId - optional remote workspace host id (alpha.2+).
  */
 export type ReadFileRange = (
   sessionId: string,
   path: string,
   range: { offset: number; length: number },
   signal: AbortSignal,
+  hostId?: string,
 ) => Promise<ReadBytesResult>
 
 /** Business face both share controls receive through their slot `inject`. */
@@ -51,6 +54,8 @@ export interface FileShareInject {
 export interface FileShareSlotProps extends FileShareInject, PropsLocale<typeof FILE_SHARE_NS> {
   /** Owner share: the tree root (files) or the previewed file (document). */
   absolutePath: string
+  /** Optional remote workspace host id (alpha.2+). */
+  hostId?: string
   /** Framework-resolved session id. */
   sessionId: string
 }
@@ -168,7 +173,12 @@ function platformDeps(): Parameters<typeof deliverFile<File>>[1] {
 }
 
 /** Shared share-flow state: single flight, busy path, failure notice. */
-function useFileShare(sessionId: string, readFileRange: ReadFileRange, t: Translate): {
+function useFileShare(
+  sessionId: string,
+  readFileRange: ReadFileRange,
+  t: Translate,
+  hostId?: string,
+): {
   busyPath: string | null
   share: (path: string) => void
   toast: ReactNode
@@ -177,8 +187,8 @@ function useFileShare(sessionId: string, readFileRange: ReadFileRange, t: Transl
   const [notice, setNotice] = useState<{ seq: number; text: string } | null>(null)
   const inFlight = useRef<AbortController | null>(null)
   const seq = useRef(0)
-  const latest = useRef({ sessionId, readFileRange, t })
-  latest.current = { sessionId, readFileRange, t }
+  const latest = useRef({ sessionId, hostId, readFileRange, t })
+  latest.current = { sessionId, hostId, readFileRange, t }
 
   useEffect(() => () => inFlight.current?.abort(), [])
 
@@ -196,9 +206,13 @@ function useFileShare(sessionId: string, readFileRange: ReadFileRange, t: Transl
     const controller = new AbortController()
     inFlight.current = controller
     setBusyPath(path)
-    const { sessionId: id, readFileRange: read, t: tr } = latest.current
+    const { sessionId: id, hostId: targetHostId, readFileRange: read, t: tr } = latest.current
     const run = async (): Promise<void> => {
-      const { parts } = await readWholeFile((p, range, signal) => read(id, p, range, signal), path, controller.signal)
+      const { parts } = await readWholeFile(
+        (p, range, signal) => read(id, p, range, signal, targetHostId),
+        path,
+        controller.signal,
+      )
       const name = fileNameOf(path)
       const file = new File(parts, name, { type: mimeTypeOf(name) })
       const outcome = await deliverFile(file, platformDeps())
@@ -240,8 +254,8 @@ function IconWarning(): ReactElement | null {
  * only once the file's Host path is known, for every renderer (text, code,
  * image, PDF, Office, unsupported).
  */
-export function FilePreviewShareButton({ absolutePath, sessionId, readFileRange, t }: FileShareSlotProps): ReactElement {
-  const { busyPath, share, toast } = useFileShare(sessionId, readFileRange, t)
+export function FilePreviewShareButton({ absolutePath, hostId, sessionId, readFileRange, t }: FileShareSlotProps): ReactElement {
+  const { busyPath, share, toast } = useFileShare(sessionId, readFileRange, t, hostId)
   const busy = busyPath !== null
   return (
     <>
@@ -278,17 +292,25 @@ const ROW_BUTTON = 'file-share-row'
  * re-renders and leaves with the `li` on unmount. Directories and "other"
  * entries get no button; a reused `li` that turned into a directory drops it.
  */
-export function FilesRowShare({ sessionId, readFileRange, t }: FileShareSlotProps): ReactElement {
-  const { busyPath, share, toast } = useFileShare(sessionId, readFileRange, t)
+export function FilesRowShare({ hostId, sessionId, readFileRange, t }: FileShareSlotProps): ReactElement {
+  const { busyPath, share, toast } = useFileShare(sessionId, readFileRange, t, hostId)
   const anchorRef = useRef<HTMLSpanElement | null>(null)
   const latest = useRef({ busyPath, share, t })
   latest.current = { busyPath, share, t }
   const decorateRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
-    const root = anchorRef.current?.closest<HTMLElement>('[data-files-state="tree"]') ?? null
-    const body = root?.querySelector<HTMLElement>('[data-files-body]') ?? null
-    if (body === null) return undefined
+    const anchor = anchorRef.current
+    const scope = anchor?.closest<HTMLElement>('[data-files-state="tree"]')
+      ?? anchor?.closest<HTMLElement>('[data-files-page]')
+      ?? null
+    if (scope === null) return undefined
+
+    const findBody = (): HTMLElement | null => (
+      scope.matches('[data-files-state="tree"]')
+        ? scope.querySelector<HTMLElement>('[data-files-body]')
+        : scope.querySelector<HTMLElement>('[data-files-state="tree"] [data-files-body]')
+    )
 
     const onClick = (event: MouseEvent): void => {
       event.preventDefault()
@@ -299,9 +321,14 @@ export function FilesRowShare({ sessionId, readFileRange, t }: FileShareSlotProp
     }
 
     const decorate = (): void => {
+      const body = findBody()
+      if (body === null) return
       const { busyPath: busy, t: tr } = latest.current
       for (const stale of body.querySelectorAll<HTMLButtonElement>(`[data-mobile-nav="${ROW_BUTTON}"]`)) {
-        if (stale.parentElement?.getAttribute('data-files-entry') !== 'file') stale.remove()
+        if (stale.parentElement?.getAttribute('data-files-entry') !== 'file') {
+          stale.removeEventListener('click', onClick)
+          stale.remove()
+        }
       }
       for (const row of body.querySelectorAll<HTMLElement>('li[data-files-entry="file"]')) {
         let button = row.querySelector<HTMLButtonElement>(`:scope > [data-mobile-nav="${ROW_BUTTON}"]`)
@@ -339,16 +366,21 @@ export function FilesRowShare({ sessionId, readFileRange, t }: FileShareSlotProp
         decorate()
       })
     }
-    // childList only: our own aria/disabled writes never re-trigger it, and
-    // the appended buttons settle in one extra (idempotent) pass.
+    // childList + data-files-state only: our own aria/disabled writes never
+    // re-trigger it, and appended buttons settle in one extra (idempotent) pass.
     const observer = new MutationObserver(schedule)
-    observer.observe(body, { childList: true, subtree: true })
+    observer.observe(scope, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-files-state'],
+    })
     decorate()
     return () => {
       observer.disconnect()
       if (raf !== 0) cancelAnimationFrame(raf)
       decorateRef.current = null
-      for (const button of body.querySelectorAll<HTMLButtonElement>(`[data-mobile-nav="${ROW_BUTTON}"]`)) {
+      for (const button of scope.querySelectorAll<HTMLButtonElement>(`[data-mobile-nav="${ROW_BUTTON}"]`)) {
         button.removeEventListener('click', onClick)
         button.remove()
       }

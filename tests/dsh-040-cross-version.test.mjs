@@ -7,6 +7,7 @@ import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { buildGameSave, readGameSave } from '../tavern-plugin/lib/domain/game-save.js'
+import { isPreviewHost } from '../tavern-plugin/lib/domain/host-compatibility.js'
 import { createSaveTransferLoaders } from '../tavern-plugin/lib/domain/save-transfer-loaders.js'
 import {
   buildTransferManifest,
@@ -153,7 +154,7 @@ function packChatsTransferBundle({ name, chats }) {
   return packTransferBundle({ manifest, files })
 }
 
-function createMockHostRuntime({ mode, dataRoot }) {
+function createMockHostRuntime({ mode, dataRoot, version }) {
   const persistedSessions = new Map()
   const publishedChats = new Map()
   const workspaceSessions = new Set()
@@ -250,7 +251,7 @@ function createMockHostRuntime({ mode, dataRoot }) {
     ctx: { get: name => services.get(name) },
     dataRoot,
     tavernVersion: '3.7.0',
-    hostCompatibility: { version: mode === '0.4' ? '0.4.0-alpha.1' : '0.3.0-rc.4' },
+    hostCompatibility: { version: version || (mode === '0.4' ? '0.4.0-alpha.1' : '0.3.0-rc.4') },
     uid: prefix => `${prefix}-${mode.replace(/[^a-z0-9]/gi, '')}-${++uidCounter}`,
     agentRegistry: new Map(),
     agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }) },
@@ -299,103 +300,105 @@ function createMockHostRuntime({ mode, dataRoot }) {
   }
 }
 
-test('cross-version .dshtransfer portable roundtrip: 0.3 export -> 0.4 sessionData.create/createFromData -> 0.4 export (no environment/change) -> strict 0.2/0.3 import', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'dsh-040-xver-portable-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  const root04 = path.join(root, 'host-04')
-  const root03 = path.join(root, 'host-03')
-  await mkdir(path.join(root04, 'resources'), { recursive: true })
-  await mkdir(path.join(root03, 'resources'), { recursive: true })
+for (const previewVersion of ['0.4.0-alpha.1', '0.4.0-alpha.2']) {
+  test(`cross-version .dshtransfer portable roundtrip (${previewVersion}): 0.3 export -> 0.4 sessionData.create/createFromData -> 0.4 export (no environment/change) -> strict 0.2/0.3 import`, async t => {
+    const root = await mkdtemp(path.join(tmpdir(), 'dsh-040-xver-portable-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const root04 = path.join(root, 'host-04')
+    const root03 = path.join(root, 'host-03')
+    await mkdir(path.join(root04, 'resources'), { recursive: true })
+    await mkdir(path.join(root03, 'resources'), { recursive: true })
 
-  // 1. Build a 0.3-style .dshtransfer archive (0.3 header + events without environment/change).
-  const legacyEvents = makeLegacy03Events('旧站台重逢')
-  const save03Bytes = buildGameSave({
-    chat: {
-      id: 'chat-03-orig',
-      sessionId: 'session-03-orig',
-      mode: 'story',
-      title: '旧站台重逢',
-      cardPath: 'cards/station.json',
-      cardName: '站台旅人',
-      cardDefinitionSnapshot: { name: '站台旅人' },
-      messages: [
-        { role: 'user', text: '推开书店木门。' },
-        { role: 'assistant', turn: 1, text: '铃铛轻响，暖黄灯光映在旧书架上。' },
-      ],
-    },
-    revisions: [],
-    session: {
-      header: { id: 'session-03-orig', agentPreset: 'tavern' },
-      inheritedEventCount: 0,
-      events: legacyEvents,
-    },
-    plugins: { data: {}, media: {}, attachments: [] },
-    tavernVersion: '3.7.0',
-    exportedAt: Date.now(),
+    // 1. Build a 0.3-style .dshtransfer archive (0.3 header + events without environment/change).
+    const legacyEvents = makeLegacy03Events('旧站台重逢')
+    const save03Bytes = buildGameSave({
+      chat: {
+        id: 'chat-03-orig',
+        sessionId: 'session-03-orig',
+        mode: 'story',
+        title: '旧站台重逢',
+        cardPath: 'cards/station.json',
+        cardName: '站台旅人',
+        cardDefinitionSnapshot: { name: '站台旅人' },
+        messages: [
+          { role: 'user', text: '推开书店木门。' },
+          { role: 'assistant', turn: 1, text: '铃铛轻响，暖黄灯光映在旧书架上。' },
+        ],
+      },
+      revisions: [],
+      session: {
+        header: { id: 'session-03-orig', agentPreset: 'tavern' },
+        inheritedEventCount: 0,
+        events: legacyEvents,
+      },
+      plugins: { data: {}, media: {}, attachments: [] },
+      tavernVersion: '3.7.0',
+      exportedAt: Date.now(),
+    })
+    const transfer03Bytes = packChatsTransferBundle({
+      name: '0.3-to-0.4-backup',
+      chats: [{ key: 'chat-03-orig', title: '旧站台重逢', fileName: 'station.dshsave', content: save03Bytes }],
+    })
+
+    // 2. Import 0.3 .dshtransfer into 0.4 host -> must use sessionData.create + agents.createFromData.
+    const host04 = createMockHostRuntime({ mode: '0.4', dataRoot: root04, version: previewVersion })
+    const bundle03 = readTransferBundle(transfer03Bytes)
+    assert.deepEqual(bundle03.issues, [])
+    const preview04 = await host04.importer.preview(bundle03.manifest, bundle03.files)
+    assert.equal(preview04.canApply, true)
+    const apply04 = await host04.importer.apply({ manifest: bundle03.manifest, files: bundle03.files })
+    assert.equal(apply04.results[0].added, 1)
+    assert.deepEqual(apply04.results[0].failed, [])
+    assert.deepEqual(host04.createdVia, ['sessionData.create', 'agents.createFromData'])
+
+    const imported04ChatId = apply04.results[0].chatIds[0]
+    const imported04Chat = host04.publishedChats.get(imported04ChatId)
+    assert.ok(imported04Chat)
+    assert.equal(imported04Chat.title, '旧站台重逢（导入）')
+    assert.equal(host04.closeCounts.get(imported04Chat.sessionId), 1)
+    assert.equal(host04.workspaceSessions.has(imported04Chat.sessionId), true)
+    const persisted04 = host04.persistedSessions.get(imported04Chat.sessionId)
+    assert.equal(persisted04.events.length, legacyEvents.length)
+    assert.equal(persisted04.events.some(e => e.type === 'environment/change'), false)
+
+    // 3. Export from 0.4 host (with session-environment disabled -> no environment/change events) to .dshtransfer.
+    const collected04 = await host04.transferChats.collect([imported04ChatId])
+    assert.equal(collected04.length, 1)
+    const exportedSave04 = readGameSave(collected04[0].content, { tavernVersion: '3.7.0' })
+    assert.equal(
+      exportedSave04.session.events.some(e => e.type === 'environment/change'),
+      false,
+      '0.4 export with session-environment disabled must not emit environment/change events',
+    )
+    const transfer04Bytes = packChatsTransferBundle({
+      name: '0.4-to-0.3-backup',
+      chats: collected04,
+    })
+
+    // 4. Import 0.4 .dshtransfer into strict 0.2/0.3 host (no sessionData/createFromData, rejects environment/change).
+    const host03 = createMockHostRuntime({ mode: '0.2/0.3', dataRoot: root03 })
+    const bundle04 = readTransferBundle(transfer04Bytes)
+    assert.deepEqual(bundle04.issues, [])
+    const apply03 = await host03.importer.apply({ manifest: bundle04.manifest, files: bundle04.files })
+    assert.equal(apply03.results[0].added, 1)
+    assert.deepEqual(apply03.results[0].failed, [])
+    assert.deepEqual(host03.createdVia, ['agents.create'])
+
+    const imported03Chat = host03.publishedChats.get(apply03.results[0].chatIds[0])
+    assert.ok(imported03Chat)
+    assert.equal(imported03Chat.messages.length, 2)
+    assert.equal(imported03Chat.messages[1].text, '铃铛轻响，暖黄灯光映在旧书架上。')
+    const persisted03 = host03.persistedSessions.get(imported03Chat.sessionId)
+    assert.equal(persisted03.events.length, legacyEvents.length)
   })
-  const transfer03Bytes = packChatsTransferBundle({
-    name: '0.3-to-0.4-backup',
-    chats: [{ key: 'chat-03-orig', title: '旧站台重逢', fileName: 'station.dshsave', content: save03Bytes }],
-  })
-
-  // 2. Import 0.3 .dshtransfer into 0.4 host -> must use sessionData.create + agents.createFromData.
-  const host04 = createMockHostRuntime({ mode: '0.4', dataRoot: root04 })
-  const bundle03 = readTransferBundle(transfer03Bytes)
-  assert.deepEqual(bundle03.issues, [])
-  const preview04 = await host04.importer.preview(bundle03.manifest, bundle03.files)
-  assert.equal(preview04.canApply, true)
-  const apply04 = await host04.importer.apply({ manifest: bundle03.manifest, files: bundle03.files })
-  assert.equal(apply04.results[0].added, 1)
-  assert.deepEqual(apply04.results[0].failed, [])
-  assert.deepEqual(host04.createdVia, ['sessionData.create', 'agents.createFromData'])
-
-  const imported04ChatId = apply04.results[0].chatIds[0]
-  const imported04Chat = host04.publishedChats.get(imported04ChatId)
-  assert.ok(imported04Chat)
-  assert.equal(imported04Chat.title, '旧站台重逢（导入）')
-  assert.equal(host04.closeCounts.get(imported04Chat.sessionId), 1)
-  assert.equal(host04.workspaceSessions.has(imported04Chat.sessionId), true)
-  const persisted04 = host04.persistedSessions.get(imported04Chat.sessionId)
-  assert.equal(persisted04.events.length, legacyEvents.length)
-  assert.equal(persisted04.events.some(e => e.type === 'environment/change'), false)
-
-  // 3. Export from 0.4 host (with session-environment disabled -> no environment/change events) to .dshtransfer.
-  const collected04 = await host04.transferChats.collect([imported04ChatId])
-  assert.equal(collected04.length, 1)
-  const exportedSave04 = readGameSave(collected04[0].content, { tavernVersion: '3.7.0' })
-  assert.equal(
-    exportedSave04.session.events.some(e => e.type === 'environment/change'),
-    false,
-    '0.4 export with session-environment disabled must not emit environment/change events',
-  )
-  const transfer04Bytes = packChatsTransferBundle({
-    name: '0.4-to-0.3-backup',
-    chats: collected04,
-  })
-
-  // 4. Import 0.4 .dshtransfer into strict 0.2/0.3 host (no sessionData/createFromData, rejects environment/change).
-  const host03 = createMockHostRuntime({ mode: '0.2/0.3', dataRoot: root03 })
-  const bundle04 = readTransferBundle(transfer04Bytes)
-  assert.deepEqual(bundle04.issues, [])
-  const apply03 = await host03.importer.apply({ manifest: bundle04.manifest, files: bundle04.files })
-  assert.equal(apply03.results[0].added, 1)
-  assert.deepEqual(apply03.results[0].failed, [])
-  assert.deepEqual(host03.createdVia, ['agents.create'])
-
-  const imported03Chat = host03.publishedChats.get(apply03.results[0].chatIds[0])
-  assert.ok(imported03Chat)
-  assert.equal(imported03Chat.messages.length, 2)
-  assert.equal(imported03Chat.messages[1].text, '铃铛轻响，暖黄灯光映在旧书架上。')
-  const persisted03 = host03.persistedSessions.get(imported03Chat.sessionId)
-  assert.equal(persisted03.events.length, legacyEvents.length)
-})
+}
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 45000 }
 const nativeVersion = process.env.DSH_BOOT_MODULE
   ? createRequire(process.env.DSH_BOOT_MODULE)('@deepseek-ai/dsh-app-boot/package.json').version
   : ''
 
-test('real DSH 0.4.0: dsh-app-boot loadOverlayPatches + composeEntries verifies cordis.patch.yml defaults, user overrides, auxiliary-model slot runtime, and 0.2/0.3 skip warnings', { ...native, skip: nativeVersion !== '0.4.0-alpha.1' }, async t => {
+test('real DSH 0.4.0: dsh-app-boot loadOverlayPatches + composeEntries verifies cordis.patch.yml defaults, user overrides, auxiliary-model slot runtime, and 0.2/0.3 skip warnings', { ...native, skip: !isPreviewHost(nativeVersion) }, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
   const bootRequire = createRequire(process.env.DSH_BOOT_MODULE)
   const { boot, composeEntries, loadOverlayPatches } = await import(bootUrl.href)
