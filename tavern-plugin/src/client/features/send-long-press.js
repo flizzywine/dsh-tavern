@@ -162,28 +162,37 @@ function TavernSendLongPress(props) {
             const press = held;
             if (!press) return;
             press.fired = true;
-            if (press.pointerType === "touch" || press.source === "touch") {
-                try { window.DshTavernNative?.haptic?.("threshold"); } catch (_) {}
-            }
-            const button = press.button;
             const sessionId = current.current;
             // 松手紧跟一次 click，这次点击属于长按，不能把输入框的内容发出去。
             mutedUntil = Date.now() + 900;
-            mutedButton = button;
+            mutedButton = press.button;
             if (trace) {
                 trace.classList.add("is-fired");
                 trace.querySelector("span").textContent = globalThis.__dshTavernT?.("playControls.ce456c34") ?? "正在重新生成正文…";
                 traceTimer = window.setTimeout(clearTrace, 650);
             }
-            // 每次完成长按都进入同一个提交流程；忙碌、目标与历史校验由 regenBody 决定并上报原因。
+            if (press.pointerType === "touch") {
+                // 原生震动和正文切换都可能阻塞 WebView。rAF 仍在绘制前，下一任务再提交，
+                // 让完整描边和勾号先上屏。切后台停帧时也不能丢掉已确认的长按。
+                await new Promise(resolve => {
+                    const frame = window.requestAnimationFrame(() => {
+                        window.clearTimeout(fallback);
+                        window.setTimeout(resolve, 0);
+                    });
+                    const fallback = window.setTimeout(() => {
+                        window.cancelAnimationFrame(frame);
+                        resolve();
+                    }, 100);
+                });
+                try { window.DshTavernNative?.haptic?.("threshold"); } catch (_) {}
+            }
+            // submitBodyRegeneration 已在请求开始和结束时通知正文刷新。
             try {
-                notifyRegenerating(sessionId, true);
                 await interactions.submitBodyRegeneration(sessionId, { tail: null, fresh: true }, "");
             }
             catch (error) { /* interactions 已经上报这次失败（错误中心里有完整原因） */ }
             finally {
                 // 正文换了、视图与故事列表一起收尾，玩家不必刷新页面看新的一楼。
-                notifyRegenerating(sessionId, false);
                 notifyTavernDataChanged(["sessions"], "play-controls");
             }
         }

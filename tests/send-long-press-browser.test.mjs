@@ -294,6 +294,53 @@ test('触屏按住 1 秒稳定重新生成，轻微移动不会取消', async t 
   assert.equal(await page.evaluate(() => window.__sends), 0)
 })
 
+test('触屏长按先画出完整描边和勾号，再触发原生震动与正文刷新', async t => {
+  const backend = fixture()
+  const { page, center } = await open(t, backend, { mobile: true })
+  await page.evaluate(() => {
+    const events = window.__holdEvents = []
+    window.DshTavernNative = { haptic(kind) { events.push(kind) } }
+    window.addEventListener('dsh-tavern-story-mutated', () => events.push('refresh'))
+    // 在绘制帧里观察结果。只改 DOM 随即同步调用原生接口，屏幕仍会停在未画完的上一帧。
+    requestAnimationFrame(function observe() {
+      const layer = document.querySelector('.dsh-tavern-send-trace.is-fired')
+      if (!layer) return requestAnimationFrame(observe)
+      const line = layer.querySelector('.dsh-tavern-send-rail rect')
+      const check = layer.querySelector('.dsh-tavern-send-disc svg:last-child')
+      if (parseFloat(getComputedStyle(line).strokeDashoffset) === 0 && getComputedStyle(check).display !== 'none') {
+        events.push('confirmed')
+      }
+    })
+  })
+  await touchHold(page, center)
+  const events = await page.evaluate(() => window.__holdEvents)
+  // 快速返回的请求只在开始和结束时各刷新一次。
+  assert.deepEqual(events, ['confirmed', 'threshold', 'refresh', 'refresh'])
+  assert.equal(regenerations(backend).length, 1)
+  assert.equal(await page.evaluate(() => window.__sends), 0)
+})
+
+test('触屏长按确认时 WebView 暂停绘制，恢复后仍只提交一次', async t => {
+  const backend = fixture()
+  const { page, center } = await open(t, backend, { mobile: true })
+  await page.evaluate(() => {
+    const { requestAnimationFrame, cancelAnimationFrame } = window
+    const frames = new Set()
+    window.requestAnimationFrame = callback => { frames.add(callback); return callback }
+    window.cancelAnimationFrame = callback => frames.delete(callback)
+    window.resumeFrames = () => {
+      Object.assign(window, { requestAnimationFrame, cancelAnimationFrame })
+      for (const callback of frames) requestAnimationFrame(callback)
+    }
+  })
+  await touchHold(page, center)
+  assert.equal(regenerations(backend).length, 1)
+  await page.evaluate(() => window.resumeFrames())
+  await page.waitForTimeout(100)
+  assert.equal(regenerations(backend).length, 1)
+  assert.equal(await page.evaluate(() => window.__sends), 0)
+})
+
 test('触屏长按沿整张输入卡描边，滑开清除，按满后展示确认并保留草稿', async t => {
   const backend = fixture()
   const { page, center } = await open(t, backend, { mobile: true })
