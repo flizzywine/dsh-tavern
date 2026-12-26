@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798243996941,
+  "lastUpdate": 1798246701053,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4698,6 +4698,60 @@ window.BENCHMARK_DATA = {
             "value": 73.65,
             "unit": "MB",
             "extra": "min=73.54, max=74.29, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "542f1e3059257e71a69a57ca121b3f55328d0d8c",
+          "message": "fix(plugins): pin a concrete version before using the CDN fallback (#2302)\n\n* fix(plugins): pin a concrete version before using the CDN fallback\n\n* test(plugins): expose silent CDN version switches and case-sensitive ref loss\n\n* fix(plugins): distinguish case-sensitive refs from HEAD on CDN fallback\n\n* test(plugins): require a confirmed default version before installing or updating\n\n* fix(plugins): stop CDN fallback when the default version cannot be confirmed\n\n---------\n\nCo-authored-by: DSH Ops <dsh-ops@localhost>",
+          "timestamp": "2026-12-26T09:52:37+09:00",
+          "tree_id": "875da2c48beb70a64d08b4650ad8d031a8abb7f8",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/542f1e3059257e71a69a57ca121b3f55328d0d8c"
+        },
+        "date": 1798246700306,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 356,
+            "unit": "ms",
+            "extra": "min=352, max=364, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1870,
+            "unit": "ms",
+            "extra": "min=1837, max=1902, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 547,
+            "unit": "ms",
+            "extra": "min=538, max=557, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=100, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.04,
+            "unit": "MB",
+            "extra": "min=69.06, max=72.38, runs=3"
           }
         ]
       }
