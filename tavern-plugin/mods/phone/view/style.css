@@ -240,6 +240,7 @@ body[data-scheme=dark] #settings-app, body[data-scheme=dark] #phone-app, body[da
 #settings-app .nav-title { font: 600 17px/22px var(--sys); }
 #settings-app .nav-back { height: 44px; min-width: 44px; font-size: 17px; gap: 3px; color: var(--accent); }
 #settings-app .nav-back svg { width: 12px; height: 22px; }
+#accounts-exit { left: auto; right: 6px; justify-content: center; }
 #settings-app .large { padding: 2px 20px 16px; font: 700 34px/41px var(--sys); letter-spacing: .01em; }
 #settings-app .group { margin: 0 20px 24px; border-radius: 10px; }
 #settings-app .group > button:focus-visible { border-radius: 10px; }
