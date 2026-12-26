@@ -20,12 +20,12 @@ function createTavernSendMotion(view) {
             initialRadius: "8px"
         },
         native: {
-            launchMs: 165,
+            launchMs: 185,
             holdMs: 260,
             fadeMs: 150,
             waitMs: 850,
-            minFlightMs: 315,
-            maxFlightMs: 405,
+            minFlightMs: 300,
+            maxFlightMs: 365,
             easing: "cubic-bezier(.32,.06,.24,1)"
         },
         desktop: {
@@ -230,11 +230,12 @@ function createTavernSendMotion(view) {
         return r && [r.left, r.top, r.width, r.height].every(Number.isFinite) &&
             r.width > 0 && r.height > 0;
     }
-    function nativeRect(origin) {
+    function nativeRect(origin, draft) {
         if (!origin || !Number.isFinite(origin.viewportWidth) || origin.viewportWidth <= 0) return null;
         const scale = view.innerWidth / origin.viewportWidth;
         const r = { left: origin.left * scale, top: origin.top * scale,
             width: origin.width * scale, height: origin.height * scale };
+        if (origin.layout?.lines?.length) r.layout = { ...origin.layout, scale, draft };
         return validRect(r) ? r : null;
     }
     function visible(node) {
@@ -308,7 +309,7 @@ function createTavernSendMotion(view) {
         cancel();
         const card = root.closest("[data-composer-card]");
         const profile = resolveProfile(source);
-        const rawRect = source === "native" ? nativeRect(origin) : root.getBoundingClientRect();
+        const rawRect = source === "native" ? nativeRect(origin, snapshot.draft) : root.getBoundingClientRect();
         if (!validRect(rawRect)) return;
         const rect = profile === "desktop" ? measureDesktopOrigin(root, rawRect) : rawRect;
         if (!validRect(rect)) return;
@@ -506,13 +507,38 @@ function createTavernSendMotion(view) {
         }
         finishFlight(job, animation, flight);
     }
-    // The Android field is in a separate dialog above the WebView. Its bounds
-    // describe the entire editor, including empty space, not the text. Lift a
-    // compact bubble while the card recedes, even for a synchronous user row.
-    function launchNative(job, target) {
-        const cfg = PROFILES.native, box = job.rect;
-        const layer = makeLayer(job);
-        const theme = view.getComputedStyle(job.root);
+    // Each SVG baseline is the one drawn by EditText, in physical pixels.
+    // Keep the original UTF-16 offsets (including leading whitespace) until
+    // the native field has faded out. A scrolled draft may start mid-line.
+    function nativeTextPreview(layer, box) {
+        const { lines, fontSize, color, clipTop, clipBottom, scale, draft } = box.layout;
+        const left = Math.min(...lines.map(line => line.left));
+        const width = Math.max(...lines.map(line => line.left + line.width)) - left;
+        const height = clipBottom - clipTop;
+        if (!(width > 0 && height > 0)) return false;
+        const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", [left, clipTop, width, height].join(" "));
+        Object.assign(svg.style, { display: "block", width: width * scale + "px", height: height * scale + "px",
+            overflow: "hidden", font: fontSize + "px sans-serif", whiteSpace: "pre",
+            fill: "#" + color.toString(16).padStart(6, "0") });
+        for (const line of lines) {
+            const run = doc.createElementNS(svg.namespaceURI, "text");
+            run.setAttribute("x", line.left);
+            run.setAttribute("y", line.baseline);
+            run.setAttribute("textLength", line.width);
+            run.setAttribute("lengthAdjust", "spacingAndGlyphs");
+            run.textContent = draft.slice(line.start, line.end);
+            svg.appendChild(run);
+        }
+        layer.replaceChildren(svg);
+        Object.assign(layer.style, {
+            left: box.left + left * scale - 14 + "px", top: box.top + clipTop * scale - 6 + "px",
+            width: width * scale + 28 + "px", height: height * scale + 12 + "px", padding: "6px 14px"
+        });
+        return true;
+    }
+    // Older APKs only report the bounds of the entire field.
+    function estimatedNativePreview(layer, box) {
         const left = Math.max(4, box.left - 14);
         const lines = Math.max(1, Math.min(4, Math.floor((box.height - 20) / 24)));
         const preview = doc.createElement("span");
@@ -523,29 +549,41 @@ function createTavernSendMotion(view) {
         Object.assign(layer.style, {
             left: left + "px", width: "max-content", height: "auto",
             maxWidth: Math.min(box.width + 28, view.innerWidth * .82, view.innerWidth - left - 8) + "px",
-            padding: "10px 14px", borderRadius: "22px",
-            fontSize: "17px", lineHeight: "24px",
+            padding: "10px 14px", fontSize: "17px", lineHeight: "24px"
+        });
+    }
+    function launchNative(job, target) {
+        const cfg = PROFILES.native, box = job.rect;
+        const layer = makeLayer(job);
+        const theme = view.getComputedStyle(job.root);
+        const measured = box.layout && nativeTextPreview(layer, box);
+        if (!measured) estimatedNativePreview(layer, box);
+        Object.assign(layer.style, {
+            borderRadius: "22px",
             backgroundColor: theme.getPropertyValue("--dsw-specific-bubble").trim() || "Canvas",
             color: theme.getPropertyValue("--dsw-alias-label-primary").trim() || job.sourceSnap.style.color,
-            boxShadow: "0 0 0 1px var(--fork-accent, currentColor), 0 10px 24px rgba(0,0,0,.20)",
-            willChange: "transform, opacity"
+            boxShadow: "0 6px 18px rgba(0,0,0,.13)", willChange: "transform, opacity"
         });
         doc.body.appendChild(layer);
         if (typeof layer.animate !== "function") return dispose(job);
         const rect = layer.getBoundingClientRect();
-        const top = box.top + Math.max(0, (Math.min(box.height, lines * 24 + 20) - rect.height) / 2);
-        layer.style.top = top + "px";
-        const lift = Math.max(0, Math.min(44, top - 12));
-        const right = Math.max(0, Math.min(18, view.innerWidth - left - rect.width * 1.035 - 8));
+        if (!measured) layer.style.top = box.top + Math.max(0, (Math.min(box.height, 116) - rect.height) / 2) + "px";
+        const lift = Math.max(0, Math.min(34, rect.top - 12));
+        const right = Math.max(0, Math.min(12, view.innerWidth - rect.right - 8));
+        const surface = theme.getPropertyValue("--dsw-specific-input-major").trim() || layer.style.backgroundColor;
         hideSource(job);
         if (target) takeTarget(job, target);
         job.phase = layer.dataset.dshSendPhase = "launch";
-        // Keep the lift separate from flight time. Keyboard dismissal can
-        // occupy several WebView frames before the new row is in view.
+        // Hold the glyphs still through the dialog crossfade. Grow the
+        // background under them before lifting, without a ring or zoom.
+        const rest = "translate3d(0,0,0)";
+        layer.style.transform = "translate3d(" + right + "px," + (-lift) + "px,0)";
         const animation = layer.animate([
-            { transform: "translate3d(0,0,0) scale(.96)" },
-            { transform: "translate3d(" + right + "px," + (-lift) + "px,0) scale(1.035)" }
-        ], { duration: cfg.launchMs, easing: "cubic-bezier(.2,.65,.35,1)", fill: "forwards" });
+            { transform: rest, backgroundColor: surface,
+                boxShadow: "0 0 0 rgba(0,0,0,0)", borderRadius: "10px" },
+            { transform: rest, boxShadow: "0 0 0 rgba(0,0,0,0)", offset: .42, easing: "cubic-bezier(.35,0,.45,1)" },
+            { transform: layer.style.transform }
+        ], { duration: cfg.launchMs, fill: "backwards" });
         waitForTarget(job, animation);
     }
     function takeTarget(job, target) {
@@ -566,7 +604,7 @@ function createTavernSendMotion(view) {
         job.flightEnd = end;
         // Lay out the actual line breaks only once. Reveal extra lines by
         // opening the bottom edge, never by squeezing or fading the text.
-        layer.textContent = job.text;
+        const preview = layer.firstElementChild;
         styleFlightBubble(layer, end, style);
         Object.assign(layer.style, { maxWidth: "none", border: style.border, boxShadow: style.boxShadow });
         const x = start.left - end.left, y = start.top - end.top;
@@ -579,9 +617,12 @@ function createTavernSendMotion(view) {
             backgroundColor: current.backgroundColor, boxShadow: current.boxShadow, opacity: current.opacity
         };
         if (Math.abs(start.height - end.height * scale) > 4) from.height = start.height / scale + "px";
+        Object.assign(preview.style, { position: "absolute", left: "0", top: "0", padding: current.padding,
+            boxSizing: "border-box", width: start.width + "px", height: start.height + "px",
+            transformOrigin: "top left", transform: "scale(" + (1 / scale) + ")" });
         const animation = layer.animate([
             from,
-            { transform: "translate3d(" + x * .46 + "px," + (y * .5 - arc) + "px,0) scale(1.035)",
+            { transform: "translate3d(" + x * .46 + "px," + (y * .5 - arc) + "px,0) scale(1)",
                 boxShadow: "0 8px 20px rgba(0,0,0,.16)", opacity: 1, offset: .52 },
             { transform: "translate3d(0,0,0) scale(1)", boxShadow: shadow(style.boxShadow), opacity: 1 }
         ], { duration: flight, easing: cfg.easing, fill: "forwards" });
@@ -848,6 +889,9 @@ function createTavernSendMotion(view) {
                         // not yank the bubble away from the Android field.
                         const anchor = job.flightEnd || r;
                         const progress = job.flightEnd ? job.animation.effect.getComputedTiming().progress ?? 0 : 1;
+                        // Switch wrapping once, in motion. Fading the two
+                        // layouts over each other makes the glyphs double.
+                        if (job.flightEnd && progress >= .3 && job.layer.firstElementChild) job.layer.textContent = job.text;
                         const left = anchor.left + (r.left - anchor.left) * progress;
                         const top = anchor.top + (r.top - anchor.top) * progress;
                         if (Math.abs(left - job.destination.left) > .5 || Math.abs(top - job.destination.top) > .5) {

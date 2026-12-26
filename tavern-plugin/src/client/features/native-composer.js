@@ -156,7 +156,8 @@ function createNativeComposer() {
         const phrases = nativeComposerQuickItems(quick.phrases, 12);
         const request = ++serial;
         const message = {
-            type: "open", request, text, dark, accent, sendMotion: typeof tavernSendMotion !== "undefined" && tavernSendMotion.enabled(), labels: nativeComposerLabels(projection),
+            type: "open", request, text, dark, accent, sendMotion: typeof tavernSendMotion !== "undefined" && tavernSendMotion.enabled(),
+            sendLayout: true, labels: nativeComposerLabels(projection),
             characters, suggestions, phrases,
             caret: last?.rev === snapshot.draftRev ? last.caret : text.length,
             attachments: snapshot.attachmentIds.length > 0,

@@ -125,6 +125,47 @@ test('APK 以原生坐标和实际文字宽度起飞，宿主点击不覆盖起�
   assert.equal(await page.locator('[data-dsh-send-handoff], [data-dsh-send-source-hidden]').count(), 0)
 })
 
+test('APK 从滚动后可见的文字原位接手，按原生基线、字号和颜色绘制，不缩放或描边', async t => {
+  const page = await open(t)
+  const state = await page.evaluate(() => {
+    const draft = '  已经滚出屏幕🙂\n窗边\n最后一行'
+    input.state.getSnapshot = () => ({ draft, phase: 'plain' })
+    const start = draft.indexOf('窗边')
+    motion.arm('s', input, 'native', {
+      left: 56, top: 700, width: 668, height: 120, viewportWidth: 780,
+      layout: { fontSize: 36, color: 0x29241f, clipTop: 12, clipBottom: 108, lines: [
+        { start, end: start + 2, left: 4, width: 72, baseline: 48 },
+        { start: start + 3, end: draft.length, left: 4, width: 144, baseline: 96 }
+      ] }
+    })
+    motion.admit('s', draft.trim(), 'scroll')
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const anim = layer.getAnimations()[0]
+    anim.pause()
+    function frame(ms) {
+      anim.currentTime = ms
+      const runs = [...layer.querySelectorAll('text')]
+      return runs.map(run => {
+        const matrix = run.getScreenCTM()
+        const pos = run.getStartPositionOfChar(0).matrixTransform(matrix)
+        return { text: run.textContent, x: Math.round(pos.x), y: Math.round(pos.y),
+          fontSize: Math.round(parseFloat(getComputedStyle(run).fontSize) * matrix.d),
+          color: getComputedStyle(run).fill }
+      })
+    }
+    const first = frame(0), still = frame(60), raised = frame(175)
+    motion.cancel()
+    return { first, still, raised }
+  })
+  assert.deepEqual(state.first, [
+    { text: '窗边', x: 30, y: 374, fontSize: 18, color: 'rgb(41, 36, 31)' },
+    { text: '最后一行', x: 30, y: 398, fontSize: 18, color: 'rgb(41, 36, 31)' }
+  ])
+  assert.deepEqual(state.still, state.first)
+  assert.ok(state.raised[0].y < state.first[0].y - 25)
+  assert.equal(state.raised[0].fontSize, state.first[0].fontSize)
+})
+
 test('APK 同步出现的长消息先随键盘收起，换行固定，滚动与替换不重播也不扯动起点', async t => {
   const page = await open(t)
   const launch = await page.evaluate(() => {

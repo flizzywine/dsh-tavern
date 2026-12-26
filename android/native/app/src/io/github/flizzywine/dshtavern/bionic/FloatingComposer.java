@@ -13,6 +13,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
@@ -103,6 +104,31 @@ final class FloatingComposer extends TavernPageChannel {
         return new JSONObject().put("left", from[0] - to[0]).put("top", from[1] - to[1])
                 .put("width", field.getWidth()).put("height", field.getHeight())
                 .put("viewportWidth", page.getWidth());
+    }
+
+    // Carry only the visible run offsets and baselines. The result already
+    // contains the UTF-16 text. Keep TextView's gravity and scroll in the same
+    // physical coordinate system as sendOrigin, including partial edge lines.
+    private void addSendLayout(JSONObject origin, EditText field) throws JSONException {
+        Layout layout = field.getLayout();
+        if (layout == null || layout.getLineCount() == 0) return;
+        int left = field.getCompoundPaddingLeft() - field.getScrollX();
+        int top = field.getBaseline() - layout.getLineBaseline(0) - field.getScrollY();
+        int clipTop = field.getExtendedPaddingTop();
+        int clipBottom = field.getHeight() - field.getExtendedPaddingBottom();
+        JSONArray lines = new JSONArray();
+        int first = layout.getLineForVertical(clipTop - top);
+        for (int i = first; i < layout.getLineCount() && layout.getLineTop(i) + top < clipBottom; i++) {
+            int start = layout.getLineStart(i), end = layout.getLineVisibleEnd(i);
+            if (end <= start) continue;
+            lines.put(new JSONObject().put("start", start).put("end", end)
+                    .put("left", left + layout.getLineLeft(i))
+                    .put("width", layout.getLineRight(i) - layout.getLineLeft(i))
+                    .put("baseline", top + layout.getLineBaseline(i)));
+        }
+        if (lines.length() > 0) origin.put("layout", new JSONObject()
+                .put("fontSize", field.getTextSize()).put("color", field.getCurrentTextColor() & 0xffffff)
+                .put("clipTop", clipTop).put("clipBottom", clipBottom).put("lines", lines));
     }
 
     private void postComposerResult(int request, EditText field, boolean send, JSONObject origin) throws JSONException {
@@ -1324,6 +1350,7 @@ final class FloatingComposer extends TavernPageChannel {
         send.setAlpha(enabled ? 1f : .4f);
         // Keep old frontends compatible. Only the new page explicitly opts in.
         final boolean animateSend = event.optBoolean("sendMotion", false) && ValueAnimator.areAnimatorsEnabled();
+        final boolean blendText = event.optBoolean("sendLayout", false);
         final boolean[] sent = {false};
         final boolean[] exiting = {false};
         send.setOnClickListener(v -> {
@@ -1335,6 +1362,7 @@ final class FloatingComposer extends TavernPageChannel {
             }
             try {
                 JSONObject origin = sendOrigin(field);
+                if (blendText && origin != null) addSendLayout(origin, field);
                 // Admission and the existing revision/caret checks on the page
                 // happen immediately; dismissal is no longer the submission gate.
                 sent[0] = true;
@@ -1346,7 +1374,8 @@ final class FloatingComposer extends TavernPageChannel {
                 panel.dismiss();
                 return;
             }
-            field.setAlpha(0f);
+            field.setCursorVisible(false);
+            if (!blendText) field.setAlpha(0f);
             send.setClickable(false);
             send.animate().scaleX(.84f).scaleY(.84f).setDuration(90).start();
             ValueAnimator launch = ValueAnimator.ofFloat(0f, 1f);
@@ -1358,9 +1387,10 @@ final class FloatingComposer extends TavernPageChannel {
                 send.invalidate();
             });
             launch.start();
-            // The page starts its draft flight on admission; clear the native
-            // card fast enough that the flight is not hidden behind it.
-            row.animate().translationY(dp(22)).alpha(0f).setDuration(135).start();
+            // Fade the actual EditText in place over its aligned WebView
+            // counterpart. Following the IME here would pull the two apart.
+            row.animate().translationY(blendText ? 0 : dp(22)).alpha(0f)
+                    .setDuration(blendText ? 110 : 135).start();
             ValueAnimator shade = ValueAnimator.ofInt(0x44, 0);
             shade.setDuration(160);
             shade.addUpdateListener(anim -> {
@@ -1376,7 +1406,7 @@ final class FloatingComposer extends TavernPageChannel {
         backdrop.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
                 WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
             @Override public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
-                if (exiting[0] && dialog == panel) {
+                if (!blendText && exiting[0] && dialog == panel) {
                     Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
                             | WindowInsets.Type.ime());
                     backdrop.setPadding(safe.left + dp(9), safe.top + dp(6), safe.right + dp(9), safe.bottom + dp(8));
@@ -1393,6 +1423,7 @@ final class FloatingComposer extends TavernPageChannel {
             boolean seenKeyboard;
             @Override public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
                 boolean visible = insets.isVisible(WindowInsets.Type.ime());
+                if (blendText && exiting[0]) return insets;
                 if (seenKeyboard && !visible) {
                     // The final insets are reported before the animation frames.
                     // A sending dialog follows onProgress and closes onEnd.
