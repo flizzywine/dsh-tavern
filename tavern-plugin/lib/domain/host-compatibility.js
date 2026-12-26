@@ -2,6 +2,13 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+const COMPATIBILITY_POLICY_URL = new URL('../../../config/dsh-compatibility.json', import.meta.url)
+
+let defaultPolicy
+function readDefaultPolicy() {
+  return (defaultPolicy ||= JSON.parse(readFileSync(COMPATIBILITY_POLICY_URL, 'utf8')))
+}
+
 function parseVersion(version) {
   const match = String(version || '').match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/)
   return match && { core: match.slice(1, 4).map(Number), pre: match[4] ? match[4].split('.') : [] }
@@ -50,10 +57,19 @@ export function classifyHostVersion(version, policy) {
     : `${result.reason}，酒馆可能无法正常使用。支持的版本：${result.allowedRange}。`
   return Object.freeze({ ...result, packageName: '@deepseek-ai/dsh-session', message })
 }
+export function isPreviewHost(host) {
+  if (host?.status === 'blocked') return false
+  const version = typeof host === 'string' ? host : host?.version
+  if (typeof version !== 'string' || !version.trim()) return false
+  const policy = readDefaultPolicy()
+  return Boolean(policy?.previewDshVersions?.includes(version))
+    && !policy?.blockedDshVersions?.includes(version)
+}
+
 // Resolve from the actual host dependency, not PATH or another installed CLI.
 // Called once during plugin startup; the returned immutable value is reused.
 export function readHostCompatibility({ resolveHost, read = readFileSync } = {}) {
-  const policy = JSON.parse(read(new URL('../../../config/dsh-compatibility.json', import.meta.url), 'utf8'))
+  const policy = JSON.parse(read(COMPATIBILITY_POLICY_URL, 'utf8'))
   let version = ''
   try {
     const resolve = resolveHost || (() => {

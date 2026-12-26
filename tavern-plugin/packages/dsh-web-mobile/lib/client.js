@@ -6053,7 +6053,18 @@ function modalOpen() {
   return foreignModalOpen();
 }
 function takeoverActive() {
-  return document.documentElement.hasAttribute("data-dsh-taskboard-active") || document.documentElement.hasAttribute("data-dsh-ssh-active") || document.querySelector("[data-conversation-composer-overlay]") !== null;
+  if (document.documentElement.hasAttribute("data-dsh-taskboard-active") || document.documentElement.hasAttribute("data-dsh-ssh-active") || document.querySelector("[data-conversation-composer-overlay]") !== null) {
+    return true;
+  }
+  for (const el of document.querySelectorAll("[data-trajectory-scroll]")) {
+    if (el.closest('[hidden], [aria-hidden="true"]')) continue;
+    const style = getComputedStyle(el);
+    if (style.pointerEvents === "none" || style.visibility !== "visible") continue;
+    if (el.checkVisibility?.({ checkOpacity: true }) === false) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) return true;
+  }
+  return false;
 }
 function selectionOwnsStroke() {
   if (typeof window === "undefined") return false;
@@ -9238,13 +9249,13 @@ function platformDeps() {
     download: downloadFile
   };
 }
-function useFileShare(sessionId, readFileRange, t) {
+function useFileShare(sessionId, readFileRange, t, hostId) {
   const [busyPath, setBusyPath] = (0, import_react.useState)(null);
   const [notice, setNotice] = (0, import_react.useState)(null);
   const inFlight = (0, import_react.useRef)(null);
   const seq = (0, import_react.useRef)(0);
-  const latest = (0, import_react.useRef)({ sessionId, readFileRange, t });
-  latest.current = { sessionId, readFileRange, t };
+  const latest = (0, import_react.useRef)({ sessionId, hostId, readFileRange, t });
+  latest.current = { sessionId, hostId, readFileRange, t };
   (0, import_react.useEffect)(() => () => inFlight.current?.abort(), []);
   const announce = (0, import_react.useCallback)((text) => {
     if (HostToastComponent === void 0) {
@@ -9259,9 +9270,13 @@ function useFileShare(sessionId, readFileRange, t) {
     const controller = new AbortController();
     inFlight.current = controller;
     setBusyPath(path);
-    const { sessionId: id, readFileRange: read, t: tr } = latest.current;
+    const { sessionId: id, hostId: targetHostId, readFileRange: read, t: tr } = latest.current;
     const run = async () => {
-      const { parts } = await readWholeFile((p, range, signal) => read(id, p, range, signal), path, controller.signal);
+      const { parts } = await readWholeFile(
+        (p, range, signal) => read(id, p, range, signal, targetHostId),
+        path,
+        controller.signal
+      );
       const name = fileNameOf(path);
       const file = new File(parts, name, { type: mimeTypeOf(name) });
       const outcome = await deliverFile(file, platformDeps());
@@ -9292,8 +9307,8 @@ function IconWarning() {
   const Icon = hostWarningIcon;
   return Icon === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Icon, {});
 }
-function FilePreviewShareButton({ absolutePath, sessionId, readFileRange, t }) {
-  const { busyPath, share, toast } = useFileShare(sessionId, readFileRange, t);
+function FilePreviewShareButton({ absolutePath, hostId, sessionId, readFileRange, t }) {
+  const { busyPath, share, toast } = useFileShare(sessionId, readFileRange, t, hostId);
   const busy = busyPath !== null;
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
     /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
@@ -9312,8 +9327,8 @@ function FilePreviewShareButton({ absolutePath, sessionId, readFileRange, t }) {
   ] });
 }
 var ROW_BUTTON = "file-share-row";
-function FilesRowShare({ sessionId, readFileRange, t }) {
-  const { busyPath, share, toast } = useFileShare(sessionId, readFileRange, t);
+function FilesRowShare({ hostId, sessionId, readFileRange, t }) {
+  const { busyPath, share, toast } = useFileShare(sessionId, readFileRange, t, hostId);
   const anchorRef = (0, import_react.useRef)(null);
   const latest = (0, import_react.useRef)({ busyPath, share, t });
   latest.current = { busyPath, share, t };
@@ -9387,11 +9402,33 @@ function FilesRowShare({ sessionId, readFileRange, t }) {
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/file-share.ts
 function installFileShare(ctx) {
-  ctx.inject(["slots", "locale", "remote", "remote.workspaceFiles"], (scope) => {
-    scope.effect(() => scope.locale.register(FILE_SHARE_NS, { zh: fileShareZh, en: fileShareEn }), "dsh-web-mobile: file-share dictionaries");
-    const remote = scope.remote;
+  let mounted = false;
+  const mount = (scope) => {
+    if (mounted) return;
+    scope.effect(() => {
+      const stopLocale = scope.locale.register(FILE_SHARE_NS, { zh: fileShareZh, en: fileShareEn });
+      mounted = true;
+      return () => {
+        mounted = false;
+        stopLocale();
+      };
+    }, "dsh-web-mobile: file-share dictionaries");
+    const useTarget = typeof ctx.sessions?.searchStream === "function";
+    const { remote } = scope;
     const inject2 = () => ({
-      readFileRange: (sessionId, path, range, signal) => remote.workspaceFiles.readBytes(sessionId, path, { range }, signal)
+      readFileRange: (sessionId, path, range, signal, hostId) => {
+        if (useTarget) {
+          const target = hostId ? { path, hostId } : { path };
+          return remote.workspaceFiles.readBytes(sessionId, target, { range }, signal);
+        }
+        if (hostId) {
+          return Promise.resolve({
+            ok: false,
+            error: { code: "workspace-file/remote-unsupported" }
+          });
+        }
+        return remote.workspaceFiles.readBytes(sessionId, path, { range }, signal);
+      }
     });
     installMobileEffect(scope, "dsh-web-mobile: file share", () => {
       const stops = [
@@ -9414,7 +9451,10 @@ function installFileShare(ctx) {
         for (const stop of stops) stop();
       };
     });
-  });
+  };
+  for (const service of ["remote:workspaceFiles", "remote.workspaceFiles"]) {
+    ctx.inject(["slots", "locale", "remote", service], mount);
+  }
 }
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/core/sessions-compat.ts

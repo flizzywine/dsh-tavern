@@ -14,6 +14,7 @@ import {
   requestFailureOf,
 } from '../tavern-plugin/lib/domain/provider-overflow.js'
 import { createTavernRetryLimiter } from '../tavern-plugin/lib/domain/tavern-retry-limiter.js'
+import { isPreviewHost } from '../tavern-plugin/lib/domain/host-compatibility.js'
 import { registerRequestHooks } from '../tavern-plugin/lib/hooks/request.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 import { createWholeReadGuard, scopeTurnHooks } from '../tavern-plugin/lib/domain/whole-read-guard.js'
@@ -69,7 +70,12 @@ function makeSession(id = 'play-session') {
 }
 
 test('a bridged request failure triggers Tavern overflow handling only on the native event', async () => {
-  for (const version of ['0.3.0-rc.4', '0.4.0-alpha.1']) {
+  for (const [version, expectedIndex] of [
+    ['0.3.0-rc.4', 1],
+    ['0.4.0-alpha.1', 0],
+    ['0.4.0-alpha.2', 0],
+    ['0.4.0-alpha.3', 1],
+  ]) {
     const ctx = createWaterfallCtx()
     let compacted = 0
     registerRequestHooks({
@@ -86,7 +92,8 @@ test('a bridged request failure triggers Tavern overflow handling only on the na
       ctx.dispatch('agent/request-error', { ...base, failure }),
     ])
     assert.equal(compacted, 1)
-    assert.deepEqual(decisions[version === '0.4.0-alpha.1' ? 0 : 1], { kind: 'retry' })
+    assert.deepEqual(decisions[expectedIndex], { kind: 'retry' })
+    assert.equal(decisions[1 - expectedIndex], undefined)
   }
 })
 
@@ -755,28 +762,32 @@ test('save import: createFromData ownership (no double data.close) and real seed
   }
 
   // Case 1: Normal 0.4.0 import via sessionData.create + agents.createFromData.
-  const okEnv = buildLoaderEnv()
-  const okResult = await okEnv.loaders.importGameSave({ fileB64: makeSaveB64() })
-  assert.equal(okEnv.createdCalls.map(c => c.kind).join(','), 'sessionData.create,agents.createFromData')
-  assert.equal(okEnv.closeCounts.get(okResult.sessionId), 1, 'data closed once when handle disposes')
-  assert.equal(okEnv.openWriters.size, 0)
-  assert.equal(okEnv.liveAgents.size, 0)
-  assert.equal(okEnv.workspaceSessions.has(okResult.sessionId), true)
-  assert.equal(existsSync(okEnv.sessionDirFor(okResult.sessionId)), true)
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2']) {
+    const okEnv = buildLoaderEnv({ version })
+    const okResult = await okEnv.loaders.importGameSave({ fileB64: makeSaveB64() })
+    assert.equal(okEnv.createdCalls.map(c => c.kind).join(','), 'sessionData.create,agents.createFromData')
+    assert.equal(okEnv.closeCounts.get(okResult.sessionId), 1, 'data closed once when handle disposes')
+    assert.equal(okEnv.openWriters.size, 0)
+    assert.equal(okEnv.liveAgents.size, 0)
+    assert.equal(okEnv.workspaceSessions.has(okResult.sessionId), true)
+    assert.equal(existsSync(okEnv.sessionDirFor(okResult.sessionId)), true)
+  }
 
   // Case 2: Seed written by sessionData.create, then agents.createFromData throws.
-  const failStartEnv = buildLoaderEnv({ failCreateFromData: true })
-  await assert.rejects(
-    failStartEnv.loaders.importGameSave({ fileB64: makeSaveB64() }),
-    /agent startup exploded after seed write/
-  )
-  const failedSessionId = failStartEnv.createdCalls[0].sessionId
-  assert.equal(failStartEnv.closeCounts.get(failedSessionId), 1, 'must NOT double-close data after createFromData fails')
-  assert.equal(existsSync(failStartEnv.sessionDirFor(failedSessionId)), false, 'persisted seed dir must be removed')
-  assert.equal(failStartEnv.workspaceSessions.has(failedSessionId), false, 'workspace must not retain session link')
-  assert.equal(failStartEnv.liveAgents.has(failedSessionId), false, 'agent registry must not retain failed agent')
-  assert.equal(failStartEnv.openWriters.size, 0, 'write handle must be released')
-  assert.equal(failStartEnv.reservations.size, 0, 'deletion reservation must be completed')
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2']) {
+    const failStartEnv = buildLoaderEnv({ failCreateFromData: true, version })
+    await assert.rejects(
+      failStartEnv.loaders.importGameSave({ fileB64: makeSaveB64() }),
+      /agent startup exploded after seed write/
+    )
+    const failedSessionId = failStartEnv.createdCalls[0].sessionId
+    assert.equal(failStartEnv.closeCounts.get(failedSessionId), 1, 'must NOT double-close data after createFromData fails')
+    assert.equal(existsSync(failStartEnv.sessionDirFor(failedSessionId)), false, 'persisted seed dir must be removed')
+    assert.equal(failStartEnv.workspaceSessions.has(failedSessionId), false, 'workspace must not retain session link')
+    assert.equal(failStartEnv.liveAgents.has(failedSessionId), false, 'agent registry must not retain failed agent')
+    assert.equal(failStartEnv.openWriters.size, 0, 'write handle must be released')
+    assert.equal(failStartEnv.reservations.size, 0, 'deletion reservation must be completed')
+  }
 
   // Validate preset setup before acquiring ownership of the session data.
   const failBeforeEnv = buildLoaderEnv({ failSetupBeforeCreateFromData: true })
@@ -968,6 +979,63 @@ test('P2 compaction: compactPressure wrappers in auto-compaction.js and host/com
   assert.deepEqual(await hostEngine.compactPressure({ session: { id: 'card-1' } }, { h: 3 }, ac.signal, true, false), { forwarded: true })
   assert.deepEqual(hostReceivedArgs[0], [{ session: { id: 'bg-1' } }, { h: 2 }, ac.signal, false, true])
   assert.deepEqual(hostReceivedArgs[1], [{ session: { id: 'card-1' } }, { h: 3 }, ac.signal, true, false])
+  // Alpha.2 omits the 5th arg; pass-through preserves the 4-arg call without appending extra args.
+  assert.deepEqual(await hostEngine.compactPressure({ session: { id: 'bg-1' } }, { h: 4 }, ac.signal, false), { forwarded: true })
+  assert.deepEqual(hostReceivedArgs[2], [{ session: { id: 'bg-1' } }, { h: 4 }, ac.signal, false])
+})
+
+test('installTavernCompaction enables preview overflow ownership for 0.4.0-alpha.1 and 0.4.0-alpha.2 only', async () => {
+  const ac = new AbortController()
+  for (const [version, expectedPreview] of [
+    ['0.4.0-alpha.1', true],
+    ['0.4.0-alpha.2', true],
+    ['0.3.0-rc.4', false],
+    ['0.4.0-alpha.3', false],
+  ]) {
+    let chatCompactionReads = 0
+    const nativeSummarize = async () => 'native-summary'
+    const hostEngine = {
+      async compactIfNeeded() { return null },
+      async compactNow() { return null },
+      async compactPressure() { return null },
+      async compactRegion() { return null },
+      summarize: nativeSummarize,
+    }
+    const ctx = {
+      on() {},
+      effect() {},
+      get: name => (name === 'agentPresets' ? { serviceFor: () => hostEngine } : name === 'compaction' ? hostEngine : undefined),
+      llm: { resolveModelInfo: async () => undefined },
+      logger: console,
+    }
+    const { configureAgentCompaction } = installTavernCompaction(ctx, {
+      agentRegistry: new Map(),
+      hostCompatibility: { version },
+      modelSelection: () => null,
+      foregroundSessionHost: {},
+      wholeReads: { allow: (_label, fn) => fn() },
+      readTavernSettings: async () => ({ contextCompaction: { mode: 'manual', rounds: 20, percent: 80, retainRounds: 10 } }),
+      runtimePrompt: () => '',
+      chatForSession: async () => { chatCompactionReads++; return null },
+      chatHeaderForSession: async id => (id === 'play-1' ? { id: 'c1', mode: 'story' } : null),
+      sessionStateForSession: async () => null,
+      taskStateReader: { forSession: async () => null },
+      chatPersistence: { readSlice: async () => null },
+      updateChat: async () => {},
+      updateChatHeader: async () => {},
+      sessionSignals: { publish() {} },
+      storyEvents: { emit() {} },
+      backgroundTasks: { activity: () => ({ busy: false }), exclusive: async (_id, fn) => fn() },
+      backgroundAgentRunner: { owns: () => false, requestContext: () => null },
+      getPluginApi: () => null,
+      queueSettlement: async () => {},
+    })
+
+    await configureAgentCompaction({ session: { id: 'play-1' } })
+    assert.equal(hostEngine.summarize !== nativeSummarize, expectedPreview, `summarize hook for ${version}`)
+    assert.equal(await hostEngine.compactIfNeeded({ session: { id: 'play-1' } }, 'context-overflow', ac.signal), null)
+    assert.equal(chatCompactionReads, expectedPreview ? 0 : 1, `foreground context-overflow bypass for ${version}`)
+  }
 })
 
 test('P2 compaction: cjk-compaction uses independent DEFAULT_CJK_COMPACTION_RETRIES=1 and DEFAULT_RETAIN_RATIO=0.16 without reusing maxOverflowRetries', async () => {
@@ -1047,8 +1115,11 @@ test('P2 compaction: cjk-compaction uses independent DEFAULT_CJK_COMPACTION_RETR
 })
 
 const bootModule = process.env.DSH_BOOT_MODULE
+const nativeVersion = bootModule
+  ? createRequire(bootModule)('@deepseek-ai/dsh-app-boot/package.json').version
+  : ''
 const native = {
-  skip: !bootModule || createRequire(bootModule)('@deepseek-ai/dsh-app-boot/package.json').version !== '0.4.0-alpha.1',
+  skip: !bootModule || !isPreviewHost(nativeVersion),
   timeout: 30000,
 }
 
@@ -1155,7 +1226,7 @@ test('real DSH 0.4.0: session-persistence-jsonl + sessionData.create + agents.cr
     ctx: wrappedCtx,
     dataRoot,
     tavernVersion: '3.1.0',
-    hostCompatibility: { version: '0.4.0-alpha.1' },
+    hostCompatibility: { version: nativeVersion },
     uid: prefix => `${prefix}-real-1`,
     agentDefaultModel: { currentSelection: () => ({ provider: 'fake', model: 'm' }) },
     sessionStore: ctx.get('sessions'),
@@ -1321,6 +1392,7 @@ test('real DSH 0.4.0: AgentLoop + BasicCompactionEngine + llm-retry honors Taver
     chatOverflowCompaction: async () => ({ changed: false }),
     ctx,
     foregroundStrategies: { prepareStep: async ({ decision }) => decision },
+    hostCompatibility: { version: nativeVersion },
     requestCoordinates: new Map(),
     requestIdForMessages: () => 'req-real',
     sessionStore: ctx.get('sessions'),

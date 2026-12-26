@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
 import { installCompactionRequestProjection } from '../tavern-plugin/lib/domain/compaction-request.js'
@@ -9,12 +10,16 @@ import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-req
 import { registerRequestHooks } from '../tavern-plugin/lib/hooks/request.js'
 import { summarizeNativeCompaction } from '../tavern-plugin/lib/domain/bounded-compaction.js'
 import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
+import { isPreviewHost } from '../tavern-plugin/lib/domain/host-compatibility.js'
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
+const nativeVersion = process.env.DSH_BOOT_MODULE
+  ? createRequire(process.env.DSH_BOOT_MODULE)('@deepseek-ai/dsh-app-boot/package.json').version
+  : ''
 
 for (const mode of ['history', 'single-message', 'failed-chunk', 'cancelled-chunk', 'truncated-chunk', 'tokenizer-drift', 'optimistic-drift']) {
   test(`32K native overflow recovery: ${mode}`, native, async t => {
     const { BasicCompactionEngine } = await import(new URL('../../dsh-compaction-basic/lib/index.js', pathToFileURL(process.env.DSH_BOOT_MODULE)))
-    const preview = typeof BasicCompactionEngine.prototype.routedBudgets === 'function'
+    const preview = isPreviewHost(nativeVersion)
     const window = 32768, calls = []
     let enforce = false, fault = mode
     const controller = new AbortController()
@@ -87,9 +92,9 @@ for (const foreground of [true, false]) {
   for (const fault of faults) test(`real AgentLoop: ${mode} overflow (${fault})`, native, async t => {
     const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
     const { BasicCompactionEngine } = await import(new URL('../../dsh-compaction-basic/lib/index.js', bootUrl))
-    const preview = typeof BasicCompactionEngine.prototype.routedBudgets === 'function'
-    if (!preview && fault !== 'none') return t.skip('alpha.1 request-finish fault matrix')
-    const hostCompatibility = { version: preview ? '0.4.0-alpha.1' : 'legacy' }
+    const preview = isPreviewHost(nativeVersion)
+    if (!preview && fault !== 'none') return t.skip('0.4 preview request-finish fault matrix')
+    const hostCompatibility = { version: nativeVersion }
     const capacity = 32768, trace = []
     const facts = Array.from({ length: 6 }, (_, i) => 'RECOVERY_FACT_' + i)
     const summaryFacts = new Set()
@@ -157,7 +162,7 @@ for (const foreground of [true, false]) {
     const id = agent.session.id
     chat = { id: 'test-game', sessionId: id, mode: fault === 'truncated-once' ? 'script' : 'story', messages: [] }
     for (let i = 0; i < facts.length; i++) {
-      // Alpha.1's preflight sees a genuinely oversized region. For older hosts
+      // Preview preflight sees a genuinely oversized region. For older hosts
       // exercise their ordinary terminal-event contract without the preview adapter.
       const text = facts[i] + ' old established story fact '.repeat(preview ? 1500 : 150)
       chat.messages.push(
