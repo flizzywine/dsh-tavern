@@ -4150,8 +4150,10 @@ header [class*="_headerMenuButton"] { display: none !important; }
 .dsh-tavern-script-code > summary:focus-visible, .dsh-tavern-script-code-scroll:focus-visible { outline: 2px solid var(--dsh-tavern-accent); outline-offset: -2px; }
 
 /* Native navigation portals must remain reachable above imported card overlays.
-   Card-owned roots are marked by the artifact scope, regardless of card format. */
-body.dsh-tavern-shell-active > :is([role="tree"], [role="menu"], [role="listbox"]):not([data-dsh-tavern-host-artifact]) {
+   Card-owned roots are marked by the artifact scope, regardless of card format.
+   Include data-model-menu (ModelSelect switches role to "group" in model/detail panes)
+   and data-menu-popup (searchable host menus). */
+body.dsh-tavern-shell-active > :is([role="tree"], [role="menu"], [role="listbox"], [data-model-menu], [data-menu-popup]):not([data-dsh-tavern-host-artifact]) {
   z-index: var(--dsh-z-portal-max) !important;
 }
 
