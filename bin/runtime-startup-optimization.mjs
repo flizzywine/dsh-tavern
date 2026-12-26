@@ -256,10 +256,14 @@ function writePatchedAtomically(file, content) {
   }
 }
 
-// Keep browser client bundles on disk instead of pinning ~25-50 MB of static
-// Buffers in Node RAM forever. Bundles are immutable and cached by the browser;
-// concurrent initial requests coalesce for 5 seconds before releasing memory.
-const CLIENT_MODULES_ONDEMAND_MARKER = '/* dsh-tavern-client-modules-ondemand-v1 */'
+// Keep installed package bundles on disk instead of pinning ~25-50 MB in Node RAM.
+// File-backed Loader entries (including Tavern plugins) can be replaced while an
+// advertised combo is still in flight. Capture their bytes with the graph revision.
+const CLIENT_MODULES_ONDEMAND_V1 = '/* dsh-tavern-client-modules-ondemand-v1 */'
+const CLIENT_MODULES_ONDEMAND_MARKER = '/* dsh-tavern-client-modules-ondemand-v2 */'
+const mutableClientSource = `function dshTavernMutableClientSource(name) {
+\treturn name.startsWith("file:") || name.startsWith(".") || isAbsolute(name);
+}`
 
 export function patchClientModulesOnDemand({ runtimeNodeModules } = {}) {
   if (!runtimeNodeModules) return false
@@ -284,6 +288,20 @@ export function patchClientModulesOnDemand({ runtimeNodeModules } = {}) {
   ]
   const matchedRebuilt = rebuiltVariants.find(([anchor]) => source.includes(anchor))
   const reconcileAnchor = '\t\t\tbundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),'
+  const bufferMutableRebuild = anchor => '\t\tconst bundle = dshTavernMutableClientSource(record.loaderName) ? readFileSync(record.meta.clientPath) : null;\n'
+    + anchor.replace('record.bundle = null;', 'record.bundle = bundle;')
+  const reconcileBundle = '\t\t\tbundle: dshTavernMutableClientSource(source.loaderName) ? this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)) : null,'
+
+  if (source.includes(CLIENT_MODULES_ONDEMAND_V1)) {
+    const oldRebuilt = rebuiltVariants.find(([, anchor]) => source.includes(anchor))
+    const oldReconcile = '\t\t\tbundle: null,'
+    const oldPrepare = `function prepareSource(resource) {\n\t${CLIENT_MODULES_ONDEMAND_V1}`
+    if (!oldRebuilt || !source.includes(oldReconcile) || !source.includes(oldPrepare)) return null
+    return writePatchedAtomically(file, source
+      .replace(oldPrepare, `${mutableClientSource}\nfunction prepareSource(resource) {\n\t${CLIENT_MODULES_ONDEMAND_MARKER}`)
+      .replace(oldRebuilt[1], bufferMutableRebuild(oldRebuilt[1]))
+      .replace(oldReconcile, reconcileBundle))
+  }
 
   if (!source.includes(prepareAnchor) || !source.includes(lazyAnchor) || !matchedRebuilt || !source.includes(reconcileAnchor)) {
     return null
@@ -292,17 +310,14 @@ export function patchClientModulesOnDemand({ runtimeNodeModules } = {}) {
   let patched = source
   patched = patched.replace(
     prepareAnchor,
-    `function prepareSource(resource) {\n\t${CLIENT_MODULES_ONDEMAND_MARKER}\n\tlet source = (resource.bundle ?? readFileSync(resource.clientPath)).toString("utf8");`,
+    `${mutableClientSource}\nfunction prepareSource(resource) {\n\t${CLIENT_MODULES_ONDEMAND_MARKER}\n\tlet source = (resource.bundle ?? readFileSync(resource.clientPath)).toString("utf8");`,
   )
   patched = patched.replace(
     lazyAnchor,
     `function lazyBody(produce) {\n\tlet result;\n\tlet timer;\n\treturn () => {\n\t\tif (result === void 0) {\n\t\t\tresult = Promise.resolve().then(produce).then((value) => {\n\t\t\t\tif (timer) clearTimeout(timer);\n\t\t\t\ttimer = setTimeout(() => { result = void 0; timer = void 0; }, 5000);\n\t\t\t\ttimer.unref?.();\n\t\t\t\treturn value;\n\t\t\t}).catch((error) => {\n\t\t\t\tresult = void 0;\n\t\t\t\tthrow error;\n\t\t\t});\n\t\t}\n\t\treturn result;\n\t};\n}`,
   )
-  patched = patched.replace(matchedRebuilt[0], matchedRebuilt[1])
-  patched = patched.replace(
-    reconcileAnchor,
-    '\t\t\tbundle: null,',
-  )
+  patched = patched.replace(matchedRebuilt[0], bufferMutableRebuild(matchedRebuilt[1]))
+  patched = patched.replace(reconcileAnchor, reconcileBundle)
 
   return writePatchedAtomically(file, patched)
 }

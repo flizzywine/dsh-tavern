@@ -53,6 +53,7 @@ import { installBundledTavernPlugins } from '../../bin/bundled-tavern-plugins.mj
 import { memoryBookLifecycle } from './memory-book-lifecycle.mjs'
 
 const memoryBookScenario = process.argv.includes('--memory-book-lifecycle')
+const cardPluginUpdate = process.argv.find(arg => arg.startsWith('--page-plugin-card-update='))?.split('=')[1]
 const pinScenario = process.argv.includes('--pin-panel')
 const displayScenario = pinScenario || process.argv.includes('--display-regression')
 const recoveryScenario = process.argv.includes('--surface-recovery')
@@ -350,7 +351,7 @@ try {
       assert.ok(url, 'DSH startup timeout')
       return url
     }
-    const checkPagePlugin = process.argv.includes('--page-plugin-update')
+    const checkPagePlugin = cardPluginUpdate || process.argv.includes('--page-plugin-update')
       ? await (await import('./page-plugin-update.mjs')).installPagePlugin(data, root) : null
     const url = await launchServer()
     restartServer = async (whileStopped) => {
@@ -427,9 +428,10 @@ try {
     }
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     await page.getByRole('button', { name: /^(Continue|继续)$/ }).click()
-    if (checkPagePlugin) await checkPagePlugin(page)
+    if (cardPluginUpdate) await (await import('./page-plugin-card-update.mjs')).checkCardPluginUpdate(page, cardPluginUpdate)
+    else if (checkPagePlugin) await checkPagePlugin(page)
   })
-  if (process.argv.includes('--page-plugin-update')) {
+  if (cardPluginUpdate || process.argv.includes('--page-plugin-update')) {
     assert.deepEqual(errors, [])
     report.status = 'passed'
     delete report.currentStep

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
-import { loaderReload, readPatchedUserPlugins, reconcileUserPluginsAtStartup, reloadUpdatedCardPlugins, stopManagedMemoryBook, syncUserPlugins, userPluginPaths, watchUserPlugins } from './user-plugins.js'
+import { loaderReload, readPatchedUserPlugins, reconcileUserPluginsAtStartup, reloadUpdatedCardPlugins, runningUserPlugins, stopManagedMemoryBook, syncUserPlugins, userPluginPaths, watchUserPlugins } from './user-plugins.js'
 
 export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, loader, fiber, appReady }) {
   const journalPath = path.join(dataRoot, 'card-plugin-update.journal.json')
@@ -25,7 +25,17 @@ export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, lo
   // folders may need an explicit reload even after DSH sees the new patch.
   const loaded = await readPatchedUserPlugins({ dataRoot, dshHome })
   const reload = loaderReload(loader, fiber)
-  const syncPatch = async beforePatch => {
+  async function reloadMovedCardPlugins(result) {
+    // Disabling one card and enabling another can land in the same patch sync.
+    // Restart the same-name entry before the loader sees only a path edit.
+    const moved = result.plugins.filter(plugin => {
+      const running = runningUserPlugins.get(plugin.name)
+      return plugin.bound && running?.origin === 'card' && running.folder !== plugin.folder
+    }).map(plugin => plugin.name)
+    if (moved.length) await reloadUpdatedCardPlugins({ result, names: moved, loaded, reload })
+  }
+
+  const syncPatch = async (beforePatch = reloadMovedCardPlugins) => {
     const result = await syncUserPlugins({
       dataRoot, dshHome, cardPaths, pending: () => writing || existsSync(journalPath), beforePatch,
     })
