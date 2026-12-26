@@ -166,7 +166,7 @@ test('APK 从滚动后可见的文字原位接手，按原生基线、字号和�
   assert.equal(state.raised[0].fontSize, state.first[0].fontSize)
 })
 
-test('APK WebView 点击发送沿用提交前的卡片和字位，收拢后才向真实气泡变色', async t => {
+test('APK WebView 从输入卡原位边收拢边移向真实气泡，横纵位置同步变化', async t => {
   const page = await open(t)
   const frames = await page.evaluate(async () => {
     window.DshTavernNative = {}
@@ -190,38 +190,39 @@ test('APK WebView 点击发送沿用提交前的卡片和字位，收拢后才�
     const bubble = mount('web')
     motion.admit('s', '新消息', 'web')
     const layer = document.querySelector('.dsh-tavern-send-flight')
-    const launch = layer.getAnimations()[0]
-    launch.pause()
-    launch.currentTime = 0
+    const [flight] = layer.getAnimations()
+    flight.pause()
+    flight.currentTime = 0
     const first = { bounds: bounds(layer), glyph: glyph(layer), color: getComputedStyle(layer).backgroundColor }
     const radius = getComputedStyle(layer).borderRadius, opacity = getComputedStyle(card).opacity
-    launch.currentTime = launch.effect.getTiming().duration * .99
-    const lifted = { bounds: bounds(layer), color: getComputedStyle(layer).backgroundColor }
-    launch.finish()
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    const flight = layer.getAnimations().find(a => a.playState === 'running')
-    flight.pause()
-    const colors = [0, .45, .999].map(p => {
+    const path = [.1, .2, .35, .55, .75, .999].map(p => {
       flight.currentTime = flight.effect.getTiming().duration * p
-      return getComputedStyle(layer).backgroundColor
+      return { bounds: bounds(layer), color: getComputedStyle(layer).backgroundColor, glyph: glyph(layer) }
     })
     const landed = bounds(layer)
     flight.finish()
     await flight.finished
-    return { original, first, radius, opacity, lifted, colors, landed, target: bounds(bubble),
+    return { original, first, radius, opacity, path, landed, target: bounds(bubble),
       targetColor: getComputedStyle(bubble).backgroundColor, restored: getComputedStyle(card).opacity,
       visible: getComputedStyle(bubble).visibility, removed: !layer.isConnected }
   })
   assert.deepEqual(frames.first, frames.original)
   assert.equal(frames.radius, '17px')
   assert.equal(frames.opacity, '0')
-  assert.ok(frames.lifted.bounds[1] < frames.first.bounds[1] - 35)
-  assert.ok(frames.lifted.bounds[2] < frames.first.bounds[2] / 2)
-  assert.equal(frames.lifted.color, frames.first.color)
-  assert.equal(frames.colors[0], frames.first.color)
-  assert.notEqual(frames.colors[1], frames.first.color)
-  assert.notEqual(frames.colors[1], frames.targetColor)
-  assert.equal(frames.colors[2], frames.targetColor)
+  const [early, , mid] = frames.path
+  assert.ok(early.glyph[0] > frames.first.glyph[0] && early.glyph[1] < frames.first.glyph[1])
+  assert.ok(early.bounds[2] < frames.first.bounds[2] && early.bounds[2] > mid.bounds[2])
+  let previous = 0
+  for (const { bounds } of frames.path) {
+    const progress = axis => (bounds[axis] - frames.first.bounds[axis]) / (frames.target[axis] - frames.first.bounds[axis])
+    assert.ok(Math.abs(progress(0) - progress(1)) < .02, '不能先向上抬升、再开始横移')
+    assert.ok(progress(0) > previous && progress(0) <= 1)
+    previous = progress(0)
+  }
+  assert.equal(early.color, frames.first.color)
+  assert.notEqual(mid.color, frames.first.color)
+  assert.notEqual(mid.color, frames.targetColor)
+  assert.equal(frames.path.at(-1).color, frames.targetColor)
   assert.deepEqual(frames.landed, frames.target)
   assert.equal(frames.restored, '1')
   assert.equal(frames.visible, 'visible')
@@ -271,6 +272,35 @@ test('APK WebView 回车发送保留滚动后的可见行与皮肤底色，接�
   assert.equal(result.draft, '下一条')
 })
 
+test('APK WebView 消息晚到时原地衔接，目标出现即沿两个方向移动', async t => {
+  const page = await open(t)
+  const result = await page.evaluate(async () => {
+    window.DshTavernNative = {}
+    const root = input.editor.getRootElement()
+    const original = root.parentElement.getBoundingClientRect()
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'late')
+    root.textContent = ''
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const [waiting] = layer.getAnimations()
+    waiting.pause()
+    waiting.currentTime = 150
+    const still = layer.getBoundingClientRect()
+    const bubble = mount('late')
+    await Promise.resolve()
+    const [flight] = layer.getAnimations()
+    flight.pause()
+    flight.currentTime = 85
+    const moving = layer.getBoundingClientRect()
+    const hidden = getComputedStyle(bubble).visibility
+    motion.cancel()
+    return { original: [original.x, original.y], still: [still.x, still.y], moving: [moving.x, moving.y], hidden }
+  })
+  assert.deepEqual(result.still, result.original)
+  assert.equal(result.hidden, 'hidden')
+  assert.ok(result.moving[0] > result.original[0] + 10 && result.moving[1] < result.original[1] - 5)
+})
+
 test('APK WebView 等候消息期间切换草稿，不会把新内容藏在动画下面', async t => {
   const page = await open(t)
   const result = await page.evaluate(async () => {
@@ -286,7 +316,20 @@ test('APK WebView 等候消息期间切换草稿，不会把新内容藏在动�
     return { phase, removed: !layer.isConnected, opacity: getComputedStyle(card).opacity,
       hidden: root.hasAttribute('data-dsh-send-source-hidden') || root.hasAttribute('data-dsh-send-placeholder-hidden') }
   })
-  assert.deepEqual(result, { phase: 'launch', removed: true, opacity: '1', hidden: false })
+  assert.deepEqual(result, { phase: 'waiting', removed: true, opacity: '1', hidden: false })
+})
+
+test('APK WebView 未匹配到消息时在原位淡出并恢复输入框', async t => {
+  const page = await open(t)
+  await page.evaluate(() => {
+    window.DshTavernNative = {}
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'missing')
+    mount('missing', 'other')
+  })
+  await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached', timeout: 2000 })
+  assert.equal(await page.locator('.card').evaluate(el => getComputedStyle(el).opacity), '1')
+  assert.equal(await page.locator('[data-dsh-send-source-hidden],[data-dsh-send-placeholder-hidden],[data-dsh-send-handoff]').count(), 0)
 })
 
 test('APK 整张输入卡原色收拢，飞行时才过渡到当前消息的实际底色', async t => {

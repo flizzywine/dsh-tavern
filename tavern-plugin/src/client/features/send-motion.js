@@ -19,8 +19,17 @@ function createTavernSendMotion(view) {
             iconDown: 10,
             initialRadius: "8px"
         },
+        webview: {
+            waitMs: 500,
+            wrapAt: .65,
+            revealAt: .38,
+            minFlightMs: 345,
+            maxFlightMs: 435,
+            easing: "cubic-bezier(.25,.08,.2,1)"
+        },
         native: {
             launchMs: 220,
+            wrapAt: .3,
             holdMs: 260,
             fadeMs: 150,
             waitMs: 850,
@@ -38,7 +47,6 @@ function createTavernSendMotion(view) {
             iconDown: 7
         }
     };
-    PROFILES.webview = PROFILES.native;
     let armed = null, active = null, lastPointer = null;
     const placeholderFadeTimers = new WeakMap();
     const normalize = text => String(text || "").trim();
@@ -590,7 +598,13 @@ function createTavernSendMotion(view) {
             padding: "10px 14px", fontSize: "17px", lineHeight: "24px"
         });
     }
-    function webViewTextPreview(job, layer, box) {
+    function revealWebViewCard(job, delay) {
+        job.cardAnimation?.cancel();
+        job.cardAnimation = job.card.animate([{ opacity: 0 }, { opacity: 1 }],
+            { delay, duration: 150, fill: "backwards" });
+    }
+    function launchWebView(job, target) {
+        const layer = makeLayer(job), box = job.rect, card = box.card;
         // Keep the original line width behind the visible crop. Changing
         // card width must not reflow the draft or reset it to the first line.
         const clip = doc.createElement("div"), text = doc.createElement("div");
@@ -602,18 +616,30 @@ function createTavernSendMotion(view) {
         Object.assign(clip.style, { overflow: "hidden", width: box.width + "px", height: box.height + "px" });
         clip.appendChild(text);
         layer.replaceChildren(clip);
-        const pad = Math.min(14, Math.max(0, box.left - 4));
         Object.assign(layer.style, {
-            left: box.left - pad + "px", top: box.top - 8 + "px",
-            width: box.width + pad + 14 + "px", height: box.height + 16 + "px",
-            padding: "8px 14px 8px " + pad + "px", backdropFilter: box.card.blur
+            left: card.left + "px", top: card.top + "px", width: card.width + "px", height: card.height + "px",
+            padding: (box.top - card.top) + "px 0 0 " + (box.left - card.left) + "px",
+            backgroundColor: box.surface || "Canvas", borderRadius: card.radius,
+            boxShadow: card.shadow, backdropFilter: card.blur
         });
-        return true;
+        doc.body.appendChild(layer);
+        hideSource(job);
+        if (target) {
+            takeTarget(job, target);
+            return animateCardFlight(job, target);
+        }
+        // Until the row exists there is no reliable direction. Keep the
+        // submitted card in place, then crossfade back if no row arrives.
+        job.phase = layer.dataset.dshSendPhase = "waiting";
+        const delay = PROFILES.webview.waitMs - 150;
+        revealWebViewCard(job, delay);
+        job.animation = track(job, layer.animate([{ opacity: 1 }, { opacity: 0 }],
+            { delay, duration: 150, fill: "forwards" }));
     }
-    function launchCard(job, target) {
+    function launchNative(job, target) {
         const cfg = PROFILES[job.profile], box = job.rect;
         const layer = makeLayer(job);
-        const measured = box.preview ? webViewTextPreview(job, layer, box) : box.layout && nativeTextPreview(layer, box);
+        const measured = box.layout && nativeTextPreview(layer, box);
         if (!measured) estimatedNativePreview(layer, box);
         Object.assign(layer.style, {
             borderRadius: "22px",
@@ -624,20 +650,11 @@ function createTavernSendMotion(view) {
         if (typeof layer.animate !== "function") return dispose(job);
         const rect = layer.getBoundingClientRect();
         if (!measured) layer.style.top = box.top + Math.max(0, (Math.min(box.height, 116) - rect.height) / 2) + "px";
-        const clearance = box.preview ? Math.min(64, rect.bottom - box.card.top + 6) : 34;
-        const lift = Math.max(0, Math.min(clearance, rect.top - 12));
+        const lift = Math.max(0, Math.min(34, rect.top - 12));
         const right = Math.max(0, Math.min(12, view.innerWidth - rect.right - 8));
         hideSource(job);
         if (target) takeTarget(job, target);
         job.phase = layer.dataset.dshSendPhase = "launch";
-        // The WebView input stays mounted. Fade its empty seat back in
-        // once the old card lifts. Never move focus or change hit testing.
-        if (box.preview) {
-            job.cardAnimation = job.card.animate([
-                { opacity: 0 }, { opacity: 0, offset: .55 }, { opacity: 1 }
-            ], { duration: 350, easing: "linear" });
-            job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), 190);
-        }
         // Inverse padding keeps the text still as the card contracts.
         // Keep its original fill through the lift, even if the row is late.
         const rest = { transform: "translate3d(0,0,0)", boxShadow: "0 0 0 rgba(0,0,0,0)" };
@@ -676,36 +693,53 @@ function createTavernSendMotion(view) {
         job.phase = layer.dataset.dshSendPhase = "flight";
         job.destination = end;
         job.flightEnd = end;
-        // Lay out the actual line breaks only once. Reveal extra lines by
-        // opening the bottom edge, never by squeezing or fading the text.
+        // Preserve the original line breaks until the handoff to the final layout.
         const preview = layer.firstElementChild;
         styleFlightBubble(layer, end, style);
         Object.assign(layer.style, { maxWidth: "none", border: style.border, boxShadow: style.boxShadow });
         const x = start.left - end.left, y = start.top - end.top;
         const distance = Math.hypot(x, y);
-        const scale = Math.max(.92, Math.min(1.25, start.width / end.width));
-        // The WebView keyboard can stay open, leaving only a short rise
-        // to the last row. Don't overshoot it on a mostly horizontal send.
-        const arc = Math.min(54, distance * .22, Math.max(0, (start.top + end.top) / 2 - 12),
-            job.rect.preview ? Math.max(0, y * .3) : Infinity);
         const flight = Math.round(Math.min(cfg.maxFlightMs, cfg.minFlightMs + distance * .2));
+        if (job.profile === "webview") {
+            // Both axes use the same easing all the way to the real row.
+            // Only the edges finish contracting early, before rewrapping.
+            const timing = { duration: flight, easing: cfg.easing, fill: "forwards" };
+            const contentWidth = end.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const fit = Math.max(.8, contentWidth / job.rect.width);
+            if (fit < .98) {
+                // Keep the last characters inside the contracting edge.
+                preview.style.transformOrigin = "top left";
+                const fitted = "scale(" + fit + ")";
+                track(job, preview.animate([{ transform: "scale(1)" },
+                    { transform: fitted, offset: cfg.wrapAt }, { transform: fitted }], timing));
+            }
+            layer.style.backdropFilter = style.backdropFilter;
+            const animation = layer.animate([
+                { transform: "translate3d(" + x + "px," + y + "px,0)",
+                    width: current.width, height: current.height, padding: current.padding,
+                    backgroundColor: current.backgroundColor, borderRadius: current.borderRadius,
+                    backdropFilter: job.rect.card.blur, boxShadow: current.boxShadow },
+                { backgroundColor: current.backgroundColor, offset: .22 },
+                { boxShadow: "0 5px 15px rgba(0,0,0,.12)", offset: .45 },
+                { width: end.width + "px", padding: style.padding, offset: cfg.wrapAt },
+                { transform: "translate3d(0,0,0)", backgroundColor: style.backgroundColor,
+                    borderRadius: style.borderRadius, boxShadow: shadow(style.boxShadow) }
+            ], timing);
+            return finishFlight(job, animation, flight);
+        }
+        const scale = Math.max(.92, Math.min(1.25, start.width / end.width));
+        const arc = Math.min(54, distance * .22, Math.max(0, (start.top + end.top) / 2 - 12));
         const from = {
             transform: "translate3d(" + x + "px," + y + "px,0) scale(" + scale + ")",
             backgroundColor: current.backgroundColor, borderRadius: current.borderRadius,
             boxShadow: current.boxShadow, opacity: current.opacity
         };
-        if (job.rect.preview) {
-            if (Math.abs(start.width - end.width * scale) > 1) from.width = start.width / scale + "px";
-            from.backdropFilter = job.rect.card.blur;
-            layer.style.backdropFilter = style.backdropFilter;
-        }
         if (Math.abs(start.height - end.height * scale) > 4) from.height = start.height / scale + "px";
         Object.assign(preview.style, { position: "absolute", left: "0", top: "0", padding: current.padding,
             boxSizing: "border-box", width: start.width + "px", height: start.height + "px",
             transformOrigin: "top left", transform: "scale(" + (1 / scale) + ")" });
         const animation = layer.animate([
             from,
-            ...(from.width ? [{ width: end.width + "px", offset: .3 }] : []),
             { transform: "translate3d(" + x * .46 + "px," + (y * .5 - arc) + "px,0) scale(1)",
                 boxShadow: "0 8px 20px rgba(0,0,0,.16)", opacity: 1, offset: .52 },
             { transform: "translate3d(0,0,0) scale(1)", backgroundColor: style.backgroundColor,
@@ -891,9 +925,11 @@ function createTavernSendMotion(view) {
     }
     function finishFlight(job, animation, flight) {
         job.animation = track(job, animation);
-        if (job.placeholderHidden && !job.rect.preview) {
+        if (job.placeholderHidden) {
             if (job.placeholderTimer != null) view.clearTimeout(job.placeholderTimer);
-            job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), Math.round(flight * .55));
+            const delay = Math.round(flight * (PROFILES[job.profile].revealAt ?? .55));
+            if (job.profile === "webview") revealWebViewCard(job, delay);
+            job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), delay);
         }
         view.clearTimeout(job.timer);
         job.timer = view.setTimeout(() => dispose(job), flight + 140);
@@ -923,9 +959,10 @@ function createTavernSendMotion(view) {
             }
             job.timer = view.setTimeout(() => dispose(job), cfg.waitMs);
             const target = find(job);
-            const cardMotion = job.profile === "native" || job.profile === "webview";
-            if (cardMotion) {
-                launchCard(job, target);
+            if (job.profile === "webview") {
+                launchWebView(job, target);
+            } else if (job.profile === "native") {
+                launchNative(job, target);
             } else if (target) {
                 if (job.profile === "desktop") animateDesktopFlight(job, target);
                 else animateToTarget(job, target, cfg.budget);
@@ -954,7 +991,7 @@ function createTavernSendMotion(view) {
                     else schedule(); // also handles the host scrolling the new row into view
                     return;
                 }
-                if (cardMotion && job.phase !== "flight") {
+                if ((job.profile === "native" || job.profile === "webview") && job.phase !== "flight") {
                     takeTarget(job, next);
                     if (job.phase === "waiting") animateCardFlight(job, next);
                     schedule();
@@ -983,7 +1020,7 @@ function createTavernSendMotion(view) {
                         const progress = job.flightEnd ? job.animation.effect.getComputedTiming().progress ?? 0 : 1;
                         // Switch wrapping once, in motion. Fading the two
                         // layouts over each other makes the glyphs double.
-                        if (job.flightEnd && progress >= .3 && job.layer.firstElementChild) job.layer.textContent = job.text;
+                        if (job.flightEnd && progress >= cfg.wrapAt && job.layer.firstElementChild) job.layer.textContent = job.text;
                         const left = anchor.left + (r.left - anchor.left) * progress;
                         const top = anchor.top + (r.top - anchor.top) * progress;
                         if (Math.abs(left - job.destination.left) > .5 || Math.abs(top - job.destination.top) > .5) {
