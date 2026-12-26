@@ -44,7 +44,6 @@ import { WorldbookWorkbench } from './workbenches/WorldbookWorkbench.tsx'
 import { CardLibrary, LibraryPage } from './workbenches/CardLibrary.tsx'
 import { ResourcesAndTransfer } from './workbenches/ResourcesAndTransfer.tsx'
 import { AssetPackPrimitives } from './workbenches/AssetPackPrimitives.tsx'
-import { InlineFieldPrimitives } from './workbenches/InlineFieldPrimitives.tsx'
 
 import { SessionPanels } from './workbenches/SessionPanels.tsx'
 
@@ -59,7 +58,6 @@ export const workbenches = {
   LibraryPage,
   ResourcesAndTransfer,
   AssetPackPrimitives,
-  InlineFieldPrimitives,
 }
 
 export const settings = {

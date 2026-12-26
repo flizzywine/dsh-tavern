@@ -493,9 +493,10 @@
 			return "";
 		}
 		// The quiet text after an entry's name: its trigger words, else the start of its text.
-		function worldBookEntryHint(entry) {
+		function worldBookEntryHint(entry, title) {
 			const keys = entry.constant === true || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) ? [] : entry.primaryKeys || [];
-			return keys.length ? keys.join("、") : String(entry.content || "").replace(/\s+/g, " ").trim().slice(0, 80);
+			const keywords = keys.join("、");
+			return keywords && keywords !== title ? keywords : String(entry.content || "").replace(/\s+/g, " ").trim().slice(0, 80);
 		}
 		function worldBookViewClone(view) { return JSON.parse(JSON.stringify(view || { displayName: "", description: "", entries: [], diagnostics: [] })); }
 		// One entry in a group: its lamp (a menu: 常驻 / 非常驻 / 禁用), the name and the quiet hint; a click opens it. `children` is
@@ -503,7 +504,7 @@
 		// `reorder`: the row's useListReorder props when its group can be reordered; `menuItems(close)`: its right click / long
 		// press menu (the same items as ⋯). Presses and keys inside the opened fields are the fields' own.
 		function WorldBookEntryRow(props) {
-			const h = React.createElement, entry = props.entry, title = worldBookEntryTitle(entry), hint = worldBookEntryHint(entry);
+			const h = React.createElement, entry = props.entry, title = worldBookEntryTitle(entry), hint = worldBookEntryHint(entry, title);
 			const gateState = worldBookEntryGateState(entry), gateLabel = worldBookEntryGateLabel(gateState);
 			const effectiveOff = gateState ? gateState !== "on" : entry.enabled === false;
 			const reorder = props.reorder || {}, reorderable = !!reorder["data-reorder-id"];

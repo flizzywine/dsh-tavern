@@ -7,8 +7,8 @@
     "external-plugins"
   ],
   "totals": {
-    "important": 1392,
-    "hardcodedColors": 1066,
+    "important": 1390,
+    "hardcodedColors": 1047,
     "highZIndex": 0
   },
   "cssFiles": {
@@ -23,13 +23,13 @@
       "highZIndex": 0
     },
     "tavern-plugin/lib/client-assets/tavern.css": {
-      "important": 383,
-      "hardcodedColors": 561,
+      "important": 381,
+      "hardcodedColors": 547,
       "highZIndex": 0
     },
     "tavern-plugin/lib/client-assets/theme.css": {
       "important": 63,
-      "hardcodedColors": 298,
+      "hardcodedColors": 293,
       "highZIndex": 0
     },
     "tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css": {

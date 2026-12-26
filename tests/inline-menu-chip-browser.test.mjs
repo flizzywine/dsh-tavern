@@ -2,6 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {browserReactScript} from './fixtures/browser-react.mjs'
+const inline = (await Promise.all(['ui/primitives.js', 'inline-field.js'].map(file =>
+  readFile(new URL('../tavern-plugin/src/client/' + file, import.meta.url), 'utf8')
+))).join('\n')
+
 // An empty hideEmpty menu (人物卡详情 › 剧本 while unbound) is the first dashed 「＋ 剧本」 chip in the grid's add line, ahead of the
 // text fields' chips; the chip opens the menu's own list, a pick turns it into the 「剧本 名字 ▾」 row, and that row's 未绑定
 // turns it back into the chip.
@@ -14,7 +18,6 @@ test('an empty hideEmpty menu is a dashed chip that opens its own list',async()=
       page.on('pageerror',e=>errors.push(e.message))
       await page.setContent('<html><body style="margin:0"><div id="root"></div></body></html>')
       await page.addStyleTag({content:await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css',import.meta.url),'utf8')})
-      const inline=await readFile(new URL('../tavern-plugin/src/client/inline-field.js',import.meta.url),'utf8')
       await page.addScriptTag({content:await browserReactScript()+';window.React=modules.react;window.ReactDOM={...modules["react-dom"],...modules["react-dom/client"]};'+inline+';window.InlineField=InlineField;window.InlineGrid=InlineGrid;'})
       await page.evaluate(()=>{
         const h=React.createElement
@@ -65,7 +68,6 @@ test('a long grouped inline menu uses the window room and marks the edge that ha
     page.on('pageerror',e=>errors.push(e.message))
     await page.setContent('<html><body style="margin:0"><div id="root"></div></body></html>')
     await page.addStyleTag({content:await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css',import.meta.url),'utf8')})
-    const inline=await readFile(new URL('../tavern-plugin/src/client/inline-field.js',import.meta.url),'utf8')
     await page.addScriptTag({content:await browserReactScript()+';window.React=modules.react;window.ReactDOM={...modules["react-dom"],...modules["react-dom/client"]};'+inline+';window.InlineField=InlineField;'})
     await page.evaluate(()=>{
       const h=React.createElement

@@ -8,17 +8,6 @@
 				(globalThis.__dshTavernT?.("resourcesLibrary.c27f2c9e") ?? "人物卡详情里也可单独切换文风参考（选书、沿用全局默认或关闭）。")
 			];
 
-			function ScriptLibraryGuide() {
-				const h = React.createElement;
-				return h(HelpTip, { label: (globalThis.__dshTavernT?.("resourcesLibrary.6646638e") ?? "剧本库说明") },
-					h("span", { className: "dsh-tavern-recall-tip" },
-						h("b", { className: "dsh-tavern-recall-title" }, (globalThis.__dshTavernT?.("resourcesLibrary.adba3022") ?? "剧本库")),
-						h("ol", { className: "dsh-tavern-recall-steps" }, SCRIPT_LIBRARY_GUIDE_STEPS.map(function (step) {
-							return h("li", { key: step.title }, h("b", null, step.title), h("span", null, step.body));
-						})),
-						h("ul", { className: "dsh-tavern-recall-notes" }, SCRIPT_LIBRARY_GUIDE_NOTES.map(function (note) { return h("li", { key: note }, note); }))));
-			}
-
 			function formatCharsCompact(chars) {
 				const count = Number(chars) || 0;
 				if (!count) return "";
@@ -244,33 +233,22 @@
 					goToChapter: load,
 					goToChunk: goToChunk
 				};
-				const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
-				const ReaderBody = Page ? tavernModernUi.UI.ScrollStack : "div";
-				const ReaderButton = Page ? tavernModernUi.UI.Button : "button";
-				return h(Page || "div", { className: Page ? "ap-ui dsh-tavern-script-reader" : "dsh-tavern-resources dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
-					h("header", { className: Page ? undefined : "ap-ui dsh-script-reader-head" },
+				const { LibraryPage } = tavernModernUi.workbenches;
+				const { ScrollStack, Button } = tavernModernUi.UI;
+				return h(LibraryPage, { className: "ap-ui dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
+					h("header", null,
 						h("div", { className: "dsh-card-title-row" },
 							h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.e7e01b5c") ?? "返回详情"), title: (globalThis.__dshTavernT?.("resourcesLibrary.e7e01b5c") ?? "返回详情"), onClick: onBack }, h(ui.Glyph, { name: "back" })),
 							h("h2", { className: "dsh-card-name", title: item.title }, h("span", { className: "dsh-card-name-text" }, item.title)),
 							page ? h("span", { className: "dsh-script-reader-count" }, page.pageCount > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.e5b803e8", { p0: page.page, p1: page.pageCount, p2: unit }) : ("第 " + page.page + " / " + page.pageCount + " " + unit)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.0aa690d2", { p0: unit }) : ("共 1 " + unit))) : null,
-							h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool" + (showToc ? " active" : ""), "aria-pressed": showToc, title: (globalThis.__dshTavernT?.("resourcesLibrary.06b50033") ?? "章节目录"), onClick: toggleToc }, (globalThis.__dshTavernT?.("resourcesLibrary.41e5243e") ?? "目录")),
-							h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool" + (showTypo ? " active" : ""), "aria-pressed": showTypo, title: (globalThis.__dshTavernT?.("resourcesLibrary.607d57db") ?? "阅读排版设置"), onClick: () => setShowTypo(v => !v) }, "Aa")),
-						showTypo ? h("div", { className: "dsh-script-reader-typo" },
-							h("span", { className: "dsh-script-reader-typo-group" },
-								(globalThis.__dshTavernT?.("common.576ccdb1") ?? "字号"),
-								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.310f7fc7") ?? "减小字号"), onClick: () => updatePrefs({ fontSize: Math.max(12, prefs.fontSize - 1) }) }, "−"),
-								h("span", { className: "dsh-script-reader-typo-val" }, prefs.fontSize),
-								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.72b41be9") ?? "增大字号"), onClick: () => updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) }) }, "+")),
-							h("span", { className: "dsh-script-reader-typo-group" },
-								(globalThis.__dshTavernT?.("resourcesLibrary.514b541a") ?? "行距"),
-								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.eb70121f") ?? "减小行距"), onClick: () => updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }) }, "−"),
-								h("span", { className: "dsh-script-reader-typo-val" }, prefs.lineHeight.toFixed(1)),
-								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.6b24a791") ?? "增大行距"), onClick: () => updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }) }, "+")),
+							h(Button, { size: "sm", variant: showToc ? "soft" : "ghost", "aria-pressed": showToc, title: (globalThis.__dshTavernT?.("resourcesLibrary.06b50033") ?? "章节目录"), onClick: toggleToc }, (globalThis.__dshTavernT?.("resourcesLibrary.41e5243e") ?? "目录")),
+							h(Button, { size: "sm", variant: showTypo ? "soft" : "ghost", "aria-pressed": showTypo, title: (globalThis.__dshTavernT?.("resourcesLibrary.607d57db") ?? "阅读排版设置"), onClick: () => setShowTypo(v => !v) }, "Aa")),
+						showTypo ? h(tavernModernUi.workbenches.ResourcesAndTransfer.ReaderTypography, { prefs, updatePrefs },
 							!isChapterMode ? h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("resourcesLibrary.4963880a") ?? "每页字数"), value: prefs.pageSize,
 								options: SCRIPT_READER_PAGE_SIZES, onCommit: pageSize => updatePrefs({ pageSize }) }) : null) : null),
 					error ? h("div", { className: "ap-ui dsh-script-reader-error", role: "alert" },
 						h(ui.HintLine, { text: error, action: (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"), onAction: () => load(request.page) })) : null,
-					showToc ? h(ReaderBody, { className: Page ? undefined : "dsh-tavern-resource-body dsh-script-reader-toc", role: "region", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.06b50033") ?? "章节目录") },
+					showToc ? h(ScrollStack, { role: "region", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.06b50033") ?? "章节目录") },
 						tocLoading ? h("p", { role: "status" }, (globalThis.__dshTavernT?.("resourcesLibrary.dd29dd1d") ?? "正在扫描章节目录…"))
 							: tocError ? h(ui.HintLine, { text: tocError })
 							: toc && toc.length ? h("ul", { className: "dsh-script-reader-toc-list" }, toc.map(function (entry, idx) {
@@ -286,7 +264,7 @@
 										meta ? h("span", { className: "dsh-script-reader-toc-meta" }, meta) : null));
 							}))
 							: h("p", { className: "dsh-script-reader-toc-empty" }, (globalThis.__dshTavernT?.("resourcesLibrary.5cd89b4c") ?? "未检测到常见章节标题，已自动按页浏览，可在底部按页码跳转。")))
-						: h(ReaderBody, { ref: bodyRef, key: page?.page, className: Page ? undefined : "dsh-tavern-resource-body dsh-tavern-script-reading-area", role: "region",
+						: h(ScrollStack, { ref: bodyRef, key: page?.page, role: "region",
 							"aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.f6abbf59") ?? "剧本正文"), "aria-busy": loading, tabIndex: 0, onMouseUp: captureSelection },
 							page ? h("pre", { className: "dsh-tavern-script-preview", style: { fontSize: `calc(var(--fork-fs-heading) * ${prefs.fontSize / SCRIPT_READER_DEFAULT_FONT_SIZE})`, lineHeight: prefs.lineHeight } }, renderReaderProse(page.text))
 								: loading ? h("p", { role: "status" }, (globalThis.__dshTavernT?.("resourcesLibrary.67fcbbea") ?? "正在读取剧本…")) : null),
@@ -295,56 +273,11 @@
 							h(ext.render, readerContext));
 					})) : null,
 					page?.pageCount > 1 ? h("nav", { className: "dsh-tavern-script-pages", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.4b8371fa") ?? "剧本翻页") },
-						h(ReaderButton, { ...(Page ? { size: "sm" } : { className: "dsh-tavern-btn" }), type: "button", disabled: loading || page.page <= 1, onClick: () => load(page.page - 1) }, isChapterMode ? (globalThis.__dshTavernT?.("resourcesLibrary.1393bb2a") ?? "上一章") : (globalThis.__dshTavernT?.("common.b41561d8") ?? "上一页")),
+						h(Button, { size: "sm", disabled: loading || page.page <= 1, onClick: () => load(page.page - 1) }, isChapterMode ? (globalThis.__dshTavernT?.("resourcesLibrary.1393bb2a") ?? "上一章") : (globalThis.__dshTavernT?.("common.b41561d8") ?? "上一页")),
 						h("span", { role: "status" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.e5b803e8", { p0: page.page, p1: page.pageCount, p2: unit }) : ("第 " + page.page + " / " + page.pageCount + " " + unit))),
-						h(ReaderButton, { ...(Page ? { size: "sm" } : { className: "dsh-tavern-btn" }), type: "button", disabled: loading || page.page >= page.pageCount, onClick: () => load(page.page + 1) }, isChapterMode ? (globalThis.__dshTavernT?.("resourcesLibrary.1b061d77") ?? "下一章") : (globalThis.__dshTavernT?.("common.67a246a3") ?? "下一页")),
+						h(Button, { size: "sm", disabled: loading || page.page >= page.pageCount, onClick: () => load(page.page + 1) }, isChapterMode ? (globalThis.__dshTavernT?.("resourcesLibrary.1b061d77") ?? "下一章") : (globalThis.__dshTavernT?.("common.67a246a3") ?? "下一页")),
 						h(InlineField, { kind: "number", label: (globalThis.__dshTavernT?.("resourcesLibrary.634285ae") ?? "跳转到"), controlLabel: isChapterMode ? (globalThis.__dshTavernT?.("resourcesLibrary.109c115a") ?? "章节序号") : (globalThis.__dshTavernT?.("resourcesLibrary.72355c6c") ?? "剧本页码"), unit: unit, integer: true,
 							min: 1, max: page.pageCount, value: page.page, disabled: loading, onCommit: load })) : null);
-			}
-
-			// Level 1 row: clean single-line entry with read-only status badges; click opens Level 2 detail.
-			function ScriptLibraryRow(props) {
-				const h = React.createElement, ui = packUi, item = props.item;
-				const boundCard = item.boundCards && item.boundCards[0];
-				const styleCards = item.styleReferenceCards || [];
-				const isGlobalStyle = item.styleReferenceGlobal === true;
-				const menuItems = function (close) {
-					const run = function (fn) { return function () { close(); fn(); }; };
-					return h(React.Fragment, null,
-						h(ui.MenuItem, { onClick: run(props.onOpen) }, (globalThis.__dshTavernT?.("common.65fc81e1") ?? "打开")),
-						h(ui.MenuItem, { onClick: run(props.onRead) }, (globalThis.__dshTavernT?.("resourcesLibrary.1ac9bf61") ?? "查看完整内容")),
-						props.onMention ? h(ui.MenuItem, { disabled: props.busy, onClick: run(props.onMention) }, (globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用")) : null,
-						h(ui.MenuItem, { disabled: props.busy, onClick: run(props.onRename) }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")),
-						h("div", { className: "ap-menu-sep", role: "separator" }),
-						h(ui.MenuItem, { danger: true, disabled: props.busy, onClick: run(props.onDelete) }, (globalThis.__dshTavernT?.("common.fd45f58a") ?? "删除…")));
-				};
-				const rowMenu = ui.useContextMenu({ label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: item.title }) : (item.title + " 操作")), content: menuItems });
-				const open = function (event) {
-					const target = event.target;
-					if (!event.currentTarget.contains(target) || (target.closest && target.closest("button,a,input,label,[role=menu],[role=dialog]"))) return;
-					props.onOpen();
-				};
-				const more = h(ui.Popover, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.47545c73", { p0: item.title }) : ("更多操作：" + item.title)), className: "dsh-script-row-more",
-					trigger: function (t) {
-						return h(ui.IconButton, { icon: "more", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.47545c73", { p0: item.title }) : ("更多操作：" + item.title)), "aria-expanded": t.open, className: "ap-icon-button dsh-card-row-icon",
-							onClick: function (event) { event.stopPropagation(); t.toggle(event); } });
-					},
-					content: menuItems });
-				const styleBadgeText = styleCards.length === 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.b9b45436", { p0: styleCards[0].name }) : ("文风 · " + styleCards[0].name)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.2a1871a0", { p0: styleCards.length }) : ("文风 · " + styleCards.length + " 张卡"));
-				const rowMeta = item.readError
-					? (globalThis.__dshTavernT?.("common.d9f607a2") ?? "读取失败")
-					: (item.chapterCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.b158618b", { p0: item.chapterCount }) : (item.chapterCount + " 章")) : formatCharsCompact(item.sourceChars));
-				return h("li", Object.assign({ className: "ap-pack-row dsh-tavern-wblib-row dsh-tavern-script-row is-openable", onClick: open }, rowMenu.target),
-					rowMenu.layer,
-					h("span", { className: "ap-pack-title" },
-						h("button", { type: "button", className: "ap-pack-name", title: item.title, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: item.title }) : ("打开 " + item.title)),
-							"aria-keyshortcuts": rowMenu.trigger["aria-keyshortcuts"],
-							onClick: function (event) { event.stopPropagation(); props.onOpen(); } }, item.title),
-						isGlobalStyle ? h("span", { className: "dsh-tavern-script-badge is-global", title: (globalThis.__dshTavernT?.("resourcesLibrary.882a613e") ?? "当前设为全局默认文风参考") }, (globalThis.__dshTavernT?.("resourcesLibrary.6e11572b") ?? "全局文风")) : null,
-						boundCard ? h("span", { className: "dsh-tavern-script-badge is-script", title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.feacc5a3", { p0: boundCard.name }) : ("已绑定为「" + boundCard.name + "」的剧本")) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.33678960", { p0: boundCard.name }) : ("剧本 · " + boundCard.name))) : null,
-						styleCards.length ? h("span", { className: "dsh-tavern-script-badge is-style", title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.c4747b60", { p0: styleCards.map(c => c.name).join("、") }) : ("文风参考绑定：" + styleCards.map(c => c.name).join("、"))) }, styleBadgeText) : null),
-					rowMeta ? h("span", { className: "dsh-tavern-wblib-count", title: item.readError || formatScriptStats(item) }, rowMeta) : null,
-					more);
 			}
 
 			// Level 2: single script/novel detail page aligned with WorldBookDetail.
@@ -396,19 +329,11 @@
 							h(ui.MenuItem, { danger: true, disabled: props.busy, onClick: run(props.onDelete) }, (globalThis.__dshTavernT?.("resourcesLibrary.38555e4b") ?? "删除剧本…")));
 					} });
 				const stats = formatScriptStats(item);
-				const ModernDetail = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.ResourcesAndTransfer?.ResourcesDetailUi;
-				const head = ModernDetail ? h(ModernDetail, {
+				const { ResourcesDetailUi, ResourcesExcerptUi } = tavernModernUi.workbenches.ResourcesAndTransfer;
+				const head = h(ResourcesDetailUi, {
 					title: item.title, stats, tags: h(TavernLibraryItemTags, { card: item, organization: props.organization }), more,
 					onBack: props.onBack, onRename: props.onRename, busy: props.busy
-				}) : h("header", { className: "dsh-wbd-head" },
-					h("div", { className: "dsh-card-title-row" },
-						h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.2ef1e853") ?? "返回剧本库"), title: (globalThis.__dshTavernT?.("resourcesLibrary.2ef1e853") ?? "返回剧本库"), onClick: props.onBack }, h(ui.Glyph, { name: "back" })),
-						h("h2", { className: "dsh-card-name" },
-							h("span", { className: "dsh-card-name-text", title: item.title }, item.title),
-							h("button", { type: "button", className: "ap-icon-button dsh-card-rename", disabled: props.busy, "aria-label": (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), title: (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), onClick: props.onRename }, h(ui.Glyph, { name: "edit" }))),
-						more),
-					stats ? h("p", { className: "dsh-wbd-sub" }, stats) : null,
-					h("div", { className: "dsh-script-detail-tags" }, h(TavernLibraryItemTags, { card: item, organization: props.organization })));
+				});
 
 				const scriptBindingSection = h(ui.StageSection, { detail: true, key: "script-binding", title: (globalThis.__dshTavernT?.("resourcesLibrary.8f3d9d66") ?? "剧本绑定"), meta: boundCard ? (globalThis.__dshTavernT?.("resourcesLibrary.b3addb5e") ?? "已绑定") : 0, foldKey: "script-detail:script",
 					help: (globalThis.__dshTavernT?.("resourcesLibrary.607a510f") ?? "绑定后，新开的游玩按剧本分段推进；一本剧本只能绑定一张人物卡。") },
@@ -454,25 +379,16 @@
 				const excerptMetaParts = [];
 				if (contentMeta) excerptMetaParts.push(contentMeta);
 				if (item.sourceChars) excerptMetaParts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8c2f619b", { p0: item.sourceChars.toLocaleString("zh-CN") }) : (item.sourceChars.toLocaleString("zh-CN") + " 字")));
-				const ModernExcerpt = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.ResourcesAndTransfer?.ResourcesExcerptUi;
 				const contentSection = h(ui.StageSection, { detail: true, key: "content", title: (globalThis.__dshTavernT?.("resourcesLibrary.d5db3a96") ?? "正文内容"), meta: contentMeta, foldKey: "script-detail:content",
 					help: (globalThis.__dshTavernT?.("resourcesLibrary.80ea99ea") ?? "先查看开头节选，需要浏览完整正文时再打开阅读器（有章节标题时自动按章阅读）。") },
 					previewError ? h(ui.HintLine, { text: previewError, action: (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"), onAction: function () { retryPreview(n => n + 1); } })
-						: ModernExcerpt ? h(ModernExcerpt, { loading: previewLoading, excerpt, meta: excerptMetaParts.join(" · "), onOpenReader: props.onOpenReader,
-							empty: h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("resourcesLibrary.d5db3a96") ?? "正文内容") }) })
-						: h("div", { className: "dsh-script-excerpt-card" },
-							h("div", { className: "dsh-script-excerpt-body", onClick: props.onOpenReader },
-								previewLoading ? h("span", { className: "dsh-script-excerpt-status", role: "status" }, (globalThis.__dshTavernT?.("resourcesLibrary.365f67f1") ?? "正在读取节选…"))
-									: excerpt ? h("p", { className: "dsh-script-excerpt-text" }, excerpt)
-									: h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("resourcesLibrary.d5db3a96") ?? "正文内容") })),
-							h("div", { className: "dsh-script-excerpt-foot" },
-								h("span", { className: "dsh-script-excerpt-meta" }, excerptMetaParts.join(" · ")),
-								h("button", { type: "button", className: "dsh-tavern-btn", onClick: props.onOpenReader }, (globalThis.__dshTavernT?.("resourcesLibrary.1ac9bf61") ?? "查看完整内容")))));
+						: h(ResourcesExcerptUi, { loading: previewLoading, excerpt, meta: excerptMetaParts.join(" · "), onOpenReader: props.onOpenReader,
+							empty: h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("resourcesLibrary.d5db3a96") ?? "正文内容") }) }));
 
 				const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };
-				const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
-			return h(Page || "div", Page ? { className: "ap-ui dsh-wbd-detail dsh-script-detail" } : { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
-					h(Page ? tavernModernUi.UI.Stack : "section", { ...(Page ? { gap: 12, role: "region" } : {}), className: Page ? undefined : "ap-ui dsh-wbd-detail dsh-script-detail", "aria-label": item.title, tabIndex: -1, onKeyDown: keys },
+				const { LibraryPage } = tavernModernUi.workbenches;
+				return h(LibraryPage, { className: "ap-ui dsh-wbd-detail dsh-script-detail" },
+					h(tavernModernUi.UI.Stack, { gap: 12, role: "region", "aria-label": item.title, tabIndex: -1, onKeyDown: keys },
 						head,
 						props.error ? h(ui.HintLine, { text: props.error }) : null,
 						scriptBindingSection,
@@ -655,47 +571,13 @@
 					});
 				}
 
-				const ModernResources = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.ResourcesAndTransfer?.ResourcesLibraryUi;
-				if (ModernResources) return h(ModernResources, { model: {
+				return h(tavernModernUi.workbenches.ResourcesAndTransfer.ResourcesLibraryUi, { model: {
 					resources, loaded, organization, busy, error, sourceInput, importSourceResource, refresh,
 					appendMention: props.appendMention, renameResource, deleteResource, formatCharsCompact, formatScriptStats,
-					guide: h(ScriptLibraryGuide),
 					guideSteps: SCRIPT_LIBRARY_GUIDE_STEPS,
 					guideNotes: SCRIPT_LIBRARY_GUIDE_NOTES,
 					open: function (item, read) { setOpenedPath(item.path); setReading(read); }
 				} });
-
-				// ST JSONL files may have no registered MIME type, so let the importer check the file.
-				const importButton = h(packUi.IconButton, {
-					icon: "download",
-					label: (globalThis.__dshTavernT?.("resourcesLibrary.ad2b602d") ?? "导入小说或剧本"),
-					disabled: organization.disabled,
-					onClick: function () { sourceInput.current && sourceInput.current.click(); }
-				});
-				const list = !loaded ? h(PanelLoading, { shape: "rows", label: (globalThis.__dshTavernT?.("resourcesLibrary.4fae9262") ?? "正在读取剧本库…") })
-					: !resources.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.16d62386") ?? "剧本") })
-					: !organization.visible.length ? h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("resourcesLibrary.cfae0a97") ?? "没有匹配的剧本") })
-					: h("ul", { className: "ap-pack-list dsh-tavern-wblib-list dsh-tavern-script-list", "aria-label": (globalThis.__dshTavernT?.("common.16d62386") ?? "剧本") }, organization.visible.map(function (item) {
-						return h(ScriptLibraryRow, {
-							key: item.path,
-							item: item,
-							busy: busy,
-							onOpen: () => { setOpenedPath(item.path); setReading(false); },
-							onRead: () => { setOpenedPath(item.path); setReading(true); },
-							onMention: props.appendMention ? () => props.appendMention("source", item.path, item.title) : null,
-							onRename: () => renameResource(item),
-							onDelete: () => deleteResource(item)
-						});
-					}));
-				return h("div", { className: "fork-tab-scroll dsh-tavern-wblib dsh-tavern-script-lib" },
-					h("div", { className: "ap-ui ap-library" },
-						h("header", { className: "ap-head" },
-							h("h2", null, (globalThis.__dshTavernT?.("resourcesLibrary.adba3022") ?? "剧本库"), h(ScriptLibraryGuide))),
-						h("input", { ref: sourceInput, type: "file", style: { display: "none" },
-							onChange: function (event) { const file = event.target.files && event.target.files[0]; importSourceResource(file); event.target.value = ""; } }),
-						organization.toolbar(importButton),
-						error ? h(packUi.HintLine, { text: error, action: (globalThis.__dshTavernT?.("common.7784972f") ?? "重新读取"), onAction: refresh }) : null,
-						list));
 			}
 
 			const ATTACHMENT_PREVIEW_PAGE_CHARS = 12000;
@@ -806,40 +688,29 @@
 					else if (event.key === "ArrowRight" && !loading && hasNext) { event.preventDefault(); setOffset(data.nextOffset); }
 				};
 
-				const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
-				const ReaderBody = Page ? tavernModernUi.UI.ScrollStack : "div";
-				const ReaderButton = Page ? tavernModernUi.UI.Button : "button";
-				return h(Page || "div", { className: Page ? "ap-ui dsh-tavern-script-reader" : "dsh-tavern-resources dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
-					h("header", { className: Page ? undefined : "ap-ui dsh-script-reader-head" },
+				const { LibraryPage } = tavernModernUi.workbenches;
+				const { ScrollStack, Button } = tavernModernUi.UI;
+				return h(LibraryPage, { className: "ap-ui dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
+					h("header", null,
 						h("div", { className: "dsh-card-title-row" },
 							h("h2", { className: "dsh-card-name", title: title }, h("span", { className: "dsh-card-name-text" }, title)),
 							data && !data.binary ? h("span", { className: "dsh-script-reader-count" },
 								totalPages > 1 ? ("第 " + pageNo + " / " + totalPages + " 页") : (formatCharsCompact(data.totalChars) || "1 页")) : null,
-							data && !data.binary && data.text ? h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", title: copied ? "已复制" : "复制当前页", onClick: copyPage }, copied ? "已复制" : "复制") : null,
-							h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool" + (showTypo ? " active" : ""), "aria-pressed": showTypo, title: "阅读排版设置", onClick: function () { setShowTypo(function (v) { return !v; }); } }, "Aa")),
-						showTypo ? h("div", { className: "dsh-script-reader-typo" },
-							h("span", { className: "dsh-script-reader-typo-group" },
-								"字号",
-								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": "减小字号", onClick: function () { updatePrefs({ fontSize: Math.max(12, prefs.fontSize - 1) }); } }, "−"),
-								h("span", { className: "dsh-script-reader-typo-val" }, prefs.fontSize),
-								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": "增大字号", onClick: function () { updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) }); } }, "+")),
-							h("span", { className: "dsh-script-reader-typo-group" },
-								"行距",
-								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": "减小行距", onClick: function () { updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }); } }, "−"),
-								h("span", { className: "dsh-script-reader-typo-val" }, prefs.lineHeight.toFixed(1)),
-								h(ReaderButton, { ...(Page ? { variant: "ghost", size: "sm" } : {}), type: "button", className: "dsh-script-reader-tool", "aria-label": "增大行距", onClick: function () { updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }); } }, "+"))) : null),
+							data && !data.binary && data.text ? h(Button, { size: "sm", variant: "ghost", title: copied ? "已复制" : "复制当前页", onClick: copyPage }, copied ? "已复制" : "复制") : null,
+							h(Button, { size: "sm", variant: showTypo ? "soft" : "ghost", "aria-pressed": showTypo, title: "阅读排版设置", onClick: function () { setShowTypo(function (v) { return !v; }); } }, "Aa")),
+						showTypo ? h(tavernModernUi.workbenches.ResourcesAndTransfer.ReaderTypography, { prefs, updatePrefs }) : null),
 					error ? h("div", { className: "ap-ui dsh-script-reader-error", role: "alert" },
 						h(ui.HintLine, { text: error, action: "重试", onAction: function () { retry(function (n) { return n + 1; }); } })) : null,
-					h(ReaderBody, { ref: bodyRef, key: targetKey + ":" + offset, className: Page ? undefined : "dsh-tavern-resource-body dsh-tavern-script-reading-area", role: "region", "aria-label": "附件内容", "aria-busy": loading, tabIndex: 0 },
+					h(ScrollStack, { ref: bodyRef, key: targetKey + ":" + offset, role: "region", "aria-label": "附件内容", "aria-busy": loading, tabIndex: 0 },
 						!target ? h("p", { className: "dsh-script-reader-toc-empty" }, "在对话中点击文件附件即可在此预览内容。")
 							: loading && !data ? h("p", { role: "status" }, "正在读取附件…")
 							: data && data.binary ? h("p", { className: "dsh-script-reader-toc-empty" }, "该文件为二进制格式，暂不支持纯文本预览。")
 							: data ? h("pre", { className: "dsh-tavern-script-preview", style: { fontSize: "calc(var(--fork-fs-heading) * " + (prefs.fontSize / SCRIPT_READER_DEFAULT_FONT_SIZE) + ")", lineHeight: prefs.lineHeight } }, renderReaderProse(data.text))
 							: null),
 					(hasPrev || hasNext) ? h("nav", { className: "dsh-tavern-script-pages", "aria-label": "附件翻页" },
-						h(ReaderButton, { ...(Page ? { size: "sm" } : { className: "dsh-tavern-btn" }), type: "button", disabled: loading || !hasPrev, onClick: function () { setOffset(Math.max(0, offset - ATTACHMENT_PREVIEW_PAGE_CHARS)); } }, "上一页"),
+						h(Button, { size: "sm", disabled: loading || !hasPrev, onClick: function () { setOffset(Math.max(0, offset - ATTACHMENT_PREVIEW_PAGE_CHARS)); } }, "上一页"),
 						h("span", { role: "status" }, "第 " + pageNo + " / " + totalPages + " 页"),
-						h(ReaderButton, { ...(Page ? { size: "sm" } : { className: "dsh-tavern-btn" }), type: "button", disabled: loading || !hasNext, onClick: function () { if (data && data.hasMore) setOffset(data.nextOffset); } }, "下一页")) : null);
+						h(Button, { size: "sm", disabled: loading || !hasNext, onClick: function () { if (data && data.hasMore) setOffset(data.nextOffset); } }, "下一页")) : null);
 			}
 
 			function register(input) {

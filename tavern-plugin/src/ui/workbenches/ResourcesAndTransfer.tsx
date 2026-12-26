@@ -188,7 +188,6 @@ export function ResourcesLibraryUi({ model: m }: { model: Model }) {
       title={t('resourcesLibrary.adba3022', '剧本库')}
       help={guideHelp}
       helpLabel={t('resourcesLibrary.6646638e', '剧本库说明')}
-      badge={guideHelp ? undefined : m.guide}
     />
     <input ref={m.sourceInput} type="file" hidden onChange={event => { const file = event.target.files?.[0]; void m.importSourceResource(file); event.target.value = '' }} />
     <ResourcesToolbarUi toolbar={m.organization.toolbar} importButton={importButton} />
@@ -197,4 +196,31 @@ export function ResourcesLibraryUi({ model: m }: { model: Model }) {
   </PanelPage></TavernUiRoot>
 }
 
-export const ResourcesAndTransfer = { ResourcesLibraryUi, ResourcesToolbarUi, ResourcesDetailUi, ResourcesExcerptUi, TransferUi }
+function ReaderTypography({ prefs, updatePrefs, children }: {
+  prefs: { fontSize: number; lineHeight: number }
+  updatePrefs: (patch: { fontSize?: number; lineHeight?: number }) => void
+  children?: React.ReactNode
+}) {
+  const adjustLine = (step: number) => updatePrefs({
+    lineHeight: Math.min(2.4, Math.max(1.4, (Math.round(prefs.lineHeight * 10) + step) / 10)),
+  })
+  return <Inline className="dsh-script-reader-typo" gap={8} wrap>
+    <Inline gap={4}>
+      {t('common.576ccdb1', '字号')}
+      <Button size="sm" variant="ghost" aria-label={t('resourcesLibrary.310f7fc7', '减小字号')}
+        onClick={() => updatePrefs({ fontSize: Math.max(12, prefs.fontSize - 1) })}>−</Button>
+      <Text tabular>{prefs.fontSize}</Text>
+      <Button size="sm" variant="ghost" aria-label={t('resourcesLibrary.72b41be9', '增大字号')}
+        onClick={() => updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) })}>+</Button>
+    </Inline>
+    <Inline gap={4}>
+      {t('resourcesLibrary.514b541a', '行距')}
+      <Button size="sm" variant="ghost" aria-label={t('resourcesLibrary.eb70121f', '减小行距')} onClick={() => adjustLine(-1)}>−</Button>
+      <Text tabular>{prefs.lineHeight.toFixed(1)}</Text>
+      <Button size="sm" variant="ghost" aria-label={t('resourcesLibrary.6b24a791', '增大行距')} onClick={() => adjustLine(1)}>+</Button>
+    </Inline>
+    {children}
+  </Inline>
+}
+
+export const ResourcesAndTransfer = { ReaderTypography, ResourcesLibraryUi, ResourcesToolbarUi, ResourcesDetailUi, ResourcesExcerptUi, TransferUi }

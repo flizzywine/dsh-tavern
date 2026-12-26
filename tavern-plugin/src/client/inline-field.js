@@ -32,14 +32,7 @@
 const INLINE_GLYPHS = { chevDown: "M4.5 6.5 8 10l3.5-3.5", chevRight: "M6.5 4.5 10 8l-3.5 3.5", check: "M3.5 8.5l3 3 6-7", plus: "M8 3.5v9M3.5 8h9", close: "M5 5l6 6M11 5l-6 6",
     // the one rotate-arrow reset glyph (the panel's IconButton icon:'reset' reads this path too).
     reset: "M3.2 6.5A5 5 0 1 1 3.5 10M3 3v3.5h3.5", eyedropper: "M10 3.2l2.8 2.8M11.6 2.4a1.4 1.4 0 0 1 2 2L12 6 10 4zM9.4 4.6l2 2-5.6 5.6-2.6.9.9-2.6z", warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1" };
-function inlineFieldModern(name) {
-    return typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.InlineFieldPrimitives?.[name];
-}
 function InlineGlyph(props) {
-    const Modern = inlineFieldModern("InlineGlyphUi");
-    return React.createElement(Modern || InlineGlyphLegacy, Modern ? { ...props, Legacy: InlineGlyphLegacy } : props);
-}
-function InlineGlyphLegacy(props) {
     const h = React.createElement;
     return h("svg", { className: "fork-inline-glyph", width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
         h("path", { d: INLINE_GLYPHS[props.name], stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" }));
@@ -47,10 +40,11 @@ function InlineGlyphLegacy(props) {
 // the one reset control — a quiet 30px rotate-arrow icon
 // button, its name and tooltip the exact action (「恢复为全局」, 「全部恢复为自动…」). <ResetButton label onClick disabled className>.
 function ResetButton(props) {
-    const Modern = inlineFieldModern("ResetButtonUi");
-    return React.createElement(Modern || ResetButtonLegacy, Modern ? { ...props, Legacy: ResetButtonLegacy } : props);
-}
-function ResetButtonLegacy(props) {
+    const IconButton = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.IconButton;
+    if (IconButton) return React.createElement(IconButton, {
+        name: "reset", label: props.label, title: props.label, tooltip: false, disabled: props.disabled, onClick: props.onClick,
+        className: "fork-cfg-icon fork-reset-button" + (props.className ? " " + props.className : "")
+    });
     const h = React.createElement, p = props || {};
     return h("button", { type: "button", className: "fork-cfg-icon fork-reset-button" + (p.className ? " " + p.className : ""), "aria-label": p.label, title: p.label, disabled: p.disabled || undefined, onClick: p.onClick },
         h(InlineGlyph, { name: "reset" }));
@@ -426,10 +420,9 @@ function InlineField(props) {
     if (props?.setting && typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.SettingsControls?.SettingsFieldUi) {
         return React.createElement(tavernModernUi.settings.SettingsControls.SettingsFieldUi, { ...props, numberProblem: inlineNumberProblem });
     }
-    const Modern = inlineFieldModern("InlineFieldUi");
-    return React.createElement(Modern || InlineFieldLegacy, Modern ? { ...props, Legacy: InlineFieldLegacy } : props);
+    return React.createElement(InlineEditorField, props);
 }
-function InlineFieldLegacy(props) {
+function InlineEditorField(props) {
     const h = React.createElement, p = props || {}, kind = INLINE_KINDS[p.kind] ? p.kind : "text", root = React.useRef(null);
     const [own, setError] = React.useState(""), id = React.useId ? React.useId() : "fork-inline", errorId = id + "-error";
     // `error`: a message the owner sets after its submit (the 新人物 page); the field's own validate message wins while typing.
@@ -468,10 +461,6 @@ function InlineFieldLegacy(props) {
 // — the same 「label value」 row for a value that is not a text / menu / colour (a switch, a slider, a segmented choice,
 // a multi-line text), so it lines up with the fields around it. `multiline` tops the label for a text area.
 function InlineRow(props) {
-    const Modern = inlineFieldModern("InlineRowUi");
-    return React.createElement(Modern || InlineRowLegacy, Modern ? { ...props, Legacy: InlineRowLegacy } : props);
-}
-function InlineRowLegacy(props) {
     const h = React.createElement, p = props || {};
     return h("div", { className: "fork-inline-field" + (p.className ? " " + p.className : ""), "data-kind": p.multiline ? "multiline" : "custom", "data-wide": p.wide || undefined },
         h("span", { className: "fork-inline-label" }, h("span", { className: "fork-inline-label-text" }, p.label), p.help || null),
@@ -490,10 +479,6 @@ function InlineSectionAdd() { return null; }
 const inlineEmptyValue = v => v === null || v === undefined || v === "" || v === 0 || (Array.isArray(v) && !v.length);
 const inlineDraftEmpty = node => !node.querySelector(".fork-inline-chip") && [...node.querySelectorAll("input, textarea")].every(input => !String(input.value || "").trim());
 function InlineGrid(props) {
-    const Modern = inlineFieldModern("InlineGridUi");
-    return React.createElement(Modern || InlineGridLegacy, Modern ? { ...props, Legacy: InlineGridLegacy } : props);
-}
-function InlineGridLegacy(props) {
     const h = React.createElement, p = props || {}, root = React.useRef(null);
     const [opened, setOpened] = React.useState(() => new Set()), [refocus, setRefocus] = React.useState(null);
     const rows = [], adds = [];
@@ -608,10 +593,6 @@ function EmptyState(props) {
 // share it. <Switch checked onChange(bool) label id title disabled className bare>: `bare` returns the input alone for a
 // row that wraps it in its own <label> (SwitchRow); otherwise the chat skin, <label.dsh-tavern-settings-switch> input + track.
 function Switch(props) {
-    const Modern = inlineFieldModern("SwitchUi");
-    return React.createElement(Modern || SwitchLegacy, Modern ? { ...props, Legacy: SwitchLegacy } : props);
-}
-function SwitchLegacy(props) {
     const h = React.createElement, p = props || {};
     const input = h("input", { id: p.id, type: "checkbox", role: "switch", "aria-label": p.label, checked: !!p.checked, disabled: !!p.disabled, onChange: e => p.onChange(e.target.checked) });
     if (p.bare) return input;
