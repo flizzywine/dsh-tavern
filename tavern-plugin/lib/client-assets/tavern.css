@@ -5953,6 +5953,29 @@ body.dsh-tavern-shell-active [data-shortcut-modal="settings"] [class*="_modelLis
   }
 }
 
+/* APK 设置铺满 WebView。安全区只在内容内侧留一次，键盘弹出时沿用外壳的可视高度。 */
+@media (max-width: 1023px) {
+  html:is([data-dsh-native-webview="1"], [data-dsh-native-edge-to-edge="1"]) body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"]:has(> nav[class*="_nav"]) {
+    position: fixed !important;
+    inset: var(--dsh-vv-top, 0px) 0 auto !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: var(--dsh-vv-height, 100dvh) !important;
+    max-height: none !important;
+    box-sizing: border-box;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: var(--dsh-safe-top) var(--dsh-safe-right) var(--dsh-safe-bottom) var(--dsh-safe-left) !important;
+  }
+  html:is([data-dsh-native-webview="1"], [data-dsh-native-edge-to-edge="1"]) .dsh-settings-scrim {
+    padding-top: var(--dsh-safe-top);
+  }
+  html:is([data-dsh-native-webview="1"], [data-dsh-native-edge-to-edge="1"]) .dsh-settings-sheet {
+    padding: 0 var(--dsh-safe-right) var(--dsh-safe-bottom) var(--dsh-safe-left);
+  }
+}
+
 /* ---------- DSH 0.2.2 官方抽屉（[data-sidebar-drawer]） ----------
    1) DSH 0.2.2 在 <768px 把 _drawerMask 插在 _sidebarCol 前面作为 frame 的 :first-child（z-index:70），
       旧版 dsh-web-mobile 的 `> :first-child { z-index:1300 }` 误命中 _drawerMask，真正的 _sidebarCol 留在 z-index:71，
