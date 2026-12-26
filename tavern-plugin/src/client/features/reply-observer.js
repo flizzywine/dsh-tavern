@@ -70,6 +70,9 @@
 				}, [sessionId, partial, nodes, runningCalls, running, mode,
 					cardSave && cardSave.turn, cardSave && cardSave.path, cardSave && cardSave.createsCard, cardSave && cardSave.changed]);
 				React.useEffect(function () {
+					if (sessionId !== "") return tavernUiExtensions.observeReplies(sessionId);
+				}, [sessionId]);
+				React.useEffect(function () {
 					if (sessionId !== "") tavernUiExtensions.publishReply(state);
 				}, [state, sessionId]);
 				return null;
@@ -208,8 +211,25 @@
 				const stageCapable = !!(stageView && stageView.stage);
 				const watchConsumers = React.useCallback(function (changed) { return stageCapable ? tavernStageLeases.subscribe(sessionId, changed) : function () {}; }, [sessionId, stageCapable]);
 				const stageAttached = React.useSyncExternalStore(watchConsumers, function () { return stageCapable && tavernStageLeases.attached(sessionId); });
-                const pageNeedsCast = stageCapable && !stageAttached;
-                React.useEffect(() => pageNeedsCast && typeof galStageHold === 'function' ? galStageHold() : undefined, [pageNeedsCast]);
+				// The stage of this card is on but its client has not taken the game yet (a page just loaded): show nothing instead of the
+				// page view. The page is for a stage that is off, cannot come (stageClientProblem), refused the game or stood and went.
+				const watchStageView = React.useCallback(function (changed) { return stageCapable ? liveTavernView.subscribe(sessionId, changed, [['stage']]) : function () {}; }, [sessionId, stageCapable]);
+				const stageWanted = React.useSyncExternalStore(watchStageView, function () {
+					if (!stageCapable) return false;
+					const state = liveTavernView.getSnapshot(sessionId);
+					return state && state.view ? state.view.stage?.stage === true : state?.phase !== 'unavailable';
+				});
+				const watchStageClient = React.useCallback(function (changed) { return stageCapable ? stageClientProblem.subscribe(changed) : function () {}; }, [stageCapable]);
+				const stageBlocked = React.useSyncExternalStore(watchStageClient, function () { return stageCapable && stageClientProblem.get() !== null; });
+				const stageDeclined = React.useSyncExternalStore(watchConsumers, function () { return stageCapable && tavernStageLeases.refused(sessionId, { includeOff: true }); });
+				const stageStood = React.useRef(false);
+				if (stageAttached) stageStood.current = true;
+				const stagePending = stageCapable && !stageAttached && !stageStood.current && stageWanted && !stageBlocked && !stageDeclined;
+                const pageNeedsCast = stageCapable && !stageAttached && !stagePending;
+                // An enabled session already requests the client. Taking a workbench hold on its
+                // failure would clear the error, hide this page and release the hold in a loop.
+                const pageNeedsHold = pageNeedsCast && !stageWanted;
+                React.useEffect(() => pageNeedsHold && typeof galStageHold === 'function' ? galStageHold() : undefined, [pageNeedsHold]);
                 if (typeof packUi !== 'undefined') packUi.stageScope.use();
                 const castViews = pageNeedsCast && typeof stageViews !== 'undefined' ? stageViews?.lease : null;
                 const pageCast = React.useMemo(() => castViews?.pageCast({read:(figures, names) => gameFigureRows(sessionId, figures, names), revision:usePackRevision}), [sessionId, castViews]);
@@ -236,7 +256,7 @@
 					return function () { if (publishedRef.current) { tavernStageLeases.release(sessionId, publishedRef.current); publishedRef.current = null; } };
 				}, [sessionId]);
 				const pageRenderer = snapshot ? tavernUiExtensions.gameModeView(snapshot.key) : modes.map(mode => tavernUiExtensions.gameModeView(mode.key)).find(view => view?.page);
-				const pageVisible = Boolean(props.pageHost && !leasing && !autoStart && (snapshot || modes.length || error) && pageRenderer?.page && pageOpen);
+				const pageVisible = Boolean(props.pageHost && !leasing && !stagePending && !autoStart && (snapshot || modes.length || error) && pageRenderer?.page && pageOpen);
 				// Esc returns to the tavern (ui-design R6) unless something inside the game took it first; focus moves into the page
 				// when it opens and back to 「返回游戏页面」 when it closes. On window, so every document-level Esc (the popup stack,
 				// installed lazily with its first popup) runs first.
@@ -255,7 +275,7 @@
 					if (node && !node.contains(document.activeElement)) node.focus({ preventScroll: true });
 				}, []);
 				const focusReturn = React.useCallback(function (node) { if (node) node.focus({ preventScroll: true }); }, []);
-				if (leasing || autoStart) return null;
+				if (leasing || stagePending || autoStart) return null;
 				if (!snapshot && !modes.length && !error) return null;
                 if (props.pageHost && !pageRenderer?.page) return null;
                 if (!props.pageHost && pageRenderer?.page) return null;
@@ -404,11 +424,12 @@
 					});
 				const busy = props.useSession(function (snapshot) { return snapshot.running === true; });
 
-				if (sessionId === "" || matchingSlots.length === 0) return null;
+				const { Wait } = tavernCardPluginScopes.surface(sessionId);
+				if (sessionId === "" || !Wait && matchingSlots.length === 0) return null;
 				const h = React.createElement;
-				return h(React.Fragment, null, matchingSlots.map(function (slot) {
+				return h(React.Suspense, { fallback: null, key: sessionId }, Wait ? h(Wait) : matchingSlots.map(function (slot) {
 					const fallback = h("div", { className: "dsh-tavern-plugin-slot-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dc3bee3a", { p0: slot.owner }) : ("插件 " + slot.owner + " 的界面出错了")));
-					return h("div", { key: slot.key || slot.owner, className: "dsh-tavern-composer-slot", "data-plugin": slot.owner },
+					return h("div", { key: JSON.stringify([tavernCardPluginScopes.surface(sessionId, slot.owner).key, slot.key, slot.registration]), className: "dsh-tavern-composer-slot", "data-plugin-draft": "", "data-plugin": slot.owner },
 						h(tavernPluginBoundary(), { owner: slot.owner, fallback: fallback },
 							h(slot.render, { sessionId: sessionId, busy: busy === true })));
 				}));
@@ -430,10 +451,11 @@
 					});
 				const busy = props.useSession(function (snapshot) { return snapshot.running === true; });
 
-				if (sessionId === "" || matchingTools.length === 0) return null;
+				const { Wait } = tavernCardPluginScopes.surface(sessionId);
+				if (sessionId === "" || !Wait && matchingTools.length === 0) return null;
 				const h = React.createElement;
-				return h(React.Fragment, null, matchingTools.map(function (tool) {
-					return h("div", { key: tool.key || tool.owner, className: "dsh-tavern-composer-tool", "data-plugin": tool.owner },
+				return h(React.Suspense, { fallback: null, key: sessionId }, Wait ? h(Wait) : matchingTools.map(function (tool) {
+					return h("div", { key: JSON.stringify([tavernCardPluginScopes.surface(sessionId, tool.owner).key, tool.key, tool.registration]), className: "dsh-tavern-composer-tool", "data-plugin-draft": "", "data-plugin": tool.owner },
 						h(tavernPluginBoundary(), { owner: tool.owner, fallback: null },
 							h(tool.render, { sessionId: sessionId, busy: busy === true })));
 				}));

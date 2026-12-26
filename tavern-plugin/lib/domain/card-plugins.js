@@ -128,7 +128,9 @@ export function createCardPlugins({ dataRoot, pluginsDir, keyOf = null, cardPath
     return result
   }
 
-  async function scope() {
+  async function scope({ fresh = false } = {}) {
+    // A page snapshot cannot join a read started before its runtime identities were captured.
+    if (fresh) return computeScope()
     if (scopes) return scopes
     const pending = computeScope().finally(() => { if (scopes === pending) scopes = null })
     scopes = pending

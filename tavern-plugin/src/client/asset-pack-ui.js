@@ -157,6 +157,11 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
   const KIND_TAB_LABELS = {skins:(globalThis.__dshTavernT?.("assetPackUi.cd5778ae") ?? "皮肤")};
   const clone = value => JSON.parse(JSON.stringify(value));
   const errorText = (error, fallback) => playerErrorText(error, {fallback});
+  function targetSaveError(target, message) {
+    if (!target) return message;
+    const detail = target + ' · ' + message;
+    return globalThis.__dshTavernT?.('common.1a1cb2ff', { p0: detail }) ?? '保存失败：' + detail;
+  }
   // no grey helper text (panel-ui-design.md §一.5). Help is the one place explanations live: a small
   // 「?」 button whose tooltip shows on hover / keyboard focus and toggles on click or tap; Esc or an outside tap closes.
   // In the client the shared HelpTip is injected (viewport-placed popover, same look as the settings pages);
@@ -584,7 +589,7 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     plus:'M8 3v10M3 8h10',upload:'M8 10.5V3M5 6l3-3 3 3M3 10.5v2.5h10v-2.5',crop:'M4.5 1.5v10h10M1.5 4.5h10v10',ruler:'M2 10.5 10.5 2l3.5 3.5L5.5 14zM5.2 8.3l1.3 1.3M7.2 6.3l1.9 1.9M9.2 4.3l1.3 1.3',
     // 查看大图 and 调整后重试… in the 差分 tile menus and the 生图 records.
     eye:'M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',sliders:'M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6M10 3v3M6 10v3',
-    openExternal:'M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3',edit:'M10.6 2.9a1.4 1.4 0 0 1 2 2L5.5 12 2.8 12.7l.7-2.7zM9.4 4.1l2 2',reset:INLINE_GLYPHS.reset,warning:'M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1',
+    openExternal:'M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3',edit:INLINE_GLYPHS.edit,reset:INLINE_GLYPHS.reset,warning:'M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1',
     // Character modal v2 (panel-ui-design.md §六之三): row icons and the figure tool group.
     swap:'M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13',avatarUpload:'M6.5 7a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5zM2.5 13.5c.5-2.4 2-3.8 4-3.8.9 0 1.7.3 2.4.8M12.5 14V9.5M10.5 11.5l2-2 2 2',
     play:'M5.5 3.5v9l7-4.5z',mic:'M8 2.5a2 2 0 0 1 2 2V8a2 2 0 0 1-4 0V4.5a2 2 0 0 1 2-2zM4.5 7.5a3.5 3.5 0 0 0 7 0M8 11v2.5M6 13.5h4',

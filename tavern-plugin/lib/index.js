@@ -551,7 +551,11 @@ export async function apply(ctx, config) {
   })
   const sourceRoot = fileURLToPath(new URL('../../', import.meta.url))
   const dataRoot = resolveTavernDataRoot()
-  const fileResources = createFileResourceStore({ dataRoot })
+  const fileResources = createFileResourceStore({
+    dataRoot,
+    readWorldbookCommit: async chatId =>
+      (await chatPersistence.readSlice(chatId, [], ['openingWorldbookSnapshot.compatibilityRevision']))?.chat?.openingWorldbookSnapshot?.compatibilityRevision,
+  })
   const cardPluginRuntime = await createCardPluginRuntime({
     dataRoot, cardPaths: () => fileResources.list('card'), loader: ctx.get('loader'), fiber: ctx.fiber,
     appReady: ctx.get('appReady'),
@@ -937,7 +941,7 @@ export async function apply(ctx, config) {
       write: async function (path, text) { return await fileResources.writeWorking(path, text) },
       bindingForCard: async function (cardPath) { return await fileResources.worldBookBindingForCard(cardPath) },
       bind: async function (cardPath, path) { return await fileResources.bindWorldBook(cardPath, path) },
-      bindMany: async function (cardPath, sources) { return await fileResources.bindWorldBooks(cardPath, sources) },
+      bindMany: (...args) => fileResources.bindWorldBooks(...args),
       unbind: async function (cardPath) { return await fileResources.unbindWorldBook(cardPath) }
     },
     cards: {
@@ -1265,10 +1269,10 @@ export async function apply(ctx, config) {
     dataRoot, cardPaths: () => fileResources.list('card'),
     sync: cardPluginRuntime.sync,
   })
-  // An open page asks for the browser halves of the plugins Tavern just enabled or removed (page-plugin-graph.js).
-  const pagePluginGraph = createPagePluginGraph({ modules: () => ctx.get('clientModules'), sync: cardPluginRuntime.syncIfChanged || cardPluginRuntime.sync, pluginsDir: userPluginPaths(dataRoot).plugins })
   const cardPlugins = createCardPlugins({ dataRoot, cardPaths: () => fileResources.list('card'), pluginsDir: userPluginPaths(dataRoot).plugins, keyOf: castAssets.keyOf,
     journalPath: cardPluginRuntime.journalPath })
+  // An open page asks for the browser halves of the plugins Tavern just enabled or removed (page-plugin-graph.js).
+  const pagePluginGraph = createPagePluginGraph({ modules: () => ctx.get('clientModules'), sync: cardPluginRuntime.syncIfChanged || cardPluginRuntime.sync, pluginsDir: userPluginPaths(dataRoot).plugins, cardPlugins })
   // tavernUi.packAssetUrl: a card plugin's files from the 其他 folders of the packs its card binds.
   const pluginPackAssets = createPluginPackAssets({ scope: () => cardPlugins.scope(), library: () => ctx.get('assetLibrary'),
     boundPackIds: async cardPath => (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || [] })
@@ -1397,6 +1401,7 @@ export async function apply(ctx, config) {
     }
   })
   const tavernScriptHostAdapter = createTavernScriptHostAdapter({
+    prepareCompatibilityBinding: (...args) => playCardSnapshots.prepareCompatibilityBinding(...args),
     replyRegexScripts,
     presetRegexScripts,
     issueHelperHistoryAccess: helperHistoryAccess.issue,

@@ -140,7 +140,7 @@ export function createWorldInfoWrites({
     }
   }
 
-  async function edit(name, data, sessionId, windowVersion, copyVersion, renameVersion) {
+  async function edit(name, data, sessionId, windowVersion, copyVersion, renameVersion, native) {
     const { _dshReadVersion: version, ...document } = data
     // Native rename saves the old document under a new name, then deletes
     // the old file. Never borrow the destination's cached write permission.
@@ -213,6 +213,11 @@ export function createWorldInfoWrites({
       return { savedByHost: true, snapshotSynced: false }
     }
     await requireIndependent(name, sessionId)
+    if (native && !pending && !base && sessionId && host?.createCompatibilityWorldInfo
+      && !await readCompatWorld(name, false)) {
+      const created = await host.createCompatibilityWorldInfo(sessionId, name, normalized)
+      return { savedByHost: true, _dshReadVersion: versions.remember(sessionId, name, created) }
+    }
     const afterCopy = copies.get(copyKey(sessionId, name))?.id
     const result = await storage.updateJson('worldinfo/' + compatFilename(name), null, async (current, file, bookVersion) => {
       if (pending?.sourceFile) {
