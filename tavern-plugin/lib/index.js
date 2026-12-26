@@ -256,8 +256,8 @@ import { modStageContributions } from './domain/mods/stage-contributions.js'
 import {createOptionalStage} from './optional-stage.js'
 import {createStageSwitch} from './stage-switch.js'
 import {createAssetEngineSettings} from './asset-engine-settings-owner.js'
-import { readCardAssetExtension } from './domain/card-asset-bindings.js'
-import { activeStageSkin } from './domain/card-stage-settings.js'
+import { cardAssetExtensionView, readCardAssetExtension } from './domain/card-asset-bindings.js'
+import { activeStageSkin, cardBubbleChoice } from './domain/card-stage-settings.js'
 import {createForegroundCapabilities} from './domain/foreground-capabilities.js'
 import { createTavernScriptHostAdapter } from './domain/tavern-script-host-adapter.js'
 import { createTavernRemoteAssetPinStore } from './domain/tavern-remote-assets.js'
@@ -1907,7 +1907,11 @@ export async function apply(ctx, config) {
     poolEntries: input => pluginApi.worldbookPoolEntries(input),
     worldbookGates: async gameId => pluginApi?.worldbookGatesFor?.(gameId) ?? [],
     onWorldbookGateError: (gate, error, gameId) => pluginApi?.recordWorldbookGateError?.(gameId, gate?.owner, error),
-    pluginScanTexts: async input => pluginApi?.worldbookScanTexts(input) ?? []
+    pluginScanTexts: async input => pluginApi?.worldbookScanTexts(input) ?? [],
+    cardBubbles: async cardPath => {
+      const raw = cardPath ? (await readSharedCardWorkspace(cardPath))?.raw : null
+      return cardBubbleChoice(raw && hasCardAssetBindings(raw) ? cardAssetExtensionView(raw) : null, assetEngineSettings.read().values)
+    }
   })
   const cardLeftovers = createCardLeftovers({ dataRoot, profileData, castAssets, worldbookFiles: playWorldbooks.files, presentationObservers })
   // Agents Tavern creates or resumes itself get the Tavern preset's plugins (the compaction

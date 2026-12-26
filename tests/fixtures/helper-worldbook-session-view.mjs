@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createPluginHost } from './plugin-host.mjs'
+import { registerRunningUserPlugin } from '../../tavern-plugin/lib/domain/user-plugins.js'
 import { createCardPreparation } from '../../tavern-plugin/lib/domain/card-preparation.js'
 import { createChatJournalStore } from '../../tavern-plugin/lib/domain/chat-journal-store.js'
 import { resolveTavernDataRoot } from '../../tavern-plugin/lib/domain/tavern-data.js'
 
 const root = resolveTavernDataRoot()
 await mkdir(join(root, 'resources', 'cards'), {recursive: true})
-await writeFile(join(root, 'sessions.json'), JSON.stringify({s: 'worldbook-chat', workbench: 'blank-workbench'}))
+const sessions = {s: 'worldbook-chat', workbench: 'blank-workbench'}
 const book = {name: '回归世界书', entries: [{id: 7, comment: '站台', keys: ['车站'], content: '测试资料', enabled: true}]}
 const card = {name: 'Worldbook test', extensions: {}, character_book: book}
 const workspace = createCardPreparation().create({ kind: 'import', payload: card })
@@ -26,8 +28,36 @@ await journal.update('blank-workbench', () => ({
   backgroundConfigVersion: 1, conversationFeaturesVersion: 1,
   workspace: { mountedResources: [], sourcePaths: [], draft: { name: '' } }, messages: []
 }))
+// Read the actual host's story prefix, without injecting a bubble choice into the worldbook reader.
+const choices = {inherit: {}, off: {dialogue: false}, on: {dialogue: true, stage: false}}
+for (const [gameId, stage] of Object.entries(choices)) {
+  const cardPath = `cards/${gameId}.json`
+  const payload = {name: gameId, extensions: {dsh_tavern: {schemaVersion: 1, assetBindings: {boundPackIds: []}, stage}}}
+  const prepared = createCardPreparation().create({kind: 'import', payload})
+  await writeFile(join(root, 'resources', cardPath), JSON.stringify(prepared))
+  const format = (uid, content, path) => ({uid, constant: true, content: `<dialogue_format>${content}</dialogue_format>`,
+    extensions: {dsh_tavern_helper_extra: {forkDialogueBubbles: {version: 1, cardKey: createHash('sha256').update(path).digest('hex').slice(0, 24)}}}})
+  const document = {entries: {0: format(0, 'Imported format', 'cards/source.json'), 1: format(1, 'Own mirror', cardPath),
+    2: {uid: 2, constant: true, content: 'Ordinary lore'}}}
+  const id = sessions[gameId] = `${gameId}-chat`
+  await journal.update(id, () => ({id, _storageRevision: 1, sessionId: gameId, mode: 'story', cardPath,
+    backgroundConfigVersion: 1, conversationFeaturesVersion: 1, cardDefinitionSnapshot: payload, messages: [],
+    openingWorldbookSnapshot: {version: 1, source: {kind: 'standalone', path: 'worldbooks/shared.json'}, document}}))
+}
+await writeFile(join(root, 'sessions.json'), JSON.stringify(sessions))
 const host = await createPluginHost()
+const name = 'worldbook-test-plugin'
+const release = registerRunningUserPlugin(name, {folder: name, sha256: '', bound: false, origin: 'global', cardIds: [], runtimeName: name})
 try {
+  const plugin = Object.assign(Object.create(host.services.get('tavern')), {ctx: {fiber: {name}}})
+  const imported = {}
+  for (const gameId of Object.keys(choices)) {
+    const prefix = await plugin.getStorySettingPrefix({gameId})
+    assert.match(prefix, /Ordinary lore/)
+    assert.doesNotMatch(prefix, /Own mirror/)
+    imported[gameId] = prefix.split('Imported format').length - 1
+  }
+  assert.deepEqual(imported, {inherit: 1, off: 0, on: 0})
   for (const resourceSync of [1, undefined, 1]) {
     const {view} = await host.rpc('getSession', {sessionId: 's', resourceSync})
     assert.ok(view.tavernHelper.worldbook, JSON.stringify({resourceSync, diagnostics: view.tavernHelperScriptDiagnostics}));
@@ -65,4 +95,4 @@ try {
   assert.equal(updated.playerName, '更新后的名字')
   assert.equal(updated.cardReadError, undefined)
   console.log('helper worldbook full/deferred/cached RPC projections passed')
-} finally { await host.dispose() }
+} finally { release(); await host.dispose() }
