@@ -1,3 +1,4 @@
+import { installDesktopTheme } from './desktop-theme.mjs'
 import { readClientSource } from '../helpers/runtime-artifacts.mjs'
 import { readFile } from 'node:fs/promises'
 import { browserReactScript } from './browser-react.mjs'
@@ -7,11 +8,12 @@ import { readStageClientChunk } from '../../tavern-plugin/packages/dsh-tavern-st
 // Exercise the public plugin registration and real React effects/events. Only
 // the DSH host and HTTP boundary are fixtures; no component source extraction.
 // stageClient: the page loads the built stage client through the core's hold and loader, as in production.
-export async function openTavernSettings(t, { settings, respond, exposeModelSlotGroups = false, section: pageSection, provided, sessionId, beforeRender, stageClient = false, sidebarStart = false, displayPreferences = false, browserExecutable, renderPropsCode, contextOptions } = {}) {
+export async function openTavernSettings(t, { settings, respond, exposeModelSlotGroups = false, section: pageSection, provided, sessionId, beforeRender, stageClient = false, sidebarStart = false, displayPreferences = false, browserExecutable, desktopTheme = false, renderPropsCode, contextOptions } = {}) {
   const executablePath = browserExecutable || process.env.PLAYWRIGHT_EXECUTABLE_PATH
-  const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(executablePath ? { executablePath } : {}) })
+  const browser = await chromium.launch({ headless: true, args: ['--mute-audio', ...(desktopTheme ? ['--force-device-scale-factor=2'] : [])],
+    ...(desktopTheme ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {}), ...(executablePath ? { executablePath } : {}) })
   t.after(() => browser.close())
-  const page = await browser.newPage({ locale: 'zh-CN', ...contextOptions })
+  const page = await browser.newPage({ locale: 'zh-CN', ...(desktopTheme ? { deviceScaleFactor: 2 } : {}), ...contextOptions })
   page.setDefaultTimeout(5000)
   const calls = [], errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -25,7 +27,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       const chunk = await readStageClientChunk(method)
       if (chunk) return route.fulfill({ contentType: 'text/javascript', body: chunk.body })
     }
-    if (!route.request().url().includes('/api/')) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    if (!route.request().url().includes('/api/')) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><main></main>' })
     const args = route.request().postDataJSON()
     calls.push({ method, args })
     let result
@@ -57,6 +59,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...result }) })
   })
   await page.goto('http://tavern.test/')
+  if (desktopTheme) await installDesktopTheme(page)
   if (beforeRender) await page.evaluate(beforeRender)
   let script = await browserReactScript()
   script += `window.__ModuleLoader__={load(definition){window.client=definition.factory(name=>name==='react'||name==='react-dom'?modules[name]:{});}};`
@@ -140,6 +143,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     }
     window.client.apply(host)
     window.__tavernTestUi = services.tavernUi
+    if (section === 'plugin workbench') return
     if (section === 'opening form') Settings = window.__openingForm
     if (sidebarStart) services.tavernUi.registerStartGroup({ title: '舞台装置', tabs: ['dsh-asset-library:library'] })
     // A renamed or removed section would otherwise leave the test waiting forever.

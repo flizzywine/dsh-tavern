@@ -14,6 +14,7 @@
     "restart:tavern": "node ./bin/dsh-tavern.mjs restart",
     "status:tavern": "node ./bin/dsh-tavern.mjs status",
     "test": "node bin/test-tavern.mjs",
+    "shots:ui": "npm --prefix ../dsh-tavern-ui-dumi/kit run build && node tavern-plugin/packages/dsh-tavern-fate-dice/build.mjs && node tavern-plugin/packages/dsh-tavern-narrative-damper/build.mjs && node tavern-plugin/packages/dsh-tavern-plot-compass/build.mjs && npm run build:client && node bin/ui-shots.mjs",
     "test:play": "node testsets/test-play.mjs",
     "eval:mvu": "node bin/mvu-eval.mjs",
     "test:e2e": "node bin/build-tavern-client.mjs --check && node tests/e2e/gameplay.mjs",

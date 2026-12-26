@@ -1,5 +1,5 @@
-import { browserReactScript } from './fixtures/browser-react.mjs'
-import { installWorkbenchUi } from './fixtures/workbench-ui.mjs'
+import { setDesktopDark } from './fixtures/desktop-theme.mjs'
+import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 import { emptyPlotCompass } from '../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -9,25 +9,25 @@ const plugins = ['fate-dice', 'narrative-damper', 'plot-compass', 'memory-book',
 const read = path => readFile(new URL('../tavern-plugin/' + path, import.meta.url), 'utf8')
 
 test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和展开说明均不溢出', { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 60000 }, async t => {
-  const { chromium } = await import('playwright')
-  const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
-    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
-    : process.platform === 'win32' ? { channel: 'msedge' } : {})
-  t.after(() => browser.close())
   for (const touch of [false, true]) await exercise(touch)
 
   async function exercise(touch) {
-    const page = await browser.newPage({ viewport: { width: 340, height: 760 }, hasTouch: touch, isMobile: touch })
-    page.setDefaultTimeout(3000)
-    const errors = []
-    page.on('pageerror', error => { errors.push(error.message); console.error(error.message) })
-    await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-      <body class="dsh-tavern-shell-active"><main data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true"></main></body>`)
-    await page.addScriptTag({ content: await browserReactScript() })
-    await installWorkbenchUi(page)
+    const { page } = await openTavernSettings(t, {
+      browserExecutable: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+      desktopTheme: true, section: 'plugin workbench',
+      contextOptions: { viewport: { width: 340, height: 760 }, hasTouch: touch, isMobile: touch },
+      respond(method) {
+        if (method === 'getNarrativeDamperSettings') return { connections: [], config: {}, selections: {}, providers: {} }
+      },
+    })
+    await page.evaluate(() => {
+      const main = document.querySelector('main')
+      main.dataset.sidebarRightPanel = 'fullscreen'
+      main.dataset.sidebarRightOpen = 'true'
+    })
     await page.evaluate(empty => {
       const panels = {}, root = modules['react-dom/client'].createRoot(document.querySelector('main'))
-      const settings = { enabled: true, animation: 'atelier' }
+      const settings = { enabled: false, animation: 'atelier' }
       const config = { enabled: true, mode: 'balanced', godmodeThreshold: 0.72, timeoutMs: 2500 }
       const memory = { turn: 12, coveredThrough: 6, tidiedThrough: 10, mode: 'turn', member: true,
         settings: { on: true, every: 8, budget: 1200 }, stats: { total: 1, pinned: 1, edited: 0, byKind: { person: 1 } },
@@ -35,7 +35,7 @@ test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和�
       window.__ModuleLoader__ = { load(def) {
         const plugin = def.factory(name => modules[name] || { Menu: ({ anchor }) => anchor })
         const ui = {
-          apiVersion: 14, ui: tavernModernUi.UI, uiRoot: tavernModernUi.TavernUiRoot,
+          apiVersion: __tavernTestUi.apiVersion, ui: __tavernTestUi.ui, uiRoot: __tavernTestUi.uiRoot, components: __tavernTestUi.components,
           registerPanel(entry) { panels[def.id] = entry },
           registerStatusSection() {}, registerTurnView() {}, registerMediaRenderer() {},
           watchState: () => () => {}, watchTurnState: () => () => {},
@@ -55,24 +55,13 @@ test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和�
         }
         plugin.apply({ tavernUi: ui, effect: run => run() })
       } }
-      window.showPlugin = id => root.render(modules.react.createElement(tavernModernUi.TavernUiRoot,
+      window.showPlugin = id => root.render(modules.react.createElement(__tavernTestUi.uiRoot,
         { key: id }, panels['dsh-tavern-' + id].render({ gameId: 'g1', visible: true })))
     }, emptyPlotCompass())
     for (const id of plugins) await page.addScriptTag({ content: await read('packages/dsh-tavern-' + id + '/client.js') })
-    for (const file of ['lib/client-assets/tavern.css', 'lib/client-assets/theme.css'])
-      await page.addStyleTag({ content: await read(file) })
-    const paper = await page.addStyleTag({ content: await read('packages/dsh-dream-skin/lib/skins/paper.css') })
     await page.addStyleTag({ content: `
-      :root { --dsw-alias-bg-base:#fff; --dsw-alias-bg-layer-1:#f7f8fa; --dsw-alias-label-primary:#151821;
-        --dsw-alias-label-secondary:#4e5664; --dsw-alias-label-tertiary:#646c78; --dsw-alias-border-l2:#e1e4ea;
-        --dsw-alias-border-l3:#c9ced8; --dsw-alias-brand-primary:#3566c7; --dsw-alias-interactive-bg-hover:#f3f5f7;
-        --dsw-specific-sidebar-fill:#eef1f5; --dsw-font-xxs-12:12px/1.5 sans-serif; --dsw-font-s-14:14px/1.5 sans-serif }
-      body { margin:0; background:var(--dsh-ui-bg); color:var(--dsh-ui-text) }
-      main, main > .dt-scope { display:flex; flex-direction:column; height:100dvh; min-width:0 }
-      :root.dark, .dark body { color-scheme:dark; --dsw-alias-bg-base:#17191d; --dsw-alias-bg-layer-1:#23262b;
-        --dsw-alias-label-primary:#f0f2f6; --dsw-alias-label-secondary:#c4cad3; --dsw-alias-label-tertiary:#9ea8b6;
-        --dsw-alias-border-l2:#363b41; --dsw-alias-border-l3:#48505b; --dsw-alias-brand-primary:#85adff; --dsw-alias-brand-text:#131c2d;
-        --dsw-alias-interactive-bg-hover:#2b3038; --dsw-specific-sidebar-fill:#1c2026 }
+      main { display:flex; flex-direction:column; height:100dvh; min-width:0;
+        font:13px/20px var(--dsw-font-family) }
     ` })
     const capture = process.env.TAVERN_PLUGIN_SHOTS
     const check = async (id, theme) => {
@@ -81,15 +70,31 @@ test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和�
       assert.equal(await frame.evaluate(el => getComputedStyle(el).padding), '16px 16px 20px')
       const labels = await page.locator('main button:visible').allTextContents()
       assert.deepEqual(labels.filter(label => /[\p{Extended_Pictographic}✦]/u.test(label)), [], id)
+      if (id === 'fate-dice-settings' && theme === 'desktop-light') {
+        // Measured in DSH at 384px including the divider and 5px scrollbar.
+        const bounds = await page.locator('.fd-root .Section_groupSettings').first().evaluate(el => ({
+          width: el.getBoundingClientRect().width, border: getComputedStyle(el).borderTopWidth,
+        }))
+        assert.equal(bounds.border, '0.5px')
+        assert.ok(Math.abs(bounds.width - 346.5) < 1, JSON.stringify(bounds))
+      }
       if (capture) await page.screenshot({ path: capture + '/' + id + '-' + theme + '.png', animations: 'disabled' })
       const overflow = await page.locator('main, .fd-wb-scroll, .pc-wb-scroll, .tnd-wb-scroll, .mb-panel, .tavern-director-chat')
         .evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth + 1).map(n => [n.className, n.scrollWidth, n.clientWidth]))
       assert.deepEqual(overflow, [], id + ' ' + theme + JSON.stringify(overflow))
     }
-    for (const [theme, width] of touch ? [['narrow-dark', 340], ['phone-light', 390], ['wide-light', 620]] : [['desktop-light', 520], ['desktop-dark', 520]]) {
-      await paper.evaluate((el, enabled) => { el.sheet.disabled = !enabled }, theme === 'phone-light')
-      await page.setViewportSize({ width, height: 760 })
-      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), theme.endsWith('dark'))
+    // Keep the optional Paper stress case separate from default DSH references.
+    const paper = await page.addStyleTag({ content: await read('packages/dsh-dream-skin/lib/skins/paper.css') })
+    const scenarios = touch
+      ? [['narrow-dark', 340], ['phone-light', 390], ['wide-light', 620], ['paper-light', 390]]
+      : [['desktop-light', 384], ['desktop-dark', 384], ['wide-desktop', 520]]
+    for (const [theme, width] of scenarios) {
+      await paper.evaluate((el, active) => { el.sheet.disabled = !active }, theme === 'paper-light')
+      await page.setViewportSize({ width, height: touch ? 760 : 782 })
+      await setDesktopDark(page, theme.endsWith('dark'))
+      await page.evaluate(desktop => {
+        document.querySelector('main').style.borderLeft = desktop ? 'var(--dsh-hairline-width) solid var(--dsw-alias-border-l2)' : ''
+      }, !touch)
       for (const id of plugins) {
         await page.evaluate(id => window.showPlugin(id), id)
         await page.locator('main button:visible').first().waitFor()
@@ -142,11 +147,11 @@ test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和�
           const active = page.getByRole('tab', { selected: true }).first()
           const target = await active.getAttribute('aria-controls')
           assert.equal(await page.getByRole('tabpanel').getAttribute('id'), target)
+          if (id === 'fate-dice') await page.getByText('决策模型', { exact: true }).first().waitFor()
           await check(id + '-settings', theme)
         }
       }
     }
-    assert.deepEqual(errors, [])
     await page.close()
   }
 })
