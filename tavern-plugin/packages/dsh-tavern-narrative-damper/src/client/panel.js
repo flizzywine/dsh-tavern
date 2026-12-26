@@ -1,183 +1,8 @@
-/* ------------------------------------------------------------------ *
- * panel.js —— 叙事阻尼器工作台面板（侧栏「插件」页）。
- *
- * 视觉与交互与「命运之骰」保持完全一致：
- * 顶栏固定标题 + 总开关，正文为独立滚动卡片区，所有项支持 ? / × 展开左侧强调竖条
- * 多段详细说明（带右上角「收起」与 Esc 关闭）。读写走宿主半（narrative-damper:read
- * / :update / :set-key / :test），引擎照旧在每轮生成前介入。
- * ------------------------------------------------------------------ */
-
-/* 把字符串按 \n 拆段；数组逐项处理；React 节点原样透传 */
-function tndHelpLines(text) {
-  if (text === undefined || text === null || text === false || text === '') return []
-  const raw = Array.isArray(text) ? text : [text]
-  const out = []
-  raw.forEach(item => {
-    if (item === undefined || item === null || item === false || item === '') return
-    if (typeof item === 'string' || typeof item === 'number') {
-      String(item).split('\n').forEach(part => {
-        const line = part.trim()
-        if (line) out.push(line)
-      })
-      return
-    }
-    out.push(item)
+function TndSegmented({ label, value, options, disabled, onChange }) {
+  return h(kit.Segmented, {
+    'aria-label': label, value, disabled, onValueChange: onChange, size: 'sm',
+    options: options.map(([value, label]) => ({ value, label }))
   })
-  return out
-}
-
-function tndHelpTitle(title) {
-  return typeof title === 'string' || typeof title === 'number' ? String(title) : (globalThis.__dshTavernT?.("common.bee77cb7") ?? "详细说明")
-}
-
-function tndHasHelp(help) {
-  return help !== undefined && help !== null && help !== false && help !== ''
-}
-
-// 说明展开在滚动区下沿之外时把它滚进来，别让文字藏在看不见的地方。
-function tndRevealHelp(open, node) {
-  if (!open || !node || typeof node.scrollIntoView !== 'function') return
-  node.scrollIntoView({ block: 'nearest' })
-}
-
-/* 说明按钮（受控）：圆角 ? / 展开后变 ×，与命运之骰 FdHelpToggle 一致 */
-function TndHelpToggle(props) {
-  const { title, open, onToggle } = props || {}
-  const plain = tndHelpTitle(title)
-  const label = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.90cb990e", { p0: plain }) : ('查看说明：' + plain))
-  return h('button', {
-    type: 'button',
-    className: 'tnd-help-btn' + (open ? ' is-open' : ''),
-    'aria-label': label,
-    'aria-expanded': open ? 'true' : 'false',
-    title: open ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c968266c", { p0: plain }) : ('收起说明：' + plain)) : label,
-    onClick: event => {
-      if (event && typeof event.preventDefault === 'function') event.preventDefault()
-      if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
-      if (typeof onToggle === 'function') onToggle(!open)
-    },
-    onKeyDown: event => {
-      if (event && event.key === 'Escape' && open) {
-        event.preventDefault()
-        if (typeof onToggle === 'function') onToggle(false)
-      }
-    }
-  }, open ? '×' : '?')
-}
-
-/* 说明卡片（左侧强调竖条 + 标题 + 右上角「收起」按钮，深浅主题自适应） */
-function tndHelpPop(title, help, onClose, ref) {
-  const lines = tndHelpLines(help)
-  const stop = event => {
-    if (event && typeof event.preventDefault === 'function') event.preventDefault()
-    if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
-  }
-  return h('div', { ref, className: 'tnd-help-pop', role: 'note' },
-    h('div', { className: 'tnd-help-pop-head' },
-      h('span', { className: 'tnd-help-pop-title' }, tndHelpTitle(title)),
-      h('button', {
-        type: 'button',
-        className: 'tnd-help-close',
-        'aria-label': (globalThis.__dshTavernT?.("common.f1f1a3ab") ?? "收起说明"),
-        onClick: event => {
-          stop(event)
-          if (typeof onClose === 'function') onClose()
-        }
-      }, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
-    h('div', { className: 'tnd-help-pop-body' },
-      lines.length
-        ? lines.map((line, idx) => h('p', { key: idx, className: 'tnd-help-line' }, String(line)))
-        : h('p', { className: 'tnd-help-line' }, (globalThis.__dshTavernT?.("common.6dd28f40") ?? "暂无说明"))))
-}
-
-function TndSwitch(props) {
-  const { on, onChange, label, disabled } = props || {}
-  return h('button', {
-    type: 'button',
-    disabled: Boolean(disabled),
-    className: 'tnd-switch' + (on ? ' is-on' : ''),
-    role: 'switch',
-    'aria-checked': on ? 'true' : 'false',
-    'aria-label': label || (globalThis.__dshTavernT?.("dataPicker.d7716c4a") ?? "开关"),
-    onClick: () => (typeof onChange === 'function' ? onChange(!on) : undefined)
-  })
-}
-
-function TndBadge(props) {
-  const { children, tone, role, title } = props || {}
-  return h('span', {
-    className: 'tnd-badge' + (tone ? ' is-' + tone : ''),
-    role: role || undefined,
-    title: title || undefined
-  }, children)
-}
-
-function TndSection(props) {
-  const { title, helpTitle, help, note, children } = props || {}
-  const withHelp = tndHasHelp(help)
-  const [open, setOpen] = useState(false)
-  const helpRef = React.useRef(null)
-  useEffect(() => { tndRevealHelp(open, helpRef.current) }, [open])
-  const plainTitle = helpTitle || title
-  return h('section', { className: 'tnd-section', 'aria-label': plainTitle },
-    h('div', { className: 'tnd-section-head' },
-      h('span', { className: 'tnd-label-row' },
-        h('span', { className: 'tnd-section-title' }, title),
-        withHelp ? h(TndHelpToggle, { title: plainTitle, open, onToggle: value => setOpen(Boolean(value)) }) : null),
-      note ? h('span', { className: 'tnd-section-note' }, note) : null),
-    withHelp && open ? tndHelpPop(plainTitle, help, () => setOpen(false), helpRef) : null,
-    children)
-}
-
-function TndRow(props) {
-  const { title, help, sub, children, plain } = props || {}
-  const withHelp = tndHasHelp(help)
-  const [open, setOpen] = useState(false)
-  const helpRef = React.useRef(null)
-  useEffect(() => { tndRevealHelp(open, helpRef.current) }, [open])
-  return h('div', { className: 'tnd-row' + (plain ? ' is-plain' : '') },
-    h('div', { className: 'tnd-row-main' },
-      h('div', { className: 'tnd-label-row' },
-        h('span', { className: 'tnd-row-title' }, title),
-        withHelp ? h(TndHelpToggle, { title, open, onToggle: value => setOpen(Boolean(value)) }) : null),
-      withHelp && open ? tndHelpPop(title, help, () => setOpen(false), helpRef) : null,
-      sub ? h('span', { className: 'tnd-row-sub' }, sub) : null),
-    children ? h('div', { className: 'tnd-row-end' }, children) : null)
-}
-
-/* 表单字段容器：与命运之骰 FdField 一致，外层用 div 避免点 ? 误触内部控件 */
-function TndFormField(props) {
-  const { label, help, hint, children } = props || {}
-  const withHelp = tndHasHelp(help)
-  const [open, setOpen] = useState(false)
-  const helpRef = React.useRef(null)
-  useEffect(() => { tndRevealHelp(open, helpRef.current) }, [open])
-  return h('div', { className: 'tnd-field' },
-    label || withHelp
-      ? h('div', { className: 'tnd-label-row' },
-        label ? h('span', { className: 'tnd-field-label' }, label) : null,
-        withHelp ? h(TndHelpToggle, { title: label, open, onToggle: value => setOpen(Boolean(value)) }) : null)
-      : null,
-    withHelp && open ? tndHelpPop(label, help, () => setOpen(false), helpRef) : null,
-    children,
-    hint ? h('span', { className: 'tnd-hint' }, hint) : null)
-}
-
-function TndSegmented(props) {
-  const { label, value, options, disabled, onChange } = props || {}
-  return h('div', { className: 'tnd-segbar', role: 'radiogroup', 'aria-label': label },
-    (options || []).map(([optionValue, text]) => {
-      const active = value === optionValue
-      return h('button', {
-        key: optionValue,
-        type: 'button',
-        role: 'radio',
-        'aria-checked': active ? 'true' : 'false',
-        className: 'tnd-seg' + (active ? ' is-active' : ''),
-        disabled: Boolean(disabled),
-        onClick: () => { if (!active && typeof onChange === 'function') onChange(optionValue) }
-      }, text)
-    }))
 }
 
 // 文本 / 数字输入：编辑中留草稿，回车或失焦提交；宿主要求的边界在这里先收紧一次。
@@ -219,10 +44,10 @@ function TndField({ kind = 'text', label, value, placeholder, unit, inline, mult
       if (event.key === 'Escape') { setDraft(value === undefined || value === null ? '' : String(value)); setInvalid(''); event.currentTarget.blur() }
     }
   }
-  if (multiline) return h('textarea', { ...common, className: 'tnd-textarea', rows: 3, type: undefined, inputMode: undefined })
+  if (multiline) return h(kit.Textarea, { ...common, className: 'tnd-textarea', rows: 3, type: undefined, inputMode: undefined })
   const inputCls = 'tnd-input' + (kind === 'number' ? ' is-num' : (inline ? ' is-inline' : ''))
   return h('div', { className: 'tnd-btn-row' },
-    h('input', {
+    h(kit.Input, {
       ...common,
       className: inputCls,
       type: kind === 'number' ? 'number' : (secret ? 'password' : 'text'),
@@ -233,7 +58,7 @@ function TndField({ kind = 'text', label, value, placeholder, unit, inline, mult
       autoComplete: secret ? 'off' : undefined
     }),
     unit ? h('span', { className: 'tnd-unit' }, unit) : null,
-    invalid ? h(TndBadge, { tone: 'bad', role: 'alert' }, invalid) : null)
+    invalid ? h(WorkbenchBadge, { tone: 'bad', role: 'alert' }, invalid) : null)
 }
 
 /* 详细说明文案（与命运之骰同风格：分点分段，覆盖机制、各档差异与实用建议） */
@@ -318,7 +143,7 @@ function TndGamePanel({ ui, gameId }) {
   const mounted = React.useRef(true)
   const toastTimer = React.useRef(null)
 
-  useEffect(() => { tndRevealHelp(overviewHelpOpen, overviewHelpRef.current) }, [overviewHelpOpen])
+  useEffect(() => { revealWorkbenchHelp(overviewHelpOpen, overviewHelpRef.current) }, [overviewHelpOpen])
 
   function flashNotice(message) {
     if (toastTimer.current) clearTimeout(toastTimer.current)
@@ -378,9 +203,9 @@ function TndGamePanel({ ui, gameId }) {
     h('div', { className: 'tnd-wb-head' },
       h('h3', { className: 'tnd-wb-title' },
         (globalThis.__dshTavernT?.("narrativeDamperPanel.98796320") ?? "⚖️ 叙事阻尼器"),
-        h(TndHelpToggle, { title: (globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"), open: overviewHelpOpen, onToggle: value => setOverviewHelpOpen(Boolean(value)) })),
+        h(WorkbenchHelpToggle, { title: (globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"), open: overviewHelpOpen, onToggle: value => setOverviewHelpOpen(Boolean(value)) })),
       h('div', { className: 'tnd-btn-row tnd-wb-toggle' },
-        h(TndSwitch, {
+        h(WorkbenchSwitch, {
           on: enabled,
           disabled,
           label: (globalThis.__dshTavernT?.("narrativeDamperPanel.5d05f417") ?? "启用叙事阻尼器"),
@@ -393,16 +218,16 @@ function TndGamePanel({ ui, gameId }) {
         : [
           (globalThis.__dshTavernT?.("narrativeDamperPanel.e80a7899") ?? "仅本局生效 · 全局默认：{p0}").replace('{p0}', defaultLabel),
           ' ',
-          h('button', { key: 'reset', type: 'button', className: 'tnd-btn', disabled, onClick: () => { void runSave({ reset: true }) } },
+          h(kit.Button, { key: 'reset', type: 'button', size: 'sm', disabled, onClick: () => { void runSave({ reset: true }) } },
             (globalThis.__dshTavernT?.("narrativeDamperPanel.8b205637") ?? "跟随全局默认")),
         ]) : null,
-    overviewHelpOpen ? tndHelpPop((globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"), TND_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null)
+    overviewHelpOpen ? workbenchHelpPop((globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"), TND_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null)
 
   if (!config) {
-    return h('div', { className: 'tnd-root tnd-workbench', 'aria-busy': state.loading || undefined },
+    return h('div', { className: 'tnd-root tnd-workbench dt-scope', 'aria-busy': state.loading || undefined },
       topHead,
       h('div', { className: 'tnd-wb-scroll' },
-        h('div', { className: 'tnd-section' },
+        h(kit.Card, { padding: 'sm', className: 'tnd-section' },
           h('p', { className: state.error ? 'tnd-empty is-alert' : 'tnd-empty', role: state.error ? 'alert' : 'status' },
             state.error || (globalThis.__dshTavernT?.("narrativeDamperPanel.79fee0de") ?? "正在读取叙事阻尼器设置…")))))
   }
@@ -413,29 +238,29 @@ function TndGamePanel({ ui, gameId }) {
       ? h('div', { className: 'tnd-toast', role: 'status' }, state.notice)
       : null
 
-  return h('div', { className: 'tnd-root tnd-workbench', 'aria-busy': state.loading || state.busy || undefined },
+  return h('div', { className: 'tnd-root tnd-workbench dt-scope', 'aria-busy': state.loading || state.busy || undefined },
     topHead,
     h('div', { className: 'tnd-wb-scroll' },
-      h(TndSection, {
+      h(WorkbenchSection, {
         title: (globalThis.__dshTavernT?.("narrativeDamperPanel.48fc2cc3") ?? "⚙️ 裁定与惯性设置"),
         helpTitle: (globalThis.__dshTavernT?.("narrativeDamperPanel.b173de81") ?? "裁定与惯性设置"),
         note: (globalThis.__dshTavernT?.("common.21f10d37") ?? "改动即时生效 · 自动保存"),
         help: TND_HELP.rulesSection
       },
-        h(TndRow, {
+        h(WorkbenchRow, {
           plain: true,
           title: (globalThis.__dshTavernT?.("narrativeDamperPanel.fe1e468a") ?? "在对话楼层显示裁定结果"),
           sub: (globalThis.__dshTavernT?.("narrativeDamperPanel.78628bd2") ?? "默认开启：在每轮回复顶部展示状态胶囊与钳制摘要"),
           help: TND_HELP.showTurnStatus
         },
-          h(TndSwitch, {
+          h(WorkbenchSwitch, {
             on: config.showTurnStatus !== false,
             disabled,
             label: (globalThis.__dshTavernT?.("narrativeDamperPanel.fe1e468a") ?? "在对话楼层显示裁定结果"),
             onChange: value => { void savePatch({ showTurnStatus: value }) }
           })),
 
-        h(TndFormField, {
+        h(WorkbenchField, {
           label: (globalThis.__dshTavernT?.("narrativeDamperPanel.6dee474a") ?? "判定模式"),
           help: TND_HELP.judgeMode,
           hint: (config.judgeMode || 'roleplay') === 'author'
@@ -450,7 +275,7 @@ function TndGamePanel({ ui, gameId }) {
             onChange: value => { void savePatch({ judgeMode: value }) }
           })),
 
-        h(TndFormField, {
+        h(WorkbenchField, {
           label: (globalThis.__dshTavernT?.("narrativeDamperPanel.adec3a33") ?? "阻尼模式"),
           help: TND_HELP.mode,
           hint: (config.mode || 'balanced') === 'strict'
@@ -465,51 +290,51 @@ function TndGamePanel({ ui, gameId }) {
             onChange: value => { void savePatch({ mode: value }) }
           })),
 
-        h(TndRow, {
+        h(WorkbenchRow, {
           plain: true,
           title: (globalThis.__dshTavernT?.("narrativeDamperPanel.be8cebb4") ?? "R18 送审语义分级脱敏"),
           sub: (globalThis.__dshTavernT?.("narrativeDamperPanel.11bfbb94") ?? "默认开启：仅对决策副本三级脱敏，主写作提示词保留原文"),
           help: TND_HELP.desensitizeR18
         },
-          h(TndSwitch, {
+          h(WorkbenchSwitch, {
             on: config.desensitizeR18 !== false,
             disabled,
             label: (globalThis.__dshTavernT?.("narrativeDamperPanel.be8cebb4") ?? "R18 送审语义分级脱敏"),
             onChange: value => { void savePatch({ desensitizeR18: value }) }
           })),
 
-        h(TndRow, {
+        h(WorkbenchRow, {
           plain: true,
           title: (globalThis.__dshTavernT?.("narrativeDamperPanel.af825fd8") ?? "后台 MVU 数值涨跌钳制"),
           sub: (globalThis.__dshTavernT?.("narrativeDamperPanel.98c6fb03") ?? "默认开启：结算落盘前按配额限制好感/防线单轮跳变"),
           help: TND_HELP.clampMvuDelta
         },
-          h(TndSwitch, {
+          h(WorkbenchSwitch, {
             on: config.clampMvuDelta !== false,
             disabled,
             label: (globalThis.__dshTavernT?.("narrativeDamperPanel.af825fd8") ?? "后台 MVU 数值涨跌钳制"),
             onChange: value => { void savePatch({ clampMvuDelta: value }) }
           })),
 
-        h(TndRow, {
+        h(WorkbenchRow, {
           plain: true,
           title: (globalThis.__dshTavernT?.("narrativeDamperPanel.9940d545") ?? "无 MVU 卡自动维护四维状态"),
           sub: (globalThis.__dshTavernT?.("narrativeDamperPanel.480c20ff") ?? "默认开启：普通卡自动追踪信任 / 防线 / 张力 / 筹码，支持回退"),
           help: TND_HELP.fallbackStateForPlainCards
         },
-          h(TndSwitch, {
+          h(WorkbenchSwitch, {
             on: config.fallbackStateForPlainCards !== false,
             disabled,
             label: (globalThis.__dshTavernT?.("narrativeDamperPanel.9940d545") ?? "无 MVU 卡自动维护四维状态"),
             onChange: value => { void savePatch({ fallbackStateForPlainCards: value }) }
           }))),
 
-      h(TndSection, {
+      h(WorkbenchSection, {
         title: (globalThis.__dshTavernT?.("narrativeDamperPanel.policy") ?? "判定参数"),
         note: (globalThis.__dshTavernT?.("narrativeDamperPanel.location") ?? "在「设置 → 模型」中管理连接")
       },
         ui.components?.DecisionModelField && h(ui.components.DecisionModelField, {slotId:'damperDecision'}),
-        h(TndFormField, {
+        h(WorkbenchField, {
           label: (globalThis.__dshTavernT?.("narrativeDamperPanel.c5a702cb") ?? "判定阈值"),
           help: TND_HELP.godmodeThreshold,
           hint: (globalThis.__dshTavernT?.("narrativeDamperPanel.a160f74f") ?? "范围 0.50–0.95，越低越严格，默认 0.72")
@@ -520,7 +345,7 @@ function TndGamePanel({ ui, gameId }) {
             onCommit: value => { void savePatch({ godmodeThreshold: tndThreshold(value) }) }
           })),
 
-        h(TndFormField, {
+        h(WorkbenchField, {
           label: (globalThis.__dshTavernT?.("narrativeDamperPanel.327deef9") ?? "请求超时上限"),
           help: TND_HELP.timeoutMs,
           hint: (globalThis.__dshTavernT?.("narrativeDamperPanel.b67b9b75") ?? "范围 300–30000 毫秒，超时静默放行，不阻塞正文")
@@ -531,7 +356,7 @@ function TndGamePanel({ ui, gameId }) {
             onCommit: value => { void savePatch({ timeoutMs: tndTimeout(value) }) }
           })),
 
-        h(TndFormField, {
+        h(WorkbenchField, {
           label: (globalThis.__dshTavernT?.("narrativeDamperPanel.66c23624") ?? "附加裁判准则"),
           help: TND_HELP.preamble
         },

@@ -1,3 +1,4 @@
+import { installWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -14,6 +15,7 @@ test('switching games remounts the registered compass surfaces and forks at the 
     window.__ModuleLoader__ = {load(spec) { window.compassModule = spec.factory(name => modules[name]) }};
   `})
   await page.addScriptTag({content: await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')})
+  await installWorkbenchUi(page)
   await page.evaluate(empty => {
     const {createElement: h} = modules.react
     const root = modules['react-dom/client'].createRoot(document.querySelector('main'))
@@ -27,6 +29,7 @@ test('switching games remounts the registered compass surfaces and forks at the 
       return () => { table.get(id).delete(callback); unsubscribed.push(id) }
     }
     const ui = {
+      ui: tavernModernUi.UI,
       registerPanel: entry => { registrations.panel = entry },
       registerComposerTool: entry => { registrations.composer = entry },
       registerStatusSection: entry => { registrations.status = entry },

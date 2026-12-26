@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -385,6 +386,7 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
   })
 
   const ui = {
+    ui: loadWorkbenchUi().UI,
     apiVersion: 8,
     registerPanel(def) { registeredPanel = def },
     registerStatusSection(def) { registeredStatus = def },

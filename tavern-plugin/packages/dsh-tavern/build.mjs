@@ -72,12 +72,22 @@ window.__ModuleLoader__.load({
     const React = hostRequire('react');
     const jsxRuntime = {
       jsx: (type, props, key) => React.createElement(type, key !== undefined ? Object.assign({}, props, { key }) : props),
-      jsxs: (type, props, key) => React.createElement(type, key !== undefined ? Object.assign({}, props, { key }) : props),
+      // jsxs represents static siblings. Preserve dynamic lists as nested arrays for key validation.
+      jsxs(type, { children, ...props }, key) {
+        if (key !== undefined) props.key = key;
+        return React.createElement(type, props, ...children);
+      },
       Fragment: React.Fragment,
     };
     const require = (name) => {
       if (name === 'react') return React;
-      if (name === 'react/jsx-runtime' || name === 'react/jsx-dev-runtime') return hostRequire(name) || jsxRuntime;
+      if (name === 'react/jsx-runtime' || name === 'react/jsx-dev-runtime') {
+        try {
+          const runtime = hostRequire(name);
+          if (typeof runtime?.jsx === 'function' && typeof runtime.jsxs === 'function') return runtime;
+        } catch {}
+        return jsxRuntime;
+      }
       return hostRequire(name);
     };
     const module = { exports: {} };

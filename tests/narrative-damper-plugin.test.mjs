@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 // 叙事阻尼器内置插件：面板（浏览器半）与宿主半的接线、设置服务和打包清单。
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -169,6 +170,7 @@ test('浏览器半能被模块加载器接上：注册面板，面板在无会�
   // 面板注册：id / title / render 齐备；同一插件重复 apply 也不炸。
   const panels = []
   const ui = {
+    ui: loadWorkbenchUi().UI,
     apiVersion: 10,
     components: {},
     registerPanel: input => { panels.push(input); return () => {} },
@@ -192,10 +194,12 @@ async function loadPanelModule(t) {
     window: { __ModuleLoader__: { load: value => { definition = value } } },
     console
   }), { filename: 'dsh-tavern-narrative-damper/client.js' })
-  return definition.factory(spec => {
+  const mod = definition.factory(spec => {
     if (spec === 'react') return React
     throw new Error('意外的依赖：' + spec)
   })
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
+  return mod
 }
 
 test('面板真的会把改动写给宿主：开关、阈值各走一次调用，模型连接归设置页', async t => {
@@ -265,7 +269,7 @@ test('面板真的会把改动写给宿主：开关、阈值各走一次调用�
   assert.equal(calls[0][0], 'narrative-damper:read')
   assert.equal(host.querySelectorAll('select option').length, 0)
 
-  const enabled = host.querySelector('button[role="switch"][aria-label="启用叙事阻尼器"]')
+  const enabled = host.querySelector('input[role="switch"][aria-label="启用叙事阻尼器"]')
   assert.ok(enabled, '顶栏应当有总开关')
   assert.equal(enabled.getAttribute('aria-checked'), 'false')
   await act(async () => { enabled.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })

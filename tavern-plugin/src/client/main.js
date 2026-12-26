@@ -26,7 +26,11 @@ window.__ModuleLoader__.load({
 							if (key === undefined) return React.createElement(type, props);
 							return React.createElement(type, Object.assign({}, props, { key: key }));
 						};
-						return { Fragment: React.Fragment, jsx: jsx, jsxs: jsx, jsxDEV: jsx };
+						const jsxs = function (type, { children, ...props }, key) {
+							if (key !== undefined) props.key = key;
+							return React.createElement(type, props, ...children);
+						};
+						return { Fragment: React.Fragment, jsx: jsx, jsxs: jsxs, jsxDEV: jsx };
 					}
 					return require(id);
 				}

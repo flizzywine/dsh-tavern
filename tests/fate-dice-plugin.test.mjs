@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 // 命运之骰内置插件：打包同步、清单登记、安装产物与宿主半 RPC 接线。
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -125,6 +126,7 @@ test('命运之骰标题旁的滑块按会话独立开启关闭，在两个页�
   let mountPanel
   const values = []
   const react = {
+    useId: () => 'test-dice-panel',
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState(initial) {
       const index = hook++
@@ -150,6 +152,7 @@ test('命运之骰标题旁的滑块按会话独立开启关闭，在两个页�
   const enabledByGame = new Map()
   let globalSettings = { enabled: false, animation: 'atelier' }
   const ui = {
+    ui: loadWorkbenchUi().UI,
     components: { DecisionModelField() {} },
     registerPanel: () => register('panel'),
     registerMediaRenderer: () => register('capsule'),
@@ -197,25 +200,27 @@ test('命运之骰标题旁的滑块按会话独立开启关闭，在两个页�
     const [header, tabBar] = tree.children[0].children
     assert.match(header.children[0].children[0], /命运之骰/)
     const slider = header.children[1].children[0]
-    const toggle = slider.type(slider.props).props
-    assert.equal(toggle.role, 'switch')
+    const control = slider.type(slider.props)
+    assert.equal(control.type, ui.ui.Switch)
+    const toggle = control.props
+    assert.equal(tabBar.type, ui.ui.Tabs)
     assert.equal(toggle['aria-label'], '启用命运之骰')
-    return { toggle, tabs: tabBar.children[0], body:tree.children[1].children[0] }
+    return { toggle, tabs: tabBar.props, body:tree.children[1].children[0] }
   }
   assert.equal(renderPanel('g1').toggle.disabled, true)
   let unmountPanel = mountPanel()
   await new Promise(resolve => setImmediate(resolve))
   const checks = renderPanel('g1')
-  assert.equal(checks.tabs[0].props['aria-selected'], 'true')
+  assert.equal(checks.tabs.value, checks.tabs.items[0].id)
   assert.equal(checks.toggle.disabled, false)
-  assert.equal(checks.toggle['aria-checked'], 'false')
-  checks.tabs[1].props.onClick()
+  assert.equal(checks.toggle.checked, false)
+  checks.tabs.onValueChange(checks.tabs.items[1].id)
   const {body} = renderPanel('g1')
   const model = body.type(body.props).children[0].children[0]
   assert.equal(model.type, ui.components.DecisionModelField)
   assert.equal(model.props.slotId, 'diceDecision')
-  checks.tabs[0].props.onClick()
-  await checks.toggle.onClick()
+  checks.tabs.onValueChange(checks.tabs.items[0].id)
+  await checks.toggle.onCheckedChange(true)
   assert.equal(enabledByGame.get('g1'), true)
   assert.equal(globalSettings.enabled, false, '开启 g1 不应污染全局 enabled')
   assert.deepEqual([...registrations], ['panel', 'capsule', 'turn-view', 'status'])
@@ -226,7 +231,7 @@ test('命运之骰标题旁的滑块按会话独立开启关闭，在两个页�
   unmountPanel = mountPanel()
   await new Promise(resolve => setImmediate(resolve))
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(renderPanel('g2').toggle['aria-checked'], 'false')
+  assert.equal(renderPanel('g2').toggle.checked, false)
   assert.deepEqual([...registrations], ['panel'])
 
   // 切回 g1：恢复开启状态并重新挂载视图
@@ -235,18 +240,18 @@ test('命运之骰标题旁的滑块按会话独立开启关闭，在两个页�
   unmountPanel = mountPanel()
   await new Promise(resolve => setImmediate(resolve))
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(renderPanel('g1').toggle['aria-checked'], 'true')
+  assert.equal(renderPanel('g1').toggle.checked, true)
   assert.deepEqual([...registrations], ['panel', 'capsule', 'turn-view', 'status'])
 
-  checks.tabs[1].props.onClick()
+  checks.tabs.onValueChange(checks.tabs.items[1].id)
   const config = renderPanel('g1')
-  assert.equal(config.tabs[1].props['aria-selected'], 'true')
-  assert.equal(config.toggle['aria-checked'], 'true')
-  await config.toggle.onClick()
+  assert.equal(config.tabs.value, config.tabs.items[1].id)
+  assert.equal(config.toggle.checked, true)
+  await config.toggle.onCheckedChange(false)
   assert.equal(enabledByGame.get('g1'), false)
   assert.deepEqual([...registrations], ['panel'])
-  assert.equal(renderPanel('g1').toggle['aria-checked'], 'false')
-  await renderPanel('g1').toggle.onClick()
+  assert.equal(renderPanel('g1').toggle.checked, false)
+  await renderPanel('g1').toggle.onCheckedChange(true)
   assert.equal(registrations.has('status'), true)
 
   unmountPanel()

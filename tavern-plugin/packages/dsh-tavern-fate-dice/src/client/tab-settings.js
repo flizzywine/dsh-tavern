@@ -10,16 +10,16 @@ function SettingsTab(props) {
     if (typeof fdSyncMonogatariPrefs === 'function') fdSyncMonogatariPrefs({ ...settings, ...(patch || {}) })
     if (actions && typeof actions.persistSettings === 'function') return actions.persistSettings(patch)
   }
-  const selectField = (key, label, options, help, fallback, parse) => h(FdField, {
+  const selectField = (key, label, options, help, fallback, parse) => h(WorkbenchField, {
     label, help: Array.isArray(help) ? help.join('\n') : help
   }, h(FdSelect, {
     value: fallback !== undefined ? String(settings[key] || fallback) : settings[key],
-    options,
+    options, ariaLabel: label,
     onChange: value => apply({ [key]: parse ? parse(value) : value })
   }))
-  const switchRow = (key, title, sub, help, defaultTrue) => h(FdRow, {
+  const switchRow = (key, title, sub, help, defaultTrue) => h(WorkbenchRow, {
     plain: true, title, sub, help: Array.isArray(help) ? help.join('\n') : help
-  }, h(FdSwitch, {
+  }, h(WorkbenchSwitch, {
     on: defaultTrue ? settings[key] !== false : Boolean(settings[key]),
     label: title,
     onChange: next => apply({ [key]: next })
@@ -28,7 +28,7 @@ function SettingsTab(props) {
   const activeMode = FD_MULTI_CHECK_MODE_DETAILS[activeModeKey]
 
   return h(Fragment, null,
-    h(FdSection, {
+    h(WorkbenchSection, {
       title: (globalThis.__dshTavernT?.("fateDiceTabSettings.c9cfc22b") ?? "⚙️ 检定设置"),
       note: (globalThis.__dshTavernT?.("common.21f10d37") ?? "改动即时生效 · 自动保存"),
       help: [
@@ -71,10 +71,10 @@ function SettingsTab(props) {
           (globalThis.__dshTavernT?.("fateDiceTabSettings.404f5a91") ?? "选择「物语怪异」皮肤前置四镜头动画的出场主角：四位主角（战场原黑仪 / 忍野忍 / 黑羽川 / 八九寺真宵）各自配备大成功、成功、失败、大失败、暗骰 5 档专属实拍动画，大成功将在新版与经典首版间随机演出；也可指定单人或双人同框。"), 'auto'),
         selectField('monogatariIntroMode', (globalThis.__dshTavernT?.("fateDiceTabSettings.7a0adfbd") ?? "物语演出节奏"), FD_MONOGATARI_INTRO_OPTIONS,
           (globalThis.__dshTavernT?.("fateDiceTabSettings.e13fe773") ?? "完整剧场：每次投骰先播放约 6.5 秒主角对应档位专属四镜头高燃动画再落地揭晓点数（大成功将在新版与经典版间随机发送，点击舞台可随时跳过）；快节奏切卡：仅保留全屏字卡、撞击拟声字与建筑标尺。"), 'full'),
-        h(FdField, {
+        h(WorkbenchField, {
           label: (globalThis.__dshTavernT?.("fateDiceTabSettings.8d7eedcd") ?? "外置媒体源基址（可选）"),
           help: (globalThis.__dshTavernT?.("fateDiceTabSettings.9fb74846") ?? "留空默认从 flizzywine/dsh-tavern 的独立分支 media-assets 按需拉取并持久缓存到浏览器 Cache Storage；也可填自定义静态目录或本地代理 URL。")
-        }, h('input', {
+        }, h(kit.Input, {
           type: 'text', className: 'fd-input', value: settings.monogatariMediaBase || '',
           placeholder: (globalThis.__dshTavernT?.("fateDiceTabSettings.e4c6984d") ?? "默认：flizzywine/dsh-tavern@media-assets（按需缓存）"),
           onChange: e => apply({ monogatariMediaBase: e && e.target ? e.target.value : '' })
@@ -126,7 +126,7 @@ function SettingsTab(props) {
           (globalThis.__dshTavernT?.("fateDiceTabSettings.7a326509") ?? "零小模型 API 消耗、且能在一个楼层内自然支撑连续多段检定；日常无阻力对话时主模型会自动跳过取骰。")
         ])),
 
-    h(FdSection, {
+    h(WorkbenchSection, {
       title: (globalThis.__dshTavernT?.("fateDiceTabSettings.e2b3f46f") ?? "🎲 单回合多判定"),
       note: settings.multiCheckEnabled ? (globalThis.__dshTavernT?.("fateDiceTabSettings.d316702e") ?? "已开启 · 支持一回合多次检定") : (globalThis.__dshTavernT?.("fateDiceTabSettings.68d0c70c") ?? "默认关闭 · 每回合仅裁定 1 项主检定"),
       help: [
@@ -182,7 +182,7 @@ function SettingsTab(props) {
             h('p', { className: 'fd-mode-line is-note' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.4c956186") ?? "注意：")), item.note))
         }))) : null),
 
-    h(FdSection, {
+    h(WorkbenchSection, {
       title: (globalThis.__dshTavernT?.("fateDiceTabSettings.cd2f12fd") ?? "✦ 失败时暂停发送"),
       note: (globalThis.__dshTavernT?.("fateDiceTabSettings.cf99e8fd") ?? "默认关闭 · 开启后失败先问你要不要逆命"),
       help: [

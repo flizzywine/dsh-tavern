@@ -10,37 +10,8 @@ const CSS_TEXT = `
 /* ---------- 右侧栏工作台 ---------- */
 .fd-workbench > .fd-toast { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 5; box-shadow: var(--fd-shadow); }
 .fd-wb-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.fd-tabbar {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 3px;
-  border-radius: 12px; background: var(--fd-fill); border: 1px solid var(--fd-line-soft);
-}
-.fd-tab {
-  min-width: 0; min-height: 34px; padding: 5px 10px; border-radius: 9px;
-  border: 1px solid transparent; background: transparent; color: inherit;
-  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; touch-action: manipulation;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.78;
-  transition: background 0.15s ease, opacity 0.15s ease;
-}
-.fd-tab.is-active { background: var(--fd-accent-soft); border-color: var(--fd-line); opacity: 1; }
-
-.fd-badge {
-  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
-  font-size: 11px; font-weight: 650; border: 1px solid var(--fd-line); background: var(--fd-fill-strong); white-space: nowrap;
-}
 .fd-badge-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.fd-chip {
-  min-height: 30px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--fd-line);
-  background: transparent; color: inherit; font: inherit; font-size: 11.5px;
-  cursor: pointer; touch-action: manipulation; white-space: nowrap;
-}
-.fd-chip.is-active { background: var(--fd-accent-soft); border-color: color-mix(in oklab, var(--fd-accent) 60%, transparent); font-weight: 650; }
 .fd-chip-group { display: flex; flex-wrap: wrap; gap: 5px; }
-
-.fd-input, .fd-select {
-  width: 100%; border-radius: 9px; border: 1px solid var(--fd-line); background: var(--fd-fill);
-  color: inherit; font: inherit; font-size: 12.5px; padding: 7px 10px; min-height: 34px;
-}
-.fd-input.is-inline { min-height: 30px; padding: 3px 8px; }
 .fd-field { display: flex; flex-direction: column; gap: 4px; }
 
 .fd-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -647,22 +618,13 @@ article.dsh-tavern-story-floor { position: relative; }
 
 /* 宿主右侧栏移动端触控地板（min-height: 40px）不得撑坏命运之骰内圆点、开关、胶囊与紧凑按钮 */
 @media (max-width: 1023px), (pointer: coarse) {
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-help-btn { width: 17px; min-width: 17px; height: 17px; min-height: 17px; padding: 0; }
-  .fd-root .fd-help-btn::after, .fd-root .fd-popover-close::after { content: ''; position: absolute; inset: -8px; }
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-switch { width: 44px; min-width: 44px; height: 26px; min-height: 26px; padding: 0; }
-  .fd-root .fd-switch::before { content: ''; position: absolute; inset: -7px -4px; }
+  .fd-root .fd-popover-close::after { content: ''; position: absolute; inset: -8px; }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-popover-close { width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 0; }
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-help-close { min-height: 0; }
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-chip { min-height: 30px; }
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-btn,
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-tab,
   body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-turn-head { min-height: 34px; }
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-btn.is-sm { min-height: 29px; }
   .fd-wb-scroll { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 720px) {
   .fd-wb-top { gap: 6px; padding-bottom: 6px; }
-  .fd-tab, body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-tab { min-height: 30px; padding: 4px 8px; }
   .fd-live-sub { white-space: normal; }
   .fd-row { align-items: flex-start; }
 }

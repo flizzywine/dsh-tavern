@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -48,6 +49,7 @@ test('剧情罗盘已加载时，本局开关控制状态区和输入框入口',
   } } })
   let panel, status, composer
   mod.apply({ tavernUi: {
+    ui: loadWorkbenchUi().UI,
     registerPanel: entry => { panel = entry },
     registerComposerTool: entry => { composer = entry },
     registerStatusSection: entry => { status = entry },
@@ -1052,6 +1054,7 @@ test('剧情罗盘面板：命运之骰同款工作台双页签与 ? / × 详细
     }
   }
   const calls = []
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     async callHost(name, args) {
       calls.push([name, args])
@@ -1919,6 +1922,7 @@ test('剧情罗盘面板小说参考 UI：三页签保留原有问号、小说�
   const calls = []
   const openPanelCalls = []
   let openPanelResult = true
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     async openPanel(panelId, gameId) {
       openPanelCalls.push([panelId, gameId])
@@ -2157,6 +2161,7 @@ test('剧情罗盘面板脑暴流式 UI：通过 watchState(chat-stream) 实时�
     }
   }
 
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     async callHost(name) {
       if (name === 'plot-compass:state') return { ok: true, ...structuredClone(statePayload) }
@@ -2372,6 +2377,7 @@ test('剧情罗盘脑暴页签 Markdown 排版：多行结构渲染、旧版单�
     }
   }
 
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     async callHost(name) {
       if (name === 'plot-compass:state') return structuredClone(statePayload)
@@ -2745,6 +2751,7 @@ test('设置页 UI：附加预设支持关闭 / 跟随本局 / 指定预设切�
 
   let currentAttachPreset = 'off'
   const prefCalls = []
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     async callHost(name, args) {
       if (name === 'plot-compass:state') {
@@ -3080,6 +3087,7 @@ test('剧情罗盘面板脑暴实时预测 UI：自动拉取、流式/回复无�
     }
   }
 
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     watchState(_gid, name, cb) {
       watchers.set(name, cb)
@@ -3535,6 +3543,7 @@ test('剧情罗盘面板小说参考增强 UI：拆书规模选择、起始块�
   }
 
   const calls = []
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     async callHost(name, args) {
       calls.push([name, args])
@@ -3760,6 +3769,7 @@ test('剧情罗盘前端失败明确告知 UI：顶栏跨页签固定告警、�
     for (const cb of [...watchers]) cb(structuredClone(statePayload))
   }
 
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     openPanel(panelId, gid) {
       openedPanels.push([panelId, gid])
@@ -4078,6 +4088,7 @@ test('剧情罗盘调试日志与超时配置 UI：失败告警展开查看实�
     plotCompass: emptyPlotCompass()
   }
 
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     watchState: () => () => {},
     async callHost(name, args) {
@@ -4186,6 +4197,7 @@ test('剧情罗盘长错误告警限高折叠：剥离 Received arguments 到可
   const emitState = () => {
     for (const cb of [...watchers]) cb(structuredClone(statePayload))
   }
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     openPanel: () => true,
     watchState(_gid, name, cb) {
@@ -4439,6 +4451,7 @@ test('剧情罗盘目标导向编辑 UI：前后端共享常量、多行编辑�
     plotCompass: emptyPlotCompass()
   }
   const calls = []
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     openPanel: () => true,
     watchState: () => () => {},
@@ -4503,7 +4516,7 @@ test('剧情罗盘目标导向编辑 UI：前后端共享常量、多行编辑�
 
   assert.equal(statePayload.plotCompass.goal.text.length, 640)
   assert.equal(host.querySelector('.pc-goal-text')?.textContent, draft640)
-  assert.match(host.querySelector('.pc-goal-box .pc-badge.is-warn')?.textContent || '', /640 字/)
+  assert.match(host.querySelector('.pc-goal-box [title*="超过建议长度"]')?.textContent || '', /640 字/)
 
   // 再次打开编辑器并输入 1120 字：显示超限红色提示，保存后弹出明确截断通知而非静默裁字
   const editBtn = findButton('修改')
@@ -4727,6 +4740,7 @@ test('剧情罗盘失败告警 UI：展示模型原话摘要、支持展开全�
     plotCompass: emptyPlotCompass()
   }
   const emitState = () => { for (const cb of [...watchers]) cb(structuredClone(statePayload)) }
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI, registerPanel() {} } })
   const ui = {
     openPanel: () => true,
     watchState(_gid, name, cb) {

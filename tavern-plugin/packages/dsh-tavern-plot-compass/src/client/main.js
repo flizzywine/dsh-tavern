@@ -30,6 +30,7 @@ const PcSessionStatus = pcBySession(PlotCompassStatusSection)
 
 function apply(ctx) {
   const ui = ctx && ctx.tavernUi
+  kit = ui?.ui
   if (!ui) return
   pcEnsureStyleInjected()
 

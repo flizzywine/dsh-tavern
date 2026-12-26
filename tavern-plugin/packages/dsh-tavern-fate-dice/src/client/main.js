@@ -129,6 +129,7 @@ function fdWatchEnabledViews(ui) {
 
 function apply(ctx) {
   const ui = ctx && ctx.tavernUi
+  kit = ui?.ui
   if (!ui) return
   fdEnsureStyleInjected()
   ctx.effect?.(() => FD_MONO_MEDIA_POOL.start(), 'fate-dice: monogatari media')

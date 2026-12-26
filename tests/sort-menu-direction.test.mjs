@@ -37,21 +37,21 @@ async function openMenu(r, context, props) {
 const sorts = [['imported', '导入时间'], ['name', '名称'], ['entries', '条目数']]
 test('带正倒序的排序菜单：顶上一行正序 | 倒序，在排序项之前', async t => {
   const r = assetRenderer(); t.after(() => r.dispose())
-  const context = { React: r.React, document: { activeElement: null, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} }, setInterval, clearInterval, setTimeout, clearTimeout }
+  const context = { tavernModernUi: { UI: { Segmented: "kit-segmented" } }, React: r.React, document: { activeElement: null, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} }, setInterval, clearInterval, setTimeout, clearTimeout }
   vm.runInNewContext(source + ';this.views=createAssetPackUI;', context)
   const calls = []
   const tree = await openMenu(r, context, { sort: 'name', sorts, reversed: false, onSort: value => calls.push(['sort', value]), onReverse: value => calls.push(['reverse', value]) })
   const nodes = walk(tree)
-  const group = nodes.find(node => node.props.role === 'radiogroup')
+  const group = nodes.find(node => node.type === 'kit-segmented')
   assert.ok(group, '菜单里没有正序 | 倒序')
-  const ways = walk(group).filter(node => node.props.role === 'radio')
-  assert.deepEqual(ways.map(text), ['正序', '倒序'])
-  assert.deepEqual(ways.map(node => node.props['aria-checked']), [true, false])
+  const ways = Array.from(group.props.options)
+  assert.deepEqual(ways.map(option => text(option.label)), ['正序', '倒序'])
+  assert.deepEqual(ways.map(option => option.value === group.props.value), [true, false])
   const items = nodes.filter(node => node.props.role === 'menuitemradio')
   assert.deepEqual(items.map(text), ['按导入时间', '按名称', '按条目数'])
   assert.equal(items[1].props['aria-label'], '按名称，正序')
   assert.ok(nodes.indexOf(group) < nodes.indexOf(items[0]), '正序 | 倒序要在排序项上面')
-  ways[1].props.onClick()
+  group.props.onValueChange(ways[1].value)
   assert.deepEqual(calls, [['reverse', true]])
   items[1].props.onClick()
   assert.deepEqual(calls, [['reverse', true], ['reverse', true]], '再点当前项切换方向')
@@ -61,9 +61,9 @@ test('带正倒序的排序菜单：顶上一行正序 | 倒序，在排序项�
 
 test('没有正倒序的排序菜单不出这一行', async t => {
   const r = assetRenderer(); t.after(() => r.dispose())
-  const context = { React: r.React, document: { activeElement: null, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} }, setInterval, clearInterval, setTimeout, clearTimeout }
+  const context = { tavernModernUi: { UI: { Segmented: "kit-segmented" } }, React: r.React, document: { activeElement: null, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} }, setInterval, clearInterval, setTimeout, clearTimeout }
   vm.runInNewContext(source + ';this.views=createAssetPackUI;', context)
   const tree = await openMenu(r, context, { sort: 'imported', sorts, onSort() {} })
-  assert.equal(walk(tree).some(node => node.props.role === 'radiogroup'), false)
+  assert.equal(walk(tree).some(node => node.type === 'kit-segmented'), false)
   assert.equal(walk(tree).filter(node => node.props.role === 'menuitemradio').length, 3)
 })

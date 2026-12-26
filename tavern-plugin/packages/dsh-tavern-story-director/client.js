@@ -3,6 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const { MarkdownText, Menu, IconSendOutlineRegular, IconStopFillRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
+    let kit
     const h = React.createElement
     const plugin = 'dsh-tavern-story-director'
     const panelKind = 'tavern-plugin:' + plugin + ':director'
@@ -53,8 +54,8 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'tavern-director-model' }, h(Menu, {
         open: open && !disabled,
-        anchor: h('button', {
-          type: 'button', className: 'tavern-director-model-button', disabled,
+        anchor: h(kit.Button, {
+          type: 'button', size: 'sm', pill: true, className: 'tavern-director-model-button', disabled,
           'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.40c9ba97") ?? "侧边导演模型"), 'aria-haspopup': 'menu', 'aria-expanded': open && !disabled,
           title: label, onClick: () => setOpen(value => !value)
         }, h('span', null, label)),
@@ -99,8 +100,8 @@ window.__ModuleLoader__.load({
           item.applied && !Array.isArray(item.appliedQueue) && item.appliedGuide !== undefined && h('pre', null, item.appliedGuide || (globalThis.__dshTavernT?.("storyDirectorClient.e532a109") ?? "Guide 已清空。")),
           item.worldbookChanges?.length > 0 && h('p', null, '已更新世界书：' + item.worldbookChanges.join('、')),
           h(RequestDetails, { request }),
-          item.traceSessionId && h('button', {
-            type: 'button', className: 'tavern-director-guide-button', onClick: () => trace(item.traceSessionId)
+          item.traceSessionId && h(kit.Button, {
+            type: 'button', variant: 'ghost', size: 'sm', onClick: () => trace(item.traceSessionId)
           }, (globalThis.__dshTavernT?.("storyDirectorClient.4ae36d0f") ?? "查看子代理轨迹"))))
     }
 
@@ -166,8 +167,8 @@ window.__ModuleLoader__.load({
           h('div', { className: 'tavern-director-queue-title' },
             h('strong', null, (globalThis.__dshTavernT?.("storyDirectorClient.0823b236") ?? "Guide 队列")),
             h('span', { className: 'tavern-director-queue-summary' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyDirectorClient.4afbcf47", { p0: pending.length, p1: used.length }) : (`待用 ${pending.length} · 已用 ${used.length}`)))),
-          pending.length > 0 && h('button', {
-            type: 'button', className: 'tavern-director-guide-button', disabled,
+          pending.length > 0 && h(kit.Button, {
+            type: 'button', variant: 'ghost', size: 'sm', disabled,
             onClick: clearPending
           }, (globalThis.__dshTavernT?.("storyDirectorClient.e7c81742") ?? "清空待用"))),
         used.length > 0 && h('details', { className: 'tavern-director-queue-used' },
@@ -185,10 +186,10 @@ window.__ModuleLoader__.load({
               return h(React.Fragment, { key: `${index}-${item.slice(0, 24)}` },
                 isInserting && h('li', { className: 'tavern-director-queue-item', 'data-inserting': 'true' },
                   h('div', { className: 'tavern-director-queue-item-head' },
-                    h('span', { className: 'tavern-director-queue-badge', 'data-next': index === 0 ? 'true' : undefined },
+                    h(kit.Badge, { tone: index === 0 ? 'accent' : 'neutral' },
                       index === 0 ? (globalThis.__dshTavernT?.("storyDirectorClient.ea4dc267") ?? "插入到队头（下一轮）") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyDirectorClient.6e2baa7d", { p0: index + 1 }) : (`插入到第 ${index + 1} 条之前`)))),
                   h('form', { className: 'tavern-director-queue-edit', onSubmit: saveInsert },
-                    h('textarea', {
+                    h(kit.Textarea, {
                       value: inserting.text, rows: 2, maxLength: guideLimit, disabled,
                       'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyDirectorClient.f92a38d1", { p0: index + 1 }) : (`在第 ${index + 1} 条之前插入 Guide`)),
                       placeholder: (globalThis.__dshTavernT?.("storyDirectorClient.a4234f68") ?? "输入要插入的 Guide…"),
@@ -202,44 +203,44 @@ window.__ModuleLoader__.load({
                       }
                     }),
                     h('div', { className: 'tavern-director-queue-edit-actions' },
-                      h('button', { type: 'submit', className: 'tavern-director-queue-primary', disabled: disabled || !inserting.text.trim() }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.022bf328") ?? "插入")),
-                      h('button', { type: 'button', className: 'tavern-director-guide-button', disabled, onClick: () => setInserting(null) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))))),
+                      h(kit.Button, { type: 'submit', variant: 'primary', size: 'sm', disabled: disabled || !inserting.text.trim() }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.022bf328") ?? "插入")),
+                      h(kit.Button, { type: 'button', variant: 'ghost', size: 'sm', disabled, onClick: () => setInserting(null) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))))),
                 h('li', {
                   className: 'tavern-director-queue-item',
                   'data-next': index === 0 ? 'true' : undefined
                 },
                   h('div', { className: 'tavern-director-queue-item-head' },
-                    h('span', { className: 'tavern-director-queue-badge', 'data-next': index === 0 ? 'true' : undefined },
+                    h(kit.Badge, { tone: index === 0 ? 'accent' : 'neutral' },
                       index === 0 ? (globalThis.__dshTavernT?.("backgroundWait.74aa2fe4") ?? "下一轮") : `#${index + 1}`),
                     !isEditing && h('div', { className: 'tavern-director-queue-actions' },
-                      h('button', {
-                        type: 'button', className: 'tavern-director-queue-icon',
+                      h(kit.Button, {
+                        type: 'button', size: 'sm', variant: 'ghost',
                         'aria-label': (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移"), title: (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移"), disabled: disabled || index === 0,
                         onClick: () => void moveEntry(index, -1)
                       }, '↑'),
-                      h('button', {
-                        type: 'button', className: 'tavern-director-queue-icon',
+                      h(kit.Button, {
+                        type: 'button', size: 'sm', variant: 'ghost',
                         'aria-label': (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移"), title: (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移"), disabled: disabled || index === pending.length - 1,
                         onClick: () => void moveEntry(index, 1)
                       }, '↓'),
-                      h('button', {
-                        type: 'button', className: 'tavern-director-guide-button',
+                      h(kit.Button, {
+                        type: 'button', variant: 'ghost', size: 'sm',
                         title: index === 0 ? (globalThis.__dshTavernT?.("storyDirectorClient.2feece82") ?? "插入到队头") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyDirectorClient.6e2baa7d", { p0: index + 1 }) : (`插入到第 ${index + 1} 条之前`)),
                         disabled: disabled || pending.length >= queueLimit,
                         onClick: () => { setEditing(null); setInserting({ index, text: '' }) }
                       }, (globalThis.__dshTavernT?.("storyDirectorClient.27ec2d53") ?? "前插")),
-                      h('button', {
-                        type: 'button', className: 'tavern-director-guide-button',
+                      h(kit.Button, {
+                        type: 'button', variant: 'ghost', size: 'sm',
                         disabled, onClick: () => { setInserting(null); setEditing({ index, text: item }) }
                       }, (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑")),
-                      h('button', {
-                        type: 'button', className: 'tavern-director-guide-button',
-                        'data-danger': 'true', disabled,
+                      h(kit.Button, {
+                        type: 'button', variant: 'ghost', size: 'sm',
+                        danger: true, disabled,
                         onClick: () => void removeEntry(index)
                       }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")))),
                   isEditing
                     ? h('form', { className: 'tavern-director-queue-edit', onSubmit: saveEdit },
-                      h('textarea', {
+                      h(kit.Textarea, {
                         value: editing.text, rows: 3, maxLength: guideLimit, disabled,
                         'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyDirectorClient.bd694e93", { p0: index + 1 }) : (`编辑第 ${index + 1} 条 Guide`)),
                         onChange: event => setEditing({ ...editing, text: event.currentTarget.value }),
@@ -252,12 +253,12 @@ window.__ModuleLoader__.load({
                         }
                       }),
                       h('div', { className: 'tavern-director-queue-edit-actions' },
-                        h('button', { type: 'submit', className: 'tavern-director-queue-primary', disabled: disabled || !editing.text.trim() }, (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
-                        h('button', { type: 'button', className: 'tavern-director-guide-button', disabled, onClick: () => setEditing(null) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))))
+                        h(kit.Button, { type: 'submit', variant: 'primary', size: 'sm', disabled: disabled || !editing.text.trim() }, (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
+                        h(kit.Button, { type: 'button', variant: 'ghost', size: 'sm', disabled, onClick: () => setEditing(null) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))))
                     : h('p', { className: 'tavern-director-queue-text' }, item)))
             })),
         h('form', { className: 'tavern-director-queue-add', onSubmit: addEntry },
-          h('textarea', {
+          h(kit.Textarea, {
             id: id + '-new', value: draft, rows: 2, maxLength: guideLimit,
             disabled: disabled || pending.length >= queueLimit,
             'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.7875827d") ?? "添加 Guide 条目"),
@@ -272,8 +273,8 @@ window.__ModuleLoader__.load({
           }),
           h('div', { className: 'tavern-director-queue-add-bar' },
             h('span', { className: 'tavern-director-queue-hint' }, (globalThis.__dshTavernT?.("storyDirectorClient.c7485283") ?? "每轮注入队头一条，留空即不注入")),
-            h('button', {
-              type: 'submit', className: 'tavern-director-queue-primary',
+            h(kit.Button, {
+              type: 'submit', variant: 'primary', size: 'sm',
               disabled: disabled || !draft.trim() || pending.length >= queueLimit
             }, (globalThis.__dshTavernT?.("storyDirectorClient.a6bccc50") ?? "加入队尾")))))
     }
@@ -313,7 +314,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = React.useState('chat')
       return h(NativeView.Provider, { value: view },
         h('div', { className: 'tavern-director-native-tabs', role: 'tablist', 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.22e53088") ?? "导演会话视图") },
-          nativeViews.map(([id, label]) => h('button', {
+          nativeViews.map(([id, label]) => h(kit.Button, {
             key: id, type: 'button', role: 'tab', 'aria-selected': view === id, onClick: () => setView(id)
           }, label))),
         renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false }, {
@@ -404,16 +405,6 @@ window.__ModuleLoader__.load({
       React.useLayoutEffect(() => {
         if (transcript.current && pinned.current) transcript.current.scrollTop = transcript.current.scrollHeight
       }, [state?.turns, state?.reviews, sending, activity, visible])
-
-      React.useLayoutEffect(() => {
-        const field = composerInput.current
-        if (!field || window.CSS?.supports('field-sizing', 'content')) return
-        field.style.height = ''
-        if (question) {
-          field.style.height = '0px'
-          field.style.height = `${field.scrollHeight}px`
-        }
-      }, [question, visible])
 
       function applyResponse(next) {
         setState(current => current?.conversationId === state?.conversationId ? next : current)
@@ -574,9 +565,8 @@ window.__ModuleLoader__.load({
         return String(Math.round(n))
       }
 
-      const guideButton = h('button', {
-        type: 'button', className: 'tavern-director-shortcut',
-        'data-active': guideOpen ? 'true' : undefined,
+      const guideButton = h(kit.Button, {
+        type: 'button', size: 'sm', variant: guideOpen ? 'primary' : 'soft',
         'aria-expanded': guideOpen,
         'aria-controls': guideOpen ? guidePanelId : undefined,
         disabled: !state || reopening,
@@ -592,25 +582,25 @@ window.__ModuleLoader__.load({
         : question
       const shortcuts = h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.995ee8c7") ?? "导演对话快捷操作") },
         guideButton,
-        h('button', {
-          type: 'button', className: 'tavern-director-shortcut', disabled: !traceId || reopening,
+        h(kit.Button, {
+          type: 'button', size: 'sm', variant: 'soft', disabled: !traceId || reopening,
           title: traceId ? (globalThis.__dshTavernT?.("storyDirectorClient.57d1139c") ?? "查看当前或最近一次导演轨迹") : (globalThis.__dshTavernT?.("storyDirectorClient.e766a404") ?? "导演运行后可以查看轨迹"),
           onClick: () => trace(traceId)
         }, (globalThis.__dshTavernT?.("common.86ff6f36") ?? "查看轨迹")),
-        h('button', {
-          type: 'button', className: 'tavern-director-shortcut', disabled: !traceId || reopening || waiting || compacting,
+        h(kit.Button, {
+          type: 'button', size: 'sm', variant: 'soft', disabled: !traceId || reopening || waiting || compacting,
           'aria-busy': compacting || undefined,
           title: compacting ? '正在压缩导演上下文…' : (traceId ? '压缩侧边导演的对话历史以释放上下文空间' : '导演运行后可以压缩上下文'),
           onClick: () => void compactDirectorContext()
         }, compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")),
-        h('button', {
-          type: 'button', className: 'tavern-director-shortcut', disabled: !state || reopening || compacting,
+        h(kit.Button, {
+          type: 'button', size: 'sm', variant: 'soft', disabled: !state || reopening || compacting,
           onClick: resetConversation
         }, (globalThis.__dshTavernT?.("storyDirectorClient.db3222d0") ?? "重开对话")),
         currentPromptTemplates.map(([label, prompt]) => {
           const draft = notes.trim() ? prompt + '\n\n' + notes : prompt
-          return h('button', {
-            key: label, type: 'button', className: 'tavern-director-shortcut', title: prompt,
+          return h(kit.Button, {
+            key: label, type: 'button', size: 'sm', variant: 'soft', title: prompt,
             disabled: reopening || draft.length > questionLimit,
             onClick: () => { setQuestion(draft); composerInput.current?.focus() }
           }, label)
@@ -621,8 +611,8 @@ window.__ModuleLoader__.load({
         : state && !state.model ? (globalThis.__dshTavernT?.("storyDirectorClient.49b4f664") ?? "请先选择侧边导演的模型。")
         : compactNotice || ''
       const requestFor = item => state?.lastRequest?.id === item.id ? state.lastRequest : undefined
-      const sendButton = h('button', {
-        type: 'submit', className: 'tavern-director-action', disabled: busy || !question.trim(), 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送"), title: (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送")
+      const sendButton = h(kit.Button, {
+        type: 'submit', variant: 'primary', size: 'sm', className: 'tavern-director-action', disabled: busy || !question.trim(), 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送"), title: (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送")
       }, IconSendOutlineRegular ? h(IconSendOutlineRegular, { size: 16 }) : (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送"))
       const localTranscript = h('div', {
           className: 'tavern-director-transcript', ref: transcript,
@@ -640,17 +630,17 @@ window.__ModuleLoader__.load({
             h('header', null, (globalThis.__dshTavernT?.("storyDirectorClient.a70e16ad") ?? "侧边导演")), h(Process, { item, trace, request: review ? undefined : requestFor(item) }),
             h(Prose, { text: item.reply, streaming: item.live })))))
       const nativeTraceId = live?.traceSessionId || state?.traceSessionId
-      return h('section', { className: 'tavern-director-chat', 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.a70e16ad") ?? "侧边导演") },
+      return h('section', { className: 'tavern-director-chat dt-scope', 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.a70e16ad") ?? "侧边导演") },
         native && nativeTraceId && visible !== false && !reopening && !syncing
           ? h(NativeConversation, { key: nativeTraceId, gameId, traceId: nativeTraceId, native, fallback: localTranscript })
           : localTranscript,
         status && h('div', { className: 'tavern-director-feedback', role: 'status' }, status),
         error && h('div', { className: 'tavern-director-feedback', role: 'alert' }, globalThis.__dshTavernI18n?.translateText?.(error) ?? error,
-          !state && h('button', { type: 'button', onClick: () => { setError(''); reload(value => value + 1) } }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))),
+          !state && h(kit.Button, { type: 'button', onClick: () => { setError(''); reload(value => value + 1) } }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))),
         guidePanel, shortcuts,
         h('form', { className: 'tavern-director-composer', onSubmit: event => { event.preventDefault(); void send() } },
-          h('textarea', {
-            ref: composerInput, value: question, maxLength: questionLimit, disabled: reopening, rows: 1,
+          h(kit.Textarea, {
+            ref: composerInput, autoSize: true, value: question, maxLength: questionLimit, disabled: reopening, rows: 1,
             'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.262edae1") ?? "给侧边导演的想法"), placeholder: (globalThis.__dshTavernT?.("storyDirectorClient.d8c0ec47") ?? "和导演聊剧情…"),
             onChange: event => setQuestion(event.currentTarget.value),
             onKeyDown: event => {
@@ -660,7 +650,7 @@ window.__ModuleLoader__.load({
             }
           }),
           h('div', { className: 'tavern-director-composer-bar' },
-            contextUsage && h('button', {
+            contextUsage && h(kit.Button, {
               type: 'button',
               className: 'tavern-director-context',
               'data-tone': contextUsage.percent >= 80 ? 'danger' : contextUsage.percent >= 65 ? 'warn' : 'normal',
@@ -685,8 +675,8 @@ window.__ModuleLoader__.load({
               catalog: models?.catalog, model: state?.model, disabled: !state || waiting || changingGuide,
               failed: modelLoadFailed, retry: () => reloadModels(value => value + 1), choose: setModel
             }),
-            live && h('button', {
-              type: 'button', className: 'tavern-director-action',
+            live && h(kit.Button, {
+              type: 'button', variant: 'primary', size: 'sm', className: 'tavern-director-action',
               'aria-label': (globalThis.__dshTavernT?.("playControls.76349aa6") ?? "停止生成"), title: (globalThis.__dshTavernT?.("playControls.76349aa6") ?? "停止生成"), onClick: stop
             }, IconStopFillRegular ? h(IconStopFillRegular, { size: 16 }) : (globalThis.__dshTavernT?.("common.a17f70a8") ?? "停止")),
             !live && sendButton)))
@@ -697,6 +687,7 @@ window.__ModuleLoader__.load({
       inject: ['tavernUi'],
       apply(ctx) {
         const { tavernUi: ui } = ctx
+        kit = ui.ui
         const slots = ctx.get?.('slots')
         const tabTypes = ctx.get?.('sidebarRightTabs')
         const sessions = ctx.get?.('sessions')
@@ -741,20 +732,8 @@ window.__ModuleLoader__.load({
             .tavern-director-process pre,.tavern-director-request pre { max-height:180px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
             .tavern-director-feedback { padding:4px 10px; font:var(--dsw-font-xxs-12); color:var(--dsh-tavern-accent-muted); }
             .tavern-director-feedback[role="alert"] { color:var(--dsh-tavern-accent-error); }
-            .tavern-director-composer {
-              flex:none; display:flex; flex-direction:column; gap:4px; min-width:0;
-              margin:6px 8px 8px; padding:8px 8px 6px 14px; border-radius:16px;
-              border:1px solid var(--dsw-alias-border-l2-darkmode-thin, var(--dsw-alias-hairline));
-              background:var(--dsw-specific-input-major, var(--dsw-alias-bg-base)); box-shadow:var(--dsw-shadow-lv2, none);
-            }
-            .tavern-director-composer textarea {
-              box-sizing:border-box; width:100%; min-height:26px; max-height:132px; padding:2px 0; field-sizing:content;
-              border:0; background:transparent; color:var(--dsw-alias-label-primary);
-              font:var(--dsw-font-s-14); line-height:22px; outline:none; resize:none;
-            }
-            .tavern-director-composer textarea:placeholder-shown { white-space:nowrap; }
-            .tavern-director-composer textarea::placeholder { color:var(--dsw-alias-label-tertiary); }
-            .tavern-director-composer:has(textarea:focus-visible) { border-color:var(--dsw-alias-border-l2, var(--dsw-alias-hairline)); }
+            .tavern-director-composer { display:flex; flex-direction:column; gap:6px; margin:8px; min-width:0; }
+            .tavern-director-composer textarea { min-height:38px; }
             .tavern-director-composer-bar { display:flex; align-items:center; justify-content:flex-end; gap:5px; min-height:28px; }
             .tavern-director-context {
               margin-right:auto; flex:none; display:inline-flex; align-items:center; gap:4px;
@@ -771,24 +750,7 @@ window.__ModuleLoader__.load({
             .tavern-director-context[data-tone="danger"] { color:var(--dsh-tavern-accent-error, #d1493b); border-color:color-mix(in srgb, #d1493b 50%, transparent); }
             .tavern-director-model { display:flex; min-width:0; }
             .tavern-director-model > * { min-width:0; }
-            .tavern-director-model-button {
-              min-width:0; max-width:100%; min-height:22px; padding:1px 8px;
-              border:1px solid var(--dsw-alias-hairline, var(--dsh-tavern-accent-hairline));
-              border-radius:999px; background:transparent; color:var(--dsw-alias-label-secondary);
-              font:var(--dsw-font-xxs-12); cursor:pointer;
-            }
             .tavern-director-model-button span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-            .tavern-director-model-button:hover:not(:disabled), .tavern-director-model-button[aria-expanded=true] {
-              background:var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-fill-2)); color:var(--dsw-alias-label-primary);
-            }
-            .tavern-director-action {
-              flex:none; display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; border-radius:50%;
-              background:var(--dsw-alias-button-info-fill, var(--dsw-alias-brand-primary));
-              color:var(--dsw-alias-button-info-label, var(--dsw-alias-brand-text)); cursor:pointer;
-            }
-            .tavern-director-action:hover:not(:disabled) { opacity:.88; }
-            .tavern-director-model-button:focus-visible, .tavern-director-action:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
-            .tavern-director-model-button:disabled, .tavern-director-action:disabled { opacity:.35; cursor:default; }
             .tavern-director-guide {
               flex:none; max-height:42vh; overflow:auto; margin:0 8px 6px; padding:10px;
               border:1px solid var(--dsh-tavern-accent-hairline); border-radius:12px;
@@ -825,68 +787,15 @@ window.__ModuleLoader__.load({
               border-color:var(--dsh-tavern-accent-border);
             }
             .tavern-director-queue-item-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; }
-            .tavern-director-queue-badge {
-              display:inline-flex; align-items:center; padding:1px 6px; border-radius:999px;
-              background:color-mix(in srgb, var(--dsh-tavern-accent-hairline) 55%, transparent);
-              color:var(--dsh-tavern-accent-muted); font:650 11px/16px var(--dsh-tavern-font-sans);
-            }
-            .tavern-director-queue-badge[data-next="true"] {
-              background:var(--dsh-tavern-accent-soft); color:var(--dsh-tavern-accent);
-            }
             .tavern-director-queue-actions { display:flex; align-items:center; gap:2px; }
-            .tavern-director-queue-icon {
-              min-width:22px; height:22px; padding:0 4px; border:0; border-radius:6px;
-              background:transparent; color:var(--dsw-alias-label-secondary); font:var(--dsw-font-xxs-12); cursor:pointer;
-            }
-            .tavern-director-queue-icon:hover:not(:disabled) { background:var(--dsw-alias-fill-2); color:var(--dsw-alias-label-primary); }
-            .tavern-director-queue-icon:disabled { opacity:.35; cursor:default; }
             .tavern-director-queue-text { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; }
             .tavern-director-queue-edit, .tavern-director-queue-add { display:flex; flex-direction:column; gap:6px; }
-            .tavern-director-queue-edit textarea, .tavern-director-queue-add textarea {
-              box-sizing:border-box; display:block; width:100%; resize:vertical;
-              background:var(--dsw-specific-input-major, var(--dsw-alias-bg-base)); color:inherit;
-              border:1px solid var(--dsh-tavern-accent-hairline); border-radius:8px;
-              font:inherit; line-height:1.5; padding:6px 8px; outline:none;
-            }
-            .tavern-director-queue-edit textarea:focus, .tavern-director-queue-add textarea:focus {
-              border-color:var(--dsh-tavern-accent);
-            }
             .tavern-director-queue-edit-actions, .tavern-director-queue-add-bar {
               display:flex; align-items:center; justify-content:space-between; gap:8px;
             }
             .tavern-director-queue-edit-actions { justify-content:flex-end; }
             .tavern-director-queue-hint { color:var(--dsh-tavern-accent-muted); font:var(--dsw-font-xxs-12); }
-            .tavern-director-queue-primary {
-              padding:4px 10px; border:1px solid var(--dsh-tavern-accent-border); border-radius:8px;
-              background:var(--dsh-tavern-accent-soft); color:var(--dsh-tavern-accent);
-              font:650 12px/16px var(--dsh-tavern-font-sans); cursor:pointer; white-space:nowrap;
-            }
-            .tavern-director-queue-primary:hover:not(:disabled) {
-              background:var(--dsh-tavern-accent); color:var(--dsh-tavern-accent-cream);
-            }
-            .tavern-director-queue-primary:disabled { opacity:.4; cursor:default; }
             .tavern-director-shortcuts { display:flex; flex:none; flex-wrap:wrap; gap:6px; margin:0 8px; }
-            .tavern-director-shortcut {
-              min-height:32px;
-              padding:4px 11px;
-              border:1px solid var(--dsh-tavern-accent-hairline);
-              border-radius:var(--dsh-tavern-radius-lg);
-              background:var(--dsh-tavern-accent-cream);
-              color:var(--dsh-tavern-accent-muted);
-              font:650 13px/18px var(--dsh-tavern-font-sans);
-              white-space:nowrap;
-              cursor:pointer;
-            }
-            .tavern-director-shortcut:hover:not(:disabled), .tavern-director-shortcut[data-active="true"] {
-              border-color:var(--dsh-tavern-accent-border);
-              background:var(--dsh-tavern-accent-soft);
-              color:var(--dsh-tavern-accent);
-            }
-            .tavern-director-shortcut:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
-            .tavern-director-guide-button { padding:4px 7px; border:0; border-radius:6px; background:transparent; color:var(--dsw-alias-label-secondary); font:var(--dsw-font-xxs-12); cursor:pointer; }
-            .tavern-director-guide-button:hover:not(:disabled) { background:var(--dsw-alias-fill-2); color:var(--dsw-alias-label-primary); }
-            .tavern-director-guide-button[data-danger="true"]:hover:not(:disabled) { color:var(--dsh-tavern-accent-error); }
-            .tavern-director-shortcut:disabled, .tavern-director-guide-button:disabled { opacity:.45; cursor:default; }
             .tavern-director-character-alert { margin:0; color:var(--dsh-tavern-accent-error); font:var(--dsw-font-xxs-12); }
             .tavern-director-character-list { display:flex; flex-direction:column; gap:6px; }
             .tavern-director-character-item { gap:0; padding:0; overflow:hidden; }
@@ -923,7 +832,9 @@ window.__ModuleLoader__.load({
             .tavern-director-character-field > input:focus { border-color:var(--dsh-tavern-accent); }
             .tavern-director-character-confirm { display:flex; flex-direction:column; gap:6px; }
             .tavern-director-character-confirm > p { margin:0; }
-          `
+
+            .tavern-director-action { flex: none; }
+`
           document.head.append(style)
           return () => style.remove()
         })

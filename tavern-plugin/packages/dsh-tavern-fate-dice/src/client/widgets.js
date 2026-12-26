@@ -2153,10 +2153,10 @@ function StatusDiceSection(props) {
 
   return h('div', { className: 'fd-root fd-status' },
     h('div', { className: 'fd-badge-row' },
-      h(FdBadge, { tone: enabled ? 'ok' : 'off' }, enabled ? (globalThis.__dshTavernT?.("fateDiceWidgets.f661e419") ?? "🎲 已开启") : (globalThis.__dshTavernT?.("fateDiceWidgets.3bca4a14") ?? "🎲 已关闭")),
-      h(FdBadge, { tone: judgeReady ? 'ok' : 'warn' }, judgeReady ? `⚡ 决策模型 ${current.judgeStatus.provider || (globalThis.__dshTavernT?.("fateDiceWidgets.b796f2d4") ?? "就绪")}` : (globalThis.__dshTavernT?.("fateDiceWidgets.08b9335b") ?? "⚠️ 待配决策模型")),
-      h(FdBadge, { tone: current.damper && current.damper.linkage ? 'ok' : 'off' }, current.damper && current.damper.linkage ? (globalThis.__dshTavernT?.("fateDiceWidgets.9a421c0a") ?? "⛓ 阻尼联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.2df54670") ?? "⛓ 阻尼未联动")),
-      h(FdBadge, { tone: fate.points > 0 ? 'ok' : 'warn' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`)))),
+      h(WorkbenchBadge, { tone: enabled ? 'ok' : 'off' }, enabled ? (globalThis.__dshTavernT?.("fateDiceWidgets.f661e419") ?? "🎲 已开启") : (globalThis.__dshTavernT?.("fateDiceWidgets.3bca4a14") ?? "🎲 已关闭")),
+      h(WorkbenchBadge, { tone: judgeReady ? 'ok' : 'warn' }, judgeReady ? `⚡ 决策模型 ${current.judgeStatus.provider || (globalThis.__dshTavernT?.("fateDiceWidgets.b796f2d4") ?? "就绪")}` : (globalThis.__dshTavernT?.("fateDiceWidgets.08b9335b") ?? "⚠️ 待配决策模型")),
+      h(WorkbenchBadge, { tone: current.damper && current.damper.linkage ? 'ok' : 'off' }, current.damper && current.damper.linkage ? (globalThis.__dshTavernT?.("fateDiceWidgets.9a421c0a") ?? "⛓ 阻尼联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.2df54670") ?? "⛓ 阻尼未联动")),
+      h(WorkbenchBadge, { tone: fate.points > 0 ? 'ok' : 'warn' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`)))),
     !enabled
       ? h('div', { className: 'fd-guide-banner is-lite', role: 'note' }, h('div', { className: 'fd-guide-banner-step' }, (globalThis.__dshTavernT?.("fateDiceWidgets.21a272e2") ?? "在「命运之骰」面板标题旁可开启检定")))
       : (judgeReady ? null : h('div', { className: 'fd-guide-banner is-lite', role: 'note' }, h('div', { className: 'fd-guide-banner-step' }, (globalThis.__dshTavernT?.("fateDiceWidgets.6ce1e356") ?? "需前往「设置 › 模型 › 决策模型」配置决策模型与 API Key 后方可启用 AI 自动检定")))),

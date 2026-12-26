@@ -15,6 +15,7 @@ function tndRegisterSafely(ctx, label, factory) {
 
 function apply(ctx) {
   const ui = ctx && ctx.tavernUi
+  kit = ui?.ui
   if (!ui || typeof ui.registerPanel !== 'function') return
   tndEnsureStyle()
   tndRegisterSafely(ctx, 'narrative-damper: panel', () => ui.registerPanel({

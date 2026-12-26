@@ -85,21 +85,21 @@ function FreeRollCard(props) {
       ]
     })
   },
-  gameId ? h(FdRow, {
+  gameId ? h(WorkbenchRow, {
     plain: true,
     title: (globalThis.__dshTavernT?.("fateDiceWorkbench.cf03ffec") ?? "作为下轮局势 / 奇遇骰注入"),
     sub: asEncounter ? (globalThis.__dshTavernT?.("fateDiceWorkbench.7f535e65") ?? "投出后自动附入下轮场景上下文（适合赶路/探索）") : (globalThis.__dshTavernT?.("fateDiceWorkbench.1a8d55a8") ?? "仅娱乐展示，不写入任何对话上下文")
-  }, h(FdSwitch, { on: asEncounter, label: (globalThis.__dshTavernT?.("fateDiceWorkbench.cf03ffec") ?? "作为下轮局势 / 奇遇骰注入"), onChange: setAsEncounter })) : null,
+  }, h(WorkbenchSwitch, { on: asEncounter, label: (globalThis.__dshTavernT?.("fateDiceWorkbench.cf03ffec") ?? "作为下轮局势 / 奇遇骰注入"), onChange: setAsEncounter })) : null,
   pendingEncounter ? h('div', { className: 'fd-profile-delta' },
     (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.0d8964cf", { p0: pendingEncounter.expression, p1: pendingEncounter.total }) : (`✦ 下轮已挂载局势骰：${pendingEncounter.expression} = ${pendingEncounter.total}（下轮发送行动时自动生效）`)),
-    h('button', { type: 'button', className: 'fd-chip', style: { marginLeft: '8px' }, onClick: clearEncounter }, (globalThis.__dshTavernT?.("fateDiceWorkbench.6ebc36f3") ?? "取消挂载"))) : null,
+    h(kit.Button, { type: 'button', size: 'sm', pill: true, onClick: clearEncounter }, (globalThis.__dshTavernT?.("fateDiceWorkbench.6ebc36f3") ?? "取消挂载"))) : null,
   h('div', { className: 'fd-btn-row' },
-    ['2d6+1', '1d20', '1d100', '2d6', '1d6'].map(item => h(FdChip, { key: item, onClick: () => { setExpr(item); roll(item) } }, item))),
+    ['2d6+1', '1d20', '1d100', '2d6', '1d6'].map(item => h(WorkbenchChip, { key: item, onClick: () => { setExpr(item); roll(item) } }, item))),
   h('div', { className: 'fd-btn-row' },
     h('div', { style: { flex: '1 1 140px' } }, h(FdText, { value: expr, placeholder: (globalThis.__dshTavernT?.("fateDiceWorkbench.71e07d6c") ?? "骰子表达式，如 2d6+1 / 1d20 / 1d100"), mono: true, onChange: setExpr })),
-    h('button', {
+    h(kit.Button, {
       type: 'button',
-      className: 'fd-btn is-primary fd-hold-btn' + (holdCharge.charging ? ' is-charging' : ''),
+      variant: 'primary', className: 'fd-hold-btn' + (holdCharge.charging ? ' is-charging' : ''),
       disabled: busy,
       title: (globalThis.__dshTavernT?.("fateDiceWorkbench.81ac996f") ?? "点击即投；长按按钮可激活 3D 旋涡蓄力，移出按钮取消"),
       ...holdCharge.bindProps
@@ -137,9 +137,9 @@ function DecisionModelGuideBanner(props) {
     h('div', { className: 'fd-guide-banner-head' },
       h('span', { className: 'fd-guide-banner-title' }, title),
       h('div', { className: 'fd-btn-row', style: { marginLeft: 'auto' } },
-        h(FdBtn, { small: true, primary: true, disabled: Boolean(checking), onClick: () => (typeof onRecheck === 'function' ? onRecheck() : undefined) },
+        h(WorkbenchButton, { small: true, primary: true, disabled: Boolean(checking), onClick: () => (typeof onRecheck === 'function' ? onRecheck() : undefined) },
           checking ? (globalThis.__dshTavernT?.("fateDiceWorkbench.f2f55d74") ?? "检测中…") : (globalThis.__dshTavernT?.("fateDiceWorkbench.a7dad9b7") ?? "↻ 重新检测模型")),
-        h(FdChip, { onClick: () => setOpen(prev => !prev) }, open ? (globalThis.__dshTavernT?.("turnErrorControls.a86af73b") ?? "收起详情") : (globalThis.__dshTavernT?.("fateDiceWorkbench.1f43c288") ?? "展开详情")))),
+        h(WorkbenchChip, { onClick: () => setOpen(prev => !prev) }, open ? (globalThis.__dshTavernT?.("turnErrorControls.a86af73b") ?? "收起详情") : (globalThis.__dshTavernT?.("fateDiceWorkbench.1f43c288") ?? "展开详情")))),
     open
       ? h('div', { className: 'fd-guide-banner-steps' }, steps.map((line, idx) => h('p', { key: idx, className: 'fd-guide-banner-step' }, line)))
       : h('div', { className: 'fd-guide-banner-meta' },
@@ -152,6 +152,7 @@ function DecisionModelGuideBanner(props) {
 function WorkbenchPanel(props) {
   const { ui, gameId } = props || {}
   const hasGame = Boolean(gameId)
+  const panelId = React.useId()
   const [tab, setTab] = useState('checks')
   const [view, setView] = useState(fdEmptyWorkbench)
   const [settingsReady, setSettingsReady] = useState(false)
@@ -306,7 +307,7 @@ function WorkbenchPanel(props) {
     ? h(SettingsTab, { ui, gameId, hasGame, view, actions, notify, recheckModel })
     : h(ChecksTab, { ui, gameId, hasGame, view, actions, notify, checking, onRecheck: recheckModel })
 
-  return h('div', { className: 'fd-root fd-workbench' },
+  return h('div', { className: 'fd-root fd-workbench dt-scope' },
     h('div', { className: 'fd-wb-top' },
       h('div', { className: 'fd-wb-head' },
         h('h3', { className: 'fd-wb-title' }, (globalThis.__dshTavernT?.("common.4092b979") ?? "🎲 命运之骰")),
@@ -314,15 +315,12 @@ function WorkbenchPanel(props) {
           className: 'fd-btn-row fd-wb-toggle',
           title: hasGame ? (enabled ? (globalThis.__dshTavernT?.("fateDiceWorkbench.0f5e2595") ?? "本会话已开启命运之骰，点击关闭") : (globalThis.__dshTavernT?.("fateDiceWorkbench.68e3d32e") ?? "点击为本会话开启命运之骰")) : (globalThis.__dshTavernT?.("fateDiceWorkbench.bf7d321a") ?? "进入对话后可按会话开启或关闭命运之骰")
         },
-        h(FdSwitch, { on: enabled, disabled: !settingsReady || !hasGame, label: (globalThis.__dshTavernT?.("fateDiceWorkbench.ca6a4638") ?? "启用命运之骰"), onChange: next => setEnabled(next) }),
+        h(WorkbenchSwitch, { on: enabled, disabled: !settingsReady || !hasGame, label: (globalThis.__dshTavernT?.("fateDiceWorkbench.ca6a4638") ?? "启用命运之骰"), onChange: next => setEnabled(next) }),
         h('span', null, !hasGame ? (globalThis.__dshTavernT?.("fateDiceWorkbench.6caceeab") ?? "需进入对话") : (settingsReady ? (enabled ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")) : (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))))),
-      h('div', { className: 'fd-tabbar', role: 'tablist' },
-        tabs.map(([value, label]) => h('button', {
-          key: value, type: 'button', role: 'tab',
-          'aria-selected': tab === value ? 'true' : 'false',
-          className: 'fd-tab' + (tab === value ? ' is-active' : ''),
-          onClick: () => setTab(value)
-        }, label)))),
-    h('div', { className: 'fd-wb-scroll' }, body),
+      h(kit.Tabs, {
+        label: '命运之骰', variant: 'pill', size: 'sm', value: tab, onValueChange: setTab,
+        items: tabs.map(([id, label]) => ({ id, label, panelId }))
+      })),
+    h('div', { className: 'fd-wb-scroll', id: panelId, role: 'tabpanel', 'aria-label': tabs.find(([id]) => id === tab)?.[1] }, body),
     toast ? h('div', { className: 'fd-toast', role: 'status' }, toast) : null)
 }

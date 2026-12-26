@@ -43,6 +43,10 @@ export async function buildPluginClient({
   packageRoot,
 }) {
   const bodies = []
+  if (cssPrefix) {
+    const controls = await readFile(new URL('./plugin-workbench.js', import.meta.url), 'utf8')
+    bodies.push(normalize(controls).replaceAll('__P__-', cssPrefix))
+  }
   for (const file of files) {
     let source = normalize(await readFile(new URL(`src/client/${file}`, packageRoot), 'utf8')).trimEnd()
     if (file === 'styles.js') source = await processStylesFile(source, { styleConst, cssPrefix })

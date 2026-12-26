@@ -1,129 +1,129 @@
 import { browserReactScript } from './fixtures/browser-react.mjs'
 import { installWorkbenchUi } from './fixtures/workbench-ui.mjs'
+import { emptyPlotCompass } from '../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
-function extractTemplateCss(source, constName) {
-  const match = new RegExp(`(?:\\bconst\\s+|,)\\s*${constName}\\s*=\\s*\``).exec(source)
-  assert.ok(match, `未找到 ${constName}`)
-  const start = match.index + match[0].length
-  let end = start
-  while (end < source.length) {
-    if (source[end] === '\\') { end += 2; continue }
-    if (source[end] === '`') break
-    end += 1
-  }
-  assert.ok(end < source.length && source[end] === '`', `未找到 ${constName} 结束位置`)
-  return source.slice(start, end)
-}
+const plugins = ['fate-dice', 'narrative-damper', 'plot-compass', 'memory-book', 'story-director']
+const read = path => readFile(new URL('../tavern-plugin/' + path, import.meta.url), 'utf8')
 
-test('剧情罗盘、叙事阻尼器、命运之骰在移动端右侧栏不发生控件拉伸变形', { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 60000 }, async t => {
+test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和展开说明均不溢出', { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
-  const [tavernCss, themeCss, paperCss, pcSrc, tndSrc, fdSrc] = await Promise.all([
-    readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8'),
-    readFile(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8'),
-    readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8'),
-    readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8'),
-    readFile(new URL('../tavern-plugin/packages/dsh-tavern-narrative-damper/client.js', import.meta.url), 'utf8'),
-    readFile(new URL('../tavern-plugin/packages/dsh-tavern-fate-dice/client.js', import.meta.url), 'utf8'),
-  ])
-  const pcCss = extractTemplateCss(pcSrc, 'PC_CSS_TEXT')
-  const tndCss = extractTemplateCss(tndSrc, 'TND_CSS')
-  const fdCss = extractTemplateCss(fdSrc, 'CSS_TEXT')
-
   const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
     ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
     : process.platform === 'win32' ? { channel: 'msedge' } : {})
   t.after(() => browser.close())
-
-  // 故意把插件样式放在 tavern.css / theme.css / paper.css 之前，确保靠特异性而非加载顺序胜出。
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-  await page.setContent(`<!doctype html><html><head>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>${pcCss}</style>
-<style>${tndCss}</style>
-<style>${fdCss}</style>
-<style>${tavernCss}</style>
-<style>${themeCss}</style>
-<style>${paperCss}</style>
-</head>
-<body class="dsh-tavern-shell-active">
-  <div data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true">
-    <div class="pc-root pc-workbench">
-      <div class="pc-wb-head">
-        <button id="pc-help" type="button" class="pc-help-btn">?</button>
-        <button id="pc-switch" type="button" role="switch" aria-checked="true" class="pc-switch is-on"></button>
-        <button id="pc-chip" type="button" class="pc-chip">定制标签</button>
-        <button id="pc-chip-x" type="button" class="pc-chip-x">×</button>
-        <button id="pc-sm" type="button" class="pc-btn is-sm">暂停</button>
-        <button id="pc-tab" type="button" class="pc-tab is-active">路线与推演</button>
-        <button id="pc-close" type="button" class="pc-help-close">收起</button>
-      </div>
-    </div>
-    <div class="tnd-root tnd-workbench">
-      <div class="tnd-wb-head">
-        <button id="tnd-help" type="button" class="tnd-help-btn">?</button>
-        <button id="tnd-switch" type="button" role="switch" aria-checked="true" class="tnd-switch is-on"></button>
-        <button id="tnd-sm" type="button" class="tnd-btn is-sm">重置</button>
-        <button id="tnd-seg" type="button" class="tnd-seg is-active">全局默认</button>
-        <button id="tnd-close" type="button" class="tnd-help-close">收起</button>
-      </div>
-    </div>
-    <div class="fd-root fd-workbench">
-      <div class="fd-wb-head">
-        <button id="fd-help" type="button" class="fd-help-btn">?</button>
-        <button id="fd-switch" type="button" role="switch" aria-checked="true" class="fd-switch is-on"></button>
-        <button id="fd-pop-close" type="button" class="fd-popover-close">×</button>
-        <button id="fd-chip" type="button" class="fd-chip">d20</button>
-        <button id="fd-sm" type="button" class="fd-btn is-sm">恢复</button>
-        <button id="fd-tab" type="button" class="fd-tab is-active">检定</button>
-        <button id="fd-close" type="button" class="fd-help-close">收起</button>
-      </div>
-    </div>
-    <div id="rx"></div>
-  </div>
-</body></html>`)
+  const page = await browser.newPage({ viewport: { width: 340, height: 760 }, hasTouch: true, isMobile: true })
+  page.setDefaultTimeout(3000)
+  const errors = []
+  page.on('pageerror', error => { errors.push(error.message); console.error(error.message) })
+  await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <body class="dsh-tavern-shell-active"><main data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true"></main></body>`)
   await page.addScriptTag({ content: await browserReactScript() })
   await installWorkbenchUi(page)
-  await page.evaluate(() => {
-    modules['react-dom/client'].createRoot(document.querySelector('#rx')).render(
-      modules.react.createElement(tavernModernUi.UI.Switch, { checked: true, 'aria-label': '正则规则', onCheckedChange() {} }))
-  })
-  await page.getByRole('switch', { name: '正则规则' }).waitFor()
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-
-  const box = async id => {
-    const rect = await page.locator('#' + id).boundingBox()
-    assert.ok(rect, `缺少元素 #${id}`)
-    return rect
+  await page.evaluate(empty => {
+    const panels = {}, root = modules['react-dom/client'].createRoot(document.querySelector('main'))
+    const settings = { enabled: true, animation: 'atelier' }
+    const config = { enabled: true, mode: 'balanced', godmodeThreshold: 0.72, timeoutMs: 2500 }
+    const memory = { turn: 12, coveredThrough: 6, tidiedThrough: 10, mode: 'turn', member: true,
+      settings: { on: true, every: 8, budget: 1200 }, stats: { total: 1, pinned: 1, edited: 0, byKind: { person: 1 } },
+      entries: [{ id: 'e1', kind: 'person', title: '林雪', keys: ['会长'], text: '学生会长，喜欢海边散步。', pinned: true, from: 2, to: 5 }] }
+    window.__ModuleLoader__ = { load(def) {
+      const plugin = def.factory(name => modules[name] || { Menu: ({ anchor }) => anchor })
+      const ui = {
+        apiVersion: 14, ui: tavernModernUi.UI, uiRoot: tavernModernUi.TavernUiRoot,
+        registerPanel(entry) { panels[def.id] = entry },
+        registerStatusSection() {}, registerTurnView() {}, registerMediaRenderer() {},
+        watchState: () => () => {}, watchTurnState: () => () => {},
+        async callHost(name, args) {
+          if (name === 'plot-compass:state') return { enabled: true, latestAssistantTurn: 3, plotCompass: empty }
+          if (name.startsWith('fate-dice:')) {
+            if (args?.binding) Object.assign(settings, args.binding)
+            return { gameId: 'g1', settings, globalSettings: settings, binding: settings }
+          }
+          if (name.startsWith('narrative-damper:')) return { config: Object.assign(config, args.values) }
+          if (name.endsWith('/list')) return memory
+          if (name.endsWith('/settings')) return { globals: memory.settings, page: memory }
+          if (name.endsWith('/models')) return []
+          if (name.endsWith('/state')) return { turns: [{ id: '1', question: '后续剧情可以怎么展开？', reply: '从渡口的来信开始，给同伴一次说出秘密的机会。' }] }
+          return {}
+        },
+      }
+      plugin.apply({ tavernUi: ui, effect: run => run() })
+    } }
+    window.showPlugin = id => root.render(modules.react.createElement(tavernModernUi.TavernUiRoot,
+      { key: id }, panels['dsh-tavern-' + id].render({ gameId: 'g1', visible: true })))
+  }, emptyPlotCompass())
+  for (const id of plugins) await page.addScriptTag({ content: await read('packages/dsh-tavern-' + id + '/client.js') })
+  for (const file of ['lib/client-assets/tavern.css', 'lib/client-assets/theme.css'])
+    await page.addStyleTag({ content: await read(file) })
+  const paper = await page.addStyleTag({ content: await read('packages/dsh-dream-skin/lib/skins/paper.css') })
+  await page.addStyleTag({ content: `
+    :root { --dsw-alias-bg-base:#fff; --dsw-alias-bg-layer-1:#f7f8fa; --dsw-alias-label-primary:#151821;
+      --dsw-alias-label-secondary:#4e5664; --dsw-alias-label-tertiary:#646c78; --dsw-alias-border-l2:#e1e4ea;
+      --dsw-alias-border-l3:#c9ced8; --dsw-alias-brand-primary:#3566c7; --dsw-alias-interactive-bg-hover:#f3f5f7;
+      --dsw-specific-sidebar-fill:#eef1f5; --dsw-font-xxs-12:12px/1.5 sans-serif; --dsw-font-s-14:14px/1.5 sans-serif }
+    body { margin:0; background:var(--dsh-ui-bg); color:var(--dsh-ui-text) }
+    main, main > .dt-scope { display:flex; flex-direction:column; height:100dvh; min-width:0 }
+    :root.dark, .dark body { color-scheme:dark; --dsw-alias-bg-base:#17191d; --dsw-alias-bg-layer-1:#23262b;
+      --dsw-alias-label-primary:#f0f2f6; --dsw-alias-label-secondary:#c4cad3; --dsw-alias-label-tertiary:#9ea8b6;
+      --dsw-alias-border-l2:#363b41; --dsw-alias-border-l3:#48505b; --dsw-alias-brand-primary:#85adff; --dsw-alias-brand-text:#131c2d;
+      --dsw-alias-interactive-bg-hover:#2b3038; --dsw-specific-sidebar-fill:#1c2026 }
+  ` })
+  const capture = process.env.TAVERN_PLUGIN_SHOTS
+  const check = async (id, theme) => {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    if (capture) await page.screenshot({ path: capture + '/' + id + '-' + theme + '.png', animations: 'disabled' })
+    const overflow = await page.locator('main, .fd-wb-scroll, .pc-wb-scroll, .tnd-wb-scroll, .mb-panel, .tavern-director-chat')
+      .evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth + 1).map(n => [n.className, n.scrollWidth, n.clientWidth]))
+    assert.deepEqual(overflow, [], id + ' ' + theme + JSON.stringify(overflow))
   }
-
-  // 1) ? 帮助按钮保持正圆（17x17）
-  for (const id of ['pc-help', 'tnd-help', 'fd-help']) {
-    const b = await box(id)
-    assert.ok(Math.abs(b.width - 17) <= 1 && Math.abs(b.height - 17) <= 1, `${id} 应保持 17×17 正圆，实际 ${JSON.stringify(b)}`)
+  for (const [theme, width] of [['narrow-dark', 340], ['phone-light', 390], ['wide-light', 620]]) {
+    await paper.evaluate((el, enabled) => { el.sheet.disabled = !enabled }, theme === 'phone-light')
+    await page.setViewportSize({ width, height: 760 })
+    await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), theme.endsWith('dark'))
+    for (const id of plugins) {
+      await page.evaluate(id => window.showPlugin(id), id)
+      await page.locator('main button:visible').first().waitFor()
+      if (id === 'memory-book') await page.getByText('林雪', { exact: true }).waitFor()
+      if (id === 'story-director') await page.getByText('后续剧情可以怎么展开？').waitFor()
+      await check(id, theme)
+      if (id === 'memory-book') {
+        const search = page.getByRole('searchbox')
+        assert.ok((await search.locator('..').boundingBox()).height <= 48)
+        await search.fill('不存在的记忆')
+        await page.getByText('当前筛选条件下没有匹配的记忆条目').waitFor()
+        await page.getByRole('button', { name: '清空搜索' }).tap()
+        await page.getByText('林雪', { exact: true }).waitFor()
+        continue
+      }
+      if (id === 'story-director') {
+        const input = page.getByRole('textbox', { name: '给侧边导演的想法' })
+        await input.fill('保留这段草稿')
+        await page.getByRole('button', { name: /Guide/ }).first().tap()
+        assert.equal(await input.inputValue(), '保留这段草稿')
+        await check(id + '-guide', theme)
+        continue
+      }
+      const toggle = page.getByRole('switch').first()
+      await toggle.waitFor()
+      const box = await toggle.boundingBox()
+      assert.ok(box.width > box.height && box.height >= 18 && box.width <= 52, JSON.stringify(box))
+      if (id === 'narrative-damper') {
+        await page.locator('.tnd-help-btn').first().tap()
+        await page.locator('.tnd-help-close').tap()
+        const radio = page.getByRole('radio').first()
+        await radio.press('ArrowRight')
+        await page.getByRole('radio', { checked: true }).first().waitFor()
+      } else {
+        await page.getByRole('tab', { name: id === 'fate-dice' ? '检定设置' : '设置', exact: true }).tap()
+        const active = page.getByRole('tab', { selected: true }).first()
+        const target = await active.getAttribute('aria-controls')
+        assert.equal(await page.getByRole('tabpanel').getAttribute('id'), target)
+        await check(id + '-settings', theme)
+      }
+    }
   }
-  const fdPopClose = await box('fd-pop-close')
-  assert.ok(Math.abs(fdPopClose.width - 20) <= 1 && Math.abs(fdPopClose.height - 20) <= 1, `fd-pop-close 应保持 20×20，实际 ${JSON.stringify(fdPopClose)}`)
-
-  // 2) 开关保持横向胶囊（44x26 / 36x20），不再被撑成 40px 方块
-  for (const id of ['pc-switch', 'tnd-switch', 'fd-switch']) {
-    const b = await box(id)
-    assert.ok(Math.abs(b.width - 44) <= 1 && Math.abs(b.height - 26) <= 1, `${id} 应保持 44×26 胶囊，实际 ${JSON.stringify(b)}`)
-  }
-  const rxSwitch = await page.getByRole('switch', { name: '正则规则' }).boundingBox()
-  assert.ok(Math.abs(rxSwitch.width - 36) <= 1 && Math.abs(rxSwitch.height - 20) <= 1, `rx-switch 应保持 36×20，实际 ${JSON.stringify(rxSwitch)}`)
-
-  // 3) 胶囊、小按钮、页签、收起按钮不再吃满 40px 高度地板
-  for (const [id, maxH] of [
-    ['pc-chip', 34], ['pc-chip-x', 24], ['pc-sm', 34], ['pc-tab', 34], ['pc-close', 28],
-    ['tnd-sm', 34], ['tnd-seg', 34], ['tnd-close', 28],
-    ['fd-chip', 34], ['fd-sm', 34], ['fd-tab', 34], ['fd-close', 28],
-  ]) {
-    const b = await box(id)
-    assert.ok(b.height <= maxH, `${id} 高度应 ≤ ${maxH}px，实际 ${JSON.stringify(b)}`)
-  }
-
-  await page.close()
+  assert.deepEqual(errors, [])
 })

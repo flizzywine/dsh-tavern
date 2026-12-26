@@ -7,6 +7,7 @@ window.__ModuleLoader__.load({
   factory: require => {
     const React = require('react')
     const { useState, useEffect, useCallback, useRef } = React
+    let kit
     const h = React.createElement
 
     const PLUGIN = 'dsh-tavern-memory-book'
@@ -78,62 +79,6 @@ window.__ModuleLoader__.load({
   box-sizing: border-box;
 }
 .mb-panel *, .mb-status-card *, .mb-recall-line * { box-sizing: border-box; }
-
-@keyframes mb-spin { to { transform: rotate(360deg); } }
-.mb-spinner {
-  display: inline-block; width: 12px; height: 12px; flex: none;
-  border: 1.8px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-top-color: currentColor; border-radius: 50%;
-  animation: mb-spin 0.75s linear infinite;
-}
-
-/* ---------- 共用按钮 / 胶囊 / 输入控件 ---------- */
-.mb-btn {
-  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  min-height: 28px; padding: 4px 10px; border-radius: var(--mb-radius-md);
-  border: 1px solid var(--mb-border); background: var(--mb-input-bg); color: var(--mb-ink);
-  font: inherit; font-size: 12px; font-weight: 500; line-height: 1.3;
-  cursor: pointer; white-space: nowrap; touch-action: manipulation;
-  transition: background 140ms var(--mb-ease), border-color 140ms var(--mb-ease), color 140ms var(--mb-ease), opacity 140ms var(--mb-ease);
-}
-.mb-btn:hover:not(:disabled) { background: var(--mb-surface-hover); border-color: color-mix(in srgb, var(--mb-accent) 40%, var(--mb-border)); }
-.mb-btn:focus-visible { outline: 2px solid var(--mb-accent); outline-offset: 1px; }
-.mb-btn:disabled { opacity: 0.48; cursor: not-allowed; }
-.mb-btn.is-primary {
-  background: var(--mb-accent-soft); border-color: var(--mb-accent-border);
-  color: var(--mb-accent); font-weight: 600;
-}
-.mb-btn.is-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--mb-accent) 22%, transparent); }
-.mb-btn.is-ghost { background: transparent; border-color: transparent; color: var(--mb-muted); padding: 3px 7px; min-height: 24px; font-size: 11.5px; }
-.mb-btn.is-ghost:hover:not(:disabled) { background: var(--mb-surface-hover); color: var(--mb-ink); border-color: transparent; }
-.mb-btn.is-ghost.is-active { background: var(--mb-accent-soft); color: var(--mb-accent); }
-.mb-btn.is-danger { color: var(--mb-err); border-color: color-mix(in srgb, var(--mb-err) 40%, transparent); background: color-mix(in srgb, var(--mb-err) 10%, transparent); }
-.mb-btn.is-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--mb-err) 18%, transparent); }
-.mb-btn.is-sm { min-height: 25px; padding: 2px 8px; font-size: 11.5px; border-radius: var(--mb-radius-sm); }
-
-.mb-input, .mb-select, .mb-textarea {
-  width: 100%; min-width: 0; border-radius: var(--mb-radius-md);
-  border: 1px solid var(--mb-border); background: var(--mb-input-bg); color: var(--mb-ink);
-  font: inherit; font-size: 12.5px; line-height: 1.45; padding: 6px 9px;
-  transition: border-color 140ms var(--mb-ease), box-shadow 140ms var(--mb-ease);
-}
-.mb-input:focus-visible, .mb-select:focus-visible, .mb-textarea:focus-visible {
-  outline: none; border-color: var(--mb-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mb-accent) 20%, transparent);
-}
-.mb-input:disabled, .mb-select:disabled, .mb-textarea:disabled { opacity: 0.5; cursor: not-allowed; }
-.mb-textarea { resize: vertical; min-height: 76px; }
-
-.mb-pill {
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 1.5;
-  border: 1px solid var(--mb-border-soft); background: var(--mb-surface); color: var(--mb-muted);
-  white-space: nowrap;
-}
-.mb-pill.is-accent { color: var(--mb-accent); background: var(--mb-accent-soft); border-color: var(--mb-accent-border); }
-.mb-pill.is-ok { color: var(--mb-ok); background: color-mix(in srgb, var(--mb-ok) 12%, transparent); border-color: color-mix(in srgb, var(--mb-ok) 35%, transparent); }
-.mb-pill.is-warn { color: var(--mb-warn); background: color-mix(in srgb, var(--mb-warn) 12%, transparent); border-color: color-mix(in srgb, var(--mb-warn) 36%, transparent); }
-.mb-pill.is-off { opacity: 0.72; }
 
 /* 类别色标 */
 .mb-kind-badge {
@@ -225,39 +170,10 @@ window.__ModuleLoader__.load({
   color: var(--mb-err); border-color: color-mix(in srgb, var(--mb-err) 45%, transparent);
   background: color-mix(in srgb, var(--mb-err) 10%, transparent);
 }
-.mb-notice-close {
-  appearance: none; border: 0; background: transparent; color: inherit;
-  cursor: pointer; padding: 0 3px; font-size: 14px; line-height: 1; opacity: 0.72;
-}
-.mb-notice-close:hover { opacity: 1; }
 
 /* 搜索与筛选栏 */
-.mb-filters { display: flex; flex-direction: column; gap: 7px; }
-.mb-search-wrap { position: relative; display: flex; align-items: center; }
-.mb-search-icon {
-  position: absolute; left: 9px; pointer-events: none; color: var(--mb-subtle);
-  display: inline-flex; align-items: center;
-}
-.mb-search-input { padding-left: 28px; padding-right: 26px; font-size: 12.5px; }
-.mb-search-clear {
-  position: absolute; right: 6px; appearance: none; border: 0; background: transparent;
-  color: var(--mb-subtle); cursor: pointer; width: 20px; height: 20px; border-radius: 999px;
-  display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
-}
-.mb-search-clear:hover { background: var(--mb-surface-hover); color: var(--mb-ink); }
+.mb-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .mb-chips { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
-.mb-chip {
-  appearance: none; display: inline-flex; align-items: center; gap: 4px;
-  min-height: 26px; padding: 2px 9px; border-radius: 999px;
-  border: 1px solid var(--mb-border); background: transparent; color: var(--mb-muted);
-  font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; touch-action: manipulation;
-  transition: background 140ms var(--mb-ease), border-color 140ms var(--mb-ease), color 140ms var(--mb-ease);
-}
-.mb-chip:hover { background: var(--mb-surface-hover); color: var(--mb-ink); }
-.mb-chip.is-active {
-  background: var(--mb-accent-soft); border-color: var(--mb-accent-border);
-  color: var(--mb-accent); font-weight: 600;
-}
 .mb-chip-count { font-size: 10.5px; opacity: 0.72; }
 
 /* 折叠设置抽屉 */
@@ -293,19 +209,6 @@ window.__ModuleLoader__.load({
 .mb-setting-unit { font-size: 11.5px; color: var(--mb-muted); }
 
 /* 原生风格开关 */
-.mb-switch {
-  position: relative; appearance: none; width: 34px; height: 20px; border-radius: 999px;
-  border: 1px solid var(--mb-border); background: color-mix(in srgb, currentColor 14%, transparent);
-  cursor: pointer; padding: 0; flex: none; transition: background 150ms var(--mb-ease), border-color 150ms var(--mb-ease);
-}
-.mb-switch::after {
-  content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
-  border-radius: 50%; background: var(--dsw-alias-bg-base, #fff);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22); transition: transform 150ms var(--mb-ease);
-}
-.mb-switch.is-on { background: var(--mb-accent); border-color: var(--mb-accent); }
-.mb-switch.is-on::after { transform: translateX(14px); }
-.mb-switch:disabled { opacity: 0.5; cursor: not-allowed; }
 .mb-settings-foot {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
   padding-top: 8px; margin-top: 4px; border-top: 1px solid var(--mb-border-soft);
@@ -378,12 +281,6 @@ window.__ModuleLoader__.load({
 .mb-edit-form { display: flex; flex-direction: column; gap: 7px; margin-top: 4px; }
 .mb-edit-actions { display: flex; gap: 6px; justify-content: flex-end; }
 
-.mb-empty {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-  padding: 24px 14px; text-align: center; border-radius: var(--mb-radius-lg);
-  border: 1px dashed var(--mb-border); background: var(--mb-surface); color: var(--mb-muted);
-  font-size: 12px; line-height: 1.55;
-}
 .mb-foot-summary { font-size: 11px; color: var(--mb-subtle); text-align: center; padding-top: 2px; }
 
 /* ---------- 正文下方「想起」记忆脚注 ---------- */
@@ -443,7 +340,6 @@ window.__ModuleLoader__.load({
 
     const ICON_BOOK = 'M6 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 6 3.5zM8.5 3.5v17M12.5 3.5v6.5l2-1.4 2 1.4V3.5'
     const ICON_REFRESH = 'M20 11a8 8 0 1 0 2 5.3M20 4v7h-7'
-    const ICON_SEARCH = 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 20l-3.6-3.6'
     const ICON_ARROW_RIGHT = 'M9 6l6 6-6 6'
     const ICON_SETTINGS = 'M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33a1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'
 
@@ -469,22 +365,21 @@ window.__ModuleLoader__.load({
         let control = null
         if (field.type === 'switch') {
           const isOn = value === true
-          control = h('button', {
-            type: 'button', role: 'switch', 'aria-checked': isOn,
-            className: 'mb-switch' + (isOn ? ' is-on' : ''),
-            disabled: !!busy, title: isOn ? '已开启' : '已关闭',
-            onClick: () => onWrite({ [field.key]: !isOn }),
+          control = h(kit.Switch, {
+            checked: isOn, 'aria-label': field.label, disabled: !!busy,
+            title: isOn ? '已开启' : '已关闭',
+            onCheckedChange: next => onWrite({ [field.key]: next }),
           })
         } else if (field.type === 'select') {
-          control = h('select', {
-            className: 'mb-select mb-setting-select',
+          control = h(kit.NativeSelect, {
+            className: 'mb-select mb-setting-select', 'aria-label': field.label,
             value: value ?? field.options[0][0], disabled: !!busy,
             onChange: event => onWrite({ [field.key]: event.target.value }),
           }, field.options.map(([optVal, optLabel]) => h('option', { key: optVal, value: optVal }, optLabel)))
         } else {
           control = h('div', { className: 'mb-setting-control' },
-            h('input', {
-              type: 'number', className: 'mb-input mb-setting-num',
+            h(kit.Input, {
+              type: 'number', className: 'mb-input mb-setting-num', 'aria-label': field.label,
               value: value ?? '', min: field.min, max: field.max, step: field.step || 1,
               disabled: !!busy,
               onChange: event => {
@@ -498,7 +393,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'mb-setting-main' },
             h('div', { className: 'mb-setting-label-wrap' },
               h('span', { className: 'mb-setting-label' }, field.label),
-              overridden ? h('span', { className: 'mb-pill is-accent' }, `本局：${shown}`) : null),
+              overridden ? h(kit.Badge, { tone: 'accent' }, `本局：${shown}`) : null),
             control),
           field.desc ? h('p', { className: 'mb-setting-desc' }, field.desc) : null)
       }
@@ -514,8 +409,8 @@ window.__ModuleLoader__.load({
                   : '仅改本局：本局设置 → 记住旧剧情')),
             FIELDS.map(renderField),
             h('div', { className: 'mb-settings-foot' },
-              h('button', {
-                type: 'button', className: 'mb-btn is-sm', disabled: !!busy,
+              h(kit.Button, {
+                type: 'button', className: 'mb-btn', variant: 'outline', size: 'sm', disabled: !!busy,
                 onClick: onClearSeen,
               }, seenCount > 0 ? `清掉已提醒记录（${seenCount}）` : '清掉已提醒记录'),
               h('span', { className: 'mb-settings-sub' }, '清掉后允许同一段剧情再次召回旧事')))))
@@ -550,27 +445,27 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'mb-composer' },
         h('div', { className: 'mb-composer-row' },
-          h('select', {
-            className: 'mb-select', value: draft.kind,
+          h(kit.NativeSelect, {
+            className: 'mb-select', 'aria-label': '记忆类型', value: draft.kind,
             onChange: event => setDraft({ ...draft, kind: event.target.value }),
           }, KINDS.map(([value, label]) => h('option', { key: value, value }, label))),
-          h('input', {
+          h(kit.Input, {
             className: 'mb-input', placeholder: '标题（一件事一个）', value: draft.title,
             onInput: event => setDraft({ ...draft, title: event.target.value }),
             onChange: event => setDraft({ ...draft, title: event.target.value }),
           })),
         h('div', { className: 'mb-composer-row' },
-          h('input', {
+          h(kit.Input, {
             className: 'mb-input', placeholder: '故事时间（选填，如 4月14日夜）', value: draft.when,
             onInput: event => setDraft({ ...draft, when: event.target.value }),
             onChange: event => setDraft({ ...draft, when: event.target.value }),
           }),
-          h('input', {
+          h(kit.Input, {
             className: 'mb-input', placeholder: '关键词，逗号隔开', value: draft.keys,
             onInput: event => setDraft({ ...draft, keys: event.target.value }),
             onChange: event => setDraft({ ...draft, keys: event.target.value }),
           })),
-        h('textarea', {
+        h(kit.Textarea, {
           className: 'mb-textarea', rows: 3,
           placeholder: '具体事实：发生了什么、说过的原话、约定、物品来历与去向',
           value: draft.text,
@@ -578,9 +473,9 @@ window.__ModuleLoader__.load({
           onChange: event => setDraft({ ...draft, text: event.target.value }),
         }),
         h('div', { className: 'mb-edit-actions' },
-          h('button', { type: 'button', className: 'mb-btn is-sm', disabled: busy, onClick: onCancel }, '取消'),
-          h('button', {
-            type: 'button', className: 'mb-btn is-primary is-sm',
+          h(kit.Button, { type: 'button', className: 'mb-btn', variant: 'outline', size: 'sm', disabled: busy, onClick: onCancel }, '取消'),
+          h(kit.Button, {
+            type: 'button', className: 'mb-btn', variant: 'primary', size: 'sm',
             disabled: busy || !draft.title.trim() || !draft.text.trim(),
             onClick: save,
           }, busy ? '添加中…' : '加进记忆簿')))
@@ -638,43 +533,43 @@ window.__ModuleLoader__.load({
             h('span', { className: `mb-kind-badge is-${item.kind || 'event'}` }, KIND_TEXT[item.kind] || item.kind),
             item.when ? h('span', { className: 'mb-when' }, item.when) : null),
           h('div', { className: 'mb-card-head-right' },
-            item.pinned ? h('span', { className: 'mb-pill is-accent', title: '已钉住：每轮必带' }, '📌 钉住') : null,
-            item.edited ? h('span', { className: 'mb-pill', title: '你改过，模型整理时不会覆盖' }, '✎ 已改') : null)),
+            item.pinned ? h(kit.Badge, { tone: 'accent', title: '已钉住：每轮必带' }, '📌 钉住') : null,
+            item.edited ? h(kit.Badge, { tone: 'neutral', title: '你改过，模型整理时不会覆盖' }, '✎ 已改') : null)),
         editing
           ? h('div', { className: 'mb-edit-form' },
             h('div', { className: 'mb-composer-row' },
-              h('select', {
-                className: 'mb-select', value: draft.kind,
+              h(kit.NativeSelect, {
+                className: 'mb-select', 'aria-label': '记忆类型', value: draft.kind,
                 onChange: event => setDraft({ ...draft, kind: event.target.value }),
               }, KINDS.map(([val, label]) => h('option', { key: val, value: val }, label))),
-              h('input', {
+              h(kit.Input, {
                 className: 'mb-input', value: draft.title || '', placeholder: '标题',
                 onInput: event => setDraft({ ...draft, title: event.target.value }),
                 onChange: event => setDraft({ ...draft, title: event.target.value }),
               })),
             h('div', { className: 'mb-composer-row' },
-              h('input', {
+              h(kit.Input, {
                 className: 'mb-input', value: draft.when || '', placeholder: '故事时间（选填）',
                 onInput: event => setDraft({ ...draft, when: event.target.value }),
                 onChange: event => setDraft({ ...draft, when: event.target.value }),
               }),
-              h('input', {
+              h(kit.Input, {
                 className: 'mb-input', value: draft.keysText || '', placeholder: '关键词，逗号隔开',
                 onInput: event => setDraft({ ...draft, keysText: event.target.value }),
                 onChange: event => setDraft({ ...draft, keysText: event.target.value }),
               })),
-            h('textarea', {
+            h(kit.Textarea, {
               className: 'mb-textarea', rows: 3, value: draft.text || '',
               onInput: event => setDraft({ ...draft, text: event.target.value }),
               onChange: event => setDraft({ ...draft, text: event.target.value }),
             }),
             h('div', { className: 'mb-edit-actions' },
-              h('button', {
-                type: 'button', className: 'mb-btn is-sm', disabled: busy,
+              h(kit.Button, {
+                type: 'button', className: 'mb-btn', variant: 'outline', size: 'sm', disabled: busy,
                 onClick: () => { setDraft({ ...item, keysText: (item.keys || []).join(', ') }); setEditing(false) },
               }, '取消'),
-              h('button', {
-                type: 'button', className: 'mb-btn is-primary is-sm',
+              h(kit.Button, {
+                type: 'button', className: 'mb-btn', variant: 'primary', size: 'sm',
                 disabled: busy || !String(draft.title || '').trim() || !String(draft.text || '').trim(),
                 onClick: () => {
                   setEditing(false)
@@ -704,31 +599,31 @@ window.__ModuleLoader__.load({
               h('span', { className: 'mb-turn-badge' }, turnText),
               h('div', { className: 'mb-card-actions' },
                 item.from != null || item.to != null
-                  ? h('button', {
-                    type: 'button', className: 'mb-btn is-ghost' + (source ? ' is-active' : ''),
+                  ? h(kit.Button, {
+                    type: 'button', variant: source ? 'soft' : 'ghost', size: 'sm', 'aria-pressed': !!source,
                     disabled: loadingSource, onClick: toggleSource,
                   }, loadingSource ? '读取中…' : (source ? '收起原文' : '查原文'))
                   : null,
-                h('button', {
-                  type: 'button', className: 'mb-btn is-ghost' + (item.pinned ? ' is-active' : ''),
+                h(kit.Button, {
+                  type: 'button', variant: item.pinned ? 'soft' : 'ghost', size: 'sm', 'aria-pressed': !!item.pinned,
                   disabled: busy, onClick: () => run({ op: 'pin', id: item.id }),
                 }, item.pinned ? '取消钉住' : '钉住'),
-                h('button', {
-                  type: 'button', className: 'mb-btn is-ghost', disabled: busy,
+                h(kit.Button, {
+                  type: 'button', className: 'mb-btn', variant: 'ghost', size: 'sm', disabled: busy,
                   onClick: () => { setConfirmDelete(false); setEditing(true) },
                 }, '编辑'),
                 confirmDelete
                   ? h(React.Fragment, null,
-                    h('button', {
-                      type: 'button', className: 'mb-btn is-danger is-sm', disabled: busy,
+                    h(kit.Button, {
+                      type: 'button', className: 'mb-btn', variant: 'outline', danger: true, size: 'sm', disabled: busy,
                       onClick: () => run({ op: 'remove', id: item.id }, `已删除「${item.title}」`),
                     }, '确认删'),
-                    h('button', {
-                      type: 'button', className: 'mb-btn is-ghost', disabled: busy,
+                    h(kit.Button, {
+                      type: 'button', className: 'mb-btn', variant: 'ghost', size: 'sm', disabled: busy,
                       onClick: () => setConfirmDelete(false),
                     }, '取消'))
-                  : h('button', {
-                    type: 'button', className: 'mb-btn is-ghost', disabled: busy,
+                  : h(kit.Button, {
+                    type: 'button', className: 'mb-btn', variant: 'ghost', size: 'sm', disabled: busy,
                     onClick: () => setConfirmDelete(true),
                   }, '删除')))),
         source
@@ -863,21 +758,21 @@ window.__ModuleLoader__.load({
       const byKind = page?.stats?.byKind || {}
       const isEnabled = page?.settings?.on !== false
 
-      return h('div', { className: 'mb-panel' },
+      return h('div', { className: 'mb-panel dt-scope' },
         h('header', { className: 'mb-header' + (!isEnabled ? ' is-disabled' : '') },
           h('div', { className: 'mb-header-top' },
             h('div', { className: 'mb-title-group' },
               iconSvg(ICON_BOOK, 16),
               h('h3', { className: 'mb-title' }, '记忆簿'),
-              page ? h('span', { className: 'mb-pill is-accent' }, `${page.stats.total} 条`) : null),
+              page ? h(kit.Badge, { tone: 'accent' }, `${page.stats.total} 条`) : null),
             h('div', { className: 'mb-header-controls' },
               h('div', { className: 'mb-header-icons' },
-                h('button', {
-                  type: 'button', className: 'mb-btn is-ghost', disabled: !!busy,
+                h(kit.Button, {
+                  type: 'button', className: 'mb-btn', variant: 'ghost', size: 'sm', disabled: !!busy,
                   title: '刷新记忆簿', onClick: () => { reload(); loadCfg() },
                 }, iconSvg(ICON_REFRESH, 13), '刷新'),
-                h('button', {
-                  type: 'button', className: 'mb-btn is-ghost' + (showCfg ? ' is-active' : ''),
+                h(kit.Button, {
+                  type: 'button', variant: showCfg ? 'soft' : 'ghost', size: 'sm', 'aria-pressed': !!showCfg,
                   onClick: () => setShowCfg(v => !v),
                 }, iconSvg(ICON_SETTINGS, 13), showCfg ? '收起设置' : '设置')))),
           !isEnabled
@@ -894,27 +789,27 @@ window.__ModuleLoader__.load({
               page.settings ? h(React.Fragment, null,
                 h('span', { className: 'mb-overview-dot' }, '·'),
                 h('span', null, `每 ${page.settings.every} 轮 / ${page.settings.budget} 字`)) : null,
-              page.fromMirror ? h('span', { className: 'mb-pill is-warn' }, '退回镜像') : null)
+              page.fromMirror ? h(kit.Badge, { tone: 'warning' }, '退回镜像') : null)
             : h('div', { className: 'mb-overview' }, '正在读取记忆簿…'),
           h('div', { className: 'mb-toolbar' },
-            h('button', {
-              type: 'button', className: 'mb-btn is-primary',
+            h(kit.Button, {
+              type: 'button', className: 'mb-btn', variant: 'primary',
               disabled: !!busy || !page?.turn || !isEnabled,
               onClick: runTidyNow,
-            }, busy === 'tidy' ? h('span', { className: 'mb-spinner' }) : null, busy === 'tidy' ? '整理中…' : '现在整理'),
-            h('button', {
-              type: 'button', className: 'mb-btn' + (adding ? ' is-primary' : ''),
+            }, busy === 'tidy' ? h(kit.Spinner, { size: 'sm' }) : null, busy === 'tidy' ? '整理中…' : '现在整理'),
+            h(kit.Button, {
+              type: 'button', variant: adding ? 'primary' : 'outline',
               disabled: !page?.turn, onClick: () => setAdding(v => !v),
             }, adding ? '收起表单' : '＋ 记一条'),
-            h('button', {
-              type: 'button', className: 'mb-btn',
+            h(kit.Button, {
+              type: 'button', className: 'mb-btn', variant: 'outline',
               disabled: !!busy || !allEntries.length, onClick: copyWorldbook,
             }, busy === 'export' ? '导出中…' : '导出世界书'))),
 
         notice
           ? h('div', { className: `mb-notice is-${notice.type || 'ok'}`, role: notice.type === 'error' ? 'alert' : 'status' },
             h('span', null, notice.text),
-            h('button', { type: 'button', className: 'mb-notice-close', 'aria-label': '关闭提示', onClick: () => setNotice(null) }, '×'))
+            h(kit.Button, { type: 'button', size: 'sm', variant: 'ghost', 'aria-label': '关闭提示', onClick: () => setNotice(null) }, '×'))
           : null,
 
         adding
@@ -932,27 +827,17 @@ window.__ModuleLoader__.load({
         }),
 
         h('div', { className: 'mb-filters' },
-          h('div', { className: 'mb-search-wrap' },
-            h('span', { className: 'mb-search-icon' }, iconSvg(ICON_SEARCH, 13)),
-            h('input', {
-              type: 'search', className: 'mb-input mb-search-input',
-              placeholder: '搜标题、关键词、正文…', value: query,
-              onInput: event => setQuery(event.target.value),
-              onChange: event => setQuery(event.target.value),
-            }),
-            query
-              ? h('button', {
-                type: 'button', className: 'mb-search-clear', 'aria-label': '清空搜索',
-                onClick: () => setQuery(''),
-              }, '×')
-              : null),
+          h(kit.SearchInput, {
+            label: '搜索记忆', placeholder: '搜标题、关键词、正文…', value: query, clearLabel: '清空搜索',
+            onChange: event => setQuery(event.target.value), onClear: () => setQuery(''),
+          }),
           h('div', { className: 'mb-chips' },
-            h('button', {
-              type: 'button', className: 'mb-chip' + (!kind ? ' is-active' : ''),
+            h(kit.Button, {
+              type: 'button', className: 'mb-chip', pill: true, size: 'sm', variant: !kind ? 'soft' : 'outline', 'aria-pressed': !kind,
               onClick: () => setKind(''),
             }, '全部', h('span', { className: 'mb-chip-count' }, allEntries.length)),
-            KINDS.map(([value, label]) => h('button', {
-              key: value, type: 'button', className: 'mb-chip' + (kind === value ? ' is-active' : ''),
+            KINDS.map(([value, label]) => h(kit.Button, {
+              key: value, type: 'button', className: 'mb-chip', pill: true, size: 'sm', variant: kind === value ? 'soft' : 'outline', 'aria-pressed': kind === value,
               onClick: () => setKind(kind === value ? '' : value),
             }, label, byKind[value] ? h('span', { className: 'mb-chip-count' }, byKind[value]) : null)))),
 
@@ -961,15 +846,15 @@ window.__ModuleLoader__.load({
             entries.map(item => h(EntryCard, {
               key: item.id, ui, gameId, item, onChanged: reload, onNotify: notify,
             })))
-          : h('div', { className: 'mb-empty' },
-            h('div', null, allEntries.length
+          : h(kit.EmptyState, {
+            title: allEntries.length
               ? '当前筛选条件下没有匹配的记忆条目'
-              : '还没记下什么：玩几轮后点「现在整理」，或等后台记忆员自动整理。'),
-            allEntries.length
-              ? h('button', { type: 'button', className: 'mb-btn is-sm', onClick: () => { setKind(''); setQuery('') } }, '清除筛选')
+              : '还没记下什么：玩几轮后点「现在整理」，或等后台记忆员自动整理。',
+            action: allEntries.length
+              ? h(kit.Button, { type: 'button', className: 'mb-btn', variant: 'outline', size: 'sm', onClick: () => { setKind(''); setQuery('') } }, '清除筛选')
               : (page?.turn && isEnabled
-                ? h('button', { type: 'button', className: 'mb-btn is-primary is-sm', disabled: !!busy, onClick: runTidyNow }, '现在整理记忆')
-                : null)),
+                ? h(kit.Button, { type: 'button', className: 'mb-btn', variant: 'primary', size: 'sm', disabled: !!busy, onClick: runTidyNow }, '现在整理记忆')
+                : null) }),
 
         page && (page.stats.pinned > 0 || page.stats.edited > 0)
           ? h('div', { className: 'mb-foot-summary' },
@@ -1037,9 +922,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'mb-status-top' },
           h('div', { className: 'mb-status-count-row' },
             h('span', { className: 'mb-status-count' }, `${page.stats.total} 条记忆`),
-            page.stats.pinned > 0 ? h('span', { className: 'mb-pill is-accent' }, `📌 ${page.stats.pinned}`) : null,
-            page.stats.edited > 0 ? h('span', { className: 'mb-pill' }, `✎ ${page.stats.edited}`) : null),
-          h('span', { className: 'mb-pill ' + (page.mode === 'off' ? 'is-off' : 'is-ok') }, modeLabel)),
+            page.stats.pinned > 0 ? h(kit.Badge, { tone: 'accent' }, `📌 ${page.stats.pinned}`) : null,
+            page.stats.edited > 0 ? h(kit.Badge, { tone: 'neutral' }, `✎ ${page.stats.edited}`) : null),
+          h(kit.Badge, { tone: page.mode === 'off' ? 'neutral' : 'success' }, modeLabel)),
 
         h('div', { className: 'mb-status-meta' },
           page.tidiedThrough > 0
@@ -1050,18 +935,18 @@ window.__ModuleLoader__.load({
         feedback
           ? h('div', { className: `mb-status-feedback is-${feedback.type}`, role: feedback.type === 'error' ? 'alert' : 'status' },
             h('span', null, feedback.text),
-            h('button', { type: 'button', className: 'mb-notice-close', 'aria-label': '关闭提示', onClick: () => setFeedback(null) }, '×'))
+            h(kit.Button, { type: 'button', size: 'sm', variant: 'ghost', 'aria-label': '关闭提示', onClick: () => setFeedback(null) }, '×'))
           : null,
 
         h('div', { className: 'mb-status-actions' },
-          h('button', {
-            type: 'button', className: 'mb-btn is-primary',
+          h(kit.Button, {
+            type: 'button', className: 'mb-btn', variant: 'primary',
             disabled: tidying || !page.turn,
             onClick: triggerTidy,
-          }, tidying ? h('span', { className: 'mb-spinner' }) : null, tidying ? '整理中…' : '现在整理记忆'),
+          }, tidying ? h(kit.Spinner, { size: 'sm' }) : null, tidying ? '整理中…' : '现在整理记忆'),
           typeof ui?.openPanel === 'function'
-            ? h('button', {
-              type: 'button', className: 'mb-btn',
+            ? h(kit.Button, {
+              type: 'button', className: 'mb-btn', variant: 'outline',
               onClick: openBookPanel,
             }, '打开记忆簿', iconSvg(ICON_ARROW_RIGHT, 13))
             : null))
@@ -1073,6 +958,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         const ui = ctx.tavernUi
         if (!ui || ui.apiVersion < 2) return
+        kit = ui.ui
         ensureStyles()
 
         try {
@@ -1112,7 +998,7 @@ window.__ModuleLoader__.load({
                 }
                 return h('div', { className: 'mb-recall-line' },
                   h('span', { className: 'mb-recall-label' }, iconSvg(ICON_BOOK, 12), '想起'),
-                  state.titles.map((title, index) => h('button', {
+                  state.titles.map((title, index) => h(kit.Button, {
                     key: `t${index}`, type: 'button', className: 'mb-recall-chip',
                     title: '点击打开记忆簿', onClick: openPanel,
                   }, String(title))))

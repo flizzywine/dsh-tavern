@@ -332,32 +332,15 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 :root[data-dsh-motion="reduced"] :is(.dsh-fork-inline-actions [data-fork-action], .dsh-fork-icon-slot > button, .dsh-fork-turn-actions [data-fork-turn] > button):is([data-busy], [aria-busy="true"])::after { animation: none; }
 .dsh-fork-inline-actions [data-fork-action="more"][aria-expanded="true"] { background: var(--fork-hover); color: var(--fork-ink); }
 @keyframes dsh-fork-spin { to { transform: rotate(360deg); } }
-/* ---------- The one loading indicator: Spinner (spinner.js) ----------
-   Every fork loading state (transcript avatars, pack thumbnails, emotion faces, the Live2D card, stage resource notices,
-   voice and busy lines) uses this; the toolbar busy rings above stay a button state, not a loading indicator.
-   iOS-style activity indicator: twelve tapered spokes stay put and each fades from full to faint one twelfth of a turn
-   behind the next, so the bright head runs smoothly round. Nothing shows for the first 150 ms (SPINNER_DELAY_MS),
-   then the wheel fades in; [data-out] fades it out as the content arrives.
-   Inline: an em box (--fork-spinner-size) reserved from the first frame, painted in the surrounding text colour.
-   .is-fill: centred on the host's padding box whatever its padding (the host is positioned), 32% of the box's shorter
-   side (the spoke mask is contained in a 32% x 32% box), never under 16px nor over --fork-spinner-max; painted in the
-   context ink at reduced strength so it reads on every plate (light/dark hosts, the three stage themes, skins).
-   Reduced motion (fork convention: behind update: none) slows the wheel; it never freezes. */
-.fork-spinner { --fork-spinner-period: 1s; --fork-spinner-spoke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 5a5 5 0 0 1 5 5l-2.25 18a2.75 2.75 0 0 1-5.5 0L45 10a5 5 0 0 1 5-5z'/%3E%3C/svg%3E");
+/* Keep the delayed spinner's reserved slot and media overlay placement. */
+.fork-spinner {
   position: relative; display: inline-block; flex: none; box-sizing: border-box; width: var(--fork-spinner-size, 1em); height: var(--fork-spinner-size, 1em); vertical-align: -.125em; pointer-events: none; }
 .fork-spinner.is-fill { position: absolute; z-index: 3; top: 50%; left: 50%; translate: -50% -50%; vertical-align: baseline;
   width: clamp(16px, 32%, var(--fork-spinner-max, 40px)); height: clamp(16px, 32%, var(--fork-spinner-max, 40px));
   color: color-mix(in srgb, var(--fk-current-fg, var(--fork-ink, CanvasText)) 66%, transparent); }
 .fork-spinner[data-out] { animation: fork-spinner-out .24s ease-out forwards; }
-.fork-spinner-wheel { position: absolute; inset: 0; animation: fork-media-in .2s ease-out; }
-.fork-spinner-wheel > i { --fork-spinner-n: 0; position: absolute; inset: 0; background: currentColor;
-  -webkit-mask: var(--fork-spinner-spoke) center / contain no-repeat; mask: var(--fork-spinner-spoke) center / contain no-repeat;
-  rotate: calc(var(--fork-spinner-n) * 30deg);
-  animation: fork-spinner-spoke var(--fork-spinner-period) linear calc(var(--fork-spinner-period) * (var(--fork-spinner-n) / 12 - 1)) infinite; }
-.fork-spinner-wheel > i:nth-child(2) { --fork-spinner-n: 1; } .fork-spinner-wheel > i:nth-child(3) { --fork-spinner-n: 2; } .fork-spinner-wheel > i:nth-child(4) { --fork-spinner-n: 3; } .fork-spinner-wheel > i:nth-child(5) { --fork-spinner-n: 4; } .fork-spinner-wheel > i:nth-child(6) { --fork-spinner-n: 5; } .fork-spinner-wheel > i:nth-child(7) { --fork-spinner-n: 6; } .fork-spinner-wheel > i:nth-child(8) { --fork-spinner-n: 7; } .fork-spinner-wheel > i:nth-child(9) { --fork-spinner-n: 8; } .fork-spinner-wheel > i:nth-child(10) { --fork-spinner-n: 9; } .fork-spinner-wheel > i:nth-child(11) { --fork-spinner-n: 10; } .fork-spinner-wheel > i:nth-child(12) { --fork-spinner-n: 11; }
-@keyframes fork-spinner-spoke { from { opacity: 1; } to { opacity: .2; } }
 @keyframes fork-spinner-out { to { opacity: 0; } }
-:root[data-dsh-motion="reduced"] .fork-spinner { --fork-spinner-period: 2.4s; }
+
 /* lucide-style strokes: list-plus / sparkles / rotate-cw / rotate-ccw / image / more-horizontal */
 .dsh-fork-inline-actions [data-fork-action="choices"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='6' r='1.8'/%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='5' cy='18' r='1.8'/%3E%3Cpath d='M10 6h11M10 12h11M10 18h7'/%3E%3C/svg%3E"); } /* a list of options */
 .dsh-fork-inline-actions [data-fork-action="choices-again"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='6' r='1.8'/%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='5' cy='18' r='1.8'/%3E%3Cpath d='M10 6h11M10 12h11M10 18h7'/%3E%3C/svg%3E"); } /* a list of options */
@@ -1720,7 +1703,6 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-set-control > .fork-stage-summary > .fork-stage-summary-text { flex: 1 1 0; min-width: 4em; }
 .fork-set-label .fork-help-tip { margin-left: 1px; }
 .fork-set-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.fork-set-row > .dsh-tavern-settings-switch { justify-self: end; }
 .fork-set-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
 :is(.fork-bubble-settings, .fork-modal-nav) .fork-set-open { display: inline-flex; align-items: center; gap: 5px; height: 26px; margin: 0; padding: 0 10px; border: 1px solid var(--fork-hairline); border-radius: 999px; background: transparent; color: var(--fork-ink-2); font: 500 12px/1 var(--fork-font-ui); white-space: nowrap; cursor: pointer; }
 :is(.fork-bubble-settings, .fork-modal-nav) .fork-set-open:hover:not(:disabled) { border-color: color-mix(in srgb, var(--fork-accent) 45%, transparent); background: var(--fork-accent-soft); color: var(--fork-accent); }
@@ -1932,10 +1914,6 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-bgm .fork-bg-tile[aria-current="true"] .fork-bg-thumb { box-shadow: 0 0 0 2px var(--bgm-accent); }
 .fork-bg-cue { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--bgm-surface); }
 .fork-bg-loading { display: grid; place-items: center; min-height: 96px; color: var(--bgm-ink-2); }
-.fork-bg-panel .fork-empty { color: var(--bgm-ink); }
-.fork-bg-panel .fork-empty-icon { background: var(--bgm-hover); color: var(--bgm-ink-2); }
-.fork-bg-panel .fork-empty button.fork-empty-action { color: var(--bgm-accent); }
-.fork-bg-panel .fork-empty button.fork-empty-action:hover:not(:disabled) { background: var(--bgm-hover); }/* Character editor: 配音语言 beside the voice binding */
 .fork-voice-lang-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 .fork-bubble-settings .fork-voice-lang-pick select { height: 28px; }
 /* Voice library: Azure voice editor (fork-voice-azure.js) */
@@ -2186,9 +2164,6 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-catalogue-digest ul { margin: 0; padding-left: 16px; }
 /* 素材库 per-card choices (fork-asset-plan.js): 用 switch (in the item editors), 改过 pill, pack badge, filter counts, greyed-out hidden items. */
 .fork-asset-use { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--fork-ink-2); font: 500 11px/1 var(--fork-font-ui); cursor: pointer; }
-.fork-asset-use .dsh-tavern-settings-switch { width: 28px; height: 16px; }
-.fork-asset-use .dsh-tavern-settings-track::after { top: 2px; left: 2px; width: 12px; height: 12px; }
-.fork-asset-use .dsh-tavern-settings-switch input:checked + .dsh-tavern-settings-track::after { transform: translateX(12px); }
 .fork-asset-use:has(input:disabled) { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .fork-asset-changed { flex: none; padding: 0 6px; border-radius: 999px; corner-shape: round; background: color-mix(in srgb, var(--fork-accent) 14%, var(--fork-surface)); color: var(--fork-accent); font: 600 10.5px/1.6 var(--fork-font-ui); white-space: nowrap; cursor: help; }
 .fork-asset-badge { corner-shape: round; }
@@ -2206,9 +2181,6 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-bubble-settings .fork-bg-editor-image.is-static { border-style: solid; cursor: default; }
 /* 这张卡用哪些素材包: rows are packs, one small switch per kind, the last row counts what the card ends up with. */
 .fork-source-switch { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-.fork-source-switch .dsh-tavern-settings-switch { width: 30px; height: 18px; }
-.fork-source-switch .dsh-tavern-settings-track::after { top: 3px; left: 3px; width: 12px; height: 12px; }
-.fork-source-switch .dsh-tavern-settings-switch input:checked + .dsh-tavern-settings-track::after { transform: translateX(12px); }
 .fork-source-cell-count { min-width: 2ch; color: var(--fork-ink-3); font: 500 10.5px/1 var(--fork-font-ui); font-variant-numeric: tabular-nums; text-align: left; }
 .fork-source-grid tr.is-card > th[scope="row"] { color: var(--fork-accent); }
 .fork-source-grid tr.is-missing > th[scope="row"] { color: var(--fork-ink-3); }
@@ -3838,22 +3810,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-copy-anchor { flex: none; }
 .ap-copy-anchor .ap-popover { max-height: 360px; }
 .ap-pack-right { min-width: 0; min-height: 0; overflow: auto; padding: 18px 24px 24px; }
-/* the one empty state of a list / grid / picker — centred in its column with room
- around it: a quiet icon in a soft disc, one line of body text, at most one quiet accent action. In a column it fills the
- free height; in a menu (is-compact) it is a short block. */
-.fork-empty { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 160px; box-sizing: border-box; padding: 32px 20px; text-align: center; color: var(--fork-ink); font-size: var(--fork-fs-body); }
-.fork-empty-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--fork-hover); color: var(--fork-ink-3); }
-.fork-empty-icon svg { width: 20px; height: 20px; margin: 0; }
-.fork-empty-text { max-width: 28em; overflow-wrap: anywhere; }
-.fork-empty button.fork-empty-action { min-height: 30px; height: auto; padding: 4px 12px; border: 0; border-radius: var(--fork-radius); background: none; color: var(--fork-accent); font-size: var(--fork-fs-body); }
-.fork-empty button.fork-empty-action:hover:not(:disabled) { background: var(--fork-accent-soft); }
-.fork-empty button.fork-empty-action:focus-visible { outline: var(--fork-focus); outline-offset: 0; }
-.fork-empty.is-compact { flex: none; min-height: 0; gap: 6px; padding: 16px 12px; }
-.fork-empty.is-plain { color: var(--fork-ink-3); }
-.fork-empty.is-compact .fork-empty-icon { width: 30px; height: 30px; }
-.fork-empty.is-compact .fork-empty-icon svg { width: 16px; height: 16px; }
-.fork-empty .ap-popover { left: 50%; right: auto; transform: translateX(-50%); }
-@media (max-width: 720px) { .fork-empty button.fork-empty-action { min-height: 36px; } }
 /* ---------- Panel loading: PanelLoading (stage-load-progress.cjs) ----------
    The wait is drawn as the page it becomes: placeholder rows in the list's own geometry (44px rows on one hairline, like
    .ap-pack-row), settings fields, or a picture grid, filling the column's width. Fades in after 150 ms (the spinner's

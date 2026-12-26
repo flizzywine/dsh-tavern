@@ -521,28 +521,19 @@ function InlineGrid(props) {
             return h("button", { key: add.key, ...chip.props, onClick: add.onAdd ? () => add.onAdd() : () => setOpened(s => new Set(s).add(add.key)) }, ...chip.children);
         })) : null);
 }
-// the one search box — the only boxed text input, here at the outer level
-// so the panels' PackSearchBox, the BGM player and the bubble voice / portrait menu share it. <SearchBox value onChange(text)
-// label placeholder className icon inputClassName inputRef autoFocus onKeyDown disabled spellCheck bare>: a <label.className>
-// around `icon` (the caller's magnifier glyph, optional) and an <input type=search>; `bare` returns the input alone for a
-// row that draws its own frame (the Fish voice finder, the voice menu filter).
-// `inputProps` are extra attributes for the input (the data picker's combobox role, aria-*,
-// focus / blur), so a filter field that opens a list stays this one input.
-function SearchBox(props) {
-    const h = React.createElement, p = props || {};
-    const input = h("input", { ref: p.inputRef, type: "search", className: p.inputClassName || undefined, "aria-label": p.label, placeholder: p.placeholder === undefined ? p.label : p.placeholder,
-        value: p.value, disabled: p.disabled || undefined, autoFocus: p.autoFocus || undefined, spellCheck: p.spellCheck, onKeyDown: p.onKeyDown, onChange: e => p.onChange(e.target.value), ...p.inputProps });
-    if (p.bare) return input;
-    return h("label", { className: p.className || "ap-search" }, p.icon || null, input);
+// Preserve bare input slots (comboboxes, custom stage skins) and the plugin's string callback.
+function SearchBox(p) {
+    const { className: inputClassName = p.inputClassName, ...extra } = p.inputProps || {};
+    const props = { ref: p.inputRef, "aria-label": p.label, placeholder: p.placeholder ?? p.label,
+        value: p.value, disabled: p.disabled, autoFocus: p.autoFocus, spellCheck: p.spellCheck,
+        onKeyDown: p.onKeyDown, onChange: e => p.onChange(e.target.value), ...extra };
+    if (p.bare) return React.createElement("input", { type: "search", className: inputClassName, ...props });
+    const UI = tavernModernUi.UI;
+    return React.createElement(UI.SearchInput, {
+        icon: p.icon, className: p.className, inputClassName, ...props
+    });
 }
-// the one empty state of every list, grid,
-// panel and picker in the client. Centred in its column with room around it: a quiet icon, one short line that says why,
-// at most one action. A search that found nothing reads 「没有找到「xxx」」, an active filter 「没有「绿灯」人物」, and both offer
-// 清除 (onClear); a truly empty list reads 「还没有<noun>」 with no action — its add control is already above it (R13) —
-// unless the caller passes the view's own one (`action`, e.g. 添加文件 in an empty pack). Styles: `.fork-empty` (theme.css).
-// props: { noun, query, filter, onClear, text (overrides the line), icon (glyph name or node for the truly empty case),
-//   action (element), compact (menus and pickers), plain (a search that found nothing: only the muted line — no glyph, no 清除搜索,
-//   the search box clears itself), className }.
+// Keep plugin-specific copy, filters and glyphs while sharing layout and actions.
 const EMPTY_GLYPHS = { search: "M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3 13.5 13.5", filter: "M2.5 4h11M4.5 8h7M6.5 12h3",
     empty: "M2.5 9 4.2 3.5h7.6L13.5 9v3.5h-11zM2.5 9h3l.8 1.5h3.4l.8-1.5h3", off: "M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM4.2 4.2l7.6 7.6" };
 function EmptyState(props) {
@@ -554,44 +545,32 @@ function EmptyState(props) {
     const name = searching ? "search" : filtered ? "filter" : !p.icon || typeof p.icon === "string" ? p.icon || "empty" : null;
     const icon = name ? h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none" },
         h("path", { d: EMPTY_GLYPHS[name] || EMPTY_GLYPHS.empty, stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round" })) : p.icon;
-    return h("div", { className: "fork-empty" + (p.compact ? " is-compact" : "") + (quiet ? " is-plain" : "") + (p.className ? " " + p.className : ""), role: "status" },
-        quiet ? null : h("span", { className: "fork-empty-icon", "aria-hidden": true }, icon),
-        h("span", { className: "fork-empty-text" }, line),
-        clear ? h("button", { type: "button", className: "fork-empty-action", onClick: e => { if (e && e.stopPropagation) e.stopPropagation(); p.onClear(); } }, clear) : (quiet ? null : (p.action || null)));
+    const UI = tavernModernUi.UI;
+    return h("div", { role: "status", className: p.className },
+        h(UI.EmptyState, { title: line, compact: p.compact, icon: quiet ? null : icon,
+            action: clear ? h(UI.Button, { variant: "ghost", size: "sm", onClick: e => { e.stopPropagation(); p.onClear(); } }, clear)
+                : quiet ? null : p.action }));
 }
-// the one switch — the only native checkbox (role=switch) in the client,
-// here at the outer level so the panels' SwitchRow and the chat-side settings rows (调试视图, card scripts)
-// share it. <Switch checked onChange(bool) label id title disabled className bare>: `bare` returns the input alone for a
-// row that wraps it in its own <label> (SwitchRow); otherwise the chat skin, <label.dsh-tavern-settings-switch> input + track.
-function Switch(props) {
-    const h = React.createElement, p = props || {};
-    const input = h("input", { id: p.id, type: "checkbox", role: "switch", "aria-label": p.label, checked: !!p.checked, disabled: !!p.disabled, onChange: e => p.onChange(e.target.checked) });
-    if (p.bare) return input;
-    return h("label", { className: "dsh-tavern-settings-switch" + (p.className ? " " + p.className : ""), title: p.title || undefined }, input, h("span", { className: "dsh-tavern-settings-track", "aria-hidden": true }));
+
+function Switch({ bare, ...props }) {
+    return React.createElement(tavernModernUi.UI.Switch, { ...props, checked: !!props.checked });
 }
-// the one segmented choice, here at the outer level so the stage (CONFIG)
-// uses the same component as the panels (asset-pack-ui.js `Segmented` is this). `options` are
-// [value, text, disabled?, title?, extra button props?]. A radiogroup with a roving tab stop: ← → (↑ ↓) move and choose,
-// Home / End jump; aria-pressed is kept for styling. `base` is the skin class (`ap-segmented` in panels,
-// `fork-gal-config-seg` on the stage, drawn in --gal-ui-*).
-function Segmented(props) {
-    const h = React.createElement, p = props || {}, options = p.options || [], value = p.value;
-    const live = options.filter(o => !(p.disabled || o[2])), stop = options.some(o => o[0] === value) ? value : live[0] && live[0][0];
-    const keys = e => {
-        if (p.onKeyDown) p.onKeyDown(e);
-        const at = live.findIndex(o => o[0] === value), n = live.length;
-        if (e.defaultPrevented || !n) return;
-        const next = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: n - 1 }[e.key];
-        if (next === undefined) return;
-        e.preventDefault();
-        const v = live[(next + n) % n][0];
-        if (v !== value) p.onChange(v);
-        const i = options.findIndex(o => o[0] === v), buttons = e.currentTarget && e.currentTarget.querySelectorAll ? e.currentTarget.querySelectorAll("button") : null;
-        if (buttons && buttons[i] && buttons[i].focus) buttons[i].focus();
-    };
-    return h("div", { className: (p.base || "ap-segmented") + (p.className ? " " + p.className : ""), role: "radiogroup", "aria-label": p.label, onKeyDown: keys },
-        options.map(([v, text, off, title, extra]) => h("button", { key: String(v), type: "button", role: "radio", "aria-checked": value === v, "aria-pressed": value === v,
-            tabIndex: v === stop ? 0 : -1, disabled: p.disabled || off || undefined, title, ...extra, onClick: () => { if (value !== v) p.onChange(v); } }, text)));
+
+// The public API accepts tuples, including non-string values and extra button attributes.
+function Segmented(p) {
+    const choices = p.options || [];
+    return React.createElement(tavernModernUi.UI.Segmented, {
+        "aria-label": p.label, disabled: p.disabled, className: [p.base, p.className].filter(Boolean).join(" "),
+        value: String(choices.findIndex(([value]) => value === p.value)),
+        onValueChange: index => p.onChange(choices[Number(index)][0]),
+        options: choices.map(([value, label, disabled, title, extra], index) => ({
+            value: String(index), label, disabled,
+            buttonProps: { title, "aria-pressed": value === p.value, ...extra, onKeyDown: event => {
+                extra?.onKeyDown?.(event);
+                if (!event.isPropagationStopped()) p.onKeyDown?.(event);
+            } }
+        }))
+    });
 }
 // the one slider — a track (role=slider) with a fill and a thumb, the
 // reading beside it. <Slider value min max step label valueText output onChange onCommit reset skin className disabled>
