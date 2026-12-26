@@ -1,5 +1,5 @@
 import React, { type ComponentType, type ReactNode } from 'react'
-import { Badge, Button, Inline, Input, PanelHeader, SettingRow, Stack, Switch, Text } from '@dsh-tavern/ui'
+import { Badge, Button, Card, Inline, Input, PanelHeader, SettingRow, Stack, Switch, Text } from '@dsh-tavern/ui'
 import { SettingsFieldUi } from './ConversationSettings'
 import { TavernUiRoot } from '../bridge.tsx'
 
@@ -61,10 +61,10 @@ function TavernPluginsSettingsSectionUi({ title, children }: { title: string; ch
 function PluginInstallUi({ label, value, placeholder, disabled, onChange, children }: {
   label: string; value: string; placeholder: string; disabled: boolean; onChange: (text: string) => void; children: ReactNode
 }) {
-  return <Stack className="dsh-tavern-user-plugins-install" gap={8}>
+  return <Stack data-plugin-install="" gap={8}>
     <Input aria-label={label} value={value} placeholder={placeholder} disabled={disabled}
       onChange={event => onChange(event.target.value)} />
-    <Inline gap={8}>{children}</Inline>
+    <Inline gap={8} justify="end">{children}</Inline>
   </Stack>
 }
 
@@ -72,9 +72,9 @@ function PluginRowUi({ icon, name, version, status, state, statusTitle, update, 
   icon: ReactNode; name: string; version?: string; status: string; state: string; statusTitle?: string; update?: ReactNode
   description?: string; source: string; reason?: string; error?: string; children: ReactNode
 }) {
-  return <Stack className="dsh-tavern-user-plugin" gap={8}>
-    <Stack gap={4} className="dsh-tavern-user-plugin-copy">
-      <Inline gap={8}>{icon}<Text variant="bodyStrong">{name}</Text>
+  return <Card data-plugin-row="" padding="sm"><Stack gap={8}>
+    <Stack gap={4} data-plugin-copy="">
+      <Inline gap={8} wrap={false}>{icon}<Stack grow gap={4}><Text variant="bodyStrong">{name}</Text></Stack>
         {version && <Text tone="secondary" variant="caption">{version}</Text>}
         <Badge title={statusTitle} tone={state === 'loaded' ? 'success' : state === 'failed' ? 'error' : 'neutral'}>{status}</Badge>
         {update}
@@ -84,8 +84,8 @@ function PluginRowUi({ icon, name, version, status, state, statusTitle, update, 
       {reason && <Text variant="caption" tone="secondary">{reason}</Text>}
       {error && <Text tone="error">{error}</Text>}
     </Stack>
-    <Inline gap={8} wrap justify="end" className="dsh-tavern-user-plugin-actions">{children}</Inline>
-  </Stack>
+    <Inline gap={8} wrap justify="end" data-plugin-actions="">{children}</Inline>
+  </Stack></Card>
 }
 export const TavernUserPluginsSettingsUi = SettingsSurface
 export const DecisionEditorUi = SettingsSurface

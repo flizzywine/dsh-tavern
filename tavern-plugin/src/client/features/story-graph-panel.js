@@ -425,7 +425,7 @@
 				);
 
 				return h(panels?.SessionPage || "div", panels ? null : { className: "fork-tab-scroll dsh-sg-panel" },
-					h("div", { className: "dsh-sg-shell" },
+					h(kit?.Stack || "div", kit ? { gap: 12 } : { className: "dsh-sg-shell" },
 						// 1. Header
 						panels ? h(panels.GraphHeader, {
 							title: activeGraph.title || (globalThis.__dshTavernT?.("common.77141e85") ?? "剧情图"),
@@ -503,11 +503,12 @@
 							h("div", { className: "dsh-sg-graph-viewport" },
 								h("div", {
 									className: "dsh-sg-graph-stage",
-									style: { width: graphLayout.width + "px", height: graphLayout.height + "px" }
+									// Keep the SVG and nodes on the same horizontal scale. Wide branching maps still pan.
+									style: { width: "100%", maxWidth: graphLayout.width, minWidth: Math.round(graphLayout.width * 0.64), height: graphLayout.height }
 								},
 									h("svg", {
 										className: "dsh-sg-graph-svg",
-										width: graphLayout.width,
+										width: "100%", preserveAspectRatio: "none",
 										height: graphLayout.height,
 										viewBox: "0 0 " + graphLayout.width + " " + graphLayout.height,
 										"aria-hidden": true
@@ -550,7 +551,7 @@
 											key: node.id,
 											type: "button",
 											className: cls,
-											style: { left: pos.x + "px", top: pos.y + "px", width: NODE_W + "px", height: NODE_H + "px" },
+											style: { left: (100 * pos.x / graphLayout.width) + "%", top: pos.y, width: (100 * NODE_W / graphLayout.width) + "%", height: NODE_H },
 											onClick: function () { setSelectedId(node.id); }
 										},
 											h("div", { className: "dsh-sg-node-top" },

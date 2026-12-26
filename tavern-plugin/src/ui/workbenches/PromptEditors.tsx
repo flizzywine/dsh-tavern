@@ -1,5 +1,5 @@
 import React from 'react'
-import { Alert, Badge, Button, Dropdown, Icon, Inline, PanelHeader, PanelSkeleton, Section, Select, Stack, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Dropdown, Icon, Inline, SubpageHeader, PanelSkeleton, Section, Select, Stack, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
 
 type Item = { id: string; name: string; text: string }
 type Prompt = { name: string; label: string; description: string; customized?: boolean; text: string }
@@ -31,6 +31,7 @@ const actionsFor = (disabled: boolean): Action[] => [
   { id: 'rename', label: t('common.1cd80fd7', '重命名'), disabled },
 ]
 export function SystemPromptsUi(p: {
+  onBack?: () => void
   state: Status & { promptSets: { activeId: string; sets: Item[] }; prompts: Prompt[]; systemAppendEnabled: boolean }
   draft: (item: Prompt) => string; edit: (name: string, value: string) => void
   save: (item: Prompt) => void; restore: (item: Prompt) => void; restoreAll: () => void
@@ -39,7 +40,7 @@ export function SystemPromptsUi(p: {
   const { state } = p
   const { activeId, sets } = state.promptSets
   return <>
-    <PanelHeader title={t('common.19398128', '系统提示词')} help={t('systemPrompts.dc49b131', '选中的方案对所有游戏生效')} />
+    <SubpageHeader onBack={p.onBack} backLabel={t('presetHub.f745239c', '返回预设')} title={t('common.19398128', '系统提示词')} help={t('systemPrompts.dc49b131', '选中的方案对所有游戏生效')} />
     <EditorControls state={state} label={t('common.1b080c86', '系统提示词方案')} value={activeId}
       options={sets.map(item => ({ value: item.id, label: translate(item.name) }))}
       actions={[...actionsFor(!activeId), { id: 'export', label: t('common.18889679', '导出') },
@@ -72,7 +73,8 @@ export function SystemPromptsUi(p: {
   </>
 }
 
-export function CardPersonasUi({ state, text, dirty, edit, manage, active }: {
+export function CardPersonasUi({ onBack, state, text, dirty, edit, manage, active }: {
+  onBack?: () => void
   state: Status & { items: Item[]; activeId: string }; text: string; dirty: boolean; active: Item | null
   edit: (value: string) => void; manage: (action: string, notice: string, extra?: object) => void
 }) {
@@ -84,7 +86,7 @@ export function CardPersonasUi({ state, text, dirty, edit, manage, active }: {
     delete: t('cardPersonas.91326417', '性格已删除，已切换为空白。'),
   }
   return <>
-    <PanelHeader title={label} help={t('cardPersonas.31b228dd', '选中的性格作为卡片 Agent 的自定义 system 指令，对所有卡片会话生效')} />
+    <SubpageHeader onBack={onBack} backLabel={t('presetHub.f745239c', '返回预设')} title={label} help={t('cardPersonas.31b228dd', '选中的性格作为卡片 Agent 的自定义 system 指令，对所有卡片会话生效')} />
     <EditorControls state={state} label={label} value={state.activeId}
       options={[{ value: '', label: t('common.fc105a5a', '空白（默认）') }, ...state.items.map(item => ({ value: item.id, label: item.name }))]}
       actions={[...actionsFor(!active), { id: 'delete', label: t('common.3755f56f', '删除'), disabled: !active, danger: true }]}

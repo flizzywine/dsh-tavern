@@ -53,7 +53,7 @@ test('酒馆插件列表隐藏卡内插件，保留酒馆内置插件和第三�
     section: 'dsh-tavern: plugins settings section',
     respond: method => method === 'listUserPlugins' ? { plugins, dir: '/tmp/tavern/plugins' } : undefined,
   })
-  const rows = page.locator('.dsh-tavern-user-plugin')
+  const rows = page.locator('[data-plugin-row]')
   await rows.filter({ hasText: 'dsh-tavern-audiobook' }).getByRole('button', { name: '停用', exact: true }).waitFor()
   await rows.filter({ hasText: 'stage-custom-mod' }).getByRole('button', { name: '管理模组', exact: true }).waitFor()
   assert.equal(await rows.count(), 2)
@@ -80,7 +80,7 @@ test('插件列表可以手动检查更新', async t => {
   }
   // The plugin list is the 「插件」 group of the global settings page (modules/global-settings.js).
   const { page } = await openTavernSettings(t, { respond, section: 'dsh-tavern: plugins settings section' })
-  const hub = page.locator('.dsh-tavern-user-plugin').filter({ hasText: 'dsh-runninghub' })
+  const hub = page.locator('[data-plugin-row]').filter({ hasText: 'dsh-runninghub' })
   await hub.getByText('已是最新', { exact: true }).waitFor()
 
   const checks = () => calls.filter(call => call.method === 'checkUserPluginUpdates')
@@ -125,8 +125,8 @@ test('有独立 Release 的内置插件显示检查入口，只能安装兼容�
       }
     },
   })
-  const diceRow = page.locator('.dsh-tavern-user-plugin').filter({ hasText: folder })
-  const imageRow = page.locator('.dsh-tavern-user-plugin').filter({ hasText: image.name })
+  const diceRow = page.locator('[data-plugin-row]').filter({ hasText: folder })
+  const imageRow = page.locator('[data-plugin-row]').filter({ hasText: image.name })
   await diceRow.getByText(update.reason, { exact: true }).waitFor()
   assert.equal(await diceRow.getByRole('button', { name: /更新/ }).count(), 0)
   assert.equal(await imageRow.getByRole('button', { name: /更新/ }).count(), 0)
@@ -155,11 +155,11 @@ test('手机宽度下插件卡片的正文不被按钮挤成逐字换行', async
     section: 'dsh-tavern: plugins settings section',
   })
   await page.setViewportSize({ width: 390, height: 844 })
-  const card = page.locator('.dsh-tavern-user-plugin')
+  const card = page.locator('[data-plugin-row]')
   await card.getByRole('button', { name: '启用', exact: true }).waitFor()
   const layout = await card.evaluate(element => {
-    const copy = element.querySelector('.dsh-tavern-user-plugin-copy')
-    const actions = element.querySelector('.dsh-tavern-user-plugin-actions')
+    const copy = element.querySelector('[data-plugin-copy]')
+    const actions = element.querySelector('[data-plugin-actions]')
     const rect = node => node.getBoundingClientRect()
     return {
       card: rect(element).width, copyWidth: rect(copy).width, copyHeight: rect(copy).height,
@@ -174,7 +174,7 @@ test('手机宽度下插件卡片的正文不被按钮挤成逐字换行', async
 })
 
 // 移动端触控壳（body.dsh-tavern-shell-active + 16px 输入字号）与较长插件目录路径下：
-// 地址输入框和底部目录路径都不能把 .dsh-tavern-user-plugins 网格撑出卡片；
+// 地址输入框和底部目录路径都不能把 [data-plugin-list] 网格撑出卡片；
 // 安装输入框单独占满首行，「安装 / 上传 ZIP」「检查更新」和插件操作按钮都在卡片内可见。
 test('手机窄屏与长路径下酒馆插件页不横向溢出且安装栏自动换行', async t => {
   const plugins = [
@@ -207,17 +207,17 @@ test('手机窄屏与长路径下酒馆插件页不横向溢出且安装栏自�
     },
   })
   const input = page.getByRole('textbox', { name: '插件地址' })
-  await page.locator('.dsh-tavern-user-plugin').first().waitFor()
+  await page.locator('[data-plugin-row]').first().waitFor()
   await input.fill('https://github.com/some-very-long-organization-name/some-very-long-dsh-tavern-plugin-repository')
   const metrics = await page.evaluate(() => {
-    const card = document.querySelector('.dsh-tavern-user-plugins').getBoundingClientRect()
-    const field = document.querySelector('.dsh-tavern-user-plugins-install input:not([type=file])').parentElement.getBoundingClientRect()
-    const installBtn = document.querySelector('.dsh-tavern-user-plugins-install .dsh-tavern-btn.primary').getBoundingClientRect()
-    const zipBtn = document.querySelectorAll('.dsh-tavern-user-plugins-install .dsh-tavern-btn')[1].getBoundingClientRect()
-    const checkBtn = document.querySelector('.dsh-tavern-user-plugins-head .dsh-tavern-btn').getBoundingClientRect()
-    const actionBtn = document.querySelector('.dsh-tavern-user-plugin-actions .dsh-tavern-btn').getBoundingClientRect()
-    const folderBtn = document.querySelector('.dsh-tavern-user-plugins-folder .dsh-tavern-btn').getBoundingClientRect()
-    const overflow = [...document.querySelectorAll('.dsh-tavern-user-plugins *')]
+    const card = document.querySelector('[data-plugin-list]').getBoundingClientRect()
+    const field = document.querySelector('[data-plugin-install] input:not([type=file])').parentElement.getBoundingClientRect()
+    const installBtn = document.querySelector('[data-plugin-install] button').getBoundingClientRect()
+    const zipBtn = document.querySelectorAll('[data-plugin-install] button')[1].getBoundingClientRect()
+    const checkBtn = document.querySelector('[data-plugin-heading] button').getBoundingClientRect()
+    const actionBtn = document.querySelector('[data-plugin-actions] button').getBoundingClientRect()
+    const folderBtn = document.querySelector('[data-plugin-folder] button').getBoundingClientRect()
+    const overflow = [...document.querySelectorAll('[data-plugin-list] *')]
       .filter(el => {
         const r = el.getBoundingClientRect()
         return r.width > 0 && r.right > card.right + 1

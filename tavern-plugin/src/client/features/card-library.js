@@ -962,25 +962,32 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					? h("button", { type: "button", className: "dsh-card-cover", "aria-label": (globalThis.__dshTavernT?.("cardLibrary.47395c98") ?? "查看封面"), title: (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"), onClick: function () { openImageViewer({ src: coverUrl, alt: title || (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图") }); } }, h("img", { key: coverUrl, src: coverUrl, alt: "", decoding: "async" }))
 					: h("span", { className: "dsh-card-cover is-empty", "aria-hidden": true }, h("span", null, title)),
 				props.onCoverUpload ? h(CardCoverUpload, { onUpload: props.onCoverUpload, saving: props.coverSaving, disabled: props.busy }) : null);
+			const startCard = () => window.dispatchEvent(new CustomEvent("dsh-tavern-play-card", { detail: { path: cardPath } }));
 			const playButton = h(ui.Button, {
 				primary: true,
 				className: "ap-primary dsh-card-play",
 				disabled: props.busy,
-				onClick: function () { window.dispatchEvent(new CustomEvent("dsh-tavern-play-card", { detail: { path: cardPath } })); }
+				onClick: startCard
 			}, h(ui.Glyph, { name: "play" }), h("span", null, (globalThis.__dshTavernT?.("cardLibrary.9b65e2ea") ?? "开始游玩")));
 			const more = props.menu ? h(CardDetailMenuButton, { menu: props.menu, label: title, disabled: props.busy }) : null;
 			const back = props.onBack ? h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("cardLibrary.1aa49159") ?? "返回人物卡库"), title: (globalThis.__dshTavernT?.("cardLibrary.1aa49159") ?? "返回人物卡库"), onClick: props.onBack }, h(ui.Glyph, { name: "back" })) : null;
 			const name = h("h2", { className: "dsh-card-name", title: cardPath.split("/").pop() }, h("span", { className: "dsh-card-name-text" }, title),
 				props.onRename ? h("button", { type: "button", className: "ap-icon-button dsh-card-rename", disabled: props.busy, "aria-label": (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), title: (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), onClick: props.onRename }, h(ui.Glyph, { name: "edit" })) : null);
-			const counts = [
+			const countItems = [
 				boundWorldBooks.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.02811146", { p0: boundWorldBooks.length }) : (boundWorldBooks.length + " 本世界书")) : "",
 				storyGraph ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.d09c83d8", { p0: (storyGraph.nodes || []).length, p1: storyGraphBookCount }) : ("剧情图 " + (storyGraph.nodes || []).length + " 阶段 · " + storyGraphBookCount + " 本世界书")) : "",
 				stagePacks && stagePacks.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.98284f54", { p0: stagePacks.length }) : (stagePacks.length + " 个素材包")) : "",
 				(globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.cac3b9cb", { p0: 1 + altItems.length }) : ((1 + altItems.length) + " 个开场白"))
-			].filter(Boolean).join(" · ");
+			].filter(Boolean);
+			const counts = countItems.join(" · ");
 			const modernDetail = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.CardLibrary;
 			const head = modernDetail?.CardDetailHeaderUi ? h(modernDetail.CardDetailHeaderUi, {
-				title, pathLabel: cardPath.split("/").pop(), coverUrl, cover, settings: props.organizationSettings, counts, play: playButton, more,
+				title, pathLabel: cardPath.split("/").pop(), coverUrl, settings: props.organizationSettings, counts: countItems, more,
+				previewLabel: globalThis.__dshTavernT?.("cardLibrary.47395c98") ?? "查看封面",
+				onPreview: () => openImageViewer({ src: coverUrl, alt: title || (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图") }),
+				onUpload: props.onCoverUpload, uploading: props.coverSaving,
+				uploadLabel: globalThis.__dshTavernT?.("cardLibrary.0865f265") ?? "上传封面或人物卡",
+				playLabel: globalThis.__dshTavernT?.("cardLibrary.9b65e2ea") ?? "开始游玩", onPlay: startCard,
 				onBack: props.onBack, backLabel: (globalThis.__dshTavernT?.("cardLibrary.1aa49159") ?? "返回人物卡库"),
 				onRename: props.onRename, renameLabel: (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), busy: props.busy
 			}) : h("header", { className: "dsh-card-head" },
@@ -1014,7 +1021,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				}))) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") })) : null;
 			const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
 			return h(Page || "div", Page ? { className: "ap-ui dsh-card-detail" } : { className: "fork-tab-scroll dsh-card-detail-scroll" },
-				h("section", { key: conflict.epoch, className: Page ? undefined : "ap-ui dsh-card-detail", "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
+				h(Page ? tavernModernUi.UI.Stack : "section", { key: conflict.epoch, ...(Page ? { gap: 8, role: "region" } : { className: "ap-ui dsh-card-detail" }), "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
 					head,
 					conflict.notice,
 					props.stale && !conflict.notice ? h(ui.HintLine, { text: "这张人物卡在别处改过了", action: "重新载入", onAction: () => loadLatestCard().catch(setError) }) : null,

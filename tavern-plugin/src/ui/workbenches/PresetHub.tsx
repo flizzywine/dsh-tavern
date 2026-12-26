@@ -22,7 +22,7 @@ export function PresetHubTabUi(p: HubProps) {
     { id: 'systemPrompts', icon: 'hash' as const, title: tr('common.19398128', '系统提示词'), hint: tr('presetHub.71621bd0', '对所有游戏生效'), label: tr('common.1b080c86', '系统提示词方案'), value: s.promptSets.activeId, select: p.selectPromptSet, options: s.promptSets.sets.map((x: any) => ({ value: x.id, label: (globalThis as any).__dshTavernI18n?.translateText?.(x.name) ?? x.name })) },
     { id: 'cardPersonas', icon: 'user' as const, title: tr('common.dd810c0e', '卡片工作台性格'), hint: tr('presetHub.ae80f954', '卡片 Agent 使用；对所有卡片会话生效'), label: tr('common.dd810c0e', '卡片工作台性格'), value: s.activePersonaId, select: p.selectPersona, options: [{ value: '', label: tr('common.fc105a5a', '空白（默认）') }, ...s.personas.map((x: any) => ({ value: x.id, label: x.name }))] },
   ]
-  if (p.section) return <TavernUiRoot><PanelPage><Inline><Button size="sm" variant="ghost" onClick={() => p.setSection('')}>{tr('presetHub.f745239c', '← 返回预设')}</Button></Inline>{p.detail}</PanelPage></TavernUiRoot>
+  if (p.section) return <TavernUiRoot><PanelPage>{p.section === 'preset' && <Inline><Button size="sm" variant="ghost" onClick={() => p.setSection('')}>{tr('presetHub.f745239c', '← 返回预设')}</Button></Inline>}{p.detail}</PanelPage></TavernUiRoot>
   return <TavernUiRoot><PanelPage>
     <PanelHeader title={tr('common.9a0158b4', '预设')}><Inline gap={8}>
       <Button size="sm" disabled={p.busy} onClick={() => fileRef.current?.click()}>{tr('common.60e2bcad', '导入')}</Button>

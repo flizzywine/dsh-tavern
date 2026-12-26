@@ -96,7 +96,7 @@
 			}
 			const modernHub = typeof tavernModernUi !== "undefined" && tavernModernUi.workbenches && tavernModernUi.workbenches.PresetHub;
 			if (modernHub && modernHub.PresetHubTabUi) {
-				const detail = section === "preset" ? h(presetLibraryFeature.Tab, { scope: props.scope, visible: props.visible, appendMention: props.appendMention }) : section === "systemPrompts" ? h(SystemPromptSidebarTab, null) : section === "cardPersonas" ? h(CardPersonaTab, null) : null;
+				const detail = section === "preset" ? h(presetLibraryFeature.Tab, { scope: props.scope, visible: props.visible, appendMention: props.appendMention }) : section === "systemPrompts" ? h(SystemPromptSidebarTab, { onBack: () => setSection("") }) : section === "cardPersonas" ? h(CardPersonaTab, { onBack: () => setSection("") }) : null;
 				return h(modernHub.PresetHubTabUi, { section, detail: h(React.Fragment, { key: generation }, detail), loading: h(PanelLoading, null), busy, summary, error, notice, exporting, available, chosen, partNames, currentName, setSection, setExporting, beginExport, exportBundle, importBundle, selectPreset, selectPromptSet, selectPersona });
 			}
 			if (section) {

@@ -187,13 +187,13 @@
 			const head = setup.title || setup.intro ? h("header", { className: "dsh-opening-head" }, setup.title ? h("h2", { className: "dsh-opening-title" }, setup.title) : null, setup.intro ? h("p", { className: "dsh-opening-intro" }, setup.intro) : null) : null;
 			const body = setup.template
 				? h(OpeningSetupTemplate, { setup: setup, values: values, shown: shown, control: control, busy: state.busy, onStart: start, startButton: startButton, error: error })
-				: h(kit ? tavernModernUi.TavernUiRoot : React.Fragment, null, head, h(kit?.Stack || "div", kit ? { gap: 12 } : { className: "dsh-opening-fields" }, setup.fields.filter(function (field) { return shown.has(field.key || field); }).map(function (field, index) {
+				: h(kit?.Stack || React.Fragment, kit ? { gap: 16 } : null, head, h(kit?.Stack || "div", kit ? { gap: 12 } : { className: "dsh-opening-fields" }, setup.fields.filter(function (field) { return shown.has(field.key || field); }).map(function (field, index) {
 					return h(React.Fragment, { key: field.key || "f" + index }, control(field, false));
 				})), h("div", { className: "dsh-opening-actions" }, startButton, error));
 			// Keep template controls in their original theme scope.
 			return h("div", { className: kit ? "dsh-opening-setup" : "dsh-opening-setup ap-ui", "data-opening-setup": setup.template ? "template" : "form", "data-layout": setup.theme && setup.theme.layout === "split" && image ? "split" : "center", style: style },
 				image && !setup.template ? h("div", { className: "dsh-opening-art", "aria-hidden": true }) : null,
-				h("div", { className: "dsh-opening-panel" }, body),
+				h("div", { className: "dsh-opening-panel" }, kit ? h(tavernModernUi.TavernUiRoot, null, body) : body),
 				// The greeting stays laid out but out of sight; display:none would stop its frame.
 				h("div", { ref: host, className: "dsh-opening-frame-host", "aria-hidden": true }, props.children));
 		}

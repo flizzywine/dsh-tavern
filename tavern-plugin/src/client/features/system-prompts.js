@@ -1,4 +1,4 @@
-		function SystemPromptSidebarTab() {
+		function SystemPromptSidebarTab(props) {
             const askConfirm = useTavernConfirm();
 			const h = React.createElement;
 			const [state, setState] = React.useState({ loading: true, busy: false, prompts: [], promptSets: { activeId: "", sets: [] }, systemAppendEnabled: false, drafts: {}, error: "", notice: "" });
@@ -62,7 +62,7 @@
 				catch (error) { setState(function (current) { return Object.assign({}, current, { busy: false, error: String(error && error.message || error) }); }); }
 			}
 			const Editor = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.PresetHub?.SystemPromptsUi;
-			if (Editor) return h(Editor, { state, draft, edit, save, restore, restoreAll, toggleSystemAppend, manageSet, exportSet });
+			if (Editor) return h(Editor, { onBack: props?.onBack, state, draft, edit, save, restore, restoreAll, toggleSystemAppend, manageSet, exportSet });
 			function row(item) {
 				const value = draft(item); const dirty = value !== String(item.text || "");
 				const tr = s => globalThis.__dshTavernI18n?.translateText?.(s) ?? s;

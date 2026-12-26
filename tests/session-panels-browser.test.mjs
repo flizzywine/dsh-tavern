@@ -62,12 +62,14 @@ test('剧情图从空状态刷新可载入卡片并切换阶段', async t => {
     if (method === 'listStoryGraphCards') return { enabled: true, cards: ready ? [card] : [] }
     if (method === 'getStoryGraphState' || method === 'getSession') return {}
     if (method === 'getCardStoryGraph') return { storyGraph: { ...card, title: '山中来信',
-      nodes: ['序章', '归来'].map((title, i) => ({ id: 'node' + i, title, name: title, conditions: [], next: [], branches: [] })) } }
+      nodes: ['序章', '归来', '远行'].map((title, i) => ({ id: 'node' + i, title, name: title, conditions: [], next: i ? [] : ['node1', 'node2'], branches: [] })) } }
   })
   await page.getByText('暂无剧情图人物卡').waitFor()
   ready = true
   await page.getByRole('button', { name: '刷新' }).click()
   await page.getByText('山中来信').waitFor()
+  const viewport = page.locator('.dsh-sg-graph-viewport')
+  assert.ok(await viewport.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '两列节点应在窄栏中完整展示')
   await page.getByText('归来', { exact: true }).first().click()
   await page.getByText('归来', { exact: true }).nth(1).waitFor()
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

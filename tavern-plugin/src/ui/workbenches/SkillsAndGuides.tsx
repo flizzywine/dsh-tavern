@@ -7,6 +7,8 @@ import {
   Checkbox,
   EmptyState,
   Icon,
+  IconButton,
+  ListItem,
   Inline,
   PanelHeader,
   PanelPage,
@@ -343,22 +345,9 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                         }}
                       >
                         <Stack gap={8}>
-                          <Inline gap={8} align="center" justify="between">
-                            <Inline gap={4} align="center">
-                              <Icon name="drag" size={14} />
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() =>
-                                  void run(async () =>
-                                    setOpened(await rpcFn('getSkill', { name: skill.name }, sessionId)),
-                                  )
-                                }
-                              >
-                                {skill.name}
-                              </Button>
-                            </Inline>
+                          <ListItem as="div" compact title={skill.name} description={skill.description}
+                            leading={<Icon name="drag" size={14} />} disabled={busy}
+                            onClick={() => void run(async () => setOpened(await rpcFn('getSkill', { name: skill.name }, sessionId)))}>
                             <Inline gap={4} align="center">
                               <Badge size="sm">
                                 {skill.source === 'builtin'
@@ -393,20 +382,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                               {tGlobal('common.3755f56f', '删除')}
                             </Button>
                             </Inline>
-                          </Inline>
-                          {skill.description && (
-                            <Button variant="ghost" size="sm" disabled={busy}
-                              onClick={() =>
-                                void run(async () =>
-                                  setOpened(await rpcFn('getSkill', { name: skill.name }, sessionId)),
-                                )
-                              }
-                            >
-                              <Text variant="caption" tone="secondary">
-                                {skill.description}
-                              </Text>
-                            </Button>
-                          )}
+                          </ListItem>
                           {group === 'foreground' && typeof skill.defaultEnabled === 'boolean' && (
                             <Inline gap={8} align="center" justify="between">
                               <Text variant="caption">{tGlobal('skills.55bf5cd8', '新游戏默认开启')}</Text>
@@ -419,10 +395,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                               />
                             </Inline>
                           )}
-                          <details>
-                            <summary>
-                              {tGlobal('skills.41392fa3', '调整用途')}
-                            </summary>
+                          <Section variant="plain" collapsible defaultOpen={false} title={tGlobal('skills.41392fa3', '调整用途')}>
                             <Inline gap={12}>
                               {roles.map(([role, label]) => (
                                 <Checkbox
@@ -442,7 +415,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                                 />
                               ))}
                             </Inline>
-                          </details>
+                          </Section>
                         </Stack>
                       </Card>
                     ))
@@ -587,18 +560,14 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
               <Stack gap={12}>
                 <Inline justify="between" align="center" gap={8}>
                   <Text variant="bodyStrong">{item.name}</Text>
-                  <Button size="sm" variant="ghost" disabled={busy || Boolean(editing)} onClick={() => void rename(item)}>
-                    {tGlobal('common.1cd80fd7', '重命名')}
-                  </Button>
+                  <IconButton name="edit" label={tGlobal('common.1cd80fd7', '重命名')} size="sm" disabled={busy || Boolean(editing)} onClick={() => void rename(item)} />
                 </Inline>
                 {editing?.id !== item.id ? (
                   <>
-                    <details>
-                      <summary>
-                        {tGlobal('guideLibrary.174cc731', `查看指导（${item.guides.length} 条）`, {
+                    <Section variant="plain" collapsible defaultOpen={false}
+                      title={tGlobal('guideLibrary.174cc731', `查看指导（${item.guides.length} 条）`, {
                           p0: item.guides.length,
-                        })}
-                      </summary>
+                        })}>
                       <Stack gap={8}>
                         {item.guides.map((text: string, idx: number) => (
                           <Text key={idx} variant="body" tone="secondary">
@@ -606,11 +575,11 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
                           </Text>
                         ))}
                       </Stack>
-                    </details>
+                    </Section>
                     <Inline gap={8}>
                       <Button
                         size="sm"
-                        variant="primary"
+                        variant="soft"
                         disabled={busy || Boolean(editing) || !sessionId}
                         onClick={() => void load(item.id)}
                       >
@@ -628,7 +597,7 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
                       >
                         {tGlobal('common.c9c77517', '修改')}
                       </Button>
-                      <Button size="sm" danger disabled={busy || Boolean(editing)} onClick={() => void remove(item)}>
+                      <Button size="sm" variant="ghost" danger disabled={busy || Boolean(editing)} onClick={() => void remove(item)}>
                         {tGlobal('guideLibrary.5ce5cf57', '删除方案')}
                       </Button>
                     </Inline>

@@ -15,6 +15,7 @@ test('本局设置 and 发音字典 follow the host palette over their transpare
   t.after(() => browser.close())
   const page = await browser.newPage()
   await page.setContent(`<!doctype html><html><body data-fk-context="chat-light">
+    <div role="listbox" class="dsh-wbd-entries">世界书条目</div>
     <div class="ap-ui ap-stage dsh-session-settings">
       <div class="dsh-session-rows">
         <div class="fork-inline-field" data-kind="text">
@@ -49,6 +50,7 @@ test('本局设置 and 发音字典 follow the host palette over their transpare
       document.body.style.setProperty('--dsw-alias-bg-base', surface)
       const style = selector => getComputedStyle(document.querySelector(selector))
       return {
+        entriesBackdrop: style('.dsh-wbd-entries').backgroundImage,
         label: style('.fork-inline-label').color,
         input: style('.fork-inline-input').color,
         notice: style('.ap-notice').color,
@@ -61,6 +63,7 @@ test('本局设置 and 发音字典 follow the host palette over their transpare
       }
     }, { scheme, primary, secondary, surface })
     assert.deepEqual(computed, {
+      entriesBackdrop: 'none',
       label: primary,
       input: primary,
       notice: secondary,

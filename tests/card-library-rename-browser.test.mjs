@@ -101,9 +101,9 @@ test('人物卡编辑遇到工作台修改：重新载入展示新值，明确�
     return route.fulfill({ json: { ok: true, card, cards: [card] } })
   })
   await openCardDetail(page, card.path)
-  const fold = page.locator('.dsh-card-fold').first()
-  await fold.locator('.dsh-card-fold-head').click()
-  await fold.locator('.dsh-card-fold-text').dblclick()
+  const fold = page.locator('[data-disclosure]').first()
+  await fold.locator('button[aria-expanded]').click()
+  await fold.locator('[data-field-value]').dblclick()
   await fold.locator('textarea').fill('草稿')
   card.description = '工作台'
   card.fileRevision++
@@ -152,7 +152,7 @@ test('重命名人物卡修改详情和列表里的展示名，保留文件路�
   })
   await openCardDetail(page, cardPath)
   const rename = page.getByRole('button', { name: '重命名', exact: true })
-  const title = page.locator('.dsh-card-detail .dsh-card-name')
+  const title = page.locator('.dsh-card-detail header h2').first()
   const input = page.getByRole('dialog', { name: '重命名人物卡', exact: true }).getByRole('textbox')
   const expectTitle = text => title.filter({ hasText: text }).waitFor()
   await rename.click()
@@ -165,7 +165,7 @@ test('重命名人物卡修改详情和列表里的展示名，保留文件路�
   await reloaded
   await expectTitle(newName)
   // the file name is no line under the card name (主人 11-24): the name's tooltip says it.
-  assert.equal(await title.getAttribute('title'), fileName)
+  assert.equal(await title.locator('[title]').getAttribute('title'), fileName)
   // the card's own 角色名称 is untouched: renaming writes only the library's display name (no updateCard, checked below).
   await page.getByRole('button', { name: '返回人物卡库', exact: true }).click()
   await page.getByRole('searchbox', { name: '搜索人物卡' }).fill(newName)
@@ -209,7 +209,7 @@ test('人物卡详情点击封面查看大图，独立的「开始游玩」按�
   await play.waitFor()
   await tags.waitFor()
   assert.equal(await play.innerText(), '开始游玩')
-  const hero = page.locator('.dsh-card-hero')
+  const hero = play.locator('xpath=ancestor::section[1]')
   for (const [width, coverWidth, narrow] of [[1100, 192, false], [520, 120, true], [375, 120, true], [320, 120, true]]) {
     await page.setViewportSize({ width, height: 850 })
     const [heroBox, coverBox, playBox, glyphBox, tagsBox] = await Promise.all([hero.boundingBox(), cover.boundingBox(), play.boundingBox(), glyph.boundingBox(), tags.boundingBox()])
@@ -335,14 +335,14 @@ test('封面右下角的上传：图片先进「调整封面」按 3:4 裁剪，
   await frame.focus()
   await page.keyboard.press('Enter')
   await framer.waitFor({ state: 'detached' })
-  await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').includes('&v='))
+  await page.waitForFunction(() => document.querySelector('button[aria-label="查看封面"] img')?.getAttribute('src').includes('&v='))
   assert.deepEqual(await pictureSize(page, covers[0].image), [150, 200])
   // already 3:4 and untouched: the file goes as it is; zoomed in with the slider: the smaller region is never enlarged.
   await pick(() => upload.click(), '竖图.jpg', 'image/jpeg', tall)
   await ready()
   await framer.getByRole('button', { name: '使用这张', exact: true }).click()
   await framer.waitFor({ state: 'detached' })
-  await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').endsWith('&v=2'))
+  await page.waitForFunction(() => document.querySelector('button[aria-label="查看封面"] img')?.getAttribute('src').endsWith('&v=2'))
   assert.ok(Buffer.from(covers[1].image, 'base64').equals(tall), 'an untouched 3:4 picture is uploaded as it is')
   await pick(() => upload.click(), '竖图.jpg', 'image/jpeg', tall)
   await ready()
@@ -352,7 +352,7 @@ test('封面右下角的上传：图片先进「调整封面」按 3:4 裁剪，
   assert.equal(await zoom.getAttribute('aria-valuetext'), '400%')
   await page.keyboard.press('Enter')
   await framer.waitFor({ state: 'detached' })
-  await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').endsWith('&v=3'))
+  await page.waitForFunction(() => document.querySelector('button[aria-label="查看封面"] img')?.getAttribute('src').endsWith('&v=3'))
   assert.deepEqual(await pictureSize(page, covers[2].image), [38, 50])
   assert.ok(images.some(search => search.endsWith('&v=3')), 'the new cover is fetched again')
   // card files open 更新人物卡 with the file already chosen, never the framer or the cover write.
@@ -487,10 +487,10 @@ test('人物卡保存未完成时切换到另一张卡，迟到响应不会覆�
   })
 
   await openCardDetail(page, alice.path)
-  await page.locator('.dsh-card-detail .dsh-card-name').filter({ hasText: 'Alice' }).waitFor()
-  await page.locator('.dsh-card-fold-head', { hasText: '开场白' }).click()
+  await page.locator('.dsh-card-detail header h2').first().filter({ hasText: 'Alice' }).waitFor()
+  await page.locator('[data-disclosure] button[aria-expanded]', { hasText: '开场白' }).click()
   await page.getByRole('button', { name: '编辑开场白', exact: true }).click()
-  const greetingInput = page.locator('.dsh-card-fold-body textarea')
+  const greetingInput = page.locator('[data-disclosure] textarea')
   await greetingInput.fill('Alice edited')
   await greetingInput.blur()
   await aliceSaveWait
@@ -498,15 +498,15 @@ test('人物卡保存未完成时切换到另一张卡，迟到响应不会覆�
   // 立即返回列表并切换到 Bob
   await page.getByRole('button', { name: '返回人物卡库', exact: true }).click()
   await page.getByRole('button', { name: 'Bob', exact: true }).click()
-  await page.locator('.dsh-card-detail .dsh-card-name').filter({ hasText: 'Bob' }).waitFor()
+  await page.locator('.dsh-card-detail header h2').first().filter({ hasText: 'Bob' }).waitFor()
 
   // 放行 Alice 的迟到保存响应：页面应仍显示 Bob，重命名应针对 Bob
   resolveAliceSave()
   await new Promise(resolve => setTimeout(resolve, 100))
-  assert.equal(await page.locator('.dsh-card-detail .dsh-card-name-text').innerText(), 'Bob')
+  assert.equal(await page.locator('.dsh-card-detail header h2').first().innerText(), 'Bob')
 
-  await page.locator('.dsh-card-fold-head', { hasText: '开场白' }).click()
-  assert.equal(await page.locator('.dsh-card-fold-text').innerText(), 'Hello from Bob')
+  await page.locator('[data-disclosure] button[aria-expanded]', { hasText: '开场白' }).click()
+  assert.equal(await page.locator('[data-field-value]').innerText(), 'Hello from Bob')
 
   await page.getByRole('button', { name: '重命名', exact: true }).click()
   const renameDialog = page.getByRole('dialog', { name: '重命名人物卡', exact: true })
@@ -556,12 +556,12 @@ for (const reopen of [false, true]) test(reopen ? '保存期间退出并重开�
   })
 
   await openCardDetail(page, stored.path)
-  await page.locator('.dsh-card-fold-head', { hasText: '备选 1' }).click()
-  await page.locator('.dsh-card-fold-head', { hasText: '备选 2' }).click()
+  await page.locator('[data-disclosure] button[aria-expanded]', { hasText: '备选 1' }).click()
+  await page.locator('[data-disclosure] button[aria-expanded]', { hasText: '备选 2' }).click()
 
   // 编辑第一条并触发保存（保持第一条保存请求在途）
   await page.getByRole('button', { name: '编辑备选 1', exact: true }).click()
-  const fold1 = page.locator('.dsh-card-fold').filter({ has: page.locator('.dsh-card-fold-label', { hasText: '备选 1' }) })
+  const fold1 = page.locator('[data-disclosure]').filter({ has: page.locator('button[aria-expanded]', { hasText: '备选 1' }) })
   await fold1.locator('textarea').fill('FIRST')
   await fold1.locator('textarea').blur()
   await firstSeen
@@ -573,11 +573,11 @@ for (const reopen of [false, true]) test(reopen ? '保存期间退出并重开�
     const read = page.waitForResponse(resp => resp.url().endsWith('/getCard'))
     releaseFirst()
     assert.deepEqual((await (await read).json()).card.alternate_greetings, ['FIRST', 'Hello'])
-    for (const label of ['备选 1', '备选 2']) await page.locator('.dsh-card-fold-head', { hasText: label }).click()
+    for (const label of ['备选 1', '备选 2']) await page.locator('[data-disclosure] button[aria-expanded]', { hasText: label }).click()
   }
 
   await page.getByRole('button', { name: '编辑备选 2', exact: true }).click()
-  const fold2 = page.locator('.dsh-card-fold').filter({ has: page.locator('.dsh-card-fold-label', { hasText: '备选 2' }) })
+  const fold2 = page.locator('[data-disclosure]').filter({ has: page.locator('button[aria-expanded]', { hasText: '备选 2' }) })
   await fold2.locator('textarea').fill('SECOND')
   const secondDone = page.waitForResponse(resp => resp.url().endsWith('/updateCard') && updatePayloads.length >= 2)
   await fold2.locator('textarea').blur()
@@ -585,11 +585,11 @@ for (const reopen of [false, true]) test(reopen ? '保存期间退出并重开�
   // 放行第一条保存，等待两条保存均完成
   if (!reopen) releaseFirst()
   await secondDone
-  await fold2.locator('.dsh-card-fold-text', { hasText: 'SECOND' }).waitFor()
+  await fold2.locator('[data-field-value]', { hasText: 'SECOND' }).waitFor()
 
   assert.deepEqual(updatePayloads, [['FIRST', 'Hello'], ['FIRST', 'SECOND']])
   assert.deepEqual(stored.alternate_greetings, ['FIRST', 'SECOND'])
-  assert.equal(await fold1.locator('.dsh-card-fold-text').innerText(), 'FIRST')
-  assert.equal(await fold2.locator('.dsh-card-fold-text').innerText(), 'SECOND')
+  assert.equal(await fold1.locator('[data-field-value]').innerText(), 'FIRST')
+  assert.equal(await fold2.locator('[data-field-value]').innerText(), 'SECOND')
   assert.deepEqual(errors, [])
 })

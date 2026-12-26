@@ -4,7 +4,7 @@ import vm from './fixtures/client-vm.mjs'
 import assert from 'node:assert/strict'
 
 const source = await readClientSource()
-const start = source.indexOf('function SystemPromptSidebarTab()')
+const start = source.indexOf('function SystemPromptSidebarTab(')
 const body = source.slice(start, source.indexOf('\n\t\tfunction ', start + 20))
 const flush = () => new Promise(resolve => setImmediate(resolve))
 function find(tree, predicate) {

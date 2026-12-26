@@ -437,15 +437,15 @@ test('插件列表列出内置插件，内置舞台模组留给「管理模组�
       {folder:'image',name:'dsh-tavern-image',state:'loaded',enabled:true,source:{kind:'builtin'}},
       {folder:'custom',name:'custom-plugin',state:'loaded',enabled:true,source:{kind:'folder'}}]}
   }})
-  await page.locator('.dsh-tavern-user-plugin').filter({hasText:'custom-plugin'}).waitFor()
-  assert.equal(await page.locator('.dsh-tavern-user-plugin').count(),2)
+  await page.locator('[data-plugin-row]').filter({hasText:'custom-plugin'}).waitFor()
+  assert.equal(await page.locator('[data-plugin-row]').count(),2)
   assert.equal(await page.getByText('dsh-tavern-mod-dice',{exact:true}).count(),0)
-  const builtin = page.locator('.dsh-tavern-user-plugin').filter({hasText:'dsh-tavern-image'})
+  const builtin = page.locator('[data-plugin-row]').filter({hasText:'dsh-tavern-image'})
   assert.match(await builtin.innerText(), /内置插件 · 默认启用，随酒馆更新，不可删除/)
   assert.equal(await builtin.getByRole('button',{name:'删除',exact:true}).count(),0)
   await builtin.getByRole('button',{name:'停用',exact:true}).waitFor()
   // 用户自己装的插件照旧能删除。
-  await page.locator('.dsh-tavern-user-plugin').filter({hasText:'custom-plugin'}).getByRole('button',{name:'删除',exact:true}).waitFor()
+  await page.locator('[data-plugin-row]').filter({hasText:'custom-plugin'}).getByRole('button',{name:'删除',exact:true}).waitFor()
 })
 
 test('开局默认功能区包含“后台任务附加预设”开关，默认关闭且保存进 defaultPlaySettings', async t => {
