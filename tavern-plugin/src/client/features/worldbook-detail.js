@@ -882,34 +882,34 @@
 			const constantBatchCount = entries.filter(function (entry) {
 				return entry && entry.constant === true && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry);
 			}).length;
-			const settings = h(ui.StageSection, { detail: true, key: "settings", title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), foldKey: "worldbook-detail:settings" },
-				source.kind === "standalone" ? h(ui.SwitchRow, { icon: "globe", label: (globalThis.__dshTavernT?.("common.3af2ad9a") ?? "全局生效"), checked: props.globalEnabled, disabled: props.busy, onChange: props.onToggleGlobal,
-					help: (globalThis.__dshTavernT?.("worldbookDetail.0a79e5df") ?? "所有人物卡都使用这本书。新对话直接生效；已有对话要重新载入人物卡和世界书，这会覆盖对话里对世界书的修改。") }) : null,
-				h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), columns: 1, className: "dsh-wbd-fields" },
-					h(InlineRow, {
-						key: "channel", label: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"),
-						help: h(HelpTip, { label: (globalThis.__dshTavernT?.("worldbookDetail.6dd1e0cf") ?? "整本注入位置 说明") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c9643c9c", { p0: WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] }) : ("设置本书常驻条目的全局默认注入位置（选「跟随当前世界书全局设置」的常驻条目会自动跟随；单独覆盖过的条目保留自身设置）。当前默认：" + WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] + "。非常驻条目统一在命中触发词后注入尾部。")))
-					}, h(kit.Inline, { gap: 8, wrap: true },
-						h(kit.Segmented, { size: "sm", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"),
-						 options: WORLD_BOOK_CHANNEL_OPTIONS, value: currentBookChannel, disabled: pending > 0, onValueChange: applyBookChannel }),
-						h(kit.Button, { size: "sm", variant: "outline", className: "dsh-wbd-batch-btn", disabled: deleting, onClick: () => setBatchOpen(true) },
+			const settings = h(ui.StageSection, { detail: true, variant: "settings", key: "settings", title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), foldKey: "worldbook-detail:settings",
+						action: h(kit.Button, { size: "sm", variant: "secondary", className: "dsh-wbd-batch-btn", disabled: deleting, onClick: () => setBatchOpen(true) },
 						 (globalThis.__dshTavernT?.("worldbookDetail.batchLayoutBtn") ?? "批量调整"),
-						 constantBatchCount > 0 ? h(kit.Badge, null, constantBatchCount) : null))),
+						 constantBatchCount > 0 ? h(kit.Badge, null, constantBatchCount) : null) },
+				source.kind === "standalone" ? h(kit.SettingRow, { title: (globalThis.__dshTavernT?.("common.3af2ad9a") ?? "全局生效"),
+					help: (globalThis.__dshTavernT?.("worldbookDetail.0a79e5df") ?? "所有人物卡都使用这本书。新对话直接生效；已有对话要重新载入人物卡和世界书，这会覆盖对话里对世界书的修改。") },
+					h(kit.Switch, { label: (globalThis.__dshTavernT?.("common.3af2ad9a") ?? "全局生效"), checked: props.globalEnabled, disabled: props.busy, onCheckedChange: props.onToggleGlobal })) : null,
+				h(kit.SettingRow, {
+						key: "channel", title: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"),
+						helpLabel: (globalThis.__dshTavernT?.("worldbookDetail.6dd1e0cf") ?? "整本注入位置 说明") , help: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c9643c9c", { p0: WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] }) : ("设置本书常驻条目的全局默认注入位置（选「跟随当前世界书全局设置」的常驻条目会自动跟随；单独覆盖过的条目保留自身设置）。当前默认：" + WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] + "。非常驻条目统一在命中触发词后注入尾部。"))
+				},
+						h(kit.Segmented, { size: "sm", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"),
+						 options: WORLD_BOOK_CHANNEL_OPTIONS, value: currentBookChannel, disabled: pending > 0, onValueChange: applyBookChannel })),
 					h(InlineField, { key: "description", kind: "text", multiline: true, lines: true, wide: true, hideEmpty: true, label: (globalThis.__dshTavernT?.("common.26670dda") ?? "说明"), value: draft.description || "",
-						onCommit: function (value) { return saveMeta("description", value); } })));
+						onCommit: function (value) { return saveMeta("description", value); } }));
 			const relations = props.associations;
 			const bound = relations ? relations.boundCards || [] : null;
 			const unbound = relations ? (relations.cards || []).filter(function (card) { return !card.bound; }) : [];
 			const cards = h(ui.StageSection, { detail: true, key: "cards", title: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), meta: bound ? bound.length : undefined, foldKey: "worldbook-detail:cards",
 				help: (globalThis.__dshTavernT?.("worldbookDetail.21c7e76d") ?? "绑定了这本书的人物卡。一张卡绑多本书时，书里设定互相矛盾，AI 可能会混淆。") },
 				!bound ? h(PanelLoading, { shape: "rows", count: 1, label: (globalThis.__dshTavernT?.("common.c1719848") ?? "正在读取人物卡…") }) : h(React.Fragment, null,
-					bound.length ? h("ul", { className: "dsh-wbd-cards", "aria-label": (globalThis.__dshTavernT?.("common.6ca11c45") ?? "已绑定的人物卡") }, bound.map(function (card) {
+					bound.length ? h(kit.List, { "aria-label": (globalThis.__dshTavernT?.("common.6ca11c45") ?? "已绑定的人物卡") }, bound.map(function (card) {
 						const label = card.name || card.path;
-						return h("li", { key: card.path, className: "dsh-wbd-card" },
-							h("button", { type: "button", className: "dsh-wbd-card-link", title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0062c8b2", { p0: label }) : ("在人物卡库打开「" + label + "」")), onClick: function () { props.onOpenCard(card.path); } },
-								h(ui.Glyph, { name: "card" }), h("span", { className: "dsh-wbd-card-name" }, label), h(ui.Glyph, { name: "openExternal" })),
-							h("button", { type: "button", className: "ap-icon-button dsh-card-row-icon", disabled: props.bindingBusy, title: (globalThis.__dshTavernT?.("common.80d59b59") ?? "解绑"), "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.385fe7f4", { p0: label }) : ("解绑「" + label + "」")),
-								onClick: function () { props.onUnbindCard(card.path); } }, h(ui.Glyph, { name: "close" })));
+						return h(kit.ListRow, { key: card.path },
+              h(kit.ListItem, { as: "div", title: label, onClick: () => props.onOpenCard(card.path) },
+                h(kit.IconButton, { name: "close", size: "sm", disabled: props.bindingBusy,
+                  label: globalThis.__dshTavernT?.("common.385fe7f4", { p0: label }) ?? ("解绑「" + label + "」"),
+                  onClick: () => props.onUnbindCard(card.path) })));
 					})) : null,
 					h(WorldBookAddMenu, { label: (globalThis.__dshTavernT?.("common.79cd85fb") ?? "绑定人物卡"), noun: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), choices: unbound.map(function (card) { return { value: card.path, name: card.name || card.path, note: "" }; }),
 						loading: false, disabled: props.bindingBusy, onOpen: function () {}, onPick: props.onBindCard })));

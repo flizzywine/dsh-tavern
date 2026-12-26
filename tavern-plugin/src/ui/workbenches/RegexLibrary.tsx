@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Grid, Icon, IconButton, Inline, Input,
   List, ListItem, ListRow, PanelHeader, PanelPage, Popover, SearchInput, Section, Segmented, Select,
-  Spinner, Stack, Switch, Text, Textarea, Toolbar,
+  SelectionBar, Spinner, Stack, Switch, Text, Textarea, Toolbar,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
@@ -79,7 +79,7 @@ export function RegexLibraryTabUi(m: Model) {
   const fieldGroup = (label: string, content: ReactNode, description?: string) =>
     <Field label={label} description={description}><Field.Reset>{content}</Field.Reset></Field>
   const btn = (label: string, onClick: () => void, disabled = busy, danger = false, title?: string) =>
-    <Button type="button" size="sm" variant="outline" danger={danger} disabled={disabled} onClick={onClick} title={title}>{label}</Button>
+    <Button type="button" size="sm" variant={danger ? 'ghost' : 'secondary'} danger={danger} disabled={disabled} onClick={onClick} title={title}>{label}</Button>
   const selectPreview = (label: string, value: string, options: { value: string; label: string }[], onChange: (value: string) => void) =>
     <Field label={label}><Select aria-label={label} value={value} options={options} disabled={busy} onValueChange={onChange} /></Field>
 
@@ -501,30 +501,24 @@ export function RegexLibraryTabUi(m: Model) {
       ) : null}
 
       {selectionMode ? (
-        <Card padding="sm">
-          <div role="group" aria-label={t('common.eae7c2c8', '批量操作')}>
-            <Toolbar wrap>
-              <Text variant="caption" tone="secondary" tabular>
-                {selectedCount > 0 ? t('common.898bc958', '已选 ' + selectedCount + ' 条', { p0: selectedCount }) : t('common.53e2db70', '未选择')}
-              </Text>
-              {btn(t('regexLibrary.9543da0f', '全选当前'), m.selectAllVisible, busy || visibleEntries.length === 0, false, t('regexLibrary.efb99a1a', '选择当前筛选下的全部规则'))}
-              {selectedCount > 0 ? <>
-                {btn(t('common.7b15e5e8', '清除'), m.clearSelected)}
-                {btn(t('common.d4e9ca3d', '启用'), () => { void m.bulkSetEnabled(true) })}
-                {btn(t('common.d989e551', '停用'), () => { void m.bulkSetEnabled(false) })}
-                {btn(t('common.18889679', '导出'), m.bulkExport)}
-                {btn(t('common.3755f56f', '删除'), () => { void m.bulkDelete() }, busy, true, t('regexLibrary.4a766b0f', '只删除选中的全局正则；预设/人物卡规则来自来源文件'))}
-              </> : null}
-              <Button size="sm" variant="ghost" onClick={() => { m.clearSelected(); setSelecting(false) }}>
-                {t('common.f4d628be', '完成')}
-              </Button>
-            </Toolbar>
-          </div>
-        </Card>
+        <SelectionBar count={selectedCount} clearLabel={t('common.eae7c2c8', '批量操作')}
+          label={selectedCount > 0 ? t('common.898bc958', '已选 ' + selectedCount + ' 条', { p0: selectedCount }) : t('common.53e2db70', '未选择')}>
+          {btn(t('regexLibrary.9543da0f', '全选当前'), m.selectAllVisible, busy || visibleEntries.length === 0, false, t('regexLibrary.efb99a1a', '选择当前筛选下的全部规则'))}
+          {selectedCount > 0 ? <>
+            {btn(t('common.7b15e5e8', '清除'), m.clearSelected)}
+            {btn(t('common.d4e9ca3d', '启用'), () => { void m.bulkSetEnabled(true) })}
+            {btn(t('common.d989e551', '停用'), () => { void m.bulkSetEnabled(false) })}
+            {btn(t('common.18889679', '导出'), m.bulkExport)}
+            {btn(t('common.3755f56f', '删除'), () => { void m.bulkDelete() }, busy, true, t('regexLibrary.4a766b0f', '只删除选中的全局正则；预设/人物卡规则来自来源文件'))}
+          </> : null}
+          <Button size="sm" variant="ghost" onClick={() => { m.clearSelected(); setSelecting(false) }}>
+            {t('common.f4d628be', '完成')}
+          </Button>
+        </SelectionBar>
       ) : null}
 
       {error ? <Alert tone="error" role="alert">{error}</Alert> : null}
-      {notice ? <Alert tone="success" role="status">{notice}</Alert> : null}
+      {notice ? <Text variant="caption" tone="secondary" role="status">{notice}</Text> : null}
 
       {chainPanel()}
       {renderNewDraftCard()}

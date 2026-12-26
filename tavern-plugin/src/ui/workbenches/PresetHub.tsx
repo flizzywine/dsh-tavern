@@ -1,6 +1,6 @@
 import { CardPersonasUi, SystemPromptsUi } from './PromptEditors'
 import React from 'react'
-import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, IconBadge, Inline, Input, ListItem, PanelHeader, PanelPage, Section, Select, SettingRow, Stack, SubpageHeader, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Card, Checkbox, SearchInput, List, ListRow, Dialog, EmptyState, Icon, IconBadge, Inline, Input, ListItem, PanelHeader, PanelPage, Section, Select, SettingRow, Stack, SubpageHeader, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge'
 
 type HubProps = {
@@ -26,15 +26,15 @@ export function PresetHubTabUi(p: HubProps) {
   return <TavernUiRoot><PanelPage>
     <PanelHeader title={tr('common.9a0158b4', '预设')}><Inline gap={8}>
       <Button size="sm" disabled={p.busy} onClick={() => fileRef.current?.click()}>{tr('common.60e2bcad', '导入')}</Button>
-      <Button size="sm" variant="primary" disabled={p.busy || p.exporting !== null} onClick={p.beginExport}>{tr('common.aa093cf6', '导出…')}</Button>
+      <Button size="sm" variant="secondary" disabled={p.busy || p.exporting !== null} onClick={p.beginExport}>{tr('common.aa093cf6', '导出…')}</Button>
       <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e => { const file = e.target.files?.[0]; if (file) p.importBundle(file); e.target.value = '' }} />
     </Inline></PanelHeader>
     {p.exporting && <Section title={tr('presetHub.7c4c10c2', '选择要导出的内容')}>
       <Stack gap={8}>{['preset', 'systemPrompts'].map(part => <SettingRow key={part} title={p.partNames[part]} description={p.available[part] ? p.currentName(part) : tr('presetHub.2336c979', '未选择，无法导出')}>
-        <Switch label={tr('presetHub.d53c516f', '导出' + p.partNames[part], { p0: p.partNames[part] })} checked={!!p.exporting?.[part] && p.available[part] === true} disabled={p.busy || !p.available[part]} onCheckedChange={checked => p.setExporting((current: any) => ({ ...current, [part]: checked }))} />
+        <Checkbox aria-label={tr('presetHub.d53c516f', '导出' + p.partNames[part], { p0: p.partNames[part] })} checked={!!p.exporting?.[part] && p.available[part] === true} disabled={p.busy || !p.available[part]} onCheckedChange={checked => p.setExporting((current: any) => ({ ...current, [part]: checked }))} />
       </SettingRow>)}<Inline gap={8}><Button size="sm" disabled={p.busy} onClick={() => p.setExporting(null)}>{tr('common.4d0b4688', '取消')}</Button><Button size="sm" variant="primary" disabled={p.busy || !p.chosen.length} onClick={p.exportBundle}>{tr('presetHub.6fd38a85', '导出所选')}</Button></Inline></Stack>
     </Section>}
-    {p.error && <Alert tone="error" role="alert">{p.error}</Alert>}{p.notice && <Alert tone="success" role="status">{p.notice}</Alert>}
+    {p.error && <Alert tone="error" role="alert">{p.error}</Alert>}{p.notice && <Text role="status" variant="caption" tone="secondary">{p.notice}</Text>}
     {rows ? rows.map((row: any) => <section key={row.id} aria-label={row.title}>
       <Card padding="sm">
         <Stack gap={8}>
@@ -61,6 +61,8 @@ export function PresetHubTabUi(p: HubProps) {
 // State, mutations, and phase grouping remain in the feature module so both renderers
 // use the same operations and the same legacy fallback.
 export function PresetLibraryUi(p: any) {
+  const [query, setQuery] = React.useState('')
+  const matches = (p.catalog?.presets || []).filter((item: any) => item.title.toLowerCase().includes(query.trim().toLowerCase()))
   const fileRef = React.useRef<HTMLInputElement>(null)
   const { catalog, preset, busy, error, groups, newEntry } = p
   const validPresets = catalog.presets.filter((item: any) => item.valid === true && item.recognized === true)
@@ -101,7 +103,7 @@ export function PresetLibraryUi(p: any) {
         {label(tr('common.1be7ae4f', '名称'), <Input value={draft.name} disabled={busy} onChange={event => p.updateEntryDraft(entry, { name: event.target.value })} />)}
         {label(tr('common.6b26695e', '角色'), <Select aria-label={tr('common.6b26695e', '角色')} value={draft.role} disabled={busy} options={roleOptions} onValueChange={role => p.updateEntryDraft(entry, { role })} />)}
         {label(tr('common.163aec91', '内容'), <Textarea value={draft.content} disabled={busy} onChange={event => p.updateEntryDraft(entry, { content: event.target.value })} />)}
-        <Inline gap={8}><Switch label={tr('presetLibrary.bf9c712b', '启用此条目')} checked={draft.enabled} disabled={busy} onCheckedChange={enabled => p.updateEntryDraft(entry, { enabled })} /><span>{tr('presetLibrary.bf9c712b', '启用此条目')}</span></Inline>
+        <Checkbox label={tr('presetLibrary.bf9c712b', '启用此条目')} checked={draft.enabled} disabled={busy} onCheckedChange={enabled => p.updateEntryDraft(entry, { enabled })} />
         <Button disabled={busy || !dirty} onClick={() => p.savePresetEntry(entry)}>{tr('presetLibrary.94f0c2d7', '保存此条目')}</Button>
       </Stack> : <div><div className="dsh-tavern-extension-note">{tr('presetLibrary.08a335a8', '这是由兼容运行时填充的系统占位，不能在这里编辑。')}</div><pre className="dsh-tavern-prompt-content">{entry.content || tr('presetLibrary.0bc2249a', '[由运行时提供的占位]')}</pre></div>)}
     </details>
@@ -118,7 +120,7 @@ export function PresetLibraryUi(p: any) {
         {label(tr('common.1be7ae4f', '名称'), <Input value={draft.name} disabled={busy} onChange={event => p.updateRegexDraft(script, { name: event.target.value })} />)}
         {label(tr('presetLibrary.0432ca2c', '查找规则'), <Textarea value={draft.findRegex} disabled={busy} onChange={event => p.updateRegexDraft(script, { findRegex: event.target.value })} />)}
         {label(tr('common.f56aff4f', '替换内容'), <Textarea value={draft.replaceString} disabled={busy} onChange={event => p.updateRegexDraft(script, { replaceString: event.target.value })} />)}
-        <Inline gap={8}><Switch label={tr('presetLibrary.e7c4100d', '启用此正则')} checked={draft.enabled} disabled={busy} onCheckedChange={enabled => p.updateRegexDraft(script, { enabled })} /><span>{tr('presetLibrary.e7c4100d', '启用此正则')}</span></Inline>
+        <Checkbox label={tr('presetLibrary.e7c4100d', '启用此正则')} checked={draft.enabled} disabled={busy} onCheckedChange={enabled => p.updateRegexDraft(script, { enabled })} />
         <Button disabled={busy || !dirty} onClick={() => p.savePresetRegex(script)}>{tr('presetLibrary.9f9bb20f', '保存此正则')}</Button>
       </Stack>}
     </details>
@@ -151,7 +153,7 @@ export function PresetLibraryUi(p: any) {
   return <TavernUiRoot><div className="dsh-tavern-presets"><Stack gap={12}>
     <PanelHeader title={title} help={tr('presetLibrary.21f966ed', '导入、选择和修改酒馆预设')}><Button variant="primary" disabled={busy} onClick={() => fileRef.current?.click()}>{tr('presetLibrary.02e07ac3', '导入酒馆预设')}</Button><input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={event => { const file = event.target.files?.[0]; if (file) p.importFile(file); event.target.value = '' }} /></PanelHeader>
     {feedback}
-    <SettingRow title={tr('common.e764fd0e', '新游戏默认预设')}><Inline gap={8}><Select aria-label={tr('common.e764fd0e', '新游戏默认预设')} value={catalog.activePresetPath} disabled={busy} options={[{ value: '', label: tr('common.3ff56450', '不使用酒馆预设（默认）') }, ...validPresets.map((item: any) => ({ value: item.path, label: item.title }))]} onValueChange={p.selectPreset} /><Button disabled={busy || !editablePreset} title={editablePreset ? tr('presetLibrary.8544a166', '打开“' + editablePreset.title + '”，修改它的提示词和正则', { p0: editablePreset.title }) : tr('presetLibrary.bf2d35af', '先选择一个酒馆预设，再编辑它')} onClick={() => editablePreset && p.loadPreset(editablePreset.path)}>{tr('presetLibrary.01d92624', '编辑当前预设')}</Button></Inline></SettingRow>
+    <SettingRow layout="vertical" title={tr('common.e764fd0e', '新游戏默认预设')}><Inline gap={8}><Select aria-label={tr('common.e764fd0e', '新游戏默认预设')} value={catalog.activePresetPath} disabled={busy} options={[{ value: '', label: tr('common.3ff56450', '不使用酒馆预设（默认）') }, ...validPresets.map((item: any) => ({ value: item.path, label: item.title }))]} onValueChange={p.selectPreset} /><Button disabled={busy || !editablePreset} title={editablePreset ? tr('presetLibrary.8544a166', '打开“' + editablePreset.title + '”，修改它的提示词和正则', { p0: editablePreset.title }) : tr('presetLibrary.bf2d35af', '先选择一个酒馆预设，再编辑它')} onClick={() => editablePreset && p.loadPreset(editablePreset.path)}>{tr('presetLibrary.01d92624', '编辑当前预设')}</Button></Inline></SettingRow>
     <details className="dsh-tavern-preset-summary dsh-tavern-external-preset-notice dsh-tavern-help"><summary><strong>{catalog.activePresetPath ? tr('presetLibrary.c8c73610', '当前预设：' + catalog.activePresetTitle, { p0: catalog.activePresetTitle }) : tr('presetLibrary.40f8fe5b', '当前使用内置设置')}</strong><span>{tr('presetLibrary.15683f6c', '使用说明')}</span></summary>
       <p className="dsh-tavern-preset-warning"><strong>{tr('presetLibrary.925d2cfb', '使用建议：')}</strong>{tr('presetLibrary.d3dbb452', '一般用内置设置就够了。想改文风或写法，可以在卡片模式里让 Agent 修改人物卡，也可以在游玩时用 Guide 告诉它你的要求。酒馆预设也会影响模型怎么写，使用前先看看里面写了什么。')}</p>
       <p>{tr('presetLibrary.dabd4d12', '酒馆的预设可以导入使用，但 DSH 和酒馆的工作方式不同，用起来不一定是原来的效果。使用酒馆预设可能大幅增加思考时间和游玩延迟，请留意。')}</p>
@@ -161,11 +163,12 @@ export function PresetLibraryUi(p: any) {
       <p><strong>{tr('presetLibrary.0ebdece5', '中段：')}</strong>{tr('presetLibrary.f14496fd', '放进每轮的任务说明，提醒模型这一轮该怎么写，比如叙事方式和文风。')}</p>
       <p><strong>{tr('presetLibrary.8c81f0b6', '后段：')}</strong>{tr('presetLibrary.8c3a3d6f', '放在本轮发给模型的内容最末尾，最后再强调输出格式、篇幅等要求。')}</p>
     </details>
-    {catalog.presets.length ? catalog.presets.map((item: any) => {
+    <Toolbar wrap={false} leading={<SearchInput label="搜索预设" placeholder="搜索预设" value={query} onChange={e => setQuery(e.target.value)} />} />
+    {matches.length ? <List>{matches.map((item: any) => {
       const front = Number(item.phaseCounts?.front || 0), middle = Number(item.phaseCounts?.middle || 0), back = Number(item.phaseCounts?.back || 0)
       const counts = tr('presetLibrary.8230ab35', `前 ${front} · 中 ${middle} · 后 ${back} · 正则 ${item.regexCount}`, { p0: front, p1: middle, p2: back, p3: item.regexCount })
-      return <div key={item.path} className="dsh-tavern-preset-row"><ListItem title={item.title} aria-label={tr('presetLibrary.41127268', '查看并编辑预设')} disabled={busy} description={counts} onClick={() => p.loadPreset(item.path)} /><Inline gap={8} className="dsh-tavern-preset-row-actions"><Button disabled={busy} onClick={() => p.loadPreset(item.path)}>{tr('presetLibrary.00cc9e09', '打开预设 ›')}</Button>{catalog.sessionMode === 'card' && <Button disabled={busy} onClick={() => p.appendMention('preset', item.path, item.title)}>{tr('common.93c71c2e', '在对话中引用')}</Button>}</Inline></div>
-    }) : <EmptyState title={tr('inlineField.533ad213', '还没有外部预设', { p0: tr('presetLibrary.7d6672f6', '外部预设') })} />}
+      return <ListRow key={item.path}><ListItem as="div" title={item.title} aria-label={tr('presetLibrary.41127268', '查看并编辑预设')} disabled={busy} description={counts} onClick={() => p.loadPreset(item.path)}>{catalog.sessionMode === 'card' && <Button disabled={busy} onClick={() => p.appendMention('preset', item.path, item.title)}>{tr('common.93c71c2e', '在对话中引用')}</Button>}</ListItem></ListRow>
+    })}</List> : catalog.presets.length ? <EmptyState title="没有匹配的预设" action={<Button onClick={() => setQuery('')}>清除搜索</Button>} /> : <EmptyState title={tr('inlineField.533ad213', '还没有外部预设', { p0: tr('presetLibrary.7d6672f6', '外部预设') })} />}
   </Stack></div></TavernUiRoot>
 }
 

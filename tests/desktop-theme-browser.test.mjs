@@ -20,7 +20,9 @@ test('真实 DSH 主题切换配色时，酒馆设置保留组件尺寸、圆角
   await toggle.waitFor()
   const colors = []
   for (const dark of [false, true]) {
+    await page.setViewportSize({ width: dark ? 340 : 390, height: 782 })
     await setDesktopDark(page, dark)
+    assert.ok(await page.locator('main .dt-page').first().evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     await page.getByText('示例模型', { exact: true }).first().waitFor()
     if (process.env.TAVERN_PLUGIN_SHOTS) {
       await page.screenshot({ path: process.env.TAVERN_PLUGIN_SHOTS + '/global-' + (dark ? 'dark' : 'light') + '.png', animations: 'disabled' })
@@ -66,7 +68,9 @@ test('本局设置在桌面右栏使用宿主字体和原生滚动条', { skip: 
   await page.waitForFunction(() => document.querySelector('[aria-label=玩家称呼]')?.value === '旅人')
   const panel = page.locator('.dsh-session-settings')
   for (const dark of [false, true]) {
+    await page.setViewportSize({ width: dark ? 340 : 390, height: 782 })
     await setDesktopDark(page, dark)
+    assert.ok(await page.locator('main .dt-page').first().evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight))
     if (process.env.TAVERN_PLUGIN_SHOTS) {
       await page.screenshot({ path: process.env.TAVERN_PLUGIN_SHOTS + '/session-' + (dark ? 'dark' : 'light') + '.png', animations: 'disabled' })

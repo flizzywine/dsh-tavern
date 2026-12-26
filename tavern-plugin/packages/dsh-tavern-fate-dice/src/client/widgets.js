@@ -878,7 +878,7 @@ function FdRerollActionBox(props) {
     const remPoints = fdNumber(state.fatePoints, safeFate.points)
     const maxPoints = fdNumber(state.fateMax, safeFate.max)
     const renderBtn = (cls, hold, title, label, tag, sub) => h(kit.Button, {
-      variant: cls === 'is-push' ? 'outline' : 'primary', danger: cls === 'is-push',
+      variant: cls === 'is-push' ? 'secondary' : 'primary', danger: cls === 'is-push',
       type: 'button',
       className: `fd-reroll-btn ${cls}${hold.charging ? ' is-charging' : ''}`,
       disabled: Boolean(rerolling), title, ...hold.bindProps

@@ -124,6 +124,10 @@ test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和�
         if (id === 'story-director') {
           const input = page.getByRole('textbox', { name: '给侧边导演的想法' })
           await input.fill('保留这段草稿')
+          await page.getByRole('button', { name: '提示模板', exact: true }).click()
+          await page.getByRole('menuitem').first().click()
+          await page.waitForFunction(() => document.querySelector('textarea[aria-label="给侧边导演的想法"]').value.endsWith('\n\n保留这段草稿'))
+          await input.fill('保留这段草稿')
           await page.getByRole('button', { name: /Guide/ }).first()[touch ? 'tap' : 'click']()
           assert.equal(await input.inputValue(), '保留这段草稿')
           await check(id + '-guide', theme)

@@ -17,19 +17,21 @@ for (const installed of [false, true]) {
       respond: method => method === 'listUserPlugins' ? { plugins, dir: '/tmp/tavern/plugins' } : undefined,
     })
     await page.setViewportSize({ width: installed ? 1280 : 390, height: 844 })
+    await page.getByRole('button', { name: '酒馆插件说明' }).click()
     const link = page.getByRole('link', { name: 'Discord 交流群', exact: true })
     await link.waitFor({ state: 'visible' })
     assert.equal(await link.getAttribute('href'), 'https://discord.gg/dshtavern')
     assert.equal(await link.getAttribute('target'), '_blank')
     assert.deepEqual(new Set((await link.getAttribute('rel')).split(' ')), new Set(['noopener', 'noreferrer']))
     assert.match(await link.locator('..').innerText(), /插件获取：前往 .*的插件分享，查找社区作者发布的插件及使用说明。/)
-    await page.getByText('给酒馆加功能：粘贴插件作者的 GitHub 地址，或上传 ZIP 安装包。不支持 SillyTavern 插件。', { exact: true }).waitFor()
+    await page.getByRole('dialog', { name: '酒馆插件说明' }).getByText('给酒馆加功能：粘贴插件作者的 GitHub 地址，或上传 ZIP 安装包。不支持 SillyTavern 插件。', { exact: true }).waitFor()
     await page.getByRole('button', { name: '上传 ZIP', exact: true }).waitFor()
 
     // Keep this test offline while checking that leaving for the community does
     // not replace settings, even after closing the new tab and opening it again.
     await page.context().route('https://discord.gg/**', route => route.fulfill({ contentType: 'text/html', body: '<p>Community</p>' }))
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (!await link.isVisible()) await page.getByRole('button', { name: '酒馆插件说明' }).click()
       const [popup] = await Promise.all([page.waitForEvent('popup'), link.click()])
       await popup.waitForLoadState()
       assert.equal(popup.url(), 'https://discord.gg/dshtavern')
@@ -175,8 +177,8 @@ test('手机宽度下插件卡片的正文不被按钮挤成逐字换行', async
 
 // 移动端触控壳（body.dsh-tavern-shell-active + 16px 输入字号）与较长插件目录路径下：
 // 地址输入框和底部目录路径都不能把 [data-plugin-list] 网格撑出卡片；
-// 安装输入框单独占满首行，「安装 / 上传 ZIP」「检查更新」和插件操作按钮都在卡片内可见。
-test('手机窄屏与长路径下酒馆插件页不横向溢出且安装栏自动换行', async t => {
+// 上传 ZIP 位于页头，同行安装输入框与按钮、「检查更新」和插件操作按钮都在卡片内可见。
+test('手机窄屏与长路径下酒馆插件页不横向溢出且安装按钮紧邻输入框', async t => {
   const plugins = [
     {
       folder: 'hub', name: 'dsh-runninghub', version: '0.1.44',
@@ -213,7 +215,7 @@ test('手机窄屏与长路径下酒馆插件页不横向溢出且安装栏自�
     const card = document.querySelector('[data-plugin-list]').getBoundingClientRect()
     const field = document.querySelector('[data-plugin-install] input:not([type=file])').parentElement.getBoundingClientRect()
     const installBtn = document.querySelector('[data-plugin-install] button').getBoundingClientRect()
-    const zipBtn = document.querySelectorAll('[data-plugin-install] button')[1].getBoundingClientRect()
+    const zipBtn = document.querySelector('[data-plugin-upload]').getBoundingClientRect()
     const checkBtn = document.querySelector('[data-plugin-heading] button').getBoundingClientRect()
     const actionBtn = document.querySelector('[data-plugin-actions] button').getBoundingClientRect()
     const folderBtn = document.querySelector('[data-plugin-folder] button').getBoundingClientRect()
@@ -243,8 +245,8 @@ test('手机窄屏与长路径下酒馆插件页不横向溢出且安装栏自�
   })
   assert.deepEqual(metrics.overflow, [], `卡片内不应有子元素向右溢出：${metrics.overflow.join(', ')}`)
   assert.ok(metrics.docScrollW <= metrics.vw, `页面不应出现横向滚动：${metrics.docScrollW} > ${metrics.vw}`)
-  assert.ok(metrics.installTop >= metrics.fieldBottom - 1, '安装按钮应换到输入框下一行')
-  assert.ok(Math.abs(metrics.zipTop - metrics.installTop) <= 2, '安装与上传 ZIP 按钮应在同一行')
+  assert.ok(Math.abs(metrics.installTop + metrics.fieldHeight - metrics.fieldBottom) <= 1, '安装按钮与输入框应同排')
+  assert.ok(metrics.zipTop < metrics.installTop, '上传 ZIP 应位于页头')
   assert.ok(metrics.zipRight <= metrics.cardRight + 1, '上传 ZIP 按钮应在卡片内')
   assert.ok(metrics.checkRight <= metrics.cardRight + 1, '检查更新按钮应在卡片内')
   assert.ok(metrics.actionRight <= metrics.cardRight + 1, '插件操作按钮应在卡片内')

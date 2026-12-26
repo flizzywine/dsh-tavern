@@ -135,8 +135,6 @@ window.__ModuleLoader__.load({
 
 /* 搜索与筛选栏 */
 .mb-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
-.mb-chips { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
-.mb-chip-count { font-size: 10.5px; opacity: 0.72; }
 
 .mb-setting-control { display: inline-flex; align-items: center; gap: 6px; }
 .mb-setting-num { width: 80px; }
@@ -350,7 +348,7 @@ window.__ModuleLoader__.load({
           onChange: event => setDraft({ ...draft, text: event.target.value }),
         }),
         h('div', { className: 'mb-edit-actions' },
-          h(kit.Button, { type: 'button', className: 'mb-btn', variant: 'outline', size: 'sm', disabled: busy, onClick: onCancel }, '取消'),
+          h(kit.Button, { type: 'button', className: 'mb-btn', variant: 'secondary', size: 'sm', disabled: busy, onClick: onCancel }, '取消'),
           h(kit.Button, {
             type: 'button', className: 'mb-btn', variant: 'primary', size: 'sm',
             disabled: busy || !draft.title.trim() || !draft.text.trim(),
@@ -442,7 +440,7 @@ window.__ModuleLoader__.load({
             }),
             h('div', { className: 'mb-edit-actions' },
               h(kit.Button, {
-                type: 'button', className: 'mb-btn', variant: 'outline', size: 'sm', disabled: busy,
+                type: 'button', className: 'mb-btn', variant: 'secondary', size: 'sm', disabled: busy,
                 onClick: () => { setDraft({ ...item, keysText: (item.keys || []).join(', ') }); setEditing(false) },
               }, '取消'),
               h(kit.Button, {
@@ -492,7 +490,7 @@ window.__ModuleLoader__.load({
                 confirmDelete
                   ? h(React.Fragment, null,
                     h(kit.Button, {
-                      type: 'button', className: 'mb-btn', variant: 'outline', danger: true, size: 'sm', disabled: busy,
+                      type: 'button', className: 'mb-btn', variant: 'ghost', danger: true, size: 'sm', disabled: busy,
                       onClick: () => run({ op: 'remove', id: item.id }, `已删除「${item.title}」`),
                     }, '确认删'),
                     h(kit.Button, {
@@ -671,11 +669,11 @@ window.__ModuleLoader__.load({
               onClick: runTidyNow,
             }, busy === 'tidy' ? h(kit.Spinner, { size: 'sm' }) : null, busy === 'tidy' ? '整理中…' : '现在整理'),
             h(kit.Button, {
-              type: 'button', variant: adding ? 'primary' : 'outline',
+              type: 'button', variant: adding ? 'soft' : 'secondary',
               disabled: !page?.turn, onClick: () => setAdding(v => !v),
             }, adding ? '收起表单' : '记一条'),
             h(kit.Button, {
-              type: 'button', className: 'mb-btn', variant: 'outline',
+              type: 'button', className: 'mb-btn', variant: 'secondary',
               disabled: !!busy || !allEntries.length, onClick: copyWorldbook,
             }, busy === 'export' ? '导出中…' : '导出世界书'))),
 
@@ -704,15 +702,11 @@ window.__ModuleLoader__.load({
             label: '搜索记忆', placeholder: '搜标题、关键词、正文…', value: query, clearLabel: '清空搜索',
             onChange: event => setQuery(event.target.value), onClear: () => setQuery(''),
           }) }),
-          h('div', { className: 'mb-chips' },
-            h(kit.Button, {
-              type: 'button', className: 'mb-chip', pill: true, size: 'sm', variant: !kind ? 'soft' : 'outline', 'aria-pressed': !kind,
-              onClick: () => setKind(''),
-            }, '全部', h('span', { className: 'mb-chip-count' }, allEntries.length)),
-            KINDS.map(([value, label]) => h(kit.Button, {
-              key: value, type: 'button', className: 'mb-chip', pill: true, size: 'sm', variant: kind === value ? 'soft' : 'outline', 'aria-pressed': kind === value,
-              onClick: () => setKind(kind === value ? '' : value),
-            }, label, byKind[value] ? h('span', { className: 'mb-chip-count' }, byKind[value]) : null)))),
+          h(kit.Select, {
+            'aria-label': '记忆类型', value: kind, onValueChange: setKind, fullWidth: true,
+            options: [{ value: '', label: '全部 · ' + allEntries.length },
+              ...KINDS.map(([value, label]) => ({ value, label: label + ' · ' + (byKind[value] || 0) }))],
+          })),
 
         entries.length
           ? h('div', { className: 'mb-list' },
@@ -724,7 +718,7 @@ window.__ModuleLoader__.load({
               ? '当前筛选条件下没有匹配的记忆条目'
               : '还没记下什么：玩几轮后点「现在整理」，或等后台记忆员自动整理。',
             action: allEntries.length
-              ? h(kit.Button, { type: 'button', className: 'mb-btn', variant: 'outline', size: 'sm', onClick: () => { setKind(''); setQuery('') } }, '清除筛选')
+              ? h(kit.Button, { type: 'button', className: 'mb-btn', variant: 'secondary', size: 'sm', onClick: () => { setKind(''); setQuery('') } }, '清除筛选')
               : (page?.turn && isEnabled
                 ? h(kit.Button, { type: 'button', className: 'mb-btn', variant: 'primary', size: 'sm', disabled: !!busy, onClick: runTidyNow }, '现在整理记忆')
                 : null) }),
@@ -819,7 +813,7 @@ window.__ModuleLoader__.load({
           }, tidying ? h(kit.Spinner, { size: 'sm' }) : null, tidying ? '整理中…' : '现在整理记忆'),
           typeof ui?.openPanel === 'function'
             ? h(kit.Button, {
-              type: 'button', className: 'mb-btn', variant: 'outline',
+              type: 'button', className: 'mb-btn', variant: 'secondary',
               onClick: openBookPanel,
             }, '打开记忆簿', h(kit.Icon, { name: 'arrowRight' }))
             : null))

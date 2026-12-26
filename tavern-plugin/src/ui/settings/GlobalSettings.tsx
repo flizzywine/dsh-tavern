@@ -1,6 +1,6 @@
 import React, { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import {
-  Button, Dropdown, Icon, IconButton, Inline, InlineEdit, Input, Section, Select, SettingRow,
+  Button, EmptyState, Dropdown, Icon, IconButton, Inline, InlineEdit, Input, PanelHeader, PanelPage, Section, Select, SettingRow,
   Stack, SubpageHeader, Switch, Text, getOverlayCount,
   type SelectOption,
 } from '@dsh-tavern/ui'
@@ -101,12 +101,12 @@ export function ConversationStorageConversionUi({ title, help, notice, busy, onC
   </Inline></Row>
 }
 
-export function GlobalPlayDefaultsUi({ basicTitle, featureTitle, basic, features, message, loading }: {
-  basicTitle: string; featureTitle: string; basic: ReactNode; features: ReactNode; message: string; loading: boolean
+export function GlobalPlayDefaultsUi({ help, basicTitle, featureTitle, basic, features, message, loading }: {
+  help: string; basicTitle: string; featureTitle: string; basic: ReactNode; features: ReactNode; message: string; loading: boolean
 }) {
   return <Stack gap={8} className="dsh-tavern-global-defaults" aria-busy={loading || undefined}>
-    <Section title={basicTitle} variant="plain">{React.Children.toArray(basic)}</Section>
-    <Section title={featureTitle} variant="plain">{React.Children.toArray(features)}</Section>
+    <Section help={help} title={basicTitle} variant="settings">{React.Children.toArray(basic)}</Section>
+    <Section title={featureTitle} variant="settings">{React.Children.toArray(features)}</Section>
     {message ? <Text as="p" role="status" variant="caption" tone="secondary">{message}</Text> : null}
   </Stack>
 }
@@ -155,11 +155,11 @@ function ProfileRow({ profile, disabled, onOpen, onApply }: { profile: Profile; 
   </div>
 }
 function ProfileAdd({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
-  return <SettingRow title=""><IconButton name="plus" variant="outline" size="sm" label="添加模型方案" disabled={disabled} onClick={onClick} /></SettingRow>
+  return <IconButton data-profile-add="" name="plus" variant="ghost" size="sm" label="添加模型方案" disabled={disabled} onClick={onClick} />
 }
 
 const CompactButton = (props: React.ComponentProps<typeof Button>) => <Button size="sm" {...props} />
-const primitives = { Row, Field, Switch, Button: CompactButton, Group, ProfileRow, ProfileAdd, ConversationStorageConversionUi, GlobalPlayDefaultsUi, ModelProfileEditorUi, getOverlayCount }
+const primitives = { PanelHeader, PanelPage, EmptyState, Row, Field, Switch, Button: CompactButton, Group, ProfileRow, ProfileAdd, ConversationStorageConversionUi, GlobalPlayDefaultsUi, ModelProfileEditorUi, getOverlayCount }
 export function TavernSettingsSectionUi({ Controller, ...props }: { Controller: ComponentType<any>; [key: string]: any }) {
   return <TavernUiRoot><Controller {...props} modern={primitives} /></TavernUiRoot>
 }

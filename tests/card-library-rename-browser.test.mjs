@@ -208,6 +208,11 @@ test('人物卡详情点击封面查看大图，独立的「开始游玩」按�
   await cover.waitFor()
   await play.waitFor()
   await tags.waitFor()
+  const addScript = page.getByRole('button', { name: '添加剧本', exact: true })
+  await addScript.click()
+  await page.getByRole('menuitem', { name: /导入新剧本/ }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('menu', { name: '添加剧本' }).waitFor({ state: 'hidden' })
   assert.equal(await play.innerText(), '开始游玩')
   const hero = play.locator('xpath=ancestor::section[1]')
   for (const [width, coverWidth, narrow] of [[1100, 192, false], [520, 120, true], [375, 120, true], [320, 120, true]]) {

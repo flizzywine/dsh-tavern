@@ -566,7 +566,7 @@ window.__ModuleLoader__.load({
       }
 
       const guideButton = h(kit.Button, {
-        type: 'button', size: 'sm', variant: guideOpen ? 'primary' : 'soft',
+        type: 'button', size: 'sm', variant: 'ghost',
         'aria-expanded': guideOpen,
         'aria-controls': guideOpen ? guidePanelId : undefined,
         disabled: !state || reopening,
@@ -582,28 +582,33 @@ window.__ModuleLoader__.load({
         : question
       const shortcuts = h('div', { className: 'tavern-director-shortcuts', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("storyDirectorClient.995ee8c7") ?? "导演对话快捷操作") },
         guideButton,
-        h(kit.Button, {
-          type: 'button', size: 'sm', variant: 'ghost', disabled: !traceId || reopening,
-          title: traceId ? (globalThis.__dshTavernT?.("storyDirectorClient.57d1139c") ?? "查看当前或最近一次导演轨迹") : (globalThis.__dshTavernT?.("storyDirectorClient.e766a404") ?? "导演运行后可以查看轨迹"),
-          onClick: () => trace(traceId)
-        }, (globalThis.__dshTavernT?.("common.86ff6f36") ?? "查看轨迹")),
-        h(kit.Button, {
-          type: 'button', size: 'sm', variant: 'ghost', disabled: !traceId || reopening || waiting || compacting,
-          'aria-busy': compacting || undefined,
-          title: compacting ? '正在压缩导演上下文…' : (traceId ? '压缩侧边导演的对话历史以释放上下文空间' : '导演运行后可以压缩上下文'),
-          onClick: () => void compactDirectorContext()
-        }, compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")),
-        h(kit.Button, {
-          type: 'button', size: 'sm', variant: 'ghost', disabled: !state || reopening || compacting,
-          onClick: resetConversation
-        }, (globalThis.__dshTavernT?.("storyDirectorClient.db3222d0") ?? "重开对话")),
-        currentPromptTemplates.map(([label, prompt]) => {
-          const draft = notes.trim() ? prompt + '\n\n' + notes : prompt
-          return h(kit.Button, {
-            key: label, type: 'button', size: 'sm', variant: 'outline', title: prompt,
-            disabled: reopening || draft.length > questionLimit,
-            onClick: () => { setQuestion(draft); composerInput.current?.focus() }
-          }, label)
+        h(kit.Dropdown, {
+          label: '工具', size: 'sm', variant: 'ghost',
+          items: [
+            { id: 'trace', label: globalThis.__dshTavernT?.("common.86ff6f36") ?? "查看轨迹", disabled: !traceId || reopening,
+              description: traceId ? (globalThis.__dshTavernT?.("storyDirectorClient.57d1139c") ?? "查看当前或最近一次导演轨迹") : (globalThis.__dshTavernT?.("storyDirectorClient.e766a404") ?? "导演运行后可以查看轨迹") },
+            { id: 'compact', label: compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"),
+              disabled: !traceId || reopening || waiting || compacting,
+              description: traceId ? '压缩侧边导演的对话历史以释放上下文空间' : '导演运行后可以压缩上下文' },
+            { id: 'reset', label: globalThis.__dshTavernT?.("storyDirectorClient.db3222d0") ?? "重开对话", danger: true, disabled: !state || reopening || compacting }
+          ],
+          onSelect: id => {
+            if (id === 'trace') trace(traceId)
+            if (id === 'compact') void compactDirectorContext()
+            if (id === 'reset') resetConversation()
+          }
+        }),
+        currentPromptTemplates.length > 0 && h(kit.Dropdown, {
+          label: '提示模板', size: 'sm', variant: 'ghost',
+          items: currentPromptTemplates.map(([label, prompt], index) => ({
+            id: String(index), label, description: prompt,
+            disabled: reopening || prompt.length + (notes.trim() ? 2 + notes.length : 0) > questionLimit
+          })),
+          onSelect: id => {
+            const prompt = currentPromptTemplates[Number(id)][1]
+            setQuestion(notes.trim() ? prompt + '\n\n' + notes : prompt)
+            requestAnimationFrame(() => composerInput.current?.focus())
+          }
         }))
       const status = compacting ? '正在压缩导演上下文…' : reopening ? (globalThis.__dshTavernT?.("storyDirectorClient.9009fcb6") ?? "正在重开对话…") : syncing ? (globalThis.__dshTavernT?.("storyDirectorClient.abc7fc0c") ?? "正在同步正文…")
         : waiting && !live?.text ? (globalThis.__dshTavernT?.("storyDirectorClient.6d4ccb18") ?? "导演正在回复…")

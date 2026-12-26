@@ -45,7 +45,7 @@ export function WorldBookSwitcherUi(m: SwitcherModel) {
             <Select className="dsh-tavern-wbsw-select" aria-label={t('worldbookSwitcher.6143800d', '选择世界书')}
               value={m.book?.key ?? ''} options={options.length ? options : [{ value: '', label: noBook }]}
               placeholder={noBook} disabled={!m.groups.length} onValueChange={m.selectKey} />
-            <Button className="dsh-tavern-wbsw-btn" size="sm" variant="outline"
+            <Button className="dsh-tavern-wbsw-btn" size="sm" variant="secondary"
               title={t('worldbookSwitcher.535be19b', '在右侧栏打开完整世界书库')} onClick={m.openLibrary}>
               {t('worldbookSwitcher.6e6e5811', '完整')}
             </Button>
@@ -158,7 +158,6 @@ function WorldBookLibraryRowUi({ row, m }: { row: LibraryRow; m: LibraryModel })
         {row.options.length ? (
           <Select
             size="sm"
-            variant="outline"
             value={row.state}
             disabled={!!m.scope.pending[row.id]}
             aria-label={t('assetPackUi.2c7a1de2', name + '：' + stateNames[row.state] + '，更改', { p0: name, p1: stateNames[row.state] })}

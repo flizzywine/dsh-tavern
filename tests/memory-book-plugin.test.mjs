@@ -468,9 +468,9 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
   assert.equal(container.querySelector('.mb-master-toggle'), null)
   assert.ok(container.querySelector('.dsh-tavern-plugin-status-section'))
 
-  // 点击「人物」胶囊筛选
-  const personChip = [...container.querySelectorAll('.mb-chip')].find(b => b.textContent.includes('人物'))
-  await act(async () => { personChip.click() })
+  await act(async () => { container.querySelector('[aria-label="记忆类型"]').click() })
+  const person = [...document.querySelectorAll('[role="menuitemradio"]')].find(b => b.textContent.includes('人物'))
+  await act(async () => { person.click() })
   assert.match(container.textContent, /林雪/)
   assert.doesNotMatch(container.textContent, /看海之约/)
 

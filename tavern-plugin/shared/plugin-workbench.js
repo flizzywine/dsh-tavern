@@ -3,7 +3,7 @@ let kit
 
 function WorkbenchButton({ children, onClick, primary, danger, small, disabled, title, ariaLabel }) {
   return h(kit.Button, {
-    variant: primary ? 'primary' : 'outline', danger, size: small ? 'sm' : 'md',
+    variant: primary ? 'primary' : 'secondary', danger, size: small ? 'sm' : 'md',
     onClick, disabled, title, 'aria-label': ariaLabel
   }, children)
 }
@@ -33,7 +33,7 @@ function workbenchTitle(title) {
 function WorkbenchChip({ children, onClick, active, tone, disabled, title } = {}) {
   return h(kit.Button, {
     type: 'button',
-    size: 'sm', pill: true, variant: active || tone === 'goal' || tone === 'ok' ? 'soft' : 'outline',
+    size: 'sm', pill: true, variant: active || tone === 'goal' || tone === 'ok' ? 'soft' : 'secondary',
     disabled: Boolean(disabled), onClick: typeof onClick === 'function' ? onClick : undefined,
     title: title || undefined, 'aria-pressed': active ? 'true' : 'false'
   }, children)
@@ -48,8 +48,8 @@ function WorkbenchSection({ title, helpTitle, help, note, actions, ariaLabel, ch
   }, settings ? children : h(kit.Stack, { gap: 8 }, children))
 }
 
-function WorkbenchRow({ title, help, sub, children }) {
-  return h(kit.SettingRow, { title, help: workbenchHelp(help), description: sub }, children)
+function WorkbenchRow({ title, help, sub, children, stacked }) {
+  return h(kit.SettingRow, { title, layout: stacked ? 'vertical' : 'horizontal', help: workbenchHelp(help), description: sub }, children)
 }
 
 function WorkbenchField({ label, help, hint, actions, children }) {

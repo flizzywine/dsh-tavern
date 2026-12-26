@@ -164,7 +164,7 @@
                 title: sessionId ? (globalThis.__dshTavernT?.("settings.0eb39e22") ?? "本局模板调试") : (globalThis.__dshTavernT?.("settings.267ca8e8") ?? "提示词模板"),
                 help: sessionId ? (globalThis.__dshTavernT?.("settings.64269b58") ?? "执行 EJS 命令，查看或调整本局变量。") : (globalThis.__dshTavernT?.("settings.aec8bdb4") ?? "调整 EJS 模板运行、兼容性与性能选项，对所有游戏生效。"), className: "dsh-tavern-template-entry",
                 note: error, noteRole: "alert"
-            }, h(tavernModernUi.UI.Button, { type: "button", variant: "outline", onClick: open },
+            }, h(tavernModernUi.UI.Button, { type: "button", variant: "secondary", onClick: open },
                 sessionId ? (globalThis.__dshTavernT?.("common.3f153324") ?? "本局模板命令") : (globalThis.__dshTavernT?.("common.a2a18151") ?? "提示词模板设置")));
         }
 
@@ -299,7 +299,7 @@
             const kit = tavernModernUi.UI;
             const chip = option => {
                 const on = items.includes(option.id);
-                return h(kit.Button, { key: option.id, size: "sm", variant: on ? "soft" : "outline",
+                return h(kit.Button, { key: option.id, size: "sm", variant: on ? "soft" : "secondary",
                     icon: h(kit.Icon, { name: on ? "check" : "plus" }), "aria-pressed": on,
                     disabled: busy, onClick: () => toggle(option.id) }, option.label);
             };
@@ -481,7 +481,7 @@
                         : info && info.status === "error" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("settings.9cf6f096", { p0: info.reason }) : ("检查更新失败：" + info.reason))
                             : info && info.status === "unknown" ? (globalThis.__dshTavernT?.("settings.942d15a8") ?? "无法比较版本号（最新 Release：") + (info.latest || (globalThis.__dshTavernT?.("settings.86f9195e") ?? "未标注")) + (globalThis.__dshTavernT?.("settings.deaece33") ?? "），仍可手动更新") : undefined;
                 const args = builtin ? { folder: plugin.folder, target: info.target } : { folder: plugin.folder };
-                return h(tavernModernUi.UI.Button, { type: "button", variant: "outline", disabled: busy || (builtin && checking), title: title, onClick: function () { void run(function () { return rpc("updateUserPlugin", args); }, installed); } }, latest ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c2a01f8c", { p0: latest }) : ("更新到 " + latest)) : (globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"));
+                return h(tavernModernUi.UI.Button, { type: "button", variant: "secondary", disabled: busy || (builtin && checking), title: title, onClick: function () { void run(function () { return rpc("updateUserPlugin", args); }, installed); } }, latest ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c2a01f8c", { p0: latest }) : ("更新到 " + latest)) : (globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"));
             }
             const stateLabel = { loaded: (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用"), pending: (globalThis.__dshTavernT?.("settings.4fba7a3b") ?? "刷新后生效"), restart: (globalThis.__dshTavernT?.("settings.cd17fa0c") ?? "重启 DSH 后生效"), failed: (globalThis.__dshTavernT?.("settings.f6b7a41e") ?? "加载失败"), skipped: (globalThis.__dshTavernT?.("settings.43e203c1") ?? "未加载"), disabled: (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") };
             const sourceLabel = function (source) { return source.kind === "builtin" ? (source.releaseRepo ? (globalThis.__dshTavernT?.("settings.cbdf07a4") ?? "内置插件 · 支持单独更新") : (globalThis.__dshTavernT?.("settings.8a00108b") ?? "内置插件 · 默认启用，随酒馆更新，不可删除")) : source.kind === "github" ? "GitHub · " + source.repo + (source.resolved ? " · " + source.resolved : "") : source.kind === "zip" ? (globalThis.__dshTavernT?.("settings.785a3393") ?? "ZIP 上传") : source.kind === "managed" ? (globalThis.__dshTavernT?.("settings.8610a4ee") ?? "舞台模组 · 由模组管理器维护") : (globalThis.__dshTavernT?.("settings.9df0fdf5") ?? "手动放入"); };
@@ -489,22 +489,24 @@
             const plugins = (data?.plugins || []).filter(({ source }) => source.kind !== "card" && !(source.kind === "managed" && source.builtin));
             const ui = tavernModernUi.settings.SettingsControls;
             const kit = tavernModernUi.UI;
-            const installActions = h(React.Fragment, null,
-                    h(kit.Button, { type: "button", variant: "primary", disabled: busy, onClick: installUrl }, busy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : (globalThis.__dshTavernT?.("common.087db63a") ?? "安装")),
-                    h(kit.Button, { type: "button", variant: "outline", disabled: busy, onClick: function () { if (zipInput.current) zipInput.current.click(); } }, (globalThis.__dshTavernT?.("settings.6a8d3586") ?? "上传 ZIP")),
+            const upload = h(React.Fragment, null,
+                    h(kit.Button, { type: "button", variant: "secondary", "data-plugin-upload": "", disabled: busy, onClick: function () { if (zipInput.current) zipInput.current.click(); } }, (globalThis.__dshTavernT?.("settings.6a8d3586") ?? "上传 ZIP")),
                     h("input", { ref: zipInput, type: "file", accept: ".zip,application/zip", hidden: true, onChange: installZip }));
-            return h(tavernModernUi.TavernUiRoot, null, h(kit.Stack, { "data-plugin-list": "" },
+            return h(tavernModernUi.TavernUiRoot, null, h(ui.PanelPage, { "data-plugin-list": "" },
                 h(ui.PluginInstallUi, {
+                    title: props.title, upload, onInstall: installUrl,
+                    actionLabel: busy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : (globalThis.__dshTavernT?.("common.087db63a") ?? "安装"),
+                    help: h(kit.Stack, { gap: 8 }, props.help, h(kit.Text, null, (globalThis.__dshTavernT?.("settings.8e9b80a2") ?? "插件会运行在你的电脑上，只装信任的作者发布的插件。有 Release 时安装最新 Release，否则安装默认分支；连不上 GitHub 时会自动改用 jsDelivr，两边都不通时可以在仓库页面下载 ZIP 后上传。"))),
                     label: globalThis.__dshTavernT?.("settings.fd6d6480") ?? "插件地址", value: url, disabled: busy, onChange: setUrl,
                     placeholder: globalThis.__dshTavernT?.("settings.5949fe4d") ?? "粘贴插件的 GitHub 地址，例如 https://github.com/作者/仓库"
-                }, installActions),
-                h(kit.Text, { tone: "secondary", variant: "caption" }, (globalThis.__dshTavernT?.("settings.8e9b80a2") ?? "插件会运行在你的电脑上，只装信任的作者发布的插件。有 Release 时安装最新 Release，否则安装默认分支；连不上 GitHub 时会自动改用 jsDelivr，两边都不通时可以在仓库页面下载 ZIP 后上传。")),
+                }),
+                h(kit.Text, { variant: "caption", tone: "secondary" }, "插件会在本机运行，请只安装可信来源的插件。"),
                 notice ? h("p", { className: "dsh-tavern-user-plugins-notice", role: "status" }, notice) : null,
                 error ? h("p", { className: "dsh-tavern-settings-error", role: "alert" }, error) : null,
                 plugins.length ? h(kit.Inline, { justify: "between", "data-plugin-heading": "" },
                     h(kit.Text, { variant: "bodyStrong" }, (globalThis.__dshTavernT?.("settings.73288930") ?? "已装的插件")),
                     plugins.some(canCheckPluginUpdates)
-                        ? h(kit.Button, { type: "button", variant: "outline", disabled: busy || checking, onClick: function () { void checkUpdates(true); } }, checking ? (globalThis.__dshTavernT?.("settings.5fc65af5") ?? "检查中…") : (globalThis.__dshTavernT?.("common.a6df3858") ?? "检查更新"))
+                        ? h(kit.Button, { type: "button", variant: "secondary", disabled: busy || checking, onClick: function () { void checkUpdates(true); } }, checking ? (globalThis.__dshTavernT?.("settings.5fc65af5") ?? "检查中…") : (globalThis.__dshTavernT?.("common.a6df3858") ?? "检查更新"))
                         : null) : null,
                 data && plugins.length === 0 ? h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.76fcd732") ?? "插件") }) : null,
                 plugins.length ? h(kit.Stack, { gap: 12 }, plugins.map(function (plugin) {
@@ -514,7 +516,7 @@
                     const actions = h(React.Fragment, null,
                             managed ? h(kit.Button, {type:"button", size: "sm", onClick:()=>setManageOpen(true)}, (globalThis.__dshTavernT?.("settings.67f2147e") ?? "管理模组")) : h(kit.Button, { type: "button", size: "sm", disabled: busy, onClick: function () { toggle(plugin); } }, plugin.enabled === false ? (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用") : (globalThis.__dshTavernT?.("common.d989e551") ?? "停用")),
                             canCheckPluginUpdates(plugin) ? updateAction(plugin) : null,
-                            (managed || plugin.source.kind === "builtin") ? null : h(kit.Button, { type: "button", danger: true, size: "sm", disabled: busy, onClick: function () { void remove(plugin); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")));
+                            (managed || plugin.source.kind === "builtin") ? null : h(kit.Button, { type: "button", variant: "ghost", danger: true, size: "sm", disabled: busy, onClick: function () { void remove(plugin); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")));
                     return h(ui.PluginRowUi, {
                         key: plugin.folder, name: plugin.name, version: plugin.version, state: plugin.state,
                         icon: h("span", { className: "dsh-tavern-user-plugin-icon" + (hasOwnIcon ? " is-builtin" : ""), "aria-hidden": true },
@@ -528,7 +530,7 @@
                 manageOpen ? h(StagePackView, {view:ui=>ui.mods.ModManager, rpc, onClose:()=>setManageOpen(false)}) : null,
                 h(kit.Stack, { gap: 8, "data-plugin-folder": "" },
                     h(kit.Text, { tone: "secondary", variant: "caption", title: data ? data.dir : "" }, data ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("settings.2b0deca7", { p0: data.dir }) : ("插件文件夹：" + data.dir)) : ""),
-                    h(kit.Button, { type: "button", variant: "outline", disabled: busy, onClick: function () { void rpc("openUserPluginsFolder").catch(function (err) { setError(String(err && err.message || err)); }); } }, (globalThis.__dshTavernT?.("settings.641ed25f") ?? "打开插件文件夹")))));
+                    h(kit.Button, { type: "button", variant: "secondary", disabled: busy, onClick: function () { void rpc("openUserPluginsFolder").catch(function (err) { setError(String(err && err.message || err)); }); } }, (globalThis.__dshTavernT?.("settings.641ed25f") ?? "打开插件文件夹")))));
         }
 
         // @include modules/global-settings.js

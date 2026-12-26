@@ -1,5 +1,5 @@
 import React from 'react'
-import { Alert, Badge, Button, Checkbox, Field, IconButton, Inline, Input, List, ListItem, ListRow, SearchInput, Section, Select, Stack, Text } from '@dsh-tavern/ui'
+import { ActionInput, SettingRow, Switch, Alert, Badge, Button, Checkbox, Field, IconButton, Inline, Input, List, ListItem, ListRow, SearchInput, Section, Select, Stack, Text } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge'
 
 type Rule = { only: string[]; allowFallbacks: boolean }
@@ -22,6 +22,7 @@ type Model = {
 }
 function Upstreams({ model: m }: { model: Model }) {
   const { tr, formatPricePerMillion: price } = m
+  const cacheOnly = tr('providerRouting.cacheOnly', '仅看支持缓存')
   const filter = tr('providerRouting.filterPlaceholder', '按名称或量化过滤…')
   return <Stack gap={8}>
     <Inline>
@@ -33,7 +34,7 @@ function Upstreams({ model: m }: { model: Model }) {
     {m.nanoError && <Alert tone="error" role="alert">{m.nanoError}</Alert>}
     {!!m.nanoResult && <>
       <SearchInput value={m.nanoFilter} label={filter} placeholder={filter} onChange={e => m.setNanoFilter(e.target.value)} onClear={() => m.setNanoFilter('')} />
-      <Checkbox label={tr('providerRouting.cacheOnly', '仅看支持缓存')} checked={m.nanoCacheOnly} onCheckedChange={m.setNanoCacheOnly} />
+      <SettingRow title={cacheOnly}><Switch label={cacheOnly} checked={m.nanoCacheOnly} onCheckedChange={m.setNanoCacheOnly} /></SettingRow>
       {!m.filteredNanoProviders.length && <Text tone="secondary">{tr('providerRouting.noMatchingUpstreams', '没有匹配的上游提供商')}</Text>}
       <List>{m.filteredNanoProviders.map(item => {
         const cache = price(item.pricing?.cacheReadInputPer1kTokens)
@@ -64,8 +65,9 @@ function Upstreams({ model: m }: { model: Model }) {
 export function ProviderRoutingUi(m: Model) {
   const { tr, activeEntry, configuredEntries, busy } = m
   const custom = tr('providerRouting.customModelOption', '手动输入模型 ID…')
+  const fallback = tr('providerRouting.allowFallbacks', '允许在指定上游不可用时回退到其他上游（allow_fallbacks）')
   const onlyLabel = tr('providerRouting.onlyLabel', '固定上游提供商（only）')
-  return <TavernUiRoot><Section variant="plain" collapsible open={m.expanded} onOpenChange={m.setExpanded}
+  return <TavernUiRoot><Section variant="settings" collapsible open={m.expanded} onOpenChange={m.setExpanded}
     title={tr('providerRouting.title', '模型上游路由（固定提供商）')}
     helpLabel={tr('providerRouting.helpLabel', '模型上游路由说明')}
     help={tr('providerRouting.helpText', '为 NanoGPT、OpenRouter 等聚合渠道的指定模型固定上游提供商（请求体注入 provider.only 与 allow_fallbacks），有助于稳定 Prompt Cache 命中率。改完立即生效，不用点应用。')}
@@ -91,15 +93,13 @@ export function ProviderRoutingUi(m: Model) {
       {activeEntry.only.length ? <Inline>{activeEntry.only.map(id => <Inline key={id} gap={4}>
         <Text>{id}</Text><IconButton name="close" label={tr('providerRouting.removeUpstream', '移除 {p0}', { p0: id })} size="sm" disabled={busy} onClick={() => m.handleRemoveOnly(id)} />
       </Inline>)}</Inline> : <Text variant="caption" tone="secondary">{tr('providerRouting.emptyHint', '未配置固定上游；将按渠道默认策略自动路由。')}</Text>}
-      <Inline wrap={false}><Stack grow><Input aria-label={onlyLabel} value={m.manualInput} disabled={busy || !m.activeModel}
+      <ActionInput aria-label={onlyLabel} value={m.manualInput} disabled={busy || !m.activeModel}
         placeholder={tr('providerRouting.manualPlaceholder', '手动输入提供商 ID，逗号分隔（如 creekside, inferact）')}
-        onChange={e => m.setManualInput(e.target.value)} onKeyDown={e => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); m.handleAddManual() }
-        }} /></Stack>
-        <Button disabled={busy || !m.activeModel || !m.manualInput.trim()} onClick={m.handleAddManual}>{tr('providerRouting.add', '添加')}</Button>
-      </Inline>
-      <Checkbox label={tr('providerRouting.allowFallbacks', '允许在指定上游不可用时回退到其他上游（allow_fallbacks）')}
-        checked={activeEntry.allowFallbacks} disabled={busy || !activeEntry.only.length} onCheckedChange={m.handleToggleFallbacks} />
+        onChange={m.setManualInput} actionLabel={tr('providerRouting.add', '添加')} onAction={() => m.handleAddManual()} />
+      <SettingRow title={fallback}>
+        <Switch label={fallback} checked={activeEntry.allowFallbacks} disabled={busy || !activeEntry.only.length}
+          onCheckedChange={m.handleToggleFallbacks} />
+      </SettingRow>
       {m.statusText && <Text role="status">{m.statusText}</Text>}
       {m.error && <Alert role="alert" tone="error">{m.error}</Alert>}
       {m.isNanoGpt && <Upstreams model={m} />}

@@ -1,7 +1,7 @@
 import React, { type ReactNode } from 'react'
 import {
   Alert, Badge, Button, Dropdown, EmptyState, HelpTip, Icon, IconButton, Inline,
-  Input, PanelPage, PanelSkeleton, Section, Select, SettingRow, Spinner, Stack, Switch, Text,
+  Grid, Input, PanelHeader, PanelPage, PanelSkeleton, Section, Select, SettingRow, Spinner, Stack, Switch, Text,
   registerIcons, type PanelSkeletonProps,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
@@ -35,7 +35,7 @@ function Group({ title, meta, help, foldKey, defaultFolded, action, className, c
 type FieldOption = { value: any; label: string; group?: string; note?: string; title?: string; disabled?: boolean }
 type FieldProps = {
   kind?: 'menu' | 'text' | 'number'; label: string; controlLabel?: string; hideLabel?: boolean
-  secret?: boolean; unit?: string; integer?: boolean; announceValue?: boolean; className?: string
+  fullWidth?: boolean; secret?: boolean; unit?: string; integer?: boolean; announceValue?: boolean; className?: string
   value: any; options?: FieldOption[]; disabled?: boolean
   error?: string; help?: ReactNode; placeholder?: string; maxLength?: number; min?: number; max?: number; step?: number
   validate?: (value: any) => string; onCommit: (value: any) => void | Promise<void>
@@ -84,11 +84,11 @@ function Field({ kind, label, controlLabel, hideLabel, value, options = [], erro
   const name = controlLabel || label
   const selected = options.findIndex(option => Object.is(option.value, value))
   const control = kind === 'menu'
-    ? <Select label={name} className={props.className} aria-label={props.announceValue !== false ? name + '：' + (options[selected]?.label ?? '') : undefined} value={selected < 0 ? '' : String(selected)} options={options.map((option, index) => ({ value: String(index), label: option.label, group: option.group, description: option.note ?? option.title, disabled: option.disabled }))}
+    ? <Select fullWidth={props.fullWidth || props.className === 'dsh-tavern-model-pick' || props.className === 'dsh-tavern-effort-pick'} label={name} className={props.className} aria-label={props.announceValue !== false ? name + '：' + (options[selected]?.label ?? '') : undefined} value={selected < 0 ? '' : String(selected)} options={options.map((option, index) => ({ value: String(index), label: option.label, group: option.group, description: option.note ?? option.title, disabled: option.disabled }))}
         disabled={props.disabled} placeholder={props.placeholder} onValueChange={index => { const option = options[Number(index)]; if (option) onCommit(option.value) }} />
     : <Editable {...props} label={name} value={value} kind={kind} error={error} validate={validate} onCommit={onCommit} numberProblem={numberProblem} />
   if (hideLabel) return control
-  return <SettingRow title={label} help={helpContent(help)} helpLabel={helpLabel(label)}>
+  return <SettingRow title={label} layout={kind === 'text' && props.fullWidth ? 'vertical' : 'horizontal'} help={helpContent(help)} helpLabel={helpLabel(label)}>
     {control}{kind === 'menu' && error ? <Text as="span" role="alert" tone="error">{error}</Text> : null}
   </SettingRow>
 }
@@ -97,7 +97,7 @@ export function SettingsFieldUi(props: FieldProps) {
 }
 
 function Row({ label, help, className, children }: { label: string; help?: ReactNode; className?: string; children?: ReactNode }) {
-  return <SettingRow title={label} help={helpContent(help)} helpLabel={helpLabel(label)} className={className}>{children}</SettingRow>
+  return <SettingRow layout="vertical" title={label} help={helpContent(help)} helpLabel={helpLabel(label)} className={className}><Grid min={122} gap={8}>{children}</Grid></SettingRow>
 }
 function SwitchRow({ label, help, checked, disabled, onChange, status }: {
   label: string; help?: ReactNode; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void; status?: ReactNode
@@ -159,13 +159,12 @@ export function ConversationSettingsUi({ playable, regionLabel, emptyLabel, scop
   templateAction, templateActionLabel, saveLabel, restoreLabel, onSave, onRestore, error, notice, children }: PageProps) {
   return <TavernUiRoot><PanelPage className="dsh-session-settings" role="region" aria-label={regionLabel}>
     {!playable ? <Empty text={emptyLabel} /> : <>
-      <Inline className="dsh-session-bar" align="center">
-        <Text as="span" className="dsh-session-scope">{scope} <HelpTip label={helpLabel(regionLabel)}>{scopeHelp}</HelpTip></Text>
+      <PanelHeader title={regionLabel} help={scope + "。" + scopeHelp} helpLabel={helpLabel(regionLabel)}>
         <Text as="span" tone="secondary" variant="caption" role="status" data-state={saveState}>{saveText}</Text>
         <Dropdown label={templateActionLabel || templateLabel} disabled={Boolean(templateAction)} items={[
           { id: 'save', label: saveLabel }, { id: 'restore', label: restoreLabel },
         ]} onSelect={id => { if (id === 'save') onSave(); else if (id === 'restore') onRestore() }} />
-      </Inline>
+      </PanelHeader>
       {error ? <Problem text={error} /> : notice ? <Text as="p" role="status" tone="secondary" variant="caption">{notice}</Text> : null}
       {children}
     </>}

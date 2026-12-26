@@ -174,6 +174,7 @@
 				return h(tavernModernUi.workbenches.CardLibrary.CardBatchToolbarUi, {
 					notice, label: (globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),
 					exitLabel: (globalThis.__dshTavernT?.("common.c194fdd6") ?? "退出多选"),
+					selectedCount: selected.length,
 					count: selected.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.ecf401e4", { p0: selected.length }) : ("已选 " + selected.length + " 张")) : (globalThis.__dshTavernT?.("cardList.f43e0937") ?? "点卡片选择"),
 					selectLabel: allSelected ? (globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选") : (globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选"),
 					deleteLabel: running.current ? (globalThis.__dshTavernT?.("common.91647936") ?? "正在删除…") : (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),

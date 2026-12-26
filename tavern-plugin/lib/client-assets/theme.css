@@ -2282,10 +2282,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-stage .ap-section-head { min-height: 34px; margin-bottom: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--ap-border); }
 .ap-stage .ap-section-head h3, .ap-stage legend { gap: 8px; font-size: var(--fork-fs-body); letter-spacing: .24em; }
 .ap-stage .ap-section-body > .ap-opening-picker:not(.is-compact) { max-width: 420px; }
-/* 本局设置 uses PanelPage. The toolbar keeps long save messages beside the template menu. */
 .dt-page.dsh-session-settings { max-width: 760px; background: transparent; }
-.dsh-session-bar { display: flex; align-items: center; gap: 10px; min-height: 36px; }
-.dsh-session-scope { display: inline-flex; align-items: center; gap: 2px; min-width: 0; margin-right: auto; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 /* 后台模型: model · effort side by side at the right edge, the effort wrapping under the model when the row is narrow. */
 .dsh-session-model-picks { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 2px; min-width: 0; }
 .dsh-session-request-tools-group { margin-top: 14px; }

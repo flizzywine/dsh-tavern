@@ -260,21 +260,18 @@ function PcPresetNumberField({
   onSelectPreset, onOpenCustom, onDraftChange, onCommit
 }) {
   return h(WorkbenchField, { label, help, hint },
-    h('div', { className: 'pc-chip-group', role: 'group', 'aria-label': groupAriaLabel },
-      presets.map(opt => h(WorkbenchChip, {
-        key: opt.value, active: !customOpen && value === opt.value, disabled,
-        title: presetTitle(opt), onClick: () => onSelectPreset(opt)
-      }, opt.label)),
-      h(WorkbenchChip, { active: customOpen || !isPreset, disabled, title: customChipTitle, onClick: onOpenCustom }, customChipLabel)),
-    (customOpen || !isPreset) ? h('div', { className: 'pc-btn-row' },
-      h(kit.Input, {
-        type: 'number', min, max, step: 1, className: 'pc-input is-num', 'aria-label': inputAriaLabel,
-        placeholder, value: draft, disabled,
-        onChange: e => onDraftChange(e.target.value),
-        onKeyDown: e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); onCommit() } }
-      }),
-      h('span', { className: 'pc-hint' }, unit),
-      h(WorkbenchButton, { small: true, primary: true, disabled, onClick: onCommit }, (globalThis.__dshTavernT?.("plotCompassPanel.4562024d") ?? "应用"))) : null)
+    h(kit.Select, {
+      'aria-label': groupAriaLabel, fullWidth: true, disabled,
+      value: customOpen || !isPreset ? 'custom' : String(value),
+      options: [...presets.map(opt => ({ value: String(opt.value), label: opt.label, description: presetTitle(opt) })),
+        { value: 'custom', label: customChipLabel, description: customChipTitle }],
+      onValueChange: next => next === 'custom' ? onOpenCustom() : onSelectPreset(presets.find(opt => String(opt.value) === next))
+    }),
+    (customOpen || !isPreset) ? h(kit.ActionInput, {
+      type: 'number', min, max, step: 1, 'aria-label': inputAriaLabel, placeholder, value: draft, disabled,
+      onChange: onDraftChange, onAction: () => onCommit(), actionVariant: 'secondary',
+      actionLabel: (globalThis.__dshTavernT?.("plotCompassPanel.4562024d") ?? "应用") + ' · ' + unit
+    }) : null)
 }
 
 function pcMetaLine(label, value, { subtle = false, title } = {}) {
@@ -2388,13 +2385,12 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         helpTitle: (globalThis.__dshTavernT?.("plotCompassPanel.097cdc5d") ?? "无输出超时上限"), help: PC_HELP.idleTimeout,
         sub: (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.664849fb", { p0: Math.round(idleTimeoutSec / 60), p1: idleTimeoutSec }) : (`当前：连续 ${Math.round(idleTimeoutSec / 60)} 分钟（${idleTimeoutSec} 秒）无有效输出后停止等待`))
       },
-        h('div', { className: 'pc-chip-group', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.9e7e158e") ?? "剧情罗盘无输出超时上限") },
-          PC_IDLE_TIMEOUT_PRESETS.map(opt => h(kit.Button, {
-            key: opt.value, type: 'button',
-            size: 'sm', pill: true, variant: idleTimeoutSec === opt.value ? 'soft' : 'outline',
-            'aria-pressed': idleTimeoutSec === opt.value ? 'true' : 'false',
-            disabled: Boolean(busyAction), onClick: () => saveIdleTimeout(opt.value)
-          }, opt.label))))),
+        h(kit.Segmented, {
+          'aria-label': globalThis.__dshTavernT?.("plotCompassPanel.9e7e158e") ?? "剧情罗盘无输出超时上限",
+          options: PC_IDLE_TIMEOUT_PRESETS.map(opt => ({ ...opt, value: String(opt.value) })),
+          fullWidth: true, size: 'sm', value: String(idleTimeoutSec), disabled: Boolean(busyAction),
+          onValueChange: value => saveIdleTimeout(Number(value))
+        }))),
 
     h(WorkbenchSection, {
       title: (globalThis.__dshTavernT?.("fullTemplateExecutor.4e3305a5") ?? "调试日志"),

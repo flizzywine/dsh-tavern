@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react'
-import { Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Icon, IconButton, Inline, Link, List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton, Progress, ScrollStack, Section, Segmented, Select, Stack, SubpageHeader, Switch, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
+import { ActionDock, SelectionBar, Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Icon, IconButton, Inline, Link, List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton, Progress, ScrollStack, Section, Segmented, Select, Stack, SubpageHeader, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 type Model = Record<string, any>
@@ -45,10 +45,10 @@ function TransferContent({ model: m }: { model: Model }) {
     if (!catalog) return <ScrollStack ref={bodyRef}>{progress({ title: t('transfer.e6da6485', '未能获取本机可迁移数据'), detail: t('transfer.5bdcffc3', '请检查上方错误提示，或点击下方按钮重新加载'), showMeter: false, action: <Button size="sm" disabled={busy || loadingCatalog} onClick={() => void m.refresh()}>{t('common.5982c44c', '重新加载')}</Button> })}</ScrollStack>
     const renderedGroups = groups.map((group: Model) => ({ ...group, parts: parts.filter((part: Model) => part.group === group.id) })).filter((group: Model) => group.parts.length)
     return <ScrollStack ref={bodyRef}>
-      <Toolbar wrap><Text>{t('transfer.c49358fe', '快速选择')}</Text><Button size="sm" disabled={busy || loadingCatalog} onClick={() => m.quickSelect('all')}>{t('common.778fc8f9', '全部')}</Button><Button size="sm" disabled={busy || loadingCatalog} onClick={() => m.quickSelect('domains')}>{t('transfer.5958b628', '设定与写法')}</Button><Button size="sm" disabled={busy || loadingCatalog} onClick={() => { m.setSelected({}); m.setExported(null) }}>{t('common.84fcd70d', '清空')}</Button></Toolbar>
+      <SelectionBar count={stats.count} clearLabel={t('transfer.c49358fe', '快速选择')} label={t('common.bdf9c08e', stats.count + ' 项', { p0: stats.count })}><Button size="sm" disabled={busy || loadingCatalog} onClick={() => m.quickSelect('all')}>{t('common.778fc8f9', '全部')}</Button><Button size="sm" disabled={busy || loadingCatalog} onClick={() => m.quickSelect('domains')}>{t('transfer.5958b628', '设定与写法')}</Button><Button size="sm" disabled={busy || loadingCatalog} onClick={() => { m.setSelected({}); m.setExported(null) }}>{t('common.84fcd70d', '清空')}</Button></SelectionBar>
       {renderedGroups.length ? renderedGroups.map((group: Model) => <Stack key={group.id} gap={8}><Text variant="bodyStrong">{group.title}</Text>{group.parts.map(renderExportPart)}</Stack>) : progress({ title: loadingCatalog ? t('transfer.29d5d004', '正在加载可迁移的数据…') : t('transfer.1190ee84', '暂无可导出的板块数据'), detail: loadingCatalog ? t('transfer.0b6293c8', '正在读取本机人物卡、世界书、预设与对话记录') : t('transfer.298ed9f5', '本机尚未发现可迁移的数据板块'), showMeter: loadingCatalog })}
       {exported && <><Card><Inline gap={8}><Badge>DSHT</Badge><Stack gap={4}><Text>{exported.name}</Text><Text variant="caption">{m.fmtBytes(exported.bytes) + ' · ' + (exported.totals ? t('common.bdf9c08e', exported.totals.items + ' 项', { p0: exported.totals.items }) : '')}</Text></Stack>
-        {exportRef.current?.url && !m.hasNativeDownload() ? <Link variant="pill" href={exportRef.current.url} download={exportRef.current.filename} role="button">{t('transfer.386610f1', '保存到手机')}</Link> : <Button variant="primary" disabled={busy || m.savingExport} onClick={() => m.saveExport(exportRef.current)}>{t('transfer.386610f1', '保存到手机')}</Button>}
+        {exportRef.current?.url && !m.hasNativeDownload() ? <Link variant="pill" href={exportRef.current.url} download={exportRef.current.filename} role="button">{t('transfer.386610f1', '保存到手机')}</Link> : <Button disabled={busy || m.savingExport} onClick={() => m.saveExport(exportRef.current)}>{t('transfer.386610f1', '保存到手机')}</Button>}
         <Button disabled={busy} onClick={m.submitExport}>{t('transfer.76b77a20', '再导出')}</Button></Inline></Card>
         <Text variant="caption">{t('transfer.ac104bdc', '点「保存到手机」后没有弹出保存位置，是当前窗口不支持下载：把酒馆地址复制到系统浏览器（Chrome 等）打开，在那里再导出一次，文件会进手机的「下载」。') + t('transfer.02b2045d', '包在服务端保留一小时，期间同一个「保存到手机」可以反复点。') + t('transfer.72c98d9d', '保存到手机「下载」时后缀可能被系统改成 .bin（系统按下载类型改名，内容仍是完整包），导入时直接选这个文件即可。')}</Text></>}
     </ScrollStack>
@@ -82,7 +82,7 @@ function TransferContent({ model: m }: { model: Model }) {
     </ScrollStack>
     if (state.stage === 'reading' || !state.bundle) { const uploading = state.readPhase === 'uploading' && state.uploadPercent !== 100; return <ScrollStack ref={bodyRef}>{progress({ title: (uploading ? t('transfer.5a6fb9be', '正在上传 ') : t('transfer.6d5f6b22', '正在读取 ')) + (state.fileName || t('transfer.d2ed9ecd', '迁移包')) + '…', detail: uploading ? t('transfer.74174a76', '正在上传包文件到本机服务') : t('transfer.afcbf811', '正在解析并校验包内文件与本机冲突'), percent: uploading && typeof state.uploadPercent === 'number' ? state.uploadPercent : null, meterLabel: t('transfer.6e27a903', '读取导入包进度') })}</ScrollStack> }
     const bundle = state.bundle || { parts: [] }, totals = m.planTotals(bundle, state.policies, state.selection), undoToken = state.undoToken || state.result?.undoToken || ''
-    return <ScrollStack ref={bodyRef}>
+    return <><ScrollStack ref={bodyRef}>
       <Card><Text>{bundle.name || state.fileName}</Text><Inline gap={8}><Text variant="caption">{(bundle.source?.tavern ? t('transfer.52a9afb4', '来自 ' + bundle.source.tavern + ' · ', { p0: bundle.source.tavern }) : '') + m.fmtBytes(bundle.bytes)}</Text>{Boolean(bundle.createdAt) && <Text variant="caption">{t('transfer.6359ac7f', '导出于 ' + m.fmtTime(bundle.createdAt), { p0: m.fmtTime(bundle.createdAt) })}</Text>}</Inline>{bundle.issues?.length > 0 && <Alert tone="warning">{t('transfer.a3e23500', '有 ' + bundle.issues.length + ' 项损坏，已跳过：' + bundle.issues[0], { p0: bundle.issues.length, p1: bundle.issues[0] })}</Alert>}</Card>
       {!bundle.parts?.length && <EmptyState title={t('transfer.50b74cf8', '该导出包内没有可导入的数据')} description={t('transfer.24dd694f', '包内未包含可识别的数据板块，可重新选择其他导出包')} />}
       {(bundle.parts || []).map((part: Model) => importPart(part, state))}
@@ -92,19 +92,20 @@ function TransferContent({ model: m }: { model: Model }) {
         {undoToken && !state.undo && <Button danger disabled={busy} onClick={m.undoImport}>{t('transfer.3b0a07a1', '撤销本次导入')}</Button>}
         {state.undo && <Text variant="caption">{t('transfer.23dc37c4', '已撤销 ') + (state.undo.removed || []).length + t('common.12de8e12', ' 项') + ((state.undo.skipped || []).length ? t('transfer.ab379062', '；跳过 ' + state.undo.skipped.length + ' 项（' + state.undo.skipped.map((row: Model) => (row.path || row.title) + '：' + row.reason).slice(0, 3).join('；') + '）', { p0: state.undo.skipped.length, p1: state.undo.skipped.map((row: Model) => (row.path || row.title) + '：' + row.reason).slice(0, 3).join('；') }) : '')}</Text>}
         <Button disabled={busy} onClick={() => m.setImporting(null)}>{t('transfer.ef40736e', '再导入一个包')}</Button></Card> : null}
-      {state.stage !== 'done' && <Toolbar wrap><Inline gap={8}>
+      </ScrollStack>
+      {state.stage !== 'done' && <ActionDock label={t('common.60e2bcad', '导入')}><Inline gap={8}>
         {(totals.added > 0 || (!totals.overwritten && !totals.merged)) && <Text>{t('transfer.9b3102c2', '新增 ' + totals.added + ' 项', { p0: totals.added })}</Text>}{totals.overwritten > 0 && <Text>{t('transfer.17d89192', '覆盖 ') + totals.overwritten + t('common.12de8e12', ' 项')}</Text>}{totals.merged > 0 && <Text>{t('transfer.01b6995f', '合并 ') + totals.merged + t('common.12de8e12', ' 项')}</Text>}<Text>{t('transfer.b2fffdb5', '跳过 ' + totals.skipped + ' 项', { p0: totals.skipped })}</Text>
         {totals.conflicts > 0 && <Text>{t('transfer.1f73eb9f', '其中 ' + totals.conflicts + ' 项同名会加副本', { p0: totals.conflicts })}</Text>}{totals.overwriteConflicts > 0 && <Text>{t('transfer.2dff2afd', '其中 ' + totals.overwriteConflicts + ' 项同名插件数据会被覆盖', { p0: totals.overwriteConflicts })}</Text>}{totals.merged > 0 && <Text>{t('transfer.dea0ad49', '酒馆设置将按白名单合并（写入前备份）')}</Text>}{state.policies?.chats === 'latest' && <Text>{t('transfer.7a30c9eb', '对话只带最新进度，可回退的存档点不导')}</Text>}{state.stage === 'applying' && <Text>{m.applyProgressText()}</Text>}
-      </Inline><Button variant="primary" disabled={busy || totals.applyCount === 0} onClick={m.applyImport} title={state.stage === 'applying' ? t('transfer.329c7b38', '导入还在进行，大包可能要几分钟') : ''}>{busy ? t('transfer.de56a0bf', '导入中…') : t('transfer.de6433b7', '确认导入')}</Button></Toolbar>}
-    </ScrollStack>
+      </Inline><Button variant="primary" disabled={busy || totals.applyCount === 0} onClick={m.applyImport} title={state.stage === 'applying' ? t('transfer.329c7b38', '导入还在进行，大包可能要几分钟') : ''}>{busy ? t('transfer.de56a0bf', '导入中…') : t('transfer.de6433b7', '确认导入')}</Button></ActionDock>}
+    </>
   }
   return <PanelPage><PanelHeader title={t('transfer.408b2790', '导出与导入')} help={t('transfer.9e372366', '把选中的板块打成一个 .dshtransfer，换台机器再整包读回来')}><Button size="sm" disabled={busy || loadingCatalog} onClick={() => void m.refresh()}>{loadingCatalog ? t('common.300ee3de', '加载中…') : t('common.38108eaa', '刷新')}</Button></PanelHeader>
-    <Segmented value={mode} onValueChange={setMode} options={[{ value: 'export', label: t('common.18889679', '导出') }, { value: 'import', label: t('common.60e2bcad', '导入') }]} />
+    <Segmented fullWidth value={mode} onValueChange={setMode} options={[{ value: 'export', label: t('common.18889679', '导出') }, { value: 'import', label: t('common.60e2bcad', '导入') }]} />
     {error && <Alert tone="error">{error}</Alert>}
     <input ref={fileInput} type="file" accept=".dshtransfer,.zip,.bin,application/octet-stream" hidden onChange={m.pickImportFile} />
     {mode === 'export' ? renderExport() : renderImport()}
     {mode === 'export' && exportInfo && <ProgressBox title={exportInfo.title} detail={exportInfo.detail} percent={exportInfo.percent} meterLabel={t('transfer.1baef607', '导出进度')} />}
-    {mode === 'export' && <Stack gap={8}><Inline gap={8}><Text>{t('transfer.5edd705b', stats.kinds + ' 个板块', { p0: stats.kinds })}</Text><Text>{t('common.bdf9c08e', stats.count + ' 项', { p0: stats.count })}</Text><Text>{t('transfer.e5c0719e', '约 ' + m.fmtBytes(stats.bytes), { p0: m.fmtBytes(stats.bytes) })}</Text>{chatsSelected && <Text>{t('transfer.1d5238e0', '对话按实际大小打包')}</Text>}{stats.bytes > 1024 ** 3 && <Text>{t('transfer.9d03f1ae', '所选内容超过 1 GiB，压缩后可能需要分批导出')}</Text>}{exportInfo && <Text>{exportInfo.summary}</Text>}</Inline><Inline justify="between"><Inline gap={8}><Switch label={t('transfer.4ad41a13', '含对话配图')} checked={includeImages} disabled={busy || !chatsSelected} onCheckedChange={setIncludeImages} /><Text>{t('transfer.4ad41a13', '含对话配图')}</Text></Inline><Button variant="primary" disabled={busy || loadingCatalog || !stats.count} onClick={m.submitExport}>{exportInfo ? t('transfer.5a2a77fe', '打包中…') : t('transfer.95d33861', '生成导出包')}</Button></Inline></Stack>}
+    {mode === 'export' && <ActionDock label={t('common.18889679', '导出')}><Stack gap={8}><Inline gap={8}><Text>{t('transfer.5edd705b', stats.kinds + ' 个板块', { p0: stats.kinds })}</Text><Text>{t('common.bdf9c08e', stats.count + ' 项', { p0: stats.count })}</Text><Text>{t('transfer.e5c0719e', '约 ' + m.fmtBytes(stats.bytes), { p0: m.fmtBytes(stats.bytes) })}</Text>{chatsSelected && <Text>{t('transfer.1d5238e0', '对话按实际大小打包')}</Text>}{stats.bytes > 1024 ** 3 && <Text>{t('transfer.9d03f1ae', '所选内容超过 1 GiB，压缩后可能需要分批导出')}</Text>}{exportInfo && <Text>{exportInfo.summary}</Text>}</Inline><Inline justify="between"><Checkbox label={t('transfer.4ad41a13', '含对话配图')} checked={includeImages} disabled={busy || !chatsSelected} onCheckedChange={setIncludeImages} /><Button variant="primary" disabled={busy || loadingCatalog || !stats.count} onClick={m.submitExport}>{exportInfo ? t('transfer.5a2a77fe', '打包中…') : t('transfer.95d33861', '生成导出包')}</Button></Inline></Stack></ActionDock>}
   </PanelPage>
 }
 
@@ -150,7 +151,7 @@ function ResourceRow({ item, model: m }: { item: Model; model: Model }) {
 }
 
 export function ResourcesToolbarUi({ toolbar, importButton }: { toolbar: (extra: ReactNode) => ReactNode; importButton: ReactNode }) {
-  return <Toolbar><Stack grow>{toolbar(importButton)}</Stack></Toolbar>
+  return <Toolbar wrap={false}><Stack grow>{toolbar(importButton)}</Stack></Toolbar>
 }
 
 export function ResourcesDetailUi(p: { title: string; stats: string; tags: ReactNode; more: ReactNode; onBack: () => void; onRename: () => void; busy: boolean }) {

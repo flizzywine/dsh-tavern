@@ -108,15 +108,20 @@ test('模型编辑器同时挂载并行数和上游路由，重开后各只出�
   await only.fill('north,south')
   await only.press('Enter')
   await page.getByRole('button', { name: '移除 south' }).waitFor()
+  const fallback = page.getByRole('switch', { name: /允许在指定上游不可用时回退/ })
+  await fallback.click()
+  await page.getByRole('switch', { name: /允许在指定上游不可用时回退/, checked: true }).waitFor()
   const toggle = page.getByRole('button', { name: '切换编辑器' })
   await toggle.click()
   await limit.waitFor({ state: 'detached' })
   await toggle.click()
   assert.equal(await limit.inputValue(), '6')
   await page.getByRole('button', { name: '移除 north' }).waitFor()
+  assert.equal(await fallback.getAttribute('aria-checked'), 'true')
   assert.deepEqual(calls.filter(c => c.method === 'updateTavernSettings').map(c => c.args.patch), [
     { providerParallelism: { provider: 'test', limit: 6 } },
     { modelProviderRouting: { provider: 'test', model: 'demo', only: ['north', 'south'], allowFallbacks: false } },
+    { modelProviderRouting: { provider: 'test', model: 'demo', only: ['north', 'south'], allowFallbacks: true } },
   ])
 })
 

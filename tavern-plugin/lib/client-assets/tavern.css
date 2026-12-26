@@ -1187,8 +1187,6 @@ body.dsh-tavern-picker-open #auto-message-notification-container { visibility: h
 .dsh-tavern-script-pages { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 8px 12px; border-top: 1px solid var(--dsw-alias-border-l2); }
 .dsh-tavern-script-pages [role="status"] { color: var(--fork-ink-2); white-space: nowrap; font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; }
 .dsh-tavern-presets { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; color: var(--dsw-alias-label-primary); background: var(--dsw-specific-sidebar-fill); }
-.dsh-tavern-preset-row { margin-bottom: 8px; padding: 9px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; background: var(--dsw-alias-interactive-bg-hover); }
-.dsh-tavern-preset-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin-top: 8px; }
 .dsh-tavern-preset-summary { margin-bottom: 10px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--dsh-tavern-accent) 35%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--dsh-tavern-accent) 8%, transparent); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.5; }
 .dsh-tavern-external-preset-notice { padding: 14px 16px; font-size: 14px; line-height: 1.7; }
 .dsh-tavern-external-preset-notice p { margin: 4px 0 0; }
@@ -3618,20 +3616,11 @@ select.dsh-tavern-update-source { padding-right: 24px; background-position: righ
 .dsh-tavern-resource-body { padding: 12px 16px 24px; }
 
 /* One row style: quiet bordered card, accent border on hover, soft tint when selected. */
-.dsh-tavern-presets .dsh-tavern-preset-row,
 .dsh-tavern-presets .dsh-tavern-prompt-row {
   box-sizing: border-box; margin: 0 0 6px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px;
   background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); box-shadow: none;
   transition: border-color 140ms ease, background 140ms ease;
 }
-:is(.dsh-tavern-presets .dsh-tavern-preset-row):hover {
-  border-color: var(--dsh-tavern-accent-border); background: var(--dsw-specific-input-major);
-}
-
-/* Presets: title + meta left, single compact action right. */
-.dsh-tavern-presets .dsh-tavern-preset-row { display: flex; align-items: center; gap: 12px; }
-.dsh-tavern-presets .dsh-tavern-preset-row-actions { flex: none; margin: 0; }
-
 /* Prompt rows (system prompts, DSH presets): neutral accent bar instead of blue. */
 .dsh-tavern-presets .dsh-tavern-prompt-row { padding: 0; overflow: hidden; border-left: 1px solid var(--dsw-alias-border-l2); }
 .dsh-tavern-presets .dsh-tavern-prompt-row:hover { border-color: var(--dsh-tavern-accent-border); }

@@ -229,13 +229,12 @@ function createConversationSettingsModule({
             ...catalog.flatMap(group => group.models.map(model => ({ value: JSON.stringify({ provider: group.provider, model: model.id }), label: model.name || model.id, group: group.providerName || group.provider })))];
         const effort = selection?.reasoningEffort || "";
         return h(SessionRow, { label, help: helpText ? help(label, helpText) : null, className: "dsh-session-model" },
-            h("span", { className: "dsh-session-model-picks" },
-                h(SessionField, { kind: "menu", label: controlLabel, hideLabel: true, value: key, disabled, options: models, onCommit: value => onModel(value ? JSON.parse(value) : null) }),
-                scoring ? null : h(SessionField, { kind: "menu", label: effortLabel, hideLabel: true, value: effort, disabled: disabled || !key || !efforts.length,
+                h(SessionField, { kind: "menu", fullWidth: true, label: controlLabel, hideLabel: true, value: key, disabled, options: models, onCommit: value => onModel(value ? JSON.parse(value) : null) }),
+                scoring ? null : h(SessionField, { kind: "menu", fullWidth: true, label: effortLabel, hideLabel: true, value: effort, disabled: disabled || !key || !efforts.length,
                     options: [{ value: "", label: key ? (globalThis.__dshTavernT?.("common.1562044f") ?? "模型默认") : fallback },
                         ...(effort && !efforts.some(item => item.id === effort) ? [{ value: effort, label: effort }] : []),
                         ...efforts.map(item => ({ value: item.id, label: item.name || item.id, note: item.id === "high" ? (globalThis.__dshTavernT?.("common.62b46f24") ?? "推荐") : undefined }))],
-                    onCommit: onEffort })));
+                    onCommit: onEffort }));
     }
     function SessionModelSection({ sessionId, config }) {
         const [problem, write] = useSectionWriter(config);
@@ -340,7 +339,7 @@ function createConversationSettingsModule({
             options: field.options.map(option => ({ value: option.value, label: option.label })), onCommit: onChange });
         // Numbers and text are saved when the field loses focus or on Enter; an empty number keeps the saved value.
         const number = field.type === "number";
-        return h(SessionField, { kind: number ? "number" : "text", label: field.label, help: tip, value: value ?? "", disabled: busy,
+        return h(SessionField, { kind: number ? "number" : "text", fullWidth: !number, label: field.label, help: tip, value: value ?? "", disabled: busy,
             min: field.min, max: field.max, step: field.step, maxLength: field.maxLength, validate: number ? next => next === null ? (globalThis.__dshTavernT?.("common.5956fe52") ?? "请输入数字") : "" : undefined,
             onCommit: next => { if (next !== value) onChange(next); } });
     }

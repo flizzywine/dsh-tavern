@@ -826,22 +826,33 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				extensionCount === 0 && mvuResources.length === 0 ? h("div", { className: "dsh-tavern-worldbook-empty" }, (globalThis.__dshTavernT?.("cardLibrary.acf63b35") ?? "这张人物卡没有可展示的扩展内容")) : null
 			);
 			const selectableResources = availableResources.filter(function (item) { return !Array.isArray(item.boundCards) || item.boundCards.length === 0 || item.boundCards.some(function (boundCard) { return boundCard.path === cardPath; }); });
-			// 剧本 is one row while a script is bound (its menu binds another, imports one and binds it, or 未绑定 unbinds); unbound it
-			// is the first dashed 「＋ 剧本」 chip, which opens the same menu.
 			const SCRIPT_IMPORT = "\u0000import";
 			const scriptOptions = (script ? [{ value: "", label: (globalThis.__dshTavernT?.("cardLibrary.3bf179d8") ?? "未绑定") }] : [])
 				.concat(selectableResources.map(function (item) { return { value: item.path, label: item.title, note: item.path === (script && script.path) && script.chunkCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.75f7d1c9", { p0: script.chunkCount }) : (script.chunkCount + " 段")) : undefined }; }))
 				.concat(script && !selectableResources.some(function (item) { return item.path === script.path; }) ? [{ value: script.path, label: script.title }] : [])
 				.concat([{ value: SCRIPT_IMPORT, label: (globalThis.__dshTavernT?.("cardLibrary.404add4d") ?? "导入新剧本…") }]);
-			const scriptField = h(InlineField, { key: "script", kind: "menu", label: (globalThis.__dshTavernT?.("common.16d62386") ?? "剧本"), value: script ? script.path : "", options: scriptOptions, disabled: scriptBusy, wide: true, hideEmpty: true,
-				help: h(HelpTip, { label: (globalThis.__dshTavernT?.("cardLibrary.e052ccea") ?? "剧本说明") }, (globalThis.__dshTavernT?.("cardLibrary.36232295") ?? "绑定后，新开的游玩按剧本分段推进；更换或解绑会影响用这张卡的剧本对话。")),
-				onCommit: function (value) {
-					if (value === SCRIPT_IMPORT) { if (scriptFileRef.current) scriptFileRef.current.click(); return; }
-					if (!value) return deleteScript();
-					return bindScript(value);
-				},
-				trail: h("input", { ref: scriptFileRef, type: "file", hidden: true, onChange: function (e) { const f = e.target.files && e.target.files[0]; if (f) importScriptFile(f); e.target.value = ""; } }) });
-			const styleSource = styleReference && typeof styleReference.source === "string" ? styleReference.source : "";
+			const scriptLabel = globalThis.__dshTavernT?.("common.16d62386") ?? "剧本";
+            const scriptHelp = h(HelpTip, { label: globalThis.__dshTavernT?.("cardLibrary.e052ccea") ?? "剧本说明" },
+                globalThis.__dshTavernT?.("cardLibrary.36232295") ?? "绑定后，新开的游玩按剧本分段推进；更换或解绑会影响用这张卡的剧本对话。");
+            const pickScript = value => {
+                if (value === SCRIPT_IMPORT) return scriptFileRef.current?.click();
+                return value ? bindScript(value) : deleteScript();
+            };
+            const scriptFile = h("input", { ref: scriptFileRef, type: "file", hidden: true, onChange: event => {
+                const file = event.target.files?.[0];
+                if (file) importScriptFile(file);
+                event.target.value = "";
+            } });
+            const scriptField = script ? h(InlineField, {
+                key: "script", kind: "menu", label: scriptLabel, value: script.path, options: scriptOptions,
+                disabled: scriptBusy, wide: true, help: scriptHelp, onCommit: pickScript, trail: scriptFile
+            }) : h(tavernModernUi.UI.Inline, { key: "script", gap: 4 },
+                h(WorldBookAddMenu, {
+                    label: "添加" + scriptLabel, noun: scriptLabel, text: scriptLabel, disabled: scriptBusy, loading: false,
+                    choices: scriptOptions.map(item => ({ value: item.value, name: item.label, note: item.note || "" })),
+                    onOpen: () => {}, onPick: pickScript
+                }), scriptHelp, scriptFile);
+            const styleSource = styleReference && typeof styleReference.source === "string" ? styleReference.source : "";
 			const globalStyle = styleReference && styleReference.global && styleReference.global.enabled && styleReference.global.source ? styleReference.global.source : "";
 			const globalStyleTitle = globalStyle ? ((availableResources.find(item => item.path === globalStyle) || {}).title || globalStyle.split("/").pop()) : "";
 			const styleOptions = [{ value: "", label: "无参考" }, { value: "global", label: (globalThis.__dshTavernT?.("common.9d728e90") ?? "沿用全局默认"), note: globalStyleTitle ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.31e04d66", { p0: globalStyleTitle }) : ("当前：" + globalStyleTitle)) : undefined }]

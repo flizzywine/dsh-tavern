@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react'
-import { Badge, Card, Inline, Input, PanelHeader, SettingRow, Stack, Text } from '@dsh-tavern/ui'
+import { ActionInput, Grid, HelpTip, Badge, Card, Inline, PanelHeader, PanelPage, SettingRow, Stack, Text } from '@dsh-tavern/ui'
 import { SettingsFieldUi } from './ConversationSettings'
 import { TavernUiRoot } from '../bridge.tsx'
 
@@ -15,27 +15,23 @@ type RowProps = {
 }
 
 export function TavernSettingRowUi({ title, help, helpLabel, note, noteRole, noteTone, className, children }: RowProps) {
-  return <TavernUiRoot><SettingRow title={title} help={help} helpLabel={helpLabel} className={className}>
+  return <TavernUiRoot><SettingRow layout={className === 'dsh-tavern-model-row' ? 'vertical' : 'horizontal'} title={title} help={help} helpLabel={helpLabel} className={className}>
     {note ? <Text as="span" className="dsh-tavern-settings-note" role={noteRole === null ? undefined : noteRole || 'status'} data-tone={noteTone || undefined}>{note}</Text> : null}
-    {children}
+    {className === 'dsh-tavern-model-row' ? <Grid min={122} gap={8}>{children}</Grid> : children}
   </SettingRow></TavernUiRoot>
 }
 
-function TavernPluginsSettingsSectionUi({ title, children }: { title: string; children: ReactNode }) {
-  return <TavernUiRoot><Stack gap={12} padding={16}>
-    <PanelHeader title={title} />
-    {children}
-  </Stack></TavernUiRoot>
-}
-
-function PluginInstallUi({ label, value, placeholder, disabled, onChange, children }: {
-  label: string; value: string; placeholder: string; disabled: boolean; onChange: (text: string) => void; children: ReactNode
+function PluginInstallUi({ title, help, upload, label, value, placeholder, disabled, onChange, onInstall, actionLabel }: {
+  title: string; help: ReactNode; upload: ReactNode; label: string; value: string; placeholder: string
+  disabled: boolean; onChange: (text: string) => void; onInstall: () => void; actionLabel: string
 }) {
-  return <Stack data-plugin-install="" gap={8}>
-    <Input aria-label={label} value={value} placeholder={placeholder} disabled={disabled}
-      onChange={event => onChange(event.target.value)} />
-    <Inline gap={8} justify="end">{children}</Inline>
-  </Stack>
+  return <>
+    <PanelHeader title={title} badge={<HelpTip interactive label={title + '说明'}>{help}</HelpTip>}>{upload}</PanelHeader>
+    <div data-plugin-install="">
+      <ActionInput aria-label={label} value={value} placeholder={placeholder} disabled={disabled}
+        onChange={onChange} actionLabel={actionLabel} onAction={onInstall} />
+    </div>
+  </>
 }
 
 function PluginRowUi({ icon, name, version, status, state, statusTitle, update, description, source, reason, error, children }: {
@@ -59,5 +55,5 @@ function PluginRowUi({ icon, name, version, status, state, statusTitle, update, 
 }
 
 export const SettingsControls = {
-  SettingsFieldUi, TavernSettingRowUi, TavernPluginsSettingsSectionUi, PluginInstallUi, PluginRowUi,
+  SettingsFieldUi, TavernSettingRowUi, PanelPage, PluginInstallUi, PluginRowUi,
 }

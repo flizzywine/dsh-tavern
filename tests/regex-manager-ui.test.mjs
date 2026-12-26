@@ -117,7 +117,7 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
     await page.getByRole('button', { name: /按启用状态筛选|^状态：/ }).click()
     await page.getByRole('menuitemradio', { name: new RegExp('^' + name) }).click()
   }
-  const bulk = page.getByRole('group', { name: '批量操作' })
+  const bulk = page.getByRole('region', { name: '批量操作' })
   const text = () => page.locator('#root').innerText()
   assert.match(await text(), /全局正则/)
   assert.match(await text(), /预设 · P/)

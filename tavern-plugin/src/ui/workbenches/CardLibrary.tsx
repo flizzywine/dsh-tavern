@@ -1,5 +1,5 @@
 import React, { useState, type ComponentProps, type ComponentType, type ReactNode } from 'react'
-import { ActionDock, Button, DisclosureRow, Icon, List, ListItem, ListRow, IconButton, MediaSummary, Stack, PanelHeader, PanelPage, SubpageHeader, Text } from '@dsh-tavern/ui'
+import { ActionDock, SelectionBar, Button, DisclosureRow, Icon, List, ListItem, ListRow, IconButton, MediaSummary, Stack, PanelHeader, PanelPage, SubpageHeader, Text } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 /** Unified page shell for 人物卡库 so its margins, background, and scroll match every other sidebar tab. */
@@ -16,6 +16,7 @@ type CardBatchToolbarUiProps = {
   notice: string
   label: string
   exitLabel: string
+  selectedCount: number
   count: string
   selectLabel: string
   deleteLabel: string
@@ -30,11 +31,12 @@ type CardBatchToolbarUiProps = {
 
 function CardBatchToolbarUi(props: CardBatchToolbarUiProps) {
   return <ActionDock label={props.label} notice={props.notice}>
-    <IconButton name="close" label={props.exitLabel} size="sm" disabled={props.busy} onClick={props.onExit} />
-    <Text variant="secondaryStrong" tabular>{props.count}</Text>
-    <Button variant="ghost" size="sm" disabled={props.selectDisabled} onClick={props.onSelect}>{props.selectLabel}</Button>
-    {props.extra}
-    <Button variant="ghost" size="sm" danger icon={<Icon name="trash" size={14} />} disabled={props.deleteDisabled} onClick={props.onDelete}>{props.deleteLabel}</Button>
+    <SelectionBar count={props.selectedCount} label={props.count} clearLabel={props.label}>
+      <IconButton name="close" label={props.exitLabel} size="sm" disabled={props.busy} onClick={props.onExit} />
+      <Button variant="ghost" size="sm" disabled={props.selectDisabled} onClick={props.onSelect}>{props.selectLabel}</Button>
+      {props.extra}
+      <Button variant="ghost" size="sm" danger icon={<Icon name="trash" size={14} />} disabled={props.deleteDisabled} onClick={props.onDelete}>{props.deleteLabel}</Button>
+    </SelectionBar>
   </ActionDock>
 }
 

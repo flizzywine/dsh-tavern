@@ -13,7 +13,7 @@ import {
   PanelHeader,
   PanelPage,
   PanelSkeleton,
-  Section,
+  Section, SearchInput, Toolbar,
   Stack,
   SubpageHeader,
   Switch,
@@ -46,7 +46,9 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
   const rpcFn = helpers.rpc || bridge?.rpc
   const sessionId = props.sessionId || props.scope?.sessionId
   const askConfirm = helpers.useTavernConfirm ? helpers.useTavernConfirm(sessionId) : (bridge?.askConfirm ?? (async () => false))
+  const [query, setQuery] = useState('')
   const [skills, setSkills] = useState<any[]>([])
+  const filtered = skills.filter(skill => (skill.name + ' ' + (skill.description || '')).toLowerCase().includes(query.trim().toLowerCase()))
   const [opened, setOpened] = useState<any>(null)
   const [skillDraft, setSkillDraft] = useState<any>(null)
   const [skillPreview, setSkillPreview] = useState(false)
@@ -258,7 +260,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
   return (
     <TavernUiRoot>
       <PanelPage>
-        <PanelHeader title={tGlobal('common.7b0eeec8', 'Skill 库')}>
+        <PanelHeader title={tGlobal('common.7b0eeec8', 'Skill 库')} help={tGlobal('skills.2c223f80', '拖动 Skill 调整用途，不需要的 Skill 可直接删除。')}>
           <input
             ref={importInput}
             type="file"
@@ -283,14 +285,13 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
             {tGlobal('common.38108eaa', '刷新')}
           </Button>
         </PanelHeader>
-        <Text variant="caption" tone="secondary">
-          {tGlobal('skills.2c223f80', '拖动 Skill 调整用途，不需要的 Skill 可直接删除。')}
-        </Text>
         {error && <Alert tone="error">{error}</Alert>}
-        {notice && <Alert tone="info">{notice}</Alert>}
+        {notice && <Text role="status" variant="caption" tone="secondary">{notice}</Text>}
 
-        {roles.map(([group, title]) => {
-          const items = skills.filter(
+        <Toolbar wrap={false} leading={<SearchInput label="搜索 Skill" placeholder="搜索 Skill" value={query} onChange={e => setQuery(e.target.value)} />} />
+        {!!skills.length && !filtered.length && <EmptyState title="没有匹配的 Skill" action={<Button onClick={() => setQuery('')}>清除搜索</Button>} />}
+        {!!filtered.length && roles.map(([group, title]) => {
+          const items = filtered.filter(
             (skill) =>
               skill.agents.includes(group) ||
               (!skill.agents.length &&
@@ -301,6 +302,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                       ? 'background'
                       : 'card')),
           )
+          if (!items.length && !dragging) return null
           return (
             <Stack key={group} dropTarget={dropGroup === group}
               onDragOver={(event) => {
@@ -442,6 +444,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
 }
 
 export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; helpers?: any }) {
+  const [query, setQuery] = useState('')
   const bridge = getGlobalTavernBridge()
   const helpers = props.helpers || {}
   const rpcFn = helpers.rpc || bridge?.rpc
@@ -536,6 +539,7 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; helpe
     if (name && name !== item.name) await update(item, { name })
   }
 
+  const filtered = items?.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()))
   return (
     <TavernUiRoot>
       <PanelPage>
@@ -549,13 +553,14 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; helpe
         </PanelHeader>
 
         {error && <Alert tone="error">{error}</Alert>}
-        {notice && <Alert tone="info">{notice}</Alert>}
+        {notice && <Text role="status" variant="caption" tone="secondary">{notice}</Text>}
+        <Toolbar wrap={false} leading={<SearchInput label="搜索 Guide" placeholder="搜索 Guide" value={query} onChange={e => setQuery(e.target.value)} />} />
         {items === null ? (
           <PanelSkeleton label={tGlobal('guideLibrary.a503a5b6', '正在读取 Guide 库…')} />
         ) : !items.length ? (
           <EmptyState icon="book" title={tGlobal('guideLibrary.0fee25f0', '方案')} />
         ) : (
-          items.map((item) => (
+          !filtered?.length ? <EmptyState title="没有匹配的 Guide" action={<Button onClick={() => setQuery('')}>清除搜索</Button>} /> : filtered.map((item) => (
             <Card key={item.id}>
               <Stack gap={12}>
                 <Inline justify="between" align="center" gap={8}>

@@ -112,8 +112,10 @@ test('migrated views do not ship their retired markup or styles', () => {
   ]
   for (const file of ['client.js', 'client-assets/tavern.css', 'client-assets/theme.css']) {
     const contents = readFileSync(path.join(root, 'tavern-plugin/lib', file), 'utf8')
+    // CSS custom properties such as --dsh-ui-btn-primary-bg are live theme tokens.
+    const markup = contents.replace(/--dsh-ui-[a-z0-9-]+/g, '')
     for (const marker of retired) {
-      assert.ok(!contents.includes(marker), file + ' contains retired UI class ' + marker)
+      assert.ok(!markup.includes(marker), file + ' contains retired UI class ' + marker)
     }
   }
 })
