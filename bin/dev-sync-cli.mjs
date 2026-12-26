@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, unlinkSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -58,6 +58,115 @@ async function idlePort(home) {
   if (!state.ok || typeof work?.busy !== 'boolean') throw new Error('CLI 部署状态检查失败')
   if (work.busy) throw new Error('CLI 有任务在运行：' + work.reasons.join('、'))
   return record.port
+}
+
+const escapeXml = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+function buildLaunchdPlist({ label, programArgs, cwd, env }) {
+  const argsXml = programArgs.map(arg => `    <string>${escapeXml(arg)}</string>`).join('\n')
+  const envEntries = Object.entries(env)
+    .filter(([, value]) => typeof value === 'string' && value.length > 0)
+    .map(([key, value]) => `    <key>${escapeXml(key)}</key><string>${escapeXml(value)}</string>`)
+    .join('\n')
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0"><dict>',
+    `  <key>Label</key><string>${escapeXml(label)}</string>`,
+    `  <key>WorkingDirectory</key><string>${escapeXml(cwd)}</string>`,
+    '  <key>ProgramArguments</key><array>',
+    argsXml,
+    '  </array>',
+    '  <key>EnvironmentVariables</key><dict>',
+    envEntries,
+    '  </dict>',
+    '  <key>RunAtLoad</key><true/>',
+    '  <key>KeepAlive</key><false/>',
+    '  <key>AbandonProcessGroup</key><true/>',
+    '</dict></plist>',
+    '',
+  ].join('\n')
+}
+
+async function waitForServiceReady(home, previousPid, timeoutMs = 60000) {
+  const pidFile = path.join(home, 'logs/tavern.pid.json')
+  const logFile = path.join(home, 'logs/tavern.log')
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (existsSync(pidFile) && existsSync(logFile)) {
+      try {
+        const record = readJson(pidFile)
+        if (record?.pid && record.pid !== previousPid) {
+          const web = await resolveServiceWebUrl({ port: record.port, record, log: readFileSync(logFile) })
+          if (web) return record
+        }
+      } catch {}
+    }
+    await new Promise(resolve => setTimeout(resolve, 400))
+  }
+  return null
+}
+
+async function startDetachedService({ home, app, launcher, env, previousPid, fallback }) {
+  const passthroughKeys = [
+    'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL',
+    'TEMP', 'TMP', 'TMPDIR',
+    'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
+    'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
+    'DSH_TAVERN_CLI_HOME', 'DSH_TAVERN_RUNTIME_HOST', 'DSH_TAVERN_NO_OPEN', 'DSH_TAVERN_PORT',
+  ]
+  const launchEnv = {}
+  for (const key of passthroughKeys) {
+    if (typeof env[key] === 'string' && env[key].length > 0) launchEnv[key] = env[key]
+  }
+
+  if (process.platform === 'darwin' && typeof process.getuid === 'function') {
+    const uid = process.getuid()
+    const label = 'com.dsh-tavern.dev-sync-start'
+    const domain = `gui/${uid}`
+    const plistPath = path.join(tmpdir(), `${label}.${process.pid}.plist`)
+    try {
+      spawnSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'ignore' })
+      writeFileSync(plistPath, buildLaunchdPlist({
+        label,
+        programArgs: [process.execPath, launcher, 'start'],
+        cwd: app,
+        env: launchEnv,
+      }), 'utf8')
+      const boot = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' })
+      if (boot.error || boot.status !== 0) {
+        throw new Error((boot.stderr || boot.stdout || boot.error?.message || 'launchctl bootstrap 失败').trim())
+      }
+      const ready = await waitForServiceReady(home, previousPid)
+      spawnSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'ignore' })
+      if (!ready) throw new Error('通过 launchd 启动服务超时')
+      return true
+    } catch (error) {
+      spawnSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'ignore' })
+      console.warn(`launchd 脱离启动失败（${error.message}），回退为直接启动`)
+    } finally {
+      if (existsSync(plistPath)) {
+        try { unlinkSync(plistPath) } catch {}
+      }
+    }
+  } else if (process.platform === 'linux') {
+    const probe = spawnSync('systemd-run', ['--user', '--version'], { stdio: 'ignore' })
+    if (!probe.error && probe.status === 0) {
+      const unit = `dsh-tavern-dev-sync-start-${process.pid}`
+      const sdArgs = ['--user', `--unit=${unit}`, '--collect', `--working-directory=${app}`]
+      for (const [key, value] of Object.entries(launchEnv)) sdArgs.push(`--setenv=${key}=${value}`)
+      sdArgs.push('--', process.execPath, launcher, 'start')
+      const res = spawnSync('systemd-run', sdArgs, { encoding: 'utf8' })
+      if (!res.error && res.status === 0) {
+        const ready = await waitForServiceReady(home, previousPid)
+        if (ready) return true
+      }
+      console.warn('systemd-run 脱离启动失败，回退为直接启动')
+    }
+  }
+
+  fallback()
+  return false
 }
 
 function copyAtomically(source, target) {
@@ -123,10 +232,16 @@ async function main() {
     console.log('CLI 副本已是最新，服务端口 ' + port)
     return
   }
+  const pidFile = path.join(home, 'logs/tavern.pid.json')
+  const previousPid = existsSync(pidFile) ? (() => { try { return readJson(pidFile)?.pid || 0 } catch { return 0 } })() : 0
   const launcher = path.join(app, 'bin/dsh-tavern.mjs')
   const env = { ...process.env, DSH_TAVERN_CLI_HOME: home, DSH_TAVERN_RUNTIME_HOST: 'cli', DSH_TAVERN_NO_OPEN: '1', TEMP: temp, TMP: temp, TMPDIR: temp }
   if (port) env.DSH_TAVERN_PORT = String(port)
   const launch = command => run(launcher, [command], { cwd: app, env, timeout: 90000 })
+  const startDetached = async () => {
+    const detached = await startDetachedService({ home, app, launcher, env, previousPid, fallback: () => launch('start') })
+    if (detached) launch('status')
+  }
 
   if (changes.length) {
     mkdirSync(path.join(home, 'backups'), { recursive: true })
@@ -144,11 +259,11 @@ async function main() {
         if (change.previous) copyAtomically(path.join(backup, change.relative), change.to)
         else if (existsSync(change.to)) unlinkSync(change.to)
       }
-      if (port) launch('start')
+      if (port) await startDetached()
       throw error
     }
   }
-  launch('start')
+  await startDetached()
 }
 
 main().catch(error => {
