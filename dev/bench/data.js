@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798246701053,
+  "lastUpdate": 1798289819607,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4752,6 +4752,60 @@ window.BENCHMARK_DATA = {
             "value": 72.04,
             "unit": "MB",
             "extra": "min=69.06, max=72.38, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "32bc143872789f74c418bfadb963f7d091623102",
+          "message": "feat(antigravity): 原地回退时恢复世界书与预设的尾部去重水印\n\n按轮次保存有界的水印变更记录。桥接端选定保留轮次后重新应用原有去重及刷新策略，确认完成时更新状态和日志。缺少回调或历史时保留完整尾部。",
+          "timestamp": "2026-12-26T20:51:05+08:00",
+          "tree_id": "c8b0255935de57632aac5cc5d4a5a897766bc894",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/32bc143872789f74c418bfadb963f7d091623102"
+        },
+        "date": 1798289818223,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 388,
+            "unit": "ms",
+            "extra": "min=340, max=400, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2061,
+            "unit": "ms",
+            "extra": "min=1946, max=2143, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 396,
+            "unit": "ms",
+            "extra": "min=353, max=403, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.72,
+            "unit": "MB",
+            "extra": "min=71.2, max=72.78, runs=3"
           }
         ]
       }
