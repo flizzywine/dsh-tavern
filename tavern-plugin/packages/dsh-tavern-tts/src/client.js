@@ -161,9 +161,26 @@ exports.apply = function(ctx) {
   const Icon = ({name,size = 16}) => h('svg',{className:'dtts-icon',width:size,height:size,viewBox:'0 0 16 16',fill:'none','aria-hidden':true},
     name === 'more' ? [3.5,8,12.5].map(x => h('circle',{key:x,cx:x,cy:8,r:1.25,fill:'currentColor'})) :
       PATHS[name].map((d,i) => h('path',{key:i,d,stroke:'currentColor',strokeWidth:1.3,strokeLinecap:'round',strokeLinejoin:'round'})))
-  // no grey helper text. Explanations sit behind a small 「?」. Inside Tavern it is Tavern's HelpTip (one 「?」 for every
-  // panel): its text floats in <body>, flipped and clamped to the viewport, so the narrow sidebar's edge never cuts it.
+  // Reactive bridge to @dsh-tavern/ui when running inside DSH Tavern.
+  let tavernUiRef = ctx.get?.('tavernUi') || null
+  const tavernUiListeners = new Set()
+  ctx.inject?.(['tavernUi'], child => child.effect(() => {
+    tavernUiRef = child.get?.('tavernUi') || null
+    for (const fn of tavernUiListeners) fn()
+    return () => { tavernUiRef = null; for (const fn of tavernUiListeners) fn() }
+  }))
+  const useKit = () => React.useSyncExternalStore(
+    fn => { tavernUiListeners.add(fn); return () => tavernUiListeners.delete(fn) },
+    () => tavernUiRef?.ui || null
+  )
+  const useUiRoot = () => React.useSyncExternalStore(
+    fn => { tavernUiListeners.add(fn); return () => tavernUiListeners.delete(fn) },
+    () => tavernUiRef?.uiRoot || React.Fragment
+  )
+  // no grey helper text. Explanations sit behind a small 「?」. Inside Tavern it is @dsh-tavern/ui HelpTip.
   function Help({text,label = (globalThis.__dshTavernT?.("common.26670dda") ?? "说明")}) {
+    const kit = useKit()
+    if (kit?.HelpTip) return h(kit.HelpTip, { label, content: text })
     const HelpTip = ctx.get('tavernPresentation')?.getHelpTip?.()
     return HelpTip ? h('span',{className:'dtts-help-anchor'},h(HelpTip,{label},text)) : h(StandaloneHelp,{text,label})
   }
@@ -181,6 +198,17 @@ exports.apply = function(ctx) {
   }
   // ⋯ menu: items {label, onSelect, danger?, disabled?}; Esc / outside tap closes; arrow keys move between items.
   function Menu({label,items}) {
+    const kit = useKit()
+    const valid = items.filter(Boolean)
+    if (kit?.Dropdown) {
+      return h(kit.Dropdown, {
+        label,
+        iconOnly: true,
+        icon: '⋯',
+        items: valid.map((item, idx) => ({ id: String(idx), label: item.label, danger: item.danger, disabled: item.disabled })),
+        onSelect: id => { valid[Number(id)]?.onSelect?.() },
+      })
+    }
     const [open,setOpen] = React.useState(false), root = React.useRef(null)
     React.useEffect(() => {
       if (!open) return
@@ -197,10 +225,22 @@ exports.apply = function(ctx) {
     }
     return h('span',{className:'dtts-menu-anchor',ref:root},
       h('button',{type:'button',className:'dtts-icon-button','aria-label':label,title:label,'aria-haspopup':'menu','aria-expanded':open,onClick:e => { e.stopPropagation(); setOpen(!open) }},h(Icon,{name:'more'})),
-      open && h('div',{className:'dtts-menu',role:'menu','aria-label':label,onKeyDown:move},items.filter(Boolean).map(item => h('button',{key:item.label,type:'button',role:'menuitem',disabled:item.disabled,
+      open && h('div',{className:'dtts-menu',role:'menu','aria-label':label,onKeyDown:move},valid.map(item => h('button',{key:item.label,type:'button',role:'menuitem',disabled:item.disabled,
         className:item.danger ? 'is-danger' : undefined,onClick:e => { e.stopPropagation(); setOpen(false); item.onSelect() }},item.label))))
   }
   function Section({title,meta,help,action,children,className}) {
+    const kit = useKit()
+    if (kit?.Section) {
+      return h(kit.Section, {
+        title,
+        variant: 'settings',
+        badge: meta !== undefined ? String(meta) : undefined,
+        help: help || undefined,
+        helpLabel: help ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: title }) : (title + ' 说明')) : undefined,
+        action,
+        className: 'dtts-kit-section' + (className ? ' ' + className : ''),
+      }, children)
+    }
     // heading order title → count → 「?」; no accent bar.
     return h('section',{className:'dtts-section' + (className ? ' ' + className : '')},h('header',{className:'dtts-section-head'},h('h3',null,h('span',null,title),meta !== undefined && h('span',{className:'dtts-section-count'},meta),help && h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: title }) : (title + ' 说明'))})),action),children)
   }
@@ -224,13 +264,51 @@ exports.apply = function(ctx) {
     return h('div',{className:'dtts-chips',role:'radiogroup','aria-label':label,onKeyDown:keys},options.map(([key,text,note]) => h('button',{key,type:'button',role:'radio',className:'dtts-chip','aria-checked':value === key,
       tabIndex:value === key || !options.some(o => o[0] === value) && key === options[0][0] ? 0 : -1,disabled,title:note || undefined,onClick:() => onChange(key)},text)))
   }
-  const Status = ({label,children}) => children ? h('p',{className:'dtts-status',role:'status','aria-label':label},children) : null
-  const Button = ({primary,link,danger,...props}) => h('button',{type:'button',className:primary ? 'dtts-primary' : link ? 'dtts-link' + (danger ? ' is-danger' : '') : 'dtts-button',...props})
-  const Warn = ({children,title}) => h('span',{className:'dtts-warn',title:title || undefined,'aria-label':'⚠ ' + (title || children)},h(Icon,{name:'warn',size:13}),children)
-  const AddRow = ({label,onClick,disabled}) => h('button',{type:'button',className:'dtts-add','aria-label':label,title:label,disabled,onClick},h(Icon,{name:'plus'}))
+  function Status({label,children}) {
+    const kit = useKit()
+    if (!children) return null
+    if (kit?.Text) return h(kit.Text, { as: 'p', role: 'status', 'aria-label': label, variant: 'caption', tone: 'secondary' }, children)
+    return h('p',{className:'dtts-status',role:'status','aria-label':label},children)
+  }
+  function Button({primary,link,danger,...props}) {
+    const kit = useKit()
+    if (kit?.Button) {
+      return h(kit.Button, {
+        type: 'button',
+        size: 'sm',
+        variant: primary ? 'primary' : link ? 'ghost' : 'outline',
+        tone: danger ? 'danger' : undefined,
+        ...props,
+      })
+    }
+    return h('button',{type:'button',className:primary ? 'dtts-primary' : link ? 'dtts-link' + (danger ? ' is-danger' : '') : 'dtts-button',...props})
+  }
+  function Warn({children,title}) {
+    const kit = useKit()
+    if (kit?.Badge) return h(kit.Badge, { tone: 'warning', title: title || undefined, 'aria-label': '⚠ ' + (title || children) }, children)
+    return h('span',{className:'dtts-warn',title:title || undefined,'aria-label':'⚠ ' + (title || children)},h(Icon,{name:'warn',size:13}),children)
+  }
+  function AddRow({label,onClick,disabled}) {
+    const kit = useKit()
+    if (kit?.Button) {
+      return h('div', { className: 'dtts-kit-add' },
+        h(kit.Button, { type: 'button', size: 'sm', variant: 'outline', 'aria-label': label, title: label, disabled, onClick }, h(Icon, { name: 'plus', size: 14 }), label))
+    }
+    return h('button',{type:'button',className:'dtts-add','aria-label':label,title:label,disabled,onClick},h(Icon,{name:'plus'}))
+  }
   function Confirm({text,yes = (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),onYes,onNo}) {
+    const kit = useKit()
     const ref = React.useRef(null)
     React.useEffect(() => { ref.current?.focus?.() },[])
+    if (kit?.Alert && kit?.Button) {
+      return h('div', { role: 'alertdialog', 'aria-label': text, onKeyDown: e => { if (e.key === 'Escape') onNo() }, className: 'dtts-kit-confirm' },
+        h(kit.Alert, {
+          tone: 'warning',
+          action: h(kit.Inline, { gap: 8 },
+            h(kit.Button, { type: 'button', size: 'sm', variant: 'outline', onClick: onNo }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+            h(kit.Button, { ref, type: 'button', size: 'sm', variant: 'primary', tone: 'danger', onClick: onYes }, yes)),
+        }, text))
+    }
     return h('div',{className:'dtts-confirm',role:'alertdialog','aria-label':text,onKeyDown:e => { if (e.key === 'Escape') onNo() }},h('span',null,text),
       h('span',{className:'dtts-confirm-actions'},h(Button,{onClick:onNo},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h('button',{ref,type:'button',className:'dtts-button is-danger',onClick:onYes},yes)))
   }
@@ -603,6 +681,7 @@ exports.apply = function(ctx) {
   // 上限 / 保留天数 save when a field is left (R17 即改即存; no 「保存缓存设置」). `loading` is a cold
   // snapshot, not the final total: read again until it is done (CONTRACT).
   function CacheSection() {
+    const kit = useKit()
     const [cache,setCache] = React.useState(null), [message,setMessage] = React.useState(''), [limits,setLimits] = React.useState({cacheMaxGB:1,cacheMaxAgeDays:30}), [confirm,setConfirm] = React.useState(false)
     const update = stats => { setCache(stats); setLimits({cacheMaxGB:stats.maxBytes / 1024 ** 3,cacheMaxAgeDays:stats.maxAgeDays}) }
     React.useEffect(() => {
@@ -618,8 +697,10 @@ exports.apply = function(ctx) {
         h('span',{className:'dtts-line-actions'},h(Button,{onClick:() => setConfirm(true),disabled:!cache},(globalThis.__dshTavernT?.("ttsClient.57dab220") ?? "清空…")))),
       confirm && h(Confirm,{text:(globalThis.__dshTavernT?.("ttsClient.e2d5d0a8") ?? "清空全部合成缓存？重播时会重新合成。"),yes:(globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空"),onYes:() => { setConfirm(false); run(() => call('clearCache',{all:true}),(globalThis.__dshTavernT?.("ttsClient.c30877fb") ?? "缓存已清空"))() },onNo:() => setConfirm(false)}),
       [['cacheMaxGB',(globalThis.__dshTavernT?.("ttsClient.b6c5bfc5") ?? "上限（GB）"),0.1,100,'any'],['cacheMaxAgeDays',(globalThis.__dshTavernT?.("ttsClient.6aea7f30") ?? "保留天数"),1,3650,1]].map(([key,label,min,max,step]) => h(Field,{key,label},
-        h('input',{name:key,'aria-label':label,type:'number',min,max,step,className:'dtts-number fork-edit',value:limits[key],disabled:!cache,onChange:e => setLimits({...limits,[key]:e.target.value}),
-          onBlur:e => commit(key,Number(e.target.value)),onKeyDown:e => { if (e.key === 'Enter') e.currentTarget.blur() }}))),
+        kit?.Input
+          ? h(kit.Input, { size: 'sm', name: key, 'aria-label': label, type: 'number', min, max, step, className: 'dtts-kit-number', value: String(limits[key]), disabled: !cache, onChange: e => setLimits({ ...limits, [key]: e.target.value }), onBlur: e => commit(key, Number(e.target.value)), onKeyDown: e => { if (e.key === 'Enter') e.currentTarget.blur() } })
+          : h('input',{name:key,'aria-label':label,type:'number',min,max,step,className:'dtts-number fork-edit',value:limits[key],disabled:!cache,onChange:e => setLimits({...limits,[key]:e.target.value}),
+              onBlur:e => commit(key,Number(e.target.value)),onKeyDown:e => { if (e.key === 'Enter') e.currentTarget.blur() }}))),
       h(Status,{label:(globalThis.__dshTavernT?.("ttsClient.35350a21") ?? "缓存状态")},message))
   }
   // the 读音词典 (named presets, one active, a windowed 写法 → 读音 list) is
@@ -664,6 +745,8 @@ exports.apply = function(ctx) {
     return sections.map(({ id, component }) => h(component, { key: id, Section, Field, Line, Confirm, Help, Button, Menu, AddRow, StateWord, Status, Warn }))
   }
   function VoicePanel() {
+    const kit = useKit()
+    const UiRoot = useUiRoot()
     const current = React.useSyncExternalStore(fn => {stateListeners.add(fn);return () => stateListeners.delete(fn)},() => enabled)
     const [message,setMessage] = React.useState(''), services = useServiceData()
     const [returnIntent,setReturnIntent] = React.useState(readReturnIntent), root = React.useRef(null)
@@ -685,17 +768,29 @@ exports.apply = function(ctx) {
         setMessage((globalThis.__dshTavernT?.("ttsClient.fdc6c334") ?? "暂时无法返回，请重试"))
       }
     }
-    return h('div',{className:'dtts',ref:root},
-      // opened from 舞台设置 › 配音, the page shows the shared sub-page header —
-      // a quiet ‹ (its name and tooltip are the return label) right before the title, no separate link line.
-      h('header',{className:'dtts-head'},h('div',{className:'dtts-title'},returnIntent && sidebar && h('button',{type:'button',className:'dtts-back','aria-label':returnIntent.label,title:returnIntent.label,onClick:returnToSettings},h(Icon,{name:'back',size:18})),h('h2',null,(globalThis.__dshTavernT?.("ttsClient.049c7172") ?? "语音后端")),h(Help,{label:(globalThis.__dshTavernT?.("ttsClient.1e8c825c") ?? "语音后端 说明"),text:(globalThis.__dshTavernT?.("ttsClient.9ef1f711") ?? "这台电脑能用的语音合成与语音识别服务，每个单独设置。谁用什么声音在「舞台设置 › 配音」里选，手机通话用哪个识别在手机模组的设置里选。")})),
-        // the master switch sits on the title row (no 基础 / 高级 switch any more).
-        h('label',{className:'dtts-head-switch',title:(globalThis.__dshTavernT?.("ttsClient.1a8f8bd0") ?? "启用配音")},h('input',{type:'checkbox',role:'switch',className:'dtts-switch','aria-label':(globalThis.__dshTavernT?.("ttsClient.1a8f8bd0") ?? "启用配音"),checked:current === true,disabled:current === null,onChange:async e => {
-          try { await call('setEnabled',{enabled:e.target.checked}); setMessage('') } catch (error) {setMessage(failText(error))}
-        }}))),
+    const titleText = globalThis.__dshTavernT?.("ttsClient.049c7172") ?? "语音后端"
+    const helpLabel = globalThis.__dshTavernT?.("ttsClient.1e8c825c") ?? "语音后端 说明"
+    const helpText = globalThis.__dshTavernT?.("ttsClient.9ef1f711") ?? "这台电脑能用的语音合成与语音识别服务，每个单独设置。谁用什么声音在「舞台设置 › 配音」里选，手机通话用哪个识别在手机模组的设置里选。"
+    const switchLabel = globalThis.__dshTavernT?.("ttsClient.1a8f8bd0") ?? "启用配音"
+    const onToggleEnabled = async next => {
+      try { await call('setEnabled',{enabled:next}); setMessage('') } catch (error) {setMessage(failText(error))}
+    }
+    const body = h(kit?.Stack || 'div', kit?.Stack ? { gap: 16 } : null,
+      kit?.PanelHeader
+        ? h(kit.PanelHeader, {
+            title: titleText,
+            leading: returnIntent && sidebar
+              ? h(kit.IconButton, { name: 'left', size: 'sm', variant: 'ghost', label: returnIntent.label, onClick: returnToSettings })
+              : undefined,
+            help: helpText,
+            helpLabel,
+          }, h(kit.Switch, { checked: current === true, disabled: current === null, 'aria-label': switchLabel, onCheckedChange: onToggleEnabled }))
+        : h('header',{className:'dtts-head'},h('div',{className:'dtts-title'},returnIntent && sidebar && h('button',{type:'button',className:'dtts-back','aria-label':returnIntent.label,title:returnIntent.label,onClick:returnToSettings},h(Icon,{name:'back',size:18})),h('h2',null,titleText),h(Help,{label:helpLabel,text:helpText})),
+            h('label',{className:'dtts-head-switch',title:switchLabel},h('input',{type:'checkbox',role:'switch',className:'dtts-switch','aria-label':switchLabel,checked:current === true,disabled:current === null,onChange:e => onToggleEnabled(e.target.checked)}))),
       h(Status,{label:(globalThis.__dshTavernT?.("ttsClient.c38b67fa") ?? "配音状态")},message),
       // 语音服务 → 发音字典 → 合成缓存. Who speaks with which voice is chosen in 舞台设置 › 配音 (tts.reading through setReading).
       h(ServicesSection,{data:services}),h(PluginSections),h(ServicesSection,{data:services,music:true}),h(ReadingsSection),h(CacheSection))
+    return h(UiRoot, null, h('div', { className: 'dtts' + (kit ? ' dtts-kit' : ''), ref: root }, body))
   }
   const icon = size => h('svg',{width:size || 16,height:size || 16,viewBox:'0 0 16 16',fill:'none','aria-hidden':true},
     h('path',{d:'M2.5 6.5v3M5.25 4.5v7M8 2.5v11M10.75 5v6M13.5 6.5v3',stroke:'currentColor',strokeWidth:1.2,strokeLinecap:'round'}))

@@ -7,13 +7,34 @@ window.__ModuleLoader__.load({
       inject: ['tavernUi', 'slots'],
       apply(ctx) {
         const ui = ctx.tavernUi, call = (name, args = {}) => ui.callHost('dsh-tavern-stcontext/' + name, args);
+        const kit = ui?.ui || null;
+        const UiRoot = ui?.uiRoot || React.Fragment;
         const editableSettings = value => ({
           model: value?.model || null, personaDescription: value?.personaDescription || '',
           apiStreaming: value?.apiStreaming === true,
           injectNarrativeDamper: value?.injectNarrativeDamper === true, injectFateDice: value?.injectFateDice === true,
         });
-        const check = (label, checked, onChange, disabled = false) => h('label', { className: 'stc-check' },
-          h('input', { type: 'checkbox', 'aria-label': label, checked, disabled, onChange: event => onChange(event.target.checked) }), label);
+        const check = (label, checked, onChange, disabled = false) => kit?.Checkbox
+          ? h(kit.Checkbox, { label, checked, disabled, onCheckedChange: onChange })
+          : h('label', { className: 'stc-check' },
+              h('input', { type: 'checkbox', 'aria-label': label, checked, disabled, onChange: event => onChange(event.target.checked) }), label);
+        const uiBtn = (label, { onClick, disabled = false, quiet = false, danger = false, primary = false, extra = {} } = {}) => kit?.Button
+          ? h(kit.Button, {
+              type: 'button',
+              size: 'sm',
+              variant: primary ? 'primary' : quiet ? 'ghost' : 'outline',
+              tone: danger ? 'danger' : undefined,
+              disabled,
+              onClick,
+              ...extra,
+            }, label)
+          : h('button', {
+              type: 'button',
+              className: 'stc-button' + (primary ? ' stc-primary' : quiet ? ' stc-quiet' : '') + (danger ? ' stc-danger' : ''),
+              disabled,
+              onClick,
+              ...extra,
+            }, label);
         const formatBytes = bytes => {
           const unit = bytes >= 1024 * 1024 ? 1024 * 1024 : 1024;
           return Number((bytes / unit).toFixed(2)) + (unit === 1024 ? ' KiB' : ' MiB');
@@ -69,6 +90,7 @@ body[data-ds-dark-theme] .stc-panel,:root[data-dsh-color-scheme="dark"] .stc-pan
 .stc-panel .stc-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .stc-panel .stc-between{justify-content:space-between}
 .stc-panel .stc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-bottom:16px}
+.stc-panel.stc-kit{padding:16px 16px 20px}
 .stc-panel .stc-card{min-width:0;border:1px solid var(--stc-border);border-radius:14px;background:var(--stc-surface);padding:20px}
 .stc-panel .stc-config-card{display:flex;flex-direction:column;gap:16px}
 .stc-panel .stc-card-title{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
@@ -306,11 +328,26 @@ body[data-ds-dark-theme] .stc-panel,:root[data-dsh-color-scheme="dark"] .stc-pan
             const rule = regexes[editor.regexIndex];
             const placements = Array.isArray(rule?.placement) ? rule.placement : [];
             const scripts = editor.tab === 'scripts' ? helperRows(doc.extensions?.tavern_helper?.scripts) : [];
-            const button = (label, onClick, disabled = false, extra = {}) => h('button', { type: 'button', className: 'stc-button', disabled: busy || disabled, onClick, ...extra }, label);
+            const button = (label, onClick, disabled = false, extra = {}) => {
+              const cls = String(extra.className || '');
+              const { className, ...rest } = extra;
+              return uiBtn(label, {
+                onClick,
+                disabled: busy || disabled,
+                primary: cls.includes('stc-primary'),
+                quiet: cls.includes('stc-quiet'),
+                danger: cls.includes('stc-danger'),
+                extra: className ? { ...rest, className: className.replace(/\bstc-(button|primary|quiet|danger)\b/g, '').trim() || undefined } : rest,
+              });
+            };
             const field = (label, value, onChange, options = {}) => h('label', { className: 'stc-field' }, label,
-              h(options.multiline ? 'textarea' : 'input', { className: 'stc-select' + (options.code ? ' stc-code' : ''), 'aria-label': label,
-                value: value ?? '', onChange: event => onChange(event.target.value), spellCheck: !options.code,
-                ...Object.fromEntries(Object.entries(options).filter(([key]) => !['multiline', 'code'].includes(key))) }));
+              options.multiline && kit?.Textarea
+                ? h(kit.Textarea, { className: options.code ? 'stc-code' : undefined, 'aria-label': label, value: value ?? '', onChange: event => onChange(event.target.value), spellCheck: !options.code, rows: options.rows })
+                : !options.multiline && kit?.Input
+                  ? h(kit.Input, { size: 'sm', className: options.code ? 'stc-code' : undefined, 'aria-label': label, value: value ?? '', onChange: event => onChange(event.target.value), spellCheck: !options.code, ...Object.fromEntries(Object.entries(options).filter(([key]) => !['multiline', 'code'].includes(key))) })
+                  : h(options.multiline ? 'textarea' : 'input', { className: 'stc-select' + (options.code ? ' stc-code' : ''), 'aria-label': label,
+                      value: value ?? '', onChange: event => onChange(event.target.value), spellCheck: !options.code,
+                      ...Object.fromEntries(Object.entries(options).filter(([key]) => !['multiline', 'code'].includes(key))) }));
             const select = (label, value, options, onChange, disabled = false) => h('label', { className: 'stc-field' }, label,
               h('select', { className: 'stc-select', 'aria-label': label, value, disabled, onChange: event => onChange(event.target.value) },
                 ...options.map(([id, name]) => h('option', { key: id, value: id }, name))));
@@ -476,33 +513,56 @@ body[data-ds-dark-theme] .stc-panel,:root[data-dsh-color-scheme="dark"] .stc-pan
           const reasoningError = reasoning.key === modelKey ? reasoning.error : '';
           const settingsDirty = config && JSON.stringify(editableSettings(settings)) !== JSON.stringify(editableSettings(config.settings));
           const ready = !!(config?.hostReady && (selected || hostPreset && !missingSharedPreset) && modelKey && !reasoningLoading);
-          const message = (text, kind = 'notice', role = 'status') => h('p', { className: 'stc-message stc-' + kind, role }, text);
-          const badge = (text, tone = '') => h('span', { className: 'stc-badge' + (tone ? ' stc-badge-' + tone : '') }, text);
+          const message = (text, kind = 'notice', role = 'status') => kit?.Alert
+            ? h(kit.Alert, { tone: kind === 'error' ? 'error' : 'info', role }, text)
+            : h('p', { className: 'stc-message stc-' + kind, role }, text);
+          const badge = (text, tone = '') => kit?.Badge
+            ? h(kit.Badge, { tone: tone === 'error' ? 'error' : tone === 'neutral' ? 'neutral' : 'accent' }, text)
+            : h('span', { className: 'stc-badge' + (tone ? ' stc-badge-' + tone : '') }, text);
+          const CardWrap = (props, ...children) => kit?.Card
+            ? h(kit.Card, { padding: 'md', className: (props.className || '').replace(/\bstc-card\b/g, '').trim() || undefined, 'aria-label': props['aria-label'], ref: props.ref, tabIndex: props.tabIndex }, ...children)
+            : h('section', props, ...children);
           // Sidebar tabs and overlays have a bounded host area; settings already owns its scroll area.
-          return h('div', { className: settingsPage ? 'stc-settings' : 'stc-scroll' },
+          return h(UiRoot, null, h('div', { className: settingsPage ? 'stc-settings' : 'stc-scroll' },
             h('style', null, css),
-            h('div', { className: 'stc-panel' },
-            h('header', { className: 'stc-header' },
-              h('div', { className: 'stc-heading' }, h('span', { className: 'stc-brand', 'aria-hidden': true }, 'ST'),
-                h('div', null, h('h2', null, 'STcontext'), h('p', { className: 'stc-subtitle' }, '完整可见历史 · 独立模型生成'))),
-              h('div', { className: 'stc-row' }, h('span', { className: 'stc-header-status' }, badge(!config ? '加载中' : ready ? '配置就绪' : '待配置', ready ? '' : 'neutral')),
-                close && h('button', { className: 'stc-button stc-quiet', disabled: busy, onClick: () => discardThen(close) }, '关闭'))),
+            h('div', { className: 'stc-panel' + (kit ? ' stc-kit' : '') },
+            kit?.PanelHeader
+              ? h(kit.PanelHeader, {
+                  title: 'STcontext',
+                  badge: h('span', { className: 'stc-header-status' }, badge(!config ? '加载中' : ready ? '配置就绪' : '待配置', ready ? '' : 'neutral')),
+                }, close && uiBtn('关闭', { quiet: true, disabled: busy, onClick: () => discardThen(close) }))
+              : h('header', { className: 'stc-header' },
+                  h('div', { className: 'stc-heading' }, h('span', { className: 'stc-brand', 'aria-hidden': true }, 'ST'),
+                    h('div', null, h('h2', null, 'STcontext'), h('p', { className: 'stc-subtitle' }, '完整可见历史 · 独立模型生成'))),
+                  h('div', { className: 'stc-row' }, h('span', { className: 'stc-header-status' }, badge(!config ? '加载中' : ready ? '配置就绪' : '待配置', ready ? '' : 'neutral')),
+                    close && uiBtn('关闭', { quiet: true, disabled: busy, onClick: () => discardThen(close) }))),
+            kit?.Text && h(kit.Text, { as: 'p', variant: 'caption', tone: 'secondary' }, '完整可见历史 · 独立模型生成'),
             h('div', { className: 'stc-feedback' }, error && message(error, 'error', 'alert'), notice && message(notice),
               config?.limitsError && message(config.limitsError, 'error', 'alert'),
               config?.sharedPresetsError && message(config.sharedPresetsError, 'error', 'alert'),
               presetReport.key === reportKey && presetReport.error && message('兼容报告读取失败：' + presetReport.error, 'error', 'alert'),
               config?.hostReady === false && message('宿主尚未提供插件正文生成接口，请更新上游 DSH Tavern。预设仍可导入保存。', 'error', 'alert')),
-            confirmation && h('div', { ref: confirmationElement, tabIndex: -1, className: 'stc-confirm', role: 'alertdialog', 'aria-label': '未保存的预设更改' },
-              h('p', null, '当前预设草稿尚未保存，继续会放弃这些修改。'),
-              h('div', { className: 'stc-row' },
-                h('button', { className: 'stc-button', onClick: () => { setConfirmation(null); editorElement.current?.focus?.(); } }, '继续编辑'),
-                h('button', { className: 'stc-button stc-danger', onClick: () => { const run = confirmation.run; setConfirmation(null); clearEditor(); run(); } }, '放弃更改并继续'))),
+            confirmation && h('div', { ref: confirmationElement, tabIndex: -1, className: kit ? undefined : 'stc-confirm', role: 'alertdialog', 'aria-label': '未保存的预设更改' },
+              kit?.Alert
+                ? h(kit.Alert, {
+                    tone: 'warning',
+                    action: h(kit.Inline, { gap: 8 },
+                      uiBtn('继续编辑', { onClick: () => { setConfirmation(null); editorElement.current?.focus?.(); } }),
+                      uiBtn('放弃更改并继续', { primary: true, danger: true, onClick: () => { const run = confirmation.run; setConfirmation(null); clearEditor(); run(); } })),
+                  }, '当前预设草稿尚未保存，继续会放弃这些修改。')
+                : h(React.Fragment, null,
+                    h('p', null, '当前预设草稿尚未保存，继续会放弃这些修改。'),
+                    h('div', { className: 'stc-row' },
+                      uiBtn('继续编辑', { onClick: () => { setConfirmation(null); editorElement.current?.focus?.(); } }),
+                      uiBtn('放弃更改并继续', { danger: true, onClick: () => { const run = confirmation.run; setConfirmation(null); clearEditor(); run(); } })))),
             h('div', { className: 'stc-grid' },
-            h('section', { className: 'stc-card stc-config-card', 'aria-label': '预设管理' },
+            CardWrap({ className: 'stc-card stc-config-card', 'aria-label': '预设管理' },
               h('div', { className: 'stc-card-title' }, h('div', null, h('h3', null, '预设'), h('p', { className: 'stc-muted' }, '管理叙事规则与上下文组织方式')),
-                h('button', { className: 'stc-button', disabled: busy || !config?.limits, onClick: () => file.current?.click() }, '导入 JSON')),
+                uiBtn('导入 JSON', { disabled: busy || !config?.limits, onClick: () => file.current?.click() })),
               h('input', { ref: file, type: 'file', accept: '.json,application/json', style: { display: 'none' }, onChange: event => { const selectedFile = event.target.files?.[0]; event.target.value = ''; if (selectedFile) discardThen(() => importFile(selectedFile)); } }),
-              !selected && !hostPreset && h('div', { className: 'stc-empty' }, h('p', null, config ? '还没有选定预设' : '正在读取预设…'), h('p', { className: 'stc-muted' }, sharedAvailable ? '可直接选择宿主预设，也可导入 SillyTavern 预设 JSON。' : '导入 SillyTavern 预设 JSON，即可开始配置。')),
+              !selected && !hostPreset && (kit?.EmptyState
+                ? h(kit.EmptyState, { title: config ? '还没有选定预设' : '正在读取预设…', description: sharedAvailable ? '可直接选择宿主预设，也可导入 SillyTavern 预设 JSON。' : '导入 SillyTavern 预设 JSON，即可开始配置。' })
+                : h('div', { className: 'stc-empty' }, h('p', null, config ? '还没有选定预设' : '正在读取预设…'), h('p', { className: 'stc-muted' }, sharedAvailable ? '可直接选择宿主预设，也可导入 SillyTavern 预设 JSON。' : '导入 SillyTavern 预设 JSON，即可开始配置。'))),
               h('label', { className: 'stc-field' }, '当前预设',
                 h('select', { className: 'stc-select', 'aria-label': '当前预设', value: hostPreset ? 'host:' + hostPreset : config?.activeId || '', disabled: busy || !sharedAvailable && !config?.presets.length,
                   onChange: event => {
@@ -521,13 +581,14 @@ body[data-ds-dark-theme] .stc-panel,:root[data-dsh-color-scheme="dark"] .stc-pan
               selected && h('div', { className: 'stc-row' }, badge((selected.summary?.enabledPrompts || 0) + ' 项提示词', 'neutral'), badge((selected.summary?.regexCount || 0) + ' 条正则', 'neutral')),
               config?.limits && h('p', { className: 'stc-muted', role: 'status' }, '存储已用 ' + formatBytes(config.storage.usedBytes) + ' / ' + formatBytes(config.limits.maxStoreBytes) + '，剩余 ' + formatBytes(config.storage.remainingBytes) + '（压缩后的预设与配置合计）'),
               config?.limits?.legacy && h('p', { className: 'stc-muted' }, '当前宿主未提供容量查询接口，使用旧版限制；升级宿主可导入更大的预设。'),
-              h('button', { className: 'stc-button stc-quiet', disabled: busy, onClick: () => act(() => refresh(false)) }, '刷新预设与容量'),
-              h('button', { className: 'stc-button', disabled: !selected || busy || !!editor, onClick: () => act(() => openEditor(selected.id)) }, '编辑预设'),
+              h('div', { className: 'stc-row' },
+                uiBtn('刷新预设与容量', { quiet: true, disabled: busy, onClick: () => act(() => refresh(false)) }),
+                uiBtn('编辑预设', { disabled: !selected || busy || !!editor, onClick: () => act(() => openEditor(selected.id)) })),
               h('div', { className: 'stc-card-footer stc-row stc-between' }, h('span', { className: 'stc-muted' }, config?.limits ? 'JSON · 最大 ' + formatBytes(config.limits.maxPresetBytes) : '正在读取容量'),
                 h('div', { className: 'stc-row' },
-                  h('button', { className: 'stc-button stc-quiet', disabled: !selected || working, onClick: () => act(async () => { const value = await readChunks('preset/read', { id: selected.id }); download(value.name.replace(/\.json$/i, '') + '.json', value.text); }) }, '导出预设'),
-                  h('button', { className: 'stc-button stc-quiet stc-danger', disabled: !selected || busy, onClick: () => discardThen(() => act(async () => { await call('remove', { id: selected.id }); await refresh(false); setReport(null); })) }, '移除')))),
-            h('section', { className: 'stc-card stc-config-card', 'aria-label': '生成设置' },
+                  uiBtn('导出预设', { quiet: true, disabled: !selected || working, onClick: () => act(async () => { const value = await readChunks('preset/read', { id: selected.id }); download(value.name.replace(/\.json$/i, '') + '.json', value.text); }) }),
+                  uiBtn('移除', { quiet: true, danger: true, disabled: !selected || busy, onClick: () => discardThen(() => act(async () => { await call('remove', { id: selected.id }); await refresh(false); setReport(null); })) })))),
+            CardWrap({ className: 'stc-card stc-config-card', 'aria-label': '生成设置' },
               h('div', { className: 'stc-card-title' }, h('div', null, h('h3', null, '生成设置'), h('p', { className: 'stc-muted' }, '用于正文生成与重生成')), badge('独立配置')),
               h('label', { className: 'stc-field' }, '插件正文模型',
                 h('select', { 'aria-label': '插件正文模型', className: 'stc-select', value: modelKey, disabled: busy || !config || modelsLoading,
@@ -547,7 +608,7 @@ body[data-ds-dark-theme] .stc-panel,:root[data-dsh-color-scheme="dark"] .stc-pan
                 : efforts.length ? '仅列出该模型支持的等级；模型默认不指定推理等级。' : '该模型未提供可选推理等级，使用模型默认。'),
               reasoningError && message(reasoningError, 'error', 'alert'),
               h('div', { className: 'stc-row stc-between' }, h('p', { className: 'stc-muted' }, '沿用 DSH 已配置的服务商'),
-                h('button', { className: 'stc-button stc-quiet', disabled: busy || modelsLoading, onClick: refreshModels }, modelsLoading ? '正在读取模型…' : '刷新模型列表')),
+                uiBtn(modelsLoading ? '正在读取模型…' : '刷新模型列表', { quiet: true, disabled: busy || modelsLoading, onClick: refreshModels })),
               !modelKey && message('请先选择插件正文模型。旧版前台/后台跟随设置需重新选择。'),
               !modelsLoading && !modelOptions.length && message('暂无可选文本模型，请先在 DSH 配置模型服务商，再刷新列表。'),
               modelError && message(modelError, 'error', 'alert'),
@@ -555,17 +616,21 @@ body[data-ds-dark-theme] .stc-panel,:root[data-dsh-color-scheme="dark"] .stc-pan
               check('API 流式传输', settings.apiStreaming === true, checked => setSettings({ ...settings, apiStreaming: checked }), busy || !config),
               h('p', { className: 'stc-muted' }, '仅影响 OpenAI 和 Gemini 兼容请求。勾选并保存后分段接收（SSE），关闭时接收完整 JSON。DSH 原生请求不变，聊天仍一次性显示正文。'),
               h('label', { className: 'stc-field' }, '玩家设定',
-                h('textarea', { 'aria-label': '玩家设定', className: 'stc-select', rows: 5, value: settings.personaDescription || '', disabled: busy || !config,
-                  placeholder: '填写你扮演的玩家的身份、外貌、性格、背景等',
-                  onChange: event => setSettings({ ...settings, personaDescription: event.target.value }) })),
+                kit?.Textarea
+                  ? h(kit.Textarea, { 'aria-label': '玩家设定', rows: 5, value: settings.personaDescription || '', disabled: busy || !config,
+                      placeholder: '填写你扮演的玩家的身份、外貌、性格、背景等',
+                      onChange: event => setSettings({ ...settings, personaDescription: event.target.value }) })
+                  : h('textarea', { 'aria-label': '玩家设定', className: 'stc-select', rows: 5, value: settings.personaDescription || '', disabled: busy || !config,
+                      placeholder: '填写你扮演的玩家的身份、外貌、性格、背景等',
+                      onChange: event => setSettings({ ...settings, personaDescription: event.target.value }) })),
               h('p', { className: 'stc-muted' }, '保存后按原文填入 Persona Description；留空不额外添加。预设未启用该占位项时会自动补入，宿主原有玩家材料仍保留。'),
               h('div', { className: 'stc-row', role: 'group', 'aria-label': '宿主机制注入' },
                 check('注入叙事阻尼器', settings.injectNarrativeDamper === true, checked => setSettings({ ...settings, injectNarrativeDamper: checked }), busy || !config),
                 check('注入命运之骰', settings.injectFateDice === true, checked => setSettings({ ...settings, injectFateDice: checked }), busy || !config)),
               h('p', { className: 'stc-muted' }, '勾选并保存后，世界书（WorldInfo）会包含对应机制的常驻说明。能确认是本轮的结果才会附在玩家输入末尾。这不会启停宿主机制，也不会重掷。'),
               h('div', { className: 'stc-card-footer stc-row stc-between' }, h('span', { className: 'stc-muted', role: 'status' }, settingsDirty ? '有未保存的更改' : '设置对所有会话生效'),
-                h('button', { className: 'stc-button', disabled: busy || !config || reasoningLoading, onClick: () => act(async () => { await saveSettings(); setNotice('设置已保存'); }) }, '保存设置')))),
-            manageDefaults && h('section', { className: 'stc-card stc-config-card stc-generation', 'aria-label': '正文生成默认设置' },
+                uiBtn('保存设置', { primary: true, disabled: busy || !config || reasoningLoading, onClick: () => act(async () => { await saveSettings(); setNotice('设置已保存'); }) }))),
+            manageDefaults && CardWrap({ className: 'stc-card stc-config-card stc-generation', 'aria-label': '正文生成默认设置' },
               h('h3', null, '正文生成默认设置'),
               bodyDefaults === null ? h('p', { className: 'stc-muted' }, '当前宿主请在「设置 → DSH Tavern → 剧情」选择 STcontext、生成方式和宿主正则。')
                 : bodyDefaults === undefined ? null : h(React.Fragment, null,
@@ -575,18 +640,16 @@ body[data-ds-dark-theme] .stc-panel,:root[data-dsh-color-scheme="dark"] .stc-pan
                       h('option', { value: 'host' }, '默认不使用 STcontext'),
                       h('option', { value: 'plugin-direct' }, '由 STcontext 直接生成'),
                       h('option', { value: 'plugin-tool-call' }, '前台检索后由 STcontext 生成'))),
-                  h('label', { className: 'stc-row' },
-                    h('input', { type: 'checkbox', 'aria-label': '追加宿主正则', checked: bodyDefaults.hostRegex, disabled: busy || bodyDefaults.mode === 'host',
-                      onChange: event => saveBodyDefaults({ hostRegex: event.target.checked }) }), '追加宿主正则'),
+                  check('追加宿主正则', bodyDefaults.hostRegex, checked => saveBodyDefaults({ hostRegex: checked }), busy || bodyDefaults.mode === 'host'),
                   h('p', { className: 'stc-muted' }, '选择由 STcontext 生成会将它设为默认生成器。更改立即保存，并在跟随全局的会话中从下一次生成开始生效。'))),
             renderEditor(),
-            h('section', { className: 'stc-card stc-generation', 'aria-label': '使用说明' },
+            CardWrap({ className: 'stc-card stc-generation', 'aria-label': '使用说明' },
               h('h3', null, '正文生成'),
               h('p', { className: 'stc-muted' }, '先保存预设与模型设置，再从侧栏「＋ → 插件 → STcontext」设置默认生成方式。本局设置可以覆盖默认值。'),
               h('p', { className: 'stc-muted' }, '使用宿主的发送、重生成、失败重试和停止按钮。生成进度及错误由宿主显示；提交后结算失败时，在宿主中重试结算。'),
               h('p', { className: 'stc-muted' }, '预设和生成设置在操作开始时冻结；之后保存更改不会改写已冻结的操作。'),
               gameId ? h('div', { className: 'stc-actions' },
-                h('button', { className: 'stc-button stc-quiet', disabled: working, onClick: () => act(readRequest) }, '查看本次请求'))
+                uiBtn('查看本次请求', { quiet: true, disabled: working, onClick: () => act(readRequest) }))
                 : h('p', { className: 'stc-muted' }, '打开游戏后，通过侧栏「＋ → STcontext」或输入框上方的「STcontext」查看本次请求。')),
             activeReport && h('details', { className: 'stc-card stc-report', key: (selected?.id || '') + (activeReport.blockers?.length ? '-blocked' : ''), open: activeReport.blockers?.length ? true : undefined },
               h('summary', null, '兼容报告', badge(activeReport.blockers?.length ? activeReport.blockers.length + ' 项待处理' : activeReport.warnings?.length ? activeReport.warnings.length + ' 项提示' : '检查通过', activeReport.blockers?.length ? 'error' : 'neutral')),
@@ -598,16 +661,16 @@ body[data-ds-dark-theme] .stc-panel,:root[data-dsh-color-scheme="dark"] .stc-pan
                 h('ul', null, ...(activeReport.warnings || []).map((text, index) => h('li', { key: index }, text))),
                 activeReport.historyRules?.length > 0 && h('details', null, h('summary', null, '按本轮深度应用的历史发送规则'), h('ul', null, ...activeReport.historyRules.map(rule => h('li', { key: rule.index }, rule.name)))),
                 selected && h('p', { className: 'stc-meta' }, 'SHA-256：' + selected.digest))),
-            requestShown && h('section', { className: 'stc-card stc-request', 'aria-label': '请求预览' },
+            requestShown && CardWrap({ className: 'stc-card stc-request', 'aria-label': '请求预览' },
               h('div', { className: 'stc-card-title' }, h('div', null, h('h3', null, '请求预览'), h('p', { className: 'stc-request-name' }, 'stcontext-request.json')),
-                h('div', { className: 'stc-row' }, h('button', { className: 'stc-button', onClick: () => download('stcontext-request.json', request) }, '下载完整请求'), h('button', { className: 'stc-button stc-quiet', onClick: () => setRequestShown(false) }, '收起'))),
+                h('div', { className: 'stc-row' }, uiBtn('下载完整请求', { onClick: () => download('stcontext-request.json', request) }), uiBtn('收起', { quiet: true, onClick: () => setRequestShown(false) }))),
               report?.apiTransport && h('p', { className: 'stc-muted' }, '本次传输：',
                 { dsh: 'DSH 原生接口（由宿主管理）', sse: '兼容接口 · 流式（SSE）', json: '兼容接口 · 非流式（JSON）' }[report.apiTransport]),
               typeof report?.outputProcessing?.hostRegex === 'boolean' && h('p', { className: 'stc-muted' },
                 report.outputProcessing.hostRegex
                   ? '宿主额外正则已开启，会继续处理模型历史和聊天显示。两边启用相同规则时可能重复替换。'
                   : '本轮由预设分别处理聊天显示和发送历史。'),
-              h('pre', null, request))));
+              h('pre', null, request))))));
         }
         ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section', id: 'dsh-tavern-stcontext', order: 115, label: () => 'STcontext',

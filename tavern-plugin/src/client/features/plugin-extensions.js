@@ -467,6 +467,9 @@
 				get ui() {
 					return typeof tavernModernUi !== "undefined" && tavernModernUi ? tavernModernUi.UI : undefined;
 				},
+				get uiRoot() {
+					return typeof tavernModernUi !== "undefined" && tavernModernUi ? tavernModernUi.TavernUiRoot : undefined;
+				},
 				// Tavern's own controls (apiVersion 9+, extended in UI Architecture Phase 3), so a plugin's UI looks and behaves
 				// like Tavern's without copying CSS: Slider, Segmented, Switch, SearchBox, Icon, Spinner, EmptyState,
 				// DecisionModelField, plus canonical Button, Badge, Tabs, FieldRow, Section and placeFloating.

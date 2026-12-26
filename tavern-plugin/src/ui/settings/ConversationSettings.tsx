@@ -58,7 +58,7 @@ function Editable({ kind, label, value, error, validate, onCommit, numberProblem
     last.current = text; setDraft(text); void onCommit(next); return true
   }
   const problem = localError || error
-  return <><Input type={props.secret ? 'password' : 'text'} inputMode={kind === 'number' ? (props.integer ? 'numeric' : 'decimal') : undefined} aria-label={label}
+  const input = <Input type={props.secret ? 'password' : 'text'} inputMode={kind === 'number' ? (props.integer ? 'numeric' : 'decimal') : undefined} aria-label={label}
     aria-invalid={problem ? true : undefined} aria-describedby={problem ? errorId : undefined}
     value={draft} placeholder={props.placeholder} maxLength={props.maxLength} disabled={props.disabled} spellCheck={false} autoComplete={props.secret ? "new-password" : "off"}
     onFocus={() => { focused.current = true }} onChange={event => { setDraft(event.target.value); setLocalError('') }}
@@ -74,7 +74,11 @@ function Editable({ kind, label, value, error, validate, onCommit, numberProblem
         if (props.max !== undefined) next = Math.min(props.max, next)
         setDraft(String(+next.toFixed(6))); setLocalError('')
       }
-    }} />{props.unit && <Text variant="caption">{props.unit}</Text>}{problem ? <Text id={errorId} as="span" role="alert" tone="error">{problem}</Text> : null}</>
+    }} />
+  return <>
+    {props.unit ? <Inline gap={8} wrap={false}>{input}<Text as="span" variant="caption" tone="secondary">{props.unit}</Text></Inline> : input}
+    {problem ? <Text id={errorId} as="span" role="alert" tone="error">{problem}</Text> : null}
+  </>
 }
 function Field({ kind, label, controlLabel, hideLabel, value, options = [], error, help, validate, onCommit, numberProblem, ...props }: FieldProps) {
   const name = controlLabel || label

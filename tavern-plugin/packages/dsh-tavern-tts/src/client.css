@@ -85,7 +85,32 @@
 .dtts-field + .dtts-hint { margin-left: 124px; }
 .dtts-muted { margin: 6px 0; color: var(--dtts-ink-3); }
 
-.dtts input:not([type=checkbox]), .dtts select, .dtts textarea {
+.dtts.dtts-kit {
+  padding: 16px 16px 20px;
+}
+.dtts-kit .dtts-kit-add {
+  padding: 8px 14px 12px;
+}
+.dtts-kit .dtts-kit-confirm {
+  padding: 8px 14px;
+}
+.dtts-kit .dtts-kit-number {
+  width: 120px;
+}
+.dtts-kit .dtts-list > li {
+  padding: 8px 14px;
+}
+.dtts-kit .dtts-field {
+  padding: 0 14px;
+}
+.dtts-kit .dtts-form .dtts-field {
+  padding: 0;
+}
+.dtts-kit > .dt-stack .dtts-kit-section .dtts-line:not(.dtts-list .dtts-line) {
+  padding: 8px 14px;
+}
+
+.dtts input:not([type=checkbox]):not([class*="dt-"]):not([class*="_input"]), .dtts select:not([class*="dt-"]), .dtts textarea:not([class*="dt-"]) {
   width: 100%; min-width: 0; height: 32px; padding: 0 10px;
   border: .5px solid var(--dtts-line-strong); border-radius: 8px;
   background: var(--dtts-field); color: var(--dtts-ink); font: inherit; font-size: 13px;

@@ -1,11 +1,11 @@
     const S = {
-      surface: { background: 'transparent', color: 'var(--dsw-alias-label-primary)' },
+      surface: { background: 'transparent', color: 'var(--dsh-ui-text, var(--dsw-alias-label-primary))' },
       row: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', margin: '8px 0' },
-      label: { fontSize: 'inherit', color: 'var(--dsw-alias-label-secondary)', minWidth: '92px' },
-      input: { backgroundColor: 'var(--dsw-specific-input-major)', color: 'var(--dsw-alias-label-primary)', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '8px', padding: '7px 10px', fontSize: 'inherit', lineHeight: '18px' },
-      card: { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: '10px', padding: '12px 14px', margin: '10px 0', background: 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 2%, transparent)' },
-      tab: (on) => ({ padding: '5px 13px', borderRadius: '8px', border: '1px solid ' + (on ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l2)'), background: on ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 20%, transparent)' : 'color-mix(in srgb, var(--dsw-alias-label-tertiary) 4%, transparent)', color: on ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)', cursor: 'pointer', fontSize: 'inherit' }),
-      badge: (ok) => ({ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)', marginRight: '6px' }),
+      label: { fontSize: 'inherit', color: 'var(--dsh-ui-text-secondary, var(--dsw-alias-label-secondary))', minWidth: '92px' },
+      input: { backgroundColor: 'var(--dsh-ui-surface-raised, var(--dsw-specific-input-major))', color: 'var(--dsh-ui-text, var(--dsw-alias-label-primary))', border: '1px solid var(--dsh-ui-border-strong, var(--dsw-alias-border-l2))', borderRadius: 'var(--dsh-ui-radius-md, 8px)', padding: '6px 10px', minHeight: '32px', fontSize: 'inherit', lineHeight: '18px' },
+      card: { border: '1px solid var(--dsh-ui-border, var(--dsw-alias-border-l2))', borderRadius: 'var(--dsh-ui-radius-lg, 12px)', padding: '12px 14px', margin: '10px 0', background: 'var(--dsh-ui-surface, transparent)' },
+      tab: (on) => ({ padding: '4px 12px', minHeight: '28px', borderRadius: 'var(--dsh-ui-radius-sm, 6px)', border: '1px solid ' + (on ? 'var(--dsh-ui-accent-border, var(--dsw-alias-brand-primary))' : 'var(--dsh-ui-border, var(--dsw-alias-border-l2))'), background: on ? 'var(--dsh-ui-accent-soft)' : 'transparent', color: on ? 'var(--dsh-ui-accent)' : 'var(--dsh-ui-text-secondary)', cursor: 'pointer', fontSize: 'inherit' }),
+      badge: (ok) => ({ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: ok ? 'var(--dsh-ui-success, var(--dsw-alias-state-success-primary))' : 'var(--dsh-ui-error, var(--dsw-alias-state-error-primary))', marginRight: '6px' }),
     }
 
     function settingSummary(caption, value) {
@@ -139,15 +139,15 @@
 
     const SETTINGS_CSS = `
 .dti-settings {
-  --dti-canvas: var(--dsw-alias-bg-base, Canvas); --dti-surface: var(--dsw-specific-input-major, Canvas); --dti-surface-raised: var(--dsw-alias-bg-layer-1, Canvas);
-  --dti-ink: var(--dsw-alias-label-primary, CanvasText); --dti-muted: var(--dsw-alias-label-secondary, GrayText);
-  --dti-border: var(--dsw-alias-border-l2, color-mix(in srgb, CanvasText 13%, Canvas)); --dti-line: color-mix(in srgb, var(--dti-ink) 7%, var(--dti-canvas));
-  --dti-subtle: color-mix(in srgb, var(--dti-ink) 4%, var(--dti-canvas)); --dti-control-line: var(--dsw-alias-border-l1, color-mix(in srgb, CanvasText 21%, Canvas));
-  --dti-accent: var(--dsw-alias-brand-primary, #a7573f); --dti-accent-hover: color-mix(in srgb, var(--dti-accent) 88%, CanvasText);
-  --dti-accent-soft: color-mix(in srgb, var(--dti-accent) 10%, var(--dti-surface)); --dti-segment: color-mix(in srgb, var(--dti-ink) 6%, var(--dti-canvas));
-  --dti-positive: #3d7555; --dti-success: #32654a; --dti-warning: #a16207; --dti-danger: #dc2626;
+  --dti-canvas: var(--dsh-ui-bg, var(--dsw-alias-bg-base, Canvas)); --dti-surface: var(--dsh-ui-surface-raised, var(--dsw-specific-input-major, Canvas)); --dti-surface-raised: var(--dsh-ui-surface, var(--dsw-alias-bg-layer-1, Canvas));
+  --dti-ink: var(--dsh-ui-text, var(--dsw-alias-label-primary, CanvasText)); --dti-muted: var(--dsh-ui-text-secondary, var(--dsw-alias-label-secondary, GrayText));
+  --dti-border: var(--dsh-ui-border, var(--dsw-alias-border-l2, color-mix(in srgb, CanvasText 13%, Canvas))); --dti-line: var(--dsh-ui-hover, color-mix(in srgb, var(--dti-ink) 7%, var(--dti-canvas)));
+  --dti-subtle: var(--dsh-ui-hover, color-mix(in srgb, var(--dti-ink) 4%, var(--dti-canvas))); --dti-control-line: var(--dsh-ui-border-strong, var(--dsw-alias-border-l1, color-mix(in srgb, CanvasText 21%, Canvas)));
+  --dti-accent: var(--dsh-ui-accent, var(--dsw-alias-brand-primary, #3b6de0)); --dti-accent-hover: var(--dsh-ui-accent-hover, color-mix(in srgb, var(--dti-accent) 88%, CanvasText));
+  --dti-accent-soft: var(--dsh-ui-accent-soft, color-mix(in srgb, var(--dti-accent) 12%, var(--dti-surface))); --dti-segment: var(--dsh-ui-hover, color-mix(in srgb, var(--dti-ink) 6%, var(--dti-canvas)));
+  --dti-positive: var(--dsh-ui-success, #1f8a5b); --dti-success: var(--dsh-ui-success, #1f8a5b); --dti-warning: var(--dsh-ui-warn, #b4690e); --dti-danger: var(--dsh-ui-error, #cf3636);
   color: var(--dti-ink); background: var(--dti-canvas); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
-  box-sizing: border-box; width: min(100%, 880px); height: 100%; max-height: min(86dvh, 720px); min-width: 0; --dti-text-size: 14px; font-size: var(--dti-text-size); container: dti-shell / inline-size;
+  box-sizing: border-box; width: min(100%, 880px); height: 100%; max-height: min(86dvh, 720px); min-width: 0; --dti-text-size: var(--dsh-ui-fs-sm, 13px); font-size: var(--dti-text-size); container: dti-shell / inline-size;
 }
 .dti-settings :where(button, input, select, textarea, small) { font-size: inherit; font-family: inherit; }
 .dti-settings .dti-file-picker { position: relative; overflow: hidden; width: fit-content; max-width: 100%; }
@@ -178,20 +178,20 @@
 .dti-settings .dti-workflow-manage { padding-block: 7px; border-bottom: 1px solid var(--dti-border); }
 .dti-reorder-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :root[data-dsh-motion="reduced"] .dti-sortable-row { transition: none; } :root[data-dsh-motion="reduced"] .dti-sortable-slot[data-reorder-source] > .dti-sortable-row { scale: none; }
-.dti-settings .dti-ui-card { min-width: 0; box-sizing: border-box; border: 1px solid var(--dti-border); border-radius: 10px; background: var(--dti-surface-raised); box-shadow: 0 1px 2px rgb(0 0 0 / .03); }
-.dti-settings .dti-primary, .dti-settings .dti-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; box-sizing: border-box; padding: 5px 12px; border: 1px solid var(--dti-control-line); border-radius: 8px; background: var(--dti-surface-raised); color: var(--dti-ink); font: inherit; cursor: pointer; }
-.dti-settings .dti-primary { border-color: transparent; background: var(--dti-accent); color: var(--dsw-alias-brand-text); font-weight: 600; }
+.dti-settings .dti-ui-card { min-width: 0; box-sizing: border-box; border: 1px solid var(--dti-border); border-radius: var(--dsh-ui-radius-xl, 14px); background: var(--dti-surface-raised); }
+.dti-settings .dti-primary, .dti-settings .dti-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; box-sizing: border-box; padding: 4px 12px; border: 1px solid var(--dti-control-line); border-radius: var(--dsh-ui-radius-md, 8px); background: var(--dti-surface); color: var(--dti-ink); font: inherit; font-weight: 500; cursor: pointer; }
+.dti-settings .dti-primary { border-color: transparent; background: var(--dti-accent); color: var(--dsh-ui-on-accent, var(--dsw-alias-brand-text, #fff)); font-weight: 500; }
 .dti-settings .dti-primary:hover:not(:disabled) { background: var(--dti-accent-hover); }
 .dti-settings .dti-secondary:hover:not(:disabled) { background: var(--dti-subtle); }
-.dti-settings :is(.dti-primary, .dti-secondary):disabled { color: var(--dti-muted); background: var(--dti-line); border-color: var(--dti-border); cursor: default; }
-.dti-settings .dti-pill { display: inline-block; width: fit-content; max-width: 100%; box-sizing: border-box; padding: 2px 8px; border-radius: 6px; background: var(--dti-accent-soft); color: var(--dti-accent); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.dti-settings :is(.dti-primary, .dti-secondary):disabled { opacity: var(--dsh-ui-disabled-opacity, 0.45); cursor: default; }
+.dti-settings .dti-pill { display: inline-block; width: fit-content; max-width: 100%; box-sizing: border-box; padding: 2px 8px; border-radius: var(--dsh-ui-radius-sm, 6px); background: var(--dti-accent-soft); color: var(--dti-accent); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .dti-settings .dti-pill[data-muted] { background: var(--dti-line); color: var(--dti-muted); }
 .dti-chevron { width: 15px; height: 15px; flex: none; color: var(--dti-muted, currentColor); margin-inline-start: auto; }
 .dti-setting-section > summary > .dti-chevron { grid-column: 3; grid-row: 1; }
 details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 :root:not([data-dsh-motion="reduced"]) .dti-chevron { transition: transform .2s ease; }
 .dti-settings :is(input[type=number], output) { font-variant-numeric: tabular-nums; }
-.dti-settings select { min-height: 36px; border-radius: 8px !important; border-color: var(--dti-control-line) !important; }
+.dti-settings select { min-height: 32px; border-radius: var(--dsh-ui-radius-md, 8px) !important; border-color: var(--dti-control-line) !important; }
 .dti-settings select:focus-visible { border-color: var(--dti-accent) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--dti-accent) 15%, transparent); }
 .dti-settings .dti-settings-nav { position: relative; display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; min-width: 0; gap: 3px; padding: 3px; border-radius: 8px; background: var(--dti-segment); }
 .dti-settings-nav::before { content: ''; position: absolute; inset: 0 auto auto 0; width: var(--dti-nav-width, 0px); height: var(--dti-nav-height, 0px); transform: translate(var(--dti-nav-x, 0px), var(--dti-nav-y, 0px)); border-radius: 6px; background: var(--dti-surface-raised); box-shadow: 0 1px 3px rgb(0 0 0 / .06); pointer-events: none; }

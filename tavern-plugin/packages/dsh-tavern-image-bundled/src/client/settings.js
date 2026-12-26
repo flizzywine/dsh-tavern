@@ -40,8 +40,14 @@
     }
     const OPT_STYLE = { color: 'CanvasText', backgroundColor: 'Canvas' }
     const settingSection = (title, badge, ...body) => h('details', { className: 'dti-setting-section' }, settingSummary(title, badge), h('div', { className: 'dti-setting-body' }, ...body))
-    const switchRow = (content, checked, onChange, hint) => h('label', { className: 'dti-switch-row', title: hint }, content,
-      h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked, 'aria-description': hint, onChange: event => onChange(event.target.checked) }))
+    const imageKit = () => tavernUiService?.ui || null
+    const switchRow = (content, checked, onChange, hint) => {
+      const kit = imageKit()
+      return h('label', { className: 'dti-switch-row', title: hint }, content,
+        kit?.Switch
+          ? h(kit.Switch, { checked: Boolean(checked), 'aria-label': typeof content === 'string' ? content : undefined, 'aria-description': hint, onCheckedChange: onChange })
+          : h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked, 'aria-description': hint, onChange: event => onChange(event.target.checked) }))
+    }
     const titledSwitch = (title, hint, checked, onChange) => switchRow(title, checked, onChange, hint)
     const notifyUser = (setter, msg, level) => { setter(msg); if (typeof showToast === 'function') showToast(msg, level) }
     const selectOptions = items => items.map(([value, label]) => h('option', { key: value, value }, label))
@@ -2422,7 +2428,10 @@
         focusSettings: channels => navigate(channels ? 'channels' : 'plan'),
       }
 
-      return h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.71105975") ?? "配图设置"), className: 'dti-settings' },
+      const kit = imageKit()
+      const UiRoot = tavernUiService?.uiRoot || React.Fragment
+
+      return h(UiRoot, null, h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.71105975") ?? "配图设置"), className: 'dti-settings' },
         h('style', null, SETTINGS_CSS),
         h(SettingsHeader, { tabs, active: tab, onSelect: navigate }),
         h('div', { ref: settingsViewport, className: 'dti-settings-viewport', 'data-gallery-page': tab === 'gallery' || undefined },
@@ -2440,8 +2449,10 @@
               h(PlannerImageCount, { count: config.plannerCount || 3, save }),
               h('label', { className: 'dti-overview-row dti-agent-choice' },
                 h('span', { className: 'dti-overview-label' }, globalThis.__dshTavernT?.("imagePromptWorkspace.1cbe56d2") ?? "Agent 生图"),
-                h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.storyImageAgentEnabled === true,
-                  onChange: event => save({ storyImageAgentEnabled: event.target.checked }) })))),
+                kit?.Switch
+                  ? h(kit.Switch, { checked: config.storyImageAgentEnabled === true, 'aria-label': globalThis.__dshTavernT?.("imagePromptWorkspace.1cbe56d2") ?? "Agent 生图", onCheckedChange: checked => save({ storyImageAgentEnabled: checked }) })
+                  : h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.storyImageAgentEnabled === true,
+                      onChange: event => save({ storyImageAgentEnabled: event.target.checked }) })))),
           h('div', { className: 'dti-setting-sections dti-ui-card' },
             settingSection((globalThis.__dshTavernT?.("imageSettings.c9109f7b") ?? "任务记录"), taskSummary, taskPanel(tasks))),
           h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("regexLibrary.378a5408") ?? "高级选项"), open: advancedOpen,
@@ -2454,9 +2465,15 @@
               h(ImageOutputSettings, { config, save }),
               h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.7f855547") ?? "数据备份") },
                 h('div', { className: 'dti-setting-body dti-library-actions' },
-                  h('button', { type: 'button', className: 'dti-secondary', onClick: exportAllData }, (globalThis.__dshTavernT?.("imageSettings.28b4a8fb") ?? "导出全部数据")),
-                  h('button', { type: 'button', className: 'dti-secondary', onClick: importAllData }, (globalThis.__dshTavernT?.("imageSettings.ff31cd47") ?? "导入全部数据")),
-                  h('button', { type: 'button', className: 'dti-secondary', disabled: referenceGcBusy, onClick: cleanReferenceImages }, referenceGcBusy ? (globalThis.__dshTavernT?.("imageSettings.2dfd473d") ?? "清理中…") : (globalThis.__dshTavernT?.("imageSettings.03a9ab7e") ?? "清理参考图"))),
+                  kit?.Button
+                    ? h(React.Fragment, null,
+                        h(kit.Button, { type: 'button', size: 'sm', variant: 'outline', onClick: exportAllData }, (globalThis.__dshTavernT?.("imageSettings.28b4a8fb") ?? "导出全部数据")),
+                        h(kit.Button, { type: 'button', size: 'sm', variant: 'outline', onClick: importAllData }, (globalThis.__dshTavernT?.("imageSettings.ff31cd47") ?? "导入全部数据")),
+                        h(kit.Button, { type: 'button', size: 'sm', variant: 'outline', disabled: referenceGcBusy, onClick: cleanReferenceImages }, referenceGcBusy ? (globalThis.__dshTavernT?.("imageSettings.2dfd473d") ?? "清理中…") : (globalThis.__dshTavernT?.("imageSettings.03a9ab7e") ?? "清理参考图")))
+                    : h(React.Fragment, null,
+                        h('button', { type: 'button', className: 'dti-secondary', onClick: exportAllData }, (globalThis.__dshTavernT?.("imageSettings.28b4a8fb") ?? "导出全部数据")),
+                        h('button', { type: 'button', className: 'dti-secondary', onClick: importAllData }, (globalThis.__dshTavernT?.("imageSettings.ff31cd47") ?? "导入全部数据")),
+                        h('button', { type: 'button', className: 'dti-secondary', disabled: referenceGcBusy, onClick: cleanReferenceImages }, referenceGcBusy ? (globalThis.__dshTavernT?.("imageSettings.2dfd473d") ?? "清理中…") : (globalThis.__dshTavernT?.("imageSettings.03a9ab7e") ?? "清理参考图")))),
                 referenceGcNote ? h('p', { role: 'status', style: STRUCTURE_MUTED }, referenceGcNote) : null),
               settingSection((globalThis.__dshTavernT?.("imageSettings.8dfeaa1b") ?? "卡片生图"), cardEnabled === null ? '' : cardEnabled ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭"),
                 h(CardStudioSettings, { cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }))) : null),
@@ -2484,5 +2501,5 @@
         }, h(CardWorldbookPanel)) : null,
         ),
         graphEditor, editor,
-      )
+      ))
     }
