@@ -66,12 +66,13 @@ test('second HTTP touch browser opens local panels, mirrors variables and leaves
       res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="native-msg"><p>raw</p></div><div id="script-layer" data-dsh-script-layer data-session="session" data-mesid="0"></div><iframe id="status" style="width:100%;height:150px"></iframe><script src="/runner.js"></script>')
     } catch (error) { res.statusCode = 500; res.end(String(error)) }
   })
-  // Keep the phone on an insecure LAN origin without proxying requests through Playwright.
-  const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP tavern-lan.test 127.0.0.1', '--no-proxy-server'] })
-  t.after(() => browser.close())
+  // Chromium sends absolute HTTP URLs to this same loopback fixture. The phone
+  // keeps its insecure origin even when the system intercepts .test resolution.
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))
   const { port } = server.address()
+  const browser = await chromium.launch({ proxy: { server: `http://127.0.0.1:${port}` } })
+  t.after(() => browser.close())
   async function open(mobile) {
     const page = await browser.newPage({ viewport: { width: mobile ? 412 : 1280, height: 900 }, isMobile: mobile, hasTouch: mobile })
     page.setDefaultTimeout(5000)
