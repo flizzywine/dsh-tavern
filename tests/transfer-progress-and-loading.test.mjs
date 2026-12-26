@@ -694,7 +694,7 @@ test('聊天导入菜单允许切回只导最新进度，并提交 latest 策略
       if (method === 'getTransferImportProgress') return {}
     }
   })
-  await page.getByRole('button', { name: '导入', exact: true }).click()
+  await page.getByRole('radio', { name: '导入', exact: true }).click()
   await page.locator('input[type=file]').setInputFiles({ name: 'chat.dshtransfer', mimeType: 'application/octet-stream', buffer: Buffer.from('{}') })
   const policy = page.getByRole('button', { name: /^对话与存档 的导入方式/ })
   await policy.click()

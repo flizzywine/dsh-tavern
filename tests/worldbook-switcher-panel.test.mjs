@@ -162,7 +162,8 @@ test('世界书快捷面板：在浮层菜单里选书不会把整个面板关�
 	const ReactDOMClient = await import('react-dom/client')
 	const { act } = await import('react')
 	const ReactDOM = { ...(await import('react-dom')), ...ReactDOMClient }
-	const shared = await readFile(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8') + '\n' +
+	const shared = await readFile(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8') + '\n' +
+		await readFile(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8') + '\n' +
 		await readFile(new URL('../tavern-plugin/src/client/panel-loading.cjs', import.meta.url), 'utf8') + '\n'
 
 	const books = {
