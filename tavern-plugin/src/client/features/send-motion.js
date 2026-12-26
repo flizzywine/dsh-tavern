@@ -11,7 +11,6 @@ function createTavernSendMotion(view) {
             fadeMs: 150,
             waitMs: 700,
             budget: 240,
-            nativeBudget: 260,
             minFlightMs: 150,
             easing: "cubic-bezier(.2,.75,.23,1)",
             launchEasing: "cubic-bezier(.2,.75,.23,1)",
@@ -19,6 +18,15 @@ function createTavernSendMotion(view) {
             iconUp: -14,
             iconDown: 10,
             initialRadius: "8px"
+        },
+        native: {
+            launchMs: 165,
+            holdMs: 260,
+            fadeMs: 150,
+            waitMs: 850,
+            minFlightMs: 315,
+            maxFlightMs: 405,
+            easing: "cubic-bezier(.32,.06,.24,1)"
         },
         desktop: {
             waitMs: 650,
@@ -39,7 +47,7 @@ function createTavernSendMotion(view) {
         doc.documentElement.getAttribute("data-dsh-motion") !== "reduced");
     const now = () => view.performance.now();
     function resolveProfile(source) {
-        if (source === "native") return "mobile";
+        if (source === "native") return "native";
         if (source === "click" && lastPointer && now() - lastPointer.at < 1500) {
             if (lastPointer.type === "mouse") return "desktop";
             if (lastPointer.type === "touch") return "mobile";
@@ -349,6 +357,16 @@ function createTavernSendMotion(view) {
         job.layer = layer;
         return layer;
     }
+    function styleFlightBubble(layer, end, style) {
+        Object.assign(layer.style, {
+            left: end.left + "px", top: end.top + "px",
+            width: end.width + "px", height: end.height + "px",
+            padding: style.padding, borderRadius: style.borderRadius,
+            backgroundColor: style.backgroundColor, color: style.color,
+            fontFamily: style.fontFamily, fontWeight: style.fontWeight, fontStyle: style.fontStyle,
+            fontSize: style.fontSize, lineHeight: style.lineHeight, letterSpacing: style.letterSpacing
+        });
+    }
     // Desktop flies a GPU-only copy sized to the final bubble for short text.
     // For long/wrapping or clipped drafts, use a non-overlapping dual-view morph
     // so text never re-wraps or spills out of the composer on frame 0.
@@ -358,10 +376,8 @@ function createTavernSendMotion(view) {
         if (!validRect(end) || typeof target.animate !== "function") return dispose(job);
         const style = view.getComputedStyle(target);
         cancelLayers(job);
-        if (job.target && job.target !== target) job.target.removeAttribute("data-dsh-send-handoff");
-        job.target = target;
+        takeTarget(job, target);
         job.destination = end;
-        target.setAttribute("data-dsh-send-handoff", "");
         hideSource(job);
         const padL = parseFloat(style.paddingLeft) || 0;
         const padT = parseFloat(style.paddingTop) || 0;
@@ -470,22 +486,7 @@ function createTavernSendMotion(view) {
         } else {
             delete layer.dataset.dshSendMorph;
             layer.textContent = job.text;
-            Object.assign(layer.style, {
-                left: end.left + "px",
-                top: end.top + "px",
-                width: end.width + "px",
-                height: end.height + "px",
-                padding: style.padding,
-                borderRadius: style.borderRadius,
-                fontFamily: style.fontFamily,
-                fontSize: style.fontSize,
-                fontWeight: style.fontWeight,
-                fontStyle: style.fontStyle,
-                lineHeight: style.lineHeight,
-                letterSpacing: style.letterSpacing,
-                color: style.color,
-                backgroundColor: style.backgroundColor
-            });
+            styleFlightBubble(layer, end, style);
             const fromX = job.rect.left - (end.left + padL);
             const fromY = job.rect.top - (end.top + padT);
             const dist = Math.hypot(fromX, fromY);
@@ -503,20 +504,94 @@ function createTavernSendMotion(view) {
                     boxShadow: shadow(style.boxShadow), opacity: 1 }
             ], { duration: flight, easing: cfg.easing, fill: "forwards" });
         }
-        job.animation = track(job, animation);
-        if (job.placeholderTimer != null) view.clearTimeout(job.placeholderTimer);
-        job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), Math.round(flight * .55));
-        view.clearTimeout(job.timer);
-        job.timer = view.setTimeout(() => dispose(job), flight + 140);
-        animation.finished.then(() => {
-            if (active === job && job.animation === animation) dispose(job);
-        }, () => {});
+        finishFlight(job, animation, flight);
+    }
+    // The Android field is in a separate dialog above the WebView. Its bounds
+    // describe the entire editor, including empty space, not the text. Lift a
+    // compact bubble while the card recedes, even for a synchronous user row.
+    function launchNative(job, target) {
+        const cfg = PROFILES.native, box = job.rect;
+        const layer = makeLayer(job);
+        const theme = view.getComputedStyle(job.root);
+        const left = Math.max(4, box.left - 14);
+        const lines = Math.max(1, Math.min(4, Math.floor((box.height - 20) / 24)));
+        const preview = doc.createElement("span");
+        preview.append(layer.firstChild);
+        Object.assign(preview.style, { display: "-webkit-box", webkitBoxOrient: "vertical",
+            webkitLineClamp: String(lines), overflow: "hidden" });
+        layer.appendChild(preview);
+        Object.assign(layer.style, {
+            left: left + "px", width: "max-content", height: "auto",
+            maxWidth: Math.min(box.width + 28, view.innerWidth * .82, view.innerWidth - left - 8) + "px",
+            padding: "10px 14px", borderRadius: "22px",
+            fontSize: "17px", lineHeight: "24px",
+            backgroundColor: theme.getPropertyValue("--dsw-specific-bubble").trim() || "Canvas",
+            color: theme.getPropertyValue("--dsw-alias-label-primary").trim() || job.sourceSnap.style.color,
+            boxShadow: "0 0 0 1px var(--fork-accent, currentColor), 0 10px 24px rgba(0,0,0,.20)",
+            willChange: "transform, opacity"
+        });
+        doc.body.appendChild(layer);
+        if (typeof layer.animate !== "function") return dispose(job);
+        const rect = layer.getBoundingClientRect();
+        const top = box.top + Math.max(0, (Math.min(box.height, lines * 24 + 20) - rect.height) / 2);
+        layer.style.top = top + "px";
+        const lift = Math.max(0, Math.min(44, top - 12));
+        const right = Math.max(0, Math.min(18, view.innerWidth - left - rect.width * 1.035 - 8));
+        hideSource(job);
+        if (target) takeTarget(job, target);
+        job.phase = layer.dataset.dshSendPhase = "launch";
+        // Keep the lift separate from flight time. Keyboard dismissal can
+        // occupy several WebView frames before the new row is in view.
+        const animation = layer.animate([
+            { transform: "translate3d(0,0,0) scale(.96)" },
+            { transform: "translate3d(" + right + "px," + (-lift) + "px,0) scale(1.035)" }
+        ], { duration: cfg.launchMs, easing: "cubic-bezier(.2,.65,.35,1)", fill: "forwards" });
+        waitForTarget(job, animation);
+    }
+    function takeTarget(job, target) {
+        if (job.target === target) return;
+        job.target?.removeAttribute("data-dsh-send-handoff");
+        job.target = target;
+        target.setAttribute("data-dsh-send-handoff", "");
+    }
+    function animateNativeFlight(job, target) {
+        const layer = job.layer, cfg = PROFILES.native;
+        const start = layer.getBoundingClientRect(), end = target.getBoundingClientRect();
+        const current = snapshot(layer);
+        if (!validRect(start) || !validRect(end) || Number(current.opacity) < .5) return dispose(job);
+        const style = view.getComputedStyle(target);
+        cancelLayers(job);
+        job.phase = layer.dataset.dshSendPhase = "flight";
+        job.destination = end;
+        job.flightEnd = end;
+        // Lay out the actual line breaks only once. Reveal extra lines by
+        // opening the bottom edge, never by squeezing or fading the text.
+        layer.textContent = job.text;
+        styleFlightBubble(layer, end, style);
+        Object.assign(layer.style, { maxWidth: "none", border: style.border, boxShadow: style.boxShadow });
+        const x = start.left - end.left, y = start.top - end.top;
+        const distance = Math.hypot(x, y);
+        const scale = Math.max(.92, Math.min(1.25, start.width / end.width));
+        const arc = Math.min(54, distance * .22, Math.max(0, (start.top + end.top) / 2 - 12));
+        const flight = Math.round(Math.min(cfg.maxFlightMs, cfg.minFlightMs + distance * .2));
+        const from = {
+            transform: "translate3d(" + x + "px," + y + "px,0) scale(" + scale + ")",
+            backgroundColor: current.backgroundColor, boxShadow: current.boxShadow, opacity: current.opacity
+        };
+        if (Math.abs(start.height - end.height * scale) > 4) from.height = start.height / scale + "px";
+        const animation = layer.animate([
+            from,
+            { transform: "translate3d(" + x * .46 + "px," + (y * .5 - arc) + "px,0) scale(1.035)",
+                boxShadow: "0 8px 20px rgba(0,0,0,.16)", opacity: 1, offset: .52 },
+            { transform: "translate3d(0,0,0) scale(1)", boxShadow: shadow(style.boxShadow), opacity: 1 }
+        ], { duration: flight, easing: cfg.easing, fill: "forwards" });
+        finishFlight(job, animation, flight);
     }
     // The real bubble may not be in the DOM yet. Lift the draft on acceptance
     // anyway, then retarget the same layer the moment the requested bubble exists.
     function launch(job) {
         const cfg = PROFILES.mobile;
-        if (job.source !== "native") hideSource(job);
+        hideSource(job);
         const layer = makeLayer(job);
         if (!layer.isConnected) doc.body.appendChild(layer);
         if (typeof layer.animate !== "function") return dispose(job);
@@ -533,16 +608,19 @@ function createTavernSendMotion(view) {
         job.phase = "launch";
         layer.dataset.dshSendPhase = "launch";
         const animation = layer.animate(keyframes, { duration: cfg.launchMs, easing: cfg.launchEasing, fill: "forwards" });
+        waitForTarget(job, animation);
+    }
+    function waitForTarget(job, animation) {
+        const cfg = PROFILES[job.profile], layer = job.layer;
         job.animation = track(job, animation);
         animation.finished.then(() => {
-            if (active !== job || job.disposed || job.phase !== "launch") return;
-            const fade = layer.animate([{ opacity: snapshot(layer).opacity }, { opacity: 0 }],
-                { duration: cfg.fadeMs, easing: "ease-out", fill: "forwards" });
-            job.phase = "fade";
-            layer.dataset.dshSendPhase = "fade";
+            if (active !== job || job.phase !== "launch") return;
+            const fade = layer.animate([{ opacity: 1 }, { opacity: 0 }],
+                { delay: cfg.holdMs || 0, duration: cfg.fadeMs, easing: "ease-out", fill: "forwards" });
+            job.phase = layer.dataset.dshSendPhase = cfg.holdMs ? "waiting" : "fade";
             job.animation = track(job, fade);
             fade.finished.then(() => {
-                if (active === job && job.phase === "fade") dispose(job);
+                if (active === job && job.animation === fade) dispose(job);
             }, () => {});
         }, () => {});
     }
@@ -551,7 +629,7 @@ function createTavernSendMotion(view) {
         const end = target.getBoundingClientRect(), start = job.rect;
         if (!validRect(end) || !validRect(start) || typeof target.animate !== "function") return dispose(job);
         const style = view.getComputedStyle(target);
-        if (job.source !== "native") hideSource(job);
+        hideSource(job);
         const layer = makeLayer(job);
         const existed = layer.isConnected;
         if (!existed) doc.body.appendChild(layer);
@@ -559,10 +637,8 @@ function createTavernSendMotion(view) {
         const currentRect = existed ? layer.getBoundingClientRect() : null;
         const current = snapshot(layer);
         cancelLayers(job);
-        if (job.target && job.target !== target) job.target.removeAttribute("data-dsh-send-handoff");
-        job.target = target;
+        takeTarget(job, target);
         job.destination = end;
-        target.setAttribute("data-dsh-send-handoff", "");
         job.phase = "flight";
         layer.dataset.dshSendPhase = "flight";
         const startBox = existed && validRect(currentRect) ? currentRect : start;
@@ -685,6 +761,9 @@ function createTavernSendMotion(view) {
                     boxShadow: shadow(style.boxShadow) }
             ], { duration: flight, easing: cfg.easing, fill: "forwards" });
         }
+        finishFlight(job, animation, flight);
+    }
+    function finishFlight(job, animation, flight) {
         job.animation = track(job, animation);
         if (job.source !== "native") {
             if (job.placeholderTimer != null) view.clearTimeout(job.placeholderTimer);
@@ -704,7 +783,6 @@ function createTavernSendMotion(view) {
         const cfg = PROFILES[job.profile];
         job.id = String(requestId);
         job.startedAt = now();
-        job.budget = job.source === "native" ? cfg.nativeBudget : cfg.budget;
         active = job;
         try {
             if (job.source !== "native") hidePlaceholder(job);
@@ -719,9 +797,11 @@ function createTavernSendMotion(view) {
             }
             job.timer = view.setTimeout(() => dispose(job), cfg.waitMs);
             const target = find(job);
-            if (target) {
+            if (job.profile === "native") {
+                launchNative(job, target);
+            } else if (target) {
                 if (job.profile === "desktop") animateDesktopFlight(job, target);
-                else animateToTarget(job, target, job.budget);
+                else animateToTarget(job, target, cfg.budget);
             } else if (job.profile === "desktop") {
                 job.phase = "waiting";
             } else {
@@ -741,6 +821,12 @@ function createTavernSendMotion(view) {
                     else schedule(); // also handles the host scrolling the new row into view
                     return;
                 }
+                if (job.profile === "native" && job.phase !== "flight") {
+                    takeTarget(job, next);
+                    if (job.phase === "waiting") animateNativeFlight(job, next);
+                    schedule();
+                    return;
+                }
                 if (!job.target) {
                     if (job.profile === "desktop") {
                         animateDesktopFlight(job, next);
@@ -750,21 +836,25 @@ function createTavernSendMotion(view) {
                     // A bubble that arrives while the fallback is almost gone
                     // should simply appear, not make a faint layer swell back up.
                     if (job.phase === "fade" && Number(snapshot(job.layer).opacity) < .35) return dispose(job);
-                    animateToTarget(job, next, Math.max(cfg.minFlightMs, job.budget - (now() - job.startedAt)));
+                    animateToTarget(job, next, Math.max(cfg.minFlightMs, cfg.budget - (now() - job.startedAt)));
                     schedule();
                     return;
                 }
-                if (next !== job.target) {
-                    job.target?.removeAttribute("data-dsh-send-handoff");
-                    job.target = next;
-                    next.setAttribute("data-dsh-send-handoff", "");
-                }
+                takeTarget(job, next);
                 if (job.phase === "flight" && job.layer && job.target) {
                     const r = job.target.getBoundingClientRect();
-                    if (validRect(r) && (Math.abs(r.left - job.destination.left) > .5 || Math.abs(r.top - job.destination.top) > .5)) {
-                        job.layer.style.left = r.left + "px";
-                        job.layer.style.top = r.top + "px";
-                        job.destination = r;
+                    if (validRect(r)) {
+                        // Early scroll corrections should move the destination,
+                        // not yank the bubble away from the Android field.
+                        const anchor = job.flightEnd || r;
+                        const progress = job.flightEnd ? job.animation.effect.getComputedTiming().progress ?? 0 : 1;
+                        const left = anchor.left + (r.left - anchor.left) * progress;
+                        const top = anchor.top + (r.top - anchor.top) * progress;
+                        if (Math.abs(left - job.destination.left) > .5 || Math.abs(top - job.destination.top) > .5) {
+                            job.layer.style.left = left + "px";
+                            job.layer.style.top = top + "px";
+                            job.destination = { left, top };
+                        }
                     }
                     schedule();
                 }
@@ -773,8 +863,10 @@ function createTavernSendMotion(view) {
                 if (active !== job || job.disposed) return;
                 // Catch the new bubble (and optimistic replacement) before paint
                 // whenever possible, so it does not flash in one frame and overlap.
-                if (!job.target || !job.target.isConnected) inspect();
-                else schedule();
+                if (!job.target || !job.target.isConnected) {
+                    if (job.frame != null) view.cancelAnimationFrame(job.frame);
+                    inspect();
+                } else schedule();
             });
             job.observer.observe(doc.body, { childList: true, subtree: true, attributes: true,
                 attributeFilter: ["data-dsh-send-request", "data-dsh-send-session", "data-story-held", "data-story-phase", "hidden"] });

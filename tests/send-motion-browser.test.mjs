@@ -83,24 +83,118 @@ test('真实气泡晚到时草稿已经飞起；始终没有匹配气泡则自�
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0, '没有真实气泡承接时不能留下飞行图层')
 })
 
-test('原生矩形按实际 WebView CSS 像素换算，之后宿主点击不会覆盖它', async t => {
+test('APK 以原生坐标和实际文字宽度起飞，宿主点击不覆盖起点，迟到的消息仍有完整落位时间', async t => {
   const page = await open(t)
-  await page.evaluate(() => {
-    motion.arm('s', input, 'native', {left:40, top:820, width:530, height:80, viewportWidth:780})
+  const launch = await page.evaluate(() => {
+    motion.arm('s', input, 'native', { left: 40, top: 820, width: 530, height: 88, viewportWidth: 780 })
     motion.arm('s', input, 'click')
     motion.admit('s', '新消息', 'native')
+    const el = document.querySelector('.dsh-tavern-send-flight')
+    const style = getComputedStyle(el)
+    return {
+      x: el.offsetLeft + parseFloat(style.paddingLeft), y: el.offsetTop,
+      width: el.offsetWidth, fill: style.backgroundColor, phase: el.dataset.dshSendPhase,
+      sourceHidden: document.querySelector('.draft').hasAttribute('data-dsh-send-source-hidden')
+    }
+  })
+  assert.equal(launch.phase, 'launch')
+  assert.equal(launch.x, 20)
+  assert.equal(launch.y, 410)
+  assert.ok(launch.width > 40 && launch.width < 150, '短句不应撑满 265px 宽的原生编辑框')
+  assert.notEqual(launch.fill, 'rgba(0, 0, 0, 0)')
+  assert.ok(launch.sourceHidden)
+
+  const ghost = page.locator('.dsh-tavern-send-flight')
+  await page.waitForFunction(() => document.querySelector('.dsh-tavern-send-flight')?.dataset.dshSendPhase === 'waiting')
+  const flight = await page.evaluate(async () => {
+    const el = document.querySelector('.dsh-tavern-send-flight')
+    const lifted = el.getBoundingClientRect()
+    const target = mount('native')
+    await Promise.resolve()
+    const animation = el.getAnimations().find(a => a.playState === 'running')
+    return { top: lifted.top, phase: el.dataset.dshSendPhase, duration: animation.effect.getTiming().duration,
+      hidden: getComputedStyle(target).visibility, text: el.textContent }
+  })
+  assert.ok(flight.top < 380)
+  assert.equal(flight.phase, 'flight')
+  assert.equal(flight.hidden, 'hidden')
+  assert.equal(flight.text, '新消息')
+  assert.ok(flight.duration >= 300)
+  await page.evaluate(() => motion.cancel())
+  assert.equal(await ghost.count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-handoff], [data-dsh-send-source-hidden]').count(), 0)
+})
+
+test('APK 同步出现的长消息先随键盘收起，换行固定，滚动与替换不重播也不扯动起点', async t => {
+  const page = await open(t)
+  const launch = await page.evaluate(() => {
+    const text = '他起身绕过柜台，走到一旁的黄铜手冲壶前。\n'.repeat(8).trim()
+    input.state.getSnapshot = () => ({ draft: text, phase: 'plain' })
+    window.addBubble = () => {
+      const bubble = mount('long', 's', text)
+      bubble.style.cssText = 'width:280px;line-height:24px;white-space:pre-wrap;box-sizing:border-box'
+      return bubble
+    }
+    const target = addBubble()
+    motion.arm('s', input, 'native', { left: 26, top: 350, width: 338, height: 130, viewportWidth: 390 })
+    motion.admit('s', text, 'long')
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    return { phase: layer.dataset.dshSendPhase, height: layer.offsetHeight, hidden: getComputedStyle(target).visibility }
+  })
+  assert.equal(launch.phase, 'launch')
+  assert.ok(launch.height <= 130)
+  assert.equal(launch.hidden, 'hidden')
+  await page.waitForFunction(() => document.querySelector('.dsh-tavern-send-flight')?.dataset.dshSendPhase === 'flight')
+  const result = await page.evaluate(async () => {
+    const el = document.querySelector('.dsh-tavern-send-flight')
+    const animation = el.getAnimations().find(a => a.playState === 'running')
+    animation.pause()
+    animation.currentTime = 0
+    const start = el.getBoundingClientRect()
+    document.querySelector('[data-dsh-send-handoff]').remove()
+    const next = addBubble()
+    next.style.bottom = '150px'
+    await Promise.resolve()
+    const hidden = getComputedStyle(next).visibility
+    const delta = el.getBoundingClientRect().top - start.top
+    animation.currentTime = animation.effect.getTiming().duration - 1
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const end = el.getBoundingClientRect()
+    const target = next.getBoundingClientRect()
+    const same = el.getAnimations().includes(animation)
+    animation.play()
+    return { hidden, delta, same, endDelta: end.top - target.top, width: el.offsetWidth,
+      height: end.height, targetHeight: target.height, textMatches: el.textContent === next.textContent }
+  })
+  assert.equal(result.hidden, 'hidden')
+  assert.ok(result.same && result.textMatches)
+  assert.ok(Math.abs(result.delta) < 1)
+  assert.ok(Math.abs(result.endDelta) < 1)
+  assert.equal(result.width, 280)
+  assert.ok(Math.abs(result.height - result.targetHeight) < 1)
+  await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-request="long"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
+})
+
+test('APK 未找到对应消息时淡出并还原草稿，开启减少动态效果后不接管气泡', async t => {
+  const page = await open(t)
+  await page.evaluate(() => {
+    window.sendNative = id => {
+      motion.arm('s', input, 'native', { left: 26, top: 350, width: 338, height: 44, viewportWidth: 390 })
+      motion.admit('s', '新消息', id)
+    }
+    sendNative('unmatched')
+    mount('unmatched', 'other')
   })
   const ghost = page.locator('.dsh-tavern-send-flight')
   await ghost.waitFor()
-  const loc = await ghost.evaluate(el => ({left: el.style.left, top: el.style.top, width: el.style.width,
-    phase: el.dataset.dshSendPhase}))
-  assert.deepEqual(loc, {left:'20px', top:'410px', width:'265px', phase:'launch'})
-  await page.evaluate(() => mount('native'))
-  await page.waitForFunction(() => document.querySelector('.dsh-tavern-send-flight')?.dataset.dshSendPhase === 'flight')
-  assert.equal(await page.locator('[data-dsh-send-request="native"]').evaluate(el => getComputedStyle(el).visibility), 'hidden')
-  await page.evaluate(() => motion.cancel())
-  assert.equal(await ghost.count(), 0)
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
+  await ghost.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.evaluate(() => { mount('reduced'); sendNative('reduced') })
+  assert.equal(await ghost.count(), 0)
+  assert.equal(await page.locator('[data-dsh-send-handoff], [data-dsh-send-source-hidden]').count(), 0)
 })
 
 test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位符与原文、气泡舒缓滑行且 Optimistic 替换同步隐藏无闪烁', async t => {
