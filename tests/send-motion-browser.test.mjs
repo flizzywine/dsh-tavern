@@ -166,8 +166,8 @@ test('APK 从滚动后可见的文字原位接手，按原生基线、字号和�
   assert.equal(state.raised[0].fontSize, state.first[0].fontSize)
 })
 
-test('APK WebView 从输入卡原位边收拢边移向真实气泡，横纵位置同步变化', t => checkCardFlight(t, false))
-test('桌面宽输入卡从原位收拢，横纵位置同步变化', t => checkCardFlight(t, true))
+test('APK WebView 输入卡始终可见，文字从原位直接移向真实气泡', t => checkCardFlight(t, false))
+test('桌面输入卡和工具栏始终可见，文字从原位直接移向真实气泡', t => checkCardFlight(t, true))
 
 async function checkCardFlight(t, desktop) {
   const page = await open(t, { desktop })
@@ -190,7 +190,6 @@ async function checkCardFlight(t, desktop) {
     const original = { bounds: bounds(card), glyph: glyph(root), color: getComputedStyle(card).backgroundColor }
     motion.arm('s', input, 'click')
     root.replaceChildren()
-    card.style.background = 'white'
     const bubble = mount('web')
     motion.admit('s', '新消息', 'web')
     const layer = document.querySelector('.dsh-tavern-send-flight')
@@ -198,33 +197,41 @@ async function checkCardFlight(t, desktop) {
     flight.pause()
     flight.currentTime = 0
     const first = { bounds: bounds(layer), glyph: glyph(layer), color: getComputedStyle(layer).backgroundColor }
-    const radius = getComputedStyle(layer).borderRadius, opacity = getComputedStyle(card).opacity
-    const path = [.1, .2, .35, .55, .75, .999].map(p => {
+    const radius = getComputedStyle(layer).borderRadius
+    const button = card.querySelector('button')
+    const path = [0, .1, .15, .35, .55, .75, .999].map(p => {
       flight.currentTime = flight.effect.getTiming().duration * p
-      return { bounds: bounds(layer), color: getComputedStyle(layer).backgroundColor, glyph: glyph(layer) }
+      return { bounds: bounds(layer), color: getComputedStyle(layer).backgroundColor, glyph: glyph(layer),
+        card: bounds(card), opacity: getComputedStyle(card).opacity, surface: getComputedStyle(card).backgroundColor,
+        button: getComputedStyle(button).visibility, cardAnimations: card.getAnimations().length }
     })
     const landed = bounds(layer)
     flight.finish()
     await flight.finished
-    return { original, first, radius, opacity, path, landed, target: bounds(bubble),
+    return { original, first, radius, path, landed, target: bounds(bubble),
       targetColor: getComputedStyle(bubble).backgroundColor, restored: getComputedStyle(card).opacity,
       visible: getComputedStyle(bubble).visibility, removed: !layer.isConnected }
   }, desktop)
-  assert.deepEqual(frames.first, frames.original)
+  assert.deepEqual(frames.first.glyph, frames.original.glyph)
+  assert.equal(frames.first.color, 'rgba(0, 0, 0, 0)', '首帧应透出原输入卡，避免重复叠色')
   assert.equal(frames.radius, '17px')
-  assert.equal(frames.opacity, '0')
-  const [early, , mid] = frames.path
+  assert.ok(frames.first.bounds[2] < frames.original.bounds[2] / 2, '短句只带走文字周围的区域')
+  const [, early, departing, mid] = frames.path
   assert.ok(early.glyph[0] > frames.first.glyph[0] && early.glyph[1] < frames.first.glyph[1])
-  assert.ok(early.bounds[2] < frames.first.bounds[2] && early.bounds[2] > mid.bounds[2])
-  let previous = 0
-  for (const { bounds } of frames.path) {
+  let previous = -1
+  for (const { bounds, card, opacity, surface, button, cardAnimations } of frames.path) {
+    assert.deepEqual(card, frames.original.bounds)
+    assert.equal(opacity, '1')
+    assert.equal(surface, frames.original.color)
+    assert.equal(button, 'visible')
+    assert.equal(cardAnimations, 0)
     const progress = axis => (bounds[axis] - frames.first.bounds[axis]) / (frames.target[axis] - frames.first.bounds[axis])
     assert.ok(Math.abs(progress(0) - progress(1)) < .02, '不能先向上抬升、再开始横移')
     assert.ok(progress(0) > previous && progress(0) <= 1)
     previous = progress(0)
   }
-  assert.equal(early.color, frames.first.color)
-  assert.notEqual(mid.color, frames.first.color)
+  assert.equal(departing.color, frames.original.color)
+  assert.notEqual(mid.color, frames.original.color)
   assert.notEqual(mid.color, frames.targetColor)
   assert.equal(frames.path.at(-1).color, frames.targetColor)
   assert.deepEqual(frames.landed, frames.target)
@@ -262,14 +269,22 @@ test('APK WebView 回车发送保留滚动后的可见行与皮肤底色，接�
     const target = mount('wv-long', 's', text)
     motion.admit('s', text, 'wv-long')
     const layer = document.querySelector('.dsh-tavern-send-flight')
+    const [flight] = layer.getAnimations()
+    flight.pause()
     const first = { y: lastLine(layer), bg: getComputedStyle(layer).backgroundColor,
-      blur: getComputedStyle(layer).backdropFilter, height: layer.offsetHeight }
+      blur: getComputedStyle(layer).backdropFilter, opacity: getComputedStyle(card).opacity }
+    flight.currentTime = flight.effect.getTiming().duration * .15
+    const departed = { bg: getComputedStyle(layer).backgroundColor, blur: getComputedStyle(layer).backdropFilter }
     root.textContent = '下一条'
     root.dispatchEvent(new InputEvent('input', { bubbles: true }))
-    return { y, first, removed: !layer.isConnected, opacity: getComputedStyle(card).opacity,
+    return { y, first, departed, removed: !layer.isConnected, opacity: getComputedStyle(card).opacity,
       visible: getComputedStyle(target).visibility, draft: root.textContent }
   })
-  assert.deepEqual(result.first, { y: result.y, bg: 'rgba(25, 35, 45, 0.8)', blur: 'blur(12px)', height: 120 })
+  assert.deepEqual(result.first, { y: result.y, bg: 'rgba(25, 35, 45, 0.8)', blur: 'blur(12px)', opacity: '1' },
+    '多行输入卡收起时，原底色应隔开草稿和下方消息')
+  assert.equal(result.departed.bg, result.first.bg)
+  const blur = Number(result.departed.blur.match(/^blur\(([\d.]+)px\)$/)?.[1])
+  assert.ok(blur > 0 && blur < 12, '离开输入卡后，玻璃模糊应逐渐减弱')
   assert.ok(result.removed)
   assert.equal(result.opacity, '1')
   assert.equal(result.visible, 'visible')
@@ -281,7 +296,12 @@ test('APK WebView 消息晚到时原地衔接，目标出现即沿两个方向�
   const result = await page.evaluate(async () => {
     window.DshTavernNative = {}
     const root = input.editor.getRootElement()
-    const original = root.parentElement.getBoundingClientRect()
+    function glyph(el) {
+      const range = document.createRange()
+      range.selectNodeContents(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode())
+      return range.getBoundingClientRect()
+    }
+    const original = glyph(root)
     motion.arm('s', input, 'click')
     motion.admit('s', '新消息', 'late')
     root.textContent = ''
@@ -289,13 +309,13 @@ test('APK WebView 消息晚到时原地衔接，目标出现即沿两个方向�
     const [waiting] = layer.getAnimations()
     waiting.pause()
     waiting.currentTime = 150
-    const still = layer.getBoundingClientRect()
+    const still = glyph(layer)
     const bubble = mount('late')
     await Promise.resolve()
     const [flight] = layer.getAnimations()
     flight.pause()
     flight.currentTime = 85
-    const moving = layer.getBoundingClientRect()
+    const moving = glyph(layer)
     const hidden = getComputedStyle(bubble).visibility
     motion.cancel()
     return { original: [original.x, original.y], still: [still.x, still.y], moving: [moving.x, moving.y], hidden }
@@ -604,7 +624,7 @@ test('桌面滚动长文保留可见行，收拢时只显示一份文字，首�
       draftEditor: { projection: { quotes: [] } }
     }
     grow.scrollTop = grow.scrollHeight
-    const cardRect = card.getBoundingClientRect()
+    const inputBottom = grow.getBoundingClientRect().bottom
     const lastLine = el => {
       const range = document.createRange()
       range.selectNodeContents(el)
@@ -627,7 +647,7 @@ test('桌面滚动长文保留可见行，收拢时只显示一份文字，首�
       singleCopy: layer.textContent === draftText,
       lastTop, previewTop: lastLine(srcView),
       srcColor: getComputedStyle(srcView).color,
-      cardBottom: cardRect.bottom,
+      inputBottom,
       layerBottom: lr ? lr.bottom : Infinity
     }
     const [flight] = layer.getAnimations()
@@ -643,7 +663,7 @@ test('桌面滚动长文保留可见行，收拢时只显示一份文字，首�
   assert.equal(info.singleCopy, true)
   assert.ok(Math.abs(info.previewTop - info.lastTop) < 1, '滚动后不应跳回草稿开头')
   assert.notEqual(info.srcColor, 'rgba(0, 0, 0, 0)', '源文本层不应误读到隐藏后的透明色')
-  assert.ok(info.layerBottom <= info.cardBottom + 1, `第 0 帧图层底边不应穿出输入卡：layerBottom=${info.layerBottom}, cardBottom=${info.cardBottom}`)
+  assert.ok(info.layerBottom <= info.inputBottom + 1, '首帧应止于文本区底边，避免遮住工具栏')
 
   await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
   assert.equal(await page.locator('[data-dsh-send-request="desk-long"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
@@ -664,6 +684,8 @@ test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播�
   const waiting = page.locator('.dsh-tavern-send-flight[data-dsh-send-phase="waiting"]')
   await waiting.waitFor()
   assert.equal(await waiting.textContent(), '新消息')
+  assert.equal(await page.locator('.card').evaluate(el => getComputedStyle(el).opacity), '1')
+  assert.equal(await waiting.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
   await page.evaluate(() => mount('desk-enter'))
   const ghost = page.locator('.dsh-tavern-send-flight')
   await ghost.waitFor()

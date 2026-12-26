@@ -173,19 +173,21 @@ function createTavernSendMotion(view) {
         const surface = painted(face.backgroundColor) ? face.backgroundColor :
             style.getPropertyValue("--dsh-dream-skin-composer-base").trim() ||
             style.getPropertyValue("--dsw-specific-input-major").trim();
-        const shadow = [style.boxShadow !== "none" && style.boxShadow,
-            face === before && before.boxShadow !== "none" && before.boxShadow,
-            parseFloat(style.borderTopWidth) && "inset 0 0 0 " + style.borderTopWidth + " " + style.borderTopColor
-        ].filter(Boolean).join(", ") || "none";
         const text = measureTextOrigin(root, raw);
         const top = Math.max(bounds.top, clip.top);
         const bottom = Math.min(bounds.bottom, clip.top + clip.height);
         const width = Math.min(clip.width, Math.max(1, text.left + text.width - clip.left));
         const height = Math.min(bottom - top, text.height + Math.max(0, text.top - top));
+        // Leave the frame and controls in place. Only borrow the space
+        // around the visible text, bounded by the editor and its card.
+        const left = Math.max(raw.left, bounds.left, clip.left - 16);
+        const right = Math.min(raw.right, bounds.right, clip.left + width + 16);
+        const start = Math.max(bounds.top, top - 10);
+        const end = Math.min(bottom, top + height + 10);
         return {
             left: clip.left, top, width, height, surface,
-            card: { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height,
-                radius: style.borderRadius, shadow, blur: face.backdropFilter },
+            card: { left, top: start, width: right - left, height: end - start,
+                radius: style.borderRadius, blur: face.backdropFilter },
             preview: { draft, width: clip.width, offset: clip.scrollOffset + root.scrollTop + top - clip.top }
         };
     }
@@ -327,7 +329,6 @@ function createTavernSendMotion(view) {
         revealSource(job);
         revealPlaceholder(job, false);
         job.iconAnimation?.cancel();
-        job.cardAnimation?.cancel();
         job.layer?.remove();
         job.target?.removeAttribute("data-dsh-send-handoff");
         if (active === job) active = null;
@@ -366,7 +367,7 @@ function createTavernSendMotion(view) {
         const button = profile === "desktop"
             ? (candidateButton && !candidateButton.querySelector("svg rect") ? candidateButton : null)
             : candidateButton;
-        armed = { sessionId: String(sessionId), text, source, profile, root, rect, sourceSnap, card, button, at: now() };
+        armed = { sessionId: String(sessionId), text, source, profile, root, rect, sourceSnap, button, at: now() };
     }
     function find(job) {
         const nodes = doc.querySelectorAll("[data-dsh-send-request][data-dsh-send-session]");
@@ -457,11 +458,6 @@ function createTavernSendMotion(view) {
             padding: "10px 14px", fontSize: "17px", lineHeight: "24px"
         });
     }
-    function revealComposerCard(job, delay) {
-        job.cardAnimation?.cancel();
-        job.cardAnimation = job.card.animate([{ opacity: 0 }, { opacity: 1 }],
-            { delay, duration: 150, fill: "backwards" });
-    }
     function launchComposer(job, target) {
         const layer = makeLayer(job), box = job.rect, card = box.card;
         // Keep the original line width behind the visible crop. Changing
@@ -478,20 +474,25 @@ function createTavernSendMotion(view) {
         Object.assign(layer.style, {
             left: card.left + "px", top: card.top + "px", width: card.width + "px", height: card.height + "px",
             padding: (box.top - card.top) + "px 0 0 " + (box.left - card.left) + "px",
-            backgroundColor: box.surface || "Canvas", borderRadius: card.radius,
-            boxShadow: card.shadow, backdropFilter: card.blur
+            borderRadius: card.radius
         });
+        // A multiline editor can collapse as soon as it clears, exposing
+        // earlier messages behind the old lines. Keep their original fill.
+        const lineHeight = parseFloat(job.sourceSnap.style.lineHeight) || parseFloat(job.sourceSnap.style.fontSize) * 1.2;
+        if (box.height > lineHeight * 1.5) {
+            layer.style.backgroundColor = box.surface || "Canvas";
+            layer.style.backdropFilter = card.blur;
+        }
         doc.body.appendChild(layer);
         hideSource(job);
         if (target) {
             takeTarget(job, target);
             return animateCardFlight(job, target);
         }
-        // Until the row exists there is no reliable direction. Keep the
-        // submitted card in place, then crossfade back if no row arrives.
+        // Keep the text in place until its row exists. On timeout only
+        // the submitted text fades, leaving the editor fully interactive.
         job.phase = layer.dataset.dshSendPhase = "waiting";
         const delay = Math.max(0, PROFILES[job.profile].waitMs - (now() - job.startedAt) - 150);
-        revealComposerCard(job, delay);
         job.animation = track(job, layer.animate([{ opacity: 1 }, { opacity: 0 }],
             { delay, duration: 150, fill: "forwards" }));
     }
@@ -583,13 +584,18 @@ function createTavernSendMotion(view) {
                 track(job, preview.animate([{ transform: "scale(1)" },
                     { transform: fitted, offset: cfg.wrapAt }, { transform: fitted }], timing));
             }
+            // Single lines start transparent over the original card, then
+            // pick up its material as they leave.
+            const surface = job.rect.surface || "Canvas";
+            const initialFilter = layer.style.backdropFilter || "none";
             layer.style.backdropFilter = style.backdropFilter;
             const animation = layer.animate([
                 { transform: "translate3d(" + x + "px," + y + "px,0)",
                     width: current.width, height: current.height, padding: current.padding,
                     backgroundColor: current.backgroundColor, borderRadius: current.borderRadius,
-                    backdropFilter: job.rect.card.blur, boxShadow: current.boxShadow },
-                { backgroundColor: current.backgroundColor, offset: .22 },
+                    backdropFilter: initialFilter, boxShadow: current.boxShadow },
+                { backgroundColor: surface, backdropFilter: job.rect.card.blur, offset: .12 },
+                { backgroundColor: surface, offset: .22 },
                 { boxShadow: "0 5px 15px rgba(0,0,0,.12)", offset: .45 },
                 { width: end.width + "px", padding: style.padding, offset: cfg.wrapAt },
                 { transform: "translate3d(0,0,0)", backgroundColor: style.backgroundColor,
@@ -798,7 +804,6 @@ function createTavernSendMotion(view) {
         if (job.placeholderHidden) {
             if (job.placeholderTimer != null) view.clearTimeout(job.placeholderTimer);
             const delay = Math.round(flight * (PROFILES[job.profile].revealAt ?? .55));
-            if (job.rect.preview) revealComposerCard(job, delay);
             job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), delay);
         }
         view.clearTimeout(job.timer);
@@ -843,10 +848,10 @@ function createTavernSendMotion(view) {
             function inspect() {
                 job.frame = null;
                 if (active !== job || !enabled() || !job.root.isConnected || doc.hidden) return dispose(job);
-                if (job.sourceHidden || job.cardAnimation?.playState === "running") {
+                if (job.sourceHidden || (job.rect.preview && job.placeholderHidden)) {
                     const draft = compact(job.root.textContent);
                     if (draft !== compact(job.text)) {
-                        if (draft && job.cardAnimation) return dispose(job);
+                        if (draft && job.rect.preview) return dispose(job);
                         revealSource(job);
                     }
                 }
