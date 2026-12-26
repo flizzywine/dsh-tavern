@@ -166,6 +166,129 @@ test('APK 从滚动后可见的文字原位接手，按原生基线、字号和�
   assert.equal(state.raised[0].fontSize, state.first[0].fontSize)
 })
 
+test('APK WebView 点击发送沿用提交前的卡片和字位，收拢后才向真实气泡变色', async t => {
+  const page = await open(t)
+  const frames = await page.evaluate(async () => {
+    window.DshTavernNative = {}
+    const root = input.editor.getRootElement(), card = root.parentElement
+    card.style.cssText = 'display:flex;align-items:center;padding:0 8px;background:#263748;border-radius:17px'
+    root.style.cssText = 'margin-left:30px;padding:8px 4px;height:auto;line-height:24px;color:white'
+    root.innerHTML = '<p style="margin:0"><span>新消息</span></p>'
+    function bounds(el) {
+      const r = el.getBoundingClientRect()
+      return [r.left, r.top, r.width, r.height].map(Math.round)
+    }
+    function glyph(el) {
+      const range = document.createRange()
+      range.selectNodeContents(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode())
+      return bounds(range)
+    }
+    const original = { bounds: bounds(card), glyph: glyph(root), color: getComputedStyle(card).backgroundColor }
+    motion.arm('s', input, 'click')
+    root.replaceChildren()
+    card.style.background = 'white'
+    const bubble = mount('web')
+    motion.admit('s', '新消息', 'web')
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const launch = layer.getAnimations()[0]
+    launch.pause()
+    launch.currentTime = 0
+    const first = { bounds: bounds(layer), glyph: glyph(layer), color: getComputedStyle(layer).backgroundColor }
+    const radius = getComputedStyle(layer).borderRadius, opacity = getComputedStyle(card).opacity
+    launch.currentTime = launch.effect.getTiming().duration * .99
+    const lifted = { bounds: bounds(layer), color: getComputedStyle(layer).backgroundColor }
+    launch.finish()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const flight = layer.getAnimations().find(a => a.playState === 'running')
+    flight.pause()
+    const colors = [0, .45, .999].map(p => {
+      flight.currentTime = flight.effect.getTiming().duration * p
+      return getComputedStyle(layer).backgroundColor
+    })
+    const landed = bounds(layer)
+    flight.finish()
+    await flight.finished
+    return { original, first, radius, opacity, lifted, colors, landed, target: bounds(bubble),
+      targetColor: getComputedStyle(bubble).backgroundColor, restored: getComputedStyle(card).opacity,
+      visible: getComputedStyle(bubble).visibility, removed: !layer.isConnected }
+  })
+  assert.deepEqual(frames.first, frames.original)
+  assert.equal(frames.radius, '17px')
+  assert.equal(frames.opacity, '0')
+  assert.ok(frames.lifted.bounds[1] < frames.first.bounds[1] - 35)
+  assert.ok(frames.lifted.bounds[2] < frames.first.bounds[2] / 2)
+  assert.equal(frames.lifted.color, frames.first.color)
+  assert.equal(frames.colors[0], frames.first.color)
+  assert.notEqual(frames.colors[1], frames.first.color)
+  assert.notEqual(frames.colors[1], frames.targetColor)
+  assert.equal(frames.colors[2], frames.targetColor)
+  assert.deepEqual(frames.landed, frames.target)
+  assert.equal(frames.restored, '1')
+  assert.equal(frames.visible, 'visible')
+  assert.ok(frames.removed)
+})
+
+test('APK WebView 回车发送保留滚动后的可见行与皮肤底色，接着打字立即恢复输入卡', async t => {
+  const page = await open(t)
+  await page.addStyleTag({ content: '.card::before{content:"";position:absolute;inset:0;background:rgba(25,35,45,.8);backdrop-filter:blur(12px)}' })
+  const result = await page.evaluate(() => {
+    window.DshTavernNative = {}
+    const root = input.editor.getRootElement(), card = root.parentElement
+    const scroll = document.createElement('div')
+    scroll.dataset.inputScroll = ''
+    scroll.style.cssText = 'height:72px;overflow:auto'
+    card.style.height = '120px'
+    root.before(scroll)
+    scroll.append(root)
+    root.style.cssText = 'display:block;padding:8px 4px;white-space:pre-wrap;height:auto;line-height:24px'
+    const text = '第一行\n第二行\n第三行\n第四行\n第五行\n最后一行'
+    input.state.getSnapshot = () => ({ draft: text, phase: 'plain' })
+    root.textContent = text
+    scroll.scrollTop = 1000
+    function lastLine(el) {
+      const range = document.createRange()
+      range.selectNodeContents(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode())
+      return range.getClientRects()[range.getClientRects().length - 1].top
+    }
+    const y = lastLine(root)
+    motion.arm('s', input, 'enter')
+    root.replaceChildren()
+    card.style.height = '48px'
+    const target = mount('wv-long', 's', text)
+    motion.admit('s', text, 'wv-long')
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const first = { y: lastLine(layer), bg: getComputedStyle(layer).backgroundColor,
+      blur: getComputedStyle(layer).backdropFilter, height: layer.offsetHeight }
+    root.textContent = '下一条'
+    root.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    return { y, first, removed: !layer.isConnected, opacity: getComputedStyle(card).opacity,
+      visible: getComputedStyle(target).visibility, draft: root.textContent }
+  })
+  assert.deepEqual(result.first, { y: result.y, bg: 'rgba(25, 35, 45, 0.8)', blur: 'blur(12px)', height: 120 })
+  assert.ok(result.removed)
+  assert.equal(result.opacity, '1')
+  assert.equal(result.visible, 'visible')
+  assert.equal(result.draft, '下一条')
+})
+
+test('APK WebView 等候消息期间切换草稿，不会把新内容藏在动画下面', async t => {
+  const page = await open(t)
+  const result = await page.evaluate(async () => {
+    window.DshTavernNative = {}
+    const root = input.editor.getRootElement(), card = root.parentElement
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'pending')
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    root.textContent = ''
+    const phase = layer.dataset.dshSendPhase
+    root.textContent = '从历史记录恢复的草稿'
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return { phase, removed: !layer.isConnected, opacity: getComputedStyle(card).opacity,
+      hidden: root.hasAttribute('data-dsh-send-source-hidden') || root.hasAttribute('data-dsh-send-placeholder-hidden') }
+  })
+  assert.deepEqual(result, { phase: 'launch', removed: true, opacity: '1', hidden: false })
+})
+
 test('APK 整张输入卡原色收拢，飞行时才过渡到当前消息的实际底色', async t => {
   const page = await open(t)
   const frames = await page.evaluate(async () => {

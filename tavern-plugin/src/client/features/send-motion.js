@@ -38,6 +38,7 @@ function createTavernSendMotion(view) {
             iconDown: 7
         }
     };
+    PROFILES.webview = PROFILES.native;
     let armed = null, active = null, lastPointer = null;
     const placeholderFadeTimers = new WeakMap();
     const normalize = text => String(text || "").trim();
@@ -48,11 +49,12 @@ function createTavernSendMotion(view) {
     const now = () => view.performance.now();
     function resolveProfile(source) {
         if (source === "native") return "native";
+        if (view.DshTavernNative) return "webview";
         if (source === "click" && lastPointer && now() - lastPointer.at < 1500) {
             if (lastPointer.type === "mouse") return "desktop";
             if (lastPointer.type === "touch") return "mobile";
         }
-        return !view.DshTavernNative && !view.matchMedia?.("(pointer: coarse)").matches
+        return !view.matchMedia?.("(pointer: coarse)").matches
             ? "desktop"
             : "mobile";
     }
@@ -60,7 +62,7 @@ function createTavernSendMotion(view) {
         const m = String(color || "").match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*[\d.]+)?\s*\)$/);
         return m ? "rgba(" + m[1] + ", " + m[2] + ", " + m[3] + ", 0)" : "transparent";
     }
-    function measureDesktopOrigin(root, rootRect) {
+    function measureTextOrigin(root, rootRect) {
         const sourceStyle = view.getComputedStyle(root);
         const padL = parseFloat(sourceStyle.paddingLeft) || 0;
         const padT = parseFloat(sourceStyle.paddingTop) || 0;
@@ -154,14 +156,45 @@ function createTavernSendMotion(view) {
             clipBox: { left: visLeft, top: visTop, width: visWidth, height: visHeight, scrollOffset }
         };
     }
+    // Snapshot before submit clears Lexical, folds a multiline card or
+    // dismisses the IME. A skin may paint the card on its glass underlay.
+    function captureWebView(root, raw, card, bounds, clip, draft) {
+        const style = view.getComputedStyle(card);
+        const before = view.getComputedStyle(card, "::before");
+        const painted = color => color && color !== "transparent" && color !== "rgba(0, 0, 0, 0)";
+        const face = before.content !== "none" && painted(before.backgroundColor) ? before : style;
+        const surface = painted(face.backgroundColor) ? face.backgroundColor :
+            style.getPropertyValue("--dsh-dream-skin-composer-base").trim() ||
+            style.getPropertyValue("--dsw-specific-input-major").trim();
+        const shadow = [style.boxShadow !== "none" && style.boxShadow,
+            face === before && before.boxShadow !== "none" && before.boxShadow,
+            parseFloat(style.borderTopWidth) && "inset 0 0 0 " + style.borderTopWidth + " " + style.borderTopColor
+        ].filter(Boolean).join(", ") || "none";
+        const text = measureTextOrigin(root, raw);
+        const top = Math.max(bounds.top, clip.top);
+        const bottom = Math.min(bounds.bottom, clip.top + clip.height);
+        const width = Math.min(clip.width, Math.max(1, text.left + text.width - clip.left));
+        const height = Math.min(bottom - top, text.height + Math.max(0, text.top - top));
+        return {
+            left: clip.left, top, width, height, surface,
+            card: { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height,
+                radius: style.borderRadius, shadow, blur: face.backdropFilter },
+            preview: { draft, width: clip.width, offset: clip.scrollOffset + root.scrollTop + top - clip.top }
+        };
+    }
+    function watchSourceInput(job) {
+        if (job.onSourceInput) return;
+        job.onSourceInput = () => {
+            if (job.profile === "webview" && compact(job.root.textContent)) return dispose(job);
+            revealSource(job);
+            revealPlaceholder(job, false);
+        };
+        job.root.addEventListener("input", job.onSourceInput, { capture: true });
+    }
     function hideSource(job) {
         if (!job?.root?.isConnected || job.sourceHidden) return;
         if (compact(job.root.textContent) !== compact(job.text)) return;
-        if (!job.onSourceInput) {
-            const onInput = () => { revealSource(job); revealPlaceholder(job, false); };
-            job.onSourceInput = onInput;
-            job.root.addEventListener("input", onInput, { capture: true });
-        }
+        watchSourceInput(job);
         job.sourceHidden = true;
         job.root.setAttribute("data-dsh-send-source-hidden", "");
     }
@@ -184,11 +217,7 @@ function createTavernSendMotion(view) {
             placeholderFadeTimers.delete(job.root);
         }
         job.root.removeAttribute("data-dsh-send-placeholder-fade");
-        if (!job.onSourceInput) {
-            const onInput = () => { revealSource(job); revealPlaceholder(job, false); };
-            job.onSourceInput = onInput;
-            job.root.addEventListener("input", onInput, { capture: true });
-        }
+        watchSourceInput(job);
         job.placeholderHidden = true;
         job.root.setAttribute("data-dsh-send-placeholder-hidden", "");
     }
@@ -237,7 +266,7 @@ function createTavernSendMotion(view) {
             width: box.width * scale, height: box.height * scale });
         const r = rect(origin);
         if (Number.isInteger(origin.surface)) r.surface = "#" + origin.surface.toString(16).padStart(6, "0");
-        if (validRect(origin.card)) r.card = { ...rect(origin.card), radius: origin.card.radius * scale };
+        if (validRect(origin.card)) r.card = { ...rect(origin.card), radius: origin.card.radius * scale + "px" };
         if (origin.layout?.lines?.length) r.layout = { ...origin.layout, scale, draft };
         return validRect(r) ? r : null;
     }
@@ -291,6 +320,7 @@ function createTavernSendMotion(view) {
         revealSource(job);
         revealPlaceholder(job, false);
         job.iconAnimation?.cancel();
+        job.cardAnimation?.cancel();
         job.layer?.remove();
         job.target?.removeAttribute("data-dsh-send-handoff");
         if (active === job) active = null;
@@ -314,18 +344,23 @@ function createTavernSendMotion(view) {
         const profile = resolveProfile(source);
         const rawRect = source === "native" ? nativeRect(origin, snapshot.draft) : root.getBoundingClientRect();
         if (!validRect(rawRect)) return;
-        const rect = profile === "desktop" ? measureDesktopOrigin(root, rawRect) : rawRect;
-        if (!validRect(rect)) return;
         const sourceSnap = captureSource(root, rawRect, card, source === "native");
         const rawCardRect = card ? card.getBoundingClientRect() : null;
         const cardRect = validRect(rawCardRect) ? rawCardRect : null;
-        const candidateButton = (profile === "desktop" ? (source === "click" || source === "enter") : source === "click")
+        let rect = rawRect;
+        if (profile === "desktop") rect = measureTextOrigin(root, rawRect);
+        if (profile === "webview") {
+            if (!cardRect) return;
+            rect = captureWebView(root, rawRect, card, cardRect, sourceSnap.clipBox, snapshot.draft);
+        }
+        if (!validRect(rect)) return;
+        const candidateButton = (profile === "desktop" || (profile === "mobile" && source === "click"))
             ? card?.querySelector('button[class*="_primary"][aria-busy="false"]')
             : null;
         const button = profile === "desktop"
             ? (candidateButton && !candidateButton.querySelector("svg rect") ? candidateButton : null)
             : candidateButton;
-        armed = { sessionId: String(sessionId), text, source, profile, root, rect, sourceSnap, cardRect, button, at: now() };
+        armed = { sessionId: String(sessionId), text, source, profile, root, rect, sourceSnap, card, button, at: now() };
     }
     function find(job) {
         const nodes = doc.querySelectorAll("[data-dsh-send-request][data-dsh-send-session]");
@@ -555,10 +590,30 @@ function createTavernSendMotion(view) {
             padding: "10px 14px", fontSize: "17px", lineHeight: "24px"
         });
     }
-    function launchNative(job, target) {
-        const cfg = PROFILES.native, box = job.rect;
+    function webViewTextPreview(job, layer, box) {
+        // Keep the original line width behind the visible crop. Changing
+        // card width must not reflow the draft or reset it to the first line.
+        const clip = doc.createElement("div"), text = doc.createElement("div");
+        text.textContent = box.preview.draft;
+        Object.assign(text.style, job.sourceSnap.style, {
+            padding: "0", width: box.preview.width + "px",
+            transform: "translateY(" + (-box.preview.offset) + "px)"
+        });
+        Object.assign(clip.style, { overflow: "hidden", width: box.width + "px", height: box.height + "px" });
+        clip.appendChild(text);
+        layer.replaceChildren(clip);
+        const pad = Math.min(14, Math.max(0, box.left - 4));
+        Object.assign(layer.style, {
+            left: box.left - pad + "px", top: box.top - 8 + "px",
+            width: box.width + pad + 14 + "px", height: box.height + 16 + "px",
+            padding: "8px 14px 8px " + pad + "px", backdropFilter: box.card.blur
+        });
+        return true;
+    }
+    function launchCard(job, target) {
+        const cfg = PROFILES[job.profile], box = job.rect;
         const layer = makeLayer(job);
-        const measured = box.layout && nativeTextPreview(layer, box);
+        const measured = box.preview ? webViewTextPreview(job, layer, box) : box.layout && nativeTextPreview(layer, box);
         if (!measured) estimatedNativePreview(layer, box);
         Object.assign(layer.style, {
             borderRadius: "22px",
@@ -569,14 +624,22 @@ function createTavernSendMotion(view) {
         if (typeof layer.animate !== "function") return dispose(job);
         const rect = layer.getBoundingClientRect();
         if (!measured) layer.style.top = box.top + Math.max(0, (Math.min(box.height, 116) - rect.height) / 2) + "px";
-        const lift = Math.max(0, Math.min(34, rect.top - 12));
+        const clearance = box.preview ? Math.min(64, rect.bottom - box.card.top + 6) : 34;
+        const lift = Math.max(0, Math.min(clearance, rect.top - 12));
         const right = Math.max(0, Math.min(12, view.innerWidth - rect.right - 8));
         hideSource(job);
         if (target) takeTarget(job, target);
         job.phase = layer.dataset.dshSendPhase = "launch";
-        // Replace the fading dialog edge for edge. Inverse padding keeps
-        // the text still as the card contracts around it. Keep the native
-        // fill throughout the lift, even if the user row arrives late.
+        // The WebView input stays mounted. Fade its empty seat back in
+        // once the old card lifts. Never move focus or change hit testing.
+        if (box.preview) {
+            job.cardAnimation = job.card.animate([
+                { opacity: 0 }, { opacity: 0, offset: .55 }, { opacity: 1 }
+            ], { duration: 350, easing: "linear" });
+            job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), 190);
+        }
+        // Inverse padding keeps the text still as the card contracts.
+        // Keep its original fill through the lift, even if the row is late.
         const rest = { transform: "translate3d(0,0,0)", boxShadow: "0 0 0 rgba(0,0,0,0)" };
         if (measured && box.card) {
             const card = box.card, dx = card.left - rect.left, dy = card.top - rect.top;
@@ -585,8 +648,8 @@ function createTavernSendMotion(view) {
                 width: card.width + "px", height: card.height + "px",
                 paddingLeft: (parseFloat(layer.style.paddingLeft) - dx) + "px",
                 paddingTop: (parseFloat(layer.style.paddingTop) - dy) + "px",
-                boxShadow: "0 3px 10px rgba(0,0,0,.09)",
-                borderRadius: card.radius + "px"
+                boxShadow: card.shadow || "0 3px 10px rgba(0,0,0,.09)",
+                borderRadius: card.radius
             });
         }
         layer.style.transform = "translate3d(" + right + "px," + (-lift) + "px,0)";
@@ -603,8 +666,8 @@ function createTavernSendMotion(view) {
         job.target = target;
         target.setAttribute("data-dsh-send-handoff", "");
     }
-    function animateNativeFlight(job, target) {
-        const layer = job.layer, cfg = PROFILES.native;
+    function animateCardFlight(job, target) {
+        const layer = job.layer, cfg = PROFILES[job.profile];
         const start = layer.getBoundingClientRect(), end = target.getBoundingClientRect();
         const current = snapshot(layer);
         if (!validRect(start) || !validRect(end) || Number(current.opacity) < .5) return dispose(job);
@@ -621,19 +684,28 @@ function createTavernSendMotion(view) {
         const x = start.left - end.left, y = start.top - end.top;
         const distance = Math.hypot(x, y);
         const scale = Math.max(.92, Math.min(1.25, start.width / end.width));
-        const arc = Math.min(54, distance * .22, Math.max(0, (start.top + end.top) / 2 - 12));
+        // The WebView keyboard can stay open, leaving only a short rise
+        // to the last row. Don't overshoot it on a mostly horizontal send.
+        const arc = Math.min(54, distance * .22, Math.max(0, (start.top + end.top) / 2 - 12),
+            job.rect.preview ? Math.max(0, y * .3) : Infinity);
         const flight = Math.round(Math.min(cfg.maxFlightMs, cfg.minFlightMs + distance * .2));
         const from = {
             transform: "translate3d(" + x + "px," + y + "px,0) scale(" + scale + ")",
             backgroundColor: current.backgroundColor, borderRadius: current.borderRadius,
             boxShadow: current.boxShadow, opacity: current.opacity
         };
+        if (job.rect.preview) {
+            if (Math.abs(start.width - end.width * scale) > 1) from.width = start.width / scale + "px";
+            from.backdropFilter = job.rect.card.blur;
+            layer.style.backdropFilter = style.backdropFilter;
+        }
         if (Math.abs(start.height - end.height * scale) > 4) from.height = start.height / scale + "px";
         Object.assign(preview.style, { position: "absolute", left: "0", top: "0", padding: current.padding,
             boxSizing: "border-box", width: start.width + "px", height: start.height + "px",
             transformOrigin: "top left", transform: "scale(" + (1 / scale) + ")" });
         const animation = layer.animate([
             from,
+            ...(from.width ? [{ width: end.width + "px", offset: .3 }] : []),
             { transform: "translate3d(" + x * .46 + "px," + (y * .5 - arc) + "px,0) scale(1)",
                 boxShadow: "0 8px 20px rgba(0,0,0,.16)", opacity: 1, offset: .52 },
             { transform: "translate3d(0,0,0) scale(1)", backgroundColor: style.backgroundColor,
@@ -819,7 +891,7 @@ function createTavernSendMotion(view) {
     }
     function finishFlight(job, animation, flight) {
         job.animation = track(job, animation);
-        if (job.source !== "native") {
+        if (job.placeholderHidden && !job.rect.preview) {
             if (job.placeholderTimer != null) view.clearTimeout(job.placeholderTimer);
             job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), Math.round(flight * .55));
         }
@@ -851,8 +923,9 @@ function createTavernSendMotion(view) {
             }
             job.timer = view.setTimeout(() => dispose(job), cfg.waitMs);
             const target = find(job);
-            if (job.profile === "native") {
-                launchNative(job, target);
+            const cardMotion = job.profile === "native" || job.profile === "webview";
+            if (cardMotion) {
+                launchCard(job, target);
             } else if (target) {
                 if (job.profile === "desktop") animateDesktopFlight(job, target);
                 else animateToTarget(job, target, cfg.budget);
@@ -868,16 +941,22 @@ function createTavernSendMotion(view) {
             function inspect() {
                 job.frame = null;
                 if (active !== job || !enabled() || !job.root.isConnected || doc.hidden) return dispose(job);
-                if (job.sourceHidden && compact(job.root.textContent) !== compact(job.text)) revealSource(job);
+                if (job.sourceHidden || job.cardAnimation?.playState === "running") {
+                    const draft = compact(job.root.textContent);
+                    if (draft !== compact(job.text)) {
+                        if (draft && job.cardAnimation) return dispose(job);
+                        revealSource(job);
+                    }
+                }
                 const next = find(job);
                 if (!next) {
                     if (job.phase === "flight") dispose(job);
                     else schedule(); // also handles the host scrolling the new row into view
                     return;
                 }
-                if (job.profile === "native" && job.phase !== "flight") {
+                if (cardMotion && job.phase !== "flight") {
                     takeTarget(job, next);
-                    if (job.phase === "waiting") animateNativeFlight(job, next);
+                    if (job.phase === "waiting") animateCardFlight(job, next);
                     schedule();
                     return;
                 }
@@ -899,7 +978,7 @@ function createTavernSendMotion(view) {
                     const r = job.target.getBoundingClientRect();
                     if (validRect(r)) {
                         // Early scroll corrections should move the destination,
-                        // not yank the bubble away from the Android field.
+                        // not yank the bubble away from the input field.
                         const anchor = job.flightEnd || r;
                         const progress = job.flightEnd ? job.animation.effect.getComputedTiming().progress ?? 0 : 1;
                         // Switch wrapping once, in motion. Fading the two
