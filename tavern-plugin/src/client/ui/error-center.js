@@ -319,51 +319,19 @@
 				+ (said && said !== rawLine && said !== item.message ? "\n" + said : "")
 				+ "\n" + rawLine
 				+ (item.moduleFailure ? "\n" + JSON.stringify(item.moduleFailure, null, 2) : "");
-			const copyLabel = copyState === "copied"
-				? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制")
-				: (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制");
 			function handleCopy() {
 				void copyErrorText(text).then(function (ok) {
 					if (ok) { setCopyState("copied"); }
 					else { setCopyState("failed"); setDetailsOpen(true); }
 				});
 			}
-			const ModernErrorCenter = typeof tavernModernUi !== "undefined" && tavernModernUi?.overlays?.TavernErrorCenterUi;
-			const panel = ModernErrorCenter ? h(ModernErrorCenter, {
+			const ModernErrorCenter = tavernModernUi.overlays.TavernErrorCenterUi;
+			const panel = h(ModernErrorCenter, {
 				item: item, message: said, diagnosticText: text, time: formatErrorTime(item.lastAt),
 				copyState: copyState, detailsOpen: detailsOpen, onCopy: handleCopy, onClear: tavernErrorHub.clear,
 				onDetailsOpenChange: setDetailsOpen, onPauseChange: setPaused,
 				translate: function (key, params, fallback) { return globalThis.__dshTavernT?.(key, params) ?? fallback; }
-			}) : h("section", {
-				className: "dsh-tavern-error-center fk-surface",
-				"data-level": "popover",
-				role: "region",
-				"aria-label": (globalThis.__dshTavernT?.("errorCenter.9f571182") ?? "DSH Tavern 错误记录"),
-				onMouseEnter: function () { setPaused(true); },
-				onMouseLeave: function () { setPaused(false); },
-				onFocus: function () { setPaused(true); },
-				onBlur: function (event) { if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false); }
-			},
-				h("div", { className: "dsh-tavern-error-center-head" }, h("span", null, (globalThis.__dshTavernT?.("errorCenter.c89853ea") ?? "最新错误")), h("button", { type: "button", className: "dsh-tavern-btn", onClick: handleCopy }, copyLabel), h("button", { type: "button", className: "dsh-tavern-btn", onClick: tavernErrorHub.clear }, (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除"))),
-				h("div", { className: "dsh-tavern-error-list" }, h("article", { className: "dsh-tavern-error-item", key: item.id },
-					h("div", { className: "dsh-tavern-error-meta" }, h("span", null, item.source), item.count > 1 ? h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("errorCenter.8695ec5c", { p0: item.count }) : ("重复 " + item.count + " 次"))) : null, h("time", { dateTime: new Date(item.lastAt).toISOString() }, formatErrorTime(item.lastAt))),
-					h("div", { className: "dsh-tavern-error-message" }, said),
-					copyState === "failed" ? h("div", { className: "dsh-tavern-error-copy-hint", role: "status" }, (globalThis.__dshTavernT?.("imageCardGallery.06f128b3") ?? "复制失败，请选中下方内容手动复制")) : null,
-					item.moduleFailure ? h("div", { className: "dsh-tavern-error-actions" }, h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { window.location.reload(); } }, (globalThis.__dshTavernT?.("errorCenter.efb76932") ?? "刷新页面重试"))) : null,
-					h("details", {
-						className: item.moduleFailure ? "dsh-tavern-error-details dsh-tavern-module-error-details" : "dsh-tavern-error-details",
-						open: detailsOpen,
-						onToggle: function (event) { setDetailsOpen(Boolean(event.currentTarget.open)); }
-					},
-						h("summary", null, (globalThis.__dshTavernT?.("errorCenter.faea8c1d") ?? "查看详情")),
-						item.moduleFailure ? h("div", { className: "dsh-tavern-error-module-block" },
-							h("pre", { className: "dsh-tavern-error-raw" }, (globalThis.__dshTavernT?.("errorCenter.8fec2363") ?? "阶段：模块加载\n原因：") + ({ offline: (globalThis.__dshTavernT?.("errorCenter.041c0723") ?? "浏览器离线"), http: (globalThis.__dshTavernT?.("errorCenter.d54f6920") ?? "依赖请求返回 HTTP 错误"), unknown: (globalThis.__dshTavernT?.("errorCenter.f234b4fa") ?? "浏览器未提供确切原因") }[item.moduleFailure.reason] || (globalThis.__dshTavernT?.("common.d9c32a4c") ?? "未知")) + (globalThis.__dshTavernT?.("errorCenter.c4394c32") ?? "\n浏览器信息：") + (item.moduleFailure.message || (globalThis.__dshTavernT?.("common.071fb244") ?? "未提供")) + (globalThis.__dshTavernT?.("errorCenter.e2cacea9") ?? "\n脚本引用（不代表已确认失败）：\n") + (item.moduleFailure.references || []).join("\n") + (globalThis.__dshTavernT?.("errorCenter.427d7744") ?? "\n同期失败资源（浏览器可见范围）：\n") + (item.moduleFailure.resources || []).map(function (entry) { return entry.url + " — HTTP " + entry.status; }).join("\n")),
-							h("p", { className: "dsh-tavern-error-copy-hint" }, (globalThis.__dshTavernT?.("errorCenter.81008e4e") ?? "刷新将重新初始化页面脚本，请先保存未提交的输入。"))
-						) : null,
-						h("pre", { className: "dsh-tavern-error-raw" }, text)
-					)
-				))
-			);
+			});
 			// 手机端的侧栏是抽屉：宿主的 _sidebarCol 带 transform（收起时 translate3d(-101%) + visibility: hidden），
 			// 于是 position: fixed 的包含块变成抽屉本身，面板跟着抽屉滑出屏幕——正文界面里看不到，
 			// 只有拉开左侧栏才出现。挂到 body 上，面板始终相对视口定位，出错当场就浮在正文上面。

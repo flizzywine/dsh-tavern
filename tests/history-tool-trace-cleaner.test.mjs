@@ -330,6 +330,8 @@ test('设置页开启 cleanHistoryToolTraces 时弹出确认警告，取消不�
   const TavernSettingRow = () => null
   const HelpTip = () => null
   const ctx = vm.createContext({
+    tavernModernUi: { settings: { GlobalSettings: () => null } },
+    inlineNumberProblem: () => '',
     useTavernConfirm: () => async (message, options) => {
       confirmCalls.push({ message, options })
       return confirmResult
@@ -370,7 +372,11 @@ test('设置页开启 cleanHistoryToolTraces 时弹出确认警告，取消不�
 
   // 预设已加载完成的组件状态
   stateSlots[0] = { loading: false, busy: false, notice: '', settings: currentSettings, modelCatalog: [], modModelSlots: [], error: '' }
-  const renderSection = () => { cursor = 0; return mod.TavernSettingsSection({ renderSlot: () => null }) }
+  const renderSection = () => {
+    cursor = 0
+    const { Controller } = mod.TavernSettingsSection({}).props
+    return Controller({ renderSlot: () => null, modern: { Row: TavernSettingRow, Switch, Field: () => null } })
+  }
   const findNode = (node, pred) => {
     if (!node || typeof node !== 'object') return null
     if (pred(node)) return node

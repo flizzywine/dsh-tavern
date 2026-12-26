@@ -21,7 +21,7 @@ const includePattern = /^([\t ]*)\/\/ @include(-domain|-protocol|-shared|-mods|-
 
 const requireFromBuilder = createRequire(import.meta.url)
 
-async function buildModernUiBundle() {
+export async function buildModernUiBundle() {
   const { build } = requireFromBuilder('esbuild')
   const result = await build({
     absWorkingDir: root,

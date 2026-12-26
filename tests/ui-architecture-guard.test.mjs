@@ -100,3 +100,17 @@ test('placeFloating handles vertical flipping and beside placement within viewpo
   assert.equal(leftSide.side, 'left')
   assert.equal(leftSide.left, 690)
 })
+
+test('migrated views do not ship their retired markup or styles', () => {
+  const retired = [
+    'dsh-tavern-rx-row', 'dsh-tavern-transfer-part', 'dsh-tavern-routing-details',
+    'dsh-tavern-wblib-row', 'dsh-tavern-card-batch-dock', 'dsh-tavern-preset-hub-row',
+    'dsh-tavern-about-modal', 'fork-card-update-packs',
+  ]
+  for (const file of ['client.js', 'client-assets/tavern.css', 'client-assets/theme.css']) {
+    const contents = readFileSync(path.join(root, 'tavern-plugin/lib', file), 'utf8')
+    for (const marker of retired) {
+      assert.ok(!contents.includes(marker), file + ' contains retired UI class ' + marker)
+    }
+  }
+})

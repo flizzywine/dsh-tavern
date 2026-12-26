@@ -694,6 +694,7 @@ test('消息按钮：when 拿得到这条消息的正文，可以只在合适的
   const actions = [{ owner: 'card', id: 'accept', label: '接受剧情对战', when: context => { seen.push(context); return !/【进入本轮战斗】/.test(context.text) }, run() {} }]
   const h = (type, props, ...children) => ({ type, props, children: children.flat() })
   const view = vm.runInNewContext(code + '; ({ TavernPluginActionButtons, TavernPluginMessageActions })', {
+    tavernModernUi: { UI: { Inline: 'div', Button: 'button' } },
     React: { createElement: h, useState: init => [init, () => {}] }, useTavernUiExtensions() {}, tavernPluginAllowed: () => true,
     tavernUiExtensions: { messageActions: () => actions }, tavernErrorHub: { report() {} }
   })

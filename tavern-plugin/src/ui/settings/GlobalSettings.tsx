@@ -160,7 +160,7 @@ function ProfileAdd({ disabled, onClick }: { disabled: boolean; onClick: () => v
 
 const CompactButton = (props: React.ComponentProps<typeof Button>) => <Button size="sm" {...props} />
 const primitives = { Row, Field, Switch, Button: CompactButton, Group, ProfileRow, ProfileAdd, ConversationStorageConversionUi, GlobalPlayDefaultsUi, ModelProfileEditorUi, getOverlayCount }
-export function TavernSettingsSectionUi({ Legacy, ...props }: { Legacy: ComponentType<any>; [key: string]: any }) {
-  return <TavernUiRoot><Legacy {...props} modern={primitives} /></TavernUiRoot>
+export function TavernSettingsSectionUi({ Controller, ...props }: { Controller: ComponentType<any>; [key: string]: any }) {
+  return <TavernUiRoot><Controller {...props} modern={primitives} /></TavernUiRoot>
 }
 export const GlobalSettings = TavernSettingsSectionUi

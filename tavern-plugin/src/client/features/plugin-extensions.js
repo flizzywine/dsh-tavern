@@ -1725,11 +1725,11 @@
 		// redraw / edit prompt / add, delete, progress and the plugin's own extra buttons.
 		function TavernIllustrationCard(props) {
 			const h = React.createElement;
-			const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
-			const Action = kit?.Button || "button";
-			const secondary = kit ? { size: "sm" } : { className: "dsh-tavern-btn" };
-			const cancel = kit ? { size: "sm", variant: "ghost" } : { className: "dsh-tavern-image-repaint-cancel" };
-			const submit = kit ? { size: "sm", variant: "primary" } : { className: "dsh-tavern-btn dsh-tavern-image-repaint-submit" };
+			const kit = tavernModernUi.UI;
+			const Action = kit.Button;
+			const secondary = { size: "sm" };
+			const cancel = { size: "sm", variant: "ghost" };
+			const submit = { size: "sm", variant: "primary" };
 			const item = props.item, illustrator = props.illustrator;
 			const askConfirm = useTavernConfirm(props.sessionId);
 			const history = item.history || [];
@@ -1790,9 +1790,9 @@
 					} }, entry.label);
 				}) : null) : null,
 				panel === "redraw" ? h("div", { className: "dsh-tavern-image-adjust dsh-tavern-image-repaint", role: "region", "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.ce7a7acc") ?? "重画插图") },
-					h(kit?.Textarea || TextArea, { value: draft, maxLength: 2000, rows: 2, autoFocus: true, disabled: busy, "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.667db23b") ?? "重画意见（选填）"),
+					h(kit.Textarea, { value: draft, maxLength: 2000, rows: 2, autoFocus: true, disabled: busy, "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.667db23b") ?? "重画意见（选填）"),
 						placeholder: (globalThis.__dshTavernT?.("pluginExtensions.33001638") ?? "想怎么改？例如：改成雨夜，镜头拉近。留空则重新构思画面，或用同一份提示词再画一张"),
-						onChange: value => setDraft(kit ? value.target.value : value),
+						onChange: value => setDraft(value.target.value),
 						onKeyDown: function (event) {
 							if (event.key === "Escape" && !busy) setPanel(null);
 							else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !busy) { event.preventDefault(); run("revise", { instruction: draft.trim() }); }
@@ -1803,10 +1803,10 @@
 						h(Action, { type: "button", ...submit, title: draft.trim() ? (globalThis.__dshTavernT?.("pluginExtensions.da20312b") ?? "按意见改写这张图的提示词后重画") : (globalThis.__dshTavernT?.("pluginExtensions.eb34de0f") ?? "重新整理这张图的提示词再画，多跑一次文字模型"), disabled: busy,
 							onClick: function () { return run("revise", { instruction: draft.trim() }); } }, draft.trim() ? (globalThis.__dshTavernT?.("pluginExtensions.357d6043") ?? "按意见重画") : (globalThis.__dshTavernT?.("pluginExtensions.70cb5c07") ?? "重新整理提示词")))) : null,
 				panel === "prompt" || panel === "add" ? h("div", { className: "dsh-tavern-image-adjust dsh-tavern-image-repaint", role: "region", "aria-label": panel === "prompt" ? (globalThis.__dshTavernT?.("common.db67c7a8") ?? "改提示词重画") : (globalThis.__dshTavernT?.("pluginExtensions.65bed295") ?? "新增插图") },
-					h(kit?.Textarea || TextArea, { value: draft, maxLength: 12000, rows: panel === "prompt" ? 6 : 2, autoFocus: true, disabled: busy,
+					h(kit.Textarea, { value: draft, maxLength: 12000, rows: panel === "prompt" ? 6 : 2, autoFocus: true, disabled: busy,
 						"aria-label": panel === "prompt" ? (globalThis.__dshTavernT?.("pluginExtensions.dc3e324e") ?? "画面提示词") : (globalThis.__dshTavernT?.("pluginExtensions.01954915") ?? "新插图想画什么（选填）"),
 						placeholder: panel === "prompt" ? (globalThis.__dshTavernT?.("pluginExtensions.72a80aee") ?? "直接写画面提示词") : (globalThis.__dshTavernT?.("pluginExtensions.85960f5a") ?? "想画哪个场景？留空由插件另选一个不同的场景"),
-						onChange: value => setDraft(kit ? value.target.value : value),
+						onChange: value => setDraft(value.target.value),
 						onKeyDown: function (event) {
 							if (event.key === "Escape" && !busy) setPanel(null);
 							else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !busy) { event.preventDefault(); run(panel === "prompt" ? "editPrompt" : "add", panel === "prompt" ? { prompt: draft.trim() } : { instruction: draft.trim() }); }
@@ -1927,11 +1927,11 @@
 				catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: entry.owner }) : ("插件 " + entry.owner)), error); } catch (_) {} return false; }
 			});
 			if (!visible.length) return null;
-			const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
-			return React.createElement(kit?.Inline || "div", { className: props.className },
+			const kit = tavernModernUi.UI;
+			return React.createElement(kit.Inline, { className: props.className },
 				visible.map(function (entry) {
 					const key = entry.owner + ":" + entry.id;
-					return React.createElement(kit?.Button || "button", { ...(kit ? { variant: "ghost", size: "sm" } : {}), key: key, type: "button", className: props.buttonClassName, title: entry.owner, disabled: Boolean(busy) || props.disabled, onClick: async function () {
+					return React.createElement(kit.Button, { variant: "ghost", size: "sm", key: key, type: "button", className: props.buttonClassName, title: entry.owner, disabled: Boolean(busy) || props.disabled, onClick: async function () {
 						setBusy(key);
 						try { await entry.run(Object.assign({}, context)); }
 						catch (error) { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: entry.owner }) : ("插件 " + entry.owner)), error); }

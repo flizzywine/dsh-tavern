@@ -44,7 +44,7 @@ const sessions = Array.from({ length: SESSIONS }, (_, index) => ({
 test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方', async t => {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1280, height: 640 } })
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1280, height: 640 } })
   page.setDefaultTimeout(8000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -53,7 +53,7 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
     const url = route.request().url()
     if (!url.includes('/api/dsh-tavern/')) {
       return route.fulfill({
-        contentType: 'text/html',
+        contentType: 'text/html; charset=utf-8',
         body: hostSidebar,
       })
     }

@@ -138,51 +138,6 @@
 			(globalThis.__dshTavernT?.("worldbookLibrary.7a606a5c") ?? "可检索的动态条目使用最近一次渲染的快照。")
 		];
 		// The 「?」 right after the 世界书库 heading text, inside the h2 like the stage pages' section heads (owner 11-24).
-		function WorldBookRecallGuide() {
-			const h = React.createElement;
-			return h(HelpTip, { label: (globalThis.__dshTavernT?.("worldbookLibrary.cc01a705") ?? "世界书如何召回") },
-				h("span", { className: "dsh-tavern-recall-tip" },
-					h("b", { className: "dsh-tavern-recall-title" }, (globalThis.__dshTavernT?.("worldbookLibrary.cc01a705") ?? "世界书如何召回")),
-					h("ol", { className: "dsh-tavern-recall-steps" }, WORLD_BOOK_RECALL_STEPS.map(function (step) {
-						return h("li", { key: step.title }, h("b", null, step.title), h("span", null, step.body));
-					})),
-					h("ul", { className: "dsh-tavern-recall-notes" }, WORLD_BOOK_RECALL_NOTES.map(function (note) { return h("li", { key: note }, note); }))));
-		}
-		// One book in the library list: the name opens it (as does the row), 主书 and where the book comes from (worldBookSourceLabel) follow the
-		// name, then the entry count and the state tag. Right click, Shift+F10 / the menu key or a long press: 打开 · 在对话中引用 ·
-		// 复制 · 导出 · 删除… (复制 makes a standalone copy, also of a card's own book).
-		function WorldBookLibraryRow(props) {
-			const h = React.createElement, row = props.row;
-			const rowMenu = packUi.useContextMenu({ label: (row.name || (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书")) + (globalThis.__dshTavernT?.("common.eddbcfbd") ?? " 操作"), content: row.available ? function (close) {
-				const run = function (fn) { return function () { close(); fn(); }; };
-				return h(React.Fragment, null,
-					h(packUi.MenuItem, { onClick: run(props.onOpen) }, (globalThis.__dshTavernT?.("common.65fc81e1") ?? "打开")),
-					props.mention ? h(packUi.MenuItem, { onClick: run(props.onMention) }, (globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用")) : null,
-					h(packUi.MenuItem, { disabled: props.busy, onClick: run(props.onCopy) }, (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")),
-					h(packUi.MenuItem, { onClick: run(props.onExport) }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出")),
-					h("div", { className: "ap-menu-sep", role: "separator" }),
-					h(packUi.MenuItem, { danger: true, disabled: props.busy, onClick: run(props.onDelete) }, (globalThis.__dshTavernT?.("common.fd45f58a") ?? "删除…")));
-			} : null });
-			const open = function (event) {
-				const target = event.target;
-				if (!event.currentTarget.contains(target) || (target.closest && target.closest("button,a,input,label,[role=menu],[role=dialog]"))) return;
-				props.onOpen();
-			};
-			const where = row.available ? worldBookSourceLabel(row.kind === "card" ? { kind: "card", cardPath: row.resourcePath, cardName: row.cardName } : row, props.cardPath) : "";
-			const count = row.enabledCount === row.entryCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.2a23e842", { p0: row.entryCount }) : (row.entryCount + " 条")) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.59d02571", { p0: row.enabledCount, p1: row.entryCount }) : (row.enabledCount + " / " + row.entryCount + " 条"));
-			return h("li", Object.assign({ className: "ap-pack-row dsh-tavern-wblib-row" + (row.available ? " is-openable" : " is-missing"), "data-state": row.state, onClick: row.available ? open : undefined }, rowMenu.target),
-				rowMenu.layer,
-				h("span", { className: "ap-pack-title" },
-					row.available
-						? h("button", { type: "button", className: "ap-pack-name", title: row.name, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: row.name }) : ("打开 " + row.name)), "aria-keyshortcuts": rowMenu.trigger["aria-keyshortcuts"], onClick: function (event) { event.stopPropagation(); props.onOpen(); } }, row.name)
-						: h("span", { className: "ap-pack-name is-missing", title: (globalThis.__dshTavernT?.("common.6f2a0e46") ?? "这本世界书已被删除或移走") }, h(InlineGlyph, { name: "warning" }), (globalThis.__dshTavernT?.("common.9dd90580") ?? "找不到这本世界书")),
-					row.primary ? h(HelpTip, { label: (globalThis.__dshTavernT?.("common.0bc681d6") ?? "主书"), face: (globalThis.__dshTavernT?.("common.0bc681d6") ?? "主书"), faceClassName: "dsh-tavern-worldbook-primary" }, (globalThis.__dshTavernT?.("worldbookLibrary.98bb558d") ?? "主书：游戏里新建的人物写进这本。在人物卡库的世界书列表里拖动排序可以换主书。")) : null,
-					where ? h("span", { className: "dsh-tavern-wblib-where", title: where }, where) : null,
-					row.diagnostics ? h("span", { className: "ap-hint-mark", role: "img", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.b155c0f5", { p0: row.diagnostics }) : (row.diagnostics + " 个诊断")), title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.b155c0f5", { p0: row.diagnostics }) : (row.diagnostics + " 个诊断")) }, h(InlineGlyph, { name: "warning" })) : null),
-				row.available ? h("span", { className: "dsh-tavern-wblib-count", title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.f7dc5e65", { p0: row.enabledCount, p1: row.entryCount }) : ("启用 " + row.enabledCount + " 条，共 " + row.entryCount + " 条")) }, count) : null,
-				row.options.length ? h(packUi.PackStateTag, { scope: props.scope, id: row.id, name: row.name || (globalThis.__dshTavernT?.("common.b405aaa5") ?? "这本世界书") }) : null);
-		}
-
 		// Keep rejected edits outside the displayed snapshot: reload must show the other writer's version first.
 		function useRevisionDraft(reload, apply, setError) {
 			const rejected = React.useRef([]), banner = React.useRef(null);
@@ -260,7 +215,6 @@
 			const frozenBands = React.useRef({ key: null, rank: null });
 			const sessionRef = React.useRef(null);
 			sessionRef.current = props.scope.sessionId;
-			const importInput = React.useRef(null);
 			// The book and its card associations arrive separately now; late answers from a
 			// previous selection must not overwrite the current one.
 			const loadSequence = React.useRef(0);
@@ -533,18 +487,11 @@
 				set: function (id, next) { const row = rows.find(function (item) { return item.id === id; }); if (row) setBookState(row, next); },
 				titles: worldBookStateTitles(catalog && catalog.sessionCardName)
 			};
-			const list = !catalog ? (loading ? h(PanelLoading, { shape: "rows", label: (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…") }) : null)
-				: !rows.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书") })
-				: !shown.length ? h(EmptyState, { query: searchQuery, onClear: function () { setSearchQuery(""); } })
-				: h("ul", { className: "ap-pack-list dsh-tavern-wblib-list", "aria-label": (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书") }, shown.map(function (row) {
-					return h(WorldBookLibraryRow, { key: row.id, row: row, cardPath: catalog && catalog.sessionCardPath || "", scope: scope, busy: busy, mention: sessionMode === "card", onOpen: function () { load(row.source); }, onMention: function () { props.appendMention("worldbook", row.resourcePath, row.name); }, onCopy: function () { copyBook(row); }, onExport: function () { exportBook(row); }, onDelete: function () { remove(row.source, row.name, row.revision); } });
-				}));
 			const layoutSum = layoutSnapshot && layoutSnapshot.summary ? layoutSnapshot.summary : null;
 			const layoutBtnLabel = layoutSum
 				? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.196e3c2b", { p0: layoutSum.totalCount, p1: wblFmtTokens(layoutSum.totalTokens) }) : ("常驻排布：当前启用的 " + layoutSum.totalCount + " 条 · " + wblFmtTokens(layoutSum.totalTokens)))
 				: (globalThis.__dshTavernT?.("common.31e7951f") ?? "常驻排布");
-			const ModernWorldBookLibrary = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.WorldbookWorkbench?.WorldBookLibraryUi;
-			if (ModernWorldBookLibrary) return h(ModernWorldBookLibrary, {
+			return h(tavernModernUi.workbenches.WorldbookWorkbench.WorldBookLibraryUi, {
 				catalog: catalog, loading: loading, error: error, catalogWarning: catalogWarning, busy: busy,
 				rows: rows, shown: shown, searchQuery: searchQuery, setSearchQuery: setSearchQuery,
 				sortMode: sortMode, sortReversed: sortReversed, sorts: WORLD_BOOK_SORTS, changeSortMode: changeSortMode, setSortReversed: setSortReversed,
@@ -555,18 +502,6 @@
 				onMention: function (row) { props.appendMention("worldbook", row.resourcePath, row.name); },
 				onCopy: copyBook, onExport: exportBook, onDelete: function (row) { remove(row.source, row.name, row.revision); }
 			});
-			return h("div", { className: "fork-tab-scroll dsh-tavern-wblib" }, h("div", { className: "ap-ui ap-library" },
-				h("header", { className: "ap-head" },
-					h("h2", null, (globalThis.__dshTavernT?.("worldbookLibrary.4fc71981") ?? "世界书库"), h(WorldBookRecallGuide))),
-				h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } }),
-				h("div", { className: "ap-pack-toolbar" },
-					h(packUi.PackSearchBox, { label: (globalThis.__dshTavernT?.("worldbookLibrary.fa3094ee") ?? "搜索世界书"), placeholder: (globalThis.__dshTavernT?.("worldbookLibrary.87a4b154") ?? "搜索世界书或人物卡"), value: searchQuery, onChange: setSearchQuery }),
-					h(packUi.IconButton, { icon: "layers", label: layoutBtnLabel, onClick: function () { setLayoutOpen(true); } }),
-					h(packUi.SortMenu, { sort: sortMode, onSort: changeSortMode, sorts: WORLD_BOOK_SORTS, reversed: sortReversed, onReverse: setSortReversed }),
-					h(packUi.IconButton, { icon: "download", label: (globalThis.__dshTavernT?.("common.0270837c") ?? "导入世界书"), disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } })),
-				error ? h(packUi.HintLine, { text: error, action: (globalThis.__dshTavernT?.("common.7784972f") ?? "重新读取"), onAction: refresh }) : null,
-				catalogWarning ? h(packUi.HintLine, { text: catalogWarning }) : null,
-				list));
 		}
 		function register(input) {
 			const ctx = input.ctx;

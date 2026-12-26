@@ -180,82 +180,6 @@ function resolveTavernAboutVersionParts(versionLabel, hostLabel, fetchedVersion)
     return parts;
 }
 
-function renderTavernAboutBody(h, { en, setLang, setCopied, resolvedVersionParts, inline, copyLabel, onCopy }) {
-    const inner = [
-        h("section", { key: "overview", className: "dsh-tavern-about-card dsh-tavern-about-overview" },
-            h("div", { className: "dsh-tavern-about-brand-line" },
-                h("strong", null, "DSH Tavern"),
-                resolvedVersionParts.length ? h("span", { className: "dsh-tavern-about-version" }, resolvedVersionParts.join(" · ")) : null
-            ),
-            h("p", { className: "dsh-tavern-about-summary" },
-                en
-                    ? "Licensed as a whole under GNU AGPL-3.0. Bundled modules and third-party components retain their original licenses. Complete Corresponding Source is available in the repository below."
-                    : "本项目整体按 GNU AGPL-3.0 许可发布，所含各独立子模块与第三方组件分别保留其原有开源许可证。完整对应源码（Corresponding Source）可在下方开源仓库获取。"
-            ),
-            h("div", { className: "dsh-tavern-about-links" },
-                h("a", { className: "dsh-tavern-about-link-pill", href: TAVERN_ABOUT_REPO_URL, target: "_blank", rel: "noopener noreferrer" },
-                    en ? "GitHub Repo ↗" : "项目仓库 ↗"),
-                h("a", { className: "dsh-tavern-about-link-pill", href: TAVERN_ABOUT_LICENSE_URL, target: "_blank", rel: "noopener noreferrer" },
-                    en ? "AGPL-3.0 License ↗" : "AGPL-3.0 协议 ↗"),
-                h("a", { className: "dsh-tavern-about-link-pill", href: TAVERN_ABOUT_NOTICES_URL, target: "_blank", rel: "noopener noreferrer" },
-                    en ? "Third-Party Notices ↗" : "完整第三方清单 ↗"),
-                inline && typeof onCopy === "function" ? h("button", {
-                    type: "button",
-                    className: "dsh-tavern-about-link-pill dsh-tavern-about-copy-pill",
-                    onClick: onCopy
-                }, copyLabel) : null
-            )
-        ),
-        h("h3", { key: "credits-h", className: "dsh-tavern-about-heading" },
-            en ? "Project References & Open-Source Attributions" : "项目引用与开源致谢"),
-        h("section", { key: "credits", className: "dsh-tavern-about-card dsh-tavern-about-list" },
-            TAVERN_ABOUT_CREDITS.map(function (credit) {
-                return h("div", { key: credit.name, className: "dsh-tavern-about-item" },
-                    h("div", { className: "dsh-tavern-about-item-head" },
-                        h("strong", { className: "dsh-tavern-about-item-name" }, credit.name),
-                        h("span", { className: "dsh-tavern-about-item-license" }, credit.license)
-                    ),
-                    h("p", { className: "dsh-tavern-about-item-desc" }, en ? credit.descEn : credit.descZh),
-                    credit.url ? h("a", {
-                        className: "dsh-tavern-about-item-url",
-                        href: credit.url,
-                        target: "_blank",
-                        rel: "noopener noreferrer"
-                    }, credit.url + " ↗") : null
-                );
-            })
-        ),
-        h("h3", { key: "legal-h", className: "dsh-tavern-about-heading" },
-            en ? "Disclaimer & Legal Obligations" : "免责声明与法律义务"),
-        h("section", { key: "legal", className: "dsh-tavern-about-card dsh-tavern-about-list" },
-            TAVERN_ABOUT_CLAUSES.map(function (clause) {
-                return h("div", { key: clause.titleEn, className: "dsh-tavern-about-item" },
-                    h("strong", { className: "dsh-tavern-about-clause-title" }, en ? clause.titleEn : clause.titleZh),
-                    h("p", { className: "dsh-tavern-about-item-desc" }, en ? clause.bodyEn : clause.bodyZh)
-                );
-            })
-        )
-    ];
-    return h("div", { className: inline ? "dsh-tavern-about-content is-inline" : "dsh-tavern-about-content" },
-        h("div", { className: "dsh-tavern-about-lang", role: "group", "aria-label": en ? "Language" : "语言切换" },
-            h("button", {
-                type: "button",
-                className: "dsh-tavern-about-lang-btn" + (!en ? " is-active" : ""),
-                "aria-pressed": !en,
-                onClick: function () { setLang("zh"); setCopied(false); }
-            }, "中文"),
-            h("button", {
-                type: "button",
-                className: "dsh-tavern-about-lang-btn" + (en ? " is-active" : ""),
-                "aria-pressed": en,
-                onClick: function () { setLang("en"); setCopied(false); }
-            }, "English")
-        ),
-        inline ? h("div", { className: "dsh-tavern-about-inline-body" }, inner)
-            : h("div", { className: "dsh-tavern-about-scroll" }, inner)
-    );
-}
-
 function TavernAboutSection() {
     const h = React.createElement;
     const [lang, setLang] = React.useState(defaultTavernAboutLang);
@@ -278,18 +202,11 @@ function TavernAboutSection() {
             copyTimerRef.current = setTimeout(function () { setCopied(false); }, 2200);
         }
     }
-    const ModernSection = typeof tavernModernUi !== "undefined" && tavernModernUi?.overlays?.TavernAboutSectionUi;
-    if (ModernSection) return h(ModernSection, {
+    return h(tavernModernUi.overlays.TavernAboutSectionUi, {
         en, setLang, setCopied, resolvedVersionParts, inline: true, copyLabel,
         onCopy: function () { void handleCopy(); }, credits: TAVERN_ABOUT_CREDITS, clauses: TAVERN_ABOUT_CLAUSES,
         repoUrl: TAVERN_ABOUT_REPO_URL, licenseUrl: TAVERN_ABOUT_LICENSE_URL, noticesUrl: TAVERN_ABOUT_NOTICES_URL
     });
-    return h("div", { className: "dsh-tavern-settings-section dsh-tavern-about-section" },
-        renderTavernAboutBody(h, {
-            en, setLang, setCopied, resolvedVersionParts,
-            inline: true, copyLabel, onCopy: function () { void handleCopy(); }
-        })
-    );
 }
 
 function TavernAboutModal({ open, onClose, versionLabel, hostLabel, rpc: rpcFn }) {
@@ -327,57 +244,10 @@ function TavernAboutModal({ open, onClose, versionLabel, hostLabel, rpc: rpcFn }
         }
     }
 
-    const title = en ? "About DSH Tavern" : "关于 DSH Tavern";
-    const ModalComponent = typeof packUi === "object" && packUi && packUi.Modal ? packUi.Modal : null;
-    const ButtonComponent = typeof packUi === "object" && packUi && packUi.Button ? packUi.Button : null;
-    const content = renderTavernAboutBody(h, { en, setLang, setCopied, resolvedVersionParts, inline: false });
-
     const copyLabel = copied ? (en ? "Copied ✓" : "已复制 ✓") : (en ? "Copy Notice" : "复制声明");
-    const closeLabel = en ? "Close" : "关闭";
-
-    const ModernModal = typeof tavernModernUi !== "undefined" && tavernModernUi?.overlays?.TavernAboutModalUi;
-    if (ModernModal) return h(ModernModal, {
+    return h(tavernModernUi.overlays.TavernAboutModalUi, {
         open, onClose, en, setLang, setCopied, resolvedVersionParts, inline: false, copyLabel,
         onCopy: function () { void handleCopy(); }, credits: TAVERN_ABOUT_CREDITS, clauses: TAVERN_ABOUT_CLAUSES,
         repoUrl: TAVERN_ABOUT_REPO_URL, licenseUrl: TAVERN_ABOUT_LICENSE_URL, noticesUrl: TAVERN_ABOUT_NOTICES_URL
     });
-
-    if (ModalComponent) {
-        const foot = h("footer", { className: "dsh-tavern-about-foot" },
-            ButtonComponent
-                ? h(ButtonComponent, { onClick: function () { void handleCopy(); } }, copyLabel)
-                : h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { void handleCopy(); } }, copyLabel),
-            ButtonComponent
-                ? h(ButtonComponent, { variant: "primary", onClick: onClose }, closeLabel)
-                : h("button", { type: "button", className: "dsh-tavern-btn primary", onClick: onClose }, closeLabel)
-        );
-        return h(ModalComponent, {
-            title,
-            className: "dsh-tavern-about-modal",
-            onClose,
-            foot
-        }, content);
-    }
-
-    return h("div", {
-        className: "ap-modal-scrim",
-        onMouseDown: function (event) { if (event.target === event.currentTarget) onClose(); }
-    },
-        h("section", {
-            className: "ap-modal dsh-tavern-about-modal",
-            role: "dialog",
-            "aria-modal": true,
-            "aria-label": title
-        },
-            h("header", null,
-                h("h2", null, title),
-                h("button", { type: "button", className: "dsh-tavern-btn", onClick: onClose }, closeLabel)
-            ),
-            content,
-            h("footer", { className: "dsh-tavern-about-foot" },
-                h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { void handleCopy(); } }, copyLabel),
-                h("button", { type: "button", className: "dsh-tavern-btn primary", onClick: onClose }, closeLabel)
-            )
-        )
-    );
 }

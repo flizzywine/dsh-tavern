@@ -1,3 +1,7 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createElement } from 'react'
+const views = loadWorkbenchUi().workbenches.WorldbookWorkbench
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mountWorldBookDetail } from './fixtures/worldbook-detail-vm.mjs'
@@ -32,9 +36,9 @@ test('世界书详情把 [mvu_update] 放进「仅后台变量更新」，[mvu_c
 
   // Verify [mvu_code] entry editor renders read-only content with label
   const opened = mountWorldBookDetail({ displayName: '书', entries: [entries[2]] }, { open: true })
-  const roText = opened.nodes().find(node => node.props && node.props['data-readonly'] === true)
+  const roText = opened.nodes().find(node => node.tag === opened.ui.WorldBookEntryTextUi && node.props.readOnly === true)
   assert.ok(roText, '[mvu_code] entry renders read-only text block')
-  assert.match(JSON.stringify(roText), /程序管理 · 只读，不进入 LLM/)
+  assert.match(renderToStaticMarkup(createElement(views.WorldBookEntryTextUi, roText.props)), /程序管理 · 只读，不进入 LLM/)
 })
 
 test('局内世界书列表与详情正确渲染程序门控徽章（程序开启 / 程序关闭 / 程序待命）与只读提示', () => {
@@ -95,16 +99,16 @@ test('局内世界书列表与详情正确渲染程序门控徽章（程序开�
 
   // 5. 详情区展开后显示只读程序门控提示，清晰区分当前态与静态默认值
   const openedOn = mountWorldBookDetail({ displayName: '局内世界书', entries: [entries[0]] }, { open: true })
-  const noticeOn = openedOn.nodes().find(node => node.props && node.props.className === 'dsh-wbd-gate-notice')
+  const noticeOn = openedOn.nodes().find(node => node.tag === openedOn.ui.WorldBookEntryEditorUi && node.props.gateState)
   assert.ok(noticeOn, '门控开启条目展开后显示只读提示')
-  assert.match(textOf(noticeOn), /当前局由程序门控动态控制：当前生效为开启/)
+  assert.match(renderToStaticMarkup(createElement(views.WorldBookEntryEditorUi, noticeOn.props)), /当前局由程序门控动态控制：当前生效为开启/)
 
   const openedOff = mountWorldBookDetail({ displayName: '局内世界书', entries: [entries[2]] }, { open: true })
-  const noticeOff = openedOff.nodes().find(node => node.props && node.props.className === 'dsh-wbd-gate-notice')
+  const noticeOff = openedOff.nodes().find(node => node.tag === openedOff.ui.WorldBookEntryEditorUi && node.props.gateState)
   assert.ok(noticeOff, '门控关闭条目展开后显示只读提示')
-  assert.match(textOf(noticeOff), /当前局由程序门控动态控制：当前生效为关闭/)
+  assert.match(renderToStaticMarkup(createElement(views.WorldBookEntryEditorUi, noticeOff.props)), /当前局由程序门控动态控制：当前生效为关闭/)
 
   const openedPlain = mountWorldBookDetail({ displayName: '局内世界书', entries: [entries[4]] }, { open: true })
-  const noticePlain = openedPlain.nodes().find(node => node.props && node.props.className === 'dsh-wbd-gate-notice')
+  const noticePlain = openedPlain.nodes().find(node => node.tag === openedPlain.ui.WorldBookEntryEditorUi && node.props.gateState)
   assert.equal(noticePlain, undefined, '非门控条目不显示门控提示')
 })

@@ -124,16 +124,11 @@
 			{ value: "opening", label: (globalThis.__dshTavernT?.("common.f336e1e2") ?? "仅开场") }, { value: "archived", label: (globalThis.__dshTavernT?.("sidebar.5cfbea2b") ?? "已归档") }
 		];
 
-		// The fork's self-drawn tick (.ap-check-mark, ui-design §三.15): role=checkbox, "mixed" for a partly selected list.
-		function HistoryManagerCheck({ checked, label, disabled, onToggle, className, children }) {
+		function HistoryManagerCheck({ checked, label, disabled, onToggle, children }) {
 			const h = React.createElement;
-			if (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Checkbox) {
-				return h(tavernModernUi.UI.Checkbox, { "aria-label": label, label: children, checked: checked === true,
-					indeterminate: checked === "mixed", disabled, onCheckedChange: onToggle, className: "dsh-tavern-history-manager-check" });
-			}
-			return h(packUi.Button, { role: "checkbox", className: "ap-pack-check dsh-tavern-history-manager-check" + (className ? " " + className : ""), "aria-checked": checked, "aria-label": label, disabled, onClick: onToggle },
-				h("span", { className: "ap-check-mark", "aria-hidden": "true" }, checked === "mixed" ? h("i", { className: "ap-check-dash" }) : checked ? h(InlineGlyph, { name: "check" }) : null),
-				children);
+			return h(tavernModernUi.UI.Checkbox, { "aria-label": label, label: children, checked: checked === true,
+				indeterminate: checked === "mixed", disabled, onCheckedChange: onToggle, className: "dsh-tavern-history-manager-check" });
+
 		}
 
 		// The head of one card's group in 游玩历史: its click folds / unfolds the group; right click, Shift+F10 / the menu key or a
@@ -2195,7 +2190,7 @@
 				return h("section", { key: group.key, className: "dsh-tavern-history-manager-group", "aria-label": group.name }, header,
 					folded ? null : group.items.map(item => renderManagerRow(item, archived || favoritedGroup ? "" : group.name)));
 			}
-			const historyUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.SessionPanels;
+			const historyUi = tavernModernUi.workbenches.SessionPanels;
 			const historyFilters = h("div", { className: "dsh-tavern-history-manager-filters" },
 				managerCardOptions.length ? h(HistoryCardFilter, { options: managerCardOptions, value: managerCardFilter, onChange: setManagerCardFilter }) : null,
 				h(InlineMenu, { name: (globalThis.__dshTavernT?.("sidebar.fe317271") ?? "按状态筛选"), controlClassName: "dsh-tavern-history-card-trigger", options: historyStatusOptions, value: managerStatusFilter, onCommit: setManagerStatusFilter }));
@@ -2205,24 +2200,19 @@
 				frame: { "aria-label": (globalThis.__dshTavernT?.("sidebar.35a427a6") ?? "会话管理") },
 				initialFocus: "dialog", onClose: closeHistoryManager
 			},
-				historyUi ? h(historyUi.HistoryTools, {
+				h(historyUi.HistoryTools, {
 					query: managerQuery, setQuery: setManagerQuery, checked: allVisibleSelected, mixed: !allVisibleSelected && someVisibleSelected,
 					disabled: busy || !managerVisible.length, toggle: () => setSelectedChats(allVisibleSelected ? [] : managerVisible.map(item => item.chatId))
-				}, historyFilters) : h("div", { className: "dsh-tavern-history-manager-toolbar" },
-					h(HistoryManagerCheck, { className: "dsh-tavern-history-manager-select-all", label: (globalThis.__dshTavernT?.("sidebar.d96a34b4") ?? "全选筛选结果"), disabled: busy || !managerVisible.length, checked: allVisibleSelected ? true : someVisibleSelected ? "mixed" : false,
-						onToggle: () => setSelectedChats(allVisibleSelected ? [] : managerVisible.map(item => item.chatId)) },
-						(globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选")),
-					h(packUi.PackSearchBox, { className: "dsh-tavern-history-manager-search", value: managerQuery, placeholder: (globalThis.__dshTavernT?.("sidebar.a89c91c2") ?? "搜索对话"), label: (globalThis.__dshTavernT?.("sidebar.11b93c0d") ?? "搜索会话"), onChange: setManagerQuery }),
-					historyFilters),
+				}, historyFilters),
 				h("div", { className: "dsh-tavern-history-manager-list", onScroll: () => { if (managerMenu.open) managerMenu.setOpen(false); } },
 					managerGroups.some(group => group.items.length) ? managerGroups.map(renderManagerGroup) : h("div", { className: "dsh-tavern-history-manager-empty" }, managerQueryText ? (globalThis.__dshTavernT?.("sidebar.e44ab4cb") ?? "没有匹配的会话") : (globalThis.__dshTavernT?.("sidebar.290c31af") ?? "没有会话"))),
 				managerSelectedItems.length ? h("div", { className: "dsh-tavern-history-manager-foot" },
 					h("span", { className: "dsh-tavern-history-manager-selected", role: "status" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.2e34abc2", { p0: managerSelectedItems.length }) : ("已选 " + managerSelectedItems.length + " 个"))),
-					h(historyUi ? tavernModernUi.UI.Button : packUi.Button, { ...(historyUi ? { size: "sm" } : {}), className: "dsh-tavern-history-manager-bulk", disabled: busy, onClick: () => setSelectedChats([]) }, (globalThis.__dshTavernT?.("common.f02e9439") ?? "取消选择")),
+					h(tavernModernUi.UI.Button, { size: "sm", className: "dsh-tavern-history-manager-bulk", disabled: busy, onClick: () => setSelectedChats([]) }, (globalThis.__dshTavernT?.("common.f02e9439") ?? "取消选择")),
 					h("span", { className: "dsh-tavern-spacer" }),
-					managerSelectedActive ? h(historyUi ? tavernModernUi.UI.Button : packUi.Button, { ...(historyUi ? { size: "sm" } : {}), className: "dsh-tavern-history-manager-bulk", disabled: busy, onClick: () => void archiveSelectedConversations(true, managerPool) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.c5a7f428", { p0: managerSelectedActive }) : ("归档所选（" + managerSelectedActive + "）"))) : null,
-					managerSelectedArchived ? h(historyUi ? tavernModernUi.UI.Button : packUi.Button, { ...(historyUi ? { size: "sm" } : {}), className: "dsh-tavern-history-manager-bulk", disabled: busy, onClick: () => void archiveSelectedConversations(false, managerPool) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.23ac4602", { p0: managerSelectedArchived }) : ("恢复所选（" + managerSelectedArchived + "）"))) : null,
-					h(historyUi ? tavernModernUi.UI.Button : packUi.Button, { ...(historyUi ? { size: "sm" } : {}), className: "dsh-tavern-history-manager-bulk danger", danger: true, disabled: busy, onClick: () => void deleteSelectedConversations(managerPool) }, busy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.663c405b", { p0: managerSelectedItems.length }) : ("彻底删除（" + managerSelectedItems.length + "）")))) : null,
+					managerSelectedActive ? h(tavernModernUi.UI.Button, { size: "sm", className: "dsh-tavern-history-manager-bulk", disabled: busy, onClick: () => void archiveSelectedConversations(true, managerPool) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.c5a7f428", { p0: managerSelectedActive }) : ("归档所选（" + managerSelectedActive + "）"))) : null,
+					managerSelectedArchived ? h(tavernModernUi.UI.Button, { size: "sm", className: "dsh-tavern-history-manager-bulk", disabled: busy, onClick: () => void archiveSelectedConversations(false, managerPool) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.23ac4602", { p0: managerSelectedArchived }) : ("恢复所选（" + managerSelectedArchived + "）"))) : null,
+					h(tavernModernUi.UI.Button, { size: "sm", className: "dsh-tavern-history-manager-bulk danger", danger: true, disabled: busy, onClick: () => void deleteSelectedConversations(managerPool) }, busy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.663c405b", { p0: managerSelectedItems.length }) : ("彻底删除（" + managerSelectedItems.length + "）")))) : null,
 				deleteNotice ? h("div", { className: "dsh-tavern-history-manager-notice", role: "status" }, deleteNotice) : null) : null;
 			const selectedOpening = openingPicker && openingPicker.openings[openingPicker.index];
 			const pickerError = error ? h("div", { className: "dsh-tavern-picker-error", role: "alert" },
@@ -2763,7 +2753,7 @@
 			}
 			ctx.effect(function () {
 				// Seed the host layout once so its grid, panel and drag handle share the same width.
-				ctx.layout?.panels?.setRightbar?.(Math.round(window.innerWidth * 0.3));
+				ctx.layout?.panels.setRightbar?.(Math.round(window.innerWidth * 0.3));
 			}, "dsh-tavern: default right sidebar width");
 			ctx.effect(function () {
 				document.body.classList.add("dsh-tavern-shell-active");

@@ -2,13 +2,6 @@
 // 通过 globalThis[Symbol.for('dsh.vertexRegion')] 发布，由 bin/settings-models-endpoints-patch.mjs 注入到
 // dsh-client-ui-settings-models 的 ProviderEditor 中。
 function createVertexRegionFeature({ React, rpc }) {
-	// The legacy controller keeps all state and RPCs; the optional UI owns presentation.
-	function renderVertexControlsUi(name, children) {
-		const controls = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.SettingsControls;
-		const View = controls && controls[name];
-		return typeof View === "function" ? React.createElement(View, null, children) : children;
-	}
-
 	const VERTEX_REGIONS = [
 		{ id: "global", label: (globalThis.__dshTavernT?.("vertexRegion.f0ab8954") ?? "全球") },
 		{ id: "asia-east1", label: (globalThis.__dshTavernT?.("vertexRegion.61943548") ?? "台湾") },
@@ -233,8 +226,8 @@ function createVertexRegionFeature({ React, rpc }) {
 					? (globalThis.__dshTavernT ? globalThis.__dshTavernT("vertexRegion.9f03f85d", { p0: urlLocation }) : ("Gemini 3/4 仅在 global 地区可用；当前已切换到 " + urlLocation + "。"))
 					: "";
 
-		const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
-		return renderVertexControlsUi("VertexRegionUi", h("div", { className: (props.fieldClassName ? props.fieldClassName + " " : "") + "dsh-vertex-region-field", ref: rootRef },
+		const kit = tavernModernUi.UI;
+		return h(tavernModernUi.settings.SettingsControls.VertexRegionUi, null, h("div", { className: (props.fieldClassName ? props.fieldClassName + " " : "") + "dsh-vertex-region-field", ref: rootRef },
 			h("span", { className: props.labelClassName || "dsh-vertex-region-label" }, (globalThis.__dshTavernT?.("vertexRegion.f358f130") ?? "地区 (Region)")),
 			h("div", { className: "dsh-vertex-region-anchor" },
 				h("button", {
@@ -257,9 +250,9 @@ function createVertexRegionFeature({ React, rpc }) {
 				},
 					h("div", { className: "dsh-vertex-region-filter" },
 						h("span", { className: "dsh-vertex-region-filter-label" }, (globalThis.__dshTavernT?.("vertexRegion.5270860e") ?? "过滤")),
-						h(kit?.SearchInput || "input", {
+						h(kit.SearchInput, {
 							ref: filterRef,
-							...(kit ? { onClear: () => setFilter("") } : { type: "text", className: "dsh-vertex-region-filter-input" }),
+							onClear: () => setFilter(""),
 							value: filter,
 							placeholder: (globalThis.__dshTavernT?.("vertexRegion.69f1a0ae") ?? "输入文本以进行过滤"),
 							"aria-label": (globalThis.__dshTavernT?.("vertexRegion.927ff177") ?? "过滤地区"),
@@ -304,10 +297,9 @@ function createVertexRegionFeature({ React, rpc }) {
 				) : null
 			),
 			showProjectInput ? h("div", { className: "dsh-vertex-project-row" },
-				h(kit?.Input || "input", {
+				h(kit.Input, {
 					ref: projectRef,
 					type: "text",
-					className: kit ? undefined : props.inputClassName || "dsh-vertex-project-input",
 					value: manualProject,
 					placeholder: probing ? (globalThis.__dshTavernT?.("vertexRegion.2f0ff449") ?? "正在自动识别 Project ID…") : (globalThis.__dshTavernT?.("vertexRegion.88b427f0") ?? "填写 GCP Project ID（用于生成地区端点）"),
 					"aria-label": "GCP Project ID",

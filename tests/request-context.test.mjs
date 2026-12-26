@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -826,6 +827,7 @@ test('FullRequestContextView 在非安全 HTTP 上下文点击「复制 JSON」�
 
   try {
     const panelCtx = vm.createContext({
+      tavernModernUi: loadWorkbenchUi(),
       React: React.default || React,
       window: win,
       document: win.document,

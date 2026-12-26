@@ -1,3 +1,5 @@
+import { browserReactScript } from './fixtures/browser-react.mjs'
+import { installWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -79,9 +81,16 @@ test('剧情罗盘、叙事阻尼器、命运之骰在移动端右侧栏不发�
         <button id="fd-close" type="button" class="fd-help-close">收起</button>
       </div>
     </div>
-    <button id="rx-switch" type="button" role="switch" aria-checked="true" class="dsh-tavern-rx-switch"></button>
+    <div id="rx"></div>
   </div>
 </body></html>`)
+  await page.addScriptTag({ content: await browserReactScript() })
+  await installWorkbenchUi(page)
+  await page.evaluate(() => {
+    modules['react-dom/client'].createRoot(document.querySelector('#rx')).render(
+      modules.react.createElement(tavernModernUi.UI.Switch, { checked: true, 'aria-label': '正则规则', onCheckedChange() {} }))
+  })
+  await page.getByRole('switch', { name: '正则规则' }).waitFor()
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 
   const box = async id => {
@@ -98,13 +107,13 @@ test('剧情罗盘、叙事阻尼器、命运之骰在移动端右侧栏不发�
   const fdPopClose = await box('fd-pop-close')
   assert.ok(Math.abs(fdPopClose.width - 20) <= 1 && Math.abs(fdPopClose.height - 20) <= 1, `fd-pop-close 应保持 20×20，实际 ${JSON.stringify(fdPopClose)}`)
 
-  // 2) 开关保持横向胶囊（44x26 / 34x19），不再被撑成 40px 方块
+  // 2) 开关保持横向胶囊（44x26 / 36x20），不再被撑成 40px 方块
   for (const id of ['pc-switch', 'tnd-switch', 'fd-switch']) {
     const b = await box(id)
     assert.ok(Math.abs(b.width - 44) <= 1 && Math.abs(b.height - 26) <= 1, `${id} 应保持 44×26 胶囊，实际 ${JSON.stringify(b)}`)
   }
-  const rxSwitch = await box('rx-switch')
-  assert.ok(Math.abs(rxSwitch.width - 34) <= 1 && Math.abs(rxSwitch.height - 19) <= 1, `rx-switch 应保持 34×19，实际 ${JSON.stringify(rxSwitch)}`)
+  const rxSwitch = await page.getByRole('switch', { name: '正则规则' }).boundingBox()
+  assert.ok(Math.abs(rxSwitch.width - 36) <= 1 && Math.abs(rxSwitch.height - 20) <= 1, `rx-switch 应保持 36×20，实际 ${JSON.stringify(rxSwitch)}`)
 
   // 3) 胶囊、小按钮、页签、收起按钮不再吃满 40px 高度地板
   for (const [id, maxH] of [

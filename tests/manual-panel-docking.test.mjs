@@ -1,3 +1,4 @@
+import { workbenchScript } from './fixtures/workbench-ui.mjs'
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -79,6 +80,7 @@ for (const { eager, navigate } of [{ eager: false }, { eager: true }, { eager: f
   window.IntersectionObserver = class { observe() {} disconnect() {} }
   window.Element.prototype.moveBefore = function (node) { this.appendChild(node) }
   window.eval(`${await browserReactScript()}
+    ${workbenchScript}
     const React=modules.react,h=React.createElement,events=[],reported=[];
     ${declaration('createTavernPanelRegistry')}
     const tavernPanelRegistry=createTavernPanelRegistry();

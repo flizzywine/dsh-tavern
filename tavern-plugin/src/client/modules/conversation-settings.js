@@ -4,7 +4,7 @@
 // sibling pieces are supplied explicitly rather than read from play-controls.
 function createConversationSettingsModule({
     React, rpc, useLiveTavernView, useTavernSessionMode, isPlayMode,
-    invalidateView, notifyTavernDataChanged, openTab, packUi, backgroundModelLabel
+    invalidateView, notifyTavernDataChanged, openTab, backgroundModelLabel
 }) {
     const h = React.createElement;
     const errorText = err => String(err && err.message || err);
@@ -84,26 +84,16 @@ function createConversationSettingsModule({
         tavernSettingsSessionReads.set(sessionId, read);
         return read;
     }
-    // The controller and its RPCs are shared; the modern surface supplies all of its own controls.
-    const SettingsUiContext = React && typeof React.createContext === "function" ? React.createContext(null) : null;
-    function uiAdapter(name, fallback, extra) {
-        return function SettingsUiAdapter(props) {
-            const ui = SettingsUiContext && typeof React.useContext === "function" ? React.useContext(SettingsUiContext) : null;
-            return h(ui?.[name] || fallback, extra && ui ? { ...props, ...extra } : props);
-        };
-    }
-    const SessionHelp = uiAdapter("Help", HelpTip);
-    const SessionField = uiAdapter("Field", InlineField, { numberProblem: inlineNumberProblem });
-    const SessionRow = uiAdapter("Row", InlineRow);
-    const SessionSection = uiAdapter("Group", packUi.StageSection);
-    const SessionSwitchRow = uiAdapter("SwitchRow", packUi.SwitchRow);
-    const SessionLoading = uiAdapter("Loading", PanelLoading);
-    const SessionEmpty = uiAdapter("Empty", EmptyState);
-    const SessionRows = uiAdapter("Rows", function LegacyRows(props) { return h("div", { className: "dsh-session-rows" }, props.children); });
+    const sessionUi = () => tavernModernUi.settings.ConversationSettings.ConversationSettingsUi.primitives;
+    const control = name => props => h(sessionUi()[name], props);
+    const SessionHelp = control("Help"), SessionRow = control("Row"), SessionSection = control("Group");
+    const SessionSwitchRow = control("SwitchRow"), SessionLoading = control("Loading");
+    const SessionEmpty = control("Empty"), SessionRows = control("Rows");
+    const SessionField = props => h(sessionUi().Field, { ...props, numberProblem: inlineNumberProblem });
     function SessionProblem({ text, retry }) {
-        const ui = React.useContext(SettingsUiContext);
+        const ui = sessionUi();
         const retryLabel = retry ? (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试") : undefined;
-        return ui ? h(ui.Problem, { text, retry, retryLabel }) : h("div", { role: "alert", className: "dsh-session-problem" }, h(packUi.HintLine, { text, action: retryLabel, onAction: retry }));
+        return h(ui.Problem, { text, retry, retryLabel });
     }
     // A section's rows: one hairline between rows, nothing around them.
     const rows = (...children) => h(SessionRows, { className: "dsh-session-rows" }, ...children);
@@ -277,7 +267,7 @@ function createConversationSettingsModule({
     // ---------- 舞台: one row into 舞台设置 ----------
     // The 舞台设置 tab is always registered and loads the stage client itself (or says why it cannot), so the row only opens it.
     function SessionStageSection({ sessionId, config, stage }) {
-        const ui = React.useContext(SettingsUiContext);
+        const ui = sessionUi();
         const [opening, setOpening] = React.useState(false), [problem, setProblem] = React.useState("");
         const [writeProblem] = useSectionWriter(config);
         async function open() {
@@ -290,11 +280,9 @@ function createConversationSettingsModule({
         const word = stage?.stage ? (globalThis.__dshTavernT?.("conversationSettings.9c337ca4") ?? "舞台模式已开启") : stage?.dialogue ? (globalThis.__dshTavernT?.("conversationSettings.72fc89b9") ?? "仅对话气泡") : (globalThis.__dshTavernT?.("conversationSettings.b9004e6f") ?? "未开启");
         return h(SessionSection, { title: (globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台"), foldKey: FOLD((globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台")),
                 help: (globalThis.__dshTavernT?.("conversationSettings.4057ef79") ?? "可在「舞台设置」为这张卡启用舞台，或调整对话气泡、配音等功能。舞台引擎在侧栏首页的「舞台装置 → 舞台引擎」里（全局引擎设置）；舞台设置管这张卡怎么用舞台。") },
-            rows(ui ? h(ui.StageRow, { label: (globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"), status: word, opening,
+            rows(h(ui.StageRow, { label: (globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"), status: word, opening,
                 openingLabel: (globalThis.__dshTavernT?.("conversationSettings.e2b83b3b") ?? "正在打开舞台设置"),
-                openLabel: (globalThis.__dshTavernT?.("conversationSettings.1239af8e") ?? "打开舞台设置"), onOpen: () => void open() }) : h(SessionSwitchRow, { label: (globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"), icon: "stage", onOpen: () => void open(),
-                tag: h("span", { className: "dsh-session-stage-state" }, opening ? h(Spinner, { label: (globalThis.__dshTavernT?.("conversationSettings.e2b83b3b") ?? "正在打开舞台设置") }) : word),
-                status: h("button", { type: "button", className: "ap-kind-jump", "aria-label": (globalThis.__dshTavernT?.("conversationSettings.1239af8e") ?? "打开舞台设置"), title: (globalThis.__dshTavernT?.("conversationSettings.1239af8e") ?? "打开舞台设置"), onClick: () => void open() }, h(packUi.Glyph, { name: "chevRight" })) })),
+                openLabel: (globalThis.__dshTavernT?.("conversationSettings.1239af8e") ?? "打开舞台设置"), onOpen: () => void open() })),
             problemLine(problem || writeProblem));
     }
 
@@ -360,25 +348,16 @@ function createConversationSettingsModule({
     const REQUEST_TOOL_TASKS = { reply: (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文"), settlement: (globalThis.__dshTavernT?.("conversationSettings.4c506e4e") ?? "结算"), candidate: (globalThis.__dshTavernT?.("conversationSettings.078db4f8") ?? "候选生成"), "character-design": (globalThis.__dshTavernT?.("conversationSettings.e751bfb4") ?? "人物设计"),
         "stage-director": (globalThis.__dshTavernT?.("conversationSettings.b9e80d94") ?? "舞台导演"), polish: (globalThis.__dshTavernT?.("common.9b35f7e7") ?? "精修"), plugin: (globalThis.__dshTavernT?.("common.7ed4de49") ?? "插件任务"), subagent: (globalThis.__dshTavernT?.("conversationSettings.33f3ef16") ?? "插件子 Agent"), compaction: (globalThis.__dshTavernT?.("common.c8798fb1") ?? "上下文压缩") };
     function LatestRequestTools({ entries, scope }) {
-        const ui = React.useContext(SettingsUiContext);
-        if (ui) return h(ui.RequestTools, { entries, scope, labels: REQUEST_TOOL_TASKS,
+        const ui = sessionUi();
+        return h(ui.RequestTools, { entries, scope, labels: REQUEST_TOOL_TASKS,
             empty: (globalThis.__dshTavernT?.("conversationSettings.99a831be") ?? "暂无模型请求记录。"),
             noTools: (globalThis.__dshTavernT?.("conversationSettings.77a29993") ?? "这次请求没有工具。"),
             turnLabel: turn => (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.1fe6841b", { p0: turn }) : (" · 第 " + turn + " 轮")) });
-        const requests = (entries || []).filter(entry => entry.scope === scope);
-        if (!requests.length) return h(SessionEmpty, { compact: true, text: (globalThis.__dshTavernT?.("conversationSettings.99a831be") ?? "暂无模型请求记录。") });
-        return requests.map(entry => h("div", { key: entry.task, className: "dsh-session-request-tools" },
-            h("div", { className: "dsh-session-request-tools-head" },
-                h("strong", null, Object.hasOwn(REQUEST_TOOL_TASKS, entry.task) ? REQUEST_TOOL_TASKS[entry.task] : entry.task),
-                entry.createdAt ? h("time", { dateTime: new Date(entry.createdAt).toISOString() },
-                    new Date(entry.createdAt).toLocaleString(), entry.turn > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.1fe6841b", { p0: entry.turn }) : (" · 第 " + entry.turn + " 轮")) : "") : null),
-            entry.names.length ? h("ul", null, ...entry.names.map(name => h("li", { key: name }, h("code", null, name))))
-                : h("p", { className: "dsh-session-request-tools-empty" }, (globalThis.__dshTavernT?.("conversationSettings.77a29993") ?? "这次请求没有工具。"))));
     }
 
     // ---------- 前台工具 ----------
     function SessionToolsSection({ config }) {
-        const ui = React.useContext(SettingsUiContext);
+        const ui = sessionUi();
         const [problem, write] = useSectionWriter(config);
         const data = config.data, catalog = data?.foregroundTools || [], disabled = data?.disabledForegroundTools || [];
         const storyOutputToolCall = data?.storyOutputToolCall === true;
@@ -392,7 +371,7 @@ function createConversationSettingsModule({
         const toggle = (name, enabled) => void save(enabled ? disabled.filter(value => value !== name) : [...new Set([...disabled, name])]);
         const on = names.filter(name => !disabled.includes(name)).length;
         const hiddenDisabled = disabled.filter(name => !names.includes(name));
-        const menu = ui ? h(ui.ToolsMenu, {
+        const menu = h(ui.ToolsMenu, {
             label: (globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具"),
             actionLabel: (globalThis.__dshTavernT?.("conversationSettings.dd2bcba2") ?? "前台工具操作"),
             enableLabel: (globalThis.__dshTavernT?.("conversationSettings.3f0acb4b") ?? "全部开启"),
@@ -400,15 +379,11 @@ function createConversationSettingsModule({
             refreshLabel: (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"),
             disableEnable: off || on === names.length, disableDisable: off || on === 0, disableRefresh: config.busy,
             onEnable: () => void save(hiddenDisabled), onDisable: () => void save([...hiddenDisabled, ...names]), onRefresh: config.load
-        }) : h(packUi.Popover, { label: (globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具"), trigger: ({ open, toggle: flip }) => h(packUi.IconButton, { icon: "more", label: (globalThis.__dshTavernT?.("conversationSettings.dd2bcba2") ?? "前台工具操作"), "aria-haspopup": "menu", "aria-expanded": open, onClick: flip }),
-            content: close => [
-                h(packUi.MenuItem, { key: "on", disabled: off || on === names.length, onClick: () => { close(); void save(hiddenDisabled); } }, (globalThis.__dshTavernT?.("conversationSettings.3f0acb4b") ?? "全部开启")),
-                h(packUi.MenuItem, { key: "off", disabled: off || on === 0, onClick: () => { close(); void save([...hiddenDisabled, ...names]); } }, (globalThis.__dshTavernT?.("conversationSettings.6fe9dcf2") ?? "全部关闭")),
-                h(packUi.MenuItem, { key: "reload", disabled: config.busy, onClick: () => { close(); void config.load(); } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))] });
+        });
         const toolRows = [
             ...catalog.map(tool => h(SessionSwitchRow, { key: tool.name, label: globalThis.__dshTavernI18n?.translateText?.(tool.label) ?? tool.label,
                 help: [tool.name, globalThis.__dshTavernI18n?.translateText?.(tool.description) ?? tool.description].filter(Boolean).join("\n"), disabled: off,
-                status: tool.source === "plugin" ? h(ui ? ui.Badge : "span", { className: "ap-section-meta dsh-session-tool-source" }, (globalThis.__dshTavernT?.("common.76fcd732") ?? "插件")) : null,
+                status: tool.source === "plugin" ? h(ui.Badge, { className: "ap-section-meta dsh-session-tool-source" }, (globalThis.__dshTavernT?.("common.76fcd732") ?? "插件")) : null,
                 checked: !disabled.includes(tool.name), onChange: checked => toggle(tool.name, checked) })),
             data ? h(SessionSwitchRow, {
                 key: "submit_story",
@@ -425,15 +400,15 @@ function createConversationSettingsModule({
             data && !toolRows.length ? h(SessionEmpty, { compact: true, noun: (globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具") }) : null,
             toolRows.length ? rows(...toolRows) : null,
             data ? h("div", { className: "dsh-session-request-tools-group" },
-                h(ui ? ui.Text : "h4", ui ? { as: "h4" } : null, (globalThis.__dshTavernT?.("conversationSettings.702e8cfd") ?? "最近请求实际携带的工具")), h(LatestRequestTools, { entries: data.requestTools, scope: "foreground" })) : null,
+                h(ui.Text, { as: "h4" }, (globalThis.__dshTavernT?.("conversationSettings.702e8cfd") ?? "最近请求实际携带的工具")), h(LatestRequestTools, { entries: data.requestTools, scope: "foreground" })) : null,
             problemLine(problem));
     }
 
     function SessionBackgroundToolsSection({ config }) {
-        const ui = React.useContext(SettingsUiContext);
+        const ui = sessionUi();
         return h(SessionSection, { title: (globalThis.__dshTavernT?.("conversationSettings.8c9fc76f") ?? "后台工具"), foldKey: FOLD((globalThis.__dshTavernT?.("conversationSettings.8c9fc76f") ?? "后台工具")), defaultFolded: true,
                 help: (globalThis.__dshTavernT?.("conversationSettings.42c74570") ?? "按任务显示本局最近一次模型请求携带的工具。时间对应请求发送时的配置。"),
-                action: h(ui ? ui.Button : "button", { type: "button", className: "ap-inline-link", onClick: config.load }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")) },
+                action: h(ui.Button, { type: "button", className: "ap-inline-link", onClick: config.load }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")) },
             config.data ? h(LatestRequestTools, { entries: config.data.requestTools, scope: "background" }) : null,
             !config.data && !config.error ? h(SessionLoading, { shape: "fields", count: 3 }) : null);
     }
@@ -484,7 +459,7 @@ function createConversationSettingsModule({
             h(SessionWritingSkills, { sessionId }));
     }
 
-    function ConversationSettingsController(props) {
+    function TavernConversationSettingsTab(props) {
         const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
         const mode = useTavernSessionMode(owner);
         const playable = isPlayMode(mode);
@@ -526,63 +501,33 @@ function createConversationSettingsModule({
             } catch (err) { setTemplateError(errorText(err)); }
             finally { setTemplateAction(""); }
         }
-        const Modern = props.modern;
-        if (Modern?.primitives) {
-            const scopeKey = owner + (reloadKey ? ":r" + reloadKey : "");
-            const regionLabel = (globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置");
-            return h(Modern, {
-                playable, regionLabel, emptyLabel: (globalThis.__dshTavernT?.("conversationSettings.32432bb0") ?? "请选择一个游玩对话"),
-                scope: (globalThis.__dshTavernT?.("conversationSettings.4a69040e") ?? "只影响这一局，改动自动保存"),
-                scopeHelp: (globalThis.__dshTavernT?.("conversationSettings.2897704a") ?? "已有对话和变量都会保留。切换预设、模型、结算或联网搜索后，下一次请求要重建缓存，耗时和费用会增加。"),
-                saveState, saveText: saveState === "saving" ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : saveState === "saved" ? (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") : "",
-                templateLabel: (globalThis.__dshTavernT?.("conversationSettings.06d0f38d") ?? "模板"), templateAction,
-                templateActionLabel: templateAction === "save" ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : templateAction === "restore" ? (globalThis.__dshTavernT?.("common.17623805") ?? "恢复中…") : "",
-                saveLabel: (globalThis.__dshTavernT?.("conversationSettings.95389733") ?? "保存目前设置为默认模板"),
-                restoreLabel: (globalThis.__dshTavernT?.("conversationSettings.ffc741d2") ?? "恢复默认模板"),
-                onSave: () => void saveAsDefaultTemplate(), onRestore: () => void restoreDefaultTemplate(),
-                error: templateError ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.adf41aa3", { p0: templateError }) : ("操作失败：" + templateError)) : "", notice: templateNotice
-            }, playable ? h(SettingsUiContext.Provider, { value: Modern.primitives }, h(SessionConfigSections, { key: scopeKey, sessionId: owner })) : null);
-        }
-        const page = children => h("div", { className: "fork-tab-scroll" }, h("div", { className: "ap-ui ap-stage dsh-session-settings", role: "region", "aria-label": (globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置") }, children));
-        if (!playable) return page(h(SessionEmpty, { text: (globalThis.__dshTavernT?.("conversationSettings.32432bb0") ?? "请选择一个游玩对话") }));
+        const Modern = tavernModernUi.settings.ConversationSettings.ConversationSettingsUi;
         const scopeKey = owner + (reloadKey ? ":r" + reloadKey : "");
-        const template = h(packUi.Popover, { label: (globalThis.__dshTavernT?.("conversationSettings.06d0f38d") ?? "模板"), className: "dsh-session-template",
-            trigger: ({ open, toggle }) => h(packUi.Button, { className: "dsh-session-template-trigger", "aria-haspopup": "menu", "aria-expanded": open, disabled: Boolean(templateAction), onClick: toggle },
-                templateAction === "save" ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : templateAction === "restore" ? (globalThis.__dshTavernT?.("common.17623805") ?? "恢复中…") : (globalThis.__dshTavernT?.("conversationSettings.06d0f38d") ?? "模板"), h(packUi.Glyph, { name: "chevDown" })),
-            content: close => [
-                h(packUi.MenuItem, { key: "save", onClick: () => { close(); void saveAsDefaultTemplate(); } }, (globalThis.__dshTavernT?.("conversationSettings.95389733") ?? "保存目前设置为默认模板")),
-                h(packUi.MenuItem, { key: "restore", onClick: () => { close(); void restoreDefaultTemplate(); } }, (globalThis.__dshTavernT?.("conversationSettings.ffc741d2") ?? "恢复默认模板"))] });
-        return page(h(React.Fragment, null,
-            h("div", { className: "dsh-session-bar" },
-                h("span", { className: "dsh-session-scope" }, (globalThis.__dshTavernT?.("conversationSettings.4a69040e") ?? "只影响这一局，改动自动保存"),
-                    help((globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置"), (globalThis.__dshTavernT?.("conversationSettings.2897704a") ?? "已有对话和变量都会保留。切换预设、模型、结算或联网搜索后，下一次请求要重建缓存，耗时和费用会增加。"))),
-                h("span", { className: "ap-save-state", role: "status", "data-state": saveState }, saveState === "saving" ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : saveState === "saved" ? (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") : ""),
-                template),
-            templateError ? problemLine((globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.adf41aa3", { p0: templateError }) : ("操作失败：" + templateError)))
-                : templateNotice ? h("p", { role: "status", className: "ap-notice dsh-session-notice" }, templateNotice) : null,
-            h(SessionConfigSections, { key: scopeKey, sessionId: owner })));
-    }
-
-    function TavernConversationSettingsTab(props) {
-        const Modern = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.ConversationSettings;
-        return h(ConversationSettingsController, { ...props, modern: Modern });
+        const regionLabel = (globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置");
+        return h(Modern, {
+            playable, regionLabel, emptyLabel: (globalThis.__dshTavernT?.("conversationSettings.32432bb0") ?? "请选择一个游玩对话"),
+            scope: (globalThis.__dshTavernT?.("conversationSettings.4a69040e") ?? "只影响这一局，改动自动保存"),
+            scopeHelp: (globalThis.__dshTavernT?.("conversationSettings.2897704a") ?? "已有对话和变量都会保留。切换预设、模型、结算或联网搜索后，下一次请求要重建缓存，耗时和费用会增加。"),
+            saveState, saveText: saveState === "saving" ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : saveState === "saved" ? (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") : "",
+            templateLabel: (globalThis.__dshTavernT?.("conversationSettings.06d0f38d") ?? "模板"), templateAction,
+            templateActionLabel: templateAction === "save" ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : templateAction === "restore" ? (globalThis.__dshTavernT?.("common.17623805") ?? "恢复中…") : "",
+            saveLabel: (globalThis.__dshTavernT?.("conversationSettings.95389733") ?? "保存目前设置为默认模板"),
+            restoreLabel: (globalThis.__dshTavernT?.("conversationSettings.ffc741d2") ?? "恢复默认模板"),
+            onSave: () => void saveAsDefaultTemplate(), onRestore: () => void restoreDefaultTemplate(),
+            error: templateError ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.adf41aa3", { p0: templateError }) : ("操作失败：" + templateError)) : "", notice: templateNotice
+        }, playable ? h(SessionConfigSections, { key: scopeKey, sessionId: owner }) : null);
     }
 
     function TavernConversationSettingsAction(props) {
         const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
         const mode = useTavernSessionMode(owner);
         if (!isPlayMode(mode)) return null;
-        const ModernAction = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.ConversationSettingsAction;
-        if (ModernAction) return h(ModernAction, {
+        const ModernAction = tavernModernUi.settings.ConversationSettingsAction;
+        return h(ModernAction, {
             onOpen: () => props.open(owner),
             label: (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态"),
             title: (globalThis.__dshTavernT?.("conversationSettings.aa4c74b9") ?? "查看本局酒馆状态")
         });
-        return h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-header-settings", "aria-label": (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态"), title: (globalThis.__dshTavernT?.("conversationSettings.aa4c74b9") ?? "查看本局酒馆状态"), onClick: () => props.open(owner) },
-            h("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", "aria-hidden": "true" },
-                h("path", { d: "M4 7h3m4 0h9M4 17h9m4 0h3" }),
-                h("circle", { cx: 9, cy: 7, r: 2 }), h("circle", { cx: 15, cy: 17, r: 2 })),
-            h("span", { className: "dsh-tavern-header-action-label" }, (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态")));
     }
 
     return { TavernConversationSettingsTab, TavernConversationSettingsAction };

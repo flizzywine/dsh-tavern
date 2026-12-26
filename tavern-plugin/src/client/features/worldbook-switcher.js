@@ -138,13 +138,6 @@ function createWorldBookSwitcherFeatureModule() {
 		return { standalone: standalone, embedded: embedded, all: standalone.concat(embedded) };
 	}
 
-	// the one shared switch; the row click stays the big target.
-	function WbSwitch(props) {
-		const h = React.createElement;
-		return h("span", { className: "dsh-tavern-wbsw-switch", onClick: function (event) { event.stopPropagation(); } },
-			h(Switch, { label: props.label || props.title, title: props.title, checked: Boolean(props.checked), disabled: Boolean(props.disabled), onChange: function (next) { props.onChange(next); } }));
-	}
-
 	function WorldBookSwitcherPanel(props) {
 		const h = React.createElement;
 		const state = props.state;
@@ -285,59 +278,12 @@ function createWorldBookSwitcherFeatureModule() {
 				.some(value => String(value || "").toLocaleLowerCase().includes(needle));
 		}) : allEntries;
 		const groups = wbCatalogGroups(catalog);
-		const ModernWorldBookSwitcher = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.WorldbookWorkbench?.WorldBookSwitcherUi;
-		if (ModernWorldBookSwitcher) return h(ModernWorldBookSwitcher, {
+		return h(tavernModernUi.workbenches.WorldbookWorkbench.WorldBookSwitcherUi, {
 			rootRef: rootRef, geometry: geometry, book: book, groups: groups, entries: entries, allEntries: allEntries,
 			loading: loading, error: error, query: query, needle: needle, setQuery: setQuery,
 			selectKey: function (value) { const row = (catalog ? catalog.all : []).find(item => item.key === value); if (row) void selectRow(row); },
 			openLibrary: openLibrary, toggleEntry: function (entry, enabled) { void toggleEntry(entry, enabled); }, rowLabel: wbRowLabel
 		});
-
-		return h("div", {
-			ref: rootRef,
-			className: "dsh-tavern-wbsw-shell",
-			role: "dialog", "aria-label": (globalThis.__dshTavernT?.("worldbookSwitcher.350f0aee") ?? "世界书快捷面板"),
-			style: geometry
-				? { left: geometry.left + "px", top: geometry.top + "px", width: geometry.width + "px", height: geometry.height + "px" }
-				: { visibility: "hidden" }
-		},
-			h("div", { className: "dsh-tavern-wbsw-head" },
-				// the shared inline menu, its groups are 独立 / the card's own books.
-				h(InlineField, {
-					kind: "menu", className: "dsh-tavern-wbsw-select", label: (globalThis.__dshTavernT?.("worldbookSwitcher.6143800d") ?? "选择世界书"), hideLabel: true, value: book ? book.key : "", disabled: groups.length === 0,
-					options: groups.length === 0 ? [{ value: "", label: (globalThis.__dshTavernT?.("worldbookSwitcher.1daaec8a") ?? "暂无世界书") }] : groups.flatMap(function (group) {
-						return group.rows.map(row => ({ value: row.key, label: row.name + (row.cardName ? " · " + row.cardName : ""), group: group.label }));
-					}),
-					onCommit: function (value) {
-						const row = (catalog ? catalog.all : []).find(item => item.key === value);
-						if (row) void selectRow(row);
-					}
-				}),
-				h("button", { type: "button", className: "dsh-tavern-wbsw-btn", title: (globalThis.__dshTavernT?.("worldbookSwitcher.535be19b") ?? "在右侧栏打开完整世界书库"), onClick: openLibrary }, (globalThis.__dshTavernT?.("worldbookSwitcher.6e6e5811") ?? "完整"))),
-			h("div", { className: "dsh-tavern-wbsw-list" },
-				// the shared loading and empty states.
-				loading ? h(PanelLoading, { label: (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…") }) : null,
-				error ? h("div", { className: "dsh-tavern-wbsw-error", role: "alert" }, error) : null,
-				!loading && !book && !error ? h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("worldbookSwitcher.10bdf856") ?? "还没有世界书。点「完整」进入世界书库导入。") }) : null,
-				!loading && book && entries.length === 0 ? (needle ? h(EmptyState, { compact: true, plain: true, query: query.trim(), onClear: function () { setQuery(""); } }) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目") })) : null,
-				entries.map(function (entry) {
-					const enabled = entry.enabled !== false;
-					const gateState = entry.gateControlled === true ? (entry.gateEffectiveEnabled === true ? "on" : (enabled ? "off" : "standby")) : "";
-					const gateLabel = gateState === "on"
-						? (globalThis.__dshTavernT?.("worldbookDetail.gateOn") ?? "程序开启")
-						: gateState === "off"
-							? (globalThis.__dshTavernT?.("worldbookDetail.gateOff") ?? "程序关闭")
-							: gateState === "standby"
-								? (globalThis.__dshTavernT?.("worldbookDetail.gateStandby") ?? "程序待命")
-								: "";
-					const effectiveEnabled = gateState ? gateState === "on" : enabled;
-					return h("div", { key: entry.ref, className: "dsh-tavern-wbsw-row" + (effectiveEnabled ? "" : " is-disabled"), "data-gate": gateState || undefined, onClick: function () { void toggleEntry(entry, !enabled); } },
-						h(WbSwitch, { checked: enabled, title: enabled ? (globalThis.__dshTavernT?.("worldbookSwitcher.6968384c") ?? "停用条目") : (globalThis.__dshTavernT?.("worldbookSwitcher.8029c35e") ?? "启用条目"), onChange: function (next) { void toggleEntry(entry, next); } }),
-						h("span", { className: "dsh-tavern-wbsw-row-name", title: wbRowLabel(entry) }, wbRowLabel(entry)),
-						gateLabel ? h("span", { className: "dsh-wbd-gate-badge", "data-gate": gateState }, gateLabel) : null);
-				})),
-			allEntries.length > 8 ? h("div", { className: "dsh-tavern-wbsw-footer" },
-				h(SearchBox, { bare: true, inputClassName: "dsh-tavern-wbsw-search", value: query, placeholder: (globalThis.__dshTavernT?.("worldbookSwitcher.afdcaa5d") ?? "搜索条目…"), label: (globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"), onChange: function (value) { setQuery(value); } })) : null);
 	}
 
 	function WorldBookSwitcherLayer(props) {

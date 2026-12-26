@@ -127,11 +127,7 @@ test('读取保存的排序：旧的「最新导入 / 最早导入」变成导�
 })
 // 换键重置方向是书库的行为，不是共用菜单的默认行为。
 test('世界书库的排序按钮带正倒序切换，换排序键回到正序', () => {
-  const call = source.match(/h\(packUi\.SortMenu, \{[^}]*\}\)/)
-  assert.ok(call, '世界书库没有用共用的排序菜单')
-  assert.match(call[0], /sorts: WORLD_BOOK_SORTS/)
-  assert.match(call[0], /reversed: /)
-  assert.match(call[0], /onReverse: /)
+  assert.match(source, /sorts: WORLD_BOOK_SORTS, changeSortMode: changeSortMode, setSortReversed: setSortReversed/)
   const change = source.slice(source.indexOf('function changeSortMode('), source.indexOf('\n\t\t\t}', source.indexOf('function changeSortMode(')))
   assert.match(change, /\(false\)/, '换排序键没有回到正序')
 })
@@ -172,7 +168,7 @@ test('来源说法：内置写卡名，单独文件写关联的卡，没有关�
 test('侧边栏、人物卡库、世界书库都走这一个函数，界面文案里不再有「独立世界书」', async () => {
   for (const file of ['features/sidebar.js', 'features/card-library.js', 'features/worldbook-library.js']) {
     const text = await readFile(new URL(file, clientDir), 'utf8')
-    assert.match(text, /worldBookSourceLabel\(/, file + ' 没有用共用的来源说法')
+    assert.match(text, /worldBookSourceLabel\b/, file + ' 没有用共用的来源说法')
     assert.ok(!text.includes('独立世界书"'), file + ' 仍写着「独立世界书」')
   }
   // 不再用的文案键一并清掉（en 与 zh 键集相同由 client-i18n 测试保证）。

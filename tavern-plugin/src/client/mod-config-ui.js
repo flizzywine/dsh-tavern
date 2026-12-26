@@ -178,11 +178,8 @@ function OverrideDot(props) {
 // `data-fork-cfg-keep`: pressing the switch while an editor is open keeps the editor (it shows the other layer).
 function ScopeSwitch(props) {
     const h = React.createElement, p = props || {};
-    const Modern = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.ModConfigPanel?.ScopeSwitchUi;
-    if (Modern) return h(Modern, { ...p, label: (globalThis.__dshTavernT?.("modConfigUi.21cece4f") ?? "设置范围"), globalLabel: (globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局"), cardLabel: (globalThis.__dshTavernT?.("common.a03a7ec9") ?? "本卡"), cardTitle: p.cardName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigUi.f9cfb5fc", { p0: p.cardName }) : ("本卡：" + p.cardName)) : undefined });
-    return h("div", { className: "fork-cfg-scope" + (p.className ? " " + p.className : ""), "data-fork-cfg-keep": true },
-        h(Segmented, { label: (globalThis.__dshTavernT?.("modConfigUi.21cece4f") ?? "设置范围"), value: p.value, onChange: p.onChange, disabled: p.disabled,
-            options: [["global", (globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局")], ["card", (globalThis.__dshTavernT?.("common.a03a7ec9") ?? "本卡"), !p.cardName, p.cardName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigUi.f9cfb5fc", { p0: p.cardName }) : ("本卡：" + p.cardName)) : undefined]] }));
+    const Modern = tavernModernUi.settings.ModConfigPanel.ScopeSwitchUi;
+    return h(Modern, { ...p, label: (globalThis.__dshTavernT?.("modConfigUi.21cece4f") ?? "设置范围"), globalLabel: (globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局"), cardLabel: (globalThis.__dshTavernT?.("common.a03a7ec9") ?? "本卡"), cardTitle: p.cardName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigUi.f9cfb5fc", { p0: p.cardName }) : ("本卡：" + p.cardName)) : undefined });
 }
 
 // Placement of the editor next to its anchor: beside it when there is room (a preview hotspot), else under / over it.
@@ -211,15 +208,9 @@ function useCfgPlacement(pop, p, setPlace, setSheet) {
     }, [p.anchor, p.beside, p.placement]);
 }
 function CfgImage({ config, field, layer, fixed, busy, onUpload }) {
-    const h = React.createElement, input = React.useRef(null), url = config.fileUrl(layer, fixed);
-    const Modern = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.ModConfigPanel?.CfgImageUi;
-    if (Modern) return h(Modern, { url, round: field.round, file: fixed && fixed.file, busy, onUpload, uploadLabel: (globalThis.__dshTavernT?.("modConfigUi.a977650d") ?? "上传") });
-    return h("div", { className: "fork-cfg-image" },
-        h("span", { className: "fork-cfg-thumb" + (field.round ? " is-round" : ""), "data-empty": url ? undefined : true }, url ? h("img", { src: url, alt: "" }) : null),
-        h("span", { className: "fork-cfg-image-side" },
-            h("button", { type: "button", className: "fork-cfg-link", disabled: busy, onClick: () => input.current && input.current.click() }, busy ? h(Spinner, null) : null, (globalThis.__dshTavernT?.("modConfigUi.a977650d") ?? "上传")),
-            fixed && fixed.file ? h("span", { className: "fork-cfg-meta fork-cfg-file" }, String(fixed.file).split("/").pop()) : null),
-        h("input", { ref: input, type: "file", accept: "image/*", hidden: true, onChange: event => { const file = event.target.files && event.target.files[0]; event.target.value = ""; if (file) onUpload(file); } }));
+    const h = React.createElement, url = config.fileUrl(layer, fixed);
+    const Modern = tavernModernUi.settings.ModConfigPanel.CfgImageUi;
+    return h(Modern, { url, round: field.round, file: fixed && fixed.file, busy, onUpload, uploadLabel: (globalThis.__dshTavernT?.("modConfigUi.a977650d") ?? "上传") });
 }
 // What one key shows on the layer being edited: its own stored value, else what that layer inherits (本卡 ← 全局 ← 自动).
 // `resolved` is the backend's resolution for the card; it is not this layer's value while 全局 is edited and the card
@@ -257,12 +248,8 @@ function CfgAssetPicker({ config, fieldKey, label, value, onChange, disabled }) 
     const key = ref => ref?.packId ? JSON.stringify([ref.packId, ref.kind, ref.assetId]) : '';
     const options = [{ value: '', label: (globalThis.__dshTavernT?.("common.72077749") ?? "无") }, ...(rows || []).map(row => ({ value: key(row.ref), label: row.label }))];
     if (key(value) && !options.some(row => row.value === key(value))) options.push({ value: key(value), label: (globalThis.__dshTavernT?.("modConfigUi.6050a575") ?? "素材不可用") });
-    const Modern = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.ModConfigPanel?.CfgAssetPickerUi;
-    if (Modern) return h(Modern, { label, value: key(value), options, disabled: disabled || !rows, onChange: selected => onChange(rows.find(row => key(row.ref) === selected)?.ref || {}), loading: !rows && !error, loadingLabel: (globalThis.__dshTavernT?.("modConfigUi.14b70112") ?? "正在载入素材"), error, retryLabel: (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"), onRetry: () => setAttempt(n => n + 1) });
-    return h(React.Fragment, null,
-        h(InlineField, { kind: 'menu', label, hideLabel: true, value: key(value), options, disabled: disabled || !rows, onCommit: selected => onChange(rows.find(row => key(row.ref) === selected)?.ref || {}) }),
-        !rows && !error ? h(Spinner, { label: (globalThis.__dshTavernT?.("modConfigUi.14b70112") ?? "正在载入素材") }) : null,
-        error ? h('span', { role: 'alert', className: 'fork-cfg-result is-warn' }, error, h('button', { type: 'button', className: 'fork-cfg-link', onClick: () => setAttempt(n => n + 1) }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))) : null);
+    const Modern = tavernModernUi.settings.ModConfigPanel.CfgAssetPickerUi;
+    return h(Modern, { label, value: key(value), options, disabled: disabled || !rows, onChange: selected => onChange(rows.find(row => key(row.ref) === selected)?.ref || {}), loading: !rows && !error, loadingLabel: (globalThis.__dshTavernT?.("modConfigUi.14b70112") ?? "正在载入素材"), error, retryLabel: (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"), onRetry: () => setAttempt(n => n + 1) });
 }
 function CfgField(props) {
     const h = React.createElement, p = props || {}, config = p.config, key = p.fieldKey, st = cfgState(config, key), field = st.field;
@@ -283,27 +270,22 @@ function CfgField(props) {
     const chip = ref => h(CfgChip, { label: labels[ref.source] || ref.source, path: ref.path });
     const shown = h("span", { key: "shown", className: "fork-cfg-meta fork-cfg-shown" }, st.resolved && st.resolved.error ? "⚠" : st.value === "" ? (globalThis.__dshTavernT?.("modConfigUi.5c23be05") ?? "不显示") : cfgShow(field, st.value));
     const legacy = !field.kinds.includes(st.kind) ? h("span", { key: "legacy", className: "fork-cfg-meta fork-cfg-from" }, st.kind === "ref" && st.stored.ref ? chip(st.stored.ref) : CFG_KINDS_TEXT[st.kind] || "") : null;
-    const common = { label: name, hideLabel: true, disabled };
-    const ModernField = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.ModConfigPanel?.CfgFieldUi;
-    const ModernFixed = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.ModConfigPanel?.CfgFixedControlUi;
+    const ModernField = tavernModernUi.settings.ModConfigPanel.CfgFieldUi;
+    const ModernFixed = tavernModernUi.settings.ModConfigPanel.CfgFixedControlUi;
     const modernFixed = control => h(ModernFixed, { control, label: name, disabled });
     const fixedControl = value => {
         if (field.type === "number") {
             const min = field.min, max = field.max, step = field.integer ? 1 : max - min > 0 ? (max - min) / 100 : 1, n = typeof value === "number" ? value : Number(value) || 0;
             if (Number.isFinite(min) && Number.isFinite(max) && (max - min) / step <= 200) {
-                if (ModernFixed) return modernFixed({ kind: "slider", value: n, min, max, step, valueText: v => cfgShow(field, v), onCommit: v => set({ fixed: v }) });
-                return h(Slider, { key: "slider", label: name, value: n, min, max, step, disabled, className: "fork-cfg-slider", valueText: v => cfgShow(field, v), output: v => cfgShow(field, v), onCommit: v => set({ fixed: v }) });
+                return modernFixed({ kind: "slider", value: n, min, max, step, valueText: v => cfgShow(field, v), onCommit: v => set({ fixed: v }) });
             }
-            if (ModernFixed) return modernFixed({ kind: "number", value: typeof value === "number" ? value : null, min, max, unit: field.unit, integer: field.integer, onCommit: v => set({ fixed: v }) });
-            return h(InlineField, { key: "num", kind: "number", ...common, value: typeof value === "number" ? value : null, min, max, unit: field.unit, integer: field.integer, onCommit: v => set({ fixed: v }) });
+            return modernFixed({ kind: "number", value: typeof value === "number" ? value : null, min, max, unit: field.unit, integer: field.integer, onCommit: v => set({ fixed: v }) });
         }
         if (field.type === 'asset') return h(CfgAssetPicker, { key: 'asset', config, fieldKey: key, label: name, value, disabled, onChange: ref => set({ fixed: ref }) });
-        if (field.type === "boolean" && ModernFixed) return modernFixed({ kind: "switch", value: !!value, onCommit: v => set({ fixed: v }) });
-        if (field.type === "boolean") return h(Switch, { key: "switch", bare: true, label: name, checked: !!value, disabled, onChange: v => set({ fixed: v }) });
+        if (field.type === "boolean") return modernFixed({ kind: "switch", value: !!value, onCommit: v => set({ fixed: v }) });
         if (field.type === "image") return h(CfgImage, { key: "img", config, field, layer: st.own ? st.layer : "global", fixed: st.kind === "fixed" ? st.stored.fixed : undefined, busy,
             onUpload: file => { setBusy(true); Promise.resolve(config.upload(key, file)).finally(() => setBusy(false)); } });
-        if (ModernFixed) return modernFixed({ kind: "text", value: value === null || value === undefined ? "" : String(value), maxLength: field.maxLength, placeholder: (globalThis.__dshTavernT?.("modConfigUi.c94c3645") ?? "（不显示）"), onCommit: v => set({ fixed: v }) });
-        return h(InlineField, { key: "text", kind: "text", ...common, value: value === null || value === undefined ? "" : String(value), maxLength: field.maxLength, trim: false, placeholder: (globalThis.__dshTavernT?.("modConfigUi.c94c3645") ?? "（不显示）"), onCommit: v => set({ fixed: v }) });
+        return modernFixed({ kind: "text", value: value === null || value === undefined ? "" : String(value), maxLength: field.maxLength, placeholder: (globalThis.__dshTavernT?.("modConfigUi.c94c3645") ?? "（不显示）"), onCommit: v => set({ fixed: v }) });
     };
     let control, trail = [], kindMenu = false;
     if (field.type === "choice" || field.type === "boolean" && field.auto) {
@@ -348,18 +330,13 @@ function CfgField(props) {
     const dot = st.own && !st.locked && !p.bare ? h(OverrideDot, { key: "dot", layer: st.layer, warn: !!(st.resolved && st.resolved.error) }) : null;
     const reset = st.own && !disabled && !p.bare ? h(ResetButton, { key: "reset", label: cfgResetLabel(st.layer, field), onClick: () => { flush(); draft.current = null; setExtra(null); config.clear(key); } }) : null;
     if (reset) trail.push(reset);
-    const help = p.help || dot ? h(React.Fragment, null, p.help || null, dot) : null;
-    const row = control
-        ? h(InlineField, { kind: control.kind, label: name, hideLabel: !!p.bare, help, disabled, className: "fork-cfg-field" + (kindMenu ? " is-bound" : ""), trail, ...control })
-        : h(p.bare ? "div" : InlineRow, p.bare ? { className: "fork-cfg-bare" } : { label: name, help, className: "fork-cfg-field" }, ["images", "json", "categories"].includes(field.type) ? null : fixedControl(st.value), ...trail);
     const below = [];
     if (extra === "ref") below.push(h(DataPicker, { key: "pick", sources: config.sources, error: config.sourcesError, value: st.kind === "ref" ? st.stored.ref : null, want: CFG_WANT[field.type] || "any",
         selfKey: key, selfModId: config.modId, inline: true, inputRef: pick, onPick: ref => set({ ref }) }));
     if (extra === "formula" && st.kind === "formula") below.push(h(FormulaInput, { key: "fx", value: formula, sources: config.sources, sourcesError: config.sourcesError, evaluate: config.evaluate, unit: field.unit, min: field.min, max: field.max,
         selfKey: key, selfModId: config.modId, inline: true, onChange: text => { setFormula(text); draft.current = text; if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(flush, 500); } }));
     if (st.resolved && st.resolved.error && extra !== "formula") below.push(h("div", { key: "err", className: "fork-cfg-result is-warn", role: "alert" }, "⚠ ", cfgErrorText(st.resolved.error)));
-    if (ModernField) return h(ModernField, { label: name, bare: !!p.bare, disabled, bound: kindMenu, help: p.help, dot, control, fixed: control || ["images", "json", "categories"].includes(field.type) ? null : fixedControl(st.value), trail, below: below.length ? below : null, fieldKey: key });
-    return below.length ? h(React.Fragment, null, row, h("div", { className: "fork-cfg-below", "data-key": key }, below)) : row;
+    return h(ModernField, { label: name, bare: !!p.bare, disabled, bound: kindMenu, help: p.help, dot, control, fixed: control || ["images", "json", "categories"].includes(field.type) ? null : fixedControl(st.value), trail, below: below.length ? below : null, fieldKey: key });
 }
 const CFG_KINDS_TEXT = { ref: (globalThis.__dshTavernT?.("common.23c0e102") ?? "引用"), formula: (globalThis.__dshTavernT?.("common.3f27035a") ?? "公式") };
 // The popover of one setting (a preview hotspot): its name, override dot, reset and ✕ over the same control as the row.
@@ -386,18 +363,8 @@ function ValueEditor(props) {
     if (!field) return null;
     const st = cfgState(config, key);
     const style = sheet || !place ? (sheet ? undefined : { visibility: "hidden", left: -9999, top: 0 }) : { left: place.left, top: place.top };
-    const ModernEditor = typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.ModConfigPanel?.ValueEditorUi;
-    const modernNode = ModernEditor && h(ModernEditor, { popRef: pop, titleId, title: field.label, sheet, style, dot: st.own && !st.locked ? h(OverrideDot, { layer: st.layer, warn: !!(st.resolved && st.resolved.error) }) : null, reset: st.own && !st.readOnly && !st.locked ? h(ResetButton, { label: cfgResetLabel(st.layer, field), onClick: () => config.clear(key) }) : null, closeLabel: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClose: () => close("button"), readOnlyLabel: st.readOnly ? (globalThis.__dshTavernT?.("modConfigUi.2cf5779d") ?? "只有全局") : undefined, error: config.error }, h(CfgField, { config, fieldKey: key, bare: true }));
-    const node = modernNode || h("section", { ref: pop, className: "fork-cfg-pop fk-surface is-field", "data-level": "popover", "data-sheet": sheet || undefined, role: "dialog", "aria-modal": false, "aria-labelledby": titleId, style },
-        h("header", { className: "fork-cfg-pop-head" },
-            h("span", { className: "fork-cfg-pop-title", id: titleId }, field.label),
-            st.own && !st.locked ? h(OverrideDot, { layer: st.layer, warn: !!(st.resolved && st.resolved.error) }) : null,
-            st.own && !st.readOnly && !st.locked ? h(ResetButton, { label: cfgResetLabel(st.layer, field), onClick: () => config.clear(key) }) : null,
-            h("button", { type: "button", className: "fork-cfg-icon", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => close("button") }, h(InlineGlyph, { name: "close" }))),
-        h("div", { className: "fork-cfg-pop-body" },
-            h(CfgField, { config, fieldKey: key, bare: true }),
-            st.readOnly ? h("div", { className: "fork-cfg-meta" }, (globalThis.__dshTavernT?.("modConfigUi.2cf5779d") ?? "只有全局")) : null,
-            config.error ? h("div", { className: "fork-cfg-result is-warn", role: "alert" }, "⚠ ", config.error) : null));
+    const ModernEditor = tavernModernUi.settings.ModConfigPanel.ValueEditorUi;
+    const node = h(ModernEditor, { popRef: pop, titleId, title: field.label, sheet, style, dot: st.own && !st.locked ? h(OverrideDot, { layer: st.layer, warn: !!(st.resolved && st.resolved.error) }) : null, reset: st.own && !st.readOnly && !st.locked ? h(ResetButton, { label: cfgResetLabel(st.layer, field), onClick: () => config.clear(key) }) : null, closeLabel: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClose: () => close("button"), readOnlyLabel: st.readOnly ? (globalThis.__dshTavernT?.("modConfigUi.2cf5779d") ?? "只有全局") : undefined, error: config.error }, h(CfgField, { config, fieldKey: key, bare: true }));
     return inlineCanPortal() ? ReactDOM.createPortal(h("div", { className: "ap-ui ap-layer fork-cfg-layer" }, node), document.body) : node;
 }
 function PreviewHotspots(props) {

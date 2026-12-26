@@ -150,7 +150,7 @@ export function RegexLibraryTabUi(m: Model) {
     const patch = (changes: Entry) => { m.setChainTest((current: Entry) => ({ ...current, ...changes })); m.setChainResult(null) }
     const result = chainResult?.result
     return (
-      <Card padding="sm">
+      <Card padding="sm" role="group" aria-label={t('regexLibrary.5d2ba240', '全链路试运行')}>
         <Stack gap={8}>
           <Inline justify="between" align="center" gap={8}>
             <Inline gap={8} align="center">

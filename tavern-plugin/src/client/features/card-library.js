@@ -17,28 +17,12 @@ function cardExportFormats(hasImage, exportFile, encrypt) {
 // One long text of the card page (角色描述, 开场白 …): a row that reads › label · its first line; open, the whole text reads as
 // plain prose (no box), and ✎ (or a double click) turns it into the field, which saves when it is left.
 function CardTextFold(props) {
-    const modern = typeof tavernModernUi !== 'undefined' && tavernModernUi && tavernModernUi.workbenches && tavernModernUi.workbenches.CardLibrary;
-    if (modern && modern.CardTextFoldUi) return React.createElement(modern.CardTextFoldUi, Object.assign({}, props, {
+    return React.createElement(tavernModernUi.workbenches.CardLibrary.CardTextFoldUi, Object.assign({}, props, {
         InlineField,
         editLabel: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.99341213", { p0: props.label }) : ("编辑" + props.label)),
         editTitle: (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑")
     }));
-    return React.createElement(CardTextFoldLegacy, props);
 }
-function CardTextFoldLegacy({ label, value, open, onToggle, onCommit, disabled }) {
-    const h = React.createElement, [editing, setEditing] = React.useState(false);
-    const preview = String(value || "").replace(/\s+/g, " ").trim();
-    return h("div", { className: "dsh-card-fold", "data-open": open || undefined },
-        h("div", { className: "dsh-card-fold-row" },
-            h("button", { type: "button", className: "dsh-card-fold-head", "aria-expanded": open, onClick: () => { if (open) setEditing(false); onToggle(); } },
-                h(packUi.Glyph, { name: "chevRight" }), h("span", { className: "dsh-card-fold-label" }, label),
-                h("span", { className: "dsh-card-fold-preview" }, open ? "" : preview)),
-            open && !editing && !disabled ? h("button", { type: "button", className: "ap-icon-button dsh-card-fold-edit", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.99341213", { p0: label }) : ("编辑" + label)), title: (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑"), onClick: () => setEditing(true) }, h(packUi.Glyph, { name: "edit" })) : null),
-        open ? h("div", { className: "dsh-card-fold-body", onBlur: event => { if (editing && !event.currentTarget.contains(event.relatedTarget)) setTimeout(() => setEditing(false), 0); } },
-            editing ? h(InlineField, { kind: "text", multiline: true, lines: true, wide: true, hideLabel: true, label, value, autoEdit: true, onCommit })
-                : h("div", { className: "dsh-card-fold-text", onDoubleClick: disabled ? undefined : () => setEditing(true) }, value)) : null);
-}
-
 // 素材包: the stage packs this card binds (its stage settings' boundPackIds), named from the pack list; null without the
 // stage package. A row opens the pack in 舞台素材, whose ‹ comes back here.
 function useCardStagePacks(cardPath) {
@@ -128,23 +112,16 @@ function useTavernCardCover({ update, displayName, onChanged, onError }) {
     };
 }
 
-// Over the cover's bottom-right corner, half see-through; a quiet spinner while the new cover is saved.
-function CardCoverUpload({ onUpload, saving, disabled }) {
-    const h = React.createElement;
-    return h('button', { type: 'button', className: 'dsh-card-cover-upload', disabled: disabled || saving, 'aria-label': (globalThis.__dshTavernT?.("cardLibrary.0865f265") ?? "上传封面或人物卡"), title: (globalThis.__dshTavernT?.("cardLibrary.0865f265") ?? "上传封面或人物卡"), 'aria-busy': saving || undefined,
-        onClick: onUpload }, saving ? h(Spinner) : h(packUi.Glyph, { name: 'upload' }));
-}
-
 // The world book list's bind action: a menu of the books that can still be bound (a search above 8); picking one binds it.
 // `label` / `noun`: the 世界书 page binds a card with the same menu (绑定人物卡).
 function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = (globalThis.__dshTavernT?.("cardLibrary.7f390558") ?? "绑定世界书"), noun = (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), text = "" }) {
     const h = React.createElement, popup = useInlinePopup({ focusSelector: "input" }), [query, setQuery] = React.useState("");
-    const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
+    const kit = tavernModernUi.UI;
     const needle = query.trim().toLowerCase();
     const shown = needle ? choices.filter(choice => (choice.name + " " + choice.note).toLowerCase().includes(needle)) : choices;
     const toggle = () => { if (!popup.open) { setQuery(""); onOpen(); } popup.setOpen(!popup.open); };
     return h("div", { className: "fork-inline-anchor dsh-tavern-worldbook-add-anchor", ref: popup.root, onKeyDown: popup.keys },
-        h(kit?.Button || "button", { ref: popup.trigger, type: "button", ...(kit ? { size: "sm", variant: "soft" } : { className: "dsh-tavern-worldbook-add-row" }), disabled, "aria-label": label, title: label,
+        h(kit.Button, { ref: popup.trigger, type: "button", size: "sm", variant: "soft", disabled, "aria-label": label, title: label,
             "aria-haspopup": "menu", "aria-expanded": popup.open, onClick: toggle,
             onKeyDown: event => { if (event.key === "ArrowDown" && !popup.open) { event.preventDefault(); toggle(); } } },
             h(InlineGlyph, { name: "plus" }), text || label),
@@ -361,17 +338,14 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			// "@" quotes a card into the card workspace conversation; only there does it mean anything.
 			const mentionButton = sessionMode === "card" ? function (item) { return dshCardIconButton({ icon: h("span", { className: "dsh-tavern-card-mention-glyph", "aria-hidden": true }, "@"), className: "dsh-tavern-card-mention dsh-tavern-card-corner-btn", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.142f7b48", { p0: item.name }) : ("在对话中引用：" + item.name)), title: (globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用"), onClick: function (event) { event.stopPropagation(); props.appendMention(item.path, item.name); } }); } : null;
 			const libraryTitle = (globalThis.__dshTavernT?.("cardLibrary.b72f199d") ?? "人物卡库");
-			const modernLibrary = typeof tavernModernUi !== "undefined" && tavernModernUi && tavernModernUi.workbenches && tavernModernUi.workbenches.CardLibrary;
+			const { CardLibraryHeaderUi, CardLibraryShellUi } = tavernModernUi.workbenches.CardLibrary;
 			const headerActionNodes = [
 				h(MobileCardImportButton, { key: "mobile-import", inputRef: importInput, activateRef: mobileImport, batch: false, disabled: busy, onImported: async function (imported) { await refreshCards(); await loadCard(imported.path); notifyTavernDataChanged(["cards"], "cards"); } }),
 				h("input", { key: "import-input", ref: importInput, type: "file", multiple: true, accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) { const files = Array.from(event.target.files || []); event.target.value = ""; void importCardFiles(files); } })
 			];
-			const headerActions = modernLibrary && modernLibrary.CardLibraryHeaderUi
-				? h(React.Fragment, null, ...headerActionNodes)
-				: h("div", { className: "dsh-tavern-library-head-actions" }, ...headerActionNodes);
-			const ShellTag = (modernLibrary && modernLibrary.CardLibraryShellUi) || "div";
-			return h(ShellTag, { className: "dsh-tavern-library dsh-tavern-card-library" + (libraryDrop.dragging ? " is-dropping" : ""), 'aria-busy': !!transferStatus, ...libraryDrop.handlers },
-				modernLibrary && modernLibrary.CardLibraryHeaderUi ? h(modernLibrary.CardLibraryHeaderUi, { title: libraryTitle, actions: headerActions }) : h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, libraryTitle), headerActions),
+			const headerActions = h(React.Fragment, null, ...headerActionNodes);
+			return h(CardLibraryShellUi, { className: "dsh-tavern-library dsh-tavern-card-library" + (libraryDrop.dragging ? " is-dropping" : ""), 'aria-busy': !!transferStatus, ...libraryDrop.handlers },
+				h(CardLibraryHeaderUi, { title: libraryTitle, actions: headerActions }),
 				// Only while importing, or to say how the last import went.
 				transferStatus || importStatus ? h("div", { className: "dsh-tavern-question-sub dsh-tavern-card-import-hint", role: "status", 'aria-live': 'polite', style: { display: 'flex', alignItems: 'center', gap: 10 } },
 					transferStatus ? h('span', { style: { flexShrink: 0 }, 'aria-hidden': true }, h(Spinner)) : null,
@@ -956,33 +930,16 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				worldBookCatalogWarning ? h("div", { className: "dsh-card-error" }, worldBookCatalogWarning) : null
 			);
 			const coverUrl = props.hasImage ? tavernCardImageUrl(cardPath) : "";
-			// The cover: a click shows it large; its bottom-right button uploads a new cover or a card file (CardCoverUpload, useTavernCardCover).
-			// 开始游玩 is a standalone primary action in the hero info area (full-width under the cover on narrow screens).
-			const cover = h("div", { className: "dsh-card-cover-wrap" },
-				coverUrl
-					? h("button", { type: "button", className: "dsh-card-cover", "aria-label": (globalThis.__dshTavernT?.("cardLibrary.47395c98") ?? "查看封面"), title: (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"), onClick: function () { openImageViewer({ src: coverUrl, alt: title || (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图") }); } }, h("img", { key: coverUrl, src: coverUrl, alt: "", decoding: "async" }))
-					: h("span", { className: "dsh-card-cover is-empty", "aria-hidden": true }, h("span", null, title)),
-				props.onCoverUpload ? h(CardCoverUpload, { onUpload: props.onCoverUpload, saving: props.coverSaving, disabled: props.busy }) : null);
 			const startCard = () => window.dispatchEvent(new CustomEvent("dsh-tavern-play-card", { detail: { path: cardPath } }));
-			const playButton = h(ui.Button, {
-				primary: true,
-				className: "ap-primary dsh-card-play",
-				disabled: props.busy,
-				onClick: startCard
-			}, h(ui.Glyph, { name: "play" }), h("span", null, (globalThis.__dshTavernT?.("cardLibrary.9b65e2ea") ?? "开始游玩")));
 			const more = props.menu ? h(CardDetailMenuButton, { menu: props.menu, label: title, disabled: props.busy }) : null;
-			const back = props.onBack ? h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("cardLibrary.1aa49159") ?? "返回人物卡库"), title: (globalThis.__dshTavernT?.("cardLibrary.1aa49159") ?? "返回人物卡库"), onClick: props.onBack }, h(ui.Glyph, { name: "back" })) : null;
-			const name = h("h2", { className: "dsh-card-name", title: cardPath.split("/").pop() }, h("span", { className: "dsh-card-name-text" }, title),
-				props.onRename ? h("button", { type: "button", className: "ap-icon-button dsh-card-rename", disabled: props.busy, "aria-label": (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), title: (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), onClick: props.onRename }, h(ui.Glyph, { name: "edit" })) : null);
 			const countItems = [
 				boundWorldBooks.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.02811146", { p0: boundWorldBooks.length }) : (boundWorldBooks.length + " 本世界书")) : "",
 				storyGraph ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.d09c83d8", { p0: (storyGraph.nodes || []).length, p1: storyGraphBookCount }) : ("剧情图 " + (storyGraph.nodes || []).length + " 阶段 · " + storyGraphBookCount + " 本世界书")) : "",
 				stagePacks && stagePacks.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.98284f54", { p0: stagePacks.length }) : (stagePacks.length + " 个素材包")) : "",
 				(globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.cac3b9cb", { p0: 1 + altItems.length }) : ((1 + altItems.length) + " 个开场白"))
 			].filter(Boolean);
-			const counts = countItems.join(" · ");
-			const modernDetail = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.CardLibrary;
-			const head = modernDetail?.CardDetailHeaderUi ? h(modernDetail.CardDetailHeaderUi, {
+			const { CardLibrary, LibraryPage } = tavernModernUi.workbenches;
+			const head = h(CardLibrary.CardDetailHeaderUi, {
 				title, pathLabel: cardPath.split("/").pop(), coverUrl, settings: props.organizationSettings, counts: countItems, more,
 				previewLabel: globalThis.__dshTavernT?.("cardLibrary.47395c98") ?? "查看封面",
 				onPreview: () => openImageViewer({ src: coverUrl, alt: title || (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图") }),
@@ -991,10 +948,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				playLabel: globalThis.__dshTavernT?.("cardLibrary.9b65e2ea") ?? "开始游玩", onPlay: startCard,
 				onBack: props.onBack, backLabel: (globalThis.__dshTavernT?.("cardLibrary.1aa49159") ?? "返回人物卡库"),
 				onRename: props.onRename, renameLabel: (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), busy: props.busy
-			}) : h("header", { className: "dsh-card-head" },
-				h("div", { className: "dsh-card-banner", "data-empty": coverUrl ? undefined : true }, coverUrl ? h("img", { className: "dsh-card-banner-bg", src: coverUrl, alt: "", "aria-hidden": true }) : null),
-				h("div", { className: "dsh-card-title-row" }, back, name, more),
-				h("div", { className: "dsh-card-hero" }, cover, h("div", { className: "dsh-card-side" }, props.organizationSettings, h("div", { className: "dsh-card-counts" }, counts)), playButton));
+			});
 			const cardTextFields = [F("description", (globalThis.__dshTavernT?.("cardLibrary.a0a62a00") ?? "角色描述")), F("personality", (globalThis.__dshTavernT?.("common.492e0da9") ?? "性格")), F("scenario", (globalThis.__dshTavernT?.("cardLibrary.afb68c6a") ?? "场景设定")), F("mes_example", (globalThis.__dshTavernT?.("common.00900926") ?? "对话示例")),
 				F("system_prompt", (globalThis.__dshTavernT?.("common.980c195f") ?? "系统提示")), F("post_history_instructions", (globalThis.__dshTavernT?.("common.21965a0a") ?? "历史后指令")), F("creator_notes", (globalThis.__dshTavernT?.("cardLibrary.2c78a6f1") ?? "创作者备注"))];
 			const textFields = script ? cardTextFields.concat(scriptField, styleField) : [scriptField].concat(cardTextFields, styleField);
@@ -1010,19 +964,14 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			// (asset-pack-style-ui.js CardGenStyleSection; its presets live in 设置 › 配图), shown however many packs there are.
 			const styleSection = stagePacks && ui.CardGenStyleSection ? h(ui.CardGenStyleSection, { cardPath: cardPath, rpc: rpc, openSettings: function () { openSettingsSection("配图"); } }) : null;
 			const packSection = stagePacks ? h(ui.StageSection, { detail: true, title: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"), meta: stagePacks.length || undefined, foldKey: "card-detail:packs", help: (globalThis.__dshTavernT?.("cardLibrary.014d31e7") ?? "这张卡在舞台上用的素材包，在舞台设置里增减。") },
-				stagePacks.length ? (modernDetail?.CardDetailSectionsUi ? h(modernDetail.CardDetailSectionsUi, {
+				stagePacks.length ? h(CardLibrary.CardDetailSectionsUi, {
 					packs: stagePacks, label: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),
 					missingLabel: (globalThis.__dshTavernT?.("cardLibrary.d1ce3d00") ?? "本机没有这个素材包"),
 					openLabel: (globalThis.__dshTavernT?.("cardLibrary.de5952e6") ?? "在舞台素材里打开"),
 					onOpen: function (id) { openCardStagePack(id, props.sessionId); }
-				}) : h("ul", { className: "dsh-card-packs", "aria-label": (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") }, stagePacks.map(function (pack) {
-					return h("li", { key: pack.id, className: "dsh-card-fold-row" + (pack.missing ? " is-missing" : "") },
-						h("button", { type: "button", className: "dsh-card-fold-head", disabled: pack.missing, title: pack.missing ? (globalThis.__dshTavernT?.("cardLibrary.d1ce3d00") ?? "本机没有这个素材包") : (globalThis.__dshTavernT?.("cardLibrary.de5952e6") ?? "在舞台素材里打开"), onClick: function () { openCardStagePack(pack.id, props.sessionId); } },
-							h(ui.Glyph, { name: "stage" }), h("span", { className: "dsh-card-book-name" }, pack.name), h("span", { className: "dsh-card-fold-preview" }, pack.note)));
-				}))) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") })) : null;
-			const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
-			return h(Page || "div", Page ? { className: "ap-ui dsh-card-detail" } : { className: "fork-tab-scroll dsh-card-detail-scroll" },
-				h(Page ? tavernModernUi.UI.Stack : "section", { key: conflict.epoch, ...(Page ? { gap: 8, role: "region" } : { className: "ap-ui dsh-card-detail" }), "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
+				}) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") })) : null;
+			return h(LibraryPage, { className: "ap-ui dsh-card-detail" },
+				h(tavernModernUi.UI.Stack, { key: conflict.epoch, gap: 8, role: "region", "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
 					head,
 					conflict.notice,
 					props.stale && !conflict.notice ? h(ui.HintLine, { text: "这张人物卡在别处改过了", action: "重新载入", onAction: () => loadLatestCard().catch(setError) }) : null,

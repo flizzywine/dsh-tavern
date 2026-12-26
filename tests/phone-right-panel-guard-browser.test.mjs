@@ -9,7 +9,7 @@ import {chromium} from 'playwright'
 
 const read=file=>readFileSync(new URL('../tavern-plugin/src/client/modules/'+file,import.meta.url),'utf8')
 const start=read('sidebar-start.js'),compat=read('session-compat.js')
-const phone=start.slice(start.indexOf('const TAVERN_PHONE_PANEL_QUERY ='))
+const phone=read('../ui/primitives.js')+'\n'+start.slice(start.indexOf('const TAVERN_PHONE_PANEL_QUERY ='))
 const mainSession=compat.slice(compat.indexOf('function mainSessionId('),compat.indexOf('// Native sessions'))
 assert.ok(phone.includes('function registerTavernPhonePanel(') && mainSession.includes('function tavernMainSessionId('))
 

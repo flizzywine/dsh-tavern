@@ -40,9 +40,9 @@ const markdownLabels = {
   footnotes: tGlobal('common.49a132a7', '脚注'),
 }
 
-export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: string }; legacyHelpers?: any }) {
+export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: string }; helpers?: any }) {
   const bridge = getGlobalTavernBridge()
-  const helpers = props.legacyHelpers || {}
+  const helpers = props.helpers || {}
   const rpcFn = helpers.rpc || bridge?.rpc
   const sessionId = props.sessionId || props.scope?.sessionId
   const askConfirm = helpers.useTavernConfirm ? helpers.useTavernConfirm(sessionId) : (bridge?.askConfirm ?? (async () => false))
@@ -441,9 +441,9 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
   )
 }
 
-export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legacyHelpers?: any }) {
+export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; helpers?: any }) {
   const bridge = getGlobalTavernBridge()
-  const helpers = props.legacyHelpers || {}
+  const helpers = props.helpers || {}
   const rpcFn = helpers.rpc || bridge?.rpc
   const sessionId = props.scope?.sessionId
   const askConfirm = helpers.useTavernConfirm ? helpers.useTavernConfirm(sessionId) : (bridge?.askConfirm ?? (async () => false))

@@ -1,7 +1,7 @@
 import React, { type ReactNode } from 'react'
 import {
   Alert, Badge, Button, Dropdown, EmptyState, HelpTip, Icon, IconButton, Inline,
-  Input, PanelSkeleton, Section, Select, SettingRow, Spinner, Stack, Switch, Text,
+  Input, PanelPage, PanelSkeleton, Section, Select, SettingRow, Spinner, Stack, Switch, Text,
   registerIcons, type PanelSkeletonProps,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
@@ -25,7 +25,7 @@ function Group({ title, meta, help, foldKey, defaultFolded, action, className, c
   const key = foldKey || title
   const read = () => { try { const value = JSON.parse(localStorage.getItem('dsh-tavern:stage-panel-folded') || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {} } catch { return {} } }
   const [open, setOpen] = React.useState(() => typeof read()[key] === 'boolean' ? !read()[key] : !defaultFolded)
-  return <Section title={title} variant="settings" help={help} helpLabel={sectionHelpLabel(title)} badge={meta}
+  return <Section title={title} variant="settings" keepMounted help={help} helpLabel={sectionHelpLabel(title)} badge={meta}
     action={action} collapsible open={open} className={className} onOpenChange={next => {
       setOpen(next)
       try { localStorage.setItem('dsh-tavern:stage-panel-folded', JSON.stringify({ ...read(), [key]: !next })) } catch { /* storage is optional */ }
@@ -80,7 +80,7 @@ function Field({ kind, label, controlLabel, hideLabel, value, options = [], erro
   const name = controlLabel || label
   const selected = options.findIndex(option => Object.is(option.value, value))
   const control = kind === 'menu'
-    ? <Select label={name} className={props.className} aria-label={props.announceValue ? name + '：' + (options[selected]?.label ?? '') : undefined} value={selected < 0 ? '' : String(selected)} options={options.map((option, index) => ({ value: String(index), label: option.label, group: option.group, description: option.note ?? option.title, disabled: option.disabled }))}
+    ? <Select label={name} className={props.className} aria-label={props.announceValue !== false ? name + '：' + (options[selected]?.label ?? '') : undefined} value={selected < 0 ? '' : String(selected)} options={options.map((option, index) => ({ value: String(index), label: option.label, group: option.group, description: option.note ?? option.title, disabled: option.disabled }))}
         disabled={props.disabled} placeholder={props.placeholder} onValueChange={index => { const option = options[Number(index)]; if (option) onCommit(option.value) }} />
     : <Editable {...props} label={name} value={value} kind={kind} error={error} validate={validate} onCommit={onCommit} numberProblem={numberProblem} />
   if (hideLabel) return control
@@ -153,19 +153,19 @@ type PageProps = {
 }
 export function ConversationSettingsUi({ playable, regionLabel, emptyLabel, scope, scopeHelp, saveState, saveText, templateLabel,
   templateAction, templateActionLabel, saveLabel, restoreLabel, onSave, onRestore, error, notice, children }: PageProps) {
-  return <TavernUiRoot><div className="fork-tab-scroll"><Stack className="ap-ui ap-stage dsh-session-settings" role="region" aria-label={regionLabel}>
+  return <TavernUiRoot><PanelPage className="dsh-session-settings" role="region" aria-label={regionLabel}>
     {!playable ? <Empty text={emptyLabel} /> : <>
       <Inline className="dsh-session-bar" align="center">
         <Text as="span" className="dsh-session-scope">{scope} <HelpTip label={helpLabel(regionLabel)}>{scopeHelp}</HelpTip></Text>
-        <Text as="span" className="ap-save-state" role="status" data-state={saveState}>{saveText}</Text>
-        <Dropdown className="dsh-session-template-trigger" label={templateActionLabel || templateLabel} disabled={Boolean(templateAction)} items={[
+        <Text as="span" tone="secondary" variant="caption" role="status" data-state={saveState}>{saveText}</Text>
+        <Dropdown label={templateActionLabel || templateLabel} disabled={Boolean(templateAction)} items={[
           { id: 'save', label: saveLabel }, { id: 'restore', label: restoreLabel },
         ]} onSelect={id => { if (id === 'save') onSave(); else if (id === 'restore') onRestore() }} />
       </Inline>
-      {error ? <Problem text={error} /> : notice ? <Text as="p" role="status" className="ap-notice dsh-session-notice">{notice}</Text> : null}
+      {error ? <Problem text={error} /> : notice ? <Text as="p" role="status" tone="secondary" variant="caption">{notice}</Text> : null}
       {children}
     </>}
-  </Stack></div></TavernUiRoot>
+  </PanelPage></TavernUiRoot>
 }
 ConversationSettingsUi.primitives = primitives
 

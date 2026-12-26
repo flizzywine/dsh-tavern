@@ -763,7 +763,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 /* Status bar cards draw their own frame (sidebar and below the reply alike); no second box around them. */
 .dsh-tavern-status-runtime { border: 0; border-radius: 0; background: transparent; }
 .dsh-tavern-panel-toolbar { border-bottom-color: var(--fork-hairline); }
-.dsh-tavern-panel-tab[aria-selected="true"] { background: var(--fork-hover); color: var(--fork-ink); }
 .dsh-tavern-regen-input,
 .dsh-tavern-status textarea,
 .dsh-tavern-status input[type="text"] {
@@ -2315,31 +2314,12 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-stage .ap-section-head { min-height: 34px; margin-bottom: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--ap-border); }
 .ap-stage .ap-section-head h3, .ap-stage legend { gap: 8px; font-size: var(--fork-fs-body); letter-spacing: .24em; }
 .ap-stage .ap-section-body > .ap-opening-picker:not(.is-compact) { max-width: 420px; }
-/* 本局设置 (conversation-settings.js) speaks the same language in the same right panel: caption sections, one row per
-   setting with its name on the left and its value, menu or switch on the right edge, one dashed line between rows like
-   基础设置's. A head line says the scope (「?」: the cache cost), the save state and the one 模板 menu. */
-.ap-ui.dsh-session-settings { max-width: 760px; padding: 6px 20px 28px; background: transparent; }
+/* 本局设置 uses PanelPage. The toolbar keeps long save messages beside the template menu. */
+.dt-page.dsh-session-settings { max-width: 760px; background: transparent; }
 .dsh-session-bar { display: flex; align-items: center; gap: 10px; min-height: 36px; }
 .dsh-session-scope { display: inline-flex; align-items: center; gap: 2px; min-width: 0; margin-right: auto; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.dsh-session-bar > .ap-save-state { position: static; min-height: 0; white-space: nowrap; }
-.ap-ui button.dsh-session-template-trigger { gap: 2px; min-height: 28px; padding: 0 8px 0 12px; }
-.dsh-session-template-trigger .ap-glyph { width: 14px; height: 14px; color: var(--fork-ink-2); }
-.dsh-session-settings > .ap-notice { margin: 2px 0 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.dsh-session-problem > .ap-hint-line, .dsh-session-settings .ap-section-body > .ap-hint-line { margin: 6px 0 2px; }
-.dsh-session-rows { display: grid; min-width: 0; }
-.dsh-session-rows > :is(.fork-inline-field, .ap-switch-row) + :is(.fork-inline-field, .ap-switch-row) { border-top: 1px dashed var(--ap-border); }
-.dsh-session-rows > .fork-inline-field { grid-template-columns: minmax(4em, max-content) minmax(0, 1fr); min-height: 42px; }
-.dsh-session-rows > .fork-inline-field > .fork-inline-label { color: var(--fork-ink); font-weight: 500; }
-.dsh-session-rows > .fork-inline-field > .fork-inline-value { justify-content: flex-end; margin: 0; }
-/* A menu's chevron aligns with the switches; text boxes keep their own edge. */
-.dsh-session-rows > .fork-inline-field:is([data-kind=menu], [data-kind=custom]) > .fork-inline-value { margin-right: -6px; }
-.dsh-session-rows > .fork-inline-field > .fork-inline-error { grid-column: 1 / -1; justify-self: end; margin-top: -6px; text-align: right; }
-.dsh-session-rows > .fork-inline-field input.fork-inline-input { text-align: right; }
 /* 后台模型: model · effort side by side at the right edge, the effort wrapping under the model when the row is narrow. */
 .dsh-session-model-picks { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 2px; min-width: 0; }
-.dsh-session-model-picks > .fork-inline-field { min-width: 0; min-height: 0; }
-/* 舞台: the row into 舞台设置, its state at the right edge where 基础设置 puts its switches. */
-.ap-switch-main > .dsh-session-stage-state { display: inline-flex; align-items: center; order: 3; color: var(--fork-ink-2); font-weight: 400; white-space: nowrap; }
 .dsh-session-request-tools-group { margin-top: 14px; }
 .dsh-session-request-tools-group > h4 { margin: 0 0 8px; }
 .dsh-session-request-tools { padding: 9px 0; border-bottom: 1px solid var(--fork-line); }
@@ -2349,11 +2329,6 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .dsh-session-request-tools ul { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
 .dsh-session-request-tools li { min-width: 0; overflow-wrap: anywhere; }
 .dsh-session-request-tools-empty { margin: 6px 0; }
-.ap-switch-main > .dsh-session-tool-source { order: 2; }
-.ap-ui button.dsh-session-reveal { min-height: 24px; padding: 0 6px; }
-.dsh-session-profile-text { max-height: 240px; margin: 0 0 10px; padding: 10px 12px; overflow-y: auto; border-radius: var(--fork-radius); background: var(--fork-hover); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ap-notice.dsh-session-profile-update { padding: 2px 0 10px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-@media (max-width: 720px) { .ap-ui.dsh-session-settings { padding: 4px 16px 24px; } .dsh-session-rows > .fork-inline-field { min-height: 44px; } }
 /* 舞台引擎 (the sidebar tab, global-settings.js of the stage): the same rows; a stage mod's slots under its name as a group label
    (section > group > row), the runtimes one entry each with the dashed line between them. */
 .dsh-stage-models-sub { margin: 10px 0 0; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 500; }
@@ -2889,53 +2864,9 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 /* Dialogs: a neutral dark scrim in both schemes (CanvasText would wash a dark page out to grey). */
 .ap-stage .ap-modal-scrim::before { background: var(--fk-s-modal-veil); }
 .ap-confirm { width: min(460px, 100%); }
-/* 更新人物卡 / 导入人物卡 (card-update-dialog.js): the house Modal; full screen on a phone with the buttons at the bottom. */
-.ap-modal.fork-card-update { display: flex; flex-direction: column; width: min(540px, 100%); padding: 20px 24px 18px; }
-.fork-card-update > .ap-modal-body { padding: 0; overflow: auto; }
-.fork-card-update-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-.fork-card-update-head h2 { margin: 0; font-size: var(--fork-fs-title); font-weight: 600; }
-.fork-card-update-card { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 16px; row-gap: 4px; align-items: center; }
+/* Shared cover in import and update dialogs. */
 .fork-card-update-cover { grid-row: span 3; width: 64px; height: 86px; overflow: hidden; border-radius: 6px; background: var(--fork-hover); }
 .fork-card-update-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.fork-card-update-name { font-size: var(--fork-fs-heading); font-weight: 600; overflow-wrap: anywhere; }
-.fork-card-update-ver { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; font-size: calc(var(--fork-fs-title) * 1.2); font-weight: 600; font-variant-numeric: tabular-nums; }
-.fork-card-update-ver .is-old, .fork-card-update-ver .is-arrow { color: var(--fork-ink-3); }
-.fork-card-update-ver .is-arrow { font-size: var(--fork-fs-heading); }
-.fork-card-update-file { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); overflow-wrap: anywhere; }
-.fork-card-update-loading { display: flex; align-items: center; gap: 8px; margin: 22px 0 0; padding-top: 18px; border-top: 1px solid var(--fork-hairline); color: var(--fork-ink-2); }
-.fork-card-update-packs { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--fork-hairline); }
-.fork-card-update-packs h3 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 12px; font-size: var(--fork-fs-body); font-weight: 600; }
-.fork-card-update-count { color: var(--fork-ink-3); font-weight: 400; }
-.ap-segmented.fork-card-update-way { display: flex; }
-.ap-segmented.fork-card-update-way > button { flex: 1; }
-.fork-card-update-packs .ap-pack-list { margin-top: 12px; }
-.fork-card-update-packs .ap-pack-row:last-child { border-bottom: 0; }
-.fork-card-update-removed { margin-top: 14px; padding: 12px 14px; border-radius: var(--fork-radius); background: var(--fork-hover); }
-.fork-card-update-removed p { display: flex; align-items: baseline; gap: 8px; margin: 0; }
-.fork-card-update-warn { color: var(--fork-warn); }
-.fork-card-update-removed ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 22px; padding: 0; list-style: none; }
-.fork-card-update-request { display: grid; gap: 6px; margin-top: 14px; font-size: 13px; }
-.fork-card-update-request code { overflow-wrap: anywhere; font-size: 12px; margin-bottom: 8px; }
-.fork-card-update-request ul { margin: 0; padding-left: 18px; }
-.fork-card-update-removed li { padding: 2px 9px; border-radius: 999px; background: var(--fork-surface); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.fork-card-update-scripts-lead { margin: 0; color: var(--fork-ink-2); }
-.fork-card-update-scripts-list { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
-.fork-card-update-scripts-list li { display: grid; gap: 2px; padding: 10px 14px; border-radius: var(--fork-radius); background: var(--fork-hover); }
-.fork-card-update-scripts-list span { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); overflow-wrap: anywhere; }
-.fork-card-update-done { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 0 4px; text-align: center; }
-.fork-card-update-check { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--fork-accent-soft); color: var(--fork-accent); font-size: var(--fork-fs-title); }
-.fork-card-update-done strong { font-size: calc(var(--fork-fs-title) * 1.1); font-weight: 600; overflow-wrap: anywhere; }
-.fork-card-update-done ul { margin: 0; padding: 0; list-style: none; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.fork-card-update-error { margin: 14px 0 0; color: var(--fork-warn); }
-.ap-actions.fork-card-update-foot { margin-top: 22px; }
-.ap-ui button.fork-card-update-quiet { border-color: transparent; background: none; color: var(--fork-accent); }
-@media (max-width: 720px) {
-  .ap-modal-scrim:has(> .fork-card-update) { padding: 0; }
-  .ap-modal.fork-card-update { width: 100%; height: 100%; max-height: 100%; padding: 18px 18px 16px; border: 0; border-radius: 0; }
-  .fork-card-update > .ap-modal-body { flex: 1; min-height: 0; }
-  .ap-actions.fork-card-update-foot { flex-wrap: nowrap; margin-top: auto; padding-top: 16px; }
-  .ap-actions.fork-card-update-foot > button { flex: 1; min-height: 40px; }
-}
 .ap-confirm-extra { color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
 .ap-ui button.ap-danger-text { border-color: transparent; color: var(--ap-error); }
 .ap-busy { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--ap-ink-3); font-size: var(--fork-fs-meta); }
@@ -3052,24 +2983,16 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
    which is what blew up 界面大小 / 调试视图 when they carried the card class too. Narrow: a control that no longer fits
    wraps under its name and stays right-aligned. Colours are --fork-* only (light / dark through the host aliases). */
 .dsh-tavern-global-settings { gap: 28px; color: var(--fork-ink); font-size: var(--fork-fs-body); }
-.dsh-tavern-global-settings .dsh-tavern-gs-group { gap: 8px; }
-.dsh-tavern-global-settings .dsh-tavern-gs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 28px; padding: 0 2px; }
-.dsh-tavern-global-settings .dsh-tavern-gs-head h2 { margin: 0; color: var(--fork-ink); font-size: var(--fork-fs-heading); font-weight: 600; line-height: 1.4; }
-.dsh-tavern-global-settings .dsh-tavern-gs-head > .dsh-tavern-gs-notice { margin-left: auto; }
 .dsh-tavern-global-settings .dsh-tavern-gs-notice { margin: 0; padding: 0 2px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 .dsh-tavern-global-settings .dsh-tavern-gs-notice.is-alert { color: var(--fork-warn); }
 .dsh-tavern-global-settings .dsh-tavern-global-defaults { gap: 8px; }
 /* A folding entry inside a card (自定义顶栏 in 显示与交互) is one more row of that card, never a card in the card (R2):
    its summary is the row, hairline above it like the rest. */
-.dsh-tavern-global-settings .dsh-tavern-gs-card > .dsh-tavern-settings-group { padding: 0; border: 0; border-top: 1px solid var(--fork-hairline); border-radius: 0; background: none; }
-.dsh-tavern-global-settings .dsh-tavern-gs-card > .dsh-tavern-settings-group > summary.dsh-tavern-header-summary { min-height: 44px; box-sizing: border-box; padding: 6px 0; color: var(--fork-ink); font-size: var(--fork-fs-body); }
 .dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section) { padding: 2px 16px; border-color: var(--fork-hairline); border-radius: var(--fork-radius-lg); }
 .dsh-tavern-global-settings :is(.dsh-local-section > h3, .dsh-tavern-gs-subhead) { display: flex; align-items: center; gap: 4px; margin: 0; padding: 12px 0 2px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 500; line-height: 1.5; }
 .dsh-tavern-global-settings .dsh-tavern-settings-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; min-height: 44px; margin: 0; padding: 6px 0; box-sizing: border-box; cursor: default; }
 /* One hairline above every row but the first of its card (slot rows sit in a display: contents wrapper, so no `+`). */
-.dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section, .dsh-tavern-settings-group) .dsh-tavern-settings-row,
-.dsh-tavern-global-settings .dsh-tavern-gs-card > * + .dsh-tavern-compaction-settings,
-.dsh-tavern-global-settings .fork-runtime + .fork-runtime { border-top: 1px solid var(--fork-hairline); }
+.dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section, .dsh-tavern-settings-group) .dsh-tavern-settings-row, .dsh-tavern-global-settings .fork-runtime + .fork-runtime { border-top: 1px solid var(--fork-hairline); }
 .dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section, .dsh-tavern-settings-group) > .dsh-tavern-settings-row:first-child,
 .dsh-tavern-global-settings :is(.dsh-tavern-gs-card, .dsh-local-section) > :first-child:not(.dsh-tavern-settings-row) > .dsh-tavern-settings-row:first-child,
 .dsh-tavern-global-settings :is(h3, .dsh-tavern-gs-subhead) + .dsh-tavern-settings-row { border-top: 0; }
@@ -3097,7 +3020,6 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 /* 场景生图: its card is the page's one .dsh-tavern-settings-group; headings carry their 「?」 inline. */
 .dsh-tavern-global-settings :is(.dsh-tavern-image-settings-title, .dsh-tavern-image-section > h4, .dsh-tavern-image-section > summary) .fork-help-tip { margin-left: 4px; vertical-align: middle; }
 .dsh-tavern-global-settings .dsh-tavern-compaction-settings { display: flex; flex-direction: column; gap: 0; padding: 0 0 10px; }
-.dsh-tavern-global-settings .dsh-tavern-gs-card > .fork-runtime-list { gap: 0; padding: 4px 0; }
 .dsh-tavern-global-settings .fork-runtime { padding: 6px 0; }
 .dsh-tavern-global-settings .fork-runtime-head strong { font-weight: 400; }
 .dsh-tavern-settings-loading { display: flex; justify-content: center; padding: 12px 0; }
@@ -7467,8 +7389,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .ap-cast-voice-go .ap-glyph { width: 14px; height: 14px; }
 
 /* ==== 世界书库 › 常驻排布（方案 A · 纵序横条 + GPU FLIP + 防误触内容速览）==== */
-
-.dsh-wbl-scroll { flex: 1 1 auto; }
 .ap-ui.dsh-wbl-page { width: 100%; max-width: 1080px; box-sizing: border-box; padding: 6px 16px 28px; outline: none; position: relative; container-type: inline-size; }
 .dsh-wbl-page, .dsh-wbl-drag-ghost, .dsh-wbl-preview-modal {
   --dsh-wbl-c0: #388e6c;
@@ -7724,7 +7644,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
     .ap-cast-voice-go,
     .ap-switch-row,
     .fork-cfg-drop,
-    .dsh-tavern-wblib-row,
     .dsh-ctx-waffle-cell,
     .dsh-tavern-history-manager-row,
     .dsh-wbd-entry-row,

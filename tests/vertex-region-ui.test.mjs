@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -23,7 +24,7 @@ const FEATURE_SOURCE = readFileSync(
 
 function loadFeature({ rpc = async () => ({ project: null, location: null }) } = {}) {
   const factory = vm.runInNewContext(`${FEATURE_SOURCE}\n; createVertexRegionFeature`, {
-    globalThis: {},
+    globalThis: {}, tavernModernUi: loadWorkbenchUi(),
   })
   return factory({ React, rpc })
 }
@@ -113,7 +114,7 @@ test('VertexRegionField：打开下拉过滤地区、选择新加坡并确定后
 
     // 打开下拉框并按中文过滤「新加坡」
     act(() => { trigger.click() })
-    const filterInput = container.querySelector('.dsh-vertex-region-filter-input')
+    const filterInput = container.querySelector('input[aria-label="过滤地区"]')
     assert.ok(filterInput)
     act(() => { setInputValue(filterInput, '新加坡') })
 
@@ -135,7 +136,7 @@ test('VertexRegionField：打开下拉过滤地区、选择新加坡并确定后
 
     // 支持自定义地区输入
     act(() => { trigger.click() })
-    const filter2 = container.querySelector('.dsh-vertex-region-filter-input')
+    const filter2 = container.querySelector('input[aria-label="过滤地区"]')
     act(() => { setInputValue(filter2, 'europe-west12') })
     const customOption = container.querySelector('.dsh-vertex-region-option.is-custom')
     assert.ok(customOption)

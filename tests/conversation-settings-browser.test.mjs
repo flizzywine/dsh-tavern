@@ -5,7 +5,7 @@ import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 async function until(check) { for (let i = 0; i < 100 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 50)); assert.ok(check()) }
 // the 前台工具 section's ⋯ menu, its fold, and the 模板 menu of the page head.
 async function toolMenu(page, item) { await page.getByRole('button', { name: '前台工具操作', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click() }
-const openTools = page => page.locator('.ap-section-toggle', { hasText: '前台工具' }).click()
+const openTools = page => page.getByRole('button', { name: /^前台工具(?: [0-9]|$)/ }).click()
 async function templateMenu(page, item) { await page.getByRole('button', { name: '模板', exact: true }).click(); await page.getByRole('menuitem', { name: item, exact: true }).click() }
 
 test('绑定人设后直接更新本局的玩家称呼', async t => {
@@ -31,6 +31,7 @@ test('绑定人设后直接更新本局的玩家称呼', async t => {
   } })
   const name = page.getByRole('textbox', { name: '玩家称呼' })
   await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '你')
+  assert.equal(await name.evaluate(input => Boolean(input.closest('.dt-page.dsh-session-settings')) && !input.closest('.ap-stage')), true)
   await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:player-personas'))
   await page.getByRole('button', { name: '打开 诗人' }).click()
   const bind = page.getByRole('button', { name: '绑定人物卡', exact: true })
@@ -188,7 +189,7 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
     ['候选项数量', '4 条行动和 1 条场景切换'],
   ]) {
     await page.getByRole('button', { name: label + '说明', exact: true }).hover()
-    await page.locator('.fork-help-tip-body').filter({ hasText: text }).waitFor({ state: 'visible' })
+    await page.getByRole('tooltip').filter({ hasText: text }).waitFor({ state: 'visible' })
   }
   await name.fill('旅人')
   await name.press('Enter')
@@ -518,7 +519,7 @@ for (const leave of [false, true]) test(leave ? '保存模板后离开设置页�
 
   fail = false
   await online.click()
-  await page.locator('.ap-save-state[data-state="saved"]').waitFor()
+  await page.locator('[role="status"][data-state="saved"]').waitFor()
   await templateMenu(page, '保存目前设置为默认模板')
   await page.getByRole('status').filter({ hasText: '已保存目前设置为默认模板' }).waitFor()
   assert.equal(calls.filter(call => call.method === 'saveConversationSettingsAsDefaultTemplate').length, 1)

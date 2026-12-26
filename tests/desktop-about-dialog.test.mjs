@@ -1,3 +1,5 @@
+import { workbenchDom } from './fixtures/workbench-dom.mjs'
+import { act } from 'react'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
@@ -16,30 +18,13 @@ const [aboutSrc, sidebarSrc, globalSettingsSrc, mainSrc, navIconsSrc, cssSrc, bu
 ])
 
 function loadAboutModule(env = {}) {
-  const states = []
-  let stateIndex = 0
-  const React = {
-    createElement(type, props, ...children) {
-      return { type, props: props || {}, children: children.flat() }
-    },
-    useState(initial) {
-      const idx = stateIndex++
-      if (!(idx in states)) {
-        states[idx] = typeof initial === 'function' ? initial() : initial
-      }
-      return [states[idx], next => { states[idx] = typeof next === 'function' ? next(states[idx]) : next }]
-    },
-    useEffect() {},
-    useRef(initial) { return { current: initial } },
-  }
   const copied = []
   const ctx = vm.createContext({
-    React,
+    React: env.React, tavernModernUi: env.tavernModernUi,
     globalThis: env.globalThis || {},
     copyTavernText: async text => { copied.push(text); return true },
     setTimeout,
     clearTimeout,
-    packUi: env.packUi,
     rpc: env.rpc,
   })
   vm.runInContext(
@@ -50,47 +35,7 @@ function loadAboutModule(env = {}) {
   return {
     ...ctx.__exports,
     copied,
-    render(props) {
-      stateIndex = 0
-      return ctx.__exports.TavernAboutModal(props)
-    },
-    renderSection() {
-      stateIndex = 0
-      return ctx.__exports.TavernAboutSection()
-    },
   }
-}
-
-function collectTreeText(node, out = []) {
-  if (node == null || typeof node === 'boolean') return out
-  if (typeof node === 'string' || typeof node === 'number') {
-    out.push(String(node))
-    return out
-  }
-  if (Array.isArray(node)) {
-    for (const item of node) collectTreeText(item, out)
-    return out
-  }
-  if (typeof node === 'object') {
-    if (node.props) {
-      if (typeof node.props.title === 'string') out.push(node.props.title)
-      if (node.props.foot) collectTreeText(node.props.foot, out)
-    }
-    if (node.children) collectTreeText(node.children, out)
-  }
-  return out
-}
-
-function findButtons(node, out = []) {
-  if (!node || typeof node !== 'object') return out
-  if (Array.isArray(node)) {
-    for (const item of node) findButtons(item, out)
-    return out
-  }
-  if (node.type === 'button') out.push(node)
-  if (node.props?.foot) findButtons(node.props.foot, out)
-  if (node.children) findButtons(node.children, out)
-  return out
 }
 
 test('desktop About module covers all attributions and legal clauses in zh/en and matches THIRD_PARTY_NOTICES', () => {
@@ -125,31 +70,30 @@ test('desktop About module covers all attributions and legal clauses in zh/en an
   assert.ok(en.includes('6. Open-Source License & Redistribution Obligations'))
 })
 
-test('TavernAboutModal switches between Chinese and English and copies current language notice', async () => {
-  const mod = loadAboutModule({ globalThis: { __dshTavernI18n: { isZh: () => true } } })
+test('TavernAboutModal switches between Chinese and English and copies current language notice', async t => {
+  const dom = await workbenchDom(t)
+  const mod = loadAboutModule({ ...dom, globalThis: { __dshTavernI18n: { isZh: () => true } } })
   assert.equal(mod.defaultTavernAboutLang(), 'zh')
-  assert.equal(mod.render({ open: false, onClose: () => {} }), null)
-
-  let tree = mod.render({ open: true, onClose: () => {}, versionLabel: 'v3.7.0 · deadbee', hostLabel: 'Desktop 版' })
-  let text = collectTreeText(tree).join('\n')
+  await dom.render(mod.TavernAboutModal, { open: false, onClose() {} })
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  let text = await dom.render(mod.TavernAboutModal, { open: true, onClose() {}, versionLabel: 'v3.7.0 · deadbee', hostLabel: 'Desktop' })
   assert.ok(text.includes('关于 DSH Tavern'))
   assert.ok(text.includes('项目引用与开源致谢'))
   assert.ok(text.includes('dsh-web-mobile'))
   assert.ok(text.includes('免责声明与法律义务'))
 
-  const enBtn = findButtons(tree).find(b => collectTreeText(b).join('') === 'English')
-  assert.ok(enBtn, 'English toggle button should exist')
-  enBtn.props.onClick()
-
-  tree = mod.render({ open: true, onClose: () => {}, versionLabel: 'v3.7.0 · deadbee', hostLabel: 'Desktop' })
-  text = collectTreeText(tree).join('\n')
+  const click = async label => {
+    const button = [...document.querySelectorAll('button')].find(el => el.textContent === label)
+    assert.ok(button, label)
+    await act(async () => button.click())
+  }
+  await click('English')
+  text = document.body.textContent
   assert.ok(text.includes('About DSH Tavern'))
   assert.ok(text.includes('Project References & Open-Source Attributions'))
   assert.ok(text.includes('Disclaimer & Legal Obligations'))
 
-  const copyBtn = findButtons(tree).find(b => collectTreeText(b).join('') === 'Copy Notice')
-  assert.ok(copyBtn, 'Copy Notice button should exist')
-  await copyBtn.props.onClick()
+  await click('Copy Notice')
   assert.equal(mod.copied.length, 1)
   assert.ok(mod.copied[0].includes('DSH Tavern — Project References, Open-Source Notices & Legal Disclaimer'))
   assert.ok(mod.copied[0].includes('dsh-web-mobile'))
@@ -160,7 +104,8 @@ test('defaultTavernAboutLang follows non-zh host locale', () => {
   assert.equal(mod.defaultTavernAboutLang(), 'en')
 })
 
-test('desktop sidebar and settings page both wire TavernAboutModal while mobile hides sidebar about bar', () => {
+test('desktop sidebar and settings page both wire TavernAboutModal while mobile hides sidebar about bar', async t => {
+  const dom = await workbenchDom(t)
   assert.ok(sidebarSrc.includes('dsh-tavern-sidebar-about-bar'), 'desktop/next/pluginManaged sidebar should render about bar')
   assert.ok(sidebarSrc.includes('dsh-tavern-sidebar-about-link'), 'CLI sidebar update row should render inline about button')
   assert.ok(sidebarSrc.includes('TavernAboutModal'), 'sidebar should mount TavernAboutModal')
@@ -173,8 +118,8 @@ test('desktop sidebar and settings page both wire TavernAboutModal while mobile 
   assert.ok(navIconsSrc.includes('"dsh-tavern-about"'), 'settings-nav-icons.js should provide glyph for About section')
   assert.match(cssSrc, /\[data-sidebar-scrollport\] \[data-slot="sidebar\.workspaces"\] > \.dsh-tavern-sidebar:not\(\.collapsed\) \{\s*\n\s*flex: 1 1 0%;\s*\n\s*height: auto;\s*\n\s*min-height: 0;/)
 
-  const mod = loadAboutModule({ globalThis: { __dshTavernI18n: { isZh: () => true } } })
-  const sectionText = collectTreeText(mod.renderSection()).join('\n')
+  const mod = loadAboutModule({ ...dom, globalThis: { __dshTavernI18n: { isZh: () => true } } })
+  const sectionText = await dom.render(mod.TavernAboutSection)
   assert.ok(sectionText.includes('项目引用与开源致谢'))
   assert.ok(sectionText.includes('dsh-web-mobile'))
   assert.ok(sectionText.includes('免责声明与法律义务'))

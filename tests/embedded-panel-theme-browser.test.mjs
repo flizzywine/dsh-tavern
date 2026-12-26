@@ -1,3 +1,5 @@
+import { browserReactScript } from './fixtures/browser-react.mjs'
+import { installWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -16,15 +18,7 @@ test('本局设置 and 发音字典 follow the host palette over their transpare
   const page = await browser.newPage()
   await page.setContent(`<!doctype html><html><body data-fk-context="chat-light">
     <div role="listbox" class="dsh-wbd-entries">世界书条目</div>
-    <div class="ap-ui ap-stage dsh-session-settings">
-      <div class="dsh-session-rows">
-        <div class="fork-inline-field" data-kind="text">
-          <label class="fork-inline-label" for="player">玩家称呼</label>
-          <div class="fork-inline-value"><input class="fork-inline-input" id="player" value="小夏"></div>
-        </div>
-      </div>
-      <p class="ap-notice">设置仅用于本局</p>
-    </div>
+    <main></main>
     <div class="dtts"><section class="dtts-readings"><div class="ap-ui fork-readings">
       <div class="fork-readings-bar"><div class="fork-inline-field" data-kind="menu">
         <span class="fork-inline-label">预设</span>
@@ -36,6 +30,17 @@ test('本局设置 and 发音字典 follow the host palette over their transpare
     </div></section></div>
   </body></html>`)
   await page.addStyleTag({ content: [base, theme, surfaces.css(), voice, '* { transition: none !important; }'].join('\n') })
+
+  await page.addScriptTag({ content: await browserReactScript() })
+  await installWorkbenchUi(page)
+  await page.evaluate(() => {
+    const Page = tavernModernUi.settings.ConversationSettings.ConversationSettingsUi
+    const h = modules.react.createElement
+    modules['react-dom/client'].createRoot(document.querySelector('main')).render(
+      h(Page, { playable: true, regionLabel: '本局设置', scope: '只影响这一局', templateLabel: '模板', notice: '设置仅用于本局' },
+        h(Page.primitives.Field, { kind: 'text', label: '玩家称呼', value: '小夏', onCommit() {} })))
+  })
+  await page.getByRole('textbox', { name: '玩家称呼' }).waitFor()
 
   for (const [scheme, primary, secondary, surface] of [
     ['dark', 'rgb(249, 250, 251)', 'rgb(207, 211, 214)', 'rgb(27, 27, 28)'],
@@ -51,9 +56,9 @@ test('本局设置 and 发音字典 follow the host palette over their transpare
       const style = selector => getComputedStyle(document.querySelector(selector))
       return {
         entriesBackdrop: style('.dsh-wbd-entries').backgroundImage,
-        label: style('.fork-inline-label').color,
-        input: style('.fork-inline-input').color,
-        notice: style('.ap-notice').color,
+        label: getComputedStyle([...document.querySelectorAll('main *')].find(el => el.textContent === '玩家称呼')).color,
+        input: style('main input').color,
+        notice: style('main p').color,
         background: style('.dsh-session-settings').backgroundColor,
         readingLabel: style('.fork-readings .fork-inline-label').color,
         readingPreset: style('.fork-readings .fork-inline-trigger').color,

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { JSDOM } from 'jsdom'
-import { clientControls } from './fixtures/native-controls.mjs'
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 
 const client = await readClientSource()
 const start = client.indexOf('const WBSW_STORAGE_KEY')
@@ -73,10 +73,9 @@ test('世界书快捷面板：换书、开关条目、完整与关闭', async ()
 		if (name === 'react-dom/client') return ReactDOMClient
 		throw new Error('未预期的 require：' + name)
 	}
-	const controls = clientControls(React)
-	const factory = new Function('React', 'rpc', 'rpcWithTimeout', 'notifyTavernDataChanged', 'require', 'window', 'document', ...Object.keys(controls),
+	const factory = new Function('React', 'rpc', 'rpcWithTimeout', 'notifyTavernDataChanged', 'require', 'window', 'document', 'tavernModernUi',
 		source + '\nreturn worldBookSwitcherFeature;')
-	const feature = factory(React, rpc, rpc, () => {}, requireShim, dom.window, dom.window.document, ...Object.values(controls))
+	const feature = factory(React, rpc, rpc, () => {}, requireShim, dom.window, dom.window.document, loadWorkbenchUi())
 	const tick = async () => { await act(async () => { await new Promise(resolve => setImmediate(resolve)) }) }
 	const query = selector => dom.window.document.querySelector(selector)
 	const queryAll = selector => Array.from(dom.window.document.querySelectorAll(selector))
@@ -94,15 +93,10 @@ test('世界书快捷面板：换书、开关条目、完整与关闭', async ()
 	await tick(); await tick()
 
 	// 没有记忆时默认选全局生效的书。
-	assert.equal(query('.dsh-tavern-wbsw-select').value, 'standalone:worldbooks/测试.json')
+	assert.equal(query('.dsh-tavern-wbsw-select button').textContent, '测试世界书')
 	assert.deepEqual(names(), ['王城设定', '雨季'])
-	assert.deepEqual(queryAll('.dsh-tavern-wbsw-select optgroup').map(node => node.label), ['全局生效', '其他世界书', '人物卡内置'])
-	// 人物卡内置只列本局这张卡的那本：换到别的卡的对局不该看见人家的书。
-	assert.deepEqual(queryAll('.dsh-tavern-wbsw-select optgroup')[2].querySelectorAll('option').length, 1)
-	assert.match(queryAll('.dsh-tavern-wbsw-select optgroup')[2].textContent, /阿珂世界书/)
-
 	// 开关即时写入，只改 enabled；点整行也能切换。
-	await act(async () => { queryAll('.dsh-tavern-wbsw-switch input')[0].click() })
+	await act(async () => { queryAll('.dsh-tavern-wbsw-switch [role=switch]')[0].click() })
 	await tick()
 	assert.deepEqual(calls.at(-1)[1].update.operations[0], { op: 'update', ref: 'entry:0', patch: { enabled: false } })
 	assert.ok(queryAll('.dsh-tavern-wbsw-row')[0].classList.contains('is-disabled'))
@@ -111,11 +105,10 @@ test('世界书快捷面板：换书、开关条目、完整与关闭', async ()
 	assert.deepEqual(calls.at(-1)[1].update.operations[0].patch, { enabled: true })
 
 	// 换书：读新书并记住选择。
-	const select = query('.dsh-tavern-wbsw-select')
-	await act(async () => {
-		select.value = 'card:cards/阿珂.png'
-		select.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
-	})
+	await act(async () => { query('.dsh-tavern-wbsw-select button').click() })
+	const options = queryAll('[role=menuitemradio]')
+	assert.deepEqual(options.map(node => node.textContent.replace(/✓$/, '')), ['测试世界书', '备用世界书', '阿珂世界书 · 阿珂'])
+	await act(async () => { options[2].click() })
 	await tick()
 	assert.deepEqual(names(), ['阿珂的家'])
 	assert.equal(JSON.parse(dom.window.localStorage.getItem('dsh-tavern-worldbook-switcher')).selectedKey, 'card:cards/阿珂.png')
@@ -128,7 +121,7 @@ test('世界书快捷面板：换书、开关条目、完整与关闭', async ()
 	// 重开记住上次的书；缓存里的书只带 revision 做条件读取，不再整本重取。
 	await act(async () => { feature.open(anchor, 'session-1') })
 	await tick(); await tick()
-	assert.equal(query('.dsh-tavern-wbsw-select').value, 'card:cards/阿珂.png')
+	assert.equal(query('.dsh-tavern-wbsw-select button').textContent, '阿珂世界书 · 阿珂')
 	const bookReads = calls.filter(call => call[0] === 'getWorldBook')
 	assert.ok(bookReads.length > 1)
 	assert.equal(bookReads.at(-1)[1].ifRevision, 111, '重开面板按缓存的 revision 走条件读取')
@@ -162,9 +155,7 @@ test('世界书快捷面板：在浮层菜单里选书不会把整个面板关�
 	const ReactDOMClient = await import('react-dom/client')
 	const { act } = await import('react')
 	const ReactDOM = { ...(await import('react-dom')), ...ReactDOMClient }
-	const shared = await readFile(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8') + '\n' +
-		await readFile(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8') + '\n' +
-		await readFile(new URL('../tavern-plugin/src/client/panel-loading.cjs', import.meta.url), 'utf8') + '\n'
+	const shared = await readFile(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8') + '\n'
 
 	const books = {
 		'worldbooks/测试.json': [
@@ -199,14 +190,14 @@ test('世界书快捷面板：在浮层菜单里选书不会把整个面板关�
 		if (name === 'react-dom/client') return ReactDOMClient
 		throw new Error('未预期的 require：' + name)
 	}
-	const factory = new Function('React', 'ReactDOM', 'rpc', 'rpcWithTimeout', 'notifyTavernDataChanged', 'require', 'window', 'document',
+	const factory = new Function('tavernModernUi', 'React', 'ReactDOM', 'rpc', 'rpcWithTimeout', 'notifyTavernDataChanged', 'require', 'window', 'document',
 		shared + source + '\nreturn worldBookSwitcherFeature;')
-	const feature = factory(React, ReactDOM, rpc, rpc, () => {}, requireShim, dom.window, dom.window.document)
+	const feature = factory(loadWorkbenchUi(), React, ReactDOM, rpc, rpc, () => {}, requireShim, dom.window, dom.window.document)
 	const tick = async () => { await act(async () => { await new Promise(resolve => setImmediate(resolve)) }) }
 	const query = selector => dom.window.document.querySelector(selector)
 	const queryAll = selector => Array.from(dom.window.document.querySelectorAll(selector))
 	const names = () => queryAll('.dsh-tavern-wbsw-row-name').map(node => node.textContent)
-	const picker = () => query('.dsh-tavern-wbsw-select .fork-inline-trigger')
+	const picker = () => query('.dsh-tavern-wbsw-select button')
 	const openPicker = async () => { await act(async () => { picker().click() }); await tick() }
 
 	let dispose
@@ -218,16 +209,15 @@ test('世界书快捷面板：在浮层菜单里选书不会把整个面板关�
 	assert.deepEqual(names(), ['王城设定', '雨季'])
 
 	await openPicker()
-	assert.equal(query('.dsh-tavern-wbsw-shell .fork-inline-layer'), null)
-	assert.ok(query('body > .fork-inline-layer'))
-	assert.deepEqual(queryAll('.fork-inline-layer .fork-inline-group').map(node => node.textContent), ['全局生效', '其他世界书', '人物卡内置'])
-	const bookOptions = queryAll('.fork-inline-layer [role=menuitemradio]').map(node => node.textContent)
+	assert.equal(query('.dsh-tavern-wbsw-shell [role=menu]'), null)
+	assert.match(query('[data-worldbook-switcher-portal] [role=menu]').textContent, /全局生效.*其他世界书.*人物卡内置/)
+	const bookOptions = queryAll('[role=menuitemradio]').map(node => node.textContent)
 	assert.deepEqual(bookOptions.filter(text => text.includes('世界书 · ')), ['阿珂世界书 · 阿珂'])
 	await act(async () => { picker().click() })
 	assert.ok(query('.dsh-tavern-wbsw-shell'), 'closing the book menu keeps the panel open')
 
 	await openPicker()
-	const option = queryAll('.fork-inline-layer [role=menuitemradio]').find(node => node.textContent === '阿珂世界书 · 阿珂')
+	const option = queryAll('[role=menuitemradio]').find(node => node.textContent === '阿珂世界书 · 阿珂')
 	await act(async () => {
 		option.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }))
 		option.click()

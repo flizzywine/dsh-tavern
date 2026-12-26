@@ -16,13 +16,13 @@ const baseEntries = () => ([
 ])
 
 function channelGroup(page) {
-  return page.nodes().find(node => node.tag === 'div' && node.props['aria-label'] === '整本注入位置')
+  return page.nodes().find(node => node.tag === page.ui.Segmented && node.props['aria-label'] === '整本注入位置')
 }
 
 function channelButton(page, label) {
   const group = channelGroup(page)
   assert.ok(group, '设置区缺少整本注入位置分组')
-  return group.children.find(node => node.tag === 'button' && page.text(node) === label)
+  return group.props.options.find(option => option.label === label)
 }
 
 function entryChannelField(page, entryRef) {
@@ -36,8 +36,8 @@ function entryChannelField(page, entryRef) {
 test('整本注入位置仅改全局默认，跟随项自动联动、单独覆盖保留；非常驻与后台隐藏；禁用常驻可预配；动态常驻锁尾部', async () => {
   const page = mountWorldBookDetail({ displayName: '测试书', channel: 'auto', entries: baseEntries() })
   assert.equal(channelButton(page, '自动'), undefined)
-  assert.equal(channelButton(page, '注入头部').props['aria-pressed'], true)
-  assert.equal(channelButton(page, '注入尾部').props['aria-pressed'], false)
+  assert.equal(channelGroup(page).props.value === channelButton(page, '注入头部').value, true)
+  assert.equal(channelGroup(page).props.value === channelButton(page, '注入尾部').value, false)
 
   // 非常驻和后台变量更新条目不展示注入位置下拉。
   assert.equal(entryChannelField(page, 'kw'), undefined)
@@ -53,8 +53,8 @@ test('整本注入位置仅改全局默认，跟随项自动联动、单独覆�
   assert.equal(entryChannelField(page, 'id-only').props.disabled, undefined)
 
   // 切换到注入尾部：只更新整本全局设置，不批量覆盖条目。
-  await channelButton(page, '注入尾部').props.onClick()
-  assert.equal(channelButton(page, '注入尾部').props['aria-pressed'], true)
+  await channelGroup(page).props.onValueChange(channelButton(page, '注入尾部').value)
+  assert.equal(channelGroup(page).props.value === channelButton(page, '注入尾部').value, true)
   assert.equal(entryChannelField(page, 'a').props.value, '')
   assert.equal(entryChannelField(page, 'a').props.options[0].label, '跟随当前世界书全局设置（注入尾部）')
   assert.equal(entryChannelField(page, 'b').props.value, 'tail')
@@ -66,8 +66,8 @@ test('整本注入位置仅改全局默认，跟随项自动联动、单独覆�
   assert.equal(args1.update.operations, undefined)
 
   // 再切回注入头部，跟随全局的条目实时显示跟随（注入头部），已单独覆盖的仍保留注入尾部。
-  await channelButton(page, '注入头部').props.onClick()
-  assert.equal(channelButton(page, '注入头部').props['aria-pressed'], true)
+  await channelGroup(page).props.onValueChange(channelButton(page, '注入头部').value)
+  assert.equal(channelGroup(page).props.value === channelButton(page, '注入头部').value, true)
   assert.equal(entryChannelField(page, 'a').props.options[0].label, '跟随当前世界书全局设置（注入头部）')
   assert.equal(entryChannelField(page, 'b').props.value, 'tail')
 })
@@ -100,7 +100,7 @@ test('条目下拉仅提供跟随当前世界书全局设置与注入头部/注�
   assert.deepEqual(JSON.parse(JSON.stringify(explicitPrefixArgs.update.operations)), [{ op: 'update', ref: 'a', patch: { channel: 'prefix' } }])
   assert.equal(entryChannelField(page, 'a').props.value, 'prefix')
 
-  await channelButton(page, '注入尾部').props.onClick()
+  await channelGroup(page).props.onValueChange(channelButton(page, '注入尾部').value)
   assert.equal(entryChannelField(page, 'a').props.value, 'prefix')
   assert.equal(entryChannelField(page, 'b').props.value, '')
   assert.equal(entryChannelField(page, 'b').props.options[0].label, '跟随当前世界书全局设置（注入尾部）')

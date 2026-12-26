@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
@@ -11,7 +12,6 @@ import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 import { createTransferHandlers } from '../tavern-plugin/lib/rpc/transfer.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const spinnerSourcePath = path.join(root, 'tavern-plugin/src/client/spinner.js')
 const transferSourcePath = path.join(root, 'tavern-plugin/src/client/features/transfer.js')
 const SEARCH_ROOTS = [path.join(root, 'tavern-plugin/node_modules'), path.join(root, 'node_modules')]
 
@@ -47,7 +47,6 @@ function deferred() {
 }
 
 function loadTransferPanelComponent(env) {
-  const spinnerSource = readFileSync(spinnerSourcePath, 'utf8')
   const rawTransferSource = readFileSync(transferSourcePath, 'utf8')
   const modEnd = rawTransferSource.lastIndexOf('const transferFeature = createTransferFeatureModule()')
   assert.ok(modEnd > 0, '无法在源码中定位 createTransferFeatureModule')
@@ -65,9 +64,8 @@ function loadTransferPanelComponent(env) {
     'downloadTavernUrl',
     'hasNativeTavernDownload',
     'notifyTavernDataChanged',
-    'InlineField',
-    'Switch',
-    spinnerSource + '\n' + transferSource + '\nreturn createTransferFeatureModule();'
+    'tavernModernUi',
+    transferSource + '\nreturn createTransferFeatureModule();'
   )
 
   const feature = factory(
@@ -83,23 +81,7 @@ function loadTransferPanelComponent(env) {
     env.downloadTavernUrl,
     env.hasNativeTavernDownload,
     function notifyTavernDataChangedStub() {},
-    function InlineFieldStub(props) {
-      return React.createElement('select', {
-        'aria-label': props.label,
-        value: props.value,
-        disabled: props.disabled,
-        onChange: event => props.onCommit && props.onCommit(event.target.value)
-      }, (props.options || []).map(opt => React.createElement('option', { key: opt.value, value: opt.value }, opt.label)))
-    },
-    function SwitchStub(props) {
-      return React.createElement('input', {
-        type: 'checkbox',
-        'aria-label': props.label,
-        checked: Boolean(props.checked),
-        disabled: props.disabled,
-        onChange: event => props.onChange && props.onChange(event.target.checked)
-      })
-    }
+    loadWorkbenchUi()
   )
 
   feature.register({
@@ -252,7 +234,7 @@ test('迁移面板未获得目录数据前显示加载提示而非空白，失�
   // 1. 未获得目录数据前：显示明确的加载中状态与不确定进度条，而不是空白
   assert.match(host.textContent, /正在加载可迁移的数据…/)
   assert.match(host.textContent, /正在读取本机人物卡、世界书、预设与对话记录/)
-  assert.ok(host.querySelector('.dsh-tavern-transfer-meter.is-indeterminate'), '未获得数据前应渲染加载进度指示条')
+  assert.ok(host.querySelector('[role=progressbar]:not([aria-valuenow])'), '未获得数据前应渲染加载进度指示条')
   const refreshBtnLoading = Array.from(host.querySelectorAll('button')).find(btn => btn.textContent.includes('加载中…'))
   assert.ok(refreshBtnLoading && refreshBtnLoading.disabled, '加载目录期间右上角刷新按钮应显示加载中并禁用')
 
@@ -314,7 +296,7 @@ test('迁移面板未获得目录数据前显示加载提示而非空白，失�
   const exportCall = calls.find(entry => entry.method === 'createTransferExport')
   assert.ok(exportCall && typeof exportCall.args.exportId === 'string' && exportCall.args.exportId.length > 0, 'createTransferExport 应携带 exportId')
 
-  const exportBar = host.querySelector('.dsh-tavern-transfer-progress.is-export-bar')
+  const exportBar = host.querySelector('[role=status]:has([role=progressbar])')
   assert.ok(exportBar, '导出进行中应展示导出进度条面板')
   assert.match(exportBar.textContent, /正在导出 · 对话与存档 \(1\/2\)/)
   assert.match(exportBar.textContent, /当前：黎明终章/)
@@ -334,12 +316,12 @@ test('迁移面板未获得目录数据前显示加载提示而非空白，失�
     await exportGate.promise
   })
   await flushMicrotasks()
-  assert.equal(host.querySelector('.dsh-tavern-transfer-progress.is-export-bar'), null, '导出完成后进度面板应收起')
+  assert.equal(host.querySelector('[role=status]:has([role=progressbar])'), null, '导出完成后进度面板应收起')
   assert.equal(downloaded.length, 1)
   assert.match(host.textContent, /DSH酒馆备份-测试\.dshtransfer/)
 
   // 5. 切到「导入」界面读取迁移包：上传与解析阶段均展示加载中提示
-  const importTabBtn = Array.from(host.querySelectorAll('.dsh-tavern-transfer-mode')).find(btn => btn.textContent === '导入')
+  const importTabBtn = Array.from(host.querySelectorAll('[role=radio]')).find(btn => btn.textContent === '导入')
   await act(async () => { clickElement(importTabBtn) })
 
   const fileInput = host.querySelector('input[type="file"]')
@@ -450,9 +432,9 @@ test('大包导出（>16 MiB 返回 downloadUrl）在原生 APK 桥接下走 dow
   assert.equal(urlDownloads.length, 1, '导出完成后应自动走 downloadTavernUrl 保存')
   assert.equal(urlDownloads[0].filename, 'DSH酒馆备份-20261210-180128.dshtransfer')
   assert.match(urlDownloads[0].url, /^\/api\/dsh-tavern\/transfer-export\/.+\?token=tok-big$/)
-  assert.equal(host.querySelector('a.dsh-tavern-transfer-save'), null, '存在原生下载桥接时不应渲染 <a href="/api/...">')
+  assert.equal(host.querySelector('a[download]'), null, '存在原生下载桥接时不应渲染 <a href="/api/...">')
 
-  const saveBtn = Array.from(host.querySelectorAll('.dsh-tavern-transfer-exported button')).find(btn => btn.textContent === '保存到手机')
+  const saveBtn = Array.from(host.querySelectorAll('button')).find(btn => btn.textContent === '保存到手机')
   assert.ok(saveBtn, '应渲染「保存到手机」按钮')
   await act(async () => { clickElement(saveBtn) })
   await flushMicrotasks()
@@ -515,7 +497,7 @@ test('大包导出（>16 MiB 返回 downloadUrl）在普通浏览器下保留 <a
   await flushMicrotasks()
 
   assert.equal(urlDownloads.length, 1)
-  const saveLink = host.querySelector('a.dsh-tavern-transfer-save')
+  const saveLink = host.querySelector('a[download]')
   assert.ok(saveLink, '普通浏览器应保留 <a href> 真链接')
   assert.equal(saveLink.getAttribute('href'), '/api/dsh-tavern/transfer-export/DSH%E9%85%92%E9%A6%86%E5%A4%87%E4%BB%BD-20261210-180128.dshtransfer?token=tok-web')
   assert.equal(saveLink.getAttribute('download'), 'DSH酒馆备份-20261210-180128.dshtransfer')
@@ -630,7 +612,7 @@ test('导入界面准确传递空选择、如实提示覆盖/合并、展示撤�
   assert.deepEqual(exportCall.args.selection, { chats: ['chat-1'] })
 
   // 问题 5（上传区文案）：不应承诺永不覆盖
-  const importTabBtn = Array.from(host.querySelectorAll('.dsh-tavern-transfer-mode')).find(btn => btn.textContent === '导入')
+  const importTabBtn = Array.from(host.querySelectorAll('[role=radio]')).find(btn => btn.textContent === '导入')
   await act(async () => { clickElement(importTabBtn) })
   assert.doesNotMatch(host.textContent, /导入只新增，不会覆盖现有内容/)
   assert.match(host.textContent, /同名插件数据会覆盖/)
@@ -646,8 +628,8 @@ test('导入界面准确传递空选择、如实提示覆盖/合并、展示撤�
   assert.match(host.textContent, /其中 1 项同名插件数据会被覆盖/)
   assert.match(host.textContent, /覆盖 1 项/)
 
-  const toggleCards = host.querySelector('button[aria-label="选择人物卡"]')
-  const togglePluginData = host.querySelector('button[aria-label="选择插件数据"]')
+  const toggleCards = host.querySelector('input[aria-label="选择人物卡"]')
+  const togglePluginData = host.querySelector('input[aria-label="选择插件数据"]')
   await act(async () => { clickElement(toggleCards) })
   const confirmBtn = Array.from(host.querySelectorAll('button')).find(btn => btn.textContent === '确认导入')
   assert.equal(confirmBtn.disabled, false, '仅勾选覆盖类的插件数据时确认导入按钮应保持可用')
@@ -675,7 +657,7 @@ test('导入界面准确传递空选择、如实提示覆盖/合并、展示撤�
   assert.match(host.textContent, /已撤销 1 项/)
   assert.equal(again.disabled, false)
   await act(async () => { clickElement(again) })
-  assert.ok(host.querySelector('.dsh-tavern-transfer-drop'))
+  assert.match(host.textContent, /选择 \.dshtransfer 文件/)
 })
 
 test('聊天导入菜单允许切回只导最新进度，并提交 latest 策略', async t => {
@@ -736,7 +718,7 @@ test('存档入口转交的备份包在导入页只预览一次，等待用户�
   await render(true)
   await render(false)
   await render(true)
-  assert.equal(host.querySelector('.dsh-tavern-transfer-mode.is-on').textContent, '导入')
+  assert.equal(host.querySelector('[role=radio][aria-checked=true]').textContent, '导入')
   assert.match(host.textContent, /确认导入/)
   assert.deepEqual(uploads, [file])
   assert.deepEqual(calls, [['previewTransferBundle', { uploadId: 'backup' }]])
