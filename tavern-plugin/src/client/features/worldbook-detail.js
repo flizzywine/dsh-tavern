@@ -535,6 +535,8 @@
 		// field, which saves when it is left.
 		function WorldBookEntryText(props) {
 			const h = React.createElement, [editing, setEditing] = React.useState(false), readOnly = props.readOnly === true;
+			const Modern = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.WorldbookWorkbench?.WorldBookEntryTextUi;
+			if (Modern) return h(Modern, Object.assign({}, props, { InlineField, editing, setEditing }));
 			return h("div", { className: "dsh-wbd-text", "data-readonly": readOnly || undefined, onBlur: function (event) { if (editing && !event.currentTarget.contains(event.relatedTarget)) setTimeout(function () { setEditing(false); }, 0); } },
 				h("div", { className: "dsh-wbd-text-head" }, h("span", null, readOnly ? "程序管理 · 只读，不进入 LLM" : (globalThis.__dshTavernT?.("common.163aec91") ?? "内容")),
 					readOnly || editing ? null : h("button", { type: "button", className: "ap-icon-button dsh-card-fold-edit", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.b527a049") ?? "编辑内容"), title: (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑"), onClick: function () { setEditing(true); } }, h(packUi.Glyph, { name: "edit" }))),
@@ -556,8 +558,9 @@
 			const lockedToTail = isConstant && isWorldBookEntryLockedToTail(entry);
 			const channelLabel = globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置";
 			const gateState = worldBookEntryGateState(entry), gateLabel = worldBookEntryGateLabel(gateState), gateNotice = worldBookEntryGateNotice(gateState);
-			return h("div", { className: "dsh-wbd-editor" },
-				gateState ? h("div", { className: "dsh-wbd-gate-notice", "data-gate": gateState, role: "note" },
+			const ModernEditor = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.WorldbookWorkbench?.WorldBookEntryEditorUi;
+			return h(ModernEditor || "div", ModernEditor ? { gateState, gateLabel, gateNotice } : { className: "dsh-wbd-editor" },
+				!ModernEditor && gateState ? h("div", { className: "dsh-wbd-gate-notice", "data-gate": gateState, role: "note" },
 					h("span", { className: "dsh-wbd-gate-badge", "data-gate": gateState }, gateLabel),
 					h("span", { className: "dsh-wbd-gate-notice-text" }, gateNotice)) : null,
 				h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), columns: 1, className: "dsh-wbd-fields" },
@@ -865,7 +868,13 @@
 						onCommit: function (value) { setRenaming(false); if (value.trim()) saveMeta("name", value.trim()); } }))
 				: h("h2", { className: "dsh-card-name" }, h("span", { className: "dsh-card-name-text", title: title }, title),
 					h("button", { type: "button", className: "ap-icon-button dsh-card-rename", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.4d913176") ?? "改名"), title: (globalThis.__dshTavernT?.("worldbookDetail.4d913176") ?? "改名"), onClick: function () { setRenaming(true); } }, h(ui.Glyph, { name: "edit" })));
-			const head = h("header", { className: "dsh-wbd-head" },
+			const ModernDetailHeader = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.WorldbookWorkbench?.WorldBookDetailHeaderUi;
+			const head = ModernDetailHeader ? h(ModernDetailHeader, {
+				title, editing: renaming ? name : null, onRename: function () { setRenaming(true); }, onBack: props.onBack,
+				backLabel: (globalThis.__dshTavernT?.("common.20f4da75") ?? "返回世界书库"),
+				renameLabel: (globalThis.__dshTavernT?.("worldbookDetail.4d913176") ?? "改名"),
+				saveState: pending || saved ? (pending ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")) : "", more
+			}) : h("header", { className: "dsh-wbd-head" },
 				h("div", { className: "dsh-card-title-row" },
 					h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("common.20f4da75") ?? "返回世界书库"), title: (globalThis.__dshTavernT?.("common.20f4da75") ?? "返回世界书库"), onClick: props.onBack }, h(ui.Glyph, { name: "back" })),
 					name,

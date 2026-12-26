@@ -42,6 +42,8 @@ import { PresetHub } from './workbenches/PresetHub.tsx'
 import { WorldbookWorkbench } from './workbenches/WorldbookWorkbench.tsx'
 import { CardLibrary } from './workbenches/CardLibrary.tsx'
 import { ResourcesAndTransfer } from './workbenches/ResourcesAndTransfer.tsx'
+import { AssetPackPrimitives } from './workbenches/AssetPackPrimitives.tsx'
+import { InlineFieldPrimitives } from './workbenches/InlineFieldPrimitives.tsx'
 
 export const workbenches = {
   RegexLibrary,
@@ -51,6 +53,8 @@ export const workbenches = {
   WorldbookWorkbench,
   CardLibrary,
   ResourcesAndTransfer,
+  AssetPackPrimitives,
+  InlineFieldPrimitives,
 }
 
 export const settings = {

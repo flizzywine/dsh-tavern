@@ -53,8 +53,7 @@ export function TavernErrorCenterUi({
     (failure.resources || []).map(entry => `${entry.url} — HTTP ${entry.status}`).join('\n')
   )
   return (
-    <TavernUiRoot>
-      <section className="dsh-tavern-error-center fk-surface" data-level="popover" role="region"
+      <section className="dt-scope dsh-tavern-error-center fk-surface" data-level="popover" role="region"
         aria-label={t('errorCenter.9f571182', undefined, 'DSH Tavern 错误记录')}
         onMouseEnter={() => onPauseChange(true)} onMouseLeave={() => onPauseChange(false)}
         onFocus={() => onPauseChange(true)}
@@ -90,7 +89,6 @@ export function TavernErrorCenterUi({
           </article>
         </div>
       </section>
-    </TavernUiRoot>
   )
 }
 

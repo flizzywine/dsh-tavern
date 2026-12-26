@@ -18,13 +18,15 @@ window.__ModuleLoader__.load({
 					if (id === "react") return React;
 					if (id === "react-dom") return ReactDOM;
 					if (id === "react/jsx-runtime" || id === "react/jsx-dev-runtime") {
-						try { return require(id); } catch (_) {
-							const jsx = function (type, props, key) {
-								if (key === undefined) return React.createElement(type, props);
-								return React.createElement(type, Object.assign({}, props, { key: key }));
-							};
-							return { Fragment: React.Fragment, jsx: jsx, jsxs: jsx, jsxDEV: jsx };
-						}
+						try {
+							const rt = require(id);
+							if (rt && typeof rt.jsx === "function") return rt;
+						} catch (_) {}
+						const jsx = function (type, props, key) {
+							if (key === undefined) return React.createElement(type, props);
+							return React.createElement(type, Object.assign({}, props, { key: key }));
+						};
+						return { Fragment: React.Fragment, jsx: jsx, jsxs: jsx, jsxDEV: jsx };
 					}
 					return require(id);
 				}

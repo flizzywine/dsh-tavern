@@ -85,10 +85,10 @@ function createConversationSettingsModule({
         return read;
     }
     // The controller and its RPCs are shared; the modern surface supplies all of its own controls.
-    const SettingsUiContext = React.createContext(null);
+    const SettingsUiContext = React && typeof React.createContext === "function" ? React.createContext(null) : null;
     function uiAdapter(name, fallback, extra) {
         return function SettingsUiAdapter(props) {
-            const ui = React.useContext(SettingsUiContext);
+            const ui = SettingsUiContext && typeof React.useContext === "function" ? React.useContext(SettingsUiContext) : null;
             return h(ui?.[name] || fallback, extra && ui ? { ...props, ...extra } : props);
         };
     }

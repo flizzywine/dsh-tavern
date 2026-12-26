@@ -393,7 +393,11 @@
 							h(ui.MenuItem, { danger: true, disabled: props.busy, onClick: run(props.onDelete) }, (globalThis.__dshTavernT?.("resourcesLibrary.38555e4b") ?? "删除剧本…")));
 					} });
 				const stats = formatScriptStats(item);
-				const head = h("header", { className: "dsh-wbd-head" },
+				const ModernDetail = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.ResourcesAndTransfer?.ResourcesDetailUi;
+				const head = ModernDetail ? h(ModernDetail, {
+					title: item.title, stats, tags: h(TavernLibraryItemTags, { card: item, organization: props.organization }), more,
+					onBack: props.onBack, onRename: props.onRename, busy: props.busy
+				}) : h("header", { className: "dsh-wbd-head" },
 					h("div", { className: "dsh-card-title-row" },
 						h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.2ef1e853") ?? "返回剧本库"), title: (globalThis.__dshTavernT?.("resourcesLibrary.2ef1e853") ?? "返回剧本库"), onClick: props.onBack }, h(ui.Glyph, { name: "back" })),
 						h("h2", { className: "dsh-card-name" },
@@ -447,9 +451,12 @@
 				const excerptMetaParts = [];
 				if (contentMeta) excerptMetaParts.push(contentMeta);
 				if (item.sourceChars) excerptMetaParts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8c2f619b", { p0: item.sourceChars.toLocaleString("zh-CN") }) : (item.sourceChars.toLocaleString("zh-CN") + " 字")));
+				const ModernExcerpt = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.ResourcesAndTransfer?.ResourcesExcerptUi;
 				const contentSection = h(ui.StageSection, { key: "content", title: (globalThis.__dshTavernT?.("resourcesLibrary.d5db3a96") ?? "正文内容"), meta: contentMeta, foldKey: "script-detail:content",
 					help: (globalThis.__dshTavernT?.("resourcesLibrary.80ea99ea") ?? "先查看开头节选，需要浏览完整正文时再打开阅读器（有章节标题时自动按章阅读）。") },
 					previewError ? h(ui.HintLine, { text: previewError, action: (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"), onAction: function () { retryPreview(n => n + 1); } })
+						: ModernExcerpt ? h(ModernExcerpt, { loading: previewLoading, excerpt, meta: excerptMetaParts.join(" · "), onOpenReader: props.onOpenReader,
+							empty: h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("resourcesLibrary.d5db3a96") ?? "正文内容") }) })
 						: h("div", { className: "dsh-script-excerpt-card" },
 							h("div", { className: "dsh-script-excerpt-body", onClick: props.onOpenReader },
 								previewLoading ? h("span", { className: "dsh-script-excerpt-status", role: "status" }, (globalThis.__dshTavernT?.("resourcesLibrary.365f67f1") ?? "正在读取节选…"))

@@ -17,7 +17,7 @@ import {
   Text,
   Textarea,
 } from '@dsh-tavern/ui'
-import { TavernUiRoot, useTavernBridge } from '../bridge.tsx'
+import { getGlobalTavernBridge, TavernUiRoot } from '../bridge.tsx'
 import { HostMarkdown } from '../host-rich.tsx'
 
 const tGlobal = (key: string, fallback: string, params?: Record<string, any>) => {
@@ -38,10 +38,11 @@ const markdownLabels = {
 }
 
 export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: string }; legacyHelpers?: any }) {
-  const bridge = useTavernBridge()
+  const bridge = getGlobalTavernBridge()
   const helpers = props.legacyHelpers || {}
+  const rpcFn = helpers.rpc || bridge?.rpc
   const sessionId = props.sessionId || props.scope?.sessionId
-  const askConfirm = helpers.useTavernConfirm ? helpers.useTavernConfirm(sessionId) : bridge.askConfirm
+  const askConfirm = helpers.useTavernConfirm ? helpers.useTavernConfirm(sessionId) : (bridge?.askConfirm ?? (async () => false))
   const [skills, setSkills] = useState<any[]>([])
   const [opened, setOpened] = useState<any>(null)
   const [skillDraft, setSkillDraft] = useState<any>(null)
@@ -63,7 +64,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
 
   async function refresh() {
     const version = ++refreshVersion.current
-    const result = await bridge.rpc('listSkills', {}, sessionId)
+    const result = await rpcFn('listSkills', {}, sessionId)
     if (version === refreshVersion.current) setSkills(result.skills || [])
   }
 
@@ -93,13 +94,13 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
     const payload = zip
       ? { fileB64: helpers.bytesToBase64(bytes) }
       : { text: helpers.decodeTextResource(bytes.buffer) }
-    let result = await bridge.rpc('importSkill', payload, sessionId)
+    let result = await rpcFn('importSkill', payload, sessionId)
     if (result.conflict) {
       const ok = await askConfirm(
         tGlobal('skills.1bed0c32', `已有同名 Skill「${result.name}」，用导入的版本覆盖？`, { p0: result.name }),
       )
       if (!ok) return
-      result = await bridge.rpc('importSkill', { overwrite: true, ...payload }, sessionId)
+      result = await rpcFn('importSkill', { overwrite: true, ...payload }, sessionId)
     }
     await refresh()
     const skipped =
@@ -121,7 +122,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
 
   function setWritingDefault(name: string, enabled: boolean) {
     return run(async () => {
-      await bridge.rpc('setDefaultWritingSkill', { name, enabled }, sessionId)
+      await rpcFn('setDefaultWritingSkill', { name, enabled }, sessionId)
       ++refreshVersion.current
       setSkills((items) => items.map((s) => (s.name === name ? { ...s, defaultEnabled: enabled } : s)))
       setNotice(tGlobal('skills.b9bf2393', '已保存，新游戏生效'))
@@ -170,7 +171,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                     loading={busy}
                     onClick={() =>
                       void run(async () => {
-                        await bridge.rpc(
+                        await rpcFn(
                           'editSkill',
                           {
                             name: opened.skill.name,
@@ -179,7 +180,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                           },
                           sessionId,
                         )
-                        setOpened(await bridge.rpc('getSkill', { name: opened.skill.name }, sessionId))
+                        setOpened(await rpcFn('getSkill', { name: opened.skill.name }, sessionId))
                         setSkillDraft(null)
                         await refresh()
                       })
@@ -322,7 +323,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                 if (!skill) return
                 const agents = Array.from(new Set(skill.agents.filter((r: string) => r !== dragging.group).concat(group)))
                 void run(async () => {
-                  await bridge.rpc('assignSkill', { name: skill.name, agents }, sessionId)
+                  await rpcFn('assignSkill', { name: skill.name, agents }, sessionId)
                   await refresh()
                 })
               }}
@@ -355,7 +356,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                                 disabled={busy}
                                 onClick={() =>
                                   void run(async () =>
-                                    setOpened(await bridge.rpc('getSkill', { name: skill.name }, sessionId)),
+                                    setOpened(await rpcFn('getSkill', { name: skill.name }, sessionId)),
                                   )
                                 }
                               >
@@ -386,7 +387,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                                 )
                                 if (ok) {
                                   void run(async () => {
-                                    await bridge.rpc('deleteSkill', { name: skill.name }, sessionId)
+                                    await rpcFn('deleteSkill', { name: skill.name }, sessionId)
                                     await refresh()
                                   })
                                 }
@@ -400,7 +401,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                               style={{ cursor: 'pointer' }}
                               onClick={() =>
                                 void run(async () =>
-                                  setOpened(await bridge.rpc('getSkill', { name: skill.name }, sessionId)),
+                                  setOpened(await rpcFn('getSkill', { name: skill.name }, sessionId)),
                                 )
                               }
                             >
@@ -437,7 +438,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
                                       ? skill.agents.concat(role)
                                       : skill.agents.filter((v: string) => v !== role)
                                     void run(async () => {
-                                      await bridge.rpc('assignSkill', { name: skill.name, agents }, sessionId)
+                                      await rpcFn('assignSkill', { name: skill.name, agents }, sessionId)
                                       await refresh()
                                     })
                                   }}
@@ -471,10 +472,11 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
 }
 
 export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legacyHelpers?: any }) {
-  const bridge = useTavernBridge()
+  const bridge = getGlobalTavernBridge()
   const helpers = props.legacyHelpers || {}
+  const rpcFn = helpers.rpc || bridge?.rpc
   const sessionId = props.scope?.sessionId
-  const askConfirm = helpers.useTavernConfirm ? helpers.useTavernConfirm(sessionId) : bridge.askConfirm
+  const askConfirm = helpers.useTavernConfirm ? helpers.useTavernConfirm(sessionId) : (bridge?.askConfirm ?? (async () => false))
   const [editing, setEditing] = useState<any>(null)
   const [drafts, setDrafts] = useState<string[]>([])
   const [items, setItems] = useState<any[] | null>(null)
@@ -485,7 +487,7 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
   async function refresh() {
     setError('')
     try {
-      setItems((await bridge.rpc('listGuideLibrary', {}, sessionId)).items)
+      setItems((await rpcFn('listGuideLibrary', {}, sessionId)).items)
     } catch (err: any) {
       setError(String(err?.message || err))
     }
@@ -505,7 +507,7 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
     setError('')
     setNotice('')
     try {
-      await bridge.rpc('loadGuideLibrary', { id }, sessionId)
+      await rpcFn('loadGuideLibrary', { id }, sessionId)
       helpers.liveTavernView?.invalidate(sessionId)
       setNotice(tGlobal('guideLibrary.0bff5128', '已加载到本局，保留已有指导并跳过重复内容。'))
     } catch (err: any) {
@@ -520,10 +522,10 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
     setError('')
     setNotice('')
     try {
-      await bridge.rpc('updateGuideLibrary', { id: item.id, expected: item, ...patch }, sessionId)
+      await rpcFn('updateGuideLibrary', { id: item.id, expected: item, ...patch }, sessionId)
       setEditing(null)
-      await refresh()
-      bridge.notifyDataChanged(['guide-library'], 'guide-library')
+      await refresh();
+      (helpers.notifyTavernDataChanged || bridge?.notifyDataChanged)?.(['guide-library'], 'guide-library')
       setNotice(tGlobal('guideLibrary.8274135e', '已保存到 Guide 库，已加载到游戏的指导不变。'))
     } catch (err: any) {
       setError(String(err?.message || err))
@@ -544,9 +546,9 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
     setError('')
     setNotice('')
     try {
-      await bridge.rpc('deleteGuideLibrary', { id: item.id, expected: item }, sessionId)
-      await refresh()
-      bridge.notifyDataChanged(['guide-library'], 'guide-library')
+      await rpcFn('deleteGuideLibrary', { id: item.id, expected: item }, sessionId)
+      await refresh();
+      (helpers.notifyTavernDataChanged || bridge?.notifyDataChanged)?.(['guide-library'], 'guide-library')
       setNotice(tGlobal('guideLibrary.66b7adac', '已从 Guide 库删除该方案。'))
     } catch (err: any) {
       setError(String(err?.message || err))

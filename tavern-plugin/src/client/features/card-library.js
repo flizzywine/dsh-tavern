@@ -973,7 +973,12 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				stagePacks && stagePacks.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.98284f54", { p0: stagePacks.length }) : (stagePacks.length + " 个素材包")) : "",
 				(globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.cac3b9cb", { p0: 1 + altItems.length }) : ((1 + altItems.length) + " 个开场白"))
 			].filter(Boolean).join(" · ");
-			const head = h("header", { className: "dsh-card-head" },
+			const modernDetail = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.CardLibrary;
+			const head = modernDetail?.CardDetailHeaderUi ? h(modernDetail.CardDetailHeaderUi, {
+				title, pathLabel: cardPath.split("/").pop(), coverUrl, cover, settings: props.organizationSettings, counts, play: playButton, more,
+				onBack: props.onBack, backLabel: (globalThis.__dshTavernT?.("cardLibrary.1aa49159") ?? "返回人物卡库"),
+				onRename: props.onRename, renameLabel: (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), busy: props.busy
+			}) : h("header", { className: "dsh-card-head" },
 				h("div", { className: "dsh-card-banner", "data-empty": coverUrl ? undefined : true }, coverUrl ? h("img", { className: "dsh-card-banner-bg", src: coverUrl, alt: "", "aria-hidden": true }) : null),
 				h("div", { className: "dsh-card-title-row" }, back, name, more),
 				h("div", { className: "dsh-card-hero" }, cover, h("div", { className: "dsh-card-side" }, props.organizationSettings, h("div", { className: "dsh-card-counts" }, counts)), playButton));
@@ -992,11 +997,16 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			// (asset-pack-style-ui.js CardGenStyleSection; its presets live in 设置 › 配图), shown however many packs there are.
 			const styleSection = stagePacks && ui.CardGenStyleSection ? h(ui.CardGenStyleSection, { cardPath: cardPath, rpc: rpc, openSettings: function () { openSettingsSection("配图"); } }) : null;
 			const packSection = stagePacks ? h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"), meta: stagePacks.length || undefined, foldKey: "card-detail:packs", help: (globalThis.__dshTavernT?.("cardLibrary.014d31e7") ?? "这张卡在舞台上用的素材包，在舞台设置里增减。") },
-				stagePacks.length ? h("ul", { className: "dsh-card-packs", "aria-label": (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") }, stagePacks.map(function (pack) {
+				stagePacks.length ? (modernDetail?.CardDetailSectionsUi ? h(modernDetail.CardDetailSectionsUi, {
+					packs: stagePacks, label: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),
+					missingLabel: (globalThis.__dshTavernT?.("cardLibrary.d1ce3d00") ?? "本机没有这个素材包"),
+					openLabel: (globalThis.__dshTavernT?.("cardLibrary.de5952e6") ?? "在舞台素材里打开"),
+					onOpen: function (id) { openCardStagePack(id, props.sessionId); }
+				}) : h("ul", { className: "dsh-card-packs", "aria-label": (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") }, stagePacks.map(function (pack) {
 					return h("li", { key: pack.id, className: "dsh-card-fold-row" + (pack.missing ? " is-missing" : "") },
 						h("button", { type: "button", className: "dsh-card-fold-head", disabled: pack.missing, title: pack.missing ? (globalThis.__dshTavernT?.("cardLibrary.d1ce3d00") ?? "本机没有这个素材包") : (globalThis.__dshTavernT?.("cardLibrary.de5952e6") ?? "在舞台素材里打开"), onClick: function () { openCardStagePack(pack.id, props.sessionId); } },
 							h(ui.Glyph, { name: "stage" }), h("span", { className: "dsh-card-book-name" }, pack.name), h("span", { className: "dsh-card-fold-preview" }, pack.note)));
-				})) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") })) : null;
+				}))) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") })) : null;
 			return h("div", { className: "fork-tab-scroll dsh-card-detail-scroll" },
 				h("section", { key: conflict.epoch, className: "ap-ui dsh-card-detail", "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
 					head,

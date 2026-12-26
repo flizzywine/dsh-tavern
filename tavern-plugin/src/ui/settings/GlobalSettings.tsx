@@ -1,6 +1,6 @@
-import React, { type ComponentType, type ReactNode } from 'react'
+import React, { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import {
-  Button, Dropdown, Icon, Inline, InlineEdit, Section, Select, SettingRow,
+  Button, Dropdown, Icon, Inline, InlineEdit, Input, Section, Select, SettingRow,
   SubpageHeader, Switch, Text, getOverlayCount,
   type SelectOption,
 } from '@dsh-tavern/ui'
@@ -44,8 +44,40 @@ type FieldProps = {
   className?: string
   validate?: (value: string) => string | undefined
 }
+function DirectTextInput({ value, onCommit, label, disabled, maxLength, placeholder, className }: FieldProps) {
+  const [draft, setDraft] = useState(String(value ?? ''))
+  useEffect(() => { setDraft(String(value ?? '')) }, [value])
+  const commit = () => {
+    const next = draft.trim()
+    if (next !== String(value ?? '')) onCommit(next)
+  }
+  return <Input
+    aria-label={label}
+    value={draft}
+    disabled={disabled}
+    maxLength={maxLength}
+    placeholder={placeholder}
+    className={className}
+    onChange={event => setDraft(event.target.value)}
+    onBlur={commit}
+    onKeyDown={event => {
+      if (event.key === 'Enter') { event.preventDefault(); commit() }
+      else if (event.key === 'Escape') { event.preventDefault(); setDraft(String(value ?? '')) }
+    }}
+  />
+}
+
 function Field({ kind, options = [], onCommit, integer, numberProblem, ...props }: FieldProps) {
-  if (kind === 'menu') return <Select label={props.label} value={String(props.value)} options={options} disabled={props.disabled} onValueChange={onCommit} />
+  if (kind === 'menu') {
+    const valStr = String(props.value ?? '')
+    const matched = options.find((opt) => (typeof opt === 'string' ? opt === valStr : (opt.id ?? opt.value) === valStr))
+    const currentLabel = typeof matched === 'string' ? matched : matched?.label ?? valStr
+    const fullAriaLabel = props.label ? `${props.label}：${currentLabel}` : undefined
+    return <Select label={props.label} aria-label={fullAriaLabel} value={valStr} options={options} disabled={props.disabled} onValueChange={onCommit} />
+  }
+  if (kind === 'text' && !props.autoEdit) {
+    return <DirectTextInput kind={kind} onCommit={onCommit} {...props} />
+  }
   return <InlineEdit {...props} kind={kind === 'number' ? 'number' : 'text'}
     validate={value => {
       const error = props.validate?.(value)

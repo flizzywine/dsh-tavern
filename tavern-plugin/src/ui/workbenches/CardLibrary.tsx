@@ -1,5 +1,6 @@
 import React, { useState, type ComponentType, type ReactNode } from 'react'
-import { Button, Icon, IconButton, PanelHeader, Text, Tooltip } from '@dsh-tavern/ui'
+import { Button, Card, Icon, IconButton, PanelHeader, SubpageHeader, Text, Tooltip } from '@dsh-tavern/ui'
+import { TavernUiRoot } from '../bridge.tsx'
 
 /** The host retains ownership of state, file inputs, actions and RPCs. */
 function CardLibraryHeaderUi({ title, actions }: { title: string; actions: ReactNode }) {
@@ -67,4 +68,28 @@ function CardTextFoldUi({ label, value, open, disabled, editLabel, editTitle, on
   </div>
 }
 
-export const CardLibrary = { CardLibraryHeaderUi, CardBatchToolbarUi, CardTextFoldUi }
+type CardDetailHeaderProps = {
+  title: string; pathLabel: string; coverUrl: string; cover: ReactNode; settings: ReactNode
+  counts: string; play: ReactNode; more?: ReactNode; onBack?: () => void; backLabel: string
+  onRename?: () => void; renameLabel: string; busy: boolean
+}
+
+function CardDetailHeaderUi(p: CardDetailHeaderProps) {
+  return <TavernUiRoot><div className="dsh-card-head">
+    <div className="dsh-card-banner" data-empty={p.coverUrl ? undefined : true}>{p.coverUrl && <img className="dsh-card-banner-bg" src={p.coverUrl} alt="" aria-hidden="true" />}</div>
+    <SubpageHeader onBack={p.onBack} backLabel={p.backLabel} title={<span className="dsh-card-name" title={p.pathLabel}><span className="dsh-card-name-text" title={p.pathLabel}>{p.title}</span>
+      {p.onRename && <IconButton name="edit" label={p.renameLabel} title={p.renameLabel} tooltip={false} className="ap-icon-button dsh-card-rename" disabled={p.busy} onClick={p.onRename} />}</span>} actions={p.more} />
+    <div className="dsh-card-hero">{p.cover}<div className="dsh-card-side">{p.settings}<Text as="div" className="dsh-card-counts">{p.counts}</Text></div>{p.play}</div>
+  </div></TavernUiRoot>
+}
+
+function CardDetailSectionsUi(p: { packs: { id: string; name: string; note: string; missing?: boolean }[]; label: string; missingLabel: string; openLabel: string; onOpen: (id: string) => void }) {
+  return <TavernUiRoot><ul className="dsh-card-packs" aria-label={p.label}>{p.packs.map(pack =>
+    <li key={pack.id} className={'dsh-card-fold-row' + (pack.missing ? ' is-missing' : '')}>
+      <Button variant="ghost" className="dsh-card-fold-head" disabled={pack.missing} title={pack.missing ? p.missingLabel : p.openLabel} onClick={() => p.onOpen(pack.id)}>
+        <Icon name="stage" /><Text className="dsh-card-book-name">{pack.name}</Text><Text className="dsh-card-fold-preview">{pack.note}</Text>
+      </Button>
+    </li>)}</ul></TavernUiRoot>
+}
+
+export const CardLibrary = { CardLibraryHeaderUi, CardBatchToolbarUi, CardTextFoldUi, CardDetailHeaderUi, CardDetailSectionsUi }

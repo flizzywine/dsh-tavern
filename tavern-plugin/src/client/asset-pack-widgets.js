@@ -37,7 +37,7 @@ function StageSection({title,meta,help,need,active,onEnable,children,className,a
       !blocked&&aside||null,
       blocked?h('span',{className:'ap-need'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.a538e7ae", { p0: STAGE_NAMES[need] }) : ('需要'+STAGE_NAMES[need])),' · ',h(Button,{className:'ap-inline-link',onClick:()=>onEnable(need)},(globalThis.__dshTavernT?.("common.13ec1708") ?? "去开启"))):action||null),
     // one section that fails to render shows its own ⚠ + 重试; the rest of the page keeps working.
-    h('div',{className:'ap-section-body',id:bodyId,hidden:folded||undefined,inert:blocked||undefined},h(PanelBoundary,{name:foldKey||(typeof title==='string'?title:'section')},children)));
+    h('div',{className:'ap-section-body',id:bodyId,hidden:folded||undefined,inert:blocked||undefined},h(AssetPackPanelBoundary,{name:foldKey||(typeof title==='string'?title:'section')},children)));
 }
 // Icon + short name + switch. No subtitle: a dependent switch is disabled and greyed while its upstream switch is
 // off, and only then carries a 「?」 naming what it needs. `help` is an optional 「?」 for a truly unclear name.

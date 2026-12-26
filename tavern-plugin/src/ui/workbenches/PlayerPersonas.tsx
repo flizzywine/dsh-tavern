@@ -75,7 +75,11 @@ function Bindings({ persona, library, busy, change, askConfirm, rpc }: {
             {choices.length > 8 && <Input autoFocus aria-label={t('common.c32673a2', '搜索' + noun, { p0: noun })} placeholder={t('common.c32673a2', '搜索' + noun, { p0: noun })} value={query} onChange={event => setQuery(event.target.value)} />}
             {cards === null && !choices.length && <PanelSkeleton shape="line" />}
             {cards !== null && !shown.length && <EmptyState compact title={needle ? t('inlineField.81bb7afb', `没有找到「${query.trim()}」`, { p0: query.trim() }) : t('cardLibrary.c5d6740c', '没有可以绑定的' + noun, { p0: noun })} />}
-            {shown.map(choice => <Button key={choice.value} variant="ghost" title={choice.name} onClick={() => { setOpen(false); void bind(choice.value) }}><Inline gap={8}><Text>{choice.name}</Text><Text tone="secondary">{choice.note}</Text></Inline></Button>)}
+            {shown.length > 0 && <div role="menu" aria-label={label}>
+              <Stack gap={4}>
+                {shown.map(choice => <Button key={choice.value} role="menuitem" variant="ghost" title={choice.name} onClick={() => { setOpen(false); void bind(choice.value) }}><Inline gap={8}><Text>{choice.name}</Text><Text tone="secondary">{choice.note}</Text></Inline></Button>)}
+              </Stack>
+            </div>}
           </Stack>
         </Popover>}
     </Stack>
@@ -124,7 +128,7 @@ function PlayerPersonaContent({ sessionId, invalidateView, rpc, useTavernConfirm
   const title = t('common.3a7693f9', '人设管理')
   if (draft && library) return <section className="fork-tab-scroll dsh-wbd-detail-scroll" aria-label={title}>
     <Stack gap={16} className="dsh-tavern-player-personas">
-      <SubpageHeader parent={title} title={saved?.name || t('playerPersonas.fc7deaff', '新建玩家设定')} onBack={() => void back()} />
+      <SubpageHeader parent={title} backLabel={t('assetPackUi.7329a389', '返回' + title, { p0: title })} title={saved?.name || t('playerPersonas.fc7deaff', '新建玩家设定')} onBack={() => void back()} />
       {feedback}
       <form onSubmit={event => { event.preventDefault(); if (library && !busy && dirty && draft.name.trim()) void change('save', draft) }}>
         <Stack gap={16}>
@@ -153,7 +157,7 @@ function PlayerPersonaContent({ sessionId, invalidateView, rpc, useTavernConfirm
         !shown.length ? <EmptyState title={t('inlineField.81bb7afb', `没有找到「${query.trim()}」`, { p0: query.trim() })} action={<Button onClick={() => setQuery('')}>{t('inlineField.318ea18e', '清除搜索')}</Button>} /> :
         <div role="list" aria-label={noun}>{shown.map(item => {
           const count = counts.get(item.id || '') || 0
-          return <ListItem key={item.id} title={item.name} aria-label={t('common.bb6cc13a', '打开 ' + item.name, { p0: item.name })} onClick={() => edit(item)} meta={<>{item.id === library.defaultId && <Badge>{t('common.e0523a66', '全局默认')}</Badge>}{!!count && <Badge>{t('playerPersonas.8b2c31a2', `绑定 ${count} 张人物卡`, { p0: count })}</Badge>}</>} />
+          return <div key={item.id} role="listitem"><ListItem title={item.name} aria-label={t('common.bb6cc13a', '打开 ' + item.name, { p0: item.name })} onClick={() => edit(item)} meta={<>{item.id === library.defaultId && <Badge>{t('common.e0523a66', '全局默认')}</Badge>}{!!count && <Badge>{t('playerPersonas.8b2c31a2', `绑定 ${count} 张人物卡`, { p0: count })}</Badge>}</>} /></div>
         })}</div>}
     </Stack>
   </section>

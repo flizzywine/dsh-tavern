@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react'
-import { Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Icon, IconButton, Inline, ListItem, PanelHeader, PanelSkeleton, Progress, Section, Segmented, Select, Stack, Switch, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Icon, IconButton, Inline, ListItem, PanelHeader, PanelSkeleton, Progress, Section, Segmented, Select, Stack, SubpageHeader, Switch, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 type Model = Record<string, any>
@@ -135,15 +135,40 @@ function ResourceRow({ item, model: m }: { item: Model; model: Model }) {
   </div>
 }
 
+export function ResourcesToolbarUi({ toolbar, importButton }: { toolbar: (extra: ReactNode) => ReactNode; importButton: ReactNode }) {
+  return <Toolbar className="dsh-resources-toolbar"><div style={{ flex: "1 1 100%", minWidth: 0 }}>{toolbar(importButton)}</div></Toolbar>
+}
+
+export function ResourcesDetailUi(p: { title: string; stats: string; tags: ReactNode; more: ReactNode; onBack: () => void; onRename: () => void; busy: boolean }) {
+  const backLabel = t('resourcesLibrary.2ef1e853', '返回剧本库')
+  const renameLabel = t('common.1cd80fd7', '重命名')
+  return <TavernUiRoot><SubpageHeader className="dsh-wbd-head" onBack={p.onBack} backLabel={backLabel}
+    title={<><span className="dsh-card-name-text" title={p.title}>{p.title}</span><IconButton name="edit" label={renameLabel} title={renameLabel} tooltip={false} className="ap-icon-button dsh-card-rename" disabled={p.busy} onClick={p.onRename} /></>}
+    actions={p.more} description={<>{p.stats && <Text as="p" className="dsh-wbd-sub">{p.stats}</Text>}<div className="dsh-script-detail-tags">{p.tags}</div></>} />
+  </TavernUiRoot>
+}
+
+export function ResourcesExcerptUi(p: { loading: boolean; excerpt: string; meta: string; empty: ReactNode; onOpenReader: () => void }) {
+  return <TavernUiRoot><Card padding="none" className="dsh-script-excerpt-card">
+    <div className="dsh-script-excerpt-body" onClick={p.onOpenReader}>
+      {p.loading ? <Text className="dsh-script-excerpt-status" role="status">{t('resourcesLibrary.365f67f1', '正在读取节选…')}</Text>
+        : p.excerpt ? <Text as="p" className="dsh-script-excerpt-text">{p.excerpt}</Text> : p.empty}
+    </div>
+    <div className="dsh-script-excerpt-foot"><Text className="dsh-script-excerpt-meta">{p.meta}</Text>
+      <Button className="dsh-tavern-btn" onClick={p.onOpenReader}>{t('resourcesLibrary.1ac9bf61', '查看完整内容')}</Button>
+    </div>
+  </Card></TavernUiRoot>
+}
+
 export function ResourcesLibraryUi({ model: m }: { model: Model }) {
   const importButton = <IconButton name="download" label={t('resourcesLibrary.ad2b602d', '导入小说或剧本')} disabled={m.organization.disabled} onClick={() => m.sourceInput.current?.click()} />
   return <TavernUiRoot><div className="fork-tab-scroll dsh-tavern-wblib dsh-tavern-script-lib"><Stack gap={16}>
     <PanelHeader title={t('resourcesLibrary.adba3022', '剧本库')}>{m.guide}</PanelHeader>
     <input ref={m.sourceInput} type="file" style={{ display: 'none' }} onChange={event => { const file = event.target.files?.[0]; void m.importSourceResource(file); event.target.value = '' }} />
-    {m.organization.toolbar(importButton)}
+    <ResourcesToolbarUi toolbar={m.organization.toolbar} importButton={importButton} />
     {m.error && <Alert tone="error" action={<Button onClick={m.refresh}>{t('common.7784972f', '重新读取')}</Button>}>{m.error}</Alert>}
     {!m.loaded ? <PanelSkeleton shape="rows" label={t('resourcesLibrary.4fae9262', '正在读取剧本库…')} /> : !m.resources.length ? <EmptyState title={t('inlineField.533ad213', '还没有剧本', { p0: t('common.16d62386', '剧本') })} /> : !m.organization.visible.length ? <EmptyState compact title={t('resourcesLibrary.cfae0a97', '没有匹配的剧本')} /> : <div role="list" aria-label={t('common.16d62386', '剧本')}>{m.organization.visible.map((item: Model) => <ResourceRow key={item.path} item={item} model={m} />)}</div>}
   </Stack></div></TavernUiRoot>
 }
 
-export const ResourcesAndTransfer = { ResourcesLibraryUi, TransferUi }
+export const ResourcesAndTransfer = { ResourcesLibraryUi, ResourcesToolbarUi, ResourcesDetailUi, ResourcesExcerptUi, TransferUi }

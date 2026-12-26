@@ -1,6 +1,6 @@
         function GuideLibraryTab(props) {
             const Modern = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.SkillsAndGuides?.GuideLibraryTabUi;
-            if (Modern) return React.createElement(Modern, { ...props, legacyHelpers: { useTavernConfirm, askTavernText, tavernDataChangeAffects, liveTavernView, notifyTavernDataChanged, PanelLoading, EmptyState } });
+            if (Modern) return React.createElement(Modern, { ...props, legacyHelpers: { rpc, useTavernConfirm, askTavernText, tavernDataChangeAffects, liveTavernView, notifyTavernDataChanged, PanelLoading, EmptyState } });
             return React.createElement(GuideLibraryTabLegacy, props);
         }
         function GuideLibraryTabLegacy(props) {

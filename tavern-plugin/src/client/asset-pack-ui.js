@@ -131,6 +131,10 @@ function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("asset
 }
 function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage, HelpTip, emotions, prepareImage: prepareImageOverride, live2d: live2dOption, spine: spineKit, timeGrade, modClients = typeof tavernModClients === 'undefined' ? { slot: () => [], register() {} } : tavernModClients} = {}) {
   const h = React.createElement;
+  function AssetPackPanelBoundary(props) {
+    const Modern=typeof tavernModernUi!=='undefined'&&tavernModernUi?.workbenches?.AssetPackPrimitives?.PackPanelBoundaryUi;
+    return Modern?h(Modern,{...props,InlineGlyph}):h(PanelBoundary,props);
+  }
   // The Live2D preview kit: the stage's Live2D module, bound with the stage pages (stageScope.bind, views.live2dKit), else
   // the one given here. The pages that read it draw only once the stage is bound.
   let live2dKit = live2dOption;
@@ -1576,7 +1580,7 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
       // the list starts with a centred ＋ (新建<种类>: a blank entry of this tab's kind; owner r1 q1), the same row height as an entry.
       // a long list mounts only what is near view (WindowedItems, shared with 设置向导).
       // the list and the opened entry each fail alone (PanelBoundary, §三.38).
-      h(PanelBoundary,{name:'entry-list',resetKey:current+'@'+pack.revision},
+      h(AssetPackPanelBoundary,{name:'entry-list',resetKey:current+'@'+pack.revision},
       shown.length?h(WindowedItems,{className:'ap-items',blockClassName:'ap-items-block',multi:selecting,label:kinds[current],items:shown,
           render:item=>h(EntryItem,{key:item.id,binding,pack,kind:current,item,focused:selected?.id===item.id,checked:selecting?picked.has(item.id):null,audio,ctx,onSelect:e=>pick(item.id,e),reorder:reorder.row(item.id),menu:selecting?null:rowMenu(item),
             onLamp:selecting?null:mode=>lampWork.task(()=>commit(current,item.id,c=>setEntryLamp(c,mode)))}),
@@ -1588,7 +1592,7 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
       // on a phone a figure carries its own top bar (‹ + its name + 启用) instead of this row.
       // on a phone the opened entry starts with the shared sub-page ‹ 「返回<kind>」 —
       // in the name row of an entry / style / CG (its name is the page title; cg-editor redesign: a CG has a name row now).
-      h(PanelBoundary,{name:'entry-detail',lead:narrowBack&&h('div',{className:'ap-detail-title ap-subhead'},h(SubpageBack,narrowBack)),resetKey:current+'/'+(selected?.id||'')+'@'+pack.revision},
+      h(AssetPackPanelBoundary,{name:'entry-detail',lead:narrowBack&&h('div',{className:'ap-detail-title ap-subhead'},h(SubpageBack,narrowBack)),resetKey:current+'/'+(selected?.id||'')+'@'+pack.revision},
       current==='directions'&&selected?h(StyleDetail,{key:'directions/'+selected.id,pack,asset:selected,commit,remove:removeStyle,busy:work.busy,back:narrowBack}):
       !selected?null:current==='figures'?h(FigureDetail,{key:selected.id,binding,pack,figure:selected,commitFigure,assignFigureVoice,commitVoice,importFigureImage,importModel,importFigureSpine,figureActions:figureActions(selected.id),nav:tabNav,narrow,onBack:()=>setDetail(false),onClose:close,onChanged:automaticChanged,backLabel:kinds[current],
           gen,importSettei,removeFigureImage,identityBoard:{upload:importIdentitySettei,remove:removeIdentitySettei},tab:figureTab,setTab:setFigureTab}):
