@@ -616,6 +616,9 @@
 /* Focus in the field: the lower hairline thickens (an outline would fall in the masked ends). */
 .fork-gal-stage .fork-gal-choice.is-editing:focus-within { box-shadow: inset 0 -1px 0 var(--gal-ui-accent); }
 .fork-gal-stage .fork-gal-choice.is-editing .fork-gal-choice-input { flex: 1; box-sizing: border-box; min-width: 0; min-height: 0; margin: 0; padding: calc(var(--gal-ui-choice-size) * .55) 0 calc(var(--gal-ui-choice-size) * .55) 1em; -webkit-appearance: none; appearance: none; resize: none; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; color: var(--gal-ui-ink); -webkit-text-fill-color: var(--gal-ui-ink); caret-color: var(--gal-ui-accent); font: 500 var(--gal-ui-choice-size)/1.5 var(--gal-ui-font); letter-spacing: .05em; text-shadow: var(--gal-ui-text-shadow); }
+@media (pointer: coarse) {
+  .fork-gal-stage .fork-gal-choice.is-editing .fork-gal-choice-input { font-size: max(16px, var(--gal-ui-choice-size)); }
+}
 .fork-gal-stage .fork-gal-choice-input::placeholder { color: var(--gal-ui-ink-2); -webkit-text-fill-color: var(--gal-ui-ink-2); opacity: 1; }
 .fork-gal-stage .fork-gal-choice.is-editing .fork-gal-choice-input::selection { background: var(--gal-ui-active); color: var(--gal-ui-ink); }
 /* 重新生成 (every theme and skin): the trailing control of the 自由输入 row,
@@ -2709,6 +2712,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-gal-regenerate textarea { box-sizing: border-box; width: 100%; min-height: calc(2 * 1.6em + 20px); max-height: 40vh; resize: none; margin: 0; padding: 10px 14px; -webkit-appearance: none; appearance: none;
   border: 0; border-radius: calc(var(--gal-ui-radius) * .8 + 3px); background: color-mix(in srgb, var(--gal-ui-ink) 7%, var(--gal-ui-surface-2)); box-shadow: none; outline: none; color: var(--gal-ui-ink); caret-color: var(--gal-ui-accent);
   font: 500 var(--gal-ui-reading-size)/1.6 var(--gal-ui-font); transition: background-color .15s, box-shadow .15s; }
+@media (pointer: coarse) {
+  .fork-gal-stage .fork-gal-regenerate textarea { font-size: max(16px, var(--gal-ui-reading-size)); }
+}
 /* the stage skin of the shared inline edit look, never an underline. An empty
    multi-line box keeps a faint fill at rest so the caret has a place; the R23 hover tint and the accent ring while typing. */
 .fork-gal-stage .fork-gal-regenerate textarea:hover:not(:disabled):not(:focus) { background: var(--gal-ui-hover); }
@@ -5721,7 +5727,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices.has-field > .fork-gal-choice.is-editing {
   padding-block: calc((var(--art-choice-y) - var(--art-choice-d)) * var(--cu)) calc((var(--art-choice-h) - var(--art-choice-y) - var(--art-choice-d)) * var(--cu)); }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices.has-field > .fork-gal-choice.is-editing > .fork-gal-choice-input {
-  padding-block: 0; max-height: calc(var(--art-choice-field-line) * var(--cu) * var(--fk-text-scale, 1)); overflow-y: auto; }
+  padding-block: 0; max-height: 1lh; overflow-y: auto; }
 /* Hover / keyboard focus: the accent words (the original, a touch game, has no hover); keyboard focus also underlines
    them; a press dips the bar (the first frame of the pick). The :hover forms are for a pointer that hovers only (the
    @media (hover: hover) block below): a tap's sticky :hover must not hold a highlight on a phone. */
@@ -5806,6 +5812,17 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-editing { --art-choice-d: var(--art-choice-field-d); }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing .fork-gal-choice-input { line-height: var(--gal-skin-line-height); padding: calc(12 * var(--cu)) 0;
   max-height: calc(var(--art-choice-font) * var(--cu) * var(--fk-text-scale, 1) * var(--gal-skin-line-height) + 24 * var(--cu)); overflow-y: auto; color: var(--art-choice-ink, var(--gal-skin-fg)); -webkit-text-fill-color: var(--art-choice-ink, var(--gal-skin-fg)); caret-color: var(--art-choice-controls); }
+/* Single-line drawn choice bars (default field: "line"): keep vertical inset on the row, not on the scrolling textarea,
+   so the textarea's clip box is exactly one line (1lh) and wrapped previous lines never peek through its top padding. */
+.fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-field=grow], .is-film) .fork-gal-choices > .fork-gal-choice.is-editing {
+  align-items: center;
+  padding-block: calc((var(--art-choice-y) - var(--art-choice-d)) * var(--cu)) calc((var(--art-choice-h) - var(--art-choice-y) - var(--art-choice-d)) * var(--cu)); }
+.fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-field=grow], .is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-input {
+  padding-block: 0; max-height: 1lh; }
+@media (pointer: coarse) {
+  .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing .fork-gal-choice-input {
+    font-size: max(16px, calc(var(--art-choice-font) * var(--cu) * var(--fk-text-scale, 1))); }
+}
 /* A bar whose end slices stretch cleanly (art.choices.field grow: plain rims, the owner's 方法 3) grows with its text as it did:
    an open field up to five lines that then scroll inside the band, a suggestion being edited with its text. */
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-field=grow]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing .fork-gal-choice-input { max-height: none; }
@@ -7398,6 +7415,9 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
   .fork-gal-stage[data-fk-skin-art-confirm]:not(.is-film) .fork-gal-confirm label { color: inherit; font-size: .8em; }
   /* the guidance field keeps the shared field look (the skin's palette), in the band's type */
   .fork-gal-stage[data-fk-skin-art-confirm]:not(.is-film) .fork-gal-confirm textarea { font: inherit; font-size: 1em; }
+  @media (pointer: coarse) {
+    .fork-gal-stage[data-fk-skin-art-confirm]:not(.is-film) .fork-gal-confirm textarea { font-size: max(16px, 1em); }
+  }
   /* The confirm's choices and actions are the original's buttons: plain, focus (pointer / keyboard / chosen) with its first glyph tinted. */
   .fork-gal-stage[data-fk-skin-art-confirm]:not(.is-film) .fork-gal-confirm :is(.fork-gal-config-seg, .fork-gal-regenerate-actions) { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--art-cd-btn-gap) * var(--mu)) calc(var(--art-cd-btn-gap) * var(--mu)); padding: 0; border-radius: 0; background: none; box-shadow: none; }
   .fork-gal-stage[data-fk-skin-art-confirm]:not(.is-film) .fork-gal-confirm :is(.fork-gal-config-seg button, .fork-gal-regenerate-actions button:not(.stage-wait)) { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; box-sizing: border-box;
