@@ -166,13 +166,17 @@ test('APK 从滚动后可见的文字原位接手，按原生基线、字号和�
   assert.equal(state.raised[0].fontSize, state.first[0].fontSize)
 })
 
-test('APK WebView 从输入卡原位边收拢边移向真实气泡，横纵位置同步变化', async t => {
-  const page = await open(t)
-  const frames = await page.evaluate(async () => {
-    window.DshTavernNative = {}
-    const root = input.editor.getRootElement(), card = root.parentElement
+test('APK WebView 从输入卡原位边收拢边移向真实气泡，横纵位置同步变化', t => checkCardFlight(t, false))
+test('桌面宽输入卡从原位收拢，横纵位置同步变化', t => checkCardFlight(t, true))
+
+async function checkCardFlight(t, desktop) {
+  const page = await open(t, { desktop })
+  const frames = await page.evaluate(async desktop => {
+    if (!desktop) window.DshTavernNative = {}
+    const root = input.editor.getRootElement(), card = root.closest('[data-composer-card]')
     card.style.cssText = 'display:flex;align-items:center;padding:0 8px;background:#263748;border-radius:17px'
-    root.style.cssText = 'margin-left:30px;padding:8px 4px;height:auto;line-height:24px;color:white'
+    root.style.cssText = 'padding:8px 4px;height:auto;line-height:24px;color:white'
+    if (!desktop) root.style.marginLeft = '30px'
     root.innerHTML = '<p style="margin:0"><span>新消息</span></p>'
     function bounds(el) {
       const r = el.getBoundingClientRect()
@@ -205,7 +209,7 @@ test('APK WebView 从输入卡原位边收拢边移向真实气泡，横纵位�
     return { original, first, radius, opacity, path, landed, target: bounds(bubble),
       targetColor: getComputedStyle(bubble).backgroundColor, restored: getComputedStyle(card).opacity,
       visible: getComputedStyle(bubble).visibility, removed: !layer.isConnected }
-  })
+  }, desktop)
   assert.deepEqual(frames.first, frames.original)
   assert.equal(frames.radius, '17px')
   assert.equal(frames.opacity, '0')
@@ -227,7 +231,7 @@ test('APK WebView 从输入卡原位边收拢边移向真实气泡，横纵位�
   assert.equal(frames.restored, '1')
   assert.equal(frames.visible, 'visible')
   assert.ok(frames.removed)
-})
+}
 
 test('APK WebView 回车发送保留滚动后的可见行与皮肤底色，接着打字立即恢复输入卡', async t => {
   const page = await open(t)
@@ -496,12 +500,12 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
   })
   assert.equal(flightInfo.profile, 'desktop')
   assert.equal(flightInfo.phase, 'flight')
-  assert.equal(flightInfo.morph, null, '短单行文本应走单层纯 GPU 滑行路径')
+  assert.equal(flightInfo.morph, null)
   assert.ok(Math.abs(flightInfo.layerWidth - flightInfo.bubbleWidth) < 1, `飞行层宽度应锁定为最终气泡宽度：layer=${flightInfo.layerWidth}, bubble=${flightInfo.bubbleWidth}`)
   assert.ok(Math.abs(flightInfo.layerHeight - flightInfo.bubbleHeight) < 1, `飞行层高度应锁定为最终气泡高度：layer=${flightInfo.layerHeight}, bubble=${flightInfo.bubbleHeight}`)
   assert.equal(flightInfo.bubbleVis, 'hidden')
   assert.equal(flightInfo.srcHidden, true, '宿主未清空草稿前应临时隐藏输入框原文消除双影')
-  assert.equal(flightInfo.easing, 'cubic-bezier(0.38, 0.04, 0.22, 1)')
+  assert.equal(flightInfo.easing, 'cubic-bezier(0.25, 0.08, 0.2, 1)')
   assert.ok(flightInfo.duration >= 380 && flightInfo.duration <= 480, `桌面时长应在 380..480ms 区间，实得 ${flightInfo.duration}`)
   assert.ok(Math.abs(flightInfo.startLeft - flightInfo.inputLeft) < 40, `第 0 帧应贴近输入框起点：startLeft=${flightInfo.startLeft}, inputLeft=${flightInfo.inputLeft}`)
   assert.equal(await page.locator('[data-dsh-send-request="old"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
@@ -516,6 +520,7 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
     const prevAnim = document.querySelector('.dsh-tavern-send-flight')?.getAnimations?.()[0]
     const prevTime = Number(prevAnim?.currentTime ?? 0)
     const oldBubble = document.querySelector('[data-dsh-send-request="desk-1"]')
+    const oldTop = oldBubble.getBoundingClientRect().top
     oldBubble.remove()
     const nextBubble = mount('desk-1')
     nextBubble.style.bottom = '96px'
@@ -534,7 +539,7 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
       layerStyleLeft: parseFloat(layer?.style?.left || '0'),
       layerStyleTop: parseFloat(layer?.style?.top || '0'),
       nextLeft: nextRect.left,
-      nextTop: nextRect.top
+      trackedTop: oldTop + (nextRect.top - oldTop) * resumedAnim.effect.getComputedTiming().progress
     }
   })
   assert.equal(trackInfo.srcHiddenAfterClear, false, '草稿清空后必须立即移除隐藏属性')
@@ -542,7 +547,7 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
   assert.equal(trackInfo.sameAnim, true, 'Optimistic 替换不应重启动画')
   assert.ok(trackInfo.resumedTime >= trackInfo.prevTime)
   assert.ok(Math.abs(trackInfo.layerStyleLeft - trackInfo.nextLeft) < 1)
-  assert.ok(Math.abs(trackInfo.layerStyleTop - trackInfo.nextTop) < 1)
+  assert.ok(Math.abs(trackInfo.layerStyleTop - trackInfo.trackedTop) < 1, '替换消息时按飞行进度修正落点，不牵动起点')
 
   await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
   assert.equal(await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
@@ -581,7 +586,7 @@ test('桌面 Lexical 多行 <br> 草稿同样临时隐藏原文，避免双影�
   assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
 })
 
-test('桌面长多行重排文本启用 Magic-Move 双视图变形，第 0 帧不穿出输入卡且文字非透明', async t => {
+test('桌面滚动长文保留可见行，收拢时只显示一份文字，首帧不穿出输入卡', async t => {
   const page = await open(t, { desktop: true })
   const info = await page.evaluate(async () => {
     const draftText = '他起身绕过柜台，走到一旁的黄铜手冲壶前，壶嘴正冒着细白的蒸汽。窗外雨点敲打着铁皮雨棚，发出密集的沙沙声。\n他顺手拿起一只干净的陶杯，偏过头看向我：“我叫林砚，这儿的看店人。要来杯热红茶吗？刚煮好的，算我请客。”\n我点点头在吧台边坐下，看着琥珀色的茶汤缓缓注入杯中，温热的茶香立刻驱散了身上沾染的寒意。'
@@ -598,8 +603,16 @@ test('桌面长多行重排文本启用 Magic-Move 双视图变形，第 0 帧�
       editor: { getRootElement: () => draftEl, isComposing: () => false },
       draftEditor: { projection: { quotes: [] } }
     }
+    grow.scrollTop = grow.scrollHeight
     const cardRect = card.getBoundingClientRect()
+    const lastLine = el => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getClientRects()[range.getClientRects().length - 1].top
+    }
+    const lastTop = lastLine(draftEl.querySelector('span:last-child'))
     motion.arm('s', longInput, 'click')
+    draftEl.replaceChildren()
     motion.admit('s', draftText, 'desk-long')
     const bubble = mount('desk-long', 's', draftText)
     bubble.style.maxWidth = '420px'
@@ -608,19 +621,27 @@ test('桌面长多行重排文本启用 Magic-Move 双视图变形，第 0 帧�
     await Promise.resolve()
     const layer = document.querySelector('.dsh-tavern-send-flight')
     const lr = layer?.getBoundingClientRect()
-    const srcView = layer?.children?.[0]
-    return {
-      profile: layer?.dataset?.dshSendProfile,
-      morph: layer?.dataset?.dshSendMorph,
-      childCount: layer?.children?.length ?? 0,
-      srcColor: srcView ? getComputedStyle(srcView).color : null,
+    const srcView = layer.firstElementChild.firstElementChild
+    const first = {
+      profile: layer.dataset.dshSendProfile,
+      singleCopy: layer.textContent === draftText,
+      lastTop, previewTop: lastLine(srcView),
+      srcColor: getComputedStyle(srcView).color,
       cardBottom: cardRect.bottom,
       layerBottom: lr ? lr.bottom : Infinity
     }
+    const [flight] = layer.getAnimations()
+    flight.pause()
+    flight.currentTime = flight.effect.getTiming().duration * .3
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const wrappedWidth = layer.firstElementChild.getBoundingClientRect().width
+    flight.play()
+    return { ...first, wrappedWidth, targetWidth: parseFloat(getComputedStyle(bubble).width) }
   })
   assert.equal(info.profile, 'desktop')
-  assert.equal(info.morph, 'true')
-  assert.equal(info.childCount, 2)
+  assert.ok(Math.abs(info.wrappedWidth - info.targetWidth) < 1, '宽草稿应提前按消息内容宽度换行，避免过度缩小文字')
+  assert.equal(info.singleCopy, true)
+  assert.ok(Math.abs(info.previewTop - info.lastTop) < 1, '滚动后不应跳回草稿开头')
   assert.notEqual(info.srcColor, 'rgba(0, 0, 0, 0)', '源文本层不应误读到隐藏后的透明色')
   assert.ok(info.layerBottom <= info.cardBottom + 1, `第 0 帧图层底边不应穿出输入卡：layerBottom=${info.layerBottom}, cardBottom=${info.cardBottom}`)
 
@@ -639,6 +660,10 @@ test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播�
   })
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
   assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null), 220)
+  await page.evaluate(() => { input.editor.getRootElement().replaceChildren() })
+  const waiting = page.locator('.dsh-tavern-send-flight[data-dsh-send-phase="waiting"]')
+  await waiting.waitFor()
+  assert.equal(await waiting.textContent(), '新消息')
   await page.evaluate(() => mount('desk-enter'))
   const ghost = page.locator('.dsh-tavern-send-flight')
   await ghost.waitFor()
@@ -650,6 +675,7 @@ test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播�
 
   // 停止图标按钮不播箭头动画；始终无气泡时静默收尾无残留。
   await page.evaluate(() => {
+    input.editor.getRootElement().textContent = '新消息'
     const svg = document.querySelector('button svg')
     svg.innerHTML = '<rect x="3" y="3" width="6" height="6"/>'
     motion.arm('s', input, 'enter')
