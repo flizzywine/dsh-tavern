@@ -28,7 +28,7 @@ function SettingsTab(props) {
   const activeMode = FD_MULTI_CHECK_MODE_DETAILS[activeModeKey]
 
   return h(Fragment, null,
-    h(WorkbenchSection, {
+    h(WorkbenchSection, { settings: true,
       title: (globalThis.__dshTavernT?.("fateDiceTabSettings.c9cfc22b") ?? "⚙️ 检定设置"),
       note: (globalThis.__dshTavernT?.("common.21f10d37") ?? "改动即时生效 · 自动保存"),
       help: [
@@ -126,7 +126,7 @@ function SettingsTab(props) {
           (globalThis.__dshTavernT?.("fateDiceTabSettings.7a326509") ?? "零小模型 API 消耗、且能在一个楼层内自然支撑连续多段检定；日常无阻力对话时主模型会自动跳过取骰。")
         ])),
 
-    h(WorkbenchSection, {
+    h(WorkbenchSection, { settings: true,
       title: (globalThis.__dshTavernT?.("fateDiceTabSettings.e2b3f46f") ?? "🎲 单回合多判定"),
       note: settings.multiCheckEnabled ? (globalThis.__dshTavernT?.("fateDiceTabSettings.d316702e") ?? "已开启 · 支持一回合多次检定") : (globalThis.__dshTavernT?.("fateDiceTabSettings.68d0c70c") ?? "默认关闭 · 每回合仅裁定 1 项主检定"),
       help: [
@@ -159,7 +159,7 @@ function SettingsTab(props) {
           h('p', { className: 'fd-mode-line' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.e9357588") ?? "主要优势：")), activeMode.pros),
           h('p', { className: 'fd-mode-line is-note' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.ebe669bc") ?? "注意点：")), activeMode.note),
           activeModeKey === 'agent-tool' && view && view.agentToolAvailable === false
-            ? h('p', { className: 'fd-mode-warn' }, (globalThis.__dshTavernT?.("fateDiceTabSettings.d8f3d8ea") ?? "⚠️ 当前宿主环境未检测到前台工具通道，切换后仍会保留主检定；若需发前多动作拆解建议改用「发前条件拆解」。"))
+            ? h('p', { className: 'fd-mode-warn' }, (globalThis.__dshTavernT?.("fateDiceTabSettings.d8f3d8ea") ?? "当前宿主环境未检测到前台工具通道，切换后仍会保留主检定；若需发前多动作拆解建议改用「发前条件拆解」。"))
             : null),
         selectField('multiCheckMax', (globalThis.__dshTavernT?.("fateDiceTabSettings.b4e4df9c") ?? "单回合判定上限"), FD_MULTI_CHECK_MAX_OPTIONS, [
           (globalThis.__dshTavernT?.("fateDiceTabSettings.8902f753") ?? "限制同一回合内最多允许的真骰判定总数（含主检定），避免一回合塞入过多骰子导致叙事碎片化或拖慢生成。"),
@@ -167,7 +167,7 @@ function SettingsTab(props) {
           (globalThis.__dshTavernT?.("fateDiceTabSettings.c8d2ec99") ?? "最多 3 次（默认）：兼顾复杂连招与多线行动的经典上限。")
         ], 3, v => Number(v) || 3),
         h(FdCollapse, {
-          title: (globalThis.__dshTavernT?.("fateDiceTabSettings.7ebdb91e") ?? "📖 三种方案完整详解与横向对比"),
+          title: (globalThis.__dshTavernT?.("fateDiceTabSettings.7ebdb91e") ?? "三种方案完整详解与横向对比"),
           sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.5249b98e") ?? "点击展开查看全部方案差异，随时按需切换")
         }, ['decompose', 'agent-tool', 'hybrid-tape'].map(key => {
           const item = FD_MULTI_CHECK_MODE_DETAILS[key]
@@ -182,7 +182,7 @@ function SettingsTab(props) {
             h('p', { className: 'fd-mode-line is-note' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.4c956186") ?? "注意：")), item.note))
         }))) : null),
 
-    h(WorkbenchSection, {
+    h(WorkbenchSection, { settings: true,
       title: (globalThis.__dshTavernT?.("fateDiceTabSettings.cd2f12fd") ?? "✦ 失败时暂停发送"),
       note: (globalThis.__dshTavernT?.("fateDiceTabSettings.cf99e8fd") ?? "默认关闭 · 开启后失败先问你要不要逆命"),
       help: [

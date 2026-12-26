@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Build and copy this working tree into the installed desktop Tavern.
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statfsSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statfsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { installBundledTavernPlugins } from './bundled-tavern-plugins.mjs'
+import { moveStcontextSettingsToPluginManager } from '../tavern-plugin/lib/domain/bundled-plugin-release.js'
+import { BUNDLED_TAVERN_PLUGINS, installedPluginDigest, SOURCE_FILE, installBundledTavernPlugins } from './bundled-tavern-plugins.mjs'
 import installationLocation from './installation-location.cjs'
 import { resolveTavernDataRoot } from '../tavern-plugin/lib/domain/tavern-data.js'
 
@@ -20,6 +21,57 @@ function run(command, args, options) {
   const result = spawnSync(command, args, { windowsHide: true, encoding: 'utf8', ...options })
   if (result.error || result.status !== 0) throw new Error(result.error?.message || result.stderr || `${command} 退出码 ${result.status}`)
   return result.stdout || ''
+}
+
+// The desktop loader imports installed clients, not the distribution copies.
+// Preserve separately installed backends, settings and disabled markers.
+export function syncBuiltinClients({ target, dataRoot }) {
+  const updated = []
+  const plugins = path.join(dataRoot, 'plugins')
+  if (!lstatSync(plugins, { throwIfNoEntry: false })?.isDirectory()) return updated
+  for (const { folder, source, packageName } of BUNDLED_TAVERN_PLUGINS) {
+    const active = path.join(plugins, folder)
+    const bundle = path.join(target, ...source)
+    const marker = path.join(active, SOURCE_FILE)
+    const client = path.join(active, 'client.js')
+    if (!lstatSync(active, { throwIfNoEntry: false })?.isDirectory()
+      || !lstatSync(marker, { throwIfNoEntry: false })?.isFile()
+      || !lstatSync(client, { throwIfNoEntry: false })?.isFile()
+      || !existsSync(path.join(bundle, 'client.js'))) continue
+    const record = JSON.parse(readFileSync(marker, 'utf8'))
+    if (record.kind !== 'builtin' || !record.bundled || existsSync(path.join(active, '.git'))) continue
+    const pkg = JSON.parse(readFileSync(path.join(bundle, 'package.json'), 'utf8'))
+    const installed = JSON.parse(readFileSync(path.join(active, 'package.json'), 'utf8'))
+    if (pkg.name !== packageName || installed.name !== packageName || installed.version !== pkg.version || record.version !== pkg.version) {
+      console.warn('保留独立版本：' + folder)
+      continue
+    }
+    const original = readFileSync(path.join(bundle, 'client.js'), 'utf8')
+    const next = packageName === 'dsh-tavern-STcontext' ? moveStcontextSettingsToPluginManager(original) : original
+    const previous = readFileSync(client, 'utf8')
+    if (previous === next) continue
+    if (installedPluginDigest(active) !== (record.devDigest || record.digest)) {
+      console.warn('保留本地修改，未同步插件前端：' + folder)
+      continue
+    }
+    replaceFile(client, next)
+    try {
+      if (readFileSync(client, 'utf8') !== next) throw new Error('插件前端校验失败：' + folder)
+      record.devDigest = installedPluginDigest(active)
+      replaceFile(marker, JSON.stringify(record, null, 2) + '\n')
+    } catch (error) {
+      replaceFile(client, previous)
+      throw error
+    }
+    updated.push(folder)
+  }
+  return updated
+}
+
+function replaceFile(file, content) {
+  const temp = file + '.dev-sync-' + process.pid
+  writeFileSync(temp, content, { flag: 'wx', mode: 0o600 })
+  try { renameSync(temp, file) } finally { rmSync(temp, { force: true }) }
 }
 
 export function syncDesktop({ sourceRoot = ROOT, home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), build = true, achievementsOnly = false } = {}) {
@@ -75,7 +127,8 @@ export function syncDesktop({ sourceRoot = ROOT, home = process.env.DSH_HOME || 
     }
     return { target, copied, medalPlugin: plugin.target }
   }
-  return { target, copied }
+  const clients = syncBuiltinClients({ target, dataRoot: resolveTavernDataRoot({ dshHome: home }) })
+  return { target, copied, clients }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -84,6 +137,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (args.length && (args.length !== 1 || args[0] !== '--achievements')) throw new Error('用法：npm run sync:desktop -- [--achievements]')
     const result = syncDesktop({ achievementsOnly: args.length === 1 })
     console.log(`已同步 ${result.copied} 个程序文件到 ${result.target}。`)
+    if (result.clients?.length) console.log('已更新实际加载的插件前端：' + result.clients.join('、'))
     if (result.medalPlugin) console.log('成就插件已同步到 ' + result.medalPlugin)
     console.log('请完全退出并重新打开桌面版酒馆。')
   } catch (error) { console.error('同步失败：' + error.message); process.exitCode = 1 }

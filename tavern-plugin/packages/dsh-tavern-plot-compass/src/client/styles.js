@@ -10,29 +10,12 @@ const PC_STYLE_ID = 'dsh-tavern-plot-compass-styles'
 
 const PC_CSS_TEXT = `
 /* @shared-workbench-css */
+.pc-tool-error { color: var(--pc-bad); }
+.pc-actions-end { justify-content: flex-end; }
 
 /* ---------- 顶栏与页签条 ---------- */
-.pc-wb-head, .pc-wb-head-left { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; }
-.pc-wb-head { justify-content: space-between; gap: 8px; }
-.pc-wb-head-left { gap: 10px; }
 
-.pc-tabbar {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px; padding: 3px; border-radius: 12px;
-  background: var(--pc-fill); border: 1px solid var(--pc-line-soft);
-}
-.pc-tabbar.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.pc-tabbar.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .pc-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 999px; background: var(--pc-ok); }
-.pc-tab.has-pin .pc-tab-title { color: var(--pc-ok); }
-.pc-tab-title { font-size: 12.5px; font-weight: 650; line-height: 1.25; }
-.pc-tab small { font-size: 10.5px; opacity: 0.72; font-weight: 500; line-height: 1.2; }
-
-/* ---------- 分组高亮 / 徽章 / 芯片 / 输入 ---------- */
-.pc-section.is-accent {
-  border-color: color-mix(in oklab, var(--pc-ok) 40%, transparent);
-  background: color-mix(in oklab, var(--pc-ok) 8%, var(--pc-fill));
-}
 .pc-badge-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pc-chip-group { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .pc-input.is-inline { flex: 1 1 150px; width: auto; min-width: 0; }
@@ -40,12 +23,6 @@ const PC_CSS_TEXT = `
 .pc-field { display: flex; flex-direction: column; gap: 5px; }
 .pc-hint { font-size: 11.5px; opacity: 0.66; margin: 0; line-height: 1.55; }
 .pc-digest { margin: 0; font-size: 12.5px; line-height: 1.55; }
-.pc-divider { height: 1px; background: var(--pc-line-soft); margin: 2px 0; }
-.pc-empty {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
-  padding: 14px 12px; border-radius: 12px; border: 1px dashed var(--pc-line); background: var(--pc-fill);
-}
-.pc-empty p { margin: 0; }
 
 /* ---------- 提示条 / 告警 / 浮动 toast ---------- */
 .pc-alert {
@@ -110,16 +87,7 @@ const PC_CSS_TEXT = `
 
 /* ---------- 路线卡片 / 节拍 / 目标 ---------- */
 .pc-cards { display: flex; flex-direction: column; gap: 10px; }
-.pc-card {
-  display: flex; flex-direction: column; gap: 8px; padding: 11px; border-radius: 12px;
-  border: 1px solid var(--pc-line-soft); background: var(--pc-fill);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-.pc-card.is-pinned {
-  border-color: color-mix(in oklab, var(--pc-ok) 58%, transparent);
-  background: color-mix(in oklab, var(--pc-ok) 6%, var(--pc-fill));
-  box-shadow: 0 2px 10px color-mix(in oklab, var(--pc-ok) 12%, transparent);
-}
+.pc-card { display: flex; flex-direction: column; gap: 8px; }
 .pc-card-head { display: flex; flex-direction: column; gap: 5px; }
 .pc-card-titles { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
 .pc-route-tag { font-size: 12px; font-weight: 700; color: var(--pc-ok); }
@@ -134,12 +102,7 @@ const PC_CSS_TEXT = `
 .pc-step-list, .pc-prereq-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .pc-prereq-list li { font-size: 12px; line-height: 1.5; opacity: 0.85; padding-left: 12px; position: relative; }
 .pc-prereq-list li::before { content: '•'; position: absolute; left: 2px; color: var(--pc-accent); }
-.pc-step-btn {
-  appearance: none; width: 100%; text-align: left; display: flex; align-items: flex-start; gap: 6px;
-  padding: 4px 6px; border: 0; border-radius: 7px; background: transparent;
-  color: inherit; font: inherit; font-size: 12px; line-height: 1.45; cursor: pointer;
-}
-.pc-step-btn:hover:not(:disabled) { background: var(--pc-fill-strong); }
+.pc-step-btn { justify-content: flex-start; text-align: left; white-space: normal; }
 .pc-step-list li.is-done .pc-step-text { text-decoration: line-through; opacity: 0.56; }
 .pc-check { flex: none; color: var(--pc-ok); font-weight: 700; width: 14px; }
 .pc-step-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
@@ -218,7 +181,6 @@ const PC_CSS_TEXT = `
   font-size: 11px; opacity: 0.62; padding: 2px 0;
 }
 .pc-feed-divider::before, .pc-feed-divider::after { content: ''; flex: 1 1 0; height: 1px; background: var(--pc-line-soft); }
-.pc-brainstorm-empty { margin-top: 4px; }
 
 .pc-chat-msg { display: flex; flex-direction: column; gap: 5px; max-width: 94%; }
 .pc-chat-msg.is-user { align-self: flex-end; align-items: flex-end; }
@@ -483,11 +445,9 @@ const PC_CSS_TEXT = `
   .pc-brainstorm-composer { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 720px) {
-  .pc-wb-top { gap: 6px; padding-bottom: 6px; }
   .pc-row { align-items: flex-start; }
 }
 
-.pc-tab { flex-direction: column; min-width: 0; white-space: normal; }
 `
 
 function pcEnsureStyleInjected() {

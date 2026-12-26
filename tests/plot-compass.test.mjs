@@ -997,7 +997,7 @@ test('剧情罗盘条目上限 RPC 全链路与客户端面板契约', async () 
   mounted.dispose()
 })
 
-test('剧情罗盘面板：命运之骰同款工作台双页签与 ? / × 详细说明展开收起', async t => {
+test('剧情罗盘面板：工作台页签与组件库帮助浮层展开收起', async t => {
   const { JSDOM } = await import('jsdom')
   const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
   const restore = []
@@ -1079,21 +1079,18 @@ test('剧情罗盘面板：命运之骰同款工作台双页签与 ? / × 详细
   assert.match(host.textContent, /阻力：底座下压着半截断符 ｜ 达成：神龛挪开露出暗道入口/)
   assert.match(host.textContent, /节拍进度：第 1 轮 \/ 约 2 轮/)
 
-  // 顶栏 ? 点开变 × 并展示多段说明，点「收起」还原
-  const topHelp = host.querySelector('button.pc-help-btn')
-  assert.equal(topHelp.textContent, '?')
-  await act(async () => { topHelp.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  assert.equal(topHelp.textContent, '×')
-  const pop = host.querySelector('.pc-help-pop')
-  assert.ok(pop)
-  assert.ok(pop.querySelectorAll('.pc-help-line').length >= 3)
-  await act(async () => { pop.querySelector('button.pc-help-close').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  assert.equal(host.querySelectorAll('.pc-help-pop').length, 0)
-  assert.equal(topHelp.textContent, '?')
+  const topHelp = host.querySelector('button[aria-label="剧情罗盘说明"]')
+  assert.ok(topHelp)
+  const tip = () => dom.window.document.querySelector('[role="tooltip"]')
+  assert.equal(tip(), null)
+  await act(async () => { topHelp.click() })
+  assert.ok(tip()?.textContent.length > 30)
+  await act(async () => { topHelp.click() })
+  assert.equal(tip(), null)
 
   // 第一页头部包含「游玩类型标签」与「目标导向」及其独立问号
-  for (const label of ['查看说明：游玩类型标签', '查看说明：目标导向']) {
-    const btn = [...host.querySelectorAll('button.pc-help-btn')].find(b => b.getAttribute('aria-label') === label)
+  for (const label of ['游玩类型标签说明', '目标导向说明']) {
+    const btn = [...host.querySelectorAll('button[aria-label]')].find(b => b.getAttribute('aria-label') === label)
     assert.ok(btn, `路线与推演页头部应当存在 ${label}`)
   }
 
@@ -1104,17 +1101,17 @@ test('剧情罗盘面板：命运之骰同款工作台双页签与 ? / × 详细
   assert.ok(host.querySelector('.pc-brainstorm-layout'), '脑爆页签应渲染独立全高工作台容器')
   assert.match(host.textContent, /当前局势定格/)
   assert.match(host.textContent, /雨夜暂歇破庙，神龛后似有异响。/)
-  assert.ok([...host.querySelectorAll('button.pc-help-btn')].some(b => b.getAttribute('aria-label') === '查看说明：脑爆灵感'))
+  assert.ok([...host.querySelectorAll('button[aria-label]')].some(b => b.getAttribute('aria-label') === '脑爆灵感说明'))
 
-  // 切回「路线」页签并点击路线卡「💬 带此路线去脑爆」，验证自动切入聚焦态并附带上下文发消息
+  // 切回「路线」页签并点击路线卡「带此路线去脑爆」，验证自动切入聚焦态并附带上下文发消息
   const routesTabBtn = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('路线'))
   await act(async () => { routesTabBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  const focusBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '💬 带此路线去脑爆')
-  assert.ok(focusBtn, '路线卡片应提供「💬 带此路线去脑爆」联动按钮')
+  const focusBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '带此路线去脑爆')
+  assert.ok(focusBtn, '路线卡片应提供「带此路线去脑爆」联动按钮')
   await act(async () => { focusBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   assert.ok(host.querySelector('.pc-focus-banner'), '点击后应自动切入脑爆页签并显示路线聚焦横幅')
   assert.match(host.textContent, /正在围绕此路线脑爆/)
-  assert.match(host.textContent, /📎 引用：〔探神龛〕挪开神龛查探密道/)
+  assert.match(host.textContent, /引用：〔探神龛〕挪开神龛查探密道/)
   const quickChip = [...host.querySelectorAll('button.pc-quick-chip')].find(b => b.textContent.includes('给反派加反制'))
   assert.ok(quickChip, '路线聚焦态应切换为路线专属快捷灵感芯片')
   await act(async () => { quickChip.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
@@ -1132,13 +1129,13 @@ test('剧情罗盘面板：命运之骰同款工作台双页签与 ? / × 详细
   assert.ok(settingsTab, '应当存在「设置」页签')
   await act(async () => { settingsTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   const callsBefore = calls.length
-  for (const label of ['查看说明：约束力度', '查看说明：推进节奏', '查看说明：盲盒防剧透模式', '查看说明：自动更新间隔', '查看说明：每层条目上限', '查看说明：推演模型']) {
-    const btn = [...host.querySelectorAll('button.pc-help-btn')].find(b => b.getAttribute('aria-label') === label)
+  for (const label of ['约束力度说明', '推进节奏说明', '盲盒防剧透模式说明', '自动更新间隔说明', '每层条目上限说明', '推演模型说明']) {
+    const btn = [...host.querySelectorAll('button[aria-label]')].find(b => b.getAttribute('aria-label') === label)
     assert.ok(btn, `设置页应当存在 ${label}`)
   }
-  const strengthHelp = [...host.querySelectorAll('button.pc-help-btn')].find(b => b.getAttribute('aria-label') === '查看说明：约束力度')
+  const strengthHelp = [...host.querySelectorAll('button[aria-label]')].find(b => b.getAttribute('aria-label') === '约束力度说明')
   await act(async () => { strengthHelp.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  assert.match(host.querySelector('.pc-help-pop').textContent, /软铺垫/)
+  assert.match(tip().textContent, /软铺垫/)
   assert.equal(calls.length, callsBefore)
 
   await act(async () => { root.unmount() })
@@ -1967,8 +1964,8 @@ test('剧情罗盘面板小说参考 UI：三页签保留原有问号、小说�
   assert.match(host.textContent, /全局叙事骨架库/)
   assert.match(host.textContent, /雨夜茶摊试探/)
 
-  // 点击「▶ 下一单元」微调游标
-  const nextUnitBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '▶ 下一单元')
+  // 点击「下一单元」微调游标
+  const nextUnitBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '下一单元')
   assert.ok(nextUnitBtn)
   await act(async () => { nextUnitBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
   assert.ok(calls.some(([name, args]) => name === 'plot-compass:set-novel-ref' && args.cursorUnit === 1))

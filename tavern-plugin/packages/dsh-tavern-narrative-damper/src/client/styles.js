@@ -12,13 +12,6 @@ const TND_CSS = String.raw`
 
 .tnd-wb-scroll > * { flex-shrink: 0; }
 
-.tnd-wb-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
 
 .tnd-input.is-num { width: 110px; }
 .tnd-input.is-inline { flex: 1 1 180px; width: auto; min-width: 0; }

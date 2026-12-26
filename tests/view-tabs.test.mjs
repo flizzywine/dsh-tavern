@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -48,7 +49,7 @@ test('顶部标签有固定的默认顺序，保存、读取和恢复时对话�
 })
 
 function loadModule(extra = {}) {
-  const context = vm.createContext(Object.assign({ React }, extra))
+  const context = vm.createContext(Object.assign({ React, tavernModernUi: loadWorkbenchUi() }, extra))
   vm.runInContext(moduleSource + '\nthis.api = { tavernViewTabItems, tavernViewTabEntries, tavernViewTabPlan, applyTavernViewTabRow, installTavernViewTabLayout, installTavernHostSessionHeaderViewTabs, TavernViewTabsSettings, tavernViewTabCatalog };', context)
   return context.api
 }

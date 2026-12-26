@@ -138,12 +138,9 @@ function TndPanel({ ui, gameId }) {
 function TndGamePanel({ ui, gameId }) {
   // game 为 null：面板没挂在某一局下（或宿主只支持全局），开关写全局；否则是这一局自己的覆盖值。
   const [state, setState] = useState({ loading: true, busy: false, config: null, game: null, error: '', notice: '' })
-  const [overviewHelpOpen, setOverviewHelpOpen] = useState(false)
-  const overviewHelpRef = React.useRef(null)
   const mounted = React.useRef(true)
   const toastTimer = React.useRef(null)
 
-  useEffect(() => { revealWorkbenchHelp(overviewHelpOpen, overviewHelpRef.current) }, [overviewHelpOpen])
 
   function flashNotice(message) {
     if (toastTimer.current) clearTimeout(toastTimer.current)
@@ -200,10 +197,7 @@ function TndGamePanel({ ui, gameId }) {
     : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")
 
   const topHead = h('div', { className: 'tnd-wb-top' },
-    h('div', { className: 'tnd-wb-head' },
-      h('h3', { className: 'tnd-wb-title' },
-        (globalThis.__dshTavernT?.("narrativeDamperPanel.98796320") ?? "⚖️ 叙事阻尼器"),
-        h(WorkbenchHelpToggle, { title: (globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"), open: overviewHelpOpen, onToggle: value => setOverviewHelpOpen(Boolean(value)) })),
+    h(kit.PanelHeader, { title: globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器", help: workbenchHelp(TND_HELP.overview) },
       h('div', { className: 'tnd-btn-row tnd-wb-toggle' },
         h(WorkbenchSwitch, {
           on: enabled,
@@ -220,11 +214,10 @@ function TndGamePanel({ ui, gameId }) {
           ' ',
           h(kit.Button, { key: 'reset', type: 'button', size: 'sm', disabled, onClick: () => { void runSave({ reset: true }) } },
             (globalThis.__dshTavernT?.("narrativeDamperPanel.8b205637") ?? "跟随全局默认")),
-        ]) : null,
-    overviewHelpOpen ? workbenchHelpPop((globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"), TND_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null)
+        ]) : null)
 
   if (!config) {
-    return h('div', { className: 'tnd-root tnd-workbench dt-scope', 'aria-busy': state.loading || undefined },
+    return h(kit.PanelPage, { className: 'tnd-root tnd-workbench dt-scope', 'aria-busy': state.loading || undefined },
       topHead,
       h('div', { className: 'tnd-wb-scroll' },
         h(kit.Card, { padding: 'sm', className: 'tnd-section' },
@@ -238,10 +231,10 @@ function TndGamePanel({ ui, gameId }) {
       ? h('div', { className: 'tnd-toast', role: 'status' }, state.notice)
       : null
 
-  return h('div', { className: 'tnd-root tnd-workbench dt-scope', 'aria-busy': state.loading || state.busy || undefined },
+  return h(kit.PanelPage, { className: 'tnd-root tnd-workbench dt-scope', 'aria-busy': state.loading || state.busy || undefined },
     topHead,
     h('div', { className: 'tnd-wb-scroll' },
-      h(WorkbenchSection, {
+      h(WorkbenchSection, { settings: true,
         title: (globalThis.__dshTavernT?.("narrativeDamperPanel.48fc2cc3") ?? "⚙️ 裁定与惯性设置"),
         helpTitle: (globalThis.__dshTavernT?.("narrativeDamperPanel.b173de81") ?? "裁定与惯性设置"),
         note: (globalThis.__dshTavernT?.("common.21f10d37") ?? "改动即时生效 · 自动保存"),
@@ -329,7 +322,7 @@ function TndGamePanel({ ui, gameId }) {
             onChange: value => { void savePatch({ fallbackStateForPlainCards: value }) }
           }))),
 
-      h(WorkbenchSection, {
+      h(WorkbenchSection, { settings: true,
         title: (globalThis.__dshTavernT?.("narrativeDamperPanel.policy") ?? "判定参数"),
         note: (globalThis.__dshTavernT?.("narrativeDamperPanel.location") ?? "在「设置 → 模型」中管理连接")
       },

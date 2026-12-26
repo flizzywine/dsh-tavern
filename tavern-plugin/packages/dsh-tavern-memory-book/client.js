@@ -81,14 +81,6 @@ window.__ModuleLoader__.load({
 .mb-panel *, .mb-status-card *, .mb-recall-line * { box-sizing: border-box; }
 
 /* 类别色标 */
-.mb-kind-badge {
-  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
-  font-size: 10.5px; font-weight: 600; line-height: 1.45; white-space: nowrap; border: 1px solid transparent;
-}
-.mb-kind-badge.is-person { color: #3b82f6; background: color-mix(in srgb, #3b82f6 13%, transparent); border-color: color-mix(in srgb, #3b82f6 30%, transparent); }
-.mb-kind-badge.is-event { color: #d97706; background: color-mix(in srgb, #d97706 13%, transparent); border-color: color-mix(in srgb, #d97706 30%, transparent); }
-.mb-kind-badge.is-thing { color: #0d9488; background: color-mix(in srgb, #0d9488 13%, transparent); border-color: color-mix(in srgb, #0d9488 30%, transparent); }
-.mb-kind-badge.is-promise { color: #9333ea; background: color-mix(in srgb, #9333ea 13%, transparent); border-color: color-mix(in srgb, #9333ea 30%, transparent); }
 
 /* ---------- 右侧栏「酒馆状态」统一状态卡片 ---------- */
 .mb-status-card {
@@ -122,25 +114,8 @@ window.__ModuleLoader__.load({
 .mb-status-actions .mb-btn { flex: 1 1 auto; }
 
 /* ---------- 独立「记忆簿」侧栏面板 ---------- */
-.mb-panel {
-  display: flex; flex-direction: column; gap: 10px;
-  height: 100%; min-height: 0; padding: 10px 10px 24px;
-  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-  font-size: 13px; line-height: 1.55;
-}
-.mb-header {
-  display: flex; flex-direction: column; gap: 8px;
-  padding: 10px 11px; border-radius: var(--mb-radius-lg);
-  border: 1px solid var(--mb-border-soft); background: var(--mb-surface);
-  transition: border-color 160ms var(--mb-ease), opacity 160ms var(--mb-ease);
-}
-.mb-header.is-disabled {
-  border-style: dashed;
-  background: color-mix(in srgb, var(--mb-surface) 72%, var(--mb-bg));
-}
-.mb-header-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-.mb-title-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.mb-title { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--mb-ink); letter-spacing: -0.15px; }
+.mb-panel { height: 100%; min-height: 0; overscroll-behavior: contain; }
+.mb-header { display: flex; flex-direction: column; gap: 8px; }
 .mb-header-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .mb-header-icons { display: flex; align-items: center; gap: 2px; flex: none; }
 .mb-paused-banner {
@@ -157,86 +132,23 @@ window.__ModuleLoader__.load({
 .mb-overview-dot { opacity: 0.45; }
 .mb-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-.mb-notice {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
-  padding: 7px 10px; border-radius: var(--mb-radius-md); font-size: 12px; line-height: 1.45;
-  border: 1px solid var(--mb-border); background: var(--mb-surface);
-}
-.mb-notice.is-ok {
-  color: var(--mb-ok); border-color: color-mix(in srgb, var(--mb-ok) 40%, transparent);
-  background: color-mix(in srgb, var(--mb-ok) 10%, transparent);
-}
-.mb-notice.is-error {
-  color: var(--mb-err); border-color: color-mix(in srgb, var(--mb-err) 45%, transparent);
-  background: color-mix(in srgb, var(--mb-err) 10%, transparent);
-}
 
 /* 搜索与筛选栏 */
 .mb-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .mb-chips { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 .mb-chip-count { font-size: 10.5px; opacity: 0.72; }
 
-/* 折叠设置抽屉 */
-.mb-drawer {
-  display: grid; grid-template-rows: 0fr; opacity: 0;
-  transition: grid-template-rows 200ms var(--mb-ease), opacity 180ms var(--mb-ease);
-}
-.mb-drawer.is-open { grid-template-rows: 1fr; opacity: 1; }
-.mb-drawer-inner { overflow: hidden; }
-.mb-settings-card {
-  display: flex; flex-direction: column; gap: 4px;
-  padding: 11px; border-radius: var(--mb-radius-lg);
-  border: 1px solid var(--mb-border-soft); background: var(--mb-surface);
-}
-.mb-settings-head {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-  padding-bottom: 6px; border-bottom: 1px solid var(--mb-border-soft); margin-bottom: 2px;
-}
-.mb-settings-title { font-size: 12.5px; font-weight: 650; color: var(--mb-ink); }
-.mb-settings-sub { font-size: 11px; color: var(--mb-subtle); }
-.mb-setting-row {
-  display: flex; flex-direction: column; gap: 3px;
-  padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--mb-border-soft) 55%, transparent);
-}
-.mb-setting-row:last-of-type { border-bottom: 0; }
-.mb-setting-main { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.mb-setting-label-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; flex: 1 1 130px; }
-.mb-setting-label { font-size: 12px; font-weight: 500; color: var(--mb-ink); }
-.mb-setting-desc { font-size: 11px; color: var(--mb-subtle); line-height: 1.45; margin: 0; }
-.mb-setting-control { display: inline-flex; align-items: center; gap: 5px; flex: none; }
-.mb-setting-num { width: 70px; padding: 3px 7px; font-size: 12px; text-align: center; }
-.mb-setting-select { max-width: 195px; padding: 3px 7px; font-size: 11.5px; }
-.mb-setting-unit { font-size: 11.5px; color: var(--mb-muted); }
-
-/* 原生风格开关 */
-.mb-settings-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-  padding-top: 8px; margin-top: 4px; border-top: 1px solid var(--mb-border-soft);
-}
-
-/* 新建条目卡片 */
-.mb-composer {
-  display: flex; flex-direction: column; gap: 8px;
-  padding: 11px; border-radius: var(--mb-radius-lg);
-  border: 1px solid var(--mb-accent-border); background: var(--mb-surface);
-}
+.mb-setting-control { display: inline-flex; align-items: center; gap: 6px; }
+.mb-setting-num { width: 80px; }
+.mb-setting-select { max-width: 195px; }
+.mb-composer { display: flex; flex-direction: column; gap: 8px; }
 .mb-composer-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .mb-composer-row > .mb-select { flex: 0 0 112px; width: auto; }
 .mb-composer-row > .mb-input { flex: 1 1 140px; width: auto; }
 
 /* 条目卡片列表 */
 .mb-list { display: flex; flex-direction: column; gap: 8px; }
-.mb-card {
-  display: flex; flex-direction: column; gap: 6px;
-  padding: 10px 11px; border-radius: var(--mb-radius-lg);
-  border: 1px solid var(--mb-border-soft); background: var(--mb-surface);
-  transition: border-color 140ms var(--mb-ease), box-shadow 140ms var(--mb-ease);
-}
-.mb-card:hover { border-color: var(--mb-border); }
-.mb-card.is-pinned {
-  border-color: color-mix(in srgb, var(--mb-accent) 45%, var(--mb-border-soft));
-  background: color-mix(in srgb, var(--mb-accent) 5%, var(--mb-surface));
-}
+.mb-card { display: flex; flex-direction: column; gap: 8px; }
 .mb-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 .mb-card-head-left { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
 .mb-card-head-right { display: flex; align-items: center; gap: 4px; flex: none; }
@@ -254,18 +166,10 @@ window.__ModuleLoader__.load({
 .mb-dialog-who { font-weight: 600; color: var(--mb-accent); }
 
 .mb-keys { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 1px; }
-.mb-key-tag {
-  font-size: 10.5px; padding: 1px 6px; border-radius: 5px;
-  background: color-mix(in srgb, currentColor 6%, transparent); color: var(--mb-muted);
-}
 
 .mb-card-foot {
   display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
-  padding-top: 5px; margin-top: 2px; border-top: 1px solid color-mix(in srgb, var(--mb-border-soft) 65%, transparent);
-}
-.mb-turn-badge {
-  font-size: 11px; color: var(--mb-subtle); padding: 1px 6px; border-radius: 5px;
-  background: color-mix(in srgb, currentColor 5%, transparent);
+
 }
 .mb-card-actions { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
 
@@ -330,20 +234,6 @@ window.__ModuleLoader__.load({
       return n < 1000 ? `${Math.round(n)}ms` : `${(n / 1000).toFixed(1)}s`
     }
 
-    function iconSvg(path, size = 14) {
-      return h('svg', {
-        viewBox: '0 0 24 24', width: size, height: size, fill: 'none',
-        stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round',
-        'aria-hidden': 'true', style: { flex: 'none' },
-      }, h('path', { d: path }))
-    }
-
-    const ICON_BOOK = 'M6 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 6 3.5zM8.5 3.5v17M12.5 3.5v6.5l2-1.4 2 1.4V3.5'
-    const ICON_REFRESH = 'M20 11a8 8 0 1 0 2 5.3M20 4v7h-7'
-    const ICON_ARROW_RIGHT = 'M9 6l6 6-6 6'
-    const ICON_SETTINGS = 'M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33a1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'
-
-    // 按局共享 showRecallLine 配置，供同步渲染的 registerTurnView 读取。
     const recallLineEnabled = new Map()
     function syncRecallLinePref(gameId, settings) {
       if (!gameId || !settings) return
@@ -389,31 +279,18 @@ window.__ModuleLoader__.load({
             field.unit ? h('span', { className: 'mb-setting-unit' }, field.unit) : null)
         }
 
-        return h('div', { key: field.key, className: 'mb-setting-row' },
-          h('div', { className: 'mb-setting-main' },
-            h('div', { className: 'mb-setting-label-wrap' },
-              h('span', { className: 'mb-setting-label' }, field.label),
-              overridden ? h(kit.Badge, { tone: 'accent' }, `本局：${shown}`) : null),
-            control),
-          field.desc ? h('p', { className: 'mb-setting-desc' }, field.desc) : null)
+        return h(kit.SettingRow, { key: field.key, title: field.label, description: field.desc },
+          overridden ? h(kit.Badge, { tone: 'accent' }, `本局：${shown}`) : null, control)
       }
 
-      return h('div', { className: 'mb-drawer' + (open ? ' is-open' : ''), 'aria-hidden': !open },
-        h('div', { className: 'mb-drawer-inner' },
-          h('div', { className: 'mb-settings-card' },
-            h('div', { className: 'mb-settings-head' },
-              h('span', { className: 'mb-settings-title' }, '全局默认设置'),
-              h('span', { className: 'mb-settings-sub' },
-                declared?.ok === false
-                  ? `当前版本无本局覆盖（${declared.error}）`
-                  : '仅改本局：本局设置 → 记住旧剧情')),
-            FIELDS.map(renderField),
-            h('div', { className: 'mb-settings-foot' },
-              h(kit.Button, {
-                type: 'button', className: 'mb-btn', variant: 'outline', size: 'sm', disabled: !!busy,
-                onClick: onClearSeen,
-              }, seenCount > 0 ? `清掉已提醒记录（${seenCount}）` : '清掉已提醒记录'),
-              h('span', { className: 'mb-settings-sub' }, '清掉后允许同一段剧情再次召回旧事')))))
+      if (!open) return null
+      return h(kit.Section, {
+        title: '全局默认设置', variant: 'settings',
+        description: declared?.ok === false ? `当前版本无本局覆盖（${declared.error}）` : '仅改本局：本局设置 → 记住旧剧情'
+      }, FIELDS.map(renderField),
+      h(kit.SettingRow, { title: '已提醒记录', description: '清掉后允许同一段剧情再次召回旧事' },
+        h(kit.Button, { size: 'sm', disabled: !!busy, onClick: onClearSeen },
+          seenCount > 0 ? `清掉已提醒记录（${seenCount}）` : '清掉已提醒记录')))
     }
 
     function NewEntry({ ui, gameId, onDone, onCancel, onNotify }) {
@@ -443,7 +320,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return h('div', { className: 'mb-composer' },
+      return h(kit.Card, { className: 'mb-composer' },
         h('div', { className: 'mb-composer-row' },
           h(kit.NativeSelect, {
             className: 'mb-select', 'aria-label': '记忆类型', value: draft.kind,
@@ -527,14 +404,14 @@ window.__ModuleLoader__.load({
         ? `第 ${item.from}${item.to && item.to !== item.from ? '–' + item.to : ''} 轮`
         : '未标出处'
 
-      return h('article', { className: 'mb-card' + (item.pinned ? ' is-pinned' : '') },
+      return h(kit.Card, { className: 'mb-card', role: 'article' },
         h('div', { className: 'mb-card-head' },
           h('div', { className: 'mb-card-head-left' },
-            h('span', { className: `mb-kind-badge is-${item.kind || 'event'}` }, KIND_TEXT[item.kind] || item.kind),
+            h(kit.Badge, { tone: 'neutral' }, KIND_TEXT[item.kind] || item.kind),
             item.when ? h('span', { className: 'mb-when' }, item.when) : null),
           h('div', { className: 'mb-card-head-right' },
-            item.pinned ? h(kit.Badge, { tone: 'accent', title: '已钉住：每轮必带' }, '📌 钉住') : null,
-            item.edited ? h(kit.Badge, { tone: 'neutral', title: '你改过，模型整理时不会覆盖' }, '✎ 已改') : null)),
+            item.pinned ? h(kit.Badge, { tone: 'accent', title: '已钉住：每轮必带' }, h(kit.Icon, { name: 'pin' }), '钉住') : null,
+            item.edited ? h(kit.Badge, { tone: 'neutral', title: '你改过，模型整理时不会覆盖' }, '已改') : null)),
         editing
           ? h('div', { className: 'mb-edit-form' },
             h('div', { className: 'mb-composer-row' },
@@ -593,10 +470,10 @@ window.__ModuleLoader__.load({
               : null,
             item.keys?.length
               ? h('div', { className: 'mb-keys' },
-                item.keys.map((key, index) => h('span', { key: index, className: 'mb-key-tag' }, key)))
+                item.keys.map((key, index) => h(kit.Badge, { key: index }, key)))
               : null,
             h('div', { className: 'mb-card-foot' },
-              h('span', { className: 'mb-turn-badge' }, turnText),
+              h(kit.Text, { variant: 'caption', tone: 'secondary' }, turnText),
               h('div', { className: 'mb-card-actions' },
                 item.from != null || item.to != null
                   ? h(kit.Button, {
@@ -758,23 +635,19 @@ window.__ModuleLoader__.load({
       const byKind = page?.stats?.byKind || {}
       const isEnabled = page?.settings?.on !== false
 
-      return h('div', { className: 'mb-panel dt-scope' },
-        h('header', { className: 'mb-header' + (!isEnabled ? ' is-disabled' : '') },
-          h('div', { className: 'mb-header-top' },
-            h('div', { className: 'mb-title-group' },
-              iconSvg(ICON_BOOK, 16),
-              h('h3', { className: 'mb-title' }, '记忆簿'),
-              page ? h(kit.Badge, { tone: 'accent' }, `${page.stats.total} 条`) : null),
+      return h(kit.PanelPage, { className: 'mb-panel dt-scope' },
+        h('div', { className: 'mb-header' },
+          h(kit.PanelHeader, { title: '记忆簿', badge: page ? h(kit.Badge, { tone: 'accent' }, `${page.stats.total} 条`) : null },
             h('div', { className: 'mb-header-controls' },
               h('div', { className: 'mb-header-icons' },
                 h(kit.Button, {
                   type: 'button', className: 'mb-btn', variant: 'ghost', size: 'sm', disabled: !!busy,
                   title: '刷新记忆簿', onClick: () => { reload(); loadCfg() },
-                }, iconSvg(ICON_REFRESH, 13), '刷新'),
+                }, h(kit.Icon, { name: 'refresh' }), '刷新'),
                 h(kit.Button, {
                   type: 'button', variant: showCfg ? 'soft' : 'ghost', size: 'sm', 'aria-pressed': !!showCfg,
                   onClick: () => setShowCfg(v => !v),
-                }, iconSvg(ICON_SETTINGS, 13), showCfg ? '收起设置' : '设置')))),
+                }, h(kit.Icon, { name: 'settings' }), showCfg ? '收起设置' : '设置')))),
           !isEnabled
             ? h('div', { className: 'mb-paused-banner', role: 'status' },
               '本局已暂停整理与召回，可在「本局设置 → 记住旧剧情」恢复。')
@@ -800,16 +673,16 @@ window.__ModuleLoader__.load({
             h(kit.Button, {
               type: 'button', variant: adding ? 'primary' : 'outline',
               disabled: !page?.turn, onClick: () => setAdding(v => !v),
-            }, adding ? '收起表单' : '＋ 记一条'),
+            }, adding ? '收起表单' : '记一条'),
             h(kit.Button, {
               type: 'button', className: 'mb-btn', variant: 'outline',
               disabled: !!busy || !allEntries.length, onClick: copyWorldbook,
             }, busy === 'export' ? '导出中…' : '导出世界书'))),
 
         notice
-          ? h('div', { className: `mb-notice is-${notice.type || 'ok'}`, role: notice.type === 'error' ? 'alert' : 'status' },
-            h('span', null, notice.text),
-            h(kit.Button, { type: 'button', size: 'sm', variant: 'ghost', 'aria-label': '关闭提示', onClick: () => setNotice(null) }, '×'))
+          ? h(kit.Alert, { tone: notice.type === 'error' ? 'error' : 'success',
+              action: h(kit.IconButton, { name: 'close', size: 'sm', label: '关闭提示', onClick: () => setNotice(null) })
+            }, notice.text)
           : null,
 
         adding
@@ -827,10 +700,10 @@ window.__ModuleLoader__.load({
         }),
 
         h('div', { className: 'mb-filters' },
-          h(kit.SearchInput, {
+          h(kit.Toolbar, { wrap: false, leading: h(kit.SearchInput, {
             label: '搜索记忆', placeholder: '搜标题、关键词、正文…', value: query, clearLabel: '清空搜索',
             onChange: event => setQuery(event.target.value), onClear: () => setQuery(''),
-          }),
+          }) }),
           h('div', { className: 'mb-chips' },
             h(kit.Button, {
               type: 'button', className: 'mb-chip', pill: true, size: 'sm', variant: !kind ? 'soft' : 'outline', 'aria-pressed': !kind,
@@ -922,8 +795,8 @@ window.__ModuleLoader__.load({
         h('div', { className: 'mb-status-top' },
           h('div', { className: 'mb-status-count-row' },
             h('span', { className: 'mb-status-count' }, `${page.stats.total} 条记忆`),
-            page.stats.pinned > 0 ? h(kit.Badge, { tone: 'accent' }, `📌 ${page.stats.pinned}`) : null,
-            page.stats.edited > 0 ? h(kit.Badge, { tone: 'neutral' }, `✎ ${page.stats.edited}`) : null),
+            page.stats.pinned > 0 ? h(kit.Badge, { tone: 'accent' }, h(kit.Icon, { name: 'pin' }), page.stats.pinned) : null,
+            page.stats.edited > 0 ? h(kit.Badge, { tone: 'neutral' }, `${page.stats.edited}`) : null),
           h(kit.Badge, { tone: page.mode === 'off' ? 'neutral' : 'success' }, modeLabel)),
 
         h('div', { className: 'mb-status-meta' },
@@ -935,7 +808,7 @@ window.__ModuleLoader__.load({
         feedback
           ? h('div', { className: `mb-status-feedback is-${feedback.type}`, role: feedback.type === 'error' ? 'alert' : 'status' },
             h('span', null, feedback.text),
-            h(kit.Button, { type: 'button', size: 'sm', variant: 'ghost', 'aria-label': '关闭提示', onClick: () => setFeedback(null) }, '×'))
+            h(kit.IconButton, { name: 'close', size: 'sm', label: '关闭提示', onClick: () => setFeedback(null) }))
           : null,
 
         h('div', { className: 'mb-status-actions' },
@@ -948,7 +821,7 @@ window.__ModuleLoader__.load({
             ? h(kit.Button, {
               type: 'button', className: 'mb-btn', variant: 'outline',
               onClick: openBookPanel,
-            }, '打开记忆簿', iconSvg(ICON_ARROW_RIGHT, 13))
+            }, '打开记忆簿', h(kit.Icon, { name: 'arrowRight' }))
             : null))
     }
 
@@ -997,7 +870,7 @@ window.__ModuleLoader__.load({
                   }
                 }
                 return h('div', { className: 'mb-recall-line' },
-                  h('span', { className: 'mb-recall-label' }, iconSvg(ICON_BOOK, 12), '想起'),
+                  h('span', { className: 'mb-recall-label' }, h(kit.Icon, { name: 'book' }), '想起'),
                   state.titles.map((title, index) => h(kit.Button, {
                     key: `t${index}`, type: 'button', className: 'mb-recall-chip',
                     title: '点击打开记忆簿', onClick: openPanel,

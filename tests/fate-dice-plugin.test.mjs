@@ -198,8 +198,8 @@ test('命运之骰标题旁的滑块按会话独立开启关闭，在两个页�
     hook = 0
     const tree = mod.WorkbenchPanel({ ui, gameId })
     const [header, tabBar] = tree.children[0].children
-    assert.match(header.children[0].children[0], /命运之骰/)
-    const slider = header.children[1].children[0]
+    assert.match(header.props.title, /命运之骰/)
+    const slider = header.children[0].children[0]
     const control = slider.type(slider.props)
     assert.equal(control.type, ui.ui.Switch)
     const toggle = control.props
@@ -1096,6 +1096,7 @@ test('逆命重投与孤注一掷：长按蓄力与点按即投具备差异化�
   assert.ok(triggered.at(-1)[1] > 0.7, `长按松手应产出高蓄力值(${triggered.at(-1)[1]})`)
 
   // React FdRerollActionBox 必须将 (mode, power) 两个参数完整转交给 onReroll
+  mod.apply({ tavernUi: { ui: loadWorkbenchUi().UI } })
   const boxTree = FdRerollActionBox({
     rerollState: { allowed: true, canFate: true, canPush: true, fatePoints: 2, fateMax: 3 },
     fate: { points: 2, max: 3 },

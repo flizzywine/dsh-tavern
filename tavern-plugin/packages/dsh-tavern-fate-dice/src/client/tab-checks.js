@@ -77,7 +77,7 @@ function ChecksTab(props) {
       .then(res => {
         if (res && res.ok && res.characterProfile) {
           if (actions && typeof actions.setProfile === 'function') actions.setProfile(res.characterProfile, res.contextSources)
-          if (notify) notify((globalThis.__dshTavernT?.("fateDiceTabChecks.b167217f") ?? "✨ 已根据角色卡 / 世界书 / MVU / 正文更新角色能力画像"))
+          if (notify) notify((globalThis.__dshTavernT?.("fateDiceTabChecks.b167217f") ?? "已根据角色卡 / 世界书 / MVU / 正文更新角色能力画像"))
         } else if (notify) {
           notify((res && res.error) || (globalThis.__dshTavernT?.("fateDiceTabChecks.c1fe5163") ?? "宿主暂未返回画像：进入对话完成一轮回复后会自动建立"))
         }
@@ -109,27 +109,26 @@ function ChecksTab(props) {
 
   return h(Fragment, null,
     h('div', { className: 'fd-badge-row' },
-      h(WorkbenchBadge, { tone: judge.available ? 'ok' : (settings.allowHeuristicFallback ? 'off' : 'warn') },
+      (judge.available || settings.allowHeuristicFallback) && h(WorkbenchBadge, { tone: judge.available ? 'ok' : 'off' },
         judge.available
-          ? `⚡ 决策模型：${judge.provider || (globalThis.__dshTavernT?.("fateDiceTabChecks.f2afde89") ?? "已就绪")}`
-          : (settings.allowHeuristicFallback ? (globalThis.__dshTavernT?.("fateDiceTabChecks.eea2a374") ?? "🧭 本地关键词兜底") : (globalThis.__dshTavernT?.("fateDiceTabChecks.5cad03dc") ?? "⚠️ 待配置阻尼决策模型"))),
+          ? `决策模型：${judge.provider || (globalThis.__dshTavernT?.("fateDiceTabChecks.f2afde89") ?? "已就绪")}`
+          : (globalThis.__dshTavernT?.("fateDiceTabChecks.eea2a374") ?? "本地关键词兜底")),
       h(WorkbenchBadge, { tone: damper.available ? (damper.linkage ? 'ok' : 'warn') : 'off' },
         damper.available
-          ? (damper.linkage ? (globalThis.__dshTavernT?.("fateDiceTabChecks.95703b04") ?? "⛓ 叙事阻尼器双向联动") : (globalThis.__dshTavernT?.("fateDiceTabChecks.6c6e6a8d") ?? "⛓ 阻尼器可用 · 未联动"))
-          : (globalThis.__dshTavernT?.("fateDiceTabChecks.6e795837") ?? "⛓ 未检测到叙事阻尼器")),
-      view.source === 'local' ? h(WorkbenchBadge, { tone: 'off' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.9960f6e4") ?? "🖥 本地配置模式")) : null),
+          ? (damper.linkage ? (globalThis.__dshTavernT?.("fateDiceTabChecks.95703b04") ?? "叙事阻尼器双向联动") : (globalThis.__dshTavernT?.("fateDiceTabChecks.6c6e6a8d") ?? "阻尼器可用 · 未联动"))
+          : (globalThis.__dshTavernT?.("fateDiceTabChecks.6e795837") ?? "未检测到叙事阻尼器")),
+      view.source === 'local' ? h(WorkbenchBadge, { tone: 'off' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.9960f6e4") ?? "本地配置模式")) : null),
     h(DecisionModelGuideBanner, { view, onRecheck, checking }),
 
     h(WorkbenchSection, {
-      title: (globalThis.__dshTavernT?.("fateDiceTabChecks.a8916aea") ?? "✦ 命运点与逆命重投"),
-      note: fate.points > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.e9b45e3b", { p0: fate.points, p1: fate.max }) : (`当前可用 ${fate.points}/${fate.max} 点`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.2ead4289") ?? "命运点已耗尽 · 仅可孤注一掷"),
+      title: (globalThis.__dshTavernT?.("fateDiceTabChecks.a8916aea") ?? "命运点与逆命重投"),
       help: [
         (globalThis.__dshTavernT?.("fateDiceTabChecks.b354f130") ?? "为什么需要命运点？如果点击酒馆「重新生成」就能无限重掷骰子，真骰检定就会退化成刷到满意为止的假随机。因此本插件默认锁死同楼层骰点（未改写行动直接点「重新生成正文」将 100% 复用首次真骰结果）。"),
         (globalThis.__dshTavernT?.("fateDiceTabChecks.d999ae4b") ?? "什么时候允许重投？必须同时满足 4 条铁律：① 仅限当前最新一轮楼层（历史楼层已锁定）；② 仅限非暗骰（感知/洞察类暗骰严禁看底牌悔棋）；③ 首次检定未达成成功（仅「代价成功 / 失败 / 大失败」可重投，已成功不可刷大成功）；④ 每个楼层最多重投 1 次。"),
-        (globalThis.__dshTavernT?.("fateDiceTabChecks.5add8a58") ?? "方式一【✦ 逆命重投（耗 1 点命运点）】：每局开局自带 2 点命运点（上限 3 点）。消耗 1 点即可无任何额外惩罚重掷一次真骰，适合关键剧情稳妥改命。"),
-        (globalThis.__dshTavernT?.("fateDiceTabChecks.c93ab6e6") ?? "方式二【🔥 孤注一掷（耗 0 点，高危搏命）】：当命运点用光，或你想省下命运点留给决战时，仍可强行搏命重投 1 次——但代价极重：① 若重投仍失败，普通失败将【强制恶化升级为大失败】并收紧叙事阻尼器配额；② 就算重投逆转成功，最高封顶为普通【成功】（不出无伤大成功），且系统会向正文强制注入挂彩负伤、体力/魔力透支或暴露行踪的实质代价！"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.5add8a58") ?? "方式一【逆命重投（耗 1 点命运点）】：每局开局自带 2 点命运点（上限 3 点）。消耗 1 点即可无任何额外惩罚重掷一次真骰，适合关键剧情稳妥改命。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.c93ab6e6") ?? "方式二【孤注一掷（耗 0 点，高危搏命）】：当命运点用光，或你想省下命运点留给决战时，仍可强行搏命重投 1 次——但代价极重：① 若重投仍失败，普通失败将【强制恶化升级为大失败】并收紧叙事阻尼器配额；② 就算重投逆转成功，最高封顶为普通【成功】（不出无伤大成功），且系统会向正文强制注入挂彩负伤、体力/魔力透支或暴露行踪的实质代价！"),
         (globalThis.__dshTavernT?.("fateDiceTabChecks.b90b79f2") ?? "命运点怎么恢复（厄运回充）？只有当你【不重投、坦然接受坏结果落盘结算】时才会回充：接受 1 次「大失败」立刻恢复 +1 点；或累计接受 2 次普通「失败」自动恢复 +1 点（最多存满 3 点）。"),
-        (globalThis.__dshTavernT?.("fateDiceTabChecks.b2475cb6") ?? "操作步骤：在本卡片下方或聊天楼层顶栏点开检定胶囊 → 点击「✦ 逆命重投」或「🔥 孤注一掷」掷出新点数 → 再点击聊天框下方的「重新生成正文」，AI 就会按新骰点重写本轮剧情。")
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.b2475cb6") ?? "操作步骤：在本卡片下方或聊天楼层顶栏点开检定胶囊 → 点击「逆命重投」或「孤注一掷」掷出新点数 → 再点击聊天框下方的「重新生成正文」，AI 就会按新骰点重写本轮剧情。")
       ].join('\n')
     },
       h('div', { className: 'fd-fate-hero' + (fate.points <= 0 ? ' is-empty' : '') },
@@ -141,8 +140,8 @@ function ChecksTab(props) {
             h('span', { className: 'fd-fate-num' }, `${fate.points} / ${fate.max}`)),
           h('span', { className: 'fd-fate-status' },
             fate.points > 0
-              ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.d089affc", { p0: fate.points }) : (`✨ 可用 ${fate.points} 次无惩罚逆命重投 · 请在下方「当前最新回合操作」点击按钮触发`))
-              : (globalThis.__dshTavernT?.("fateDiceTabChecks.095cb886") ?? "🔥 命运点已耗尽：本轮若需重投，请在下方点击高风险「孤注一掷」"))),
+              ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.d089affc", { p0: fate.points }) : (`可用 ${fate.points} 次无惩罚逆命重投 · 请在下方「当前最新回合操作」点击按钮触发`))
+              : (globalThis.__dshTavernT?.("fateDiceTabChecks.095cb886") ?? "命运点已耗尽：本轮若需重投，请在下方点击高风险「孤注一掷」"))),
         h('div', { className: 'fd-fate-charge' },
           h('div', { className: 'fd-fate-charge-head' },
             h('span', null, (globalThis.__dshTavernT?.("fateDiceTabChecks.1d85af52") ?? "厄运回充进度")),
@@ -153,39 +152,37 @@ function ChecksTab(props) {
       hasGame && latestTurn > 0
         ? h('div', { className: 'fd-fate-latest-box' },
           h('div', { className: 'fd-fate-latest-head' },
-            h('span', { className: 'fd-fate-latest-title' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.ffea13c7", { p0: latestTurn }) : (`🎯 当前最新回合操作（第 ${latestTurn} 轮）`)))),
+            h('span', { className: 'fd-fate-latest-title' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.ffea13c7", { p0: latestTurn }) : (`当前最新回合操作（第 ${latestTurn} 轮）`)))),
           h(TurnRollCapsule, {
             ui, gameId, turn: latestTurn, defaultOpen: true,
             emptyFallback: h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.5fe8ba6e") ?? "当前最新回合为免检定（或无待重投骰点）；发出下一条触发检定的行动后，可在此或楼层顶栏直接点击按钮重投。"))
           }))
         : h('div', { className: 'fd-fate-latest-box' },
-          h('span', { className: 'fd-fate-latest-title' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.801184e7") ?? "🎯 当前最新回合操作")),
+          h('span', { className: 'fd-fate-latest-title' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.801184e7") ?? "当前最新回合操作")),
           h('div', { className: 'fd-hint' }, hasGame
-            ? (globalThis.__dshTavernT?.("fateDiceTabChecks.34e6cd0b") ?? "发送一条行动消息触发检定后，若未达成功，将在此出现「✦ 逆命重投 / 🔥 孤注一掷」操作按钮。")
+            ? (globalThis.__dshTavernT?.("fateDiceTabChecks.34e6cd0b") ?? "发送一条行动消息触发检定后，若未达成功，将在此出现「逆命重投 / 孤注一掷」操作按钮。")
             : (globalThis.__dshTavernT?.("fateDiceTabChecks.4ba50135") ?? "进入对话后将在此展示最新回合检定结果与重投操作按钮。"))),
 
-      h('div', { className: 'fd-fate-footnote', role: 'note' },
-        h('span', { className: 'fd-fate-footnote-title' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.a1b0180c") ?? "📖 锁骰与重投规则说明")),
+      h('details', { className: 'fd-fate-footnote' },
+        h('summary', { className: 'fd-fate-footnote-title' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.a1b0180c") ?? "锁骰与重投规则说明")),
         h('p', { className: 'fd-fate-footnote-item' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.14c760e0") ?? "• 锁骰防刷：未改行动直接点「重新生成正文」必锁原骰；仅【最新楼层 · 非暗骰 · 首次未成功】开放 1 次重投，认栽吃瘪才能攒回命运点。")),
         h('p', { className: 'fd-fate-footnote-item' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.25bf7f0f") ?? "• 两种改命：耗 1 点命运点可无惩罚「逆命重投」；0 点「孤注一掷」若败强制恶化为大失败，就算翻盘也封顶普通成功且正文必写挂彩代价。")))),
 
-    h(WorkbenchSection, {
-      title: (globalThis.__dshTavernT?.("fateDiceTabChecks.ceaaf59b") ?? "⚡ 自动行动检定"),
-      note: (globalThis.__dshTavernT?.("fateDiceTabChecks.c004c1fd") ?? "发送前定难并投掷真骰"),
+    h(kit.SettingRow, {
+      title: globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定",
+      description: settings.alwaysRoll
+        ? globalThis.__dshTavernT?.("fateDiceTabChecks.ff485bb7") ?? "已开启「每轮必检定」：每次发送行动都会投骰"
+        : globalThis.__dshTavernT?.("fateDiceTabChecks.fd127035") ?? "想每轮都看到骰子？到「检定设置 › 每轮必检定」打开开关",
       help: [
         (globalThis.__dshTavernT?.("fateDiceTabChecks.473ceaaa") ?? "你在主聊天框照常发送一行行动描述后，插件会在生成正文前把它交给叙事阻尼器的决策模型评估本次行动的不确定性。"),
         (globalThis.__dshTavernT?.("fateDiceTabChecks.c2f5cff1") ?? "模型会结合【角色卡/玩家人设 + 启用世界书 + 当前 MVU 变量 + 近期正文】实时评定主角在该行动上的能力加减值（−2 ~ +3），并按处境裁定 5 档难度（极难 / 困难 / 普通 / 容易 / 极易）——无需任何手填技能表。"),
         (globalThis.__dshTavernT?.("fateDiceTabChecks.40da04d7") ?? "随后由密码学真随机数投骰，把骰面、总计、档位结论注入本轮上下文，再交还给宿主继续生成正文——整个过程不额外消耗一次主模型对话轮次。"),
-        (globalThis.__dshTavernT?.("fateDiceTabChecks.3ee02621") ?? "防刷与重投规则：同一楼层未改写行动时，点「重新生成」强制复用首次真骰结果。仅最新楼层、非暗骰、且首次未成功时允许重投 1 次——可花 1 点「✦ 命运点」稳妥逆命重投（坦然接受 1 次大失败或累计 2 次失败不重投自动回充 +1 点），或选「🔥 孤注一掷」（重投成功必带挂彩/透支代价，若仍失败则直接恶化为大失败）。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.3ee02621") ?? "防刷与重投规则：同一楼层未改写行动时，点「重新生成」强制复用首次真骰结果。仅最新楼层、非暗骰、且首次未成功时允许重投 1 次——可花 1 点「命运点」稳妥逆命重投（坦然接受 1 次大失败或累计 2 次失败不重投自动回充 +1 点），或选「孤注一掷」（重投成功必带挂彩/透支代价，若仍失败则直接恶化为大失败）。"),
         (globalThis.__dshTavernT?.("fateDiceTabChecks.d0a8974b") ?? "关闭本开关后不再自动检定：正文照常生成，只是没有骰子与难度裁定。")
       ].join('\n')
     },
-      h(WorkbenchRow, { plain: true, title: (globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定"), sub: (globalThis.__dshTavernT?.("fateDiceTabChecks.a807cea3") ?? "发送行动前毫秒定难并投掷密码学真骰，不额外占用对话轮次") },
-        h(WorkbenchSwitch, { on: Boolean(view.autoCheck), label: (globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定"), onChange: next => (actions && actions.setAutoCheck ? actions.setAutoCheck(next) : undefined) }),
-        h('div', { className: 'fd-hint' },
-          settings.alwaysRoll
-            ? (globalThis.__dshTavernT?.("fateDiceTabChecks.ff485bb7") ?? "已开启「每轮必检定」：每次发送行动都会投骰")
-            : (globalThis.__dshTavernT?.("fateDiceTabChecks.fd127035") ?? "想每轮都看到骰子？到「检定设置 › 每轮必检定」打开开关")))),
+      h(WorkbenchSwitch, { on: Boolean(view.autoCheck), label: globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定",
+        onChange: next => actions?.setAutoCheck?.(next) })),
 
     h(WorkbenchSection, {
       title: (globalThis.__dshTavernT?.("fateDiceTabChecks.6e3feef2") ?? "🎲 检定骰制"),
@@ -209,13 +206,13 @@ function ChecksTab(props) {
         (globalThis.__dshTavernT?.("fateDiceTabChecks.d349e532") ?? "本页没有任何需要你填写的数字表格：主角在每项行动上的能力加减值，全部由决策模型在「发送前检定」时实时评定。"),
         (globalThis.__dshTavernT?.("fateDiceTabChecks.a77ccc97") ?? "评定依据是四类上下文：① 角色卡 / 玩家人设；② 当前启用的世界书条目；③ MVU 实时变量（属性、状态、装备等）；④ 近期正文记忆。模型据此判断这次行动属于主角的强项、普通还是短板，并给出 −2 ~ +3 的能力档位。"),
         (globalThis.__dshTavernT?.("fateDiceTabChecks.019d7fa9") ?? "下方画像由后台在每轮结算时自动演进：受伤、突破、装备更替、关系变化都会让特长与短板随之增减，无需手动维护。"),
-        (globalThis.__dshTavernT?.("fateDiceTabChecks.27cfd542") ?? "「✨ 从本局设定与正文重新提取」会立刻让 AI 重新通读一遍上下文并重建画像，适合刚导入角色卡、刚改过世界书、或剧情发生重大转折后手动刷新一次。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.27cfd542") ?? "「从本局设定与正文重新提取」会立刻让 AI 重新通读一遍上下文并重建画像，适合刚导入角色卡、刚改过世界书、或剧情发生重大转折后手动刷新一次。"),
         (globalThis.__dshTavernT?.("fateDiceTabChecks.b813340e") ?? "画像只是给 AI 的参考快照，即使尚未建档，每轮发前检定依然会实时读取人设与 MVU 自动定加值——所以这里空着也完全不影响游玩。")
       ].join('\n')
     },
       h('div', { className: 'fd-profile-bar' },
         h(WorkbenchButton, { small: true, primary: true, disabled: !hasGame || refreshing, onClick: refresh },
-          refreshing ? (globalThis.__dshTavernT?.("fateDiceTabChecks.74399c15") ?? "提取中…") : (globalThis.__dshTavernT?.("fateDiceTabChecks.e888cdeb") ?? "✨ 从本局设定与正文重新提取")),
+          refreshing ? (globalThis.__dshTavernT?.("fateDiceTabChecks.74399c15") ?? "提取中…") : (globalThis.__dshTavernT?.("fateDiceTabChecks.e888cdeb") ?? "从本局设定与正文重新提取")),
         hasProfile && profile.updatedTurn ? h(WorkbenchBadge, { tone: 'off' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.36613d2f", { p0: profile.updatedTurn }) : (`更新于第 ${profile.updatedTurn} 轮`))) : null,
         !hasGame ? h('span', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.04e01e2f") ?? "进入对话后可用")) : null),
 
@@ -287,7 +284,7 @@ function ChecksTab(props) {
           recent.map(item => h('div', { key: `${item.turn}-${item.rolledAt}`, className: 'fd-list-item' },
             h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.7eea25f7", { p0: item.turn, p1: item.check }) : (`第 ${item.turn} 轮 · ${item.check}`))),
             h('span', { className: 'fd-btn-row' },
-              item.damper ? h('span', { className: 'fd-event-pill' }, (globalThis.__dshTavernT?.("common.23ad45bb") ?? "⛓ 阻尼")) : null,
+              item.damper ? h('span', { className: 'fd-event-pill' }, (globalThis.__dshTavernT?.("common.23ad45bb") ?? "阻尼")) : null,
               h('span', { className: 'fd-hint' }, item.hidden ? (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰") : `${item.total} ${item.tierLabel}`)))))
         : h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("common.06acebdd") ?? "本局尚无检定记录，发送一轮行动后开始记录"))),
 

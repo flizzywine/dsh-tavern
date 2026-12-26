@@ -9,8 +9,8 @@
 
 const FD_GATE_STATE = 'pre-send-gate'
 const FD_GATE_ACTION_LABEL = {
-  fate: (globalThis.__dshTavernT?.("fateDicePreSendGate.e65830cd") ?? "✦ 正在逆命重投…"),
-  push: (globalThis.__dshTavernT?.("fateDicePreSendGate.2c4614d2") ?? "🔥 正在孤注一掷…"),
+  fate: (globalThis.__dshTavernT?.("fateDicePreSendGate.e65830cd") ?? "正在逆命重投…"),
+  push: (globalThis.__dshTavernT?.("fateDicePreSendGate.2c4614d2") ?? "正在孤注一掷…"),
   accept: (globalThis.__dshTavernT?.("fateDicePreSendGate.8341dc2a") ?? "已记录：照常按原骰点发送正文…")
 }
 
@@ -301,11 +301,11 @@ function fdRenderPreSendGate(payload) {
 
   const actions = fdGateEl('div', 'fd-presend-actions' + (showFateSlot && showPushSlot ? ' has-pair' : ''), '', null, [
     modes.includes('fate')
-      ? makeHoldBtn('is-fate', 'fate', (globalThis.__dshTavernT?.("fateDicePreSendGate.4c28b083") ?? "✦ 逆命重投 · -1 命运点"),
+      ? makeHoldBtn('is-fate', 'fate', (globalThis.__dshTavernT?.("fateDicePreSendGate.4c28b083") ?? "逆命重投 · -1 命运点"),
         (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.935ee12f", { p0: points, p1: maxPoints }) : (`消耗 1 点命运点稳妥重掷（当前 ${points}/${maxPoints}）；长按可聚能蓄力`)))
-      : (points <= 0 ? fdGateEl('button', 'fd-presend-btn is-fate', (globalThis.__dshTavernT?.("fateDicePreSendGate.e13ba2f0") ?? "✦ 命运点已耗尽"), { type: 'button', disabled: true }) : null),
+      : (points <= 0 ? fdGateEl('button', 'fd-presend-btn is-fate', (globalThis.__dshTavernT?.("fateDicePreSendGate.e13ba2f0") ?? "命运点已耗尽"), { type: 'button', disabled: true }) : null),
     showPushSlot
-      ? makeHoldBtn('is-push', 'push', (globalThis.__dshTavernT?.("fateDicePreSendGate.e427c4c3") ?? "🔥 孤注一掷 · 0 点"),
+      ? makeHoldBtn('is-push', 'push', (globalThis.__dshTavernT?.("fateDicePreSendGate.e427c4c3") ?? "孤注一掷 · 0 点"),
         (globalThis.__dshTavernT?.("fateDicePreSendGate.1529f5be") ?? "不耗命运点强行一搏：失败会恶化为大失败，成功也要背负挂彩/透支代价；长按可熔炉蓄力"))
       : null,
     acceptBtn
@@ -323,7 +323,7 @@ function fdRenderPreSendGate(payload) {
       diceText ? fdGateEl('span', 'fd-presend-dice', diceText) : null
     ]),
     picker,
-    fdGateEl('div', 'fd-presend-fate', (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.77790a9d", { p0: points, p1: maxPoints }) : (`✦ 命运点 ${points}/${maxPoints} · 本轮限重投 1 次 · 拒绝重投将按失败推进正文`))),
+    fdGateEl('div', 'fd-presend-fate', (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.77790a9d", { p0: points, p1: maxPoints }) : (`命运点 ${points}/${maxPoints} · 本轮限重投 1 次 · 拒绝重投将按失败推进正文`))),
     notice,
     actions,
     fdGateEl('div', 'fd-presend-hint', (globalThis.__dshTavernT?.("fateDicePreSendGate.1578eea2") ?? "正文请求被按住，你选完才发送 · 长按重投可聚能蓄力"))

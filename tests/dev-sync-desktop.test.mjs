@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { syncDesktop } from '../bin/dev-sync-desktop.mjs'
+import { installedPluginDigest } from '../bin/bundled-tavern-plugins.mjs'
+import { syncDesktop, syncBuiltinClients } from '../bin/dev-sync-desktop.mjs'
 import { removeTreeSync } from '../bin/portable-fs.mjs'
 
 test('copies tracked and uncommitted runtime files while preserving desktop data and dependencies', t => {
@@ -71,4 +72,34 @@ test('achievement sync refreshes the launcher and the active bundled plugin whil
   assert.equal(readFileSync(path.join(data, 'plugin-data', previousName + '.json'), 'utf8'), 'existing collection')
   assert.equal(readFileSync(path.join(target, 'bin/unrelated.mjs'), 'utf8'), 'installed code')
   assert.equal(syncDesktop({ sourceRoot, home, achievementsOnly: true }).medalPlugin, active)
+})
+
+test('desktop sync refreshes only unchanged builtin clients and keeps the active backend and local edits', t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'desktop-client-sync-'))
+  t.after(() => removeTreeSync(root))
+  const name = 'dsh-tavern-story-director'
+  const bundle = path.join(root, 'tavern-plugin/packages', name)
+  const active = path.join(root, 'plugins', name)
+  for (const dir of [bundle, active]) {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+    writeFileSync(path.join(dir, 'client.js'), dir === active ? 'old' : 'new')
+  }
+  const client = path.join(active, 'client.js')
+  writeFileSync(path.join(active, 'index.js'), 'installed backend')
+  writeFileSync(path.join(active, '.tavern-disabled'), 'disabled')
+  const metadata = { kind: 'builtin', bundled: true, version: '1.0.0', digest: installedPluginDigest(active) }
+  const sync = () => syncBuiltinClients({ target: root, dataRoot: root })
+  assert.deepEqual(sync(), [])
+  writeFileSync(path.join(active, '.tavern-source.json'), JSON.stringify(metadata))
+  assert.deepEqual(sync(), [name])
+  assert.equal(readFileSync(client, 'utf8'), 'new')
+  writeFileSync(path.join(bundle, 'client.js'), 'next')
+  assert.deepEqual(sync(), [name])
+  assert.equal(readFileSync(client, 'utf8'), 'next')
+  assert.equal(readFileSync(path.join(active, 'index.js'), 'utf8'), 'installed backend')
+  assert.equal(readFileSync(path.join(active, '.tavern-disabled'), 'utf8'), 'disabled')
+  writeFileSync(client, 'player edit')
+  assert.deepEqual(sync(), [])
+  assert.equal(readFileSync(client, 'utf8'), 'player edit')
 })

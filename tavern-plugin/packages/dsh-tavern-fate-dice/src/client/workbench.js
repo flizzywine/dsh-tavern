@@ -91,25 +91,25 @@ function FreeRollCard(props) {
     sub: asEncounter ? (globalThis.__dshTavernT?.("fateDiceWorkbench.7f535e65") ?? "投出后自动附入下轮场景上下文（适合赶路/探索）") : (globalThis.__dshTavernT?.("fateDiceWorkbench.1a8d55a8") ?? "仅娱乐展示，不写入任何对话上下文")
   }, h(WorkbenchSwitch, { on: asEncounter, label: (globalThis.__dshTavernT?.("fateDiceWorkbench.cf03ffec") ?? "作为下轮局势 / 奇遇骰注入"), onChange: setAsEncounter })) : null,
   pendingEncounter ? h('div', { className: 'fd-profile-delta' },
-    (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.0d8964cf", { p0: pendingEncounter.expression, p1: pendingEncounter.total }) : (`✦ 下轮已挂载局势骰：${pendingEncounter.expression} = ${pendingEncounter.total}（下轮发送行动时自动生效）`)),
+    (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.0d8964cf", { p0: pendingEncounter.expression, p1: pendingEncounter.total }) : (`下轮已挂载局势骰：${pendingEncounter.expression} = ${pendingEncounter.total}（下轮发送行动时自动生效）`)),
     h(kit.Button, { type: 'button', size: 'sm', pill: true, onClick: clearEncounter }, (globalThis.__dshTavernT?.("fateDiceWorkbench.6ebc36f3") ?? "取消挂载"))) : null,
   h('div', { className: 'fd-btn-row' },
     ['2d6+1', '1d20', '1d100', '2d6', '1d6'].map(item => h(WorkbenchChip, { key: item, onClick: () => { setExpr(item); roll(item) } }, item))),
   h('div', { className: 'fd-btn-row' },
-    h('div', { style: { flex: '1 1 140px' } }, h(FdText, { value: expr, placeholder: (globalThis.__dshTavernT?.("fateDiceWorkbench.71e07d6c") ?? "骰子表达式，如 2d6+1 / 1d20 / 1d100"), mono: true, onChange: setExpr })),
+    h(kit.Stack, { grow: true }, h(FdText, { value: expr, placeholder: (globalThis.__dshTavernT?.("fateDiceWorkbench.71e07d6c") ?? "骰子表达式，如 2d6+1 / 1d20 / 1d100"), mono: true, onChange: setExpr })),
     h(kit.Button, {
       type: 'button',
       variant: 'primary', className: 'fd-hold-btn' + (holdCharge.charging ? ' is-charging' : ''),
       disabled: busy,
       title: (globalThis.__dshTavernT?.("fateDiceWorkbench.81ac996f") ?? "点击即投；长按按钮可激活 3D 旋涡蓄力，移出按钮取消"),
       ...holdCharge.bindProps
-    }, busy ? (globalThis.__dshTavernT?.("fateDiceWorkbench.72838168") ?? "投掷中…") : (holdCharge.charging ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.068274c4", { p0: holdCharge.chargePct }) : (`⚡ 蓄力 ${holdCharge.chargePct}%`)) : (globalThis.__dshTavernT?.("fateDiceWorkbench.d679191c") ?? "🎲 投掷 (长按蓄力)")))),
+    }, busy ? (globalThis.__dshTavernT?.("fateDiceWorkbench.72838168") ?? "投掷中…") : (holdCharge.charging ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.068274c4", { p0: holdCharge.chargePct }) : (`蓄力 ${holdCharge.chargePct}%`)) : (globalThis.__dshTavernT?.("fateDiceWorkbench.d679191c") ?? "投掷 (长按蓄力)")))),
   previewRoll ? h(Fd3DDiceStage, { roll: previewRoll, isFree: true, revealed: true, animation, compact: true, animateOnMount: Boolean(result), stageRef }) : null,
   result
-    ? h('div', { className: 'fd-row' },
-      h('div', { className: 'fd-row-main' },
-        h('span', { className: 'fd-row-title' }, `${result.expression} = ${result.total}`),
-        h('span', { className: 'fd-row-sub' }, `骰面 [${(result.dice || []).join(', ')}]${result.bonus ? (result.bonus > 0 ? ' +' : ' ') + result.bonus : ''}${result.local ? (globalThis.__dshTavernT?.("fateDiceWorkbench.a0c49b3e") ?? " · 本地模拟") : ''}`)),
+    ? h(kit.Inline, { justify: 'between', wrap: true, gap: 6 },
+      h(kit.Stack, { grow: true, gap: 4 },
+        h(kit.Text, { weight: 'medium' }, `${result.expression} = ${result.total}`),
+        h(kit.Text, { variant: 'caption', tone: 'secondary' }, `骰面 [${(result.dice || []).join(', ')}]${result.bonus ? (result.bonus > 0 ? ' +' : ' ') + result.bonus : ''}${result.local ? (globalThis.__dshTavernT?.("fateDiceWorkbench.a0c49b3e") ?? " · 本地模拟") : ''}`)),
       h('div', { className: 'fd-die-stage' },
         (result.dice || []).slice(0, 3).map((face, idx) => h(DieGlyph, { key: idx, sides: result.sides || 6, label: face, tier: 'success' }))))
     : h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceWorkbench.1667b785") ?? "仅输入骰子表达式，不涉及剧情行动文本 · 长按「投掷」按钮可体验 3D 蓄力甩投")))
@@ -118,7 +118,7 @@ function FreeRollCard(props) {
 /* 决策模型未就绪时的醒目引导横幅 */
 function DecisionModelGuideBanner(props) {
   const { view, onRecheck, checking } = props || {}
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const judge = (view && view.judgeStatus) || { available: false }
   if (judge.available) return null
 
@@ -133,19 +133,18 @@ function DecisionModelGuideBanner(props) {
     (globalThis.__dshTavernT?.("fateDiceWorkbench.137f0804") ?? "4. 若暂不想配置决策模型，也可前往「检定设置」开启「宿命序列真骰带」实现零小模型开销的多检定。")
   ]
 
-  return h('div', { className: 'fd-guide-banner', role: 'alert' },
-    h('div', { className: 'fd-guide-banner-head' },
-      h('span', { className: 'fd-guide-banner-title' }, title),
-      h('div', { className: 'fd-btn-row', style: { marginLeft: 'auto' } },
+  return h(kit.Alert, { tone: 'warning', role: 'alert', title: workbenchTitle(title) },
+    h(kit.Stack, { gap: 6 },
+      h(kit.Inline, { wrap: true, gap: 6 },
         h(WorkbenchButton, { small: true, primary: true, disabled: Boolean(checking), onClick: () => (typeof onRecheck === 'function' ? onRecheck() : undefined) },
-          checking ? (globalThis.__dshTavernT?.("fateDiceWorkbench.f2f55d74") ?? "检测中…") : (globalThis.__dshTavernT?.("fateDiceWorkbench.a7dad9b7") ?? "↻ 重新检测模型")),
-        h(WorkbenchChip, { onClick: () => setOpen(prev => !prev) }, open ? (globalThis.__dshTavernT?.("turnErrorControls.a86af73b") ?? "收起详情") : (globalThis.__dshTavernT?.("fateDiceWorkbench.1f43c288") ?? "展开详情")))),
+          checking ? (globalThis.__dshTavernT?.("fateDiceWorkbench.f2f55d74") ?? "检测中…") : (globalThis.__dshTavernT?.("fateDiceWorkbench.a7dad9b7") ?? "重新检测模型")),
+        h(kit.Button, { size: 'sm', variant: 'ghost', 'aria-expanded': open, onClick: () => setOpen(prev => !prev) }, open ? (globalThis.__dshTavernT?.("turnErrorControls.a86af73b") ?? "收起详情") : (globalThis.__dshTavernT?.("fateDiceWorkbench.1f43c288") ?? "展开详情")))),
     open
-      ? h('div', { className: 'fd-guide-banner-steps' }, steps.map((line, idx) => h('p', { key: idx, className: 'fd-guide-banner-step' }, line)))
-      : h('div', { className: 'fd-guide-banner-meta' },
+      ? h(kit.Stack, { gap: 4 }, steps.map((line, idx) => h(kit.Text, { key: idx, variant: 'caption' }, line)))
+      : h(kit.Text, { variant: 'caption', tone: 'secondary' },
         invalidConfig ? (globalThis.__dshTavernT?.("fateDiceWorkbench.5d3c410a") ?? "配置地址无效：请检查该提供方的接口地址格式") : (globalThis.__dshTavernT?.("fateDiceWorkbench.6a802209") ?? "尚未配置决策模型或 API Key")),
     judge.reason && !invalidConfig
-      ? h('div', { className: 'fd-guide-banner-meta' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.ad9422c4", { p0: String(judge.reason) }) : (`诊断信息：${String(judge.reason)}`)))
+      ? h(kit.Text, { variant: 'caption', tone: 'secondary' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.ad9422c4", { p0: String(judge.reason) }) : (`诊断信息：${String(judge.reason)}`)))
       : null)
 }
 
@@ -307,10 +306,9 @@ function WorkbenchPanel(props) {
     ? h(SettingsTab, { ui, gameId, hasGame, view, actions, notify, recheckModel })
     : h(ChecksTab, { ui, gameId, hasGame, view, actions, notify, checking, onRecheck: recheckModel })
 
-  return h('div', { className: 'fd-root fd-workbench dt-scope' },
+  return h(kit.PanelPage, { className: 'fd-root fd-workbench dt-scope' },
     h('div', { className: 'fd-wb-top' },
-      h('div', { className: 'fd-wb-head' },
-        h('h3', { className: 'fd-wb-title' }, (globalThis.__dshTavernT?.("common.4092b979") ?? "🎲 命运之骰")),
+      h(kit.PanelHeader, { title: (globalThis.__dshTavernT?.("common.4092b979") ?? "命运之骰").replace(/^🎲\s*/, '') },
         h('div', {
           className: 'fd-btn-row fd-wb-toggle',
           title: hasGame ? (enabled ? (globalThis.__dshTavernT?.("fateDiceWorkbench.0f5e2595") ?? "本会话已开启命运之骰，点击关闭") : (globalThis.__dshTavernT?.("fateDiceWorkbench.68e3d32e") ?? "点击为本会话开启命运之骰")) : (globalThis.__dshTavernT?.("fateDiceWorkbench.bf7d321a") ?? "进入对话后可按会话开启或关闭命运之骰")

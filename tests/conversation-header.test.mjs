@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -102,7 +103,7 @@ test('mobile header merges folded shortcuts and settings into single ⋯ export 
 
   const capacityCalls = []
   const context = vm.createContext({
-    React, ReactDOM, require: name => (name === 'react-dom' ? ReactDOM : null),
+    React, ReactDOM, tavernModernUi: loadWorkbenchUi(), require: name => (name === 'react-dom' ? ReactDOM : null),
     window: dom.window, document: dom.window.document,
     useTavernHeaderCatalog: () => [
       { id: 'dsh-tavern:conversation-settings', label: '本局设置' },

@@ -1,11 +1,5 @@
-/* FdHelp —— 独立用法：? 按钮点开后就在按钮下方就地渲染说明卡片 */
-function FdHelp(props) {
-  const { title, text, children } = props || {}
-  const [open, setOpen] = useState(false)
-  return h('span', { className: 'fd-help' + (open ? ' is-open' : '') },
-    h(WorkbenchHelpToggle, { title, open, onToggle: value => setOpen(Boolean(value)) }),
-    open ? workbenchHelpPop(title, children ?? text, () => setOpen(false)) : null
-  )
+function FdHelp({ title, text, children }) {
+  return h(kit.HelpTip, { title, label: title + '说明' }, workbenchHelp(children ?? text))
 }
 
 function FdText(props) {
@@ -33,19 +27,9 @@ function FdSelect(props) {
   list.map(opt => h('option', { key: String(opt.value), value: String(opt.value) }, String(opt.label || opt.value))))
 }
 
-function FdCollapse(props) {
-  const { title, sub, right, defaultOpen, children } = props || {}
-  const [open, setOpen] = useState(Boolean(defaultOpen))
-  return h('div', { className: 'fd-track' },
-    h('div', { className: 'fd-track-head' },
-      h(kit.Button, {
-        type: 'button',
-        size: 'sm', variant: 'ghost',
-        onClick: () => setOpen(prev => !prev),
-        'aria-expanded': open ? 'true' : 'false'
-      }, open ? '▾ ' + String(title || '') : '▸ ' + String(title || '')),
-      sub ? h('span', { className: 'fd-hint' }, sub) : null,
-      right ? h('div', { className: 'fd-btn-row' }, right) : null),
-    open ? h('div', { className: 'fd-track-body' }, children) : null
-  )
+function FdCollapse({ title, sub, right, defaultOpen, children }) {
+  return h(kit.Section, {
+    title: workbenchTitle(title), description: sub, action: right, variant: 'plain',
+    collapsible: true, defaultOpen: Boolean(defaultOpen), keepMounted: true
+  }, h(kit.Stack, { gap: 8 }, children))
 }

@@ -9,7 +9,6 @@ const CSS_TEXT = `
 
 /* ---------- 右侧栏工作台 ---------- */
 .fd-workbench > .fd-toast { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 5; box-shadow: var(--fd-shadow); }
-.fd-wb-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .fd-badge-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .fd-chip-group { display: flex; flex-wrap: wrap; gap: 5px; }
 .fd-field { display: flex; flex-direction: column; gap: 4px; }
@@ -26,9 +25,6 @@ const CSS_TEXT = `
   position: sticky; bottom: 0; font-size: 11.5px; padding: 6px 10px; border-radius: 9px;
   background: var(--fd-fill-strong); border: 1px solid var(--fd-line);
 }
-.fd-track { border-radius: 10px; border: 1px solid var(--fd-line-soft); background: var(--fd-fill); overflow: hidden; }
-.fd-track-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border-bottom: 1px solid var(--fd-line-soft); }
-.fd-track-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 9px; }
 .fd-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
 
 /* ---------- 输入栏上方非阻塞揭晓动效条 ---------- */
@@ -78,11 +74,7 @@ const CSS_TEXT = `
 
 /* ---------- 楼层折叠胶囊 & 状态卡 & 说明气泡 ---------- */
 .fd-turn-capsule { margin-bottom: 8px; border-radius: 10px; border: 1px solid var(--fd-line-soft); background: var(--fd-fill); overflow: hidden; color: var(--dsh-ink, inherit); }
-.fd-turn-head {
-  width: 100%; min-height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 5px 10px; border: none; background: transparent; color: inherit;
-  font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; touch-action: manipulation;
-}
+.fd-turn-head { justify-content: space-between; }
 .fd-turn-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
 .fd-turn-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fd-turn-details {
@@ -92,24 +84,20 @@ const CSS_TEXT = `
 .fd-turn-dt { opacity: 0.6; white-space: nowrap; }
 .fd-turn-dd { margin: 0; word-break: break-word; }
 .fd-status { display: flex; flex-direction: column; gap: 9px; font-size: 12.5px; color: var(--dsh-ink, inherit); }
-.fd-help { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; vertical-align: middle; }
-.fd-help.is-open { flex: 1 1 100%; }
 
 /* ---------- 琥珀色引导横幅（未配置决策模型） ---------- */
 .fd-guide-banner {
   display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; color: inherit;
   border: 1px solid color-mix(in oklab, var(--fd-warn) 44%, transparent);
   background: color-mix(in oklab, var(--fd-warn) 14%, var(--fd-surface, transparent));
-  box-shadow: 0 3px 14px color-mix(in oklab, var(--fd-warn) 16%, transparent);
+
   animation: fd-rise 0.2s ease-out both;
 }
 .fd-guide-banner.is-lite { gap: 4px; padding: 8px 10px; border-radius: 10px; box-shadow: none; cursor: pointer; touch-action: manipulation; }
 .fd-guide-banner-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fd-guide-banner-icon { flex: 0 0 auto; font-size: 15px; line-height: 1; }
 .fd-guide-banner-title { font-size: 12.5px; font-weight: 700; line-height: 1.5; color: color-mix(in oklab, var(--fd-warn) 72%, currentColor); word-break: break-word; }
-.fd-guide-banner-steps { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; }
 .fd-guide-banner-step { margin: 0; font-size: 11.5px; line-height: 1.72; word-break: break-word; opacity: 0.94; }
-.fd-guide-banner-meta { font-size: 11px; line-height: 1.6; opacity: 0.72; word-break: break-word; }
 
 /* ---------- AI 角色能力画像 ---------- */
 .fd-profile-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -149,25 +137,7 @@ const CSS_TEXT = `
 .fd-floor-head-slot { display: inline-flex; align-items: center; }
 .dsh-tavern-story-row-actions > .fd-floor-head-slot { flex: 0 0 100%; opacity: 1 !important; margin-top: 2px; }
 .dsh-tavern-story-row-actions > .fd-floor-panel-slot { flex: 0 0 100%; opacity: 1 !important; }
-.fd-floor-pill {
-  --fd-pill-color: #3f9d68;
-  display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--fd-pill-color) 34%, var(--dsw-alias-border-l2, rgba(128,128,142,0.28)));
-  border-radius: 999px; background: color-mix(in srgb, var(--fd-pill-color) 10%, transparent);
-  color: var(--dsw-alias-label-secondary, inherit); font: inherit; font-size: 11px; line-height: 18px;
-  cursor: pointer; user-select: none; white-space: nowrap;
-  transition: background .15s ease, border-color .15s ease, color .15s ease;
-}
-.fd-floor-pill:hover {
-  background: color-mix(in srgb, var(--fd-pill-color) 18%, transparent);
-  border-color: color-mix(in srgb, var(--fd-pill-color) 52%, var(--dsw-alias-border-l2, rgba(128,128,142,0.36)));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-.fd-floor-pill[data-expanded="true"] {
-  background: color-mix(in srgb, var(--fd-pill-color) 20%, transparent);
-  border-color: color-mix(in srgb, var(--fd-pill-color) 60%, var(--dsw-alias-border-l2, rgba(128,128,142,0.42)));
-  color: var(--dsw-alias-label-primary, inherit);
-}
+.fd-floor-pill { max-width: 100%; --fd-pill-color: var(--fd-accent); }
 .fd-floor-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--fd-pill-color); flex: none; }
 .fd-floor-pill[data-tone="skipped"] { border-style: dashed; color: var(--dsw-alias-label-tertiary, inherit); }
 .fd-floor-pill[data-tone="skipped"] .fd-floor-dot { background: transparent; box-sizing: border-box; border: 1.5px solid var(--fd-pill-color); }
@@ -204,50 +174,17 @@ const CSS_TEXT = `
 
 /* ---------- 输入栏左下角悬浮骰子胶囊与弹出裁定小窗 ---------- */
 .fd-composer-dock-wrap { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.fd-floor-pill.fd-composer-pill {
-  height: auto; min-height: 24px; padding: 3px 9px; font-size: 12px; line-height: 1.4;
-  max-width: min(100%, 340px); overflow: hidden; text-overflow: ellipsis; backdrop-filter: blur(6px);
-}
-.fd-floor-pill.fd-composer-pill[data-tone="idle"] {
-  --fd-pill-color: var(--dsh-tavern-accent, #b9824a); border-color: transparent; background: transparent;
-  color: var(--dsw-alias-label-primary, inherit);
-}
-.fd-floor-pill.fd-composer-pill[data-tone="idle"]:hover,
-.fd-floor-pill.fd-composer-pill[data-tone="idle"][data-expanded="true"] {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.1));
-  border-color: var(--dsw-alias-border-l2, rgba(128, 128, 142, 0.22));
-}
-.fd-floor-pill.fd-composer-pill:not([data-tone="idle"]) {
-  background: linear-gradient(color-mix(in srgb, var(--fd-pill-color) 11%, transparent) 0 0) color-mix(in srgb, var(--dsw-alias-bg-base, Canvas) 88%, transparent);
-}
-.fd-floor-pill.fd-composer-pill:not([data-tone="idle"]):hover,
-.fd-floor-pill.fd-composer-pill:not([data-tone="idle"])[data-expanded="true"] {
-  background: linear-gradient(color-mix(in srgb, var(--fd-pill-color) 20%, transparent) 0 0) color-mix(in srgb, var(--dsw-alias-bg-base, Canvas) 92%, transparent);
-}
+.fd-floor-pill.fd-composer-pill { max-width: min(100%, 340px); overflow: hidden; }
 .fd-floor-panel.fd-composer-popover {
   position: fixed; z-index: 9500; margin: 0; border-radius: 10px; overflow-y: auto; overscroll-behavior: contain;
   background: linear-gradient(color-mix(in srgb, var(--fd-pill-color) 6%, var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base, #fff))) 0 0) Canvas;
   box-shadow: 0 12px 32px rgba(20, 20, 32, 0.18), 0 2px 8px rgba(20, 20, 32, 0.08);
   animation: fd-rise 0.16s ease-out;
 }
-.fd-popover-close {
-  position: relative; display: inline-flex; align-items: center; justify-content: center;
-  width: 20px; min-width: 20px; height: 20px; min-height: 20px; aspect-ratio: 1 / 1; padding: 0;
-  border-radius: 999px; border: 1px solid transparent; background: transparent; color: inherit;
-  font: inherit; font-size: 14px; line-height: 1; opacity: 0.62; cursor: pointer; touch-action: manipulation;
-}
-.fd-popover-close:hover { opacity: 1; background: rgba(128, 128, 142, 0.14); }
-
 /* ---------- 命运点英雄卡与规则附注 ---------- */
 .fd-fate-hero {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px;
-  padding: 12px 14px; border-radius: 12px;
-  border: 1.5px solid color-mix(in srgb, #c88a22 42%, var(--fd-line));
-  background: linear-gradient(135deg, rgba(208, 146, 40, 0.11), rgba(63, 157, 104, 0.06));
-}
-.fd-fate-hero.is-empty {
-  border-color: color-mix(in srgb, #cf4343 45%, var(--fd-line));
-  background: linear-gradient(135deg, rgba(207, 67, 67, 0.10), rgba(128, 128, 142, 0.05));
+  padding: 4px 0;
 }
 .fd-fate-main { display: flex; flex-direction: column; gap: 5px; min-width: 180px; }
 .fd-fate-eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: 0.02em; opacity: 0.78; }
@@ -266,16 +203,14 @@ const CSS_TEXT = `
 .fd-fate-num { font-size: 21px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
 .fd-fate-status { font-size: 12px; font-weight: 600; opacity: 0.88; }
 .fd-fate-charge {
-  display: flex; flex-direction: column; gap: 5px; padding: 8px 11px; border-radius: 10px;
-  background: var(--fd-fill); border: 1px solid var(--fd-line-soft); min-width: 190px; flex: 1 1 200px; max-width: 320px;
+  display: flex; flex-direction: column; gap: 5px; min-width: 160px; flex: 1 1 200px; max-width: 320px;
 }
 .fd-fate-charge-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 650; }
 .fd-fate-pips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
 .fd-fate-pip { height: 7px; border-radius: 999px; background: rgba(128, 128, 142, 0.18); border: 1px solid var(--fd-line-soft); }
 .fd-fate-pip.is-lit { background: #d4712a; border-color: rgba(212, 113, 42, 0.65); }
 .fd-fate-latest-box {
-  display: flex; flex-direction: column; gap: 7px; padding: 10px 11px 9px; border-radius: 11px;
-  background: color-mix(in srgb, currentColor 3.5%, transparent); border: 1px solid var(--fd-line);
+  display: flex; flex-direction: column; gap: 7px;
 }
 .fd-fate-latest-box .fd-turn-capsule { margin-bottom: 0; }
 .fd-fate-latest-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -290,35 +225,10 @@ const CSS_TEXT = `
 .fd-reroll-bar.is-compact { margin: 2px 0 0; padding: 9px 10px; }
 .fd-reroll-prompt { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; opacity: 0.9; }
 .fd-reroll-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 8px; }
-.fd-reroll-btn {
-  display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 3px;
-  min-height: 52px; padding: 9px 13px; border-radius: 10px; font: inherit; text-align: left;
-  color: #ffffff; cursor: pointer;
-  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
-}
-.fd-reroll-bar.is-compact .fd-reroll-btn { min-height: 46px; padding: 7px 11px; }
-.fd-reroll-btn.is-fate {
-  background: linear-gradient(180deg, #cc851f 0%, #aa6610 100%); border: 1px solid #8c5108;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 3px 10px rgba(170, 102, 16, 0.30);
-}
-.fd-reroll-btn.is-push {
-  background: linear-gradient(180deg, #c94c3d 0%, #a53426 100%); border: 1px solid #88261a;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 3px 10px rgba(165, 52, 38, 0.28);
-}
-.fd-reroll-btn:hover:not(:disabled) { transform: translateY(-1.5px); filter: brightness(1.07); }
-.fd-reroll-btn.is-fate:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 6px 15px rgba(170, 102, 16, 0.40); }
-.fd-reroll-btn.is-push:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 6px 15px rgba(165, 52, 38, 0.38); }
-.fd-reroll-btn:active:not(:disabled) { transform: translateY(0.5px); filter: brightness(0.96); }
-.fd-reroll-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.fd-reroll-btn:disabled { opacity: 0.58; cursor: wait; transform: none; box-shadow: none; }
+.fd-reroll-btn { display: flex; flex-direction: column; align-items: stretch; gap: 4px; white-space: normal; }
 .fd-reroll-btn-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.fd-reroll-btn-title { font-size: 13.5px; font-weight: 800; letter-spacing: 0.01em; line-height: 1.25; color: #ffffff; }
-.fd-reroll-btn-tag {
-  display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px;
-  font-size: 11px; font-weight: 700; line-height: 1.45; white-space: nowrap;
-  background: rgba(0, 0, 0, 0.22); border: 1px solid rgba(255, 255, 255, 0.26); color: #ffffff;
-}
-.fd-reroll-btn-sub { font-size: 11px; line-height: 1.35; font-weight: 500; color: rgba(255, 255, 255, 0.90); }
+.fd-reroll-btn-tag, .fd-reroll-btn-sub { font-size: var(--dsh-ui-fs-xs); }
+.fd-reroll-btn-sub { text-align: left; }
 .fd-reroll-foot { font-size: 11px; line-height: 1.45; opacity: 0.76; }
 .fd-reroll-done {
   margin: 2px 10px 10px; padding: 8px 11px; border-radius: 9px; font-size: 12px; font-weight: 650; line-height: 1.5;
@@ -328,11 +238,8 @@ const CSS_TEXT = `
 .fd-reroll-done.is-compact { margin: 2px 0 0; }
 .fd-reroll-status { padding: 4px 11px 9px; font-size: 11.5px; opacity: 0.72; }
 .fd-reroll-status.is-compact { padding: 2px 0 0; }
-.fd-fate-footnote {
-  display: flex; flex-direction: column; gap: 3px; padding: 2px 2px 2px 10px;
-  border-left: 2px solid var(--fd-line); font-size: 11.5px; line-height: 1.55; opacity: 0.75; cursor: default;
-}
-.fd-fate-footnote-title { font-size: 11px; font-weight: 700; letter-spacing: 0.02em; opacity: 0.86; }
+.fd-fate-footnote { font-size: var(--dsh-ui-fs-sm); line-height: 1.55; color: var(--dsh-ui-text-secondary); }
+.fd-fate-footnote-title { cursor: pointer; }
 .fd-fate-footnote-item { margin: 0; word-break: break-word; }
 
 /* ---------- 对话视口全宽宽银幕投骰剧场 ---------- */
@@ -618,20 +525,14 @@ article.dsh-tavern-story-floor { position: relative; }
 
 /* 宿主右侧栏移动端触控地板（min-height: 40px）不得撑坏命运之骰内圆点、开关、胶囊与紧凑按钮 */
 @media (max-width: 1023px), (pointer: coarse) {
-  .fd-root .fd-popover-close::after { content: ''; position: absolute; inset: -8px; }
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-popover-close { width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 0; }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] .fd-root button.fd-turn-head { min-height: 34px; }
   .fd-wb-scroll { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 720px) {
-  .fd-wb-top { gap: 6px; padding-bottom: 6px; }
   .fd-live-sub { white-space: normal; }
   .fd-row { align-items: flex-start; }
 }
 @media (max-width: 720px), (hover: none) and (pointer: coarse) {
-  .fd-floor-pill, .fd-floor-pill.fd-composer-pill {
-    gap: 0; width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; max-width: none; justify-content: center;
-  }
   .fd-floor-pill .fd-floor-dot, .fd-floor-pill .fd-floor-pill-text { display: none; }
   .fd-floor-pill .fd-floor-pill-icon { display: block; }
   .dsh-tavern-story-row-actions > .fd-floor-head-slot { flex: 0 0 auto; }

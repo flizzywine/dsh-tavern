@@ -1790,7 +1790,6 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .dsh-tavern-candidate-shortcut-text { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsh-tavern-candidate-shortcut-ops { display: flex; flex: none; gap: 2px; }
 @media (pointer: coarse) {
-  .dsh-tavern-candidate-shortcut-ops .dsh-tavern-header-op { width: 36px; height: 36px; }
   .dsh-tavern-candidate-shortcut-chip, .dsh-tavern-candidate-shortcut-action { min-height: 32px; }
 }
 /* Characters modal: the editor */

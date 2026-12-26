@@ -290,38 +290,26 @@ test('面板真的会把改动写给宿主：开关、阈值各走一次调用�
   const thresholdCall = calls.filter(([name, args]) => name === 'narrative-damper:update' && args.values.godmodeThreshold !== undefined).at(-1)
   assert.deepEqual(plain(thresholdCall[1]), { values: { godmodeThreshold: 0.9 } })
 
-  // 命运之骰同款 ? / × 说明气泡：点开变 ×，出现标题栏 + 多段正文 + 右上角「收起」按钮。
-  assert.equal(host.querySelectorAll('.tnd-help-pop').length, 0)
-  const topHelp = host.querySelector('button.tnd-help-btn')
-  assert.equal(topHelp.textContent, '?')
-  assert.equal(topHelp.getAttribute('aria-expanded'), 'false')
-  await act(async () => { topHelp.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  assert.equal(topHelp.textContent, '×')
-  assert.equal(topHelp.getAttribute('aria-expanded'), 'true')
-  const pop = host.querySelector('.tnd-help-pop')
-  assert.ok(pop, '点开问号应当出现说明卡片')
-  assert.equal(pop.querySelector('.tnd-help-pop-title').textContent, '叙事阻尼器')
-  assert.ok(pop.querySelectorAll('.tnd-help-line').length >= 3, '说明应当分多段展示')
-  assert.match(pop.textContent, /防口胡与状态惯性/)
-  // 点右上角「收起」按钮可收起
-  const closeBtn = pop.querySelector('button.tnd-help-close')
-  assert.ok(closeBtn, '说明卡片应当有收起按钮')
-  await act(async () => { closeBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  assert.equal(host.querySelectorAll('.tnd-help-pop').length, 0)
-  assert.equal(topHelp.textContent, '?')
-  assert.equal(topHelp.getAttribute('aria-expanded'), 'false')
+  const topHelp = host.querySelector('button[aria-label="叙事阻尼器说明"]')
+  assert.ok(topHelp)
+  const tip = () => dom.window.document.querySelector('[role="tooltip"]')
+  assert.equal(tip(), null)
+  await act(async () => { topHelp.click() })
+  assert.ok(tip()?.textContent.length > 30)
+  await act(async () => { topHelp.click() })
+  assert.equal(tip(), null)
 
   assert.ok(host.querySelector('[data-slot="damperDecision"]'))
   // 所有主要配置项（含判定阈值）都有独立问号且不触发保存。
   const callsBeforeHelp = calls.length
-  for (const label of ['查看说明：判定阈值']) {
-    const btn = [...host.querySelectorAll('button.tnd-help-btn')].find(button => button.getAttribute('aria-label') === label)
+  for (const label of ['判定阈值说明']) {
+    const btn = [...host.querySelectorAll('button[aria-label]')].find(button => button.getAttribute('aria-label') === label)
     assert.ok(btn, `应当存在 ${label}`)
   }
-  const rowHelp = [...host.querySelectorAll('button.tnd-help-btn')].find(button => button.getAttribute('aria-label') === '查看说明：判定阈值')
+  const rowHelp = [...host.querySelectorAll('button[aria-label]')].find(button => button.getAttribute('aria-label') === '判定阈值说明')
   await act(async () => { rowHelp.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  assert.match(host.querySelector('.tnd-help-pop').textContent, /触发裁定干预的概率门槛/)
-  assert.equal(host.querySelectorAll('.tnd-help-pop').length, 1)
+  assert.match(tip().textContent, /触发裁定干预的概率门槛/)
+  assert.equal(dom.window.document.querySelectorAll('[role=tooltip]').length, 1)
   assert.equal(calls.length, callsBeforeHelp)
 
   // 卸载放在这里：全局 window/document 的还原在 t.after 里，晚一步 React 就找不到 window.event。

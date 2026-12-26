@@ -71,7 +71,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 h("div", { className: "dsh-tavern-header-dialog dsh-tavern-global-settings", role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.bf9ec4de") ?? "顶栏设置") },
                     h("div", { className: "dsh-tavern-header-dialog-head" },
                         h("strong", null, (globalThis.__dshTavernT?.("conversationHeader.bf9ec4de") ?? "顶栏设置")),
-                        h("button", { type: "button", className: "dsh-tavern-header-op", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: props.onClose }, "×")),
+                        h(tavernModernUi.UI.IconButton, { name: "close", size: "sm", label: globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭", onClick: props.onClose })),
                     h(HeaderItemsSettings, { collapsible: false }))), document.body);
         }
 

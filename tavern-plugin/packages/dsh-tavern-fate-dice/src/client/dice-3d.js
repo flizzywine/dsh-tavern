@@ -3403,8 +3403,8 @@ function fdGetCachedAnimationPref() {
 }
 
 function fdHoldChargeLabel(mode, pctNum) {
-  if (mode === "push") return globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6daf0847", { p0: pctNum }) : (`🔥 搏命蓄力 ${pctNum}% · 松手猛砸`)
-  if (mode === "fate") return globalThis.__dshTavernT ? globalThis.__dshTavernT("common.55007876", { p0: pctNum }) : (`✦ 逆命蓄力 ${pctNum}% · 松手改命`)
+  if (mode === "push") return globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6daf0847", { p0: pctNum }) : (`搏命蓄力 ${pctNum}% · 松手猛砸`)
+  if (mode === "fate") return globalThis.__dshTavernT ? globalThis.__dshTavernT("common.55007876", { p0: pctNum }) : (`逆命蓄力 ${pctNum}% · 松手改命`)
   return globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.81e496d9", { p0: pctNum }) : (`蓄力 ${pctNum}% · 松手甩投`)
 }
 
