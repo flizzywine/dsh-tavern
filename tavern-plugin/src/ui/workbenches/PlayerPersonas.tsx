@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   Alert, Badge, Button, EmptyState, Field, Icon, IconButton, Inline, Input,
-  List, ListItem, ListRow, PanelHeader, PanelSkeleton, Popover, SearchInput, Section, Stack, SubpageHeader,
+  List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton, Popover, SearchInput, Section, Stack, SubpageHeader,
   Switch, Text, Textarea, Toolbar,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot, type TavernRpcFn } from '../bridge.tsx'
@@ -126,8 +126,7 @@ function PlayerPersonaContent({ sessionId, invalidateView, rpc, useTavernConfirm
   }
   const feedback = error ? <Alert tone="error" role="alert" action={!library ? <Button onClick={() => { setError(''); setAttempt(attempt + 1) }}>{t('common.7784972f', '重新读取')}</Button> : undefined}>{error}</Alert> : notice ? <Alert tone="success" role="status">{notice}</Alert> : null
   const title = t('common.3a7693f9', '人设管理')
-  if (draft && library) return <section className="fork-tab-scroll dsh-wbd-detail-scroll" aria-label={title}>
-    <Stack gap={16} className="dsh-tavern-player-personas">
+  if (draft && library) return <PanelPage role="region" aria-label={title} className="dsh-tavern-player-personas" gap={16}>
       <SubpageHeader parent={title} backLabel={t('assetPackUi.7329a389', '返回' + title, { p0: title })} title={saved?.name || t('playerPersonas.fc7deaff', '新建玩家设定')} onBack={() => void back()} />
       {feedback}
       <form onSubmit={event => { event.preventDefault(); if (library && !busy && dirty && draft.name.trim()) void change('save', draft) }}>
@@ -139,17 +138,15 @@ function PlayerPersonaContent({ sessionId, invalidateView, rpc, useTavernConfirm
       </form>
       {saved && <Section title={t('common.a5644f4b', '全局')} collapsible open={globalOpen} onOpenChange={setGlobalOpen}><Inline gap={8}><Icon name="globe" /><Field label={t('common.c05aa03b', '设为全局默认')} help={t('playerPersonas.a81fbb8b', '人物卡没有单独绑定时，对局会使用这套人设，并将人设名称填入玩家称呼。全局默认只能选一套。')}><Switch checked={library.defaultId === saved.id} disabled={busy} onCheckedChange={value => void change('default', { id: value ? saved.id : '' })} /></Field></Inline></Section>}
       {saved && <Bindings persona={saved} library={library} busy={busy} change={change} askConfirm={askConfirm} rpc={rpc} />}
-    </Stack>
-  </section>
+  </PanelPage>
   const items = library?.items || []
   const needle = query.trim().toLocaleLowerCase()
   const shown = items.filter(item => item.name.toLocaleLowerCase().includes(needle))
   const counts = new Map<string, number>()
   for (const id of Object.values(library?.cardDefaults || {})) counts.set(id, (counts.get(id) || 0) + 1)
   const noun = t('playerPersonas.aa30c5ee', '玩家设定')
-  return <section aria-label={title}>
-    <Stack gap={12}>
-      <PanelHeader title={title} divider />
+  return <PanelPage role="region" aria-label={title}>
+      <PanelHeader title={title} />
       <Toolbar
         wrap={false}
         leading={<SearchInput label={t('playerPersonas.3c8ef28e', '搜索人设')} placeholder={t('playerPersonas.3c8ef28e', '搜索人设')} value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} />}
@@ -172,8 +169,7 @@ function PlayerPersonaContent({ sessionId, invalidateView, rpc, useTavernConfirm
             </ListItem>
           </ListRow>
         })}</List>}
-    </Stack>
-  </section>
+  </PanelPage>
 }
 
 export function PlayerPersonaTabUi(props: Props) {

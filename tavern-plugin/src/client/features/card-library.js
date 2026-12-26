@@ -359,12 +359,17 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const visible = organization.visible;
 			// "@" quotes a card into the card workspace conversation; only there does it mean anything.
 			const mentionButton = sessionMode === "card" ? function (item) { return dshCardIconButton({ icon: h("span", { className: "dsh-tavern-card-mention-glyph", "aria-hidden": true }, "@"), className: "dsh-tavern-card-mention dsh-tavern-card-corner-btn", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.142f7b48", { p0: item.name }) : ("在对话中引用：" + item.name)), title: (globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用"), onClick: function (event) { event.stopPropagation(); props.appendMention(item.path, item.name); } }); } : null;
-			const headerActions = h("div", { className: "dsh-tavern-library-head-actions" },
-				h(MobileCardImportButton, { inputRef: importInput, activateRef: mobileImport, batch: false, disabled: busy, onImported: async function (imported) { await refreshCards(); await loadCard(imported.path); notifyTavernDataChanged(["cards"], "cards"); } }),
-				h("input", { ref: importInput, type: "file", multiple: true, accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) { const files = Array.from(event.target.files || []); event.target.value = ""; void importCardFiles(files); } }));
 			const libraryTitle = (globalThis.__dshTavernT?.("cardLibrary.b72f199d") ?? "人物卡库");
 			const modernLibrary = typeof tavernModernUi !== "undefined" && tavernModernUi && tavernModernUi.workbenches && tavernModernUi.workbenches.CardLibrary;
-			return h("div", { className: "dsh-tavern-library dsh-tavern-card-library" + (libraryDrop.dragging ? " is-dropping" : ""), 'aria-busy': !!transferStatus, ...libraryDrop.handlers },
+			const headerActionNodes = [
+				h(MobileCardImportButton, { key: "mobile-import", inputRef: importInput, activateRef: mobileImport, batch: false, disabled: busy, onImported: async function (imported) { await refreshCards(); await loadCard(imported.path); notifyTavernDataChanged(["cards"], "cards"); } }),
+				h("input", { key: "import-input", ref: importInput, type: "file", multiple: true, accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) { const files = Array.from(event.target.files || []); event.target.value = ""; void importCardFiles(files); } })
+			];
+			const headerActions = modernLibrary && modernLibrary.CardLibraryHeaderUi
+				? h(React.Fragment, null, ...headerActionNodes)
+				: h("div", { className: "dsh-tavern-library-head-actions" }, ...headerActionNodes);
+			const ShellTag = (modernLibrary && modernLibrary.CardLibraryShellUi) || "div";
+			return h(ShellTag, { className: "dsh-tavern-library dsh-tavern-card-library" + (libraryDrop.dragging ? " is-dropping" : ""), 'aria-busy': !!transferStatus, ...libraryDrop.handlers },
 				modernLibrary && modernLibrary.CardLibraryHeaderUi ? h(modernLibrary.CardLibraryHeaderUi, { title: libraryTitle, actions: headerActions }) : h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, libraryTitle), headerActions),
 				// Only while importing, or to say how the last import went.
 				transferStatus || importStatus ? h("div", { className: "dsh-tavern-question-sub dsh-tavern-card-import-hint", role: "status", 'aria-live': 'polite', style: { display: 'flex', alignItems: 'center', gap: 10 } },

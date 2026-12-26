@@ -1,6 +1,6 @@
 import React, { useRef, useState, type MutableRefObject, type ReactNode, type ComponentType } from 'react'
 import {
-  Alert, Badge, Button, EmptyState, HelpTip, Icon, IconButton, Inline, List, ListItem, ListRow, PanelHeader, PanelSkeleton,
+  Alert, Badge, Button, EmptyState, HelpTip, Icon, IconButton, Inline, List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton,
   Popover, PortalContainerProvider, SearchInput, Segmented, Select, Stack, SubpageHeader, Switch, Text, Toolbar, Tooltip, useContextMenu,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
@@ -185,12 +185,11 @@ export function WorldBookLibraryUi(m: LibraryModel) {
     </>
   )
   return <TavernUiRoot>
-    <Stack gap={12}>
+    <PanelPage>
       <PanelHeader
         title={t('worldbookLibrary.4fc71981', '世界书库')}
         help={recallHelp}
         helpLabel={t('worldbookLibrary.cc01a705', '世界书如何召回')}
-        divider
       />
       <input ref={input} type="file" accept=".json,application/json" hidden onChange={event => {
         const file = event.currentTarget.files?.[0]; m.onImport(file); event.currentTarget.value = ''
@@ -225,7 +224,7 @@ export function WorldBookLibraryUi(m: LibraryModel) {
             : <List aria-label={t('common.fb67f57f', '世界书')}>
               {m.shown.map((row: LibraryRow) => <WorldBookLibraryRowUi key={row.id} row={row} m={m} />)}
             </List>}
-    </Stack>
+    </PanelPage>
   </TavernUiRoot>
 }
 

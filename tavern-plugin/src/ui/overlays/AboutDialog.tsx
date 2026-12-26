@@ -41,7 +41,7 @@ export function AboutBodyUi(p: Props) {
         </Stack>
       </Card>
       <Section title={p.en ? 'Project References & Open-Source Attributions' : '项目引用与开源致谢'} variant="settings">
-        <List>
+        <List divided>
           {p.credits.map(credit => (
             <ListRow key={credit.name}>
               <Stack gap={4} style={{ paddingBlock: 10 }}>
@@ -57,7 +57,7 @@ export function AboutBodyUi(p: Props) {
         </List>
       </Section>
       <Section title={p.en ? 'Disclaimer & Legal Obligations' : '免责声明与法律义务'} variant="settings">
-        <List>
+        <List divided>
           {p.clauses.map(clause => (
             <ListRow key={clause.titleEn}>
               <Stack gap={4} style={{ paddingBlock: 10 }}>

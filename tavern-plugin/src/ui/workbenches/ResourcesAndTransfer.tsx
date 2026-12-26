@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react'
-import { Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Icon, IconButton, Inline, List, ListItem, ListRow, PanelHeader, PanelSkeleton, Progress, Section, Segmented, Select, Stack, SubpageHeader, Switch, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Icon, IconButton, Inline, List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton, Progress, Section, Segmented, Select, Stack, SubpageHeader, Switch, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 type Model = Record<string, any>
@@ -98,14 +98,14 @@ function TransferContent({ model: m }: { model: Model }) {
       </Inline><Button variant="primary" disabled={busy || totals.applyCount === 0} onClick={m.applyImport} title={state.stage === 'applying' ? t('transfer.329c7b38', '导入还在进行，大包可能要几分钟') : ''}>{busy ? t('transfer.de56a0bf', '导入中…') : t('transfer.de6433b7', '确认导入')}</Button></Toolbar>}
     </div>
   }
-  return <div className="dsh-tavern-transfer"><PanelHeader title={t('transfer.408b2790', '导出与导入')} description={t('transfer.9e372366', '把选中的板块打成一个 .dshtransfer，换台机器再整包读回来')}><Button disabled={busy || loadingCatalog} onClick={() => void m.refresh()}>{loadingCatalog ? t('common.300ee3de', '加载中…') : t('common.38108eaa', '刷新')}</Button></PanelHeader>
+  return <PanelPage className="dsh-tavern-transfer"><PanelHeader title={t('transfer.408b2790', '导出与导入')} description={t('transfer.9e372366', '把选中的板块打成一个 .dshtransfer，换台机器再整包读回来')}><Button disabled={busy || loadingCatalog} onClick={() => void m.refresh()}>{loadingCatalog ? t('common.300ee3de', '加载中…') : t('common.38108eaa', '刷新')}</Button></PanelHeader>
     <Segmented value={mode} onValueChange={setMode} options={[{ value: 'export', label: t('common.18889679', '导出') }, { value: 'import', label: t('common.60e2bcad', '导入') }]} />
     {error && <Alert tone="error">{error}</Alert>}
     <input ref={fileInput} type="file" accept=".dshtransfer,.zip,.bin,application/octet-stream" style={{ display: 'none' }} onChange={m.pickImportFile} />
     {mode === 'export' ? renderExport() : renderImport()}
     {mode === 'export' && exportInfo && <ProgressBox className="is-export-bar" title={exportInfo.title} detail={exportInfo.detail} percent={exportInfo.percent} meterLabel={t('transfer.1baef607', '导出进度')} />}
     {mode === 'export' && <Toolbar wrap><Inline gap={8} className="dsh-tavern-transfer-summary"><Text>{t('transfer.5edd705b', stats.kinds + ' 个板块', { p0: stats.kinds })}</Text><Text>{t('common.bdf9c08e', stats.count + ' 项', { p0: stats.count })}</Text><Text>{t('transfer.e5c0719e', '约 ' + m.fmtBytes(stats.bytes), { p0: m.fmtBytes(stats.bytes) })}</Text>{chatsSelected && <Text>{t('transfer.1d5238e0', '对话按实际大小打包')}</Text>}{stats.bytes > 1024 ** 3 && <Text>{t('transfer.9d03f1ae', '所选内容超过 1 GiB，压缩后可能需要分批导出')}</Text>}{exportInfo && <Text>{exportInfo.summary}</Text>}</Inline><Inline gap={8}><Switch label={t('transfer.4ad41a13', '含对话配图')} checked={includeImages} disabled={busy || !chatsSelected} onCheckedChange={setIncludeImages} /><Text>{t('transfer.4ad41a13', '含对话配图')}</Text></Inline><Button variant="primary" disabled={busy || loadingCatalog || !stats.count} onClick={m.submitExport}>{exportInfo ? t('transfer.5a2a77fe', '打包中…') : t('transfer.95d33861', '生成导出包')}</Button></Toolbar>}
-  </div>
+  </PanelPage>
 }
 
 export function TransferUi(props: { model: Model }) { return <TavernUiRoot><TransferContent {...props} /></TavernUiRoot> }
@@ -176,13 +176,24 @@ export function ResourcesExcerptUi(p: { loading: boolean; excerpt: string; meta:
 
 export function ResourcesLibraryUi({ model: m }: { model: Model }) {
   const importButton = <IconButton name="download" label={t('resourcesLibrary.ad2b602d', '导入小说或剧本')} disabled={m.organization.disabled} onClick={() => m.sourceInput.current?.click()} />
-  return <TavernUiRoot><Stack gap={12}>
-    <PanelHeader title={t('resourcesLibrary.adba3022', '剧本库')} badge={m.guide} divider />
+  const guideHelp = (m.guideSteps || m.guideNotes) ? (
+    <>
+      {m.guideSteps?.length ? <ol>{m.guideSteps.map((step: { title: string; body: string }) => <li key={step.title}><b>{step.title}</b><span>{step.body}</span></li>)}</ol> : null}
+      {m.guideNotes?.length ? <ul>{m.guideNotes.map((note: string) => <li key={note}>{note}</li>)}</ul> : null}
+    </>
+  ) : undefined
+  return <TavernUiRoot><PanelPage>
+    <PanelHeader
+      title={t('resourcesLibrary.adba3022', '剧本库')}
+      help={guideHelp}
+      helpLabel={t('resourcesLibrary.6646638e', '剧本库说明')}
+      badge={guideHelp ? undefined : m.guide}
+    />
     <input ref={m.sourceInput} type="file" hidden onChange={event => { const file = event.target.files?.[0]; void m.importSourceResource(file); event.target.value = '' }} />
     <ResourcesToolbarUi toolbar={m.organization.toolbar} importButton={importButton} />
     {m.error && <Alert tone="error" action={<Button size="sm" onClick={m.refresh}>{t('common.7784972f', '重新读取')}</Button>}>{m.error}</Alert>}
     {!m.loaded ? <PanelSkeleton shape="rows" label={t('resourcesLibrary.4fae9262', '正在读取剧本库…')} /> : !m.resources.length ? <EmptyState title={t('inlineField.533ad213', '还没有剧本', { p0: t('common.16d62386', '剧本') })} /> : !m.organization.visible.length ? <EmptyState compact title={t('resourcesLibrary.cfae0a97', '没有匹配的剧本')} /> : <List aria-label={t('common.16d62386', '剧本')}>{m.organization.visible.map((item: Model) => <ResourceRow key={item.path} item={item} model={m} />)}</List>}
-  </Stack></TavernUiRoot>
+  </PanelPage></TavernUiRoot>
 }
 
 export const ResourcesAndTransfer = { ResourcesLibraryUi, ResourcesToolbarUi, ResourcesDetailUi, ResourcesExcerptUi, TransferUi }

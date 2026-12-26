@@ -1,10 +1,15 @@
-import React, { useState, type ComponentType, type ReactNode } from 'react'
-import { Button, Card, Icon, IconButton, PanelHeader, SubpageHeader, Text, Tooltip } from '@dsh-tavern/ui'
+import React, { useState, type ComponentProps, type ComponentType, type ReactNode } from 'react'
+import { Button, Card, Icon, IconButton, PanelHeader, PanelPage, SubpageHeader, Text, Tooltip } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
+
+/** Unified page shell for 人物卡库 so its margins, background, and scroll match every other sidebar tab. */
+function CardLibraryShellUi({ children, ...props }: ComponentProps<typeof PanelPage>) {
+  return <TavernUiRoot><PanelPage {...props}>{children}</PanelPage></TavernUiRoot>
+}
 
 /** The host retains ownership of state, file inputs, actions and RPCs. */
 function CardLibraryHeaderUi({ title, actions }: { title: string; actions: ReactNode }) {
-  return <PanelHeader title={title} divider>{actions}</PanelHeader>
+  return <PanelHeader title={title}>{actions}</PanelHeader>
 }
 
 type CardBatchToolbarUiProps = {
@@ -92,4 +97,4 @@ function CardDetailSectionsUi(p: { packs: { id: string; name: string; note: stri
     </li>)}</ul></TavernUiRoot>
 }
 
-export const CardLibrary = { CardLibraryHeaderUi, CardBatchToolbarUi, CardTextFoldUi, CardDetailHeaderUi, CardDetailSectionsUi }
+export const CardLibrary = { CardLibraryShellUi, CardLibraryHeaderUi, CardBatchToolbarUi, CardTextFoldUi, CardDetailHeaderUi, CardDetailSectionsUi }

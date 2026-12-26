@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Alert, Badge, Button, Card, Checkbox, EmptyState, Field, FilterBar, Inline, Input,
-  List, ListItem, ListRow, PanelHeader, SearchInput, Section, Select, Spinner, Stack, SubpageHeader,
+  List, ListItem, ListRow, PanelHeader, PanelPage, SearchInput, Section, Select, Spinner, Stack, SubpageHeader,
   Switch, Text, Textarea, Toolbar,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
@@ -137,7 +137,7 @@ export function RegexLibraryTabUi(m: Model) {
     const options = m.regexPreviewOptions(chainTest)
     const patch = (changes: Entry) => { m.setChainTest((current: Entry) => ({ ...current, ...changes })); m.setChainResult(null) }
     const result = chainResult?.result
-    return <Card padding="sm"><Section variant="plain" collapsible open={chainOpen} onOpenChange={m.setChainOpen}
+    return <Section variant="plain" collapsible open={chainOpen} onOpenChange={m.setChainOpen}
       title={t('regexLibrary.5d2ba240', '全链路试运行')} action={<Text variant="caption" tone="secondary">{t('regexLibrary.4849fff7', '全局 → 预设 → 人物卡')}</Text>}>
       <Stack gap={8}>
         {previewControls(chainTest, options, patch)}
@@ -154,7 +154,7 @@ export function RegexLibraryTabUi(m: Model) {
         {result ? <pre className="dsh-tavern-rx-test-out">{result.text || emptyText}</pre> : null}
         {result?.warnings.length ? <Alert tone="warning">{result.warnings.join('\n')}</Alert> : null}
       </Stack>
-    </Section></Card>
+    </Section>
   }
 
   function tags(source: string, entry: Entry, draft: Entry | null) {
@@ -313,7 +313,7 @@ export function RegexLibraryTabUi(m: Model) {
             </Card>
           ) : null}
           {entries.length ? (
-            <List variant="card">{entries.map((entry: Entry) => row(source, entry))}</List>
+            <List>{entries.map((entry: Entry) => row(source, entry))}</List>
           ) : !(global && newDraft) ? (
             <EmptyState title={missingText} />
           ) : null}
@@ -329,18 +329,18 @@ export function RegexLibraryTabUi(m: Model) {
     <Button size="sm" variant="primary" disabled={busy || !!newDraft} onClick={m.startNew}>{t('common.0cda8d1c', '新建')}</Button>
   </Inline>
   if (data === null) return <TavernUiRoot>
-    <Stack gap={12}>
-      <PanelHeader title={heading} divider />
+    <PanelPage>
+      <PanelHeader title={heading} />
       {error ? <Alert tone="error" role="alert">{error}</Alert> : <Inline gap={8} align="center"><Spinner /><Text variant="caption" tone="secondary">{t('regexLibrary.5df5baed', '正在读取正则…')}</Text></Inline>}
-    </Stack>
+    </PanelPage>
   </TavernUiRoot>
 
   const scopes = playMode ? ['all', 'global', 'preset', 'card'] : ['all', 'global']
   const scopeLabels: Record<string, string> = { all: t('common.778fc8f9', '全部'), global: t('common.a5644f4b', '全局'), preset: t('common.9a0158b4', '预设'), card: t('common.c2daf946', '人物卡') }
   const stateLabels: Record<string, string> = { all: t('common.778fc8f9', '全部'), enabled: t('common.25d28431', '已启用'), disabled: t('common.6c7dcbb7', '已停用') }
   return <TavernUiRoot>
-    <Stack gap={12}>
-      <PanelHeader title={heading} divider>{actions}</PanelHeader>
+    <PanelPage>
+      <PanelHeader title={heading}>{actions}</PanelHeader>
       <input type="file" ref={importInput} multiple accept=".json,application/json" hidden onChange={event => {
         const files = Array.from(event.target.files || [])
         event.target.value = ''
@@ -361,7 +361,7 @@ export function RegexLibraryTabUi(m: Model) {
           <Inline gap={4} wrap>{scopes.map(scope => <Button key={scope} size="sm" pill variant={filter === scope ? 'primary' : 'outline'} onClick={() => m.setFilter(scope)}>{scopeLabels[scope]} {counts[scope]}</Button>)}</Inline>
           <Inline gap={4} align="center" wrap role="group" aria-label={t('regexLibrary.e9e418eb', '按启用状态筛选')}><Text variant="caption" tone="secondary">{t('common.62e951a6', '状态')}</Text>{['all', 'enabled', 'disabled'].map(state => <Button key={state} size="sm" pill variant={stateFilter === state ? 'primary' : 'outline'} aria-pressed={stateFilter === state} onClick={() => m.setStateFilter(state)}>{stateLabels[state]} {stateCounts[state]}</Button>)}</Inline>
         </Stack>} />
-      <Card padding="sm" role="group" aria-label={t('common.eae7c2c8', '批量操作')}>
+      <div role="group" aria-label={t('common.eae7c2c8', '批量操作')}>
         <Toolbar wrap>
           <Text variant="caption" tone="secondary">{selectedCount > 0 ? t('common.898bc958', '已选 ' + selectedCount + ' 条', { p0: selectedCount }) : t('common.53e2db70', '未选择')}</Text>
           {btn(t('regexLibrary.9543da0f', '全选当前'), m.selectAllVisible, busy || visibleEntries.length === 0, false, t('regexLibrary.efb99a1a', '选择当前筛选下的全部规则'))}
@@ -373,13 +373,13 @@ export function RegexLibraryTabUi(m: Model) {
             {btn(t('common.3755f56f', '删除'), () => { void m.bulkDelete() }, busy, true, t('regexLibrary.4a766b0f', '只删除选中的全局正则；预设/人物卡规则来自来源文件'))}
           </> : null}
         </Toolbar>
-      </Card>
+      </div>
       {filter === 'all' || filter === 'global' ? group('global') : null}
       {playMode && (filter === 'all' || filter === 'preset') ? group('preset') : null}
       {playMode && (filter === 'all' || filter === 'card') ? group('card') : null}
       {!playMode ? <Alert tone="info">{t('regexLibrary.5f9b7f4a', '打开一局游玩会话后，这里会显示本局预设与人物卡自带的正则。')}</Alert> : null}
       <Text as="p" variant="caption" tone="secondary">{t('regexLibrary.5a81665a', '预设/人物卡的正则来自本局快照；开关只影响本局，要修改来源文件请到预设编辑器或人物卡工作台。')}</Text>
-    </Stack>
+    </PanelPage>
   </TavernUiRoot>
 }
 

@@ -2172,6 +2172,9 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 /* ---- Native DSH card organization toolbar, pills, inputs & buttons ---- */
 .dsh-tavern-card-org-wrap { flex: none; display: flex; flex-direction: column; gap: 8px; margin: 4px 12px 10px; }
 .dsh-tavern-card-picker .dsh-tavern-card-org-wrap { margin: 0 0 10px; }
+.dt-page .dsh-tavern-card-org-wrap { margin: 0; }
+.dt-page .dsh-tavern-card-grid.dsh-tavern-card-masonry { padding: 0; }
+.dt-page > .dsh-tavern-resource-body { padding: 0; overflow: visible; }
 .dsh-tavern-card-organization { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
 .dsh-tavern-card-search { position: relative; flex: 1 1 160px; min-width: 0; display: flex; align-items: center; }
 .dsh-tavern-card-search-icon { position: absolute; left: 10px; z-index: 1; display: inline-flex; align-items: center; color: var(--dsw-alias-label-tertiary); pointer-events: none; }
@@ -2301,6 +2304,7 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
 @media (max-width: 600px) {
   .dsh-tavern-card-org-wrap { margin: 4px 10px 8px; gap: 6px; }
   .dsh-tavern-card-picker .dsh-tavern-card-org-wrap { margin: 0 0 8px; }
+  .dt-page .dsh-tavern-card-org-wrap { margin: 0; }
   .dsh-tavern-card-organization { gap: 4px; }
   .dsh-card-ui-icon-btn { width: 34px; min-width: 34px; height: 34px; }
   .dsh-tavern-card-filter .dsh-tavern-card-filter-label { max-width: 6em; }

@@ -9,6 +9,7 @@ import {
   Icon,
   Inline,
   PanelHeader,
+  PanelPage,
   PanelSkeleton,
   Section,
   Stack,
@@ -145,7 +146,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
     const doc = skillDraft || opened
     return (
       <TavernUiRoot>
-        <Stack gap={12} style={{ padding: 12 }}>
+        <PanelPage>
           <SubpageHeader
             title={opened.skill.name}
             backLabel={tGlobal('common.4968e7f6', '返回')}
@@ -247,19 +248,15 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
               </div>
             </Section>
           ))}
-        </Stack>
+        </PanelPage>
       </TavernUiRoot>
     )
   }
 
   return (
     <TavernUiRoot>
-      <Stack gap={12}>
-        <PanelHeader
-          title={tGlobal('common.7b0eeec8', 'Skill 库')}
-          description={tGlobal('skills.2c223f80', '拖动 Skill 调整用途，不需要的 Skill 可直接删除。')}
-          divider
-        >
+      <PanelPage>
+        <PanelHeader title={tGlobal('common.7b0eeec8', 'Skill 库')}>
           <input
             ref={importInput}
             type="file"
@@ -284,6 +281,9 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
             {tGlobal('common.38108eaa', '刷新')}
           </Button>
         </PanelHeader>
+        <Text variant="caption" tone="secondary">
+          {tGlobal('skills.2c223f80', '拖动 Skill 调整用途，不需要的 Skill 可直接删除。')}
+        </Text>
         {error && <Alert tone="error">{error}</Alert>}
         {notice && <Alert tone="info">{notice}</Alert>}
 
@@ -469,7 +469,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
           ) : (
             <EmptyState icon="sparkle" title="Skill" />
           ))}
-      </Stack>
+      </PanelPage>
     </TavernUiRoot>
   )
 }
@@ -571,18 +571,18 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
 
   return (
     <TavernUiRoot>
-      <Stack gap={12} style={{ padding: 12 }}>
-        <PanelHeader
-          title={tGlobal('common.75f5f0a8', 'Guide 库')}
-          description={tGlobal(
-            'guideLibrary.b4f6aaa8',
-            'Guide 会注入模型上下文，用来引导剧情走向和文风。在酒馆状态中保存本局 Guide，在这里选择方案加载。加载会追加到本局，不替换已有指导。',
-          )}
-        >
+      <PanelPage>
+        <PanelHeader title={tGlobal('common.75f5f0a8', 'Guide 库')}>
           <Button size="sm" disabled={busy} icon={<Icon name="refresh" size={14} />} onClick={() => void refresh()}>
             {tGlobal('common.38108eaa', '刷新')}
           </Button>
         </PanelHeader>
+        <Text variant="caption" tone="secondary">
+          {tGlobal(
+            'guideLibrary.b4f6aaa8',
+            'Guide 会注入模型上下文，用来引导剧情走向和文风。在酒馆状态中保存本局 Guide，在这里选择方案加载。加载会追加到本局，不替换已有指导。',
+          )}
+        </Text>
         {error && <Alert tone="error">{error}</Alert>}
         {notice && <Alert tone="info">{notice}</Alert>}
         {items === null ? (
@@ -695,7 +695,7 @@ export function GuideLibraryTabUi(props: { scope?: { sessionId?: string }; legac
             </Card>
           ))
         )}
-      </Stack>
+      </PanelPage>
     </TavernUiRoot>
   )
 }

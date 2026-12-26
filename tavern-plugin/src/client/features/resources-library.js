@@ -656,6 +656,8 @@
 					resources, loaded, organization, busy, error, sourceInput, importSourceResource, refresh,
 					appendMention: props.appendMention, renameResource, deleteResource, formatCharsCompact, formatScriptStats,
 					guide: h(ScriptLibraryGuide),
+					guideSteps: SCRIPT_LIBRARY_GUIDE_STEPS,
+					guideNotes: SCRIPT_LIBRARY_GUIDE_NOTES,
 					open: function (item, read) { setOpenedPath(item.path); setReading(read); }
 				} });
 
