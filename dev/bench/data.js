@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798289819607,
+  "lastUpdate": 1798293534345,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4806,6 +4806,60 @@ window.BENCHMARK_DATA = {
             "value": 72.72,
             "unit": "MB",
             "extra": "min=71.2, max=72.78, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "fb95b656b87a1b5853432118fddc0681892f35fa",
+          "message": "docs(release): 更新 v3.7-rc14 下载与发布说明",
+          "timestamp": "2026-12-26T21:53:24+08:00",
+          "tree_id": "7e72c100cb9f8ed440ee63960826bc9f26c39f0f",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/fb95b656b87a1b5853432118fddc0681892f35fa"
+        },
+        "date": 1798293532609,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 352,
+            "unit": "ms",
+            "extra": "min=316, max=368, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1683,
+            "unit": "ms",
+            "extra": "min=1592, max=1696, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 343,
+            "unit": "ms",
+            "extra": "min=328, max=348, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 71.26,
+            "unit": "MB",
+            "extra": "min=69.04, max=76.6, runs=3"
           }
         ]
       }
