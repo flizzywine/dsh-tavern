@@ -556,7 +556,14 @@ test('GitHub 默认分支能解析提交时，jsDelivr 清单和单文件使用�
   assert.equal(await readFile(path.join(installed, 'lib', 'value file.js'), 'utf8'), files['/lib/value file.js'])
 })
 
-test('提交尚未出现在 jsDelivr 时，可安装闭包完整的 main 并报告新鲜度未知', async t => {
+function defaultVersionError(error) {
+  assert.equal(error.code, 'TAVERN_PLUGIN_INSTALL')
+  assert.match(error.message, /指定分支/)
+  assert.match(error.message, /下载 ZIP 后上传/)
+  return true
+}
+
+test('默认提交清单 404 时不改装完整的 main，只有指定 main 才能安装', async t => {
   const sha = '1234567890abcdef'.repeat(2) + '12345678'
   const files = jsdelivrPlugin('1.0.0')
   const requests = []
@@ -569,7 +576,9 @@ test('提交尚未出现在 jsDelivr 时，可安装闭包完整的 main 并报�
     assert.ok(url.startsWith(cdnFiles('main') + '/'), url)
     return new Response(files[url.slice(cdnFiles('main').length)])
   })
-  const result = await installer.installFromGithub(pluginRepo)
+  await assert.rejects(installer.installFromGithub(pluginRepo), defaultVersionError)
+  assert.deepEqual(requests.filter(url => url.includes('jsdelivr.')), [cdnListing(sha)])
+  const result = await installer.installFromGithub(`https://github.com/${pluginRepo}/tree/main`)
   assert.match(result.warning, /jsDelivr（main）.*无法确认.*是否为最新/)
   assert.deepEqual(requests.filter(url => url.startsWith('https://data.jsdelivr.com/')), [cdnListing(sha), cdnListing('main')])
 })
@@ -602,7 +611,7 @@ test('jsDelivr 清单漏宿主入口或静态导入时拒绝安装，提示 ZIP 
         assert.ok(url.startsWith(cdnFiles('main') + '/'), url)
         return new Response(files[decodeURIComponent(url.slice(cdnFiles('main').length))])
       })
-      await assert.rejects(installer.installFromGithub(pluginRepo), error => {
+      await assert.rejects(installer.installFromGithub(`https://github.com/${pluginRepo}/tree/main`), error => {
         assert.equal(error.code, 'TAVERN_PLUGIN_INSTALL')
         assert.match(error.message, /jsDelivr main.*下载 ZIP 后上传/)
         assert.match(error.message, reason)
@@ -635,7 +644,8 @@ test('GitHub 更新拒绝缺静态依赖的包并保留已安装文件、来源�
         assert.ok(url.startsWith(cdnFiles('main') + '/'), url)
         return new Response(files()[decodeURIComponent(url.slice(cdnFiles('main').length))])
       })
-      const { folder } = await installer.installFromGithub(pluginRepo)
+      const address = channel === 'jsDelivr' ? `https://github.com/${pluginRepo}/tree/main` : pluginRepo
+      const { folder } = await installer.installFromGithub(address)
       version = '1.1.0'
       await installer.update(folder)
       const installed = path.join(plugins, folder)
@@ -662,7 +672,44 @@ test('GitHub 更新拒绝缺静态依赖的包并保留已安装文件、来源�
   }
 })
 
-test('连不上 GitHub 时改走 jsDelivr：按具体分支文件列表逐个下载，不用 @HEAD，装成同一套插件目录', async t => {
+for (const [reason, apiOffline] of [['默认提交 API 不通', true], ['默认提交清单 404', false]]) {
+  test(`更新遇到${reason}：不换到可用的 main，原版、来源、数据和备份不动`, async t => {
+    const sha = 'abcd'.repeat(10)
+    const calls = []
+    let version = '1.0.0'
+    const other = jsdelivrPlugin('9.0.0')
+    const { installer, plugins, dataRoot, syncs } = await setup(t, async url => {
+      calls.push(url)
+      if (url.endsWith('/releases/latest')) return new Response(null, { status: 404 })
+      if (url.endsWith('/zip/HEAD')) return version ? new Response(hello(version)) : offline()
+      if (url === defaultCommitUrl) return apiOffline ? offline() : Response.json([{ sha }])
+      if (url === cdnListing('main')) return Response.json(jsdelivrTree(other))
+      if (url.startsWith(cdnFiles('main') + '/')) return new Response(other[url.slice(cdnFiles('main').length)])
+      return new Response(null, { status: 404 })
+    })
+    const { folder } = await installer.installFromGithub(pluginRepo)
+    version = '1.1.0'
+    await installer.update(folder)
+    await createPluginDataStore({ dataRoot }).save(folder, { theme: 'light' })
+    const backups = path.join(dataRoot, 'plugin-backups')
+    const [backup] = await readdir(backups)
+    const snapshot = async () => ({
+      plugins: await readdir(plugins), backups: await readdir(backups), syncs: syncs(),
+      files: await Promise.all(['package.json', 'index.mjs', '.tavern-source.json', '.tavern-restart.json']
+        .map(file => readFile(path.join(plugins, folder, file)))),
+      data: await readFile(pluginDataFile(dataRoot, folder)), prior: await readFile(path.join(backups, backup, 'package.json')),
+    })
+    const before = await snapshot()
+    calls.length = 0
+    version = null
+    await assert.rejects(installer.update(folder), defaultVersionError)
+    assert.ok(calls.includes(defaultCommitUrl))
+    assert.deepEqual(calls.filter(url => url.includes('jsdelivr.')), apiOffline ? [] : [cdnListing(sha)])
+    assert.deepEqual(await snapshot(), before)
+  })
+}
+
+test('连不上 GitHub 时仅按指定分支从 jsDelivr 逐个下载，不用 @HEAD，装成同一套插件目录', async t => {
   const calls = []
   let version = '1.0.0'
   const files = () => jsdelivrPlugin(version)
@@ -678,7 +725,9 @@ test('连不上 GitHub 时改走 jsDelivr：按具体分支文件列表逐个下
     if (content === undefined) return { ok: false, status: 404 }
     return { ok: true, status: 200, arrayBuffer: async () => Buffer.from(content) }
   })
-  const installed = await installer.installFromGithub('https://github.com/author/dsh-tavern-hello')
+  await assert.rejects(installer.installFromGithub('https://github.com/author/dsh-tavern-hello'), defaultVersionError)
+  assert.ok(!calls.some(url => url.includes('jsdelivr.')))
+  const installed = await installer.installFromGithub('https://github.com/author/dsh-tavern-hello/tree/main')
   assert.equal(installed.version, '1.0.0')
   assert.match(installed.warning, /连不上 GitHub，已改用 jsDelivr（main）/)
   assert.ok(!calls.some(url => url.includes('@HEAD')), '回退 jsDelivr 不能请求 @HEAD 列表或文件')
@@ -748,7 +797,7 @@ test('jsDelivr 回退先解析具体 ref：沿用 Release、提交号或分支/�
     assert.equal(source.resolved, 'jsDelivr ' + sha)
   })
 
-  await t.test('GitHub 不可达且无 main 分支：继续尝试 master 分支', async t => {
+  await t.test('GitHub 不可达且无 main 分支：不能猜 master，指定 master 仍可安装', async t => {
     const calls = []
     const content = jsdelivrPlugin('1.0.0')
     const { installer, plugins } = await setup(t, async url => {
@@ -762,14 +811,16 @@ test('jsDelivr 回退先解析具体 ref：沿用 Release、提交号或分支/�
       const bytes = content[relative]
       return bytes === undefined ? { ok: false, status: 404 } : { ok: true, status: 200, arrayBuffer: async () => Buffer.from(bytes) }
     })
-    const installed = await installer.installFromGithub('author/dsh-tavern-hello')
+    await assert.rejects(installer.installFromGithub('author/dsh-tavern-hello'), defaultVersionError)
+    assert.ok(!calls.some(url => url.includes('jsdelivr.')))
+    const installed = await installer.installFromGithub('https://github.com/author/dsh-tavern-hello/tree/master')
     assert.equal(installed.version, '1.0.0')
     assert.ok(!calls.some(url => url.includes('@HEAD')))
     const source = JSON.parse(await readFile(path.join(plugins, 'dsh-tavern-hello', '.tavern-source.json'), 'utf8'))
     assert.equal(source.resolved, 'jsDelivr master')
   })
 
-  await t.test('GitHub 不可达且无 main/master：经 jsDelivr /resolved 取具体标签版本', async t => {
+  await t.test('GitHub 不可达且无 main/master：不能用 /resolved 猜版本，指定标签仍可安装', async t => {
     const calls = []
     const content = jsdelivrPlugin('1.3.0')
     const { installer, plugins } = await setup(t, async url => {
@@ -786,7 +837,9 @@ test('jsDelivr 回退先解析具体 ref：沿用 Release、提交号或分支/�
       const bytes = content[relative]
       return bytes === undefined ? { ok: false, status: 404 } : { ok: true, status: 200, arrayBuffer: async () => Buffer.from(bytes) }
     })
-    const installed = await installer.installFromGithub('author/dsh-tavern-hello')
+    await assert.rejects(installer.installFromGithub('author/dsh-tavern-hello'), defaultVersionError)
+    assert.ok(!calls.some(url => url.includes('jsdelivr.')))
+    const installed = await installer.installFromGithub('https://github.com/author/dsh-tavern-hello/tree/1.3.0')
     assert.equal(installed.version, '1.3.0')
     assert.ok(!calls.some(url => url.includes('@HEAD')))
     const source = JSON.parse(await readFile(path.join(plugins, 'dsh-tavern-hello', '.tavern-source.json'), 'utf8'))
@@ -803,14 +856,16 @@ test('jsDelivr 回退先解析具体 ref：沿用 Release、提交号或分支/�
       }
       return { ok: false, status: 404 }
     })
+    await assert.rejects(installer.installFromGithub('author/dsh-tavern-hello'), defaultVersionError)
+    assert.ok(!calls.some(url => url.includes('jsdelivr.')))
     await assert.rejects(
-      installer.installFromGithub('author/dsh-tavern-hello'),
+      installer.installFromGithub('https://github.com/author/dsh-tavern-hello/tree/main'),
       /备用线路 jsDelivr 也没成功.*下载 ZIP 后上传/
     )
     assert.ok(!calls.some(url => url.includes('@HEAD')))
   })
 
-  await t.test('地址显式写成 /tree/HEAD 时同样解析具体 ref，绝不请求 @HEAD', async t => {
+  await t.test('地址显式写成 /tree/HEAD 时也不能猜 main 或请求 @HEAD', async t => {
     const calls = []
     const content = jsdelivrPlugin('1.0.0')
     const { installer, plugins } = await setup(t, async url => {
@@ -823,7 +878,9 @@ test('jsDelivr 回退先解析具体 ref：沿用 Release、提交号或分支/�
       const bytes = content[relative]
       return bytes === undefined ? { ok: false, status: 404 } : { ok: true, status: 200, arrayBuffer: async () => Buffer.from(bytes) }
     })
-    const installed = await installer.installFromGithub('https://github.com/author/dsh-tavern-hello/tree/HEAD')
+    await assert.rejects(installer.installFromGithub('https://github.com/author/dsh-tavern-hello/tree/HEAD'), defaultVersionError)
+    assert.ok(!calls.some(url => url.includes('jsdelivr.')))
+    const installed = await installer.installFromGithub('https://github.com/author/dsh-tavern-hello/tree/main')
     assert.equal(installed.version, '1.0.0')
     assert.ok(!calls.some(url => url.includes('@HEAD')))
     const source = JSON.parse(await readFile(path.join(plugins, 'dsh-tavern-hello', '.tavern-source.json'), 'utf8'))
@@ -899,8 +956,13 @@ test('两条线路都不通时说清两边原因，并留 ZIP 上传的办法；
     if (url.startsWith('https://codeload.github.com/')) return offline()
     return offline()
   }).then(async ({ installer }) => {
+    await assert.rejects(installer.installFromGithub('author/dsh-tavern-hello'), error => {
+      assert.match(error.message, /连不上 GitHub（ECONNRESET）/)
+      return defaultVersionError(error)
+    })
+    assert.ok(!calls.some(url => url.includes('jsdelivr.')))
     await assert.rejects(
-      installer.installFromGithub('author/dsh-tavern-hello'),
+      installer.installFromGithub('https://github.com/author/dsh-tavern-hello/tree/main'),
       /连不上 GitHub（ECONNRESET）；备用线路 jsDelivr 也没成功（连不上 jsDelivr（ECONNRESET））。.*下载 ZIP 后上传/
     )
   })
