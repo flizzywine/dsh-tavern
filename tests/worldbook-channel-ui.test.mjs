@@ -117,11 +117,17 @@ test('真实浏览器中可切换整本与常驻条目注入位置，非常驻�
   page.on('pageerror', error => pageErrors.push(error))
   await page.goto(String(chunk).trim())
 
-  const group = page.getByRole('group', { name: '整本注入位置' })
+  const group = page.getByRole('radiogroup', { name: '整本注入位置' })
   await group.waitFor()
-  assert.equal(await group.getByRole('button', { name: '自动', exact: true }).count(), 0)
-  await group.getByRole('button', { name: '注入尾部', exact: true }).click()
-  await page.waitForFunction(() => document.querySelector('[aria-label="整本注入位置"] button[aria-pressed="true"]')?.textContent === '注入尾部')
+  assert.equal(await group.getByRole('radio', { name: '自动', exact: true }).count(), 0)
+  const settings = page.getByRole('button', { name: '设置', exact: true })
+  const originalGroup = await group.elementHandle()
+  await settings.click()
+  await group.waitFor({ state: 'hidden' })
+  assert.ok(await originalGroup.evaluate(node => node.isConnected), '折叠时保留编辑控件')
+  await settings.click()
+  await group.getByRole('radio', { name: '注入头部', exact: true }).press('ArrowRight')
+  await page.waitForFunction(() => document.querySelector('[aria-label="整本注入位置"] button[aria-checked="true"]')?.textContent === '注入尾部')
 
   // 非常驻条目 Alice 不展示注入位置选择。
   await page.locator('button.dsh-wbd-entry-main[title="Alice"]').click()
@@ -143,7 +149,7 @@ test('真实浏览器中可切换整本与常驻条目注入位置，非常驻�
   // 刷新页面重新读取真实服务端文档，验证整本全局与单条覆盖均已持久保存。
   await page.reload()
   await group.waitFor()
-  assert.equal(await group.getByRole('button', { name: '注入尾部', exact: true }).getAttribute('aria-pressed'), 'true')
+  assert.equal(await group.getByRole('radio', { name: '注入尾部', exact: true }).getAttribute('aria-checked'), 'true')
   await page.locator('button.dsh-wbd-entry-main[title="角色库开头"]').click()
   assert.equal(await trigger.locator('.fork-inline-text').innerText(), '注入头部')
 

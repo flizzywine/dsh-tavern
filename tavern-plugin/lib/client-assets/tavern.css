@@ -7788,12 +7788,6 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-wbd-channel-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dsh-wbd-channel-seg { max-width: 100%; flex-wrap: wrap; }
 .dsh-wbd-channel-lock-note { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); line-height: 1.4; }
-.ap-ui .dsh-wbd-batch-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid var(--fork-line-strong); border-radius: var(--fork-radius); background: var(--fork-surface); color: var(--fork-ink); font: inherit; font-size: var(--fork-fs-meta); font-weight: 500; cursor: pointer; transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease; }
-.ap-ui .dsh-wbd-batch-btn:hover:not(:disabled) { background: var(--fork-hover); border-color: var(--fork-accent); color: var(--fork-accent); }
-.ap-ui .dsh-wbd-batch-btn:focus-visible { outline: var(--fork-focus); outline-offset: 2px; }
-.ap-ui .dsh-wbd-batch-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.dsh-wbd-batch-btn > .ap-glyph { width: 14px; height: 14px; }
-.dsh-wbd-batch-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
 
 /* ==== 单本世界书常驻条目 · 双栏批量调整大窗口 ==== */
 .ap-modal.dsh-wbb-modal { width: min(1160px, calc(100vw - 40px)); max-width: 1160px; height: min(84vh, 820px); max-height: calc(100vh - 36px); display: flex; flex-direction: column; gap: 10px; overflow: hidden; box-sizing: border-box; }
@@ -8053,20 +8047,8 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-sg-switch-btn { border-color: var(--dsh-tavern-accent); background: var(--dsh-tavern-accent); color: #fff; font-weight: 600; }
 .dsh-sg-switch-btn:disabled { opacity: 0.55; }
 
-.dsh-sg-tabs { display: flex; gap: var(--dsh-ui-space-1); border-bottom: 1px solid var(--dsh-ui-border); padding-bottom: 6px; flex-wrap: wrap; }
-.dsh-sg-tab { padding: 5px 11px; border: 1px solid transparent; border-radius: var(--dsh-ui-radius-sm); background: transparent; color: var(--dsh-ui-text-secondary); font-size: var(--dsh-ui-fs-xs); font-weight: 500; cursor: pointer; transition: background-color var(--dsh-motion-dur-instant) ease-out, color var(--dsh-motion-dur-instant) ease-out; }
-.dsh-sg-tab:hover { background: var(--dsh-ui-hover); color: var(--dsh-ui-text); }
-.dsh-sg-tab.is-active { border-color: var(--dsh-ui-accent-border); background: var(--dsh-ui-accent-soft); color: var(--dsh-ui-accent); font-weight: 600; }
 
 .dsh-sg-tab-body { display: flex; flex-direction: column; gap: 10px; }
-.dsh-sg-wb-toolbar { display: flex; flex-direction: column; gap: var(--dsh-ui-space-2); }
-.dsh-sg-segmented { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-md); background: var(--dsh-ui-surface-sunken); }
-.dsh-sg-segmented button { padding: 4px 10px; border: 0; border-radius: var(--dsh-ui-radius-sm); background: transparent; color: var(--dsh-ui-text-secondary); font-size: var(--dsh-ui-fs-xs); font-weight: 500; cursor: pointer; }
-.dsh-sg-segmented button.is-active { background: var(--dsh-ui-surface-lowest); color: var(--dsh-ui-text); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--dsh-ui-text) 10%, transparent); }
-.dsh-sg-filter-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.dsh-sg-filter-chip { padding: 3px 8px; border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-sm); background: transparent; color: var(--dsh-ui-text-secondary); font-size: var(--dsh-ui-fs-xs); cursor: pointer; }
-.dsh-sg-filter-chip.is-active { border-color: var(--dsh-ui-accent-border); color: var(--dsh-ui-accent); background: var(--dsh-ui-accent-soft); font-weight: 600; }
-.dsh-sg-search { flex: 1 1 160px; min-width: 140px; height: 32px; padding: 0 10px; border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-md); background: var(--dsh-ui-surface-lowest); color: var(--dsh-ui-text); font-size: var(--dsh-ui-fs-sm); }
 .dsh-sg-book-path { font-size: var(--dsh-ui-fs-xs); color: var(--dsh-ui-text-secondary); }
 .dsh-sg-book-path code { font-size: var(--dsh-ui-fs-xs); font-family: var(--dsh-ui-font-mono); }
 

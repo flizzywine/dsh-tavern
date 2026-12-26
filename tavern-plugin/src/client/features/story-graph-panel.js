@@ -160,7 +160,7 @@
 
 				// Selection: "__global__" or a node id
 				const [selectedId, setSelectedId] = React.useState("");
-				const [inspectorTab, setInspectorTab] = React.useState("worldbook");
+				const [requestedTab, setInspectorTab] = React.useState("worldbook");
 				const [bookScope, setBookScope] = React.useState("stage"); // "stage" | "effective"
 				const [entryFilter, setEntryFilter] = React.useState("all");
 				const [entryQuery, setEntryQuery] = React.useState("");
@@ -352,6 +352,7 @@
 				const globalEntryCount = globalBooks.reduce(function (acc, b) { return acc + (b.entryCount || 0); }, 0);
 				const selectedNode = selectedId && selectedId !== "__global__" ? nodeById[selectedId] : null;
 				const isGlobalSelected = selectedId === "__global__" || !selectedNode;
+				const inspectorTab = (requestedTab === "debug" && !isLiveMode) || (requestedTab === "flow" && isGlobalSelected) ? "worldbook" : requestedTab;
 
 				// Build entries list for the WorldBook tab.
 				function collectEntries() {
@@ -389,27 +390,21 @@
 				const cardSelectValue = isLiveMode ? "__live__" : (activeGraph.cardPath || "");
 				const headerControls = h(kit?.Inline || "div", kit ? { gap: 8 } : { className: "dsh-sg-header-actions" },
 					(catalog.length > 1 || (liveGraph && catalog.some(function (c) { return c.cardPath !== liveGraph.cardPath; })))
-						? h(InlineMenu, {
-							controlClassName: "dsh-sg-select",
+						? h(kit.Select, {
+							className: "dsh-sg-select",
 							value: cardSelectValue,
-							name: (globalThis.__dshTavernT?.("storyGraphPanel.5665f6dc") ?? "选择要查看的剧情图"),
+							"aria-label": (globalThis.__dshTavernT?.("storyGraphPanel.5665f6dc") ?? "选择要查看的剧情图"),
 							options: [
 								...(liveGraph ? [{ value: "__live__", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.eb2b8e41", { p0: liveGraph.cardName || liveGraph.title }) : ("本局实况：" + (liveGraph.cardName || liveGraph.title))) }] : []),
 								...catalog.filter(c => c.cardPath !== liveGraph?.cardPath).map(c => ({ value: c.cardPath, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.760251f9", { p0: c.cardName, p1: c.nodeCount }) : ("预览卡片：" + c.cardName + "（" + c.nodeCount + " 阶段）")) }))
 							],
-							onCommit: function (v) {
+							onValueChange: function (v) {
 								setGateResult(null);
 								setActionError("");
 								setSelectedId("");
 								setViewCardPath(v === "__live__" ? "" : v);
 							}
-						},
-							liveGraph ? h("option", { value: "__live__" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.eb2b8e41", { p0: liveGraph.cardName || liveGraph.title }) : ("本局实况：" + (liveGraph.cardName || liveGraph.title)))) : null,
-							catalog.map(function (c) {
-								if (liveGraph && c.cardPath === liveGraph.cardPath) return null;
-								return h("option", { key: c.cardPath, value: c.cardPath }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.760251f9", { p0: c.cardName, p1: c.nodeCount }) : ("预览卡片：" + c.cardName + "（" + c.nodeCount + " 阶段）")));
-							})
-						)
+						})
 						: null,
 					activeGraph.cardPath ? h(kit?.Button || "button", { ...(kit ? { size: "sm" } : {}),
 						type: "button",
@@ -597,64 +592,16 @@
 									: null
 							),
 
-							// Sub-tabs
-							h("div", { className: "dsh-sg-tabs", role: "tablist" },
-								h("button", {
-									type: "button",
-									role: "tab",
-									"aria-selected": inspectorTab === "worldbook",
-									className: "dsh-sg-tab" + (inspectorTab === "worldbook" ? " is-active" : ""),
-									onClick: function () { setInspectorTab("worldbook"); }
-								}, (globalThis.__dshTavernT?.("storyGraphPanel.865e6a32") ?? "世界书内容")),
-								!isGlobalSelected ? h("button", {
-									type: "button",
-									role: "tab",
-									"aria-selected": inspectorTab === "flow",
-									className: "dsh-sg-tab" + (inspectorTab === "flow" ? " is-active" : ""),
-									onClick: function () { setInspectorTab("flow"); }
-								}, (globalThis.__dshTavernT?.("storyGraphPanel.849a5a08") ?? "准入条件与流向")) : null,
-								isLiveMode ? h("button", {
-									type: "button",
-									role: "tab",
-									"aria-selected": inspectorTab === "debug",
-									className: "dsh-sg-tab" + (inspectorTab === "debug" ? " is-active" : ""),
-									onClick: function () { setInspectorTab("debug"); }
-								}, (globalThis.__dshTavernT?.("storyGraphPanel.f1328fac") ?? "门控调试与日志")) : null
-							),
-
-							// Tab 1: WorldBook Content
+							h(kit.Tabs, { size: "sm", value: inspectorTab, onValueChange: setInspectorTab,
+								label: (globalThis.__dshTavernT?.("common.77141e85") ?? "剧情图"),
+								items: [
+									{ id: "worldbook", label: (globalThis.__dshTavernT?.("storyGraphPanel.865e6a32") ?? "世界书内容") },
+									...(!isGlobalSelected ? [{ id: "flow", label: (globalThis.__dshTavernT?.("storyGraphPanel.849a5a08") ?? "准入条件与流向") }] : []),
+									...(isLiveMode ? [{ id: "debug", label: (globalThis.__dshTavernT?.("storyGraphPanel.f1328fac") ?? "门控调试与日志") }] : [])
+								] },
 							inspectorTab === "worldbook" ? h("div", { className: "dsh-sg-tab-body" },
-								h("div", { className: "dsh-sg-wb-toolbar" },
-									!isGlobalSelected ? h("div", { className: "dsh-sg-segmented" },
-										h("button", {
-											type: "button",
-											className: bookScope === "stage" ? "is-active" : "",
-											onClick: function () { setBookScope("stage"); }
-										}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.7b21af16", { p0: selectedNode.worldbook ? selectedNode.worldbook.entryCount : 0 }) : ("本阶段世界书（" + (selectedNode.worldbook ? selectedNode.worldbook.entryCount : 0) + "）"))),
-										h("button", {
-											type: "button",
-											className: bookScope === "effective" ? "is-active" : "",
-											onClick: function () { setBookScope("effective"); }
-										}, (globalThis.__dshTavernT?.("storyGraphPanel.17cb401a") ?? "本阶段完整生效（全局 + 阶段）"))
-									) : null,
-									h("div", { className: "dsh-sg-filter-row" },
-										[["all", (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ["constant", (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻")], ["keyword", (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词")], ["initvar", "[initvar]"], ["mvu_update", "[mvu_update]"]].map(function (pair) {
-											return h("button", {
-												key: pair[0],
-												type: "button",
-												className: "dsh-sg-filter-chip" + (entryFilter === pair[0] ? " is-active" : ""),
-												onClick: function () { setEntryFilter(pair[0]); }
-											}, pair[1]);
-										}),
-										h(SearchBox, {
-											bare: true,
-											inputClassName: "dsh-sg-search",
-											value: entryQuery,
-											label: (globalThis.__dshTavernT?.("storyGraphPanel.161909ad") ?? "搜索条目标题、关键词或正文…"),
-											onChange: setEntryQuery
-										})
-									)
-								),
+								h(panels.GraphBookTools, { global: isGlobalSelected, count: selectedNode?.worldbook?.entryCount || 0,
+									bookScope, setBookScope, entryFilter, setEntryFilter, entryQuery, setEntryQuery }),
 								!isGlobalSelected && selectedNode.worldbook
 									? h("div", { className: "dsh-sg-book-path" }, (globalThis.__dshTavernT?.("storyGraphPanel.7e3ccecc") ?? "来源文件："), h("code", null, selectedNode.worldbook.path))
 									: null,
@@ -827,7 +774,7 @@
 										)
 										: null
 								)
-							) : null
+							) : null)
 						)
 					)
 				);

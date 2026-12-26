@@ -22,11 +22,17 @@ function stageMissing(key,active) { return [...STAGE_REQUIRES[key],key].filter(k
 // managing or exporting) unfolds it. The folded state is remembered per section (useStageFold).
 // `onFold(folded)` (optional) hears the heading's toggle; `focusToggle` focuses it on mount (a section that swaps its body
 // in when opened, 提示词, keeps the focus on its heading).
-function StageSection({title,meta,help,need,active,onEnable,children,className,action,aside,foldKey,reveal,level=1,defaultFolded=false,lead,onFold,focusToggle=false}) {
+function StageSection({detail=false,title,meta,help,need,active,onEnable,children,className,action,aside,foldKey,reveal,level=1,defaultFolded=false,lead,onFold,focusToggle=false}) {
   const missing=need?stageMissing(need,active):[],blocked=missing.length>0;
   const [folded,setFolded]=useStageFold(foldKey||title,defaultFolded),bodyId=React.useId(),toggleRef=React.useRef(null);
   React.useEffect(()=>{if(reveal&&folded)setFolded(false);},[reveal]);
   React.useEffect(()=>{if(focusToggle)toggleRef.current?.focus?.({preventScroll:true});},[]);
+  const kit=detail && typeof tavernModernUi!=='undefined' && tavernModernUi?.UI;
+  if(kit) return h(kit.Section,{
+    title,help,className,variant:'plain',collapsible:true,keepMounted:true,open:!folded,
+    badge:meta!=null?h(kit.Text,{variant:'caption',tone:'secondary'},meta):null,
+    action,onOpenChange:open=>{setFolded(!open);onFold?.(!open);}
+  },h(AssetPackPanelBoundary,{name:foldKey||title},h(kit.Stack,{gap:8},children)));
   return h('section',{className:'ap-section'+(className?' '+className:''),'data-blocked':blocked||undefined,'data-folded':folded||undefined,'data-level':level},
     // title → count → 「?」, the 「?」 always last.
     h('header',{className:'ap-section-head'},lead,h(level===2?'h4':'h3',null,

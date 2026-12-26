@@ -113,8 +113,9 @@ test('剧本库三层视图：列表导入与分组筛选 -> 详情页绑定剧�
 
   const filter = page.getByRole('button', { name: /^按分组筛选/ })
   await filter.click()
-  await page.getByRole('menuitemradio', { name: '雨景' }).click()
-  assert.equal(await page.locator('.dsh-tavern-script-row').count(), 1)
+  await page.getByRole('menuitemcheckbox', { name: '雨景' }).click()
+  await page.keyboard.press('Escape')
+  assert.equal(await page.getByRole('list', { name: '剧本', exact: true }).getByRole('listitem').count(), 1)
   await filter.click()
   await page.getByRole('menuitem', { name: '管理分组' }).click()
   const manager = page.getByRole('dialog', { name: '管理分组' })
@@ -128,7 +129,7 @@ test('剧本库三层视图：列表导入与分组筛选 -> 详情页绑定剧�
   await confirmation.getByRole('button', { name: '删除', exact: true }).click()
   await manager.getByRole('button', { name: '删除分组：氛围' }).waitFor({ state: 'hidden' })
   await manager.getByRole('button', { name: '关闭', exact: true }).click()
-  assert.equal(await page.locator('.dsh-tavern-script-row').count(), 3)
+  assert.equal(await page.getByRole('list', { name: '剧本', exact: true }).getByRole('listitem').count(), 3)
 
   await t.test('详情页管理剧本绑定、全局/人物卡文风参考，列表页展示只读徽标，支持重命名与删除', async () => {
     await page.getByRole('button', { name: '打开 夜雨.txt', exact: true }).click()
@@ -147,7 +148,7 @@ test('剧本库三层视图：列表导入与分组筛选 -> 详情页绑定剧�
 
     // 返回列表确认只读徽标
     await page.getByRole('button', { name: '返回剧本库', exact: true }).click()
-    const rainRow = page.locator('.dsh-tavern-script-row').filter({ has: page.getByRole('button', { name: '打开 夜雨.txt', exact: true }) })
+    const rainRow = page.getByRole('list', { name: '剧本', exact: true }).getByRole('listitem').filter({ has: page.getByRole('button', { name: '打开 夜雨.txt', exact: true }) })
     await rainRow.getByText('全局文风', { exact: true }).waitFor()
     await rainRow.getByText('剧本 · 旅人', { exact: true }).waitFor()
     await rainRow.getByText('文风 · 守灯人', { exact: true }).waitFor()
@@ -268,7 +269,7 @@ test('剧本库三层视图：列表导入与分组筛选 -> 详情页绑定剧�
       page.getByRole('button', { name: '导入小说或剧本', exact: true }).click(),
     ])
     await chooser.setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
-    const row = page.locator('.dsh-tavern-script-row').filter({ has: page.getByRole('button', { name: '打开 ' + name, exact: true }) })
+    const row = page.getByRole('list', { name: '剧本', exact: true }).getByRole('listitem').filter({ has: page.getByRole('button', { name: '打开 ' + name, exact: true }) })
     await row.getByText('3 章', { exact: true }).waitFor()
     await page.getByRole('button', { name: '打开 ' + name, exact: true }).click()
     await page.getByRole('region', { name, exact: true }).getByText('共 3 章').first().waitFor()

@@ -12,6 +12,29 @@ function SessionPage({ children, ...props }: ComponentProps<typeof PanelPage>) {
   return <TavernUiRoot><PanelPage {...props}>{children}</PanelPage></TavernUiRoot>
 }
 
+function GraphBookTools(p: {
+  global: boolean; count: number; bookScope: string; setBookScope: (value: string) => void
+  entryFilter: string; setEntryFilter: (value: string) => void
+  entryQuery: string; setEntryQuery: (value: string) => void
+}) {
+  const label = t('storyGraphPanel.161909ad', '搜索条目标题、关键词或正文…')
+  const filters = [
+    ['all', t('common.778fc8f9', '全部')], ['constant', t('common.08a4dc38', '常驻')],
+    ['keyword', t('storyGraphPanel.cc1b21e8', '关键词')], ['initvar', '[initvar]'], ['mvu_update', '[mvu_update]'],
+  ]
+  return <Stack gap={8}>
+    {!p.global && <Segmented fullWidth size="sm" value={p.bookScope} onValueChange={p.setBookScope}
+      aria-label={t('storyGraphPanel.865e6a32', '世界书内容')} options={[
+        { value: 'stage', label: t('storyGraphPanel.7b21af16', '本阶段世界书（' + p.count + '）', { p0: p.count }) },
+        { value: 'effective', label: t('storyGraphPanel.17cb401a', '本阶段完整生效（全局 + 阶段）') },
+      ]} />}
+    <Toolbar wrap={false} leading={<SearchInput value={p.entryQuery} label={label} placeholder={label}
+      onChange={event => p.setEntryQuery(event.target.value)} onClear={() => p.setEntryQuery('')} />}
+      trailing={<Select aria-label={t('common.51543d15', '筛选条目')} value={p.entryFilter}
+        options={filters.map(([value, label]) => ({ value, label }))} onValueChange={p.setEntryFilter} />} />
+  </Stack>
+}
+
 function GraphStatus({ loading, error, openCard, refresh }: {
   loading: boolean; error: string; openCard: () => void; refresh: () => void
 }) {
@@ -123,4 +146,4 @@ function OpeningField({ field: f, value, disabled, onChange, options, budget }: 
   return <Field label={label} description={f.help}>{renderControl()}</Field>
 }
 
-export const SessionPanels = { SessionPage, GraphStatus, GraphHeader, GalleryHeader, ContextTools, HistoryTools, OpeningField }
+export const SessionPanels = { SessionPage, GraphBookTools, GraphStatus, GraphHeader, GalleryHeader, ContextTools, HistoryTools, OpeningField }

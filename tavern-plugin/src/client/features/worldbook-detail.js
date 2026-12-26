@@ -526,7 +526,7 @@
 						onClick: function (event) { event.stopPropagation(); props.onOpen(); } },
 						h("span", { className: "dsh-wbd-entry-name" }, title),
 						gateLabel ? h("span", { className: "dsh-wbd-gate-badge", "data-gate": gateState }, gateLabel) : null,
-						hint ? h("span", { className: "dsh-wbd-entry-hint" }, hint) : null),
+						hint && hint !== title ? h("span", { className: "dsh-wbd-entry-hint" }, hint) : null),
 					props.menu || null),
 				props.children || null,
 				rowMenu.layer || null);
@@ -908,17 +908,24 @@
 					}, base);
 				});
 			}
+			const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
 			const constantBatchCount = entries.filter(function (entry) {
 				return entry && entry.constant === true && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry);
 			}).length;
-			const settings = h(ui.StageSection, { key: "settings", title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), foldKey: "worldbook-detail:settings" },
+			const settings = h(ui.StageSection, { detail: true, key: "settings", title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), foldKey: "worldbook-detail:settings" },
 				source.kind === "standalone" ? h(ui.SwitchRow, { icon: "globe", label: (globalThis.__dshTavernT?.("common.3af2ad9a") ?? "全局生效"), checked: props.globalEnabled, disabled: props.busy, onChange: props.onToggleGlobal,
 					help: (globalThis.__dshTavernT?.("worldbookDetail.0a79e5df") ?? "所有人物卡都使用这本书。新对话直接生效；已有对话要重新载入人物卡和世界书，这会覆盖对话里对世界书的修改。") }) : null,
 				h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), columns: 1, className: "dsh-wbd-fields" },
 					h(InlineRow, {
 						key: "channel", label: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"),
 						help: h(HelpTip, { label: (globalThis.__dshTavernT?.("worldbookDetail.6dd1e0cf") ?? "整本注入位置 说明") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c9643c9c", { p0: WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] }) : ("设置本书常驻条目的全局默认注入位置（选「跟随当前世界书全局设置」的常驻条目会自动跟随；单独覆盖过的条目保留自身设置）。当前默认：" + WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] + "。非常驻条目统一在命中触发词后注入尾部。")))
-					}, h("div", { className: "dsh-wbd-channel-row" },
+					}, kit ? h(kit.Inline, { gap: 8, wrap: true },
+						h(kit.Segmented, { size: "sm", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"),
+						 options: WORLD_BOOK_CHANNEL_OPTIONS, value: currentBookChannel, disabled: pending > 0, onValueChange: applyBookChannel }),
+						h(kit.Button, { size: "sm", variant: "outline", className: "dsh-wbd-batch-btn", disabled: deleting, onClick: () => setBatchOpen(true) },
+						 (globalThis.__dshTavernT?.("worldbookDetail.batchLayoutBtn") ?? "批量调整"),
+						 constantBatchCount > 0 ? h(kit.Badge, null, constantBatchCount) : null))
+					: h("div", { className: "dsh-wbd-channel-row" },
 						h("div", { className: "ap-segmented dsh-wbd-channel-seg", role: "group", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"), onKeyDown: channelGroupKeys },
 							WORLD_BOOK_CHANNEL_OPTIONS.map(function (option) {
 								return h("button", {
@@ -942,7 +949,7 @@
 			const relations = props.associations;
 			const bound = relations ? relations.boundCards || [] : null;
 			const unbound = relations ? (relations.cards || []).filter(function (card) { return !card.bound; }) : [];
-			const cards = h(ui.StageSection, { key: "cards", title: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), meta: bound ? bound.length : undefined, foldKey: "worldbook-detail:cards",
+			const cards = h(ui.StageSection, { detail: true, key: "cards", title: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), meta: bound ? bound.length : undefined, foldKey: "worldbook-detail:cards",
 				help: (globalThis.__dshTavernT?.("worldbookDetail.21c7e76d") ?? "绑定了这本书的人物卡。一张卡绑多本书时，书里设定互相矛盾，AI 可能会混淆。") },
 				!bound ? h(PanelLoading, { shape: "rows", count: 1, label: (globalThis.__dshTavernT?.("common.c1719848") ?? "正在读取人物卡…") }) : h(React.Fragment, null,
 					bound.length ? h("ul", { className: "dsh-wbd-cards", "aria-label": (globalThis.__dshTavernT?.("common.6ca11c45") ?? "已绑定的人物卡") }, bound.map(function (card) {
@@ -975,7 +982,6 @@
 							h("span", { className: "ap-lamp-dot" }), h("span", { className: "ap-lamp-opt-name" }, item[1]), filter === item[0] ? h("span", { className: "ap-state-check" }, h(ui.Glyph, { name: "check" })) : null);
 					});
 				} });
-			const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
 			const tools = kit ? h(kit.Toolbar, { className: "dsh-wbd-tools", wrap: false,
 				leading: h(kit.SearchInput, { label: (globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"), placeholder: (globalThis.__dshTavernT?.("worldbookDetail.df7533b0") ?? "搜索标题、内容或触发词"), value: query, onChange: event => setQuery(event.target.value), onClear: () => setQuery("") }),
 				trailing: h(React.Fragment, null, filterMenu,
@@ -999,16 +1005,16 @@
 				: !entries.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目") })
 				: !shownGroups.length ? h(EmptyState, { query: deferredQuery, filter: filter !== "all" ? filterName : "", noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), onClear: function () { setQuery(""); setFilter("all"); } })
 				: shownGroups.map(function (group) {
-					return h(ui.StageSection, { key: group.key, level: 2, title: group.title, meta: groups[group.key].length, help: group.help, foldKey: "worldbook-detail:group:" + group.key, className: "dsh-wbd-group", reveal: narrowing },
+					return h(ui.StageSection, { detail: true, key: group.key, level: 2, title: group.title, meta: groups[group.key].length, help: group.help, foldKey: "worldbook-detail:group:" + group.key, className: "dsh-wbd-group", reveal: narrowing },
 						h(ui.WindowedItems, { className: "dsh-wbd-entries" + (reorders[group.key].dragging ? " is-dragging" : ""), label: group.title, items: groups[group.key], render: row(group.key) }));
 				});
 			const entryCount = narrowing ? groups.constant.length + groups.keyword.length + groups.off.length + groups.background.length + " / " + entries.length : entries.length;
 			const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };
 			const body = h(React.Fragment, { key: conflict.epoch }, settings, cards,
-				h(ui.StageSection, { key: "entries", title: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), meta: entryCount, foldKey: "worldbook-detail:entries" }, tools, list));
+				h(ui.StageSection, { detail: true, key: "entries", title: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), meta: entryCount, foldKey: "worldbook-detail:entries" }, tools, list));
 			const Page = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.LibraryPage;
 			return h(Page || "div", Page ? { className: "ap-ui dsh-wbd-detail" } : { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
-				h("section", { className: Page ? undefined : "ap-ui dsh-wbd-detail", "aria-label": title, tabIndex: -1, onKeyDown: keys }, head, notes, body),
+				h(Page ? tavernModernUi.UI.Stack : "section", { ...(Page ? { gap: 12, role: "region" } : {}), className: Page ? undefined : "ap-ui dsh-wbd-detail", "aria-label": title, tabIndex: -1, onKeyDown: keys }, head, notes, body),
 				batchOpen ? h(WorldBookBatchLayoutModal, {
 					key: conflict.epoch,
 					saveNotes: saveNotes,

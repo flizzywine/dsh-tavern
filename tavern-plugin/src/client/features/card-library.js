@@ -135,18 +135,19 @@ function CardCoverUpload({ onUpload, saving, disabled }) {
         onClick: onUpload }, saving ? h(Spinner) : h(packUi.Glyph, { name: 'upload' }));
 }
 
-// The world book list's dashed ＋: a menu of the books that can still be bound (a search above 8); picking one binds it.
+// The world book list's bind action: a menu of the books that can still be bound (a search above 8); picking one binds it.
 // `label` / `noun`: the 世界书 page binds a card with the same menu (绑定人物卡).
 function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = (globalThis.__dshTavernT?.("cardLibrary.7f390558") ?? "绑定世界书"), noun = (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), text = "" }) {
     const h = React.createElement, popup = useInlinePopup({ focusSelector: "input" }), [query, setQuery] = React.useState("");
+    const kit = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI;
     const needle = query.trim().toLowerCase();
     const shown = needle ? choices.filter(choice => (choice.name + " " + choice.note).toLowerCase().includes(needle)) : choices;
     const toggle = () => { if (!popup.open) { setQuery(""); onOpen(); } popup.setOpen(!popup.open); };
     return h("div", { className: "fork-inline-anchor dsh-tavern-worldbook-add-anchor", ref: popup.root, onKeyDown: popup.keys },
-        h("button", { ref: popup.trigger, type: "button", className: "dsh-tavern-worldbook-add-row", disabled, "aria-label": label, title: label,
+        h(kit?.Button || "button", { ref: popup.trigger, type: "button", ...(kit ? { size: "sm", variant: "soft" } : { className: "dsh-tavern-worldbook-add-row" }), disabled, "aria-label": label, title: label,
             "aria-haspopup": "menu", "aria-expanded": popup.open, onClick: toggle,
             onKeyDown: event => { if (event.key === "ArrowDown" && !popup.open) { event.preventDefault(); toggle(); } } },
-            h(InlineGlyph, { name: "plus" }), text ? h("span", null, text) : null),
+            h(InlineGlyph, { name: "plus" }), text || label),
         popup.open ? popup.layer({ className: "fork-inline-pop dsh-tavern-worldbook-add-pop", role: "menu", "aria-label": label, onKeyDown: inlineMenuKeys },
             choices.length > 8 ? h(SearchBox, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c32673a2", { p0: noun }) : ("搜索" + noun)), value: query, onChange: setQuery, className: "ap-search dsh-tavern-worldbook-add-search" }) : null,
             loading && !choices.length ? h("div", { className: "dsh-tavern-worldbook-add-loading" }, h(Spinner)) : null,
@@ -894,7 +895,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const storyGraphStageBooks = storyGraph ? (storyGraph.nodes || []).filter(function (n) { return Boolean(n.worldbook); }).length : 0;
 			const storyGraphGlobalBooks = storyGraph ? (storyGraph.globalWorldbooks || []).length : 0;
 			const storyGraphBookCount = storyGraphGlobalBooks + storyGraphStageBooks;
-			const storyGraphSection = storyGraph ? h(ui.StageSection, {
+			const storyGraphSection = storyGraph ? h(ui.StageSection, { detail: true,
 				title: (globalThis.__dshTavernT?.("common.77141e85") ?? "剧情图"),
 				meta: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.0008af30", { p0: (storyGraph.nodes || []).length, p1: storyGraphBookCount }) : ((storyGraph.nodes || []).length + " 阶段 · " + storyGraphBookCount + " 本世界书")),
 				foldKey: "card-detail:story-graph",
@@ -1008,7 +1009,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			// 素材包: only the packs the card uses (its count is theirs). 自动素材画风 is the card's own, a section of its own beside it
 			// (asset-pack-style-ui.js CardGenStyleSection; its presets live in 设置 › 配图), shown however many packs there are.
 			const styleSection = stagePacks && ui.CardGenStyleSection ? h(ui.CardGenStyleSection, { cardPath: cardPath, rpc: rpc, openSettings: function () { openSettingsSection("配图"); } }) : null;
-			const packSection = stagePacks ? h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"), meta: stagePacks.length || undefined, foldKey: "card-detail:packs", help: (globalThis.__dshTavernT?.("cardLibrary.014d31e7") ?? "这张卡在舞台上用的素材包，在舞台设置里增减。") },
+			const packSection = stagePacks ? h(ui.StageSection, { detail: true, title: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"), meta: stagePacks.length || undefined, foldKey: "card-detail:packs", help: (globalThis.__dshTavernT?.("cardLibrary.014d31e7") ?? "这张卡在舞台上用的素材包，在舞台设置里增减。") },
 				stagePacks.length ? (modernDetail?.CardDetailSectionsUi ? h(modernDetail.CardDetailSectionsUi, {
 					packs: stagePacks, label: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),
 					missingLabel: (globalThis.__dshTavernT?.("cardLibrary.d1ce3d00") ?? "本机没有这个素材包"),
@@ -1026,18 +1027,18 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					conflict.notice,
 					props.stale && !conflict.notice ? h(ui.HintLine, { text: "这张人物卡在别处改过了", action: "重新载入", onAction: () => loadLatestCard().catch(setError) }) : null,
 					error ? h(ui.HintLine, { text: error }) : null,
-					h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.b122f813") ?? "基本信息"), foldKey: "card-detail:basic" },
+					h(ui.StageSection, { detail: true, title: (globalThis.__dshTavernT?.("common.b122f813") ?? "基本信息"), foldKey: "card-detail:basic" },
 						h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.b122f813") ?? "基本信息"), columns: 1, className: "dsh-card-fields" }, textFields),
 						scriptError ? h(ui.HintLine, { text: scriptError }) : null,
 						!styleField && styleReferenceError ? h(ui.HintLine, { text: styleReferenceError }) : null),
-					h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), meta: boundWorldBooks.length, foldKey: "card-detail:worldbooks", help: (globalThis.__dshTavernT?.("cardLibrary.2430ba15") ?? "绑定多本时，书里设定互相矛盾，AI 可能会混淆。") }, worldBookPanel),
+					h(ui.StageSection, { detail: true, title: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), meta: boundWorldBooks.length, foldKey: "card-detail:worldbooks", help: (globalThis.__dshTavernT?.("cardLibrary.2430ba15") ?? "绑定多本时，书里设定互相矛盾，AI 可能会混淆。") }, worldBookPanel),
 					storyGraphSection,
 					packSection,
 					styleSection,
-					h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.05adbf55") ?? "开场白"), meta: 1 + altItems.length, foldKey: "card-detail:greetings" },
+					h(ui.StageSection, { detail: true, title: (globalThis.__dshTavernT?.("common.05adbf55") ?? "开场白"), meta: 1 + altItems.length, foldKey: "card-detail:greetings" },
 						h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.05adbf55") ?? "开场白"), columns: 1, className: "dsh-card-fields" }, greetings)),
 					h(TavernCardPluginsSection, { path: cardPath }),
-					extensionTotal ? h(ui.StageSection, { title: (globalThis.__dshTavernT?.("cardLibrary.837f2554") ?? "扩展内容"), meta: extensionTotal, foldKey: "card-detail:extensions", defaultFolded: true,
+					extensionTotal ? h(ui.StageSection, { detail: true, title: (globalThis.__dshTavernT?.("cardLibrary.837f2554") ?? "扩展内容"), meta: extensionTotal, foldKey: "card-detail:extensions", defaultFolded: true,
 						help: (globalThis.__dshTavernT?.("cardLibrary.c11a9bd9") ?? "只读：卡里的正则、脚本和其他扩展，这里不执行。") }, extensionPanel()) : null));
 		}
 		function register(input) {
