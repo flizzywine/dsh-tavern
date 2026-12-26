@@ -83,7 +83,6 @@ async function fetchOk(fetchImpl, url, accept, signal, host = 'GitHub') {
 }
 
 const COMMIT_SHA = /^[0-9a-f]{40}$/i
-const JSDELIVR_DEFAULT_BRANCHES = ['main', 'master']
 
 // 分支名里可能带 '/'，jsDelivr 把 @ 后面的整段当 ref，编码后仍指向同一个分支或标签。
 const jsdelivrVersion = ref => encodeURIComponent(String(ref))
@@ -186,11 +185,14 @@ async function githubArchive(source, { fetchImpl, timeoutMs, file }) {
   }
 }
 
-async function fetchJsdelivrListing(source, specifier, fetchImpl, signal, { allowMissing = false } = {}) {
+// @HEAD 可能缓存陈旧（#2206）。默认分支只认 GitHub 返回的提交，不从 CDN 猜另一个版本。
+async function resolveJsdelivrListing(source, { fetchImpl, ref, commit }, signal) {
+  const specifier = isHeadRef(ref) ? commit : String(ref)
+  if (!specifier) fail('无法确认仓库的默认版本，请指定分支地址')
   const version = jsdelivrVersion(specifier)
   const listing = await fetchOk(fetchImpl, `${JSDELIVR_API}/${source.owner}/${source.repo}@${version}?structure=flat`, 'application/json', signal, 'jsDelivr')
   if (listing.status === 404) {
-    if (allowMissing) return null
+    if (isHeadRef(ref)) fail('jsDelivr 暂无默认分支提交 ' + specifier + ' 的文件清单，请稍后重试或指定分支地址')
     fail('jsDelivr 上找不到 ' + source.owner + '/' + source.repo + '@' + specifier + '，可能仓库不存在或是私有的')
   }
   if (!listing.ok) fail('读取 jsDelivr 文件列表失败（HTTP ' + listing.status + '）')
@@ -199,32 +201,9 @@ async function fetchJsdelivrListing(source, specifier, fetchImpl, signal, { allo
   return { specifier, version, payload }
 }
 
-// jsDelivr 的 @HEAD 文件列表可能缓存陈旧导致少下文件（#2206）：回退前先解析到具体 ref（Release 标签、提交号、分支或标签），绝不请求 @HEAD 列表。
-async function resolveJsdelivrListing(source, { fetchImpl, ref, commit }, signal) {
-  if (!isHeadRef(ref)) return fetchJsdelivrListing(source, String(ref), fetchImpl, signal)
-  if (commit) {
-    const found = await fetchJsdelivrListing(source, commit, fetchImpl, signal, { allowMissing: true })
-    if (found) return found
-  }
-  for (const branch of JSDELIVR_DEFAULT_BRANCHES) {
-    const found = await fetchJsdelivrListing(source, branch, fetchImpl, signal, { allowMissing: true })
-    if (found) return found
-  }
-  const resolved = await fetchOk(fetchImpl, `${JSDELIVR_API}/${source.owner}/${source.repo}/resolved`, 'application/json', signal, 'jsDelivr')
-  if (resolved.ok) {
-    let payload
-    try { payload = await resolved.json() } catch (error) { fail('jsDelivr 版本信息无法解析（' + error.message + '）') }
-    const tag = typeof payload?.version === 'string' ? payload.version.trim() : ''
-    if (tag && !isHeadRef(tag)) return fetchJsdelivrListing(source, tag, fetchImpl, signal)
-  } else if (resolved.status !== 404) {
-    fail('解析 jsDelivr 版本失败（HTTP ' + resolved.status + '）')
-  }
-  fail('jsDelivr 上找不到 ' + source.owner + '/' + source.repo + ' 可用的分支或版本，请指定分支地址，或确认仓库是公开的')
-}
-
 /**
  * 备用线路：GitHub 连不上（国内网络常见只封 github.com）时改从 jsDelivr 拉同一份代码。
- * 回退时先解析到具体 ref（Release 标签、提交号、默认分支或标签），不用可能陈旧的 @HEAD 文件列表。
+ * 回退时先解析到具体 ref（Release 标签、默认分支提交号或指定的引用），不用可能陈旧的 @HEAD 文件列表。
  */
 async function jsdelivrArchive(source, { fetchImpl, timeoutMs, ref, apiUnavailable = false }) {
   const commit = isHeadRef(ref) && !apiUnavailable ? await defaultBranchCommit(source, fetchImpl, timeoutMs) : null
