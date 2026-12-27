@@ -270,7 +270,8 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
   color: var(--dsh-ui-warn);
 }
 .dsh-tavern-story-row-hide-label { white-space: nowrap; }
-.dsh-tavern-story-floor > .dsh-tavern-story-row-actions { justify-content: flex-start; }
+.dsh-tavern-story-floor > .dsh-tavern-story-row-actions,
+.dsh-tavern-story-floor > .dt-scope > .dsh-tavern-story-row-actions { justify-content: flex-start; }
 .dsh-tavern-story-transcript-row:hover .dsh-tavern-story-row-actions, .dsh-tavern-story-row-actions:focus-within, .dsh-tavern-story-row-actions:has(.dsh-tavern-message-select, .dsh-tavern-illustration-instructions), .dsh-tavern-story-row-actions[data-story-latest-actions] { --story-actions-opacity: 1; }
 .dsh-tavern-story-row-actions > .dsh-tavern-illustration-instructions { order: 1; }
 .dsh-tavern-story-row-action { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--dsw-radius-md, 8px); background: transparent; color: inherit; cursor: pointer; transition: background 140ms var(--dsh-motion-ease-out), color 140ms var(--dsh-motion-ease-out); }
@@ -279,8 +280,6 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 .dsh-tavern-story-row-action svg { width: 16px; height: 16px; }
 .dsh-tavern-story-row-actions .dsh-tavern-message-select.assistant { position: static; }
 /* The story row owns the actions. Keep the native footer's usage and clock. */
-.dsh-tavern-story-turn-footer [data-turn-tail] > :not([data-clock="end"]),
-.dsh-tavern-story-turn-footer [data-clock="end"] > :not([class$="_endInfo"]) { display: none; }
 .dsh-tavern-story-turn-footer [data-clock="end"] { margin: 0; opacity: 1; }
 .dsh-tavern-story-turn-footer [class$="_endInfo"] { margin-left: 0; }
 
@@ -751,7 +750,6 @@ body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea
 /* 回到最新 (jump-latest.js, mounted in the composer's overlay anchor) sits in the
    composer's top-right corner instead of over the last lines of the story, and only while scrolled away from the newest
    message; while it shows, the input's first line wraps before it. The host's own 回到底部 is replaced. */
-[data-conversation-scroll] [class*="_toBottomSlot"] { display: none; }
 .fork-chat-jump-latest { position: absolute; top: 10px; right: 14px; z-index: 2; display: block; width: 36px; height: 36px; pointer-events: none; }
 .fork-chat-jump-latest > .fork-jump-latest { pointer-events: auto; }
 [data-composer-card]:has(.fork-jump-latest[data-shown]) [contenteditable] { padding-right: 46px; }
@@ -1052,6 +1050,11 @@ body.dsh-tavern-picker-open [id^="improved-phone-floating-button-"],
 .dsh-tavern-more-menu button.danger { color: var(--dsh-tavern-accent-error); }
 .dsh-tavern-more-menu button.danger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, color-mix(in srgb, var(--dsh-tavern-accent-error) 10%, transparent)); }
 .dsh-tavern-more-menu button:disabled { cursor: default; opacity: .45; }
+.dsh-tavern-more-menu-inline { display: grid; gap: 2px; min-width: 176px; }
+.dsh-tavern-more-menu-inline button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; border: 0; border-radius: 6px; padding: 6px 10px; background: transparent; color: var(--dsh-ui-text); font: inherit; font-size: 13px; font-weight: 400; line-height: 1.4; cursor: pointer; text-align: left; white-space: nowrap; transition: background 120ms var(--dsh-motion-ease-out); }
+.dsh-tavern-more-menu-inline button:hover:not(:disabled) { background: var(--dsh-ui-hover); }
+.dsh-tavern-more-menu-inline button.danger:not(:disabled) { color: var(--dsh-ui-error); }
+.dsh-tavern-more-menu-inline button:disabled { cursor: default; opacity: .45; }
 .dsh-tavern-candidate-error-banner { width: 100%; max-width: var(--dsh-composer-card-max-width, 780px); box-sizing: border-box; margin: 0 auto; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--dsh-ui-error) 45%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsh-ui-error) 10%, transparent); color: var(--dsh-ui-error); font-size: 12px; line-height: 1.5; }
 .dsh-tavern-timeout-banner { display: flex; align-items: center; gap: 8px; width: 100%; max-width: var(--dsh-composer-card-max-width, 780px); box-sizing: border-box; margin: 0 auto; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--dsh-ui-warn) 45%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsh-ui-warn) 10%, transparent); color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 1.5; }
 .dsh-tavern-timeout-banner span { flex: 1; }

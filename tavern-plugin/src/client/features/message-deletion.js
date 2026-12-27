@@ -198,8 +198,25 @@
 						if (accepted) await store.remove(props.sessionId);
 					} finally { confirming.current = false; }
 				}
+				const countLabel = state.deleting ? (globalThis.__dshTavernT?.("common.91647936") ?? "正在删除…") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.898bc958", { p0: state.items.length }) : ("已选 " + state.items.length + " 条"));
+				const DockUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.MessageDeletionDockUi;
+				if (DockUi) {
+					return React.createElement(DockUi, {
+						count: state.items.length,
+						deleting: state.deleting,
+						error: state.error || undefined,
+						countLabel: countLabel,
+						clearLabel: globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空",
+						cancelLabel: globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消",
+						deleteLabel: globalThis.__dshTavernT?.("common.3755f56f") ?? "删除",
+						deletingLabel: globalThis.__dshTavernT?.("messageDeletion.60793243") ?? "删除中…",
+						onClear: function () { store.clear(props.sessionId); },
+						onCancel: function () { store.cancel(props.sessionId); },
+						onDelete: remove
+					});
+				}
 				return React.createElement("section", { className: "dsh-tavern-message-deletion-dock", "aria-label": (globalThis.__dshTavernT?.("messageDeletion.c5dc622a") ?? "删除消息"), "aria-busy": state.deleting || undefined },
-					React.createElement("span", { className: "dsh-tavern-message-deletion-count", role: "status" }, state.deleting ? (globalThis.__dshTavernT?.("common.91647936") ?? "正在删除…") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.898bc958", { p0: state.items.length }) : ("已选 " + state.items.length + " 条"))),
+					React.createElement("span", { className: "dsh-tavern-message-deletion-count", role: "status" }, countLabel),
 					React.createElement("div", { className: "dsh-tavern-message-deletion-actions" },
 						React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: state.deleting || !state.items.length, onClick: function () { store.clear(props.sessionId); } }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空")),
 						React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: state.deleting, onClick: function () { store.cancel(props.sessionId); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),

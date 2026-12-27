@@ -490,6 +490,10 @@ function createTavernStoryTranscriptFeature(deps) {
 			}
 		}
 		const disabled = switching || Boolean(props.disabled)
+		const NavUi = typeof tavernModernUi !== 'undefined' && tavernModernUi?.chat?.ReplyVersionNavUi
+		if (NavUi) {
+			return h(NavUi, { current: current, count: count, disabled: disabled, onSelect: function (next) { void select(next) } })
+		}
 		const label = '正文版本 ' + (current + 1) + '/' + count
 		return h('span', { className: 'dsh-tavern-reply-version-nav', role: 'group', 'aria-label': label },
 			h('button', {
@@ -647,24 +651,55 @@ function createTavernStoryTranscriptFeature(deps) {
 				count: versionCount,
 				disabled: Boolean(busy) || props.running === true
 			}) : null
+		const DesktopActionsUi = typeof tavernModernUi !== 'undefined' && tavernModernUi?.chat?.DesktopStoryRowActionsUi
+		const assistantExtrasNode = assistantActions ? h('span', { className: 'dsh-fork-turn-actions' },
+			turn ? h('span', { 'data-fork-turn': 'receipt' }, h(StoryTranscriptMvuReceipt, actionProps)) : null,
+			props.latest && props.host ? h(replyActions.Latest, {
+				...props.host, sessionId: props.sessionId, messageId: props.view.latestAssistantMessageId, onEdit: edit, editBusy: Boolean(busy)
+			}) : h(replyActions.Menu, { onEdit: edit, editBusy: Boolean(busy) })) : null
+		const rollbackNode = assistantActions && turn && props.latestTurn > turn && row.messageUid ? h(replyActions.RollbackTo, {
+			...actionProps, floorNo: row.floorNo, messageUid: row.messageUid, running: props.running
+		}) : null
+		const illustrateNode = assistantActions && turn ? h(replyActions.Illustrate, actionProps) : null
+		const checkboxNode = selector ? h(messageDeletionFeature.Checkbox, { sessionId: String(props.sessionId || ''), selector: selector }) : null
+		const footerNode = props.turnFooter && row.role === 'assistant' && !row.greeting && !row.streaming && row.nativeTurn > 0
+			? h(StoryTranscriptTurnFooter, { host: props.turnFooter, nativeTurn: row.nativeTurn }) : null
+		if (DesktopActionsUi) {
+			return h(DesktopActionsUi, {
+				role: row.role,
+				latest: Boolean(props.latest),
+				hidden: Boolean(row.hidden),
+				copied: copied,
+				busy: busy,
+				running: props.running === true,
+				copyLabel: copied ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"),
+				editLabel: busy === 'edit' ? (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…") : editLabel,
+				hideLabel: busy === 'hide' ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : hideLabel,
+				hiddenBadgeLabel: globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏",
+				forkLabel: busy === 'fork' ? (globalThis.__dshTavernT?.("common.a45a4265") ?? "正在分叉…") : (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"),
+				onCopy: copy,
+				onEdit: edit,
+				onToggleHidden: toggleHidden,
+				onFork: row.role === 'assistant' ? fork : undefined,
+				versionNav: versionNav,
+				assistantExtras: assistantExtrasNode,
+				rollbackAction: rollbackNode,
+				illustrateAction: illustrateNode,
+				selectionCheckbox: checkboxNode,
+				turnFooter: footerNode
+			})
+		}
 		return h('div', { className: 'dsh-tavern-story-row-actions', 'data-story-latest-actions': props.latest || undefined },
 			versionNav,
 			row.role === 'user' ? hideButton : copyButton,
 			editButton,
 			row.role === 'user' ? copyButton : hideButton,
-			assistantActions ? h('span', { className: 'dsh-fork-turn-actions' },
-				turn ? h('span', { 'data-fork-turn': 'receipt' }, h(StoryTranscriptMvuReceipt, actionProps)) : null,
-				props.latest && props.host ? h(replyActions.Latest, {
-					...props.host, sessionId: props.sessionId, messageId: props.view.latestAssistantMessageId, onEdit: edit, editBusy: Boolean(busy)
-				}) : h(replyActions.Menu, { onEdit: edit, editBusy: Boolean(busy) })) : null,
-			assistantActions && turn && props.latestTurn > turn && row.messageUid ? h(replyActions.RollbackTo, {
-				...actionProps, floorNo: row.floorNo, messageUid: row.messageUid, running: props.running
-			}) : null,
+			assistantExtrasNode,
+			rollbackNode,
 			forkButton,
-			assistantActions && turn ? h(replyActions.Illustrate, actionProps) : null,
-			selector ? h(messageDeletionFeature.Checkbox, { sessionId: String(props.sessionId || ''), selector: selector }) : null,
-			props.turnFooter && row.role === 'assistant' && !row.greeting && !row.streaming && row.nativeTurn > 0
-				? h(StoryTranscriptTurnFooter, { host: props.turnFooter, nativeTurn: row.nativeTurn }) : null)
+			illustrateNode,
+			checkboxNode,
+			footerNode)
 	}
 
 	function StoryLegacyGreeting(props) {
@@ -1059,6 +1094,10 @@ function createTavernStoryTranscriptFeature(deps) {
 		const displayText = typeof formatTavernReasoningText === 'function'
 			? formatTavernReasoningText(text, { view: reasoningView, depth })
 			: String(text || '')
+		const SharedBox = typeof tavernModernUi !== 'undefined' && tavernModernUi?.chat?.StoryReasoningBox
+		if (SharedBox) {
+			return h(SharedBox, { text: displayText, live: active })
+		}
 		const detailsRef = React.useRef(null)
 		const preRef = React.useRef(null)
 		const scrollStateRef = React.useRef({
@@ -1136,6 +1175,17 @@ function createTavernStoryTranscriptFeature(deps) {
 	}
 
 	function StoryToolCalls({ calls, visibility }) {
+		const SharedCalls = typeof tavernModernUi !== 'undefined' && tavernModernUi?.chat?.StoryToolCallsView
+		if (SharedCalls) {
+			return h(SharedCalls, {
+				calls: calls,
+				maskResult: function (call) {
+					return call.name === 'tavern_read_variables' && call.result && visibility && typeof maskTavernReadVariablesResultText === 'function'
+						? maskTavernReadVariablesResultText(call.result, visibility)
+						: call.result
+				}
+			})
+		}
 		return h('details', { className: 'dsh-tavern-assistant-reasoning dsh-tavern-story-tools' },
 			h('summary', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.02c76f4b", { p0: calls.length }) : ('工作过程 · ' + calls.length + ' 次工具调用'))),
 			h('ol', null, calls.map(call => {

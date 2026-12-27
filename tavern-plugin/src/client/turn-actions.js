@@ -57,9 +57,12 @@ function TurnReceiptButton({ sessionId, view, receipt, storyTurn }) {
     // Sliders icon + an inline count (not a corner badge); other states tint the icon.
     const detail = status === "updated" && changes ? (changes > 99 ? "99+" : String(changes)) : status === "partial" ? changes + "/" + (changes + failures) : "";
     const subtitle = (globalThis.__dshTavernT?.("common.f495347d") ?? "第 ") + storyTurn + (globalThis.__dshTavernT?.("common.d80c1ec5") ?? " 轮 · ") + (status === "updated" ? (changes ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: changes }) : (changes + " 项")) : (globalThis.__dshTavernT?.("turnActions.112f9867") ?? "已更新")) : status === "partial" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnActions.04d03bab", { p0: changes, p1: failures }) : (changes + " 项 · 失败 " + failures + " 项")) : RECEIPT_TITLES[status]);
+    const ReceiptTriggerUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.TurnReceiptTriggerUi;
     return h(React.Fragment, null,
-        h("button", { type: "button", className: "fork-receipt-icon", "data-receipt": shown, title: title, "aria-label": title, onClick: function () { setOpen(true); } },
-            detail ? h("span", { className: "fork-receipt-count" }, detail) : null),
+        ReceiptTriggerUi
+            ? h(ReceiptTriggerUi, { shown: shown, title: title, detail: detail || undefined, onClick: function () { setOpen(true); } })
+            : h("button", { type: "button", className: "fork-receipt-icon", "data-receipt": shown, title: title, "aria-label": title, onClick: function () { setOpen(true); } },
+                detail ? h("span", { className: "fork-receipt-count" }, detail) : null),
         open ? (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Dialog
             ? h(tavernModernUi.UI.Dialog, {
                 open: true,
@@ -86,6 +89,25 @@ function TurnReceiptButton({ sessionId, view, receipt, storyTurn }) {
 
 function TurnMenu(props) {
     const h = React.createElement;
+    const OverflowUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.TurnOverflowMenuUi;
+    if (OverflowUi && props.onEdit && !props.latest) {
+        return h(OverflowUi, {
+            label: globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多",
+            items: [{
+                id: "edit",
+                label: globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文",
+                disabled: Boolean(props.editBusy),
+                onSelect: props.onEdit
+            }]
+        });
+    }
+    const PopoverMenuUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.TurnPopoverMenuUi;
+    if (PopoverMenuUi) {
+        return h(PopoverMenuUi, { label: globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多" },
+            !props.onEdit ? h(TavernEditBodyAction, props) : null,
+            props.latest ? h(TavernUndoRollbackAction, props) : null,
+            props.latest ? h(TavernRollbackAction, props) : null);
+    }
     const [open, setOpen] = React.useState(false);
     const [position, setPosition] = React.useState(null);
     const anchor = React.useRef(null), layer = React.useRef(null);
@@ -173,6 +195,10 @@ function LatestReplyVersionNav(props) {
             setSwitching(false);
         }
     }
+    const NavUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.ReplyVersionNavUi;
+    if (NavUi) {
+        return h(NavUi, { current: current, count: count, disabled: busy, onSelect: function (next) { void select(next); } });
+    }
     return h("span", { className: "dsh-tavern-reply-version-nav", role: "group", "aria-label": "正文版本 " + (current + 1) + "/" + count },
         h("button", { type: "button", className: "dsh-tavern-reply-version-btn", disabled: busy || current <= 0, "aria-label": "上一版正文", title: "上一版正文", onClick: function () { void select(current - 1); } },
             h("svg", { width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
@@ -244,6 +270,10 @@ function isServerCompactionSettled(local, operation) {
 // successful checkpoint available without exposing raw failure diagnostics.
 // `data-fork-compaction` lets a later success supersede an earlier failure line (tavern.css).
 function compactionSucceededRow(summary) {
+    const CheckpointUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.CompactionCheckpointUi;
+    if (CheckpointUi) {
+        return React.createElement(CheckpointUi, { summary: summary || undefined, label: (globalThis.__dshTavernT?.("turnActions.ed73856a") ?? "已整理较早的剧情") });
+    }
     if (!summary) return React.createElement("div", { className: "fork-compaction-line", "data-fork-compaction": "succeeded" },
         React.createElement("span", { className: "fork-compaction-text" }, (globalThis.__dshTavernT?.("turnActions.ed73856a") ?? "已整理较早的剧情")));
     return React.createElement("details", { className: "fork-compaction-result", "data-fork-compaction": "succeeded" },
@@ -260,6 +290,10 @@ function ManualCompactionNodeView(props) {
         ? (typeof debugViewOn === "function" && debugViewOn() ? compactionMessage(outcome.text) : compactionPlayerMessage(outcome.text))
         : "";
     const text = detail || fallback;
+    const StatusUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.ManualCompactionStatusUi;
+    if (StatusUi) {
+        return React.createElement(StatusUi, { phase: phase, text: text });
+    }
     return React.createElement("div", { className: "fork-compaction-line", role: "status", "data-fork-compaction": phase },
         React.createElement("span", { className: "fork-compaction-text" },
             phase === "running" && typeof Spinner === "function" ? React.createElement(Spinner, { className: "fork-compaction-dots" }) : null,

@@ -348,16 +348,26 @@ ${i}`,{p0:i})}):null]})},n.id)})})]}):null}function Bae(e,t,n,i){if(!t.length)re
 .dt-mobile-field:focus-within {
   border-color: var(--dsh-ui-text-secondary);
 }
-.dt-mobile-field > div {
+.dt-mobile-field > div,
+.dt-mobile-field > div:hover,
+.dt-mobile-field > div:focus-within {
   flex: 1;
   min-width: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
 }
-.dt-mobile-field textarea {
+.dt-mobile-field textarea,
+.dt-mobile-field textarea:hover,
+.dt-mobile-field textarea:focus {
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
   background: transparent;
   box-shadow: none;
+  outline: none;
   border: 0;
   width: 100%;
   min-height: 40px;

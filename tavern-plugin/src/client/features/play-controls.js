@@ -763,14 +763,15 @@
 			const openablePanel = !props.only && hasReadyPanel && currentPanel.expanded !== true && Array.isArray(currentPanel.choices) && currentPanel.choices.length > 0
 				? currentPanel : null;
 			const dockIcon = !props.only;
-			const choicesIcon = dockIcon ? h("svg", { className: "dsh-tavern-choice-icon", width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+			const KitIcon = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Icon;
+			const choicesIcon = dockIcon ? (KitIcon ? h(KitIcon, { name: "checklist", size: 14, className: "dsh-tavern-choice-icon" }) : h("svg", { className: "dsh-tavern-choice-icon", width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
 				h("circle", { cx: 3.25, cy: 4.25, r: 1 }),
 				h("circle", { cx: 3.25, cy: 8, r: 1 }),
 				h("circle", { cx: 3.25, cy: 11.75, r: 1 }),
-				h("path", { d: "M6.5 4.25h6.75M6.5 8h6.75M6.5 11.75h4.5" })) : null;
-			const regenIcon = dockIcon ? h("svg", { className: "dsh-tavern-choice-icon", width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+				h("path", { d: "M6.5 4.25h6.75M6.5 8h6.75M6.5 11.75h4.5" }))) : null;
+			const regenIcon = dockIcon ? (KitIcon ? h(KitIcon, { name: "refresh", size: 14, className: "dsh-tavern-choice-icon" }) : h("svg", { className: "dsh-tavern-choice-icon", width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
 				h("path", { d: "M13.25 8a5.25 5.25 0 1 1-1.42-3.6L13.5 6" }),
-				h("path", { d: "M13.5 2.75V6h-3.25" })) : null;
+				h("path", { d: "M13.5 2.75V6h-3.25" }))) : null;
 			// only="choices" in the composer, only="regen" under the latest reply.
 			return h(React.Fragment, null,
 				!props.only && canRecoverFailedInput ? h(TavernDraftRefSync, { useInput: props.useInput, draftRef: draftRef }) : null,
@@ -920,6 +921,10 @@
                 finally { setBusy(false); liveTavernView.invalidate(sessionId); tavernCoordination.invalidate(sessionId); }
             }
             const label = busy ? (globalThis.__dshTavernT?.("playControls.fc006e6f") ?? "正在回退…") : (globalThis.__dshTavernT?.("playControls.d1b8a450") ?? "回退到这一轮");
+            const RollbackUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.TurnRollbackToButtonUi;
+            if (RollbackUi) {
+                return React.createElement(RollbackUi, { label: label, disabled: busy || running, onClick: rollbackTo });
+            }
             return React.createElement(DshUi.Tooltip, { label: label, side: "bottom" },
                 React.createElement("button", { type: "button", className: "dsh-tavern-message-fork dsh-tavern-message-rollback", "aria-label": label, disabled: busy || running, onClick: rollbackTo },
                     React.createElement("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
@@ -1231,6 +1236,26 @@
 // @include modules/plugin-tasks.js
 
 		function TavernMoreActions(props) {
+			const MoreMenuUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.ComposerMoreMenuUi;
+			const moreLabel = (globalThis.__dshTavernT?.("playControls.1d0df48b") ?? "更多 ▾");
+			const moreCaret = moreLabel.match(/(\s*▾)$/);
+			const moreText = moreCaret ? moreLabel.slice(0, -moreCaret[1].length) : moreLabel;
+			const moreTitle = props.compacting ? (globalThis.__dshTavernT?.("playControls.7a571c5c") ?? "正在压缩上下文，请稍候") : (globalThis.__dshTavernT?.("playControls.5e3c1e42") ?? "更多操作：编辑正文、回退、压缩上下文…");
+			if (MoreMenuUi) {
+				return React.createElement(MoreMenuUi, {
+					label: moreText,
+					srSuffix: moreCaret ? moreCaret[1] : undefined,
+					title: moreTitle,
+					busy: props.compacting === true
+				},
+					React.createElement(TavernStopBackgroundAction, Object.assign({}, props, { inMenu: true })),
+					React.createElement(TavernEditBodyAction, props),
+					React.createElement(TavernRollbackAction, props),
+					React.createElement(TavernUndoRollbackAction, props),
+					React.createElement(TavernDebugButton, { sessionId: props.sessionId, role: "menuitem", label: (globalThis.__dshTavernT?.("playControls.c54cacc5") ?? "遇到问题？交给调试 Agent") }),
+					React.createElement(TavernCompactionAction, Object.assign({}, props, { inMenu: true }))
+				);
+			}
 			const [open, setOpen] = React.useState(false);
 			const menuPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(open, 100) : { mounted: open, leaving: false };
 			const [placement, setPlacement] = React.useState(null);
@@ -1315,9 +1340,6 @@
 			const renderedMenu = menuPresence.mounted && canPortal
 				? ReactDOM.createPortal(React.createElement("div", { ref: portalRef, className: "dsh-tavern-more-actions", style: { position: "static" } }, menuContent), document.body)
 				: (canPortal ? null : menuContent);
-			const moreLabel = (globalThis.__dshTavernT?.("playControls.1d0df48b") ?? "更多 ▾");
-			const moreCaret = moreLabel.match(/(\s*▾)$/);
-			const moreText = moreCaret ? moreLabel.slice(0, -moreCaret[1].length) : moreLabel;
 			return React.createElement("div", { className: "dsh-tavern-more-actions", ref: root },
 				React.createElement(playDockButton(), { ref: trigger, type: "button", className: "dsh-tavern-choice-trigger", "data-fork-action": "more", "data-busy": props.compacting || undefined, "aria-busy": props.compacting || undefined, title: props.compacting ? (globalThis.__dshTavernT?.("playControls.7a571c5c") ?? "正在压缩上下文，请稍候") : (globalThis.__dshTavernT?.("playControls.5e3c1e42") ?? "更多操作：编辑正文、回退、压缩上下文…"), "aria-haspopup": "menu", "aria-expanded": open, onClick: function () { setOpen(function (value) { return !value; }); } },
 					React.createElement("span", null, moreText),
@@ -1400,7 +1422,13 @@
 					rpc("dismissCompactionWarning", { sessionId: ownerSessionId }, ownerSessionId).then(function () { liveTavernView.invalidate(ownerSessionId); }, function (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.ea28ccdf") ?? "关闭压缩提示"), error); });
 				}
 			}
-			const compactionStatus = statusPhase ? h("div", {
+			const BannerUi = typeof tavernModernUi !== "undefined" && tavernModernUi?.chat?.CompactionStatusBannerUi;
+			const compactionStatus = statusPhase ? (BannerUi ? h(BannerUi, {
+				phase: statusPhase,
+				text: statusText,
+				dismissLabel: globalThis.__dshTavernT?.("playControls.c168c9f3") ?? "关闭这条提示",
+				onDismiss: dismissCompactionStatus
+			}) : h("div", {
 				role: statusPhase === "failed" ? "alert" : "status",
 				"aria-live": statusPhase === "failed" ? "assertive" : "polite",
 				className: "dsh-tavern-settings-desc fork-compaction-status",
@@ -1409,7 +1437,7 @@
 				statusPhase === "running" && typeof Spinner === "function" ? h(Spinner, { className: "fork-compaction-dots" }) : null,
 				h("span", { className: "fork-compaction-status-text", title: statusText }, statusText),
 				statusPhase !== "running" ? h("button", { type: "button", className: "fork-compaction-dismiss", "aria-label": (globalThis.__dshTavernT?.("playControls.c168c9f3") ?? "关闭这条提示"), title: (globalThis.__dshTavernT?.("playControls.c168c9f3") ?? "关闭这条提示"), onClick: dismissCompactionStatus }, "×") : null
-			) : null;
+			)) : null;
 			if (address) return isPlayMode(sessionMode) ? h(React.Fragment, null,
 				h("div", { className: "dsh-tavern-dock-actions", "data-mobile-collapsed": !mobileDockOpen || undefined },
 					h("div", { className: "dsh-tavern-dock-actions-primary" }, h(TavernStopBackgroundAction, { sessionId: ownerSessionId }))),

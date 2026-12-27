@@ -1261,7 +1261,10 @@
 			}
 			// Drawn like DSH's own action icons (copy, branch): 16px, 1px strokes.
 			function TavernIllustrateIcon() {
-				return React.createElement("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, strokeWidth: 1 },
+				if (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Icon) {
+					return React.createElement(tavernModernUi.UI.Icon, { name: "image", size: 16 });
+				}
+				return React.createElement("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, strokeWidth: 1.5 },
 					React.createElement("rect", { x: 1.5, y: 2.5, width: 13, height: 11, rx: 2, stroke: "currentColor" }),
 					React.createElement("circle", { cx: 5.5, cy: 6, r: 1.25, stroke: "currentColor" }),
 					React.createElement("path", { d: "M1.75 11.5 5.6 8.2C6 7.86 6.6 7.88 6.97 8.25L8.6 9.88 10.6 8.05C10.98 7.7 11.57 7.72 11.93 8.09L14.25 10.5", stroke: "currentColor", strokeLinejoin: "round" }));

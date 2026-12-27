@@ -51,3 +51,8 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 header.dsh-tavern-immersive-header { position: relative; z-index: var(--dsh-z-modal); }
 header.dsh-tavern-immersive-header button.dsh-tavern-play-fullscreen,
 button.dsh-tavern-play-fullscreen-floating { visibility: visible; pointer-events: auto; position: fixed; top: max(6px, var(--dsh-safe-top, 0px)); right: max(6px, var(--dsh-safe-right, 0px)); z-index: var(--dsh-z-modal); background: var(--dsw-alias-bg-base); box-shadow: var(--dsh-ui-shadow-sm); }
+/* Hide host duplicate turn-tail actions (copy/fork) inside Tavern story rows and host scroll-to-bottom button
+   (must stay unlayered so DSH's own unlayered display rules do not override display: none). */
+body.dsh-tavern-shell-active .dsh-tavern-story-turn-footer [data-turn-tail] > :not([data-clock="end"]),
+body.dsh-tavern-shell-active .dsh-tavern-story-turn-footer [data-clock="end"] > :not([class$="_endInfo"]) { display: none; }
+body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"] { display: none; }

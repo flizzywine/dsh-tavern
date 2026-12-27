@@ -184,8 +184,8 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 .dsh-fork-turn-actions { display: inline-flex; align-items: center; gap: 2px; }
 .dsh-fork-turn-actions [data-fork-turn] { display: inline-flex; }
 .dsh-fork-turn-actions [data-fork-turn]:empty,
-.dsh-fork-turn-actions [data-fork-turn]:not(:has(> button)) { display: none; }
-.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope),
+.dsh-fork-turn-actions [data-fork-turn]:not(:has(button)) { display: none; }
+.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope):not(:has(svg)),
 .dsh-fork-icon-slot > button:not(.dt-scope) {
   --icon: none;
   display: inline-flex; align-items: center; justify-content: center;
@@ -194,14 +194,14 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   font-size: 0; line-height: 0; cursor: pointer;
   transition: background 140ms var(--fork-ease), color 140ms var(--fork-ease);
 }
-.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope)::before,
+.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope):not(:has(svg))::before,
 .dsh-fork-icon-slot > button:not(.dt-scope)::before {
   content: ""; width: 16px; height: 16px; background: currentColor;
   -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat;
 }
-.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope):hover:not(:disabled),
+.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope):not(:has(svg)):hover:not(:disabled),
 .dsh-fork-icon-slot > button:not(.dt-scope):hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
-.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope):disabled,
+.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope):not(:has(svg)):disabled,
 .dsh-fork-icon-slot > button:not(.dt-scope):disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .dsh-fork-turn-actions [data-fork-turn="rollback"] > button:hover:not(:disabled) { color: var(--dsh-tavern-accent-error); background: var(--dsw-alias-interactive-bg-hover-danger, var(--fork-hover)); }
 .dsh-fork-turn-actions [data-fork-turn="regen"] > [data-fork-action="replay"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E"); }

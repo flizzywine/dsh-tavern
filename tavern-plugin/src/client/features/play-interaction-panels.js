@@ -67,7 +67,8 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                 if (typeof document === "undefined" || !panel?.expanded) return;
                 function onComposerFocus(event) {
                     // 手机开始手动输入就收起候选，给键盘上方的正文留出空间；面板编辑器不受影响。
-                    if (window.matchMedia(TAVERN_MOBILE_QUERY + ", (pointer: coarse)").matches && event.target?.matches(inputSelector)) setExpanded(false);
+                    const mobileQuery = typeof TAVERN_MOBILE_QUERY === "string" ? TAVERN_MOBILE_QUERY : "(max-width: 1023px)";
+                    if (window.matchMedia(mobileQuery + ", (pointer: coarse)").matches && event.target?.matches(inputSelector)) setExpanded(false);
                 }
                 document.addEventListener("focusin", onComposerFocus);
                 return function () { document.removeEventListener("focusin", onComposerFocus); };
