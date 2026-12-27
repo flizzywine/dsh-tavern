@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798384752000,
+  "lastUpdate": 1798387111186,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -5292,6 +5292,60 @@ window.BENCHMARK_DATA = {
             "value": 65,
             "unit": "MB",
             "extra": "min=63.62, max=72.5, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "26dbb6cd258996305b83f78a49732ff447267b8c",
+          "message": "chore(story-director): update client.js (#2332)",
+          "timestamp": "2026-12-28T00:51:59+09:00",
+          "tree_id": "961a55ea8c6e7e81031104abf5c544c0a708fcb6",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/26dbb6cd258996305b83f78a49732ff447267b8c"
+        },
+        "date": 1798387109990,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 424,
+            "unit": "ms",
+            "extra": "min=384, max=432, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2593,
+            "unit": "ms",
+            "extra": "min=2371, max=2610, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 383,
+            "unit": "ms",
+            "extra": "min=319, max=417, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 66.76,
+            "unit": "MB",
+            "extra": "min=64.3, max=73.12, runs=3"
           }
         ]
       }
