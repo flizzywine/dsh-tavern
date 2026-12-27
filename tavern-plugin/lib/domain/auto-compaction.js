@@ -160,12 +160,20 @@ export function createAutoCompaction(deps) {
             operation = null
             keepWarning = false
           } else if (foregroundChanged) {
-            // Only invalidate foreground's receipt/suppression; keep a failed
-            // background receipt so it is not retried before new rounds arrive.
-            if (previous && ['partial', 'failed'].includes(previous.status) && previous.background?.status === 'failed') {
+            // Only invalidate foreground's receipt/suppression; keep a
+            // background receipt so manual joins can reuse it and failures stay
+            // suppressed until fresh rounds arrive.
+            if (previous && (previous.background?.status === 'succeeded'
+              ? ['completed', 'partial', 'failed', 'deferred'].includes(previous.status)
+              : previous.background?.status === 'failed' && ['partial', 'failed', 'deferred'].includes(previous.status))) {
               const rest = { ...previous }
               delete rest.afterPercent
-              operation = { ...rest, status: 'failed', foreground: { status: 'skipped' } }
+              operation = {
+                ...rest,
+                status: previous.background.status === 'succeeded' ? 'completed' : 'failed',
+                foreground: { status: 'skipped' },
+                receiptReuse: true,
+              }
             } else {
               operation = null
               keepWarning = false
@@ -178,7 +186,7 @@ export function createAutoCompaction(deps) {
               ? ['completed', 'partial', 'failed'].includes(previous.status)
               : foregroundStatus === 'failed' && ['partial', 'failed'].includes(previous.status)
             operation = keep
-              ? { ...previous, status: foregroundStatus === 'failed' ? 'failed' : 'completed', background: { status: 'skipped' } }
+              ? { ...previous, status: foregroundStatus === 'failed' ? 'failed' : 'completed', background: { status: 'skipped' }, receiptReuse: true }
               : null
           }
           return {
@@ -291,8 +299,10 @@ export function createAutoCompaction(deps) {
         rounds = storyRoundKeys(chat)
         const reuseCompleted = options.manual && options.reuseOperationId
           && state.operation?.status === 'completed' && state.operation.id === options.reuseOperationId
+        const reuseRetained = options.manual && state.operation?.receiptReuse === true
+          && ['completed', 'partial', 'failed'].includes(state.operation.status)
         const previous = ((options.manual && ['partial', 'failed'].includes(state.operation?.status))
-            || state.operation?.status === 'deferred' || reuseCompleted)
+            || state.operation?.status === 'deferred' || reuseCompleted || reuseRetained)
           && state.operation.branch === (chat.timeline?.branchId || '')
           && state.operation.revision === chat.timeline?.revision
           && JSON.stringify(state.operation.rounds) === JSON.stringify(rounds) ? state.operation : null
@@ -382,7 +392,13 @@ export function createAutoCompaction(deps) {
       if (rejected) throw rejected.reason
       if (deferred) {
         operation.status = 'deferred'
-        const saved = await saveOperation(old => ({ ...old, operation: { ...old.operation, status: 'deferred' }, warning: '' }))
+        const saved = await saveOperation(old => ({
+          ...old,
+          operation: { ...old.operation, status: 'deferred' },
+          ...(old.operation?.foreground?.status === 'succeeded' && old.operation.rounds ? { baseline: old.operation.rounds } : {}),
+          ...(old.operation?.background?.status === 'succeeded' && old.operation.rounds ? { backgroundBaseline: old.operation.rounds } : {}),
+          warning: '',
+        }))
         return saved ? operation : null
       }
       const success = side => ['succeeded', 'skipped'].includes(operation[side].status)

@@ -305,19 +305,24 @@
 				// all button instances share foreground + background progress.
 				const compaction = useCompactionState(props.sessionId);
 				const compacting = compaction.running || (busy && !compaction.settled);
+				const backgroundBound = typeof props.useChat === "function"
+					? props.useChat(function (chat) { return Boolean(chat && chat.timeline && chat.timeline.participants && chat.timeline.participants.background && chat.timeline.participants.background.sessionId); })
+					: false;
 				React.useEffect(function () {
 					let active = true;
 					function load() {
 						rpc("getTavernSettings").then(function (result) {
 							if (!active) return;
 							const policy = result && result.settings && result.settings.contextCompaction;
-							setCompactionEnabled(!policy || !(policy.foreground && policy.background && policy.foreground.mode === "off" && policy.background.mode === "off"));
+							const foregroundOff = Boolean(policy && policy.foreground && policy.foreground.mode === "off");
+							const backgroundOff = Boolean(policy && policy.background && policy.background.mode === "off");
+							setCompactionEnabled(!policy || !(foregroundOff && (backgroundOff || !backgroundBound)));
 						}, function () { if (active) setCompactionEnabled(true); });
 					}
 					load();
 					if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("dsh-tavern-settings-changed", load);
 					return function () { active = false; if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("dsh-tavern-settings-changed", load); };
-				}, []);
+				}, [backgroundBound]);
 				React.useEffect(function () {
 					if (busy && compaction.settled) setBusy(false);
 				}, [busy, compaction.settled]);

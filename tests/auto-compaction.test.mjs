@@ -240,6 +240,76 @@ test('manual joining an automatic one-side job also compresses the missing manua
   }
 })
 
+test('manual join after an automatic side succeeds survives a foreground-only policy change', async () => {
+  const h = fixture()
+  h.round(1)
+  const initial = { foreground: { mode: 'manual' }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(initial)
+  h.policy = initial
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: [], backgroundBaseline: [],
+  }
+  const original = h.deps.compact
+  let startedResolve, releaseResolve
+  const started = new Promise(resolve => { startedResolve = resolve })
+  const gate = new Promise(resolve => { releaseResolve = resolve })
+  h.deps.compact = async (id, side, options, signal, parentSessionId) => {
+    if (side === 'background') { startedResolve(); await gate }
+    return original(id, side, options, signal, parentSessionId)
+  }
+  const automatic = h.run()
+  await started
+  const manual = h.run({ manual: true })
+  h.policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'rounds', rounds: 1 } }
+  releaseResolve()
+  const [autoResult, manualResult] = await Promise.all([automatic, manual])
+  assert.equal(autoResult.status, 'completed')
+  assert.equal(autoResult.background.status, 'succeeded')
+  assert.equal(autoResult.foreground.status, 'skipped')
+  assert.equal(manualResult.status, 'completed')
+  assert.equal(manualResult.foreground.status, 'succeeded')
+  assert.equal(manualResult.background.status, 'succeeded')
+  assert.deepEqual(h.calls, ['background', 'foreground'], 'background success is reused after the foreground policy change')
+})
+
+test('deferred operation advances the succeeded background baseline before a foreground-only policy change', async () => {
+  const h = fixture()
+  h.round(1)
+  const policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: [], backgroundBaseline: [],
+  }
+  h.deps.compact = async (_id, side, options) => {
+    h.calls.push(side)
+    if (side === 'foreground' && !options?.manual) {
+      const error = new Error('busy')
+      error.code = 'busy'
+      throw error
+    }
+    return { message: 'done' }
+  }
+  const deferred = await h.run()
+  assert.equal(deferred.status, 'deferred')
+  assert.equal(deferred.foreground.status, 'pending')
+  assert.equal(deferred.background.status, 'succeeded')
+  assert.deepEqual(h.chat.contextCompaction.backgroundBaseline, ['1'])
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'manual' }, background: { mode: 'rounds', rounds: 1 } }
+  assert.equal(await h.run(), null)
+  assert.deepEqual(h.calls, [])
+  const manual = await h.run({ manual: true })
+  assert.equal(manual.status, 'completed')
+  assert.equal(manual.foreground.status, 'succeeded')
+  assert.equal(manual.background.status, 'succeeded')
+  assert.deepEqual(h.calls, ['foreground'], 'manual retry reuses the deferred background receipt after the foreground policy change')
+})
+
 test('manual policy bypasses summary history but enabled policies and running recovery retain it',async()=>{
   const h=fixture()
   h.deps.readMetadata=async()=>({id:'chat',sessionId:'front',mode:'story',contextCompaction:h.chat.contextCompaction})
