@@ -527,21 +527,14 @@
         function compactionOutcomeLabel(operation) {
             const fg = operation && operation.foreground;
             const bg = operation && operation.background;
-            const noHistoryText = /^(No compactable history yet\.?|没有可压缩的历史)$/;
-            const foregroundNoHistory = noHistoryText.test(String(fg && fg.message || "").trim());
-            const backgroundNoHistory = noHistoryText.test(String(bg && bg.message || "").trim());
-            const foregroundDone = Boolean(fg && fg.status === "succeeded" && !foregroundNoHistory);
-            const backgroundDone = Boolean(bg && bg.status === "succeeded" && !backgroundNoHistory);
-            const foregroundIdle = Boolean((fg && fg.status === "skipped") || foregroundNoHistory);
-            const backgroundIdle = !operation?.backgroundSessionId || !bg || bg.status === "skipped" || backgroundNoHistory;
-            if (foregroundIdle && backgroundIdle) {
+            const fgMessage = String(fg && fg.message || "").trim();
+            const noHistory = /^(No compactable history yet\.?|没有可压缩的历史)$/.test(fgMessage);
+            if ((fg && fg.status === "skipped" || noHistory) && (!operation.backgroundSessionId || !bg || bg.status === "skipped")) {
                 return (globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情");
             }
-            return backgroundDone && foregroundDone
+            return operation && operation.backgroundSessionId
                 ? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩")
-                : backgroundDone
-                    ? (globalThis.__dshTavernT?.("playControls.compactionBackgroundDone") ?? "后台已压缩")
-                    : (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
+                : (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
         }
         async function executeSessionCompaction(sessionId, currentOperation) {
             if (!sessionId) throw new Error((globalThis.__dshTavernT?.("requestContext.75dec812") ?? "当前会话未就绪"));
@@ -552,7 +545,7 @@
             try {
                 const response = await rpc("runCompaction", {}, sessionId);
                 const operation = response && response.result;
-                if (!operation) throw new Error((globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情"));
+                if (!operation) throw new Error((globalThis.__dshTavernT?.("common.3f64fe84") ?? "当前会话不支持剧情压缩"));
                 if (operation.status !== "completed") {
                     const detail = operation.status === "deferred" && operation.message
                         ? String(operation.message)
@@ -1246,21 +1239,8 @@
             React.useEffect(() => {
                 if (!props.contextSessionId || typeof tavernSessionSignals === "undefined") return;
                 const reload = () => setRefresh(value => value + 1);
-                const stops = [];
-                for (const kind of ["model-request", "tavern-state", "subagents"]) {
-                    try {
-                        const stop = tavernSessionSignals?.subscribe(props.contextSessionId, kind, reload, undefined, reload);
-                        if (typeof stop === "function") stops.push(stop);
-                    } catch (_) {}
-                }
-                return () => { for (const stop of stops) { try { stop(); } catch (_) {} } };
+                return tavernSessionSignals?.subscribe(props.contextSessionId, "model-request", reload, undefined, reload);
             }, [props.contextSessionId]);
-            React.useEffect(() => {
-                if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
-                const reload = () => setRefresh(value => value + 1);
-                window.addEventListener("dsh-tavern-settings-changed", reload);
-                return () => window.removeEventListener("dsh-tavern-settings-changed", reload);
-            }, []);
             React.useEffect(() => {
                 let active = true; setError(""); setLoading(true);
                 const cacheTag = props.contextSessionId + ":" + scope;
@@ -1271,7 +1251,7 @@
                     knownStatus: loaded.current?.status || "",
                     scope,
                     includeMeta: true,
-                    hasMeta: false
+                    hasMeta: loaded.current?.hasMeta === true
                 }, props.contextSessionId)
                     .then(value => {
                         if (!active) return;
@@ -1379,7 +1359,7 @@
                 setCompactionNotice("");
                 try {
                     const op = await executeSessionCompaction(props.contextSessionId, compaction.operation);
-                    setCompactionNotice(compactionOutcomeLabel(op));
+                    setCompactionNotice(op.backgroundSessionId ? (globalThis.__dshTavernT?.("requestContext.acb08efe") ?? "前后台压缩已启动") : (globalThis.__dshTavernT?.("requestContext.373ecf23") ?? "压缩已完成"));
                     setRefresh(v => v + 1);
                 } catch (err) {
                     setCompactionNotice(String(err && err.message || err));
@@ -1402,7 +1382,7 @@
                         scope,
                         onScopeChange: setScope,
                         onSelectSection: jumpToSection,
-                        onCompact: meta?.compactionEnabled === false ? null : handleCompact,
+                        onCompact: handleCompact,
                         compacting: effectiveCompacting,
                         compactionNotice,
                         loading,
@@ -1500,21 +1480,8 @@
             React.useEffect(() => {
                 if (!sessionId || typeof tavernSessionSignals === "undefined") return;
                 const reload = () => setRefresh(v => v + 1);
-                const stops = [];
-                for (const kind of ["model-request", "tavern-state", "subagents"]) {
-                    try {
-                        const stop = tavernSessionSignals?.subscribe(sessionId, kind, reload, undefined, reload);
-                        if (typeof stop === "function") stops.push(stop);
-                    } catch (_) {}
-                }
-                return () => { for (const stop of stops) { try { stop(); } catch (_) {} } };
+                return tavernSessionSignals?.subscribe(sessionId, "model-request", reload, undefined, reload);
             }, [sessionId]);
-            React.useEffect(() => {
-                if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
-                const reload = () => setRefresh(v => v + 1);
-                window.addEventListener("dsh-tavern-settings-changed", reload);
-                return () => window.removeEventListener("dsh-tavern-settings-changed", reload);
-            }, []);
 
             const panelOpen = Boolean(desktopAnchor || sheetState.open || fullModalOpen);
 
@@ -1536,7 +1503,7 @@
                     scope: "foreground",
                     includeMeta: true,
                     summaryOnly: wantSummaryOnly,
-                    hasMeta: false
+                    hasMeta: canReuseKnown && loadedRef.current.hasMeta === true
                 }, sessionId)
                     .then(value => {
                         if (!active || !value) return;
@@ -1729,7 +1696,7 @@
                         meta: latest.meta,
                         variant: "popover",
                         onSelectSection: key => openFullAnalysis(key),
-                        onCompact: latest.meta?.compactionEnabled === false ? null : handleCompact,
+                        onCompact: handleCompact,
                         compacting: effectiveCompacting,
                         compactError: compactError,
                         compactionNotice: compactNotice,
@@ -1782,7 +1749,7 @@
                                     meta: latest.meta,
                                     variant: "sheet",
                                     onSelectSection: key => openSheetDetail(key),
-                                    onCompact: latest.meta?.compactionEnabled === false ? null : handleCompact,
+                                    onCompact: handleCompact,
                                     compacting: effectiveCompacting,
                                     onClose: () => setSheetState({ open: false, view: "overview", detailKey: "" })
                                 })
@@ -1795,8 +1762,8 @@
                             !compactError && (effectiveCompacting || compactNotice)
                                 ? h("p", { className: "dsh-ctx-sheet-note", role: "status" }, effectiveCompacting ? (globalThis.__dshTavernT?.("playControls.ebc6b0d8") ?? "正在压缩前后台上下文…") : compactNotice)
                                 : null),
-                        (latest.meta?.compactionEnabled !== false || focusKey) ? h("div", { className: "dsh-ctx-sheet-sticky" },
-                            latest.meta?.compactionEnabled === false ? null : h("button", {
+                        h("div", { className: "dsh-ctx-sheet-sticky" },
+                            h("button", {
                                 type: "button",
                                 className: "dsh-ctx-action-btn",
                                 disabled: effectiveCompacting,
@@ -1808,7 +1775,7 @@
                                     className: "dsh-ctx-action-btn is-primary",
                                     onClick: () => openSheetDetail(focusKey)
                                 }, summary?.firstBreakKey ? (globalThis.__dshTavernT?.("requestContext.f6fb7862") ?? "查看断层原文 ›") : (globalThis.__dshTavernT?.("requestContext.1b95d4c7") ?? "查看重点原文 ›"))
-                                : null) : null)
+                                : null))
                     : h(React.Fragment, null,
                         h("div", { className: "dsh-ctx-sheet-subhead" },
                             h("button", {

@@ -89,7 +89,7 @@ const sampleRpcPayload = {
   }
 }
 
-async function mountTestPage(page, width, height, { payloadMeta = {} } = {}) {
+async function mountTestPage(page, width, height) {
   const [reactScript, tavernCss, themeCss, paperCss, systemSectionsJs, clipboardJs, modelJs, featureJs] = await Promise.all([
     browserReactScript(),
     readRepoFile('lib/client-assets/tavern.css'),
@@ -163,7 +163,7 @@ async function mountTestPage(page, width, height, { payloadMeta = {} } = {}) {
       if (method === 'runCompaction') return { result: { status: 'completed' } };
       return {};
     };
-    window.__payload = ${JSON.stringify({ ...sampleRpcPayload, meta: { ...sampleRpcPayload.meta, ...payloadMeta } })};
+    window.__payload = ${JSON.stringify(sampleRpcPayload)};
     window.tavernSessionSignals = { subscribe: () => () => {} };
     window.__compactionState = { running: false, settled: false, operation: null, local: null };
     window.__compactionListeners = new Set();
@@ -360,42 +360,6 @@ test('移动端通过菜单底栏开启 Bottom Sheet，支持 390px/320px 零溢
   const compacted = await page.evaluate(() => window.__calls.some(c => c.method === 'runCompaction'))
   assert.equal(compacted, true, '点击压缩上下文实际调用 runCompaction RPC')
 
-  assert.deepEqual(consoleErrors, [])
-  assert.deepEqual(pageErrors, [])
-})
-
-test('前后台都关闭时移动端 Bottom Sheet 底栏不显示压缩上下文按钮', async t => {
-  const browser = await chromium.launch({ headless: true })
-  t.after(() => browser.close())
-  const page = await browser.newPage({ hasTouch: true })
-  const { consoleErrors, pageErrors } = await mountTestPage(page, 390, 844, { payloadMeta: { compactionEnabled: false } })
-  await page.waitForFunction(() => document.querySelector('._7KE1Ra_trigger')?.getAttribute('data-ctx-pill'))
-  await page.locator('#model-menu [data-dsh-tavern-mobile-stats]').click()
-  const sheet = page.locator('.dsh-ctx-sheet[role="dialog"]')
-  await sheet.waitFor({ state: 'visible' })
-  assert.equal(await sheet.getByRole('button', { name: '压缩上下文' }).count(), 0)
-  assert.equal(await sheet.locator('.dsh-ctx-sheet-sticky').getByRole('button', { name: '压缩上下文' }).count(), 0)
-  assert.deepEqual(consoleErrors, [])
-  assert.deepEqual(pageErrors, [])
-})
-
-test('设置变化后上下文浮层重新取得可用性并隐藏压缩按钮', async t => {
-  const browser = await chromium.launch({ headless: true })
-  t.after(() => browser.close())
-  const page = await browser.newPage()
-  const { consoleErrors, pageErrors } = await mountTestPage(page, 1280, 800)
-  await page.locator('.JObwrW_trigger').click()
-  const popover = page.locator('.dsh-ctx-popover')
-  await popover.waitFor({ state: 'visible' })
-  assert.equal(await popover.getByRole('button', { name: '压缩上下文' }).count(), 1)
-  await page.evaluate(() => {
-    window.__payload.meta.compactionEnabled = false
-    window.dispatchEvent(new Event('dsh-tavern-settings-changed'))
-  })
-  await popover.getByRole('button', { name: '压缩上下文' }).waitFor({ state: 'detached' })
-  const lastMetaCall = await page.evaluate(() => window.__calls.filter(call => call.method === 'getLatestRequestContext').at(-1))
-  assert.equal(lastMetaCall.args.hasMeta, false, '浮层刷新时不得复用旧 meta')
-  assert.equal(await popover.getByRole('button', { name: '压缩上下文' }).count(), 0)
   assert.deepEqual(consoleErrors, [])
   assert.deepEqual(pageErrors, [])
 })

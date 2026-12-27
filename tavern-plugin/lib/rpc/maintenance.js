@@ -6,7 +6,6 @@ import { resolveTavernDataRoot } from '../domain/tavern-data.js'
 import { isTavernAgentSession } from '../domain/tavern-agent-scope.js'
 import { requestDesktopQuit } from '../../packages/dsh-tavern/lib/quit.mjs'
 import path from 'node:path'
-import { contextCompactionPolicy } from '../domain/auto-compaction.js'
 
 // Save upgrade, host patch, app update and diagnostics requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
@@ -164,8 +163,8 @@ export function createMaintenanceHandlers(deps) {
       const work = (async () => {
         const background = backgroundAgentRunner.requestContext(sessionId)
         const session = sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session
-        // 仅读取定位 chatId、判断会话模式/后台绑定与解析后台模型所需的 6 个极窄头字段，避免每次刷新上下文面板都全历史扫描 sessionSummaries。
-        const requestContextHeaderFields = ['id', 'mode', 'modelSetVersion', 'backgroundModelRevision', 'backgroundModelSelection', 'timeline.participants.background.sessionId']
+        // 仅读取定位 chatId 与解析后台模型所需的 4 个极窄头字段，避免每次刷新上下文面板都全历史扫描 sessionSummaries。
+        const requestContextHeaderFields = ['id', 'modelSetVersion', 'backgroundModelRevision', 'backgroundModelSelection']
         const readContextChat = typeof chatHeaderForSession === 'function'
           ? id => chatHeaderForSession(id, requestContextHeaderFields)
           : sessionStateForSession
@@ -182,15 +181,7 @@ export function createMaintenanceHandlers(deps) {
         if (record?.unchanged && (!includeMeta || hasMeta)) return { record }
 
         const settings = typeof readTavernSettings === 'function' ? await readTavernSettings().catch(() => null) : null
-        const contextCompaction = settings?.contextCompaction ? contextCompactionPolicy(settings.contextCompaction) : null
-        const compactionPolicy = contextCompaction
-          ? (effectiveScope === 'background' ? contextCompaction.background : contextCompaction.foreground)
-          : null
-        const backgroundBound = Boolean(chat?.timeline?.participants?.background?.sessionId)
-        const compactionEnabled = !['story', 'script'].includes(chat?.mode)
-          || !contextCompaction
-          || !(contextCompaction.foreground?.mode === 'off'
-            && (contextCompaction.background?.mode === 'off' || !backgroundBound))
+        const compactionPolicy = settings?.contextCompaction || null
         const reqProvider = record && !record.unchanged ? (record.provider || record.request?.provider) : ''
         const reqModel = record && !record.unchanged ? (record.model || record.request?.model) : ''
         let route = (reqProvider && reqModel)
@@ -216,7 +207,6 @@ export function createMaintenanceHandlers(deps) {
               scope: effectiveScope,
               contextWindow,
               compactionPolicy,
-              compactionEnabled,
               summaryOnly: true
             }
           }
@@ -239,7 +229,6 @@ export function createMaintenanceHandlers(deps) {
             scope: effectiveScope,
             contextWindow,
             compactionPolicy,
-            compactionEnabled,
             hasBackground,
             recentSeries
           }

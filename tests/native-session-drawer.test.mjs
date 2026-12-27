@@ -324,7 +324,9 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
     document.addEventListener('click', e => calls.push(e.target.textContent))
     let snapshot
     const port = { postMessage(value) { snapshot = JSON.parse(value) }, close() {} }
-    const state = { collapsed: true, current: 'A', history: [{sessionId:'A'}], title: () => '开局',
+    const unread = new Map(['B', 'C', 'D', 'E'].map(sessionId => [sessionId, { sessionId, unreadCount: sessionId === 'B' ? 3 : 1 }]))
+    const state = { collapsed: true, current: 'A', history: [{sessionId:'A'}, ...unread.values()], title: () => '开局',
+      unread, unreadLabel: '未读回复', unreadTitle: item => item.sessionId,
       sideList: { current: document.querySelector('.dsh-tavern-side-list') } }
     const channel = connectTavernDrawer(window, port, {current: state})
     const send = data => port.onmessage({data: JSON.stringify(data)})
@@ -347,6 +349,8 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
   assert.equal(result.layout.entries[0].expanded, true)
   assert.equal(result.layout.entries[1].session, 'A')
   assert.equal(result.layout.entries[1].preview, '推门')
+  assert.deepEqual(result.layout.unread.items.map(item => [item.session, item.unreadCount]),
+    [['B', 3], ['C', 1], ['D', 1], ['E', 1]], '原生栏需要完整的未读列表和每个会话的回复数')
   assert.equal(result.layout.modes[2].mode, 'task:work')
   assert.deepEqual(result.calls, ['创作', '书店1'])
 })

@@ -138,7 +138,8 @@
                 // The header only needs session membership. Building a complete
                 // Tavern view here delays the button behind templates and history.
                 const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
-                const available = Boolean(useTavernSessionMode(owner));
+                const mode = useTavernSessionMode(owner);
+                const available = Boolean(mode);
                 const [busy, setBusy] = React.useState(false);
                 const [open, setOpen] = React.useState(false);
                 const menuPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(open, 100) : { mounted: open, leaving: false };
@@ -224,6 +225,10 @@
                         React.createElement("button", { key: "jsonl", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.140ec3fc") ?? "导出为 SillyTavern 兼容的 .jsonl 聊天记录（含时间戳与 MVU 变量）"), onClick: () => exportConversationFile("jsonl") }, (globalThis.__dshTavernT?.("playControls.965735dd") ?? "SillyTavern 聊天记录（.jsonl）"))];
                 const bottomItem = bottom ? React.createElement("button", { key: "bottom", type: "button", role: "menuitemcheckbox", "aria-checked": bottom === "open", title: (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板"), onClick: function () { tavernBottomPanel.toggle(); } }, bottom === "open" ? (globalThis.__dshTavernT?.("playControls.10db7c31") ?? "收起底部面板") : (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板")) : null;
                 const isUnifiedMobileMore = Boolean(phone || props.mobileHeader);
+                const readerItem = open && owner === props.sessionId && isPlayMode(mode) && (isUnifiedMobileMore || phoneWidth || window.DshTavernNative)
+                    ? React.createElement("button", { type: "button", role: "menuitem", "data-fork-phone-item": "reader",
+                        onClick: () => window.dispatchEvent(new CustomEvent("dsh-open-story-reader", { detail: owner }))
+                    }, phoneModIcon("book"), "阅读模式") : null;
                 const headerVisible = open ? phoneModInspectHeader(root.current) : null;
                 const nonPhoneStatusOnBar = Boolean((headerVisible && headerVisible.status) || (Array.isArray(props.visibleHeaderIds) && props.visibleHeaderIds.includes("dsh-tavern:status")));
                 const nonPhoneShortcuts = !phone && open
@@ -260,7 +265,7 @@
                         phone ? React.createElement(PhonePlayMoreItems, {
                                 open,
                                 sessionId: props.sessionId,
-                                exportItems,
+                                readerItem, exportItems,
                                 extraItems: bottomItem,
                                 renderSlot: open ? props.renderSlot : null,
                                 openStatus: function () { props.openStatus(owner); },
@@ -270,7 +275,7 @@
                                 onActivateShortcut: props.onActivateShortcut ? function (targetId) { props.onActivateShortcut(targetId, root.current); } : null,
                                 onOpenHeaderSettings: props.onOpenHeaderSettings
                             })
-                            : React.createElement(React.Fragment, null, exportItems, bottomItem, nonPhoneShortcutItems, nonPhoneSettingsItem,
+                            : React.createElement(React.Fragment, null, readerItem, exportItems, bottomItem, nonPhoneShortcutItems, nonPhoneSettingsItem,
                                 phoneWidth ? React.createElement(PhoneReadoutRow, { renderSlot: open ? props.renderSlot : null }) : null)
                     ));
             }
@@ -279,69 +284,24 @@
 			function compactionCompletedLabel(operation) {
 				const fg = operation && operation.foreground;
 				const bg = operation && operation.background;
-				const noHistoryText = /^(No compactable history yet\.?|没有可压缩的历史)$/;
-				const foregroundNoHistory = noHistoryText.test(String(fg && fg.message || "").trim());
-				const backgroundNoHistory = noHistoryText.test(String(bg && bg.message || "").trim());
-				const foregroundDone = Boolean(fg && fg.status === "succeeded" && !foregroundNoHistory);
-				const backgroundDone = Boolean(bg && bg.status === "succeeded" && !backgroundNoHistory);
-				const foregroundIdle = Boolean((fg && fg.status === "skipped") || foregroundNoHistory);
-				const backgroundIdle = !operation?.backgroundSessionId || !bg || bg.status === "skipped" || backgroundNoHistory;
-				if (foregroundIdle && backgroundIdle) {
+				const fgMessage = String(fg && fg.message || "").trim();
+				const noHistory = /^(No compactable history yet\.?|没有可压缩的历史)$/.test(fgMessage);
+				if ((fg && fg.status === "skipped" || noHistory) && (!operation.backgroundSessionId || !bg || bg.status === "skipped")) {
 					return (globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情");
 				}
-				return backgroundDone && foregroundDone
+				return operation && operation.backgroundSessionId
 					? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩")
-					: backgroundDone
-						? (globalThis.__dshTavernT?.("playControls.compactionBackgroundDone") ?? "后台已压缩")
-						: (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
+					: (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
 			}
 
 			function TavernCompactionAction(props) {
 				const [busy, setBusy] = React.useState(false);
 				const [resultLabel, setResultLabel] = React.useState("");
 				const [resultTitle, setResultTitle] = React.useState("");
-				const [compactionEnabled, setCompactionEnabled] = React.useState(props.playMode === false);
 				const running = props.useSession(function (snapshot) { return snapshot.running; });
 				// all button instances share foreground + background progress.
 				const compaction = useCompactionState(props.sessionId);
 				const compacting = compaction.running || (busy && !compaction.settled);
-				React.useEffect(function () {
-					let active = true;
-					if (props.playMode === false) {
-						setCompactionEnabled(true);
-						return function () { active = false; };
-					}
-					function load() {
-						rpc("getLatestRequestContext", {
-							sessionId: props.sessionId,
-							knownId: "",
-							knownStatus: "",
-							scope: "foreground",
-							includeMeta: true,
-							summaryOnly: true,
-							hasMeta: false
-						}, props.sessionId).then(function (result) {
-							if (!active) return;
-							setCompactionEnabled(!(result && result.meta && result.meta.compactionEnabled === false));
-						}, function () { if (active) setCompactionEnabled(true); });
-					}
-					load();
-					const stopSignals = [];
-					if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("dsh-tavern-settings-changed", load);
-					if (typeof tavernSessionSignals !== "undefined" && tavernSessionSignals && typeof tavernSessionSignals.subscribe === "function") {
-						for (const kind of ["tavern-state", "subagents"]) {
-							try {
-								const stop = tavernSessionSignals.subscribe(props.sessionId, kind, load, undefined, load);
-								if (typeof stop === "function") stopSignals.push(stop);
-							} catch (_) {}
-						}
-					}
-					return function () {
-						active = false;
-						if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("dsh-tavern-settings-changed", load);
-						for (const stop of stopSignals) { try { stop(); } catch (_) {} }
-					};
-				}, [props.sessionId, props.playMode]);
 				React.useEffect(function () {
 					if (busy && compaction.settled) setBusy(false);
 				}, [busy, compaction.settled]);
@@ -354,7 +314,7 @@
 					try {
                         const response = await rpc("runCompaction", {}, props.sessionId);
                         const operation = response.result;
-                        if (!operation) throw new Error((globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情"));
+                        if (!operation) throw new Error((globalThis.__dshTavernT?.("common.3f64fe84") ?? "当前会话不支持剧情压缩"));
                         const detail = compactionProgressTitle(operation);
                         setResultTitle(detail);
                         if (operation.status !== "completed") {
@@ -371,7 +331,6 @@
 				}
 				const progress = compactionProgressTitle(compaction.operation);
 				const title = compacting ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.7a0d54e9", { p0: progress ? " " + progress : "" }) : ("压缩中…" + (progress ? " " + progress : ""))) : resultTitle || progress || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文");
-				if (!compactionEnabled && props.playMode !== false) return null;
 				return React.createElement("button", { className: props.inMenu ? "" : "dsh-tavern-choice-trigger", role: props.inMenu ? "menuitem" : undefined, disabled: compacting || running, "aria-busy": compacting, "aria-label": compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"), title: title, onClick: compactContext }, compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (resultLabel || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")));
 			}
 
@@ -1583,7 +1542,7 @@
 				React.createElement(TavernRollbackAction, props),
 				React.createElement(TavernUndoRollbackAction, props),
 				React.createElement(TavernDebugButton, { sessionId: props.sessionId, role: "menuitem", label: (globalThis.__dshTavernT?.("playControls.c54cacc5") ?? "遇到问题？交给调试 Agent") }),
-				React.createElement(TavernCompactionAction, Object.assign({}, props, { inMenu: true, playMode: true })));
+				React.createElement(TavernCompactionAction, Object.assign({}, props, { inMenu: true })));
 			const renderedMenu = menuPresence.mounted && canPortal
 				? ReactDOM.createPortal(React.createElement("div", { ref: portalRef, className: "dsh-tavern-more-actions", style: { position: "static" } }, menuContent), document.body)
 				: (canPortal ? null : menuContent);
@@ -1703,7 +1662,7 @@
 						isPlayMode(sessionMode) && live.view && !live.view.canClearIncompleteReply ? React.createElement(TavernPluginComposerActions, { sessionId: props.sessionId, turn: imageTurn, running: running }) : null,
 						isPlayMode(sessionMode) ? React.createElement(TavernScriptButtonMenu, { key: "script-buttons:" + props.sessionId, sessionId: props.sessionId }) : null,
 						isCardWorkbench ? React.createElement(WorkbenchLinkedPlayControls, { ctrl: linkedPlay, onOpenPlayChat: props.openSession }) : null),
-					isPlayMode(sessionMode) ? React.createElement(TavernMoreActions, Object.assign({}, props, { compacting: compacting })) : React.createElement(TavernCompactionAction, Object.assign({}, props, { playMode: isPlayMode(sessionMode) }))
+					isPlayMode(sessionMode) ? React.createElement(TavernMoreActions, Object.assign({}, props, { compacting: compacting })) : React.createElement(TavernCompactionAction, props)
 				),
 				h(MobileDockActionsToggle, { open: mobileDockOpen, onToggle: toggleMobileDock })
 			);

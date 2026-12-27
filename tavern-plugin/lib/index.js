@@ -333,7 +333,6 @@ import { createImageCharacterHandlers } from './rpc/image-characters.js'
 import { createTransferExportStore } from './domain/transfer-store.js'
 import { installTavernSkillHost } from './host/skills.js'
 import { installTavernCompaction } from './host/compaction.js'
-import { contextCompactionPolicy } from './domain/auto-compaction.js'
 import { createPluginApiBridge } from './host/plugin-api-bridge.js'
 import { createAssetGenerationLoader } from './domain/asset-generation-loader.js'
 import { createAutoPolishRuntime } from './domain/auto-polish-runtime.js'
@@ -3719,9 +3718,8 @@ export async function apply(ctx, config) {
     workbenchTaskForChat: pluginApi.workbenchTasks.forChat,
     chatForSession: hookChatForSession,
     chatHeaderForSession,
-    foregroundOverflowEnabled: async () => contextCompactionPolicy((await readTavernSettings()).contextCompaction).foreground.mode !== 'off',
     chatOverflowCompaction: async (sessionId, { agent, signal }) => {
-      const result = await compactChatForeground(sessionId, { agent, signal, retainRoundsOverride: 0 })
+      const result = await compactChatForeground(sessionId, { agent, signal, retainRoundsOverride: 0, trigger: 'context-overflow' })
       if (result?.changed) await autoCompaction.recordForeground(sessionId).catch(() => {})
       return result
     },

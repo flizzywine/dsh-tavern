@@ -52,37 +52,6 @@ test('manual card compaction uses the host-configured engine, while story compac
   assert.deepEqual(calls.splice(0), [['use', 'card'], ['configure', agent], ['compact', agent, signal]])
   assert.deepEqual(await handlers.runCompaction({ sessionId: 'story' }), { result: coordinated })
   assert.deepEqual(calls, [['coordinate', 'story', { manual: true, signal }]])
-
-  const offCalls = []
-  const offHandlers = createPlayHandlers({
-    chatForSession: async mode => ({ mode }), str: String, compactionAbort: { signal },
-    autoCompaction: { run: async () => { offCalls.push('coordinate'); return coordinated } },
-    readTavernSettings: async () => ({ contextCompaction: { foreground: { mode: 'off' }, background: { mode: 'off' } } }),
-  })
-  await assert.rejects(() => offHandlers.runCompaction({ sessionId: 'story' }), /上下文压缩已关闭/)
-  assert.deepEqual(offCalls, [])
-
-  const skippedCalls = []
-  const skippedHandlers = createPlayHandlers({
-    chatForSession: async mode => ({ mode }), str: String, compactionAbort: { signal },
-    autoCompaction: { run: async () => { skippedCalls.push('run'); return null } },
-    readTavernSettings: async () => ({ contextCompaction: { foreground: { mode: 'off' }, background: { mode: 'manual' } } }),
-  })
-  const skipped = await skippedHandlers.runCompaction({ sessionId: 'story' })
-  assert.equal(skipped.result.status, 'completed')
-  assert.equal(skipped.result.foreground.status, 'skipped')
-  assert.equal(skipped.result.background.status, 'skipped')
-  assert.deepEqual(skippedCalls, [])
-
-  const boundCalls = []
-  const boundHandlers = createPlayHandlers({
-    chatForSession: async mode => ({ mode, sessionId: 'story', timeline: { participants: { background: { sessionId: 'bg-1' } } } }),
-    str: String, compactionAbort: { signal },
-    autoCompaction: { run: async () => { boundCalls.push('run'); return coordinated } },
-    readTavernSettings: async () => ({ contextCompaction: { foreground: { mode: 'off' }, background: { mode: 'manual' } } }),
-  })
-  assert.deepEqual(await boundHandlers.runCompaction({ sessionId: 'story' }), { result: coordinated })
-  assert.deepEqual(boundCalls, ['run'])
 })
 
 const previous = Object.freeze({ provider: 'old', model: 'previous', reasoningEffort: 'high' })

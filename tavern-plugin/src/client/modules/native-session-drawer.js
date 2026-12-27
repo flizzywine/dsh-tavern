@@ -446,7 +446,9 @@ function connectTavernDrawer(host, port, model) {
 		if (layout && state.unread?.size) {
 			layout.unread = {
 				label: state.unreadLabel,
-				items: Array.from(state.unread.values(), item => ({ session: item.sessionId, name: state.unreadTitle(item).slice(0, 120) }))
+				items: Array.from(state.unread.values(), item => ({
+					session: item.sessionId, name: state.unreadTitle(item).slice(0, 120), unreadCount: item.unreadCount
+				}))
 			};
 			for (const entry of layout.entries) {
 				if (state.unread.has(entry.session)) entry.badge = state.replyBadge;

@@ -50,7 +50,6 @@ export function registerRequestHooks({
   chatForSession,
   chatHeaderForSession = chatForSession,
   chatOverflowCompaction,
-  foregroundOverflowEnabled,
   ctx,
   foregroundStrategies,
   hostCompatibility,
@@ -88,11 +87,6 @@ export function registerRequestHooks({
       const head = await chatHeaderForSession(sessionId, ['mode'])
       if (payload?.signal?.aborted) return undefined
       if (!head || !isPlayMode(head.mode)) return await next()
-      if (typeof foregroundOverflowEnabled === 'function') {
-        const enabled = await foregroundOverflowEnabled(sessionId)
-        if (payload?.signal?.aborted) return undefined
-        if (!enabled) return preview ? undefined : await next()
-      }
       const key = `${sessionId}:${Number(payload.turn) || 0}`
       const used = overflowAttempts.get(key) || 0
       if (used >= (preview ? 1 : 2)) return preview ? undefined : await next()

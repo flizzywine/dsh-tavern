@@ -4,8 +4,9 @@ import path from 'node:path'
 import test from 'node:test'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import vm from './fixtures/client-vm.mjs'
-import { chatAnswerBootScript, patchTrajectoryPromptOrder, TRAJECTORY_UI_MODULE_ID } from '../tavern-plugin/lib/domain/chat-answer-boot-patch.js'
+import { chatAnswerBootScript, patchTrajectoryPromptOrder, patchTrajectoryRawCopy, TRAJECTORY_UI_MODULE_ID } from '../tavern-plugin/lib/domain/chat-answer-boot-patch.js'
 import { CHAT_ANSWER_STEP_MARKER } from '../tavern-plugin/lib/domain/chat-answer-step.js'
 
 const bootRoot = process.env.DSH_BOOT_MODULE ? process.env.DSH_BOOT_MODULE.split(path.sep + 'node_modules' + path.sep)[0] : ''
@@ -64,6 +65,8 @@ test('轨迹补丁适配原生模块而且只应用一次', { skip: !trajectoryC
   vm.runInContext(trajectoryClient, context)
   assert.equal(context.registration.id, TRAJECTORY_UI_MODULE_ID)
   const factory = String(context.registration.factory)
+  assert.match(factory, /TavernRawContent,\s*\{\s*record:/)
+  assert.equal(patchTrajectoryRawCopy(factory).status, 'patched')
   if (trajectoryClient.includes('orderLayoutEntries')) {
     assert.match(factory, /orderLayoutEntries/)
     assert.deepEqual(patchTrajectoryPromptOrder(factory), { status: 'unmatched', text: factory })
@@ -74,11 +77,49 @@ test('轨迹补丁适配原生模块而且只应用一次', { skip: !trajectoryC
   assert.equal(patchTrajectoryPromptOrder('function unrelated(x) { return x.seq }').status, 'unmatched')
 })
 
-test('回答步骤的两个座位各显示自己的块：过程座只有思考，回复座不重复思考（#254）', () => {
-  const client = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+test('回答步骤的两个座位各显示自己的块：过程座只有思考，回复座不重复思考（#254）', async () => {
+  const client = await readClientSource()
   // 「流式显示思维链」把整轮思考汇总到收尾行；过程座位让位，同一段思考不画两遍。
-  assert.match(client, /React\.createElement\(TavernAssistantReasoningSlot,\s*\{\s*node:\s*props\.node\s*\}\)/)
+  assert.match(client, /React\.createElement\(TavernAssistantReasoningSlot,\s*\{\s*node:\s*props\.node,\s*sessionId:\s*props\.sessionId\s*\}\)/)
   assert.match(client, /turnReasoningNode/)
   assert.match(client, /input\.groupPart\s*!==\s*"response"\s*\|\|\s*block\.kind\s*!==\s*"reasoning"/)
   assert.match(client, /groupPart:\s*props\.groupPart,/)
+})
+
+test('轨迹原始内容按顺序复制文本块，保留空白并反馈剪贴板失败', async () => {
+  const context = page()
+  const writes = []
+  let status
+  context.react = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: initial => [initial, value => { status = value }],
+    useEffect() {}
+  }
+  context.ui = { Button: 'button', async writeClipboard(text) { writes.push(text); return writes.length === 1 } }
+  vm.runInContext(`
+    window.__ModuleLoader__ = { load(registration) { window.registration = registration } }
+    window.__ModuleLoader__.load({ id: "${TRAJECTORY_UI_MODULE_ID}", factory: function () {
+      const _deepseek_ai_dsh_client_ui_primitives = window.ui
+      const react_jsx_runtime = { jsx: react.createElement }
+      function trajectoryRecordId(cell) { return cell.index }
+      function markdownSource(record) { return record.cell.inputDetail }
+      function MarkdownRecordContent() { react.useState() }
+      return (activeTab, record) => activeTab === "raw" && (0, react_jsx_runtime.jsx)(MarkdownRecordContent, { record, t: key => key })
+    } })
+  `, context)
+  const render = context.registration.factory()
+  function button(cell) {
+    const raw = render('raw', { cell })
+    const content = raw.type(raw.props)
+    if (!content.children.length) return null
+    const copy = content.children[0]
+    return copy.type(copy.props).children[0]
+  }
+  await button({ sourceBlocks: [{ content: '  开头\n' }, { attachment: {}, content: 'image' }, { content: '正文 ' }] }).props.onClick()
+  assert.equal(status, 'copied')
+  await button({ thinkingDetail: '思考', outputDetail: '答复' }).props.onClick()
+  assert.equal(status, 'copy.failed')
+  await button({ inputDetail: '提问' }).props.onClick()
+  assert.deepEqual(writes, ['  开头\n\n\n正文 ', '思考\n\n答复', '提问'])
+  assert.equal(button({ sourceBlocks: [{ attachment: {} }] }), null)
 })

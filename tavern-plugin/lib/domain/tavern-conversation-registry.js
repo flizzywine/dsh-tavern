@@ -68,6 +68,9 @@ function messageRawText(msg) {
 function normalizePreview(preview) {
   if (!preview || typeof preview !== 'object' || Array.isArray(preview)) return undefined
   const lastRole = preview.lastRole === 'user' || preview.lastRole === 'assistant' || preview.lastRole === '' ? preview.lastRole : undefined
+  const replies = Array.isArray(preview.replies)
+    ? preview.replies.map(value => cleanPreviewText(value, 5, 240)).filter(Boolean).slice(0, 2)
+    : []
   return {
     ...(preview.latest === true ? { latest: true } : {}),
     ...(Number.isSafeInteger(preview.floorNo) ? { floorNo: preview.floorNo } : {}),
@@ -77,7 +80,8 @@ function normalizePreview(preview) {
     messageCount: Math.max(0, Number(preview.messageCount) || 0),
     userText: str(preview.userText),
     replyText: str(preview.replyText),
-    openingText: str(preview.openingText)
+    openingText: str(preview.openingText),
+    ...(replies.length ? { replies } : {})
   }
 }
 
@@ -89,6 +93,7 @@ function hasCurrentPreview(preview) {
 // A live placeholder has an ordinal, but is not yet a body worth previewing.
 function previewFloors(history) {
   let assistantIndex = -1, floorNo = 0, assistantCount = 0, userIndex = -1, userCount = 0, maxTurn = 0
+  const assistantIndices = []
   const first = history[0]
   const hasOpening = first?.placeholder !== true && (typeof first === 'string' || first?.greeting === true || isStoryFloor(first))
   for (let index = 0; index < history.length; index++) {
@@ -98,6 +103,7 @@ function previewFloors(history) {
       if (row.placeholder !== true) {
         assistantIndex = index
         floorNo = assistantCount
+        assistantIndices.push(index)
       }
     } else if (row?.role === 'user') {
       userIndex = index
@@ -105,7 +111,7 @@ function previewFloors(history) {
     }
     if (row && row.greeting !== true && !(hasOpening && index === 0)) maxTurn = Math.max(maxTurn, Number(row.turn) || 0)
   }
-  return { assistantIndex, floorNo, assistantCount, userIndex, userCount, hasOpening, maxTurn }
+  return { assistantIndex, assistantIndices, floorNo, assistantCount, userIndex, userCount, hasOpening, maxTurn }
 }
 
 export function extractChatPreview(chat, preservedPreview = undefined, options = {}) {
@@ -116,9 +122,11 @@ export function extractChatPreview(chat, preservedPreview = undefined, options =
   if (totalMessages === 0 && existing?.messageCount > 0 && !options.allowEmptyReset) return existing
   if (isScopedMessages(messages) && messages.length && (!messages[0] || !messages[messages.length - 1])) return existing
 
-  const { assistantIndex, floorNo, assistantCount, userIndex, userCount, hasOpening, maxTurn } = options.floors ?? previewFloors(messages)
+  const { assistantIndex, assistantIndices = [], floorNo, assistantCount, userIndex, userCount, hasOpening, maxTurn } = options.floors ?? previewFloors(messages)
   const read = index => messages[options.indices ? options.indices.indexOf(index) : index]
   const assistant = read(assistantIndex)
+  const replies = assistantIndices.filter(index => !(hasOpening && index === 0)).slice(-2).reverse()
+    .map(index => cleanPreviewText(messageRawText(read(index)), 5, 240)).filter(Boolean)
   const opening = assistant?.greeting === true || (assistantIndex === 0 && hasOpening)
   const greetingSlots = hasOpening ? 1 : 0
   const exchangeMessages = Math.max(0, totalMessages - greetingSlots)
@@ -133,12 +141,14 @@ export function extractChatPreview(chat, preservedPreview = undefined, options =
     messageCount: totalMessages,
     userText: cleanPreviewText(messageRawText(read(userIndex)), 3, 140),
     replyText: opening ? '' : cleanPreviewText(messageRawText(assistant), 5, 240),
-    openingText: opening || (assistantIndex < 0 && hasOpening) ? cleanPreviewText(messageRawText(assistant ?? read(0)), 4, 200) : ''
+    openingText: opening || (assistantIndex < 0 && hasOpening) ? cleanPreviewText(messageRawText(assistant ?? read(0)), 4, 200) : '',
+    ...(replies.length ? { replies } : {})
   }
 }
 
 function samePreviewContent(left, right) {
-  return Boolean(left && right && ['floorNo', 'lastRole', 'turnCount', 'messageCount', 'userText', 'replyText', 'openingText'].every(key => left[key] === right[key]))
+  return Boolean(left && right && ['floorNo', 'lastRole', 'turnCount', 'messageCount', 'userText', 'replyText', 'openingText'].every(key => left[key] === right[key])
+    && JSON.stringify(left.replies || []) === JSON.stringify(right.replies || []))
 }
 
 function chatSummary(chat, preservedLastOpenedAt = 0, preservedPreview = undefined, options = {}) {
@@ -446,7 +456,7 @@ export function createTavernConversationRegistry(options = {}) {
         if (!page) break
         if (page.from !== 0 || page.revision !== revision || page.messageCount !== count || page.messages?.length !== count) continue
         const floors = previewFloors(page.messages)
-        const indices = [...new Set([0, floors.assistantIndex, floors.userIndex])].filter(index => index >= 0).sort((a, b) => a - b)
+        const indices = [...new Set([0, floors.userIndex, ...floors.assistantIndices.slice(-2)])].filter(index => index >= 0).sort((a, b) => a - b)
         const sliced = await store.readChatSlice(chatId, indices, fields)
         if (sliced?.chat && sliced.messageCount === count && sliced.chat._storageRevision === revision) {
           return extractChatPreview(sliced.chat, previous, { messageCount: count, floors, indices, allowEmptyReset: true })

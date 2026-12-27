@@ -16,73 +16,34 @@
         function ContextCompactionSettings() {
             const h = React.createElement;
             const [policy, setPolicy] = React.useState(null), [notice, setNotice] = React.useState(null), [loadError, setLoadError] = React.useState(""), [busy, setBusy] = React.useState(false);
-            const tr = (key, fallback) => (globalThis.__dshTavernT ? globalThis.__dshTavernT(key, {}) : fallback) || fallback;
-            React.useEffect(function () { let active = true; rpc("getTavernSettings").then(function (result) {
-                if (!active) return;
-                setPolicy(result.settings.contextCompaction || {
-                    foreground: { mode: "manual", rounds: 20, percent: 80, retainRounds: 10 },
-                    background: { mode: "manual", rounds: 20, percent: 80 },
-                });
-            }, function (error) { if (active) setLoadError(String(error.message || error)); }); return function () { active = false; }; }, []);
+            React.useEffect(function () { let active = true; rpc("getTavernSettings").then(function (result) { if (active) setPolicy(result.settings.contextCompaction || { mode: "manual", rounds: 20, percent: 80, retainRounds: 10 }); }, function (error) { if (active) setLoadError(String(error.message || error)); }); return function () { active = false; }; }, []);
             // saved as soon as it changes (R17), like the page's other rows: a menu on pick, a number on Enter / blur
-            // (InlineField commits only a valid, changed value). Every changed side restarts its own count
-            // from the current progress, so an unchanged value is never sent and the other side is untouched.
-            async function save(side, key, value) {
-                if (!policy || busy || policy[side][key] === value) return;
-                const previous = policy, next = Object.assign({}, policy, { [side]: Object.assign({}, policy[side], { [key]: value }) });
+            // (InlineField commits only a valid, changed value). Every save restarts the count from the current
+            // progress (docs/auto-compaction.md), so an unchanged value is never sent.
+            async function save(key, value) {
+                if (!policy || busy || policy[key] === value) return;
+                const previous = policy, next = Object.assign({}, policy, { [key]: value });
                 setBusy(true); setNotice(null); setPolicy(next);
-                try {
-                    const changed = next[side];
-                    const result = await rpc("updateTavernSettings", { patch: { contextCompaction: { [side]: {
-                        mode: changed.mode, rounds: Number(changed.rounds), percent: Number(changed.percent),
-                        ...(side === "foreground" ? { retainRounds: Number(changed.retainRounds ?? 10) } : {}),
-                    } } } });
-                    setPolicy(result.settings.contextCompaction);
-                    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") window.dispatchEvent(new CustomEvent("dsh-tavern-settings-changed"));
-                }
-                catch (error) { setPolicy(previous); setNotice({ key: side + "." + key, tone: "warn", text: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: String(error.message || error) }) : ("保存失败：" + String(error.message || error))) }); }
+                try { const result = await rpc("updateTavernSettings", { patch: { contextCompaction: { mode: next.mode, rounds: Number(next.rounds), percent: Number(next.percent), retainRounds: Number(next.retainRounds ?? 10) } } }); setPolicy(result.settings.contextCompaction); }
+                catch (error) { setPolicy(previous); setNotice({ key, tone: "warn", text: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: String(error.message || error) }) : ("保存失败：" + String(error.message || error))) }); }
                 finally { setBusy(false); }
             }
             // saves silently (owner 12-16); only a failed save shows, beside the row just changed (TavernSettingRow `note`).
             const note = key => notice && notice.key === key ? { note: notice.text, noteTone: notice.tone } : {};
-            function renderSide(side, sidedTitle, modeTitle, retain) {
-                const sidePolicy = policy && policy[side];
-                if (!sidePolicy) return null;
-                const rounds = sidePolicy.mode === "rounds";
-                const compactionOff = sidePolicy.mode === "off";
-                const automatic = !compactionOff && (rounds || sidePolicy.mode === "percent");
-                const showRetain = retain && !compactionOff;
-                const modeOptions = [
-                    { value: "manual", label: tr("settings.6a796686", "手动压缩（默认，不自动触发）") },
-                    { value: "rounds", label: tr("settings.e732d730", "每 N 轮自动压缩") },
-                    { value: "percent", label: tr("settings.472db603", "上下文达到 X% 自动压缩") },
-                    { value: "off", label: tr("settings.compactionOff", "关闭（不压缩）") },
-                ];
-                const valueTitle = rounds ? tr("settings.50b90a6f", "剧情轮数") : tr("settings.dafb5b06", "上下文占用");
-                const valueHelp = rounds
-                    ? tr("settings.616342c9", "1–1000 轮；重写同一轮、工具调用和生图不计轮数。")
-                    : (side === "background"
-                        ? tr("settings.compactionBackgroundPercentHelp", "10–95%，按后台书记会话自己的上下文占用比例估算；模型窗口未知时跳过。")
-                        : tr("settings.6b2a80c1", "10–95%，按估算；模型窗口未知时会提示，可改用轮数模式。"));
-                return h("div", { className: "dsh-tavern-compaction-side", role: "group", "aria-label": sidedTitle, "data-compaction-side": side },
-                    h("h4", { className: "dsh-tavern-gs-subhead" }, sidedTitle),
-                    h(TavernSettingRow, { ...note(side + ".mode"), title: modeTitle,
-                            help: tr("settings.compactionSplitHelp", "每侧独立设置：手动只在主动压缩时执行；每 N 轮或达到 X% 时自动触发；关闭后该侧不自动、不手动、超限也不恢复。") },
-                        h(InlineField, { kind: "menu", label: modeTitle, hideLabel: true, value: sidePolicy.mode, disabled: busy, onCommit: value => save(side, "mode", value), options: modeOptions })),
-                    automatic ? h(TavernSettingRow, { ...note(side + "." + sidePolicy.mode), title: valueTitle, help: valueHelp },
-                        h(InlineField, { kind: "number", label: side === "foreground" && !rounds ? tr("settings.d4d2ec54", "上下文占用百分比") : valueTitle, hideLabel: true, integer: true,
-                            min: rounds ? 1 : 10, max: rounds ? 1000 : 95, unit: rounds ? tr("settings.f8880e7f", "轮") : "%",
-                            value: sidePolicy[sidePolicy.mode], disabled: busy, onCommit: value => save(side, sidePolicy.mode, value) })) : null,
-                    showRetain ? h(TavernSettingRow, { ...note(side + ".retainRounds"), title: tr("settings.43f1ef01", "保留最近原文"), help: tr("settings.6c08ccd6", "压缩后保留最近几轮原文（0–100，默认 10，0 表示全部压缩）；原文太长时按模型窗口少留，超限保护不保留。") },
-                        h(InlineField, { kind: "number", label: tr("settings.e555eeeb", "压缩后保留最近几轮原文"), hideLabel: true, integer: true, min: 0, max: 100, unit: tr("settings.f8880e7f", "轮"), value: sidePolicy.retainRounds ?? 10, disabled: busy,
-                            onCommit: value => save(side, "retainRounds", value) })) : null);
-            }
-            return h("div", { className: "dsh-tavern-compaction-settings", role: "group", "aria-label": tr("common.c8798fb1", "上下文压缩") },
-                h("h3", { className: "dsh-tavern-gs-subhead" }, tr("common.c8798fb1", "上下文压缩"),
-                    typeof HelpTip === "function" ? h(HelpTip, { label: tr("settings.6d90c091", "上下文压缩说明") },
-                        tr("settings.5a6e3663", "把较早的剧情压成摘要。前台和后台各自设置：手动、每 N 轮、达到 X% 或关闭。关闭后该侧不自动压缩、不提供手动压缩、超限也不恢复，原始剧情记录不删；改动即时保存，在下一个安全边界生效。")) : null),
-                renderSide("foreground", tr("settings.compactionForeground", "剧情前台"), tr("settings.compactionForegroundMode", "前台压缩模式"), true),
-                renderSide("background", tr("settings.compactionBackground", "剧情后台"), tr("settings.compactionBackgroundMode", "后台压缩模式"), false),
+            const rounds = policy && policy.mode === "rounds";
+            return h("div", { className: "dsh-tavern-compaction-settings", role: "group", "aria-label": (globalThis.__dshTavernT?.("common.c8798fb1") ?? "上下文压缩") },
+                h("h3", { className: "dsh-tavern-gs-subhead" }, (globalThis.__dshTavernT?.("common.c8798fb1") ?? "上下文压缩"),
+                    typeof HelpTip === "function" ? h(HelpTip, { label: (globalThis.__dshTavernT?.("settings.6d90c091") ?? "上下文压缩说明") }, (globalThis.__dshTavernT?.("settings.5a6e3663") ?? "把较早的剧情压成摘要，前后台都适用；手动模式下只有你主动压缩才执行，按轮数或占用比例才自动触发，请求超限时仍会尝试恢复，原始剧情记录不删。改动即时保存，在下一个安全边界生效。")) : null),
+                policy ? h(TavernSettingRow, { ...note("mode"), title: (globalThis.__dshTavernT?.("settings.97e9cd85") ?? "压缩模式"), help: (globalThis.__dshTavernT?.("settings.da977950") ?? "手动（默认，不按容量自动压缩）、每 N 轮或上下文达到一定比例时自动压缩。") },
+                    h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("settings.97e9cd85") ?? "压缩模式"), hideLabel: true, value: policy.mode, disabled: busy, onCommit: value => save("mode", value),
+                        options: [{ value: "manual", label: (globalThis.__dshTavernT?.("settings.6a796686") ?? "手动压缩（默认，不自动触发）") }, { value: "rounds", label: (globalThis.__dshTavernT?.("settings.e732d730") ?? "每 N 轮自动压缩") }, { value: "percent", label: (globalThis.__dshTavernT?.("settings.472db603") ?? "上下文达到 X% 自动压缩") }] })) : null,
+                policy && policy.mode !== "manual" ? h(TavernSettingRow, { ...note(policy.mode), title: rounds ? (globalThis.__dshTavernT?.("settings.50b90a6f") ?? "剧情轮数") : (globalThis.__dshTavernT?.("settings.dafb5b06") ?? "上下文占用"),
+                        help: rounds ? (globalThis.__dshTavernT?.("settings.616342c9") ?? "1–1000 轮；重写同一轮、工具调用和生图不计轮数。") : (globalThis.__dshTavernT?.("settings.6b2a80c1") ?? "10–95%，按估算；模型窗口未知时会提示，可改用轮数模式。") },
+                    h(InlineField, { kind: "number", label: rounds ? (globalThis.__dshTavernT?.("settings.50b90a6f") ?? "剧情轮数") : (globalThis.__dshTavernT?.("settings.d4d2ec54") ?? "上下文占用百分比"), hideLabel: true, integer: true, min: rounds ? 1 : 10, max: rounds ? 1000 : 95, unit: rounds ? (globalThis.__dshTavernT?.("settings.f8880e7f") ?? "轮") : "%",
+                        value: policy[policy.mode], disabled: busy, onCommit: value => save(policy.mode, value) })) : null,
+                policy ? h(TavernSettingRow, { ...note("retainRounds"), title: (globalThis.__dshTavernT?.("settings.43f1ef01") ?? "保留最近原文"), help: (globalThis.__dshTavernT?.("settings.6c08ccd6") ?? "压缩后保留最近几轮原文（0–100，默认 10，0 表示全部压缩）；原文太长时按模型窗口少留，超限保护不保留。") },
+                    h(InlineField, { kind: "number", label: (globalThis.__dshTavernT?.("settings.e555eeeb") ?? "压缩后保留最近几轮原文"), hideLabel: true, integer: true, min: 0, max: 100, unit: (globalThis.__dshTavernT?.("settings.f8880e7f") ?? "轮"), value: policy.retainRounds ?? 10, disabled: busy,
+                        onCommit: value => save("retainRounds", value) })) : null,
                 loadError ? h("p", { role: "alert", className: "dsh-tavern-gs-notice is-alert" }, "⚠ " + (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: loadError }) : ("读取失败：" + loadError))) : null);
         }
 		const EMPTY_PROJECTION_FACE = Object.freeze({ subscribe: function () { return function () {}; }, getSnapshot: function () { return null; } });

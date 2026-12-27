@@ -206,51 +206,6 @@ test('宿主挂点隔离：installCompactionPolicy 拦截 compactPressure（防�
   assert.deepEqual(decision, { kind: 'retry' })
 })
 
-test('foreground off blocks overflow compaction and retry on preview and legacy hooks', async () => {
-  for (const { hostCompatibility, event, preview } of [
-    { hostCompatibility: '0.4.0-rc.1', event: 'agent/request-finish', preview: true },
-    { hostCompatibility: '0.2.2-rc.5', event: 'agent/request-error', preview: false },
-  ]) {
-    const handlers = []
-    const ctx = {
-      on(name, fn, opts) {
-        if (name !== event) return
-        if (opts?.prepend) handlers.unshift(fn)
-        else handlers.push(fn)
-      }
-    }
-    let overflowCompacted = 0
-    registerRequestHooks({
-      hostCompatibility,
-      backgroundAgentRunner: { owns: () => false },
-      chatForSession: async () => ({ id: 'c1', mode: 'story' }),
-      chatHeaderForSession: async () => ({ id: 'c1', mode: 'story' }),
-      foregroundOverflowEnabled: async () => false,
-      chatOverflowCompaction: async () => { overflowCompacted += 1; return { changed: true } },
-      ctx,
-      foregroundStrategies: {},
-      requestCoordinates: new Map(),
-      requestIdForMessages: () => 'r1',
-      sessionStore: { flush: async () => {} },
-      tavernRetryLimiter: { handle: (_p, next) => next() }
-    })
-    const runChain = async payload => {
-      let index = 0
-      const next = () => (index < handlers.length ? handlers[index++](payload, next) : { kind: 'fail' })
-      return next()
-    }
-    const decision = await runChain({
-      agent: { session: { id: 'play-session' } },
-      turn: 5,
-      failure: { code: 'CONTEXT_WINDOW_EXCEEDED', message: 'context length exceeded' }
-    })
-    assert.equal(overflowCompacted, 0, `${preview ? 'preview' : 'legacy'}: off must not summarize or retry overflow`)
-    assert.notEqual(decision?.kind, 'retry')
-    if (preview) assert.equal(decision, undefined)
-    else assert.deepEqual(decision, { kind: 'fail' })
-  }
-})
-
 test('keepTransientFramesOffSurface：瞬态帧不写入 agent/pre-step（不污染 surface），请求尾部依然 100% 自包含', async () => {
   const chat = makeChatWithRounds(2)
   const frame = {

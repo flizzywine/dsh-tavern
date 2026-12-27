@@ -1,11 +1,11 @@
 {
-  "versionCode": 33,
-  "versionName": "v3.7-rc14",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc14.apk",
-  "sha256": "d231f70aa9169be4f9e51b20276a158f7450e3a826c8a212931cd64b68e4cda1",
-  "size": 566591050,
+  "versionCode": 34,
+  "versionName": "v3.7-rc15",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc15.apk",
+  "sha256": "f0e5ecedd5c831fc8ee4ca9a9d4f1b29b3f1aa0658dc7dfa79a60a947ac937c7",
+  "size": 566697546,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "基于 v3.7 最新源码（1f01fbc1b1）重打包（arm64，versionCode 33）：内置 dsh-agy-link 0.6.180（main #14）与 Antigravity CLI 1.6.4；启动页「高级」默认开启原生会话侧栏；移动端设置新增可编辑的底部常用栏（最多 4 项）和「全部设置」目录，APK 设置页铺满 WebView 并避让系统栏、键盘与横屏挖孔；同步发送动画衔接真实消息气泡、原生侧栏 Tab/切换/分组复用修复、Antigravity 上轮引用与去重水印、人物卡重命名与内嵌世界书编辑、统一 tavern_json 卡片工作台、世界书策略条目上限，以及移除废弃 story-graph 等更新。",
+  "notes": "基于 v3.7 最新源码（eb3bbdc80）重打包（arm64，versionCode 34）：内置 dsh-agy-link 0.6.180（main #14）与 Antigravity CLI 1.6.4；启动页「高级」默认开启原生会话侧栏；新增剧情阅读模式，逐楼分页并可切回原貌；移动端可全屏收起上下栏，轻点底部按提示滑回；重排侧栏开始页并改善窄屏导航；移动端与原生侧栏展示未读回复；原始内容支持一键复制；APK 设置右上角改为「退出」；同步桌面发送气泡动画、会话头部标签设置与楼层跳转条定位修复，并合入上游 DSH 0.4.0 预览兼容、安装器恢复、存储锁修复与内置白手套插件更新。",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }

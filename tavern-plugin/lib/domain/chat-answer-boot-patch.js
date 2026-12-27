@@ -30,6 +30,63 @@ export function patchTrajectoryPromptOrder(text) {
   return patched === text ? { status: 'unmatched', text } : { status: 'applied', text: patched }
 }
 
+// Only wrap the raw tab. Overview previews and rendered Markdown share the
+// same component, and the original renderer owns image and tool navigation.
+export function patchTrajectoryRawCopy(text) {
+  const marker = '/* dsh-tavern:trajectory-raw-copy */'
+  if (text.includes(marker)) return { status: 'patched', text }
+  const raw = /(activeTab\s*===\s*["'`]raw["'`]\s*&&\s*\(0,\s*react_jsx_runtime\.jsx\)\()MarkdownRecordContent,/
+  const anchor = 'function MarkdownRecordContent('
+  const uiName = text.match(/\b_deepseek_ai_dsh_client_ui_primitives(?:_client)?\b/)?.[0]
+  if (!uiName || !raw.test(text) || ![anchor, 'function markdownSource(', 'function trajectoryRecordId(', 'react.useState'].every(part => text.includes(part))) {
+    return { status: 'unmatched', text }
+  }
+  const wrapper = `${marker}
+    function TavernRawContent(props) {
+      const { record, t } = props;
+      const cell = record.cell;
+      const ui = ${uiName};
+      const content = react.createElement(MarkdownRecordContent, props);
+      if (typeof ui.writeClipboard !== "function" || !ui.Button) return content;
+      const blocks = cell.sourceBlocks;
+      let parts;
+      if (blocks?.length && blocks.every(block => block.type === "tool-addition" || block.type === "tool-removal")) {
+        parts = [cell.inputDetail];
+      } else if (blocks?.length) {
+        parts = blocks.filter(block => !block.attachment && !block.file).map(block => block.content);
+      } else {
+        parts = cell.thinkingDetail ? [cell.thinkingDetail, cell.outputDetail] : [markdownSource(record)];
+      }
+      const values = parts.filter(value => typeof value === "string" && value.length);
+      if (!values.length) return content;
+      return react.createElement(react.Fragment, null,
+        react.createElement(TavernRawCopyButton, { key: trajectoryRecordId(cell), values, t, ui }),
+        content);
+    }
+    function TavernRawCopyButton({ values, t, ui }) {
+      const [status, setStatus] = react.useState("copy");
+      react.useEffect(() => {
+        if (status === "copy" || status === "pending") return;
+        const timer = setTimeout(() => setStatus("copy"), 1500);
+        return () => clearTimeout(timer);
+      }, [status]);
+      async function copy() {
+        setStatus("pending");
+        try {
+          const ok = await ui.writeClipboard(values.join("\\n\\n"));
+          setStatus(ok ? "copied" : "copy.failed");
+        } catch {
+          setStatus("copy.failed");
+        }
+      }
+      return react.createElement("div", { style: { display: "flex", justifyContent: "flex-end", marginBottom: 8 } },
+        react.createElement(ui.Button, { type: "button", variant: "outline", onClick: copy,
+          disabled: status === "pending", "aria-live": "polite" }, t(status === "pending" ? "copy" : status)));
+    }
+  `
+  return { status: 'applied', text: text.replace(raw, '$1TavernRawContent,').replace(anchor, () => wrapper + anchor) }
+}
+
 export function chatAnswerBootScript() {
   return `(function () {
   var CHAT_ID = ${JSON.stringify(CHAT_UI_MODULE_ID)}
@@ -41,11 +98,12 @@ export function chatAnswerBootScript() {
   var patchToolReplyStreamChatSource = ${patchToolReplyStreamChatSource.toString()}
   var patchTurnUsageTimingChatSource = ${patchTurnUsageTimingChatSource.toString()}
   var patchTrajectoryPromptOrder = ${patchTrajectoryPromptOrder.toString()}
+  var patchTrajectoryRawCopy = ${patchTrajectoryRawCopy.toString()}
   function patchFactory(id, factory) {
     try {
       var source = String(factory)
       var changed = false
-      var patches = id === TRAJECTORY_ID ? [patchTrajectoryPromptOrder]
+      var patches = id === TRAJECTORY_ID ? [patchTrajectoryPromptOrder, patchTrajectoryRawCopy]
         : id === SETTINGS_MODELS_ID ? [patchSettingsModelsSource]
         : [patchChatSource, patchReasoningChatSource, patchToolReplyStreamChatSource, patchTurnUsageTimingChatSource]
       for (var patch of patches) {

@@ -12,8 +12,7 @@ export async function compactBackgroundIfNeeded({ trigger, forced, native, press
   if (mode === 'manual' || mode === 'rounds') return null
   if (mode === 'percent') {
     const budget = await pressure()
-    if (!Number.isFinite(budget?.inputTokens) || !Number.isFinite(budget?.capacity)
-      || budget.capacity <= 0 || !Number.isFinite(percent) || percent <= 0) return null
+    if (!Number.isFinite(budget?.inputTokens) || !Number.isFinite(budget?.capacity) || budget.capacity <= 0) return null
     return budget.inputTokens * 100 >= budget.capacity * percent ? forced() : null
   }
   if (!automatic) return null

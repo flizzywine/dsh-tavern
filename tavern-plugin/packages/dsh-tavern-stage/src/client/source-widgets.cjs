@@ -75,16 +75,24 @@ const stageWidgetRefKey = ref => isPhoneRef(ref) ? JSON.stringify([ref.modId,'so
 // the asset revision catching up) ask the same window again, and the answer to the same arguments at the same asset
 // revisions is shared. Only ready answers are kept.
 const sourceWindowReads=new Map();
+function purgeRefWindowReads(sessionId,refKey){
+    for(const [k,entry] of sourceWindowReads)if(entry.sessionId===sessionId && entry.refKey===refKey)sourceWindowReads.delete(k);
+}
 function readSourceWindow(ref,args,revisions){
-    const method=isPhoneRef(ref)?phoneDevice.presentation:'getAssetPackPresentation',key=JSON.stringify([method,args,revisions]);
-    let read=sourceWindowReads.get(key);
-    if(!read){
-        read=rpc(method,args,args.sessionId).then(result=>{if(result?.status!=='ready' && sourceWindowReads.get(key)===read)sourceWindowReads.delete(key);return result;},
-            error=>{if(sourceWindowReads.get(key)===read)sourceWindowReads.delete(key);throw error;});
-        sourceWindowReads.set(key,read);
+    const method=isPhoneRef(ref)?phoneDevice.presentation:'getAssetPackPresentation',refKey=stageWidgetRefKey(ref),key=JSON.stringify([method,args,revisions]);
+    let entry=sourceWindowReads.get(key);
+    if(!entry){
+        const promise=rpc(method,args,args.sessionId).then(result=>{
+            const ok=Boolean(result && result.status==='ready' && Array.isArray(result.widgets));
+            if(!ok && sourceWindowReads.get(key)?.promise===promise)sourceWindowReads.delete(key);
+            if(result?.status==='revoked')purgeRefWindowReads(args.sessionId,refKey);
+            return result;
+        },error=>{if(sourceWindowReads.get(key)?.promise===promise)sourceWindowReads.delete(key);throw error;});
+        entry={sessionId:args.sessionId,refKey,promise};
+        sourceWindowReads.set(key,entry);
         while(sourceWindowReads.size>32)sourceWindowReads.delete(sourceWindowReads.keys().next().value);
     }
-    return read;
+    return entry.promise;
 }
 function stageWidgetPresentationState() { return {entries:new Map(), cursor:null, serial:0, liveVisit:false}; }
 function reduceWidgetPresentation(previous, action) {
@@ -161,8 +169,22 @@ function stageWidgetTextPrefix(text, limit) {
     return result;
 }
 function sourceMark(op,ref) {
+    if(!op || typeof op.op!=='string')return null;
     if(isPhoneRef(ref))return op.op==='mod.command' && isPhoneRef(op) && op.commandId===phoneDevice.mark ? op.params : null;
-    return op.op==='widget.source' && op.ref.packId===ref.packId && op.ref.kind===ref.kind && op.ref.assetId===ref.assetId ? op : null;
+    return op.op==='widget.source' && op.ref?.packId===ref.packId && op.ref?.kind===ref.kind && op.ref?.assetId===ref.assetId ? op : null;
+}
+// Earliest paragraph <= at on the current record that marks `ref` (0 when unmarked up to `at`).
+// Matches readWidgetWindowProjection / getStagePhonePresentation `entry.at <= through && entry.at <= at`:
+// within an unmarked prefix (0) or from the first mark onward (m > 0), the current turn's authorization basis is invariant.
+function currentTurnFirstMarkAt(record,at,ref) {
+    if(!record?.token || !['partial','done'].includes(record.phase) || !Array.isArray(record.entries))return 0;
+    const limit=Math.min(at,Number(record.through) || 0);
+    let earliest=0;
+    for(const entry of record.entries){
+        if(!Number.isSafeInteger(entry?.at) || entry.at<1 || entry.at>limit || (earliest && entry.at>=earliest))continue;
+        if(Array.isArray(entry.ops) && entry.ops.some(op=>Boolean(sourceMark(op,ref))))earliest=entry.at;
+    }
+    return earliest;
 }
 const PHONE_PLAYER='$player';
 // the shared protocol helpers (included once by the client
@@ -181,10 +203,35 @@ function phoneModRoute(mark,playerId) {
 const phoneModReadKey=(phoneId,threadId)=>phoneId===PHONE_PLAYER ? threadId : JSON.stringify([phoneId,threadId]);
 const phoneModReadOwner=key=>{if (!key.startsWith('[')) return PHONE_PLAYER;try {return JSON.parse(key)[0];} catch (_) {return PHONE_PLAYER;}};
 // Sealed `group` definitions at or before the reading cursor, plus the group state the record started from.
+const sealedPhoneGroupCache=new WeakMap();
+function sealedRowPhoneGroups(record) {
+    const key=JSON.stringify([record.token,record.through,record.assetRevision]);
+    const hit=sealedPhoneGroupCache.get(record);
+    if (hit && hit.key===key) return hit.list;
+    const list=[];
+    for (const value of Object.values((phoneDevice && phoneDevice.threads(record.baseline?.modState?.[phoneDevice.modId])) || {})) {
+        if (value?.id) list.push([value.id,value]);
+    }
+    for (const entry of record.entries || []) {
+        if (entry.at>record.through) continue;
+        for (const op of entry.ops || []) {
+            if (op.op==='mod.command' && isPhoneRef(op) && op.commandId===phoneDevice.group && op.params?.thread) {
+                list.push([op.params.thread,Object.freeze({id:op.params.thread,name:op.params.name,participants:op.params.participants})]);
+            }
+        }
+    }
+    Object.freeze(list);
+    sealedPhoneGroupCache.set(record,{key,list});
+    return list;
+}
 function phoneModGroups(rows,cursor) {
     const groups=new Map();
     for (const row of [...rows].filter(row=>row.turn<=cursor.turn).sort((a,b)=>a.turn-b.turn)) {
         const record=row.record;if (!record?.token?.bindingKey) continue;
+        if (row.turn<cursor.turn && record.phase==='done') {
+            for (const [id,val] of sealedRowPhoneGroups(record)) groups.set(id,val);
+            continue;
+        }
         for (const value of Object.values((phoneDevice && phoneDevice.threads(record.baseline?.modState?.[phoneDevice.modId])) || {})) if (value?.id) groups.set(value.id,value);
         for (const entry of record.entries || []) {
             if (entry.at>record.through || row.turn===cursor.turn && entry.at>cursor.para) continue;
@@ -195,17 +242,45 @@ function phoneModGroups(rows,cursor) {
 }
 // A message's place in the story, comparable across refreshes: [turn, paragraph].
 const phoneModOrder=message=>[Number(message.turn) || 0,Number(message.para) || 0];
-// The phone a phone line is read on ({threadId, sender, recipient}, phoneModRoute): an NPC→NPC message on its recipient's
-// phone (`hint`: the shared recipient hint for the latest line), a player conversation on the player's, a group on the first
-// of `prefer` (then the player's) that holds it, else any phone that does. phones: [{id, threads:[{id}]}].
-function phoneModOfLine(message,phones,prefer=[],hint=null) {
+// Only the first line of an NPC exchange picks the recipient's phone. Replies keep the same camera.
+function phoneModOfLine(message,phones,view,hint) {
     const holds=id=>phones.some(row=>row.id===id && row.threads.some(item=>item.id===message.threadId));
-    if (message.recipient && message.sender!==PHONE_PLAYER && message.recipient!==PHONE_PLAYER)
+    const {choice,follow}=view || {};
+    if (message.recipient && message.sender!==PHONE_PLAYER && message.recipient!==PHONE_PLAYER) {
+        if (choice?.after===message.id && holds(choice.id)) return choice.id;
+        if (follow?.threadId===message.threadId && holds(follow.id)) return follow.id;
         return hint && hint!==PHONE_PLAYER ? hint : phones.some(row=>row.id===message.recipient) ? message.recipient : PHONE_PLAYER;
+    }
     if (message.recipient!==null) return PHONE_PLAYER;
-    return [...prefer,PHONE_PLAYER].find(id=>id && holds(id)) || phones.find(row=>holds(row.id))?.id || PHONE_PLAYER;
+    return [choice?.id,follow?.id,PHONE_PLAYER].find(id=>id && holds(id)) || phones.find(row=>holds(row.id))?.id || PHONE_PLAYER;
 }
 const phoneModAfter=(order,mark)=>Array.isArray(mark) && (order[0]-(Number(mark[0]) || 0) || order[1]-(Number(mark[1]) || 0))>0;
+const sealedTurnThreadCache=new WeakMap();
+const sealedTurnNamedLinesCache=new WeakMap();
+const sealedTurnLineByParaCache=new WeakMap();
+function getSealedTurnLineByPara(pages,para) {
+    if (!pages) return undefined;
+    const len=pages.length;
+    let entry=sealedTurnLineByParaCache.get(pages);
+    if (!entry || entry.len!==len) {
+        const byPara=new Map();
+        for (const item of pages) {
+            const p=item.para;
+            if (p!==undefined && !byPara.has(p)) byPara.set(p,item);
+        }
+        entry={len,byPara};
+        sealedTurnLineByParaCache.set(pages,entry);
+    }
+    return entry.byPara.get(para);
+}
+function getSealedTurnNamedLines(pages) {
+    const len=pages.length;
+    const entry=sealedTurnNamedLinesCache.get(pages);
+    if (entry && entry.len===len) return entry.list;
+    const list=Object.freeze(pages.filter(line=>line.kind==='line' && line.name).map(row=>Object.freeze({...row,actorKey:row.alias})));
+    sealedTurnNamedLinesCache.set(pages,{len,list});
+    return list;
+}
 function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', revealed=false, unavailable=false, limited=false, selected=null, directory=null, reads=null, limits=null, phoneView=null}) {
     const key=value=>value.modId ? JSON.stringify([value.modId,value.packId,value.kind,value.entryId]) : JSON.stringify([value.packId,value.kind,value.assetId]);
     const phone=isPhoneRef(ref);
@@ -216,23 +291,22 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     // its source handle, the same person with a figure later is the figure's actor key. One person is one conversation, so a
     // sealed mark's people are re-resolved against the figures the card has now (the only place a phone identity is derived).
     const knownRows=phone ? characters.map(row=>({...row,actorKey:row.alias})) : [],canonical=new Map();
+    const charactersKey=phone ? JSON.stringify(characters.map(row=>[row.alias,row.actorKey,row.name,row.aliases,row.ref,row.enabled])) : '';
     const canonicalId=id=>{
         if (typeof id!=='string' || id===PHONE_PLAYER || id===playerId) return id;
         if (!canonical.has(id)) {const found=figureResolution.resolveFigureName(knownRows,id);canonical.set(id,found.status==='resolved' && found.actorKey ? found.actorKey : id);}
         return canonical.get(id);
     };
     const canonicalMark=mark=>!phone || !mark ? mark : {...mark,...(mark.contact!==undefined ? {contact:canonicalId(mark.contact)} : {}),...(mark.to!==undefined ? {to:canonicalId(mark.to)} : {}),...(mark.sender!==undefined ? {sender:canonicalId(mark.sender)} : {})};
-    const candidates=[];
-    for (const row of turns) {
+    const buildRowCandidates=(row,isCurrentTurn)=>{
         const record=row.record;
-        if (!row.sourceKey || !record?.token?.bindingKey || !['partial','done'].includes(record.phase)) continue;
-        const pages=row.turn === cursor.turn ? row.pages.slice(0,cursor.page+1) : row.pages;
+        const pages=isCurrentTurn ? row.pages.slice(0,cursor.page+1) : row.pages;
         const marks=new Map(record.entries.filter(entry=>entry.at<=record.through).flatMap(entry=>entry.ops.flatMap(op=>{const mark=sourceMark(op,ref);return mark?[[entry.at,mark]]:[]})));
         const messages=new Map();
         for (const [i,line] of pages.entries()) {
             const para=line.para || line.anchor?.para, mark=canonicalMark(marks.get(para));
             if (!mark || !(line.kind === 'line' || phone && line.kind === 'narration')) continue;
-            const current=row.turn === cursor.turn && i === cursor.page;
+            const current=isCurrentTurn && i === cursor.page;
             const text=current ? visibleText : line.text;
             const id=JSON.stringify([row.sourceKey,record.token.generation,row.turn,para]);
             const message=messages.get(para) || {id,turn:row.turn,para,alias:line.alias,name:line.name || '',contact:mark.contact,side:mark.side,
@@ -243,7 +317,24 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
             message.revealed=current ? revealed && !row.pages.slice(cursor.page+1).some(next=>(next.para || next.anchor?.para)===para) : true;
             messages.set(para,message);
         }
-        candidates.push(...[...messages.values()].reverse());
+        return [...messages.values()].reverse();
+    };
+    const candidates=[];
+    for (const row of turns) {
+        const record=row.record;
+        if (!row.sourceKey || !record?.token?.bindingKey || !['partial','done'].includes(record.phase)) continue;
+        const isCurrentTurn=row.turn===cursor.turn;
+        if (!isCurrentTurn && record.phase==='done') {
+            const pageCount=row.pages.length;
+            const cacheKey=JSON.stringify([wanted,row.sourceKey,row.turn,record.token,record.through,record.assetRevision,pageCount,playerId,charactersKey]);
+            let byKey=sealedTurnThreadCache.get(record);
+            if (!byKey || byKey.pages!==row.pages || byKey.pageCount!==pageCount) {byKey={pages:row.pages,pageCount,map:new Map()};sealedTurnThreadCache.set(record,byKey);}
+            let cachedList=byKey.map.get(cacheKey);
+            if (!cachedList) {cachedList=Object.freeze(buildRowCandidates(row,false).map(msg=>Object.freeze(msg)));byKey.map.set(cacheKey,cachedList);}
+            candidates.push(...cachedList);
+            continue;
+        }
+        candidates.push(...buildRowCandidates(row,isCurrentTurn));
     }
     const currentCandidate=candidates.find(message=>message.turn===cursor.turn && message.para===cursor.para);
     if (!phone) {
@@ -252,7 +343,7 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     }
     // ---- phone: every conversation (direct + group), one of them shown ----------------------------------------------
     const resolver=figureResolution;
-    const peers=[...characters,...turns.flatMap(row=>row.pages.filter(line=>line.kind==='line' && line.name))].map(row=>({...row,actorKey:row.alias}));
+    const peers=[...characters.map(row=>({...row,actorKey:row.alias})),...turns.flatMap(row=>row.turn<cursor.turn && row.record?.phase==='done' ? getSealedTurnNamedLines(row.pages) : row.pages.filter(line=>line.kind==='line' && line.name).map(line=>({...line,actorKey:line.alias})))];
     const nameOf=id=>{
         if (id===PHONE_PLAYER) return (globalThis.__dshTavernT?.("common.5630b886") ?? "你");
         const known=directory?.contacts?.find(row=>row.id===id);if (known?.name) return known.name;
@@ -290,14 +381,12 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     const phones=owned.phones.filter(row=>row.id===PHONE_PLAYER || row.threads.some(item=>!item.participants.some(person=>person.id===PHONE_PLAYER))).slice(0,16);
     if (!phones.some(row=>row.id===PHONE_PLAYER)) phones.unshift({id:PHONE_PLAYER,name:(globalThis.__dshTavernT?.("common.5630b886") ?? "你"),threads:[]});
     const phoneOf=id=>phones.find(row=>row.id===id) || null;
-    // The phone a new line belongs to: an NPC→NPC message is read on its recipient's phone (the shared recipient hint), a
-    // player conversation on the player's, a group on the phone already in hand when it is a member.
-    const livePhone=currentCandidate ? phoneModOfLine(currentCandidate,phones,[phoneView?.choice?.id,phoneView?.follow],all[0]?.id===currentCandidate.id ? owned.latestRecipientPhoneId : null) : null;
+    const livePhone=currentCandidate ? phoneModOfLine(currentCandidate,phones,phoneView,all[0]?.id===currentCandidate.id ? owned.latestRecipientPhoneId : null) : null;
     // The reader's phone choice holds until the story brings a new phone line in; without one the phone stays on the one
     // the last line took it to (within a run of phone lines), else the reader's own.
     const choice=phoneView?.choice;
     const chosenPhone=choice?.id && phoneOf(choice.id) && (!currentCandidate || currentCandidate.id===choice.after) ? choice.id : null;
-    const phoneId=chosenPhone || livePhone || (phoneView?.follow && phoneOf(phoneView.follow) ? phoneView.follow : PHONE_PLAYER);
+    const phoneId=chosenPhone || livePhone || phoneOf(phoneView?.follow?.id)?.id || PHONE_PLAYER;
     const shownPhone=phoneOf(phoneId);
     const inPhone=threadId=>shownPhone.threads.some(row=>row.id===threadId);
     const carriesLine=Boolean(currentCandidate && (phoneId===livePhone || inPhone(currentCandidate.threadId)));
@@ -870,18 +959,24 @@ function stageWidgetStageGeometry(root,previous) {
 // One stage owner measures and allocates all state/source/performance instances.
 const NO_PHONE_CALL=Object.freeze({subscribe:()=>()=>{},get:()=>null,command:()=>{}});
 function useWidgetStage(props) {
-    const local=React.useRef({state:null,refs:new Map()}), context=props.context || sessions()?.owner?.getWidgetContext(props.sessionId) || local.current;
+    const local=React.useRef(new Map()), sid=String(props.sessionId || '');
+    if (!local.current.has(sid)) {local.current.set(sid,{state:null,refs:new Map()});while (local.current.size>16) local.current.delete(local.current.keys().next().value);}
+    const context=props.context || sessions()?.owner?.getWidgetContext(props.sessionId) || local.current.get(sid);
+    if (Object.hasOwn(context,'_sid') && context._sid!==sid) {context.state=null;context.refs?.clear?.();context.transcripts=new Set();context.historyTrackers=new Map();}
+    if (!context.state && !context.refs?.size) context.historyTrackers?.clear?.();
+    context._sid=sid;
     context.transcripts ||= new Set();
+    context.historyTrackers ||= new Map();
     const [,redraw]=React.useState(0), [geometry,setGeometry]=React.useState(null), [ready,setReady]=React.useState({}), [failed,setFailed]=React.useState({});
     // The phone's band in this layout (phoneModStageSize memory) and the last measured geometry (held while the box eases).
     const phoneBand=React.useRef({key:'',top:0,bottom:0}),measured=React.useRef(null),remeasure=React.useRef(null),rushMeasure=React.useRef(null),liveText=React.useRef(false);
     // the reader's phone size and place on this device, and whether it may be dragged.
     const phonePrefs=React.useSyncExternalStore(typeof phoneModPrefs!=='undefined' ? phoneModPrefs.subscribe : ()=>()=>{},typeof phoneModPrefs!=='undefined' ? phoneModPrefs.get : ()=>null,typeof phoneModPrefs!=='undefined' ? phoneModPrefs.get : ()=>null);
-    const [visible,setVisible]=React.useState({key:'',text:''}), [grants,setGrants]=React.useState({key:'',items:[]}), [history,setHistory]=React.useState(null), [sheet,setSheet]=React.useState(null);
+    const [visible,setVisible]=React.useState({key:'',text:''}), [refGrants,setRefGrants]=React.useState({scope:'',entries:{}}), [history,setHistory]=React.useState(null), [sheet,setSheet]=React.useState(null);
     // the conversation directory (every contact and group) and
     // the reader's own choices in the phone: which phone (「谁的手机」) and, per phone, which conversation. The phone only reads
     // history; it never sends. `phoneFollow` is the phone the latest phone line took the reader to, kept through its run.
-    const [phoneDirectory,setPhoneDirectory]=React.useState(null),[phoneView,setPhoneView]=React.useState({choice:null,threads:{}}),phoneFollow=React.useRef(null);
+    const [phoneDirectory,setPhoneDirectory]=React.useState(null),[phoneView,setPhoneView]=React.useState({scope:'',choice:null,threads:{}}),phoneFollow=React.useRef(null);
     // How many messages of each conversation the phone has scrolled back to (80 more per request, per chat branch).
     const [phoneLimits,setPhoneLimits]=React.useState({scope:'',values:{}});
     // the call lives in the page (the sandboxed phone has no
@@ -891,6 +986,7 @@ function useWidgetStage(props) {
     // How many earlier turns the stage reads for the phone (20 more each time its conversation scrolls past the loaded ones).
     const [historyDepth,setHistoryDepth]=React.useState({scope:'',value:19});
     const readScope=JSON.stringify([props.sessionId,props.source?.branchId || '']);
+    const activePhoneView=phoneView.scope===readScope ? phoneView : {scope:readScope,choice:null,threads:{}};
     const [phoneReads,setPhoneReads]=React.useState(()=>({scope:readScope,marks:phoneModReads.get(readScope)}));
     const reads=phoneReads.scope===readScope ? phoneReads.marks : phoneModReads.get(readScope);
     const markRead=(updates)=>{
@@ -907,50 +1003,176 @@ function useWidgetStage(props) {
     const paused=props.paused || !foreground, cursor={turn:props.turn,page:props.page,para:props.pages[props.page]?.para || 0,generation:JSON.stringify([props.sessionId,props.source?.authorityEpoch,props.source?.branchId,props.source?.generation])};
     // the phone stays in hand across a mixed run of narration and phone lines.
     const phoneRun=props.enabled && props.record?.token?.bindingKey && typeof phoneModRun==='function' ? phoneModRun(props.record,cursor.para) : null;
-    if (phoneRun) cursor.holdRef=PHONE_KEY;else phoneFollow.current=null;
+    if (phoneRun) cursor.holdRef=PHONE_KEY;
+    if (!phoneRun || phoneFollow.current?.scope!==readScope || phoneFollow.current.run!==phoneRun.key) phoneFollow.current=null;
     // The calls the phone's conversations show at this page (a call made later in the story is not there yet).
     const shownCall=React.useMemo(()=>typeof phoneModCallsAt==='function' ? phoneModCallsAt(phoneCall,cursor.turn,cursor.para) : phoneCall,[phoneCall,cursor.turn,cursor.para]);
     const phoneClosed=React.useRef(null);
     const readingKey=JSON.stringify([props.sessionId,props.source,props.turn,props.page,props.card]);
     const text=visible.key===readingKey ? visible.text : '';
     const currentRow={turn:props.turn,sourceKey:props.record?.binding?.stream?.operationId || props.record?.token?.sourceKey,record:props.record,pages:props.pages};
-    const scope=JSON.stringify([props.sessionId,props.source?.authorityEpoch,props.source?.branchId,props.source?.generation]), held=React.useRef({scope,items:new Map()});
-    const phoneDepth=historyDepth.scope===scope ? historyDepth.value : 19,historyKeyOf=(key,phone)=>JSON.stringify([scope,props.source,key,phone ? phoneDepth : 19]);
+    const scope=JSON.stringify([props.sessionId,props.source?.authorityEpoch,props.source?.branchId,props.source?.generation]), held=React.useRef({scope,items:new Map()}), reconciledHistory=React.useRef(null);
+    const historyBasis=JSON.stringify([scope,props.source ?? null,props.turn,currentRow.sourceKey ?? null]);
+    const phoneDepth=historyDepth.scope===scope ? historyDepth.value : 19,historyKeyOf=(key,phone)=>JSON.stringify([historyBasis,key,phone ? phoneDepth : 19]);
     if (held.current.scope!==scope || !props.enabled) held.current={scope,items:new Map()};
+    const hasThrough=Number.isSafeInteger(props.record?.through) && props.record.through>=1;
+    const clampedPara=hasThrough ? Math.max(1,Math.min(Math.trunc(Number(cursor.para) || 1),props.record.through)) : 1;
+    const posBefore=(t1,p1,t2,p2)=>t1<t2 || (t1===t2 && p1<p2);
+    const recordHeld=(widget,minTurn,minPara)=>{
+        const key=stageWidgetRefKey(widget.ref),prev=held.current.items.get(key);
+        if (prev && posBefore(prev.minTurn,prev.minPara,minTurn,minPara)) held.current.items.set(key,{widget,minTurn:prev.minTurn,minPara:prev.minPara});
+        else held.current.items.set(key,{widget,minTurn,minPara});
+    };
     const currentRefs=new Set((props.record?.token?.bindingKey && ['partial','done'].includes(props.record.phase) ? props.record.entries : []).filter(entry=>entry.at<=Math.min(cursor.para,props.record.through)).flatMap(entry=>entry.ops.filter(op=>op.op==='widget.source').map(op=>stageWidgetRefKey(op.ref))));
     // a first-party mod source (the phone) is a
     // built-in capability. Projected means globally on for this card, so it is in hand from the first page, before any
     // phone line; marks only add messages and attention, they no longer admit the device.
     const available=(props.enabled ? props.widgets : []).filter(item=>item.definition?.document?.presentation && (item.modSource || item.ref?.kind==='widgets' && (!item.sourceOnly || currentRefs.has(stageWidgetRefKey(item.ref)))));
-    for (const widget of available) if (widget.sourceOnly) {const key=stageWidgetRefKey(widget.ref);context.refs.set(key,widget.ref);held.current.items.set(key,widget);}
+    for (const widget of available) if (widget.sourceOnly) {
+        const key=stageWidgetRefKey(widget.ref);
+        context.refs.set(key,widget.ref);
+        if (widget.modSource) recordHeld(widget,0,0);
+        else recordHeld(widget,props.turn,currentTurnFirstMarkAt(props.record,clampedPara,widget.ref) || clampedPara);
+    }
     while (context.refs.size>64) context.refs.delete(context.refs.keys().next().value);
     for (const key of held.current.items.keys()) if (!context.refs.has(key)) held.current.items.delete(key);
     const known=[...context.refs.values()];
-    const grantKey=JSON.stringify([scope,props.source,props.record?.token,props.record?.assetRevision,props.assetRevision,cursor.para,props.enabled,known,history?.key]);
+    const availableKeys=new Set(available.map(item=>stageWidgetRefKey(item.ref)));
+    let tracker=context.historyTrackers.get(scope);
+    if (!tracker) {
+        tracker={sigs:new Map(),epoch:0,seq:0,appliedReadSeq:0};
+        context.historyTrackers.set(scope,tracker);
+        while (context.historyTrackers.size>16) context.historyTrackers.delete(context.historyTrackers.keys().next().value);
+    }
+    const reanchorHeld=()=>{
+        for (const key of [...held.current.items.keys()]) if (!availableKeys.has(key)) held.current.items.delete(key);
+        for (const widget of available) if (widget.sourceOnly) {
+            const key=stageWidgetRefKey(widget.ref);
+            held.current.items.set(key,{
+                widget,
+                minTurn:widget.modSource ? 0 : props.turn,
+                minPara:widget.modSource ? 0 : (currentTurnFirstMarkAt(props.record,clampedPara,widget.ref) || clampedPara),
+            });
+        }
+    };
+    if (props.record?.token) {
+        const activeSig=JSON.stringify([currentRow.sourceKey,props.record.token]);
+        const prev=tracker.sigs.get(props.turn);
+        if (!prev || prev.sig!==activeSig) {
+            if (prev && (prev.sourceKey!==currentRow.sourceKey || [...tracker.sigs.keys()].some(t=>t>props.turn))) {
+                tracker.epoch+=1;
+                reanchorHeld();
+            }
+            tracker.sigs.set(props.turn,{sig:activeSig,sourceKey:currentRow.sourceKey,seq:++tracker.seq});
+        }
+    }
+    if (history && reconciledHistory.current!==history && history.basis===historyBasis && history.turn===props.turn && history.readSeq>=tracker.appliedReadSeq && Array.isArray(history.rows)) {
+        reconciledHistory.current=history;
+        tracker.appliedReadSeq=history.readSeq;
+        const allFetchedMap=new Map(history.rows.filter(row=>Number.isSafeInteger(row?.turn)).map(row=>[row.turn,{sig:JSON.stringify([row.sourceKey,row.record?.token]),sourceKey:row.sourceKey}]));
+        const d=history.depth || 19,minRowTurn=allFetchedMap.size ? Math.min(...allFetchedMap.keys()) : Infinity,maxRowTurn=allFetchedMap.size ? Math.max(...allFetchedMap.keys()) : 0;
+        const horizon=Math.max(props.turn,Number.isSafeInteger(history.horizonTurn) ? history.horizonTurn : props.turn,allFetchedMap.size ? maxRowTurn+1 : 0);
+        const cutoffTurn=!history.limited ? 1 : allFetchedMap.size>=d ? minRowTurn : Math.min(Math.max(1,horizon-d),minRowTurn);
+        let changed=false;
+        for (const [t,entry] of allFetchedMap) {
+            if (t===props.turn) continue;
+            const prev=tracker.sigs.get(t);
+            if (prev && prev.seq>history.readSeq) continue;
+            if (prev && prev.sig!==entry.sig) changed=true;
+            tracker.sigs.set(t,{sig:entry.sig,sourceKey:entry.sourceKey,seq:history.readSeq});
+        }
+        if (!history.unavailable) {
+            for (const [t,prev] of [...tracker.sigs.entries()]) {
+                if (prev.seq>history.readSeq) continue;
+                if (t>=cutoffTurn && t<props.turn && !allFetchedMap.has(t)) {changed=true;tracker.sigs.delete(t);}
+            }
+        }
+        if (changed) {
+            tracker.epoch+=1;
+            reanchorHeld();
+        }
+    }
+    const baseGrantBasis=[scope,props.source,props.record?.token,props.record?.assetRevision,props.assetRevision,props.enabled,hasThrough,tracker.epoch];
+    const activeRefGrants=refGrants.scope===scope ? refGrants.entries : {};
+    const missingEntries=known.filter(ref=>!availableKeys.has(stageWidgetRefKey(ref))).map(ref=>{
+        const key=stageWidgetRefKey(ref),markAt=currentTurnFirstMarkAt(props.record,clampedPara,ref);
+        const refGrantKey=JSON.stringify([baseGrantBasis,key,markAt]);
+        const record=activeRefGrants[key];
+        const isSettled=Boolean(record && record.grantKey===refGrantKey && (record.status==='ready' || record.status==='revoked'));
+        const attemptKey=isSettled ? refGrantKey : JSON.stringify([refGrantKey,cursor.turn,cursor.page,cursor.para,history?.scope===scope]);
+        const isFailedAttempt=!isSettled && Boolean(record && record.status==='failed' && record.attemptKey===attemptKey);
+        const needsFetch=Boolean(props.enabled && props.record?.token && hasThrough && !isSettled && !isFailedAttempt);
+        return {ref,key,markAt,queryAt:markAt || 1,refGrantKey,attemptKey,isSettled,isFailedAttempt,needsFetch};
+    });
+    const inflightRefs=React.useRef({scope:'',jobs:new Map()});
+    if (inflightRefs.current.scope!==scope) {
+        for (const job of inflightRefs.current.jobs.values()) job.cancel();
+        inflightRefs.current={scope,jobs:new Map()};
+    }
+    React.useEffect(()=>()=>{
+        for (const job of inflightRefs.current.jobs.values()) job.cancel();
+        inflightRefs.current.jobs.clear();
+    },[]);
+    const fetchPlanKey=JSON.stringify(missingEntries.filter(e=>e.needsFetch).map(e=>[e.key,e.attemptKey]));
     React.useEffect(()=>{
-        let live=true;
-        const missing=known.filter(ref=>!available.some(item=>stageWidgetRefKey(item.ref)===stageWidgetRefKey(ref)) || history?.scope===scope && history.rows.some(row=>row.turn<props.turn));
-        if (!props.enabled || !props.record?.token || !missing.length) return;
-        (async()=>{
-            const items=[];
-            for (const ref of missing) {
-                const args={sessionId:props.sessionId,turn:props.turn,at:cursor.para,expectedDirectionToken:props.record.token,...(ref.modId?{}:{widgetWindow:{ref}})};
-                const result=await (props.readWindow ? props.readWindow(args) : readSourceWindow(ref,args,[props.record.assetRevision,props.assetRevision])).catch(()=>null);
-                if (!live) return;
-                if (result?.status==='ready') items.push(...result.widgets);
-            }
-            if (live) {
-                for (const ref of missing) held.current.items.delete(stageWidgetRefKey(ref));
-                for (const widget of items) held.current.items.set(stageWidgetRefKey(widget.ref),widget);
-                setGrants({key:grantKey,scope,items});
-            }
-        })();
-        return()=>{live=false;};
-    },[grantKey]);
+        const pending=missingEntries.filter(e=>e.needsFetch);
+        const wanted=new Map(pending.map(e=>[e.key,e.attemptKey]));
+        for (const [k,job] of [...inflightRefs.current.jobs.entries()]) {
+            if (wanted.get(k)!==job.attemptKey) {job.cancel();inflightRefs.current.jobs.delete(k);}
+        }
+        if (!pending.length) return;
+        const revisionBasis=[scope,tracker.epoch,props.record.assetRevision,props.assetRevision];
+        for (const item of pending) {
+            if (inflightRefs.current.jobs.get(item.key)?.attemptKey===item.attemptKey) continue;
+            let active=true;
+            const job={attemptKey:item.attemptKey,cancel(){active=false;}};
+            inflightRefs.current.jobs.set(item.key,job);
+            const args={sessionId:props.sessionId,turn:props.turn,at:item.queryAt,expectedDirectionToken:props.record.token,...(item.ref.modId?{}:{widgetWindow:{ref:item.ref}})};
+            let callPromise;
+            try {callPromise=Promise.resolve(props.readWindow ? props.readWindow(args) : readSourceWindow(item.ref,args,revisionBasis));}
+            catch (err) {callPromise=Promise.reject(err);}
+            callPromise.then(result=>({ok:true,result}),()=>({ok:false,result:null})).then(({ok,result})=>{
+                if (!active || closed || inflightRefs.current.scope!==scope || inflightRefs.current.jobs.get(item.key)!==job) return;
+                inflightRefs.current.jobs.delete(item.key);
+                const prune=entries=>{
+                    const keys=Object.keys(entries);
+                    if (keys.length<=64) return entries;
+                    const out={};
+                    for (const k of keys) if (context.refs.has(k) || k===item.key) out[k]=entries[k];
+                    return out;
+                };
+                if (ok && result && result.status==='ready' && Array.isArray(result.widgets)) {
+                    if (!result.widgets.some(w=>stageWidgetRefKey(w.ref)===item.key)) held.current.items.delete(item.key);
+                    for (const widget of result.widgets) recordHeld(widget,props.turn,item.markAt>0 ? item.markAt : 0);
+                    setRefGrants(old=>({scope,entries:prune({...(old.scope===scope ? old.entries : {}),[item.key]:{grantKey:item.refGrantKey,attemptKey:item.attemptKey,status:'ready',widgets:result.widgets}})}));
+                } else if (ok && result && result.status==='revoked') {
+                    held.current.items.delete(item.key);
+                    purgeRefWindowReads(props.sessionId,item.key);
+                    setRefGrants(old=>({scope,entries:prune({...(old.scope===scope ? old.entries : {}),[item.key]:{grantKey:item.refGrantKey,attemptKey:item.attemptKey,status:'revoked',widgets:[]}})}));
+                } else {
+                    held.current.items.delete(item.key);
+                    setRefGrants(old=>({scope,entries:prune({...(old.scope===scope ? old.entries : {}),[item.key]:{grantKey:'',attemptKey:item.attemptKey,status:'failed',widgets:[]}})}));
+                }
+            });
+        }
+    },[fetchPlanKey]);
     const byRef=new Map();
-    // Keep only the mounted descriptor while checking a new window; it cannot authorize actions, claims or media.
-    const checked=grants.scope===scope && grants.key===grantKey;
-    const historical=props.enabled ? (checked ? grants.items : [...held.current.items.values()].map(item=>({...item,checking:true}))) : [];
+    // Settle ready/revoked refs independently; keep only still-checking descriptors at or after their proven authorization point.
+    const historical=[];
+    if (props.enabled) {
+        for (const item of missingEntries) {
+            const record=activeRefGrants[item.key];
+            if (record && record.grantKey===item.refGrantKey) {
+                if (record.status==='ready') historical.push(...record.widgets);
+                continue;
+            }
+            if (item.isFailedAttempt) continue;
+            const heldEntry=held.current.items.get(item.key);
+            if (heldEntry && !posBefore(cursor.turn,cursor.para,heldEntry.minTurn,heldEntry.minPara)) {
+                historical.push({...heldEntry.widget,checking:true});
+            }
+        }
+    }
     for (const widget of [...available,...historical]) {if (!byRef.has(stageWidgetRefKey(widget.ref))) byRef.set(stageWidgetRefKey(widget.ref),widget);}
     const rows=[...(history?.scope===scope ? history.rows.filter(row=>row.turn<props.turn) : []),currentRow];
     const hasPhone=[...byRef.values()].some(value=>isPhoneRef(value.ref) && value.sourceOnly);
@@ -976,19 +1198,24 @@ function useWidgetStage(props) {
         const phone=isPhoneRef(value.ref);
         const gamePhone=game && phone && available.includes(value);
         const source=gamePhone ? {...game.project(gameThread),gameKey,busy:props.gameLease.props.busy || props.gameLease.props.paused} : value.sourceOnly ? stageWidgetThread({rows,ref:value.ref,cursor,characters:props.config?.characters,visibleText:text,revealed:props.revealed,limited:history?.limited,unavailable:history?.unavailable,
-            ...(phone ? {phoneView:{...phoneView,follow:phoneFollow.current},directory,reads,limits:phoneLimits.scope===readScope ? phoneLimits.values : null} : {})}) : null;
-        if (phone && source?.current && source.livePhoneId) phoneFollow.current=source.livePhoneId;
+            ...(phone ? {phoneView:{choice:activePhoneView.choice,threads:activePhoneView.threads,follow:phoneFollow.current},directory,reads,limits:phoneLimits.scope===readScope ? phoneLimits.values : null} : {})}) : null;
+        if (phone && phoneRun && source?.current && source.livePhoneId) phoneFollow.current={scope:readScope,run:phoneRun.key,threadId:source.current.threadId,id:source.livePhoneId};
         if (source?.current?.turn===props.turn && source.current.para===cursor.para) carriesPage=true;
         // The player's phone contacts in the directory's (manifest) order, for the phone's 电话 app.
         // Every contact is listed: the phone's 通讯录 has no cap (the prompt's contacts are not read from here).
         if (phone && source && directory) source.contacts=directory.contacts.map(({id,name})=>({id,name}));
         if (!gamePhone && source && context.state?.entries.get(key)?.requestedState==='open' && history?.key!==historyKeyOf(key,phone)) source.historyStatus='loading';
         const voiceHandles=new Map();
+        const rowsByTurn=new Map();
+        for (const r of rows) if (!rowsByTurn.has(r.turn)) rowsByTurn.set(r.turn,r);
         if (source) source.messages=source.messages.map(row=>{
-            const line=(row.turn===props.turn ? props.pages : rows.find(value=>value.turn===row.turn)?.pages)?.find(line=>line.para===row.para);
-            const voice=(!value.modSource || row.form==='voice') && row.revealed
-                ? row.turn===props.turn ? line?.voice : value.modSource && row.form==='voice' && line ? props.historyVoice?.(line) : null
-                : null;
+            const needsVoiceLine=(!value.modSource || row.form==='voice') && row.revealed && (row.turn===props.turn || (value.modSource && row.form==='voice'));
+            const turnRow=!needsVoiceLine || row.turn===props.turn ? null : rowsByTurn.get(row.turn);
+            const line=!needsVoiceLine ? null
+                : row.turn===props.turn ? props.pages?.find(item=>item.para===row.para)
+                : turnRow?.record?.phase==='done' ? getSealedTurnLineByPara(turnRow.pages,row.para) : turnRow?.pages?.find(item=>item.para===row.para);
+            const voice=!needsVoiceLine ? null
+                : row.turn===props.turn ? line?.voice : line ? props.historyVoice?.(line) : null;
             const handle=voice ? 'voice:'+row.turn+':'+row.para : null;
             if (handle) voiceHandles.set(handle,()=>{props.onPause?.();voice.click?.();});
             return {...row,...(handle?{voice:handle}:{}),...(value.modSource?{transcript:context.transcripts.has(row.id)}:{})};
@@ -1000,10 +1227,11 @@ function useWidgetStage(props) {
         const phoneHandlers=gamePhone ? {onPhoneView:setGameThread,onPhoneGame:game.act} : phone && source ? {onPhoneView:(threadId,phoneId)=>{
                 const after=source.current?.id || null;
                 setPhoneView(old=>{
-                    if (phoneId===null) return {choice:null,threads:{}};
-                    const target=typeof phoneId==='string' ? phoneId : source.phoneId,threads={...old.threads};
+                    const base=old.scope===readScope ? old : {scope:readScope,choice:null,threads:{}};
+                    if (phoneId===null) return {scope:readScope,choice:null,threads:{}};
+                    const target=typeof phoneId==='string' ? phoneId : source.phoneId,threads={...base.threads};
                     if (threadId) threads[target]={id:threadId,after};else delete threads[target];
-                    return {choice:typeof phoneId==='string' ? {id:phoneId,after} : old.choice,threads};
+                    return {scope:readScope,choice:typeof phoneId==='string' ? {id:phoneId,after} : base.choice,threads};
                 });
             },
             onPhoneEarlier:()=>{
@@ -1147,7 +1375,7 @@ function useWidgetStage(props) {
     const action=(key,type)=>{
         if(closed)return;
         if (game && key===PHONE_KEY && ['open','sheet','collapse','hide'].includes(type)) setGameThread(null);
-        if (key===PHONE_KEY) phoneClosed.current=['collapse','hide'].includes(type) && phoneRun ? phoneRun.key : null;
+        if (key===PHONE_KEY) phoneClosed.current=['collapse','hide'].includes(type) && phoneRun ? {run:phoneRun.key,message:phone?.source?.current?.id} : null;
         if (type==='open' && portrait && (key!==PHONE_KEY || handheld)) type='sheet';
         if (['open','sheet'].includes(type)) {focusReturn.current=document.activeElement;props.onPause?.();}
         if (['collapse','hide'].includes(type)) requestAnimationFrame(()=>{const panel=[...(props.rootRef.current?.querySelectorAll('.fork-widget-panel') || [])].find(node=>node.dataset.widgetRef===key && node.dataset.presentation!=='hidden');const target=focusReturn.current?.isConnected && focusReturn.current!==document.body ? focusReturn.current : (type==='collapse'?panel:null) || props.rootRef.current?.querySelector('.fork-widget-menu>button');target?.focus();});
@@ -1166,7 +1394,14 @@ function useWidgetStage(props) {
         // Opening reads again (the session's cached read, rechecked against the turn index), as before.
         if (!historyFor) return;
         let live=true;
-        const read=()=>(props.readHistory || ((source,turns)=>sessions()?.owner?.readWidgetHistory(props.sessionId,source,turns)))(props.source,depth)?.then(value=>{if (live && value) setHistory({...value,scope,key:historyKey});});
+        const readSource=props.source,readTurn=props.turn,readBasis=historyBasis,readDepth=depth,readHorizon=Number.isSafeInteger(readSource?.turn) ? readSource.turn : readTurn;
+        const read=()=>{
+            const activeTracker=context.historyTrackers.get(scope) || tracker;
+            const readSeq=++activeTracker.seq;
+            return (props.readHistory || ((source,turns)=>sessions()?.owner?.readWidgetHistory(props.sessionId,source,turns)))(readSource,readDepth)?.then(value=>{
+                if (live && value && readSeq>=activeTracker.appliedReadSeq) setHistory({...value,scope,basis:readBasis,horizonTurn:readHorizon,turn:readTurn,key:historyKey,depth:readDepth,readSeq});
+            });
+        };
         // In the pocket it waits for a quiet moment, never ahead of the page the reader is on.
         if (opened || typeof requestIdleCallback!=='function') {read();return()=>{live=false;};}
         const task=requestIdleCallback(()=>{if (live) read();},{timeout:1500});
@@ -1187,11 +1422,12 @@ function useWidgetStage(props) {
     },[props.rootRef,props.film]);
     liveText.current=carriesPage;
     const phone=items.find(item=>isPhoneRef(item.ref)),notice=phone?.source?.messages.find(row=>row.id===phone.source.current?.id && row.side==='in');
-    const phoneEntry=phone && context.state.entries.get(phone.key),userClosed=Boolean(phoneRun && phoneClosed.current===phoneRun.key);
+    const phoneEntry=phone && context.state.entries.get(phone.key),userClosed=Boolean(phoneRun && phoneClosed.current?.run===phoneRun.key);
+    const dismissed=userClosed && phoneClosed.current.message===phone?.source?.current?.id;
     // a real phone's banner — only for an incoming message that reaches a closed phone (the
     // first line of a run, or after the reader put the phone away). It slides down, stays ~3.5 s, slides back up and then
     // the phone is taken out, while skipping too. Every other line of a run goes straight into the open phone.
-    const noticeId=notice && phoneEntry?.requestedState==='compact' && (!phoneRun || userClosed || phoneRun.start===cursor.para) ? notice.id : null;
+    const noticeId=notice && !dismissed && phoneEntry?.requestedState==='compact' && (!phoneRun || userClosed || phoneRun.start===cursor.para) ? notice.id : null;
     const [noticeClock,setNoticeClock]=React.useState({id:null,phase:null});
     const noticePhase=noticeClock.id===noticeId ? noticeClock.phase : null;
     const calmBanner=Boolean(props.reducedMotion);
@@ -1201,12 +1437,11 @@ function useWidgetStage(props) {
         const done=setTimeout(()=>setNoticeClock({id:noticeId,phase:'done'}),(noticePhase==='leaving'?0:PHONE_BANNER_MS)+(calmBanner?140:300));
         return()=>{clearTimeout(leave);clearTimeout(done);};
     },[noticeId,paused]);
-    // Taking the phone out never pauses AUTO or moves focus; only the reader's own open/close does. A sent line always
-    // takes it out again (it has no banner), even after the reader put the phone away.
+    // Only a new sent line takes the phone back out, not a redraw or another page of the dismissed message.
     const outgoing=phone?.source?.messages.some(row=>row.id===phone.source.current?.id && row.side==='out');
     // Leaving the run (or a sent line taking the phone out) forgets that the reader put it away.
     if (!phoneRun) phoneClosed.current=null;
-    if (phone && phoneRun && phoneEntry?.requestedState==='compact' && (!userClosed || outgoing) && (!noticeId || noticePhase==='done') && phone.source?.messages.length) {
+    if (phone && phoneRun && !dismissed && phoneEntry?.requestedState==='compact' && (!userClosed || outgoing) && (!noticeId || noticePhase==='done') && phone.source?.messages.length) {
         context.state=reduceWidgetPresentation(context.state,{type:'open',key:phone.key});
         if (outgoing) phoneClosed.current=null;
     }
@@ -1495,6 +1730,6 @@ function useWidgetVariables(props,items) {
 // The stage-side contract for a handheld phone overlay: useStage's covered (the open phone covers the whole stage),
 // place (the shared widget placement; the clip export places its job card with it) and phoneHandheld (the phone mod's
 // device decision for a viewport: the open phone is the device itself).
-return {useStage:useWidgetStage,usePhoneSettings,useFaces:useCardFaces,place:stageWidgetSourcePlace,phoneHandheld:phoneModHandheld,dispose(){if(closed)return;closed=true;clean([...owned].reverse().concat([...timers.values(),...frames.values(),...idles.values()],()=>{timers.clear();frames.clear();idles.clear();safeAreaProbe?.remove();safeAreaProbe=null;stageWidgetThumbs.clear();cardFaceJobs.clear();}));}};
+return {useStage:useWidgetStage,usePhoneSettings,useFaces:useCardFaces,place:stageWidgetSourcePlace,phoneHandheld:phoneModHandheld,dispose(){if(closed)return;closed=true;clean([...owned].reverse().concat([...timers.values(),...frames.values(),...idles.values()],()=>{timers.clear();frames.clear();idles.clear();safeAreaProbe?.remove();safeAreaProbe=null;stageWidgetThumbs.clear();cardFaceJobs.clear();sourceWindowReads.clear();}));}};
 }
 if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={createStageSourceWidgets};

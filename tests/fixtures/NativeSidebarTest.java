@@ -10,6 +10,7 @@ import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.ListView;
 import android.widget.TextView;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.Collections;
 import java.util.List;
@@ -44,9 +45,13 @@ public final class NativeSidebarTest extends Instrumentation {
     }
 
     private static void layout(View v, int width) {
+        layout(v, width, 1800);
+    }
+
+    private static void layout(View v, int width, int height) {
         v.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(1800, View.MeasureSpec.EXACTLY));
-        v.layout(0, 0, width, 1800);
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, width, height);
     }
 
     private static void exercise(Activity activity) throws Exception {
@@ -123,7 +128,7 @@ public final class NativeSidebarTest extends Instrumentation {
         activity.setContentView(root);
         JSONObject snapshot = new JSONObject("{collapsed:true,active:'A',"
                 + "rows:[{id:'A',card:'书店',title:'开局'},{id:'B',card:'书店',title:'雨夜'}]}");
-        play.put("entries", new org.json.JSONArray("[{group:{id:'g'},name:'书店',unread:true,count:'1/2 未读'},"
+        play.put("entries", new JSONArray("[{group:{id:'g'},name:'书店',unread:true,count:'1/2 未读'},"
                 + "{session:'B',name:'雨夜',badge:'新回复'},{session:'A',name:'开局'}]"));
         play.put("unread", new JSONObject("{label:'未读回复',items:[{session:'B',name:'雨夜'}]}"));
         root.update(snapshot.put("layout", play));
@@ -132,11 +137,9 @@ public final class NativeSidebarTest extends Instrumentation {
         View shelf = (View) field(mounted, "unread");
         TextView toggle = (TextView) field(shelf, "toggle");
         ListView jumps = (ListView) field(shelf, "jumps");
-        check(toggle.getText().toString().contains("未读回复  1") && jumps.getHeight() > 0, "missing unread shelf");
-        toggle.performClick();
-        root.update(snapshot);
-        check(jumps.getVisibility() == View.GONE, "refresh expanded shelf");
-        toggle.performClick();
+        int rowHeight = jumps.getChildAt(0).getHeight();
+        check(toggle.getText().toString().contains("未读回复  1") && jumps.getHeight() == rowHeight,
+                "one unread should use exactly one row");
         list = (ListView) field(mounted, "list");
         group = list.getAdapter().getView(0, null, list);
         check(((TextView) field(group, "count")).getText().equals("1/2 未读"), "missing group count");
@@ -146,13 +149,51 @@ public final class NativeSidebarTest extends Instrumentation {
         check(badge.getVisibility() == View.VISIBLE && badge.getText().equals("新回复"), "missing badge");
         check(list.getAdapter().getView(2, cell, list) == cell && badge.getVisibility() == View.GONE,
                 "recycled row kept previous badge");
+        JSONArray replies = play.getJSONObject("unread").getJSONArray("items");
+        replies.getJSONObject(0).put("unreadCount", 3);
+        for (String id : new String[]{"C", "D", "E", "F"}) {
+            snapshot.getJSONArray("rows").put(new JSONObject().put("id", id).put("title", id).put("card", ""));
+            replies.put(new JSONObject().put("session", id).put("name", id));
+        }
+        root.update(snapshot);
+        int height = root.dp(600);
+        layout(root, 800, height);
+        int historyHeight = list.getHeight();
+        check(jumps.getHeight() == 3 * rowHeight && jumps.getChildCount() == 3 && jumps.canScrollVertically(1),
+                "unread shelf should show three full rows and scroll");
+        ViewGroup firstReply = (ViewGroup) jumps.getChildAt(0);
+        check(((TextView) firstReply.getChildAt(2)).getText().toString().startsWith("3"),
+                "multiple replies in one session should show their count");
+        check(historyHeight > shelf.getHeight(), "unread shelf crowded out history");
+        jumps.scrollListBy(2 * rowHeight);
+        check(jumps.getLastVisiblePosition() == 4 && list.getFirstVisiblePosition() == 0,
+                "scrolling unread did not reach the last reply independently");
+        toggle.performClick();
+        layout(root, 800, height);
+        check(toggle.getText().toString().contains("未读回复  7") && shelf.getHeight() == toggle.getHeight(),
+                "collapsed shelf lost the reply total or kept empty space");
+        check(list.getHeight() == historyHeight + 3 * rowHeight, "history did not reclaim unread space");
+        replies.getJSONObject(0).put("unreadCount", 4);
+        root.update(snapshot);
+        layout(root, 800, height);
+        check(jumps.getVisibility() == View.GONE && toggle.getText().toString().contains("未读回复  8"),
+                "refresh reopened the shelf or kept a stale count");
+        toggle.performClick();
+        layout(root, 800, root.dp(320));
+        check(jumps.getHeight() == rowHeight && jumps.canScrollVertically(1) && list.getHeight() > rowHeight,
+                "short drawer should fit a full unread row and leave room for history");
         play.remove("unread");
         root.update(snapshot);
+        layout(root, 800, height);
         check(shelf.getVisibility() == View.GONE, "empty shelf still occupies space");
-        play.put("unread", new JSONObject("{label:'未读回复',items:[{session:'B',name:'雨夜'}]}"));
+        check(list.getHeight() == historyHeight + 3 * rowHeight + toggle.getHeight(),
+                "empty shelf did not return its header space");
+        play.put("unread", new JSONObject().put("label", "未读回复").put("items", replies));
         root.update(snapshot);
-        jumps.performItemClick(jumps.getAdapter().getView(0, null, jumps), 0, 0);
-        check("B".equals(field(root, "pendingSession")), "unread jump opened the wrong conversation");
+        layout(root, 800, height);
+        jumps.scrollListBy(2 * rowHeight);
+        jumps.performItemClick(jumps.getChildAt(2), jumps.getLastVisiblePosition(), 4);
+        check("F".equals(field(root, "pendingSession")), "scrolled unread jump opened the wrong conversation");
         web.destroy();
     }
 }

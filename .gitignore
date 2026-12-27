@@ -35,6 +35,7 @@ data/
 /references/
 
 # 本地研究、验收、实验记录：只留工作区，不提交、不推送
+/HANDOFF.md
 docs/research/
 docs/verification/
 docs/experiments/

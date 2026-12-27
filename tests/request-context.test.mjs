@@ -44,16 +44,6 @@ test('完整上下文按已记录的前台请求区分普通前台和白手套�
   assert.equal(client.foregroundRequestMode({ ...reply, task: 'compaction' }), '')
 })
 
-test('压缩完成提示按前后台实际成功状态区分', () => {
-  const label = operation => client.compactionOutcomeLabel(operation)
-  assert.equal(label({ foreground: { status: 'succeeded' }, background: { status: 'succeeded' }, backgroundSessionId: 'back' }), '前台和后台已压缩')
-  assert.equal(label({ foreground: { status: 'skipped' }, background: { status: 'succeeded' }, backgroundSessionId: 'back' }), '后台已压缩')
-  assert.equal(label({ foreground: { status: 'succeeded' }, background: { status: 'skipped' }, backgroundSessionId: 'back' }), '前台已压缩')
-  assert.equal(label({ foreground: { status: 'succeeded' } }), '前台已压缩')
-  assert.equal(label({ foreground: { status: 'skipped' }, backgroundSessionId: 'back', background: { status: 'succeeded', message: 'No compactable history yet.' } }), '暂时没有可以整理的较早剧情')
-  assert.equal(label({ foreground: { status: 'succeeded' }, backgroundSessionId: 'back', background: { status: 'succeeded', message: 'No compactable history yet.' } }), '前台已压缩')
-})
-
 test('白手套的世界书标题提示归入世界书筛选', () => {
   const [row] = sections({ messages: [{
     role: 'user', source: { kind: 'plugin:dsh-tavern-pure-writer', form: 'worldbook-title-hints' },
@@ -545,40 +535,6 @@ test('maintenance.getLatestRequestContext 返回 meta 元信息、支持 scope �
   const minimalRes = await minimal.getLatestRequestContext({ sessionId: 's-fg' })
   assert.equal(minimalRes.record.id, fg.id)
   assert.equal(minimalRes.meta.contextWindow, null)
-
-  const history = {
-    backgroundAgentRunner: { requestContext: () => null },
-    sessionStore: { get: () => null },
-    agentRegistry: { get: () => null },
-    modelRequestLog: log,
-    str: v => String(v ?? '')
-  }
-  const offSettings = { contextCompaction: { foreground: { mode: 'off' }, background: { mode: 'off' } } }
-  const offStory = createMaintenanceHandlers({
-    ...history,
-    sessionStateForSession: async () => ({ id: 'chat-m1', sessionId: 's-fg', mode: 'story' }),
-    readTavernSettings: async () => offSettings
-  })
-  assert.equal((await offStory.getLatestRequestContext({ sessionId: 's-fg', includeMeta: true, summaryOnly: true })).meta.compactionEnabled, false)
-  const card = createMaintenanceHandlers({
-    ...history,
-    sessionStateForSession: async () => ({ id: 'chat-m1', sessionId: 's-fg', mode: 'card' }),
-    readTavernSettings: async () => offSettings
-  })
-  assert.equal((await card.getLatestRequestContext({ sessionId: 's-fg', includeMeta: true, summaryOnly: true })).meta.compactionEnabled, true)
-  const fgOffBgManual = { contextCompaction: { foreground: { mode: 'off' }, background: { mode: 'manual' } } }
-  const noBackground = createMaintenanceHandlers({
-    ...history,
-    sessionStateForSession: async () => ({ id: 'chat-m1', sessionId: 's-fg', mode: 'story' }),
-    readTavernSettings: async () => fgOffBgManual
-  })
-  assert.equal((await noBackground.getLatestRequestContext({ sessionId: 's-fg', includeMeta: true, summaryOnly: true })).meta.compactionEnabled, false)
-  const boundBackground = createMaintenanceHandlers({
-    ...history,
-    sessionStateForSession: async () => ({ id: 'chat-m1', sessionId: 's-fg', mode: 'story', timeline: { participants: { background: { sessionId: 'bg-1' } } } }),
-    readTavernSettings: async () => fgOffBgManual
-  })
-  assert.equal((await boundBackground.getLatestRequestContext({ sessionId: 's-fg', includeMeta: true, summaryOnly: true })).meta.compactionEnabled, true)
 })
 
 test('request.system 无 systemSections 时按顶层 XML 标签拆分常驻世界书、人物卡、变量目录，不误拆世界书内部标签', () => {

@@ -252,7 +252,7 @@ test('getLatestRequestContext uses narrow chatHeaderForSession instead of full s
   assert.deepEqual(res, { record: { id: 'req-1', unchanged: true } })
   assert.equal(fullStateCalls, 0, 'must not call full sessionStateForSession')
   assert.equal(headerCalls.length, 1)
-  assert.deepEqual(headerCalls[0].fields, ['id', 'mode', 'modelSetVersion', 'backgroundModelRevision', 'backgroundModelSelection', 'timeline.participants.background.sessionId'])
+  assert.deepEqual(headerCalls[0].fields, ['id', 'modelSetVersion', 'backgroundModelRevision', 'backgroundModelSelection'])
 })
 
 test('getLatestRequestContext supports summaryOnly and hasMeta unchanged fast paths', async () => {
@@ -287,7 +287,4 @@ test('getLatestRequestContext supports summaryOnly and hasMeta unchanged fast pa
   assert.deepEqual(unchangedRes, { record: { id: 'req-1', unchanged: true } })
   assert.equal(listCalls, 0, 'unchanged + hasMeta must skip meta rebuild')
   assert.equal(seriesCalls, 0, 'unchanged + hasMeta must skip recentSeries')
-  const freshMeta = await handlers.getLatestRequestContext({ sessionId: 'sess-1', knownId: 'req-1', includeMeta: true, hasMeta: false })
-  assert.equal(freshMeta.record.unchanged, true)
-  assert.equal(freshMeta.meta?.compactionEnabled, true, 'hasMeta=false still returns fresh availability meta')
 })

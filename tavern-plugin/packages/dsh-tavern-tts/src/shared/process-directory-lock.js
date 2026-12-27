@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const OWNER = /^owner-(\d+)-(?:\d+-)?[0-9a-f-]+$/
 const RETRY_DELAYS_MS = [0, 10, 30, 90, 200]
 const MISSING_LOCK = new Set(['ENOENT', 'ENOTDIR'])
+const sharingViolation = error => error.code === 'EBUSY' || error.code === 'EPERM'
 
 async function retryBusy(operation, isBusy = error => error.code === 'EBUSY') {
   for (let attempt = 0; ; attempt++) {
@@ -22,7 +23,17 @@ async function retryBusy(operation, isBusy = error => error.code === 'EBUSY') {
 async function removeEmpty(lock) {
   try { await rmdir(lock) }
   catch (error) {
-    if (!['ENOENT', 'ENOTDIR', 'EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error
+    if (MISSING_LOCK.has(error.code) || ['EEXIST', 'ENOTEMPTY'].includes(error.code)) return
+    if (error.code !== 'EPERM') throw error
+    // On Windows a peer removing or repopulating the directory can surface as
+    // EPERM. Recheck the path and keep real permission failures visible.
+    let names
+    try { names = await readdir(lock) }
+    catch (readError) {
+      if (MISSING_LOCK.has(readError.code)) return
+      throw error
+    }
+    if (names.length === 0) throw error
   }
 }
 
@@ -49,10 +60,10 @@ async function recoverLock(lock, busy) {
     // A late contender may only unlink the marker it read.
     // Windows can return a sharing EPERM while another contender is deleting
     // this exact marker. Retries never select a new marker or ignore a denial.
-    try { await retryBusy(() => unlink(join(lock, name)), error => ['EBUSY', 'EPERM'].includes(error.code)) }
+    try { await retryBusy(() => unlink(join(lock, name)), sharingViolation) }
     catch (error) { if (!MISSING_LOCK.has(error.code)) throw error }
   }
-  await removeEmpty(lock)
+  await retryBusy(() => removeEmpty(lock), sharingViolation)
 }
 
 // The directory reserves the name without replacing even a legacy file lock.
