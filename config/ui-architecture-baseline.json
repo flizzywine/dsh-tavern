@@ -7,7 +7,7 @@
     "external-plugins"
   ],
   "totals": {
-    "important": 456,
+    "important": 399,
     "hardcodedColors": 312,
     "highZIndex": 1
   },
@@ -23,7 +23,7 @@
       "highZIndex": 0
     },
     "tavern-plugin/lib/client-assets/tavern.css": {
-      "important": 395,
+      "important": 338,
       "hardcodedColors": 116,
       "highZIndex": 1
     },
