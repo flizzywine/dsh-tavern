@@ -169,7 +169,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					if (oldPath !== selectedPathRef.current) return;
 					selectedPathRef.current = nextPath;
 					setSelectedPath(nextPath);
-					props.ctx.betterSidebar.updateTab(props.tab.id, { meta: { cardPath: nextPath } });
+					updateWorkbenchTab(props.ctx, props.tab.id, { meta: { cardPath: nextPath } });
 					return loadCard(nextPath);
 				},
 				onDuplicated: function (path) { if (selectedPathRef.current) return loadCard(path); },
@@ -245,7 +245,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				setSelectedPath("");
 				setCard(null);
 				setLoading(false);
-				props.ctx.betterSidebar.updateTab(props.tab.id, { meta: null });
+				updateWorkbenchTab(props.ctx, props.tab.id, { meta: null });
 			}
 			// 「导入人物卡」 also takes a card ZIP and hands it to the 导入卡片 sheet
 			// (card-zip-entry.js); PNG / JSON files picked with it import here as before.
@@ -987,7 +987,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				worldBookCatalogWarning ? h("div", { className: "dsh-card-error" }, worldBookCatalogWarning) : null
 			);
 			const coverUrl = props.hasImage ? tavernCardImageUrl(cardPath) : "";
-			const startCard = () => window.dispatchEvent(new CustomEvent("dsh-tavern-play-card", { detail: { path: cardPath } }));
+			const startCard = () => window.dispatchEvent(new CustomEvent("dsh-tavern-play-card", { detail: { path: cardPath, mode: script ? "script" : "story" } }));
 			const more = props.menu ? h(CardDetailMenuButton, { menu: props.menu, label: title, disabled: props.busy }) : null;
 			const countItems = [
 				boundWorldBooks.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.02811146", { p0: boundWorldBooks.length }) : (boundWorldBooks.length + " 本世界书")) : "",
@@ -1048,7 +1048,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 		function register(input) {
 			const ctx = input.ctx;
 			const appendMention = input.appendMention;
-			return ctx.effect(() => registerTab(ctx.betterSidebar, {
+			return ctx.effect(() => input.add({
 				id: "dsh-tavern:cards",
 				title: (globalThis.__dshTavernT?.("cardLibrary.b72f199d") ?? "人物卡库"),
 				order: 3,

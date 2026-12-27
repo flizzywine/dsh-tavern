@@ -1,0 +1,227 @@
+function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMClient) {
+  const { rpc } = api
+  // @include modules/workbench-pages.js
+  // @include-domain mvu-visibility.js
+  const { pages, add, subscribe } = createWorkbenchPages()
+  let route, updateTab
+  const mobileEnabled = true
+  const isPlayMode = (mode) => mode === 'story' || mode === 'script'
+  const tavernMainSessionId = () => api.current()
+  const useTavernSessionMode = (id) => useLiveTavernView(id).view?.mode || (id ? 'story' : '')
+  const groupOfMode = (mode) => (isPlayMode(mode || 'story') ? 'play' : 'card')
+  const tavernSessionRetention = {
+    discard(id) {
+      if (id === api.current()) void api.select('')
+    },
+  }
+  const tavernSessionSignals = null
+  function openTavernSidebarTab(_ctx, seed, options) {
+    if (!route?.(seed.type, seed.meta, options?.sessionId)) throw Error('当前移动端无法打开此页面')
+    return Promise.resolve(true)
+  }
+  const openTab = (type, sessionId) => openTavernSidebarTab(ctx, { type }, { sessionId })
+  const openSettingsSection = () => openTab('global')
+  const DshUi = {
+    writeClipboard: (text) =>
+      navigator.clipboard.writeText(text).then(
+        () => true,
+        () => false,
+      ),
+  }
+  const tavernPlayEvents = { emit: () => invalidateView(api.current()) }
+  const tavernUiExtensions = { startGroups: () => [], scriptReaderExtensions: () => [] }
+  const tavernPluginBoundary = () => React.Fragment
+  const useTavernUiExtensions = () => tavernUiExtensions
+  const packClient = () => undefined
+  const usePackRevision = (select) => select?.()
+  const galStageHold = () => undefined
+  const galStageAvailable = { subscribe: () => () => {}, get: () => false }
+  const dshReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+  const StageClientWait = () => h(tavernModernUi.UI.Alert, null, '舞台功能请切换到完整界面使用。')
+  const StagePackView = StageClientWait
+  const latestTavernAssistantMessageId = () => null
+  const TavernDebugButton = () => null,
+    TavernCardAppDock = () => null,
+    TavernPersistentStatusRuntime = () => null
+  function TavernStopBackgroundAction({ sessionId }) {
+    const activity = useLiveTavernView(sessionId).view?.activity
+    return activity?.operationId
+      ? h(
+          tavernModernUi.UI.Button,
+          {
+            onClick: () =>
+              rpc('stopBackground', { operationId: activity.operationId }, sessionId)
+                .then(() => invalidateView(sessionId))
+                .catch((e) => tavernErrorHub.report('停止后台', e)),
+          },
+          '停止后台',
+        )
+      : null
+  }
+  const appendMention = () => {
+    throw Error('请在改卡会话中引用资源')
+  }
+  function updateWorkbenchTab(_ctx, id, patch) {
+    updateTab?.(id, patch.meta)
+  }
+
+  // @include modules/mobile-plugins.js
+  // @include modules/plugin-tasks.js
+  // @include modules/tab-glyphs.js
+  // @include modules/zip-files.js
+  // @include modules/background-wait.js
+  // @include modules/mvu-variables.js
+  // @include script-navigation.js
+  // @include figure-color-contrast.js
+  // @include asset-pack-ui.js
+  // @include debug.js
+  // @include full-template-executor.js
+  const h = React.createElement
+  const sessions = { subagentAddress: () => null }
+  const ctx = {
+    sessions,
+    effect: (install) => install(),
+    workspaces: { archiveSession: (id) => api.archive(id, true) },
+  }
+  // @include modules/card-files.js
+  // @include modules/card-import.js
+  // @include features/card-list.js
+  // @include modules/card-grid.js
+  // @include modules/library-events.js
+  // @include modules/missing-card.js
+  // @include modules/live-tavern-view.js
+  // @include modules/read-live.js
+  // @include modules/use-live.js
+  // @include text-resource-file.js
+  // @include download.js
+  // @include clipboard.js
+  // @include modules/card-password.js
+  // @include modules/task-poll.js
+  // @include modules/card-update-dialog.js
+  // @include hidden-confirms.js
+  // @include ui/error-center.js
+  // @include spinner.js
+  // @include settings-ui.js
+  // @include spine-runtime-entry.js
+  // @include modules/start-catalog.js
+  // @include modules/view-tabs.js
+  // @include modules/about-dialog.js
+  // @include card-dsh-export.js
+  // @include card-scripts.js
+  // @include pack-transport.js
+  // @include features/disable-enter-send.js
+  // @include image-viewer.js
+  // @include modules/session-status.js
+  // @include panel-loading.cjs
+  const liveTavernView = createLiveTavernViewModule({
+    load: (id, options) => rpc('getSession', {}, id, options),
+    shouldPoll: (view) => !!view?.activity?.busy,
+    loadTimeoutMs: 15000,
+  })
+  const invalidateView = (id) => liveTavernView.invalidate(id)
+
+  // @include ui/primitives.js
+  // @include ui/lazy-details.js
+  // @include ui/visible-refresh.js
+  // @include inline-field.js
+  // @include modules/library-refresh.js
+  // @include modules/session-refresh-controller.js
+  // @include modules/conversation-settings.js
+  // @include features/settings.js
+  // @include features/decision-models.js
+  // @include features/player-personas.js
+  // @include features/guide-library.js
+  // @include features/regex-library.js
+  // @include features/system-prompts.js
+  // @include features/card-personas.js
+  // @include features/resources-library.js
+  // @include card-memory.js
+  // @include features/skills.js
+  // @include features/preset-library.js
+  // @include features/preset-hub.js
+  // @include features/worldbook-library.js
+  // @include features/card-plugins.js
+  // @include features/card-library.js
+  // @include modules/library-registry.js
+  const packUi = createAssetPackUI(React, { HelpTip, libraryOnly: true })
+  const { TavernConversationSettingsTab } = createConversationSettingsModule({
+    React,
+    rpc,
+    useLiveTavernView,
+    useTavernSessionMode,
+    isPlayMode,
+    invalidateView,
+    notifyTavernDataChanged,
+    openTab,
+    backgroundModelLabel,
+  })
+
+  add({
+    id: 'dsh-tavern:conversation-settings',
+    title: '本局设置',
+    component: ({ scope }) => h(TavernConversationSettingsTab, { sessions, ...scope }),
+  })
+  add({
+    id: 'dsh-tavern:status',
+    title: '酒馆状态',
+    component: ({ scope }) =>
+      h(TavernStatusPanel, {
+        ...scope,
+        active: true,
+        useSession: () => !!useLiveTavernView(scope.sessionId).view?.activity?.busy,
+        useChat: () => null,
+        openStyleTab: (type, meta) => openTavernSidebarTab(ctx, { type, meta }, scope),
+      }),
+  })
+  registerTavernLibraries({ ctx, appendMention, add })
+  add({
+    id: 'global',
+    title: '全局设置',
+    component: () => h(TavernSettingsSection, { sessions, renderSlot: () => null }),
+  })
+  add({
+    id: 'plugins',
+    withoutSession: true,
+    title: '插件管理',
+    component: () => h(TavernPluginsSettingsSection, { sessions, renderSlot: () => null }),
+  })
+  tavernHeaderCatalog.attach({
+    subscribe,
+    guide: () => pages().map((p) => ({ kind: p.id, title: () => p.title })),
+  })
+  const bridge = {
+    rpc,
+    isZh: () => true,
+    t: (key, args, fallback) => fallback || key,
+    askConfirm: askTavernConfirm,
+    openSidebarTab: (seed, options) => openTavernSidebarTab(ctx, seed, options),
+    notifyDataChanged: notifyTavernDataChanged,
+    notifySettingsChanged: () => window.dispatchEvent(new CustomEvent('dsh-tavern-settings-changed')),
+    reportError: (context, error) => tavernErrorHub.report(context, error),
+  }
+  tavernModernUi.setGlobalTavernBridge(bridge)
+  return {
+    archiveBatch: (items, archive) => changeTavernArchives(items, archive, api.archive),
+    removeChats: (items) => deleteTavernChats(items, ctx.workspaces.archiveSession),
+    groups: mobileHistoryGroups,
+    preview: formatTavernHistoryPreview,
+    pages,
+    subscribePages(fn) {
+      const off = subscribe(fn),
+        stop = subscribeBuiltinPanels()
+      return () => {
+        off()
+        stop()
+      }
+    },
+    bridge,
+    route(open, update) {
+      route = open
+      updateTab = update
+      return () => {
+        route = undefined
+        updateTab = undefined
+      }
+    },
+  }
+}

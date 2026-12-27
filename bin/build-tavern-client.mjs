@@ -89,7 +89,7 @@ function normalized(value) {
   return String(value).replace(/\r\n?/g, '\n').replace(/\s+$/, '') + '\n'
 }
 
-async function expand(source, seen) {
+export async function expand(source, seen = new Set()) {
   // Widget definitions are CommonJS expression modules: one registry line works on both hosts.
   for (const match of [...source.matchAll(/require\('\.\/widgets\/([a-z][a-z0-9-]*)\.cjs'\)/g)].reverse()) {
     const relative = 'widgets/' + match[1] + '.cjs'

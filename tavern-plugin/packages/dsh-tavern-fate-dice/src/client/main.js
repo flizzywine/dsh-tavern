@@ -132,7 +132,7 @@ function apply(ctx) {
   kit = ui?.ui
   if (!ui) return
   fdEnsureStyleInjected()
-  ctx.effect?.(() => FD_MONO_MEDIA_POOL.start(), 'fate-dice: monogatari media')
+  if (!ui.capabilities?.panelsOnly) ctx.effect?.(() => FD_MONO_MEDIA_POOL.start(), 'fate-dice: monogatari media')
   ctx.effect?.(() => FD3D.disposeSharedRenderers, 'fate-dice: WebGL renderers')
 
   if (typeof ui.onPlayEvent === 'function') {
@@ -156,7 +156,7 @@ function apply(ctx) {
     title: (globalThis.__dshTavernT?.("fateDiceMain.cd3973d8") ?? "命运之骰"),
     render: ({ gameId } = {}) => h(FateDicePanel, { ui, gameId })
   }))
-  fdRegisterSafely(ctx, 'fate-dice: enabled views', () => fdWatchEnabledViews(ui))
+  if (!ui.capabilities?.panelsOnly) fdRegisterSafely(ctx, 'fate-dice: enabled views', () => fdWatchEnabledViews(ui))
 }
 
 exports.name = FD_PLUGIN_ID

@@ -239,6 +239,7 @@ function createConversationSettingsModule({
         const selection = data?.backgroundModel || null;
         // the core's own slots stay per game here; stage and mod slots live in the 舞台引擎 tab.
         const slots = (data?.modModelSlots || []).filter(slot => slot.owner === "core" && slot.kind !== "decision");
+        const slotFallback = slot => slot.fallbackLabel || "跟随全局设置";
         const slotCatalog = slot => slot.kind === "scoring" ? (data.scoringCatalog || []).map(row => ({ provider: row.provider, models: [{ id: row.model }] })) : catalog;
         return h(SessionSection, { title: (globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"), foldKey: FOLD((globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")),
                 help: (globalThis.__dshTavernT?.("conversationSettings.5c8d9900") ?? "只影响这一局，下一次后台任务生效；正在运行的任务不变。建议 High 推理强度，Max 容易过度思考、增加等待。切换会让缓存失效，下一次请求更慢、费用更高。") },

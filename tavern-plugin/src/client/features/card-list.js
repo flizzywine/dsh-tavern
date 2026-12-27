@@ -23,6 +23,24 @@
 		// Archiving is one host round-trip per session, so a batch runs a few at a time —
 		// it used to wait for each one before starting the next.
 		const ARCHIVE_CONCURRENCY = 4;
+        async function changeTavernArchives(items, archive, change) {
+            const failures = [];
+				let next = 0;
+				const changedSessionIds = [];
+				async function worker() {
+					for (;;) {
+						const index = next++;
+						if (index >= items.length) return;
+						const item = items[index];
+						try {
+							await change(item.sessionId, archive);
+							changedSessionIds.push(item.sessionId);
+						} catch (err) { failures.push({ chatId: item.chatId, message: (item.title || item.cardName || item.chatId) + "：" + String(err && err.message || err) }); }
+					}
+				}
+				await Promise.all(Array.from({ length: Math.min(ARCHIVE_CONCURRENCY, items.length) }, worker));
+            return { failures, changedSessionIds };
+        }
 		// Chats this page is deleting or has deleted. Between the archive step and the record
 		// removal a chat is already archived, so the history would list it under 已归档 with a
 		// 恢复 that cannot bring it back; the lists hide these instead. Failures are released.
@@ -301,3 +319,18 @@
 			};
 		}
 
+
+// Both navigation surfaces consume the same ordered, mutually exclusive sections.
+function tavernHistorySections(active, summaries, order, play) {
+    const favorites = active.filter(item => item.favorite === true);
+    const regular = active.filter(item => item.favorite !== true);
+    return { favorites, regular, groups: play ? groupTavernHistory(regular, summaries, order) : [] };
+}
+function mobileHistoryGroups(items, archived, recent) {
+    const order = recent ? "recent" : "created";
+    const rows = orderTavernHistory(items, {}, order);
+    const { favorites, groups } = tavernHistorySections(rows.filter(item => !archived.has(item.sessionId)), {}, order, true);
+    return [{ key: "favorites", name: "收藏", items: favorites }, ...groups,
+        { key: "archived", name: "已归档", items: rows.filter(item => archived.has(item.sessionId)) }
+    ].filter(group => group.items.length);
+}

@@ -129,7 +129,7 @@ function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("asset
   if(raw&&said!==raw&&!playerErrorSeen.has(raw)&&typeof console!=='undefined'){if(playerErrorSeen.size>200)playerErrorSeen.clear();playerErrorSeen.add(raw);console.warn('dsh-tavern:',raw);}
   return said;
 }
-function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage, HelpTip, emotions, prepareImage: prepareImageOverride, live2d: live2dOption, spine: spineKit, timeGrade, modClients = typeof tavernModClients === 'undefined' ? { slot: () => [], register() {} } : tavernModClients} = {}) {
+function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoicePicker, AvatarImage, HelpTip, emotions, prepareImage: prepareImageOverride, live2d: live2dOption, spine: spineKit, timeGrade, modClients = typeof tavernModClients === 'undefined' ? { slot: () => [], register() {} } : tavernModClients} = {}) {
   const h = React.createElement;
   function AssetPackPanelBoundary(props) {
     return h(tavernModernUi.workbenches.AssetPackPrimitives.PackPanelBoundaryUi, { ...props, InlineGlyph });
@@ -1745,6 +1745,7 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
   // @include asset-pack-setup-ui.js
   // @include asset-pack-character-ui.js
   const prepareImage = prepareImageOverride || browserPrepareImage;
+  if (libraryOnly) return { SortMenu, PackSearchBox, StageSection, Modal, Button, IconButton, SwitchRow, Popover, MenuItem, ImageFramer, HintLine, Glyph, LampMenu, WindowedItems, useContextMenu, stageScope: { use: () => false } };
   // @include mod-library.js
   // The stage package's pages — asset-pack-{gen,card,engine}-ui.js and mod-manager.js of dsh-tavern-stage — are not in this
   // bundle (the stage is a plugin of its own). When the stage client mounts (gal-stage.js bindStageViews → entry.js

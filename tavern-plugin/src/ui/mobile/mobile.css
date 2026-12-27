@@ -170,3 +170,9 @@
   flex: 1;
   min-width: 0;
 }
+.dt-mobile-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  overflow-wrap: anywhere;
+}

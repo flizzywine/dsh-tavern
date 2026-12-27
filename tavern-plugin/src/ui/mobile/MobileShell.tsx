@@ -1,3 +1,4 @@
+import { History } from './History'
 import { Drafts } from './Drafts'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -19,7 +20,8 @@ import { Reader } from './Reader'
 import { errorText, titleOf, type Game, type MobileAdapter, type Page } from './model'
 import css from './mobile.css'
 
-type Route = { kind: 'sessions' | 'tools' } | { kind: 'page'; page: Page; meta?: unknown }
+type Route =
+  { kind: 'sessions'; cardPath?: string } | { kind: 'tools' } | { kind: 'page'; page: Page; meta?: unknown }
 class PageBoundary extends React.Component<{ children: React.ReactNode }, { error: string }> {
   state = { error: '' }
   static getDerivedStateFromError(error: unknown) {
@@ -63,6 +65,8 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
   const [stack, setStack] = useState<Route[]>([])
+  const [, refreshPages] = useState(0)
+  useEffect(() => api.subscribePages?.(() => refreshPages((n) => n + 1)), [api])
   const route = stack.at(-1)
   const active = useRef<AbortController | undefined>(undefined)
   const opening = useRef(false)
@@ -79,6 +83,8 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
           (item) => item.sessionId && (!item.mode || ['story', 'script'].includes(item.mode)),
         )
         setGames(rows)
+        if (!rows.length)
+          setStack((prev) => prev.filter((entry) => entry.kind !== 'sessions' || entry.cardPath))
         if (target && rows.some((item) => item.sessionId === target)) setStack([])
         setGame(
           (previous) =>
@@ -104,6 +110,15 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
       }),
     [api, list],
   )
+  useEffect(() => {
+    function unavailable(event: Event) {
+      const ids = (event as CustomEvent).detail.sessionIds
+      if (game && ids.includes(game.sessionId)) setStack([])
+      void list()
+    }
+    window.addEventListener('dsh-tavern-sessions-unavailable', unavailable)
+    return () => window.removeEventListener('dsh-tavern-sessions-unavailable', unavailable)
+  }, [game, list])
   const back = useCallback(() => setStack((s) => s.slice(0, -1)), [])
   const open = useCallback(
     (id: string, meta?: unknown, sessionId?: string) => {
@@ -116,7 +131,19 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
     },
     [api, game?.sessionId],
   )
-  useEffect(() => api.route?.(open), [api, open])
+  useEffect(
+    () =>
+      api.route?.(open, (id, meta) =>
+        setStack((stack) =>
+          stack.map((entry, index) =>
+            index === stack.length - 1 && entry.kind === 'page' && entry.page.id === id
+              ? { ...entry, meta }
+              : entry,
+          ),
+        ),
+      ),
+    [api, open],
+  )
   useEffect(() => {
     if (!route) return
     function key(e: KeyboardEvent) {
@@ -175,7 +202,6 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
       setBusy(false)
     }
   }
-  const filtered = games.filter((item) => titleOf(item).toLowerCase().includes(filter.trim().toLowerCase()))
   const issue = error && (
     <Alert
       tone="error"
@@ -188,6 +214,23 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
       {error}
     </Alert>
   )
+  useEffect(() => {
+    if (!api.poll) return
+    function manageSaves(event: Event) {
+      const cardPath = (event as CustomEvent).detail?.path
+      if (!cardPath) return
+      setFilter('')
+      setStack((previous) => [...previous, { kind: 'sessions', cardPath }])
+      void list()
+    }
+    window.addEventListener('dsh-tavern-manage-saves', manageSaves)
+    return () => window.removeEventListener('dsh-tavern-manage-saves', manageSaves)
+  }, [api, list])
+  const cardPath = route?.kind === 'sessions' ? route.cardPath : undefined
+  const visibleGames = React.useMemo(
+    () => (cardPath ? games.filter((item) => item.cardPath === cardPath) : games),
+    [games, cardPath],
+  )
   const sessions = (
     <Stack>
       <SearchInput
@@ -199,26 +242,23 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
       />
       {issue}
       {busy && <div className="dt-mobile-hint">正在连接…</div>}
-      {!busy && !error && !filtered.length && (
+      {!busy && !error && !visibleGames.length && (
         <EmptyState
-          title={filter ? '没有匹配的会话' : '还没有游玩会话'}
+          title={cardPath ? '这张人物卡还没有存档' : filter ? '没有匹配的会话' : '还没有游玩会话'}
           description={
             filter ? '换个关键词试试。' : api.exit ? '从人物卡库开始游玩。' : '请先在完整界面新建会话。'
           }
         />
       )}
-      <List>
-        {filtered.map((item) => (
-          <ListItem
-            key={item.sessionId}
-            title={titleOf(item)}
-            selected={item.sessionId === game?.sessionId}
-            disabled={busy}
-            leading={<Icon name="chat" />}
-            onClick={() => choose(item)}
-          />
-        ))}
-      </List>
+      <History
+        api={api}
+        games={visibleGames}
+        current={game?.sessionId}
+        busy={busy}
+        choose={choose}
+        reload={list}
+        query={filter}
+      />
     </Stack>
   )
   return (
@@ -249,7 +289,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
           />
         ) : (
           <div className="dt-mobile-reader">
-            <div className="dt-mobile-copy">{sessions}</div>
+            <div className="dt-mobile-copy">{!cardPath && sessions}</div>
           </div>
         )}
       </div>
@@ -257,7 +297,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
         className="dt-mobile-drawer"
         side="left"
         open={route?.kind === 'sessions'}
-        title="会话"
+        title={cardPath ? '人物卡存档' : '会话'}
         closeLabel="关闭"
         onClose={back}
       >
@@ -274,7 +314,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
         <List>
           {api
             .pages()
-            .filter((p) => game || ['global', 'dsh-tavern:cards'].includes(p.id))
+            .filter((p) => game || p.withoutSession || ['global', 'dsh-tavern:cards'].includes(p.id))
             .map((p) => (
               <ListItem key={p.id} title={p.title} onClick={() => open(p.id)}>
                 <Icon name="right" />
@@ -315,7 +355,9 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
                 </Button>
               </div>
               <div className="dt-mobile-body">
-                <PageBoundary>{entry.page.render(game?.sessionId || '', entry.meta)}</PageBoundary>
+                <PageBoundary>
+                  {entry.page.render(game?.sessionId || '', entry.meta, route === entry)}
+                </PageBoundary>
               </div>
             </div>
           ),

@@ -78,9 +78,7 @@ test(
         )
         return res.end(await readFile(join('tavern-plugin/lib/client-assets/mobile', file)))
       }
-      const method = req.url.match(
-        /^\/api\/dsh-tavern\/(listSessions|getStoryTranscript|getSession|getChoices|sendPlayerInput|setPlayerName)$/,
-      )?.[1]
+      const method = req.url.match(/^\/api\/dsh-tavern\/([a-zA-Z]+)$/)?.[1]
       if (
         !method ||
         req.method !== 'POST' ||
@@ -117,6 +115,14 @@ test(
     await page.routeWebSocket('**/api/remote.mux', (socket) => {
       socket.onMessage((raw) => {
         const { endpoint, streamId, payload } = JSON.parse(String(raw))
+        if (endpoint === 'workspace/follow')
+          return socket.send(
+            JSON.stringify({
+              type: 'item',
+              streamId,
+              value: { type: 'baseline', value: { archivedSessionIds: [] } },
+            }),
+          )
         assert.equal(endpoint, 'session/follow')
         assert.equal(payload.args.request.address.sessionId, sessionId)
         const item = (value) => socket.send(JSON.stringify({ type: 'item', streamId, value }))
@@ -133,10 +139,41 @@ test(
         item({ type: 'snapshot', assistantStream: streams.length === 1 ? {} : { activeAttempt } })
       })
     })
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
     await page.goto(origin)
-    await click(title)
+    await click('管理 ' + title)
+    await click('收藏')
+    await page.getByText(/收藏 · 1/).waitFor()
+    assert.equal((await host.rpc('listSessions')).sessions[0].favorite, true)
+    await click('管理 ' + title)
+    await page.getByLabel('会话名称').fill('旅店新章')
+    await click('保存名称')
+    await click('旅店新章')
     await page.getByText('雨停了。').waitFor()
     await click('工作台')
+    const tools = page.getByRole('dialog', { name: '工作台' })
+    for (const [name, text] of Object.entries({
+      酒馆状态: '打开人物卡',
+      预设: '系统提示词',
+      人设管理: '新建玩家设定',
+      剧本库: '剧本绑定',
+      'Guide 库': '注入模型上下文',
+      'Skill 库': '导入 Skill',
+      改卡记忆: '添加偏好',
+      正则库: '正则库',
+      世界书库: '世界书库',
+      人物卡库: '旅店',
+      全局设置: '默认模型',
+      插件管理: '酒馆插件',
+    })) {
+      await tools.getByRole('button', { name, exact: true }).click()
+      const body = page.locator('.dt-mobile-body').last()
+      await body.getByText(text, { exact: false }).filter({ visible: true }).first().waitFor()
+      assert.doesNotMatch(await body.innerText(), /页面加载失败|is not defined/)
+      await click('返回对话')
+      await click('工作台')
+    }
     await click('本局设置')
     await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '旅人')
     const field = page.getByLabel('玩家称呼', { exact: true })
@@ -163,5 +200,6 @@ test(
     streams[1]({ type: 'end', index: 5 })
     await page.getByRole('button', { name: '停止生成' }).waitFor()
     assert.equal(prompts.length, 1)
+    assert.deepEqual(errors, [])
   },
 )

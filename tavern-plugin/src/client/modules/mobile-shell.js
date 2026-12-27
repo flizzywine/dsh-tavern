@@ -2,13 +2,14 @@
 // including plugin-owned state and the same session scope as Better Sidebar.
 const mobileEnabled = typeof window !== "undefined" && typeof window.location?.search === "string"
     && new URLSearchParams(window.location.search).get("tavernShell") === "mobile";
-const mobilePages = new Map();
+// @include modules/workbench-pages.js
+const mobilePages = createWorkbenchPages();
 let mobileRoute = null;
 function mobileAdapter(ctx) {
     const sessions = ctx.sessions;
     const compat = createSessionCompat(sessions, ctx.get("uiWorkspace"));
     return {
-        rpc,
+        rpc, removeChats:items=>deleteTavernChats(items,id=>ctx.workspaces.archiveSession(id)), groups: mobileHistoryGroups, preview: formatTavernHistoryPreview,
         current: () => tavernMainSessionId(sessions),
         select: id => compat.open(id),
         onSession(notify) {
@@ -21,19 +22,9 @@ function mobileAdapter(ctx) {
         formatChoice: item => candidateTabs.formatCandidateChoiceText(item),
         project: tavernStoryTranscriptRows,
         markdown: text => React.createElement(tavernModernUi.HostMarkdown, { text }),
+        subscribePages: mobilePages.subscribe,
         pages() {
-            const pages = [];
-            for (const entry of mobilePages.values()) {
-                if (!entry.component || entry.hidden || !entry.title || typeof entry.title !== "string" || entry.id === "dsh-tavern:attachment-preview") continue;
-                pages.push({
-                    id: entry.id, title: entry.title,
-                    render(sessionId, meta) {
-                        const scope = { sessionId };
-                        const tab = { id: entry.id, type: entry.id, scope, meta };
-                        return React.createElement(entry.component, { scope, tab, meta, visible: true });
-                    }
-                });
-            }
+            const pages = mobilePages.pages();
             pages.push({
                 id: "global", title: "全局设置",
                 render: () => React.createElement(TavernSettingsSection, { sessions, renderSlot: () => null })

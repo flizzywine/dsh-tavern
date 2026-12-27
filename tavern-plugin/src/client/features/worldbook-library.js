@@ -342,7 +342,7 @@
 				setRecordLoading(false);
 				setRecord(null); setAssociations(null); setInitialEntryRef("");
 				if (returnToLayout) { setReturnToLayout(false); setLayoutOpen(true); }
-				if (props.ctx && props.tab) props.ctx.betterSidebar.updateTab(props.tab.id, { meta: null });
+				if (props.ctx && props.tab) updateWorkbenchTab(props.ctx, props.tab.id, { meta: null });
 			}
 			function setSortReversed(value) {
 				setSortReversedState(value);
@@ -647,7 +647,7 @@
 		function register(input) {
 			const ctx = input.ctx;
 			const appendMention = input.appendMention;
-			return ctx.effect(() => registerTab(ctx.betterSidebar, {
+			return ctx.effect(() => input.add({
 				id: "dsh-tavern:worldbooks",
 				title: (globalThis.__dshTavernT?.("worldbookLibrary.4fc71981") ?? "世界书库"),
 				order: 6,

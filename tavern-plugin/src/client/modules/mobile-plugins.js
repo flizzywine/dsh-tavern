@@ -1,0 +1,133 @@
+// Only repository-owned panel factories are bundled. Server data selects entries,
+// never a script URL. Keep background listeners scoped to the mounted shell.
+const statusSections = createWorkbenchPages()
+function TavernPluginStatusSections({ sessionId }) {
+  const [, refresh] = React.useReducer((n) => n + 1, 0)
+  React.useEffect(() => statusSections.subscribe(refresh), [])
+  return statusSections.pages().map((page) => h('section', { key: page.id }, page.render(sessionId)))
+}
+function subscribeBuiltinPanels() {
+  const mounted = new Map()
+  let revision = 0
+  function watch(read, notify) {
+    let last,
+      disposed = false,
+      timer
+    async function poll() {
+      try {
+        if (document.hidden) return
+        const value = await read()
+        const key = JSON.stringify(value)
+        if (!disposed && last !== key) {
+          last = key
+          notify(value)
+        }
+      } catch (error) {
+        if (!disposed) console.warn('无法刷新插件状态', error)
+      } finally {
+        if (!disposed) timer = setTimeout(poll, 3500)
+      }
+    }
+    void poll()
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+    }
+  }
+  function mount(plugin) {
+    const disposers = []
+    const dispose = () => disposers.reverse().forEach((stop) => stop())
+    const owner = plugin.id
+    const panelId = (id) => owner + ':' + id
+    const ui = {
+      apiVersion: 14,
+      components: { DecisionModelField },
+      ui: tavernModernUi.UI,
+      uiRoot: tavernModernUi.TavernUiRoot,
+      capabilities: { panelsOnly: true },
+      callHost: async (name, args) => (await rpc('callPluginHandler', { name, args })).result,
+      watchState: (id, name, notify) =>
+        watch(async () => (await rpc('pluginState', { plugin: owner, name }, id)).data, notify),
+      watchTurnState: (id, notify) => watch(async () => (await rpc('pluginTurnState', {}, id)).state, notify),
+      openPanel: (id, sessionId, meta) =>
+        openTavernSidebarTab(ctx, { type: id.includes(':') ? id : panelId(id), meta }, { sessionId }),
+      notifyResourceChanges: notifyTavernDataChanged,
+      registerStatusSection(spec) {
+        const off = statusSections.add({
+          id: panelId(spec.id),
+          title: spec.title,
+          component: ({ scope }) => h(spec.render, { gameId: scope.sessionId }),
+        })
+        disposers.push(off)
+        return off
+      },
+      registerPanel(spec) {
+        const off = add({
+          id: panelId(spec.id),
+          title: spec.title,
+          component: ({ scope, visible, meta }) => h(spec.render, { gameId: scope.sessionId, visible, meta }),
+        })
+        disposers.push(off)
+        return off
+      },
+    }
+    const modules = new Map([
+      ['react', React],
+      ['react-dom', ReactDOM],
+      ['react-dom/client', ReactDOMClient],
+      ['@deepseek-ai/dsh-client-ui-primitives', { Menu: ui.ui.Menu }],
+    ])
+    try {
+      const client = plugin.factory((name) => {
+        if (!modules.has(name)) throw Error('缺少插件依赖 ' + name)
+        return modules.get(name)
+      })
+      client.apply({
+        tavernUi: ui,
+        effect(install) {
+          const stop = install()
+          if (typeof stop === 'function') disposers.push(stop)
+        },
+      })
+      return dispose
+    } catch (error) {
+      dispose()
+      throw error
+    }
+  }
+  async function refresh() {
+    const token = ++revision
+    try {
+      const { plugins } = await rpc('listUserPlugins', {})
+      if (token !== revision) return
+      for (const plugin of builtinPanels) {
+        const active = plugins.some(
+          (row) =>
+            row.packageName === plugin.id &&
+            row.source?.kind === 'builtin' &&
+            row.enabled &&
+            row.state === 'loaded',
+        )
+        if (!active) {
+          mounted.get(plugin.id)?.()
+          mounted.delete(plugin.id)
+        } else if (!mounted.has(plugin.id)) {
+          try {
+            mounted.set(plugin.id, mount(plugin))
+          } catch (error) {
+            tavernErrorHub.report(plugin.id, error)
+          }
+        }
+      }
+    } catch (error) {
+      if (token === revision) console.warn('无法读取内置插件列表', error)
+    }
+  }
+  void refresh()
+  window.addEventListener('dsh-tavern-user-plugins-changed', refresh)
+  return () => {
+    revision++
+    window.removeEventListener('dsh-tavern-user-plugins-changed', refresh)
+    mounted.forEach((stop) => stop())
+  }
+}

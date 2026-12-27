@@ -1,6 +1,16 @@
 import type { ReactNode } from 'react'
 
-export type Game = { sessionId: string; title?: string; cardName?: string; mode?: string; id?: string }
+export type Game = {
+  sessionId: string
+  favorite?: boolean
+  chatId?: string
+  preview?: unknown
+  title?: string
+  cardName?: string
+  cardPath?: string
+  mode?: string
+  id?: string
+}
 export type Row = {
   absoluteIndex: number
   messageUid?: string
@@ -10,7 +20,12 @@ export type Row = {
 }
 export type Story = { from: number; messages: Row[] }
 export type Live = { running: boolean; partial: string }
-export type Page = { id: string; title: string; render: (sessionId: string, meta?: unknown) => ReactNode }
+export type Page = {
+  withoutSession?: boolean
+  id: string
+  title: string
+  render: (sessionId: string, meta?: unknown, visible?: boolean) => ReactNode
+}
 export type MobileAdapter = {
   rpc: (
     method: string,
@@ -19,12 +34,29 @@ export type MobileAdapter = {
     options?: { signal: AbortSignal; singleAttempt?: boolean } | { singleAttempt: true },
   ) => Promise<any>
   onSession?: (notify: (id: string) => void) => () => void
+  groups?: (
+    items: Game[],
+    archived: Set<string>,
+    recent: boolean,
+  ) => { key: string; name: string; items: Game[] }[]
+  preview?: (value: unknown) => { compactText: string; floorBadge: string; searchText: string }
+  archiveBatch?: (
+    items: Game[],
+    archive: boolean,
+  ) => Promise<{ failures: { chatId: string; message: string }[] }>
+  removeChats?: (games: Game[]) => Promise<{ failures: { error: string }[] }>
+  archive?: (id: string, archive: boolean) => Promise<string[]>
+  archives?: (update: (ids: string[]) => void) => () => void
   poll?: boolean
   current?: () => string
   select?: (id: string) => Promise<unknown>
   watch?: (id: string, update: (live: Live) => void, invalidate: () => void) => () => void
+  subscribePages?: (notify: () => void) => () => void
   pages: () => Page[]
-  route?: (open: (id: string, meta?: unknown, sessionId?: string) => boolean) => () => void
+  route?: (
+    open: (id: string, meta?: unknown, sessionId?: string) => boolean,
+    update: (id: string, meta: unknown) => void,
+  ) => () => void
   exit?: () => void
   formatChoice?: (item: unknown) => string
   project: (story: Story) => Array<Row & { hidden?: boolean; streaming?: boolean; text: string }>

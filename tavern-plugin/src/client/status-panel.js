@@ -90,7 +90,7 @@ function StatusPanelView(p) {
         backgroundWait: h(TavernBackgroundWait, { sessionId: p.props.sessionId, activity: view.activity }),
         saveUpgrade: h(TavernSaveUpgrade, { key: p.props.sessionId, sessionId: p.props.sessionId, busy: running || view.activity?.busy || settle === "running" }),
         alerts: alerts,
-        cardAppDock: h(TavernCardAppDock, { key: p.props.sessionId, sessionId: p.props.sessionId, active: p.props.active !== false }),
+        cardAppDock: h(TavernCardAppDock, { key: "dock:" + p.props.sessionId, sessionId: p.props.sessionId, active: p.props.active !== false }),
         runtimeSlot: h(TavernPersistentStatusRuntime, { sessionId: p.props.sessionId, view: view, executeSlash: p.props.executeSlash, panels: view.statusBarPlacement === "body" ? "pinned" : "all", section: true }),
         scriptSlot: scriptSlot,
         guides: guides,

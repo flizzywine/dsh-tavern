@@ -450,7 +450,7 @@
 				function clearOpened() {
 					setOpenedPath("");
 					setReading(false);
-					if (props.ctx && props.tab) props.ctx.betterSidebar.updateTab(props.tab.id, { meta: null });
+					if (props.ctx && props.tab) updateWorkbenchTab(props.ctx, props.tab.id, { meta: null });
 				}
 				async function renameResource(item) {
 					const current = item.path.split("/").pop();
@@ -717,7 +717,7 @@
 				const ctx = input.ctx;
 				const appendMention = input.appendMention;
 				ctx.effect(function () {
-					return registerTab(ctx.betterSidebar, {
+					return input.add({
 						id: "dsh-tavern:attachment-preview",
 						title: "附件预览",
 						order: 12,
@@ -742,7 +742,7 @@
 					window.addEventListener("dsh-tavern-open-attachment-preview", onOpenAttachment);
 					return function () { window.removeEventListener("dsh-tavern-open-attachment-preview", onOpenAttachment); };
 				}, "dsh-tavern: open attachment preview listener");
-				return ctx.effect(() => registerTab(ctx.betterSidebar, {
+				return ctx.effect(() => input.add({
 					id: "dsh-tavern:resources",
 					title: (globalThis.__dshTavernT?.("resourcesLibrary.adba3022") ?? "剧本库"),
 					order: 7,

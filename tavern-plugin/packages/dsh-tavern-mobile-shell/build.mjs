@@ -1,3 +1,4 @@
+import { expand } from '../../../bin/build-tavern-client.mjs'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -20,10 +21,45 @@ const source = (file) => readFile(join(root, 'tavern-plugin', file), 'utf8')
 const rows = await source('src/client/features/story-transcript-data.js')
 const styleReference = await source('lib/domain/style-reference-protocol.cjs')
 const choices = await source('packages/dsh-presentation-protocol/src/candidate-tabs.cjs')
+// Only these Tavern-owned widgets still use the pre-kit styles.
+const libraryCss = [
+  ...(await source('lib/client-assets/tavern.css')).matchAll(
+    /\/\* @mobile-library \*\/([\s\S]*?)\/\* @end-mobile-library \*\//g,
+  ),
+]
+  .map((part) => part[1])
+  .join('\n')
+// Extract static declarations during the build. No host loader or remote scripts.
+const panels = await Promise.all(
+  ['memory-book', 'story-director', 'plot-compass', 'narrative-damper', 'fate-dice'].map(async (name) => {
+    const file = await source('packages/dsh-tavern-' + name + '/client.js')
+    const declaration = file.match(/window\.__ModuleLoader__\.load\(([\s\S]+)\)\s*;?\s*$/)
+    if (!declaration) throw Error('无法读取内置面板 ' + name)
+    return declaration[1]
+  }),
+)
 const result = await build({
   write: false,
   absWorkingDir: root,
   bundle: true,
+  plugins: [
+    {
+      name: 'shared-sprites',
+      setup(builder) {
+        builder.onResolve(
+          { filter: /^\.\.?\/.*(sprite-images|sprite-emotions|emotion-identity)\.cjs$/ },
+          (args) => ({
+            path: join(
+              root,
+              'tavern-plugin',
+              args.path.endsWith('emotion-identity.cjs') ? 'packages/dsh-asset-library/lib/shared' : 'shared',
+              args.path.split('/').pop(),
+            ),
+          }),
+        )
+      },
+    },
+  ],
   minify: true,
   target: 'es2020',
   jsx: 'automatic',
@@ -40,13 +76,22 @@ const result = await build({
     contents: `
     ${rows.replace('// @include-domain style-reference-protocol.cjs', () => styleReference)}
     ${choices}
+    const builtinPanels=[${panels.join(',\n')}]
+    ${await expand('// @include mobile-workbenches.js')}
+    import * as React from 'react'
+    import * as ReactDOM from 'react-dom'
+    import * as ReactDOMClient from 'react-dom/client'
+    import * as modern from './tavern-plugin/src/ui/index.tsx'
     import {createRoot} from 'react-dom/client'
     import {Standalone} from './tavern-plugin/src/ui/mobile/standalone'
+    const style=document.createElement('style')
+    style.textContent=${JSON.stringify('@layer dsh.legacy {' + libraryCss + '}')}
+    document.head.appendChild(style)
     const dark = matchMedia('(prefers-color-scheme: dark)')
     function sync() {document.documentElement.dataset.dshColorScheme = dark.matches ? 'dark':'light'}
     sync()
     dark.addEventListener('change',sync)
-    createRoot(document.getElementById('app')).render(<Standalone clean={tavernStripHiddenProtocolBlocks} project={tavernStoryTranscriptRows} formatChoice={candidateTabs.formatCandidateChoiceText}/>)
+    createRoot(document.getElementById('app')).render(<Standalone workbenches={api=>createMobileWorkbenches(React,ReactDOM,modern,api,ReactDOMClient)} clean={tavernStripHiddenProtocolBlocks} project={tavernStoryTranscriptRows} formatChoice={candidateTabs.formatCandidateChoiceText}/>)
   `,
   },
   outfile: join(out, 'app.js'),

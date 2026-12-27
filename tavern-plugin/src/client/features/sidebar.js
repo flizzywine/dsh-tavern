@@ -710,24 +710,10 @@
 				});
 				if (busy || !items.length) return;
 				setBusy(true); setError(""); setDeleteNotice("");
-				const failures = [];
-				let next = 0;
-				const changedSessionIds = [];
-				async function worker() {
-					for (;;) {
-						const index = next++;
-						if (index >= items.length) return;
-						const item = items[index];
-						try {
-							if (archive) await props.archiveSession(item.sessionId);
-							else await props.workspaces.unarchiveSession(item.sessionId);
-							changedSessionIds.push(item.sessionId);
-						} catch (err) { failures.push({ chatId: item.chatId, message: (item.title || item.cardName || item.chatId) + "：" + String(err && err.message || err) }); }
-					}
-				}
 				try {
-					await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
-					setSelectedChats(failures.map(result => result.chatId));
+                    const { failures, changedSessionIds } = await changeTavernArchives(items, archive,
+                        (id, value) => value ? props.archiveSession(id) : props.workspaces.unarchiveSession(id));
+                    setSelectedChats(failures.map(result => result.chatId));
 					setDeleteNotice((archive ? (globalThis.__dshTavernT?.("sidebar.779bdc47") ?? "已归档 ") : (globalThis.__dshTavernT?.("sidebar.9c8f0cba") ?? "已恢复 ")) + changedSessionIds.length + (globalThis.__dshTavernT?.("sidebar.533150a8") ?? " 个对话") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.0ca23296", { p0: failures.length }) : ("，" + failures.length + " 个失败")) : ""));
 					if (archive) await leaveUnavailableConversation(changedSessionIds);
 					if (failures.length) setError(failures.slice(0, 10).map(result => result.message).join("\n"));
@@ -2243,16 +2229,11 @@
 			}));
 			const archiveHistoryGroup = { key: "archived", name: (globalThis.__dshTavernT?.("sidebar.5cfbea2b") ?? "已归档"), items: orderedArchivedHistory };
 			const archiveGroup = collapsed || !orderedArchivedHistory.length ? null : renderHistoryGroup(archiveHistoryGroup, archiveExpanded, () => setArchiveExpanded(!archiveExpanded));
-			const orderedFavoriteHistory = React.useMemo(function () {
-				return orderedActiveHistory.filter(function (item) { return item.favorite === true; });
-			}, [orderedActiveHistory]);
-			const orderedRegularActiveHistory = React.useMemo(function () {
-				return orderedActiveHistory.filter(function (item) { return item.favorite !== true; });
-			}, [orderedActiveHistory]);
-			const groupedRegularActiveHistory = React.useMemo(function () {
-				return uiMode === "play" ? groupTavernHistory(orderedRegularActiveHistory, summaries, historyOrder) : [];
-			}, [uiMode, orderedRegularActiveHistory, summaries, historyOrder]);
-			const favoriteHistoryGroup = { key: "favorites", name: (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏"), items: orderedFavoriteHistory };
+			const { favorites: orderedFavoriteHistory, regular: orderedRegularActiveHistory, groups: groupedRegularActiveHistory } = React.useMemo(
+                () => tavernHistorySections(orderedActiveHistory, summaries, historyOrder, uiMode === "play"),
+                [orderedActiveHistory, summaries, historyOrder, uiMode]
+            );
+            const favoriteHistoryGroup = { key: "favorites", name: (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏"), items: orderedFavoriteHistory };
 			// ---------- 宽屏会话管理器 ----------
 			// 侧边栏一行放不下最近一轮的输入、回复和轮数，批量整理 200+ 个
 			// 同前缀的导入存档要靠这一层：宽列表、搜标题和正文、按卡/轮数筛选、批量归档。

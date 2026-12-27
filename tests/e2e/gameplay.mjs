@@ -258,6 +258,14 @@ try {
       name: ${JSON.stringify(join(source,'tests/e2e/stage-lifecycle-host.mjs'))}
 `)
     }
+    if (process.argv.includes('--mobile-panels')) {
+      await mkdir(data, { recursive: true })
+      for (const name of ['memory-book','plot-compass','fate-dice','story-director','narrative-damper']) {
+        const [installed] = installBundledTavernPlugins({ sourceRoot: source, dataRoot: data, profileDir: profile, packageName: 'dsh-tavern-' + name })
+        assert.equal(installed?.action, 'installed', name)
+        if (name === 'memory-book') await rm(join(data, 'plugins', 'dsh-tavern-memory-book', '.tavern-disabled'))
+      }
+    }
     if (memoryBookScenario) {
       const { dsh } = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'))
       await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'tavern', dsh }))

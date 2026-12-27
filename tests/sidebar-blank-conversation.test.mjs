@@ -39,6 +39,7 @@ function deleteFixture({ archive, deleteChats } = {}) {
     archivedHistory: [],
     archivedSessions: new Set(),
     selectedChats: [],
+    get selectedChatSet() { return new Set(ctx.selectedChats) },
     busy: false,
     setMenuSession() {}, setBusy() {}, setDeleteNotice() {},
     setError: message => errors.push(message),

@@ -192,7 +192,7 @@
 				const ctx = input.ctx;
 				const appendMention = input.appendMention;
 				return ctx.effect(function () {
-					const dispose = registerTab(ctx.betterSidebar, { id: "dsh-tavern:presets", title: (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设"), order: 4, single: true, component: function (props) { return React.createElement(TavernPresetHubTab, { scope: props.scope, tab: props.tab, visible: props.visible, appendMention: function (kind, path, label) { appendMention(props.scope.sessionId, kind, path, label); } }); } });
+					const dispose = input.add({ id: "dsh-tavern:presets", title: (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设"), order: 4, single: true, component: function (props) { return React.createElement(TavernPresetHubTab, { scope: props.scope, tab: props.tab, visible: props.visible, appendMention: function (kind, path, label) { appendMention(props.scope.sessionId, kind, path, label); } }); } });
 					return function () { if (typeof dispose === "function") dispose(); };
 				}, "dsh-tavern: preset library");
 			}

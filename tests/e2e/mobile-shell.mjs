@@ -112,8 +112,10 @@ export async function checkMobileShell({ page, step, savedChat, output }) {
     await story.getByText('再次领取奖励', { exact: true }).waitFor()
     await button('工作台').click()
     await button('全局设置', page.getByRole('dialog', { name: '工作台' })).click()
-    const defaults = shell.getByRole('textbox', { name: '玩家称呼' })
-    await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.disabled === false)
+    const defaults = shell.getByRole('textbox', { name: '默认玩家称呼' })
+    await page.waitForFunction(
+      () => document.querySelector('[aria-label="默认玩家称呼"]')?.disabled === false,
+    )
     await defaults.fill('小舟')
     const changed = page.waitForResponse((r) => r.url().endsWith('/updateTavernSettings'))
     await defaults.press('Enter')
@@ -130,6 +132,82 @@ export async function checkMobileShell({ page, step, savedChat, output }) {
     await button('发送').click()
     await story.getByText('你获得了十枚金币。', { exact: false }).first().waitFor()
     await page.screenshot({ path: join(output, 'standalone-new.png') })
+    if (process.argv.includes('--mobile-panels')) {
+      for (const [name, label] of Object.entries({
+        记忆簿: '记一条',
+        剧情罗盘: '剧情罗盘',
+        命运之骰: '检定设置',
+        侧边导演: '选择导演模型',
+        叙事阻尼器: '叙事阻尼器',
+      })) {
+        await button('工作台').click()
+        if (name === '记忆簿')
+          await page.screenshot({ path: join(output, 'workbenches.png'), animations: 'disabled' })
+        await button(name, page.getByRole('dialog', { name: '工作台' })).click({ timeout: 5000 })
+        const body = shell.locator('.dt-mobile-body')
+        await body.getByText(label, { exact: false }).first().waitFor({ timeout: 5000 })
+        if (name === '叙事阻尼器') {
+          const enabled = body.getByRole('switch', { name: '启用叙事阻尼器' })
+          await page.waitForFunction(
+            () => document.querySelector('[aria-label="启用叙事阻尼器"]')?.disabled === false,
+          )
+          const before = await enabled.isChecked()
+          const saved = page.waitForResponse(
+            (r) =>
+              r.url().endsWith('/callPluginHandler') &&
+              r.request().postDataJSON()?.name === 'narrative-damper:update',
+          )
+          await enabled.click()
+          assert.equal((await (await saved).json()).ok, true)
+          await button('返回对话').click()
+          await button('工作台').click()
+          await button(name, page.getByRole('dialog', { name: '工作台' })).click()
+          await page.waitForFunction(
+            () => document.querySelector('[aria-label="启用叙事阻尼器"]')?.disabled === false,
+          )
+          assert.equal(await enabled.isChecked(), !before)
+        }
+        if (name === '侧边导演') await body.getByText('正在读取导演对话...').waitFor({ state: 'hidden' })
+        await page.screenshot({ path: join(output, name + '.png') })
+        assert.doesNotMatch(await body.innerText(), /页面加载失败|is not defined/)
+        await button('返回对话').click()
+      }
+    }
+    if (process.argv.includes('--mobile-panels')) {
+      await button('工作台').click()
+      await button('酒馆状态', page.getByRole('dialog', { name: '工作台' })).click()
+      await shell.getByText('打开人物卡', { exact: false }).first().click()
+      await button('开始游玩').waitFor({ timeout: 5000 })
+      await button('返回上页').click()
+      await button('返回对话').click()
+    }
+    await button('切换会话').click()
+    const drawer = page.getByRole('dialog', { name: '会话', exact: true })
+    await drawer
+      .getByRole('button', { name: /^管理 / })
+      .last()
+      .click()
+    const manage = page.getByRole('dialog', { name: '管理会话' })
+    await button('归档', manage).click()
+    const archived = drawer.getByRole('button', { name: /已归档 · 1/ })
+    await archived.click({ timeout: 5000 })
+    await drawer
+      .getByRole('button', { name: /^管理 / })
+      .last()
+      .click()
+    await button('取消归档', manage).click({ timeout: 5000 })
+    await archived.waitFor({ state: 'hidden', timeout: 5000 })
+    await button('批量管理', drawer).click()
+    await drawer.locator('.dt-mobile-history button').last().click()
+    await button('批量归档', drawer).click()
+    await archived.waitFor({ timeout: 5000 })
+    await page.screenshot({ path: join(output, 'history.png') })
+    await button('批量管理', drawer).click()
+    await drawer.locator('.dt-mobile-history button').last().click()
+    await drawer.getByRole('button', { name: '删除所选（1）' }).click()
+    await button('永久删除', page.getByRole('dialog', { name: '永久删除所选会话？' })).click()
+    await archived.waitFor({ state: 'hidden', timeout: 5000 })
+    assert.equal(await drawer.locator('.dt-mobile-history').count(), 1)
     assert.ok(assets.every((path) => path.startsWith(prefix)))
   })
 }
