@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,6 +8,9 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import installationLocation from './installation-location.cjs'
 import { resolveServiceWebUrl } from './service-lifecycle.mjs'
+import { inspectRecordedProcess } from './service-process-identity.mjs'
+import { startupTimeoutMs } from './service-startup.mjs'
+import { readPidRecord, removePidRecord, stopOwnedService } from './service-stop.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const RUNTIME_PATHS = ['bin', 'config', 'presets', 'patches', 'plugins', 'tavern-plugin', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'cordis.patch.yml', 'install.ps1', 'install.sh']
@@ -88,32 +92,45 @@ function buildLaunchdPlist({ label, programArgs, cwd, env }) {
   ].join('\n')
 }
 
-async function waitForServiceReady(home, previousPid, timeoutMs = 60000) {
-  const pidFile = path.join(home, 'logs/tavern.pid.json')
-  const logFile = path.join(home, 'logs/tavern.log')
+async function readyServiceRecord(home, previousPid) {
+  const record = readPidRecord(path.join(home, 'logs/tavern.pid.json'))
+  if (!record || record.pid === previousPid || inspectRecordedProcess(record, { home, host: 'cli' }) !== 'owned') return null
+  try {
+    const log = readFileSync(path.join(home, 'logs/tavern.log'))
+    const web = await resolveServiceWebUrl({ port: record.port, record, log })
+    if (web && inspectRecordedProcess(record, { home, host: 'cli' }) === 'owned') return record
+  } catch {}
+  return null
+}
+
+async function waitForServiceReady(home, previousPid, timeoutMs) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (existsSync(pidFile) && existsSync(logFile)) {
-      try {
-        const record = readJson(pidFile)
-        if (record?.pid && record.pid !== previousPid) {
-          const web = await resolveServiceWebUrl({ port: record.port, record, log: readFileSync(logFile) })
-          if (web) return record
-        }
-      } catch {}
-    }
+    const record = await readyServiceRecord(home, previousPid)
+    if (record) return record
     await new Promise(resolve => setTimeout(resolve, 400))
   }
   return null
 }
 
-async function startDetachedService({ home, app, launcher, env, previousPid, fallback }) {
+function runServiceManager(command, args) {
+  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' })
+  if (result.error || result.status !== 0) {
+    const detail = (result.stderr || result.stdout || result.error?.message || `退出码 ${result.status}`).trim()
+    throw new Error(`${command} ${args.find(arg => !arg.startsWith('-')) || ''} 失败：${detail}`, { cause: result.error })
+  }
+  return result.stdout
+}
+
+async function startDetachedService({ home, app, launcher, env, previousPid, timeoutMs }) {
+  const pidFile = path.join(home, 'logs/tavern.pid.json')
   const passthroughKeys = [
     'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL',
     'TEMP', 'TMP', 'TMPDIR',
     'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
     'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
     'DSH_TAVERN_CLI_HOME', 'DSH_TAVERN_RUNTIME_HOST', 'DSH_TAVERN_NO_OPEN', 'DSH_TAVERN_PORT',
+    'DSH_TAVERN_BIND', 'DSH_TAVERN_START_TIMEOUT',
   ]
   const launchEnv = {}
   for (const key of passthroughKeys) {
@@ -121,52 +138,81 @@ async function startDetachedService({ home, app, launcher, env, previousPid, fal
   }
 
   if (process.platform === 'darwin' && typeof process.getuid === 'function') {
-    const uid = process.getuid()
-    const label = 'com.dsh-tavern.dev-sync-start'
-    const domain = `gui/${uid}`
-    const plistPath = path.join(tmpdir(), `${label}.${process.pid}.plist`)
+    const label = `com.dsh-tavern.dev-sync-start-${process.pid}`
+    const domain = `gui/${process.getuid()}`
+    const plistPath = path.join(tmpdir(), `${label}.plist`)
+    const removeJob = () => runServiceManager('launchctl', ['bootout', `${domain}/${label}`])
+    let submitted = false
     try {
-      spawnSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'ignore' })
       writeFileSync(plistPath, buildLaunchdPlist({
         label,
         programArgs: [process.execPath, launcher, 'start'],
         cwd: app,
         env: launchEnv,
       }), 'utf8')
-      const boot = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' })
-      if (boot.error || boot.status !== 0) {
-        throw new Error((boot.stderr || boot.stdout || boot.error?.message || 'launchctl bootstrap 失败').trim())
-      }
-      const ready = await waitForServiceReady(home, previousPid)
-      spawnSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'ignore' })
+      runServiceManager('launchctl', ['bootstrap', domain, plistPath])
+      submitted = true
+      const ready = await waitForServiceReady(home, previousPid, timeoutMs)
       if (!ready) throw new Error('通过 launchd 启动服务超时')
-      return true
+      removeJob()
+      submitted = false
+      const retained = await readyServiceRecord(home, previousPid)
+      if (retained?.pid !== ready.pid || retained.startToken !== ready.startToken || retained.startedAt !== ready.startedAt) {
+        throw new Error(`卸载 launchd 启动任务后无法确认服务仍在运行：PID ${ready.pid}`)
+      }
     } catch (error) {
-      spawnSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'ignore' })
-      console.warn(`launchd 脱离启动失败（${error.message}），回退为直接启动`)
+      if (submitted || error.cause?.code === 'ETIMEDOUT') {
+        try {
+          removeJob()
+          // AbandonProcessGroup preserves the detached child even on failed readiness.
+          const record = readPidRecord(pidFile)
+          if (record && record.pid !== previousPid) {
+            const stopped = await stopOwnedService({ record, port: record.port, bindHost: record.bindHost }, { home, host: 'cli', pidFile })
+            if (!stopped && inspectRecordedProcess(record, { home, host: 'cli' }) === 'gone') removePidRecord(pidFile, record)
+          }
+        } catch (cleanupError) {
+          throw new Error(`${error.message}；清理失败：${cleanupError.message}`, { cause: error })
+        }
+      }
+      throw error
     } finally {
       if (existsSync(plistPath)) {
         try { unlinkSync(plistPath) } catch {}
       }
     }
   } else if (process.platform === 'linux') {
-    const probe = spawnSync('systemd-run', ['--user', '--version'], { stdio: 'ignore' })
-    if (!probe.error && probe.status === 0) {
-      const unit = `dsh-tavern-dev-sync-start-${process.pid}`
-      const sdArgs = ['--user', `--unit=${unit}`, '--collect', `--working-directory=${app}`]
-      for (const [key, value] of Object.entries(launchEnv)) sdArgs.push(`--setenv=${key}=${value}`)
-      sdArgs.push('--', process.execPath, launcher, 'start')
-      const res = spawnSync('systemd-run', sdArgs, { encoding: 'utf8' })
-      if (!res.error && res.status === 0) {
-        const ready = await waitForServiceReady(home, previousPid)
-        if (ready) return true
+    const unit = `dsh-tavern-dev-sync-start-${randomUUID()}.service`
+    // A detached process is still in the unit's cgroup after the CLI launcher exits.
+    const sdArgs = ['--user', `--unit=${unit}`, '--collect', '--property=Type=exec', '--property=ExitType=cgroup',
+      '--property=TimeoutStopSec=10s', `--working-directory=${app}`]
+    for (const [key, value] of Object.entries(launchEnv)) sdArgs.push(`--setenv=${key}=${value}`)
+    sdArgs.push('--', process.execPath, launcher, 'start')
+    let submitted = false
+    try {
+      runServiceManager('systemd-run', sdArgs)
+      submitted = true
+      if (!await waitForServiceReady(home, previousPid, timeoutMs)) throw new Error('通过 systemd 用户服务启动超时')
+    } catch (error) {
+      if (submitted || error.cause?.code === 'ETIMEDOUT') {
+        try {
+          try {
+            runServiceManager('systemctl', ['--user', 'stop', unit])
+          } catch (stopError) {
+            // --collect can unload the unit before this command reaches the manager.
+            const state = runServiceManager('systemctl', ['--user', 'show', '--property=LoadState', '--value', unit])
+            if (state.trim() !== 'not-found') throw stopError
+          }
+          const record = readPidRecord(pidFile)
+          if (record && record.pid !== previousPid && inspectRecordedProcess(record, { home, host: 'cli' }) === 'gone') {
+            removePidRecord(pidFile, record)
+          }
+        } catch (cleanupError) {
+          throw new Error(`${error.message}；清理失败：${cleanupError.message}`, { cause: error })
+        }
       }
-      console.warn('systemd-run 脱离启动失败，回退为直接启动')
+      throw new Error(`${error.message}（CLI 同步需要可用的 systemd 用户管理器及 ExitType=cgroup）`, { cause: error })
     }
   }
-
-  fallback()
-  return false
 }
 
 function copyAtomically(source, target) {
@@ -232,15 +278,21 @@ async function main() {
     console.log('CLI 副本已是最新，服务端口 ' + port)
     return
   }
-  const pidFile = path.join(home, 'logs/tavern.pid.json')
-  const previousPid = existsSync(pidFile) ? (() => { try { return readJson(pidFile)?.pid || 0 } catch { return 0 } })() : 0
+  const previousPid = readPidRecord(path.join(home, 'logs/tavern.pid.json'))?.pid ?? 0
   const launcher = path.join(app, 'bin/dsh-tavern.mjs')
   const env = { ...process.env, DSH_TAVERN_CLI_HOME: home, DSH_TAVERN_RUNTIME_HOST: 'cli', DSH_TAVERN_NO_OPEN: '1', TEMP: temp, TMP: temp, TMPDIR: temp }
   if (port) env.DSH_TAVERN_PORT = String(port)
   const launch = command => run(launcher, [command], { cwd: app, env, timeout: 90000 })
+  const managed = ['darwin', 'linux'].includes(process.platform)
+  // Allow the launcher to finish its own timeout cleanup before removing its job.
+  const timeoutMs = managed ? startupTimeoutMs('cli', env.DSH_TAVERN_START_TIMEOUT) + 15000 : 0
   const startDetached = async () => {
-    const detached = await startDetachedService({ home, app, launcher, env, previousPid, fallback: () => launch('start') })
-    if (detached) launch('status')
+    if (managed) {
+      await startDetachedService({ home, app, launcher, env, previousPid, timeoutMs })
+      launch('status')
+    } else {
+      launch('start')
+    }
   }
 
   if (changes.length) {
@@ -259,7 +311,11 @@ async function main() {
         if (change.previous) copyAtomically(path.join(backup, change.relative), change.to)
         else if (existsSync(change.to)) unlinkSync(change.to)
       }
-      if (port) await startDetached()
+      if (port) {
+        try { await startDetached() } catch (restartError) {
+          throw new Error(`${error.message}；已恢复旧文件，重新启动失败：${restartError.message}`, { cause: error })
+        }
+      }
       throw error
     }
   }
