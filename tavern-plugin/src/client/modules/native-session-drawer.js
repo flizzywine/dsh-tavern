@@ -31,10 +31,13 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	for (const node of list.querySelectorAll(".dsh-tavern-history-group-toggle, .dsh-tavern-side-row")) {
 		if (node.classList.contains("dsh-tavern-history-group-toggle")) {
 			const group = state.groups?.[groupIndex++];
-			const remaining = group && pins.size ? group.items.filter(item => !pins.has(item.sessionId)).length : null;
-			if (remaining === 0) continue;
+			const remaining = group && pins.size ? group.items.filter(item => !pins.has(item.sessionId)) : group?.items;
+			if (remaining?.length === 0) continue;
+			const expanded = !!node.parentElement.querySelector(".dsh-tavern-history-group-items");
+			const reminder = remaining && !expanded ? state.unreadGroupLabel?.(remaining) : "";
 			entries.push({ group: button(node), name: text(node.querySelector(".dsh-tavern-history-group-name")),
-				count: remaining == null ? text(node.querySelector(".dsh-tavern-history-group-count")) : String(remaining), expanded: !!node.parentElement.querySelector(".dsh-tavern-history-group-items") });
+				count: reminder || (remaining ? String(remaining.length) : text(node.querySelector(".dsh-tavern-history-group-count"))),
+				unread: !!reminder, expanded });
 		} else {
 			const preview = node.querySelector(".dsh-tavern-side-row-preview");
 			entries.push({ session: node.dataset.nativeSession, archived: archived.has(node.dataset.nativeSession), name: text(node.querySelector(".dsh-tavern-side-row-title")),
@@ -439,6 +442,16 @@ function connectTavernDrawer(host, port, model) {
 					.concat(layout.entries.filter(entry => !activePins.has(entry.session)));
 			}
 		}
+		// Pinned rows may have no DOM node. Use the complete status snapshot for both lists.
+		if (layout && state.unread?.size) {
+			layout.unread = {
+				label: state.unreadLabel,
+				items: Array.from(state.unread.values(), item => ({ session: item.sessionId, name: state.unreadTitle(item).slice(0, 120) }))
+			};
+			for (const entry of layout.entries) {
+				if (state.unread.has(entry.session)) entry.badge = state.replyBadge;
+			}
+		}
 		let snapshot = JSON.stringify(layout ? { ...data, layout } : data);
 		// Keep very large histories below DrawerChannel's message limit.
 		if (layout && snapshot.length > 2000000) {
@@ -730,5 +743,5 @@ function useTavernNativeDrawer(state) {
 	}, []);
 	React.useEffect(() => {
 		channel.current?.schedule();
-	}, [state.history, state.current, state.collapsed, state.play]);
+	}, [state.history, state.current, state.collapsed, state.play, state.unread]);
 }

@@ -113,6 +113,29 @@
 			return null;
 		}
 
+		function watchDrawerWidth(notify) {
+			const query = window.matchMedia?.(TAVERN_MOBILE_QUERY);
+			query?.addEventListener("change", notify);
+			return () => query?.removeEventListener("change", notify);
+		}
+		function UnreadReplies({ sessions, label, title, busy, open }) {
+			const h = React.createElement;
+			const narrow = React.useSyncExternalStore(watchDrawerWidth, narrowLayout);
+			const [expanded, setExpanded] = React.useState(true);
+			if (!narrow && !window.DshTavernNative) return null;
+			return h("section", { className: "dsh-tavern-unread" },
+				h("button", { type: "button", className: "dsh-tavern-unread-toggle", "aria-expanded": expanded, onClick: () => setExpanded(!expanded) },
+					label, h("span", { className: "dsh-tavern-unread-badge" }, sessions.size),
+					h("span", { "aria-hidden": true }, expanded ? "⌃" : "⌄")),
+				expanded ? h("div", { className: "dsh-tavern-unread-list" }, Array.from(sessions.values(), item => {
+					const name = title(item);
+					return h("button", { key: item.sessionId, type: "button", disabled: busy, onClick: () => open(item),
+						title: item.cardName ? item.cardName + " · " + name : name },
+						item.cardName ? h("span", { className: "dsh-tavern-unread-card" }, item.cardName) : null,
+						h("span", null, name), h("span", { "aria-hidden": true }, "→"));
+				})) : null);
+		}
+
 		// 历史列表一次只挂一屏多的行。抽屉展开那一帧的排版量随行数线性增长：4x CPU
 		// 节流下 40 条约 15ms、120 条约 60ms、300 条约 150ms，正好压在 .24s 滑入动画上。
 		// 窗口随滚动变大，行是按屏追加的，展开永远只排第一屏。
@@ -2090,6 +2113,30 @@
 				const live = liveStatus && typeof liveStatus.get === "function" ? liveStatus.get(sessionId) : null;
 				return !!(live && live.running);
 			}
+			// The host acknowledges a reply only in the open, focused main view. Neither a
+			// preview nor an attempted switch should clear it. Include rows outside the DOM window.
+			const unread = React.useMemo(() => {
+				const items = activeHistory.filter(item => {
+					const status = liveStatus.get(item.sessionId);
+					return status?.completionUnread && !status.running && !status.completionFailed;
+				});
+				return new Map(sortTavernHistoryByActivity(items, summaries).map(item => [item.sessionId, item]));
+			}, [activeHistory, summaries, liveStatus]);
+			const unreadLabel = globalThis.__dshTavernT?.("sidebar.unreadReplies") ?? "未读回复";
+			const replyBadge = globalThis.__dshTavernT?.("sidebar.newReply") ?? "新回复";
+			function unreadTitle(item) {
+				return compactTavernHistoryTitle(historyTitle(item, summaries[item.sessionId]), item.cardName);
+			}
+			function unreadGroupLabel(items) {
+				if (!unread.size) return "";
+				const count = items.reduce((n, item) => n + Number(unread.has(item.sessionId)), 0);
+				return count ? (globalThis.__dshTavernT?.("sidebar.unreadCount", { count, total: items.length }) ?? count + "/" + items.length + " 未读") : "";
+			}
+			async function openHistoryItem(item) {
+				setMenuSession(null);
+				try { await openSidebarConversation(item); }
+				catch (err) { setError(String(err && err.message || err)); }
+			}
 			// 先展示索引里已有的预览，旧数据在后台补齐后就地替换。
 			function historyPreview(item, summary) {
 				return formatTavernHistoryPreview(item && item.preview !== undefined ? item.preview : (summary && summary.preview));
@@ -2117,16 +2164,14 @@
 				const menuOpen = menuSession === item.sessionId;
 				return h("div", { key: item.sessionId, ref: menuOpen ? historyMenu.root : undefined, onKeyDown: menuOpen ? historyMenu.keys : undefined,
 					"data-native-session": item.sessionId, className: "dsh-tavern-side-row" + (current === item.sessionId ? " active" : "") + (generating ? " is-generating" : "") + (preview.hasPreview ? " has-preview" : "") },
-					h("button", { className: "dsh-tavern-side-row-main", disabled: busy, title: preview.hasPreview && !expanded ? preview.detailText : undefined, onClick: async function () {
+					h("button", { className: "dsh-tavern-side-row-main", disabled: busy, title: preview.hasPreview && !expanded ? preview.detailText : undefined, onClick: function () {
 						if (archived) { setMenuSession(menuOpen ? null : item.sessionId); return; }
-						setMenuSession(null);
-						try {
-							await openSidebarConversation(item);
-						} catch (err) { setError(String(err && err.message || err)); }
+						return openHistoryItem(item);
 					} },
 						h("div", { className: "dsh-tavern-side-row-name" },
 							generating ? h("span", { className: "dsh-tavern-side-row-spinner", role: "status", "aria-label": (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成") }, h(Spinner, {})) : null,
-							h("span", { className: "dsh-tavern-side-row-title" }, title)),
+							h("span", { className: "dsh-tavern-side-row-title" }, title),
+							unread.has(item.sessionId) ? h("span", { className: "dsh-tavern-unread-badge" }, replyBadge) : null),
 						preview.hasPreview ? h("div", { className: "dsh-tavern-side-row-preview" + (expanded ? " expanded" : ""), "aria-hidden": "true" }, preview.detailText) : null,
 						!play || expanded ? h("div", { className: "dsh-tavern-side-row-meta" },
 							h("span", null, item.mode === "card" ? (item.cardPath ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.fe245297", { p0: item.cardName }) : ("已创建：" + item.cardName))) : (globalThis.__dshTavernT?.("sidebar.b35e0604") ?? "尚未创建正式人物卡")) : modeLabel(item.mode || "story")),
@@ -2165,6 +2210,7 @@
 				return function () { window.removeEventListener("dsh-tavern-play-card", onPlayCard); window.removeEventListener("dsh-tavern-manage-saves", onManageSaves); };
 			}, []);
 			function renderHistoryGroup(group, expanded, toggle) {
+				const reminder = expanded ? "" : unreadGroupLabel(group.items);
 				return h("section", { key: group.key, className: "dsh-tavern-history-group" },
 					h(HistoryGroupHead, { group: group, expanded: expanded, busy: busy,
 						onToggle: function () { toggle(); setMenuSession(null); },
@@ -2173,7 +2219,8 @@
 					}, h("span", { className: "dsh-tavern-history-group-chevron", "aria-hidden": true }, sidebarIcon("IconChevronRightOutlineRegular", 14, "▸")),
 						// A collapsed group hides its rows, so its head carries the same mark when one of them generates.
 						group.items.some(function (item) { return sessionGenerating(item.sessionId); }) ? h("span", { className: "dsh-tavern-history-group-spinner", role: "status", "aria-label": (globalThis.__dshTavernT?.("sidebar.fde439fe") ?? "有对话正在生成") }, h(Spinner, {})) : null,
-						h("span", { className: "dsh-tavern-history-group-name" }, group.name), h("span", { className: "dsh-tavern-history-group-count" }, group.items.length)),
+						h("span", { className: "dsh-tavern-history-group-name" }, group.name),
+						h("span", { className: "dsh-tavern-history-group-count" + (reminder ? " is-unread" : "") }, reminder || group.items.length)),
 					
 					expanded ? h("div", { className: "dsh-tavern-history-group-items" }, group.items.slice(0, historyWindow).map(function (item) { return renderHistoryRow(item, group.name); })) : null);
 			}
@@ -2192,6 +2239,7 @@
 				hasMoreHistory: () => archiveExpanded && orderedArchivedHistory.length > historyWindow ||
 					(uiMode === "play" ? groupedActiveHistory.some(group => historyGroupState[group.key] && group.items.length > historyWindow) : orderedActiveHistory.length > historyWindow),
 				history: orderedActiveHistory,
+				unread, unreadLabel, replyBadge, unreadGroupLabel, unreadTitle,
 				archived: archiveExpanded ? orderedArchivedHistory : [],
 				nativeDismiss,
 				manage: openHistoryManager,
@@ -2939,6 +2987,7 @@
 				h("div", { className: "dsh-tavern-side-title dsh-tavern-history-heading" },
 					h("span", { ref: headingTextRef }, uiMode === "play" ? (globalThis.__dshTavernT?.("sidebar.b0374ac6") ?? "游玩历史") : activePluginMode ? activePluginMode.modeTab.historyLabel : (globalThis.__dshTavernT?.("sidebar.662d7016") ?? "卡片历史")),
 					h("button", { type: "button", className: "dsh-tavern-history-action", "aria-haspopup": "dialog", disabled: busy || !hasHistoryInMode, onClick: openHistoryManager }, (globalThis.__dshTavernT?.("common.4989b5cf") ?? "管理"))),
+				!collapsed && unread.size ? h(UnreadReplies, { key: uiMode, sessions: unread, label: unreadLabel, busy, open: openHistoryItem, title: unreadTitle }) : null,
 				h("div", { ref: sideListRef, className: "dsh-tavern-side-list", onScroll: onSideListScroll }, rows.length || archiveGroup ? rows : h(EmptyState, { noun: uiMode === "play" ? (globalThis.__dshTavernT?.("sidebar.5ad7ebe4") ?? "游玩对话") : activePluginMode ? activePluginMode.modeTab.emptyNoun : (globalThis.__dshTavernT?.("sidebar.a131bc01") ?? "卡片工作台对话") }), archiveGroup),
 				deleteNotice ? h("div", { role: "status", style: { padding: "4px 12px" } }, deleteNotice) : null,
 				!picking && error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,

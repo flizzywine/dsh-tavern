@@ -35,6 +35,7 @@ final class NativeSidebar extends LinearLayout {
     private final ListView list;
     private final TextView empty;
     private final History history = new History();
+    private final UnreadReplies unread;
     private final Map<String, NativeSessionDrawer.Row> rows = new HashMap<>();
     private JSONArray entries;
     private boolean more;
@@ -63,6 +64,8 @@ final class NativeSidebar extends LinearLayout {
         top = column();
         bottom = column();
         addView(top, MATCH, WRAP);
+        unread = new UnreadReplies();
+        addView(unread, MATCH, WRAP);
         list = root.sessionList();
         list.setDivider(null);
         list.setDividerHeight(dp(2));
@@ -198,6 +201,7 @@ final class NativeSidebar extends LinearLayout {
             v.setSelected(i == activeMode);
             v.setTypeface(i == activeMode ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
+        unread.bind(layout.optJSONObject("unread"), changed);
         history.notifyDataSetChanged();
         if (changed || !motion) {
             if (changed) modeIndicator.requestLayout();
@@ -365,6 +369,83 @@ final class NativeSidebar extends LinearLayout {
         bottom.addView(buttons, MATCH, WRAP);
     }
 
+    /** Stays above the scrolling history, including when a card group is closed. */
+    private final class UnreadReplies extends LinearLayout {
+        final TextView toggle = line("", 13, true);
+        final ListView jumps = root.sessionList();
+        JSONArray items;
+        String label;
+        boolean expanded = true;
+        final BaseAdapter adapter = new BaseAdapter() {
+            public int getCount() { return items == null ? 0 : items.length(); }
+            public JSONObject getItem(int i) { return items.optJSONObject(i); }
+            public long getItemId(int i) { return i; }
+            public View getView(int i, View recycled, ViewGroup parent) {
+                LinearLayout cell = (LinearLayout) recycled;
+                if (cell == null) {
+                    cell = bar();
+                    cell.setPadding(dp(8), 0, dp(8), 0);
+                    cell.addView(line("", 12, false), WRAP, dp(38));
+                    cell.addView(line("", 12, false), flex(dp(38)));
+                    cell.addView(line("→", 14, false), WRAP, dp(38));
+                }
+                JSONObject item = getItem(i);
+                NativeSessionDrawer.Row row = rows.get(item.optString("session"));
+                TextView card = (TextView) cell.getChildAt(0);
+                card.setMaxWidth(parent.getWidth() / 3);
+                card.setText(row == null || row.card.isEmpty() ? "" : row.card + "  ·  ");
+                card.setTextColor(accent);
+                TextView name = (TextView) cell.getChildAt(1);
+                name.setText(item.optString("name"));
+                name.setTextColor(ink);
+                ((TextView) cell.getChildAt(2)).setTextColor(accent);
+                return cell;
+            }
+        };
+
+        UnreadReplies() {
+            super(NativeSidebar.this.getContext());
+            setOrientation(VERTICAL);
+            setVisibility(GONE);
+            toggle.setPadding(dp(8), 0, dp(8), 0);
+            toggle.setOnClickListener(v -> { expanded = !expanded; updateToggle(); });
+            addView(toggle, MATCH, dp(38));
+            jumps.setDivider(null);
+            jumps.setAdapter(adapter);
+            jumps.setOnItemClickListener((parent, view, i, id) -> {
+                JSONObject item = (JSONObject) adapter.getItem(i);
+                root.select(rows.get(item == null ? "" : item.optString("session")));
+            });
+            addView(jumps, MATCH, WRAP);
+        }
+
+        private void updateToggle() {
+            toggle.setText(label + "  " + adapter.getCount() + (expanded ? "    ︿" : "    ﹀"));
+            jumps.setVisibility(expanded ? VISIBLE : GONE);
+        }
+
+        void bind(JSONObject spec, boolean modeChanged) {
+            items = spec == null ? null : spec.optJSONArray("items");
+            adapter.notifyDataSetChanged();
+            if (adapter.getCount() == 0) { setVisibility(GONE); return; }
+            if (modeChanged || getVisibility() == GONE) {
+                expanded = true;
+                jumps.setSelection(0);
+            }
+            setVisibility(VISIBLE);
+            setBackground(shape(selected, 9, border));
+            toggle.setTextColor(accent);
+            label = spec.optString("label");
+            updateToggle();
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int height = dp(38) * Math.min(3, adapter.getCount());
+            jumps.getLayoutParams().height = Math.min(height, Math.max(dp(38), MeasureSpec.getSize(heightSpec) / 5));
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
     private final class GroupCell extends LinearLayout {
         final TextView arrow = line("›", 16, false);
         final TextView name = line("", 13, true);
@@ -406,7 +487,11 @@ final class NativeSidebar extends LinearLayout {
             arrow.setTextColor(muted);
             name.setTextColor(ink);
             name.setText(item.optString("name"));
-            count.setTextColor(muted);
+            boolean unread = item.optBoolean("unread");
+            count.setTextColor(unread ? accent : muted);
+            count.setBackground(unread ? shape(selected, 6, 0) : null);
+            int inset = unread ? dp(6) : 0;
+            count.setPadding(inset, dp(2), inset, dp(2));
             count.setText(item.optString("count"));
             setOnClickListener(v -> action(group, false));
         }
@@ -433,7 +518,12 @@ final class NativeSidebar extends LinearLayout {
                 cell.setPadding(dp(8), 0, dp(2), 0);
                 LinearLayout body = column();
                 body.setPadding(0, dp(6), dp(4), dp(6));
-                body.addView(line("", 13, false), MATCH, dp(18));
+                LinearLayout headline = bar();
+                headline.addView(line("", 13, false), flex(dp(20)));
+                TextView badge = line("", 11, true);
+                badge.setPadding(dp(6), 0, dp(6), 0);
+                headline.addView(badge, WRAP, dp(20));
+                body.addView(headline, MATCH, WRAP);
                 TextView preview = line("", 11, false);
                 preview.setSingleLine(false);
                 preview.setPadding(0, dp(1), 0, 0);
@@ -448,7 +538,15 @@ final class NativeSidebar extends LinearLayout {
             }
             NativeSessionDrawer.Row row = rows.get(item.optString("session"));
             LinearLayout body = (LinearLayout) cell.getChildAt(0);
-            TextView title = (TextView) body.getChildAt(0), preview = (TextView) body.getChildAt(1);
+            LinearLayout headline = (LinearLayout) body.getChildAt(0);
+            TextView title = (TextView) headline.getChildAt(0), badge = (TextView) headline.getChildAt(1);
+            badge.setText(item.optString("badge"));
+            badge.setVisibility(badge.length() > 0 ? VISIBLE : GONE);
+            if (badge.length() > 0) {
+                badge.setTextColor(accent);
+                badge.setBackground(shape(selected, 6, border));
+            }
+            TextView preview = (TextView) body.getChildAt(1);
             TextView meta = (TextView) body.getChildAt(2), expand = (TextView) cell.getChildAt(1);
             TextView more = (TextView) cell.getChildAt(2);
             title.setText((row != null && row.pinned ? "↑  " : "") + (item.optBoolean("generating") ? "◌  " : "") + item.optString("name"));

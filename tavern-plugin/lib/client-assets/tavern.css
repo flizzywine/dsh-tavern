@@ -826,6 +826,28 @@ body.dsh-tavern-shell-active .dsh-tavern-sidebar .dsh-tavern-mode-switch[data-sl
 .dsh-tavern-side-row-menu button.danger { color: #c34f4f; }
 .dsh-tavern-side-row-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: bold; color: color-mix(in srgb, var(--dsw-alias-label-primary) 75%, var(--dsw-alias-label-secondary)); }
 .dsh-tavern-side-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-tavern-unread-badge, .dsh-tavern-history-group-count.is-unread {
+  flex: none; padding: 0 7px; border-radius: 6px; font-size: 11px; line-height: 19px; font-weight: 600;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.dsh-tavern-unread-badge { background: var(--dsh-ui-accent, #3664c9); color: var(--dsh-ui-on-accent, white); }
+.dsh-tavern-side-row-name .dsh-tavern-unread-badge { margin-left: auto; }
+.dsh-tavern-history-group-count.is-unread, .dsh-tavern-unread {
+  opacity: 1; background: var(--dsh-ui-accent-soft, #3664c91c); color: var(--dsh-ui-accent, #3664c9);
+}
+.dsh-tavern-unread { flex: none; border: 1px solid var(--dsh-ui-accent-border, #3664c94d); border-radius: 10px; padding: 3px; margin: 1px 2px 6px; }
+.dsh-tavern-unread button {
+  display: flex; align-items: center; gap: 7px; width: 100%; min-height: 36px; box-sizing: border-box;
+  padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.dsh-tavern-unread button:is(:hover, :active) { background: var(--dsh-ui-hover, #8882); }
+.dsh-tavern-unread button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.dsh-tavern-unread button:disabled { opacity: .55; cursor: default; }
+.dsh-tavern-unread .dsh-tavern-unread-toggle { font-size: 13px; font-weight: 600; }
+.dsh-tavern-unread button span:last-child { margin-left: auto; color: var(--dsh-ui-accent, #3664c9); }
+.dsh-tavern-unread-list { max-height: clamp(36px, 18dvh, 112px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; color: var(--dsh-ui-text, CanvasText); font-size: 12px; }
+.dsh-tavern-unread-list span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-tavern-unread-list .dsh-tavern-unread-card { flex: none; max-width: 34%; padding-right: 7px; border-right: 1px solid var(--dsh-ui-accent-border, #3664c94d); color: var(--dsh-ui-accent, #3664c9); }
 /* A conversation the host is generating in: the house spinner before the title, 「生成中」 in place of the time.
    The Tavern sidebar occupies sidebar.workspaces, so the host's session tree (and its 进行中 StateDot) is not on
    screen; the row is where that state has to live. */
@@ -5279,6 +5301,9 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   }
   body.dsh-tavern-shell-active .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-meta {
     grid-column: 1 / -1; grid-row: 3; margin-top: 3px; gap: 6px; padding-right: 0;
+  }
+  body.dsh-tavern-shell-active .dsh-tavern-side-row-main:has(.dsh-tavern-unread-badge) .dsh-tavern-side-row-meta {
+    grid-column: 1 / -1; grid-row: 3; overflow: hidden;
   }
   body.dsh-tavern-shell-active .dsh-tavern-side-row-preview {
     grid-column: 1 / -1; grid-row: 2; margin-top: 2px; font-size: 11px; line-height: 1.38;

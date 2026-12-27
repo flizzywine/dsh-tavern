@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebView;
 import android.widget.ListView;
 import android.widget.TextView;
 import org.json.JSONObject;
@@ -116,5 +117,42 @@ public final class NativeSidebarTest extends Instrumentation {
         sidebar.bind(card, "", Collections.emptyList());
         layout(sidebar, 1080);
         check(!((View) field(sidebar, "modeIndicator")).isShown(), "removed extension still selected");
+
+        WebView web = new WebView(activity);
+        root.attach(web);
+        activity.setContentView(root);
+        JSONObject snapshot = new JSONObject("{collapsed:true,active:'A',"
+                + "rows:[{id:'A',card:'书店',title:'开局'},{id:'B',card:'书店',title:'雨夜'}]}");
+        play.put("entries", new org.json.JSONArray("[{group:{id:'g'},name:'书店',unread:true,count:'1/2 未读'},"
+                + "{session:'B',name:'雨夜',badge:'新回复'},{session:'A',name:'开局'}]"));
+        play.put("unread", new JSONObject("{label:'未读回复',items:[{session:'B',name:'雨夜'}]}"));
+        root.update(snapshot.put("layout", play));
+        layout(root, 800);
+        NativeSidebar mounted = (NativeSidebar) field(root, "sidebar");
+        View shelf = (View) field(mounted, "unread");
+        TextView toggle = (TextView) field(shelf, "toggle");
+        ListView jumps = (ListView) field(shelf, "jumps");
+        check(toggle.getText().toString().contains("未读回复  1") && jumps.getHeight() > 0, "missing unread shelf");
+        toggle.performClick();
+        root.update(snapshot);
+        check(jumps.getVisibility() == View.GONE, "refresh expanded shelf");
+        toggle.performClick();
+        list = (ListView) field(mounted, "list");
+        group = list.getAdapter().getView(0, null, list);
+        check(((TextView) field(group, "count")).getText().equals("1/2 未读"), "missing group count");
+        ViewGroup cell = (ViewGroup) list.getAdapter().getView(1, null, list);
+        ViewGroup body = (ViewGroup) cell.getChildAt(0);
+        TextView badge = (TextView) ((ViewGroup) body.getChildAt(0)).getChildAt(1);
+        check(badge.getVisibility() == View.VISIBLE && badge.getText().equals("新回复"), "missing badge");
+        check(list.getAdapter().getView(2, cell, list) == cell && badge.getVisibility() == View.GONE,
+                "recycled row kept previous badge");
+        play.remove("unread");
+        root.update(snapshot);
+        check(shelf.getVisibility() == View.GONE, "empty shelf still occupies space");
+        play.put("unread", new JSONObject("{label:'未读回复',items:[{session:'B',name:'雨夜'}]}"));
+        root.update(snapshot);
+        jumps.performItemClick(jumps.getAdapter().getView(0, null, jumps), 0, 0);
+        check("B".equals(field(root, "pendingSession")), "unread jump opened the wrong conversation");
+        web.destroy();
     }
 }
