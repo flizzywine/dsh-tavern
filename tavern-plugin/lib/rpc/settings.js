@@ -103,6 +103,7 @@ export function createSettingsHandlers(deps) {
         tavernSettingsPending = (async () => {
           const settings = await readTavernSettings()
           return {
+            whiteGloveAvailable: deps.pluginApi?.writingPreparation?.hasAny?.() === true,
             bodyGenerationProviders: await deps.pluginApi?.bodyGenerators?.list(),
             settings,
             modModelSlots: await slotDeclarations(),

@@ -242,12 +242,33 @@ test('新局初始化按全局默认开关写入 whiteGloveEnabled，并联动�
   assert.equal(await api.writingPreparation.forGame('legacy-saved-off'), null)
 })
 
+test('未加载白手套时隐藏已开启的默认开关，插件加载和卸载后同步更新', async t => {
+  const settings = presentTavernSettings({ defaultPlaySettings: { whiteGloveEnabled: true } }, {})
+  let whiteGloveAvailable = false
+  const { page } = await openTavernSettings(t, {
+    respond(method) {
+      if (method === 'getTavernSettings') return { settings, whiteGloveAvailable, modelCatalog: [] }
+    }
+  })
+  const toggle = page.getByRole('switch', { name: '白手套默认开启', exact: true })
+  await page.getByRole('switch', { name: '联网搜索', exact: true }).waitFor()
+  assert.equal(await toggle.count(), 0)
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('dsh-tavern-user-plugins-changed')))
+  whiteGloveAvailable = true
+  await refresh()
+  await toggle.waitFor()
+  assert.equal(await toggle.isChecked(), true)
+  whiteGloveAvailable = false
+  await refresh()
+  await toggle.waitFor({ state: 'detached' })
+})
+
 test('全局设置 UI 默认关闭「白手套默认开启」，切换后保存 defaultPlaySettings.whiteGloveEnabled', async t => {
   let document = {}
   const read = () => presentTavernSettings(document, {})
   const { page, calls } = await openTavernSettings(t, {
     respond(method, args) {
-      if (method === 'getTavernSettings') return { settings: read(), modelCatalog: [], releaseCapabilities: {} }
+      if (method === 'getTavernSettings') return { settings: read(), whiteGloveAvailable: true, modelCatalog: [], releaseCapabilities: {} }
       if (method === 'updateTavernSettings') {
         document = applyTavernSettingsPatch(document, args.patch)
         return { settings: read() }
@@ -288,6 +309,7 @@ test('白手套侧栏面板顶部注入「默认开启白手套（新对局生�
   let stateIndex = 0
   const ReactMock = {
     Fragment: 'Fragment',
+    useMemo: factory => factory(),
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState(initial) {
       const idx = stateIndex++
