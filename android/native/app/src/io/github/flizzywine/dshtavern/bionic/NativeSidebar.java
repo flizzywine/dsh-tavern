@@ -371,10 +371,12 @@ final class NativeSidebar extends LinearLayout {
 
     /** Stays above the scrolling history, including when a card group is closed. */
     private final class UnreadReplies extends LinearLayout {
+        private static final int MAX_ROWS = 3;
+        final int rowHeight = dp(38);
         final TextView toggle = line("", 13, true);
         final ListView jumps = root.sessionList();
         JSONArray items;
-        String label;
+        String summary;
         boolean expanded = true;
         final BaseAdapter adapter = new BaseAdapter() {
             public int getCount() { return items == null ? 0 : items.length(); }
@@ -385,9 +387,9 @@ final class NativeSidebar extends LinearLayout {
                 if (cell == null) {
                     cell = bar();
                     cell.setPadding(dp(8), 0, dp(8), 0);
-                    cell.addView(line("", 12, false), WRAP, dp(38));
-                    cell.addView(line("", 12, false), flex(dp(38)));
-                    cell.addView(line("→", 14, false), WRAP, dp(38));
+                    cell.addView(line("", 12, false), WRAP, rowHeight);
+                    cell.addView(line("", 12, false), flex(rowHeight));
+                    cell.addView(line("", 14, false), WRAP, rowHeight);
                 }
                 JSONObject item = getItem(i);
                 NativeSessionDrawer.Row row = rows.get(item.optString("session"));
@@ -398,7 +400,10 @@ final class NativeSidebar extends LinearLayout {
                 TextView name = (TextView) cell.getChildAt(1);
                 name.setText(item.optString("name"));
                 name.setTextColor(ink);
-                ((TextView) cell.getChildAt(2)).setTextColor(accent);
+                TextView jump = (TextView) cell.getChildAt(2);
+                int count = unreadCount(item);
+                jump.setText(count > 1 ? count + "  →" : "→");
+                jump.setTextColor(accent);
                 return cell;
             }
         };
@@ -409,7 +414,7 @@ final class NativeSidebar extends LinearLayout {
             setVisibility(GONE);
             toggle.setPadding(dp(8), 0, dp(8), 0);
             toggle.setOnClickListener(v -> { expanded = !expanded; updateToggle(); });
-            addView(toggle, MATCH, dp(38));
+            addView(toggle, MATCH, rowHeight);
             jumps.setDivider(null);
             jumps.setAdapter(adapter);
             jumps.setOnItemClickListener((parent, view, i, id) -> {
@@ -419,12 +424,16 @@ final class NativeSidebar extends LinearLayout {
             addView(jumps, MATCH, WRAP);
         }
 
+        private int unreadCount(JSONObject item) {
+            return Math.max(1, item.optInt("unreadCount", 1));
+        }
+
         private void updateToggle() {
-            toggle.setText(label + "  " + adapter.getCount() + (expanded ? "    ︿" : "    ﹀"));
+            toggle.setText(summary + (expanded ? "    ︿" : "    ﹀"));
             jumps.setVisibility(expanded ? VISIBLE : GONE);
         }
 
-        void bind(JSONObject spec, boolean modeChanged) {
+        void bind(JSONObject spec, boolean modeChanged) throws JSONException {
             items = spec == null ? null : spec.optJSONArray("items");
             adapter.notifyDataSetChanged();
             if (adapter.getCount() == 0) { setVisibility(GONE); return; }
@@ -435,13 +444,20 @@ final class NativeSidebar extends LinearLayout {
             setVisibility(VISIBLE);
             setBackground(shape(selected, 9, border));
             toggle.setTextColor(accent);
-            label = spec.optString("label");
+            int total = 0;
+            for (int i = 0; i < items.length(); i++) total += unreadCount(items.getJSONObject(i));
+            summary = spec.optString("label") + "  " + total;
             updateToggle();
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            int height = dp(38) * Math.min(3, adapter.getCount());
-            jumps.getLayoutParams().height = Math.min(height, Math.max(dp(38), MeasureSpec.getSize(heightSpec) / 5));
+            // Leave most of the space below the header for history, even in landscape.
+            int rows = Math.min(MAX_ROWS, adapter.getCount());
+            if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
+                int available = MeasureSpec.getSize(heightSpec);
+                rows = Math.min(rows, Math.max(1, available / (3 * rowHeight)));
+            }
+            jumps.getLayoutParams().height = rows * rowHeight;
             super.onMeasure(widthSpec, heightSpec);
         }
     }
