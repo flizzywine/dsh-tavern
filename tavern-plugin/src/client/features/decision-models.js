@@ -82,9 +82,12 @@ function DecisionEditor({askConfirm}) {
 			failure ? h("span",{role:"alert"},failure) : h("span",{role:"status"},busy ? "处理中…" : notice))));
 }
 
-// 设置 › 模型 › 决策模型: a heading of the same rank as the host's 模型, under 添加模型提供商 through the host's own
-// settings.models.footer slot. The connections are not tied to any one plugin, so they live on the models page.
+// 设置 › 模型 › 决策模型: delegates to the shared self-contained TSX component
+// used by both desktop DSH settings.models.footer and Mobile Shell.
 function DecisionModelsSection() {
+	if (typeof tavernModernUi !== "undefined" && tavernModernUi?.settings?.DecisionModelsSection) {
+		return React.createElement(tavernModernUi.settings.DecisionModelsSection);
+	}
 	const askConfirm = useTavernConfirm();
 	return React.createElement(tavernModernUi.TavernUiRoot, null, React.createElement("section", {className:"dsh-decision-sec", "aria-labelledby":"dsh-decision-title"},
 		React.createElement("h2", {id:"dsh-decision-title", className:"dsh-decision-title"}, "决策模型"),

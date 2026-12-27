@@ -66,6 +66,7 @@ export function MobilePersistentStatusRuntime({
         persistent
         minHeight={96}
         maxHeight={560}
+        variables={(view as any)?.variables || (view as any)?.mvuVariables}
         executeSlash={executeSlash}
       />
     </Stack>

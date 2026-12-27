@@ -63,6 +63,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   const extStartGroups = []
   const extScriptReaders = []
   const extReceiptSummaries = []
+  const extMessageActions = []
   const addExtItem = (list, item) => {
     list.push(item)
     extNotify()
@@ -78,6 +79,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
     turnViews: () => extTurnViews.slice(),
     markers: () => extMarkers.slice(),
     mediaRenderers: () => extMediaRenderers,
+    messageActions: () => extMessageActions.slice(),
     variableReceiptSummaries: (sessionId) =>
       extReceiptSummaries.flatMap((fn) => { try { return fn(sessionId) || [] } catch { return [] } }),
     addTurnView: (item) => addExtItem(extTurnViews, item),
@@ -90,6 +92,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
     addStartGroup: (item) => addExtItem(extStartGroups, item),
     addScriptReaderExtension: (item) => addExtItem(extScriptReaders, item),
     addVariableReceiptSummary: (fn) => addExtItem(extReceiptSummaries, fn),
+    addMessageAction: (item) => addExtItem(extMessageActions, item),
   }
   const tavernPluginBoundary = () => React.Fragment
   const useTavernUiExtensions = () => tavernUiExtensions

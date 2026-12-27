@@ -224,6 +224,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
     },
     [api, id],
   )
+  const sessionVars = sessionView?.variables || sessionView?.mvuVariables
   // Draft and token changes must not reparse historical card markup.
   const articles = React.useMemo(
     () =>
@@ -234,10 +235,11 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
           sessionId={id}
           markdown={api.markdown}
           extensions={api.extensions}
+          variables={sessionVars}
           executeSlash={executeSlash}
         />
       )),
-    [rows, id, api.markdown, api.extensions, executeSlash],
+    [rows, id, api.markdown, api.extensions, sessionVars, executeSlash],
   )
   const tail = rows.at(-1)
   const hasStage = Boolean(sessionView?.stageEnabled || sessionView?.assetPack)

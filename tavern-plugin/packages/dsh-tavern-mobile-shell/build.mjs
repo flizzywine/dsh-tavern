@@ -30,12 +30,21 @@ const libraryCss = [
   .map((part) => part[1])
   .join('\n')
 // Extract static declarations during the build. No host loader or remote scripts.
+const panelFiles = [
+  ...['memory-book', 'story-director', 'plot-compass', 'narrative-damper', 'fate-dice'].map((name) => ({
+    name,
+    path: 'packages/dsh-tavern-' + name + '/client.js',
+  })),
+  { name: 'STcontext', path: 'packages/dsh-tavern-STcontext/client.js' },
+  { name: 'tts', path: 'packages/dsh-tavern-tts/lib/client.js', core: true },
+  { name: 'image-bundled', path: 'packages/dsh-tavern-image-bundled/client.js', core: true },
+]
 const panels = await Promise.all(
-  ['memory-book', 'story-director', 'plot-compass', 'narrative-damper', 'fate-dice'].map(async (name) => {
-    const file = await source('packages/dsh-tavern-' + name + '/client.js')
+  panelFiles.map(async ({ name, path: rel, core }) => {
+    const file = await source(rel)
     const declaration = file.match(/window\.__ModuleLoader__\.load\(([\s\S]+)\)\s*;?\s*$/)
     if (!declaration) throw Error('无法读取内置面板 ' + name)
-    return declaration[1]
+    return core ? `Object.assign({core:true},${declaration[1]})` : declaration[1]
   }),
 )
 const result = await build({

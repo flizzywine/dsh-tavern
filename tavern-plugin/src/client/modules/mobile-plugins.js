@@ -115,6 +115,65 @@ function subscribeBuiltinPanels() {
         disposers.push(off)
         return off
       },
+      registerMessageAction(spec) {
+        if (!spec || typeof spec.run !== 'function') return () => {}
+        const off = tavernUiExtensions.addMessageAction?.({ ...spec, owner }) || (() => {})
+        disposers.push(off)
+        return off
+      },
+    }
+    const slots = {
+      register(spec, component) {
+        return { spec, component }
+      },
+      inject(name, factory) {
+        if (name === 'settings.section' && typeof factory === 'function') {
+          try {
+            const reg = factory()
+            if (reg && reg.component) {
+              const label =
+                typeof reg.spec?.label === 'function'
+                  ? reg.spec.label()
+                  : reg.spec?.label || reg.spec?.id || owner
+              const off = add({
+                id: 'settings:' + (reg.spec?.id || owner),
+                withoutSession: true,
+                title: String(label),
+                component: ({ scope }) =>
+                  h(reg.component, { sessions, sessionId: scope?.sessionId, renderSlot: () => null }),
+              })
+              disposers.push(off)
+              return off
+            }
+          } catch (err) {
+            console.warn('插件设置页注册失败', owner, err)
+          }
+        }
+        return () => {}
+      },
+    }
+    const pluginCtx = {
+      tavernUi: ui,
+      slots,
+      get(key) {
+        if (key === 'tavernUi') return ui
+        if (key === 'slots') return slots
+        return undefined
+      },
+      inject(deps, callback) {
+        if (typeof callback === 'function') {
+          try {
+            callback(pluginCtx)
+          } catch (err) {
+            console.warn('插件 inject 初始化失败', owner, err)
+          }
+        }
+      },
+      effect(install) {
+        const stop = typeof install === 'function' ? install() : undefined
+        if (typeof stop === 'function') disposers.push(stop)
+        return stop || (() => {})
+      },
     }
     const modules = new Map([
       ['react', React],
@@ -127,13 +186,7 @@ function subscribeBuiltinPanels() {
         if (!modules.has(name)) throw Error('缺少插件依赖 ' + name)
         return modules.get(name)
       })
-      client.apply({
-        tavernUi: ui,
-        effect(install) {
-          const stop = install()
-          if (typeof stop === 'function') disposers.push(stop)
-        },
-      })
+      client.apply(pluginCtx)
       return dispose
     } catch (error) {
       dispose()
@@ -146,13 +199,14 @@ function subscribeBuiltinPanels() {
       const { plugins } = await rpc('listUserPlugins', {})
       if (token !== revision) return
       for (const plugin of builtinPanels) {
-        const active = plugins.some(
-          (row) =>
-            row.packageName === plugin.id &&
-            row.source?.kind === 'builtin' &&
-            row.enabled &&
-            row.state === 'loaded',
-        )
+        const active =
+          plugin.core === true ||
+          plugins.some(
+            (row) =>
+              (row.packageName === plugin.id || row.id === plugin.id) &&
+              row.enabled &&
+              row.state === 'loaded',
+          )
         if (!active) {
           mounted.get(plugin.id)?.()
           mounted.delete(plugin.id)
@@ -160,7 +214,7 @@ function subscribeBuiltinPanels() {
           try {
             mounted.set(plugin.id, mount(plugin))
           } catch (error) {
-            tavernErrorHub.report(plugin.id, error)
+            console.warn('内置插件挂载失败', plugin.id, error)
           }
         }
       }

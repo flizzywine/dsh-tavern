@@ -93,12 +93,14 @@ export function StoryTurnBody({
   sessionId,
   markdown,
   extensions,
+  variables,
   executeSlash,
 }: {
   row: StoryRowLike
   sessionId: string
   markdown?: (text: string) => React.ReactNode
   extensions?: ChatPluginExtensions
+  variables?: Record<string, unknown>
   executeSlash?: SlashExecutor
 }) {
   const [receiptOpen, setReceiptOpen] = useState(false)
@@ -153,6 +155,7 @@ export function StoryTurnBody({
                   html={html}
                   title={row.floorNo ? `第 ${row.floorNo} 楼互动卡片` : '互动卡片'}
                   sessionId={sessionId}
+                  variables={variables}
                   executeSlash={executeSlash}
                 />
               )
