@@ -852,6 +852,31 @@ test('等待自动或手动退出时可取消当前切换，收到助手确认�
   }
 })
 
+test('取消切换遇到 switch-expired 时立即刷新完整状态并干净收敛到已取消切换', async () => {
+  const base = { appKind: 'desktop', desktopApp: true, linkTargetName: 'tavern', backups: ['desktop.fresh-test'],
+    profiles: [tavernProfile] }
+  let status = { ...base, lastResult: { status: 'pending', mode: 'unlink', stamp: 'current', closesApp: true } }
+  const page = await mount(status, [], { rpc: async (endpoint, payload) => {
+    if (endpoint === 'cancel-switch') {
+      assert.deepEqual(payload, { stamp: 'current' })
+      status = { ...base, lastResult: { status: 'cancelled', mode: 'unlink', stamp: 'current' } }
+      return { ok: false, error: { code: 'switch-expired', message: '本次切换已结束或无法取消，请刷新后查看结果。' } }
+    }
+    return { ok: true, value: endpoint === 'status' ? status : [] }
+  } })
+  try {
+    const cancel = namedButton(page, '取消切换')
+    await page.act(async () => { cancel.click() })
+    assert.equal(page.calls.filter(([name]) => name === 'cancel-switch').length, 1)
+    assert.deepEqual(page.calls.filter(([name]) => name === 'status').at(-1), ['status', {}])
+    assert.match(page.text(), /已取消切换/)
+    assert.doesNotMatch(page.text(), /操作失败|本次切换已结束/)
+    assert.equal(page.dom.window.document.querySelector('[role="alert"]'), null)
+    assert.equal(page.button().textContent, '重启并切换到原版 DSH')
+    assert.equal(page.button().disabled, false)
+  } finally { await page.dispose() }
+})
+
 test('备份启动器损坏时说明原因并隐藏恢复按钮', async () => {
   const page = await mount({ appKind: 'desktop', desktopApp: true, linkTargetName: 'tavern', backups: ['desktop.fresh-test'],
     profiles: [tavernProfile], backupError: '原版备份中的酒馆启动器缺失' })

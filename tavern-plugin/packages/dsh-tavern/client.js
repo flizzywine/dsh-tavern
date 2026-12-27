@@ -584,6 +584,7 @@ window.__ModuleLoader__.load({
               }
               if (['failed', 'succeeded', 'cancelled'].includes(lastResult.status)) {
                 setApplied(null)
+                setFailure(null)
                 return
               }
               if (pendingSwitch && lastResult.stamp !== pendingSwitch) setApplied(null)
@@ -683,7 +684,21 @@ window.__ModuleLoader__.load({
         setFailure(null)
         try {
           const result = await call('cancel-switch', { stamp })
-          if (result?.ok !== true) throw new Error(describeFailure(result?.error))
+          if (result?.ok !== true) {
+            if (result?.error?.code === 'switch-expired') {
+              try {
+                const fresh = await call('status', {})
+                if (fresh?.ok === true && fresh.value?.lastResult && ['failed', 'succeeded', 'cancelled'].includes(fresh.value.lastResult.status)) {
+                  setStatus(fresh.value)
+                  setApplied(null)
+                  setFailure(null)
+                  setCancellingStamp(null)
+                  return
+                }
+              } catch {}
+            }
+            throw new Error(describeFailure(result?.error))
+          }
         } catch (error) {
           setCancellingStamp(null)
           setFailure(describeFailure(error))

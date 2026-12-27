@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import test from 'node:test'
 import { openTavernWindow } from '../bin/tavern-window.mjs'
+import { startService } from '../bin/service-lifecycle.mjs'
 import { assertStandaloneIdle } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -34,7 +35,7 @@ test('快捷方式遇到运行中的独立酒馆或不明记录时不会停服�
     const calls = []
     await assert.rejects(openTavernWindow({
       host: 'desktop', root, findDesktop: () => '/fake/DeepSeek Harness',
-      start: () => calls.push('start'), stop: () => calls.push('stop'), open: () => calls.push('open'),
+      start: () => calls.push('start'), open: () => calls.push('open'),
     }), /独立酒馆服务/)
     assert.deepEqual(calls, [])
     assert.equal(readFileSync(file, 'utf8'), value)
@@ -139,8 +140,207 @@ test('独立服务启动与切换互斥，已链接的桌面不能另起服务',
   assert.equal(existsSync(pending), false)
 })
 
+test('assertStandaloneIdle 根据进程身份区分复用 PID、同进程与未知结果，且不修改服务记录', t => {
+  const root = createLinkedDesktopRoot(t)
+  mkdirSync(path.join(root, 'logs'))
+  const file = path.join(root, 'logs', 'tavern.pid.json')
+  const alive = () => {}
+
+  // 最小记录（无 startToken / startedAt）直接 fail closed，不调用 probe。
+  let probed = false
+  writeFileSync(file, JSON.stringify({ pid: process.pid }))
+  assert.throws(
+    () => assertStandaloneIdle(root, { platform: 'win32', kill: alive, probe: () => { probed = true; return { exited: true } } }),
+    error => error.code === 'standalone-busy' && error.message.includes(file),
+  )
+  assert.equal(probed, false)
+
+  // win32/darwin startToken 不匹配 -> 视为 PID 复用，放行且不删记录。
+  const token = '2026-12-27T04:00:00.1234567Z'
+  const rawToken = JSON.stringify({ pid: process.pid, startToken: token })
+  writeFileSync(file, rawToken)
+  assert.doesNotThrow(() => assertStandaloneIdle(root, {
+    platform: 'win32', kill: alive, probe: () => ({ created: '2026-12-27T04:05:00.0000000Z' }),
+  }))
+  assert.equal(readFileSync(file, 'utf8'), rawToken)
+
+  // startToken 匹配 -> standalone-busy，消息包含记录文件路径。
+  assert.throws(
+    () => assertStandaloneIdle(root, { platform: 'win32', kill: alive, probe: () => ({ created: token }) }),
+    error => error.code === 'standalone-busy' && error.message.includes(file),
+  )
+
+  // 探测结果不确定（null）-> fail closed。
+  assert.throws(
+    () => assertStandaloneIdle(root, { platform: 'win32', kill: alive, probe: () => null }),
+    error => error.code === 'standalone-busy' && error.message.includes(file),
+  )
+
+  // 探测报告进程已退出 -> 放行且不删记录。
+  assert.doesNotThrow(() => assertStandaloneIdle(root, {
+    platform: 'win32', kill: alive, probe: () => ({ exited: true }),
+  }))
+  assert.equal(readFileSync(file, 'utf8'), rawToken)
+
+  // startedAt 超出宽限窗口 -> 视为 PID 复用放行；在窗口内 -> standalone-busy。
+  const startedAt = '2026-12-27T04:00:02.000Z'
+  writeFileSync(file, JSON.stringify({ pid: process.pid, startedAt }))
+  assert.doesNotThrow(() => assertStandaloneIdle(root, {
+    platform: 'win32', kill: alive, probe: () => ({ created: '2026-12-27T03:59:59.500Z' }),
+  }))
+  assert.throws(
+    () => assertStandaloneIdle(root, { platform: 'win32', kill: alive, probe: () => ({ created: '2026-12-27T04:00:00.000Z' }) }),
+    error => error.code === 'standalone-busy' && error.message.includes(file),
+  )
+  assert.doesNotThrow(() => assertStandaloneIdle(root, {
+    platform: 'win32', kill: alive, probe: () => ({ created: '2026-12-27T04:00:02.002Z' }),
+  }))
+  assert.throws(
+    () => assertStandaloneIdle(root, { platform: 'darwin', kill: alive, probe: () => ({ created: '2026-12-27T03:59:59.000Z' }) }),
+    error => error.code === 'standalone-busy' && error.message.includes(file),
+  )
+  assert.doesNotThrow(() => assertStandaloneIdle(root, {
+    platform: 'darwin', kill: alive, probe: () => ({ created: '2026-12-27T03:59:58.999Z' }),
+  }))
+
+  // linux startToken 不匹配放行；匹配则 fail closed。
+  const linuxRecord = JSON.stringify({ pid: process.pid, startToken: '12345' })
+  writeFileSync(file, linuxRecord)
+  assert.doesNotThrow(() => assertStandaloneIdle(root, {
+    platform: 'linux', kill: alive, probe: () => ({ startToken: '67890' }),
+  }))
+  assert.equal(readFileSync(file, 'utf8'), linuxRecord)
+  assert.throws(
+    () => assertStandaloneIdle(root, { platform: 'linux', kill: alive, probe: () => ({ startToken: '12345' }) }),
+    error => error.code === 'standalone-busy' && error.message.includes(file),
+  )
+})
+
 test('桌面安装和更新也必须检查独立服务，不能静默停服', () => {
   const source = readFileSync(path.join(repoRoot, 'bin', 'profile-installation.mjs'), 'utf8')
   assert.match(source, /host === 'desktop' \|\| host === 'next'\) assertStandaloneIdle\(DSH_ROOT\)/)
   assert.doesNotMatch(source, /stopService\(\{ onlyRecorded: true \}\)/)
+})
+
+test('startService 拦截未完成的安装管理记录，并允许已结束记录继续', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-start-journal-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const stateDir = path.join(root, 'profile-bridge')
+  const journal = path.join(stateDir, 'installation-operation.json')
+  mkdirSync(stateDir, { recursive: true })
+  const profileDir = path.join(root, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+
+  for (const content of [JSON.stringify({ schemaVersion: 1, phase: 'moving' }), '{', 'null']) {
+    writeFileSync(journal, content)
+    await assert.rejects(
+      startService({ host: 'desktop', root, profileDir, startProfile: async () => assert.fail('must not start') }),
+      error => error.code === 'recovery-required' && error.recoveryRequired === true && error.message.includes(journal),
+    )
+    assert.equal(existsSync(path.join(stateDir, 'pending')), false)
+  }
+
+  for (const phase of ['completed', 'rolled-back']) {
+    writeFileSync(journal, JSON.stringify({ schemaVersion: 1, phase }))
+    let started = false
+    const result = await startService({
+      host: 'desktop',
+      root,
+      profileDir,
+      startProfile: async () => { started = true; return { ok: true } },
+    })
+    assert.equal(started, true)
+    assert.deepEqual(result, { ok: true })
+    assert.equal(existsSync(path.join(stateDir, 'pending')), false)
+  }
+})
+
+test('startService 在 profiles/desktop 存在但 PROFILE_DIR 缺失时不会抛出 ENOENT', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-start-missing-profile-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(path.join(root, 'profiles', 'desktop'), { recursive: true })
+  const env = { ...process.env, DSH_HOME: root, DSH_TAVERN_RUNTIME_HOST: 'desktop' }
+  await assert.rejects(
+    execFileAsync(process.execPath, ['--input-type=module', '-e',
+      "import { startService } from './bin/service-lifecycle.mjs'; await startService()"], { env, cwd: repoRoot, windowsHide: true }),
+    error => /DSH Tavern 尚未安装/.test(error.stderr || error.message) && !/\bENOENT\b/.test(error.stderr || error.message),
+  )
+  assert.equal(existsSync(path.join(root, 'profile-bridge', 'pending')), false)
+})
+
+test('startService 并发启动等待 standalone-start 锁，切换锁与空目录仍立即报 busy', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-start-lock-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const pending = path.join(root, 'profile-bridge', 'pending')
+  const profileDir = path.join(root, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+
+  // 空 pending 目录 -> 立即报 busy。
+  mkdirSync(pending, { recursive: true })
+  await assert.rejects(
+    startService({ host: 'desktop', root, profileDir, pollMs: 20, timeoutMs: 2000, startProfile: async () => assert.fail('must not start') }),
+    { code: 'busy' },
+  )
+
+  // 持有切换请求（无 mode: standalone-start 或含 request.json）-> 立即报 busy。
+  writeFileSync(path.join(pending, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }))
+  await assert.rejects(
+    startService({ host: 'desktop', root, profileDir, pollMs: 20, timeoutMs: 2000, startProfile: async () => assert.fail('must not start') }),
+    { code: 'busy' },
+  )
+  writeFileSync(path.join(pending, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now(), mode: 'standalone-start' }))
+  writeFileSync(path.join(pending, 'request.json'), '{}')
+  await assert.rejects(
+    startService({ host: 'desktop', root, profileDir, pollMs: 20, timeoutMs: 2000, startProfile: async () => assert.fail('must not start') }),
+    { code: 'busy' },
+  )
+  rmSync(path.join(pending, 'request.json'))
+
+  // 另一份 standalone-start 锁在稍后释放 -> 当前启动等待并接续成功，且释放时写入模式。
+  const releaseTimer = setTimeout(() => rmSync(pending, { recursive: true, force: true }), 80)
+  t.after(() => clearTimeout(releaseTimer))
+  let lockExistedBeforeCallback = null
+  let lockExistedAfterCallback = null
+  const result = await startService({
+    host: 'desktop',
+    root,
+    profileDir,
+    pollMs: 20,
+    timeoutMs: 2000,
+    startProfile: async ({ onLockReleasable }) => {
+      assert.equal(JSON.parse(readFileSync(path.join(pending, 'worker.json'), 'utf8')).mode, 'standalone-start')
+      lockExistedBeforeCallback = existsSync(pending)
+      await onLockReleasable()
+      lockExistedAfterCallback = existsSync(pending)
+      return { started: true }
+    },
+  })
+  assert.deepEqual(result, { started: true })
+  assert.equal(lockExistedBeforeCallback, true)
+  assert.equal(lockExistedAfterCallback, false)
+})
+
+test('startService 清理 pending 锁失败时重试且不掩盖原始启动异常', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-start-cleanup-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const profileDir = path.join(root, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+  const boom = new Error('original startup failure')
+  let attempts = 0
+  await assert.rejects(
+    startService({
+      host: 'desktop',
+      root,
+      profileDir,
+      platform: 'win32',
+      retryDelayMs: 1,
+      removeDir: () => {
+        attempts += 1
+        throw Object.assign(new Error('dir locked'), { code: 'EPERM' })
+      },
+      startProfile: async () => { throw boom },
+    }),
+    error => error === boom,
+  )
+  assert.equal(attempts, 6)
 })

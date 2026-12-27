@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { listProfiles, readLastResult, readLogTail, resolvePaths, statusPayload } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 import { captureOwnedProcesses } from '../tavern-plugin/packages/dsh-tavern/lib/processes.mjs'
-import { waitForExit, cancelSwitch, observeQuitAttempts, switchPermit, confirmNextUpdate, installPublishGate, nextUpdateRestartMarker, recordPendingQuitStatus, scheduleSwitch } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { waitForExit, acquirePendingLock, cancelSwitch, observeQuitAttempts, switchPermit, confirmNextUpdate, installPublishGate, nextUpdateRestartMarker, recordPendingQuitStatus, scheduleSwitch } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { consumeProfileContinuation, recordProfileContinuation } from '../tavern-plugin/packages/dsh-tavern/lib/startup-profile.mjs'
 import { runSwitchJob } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
 
@@ -261,6 +261,78 @@ test('原生确认框取消后再次退出不会触发之前的切换', async t 
   assert.equal(host.listenerCount('message'), 0)
   assert.equal(result, 0)
   assert.equal(readLastResult(paths.stateDir).status, 'cancelled')
+})
+
+test('重试复用待完成切换时会重置退出检查，且 backupDir 不一致时拒绝复用', t => {
+  const { paths, permit, file, lock, request } = pendingSwitch(t)
+  const startedAt = Date.now()
+  const original = { ...request, host: 'desktop', backupDir: join(paths.profilesDir, 'desktop.fresh-one') }
+  const retry = { ...original, stamp: 'retry' }
+  const host = new EventEmitter()
+  const options = { alive: pid => pid === 303, now: () => startedAt, host }
+  writeFileSync(file, JSON.stringify(original))
+  writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: 303, startedAt }))
+  writeFileSync(join(paths.stateDir, 'last-result.json'), JSON.stringify({ status: 'pending', mode: 'unlink', stamp: original.stamp }))
+  recordPendingQuitStatus(paths.stateDir, original.stamp, false)
+  const dispose = observeQuitAttempts(paths, host)
+  const inspect = requestId => host.emit('message', { type: 'quit-inspection', requestId })
+  try {
+    inspect(1)
+    assert.equal(existsSync(permit), true)
+    assert.throws(() => scheduleSwitch({ ...retry, backupDir: join(paths.profilesDir, 'desktop.fresh-two') }, options), { code: 'busy' })
+    assert.equal(existsSync(permit), true)
+    const reused = scheduleSwitch(retry, options)
+    assert.equal(reused.reused, true)
+    assert.equal(reused.stamp, original.stamp)
+    inspect(2)
+    assert.equal(existsSync(permit), true, 'reused switch must reset prior quit inspection')
+    inspect(3)
+    assert.equal(existsSync(permit), false, 'a subsequent quit inspection must still cancel the switch')
+  } finally {
+    dispose()
+  }
+  assert.equal(host.listenerCount('message'), 0)
+})
+
+test('pending 锁标记 standalone-start 时 busy 错误提示独立服务正在启动', t => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'pb-standalone-busy-'))
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+  const lock = join(stateDir, 'pending')
+  mkdirSync(lock, { recursive: true })
+  assert.throws(() => acquirePendingLock(stateDir, { alive: () => true }), error => {
+    assert.equal(error.code, 'busy')
+    assert.match(error.message, /已有一个切换在等待桌面退出/)
+    return true
+  })
+  writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now(), mode: 'standalone-start' }))
+  assert.throws(() => acquirePendingLock(stateDir, { alive: () => true }), error => {
+    assert.equal(error.code, 'busy')
+    assert.match(error.message, /独立酒馆服务正在启动，请稍后再试；若启动已异常中断，重试时系统会自动清理陈旧记录/)
+    return true
+  })
+})
+
+test('切换成功后重启前发现独立服务运行中时保留 standalone-busy 错误码', async t => {
+  const { paths, file } = pendingSwitch(t, 'link')
+  const tavernDir = join(paths.profilesDir, 'tavern')
+  mkdirSync(tavernDir, { recursive: true })
+  mkdirSync(join(paths.home, 'logs'), { recursive: true })
+  let relaunched = false
+  const code = await runSwitchJob(file, {
+    wait: async () => {},
+    perform: () => {
+      fs.symlinkSync(tavernDir, paths.activeDir, process.platform === 'win32' ? 'junction' : 'dir')
+      writeFileSync(join(paths.home, 'logs', 'tavern.pid.json'), JSON.stringify({ pid: process.pid }))
+      return { changed: true }
+    },
+    relaunch: () => { relaunched = true },
+  })
+  assert.equal(code, 1)
+  assert.equal(relaunched, false)
+  const result = readLastResult(paths.stateDir)
+  assert.equal(result.status, 'failed')
+  assert.equal(result.code, 'standalone-busy')
+  assert.match(result.message, /切换完成。 未重新打开桌面。.*独立酒馆服务可能仍在运行/)
 })
 
 test('开始发布后拒绝取消，不把已完成切换报告为已取消', async t => {

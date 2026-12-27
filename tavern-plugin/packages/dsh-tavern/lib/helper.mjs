@@ -309,10 +309,21 @@ export function cancelSwitch(paths, stamp) {
   return { cancelled: true, stamp }
 }
 
+const quitObservationResets = new WeakMap()
+
+export function resetQuitObservation(permit, host = process) {
+  const resets = quitObservationResets.get(host)
+  if (!resets) return
+  for (const reset of resets) reset(permit)
+}
+
 // Desktop inspects tasks once per native quit dialog. A new inspection while
 // the same switch is waiting means the previous quit did not go ahead.
 export function observeQuitAttempts(paths, host = process) {
   let previous
+  const reset = permit => {
+    if (!permit || previous?.permit === permit) previous = undefined
+  }
   const inspect = message => {
     if (message?.type !== 'quit-inspection' || !Number.isSafeInteger(message.requestId)) return
     const request = readJson(join(paths.stateDir, 'pending', 'request.json'))
@@ -322,8 +333,20 @@ export function observeQuitAttempts(paths, host = process) {
     }
     previous = { permit: request.permit, id: message.requestId }
   }
+  let resets = quitObservationResets.get(host)
+  if (!resets) {
+    resets = new Set()
+    quitObservationResets.set(host, resets)
+  }
+  resets.add(reset)
   host.on('message', inspect)
-  return () => host.off('message', inspect)
+  return () => {
+    host.off('message', inspect)
+    resets.delete(reset)
+    if (resets.size === 0 && quitObservationResets.get(host) === resets) {
+      quitObservationResets.delete(host)
+    }
+  }
 }
 
 export function stagesNextUpdate(request) {
@@ -400,6 +423,9 @@ function archiveStale(lock, stateDir, now, keep) {
 }
 
 function busyError(lock, detail = '') {
+  if (detail === '' && readJson(join(lock, 'worker.json'))?.mode === 'standalone-start') {
+    return Object.assign(new Error(`独立酒馆服务正在启动，请稍后再试；若启动已异常中断，重试时系统会自动清理陈旧记录（${lock}）。`), { code: 'busy' })
+  }
   const suffix = detail === '' ? '' : `；${detail}`
   return Object.assign(new Error(`已有一个切换在等待桌面退出（最长两分钟），请稍后再试${suffix}；若桌面已退出且超过三分钟，重试时系统会自动清理陈旧记录（${lock}）。`), { code: 'busy' })
 }
@@ -513,6 +539,7 @@ export function scheduleSwitch(request, options = {}) {
         && (existing.host ?? 'desktop') === (request.host ?? 'desktop')
         && existing.liveDir === request.liveDir
         && existing.targetDir === request.targetDir
+        && existing.backupDir === request.backupDir
         && Array.isArray(request.pids) && isDeepStrictEqual(existing.pids, request.pids)
         && isDeepStrictEqual(existing.ownership?.roots, request.ownership?.roots)
         && Number.isInteger(worker?.pid) && worker.pid > 1 && alive(worker.pid)) {
@@ -520,6 +547,7 @@ export function scheduleSwitch(request, options = {}) {
       if (!Number.isFinite(age) || age < 0 || age + DESKTOP_QUIT_TIMEOUT_MS + QUIT_RETRY_MARGIN_MS >= DESKTOP_EXIT_WAIT_MS) {
         throw busyError(lock, '等待即将结束，请等本次切换结束后重试')
       }
+      resetQuitObservation(existing.permit, options.host)
       return { pid: worker.pid, logPath: join(request.stateDir, 'last-run.log'), reclaimed: false, reused: true, stamp: existing.stamp }
     }
   }

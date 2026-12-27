@@ -21,7 +21,7 @@ export function prepareWindowsQuit(executable, run = execFile) {
   }).catch(error => error)
   return {
     cancel() { controller.abort() },
-    async request(desktop, onError) {
+    async request(desktop, onError = () => {}) {
       // Give tray automation the full timeout even on a slow handshake.
       const timer = setTimeout(() => controller.abort(), DESKTOP_QUIT_TIMEOUT_MS)
       try {

@@ -10,6 +10,7 @@
  *
  * @module dsh-tavern/state
  */
+import { spawnSync } from 'node:child_process'
 import { closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
@@ -239,19 +240,95 @@ export function validateLauncherStorage(paths, profile, executable = detectAppEx
   }
 }
 
+function probeStandaloneProcess(pid, { platform = process.platform } = {}) {
+  try {
+    if (platform === 'win32') {
+      if (!Number.isSafeInteger(pid) || pid <= 1 || pid > 0xffffffff) return null
+      const script = `
+        $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $row = Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId = ${pid}'
+        if ($null -ne $row) {
+          ([DateTime]$row.CreationDate).ToUniversalTime().ToString('o')
+        }
+      `
+      const { stdout, status, error } = spawnSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+        { encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 16 * 1024 },
+      )
+      if (error || status !== 0) return null
+      const text = String(stdout ?? '').trim()
+      if (!text) return { exited: true }
+      if (!Number.isFinite(Date.parse(text))) return null
+      return { created: text }
+    }
+    if (platform === 'darwin') {
+      const { stdout, status, error } = spawnSync(
+        '/bin/ps',
+        ['-ww', '-p', String(pid), '-o', 'state=', '-o', 'lstart='],
+        { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } },
+      )
+      if (error) return null
+      const text = String(stdout ?? '').trim()
+      if (status === 0 && (!text || /^Z\S*(?:\s|$)/.test(text))) return { exited: true }
+      if (status !== 0) return null
+      const match = text.match(/^\S+\s+([A-Za-z]{3} [A-Za-z]{3} +\d+ \d{2}:\d{2}:\d{2} \d{4})$/)
+      if (!match || !Number.isFinite(Date.parse(match[1] + ' UTC'))) return null
+      return { created: new Date(match[1] + ' UTC').toISOString() }
+    }
+    if (platform === 'linux') {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+        const closeParen = stat.lastIndexOf(')')
+        if (closeParen < 0) return null
+        // comm may contain spaces and parentheses; starttime is field 22.
+        const startToken = stat.slice(closeParen + 2).trim().split(/\s+/)[19] || null
+        return startToken ? { startToken } : null
+      } catch (error) {
+        if (error?.code === 'ENOENT') return { exited: true }
+        return null
+      }
+    }
+  } catch {}
+  return null
+}
+
 // A recorded service may still have active sessions. Only a definitely dead
-// PID is harmless. Never stop a service implicitly when opening a Profile.
-export function assertStandaloneIdle(home) {
+// PID or a process proven to have a different creation identity is harmless.
+// Never stop a service or mutate tavern.pid.json when opening a Profile.
+export function assertStandaloneIdle(home, { platform = process.platform, kill = process.kill.bind(process), probe } = {}) {
   const file = join(home, 'logs', 'tavern.pid.json')
   let record
   try { record = JSON.parse(readFileSync(file, 'utf8')) } catch (error) {
     if (error.code === 'ENOENT') return
   }
   if (Number.isSafeInteger(record?.pid) && record.pid > 1 && record.pid <= 0x7fffffff) {
-    try { process.kill(record.pid, 0) } catch (error) {
-      if (error.code === 'ESRCH') return
+    try { kill(record.pid, 0) } catch (error) {
+      if (error?.code === 'ESRCH') return
     }
-    fail('standalone-busy', `独立酒馆服务可能仍在运行（PID ${record.pid}）。请保存工作并确认任务已结束，再运行 dsh-tavern stop --host desktop 停止独立服务后重试。未结束任何进程。`)
+    const hasStartToken = typeof record.startToken === 'string' && record.startToken.trim().length > 0
+    const hasStartedAt = (platform === 'win32' || platform === 'darwin')
+      && typeof record.startedAt === 'string'
+      && Number.isFinite(Date.parse(record.startedAt))
+    if (hasStartToken || hasStartedAt) {
+      const result = (probe ?? probeStandaloneProcess)(record.pid, { platform })
+      if (result?.exited) return
+      if (platform === 'linux') {
+        if (hasStartToken && typeof result?.startToken === 'string' && result.startToken && result.startToken !== record.startToken) return
+      } else if (platform === 'win32' || platform === 'darwin') {
+        if (typeof result?.created === 'string' && result.created) {
+          if (hasStartToken) {
+            if (result.created !== record.startToken) return
+          } else if (hasStartedAt) {
+            const age = Date.parse(record.startedAt) - Date.parse(result.created)
+            const grace = platform === 'darwin' ? 3000 : 2000
+            if (Number.isFinite(age) && (age < -1 || age > grace)) return
+          }
+        }
+      }
+    }
+    fail('standalone-busy', `独立酒馆服务可能仍在运行（PID ${record.pid}）。请保存工作并确认任务已结束，再运行 dsh-tavern stop --host desktop 停止独立服务后重试；若确认已无独立服务，请检查服务记录 ${file}。未结束任何进程。`)
   }
   fail('standalone-unknown', `无法确认独立酒馆服务已退出，请检查服务记录 ${file} 后重试。`)
 }

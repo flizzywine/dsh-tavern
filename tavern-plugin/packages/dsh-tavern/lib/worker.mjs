@@ -341,7 +341,8 @@ export async function runSwitchJob(job, {
         log('已发起桌面启动。')
       } catch (error) {
         const blocked = error.preventRelaunch === true
-        const message = error.code?.startsWith('standalone-') ? '未重新打开桌面。' + error.message
+        const standalone = Boolean(error.code?.startsWith('standalone-'))
+        const message = standalone ? '未重新打开桌面。' + error.message
           : blocked ? '未重新打开桌面。请使用与当前 Profile 资料兼容的宿主。' + error.message
           : '无法重新打开桌面，请手动启动：' + error.message
         log('ERROR: ' + message)
@@ -350,7 +351,7 @@ export async function runSwitchJob(job, {
             persist({ ...outcome, warning: message })
           } else {
             failed = true
-            const code = outcome?.status === 'succeeded' ? (blocked && error.code || 'relaunch-failed') : outcome?.code
+            const code = outcome?.status === 'succeeded' ? ((blocked || standalone) && error.code || 'relaunch-failed') : outcome?.code
             persist({ ...outcome, status: 'failed', code, message: `${outcome?.message ?? ''} ${message}` })
           }
         } catch (writeError) {

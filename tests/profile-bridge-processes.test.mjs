@@ -65,6 +65,14 @@ test('Windows 托盘脚本在助手就绪前拿不到桌面 PID，放弃切换�
   assert.deepEqual(inputs, ['aborted', '42 133000000000000002\n'])
 })
 
+test('prepareWindowsQuit.request 省略 onError 时助手失败也不会抛错', async () => {
+  const run = (_, __, ___, done) => ({
+    stdin: { on() {}, end() { done(Error('helper failed')) } },
+  })
+  const prepared = prepareWindowsQuit('Desktop.exe', run)
+  assert.equal(await prepared.request(row(42, 3, '133000000000000002')), false)
+})
+
 test('Windows 托盘预加载在输入关闭或进程创建时间变化时拒绝退出', { skip: process.platform !== 'win32' }, async () => {
   let finish
   const stopped = new Promise(resolve => { finish = resolve })
