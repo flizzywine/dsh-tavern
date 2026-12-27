@@ -671,8 +671,14 @@ function createStoryFloorRail(root, options) {
 			cancelJumpSettle();
 		}
 	};
-	const onTransitionEnd = function () {
-		if (!rail || rail.hidden || rail.style.display === "none") schedule();
+	// 移动端开关侧栏时，宿主用 transform 平移整列会话（尺寸不变，ResizeObserver 不响）：
+	// 变更触发的那次定位可能量在滑动半途，刻度就停在屏幕中间。滚动容器自己或它的祖先
+	// 过渡结束时再量一次，落到最终位置。
+	const onTransitionEnd = function (event) {
+		if (!rail || rail.hidden || rail.style.display === "none") { schedule(); return; }
+		const target = event && event.target;
+		if (!scope || !target || isOwnNode(target) || typeof target.contains !== "function") return;
+		if (target === scope || target.contains(scope)) schedule();
 	};
 	const onStoryRendered = function (event) {
 		const id = event && event.detail && event.detail.sessionId ? String(event.detail.sessionId) : "";

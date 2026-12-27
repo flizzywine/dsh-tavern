@@ -196,6 +196,30 @@ test('窄屏画紧凑刻度：贴右边，不落在页面末尾', t => {
   roomy.dispose()
 })
 
+test('侧栏收起时会话列用 transform 平移回位：过渡结束后刻度回到右边，不停在半途', async t => {
+  const narrow = page([[1, 40], [2, 140]], { narrow: true })
+  t.after(() => narrow.dom.window.close())
+  const { dom, document, scope } = narrow
+  const column = document.createElement('div')
+  scope.parentNode.insertBefore(column, scope)
+  column.appendChild(scope)
+  const rail = narrow.create(scope)
+  rail.apply()
+  const box = document.querySelector('.dsh-tavern-turn-rail')
+  const settled = (dom.window.innerWidth - 700) + 10 + 'px'
+  assert.equal(box.style.right, settled)
+  // 滑动半途量到的位置：容器整体左移了 300px。
+  scope.getBoundingClientRect = () => ({ left: -280, right: 400, top: 40, bottom: 640, width: 680, height: 600 })
+  rail.sync()
+  assert.notEqual(box.style.right, settled, '半途定位偏到中间')
+  // 过渡结束：位置回到原处，尺寸没变。
+  scope.getBoundingClientRect = () => ({ left: 20, right: 700, top: 40, bottom: 640, width: 680, height: 600 })
+  column.dispatchEvent(new dom.window.Event('transitionend', { bubbles: true }))
+  await new Promise(resolve => setTimeout(resolve, 160))
+  assert.equal(box.style.right, settled, '祖先过渡结束后重新贴回右边')
+  rail.dispose()
+})
+
 test('紧凑版最多 14 根：层数多了隔层取样，首末层总在', t => {
   const tall = page(Array.from({ length: 30 }, (_, index) => [index + 1, index * 120]), { narrow: true })
   t.after(() => tall.dom.window.close())
