@@ -122,6 +122,8 @@ test('APK 设置铺满可视区，横屏、弹出键盘与打开全部目录时�
   const dock = panel.locator('.dsh-settings-dock')
   const header = panel.locator(':scope > .dsh-settings-heading')
   const all = dock.locator('[aria-haspopup="dialog"]')
+  const exit = header.getByRole('button', { name: '退出', exact: true })
+  assert.equal(await header.locator('button').innerText(), '完成')
   assert.deepEqual(await bounds(panel), [8, 8, 312, 624], '普通手机浏览器保留原弹窗')
   await page.evaluate(() => {
     const root = document.documentElement
@@ -131,6 +133,8 @@ test('APK 设置铺满可视区，横屏、弹出键盘与打开全部目录时�
     root.style.setProperty('--dsha-safe-area-inset-bottom', '24px')
   })
   assert.deepEqual(await bounds(panel), [0, 0, 320, 640])
+  await exit.waitFor()
+  assert.ok((await bounds(exit))[0] > (await bounds(header.locator('strong')))[0])
   assert.equal(await panel.evaluate(el => getComputedStyle(el).borderRadius), '0px')
   assert.equal((await bounds(header))[1], 38)
   assert.equal((await bounds(dock))[3], 616)
@@ -162,4 +166,8 @@ test('APK 设置铺满可视区，横屏、弹出键盘与打开全部目录时�
   assert.equal((await bounds(dock))[2], 828)
   await all.tap()
   assert.deepEqual((await bounds(sheet.locator('.dsh-settings-directory'))).filter((_, i) => i % 2 === 0), [42, 828])
+  await sheet.getByLabel('关闭').tap()
+  await panel.evaluate(el => { el.querySelector('.host_close').onclick = () => el.remove() })
+  await exit.tap()
+  await panel.waitFor({ state: 'detached' })
 })

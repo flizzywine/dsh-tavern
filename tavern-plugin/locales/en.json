@@ -7565,6 +7565,7 @@
   "settingsNav.creative": "Tavern & creation",
   "settingsNav.edit": "Edit favorites",
   "settingsNav.error": "Could not save. Check whether browser storage is enabled.",
+  "settingsNav.exit": "Exit",
   "settingsNav.favorites": "Favorites",
   "settingsNav.full": "Remove a favorite before adding another.",
   "settingsNav.general": "General",

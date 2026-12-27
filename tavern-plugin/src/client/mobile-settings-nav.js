@@ -52,8 +52,11 @@ function MobileSettingsNav({ slots }) {
         }
         function resize() {
             observer.disconnect();
-            if (media.matches) observer.observe(list, { childList: true, subtree: true, characterData: true,
-                attributes: true, attributeFilter: ["aria-current"] });
+            if (media.matches) {
+                observer.observe(list, { childList: true, subtree: true, characterData: true,
+                    attributes: true, attributeFilter: ["aria-current"] });
+                observer.observe(panel.ownerDocument.documentElement, { attributeFilter: ["data-dsh-native-webview", "data-dsh-native-edge-to-edge"] });
+            }
             sync();
         }
         resize();
@@ -133,10 +136,12 @@ function MobileSettingsControls({ panel, close, options, list, rows, active }) {
             h("div", { className: "dsh-settings-grid" }, items.map(row => entry(row, false))));
     }
     const title = tavernT(editing ? "settingsNav.edit" : "settingsNav.all");
+    const { dshNativeWebview, dshNativeEdgeToEdge } = panel.ownerDocument.documentElement.dataset;
+    const isApk = dshNativeWebview === "1" || dshNativeEdgeToEdge === "1";
     return h(React.Fragment, null,
         h("div", { className: "dsh-settings-heading", "data-section": active.id, inert: open },
             h("strong", { "aria-live": "polite" }, active.label),
-            h("button", { type: "button", onClick: () => close.click() }, tavernT("common.33246f6a"))),
+            h("button", { type: "button", onClick: () => close.click() }, tavernT(isApk ? "settingsNav.exit" : "common.33246f6a"))),
         h("div", { role: "navigation", className: "dsh-settings-dock", inert: open, "aria-label": tavernT("settingsNav.favorites") },
             pins.map(id => entry(rows.find(row => row.id === id), true)),
             h("button", { type: "button", "aria-label": tavernT("settingsNav.all"), "aria-haspopup": "dialog",
