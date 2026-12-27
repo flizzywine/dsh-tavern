@@ -18,6 +18,7 @@ const TAB_ICONS = {
 // because the host only offers a database cylinder and the tab would read differently
 // from the card, the top bar and the settings list that all open it.
 const TAB_ICON_PATHS = {
+    "dsh-tavern:transfer": "M3 9l5-5 5 5M8 4v13m3-2 5 5 5-5m-5 5V7",
     "dsh-tavern:worldbooks": 'M12 6.3C9.6 4.2 6 3.9 3.5 4.6v13c2.5-.7 6.1-.4 8.5 1.7 2.4-2.1 6-2.4 8.5-1.7v-13c-2.5-.7-6.1-.4-8.5 1.7zM12 6.3v13'
 };
 // 内置酒馆插件专属 24×24 线性图标（stroke="currentColor"，与侧栏起始页/签条/插件列表统一视觉语言）。
@@ -45,6 +46,12 @@ const BUILTIN_PLUGIN_ICON_PATHS = Object.freeze({
 });
 // 特定子面板的细化图标（如剧情配图在侧栏注册的「角色历史」肖像叠影画框）。
 const BUILTIN_PLUGIN_PANEL_ICON_PATHS = Object.freeze({
+    // 常见扩展未提供图标时才使用，各自的其他面板仍采用原有回退。
+    "dsh-runninghub:studio": "M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3ZM10 8.5l5.5 3.5-5.5 3.5z",
+    "dsh-tavern-map:map": "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15",
+    "dsh-tavern-rewrite:rewrite": "M4 16L16.5 3.5a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M13 20h8",
+    "dsh-tavern-worldbook-panel:worldbooks": "M4 18V6a3 3 0 0 1 3-3h11v13H7a2.5 2.5 0 0 0 0 5h12M17 16v5M11 6v7M7.5 9.5h7",
+    "dsh-tavern-desktop-pet:pet": "M3 13L4 4l6 4h4l6-4 1 9c.5 5-3 8-9 8s-9.5-3-9-8zM8 13v1m8-1v1m-5 2h2",
     "dsh-tavern-image:character-history": "M5.5 3.8h11a2 2 0 0 1 2 2v10.8a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V5.8a2 2 0 0 1 2-2zM7.8 21.2h10.4a2.4 2.4 0 0 0 2.4-2.4V8.4M11 7.6a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 1 0 0-4.6M7 18.4a4.2 4.2 0 0 1 8 0"
 });
 // 旧包名别名映射，确保历史副本也能匹配对应内置图标。

@@ -7803,6 +7803,7 @@
   "sidebarStart.f79acae4": "本局",
   "sidebarStart.mobileTabsAria": "已打开 {p0} 个标签页",
   "sidebarStart.mobileTabsTitle": "标签页",
+  "sidebarStart.noMatches": "没有匹配项",
   "skills.1bed0c32": "已有同名 Skill「{p0}」，用导入的版本覆盖？",
   "skills.27151cb7": "；忽略了 {p0} 个非 references/*.md 文件",
   "skills.2c223f80": "拖动 Skill 调整用途，不需要的 Skill 可直接删除。",

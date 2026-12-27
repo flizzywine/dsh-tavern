@@ -6,17 +6,15 @@ const TAVERN_HEADER_DEFAULT = Object.freeze({ display: "icon-text", items: Objec
 const TAVERN_HEADER_NOT_FOLDED = Object.freeze(["dsh-tavern:status", "header:export"]);
 
 const TAVERN_START_GROUPS = Object.freeze([
-	[(globalThis.__dshTavernT?.("sidebarStart.f79acae4") ?? "本局"), Object.freeze(["dsh-tavern:status", "dsh-tavern:conversation-settings", "dsh-tavern:virtual-skills"])],
-	[(globalThis.__dshTavernT?.("sidebarStart.68e16b6c") ?? "资料库"), Object.freeze(["dsh-tavern:cards", "dsh-tavern:worldbooks", "dsh-tavern:presets", "dsh-tavern:player-personas"])],
-	[(globalThis.__dshTavernT?.("sidebarStart.614f418c") ?? "其他资料"), Object.freeze(["dsh-tavern:guide-library", "dsh-tavern:card-memory", "dsh-tavern:regex-library", "dsh-tavern:resources", "dsh-tavern:skills"])]
+	[(globalThis.__dshTavernT?.("sidebarStart.f79acae4") ?? "本局"), Object.freeze(["dsh-tavern:status", "dsh-tavern:conversation-settings", "dsh-tavern:virtual-skills"]), "session"],
+	[(globalThis.__dshTavernT?.("sidebarStart.68e16b6c") ?? "资料库"), Object.freeze(["dsh-tavern:cards", "dsh-tavern:worldbooks", "dsh-tavern:presets", "dsh-tavern:player-personas"]), "library"],
+	[(globalThis.__dshTavernT?.("sidebarStart.614f418c") ?? "其他资料"), Object.freeze(["dsh-tavern:guide-library", "dsh-tavern:card-memory", "dsh-tavern:regex-library", "dsh-tavern:resources", "dsh-tavern:skills"]), "materials"]
 ]);
 
 const TAVERN_START_ICON_PATHS = Object.freeze({
-	status: 'M4 18a9 9 0 1 1 16 0M12 13l5-5M11 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0',
-	'conversation-settings': 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+	status: 'M3.7 19a10 10 0 1 1 16.6 0ZM12 14l5-5M12 6v1M5 13h1m12 0h1M7 8l.7.7M11 14a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
+	'conversation-settings': 'M10 2h4l.7 2.6 2 .9 2.4-1.3 2 3.5-2 1.9v4.8l2 1.9-2 3.5-2.4-1.3-2 .9L14 22h-4l-.7-2.6-2-.9-2.4 1.3-2-3.5 2-1.9V9.6l-2-1.9 2-3.5 2.4 1.3 2-.9zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
 	cards: 'M8 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21a8 8 0 0 1 16 0',
-	// 打开的书（两页外扩 + 中缝书脊），比数据库圆柱更像「世界书」；tab-icons.js 的签条图标用同一条 path。
-	worldbooks: 'M12 6.3C9.6 4.2 6 3.9 3.5 4.6v13c2.5-.7 6.1-.4 8.5 1.7 2.4-2.1 6-2.4 8.5-1.7v-13c-2.5-.7-6.1-.4-8.5 1.7zM12 6.3v13',
 	presets: 'M10 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M3 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M8 6l-3 8M16 6l3 8M9 19h6',
 	resources: 'M3 8V5h7l3 3h8v12H3zM3 11h18',
 	skills: 'M13 21H5V3h14v9M8 7h8M8 11h5M18 14l1.5 3.5L23 19l-3.5 1.5L18 24l-1.5-3.5L13 19l3.5-1.5z',
@@ -24,8 +22,7 @@ const TAVERN_START_ICON_PATHS = Object.freeze({
 	'guide-library': 'M5 3h14v18H5zM8 7h8M8 11h8M8 15h5',
 	'system-prompts': 'M10 3L6 21M18 3l-4 18M3 9h18M2 15h18',
 	'player-personas': 'M3 6h10m4 0h4M3 12h4m4 0h10M3 18h10m4 0h4M13 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-	'card-memory': 'M5 3h14v18H5zM8 7h8M8 11h8M8 15h5',
-	transfer: 'M12 3v10m0 0-3.5-3.5M12 13l3.5-3.5M4 15v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
+	'card-memory': 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2',
 	fallback: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'
 });
 
@@ -35,7 +32,7 @@ const TAVERN_START_ICON_PATHS = Object.freeze({
 function tavernStartIcon(id, option, size) {
 	const key = String(id || "").replace(/^dsh-tavern:/, "");
 	const dimension = size ? { width: size, height: size } : {};
-	const path = TAVERN_START_ICON_PATHS[key];
+	const path = TAVERN_START_ICON_PATHS[key] || TAB_ICON_PATHS[id];
 	if (!path && option && option.icon) return React.createElement(option.icon, { size: size || 24 });
 	const pluginPath = !path && typeof pluginTabIconPath === "function" ? pluginTabIconPath(id) : "";
 	return React.createElement("svg", Object.assign({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, dimension), React.createElement("path", { d: path || pluginPath || TAVERN_START_ICON_PATHS.fallback }));
@@ -50,9 +47,9 @@ function tavernStartGroups(options, pluginGroups) {
 	const claimed = new Set();
 	for (const group of TAVERN_START_GROUPS) for (const id of group[1]) claimed.add(id);
 	const groups = [];
-	for (const [title, ids] of TAVERN_START_GROUPS) {
+	for (const [title, ids, layout] of TAVERN_START_GROUPS) {
 		const found = ids.map(id => list.find(option => option.id === id)).filter(Boolean);
-		if (found.length) groups.push([tr(title), found]);
+		if (found.length) groups.push([tr(title), found, layout]);
 	}
 	const shared = new Map();
 	for (const group of pluginGroups || []) {
@@ -61,14 +58,14 @@ function tavernStartGroups(options, pluginGroups) {
 		if (!found.length) continue;
 		const groupTitle = tr(group.title);
 		const section = shared.get(groupTitle);
-		if (!section) { shared.set(groupTitle, found); groups.push([groupTitle, found]); continue; }
+		if (!section) { shared.set(groupTitle, found); groups.push([groupTitle, found, "tools"]); continue; }
 		section.push(...found);
 		section.sort((a, b) => list.indexOf(a) - list.indexOf(b));
 	}
 	const plugins = list.filter(option => String(option.id).startsWith("tavern-plugin:") && !claimed.has(option.id));
-	if (plugins.length) groups.push([(globalThis.__dshTavernT?.("common.76fcd732") ?? "插件"), plugins]);
+	if (plugins.length) groups.push([(globalThis.__dshTavernT?.("common.76fcd732") ?? "插件"), plugins, "list"]);
 	const others = list.filter(option => !claimed.has(option.id) && !String(option.id).startsWith("tavern-plugin:"));
-	if (others.length) groups.push([(globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"), others]);
+	if (others.length) groups.push([(globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"), others, "list"]);
 	return groups;
 }
 
@@ -226,33 +223,57 @@ function useTavernHeaderItems() {
 	return value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT;
 }
 
+// A pair of small landscapes for the two session shortcuts. The silhouettes inherit
+// the button's ink so they also work on a dark surface.
+function tavernStartLandscape(night) {
+	const h = React.createElement;
+	const pine = "M0 0l-3 9h1.6L-5 16h2.4L-7 24H7l-4.4-8H5L1.4 9H3Z";
+	return h("svg", { className: "dsh-tavern-start-landscape", viewBox: "0 0 120 76", fill: "currentColor", "aria-hidden": true },
+		night ? h("path", { opacity: .8, d: "M80 10a10 10 0 1 0 12 13A11 11 0 0 1 80 10M62 16l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM104 7l.8 2.2L107 10l-2.2.8L104 13l-.8-2.2L101 10l2.2-.8zM99 28h2v2h-2zM48 30h2v2h-2z" })
+			: h("circle", { cx: 83, cy: 29, r: 13, opacity: .68 }),
+		h("path", { opacity: .19, d: night ? "M0 69l37-19 14 2 22-19 9 7 5-1 14 9 19-12v40H0Z" : "M0 72l28-19 11 2 18-11 8 1 13-7 8 2 24-11 10 2v45H0Z" }),
+		h("path", { opacity: .29, d: "M0 76l33-15 17-2 12-7 15-1 9-5 8 1 26-12v41Z" }),
+		h("path", { opacity: .5, d: "M15 76l39-10 17-1 21-8 10-1 18-7v27Z" }),
+		!night && h("path", { opacity: .85, fillRule: "evenodd", d: "M61 59l12-11 7 6v-5h3v8l3 2h-4v6l-17 3v-9ZM70 58v4h4v-4Z" }),
+		h("g", { opacity: .82 },
+			h("path", { d: "M46 76l20-4 24-6 30-8v18Z" }),
+			(night ? [[80, 54, .6], [90, 40, 1.1], [100, 47, .75], [111, 25, 1.55], [120, 39, 1]] : [[91, 49, .75], [103, 32, 1.35], [115, 39, 1]]).map(([x, y, scale]) =>
+				h("path", { key: x, transform: `translate(${x} ${y}) scale(${scale})`, d: pine }))));
+}
+
 function TavernStartCards(props) {
 	if (typeof useTavernLocale === "function") useTavernLocale();
 	const tr = typeof tavernTranslateText === "function" ? tavernTranslateText : (s => s);
 	const { newTabOptions, onNewTab } = props;
 	const h = React.createElement;
 	const [query, setQuery] = React.useState("");
-	const search = useTavernMobileHeader();
-	const needle = search ? query.trim().toLowerCase() : "";
+	const needle = query.trim().toLowerCase();
 	const groups = tavernStartGroups(newTabOptions, props.pluginGroups);
 	const searchLabel = globalThis.__dshTavernT?.("common.f0409080") ?? "搜索";
-	const css = `.dsh-tavern-start{box-sizing:border-box;padding:18px 16px 24px;overflow:auto;min-height:0;width:100%;color:var(--dsw-alias-label-primary);container-type:inline-size}.dsh-tavern-start section+section{margin-top:22px}.dsh-tavern-start h3{font-size:12px;font-weight:500;color:var(--dsw-alias-label-tertiary);margin:0 2px 8px}.dsh-tavern-start-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,104px),1fr));gap:8px}.dsh-tavern-start-card{appearance:none;font:inherit;font-size:13px;color:inherit;background:var(--dsw-specific-input-major,#fff);border:1px solid var(--dsw-alias-border-l2,#ddd);border-radius:12px;min-width:0;min-height:88px;padding:14px 8px 12px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;cursor:pointer;transition:border-color 140ms ease,transform 140ms ease,box-shadow 140ms ease}.dsh-tavern-start-card:hover:not(:disabled){border-color:var(--dsh-tavern-accent-border);box-shadow:0 4px 14px rgba(0,0,0,.06);transform:translateY(-1px)}.dsh-tavern-start-card:active:not(:disabled){transform:none}.dsh-tavern-start-card:focus-visible{outline:2px solid var(--dsh-tavern-accent);outline-offset:2px}.dsh-tavern-start-card:disabled{filter:var(--fk-current-dim, grayscale(1));cursor:default}.dsh-tavern-start-icon{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--dsh-tavern-accent-soft);color:var(--dsh-tavern-accent)}.dsh-tavern-start-icon svg{width:20px;height:20px}.dsh-tavern-start-label{text-align:center;line-height:1.4;overflow-wrap:anywhere}:root[data-dsh-motion="reduced"] .dsh-tavern-start-card{transition:none}:root[data-dsh-motion="reduced"] .dsh-tavern-start-card:hover:not(:disabled){transform:none}@container(max-width:260px){.dsh-tavern-start-grid{gap:6px}.dsh-tavern-start-card{font-size:12px;padding:10px 6px;min-height:76px}}`;
-	return h('div', { className: 'dsh-tavern-start' }, h('style', null, css),
-		search && h('input', { className: 'dsh-tavern-start-search', type: 'search', placeholder: searchLabel, 'aria-label': searchLabel, value: query, onChange: e => setQuery(e.target.value) }),
-		groups.map(([title, options], index) => {
+	const sections = groups.map(([title, options, layout], index) => {
 		if (needle) options = options.filter(option => {
 			const label = tr(option.label);
 			return [title, label, tavernPhoneTabShortName(label)].some(text => text.toLowerCase().includes(needle));
 		});
 		if (!options.length) return null;
 		const displayTitle = tr(title);
-		return h('section', { key: index + ':' + title, 'aria-label': displayTitle }, h('h3', null, displayTitle), h('div', { className: 'dsh-tavern-start-grid' }, options.map(option => {
-			const displayLabel = tr(option.label);
-			return h('button', { key: option.id, type: 'button', className: 'dsh-tavern-start-card', 'data-start-label': displayLabel, disabled: option.disabled === true, title: displayLabel, onClick: () => onNewTab(option.id) },
-				h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernStartIcon(option.id, option)),
-				h('span', { className: 'dsh-tavern-start-label' }, displayLabel));
-		})));
-	}));
+		return h("section", { key: index + ":" + title, "aria-label": displayTitle, "data-layout": layout },
+			layout !== "session" && h("h3", null, displayTitle),
+			h("div", { className: "dsh-tavern-start-grid" }, options.map(option => {
+				const displayLabel = tr(option.label);
+				const night = option.id === "dsh-tavern:conversation-settings";
+				return h("button", { key: option.id, type: "button", className: "dsh-tavern-start-card", "data-start-label": displayLabel, "data-start-id": option.id, disabled: option.disabled === true, title: displayLabel, onClick: () => onNewTab(option.id) },
+					(night || option.id === "dsh-tavern:status") && tavernStartLandscape(night),
+					h("span", { className: "dsh-tavern-start-icon", "aria-hidden": true }, tavernStartIcon(option.id, option, 20)),
+					h("span", { className: "dsh-tavern-start-label" }, displayLabel));
+			})));
+	}).filter(Boolean);
+	return h("div", { className: "dsh-tavern-start" },
+		h("label", { className: "dsh-tavern-start-find" },
+			h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", "aria-hidden": true },
+				h("circle", { cx: 10.5, cy: 10.5, r: 7 }), h("path", { d: "M16 16l5 5" })),
+			h("input", { className: "dsh-tavern-start-search", type: "search", placeholder: searchLabel, "aria-label": searchLabel, value: query, onChange: e => setQuery(e.target.value) })),
+		sections.length ? sections : h("div", { className: "dsh-tavern-empty", role: "status" }, globalThis.__dshTavernT?.("sidebarStart.noMatches") ?? "没有匹配项"));
 }
 
 function registerTavernStartPage(ctx, slots) {
@@ -742,7 +763,7 @@ const TAVERN_PHONE_TAB_NAMES = new Map(Object.entries({
  "酒馆状态": "状态", "本局设置": "设置", "本局对话设置": "设置", "人物卡库": "卡库", "世界书库": "书库",
  "人设管理": "人设", "改卡记忆": "记忆", "正则库": "正则", "剧本库": "剧本", "剧情罗盘": "罗盘",
  "命运之骰": "骰子", "插图画廊": "画廊", "插图生成": "生图", "插图修图": "修图", "剧情配图": "配图",
- "侧边导演": "导演", "舞台素材": "素材", "舞台设置": "舞台", "舞台引擎": "引擎", "游戏地图": "地图",
+ "侧边导演": "导演", "舞台素材": "素材", "舞台设置": "舞台", "舞台引擎": "引擎", "游戏地图": "地图", "导出与导入": "导入导出",
 }));
 function tavernPhoneTabShortName(title) {
  const text = String(title || "").trim();
@@ -942,7 +963,9 @@ function installTavernPhoneTabStrip(options) {
    const input = Array.from(panel.querySelectorAll(".dsh-tavern-start-search")).find(el => el.getClientRects().length);
    if (input && input === lastInput) {
     input.focus();
-    input.select();
+    // 触屏守卫要求点到输入框才弹键盘。此时只把搜索框带回视野，避免 select 再次触发聚焦。
+    if (doc.activeElement === input) input.select();
+    else input.scrollIntoView({ block: "nearest" });
     return;
    }
    lastInput = input;

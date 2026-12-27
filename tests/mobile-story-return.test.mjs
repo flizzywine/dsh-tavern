@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { browserReactScript } from './fixtures/browser-react.mjs'
 
 const css = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
 const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
@@ -50,6 +51,48 @@ const stripScript = primitives + '\n' + sidebarStartSrc.slice(sidebarStartSrc.in
 async function mountDock(page) {
   await page.addScriptTag({ content: stripScript + '\nwindow.stopDock = installTavernPhoneTabStrip({view:window,doc:document,narrow:matchMedia("(max-width: 767px)")});' })
 }
+
+test('开始页按面板宽度排列入口，搜索支持简称、空结果和清空后打开插件', async t => {
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const icons = readFileSync(new URL('../tavern-plugin/src/client/tab-icons.js', import.meta.url), 'utf8')
+  await page.setContent('<!doctype html><body class="dsh-tavern-shell-active" style="margin:0"><main data-sidebar-right-panel></main>')
+  await page.addStyleTag({ content: css + '\n' + themeCss })
+  await page.addScriptTag({ content: await browserReactScript() + '\nconst React = modules.react;\n' + primitives + '\n' + icons + '\n' + sidebarStartSrc })
+  await page.evaluate(() => {
+    const options = [
+      ['status', '酒馆状态'], ['conversation-settings', '本局设置'], ['worldbooks', '世界书库'],
+      ['guide-library', 'Guide 库'], ['card-memory', '改卡记忆'], ['regex-library', '正则库'],
+      ['resources', '剧本库'], ['skills', 'Skill 库'], ['transfer', '导出与导入'],
+    ].map(([key, label]) => ({ id: 'dsh-tavern:' + key, label }))
+    options.push({ id: 'tavern-plugin:sample:editor', label: 'VeryLongPluginNameWithoutSpaces' })
+    modules['react-dom/client'].createRoot(document.querySelector('main')).render(React.createElement(TavernStartCards, {
+      newTabOptions: options, onNewTab: id => { window.openedTab = id },
+    }))
+  })
+  const search = page.getByRole('searchbox', { name: '搜索' })
+  await search.waitFor({ timeout: 3000 })
+  for (const width of [320, 384, 430]) {
+    await page.setViewportSize({ width, height: 740 })
+    for (const [name, count] of [['本局', 2], ['其他资料', 5]]) {
+      const tops = await page.getByRole('region', { name }).getByRole('button').evaluateAll(nodes => nodes.map(n => n.offsetTop))
+      assert.equal(tops.length, count)
+      assert.equal(new Set(tops).size, 1, width + 'px ' + name + ' 应排成一行')
+    }
+    assert.ok(await page.locator('.dsh-tavern-start').evaluate(e => e.scrollWidth <= e.clientWidth))
+  }
+  await search.fill('无此入口')
+  assert.equal(await page.getByRole('status').textContent(), '没有匹配项')
+  assert.equal(await page.getByRole('button').count(), 0)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await search.fill('导入导出')
+  assert.deepEqual(await page.getByRole('button').allTextContents(), ['导出与导入'])
+  await search.fill('')
+  await page.getByRole('button', { name: 'VeryLongPluginNameWithoutSpaces' }).click()
+  assert.equal(await page.evaluate(() => window.openedTab), 'tavern-plugin:sample:editor')
+})
 
 test('移动端全屏右栏使用单行底栏，不遮挡保存按钮，桌面保留原布局', async t => {
   assert.doesNotMatch(sidebarStartSrc, /dsh-tavern-story-return/, 'sidebar-start.js 不应再往 body 挂载底部悬浮按钮')

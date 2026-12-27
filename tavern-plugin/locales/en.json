@@ -7803,6 +7803,7 @@
   "sidebarStart.f79acae4": "Session",
   "sidebarStart.mobileTabsAria": "{p0} open tabs",
   "sidebarStart.mobileTabsTitle": "Tabs",
+  "sidebarStart.noMatches": "No matches",
   "skills.1bed0c32": "A Skill named “{p0}” already exists. Overwrite with imported version?",
   "skills.27151cb7": "; ignored {p0} non references/*.md files",
   "skills.2c223f80": "Drag Skills to change purpose; delete any you don't need.",
