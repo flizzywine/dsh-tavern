@@ -10,10 +10,11 @@ import officialDesktopRuntime from './official-desktop-runtime.cjs'
 import { startWindowsWindowIcon } from './windows-window-icon.mjs'
 import { validateDesktopLaunch } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 import { relaunchCommand } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { samePath } from '../tavern-plugin/packages/dsh-tavern/lib/trusted-home.mjs'
 
 // 桌面版固定读 profiles/desktop；它链接到 tavern 时，桌面版本身就是酒馆，再起一份会同写一份存档。
 export function desktopUsesTavern(root = DSH_ROOT) {
-  try { return realpathSync(path.join(root, 'profiles', 'desktop')) === realpathSync(path.join(root, 'profiles', 'tavern')) } catch { return false }
+  try { return samePath(realpathSync(path.join(root, 'profiles', 'desktop')), realpathSync(path.join(root, 'profiles', 'tavern'))) } catch { return false }
 }
 
 export function appWindowBrowser(platform = process.platform, env = process.env, exists = existsSync, home = os.homedir()) {

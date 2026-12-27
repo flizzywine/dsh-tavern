@@ -19,6 +19,7 @@ import { readDefaultProfile } from './startup-profile.mjs'
 import { installPublishGate, nextUpdatePreparation, originalBackup, readLastResult } from './helper.mjs'
 import { readWindowsCimProcess, windowsCimProcessProbe } from './windows-cim-process.mjs'
 import { defaultStoragePaths, guardStorageActivation, isDsh04OrLater } from './storage-compatibility.mjs'
+import { samePath } from './trusted-home.mjs'
 export { readLastResult } from './helper.mjs'
 
 /** Throw a coded bridge error the RPC layer turns into a structured failure. */
@@ -143,7 +144,7 @@ export function inspectProfile(dir, paths, files = new Map(), active = physicalP
     isLink: linkTarget !== undefined,
     linkTarget,
     linkTargetName: linkTarget === undefined ? undefined : basename(linkTarget),
-    isActive: physical && active ? physical === active : resolve(dir) === resolve(paths.activeDir),
+    isActive: physical && active ? samePath(physical, active) : resolve(dir) === resolve(paths.activeDir),
     ...files.get(key),
   }
 }
@@ -241,7 +242,7 @@ export function validateLauncherStorage(paths, profile, executable = detectAppEx
   }
 }
 
-function probeStandaloneProcess(pid, { platform = process.platform } = {}) {
+function probeStandaloneProcess(pid, { platform = process.platform, denied = false } = {}) {
   try {
     if (platform === 'win32') {
       return readWindowsCimProcess(pid, spawnSync(...windowsCimProcessProbe(pid)))
@@ -269,7 +270,9 @@ function probeStandaloneProcess(pid, { platform = process.platform } = {}) {
         const startToken = stat.slice(closeParen + 2).trim().split(/\s+/)[19] || null
         return startToken ? { startToken } : null
       } catch (error) {
-        if (error?.code === 'ENOENT') return { exited: true }
+        // kill(pid, 0) returned EPERM, so the PID exists. hidepid=2 hides
+        // another user's /proc entry; ENOENT then proves nothing.
+        if (error?.code === 'ENOENT' && !denied) return { exited: true }
         return null
       }
     }
@@ -316,8 +319,10 @@ export function assertStandaloneIdle(home, { platform = process.platform, kill =
     if (error.code === 'ENOENT') return
   }
   if (Number.isSafeInteger(record?.pid) && record.pid > 1 && record.pid <= 0x7fffffff) {
+    let denied = false
     try { kill(record.pid, 0) } catch (error) {
       if (error?.code === 'ESRCH') return
+      denied = error?.code === 'EPERM'
     }
     const hasStartTokenField = Object.hasOwn(record, 'startToken') && record.startToken !== undefined
     const hasStartedAtField = Object.hasOwn(record, 'startedAt') && record.startedAt !== undefined
@@ -329,7 +334,7 @@ export function assertStandaloneIdle(home, { platform = process.platform, kill =
       if (!validToken) {
         fail('standalone-unknown', `服务记录中的启动标记无效，无法确认独立酒馆服务（PID ${record.pid}）是否已退出，请检查服务记录 ${file} 后重试。未结束任何进程。`)
       }
-      const result = (probe ?? probeStandaloneProcess)(record.pid, { platform })
+      const result = (probe ?? probeStandaloneProcess)(record.pid, { platform, denied })
       if (result?.exited) return
       if (platform === 'linux') {
         if (isValidLinuxStartToken(result?.startToken) && result.startToken !== record.startToken) return
@@ -342,7 +347,7 @@ export function assertStandaloneIdle(home, { platform = process.platform, kill =
         fail('standalone-unknown', `服务记录中的启动时间无效，无法确认独立酒馆服务（PID ${record.pid}）是否已退出，请检查服务记录 ${file} 后重试。未结束任何进程。`)
       }
       if (platform === 'win32' || platform === 'darwin') {
-        const result = (probe ?? probeStandaloneProcess)(record.pid, { platform })
+        const result = (probe ?? probeStandaloneProcess)(record.pid, { platform, denied })
         if (result?.exited) return
         if (creationInstant(result?.created, platform === 'darwin')) {
           const age = Date.parse(record.startedAt) - Date.parse(result.created)
@@ -378,7 +383,7 @@ export function validateDesktopLaunch(paths, executable) {
   if (!link) return
   let name = basename(link)
   try {
-    if (realpathSync(desktopDir) === realpathSync(join(paths.profilesDir, 'tavern'))) name = 'tavern'
+    if (samePath(realpathSync(desktopDir), realpathSync(join(paths.profilesDir, 'tavern')))) name = 'tavern'
   } catch { /* An ordinary link to another Profile needs no Tavern alias. */ }
   validateLauncherStorage(paths, name, executable)
   if (name === 'tavern') assertStandaloneIdle(paths.home)

@@ -8,7 +8,7 @@ import { copyTreeSync, renameWithRetrySync } from './portable-fs.mjs'
 import { assertDesktopStopped } from './import-user-home.mjs'
 import { originalBackup } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { assertLauncherSlotAvailable, assertStandaloneIdle, hasBridge, hasNextTavern, LAUNCHER_BUNDLE, launcherBundles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
-import { withinPath } from '../tavern-plugin/packages/dsh-tavern/lib/trusted-home.mjs'
+import { samePath, withinPath } from '../tavern-plugin/packages/dsh-tavern/lib/trusted-home.mjs'
 
 const present = file => { try { lstatSync(file); return true } catch (e) { if (e.code === 'ENOENT') return false; throw e } }
 const read = dir => JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'))
@@ -123,7 +123,7 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
   const profiles = path.join(home, 'profiles'), live = path.join(profiles, 'desktop'), tavern = path.join(profiles, 'tavern')
   let replacesNext = hasNextTavern(home)
   const { interrupted } = readInstallJournal(path.join(trusted.physical, 'profile-bridge'))
-  const linkedToTavern = present(live) && lstatSync(live).isSymbolicLink() && present(tavern) && realpathSync(live) === realpathSync(tavern)
+  const linkedToTavern = present(live) && lstatSync(live).isSymbolicLink() && present(tavern) && samePath(realpathSync(live), realpathSync(tavern))
   const registryFile = path.join(home, 'profile-bridge', 'installation.json')
   const hasInstallationRecord = present(registryFile)
   const installationRecord = (() => {
@@ -194,13 +194,19 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
       if (preparingForPid && oldJournal.journal.actions.some(action =>
         [action.from, action.to, action.path].some(file => typeof file === 'string'
           && withinPath(trusted.map(file), trusted.map(live))))) throw Error('请先退出桌面，再恢复上次安装。')
-      recover(journalFile, oldJournal.journal, moveDirectory)
+      try {
+        recover(journalFile, oldJournal.journal, moveDirectory)
+      } catch (error) {
+        // install.json stays preparing; retrying in-process would only repeat
+        // the failed rollback against a partially restored tree.
+        throw Object.assign(Error(`上次桌面安装自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${error.message}`), { unsafeToRetry: true, cause: error })
+      }
       replacesNext = hasNextTavern(home)
       if (preparingForPid && present(tavern) && !replacesNext) throw Error('请先退出桌面，再重新安装。')
     }
     if (!present(live)) throw Error('请先启动一次官方桌面，再完整退出后安装。')
     const linked = lstatSync(live).isSymbolicLink()
-    if (linked && realpathSync(live) !== realpathSync(tavern)) throw Error('desktop 当前链接到其他 profile，请先还原原版 desktop 再安装。')
+    if (linked && !samePath(realpathSync(live), realpathSync(tavern))) throw Error('desktop 当前链接到其他 profile，请先还原原版 desktop 再安装。')
     if (present(tavern) && lstatSync(tavern).isSymbolicLink()) throw Error('tavern 必须是独立目录，不能是符号链接。')
     const original = originalProfile(home, live, linked)
     const stamp = new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID()
@@ -273,12 +279,20 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
     if (journal) {
       try {
         recover(journalFile, journal, moveDirectory)
-        release()
       } catch (recoveryError) {
         throw Object.assign(Error(`桌面安装自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${recoveryError.message}`), { unsafeToRetry: true, cause: recoveryError })
       }
-    } else {
+    }
+    try {
       release()
+    } catch (cleanupError) {
+      // Keep the original recovery failure and its unsafeToRetry fence; a lock
+      // that could not be released only adds diagnostics and stays unsafe.
+      throw Object.assign(error, {
+        unsafeToRetry: true,
+        cleanupError,
+        message: `${error.message}；释放安装锁失败：${cleanupError.message}`,
+      })
     }
     throw error
   }
