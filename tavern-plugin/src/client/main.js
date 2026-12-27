@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
 		// @include stylesheet.js
         // @include surfaces.cjs
 		// @include hscroll.js
-		if (typeof document !== "undefined") { installTavernStylesheet(document, __TAVERN_BUNDLED_CSS__, __TAVERN_FEATURE_CSS__, __TAVERN_UI_TOKENS_CSS__, __TAVERN_UI_KIT_CSS__);  }
+		if (typeof document !== "undefined") { installTavernStylesheet(document, __TAVERN_BUNDLED_CSS__, __TAVERN_FEATURE_CSS__, __TAVERN_UI_TOKENS_CSS__, __TAVERN_UI_KIT_CSS__, __TAVERN_HOST_OVERRIDES_CSS__);  }
 		// @include hidden-confirms.js
 		// @include spinner.js
 		// @include panel-loading.cjs

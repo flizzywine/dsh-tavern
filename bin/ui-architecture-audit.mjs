@@ -9,6 +9,7 @@ export const BASELINE_PATH = path.join(root, 'config/ui-architecture-baseline.js
 // plugins are explicitly exempt from engine UI guardrails (see docs/specs/ui-architecture.md §2.2).
 export const CONTENT_SLOT_EXEMPT_RULES = [
   { id: 'stage-themes', test: p => p === 'tavern-plugin/packages/dsh-tavern-stage/src/client/themes.css' },
+  { id: 'achievement-art', test: p => p === 'tavern-plugin/packages/dsh-tavern/assets/achievement-art.css' },
   { id: 'phone-view', test: p => p.startsWith('tavern-plugin/mods/phone/view/') },
   { id: 'mod-stage-css', test: p => /^tavern-plugin\/mods\/[^/]+\/client\/stage\.css$/.test(p) },
   { id: 'external-plugins', test: p => /^tavern-plugin\/packages\/dsh-tavern-(?!stage\/)/.test(p) || p.startsWith('tavern-plugin/shared/plugin-workbench.css') },
@@ -86,7 +87,8 @@ function analyzeCssMetrics(source) {
   const clean = stripCssComments(source)
   const important = (clean.match(/!\s*important\b/gi) || []).length
   const hexColors = (clean.match(/#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/g) || []).length
-  const fnColors = (clean.match(/\b(?:rgba?|hsla?)\s*\(/gi) || []).length
+  // Exclude CSS Relative Color Syntax `rgb(from var(...) ...)` which is token-driven.
+  const fnColors = (clean.match(/\b(?:rgba?|hsla?)\s*\((?!\s*from\s+var\()/gi) || []).length
   let highZIndex = 0
   for (const match of clean.matchAll(/\bz-index\s*:\s*(-?\d+)\b/gi)) {
     if (Number(match[1]) > 100) highZIndex += 1

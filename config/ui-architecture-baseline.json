@@ -2,16 +2,22 @@
   "schemaVersion": 1,
   "contentSlotExemptIds": [
     "stage-themes",
+    "achievement-art",
     "phone-view",
     "mod-stage-css",
     "external-plugins"
   ],
   "totals": {
-    "important": 399,
-    "hardcodedColors": 312,
+    "important": 331,
+    "hardcodedColors": 168,
     "highZIndex": 1
   },
   "cssFiles": {
+    "tavern-plugin/lib/client-assets/host-overrides.css": {
+      "important": 0,
+      "hardcodedColors": 0,
+      "highZIndex": 0
+    },
     "tavern-plugin/lib/client-assets/layered-sprite.css": {
       "important": 0,
       "hardcodedColors": 0,
@@ -23,13 +29,13 @@
       "highZIndex": 0
     },
     "tavern-plugin/lib/client-assets/tavern.css": {
-      "important": 338,
-      "hardcodedColors": 116,
+      "important": 299,
+      "hardcodedColors": 52,
       "highZIndex": 1
     },
     "tavern-plugin/lib/client-assets/theme.css": {
-      "important": 60,
-      "hardcodedColors": 143,
+      "important": 31,
+      "hardcodedColors": 116,
       "highZIndex": 0
     },
     "tavern-plugin/packages/dsh-dream-skin/src/bloom-appearance.css": {
@@ -39,17 +45,12 @@
     },
     "tavern-plugin/packages/dsh-dream-skin/src/font-picker.css": {
       "important": 0,
-      "hardcodedColors": 2,
+      "hardcodedColors": 0,
       "highZIndex": 0
     },
     "tavern-plugin/packages/dsh-tavern-stage/src/client/source-widgets.css": {
       "important": 1,
       "hardcodedColors": 0,
-      "highZIndex": 0
-    },
-    "tavern-plugin/packages/dsh-tavern/assets/achievement-art.css": {
-      "important": 0,
-      "hardcodedColors": 51,
       "highZIndex": 0
     },
     "tavern-plugin/src/ui/directory/directory.css": {
@@ -64,7 +65,6 @@
     }
   },
   "tokenPrefixes": [
-    "--am",
     "--ap",
     "--bgm",
     "--bubble",

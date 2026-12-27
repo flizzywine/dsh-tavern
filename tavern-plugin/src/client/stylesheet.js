@@ -20,7 +20,7 @@ function upsertEngineStyleNode(doc, key, text) {
     return node;
 }
 
-function installTavernStylesheet(doc, css, features, uiTokensCss, uiKitCss) {
+function installTavernStylesheet(doc, css, features, uiTokensCss, uiKitCss, hostOverridesCss) {
     // Legacy tavern.css and theme.css sit in @layer dsh.legacy (lowest business priority)
     // so modern @dsh-tavern/ui tokens (@layer dsh.tokens) and primitives (@layer dsh.primitives)
     // are strictly insulated from unlayered legacy selector overrides.
@@ -41,6 +41,9 @@ function installTavernStylesheet(doc, css, features, uiTokensCss, uiKitCss) {
     }
     if (uiKitCss) {
         upsertEngineStyleNode(doc, 'dsh-tavern-plugin/ui-kit.css', '@layer dsh.primitives {\n' + uiKitCss + '\n}');
+    }
+    if (hostOverridesCss) {
+        upsertEngineStyleNode(doc, 'dsh-tavern-plugin/host-overrides.css', hostOverridesCss);
     }
     // Retire old link loaders only after the bundled styles are installed.
     for (const node of doc.querySelectorAll(selector)) if (node !== style) node.remove();

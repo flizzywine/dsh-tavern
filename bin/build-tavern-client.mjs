@@ -158,6 +158,7 @@ export async function assembleClientSource() {
   const css = await minifiedCss((await readCss('tavern.css')).replace(
     '/api/dsh-tavern/client-assets/story-loading/lake.webp', 'data:image/webp;base64,' + lake.toString('base64')
   ), 'tavern.css')
+  const hostOverridesCss = await minifiedCss(await readCss('host-overrides.css'), 'host-overrides.css')
   const featureCss = await readCss('theme.css')
     + await readFile(path.join(root, 'tavern-plugin/lib/client-assets/layered-sprite.css'), 'utf8').then(value => value.replace(/\r\n?/g, '\n')).then(value => '\n' + value)
     + '\n' + await readFile(path.join(root, 'tavern-plugin/lib/client-assets/mod-config.css'), 'utf8').then(value => value.replace(/\r\n?/g, '\n'))
@@ -190,6 +191,7 @@ export async function assembleClientSource() {
     .replace('__TAVERN_UI_TOKENS_CSS__', () => JSON.stringify(modernUi.tokensCss))
     .replace('__TAVERN_UI_KIT_CSS__', () => JSON.stringify(modernUi.kitCss))
     .replace('__TAVERN_BUNDLED_CSS__', () => JSON.stringify(css))
+    .replace('__TAVERN_HOST_OVERRIDES_CSS__', () => JSON.stringify(hostOverridesCss))
     .replace('__TAVERN_FEATURE_CSS__', () => JSON.stringify(featureParts))
     .replace('__TAVERN_BUBBLE_MOODS__', () => JSON.stringify(moods))
     .replace('__TAVERN_BRAND_URLS__', () => JSON.stringify(brand))

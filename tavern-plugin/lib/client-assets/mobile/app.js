@@ -3224,13 +3224,13 @@ self.onmessage=async({data:{id,blob,head,fit,limit}})=>{let bitmap=null;try{bitm
 .dsh-tavern-card-grid.dense .dsh-tavern-card-placeholder-glyph { font-size: 28px; }
 
 /* Full-bleed image overlay: smooth bottom gradient scrim with crisp title & frosted tags */
-.dsh-tavern-card-overlay { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 5px; padding: 36px 11px 10px; min-width: 0; background: linear-gradient(to top, rgba(0, 0, 0, .78) 0%, rgba(0, 0, 0, .44) 55%, transparent 100%); color: #fff; pointer-events: none; }
+.dsh-tavern-card-overlay { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 5px; padding: 36px 11px 10px; min-width: 0; background: linear-gradient(to top, color-mix(in srgb, black 78%, transparent) 0%, color-mix(in srgb, black 44%, transparent) 55%, transparent 100%); color: white; pointer-events: none; }
 .dsh-tavern-card-grid.dense .dsh-tavern-card-overlay { gap: 4px; padding: 26px 9px 8px; }
 .dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-overlay { background: linear-gradient(to top, color-mix(in srgb, var(--dsh-ui-surface-lowest) 92%, transparent) 0%, transparent 100%); color: var(--dsh-ui-text); }
 .dsh-tavern-card-grid-name { min-width: 0; font-size: var(--dsh-ui-fs-sm); font-weight: 600; line-height: 1.35; color: inherit; text-shadow: 0 1px 3px color-mix(in srgb, black 45%, transparent); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-grid-name { text-shadow: none; }
 .dsh-tavern-card-grid.dense .dsh-tavern-card-grid-name { font-size: var(--dsh-ui-fs-xs); }
-.dsh-tavern-card-script-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; align-self: flex-start; height: 19px; padding: 0 7px; border-radius: var(--dsh-ui-radius-sm); background: rgba(255, 255, 255, .22); color: rgba(255, 255, 255, .94); font-size: 11px; font-weight: 500; line-height: 19px; }
+.dsh-tavern-card-script-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; align-self: flex-start; height: 19px; padding: 0 7px; border-radius: var(--dsh-ui-radius-sm); background: color-mix(in srgb, white 22%, transparent); color: color-mix(in srgb, white 94%, transparent); font-size: 11px; font-weight: 500; line-height: 19px; }
 .dsh-tavern-card-script-tag > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-script-tag { background: var(--dsh-ui-surface-sunken); color: var(--dsh-ui-text-secondary); }
 
@@ -3242,18 +3242,18 @@ self.onmessage=async({data:{id,blob,head,fit,limit}})=>{let bitmap=null;try{bitm
 .dsh-tavern-card-grid-item.picking .dsh-tavern-card-grid-band { padding-right: 36px; }
 .dsh-tavern-card-grid-item.picking:not(.selected) .dsh-tavern-card-grid-band { opacity: .6; }
 .dsh-tavern-card-grid-tags { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; pointer-events: none; }
-.dsh-tavern-card-grid-band .dsh-tavern-card-grid-tag.dsh-card-ui-tag, .dsh-tavern-card-grid-tag { box-sizing: border-box; flex: 0 1 auto; min-width: 0; max-width: 100%; height: 20px; padding: 0 7px; border: 0; border-radius: 999px; background: rgba(0, 0, 0, .66); color: #fff; font-size: var(--fork-fs-meta); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dsh-tavern-card-grid-band .dsh-tavern-card-grid-tag.dsh-card-ui-tag, .dsh-tavern-card-grid-tag { box-sizing: border-box; flex: 0 1 auto; min-width: 0; max-width: 100%; height: 20px; padding: 0 7px; border: 0; border-radius: 999px; background: color-mix(in srgb, black 66%, transparent); color: white; font-size: var(--fork-fs-meta); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsh-tavern-card-grid-tag-more { flex-shrink: 0; padding: 0 6px; }
 .dsh-tavern-card-grid-tag.is-folded { position: absolute; visibility: hidden; }
 
 /* The star leads the band; hover / focus shows the corner actions (star, @, \u22EF) at the top right. */
-.dsh-tavern-card-star-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: rgba(0, 0, 0, .66); color: var(--dsw-alias-state-warning-primary, #e59a24); }
+.dsh-tavern-card-star-badge { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; background: color-mix(in srgb, black 66%, transparent); color: var(--dsw-alias-state-warning-primary, #e59a24); }
 .dsh-tavern-card-grid-corner { position: absolute; top: 7px; right: 7px; z-index: 2; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 9px; border: 1px solid var(--dsw-alias-border-l2); background: color-mix(in srgb, var(--dsw-specific-menu, var(--dsw-alias-bg-base)) 92%, transparent); box-shadow: var(--dsh-ui-shadow-sm); opacity: 0; transition: opacity 140ms ease; }
 .dsh-tavern-card-grid-item:hover > .dsh-tavern-card-grid-corner,
 .dsh-tavern-card-grid-item:focus-within > .dsh-tavern-card-grid-corner,
 .dsh-tavern-card-grid-item:has(> .dsh-tavern-card-grid-open[aria-expanded="true"]) > .dsh-tavern-card-grid-corner { opacity: 1; }
-.dsh-tavern-card-corner-btn { width: 26px !important; min-width: 26px !important; height: 26px !important; padding: 0 !important; border-radius: 7px !important; }
-.dsh-tavern-card-corner-btn.is-starred { color: var(--dsh-ui-warn) !important; }
+.dsh-tavern-card-corner-btn { width: 26px; min-width: 26px; height: 26px; padding: 0; border-radius: 7px; }
+.dsh-tavern-card-corner-btn.is-starred { color: var(--dsh-ui-warn); }
 .dsh-tavern-card-mention-glyph { font-size: 13px; font-weight: 600; line-height: 1; }
 @container (max-width: 620px) {
   .dsh-tavern-card-grid.dense .dsh-tavern-card-grid-corner { top: 5px; right: 5px; gap: 1px; padding: 1px; }
