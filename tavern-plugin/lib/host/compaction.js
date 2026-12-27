@@ -48,7 +48,7 @@ export function installTavernCompaction(ctx, {
   const pendingCompactionMessages = new WeakMap()
   const checkedCompactionPressure = new WeakSet()
   const compactionDisposers = new Set()
-  const storyBackgroundSessions = new Set()
+  const storyBackgroundSessions = new Map()
   const collectedCompactionEngines = new FinalizationRegistry(dispose => compactionDisposers.delete(dispose))
 
   ctx.effect(() => () => {
@@ -236,6 +236,12 @@ export function installTavernCompaction(ctx, {
     },
   })
 
+  async function recordStoryBackgroundCompaction(sessionId, parentSessionId = '') {
+    const parent = parentSessionId || storyBackgroundSessions.get(sessionId) || ''
+    if (!parent) return
+    await autoCompaction.recordBackground(parent).catch(() => {})
+  }
+
   function queueAutoCompaction(sessionId) {
     if (!autoCompaction || compactionAbort.signal.aborted || compactionTimers.has(sessionId)) return
     const timer = setTimeout(async () => {
@@ -254,7 +260,7 @@ export function installTavernCompaction(ctx, {
     const chat = await chatHeaderForSession(background.parentSessionId, ['mode', 'timeline']).catch(() => null)
     if (!chat || !['story', 'script'].includes(chat.mode)) return ''
     const member = TIMELINE_MEMBERS.find(item => chat.timeline?.participants?.[item]?.sessionId === sessionId) || ''
-    if (member) storyBackgroundSessions.add(sessionId)
+    if (member) storyBackgroundSessions.set(sessionId, background.parentSessionId)
     return member
   }
 
@@ -283,18 +289,25 @@ export function installTavernCompaction(ctx, {
           if (settingsPolicy.foreground.mode === 'off' && settingsPolicy.background.mode === 'off') return null
           return autoCompaction.run(target.session.id, { manual: true, agent: target, signal })
         }
+        let backgroundParentSessionId = ''
         if (ownsBackground) {
           const background = backgroundAgentRunner.requestContext(target.session.id)
           const member = await storyBackgroundMember(background, target.session.id)
             || (storyBackgroundSessions.has(target.session.id) ? 'background' : '')
-          if (member && contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode === 'off') return null
+          if (member) {
+            backgroundParentSessionId = background?.parentSessionId || storyBackgroundSessions.get(target.session.id) || ''
+            if (contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode === 'off') return null
+          }
         }
-        return ownsBackground || chat?.mode === 'card'
-          ? compactWholeTurnsNow(engine, native, target, signal, sourceCommandId) : native.call(engine, target, signal, sourceCommandId)
+        const result = ownsBackground || chat?.mode === 'card'
+          ? await compactWholeTurnsNow(engine, native, target, signal, sourceCommandId) : await native.call(engine, target, signal, sourceCommandId)
+        if (result && backgroundParentSessionId) await recordStoryBackgroundCompaction(target.session.id, backgroundParentSessionId)
+        return result
       },
       compactPressure: async (native, target, proposedHeader, signal, modelSwitch, ...rest) => {
         // 堵住 DSH 宿主切换模型时绕过 compactIfNeeded 直接调用 compactPressure 报错 MODEL_SWITCH_COMPACTION_FAILED 的缺口：
         // 前台 story/script 的模型请求历史由权威 Chat 投影构建，不再以膨胀的原生 session.surface 判定压力。
+        let backgroundParentSessionId = ''
         if (!backgroundAgentRunner.owns(target.session.id)) {
           const chat = await chatHeaderForSession(target.session.id, ['mode'])
           if (chat && ['story', 'script'].includes(chat.mode)) return null
@@ -302,9 +315,14 @@ export function installTavernCompaction(ctx, {
           const background = backgroundAgentRunner.requestContext(target.session.id)
           const member = await storyBackgroundMember(background, target.session.id)
             || (storyBackgroundSessions.has(target.session.id) ? 'background' : '')
-          if (member && contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode === 'off') return null
+          if (member) {
+            backgroundParentSessionId = background?.parentSessionId || storyBackgroundSessions.get(target.session.id) || ''
+            if (contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode === 'off') return null
+          }
         }
-        return native.call(engine, target, proposedHeader, signal, modelSwitch, ...rest)
+        const result = await native.call(engine, target, proposedHeader, signal, modelSwitch, ...rest)
+        if (result && backgroundParentSessionId) await recordStoryBackgroundCompaction(target.session.id, backgroundParentSessionId)
+        return result
       },
       selectRegion: async (target, range) => {
         if (backgroundAgentRunner.owns(target.session.id)) return wholeTurnCompactionRange(target.session, range.start, range.end)
@@ -349,7 +367,7 @@ export function installTavernCompaction(ctx, {
         const policy = contextCompactionPolicy((await readTavernSettings()).contextCompaction)
         const backgroundPolicy = policy.background
         if (backgroundPolicy.mode === 'off') return null
-        return compactBackgroundIfNeeded({
+        const result = await compactBackgroundIfNeeded({
           trigger,
           forced,
           native: fallback,
@@ -365,6 +383,8 @@ export function installTavernCompaction(ctx, {
             pending: pendingCompactionMessages.get(target) || [],
           }),
         })
+        if (result) await recordStoryBackgroundCompaction(target.session.id, background.parentSessionId)
+        return result
       }
       const chat = await chatHeaderForSession(target.session.id, ['mode'])
       if (!chat || !['story', 'script'].includes(chat.mode)) return fallback()

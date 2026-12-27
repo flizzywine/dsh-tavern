@@ -1,16 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { installTavernCompaction } from '../tavern-plugin/lib/host/compaction.js'
+import { contextCompactionPolicy } from '../tavern-plugin/lib/domain/auto-compaction.js'
 
-function fixture(contextCompaction, { nonStory = false } = {}) {
+function fixture(contextCompaction, { nonStory = false, nativeResult = null } = {}) {
   const calls = []
   let policy = contextCompaction
   const engine = {
-    ctx: {},
-    async compactIfNeeded(_agent, trigger) { calls.push({ kind: 'native', trigger }); return null },
-    async compactNow() { calls.push({ kind: 'compactNow' }); return null },
+    ctx: {
+      tokenMeter: { measure: () => ({}) },
+      sessions: { flush: async () => {} },
+    },
+    async compactIfNeeded(_agent, trigger) { calls.push({ kind: 'native', trigger }); return nativeResult },
+    async compactNow() { calls.push({ kind: 'compactNow' }); return nativeResult },
     async compactRegion() { calls.push({ kind: 'compactRegion' }); return null },
-    async compactPressure() { calls.push({ kind: 'compactPressure' }); return null },
+    async compactPressure() { calls.push({ kind: 'compactPressure' }); return nativeResult },
   }
   const session = id => ({
     id,
@@ -79,7 +83,7 @@ function fixture(contextCompaction, { nonStory = false } = {}) {
   }
   const installed = installTavernCompaction(ctx, deps)
   return {
-    calls, engine, backgroundAgent, foregroundAgent, installed,
+    calls, chats, engine, backgroundAgent, foregroundAgent, installed,
     setPolicy(value) { policy = value },
   }
 }
@@ -160,4 +164,42 @@ test('non-story background tasks keep upstream manual-policy gating and stay out
   await storyOff.installed.configureAgentCompaction(storyOff.backgroundAgent)
   await storyOff.engine.compactIfNeeded(storyOff.backgroundAgent, 'pressure')
   assert.deepEqual(storyOff.calls, [{ kind: 'native', trigger: 'pressure' }], 'story off does not disable independent background tasks')
+})
+
+test('story background native overflow recovery advances background baseline', async () => {
+  const settings = { foreground: { mode: 'off' }, background: { mode: 'rounds', rounds: 1 } }
+  const h = fixture(settings, { nativeResult: { changed: true } })
+  const policy = contextCompactionPolicy(settings)
+  h.chats['story-1'].messages = [{ role: 'assistant', turn: 1 }, { role: 'assistant', turn: 2 }]
+  h.chats['story-1'].contextCompaction = {
+    sessionId: 'story-1', branch: 'main',
+    policyKey: JSON.stringify(policy.foreground), backgroundPolicyKey: JSON.stringify(policy.background),
+    baseline: ['1', '2'], backgroundBaseline: [],
+  }
+  await h.installed.configureAgentCompaction(h.backgroundAgent)
+  assert.deepEqual(await h.engine.compactIfNeeded(h.backgroundAgent, 'context-overflow'), { changed: true })
+  assert.deepEqual(h.chats['story-1'].contextCompaction.backgroundBaseline, ['1', '2'])
+  h.calls.length = 0
+  await h.installed.autoCompaction.run('story-1')
+  assert.deepEqual(h.calls, [], 'background rounds must not recompress recovered rounds')
+})
+
+test('story background native manual and model-switch compaction advance background baseline', async () => {
+  for (const exercise of [
+    async h => h.engine.compactNow(h.backgroundAgent, new AbortController().signal),
+    async h => h.engine.compactPressure(h.backgroundAgent, {}, new AbortController().signal, true),
+  ]) {
+    const settings = { foreground: { mode: 'off' }, background: { mode: 'manual' } }
+    const h = fixture(settings, { nativeResult: { changed: true } })
+    const policy = contextCompactionPolicy(settings)
+    h.chats['story-1'].messages = [{ role: 'assistant', turn: 1 }, { role: 'assistant', turn: 2 }]
+    h.chats['story-1'].contextCompaction = {
+      sessionId: 'story-1', branch: 'main',
+      policyKey: JSON.stringify(policy.foreground), backgroundPolicyKey: JSON.stringify(policy.background),
+      baseline: ['1', '2'], backgroundBaseline: [],
+    }
+    await h.installed.configureAgentCompaction(h.backgroundAgent)
+    assert.deepEqual(await exercise(h), { changed: true })
+    assert.deepEqual(h.chats['story-1'].contextCompaction.backgroundBaseline, ['1', '2'])
+  }
 })

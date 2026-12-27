@@ -405,6 +405,13 @@ export function createAutoCompaction(deps) {
     await save(chat.id, old => ({ ...old, sessionId, branch: chat.timeline?.branchId || '', policyKey, baseline: storyRoundKeys(chat),
       ...(old.operation?.status === 'completed' ? { operation: null, warning: '' } : {}) }))
   }
+  async function recordBackground(sessionId) {
+    const chat = await (deps.readState || deps.readChat)(sessionId)
+    if (!chat) return
+    const backgroundPolicyKey = JSON.stringify(contextCompactionPolicy(await deps.policy()).background)
+    const rounds = storyRoundKeys(chat)
+    await save(chat.id, old => old.operation?.status === 'running' ? old : { ...old, backgroundPolicyKey, backgroundBaseline: rounds })
+  }
   // Reconcile durable compaction operations orphaned by a prior process crash/restart
   // so they cannot leave auto-choices or compaction locks blocked under manual policy.
   async function recoverOrphaned(chatIds, { startedBefore, prefetched, shouldYield, isCancelled } = {}) {
@@ -448,7 +455,7 @@ export function createAutoCompaction(deps) {
     }
     return recovered
   }
-  return { run, blocked, recordForeground, recoverOrphaned }
+  return { run, blocked, recordForeground, recordBackground, recoverOrphaned }
 }
 
 // Ephemeron storage lets a policy and its closures die with their engine even

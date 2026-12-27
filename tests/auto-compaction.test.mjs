@@ -1,7 +1,7 @@
 import { projectChatSessionState } from '../tavern-plugin/lib/domain/chat-session-state.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createAutoCompaction } from "../tavern-plugin/lib/domain/auto-compaction.js"
+import { contextCompactionPolicy, createAutoCompaction } from "../tavern-plugin/lib/domain/auto-compaction.js"
 function fixture() {
   let chat = { id: 'chat', mode: 'story', sessionId: 'front', messages: [], timeline: { branchId: 'main', participants: { background: { sessionId: 'back' } } } }
   let policy = { mode: 'manual' }, activity = { phase: 'idle' }, pressure = 0, fail = '', evidence = 'succeeded'
@@ -52,8 +52,11 @@ test('foreground off still runs background rounds on its own baseline', async ()
 test('recovering an orphaned completed background operation advances its baseline without recompressing', async () => {
   const h = fixture()
   h.round(1); h.round(2)
+  const policy = contextCompactionPolicy({ foreground: { mode: 'off' }, background: { mode: 'rounds', rounds: 1 } })
   h.chat.contextCompaction = {
-    backgroundBaseline: [],
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(policy.foreground), backgroundPolicyKey: JSON.stringify(policy.background),
+    baseline: ['1', '2'], backgroundBaseline: [],
     operation: {
       id: 'orphan', status: 'running', startedAt: 1, rounds: ['1', '2'],
       foreground: { status: 'skipped', sessionId: 'front' },
