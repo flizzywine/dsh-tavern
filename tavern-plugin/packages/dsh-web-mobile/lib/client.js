@@ -4770,13 +4770,15 @@ html[data-dsh-native-webview="1"] body :is([data-chat-flow], .dsh-tavern-assista
 ) * {
   user-select: text;
 }
-/* 正文里的按钮、展开/加载更早等控件和楼号仍禁选；输入区不受影响，!important 压过上面的正文子元素规则。 */
+/* 正文里的按钮、展开/加载更早、代码工具栏（语言标签等）和楼号仍禁选；输入区不受影响，!important 压过上面的正文子元素规则。 */
 html[data-dsh-native-webview="1"] body :is(
   button, summary, [role="button"], [role="tab"], [role="menuitem"], [data-disclosure-header], [data-hold-menu],
+  [data-code-block-banner],
   .dsh-tavern-story-floor-head, .dsh-tavern-story-floor-no, .dsh-tavern-story-floor-tag
 ),
 html[data-dsh-native-webview="1"] body :is(
   button, summary, [role="button"], [role="tab"], [role="menuitem"], [data-disclosure-header], [data-hold-menu],
+  [data-code-block-banner],
   .dsh-tavern-story-floor-head, .dsh-tavern-story-floor-no, .dsh-tavern-story-floor-tag
 ) :not(input, textarea, [contenteditable], [contenteditable] *) {
   user-select: none !important;

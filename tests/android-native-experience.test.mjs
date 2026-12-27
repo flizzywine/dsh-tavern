@@ -865,6 +865,68 @@ html,body{margin:0;height:100%}
   assert.ok(Math.abs((metrics.identityTop + metrics.identityBottom) / 2 - (metrics.pillTop + metrics.pillBottom) / 2) <= 4, '版本号与设置按钮应在同一行垂直对齐：' + JSON.stringify(metrics))
   assert.ok(metrics.updateHeight <= 44, '底栏应压缩为单行高度：' + JSON.stringify(metrics))
   assert.equal(metrics.pillHit, 'settings', '宿主设置按钮仍可正常点击')
+
+  // 真实 DSH Markdown 代码块结构：语言标签在 [data-code-block-banner] 内，代码正文在 [data-code-block-content] 内。
+  await page.evaluate(() => {
+    const fixture = document.createElement('div')
+    fixture.id = 'apk-code-selection-fixture'
+    fixture.style.cssText = 'position:fixed;left:0;top:0;width:340px;z-index:99999;background:#fff;color:#000;padding:12px;font:16px/24px sans-serif;'
+    fixture.innerHTML = [
+      '<div data-chat-flow><div class="dsh-tavern-assistant"><div class="_markdown_x">',
+      '<p id="apk-select-prose">正文开头</p>',
+      '<div class="_block_x md-code-block">',
+      '<div class="_bannerWrap_x"><div class="_banner_x" data-code-block-banner="true">',
+      '<div class="_infostring_x" data-text-interaction-exclude="">typescript</div>',
+      '<div class="_action_x"><button type="button" class="_copyButton_x">复制</button></div>',
+      '</div></div>',
+      '<div class="_content_x" data-code-block-content="true"><div><pre class="shiki"><code><span class="line">const answer = 42</span></code></pre></div></div>',
+      '</div>',
+      '</div></div></div>',
+    ].join('')
+    document.body.appendChild(fixture)
+    window.__apkCopyClicks = 0
+    fixture.querySelector('._copyButton_x').addEventListener('click', () => { window.__apkCopyClicks += 1 })
+  })
+  const codeFixture = page.locator('#apk-code-selection-fixture')
+  const codeStyles = await page.evaluate(() => {
+    const root = document.querySelector('#apk-code-selection-fixture')
+    const userSelect = selector => getComputedStyle(root.querySelector(selector)).userSelect
+    return {
+      banner: userSelect('[data-code-block-banner]'),
+      language: userSelect('[data-code-block-banner] [data-text-interaction-exclude]'),
+      copy: userSelect('._copyButton_x'),
+      code: userSelect('code'),
+    }
+  })
+  assert.deepEqual(codeStyles, { banner: 'none', language: 'none', copy: 'none', code: 'text' }, '代码块工具栏语言标签仍禁选，代码内容保持可选')
+  const dragSelection = async (from, to) => {
+    await page.evaluate(() => window.getSelection()?.removeAllRanges())
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 12 })
+    await page.mouse.up()
+    return page.evaluate(() => window.getSelection()?.toString() ?? '')
+  }
+  const languageBox = await codeFixture.locator('[data-code-block-banner] [data-text-interaction-exclude]').boundingBox()
+  assert.ok(languageBox, '语言标签应可见')
+  const labelOnly = await dragSelection(
+    { x: languageBox.x + 2, y: languageBox.y + languageBox.height / 2 },
+    { x: languageBox.x + languageBox.width - 2, y: languageBox.y + languageBox.height / 2 },
+  )
+  assert.equal(labelOnly.trim(), '', '单独拖选语言标签不应选中任何文字')
+  const proseBox = await codeFixture.locator('#apk-select-prose').boundingBox()
+  const codeBox = await codeFixture.locator('code').boundingBox()
+  assert.ok(proseBox && codeBox, '正文和代码应可见')
+  const mixedSelection = await dragSelection(
+    { x: proseBox.x + 2, y: proseBox.y + proseBox.height / 2 },
+    { x: codeBox.x + codeBox.width - 2, y: codeBox.y + codeBox.height / 2 },
+  )
+  assert.match(mixedSelection, /正文开头/)
+  assert.match(mixedSelection, /const answer = 42/)
+  assert.doesNotMatch(mixedSelection, /typescript/, '从正文拖选到代码不得混入工具栏语言标签')
+  await codeFixture.locator('._copyButton_x').click()
+  assert.equal(await page.evaluate(() => window.__apkCopyClicks), 1, '工具栏复制按钮仍可点击')
+  await codeFixture.evaluate(node => node.remove())
 })
 
 test('APK 会话列表按住时保留当前行，松手或取消后应用最新快照', () => {
