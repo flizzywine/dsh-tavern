@@ -379,6 +379,27 @@ test('前后台都关闭时移动端 Bottom Sheet 底栏不显示压缩上下文
   assert.deepEqual(pageErrors, [])
 })
 
+test('设置变化后上下文浮层重新取得可用性并隐藏压缩按钮', async t => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const { consoleErrors, pageErrors } = await mountTestPage(page, 1280, 800)
+  await page.locator('.JObwrW_trigger').click()
+  const popover = page.locator('.dsh-ctx-popover')
+  await popover.waitFor({ state: 'visible' })
+  assert.equal(await popover.getByRole('button', { name: '压缩上下文' }).count(), 1)
+  await page.evaluate(() => {
+    window.__payload.meta.compactionEnabled = false
+    window.dispatchEvent(new Event('dsh-tavern-settings-changed'))
+  })
+  await popover.getByRole('button', { name: '压缩上下文' }).waitFor({ state: 'detached' })
+  const lastMetaCall = await page.evaluate(() => window.__calls.filter(call => call.method === 'getLatestRequestContext').at(-1))
+  assert.equal(lastMetaCall.args.hasMeta, false, '浮层刷新时不得复用旧 meta')
+  assert.equal(await popover.getByRole('button', { name: '压缩上下文' }).count(), 0)
+  assert.deepEqual(consoleErrors, [])
+  assert.deepEqual(pageErrors, [])
+})
+
 test('request.system 含常驻世界书/人物卡/前段预设时，Treemap 与图例拆桶展示并支持点击跳转展开 system 子区块', async t => {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())

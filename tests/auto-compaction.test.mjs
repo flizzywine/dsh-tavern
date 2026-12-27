@@ -121,6 +121,24 @@ test('changing only foreground policy keeps background failure suppression', asy
   assert.deepEqual(h.calls, [])
 })
 
+test('changing only background policy clears warning when no foreground receipt is retained', async () => {
+  const h = fixture()
+  h.round(1)
+  const previousPolicy = contextCompactionPolicy({ foreground: { mode: 'percent', percent: 80 }, background: { mode: 'rounds', rounds: 1 } })
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'manual' } }
+  h.pressure = 10
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(previousPolicy.foreground), backgroundPolicyKey: JSON.stringify(previousPolicy.background),
+    baseline: ['1'], backgroundBaseline: ['1'],
+    operation: { id: 'old', status: 'failed', rounds: ['1'], foreground: { status: 'skipped' }, background: { status: 'failed', message: '后台失败' } },
+    warning: '上下文压缩未全部完成。后台：后台失败 请根据具体原因处理。',
+  }
+  assert.equal(await h.run(), null)
+  assert.equal(h.chat.contextCompaction.operation, null)
+  assert.equal(h.chat.contextCompaction.warning, '')
+})
+
 test('background native compaction records its baseline while another operation is running', async () => {
   const h = fixture()
   h.round(1); h.round(2)

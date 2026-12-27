@@ -103,8 +103,8 @@ test('卡片工作台压缩按钮在剧情双 off 时仍保留，只在游玩模
   const component = source.slice(start, source.indexOf('// @include modules/mvu-variables.js', start))
   const Action = vm.runInNewContext(component + ';TavernCompactionAction', {
     React, window, document,
-    rpc: async method => method === 'getTavernSettings'
-      ? { settings: { contextCompaction: { foreground: { mode: 'off' }, background: { mode: 'off' } } } }
+    rpc: async method => method === 'getLatestRequestContext'
+      ? { meta: { compactionEnabled: false } }
       : {},
     useCompactionState: () => ({ running: false, settled: false, operation: null, local: null }),
     compactionRuns: { start: () => 1, finish() {} },
@@ -117,11 +117,14 @@ test('卡片工作台压缩按钮在剧情双 off 时仍保留，只在游玩模
     await new Promise(resolve => setTimeout(resolve, 0))
   })
   assert.ok(document.querySelector('.dsh-tavern-choice-trigger'), '卡片工作台仍显示独立压缩按钮')
-  await act(() => root.render(React.createElement(Action, { sessionId: 'story-1', useSession, playMode: true })))
+  await act(async () => {
+    root.render(React.createElement(Action, { sessionId: 'story-1', useSession, playMode: true }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
   assert.equal(document.querySelector('.dsh-tavern-choice-trigger'), null, '游玩模式双 off 时隐藏压缩按钮')
 })
 
-test('游玩模式前台关闭且未绑定后台会话时隐藏压缩入口，绑定后恢复', async t => {
+test('游玩模式压缩入口跟随服务端会话可用性刷新', async t => {
   const dom = new JSDOM('<div id="root"></div>')
   const previous = Object.fromEntries(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
@@ -134,10 +137,11 @@ test('游玩模式前台关闭且未绑定后台会话时隐藏压缩入口，�
   const source = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
   const start = source.indexOf('function compactionCompletedLabel(')
   const component = source.slice(start, source.indexOf('// @include modules/mvu-variables.js', start))
+  let enabled = false
   const Action = vm.runInNewContext(component + ';TavernCompactionAction', {
     React, window, document,
-    rpc: async method => method === 'getTavernSettings'
-      ? { settings: { contextCompaction: { foreground: { mode: 'off' }, background: { mode: 'manual' } } } }
+    rpc: async method => method === 'getLatestRequestContext'
+      ? { meta: { compactionEnabled: enabled } }
       : {},
     useCompactionState: () => ({ running: false, settled: false, operation: null, local: null }),
     compactionRuns: { start: () => 1, finish() {} },
@@ -145,19 +149,17 @@ test('游玩模式前台关闭且未绑定后台会话时隐藏压缩入口，�
     liveTavernView: { invalidate() {} }
   })
   const useSession = fn => fn({ running: false })
-  let backgroundSessionId = ''
-  const useChat = selector => selector({ timeline: { participants: { background: { sessionId: backgroundSessionId } } } })
   await act(async () => {
-    root.render(React.createElement(Action, { sessionId: 'story-1', useSession, useChat, playMode: true }))
+    root.render(React.createElement(Action, { sessionId: 'story-1', useSession, playMode: true }))
     await new Promise(resolve => setTimeout(resolve, 0))
   })
-  assert.equal(document.querySelector('.dsh-tavern-choice-trigger'), null, '前台关闭且没有后台绑定时不显示压缩入口')
-  backgroundSessionId = 'bg-1'
+  assert.equal(document.querySelector('.dsh-tavern-choice-trigger'), null, '服务端判定不可用时隐藏压缩入口')
+  enabled = true
   await act(async () => {
-    root.render(React.createElement(Action, { sessionId: 'story-1', useSession, useChat, playMode: true }))
+    window.dispatchEvent(new window.Event('dsh-tavern-settings-changed'))
     await new Promise(resolve => setTimeout(resolve, 0))
   })
-  assert.ok(document.querySelector('.dsh-tavern-choice-trigger'), '绑定后台会话后前台关闭仍允许手动压后台')
+  assert.ok(document.querySelector('.dsh-tavern-choice-trigger'), '可用性变化后恢复显示入口')
 })
 
 test('压缩完成文案不会把后台无历史误报为已压缩', async () => {

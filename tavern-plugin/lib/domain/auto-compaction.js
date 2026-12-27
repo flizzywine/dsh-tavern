@@ -188,6 +188,7 @@ export function createAutoCompaction(deps) {
             operation = keep
               ? { ...previous, status: foregroundStatus === 'failed' ? 'failed' : 'completed', background: { status: 'skipped' }, receiptReuse: true }
               : null
+            if (!keep) keepWarning = false
           }
           return {
             ...old,

@@ -300,29 +300,48 @@
 				const [busy, setBusy] = React.useState(false);
 				const [resultLabel, setResultLabel] = React.useState("");
 				const [resultTitle, setResultTitle] = React.useState("");
-				const [compactionEnabled, setCompactionEnabled] = React.useState(true);
+				const [compactionEnabled, setCompactionEnabled] = React.useState(props.playMode === false);
 				const running = props.useSession(function (snapshot) { return snapshot.running; });
 				// all button instances share foreground + background progress.
 				const compaction = useCompactionState(props.sessionId);
 				const compacting = compaction.running || (busy && !compaction.settled);
-				const backgroundBound = typeof props.useChat === "function"
-					? props.useChat(function (chat) { return Boolean(chat && chat.timeline && chat.timeline.participants && chat.timeline.participants.background && chat.timeline.participants.background.sessionId); })
-					: false;
 				React.useEffect(function () {
 					let active = true;
+					if (props.playMode === false) {
+						setCompactionEnabled(true);
+						return function () { active = false; };
+					}
 					function load() {
-						rpc("getTavernSettings").then(function (result) {
+						rpc("getLatestRequestContext", {
+							sessionId: props.sessionId,
+							knownId: "",
+							knownStatus: "",
+							scope: "foreground",
+							includeMeta: true,
+							summaryOnly: true,
+							hasMeta: false
+						}, props.sessionId).then(function (result) {
 							if (!active) return;
-							const policy = result && result.settings && result.settings.contextCompaction;
-							const foregroundOff = Boolean(policy && policy.foreground && policy.foreground.mode === "off");
-							const backgroundOff = Boolean(policy && policy.background && policy.background.mode === "off");
-							setCompactionEnabled(!policy || !(foregroundOff && (backgroundOff || !backgroundBound)));
+							setCompactionEnabled(!(result && result.meta && result.meta.compactionEnabled === false));
 						}, function () { if (active) setCompactionEnabled(true); });
 					}
 					load();
+					const stopSignals = [];
 					if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("dsh-tavern-settings-changed", load);
-					return function () { active = false; if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("dsh-tavern-settings-changed", load); };
-				}, [backgroundBound]);
+					if (typeof tavernSessionSignals !== "undefined" && tavernSessionSignals && typeof tavernSessionSignals.subscribe === "function") {
+						for (const kind of ["tavern-state", "subagents"]) {
+							try {
+								const stop = tavernSessionSignals.subscribe(props.sessionId, kind, load, undefined, load);
+								if (typeof stop === "function") stopSignals.push(stop);
+							} catch (_) {}
+						}
+					}
+					return function () {
+						active = false;
+						if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("dsh-tavern-settings-changed", load);
+						for (const stop of stopSignals) { try { stop(); } catch (_) {} }
+					};
+				}, [props.sessionId, props.playMode]);
 				React.useEffect(function () {
 					if (busy && compaction.settled) setBusy(false);
 				}, [busy, compaction.settled]);

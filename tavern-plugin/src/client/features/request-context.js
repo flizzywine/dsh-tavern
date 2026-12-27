@@ -1246,8 +1246,21 @@
             React.useEffect(() => {
                 if (!props.contextSessionId || typeof tavernSessionSignals === "undefined") return;
                 const reload = () => setRefresh(value => value + 1);
-                return tavernSessionSignals?.subscribe(props.contextSessionId, "model-request", reload, undefined, reload);
+                const stops = [];
+                for (const kind of ["model-request", "tavern-state", "subagents"]) {
+                    try {
+                        const stop = tavernSessionSignals?.subscribe(props.contextSessionId, kind, reload, undefined, reload);
+                        if (typeof stop === "function") stops.push(stop);
+                    } catch (_) {}
+                }
+                return () => { for (const stop of stops) { try { stop(); } catch (_) {} } };
             }, [props.contextSessionId]);
+            React.useEffect(() => {
+                if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+                const reload = () => setRefresh(value => value + 1);
+                window.addEventListener("dsh-tavern-settings-changed", reload);
+                return () => window.removeEventListener("dsh-tavern-settings-changed", reload);
+            }, []);
             React.useEffect(() => {
                 let active = true; setError(""); setLoading(true);
                 const cacheTag = props.contextSessionId + ":" + scope;
@@ -1258,7 +1271,7 @@
                     knownStatus: loaded.current?.status || "",
                     scope,
                     includeMeta: true,
-                    hasMeta: loaded.current?.hasMeta === true
+                    hasMeta: false
                 }, props.contextSessionId)
                     .then(value => {
                         if (!active) return;
@@ -1487,8 +1500,21 @@
             React.useEffect(() => {
                 if (!sessionId || typeof tavernSessionSignals === "undefined") return;
                 const reload = () => setRefresh(v => v + 1);
-                return tavernSessionSignals?.subscribe(sessionId, "model-request", reload, undefined, reload);
+                const stops = [];
+                for (const kind of ["model-request", "tavern-state", "subagents"]) {
+                    try {
+                        const stop = tavernSessionSignals?.subscribe(sessionId, kind, reload, undefined, reload);
+                        if (typeof stop === "function") stops.push(stop);
+                    } catch (_) {}
+                }
+                return () => { for (const stop of stops) { try { stop(); } catch (_) {} } };
             }, [sessionId]);
+            React.useEffect(() => {
+                if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+                const reload = () => setRefresh(v => v + 1);
+                window.addEventListener("dsh-tavern-settings-changed", reload);
+                return () => window.removeEventListener("dsh-tavern-settings-changed", reload);
+            }, []);
 
             const panelOpen = Boolean(desktopAnchor || sheetState.open || fullModalOpen);
 
@@ -1510,7 +1536,7 @@
                     scope: "foreground",
                     includeMeta: true,
                     summaryOnly: wantSummaryOnly,
-                    hasMeta: canReuseKnown && loadedRef.current.hasMeta === true
+                    hasMeta: false
                 }, sessionId)
                     .then(value => {
                         if (!active || !value) return;
