@@ -119,6 +119,29 @@ async function fixture(t) {
   return {page,add,gen,files,failures,writes,outfit,media,card,yes,open,saved,shot,adopt,conflicts,snapshot}
 }
 
+test('adopt all checks every original cell before writing: transparent padding cannot rescue a green second cell', async t => {
+  const f = await fixture(t), {page} = f
+  const width = 1024, height = 192, data = Buffer.alloc(width*height*4)
+  for (let y=0; y<height; y++) for (let x=0; x<512; x++) {
+    if (x%256>=60 && x%256<196 && y>30) data.set([180,120,90,255],4*(y*width+x))
+    else if (x>=256) data.set([0,255,0,255],4*(y*width+x))
+  }
+  const bytes = encodeAssetRgba({width,height,data})
+  const job = f.add(bytes,{kind:'avatar-sheet',emotionIds:['calm','joy'],emotionId:undefined})
+  assert.equal(job.candidate.slices.calm.checks.hasTransparency,true)
+  assert.equal(job.candidate.slices.joy.checks.hasTransparency,false)
+  const before = await f.snapshot()
+  await f.open()
+  await f.card.locator('.ap-gw-sheet').click()
+  await page.getByRole('button',{name:'采用全部'}).click()
+  await page.waitForFunction(() => document.querySelector('.ap-gen-sheet [role=alert]') || !document.querySelector('.ap-gen-sheet'))
+  assert.equal(f.writes.length,0)
+  assert.equal((await f.snapshot()).revision,before.revision)
+  assert.equal(job.status,'candidate')
+  assert.match(await page.locator('.ap-gen-sheet [role=alert]').innerText(),/重画/)
+  assert.equal((await f.gen.read({jobId:job.jobId})).base64,bytes.toString('base64'))
+})
+
 async function download(page,button,expected) {
   const pending = page.waitForEvent('download')
   await button.press('Enter')
