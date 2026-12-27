@@ -126,9 +126,31 @@ function createPlayerActionDrafts(send, allowed) {
     const references = snapshot => snapshot.occurrences.filter(ref => ref.source === playerActionReference);
     const recoverable = input => failed.get(input) || [];
 
+    function insertion(input, snapshot) {
+        const editor = input.draftEditor;
+        if (snapshot.phase !== "plain" || input.disposed || typeof editor?.insertReference !== "function" ||
+            !input.editor || editor.editor !== input.editor || input.editor.isComposing() ||
+            !input.editor.getRootElement()?.isContentEditable) return null;
+        if ("canInsertReferences" in input) {
+            return typeof input.canInsertReferences === "function" && input.canInsertReferences() ? input.caretSpan() : null;
+        }
+        // The desktop shell predating quotes guards native insertions by captured revision.
+        const projection = editor.projection;
+        if (typeof input.insertReference !== "function" || typeof input.actions?.captureInsertion !== "function" ||
+            typeof editor.replaceText !== "function" || !input.editor.isEditable?.() ||
+            !projection || projection.quotes !== undefined || typeof projection.detectText !== "string" ||
+            projection.clipboardText !== snapshot.draft || !Array.isArray(projection.occurrences) ||
+            projection.occurrences.length !== snapshot.occurrences.length ||
+            projection.occurrences.some((ref, i) => ref.occurrenceId !== snapshot.occurrences[i].occurrenceId)) return null;
+        const span = input.actions.captureInsertion();
+        return Number.isInteger(span?.draftRev) && span.draftRev === snapshot.draftRev &&
+            Number.isInteger(span.start) && Number.isInteger(span.end) &&
+            span.start >= 0 && span.start <= span.end && span.end <= projection.detectText.length ? span : null;
+    }
+
     function spanFor(editor, ref) {
         let start = ref.offset;
-        for (const atom of [...editor.projection.occurrences, ...editor.projection.quotes]) {
+        for (const atom of [...editor.projection.occurrences, ...(editor.projection.quotes ?? [])]) {
             if (atom.offset < ref.offset) start -= atom.length - 1;
         }
         return { start, end: start + 1 };
@@ -150,13 +172,14 @@ function createPlayerActionDrafts(send, allowed) {
                 input.notify("error", "请使用输入框的发送键提交待发行动。");
                 return;
             }
-            if (snapshot.phase !== "plain" || input.editor.isComposing()) return;
+            if (!insertion(input, snapshot)) return;
             const [ref] = refs;
-            if (refs.length !== 1 || draft?.gameId !== gameId || draft.ref !== ref.ref || draft.occurrenceId !== ref.occurrenceId) {
+            if (refs.length !== 1 || ref.invalid || ref.occurrenceId == null || draft?.gameId !== gameId ||
+                draft.ref !== ref.ref || draft.occurrenceId !== ref.occurrenceId) {
                 input.notify("error", "待发行动已失效，请删除后重新加入。");
                 return;
             }
-            if (snapshot.attachmentIds.length || snapshot.occurrences.length > 1 || input.draftEditor.projection.quotes.length) {
+            if (snapshot.attachmentIds.length || snapshot.occurrences.length > 1 || input.draftEditor.projection.quotes?.length) {
                 input.notify("error", "待发行动可随文字发送，请先移除附件、引用或引文。");
                 return;
             }
@@ -180,8 +203,8 @@ function createPlayerActionDrafts(send, allowed) {
             // Leave Lexical's Enter update before clearing the editor.
             await Promise.resolve();
             const current = input.state.getSnapshot();
-            if (current.draftRev !== snapshot.draftRev || current.phase !== "plain" ||
-                current.attachmentIds.length || input.editor.isComposing()) return;
+            if (current.draftRev !== snapshot.draftRev || current.attachmentIds.length ||
+                !insertion(input, current) || input.draftEditor.projection.quotes?.length) return;
             if (!allowed(draft.owner, gameId)) throw new Error("此行动已不可用，请删除后重新选择。");
             const request = send(gameId, { plugin: draft.owner, name: draft.name, requestId: draft.requestId,
                 payload: draft.payload, message: before + after, actionOffset: before.length });
@@ -208,7 +231,8 @@ function createPlayerActionDrafts(send, allowed) {
     }
 
     function canRestore(input, snapshot) {
-        return snapshot.phase === "plain" && snapshot.draft === "" && snapshot.attachmentIds.length === 0 && !input.editor.isComposing();
+        return snapshot.draft === "" && !snapshot.attachmentIds.length && !snapshot.occurrences.length &&
+            !input.draftEditor.projection.quotes?.length && insertion(input, snapshot) !== null;
     }
 
     function restore(input, { draft, savedDraft }) {
@@ -230,8 +254,9 @@ function createPlayerActionDrafts(send, allowed) {
     }
 
     function remove(input, occurrenceId) {
-        if (drafts.get(input)?.sending || !input.canInsertReferences() || input.editor.isComposing()) return;
-        const ref = references(input.state.getSnapshot()).find(item => item.occurrenceId === occurrenceId);
+        const snapshot = input.state.getSnapshot();
+        if (drafts.get(input)?.sending || !insertion(input, snapshot)) return;
+        const ref = references(snapshot).find(item => item.occurrenceId === occurrenceId);
         if (ref && input.draftEditor.replaceText(spanFor(input.draftEditor, ref), "")) input.focus();
     }
 
@@ -239,19 +264,17 @@ function createPlayerActionDrafts(send, allowed) {
         if (drafts.get(input)?.sending) throw new Error("请等待当前行动发送完成。");
         if (![name, requestId, label].every(value => typeof value === "string" && value.trim() && value.length <= 256) ||
             typeof payload !== "object" || !payload || Array.isArray(payload)) throw new TypeError("待发行动缺少名称、参数、请求号或展示文字。");
+        const draft = { gameId, owner, name, requestId, ref: crypto.randomUUID(), payload: JSON.parse(JSON.stringify(payload)) };
         const snapshot = input.state.getSnapshot();
         const editor = input.draftEditor;
-        if (!input.canInsertReferences() || snapshot.phase !== "plain" || input.editor.isComposing() ||
-            !editor?.insertReference || !editor.editor.getRootElement()?.isContentEditable) {
-            throw new Error("请先完成当前输入，再加入待发行动。");
-        }
-        const draft = { gameId, owner, name, requestId, ref: crypto.randomUUID(), payload: JSON.parse(JSON.stringify(payload)) };
+        const caret = insertion(input, snapshot);
+        if (!caret) throw new Error("请先完成当前输入，再加入待发行动。");
         // Use the shell's reference editor directly to omit the auto-added space
         // used by file chips. A collapsed span preserves any selected prose.
-        let at = input.caretSpan().end;
+        let at = caret.end;
         for (const ref of references(snapshot).reverse()) {
             const span = spanFor(editor, ref);
-            editor.replaceText(span, "");
+            if (!editor.replaceText(span, "")) throw new Error("当前输入框无法加入待发行动。");
             if (span.start < at) at--;
         }
         const fullLabel = label.trim();
