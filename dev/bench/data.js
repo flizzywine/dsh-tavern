@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798380074890,
+  "lastUpdate": 1798380936793,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -5130,6 +5130,60 @@ window.BENCHMARK_DATA = {
             "value": 72.91,
             "unit": "MB",
             "extra": "min=72.42, max=72.98, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "0e7cfd048b22812efaf46f40e8935ddebbcde63e",
+          "message": "docs(release): 更新 v3.7-rc15 下载与发布说明",
+          "timestamp": "2026-12-27T22:08:28+08:00",
+          "tree_id": "6485a605be1869ef362cf05ccb57e197a37d2fc8",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/0e7cfd048b22812efaf46f40e8935ddebbcde63e"
+        },
+        "date": 1798380935017,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 536,
+            "unit": "ms",
+            "extra": "min=484, max=580, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2967,
+            "unit": "ms",
+            "extra": "min=2877, max=3154, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 397,
+            "unit": "ms",
+            "extra": "min=372, max=402, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.65,
+            "unit": "MB",
+            "extra": "min=64.9, max=74.06, runs=3"
           }
         ]
       }
