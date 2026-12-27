@@ -47,13 +47,13 @@ export const PROMPT_PROSE = Object.freeze({
   p005: "- Submit the whole reply in one submit_direction call. If the result reports errors, follow each `next_action`: fix and resend only the rejected operations; accepted operations already stand.",
   p006: "Each finished story reply comes to you to stage",
   p007: "- Outfits: when an actor enters, pick the outfit matching the described clothing; the initial one is only a fallback. When the story changes clothes (dressing, a transformation, putting away a temporary prop or ending its gag), choose by label and guidance, not key; actor.outfit.reset returns to the default. Keep the outfit across scenes and re-entries unless it changes.",
-  p008: "none (silence)",
-  p009: "- music.set: keep the current track across replies; choose another for a scene or mood turn, not a new reply or candidate. After silence, set music where the story explicitly resumes it.\n",
+  p008: "none",
+  p009: "- music.set: If silent, play a fitting listed track. Resume after dramatic pauses or scene/mood shifts without a cue. Otherwise keep the current track across replies; switch only on scene or mood turns.\n",
   p010: "\n- Further music changes in this reply need force:true and reason, except restoring the just-cleared track. Example: music.clear at the pause, then music.set {ref:previousTrack} where the accompaniment resumes.",
   p011: "Available choices, not cues to change the stage. `label`, `directorNote` and `guidance` describe when each fits; commands take its `ref` or key. The message may add choices.",
   p012: "State hints from the game's records: the current location and who is nearby. They may be out of date, and the reply wins over them; something they leave out is no reason to change the stage.\n",
   p013: "Requests for this run only:\n",
-  p015: (value0, value1, value2) => `BGM: ${value0} (already set; omit to keep).\n${value1}- music.clear: honor stopped music in player_input or the reply, including ambience-only silence; keep it silent until music explicitly resumes.${value2}`,
+  p015: (track, value1, value2) => `BGM: ${track ? `${track} (already set; omit to keep)` : PROMPT_PROSE.p008}.\n${value1}- music.clear: Stops in player_input, ambience-only orders and scripted silence take priority until explicitly lifted.${value2}`,
   p017: "- Commands are target.verb; actor.* targets belong to one actor. set replaces the current value; clear removes it, leaving nothing of that kind; reset restores the default (default outfit, automatic time lighting, normal framing, whole CG); add and remove put one actor on or off stage; play is a moment that ends by itself. clock.advance moves the clock of timed widgets; widgets and mods explain their own commands."
 })
 
@@ -373,7 +373,7 @@ export function buildAssetPackRequest(prepared, incremental = true, progress, gu
   // Turn-local lifecycle hints keep frozen tools/cache prefixes independent of recall.
   const cueGuidance = promptSection('scene_cue', state.scene ? directorCommands.selected(context).filter(def => def.cuePromptLine).map(def => def.cuePromptLine).join('\n') : '')
   const musicName = state.music && (context.catalogue.rows.find(row => assetRefKey(row.ref) === assetRefKey(state.music))?.asset.name || state.music.assetId)
-  const musicState = promptSection('music_state', d.music ? PROMPT_PROSE.p015(musicName || PROMPT_PROSE.p008, context.catalogue.candidates.music.length ? PROMPT_PROSE.p009 : '', context.catalogue.candidates.music.length ? PROMPT_PROSE.p010 : '') : '')
+  const musicState = promptSection('music_state', d.music ? PROMPT_PROSE.p015(musicName, context.catalogue.candidates.music.length ? PROMPT_PROSE.p009 : '', context.catalogue.candidates.music.length ? PROMPT_PROSE.p010 : '') : '')
   // Only keys and labels are choices; anatomy and recall evidence stay in the frozen host snapshot.
   // every declared variant travels with its owning outfit, in declared order.
   const choices = (rows,alias) => rows.map(({key, label, guidance}) => ({key:handles.outfit(alias,key), label, ...(guidance ? {guidance} : {})}))
