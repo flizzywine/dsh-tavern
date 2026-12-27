@@ -1759,6 +1759,7 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
       h(Home,{binding,open,onOpen:setOpen,sessionId:props.sessionId,cardPath:props.cardPath,cardStamp:props.cardStamp,filter,nav:props.nav}));
   }
   const prepareImage = prepareImageOverride || browserPrepareImage;
+  let CandidateArt, CandidateImageView, FigureGenTab, GEN_ART_ROLE, GEN_CELL_WORDS, GEN_PROBLEMS, GEN_REASONS, GEN_REF_LIMIT, GenCellStatus, GenDialog, GenFaceCandidate, GenFaceMarks, GenGateNote, GenOutfitTool, GenRefChip, GenSheet, GenStageCandidate, GenStageWait, GenTileDecide, ManagedModSection, PackPreviews, StageAvatar, StageKindJump, genBasis, genCell, genFailText, genKey, genMenuKeys, genOutfitPlan, genOwnSprite, genPromptFor, genReadUpload, stageBytesText, stageFigure, stageFigureRows, stageKindPacks, stagePackBytes, stageSwitchTag, unbindPatch, useAssetGen, useElapsed, useGenNote, useManagedModControls, useStageWriter;
   if (libraryOnly) return { App, Home, SortMenu, PackSearchBox, StageSection, Modal, Button, IconButton, SwitchRow, Popover, MenuItem, ImageFramer, HintLine, Glyph, LampMenu, WindowedItems, useContextMenu, stageScope: { use: () => false } };
   // @include mod-library.js
   // The stage package's pages — asset-pack-{gen,card,engine}-ui.js and mod-manager.js of dsh-tavern-stage — are not in this
@@ -1766,7 +1767,6 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
   // createStageAssetPackViews) it builds them over this closure's names (stageScope.names) and binds its own here (stageScope.bind):
   // the core pages below reach them by name once bound. 素材库, the 舞台 tab, the 设置 rows and the DSH card export hold the stage
   // client first (galStageHold) and wait on stageScope.use(); a card without the stage never loads them.
-  let CandidateArt, CandidateImageView, FigureGenTab, GEN_ART_ROLE, GEN_CELL_WORDS, GEN_PROBLEMS, GEN_REASONS, GEN_REF_LIMIT, GenCellStatus, GenDialog, GenFaceCandidate, GenFaceMarks, GenGateNote, GenOutfitTool, GenRefChip, GenSheet, GenStageCandidate, GenStageWait, GenTileDecide, ManagedModSection, PackPreviews, StageAvatar, StageKindJump, genBasis, genCell, genFailText, genKey, genMenuKeys, genOutfitPlan, genOwnSprite, genPromptFor, genReadUpload, stageBytesText, stageFigure, stageFigureRows, stageKindPacks, stagePackBytes, stageSwitchTag, unbindPatch, useAssetGen, useElapsed, useGenNote, useManagedModControls, useStageWriter;
   const stageScope=(()=>{
     const listeners=new Set();let views=null,demand=null;
     const notify=()=>{for(const fn of [...listeners])fn();};
