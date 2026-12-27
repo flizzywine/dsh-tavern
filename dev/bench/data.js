@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798306313663,
+  "lastUpdate": 1798350227875,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -4914,6 +4914,60 @@ window.BENCHMARK_DATA = {
             "value": 71.08,
             "unit": "MB",
             "extra": "min=64.54, max=72.85, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "committer": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "distinct": true,
+          "id": "cef8e50176fda5c427e5e0f41dee2a21328d893c",
+          "message": "feat: 内置白手套并仅在插件面板管理新局默认和本局开关\n\n基于 flizzywine/dsh-tavern-white-glove@ef80a6e 适配，沿用原包名和上游 LICENSE。默认加载，未配置时关闭接管。面板复用酒馆的新局快照和单局覆盖，避免独立版的第二套默认值。保存和恢复会话模板不再改写白手套开关。",
+          "timestamp": "2026-12-27T13:34:41+08:00",
+          "tree_id": "aa6b7d4107e4d44d0f7db522b20fe926dfe41138",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/cef8e50176fda5c427e5e0f41dee2a21328d893c"
+        },
+        "date": 1798350227112,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 512,
+            "unit": "ms",
+            "extra": "min=504, max=524, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 3363,
+            "unit": "ms",
+            "extra": "min=3328, max=3372, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 585,
+            "unit": "ms",
+            "extra": "min=574, max=627, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=183.4, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 73.47,
+            "unit": "MB",
+            "extra": "min=70.02, max=73.59, runs=3"
           }
         ]
       }
