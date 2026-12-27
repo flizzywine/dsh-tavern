@@ -260,11 +260,8 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
   assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.4.patch', import.meta.url)), false)
   assert.equal(existsSync(new URL('../patches/dsh-web-mobile@3.1.0.patch', import.meta.url)), false)
   assert.equal(existsSync(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url)), false)
-  assert.equal(existsSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url)), true)
-  const localMobileClient = await readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
-  assert.equal(localMobileClient.includes('installSessionMenuDelete'), false)
-  assert.ok(localMobileClient.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
-  assert.ok(localMobileClient.includes('function openDrawerAnimated(ctx)'))
+  assert.equal(existsSync(new URL('../tavern-plugin/packages/dsh-web-mobile', import.meta.url)), false)
+  assert.equal(existsSync(new URL('../tavern-plugin/lib/client-assets/mobile/app.js', import.meta.url)), true)
   assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.32.1.patch', import.meta.url)), false)
 })
 
@@ -285,11 +282,6 @@ test('子包 peerDependencies 兼容 DSH 0.2.3-alpha.4（cordis 4.2 / schemaster
     },
     'tavern-plugin/packages/dsh-tavern-remote/package.json': {
       '@deepseek-ai/cordis': '>=4.0.1 <5',
-    },
-    'tavern-plugin/packages/dsh-web-mobile/package.json': {
-      '@deepseek-ai/cordis': '^4.1.0',
-      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1',
-      react: '>=18.2.0',
     },
   }
   for (const [relPath, peers] of Object.entries(expected)) {
@@ -343,7 +335,6 @@ test('酒馆及子包清单兼容 DSH 0.3.x 和明确支持的 0.4 预览版', a
     'tavern-plugin/packages/dsh-dream-skin/package.json',
     'tavern-plugin/packages/dsh-asset-library/package.json',
     'tavern-plugin/packages/dsh-tavern-tts/package.json',
-    'tavern-plugin/packages/dsh-web-mobile/package.json',
     'tavern-plugin/packages/dsh-tavern-image-bundled/package.json',
   ]
   for (const relPath of manifests) {

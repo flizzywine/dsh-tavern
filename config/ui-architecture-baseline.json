@@ -7,8 +7,8 @@
     "external-plugins"
   ],
   "totals": {
-    "important": 1038,
-    "hardcodedColors": 367,
+    "important": 456,
+    "hardcodedColors": 312,
     "highZIndex": 1
   },
   "cssFiles": {
@@ -52,34 +52,21 @@
       "hardcodedColors": 51,
       "highZIndex": 0
     },
-    "tavern-plugin/packages/dsh-web-mobile/src/client/styles/base.css.ts": {
-      "important": 9,
-      "hardcodedColors": 10,
+    "tavern-plugin/src/ui/directory/directory.css": {
+      "important": 0,
+      "hardcodedColors": 0,
       "highZIndex": 0
     },
-    "tavern-plugin/packages/dsh-web-mobile/src/client/styles/compat.css.ts": {
-      "important": 38,
-      "hardcodedColors": 8,
-      "highZIndex": 0
-    },
-    "tavern-plugin/packages/dsh-web-mobile/src/client/styles/layout.css.ts": {
-      "important": 464,
-      "hardcodedColors": 19,
-      "highZIndex": 0
-    },
-    "tavern-plugin/packages/dsh-web-mobile/src/client/styles/misc.css.ts": {
-      "important": 71,
-      "hardcodedColors": 18,
+    "tavern-plugin/src/ui/mobile/mobile.css": {
+      "important": 0,
+      "hardcodedColors": 0,
       "highZIndex": 0
     }
   },
   "tokenPrefixes": [
-    "--accent",
     "--am",
     "--ap",
-    "--bg",
     "--bgm",
-    "--border",
     "--bubble",
     "--chip",
     "--damper",
@@ -89,8 +76,6 @@
     "--dsh-composer",
     "--dsh-context",
     "--dsh-ctx",
-    "--dsh-dockkit",
-    "--dsh-frame",
     "--dsh-motion",
     "--dsh-play",
     "--dsh-safe",
@@ -105,41 +90,32 @@
     "--dti",
     "--emotion",
     "--fk",
-    "--font",
     "--fork",
     "--gen",
-    "--glass",
     "--icon",
     "--lamp",
-    "--live",
-    "--mobile",
-    "--on",
-    "--r",
-    "--raised",
     "--ratio",
     "--roll",
     "--s",
-    "--sidebar",
     "--stage",
     "--stop",
     "--story",
-    "--text",
     "--tile",
     "--voice",
-    "--warm",
-    "--wbl",
-    "--white"
+    "--wbl"
   ],
   "hostSlotBypasses": {
     "tavern-plugin/packages/dsh-tavern/client.js": [
+      "slots.register"
+    ],
+    "tavern-plugin/packages/dsh-tavern/src/client.js": [
       "slots.register"
     ]
   },
   "mutationObservers": {
     "mods": 1,
     "packages/dsh-tavern-stage": 10,
-    "packages/dsh-web-mobile": 12,
     "packages/other": 3,
-    "src/client": 18
+    "src/client": 17
   }
 }

@@ -24,7 +24,6 @@ export const CANONICAL_TOKEN_PREFIXES = new Set([
 
 // Host-shell adapter packages that legitimately integrate with host slots.
 const HOST_SHELL_ADAPTER_PACKAGES = new Set([
-  'dsh-web-mobile',
   'dsh-dream-skin',
 ])
 
@@ -80,7 +79,6 @@ function tokenPrefixOf(varName) {
 function isEngineStyleFile(relPath) {
   if (isContentSlotExempt(relPath)) return false
   if (relPath.endsWith('.css')) return true
-  if (/^tavern-plugin\/packages\/dsh-web-mobile\/src\/client\/styles\/[^/]+\.css\.ts$/.test(relPath)) return true
   return false
 }
 
@@ -107,7 +105,6 @@ function analyzeCssMetrics(source) {
 
 function observerBucketOf(relPath) {
   if (relPath.startsWith('tavern-plugin/src/client/')) return 'src/client'
-  if (relPath.startsWith('tavern-plugin/packages/dsh-web-mobile/')) return 'packages/dsh-web-mobile'
   if (relPath.startsWith('tavern-plugin/packages/dsh-dream-skin/')) return 'packages/dsh-dream-skin'
   if (relPath.startsWith('tavern-plugin/packages/dsh-tavern-stage/')) return 'packages/dsh-tavern-stage'
   if (relPath.startsWith('tavern-plugin/mods/')) return 'mods'

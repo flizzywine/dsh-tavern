@@ -50,11 +50,7 @@ done
 if [ "${REUSE_PAYLOAD:-0}" = 1 ] && [ -f "$OUT/payload/payload.tar.gz" ]; then echo "复用已有载荷"; else
 FIRST_PAIR=${APK_ABIS%% *}
 FIRST_ARCH=${FIRST_PAIR%%:*}
-MOBILE_FALLBACK=${PAYLOAD_MOBILE_LAYOUT:-}
-if [ -z "$MOBILE_FALLBACK" ] && ! grep -q "dsh-web-mobile" "$DSH_HOME/profiles/tavern/pnpm-lock.yaml" 2>/dev/null; then
-  MOBILE_FALLBACK="$REPO/tavern-plugin/packages/dsh-web-mobile"
-fi
-WITH_AGY="$WITH_AGY" PAYLOAD_SKIP_NATIVE=1 PAYLOAD_MOBILE_LAYOUT="$MOBILE_FALLBACK" \
+WITH_AGY="$WITH_AGY" PAYLOAD_SKIP_NATIVE=1 \
   bash "$HERE/stage-payload.sh" "$TERMUX/termux-$FIRST_ARCH/usr" "$SRC" "$DSH_HOME" "$OUT/payload" "$DEVICE_ROOT"
 fi
 

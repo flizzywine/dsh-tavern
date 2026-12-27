@@ -2727,13 +2727,11 @@
 			ctx.effect(function () {
 				document.body.classList.add("dsh-tavern-shell-active");
 				const releaseLandingStyles = installTavernLandingStyles(document);
-				const releaseViewport = installVisualViewportPin(document);
 				const releaseBrand = installTavernBrand(document, __TAVERN_BRAND_URLS__);
 				const releaseHScroll = installHScroll(window, "capture"); // hidden scrollbars, no sideways-only scrolling on PC
 				return function () {
 					releaseHScroll();
 					releaseBrand();
-					releaseViewport();
 					releaseLandingStyles();
 					document.body.classList.remove("dsh-tavern-shell-active");
 				};

@@ -188,7 +188,7 @@ try {
     await waitServer(60000)
     for (const leftover of ['pnpm-store', 'update-backup', 'src.prev', 'src.next']) if (exists(`${T}/${leftover}`)) throw new Error('临时目录没清理：' + leftover)
     if (runAs(`cat ${DATA}/cards/deps-update-marker.txt`).trim() !== 'keep-me') throw new Error('用户数据丢失')
-    if (!exists(`${H}/profiles/tavern/node_modules/dsh-web-mobile`)) throw new Error('手机布局 dsh-web-mobile 丢失')
+    if (!exists(`${T}/src/tavern-plugin/lib/client-assets/mobile/app.js`)) throw new Error('Thin Mobile Shell 产物丢失')
     const updateLog = runAs('cat files/logs/update.log')
     writeFileSync(join(OUT, 'update-ok.log'), updateLog)
     const downloads = [...updateLog.matchAll(/downloaded (\d+), added (\d+), done/g)].map(m => `${m[1]}/${m[2]}`)

@@ -7,7 +7,7 @@
             const cap = Math.round(Number(visualHeight) * 0.6);
             return Math.max(0, Math.min(cap, available));
         }
-        // @include modules/mobile-layout.js
+        // Thin Mobile Shell owns mobile viewport layout; legacy mobile-layout.js retired.
         function nativeFullscreenElement(doc) {
             return doc.fullscreenElement || doc.webkitFullscreenElement || null;
         }

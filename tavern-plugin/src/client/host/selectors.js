@@ -8,4 +8,4 @@
 const DSH_HOST_UPDATE_INDICATOR_CSS = 'body.dsh-tavern-shell-active .VUhOWa_indicator, body.dsh-tavern-shell-active .VUhOWa_badge { display: none !important; }';
 
 // Stylesheet tail anchors: engine stylesheets always insert before skin & mobile override sheets.
-const DSH_HOST_TAIL_STYLESHEET_SELECTOR = 'style[data-plugin-css="dsh-dream-skin/interface-skin"], style[data-plugin-css="dsh-web-mobile/mobile.css"]';
+const DSH_HOST_TAIL_STYLESHEET_SELECTOR = 'style[data-plugin-css="dsh-dream-skin/interface-skin"]';

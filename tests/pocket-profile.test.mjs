@@ -43,7 +43,7 @@ for (const host of ['desktop', 'next', 'android', 'cli']) {
   })
 }
 
-test('APK 内的命令行版（DSH_TAVERN_MOBILE_LAYOUT）与 Android 一样链接本地 dsh-web-mobile 且不带补丁', async t => {
+test('Android 与 APK 内的命令行版使用内置 Thin Mobile Shell，不再注入 dsh-web-mobile 或 dsh-pocket', async t => {
   const profileDir = await mkdtemp(path.join(tmpdir(), 'tavern-mobile-profile-'))
   t.after(() => rm(profileDir, { recursive: true, force: true }))
   const options = { source, current: {}, host: 'cli', dshVersion: '0.2.1-rc.2', pluginPath: path.join(sourceRoot, 'tavern-plugin'), dataRoot: '/fixture/data' }
@@ -51,8 +51,8 @@ test('APK 内的命令行版（DSH_TAVERN_MOBILE_LAYOUT）与 Android 一样链�
   assert.equal(plain.dependencies['dsh-web-mobile'], undefined)
   assert.ok(!plain.dsh.profile.bundles.includes('dsh-web-mobile'))
   const mobile = mergeProfileManifest({ ...options, mobileLayout: true })
-  assert.equal(mobile.dependencies['dsh-web-mobile'], `link:${path.join(sourceRoot, 'tavern-plugin/packages/dsh-web-mobile').replaceAll(path.sep, '/')}`)
-  assert.ok(mobile.dsh.profile.bundles.includes('dsh-web-mobile'))
+  assert.equal(mobile.dependencies['dsh-web-mobile'], undefined)
+  assert.ok(!mobile.dsh.profile.bundles.includes('dsh-web-mobile'))
   assert.ok(!mobile.dsh.profile.bundles.includes('dsh-pocket'))
   assert.deepEqual(mergeProfileManifest({ ...options, current: mobile, mobileLayout: true }), mobile)
   const patches = parse(prepareProfileWorkspace(workspace, mobile)).patchedDependencies || {}

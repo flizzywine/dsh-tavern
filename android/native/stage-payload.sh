@@ -17,24 +17,8 @@ cp -a "$DSH_HOME" "$STAGE/home/.dsh-tavern"
 H="$STAGE/home/.dsh-tavern"
 rm -rf "$H/logs" "$H/backups"; mkdir -p "$H/logs"
 
-# 0) 手机布局：安装器只在 host=android（DSHA）时选 dsh-web-mobile，命令行版不带。
-#    它只有对 DSH 运行时的 peer 依赖；用仓库里已打补丁的同版本包，插到 dsh-web-app 之后。
-#    现在由安装器在 DSH_TAVERN_MOBILE_LAYOUT=1 时正式装进 profile（锁文件里有）；这里只给旧的隔离安装兜底。
-if [ -n "${PAYLOAD_MOBILE_LAYOUT:-}" ] && ! grep -q "dsh-web-mobile" "$H/profiles/tavern/pnpm-lock.yaml" 2>/dev/null; then
-  P="$H/profiles/tavern"
-  rm -rf "$P/node_modules/dsh-web-mobile"
-  cp -rL "$PAYLOAD_MOBILE_LAYOUT" "$P/node_modules/dsh-web-mobile"
-  python3 - "$P/package.json" <<'PY'
-import json, sys
-path = sys.argv[1]; doc = json.load(open(path))
-for holder, key in ((doc['dsh']['profile'], 'bundles'), (doc.setdefault('dshTavern', {}), 'managedBundles')):
-    items = holder.get(key) or []
-    if 'dsh-web-mobile' in items: continue
-    at = items.index('@deepseek-ai/dsh-web-app') + 1 if '@deepseek-ai/dsh-web-app' in items else len(items)
-    holder[key] = items[:at] + ['dsh-web-mobile'] + items[at:]
-json.dump(doc, open(path, 'w'), indent=2, ensure_ascii=False)
-PY
-fi
+# 0) 移动端界面现由内置 Thin Mobile Shell（tavern-plugin/lib/client-assets/mobile/）提供，
+#    不再向 profile 注入已退役的 dsh-web-mobile。
 
 # 1) 删掉其他平台的预编译包：bionic 上一个都加载不了，只占体积。
 NM="$H/runtime/lib/node_modules"

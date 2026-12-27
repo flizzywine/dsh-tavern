@@ -42,7 +42,7 @@ function uniqueStrings(values) {
   return result
 }
 
-export function mergeProfileManifest({ source, current = {}, pluginPath, dataRoot, host, dshVersion, previousLaunchers = [], mobileLayout = process.env.DSH_TAVERN_MOBILE_LAYOUT === '1', thinMobileShell = process.env.DSH_TAVERN_THIN_MOBILE_SHELL === '1' }) {
+export function mergeProfileManifest({ source, current = {}, pluginPath, dataRoot, host, dshVersion, previousLaunchers = [], mobileLayout = process.env.DSH_TAVERN_MOBILE_LAYOUT === '1', thinMobileShell = process.env.DSH_TAVERN_THIN_MOBILE_SHELL !== '0' }) {
   const sourceDocument = object(source)
   const currentDocument = object(current)
   const sourceDsh = { ...object(sourceDocument.dsh) }
@@ -74,9 +74,14 @@ export function mergeProfileManifest({ source, current = {}, pluginPath, dataRoo
   // The installer re-adds its bundled launcher from the installed source.
   // Drop previous official and NEXT launchers before the profiles are composed.
   excludedHostBundles.push(...previousLaunchers)
-  const sourceBundles = uniqueStrings(sourceProfile.bundles)
+  const baseSourceBundles = uniqueStrings(sourceProfile.bundles)
     .map(name => name === 'dsh-web-mobile' ? selectedLayout : name)
     .filter(name => name && !excludedHostBundles.includes(name))
+  if (selectedLayout && !baseSourceBundles.includes(selectedLayout)) {
+    const afterWebApp = baseSourceBundles.indexOf('@deepseek-ai/dsh-web-app')
+    baseSourceBundles.splice(afterWebApp >= 0 ? afterWebApp + 1 : baseSourceBundles.length, 0, selectedLayout)
+  }
+  const sourceBundles = baseSourceBundles
   const previousManagedBundles = uniqueStrings(currentTavern.managedBundles).length > 0
     ? uniqueStrings(currentTavern.managedBundles)
     : LEGACY_MANAGED_BUNDLES
@@ -90,7 +95,7 @@ export function mergeProfileManifest({ source, current = {}, pluginPath, dataRoo
   // Local subpackages and host-specific layouts are development dependencies of
   // the installable aggregate, but remain explicit dependencies of legacy Profiles.
   const localDependencies = Object.fromEntries(
-    ['dsh-tavern-plugin', 'dsh-tavern-remote', 'dsh-pocket', 'dsh-web-mobile', 'dsh-better-sidebar', 'dsh-dream-skin', 'dsh-asset-library', 'dsh-tavern-stage', 'dsh-tavern-tts']
+    ['dsh-tavern-plugin', 'dsh-tavern-remote', 'dsh-pocket', 'dsh-better-sidebar', 'dsh-dream-skin', 'dsh-asset-library', 'dsh-tavern-stage', 'dsh-tavern-tts']
       .filter(name => sourceDocument.devDependencies?.[name] !== undefined)
       .map(name => [name, sourceDocument.devDependencies[name]]),
   )

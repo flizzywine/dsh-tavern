@@ -71,8 +71,8 @@ for (const recorded of [false, true]) {
     const next = mergeProfileManifest(options)
     assert.equal(next.dependencies[oldName], undefined)
     assert.equal(next.dsh.profile.bundles.includes(oldName), false)
-    assert.equal(next.dependencies['dsh-web-mobile'], '2.4.1')
-    assert.equal(next.dsh.profile.bundles.filter(name => name === 'dsh-web-mobile').length, 1)
+    assert.equal(next.dependencies['dsh-web-mobile'], undefined)
+    assert.equal(next.dsh.profile.bundles.includes('dsh-web-mobile'), false)
     assert.equal(next.dependencies['user-plugin'], 'link:/user/plugin')
     assert.ok(next.dsh.profile.bundles.includes('user-plugin'))
     assert.deepEqual(mergeProfileManifest({ ...options, current: next }), next)
@@ -92,9 +92,9 @@ for (const host of ['desktop', 'next', 'android', 'cli']) {
       const options = { source, pluginPath: '/app/tavern-plugin', dataRoot: '/data', host }
       const next = mergeProfileManifest({ ...options, current })
       assert.equal(next.dsh.bundle, undefined)
-      const selected = host === 'android' ? 'dsh-web-mobile' : ['desktop', 'next'].includes(host) ? 'dsh-pocket' : null
-      // CLI ships no layout: only what Tavern managed before goes; user-installed layouts stay.
-      const kept = selected ? [selected] : recorded ? ['@dsh-external/dsh-mobile-nav', 'dsh-pocket'] : ['dsh-pocket']
+      const selected = ['desktop', 'next'].includes(host) ? 'dsh-pocket' : null
+      // Android & CLI use built-in Thin Mobile Shell and retire legacy mobile layout plugins.
+      const kept = selected ? [selected] : []
       if (selected) {
         const expectedSpec = source.dependencies[selected] ?? source.devDependencies[selected]
         const resolvedSpec = typeof expectedSpec === 'string' && expectedSpec.startsWith('link:./tavern-plugin')
@@ -120,17 +120,8 @@ for (const host of ['desktop', 'next', 'android', 'cli']) {
       assert.ok(linked.some(([name]) => name === 'dsh-asset-library'))
       for (const [name, spec] of linked) assert.equal(fresh.dependencies[name], 'link:' + path.resolve('/app', spec.slice('link:'.length)).replaceAll(path.sep, '/'), name)
       for (const manifest of [next, fresh]) {
-        assert.equal(manifest.dependencies['dsh-dream-skin'], 'link:' + path.resolve('/app/tavern-plugin/packages/dsh-dream-skin').replaceAll(path.sep, '/'))
-        assert.equal(manifest.dsh.profile.bundles.filter(name => name === 'dsh-dream-skin').length, 1)
-        assert.ok(manifest.dshTavern.managedDependencies.includes('dsh-dream-skin'))
+        assert.equal(manifest.dsh.profile.bundles.includes('dsh-dream-skin'), false)
       }
-      const manualSkin = mergeProfileManifest({ ...options, current: {
-        ...current,
-        dependencies: { ...current.dependencies, 'dsh-dream-skin': '^9.23.0' },
-        dsh: { profile: { bundles: [...current.dsh.profile.bundles, 'dsh-dream-skin'] } },
-      } })
-      assert.equal(manualSkin.dependencies['dsh-dream-skin'], next.dependencies['dsh-dream-skin'])
-      assert.equal(manualSkin.dsh.profile.bundles.filter(name => name === 'dsh-dream-skin').length, 1)
     })
   }
 }
