@@ -276,9 +276,13 @@ function VariableReceipt(props) {
     };
     const runtime = (status === "error" || status === "partial") && Array.isArray(receipt.runtimeDiagnostics)
         ? receipt.runtimeDiagnostics.filter(function (item) { return item && item.message && ["warn", "error"].includes(item.level); }).slice(-3) : [];
+    const noticeTone = status === "error" ? "error" : ["partial", "stale", "interrupted"].includes(status) ? "warning" : "info";
+    const renderNotice = (text, tone, statusAttr) => (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Alert)
+        ? h(tavernModernUi.UI.Alert, { tone, className: "fork-var-notice", "data-status": statusAttr }, text)
+        : h("div", { className: "fork-var-notice", "data-status": statusAttr }, text);
     return h("div", { className: "fork-var-receipt", "data-status": status },
-        notices[status] ? h("div", { className: "fork-var-notice", "data-status": status }, notices[status]) : null,
-        missingRequiredTools.length ? h("div", { className: "fork-var-notice", "data-status": "partial" }, "本轮有 " + missingRequiredTools.length + " 个必交插件结算工具未提交：" + missingRequiredTools.join("、")) : null,
+        notices[status] ? renderNotice(notices[status], noticeTone, status) : null,
+        missingRequiredTools.length ? renderNotice("本轮有 " + missingRequiredTools.length + " 个必交插件结算工具未提交：" + missingRequiredTools.join("、"), "warning", "partial") : null,
         receipt.damper && typeof DamperReceiptSummary === "function" ? h(DamperReceiptSummary, { damper: receipt.damper }) : null,
         receipt.summary ? h("p", { className: "fork-var-reason" }, String(receipt.summary)) : null,
         failures.length || runtime.length ? h("ul", { className: "fork-var-failures" },
@@ -323,5 +327,8 @@ function VariableRetryButton(props) {
         finally { setRetrying(false); }
     }
     const label = props.busy ? (globalThis.__dshTavernT?.("common.87b143ef") ?? "结算中…") : retrying ? (globalThis.__dshTavernT?.("common.1a8933af") ?? "重试中…") : status === "pending" ? (globalThis.__dshTavernT?.("common.fd7386ab") ?? "重新投递结算") : ["error", "stale", "interrupted", "partial"].includes(status) ? (globalThis.__dshTavernT?.("common.3534f0c5") ?? "重试变量结算") : (globalThis.__dshTavernT?.("common.99ce49ca") ?? "重新结算变量");
+    if (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.IconButton) {
+        return h(tavernModernUi.UI.IconButton, { name: "refresh", size: "sm", variant: "ghost", className: "fork-var-retry", "data-busy": props.busy || retrying || undefined, label, loading: retrying || props.busy, disabled: retrying || props.busy, onClick: retry });
+    }
     return h("button", { type: "button", className: "fork-var-retry", "data-busy": props.busy || retrying || undefined, title: label, "aria-label": label, disabled: retrying || props.busy, onClick: retry });
 }

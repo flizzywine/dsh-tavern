@@ -442,31 +442,34 @@
 					}),
 					h("span", { className: "dsh-wbb-summary" },
 						"共 " + totalCount + " 条常驻 · 启用 " + enabledCount + (disabledCount > 0 ? " / 禁用 " + disabledCount : "")),
-					h("button", {
-						type: "button",
+					h(tavernModernUi.UI.Button, {
+						size: "sm",
+						variant: "secondary",
 						className: "dsh-wbb-undo",
 						disabled: !undoStack.length || props.pending > 0 || props.deleting,
 						onClick: handleUndo
 					}, "撤销" + (undoStack.length ? " (" + undoStack.length + ")" : "")),
 					props.pending > 0
-						? h("span", { className: "dsh-wbb-status", role: "status" }, "正在保存…")
-						: (notice ? h("span", { className: "dsh-wbb-status is-ok", role: "status" }, notice) : null)),
+						? h(tavernModernUi.UI.Text, { variant: "caption", tone: "secondary", className: "dsh-wbb-status", role: "status" }, "正在保存…")
+						: (notice ? h(tavernModernUi.UI.Text, { variant: "caption", tone: "secondary", className: "dsh-wbb-status is-ok", role: "status" }, notice) : null)),
 				props.saveNotes,
 				totalCount === 0
-					? h("div", { className: "dsh-wbb-zero" }, "这本书里还没有常驻条目。将条目状态切换为「常驻」后即可在这里批量调整注入位置与顺序。")
+					? h(tavernModernUi.UI.EmptyState, { compact: true, title: "这本书里还没有常驻条目", description: "将条目状态切换为「常驻」后即可在这里批量调整注入位置与顺序。" })
 					: h("div", { className: "dsh-wbb-board" },
 						renderColumn("prefix"),
 						h("div", { className: "dsh-wbb-shuttle", "aria-label": "批量移动" },
-							h("button", {
-								type: "button",
+							h(tavernModernUi.UI.Button, {
+								size: "sm",
+								variant: "secondary",
 								className: "dsh-wbb-shuttle-btn",
 								disabled: !activePrefixSelected.length || props.pending > 0 || props.deleting,
 								title: "将左侧勾选条目移至注入尾部",
 								"aria-label": "将左侧勾选条目移至注入尾部",
 								onClick: function () { moveSelected("prefix"); }
 							}, "→" + (activePrefixSelected.length ? " " + activePrefixSelected.length : "")),
-							h("button", {
-								type: "button",
+							h(tavernModernUi.UI.Button, {
+								size: "sm",
+								variant: "secondary",
 								className: "dsh-wbb-shuttle-btn",
 								disabled: !activeTailSelected.length || props.pending > 0 || props.deleting,
 								title: "将右侧勾选条目移至注入头部",
