@@ -13,6 +13,27 @@ import { patchTurnUsageTimingChatSource } from './chat-turn-usage-timing.js'
 export const CHAT_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-chat'
 export const TRAJECTORY_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-trajectory'
 export const SETTINGS_MODELS_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-settings-models'
+const UI_PRIMITIVES_MODULE_ID = '@deepseek-ai/dsh-client-ui-primitives'
+
+function patchMarkdownFormulaCopy(text) {
+  const marker = '/* dsh-tavern:markdown-formula-copy */'
+  if (text.includes(marker)) return { status: 'patched', text }
+  const copy = /\bfunction\s+copyKatexAsTex\s*\(\s*[\w$]+\s*,\s*([\w$]+)\s*\)\s*\{[\s\S]{0,900}?\bconst\s+([\w$]+)\s*=\s*[\w$]+\.cloneContents\(\)\s*;\s*const\s+([\w$]+)\s*=\s*\[\.\.\.\2\.querySelectorAll\((["'`])\.katex\4\)\]\s*;\s*if\s*\(\s*\3\.length\s*===\s*0\s*\)\s*return\s*;?/g
+  const [match, duplicate] = text.matchAll(copy)
+  if (!match || duplicate) return { status: 'unmatched', text }
+  const [, root, fragment] = match
+  const end = match.index + match[0].length
+  // cloneContents keeps unselectable nodes. Remove only the code toolbar from
+  // the APK chat's formula-copy fragment before either MIME type is written.
+  const filter = `
+    ${marker}
+    if (${root}.ownerDocument.documentElement.matches('[data-dsh-native-webview="1"]')
+        && ${root}.closest('[data-chat-flow], .dsh-tavern-assistant')) {
+      for (const banner of ${fragment}.querySelectorAll('[data-code-block-banner]')) banner.remove()
+    }
+  `
+  return { status: 'applied', text: text.slice(0, end) + filter + text.slice(end) }
+}
 
 // The initial prompt for a real request belongs to that request's turn. Hoisting
 // that cell ahead of an opening turn also hoists its entire turn in the layout.
@@ -92,6 +113,7 @@ export function chatAnswerBootScript() {
   var CHAT_ID = ${JSON.stringify(CHAT_UI_MODULE_ID)}
   var TRAJECTORY_ID = ${JSON.stringify(TRAJECTORY_UI_MODULE_ID)}
   var SETTINGS_MODELS_ID = ${JSON.stringify(SETTINGS_MODELS_UI_MODULE_ID)}
+  var UI_PRIMITIVES_ID = ${JSON.stringify(UI_PRIMITIVES_MODULE_ID)}
   var patchChatSource = ${patchChatSource.toString()}
   var patchReasoningChatSource = ${patchReasoningChatSource.toString()}
   var patchSettingsModelsSource = ${patchSettingsModelsSource.toString()}
@@ -99,12 +121,14 @@ export function chatAnswerBootScript() {
   var patchTurnUsageTimingChatSource = ${patchTurnUsageTimingChatSource.toString()}
   var patchTrajectoryPromptOrder = ${patchTrajectoryPromptOrder.toString()}
   var patchTrajectoryRawCopy = ${patchTrajectoryRawCopy.toString()}
+  var patchMarkdownFormulaCopy = ${patchMarkdownFormulaCopy.toString()}
   function patchFactory(id, factory) {
     try {
       var source = String(factory)
       var changed = false
       var patches = id === TRAJECTORY_ID ? [patchTrajectoryPromptOrder, patchTrajectoryRawCopy]
         : id === SETTINGS_MODELS_ID ? [patchSettingsModelsSource]
+        : id === UI_PRIMITIVES_ID ? [patchMarkdownFormulaCopy]
         : [patchChatSource, patchReasoningChatSource, patchToolReplyStreamChatSource, patchTurnUsageTimingChatSource]
       for (var patch of patches) {
         var result = patch(source)
@@ -120,7 +144,10 @@ export function chatAnswerBootScript() {
   }
   function installed(load) {
     return function (registration) {
-      if (registration && (registration.id === CHAT_ID || registration.id === TRAJECTORY_ID || registration.id === SETTINGS_MODELS_ID) && typeof registration.factory === 'function') {
+      if (registration && typeof registration.factory === 'function'
+          && (registration.id === CHAT_ID || registration.id === TRAJECTORY_ID
+            || registration.id === SETTINGS_MODELS_ID
+            || (registration.id === UI_PRIMITIVES_ID && !registration.chunk && window.DshTavernNative))) {
         var factory = patchFactory(registration.id, registration.factory)
         if (factory !== registration.factory) registration = Object.assign({}, registration, { factory: factory })
       }
