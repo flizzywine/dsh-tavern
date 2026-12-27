@@ -58,14 +58,6 @@
 .dt-directory-group + [role=list] {
   margin-block-start: 3px;
 }
-.dt-directory-detail {
-  margin: 4px 9px 10px 31px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-  color: var(--dsh-ui-text-secondary);
-  line-height: 1.6;
-}
 .dt-directory-actions {
   display: flex;
   gap: 4px;

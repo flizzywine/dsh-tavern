@@ -4101,6 +4101,45 @@ body[data-ds-dark-theme],
   font-size: 12px;
   line-height: 17px;
 }
+.NavigationRow_withSummary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.NavigationRow_withSummary .NavigationRow_target,
+.NavigationRow_withSummary .NavigationRow_copy {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  gap: 0;
+}
+.NavigationRow_withSummary .NavigationRow_target {
+  position: relative;
+  padding-inline-start: 31px;
+}
+.NavigationRow_withSummary .NavigationRow_slot {
+  position: absolute;
+  inset-inline-start: 9px;
+  top: 6px;
+}
+.NavigationRow_withSummary .NavigationRow_title {
+  grid-column: 1;
+}
+.NavigationRow_withSummary .NavigationRow_description {
+  grid-column: 1 / -1;
+}
+.NavigationRow_withSummary .NavigationRow_actions {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+}
+.NavigationRow_description[data-expanded] {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .NavigationRow_actions {
   align-self: flex-start;
   margin-block-start: 2px;
@@ -4136,6 +4175,9 @@ body[data-ds-dark-theme],
   .NavigationRow_target {
     min-height: 44px;
     padding-block: 12px 6px;
+  }
+  .NavigationRow_withSummary .NavigationRow_slot {
+    top: 12px;
   }
   .NavigationRow_actions {
     margin-block-start: 0;

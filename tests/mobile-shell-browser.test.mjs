@@ -365,7 +365,7 @@ browser('共享目录在窄屏亮暗色下支持长标题、摘要、勾选与�
       await page.setViewportSize({ width: width + 40, height: 810 })
       await page.evaluate((value) => document.body.toggleAttribute('data-ds-dark-theme', value), dark)
       await dir.getByRole('button', { name: '展开预览' }).click()
-      await dir.locator('.dt-directory-detail').waitFor()
+      await dir.locator('.dt-directory-row [data-expanded=true]').waitFor()
       assert.equal(
         await dir.evaluate(
           (el) =>

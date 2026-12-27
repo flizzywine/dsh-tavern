@@ -518,7 +518,8 @@ test('旧预览补齐真实楼号，左栏和宽屏页只显示最新正文', as
   await row.hover()
   await expand.click()
   assert.equal(await expand.getAttribute('aria-expanded'), 'true')
-  assert.equal(await page.locator('.dt-directory-detail').count(), 1)
+  assert.equal(await row.locator('[data-expanded=true]').textContent(), '第十一楼正文')
+  assert.equal(await row.textContent().then(text => text.includes('11 楼')), false)
   await row.hover()
   await expand.click()
   assert.equal(await expand.getAttribute('aria-expanded'), 'false')
@@ -715,7 +716,7 @@ test('桌面共享目录在 240–280px 亮暗主题下截断长标题，展开�
   })
   await installDesktopTheme(page)
   await page.addStyleTag({
-    content: 'main{height:680px;margin-top:24px;background:var(--dsw-specific-sidebar-fill)}',
+    content: 'main{width:260px;height:680px;margin-top:24px;background:var(--dsw-specific-sidebar-fill)}',
   })
   const dir = page.locator('.dt-directory')
   const row = dir.locator('.dt-directory-row')
@@ -743,17 +744,25 @@ test('桌面共享目录在 240–280px 亮暗主题下截断长标题，展开�
       )
     }),
   )
+  const summary = await row.locator('[data-session-id] > span:last-child > span:nth-child(2)').elementHandle()
+  const before = await summary.boundingBox()
   await row.hover()
   assert.ok(await aligned())
+  assert.deepEqual(await summary.boundingBox(), before, '悬停操作只占用标题行')
   await dir.getByRole('button', { name: '展开预览' }).click()
   assert.ok(await aligned())
+  assert.deepEqual(await summary.boundingBox(), { ...before, height: before.height * 3 }, '原摘要在原位展开到三行')
+  assert.ok(await summary.evaluate(el => el.scrollHeight > el.clientHeight && getComputedStyle(el).webkitLineClamp === '3'))
+  await dir.getByRole('button', { name: '收起预览' }).click()
+  assert.deepEqual(await summary.boundingBox(), before)
+  await dir.getByRole('button', { name: '展开预览' }).click()
   const shots = process.env.TAVERN_MOBILE_SHOTS
   if (shots) await mkdir(shots, { recursive: true })
   for (const width of [240, 260, 280])
     for (const dark of [false, true]) {
       await setDesktopDark(page, dark)
       await page.locator('main').evaluate((el, w) => (el.style.width = w + 'px'), width)
-      await dir.locator('.dt-directory-detail').waitFor()
+      await dir.locator('.dt-directory-row [data-expanded=true]').waitFor()
       assert.equal(
         await dir.evaluate(
           (el) =>

@@ -77,7 +77,7 @@
     "esbuild": "0.25.12",
     "dsh-tavern-stage": "link:./tavern-plugin/packages/dsh-tavern-stage",
     "dsh-tavern-tts": "link:./tavern-plugin/packages/dsh-tavern-tts",
-    "@dsh-tavern/ui": "file:vendor/dsh-tavern-ui-0.2.3.tgz",
+    "@dsh-tavern/ui": "file:vendor/dsh-tavern-ui-0.2.4.tgz",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "typescript": "5.9.3"

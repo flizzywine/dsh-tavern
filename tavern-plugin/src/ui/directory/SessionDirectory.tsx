@@ -311,9 +311,8 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
                         </span>
                       ) : undefined
                     }
-                    description={
-                      details === id && !managing ? undefined : info?.compactText || info?.floorBadge
-                    }
+                    description={info?.detailText || info?.compactText || info?.floorBadge}
+                    descriptionExpanded={details === id && !managing}
                     selected={managing ? checked : id === current}
                     disabled={disabled || (!managing && saved && !info?.compactText)}
                     onClick={() => {
@@ -347,11 +346,6 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
                       )
                     }
                   />
-                  {details === id && !managing && (
-                    <div className="dt-directory-detail">
-                      {[info?.floorBadge, info?.detailText || info?.compactText].filter(Boolean).join(' · ')}
-                    </div>
-                  )}
                 </div>
               )
             })}
