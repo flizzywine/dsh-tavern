@@ -11,7 +11,7 @@ import { JSDOM } from 'jsdom'
 const portalSource = await readFile(new URL('../tavern-plugin/src/client/ui/header-menu-portal.js', import.meta.url), 'utf8')
 const source = await readFile(new URL('../tavern-plugin/src/client/features/conversation-header.js', import.meta.url), 'utf8')
 const phonePlaySource = await readFile(new URL('../tavern-plugin/src/client/phone-play.js', import.meta.url), 'utf8')
-const sidebarStartSource = await readFile(new URL('../tavern-plugin/src/client/modules/sidebar-start.js', import.meta.url), 'utf8')
+const startCatalogSource = await readFile(new URL('../tavern-plugin/src/client/modules/start-catalog.js', import.meta.url), 'utf8')
 test('header owns popup dismissal, saves configured display and releases listeners on unmount', async t => {
   const dom = new JSDOM('<main></main>', { pretendToBeVisual: true })
   const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
@@ -318,19 +318,19 @@ test('PhonePlayMoreItems dynamically deduplicates visible top-bar controls and m
 })
 
 test('tavernHeaderMobileCapacity reclaims ⋮ slot when merged into ⋯ (reserveMore: false)', () => {
-  const start = sidebarStartSource.indexOf('function tavernHeaderMobileCapacity(')
+  const start = startCatalogSource.indexOf('function tavernHeaderMobileCapacity(')
   assert.notEqual(start, -1)
   let depth = 0
   let end = -1
-  for (let i = sidebarStartSource.indexOf('{', start); i < sidebarStartSource.length; i += 1) {
-    if (sidebarStartSource[i] === '{') depth += 1
-    else if (sidebarStartSource[i] === '}') {
+  for (let i = startCatalogSource.indexOf('{', start); i < startCatalogSource.length; i += 1) {
+    if (startCatalogSource[i] === '{') depth += 1
+    else if (startCatalogSource[i] === '}') {
       depth -= 1
       if (depth === 0) { end = i + 1; break }
     }
   }
   assert.notEqual(end, -1)
-  const capacity = vm.runInNewContext('(' + sidebarStartSource.slice(start, end) + ')', {
+  const capacity = vm.runInNewContext('(' + startCatalogSource.slice(start, end) + ')', {
     TAVERN_HEADER_MOBILE_SLOT: 42,
     TAVERN_HEADER_MOBILE_LIMIT: 3,
   })

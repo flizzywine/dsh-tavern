@@ -355,6 +355,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                                 try { window.sessionStorage.removeItem("tavern.shell.full"); } catch {}
                                 window.location.replace("/api/dsh-tavern/client-assets/mobile/index.html");
                             } }, "切换")) : null,
+                    h(tavernModernUi.settings.AppearanceLink),
                     h(DebugSetting),
                     renderSlot("settings.tavern.appearance", {}),
                     h(HeaderItemsSettings))),

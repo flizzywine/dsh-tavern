@@ -57,6 +57,9 @@ async function open(t, options = {}) {
 
 browser('移动壳按局保留草稿、切换会话、订阅流式正文与发送', async (t) => {
   const { page, calls, click, input } = await open(t)
+  await click('切换外观')
+  await page.getByRole('slider', { name: '正文字号' }).press('ArrowRight')
+  await click('返回对话')
   await input.fill('进门')
   await click('切换会话')
   await click('夜航')
@@ -72,6 +75,9 @@ browser('移动壳按局保留草稿、切换会话、订阅流式正文与发�
   await page.locator('article[data-player]').filter({ hasText: '进门' }).waitFor()
   await page.evaluate(() => window.__mobileReply('掌柜抬头', true))
   await page.getByText('掌柜抬头').waitFor()
+  for (const selector of ['article[data-player]', 'article[aria-busy]', 'article .dt-prose']) {
+    assert.equal(await page.locator(selector).first().evaluate(el => getComputedStyle(el).fontSize), '17px')
+  }
   await page.evaluate(() => window.__mobileReply('', false))
   assert.equal(calls.filter((c) => c.method === 'sendPlayerInput').length, 1)
   assert.equal(await input.inputValue(), '')
@@ -232,6 +238,37 @@ browser('翻阅长局时保持锚点，后续信号复用已确认的故事签�
   await click('回到最新')
   assert.ok(await reader.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 5))
 })
+browser('长局插件动态注册，输入草稿不重复渲染，卸载后立即更新', async (t) => {
+  const { page, input } = await open(t, {
+    respond(method) {
+      if (method === 'getStoryTranscript') return {
+        storyTranscript: { from: 0, messages: Array.from({ length: 120 }, (_, i) => ({
+          absoluteIndex: i, floorNo: i + 1,
+          message: { role: 'assistant', text: i ? '灯影摇曳。'.repeat(120) : '屋檐下的雨声。' },
+        })) },
+      }
+    },
+  })
+  await page.evaluate(() => {
+    window.reads = 0
+    window.unregister = window.__tavernTestUi.registerTurnView.call({ ctx: { fiber: { name: 'reader-test' } } }, {
+      id: 'test-view', label: '旅店', placement: 'after',
+      render: () => { window.reads++; return '插件回合' },
+    })
+  })
+  await page.getByText('插件回合').first().waitFor()
+  assert.equal(await page.getByText('插件回合').count(), 120)
+  const renders = await page.evaluate(() => window.reads)
+  const start = await page.evaluate(() => performance.now())
+  await input.fill('保留草稿')
+  const result = await page.evaluate(() => ({ renders: window.reads, end: performance.now(), heap: performance.memory?.usedJSHeapSize }))
+  assert.equal(result.renders, renders)
+  t.diagnostic('120 turns, draft fill (including automation): ' + Math.round(result.end - start) + 'ms, JS heap: ' + result.heap + ' bytes, extra renders: 0')
+  await page.evaluate(() => window.unregister())
+  await page.getByText('插件回合').first().waitFor({ state: 'detached' })
+  assert.equal(await input.inputValue(), '保留草稿')
+})
+
 browser('请求未完成时离开再回来也不会双发或误清新草稿', async (t) => {
   const gate = Promise.withResolvers()
   const { page, calls, input, click } = await open(t, {

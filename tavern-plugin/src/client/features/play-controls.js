@@ -1752,6 +1752,10 @@
                 id: "dsh-tavern:conversation-settings", title: (globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置"), order: 8, single: true,
                 component: props => React.createElement(TavernConversationSettingsTab, { sessionId: props.scope.sessionId, sessions: ctx.sessions })
             }), "dsh-tavern: conversation settings tab");
+            if (!mobileEnabled) ctx.effect(() => registerTab(ctx.betterSidebar, {
+                id: "dsh-tavern:appearance", title: "外观与主题", order: 90, single: true,
+                component: tavernModernUi.settings.AppearancePage
+            }), "dsh-tavern: appearance tab");
             // Replace shipped host chrome that is noise in the Tavern profile.
             // Same id + lower priority shadows the host entry (lowest renders).
             ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(

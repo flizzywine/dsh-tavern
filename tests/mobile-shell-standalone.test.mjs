@@ -142,6 +142,17 @@ test(
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.goto(origin)
+    const background = () => page.locator('.dt-mobile').evaluate(el => getComputedStyle(el).backgroundColor)
+    await click('工作台')
+    await click('外观与主题')
+    await click('纸张')
+    assert.equal(await background(), 'rgb(250, 249, 245)')
+    const slider = page.getByRole('slider', { name: '正文字号' })
+    await slider.press('ArrowRight')
+    if (process.env.TAVERN_PLUGIN_SHOTS) await page.screenshot({ path: process.env.TAVERN_PLUGIN_SHOTS + '/paper.png' })
+    await page.reload()
+    await page.locator('.dt-mobile').waitFor()
+    assert.equal(await background(), 'rgb(250, 249, 245)')
     await click('管理 ' + title)
     await page.getByRole('menuitem', { name: '收藏', exact: true }).click()
     await page.getByText(/收藏 · 1/).waitFor()
@@ -153,6 +164,19 @@ test(
     await click('旅店新章')
     await page.getByText('雨停了。').waitFor()
     assert.doesNotMatch(await page.getByRole('region', { name: '故事正文' }).innerText(), /StatusPlaceHolderImpl/)
+    const prose = page.locator('.dt-prose').first()
+    assert.equal(await prose.evaluate(el => getComputedStyle(el).fontSize), '17px')
+    await click('切换外观')
+    await click('暗色')
+    assert.equal(await background(), 'rgb(21, 21, 23)')
+    if (process.env.TAVERN_PLUGIN_SHOTS) await page.screenshot({ path: process.env.TAVERN_PLUGIN_SHOTS + '/dark.png' })
+    await click('恢复默认外观')
+    await click('返回对话')
+    assert.equal(await prose.evaluate(el => getComputedStyle(el).fontSize), '16px')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.dt-mobile')).backgroundColor === 'rgb(21, 21, 23)')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.dt-mobile')).backgroundColor === 'rgb(255, 255, 255)')
     // Only the DSH provider directory is simulated. Settings still use the real Tavern RPC.
     await page.route(/\/api\/(llm|settings|credentials)\//, async route => {
       const { rpcId, method } = route.request().postDataJSON()
@@ -177,26 +201,38 @@ test(
     await click('返回对话')
     await click('工作台')
     const tools = page.getByRole('dialog', { name: '工作台' })
-    for (const [name, text] of Object.entries({
-      酒馆状态: '打开人物卡',
-      预设: '系统提示词',
-      人设管理: '新建玩家设定',
-      剧本库: '剧本绑定',
-      'Guide 库': '注入模型上下文',
-      'Skill 库': '导入 Skill',
-      改卡记忆: '添加偏好',
-      正则库: '正则库',
-      世界书库: '世界书库',
-      人物卡库: '旅店',
-      全局设置: '默认模型',
-      插件管理: '酒馆插件',
-    })) {
-      await tools.getByRole('button', { name, exact: true }).click()
-      const body = page.locator('.dt-mobile-body').last()
-      await body.getByText(text, { exact: false }).filter({ visible: true }).first().waitFor()
-      assert.doesNotMatch(await body.innerText(), /页面加载失败|is not defined/)
-      await click('返回对话')
-      await click('工作台')
+    for (const theme of process.env.TAVERN_MOBILE_SHOTS ? ['纸张', '暗色', '默认'] : ['默认']) {
+      if (process.env.TAVERN_MOBILE_SHOTS) {
+        await tools.getByRole('button', { name: '外观与主题' }).click()
+        await click(theme)
+        await click('返回对话')
+        await click('工作台')
+      }
+      for (const [name, text] of Object.entries({
+        酒馆状态: '打开人物卡',
+        预设: '系统提示词',
+        人设管理: '新建玩家设定',
+        剧本库: '剧本绑定',
+        'Guide 库': '注入模型上下文',
+        'Skill 库': '导入 Skill',
+        改卡记忆: '添加偏好',
+        正则库: '正则库',
+        世界书库: '世界书库',
+        人物卡库: '旅店',
+        全局设置: '默认模型',
+        插件管理: '酒馆插件',
+      })) {
+        await tools.getByRole('button', { name, exact: true }).click()
+        const body = page.locator('.dt-mobile-body').last()
+        await body.getByText(text, { exact: false }).filter({ visible: true }).first().waitFor()
+        assert.doesNotMatch(await body.innerText(), /页面加载失败|is not defined/)
+        assert.ok(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name + ' 横向溢出')
+        if (process.env.TAVERN_MOBILE_SHOTS) await page.screenshot({
+          path: process.env.TAVERN_MOBILE_SHOTS + '/' + theme + '-' + name + '.png', animations: 'disabled',
+        })
+        await click('返回对话')
+        await click('工作台')
+      }
     }
     await click('本局设置')
     await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '旅人')

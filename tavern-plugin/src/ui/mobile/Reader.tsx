@@ -21,7 +21,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
   const [story, setStory] = useState<Story>()
   const [sessionView, setSessionView] = useState<any>(null)
   const [stageOpen, setStageOpen] = useState(false)
-  const [, bumpExt] = useState(0)
+  const [extensionVersion, bumpExt] = useState(0)
   useEffect(() => api.extensions?.subscribe?.(() => bumpExt((n) => n + 1)), [api.extensions])
   const [live, setLive] = useState<Live>({ running: false, partial: '' })
   const [snapshotBusy, setSnapshotBusy] = useState(false)
@@ -225,6 +225,19 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
     [api, id],
   )
   const sessionVars = sessionView?.variables || sessionView?.mvuVariables
+  // Read session-level plugin registries once per snapshot, even after paging back.
+  const extensions = React.useMemo(() => {
+    const source = api.extensions
+    if (!source) return
+    const views = source.turnViews?.() ?? []
+    const media = source.mediaRenderers?.() ?? new Map()
+    const receipts = source.variableReceiptSummaries?.(id) ?? []
+    return {
+      turnViews: () => views,
+      mediaRenderers: () => media,
+      variableReceiptSummaries: () => receipts,
+    }
+  }, [api.extensions, id, extensionVersion, story, sessionVars])
   // Draft and token changes must not reparse historical card markup.
   const articles = React.useMemo(
     () =>
@@ -234,12 +247,12 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
           row={row}
           sessionId={id}
           markdown={api.markdown}
-          extensions={api.extensions}
+          extensions={extensions}
           variables={sessionVars}
           executeSlash={executeSlash}
         />
       )),
-    [rows, id, api.markdown, api.extensions, sessionVars, executeSlash],
+    [rows, id, api.markdown, extensions, sessionVars, executeSlash],
   )
   const tail = rows.at(-1)
   const hasStage = Boolean(sessionView?.stageEnabled || sessionView?.assetPack)

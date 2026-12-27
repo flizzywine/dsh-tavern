@@ -48,6 +48,10 @@ function mobileAdapter(ctx) {
                     render: () => React.createElement(TavernSettingsSection, { sessions, renderSlot: () => null })
                 },
                 {
+                    id: "appearance", withoutSession: true, title: "外观与主题",
+                    render: () => React.createElement(tavernModernUi.settings.AppearancePage)
+                },
+                {
                     id: "preferences", withoutSession: true, title: "通用偏好",
                     render: () => React.createElement(tavernModernUi.mobile.HostPreferencesPage, {
                         onExitFull() {

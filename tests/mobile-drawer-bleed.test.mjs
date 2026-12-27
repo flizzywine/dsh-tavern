@@ -13,25 +13,25 @@ test('手机全屏左栏展开后整幅不透出聊天正文，收起后正文�
     : process.platform === 'win32' ? { channel: 'msedge' } : {})
   t.after(() => browser.close())
 
-  // The shape of DSH 0.2.1 AppFrame + dsh-pocket's mobile nav (mobile.css.ts) under a wallpaper theme.
+  // The shape of DSH AppFrame with the native sidebar drawer under a wallpaper theme.
   const hostCss = `
     body { margin: 0; --dsw-alias-bg-base: rgba(0, 0, 0, .45); --dsw-specific-sidebar-fill: rgb(0, 0, 0); background: #000; }
     .Abc_frame { position: fixed; inset: 0; display: grid; overflow: hidden; background: var(--dsw-alias-bg-base); }
     .Abc_sidebarCol { background: var(--dsw-specific-sidebar-fill); overflow: hidden; }
-    [data-mobile-nav="frame"] { grid-template-columns: minmax(0, 1fr) 0 0 !important; }
-    [data-mobile-nav="frame"] [class*="_centerCol"] { grid-column: 1 !important; grid-row: 1 !important; min-width: 0 !important; }
-    [data-mobile-nav="frame"] > [class*="_sidebarCol"] {
+    [data-sidebar-drawer] { grid-template-columns: minmax(0, 1fr) 0 0 !important; }
+    [data-sidebar-drawer] [class*="_centerCol"] { grid-column: 1 !important; grid-row: 1 !important; min-width: 0 !important; }
+    [data-sidebar-drawer] > [class*="_sidebarCol"] {
       position: absolute !important; inset: 0 auto 0 0 !important; width: max-content !important; max-width: 92vw !important;
       z-index: 1200 !important; transform: translateX(-110%); background: var(--dsw-alias-bg-base, #ffffff);
     }
-    [data-mobile-nav="frame"]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] { transform: none !important; }
+    [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] { transform: none !important; }
     .Xyz_root { position: relative; height: 100%; background: var(--dsw-specific-sidebar-fill); }
     #chat { position: relative; height: 100%; background: rgb(255, 0, 255); }
   `
   const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${hostCss}</style></head>
     <body class="dsh-tavern-shell-active">
       <div data-slot="root">
-        <div class="Abc_frame" data-mobile-nav="frame">
+        <div class="Abc_frame" data-sidebar-drawer>
           <div class="Abc_sidebarCol"><div data-slot="sidebar"><div class="Xyz_root" style="width: 280px">
             <div data-slot="sidebar.workspaces"><div class="dsh-tavern-sidebar"><button id="row">游玩历史</button></div></div>
           </div></div></div>
@@ -58,7 +58,7 @@ test('手机全屏左栏展开后整幅不透出聊天正文，收起后正文�
     }, [...shot])
   }
   for (let round = 0; round < 3; round++) {
-    await page.evaluate(() => document.querySelector('[data-mobile-nav="frame"]').removeAttribute('data-sidebar-collapsed'))
+    await page.evaluate(() => document.querySelector('[data-sidebar-drawer]').removeAttribute('data-sidebar-collapsed'))
     await page.waitForTimeout(350)
     const open = await page.evaluate(() => {
       const col = document.querySelector('.Abc_sidebarCol').getBoundingClientRect()
@@ -67,7 +67,7 @@ test('手机全屏左栏展开后整幅不透出聊天正文，收起后正文�
     assert.deepEqual(open, { left: 0, width: 430, hit: true }, '展开的左栏应铺满整幅并接住右侧点击')
     assert.equal(await magentaShare(), 0, '展开的左栏右侧不应透出聊天正文')
 
-    await page.evaluate(() => document.querySelector('[data-mobile-nav="frame"]').setAttribute('data-sidebar-collapsed', 'true'))
+    await page.evaluate(() => document.querySelector('[data-sidebar-drawer]').setAttribute('data-sidebar-collapsed', 'true'))
     await page.waitForTimeout(350)
     assert.equal(await page.evaluate(() => document.elementFromPoint(400, 600)?.id), 'chat', '收起后点击应回到聊天正文')
     assert.ok(await magentaShare() > 0.95, '收起后聊天正文应完整可见')

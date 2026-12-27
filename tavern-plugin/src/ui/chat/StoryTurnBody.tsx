@@ -13,6 +13,7 @@ export type ChatPluginMarker = {
 
 export type ChatPluginTurnView = {
   id: string
+  key?: string
   render: (props: {
     sessionId: string
     gameId: string
@@ -164,7 +165,7 @@ export function StoryTurnBody({
             const text = String(part.text ?? '').replace(/<StatusPlaceHolderImpl\s*\/?>/gi, '')
             if (!text.trim()) return null
             return (
-              <div key={`md-${idx}`}>
+              <div className="dt-prose" key={`md-${idx}`}>
                 {markdown ? markdown(text) : renderBasicMarkdown(text)}
               </div>
             )
@@ -200,7 +201,7 @@ export function StoryTurnBody({
           )}
 
           {turnViews.map((tv) => (
-            <React.Fragment key={tv.id}>
+            <React.Fragment key={tv.key ?? tv.id}>
               {tv.render({
                 sessionId,
                 gameId: sessionId,

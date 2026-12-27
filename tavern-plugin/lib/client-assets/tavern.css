@@ -3681,7 +3681,11 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     width: min(320px, calc(100vw - 16px)); box-sizing: border-box;
     max-height: var(--dsh-sheet-max, calc(var(--dsh-vv-height, 100dvh) * .6)); overflow-y: auto; overscroll-behavior: contain;
   }
+  @media (max-height: 440px) {
+    [data-composer-seat]:has([data-composer-input]:focus-within) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons) { display: none; }
+  }
   /* 展开候选时操作集中在候选卡底部；收起即恢复生成与历史入口，减少重复工具条占位。 */
+  html.dsh-tavern-short-viewport [data-composer-seat]:has([data-composer-input]:focus-within) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons),
   html.dsh-tavern-viewport-pinned [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons) { display: none; }
   /* 候选面板已经占据输入区上方，已展开的运行状态也先让位。 */
   html.dsh-tavern-viewport-pinned [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) [data-composer-dock] { display: none !important; }
@@ -4450,28 +4454,23 @@ body.dsh-tavern-shell-active [data-shortcut-modal="settings"] [class*="_modelLis
   }
 }
 
-/* ---------- DSH 0.2.2 官方抽屉（[data-sidebar-drawer]） ----------
-   1) DSH 0.2.2 在 <768px 把 _drawerMask 插在 _sidebarCol 前面作为 frame 的 :first-child（z-index:70），
-      旧版 dsh-web-mobile 的 `> :first-child { z-index:1300 }` 误命中 _drawerMask，真正的 _sidebarCol 留在 z-index:71，
-      被 dsh-web-mobile 的 [data-mobile-nav="backdrop"]（z-index:1250）和 _drawerMask 整屏灰罩压在底下，点屏幕先消灰罩再把侧栏收走。
- */
+/* DSH 原生抽屉铺满手机屏幕，避免壁纸透出聊天正文。 */
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"] > :is([data-sidebar-mask], [class*="_drawerMask"]) {
   display: none !important; pointer-events: none !important;
 }
-body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"] {
+body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_sidebarCol"] {
+  background: var(--dsw-specific-sidebar-fill, var(--dsh-ui-bg));
   box-sizing: border-box !important;
   position: fixed !important; inset: 0 auto 0 0 !important; z-index: var(--dsh-z-drawer) !important;
   width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
   padding-bottom: var(--dsh-safe-bottom) !important;
+}
+body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"] {
   transform: translate3d(-101%, 0, 0) !important; will-change: transform;
   visibility: hidden !important; pointer-events: none !important;
   transition: transform .24s var(--dsh-motion-ease-out), visibility 0s linear .24s;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
-  box-sizing: border-box !important;
-  position: fixed !important; inset: 0 auto 0 0 !important; z-index: var(--dsh-z-drawer) !important;
-  width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
-  padding-bottom: var(--dsh-safe-bottom) !important;
   transform: none !important; visibility: visible !important; pointer-events: auto !important;
   transition: transform .24s var(--dsh-motion-ease-out), visibility 0s;
 }

@@ -8,7 +8,7 @@
     "external-plugins"
   ],
   "totals": {
-    "important": 331,
+    "important": 322,
     "hardcodedColors": 168,
     "highZIndex": 1
   },
@@ -29,7 +29,7 @@
       "highZIndex": 0
     },
     "tavern-plugin/lib/client-assets/tavern.css": {
-      "important": 299,
+      "important": 290,
       "hardcodedColors": 52,
       "highZIndex": 1
     },
@@ -59,6 +59,11 @@
       "highZIndex": 0
     },
     "tavern-plugin/src/ui/mobile/mobile.css": {
+      "important": 0,
+      "hardcodedColors": 0,
+      "highZIndex": 0
+    },
+    "tavern-plugin/src/ui/settings/Appearance.css": {
       "important": 0,
       "hardcodedColors": 0,
       "highZIndex": 0

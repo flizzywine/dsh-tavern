@@ -319,6 +319,9 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
             }}
           />
           <strong>{game ? titleOf(game) : '会话'}</strong>
+          {api.pages().some(page => page.id === 'appearance') && (
+            <IconButton name="sun" label="切换外观" onClick={() => open('appearance')} />
+          )}
           <IconButton name="layers" label="工作台" onClick={() => setStack([{ kind: 'tools' }])} />
         </header>
         {game ? (

@@ -315,6 +315,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
         const morePopup = !mergeMoreInExport && more ? renderHeaderPopup(h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup", role: "menu", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), style: moreMenuStyle(more) },
             foldedEntries.map(entry => h("button", { key: entry.id, type: "button", role: "menuitem", onClick: function () { setMore(null); activate(entry.id, host.current); } }, tavernStartIcon(entry.id, entries.get(entry.id), 15), entry.label)),
             h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
+            tavernHeaderMenuButton(h, "外观与主题", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M12 2v20", false, function () { setMore(null); setDialog("appearance"); }),
             tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…"), TAVERN_HEADER_GEAR_PATH, false, function () { setMore(null); setDialog(true); }))) : null;
         const contextPopup = context ? renderHeaderPopup(h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup dsh-tavern-header-context", role: "menu", style: { position: "fixed", left: Math.min(context.x, (window.innerWidth || 1024) - 190) + "px", top: Math.min(context.y, (window.innerHeight || 768) - 190) + "px", right: "auto", bottom: "auto", zIndex: 9999 } },
             tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.c0d4e917") ?? "左移"), "M15 6l-6 6 6 6", items.indexOf(context.id) <= 0, function () { setContext(null); move(context.id, -1); }),
@@ -341,6 +342,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                     h("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.4, strokeLinecap: "round", "aria-hidden": "true" }, h("path", { d: mobile ? "M12 5h.01M12 12h.01M12 19h.01" : "M5 12h.01M12 12h.01M19 12h.01" }))),
                 morePopup) : null,
             contextPopup,
+            dialog === "appearance" ? h(tavernModernUi.settings.AppearanceDialog, { onClose: closeDialog }) :
             dialog ? h(TavernHeaderSettingsDialog, { onClose: closeDialog }) : null);
     }
 

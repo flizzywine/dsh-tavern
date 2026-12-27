@@ -41,7 +41,8 @@ import { DecisionModelsSection } from './settings/DecisionModels.tsx'
 import { VertexRegionSection } from './settings/VertexRegion.tsx'
 import { ContextCompactionSection } from './settings/ContextCompaction.tsx'
 import { ModelProvidersPage } from './mobile/ModelProvidersPage.tsx'
-import { HostPreferencesPage, applyThemePreference, readThemePreference } from './mobile/HostPreferencesPage.tsx'
+import { AppearancePage, AppearanceRuntime, AppearanceDialog, AppearanceLink } from './settings/Appearance'
+import { HostPreferencesPage } from './mobile/HostPreferencesPage.tsx'
 import { MobileStageClientWait, MobileStageSurface } from './mobile/StageSurface.tsx'
 import { createPlatformBridge, resolveMediaUrl } from './mobile/platform.ts'
 import { CardHtmlFrame } from './chat/CardHtmlFrame.tsx'
@@ -80,6 +81,9 @@ export const workbenches = {
 }
 
 export const settings = {
+  AppearancePage,
+  AppearanceDialog,
+  AppearanceLink,
   GlobalSettings,
   TavernSettingsSectionUi,
   ConversationStorageConversionUi,
@@ -114,8 +118,6 @@ export const mobile = {
   MobileStageSurface,
   createPlatformBridge,
   resolveMediaUrl,
-  applyThemePreference,
-  readThemePreference,
 }
 
 export const overlays = {
@@ -158,6 +160,7 @@ export function mountGlobalOverlayHost(
   const root = ReactDOM.createRoot(container)
   root.render(
     <TavernUiRoot bridge={bridge} renderOverlayHost>
+      <AppearanceRuntime />
       {mobile ? <MobileShell api={mobile}/> : null}
     </TavernUiRoot>,
   )

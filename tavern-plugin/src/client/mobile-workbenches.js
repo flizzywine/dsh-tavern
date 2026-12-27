@@ -334,6 +334,12 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
     component: () => h(TavernSettingsSection, { sessions, renderSlot: () => null }),
   })
   add({
+    id: 'appearance',
+    withoutSession: true,
+    title: '外观与主题',
+    component: tavernModernUi.settings.AppearancePage,
+  })
+  add({
     id: 'plugins',
     withoutSession: true,
     title: '插件管理',

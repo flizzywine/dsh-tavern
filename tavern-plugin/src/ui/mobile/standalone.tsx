@@ -1,3 +1,4 @@
+import { AppearanceRuntime } from '../settings/Appearance'
 import { Dialog } from '@dsh-tavern/ui'
 import { createSession, followSession, post, archives } from './transport'
 import React from 'react'
@@ -100,6 +101,7 @@ export function Standalone(
   }, [])
   return (
     <TavernUiRoot bridge={adapter.bridge} renderOverlayHost>
+      <AppearanceRuntime standalone />
       <MobileShell api={adapter} />
       {error && (
         <Dialog open title="开局失败" closeLabel="关闭" onClose={() => fail('')}>

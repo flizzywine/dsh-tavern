@@ -99,6 +99,8 @@
   min-width: 0;
 }
 .dt-mobile-field textarea {
+  flex: 1;
+  min-width: 0;
   box-sizing: border-box;
   background: transparent;
   box-shadow: none;
@@ -172,7 +174,23 @@
   gap: 4px;
   margin-top: -14px;
 }
-.dt-mobile-field textarea {
-  flex: 1;
-  min-width: 0;
+.dt-mobile-copy article :is(img, audio, video) {
+  max-inline-size: 100%;
+}
+.dt-mobile-copy article img {
+  block-size: auto;
+}
+.dt-mobile-copy .dt-prose pre {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+@media (pointer: coarse) {
+  .dt-mobile-actions button, .dt-mobile-field button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-height: 440px) {
+  .dt-mobile-compose { padding-block: 2px 4px; }
+  .dt-mobile-field textarea { max-height: min(30dvh, 112px); }
 }
