@@ -15,7 +15,7 @@ async function mount(t) {
   page.setDefaultTimeout(5000)
   const errors = [], starts = []
   let tasks = [task, { task: 'fixture/tab', label: 'Separate mode', order: 10, modeTab: { label: 'Separate mode' } }]
-  let waitForStart
+  let waitForStart, notifyStart
   page.on('pageerror', error => errors.push(error.message))
   await page.route('http://workbench.test/**', async route => {
     const path = new URL(route.request().url()).pathname
@@ -24,6 +24,7 @@ async function mount(t) {
     const args = route.request().postDataJSON()
     if (method === 'startChat') {
       starts.push(args)
+      notifyStart?.()
       if (waitForStart) await waitForStart
     }
     const replies = {
@@ -129,7 +130,7 @@ async function mount(t) {
   const dialog = page.getByRole('dialog', { name: '选择卡片工作台起始任务' })
   const button = name => dialog.getByRole('button', { name, exact: typeof name === 'string' })
   const renderer = page.getByTestId('renderer')
-  await page.locator('[data-native-mode=card]').click()
+  await page.getByRole('radio', { name: '卡片', exact: true }).click()
   async function open() {
     if (!(await dialog.isVisible())) await page.getByRole('button', { name: /新建卡片工作台对话/ }).click()
     await dialog.waitFor()
@@ -146,9 +147,10 @@ async function mount(t) {
       await page.waitForFunction(() => !window.latest.tasks.some(task => task.key === 'fixture/launch'))
     },
     holdStart() {
+      const started = new Promise(resolve => { notifyStart = resolve })
       let release
       waitForStart = new Promise(resolve => { release = resolve })
-      return () => { waitForStart = null; release() }
+      return { started, release() { notifyStart = null; waitForStart = null; release() } }
     },
     start: key => page.evaluate(key => { void window.latest.startTask(key) }, key),
     draft: id => page.evaluate(id => window.drafts[id] || '', id),
@@ -361,7 +363,7 @@ test('原有启动链处理内置、空白和动态任务，busy 防同帧重复
   await app.register('theme')
   await app.open()
   await app.button('theme 0').waitFor()
-  const release = app.holdStart()
+  const { started, release } = app.holdStart()
   await app.page.evaluate(() => {
     const { startTask, closeDialog } = window.latest
     void startTask('create')
@@ -370,6 +372,7 @@ test('原有启动链处理内置、空白和动态任务，busy 防同帧重复
   })
   try {
     await app.page.locator('[data-busy=true]').waitFor()
+    await started
     assert.deepEqual(app.starts.map(start => start.cardTask), ['create'])
     await app.start('fixture/launch')
     await app.page.evaluate(() => window.latest.closeDialog())

@@ -134,7 +134,7 @@ public final class MainActivity extends Activity {
         configureEdgeToEdge();
         applyPalette(resolveDarkMode(getResources().getConfiguration()));
         composer = new FloatingComposer(this);
-        root = new NativeSessionDrawer(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         root.addView(buildLauncher());
         root.addView(buildWebView());
@@ -145,7 +145,6 @@ public final class MainActivity extends Activity {
             insets = composer.pageInsets(insets);
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
-            root.insets(bars, imeBottom);
             int bottom = Math.max(bars.bottom, imeBottom);
             lastLauncherPadding = Insets.of(bars.left, bars.top, bars.right, bottom);
             applyLauncherInsets();
@@ -159,7 +158,6 @@ public final class MainActivity extends Activity {
             // 包括收起后的零值，始终交给 WebView；不截断系统分发，也不再逐帧调用 JS。
             return insets;
         });
-        root.attach(web);
         setContentView(root);
         applyBarColor(BG);
         root.requestApplyInsets();
@@ -189,7 +187,7 @@ public final class MainActivity extends Activity {
     private boolean darkMode;
     private int BG, CARD, TRACK, SEGMENT_TRACK, SEGMENT_CARD, HAIRLINE,
             INK, MUTED, ACCENT, DANGER, OK, WARN, SWITCH_THUMB_OFF, SWITCH_TRACK_OFF;
-    private NativeSessionDrawer root;
+    private FrameLayout root;
     private TextView statusTitle, statusDetail, footerText;
     private View statusDot;
     private Button batteryButton;
@@ -701,11 +699,6 @@ public final class MainActivity extends Activity {
         advancedChevron.setText(advancedVisible ? "⌄" : "›");
         advanced = card(c, 0);
         advanced.setPadding(dp(10), dp(4), dp(10), dp(4));
-        toggle(advanced, "原生会话侧栏（实验）", "nativeSessionDrawer", true, this::render);
-        TextView drawerHint = label(advanced, 12, MUTED, false);
-        drawerHint.setText("沿用酒馆侧栏的布局和主题。");
-        drawerHint.setPadding(dp(4), 0, dp(4), dp(10));
-        divider(advanced);
         listRow(advanced, "救援存档", INK, v -> confirmRescueExport());
         TextView rescueHint = label(advanced, 12, MUTED, false);
         rescueHint.setText("不用启动酒馆也能按板块或具体条目导出存档、人物卡、世界书和设置（.dshtransfer，不含 API key），流式写盘防内存溢出；程序损坏时支持原始数据兜底。");
@@ -781,7 +774,6 @@ public final class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 composer.disconnect();
-                root.channel.disconnect();
             }
 
             @Override
@@ -914,7 +906,6 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(color);
         Window w = getWindow();
         boolean light = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) > 150;
-        root.theme(color, light);
         WindowInsetsController c = w.getInsetsController();
         if (c == null) return;
         int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -1095,7 +1086,6 @@ public final class MainActivity extends Activity {
         show(web, showWeb);
         show(launcher, !showWeb);
         composer.sync(web, showWeb);
-        root.channel.sync(web, showWeb && prefs().getBoolean("nativeSessionDrawer", true));
         TavernService.uiWebVisible = showWeb;
         syncWebPauseState();
         syncPerformanceSampling();
@@ -2584,15 +2574,9 @@ public final class MainActivity extends Activity {
     private int backFallbackToken;
     private Runnable backFallbackTimeout;
 
-    /** 当 WebView 历史为空（例如刚清历史或未命中 pushState）时，兜底询问页面关闭展开的移动端侧栏。 */
+    /** 当 WebView 历史为空（例如刚清历史或未命中 pushState）时，兜底询问页面关闭当前浮层。 */
     private static final String BACK_FALLBACK_JS = "(function(){try{"
             + "if(typeof window.__dshTavernHandleBack==='function')return !!window.__dshTavernHandleBack();"
-            + "var f=document.querySelector('[data-mobile-nav=\"frame\"],[data-slot=\"root\"]>[class*=\"_frame\"][data-sidebar-drawer]');"
-            + "if(f&&(!f.hasAttribute('data-sidebar-collapsed')||f.getAttribute('data-sidebar-collapsed')==='false')){"
-            + "var b=document.querySelector('[data-mobile-nav=\"backdrop\"]');"
-            + "if(b&&b.style.pointerEvents!=='none'){b.click();return true;}"
-            + "var c=document.querySelector('.dsh-tavern-side-collapse,[data-mobile-nav=\"toggle\"]');"
-            + "if(c){c.click();return true;}}"
             + "return false;}catch(x){return false;}})()";
 
     private void cancelBackFallback() {
@@ -2618,7 +2602,6 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (root.back()) return;
         if (web.getVisibility() == View.VISIBLE) {
             cancelBackFallback();
             if (web.canGoBack()) {
@@ -2664,7 +2647,6 @@ public final class MainActivity extends Activity {
         TavernService.uiWebVisible = false;
         if (downloads != null) downloads.destroy();
         composer.disconnect();
-        root.channel.disconnect();
         web.destroy();
         super.onDestroy();
     }

@@ -136,6 +136,12 @@
   flex: 1;
   overflow: auto;
 }
+/* WebView can retain stale tiles when the first session snapshot replaces the loading state. */
+.dt-mobile-copy:has(.dt-directory),
+.dt-mobile-drawer {
+  will-change: transform;
+  isolation: isolate;
+}
 .dt-mobile-drawer {
   padding-top: var(--dsh-safe-top);
   padding-bottom: var(--dsh-safe-bottom);
@@ -169,10 +175,4 @@
 .dt-mobile-field textarea {
   flex: 1;
   min-width: 0;
-}
-.dt-mobile-history {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  overflow-wrap: anywhere;
 }

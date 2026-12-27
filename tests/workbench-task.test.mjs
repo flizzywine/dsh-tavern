@@ -264,7 +264,7 @@ test('workbenchTask 支持 modeTab 顶层模式校验、状态发布与会话摘
 })
 
 test('侧栏插件顶层模式分组与停用回退行为', () => {
-  const source = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../tavern-plugin/src/client/modules/directory-modes.js', import.meta.url), 'utf8')
   const ctx = vm.createContext({
     groupOfMode: mode => mode === 'card' ? 'card' : 'play'
   })

@@ -1,16 +1,7 @@
 import type { ReactNode } from 'react'
 
-export type Game = {
-  sessionId: string
-  favorite?: boolean
-  chatId?: string
-  preview?: unknown
-  title?: string
-  cardName?: string
-  cardPath?: string
-  mode?: string
-  id?: string
-}
+import type { Session as Game, Preview } from '../directory/adapter'
+export type { Game }
 export type Row = {
   absoluteIndex: number
   messageUid?: string
@@ -34,12 +25,14 @@ export type MobileAdapter = {
     options?: { signal: AbortSignal; singleAttempt?: boolean } | { singleAttempt: true },
   ) => Promise<any>
   onSession?: (notify: (id: string) => void) => () => void
+  directoryModes?: () => Promise<{ value: string; label: string }[]>
   groups?: (
     items: Game[],
     archived: Set<string>,
     recent: boolean,
+    play: boolean,
   ) => { key: string; name: string; items: Game[] }[]
-  preview?: (value: unknown) => { compactText: string; floorBadge: string; searchText: string }
+  preview?: (value: unknown) => Preview
   archiveBatch?: (
     items: Game[],
     archive: boolean,

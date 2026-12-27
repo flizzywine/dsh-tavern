@@ -81,8 +81,8 @@ async function openGame(page, url, first) {
   }
   if (!await story.isVisible()) {
     const pick = page.getByRole('button', { name: /选择人物卡.*新开游玩|Select a Character Card.*New Play/ }).filter({ visible: true }).first()
-    const history = page.locator('.dsh-tavern-history-group-toggle').filter({ hasText: card, visible: true }).first()
-    const row = page.locator('.dsh-tavern-side-row-name').filter({ visible: true }).first()
+    const history = page.locator('.dt-directory-group > button:first-child').filter({ hasText: card, visible: true }).first()
+    const row = page.locator('.dt-directory-row [data-list-item]').filter({ visible: true }).first()
     const drawer = first ? pick : history.or(row).first()
     await nav.or(story).or(drawer).first().waitFor()
     if (!await story.isVisible()) {

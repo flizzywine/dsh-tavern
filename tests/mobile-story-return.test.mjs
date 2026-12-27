@@ -16,7 +16,7 @@ function loadPhonePanelHelpers() {
   const snippet = primitives + '\n' + sidebarStartSrc.slice(start, end)
   const sandbox = { Date, Math, Number, String, Boolean }
   vm.createContext(sandbox)
-  vm.runInContext(snippet + '\nthis.__exports = { tavernFullscreenRightPanelEl, tavernSidebarCollapsed, tavernMobileLeftDrawerFrame, tavernMobileLeftDrawerOpen, tavernHasModalAboveLeftDrawer, tavernCollapseMobileLeftDrawer, tavernPhonePanelSwipeBlocked, createTavernPhonePanelBackGuard, installTavernPhonePanelSwipe };', sandbox)
+  vm.runInContext(snippet + '\nthis.__exports = { tavernFullscreenRightPanelEl, tavernPhonePanelSwipeBlocked, createTavernPhonePanelBackGuard, installTavernPhonePanelSwipe };', sandbox)
   return sandbox.__exports
 }
 
@@ -255,84 +255,6 @@ test('无 dsh-web-mobile 时的兜底右滑手势：右滑关闭、避让标签�
   stop()
 })
 
-test('移动端左侧栏抽屉判定、关闭动画协同与弹窗排除', () => {
-  const {
-    tavernMobileLeftDrawerOpen,
-    tavernHasModalAboveLeftDrawer,
-    tavernCollapseMobileLeftDrawer,
-  } = loadPhonePanelHelpers()
-
-  const attrs = new Map()
-  const frame = {
-    hasAttribute: name => attrs.has(name),
-    getAttribute: name => (attrs.has(name) ? attrs.get(name) : null),
-  }
-  let hasMobileNav = true
-  let hasBackdrop = true
-  let backdropClicks = 0
-  let toggleCalls = 0
-  let narrowMatches = false
-  const backdrop = {
-    style: { pointerEvents: '' },
-    click() {
-      backdropClicks += 1
-      // 模拟 dsh-web-mobile closeDrawerAnimated 同步启动淡出动画
-      backdrop.style.pointerEvents = 'none'
-    },
-  }
-  const doc = {
-    body: { classList: { contains: () => false } },
-    querySelector(sel) {
-      if (sel === '[data-mobile-nav="frame"]') return hasMobileNav ? frame : null
-      if (sel === '[data-mobile-nav="backdrop"]') return hasBackdrop ? backdrop : null
-      if (sel === '[data-slot="root"] > [class*="_frame"]') return frame
-      return null
-    },
-    querySelectorAll() { return [] },
-  }
-  const view = { matchMedia: () => ({ matches: narrowMatches }) }
-
-  // 1) 未折叠且存在 mobile-nav frame → 判定为打开
-  assert.equal(tavernMobileLeftDrawerOpen(doc, view), true)
-  // 2) data-sidebar-collapsed="false" 仍视为打开；空串或 "true" 视为折叠
-  attrs.set('data-sidebar-collapsed', 'false')
-  assert.equal(tavernMobileLeftDrawerOpen(doc, view), true)
-  attrs.set('data-sidebar-collapsed', '')
-  assert.equal(tavernMobileLeftDrawerOpen(doc, view), false)
-  attrs.set('data-sidebar-collapsed', 'true')
-  assert.equal(tavernMobileLeftDrawerOpen(doc, view), false)
-  attrs.delete('data-sidebar-collapsed')
-
-  // 3) 关闭时优先点击 backdrop 走平滑动画，不重复调用 toggleSidebar
-  assert.equal(tavernCollapseMobileLeftDrawer(doc, view, () => { toggleCalls += 1 }), true)
-  assert.equal(backdropClicks, 1)
-  assert.equal(toggleCalls, 0)
-  // 淡出关闭动画期间视为非打开态，避免重复触发关闭或反向打开
-  assert.equal(tavernMobileLeftDrawerOpen(doc, view), false)
-  assert.equal(tavernCollapseMobileLeftDrawer(doc, view, () => { toggleCalls += 1 }), false)
-
-  // 4) 无 backdrop 时回退调用 toggleSidebar
-  backdrop.style.pointerEvents = ''
-  hasBackdrop = false
-  assert.equal(tavernCollapseMobileLeftDrawer(doc, view, () => { toggleCalls += 1; attrs.set('data-sidebar-collapsed', '') }), true)
-  assert.equal(toggleCalls, 1)
-  attrs.delete('data-sidebar-collapsed')
-
-  // 5) 桌面端（无 mobile-nav、无 sidebar-drawer、非窄屏）不误判为抽屉
-  hasMobileNav = false
-  narrowMatches = false
-  assert.equal(tavernMobileLeftDrawerOpen(doc, view), false)
-
-  // 6) DSH 0.2.2 侧栏自身的 aria-modal="true"[data-shortcut-modal="sidebar"] 不算上层弹窗
-  const sidebarSelfModal = { getAttribute: k => (k === 'data-shortcut-modal' ? 'sidebar' : null), style: {} }
-  const settingsModal = { getAttribute: k => (k === 'data-shortcut-modal' ? 'settings' : null), style: {} }
-  let activeModals = [sidebarSelfModal]
-  doc.querySelectorAll = () => activeModals
-  assert.equal(tavernHasModalAboveLeftDrawer(doc), false, '侧栏自身 aria-modal 不应阻止返回键关闭左侧栏')
-  activeModals = [sidebarSelfModal, settingsModal]
-  assert.equal(tavernHasModalAboveLeftDrawer(doc), true, '设置弹窗覆盖在侧栏之上时应被识别')
-})
-
 test('左右侧栏返回键守卫共享 LIFO 返回栈且不互相串扰，APK 兜底钩子可无历史关闭左侧栏', () => {
   const { createTavernPhonePanelBackGuard } = loadPhonePanelHelpers()
   const target = createMockEventTarget()
@@ -426,7 +348,7 @@ test('左右侧栏返回键守卫共享 LIFO 返回栈且不互相串扰，APK �
 test('Android APK MainActivity 在历史为空时通过兜底脚本关闭展开的移动端侧栏', () => {
   assert.match(mainActivitySrc, /BACK_FALLBACK_JS/, 'MainActivity 应定义移动端侧栏返回兜底脚本')
   assert.match(mainActivitySrc, /__dshTavernHandleBack/, 'MainActivity 兜底脚本应优先调用前端返回钩子')
-  assert.match(mainActivitySrc, /data-mobile-nav=\\"backdrop\\"/, 'MainActivity 兜底脚本应在旧前端下回退点击遮罩关闭抽屉')
+  assert.doesNotMatch(mainActivitySrc, /data-mobile-nav=\\"backdrop\\"/, 'MainActivity 不应再模拟点击网页遮罩')
   assert.match(mainActivitySrc, /evaluateJavascript\(BACK_FALLBACK_JS/, 'canGoBack() 为 false 时应先询问页面是否消费返回键')
 })
 

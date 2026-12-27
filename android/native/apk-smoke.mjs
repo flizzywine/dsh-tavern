@@ -81,21 +81,14 @@ async function dismissNotice() {
     await page.waitForTimeout(300)
   }
 }
-// 手机布局（dsh-web-mobile）：酒馆面板在左侧抽屉里，由悬浮按钮（fab）打开。
+// 无当前会话时目录直接显示，有会话时从顶栏打开。
 const PICKER_BTN_RE = /选择人物卡.*新开游玩|Select Character Card.*New Playthrough/
 async function openDrawer() {
-  const picker = page.getByRole('button', { name: PICKER_BTN_RE }).filter({ visible: true })
-  if (await picker.count()) return
-  for (const selector of ['[data-mobile-nav="fab"]', '[data-mobile-nav="toggle"]']) {
-    const button = page.locator(selector).filter({ visible: true }).first()
-    if (await button.count()) {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try { await button.click({ timeout: 10000 }); break } catch (error) { if (attempt === 2) throw error; await dismissNotice() }
-      }
-      break
-    }
-  }
-  await picker.first().waitFor()
+  const picker = page.getByRole('button', { name: PICKER_BTN_RE }).filter({ visible: true }).first()
+  const toggle = page.getByRole('button', { name: '切换会话', exact: true })
+  await picker.or(toggle).first().waitFor()
+  if (await toggle.isVisible() && !await picker.isVisible()) await toggle.click()
+  await picker.waitFor()
 }
 async function storyVisible(text) {
   const deadline = Date.now() + 60000
@@ -147,7 +140,7 @@ try {
   await step('冷启动（已解压）', async () => { const r = await launchAndWait(120000); return { bootMs: r.ms } })
   await step('连上 APK 内的 WebView', async () => {
     ({ browser, page } = await connectWebView()); watch(page)
-    const ready = page.locator('[data-mobile-nav="fab"], [data-mobile-nav="toggle"]').or(page.getByRole('button', { name: PICKER_BTN_RE }))
+    const ready = page.getByRole('button', { name: '切换会话' }).or(page.getByRole('button', { name: PICKER_BTN_RE }))
     const cont = page.getByRole('button', { name: /^(Continue|继续)$/ })
     await Promise.race([cont.waitFor(), ready.filter({ visible: true }).first().waitFor()])
     const ua = await page.evaluate(() => navigator.userAgent)
@@ -159,13 +152,14 @@ try {
     await openDrawer()
     await page.getByRole('button', { name: PICKER_BTN_RE }).filter({ visible: true }).first().click()
     await dismissNotice()
-    await page.locator('[role="dialog"]').getByText('E2E 奖励验收', { exact: true }).first().click()
-    await page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).filter({ visible: true }).first().waitFor()
+    await page.getByText('E2E 奖励验收', { exact: true }).first().click()
+    await page.getByRole('button', { name: '开始游玩', exact: true }).click()
+    await page.getByRole('textbox', { name: /输入行动|下一步行动|Next action|发消息|Message/ }).filter({ visible: true }).first().waitFor()
     await storyVisible('欢迎领取奖励。')
   })
   await step('发送一轮并看到正文', async () => {
     const start = Date.now()
-    const composer = page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).filter({ visible: true }).first()
+    const composer = page.getByRole('textbox', { name: /输入行动|下一步行动|Next action|发消息|Message/ }).filter({ visible: true }).first()
     await composer.fill('领取任务奖励')
     const sendBtn = page.getByRole('button', { name: /^(发送|发送消息|Send|Send message)$/i }).filter({ visible: true }).first()
     if (await sendBtn.count()) await sendBtn.click()
@@ -182,9 +176,9 @@ try {
     await storyVisible('你获得了十枚金币。').catch(async () => {
       await dismissNotice()
       await openDrawer()
-      const toggle = page.locator('.dsh-tavern-history-group-toggle').filter({ hasText: 'E2E 奖励验收' }).first()
+      const toggle = page.locator('.dt-directory-group > button[aria-expanded=false]').filter({ hasText: 'E2E 奖励验收' }).first()
       if (await toggle.isVisible().catch(() => false)) await toggle.click()
-      await page.locator('.dsh-tavern-side-row-name').filter({ visible: true }).first().click()
+      await page.locator('.dt-directory-row [data-list-item]').filter({ visible: true }).first().click()
       await storyVisible('你获得了十枚金币。')
     })
     return { bootMs: r.ms }

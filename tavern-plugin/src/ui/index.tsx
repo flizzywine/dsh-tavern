@@ -153,3 +153,5 @@ export {
 }
 export type { TavernClientBridge }
 export { MobileShell }
+
+export { SessionDirectory } from './directory/SessionDirectory'

@@ -245,7 +245,7 @@ test('Bloom paints both sidebars and keeps the fullscreen panel legible', async 
     --dsw-alias-border-l2: #b2bea8;
     --fk-s-base-bgSolid: #edf1e9">
     <div data-slot="sidebar"><div id="left" style="height: 80px"><aside class="dsh-tavern-sidebar">
-      <div class="dsh-tavern-side-row active">当前游玩</div>
+      <div class="dt-directory-row"><button data-list-item data-selected>当前游玩</button></div>
     </aside></div></div>
     <div data-sidebar-right-panel="push"><div data-dockkit-pane>
       <aside class="dsh-tavern-status fork-status"><div data-kind="info" class="fork-status-alert">已加载</div></aside>
@@ -265,7 +265,7 @@ test('Bloom paints both sidebars and keeps the fullscreen panel legible', async 
       right: style('[data-sidebar-right-panel]').backgroundImage,
       rightBase: style('[data-sidebar-right-panel]').backgroundColor,
       rightContent: style('.fork-status').backgroundColor,
-      selected: style('.dsh-tavern-side-row.active').boxShadow,
+      selected: style('.dt-directory-row [data-selected]').boxShadow,
     }
   }, options)
   const light = await inspect({ enabled: true, open: true })

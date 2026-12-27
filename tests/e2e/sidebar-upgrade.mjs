@@ -30,7 +30,7 @@ export async function sidebarUpgrade({ page, step, savedChat, output, report }) 
   })
   await step('从卡片工作台返回游玩，当前存档保持不变', async () => {
     await page.getByRole('button', { name: '游玩', exact: true }).click()
-    await page.locator('.dsh-tavern-side-row-name').first().click()
+    await page.locator('.dt-directory-row [data-list-item]').first().click()
     await page.getByText('酒馆状态', { exact: true }).filter({ visible: true }).first().click()
     assert.equal((await savedChat()).sessionId, before.sessionId)
     assert.deepEqual((await savedChat()).messages, before.messages)

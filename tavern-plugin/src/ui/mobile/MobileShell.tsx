@@ -1,16 +1,14 @@
-import { History } from './History'
+import { MobileDirectory } from './MobileDirectory'
 import { Drafts } from './Drafts'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Alert,
   Button,
   Dialog,
-  EmptyState,
   Icon,
   IconButton,
   List,
   ListItem,
-  SearchInput,
   Sheet,
   Stack,
   closeTopOverlay,
@@ -63,7 +61,8 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   const [game, setGame] = useState<Game>()
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
-  const [filter, setFilter] = useState('')
+  const [generating, setGenerating] = useState(false)
+  const [task, setTask] = useState<{ item?: Game; mode?: string }>()
   const [stack, setStack] = useState<Route[]>([])
   const [, refreshPages] = useState(0)
   useEffect(() => api.subscribePages?.(() => refreshPages((n) => n + 1)), [api])
@@ -80,7 +79,10 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
         const result = await api.rpc('listSessions', {}, undefined, { signal: controller.signal })
         if (controller.signal.aborted) return
         const rows = (result.sessions as Game[]).filter(
-          (item) => item.sessionId && (!item.mode || ['story', 'script'].includes(item.mode)),
+          (item) =>
+            item.sessionId &&
+            item.requestMode !== 'sillytavern' &&
+            (!item.mode || ['story', 'script', 'card'].includes(item.mode)),
         )
         setGames(rows)
         if (!rows.length)
@@ -88,8 +90,10 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
         if (target && rows.some((item) => item.sessionId === target)) setStack([])
         setGame(
           (previous) =>
-            rows.find((item) => item.sessionId === (target || previous?.sessionId || api.current?.())) ??
-            (target ? previous : undefined),
+            rows.find(
+              (item) =>
+                item.mode !== 'card' && item.sessionId === (target || previous?.sessionId || api.current?.()),
+            ) ?? (target ? previous : undefined),
         )
       } catch (err) {
         if (!controller.signal.aborted) setError(errorText(err))
@@ -163,24 +167,62 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   }, [route, back])
   const [leaving, setLeaving] = useState(false)
   const [tool, setTool] = useState(false)
-  const hasRoute = !!route || tool
+  const hasRoute = !!route || tool || !!task || leaving
   useEffect(() => {
     if (!hasRoute) return
     const marker = crypto.getRandomValues(new Uint32Array(1))[0]
     const push = () => history.pushState({ ...history.state, tavernMobile: marker }, '')
     push()
 
-    function pop() {
+    function dismiss() {
       if (getOverlayCount()) closeTopOverlay('escape')
       else back()
+      return true
+    }
+    // WebView can skip pushState entries made during touchmove. The APK
+    // asks this hook when it has no traversable browser history.
+    const host = window as Window & { __dshTavernHandleBack?: () => boolean }
+    const previous = host.__dshTavernHandleBack
+    host.__dshTavernHandleBack = dismiss
+    function pop() {
+      dismiss()
       if (history.state?.tavernMobile !== marker) push()
     }
     window.addEventListener('popstate', pop)
     return () => {
       window.removeEventListener('popstate', pop)
+      if (host.__dshTavernHandleBack === dismiss) {
+        if (previous) host.__dshTavernHandleBack = previous
+        else delete host.__dshTavernHandleBack
+      }
       if (history.state?.tavernMobile === marker) history.back()
     }
   }, [hasRoute, back])
+  const swipe = useRef<{ x: number; y: number } | null>(null)
+  function startSwipe(e: React.TouchEvent) {
+    const point = e.touches[0]
+    swipe.current =
+      game &&
+      !hasRoute &&
+      !getOverlayCount() &&
+      e.touches.length === 1 &&
+      point.clientX <= 40 &&
+      !(e.target as Element).closest('input, textarea, button, [contenteditable], [role="slider"]')
+        ? { x: point.clientX, y: point.clientY }
+        : null
+  }
+  function moveSwipe(e: React.TouchEvent) {
+    if (!swipe.current) return
+    const { x, y } = swipe.current
+    const dx = e.touches[0].clientX - x,
+      dy = Math.abs(e.touches[0].clientY - y)
+    if (e.touches.length !== 1 || hasRoute || dy > 24 || dx < -8) swipe.current = null
+    else if (dx > 56 && !getOverlayCount()) {
+      swipe.current = null
+      setStack([{ kind: 'sessions' }])
+      void list()
+    }
+  }
   async function choose(item: Game) {
     if (opening.current) return
     if (game?.sessionId === item.sessionId) {
@@ -219,7 +261,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
     function manageSaves(event: Event) {
       const cardPath = (event as CustomEvent).detail?.path
       if (!cardPath) return
-      setFilter('')
+
       setStack((previous) => [...previous, { kind: 'sessions', cardPath }])
       void list()
     }
@@ -233,44 +275,39 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   )
   const sessions = (
     <Stack>
-      <SearchInput
-        label="搜索会话"
-        placeholder="搜索会话"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        onClear={() => setFilter('')}
-      />
       {issue}
       {busy && <div className="dt-mobile-hint">正在连接…</div>}
-      {!busy && !error && !visibleGames.length && (
-        <EmptyState
-          title={cardPath ? '这张人物卡还没有存档' : filter ? '没有匹配的会话' : '还没有游玩会话'}
-          description={
-            filter ? '换个关键词试试。' : api.exit ? '从人物卡库开始游玩。' : '请先在完整界面新建会话。'
-          }
-        />
-      )}
-      <History
+      <MobileDirectory
+        openTask={(item, mode) => setTask({ item, mode })}
+        openCard={(path) => open('dsh-tavern:cards', path ? { cardPath: path } : undefined)}
+        generating={generating}
+        filtered={!!cardPath}
         api={api}
         games={visibleGames}
         current={game?.sessionId}
         busy={busy}
         choose={choose}
         reload={list}
-        query={filter}
       />
     </Stack>
   )
   return (
     <div className="dt-mobile dt-scope" ref={root} aria-label="移动酒馆" role="main">
       <style>{css}</style>
-      <div className="dt-mobile-stage" inert={route?.kind === 'page' ? true : undefined}>
+      <div
+        className="dt-mobile-stage"
+        onTouchStart={startSwipe}
+        onTouchMove={moveSwipe}
+        onTouchCancel={() => {
+          swipe.current = null
+        }}
+        inert={route?.kind === 'page' ? true : undefined}
+      >
         <header className="dt-mobile-bar">
           <IconButton
             name={game ? 'sidebar' : 'refresh'}
             label={game ? '切换会话' : '刷新会话'}
             onClick={() => {
-              setFilter('')
               if (game) setStack([{ kind: 'sessions' }])
               void list()
             }}
@@ -286,10 +323,11 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
             drafts={drafts}
             hidden={!!route}
             onTool={setTool}
+            onGenerating={setGenerating}
           />
         ) : (
           <div className="dt-mobile-reader">
-            <div className="dt-mobile-copy">{!cardPath && sessions}</div>
+            <div className="dt-mobile-copy">{route?.kind !== 'sessions' && sessions}</div>
           </div>
         )}
       </div>
@@ -327,6 +365,31 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
           </Button>
         )}
       </Sheet>
+      {task && (
+        <Dialog open title="切换到完整界面？" closeLabel="关闭" onClose={() => setTask(undefined)}>
+          <Stack>
+            <p>卡片与插件任务使用完整界面。切换会丢失未发送的草稿。</p>
+            <Button onClick={() => setTask(undefined)}>取消</Button>
+            <Button
+              onClick={() => {
+                try {
+                  sessionStorage.setItem(
+                    'tavern.directory.open',
+                    JSON.stringify({ sessionId: task.item?.sessionId, mode: task.mode }),
+                  )
+                } catch {
+                  setTask(undefined)
+                  setError('无法记录目标会话，请从工作台切回完整界面。')
+                  return
+                }
+                api.exit?.()
+              }}
+            >
+              切换
+            </Button>
+          </Stack>
+        </Dialog>
+      )}
       {api.exit && (
         <Dialog
           open={leaving}

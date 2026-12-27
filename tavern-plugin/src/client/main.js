@@ -845,6 +845,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include features/story-transcript-list.js
 
 // @include features/card-list.js
+// @include modules/directory-modes.js
 
 // @include-domain update-status-controller.js
 // @include features/opening-setup-form.js
@@ -962,6 +963,11 @@ function clipReplayCore() {
 		function apply(ctx) {
 			// The Tavern profile switch page names itself by side from this flag.
 			window.__dshTavernLoaded = true;
+            // Only the authenticated Tavern root opts into the phone entry. Preserve deep links and the full UI escape hatch.
+            if (preferTavernPhoneEntry(window)) {
+                window.location.replace("/api/dsh-tavern/client-assets/mobile/index.html");
+                return;
+            }
 			const syncLocale = typeof ctx.get === "function" ? ctx.get("locale") : ctx.locale;
 			if (syncLocale) ctx.effect(() => attachTavernLocale(syncLocale), "dsh-tavern: i18n locale (sync)");
 			ctx.inject(["locale"], child => {

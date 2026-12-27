@@ -48,7 +48,12 @@ const api: Omit<MobileAdapter, 'project'> = {
     window.addEventListener('tavern-mobile-open', opened)
     return () => window.removeEventListener('tavern-mobile-open', opened)
   },
-  exit: () => location.replace('/'),
+  exit: () => {
+    try {
+      sessionStorage.setItem('tavern.shell.full', '1')
+    } catch {}
+    location.replace('/?tavernShell=full')
+  },
   pages: () => [],
 }
 export function Standalone(

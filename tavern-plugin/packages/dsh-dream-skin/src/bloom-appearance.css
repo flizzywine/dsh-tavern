@@ -60,16 +60,16 @@ html[data-dsh-material="none"] body[data-dsh-bloom-backdrop] :is([data-composer-
         background-color: var(--fk-s-base-bgSolid, Canvas);
     }
 
-    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar .dsh-tavern-mode-switch {
+    body[data-dsh-bloom-backdrop] .dt-directory [role="radiogroup"] {
         background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
     }
 
-    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar :is(.dsh-tavern-side-new:not(:hover), .dsh-tavern-mode-switch button.active),
+    body[data-dsh-bloom-backdrop] .dt-directory :is(.dt-directory-create:not(:hover), [role="radio"][aria-checked="true"]),
     body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] :is([data-dockkit-strip] [role="tab"][aria-selected="true"], .fork-status-guides > li, textarea.fork-status-guide-input) {
         background-color: var(--dsh-bloom-side-card);
     }
 
-    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar .dsh-tavern-side-row.active,
+    body[data-dsh-bloom-backdrop] .dt-directory-row [data-list-item][data-selected],
     body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] .fork-status-alert[data-kind="info"] {
         background: var(--dsh-bloom-side-card);
         box-shadow: var(--dsh-bloom-side-indicator), var(--dsh-bloom-side-outline);

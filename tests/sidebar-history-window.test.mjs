@@ -110,25 +110,25 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.host_scrollFade')).display), 'none', '隐藏宿主 _scrollFade，避免压在版本行上')
 
   // 卡片模式是平铺列表；游玩模式默认把历史按卡分组收起，那条路径本来就不挂行。
-  await page.getByRole('button', { name: '卡片', exact: true }).click()
-  await page.locator('.dsh-tavern-side-row').first().waitFor({ state: 'visible' })
+  await page.getByRole('radio', { name: '卡片', exact: true }).click()
+  await page.locator('.dt-directory-row').first().waitFor({ state: 'visible' })
 
   const first = await page.evaluate(() => ({
-    rows: document.querySelectorAll('.dsh-tavern-side-row').length,
-    scrollHeight: document.querySelector('.dsh-tavern-side-list').scrollHeight,
-    clientHeight: document.querySelector('.dsh-tavern-side-list').clientHeight,
+    rows: document.querySelectorAll('.dt-directory-row').length,
+    scrollHeight: document.querySelector('.dt-directory-scroll').scrollHeight,
+    clientHeight: document.querySelector('.dt-directory-scroll').clientHeight,
   }))
   assert.ok(first.rows > 0, '第一屏有行')
   assert.ok(first.rows <= 30, '挂载的行数被窗口截住，不是整张 ' + SESSIONS + ' 条的列表：' + first.rows)
   assert.ok(first.scrollHeight > first.clientHeight, '第一屏就能滚动，滚动事件才会来：' + JSON.stringify(first))
 
   await page.evaluate(() => {
-    const list = document.querySelector('.dsh-tavern-side-list')
+    const list = document.querySelector('.dt-directory-scroll')
     list.scrollTop = list.scrollHeight
   })
-  await page.waitForFunction(previous => document.querySelectorAll('.dsh-tavern-side-row').length > previous, first.rows)
+  await page.waitForFunction(previous => document.querySelectorAll('.dt-directory-row').length > previous, first.rows)
 
-  const grown = await page.evaluate(() => document.querySelectorAll('.dsh-tavern-side-row').length)
+  const grown = await page.evaluate(() => document.querySelectorAll('.dt-directory-row').length)
   assert.ok(grown > first.rows, '滚到底部后按屏追加：' + first.rows + ' -> ' + grown)
   assert.ok(grown < SESSIONS, '追加是一屏一屏来的，不会一次把整张表都挂上：' + grown)
   const longHistory = await footerLayout()
@@ -142,6 +142,6 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
   assert.ok(windowsLayout.outerOverflow <= 1, JSON.stringify(windowsLayout))
 
   // 后续追加不改变已挂行：第一行仍然是同一条对话（已滚出视口的行受 content-visibility:auto 影响，innerText 为空）。
-  assert.equal(await page.locator('.dsh-tavern-side-row').first().textContent().then(text => text.includes('工作台对话')), true)
+  assert.equal(await page.locator('.dt-directory-row').first().textContent().then(text => text.includes('工作台对话')), true)
   if (errors.length) throw Error(errors.join('\n'))
 })

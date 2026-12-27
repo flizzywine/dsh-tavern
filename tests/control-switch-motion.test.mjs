@@ -12,7 +12,6 @@ const read = rel => readFileSync(path.join(root, rel), 'utf8')
 const primitivesSrc = read('tavern-plugin/src/client/ui/primitives.js')
 const inlineFieldSrc = read('tavern-plugin/src/client/inline-field.js')
 const sidebarSrc = read('tavern-plugin/src/client/features/sidebar.js')
-const drawerSrc = read('tavern-plugin/src/client/modules/native-session-drawer.js')
 const tavernCss = read('tavern-plugin/lib/client-assets/tavern.css')
 const themeCss = read('tavern-plugin/lib/client-assets/theme.css')
 
@@ -37,19 +36,11 @@ async function bundleReactBrowserRuntime() {
   return result.outputFiles[0].text
 }
 
-function extractNativeSidebarLayout() {
-  const start = drawerSrc.indexOf('function nativeSidebarLayout(')
-  const end = drawerSrc.indexOf('// Only Android', start)
-  assert.ok(start > 0 && end > start, '未找到 nativeSidebarLayout 函数')
-  return drawerSrc.slice(start, end)
-}
-
 test('静态约束：各高频切换控件接入滑动指示器，舞台皮肤保持跳过，减弱动效走单一事实源', () => {
   assert.match(primitivesSrc, /function useSlidingIndicator\(/, 'primitives.js 应提供 useSlidingIndicator')
   assert.match(primitivesSrc, /React\.createElement\(tavernModernUi\.UI\.Tabs/, 'DshTabs 应交由共享组件库渲染')
+  assert.match(sidebarSrc, /tavernModernUi.SessionDirectory/)
   assert.match(inlineFieldSrc, /React\.createElement\(tavernModernUi\.UI\.Segmented/, 'Segmented 应交由共享组件库渲染')
-  assert.match(sidebarSrc, /useSlidingIndicator\(modeSwitchRef,\s*uiMode/, 'sidebar.js 应对 mode-switch 接入滑动指示器')
-  assert.match(sidebarSrc, /data-mode-enter/, 'sidebar.js 应触发方向性 data-mode-enter')
   assert.match(read('tavern-plugin/src/client/asset-pack-ui.js'), /useSlidingIndicator\(tabsLineRef,\s*current/, 'PackKindNav 应接入下划线滑块')
   assert.match(read('tavern-plugin/src/client/asset-pack-setup-ui.js'), /useSlidingIndicator\(tabsLineRef,\s*step/, 'StageSetupSteps 应接入下划线滑块')
   assert.match(read('tavern-plugin/src/client/asset-pack-figure-ui.js'), /useSlidingIndicator\(tabsRef,\s*tab/, 'FigureTabs 应接入下划线滑块')
@@ -62,207 +53,11 @@ test('静态约束：各高频切换控件接入滑动指示器，舞台皮肤�
   assert.equal(themeClean.match(/@media[^{]*prefers-reduced-motion/g)?.length, 1, 'theme.css 应仅保留既有一条 prefers-reduced-motion')
   assert.match(themeClean, /animation:\s*fork-vscroll-edges/, 'theme.css 应保留 fork-vscroll-edges 滚动阴影动画')
   assert.match(read('tavern-plugin/src/client/asset-pack-widgets.js'), /data-pop-open/, 'Popover 与 useContextMenu 应挂载 data-pop-open')
+  assert.match(sidebarSrc, /tavernModernUi.SessionDirectory/)
   assert.match(inlineFieldSrc, /data-pop-state/, 'useInlinePopup 应挂载 data-pop-state 两拍过渡')
-  assert.match(sidebarSrc, /IconChevronRightOutlineRegular/, '历史分组折叠箭头应保持单一图标由 CSS 旋转')
 })
 
-test('浏览器实测：mode-switch 滑块跟随、方向性入场与清理、减弱动效与抽屉取色', async t => {
-  const reactBundle = await bundleReactBrowserRuntime()
-  const layoutSrc = extractNativeSidebarLayout()
-
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined,
-    headless: true,
-    args: ['--no-sandbox'],
-  })
-  t.after(() => browser.close())
-
-  const page = await browser.newPage({ viewport: { width: 1024, height: 720 } })
-  await page.setContent(`<!doctype html><html><body class="dsh-tavern-shell-active">
-    <style>
-      :root {
-        --dsw-alias-interactive-bg-hover: rgba(128,128,128,.16);
-        --dsw-specific-input-major: rgb(255, 255, 255);
-        --dsw-alias-label-secondary: rgb(90, 95, 105);
-        --dsw-alias-label-primary: rgb(15, 17, 21);
-        --dsh-tavern-accent-active: rgb(65, 118, 230);
-        --dsw-shadow-lv1: 0 1px 2px rgba(0,0,0,.08);
-        --dsh-ui-border: rgba(0,0,0,.12);
-        --dsh-ui-surface-sunken: rgb(242, 243, 245);
-        --dsh-ui-surface-lowest: rgb(255, 255, 255);
-        --dsh-ui-text: rgb(15, 17, 21);
-        --dsh-ui-text-secondary: rgb(90, 95, 105);
-        --dsh-ui-accent: rgb(65, 118, 230);
-        --dsh-ui-radius-sm: 6px;
-        --dsh-ui-radius-md: 10px;
-        --dsh-ui-space-1: 4px;
-        --dsh-ui-space-3: 12px;
-        --dsh-ui-fs-xs: 12px;
-        --dsh-ui-fs-sm: 13px;
-        --dsh-ui-font-sans: sans-serif;
-      }
-      body { margin: 0; padding: 20px; font-family: sans-serif; }
-      .dsh-tavern-sidebar { width: 260px; color: rgb(15, 17, 21); }
-      .dsh-tavern-side-list { min-height: 60px; }
-      .dsh-tavern-side-new { border-top: 1px solid rgba(0,0,0,.12); background: rgb(245,246,248); }
-      .dsh-tavern-side-collapse { background: rgb(250,250,250); }
-    </style>
-    <div id="app"></div>
-  </body></html>`)
-  await page.addStyleTag({ content: tavernCss })
-  await page.addStyleTag({ content: themeCss })
-  await page.addScriptTag({ content: reactBundle })
-  await page.addScriptTag({
-    content: `
-      ${primitivesSrc}
-      ${layoutSrc}
-      window.nativeSidebarLayout = nativeSidebarLayout;
-      const h = React.createElement;
-      function Demo() {
-        const [mode, setMode] = React.useState('play');
-        const modeSwitchRef = React.useRef(null);
-        const listRef = React.useRef(null);
-        const prevRef = React.useRef(mode);
-        const modeSliding = useSlidingIndicator(modeSwitchRef, mode, { variant: 'pill', selector: 'button.active' });
-        React.useLayoutEffect(() => {
-          if (prevRef.current === mode) return;
-          const order = ['play', 'card'];
-          const dir = order.indexOf(mode) >= order.indexOf(prevRef.current) ? 'forward' : 'backward';
-          prevRef.current = mode;
-          const el = listRef.current;
-          if (!el) return;
-          el.removeAttribute('data-mode-enter');
-          void el.offsetWidth;
-          el.dataset.modeEnter = dir;
-          const onEnd = e => { if (e.target === el) el.removeAttribute('data-mode-enter'); };
-          el.addEventListener('animationend', onEnd);
-          const timer = setTimeout(() => el.removeAttribute('data-mode-enter'), 260);
-          return () => { el.removeEventListener('animationend', onEnd); clearTimeout(timer); };
-        }, [mode]);
-        window.__listRef = listRef;
-        return h(React.Fragment, null,
-          h('div', { className: 'dsh-tavern-sidebar' },
-            h('div', { className: 'dsh-tavern-side-collapse' }, '收起'),
-            h('div', { ref: modeSwitchRef, className: 'dsh-tavern-mode-switch' },
-              modeSliding.element,
-              h('button', { type: 'button', 'data-native-mode': 'play', className: mode === 'play' ? 'active' : '', onClick: () => setMode('play') }, '游玩'),
-              h('button', { type: 'button', 'data-native-mode': 'card', className: mode === 'card' ? 'active' : '', onClick: () => setMode('card') }, '卡片')
-            ),
-            h('button', { type: 'button', className: 'dsh-tavern-side-new' }, mode === 'play' ? '新开游玩' : '新建卡片'),
-            h('div', { className: 'dsh-tavern-history-heading' }, h('span', null, mode === 'play' ? '游玩历史' : '卡片历史'), h('button', { type: 'button' }, '管理')),
-            h('div', { ref: listRef, className: 'dsh-tavern-side-list' },
-              h('div', { className: 'dsh-tavern-side-row active', 'data-native-session': 's1' },
-                h('div', { className: 'dsh-tavern-side-row-title' }, mode === 'play' ? '游玩条目' : '卡片条目'))
-            )
-          )
-        );
-      }
-      window.__root = createRoot(document.getElementById('app'));
-      window.__root.render(h(Demo));
-    `,
-  })
-
-  await page.waitForFunction(() => document.querySelector('.dsh-tavern-mode-switch')?.dataset.sliding === 'ready')
-
-  // 1. 首次挂载就绪但不飞入动画；舞台皮肤 Segmented 不渲染滑块
-  const initial = await page.evaluate(() => {
-    const sw = document.querySelector('.dsh-tavern-mode-switch')
-    const ind = sw.querySelector('.dsh-sliding-indicator')
-    const btn = sw.querySelector('button.active')
-    const handles = Object.assign(new WeakMap(), { serial: 0 })
-    const layout = window.nativeSidebarLayout(window, { sideList: window.__listRef }, handles, new Map())
-    return {
-      sliding: sw.dataset.sliding,
-      slidingAnimate: sw.dataset.slidingAnimate || null,
-      indTransform: ind.style.transform,
-      btnLeft: btn.offsetLeft,
-      btnWidth: btn.offsetWidth,
-      indWidth: parseFloat(ind.style.width),
-      drawerTabBg: getComputedStyle(ind).backgroundColor,
-      drawerTabArgb: layout.colors.tab,
-      drawerTabAlpha: (layout.colors.tab >>> 24) & 255,
-      drawerTabAttr: sw.dataset.sliding,
-      indCount: sw.querySelectorAll('.dsh-sliding-indicator').length,
-      layoutColors: layout.colors,
-    }
-  })
-  assert.equal(initial.sliding, 'ready')
-  assert.equal(initial.slidingAnimate, null, '首次挂载不应开启滑块飞入动画')
-  assert.ok(Math.abs(initial.indWidth - initial.btnWidth) <= 1, '初始滑块宽度应与激活按钮一致')
-  assert.equal(initial.drawerTabAlpha, 255, `nativeSidebarLayout 读取到的 colors.tab 应为非透明色 (bg=${initial.drawerTabBg}, colors=${JSON.stringify(initial.layoutColors)})`)
-
-  // 2. 切换游玩 -> 卡片：滑块移动 + data-mode-enter="forward" -> animationend 后清理
-  await page.click('.dsh-tavern-mode-switch button[data-native-mode="card"]')
-  const afterForward = await page.evaluate(() => {
-    const sw = document.querySelector('.dsh-tavern-mode-switch')
-    const ind = sw.querySelector('.dsh-sliding-indicator')
-    const btn = sw.querySelector('button.active')
-    const list = document.querySelector('.dsh-tavern-side-list')
-    const m = /translate3d\(([-\d.]+)px/.exec(ind.style.transform)
-    return {
-      slidingAnimate: sw.dataset.slidingAnimate,
-      x: m ? parseFloat(m[1]) : NaN,
-      btnLeft: btn.offsetLeft,
-      modeEnter: list.dataset.modeEnter || null,
-      transitionDur: getComputedStyle(ind).transitionDuration,
-    }
-  })
-  assert.equal(afterForward.slidingAnimate, 'true')
-  assert.ok(Math.abs(afterForward.x - afterForward.btnLeft) <= 1, `滑块 X(${afterForward.x}) 应对齐卡片按钮(${afterForward.btnLeft})`)
-  assert.equal(afterForward.modeEnter, 'forward')
-  assert.notEqual(afterForward.transitionDur, '0s')
-
-  await page.waitForFunction(() => !document.querySelector('.dsh-tavern-side-list').hasAttribute('data-mode-enter'))
-
-  // 3. 切回卡片 -> 游玩：方向应为 backward
-  await page.click('.dsh-tavern-mode-switch button[data-native-mode="play"]')
-  const backDir = await page.evaluate(() => document.querySelector('.dsh-tavern-side-list').dataset.modeEnter)
-  assert.equal(backDir, 'backward')
-
-  // 5. data-dsh-motion="reduced" 下滑块过渡与入场动画全部关闭
-  await page.evaluate(() => document.documentElement.setAttribute('data-dsh-motion', 'reduced'))
-  await page.click('.dsh-tavern-mode-switch button[data-native-mode="card"]')
-  const reduced = await page.evaluate(() => {
-    const ind = document.querySelector('.dsh-tavern-mode-switch .dsh-sliding-indicator')
-    const list = document.querySelector('.dsh-tavern-side-list')
-    return {
-      transitionDuration: getComputedStyle(ind).transitionDuration,
-      listAnimationName: getComputedStyle(list).animationName,
-    }
-  })
-  assert.equal(reduced.transitionDuration, '0s')
-  assert.equal(reduced.listAnimationName, 'none')
-})
-
-test('vm 兼容：nativeSidebarLayout 在缺少滑块节点时仍正常读取激活按钮颜色', () => {
-  const layoutSrc = extractNativeSidebarLayout()
-  const sandbox = {
-    document: {
-      querySelector: () => null,
-      createElement: () => ({ width: 0, height: 0, getContext: () => ({ fillStyle: '', fillRect() {}, getImageData: (_, __, w) => ({ data: new Uint8ClampedArray(w * 4).fill(200) }) }) }),
-    },
-  }
-  vm.runInNewContext(layoutSrc + '\nglobalThis.__layout = nativeSidebarLayout;', sandbox)
-  const makeEl = (extra = {}) => ({ dataset: {}, classList: { contains: () => false }, textContent: '文本', querySelector: () => null, querySelectorAll: () => [], ...extra })
-  const activeBtn = makeEl({ classList: { contains: c => c === 'active' }, textContent: '游玩' })
-  const modes = makeEl({
-    querySelector: s => s === '.active' ? activeBtn : null,
-    querySelectorAll: () => [activeBtn],
-  })
-  const rootEl = makeEl({
-    querySelector: s => ({
-      '.dsh-tavern-mode-switch': modes,
-      '.dsh-tavern-side-new': makeEl(),
-      '.dsh-tavern-history-heading': makeEl({ querySelector: () => makeEl() }),
-    })[s] || null,
-  })
-  const listEl = { closest: () => rootEl, querySelectorAll: () => [], querySelector: () => null }
-  const host = { document: sandbox.document, getComputedStyle: () => ({ color: 'rgb(1,2,3)', backgroundColor: 'rgb(4,5,6)', borderTopColor: 'rgb(7,8,9)' }) }
-  const res = sandbox.__layout(host, { sideList: { current: listEl } }, Object.assign(new WeakMap(), { serial: 0 }), new Map())
-  assert.ok(res && typeof res.colors.tab === 'number')
-})
-
-test('P1 浏览器实测：历史分组折叠旋转、InlineMenu 两拍过渡、Popover 方向进场及减弱动效', async t => {
+test('P1 浏览器实测：InlineMenu 两拍过渡、Popover 方向进场及减弱动效', async t => {
   const reactBundle = await bundleReactBrowserRuntime()
   const glyphStart = inlineFieldSrc.indexOf('const INLINE_GLYPHS =')
   const glyphEnd = inlineFieldSrc.indexOf('function ResetButton(', glyphStart)
@@ -306,17 +101,6 @@ test('P1 浏览器实测：历史分组折叠旋转、InlineMenu 两拍过渡、
         const [popDown, setPopDown] = React.useState(false);
         const [popUp, setPopUp] = React.useState(false);
         return h('div', null,
-          h('div', { className: 'dsh-tavern-sidebar' },
-            h('section', { className: 'dsh-tavern-history-group' },
-              h('button', { type: 'button', className: 'dsh-tavern-history-group-toggle', 'aria-expanded': expanded, onClick: () => setExpanded(v => !v) },
-                h('span', { className: 'dsh-tavern-history-group-chevron', 'aria-hidden': true }, '▸'),
-                h('span', { className: 'dsh-tavern-history-group-name' }, '测试分组')
-              ),
-              expanded ? h('div', { className: 'dsh-tavern-history-group-items' },
-                h('div', { className: 'dsh-tavern-side-row' }, '条目一')
-              ) : null
-            )
-          ),
           h('div', { className: 'ap-ui' },
             h(InlineMenu, { name: '排序', value: val, options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }], onCommit: setVal }),
             h('div', { className: 'ap-popover-anchor' },
@@ -333,25 +117,6 @@ test('P1 浏览器实测：历史分组折叠旋转、InlineMenu 两拍过渡、
       createRoot(document.getElementById('app')).render(h(P1Demo));
     `,
   })
-
-  // 1. 历史分组展开：箭头目标旋转 90°，子列表播放 dsh-fold-enter
-  await page.click('.dsh-tavern-history-group-toggle')
-  await page.waitForSelector('.dsh-tavern-history-group-items')
-  const groupState = await page.evaluate(() => {
-    const chev = document.querySelector('.dsh-tavern-history-group-chevron')
-    const items = document.querySelector('.dsh-tavern-history-group-items')
-    return {
-      chevTransition: getComputedStyle(chev).transitionProperty,
-      chevTransformRule: chev.matches('.dsh-tavern-history-group-toggle[aria-expanded="true"] .dsh-tavern-history-group-chevron'),
-      itemsAnim: getComputedStyle(items).animationName,
-    }
-  })
-  assert.equal(groupState.chevTransition, 'transform')
-  assert.equal(groupState.chevTransformRule, true)
-  assert.equal(groupState.itemsAnim, 'dsh-fold-enter')
-  await page.waitForTimeout(220)
-  const rotatedMatrix = await page.evaluate(() => getComputedStyle(document.querySelector('.dsh-tavern-history-group-chevron')).transform)
-  assert.equal(rotatedMatrix, 'matrix(0, 1, -1, 0, 0, 0)', '展开后箭头应旋转 90 度')
 
   // 2. InlineMenu 打开：data-pop-state 推进到 open，chevDown 图标旋转 180°，保留 fork-vscroll-edges
   await page.click('.fork-inline-trigger')
@@ -388,15 +153,11 @@ test('P1 浏览器实测：历史分组折叠旋转、InlineMenu 两拍过渡、
   await page.click('.fork-inline-trigger')
   await page.waitForSelector('.fork-inline-pop')
   const reducedP1 = await page.evaluate(() => ({
-    chevDur: getComputedStyle(document.querySelector('.dsh-tavern-history-group-chevron')).transitionDuration,
-    itemsAnim: getComputedStyle(document.querySelector('.dsh-tavern-history-group-items')).animationName,
     popDownAnim: getComputedStyle(document.querySelector('#pop-down')).animationName,
     popUpAnim: getComputedStyle(document.querySelector('#pop-up')).animationName,
     inlinePopDur: getComputedStyle(document.querySelector('.fork-inline-pop')).transitionDuration,
     inlineGlyphDur: getComputedStyle(document.querySelector('.fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"]')).transitionDuration,
   }))
-  assert.equal(reducedP1.chevDur, '0s')
-  assert.equal(reducedP1.itemsAnim, 'none')
   assert.equal(reducedP1.popDownAnim, 'none')
   assert.equal(reducedP1.popUpAnim, 'none')
   assert.equal(reducedP1.inlinePopDur, '0s')

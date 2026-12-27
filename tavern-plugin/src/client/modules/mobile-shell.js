@@ -1,3 +1,10 @@
+function preferTavernPhoneEntry(view) {
+    try {
+        const url = new URL(view.location.href);
+        if (view.top !== view || url.pathname !== "/" || url.hash || [...url.searchParams.keys()].some(key=>key!=="token")) return false;
+        return view.matchMedia("(max-width: 720px) and (pointer: coarse)").matches && view.sessionStorage.getItem("tavern.shell.full") !== "1";
+    } catch { return false; }
+}
 // Only the opt-in entry observes registered pages. Keep the actual controllers,
 // including plugin-owned state and the same session scope as Better Sidebar.
 const mobileEnabled = typeof window !== "undefined" && typeof window.location?.search === "string"
@@ -9,7 +16,7 @@ function mobileAdapter(ctx) {
     const sessions = ctx.sessions;
     const compat = createSessionCompat(sessions, ctx.get("uiWorkspace"));
     return {
-        rpc, removeChats:items=>deleteTavernChats(items,id=>ctx.workspaces.archiveSession(id)), groups: mobileHistoryGroups, preview: formatTavernHistoryPreview,
+        rpc, removeChats:items=>deleteTavernChats(items,id=>ctx.workspaces.archiveSession(id)), groups: directoryGroups, directoryModes: () => loadDirectoryModes(rpc), preview: formatTavernHistoryPreview,
         current: () => tavernMainSessionId(sessions),
         select: id => compat.open(id),
         onSession(notify) {
@@ -65,6 +72,7 @@ function mobileAdapter(ctx) {
         },
         exit() {
             const url = new URL(window.location.href);
+            try { window.sessionStorage.setItem("tavern.shell.full", "1"); } catch {}
             url.searchParams.delete("tavernShell");
             window.location.replace(url.href);
         }

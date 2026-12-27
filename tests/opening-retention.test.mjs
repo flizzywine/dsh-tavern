@@ -11,7 +11,7 @@ function fixture() {
   const state = { openingPicker: draft, picking: true, uiMode: 'play', requestMode: 'dsh' }
   const ctx = vm.createContext({ ...state, busy: false, compatibilityAvailable: true,
     playPrewarmRef: { current: { cancel() {} } }, cardBatch: { reset() {} },
-    tavernErrorHub: { clear() {}, report() {}, resolve() {} }, setCards() {}, setMenuSession() {}, setCardEntry() {}, setError() {}, setChatImport() {}, setBusy() {},
+    tavernErrorHub: { clear() {}, report() {}, resolve() {} }, setCards() {}, setCardEntry() {}, setError() {}, setChatImport() {}, setBusy() {},
     setOpeningPicker(value) { ctx.openingPicker = state.openingPicker = value },
     setPicking(value) { ctx.picking = state.picking = value },
     setUiMode(value) { ctx.uiMode = state.uiMode = value },
@@ -27,13 +27,13 @@ function fixture() {
 for (const targetMode of ['card', 'story']) test(`完成 ${targetMode} 创建时只释放已经开局的准备页`, async () => {
   const { ctx, state, draft } = fixture()
   const calls = []
-  const dismissed = []
-  Object.assign(ctx, { nativeDismiss: { current: (...args) => dismissed.push(args) }, setPendingOpen() {}, publishSessionMode() {}, CustomEvent: class {},
+  Object.assign(ctx, { autoOpenedCardSessionRef: { current: null }, workbenchHome: {current: {}}, setPendingOpen() {}, publishSessionMode() {}, CustomEvent: class {},
     call: async (method, args) => calls.push([method, args.id]) })
   ctx.window.dispatchEvent = () => {}
   vm.runInContext(sourceFunction(sidebar, 'finishPendingOpen'), ctx)
   await ctx.finishPendingOpen({ sessionId: 'created', targetMode })
-  assert.deepEqual(dismissed, [['picker', false]])
+  assert.equal(state.picking, false)
+  assert.equal(ctx.workbenchHome.current, null)
   assert.equal(state.openingPicker, targetMode === 'card' ? draft : null)
   assert.deepEqual(calls, targetMode === 'card' ? [] : [['releaseOpeningPreparation', 'draft']])
 })
@@ -42,7 +42,7 @@ test('会话打开后立即挂载，最近打开排序在后台写入并刷新',
   const calls = []
   let releaseMark
   const ctx = vm.createContext({
-    window: { setTimeout() {} },
+    window: { setTimeout(fn, delay) { if (delay === 450) queueMicrotask(fn) } },
     prefetchStoryOnSwitch() {},
     sessionListRecoveryRef: { current: { open: async id => { calls.push(['open', id]) } } },
     call: async method => { calls.push([method]); await new Promise(resolve => { releaseMark = resolve }) },
@@ -62,7 +62,7 @@ test('切换游玩 / 卡片时回到该模式下最近用过的对话，而不�
   const { ctx } = fixture()
   const opened = []
   vm.runInContext(sourceFunction(cardList, 'tavernHistoryActivity'), ctx)
-  vm.runInContext(sourceFunction(sidebar, 'tavernSessionUiMode'), ctx)
+  vm.runInContext(sourceFunction(readFileSync(new URL('../tavern-plugin/src/client/modules/directory-modes.js', import.meta.url), 'utf8'), 'tavernSessionUiMode'), ctx)
   const pluginTask = 'fixture/reading'
   Object.assign(ctx, {
     pluginModeByTask: new Map([[pluginTask, { task: pluginTask }]]),

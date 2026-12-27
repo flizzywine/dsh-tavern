@@ -138,7 +138,7 @@ export async function memoryBookLifecycle({ page, output, step, savedChat }) {
     assert.ok((await send('E2E_MEMORY_BOOK_NEW_DISABLED', id)).length)
     await idle(id)
     assert.equal((await memoryRequests()).length, 1)
-    await page.locator('.dsh-tavern-side-row-name').nth(1).click()
+    await page.locator('.dt-directory-row [data-list-item]').nth(1).click()
   })
   await step('重新启用后恢复原本的配置和记忆', async () => {
     await manager()

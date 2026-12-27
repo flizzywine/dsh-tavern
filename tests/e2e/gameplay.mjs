@@ -378,7 +378,7 @@ try {
       current.searchParams.set('token', next.searchParams.get('token'))
       const openStarted = Date.now()
       await page.goto(current.toString(), { waitUntil: 'domcontentloaded' })
-      const history = page.locator('.dsh-tavern-history-group-toggle').filter({ hasText: report.card || 'E2E 奖励验收' })
+      const history = page.locator('.dt-directory-group > button:first-child').filter({ hasText: report.card || 'E2E 奖励验收' })
       const sidebarToggle = page.getByRole('button', { name: /^(Open|Expand) sidebar$/ })
       await history.filter({visible:true}).or(sidebarToggle.filter({visible:true})).first().waitFor()
       if (!await history.isVisible()) await sidebarToggle.click()
@@ -386,7 +386,7 @@ try {
         if (button.getAttribute('aria-expanded') === 'false') button.click()
       })
       const openSessionStarted=Date.now()
-      await page.locator('.dsh-tavern-side-row-name').first().click()
+      await page.locator('.dt-directory-row [data-list-item]').first().click()
       await openStatus()
       return {bootMs,openStarted,openSessionStarted}
     }
@@ -466,11 +466,11 @@ try {
   }
   if (workbenchForkScenario) {
     await step('从工作台的历史回复分支，两边分别继续', async () => {
-      await page.getByRole('button', { name: '卡片', exact: true }).click()
+      await page.getByRole('radio', { name: '卡片', exact: true }).click()
       await page.getByRole('button', { name: /空白开始/ }).click()
       const chat = page.locator('[data-conversation-content][data-conversation-session]:visible')
       const branch = chat.getByRole('button', { name: '在新对话中分支', exact: true })
-      const activeTitle = page.locator('.dsh-tavern-side-row.active .dsh-tavern-side-row-title')
+      const activeTitle = page.locator('.dt-directory-row [data-list-item][data-selected] > span:last-child > span:first-child')
       const sourceId = await chat.getAttribute('data-conversation-session')
       async function send(text, turn) {
         const composer = chat.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ })
@@ -496,7 +496,7 @@ try {
       assert.equal(await chat.getByText('工作台分支验收：原线后续', { exact: true }).count(), 0)
       await send('工作台分支验收：分支继续', 2)
       const forkTitle = await activeTitle.innerText()
-      const historyTitle = title => page.locator('.dsh-tavern-side-row-title').and(page.getByText(title, { exact: true }))
+      const historyTitle = title => page.locator('.dt-directory-row [data-list-item] > span:last-child > span:first-child').and(page.getByText(title, { exact: true }))
       await historyTitle(sourceTitle).click()
       await chat.getByText('工作台分支验收：原线后续', { exact: true }).waitFor()
       await send('工作台分支验收：原线继续', 3)
@@ -592,10 +592,10 @@ try {
     break scenario
   }
   if (restoredSave) await step('打开存档中的这局游戏', async () => {
-    const history = page.locator('.dsh-tavern-history-group-toggle').filter({ hasText: report.card || 'E2E 奖励验收' })
+    const history = page.locator('.dt-directory-group > button:first-child').filter({ hasText: report.card || 'E2E 奖励验收' })
     await history.filter({ visible: true }).first().waitFor()
-    if (!await page.locator('.dsh-tavern-side-row-name').first().isVisible().catch(() => false)) await history.first().click()
-    await page.locator('.dsh-tavern-side-row-name').first().click()
+    if (!await page.locator('.dt-directory-row [data-list-item]').first().isVisible().catch(() => false)) await history.first().click()
+    await page.locator('.dt-directory-row [data-list-item]').first().click()
     await page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).waitFor()
   })
   else await step('通过界面选择角色卡并新开一局', async () => {
@@ -830,9 +830,9 @@ try {
         await tail.locator('button[aria-label="从这一轮分叉"]').waitFor({ state: 'attached' })
       }
       report.refusal.forkButtons = await tails.locator('button[aria-label="从这一轮分叉"]').count()
-      const before = await page.locator('.dsh-tavern-side-row').count()
+      const before = await page.locator('.dt-directory-row').count()
       await page.locator('[data-chat-flow-kind="turn-tail"][data-chat-turn="2"] button[aria-label="从这一轮分叉"]').click({ force: true })
-      await page.waitForFunction(count => document.querySelectorAll('.dsh-tavern-side-row').length > count, before, { timeout: 60000 })
+      await page.waitForFunction(count => document.querySelectorAll('.dt-directory-row').length > count, before, { timeout: 60000 })
     })
   } else if (helperApiScenario) {
     await helperApiChecks({ page, step, savedChat, output, report })
@@ -1079,11 +1079,11 @@ try {
         await page.getByRole('button',{name:/选择人物卡.*新开游玩/}).click()
         await page.locator('.dsh-tavern-picker-overlay').getByText('E2E 奖励验收',{exact:true}).click()
         await page.getByRole('textbox',{name:/下一步行动|Next action|发消息|Message/}).waitFor()
-        await page.waitForFunction(()=>document.querySelectorAll('.dsh-tavern-side-row').length===2)
+        await page.waitForFunction(()=>document.querySelectorAll('.dt-directory-row').length===2)
         assert.equal(await page.locator('[data-stage-failure]').count(),0)
         await openStatus()
         await page.frameLocator('.dsh-tavern-status-runtime iframe.dsh-tavern-message-frame:not([aria-hidden="true"])').locator('#e2e-gold').filter({hasText:/^金币：0$/}).waitFor()
-        await page.locator('.dsh-tavern-side-row:not(.active) .dsh-tavern-side-row-main').click()
+        await page.locator('.dt-directory-row [data-list-item]:not([data-selected])').click()
         await inspectScreen()
         assert.deepEqual((await savedChat()).messages.map(({role,text,turn,variables})=>({role,text,turn,variables})),preserved,'切换会话不能污染原存档')
         report.sessionSwitchAfterFault=true
@@ -1467,10 +1467,10 @@ try {
     await pause(5000)
     const started = Date.now()
     await page.goto(origin + '/', { waitUntil: 'domcontentloaded' })
-    const history = page.locator('.dsh-tavern-history-group-toggle').filter({ hasText: report.card || 'E2E 奖励验收' })
+    const history = page.locator('.dt-directory-group > button:first-child').filter({ hasText: report.card || 'E2E 奖励验收' })
     await history.filter({ visible: true }).first().waitFor()
-    if (!await page.locator('.dsh-tavern-side-row-name').first().isVisible().catch(() => false)) await history.first().click()
-    await page.locator('.dsh-tavern-side-row-name').first().click()
+    if (!await page.locator('.dt-directory-row [data-list-item]').first().isVisible().catch(() => false)) await history.first().click()
+    await page.locator('.dt-directory-row [data-list-item]').first().click()
     let settled
     while (Date.now() - started < 60000) {
       settled = (await savedChat()).messages.filter(message => message.role === 'assistant' && !message.greeting).at(-1)

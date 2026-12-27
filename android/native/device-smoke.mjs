@@ -143,9 +143,9 @@ try {
     kill('-9'); server.kill()
     const again = await startServer()
     await page.goto(again.url, { waitUntil: 'domcontentloaded' })
-    const history = page.locator('.dsh-tavern-side-row-name').first()
+    const history = page.locator('.dt-directory-row [data-list-item]').first()
     await storyVisible('你获得了十枚金币。').catch(async () => {
-      const toggle = page.locator('.dsh-tavern-history-group-toggle').filter({ hasText: 'E2E 奖励验收' }).first()
+      const toggle = page.locator('.dt-directory-group > button:first-child').filter({ hasText: 'E2E 奖励验收' }).first()
       if (await toggle.isVisible().catch(() => false)) await toggle.click()
       await history.click(); await storyVisible('你获得了十枚金币。')
     })

@@ -73,7 +73,7 @@ async function mountMobileSidebar(t, { drawer = 'position:fixed;inset:0;z-index:
     }
     return route.fulfill({ json: { ok: true, ...(responses[method] || {}) } })
   })
-  await page.goto('http://tavern.test/')
+  await page.goto('http://tavern.test/?tavernShell=full')
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?modules.react:{});}};` })
   await page.addScriptTag({ content: clientSource })

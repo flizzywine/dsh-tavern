@@ -44,9 +44,7 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(mainSrc, /protected void onPause\(\)/)
   assert.match(mainSrc, /web\.onPause\(\)/)
   assert.match(mainSrc, /web\.onResume\(\)/)
-  assert.match(mainSrc, /toggle\(advanced, "原生会话侧栏（实验）", "nativeSessionDrawer", true, this::render\)/)
-  assert.match(mainSrc, /prefs\(\)\.getBoolean\("nativeSessionDrawer", true\)/)
-  assert.doesNotMatch(mainSrc, /putBoolean\("nativeSessionDrawer"/, '不得在升级时覆盖用户手动关闭的选择')
+  assert.doesNotMatch(mainSrc, /NativeSessionDrawer|nativeSessionDrawer|data-sidebar-drawer/)
   assert.match(mainSrc, /new NativeAppBridge\(this, web\)/)
   assert.match(mainSrc, /deferredApkCheck/)
   assert.match(mainSrc, /setDecorFitsSystemWindows\(false\)/)
@@ -88,6 +86,8 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(iconsPy, /android:enforceNavigationBarContrast">false</)
 
   const serviceSrc = readFileSync(path.join(BIONIC_DIR, 'TavernService.java'), 'utf8')
+  assert.match(serviceSrc, /workspace-controller.*documentsDirectory/)
+  assert.match(serviceSrc, /command.add\("--patch"\)/)
   assert.match(serviceSrc, /WakeLockArbiter/)
   assert.match(serviceSrc, /UV_THREADPOOL_SIZE/)
   assert.match(serviceSrc, /NODE_COMPILE_CACHE/)
@@ -103,83 +103,6 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.ok(optIdx > 0 && shimIdx > optIdx, 'pack-runtime.sh 必须在覆盖 bionic 替身之前执行 runtime-startup-optimization.mjs')
   assert.match(packSrc, /patchClientModulesOnDemand/)
   assert.match(packSrc, /minifyRuntimePackages/)
-})
-
-test('原生会话保留真实列表，目标可绘制才一次滑入，无任何中间加载页', () => {
-  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
-  const haptic = readFileSync(path.join(BIONIC_DIR, 'HapticSoundEngine.java'), 'utf8')
-  const select = drawer.slice(drawer.indexOf('void select(Row row)'), drawer.indexOf('private void finish('))
-  assert.match(drawer, /shouldDelayChildPressedState\(\) \{ return false;/)
-  assert.doesNotMatch(drawer, /sessionCover|sessionSkeleton|sessionSpinner|sessionTitle|new ProgressBar|drawRoundRect/)
-  assert.match(drawer, /sheet\.getLayoutParams\(\)\.width = width;/)
-  assert.match(select, /HapticSoundEngine\.sessionSelected\([\s\S]*if \(active\.equals\(row\.id\) && cancelledRequest == 0 && !unresolvedSession\.equals\(row\.id\)\) \{\s*settle\(false\);\s*return;/)
-  const pending = select.slice(select.indexOf('int request = pending'))
-  assert.match(pending, /move\(1\);[\s\S]*channel\.send\("select", row\.id, request, "scene", null\);/)
-  assert.doesNotMatch(pending, /settle\(false\)|postOnAnimation|setAlpha\(0\)/)
-  assert.match(drawer, /postVisualStateCallback\(pending,[\s\S]*if \(pending == request && !sessionFrameReady\)[\s\S]*channel.send\("checkReveal", null, pending\)/)
-  assert.match(drawer, /private final Runnable revealFallback =/)
-  assert.match(drawer, /postDelayed\(revealFallback, 100\);/)
-  assert.match(drawer, /removeCallbacks\(revealFallback\);\s*revealFallbackRequest = 0;/)
-  assert.match(drawer, /"revealReady"\.equals\(type\) && sceneHandoff/)
-  assert.match(drawer, /private void revealSession\(int request\) \{[\s\S]*sessionFrameReady = true;[\s\S]*channel\.send\("revealSession", null, request\);[\s\S]*if \(pending == request\) settle\(false\);/)
-  assert.match(drawer, /if \(!target && \(cancelledRequest != 0 \|\| !DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\)\) return;/)
-  assert.match(drawer, /void hide\(\) \{\s*if \(cancelledRequest != 0 \|\| !DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;/)
-  assert.match(drawer, /if \(progress == 0\) \{\s*if \(pending != 0 && sessionFrameReady\) finish\(true\);/)
-  assert.match(drawer, /boolean back\(\) \{[\s\S]*if \(sceneHandoff && !sessionFrameReady\) cancelSelection\(false\);/)
-  assert.match(drawer, /cancelledRequest = request;[\s\S]*channel\.send\("cancelSession", null, request\)/)
-  assert.match(drawer, /removeCallbacks\(timeout\);\s*sessionFrameReady = false;\s*pending = 0;/)
-  assert.match(drawer, /if \(pending != 0 \|\| deferredList == null\) return;/)
-  assert.doesNotMatch(select, /\.haptic\(|HapticSoundEngine\.get\(/)
-  assert.match(haptic, /selectionFeedback\.execute\([\s\S]*get\(app\)[\s\S]*!engine\.isHapticsEnabled\(\)[\s\S]*uptimeMillis\(\) > deadline[\s\S]*engine\.emitTap\(0\.32f, true\)/)
-  assert.match(drawer, /if \(target\) flushList\(\);/)
-})
-
-test('APK 新建、管理和确认弹窗等网页绘制后再收起抽屉，Logo 不切换侧栏', () => {
-  const sidebar = readFileSync(path.join(BIONIC_DIR, 'NativeSidebar.java'), 'utf8')
-  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
-  const pages = readFileSync(path.join(BIONIC_DIR, 'DrawerPages.java'), 'utf8')
-  assert.match(sidebar, /create\.setOnClickListener\(v -> root\.createSession\(\)\)/)
-  assert.match(drawer, /void createSession\(\) \{ openPanel\("create"\); \}/)
-  assert.match(drawer, /void openSettings\(\) \{ openPanel\("settings"\); \}/)
-  assert.match(drawer, /channel\.send\("cancelPanel"/)
-  assert.doesNotMatch(sidebar, /(?:prefs|heading|manage)\.setOnLongClickListener|showFull\(/)
-  assert.doesNotMatch(pages, /搜索会话|当前会话模型|触感与音效/)
-  assert.match(sidebar, /root\.archivedMenu\(/)
-  assert.doesNotMatch(drawer, /showFull|openSessionMenu|revealConfirmation|waitingForExpansion|完整侧栏|BaseAdapter|class Rows/)
-  assert.doesNotMatch(sidebar, /logo\.setOnClickListener|root\.hide\(/)
-  assert.match(sidebar, /else if \(reveal\) root\.openPanel\("manage"\)/)
-  assert.match(pages, /root\.openPanel\(type \+ ":" \+ row\.id\)/)
-  assert.doesNotMatch(pages, /revealConfirmation|directPanels|sessionActions/)
-  assert.doesNotMatch(pages, /"library"|"startCard"|cardDetail/)
-  // 模式切换滑块、列表方向性过渡、分组折叠箭头平滑旋转与减弱动效门控
-  assert.match(sidebar, /private View modeIndicator;/)
-  assert.match(sidebar, /ValueAnimator\.ofFloat\(0f, 1f\)/)
-  assert.match(sidebar, /setInterpolator\(NativeSessionDrawer\.EASING\)/)
-  assert.match(sidebar, /animateListModeEnter\(/)
-  assert.match(sidebar, /arrow\.animate\(\)\.rotation\(targetRot\)\.setDuration\(180L\)/)
-  assert.match(sidebar, /!root\.reduced && ValueAnimator\.areAnimatorsEnabled\(\)/)
-})
-
-test('原生侧栏不再保留旧版列表和切回网页侧栏的入口', () => {
-  const sidebar = readFileSync(path.join(BIONIC_DIR, 'NativeSidebar.java'), 'utf8')
-  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
-  assert.doesNotMatch(sidebar, /openSessionMenu|openPanel\("sidebar"|directPanels|sessionActions/)
-  assert.doesNotMatch(drawer, /openPanel\("sidebar"|openPanel\("full"|heading, full|create, empty|private boolean navigation/)
-  assert.match(drawer, /void openPanel\(String id\) \{\s*if \(panelRequest != 0 \|\| cancelledRequest != 0\) return;\s*panelRequest = directRequest = nextRequest\(\);\s*postDelayed\(panelTimeout, 2000\);\s*channel\.send\("panel", id, panelRequest\);/)
-  assert.match(drawer, /if \(!layoutReady \|\| !collapsed \|\| pending != 0 \|\| width == 0 \|\| !web\.isShown\(\)\) return;/)
-  assert.match(drawer, /JSONObject layout = data\.optJSONObject\("layout"\);[\s\S]*if \(layout != null\) \{\s*layoutReady = true;/)
-})
-
-test('原生抽屉动作点击先给忙碌反馈，确认或失败后再恢复并收起', () => {
-  const pages = readFileSync(path.join(BIONIC_DIR, 'DrawerPages.java'), 'utf8')
-  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
-  const submit = pages.slice(pages.indexOf('private void submit('), pages.indexOf('private void complete('))
-  const complete = pages.slice(pages.indexOf('private void complete('), pages.indexOf('boolean receive('))
-  assert.match(submit, /if \(command != 0\) return;[\s\S]*commandIdle = idle;[\s\S]*busy\.run\(\);[\s\S]*root\.postDelayed\(commandTimeout[\s\S]*channel\.send\(/)
-  assert.match(complete, /command = 0;[\s\S]*Runnable idle = commandIdle;[\s\S]*commandIdle = null;[\s\S]*if \(!ok && idle != null\) idle\.run\(\);[\s\S]*toast\("已保存"\)/)
-  assert.match(pages, /input\.setEnabled\(false\);[\s\S]*negative\.setEnabled\(false\);[\s\S]*positive\.setEnabled\(false\);[\s\S]*positive\.setText\("正在保存…"\)/)
-  assert.doesNotMatch(pages, /chooseModel|releaseModels/)
-  assert.doesNotMatch(drawer, /cell\.setAlpha\(1f\);/)
 })
 
 test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) => {
@@ -200,14 +123,8 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
     const javaFiles = [
       'AboutDialog.java',
       'DataRepair.java',
-      'DrawerChannel.java',
       'TavernPageChannel.java',
       'FloatingComposer.java',
-      'DrawerMotion.java',
-      'DrawerNavigator.java',
-      'DrawerPages.java',
-      'NativeSessionDrawer.java',
-      'NativeSidebar.java',
       'FramePerformanceMonitor.java',
       'HapticSoundEngine.java',
       'LanProxy.java',
@@ -435,27 +352,6 @@ public final class ExperienceLogicDriver {
         check(MainActivity.supportsImeViewport("139.0.7258.0"), "M139 起由内核调整可视区");
         check(MainActivity.supportsImeViewport("145.0.7632.218"), "新内核不能重复扣除键盘高度");
 
-        check(!DrawerMotion.canCloseSession(1, false), "慢会话或未完成首帧时不能离开真实列表");
-        check(DrawerMotion.canCloseSession(1, true), "热会话首帧就绪后立即允许进入，不等待固定时长");
-        check(DrawerMotion.canCloseSession(0, false), "普通关抽屉不受切换锁限制");
-        check(DrawerMotion.contentOffset(0, 360, 32) == 0, "关闭时正文必须准确归位");
-        check(DrawerMotion.contentOffset(.5f, 300, 32) == 15, "拖动半程正文只轻移");
-        check(DrawerMotion.contentOffset(1, 600, 32) == 32, "宽屏正文位移有上限");
-        check(DrawerMotion.durationMs(false, -1) == DrawerMotion.durationMs(false, 1), "时长不受位移符号影响");
-        check(DrawerMotion.durationMs(false, 1) < DrawerMotion.durationMs(true, 1), "关闭比打开更快");
-        check(DrawerMotion.durationMs(true, .01f) >= 90, "短距离松手不会突然跳到终点");
-        for (int i = 1; i <= 100; i++) {
-            float distance = i / 100f;
-            check(DrawerMotion.durationMs(true, distance) >= DrawerMotion.durationMs(true, distance - .01f), "距离越长时长不减");
-        }
-        check(DrawerMotion.position(0, 120, 300) == .4f, "跟手位移按实际侧栏宽度计算");
-        check(DrawerMotion.position(.4f, -150, 300) == 0 && DrawerMotion.position(.4f, 400, 300) == 1, "反向拖动不能越界");
-        check(DrawerMotion.settle(.4f, 0, false, false) && !DrawerMotion.settle(.6f, 0, true, false), "开合门槛对称");
-        check(!DrawerMotion.settle(.9f, -900, true, false) && DrawerMotion.settle(.1f, 900, false, false), "快速反向滑动按速度收场");
-        check(DrawerMotion.settle(.1f, -900, true, true) && !DrawerMotion.settle(.9f, 900, false, true), "手势取消回原位");
-        check(DrawerMotion.matches("ABC", "中文 · 标签", true, "bc", true), "会话名称忽略大小写");
-        check(DrawerMotion.matches("ABC", "中文 · 标签", false, "标签", false), "标签搜索");
-        check(!DrawerMotion.matches("ABC", "中文", false, "", true), "仅收藏过滤");
         System.out.println("ALL_JAVA_LOGIC_OK");
     }
 }
@@ -726,7 +622,7 @@ html,body{margin:0;height:100%}
     }
     return route.fulfill({ json: { ok: true, ...(responses[method] || {}) } })
   })
-  await page.goto('http://tavern.test/')
+  await page.goto('http://tavern.test/?tavernShell=full')
   await page.evaluate(() => {
     window.DshTavernNative = { getCapabilities: () => '{}', getSafeAreaInsets: () => '{}' }
   })
@@ -802,13 +698,4 @@ html,body{margin:0;height:100%}
   assert.ok(Math.abs((metrics.identityTop + metrics.identityBottom) / 2 - (metrics.pillTop + metrics.pillBottom) / 2) <= 4, '版本号与设置按钮应在同一行垂直对齐：' + JSON.stringify(metrics))
   assert.ok(metrics.updateHeight <= 44, '底栏应压缩为单行高度：' + JSON.stringify(metrics))
   assert.equal(metrics.pillHit, 'settings', '宿主设置按钮仍可正常点击')
-})
-
-test('APK 会话列表按住时保留当前行，松手或取消后应用最新快照', () => {
-  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
-  const list = drawer.slice(drawer.indexOf('ListView sessionList()'), drawer.indexOf('void select(Row row)'))
-  assert.match(list, /ACTION_DOWN\) touchingSessions = handled;/)
-  assert.match(drawer, /if \(pending != 0 \|\| \(\(touchingSessions \|\| .*&& data\.getBoolean\("collapsed"\)\)\) \{\s*deferredList = data;\s*return;/)
-  assert.match(list, /ACTION_UP \|\| action == MotionEvent\.ACTION_CANCEL\) \{\s*touchingSessions = false;[\s\S]*post\([\s\S]*if \(!touchingSessions && open && !dragging\) flushList\(\)/)
-  assert.match(drawer, /void hide\(\) \{\s*if \(cancelledRequest != 0 \|\| !DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\) return;\s*touchingSessions = false;/)
 })

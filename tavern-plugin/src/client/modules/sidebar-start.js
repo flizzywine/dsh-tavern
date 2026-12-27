@@ -44,7 +44,7 @@ function registerTavernStartPage(ctx, slots) {
 // folds an open panel the same way, and widening it again reopens it. Opening it yourself works as usual. While a
 // full-screen panel is open, the top strip's [data-sidebar-right-toggle] renders as 「‹ 返回」 (tavern.css),
 // paired with compact tabs, a multi-tab overview popover, system back-key (popstate) and fallback right-swipe collapse.
-const TAVERN_PHONE_PANEL_QUERY = DSH_PHONE_MEDIA_QUERY, TAVERN_PHONE_DRAWER_QUERY = DSH_TABLET_MEDIA_QUERY, TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
+const TAVERN_PHONE_PANEL_QUERY = DSH_PHONE_MEDIA_QUERY, TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
 const TAVERN_PHONE_PANEL_SELF_BACK_MS = 1200, TAVERN_PHONE_LEFT_DRAWER_CLOSE_MS = 380;
 const TAVERN_PHONE_SWIPE_LOCK_PX = 8, TAVERN_PHONE_SWIPE_DIST_RATIO = 0.16, TAVERN_PHONE_SWIPE_MIN_PX = 56;
 const TAVERN_PHONE_SWIPE_VELOCITY = 0.45, TAVERN_PHONE_SWIPE_VEL_MIN_DX = 32, TAVERN_PHONE_SWIPE_COOLDOWN_MS = 350;
@@ -54,77 +54,6 @@ function tavernPanelSessionId(panel) {
 }
 function tavernFullscreenRightPanelEl(doc) {
  try { return doc && typeof doc.querySelector === "function" ? doc.querySelector('[data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]') : null; } catch (_) { return null; }
-}
-function tavernSidebarCollapsed(frame) {
- if (!frame || typeof frame.hasAttribute !== "function") return true;
- if (!frame.hasAttribute("data-sidebar-collapsed")) return false;
- return typeof frame.getAttribute === "function" ? frame.getAttribute("data-sidebar-collapsed") !== "false" : true;
-}
-function tavernMobileLeftDrawerFrame(doc, view) {
- if (!doc || typeof doc.querySelector !== "function") return null;
- const mobileFrame = doc.querySelector('[data-mobile-nav="frame"]');
- if (mobileFrame) return mobileFrame;
- const drawerFrame = doc.querySelector('[data-slot="root"] > [class*="_frame"][data-sidebar-drawer]');
- if (drawerFrame) return drawerFrame;
- const narrow = Boolean(view && typeof view.matchMedia === "function" && view.matchMedia(TAVERN_PHONE_PANEL_QUERY).matches);
- if (narrow) return doc.querySelector('[data-slot="root"] > [class*="_frame"]');
- return null;
-}
-function tavernMobileLeftDrawerBackdropClosing(doc) {
- try {
-  const backdrop = doc && typeof doc.querySelector === "function" ? doc.querySelector('[data-mobile-nav="backdrop"]') : null;
-  return Boolean(backdrop && backdrop.style && backdrop.style.pointerEvents === "none");
- } catch (_) { return false; }
-}
-function tavernMobileLeftDrawerOpen(doc, view) {
- const frame = tavernMobileLeftDrawerFrame(doc, view);
- if (!frame || tavernSidebarCollapsed(frame)) return false;
- if (tavernMobileLeftDrawerBackdropClosing(doc)) return false;
- return true;
-}
-function tavernHasModalAboveLeftDrawer(doc) {
- if (!doc) return false;
- if (doc.body && doc.body.classList && doc.body.classList.contains("dsh-tavern-picker-open")) return true;
- if (typeof doc.querySelector === "function" && doc.querySelector("dialog[open]")) return true;
- if (typeof doc.querySelectorAll !== "function") return false;
- const modals = doc.querySelectorAll('[aria-modal="true"]');
- for (let i = 0; i < modals.length; i++) {
-  const modal = modals[i];
-  if (!modal) continue;
-  if (typeof modal.getAttribute === "function" && modal.getAttribute("data-shortcut-modal") === "sidebar") continue;
-  if (modal.style && modal.style.display === "none") continue;
-  if (typeof modal.closest === "function" && modal.closest('[style*="display: none"], [style*="display:none"]')) continue;
-  return true;
- }
- return false;
-}
-function tavernDispatchEscape(doc, view) {
- try {
-  const Ctor = (view && view.KeyboardEvent) || (typeof KeyboardEvent === "function" ? KeyboardEvent : null);
-  const target = (doc && doc.activeElement) || doc || view;
-  if (!Ctor || !target || typeof target.dispatchEvent !== "function") return false;
-  const event = new Ctor("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true });
-  target.dispatchEvent(event);
-  return true;
- } catch (_) { return false; }
-}
-function tavernCollapseMobileLeftDrawer(doc, view, toggleSidebar) {
- const frame = tavernMobileLeftDrawerFrame(doc, view);
- if (!frame || tavernSidebarCollapsed(frame)) return false;
- if (tavernMobileLeftDrawerBackdropClosing(doc)) return false;
- const backdrop = typeof doc.querySelector === "function" ? doc.querySelector('[data-mobile-nav="backdrop"]') : null;
- if (backdrop && typeof backdrop.click === "function") {
-  try { backdrop.click(); } catch (_) {}
-  if (tavernSidebarCollapsed(frame) || tavernMobileLeftDrawerBackdropClosing(doc)) return true;
- }
- if (typeof toggleSidebar === "function") {
-  try { toggleSidebar(); return true; } catch (_) {}
- }
- const fallbackBtn = typeof doc.querySelector === "function" ? doc.querySelector('.dsh-tavern-side-collapse, [data-mobile-nav="toggle"]') : null;
- if (fallbackBtn && typeof fallbackBtn.click === "function") {
-  try { fallbackBtn.click(); return true; } catch (_) {}
- }
- return false;
 }
 function tavernPhonePanelSwipeBlocked(target, boundary, view) {
  try {
@@ -394,120 +323,6 @@ function installTavernPhonePanelSwipe(options) {
   doc.removeEventListener("pointercancel", onPointerEnd);
  };
 }
-function registerTavernPhoneLeftDrawer(ctx) {
- ctx.effect(() => {
-  const view = window, doc = document;
-  if (!view || !doc) return () => {};
-  const narrow = typeof view.matchMedia === "function" ? view.matchMedia(TAVERN_PHONE_PANEL_QUERY) : null;
-  const tablet = typeof view.matchMedia === "function" ? view.matchMedia(TAVERN_PHONE_DRAWER_QUERY) : null;
-  let disposed = false, closingUntil = 0, observedFrame = null, observedRoot = null;
-  const resyncTimers = new Set();
-  function scheduleResync(delayMs) {
-   if (disposed || typeof view.setTimeout !== "function") return;
-   const id = view.setTimeout(() => {
-    resyncTimers.delete(id);
-    if (disposed) return;
-    rebindFrameObserver();
-    backGuard.sync();
-   }, delayMs);
-   resyncTimers.add(id);
-  }
-  const isOpen = () => {
-   const frame = tavernMobileLeftDrawerFrame(doc, view);
-   if (!frame || tavernSidebarCollapsed(frame)) { closingUntil = 0; return false; }
-   if (Date.now() < closingUntil || tavernMobileLeftDrawerBackdropClosing(doc)) return false;
-   return true;
-  };
-  const collapse = () => {
-   const ok = tavernCollapseMobileLeftDrawer(doc, view, () => { ctx.layout?.toggleSidebar?.(); });
-   if (ok) closingUntil = Date.now() + TAVERN_PHONE_LEFT_DRAWER_CLOSE_MS;
-   return ok;
-  };
-  const hasModalAbove = () => tavernHasModalAboveLeftDrawer(doc);
-  const onBlockedPop = fromFallback => {
-   // 左侧栏之上盖着设置弹窗等模态层时，先尝试把上层弹窗关掉，保留左侧栏并在关闭后重新武装返回键。
-   const openDialog = typeof doc.querySelector === "function" ? doc.querySelector("dialog[open]") : null;
-   let handled = false;
-   if (openDialog) {
-    // 确认框/密码框在 popstate 时会自行关闭；兜底路径（无 popstate）时主动关闭。
-    if (fromFallback && typeof openDialog.close === "function") {
-     try { openDialog.close(); } catch (_) {}
-    }
-    handled = true;
-   } else {
-    handled = tavernDispatchEscape(doc, view);
-   }
-   scheduleResync(80);
-   scheduleResync(300);
-   return handled;
-  };
-  const backGuard = createTavernPhonePanelBackGuard({
-   view,
-   doc,
-   stateKey: "dshTavernLeftDrawer",
-   isOpen,
-   collapse,
-   shouldBlockArm: hasModalAbove,
-   shouldIgnorePop: hasModalAbove,
-   onBlockedPop,
-  });
-  const frameObserver = typeof view.MutationObserver === "function" ? new view.MutationObserver(() => { backGuard.sync(); }) : null;
-  const rootObserver = typeof view.MutationObserver === "function" ? new view.MutationObserver(() => { rebindFrameObserver(); backGuard.sync(); }) : null;
-  const bodyObserver = typeof view.MutationObserver === "function" && doc.body ? new view.MutationObserver(() => { rebindFrameObserver(); backGuard.sync(); }) : null;
-  bodyObserver?.observe(doc.body, { childList: true, attributes: true, attributeFilter: ["class"] });
-  function rebindFrameObserver() {
-   if (disposed) return;
-   if (rootObserver) {
-    const nextRoot = doc.querySelector('[data-slot="root"]');
-    if (nextRoot !== observedRoot) {
-     rootObserver.disconnect();
-     observedRoot = nextRoot;
-     if (observedRoot) rootObserver.observe(observedRoot, { childList: true });
-    }
-   }
-   if (!frameObserver) return;
-   const nextFrame = doc.querySelector('[data-mobile-nav="frame"]') || doc.querySelector('[data-slot="root"] > [class*="_frame"]');
-   if (nextFrame === observedFrame && observedFrame && observedFrame.isConnected) return;
-   frameObserver.disconnect();
-   observedFrame = nextFrame;
-   if (observedFrame) frameObserver.observe(observedFrame, { attributes: true, attributeFilter: ["data-sidebar-collapsed", "data-mobile-nav", "data-sidebar-drawer"] });
-  }
-  const syncSoon = () => {
-   if (disposed) return;
-   rebindFrameObserver();
-   queueMicrotask(() => { if (!disposed) { rebindFrameObserver(); backGuard.sync(); } });
-  };
-  const onQueryChange = () => { rebindFrameObserver(); backGuard.sync(); };
-  view.addEventListener("pointerdown", syncSoon, true);
-  view.addEventListener("keydown", syncSoon, true);
-  view.addEventListener("load", onQueryChange);
-  if (narrow?.addEventListener) narrow.addEventListener("change", onQueryChange);
-  else if (narrow?.addListener) narrow.addListener(onQueryChange);
-  if (tablet?.addEventListener) tablet.addEventListener("change", onQueryChange);
-  else if (tablet?.addListener) tablet.addListener(onQueryChange);
-  rebindFrameObserver();
-  backGuard.sync();
-  return () => {
-   disposed = true;
-   for (const id of resyncTimers) view.clearTimeout(id);
-   resyncTimers.clear();
-   backGuard.dispose();
-   frameObserver?.disconnect();
-   rootObserver?.disconnect();
-   bodyObserver?.disconnect();
-   observedFrame = null;
-   observedRoot = null;
-   view.removeEventListener("pointerdown", syncSoon, true);
-   view.removeEventListener("keydown", syncSoon, true);
-   view.removeEventListener("load", onQueryChange);
-   if (narrow?.removeEventListener) narrow.removeEventListener("change", onQueryChange);
-   else if (narrow?.removeListener) narrow.removeListener(onQueryChange);
-   if (tablet?.removeEventListener) tablet.removeEventListener("change", onQueryChange);
-   else if (tablet?.removeListener) tablet.removeListener(onQueryChange);
-  };
- }, "dsh-tavern: phone left drawer back");
-}
-const TAVERN_TAB_OVERFLOW_THRESHOLD_PX = 2, TAVERN_TAB_SWITCHER_MIN_COUNT = 3;
 function collectVisibleTabText(node, parts) {
  if (!node) return;
  if (node.nodeType === 3) {
@@ -544,6 +359,7 @@ function readTavernDockTabInfo(tab) {
   closeBtn: closable ? closeBtn : null,
  };
 }
+const TAVERN_TAB_OVERFLOW_THRESHOLD_PX = 2, TAVERN_TAB_SWITCHER_MIN_COUNT = 3;
 function syncTavernStripFade(stripTabs) {
  if (!stripTabs || typeof stripTabs.setAttribute !== "function" || typeof stripTabs.removeAttribute !== "function") return false;
  const scrollW = Number(stripTabs.scrollWidth) || 0;
@@ -1050,7 +866,7 @@ function installTavernPhoneTabStrip(options) {
  };
 }
 function registerTavernPhonePanel(ctx) {
- registerTavernPhoneLeftDrawer(ctx);
+
  ctx.inject(["sidebarRight"], injected => {
   const panel = injected.get("sidebarRight");
   injected.effect(() => {

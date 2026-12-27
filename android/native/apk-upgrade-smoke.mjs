@@ -116,11 +116,11 @@ async function dismissNotice() {
 }
 const PICKER_BTN_RE = /选择人物卡.*新开游玩|Select Character Card.*New Playthrough/
 async function openDrawer() {
-  const picker = page.getByRole('button', { name: PICKER_BTN_RE }).filter({ visible: true })
-  if (await picker.count()) return
-  await dismissNotice()
-  await page.locator('[data-mobile-nav="fab"], [data-mobile-nav="toggle"]').filter({ visible: true }).first().click()
-  await picker.first().waitFor()
+  const picker = page.getByRole('button', { name: PICKER_BTN_RE }).filter({ visible: true }).first()
+  const toggle = page.getByRole('button', { name: '切换会话', exact: true })
+  await picker.or(toggle).first().waitFor()
+  if (await toggle.isVisible() && !await picker.isVisible()) await toggle.click()
+  await picker.waitFor()
 }
 const rpc = (method, args = {}) => page.evaluate(async ({ method, args }) => {
   const r = await fetch('/api/dsh-tavern/' + method, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) })
@@ -217,13 +217,13 @@ try {
   await step('旧对局还在，可以接着玩', async () => {
     await dismissNotice()
     await openDrawer()
-    const toggle = page.locator('.dsh-tavern-history-group-toggle').filter({ hasText: 'E2E 奖励验收' }).first()
-    if (await toggle.isVisible().catch(() => false) && !await page.locator('.dsh-tavern-side-row-name').filter({ visible: true }).count()) await toggle.click()
-    await page.locator('.dsh-tavern-side-row-name').filter({ visible: true }).first().click()
+    const toggle = page.locator('.dt-directory-group > button[aria-expanded=false]').filter({ hasText: 'E2E 奖励验收' }).first()
+    if (await toggle.isVisible().catch(() => false) && !await page.locator('.dt-directory-row [data-list-item]').filter({ visible: true }).count()) await toggle.click()
+    await page.locator('.dt-directory-row [data-list-item]').filter({ visible: true }).first().click()
     await storyVisible('你获得了十枚金币。')
     const floors = async () => (await page.locator('body').innerText()).match(/(?:第 \d+ 楼|Message \d+)/g)?.length || 0
     const before = await floors()
-    const composer = page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).filter({ visible: true }).first()
+    const composer = page.getByRole('textbox', { name: /输入行动|下一步行动|Next action|发消息|Message/ }).filter({ visible: true }).first()
     await composer.fill('领取任务奖励')
     const sendBtn = page.getByRole('button', { name: /^(发送|发送消息|Send|Send message)$/i }).filter({ visible: true }).first()
     if (await sendBtn.count()) await sendBtn.click()

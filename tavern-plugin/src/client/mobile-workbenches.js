@@ -1,5 +1,6 @@
 function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMClient) {
   const { rpc } = api
+  // @include modules/directory-modes.js
   // @include modules/workbench-pages.js
   // @include-domain mvu-visibility.js
   const { pages, add, subscribe } = createWorkbenchPages()
@@ -203,7 +204,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   return {
     archiveBatch: (items, archive) => changeTavernArchives(items, archive, api.archive),
     removeChats: (items) => deleteTavernChats(items, ctx.workspaces.archiveSession),
-    groups: mobileHistoryGroups,
+    groups: directoryGroups, directoryModes: () => loadDirectoryModes(rpc),
     preview: formatTavernHistoryPreview,
     pages,
     subscribePages(fn) {

@@ -1577,6 +1577,14 @@ public final class TavernService extends Service {
         command.add(dsh + "/runtime/lib/node_modules/@deepseek-ai/dsh/lib/bin.js");
         command.add("--profile");
         command.add("tavern");
+        // Android has no system Documents lookup. Supply the private first-use
+        // directory through DSH's deployment overlay, leaving the user profile intact.
+        File workspacePatch = new File(getFilesDir(), "android-workspace.yml");
+        String patch = "- id: workspace-controller\n  config:\n    documentsDirectory: "
+                + JSONObject.quote(new File(root, "home/Documents").getAbsolutePath()) + "\n";
+        Files.write(workspacePatch.toPath(), patch.getBytes(StandardCharsets.UTF_8));
+        command.add("--patch");
+        command.add(workspacePatch.getAbsolutePath());
         command.add("--host");
         command.add("127.0.0.1");
         command.add("--port");

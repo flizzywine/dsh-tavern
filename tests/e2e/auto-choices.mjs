@@ -79,7 +79,7 @@ export function apply(ctx) {
   await call('setConversationBackgroundModel', { sessionId, backgroundModel: model, backgroundTasks: { variables: false, posture: false, characterDesign: false, ledger: false, styleReference: false }, webSearchEnabled: false })
   await call('renameConversation', { sessionId, title })
   await page.reload()
-  const group = page.locator('.dsh-tavern-history-group-toggle').filter({ hasText: cardName })
+  const group = page.locator('.dt-directory-group > button:first-child').filter({ hasText: cardName })
   await group.waitFor(); if (await group.getAttribute('aria-expanded') === 'false') await group.click()
   await page.getByText(title, { exact: true }).first().click()
   const selector = page.getByRole('button', { name: /Select model/ })

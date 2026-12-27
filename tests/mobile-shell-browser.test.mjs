@@ -16,6 +16,7 @@ async function open(t, options = {}) {
     async respond(method, args) {
       const result = await options.respond?.(method, args)
       if (result !== undefined) return result
+      if (method === 'listWorkbenchTasks') return { tasks: [] }
       if (method === 'listSessions')
         return {
           sessions: [
@@ -257,14 +258,15 @@ browser('请求未完成时离开再回来也不会双发或误清新草稿', as
   assert.equal(calls.filter((c) => c.method === 'sendPlayerInput').length, 1)
 })
 
-browser('触屏端试用需确认，取消后仍在完整界面', async (t) => {
+browser('触屏端切回移动页需确认，取消后仍在完整界面', async (t) => {
   const { page } = await openTavernSettings(t, {
+    beforeRender: () => sessionStorage.setItem('tavern.shell.full', '1'),
     contextOptions: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
   })
   const appearance = page.getByRole('region', { name: '显示与交互', exact: true })
-  const enter = appearance.getByRole('button', { name: '试用', exact: true })
+  const enter = appearance.getByRole('button', { name: '切换', exact: true })
   await enter.click()
-  const prompt = page.getByRole('dialog').filter({ hasText: '体验移动界面？' })
+  const prompt = page.getByRole('dialog').filter({ hasText: '切换到移动界面？' })
   await prompt.getByRole('button', { name: '取消' }).click()
   await enter.waitFor()
   assert.equal(new URL(page.url()).searchParams.has('tavernShell'), false)
@@ -276,4 +278,104 @@ browser('触屏端试用需确认，取消后仍在完整界面', async (t) => {
   await enter.click()
   await prompt.getByRole('button', { name: '切换' }).click()
   await page.waitForURL((url) => url.pathname === '/api/dsh-tavern/client-assets/mobile/index.html')
+})
+
+browser('会话抽屉仅响应左边缘横滑，WebView 无历史时逐层收回', async (t) => {
+  const { page } = await open(t)
+  const drawer = page.getByRole('dialog', { name: '会话' })
+  const cdp = await page.context().newCDPSession(page)
+  async function swipe(x, y, dx, dy) {
+    for (const type of ['touchStart', 'touchMove', 'touchEnd']) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [type === 'touchStart' ? { x, y } : { x: x + dx, y: y + dy }],
+      })
+    }
+  }
+  await swipe(125, 310, 120, 1)
+  await swipe(22, 310, 2, 110)
+  assert.equal(await drawer.count(), 0)
+  await swipe(22, 310, 135, 3)
+  await drawer.waitFor()
+  assert.equal(await page.evaluate(() => window.__dshTavernHandleBack()), true)
+  await drawer.waitFor({ state: 'hidden' })
+  await page.waitForFunction(() => !history.state?.tavernMobile)
+})
+
+browser('共享目录在窄屏亮暗色下支持长标题、摘要、勾选与空搜索', async (t) => {
+  const { page, click } = await open(t, {
+    respond(method) {
+      if (method === 'listSessions')
+        return {
+          sessions: [
+            { sessionId: 'a', title: '山中旅店', cardName: '旅店' },
+            {
+              sessionId: 'b',
+              title: '雨停之后'.repeat(18),
+              cardName: '长卡名'.repeat(15),
+              preview: { replyText: '山间来信'.repeat(40), floorNo: 8, turnCount: 4, messageCount: 8 },
+            },
+          ],
+        }
+    },
+  })
+  await click('切换会话')
+  const dir = page.locator('.dt-mobile-drawer .dt-directory')
+  const shots = process.env.TAVERN_MOBILE_SHOTS
+  if (shots) await mkdir(shots, { recursive: true })
+  for (const width of [240, 260, 280, 320])
+    for (const dark of [false, true]) {
+      await page.setViewportSize({ width: width + 40, height: 810 })
+      await page.evaluate((value) => document.body.toggleAttribute('data-ds-dark-theme', value), dark)
+      await dir.getByRole('button', { name: '展开预览' }).click()
+      await dir.locator('.dt-directory-detail').waitFor()
+      assert.equal(
+        await dir.evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.querySelector('.dt-directory-scroll').scrollWidth <= el.clientWidth + 1,
+        ),
+        true,
+      )
+      if (shots) await page.screenshot({ path: shots + '/dir-' + width + '-' + dark + '.png' })
+      await dir.getByRole('button', { name: '收起预览' }).click()
+      await dir.getByRole('button', { name: '批量管理' }).click()
+      await dir
+        .locator('.dt-directory-row [role=checkbox],.dt-directory-row input[type=checkbox]')
+        .last()
+        .click()
+      await dir.getByText('删除所选（1）').waitFor()
+      assert.equal(await dir.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true)
+      await dir.getByRole('searchbox').fill('未找到')
+      await dir.getByText('没有匹配的会话').waitFor()
+      await dir.getByRole('searchbox').fill('')
+      await dir.getByRole('button', { name: '退出批量选择' }).first().click()
+    }
+})
+
+browser('插件任务独立分组，取消交接后不会把任务作为剧情打开', async (t) => {
+  const { page, click, calls } = await open(t, {
+    respond(method) {
+      if (method === 'listWorkbenchTasks')
+        return { tasks: [{ task: 'fixture/tools', modeTab: { label: '工具' } }] }
+      if (method === 'listSessions')
+        return {
+          sessions: [
+            { sessionId: 'a', title: '山中旅店' },
+            { sessionId: 'task', title: '测试任务', mode: 'card', task: 'fixture/tools' },
+          ],
+        }
+    },
+  })
+  await click('切换会话')
+  await page.getByRole('radio', { name: '工具' }).click()
+  await click('测试任务')
+  await page.getByRole('dialog', { name: '切换到完整界面？' }).getByRole('button', { name: '取消' }).click()
+  await page.getByRole('radio', { name: '卡片' }).click()
+  await page.getByText('暂无会话').waitFor()
+  assert.equal(
+    calls.some((c) => c.method === 'getStoryTranscript' && c.args.sessionId === 'task'),
+    false,
+  )
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('tavern.directory.open')), null)
 })

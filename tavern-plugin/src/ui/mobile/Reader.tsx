@@ -10,15 +10,20 @@ type Props = {
   game: Game
   drafts: Drafts
   hidden: boolean
+  onGenerating: (v: boolean) => void
   onTool: (value: boolean) => void
 }
 
-export function Reader({ api, game, drafts, hidden, onTool }: Props) {
+export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Props) {
   const id = game.sessionId
   const [story, setStory] = useState<Story>()
   const [live, setLive] = useState<Live>({ running: false, partial: '' })
   const [snapshotBusy, setSnapshotBusy] = useState(false)
   const generating = live.running || snapshotBusy
+  useEffect(() => {
+    onGenerating(generating)
+    return () => onGenerating(false)
+  }, [generating, onGenerating])
   const [delayed, setDelayed] = useState(false)
   const waiting = generating && !live.partial
   useEffect(() => {

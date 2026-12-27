@@ -11,7 +11,7 @@ const mobileLayoutSource = await readFile(new URL('../tavern-plugin/src/client/m
 const frameTouchSource = await readFile(new URL('../tavern-plugin/src/client/modules/frame-touch-scroll.js', import.meta.url), 'utf8')
 const webMobileUrl = new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url)
 
-test('移动端左侧栏抽屉在收起与展开态保持恒定 100vw 宽度且列表项启用视口外跳过', async t => {
+test('移动端左侧栏抽屉在收起与展开态保持恒定 100vw 宽度', async t => {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true })
@@ -25,13 +25,6 @@ test('移动端左侧栏抽屉在收起与展开态保持恒定 100vw 宽度且�
         <div class="VFpnAa_drawerMask" data-sidebar-mask="true"></div>
         <div class="VFpnAa_sidebarCol">
           <div class="dsh-tavern-sidebar collapsed"></div>
-          <div class="dsh-tavern-side-list">
-            <section class="dsh-tavern-history-group" id="g1"></section>
-            ${Array.from({ length: 14 }, (_, i) => `<div class="dsh-tavern-side-row" id="r-head-${i}"></div>`).join('')}
-            <section class="dsh-tavern-history-group" id="g16"></section>
-            <div class="dsh-tavern-side-row" id="r17"></div>
-            <div class="dsh-tavern-side-row" id="r18"><button class="dsh-tavern-side-row-more" aria-expanded="true"></button></div>
-          </div>
         </div>
       </div>
     </div>
@@ -40,29 +33,15 @@ test('移动端左侧栏抽屉在收起与展开态保持恒定 100vw 宽度且�
   const collapsedMetrics = await page.evaluate(() => {
     const col = document.querySelector('.VFpnAa_sidebarCol')
     const box = col.getBoundingClientRect()
-    const g1 = getComputedStyle(document.getElementById('g1'))
-    const g16 = getComputedStyle(document.getElementById('g16'))
-    const r17 = getComputedStyle(document.getElementById('r17'))
-    const r18 = getComputedStyle(document.getElementById('r18'))
     return {
       width: Math.round(box.width),
       right: Math.round(box.right),
       willChange: getComputedStyle(col).willChange,
-      g1Cv: g1.contentVisibility,
-      g16Cv: g16.contentVisibility,
-      r17Cv: r17.contentVisibility,
-      r18Cv: r18.contentVisibility,
-      r17Backdrop: r17.backdropFilter || r17.webkitBackdropFilter || 'none',
     }
   })
   assert.equal(collapsedMetrics.width, 390, '收起态抽屉列已保持 100vw，避免展开第 0 帧从 280px 突变重排')
   assert.ok(collapsedMetrics.right <= 0, '收起态抽屉完全位于屏幕左侧之外：' + JSON.stringify(collapsedMetrics))
   assert.equal(collapsedMetrics.willChange, 'transform', '收起态预先提升 GPU 合成层')
-  assert.equal(collapsedMetrics.g1Cv, 'visible', '首屏前 15 项在屏外成帧时直接排版绘制，避免滑入视口首帧才同步解冻')
-  assert.equal(collapsedMetrics.g16Cv, 'auto', '第 16 项起的长列表历史分组在视口外跳过布局绘制')
-  assert.equal(collapsedMetrics.r17Cv, 'auto', '第 16 项起的普通会话行启用 content-visibility: auto')
-  assert.notEqual(collapsedMetrics.r18Cv, 'auto', '打开操作菜单的行保留锚点位置')
-  assert.equal(collapsedMetrics.r17Backdrop, 'none', '移动端窄屏下侧栏行不启用逐行 backdrop-filter 毛玻璃')
 
   await page.evaluate(() => {
     document.querySelector('.VFpnAa_frame').removeAttribute('data-sidebar-collapsed')
@@ -321,12 +300,9 @@ test('常驻状态点与舞台扫光/宝石动画全部使用合成层属性，�
 })
 
 test('侧栏在 content-visibility:hidden 屏外挂载帧里不击穿历史分屏窗口，也不误清底栏让位缓存', async () => {
+  const directory = await readFile(new URL('../tavern-plugin/src/ui/directory/SessionDirectory.tsx', import.meta.url), 'utf8')
+  assert.match(directory, /clientHeight\s*>\s*0/)
   const sidebarSource = await readFile(new URL('../tavern-plugin/src/client/features/sidebar.js', import.meta.url), 'utf8')
-  assert.match(
-    sidebarSource,
-    /if\s*\(\s*el\.clientHeight\s*<=\s*0\s*\|\|\s*el\.scrollHeight\s*>\s*el\.clientHeight\s*\+\s*4\s*\)\s*return;/,
-    'el.clientHeight 为 0 时跳过 growHistoryWindow，避免屏外隐藏帧把全部历史灌进 DOM'
-  )
   assert.match(
     sidebarSource,
     /if\s*\(\s*ownBox\.height\s*<=\s*0\s*\|\|\s*areaBox\.height\s*<=\s*0\s*\)\s*\{[\s\S]*?return;\s*\}/,
@@ -683,7 +659,7 @@ test('P0/P1 移动端高频浮层退场、窄屏底部 Sheet、残余非合成�
   const turnRail = await readFile(new URL('../tavern-plugin/src/client/modules/turn-rail.js', import.meta.url), 'utf8')
   const replyReveal = await readFile(new URL('../tavern-plugin/src/client/modules/reply-reveal.js', import.meta.url), 'utf8')
   const modal = await readFile(new URL('../tavern-plugin/src/client/modal.js', import.meta.url), 'utf8')
-  const pluginExt = await readFile(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8')
+  const cardLibrary = await readFile(new URL('../tavern-plugin/src/client/features/card-library.js', import.meta.url), 'utf8')
 
   assert.match(primitives, /function useLeavingPresence\(open, durationMs\)/)
   assert.match(sidebar, /useLeavingPresence\(workbenchOpen, 120\)/)
@@ -692,7 +668,7 @@ test('P0/P1 移动端高频浮层退场、窄屏底部 Sheet、残余非合成�
   assert.match(turnRail, /function leavePill\(node, immediate\)/)
   assert.match(replyReveal, /data-dsh-reveal-anchor/)
   assert.match(modal, /data-fold-entering/)
-  assert.match(pluginExt, /data-dsh-stagger/)
+  assert.match(cardLibrary, /data-dsh-stagger/)
 
   assert.match(tavernCss, /\.dsh-tavern-picker-overlay\[data-leaving="true"\]/)
   assert.match(tavernCss, /@keyframes dsh-tavern-sheet-up-in/)

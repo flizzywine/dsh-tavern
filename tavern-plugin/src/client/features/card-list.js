@@ -326,10 +326,11 @@ function tavernHistorySections(active, summaries, order, play) {
     const regular = active.filter(item => item.favorite !== true);
     return { favorites, regular, groups: play ? groupTavernHistory(regular, summaries, order) : [] };
 }
-function mobileHistoryGroups(items, archived, recent) {
+function directoryGroups(items, archived, recent, play = true, summaries = {}) {
     const order = recent ? "recent" : "created";
-    const rows = orderTavernHistory(items, {}, order);
-    const { favorites, groups } = tavernHistorySections(rows.filter(item => !archived.has(item.sessionId)), {}, order, true);
+    const rows = orderTavernHistory(items, summaries, order);
+    const { favorites, regular, groups } = tavernHistorySections(rows.filter(item => !archived.has(item.sessionId)), summaries, order, play);
+    if (!play) groups.push({key:"regular",name:"",items:regular});
     return [{ key: "favorites", name: "收藏", items: favorites }, ...groups,
         { key: "archived", name: "已归档", items: rows.filter(item => archived.has(item.sessionId)) }
     ].filter(group => group.items.length);
