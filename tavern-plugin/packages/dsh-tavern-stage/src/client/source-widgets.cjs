@@ -1604,8 +1604,9 @@ function useWidgetStage(props) {
         rushMeasure.current=()=>{quiet=0;forkForeground.clearTimeout(timer);step();};
         return()=>{forkForeground.clearTimeout(timer);rushMeasure.current=null;};
     },[covered,props.rootRef,props.film]);
-    const measureKey=JSON.stringify([readingKey,items.map(item=>[item.key,context.state.entries.get(item.key)?.requestedState])]);
-    React.useEffect(()=>{rushMeasure.current?.();},[measureKey]);
+    // Only a widget needs immediate placement on a page turn. Keep viewport tracking independent.
+    const measureKey=items.length ? JSON.stringify([readingKey,items.map(item=>[item.key,context.state.entries.get(item.key)?.requestedState])]) : null;
+    React.useEffect(()=>{if (measureKey) rushMeasure.current?.();},[measureKey]);
     const claimed=projected.find(item=>item.source?.current && !isPhoneRef(item.ref) && item.presentation.state==='open' && !item.presentation.suspended && item.isReady && !item.checking);
     // an open overlay that owns scroll input — a sheet (modal reader)
     // or a held mod device (the phone, which dims the stage behind it). While one is open the stage's wheel gestures (up =
