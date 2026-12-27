@@ -43,6 +43,8 @@ function createTavernSendMotion(view) {
         desktop: {
             ...composerMotion,
             waitMs: 650,
+            scrollWaitMs: 1700,
+            settleMs: 320,
             minFlightMs: 380,
             maxFlightMs: 480,
             iconDuration: 220,
@@ -328,6 +330,7 @@ function createTavernSendMotion(view) {
         cancelLayers(job);
         revealSource(job);
         revealPlaceholder(job, false);
+        job.editorHeight?.cancel();
         job.iconAnimation?.cancel();
         job.layer?.remove();
         job.target?.removeAttribute("data-dsh-send-handoff");
@@ -389,7 +392,9 @@ function createTavernSendMotion(view) {
         const button = profile === "desktop"
             ? (candidateButton && !candidateButton.querySelector("svg rect") ? candidateButton : null)
             : candidateButton;
-        armed = { sessionId: String(sessionId), text, source, profile, root, rect, sourceSnap, button, at: now() };
+        const scroll = profile === "desktop" ? root.closest("[data-input-scroll]") : null;
+        armed = { sessionId: String(sessionId), text, source, profile, root, rect, sourceSnap, button,
+            scroll, viewportHeight: scroll?.getBoundingClientRect().height, at: now() };
     }
     function find(job) {
         const nodes = doc.querySelectorAll("[data-dsh-send-request][data-dsh-send-session]");
@@ -480,6 +485,34 @@ function createTavernSendMotion(view) {
             padding: "10px 14px", fontSize: "17px", lineHeight: "24px"
         });
     }
+    function holdEditor(job) {
+        // The host clears Lexical before the first paint of the pending row.
+        // Preserve the actual scroll viewport, including its skin and toolbar.
+        if (!job.scroll?.isConnected || job.viewportHeight <= 1.5 * parseFloat(job.sourceSnap.style.lineHeight)) return;
+        const minHeight = job.viewportHeight + "px";
+        job.editorHeight = job.scroll.animate([{ minHeight }, { minHeight }], { fill: "forwards" });
+    }
+    function flightRect(job, target) {
+        const r = target.getBoundingClientRect();
+        if (!job.scroll) return r;
+        const pane = target.closest("[data-conversation-scroll]");
+        if (!pane) return r;
+        // When pinned to the tail, closing a multiline draft moves the
+        // entire transcript down. Aim at the settled position from frame 0.
+        const remaining = job.editorHeight ? Math.max(0, job.scroll.getBoundingClientRect().height - job.root.getBoundingClientRect().height) : 0;
+        const pinned = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 2;
+        const top = r.top + (pinned ? Math.min(remaining, pane.scrollTop) : 0);
+        // A long message can start far above the visible conversation. Carry
+        // only its visible part; never fly the draft to an offscreen origin.
+        const crop = Math.max(0, Math.max(0, pane.getBoundingClientRect().top) - top);
+        return { left: r.left, top: top + crop, width: r.width, height: r.height - crop, crop };
+    }
+    function releaseEditor(job, duration) {
+        if (!job.editorHeight) return;
+        job.editorHeight.cancel();
+        job.editorHeight = job.scroll.animate([{ minHeight: job.viewportHeight + "px" }, { minHeight: "0px" }],
+            { duration, easing: "cubic-bezier(.35,0,.25,1)" });
+    }
     function launchComposer(job, target) {
         const layer = makeLayer(job), box = job.rect, card = box.card;
         // Keep the original line width behind the visible crop. Changing
@@ -492,6 +525,7 @@ function createTavernSendMotion(view) {
         });
         Object.assign(clip.style, { overflow: "hidden", width: box.width + "px", height: box.height + "px" });
         clip.appendChild(text);
+        job.draftText = text.firstChild;
         layer.replaceChildren(clip);
         Object.assign(layer.style, {
             left: card.left + "px", top: card.top + "px", width: card.width + "px", height: card.height + "px",
@@ -501,7 +535,7 @@ function createTavernSendMotion(view) {
         // A multiline editor can collapse as soon as it clears, exposing
         // earlier messages behind the old lines. Keep their original fill.
         const lineHeight = parseFloat(job.sourceSnap.style.lineHeight) || parseFloat(job.sourceSnap.style.fontSize) * 1.2;
-        if (box.height > lineHeight * 1.5) {
+        if (!job.editorHeight && box.height > lineHeight * 1.5) {
             layer.style.backgroundColor = box.surface || "Canvas";
             layer.style.backdropFilter = card.blur;
         }
@@ -509,12 +543,12 @@ function createTavernSendMotion(view) {
         hideSource(job);
         if (target) {
             takeTarget(job, target);
-            return animateCardFlight(job, target);
+            if (!job.scroll) return animateCardFlight(job, target);
         }
         // Keep the text in place until its row exists. On timeout only
         // the submitted text fades, leaving the editor fully interactive.
         job.phase = layer.dataset.dshSendPhase = "waiting";
-        const delay = Math.max(0, PROFILES[job.profile].waitMs - (now() - job.startedAt) - 150);
+        const delay = Math.max(0, job.waitMs - (now() - job.startedAt) - 150);
         job.animation = track(job, layer.animate([{ opacity: 1 }, { opacity: 0 }],
             { delay, duration: 150, fill: "forwards" }));
     }
@@ -581,15 +615,88 @@ function createTavernSendMotion(view) {
         job.bridge.post("sendTarget", { left, top, width, height, viewportWidth: view.innerWidth,
             radius: parseFloat(style.borderTopLeftRadius), surface });
     }
+    function readyForFlight(job, target, timestamp) {
+        // React can mount the bubble below the composer, then scroll it into
+        // place in a later commit. A mutation is not a painted frame.
+        if (!job.scroll) return true;
+        if (timestamp == null) return false;
+        const rect = target.getBoundingClientRect();
+        const previous = job.sample;
+        job.sample = rect;
+        job.firstSample ??= timestamp;
+        if (!previous) return false;
+        return timestamp - job.firstSample >= PROFILES.desktop.settleMs ||
+            ["top", "left", "width", "height"].every(key => Math.abs(rect[key] - previous[key]) < 1);
+    }
+    function rewrap(job, progress) {
+        const layer = job.layer, final = job.finalText;
+        job.finalText = null;
+        if (!job.followBottom || !job.draftText?.isConnected || progress >= 1) return layer.replaceChildren(final);
+        // The last visible word can change columns by hundreds of pixels
+        // when the bubble is narrower. Carry that line through the reflow.
+        const range = doc.createRange();
+        function lastGlyph(node) {
+            range.setStart(node, node.length - 1);
+            range.setEnd(node, node.length);
+            return range.getBoundingClientRect();
+        }
+        const before = lastGlyph(job.draftText);
+        const clip = layer.firstChild.getBoundingClientRect();
+        layer.replaceChildren(final);
+        if (before.top >= clip.bottom || before.bottom <= clip.top) return;
+        const text = final.firstChild, after = lastGlyph(text);
+        const dx = before.left - after.left, dy = before.top - after.top;
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+        // Locate the start of the new last line without measuring each glyph.
+        let lo = 0, hi = text.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            range.setStart(text, mid);
+            if (range.getBoundingClientRect().top < after.top - 1) lo = mid + 1;
+            else hi = mid;
+        }
+        range.setStart(text, lo);
+        const line = doc.createElement("span");
+        range.surroundContents(line);
+        line.style.position = "relative";
+        // Keep the offset on the bubble's timeline. A busy frame during
+        // replacement must not leave the last line one frame behind.
+        const flight = job.animation;
+        const { duration, easing } = flight.effect.getTiming();
+        const tail = track(job, line.animate([
+            { left: dx + "px", top: dy + "px", offset: progress },
+            { left: "0px", top: "0px" }
+        ], { duration, easing, fill: "both" }));
+        if (flight.startTime != null) tail.startTime = flight.startTime;
+        else {
+            tail.pause();
+            tail.currentTime = flight.currentTime;
+        }
+    }
+    function followDesktopRow(job, rect) {
+        // The host may scroll more than once as it swaps the pending row
+        // for a saved row and adds the reply. Spread each adjustment over
+        // the remaining flight, including changes to the visible height.
+        const t = job.animation.currentTime, duration = job.animation.effect.getTiming().duration;
+        const previous = job.lastTime ?? 0;
+        job.lastTime = t;
+        const step = t >= duration ? 1 : 1 - ((duration - t) / (duration - previous)) ** 2;
+        for (const key of ["left", "top", "height"]) {
+            const delta = rect[key] - job.destination[key];
+            if (Math.abs(delta) <= .5) continue;
+            job.destination[key] += delta * step;
+            job.layer.style[key] = job.destination[key] + "px";
+        }
+    }
     function animateCardFlight(job, target) {
         const layer = job.layer, cfg = PROFILES[job.profile];
-        const start = layer.getBoundingClientRect(), end = target.getBoundingClientRect();
+        const start = layer.getBoundingClientRect(), end = flightRect(job, target);
         const current = snapshot(layer);
         if (!validRect(start) || !validRect(end) || Number(current.opacity) < .5) return dispose(job);
         const style = view.getComputedStyle(target);
         cancelLayers(job);
         job.phase = layer.dataset.dshSendPhase = "flight";
-        job.destination = end;
+        job.destination = { left: end.left, top: end.top, height: end.height };
         job.flightEnd = end;
         job.wrapAt = cfg.wrapAt;
         job.finalText = job.text;
@@ -601,30 +708,40 @@ function createTavernSendMotion(view) {
         const distance = Math.hypot(x, y);
         const flight = Math.round(Math.min(cfg.maxFlightMs, cfg.minFlightMs + distance * .2));
         if (job.rect.preview) {
+            releaseEditor(job, flight);
             // Both axes use the same easing all the way to the real row.
             // Only the edges finish contracting early, before rewrapping.
             const timing = { duration: flight, easing: cfg.easing, fill: "forwards" };
             const contentWidth = end.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
             const ratio = contentWidth / job.rect.width;
             const fit = job.profile === "desktop" ? ratio : Math.max(.8, ratio);
-            if (fit < .8) {
+            const followBottom = job.scroll && (end.crop > 0 || job.rect.preview.offset > 0);
+            if (fit < .8 || followBottom) {
                 // Wide editors can be much wider than the message. Switch
                 // to its fixed line width before glyphs shrink by over 16%.
-                job.wrapAt = cfg.wrapAt * .16 / (1 - fit);
+                job.wrapAt = fit < .8 ? cfg.wrapAt * .16 / (1 - fit) : cfg.wrapAt;
                 job.finalText = doc.createElement("div");
                 job.finalText.style.width = contentWidth + "px";
                 job.finalText.textContent = job.text;
+                if (followBottom) {
+                    // Clip upward from the same moving bottom edge before and
+                    // after reflow. A fixed crop would hide the last lines
+                    // until the bubble has grown to its final height.
+                    Object.assign(layer.style, { display: "flex", flexDirection: "column", justifyContent: "flex-end" });
+                    preview.style.flexShrink = job.finalText.style.flexShrink = "0";
+                    job.followBottom = true;
+                }
             }
             if (fit < .98) {
                 // Keep the last characters inside the contracting edge.
-                preview.style.transformOrigin = "top left";
+                preview.style.transformOrigin = followBottom ? "bottom left" : "top left";
                 const fitted = "scale(" + fit + ")";
                 track(job, preview.animate([{ transform: "scale(1)" },
                     { transform: fitted, offset: cfg.wrapAt }, { transform: fitted }], timing));
             }
             // Single lines start transparent over the original card, then
             // pick up its material as they leave.
-            const surface = job.rect.surface || "Canvas";
+            const surface = job.editorHeight ? style.backgroundColor : job.rect.surface || "Canvas";
             const initialFilter = layer.style.backdropFilter || "none";
             layer.style.backdropFilter = style.backdropFilter;
             const animation = layer.animate([
@@ -632,7 +749,7 @@ function createTavernSendMotion(view) {
                     width: current.width, height: current.height, padding: current.padding,
                     backgroundColor: current.backgroundColor, borderRadius: current.borderRadius,
                     backdropFilter: initialFilter, boxShadow: current.boxShadow },
-                { backgroundColor: surface, backdropFilter: job.rect.card.blur, offset: .12 },
+                { backgroundColor: surface, backdropFilter: job.editorHeight ? "none" : job.rect.card.blur, offset: .12 },
                 { backgroundColor: surface, offset: .22 },
                 { boxShadow: "0 5px 15px rgba(0,0,0,.12)", offset: .45 },
                 { width: end.width + "px", padding: style.padding, offset: cfg.wrapAt },
@@ -860,6 +977,7 @@ function createTavernSendMotion(view) {
         job.startedAt = now();
         active = job;
         try {
+            holdEditor(job);
             if (job.source !== "native") hidePlaceholder(job);
             if (job.button?.isConnected) {
                 const icon = job.button.querySelector("svg");
@@ -870,7 +988,8 @@ function createTavernSendMotion(view) {
                     { transform: "translateY(0)", opacity: 1 }
                 ], { duration: cfg.iconDuration, easing: cfg.easing });
             }
-            job.timer = view.setTimeout(() => dispose(job), job.bridge ? 2600 : cfg.waitMs);
+            job.waitMs = job.scroll ? cfg.scrollWaitMs : cfg.waitMs;
+            job.timer = view.setTimeout(() => dispose(job), job.bridge ? 2600 : job.waitMs);
             const target = find(job);
             if (job.bridge) {
                 hideSource(job);
@@ -886,7 +1005,7 @@ function createTavernSendMotion(view) {
             function schedule() {
                 if (active === job && job.frame == null) job.frame = view.requestAnimationFrame(inspect);
             }
-            function inspect() {
+            function inspect(timestamp) {
                 job.frame = null;
                 if (active !== job || !enabled() || !job.root.isConnected || doc.hidden) return dispose(job);
                 if (job.sourceHidden || (job.rect.preview && job.placeholderHidden)) {
@@ -896,18 +1015,23 @@ function createTavernSendMotion(view) {
                         revealSource(job);
                     }
                 }
+                // Keep reflow on the animation clock, including frames when
+                // neither the pending nor the saved row is mounted.
+                const progress = job.flightEnd ? job.animation.effect.getComputedTiming().progress ?? 0 : 1;
+                if (job.finalText && progress >= job.wrapAt) rewrap(job, progress);
                 const next = find(job);
                 if (job.rect.preview && !job.layer) {
                     const draft = compact(job.root.textContent);
                     if (draft && draft !== compact(job.text)) return dispose(job);
                     if (next || !draft) launchComposer(job, next);
-                    schedule();
-                    return;
+                    if (!job.scroll) return schedule();
                 }
                 if (!next) {
                     // Acknowledgement may retire the pending row a render
                     // before the persisted row mounts. Keep flying to the
                     // last known rect until the same request reappears.
+                    job.sample = null;
+                    if (job.scroll && job.phase === "flight") job.lastTime = job.animation.currentTime;
                     schedule();
                     return;
                 }
@@ -919,7 +1043,7 @@ function createTavernSendMotion(view) {
                 }
                 if ((job.profile === "native" || job.rect.preview) && job.phase !== "flight") {
                     takeTarget(job, next);
-                    if (job.phase === "waiting") animateCardFlight(job, next);
+                    if (job.phase === "waiting" && readyForFlight(job, next, timestamp)) animateCardFlight(job, next);
                     schedule();
                     return;
                 }
@@ -933,18 +1057,12 @@ function createTavernSendMotion(view) {
                 }
                 takeTarget(job, next);
                 if (job.phase === "flight" && job.layer && job.target) {
-                    const r = job.target.getBoundingClientRect();
-                    if (validRect(r)) {
+                    const r = flightRect(job, job.target);
+                    if (job.scroll && validRect(r)) followDesktopRow(job, r);
+                    else if (validRect(r)) {
                         // Early scroll corrections should move the destination,
                         // not yank the bubble away from the input field.
                         const anchor = job.flightEnd || r;
-                        const progress = job.flightEnd ? job.animation.effect.getComputedTiming().progress ?? 0 : 1;
-                        // Switch wrapping once, in motion. Fading the two
-                        // layouts over each other makes the glyphs double.
-                        if (job.finalText && progress >= job.wrapAt) {
-                            job.layer.replaceChildren(job.finalText);
-                            job.finalText = null;
-                        }
                         const left = anchor.left + (r.left - anchor.left) * progress;
                         let top = anchor.top + (r.top - anchor.top) * progress;
                         // A late follow-tail scroll can shift the row by a full

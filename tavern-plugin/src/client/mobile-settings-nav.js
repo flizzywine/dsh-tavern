@@ -87,9 +87,16 @@ function MobileSettingsControls({ panel, close, options, list, rows, active }) {
     React.useLayoutEffect(() => {
         const nav = list.closest("nav"), header = close.parentElement;
         const focused = nav.contains(document.activeElement);
+        // Keep the pet behind this dialog without a body:has() selector that
+        // invalidates the whole conversation on every composer mutation.
+        const body = panel.ownerDocument.body;
+        body.setAttribute("data-dsh-settings-dock", "");
         nav.inert = header.inert = true;
         if (focused) panel.focus({ preventScroll: true });
-        return () => { nav.inert = header.inert = false; };
+        return () => {
+            body.removeAttribute("data-dsh-settings-dock");
+            nav.inert = header.inert = false;
+        };
     }, [list, close, panel]);
     React.useLayoutEffect(() => {
         if (!open) return;

@@ -672,6 +672,198 @@ test('桌面滚动长文保留可见行，收拢时只显示一份文字，首�
   assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
 })
 
+// 真实桌面端的输入卡和消息共用一个贴底滚动区，草稿另有一个限高的滚动区。
+async function openScrollingDesktop(t, draft) {
+  const page = await open(t, { desktop: true })
+  await page.addStyleTag({ content:
+    '[data-conversation-scroll]{position:fixed;inset:64px 0 0;overflow:auto}' +
+    '.chat{position:static;overflow:visible;padding:900px 0 60px}' +
+    '.bubble{position:static;margin-left:auto;margin-right:250px;width:max-content;max-width:410px;font:20px/30px sans-serif}' +
+    '.card{position:static;transform:none;margin:0 auto 20px;height:auto;flex-direction:column;align-items:stretch;padding:8px;background:#faf4e0}' +
+    '.grow{max-height:180px;overflow:auto}.draft{padding:4px 8px 0 14px;min-height:36px;font:20px/30px sans-serif;white-space:pre-wrap}' })
+  await page.evaluate(text => {
+    const pane = document.createElement('main'), chat = document.querySelector('.chat')
+    const card = document.querySelector('.card'), button = card.querySelector('button')
+    const root = input.editor.getRootElement(), scroll = root.closest('.grow')
+    chat.removeAttribute('data-conversation-scroll')
+    pane.setAttribute('data-conversation-scroll', '')
+    document.body.append(pane)
+    pane.append(chat, card)
+    scroll.setAttribute('data-input-scroll', '')
+    input.state.getSnapshot = () => ({ draft: text, phase: 'plain' })
+    const last = el => {
+      const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      let node, end
+      while ((node = nodes.nextNode())) if (node.data) end = node
+      const range = document.createRange()
+      range.setStart(end, end.length - 1)
+      range.setEnd(end, end.length)
+      const { left, top } = range.getBoundingClientRect()
+      return [left, top].map(Math.round)
+    }
+    const original = () => {
+      root.textContent = text
+      scroll.scrollTop = scroll.scrollHeight
+      pane.scrollTop = pane.scrollHeight
+      return { glyph: last(root), height: scroll.offsetHeight, top: card.getBoundingClientRect().top,
+        offset: scroll.scrollTop, tools: button.getBoundingClientRect().top }
+    }
+    button.addEventListener('click', () => {
+      motion.arm('s', input, 'click')
+      root.replaceChildren()
+      motion.admit('s', text, 'scroll')
+    })
+    const row = () => {
+      const bubble = mount('scroll', 's', text)
+      bubble.dataset.rowKey = 'pending:scroll'
+      pane.scrollTop = pane.scrollHeight
+      return bubble
+    }
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    const layer = () => document.querySelector('.dsh-tavern-send-flight')
+    async function seek(fraction) {
+      const flight = layer()
+      for (let i = 0; i < 12 && flight.dataset.dshSendPhase !== 'flight'; i++) await frame()
+      if (flight.dataset.dshSendPhase !== 'flight') throw Error('桌面气泡没有起飞')
+      for (const animation of [...flight.getAnimations({ subtree: true }), ...scroll.getAnimations()]) {
+        animation.pause()
+        animation.currentTime = animation.effect.getTiming().duration * fraction
+      }
+      await frame()
+      return { glyph: last(flight), height: scroll.offsetHeight, top: card.getBoundingClientRect().top,
+        tools: button.getBoundingClientRect().top, bottom: flight.getBoundingClientRect().bottom }
+    }
+    async function finish(bubble) {
+      // 暂停后手动定位到最后一帧，仍要让浏览器发出动画完成通知。
+      const animation = layer().getAnimations()[0]
+      animation.finish()
+      await animation.finished
+      bubble.dataset.rowKey = 'saved'
+      await frame()
+    }
+    window.scenario = { original, pane, root, card, button, scroll, row, frame, layer, last, seek, finish, start: original() }
+  }, draft)
+  await page.locator('.card button').click()
+  return page
+}
+
+for (const draft of ['领取任务奖励', '领取任务奖励\n随后走到书店门口\n再去街角。']) {
+  test('桌面滚动编辑器清空' + (draft.includes('\n') ? '三行' : '短句') + '后原位等候，目标滚动稳定才起飞', async t => {
+    const page = await openScrollingDesktop(t, draft)
+    if (draft.includes('\n')) await page.waitForTimeout(720)
+    const result = await page.evaluate(async () => {
+      const { start, layer, last, scroll, frame, row, seek, button, card } = scenario
+      const flight = layer()
+      const waiting = { glyph: last(flight), top: card.getBoundingClientRect().top, height: scroll.offsetHeight }
+      const bubble = row()
+      await frame()
+      bubble.style.transform = 'translateY(-48px)'
+      await frame()
+      const moving = [flight.dataset.dshSendPhase, getComputedStyle(bubble).visibility, last(flight)]
+      bubble.style.transform = ''
+      const first = await seek(0), mid = await seek(.25), end = await seek(1)
+      await scenario.finish(bubble)
+      return { start, waiting, moving, first, mid, end, landed: last(bubble),
+        controls: [card, button].every(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })),
+        restored: !layer() && !scroll.getAnimations().length && getComputedStyle(bubble).visibility === 'visible' }
+    })
+    const { start, waiting, moving, first, mid, end } = result
+    assert.deepEqual(waiting, { glyph: start.glyph, top: start.top, height: start.height })
+    assert.deepEqual(moving, ['waiting', 'hidden', start.glyph])
+    assert.deepEqual(first.glyph, start.glyph)
+    assert.ok(mid.glyph[0] > first.glyph[0] && mid.glyph[1] < first.glyph[1])
+    assert.ok(mid.height <= start.height && mid.height >= end.height)
+    assert.ok(Math.abs(mid.tools - start.tools) < 1, '滚动取整后工具栏偏移应小于一个像素')
+    assert.equal(end.height, 36)
+    assert.deepEqual(end.glyph, result.landed)
+    assert.ok(result.controls)
+    assert.ok(result.restored)
+  })
+}
+
+test('桌面滚动长文从可见末行出发，换行和临时行替换期间保持一份文字，落在列表可见区', async t => {
+  const draft = ('沿着街道走到尽头，再穿过广场。'.repeat(5) + '\n').repeat(12) + '书店的大门就在路的尽头。'.repeat(3)
+  const page = await openScrollingDesktop(t, draft)
+  const result = await page.evaluate(async () => {
+    const { start, pane, row, layer, seek, finish, last, scroll } = scenario
+    const pending = row(), flight = layer()
+    const first = await seek(0), early = await seek(.15)
+    const [animation] = flight.getAnimations()
+    pending.remove()
+    const path = [early.glyph]
+    for (let i = 16; i <= 32; i++) path.push((await seek(i / 100)).glyph)
+    const mid = await seek(.45)
+    const single = flight.textContent === pending.textContent && flight.childElementCount === 1
+    const saved = row()
+    await Promise.resolve()
+    const hidden = getComputedStyle(saved).visibility === 'hidden' && flight.getAnimations()[0] === animation
+    const before = await seek(.6)
+    saved.style.transform = 'translateY(-60px)'
+    const after = await seek(.61), end = await seek(1)
+    const top = flight.getBoundingClientRect().top, edge = pane.getBoundingClientRect().top
+    await finish(saved)
+    return { start, first, early, path, mid, single, hidden, before, after, end, top, edge, actual: last(saved),
+      actualTop: saved.getBoundingClientRect().top, restored: !layer() && !scroll.getAnimations().length && !saved.hasAttribute('data-dsh-send-handoff') }
+  })
+  const { start, first, early, mid, before, after, end } = result
+  assert.ok(start.offset > 0)
+  assert.deepEqual(first.glyph, start.glyph)
+  assert.ok(first.bottom <= start.tools + 1 && early.bottom < first.bottom && mid.bottom < early.bottom)
+  assert.ok(first.height > early.height && early.height > mid.height && mid.height > end.height)
+  for (const [i, [x, y]] of result.path.entries()) {
+    if (!i) continue
+    const [prevX, prevY] = result.path[i - 1]
+    assert.ok(Math.hypot(x - prevX, y - prevY) < 24, '临时行卸载期间换行，末字仍应连续移动')
+  }
+  assert.ok(result.single && result.hidden)
+  assert.ok(Math.abs(before.bottom - after.bottom) < 10, '列表突然滚动时，气泡下沿不应跟着跳动一整行')
+  assert.equal(result.top, result.edge)
+  assert.ok(result.actualTop < result.edge)
+  assert.deepEqual(end.glyph, result.actual)
+  assert.ok(result.restored)
+})
+
+test('桌面编辑器独立滚动，消息容器未标记时也跟随气泡落点', async t => {
+  const page = await openScrollingDesktop(t, '继续前进')
+  const result = await page.evaluate(async () => {
+    const { pane, row, seek, last, finish } = scenario
+    pane.style.cssText = 'position:fixed;inset:64px 0 0;overflow:auto'
+    pane.removeAttribute('data-conversation-scroll')
+    const bubble = row()
+    await seek(.3)
+    bubble.style.transform = 'translate(-40px, -60px)'
+    const end = await seek(1)
+    await finish(bubble)
+    return { end: end.glyph, landed: last(bubble) }
+  })
+  assert.deepEqual(result.end, result.landed)
+})
+
+test('桌面等待时新输入、飞行中取消或目标始终没出现，均释放编辑器高度', async t => {
+  const page = await openScrollingDesktop(t, '领取奖励\n换好衣服\n走出书店')
+  const result = await page.evaluate(async () => {
+    const { original, root, scroll, button, layer, row, seek } = scenario
+    const restored = () => !layer() && !scroll.getAnimations().length && scroll.offsetHeight === 36 &&
+      !document.querySelector('[data-dsh-send-handoff],[data-dsh-send-placeholder-hidden],[data-dsh-send-source-hidden]')
+    root.textContent = '新草稿'
+    root.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    const typing = restored() && root.textContent === '新草稿'
+    original()
+    button.click()
+    const bubble = row()
+    await seek(.2)
+    window.dispatchEvent(new WheelEvent('wheel'))
+    const cancelled = restored()
+    bubble.remove()
+    original()
+    button.click()
+    const holding = scroll.offsetHeight > 36 && !!layer()
+    await new Promise(resolve => setTimeout(resolve, 1850))
+    return { typing, cancelled, holding, timeout: restored() }
+  })
+  assert.deepEqual(result, { typing: true, cancelled: true, holding: true, timeout: true })
+})
+
 test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播图标动画；无气泡时静默收尾', async t => {
   const page = await open(t, { desktop: true })
   await page.evaluate(() => {

@@ -6,15 +6,16 @@ const TAVERN_SEND_HOLD_MS = 1000;
 const TAVERN_SEND_TOUCH_HIT_SLOP = 10;
 const TAVERN_SEND_TOUCH_MOVE_SLOP = 24;
 const TAVERN_SEND_HOLD_LABELS = /^(发送消息|排队发送|插话发送|停止|Send message|Queue message|Steer message|Stop)$/;
-const TAVERN_SEND_HOLD_READY_CLASS = "dsh-tavern-send-hold-ready";
+const TAVERN_SEND_HOLD_READY = "data-dsh-send-hold-ready";
 
 // 鼠标和触屏共用沿输入卡的进度与确认；临时图层不替换宿主编辑器或按钮。
-function showTavernSendTrace(button) {
+function showTavernSendTrace(button, elapsed = 0) {
     const card = button.closest("[data-composer-card]");
     const layer = document.createElement("div");
     layer.className = "dsh-tavern-send-trace";
     layer.setAttribute("aria-hidden", "true");
-    layer.style.setProperty("--hold-time", TAVERN_SEND_HOLD_MS + "ms");
+    if (elapsed) layer.classList.add("is-mouse");
+    layer.style.setProperty("--hold-time", Math.max(0, TAVERN_SEND_HOLD_MS - elapsed) + "ms");
     const radius = parseFloat(getComputedStyle(card).borderBottomRightRadius) || 0;
     const bounds = card.getBoundingClientRect(), key = button.getBoundingClientRect();
     layer.style.setProperty("--key-right", bounds.right - key.right - card.clientLeft + "px");
@@ -95,7 +96,8 @@ function TavernSendLongPress(props) {
         // 宿主会随输入状态替换发送键，所以用观察器给现有及后插入的按钮预先做标记。
         function prepare(button) {
             if (!isSendButton(button)) return;
-            button.classList.add(TAVERN_SEND_HOLD_READY_CLASS);
+            // 改 class 会让宿主的 :has() 选择器在发送状态切换时重算整列消息。
+            button.toggleAttribute(TAVERN_SEND_HOLD_READY, true);
             prepared.add(button);
         }
         function scan(root) {
@@ -113,7 +115,7 @@ function TavernSendLongPress(props) {
             records.forEach(function (record) {
                 if (record.type === "attributes") {
                     if (!isSendButton(record.target)) {
-                        record.target.classList.remove(TAVERN_SEND_HOLD_READY_CLASS);
+                        record.target.removeAttribute(TAVERN_SEND_HOLD_READY);
                         prepared.delete(record.target);
                     } else prepare(record.target);
                 } else record.addedNodes.forEach(scan);
@@ -200,7 +202,12 @@ function TavernSendLongPress(props) {
             if (held || !button) return;
             held = { button: button, source: source, id: id, pointerType: pointerType, x: x, y: y, startedAt: Date.now(), fired: false };
             clearTrace();
-            trace = showTavernSendTrace(button);
+            // 鼠标点击通常在描边淡入前就已松开。等到可见时再挂载，计时仍从按下开始。
+            if (pointerType === "mouse") {
+                traceTimer = window.setTimeout(() => {
+                    if (held && !held.fired && button.isConnected) trace = showTavernSendTrace(button, Date.now() - held.startedAt);
+                }, 110);
+            } else trace = showTavernSendTrace(button);
             if (source === "pointer") {
                 try { if (button.setPointerCapture) button.setPointerCapture(id); }
                 catch (error) { /* disabled 按钮可能拒绝捕获；window 上的监听仍然完整。 */ }
@@ -218,7 +225,8 @@ function TavernSendLongPress(props) {
             if (held !== null || timer !== null || event.isPrimary === false) return;
             if (event.pointerType === "mouse" && event.button !== 0) return;
             const touch = event.pointerType === "touch";
-            const button = sendButtonAt(event.clientX, event.clientY, touch ? TAVERN_SEND_TOUCH_HIT_SLOP : 0);
+            const direct = event.target?.closest?.("button");
+            const button = isSendButton(direct) ? direct : sendButtonAt(event.clientX, event.clientY, touch ? TAVERN_SEND_TOUCH_HIT_SLOP : 0);
             start(button, "pointer", event.pointerId, event.pointerType, event.clientX, event.clientY);
         }
         function onPointerMove(event) {
@@ -296,7 +304,7 @@ function TavernSendLongPress(props) {
             release(true);
             clearTrace();
             if (observer) observer.disconnect();
-            prepared.forEach(function (button) { button.classList.remove(TAVERN_SEND_HOLD_READY_CLASS); });
+            prepared.forEach(function (button) { button.removeAttribute(TAVERN_SEND_HOLD_READY); });
             window.removeEventListener("pointerdown", onPointerDown, true);
             window.removeEventListener("pointermove", onPointerMove, true);
             window.removeEventListener("pointerup", onPointerEnd, true);

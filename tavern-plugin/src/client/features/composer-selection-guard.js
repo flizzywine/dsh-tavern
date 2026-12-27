@@ -30,11 +30,14 @@ function isTavernComposerEditableEmpty(editorEl) {
 function inspectTavernComposerSelection(editorEl, sel) {
     let hasDetachedNode = false;
     let hasOutsideNode = false;
+    let isCollapsed = true;
     const count = sel ? Number(sel.rangeCount) || 0 : 0;
     for (let i = 0; i < count; i += 1) {
         let range = null;
         try { range = sel.getRangeAt(i); } catch (_) { continue; }
         if (!range) continue;
+        // Range 直接给出两个端点是否重合。清空编辑器时不必为了读取可见选区强制排版。
+        if (!range.collapsed) isCollapsed = false;
         const start = range.startContainer;
         const end = range.endContainer;
         if (!start || !end || start.isConnected === false || end.isConnected === false) {
@@ -43,11 +46,7 @@ function inspectTavernComposerSelection(editorEl, sel) {
             hasOutsideNode = true;
         }
     }
-    const isCollapsed = sel ? sel.isCollapsed !== false : true;
-    // 折叠选区没有选中的文本；流式期间输入框每次重渲染都会走这里，
-    // Selection.toString() 会序列化整段选区并参与 DOM 读取，没必要每次都跑。
-    const selText = sel && !isCollapsed ? String(sel.toString() || "") : "";
-    return { count, hasDetachedNode, hasOutsideNode, selText, isCollapsed };
+    return { count, hasDetachedNode, hasOutsideNode, isCollapsed };
 }
 
 function collapseSelectionToComposerStart(editorEl) {
@@ -89,7 +88,7 @@ function sanitizeTavernComposerSelection(editorEl, options) {
         return false;
     }
 
-    const staleWhenEmpty = empty && (info.count === 0 || !info.isCollapsed || info.selText.length > 0 || info.hasOutsideNode);
+    const staleWhenEmpty = empty && (info.count === 0 || !info.isCollapsed || info.hasOutsideNode);
     const staleRange = info.hasDetachedNode || (opts.allowOutside && info.hasOutsideNode);
     if (!staleWhenEmpty && !staleRange) return false;
 

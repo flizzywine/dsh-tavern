@@ -46,7 +46,7 @@ async function open(t, backend, { mobile = false, running = false } = {}) {
     document.getElementById('send').addEventListener('click', () => { window.__sends += 1 })
   })
   // 开关是异步读取的；ready 也证明后插入的宿主发送键已被 MutationObserver 预处理。
-  if (backend.enabled) await page.waitForFunction(() => document.getElementById('send')?.classList.contains('dsh-tavern-send-hold-ready'))
+  if (backend.enabled) await page.waitForFunction(() => document.getElementById('send')?.hasAttribute('data-dsh-send-hold-ready'))
   const box = await page.locator('#send').boundingBox()
   return { page, center: { x: box.x + box.width / 2, y: box.y + box.height / 2 } }
 }
@@ -135,7 +135,7 @@ test('桌面端描边沿用输入卡实际材质，暖陶土与深色壁纸底�
     node.style.height='150px'
     // rc11 / current desktop InputBar 的实际控制行结构。
     const send=node.querySelector('#send')
-    send.className='uV2eYG_primary dsh-tavern-send-hold-ready'
+    send.className='uV2eYG_primary'
     Object.assign(send.style,{position:'absolute',left:'auto',top:'auto',right:'18px',bottom:'12px'})
     const row=document.createElement('div')
     row.className='uV2eYG_row'
@@ -202,14 +202,27 @@ test('桌面端描边沿用输入卡实际材质，暖陶土与深色壁纸底�
   assert.equal(await page.evaluate(()=>window.__sends),0)
 })
 
+test('桌面鼠标短点直接发送，松手后也不补挂长按描边', async t => {
+  const { page, center } = await open(t, fixture())
+  await page.evaluate(() => {
+    window.traces = 0
+    new MutationObserver(records => {
+      for (const r of records) for (const n of r.addedNodes) if (n.matches?.('.dsh-tavern-send-trace')) window.traces++
+    }).observe(document.querySelector('[data-composer-card]'), { childList: true })
+  })
+  await page.mouse.click(center.x, center.y)
+  await page.waitForTimeout(220)
+  assert.deepEqual(await page.evaluate(() => [window.__sends, window.traces]), [1, 0])
+})
+
 test('桌面端按住不到 1 秒就松开，清空描边并照常发送这次点击', async t => {
   const backend = fixture()
   const { page, center } = await open(t, backend)
   const trace = page.locator('.dsh-tavern-send-trace')
   await page.mouse.move(center.x, center.y)
   await page.mouse.down()
-  assert.equal(await trace.count(), 1)
   await page.waitForTimeout(500)
+  assert.equal(await trace.count(), 1)
   await page.mouse.up()
   assert.equal(await trace.count(), 0)
   await page.waitForTimeout(1800)

@@ -7280,11 +7280,16 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
 [data-composer-card]:has(> .dsh-tavern-send-trace) {
   --dsh-send-underlay: dsh-send-underlay-out 120ms 110ms ease-out forwards;
 }
+/* Mouse traces mount after the reveal delay. */
+.dsh-tavern-send-trace.is-mouse { animation-delay: 0s; }
+[data-composer-card]:has(> .dsh-tavern-send-trace.is-mouse) {
+  --dsh-send-underlay: dsh-send-underlay-out 120ms ease-out forwards;
+}
 [data-composer-card]:has(> .dsh-tavern-send-trace.is-fired) {
   --dsh-send-underlay: dsh-send-underlay-in 180ms 440ms ease-in both;
 }
 [data-composer-card]:has(> .dsh-tavern-send-trace) > [class*="_row"] > :is([class*="_tools"], [class*="_trailing"]),
-[data-composer-card]:has(> .dsh-tavern-send-trace) > button.dsh-tavern-send-hold-ready,
+[data-composer-card]:has(> .dsh-tavern-send-trace) > button[data-dsh-send-hold-ready],
 html.dsh-tavern-coarse-play [data-composer-card]:not([data-mobile-multiline="true"]):has(> .dsh-tavern-send-trace) > :is([data-input-scroll], [class*="_scroll"]) {
   animation: var(--dsh-send-underlay);
 }
@@ -7372,7 +7377,7 @@ html.dsh-tavern-coarse-play [data-composer-card]:not([data-mobile-multiline="tru
 }
 
 /* ready 在手指落下前由脚本标记：禁止浏览器把发送键上的按住抢成滚动、选中或系统长按菜单。 */
-.dsh-tavern-send-hold-ready { touch-action: none !important; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+[data-dsh-send-hold-ready] { touch-action: none !important; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
 /* 素材库 新建条目: the kind strip's 「＋ 新建」, its kind menu, a tab's first row
    centred ＋ (.ap-item-add + .ap-item-new), the empty pack's kind buttons and an entry's empty picture / audio area. */
@@ -9020,7 +9025,7 @@ body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][ari
   display: none !important;
 }
 /* The pet checks its own size while loading. Keep it mounted behind the modal. */
-body:has(.dsh-settings-dock) #desktop-pet-stage { z-index: 0 !important; }
+body[data-dsh-settings-dock] #desktop-pet-stage { z-index: 0 !important; }
 /* The host's General and Models views repeat the section name in their first heading. */
 [data-shortcut-modal="settings"]:has(> .dsh-settings-heading[data-section="general"]) [class$="_section"] > h2[class$="_title"]:first-child,
 [data-shortcut-modal="settings"]:has(> .dsh-settings-heading[data-section="models"]) [class$="_sectionHeader"] > h2[class$="_title"]:first-child {
