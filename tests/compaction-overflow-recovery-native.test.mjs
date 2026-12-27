@@ -86,14 +86,14 @@ for (const mode of ['history', 'single-message', 'failed-chunk', 'cancelled-chun
 
 for (const foreground of [true, false]) {
   const mode = foreground ? 'foreground Chat' : 'background native'
-  const faults = ['none', 'transport-once', 'truncated-once', 'transport', 'truncated', 'cancelled', 'body-max-tokens']
+  const faults = ['none', 'policy-off', 'transport-once', 'truncated-once', 'transport', 'truncated', 'cancelled', 'body-max-tokens']
   if (foreground) faults.push('resend-overflow', 'cancelled-before-commit')
 
   for (const fault of faults) test(`real AgentLoop: ${mode} overflow (${fault})`, native, async t => {
     const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
     const { BasicCompactionEngine } = await import(new URL('../../dsh-compaction-basic/lib/index.js', bootUrl))
     const preview = isPreviewHost(nativeVersion)
-    if (!preview && fault !== 'none') return t.skip('0.4 preview request-finish fault matrix')
+    if (!preview && !['none', 'policy-off'].includes(fault)) return t.skip('0.4 preview request-finish fault matrix')
     const hostCompatibility = { version: nativeVersion }
     const capacity = 32768, trace = []
     const facts = Array.from({ length: 6 }, (_, i) => 'RECOVERY_FACT_' + i)
@@ -176,9 +176,13 @@ for (const foreground of [true, false]) {
     const backgroundAgentRunner = {
       owns: sessionId => !foreground && sessionId === id,
       requestContext: sessionId => !foreground && sessionId === id
-        ? { task: 'generic', gameModeActor: true, compactionPrompt: 'Keep all facts.', selection: bodyRoute } : null,
+        ? (fault === 'policy-off'
+          ? { task: 'settlement', parentSessionId: 'parent-story', selection: bodyRoute }
+          : { task: 'generic', gameModeActor: true, compactionPrompt: 'Keep all facts.', selection: bodyRoute }) : null,
     }
-    const readChat = async sessionId => foreground && sessionId === id ? chat : null
+    const parent = { id: 'parent-story', mode: 'story', timeline: { participants: { background: { sessionId: id } } } }
+    const readChat = async sessionId => foreground && sessionId === id ? chat
+      : fault === 'policy-off' && !foreground && sessionId === 'parent-story' ? parent : null
     const engine = new BasicCompactionEngine(h.ctx, {
       auto: true, thresholdRatio: 0.5, ...(!preview ? { maxTokens: 4096 } : {}),
       summarizationProvider: summaryRoute.provider, summarizationModel: summaryRoute.model,
@@ -192,7 +196,13 @@ for (const foreground of [true, false]) {
       chatForSession: readChat, chatHeaderForSession: readChat, sessionStateForSession: readChat,
       readTavernSettings: async () => ({ contextCompaction: { mode: 'manual', retainRounds: 0 }, defaultCompactionModel: summaryRoute }),
       runtimePrompt: () => '按顺序保留所有既有故事事实。',
-      getPluginApi: () => null,
+      getPluginApi: () => fault === 'policy-off' ? { compactionPolicies: {
+        registered: true,
+        forGame: async gameId => {
+          assert.equal(gameId, foreground ? id : 'parent-story')
+          return foreground ? { foreground: { mode: 'off' } } : { background: { mode: 'off' } }
+        },
+      } } : null,
       updateChat: async (_id, update) => {
         if (playing && fault === 'cancelled-before-commit') agent.cancel({ kind: 'user' })
         const old = chat.compaction
@@ -223,7 +233,7 @@ for (const foreground of [true, false]) {
       ctx: h.ctx, hostCompatibility, backgroundAgentRunner,
       chatForSession: readChat, chatHeaderForSession: readChat,
       chatOverflowCompaction: (sessionId, options) =>
-        compaction.compactChatForeground(sessionId, { ...options, retainRoundsOverride: 0 }),
+        compaction.compactChatForeground(sessionId, { ...options, retainRoundsOverride: 0, trigger: 'context-overflow' }),
       foregroundStrategies: { prepareStep: async ({ decision }) => decision },
       cardMemory: { appendRecall: async ({ decision }) => decision },
       sessionStore: h.ctx.get('sessions'), tavernRetryLimiter: { handle: (_payload, next) => next() },
@@ -264,7 +274,7 @@ for (const foreground of [true, false]) {
       assert.ok(facts.every(fact => JSON.stringify(summary || '').includes(fact)))
       if (preview) assert.equal(summaries, foreground ? 5 : 9)
     } else {
-      const expectedSummaries = { 'body-max-tokens': 0, 'cancelled-before-commit': 5 }
+      const expectedSummaries = { 'policy-off': 0, 'body-max-tokens': 0, 'cancelled-before-commit': 5 }
       assert.equal(summaries, expectedSummaries[fault] ?? 2)
       assert.deepEqual(chat, originalChat)
       assert.equal(agent.session.surface.replaceGeneration, initialGeneration)
