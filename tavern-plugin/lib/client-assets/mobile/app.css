@@ -4016,3 +4016,105 @@ body[data-ds-dark-theme],
   outline: 2px solid var(--dsh-ui-focus-ring);
   outline-offset: -2px;
 }
+
+/* src/components/NavigationRow.module.css */
+.NavigationRow_row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--dsh-ui-radius-md);
+  color: var(--dsh-ui-text);
+}
+.NavigationRow_target {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  min-height: 32px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  text-align: start;
+  color: inherit;
+  font: 400 14px/20px var(--dsh-ui-font-sans);
+  cursor: pointer;
+}
+.NavigationRow_target:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.NavigationRow_target:focus-visible {
+  outline: var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);
+  outline-offset: -2px;
+}
+.NavigationRow_slot,
+.NavigationRow_folder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.NavigationRow_slot {
+  flex: none;
+  width: 16px;
+  height: 20px;
+  color: var(--dsh-ui-text-muted);
+}
+.NavigationRow_active {
+  color: var(--dsh-ui-navigation-active, var(--dsh-ui-accent));
+}
+.NavigationRow_slot .NavigationRow_arrow {
+  display: none;
+}
+.NavigationRow_copy {
+  min-width: 0;
+  flex: 1;
+}
+.NavigationRow_title,
+.NavigationRow_description {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.NavigationRow_description {
+  margin-top: 1px;
+  color: var(--dsh-ui-text-secondary);
+  font-size: 12px;
+  line-height: 17px;
+}
+.NavigationRow_actions {
+  display: flex;
+  flex: none;
+  margin-inline-end: 2px;
+}
+.NavigationRow_row:focus-within,
+.NavigationRow_row:has(.NavigationRow_actions [aria-haspopup][aria-expanded=true]) {
+  background: var(--dsh-ui-hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .NavigationRow_row:hover {
+    background: var(--dsh-ui-hover);
+  }
+  .NavigationRow_row:hover .NavigationRow_folder {
+    display: none;
+  }
+  .NavigationRow_row:hover .NavigationRow_arrow {
+    display: inline-flex;
+  }
+  .NavigationRow_row:not(:hover, :focus-within):not(:has(.NavigationRow_actions [aria-haspopup][aria-expanded=true])) .NavigationRow_actions {
+    width: 0;
+    margin: 0;
+    overflow: hidden;
+    opacity: 0;
+  }
+}
+.NavigationRow_row.NavigationRow_selected {
+  background: var(--dsh-ui-selected);
+}
+@media (pointer: coarse) {
+  .NavigationRow_target {
+    min-height: 44px;
+  }
+}

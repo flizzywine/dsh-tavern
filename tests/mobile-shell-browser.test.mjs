@@ -383,9 +383,10 @@ browser('共享目录在窄屏亮暗色下支持长标题、摘要、勾选与�
         .click()
       await dir.getByText('删除所选（1）').waitFor()
       assert.equal(await dir.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true)
+      await dir.getByRole('button', { name: '搜索会话' }).click()
       await dir.getByRole('searchbox').fill('未找到')
       await dir.getByText('没有匹配的会话').waitFor()
-      await dir.getByRole('searchbox').fill('')
+      await dir.getByRole('button', { name: '关闭搜索' }).click()
       await dir.getByRole('button', { name: '退出批量选择' }).first().click()
     }
 })

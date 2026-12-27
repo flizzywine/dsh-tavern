@@ -14,7 +14,25 @@ body.dsh-tavern-shell-active .dsh-tavern-hero-preset-row { display: none; }
 body.dsh-tavern-sessions-pending [data-phase="hero"] > *, body.dsh-tavern-sessions-pending [data-phase="hero"]::before { visibility: hidden; }
 body.dsh-tavern-shell-active .dsh-tavern-landing { display: grid; place-items: center; }
 body.dsh-tavern-shell-active .dsh-tavern-landing > * { display: none; }
-body.dsh-tavern-shell-active nav[aria-label="Global panels"] { display: none; }
+/* The host grid is unlayered. Keep its fourth track bounded and hide only
+   the navigation beside Tavern's workspace, independent of host language. */
+body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea"], [class*="_root"]):has(> [class*="_regionArea"] [data-slot="sidebar.workspaces"] .dsh-tavern-sidebar) > nav {
+  display: none;
+}
+/* 把宿主滚动区的工作区行撑到剩余高度，滚动交给酒馆自己的历史列表。 */
+body.dsh-tavern-shell-active [data-sidebar-scrollport]:has(> [class*="_regionArea"] > [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) {
+  grid-template-rows: 8px max-content 2px minmax(0, 1fr);
+}
+body.dsh-tavern-shell-active [data-slot="sidebar.workspaces"]:has(> .dsh-tavern-sidebar:not(.collapsed)) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+@media (min-width: 1024px) {
+  :root[data-windows-titlebar] body.dsh-tavern-shell-active [data-sidebar-scrollport]:has(> [class*="_regionArea"] > [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) {
+    grid-template-rows: 0 max-content 0 minmax(0, 1fr);
+  }
+}
 body.dsh-tavern-shell-active [class*="_logoRow"] > [class*="_brand"] { display: none; }
 body.dsh-tavern-shell-active [class*="_topStrip"] + [class*="_logoRow"] { display: none; }
 body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display: none; }

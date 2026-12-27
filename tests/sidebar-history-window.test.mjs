@@ -5,7 +5,6 @@ import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
 const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
-const tavernCss = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
 
 // DSH 0.2.2 把工作区放在可滚动网格的第 4 行，设置区仍在滚动容器外。
 const hostSidebar = `<!doctype html>
@@ -15,12 +14,13 @@ const hostSidebar = `<!doctype html>
   .host_scrollRegion { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
   [data-sidebar-scrollport] { display: grid; grid-template-columns: 4px minmax(0, 1fr) 6px; grid-template-rows: 8px max-content 2px max-content; flex: 1; min-height: 0; align-content: start; overflow: hidden auto; }
   .host_scrollFade { position: absolute; inset-inline: 0; bottom: 0; height: 24px; background: linear-gradient(to bottom, transparent, #fff); pointer-events: none; }
+  .host_panelList { display: flex; grid-area: 2 / 2; }
   .host_regionArea { grid-area: 4 / 2; display: flex; flex-direction: column; min-height: 0; }
   .host_footArea { display: flex; flex: none; height: 40px; }
 </style>
 <body class="dsh-tavern-shell-active">
   <aside class="host_root">
-    <div class="host_scrollRegion"><div data-sidebar-scrollport><div class="host_regionArea">
+    <div class="host_scrollRegion"><div data-sidebar-scrollport><nav class="host_panelList" aria-label="全局面板">插件 更多</nav><div class="host_regionArea">
       <main id="sidebar" data-slot="sidebar.workspaces"></main>
     </div></div><span class="host_scrollFade" aria-hidden="true"></span></div>
     <div class="host_footArea" data-slot="sidebar.settings"><button>设置</button></div>
@@ -70,7 +70,6 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
   })
 
   await page.goto('http://tavern.test/')
-  await page.addStyleTag({ content: tavernCss })
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?modules.react:{});}};` })
   await page.addScriptTag({ content: clientSource })
@@ -105,6 +104,11 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
       outerOverflow: scrollport.scrollHeight - scrollport.clientHeight,
     }
   })
+  for (const label of ['全局面板', 'Global panels', 'グローバルパネル']) {
+    const nav = page.locator('.host_panelList')
+    await nav.evaluate((el, name) => el.setAttribute('aria-label', name), label)
+    assert.equal(await nav.isVisible(), false)
+  }
   const shortHistory = await footerLayout()
   assert.ok(shortHistory.settingsGap >= 0 && shortHistory.settingsGap <= 24, JSON.stringify(shortHistory))
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.host_scrollFade')).display), 'none', '隐藏宿主 _scrollFade，避免压在版本行上')
@@ -122,6 +126,10 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
   assert.ok(first.rows <= 30, '挂载的行数被窗口截住，不是整张 ' + SESSIONS + ' 条的列表：' + first.rows)
   assert.ok(first.scrollHeight > first.clientHeight, '第一屏就能滚动，滚动事件才会来：' + JSON.stringify(first))
 
+  await page.locator('.dt-directory-row').first().hover()
+  await page.mouse.wheel(0, 240)
+  await page.waitForFunction(() => document.querySelector('.dt-directory-scroll').scrollTop > 0)
+  assert.equal(await page.locator('[data-sidebar-scrollport]').evaluate(el => el.scrollTop), 0)
   await page.evaluate(() => {
     const list = document.querySelector('.dt-directory-scroll')
     list.scrollTop = list.scrollHeight

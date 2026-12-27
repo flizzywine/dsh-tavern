@@ -11,14 +11,13 @@ import {
   IconButton,
   Input,
   List,
-  ListItem,
+  NavigationRow,
   SearchInput,
   Segmented,
   Select,
   SelectionBar,
   Spinner,
   Stack,
-  Toolbar,
 } from '@dsh-tavern/ui'
 import type { Session as Game, SessionDirectoryAdapter } from './adapter'
 import css from './directory.css'
@@ -31,7 +30,9 @@ function GroupToggle({
   flip,
   disabled,
   items,
-  children,
+  active,
+  leading,
+  actions,
 }: {
   name: string
   count: number
@@ -40,21 +41,29 @@ function GroupToggle({
   flip: () => void
   disabled: boolean
   items: Parameters<typeof useContextMenu>[0]['items']
-  children: React.ReactNode
+  active: boolean
+  leading?: React.ReactNode
+  actions?: React.ReactNode
 }) {
   const { targetProps, menu } = useContextMenu({ label, disabled, items })
   return (
     <>
-      <Button
+      <NavigationRow
         {...targetProps}
-        variant="ghost"
+        rowClassName="dt-directory-group"
+        activeGroup={active}
         aria-label={name + ' · ' + count}
         aria-expanded={open}
         onClick={flip}
         title={name}
-      >
-        {children}
-      </Button>
+        label={
+          <span className="dt-directory-label">
+            <span>{name}</span>
+          </span>
+        }
+        leading={leading}
+        actions={actions}
+      />
       {menu}
     </>
   )
@@ -64,7 +73,21 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
   const t = a.translate ?? ((s: string) => s)
   const { sessions: games, currentSessionId: current, archivedIds: archived, preview, busy } = a
   const [query, search] = useState('')
+  const [searching, setSearching] = useState(false)
+  const searchButton = React.useRef<HTMLButtonElement>(null)
+  const [filter, setFilter] = useState('all')
+  const filters = [
+    { id: 'all', label: t('全部会话') },
+    { id: 'favorite', label: t('收藏') },
+    { id: 'archived', label: t('已归档') },
+  ]
+  function closeSearch() {
+    search('')
+    setSearching(false)
+    requestAnimationFrame(() => searchButton.current?.focus())
+  }
   const [expanded, toggle] = useState<Record<string, boolean>>({})
+  const [resultGroups, toggleResult] = useState<Record<string, boolean>>({})
   const [details, show] = useState('')
   const [limit, grow] = useState(24)
   const [selected, select] = useState<Game>()
@@ -77,15 +100,24 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
   const [error, fail] = useState('')
   const [deleting, remove] = useState(false)
   const needle = query.trim().toLowerCase()
+  const filtered =
+    filter === 'all'
+      ? games
+      : games.filter((item) =>
+          filter === 'archived'
+            ? archived.has(item.sessionId)
+            : item.favorite && !archived.has(item.sessionId),
+        )
   const rows = needle
-    ? games.filter((item) =>
+    ? filtered.filter((item) =>
         [a.title(item), item.cardName, preview(item)?.searchText].join(' ').toLowerCase().includes(needle),
       )
-    : games
+    : filtered
   const groups = a.groups(rows, archived, a.sortOrder === 'recent', a.mode === 'play')
   useEffect(() => {
     grow(24)
-  }, [query, a.mode])
+    toggleResult({})
+  }, [query, filter, a.mode])
   function clear() {
     manage(false)
     setBatch([])
@@ -133,42 +165,65 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
   const all = rows.length > 0 && rows.every((item) => selectedIds.has(item.sessionId))
   function group(group: ReturnType<typeof a.groups>[number]) {
     const { key, name, items, path } = group
+    const forced = !!needle || filter !== 'all'
     const open =
-      !!needle ||
       !name ||
-      (a.expandedGroups?.[key] ?? expanded[key] ?? (!a.expandedGroups && key !== 'archived'))
-    const flip = () => (a.onExpand ? a.onExpand(key, !open) : toggle((prev) => ({ ...prev, [key]: !open })))
+      (forced
+        ? (resultGroups[key] ?? true)
+        : (a.expandedGroups?.[key] ?? expanded[key] ?? (!a.expandedGroups && key !== 'archived')))
+    const flip = () => {
+      if (forced) {
+        toggleResult((prev) => ({ ...prev, [key]: !open }))
+        return
+      }
+      if (a.onExpand) a.onExpand(key, !open)
+      else toggle((prev) => ({ ...prev, [key]: !open }))
+    }
     const menu = [{ id: 'fold', label: t(open ? '折叠' : '展开'), onSelect: flip }]
-    if (path) menu.unshift({ id: 'new', label: t('新建游戏'), onSelect: () => a.onNewSession(null, path) })
+    if (path)
+      menu.unshift({
+        id: 'new',
+        label: t('新建游戏'),
+        onSelect: () => a.onNewSession(null, path),
+      })
     if (a.onOpenHistoryManager)
-      menu.push({ id: 'manage', label: t('管理存档…'), onSelect: () => a.onOpenHistoryManager?.(key) })
+      menu.push({
+        id: 'manage',
+        label: t('管理存档…'),
+        onSelect: () => a.onOpenHistoryManager?.(key),
+      })
     return (
       <section key={key}>
         {name && (
-          <div className="dt-directory-group">
-            <GroupToggle
-              name={name}
-              count={items.length}
-              label={name + ' ' + t('操作')}
-              disabled={disabled || managing}
-              items={menu}
-              open={open}
-              flip={flip}
-            >
-              <span className="dt-directory-label">
-                {open ? '▾' : '▸'} <span>{name}</span> · {items.length}
-              </span>
-              {!open && items.some((item) => a.generatingIds.has(item.sessionId)) && <Spinner />}
-            </GroupToggle>
-            {path && !managing && (
-              <IconButton
-                name="plus"
-                label={t('新建游戏') + ' ' + name}
-                disabled={disabled}
-                onClick={(e) => a.onNewSession(e.currentTarget, path)}
-              />
-            )}
-          </div>
+          <GroupToggle
+            name={name}
+            count={items.length}
+            label={name + ' ' + t('操作')}
+            disabled={disabled || managing}
+            items={menu}
+            open={open}
+            flip={flip}
+            active={items.some((item) => item.sessionId === current)}
+            leading={
+              !open && items.some((item) => a.generatingIds.has(item.sessionId)) ? (
+                <Spinner />
+              ) : key === 'favorites' || key === 'archived' ? (
+                <Icon name={key === 'favorites' ? 'star' : 'archive'} />
+              ) : undefined
+            }
+            actions={
+              path &&
+              !managing && (
+                <IconButton
+                  size="sm"
+                  name="newChat"
+                  label={t('新建游戏') + ' ' + name}
+                  disabled={disabled}
+                  onClick={(e) => a.onNewSession(e.currentTarget, path)}
+                />
+              )
+            }
+          />
         )}
         {open && (
           <List>
@@ -205,7 +260,13 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
                     ]
                   : []),
                 ...(a.onRescue && !saved && a.mode === 'play'
-                  ? [{ id: 'rescue', label: t('救援存档'), run: () => a.onRescue!(item) }]
+                  ? [
+                      {
+                        id: 'rescue',
+                        label: t('救援存档'),
+                        run: () => a.onRescue!(item),
+                      },
+                    ]
                   : []),
                 ...(a.onDelete || (a.onBatchDelete && item.chatId)
                   ? [
@@ -226,63 +287,70 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
               ]
               return (
                 <div key={id} role="listitem">
-                  <div className="dt-directory-row" data-session-id={id}>
-                    {managing && (
-                      <Checkbox
-                        aria-label={t('选择') + ' ' + label}
-                        checked={checked}
-                        disabled={disabled}
-                        onCheckedChange={pick}
-                      />
-                    )}
-                    <ListItem
-                      compact
-                      title={label}
-                      aria-label={label}
-                      leading={
-                        a.generatingIds.has(id) ? (
-                          <span role="status" aria-label={t('正在生成')}>
-                            <Spinner />
-                          </span>
-                        ) : undefined
-                      }
-                      description={
-                        info && (info.floorBadge || info.compactText) ? (
-                          <span className="dt-directory-summary">
-                            {[info.floorBadge, info.compactText].filter(Boolean).join(' · ')}
-                          </span>
-                        ) : undefined
-                      }
-                      selected={managing ? checked : id === current}
-                      disabled={disabled || (!managing && saved && !info?.compactText)}
-                      onClick={() => {
-                        if (managing) pick()
-                        else if (saved) show(details === id ? '' : id)
-                        else void Promise.resolve(a.onSelectSession(item)).catch((err) => fail(String(err)))
-                      }}
-                    />
-                    {!managing && info?.compactText && (
-                      <IconButton
-                        name={details === id ? 'up' : 'down'}
-                        label={t(details === id ? '收起预览' : '展开预览')}
-                        aria-expanded={details === id}
-                        onClick={() => show(details === id ? '' : id)}
-                      />
-                    )}
-                    {!managing && (
-                      <Dropdown
-                        iconOnly
-                        icon={<Icon name="more" />}
-                        variant="ghost"
-                        label={t('管理') + ' ' + label}
-                        disabled={disabled}
-                        items={actions}
-                        onSelect={(key) => actions.find((row) => row.id === key)?.run()}
-                      />
-                    )}
-                  </div>
-                  {details === id && (
-                    <div className="dt-directory-detail">{info?.detailText || info?.compactText}</div>
+                  <NavigationRow
+                    rowClassName="dt-directory-row"
+                    data-session-id={id}
+                    selectionControl={
+                      managing && (
+                        <Checkbox
+                          aria-label={t('选择') + ' ' + label}
+                          checked={checked}
+                          disabled={disabled}
+                          onCheckedChange={pick}
+                        />
+                      )
+                    }
+                    label={label}
+                    title={label}
+                    aria-label={label}
+                    aria-current={!managing && id === current ? 'true' : undefined}
+                    leading={
+                      a.generatingIds.has(id) ? (
+                        <span role="status" aria-label={t('正在生成')}>
+                          <Spinner />
+                        </span>
+                      ) : undefined
+                    }
+                    description={
+                      details === id && !managing ? undefined : info?.compactText || info?.floorBadge
+                    }
+                    selected={managing ? checked : id === current}
+                    disabled={disabled || (!managing && saved && !info?.compactText)}
+                    onClick={() => {
+                      if (managing) pick()
+                      else if (saved) show(details === id ? '' : id)
+                      else void Promise.resolve(a.onSelectSession(item)).catch((err) => fail(String(err)))
+                    }}
+                    actions={
+                      !managing && (
+                        <>
+                          {info?.compactText && (
+                            <IconButton
+                              size="sm"
+                              name={details === id ? 'up' : 'down'}
+                              label={t(details === id ? '收起预览' : '展开预览')}
+                              aria-expanded={details === id}
+                              onClick={() => show(details === id ? '' : id)}
+                            />
+                          )}
+                          <Dropdown
+                            size="sm"
+                            iconOnly
+                            icon={<Icon name="more" />}
+                            variant="ghost"
+                            label={t('管理') + ' ' + label}
+                            disabled={disabled}
+                            items={actions}
+                            onSelect={(key) => actions.find((row) => row.id === key)?.run()}
+                          />
+                        </>
+                      )
+                    }
+                  />
+                  {details === id && !managing && (
+                    <div className="dt-directory-detail">
+                      {[info?.floorBadge, info?.detailText || info?.compactText].filter(Boolean).join(' · ')}
+                    </div>
                   )}
                 </div>
               )
@@ -309,33 +377,71 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
           disabled={disabled}
           onClick={(e) => a.onNewSession(e.currentTarget)}
         >
-          {a.newLabel}
+          <Icon name="newChat" strokeWidth={1.3} />
+          <span>{a.newLabel.replace(/^[＋+]\s*/, '')}</span>
         </Button>
       )}
-      <Toolbar className="dt-directory-line" wrap={false}>
-        <SearchInput
-          label={t('搜索会话')}
-          placeholder={t('搜索会话')}
-          value={query}
-          onChange={(e) => search(e.target.value)}
-          onClear={() => search('')}
-        />
-        {a.onOpenHistoryManager && (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={disabled || !games.length}
-            onClick={() => a.onOpenHistoryManager!()}
-          >
-            {t('管理')}
-          </Button>
+      <div className="dt-directory-line">
+        {searching ? (
+          <>
+            <SearchInput
+              autoFocus
+              label={t('搜索会话')}
+              placeholder={t('搜索会话')}
+              value={query}
+              onChange={(e) => search(e.target.value)}
+              onClear={() => search('')}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                  e.stopPropagation()
+                  closeSearch()
+                }
+              }}
+            />
+            <IconButton size="sm" name="close" label={t('关闭搜索')} onClick={closeSearch} />
+          </>
+        ) : (
+          <>
+            <span className="dt-directory-heading">
+              {filter === 'all'
+                ? a.historyLabel || t(a.mode === 'play' ? '游玩历史' : '对话历史')
+                : filters.find((f) => f.id === filter)?.label}
+            </span>
+            <IconButton
+              ref={searchButton}
+              size="sm"
+              name="search"
+              label={t('搜索会话')}
+              onClick={() => setSearching(true)}
+            />
+            <Dropdown
+              size="sm"
+              iconOnly
+              icon={<Icon name="sliders" />}
+              variant={filter === 'all' ? 'ghost' : 'soft'}
+              label={t('筛选会话')}
+              items={filters}
+              selectedId={filter}
+              onSelect={setFilter}
+            />
+            {a.onOpenHistoryManager && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={disabled || !games.length}
+                onClick={() => a.onOpenHistoryManager!()}
+              >
+                {t('管理')}
+              </Button>
+            )}
+            {!managing && a.onBatchDelete && games.length > 1 && (
+              <Button size="sm" variant="ghost" disabled={disabled} onClick={() => manage(true)}>
+                {t('批量管理')}
+              </Button>
+            )}
+          </>
         )}
-        {!managing && a.onBatchDelete && games.length > 1 && (
-          <Button size="sm" variant="ghost" disabled={disabled} onClick={() => manage(true)}>
-            {t('批量管理')}
-          </Button>
-        )}
-      </Toolbar>
+      </div>
       {managing && (
         <>
           <SelectionBar
@@ -376,7 +482,9 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
       >
         {groups.map(group)}
         {!busy && !rows.length && (
-          <EmptyState title={needle ? t('没有匹配的会话') : a.emptyTitle || t('暂无会话')} />
+          <EmptyState
+            title={needle || filter !== 'all' ? t('没有匹配的会话') : a.emptyTitle || t('暂无会话')}
+          />
         )}
       </div>
       {(selected || deleting) && (

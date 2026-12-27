@@ -688,8 +688,6 @@ body.dsh-tavern-shell-active .dsh-tavern-landing::before { content: ""; width: m
 [data-ds-dark-theme] body.dsh-tavern-shell-active .dsh-tavern-landing::before, body[data-ds-dark-theme].dsh-tavern-shell-active .dsh-tavern-landing::before { background-image: var(--dsh-tavern-lockup-dark); }
 body.dsh-tavern-shell-active [data-ref-chip="file"] { max-width: calc(100% - 4px); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dsh-tavern-side-head { height: 64px; display: flex; align-items: center; gap: 8px; flex: none; }
-/* DSH 0.2 adds global navigation above the Tavern workspace. */
-body.dsh-tavern-shell-active nav[aria-label="全局面板"],
 /* Preserve the native menu and avatar; only replace its expanded label. */
 body.dsh-tavern-shell-active [data-slot="settings.launcher"] button[data-signed-out] > [class$="_label"] { display: none; }
 body.dsh-tavern-shell-active [data-slot="settings.launcher"] button[data-signed-out][data-collapsed="false"]::after { content: "设置"; }
@@ -700,15 +698,6 @@ body.dsh-tavern-shell-active [data-slot="settings.launcher"] button[data-signed-
 body.dsh-tavern-shell-active [class*="_root"]:not([class*="_collapsed"]):has(> :is([class*="_regionArea"], [class*="_scrollRegion"]) [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) { position: relative; }
 /* 在标志行上检查后续的工作区，避免从宿主的所有 :has() 变化重算其子元素。 */
 body.dsh-tavern-shell-active [class*="_root"]:not([class*="_collapsed"]) > [class*="_logoRow"]:has(~ :is([class*="_regionArea"], [class*="_scrollRegion"]) [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) { position: absolute; z-index: 2; top: 18px; right: 12px; height: 64px; margin: 0; padding: 0; }
-/* 把宿主滚动区的工作区行撑到剩余高度，滚动交给酒馆自己的历史列表。 */
-body.dsh-tavern-shell-active [data-sidebar-scrollport]:has(> [class*="_regionArea"] > [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) {
-  grid-template-rows: 8px max-content 2px minmax(0, 1fr);
-}
-body.dsh-tavern-shell-active [data-slot="sidebar.workspaces"]:has(> .dsh-tavern-sidebar:not(.collapsed)) {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
 /* 宿主滚动区底部的 24px 渐隐遮罩（_scrollFade）用于宿主自带列表的底缘淡出；酒馆侧栏
    由 .dt-directory-scroll 独立滚动，这条遮罩在桌面端会盖在版本底栏上，在移动端因侧栏
    fixed 铺满抽屉且越过 _footerActions，会悬空横切在最底部的历史条目中间形成半透明条。 */
@@ -734,9 +723,6 @@ body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea
   }
   :root[data-windows-titlebar] body.dsh-tavern-shell-active [class*="_scrollRegion"]:has(> [data-sidebar-scrollport] > [class*="_regionArea"] > [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) {
     margin-block-start: 0;
-  }
-  :root[data-windows-titlebar] body.dsh-tavern-shell-active [data-sidebar-scrollport]:has(> [class*="_regionArea"] > [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) {
-    grid-template-rows: 0 max-content 0 minmax(0, 1fr);
   }
   :root[data-windows-titlebar] body.dsh-tavern-shell-active .dsh-tavern-sidebar:not(.collapsed) {
     margin-top: 0;

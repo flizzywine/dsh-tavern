@@ -1,87 +1,81 @@
+.dt-directory-host,
 .dt-directory {
-  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+.dt-directory-host,
+.dt-directory-host > .dt-directory {
+  flex: 1;
+}
+.dt-directory {
   gap: 8px;
   color: var(--dsh-ui-text);
+}
+.dt-directory > :not(.dt-directory-scroll) {
+  flex: none;
+}
+.dt-directory .dt-directory-create {
+  min-height: 38px;
+  font-size: 14px;
+  gap: 6px;
+}
+.dt-directory-create > span:last-child,
+.dt-directory-heading {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dt-directory-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 36px;
+  gap: 3px;
+}
+.dt-directory-line > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.dt-directory-heading {
+  padding-inline-start: 1px;
+  font-size: 14px;
+  color: var(--dsh-ui-text-muted);
 }
 .dt-directory-scroll {
   overflow: auto;
   overscroll-behavior: contain;
   min-height: 0;
+  scrollbar-width: thin;
   overflow-wrap: anywhere;
+  margin-block-start: -6px;
 }
-.dt-directory-line > div {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 4px;
+.dt-directory-host {
+  margin-inline: -6px;
 }
-.dt-directory-line > div > :first-child {
-  flex: 1 1 auto;
-  min-width: 0;
+.dt-directory-host .dt-directory > :not(.dt-directory-scroll) {
+  margin-inline: 6px;
+  width: auto;
 }
-.dt-directory-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.dt-directory-row > [data-list-item] {
-  flex: 1;
-  min-width: 0;
-}
-.dt-directory-row [data-list-item] span {
-  min-width: 0;
-}
-.dt-directory-row [data-list-item] > span > span:first-child,
-.dt-directory-summary,
-.dt-directory-label {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.dt-directory-scroll > section + section,
+.dt-directory-group + [role=list] {
+  margin-block-start: 3px;
 }
 .dt-directory-detail {
-  margin: 0 6px 8px;
+  margin: 4px 9px 10px 31px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-size: 12px;
   color: var(--dsh-ui-text-secondary);
   line-height: 1.6;
-}
-.dt-directory-group {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.dt-directory-group > button:first-child {
-  flex: 1;
-  min-width: 0;
-  justify-content: flex-start;
 }
 .dt-directory-actions {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
 }
-@container (max-width:280px) {
-  .dt-directory-line > div {
-    flex-wrap: wrap;
-  }
-  .dt-directory-line > div > :first-child {
-    flex-basis: 100%;
-  }
-  .dt-directory-row [data-list-item] {
-    padding-inline: 4px;
-  }
-}
-.dt-directory-host {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-}
-.dt-directory-host > .dt-directory {
-  flex: 1;
+@media (pointer: coarse) {
+  .dt-directory .dt-directory-create { min-height: 44px; }
 }

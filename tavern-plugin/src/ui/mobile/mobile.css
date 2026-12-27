@@ -55,6 +55,20 @@
   gap: 22px;
   overflow-wrap: anywhere;
 }
+/* Bound the directory to the available body so only its rows scroll. */
+.dt-mobile-reader > .dt-mobile-copy:has(> .dt-directory) {
+  height: 100%;
+}
+.dt-mobile-drawer > div:has(> .dt-directory) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.dt-mobile-copy > .dt-directory,
+.dt-mobile-drawer > div > .dt-directory {
+  flex: 1;
+}
 .dt-mobile-copy article {
   font-size: 16px;
   line-height: 1.85;
