@@ -44,6 +44,7 @@ const BOOT = randomUUID()
 // an auto-cast figure, a library edit, engine settings) is seen from the next round on, and a record
 // naming an asset removed since degrades in projection like any history.
 const withoutRevision = ({revision, ...target}) => target
+const bodyOperationAt = (chat, turn) => Object.values(chat.timeline?.operations || {}).findLast(op => op.kind === 'body' && Number(op.turn) === turn)
 
 // A frozen chat view's scene targets and a frozen round body's director units and digests cannot change: the read-only
 // requests of one page (presentation, phone, timer, items) compute them once.
@@ -217,10 +218,10 @@ export function createStageDirector(deps) {
   function observe(chat, {metadataOnly = false, history = null} = {}) {
     deps.mods?.observe(chat,{metadataOnly})
     for (const job of streams.values()) if (job.sessionId === chat.sessionId) {
-      const op = chat.timeline?.operations?.[job.operationId]
+      const op = bodyOperationAt(chat,job.turn)
       const index = metadataOnly ? -1 : messageIndex(chat, job.turn)
       const hasRecord = index >= 0 && (history && index < history.rows.length ? Boolean(history.identity(index)) : Boolean(recordAt(chat, index)))
-      if (chat.id !== job.chatId || chat.cardPath !== job.cardPath || chat.timeline?.branchId !== job.branchId || !op || ['cancelled','failed','stale','interrupted'].includes(op.status) || hasRecord) {
+      if (chat.id !== job.chatId || chat.cardPath !== job.cardPath || chat.timeline?.branchId !== job.branchId || op?.id !== job.operationId || ['cancelled','failed','stale','interrupted'].includes(op.status) || hasRecord) {
         stop(job); dropStream(job)
       }
     }
@@ -249,7 +250,7 @@ export function createStageDirector(deps) {
   function proseFence(chat, turn, history = null) {
     const index = messageIndex(chat,turn)
     if (index < 0 || chat.regenInProgress || latestTurn(chat) !== turn) return null
-    const operation = Object.values(chat.timeline?.operations || {}).findLast(op => op.kind === 'body' && Number(op.turn) === turn)
+    const operation = bodyOperationAt(chat,turn)
     if (operation && !['foreground-completed','completed'].includes(operation.status)) return null
     return canonicalJson({cardPath:chat.cardPath,target:withoutRevision(targetAt(chat,index,history)),
       generation:chat.messages[index].stageDirectionGeneration || 0,operation:operation?.id || null})
@@ -531,7 +532,7 @@ export function createStageDirector(deps) {
     job.finishing = (async () => {
       let task, admission
       try {
-        const bodyOperation = Object.values(chat.timeline?.operations || {}).findLast(op => op.kind === 'body' && Number(op.turn) === turn)
+        const bodyOperation = bodyOperationAt(chat,turn)
         if (bodyOperation?.id !== job.operationId) throw expired()
         // Reading the writer's basis must not hold up the remainder window.
         admission = directedWriter(chat,turn).then(async writer => { await writer.markRunning(messageIndex(writer.chat,turn)); return writer })
@@ -577,7 +578,7 @@ export function createStageDirector(deps) {
           failure.preview = readAssetPackPreview({...body,prefixDigest:assetPackDigest(body)})
         }
         const current = () => !disposed && streams.get(key(chat,turn)) === job
-        if (current() && !job.stopped) failures.set(key(chat,turn),failure)
+        if (current() && !job.stopped) failures.set(key(chat,turn),{failure,operationId:job.operationId})
         job.error = String(error.message)
         job.pack.kernel.fail(error)
         const saved = await saveFailure(task,job,failure,message => {
@@ -601,6 +602,7 @@ export function createStageDirector(deps) {
       const index = messageIndex(draft,job.turn)
       const message = draft.messages[index]
       if (draft.cardPath !== job.cardPath || index < 0 || draft.timeline?.branchId !== job.target.branchId ||
+        (job.operationId && bodyOperationAt(draft,job.turn)?.id !== job.operationId) ||
         captureStageTarget(draft,index).sourceKey !== failure.sourceKey ||
         (message.stageDirectionGeneration || 0) !== (job.generation || 0) || message[RECORD]) return undefined
       message[FAILURE] = failure
@@ -628,6 +630,11 @@ export function createStageDirector(deps) {
       }
     }
     return saved
+  }
+  // Identical replacement prose has the same source key, but belongs to a new body operation.
+  function cachedFailure(chat, turn) {
+    const entry = failures.get(key(chat,turn))
+    if (entry && entry.operationId === bodyOperationAt(chat,turn)?.id) return entry.failure
   }
   async function getValue(chat, turn, config, options = {}) {
     if (disposed || !chat.cardPath) return {status:'off'}
@@ -662,7 +669,7 @@ export function createStageDirector(deps) {
       if (job.controller.signal.aborted) return {status:'error',code:'DIRECTOR_CANCELLED',error:'演出编排已取消；可手动重试。',retryable:true,baseline}
       return {...job.value,baseline}
     }
-    const failure = chat.messages[index]?.[FAILURE] || failures.get(id)
+    const failure = chat.messages[index]?.[FAILURE] || cachedFailure(chat,turn)
     if (failure && failure.sourceKey === (options.history ? options.history.target(index,chat) : captureStageTarget(chat,index)).sourceKey) {
       const {preparation, ...visible} = failure
       return {...visible,baseline}
@@ -674,7 +681,7 @@ export function createStageDirector(deps) {
       if (running && running.boot !== BOOT) return {status:'error',code:'DIRECTOR_INTERRUPTED',error:'演出编排因重启中断。',baseline}
       return {status:'missing',baseline}
     }
-    const job = {chatId:chat.id, sessionId:chat.sessionId, cardPath:chat.cardPath, turn, target:targetAt(chat,index), stopId:'director:' + (++revision), controller:new AbortController(), value:{status:'running',baseline}}
+    const job = {chatId:chat.id, sessionId:chat.sessionId, cardPath:chat.cardPath, turn, operationId:bodyOperationAt(chat,turn)?.id, target:targetAt(chat,index), stopId:'director:' + (++revision), controller:new AbortController(), value:{status:'running',baseline}}
     jobs.set(id,job)
     publish(job)
     const logMods = phase => deps.log?.({kind:'director-mods',sessionId:job.sessionId,chatId:job.chatId,turn,
@@ -732,7 +739,7 @@ export function createStageDirector(deps) {
         const reason = job.controller.signal.reason, error = typeof reason?.code === 'string' ? reason : thrown
         const failure = {status:'error', sourceKey:job.target.sourceKey, code:error.code || 'DIRECTION_FAILED', error:String(error.message), retryable:true, ...(job.value.preview ? {preview:job.value.preview} : {}), ...(job.preparation ? {preparation:job.preparation} : {})}
         logMods('failed')
-        if (!job.stopped) failures.set(id,failure)
+        if (!job.stopped) failures.set(id,{failure,operationId:job.operationId})
         await saveFailure(task,job,failure)
       }
     })().finally(() => { if (jobs.get(id) === job) jobs.delete(id); tasks.delete(promise); publish(job) })
@@ -743,16 +750,11 @@ export function createStageDirector(deps) {
   async function get(chat, turn, config, options = {}) {
     if (!options.readOnly) return getValue(chat, turn, config, options)
     const active = [...jobs.values(),...streams.values()].filter(job=>job.sessionId===chat.sessionId)
-    // Active task cancellation inspects other turns too; it needs the complete task input.
+    // Polls can arrive out of order. Only authoritative save notifications may cancel active work.
     if (stageReadScope(chat) && active.length) chat = await deps.readChat(chat.sessionId)
     turn ||= latestTurn(chat)
     const measure = (name, operation) => deps.trace ? deps.trace.stage(name,operation) : operation()
     const index = messageIndex(chat, turn)
-    const observeIndex = active.length && !stageReadScope(chat)
-      ? Math.max(index, ...active.map(job => messageIndex(chat, job.turn)))
-      : -1
-    let history = observeIndex >= 0 ? await measure('direction.historyIdentity', () => historyCache.read(chat, observeIndex)) : null
-    observe(chat,{metadataOnly:!!stageReadScope(chat), history})
     deps.mods?.recover?.(chat,turn)
     // A chain-only view restores its own round and the earlier rounds it names, never another floor's identity row.
     if (index >= 0 && stageReadIdentityOnly(chat,index)) throw Object.assign(new Error('This stage view does not carry round ' + turn),{code:'STAGE_HISTORY_UNLOADED'})
@@ -767,7 +769,7 @@ export function createStageDirector(deps) {
       known.predecessor ||= known.loadPredecessor()
       return {...result,predecessor:await known.predecessor}
     }
-    history ||= await measure('direction.historyIdentity', () => historyCache.read(chat,index))
+    const history = await measure('direction.historyIdentity', () => historyCache.read(chat,index))
     // The round's own record, or the predecessor whose end an undirected round shows (one sub-path read when thin).
     if (index >= 0) await measure('direction.historyRecord', () => history.load(chat,index))
     const stream = streams.get(key(chat,turn))
@@ -851,7 +853,7 @@ export function createStageDirector(deps) {
     // Wait until checkpoint writes have stopped before resetting the authoritative draft.
     await stream?.finishing
     if (job) await drain()
-    const failure = failures.get(id) || chat.messages[messageIndex(chat,turn)]?.[FAILURE]
+    const failure = cachedFailure(chat,turn) || chat.messages[messageIndex(chat,turn)]?.[FAILURE]
     const preparation = failure?.preparation
     if (preparation) retryPreparations.set(id,structuredClone(preparation))
     else retryPreparations.delete(id)

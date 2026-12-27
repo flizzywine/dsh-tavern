@@ -61,6 +61,7 @@ export function installTavernCompaction(ctx, {
   })
 
   const agentCompaction = agent => resolveAgentCompaction(ctx, agent)
+  const strategyFor = sessionId => getPluginApi()?.compactionPolicies?.forGame(sessionId)
   function withCompactionSession(id, work) {
     return withHostAgent(foregroundSessionHost, id, work)
   }
@@ -141,11 +142,11 @@ export function installTavernCompaction(ctx, {
     return (closedText || deltaText).trim()
   }
 
-  function compactChatForeground(sessionId, { agent, signal, retainRoundsOverride } = {}) {
-    return withStoryAgent(sessionId, agent, target => compactStory(target.session, signal, retainRoundsOverride))
+  function compactChatForeground(sessionId, { agent, signal, retainRoundsOverride, trigger } = {}) {
+    return withStoryAgent(sessionId, agent, target => compactStory(target.session, signal, retainRoundsOverride, trigger))
   }
 
-  async function compactStory(session, signal, retainRoundsOverride) {
+  async function compactStory(session, signal, retainRoundsOverride, trigger) {
     const sessionId = session.id
     const chat = await wholeReads.allow('剧情上下文压缩', () => chatForSession(sessionId))
     if (!chat || !['story', 'script'].includes(chat.mode)) return null
@@ -158,6 +159,7 @@ export function installTavernCompaction(ctx, {
     const selection = (await readTavernSettings()).defaultCompactionModel || foreground
     if (!selection?.provider || !selection?.model) throw new Error('未找到可用的剧情压缩模型')
     const notes = await getPluginApi()?.compactionNotes?.({ gameId: str(sessionId) }).catch(() => []) || []
+    if (trigger && (await strategyFor(sessionId))?.foreground?.mode === 'off') return null
     const result = await compactChatHistory({
       chat,
       session,
@@ -198,6 +200,7 @@ export function installTavernCompaction(ctx, {
     },
     onForegroundCompacted: sessionId => { if (sessionId) storyEvents.emit('context-compacted', { sessionId }) },
     policy: async () => (await readTavernSettings()).contextCompaction,
+    strategy: strategyFor,
     activity: chat => backgroundTasks.activity(chat),
     exclusive: backgroundTasks.exclusive,
     settle: chatId => queueSettlement(chatId),
@@ -248,6 +251,18 @@ export function installTavernCompaction(ctx, {
     compactionTimers.set(sessionId, timer)
   }
 
+  async function boundBackground(background, sessionId) {
+    const registry = getPluginApi()?.compactionPolicies
+    if (!registry?.registered) return null
+    if (!background || background.gameModeActor || background.parentSessionId === sessionId) return null
+    const chat = await chatHeaderForSession(background.parentSessionId, ['mode', 'timeline.participants'])
+    if (!chat || !['story', 'script'].includes(chat.mode)) return null
+    const side = TIMELINE_MEMBERS.find(member => chat.timeline?.participants?.[member]?.sessionId === sessionId)
+    if (!side) return null
+    const strategy = await registry.forGame(background.parentSessionId)
+    return strategy ? { strategy, side } : null
+  }
+
   async function configureAgentCompaction(agent) {
     const engine = await agentCompaction(agent)
     const dispose = installCompactionPolicy(engine, async (target, trigger, signal, fallback, forced) => {
@@ -279,6 +294,10 @@ export function installTavernCompaction(ctx, {
         if (!backgroundAgentRunner.owns(target.session.id)) {
           const chat = await chatHeaderForSession(target.session.id, ['mode'])
           if (chat && ['story', 'script'].includes(chat.mode)) return null
+        } else {
+          const background = backgroundAgentRunner.requestContext(target.session.id)
+          const bound = await boundBackground(background, target.session.id)
+          if (bound?.strategy.background?.mode === 'off') return null
         }
         return native.call(engine, target, proposedHeader, signal, modelSwitch, ...rest)
       },
@@ -305,11 +324,16 @@ export function installTavernCompaction(ctx, {
       const background = backgroundAgentRunner.requestContext(target.session.id)
       if (background) {
         if (background.gameModeActor && !background.compactionPrompt) return null
-        return compactBackgroundIfNeeded({
+        const bound = await boundBackground(background, target.session.id)
+        const override = bound?.strategy.background
+        const result = await compactBackgroundIfNeeded({
           trigger,
-          forced,
+          forced: async () => {
+            if (bound && (await strategyFor(background.parentSessionId))?.background?.mode === 'off') return null
+            return forced()
+          },
           native: fallback,
-          automatic: !(await manualPolicy()),
+          ...(override || { automatic: !(await manualPolicy()) }),
           pressure: () => measureBackgroundBudget({
             agent: target,
             background,
@@ -320,23 +344,34 @@ export function installTavernCompaction(ctx, {
             pending: pendingCompactionMessages.get(target) || [],
           }),
         })
+        if (result && bound) await autoCompaction.recordBackground(background.parentSessionId, bound.side, target.session.id, bound.strategy)
+        return result
       }
       const chat = await chatHeaderForSession(target.session.id, ['mode'])
       if (!chat || !['story', 'script'].includes(chat.mode)) return fallback()
       // DSH 0.4 preview foreground overflow is owned by the terminal request hook.
       // Only it can turn a committed Chat checkpoint into a body retry.
       if (preview && trigger === 'context-overflow') return null
+      const strategy = await strategyFor(target.session.id)
+      const mode = strategy?.foreground?.mode
+      if (trigger === 'context-overflow' && mode === 'off') return null
       const pendingMessages = pendingCompactionMessages.get(target) || []
-      const forcedChatCompact = () => compactChatForeground(target.session.id, { agent: target, signal, retainRoundsOverride: 0 })
+      const automatic = mode ? !['manual', 'off'].includes(mode) : !(await manualPolicy())
+      const scheduled = () => autoCompaction.run(target.session.id, { agent: target, signal, pendingMessages })
+      if (trigger === 'pressure' && !automatic && strategy && strategy.background?.mode !== 'off') {
+        await scheduled()
+        return null
+      }
+      const forcedChatCompact = () => compactChatForeground(target.session.id, { agent: target, signal, retainRoundsOverride: 0, trigger })
       return compactForegroundIfNeeded({
         trigger,
-        automatic: !(await manualPolicy()),
+        automatic,
         // 前台游玩模式不再回落到改写原生 session.surface 的 compactNativePlayIfNeeded
         native: async () => (trigger === 'context-overflow' ? forcedChatCompact() : null),
         forced: forcedChatCompact,
         pressure: () => measureChatForegroundPressure({ agent: target, signal, pendingMessages }),
         record: () => autoCompaction.recordForeground(target.session.id),
-        scheduled: () => autoCompaction.run(target.session.id, { agent: target, signal, pendingMessages }),
+        scheduled,
       })
     }
 

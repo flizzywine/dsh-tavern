@@ -740,7 +740,7 @@ export async function runAssetPackDirector({ prepared, validateModCommand, incre
   if (hostOnly) transaction.finishImages()
   if (!transaction.completed()) {
     let tail = Promise.resolve(), toolError, lastReply
-    try { await runAgent({ ...transaction.request, signal, task: 'stage-director', selection: prepared.selection, temperature: 0.2, persistent: false, webSearchEnabled: false, stopToolsWhen: transaction.terminal,
+    try { await runAgent({ ...transaction.request, signal, task: 'stage-director', selection: prepared.selection, persistent: false, webSearchEnabled: false, stopToolsWhen: transaction.terminal,
       // Tool-only rejection is not a provider without tool support. Report the
       // transaction's actual failure after the native runner has closed the turn.
       acceptWithoutText: () => transaction.completed() || lastReply !== undefined,

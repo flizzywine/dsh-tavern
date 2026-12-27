@@ -591,6 +591,7 @@ test('stage-director isolates native tools/persona and preserves correction hist
                 const history = [{ role: 'user', content: messages[0].content }]
                 const first = await request({ tools: [tool], messages: history })
                 assert.equal(first.messages, history)
+                assert.equal(Object.hasOwn(first, 'temperature'), false)
                 let feedback
                 await assert.rejects(registered.get('submit_direction').execute({ beats: 'bad' }, { concludeTurn() { concluded++ } }), error => {
                   feedback = error.message
@@ -599,8 +600,11 @@ test('stage-director isolates native tools/persona and preserves correction hist
                 })
                 assert.equal(concluded, 0)
                 history.push({ role: 'assistant', content: [{ type: 'tool-call', name: 'submit_direction', id: 'call-1', arguments: { beats: 'bad' } }] }, { role: 'tool', content: [{ type: 'text', text: feedback }] })
-                const second = await request({ tools: [tool], messages: history })
+                const inherited = Object.freeze({ tools: [tool], messages: history, temperature: 0.7 })
+                const second = await request(inherited)
                 assert.equal(second.messages, history, 'no correction history replacement/filtering')
+                assert.equal(Object.hasOwn(second, 'temperature'), false, 'director drops inherited temperature on follow-up')
+                assert.equal(inherited.temperature, 0.7)
                 const streamGuard = (payload, next) => {
                   const list = hooks.get('llm/stream') || []
                   const invoke = i => i === list.length ? next() : list[i](payload, () => invoke(i + 1))
@@ -616,6 +620,7 @@ test('stage-director isolates native tools/persona and preserves correction hist
                 assert.deepEqual([...registered.keys()], ['posture_submit'])
                 const tools = [{ name: 'skill' }, { name: 'posture_submit' }]
                 assert.deepEqual((await request({ tools })).tools, tools)
+                assert.equal((await request({ tools, temperature: 0.7 })).temperature, 0.7)
                 session.append('assistant/message', { message: { content: [{ type: 'text', text: 'candidate text' }] } })
               }
             }
