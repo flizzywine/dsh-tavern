@@ -165,9 +165,10 @@ export function processAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 1) return false
   try { process.kill(pid, 0); return true } catch (e) { return e.code !== 'ESRCH' }
 }
-export async function waitForExit(pids, { timeout = DESKTOP_EXIT_WAIT_MS, alive = processAlive, delay = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+export async function waitForExit(pids, { timeout = DESKTOP_EXIT_WAIT_MS, signal, alive = processAlive, delay = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
   const deadline = Date.now() + timeout
   while (pids.some(alive)) {
+    signal?.throwIfAborted()
     if (Date.now() >= deadline) throw new Error('等待桌面退出超时，未修改 profile；请正常退出后重试')
     await delay(250)
   }
@@ -223,7 +224,7 @@ export function publishResult(stateDir, result) {
 export function readLastResult(stateDir, { alive = processAlive, now = Date.now } = {}) {
   try {
     const result = JSON.parse(readFileSync(join(stateDir, 'last-result.json'), 'utf8'))
-    if (!result || !['pending', 'succeeded', 'failed'].includes(result.status)) return undefined
+    if (!result || !['pending', 'succeeded', 'failed', 'cancelled'].includes(result.status)) return undefined
     if (result.status === 'pending') {
       let worker
       try { worker = JSON.parse(readFileSync(join(stateDir, result.mode === 'install' ? 'install-pending' : 'pending', 'worker.json'), 'utf8')) } catch {}
@@ -279,6 +280,50 @@ export function recordPendingQuitStatus(stateDir, stamp, closesApp) {
   } catch {} finally {
     try { rmSync(temporary, { force: true }) } catch {}
   }
+}
+
+// One permit per switch. Cancellation and publication compete for the same
+// unlink, so a late click can never cancel a different job or a committed move.
+export function switchPermit(lock, request) {
+  if (!request.permit) return undefined // older requests
+  if (!/^[0-9a-f-]{36}$/.test(request.permit)) throw Error('切换凭据无效')
+  return join(lock, 'permit-' + request.permit)
+}
+
+export function cancelSwitch(paths, stamp) {
+  const lock = join(paths.stateDir, 'pending')
+  const file = join(lock, 'request.json')
+  const trust = trustedHome(paths.home)
+  trust.ordinary(file)
+  const request = readJson(file)
+  const expired = () => Object.assign(Error('本次切换已结束或无法取消，请刷新后查看结果。'), { code: 'switch-expired' })
+  if (!stamp || request?.stamp !== stamp || !['link', 'unlink'].includes(request.mode)
+      || paths.host === 'next' || request.host === 'next' || request.liveDir !== paths.activeDir
+      || request.pids?.[0] !== process.pid || request.pids?.[1] !== process.ppid || !request.permit) throw expired()
+  const permit = switchPermit(lock, request)
+  trust.ordinary(permit)
+  try { unlinkSync(permit) } catch (error) {
+    if (error.code === 'ENOENT') throw expired()
+    throw error
+  }
+  return { cancelled: true, stamp }
+}
+
+// Desktop inspects tasks once per native quit dialog. A new inspection while
+// the same switch is waiting means the previous quit did not go ahead.
+export function observeQuitAttempts(paths, host = process) {
+  let previous
+  const inspect = message => {
+    if (message?.type !== 'quit-inspection' || !Number.isSafeInteger(message.requestId)) return
+    const request = readJson(join(paths.stateDir, 'pending', 'request.json'))
+    if (!request?.permit) return
+    if (previous?.permit === request.permit && previous.id !== message.requestId) {
+      try { cancelSwitch(paths, request.stamp) } catch { /* Already settled. */ }
+    }
+    previous = { permit: request.permit, id: message.requestId }
+  }
+  host.on('message', inspect)
+  return () => host.off('message', inspect)
 }
 
 export function stagesNextUpdate(request) {
@@ -464,6 +509,7 @@ export function scheduleSwitch(request, options = {}) {
     const existing = readJson(join(lock, 'request.json'))
     const worker = readJson(join(lock, 'worker.json'))
     if (existing?.stamp === last.stamp && existing.mode === request.mode
+        && (!existing.permit || present(switchPermit(lock, existing)))
         && (existing.host ?? 'desktop') === (request.host ?? 'desktop')
         && existing.liveDir === request.liveDir
         && existing.targetDir === request.targetDir
@@ -501,6 +547,10 @@ export function scheduleSwitch(request, options = {}) {
       }
       if (request.mode !== 'install') copyFileSync(join(request.installation.appDir, 'bin', 'installation-state.cjs'), join(runtime, 'installation-state.cjs'))
       worker = join(runtime, 'worker.mjs')
+    }
+    if (['link', 'unlink'].includes(request.mode)) {
+      request = { ...request, permit: randomUUID() }
+      writeFileSync(switchPermit(lock, request), '', { flag: 'wx', mode: 0o600 })
     }
     writeFileSync(job, JSON.stringify(request), { flag: 'wx', mode: 0o600 })
     publishResult(request.stateDir, { status: 'pending', mode: request.mode, stamp: request.stamp })

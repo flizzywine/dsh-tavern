@@ -387,10 +387,28 @@ test('NEXT 共用酒馆启动器和更新状态，通过原生 Profile 切换', 
     assert.match(page.text(), /删除 DSH 酒馆/)
     await page.act(async () => page.button().click())
     assert.deepEqual(nativeCalls, [{ type: 'switch', name: 'tavern' }])
-    assert.deepEqual(page.calls.map(([endpoint]) => endpoint), ['achievements', 'status', 'update-status'])
+    assert.deepEqual(page.calls.map(([endpoint]) => endpoint), ['achievements', 'status', 'update-status', 'check-next-switch'])
+    assert.deepEqual(page.calls.at(-1)[1], { target: 'tavern' })
   } finally {
     await page.dispose()
   }
+})
+
+test('NEXT 切入前发现独立酒馆正在运行时保留当前窗口', async () => {
+  const status = { host: 'next', activeName: 'desktop', appKind: 'desktop', desktopApp: true, profiles: [tavernProfile] }
+  const calls = []
+  const page = await mount(status, [], {
+    next: command => calls.push(command),
+    rpc: async endpoint => endpoint === 'check-next-switch'
+      ? { ok: false, error: { message: '独立酒馆服务仍在运行' } }
+      : { ok: true, value: endpoint === 'status' ? status : [] },
+  })
+  try {
+    await page.act(async () => page.button().click())
+    assert.deepEqual(calls, [])
+    assert.match(page.text(), /独立酒馆服务仍在运行/)
+    assert.equal(page.button().disabled, false)
+  } finally { await page.dispose() }
 })
 
 test('NEXT 区分链接的原版 Profile 和无法切换的原版 Profile', async () => {
@@ -515,7 +533,7 @@ test('启动器轮询遇到临时缺失的结果仍能显示退出超时并恢�
   try {
     await page.act(async () => page.button().click())
     await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)) })
-    assert.equal(page.button(), null)
+    assert.equal(page.button().textContent, '取消切换')
     status = { ...base, lastResult: { mode: 'link', status: 'failed', stamp: 'one', message: '退出超时' } }
     await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)) })
     assert.match(page.dom.window.document.querySelector('[role="alert"]').textContent, /退出超时/)
@@ -783,6 +801,41 @@ test('迁移只接受绝对路径，显示失败后保留输入允许取消或�
   page.dispose()
 })
 
+test('等待自动或手动退出时可取消当前切换，收到助手确认后恢复按钮', async () => {
+  for (const closesApp of [true, false]) {
+    const base = { appKind: 'desktop', desktopApp: true, linkTargetName: 'tavern', backups: ['desktop.fresh-test'],
+      profiles: [tavernProfile] }
+    let status = { ...base, lastResult: { status: 'pending', mode: 'unlink', stamp: 'current', closesApp } }
+    const page = await mount(status, [], { rpc: async (endpoint, payload) => {
+      if (endpoint === 'cancel-switch') {
+        assert.deepEqual(payload, { stamp: 'current' })
+        status = { ...base, lastResult: { status: 'cancelled', mode: 'unlink', stamp: 'current' } }
+      }
+      return { ok: true, value: endpoint === 'status' ? status : [] }
+    } })
+    try {
+      const cancel = [...page.dom.window.document.querySelectorAll('button')].find(b => b.textContent === '取消切换')
+      await page.act(async () => { cancel.click(); cancel.click() })
+      assert.equal(page.calls.filter(([name]) => name === 'cancel-switch').length, 1)
+      assert.match(page.text(), /正在取消切换/)
+      await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1650)) })
+      assert.match(page.text(), /已取消切换/)
+      assert.equal(page.button().textContent, '重启并切换到原版 DSH')
+      assert.equal(page.button().disabled, false)
+      assert.doesNotMatch(page.text(), /上次切换失败/)
+    } finally { await page.dispose() }
+  }
+})
+
+test('备份启动器损坏时说明原因并隐藏恢复按钮', async () => {
+  const page = await mount({ appKind: 'desktop', desktopApp: true, linkTargetName: 'tavern', backups: ['desktop.fresh-test'],
+    profiles: [tavernProfile], backupError: '原版备份中的酒馆启动器缺失' })
+  try {
+    assert.equal(page.button(), null)
+    assert.match(page.text(), /原版备份中的酒馆启动器缺失/)
+  } finally { await page.dispose() }
+})
+
 test('自动退出失败的待完成切换在新打开设置页时显示手动退出提示，且允许再次点击重试自动退出', async () => {
   let status = {
     appKind: 'desktop', desktopApp: true, profiles: [tavernProfile],
@@ -804,6 +857,6 @@ test('自动退出失败的待完成切换在新打开设置页时显示手动�
   await page.act(async () => { page.button().click() })
   assert.deepEqual(page.calls.at(-1), ['link', { target: 'tavern' }])
   assert.match(page.text(), /正在重启/)
-  assert.equal(page.button(), null)
+  assert.equal(page.button().textContent, '取消切换')
   page.dispose()
 })

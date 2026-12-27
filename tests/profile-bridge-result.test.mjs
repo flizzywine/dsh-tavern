@@ -1,11 +1,13 @@
 import test from 'node:test'
+import { EventEmitter } from 'node:events'
 import assert from 'node:assert/strict'
 import fs, { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readLastResult, resolvePaths, statusPayload } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
-import { confirmNextUpdate, installPublishGate, nextUpdateRestartMarker, recordPendingQuitStatus, scheduleSwitch } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { captureOwnedProcesses } from '../tavern-plugin/packages/dsh-tavern/lib/processes.mjs'
+import { waitForExit, cancelSwitch, observeQuitAttempts, switchPermit, confirmNextUpdate, installPublishGate, nextUpdateRestartMarker, recordPendingQuitStatus, scheduleSwitch } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { consumeProfileContinuation, recordProfileContinuation } from '../tavern-plugin/packages/dsh-tavern/lib/startup-profile.mjs'
 import { runSwitchJob } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
 
@@ -119,6 +121,97 @@ test('pending switch records manual quit fallback and reuses the same session wo
   writeFileSync(job, JSON.stringify(original))
   writeFileSync(join(stateDir, 'bridge-update.json'), JSON.stringify({ schemaVersion: 1, phase: 'preparing' }))
   assert.throws(() => scheduleSwitch(retry, options), { code: 'recovery-required' })
+})
+
+function pendingSwitch(t, mode = 'unlink') {
+  const home = mkdtempSync(join(tmpdir(), 'pb-cancel-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const paths = resolvePaths({ DSH_HOME: home })
+  const lock = join(paths.stateDir, 'pending')
+  mkdirSync(lock, { recursive: true })
+  const file = join(lock, 'request.json')
+  const request = { home, mode, stateDir: paths.stateDir, profilesRoot: paths.profilesDir, liveDir: paths.activeDir, stamp: 'current',
+    permit: 'f12bdd91-b896-4288-a13e-400c499b5323', pids: [process.pid, process.ppid], relaunch: 'desktop' }
+  writeFileSync(file, JSON.stringify(request))
+  const permit = switchPermit(lock, request)
+  writeFileSync(permit, '')
+  return { paths, permit, file, lock, request }
+}
+
+test('取消和退出同时发生时，旧请求、其他会话和管理操作都不能取消本次切换', async t => {
+  const { paths, permit, file, lock, request } = pendingSwitch(t)
+  assert.throws(() => cancelSwitch(paths, 'old'), { code: 'switch-expired' })
+  assert.throws(() => cancelSwitch({ ...paths, host: 'next' }, request.stamp), { code: 'switch-expired' })
+  for (const overrides of [{ pids: [12, 34] }, { mode: 'uninstall' }, { mode: 'install' }]) {
+    writeFileSync(file, JSON.stringify({ ...request, ...overrides }))
+    assert.throws(() => cancelSwitch(paths, request.stamp), { code: 'switch-expired' })
+  }
+  writeFileSync(file, JSON.stringify(request))
+  const calls = []
+  const code = await runSwitchJob(file, {
+    wait: async () => {
+      assert.ok(existsSync(permit))
+      assert.equal(cancelSwitch(paths, request.stamp).cancelled, true)
+      assert.throws(() => cancelSwitch(paths, request.stamp), { code: 'switch-expired' })
+    },
+    perform: () => calls.push('publish'), relaunch: () => { calls.push('launch') },
+  })
+  assert.equal(code, 0)
+  assert.deepEqual(calls, [])
+  assert.equal(readLastResult(paths.stateDir).status, 'cancelled')
+  assert.equal(existsSync(lock), false)
+  assert.equal(existsSync(join(paths.stateDir, 'continue-profile.json')), false)
+})
+
+test('原生确认框取消后再次退出不会触发之前的切换', async t => {
+  const { paths, permit, file } = pendingSwitch(t)
+  const host = new EventEmitter()
+  const dispose = observeQuitAttempts(paths, host)
+  const inspect = requestId => host.emit('message', { type: 'quit-inspection', requestId })
+  const result = await runSwitchJob(file, {
+    wait: async () => {
+      inspect(1)
+      inspect(1)
+      host.emit('message', { type: 'update-tasks', requestId: 2 })
+      assert.equal(existsSync(permit), true)
+      inspect(2)
+    },
+    perform: () => assert.fail('cancelled switch cannot publish'),
+  })
+  dispose()
+  assert.equal(host.listenerCount('message'), 0)
+  assert.equal(result, 0)
+  assert.equal(readLastResult(paths.stateDir).status, 'cancelled')
+})
+
+test('开始发布后拒绝取消，不把已完成切换报告为已取消', async t => {
+  const { paths, file, request } = pendingSwitch(t)
+  const result = await runSwitchJob(file, {
+    wait: async () => {},
+    perform: () => {
+      assert.throws(() => cancelSwitch(paths, request.stamp), { code: 'switch-expired' })
+      return { changed: true }
+    },
+    relaunch: () => {},
+  })
+  assert.equal(result, 0)
+  assert.equal(readLastResult(paths.stateDir).status, 'succeeded')
+})
+
+test('真实助手收到取消后无需等待桌面退出即可释放锁', { timeout: 45000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'pb-cancel-worker-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const paths = resolvePaths({ DSH_HOME: home })
+  const lock = join(paths.stateDir, 'pending')
+  const pids = [process.pid, process.ppid]
+  const ownership = await captureOwnedProcesses(pids)
+  const receipt = await scheduleSwitch({ mode: 'link', home, stateDir: paths.stateDir, stamp: 'cancel',
+    liveDir: paths.activeDir, pids, ownership })
+  assert.equal(readLastResult(paths.stateDir).status, 'pending')
+  cancelSwitch(paths, receipt.stamp)
+  await waitForExit([receipt.pid], { timeout: 15000 })
+  assert.equal(existsSync(lock), false)
+  assert.equal(readLastResult(paths.stateDir).status, 'cancelled')
 })
 
 test('explicit switch records a one-shot continuation so reopening without env marker does not bounce back', async t => {

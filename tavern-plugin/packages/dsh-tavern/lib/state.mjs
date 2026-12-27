@@ -236,6 +236,23 @@ export function validateLauncherStorage(paths, profile, executable = detectAppEx
   }
 }
 
+// A recorded service may still have active sessions. Only a definitely dead
+// PID is harmless. Never stop a service implicitly when opening a Profile.
+export function assertStandaloneIdle(home) {
+  const file = join(home, 'logs', 'tavern.pid.json')
+  let record
+  try { record = JSON.parse(readFileSync(file, 'utf8')) } catch (error) {
+    if (error.code === 'ENOENT') return
+  }
+  if (Number.isSafeInteger(record?.pid) && record.pid > 1 && record.pid <= 0x7fffffff) {
+    try { process.kill(record.pid, 0) } catch (error) {
+      if (error.code === 'ESRCH') return
+    }
+    fail('standalone-busy', `独立酒馆服务可能仍在运行（PID ${record.pid}）。请保存工作并确认任务已结束，再运行 dsh-tavern stop --host desktop 停止独立服务后重试。未结束任何进程。`)
+  }
+  fail('standalone-unknown', `无法确认独立酒馆服务已退出，请检查服务记录 ${file} 后重试。`)
+}
+
 // Resolve the Profile the requested application will actually open.
 export function validateDesktopLaunch(paths, executable) {
   if (paths.host === 'next') {
@@ -248,7 +265,9 @@ export function validateDesktopLaunch(paths, executable) {
         { code: 'bad-target', preventRelaunch: true },
       )
     }
-    return validateLauncherStorage(paths, selected, executable)
+    validateLauncherStorage(paths, selected, executable)
+    if (selected === 'tavern') assertStandaloneIdle(paths.home)
+    return
   }
   validateLauncherStorage(paths, 'desktop', executable)
   const desktopDir = join(paths.profilesDir, 'desktop')
@@ -259,6 +278,7 @@ export function validateDesktopLaunch(paths, executable) {
     if (realpathSync(desktopDir) === realpathSync(join(paths.profilesDir, 'tavern'))) name = 'tavern'
   } catch { /* An ordinary link to another Profile needs no Tavern alias. */ }
   validateLauncherStorage(paths, name, executable)
+  if (name === 'tavern') assertStandaloneIdle(paths.home)
 }
 
 export function validateOriginalRestore(paths, executable) {
@@ -324,6 +344,7 @@ export function statusPayload(paths) {
     desktopTavernWindow: isDesktopTavernWindow(paths, installation),
     profiles,
     backups: listBackups(paths),
+    backupError: !next && linkTarget ? backupError(paths) : undefined,
     lastResult,
     nextUpdatePreparation: nextUpdatePreparation(paths, lastResult),
     installProgress: readLogTail(gate + '.progress', 400),
@@ -432,16 +453,58 @@ export function hasInstalledBridge(manifest, dir) {
   const root = join(dir, 'node_modules', name)
   const installed = readManifest(root)
   if (launcherHost(installed) !== 'desktop') return false
-  const files = ['index.js', 'client.js', 'cordis.patch.yml']
+  const files = new Set(['index.js', 'client.js', 'cordis.patch.yml'])
   if (installed.repository.url === tavernRepository) {
-    files.push('lib/worker.mjs', 'lib/helper.mjs', 'lib/state.mjs', 'lib/processes.mjs', 'lib/quit.mjs')
+    for (const name of ['worker', 'helper', 'state', 'processes', 'quit']) files.add('lib/' + name + '.mjs')
+    // Older launchers have a smaller dependency graph. Follow the installed
+    // launcher's relative imports without executing any code from the target.
+    try {
+      const modules = new Set(['index.js', 'lib/worker.mjs'])
+      for (const file of modules) {
+        const source = readFileSync(join(root, file), 'utf8')
+        if (!source.trim()) return false
+        for (const [, name] of source.matchAll(/\bfrom\s*['"]\.\/([\w./-]+\.m?js)['"]/g)) {
+          if (name.includes('..')) return false
+          modules.add(join(dirname(file), name))
+        }
+        if (file === 'index.js' && source.includes('achievement-art.css')) {
+          files.add('assets/achievement-art.css')
+          files.add('assets/dsh-tavern-app-icon-192.png')
+          for (const asset of ['medal', 'badges', 'paper', 'icons']) files.add('assets/achievement-' + asset + '.webp')
+        }
+      }
+      for (const file of modules) files.add(file)
+    } catch { return false }
   }
   try {
-    return files.every(file => {
-      const stat = statSync(join(root, file))
+    const nonempty = path => {
+      const stat = statSync(path)
       return stat.isFile() && stat.size > 0
-    })
+    }
+    for (const file of files) if (!nonempty(join(root, file))) return false
+    const plugin = 'dsh-tavern-plugin'
+    if (manifest.name === 'dsh-profile-tavern' || manifest.dsh.profile.bundles.includes(plugin)) {
+      const bundle = join(dir, 'node_modules', plugin)
+      if (!manifest.dsh.profile.bundles.includes(plugin) || readManifest(bundle)?.name !== plugin) return false
+      return ['lib/index.js', 'lib/client.js', 'cordis.patch.yml'].every(file => nonempty(join(bundle, file)))
+    }
+    return true
   } catch { return false }
+}
+
+export function validateSwitchBackup(paths) {
+  const dir = originalBackup(paths.profilesDir, paths.stateDir)
+  if (!dir) fail('no-backup', '找不到当前切换对应的原版 desktop 备份，未安排重启。')
+  if (!hasInstalledBridge(readManifest(dir), dir)) {
+    fail('no-bridge', `原版备份中的酒馆启动器缺失或不完整，请先修复启动器。备份已保留在 ${dir}`)
+  }
+  return dir
+}
+
+function backupError(paths) {
+  try { validateSwitchBackup(paths) } catch (error) {
+    if (error.code === 'no-bridge') return error.message
+  }
 }
 
 /**
@@ -461,6 +524,7 @@ export function validateTarget(paths, name, executable = detectAppExe()) {
   if (!existsSync(join(dir, 'package.json'))) {
     fail('missing-profile', `No profile manifest at ${join(dir, 'package.json')}.`)
   }
+  if (paths.host === 'next' && lstatSync(dir).isSymbolicLink()) fail('bad-target', 'NEXT 需要独立的 Profile 目录。')
   // A profile without this page has no way back from inside the app.
   const manifest = readManifest(dir)
   if (!hasInstalledBridge(manifest, dir)) {

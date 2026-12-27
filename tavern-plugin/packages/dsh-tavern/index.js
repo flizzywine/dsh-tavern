@@ -11,9 +11,9 @@ import { inspectInstallation, validateInstallationRequest } from './lib/installa
 import { readAchievementLibrary } from './lib/achievements.mjs'
 import { captureOwnedProcesses } from './lib/processes.mjs'
 import { requestDesktopQuit } from './lib/quit.mjs'
-import { confirmNextUpdate, originalBackup, recordPendingQuitStatus, relaunchApp, scheduleSwitch } from './lib/helper.mjs'
+import { cancelSwitch, confirmNextUpdate, observeQuitAttempts, recordPendingQuitStatus, relaunchApp, scheduleSwitch } from './lib/helper.mjs'
 import { createTavernShortcut } from './lib/shortcut.mjs'
-import { canInstallTavern, detectAppExe, fail, isActiveTavern, isDesktopApp, isOfficialDesktopApp, isDesktopTavernWindow, launcherPaths, readLinkTarget, statusPayload, validateDesktopLaunch, validateLauncherStorage, validateOriginalRestore, validateTarget } from './lib/state.mjs'
+import { assertStandaloneIdle, validateSwitchBackup, canInstallTavern, detectAppExe, fail, isActiveTavern, isDesktopApp, isOfficialDesktopApp, isDesktopTavernWindow, launcherPaths, readLinkTarget, statusPayload, validateDesktopLaunch, validateLauncherStorage, validateOriginalRestore, validateTarget } from './lib/state.mjs'
 import { consumeProfileContinuation, initializeDefaultProfile, setDefaultProfile, startupSwitchMode } from './lib/startup-profile.mjs'
 
 /** Shared RPC channel owned by this plugin; the browser half calls it by name. */
@@ -205,9 +205,12 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
     ? validateInstallationRequest(paths, mode, request) : undefined
   const relaunch = next || mode === 'install' ? process.execPath : detectAppExe()
   const target = mode === 'link' ? validateTarget(paths, request.target, relaunch) : undefined
-  if (mode === 'unlink' && (!readLinkTarget(paths.activeDir) || !originalBackup(paths.profilesDir, paths.stateDir))) {
-    fail('no-backup', '找不到当前切换对应的原版 desktop 备份，未安排重启。')
+  let backupDir
+  if (mode === 'unlink') {
+    if (!readLinkTarget(paths.activeDir)) fail('no-backup', '当前 desktop 不是链接，未安排重启。')
+    backupDir = validateSwitchBackup(paths)
   }
+  if (target?.name === 'tavern') assertStandaloneIdle(paths.home)
   if (!relaunch) fail('no-app', '找不到 DeepSeek Harness，未安排重启。')
   if (!process.versions.electron || !process.send || process.ppid <= 1) {
     fail('not-desktop', '请在 DSH 桌面中执行此操作。')
@@ -224,7 +227,7 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
     ...(typeof request.updateSource === 'string' && request.updateSource ? { updateSource: request.updateSource } : {}),
     ...(typeof request.offlineArchive === 'string' && request.offlineArchive ? { offlineArchive: request.offlineArchive } : {}),
     home: paths.home, profilesRoot: management?.profilesRoot ?? paths.profilesDir, liveDir: management?.liveDir ?? paths.activeDir,
-    activeName: paths.activeName, targetDir: target?.dir, stateDir: paths.stateDir,
+    activeName: paths.activeName, targetDir: target?.dir, backupDir, stateDir: paths.stateDir,
     stamp: new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid,
     pids: [process.pid, process.ppid], ownership, relaunch })
   if (mode === 'install' && !next) return { ...result, mode, warnings: [], reopensApp: true }
@@ -272,6 +275,13 @@ async function handleCall(ctx, endpoint, payload) {
       if (!updater) fail('update-unavailable', '酒馆更新服务尚未加载。')
       return { ok: true, value: await dispatchUpdaterAction({ updater, method, paths, payload, canUpdate: true }) }
     }
+    if (endpoint === 'check-next-switch') {
+      if (paths.host !== 'next' || !['desktop', 'tavern'].includes(payload?.target)) fail('bad-target', '请选择有效的 NEXT 配置。')
+      const target = validateTarget(paths, payload.target, process.execPath)
+      if (target.name === 'tavern') assertStandaloneIdle(paths.home)
+      return { ok: true, value: { target: target.name } }
+    }
+    if (endpoint === 'cancel-switch') return { ok: true, value: cancelSwitch(paths, payload?.stamp) }
     if (endpoint === 'set-default') {
       if (paths.host === 'next' || !isOfficialDesktopApp() || basename(paths.activeDir) !== 'desktop') fail('not-desktop', '请在官方桌面中设置默认配置。')
       if (payload?.profile === 'tavern') validateTarget(paths, 'tavern')
@@ -387,7 +397,11 @@ export function apply(ctx) {
   // immediately bounce back to the default. Never repeat this on plugin reload.
   const startupKey = Symbol.for('dsh-tavern.startup-profile')
   const paths = launcherPaths(ctx)
-  if (isOfficialDesktopApp() && basename(paths.activeDir) === 'desktop' && !globalThis[startupKey]) {
+  const official = paths.host !== 'next' && isOfficialDesktopApp() && basename(paths.activeDir) === 'desktop'
+  if (official) {
+    ctx.effect(() => observeQuitAttempts(paths), 'profile-bridge: quit attempts')
+  }
+  if (official && !globalThis[startupKey]) {
     globalThis[startupKey] = true
     Promise.resolve().then(async () => {
       const link = readLinkTarget(paths.activeDir)

@@ -4,7 +4,7 @@ import { isPortOpen, isProcessAlive, readPidRecord, removePidRecord, stopOwnedSe
 import { startupTimeoutMs, waitForServiceStartup, stopStartupChild } from './service-startup.mjs'
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isAsarPath } from './desktop-host-paths.mjs'
 import { discoverVertexProject, patchPiAiVertexStream, repairVertexRouteBaseUrl, resolveVertexProject, vertexApiKeyFrom } from './pi-ai-vertex-stream-patch.mjs'
 import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore, patchPiAiRequestPayload } from './pi-ai-nonstream-patch.mjs'
@@ -571,6 +571,28 @@ export function guardServiceStorageForDshVersion({ dshHome = DSH_ROOT, profile =
 }
 
 export async function startService() {
+  if (RUNTIME_HOST !== 'desktop') return startProfileService()
+  // Hold the same slot as the switch worker until the service has recorded
+  // its PID. A shortcut opened during a switch cannot start a second writer.
+  const { acquirePendingLock, readLastResult } = await import('../tavern-plugin/packages/dsh-tavern/lib/helper.mjs')
+  const stateDir = path.join(DSH_ROOT, 'profile-bridge')
+  if (readLastResult(stateDir)?.recoveryRequired) throw Error('上次切换需要检查入口和备份，请先恢复后再启动独立酒馆。')
+  const { lock } = acquirePendingLock(stateDir)
+  const owner = path.join(lock, 'worker.json')
+  try {
+    writeFileSync(owner, JSON.stringify({ pid: process.pid, startedAt: Date.now() }), { flag: 'wx' })
+    const desktop = path.join(DSH_ROOT, 'profiles', 'desktop')
+    if (existsSync(desktop) && realpathSync(desktop) === realpathSync(PROFILE_DIR)) {
+      throw Error('桌面已使用酒馆配置，请打开桌面版，或先切回原版 DSH 再启动独立酒馆。')
+    }
+    return await startProfileService()
+  } finally {
+    rmSync(owner, { force: true })
+    rmdirSync(lock)
+  }
+}
+
+async function startProfileService() {
   verifyProfile()
   ensureSidebarDefaults()
   const timeoutMs = startupTimeoutMs(RUNTIME_HOST)

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import test from 'node:test'
 import { openTavernWindow } from '../bin/tavern-window.mjs'
-import { runSwitchJob, stopStandaloneTavernService } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
+import { assertStandaloneIdle } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 
 const execFileAsync = promisify(execFile)
 const launcher = fileURLToPath(new URL('../bin/dsh-tavern.mjs', import.meta.url))
@@ -25,22 +25,20 @@ function createLinkedDesktopRoot(t) {
   return root
 }
 
-test('openTavernWindow 在 desktop 已链接 tavern 且存在 tavern.pid.json 时先停残留服务再打开桌面版', async t => {
+test('快捷方式遇到运行中的独立酒馆或不明记录时不会停服或启动桌面', async t => {
   const root = createLinkedDesktopRoot(t)
-  mkdirSync(path.join(root, 'logs'), { recursive: true })
-  writeFileSync(path.join(root, 'logs', 'tavern.pid.json'), JSON.stringify({ pid: 999999, port: 3081 }))
-
-  const order = []
-  await openTavernWindow({
-    host: 'desktop',
-    root,
-    findDesktop: () => '/fake/DeepSeek Harness',
-    start: async () => { order.push('start'); return { webUrl: 'http://127.0.0.1:3081/' } },
-    stop: async () => { order.push('stop') },
-    open: async (command, args) => { order.push(['open', command, args]) },
-  })
-
-  assert.deepEqual(order, ['stop', ['open', '/fake/DeepSeek Harness', []]])
+  mkdirSync(path.join(root, 'logs'))
+  const file = path.join(root, 'logs', 'tavern.pid.json')
+  for (const value of [JSON.stringify({ pid: process.pid }), '{', '{}', '{"pid":1}']) {
+    writeFileSync(file, value)
+    const calls = []
+    await assert.rejects(openTavernWindow({
+      host: 'desktop', root, findDesktop: () => '/fake/DeepSeek Harness',
+      start: () => calls.push('start'), stop: () => calls.push('stop'), open: () => calls.push('open'),
+    }), /独立酒馆服务/)
+    assert.deepEqual(calls, [])
+    assert.equal(readFileSync(file, 'utf8'), value)
+  }
 })
 
 test('openTavernWindow 在 desktop 已链接 tavern 且无 tavern.pid.json 时直接打开桌面版', async t => {
@@ -58,25 +56,15 @@ test('openTavernWindow 在 desktop 已链接 tavern 且无 tavern.pid.json 时�
   assert.deepEqual(order, [['open', '/fake/DeepSeek Harness']])
 })
 
-test('openTavernWindow 清理残留服务失败时仅告警并继续打开桌面版', async t => {
+test('确认服务进程已退出时允许打开桌面，不改写残留记录', async t => {
   const root = createLinkedDesktopRoot(t)
-  mkdirSync(path.join(root, 'logs'), { recursive: true })
-  writeFileSync(path.join(root, 'logs', 'tavern.pid.json'), JSON.stringify({ pid: 999999, port: 3081 }))
-
-  const warnings = []
-  t.mock.method(console, 'warn', message => warnings.push(String(message)))
-  const opened = []
-  await openTavernWindow({
-    host: 'desktop',
-    root,
-    findDesktop: () => '/fake/DeepSeek Harness',
-    stop: async () => { throw new Error('模拟权限不足') },
-    open: async (command) => { opened.push(command) },
-  })
-
-  assert.deepEqual(opened, ['/fake/DeepSeek Harness'])
-  assert.equal(warnings.length, 1)
-  assert.match(warnings[0], /模拟权限不足/)
+  mkdirSync(path.join(root, 'logs'))
+  const file = path.join(root, 'logs', 'tavern.pid.json')
+  const child = spawn(process.execPath, ['-e', ''], { windowsHide: true })
+  await new Promise(resolve => child.once('exit', resolve))
+  writeFileSync(file, JSON.stringify({ pid: child.pid }))
+  assert.doesNotThrow(() => assertStandaloneIdle(root))
+  assert.ok(existsSync(file))
 })
 
 test('dsh-tavern stop --recorded-only 仅清理记录服务，不因其他程序占用默认端口而报错', { skip: process.platform === 'win32', timeout: 20000 }, async t => {
@@ -137,81 +125,22 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)))
   assert.throws(() => process.kill(child.pid, 0), { code: 'ESRCH' })
 })
 
-test('stopStandaloneTavernService 仅在切换桌面到 tavern 且存在 tavern.pid.json 时停服', async t => {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'tavern-worker-stop-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
-  const profilesRoot = path.join(home, 'profiles')
-  const tavernDir = path.join(profilesRoot, 'tavern')
-  const otherDir = path.join(profilesRoot, 'other')
-  const stateDir = path.join(home, 'profile-bridge')
-  mkdirSync(tavernDir, { recursive: true })
-  mkdirSync(otherDir, { recursive: true })
-  mkdirSync(stateDir, { recursive: true })
-
-  const calls = []
-  const run = async (command, args, options) => { calls.push({ command, args, options }) }
-  const resolveScript = () => '/fake/dsh-tavern.mjs'
-
-  // 无 tavern.pid.json：不调用停服
-  assert.equal(await stopStandaloneTavernService({
-    mode: 'link', home, stateDir, profilesRoot, targetDir: tavernDir, relaunch: '/fake/DSH',
-  }, { run, resolveScript }), false)
-  assert.equal(calls.length, 0)
-
-  // 有 tavern.pid.json 但目标是 other：不调用停服
-  mkdirSync(path.join(home, 'logs'), { recursive: true })
-  writeFileSync(path.join(home, 'logs', 'tavern.pid.json'), JSON.stringify({ pid: 12345, port: 3081 }))
-  assert.equal(await stopStandaloneTavernService({
-    mode: 'link', home, stateDir, profilesRoot, targetDir: otherDir, relaunch: '/fake/DSH',
-  }, { run, resolveScript }), false)
-  assert.equal(calls.length, 0)
-
-  // 有 tavern.pid.json 且目标是 tavern：调用 dsh-tavern.mjs stop --recorded-only
-  assert.equal(await stopStandaloneTavernService({
-    mode: 'link', home, stateDir, profilesRoot, targetDir: tavernDir, relaunch: '/fake/DSH',
-  }, { run, resolveScript }), true)
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].command, process.execPath)
-  assert.deepEqual(calls[0].args.slice(-3), ['/fake/dsh-tavern.mjs', 'stop', '--recorded-only'])
-  assert.equal(calls[0].options.env.DSH_HOME, home)
-  assert.equal(calls[0].options.env.DSH_TAVERN_RUNTIME_HOST, 'desktop')
-  assert.equal(calls[0].options.env.DSH_DESKTOP_APP_EXECUTABLE, '/fake/DSH')
+test('独立服务启动与切换互斥，已链接的桌面不能另起服务', async t => {
+  const root = createLinkedDesktopRoot(t)
+  const pending = path.join(root, 'profile-bridge/pending')
+  const env = { ...process.env, DSH_HOME: root, DSH_TAVERN_RUNTIME_HOST: 'desktop' }
+  const probe = () => execFileAsync(process.execPath, ['--input-type=module', '-e',
+    "import { startService } from './bin/service-lifecycle.mjs'; await startService()"], { env, cwd: repoRoot, windowsHide: true })
+  mkdirSync(pending, { recursive: true })
+  await assert.rejects(probe(), /已有一个切换/)
+  assert.ok(existsSync(pending))
+  rmSync(pending, { recursive: true })
+  await assert.rejects(probe(), /桌面已使用酒馆配置/)
+  assert.equal(existsSync(pending), false)
 })
 
-test('runSwitchJob 在切换到 tavern 后先清理独立服务再重启桌面，清理失败也不阻断切换', async t => {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'tavern-worker-job-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
-  const stateDir = path.join(home, 'profile-bridge')
-  const lockDir = path.join(stateDir, 'pending')
-  mkdirSync(lockDir, { recursive: true })
-  const job = path.join(lockDir, 'request.json')
-  writeFileSync(job, JSON.stringify({
-    mode: 'link',
-    stamp: 'test-1',
-    home,
-    stateDir,
-    profilesRoot: path.join(home, 'profiles'),
-    liveDir: path.join(home, 'profiles', 'desktop'),
-    targetDir: path.join(home, 'profiles', 'tavern'),
-    pids: [999999],
-    relaunch: '/fake/DSH',
-  }))
-
-  const order = []
-  const exitCode = await runSwitchJob(job, {
-    wait: async () => { order.push('wait') },
-    perform: async () => { order.push('perform'); return { changed: true } },
-    stopStandalone: async () => { order.push('stopStandalone'); throw new Error('模拟停服异常') },
-    relaunch: () => { order.push('relaunch'); return null },
-  })
-
-  assert.equal(exitCode, 0)
-  assert.deepEqual(order, ['wait', 'perform', 'stopStandalone', 'relaunch'])
-  const logText = readFileSync(path.join(stateDir, 'last-run.log'), 'utf8')
-  assert.match(logText, /模拟停服异常/)
-})
-
-test('profile-installation 在 desktop/next 宿主安装时也会清理已有 tavern.pid.json 独立服务', () => {
+test('桌面安装和更新也必须检查独立服务，不能静默停服', () => {
   const source = readFileSync(path.join(repoRoot, 'bin', 'profile-installation.mjs'), 'utf8')
-  assert.match(source, /host === 'desktop' \|\| host === 'next'[\s\S]*stopService\(\{ onlyRecorded: true \}\)/)
+  assert.match(source, /host === 'desktop' \|\| host === 'next'\) assertStandaloneIdle\(DSH_ROOT\)/)
+  assert.doesNotMatch(source, /stopService\(\{ onlyRecorded: true \}\)/)
 })
