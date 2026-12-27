@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { beginDesktopProfileInstallation } from '../bin/desktop-profile-installation.mjs'
 import { beginOriginalBridgeUpdate, recoverInterruptedBridgeUpdate } from '../bin/original-bridge-update.mjs'
+import { startService } from '../bin/service-lifecycle.mjs'
 import { spawnSync } from 'node:child_process'
 import { recordInstallationReceipt, readInstallationReceipt } from '../bin/installation-receipt.mjs'
 import { switchProfile, acquirePendingLock, installPublishGate, scheduleSwitch } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
@@ -636,4 +637,35 @@ for (const stored of ['logical', 'physical']) test(`redirected user home refresh
   assertNew(f.original); assertPreserved(f, f.original)
   assert.equal(text(path.join(home, 'profile-bridge/installation.json')), before)
   for (const entry of entries) assert.equal(fs.realpathSync(entry.from), entry.to)
+})
+
+test('beginOriginalBridgeUpdate blocks on live tavern.pid.json and standalone-start pending lock', async t => {
+  const f = fixture(t); f.newSource()
+  const state = path.join(f.home, 'profile-bridge')
+  const pidFile = path.join(f.home, 'logs', 'tavern.pid.json')
+  json(pidFile, { pid: process.pid })
+  assert.throws(() => beginOriginalBridgeUpdate(f), { code: 'standalone-busy' })
+  assertOld(f.original)
+  assert.equal(fs.existsSync(path.join(state, 'pending')), false)
+  assert.equal(fs.existsSync(path.join(state, 'bridge-update.json')), false)
+
+  fs.unlinkSync(pidFile)
+  const tx = beginOriginalBridgeUpdate(f)
+  json(pidFile, { pid: process.pid })
+  assert.throws(() => tx.finish(), { code: 'standalone-busy' })
+  assertOld(f.original)
+  assert.equal(fs.existsSync(path.join(state, 'pending')), false)
+  assert.equal(JSON.parse(text(path.join(state, 'bridge-update.json'))).phase, 'rolled-back')
+
+  fs.unlinkSync(pidFile)
+  await switchProfile({ mode: 'unlink', profilesRoot: f.profiles, liveDir: f.desktop, stamp: 'standalone-mutex' })
+  await startService({
+    host: 'desktop',
+    root: f.home,
+    profileDir: f.tavern,
+    startProfile: async () => {
+      assert.throws(() => beginOriginalBridgeUpdate(f), error => error.code === 'busy' && /独立酒馆服务正在启动/.test(error.message))
+      assertOld(f.desktop)
+    },
+  })
 })

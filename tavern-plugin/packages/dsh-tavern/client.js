@@ -155,6 +155,11 @@ window.__ModuleLoader__.load({
       standalone: '这是 DSH 酒馆的独立窗口，原版 DSH 就是 DeepSeek Harness 本身，不用切换、不用重启。',
       openOriginal: '打开原版 DSH',
       restarting: '正在重启…',
+      waitingQuit: '正在重启，等待桌面退出。如果已在确认框中取消退出，请取消切换。',
+      cancelSwitch: '取消切换',
+      cancellingSwitch: '正在取消切换…',
+      switchCancelled: '已取消切换，当前配置保持不变。',
+      damagedTavern: '酒馆配置或启动器不完整，请先修复酒馆安装。',
       quitHint: '请从托盘退出桌面版，切换完成后会自动重新打开（两分钟内有效）。',
       loading: '读取中…',
       cliHint: '当前不是桌面版。命令行用户直接用 dsh --profile <名称> 选择即可。',
@@ -307,6 +312,11 @@ window.__ModuleLoader__.load({
       standalone: 'This is the standalone DSH Tavern window. The original DSH is DeepSeek Harness itself; no switch or restart needed.',
       openOriginal: 'Open original DSH',
       restarting: 'Restarting…',
+      waitingQuit: 'Waiting for Desktop to quit. If you dismissed the quit prompt, cancel the switch here.',
+      cancelSwitch: 'Cancel switch',
+      cancellingSwitch: 'Cancelling switch…',
+      switchCancelled: 'Switch cancelled. Your profile is unchanged.',
+      damagedTavern: 'The Tavern profile or launcher is incomplete. Repair the installation before switching.',
       quitHint: 'Quit Desktop from the tray; it reopens by itself after the switch (valid for two minutes).',
       loading: 'Loading…',
       cliHint: 'This is not the Desktop app. Command-line users can pick one with dsh --profile <name>.',
@@ -482,6 +492,7 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = React.useState(null)
       const [failure, setFailure] = React.useState(null)
       const [applied, setApplied] = React.useState(null)
+      const [cancellingStamp, setCancellingStamp] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const actionInFlight = React.useRef(false)
       const [managementAction, setManagementAction] = React.useState(null)
@@ -544,34 +555,53 @@ window.__ModuleLoader__.load({
       // A quit can be cancelled or time out without closing this page. Keep the
       // durable result visible in that case, as well as after the app reopens.
       const pending = status?.lastResult?.status === 'pending'
+      const next = status?.host === 'next'
+      const switchPending = pending && !next && ['link', 'unlink'].includes(status.lastResult.mode) && !!status.lastResult.stamp
+      const pendingSwitch = switchPending ? status.lastResult.stamp : undefined
+      const cancellingSwitch = switchPending && cancellingStamp === pendingSwitch
       React.useEffect(() => {
         if (!pending) return
         let alive = true
         let timer
+        // The worker checks cancellation every 150 ms. Look for its confirmation
+        // promptly, then back off if the desktop is no longer responding.
+        let interval = cancellingSwitch ? 200 : 1500
         const refresh = async () => {
           try {
-            const result = await call('status', {})
+            const result = await call('status', pendingSwitch ? { pendingSwitch } : {})
             if (!alive) return
             if (result?.ok === true && result.value?.lastResult) {
-              setStatus(result.value)
-              if (['failed', 'succeeded'].includes(result.value?.lastResult?.status)) {
+              const { lastResult, progressOnly } = result.value
+              if (progressOnly) {
+                setStatus(previous => {
+                  const current = previous.lastResult
+                  if (current?.stamp !== lastResult.stamp || current.status !== 'pending'
+                      || lastResult.closesApp === undefined || current.closesApp === lastResult.closesApp) return previous
+                  return { ...previous, lastResult }
+                })
+              } else {
+                setStatus(result.value)
+              }
+              if (['failed', 'succeeded', 'cancelled'].includes(lastResult.status)) {
                 setApplied(null)
+                setFailure(null)
                 return
               }
+              if (pendingSwitch && lastResult.stamp !== pendingSwitch) setApplied(null)
             }
           } catch { /* Desktop may be between stopping and restarting. */ }
-          if (alive) timer = setTimeout(refresh, 1500)
+          interval = Math.min(interval * 2, 1500)
+          if (alive) timer = setTimeout(refresh, interval)
         }
-        timer = setTimeout(refresh, 1500)
+        timer = setTimeout(refresh, interval)
         return () => { alive = false; clearTimeout(timer) }
-      }, [call, pending])
+      }, [call, pending, pendingSwitch, cancellingSwitch])
       const lastFailure = status?.lastResult?.status === 'failed' ? status.lastResult : null
       const installDone = status?.lastResult?.status === 'succeeded' && status.lastResult.mode === 'install'
 
-      const next = status?.host === 'next'
       const cli = status?.host === 'cli'
       const nextUpdatePreparation = pending ? status.nextUpdatePreparation : undefined
-      const manualQuitPending = pending && !next && !['install', 'relocate', 'uninstall'].includes(status?.lastResult?.mode) && (applied?.closesApp === false || (applied === null && status?.lastResult?.closesApp === false))
+      const manualQuitPending = switchPending && !cancellingSwitch && (status.lastResult.closesApp ?? applied?.closesApp) === false
       const current = next ? status.activeName : status?.linkTargetName ?? (inTavern() ? 'tavern' : 'desktop')
       const standalone = status?.desktopApp === false
       const ready = (name) => (status?.profiles ?? []).some((profile) => {
@@ -580,7 +610,7 @@ window.__ModuleLoader__.load({
           && profile.hasBridge === true
       })
       const destinations = [
-        { name: 'desktop', label: 'profileDesktop', action: 'toOriginal', ready: next ? ready('desktop') : (status?.backups ?? []).length > 0 },
+        { name: 'desktop', label: 'profileDesktop', action: 'toOriginal', ready: next ? ready('desktop') : !status?.backupError && (status?.backups ?? []).length > 0 },
         { name: 'tavern', label: 'profileTavern', action: 'toTavern', ready: ready('tavern') },
       ]
       const currentLabel = current === 'reader' ? 'profileReader' : destinations.find(({ name }) => name === current)?.label
@@ -590,7 +620,19 @@ window.__ModuleLoader__.load({
         const desktopIsLink = status.profiles?.some(profile => profile.name === 'desktop' && profile.isLink)
         originalUnavailable = desktopIsLink ? 'nextOriginalLinked' : 'nextOriginalUnavailable'
       }
-      const blocked = options.length === 0 && !status?.installAvailable ? t(current === 'desktop' ? 'noTavern' : originalUnavailable) : null
+      const tavernUnavailable = status?.profiles?.some(profile => profile.name === 'tavern') ? 'damagedTavern' : 'noTavern'
+      const blocked = !switchPending && options.length === 0 && !status?.installAvailable
+        ? current === 'desktop' ? t(tavernUnavailable) : status?.backupError || t(originalUnavailable)
+        : null
+
+      function switchStatus() {
+        if (cancellingSwitch) return t('cancellingSwitch')
+        if (switchPending) return t(manualQuitPending ? 'quitHint' : 'waitingQuit')
+        const mode = status?.lastResult?.mode
+        if (next && pending && !nextUpdatePreparation) return t(mode === 'uninstall' ? 'nextUninstallQuit' : 'nextQuit')
+        if (mode !== 'install' && (pending || applied)) return t(applied?.closesApp === false ? 'quitHint' : 'restarting')
+        return `${t('current')} · ${currentLabel ? t(currentLabel) : current}`
+      }
 
       const [shortcut, setShortcut] = React.useState(null)
       async function addShortcut() {
@@ -634,6 +676,37 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function cancelSwitch() {
+        if (!switchPending || cancellingSwitch || actionInFlight.current) return
+        actionInFlight.current = true
+        const { stamp } = status.lastResult
+        setCancellingStamp(stamp)
+        setFailure(null)
+        try {
+          const result = await call('cancel-switch', { stamp })
+          if (result?.ok !== true) {
+            if (result?.error?.code === 'switch-expired') {
+              try {
+                const fresh = await call('status', {})
+                if (fresh?.ok === true && fresh.value?.lastResult && ['failed', 'succeeded', 'cancelled'].includes(fresh.value.lastResult.status)) {
+                  setStatus(fresh.value)
+                  setApplied(null)
+                  setFailure(null)
+                  setCancellingStamp(null)
+                  return
+                }
+              } catch {}
+            }
+            throw new Error(describeFailure(result?.error))
+          }
+        } catch (error) {
+          setCancellingStamp(null)
+          setFailure(describeFailure(error))
+        } finally {
+          actionInFlight.current = false
+        }
+      }
+
       async function apply(target) {
         if (actionInFlight.current || busy || (pending && !manualQuitPending) || updateInProgress(update?.phase) || lastFailure?.recoveryRequired) return
         actionInFlight.current = true
@@ -642,7 +715,16 @@ window.__ModuleLoader__.load({
         try {
           if (next) {
             if (typeof window.desktopNext?.command !== 'function') throw new Error(t('nextExplain'))
-            await window.desktopNext.command({ type: 'switch', name: target })
+            const check = await call('check-next-switch', { target })
+            if (check?.ok !== true) throw new Error(describeFailure(check?.error))
+            const token = check.value.token
+            try {
+              const start = await call('start-next-switch', { token })
+              if (start?.ok !== true) throw new Error(describeFailure(start?.error))
+              await window.desktopNext.command({ type: 'switch', name: check.value.target })
+            } finally {
+              try { await call('release-next-switch', { token }) } catch {}
+            }
             return
           }
           const result = target === 'desktop' ? await call('unlink', {}) : await call('link', { target })
@@ -820,7 +902,7 @@ window.__ModuleLoader__.load({
       const updateError = !checking && (updateFailure || update?.error || (['failed', 'check-failed'].includes(update?.phase) ? t('updateFailed') : ''))
       const progressLabel = updateAction === 'cancel-update' || update?.phase === 'cancelling' ? t('cancellingUpdate')
         : update?.phase === 'blocked' ? t('updateBlocked') : update?.stage || t('updating')
-      const installBlocked = !status?.installAvailable || busy || pending || Boolean(lastFailure?.recoveryRequired)
+      const installBlocked = !status?.installAvailable || busy || pending || Boolean(lastFailure?.recoveryRequired && !lastFailure.retryableInstall)
       const absoluteDestination = status?.platform === 'win32'
         ? /^[A-Za-z]:[\\/]/.test(destination.trim())
         : destination.trim().startsWith('/')
@@ -864,18 +946,21 @@ window.__ModuleLoader__.load({
           h('span', { className: 'pb-bar-text' }),
           h('button', { type: 'button', className: 'pb-btn', disabled: busy, onClick: () => void openOriginal() }, t('openOriginal')),
         ) : blocked ? h('p', { className: 'pb-error' }, blocked) : h('div', { className: 'pb-bar' },
-          h('span', { className: 'pb-bar-text' },
-            next && pending && !nextUpdatePreparation ? t(status.lastResult?.mode === 'uninstall' ? 'nextUninstallQuit' : 'nextQuit') : status?.lastResult?.mode === 'install' ? `${t('current')} · ${currentLabel ? t(currentLabel) : current}` : manualQuitPending ? t('quitHint') : applied === null ? (pending ? t('restarting') : `${t('current')} · ${currentLabel ? t(currentLabel) : current}`) : applied.closesApp ? t('restarting') : t('quitHint'),
+          h('span', { className: 'pb-bar-text', role: 'status' },
+            switchStatus(),
             ...(applied?.warnings ?? []).map((warning) => h('span', { key: warning, style: { display: 'block', opacity: 0.75 } }, `• ${warning}`)),
           ),
-          applied !== null && !manualQuitPending ? null : h('div', { className: 'pb-actions' }, ...options.map(({ name, action }) =>
+          (switchPending || applied !== null) && !manualQuitPending ? null : h('div', { className: 'pb-actions' }, ...options.map(({ name, action }) =>
             h('button', { key: name, type: 'button', className: 'pb-btn', disabled: busy || (pending && !manualQuitPending) || !!updateAction || updating || lastFailure?.recoveryRequired, onClick: () => void apply(name) }, t(action)))),
+          switchPending ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: busy || cancellingSwitch,
+            onClick: () => void cancelSwitch() }, t('cancelSwitch')) : null,
         ),
+        status?.lastResult?.status === 'cancelled' ? h('p', { className: 'pb-sub', role: 'status' }, t('switchCancelled')) : null,
         lastFailure ? h('div', { className: 'pb-error', role: 'alert' },
           h('strong', null, t(lastFailure.code === 'relaunch-failed' ? 'relaunchFailure'
             : ['install', 'relocate', 'uninstall'].includes(lastFailure.mode) ? 'lastOperationFailure' : 'lastFailure')),
           h('div', null, lastFailure.message),
-          lastFailure.recoveryRequired ? h('div', null, t('recoveryRequired')) : null,
+          lastFailure.recoveryRequired && !lastFailure.retryableInstall ? h('div', null, t('recoveryRequired')) : null,
           h('div', null, t('logLocation') + (lastFailure.logPath || status.logPath || '')),
           diagnosticLog ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', onClick: copyLogs }, t('copyLogs')) : null,
           logCopy ? h('div', { role: 'status' }, t(logCopy)) : null,

@@ -1,6 +1,6 @@
 import { preserveInstallationFonts } from './preserve-font-assets.mjs'
 import { beginDesktopProfileInstallation, clearUninstalledInstallationRecord } from './desktop-profile-installation.mjs'
-import { assertLauncherSlotAvailable, hasNextTavern, LAUNCHER_BUNDLE, launcherBundles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
+import { assertStandaloneIdle, assertLauncherSlotAvailable, hasNextTavern, LAUNCHER_BUNDLE, launcherBundles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 import { assertDesktopStopped, importUserHome } from './import-user-home.mjs'
 import { randomUUID } from 'node:crypto'
 import installationState from './installation-state.cjs'
@@ -353,14 +353,8 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
   }
   requireCommand('pnpm', '请运行 npm install -g pnpm')
   verifySource()
-  if (existsSync(path.join(LOG_DIR, 'tavern.pid.json'))) {
-    if (host === 'cli') await stopService()
-    else if (host === 'desktop' || host === 'next') {
-      try { await stopService({ onlyRecorded: true }) } catch (error) {
-        console.warn(`停止已有独立酒馆服务失败（继续安装）：${error?.message || error}`)
-      }
-    }
-  }
+  if (host === 'cli' && existsSync(path.join(LOG_DIR, 'tavern.pid.json'))) await stopService()
+  if (host === 'desktop' || host === 'next') assertStandaloneIdle(DSH_ROOT)
   if (host === 'cli' && migrateCliHome({ source: LEGACY_DSH_ROOT, target: DSH_ROOT })) {
     console.log(`已复制旧 CLI 配置与游戏数据到 ${DSH_ROOT}；原数据保持不变。`)
     if (!isKeepCliRuntime()) guardProfileStorageForDshVersion({ dshVersion: adaptedDshVersion })
@@ -388,7 +382,7 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
     }
     // DSH_TAVERN_UNIFIED_DESKTOP: both desktop hosts publish the same profile and launcher.
     if (host === 'desktop' || host === 'next') {
-      const launcherGate = host === 'next' && process.env.DSH_TAVERN_LAUNCHER_INSTALL === '1' ? process.env.DSH_TAVERN_PUBLISH_GATE : undefined
+      const launcherGate = (host === 'desktop' || host === 'next') && process.env.DSH_TAVERN_LAUNCHER_INSTALL === '1' ? process.env.DSH_TAVERN_PUBLISH_GATE : undefined
       const checkStopped = prepared ? allowedPid => assertDesktopStopped([DSH_ROOT], { requireGuiClosed: true, guiRoot, preparingForPid: allowedPid,
         nextUpdate: { app: prepared.app, profile: PROFILE_DIR, original: path.join(DSH_ROOT, 'profiles', 'desktop') } }) : undefined
       bridge = beginDesktopProfileInstallation({ home: DSH_ROOT, sourceRoot: SOURCE_ROOT, host, guiRoot,

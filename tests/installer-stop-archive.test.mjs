@@ -28,7 +28,8 @@ for (const legacy of [false, true]) test(`installer stops the prior CLI and can 
   const entries = []
   const files = []
   const bootFiles = ['bin/stop-recorded-cli.mjs', 'bin/service-stop.mjs',
-    'bin/service-address.mjs', 'bin/service-process-identity.mjs', 'bin/official-desktop-runtime.cjs']
+    'bin/service-address.mjs', 'bin/service-process-identity.mjs', 'bin/official-desktop-runtime.cjs',
+    'tavern-plugin/packages/dsh-tavern/lib/windows-cim-process.mjs']
   for (const file of ['package.json', 'install.sh', 'install.ps1', ...(legacy ? [] : bootFiles)]) {
     const bytes = await readFile(new URL(file, repo))
     files.push({ path: file, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })

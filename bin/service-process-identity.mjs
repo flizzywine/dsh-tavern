@@ -4,21 +4,12 @@ import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import desktopRuntime from './official-desktop-runtime.cjs'
+import { readWindowsCimProcess, windowsCimProcessProbe } from '../tavern-plugin/packages/dsh-tavern/lib/windows-cim-process.mjs'
 
 const probeOptions = { encoding: 'utf8', windowsHide: true, timeout: 3000, maxBuffer: 16 * 1024 }
 
 export function windowsProcessProbe(pid) {
-  if (!Number.isSafeInteger(pid) || pid <= 1 || pid > 0xffffffff) throw new TypeError('Invalid process ID')
-  const script = `
-    $ErrorActionPreference = 'Stop'
-    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-    $row = Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId = ${pid}'
-    if ($null -ne $row) {
-      $created = ([DateTime]$row.CreationDate).ToUniversalTime().ToString('o')
-      [pscustomobject]@{pid = $row.ProcessId; command = $row.CommandLine; created = $created} | ConvertTo-Json -Compress
-    }
-  `
-  return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], probeOptions]
+  return windowsCimProcessProbe(pid, { includeCommandLine: true })
 }
 
 export function windowsCommandArgs(command) {
@@ -31,12 +22,8 @@ export function windowsCommandArgs(command) {
 function desktopProcess(pid, platform, run) {
   try {
     if (platform === 'win32') {
-      const { stdout, status } = run(...windowsProcessProbe(pid))
-      if (status !== 0) return null
-      if (!stdout.trim()) return { exited: true }
-      const value = JSON.parse(stdout)
-      if (value.pid !== pid || !Number.isFinite(Date.parse(value.created)) || typeof value.command !== 'string' || !value.command) return null
-      return value
+      const value = readWindowsCimProcess(pid, run(...windowsProcessProbe(pid)))
+      return value?.exited || (typeof value?.command === 'string' && value.command) ? value : null
     }
     // -ww keeps the command intact even when its installation path is long.
     const { stdout, status } = run('/bin/ps', ['-ww', '-p', String(pid), '-o', 'state=', '-o', 'lstart=', '-o', 'command='],
