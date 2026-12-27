@@ -405,7 +405,7 @@
     phone.addEventListener('animationend',event=>{if(event.target===phone)phone.classList.remove('handover');});
     handover.onclick=event=>{event.stopPropagation();endHandover();};
     // A switch hands over that phone, unlocked to its home screen; the host keeps the choice until the story brings a new
-    // phone line (which opens Messages on whichever phone receives it).
+    // phone line (which opens Messages on the phone following the exchange).
     function switchPhone(id) {
         if(!id || id===owner())return;
         pendingPhone=id;switched=true;
@@ -884,6 +884,7 @@
     island.onclick=openFromIsland;
     island.onkeydown=event=>{if(event.key==='Enter' || event.key===' '){event.preventDefault();openFromIsland();}};
     const collapse=()=>send('action',{action:'collapse'});
+    $('accounts-exit').onclick=collapse;
     $('toggle').onclick=()=>{if(navigable())go('list');else send('action',{action:presentation.state==='open'?'collapse':'open'});};
     // Clicking the live conversation reads on, as the dialogue box does; the list, other threads, the home screen and
     // Settings never do.

@@ -126,7 +126,7 @@ export function createStreamingPackDirector({input, identity, runAgent, current,
       const thread = conversationFor(epoch)
       // Dev diagnostics (request log): how long this window waited for its preparation.
       const preparation = {waitMs:Math.round(performance.now() - preparing),early:!!earlyInput}
-      try { if (!imageFailure) await runAgent({...wire, signal, task:'stage-director', selection:first.selection, temperature:0.2, window:{first:paragraphs[0].at,through:last}, preparation, ...(thread ? {conversation:thread} : {}),
+      try { if (!imageFailure) await runAgent({...wire, signal, task:'stage-director', selection:first.selection, window:{first:paragraphs[0].at,through:last}, preparation, ...(thread ? {conversation:thread} : {}),
         persistent:false,webSearchEnabled:false,stopToolsWhen:tx.terminal,acceptWithoutText:() => lastReply !== undefined,
         onToolCall(call) {
           const pending = chain.then(() => {

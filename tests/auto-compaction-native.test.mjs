@@ -13,6 +13,92 @@ import { readHostSessionEvents, withHostAgent, withHostSession } from '../tavern
 import { createBackgroundNativeRuntime } from './fixtures/background-native-runtime.mjs'
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
 
+test('registered round strategies dispatch real story and clerk summaries independently', native, async t => {
+  const { createTavernPluginApi } = await import('../tavern-plugin/lib/plugin-api.js')
+  const { createBackgroundAgentSessions, executeBackgroundCompaction } = await import('../tavern-plugin/lib/background-agent-sessions.js')
+  const { installTavernCompaction } = await import('../tavern-plugin/lib/host/compaction.js')
+  const { createPlayHandlers } = await import('../tavern-plugin/lib/rpc/play.js')
+  const boot = pathToFileURL(process.env.DSH_BOOT_MODULE)
+  const { BasicCompactionEngine } = await import(new URL('../../dsh-compaction-basic/lib/index.js', boot))
+  const { CommandRuntime } = await import(new URL('../../dsh-commands/lib/index.js', boot))
+  const command = await import(new URL('../../dsh-command-compact/lib/index.js', boot))
+  let ctx, compaction
+  const requests = []
+  const fixture = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
+    setupHost(value) {
+      ctx = value
+      new BasicCompactionEngine(ctx, { auto: false })
+      new CommandRuntime(ctx)
+      command.apply(ctx)
+    },
+    beforeModelRequest(input) { if (input.purpose === 'compaction') requests.push(input.sessionId) },
+  })
+  t.after(() => fixture.dispose())
+  const gameId = 'scene-parent', clerk = 'strategy-clerk', owner = 'strategy-fixture'
+  const agent = ctx.agents.get(gameId), selection = { provider: 'scene-fixture', model: 'fixture-text' }
+  const round = turn => [{ role: 'user', turn, text: '继续' }, { role: 'assistant', turn, text: ('剧情 ' + turn + '。').repeat(150) }]
+  let chat = { id: 'game', mode: 'story', sessionId: gameId, messages: [1, 2, 3].flatMap(round),
+    timeline: { branchId: 'main', participants: { background: { sessionId: clerk } } } }
+  const api = createTavernPluginApi({
+    resolveGame: async id => id === gameId ? { sessionId: id, chatId: chat.id } : null,
+    runningUserPlugins: new Map([[owner, { runtimeName: owner, origin: 'global' }]]),
+  })
+  const caller = Object.assign(Object.create(api.service), { ctx: { fiber: { name: owner } } })
+  let policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'rounds', rounds: 2 } }
+  const revoke = caller.compactionPolicy({ resolve: () => policy })
+  t.after(revoke)
+  const backgroundAgentRunner = createBackgroundAgentSessions({
+    agents: ctx.agents, id: () => clerk, resolveModelSelection: async () => selection,
+    async compactAgent(agent, signal) {
+      await compaction.configureAgentCompaction(agent)
+      return executeBackgroundCompaction(agent, signal)
+    },
+  }, { setup: () => () => {}, async execute({ agent }) {
+    for (let turn = 1; turn <= 3; turn++) {
+      agent.followup({ id: 'clerk-' + turn, role: 'user', content: [{ type: 'text', text: ('书记事实 ' + turn + '。').repeat(150) }], source: { kind: 'human' } })
+      await agent.whenIdle()
+    }
+  } })
+  t.after(() => backgroundAgentRunner.dispose())
+  await backgroundAgentRunner.run({ sessionId: gameId, task: 'settlement', persistent: true, selection })
+  ctx.on('tavern/resolve-compaction', () => ctx.get('compaction'))
+  const read = async id => id === gameId ? structuredClone(chat) : null
+  const settings = { contextCompaction: { mode: 'manual', retainRounds: 0 } }
+  compaction = installTavernCompaction(ctx, {
+    getPluginApi: () => api, modelSelection: () => selection, readTavernSettings: async () => settings,
+    agentRegistry: new Map(), backgroundAgentRunner, chatForSession: read,
+    chatHeaderForSession: read, sessionStateForSession: read, taskStateReader: { forSession: read },
+    foregroundSessionHost: { sessions: ctx.sessions, agents: ctx.agents }, wholeReads: { allow: (_label, run) => run() },
+    updateChat: async (_id, update) => { chat = update(structuredClone(chat)) ?? chat; return structuredClone(chat) },
+    backgroundTasks: { activity: () => ({}), exclusive: (_id, work) => work() },
+    sessionSignals: { publish() {} }, storyEvents: { emit() {} }, runtimePrompt: () => '请总结剧情。', str: String,
+  })
+  await compaction.autoCompaction.run(gameId, { agent })
+  chat.messages.push(...round(4))
+  const foreground = await compaction.autoCompaction.run(gameId, { agent })
+  assert.equal(foreground.foreground.status, 'succeeded')
+  assert.equal(foreground.background.status, 'skipped')
+  assert.deepEqual(requests, ['tavern-compaction:' + gameId])
+  assert.ok(chat.compaction?.volumes?.length)
+  chat.messages.push(...round(5))
+  policy = { ...policy, foreground: { mode: 'off' } }
+  const background = await compaction.autoCompaction.run(gameId, { agent })
+  assert.equal(background.foreground.status, 'skipped')
+  assert.equal(background.background.status, 'succeeded', background.background.message)
+  assert.deepEqual(requests, ['tavern-compaction:' + gameId, clerk])
+  assert.ok(fixture.traceEvents(clerk).some(event => event.type === 'compaction/summary'))
+  assert.equal(chat.timeline.participants.background.requiresNewSessionOnRewind, true)
+
+  revoke()
+  chat.messages.push(...round(6))
+  assert.equal(await compaction.autoCompaction.run(gameId, { agent }), null, 'unload restores manual mode')
+  const play = createPlayHandlers({ ...compaction, chatForSession: read, str: String })
+  const { result } = await play.runCompaction({ sessionId: gameId })
+  assert.equal(result.foreground.status, 'succeeded')
+  assert.equal(requests.filter(id => id === 'tavern-compaction:' + gameId).length, 2)
+  assert.deepEqual(settings, { contextCompaction: { mode: 'manual', retainRounds: 0 } })
+})
+
 test('cold native compaction shares its configured writer and keeps it through compaction', native, async t => {
   let ctx
   const fixture = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, { setupHost(value) { ctx = value } })
