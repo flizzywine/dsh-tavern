@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import test from 'node:test'
 import { openTavernWindow } from '../bin/tavern-window.mjs'
 import { startService } from '../bin/service-lifecycle.mjs'
+import { acquirePendingLock } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { assertStandaloneIdle } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -213,6 +214,88 @@ test('assertStandaloneIdle 根据进程身份区分复用 PID、同进程与未�
     () => assertStandaloneIdle(root, { platform: 'linux', kill: alive, probe: () => ({ startToken: '12345' }) }),
     error => error.code === 'standalone-busy' && error.message.includes(file),
   )
+
+  // 格式损坏的 startToken（含错误类型、空值、无效日期、跨平台格式）必须 fail closed 为 standalone-unknown，
+  // 不得视为 PID 复用，也不得回退到 startedAt 或调用 probe。
+  const badStartTokens = [
+    ['win32', 'corrupt'],
+    ['win32', ''],
+    ['win32', '   '],
+    ['win32', 123],
+    ['win32', null],
+    ['win32', {}],
+    ['win32', '2026-99-99T00:00:00Z'],
+    ['win32', '2026-02-30T00:00:00Z'],
+    ['win32', '2026-02-29T00:00:00Z'],
+    ['win32', '2026-04-31T00:00:00Z'],
+    ['win32', '2026-12-27T24:00:00Z'],
+    ['win32', '12345'],
+    ['darwin', '12345'],
+    ['linux', '2026-12-27T04:00:00Z'],
+    ['linux', '0'],
+    ['freebsd', '12345'],
+  ]
+  for (const [platform, badToken] of badStartTokens) {
+    const raw = JSON.stringify({ pid: process.pid, startToken: badToken, startedAt: '2026-12-27T04:00:00Z' })
+    writeFileSync(file, raw)
+    let called = false
+    assert.throws(
+      () => assertStandaloneIdle(root, {
+        platform,
+        kill: alive,
+        probe: () => { called = true; return { created: '2026-12-27T05:00:00Z', startToken: '99999' } },
+      }),
+      error => error.code === 'standalone-unknown' && error.message.includes(file),
+    )
+    assert.equal(called, false, `platform=${platform} token=${JSON.stringify(badToken)} 不应调用 probe`)
+    assert.equal(readFileSync(file, 'utf8'), raw)
+  }
+
+  // 缺少 startToken 但 startedAt 格式损坏时必须 fail closed 为 standalone-unknown。
+  for (const badStartedAt of [
+    'not-a-date', 123, null, '',
+    '2026-02-30T00:00:00Z', '2026-02-29T00:00:00Z', '2026-04-31T00:00:00Z',
+    '2026-12-27T24:00:00Z', '2026-12-27T23:59:59+24:00', '2026-12-27T23:59:59+08:60',
+  ]) {
+    const raw = JSON.stringify({ pid: process.pid, startedAt: badStartedAt })
+    writeFileSync(file, raw)
+    let called = false
+    assert.throws(
+      () => assertStandaloneIdle(root, {
+        platform: 'win32',
+        kill: alive,
+        probe: () => { called = true; return { created: '2026-12-27T05:00:00Z' } },
+      }),
+      error => error.code === 'standalone-unknown' && error.message.includes(file),
+    )
+    assert.equal(called, false)
+    assert.equal(readFileSync(file, 'utf8'), raw)
+  }
+
+  // probe 返回畸形结果（含不存在的日历日期或 24 点）时必须 fail closed 为 standalone-busy，不得当作 PID 复用。
+  writeFileSync(file, JSON.stringify({ pid: process.pid, startToken: token }))
+  for (const badCreated of ['garbage', '2026-02-30T00:00:00Z', '2026-02-29T00:00:00Z', '2026-04-31T00:00:00Z', '2026-12-27T24:00:00Z']) {
+    assert.throws(
+      () => assertStandaloneIdle(root, { platform: 'win32', kill: alive, probe: () => ({ created: badCreated }) }),
+      error => error.code === 'standalone-busy' && error.message.includes(file),
+    )
+  }
+  writeFileSync(file, JSON.stringify({ pid: process.pid, startToken: '12345' }))
+  assert.throws(
+    () => assertStandaloneIdle(root, { platform: 'linux', kill: alive, probe: () => ({ startToken: 'abc' }) }),
+    error => error.code === 'standalone-busy' && error.message.includes(file),
+  )
+
+  // 合法闰日 2024-02-29 正常放行/拦截。
+  const leapToken = '2024-02-29T00:00:00Z'
+  writeFileSync(file, JSON.stringify({ pid: process.pid, startToken: leapToken }))
+  assert.doesNotThrow(() => assertStandaloneIdle(root, {
+    platform: 'win32', kill: alive, probe: () => ({ created: '2024-03-01T00:00:00Z' }),
+  }))
+  assert.throws(
+    () => assertStandaloneIdle(root, { platform: 'win32', kill: alive, probe: () => ({ created: leapToken }) }),
+    error => error.code === 'standalone-busy' && error.message.includes(file),
+  )
 })
 
 test('桌面安装和更新也必须检查独立服务，不能静默停服', () => {
@@ -252,6 +335,88 @@ test('startService 拦截未完成的安装管理记录，并允许已结束记�
     assert.deepEqual(result, { ok: true })
     assert.equal(existsSync(path.join(stateDir, 'pending')), false)
   }
+})
+
+test('startService 和 acquirePendingLock 拦截未完成的旧版 install.json（无 pending 目录），允许已结束记录继续', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-install-journal-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const stateDir = path.join(root, 'profile-bridge')
+  const journal = path.join(stateDir, 'install.json')
+  mkdirSync(stateDir, { recursive: true })
+  const profileDir = path.join(root, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+
+  for (const content of [JSON.stringify({ phase: 'preparing', actions: [] }), '{', 'null']) {
+    writeFileSync(journal, content)
+    assert.throws(
+      () => acquirePendingLock(stateDir),
+      error => error.code === 'recovery-required' && error.recoveryRequired === true && error.message.includes(journal),
+    )
+    await assert.rejects(
+      startService({ host: 'desktop', root, profileDir, startProfile: async () => assert.fail('must not start') }),
+      error => error.code === 'recovery-required' && error.recoveryRequired === true && error.message.includes(journal),
+    )
+    assert.equal(existsSync(path.join(stateDir, 'pending')), false)
+  }
+
+  for (const phase of ['completed', 'rolled-back']) {
+    writeFileSync(journal, JSON.stringify({ phase, actions: [] }))
+    const claimed = acquirePendingLock(stateDir)
+    rmSync(claimed.lock, { recursive: true, force: true })
+    let started = false
+    const result = await startService({
+      host: 'desktop',
+      root,
+      profileDir,
+      startProfile: async () => { started = true; return { ok: true } },
+    })
+    assert.equal(started, true)
+    assert.deepEqual(result, { ok: true })
+    assert.equal(existsSync(path.join(stateDir, 'pending')), false)
+  }
+
+  // 正在进行的安装持有存活 pending（mode: 'install'）或 install-pending（request.json mode: 'install'）时，
+  // 即使 install.json 为 preparing 也应报告 busy 而非 recovery-required；若 PID 已死则报告 recovery-required 且不归档。
+  writeFileSync(journal, JSON.stringify({ phase: 'preparing', actions: [] }))
+  const pendingDir = path.join(stateDir, 'pending')
+  mkdirSync(pendingDir, { recursive: true })
+  writeFileSync(path.join(pendingDir, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now(), mode: 'install' }))
+  assert.throws(
+    () => acquirePendingLock(stateDir, { alive: () => true }),
+    error => error.code === 'busy' && /正在安装或更新桌面配置/.test(error.message),
+  )
+  await assert.rejects(
+    startService({ host: 'desktop', root, profileDir, alive: () => true, startProfile: async () => assert.fail('must not start') }),
+    error => error.code === 'busy' && /正在安装或更新桌面配置/.test(error.message),
+  )
+  assert.throws(
+    () => acquirePendingLock(stateDir, { alive: () => false }),
+    error => error.code === 'recovery-required' && error.recoveryRequired === true,
+  )
+  await assert.rejects(
+    startService({ host: 'desktop', root, profileDir, alive: () => false, startProfile: async () => assert.fail('must not start') }),
+    error => error.code === 'recovery-required' && error.recoveryRequired === true,
+  )
+  assert.equal(existsSync(pendingDir), true, '死进程的中断安装锁不应被 startService 归档')
+  rmSync(pendingDir, { recursive: true, force: true })
+
+  const installPendingDir = path.join(stateDir, 'install-pending')
+  mkdirSync(installPendingDir, { recursive: true })
+  writeFileSync(path.join(installPendingDir, 'request.json'), JSON.stringify({ mode: 'install' }))
+  writeFileSync(path.join(installPendingDir, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }))
+  assert.throws(
+    () => acquirePendingLock(stateDir, { alive: () => true }),
+    error => error.code === 'busy' && /正在安装或更新桌面配置/.test(error.message),
+  )
+  await assert.rejects(
+    startService({ host: 'desktop', root, profileDir, alive: () => true, startProfile: async () => assert.fail('must not start') }),
+    error => error.code === 'busy' && /正在安装或更新桌面配置/.test(error.message),
+  )
+  assert.throws(
+    () => acquirePendingLock(stateDir, { alive: () => false }),
+    error => error.code === 'recovery-required' && error.recoveryRequired === true,
+  )
+  rmSync(installPendingDir, { recursive: true, force: true })
 })
 
 test('startService 在 profiles/desktop 存在但 PROFILE_DIR 缺失时不会抛出 ENOENT', async t => {

@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { existsSync, mkdirSync, writeFileSync, lstatSync, renameSync, symlinkSync, unlinkSync, readFileSync, readdirSync, realpathSync, statSync, rmSync, copyFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync, lstatSync, renameSync, rmdirSync, symlinkSync, unlinkSync, readFileSync, readdirSync, realpathSync, statSync, rmSync, copyFileSync } from 'node:fs'
 import { basename, join, dirname, resolve, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { trustedHome, withinPath } from './trusted-home.mjs'
@@ -383,10 +383,30 @@ export function confirmNextUpdate(paths, stamp) {
   return { confirmed: true }
 }
 
+const SYNC_SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4))
+
+function retryWin32Sync(fn) {
+  for (let attempt = 0; attempt <= 5; attempt += 1) {
+    try {
+      return fn()
+    } catch (error) {
+      if (process.platform === 'win32' && attempt < 5 && ['EBUSY', 'EPERM', 'EACCES'].includes(error?.code)) {
+        Atomics.wait(SYNC_SLEEP_BUFFER, 0, 0, 50)
+        continue
+      }
+      throw error
+    }
+  }
+}
+
 function pendingIsStale(lock, alive, now) {
   const worker = readJson(join(lock, 'worker.json'))
   const pid = worker?.pid
-  if (Number.isInteger(pid) && pid > 1) return !alive(pid)
+  if (Number.isInteger(pid) && pid > 1) {
+    if (!alive(pid)) return true
+    if (worker.mode === 'next-switch' && Number.isFinite(worker.startedAt) && now() - worker.startedAt > DESKTOP_EXIT_WAIT_MS) return true
+    return false
+  }
   // Locks written by older versions carry no worker pid. Keep them while the
   // app they were waiting for is still running; otherwise only age can tell.
   const request = readJson(join(lock, 'request.json'))
@@ -423,8 +443,17 @@ function archiveStale(lock, stateDir, now, keep) {
 }
 
 function busyError(lock, detail = '') {
-  if (detail === '' && readJson(join(lock, 'worker.json'))?.mode === 'standalone-start') {
-    return Object.assign(new Error(`独立酒馆服务正在启动，请稍后再试；若启动已异常中断，重试时系统会自动清理陈旧记录（${lock}）。`), { code: 'busy' })
+  if (detail === '') {
+    const mode = readJson(join(lock, 'worker.json'))?.mode ?? readJson(join(lock, 'request.json'))?.mode
+    if (mode === 'standalone-start') {
+      return Object.assign(new Error(`独立酒馆服务正在启动，请稍后再试；若启动已异常中断，重试时系统会自动清理陈旧记录（${lock}）。`), { code: 'busy' })
+    }
+    if (mode === 'next-switch') {
+      return Object.assign(new Error(`NEXT 正在切换配置，请稍后再试；若切换已中断，重试时系统会自动清理陈旧记录（${lock}）。`), { code: 'busy' })
+    }
+    if (mode === 'install') {
+      return Object.assign(new Error(`正在安装或更新桌面配置，请稍后再试；若安装已异常中断，重试时系统会自动清理陈旧记录（${lock}）。`), { code: 'busy' })
+    }
   }
   const suffix = detail === '' ? '' : `；${detail}`
   return Object.assign(new Error(`已有一个切换在等待桌面退出（最长两分钟），请稍后再试${suffix}；若桌面已退出且超过三分钟，重试时系统会自动清理陈旧记录（${lock}）。`), { code: 'busy' })
@@ -433,12 +462,13 @@ function busyError(lock, detail = '') {
 /**
  * Claim the single pending slot, archiving a lock whose helper is gone.
  * @param {string} stateDir - profile-bridge state directory.
- * @param {{ alive?: Function, now?: Function, keep?: number }} [options] - test seams.
+ * @param {{ alive?: Function, now?: Function, keep?: number, installing?: boolean, allowInterruptedInstall?: boolean }} [options] - test seams.
  * @returns {{ lock: string, reclaimed: boolean }} claimed lock and whether an old one was archived.
  */
-export function acquirePendingLock(stateDir, { alive = processAlive, now = Date.now, keep = STALE_LIMIT, installing = false } = {}) {
+export function acquirePendingLock(stateDir, { alive = processAlive, now = Date.now, keep = STALE_LIMIT, installing = false, allowInterruptedInstall = false } = {}) {
   trustedHome(dirname(resolve(stateDir))).ordinary(stateDir)
   assertBridgeUpdateComplete(stateDir)
+  if (!allowInterruptedInstall) assertInstallJournalComplete(stateDir, alive)
   mkdirSync(stateDir, { recursive: true })
   // The standalone installer rejects pending profile switches. Its own
   // installation lease still protects the files while the launcher waits.
@@ -470,6 +500,82 @@ export function acquirePendingLock(stateDir, { alive = processAlive, now = Date.
   throw busyError(lock)
 }
 
+function releaseLockDir(stateDir, lock, expectedToken) {
+  if (!present(lock)) return false
+  const worker = readJson(join(lock, 'worker.json'))
+  if (worker?.mode !== 'next-switch' || worker.pid !== process.pid || worker.token !== expectedToken || present(join(lock, 'request.json'))) {
+    return false
+  }
+  const releasing = join(stateDir, `.pending-releasing-${process.pid}-${randomUUID()}`)
+  let targetDir = lock
+  try {
+    retryWin32Sync(() => renameSync(lock, releasing))
+    targetDir = releasing
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false
+  }
+  try { unlinkSync(join(targetDir, 'worker.json')) } catch {}
+  try { retryWin32Sync(() => rmdirSync(targetDir)) } catch {}
+  return true
+}
+
+export function beginNextSwitch(paths, { target, validate, alive = processAlive, now = Date.now }) {
+  if (paths?.host !== 'next') {
+    throw Object.assign(new Error('仅 NEXT 宿主支持原生配置切换锁。'), { code: 'bad-target' })
+  }
+  assertManagementJournalComplete(paths.stateDir)
+  if (readLastResult(paths.stateDir, { alive, now })?.recoveryRequired) {
+    throw Object.assign(new Error('上次切换需要检查入口与备份，未安排新切换。'), { code: 'recovery-required', recoveryRequired: true })
+  }
+  const pendingDir = join(paths.stateDir, 'pending')
+  let lock
+  let reused = false
+  try {
+    ({ lock } = acquirePendingLock(paths.stateDir, { alive, now }))
+  } catch (error) {
+    if (error?.code !== 'busy') throw error
+    const workerFile = join(pendingDir, 'worker.json')
+    try { trustedHome(paths.home).ordinary(workerFile) } catch { throw error }
+    const worker = readJson(workerFile)
+    if (present(join(paths.stateDir, 'install-pending')) || present(join(pendingDir, 'request.json'))
+        || worker?.mode !== 'next-switch' || worker.pid !== process.pid) {
+      throw error
+    }
+    lock = pendingDir
+    reused = true
+  }
+  const token = randomUUID()
+  try {
+    writeJsonAtomic(join(lock, 'worker.json'), { pid: process.pid, startedAt: now(), mode: 'next-switch', target, token })
+  } catch (error) {
+    if (!reused) {
+      try { rmSync(lock, { recursive: true, force: true }) } catch {}
+    }
+    throw error
+  }
+  try {
+    const validated = validate()
+    return { target: validated.name, token }
+  } catch (error) {
+    releaseLockDir(paths.stateDir, lock, token)
+    throw error
+  }
+}
+
+export function releaseNextSwitch(paths, token) {
+  if (paths?.host !== 'next') {
+    throw Object.assign(new Error('仅 NEXT 宿主支持释放原生配置切换锁。'), { code: 'bad-target' })
+  }
+  const value = String(token || '')
+  if (!/^[0-9a-f-]{36}$/.test(value)) {
+    throw Object.assign(new Error('切换凭据无效。'), { code: 'bad-request' })
+  }
+  const lock = join(paths.stateDir, 'pending')
+  trustedHome(paths.home).ordinary(join(lock, 'worker.json'))
+  const released = releaseLockDir(paths.stateDir, lock, value)
+  return { released }
+}
+
 function assertBridgeUpdateComplete(stateDir) {
   const file = join(stateDir, 'bridge-update.json')
   if (!present(file)) return
@@ -479,6 +585,48 @@ function assertBridgeUpdateComplete(stateDir) {
     if (record.schemaVersion === 1 && ['completed', 'rolled-back'].includes(record.phase)) return
   } catch {}
   throw Object.assign(new Error(`原版切换组件更新尚未安全结束，未安排切换；重新运行安装器会自动恢复中断的更新（记录：${file}）。`), { code: 'recovery-required', recoveryRequired: true })
+}
+
+function liveInstallLock(stateDir, alive) {
+  const trust = trustedHome(dirname(resolve(stateDir)))
+  const pending = join(stateDir, 'pending')
+  try {
+    if (present(pending) && !present(join(pending, 'request.json'))) {
+      const workerFile = join(pending, 'worker.json')
+      trust.ordinary(workerFile)
+      const worker = readJson(workerFile)
+      if (worker?.mode === 'install' && Number.isInteger(worker.pid) && worker.pid > 1 && alive(worker.pid)) return pending
+    }
+  } catch {}
+  const installPending = join(stateDir, 'install-pending')
+  try {
+    if (present(installPending)) {
+      const requestFile = join(installPending, 'request.json')
+      const workerFile = join(installPending, 'worker.json')
+      trust.ordinary(requestFile)
+      trust.ordinary(workerFile)
+      const request = readJson(requestFile)
+      const worker = readJson(workerFile)
+      if (request?.mode === 'install' && Number.isInteger(worker?.pid) && worker.pid > 1 && alive(worker.pid)) return installPending
+    }
+  } catch {}
+  return undefined
+}
+
+function assertInstallJournalComplete(stateDir, alive = processAlive) {
+  const file = join(stateDir, 'install.json')
+  if (!present(file)) return
+  let record
+  try {
+    trustedHome(dirname(resolve(stateDir))).ordinary(file)
+    record = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {}
+  if (['completed', 'rolled-back'].includes(record?.phase)) return
+  if (record?.phase === 'preparing') {
+    const activeLock = liveInstallLock(stateDir, alive)
+    if (activeLock) throw busyError(activeLock)
+  }
+  throw Object.assign(new Error(`桌面安装事务尚未安全结束，未安排切换或启动；重新运行安装器会自动恢复中断的安装（记录：${file}）。`), { code: 'recovery-required', recoveryRequired: true })
 }
 
 function assertManagementJournalComplete(stateDir) {

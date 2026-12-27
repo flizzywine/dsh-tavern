@@ -9,6 +9,8 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { removeTreeSync } from '../bin/portable-fs.mjs'
+import { startService } from '../bin/service-lifecycle.mjs'
+import { DESKTOP_EXIT_WAIT_MS } from '../tavern-plugin/packages/dsh-tavern/lib/processes.mjs'
 import { switchProfile, renameWithRetry, readLastResult, scheduleSwitch, waitForExit } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { listBackups, validateTarget, validateSwitchBackup, statusPayload, listProfiles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 import { runSwitchJob } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
@@ -491,14 +493,122 @@ test('NEXT 在原生切换前重查目标插件文件和独立服务', async t =
     dsh: { profile: { bundles: ['dsh-tavern', 'dsh-tavern-plugin'] } } })
   putJson(join(dir, 'package.json'), { name: 'dsh-tavern-plugin' })
   for (const name of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml']) putJson(join(dir, name), {})
-  assert.equal((await check()).ok, true)
+  const ok = await check()
+  assert.equal(ok.ok, true)
+  assert.match(ok.value.token, /^[0-9a-f-]{36}$/)
   const pidFile = join(request.home, 'logs', 'tavern.pid.json')
   putJson(pidFile, { pid: process.pid })
   assert.equal((await check()).error.code, 'standalone-busy')
+  assert.equal(existsSync(join(request.stateDir, 'pending')), false)
   unlinkSync(pidFile)
   unlinkSync(join(dir, 'lib/client.js'))
   assert.equal((await check()).error.code, 'no-bridge')
+  assert.equal(existsSync(join(request.stateDir, 'pending')), false)
   assert.equal(listProfiles(paths).find(p => p.name === 'tavern').hasBridge, false)
+})
+
+test('NEXT 原生切换与 startService 双向互斥，支持显式释放、死进程与 TTL 过期回收', async t => {
+  const { request } = launcherStorageFixture(t, 'next')
+  const profile = { home: request.home, dir: request.liveDir, name: 'desktop' }
+  let handle
+  apply({
+    get: key => ({ profileContext: profile, desktopProfiles: { current: profile } })[key],
+    connection: { rpc: { handle: (_channel, handler) => { handle = handler } } },
+    effect() {},
+  })
+  const dir = join(request.targetDir, 'node_modules', 'dsh-tavern-plugin')
+  putJson(join(request.targetDir, 'package.json'), { name: 'dsh-profile-tavern',
+    dsh: { profile: { bundles: ['dsh-tavern', 'dsh-tavern-plugin'] } } })
+  putJson(join(dir, 'package.json'), { name: 'dsh-tavern-plugin' })
+  for (const name of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml']) putJson(join(dir, name), {})
+  const pending = join(request.stateDir, 'pending')
+  const pidFile = join(request.home, 'logs', 'tavern.pid.json')
+
+  // 1. startService 持有 standalone-start 锁（尚未写出 tavern.pid.json）-> check-next-switch（tavern/desktop）都报 busy。
+  let enteredStart
+  let allowStartFinish
+  const startReady = new Promise(resolve => { enteredStart = resolve })
+  const releaseStart = new Promise(resolve => { allowStartFinish = resolve })
+  const startTask = startService({
+    host: 'desktop',
+    root: request.home,
+    profileDir: request.targetDir,
+    startProfile: async ({ onLockReleasable }) => {
+      enteredStart()
+      await releaseStart
+      putJson(pidFile, { pid: process.pid })
+      await onLockReleasable()
+      return { started: true }
+    },
+  })
+  await startReady
+  for (const target of ['tavern', 'desktop']) {
+    const blocked = await handle('check-next-switch', { target })
+    assert.equal(blocked.ok, false)
+    assert.equal(blocked.error.code, 'busy')
+    assert.match(blocked.error.message, /独立酒馆服务正在启动/)
+  }
+  allowStartFinish()
+  assert.deepEqual(await startTask, { started: true })
+  const afterPid = await handle('check-next-switch', { target: 'tavern' })
+  assert.equal(afterPid.ok, false)
+  assert.equal(afterPid.error.code, 'standalone-busy')
+  assert.equal(existsSync(pending), false)
+  unlinkSync(pidFile)
+
+  // 2. check-next-switch 持有 next-switch 锁 -> startService 立即报 busy，不启动且不写 tavern.pid.json。
+  const acquired = await handle('check-next-switch', { target: 'tavern' })
+  assert.equal(acquired.ok, true)
+  const token = acquired.value.token
+  assert.match(token, /^[0-9a-f-]{36}$/)
+  await assert.rejects(
+    startService({
+      host: 'desktop',
+      root: request.home,
+      profileDir: request.targetDir,
+      startProfile: async () => assert.fail('must not start while NEXT is switching'),
+    }),
+    error => error.code === 'busy' && /NEXT 正在切换配置/.test(error.message),
+  )
+  assert.equal(existsSync(pidFile), false)
+
+  // 3. release-next-switch 错误 token 不会释放；正确 token 可释放。
+  const wrongRelease = await handle('release-next-switch', { token: '00000000-0000-0000-0000-000000000000' })
+  assert.deepEqual(wrongRelease, { ok: true, value: { released: false } })
+  assert.equal(existsSync(pending), true)
+  const rightRelease = await handle('release-next-switch', { token })
+  assert.deepEqual(rightRelease, { ok: true, value: { released: true } })
+  assert.equal(existsSync(pending), false)
+
+  // 4. 宿主 PID 已退出或 next-switch 锁超过 TTL 时，startService 可自动回收并成功启动。
+  const deadAcquired = await handle('check-next-switch', { target: 'tavern' })
+  assert.equal(deadAcquired.ok, true)
+  assert.deepEqual(await startService({
+    host: 'desktop',
+    root: request.home,
+    profileDir: request.targetDir,
+    alive: () => false,
+    startProfile: async () => ({ reclaimed: 'dead-pid' }),
+  }), { reclaimed: 'dead-pid' })
+  assert.equal(existsSync(pending), false)
+
+  const expiredAcquired = await handle('check-next-switch', { target: 'tavern' })
+  assert.equal(expiredAcquired.ok, true)
+  putJson(join(pending, 'worker.json'), {
+    pid: process.pid,
+    startedAt: Date.now() - DESKTOP_EXIT_WAIT_MS - 1000,
+    mode: 'next-switch',
+    target: 'tavern',
+    token: expiredAcquired.value.token,
+  })
+  assert.deepEqual(await startService({
+    host: 'desktop',
+    root: request.home,
+    profileDir: request.targetDir,
+    alive: () => true,
+    startProfile: async () => ({ reclaimed: 'ttl-expired' }),
+  }), { reclaimed: 'ttl-expired' })
+  assert.equal(existsSync(pending), false)
 })
 
 test('启动器破损的原版备份在退出前被拦截，等待期间损坏也不会覆盖当前入口', async t => {

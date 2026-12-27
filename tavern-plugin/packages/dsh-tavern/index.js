@@ -11,7 +11,7 @@ import { inspectInstallation, validateInstallationRequest } from './lib/installa
 import { readAchievementLibrary } from './lib/achievements.mjs'
 import { captureOwnedProcesses } from './lib/processes.mjs'
 import { prepareWindowsQuit, requestDesktopQuit } from './lib/quit.mjs'
-import { cancelSwitch, confirmNextUpdate, observeQuitAttempts, recordPendingQuitStatus, relaunchApp, scheduleSwitch } from './lib/helper.mjs'
+import { beginNextSwitch, cancelSwitch, confirmNextUpdate, observeQuitAttempts, recordPendingQuitStatus, relaunchApp, releaseNextSwitch, scheduleSwitch } from './lib/helper.mjs'
 import { createTavernShortcut } from './lib/shortcut.mjs'
 import { assertStandaloneIdle, validateSwitchBackup, canInstallTavern, detectAppExe, fail, isActiveTavern, isDesktopApp, isOfficialDesktopApp, isDesktopTavernWindow, launcherPaths, readLinkTarget, statusPayload, validateDesktopLaunch, validateLauncherStorage, validateOriginalRestore, validateTarget } from './lib/state.mjs'
 import { consumeProfileContinuation, initializeDefaultProfile, setDefaultProfile, startupSwitchMode } from './lib/startup-profile.mjs'
@@ -286,9 +286,21 @@ async function handleCall(ctx, endpoint, payload) {
     }
     if (endpoint === 'check-next-switch') {
       if (paths.host !== 'next' || !['desktop', 'tavern'].includes(payload?.target)) fail('bad-target', '请选择有效的 NEXT 配置。')
-      const target = validateTarget(paths, payload.target, process.execPath)
-      if (target.name === 'tavern') assertStandaloneIdle(paths.home)
-      return { ok: true, value: { target: target.name } }
+      return {
+        ok: true,
+        value: beginNextSwitch(paths, {
+          target: payload.target,
+          validate: () => {
+            const target = validateTarget(paths, payload.target, process.execPath)
+            if (target.name === 'tavern') assertStandaloneIdle(paths.home)
+            return target
+          },
+        }),
+      }
+    }
+    if (endpoint === 'release-next-switch') {
+      if (paths.host !== 'next') fail('bad-target', '仅 NEXT 宿主支持释放原生配置切换锁。')
+      return { ok: true, value: releaseNextSwitch(paths, payload?.token) }
     }
     if (endpoint === 'cancel-switch') return { ok: true, value: cancelSwitch(paths, payload?.stamp) }
     if (endpoint === 'set-default') {

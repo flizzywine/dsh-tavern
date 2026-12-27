@@ -382,7 +382,7 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
     }
     // DSH_TAVERN_UNIFIED_DESKTOP: both desktop hosts publish the same profile and launcher.
     if (host === 'desktop' || host === 'next') {
-      const launcherGate = host === 'next' && process.env.DSH_TAVERN_LAUNCHER_INSTALL === '1' ? process.env.DSH_TAVERN_PUBLISH_GATE : undefined
+      const launcherGate = (host === 'desktop' || host === 'next') && process.env.DSH_TAVERN_LAUNCHER_INSTALL === '1' ? process.env.DSH_TAVERN_PUBLISH_GATE : undefined
       const checkStopped = prepared ? allowedPid => assertDesktopStopped([DSH_ROOT], { requireGuiClosed: true, guiRoot, preparingForPid: allowedPid,
         nextUpdate: { app: prepared.app, profile: PROFILE_DIR, original: path.join(DSH_ROOT, 'profiles', 'desktop') } }) : undefined
       bridge = beginDesktopProfileInstallation({ home: DSH_ROOT, sourceRoot: SOURCE_ROOT, host, guiRoot,

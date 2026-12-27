@@ -411,6 +411,32 @@ test('NEXT 切入前发现独立酒馆正在运行时保留当前窗口', async 
   } finally { await page.dispose() }
 })
 
+test('NEXT 原生切换命令失败时释放切换锁并展示原错误', async () => {
+  const status = { host: 'next', activeName: 'desktop', appKind: 'desktop', desktopApp: true, profiles: [tavernProfile] }
+  const token = 'f12bdd91-b896-4288-a13e-400c499b5323'
+  const page = await mount(status, [], {
+    next: async command => {
+      assert.deepEqual(command, { type: 'switch', name: 'tavern' })
+      throw new Error('原生切换被拒绝')
+    },
+    rpc: async endpoint => {
+      if (endpoint === 'check-next-switch') return { ok: true, value: { target: 'tavern', token } }
+      if (endpoint === 'release-next-switch') return { ok: false, error: { message: '释放失败应被忽略' } }
+      return { ok: true, value: endpoint === 'status' ? status : [] }
+    },
+  })
+  try {
+    await page.act(async () => page.button().click())
+    assert.deepEqual(page.calls.slice(-2), [
+      ['check-next-switch', { target: 'tavern' }],
+      ['release-next-switch', { token }],
+    ])
+    assert.match(page.text(), /原生切换被拒绝/)
+    assert.doesNotMatch(page.text(), /释放失败应被忽略/)
+    assert.equal(page.button().disabled, false)
+  } finally { await page.dispose() }
+})
+
 test('NEXT 区分链接的原版 Profile 和无法切换的原版 Profile', async () => {
   const cases = [
     [[{ ...tavernProfile, name: 'desktop', isLink: true, linkTargetName: 'tavern' }], /官方 DeepSeek Harness.*酒馆启动器.*切回原版 DSH/],

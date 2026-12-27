@@ -294,6 +294,37 @@ function probeStandaloneProcess(pid, { platform = process.platform } = {}) {
   return null
 }
 
+const ISO_UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$/
+const ISO_TIMESTAMP_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/
+const LINUX_START_TOKEN_RE = /^[1-9]\d*$/
+
+function isValidCalendarTimestamp(match, offsetHour, offsetMinute) {
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false
+  if (hour > 23 || minute > 59 || second > 59) return false
+  if (offsetHour !== undefined && (Number(offsetHour) > 23 || Number(offsetMinute) > 59)) return false
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
+const isValidIsoUtc = value => {
+  if (typeof value !== 'string') return false
+  return isValidCalendarTimestamp(ISO_UTC_RE.exec(value)) && Number.isFinite(Date.parse(value))
+}
+const isValidIsoTimestamp = value => {
+  if (typeof value !== 'string') return false
+  const match = ISO_TIMESTAMP_RE.exec(value)
+  return isValidCalendarTimestamp(match, match?.[7], match?.[8]) && Number.isFinite(Date.parse(value))
+}
+const isValidLinuxStartToken = value => typeof value === 'string' && LINUX_START_TOKEN_RE.test(value)
+
 // A recorded service may still have active sessions. Only a definitely dead
 // PID or a process proven to have a different creation identity is harmless.
 // Never stop a service or mutate tavern.pid.json when opening a Profile.
@@ -307,24 +338,35 @@ export function assertStandaloneIdle(home, { platform = process.platform, kill =
     try { kill(record.pid, 0) } catch (error) {
       if (error?.code === 'ESRCH') return
     }
-    const hasStartToken = typeof record.startToken === 'string' && record.startToken.trim().length > 0
-    const hasStartedAt = (platform === 'win32' || platform === 'darwin')
-      && typeof record.startedAt === 'string'
-      && Number.isFinite(Date.parse(record.startedAt))
-    if (hasStartToken || hasStartedAt) {
+    const hasStartTokenField = Object.hasOwn(record, 'startToken') && record.startToken !== undefined
+    const hasStartedAtField = Object.hasOwn(record, 'startedAt') && record.startedAt !== undefined
+    if (hasStartTokenField) {
+      const validToken = platform === 'linux'
+        ? isValidLinuxStartToken(record.startToken)
+        : (platform === 'win32' || platform === 'darwin')
+          ? isValidIsoUtc(record.startToken)
+          : false
+      if (!validToken) {
+        fail('standalone-unknown', `服务记录中的启动标记无效，无法确认独立酒馆服务（PID ${record.pid}）是否已退出，请检查服务记录 ${file} 后重试。未结束任何进程。`)
+      }
       const result = (probe ?? probeStandaloneProcess)(record.pid, { platform })
       if (result?.exited) return
       if (platform === 'linux') {
-        if (hasStartToken && typeof result?.startToken === 'string' && result.startToken && result.startToken !== record.startToken) return
+        if (isValidLinuxStartToken(result?.startToken) && result.startToken !== record.startToken) return
       } else if (platform === 'win32' || platform === 'darwin') {
-        if (typeof result?.created === 'string' && result.created) {
-          if (hasStartToken) {
-            if (result.created !== record.startToken) return
-          } else if (hasStartedAt) {
-            const age = Date.parse(record.startedAt) - Date.parse(result.created)
-            const grace = platform === 'darwin' ? 3000 : 2000
-            if (Number.isFinite(age) && (age < -1 || age > grace)) return
-          }
+        if (isValidIsoUtc(result?.created) && result.created !== record.startToken) return
+      }
+    } else if (hasStartedAtField) {
+      if (!isValidIsoTimestamp(record.startedAt)) {
+        fail('standalone-unknown', `服务记录中的启动时间无效，无法确认独立酒馆服务（PID ${record.pid}）是否已退出，请检查服务记录 ${file} 后重试。未结束任何进程。`)
+      }
+      if (platform === 'win32' || platform === 'darwin') {
+        const result = (probe ?? probeStandaloneProcess)(record.pid, { platform })
+        if (result?.exited) return
+        if (isValidIsoUtc(result?.created)) {
+          const age = Date.parse(record.startedAt) - Date.parse(result.created)
+          const grace = platform === 'darwin' ? 3000 : 2000
+          if (Number.isFinite(age) && (age < -1 || age > grace)) return
         }
       }
     }

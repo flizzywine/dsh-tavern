@@ -717,7 +717,14 @@ window.__ModuleLoader__.load({
             if (typeof window.desktopNext?.command !== 'function') throw new Error(t('nextExplain'))
             const check = await call('check-next-switch', { target })
             if (check?.ok !== true) throw new Error(describeFailure(check?.error))
-            await window.desktopNext.command({ type: 'switch', name: target })
+            try {
+              await window.desktopNext.command({ type: 'switch', name: target })
+            } catch (error) {
+              if (check.value?.token) {
+                try { await call('release-next-switch', { token: check.value.token }) } catch {}
+              }
+              throw error
+            }
             return
           }
           const result = target === 'desktop' ? await call('unlink', {}) : await call('link', { target })

@@ -294,22 +294,38 @@ test('重试复用待完成切换时会重置退出检查，且 backupDir 不一
   assert.equal(host.listenerCount('message'), 0)
 })
 
-test('pending 锁标记 standalone-start 时 busy 错误提示独立服务正在启动', t => {
+test('pending 锁标记 standalone-start / next-switch / install 时 busy 错误提示准确，next-switch 支持 TTL 过期回收', t => {
   const stateDir = mkdtempSync(join(tmpdir(), 'pb-standalone-busy-'))
   t.after(() => rmSync(stateDir, { recursive: true, force: true }))
   const lock = join(stateDir, 'pending')
+  const startedAt = 1_700_000_000_000
   mkdirSync(lock, { recursive: true })
   assert.throws(() => acquirePendingLock(stateDir, { alive: () => true }), error => {
     assert.equal(error.code, 'busy')
     assert.match(error.message, /已有一个切换在等待桌面退出/)
     return true
   })
-  writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now(), mode: 'standalone-start' }))
-  assert.throws(() => acquirePendingLock(stateDir, { alive: () => true }), error => {
+  writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt, mode: 'standalone-start' }))
+  assert.throws(() => acquirePendingLock(stateDir, { alive: () => true, now: () => startedAt }), error => {
     assert.equal(error.code, 'busy')
     assert.match(error.message, /独立酒馆服务正在启动，请稍后再试；若启动已异常中断，重试时系统会自动清理陈旧记录/)
     return true
   })
+  writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt, mode: 'install' }))
+  assert.throws(() => acquirePendingLock(stateDir, { alive: () => true, now: () => startedAt }), error => {
+    assert.equal(error.code, 'busy')
+    assert.match(error.message, /正在安装或更新桌面配置，请稍后再试；若安装已异常中断，重试时系统会自动清理陈旧记录/)
+    return true
+  })
+  writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt, mode: 'next-switch' }))
+  assert.throws(() => acquirePendingLock(stateDir, { alive: () => true, now: () => startedAt + 120000 }), error => {
+    assert.equal(error.code, 'busy')
+    assert.match(error.message, /NEXT 正在切换配置，请稍后再试；若切换已中断，重试时系统会自动清理陈旧记录/)
+    return true
+  })
+  const reclaimed = acquirePendingLock(stateDir, { alive: () => true, now: () => startedAt + 120001 })
+  assert.equal(reclaimed.reclaimed, true)
+  assert.equal(reclaimed.lock, lock)
 })
 
 test('切换成功后重启前发现独立服务运行中时保留 standalone-busy 错误码', async t => {
