@@ -1,6 +1,6 @@
-// Settlement uses the provider's default. Remove inherited values as well as task overrides.
+// Use the model default by removing inherited values as well as task overrides.
 export function backgroundRequestTemperature(request, input) {
-  if (input.task === 'settlement') {
+  if (input.task === 'settlement' || input.task === 'stage-director') {
     const { temperature: _temperature, ...withoutTemperature } = request
     return withoutTemperature
   }

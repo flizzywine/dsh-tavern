@@ -5,6 +5,9 @@ import assert from 'node:assert/strict'
 import {fixture, answer} from './helpers/stage-director-harness.mjs'
 import {modelCall} from './helpers/director-model-call.mjs'
 import {directorPromptData} from './fixtures/asset-packs/prompt.mjs'
+import {performanceFixture} from './helpers/performance-director-fixture.mjs'
+import {createStreamingPackDirector} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-streaming-pack.js'
+import {runAssetPackDirector} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-asset-pack-director.js'
 import {createBackgroundNativeRuntime} from './fixtures/background-native-runtime.mjs'
 
 import {createModelSlotRuntime} from '../tavern-plugin/lib/domain/model-slot-runtime.js'
@@ -102,4 +105,41 @@ test('native: one-shot runs of one conversation continue its session; a closed c
   const fresh = await run('Fresh round', runtime.conversation())
   assert.notEqual(fresh.traceSessionId, first.traceSessionId)
   assert.doesNotMatch(JSON.stringify(runtime.requests.at(-1).messages), /Window one marker/)
+})
+
+const flashBatch = (at,through) => ({sequence:1,through,done:true,beats:[{at,ops:[{op:'screen.play',effect:'flash'}]}]})
+
+for(const style of ['gemini-zero','numbered-object','numbered-json']) test('fake model style: '+style,async()=>{
+  const p=(await performanceFixture()).prepare()
+  const record=await runAssetPackDirector({prepared:p,getCurrentBinding:()=>p.binding,runAgent:async request=>{
+    assert.equal(Object.hasOwn(request,'temperature'),false,'whole-round director uses the model default')
+    const units=directorPromptData(request).reply
+    const zero=style==='gemini-zero'
+    const args=flashBatch(units[0].at-(zero?1:0),units.at(-1).at-(zero?1:0))
+    const result=JSON.parse(await request.onToolCall({name:'stage_update',arguments:style==='numbered-object'?args:JSON.stringify(args)}))
+    assert.equal(result.ok,true)
+  }})
+  assert.deepEqual(record.effect.entries.map(e=>e.at),[1])
+})
+
+for(const zero of [false,true]) test('streaming numbered windows keep fixed prefix/schema and absolute at/through: '+zero,async()=>{
+  const {input}=await performanceFixture(),requests=[]
+  const pack=createStreamingPackDirector({input,identity:{bodyOperationId:'index-test'},current:()=>true,runAgent:async request=>{
+    requests.push(request)
+    const data=directorPromptData(request),first=data.reply[0].at,last=data.reply.at(-1).at
+    assert.deepEqual(data.reply.map(u=>u.at),Array.from({length:data.reply.length},(_,i)=>data.first+i))
+    const shift=zero && first===1 ? 1:0
+    const result=JSON.parse(await request.onToolCall({name:'stage_update',arguments:flashBatch(first-shift,last-shift)}))
+    assert.equal(result.ok,true);assert.equal(result.progress.complete,true)
+  }})
+  pack.kernel.update(input.units);await pack.kernel.drain()
+  pack.kernel.commit(input.units);await pack.kernel.drain()
+  const snapshot=pack.kernel.snapshot()
+  assert.equal(snapshot.phase,'settled',JSON.stringify(snapshot.failure))
+  assert.equal(requests.length,2)
+  assert.deepEqual(requests.map(r=>Object.hasOwn(r,'temperature')),[false,false],'both streaming windows use the model default')
+  assert.deepEqual(snapshot.entries.map(e=>e.at),requests.map(r=>directorPromptData(r).first))
+  assert.equal(requests[0].system,requests[1].system)
+  assert.deepEqual(requests[0].tools,requests[1].tools)
+  assert.equal(snapshot.through,input.units.length)
 })
