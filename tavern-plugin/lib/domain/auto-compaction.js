@@ -158,6 +158,7 @@ export function createAutoCompaction(deps) {
           const previous = old.operation
           let operation = previous
           let warning = old.warning || ''
+          const hadWarning = Boolean(old.warning)
           const failureWarning = side => `上下文压缩未全部完成。${side}：${previous[side === '前台' ? 'foreground' : 'background'].message || '压缩失败'} 请根据具体原因处理。`
           const foregroundWarning = op => [
             Number.isFinite(op.afterPercent) && op.afterPercent >= foregroundPolicy.percent ? HIGH_CONTEXT_WARNING : '',
@@ -182,7 +183,7 @@ export function createAutoCompaction(deps) {
                 foreground: { status: 'skipped' },
                 receiptReuse: true,
               }
-              warning = previous.background.status === 'succeeded' ? '' : failureWarning('后台')
+              warning = hadWarning && previous.background.status === 'failed' ? failureWarning('后台') : ''
             } else {
               operation = null
               warning = ''
@@ -197,7 +198,7 @@ export function createAutoCompaction(deps) {
             operation = keep
               ? { ...previous, status: foregroundStatus === 'failed' ? 'failed' : 'completed', background: { status: 'skipped' }, receiptReuse: true }
               : null
-            if (!keep) warning = ''
+            if (!keep || !hadWarning) warning = ''
             else if (foregroundStatus === 'failed') warning = failureWarning('前台')
             else warning = foregroundWarning(operation)
           }

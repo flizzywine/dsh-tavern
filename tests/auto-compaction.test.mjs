@@ -255,6 +255,89 @@ test('changing only background policy keeps a foreground measurement-failure war
   assert.doesNotMatch(h.chat.contextCompaction.warning, /后台|fixture failure/)
 })
 
+test('dismissed high-context warning stays dismissed across a background-only policy change', async () => {
+  const h = fixture()
+  h.round(1)
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'manual' } }
+  h.pressure = 85
+  await h.run()
+  assert.match(h.chat.contextCompaction.warning, /压缩后上下文仍较高/)
+  h.chat.contextCompaction.warning = ''
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'off' } }
+  assert.equal(await h.run(), null)
+  assert.deepEqual(h.calls, [])
+  assert.equal(h.chat.contextCompaction.warning, '')
+})
+
+test('dismissed measurement-failure warning stays dismissed across a background-only policy change', async () => {
+  const h = fixture()
+  h.round(1)
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'manual' } }
+  let pressureCalls = 0
+  h.deps.pressure = async () => {
+    pressureCalls += 1
+    if (pressureCalls === 3) throw new Error('measurement unavailable')
+    return { percent: 85 }
+  }
+  await h.run()
+  assert.match(h.chat.contextCompaction.warning, /压缩后上下文占用测量失败/)
+  h.chat.contextCompaction.warning = ''
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'off' } }
+  assert.equal(await h.run(), null)
+  assert.deepEqual(h.calls, [])
+  assert.equal(h.chat.contextCompaction.warning, '')
+})
+
+test('dismissed foreground failure warning stays dismissed across a background-only policy change', async () => {
+  const h = fixture()
+  h.round(1)
+  const policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: [], backgroundBaseline: [],
+  }
+  h.fail = 'foreground'
+  await h.run()
+  assert.match(h.chat.contextCompaction.warning, /前台：fixture failure/)
+  const operationId = h.chat.contextCompaction.operation.id
+  h.chat.contextCompaction.warning = ''
+  h.fail = ''
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'off' } }
+  assert.equal((await h.run()).id, operationId)
+  assert.deepEqual(h.calls, [])
+  assert.equal(h.chat.contextCompaction.warning, '')
+})
+
+test('dismissed background failure warning stays dismissed across a foreground-only policy change', async () => {
+  const h = fixture()
+  h.round(1)
+  const policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: [], backgroundBaseline: [],
+  }
+  h.fail = 'background'
+  await h.run()
+  assert.match(h.chat.contextCompaction.warning, /后台：fixture failure/)
+  const operationId = h.chat.contextCompaction.operation.id
+  h.chat.contextCompaction.warning = ''
+  h.fail = ''
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'manual' }, background: { mode: 'rounds', rounds: 1 } }
+  assert.equal((await h.run()).id, operationId)
+  assert.deepEqual(h.calls, [])
+  assert.equal(h.chat.contextCompaction.warning, '')
+})
+
 test('background native compaction records its baseline while another operation is running', async () => {
   const h = fixture()
   h.round(1); h.round(2)
