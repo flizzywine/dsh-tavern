@@ -437,6 +437,7 @@ export async function apply(ctx, config) {
   const wholeReads = createWholeReadGuard({ mode: process.env.DSH_TAVERN_WHOLE_READ_GUARD || 'warn' })
   ctx = scopeTurnHooks(ctx, wholeReads)
   const persistence = ctx.get('sessionPersistence')
+  const hostCompatibility = readHostCompatibility()
   try {
     const restoreSubprocess = await installHostSubprocessPatch({ persistence })
     ctx.effect(() => restoreSubprocess)
@@ -570,7 +571,10 @@ export async function apply(ctx, config) {
   const frameStorage = createFrameStorage(profileData)
   const transferExports = createTransferExportStore({ root: dataRoot + '/tmp-exports' })
   const displayRuntimeStore = createDisplayRuntimeStore({ store: profileData })
-  const gameFootprint = createGameFootprint({ dataRoot })
+  const gameFootprint = createGameFootprint({
+    dataRoot, getSessionPersistence: () => ctx.get('sessionPersistence'),
+    allowLegacySessionDeletion: hostCompatibility.status === 'allowed' && /^0\.[23]\./.test(hostCompatibility.version)
+  })
   // Maintenance: deleted games' sessions are never opened again, so their removal does not hold up host-ready.
   void gameFootprint.processDeferredDeletions().then(removed => { if (removed) console.log('dsh-tavern: 已清理已删除游戏的原生会话', removed) },
     error => console.warn('dsh-tavern: 清理已删除游戏的原生会话失败', error?.message || error))
@@ -752,7 +756,6 @@ export async function apply(ctx, config) {
     return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
   }
   const runtimeGeneration = uid('runtime')
-  const hostCompatibility = readHostCompatibility()
   let coordinationEvents = null
   function str(v) {
     return typeof v === 'string' ? v : (v === undefined || v === null ? '' : String(v))

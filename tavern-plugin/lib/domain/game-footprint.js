@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { readdir, readFile, rm } from 'node:fs/promises'
+import { lstat, readdir, readFile, rm } from 'node:fs/promises'
 import { createDurableFilePromotion } from '../durable-file-promotion.js'
 import path from 'node:path'
 import { currentBackgroundSessionId, referencedBackgroundSessionIds } from './background-identity.js'
+import { deleteReservedSession } from './session-deletion-reservation.js'
 
 // One game's data lives in many places on disk. This is the single list of them:
 // export packs from it, deletion cleans by it, and a new per-game store must be added here.
@@ -26,9 +27,69 @@ export function ownedRetiredForegroundSessions(chat) {
  *   log        audit logs and diagnostics that can be dropped
  *   cache      transient state rebuilt on demand
  */
-export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.dirname(dataRoot), 'sessions'), readdir: listDirectory = readdir }) {
+export function createGameFootprint({
+  dataRoot, sessionsRoot = path.join(path.dirname(dataRoot), 'sessions'), readdir: listDirectory = readdir,
+  getSessionPersistence = () => undefined, allowLegacySessionDeletion = false,
+}) {
   const root = path.resolve(dataRoot)
+  const sessionRoot = path.resolve(sessionsRoot)
   const file = relative => path.join(root, relative)
+
+  function nativeTarget(item) {
+    const directory = typeof item === 'string' ? item : item?.path
+    if (typeof directory !== 'string' || !path.isAbsolute(directory)) return null
+    const resolved = path.resolve(directory)
+    const relative = path.relative(sessionRoot, resolved)
+    if (path.isAbsolute(relative)) return null
+    const [project, id, ...rest] = relative.split(path.sep)
+    if (!project || project === '..' || !safeName(id || '') || rest.length || item?.sessionId && item.sessionId !== id) return null
+    return { path: resolved, sessionId: id, ...(typeof item?.identity === 'string' ? { identity: item.identity } : {}) }
+  }
+
+  async function directoryIdentity(directory) {
+    try {
+      // Both components come from the sessions tree. A replaced project symlink
+      // must not redirect a cleanup to a different directory.
+      if (!(await lstat(path.dirname(directory))).isDirectory()) return null
+      const stat = await lstat(directory, { bigint: true })
+      return stat.isDirectory() && stat.ino ? [stat.dev, stat.ino, stat.birthtimeNs].join(':') : null
+    } catch (error) {
+      if (error.code === 'ENOENT') return null
+      throw error
+    }
+  }
+
+  async function verifyNativeLocation(persistence, target, legacy) {
+    const snapshot = await persistence.stat(target.sessionId)
+    const location = snapshot?.location ?? (legacy && snapshot?.header ? await persistence.locate(snapshot.header) : null)
+    if (snapshot?.header?.id !== target.sessionId || location?.kind !== 'jsonl' || typeof location.path !== 'string' ||
+        !path.isAbsolute(location.path) || path.dirname(path.resolve(location.path)) !== target.path) {
+      throw new Error('宿主无法确认待删除的原生会话目录：' + target.sessionId)
+    }
+  }
+
+  async function removeNativeSession(target) {
+    const actual = await directoryIdentity(target.path)
+    if (!actual) return false
+    // Older persisted plans only recorded a pathname. Its present occupant
+    // cannot be attributed to that plan after a restart.
+    if (!target.identity) throw new Error('缺少原生会话目录的删除凭据：' + target.sessionId)
+    if (actual !== target.identity) return false
+    const persistence = getSessionPersistence()
+    if (!persistence) throw new Error('宿主会话存储尚未就绪')
+    const legacy = allowLegacySessionDeletion && typeof persistence.locate === 'function' &&
+      !('reserveDeletion' in persistence) && !('capabilities' in persistence)
+    if (!legacy) {
+      return await deleteReservedSession(persistence, target.sessionId, async () => {
+        await verifyNativeLocation(persistence, target, false)
+        return await directoryIdentity(target.path) === target.identity
+      })
+    }
+    await verifyNativeLocation(persistence, target, true)
+    if (await directoryIdentity(target.path) !== target.identity) return false
+    await rm(target.path, { recursive: true, force: true })
+    return true
+  }
 
   async function readJson(relative) {
     try { return JSON.parse(await readFile(file(relative), 'utf8')) } catch { return null }
@@ -46,7 +107,12 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
       if (!project.isDirectory()) continue
       let entries
       try { entries = await listDirectory(path.join(sessionsRoot, project.name), { withFileTypes: true }) } catch { continue }
-      for (const entry of entries) if (entry.isDirectory() && wanted.has(entry.name)) found.push({ id: entry.name, path: path.join(sessionsRoot, project.name, entry.name) })
+      for (const entry of entries) {
+        if (!entry.isDirectory() || !wanted.has(entry.name)) continue
+        const directory = path.join(sessionRoot, project.name, entry.name)
+        const identity = await directoryIdentity(directory)
+        if (identity) found.push({ path: directory, sessionId: entry.name, identity })
+      }
     }
     return found
   }
@@ -85,7 +151,7 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
     }
     const wanted = [...new Set(prepared.flatMap(entry => [entry.foreground, ...entry.retiredForeground, ...entry.background]))].filter(safeName)
     const directories = new Map()
-    for (const session of await nativeSessionDirectories(wanted)) if (!directories.has(session.id)) directories.set(session.id, session.path)
+    for (const session of await nativeSessionDirectories(wanted)) if (!directories.has(session.sessionId)) directories.set(session.sessionId, session)
     return prepared.map(function (entry) {
       const { chat, chatId, foreground, retiredForeground, background } = entry
       const sessionIds = [foreground, ...retiredForeground, ...background].filter(Boolean)
@@ -109,7 +175,7 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
       }
       for (const id of sessionIds) {
         const found = directories.get(id)
-        if (found) items.push({ category: 'subsession', kind: 'dir', path: found, sessionId: id, foreground: id === foreground })
+        if (found) items.push({ category: 'subsession', kind: 'dir', ...found, foreground: id === foreground })
       }
       return { chatId, foregroundSessionId: foreground, backgroundSessionIds: [...background], items }
     })
@@ -125,9 +191,14 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
     for (const item of footprint.items) {
       if (item.category === 'core') continue
       const resolved = path.resolve(item.path)
-      // Never follow a computed path out of the profile.
-      if (!resolved.startsWith(root + path.sep) && !resolved.startsWith(path.resolve(sessionsRoot) + path.sep)) continue
-      try { await rm(resolved, { recursive: true, force: true }) } catch (error) { failures.push({ path: resolved, error: String(error?.message || error) }) }
+      try {
+        if (item.category === 'subsession') {
+          const target = nativeTarget(item)
+          if (target) await removeNativeSession(target)
+        } else if (resolved.startsWith(root + path.sep)) {
+          await rm(resolved, { recursive: true, force: true })
+        }
+      } catch (error) { failures.push({ path: resolved, error: String(error?.message || error) }) }
     }
     return { failures }
   }
@@ -145,8 +216,8 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
     if (!safeName(str(digest))) return null
     try { return await readFile(file('scene-images/worldbooks/' + digest + '.json')) } catch { return null }
   }
-  // DSH keeps a session it has opened loaded and would write it back if its files were
-  // removed now. Such sessions are deleted on the next start, before anything loads them.
+  // A still-owned session can be retried at the next startup. Store the
+  // original directory identity across retries.
   const pendingPath = file('pending-session-deletions.json')
   const pendingFiles = createDurableFilePromotion()
   function pendingItems(raw) {
@@ -156,18 +227,19 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
   }
   async function deferSessionDeletion(items) {
     if (!items.length) return
-    await pendingFiles.update(pendingPath, raw => JSON.stringify([
-      ...new Set([...pendingItems(raw), ...items.map(item => path.resolve(item.path))])
-    ]))
+    await pendingFiles.update(pendingPath, raw => {
+      const targets = [...pendingItems(raw), ...items].map(nativeTarget).filter(Boolean)
+      return JSON.stringify([...new Map(targets.map(target => [JSON.stringify(target), target])).values()])
+    })
   }
   async function processDeferredDeletions() {
     let removed = 0
-    const sessions = path.resolve(sessionsRoot) + path.sep
     await pendingFiles.update(pendingPath, async raw => {
       const remaining = []
-      for (const target of pendingItems(raw)) {
-        if (typeof target !== 'string' || !path.resolve(target).startsWith(sessions)) continue
-        try { await rm(path.resolve(target), { recursive: true, force: true }); removed++ }
+      for (const entry of pendingItems(raw)) {
+        const target = nativeTarget(entry)
+        if (!target) continue
+        try { if (await removeNativeSession(target)) removed++ }
         catch { remaining.push(target) }
       }
       // Keep failed deletions for the next start; enqueue and drain share one lock.
@@ -197,15 +269,14 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
   async function purgeRetiredSessions(sessionIds, { isLoaded = () => false } = {}) {
     const candidates = [...new Set((Array.isArray(sessionIds) ? sessionIds : []).map(str).filter(safeName))]
     if (!candidates.length) return { removed: [], deferred: [], missing: [] }
-    const sessionsPrefix = path.resolve(sessionsRoot) + path.sep
     const directories = await nativeSessionDirectories(candidates)
-    const dirById = new Map(directories.map(entry => [entry.id, entry.path]))
+    const dirById = new Map(directories.map(entry => [entry.sessionId, entry]))
     const removed = []
     const deferred = []
     const missing = []
     const deferItems = []
     for (const id of candidates) {
-      const targetDir = dirById.get(id)
+      const target = dirById.get(id)
       // 同步清理关联的小缓存/请求日志，即使原生目录已不存在也顺带收尾。
       for (const extra of [
         file('session-prefixes/' + id + '.json'),
@@ -213,19 +284,17 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
       ]) {
         try { await rm(extra, { force: true }) } catch {}
       }
-      if (!targetDir) { missing.push(id); continue }
-      const resolved = path.resolve(targetDir)
-      if (!resolved.startsWith(sessionsPrefix)) continue
+      if (!target) { missing.push(id); continue }
       if (isLoaded(id)) {
-        deferItems.push({ path: resolved })
+        deferItems.push(target)
         deferred.push(id)
         continue
       }
       try {
-        await rm(resolved, { recursive: true, force: true })
-        removed.push(id)
+        if (await removeNativeSession(target)) removed.push(id)
+        else missing.push(id)
       } catch {
-        deferItems.push({ path: resolved })
+        deferItems.push(target)
         deferred.push(id)
       }
     }
