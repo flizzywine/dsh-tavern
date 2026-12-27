@@ -701,7 +701,8 @@ body[data-ds-dark-theme],
   resize: none;
 }
 @media (pointer: coarse) {
-  .Input_inputWrap {
+  .Input_inputWrap,
+  .Input_inputWrap.Input_sm {
     min-height: var(--dsh-ui-touch-target-min);
   }
   .Input_input,
