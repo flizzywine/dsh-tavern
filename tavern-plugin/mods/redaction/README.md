@@ -11,7 +11,7 @@
 - **提示词**：`commandPrompts` 两段，`redact-rule`（规则）和 `redact-guidance`（遮挡指引；`runtime.js` 的 `prepare` 用本卡设置替换）。只进导演的提示词，正文模型的提示词不变。
 - **舞台画面**（`client/stage.cjs`）：舞台功能的新字段 `textMark`（`features.cjs`），给出指令名、引用参数和画遮挡的部件 `RedactionMark`（`client/marks.cjs`）。舞台在文本框（打字机、逐行旁白）和履历里按 `text-marks.cjs` 找到标记，一处遮挡是打字的一步，由本部件画。
 - **舞台借用的台词**：玩法卡借舞台时的台词自己带标记（`StageScene` `lines[].marks: [{quote, kind?}]`，见 `plugin-api-ui.md`「舞台借用」）。`textMark` 的 `lease` 把这样一处标记换成指令参数，舞台用同一个 `RedactionMark` 画、同一套配音遮挡；位置是 `{sessionId, line}`（行 id），没写 `kind` 时读本卡的默认样式（`getStageModOptions`）。引用由舞台的借用投影检查（`STAGE_BORROW_INVALID`）。
-- **本体客户端**：`src/client/mod-clients.js` 的 `TavernRedacted` 和 `lib/client-assets/mod-config.css` 的 `.dsh-redact`：只给模型看的值（如检定规则里的隐藏数值）的黑条占位，点不开。检定模组接入时用它。
+- 旧内容可继续使用 `.dsh-redact[data-redact]` 显示隐藏值的黑条占位。
 
 ## 持久状态
 

@@ -30,7 +30,7 @@
 
 ## 回归验证
 
-在仓库根目录执行以下命令。端到端场景使用隔离数据和固定回复模型。运行环境与侧栏需匹配，版本选择参考 `config/dsh-compatibility.json`。非默认安装位置请设置 `TAVERN_E2E_RUNTIME`、`DSH_BOOT_MODULE` 和 `TAVERN_E2E_SIDEBAR`。验证旧移动插件共存时，将构建好的 `dsh-web-mobile` 放进隔离运行环境的 `lib/node_modules`，用 `TAVERN_E2E_MOBILE` 指向该副本，并确认 server.log 没有跳过这个插件。
+在仓库根目录执行以下命令。端到端场景使用隔离数据和固定回复模型。运行环境与侧栏需匹配，版本选择参考 `config/dsh-compatibility.json`。非默认安装位置请设置 `TAVERN_E2E_RUNTIME`、`DSH_BOOT_MODULE` 和 `TAVERN_E2E_SIDEBAR`。Android 载荷和独立移动壳均不再安装旧移动插件。
 
 ```sh
 npm run build:client

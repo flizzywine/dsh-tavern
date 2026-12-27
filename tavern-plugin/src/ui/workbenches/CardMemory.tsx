@@ -106,7 +106,7 @@ export function CardMemoryTabUi(p: CardMemoryUiProps) {
   const statusOptions = Object.entries(p.statuses).map(([value, label]) => ({ value, label }))
   return (
     <TavernUiRoot>
-      <PanelPage>
+      <PanelPage role="region" aria-label={t('common.d8bab27c', '改卡记忆')}>
         <PanelHeader
           title={t('common.d8bab27c', '改卡记忆')}
           help={t('cardMemory.fb2c1c66', '记录改卡偏好和错误修复经验，卡片 Agent 改卡时会自动参考。')}

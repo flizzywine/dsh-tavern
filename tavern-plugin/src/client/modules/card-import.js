@@ -106,16 +106,6 @@
 		}
 
 		// Drop and the file input enter the same preview, password and import flow.
-		function tavernCardDropHandlers(importFiles) {
-			return {
-				onDragOver(event) { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); },
-				onDrop(event) {
-					if (!event.dataTransfer.types.includes('Files')) return;
-					event.preventDefault();
-					void importFiles(Array.from(event.dataTransfer.files));
-				}
-			};
-		}
 		function useTavernCardDrop(importFiles, enabled = true) {
 			const [dragging, setDragging] = React.useState(false);
 			const depthRef = React.useRef(0);

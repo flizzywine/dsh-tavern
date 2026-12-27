@@ -1,12 +1,14 @@
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 import { writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 const source = await readClientSource()
 const start = source.indexOf('async function importCardFiles(')
 const body = source.slice(start, source.indexOf('async function saveCardExport(', start))
-const selectionStart = source.indexOf('function tavernCardDropHandlers(')
+const selectionStart = source.indexOf('function useTavernCardDrop(')
 const selection = source.slice(selectionStart, source.indexOf('// No file filter on card import', selectionStart))
 function setup(cardZip = null) {
   const state = { status: '', error: '', calls: [], loads: [], refreshes: 0 }
@@ -17,15 +19,21 @@ function setup(cardZip = null) {
     if (payload.name === 'cancel.dshcard') throw Object.assign(new Error('cancelled'), { code: 'TAVERN_CARD_IMPORT_CANCELLED' })
     return { card: { path: payload.name, name: payload.name, duplicate: payload.name === 'existing.json' } }
   }
-  const run = new Function('busy', 'importing', 'setBusy', 'setError', 'setImportStatus', 'rpc', 'notifyTavernDataChanged', 'refreshCards', 'loadCard',
-    'importTavernCardFile', 'tavernCardAssetNotice', 'forkCardZip', 'setTransferStatus', 'splitCardFiles', 'playerErrorText', selection + body + '; return {run:importCardFiles, drop:tavernCardDropHandlers(importCardFiles)};')(
-    false, importing, value => { state.busy = value }, value => { state.error = value }, value => { state.status = value },
+  const run = new Function('React', 'busy', 'importing', 'setBusy', 'setError', 'setImportStatus', 'rpc', 'notifyTavernDataChanged', 'refreshCards', 'loadCard',
+    'importTavernCardFile', 'tavernCardAssetNotice', 'forkCardZip', 'setTransferStatus', 'splitCardFiles', 'playerErrorText', selection + body + '; return {run:importCardFiles, useDrop: () => useTavernCardDrop(importCardFiles)};')(
+    React, false, importing, value => { state.busy = value }, value => { state.error = value }, value => { state.status = value },
     rpc, () => {}, async () => { state.refreshes++; state.error = '' }, async path => { state.loads.push(path) },
     async (file, call) => call('importCard', { payload: file }), () => '',
     cardZip, value => { state.transferStatus = value },
     async files => ({ cards: files.filter(file => !file.name.endsWith('.zip')), zips: files.filter(file => file.name.endsWith('.zip')) }),
     (_error, {fallback}) => fallback)
-  return { state, ...run, importing }
+  let drop
+  function DropTarget() {
+    drop = run.useDrop().handlers
+    return null
+  }
+  renderToStaticMarkup(React.createElement(DropTarget))
+  return { state, run: run.run, drop, importing }
 }
 
 test('single import still opens the imported card; cancelling picker does nothing', async () => {

@@ -113,33 +113,3 @@ function LargeModalFrame(props) {
 }
 const LARGE_MODAL_COMPACT = 900;
 function largeModalCompact(width) { return width > 0 && width < LARGE_MODAL_COMPACT; }
-// A foldable section inside a modal: icon-first head, the 「?」 right after the title, optional tools.
-// No gray caption under the title: what the section is for goes in its 「?」.
-function LargeModalSection(props) {
-    const h = React.createElement;
-    const [open, head, chevron] = useFold("modal:" + props.id, props.defaultOpen);
-    const prevOpen = React.useRef(open);
-    const [entering, setEntering] = React.useState(false);
-    React.useEffect(function () {
-        if (open && !prevOpen.current) {
-            const reduced = typeof dshReducedMotion === "function"
-                ? dshReducedMotion()
-                : Boolean(typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced");
-            if (!reduced) {
-                setEntering(true);
-                const timer = setTimeout(() => setEntering(false), 200);
-                prevOpen.current = open;
-                return () => clearTimeout(timer);
-            }
-        }
-        prevOpen.current = open;
-        if (!open) setEntering(false);
-        return undefined;
-    }, [open]);
-    return h("section", { className: "fork-bubble-section fork-modal-section" + (open ? "" : " is-folded") + (props.className ? " " + props.className : ""), "data-section": props.id, "data-fold-entering": entering ? "true" : undefined },
-        h("div", head, chevron,
-            h("strong", null, props.icon ? h(Icon, { name: props.icon, size: 15 }) : null, props.title,
-                props.help ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: props.title }) : (props.title + "说明")) }, props.help) : null),
-            props.tools || null),
-        open ? props.children : null);
-}

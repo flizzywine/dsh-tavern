@@ -206,3 +206,17 @@ test('酒馆 profile 升级时保留 dsh-agy-link（即使旧版 APK 曾误写�
   assert.equal(merged.dependencies['dsh-agy-link'], 'link:../../../../agy-link', 'dependencies 保留相对 link')
   assert.ok(!merged.dshTavern.managedBundles.includes('dsh-agy-link'), 'managedBundles 不再包含 dsh-agy-link')
 })
+
+test('退役开关不能把已删除的移动插件写回新旧 Profile', () => {
+  const old = 'dsh-web-mobile'
+  for (const host of ['android', 'cli', 'desktop', 'next']) {
+    for (const mobileLayout of [true, false]) {
+      const source = { dsh: { profile: { bundles: [old] } } }
+      const current = { ...source, dependencies: { [old]: '3.1.0' } }
+      const result = mergeProfileManifest({ source, current, host, mobileLayout, thinMobileShell: false })
+      assert.equal(result.dsh.profile.bundles.includes(old), false)
+      assert.equal(result.dsh.profile.bundles.includes('dsh-pocket'), ['desktop', 'next'].includes(host))
+      assert.equal(result.dependencies[old], undefined)
+    }
+  }
+})

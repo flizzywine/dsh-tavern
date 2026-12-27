@@ -1,12 +1,3 @@
-        function composerOffsetPx(layoutHeight, visualOffsetTop, rectTop) {
-            // DOMRect 和 fixed 的定位都基于布局视口；offsetTop 已包含在 rectTop 中，不能再次相加。
-            return Math.max(0, Math.round(Number(layoutHeight) - Number(rectTop)));
-        }
-        function sheetMaxPx(visualHeight, rectTop, chromePx) {
-            const available = Math.round(Number(rectTop) - (Number(chromePx) || 0) - 6);
-            const cap = Math.round(Number(visualHeight) * 0.6);
-            return Math.max(0, Math.min(cap, available));
-        }
         // Thin Mobile Shell owns mobile viewport layout; keep narrowLayout helper for desktop sidebar responsiveness.
         function narrowLayout() { return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(DSH_TABLET_MEDIA_QUERY).matches; }
         function nativeFullscreenElement(doc) {

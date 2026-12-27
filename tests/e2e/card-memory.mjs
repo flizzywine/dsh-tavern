@@ -52,7 +52,7 @@ export async function cardMemoryChecks({ page, step, data, output, report, saved
   await step('桌面与窄屏改卡记忆管理入口可用', async () => {
     await page.getByRole('button', { name: /^(新建标签页|New tab)$/ }).filter({ visible: true }).first().click()
     await page.getByText('改卡记忆', { exact: true }).filter({ visible: true }).first().click()
-    const panel = page.locator('.dsh-tavern-card-memory')
+    const panel = page.getByRole('region', { name: '改卡记忆' })
     await panel.getByText('保留原卡结构，不重写开场白', { exact: true }).waitFor()
     await page.screenshot({ path: join(output, 'memory-desktop.png') })
     await page.setViewportSize({ width: 390, height: 844 })
