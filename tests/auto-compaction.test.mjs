@@ -21,7 +21,8 @@ function fixture() {
   return { calls, deps, get chat() { return chat }, set policy(v) { policy = v }, set activity(v) { activity = v }, set pressure(v) { pressure = v }, set fail(v) { fail = v },
     run: options => service.run('front', options), round(n) { chat.messages.push({ role: 'assistant', turn: n }) },
     restart() { service = createAutoCompaction(deps) }, blocked: () => service.blocked(chat),
-    recoverOrphaned: (ids, options) => service.recoverOrphaned(ids, options) }
+    recoverOrphaned: (ids, options) => service.recoverOrphaned(ids, options),
+    recordBackground: id => service.recordBackground(id) }
 }
 
 test('percent mode, unknown capacity, no-progress suppression and branch reset', async () => {
@@ -31,6 +32,36 @@ test('percent mode, unknown capacity, no-progress suppression and branch reset',
   await h.run(); assert.deepEqual(h.calls, ['foreground'])
   h.chat.timeline.branchId = 'fork'; h.policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'off' } }; await h.run(); assert.deepEqual(h.calls, ['foreground'])
   h.round(1); await h.run(); assert.deepEqual(h.calls, ['foreground', 'foreground'])
+})
+
+test('completed percent compression without afterPercent suppresses repeats when no fresh rounds exist', async () => {
+  const h = fixture()
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'off' } }
+  h.pressure = 85
+  h.round(1)
+  await h.run()
+  assert.deepEqual(h.calls, ['foreground'])
+  delete h.chat.contextCompaction.operation.afterPercent
+  h.calls.length = 0
+  assert.equal(await h.run(), null)
+  assert.deepEqual(h.calls, [])
+})
+
+test('background native compaction records its baseline while another operation is running', async () => {
+  const h = fixture()
+  h.round(1); h.round(2)
+  const policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: ['1', '2'], backgroundBaseline: [],
+    operation: { id: 'op', status: 'running', rounds: ['1', '2'], foreground: { status: 'succeeded' }, background: { status: 'skipped' } }
+  }
+  await h.recordBackground('front')
+  assert.deepEqual(h.chat.contextCompaction.backgroundBaseline, ['1', '2'])
+  assert.equal(h.chat.contextCompaction.operation.status, 'running')
 })
 
 test('foreground off still runs background rounds on its own baseline', async () => {

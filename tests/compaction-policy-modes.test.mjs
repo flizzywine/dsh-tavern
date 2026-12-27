@@ -133,12 +133,12 @@ test('story background percent overflow still recovers at the provider boundary'
 test('native manual compaction is blocked when both sides are off', async () => {
   const h = fixture({ foreground: { mode: 'off' }, background: { mode: 'off' } })
   await h.installed.configureAgentCompaction(h.foregroundAgent)
-  assert.equal(await h.engine.compactNow(h.foregroundAgent, new AbortController().signal), null)
+  await assert.rejects(() => h.engine.compactNow(h.foregroundAgent, new AbortController().signal), /上下文压缩已关闭/)
   assert.deepEqual(h.calls, [])
 
   const background = fixture({ foreground: { mode: 'off' }, background: { mode: 'off' } })
   await background.installed.configureAgentCompaction(background.backgroundAgent)
-  assert.equal(await background.engine.compactNow(background.backgroundAgent, new AbortController().signal), null)
+  await assert.rejects(() => background.engine.compactNow(background.backgroundAgent, new AbortController().signal), /后台上下文压缩已关闭/)
   assert.deepEqual(background.calls, [])
 })
 

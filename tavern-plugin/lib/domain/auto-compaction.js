@@ -184,8 +184,9 @@ export function createAutoCompaction(deps) {
           }
           runForeground = pressure.percent >= foregroundPolicy.percent
           // No useful progress since the last successful compression: do not compress in a loop.
-          if (runForeground && !foregroundFresh.length && Number.isFinite(operation?.afterPercent)
-            && pressure.percent <= operation.afterPercent) runForeground = false
+          // Missing afterPercent keeps the upstream conservative self-bound.
+          if (runForeground && !foregroundFresh.length && operation?.status === 'completed'
+            && pressure.percent <= (operation.afterPercent ?? pressure.percent)) runForeground = false
         }
       }
       if (runForeground && suppressed('foreground', foregroundFresh, foregroundPolicy)) runForeground = false
@@ -410,7 +411,7 @@ export function createAutoCompaction(deps) {
     if (!chat) return
     const backgroundPolicyKey = JSON.stringify(contextCompactionPolicy(await deps.policy()).background)
     const rounds = storyRoundKeys(chat)
-    await save(chat.id, old => old.operation?.status === 'running' ? old : { ...old, backgroundPolicyKey, backgroundBaseline: rounds })
+    await save(chat.id, old => ({ ...old, backgroundPolicyKey, backgroundBaseline: rounds }))
   }
   // Reconcile durable compaction operations orphaned by a prior process crash/restart
   // so they cannot leave auto-choices or compaction locks blocked under manual policy.

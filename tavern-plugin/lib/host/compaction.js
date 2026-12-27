@@ -286,7 +286,9 @@ export function installTavernCompaction(ctx, {
         const chat = ownsBackground ? null : await sessionStateForSession(target.session.id)
         if (chat && ['story', 'script'].includes(chat.mode)) {
           const settingsPolicy = contextCompactionPolicy((await readTavernSettings()).contextCompaction)
-          if (settingsPolicy.foreground.mode === 'off' && settingsPolicy.background.mode === 'off') return null
+          if (settingsPolicy.foreground.mode === 'off' && settingsPolicy.background.mode === 'off') {
+            throw new Error('上下文压缩已关闭，请先在设置中开启')
+          }
           return autoCompaction.run(target.session.id, { manual: true, agent: target, signal })
         }
         let backgroundParentSessionId = ''
@@ -296,7 +298,9 @@ export function installTavernCompaction(ctx, {
             || (storyBackgroundSessions.has(target.session.id) ? 'background' : '')
           if (member) {
             backgroundParentSessionId = background?.parentSessionId || storyBackgroundSessions.get(target.session.id) || ''
-            if (contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode === 'off') return null
+            if (contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode === 'off') {
+              throw new Error('后台上下文压缩已关闭，请先在设置中开启')
+            }
           }
         }
         const result = ownsBackground || chat?.mode === 'card'
