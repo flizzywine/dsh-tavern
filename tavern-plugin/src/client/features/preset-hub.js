@@ -82,7 +82,7 @@
 					return (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.a927fb8d", { p0: done.join("、") }) : ("已导入" + done.join("、") + "。"));
 				}, ["presets", "system-prompts"]);
 			}
-			const detail = section === "preset" ? h(presetLibraryFeature.Tab, { scope: props.scope, visible: props.visible, appendMention: props.appendMention }) : section === "systemPrompts" ? h(SystemPromptSidebarTab, { onBack: () => setSection("") }) : section === "cardPersonas" ? h(CardPersonaTab, { onBack: () => setSection("") }) : null;
+			const detail = section === "preset" ? h(presetLibraryFeature.Tab, { scope: props.scope, visible: props.visible, appendMention: props.appendMention, onBack: () => setSection("") }) : section === "systemPrompts" ? h(SystemPromptSidebarTab, { onBack: () => setSection("") }) : section === "cardPersonas" ? h(CardPersonaTab, { onBack: () => setSection("") }) : null;
 			return h(tavernModernUi.workbenches.PresetHub.PresetHubTabUi, { section, detail: h(React.Fragment, { key: generation }, detail), loading: h(PanelLoading, null), busy, summary, error, notice, exporting, available, chosen, partNames, currentName, setSection, setExporting, beginExport, exportBundle, importBundle, selectPreset, selectPromptSet, selectPersona });
 		}
 

@@ -183,6 +183,7 @@
 					updateEntryDraft, updateRegexDraft, movePresetEntry, togglePresetEntry, togglePresetRegex,
 					savePresetEntry, savePresetRegex, openNewEntry, closeNewEntry, patchNewEntry, createNewEntry,
 					importFile, selectPreset, loadPreset, rename, exportFile, remove, appendMention: props.appendMention,
+					onBackHub: props.onBack,
 					back: function () { setDetailPath(""); setPreset(null); }
 				});
 			}

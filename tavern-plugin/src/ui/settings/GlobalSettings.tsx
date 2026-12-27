@@ -123,23 +123,21 @@ export function ModelProfileEditorUi({ profile, named, rest, catalogOf, modelOpt
   return <>
     <SubpageHeader onBack={onBack} backLabel={(globalThis as any).__dshTavernT
       ? (globalThis as any).__dshTavernT('assetPackUi.7329a389', { p0: 'DSH Tavern' }) : '返回DSH Tavern'}
-      title={<InlineEdit label="名称" value={profile.name} maxLength={40} autoEdit={fresh} className="dsh-tavern-profile-name"
+      title={<InlineEdit label="名称" value={profile.name} maxLength={40} autoEdit={fresh}
         validate={value => value.trim() ? undefined : '名称不能为空'} onCommit={name => onName(name.trim())} />}
       actions={<Inline gap={8}>
         {notice ? <Text as="span" role={notice.tone === 'alert' ? 'alert' : 'status'} tone={notice.tone === 'alert' ? 'warning' : 'secondary'}>{notice.text}</Text> : null}
-        <Button type="button" disabled={!named.length} onClick={onApply}>应用</Button>
-        <Dropdown label="更多" iconOnly icon="⋯" data-profile-more="true" items={[{ id: 'delete', label: '删除…', danger: true }]} onSelect={onDelete} />
+        <Button size="sm" variant="primary" type="button" disabled={!named.length} onClick={onApply}>应用</Button>
+        <Dropdown label="更多" iconOnly size="sm" variant="ghost" icon={<Icon name="more" />} data-profile-more="true" items={[{ id: 'delete', label: '删除…', danger: true }]} onSelect={onDelete} />
       </Inline>} />
-    <div className="dsh-tavern-settings-section dsh-tavern-global-settings">
-      <Section title="" variant="settings">
-        {named.map(use => <ModelSetting key={use.key} label={use.label} title={use.label} kind={use.kind} initialEffort={use.initialEffort}
-          modeOptions={[{ value: 'keep', label: '从方案中去掉' }, ...(use.follow ? [{ value: 'follow', label: use.follow }] : [])]}
-          selection={profile.models[use.key] === null ? 'follow' : profile.models[use.key]} catalog={catalogOf(use)} onChange={(value: any) => onUse(use.key, value)} />)}
-        {rest.length ? <Inline gap={8} className="fork-inline-adds dsh-tavern-profile-adds">{rest.map(use =>
-          <Select key={use.key} aria-label={'添加' + use.label} title={'添加' + use.label} value="" placeholder={'＋ ' + use.label} options={modelOptions(use)} searchable
-            onValueChange={value => onUse(use.key, value === 'follow' ? 'follow' : JSON.parse(value))} />)}</Inline> : null}
-      </Section>
-    </div>
+    <Section title="" variant="settings">
+      {named.map(use => <ModelSetting key={use.key} label={use.label} title={use.label} kind={use.kind} initialEffort={use.initialEffort}
+        modeOptions={[{ value: 'keep', label: '从方案中去掉' }, ...(use.follow ? [{ value: 'follow', label: use.follow }] : [])]}
+        selection={profile.models[use.key] === null ? 'follow' : profile.models[use.key]} catalog={catalogOf(use)} onChange={(value: any) => onUse(use.key, value)} />)}
+      {rest.length ? <Inline gap={8} wrap>{rest.map(use =>
+        <Select key={use.key} aria-label={'添加' + use.label} title={'添加' + use.label} value="" placeholder={'＋ ' + use.label} options={modelOptions(use)} searchable
+          onValueChange={value => onUse(use.key, value === 'follow' ? 'follow' : JSON.parse(value))} />)}</Inline> : null}
+    </Section>
   </>
 }
 
@@ -147,12 +145,14 @@ function Group({ title, help, status, children }: { title: string; help?: ReactN
   return <Section title={title} help={help || undefined} helpLabel={helpLabelFor(title)} action={status} variant="settings">{children}</Section>
 }
 function ProfileRow({ profile, disabled, onOpen, onApply }: { profile: Profile; disabled: boolean; onOpen: () => void; onApply: () => void }) {
-  return <div className="dsh-tavern-settings-row dsh-tavern-profile-row" onClick={event => { if (!(event.target as Element).closest('button')) onOpen() }}>
-    <Button type="button" variant="ghost" className="dsh-tavern-profile-open" data-profile={profile.id}
-      aria-label={'打开「' + profile.name + '」'} onClick={onOpen}><span className="dsh-tavern-settings-title">{profile.name}</span><Icon name="right" /></Button>
-    <Button type="button" variant="ghost" className="dsh-tavern-text-btn" aria-label={'应用「' + profile.name + '」'}
-      disabled={disabled || !Object.keys(profile.models).length} onClick={onApply}>应用</Button>
-  </div>
+  return <SettingRow title={profile.name} className="dsh-tavern-settings-row">
+    <Inline gap={4} wrap={false}>
+      <Button size="sm" type="button" variant="ghost" data-profile={profile.id}
+        aria-label={'打开「' + profile.name + '」'} onClick={onOpen}><Icon name="right" size={14} /></Button>
+      <Button size="sm" type="button" variant="ghost" aria-label={'应用「' + profile.name + '」'}
+        disabled={disabled || !Object.keys(profile.models).length} onClick={onApply}>应用</Button>
+    </Inline>
+  </SettingRow>
 }
 function ProfileAdd({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
   return <IconButton data-profile-add="" name="plus" variant="ghost" size="sm" label="添加模型方案" disabled={disabled} onClick={onClick} />
