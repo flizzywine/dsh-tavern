@@ -92,7 +92,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
           (previous) =>
             rows.find(
               (item) =>
-                item.mode !== 'card' && item.sessionId === (target || previous?.sessionId || api.current?.()),
+                !item.task && item.sessionId === (target || previous?.sessionId || api.current?.()),
             ) ?? (target ? previous : undefined),
         )
       } catch (err) {
@@ -278,7 +278,13 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
       {issue}
       {busy && <div className="dt-mobile-hint">正在连接…</div>}
       <MobileDirectory
-        openTask={(item, mode) => setTask({ item, mode })}
+        openTask={(item, mode) => {
+          if (item && !item.task && item.mode === 'card') {
+            void choose(item)
+            return
+          }
+          setTask({ item, mode })
+        }}
         openCard={(path) => open('dsh-tavern:cards', path ? { cardPath: path } : undefined)}
         generating={generating}
         filtered={!!cardPath}

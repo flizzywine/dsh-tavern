@@ -96,10 +96,84 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   }
   const tavernPluginBoundary = () => React.Fragment
   const useTavernUiExtensions = () => tavernUiExtensions
-  const packClient = () => undefined
-  const usePackRevision = (select) => select?.()
-  const galStageHold = () => undefined
-  const galStageAvailable = { subscribe: () => () => {}, get: () => false }
+  const packListeners = new Set()
+  let packRevision = 0
+  let packReady = false
+  const bumpPackRevision = () => {
+    packRevision += 1
+    packListeners.forEach((fn) => { try { fn() } catch {} })
+  }
+  const mobilePackService = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (typeof prop !== 'string' || prop === 'then') return undefined
+        return async (params = {}, opts) => {
+          const res = await fetch('/api/dsh-asset-library/v2/control', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            signal: opts?.signal,
+            body: JSON.stringify({ method: prop, params }),
+          })
+          const body = await res.json().catch(() => ({}))
+          if (!res.ok || body?.ok === false) {
+            throw Object.assign(new Error(body?.error?.message || body?.message || '素材库请求失败（HTTP ' + res.status + '）'), {
+              status: res.status,
+              code: body?.error?.code,
+            })
+          }
+          if (/^(save|create|patch|remove|put|copy|move|publish|consolidate|set|apply|merge|delete|assign|undo|adopt)/.test(prop)) {
+            bumpPackRevision()
+          }
+          return body?.value !== undefined ? body.value : body
+        }
+      },
+    },
+  )
+  void mobilePackService.capabilities().then(
+    () => {
+      packReady = true
+      bumpPackRevision()
+    },
+    () => {},
+  )
+  const packClient = () => (packReady ? mobilePackService : undefined)
+  const usePackRevision = (select) =>
+    React.useSyncExternalStore(
+      (fn) => {
+        packListeners.add(fn)
+        return () => packListeners.delete(fn)
+      },
+      () => (typeof select === 'function' ? select() : packRevision),
+    )
+
+  const stageAvailListeners = new Set()
+  let stageAvailable = false
+  let stageProbed = false
+  const galStageAvailable = {
+    subscribe: (fn) => {
+      stageAvailListeners.add(fn)
+      return () => stageAvailListeners.delete(fn)
+    },
+    get: () => stageAvailable,
+  }
+  const galStageHold = () => {
+    if (!stageProbed) {
+      stageProbed = true
+      void rpc('getStageRuntimeStatus', {}).then(
+        (res) => {
+          const next = res?.enabled !== false && res?.ready !== false
+          if (next !== stageAvailable) {
+            stageAvailable = next
+            stageAvailListeners.forEach((fn) => { try { fn() } catch {} })
+          }
+        },
+        () => {},
+      )
+    }
+    return () => {}
+  }
   const dshReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
   const StageClientWait = (props) => h(tavernModernUi.mobile.MobileStageClientWait, { sessionId: api.current(), ...props })
   const StagePackView = StageClientWait
@@ -247,6 +321,19 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
       }),
   })
   registerTavernLibraries({ ctx, appendMention, add })
+  add({
+    id: 'dsh-tavern:asset-packs',
+    withoutSession: true,
+    title: '素材包管理',
+    component: ({ scope }) => {
+      const client = usePackRevision(() => packClient())
+      if (!client) return h(tavernModernUi.UI.EmptyState, { title: '素材库未就绪或未启用' })
+      if (typeof packUi?.AssetPackLibrary === 'function') {
+        return h(packUi.AssetPackLibrary, { service: client, sessionId: scope?.sessionId })
+      }
+      return h(tavernModernUi.mobile.MobileStageClientWait, { sessionId: scope?.sessionId })
+    },
+  })
   add({
     id: 'models',
     withoutSession: true,

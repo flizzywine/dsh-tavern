@@ -220,10 +220,8 @@ export function ProviderRoutingSection({
     setNanoLoading(true)
     setNanoError('')
     try {
-      const result = await bridge.rpc<{ providers?: Upstream[] }>('fetchNanoGptProviders', {
-        provider,
+      const result = await bridge.rpc<{ providers?: Upstream[] }>('listNanoGptModelProviders', {
         modelId: activeModel,
-        baseUrl: effectiveBaseUrl,
       })
       setNanoResult(result)
     } catch (err) {

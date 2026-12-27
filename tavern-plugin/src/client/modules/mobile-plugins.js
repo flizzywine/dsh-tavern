@@ -193,11 +193,43 @@ function subscribeBuiltinPanels() {
       throw error
     }
   }
+  const dynamicLoaded = new Set()
+  async function tryLoadThirdParty(row) {
+    const pkg = row.packageName || row.id
+    if (!pkg || dynamicLoaded.has(pkg) || mounted.has(pkg)) return
+    dynamicLoaded.add(pkg)
+    try {
+      const url = '/api/dsh-tavern/plugin-assets/' + pkg.split('/').map(encodeURIComponent).join('/') + '/client.js'
+      const res = await fetch(url, { credentials: 'same-origin' })
+      if (!res.ok) return
+      const code = await res.text()
+      if (!code.trim()) return
+      let captured = null
+      const prevLoader = window.__ModuleLoader__
+      window.__ModuleLoader__ = {
+        load(def) {
+          captured = def
+        },
+      }
+      try {
+        new Function(code)()
+      } finally {
+        if (prevLoader === undefined) delete window.__ModuleLoader__
+        else window.__ModuleLoader__ = prevLoader
+      }
+      if (captured && typeof captured.factory === 'function') {
+        mounted.set(pkg, mount({ ...captured, id: pkg }))
+      }
+    } catch (err) {
+      console.warn('第三方插件动态加载跳过', pkg, err)
+    }
+  }
   async function refresh() {
     const token = ++revision
     try {
       const { plugins } = await rpc('listUserPlugins', {})
       if (token !== revision) return
+      const builtinIds = new Set(builtinPanels.map((p) => p.id))
       for (const plugin of builtinPanels) {
         const active =
           plugin.core === true ||
@@ -216,6 +248,17 @@ function subscribeBuiltinPanels() {
           } catch (error) {
             console.warn('内置插件挂载失败', plugin.id, error)
           }
+        }
+      }
+      for (const row of plugins || []) {
+        const pkg = row.packageName || row.id
+        if (!pkg || builtinIds.has(pkg)) continue
+        if (row.enabled && row.state === 'loaded') {
+          void tryLoadThirdParty(row)
+        } else if (mounted.has(pkg)) {
+          mounted.get(pkg)?.()
+          mounted.delete(pkg)
+          dynamicLoaded.delete(pkg)
         }
       }
     } catch (error) {
