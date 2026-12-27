@@ -168,15 +168,15 @@ test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', as
   const manage = page.locator('.dt-directory-line').getByRole('button', { name: '管理', exact: true })
   const manager = page.getByRole('dialog', { name: '会话管理' })
   assert.equal(await manage.count(), 1)
-  await page.getByRole('button', { name: /^筛选会话/ }).click()
-  await page.getByRole('menu').getByText('已归档', { exact: true }).click()
-  assert.equal(await row('普通存档').count(), 0)
-  await row('旧归档').waitFor()
-  await page.getByRole('button', { name: /^筛选会话/ }).click()
-  await page.getByRole('menu').getByText('全部会话', { exact: true }).click()
-  await row('普通存档').waitFor()
+  assert.equal(await page.getByRole('button', { name: /^筛选会话/ }).count(), 0)
+  assert.equal(await manage.locator('svg').count(), 1)
+  assert.equal(await manage.innerText(), '')
   await manage.click()
   await manager.waitFor()
+  await chooseHistoryStatus(page, manager, '已归档')
+  await manager.getByText('旧归档', { exact: true }).waitFor()
+  assert.equal(await manager.getByText('普通存档', { exact: true }).count(), 0)
+  await chooseHistoryStatus(page, manager, '全部状态')
   const activeCard = manager.locator('.dt-history-row').filter({ hasText: '普通存档' })
   const batchActions = manager.locator('.dt-history-foot')
   assert.equal(await batchActions.count(), 0)
@@ -732,13 +732,13 @@ test('桌面共享目录在 240–280px 亮暗主题下截断长标题，展开�
     })
   assert.ok(
     await dir.locator('.dt-directory-line').evaluate((el) => {
-      const [search, filter, manage] = Array.from(el.querySelectorAll('button'), (button) =>
+      const [search, manage] = Array.from(el.querySelectorAll('button'), (button) =>
         button.getBoundingClientRect(),
       )
       const line = el.getBoundingClientRect()
       return (
         search.left - line.left <= 2 &&
-        filter.left - search.right <= 6 &&
+        el.querySelectorAll('button').length === 2 &&
         line.right - manage.right <= 2 &&
         !el.textContent.includes('游玩历史')
       )

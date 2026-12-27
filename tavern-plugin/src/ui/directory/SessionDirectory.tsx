@@ -403,30 +403,31 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
               label={t('搜索会话')}
               onClick={() => setSearching(true)}
             />
-            <Dropdown
-              size="sm"
-              iconOnly
-              icon={<Icon name="sliders" />}
-              variant={filter === 'all' ? 'ghost' : 'soft'}
-              label={
-                filter === 'all'
-                  ? t('筛选会话')
-                  : t('筛选会话') + ' · ' + filters.find((f) => f.id === filter)?.label
-              }
-              items={filters}
-              selectedId={filter}
-              onSelect={setFilter}
-            />
+            {!a.onOpenHistoryManager && (
+              <Dropdown
+                size="sm"
+                iconOnly
+                icon={<Icon name="sliders" />}
+                variant={filter === 'all' ? 'ghost' : 'soft'}
+                label={
+                  filter === 'all'
+                    ? t('筛选会话')
+                    : t('筛选会话') + ' · ' + filters.find((f) => f.id === filter)?.label
+                }
+                items={filters}
+                selectedId={filter}
+                onSelect={setFilter}
+              />
+            )}
             <span className="dt-directory-spacer" />
             {a.onOpenHistoryManager && (
-              <Button
+              <IconButton
                 size="sm"
-                variant="ghost"
+                name="sliders"
+                label={t('管理')}
                 disabled={disabled || !games.length}
-                onClick={() => a.onOpenHistoryManager!()}
-              >
-                {t('管理')}
-              </Button>
+                onClick={() => a.onOpenHistoryManager?.()}
+              />
             )}
             {!managing && a.onBatchDelete && games.length > 1 && (
               <Button size="sm" variant="ghost" disabled={disabled} onClick={() => manage(true)}>
