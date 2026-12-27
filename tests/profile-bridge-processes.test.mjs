@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { captureOwnedProcesses, selectOwnedProcesses, waitForOwnedExit } from '../tavern-plugin/packages/dsh-tavern/lib/processes.mjs'
 import { runSwitchJob } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
 import { renameWithRetry } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { prepareWindowsQuit } from '../tavern-plugin/packages/dsh-tavern/lib/quit.mjs'
 
 const row = (pid, parentPid, created) => ({ pid, parentPid, created: String(created) })
 test('ownership follows pre-quit ancestry, not executable names or shared profile paths', () => {
@@ -44,6 +45,47 @@ test('identity waits are bounded and reject invalid identities', async () => {
   assert.match(script, /WaitExit/)
   await assert.rejects(waitForOwnedExit(ownership, { inspect: async () => false }), /等待桌面退出超时/)
   await assert.rejects(waitForOwnedExit({ roots: [] }), /身份/)
+})
+
+test('Windows 托盘脚本在助手就绪前拿不到桌面 PID，放弃切换会终止预加载', async () => {
+  const inputs = []
+  const run = (_, args, options, done) => {
+    assert.ok(args.includes('-WaitForDesktop'))
+    assert.ok(!args.includes('-DesktopProcessId'))
+    assert.equal(options.windowsHide, true)
+    options.signal.addEventListener('abort', () => { inputs.push('aborted'); done(Error('aborted')) })
+    return { stdin: { on() {}, end(value) { inputs.push(value); done(value ? null : Error('no identity')) } } }
+  }
+  const cancelled = prepareWindowsQuit('Desktop.exe', run)
+  assert.deepEqual(inputs, [])
+  cancelled.cancel()
+  const prepared = prepareWindowsQuit('Desktop.exe', run)
+  assert.deepEqual(inputs, ['aborted'])
+  assert.equal(await prepared.request(row(42, 3, '133000000000000002'), assert.fail), true)
+  assert.deepEqual(inputs, ['aborted', '42 133000000000000002\n'])
+})
+
+test('prepareWindowsQuit.request 省略 onError 时助手失败也不会抛错', async () => {
+  const run = (_, __, ___, done) => ({
+    stdin: { on() {}, end() { done(Error('helper failed')) } },
+  })
+  const prepared = prepareWindowsQuit('Desktop.exe', run)
+  assert.equal(await prepared.request(row(42, 3, '133000000000000002')), false)
+})
+
+test('Windows 托盘预加载在输入关闭或进程创建时间变化时拒绝退出', { skip: process.platform !== 'win32' }, async () => {
+  let finish
+  const stopped = new Promise(resolve => { finish = resolve })
+  prepareWindowsQuit(process.execPath, (exe, args, options, done) => {
+    const child = execFile(exe, args, { ...options, timeout: 15000 }, error => { finish(error); done(error) })
+    child.stdin.end()
+    return child
+  })
+  assert.match((await stopped).message, /Desktop quit was not authorized/)
+  const stale = prepareWindowsQuit(process.execPath)
+  let failure
+  assert.equal(await stale.request(row(process.pid, process.ppid, '1'), error => { failure = error }), false)
+  assert.match(failure.message, /Desktop process identity changed/)
 })
 
 test('Windows: a busy desktop directory leaves detached work and unrelated CLI alive', { skip: process.platform !== 'win32', timeout: 90000 }, async t => {

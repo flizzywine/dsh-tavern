@@ -1,45 +1,36 @@
-import { existsSync, readFileSync, writeFileSync, appendFileSync, rmSync, rmdirSync, lstatSync, realpathSync, openSync, fsyncSync, closeSync, renameSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, appendFileSync, rmSync, rmdirSync, lstatSync, realpathSync, unlinkSync, openSync, fsyncSync, closeSync, renameSync } from 'node:fs'
 import { basename, join, dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { once } from 'node:events'
-import { execFile, spawn } from 'node:child_process'
-import { promisify } from 'node:util'
+import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { inflateRawSync } from 'node:zlib'
-import { installPublishGate, nextUpdateRestartMarker, processAlive, publishResult, stagesNextUpdate, waitForExit, switchProfile, relaunchApp } from './helper.mjs'
+import { installPublishGate, nextUpdateRestartMarker, processAlive, publishResult, stagesNextUpdate, waitForExit, switchPermit, switchProfile, relaunchApp } from './helper.mjs'
 import { waitForOwnedExit } from './processes.mjs'
-import { hasInstalledBridge, hasNextTavern, readManifest, validateDesktopLaunch, validateLauncherStorage, validateOriginalRestore } from './state.mjs'
+import { assertStandaloneIdle, validateSwitchBackup, hasInstalledBridge, hasNextTavern, readManifest, validateDesktopLaunch, validateLauncherStorage, validateOriginalRestore } from './state.mjs'
 import { downloadInstaller } from './installer-download.mjs'
 import { recordProfileContinuation } from './startup-profile.mjs'
-import { tavernScript } from './shortcut.mjs'
 
-const execFileAsync = promisify(execFile)
-
-export async function stopStandaloneTavernService(request, { log = () => {}, run = execFileAsync, resolveScript = tavernScript } = {}) {
-  if (request.host === 'next' || request.mode !== 'link') return false
-  const home = request.home || dirname(resolve(request.stateDir))
-  const pidFile = join(home, 'logs', 'tavern.pid.json')
-  if (!existsSync(pidFile)) return false
+async function waitForSwitch(request, lock, wait) {
+  const permit = switchPermit(lock, request)
+  if (!permit) { await wait(); return true }
+  if (!existsSync(permit)) return false
+  const controller = new AbortController()
+  const timer = setInterval(() => {
+    if (!existsSync(permit)) controller.abort()
+  }, 150)
   try {
-    const tavernDir = join(request.profilesRoot, 'tavern')
-    if (!existsSync(tavernDir) || realpathSync(request.targetDir) !== realpathSync(tavernDir)) return false
-  } catch {
-    return false
-  }
-  const script = resolveScript(request.profilesRoot)
-  const env = {
-    ...process.env,
-    DSH_HOME: home,
-    DSH_TAVERN_RUNTIME_HOST: 'desktop',
-    ...(request.relaunch ? { DSH_DESKTOP_APP_EXECUTABLE: request.relaunch } : {}),
-    ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
-  }
-  for (const key of ['DSH_PROFILE', 'DSH_PROFILE_DIR']) delete env[key]
-  const args = [...(process.versions.electron ? ['--expose-internals'] : []), script, 'stop', '--recorded-only']
-  await run(process.execPath, args, { env, windowsHide: true, timeout: 15000 })
-  log('已停止残留的独立酒馆服务。')
-  return true
+    let failure
+    try { await wait(controller.signal) } catch (error) { failure = error }
+    // Last check is atomic even if the desktop exits between two polls.
+    try { unlinkSync(permit) } catch (error) {
+      if (error.code === 'ENOENT') return false
+      throw error
+    }
+    if (failure) throw failure
+    return true
+  } finally { clearInterval(timer) }
 }
 
 function summarizeTranscriptError(transcriptPath) {
@@ -176,12 +167,23 @@ async function installTavern(request, { log, waitForDesktop }) {
 
 async function performJob(request, options) {
   if (request.mode === 'install') return installTavern(request, options)
-  if (request.mode === 'link' && !hasInstalledBridge(readManifest(request.targetDir), request.targetDir)) {
-    throw Error('目标配置的酒馆启动器缺失或不完整，未修改当前入口。')
+  if (['link', 'unlink'].includes(request.mode)) {
+    const paths = { ...jobPaths(request), stateDir: request.stateDir }
+    const check = () => {
+      if (request.mode === 'unlink') {
+        const backup = validateSwitchBackup(paths)
+        if (request.backupDir && backup !== request.backupDir) throw Error('原版备份已变化，请重新确认后再切换。')
+        return
+      }
+      if (!hasInstalledBridge(readManifest(request.targetDir), request.targetDir)) {
+        throw Error('目标配置的酒馆启动器缺失或不完整，未修改当前入口。')
+      }
+      if (basename(request.targetDir) === 'tavern') assertStandaloneIdle(paths.home)
+    }
+    check()
+    return switchProfile(request, { ...options, beforePublish: () => { check(); validateSwitchStorage(request) } })
   }
-  if (!['relocate', 'uninstall'].includes(request.mode)) {
-    return switchProfile(request, { ...options, beforePublish: () => validateSwitchStorage(request) })
-  }
+  if (!['relocate', 'uninstall'].includes(request.mode)) throw Error('未知切换操作')
   const require = createRequire(import.meta.url)
   const { acquireInstallation } = require('./installation-state.cjs')
   const lease = acquireInstallation({ dshHome: request.home, sourceRoot: request.installation.appDir })
@@ -260,7 +262,7 @@ function validateSwitchStorage(request) {
 /** Run outside the profiles tree; never relaunch an app after failed recovery. */
 export async function runSwitchJob(job, {
   wait = waitForExit, waitOwned = waitForOwnedExit, perform = performJob,
-  relaunch = relaunchApp, stopStandalone = stopStandaloneTavernService,
+  relaunch = relaunchApp,
 } = {}) {
   const lock = dirname(job)
   try { writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }), { flag: 'wx', mode: 0o600 }) } catch {}
@@ -286,8 +288,13 @@ export async function runSwitchJob(job, {
       validateSwitchStorage(request)
       const stagedUpdate = stagesNextUpdate(request)
       const waitForDesktop = async () => {
-        if (request.ownership) await waitOwned(request.ownership)
-        else await wait(request.pids)
+        const proceed = await waitForSwitch(request, lock, signal => request.ownership
+          ? waitOwned(request.ownership, { signal }) : wait(request.pids, { signal }))
+        if (!proceed) {
+          log('已取消切换，当前配置保持不变。')
+          persist({ status: 'cancelled', message: '已取消切换。' })
+          return false
+        }
         exited = true
         // NEXT terminals can outlive the GUI. The installer independently checks
         // for other desktops and rolls back if an open handle blocks publication.
@@ -295,19 +302,17 @@ export async function runSwitchJob(job, {
           await waitOwned({ roots: request.ownership.descendants }, { timeout: 15000 })
         }
         validateSwitchStorage(request)
+        return true
       }
-      if (!stagedUpdate && (request.mode !== 'install' || request.host === 'next')) await waitForDesktop()
+      if (!stagedUpdate && (request.mode !== 'install' || request.host === 'next')) {
+        if (!await waitForDesktop()) return 0
+      }
       // Ancestry alone cannot identify the holder of a directory lock.
       const result = await perform(request, { log, waitForDesktop: stagedUpdate ? waitForDesktop : undefined, retry: { onRetry: ({ from, to, code, attempt }) => {
         log(`目录占用重试 ${attempt}: ${code} ${from} → ${to}`)
       } } })
       log(JSON.stringify(result))
       if (request.host !== 'next' && ['link', 'unlink'].includes(request.mode)) {
-        if (request.mode === 'link') {
-          try { await stopStandalone(request, { log }) } catch (error) {
-            log(`清理残留独立酒馆服务失败（继续重启桌面）：${error?.message || error}`)
-          }
-        }
         try { recordProfileContinuation(request.home || dirname(resolve(request.stateDir)), request.mode === 'link' ? 'tavern' : 'desktop') } catch {}
       }
       const message = stagedUpdate ? '酒馆更新完成。' : request.mode === 'install' ? '酒馆安装完成。'
@@ -336,8 +341,9 @@ export async function runSwitchJob(job, {
         log('已发起桌面启动。')
       } catch (error) {
         const blocked = error.preventRelaunch === true
-        const message = blocked
-          ? '未重新打开桌面。请使用与当前 Profile 资料兼容的宿主。' + error.message
+        const standalone = Boolean(error.code?.startsWith('standalone-'))
+        const message = standalone ? '未重新打开桌面。' + error.message
+          : blocked ? '未重新打开桌面。请使用与当前 Profile 资料兼容的宿主。' + error.message
           : '无法重新打开桌面，请手动启动：' + error.message
         log('ERROR: ' + message)
         try {
@@ -345,7 +351,7 @@ export async function runSwitchJob(job, {
             persist({ ...outcome, warning: message })
           } else {
             failed = true
-            const code = outcome?.status === 'succeeded' ? (blocked && error.code || 'relaunch-failed') : outcome?.code
+            const code = outcome?.status === 'succeeded' ? ((blocked || standalone) && error.code || 'relaunch-failed') : outcome?.code
             persist({ ...outcome, status: 'failed', code, message: `${outcome?.message ?? ''} ${message}` })
           }
         } catch (writeError) {
@@ -356,6 +362,7 @@ export async function runSwitchJob(job, {
     }
     if (recoveryRequired) log('入口需要手动恢复，未重新打开桌面；请保留备份和日志。')
     try {
+      if (request?.permit) rmSync(switchPermit(lock, request), { force: true })
       rmSync(job, { force: true })
       rmSync(join(lock, 'worker.json'), { force: true })
       rmSync(join(lock, 'runtime'), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })

@@ -1,14 +1,11 @@
 param(
-  [Parameter(Mandatory=$true)][int]$DesktopProcessId,
+  [Parameter(Mandatory=$true,ParameterSetName='Direct')][int]$DesktopProcessId,
+  [Parameter(Mandatory=$true,ParameterSetName='Prepared')][switch]$WaitForDesktop,
   [Parameter(Mandatory=$true)][string]$Executable
 )
 $ErrorActionPreference = 'Stop'
 # Invoke the official tray's Quit action, preserving its task confirmation and
 # shutdown handlers. Never close arbitrary windows or terminate a process.
-$desktopProcess = Get-Process -Id $DesktopProcessId
-if ([IO.Path]::GetFullPath($desktopProcess.Path) -ine [IO.Path]::GetFullPath($Executable)) {
-  throw 'Desktop process identity changed'
-}
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type @'
@@ -60,6 +57,17 @@ public static class TavernTrayQuit {
   }
 }
 '@
+if ($WaitForDesktop) {
+  $identity = [Console]::ReadLine()
+  if (!$identity -or $identity -notmatch '^([0-9]+) ([0-9]+)$') { throw 'Desktop quit was not authorized' }
+  $DesktopProcessId = [int]$Matches[1]
+  $created = $Matches[2]
+}
+$desktopProcess = Get-Process -Id $DesktopProcessId
+if ([IO.Path]::GetFullPath($desktopProcess.Path) -ine [IO.Path]::GetFullPath($Executable) -or
+    ($WaitForDesktop -and $desktopProcess.StartTime.ToFileTimeUtc().ToString() -ne $created)) {
+  throw 'Desktop process identity changed'
+}
 $trayDeadline = [DateTime]::UtcNow.AddSeconds(2)
 do {
   $trayWindow = [TavernTrayQuit]::Find($DesktopProcessId)

@@ -10,7 +10,8 @@
  *
  * @module dsh-tavern/state
  */
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { inspectInstallation } from './installation.mjs'
@@ -107,40 +108,42 @@ export function readManifest(dir) {
   }
 }
 
-/**
- * Inspect one profile directory without loading it.
- * @param {string} dir - profile directory.
- * @param {{ activeDir: string, activeName: string }} paths - resolved plugin paths.
- * @returns {object} a JSON-safe profile record.
- */
-export function inspectProfile(dir, paths) {
-  const name = basename(dir)
-  const linkTarget = readLinkTarget(dir)
+function profileFiles(dir) {
   const manifest = readManifest(dir)
-  const dependencies = manifest?.dependencies ?? {}
+  const dependencies = Object.keys(manifest?.dependencies ?? {})
   const bundles = Array.isArray(manifest?.dsh?.profile?.bundles) ? manifest.dsh.profile.bundles : []
-  let isActive = false
-  try {
-    isActive = realpathSync(dir) === realpathSync(paths.activeDir)
-  } catch {
-    isActive = resolve(dir) === resolve(paths.activeDir)
-  }
   return {
-    name,
-    dir,
     exists: existsSync(join(dir, 'package.json')),
-    isLink: linkTarget !== undefined,
-    linkTarget,
-    linkTargetName: linkTarget === undefined ? undefined : basename(linkTarget),
-    isActive,
     packageName: typeof manifest?.name === 'string' ? manifest.name : undefined,
-    dependencyCount: Object.keys(dependencies).length,
-    dependencies: Object.keys(dependencies),
+    dependencyCount: dependencies.length,
+    dependencies,
     bundleCount: bundles.length,
     bundles,
     hasBridge: hasInstalledBridge(manifest, dir),
     hasNodeModules: existsSync(join(dir, 'node_modules')),
     hasPatch: existsSync(join(dir, 'cordis.patch.yml')),
+  }
+}
+
+function physicalPath(dir) {
+  try { return realpathSync(dir) } catch { return undefined }
+}
+
+// Only share file checks within one listing. Each alias has its own UI identity,
+// and all switch and restore validations must read the disk again.
+export function inspectProfile(dir, paths, files = new Map(), active = physicalPath(paths.activeDir)) {
+  const linkTarget = readLinkTarget(dir)
+  const physical = dir === paths.activeDir ? active : physicalPath(dir)
+  const key = physical ?? dir
+  if (!files.has(key)) files.set(key, profileFiles(dir))
+  return {
+    name: basename(dir),
+    dir,
+    isLink: linkTarget !== undefined,
+    linkTarget,
+    linkTargetName: linkTarget === undefined ? undefined : basename(linkTarget),
+    isActive: physical && active ? physical === active : resolve(dir) === resolve(paths.activeDir),
+    ...files.get(key),
   }
 }
 
@@ -150,17 +153,18 @@ export function inspectProfile(dir, paths) {
  * @returns {object[]} profile records.
  */
 export function listProfiles(paths) {
-  if (!existsSync(paths.profilesDir)) return []
   let entries = []
   try {
     entries = readdirSync(paths.profilesDir, { withFileTypes: true })
   } catch {
     return []
   }
+  const files = new Map()
+  const active = physicalPath(paths.activeDir)
   return entries
-    .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
-    .map((entry) => inspectProfile(join(paths.profilesDir, entry.name), paths))
-    .filter((profile) => profile.exists && !/\.fresh-|\.switch-/.test(profile.name))
+    .filter(entry => (entry.isDirectory() || entry.isSymbolicLink()) && !/\.fresh-|\.switch-/.test(entry.name))
+    .map(entry => inspectProfile(join(paths.profilesDir, entry.name), paths, files, active))
+    .filter(profile => profile.exists)
     .sort((left, right) => left.name.localeCompare(right.name))
 }
 
@@ -236,6 +240,141 @@ export function validateLauncherStorage(paths, profile, executable = detectAppEx
   }
 }
 
+function probeStandaloneProcess(pid, { platform = process.platform } = {}) {
+  try {
+    if (platform === 'win32') {
+      if (!Number.isSafeInteger(pid) || pid <= 1 || pid > 0xffffffff) return null
+      const script = `
+        $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $row = Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId = ${pid}'
+        if ($null -ne $row) {
+          ([DateTime]$row.CreationDate).ToUniversalTime().ToString('o')
+        }
+      `
+      const { stdout, status, error } = spawnSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+        { encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 16 * 1024 },
+      )
+      if (error || status !== 0) return null
+      const text = String(stdout ?? '').trim()
+      if (!text) return { exited: true }
+      if (!Number.isFinite(Date.parse(text))) return null
+      return { created: text }
+    }
+    if (platform === 'darwin') {
+      const { stdout, status, error } = spawnSync(
+        '/bin/ps',
+        ['-ww', '-p', String(pid), '-o', 'state=', '-o', 'lstart='],
+        { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } },
+      )
+      if (error) return null
+      const text = String(stdout ?? '').trim()
+      if (status === 0 && (!text || /^Z\S*(?:\s|$)/.test(text))) return { exited: true }
+      if (status !== 0) return null
+      const match = text.match(/^\S+\s+([A-Za-z]{3} [A-Za-z]{3} +\d+ \d{2}:\d{2}:\d{2} \d{4})$/)
+      if (!match || !Number.isFinite(Date.parse(match[1] + ' UTC'))) return null
+      return { created: new Date(match[1] + ' UTC').toISOString() }
+    }
+    if (platform === 'linux') {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+        const closeParen = stat.lastIndexOf(')')
+        if (closeParen < 0) return null
+        // comm may contain spaces and parentheses; starttime is field 22.
+        const startToken = stat.slice(closeParen + 2).trim().split(/\s+/)[19] || null
+        return startToken ? { startToken } : null
+      } catch (error) {
+        if (error?.code === 'ENOENT') return { exited: true }
+        return null
+      }
+    }
+  } catch {}
+  return null
+}
+
+const ISO_UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$/
+const ISO_TIMESTAMP_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/
+const LINUX_START_TOKEN_RE = /^[1-9]\d*$/
+
+function isValidCalendarTimestamp(match, offsetHour, offsetMinute) {
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false
+  if (hour > 23 || minute > 59 || second > 59) return false
+  if (offsetHour !== undefined && (Number(offsetHour) > 23 || Number(offsetMinute) > 59)) return false
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
+const isValidIsoUtc = value => {
+  if (typeof value !== 'string') return false
+  return isValidCalendarTimestamp(ISO_UTC_RE.exec(value)) && Number.isFinite(Date.parse(value))
+}
+const isValidIsoTimestamp = value => {
+  if (typeof value !== 'string') return false
+  const match = ISO_TIMESTAMP_RE.exec(value)
+  return isValidCalendarTimestamp(match, match?.[7], match?.[8]) && Number.isFinite(Date.parse(value))
+}
+const isValidLinuxStartToken = value => typeof value === 'string' && LINUX_START_TOKEN_RE.test(value)
+
+// A recorded service may still have active sessions. Only a definitely dead
+// PID or a process proven to have a different creation identity is harmless.
+// Never stop a service or mutate tavern.pid.json when opening a Profile.
+export function assertStandaloneIdle(home, { platform = process.platform, kill = process.kill.bind(process), probe } = {}) {
+  const file = join(home, 'logs', 'tavern.pid.json')
+  let record
+  try { record = JSON.parse(readFileSync(file, 'utf8')) } catch (error) {
+    if (error.code === 'ENOENT') return
+  }
+  if (Number.isSafeInteger(record?.pid) && record.pid > 1 && record.pid <= 0x7fffffff) {
+    try { kill(record.pid, 0) } catch (error) {
+      if (error?.code === 'ESRCH') return
+    }
+    const hasStartTokenField = Object.hasOwn(record, 'startToken') && record.startToken !== undefined
+    const hasStartedAtField = Object.hasOwn(record, 'startedAt') && record.startedAt !== undefined
+    if (hasStartTokenField) {
+      const validToken = platform === 'linux'
+        ? isValidLinuxStartToken(record.startToken)
+        : (platform === 'win32' || platform === 'darwin')
+          ? isValidIsoUtc(record.startToken)
+          : false
+      if (!validToken) {
+        fail('standalone-unknown', `服务记录中的启动标记无效，无法确认独立酒馆服务（PID ${record.pid}）是否已退出，请检查服务记录 ${file} 后重试。未结束任何进程。`)
+      }
+      const result = (probe ?? probeStandaloneProcess)(record.pid, { platform })
+      if (result?.exited) return
+      if (platform === 'linux') {
+        if (isValidLinuxStartToken(result?.startToken) && result.startToken !== record.startToken) return
+      } else if (platform === 'win32' || platform === 'darwin') {
+        if (isValidIsoUtc(result?.created) && result.created !== record.startToken) return
+      }
+    } else if (hasStartedAtField) {
+      if (!isValidIsoTimestamp(record.startedAt)) {
+        fail('standalone-unknown', `服务记录中的启动时间无效，无法确认独立酒馆服务（PID ${record.pid}）是否已退出，请检查服务记录 ${file} 后重试。未结束任何进程。`)
+      }
+      if (platform === 'win32' || platform === 'darwin') {
+        const result = (probe ?? probeStandaloneProcess)(record.pid, { platform })
+        if (result?.exited) return
+        if (isValidIsoUtc(result?.created)) {
+          const age = Date.parse(record.startedAt) - Date.parse(result.created)
+          const grace = platform === 'darwin' ? 3000 : 2000
+          if (Number.isFinite(age) && (age < -1 || age > grace)) return
+        }
+      }
+    }
+    fail('standalone-busy', `独立酒馆服务可能仍在运行（PID ${record.pid}）。请保存工作并确认任务已结束，再运行 dsh-tavern stop --host desktop 停止独立服务后重试；若确认已无独立服务，请检查服务记录 ${file}。未结束任何进程。`)
+  }
+  fail('standalone-unknown', `无法确认独立酒馆服务已退出，请检查服务记录 ${file} 后重试。`)
+}
+
 // Resolve the Profile the requested application will actually open.
 export function validateDesktopLaunch(paths, executable) {
   if (paths.host === 'next') {
@@ -248,7 +387,9 @@ export function validateDesktopLaunch(paths, executable) {
         { code: 'bad-target', preventRelaunch: true },
       )
     }
-    return validateLauncherStorage(paths, selected, executable)
+    validateLauncherStorage(paths, selected, executable)
+    if (selected === 'tavern') assertStandaloneIdle(paths.home)
+    return
   }
   validateLauncherStorage(paths, 'desktop', executable)
   const desktopDir = join(paths.profilesDir, 'desktop')
@@ -259,6 +400,7 @@ export function validateDesktopLaunch(paths, executable) {
     if (realpathSync(desktopDir) === realpathSync(join(paths.profilesDir, 'tavern'))) name = 'tavern'
   } catch { /* An ordinary link to another Profile needs no Tavern alias. */ }
   validateLauncherStorage(paths, name, executable)
+  if (name === 'tavern') assertStandaloneIdle(paths.home)
 }
 
 export function validateOriginalRestore(paths, executable) {
@@ -277,24 +419,45 @@ export function validateOriginalRestore(paths, executable) {
  * @returns {string} the tail, or an empty string when there is no log.
  */
 export function readLogTail(logPath, maxChars = 4000) {
+  if (maxChars <= 0) return ''
+  let fd
   try {
-    const text = readFileSync(logPath, 'utf8')
-    return text.length > maxChars ? text.slice(text.length - maxChars) : text
+    fd = openSync(logPath, 'r')
+    const size = fstatSync(fd).size
+    // Four bytes per character leaves room for a partial leading UTF-8 sequence.
+    const length = Math.min(size, maxChars * 4)
+    const buffer = Buffer.allocUnsafe(length)
+    let offset = 0
+    while (offset < length) {
+      const count = readSync(fd, buffer, offset, length - offset, size - length + offset)
+      if (!count) break
+      offset += count
+    }
+    return buffer.toString('utf8', 0, offset).slice(-maxChars)
   } catch {
     return ''
+  } finally {
+    if (fd !== undefined) try { closeSync(fd) } catch {}
   }
 }
 
 /**
- * The complete status a UI needs to render the panel.
+ * Only an ongoing switch with the requested stamp can reuse the open panel.
+ * Terminal results and changes of job always come with a fresh full status.
  * @param {ReturnType<typeof resolvePaths>} paths - resolved plugin paths.
+ * @param {string} [pendingSwitch] - stamp of the switch the panel is waiting for.
  * @returns {object} JSON-safe status payload.
  */
-export function statusPayload(paths) {
+export function statusPayload(paths, pendingSwitch) {
+  const lastResult = readLastResult(paths.stateDir)
+  if (typeof pendingSwitch === 'string' && pendingSwitch && paths.host !== 'next'
+      && (!lastResult || (lastResult.status === 'pending' && lastResult.stamp === pendingSwitch && ['link', 'unlink'].includes(lastResult.mode)))) {
+    return { progressOnly: true, lastResult }
+  }
   const linkTarget = readLinkTarget(paths.activeDir)
   const profiles = listProfiles(paths)
   const appExe = detectAppExe()
-  const lastResult = readLastResult(paths.stateDir)
+  const backup = originalBackup(paths.profilesDir, paths.stateDir)
   const gate = installPublishGate(paths.stateDir)
   const installation = inspectInstallation(paths)
   const next = paths.host === 'next'
@@ -323,7 +486,8 @@ export function statusPayload(paths) {
     desktopApp: next || isDesktopApp(),
     desktopTavernWindow: isDesktopTavernWindow(paths, installation),
     profiles,
-    backups: listBackups(paths),
+    backups: backup ? [basename(backup)] : [],
+    backupError: !next && linkTarget && backup ? backupError(backup) : undefined,
     lastResult,
     nextUpdatePreparation: nextUpdatePreparation(paths, lastResult),
     installProgress: readLogTail(gate + '.progress', 400),
@@ -432,16 +596,57 @@ export function hasInstalledBridge(manifest, dir) {
   const root = join(dir, 'node_modules', name)
   const installed = readManifest(root)
   if (launcherHost(installed) !== 'desktop') return false
-  const files = ['index.js', 'client.js', 'cordis.patch.yml']
+  const files = new Set(['index.js', 'client.js', 'cordis.patch.yml'])
   if (installed.repository.url === tavernRepository) {
-    files.push('lib/worker.mjs', 'lib/helper.mjs', 'lib/state.mjs', 'lib/processes.mjs', 'lib/quit.mjs')
+    for (const name of ['worker', 'helper', 'state', 'processes', 'quit']) files.add(join('lib', name + '.mjs'))
+    // Older launchers have a smaller dependency graph. Follow the installed
+    // launcher's relative imports without executing any code from the target.
+    try {
+      const modules = new Set(['index.js', join('lib', 'worker.mjs')])
+      for (const file of modules) {
+        const source = readFileSync(join(root, file), 'utf8')
+        if (!source.trim()) return false
+        for (const [, name] of source.matchAll(/\bfrom\s*['"]\.\/([\w./-]+\.m?js)['"]/g)) {
+          if (name.includes('..')) return false
+          modules.add(join(dirname(file), name))
+        }
+        if (file === 'index.js' && source.includes('achievement-art.css')) {
+          files.add('assets/achievement-art.css')
+          files.add('assets/dsh-tavern-app-icon-192.png')
+          for (const asset of ['medal', 'badges', 'paper', 'icons']) files.add('assets/achievement-' + asset + '.webp')
+        }
+      }
+      for (const file of modules) files.add(file)
+    } catch { return false }
   }
   try {
-    return files.every(file => {
-      const stat = statSync(join(root, file))
+    const nonempty = path => {
+      const stat = statSync(path)
       return stat.isFile() && stat.size > 0
-    })
+    }
+    for (const file of files) if (!nonempty(join(root, file))) return false
+    const plugin = 'dsh-tavern-plugin'
+    if (manifest.name === 'dsh-profile-tavern' || manifest.dsh.profile.bundles.includes(plugin)) {
+      const bundle = join(dir, 'node_modules', plugin)
+      if (!manifest.dsh.profile.bundles.includes(plugin) || readManifest(bundle)?.name !== plugin) return false
+      return ['lib/index.js', 'lib/client.js', 'cordis.patch.yml'].every(file => nonempty(join(bundle, file)))
+    }
+    return true
   } catch { return false }
+}
+
+export function validateSwitchBackup(paths) {
+  const dir = originalBackup(paths.profilesDir, paths.stateDir)
+  if (!dir) fail('no-backup', '找不到当前切换对应的原版 desktop 备份，未安排重启。')
+  const error = backupError(dir)
+  if (error) fail('no-bridge', error)
+  return dir
+}
+
+function backupError(dir) {
+  if (!hasInstalledBridge(readManifest(dir), dir)) {
+    return `原版备份中的酒馆启动器缺失或不完整，请先修复启动器。备份已保留在 ${dir}`
+  }
 }
 
 /**
@@ -461,6 +666,7 @@ export function validateTarget(paths, name, executable = detectAppExe()) {
   if (!existsSync(join(dir, 'package.json'))) {
     fail('missing-profile', `No profile manifest at ${join(dir, 'package.json')}.`)
   }
+  if (paths.host === 'next' && lstatSync(dir).isSymbolicLink()) fail('bad-target', 'NEXT 需要独立的 Profile 目录。')
   // A profile without this page has no way back from inside the app.
   const manifest = readManifest(dir)
   if (!hasInstalledBridge(manifest, dir)) {
