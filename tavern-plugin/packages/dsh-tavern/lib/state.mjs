@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { homedir } from 'node:os'
 import { inspectInstallation } from './installation.mjs'
 import { readDefaultProfile } from './startup-profile.mjs'
-import { installPublishGate, nextUpdatePreparation, originalBackup, readLastResult } from './helper.mjs'
+import { installJournalBlocker, installPublishGate, nextUpdatePreparation, originalBackup, readLastResult } from './helper.mjs'
 import { readWindowsCimProcess, windowsCimProcessProbe } from './windows-cim-process.mjs'
 import { defaultStoragePaths, guardStorageActivation } from './storage-compatibility.mjs'
 import { samePath } from './trusted-home.mjs'
@@ -442,6 +442,10 @@ export function statusPayload(paths, pendingSwitch) {
   const gate = installPublishGate(paths.stateDir)
   const installation = inspectInstallation(paths)
   const next = paths.host === 'next'
+  // A failed installer can leave an earlier transaction open, even before Tavern was moved.
+  const blocker = (paths.host ?? 'desktop') === 'desktop' && lastResult?.mode === 'install'
+    && lastResult.status === 'failed' && !lastResult.recoveryRequired && !lastResult.retryableInstall
+    ? installJournalBlocker(paths.stateDir) : undefined
   let defaultProfile, defaultProfileError
   if (!next) {
     try { defaultProfile = readDefaultProfile(paths.home) } catch (error) { defaultProfileError = error.message }
@@ -450,7 +454,7 @@ export function statusPayload(paths, pendingSwitch) {
     installation,
     host: paths.host ?? 'desktop',
     defaultProfile, defaultProfileError,
-    installAvailable: canInstallTavern(paths, lastResult),
+    installAvailable: !blocker && canInstallTavern(paths, lastResult),
     replacesNext: hasNextTavern(paths.home),
     platform: process.platform,
     dshHome: paths.home,
@@ -469,7 +473,10 @@ export function statusPayload(paths, pendingSwitch) {
     profiles,
     backups: backup ? [basename(backup)] : [],
     backupError: !next && linkTarget && backup ? backupError(backup) : undefined,
-    lastResult,
+    lastResult: blocker ? {
+      ...lastResult, recoveryRequired: blocker.recoveryRequired === true,
+      message: [lastResult.message, blocker.message].filter(Boolean).join('\n'),
+    } : lastResult,
     nextUpdatePreparation: nextUpdatePreparation(paths, lastResult),
     installProgress: readLogTail(gate + '.progress', 400),
     logPath: join(paths.stateDir, 'last-run.log'),
