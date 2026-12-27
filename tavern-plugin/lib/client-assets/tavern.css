@@ -6314,7 +6314,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 /* 手机全屏右侧栏顶栏紧凑化与返回入口：
    - 返回胶囊统一为「‹ 返回」，释放右侧横宽给标签区；
    - 压小标签字号、高度、间距与 + 占位（触控区用 ::after 外扩），提升一屏可见标签数；
-   - 3 个及以上标签或发生横向溢出时，在标签区右侧显示计数按钮，点开竖排总览弹层一览切换/关闭/新建。 */
+   - 2 个及以上标签时，在标签区右侧显示计数按钮，点开竖排总览弹层一览切换/关闭/新建。 */
 [data-dsh-mobile-tab-switcher] { display: none !important; }
 @media (max-width: 767px) {
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] {

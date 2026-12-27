@@ -759,6 +759,22 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
       const toggleRectSingle = document.querySelector('[data-sidebar-right-toggle]').getBoundingClientRect()
       const addNextToTab = (addRectSingle.left - singleTabRect.right) <= 16 && (toggleRectSingle.left - addRectSingle.right) >= 80
 
+      // 两个标签时也应保留总览入口。手机首栏经常只能完整显示两项，
+      // 入口必须从第二项开始可用，才能继续切换后面的打开标签。
+      const secondTab = document.querySelector('[data-dockkit-strip-tabs] [role="tab"]')
+      const secondTabSlot = secondTab?.nextElementSibling
+      const thirdTab = document.createElement('div')
+      thirdTab.setAttribute('role', 'tab')
+      thirdTab.setAttribute('aria-selected', 'false')
+      thirdTab.setAttribute('data-dockkit-tab', 't2')
+      thirdTab.innerHTML = '<span data-dockkit-tab-title>酒馆状态</span><button type="button" data-dockkit-tab-close>×</button>'
+      stripTabs.append(thirdTab)
+      if (secondTabSlot?.classList.contains('host_slot')) stripTabs.append(secondTabSlot)
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const twoTabSwitcher = document.querySelector('[data-dsh-mobile-tab-switcher]')
+      const twoTabSwitcherVisible = Boolean(twoTabSwitcher && !twoTabSwitcher.hidden)
+      const twoTabSwitcherCount = twoTabSwitcher?.querySelector('.dsh-tavern-mobile-tab-count')?.textContent
+
       stop()
       return {
         fullyVisibleCount,
@@ -782,6 +798,8 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
         addCount,
         closedByAdd,
         addNextToTab,
+        twoTabSwitcherVisible,
+        twoTabSwitcherCount,
       }
     })
 
@@ -805,6 +823,8 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
     assert.equal(res.addCount, 1, `${skin}: 点击总览里的「+ 新建」应触发宿主新建标签`)
     assert.equal(res.closedByAdd, true)
     assert.equal(res.addNextToTab, true, `${skin}: 标签未满时 + 按钮应紧跟标签右侧，返回胶囊靠最右`)
+    assert.equal(res.twoTabSwitcherVisible, true, `${skin}: 两个标签时也应显示计数切换按钮`)
+    assert.equal(res.twoTabSwitcherCount, '2', `${skin}: 两个标签时计数按钮应显示 2`)
     await ctx.close()
   }
 })

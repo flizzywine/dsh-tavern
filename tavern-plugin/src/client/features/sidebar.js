@@ -123,16 +123,18 @@
 			const narrow = React.useSyncExternalStore(watchDrawerWidth, narrowLayout);
 			const [expanded, setExpanded] = React.useState(true);
 			if (!narrow && !window.DshTavernNative) return null;
+			const total = Array.from(sessions.values()).reduce((sum, item) => sum + Math.max(1, Number(item.unreadCount) || 0), 0);
 			return h("section", { className: "dsh-tavern-unread" },
 				h("button", { type: "button", className: "dsh-tavern-unread-toggle", "aria-expanded": expanded, onClick: () => setExpanded(!expanded) },
-					label, h("span", { className: "dsh-tavern-unread-badge" }, sessions.size),
+					label, h("span", { className: "dsh-tavern-unread-badge" }, total),
 					h("span", { "aria-hidden": true }, expanded ? "⌃" : "⌄")),
 				expanded ? h("div", { className: "dsh-tavern-unread-list" }, Array.from(sessions.values(), item => {
 					const name = title(item);
 					return h("button", { key: item.sessionId, type: "button", disabled: busy, onClick: () => open(item),
 						title: item.cardName ? item.cardName + " · " + name : name },
 						item.cardName ? h("span", { className: "dsh-tavern-unread-card" }, item.cardName) : null,
-						h("span", null, name), h("span", { "aria-hidden": true }, "→"));
+						h("span", null, name), h("span", { className: "dsh-tavern-unread-count" }, item.unreadCount || 1), h("span", { "aria-hidden": true }, "→"),
+						(item.recentReplies || []).map((reply, index) => h("span", { key: index, className: "dsh-tavern-unread-reply" }, reply)));
 				})) : null);
 		}
 
@@ -2120,7 +2122,12 @@
 					const status = liveStatus.get(item.sessionId);
 					return status?.completionUnread && !status.running && !status.completionFailed;
 				});
-				return new Map(sortTavernHistoryByActivity(items, summaries).map(item => [item.sessionId, item]));
+			return new Map(sortTavernHistoryByActivity(items, summaries).map(item => {
+				const status = liveStatus.get(item.sessionId);
+				const unreadCount = Math.max(status?.manualUnread ? 1 : 0, Number(status?.completedTurn || 0) - Number(status?.readTurn || 0));
+				const recentReplies = Array.isArray(item.preview?.replies) ? item.preview.replies.slice(0, 2) : [];
+				return [item.sessionId, { ...item, unreadCount: unreadCount || 1, recentReplies }];
+			}));
 			}, [activeHistory, summaries, liveStatus]);
 			const unreadLabel = globalThis.__dshTavernT?.("sidebar.unreadReplies") ?? "未读回复";
 			const replyBadge = globalThis.__dshTavernT?.("sidebar.newReply") ?? "新回复";

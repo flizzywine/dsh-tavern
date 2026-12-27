@@ -728,7 +728,10 @@ function registerTavernPhoneLeftDrawer(ctx) {
   };
  }, "dsh-tavern: phone left drawer back");
 }
-const TAVERN_TAB_OVERFLOW_THRESHOLD_PX = 2, TAVERN_TAB_SWITCHER_MIN_COUNT = 3;
+// 两个标签就提供统一的总览入口。窄屏首栏通常只能完整容纳两个标签，
+// 让用户从第二个标签开始就能一键打开全部标签列表，避免把「能否切换」
+// 误认为取决于当前是否发生了横向溢出。
+const TAVERN_TAB_OVERFLOW_THRESHOLD_PX = 2, TAVERN_TAB_SWITCHER_MIN_COUNT = 2;
 function collectVisibleTabText(node, parts) {
  if (!node) return;
  if (node.nodeType === 3) {
@@ -1134,7 +1137,7 @@ function installTavernPhoneTabStrip(options) {
   const tabs = Array.from(tabsEl.querySelectorAll('[role="tab"]'));
   const overflow = syncTavernStripFade(tabsEl);
   const inRightPanel = Boolean(strip.closest && strip.closest("[data-sidebar-right-panel]"));
-  const shouldShow = inRightPanel && isNarrow() && (tabs.length >= TAVERN_TAB_SWITCHER_MIN_COUNT || (tabs.length >= 2 && overflow));
+  const shouldShow = inRightPanel && isNarrow() && tabs.length >= TAVERN_TAB_SWITCHER_MIN_COUNT;
   if (shouldShow) {
    const btn = ensureSwitcherButton(strip, state);
    const countEl = btn.querySelector(".dsh-tavern-mobile-tab-count");
