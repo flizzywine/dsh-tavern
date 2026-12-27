@@ -671,9 +671,13 @@ function summarizeRequestRecord(record, includeFull) {
   }
 }
 
-export function latestAssistantSignature(chat) {
+function latestCommittedAssistant(chat) {
   const messages = Array.isArray(chat?.messages) ? chat.messages : []
-  const last = messages.findLast(m => m && m.role === 'assistant' && !m.tavernHidden)
+  return messages.findLast(m => m && m.role === 'assistant' && !m.tavernHidden && m.placeholder !== true)
+}
+
+export function latestAssistantSignature(chat) {
+  const last = latestCommittedAssistant(chat)
   if (!last) return { turn: 0, uid: '', len: 0, text: '', swipeId: 0, updatedAt: 0 }
   const text = str(last.displayText || last.text || last.sourceText)
   return {
@@ -684,6 +688,15 @@ export function latestAssistantSignature(chat) {
     swipeId: Number(last.swipeId || 0),
     updatedAt: Number(last.updatedAt || 0),
   }
+}
+
+function isNewTurnOutput(current, previous, isRegen) {
+  if (current.turn !== previous.turn) return current.turn > previous.turn
+  if (!isRegen) {
+    return previous.turn === 0 && !previous.uid && !previous.text && Boolean(current.uid || current.text)
+  }
+  return current.swipeId !== previous.swipeId || current.uid !== previous.uid
+    || current.updatedAt !== previous.updatedAt || current.text !== previous.text
 }
 
 export async function waitForTurnCompletion(client, sessionId, baseline, { waitBg = false, timeoutSec = 180, pollMs = 500, isRegen = false, useInspect = false } = {}) {
@@ -727,9 +740,7 @@ export async function waitForTurnCompletion(client, sessionId, baseline, { waitB
 
     if (fgDone) {
       if (!waitBg) break
-      const latestRawAssistant = Array.isArray(chat.messages)
-        ? chat.messages.findLast(m => m && m.role === 'assistant' && !m.tavernHidden && m.placeholder !== true)
-        : null
+      const latestRawAssistant = latestCommittedAssistant(chat)
       const mvuPending = latestRawAssistant?.mvu?.pending === true
       const settleBusy = chat.settleStatus === 'running'
         || chat.settleStatus === 'pending'
@@ -748,9 +759,7 @@ export async function waitForTurnCompletion(client, sessionId, baseline, { waitB
   }
   const chat = lastState?.chat || {}
   const activity = lastState?.activity || {}
-  const latestRawAssistant = Array.isArray(chat.messages)
-    ? chat.messages.findLast(m => m && m.role === 'assistant' && !m.tavernHidden && m.placeholder !== true)
-    : null
+  const latestRawAssistant = latestCommittedAssistant(chat)
   const finalSettleBusy = chat.settleStatus === 'running'
     || chat.settleStatus === 'pending'
     || chat.settleStatus === 'waiting-runtime'
@@ -759,12 +768,18 @@ export async function waitForTurnCompletion(client, sessionId, baseline, { waitB
     throw new Error(`前台已完成，但等待后台任务超时（>${timeoutSec}s）`)
   }
   const viewRes = await client.rpc('getSession', { sessionId, fullView: true }).catch(() => null)
-  const messages = extractStoryMessages(chat, viewRes?.view || null)
-  const latest = messages.findLast(m => m.role === 'assistant') || null
+  // The chat tail may still belong to the previous action. Check ownership
+  // before applying display projections, which can change independently.
+  const latest = !chat.foregroundError && latestRawAssistant
+    && isNewTurnOutput(latestAssistantSignature(chat), baseline.sig, isRegen)
+    ? extractStoryMessages({ messages: [latestRawAssistant] }, viewRes?.view)[0]
+    : null
+  const failedTurn = Number(chat.foregroundError?.turn)
   return {
     chat,
     activity,
     latest,
+    turn: latest?.turn ?? (Number.isSafeInteger(failedTurn) && failedTurn > 0 ? failedTurn : null),
     view: viewRes?.view || null,
     waitedMs: Date.now() - startedAt,
   }
@@ -865,13 +880,16 @@ export function extractReplayTurnSnapshot({
   targetTurn,
   targetUserInput = '',
   targetAssistantIndex = -1,
+  foregroundReply,
   isFork = false,
   isLatestRound = true,
 } = {}) {
   const storyMessages = extractStoryMessages(chat, view)
   let assistantMsg = null
   if (isFork) {
-    assistantMsg = storyMessages.findLast(m => m.role === 'assistant') || null
+    assistantMsg = foregroundReply === undefined
+      ? storyMessages.findLast(m => m.role === 'assistant') || null
+      : foregroundReply
   } else {
     if (Number.isInteger(targetTurn) && targetTurn > 0) {
       assistantMsg = storyMessages.findLast(m => m.role === 'assistant' && m.turn === targetTurn) || null
@@ -1510,8 +1528,9 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       fgEventsStartIndex: baseline.eventCount,
       background: forkAfterRes?.background || null,
       requests: forkAfterRes?.requests || [],
-      targetTurn: done.latest?.turn ?? target.turn,
+      targetTurn: done.turn ?? target.turn,
       targetUserInput: target.userInput,
+      foregroundReply: done.latest,
       isFork: true,
       isLatestRound: true,
     })
@@ -1677,7 +1696,7 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
     const result = {
       sessionId,
       accepted: true,
-      turn: done.latest?.turn ?? null,
+      turn: done.turn,
       body: done.latest?.text ?? '',
       foregroundError: done.chat?.foregroundError || null,
       settleStatus: done.chat?.settleStatus || null,
@@ -1723,7 +1742,7 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
     const result = {
       sessionId,
       accepted: true,
-      turn: done.latest?.turn ?? null,
+      turn: done.turn,
       body: done.latest?.text ?? '',
       foregroundError: done.chat?.foregroundError || null,
       settleStatus: done.chat?.settleStatus || null,

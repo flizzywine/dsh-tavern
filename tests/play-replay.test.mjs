@@ -251,6 +251,7 @@ test('runPlayCommand replay performs lossless fork, waits for fg+bg settlement, 
   let forkFgEvents = []
   let forkBg = { runs: [], turns: [], activeJobs: [], agents: [] }
   let pollCount = 0
+  let failReplay = false
   const rpcCalls = []
 
   const fakeClient = {
@@ -271,6 +272,10 @@ test('runPlayCommand replay performs lossless fork, waits for fg+bg settlement, 
         }
         if (payload.sessionId === 'sess-fork-42') {
           pollCount += 1
+          if (failReplay && pollCount >= 3) {
+            forkChat = { ...forkChat, foregroundError: { turn: 2, message: 'HTTP 503' } }
+            return { chat: forkChat, running: false, events: forkFgEvents }
+          }
           // Poll 1: baseline before send
           // Poll 2: foreground running
           // Poll 3: foreground done, background settling
@@ -434,6 +439,18 @@ test('runPlayCommand replay performs lossless fork, waits for fg+bg settlement, 
   assert.match(textOut, /复现局标题: 自定义验证局/)
   assert.match(textOut, /已清理（--cleanup）/)
   assert.ok(rpcCalls.some(c => c.method === 'deleteChat' && c.payload.chatId === 'chat-fork-42'))
+
+  failReplay = true
+  pollCount = 0
+  jsonOut = ''
+  await runPlayCommand(['replay', 'chat-orig-42', '--poll-ms', '50', '--json'], {
+    client: fakeClient,
+    stdout: chunk => { jsonOut += String(chunk) },
+  })
+  const failed = JSON.parse(jsonOut).after
+  assert.equal(failed.turn, 2)
+  assert.equal(failed.body, '')
+  assert.match(failed.foregroundError.message, /503/)
 })
 
 test('extractReplayTurnSnapshot + buildReplayComparison handles empty MVU cleanly', () => {
