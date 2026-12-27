@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { inspectInstallation, validateInstallationRequest } from './lib/installation.mjs'
 import { readAchievementLibrary } from './lib/achievements.mjs'
 import { captureOwnedProcesses } from './lib/processes.mjs'
-import { requestDesktopQuit } from './lib/quit.mjs'
+import { prepareWindowsQuit, requestDesktopQuit } from './lib/quit.mjs'
 import { cancelSwitch, confirmNextUpdate, observeQuitAttempts, recordPendingQuitStatus, relaunchApp, scheduleSwitch } from './lib/helper.mjs'
 import { createTavernShortcut } from './lib/shortcut.mjs'
 import { assertStandaloneIdle, validateSwitchBackup, canInstallTavern, detectAppExe, fail, isActiveTavern, isDesktopApp, isOfficialDesktopApp, isDesktopTavernWindow, launcherPaths, readLinkTarget, statusPayload, validateDesktopLaunch, validateLauncherStorage, validateOriginalRestore, validateTarget } from './lib/state.mjs'
@@ -221,21 +221,30 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
     validateLauncherStorage(paths, 'tavern', relaunch)
     validateDesktopLaunch(paths, relaunch)
   }
-  // Snapshot before quitting: detached children lose a trustworthy parent once it exits.
-  const ownership = await captureOwnedProcesses([process.pid, process.ppid])
-  const result = await scheduleSwitch({ ...management, mode, host: paths.host, appDir: updateInstallation?.logicalAppDir,
-    ...(typeof request.updateSource === 'string' && request.updateSource ? { updateSource: request.updateSource } : {}),
-    ...(typeof request.offlineArchive === 'string' && request.offlineArchive ? { offlineArchive: request.offlineArchive } : {}),
-    home: paths.home, profilesRoot: management?.profilesRoot ?? paths.profilesDir, liveDir: management?.liveDir ?? paths.activeDir,
-    activeName: paths.activeName, targetDir: target?.dir, backupDir, stateDir: paths.stateDir,
-    stamp: new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid,
-    pids: [process.pid, process.ppid], ownership, relaunch })
+  const pids = [process.pid, process.ppid]
+  const prepared = process.platform === 'win32' && ['link', 'unlink'].includes(mode) ? prepareWindowsQuit(relaunch) : undefined
+  let result, ownership
+  try {
+    // Snapshot before quitting: detached children lose a trustworthy parent once it exits.
+    ownership = await captureOwnedProcesses(pids)
+    result = await scheduleSwitch({ ...management, mode, host: paths.host, appDir: updateInstallation?.logicalAppDir,
+      ...(typeof request.updateSource === 'string' && request.updateSource ? { updateSource: request.updateSource } : {}),
+      ...(typeof request.offlineArchive === 'string' && request.offlineArchive ? { offlineArchive: request.offlineArchive } : {}),
+      home: paths.home, profilesRoot: management?.profilesRoot ?? paths.profilesDir, liveDir: management?.liveDir ?? paths.activeDir,
+      activeName: paths.activeName, targetDir: target?.dir, backupDir, stateDir: paths.stateDir,
+      stamp: new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid,
+      pids, ownership, relaunch })
+  } catch (error) {
+    prepared?.cancel()
+    throw error
+  }
   if (mode === 'install' && !next) return { ...result, mode, warnings: [], reopensApp: true }
-  const closesApp = !next && await requestDesktopQuit({ pid: process.ppid, executable: relaunch }, {
-    onError: error => {
-      try { appendFileSync(result.logPath, new Date().toISOString() + ' 自动退出失败，可从托盘退出：' + error.message + '\n') } catch {}
-    },
-  })
+  const onError = error => {
+    try { appendFileSync(result.logPath, new Date().toISOString() + ' 自动退出失败，可从托盘退出：' + error.message + '\n') } catch {}
+  }
+  const closesApp = !next && (prepared
+    ? await prepared.request(ownership.roots[1], onError)
+    : await requestDesktopQuit({ pid: pids[1], executable: relaunch }, { onError }))
   if (!next) recordPendingQuitStatus(paths.stateDir, result.stamp, closesApp)
   return { ...result, mode, target: target?.name, warnings: target?.warnings ?? [], closesApp, reopensApp: true }
 }
@@ -261,7 +270,7 @@ async function handleCall(ctx, endpoint, payload) {
     if (endpoint === 'status') {
       const value = paths.host === 'cli'
         ? { host: 'cli', updateSupported: Boolean(ctx.get?.('tavernApplicationUpdater')) }
-        : statusPayload(paths)
+        : statusPayload(paths, payload?.pendingSwitch)
       return { ok: true, value: { ...value, launcherVersion, nodeVersion: process.versions.node } }
     }
     if (endpoint === 'achievements') {

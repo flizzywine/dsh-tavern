@@ -555,36 +555,52 @@ window.__ModuleLoader__.load({
       // A quit can be cancelled or time out without closing this page. Keep the
       // durable result visible in that case, as well as after the app reopens.
       const pending = status?.lastResult?.status === 'pending'
+      const next = status?.host === 'next'
+      const switchPending = pending && !next && ['link', 'unlink'].includes(status.lastResult.mode) && !!status.lastResult.stamp
+      const pendingSwitch = switchPending ? status.lastResult.stamp : undefined
+      const cancellingSwitch = switchPending && cancellingStamp === pendingSwitch
       React.useEffect(() => {
         if (!pending) return
         let alive = true
         let timer
+        // The worker checks cancellation every 150 ms. Look for its confirmation
+        // promptly, then back off if the desktop is no longer responding.
+        let interval = cancellingSwitch ? 200 : 1500
         const refresh = async () => {
           try {
-            const result = await call('status', {})
+            const result = await call('status', pendingSwitch ? { pendingSwitch } : {})
             if (!alive) return
             if (result?.ok === true && result.value?.lastResult) {
-              setStatus(result.value)
-              if (['failed', 'succeeded', 'cancelled'].includes(result.value?.lastResult?.status)) {
+              const { lastResult, progressOnly } = result.value
+              if (progressOnly) {
+                setStatus(previous => {
+                  const current = previous.lastResult
+                  if (current?.stamp !== lastResult.stamp || current.status !== 'pending'
+                      || lastResult.closesApp === undefined || current.closesApp === lastResult.closesApp) return previous
+                  return { ...previous, lastResult }
+                })
+              } else {
+                setStatus(result.value)
+              }
+              if (['failed', 'succeeded', 'cancelled'].includes(lastResult.status)) {
                 setApplied(null)
                 return
               }
+              if (pendingSwitch && lastResult.stamp !== pendingSwitch) setApplied(null)
             }
           } catch { /* Desktop may be between stopping and restarting. */ }
-          if (alive) timer = setTimeout(refresh, 1500)
+          interval = Math.min(interval * 2, 1500)
+          if (alive) timer = setTimeout(refresh, interval)
         }
-        timer = setTimeout(refresh, 1500)
+        timer = setTimeout(refresh, interval)
         return () => { alive = false; clearTimeout(timer) }
-      }, [call, pending])
+      }, [call, pending, pendingSwitch, cancellingSwitch])
       const lastFailure = status?.lastResult?.status === 'failed' ? status.lastResult : null
       const installDone = status?.lastResult?.status === 'succeeded' && status.lastResult.mode === 'install'
 
-      const next = status?.host === 'next'
       const cli = status?.host === 'cli'
       const nextUpdatePreparation = pending ? status.nextUpdatePreparation : undefined
-      const switchPending = pending && !next && ['link', 'unlink'].includes(status.lastResult.mode) && !!status.lastResult.stamp
-      const cancellingSwitch = switchPending && cancellingStamp === status.lastResult.stamp
-      const manualQuitPending = switchPending && !cancellingSwitch && (applied?.closesApp === false || (applied === null && status?.lastResult?.closesApp === false))
+      const manualQuitPending = switchPending && !cancellingSwitch && (status.lastResult.closesApp ?? applied?.closesApp) === false
       const current = next ? status.activeName : status?.linkTargetName ?? (inTavern() ? 'tavern' : 'desktop')
       const standalone = status?.desktopApp === false
       const ready = (name) => (status?.profiles ?? []).some((profile) => {

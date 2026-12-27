@@ -10,7 +10,7 @@
  *
  * @module dsh-tavern/state
  */
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { inspectInstallation } from './installation.mjs'
@@ -107,40 +107,42 @@ export function readManifest(dir) {
   }
 }
 
-/**
- * Inspect one profile directory without loading it.
- * @param {string} dir - profile directory.
- * @param {{ activeDir: string, activeName: string }} paths - resolved plugin paths.
- * @returns {object} a JSON-safe profile record.
- */
-export function inspectProfile(dir, paths) {
-  const name = basename(dir)
-  const linkTarget = readLinkTarget(dir)
+function profileFiles(dir) {
   const manifest = readManifest(dir)
-  const dependencies = manifest?.dependencies ?? {}
+  const dependencies = Object.keys(manifest?.dependencies ?? {})
   const bundles = Array.isArray(manifest?.dsh?.profile?.bundles) ? manifest.dsh.profile.bundles : []
-  let isActive = false
-  try {
-    isActive = realpathSync(dir) === realpathSync(paths.activeDir)
-  } catch {
-    isActive = resolve(dir) === resolve(paths.activeDir)
-  }
   return {
-    name,
-    dir,
     exists: existsSync(join(dir, 'package.json')),
-    isLink: linkTarget !== undefined,
-    linkTarget,
-    linkTargetName: linkTarget === undefined ? undefined : basename(linkTarget),
-    isActive,
     packageName: typeof manifest?.name === 'string' ? manifest.name : undefined,
-    dependencyCount: Object.keys(dependencies).length,
-    dependencies: Object.keys(dependencies),
+    dependencyCount: dependencies.length,
+    dependencies,
     bundleCount: bundles.length,
     bundles,
     hasBridge: hasInstalledBridge(manifest, dir),
     hasNodeModules: existsSync(join(dir, 'node_modules')),
     hasPatch: existsSync(join(dir, 'cordis.patch.yml')),
+  }
+}
+
+function physicalPath(dir) {
+  try { return realpathSync(dir) } catch { return undefined }
+}
+
+// Only share file checks within one listing. Each alias has its own UI identity,
+// and all switch and restore validations must read the disk again.
+export function inspectProfile(dir, paths, files = new Map(), active = physicalPath(paths.activeDir)) {
+  const linkTarget = readLinkTarget(dir)
+  const physical = dir === paths.activeDir ? active : physicalPath(dir)
+  const key = physical ?? dir
+  if (!files.has(key)) files.set(key, profileFiles(dir))
+  return {
+    name: basename(dir),
+    dir,
+    isLink: linkTarget !== undefined,
+    linkTarget,
+    linkTargetName: linkTarget === undefined ? undefined : basename(linkTarget),
+    isActive: physical && active ? physical === active : resolve(dir) === resolve(paths.activeDir),
+    ...files.get(key),
   }
 }
 
@@ -150,17 +152,18 @@ export function inspectProfile(dir, paths) {
  * @returns {object[]} profile records.
  */
 export function listProfiles(paths) {
-  if (!existsSync(paths.profilesDir)) return []
   let entries = []
   try {
     entries = readdirSync(paths.profilesDir, { withFileTypes: true })
   } catch {
     return []
   }
+  const files = new Map()
+  const active = physicalPath(paths.activeDir)
   return entries
-    .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
-    .map((entry) => inspectProfile(join(paths.profilesDir, entry.name), paths))
-    .filter((profile) => profile.exists && !/\.fresh-|\.switch-/.test(profile.name))
+    .filter(entry => (entry.isDirectory() || entry.isSymbolicLink()) && !/\.fresh-|\.switch-/.test(entry.name))
+    .map(entry => inspectProfile(join(paths.profilesDir, entry.name), paths, files, active))
+    .filter(profile => profile.exists)
     .sort((left, right) => left.name.localeCompare(right.name))
 }
 
@@ -297,24 +300,45 @@ export function validateOriginalRestore(paths, executable) {
  * @returns {string} the tail, or an empty string when there is no log.
  */
 export function readLogTail(logPath, maxChars = 4000) {
+  if (maxChars <= 0) return ''
+  let fd
   try {
-    const text = readFileSync(logPath, 'utf8')
-    return text.length > maxChars ? text.slice(text.length - maxChars) : text
+    fd = openSync(logPath, 'r')
+    const size = fstatSync(fd).size
+    // Four bytes per character leaves room for a partial leading UTF-8 sequence.
+    const length = Math.min(size, maxChars * 4)
+    const buffer = Buffer.allocUnsafe(length)
+    let offset = 0
+    while (offset < length) {
+      const count = readSync(fd, buffer, offset, length - offset, size - length + offset)
+      if (!count) break
+      offset += count
+    }
+    return buffer.toString('utf8', 0, offset).slice(-maxChars)
   } catch {
     return ''
+  } finally {
+    if (fd !== undefined) try { closeSync(fd) } catch {}
   }
 }
 
 /**
- * The complete status a UI needs to render the panel.
+ * Only an ongoing switch with the requested stamp can reuse the open panel.
+ * Terminal results and changes of job always come with a fresh full status.
  * @param {ReturnType<typeof resolvePaths>} paths - resolved plugin paths.
+ * @param {string} [pendingSwitch] - stamp of the switch the panel is waiting for.
  * @returns {object} JSON-safe status payload.
  */
-export function statusPayload(paths) {
+export function statusPayload(paths, pendingSwitch) {
+  const lastResult = readLastResult(paths.stateDir)
+  if (typeof pendingSwitch === 'string' && pendingSwitch && paths.host !== 'next'
+      && (!lastResult || (lastResult.status === 'pending' && lastResult.stamp === pendingSwitch && ['link', 'unlink'].includes(lastResult.mode)))) {
+    return { progressOnly: true, lastResult }
+  }
   const linkTarget = readLinkTarget(paths.activeDir)
   const profiles = listProfiles(paths)
   const appExe = detectAppExe()
-  const lastResult = readLastResult(paths.stateDir)
+  const backup = originalBackup(paths.profilesDir, paths.stateDir)
   const gate = installPublishGate(paths.stateDir)
   const installation = inspectInstallation(paths)
   const next = paths.host === 'next'
@@ -343,8 +367,8 @@ export function statusPayload(paths) {
     desktopApp: next || isDesktopApp(),
     desktopTavernWindow: isDesktopTavernWindow(paths, installation),
     profiles,
-    backups: listBackups(paths),
-    backupError: !next && linkTarget ? backupError(paths) : undefined,
+    backups: backup ? [basename(backup)] : [],
+    backupError: !next && linkTarget && backup ? backupError(backup) : undefined,
     lastResult,
     nextUpdatePreparation: nextUpdatePreparation(paths, lastResult),
     installProgress: readLogTail(gate + '.progress', 400),
@@ -455,11 +479,11 @@ export function hasInstalledBridge(manifest, dir) {
   if (launcherHost(installed) !== 'desktop') return false
   const files = new Set(['index.js', 'client.js', 'cordis.patch.yml'])
   if (installed.repository.url === tavernRepository) {
-    for (const name of ['worker', 'helper', 'state', 'processes', 'quit']) files.add('lib/' + name + '.mjs')
+    for (const name of ['worker', 'helper', 'state', 'processes', 'quit']) files.add(join('lib', name + '.mjs'))
     // Older launchers have a smaller dependency graph. Follow the installed
     // launcher's relative imports without executing any code from the target.
     try {
-      const modules = new Set(['index.js', 'lib/worker.mjs'])
+      const modules = new Set(['index.js', join('lib', 'worker.mjs')])
       for (const file of modules) {
         const source = readFileSync(join(root, file), 'utf8')
         if (!source.trim()) return false
@@ -495,15 +519,14 @@ export function hasInstalledBridge(manifest, dir) {
 export function validateSwitchBackup(paths) {
   const dir = originalBackup(paths.profilesDir, paths.stateDir)
   if (!dir) fail('no-backup', '找不到当前切换对应的原版 desktop 备份，未安排重启。')
-  if (!hasInstalledBridge(readManifest(dir), dir)) {
-    fail('no-bridge', `原版备份中的酒馆启动器缺失或不完整，请先修复启动器。备份已保留在 ${dir}`)
-  }
+  const error = backupError(dir)
+  if (error) fail('no-bridge', error)
   return dir
 }
 
-function backupError(paths) {
-  try { validateSwitchBackup(paths) } catch (error) {
-    if (error.code === 'no-bridge') return error.message
+function backupError(dir) {
+  if (!hasInstalledBridge(readManifest(dir), dir)) {
+    return `原版备份中的酒馆启动器缺失或不完整，请先修复启动器。备份已保留在 ${dir}`
   }
 }
 

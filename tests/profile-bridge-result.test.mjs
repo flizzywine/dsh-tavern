@@ -5,7 +5,7 @@ import fs, { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rm
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readLastResult, resolvePaths, statusPayload } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
+import { listProfiles, readLastResult, readLogTail, resolvePaths, statusPayload } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 import { captureOwnedProcesses } from '../tavern-plugin/packages/dsh-tavern/lib/processes.mjs'
 import { waitForExit, cancelSwitch, observeQuitAttempts, switchPermit, confirmNextUpdate, installPublishGate, nextUpdateRestartMarker, recordPendingQuitStatus, scheduleSwitch } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { consumeProfileContinuation, recordProfileContinuation } from '../tavern-plugin/packages/dsh-tavern/lib/startup-profile.mjs'
@@ -51,6 +51,57 @@ test('corrupt startup preferences and an unrelated malformed profile do not bloc
   assert.equal(status.profiles[0].hasBridge, false)
   assert.deepEqual(status.profiles[0].bundles, [])
   assert.equal(statusPayload({ ...paths, host: 'next' }).defaultProfileError, undefined)
+})
+
+test('启动器只读取日志末尾，短读和跨 UTF-8 边界仍与整份日志截取一致', t => {
+  const home = mkdtempSync(join(tmpdir(), 'pb-tail-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const log = join(home, 'last-run.log')
+  assert.equal(readLogTail(log), '')
+  const content = '旧记录🚀'.repeat(40000) + '已完成\r\n'
+  writeFileSync(log, content)
+  const read = fs.readSync
+  let bytes = 0
+  const shortRead = t.mock.method(fs, 'readSync', (fd, buffer, offset, size, position) => {
+    const count = read(fd, buffer, offset, Math.min(size, 257), position)
+    bytes += count
+    return count
+  })
+  syncBuiltinESMExports()
+  try {
+    assert.equal(readLogTail(log), content.slice(-4000))
+    assert.ok(bytes > 0 && bytes <= 16000)
+    assert.equal(readLogTail(log, 0), '')
+    assert.equal(readLogTail(log, 9), content.slice(-9))
+  } finally {
+    shortRead.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('一次列表查询只读取一次实际配置，跳过历史目录，下次查询重新检查', t => {
+  const home = mkdtempSync(join(tmpdir(), 'pb-list-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const paths = resolvePaths({ DSH_HOME: home })
+  const target = join(paths.profilesDir, 'tavern')
+  for (const dir of [target, join(paths.profilesDir, 'desktop.fresh-old'), join(paths.profilesDir, 'desktop.switch-old')]) {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'package.json'), '{}')
+  }
+  fs.symlinkSync(target, paths.activeDir, process.platform === 'win32' ? 'junction' : 'dir')
+  const reads = t.mock.method(fs, 'readFileSync')
+  syncBuiltinESMExports()
+  try {
+    const profiles = listProfiles(paths)
+    assert.deepEqual(profiles.map(p => [p.name, p.isActive, p.isLink, p.linkTargetName]),
+      [['desktop', true, true, 'tavern'], ['tavern', true, false, undefined]])
+    assert.equal(reads.mock.callCount(), 1)
+    writeFileSync(join(target, 'package.json'), '{"name":"changed"}')
+    assert.deepEqual(listProfiles(paths).map(p => p.packageName), ['changed', 'changed'])
+  } finally {
+    reads.mock.restore()
+    syncBuiltinESMExports()
+  }
 })
 
 test('status reads the latest durable result, not previous log errors', t => {
@@ -137,6 +188,34 @@ function pendingSwitch(t, mode = 'unlink') {
   writeFileSync(permit, '')
   return { paths, permit, file, lock, request }
 }
+
+test('只有等待同一次切换才省略完整配置，切换结束或任务更换后刷新配置和日志', t => {
+  for (const mode of ['link', 'unlink']) {
+    const { paths, request, lock } = pendingSwitch(t, mode)
+    const file = join(paths.stateDir, 'last-result.json')
+    const pending = { mode, stamp: request.stamp, status: 'pending' }
+    writeFileSync(file, JSON.stringify(pending))
+    writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid }))
+    recordPendingQuitStatus(paths.stateDir, request.stamp, false)
+    const poll = () => statusPayload(paths, request.stamp)
+    assert.deepEqual(poll(), { progressOnly: true, lastResult: readLastResult(paths.stateDir) })
+    assert.equal(poll().lastResult.closesApp, false)
+    assert.ok(statusPayload(paths).profiles)
+    assert.ok(statusPayload(paths, 'other').profiles)
+    writeFileSync(file, '{')
+    assert.deepEqual(poll(), { progressOnly: true, lastResult: undefined })
+    writeFileSync(file, JSON.stringify({ ...pending, mode: 'install' }))
+    assert.ok(poll().profiles)
+    writeFileSync(join(paths.stateDir, 'last-run.log'), 'new log')
+    for (const status of ['failed', 'cancelled', 'succeeded']) {
+      writeFileSync(file, JSON.stringify({ ...pending, status }))
+      const result = poll()
+      assert.equal(result.lastResult.status, status)
+      assert.equal(result.logTail, 'new log')
+      assert.ok(result.profiles)
+    }
+  }
+})
 
 test('取消和退出同时发生时，旧请求、其他会话和管理操作都不能取消本次切换', async t => {
   const { paths, permit, file, lock, request } = pendingSwitch(t)

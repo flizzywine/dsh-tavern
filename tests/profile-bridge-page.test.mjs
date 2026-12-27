@@ -532,7 +532,9 @@ test('启动器轮询遇到临时缺失的结果仍能显示退出超时并恢�
     ? status : endpoint === 'link' ? { stamp: 'one', closesApp: true } : [] }) })
   try {
     await page.act(async () => page.button().click())
+    status = { progressOnly: true }
     await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)) })
+    assert.deepEqual(page.calls.filter(([name]) => name === 'status').at(-1), ['status', { pendingSwitch: 'one' }])
     assert.equal(page.button().textContent, '取消切换')
     status = { ...base, lastResult: { mode: 'link', status: 'failed', stamp: 'one', message: '退出超时' } }
     await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)) })
@@ -801,6 +803,28 @@ test('迁移只接受绝对路径，显示失败后保留输入允许取消或�
   page.dispose()
 })
 
+test('轻量轮询保留当前配置和重试入口，助手确认失败时重新加载目标与恢复提示', async () => {
+  const base = { appKind: 'desktop', desktopApp: true, profiles: [tavernProfile] }
+  const pending = { status: 'pending', mode: 'link', stamp: 'one' }
+  let progress = { progressOnly: true, lastResult: { ...pending, closesApp: false } }
+  const page = await mount(base, [], { rpc: async (endpoint, payload) => {
+    if (endpoint === 'link') return { ok: true, value: { stamp: 'one', closesApp: true } }
+    if (endpoint === 'status') return { ok: true, value: payload.pendingSwitch ? progress : base }
+    return { ok: true, value: [] }
+  } })
+  try {
+    await page.act(async () => page.button().click())
+    await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)) })
+    assert.match(page.text(), /请从托盘退出桌面版/)
+    assert.equal(namedButton(page, '重启并切换到 DSH 酒馆').disabled, false)
+    progress = { ...base, profiles: [], lastResult: { ...pending, status: 'failed', recoveryRequired: true, message: '助手已退出' } }
+    await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)) })
+    assert.match(page.text(), /助手已退出/)
+    assert.equal(page.button(), null)
+    assert.equal(page.calls.filter(([name]) => name === 'link').length, 1)
+  } finally { await page.dispose() }
+})
+
 test('等待自动或手动退出时可取消当前切换，收到助手确认后恢复按钮', async () => {
   for (const closesApp of [true, false]) {
     const base = { appKind: 'desktop', desktopApp: true, linkTargetName: 'tavern', backups: ['desktop.fresh-test'],
@@ -818,7 +842,8 @@ test('等待自动或手动退出时可取消当前切换，收到助手确认�
       await page.act(async () => { cancel.click(); cancel.click() })
       assert.equal(page.calls.filter(([name]) => name === 'cancel-switch').length, 1)
       assert.match(page.text(), /正在取消切换/)
-      await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1650)) })
+      await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 500)) })
+      assert.deepEqual(page.calls.filter(([name]) => name === 'status').at(-1), ['status', { pendingSwitch: 'current' }])
       assert.match(page.text(), /已取消切换/)
       assert.equal(page.button().textContent, '重启并切换到原版 DSH')
       assert.equal(page.button().disabled, false)
