@@ -26,6 +26,8 @@ export function applyThemePreference(pref: ThemePreference): void {
         : 'light'
       : pref
   document.documentElement.dataset.dshColorScheme = resolved
+  document.documentElement.dataset.theme = resolved
+  document.documentElement.classList.toggle('dark', resolved === 'dark')
 }
 
 export function HostPreferencesPage({

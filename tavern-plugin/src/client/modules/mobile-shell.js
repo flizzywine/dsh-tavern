@@ -29,13 +29,31 @@ function mobileAdapter(ctx) {
         formatChoice: item => candidateTabs.formatCandidateChoiceText(item),
         project: tavernStoryTranscriptRows,
         markdown: text => React.createElement(tavernModernUi.HostMarkdown, { text }),
+        extensions: typeof tavernUiExtensions !== "undefined" ? tavernUiExtensions : undefined,
         subscribePages: mobilePages.subscribe,
         pages() {
             const pages = mobilePages.pages();
-            pages.push({
-                id: "global", title: "全局设置",
-                render: () => React.createElement(TavernSettingsSection, { sessions, renderSlot: () => null })
-            });
+            pages.push(
+                {
+                    id: "models", withoutSession: true, title: "模型与 API Key",
+                    render: () => React.createElement(tavernModernUi.mobile.ModelProvidersPage)
+                },
+                {
+                    id: "global", withoutSession: true, title: "全局设置",
+                    render: () => React.createElement(TavernSettingsSection, { sessions, renderSlot: () => null })
+                },
+                {
+                    id: "preferences", withoutSession: true, title: "通用偏好",
+                    render: () => React.createElement(tavernModernUi.mobile.HostPreferencesPage, {
+                        onExitFull() {
+                            const url = new URL(window.location.href);
+                            try { window.sessionStorage.setItem("tavern.shell.full", "1"); } catch {}
+                            url.searchParams.delete("tavernShell");
+                            window.location.replace(url.href);
+                        }
+                    })
+                }
+            );
             return pages;
         },
         route(open) {
