@@ -183,6 +183,26 @@ try {
     await storyVisible('你获得了十枚金币。')
     return { bootMs: r.ms }
   })
+  await step('局内切换纸张和暗色，系统返回后保留草稿，恢复默认', async () => {
+    const click = name => page.getByRole('button', { name, exact: true }).click()
+    const input = page.getByLabel('输入行动')
+    await input.fill('保留这条草稿')
+    await input.blur()
+    await click('切换外观')
+    for (const [name, color] of [['纸张', 'rgb(250, 249, 245)'], ['暗色', 'rgb(21, 21, 23)']]) {
+      await click(name)
+      await page.waitForFunction(expected => getComputedStyle(document.querySelector('.dt-mobile')).backgroundColor === expected, color)
+      await page.screenshot({ path: join(OUT, name + '.png') })
+    }
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    await page.getByRole('button', { name: '切换外观' }).waitFor()
+    if (await input.inputValue() !== '保留这条草稿') throw new Error('返回时草稿丢失')
+    await click('切换外观')
+    await click('恢复默认外观')
+    await click('返回对话')
+    await input.fill('')
+    await storyVisible('你获得了十枚金币。')
+  })
   await step('HTTPS 证书校验（以应用身份请求模型 API）', () => {
     const dump = adb('shell', 'pm', 'dump', PKG)
     const dir = dump.match(/legacyNativeLibraryDir=(\S+)/)[1] + '/' + dump.match(/primaryCpuAbi=(\S+)/)[1].replace('arm64-v8a', 'arm64')
