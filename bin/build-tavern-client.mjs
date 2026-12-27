@@ -12,7 +12,6 @@ import forkSurfaces from '../tavern-plugin/src/client/surfaces.cjs'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const sourceRoot = path.join(root, 'tavern-plugin/src/client')
 const modernUiEntry = path.join(root, 'tavern-plugin/src/ui/index.tsx')
-const uiKitDistDir = path.resolve(root, '../dsh-tavern-ui-dumi/kit/dist')
 const modRoot = path.join(root, 'tavern-plugin/mods')
 const templatePath = path.join(sourceRoot, 'main.js')
 const outputPath = path.join(root, 'tavern-plugin/lib/client.js')
@@ -36,29 +35,13 @@ export async function buildModernUiBundle() {
     legalComments: 'none',
     write: false,
     external: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
-    plugins: [
-      {
-        name: 'resolve-dsh-tavern-ui',
-        setup(builder) {
-          builder.onResolve({ filter: /^@dsh-tavern\/ui(?:\/.*)?$/ }, async (args) => {
-            const sub = args.path.slice('@dsh-tavern/ui'.length)
-            if (!sub || sub === '/') return { path: path.join(uiKitDistDir, 'index.js') }
-            if (sub === '/style.css') return { path: path.join(uiKitDistDir, 'index.css') }
-            if (sub === '/tokens/dsh-host.css') return { path: path.join(uiKitDistDir, 'tokens/dsh-host.css') }
-            if (sub === '/tokens/standalone.css') return { path: path.join(uiKitDistDir, 'tokens/standalone.css') }
-            if (sub === '/layer-style') return { path: path.join(uiKitDistDir, 'layer-style.mjs') }
-            return { path: path.join(uiKitDistDir, sub.replace(/^\//, '')) }
-          })
-        },
-      },
-    ],
   })
   const jsFile = result.outputFiles.find((f) => f.path.endsWith('.js') || f.path === '<stdout>')
   if (!jsFile) throw new Error('The modern UI bundle did not produce JavaScript')
   const js = jsFile.text
   const [tokensCssRaw, kitCssRaw] = await Promise.all([
-    readFile(path.join(uiKitDistDir, 'tokens/dsh-host.css'), 'utf8'),
-    readFile(path.join(uiKitDistDir, 'index.css'), 'utf8'),
+    readFile(new URL(import.meta.resolve('@dsh-tavern/ui/tokens/dsh-host.css')), 'utf8'),
+    readFile(new URL(import.meta.resolve('@dsh-tavern/ui/style.css')), 'utf8'),
   ])
   const [tokensCss, kitCss] = await Promise.all([
     minifiedCss(tokensCssRaw.replace(/\r\n?/g, '\n'), '@dsh-tavern/ui/tokens/dsh-host.css'),

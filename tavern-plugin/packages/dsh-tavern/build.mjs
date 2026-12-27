@@ -5,7 +5,6 @@ import { createRequire } from 'node:module'
 
 const pkgRoot = fileURLToPath(new URL('.', import.meta.url))
 const repoRoot = path.resolve(pkgRoot, '../../..')
-const uiKitDistDir = path.resolve(repoRoot, '../dsh-tavern-ui-dumi/kit/dist')
 const entryPath = path.join(pkgRoot, 'src/client.js')
 const outputPath = path.join(pkgRoot, 'client.js')
 const requireFromRepo = createRequire(path.join(repoRoot, 'package.json'))
@@ -27,8 +26,8 @@ async function minifyCss(source, filename) {
 export async function buildProfileBridgeClient({ check = false } = {}) {
   const { build } = requireFromRepo('esbuild')
   const [tokensCssRaw, kitCssRaw] = await Promise.all([
-    readFile(path.join(uiKitDistDir, 'tokens/dsh-host.css'), 'utf8'),
-    readFile(path.join(uiKitDistDir, 'index.css'), 'utf8'),
+    readFile(new URL(import.meta.resolve('@dsh-tavern/ui/tokens/dsh-host.css')), 'utf8'),
+    readFile(new URL(import.meta.resolve('@dsh-tavern/ui/style.css')), 'utf8'),
   ])
   const [tokensCss, kitCss] = await Promise.all([
     minifyCss(tokensCssRaw.replace(/\r\n?/g, '\n'), '@dsh-tavern/ui/tokens/dsh-host.css'),
@@ -50,18 +49,6 @@ export async function buildProfileBridgeClient({ check = false } = {}) {
     define: {
       __PB_KIT_CSS__: JSON.stringify(embeddedKitCss),
     },
-    plugins: [
-      {
-        name: 'resolve-dsh-tavern-ui',
-        setup(b) {
-          b.onResolve({ filter: /^@dsh-tavern\/ui(?:\/.*)?$/ }, args => {
-            const sub = args.path.slice('@dsh-tavern/ui'.length)
-            if (!sub || sub === '/') return { path: path.join(uiKitDistDir, 'index.js') }
-            return { path: path.join(uiKitDistDir, sub.replace(/^\//, '')) }
-          })
-        },
-      },
-    ],
   })
 
   const bundled = result.outputFiles[0].text

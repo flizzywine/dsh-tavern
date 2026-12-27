@@ -62,7 +62,7 @@ __export(client_exports, {
 module.exports = __toCommonJS(client_exports);
 var import_react15 = __toESM(require("react"), 1);
 
-// ../dsh-tavern-ui-dumi/kit/dist/utils.js
+// node_modules/@dsh-tavern/ui/dist/utils.js
 var import_react = require("react");
 function cls(...parts) {
   return parts.filter(Boolean).join(" ");
@@ -92,7 +92,7 @@ function mergeRefs(...refs) {
   };
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Icon.js
+// node_modules/@dsh-tavern/ui/dist/components/Icon.js
 var import_jsx_runtime = require("react/jsx-runtime");
 var Icon_default = { icon: "Icon_icon" };
 var BUILTIN_PATHS = {
@@ -223,10 +223,10 @@ function Icon({
   );
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Button.js
+// node_modules/@dsh-tavern/ui/dist/components/Button.js
 var import_react5 = require("react");
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Spinner.js
+// node_modules/@dsh-tavern/ui/dist/components/Spinner.js
 var import_jsx_runtime2 = require("react/jsx-runtime");
 var Spinner_default = { spinner: "Spinner_spinner", spin: "Spinner_spin" };
 function Spinner({ size = "md", label, className }) {
@@ -243,10 +243,10 @@ function Spinner({ size = "md", label, className }) {
   );
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Tooltip.js
+// node_modules/@dsh-tavern/ui/dist/components/Tooltip.js
 var import_react4 = require("react");
 
-// ../dsh-tavern-ui-dumi/kit/dist/overlay/Portal.js
+// node_modules/@dsh-tavern/ui/dist/overlay/Portal.js
 var import_react2 = require("react");
 var import_react_dom = require("react-dom");
 var import_jsx_runtime3 = require("react/jsx-runtime");
@@ -264,10 +264,10 @@ function Portal({ container, children }) {
   return (0, import_react_dom.createPortal)(children, target);
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/hooks/useFloating.js
+// node_modules/@dsh-tavern/ui/dist/hooks/useFloating.js
 var import_react3 = require("react");
 
-// ../dsh-tavern-ui-dumi/kit/dist/overlay/OverlayStack.js
+// node_modules/@dsh-tavern/ui/dist/overlay/OverlayStack.js
 var ESCAPE_OWNER_ATTR = "data-escape-owner";
 function isEscapeOwnedTarget(target) {
   if (!target || typeof target.closest !== "function") return false;
@@ -381,7 +381,7 @@ function pushOverlay(entry) {
   return getOverlayRegistry().push(entry);
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/hooks/useFloating.js
+// node_modules/@dsh-tavern/ui/dist/hooks/useFloating.js
 function computeFloatingPosition(anchor, floating, viewport, options = {}) {
   const {
     side = "bottom",
@@ -534,7 +534,7 @@ function useFloating({
   ]);
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Tooltip.js
+// node_modules/@dsh-tavern/ui/dist/components/Tooltip.js
 var import_jsx_runtime4 = require("react/jsx-runtime");
 var Tooltip_default = { anchor: "Tooltip_anchor", tooltip: "Tooltip_tooltip" };
 function Tooltip({ label, side = "top", disabled = false, delayMs = 400, children }) {
@@ -594,7 +594,7 @@ function Tooltip({ label, side = "top", disabled = false, delayMs = 400, childre
   ] });
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Button.js
+// node_modules/@dsh-tavern/ui/dist/components/Button.js
 var import_jsx_runtime5 = require("react/jsx-runtime");
 var Button_default = { button: "Button_button", md: "Button_md", sm: "Button_sm", pill: "Button_pill", primary: "Button_primary", secondary: "Button_secondary", outline: "Button_outline", soft: "Button_soft", ghost: "Button_ghost", toolbar: "Button_toolbar", danger: "Button_danger", block: "Button_block", iconButton: "Button_iconButton" };
 var Button = (0, import_react5.forwardRef)(function Button2({
@@ -653,10 +653,10 @@ var IconButton = (0, import_react5.forwardRef)(function IconButton2({ label, nam
   return tooltip ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Tooltip, { label, side: "top", disabled: disabled || loading, children: button }) : button;
 });
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Input.js
+// node_modules/@dsh-tavern/ui/dist/components/Input.js
 var import_react10 = require("react");
 
-// ../dsh-tavern-ui-dumi/kit/dist/hooks/useControllableState.js
+// node_modules/@dsh-tavern/ui/dist/hooks/useControllableState.js
 var import_react6 = require("react");
 function useControllableState({ value, defaultValue, onChange }) {
   const [uncontrolled, setUncontrolled] = (0, import_react6.useState)(defaultValue);
@@ -707,13 +707,13 @@ function useControllableState({ value, defaultValue, onChange }) {
   return [current, setState];
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Field.js
+// node_modules/@dsh-tavern/ui/dist/components/Field.js
 var import_react9 = require("react");
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/HelpTip.js
+// node_modules/@dsh-tavern/ui/dist/components/HelpTip.js
 var import_react8 = require("react");
 
-// ../dsh-tavern-ui-dumi/kit/dist/locale.js
+// node_modules/@dsh-tavern/ui/dist/locale.js
 var import_react7 = require("react");
 var import_jsx_runtime6 = require("react/jsx-runtime");
 var zhCN = Object.freeze({
@@ -754,7 +754,7 @@ function useTavernLocale() {
   return (0, import_react7.useContext)(TavernLocaleContext);
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/HelpTip.js
+// node_modules/@dsh-tavern/ui/dist/components/HelpTip.js
 var import_jsx_runtime7 = require("react/jsx-runtime");
 var shared_default = { popShell: "shared_popShell", surface: "shared_surface", srOnly: "shared_srOnly", menuAnchor: "shared_menuAnchor", chevron: "shared_chevron", optionGroup: "shared_optionGroup", optionItem: "shared_optionItem", optionCheck: "shared_optionCheck", fieldError: "shared_fieldError" };
 var HelpTip_default = { helpTipWrap: "HelpTip_helpTipWrap", helpTipBtn: "HelpTip_helpTipBtn", helpTipPop: "HelpTip_helpTipPop", helpTipInteractive: "HelpTip_helpTipInteractive", helpTipTitle: "HelpTip_helpTipTitle", helpTipBody: "HelpTip_helpTipBody" };
@@ -907,7 +907,7 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
   );
 });
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Field.js
+// node_modules/@dsh-tavern/ui/dist/components/Field.js
 var import_jsx_runtime8 = require("react/jsx-runtime");
 var Field_default = { formField: "Field_formField", formFieldLabel: "Field_formFieldLabel", formFieldHead: "Field_formFieldHead", formFieldLabelRow: "Field_formFieldLabelRow", formFieldReq: "Field_formFieldReq", formFieldExtra: "Field_formFieldExtra", formFieldControl: "Field_formFieldControl", formFieldDesc: "Field_formFieldDesc", formFieldError: "Field_formFieldError" };
 var FieldContext = (0, import_react9.createContext)(null);
@@ -1066,7 +1066,7 @@ var Field2 = Object.assign(FieldRoot, {
   Reset: FieldReset
 });
 
-// ../dsh-tavern-ui-dumi/kit/dist/hooks/useFieldControl.js
+// node_modules/@dsh-tavern/ui/dist/hooks/useFieldControl.js
 function useFieldControl({
   id: idProp,
   disabled: disabledProp,
@@ -1103,7 +1103,7 @@ function useFieldControl({
   };
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Input.js
+// node_modules/@dsh-tavern/ui/dist/components/Input.js
 var import_jsx_runtime9 = require("react/jsx-runtime");
 var Input_default = { inputWrap: "Input_inputWrap", searchWrap: "Input_searchWrap", sm: "Input_sm", input: "Input_input", field: "Input_field", icon: "Input_icon", searchClear: "Input_searchClear", textareaWrap: "Input_textareaWrap", textareaCount: "Input_textareaCount", fieldAutoSize: "Input_fieldAutoSize", nativeSelect: "Input_nativeSelect" };
 var Input = (0, import_react10.forwardRef)(function Input2({
@@ -1350,7 +1350,7 @@ var Textarea = (0, import_react10.forwardRef)(function Textarea2({
   ] });
 });
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Badge.js
+// node_modules/@dsh-tavern/ui/dist/components/Badge.js
 var import_jsx_runtime10 = require("react/jsx-runtime");
 var Badge_default = { badge: "Badge_badge", sm: "Badge_sm", md: "Badge_md", neutral: "Badge_neutral", accent: "Badge_accent", success: "Badge_success", warning: "Badge_warning", error: "Badge_error", dot: "Badge_dot" };
 function Badge({
@@ -1367,7 +1367,7 @@ function Badge({
   ] });
 }
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Card.js
+// node_modules/@dsh-tavern/ui/dist/components/Card.js
 var import_react11 = require("react");
 var import_jsx_runtime11 = require("react/jsx-runtime");
 var Card_default = { card: "Card_card", none: "Card_none", sm: "Card_sm", md: "Card_md", lg: "Card_lg", interactive: "Card_interactive" };
@@ -1375,7 +1375,7 @@ var Card = (0, import_react11.forwardRef)(function Card2({ padding = "md", inter
   return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { ref, ...props, className: cls(Card_default.card, Card_default[padding], interactive && Card_default.interactive, className) });
 });
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Text.js
+// node_modules/@dsh-tavern/ui/dist/components/Text.js
 var import_react12 = require("react");
 var import_jsx_runtime12 = require("react/jsx-runtime");
 var Text_default = { text: "Text_text", textDisplay: "Text_textDisplay", textTitle: "Text_textTitle", textHeading: "Text_textHeading", textBody: "Text_textBody", textBodyStrong: "Text_textBodyStrong", textSecondary: "Text_textSecondary", textSecondaryStrong: "Text_textSecondaryStrong", textCaption: "Text_textCaption", textCaptionStrong: "Text_textCaptionStrong", textMicro: "Text_textMicro", textCode: "Text_textCode", tonePrimary: "Text_tonePrimary", toneSecondary: "Text_toneSecondary", toneTertiary: "Text_toneTertiary", toneCaption: "Text_toneCaption", toneAccent: "Text_toneAccent", toneSuccess: "Text_toneSuccess", toneWarning: "Text_toneWarning", toneError: "Text_toneError", textTruncate: "Text_textTruncate", textTabular: "Text_textTabular", preserveLines: "Text_preserveLines" };
@@ -1433,7 +1433,7 @@ var Text = (0, import_react12.forwardRef)(function Text2({
   );
 });
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Alert.js
+// node_modules/@dsh-tavern/ui/dist/components/Alert.js
 var import_react13 = require("react");
 var import_jsx_runtime13 = require("react/jsx-runtime");
 var Alert_default = { alert: "Alert_alert", alertTitled: "Alert_alertTitled", alertIcon: "Alert_alertIcon", alertBody: "Alert_alertBody", alertTitle: "Alert_alertTitle", alertContent: "Alert_alertContent", alertAction: "Alert_alertAction", alertClose: "Alert_alertClose" };
@@ -1481,7 +1481,7 @@ var Alert = (0, import_react13.forwardRef)(function Alert2({
   );
 });
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Layout.js
+// node_modules/@dsh-tavern/ui/dist/components/Layout.js
 var import_react14 = require("react");
 var import_jsx_runtime14 = require("react/jsx-runtime");
 var Layout_default = { stack: "Layout_stack", inline: "Layout_inline", grid: "Layout_grid", panelPage: "Layout_panelPage", divider: "Layout_divider", dividerLabeled: "Layout_dividerLabeled", grow: "Layout_grow", scroll: "Layout_scroll", dropTarget: "Layout_dropTarget", dock: "Layout_dock", dockNotice: "Layout_dockNotice", dockActions: "Layout_dockActions" };
@@ -1552,7 +1552,7 @@ var Grid = (0, import_react14.forwardRef)(function Grid2({ min = 160, gap, paddi
 });
 Grid.displayName = "Grid";
 
-// ../dsh-tavern-ui-dumi/kit/dist/components/Link.js
+// node_modules/@dsh-tavern/ui/dist/components/Link.js
 var import_jsx_runtime15 = require("react/jsx-runtime");
 var Link_default = { link: "Link_link", pill: "Link_pill" };
 function Link({ variant = "inline", external = false, className, children, ...props }) {

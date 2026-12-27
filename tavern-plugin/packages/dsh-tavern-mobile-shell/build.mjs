@@ -5,7 +5,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
-const kit = join(root, '../dsh-tavern-ui-dumi/kit/dist')
 const out = join(root, 'tavern-plugin/lib/client-assets/mobile')
 const checking = process.argv.includes('--check')
 async function publish(file, data) {
@@ -76,7 +75,6 @@ const result = await build({
   alias: {
     react: join(root, 'node_modules/react'),
     'react-dom': join(root, 'node_modules/react-dom'),
-    '@dsh-tavern/ui': join(kit, 'index.js'),
   },
   define: { 'process.env.NODE_ENV': '"production"' },
   stdin: {
@@ -113,7 +111,7 @@ await publish('app.js', result.outputFiles[0].contents)
 await publish(
   'app.css',
   (
-    await Promise.all(['tokens/standalone.css', 'index.css'].map((file) => readFile(join(kit, file), 'utf8')))
+    await Promise.all(['tokens/standalone.css', 'style.css'].map((file) => readFile(new URL(import.meta.resolve('@dsh-tavern/ui/' + file)), 'utf8')))
   ).join('\n'),
 )
 await publish(
