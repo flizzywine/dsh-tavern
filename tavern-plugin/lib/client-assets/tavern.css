@@ -9310,3 +9310,69 @@ body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][ari
 }
 :root:not([data-dsh-motion="reduced"]) .dsh-settings-sheet { animation: dsh-settings-rise 160ms ease-out; }
 @keyframes dsh-settings-rise { from { transform: translateY(12%); opacity: .5; } }
+
+/* 阅读模式使用当前会话的输入座与卡片。原貌仅替换顶栏。 */
+body:has([data-phase="active"] > .dsh-reader) :is(#desktop-pet-root, #desktop-pet-stage) { display: none !important; }
+[data-phase]:has(> :is(.dsh-reader, .dsh-reader-original)) :is(header:has([data-fork-more]), .dsh-tavern-immersive-wake, [data-mobile-nav="chat-jump"]) {
+  display: none !important;
+}
+[data-phase]:has(> .dsh-reader:not([data-writing])) [data-composer-seat] { visibility: hidden; }
+[data-phase]:has(> .dsh-reader[data-writing]) [data-composer-seat] { z-index: 52 !important; }
+.dsh-reader, .dsh-reader-original {
+  --reader-bg: var(--dsw-alias-bg-layer-2, Canvas);
+  --reader-ink: var(--dsw-alias-label-primary, CanvasText);
+  --reader-sub: var(--dsw-alias-label-secondary, GrayText);
+  --reader-accent: var(--dsh-tavern-accent, #967041);
+  background: var(--reader-bg); color: var(--reader-ink); font-size: 14px;
+  padding: var(--dsh-play-top-inset, var(--dsh-safe-top)) max(10px, var(--dsh-safe-right)) 0 max(10px, var(--dsh-safe-left));
+  box-sizing: border-box;
+}
+.dsh-reader {
+  position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column;
+  overflow: hidden; overscroll-behavior: none; padding-bottom: var(--dsh-safe-bottom);
+}
+@supports (color: rgb(from white r g b)) {
+  .dsh-reader, .dsh-reader-original { --reader-bg: rgb(from var(--dsw-alias-bg-layer-2, Canvas) r g b / 1); }
+}
+.dsh-reader[data-writing] { padding-bottom: 0; }
+.dsh-reader-original { order: -1; flex: none; }
+.dsh-reader-top, .dsh-reader-foot, .dsh-reader-original, .dsh-reader-settings > div {
+  display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  color: var(--reader-sub); font-variant-numeric: tabular-nums; font-size: 13px;
+}
+:is(.dsh-reader, .dsh-reader-original) button {
+  appearance: none; background: transparent; border: 0; color: inherit; padding: 0 10px;
+  font: inherit; min-width: 52px; min-height: 44px; border-radius: 10px; cursor: pointer;
+}
+:is(.dsh-reader, .dsh-reader-original) button:active, .dsh-reader-settings button[aria-pressed="true"] {
+  color: var(--reader-accent); background: color-mix(in srgb, var(--reader-accent) 12%, transparent);
+}
+.dsh-reader button:disabled { opacity: .4; }
+.dsh-reader-foot button:first-child { font: 18px Georgia, serif; }
+.dsh-reader-foot button:last-child, .dsh-reader-original button:last-child, .dsh-reader-settings button:last-child:not([aria-pressed]) {
+  color: var(--reader-accent); font-weight: 600;
+}
+.dsh-reader-paper {
+  position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: pan-y pinch-zoom;
+  max-width: 44rem; width: 100%; margin: 0 auto;
+}
+.dsh-reader-sheet {
+  position: absolute; inset: 6px clamp(10px, 3.5vw, 26px) 0; overflow: clip;
+  background: var(--reader-bg);
+}
+.dsh-reader-sheet.is-leaving { z-index: 0; pointer-events: none; }
+.dsh-reader-sheet article {
+  width: 100%; height: 100%; column-count: 1; column-fill: auto; column-gap: 32px;
+  line-height: 1.85; text-align: justify; white-space: pre-wrap; overflow-wrap: anywhere;
+  orphans: 2; widows: 2; -webkit-text-size-adjust: none; text-size-adjust: none;
+}
+.dsh-reader-sheet p { margin: 0 0 .72em; padding: 0; font: inherit; color: inherit; }
+.dsh-reader-sheet p.is-player { color: var(--reader-accent); font-weight: 500; }
+.dsh-reader-settings {
+  position: absolute; inset: auto 0 0; z-index: 2; max-height: 100%; overflow-y: auto;
+  box-sizing: border-box; padding: 8px 20px max(12px, var(--dsh-safe-bottom));
+  border-radius: 18px 18px 0 0; background: var(--reader-bg);
+  box-shadow: 0 -6px 32px rgb(0 0 0 / .14);
+}
+.dsh-reader-settings > div { font-size: 14px; margin: 2px auto; max-width: 32rem; color: inherit; }
+.dsh-reader-settings button { padding: 0 8px; }

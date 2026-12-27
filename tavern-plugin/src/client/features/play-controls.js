@@ -138,7 +138,8 @@
                 // The header only needs session membership. Building a complete
                 // Tavern view here delays the button behind templates and history.
                 const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
-                const available = Boolean(useTavernSessionMode(owner));
+                const mode = useTavernSessionMode(owner);
+                const available = Boolean(mode);
                 const [busy, setBusy] = React.useState(false);
                 const [open, setOpen] = React.useState(false);
                 const menuPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(open, 100) : { mounted: open, leaving: false };
@@ -224,6 +225,10 @@
                         React.createElement("button", { key: "jsonl", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.140ec3fc") ?? "导出为 SillyTavern 兼容的 .jsonl 聊天记录（含时间戳与 MVU 变量）"), onClick: () => exportConversationFile("jsonl") }, (globalThis.__dshTavernT?.("playControls.965735dd") ?? "SillyTavern 聊天记录（.jsonl）"))];
                 const bottomItem = bottom ? React.createElement("button", { key: "bottom", type: "button", role: "menuitemcheckbox", "aria-checked": bottom === "open", title: (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板"), onClick: function () { tavernBottomPanel.toggle(); } }, bottom === "open" ? (globalThis.__dshTavernT?.("playControls.10db7c31") ?? "收起底部面板") : (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板")) : null;
                 const isUnifiedMobileMore = Boolean(phone || props.mobileHeader);
+                const readerItem = open && owner === props.sessionId && isPlayMode(mode) && (isUnifiedMobileMore || phoneWidth || window.DshTavernNative)
+                    ? React.createElement("button", { type: "button", role: "menuitem", "data-fork-phone-item": "reader",
+                        onClick: () => window.dispatchEvent(new CustomEvent("dsh-open-story-reader", { detail: owner }))
+                    }, phoneModIcon("book"), "阅读模式") : null;
                 const headerVisible = open ? phoneModInspectHeader(root.current) : null;
                 const nonPhoneStatusOnBar = Boolean((headerVisible && headerVisible.status) || (Array.isArray(props.visibleHeaderIds) && props.visibleHeaderIds.includes("dsh-tavern:status")));
                 const nonPhoneShortcuts = !phone && open
@@ -260,7 +265,7 @@
                         phone ? React.createElement(PhonePlayMoreItems, {
                                 open,
                                 sessionId: props.sessionId,
-                                exportItems,
+                                readerItem, exportItems,
                                 extraItems: bottomItem,
                                 renderSlot: open ? props.renderSlot : null,
                                 openStatus: function () { props.openStatus(owner); },
@@ -270,7 +275,7 @@
                                 onActivateShortcut: props.onActivateShortcut ? function (targetId) { props.onActivateShortcut(targetId, root.current); } : null,
                                 onOpenHeaderSettings: props.onOpenHeaderSettings
                             })
-                            : React.createElement(React.Fragment, null, exportItems, bottomItem, nonPhoneShortcutItems, nonPhoneSettingsItem,
+                            : React.createElement(React.Fragment, null, readerItem, exportItems, bottomItem, nonPhoneShortcutItems, nonPhoneSettingsItem,
                                 phoneWidth ? React.createElement(PhoneReadoutRow, { renderSlot: open ? props.renderSlot : null }) : null)
                     ));
             }

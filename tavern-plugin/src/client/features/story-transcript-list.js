@@ -1440,6 +1440,16 @@ function createTavernStoryTranscriptFeature(deps) {
 		const latest = rows.findLast(row => row.role === 'assistant')
 		const generating = Boolean(props.partial || streamView?.regenInProgress || (transitionSnapshot && transitionSnapshot.regenPhase !== null) || (props.running && rows.at(-1)?.role === 'user'))
 		const rowWindow = useTavernStoryRowWindow(sessionId)
+		const [readerRoot, setReaderRoot] = React.useState(null)
+		React.useEffect(() => {
+			function openReader(event) {
+				if (event.detail !== sessionId) return
+				const content = document.querySelector('[data-conversation-session="' + CSS.escape(sessionId) + '"]')
+				setReaderRoot(content?.closest('[data-phase]') || null)
+			}
+			window.addEventListener('dsh-open-story-reader', openReader)
+			return () => window.removeEventListener('dsh-open-story-reader', openReader)
+		}, [sessionId])
 		// Rows survive stream updates by identity. Recompute estimates when
 		// either projection source changes, including live HTML replacements.
 		const lengths = React.useMemo(() => new WeakMap(), [transcript, projectionView, props.view])
@@ -1528,6 +1538,13 @@ function createTavernStoryTranscriptFeature(deps) {
 			items.push(h('div', { key: 'foreground-error', className: 'dsh-tavern-story-transcript-row dsh-tavern-story-error', role: 'alert' },
 				h('span', null, '\u26a0 ' + failure)))
 		}
+		if (readerRoot && readerRoot.querySelector('[data-conversation-session]')?.dataset.conversationSession === sessionId) {
+			items.push(h(TavernStoryReader, {
+				key: 'reader:' + sessionId, root: readerRoot, sessionId, rows, projectionView, storyView: props.view,
+				running: props.running, failure, from: transcript?.from, loadOlder: props.loadOlder,
+				loading: props.loading, onClose: () => setReaderRoot(null)
+			}))
+		}
 		return h(React.Fragment, null, items)
 	}
 
@@ -1545,10 +1562,10 @@ function createTavernStoryTranscriptFeature(deps) {
 		const showPlayProcess = React.useSyncExternalStore(subscribePrefs, store.showPlayProcess, store.showPlayProcess)
 		const showDamperStatus = React.useSyncExternalStore(subscribePrefs, readDamperPref, readDamperPref)
 		const state = useTavernStoryTranscript(store, sessionId, { historyFrom: historyFrom, enabled: settings.enabled !== false, showPlayProcess })
-		const loadOlder = React.useCallback(function () {
+		const loadOlder = React.useCallback(function (target) {
 			const transcript = state.transcript
 			if (!transcript || !Number.isInteger(transcript.from) || transcript.from <= 0) return
-			setRequested({ sessionId: sessionId, from: Math.max(0, transcript.from - 60) })
+			setRequested({ sessionId: sessionId, from: Math.max(0, Math.min(transcript.from - 60, Number.isSafeInteger(target) ? target : transcript.from)) })
 		}, [sessionId, state.transcript])
 		return {
 			state: state,
@@ -1693,6 +1710,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				state.status === 'refreshing' ? (globalThis.__dshTavernT?.("storyTranscriptList.2358991e") ?? "正在加载更早…") : (globalThis.__dshTavernT?.("storyTranscriptList.b6cea080") ?? "加载更早"))) : null
 		return h(React.Fragment, null, scene, error, older,
 			h(TavernStoryTranscriptList, { transcript: transcript, partial: props.partial, running: props.running,
+				loadOlder: props.loadOlder, loading: state.status === 'refreshing',
 				runningCalls: props.runningCalls, pendingInputs: props.pendingInputs, emptyLabel: props.emptyLabel, sessionId: props.sessionId, view: props.view,
 				executeSlash: props.executeSlash, frameOwner: props.frameOwner, loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 				showPlayProcess: props.showPlayProcess, showDamperStatus: props.showDamperStatus, useChat: props.useChat, host: props.host, turnFooter: props.turnFooter,

@@ -33,6 +33,7 @@ function holdPhonePlayClass() {
 
 const PHONE_ICONS = Object.freeze({
     status: "M4 4h16v16H4zM15 4v16",
+    book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
     fullscreen: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
     exitFullscreen: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
     export: "M12 4v11M7 10l5 5 5-5M5 20h14",
@@ -147,6 +148,7 @@ function PhonePlayMoreItems(props) {
         !headerVisible.cardStage ? h(CardStageToggle, { sessionId: props.sessionId }) : null,
         stage && !headerVisible.bgm ? tavernStageBoundary((globalThis.__dshTavernT?.("common.d77bcb52") ?? "背景音乐"), h(BgmChat, { key: "bgm:" + props.sessionId, sessionId: props.sessionId, menu: true })) : null,
         !headerVisible.pluginTools ? h(TavernPluginHeaderTools, { sessionId: props.sessionId, menu: true }) : null,
+        props.readerItem,
         !headerVisible.fullscreen ? h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "fullscreen", onClick: function () { window.dispatchEvent(new CustomEvent("dsh-tavern-play-chrome", { detail: "toggle" })); } },
             phoneModIcon(full ? "exitFullscreen" : "fullscreen"), full ? (globalThis.__dshTavernT?.("common.a170c537") ?? "退出全屏") : (globalThis.__dshTavernT?.("common.93c44f6b") ?? "全屏")) : null,
         h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "export", "data-keep-open": "", "aria-haspopup": "menu", onClick: function () { setView("export"); } }, phoneModIcon("export"), (globalThis.__dshTavernT?.("common.aa093cf6") ?? "导出…")),
