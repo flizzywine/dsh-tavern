@@ -800,16 +800,64 @@ html,body{margin:0;height:100%}
   assert.equal(metrics.nativeAttr, '1')
   assert.deepEqual(await page.evaluate(() => {
     const box = document.createElement('div')
-    box.innerHTML = '<p>界面</p><div data-chat-flow><p>原生正文</p></div><div class="dsh-tavern-assistant"><p>酒馆正文</p></div><textarea></textarea><input><div contenteditable="true">输入</div>'
+    box.innerHTML = [
+      '<p>界面</p>',
+      '<div data-chat-flow>',
+      '<div data-message-bubble><span>玩家正文</span></div>',
+      '<div class="dsh-tavern-user-bubble">酒馆玩家正文</div>',
+      '<button type="button">加载更早</button>',
+      '<div class="dsh-tavern-assistant">',
+      '<div class="dsh-tavern-colored-markdown"><div class="G5Nw3G_markdown">',
+      '<p>酒馆正文</p><pre><code>const x = 1</code></pre>',
+      '<button type="button" class="prose-action"><span>复制</span></button>',
+      '</div></div>',
+      '<button type="button" class="dsh-tavern-assistant-fold"><b>摘要</b><span class="dsh-tavern-assistant-fold-hint">· 展开</span></button>',
+      '<div class="dsh-tavern-story-floor-head"><span class="dsh-tavern-story-floor-no">第 1 楼</span></div>',
+      '<div class="dsh-tavern-story-body"><p>楼正文</p></div>',
+      '<div class="fork-bubbles"><div class="fork-bubble"><div class="fork-bubble-head"><span class="fork-bubble-name">角色</span></div><div class="fork-bubble-text"><span class="fork-bubble-line">台词</span><button type="button" class="fork-bubble-voice">播放语音</button></div></div></div>',
+      '</div>',
+      '</div>',
+      '<label class="form-label">设置<input type="text" class="label-input"></label>',
+      '<textarea></textarea><input><div contenteditable="true">输入</div>',
+    ].join('')
     document.body.appendChild(box)
-    const flow = box.querySelector('[data-chat-flow]')
-    const assistant = box.querySelector('.dsh-tavern-assistant')
-    const values = [box.querySelector('p'), flow, flow.querySelector('p'), assistant, assistant.querySelector('p'),
-      box.querySelector('textarea'), box.querySelector('input'), box.querySelector('[contenteditable]')]
-      .map(node => getComputedStyle(node).userSelect)
+    const userSelect = selector => getComputedStyle(box.querySelector(selector)).userSelect
+    const result = {
+      content: [
+        userSelect('[data-message-bubble]'),
+        userSelect('.dsh-tavern-user-bubble'),
+        userSelect('.dsh-tavern-colored-markdown p'),
+        userSelect('.dsh-tavern-colored-markdown [class*="_markdown"]'),
+        userSelect('.dsh-tavern-colored-markdown code'),
+        userSelect('.dsh-tavern-story-body p'),
+        userSelect('.fork-bubble-line'),
+      ],
+      chrome: [
+        userSelect('p'),
+        userSelect('[data-chat-flow]'),
+        userSelect('.dsh-tavern-assistant'),
+        userSelect('.fork-bubble-name'),
+        userSelect('.form-label'),
+      ],
+      controls: [
+        userSelect('[data-chat-flow] > button'),
+        userSelect('.dsh-tavern-assistant-fold'),
+        userSelect('.dsh-tavern-assistant-fold-hint'),
+        userSelect('.prose-action'),
+        userSelect('.prose-action span'),
+        userSelect('.fork-bubble-voice'),
+        userSelect('.dsh-tavern-story-floor-no'),
+      ],
+      inputs: [userSelect('textarea'), userSelect('input'), userSelect('[contenteditable]'), userSelect('.label-input')],
+    }
     box.remove()
-    return values
-  }), ['none', 'text', 'text', 'text', 'text', 'text', 'text', 'text'], 'APK 界面 chrome 不选字；聊天正文可长按选字复制，输入区仍可复制粘贴')
+    return result
+  }), {
+    content: ['text', 'text', 'text', 'text', 'text', 'text', 'text'],
+    chrome: ['none', 'none', 'none', 'none', 'none'],
+    controls: ['none', 'none', 'none', 'none', 'none', 'none', 'none'],
+    inputs: ['text', 'text', 'text', 'text'],
+  }, 'APK 界面 chrome 与消息内控件不选字；正文与代码可长按选字复制，输入区仍可复制粘贴')
   assert.equal(metrics.checkVisible, false, '检查更新、离线安装包、进行更新按钮应全部隐藏')
   assert.equal(metrics.sourceVisible, false, '更新源下拉框应隐藏')
   assert.equal(metrics.statusVisible, false, '更新状态行应隐藏')

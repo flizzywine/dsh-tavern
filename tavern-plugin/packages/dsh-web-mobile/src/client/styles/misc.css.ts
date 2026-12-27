@@ -497,22 +497,60 @@ html[data-dsh-native-webview="1"] *::after {
 html[data-dsh-native-webview="1"] [data-mobile-nav="session-log-menu"] {
   background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #fff));
 }
-/* APK 只在界面 chrome 上禁用长按选字；聊天正文（DSH 会话消息流与酒馆助手正文）必须能长按选字复制，
-   长按操作菜单由各自组件的 [data-hold-menu] 样式自行禁选。编辑区保留系统选字和粘贴。
+/* APK 长按操作菜单由酒馆/宿主控件自行接管；聊天正文（DSH 消息流与酒馆助手正文）和代码必须能长按选字复制，
+   界面 chrome、按钮与楼号等控件继续禁选。编辑区保留系统选字和粘贴。
    排除名单里的内容连同子元素按各自的样式选字；:where 不抬高这条规则的优先级。 */
 html[data-dsh-native-webview="1"] body :not(input, textarea, [contenteditable], [contenteditable] *,
   :where(.dsh-tavern-error-message, .dsh-tavern-error-raw, .dsh-tavern-image-plan dd, .dsh-wbl-preview-text),
-  :where(.dsh-tavern-error-message, .dsh-tavern-error-raw, .dsh-tavern-image-plan dd, .dsh-wbl-preview-text) *,
-  :where([data-chat-flow], .dsh-tavern-assistant),
-  :where([data-chat-flow], .dsh-tavern-assistant) *) {
+  :where(.dsh-tavern-error-message, .dsh-tavern-error-raw, .dsh-tavern-image-plan dd, .dsh-wbl-preview-text) *) {
   user-select: none;
-}
-/* 正文容器的祖先仍会命中上面的禁选规则；在正文容器上显式恢复选字，子元素继承。 */
-html[data-dsh-native-webview="1"] body :is([data-chat-flow], .dsh-tavern-assistant) {
-  user-select: text;
 }
 html[data-dsh-native-webview="1"] body :is(input, textarea, [contenteditable]:not([contenteditable="false"])) {
   user-select: text;
+}
+/* 只放开实际正文和代码，消息流/助手外壳、楼号、工具条等界面 chrome 仍由上面的规则禁选。 */
+html[data-dsh-native-webview="1"] body :is([data-chat-flow], .dsh-tavern-assistant) :is(
+  [data-message-bubble],
+  [data-text-interaction-source],
+  [class*="_markdown"],
+  .markdown,
+  .dsh-tavern-colored-markdown,
+  .dsh-tavern-user-bubble,
+  .dsh-tavern-story-body:not(.dsh-tavern-story-regen-placeholder, .dsh-tavern-story-empty, .dsh-tavern-story-error),
+  .fork-bubble-text,
+  .fork-bubble-line,
+  .fork-stage-markdown,
+  .mes_text,
+  p, pre, code, blockquote, table, th, td, ul, ol, li, dl, dt, dd,
+  h1, h2, h3, h4, h5, h6, figcaption
+),
+html[data-dsh-native-webview="1"] body :is([data-chat-flow], .dsh-tavern-assistant) :is(
+  [data-message-bubble],
+  [data-text-interaction-source],
+  [class*="_markdown"],
+  .markdown,
+  .dsh-tavern-colored-markdown,
+  .dsh-tavern-user-bubble,
+  .dsh-tavern-story-body:not(.dsh-tavern-story-regen-placeholder, .dsh-tavern-story-empty, .dsh-tavern-story-error),
+  .fork-bubble-text,
+  .fork-bubble-line,
+  .fork-stage-markdown,
+  .mes_text,
+  p, pre, code, blockquote, table, th, td, ul, ol, li, dl, dt, dd,
+  h1, h2, h3, h4, h5, h6, figcaption
+) * {
+  user-select: text;
+}
+/* 正文里的按钮、展开/加载更早等控件和楼号仍禁选；输入区不受影响，!important 压过上面的正文子元素规则。 */
+html[data-dsh-native-webview="1"] body :is(
+  button, summary, [role="button"], [role="tab"], [role="menuitem"], [data-disclosure-header], [data-hold-menu],
+  .dsh-tavern-story-floor-head, .dsh-tavern-story-floor-no, .dsh-tavern-story-floor-tag
+),
+html[data-dsh-native-webview="1"] body :is(
+  button, summary, [role="button"], [role="tab"], [role="menuitem"], [data-disclosure-header], [data-hold-menu],
+  .dsh-tavern-story-floor-head, .dsh-tavern-story-floor-no, .dsh-tavern-story-floor-tag
+) :not(input, textarea, [contenteditable], [contenteditable] *) {
+  user-select: none !important;
 }
 
 /* 原生 APK 的版本检查与热更新完全由启动页负责，隐藏主界面侧栏底部的检查更新、更新源与离线安装包控件，
