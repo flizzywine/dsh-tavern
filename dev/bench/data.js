@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798371725165,
+  "lastUpdate": 1798380074890,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -5076,6 +5076,60 @@ window.BENCHMARK_DATA = {
             "value": 71.64,
             "unit": "MB",
             "extra": "min=64.59, max=74.45, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "eb3bbdc8032113f026ab78bdcf777748f02e06c5",
+          "message": "feat(story): 新增阅读模式，逐楼分页并保留原貌入口",
+          "timestamp": "2026-12-27T21:55:04+08:00",
+          "tree_id": "997e8a179fab1beb8a6ea80fa9f6ea11f4d8bff3",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/eb3bbdc8032113f026ab78bdcf777748f02e06c5"
+        },
+        "date": 1798380073597,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 428,
+            "unit": "ms",
+            "extra": "min=404, max=432, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2412,
+            "unit": "ms",
+            "extra": "min=2374, max=2466, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 335,
+            "unit": "ms",
+            "extra": "min=331, max=340, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.91,
+            "unit": "MB",
+            "extra": "min=72.42, max=72.98, runs=3"
           }
         ]
       }
