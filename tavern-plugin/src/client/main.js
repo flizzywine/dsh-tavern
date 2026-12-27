@@ -81,6 +81,7 @@ window.__ModuleLoader__.load({
 
 		// @include foreground.js
 		// @include-domain mvu-visibility.js
+		// @include modules/mobile-shell.js
 		// @include tab-icons.js
 		// @include settings-nav-icons.js
 		// @include variable-bindings.cjs
@@ -913,7 +914,7 @@ window.__ModuleLoader__.load({
 				const deadline = Date.now() + 8000;
 				for (let delay = 250; ; delay = Math.min(delay * 2, 2000)) {
 					const response = await fetch(url, request);
-					if (!RESTART_STATUSES.includes(response.status) || Date.now() + delay > deadline || request.signal?.aborted) return response;
+					if (requestOptions?.singleAttempt || !RESTART_STATUSES.includes(response.status) || Date.now() + delay > deadline || request.signal?.aborted) return response;
 					await new Promise(function (resolve) { window.setTimeout(resolve, delay); });
 				}
 			}
@@ -1132,6 +1133,7 @@ window.__ModuleLoader__.load({
 
         const tavernSidebarOpens = new Map();
         function openTavernSidebarTab(ctx, seed, scope) {
+            if (typeof mobileRoute === "function" && mobileRoute(seed.type, seed.meta, scope.sessionId)) return Promise.resolve(true);
             const key = JSON.stringify([scope.sessionId, seed]);
             if (tavernSidebarOpens.has(key)) return tavernSidebarOpens.get(key);
             const operation = (async function () {
@@ -1848,7 +1850,7 @@ function clipReplayCore() {
 					}
 				};
 				ctx.effect(function () {
-					return tavernModernUi.mountGlobalOverlayHost(ReactDOMClient, modernBridge);
+					return tavernModernUi.mountGlobalOverlayHost(ReactDOMClient, modernBridge, mobileEnabled ? mobileAdapter(ctx) : undefined);
 				}, "dsh-tavern: modern ui overlay host");
 			}
 			if (typeof ctx.provide === "function") ctx.provide("tavernLauncherUi", {

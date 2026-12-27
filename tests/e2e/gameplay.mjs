@@ -383,7 +383,7 @@ try {
       return {bootMs,openStarted,openSessionStarted}
     }
     browser = await chromium.launch({ headless: true, ...(stagePluginScenario ? {args:['--use-angle=swiftshader', '--enable-unsafe-swiftshader']} : {}) })
-    context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: process.env.TAVERN_E2E_LOCALE || (startupSmokeScenario ? 'en-US' : 'zh-CN'), ...(recoveryScenario ? { hasTouch: true } : {}) })
+    context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: process.env.TAVERN_E2E_LOCALE || (startupSmokeScenario ? 'en-US' : 'zh-CN'), ...(recoveryScenario || process.argv.includes('--mobile-shell') ? { hasTouch: true } : {}) })
     context.setDefaultTimeout(timeout)
     if (!process.argv.includes('--settlement-performance')) await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
     if(stageAudioLifecycle)await context.addInitScript(installStageAudioProbe)
@@ -595,12 +595,20 @@ try {
     await page.getByText(report.card || 'E2E 奖励验收', { exact: true }).first().click()
     await page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).waitFor()
     await page.getByRole('dialog', { name: '选择人物卡开始游玩' }).waitFor({ state: 'hidden' })
-    if (inlineOpeningScenario || memoryBookScenario) return
+    if (inlineOpeningScenario || memoryBookScenario || process.argv.includes('--mobile-shell')) return
     if (process.argv.includes('--real-gameplay')) return
     await openStatus()
     await page.frameLocator('.dsh-tavern-status-runtime iframe.dsh-tavern-message-frame:not([aria-hidden="true"])')
       .locator('#e2e-gold').filter({ hasText: /^金币：0$/ }).waitFor()
   })
+  if (process.argv.includes('--mobile-shell')) {
+    const { checkMobileShell } = await import('./mobile-shell.mjs')
+    await checkMobileShell({ page, step, savedChat, output })
+    assert.deepEqual(errors, [])
+    report.status = 'passed'
+    delete report.currentStep
+    break scenario
+  }
   if (memoryBookScenario) {
     await memoryBookLifecycle({ page, output, step, savedChat })
     assert.deepEqual(errors, [])

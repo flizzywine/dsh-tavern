@@ -1,0 +1,172 @@
+.dt-mobile {
+  position: fixed;
+  inset: 0;
+  z-index: var(--dsh-z-drawer);
+  height: 100vh;
+  height: 100dvh;
+  height: var(--mobile-height, 100dvh);
+  top: var(--mobile-top, 0px);
+  box-sizing: border-box;
+  padding: var(--dsh-safe-top) var(--dsh-safe-right) var(--dsh-safe-bottom) var(--dsh-safe-left);
+  display: flex;
+  flex-direction: column;
+  background: var(--dsh-ui-bg);
+  color: var(--dsh-ui-text);
+  font: 14px/1.5 var(--dsh-ui-font-sans);
+  isolation: isolate;
+  overscroll-behavior: none;
+  overflow: hidden;
+}
+.dt-mobile-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  min-height: 44px;
+}
+.dt-mobile-bar strong {
+  flex: 1;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dt-mobile-reader,
+.dt-mobile-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dt-mobile-reader {
+  overflow-anchor: none;
+}
+.dt-mobile-copy {
+  box-sizing: border-box;
+  margin: auto;
+  width: min(100%, 44rem);
+  padding: 12px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  overflow-wrap: anywhere;
+}
+.dt-mobile-copy article {
+  font-size: 16px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.dt-mobile-copy article[data-player] {
+  align-self: flex-end;
+  max-width: 86%;
+  padding: 9px 15px;
+  border-radius: 18px 18px 5px 18px;
+  background: var(--dsh-ui-hover);
+  line-height: 1.6;
+}
+.dt-mobile-copy small {
+  display: block;
+  font-size: 12px;
+  color: var(--dsh-ui-text-secondary);
+  margin-bottom: 5px;
+}
+.dt-mobile-compose {
+  box-sizing: border-box;
+  width: min(100%, 44rem);
+  margin: 0 auto;
+  flex: none;
+  padding: 6px 12px 10px;
+}
+.dt-mobile-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  background: var(--dsh-ui-surface);
+  border: 1px solid var(--dsh-ui-border);
+  border-radius: 24px;
+  padding: 4px;
+}
+.dt-mobile-field:focus-within {
+  border-color: var(--dsh-ui-text-secondary);
+}
+.dt-mobile-field > div {
+  flex: 1;
+  min-width: 0;
+}
+.dt-mobile-field textarea {
+  box-sizing: border-box;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  width: 100%;
+  min-height: 40px;
+  max-height: min(45dvh, 240px);
+  padding: 8px 12px;
+  resize: none;
+  font-size: 16px;
+  line-height: 24px;
+  overflow-y: auto;
+}
+.dt-mobile-field button {
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+.dt-mobile-center {
+  align-self: center;
+  margin: auto;
+  max-width: 100%;
+  padding: 16px;
+}
+.dt-mobile-page {
+  position: absolute;
+  inset: var(--dsh-safe-top) var(--dsh-safe-right) var(--dsh-safe-bottom) var(--dsh-safe-left);
+  background: var(--dsh-ui-bg);
+  display: flex;
+  flex-direction: column;
+}
+.dt-mobile-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+.dt-mobile-drawer {
+  padding-top: var(--dsh-safe-top);
+  padding-bottom: var(--dsh-safe-bottom);
+}
+.dt-mobile-hint {
+  text-align: center;
+  font-size: 13px;
+  color: var(--dsh-ui-text-secondary);
+}
+.dt-mobile-jump {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+.dt-mobile-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.dt-mobile-page[hidden] {
+  display: none;
+}
+.dt-mobile-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: -14px;
+}
+.dt-mobile-field textarea {
+  flex: 1;
+  min-width: 0;
+}

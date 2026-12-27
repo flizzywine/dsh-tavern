@@ -348,6 +348,14 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             // one card per group; each entry (incl. the UI plugin's 界面大小 slot) is a row of it.
             group((globalThis.__dshTavernT?.("globalSettings.5b2a914d") ?? "显示与交互"), "",
                 card(sw("autoOpenStatusPanel", (globalThis.__dshTavernT?.("globalSettings.00f9c830") ?? "进入游戏时打开酒馆状态"), (globalThis.__dshTavernT?.("globalSettings.900d1223") ?? "进入或切换到一局游戏时，右侧面板自动展开并显示本局设置和酒馆状态。关闭后右侧面板保持你上次的样子。"), true),
+                    typeof mobileEnabled !== "undefined" && !mobileEnabled && window.matchMedia?.("(pointer: coarse)").matches
+                        ? h(Row, { title: "移动界面", help: "实验功能。使用单栏阅读和独立输入区。可从工作台切回完整界面。" },
+                            h(ActionButton, { disabled, onClick: async () => {
+                                if (!await askConfirm("页面将重新加载，请先保存草稿。舞台、附件及部分插件仍需使用完整界面。", { title: "体验移动界面？", confirmText: "切换" })) return;
+                                const url = new URL(window.location.href);
+                                url.searchParams.set("tavernShell", "mobile");
+                                window.location.replace(url.href);
+                            } }, "试用")) : null,
                     h(DebugSetting),
                     renderSlot("settings.tavern.appearance", {}),
                     h(HeaderItemsSettings))),

@@ -147,7 +147,24 @@ function RequestTools({ entries, scope, labels, empty, noTools, turnLabel }: {
       : <Text as="p" className="dsh-session-request-tools-empty">{noTools}</Text>}
   </Stack>)}</Stack>
 }
-const primitives = { Group, Field, Row, SwitchRow, StageRow, Problem, Empty, ToolsMenu, RequestTools, Help: HelpTip,
+// The host supplies its tracked write and live view. The standalone reader
+// supplies a conditional read and the same single-attempt command.
+export function PlayerNameField({ name, error, pending, save }: {
+  name: string
+  error?: string
+  pending?: boolean
+  save: (value: string) => Promise<void>
+}) {
+  const label = t('common.f38de842', '玩家称呼')
+  const fallback = t('common.5630b886', '你')
+  const display = name === '你' ? fallback : name
+  return <Field kind="text" label={label} value={display} maxLength={80}
+    placeholder={name ? fallback : t('common.fcabadb2', '正在读取…')} disabled={pending || !name} error={error}
+    help={t('conversationSettings.1a901f3a', '本局故事使用的称呼。人设管理中的绑定会填入人设名称。留空时使用「你」。')}
+    onCommit={value => value === display ? undefined : save(value)} />
+}
+
+const primitives = { Group, Field, PlayerNameField, Row, SwitchRow, StageRow, Problem, Empty, ToolsMenu, RequestTools, Help: HelpTip,
   Loading: PanelSkeleton, Rows: Stack, Button, Text, Badge }
 
 type PageProps = {

@@ -26,6 +26,7 @@ export async function buildModernUiBundle() {
   const result = await build({
     absWorkingDir: root,
     entryPoints: [modernUiEntry],
+    loader: { '.css': 'text' },
     bundle: true,
     platform: 'browser',
     format: 'cjs',

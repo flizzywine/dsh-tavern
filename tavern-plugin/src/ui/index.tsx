@@ -1,3 +1,5 @@
+import { MobileShell } from './mobile/MobileShell'
+import type { MobileAdapter } from './mobile/model'
 import React from 'react'
 import * as UI from '@dsh-tavern/ui'
 import {
@@ -105,6 +107,7 @@ export const overlays = {
 export function mountGlobalOverlayHost(
   ReactDOM: { createRoot?: (el: Element) => { render: (node: React.ReactNode) => void; unmount: () => void } } | null,
   bridge: TavernClientBridge,
+  mobile?: MobileAdapter,
 ): () => void {
   setGlobalTavernBridge(bridge)
   if (typeof document === 'undefined' || !document.body || !ReactDOM?.createRoot) {
@@ -122,7 +125,7 @@ export function mountGlobalOverlayHost(
   const root = ReactDOM.createRoot(container)
   root.render(
     <TavernUiRoot bridge={bridge} renderOverlayHost>
-      {null}
+      {mobile ? <MobileShell api={mobile}/> : null}
     </TavernUiRoot>,
   )
   return () => {
@@ -149,3 +152,4 @@ export {
   HostJsonBlock,
 }
 export type { TavernClientBridge }
+export { MobileShell }

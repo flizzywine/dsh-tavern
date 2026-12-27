@@ -111,18 +111,14 @@ function createConversationSettingsModule({
             setBusy(true);
             setError("");
             try {
-                await trackTavernSettingsWrite(sessionId, "playerName", rpc("setPlayerName", { userName }, sessionId));
+                await trackTavernSettingsWrite(sessionId, "playerName", rpc("setPlayerName", { userName }, sessionId, { singleAttempt: true }));
                 invalidateView(sessionId);
                 notifyTavernDataChanged(["sessions"], "play-controls");
             } catch (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: errorText(err) }) : ("保存失败：" + errorText(err)))); }
             finally { setBusy(false); }
         }
-        const displayName = name === "你" ? (globalThis.__dshTavernT?.("common.5630b886") ?? "你") : name;
-        return h(SessionField, { kind: "text", label: (globalThis.__dshTavernT?.("common.f38de842") ?? "玩家称呼"), value: displayName, maxLength: 80,
-            placeholder: name ? (globalThis.__dshTavernT?.("common.5630b886") ?? "你") : (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…"), disabled: busy || !name,
-            error: error || (player?.error ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: player.error }) : ("读取失败：" + player.error)) : ""),
-            help: help((globalThis.__dshTavernT?.("common.f38de842") ?? "玩家称呼"), (globalThis.__dshTavernT?.("conversationSettings.1a901f3a") ?? "本局故事使用的称呼。人设管理中的绑定会填入人设名称。留空时使用「你」。")),
-            onCommit: save });
+        return h(sessionUi().PlayerNameField, { name, pending: busy, save,
+            error: error || (player?.error ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: player.error }) : ("读取失败：" + player.error)) : "") });
     }
     function SessionPreset({ sessionId }) {
         const [data, setData] = React.useState(null), [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);

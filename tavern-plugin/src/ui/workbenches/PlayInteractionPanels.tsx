@@ -71,6 +71,7 @@ export type RegenGuideFormUiProps = {
 
 export function RegenGuideFormUi(p: RegenGuideFormUiProps) {
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       p.onSubmit()

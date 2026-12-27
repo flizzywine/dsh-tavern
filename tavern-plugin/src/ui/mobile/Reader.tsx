@@ -1,0 +1,335 @@
+import { projectDisplayParts } from '../../../lib/domain/display-source.js'
+import type { Drafts } from './Drafts'
+import { TurnTools } from './TurnTools'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Alert, Button, EmptyState, IconButton, Textarea } from '@dsh-tavern/ui'
+import { command, errorText, type MobileAdapter, type Game, type Live, type Story } from './model'
+
+type Props = {
+  api: MobileAdapter
+  game: Game
+  drafts: Drafts
+  hidden: boolean
+  onTool: (value: boolean) => void
+}
+
+export function Reader({ api, game, drafts, hidden, onTool }: Props) {
+  const id = game.sessionId
+  const [story, setStory] = useState<Story>()
+  const [live, setLive] = useState<Live>({ running: false, partial: '' })
+  const [loading, setLoading] = useState(true)
+  const [issue, setIssue] = useState('')
+  const {
+    text: draft,
+    pending: outgoing,
+    error: failure,
+  } = React.useSyncExternalStore(drafts.subscribe, () => drafts.get(id))
+  const busy = !!outgoing
+  const setFailure = (message: string) => drafts.report(id, message)
+  const [jump, setJump] = useState(false)
+  const lastOutgoing = useRef(outgoing)
+  const reader = useRef<HTMLDivElement>(null)
+  const copy = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  const anchor = useRef<{ index: number; top: number } | undefined>(undefined)
+  const request = useRef<AbortController | undefined>(undefined)
+  const earliest = useRef(0)
+  const first = useRef<number | undefined>(undefined)
+  const stopping = useRef(false)
+  const [stopBusy, setStopBusy] = useState(false)
+  const mounted = useRef(false)
+  const signature = useRef<string | undefined>(undefined)
+  const queued = useRef(false)
+  const refresh = useCallback(
+    async function refresh(older = false) {
+      if (!mounted.current) return
+      // A burst of settlement signals must not starve the initial read.
+      if (request.current) {
+        queued.current = true
+        return
+      }
+      const read = (request.current = new AbortController())
+      setLoading(true)
+      try {
+        const from = older ? Math.max(0, earliest.current - 40) : first.current
+        const result = await api.rpc(
+          'getStoryTranscript',
+          {
+            historyFrom: from,
+            knownStorySignature: older ? undefined : signature.current,
+            resourceSync: 1,
+            helperWorldbookSync: 1,
+          },
+          id,
+          { signal: read.signal },
+        )
+        if (read.signal.aborted) return
+        if (result.unchanged && signature.current) {
+          setIssue('')
+          return
+        }
+        const next: Story = result.storyTranscript
+        if (!Array.isArray(next?.messages)) throw new Error('此会话暂无可用的故事记录，请切回完整界面。')
+        if (older && reader.current) {
+          const row = reader.current.querySelector<HTMLElement>('[data-index]')
+          if (row) anchor.current = { index: Number(row.dataset.index), top: row.getBoundingClientRect().top }
+        }
+        signature.current = result.storySignature
+        earliest.current = next.from
+        if (older) first.current = next.from
+        if (!api.watch) {
+          const tail = next.messages.at(-1)?.message
+          setLive({
+            running:
+              !!result.view?.streamingMessageUid || (tail?.role === 'assistant' && tail.placeholder === true),
+            partial: '',
+          })
+        }
+        setStory(next)
+        setIssue('')
+      } catch (error) {
+        if (!read.signal.aborted) setIssue(errorText(error))
+      } finally {
+        if (request.current === read) {
+          request.current = undefined
+          setLoading(false)
+          if (queued.current) {
+            queued.current = false
+            void refresh()
+          }
+        }
+      }
+    },
+    [api, id],
+  )
+  useEffect(() => {
+    mounted.current = true
+    void refresh()
+    let running = false
+    const invalidate = () => {
+      if (!document.hidden) void refresh()
+    }
+    const dispose = api.watch?.(
+      id,
+      (state) => {
+        setLive(state)
+        if (running && !state.running) invalidate()
+        running = state.running
+      },
+      invalidate,
+    )
+    // Standalone has no DSH signal transport. Conditional reads only while visible.
+    const timer = api.watch ? undefined : window.setInterval(invalidate, 5000)
+    window.addEventListener('online', invalidate)
+    document.addEventListener('visibilitychange', invalidate)
+    return () => {
+      mounted.current = false
+      clearInterval(timer)
+      request.current?.abort()
+      request.current = undefined
+      queued.current = false
+      dispose?.()
+      window.removeEventListener('online', invalidate)
+      document.removeEventListener('visibilitychange', invalidate)
+    }
+  }, [refresh, api, id])
+  useEffect(() => {
+    if (lastOutgoing.current && !outgoing) void refresh()
+    lastOutgoing.current = outgoing
+  }, [outgoing, refresh])
+  function latest() {
+    follow.current = true
+    setJump(false)
+    if (reader.current) reader.current.scrollTop = reader.current.scrollHeight
+  }
+  useLayoutEffect(() => {
+    const box = reader.current
+    if (!box || !copy.current) return
+    const resize = new ResizeObserver(() => {
+      if (follow.current) latest()
+    })
+    resize.observe(box)
+    resize.observe(copy.current)
+    return () => resize.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    const old = anchor.current
+    if (old && reader.current) {
+      const row = reader.current.querySelector<HTMLElement>('[data-index="' + old.index + '"]')
+      if (row) reader.current.scrollTop += row.getBoundingClientRect().top - old.top
+      anchor.current = undefined
+    } else if (follow.current && !hidden) latest()
+  }, [story, hidden])
+  const edit = (value: string) => drafts.edit(id, value)
+  async function stop() {
+    if (stopping.current) return
+    stopping.current = true
+    setStopBusy(true)
+    try {
+      await command(api, id, 'interruptTurn')
+      await refresh()
+    } catch (error) {
+      setFailure(errorText(error))
+    } finally {
+      stopping.current = false
+      setStopBusy(false)
+    }
+  }
+  async function send() {
+    if (!draft.trim() || busy || live.running || !story || issue) return
+    latest()
+    await drafts.send(id, (text) => command(api, id, 'sendPlayerInput', { text }))
+  }
+  const rows = React.useMemo(
+    () =>
+      story
+        ? api
+            .project(story)
+            .filter(
+              (row) => !row.hidden && !row.streaming && ['user', 'assistant'].includes(row.message.role),
+            )
+        : [],
+    [api, story],
+  )
+  // Draft and token changes must not reparse historical card markup.
+  const articles = React.useMemo(
+    () =>
+      rows.map((row) => {
+        const player = row.message.role === 'user'
+        const projection = player ? undefined : row.projection
+        const parts =
+          projection?.parts ??
+          (['html', 'rich'].includes(projection?.mode || '')
+            ? projectDisplayParts(row.text).parts
+            : undefined)
+        const interactive = parts?.some((p) => p.kind === 'html')
+        const text = interactive
+          ? (parts || [])
+              .filter((p) => p.kind === 'markdown')
+              .map((p) => p.text)
+              .join('\n\n')
+          : row.text
+        return (
+          <article
+            key={row.messageUid || row.absoluteIndex}
+            data-index={row.absoluteIndex}
+            data-player={player || undefined}
+          >
+            {!player && row.floorNo && <small>第 {row.floorNo} 楼</small>}
+            {player || !text ? text : (api.markdown?.(text) ?? text)}
+            {interactive && <small>请在完整界面查看互动卡片。</small>}
+          </article>
+        )
+      }),
+    [rows, api],
+  )
+  const tail = rows.at(-1)
+  return (
+    <>
+      <div
+        className="dt-mobile-reader"
+        ref={reader}
+        role="region"
+        aria-label="故事正文"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 52
+          setJump(!follow.current)
+        }}
+      >
+        <div className="dt-mobile-copy" ref={copy}>
+          {issue && (
+            <Alert
+              tone="error"
+              action={
+                <Button size="sm" onClick={() => refresh()}>
+                  重试
+                </Button>
+              }
+            >
+              {issue}
+            </Alert>
+          )}
+          {!story && loading && <div className="dt-mobile-hint">正在读取故事…</div>}
+          {story && story.from > 0 && (
+            <Button variant="ghost" loading={loading} onClick={() => refresh(true)}>
+              查看更早的剧情
+            </Button>
+          )}
+          {story && !rows.length && !live.running && (
+            <EmptyState title="还没有故事记录" description="输入行动，开始这一局。" />
+          )}
+          {articles}
+          {tail?.message.role === 'assistant' && !tail.message.greeting && (
+            <TurnTools
+              api={api}
+              id={id}
+              disabled={busy || !!issue || live.running}
+              append={(value) => edit(draft ? draft + '\n' + value : value)}
+              refresh={refresh}
+              onOpen={onTool}
+              report={setFailure}
+            />
+          )}
+          {outgoing && !(tail?.message.role === 'user' && tail.text === outgoing) && (
+            <article data-player="true">{outgoing}</article>
+          )}
+          {live.running && <article aria-busy="true">{live.partial || '正在生成…'}</article>}
+        </div>
+      </div>
+      <div className="dt-mobile-compose">
+        {jump && (
+          <div className="dt-mobile-jump">
+            <Button pill size="sm" onClick={latest}>
+              回到最新
+            </Button>
+          </div>
+        )}
+        {failure && (
+          <Alert tone="warning" closable onClose={() => setFailure('')}>
+            {failure}
+          </Alert>
+        )}
+        <div className="dt-mobile-field">
+          <Textarea
+            aria-label="输入行动"
+            placeholder="输入你的行动…"
+            rows={1}
+            autoSize
+            value={draft}
+            onChange={(e) => edit(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === 'Enter' &&
+                (e.ctrlKey || e.metaKey) &&
+                !e.nativeEvent.isComposing &&
+                story &&
+                !issue
+              ) {
+                e.preventDefault()
+                void send()
+              }
+            }}
+          />
+          {live.running ? (
+            <IconButton
+              name="stop"
+              label="停止生成"
+              variant="primary"
+              disabled={stopBusy}
+              onClick={() => void stop()}
+            />
+          ) : (
+            <IconButton
+              name="arrowUp"
+              label="发送"
+              variant="primary"
+              disabled={!story || !!issue || !draft.trim() || busy}
+              onClick={() => void send()}
+            />
+          )}
+        </div>
+      </div>
+    </>
+  )
+}
