@@ -185,6 +185,76 @@ test('changing only foreground policy clears a stale foreground failure warning 
   assert.doesNotMatch(h.chat.contextCompaction.warning, /前台|fixture failure/)
 })
 
+test('changing only background policy keeps a foreground high-context warning after a partial failure', async () => {
+  const h = fixture()
+  h.round(1)
+  const policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: [], backgroundBaseline: [],
+  }
+  h.pressure = 85
+  h.fail = 'background'
+  await h.run()
+  assert.equal(h.chat.contextCompaction.operation.status, 'partial')
+  assert.equal(h.chat.contextCompaction.operation.afterPercent, 85)
+  assert.match(h.chat.contextCompaction.warning, /后台：fixture failure/)
+  h.fail = ''
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'off' } }
+  assert.equal(await h.run(), null)
+  assert.equal(h.chat.contextCompaction.operation.status, 'completed')
+  assert.equal(h.chat.contextCompaction.operation.background.status, 'skipped')
+  assert.match(h.chat.contextCompaction.warning, /压缩后上下文仍较高/)
+  assert.doesNotMatch(h.chat.contextCompaction.warning, /后台|fixture failure/)
+  const manual = await h.run({ manual: true })
+  assert.equal(manual.status, 'completed')
+  assert.match(h.chat.contextCompaction.warning, /压缩后上下文仍较高/)
+  assert.doesNotMatch(h.chat.contextCompaction.warning, /后台|fixture failure/)
+})
+
+test('changing only background policy keeps a foreground measurement-failure warning after a partial failure', async () => {
+  const h = fixture()
+  h.round(1)
+  const policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: [], backgroundBaseline: [],
+  }
+  let pressureCalls = 0
+  h.deps.pressure = async () => {
+    pressureCalls += 1
+    if (pressureCalls === 3) throw new Error('measurement unavailable')
+    return { percent: 85 }
+  }
+  h.fail = 'background'
+  await h.run()
+  assert.equal(h.chat.contextCompaction.operation.status, 'partial')
+  assert.equal(h.chat.contextCompaction.operation.measurementFailed, true)
+  assert.equal(h.chat.contextCompaction.operation.afterPercent, undefined)
+  assert.match(h.chat.contextCompaction.warning, /后台：fixture failure/)
+  assert.match(h.chat.contextCompaction.warning, /压缩后上下文占用测量失败/)
+  h.fail = ''
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'off' } }
+  assert.equal(await h.run(), null)
+  assert.equal(h.chat.contextCompaction.operation.status, 'completed')
+  assert.equal(h.chat.contextCompaction.operation.background.status, 'skipped')
+  assert.match(h.chat.contextCompaction.warning, /压缩后上下文占用测量失败/)
+  assert.doesNotMatch(h.chat.contextCompaction.warning, /后台|fixture failure/)
+  h.deps.pressure = async () => { throw new Error('measurement unavailable') }
+  const manual = await h.run({ manual: true })
+  assert.equal(manual.status, 'completed')
+  assert.match(h.chat.contextCompaction.warning, /压缩后上下文占用测量失败/)
+  assert.doesNotMatch(h.chat.contextCompaction.warning, /后台|fixture failure/)
+})
+
 test('background native compaction records its baseline while another operation is running', async () => {
   const h = fixture()
   h.round(1); h.round(2)

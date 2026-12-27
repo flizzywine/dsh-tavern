@@ -6,6 +6,8 @@ import { TIMELINE_MEMBERS, memberName } from './background-members.js'
 
 const CAPACITY_WARNING = '无法取得当前模型上下文容量，自动压缩暂停；请配置模型窗口或改用轮数模式。'
 const SETTLEMENT_DEFERRED = '状态结算尚未完成，请在结算后重试压缩。'
+const HIGH_CONTEXT_WARNING = '压缩后上下文仍较高，请检查固定背景长度或选择更大窗口的模型。'
+const MEASUREMENT_FAILED_WARNING = '压缩后上下文占用测量失败，压缩结果已保存。'
 
 export function compactionPolicy(value = {}) {
   const mode = value.mode ?? 'manual'
@@ -157,6 +159,10 @@ export function createAutoCompaction(deps) {
           let operation = previous
           let warning = old.warning || ''
           const failureWarning = side => `上下文压缩未全部完成。${side}：${previous[side === '前台' ? 'foreground' : 'background'].message || '压缩失败'} 请根据具体原因处理。`
+          const foregroundWarning = op => [
+            Number.isFinite(op.afterPercent) && op.afterPercent >= foregroundPolicy.percent ? HIGH_CONTEXT_WARNING : '',
+            op.measurementFailed === true || String(old.warning || '').includes(MEASUREMENT_FAILED_WARNING) ? MEASUREMENT_FAILED_WARNING : '',
+          ].filter(Boolean).join(' ')
           if (foregroundChanged && backgroundChanged) {
             operation = null
             warning = ''
@@ -169,6 +175,7 @@ export function createAutoCompaction(deps) {
               : previous.background?.status === 'failed' && ['partial', 'failed', 'deferred'].includes(previous.status))) {
               const rest = { ...previous }
               delete rest.afterPercent
+              delete rest.measurementFailed
               operation = {
                 ...rest,
                 status: previous.background.status === 'succeeded' ? 'completed' : 'failed',
@@ -192,7 +199,7 @@ export function createAutoCompaction(deps) {
               : null
             if (!keep) warning = ''
             else if (foregroundStatus === 'failed') warning = failureWarning('前台')
-            else if (previous.status !== 'completed') warning = ''
+            else warning = foregroundWarning(operation)
           }
           return {
             ...old,
@@ -424,13 +431,16 @@ export function createAutoCompaction(deps) {
         } catch {
           // Measurement is advisory; even cancellation here cannot undo the
           // already committed per-side receipts or leave maintenance running.
-          if (foregroundPolicy.mode === 'percent') measurementWarning = '压缩后上下文占用测量失败，压缩结果已保存。'
+          if (foregroundPolicy.mode === 'percent') {
+            measurementWarning = MEASUREMENT_FAILED_WARNING
+            operation.measurementFailed = true
+          }
         }
       }
       const failures = sides.filter(side => operation[side].status === 'failed')
         .map(side => `${side === 'foreground' ? '前台' : side === 'background' ? '后台' : '后台' + memberName(side)}：${operation[side].message}`).join('；')
       const resultWarning = operation.status === 'completed'
-        ? (operation.afterPercent >= foregroundPolicy.percent ? '压缩后上下文仍较高，请检查固定背景长度或选择更大窗口的模型。' : '')
+        ? (operation.afterPercent >= foregroundPolicy.percent ? HIGH_CONTEXT_WARNING : '')
         : `上下文压缩未全部完成。${failures} 请根据具体原因处理。`
       const saved = await saveOperation(old => ({ ...old, operation: structuredClone(operation),
         ...(operation.foreground.status === 'succeeded' && operation.rounds ? { baseline: operation.rounds } : {}),
