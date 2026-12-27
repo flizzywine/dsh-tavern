@@ -1,5 +1,5 @@
-import React, { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Alert, Badge, Button, Card, DisclosureRow, Icon, Inline, Spinner, Stack, Text, Textarea } from '@dsh-tavern/ui'
+import React, { forwardRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { Alert, Badge, Button, Card, DisclosureRow, IconButton, Inline, Spinner, Stack, Text, Textarea } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 const t = (key: string, fallback: string) => (globalThis as any).__dshTavernT?.(key) ?? fallback
@@ -180,12 +180,14 @@ export type CandidateQuestionUiProps = {
   onTabKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
   onPick: (index: number, event: MouseEvent<HTMLButtonElement>) => void
   pickTitle: (item: CandidateChoiceItem) => string
+  tabsRef?: React.Ref<HTMLDivElement>
+  bodyRef?: React.Ref<HTMLDivElement>
+  slidingIndicator?: ReactNode
 }
 
-export function CandidateQuestionUi(p: CandidateQuestionUiProps) {
+export function CandidateQuestionCardUi(p: CandidateQuestionUiProps) {
   return (
-    <TavernUiRoot>
-      <Card padding="none" className={'dsh-tavern-question dsh-tavern-candidate-question' + (p.expanded ? '' : ' collapsed')}>
+      <Card padding="sm" className={'dt-scope dsh-tavern-question dsh-tavern-candidate-question' + (p.expanded ? '' : ' collapsed')}>
         <div
           className="dsh-tavern-question-head"
           role="button"
@@ -204,7 +206,10 @@ export function CandidateQuestionUi(p: CandidateQuestionUiProps) {
             {p.loading ? <Spinner size="sm" /> : null}
             {p.summary ? <Text variant="caption" tone="secondary" className="dsh-tavern-question-sub">{p.summary}</Text> : null}
           </Inline>
-          <Button
+          <IconButton
+            name={p.expanded ? "up" : "down"}
+            label={p.toggleLabel}
+            tooltip={false}
             size="sm"
             variant="ghost"
             className="dsh-tavern-question-close"
@@ -214,9 +219,7 @@ export function CandidateQuestionUi(p: CandidateQuestionUiProps) {
               event.stopPropagation()
               p.onToggle()
             }}
-          >
-            <Icon name={p.expanded ? 'up' : 'down'} size={14} className="dsh-tavern-question-chevron" />
-          </Button>
+          />
         </div>
 
         {p.hasContent ? (
@@ -224,11 +227,13 @@ export function CandidateQuestionUi(p: CandidateQuestionUiProps) {
             <div className="dsh-tavern-question-collapse-inner">
               {p.tabs.length > 0 ? (
                 <div
+                  ref={p.tabsRef}
                   className="dsh-tavern-question-tabs"
                   role="tablist"
                   aria-label={p.tablistLabel}
                   onKeyDown={p.onTabKeyDown}
                 >
+                  {p.slidingIndicator}
                   {p.tabs.map(tab => (
                     <Button
                       key={tab.key}
@@ -249,9 +254,10 @@ export function CandidateQuestionUi(p: CandidateQuestionUiProps) {
                 </div>
               ) : null}
 
-              <div className="dsh-tavern-question-body">
+              <div ref={p.bodyRef} className="dsh-tavern-question-body">
                 {p.items.map((item, visibleIndex) => (
-                  <button
+                  <Button
+                    variant={item.isAdded ? "soft" : "ghost"}
                     key={item.index}
                     type="button"
                     className={'dsh-tavern-question-option' + (item.isAdded ? ' selected' : '')}
@@ -275,20 +281,54 @@ export function CandidateQuestionUi(p: CandidateQuestionUiProps) {
                       ) : null}
                       <span>{item.text}</span>
                     </span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
           </div>
         ) : null}
       </Card>
-    </TavernUiRoot>
   )
+}
+
+
+export const DockButtonUi = forwardRef<HTMLButtonElement, React.ComponentProps<typeof Button>>(function DockButtonUi(props, ref) {
+  return <Button {...props} className={["dt-scope", props.className].filter(Boolean).join(" ")} ref={ref} size="sm" variant="secondary" />
+})
+
+export function TurnRegenIconButtonUi({ busy, children: _children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean }) {
+  return <IconButton {...props} className={["dt-scope", props.className].filter(Boolean).join(" ")} name="refresh" loading={busy} label={String(props['aria-label'] || '')} tooltip={false} size="sm" data-fork-action="regen" data-busy={busy || undefined} aria-busy={busy || undefined} />
+}
+
+export type BodyEditPanelUiProps = {
+  label: string; subtitle?: string; error?: string; busy: boolean; mobile: boolean
+  parts: { kind: string; text?: string }[]; texts: string[]
+  closeLabel: string; cancelLabel: string; saveLabel: string; htmlLabel: string
+  textLabel: (index: number) => string; onChange: (index: number, value: string) => void
+  onClose: () => void; onSave: () => void
+}
+export function BodyEditPanelUi(p: BodyEditPanelUiProps) {
+  let textIndex = 0
+  return <Card padding="sm" className={'dt-scope dsh-tavern-question fork-body-edit' + (p.mobile ? ' dsh-body-edit-sheet' : '')} role={p.mobile ? 'dialog' : 'region'} aria-modal={p.mobile ? 'true' : undefined} aria-label={p.label}>
+    <div className="dsh-tavern-question-head"><Text variant="bodyStrong">{p.label}</Text>{p.mobile ? <IconButton name="close" label={p.closeLabel} tooltip={false} size="sm" className="dsh-tavern-question-close" disabled={p.busy} onClick={p.onClose} /> : null}</div>
+    {p.subtitle ? <Text variant="caption" tone="secondary" className="dsh-tavern-question-sub">{p.subtitle}</Text> : null}
+    {p.error ? <Alert tone="error" role="alert">{p.error}</Alert> : null}
+    <div className={'dsh-body-edit-body' + (p.texts.length > 1 ? ' is-multipart' : '')}>{p.parts.map((part, index) => {
+      if (part.kind === 'html') return <Text key={index} variant="caption" tone="secondary" className="dsh-tavern-question-sub">{p.htmlLabel}</Text>
+      if (part.kind !== 'text') return null
+      const current = textIndex++; const lines = String(p.texts[current] ?? '').split('\n').length
+      return <Textarea key={index} className="dsh-tavern-regen-input" aria-label={p.textLabel(current + 1)} rows={p.mobile ? Math.min(10, Math.max(4, lines)) : Math.min(60, Math.max(3, lines))} value={p.texts[current]} disabled={p.busy} onChange={event => p.onChange(current, event.target.value)} />
+    })}</div>
+    <div className="dsh-tavern-question-foot"><Button size="sm" variant="secondary" className="dsh-tavern-question-free" disabled={p.busy} onClick={p.onClose}>{p.cancelLabel}</Button><Button size="sm" variant="primary" className="dsh-tavern-question-primary" disabled={p.busy} onClick={p.onSave}>{p.saveLabel}</Button></div>
+  </Card>
 }
 
 export const PlayInteractionPanels = {
   CandidateErrorBannerUi,
-  CandidateQuestionUi,
+  CandidateQuestionCardUi,
+  DockButtonUi,
+  TurnRegenIconButtonUi,
+  BodyEditPanelUi,
   PolishProgressUi,
   RegenGuideFormUi,
 }

@@ -179,8 +179,8 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 .dsh-fork-turn-actions [data-fork-turn] { display: inline-flex; }
 .dsh-fork-turn-actions [data-fork-turn]:empty,
 .dsh-fork-turn-actions [data-fork-turn]:not(:has(> button)) { display: none; }
-.dsh-fork-turn-actions [data-fork-turn] > button,
-.dsh-fork-icon-slot > button {
+.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope),
+.dsh-fork-icon-slot > button:not(.dt-scope) {
   --icon: none;
   display: inline-flex; align-items: center; justify-content: center;
   width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0;
@@ -188,17 +188,16 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   font-size: 0; line-height: 0; cursor: pointer;
   transition: background 140ms var(--fork-ease), color 140ms var(--fork-ease);
 }
-.dsh-fork-turn-actions [data-fork-turn] > button::before,
-.dsh-fork-icon-slot > button::before {
+.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope)::before,
+.dsh-fork-icon-slot > button:not(.dt-scope)::before {
   content: ""; width: 16px; height: 16px; background: currentColor;
   -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat;
 }
-.dsh-fork-turn-actions [data-fork-turn] > button:hover:not(:disabled),
-.dsh-fork-icon-slot > button:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
-.dsh-fork-turn-actions [data-fork-turn] > button:disabled,
-.dsh-fork-icon-slot > button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
+.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope):hover:not(:disabled),
+.dsh-fork-icon-slot > button:not(.dt-scope):hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
+.dsh-fork-turn-actions [data-fork-turn] > button:not(.dt-scope):disabled,
+.dsh-fork-icon-slot > button:not(.dt-scope):disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .dsh-fork-turn-actions [data-fork-turn="rollback"] > button:hover:not(:disabled) { color: var(--dsh-tavern-accent-error); background: var(--dsw-alias-interactive-bg-hover-danger, var(--fork-hover)); }
-.dsh-fork-turn-actions [data-fork-turn="regen"] > [data-fork-action="regen"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E"); }
 .dsh-fork-turn-actions [data-fork-turn="regen"] > [data-fork-action="replay"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E"); }
 .dsh-fork-turn-actions [data-fork-turn="edit"] > button { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z'/%3E%3C/svg%3E"); }
 .dsh-fork-turn-actions [data-fork-turn="rollback"] > button { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/%3E%3Cpath d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/%3E%3C/svg%3E"); }
@@ -685,7 +684,6 @@ body.dsh-tavern-shell-active [data-chat-running] [class*="_runningIcon"] {
 
 /* ---------- Status panel (status-panel.js) ---------- */
 .fork-status { font-family: var(--fork-font-ui); font-size: var(--fork-fs-body); line-height: 1.55; }
-.fork-status-body { display: flex; flex-direction: column; gap: 18px; padding: 12px 14px 20px; }
 .fork-status-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 10px; border-radius: 8px; background: var(--fork-hover); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 .fork-status-alert > span { flex: 1; min-width: 0; }
 .fork-status-alert[data-kind="error"] { background: color-mix(in srgb, var(--dsh-tavern-accent-error) 12%, var(--fk-current-bgSolid, Canvas)); color: var(--dsh-tavern-accent-error); }
@@ -693,9 +691,6 @@ body.dsh-tavern-shell-active [data-chat-running] [class*="_runningIcon"] {
 .fork-status-alert > button { flex: none; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); font: 500 12px/20px var(--fork-font-ui); cursor: pointer; }
 .fork-status-alert > button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .fork-status-alert-detail { flex: 1 0 100%; }
-.fork-status-section > header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.fork-status-section h3 { flex: 1; margin: 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-weight: 500; }
-.fork-status-count { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; }
 .fork-status-link { padding: 1px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-3); font: 12px/20px var(--fork-font-ui); cursor: pointer; }
 .fork-status-link:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
 .fork-status-link:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
@@ -707,27 +702,16 @@ body.dsh-tavern-shell-active [data-chat-running] [class*="_runningIcon"] {
 .fork-status-guides > li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fork-status-guides > li > button { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--fork-ink-3); font-size: var(--fork-fs-body); line-height: 20px; cursor: pointer; }
 .fork-status-guides > li > button:hover:not(:disabled) { background: var(--fork-hover); color: var(--dsh-tavern-accent-error); }
-.fork-status-guide-links { margin-bottom: 6px; }
 textarea.fork-status-guide-input { box-sizing: border-box; display: block; width: 100%; min-height: 32px; padding: 6px 10px; resize: none; field-sizing: content; max-height: 120px;
   border: 1px solid var(--fork-hairline); border-radius: 8px; background: transparent; color: var(--fork-ink); font: 12px/1.5 var(--fork-font-ui); }
 textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(in srgb, var(--fork-accent) 60%, transparent); box-shadow: 0 0 0 3px var(--fork-accent-soft); }
 /* 手机输入法没有可用的回车：添加按钮与输入框同排，按钮常驻不随草稿消失。 */
-.fork-status-guide-row { display: flex; align-items: flex-end; gap: 6px; }
 .fork-status-guide-row > textarea.fork-status-guide-input { flex: 1 1 auto; width: auto; min-width: 0; }
 .fork-status-guide-row > .fork-status-guide-save { flex: none; min-height: 32px; padding: 0 12px; border: 1px solid var(--fork-hairline); border-radius: 8px;
   background: var(--fork-hover); color: var(--fork-ink); font: 12px/1 var(--fork-font-ui); cursor: pointer; }
 .fork-status-guide-row > .fork-status-guide-save:hover:not(:disabled) { border-color: color-mix(in srgb, var(--fork-accent) 55%, var(--fork-hairline)); color: var(--fork-accent); }
 .fork-status-guide-row > .fork-status-guide-save:disabled { cursor: default; opacity: .45; }
 @media (hover: none) { .fork-status-guide-row > textarea.fork-status-guide-input, .fork-status-guide-row > .fork-status-guide-save { min-height: 38px; } }
-.fork-status-foot { display: flex; align-items: flex-start; justify-content: flex-end; gap: 8px; padding-top: 10px; border-top: 1px solid var(--fork-hairline); }
-.fork-status-foot > .fork-status-menu { margin-right: auto; }
-.fork-status-menu > summary { padding: 1px 6px; border-radius: 6px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); line-height: 20px; list-style: none; cursor: pointer; }
-.fork-status-menu > summary::-webkit-details-marker { display: none; }
-.fork-status-menu > summary:hover, .fork-status-menu[open] > summary { background: var(--fork-hover); color: var(--fork-ink); }
-.fork-status-menu > div { display: flex; flex-direction: column; margin-top: 4px; }
-.fork-status-menu > div > button { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink); font: 12px/1.5 var(--fork-font-ui); text-align: left; cursor: pointer; }
-.fork-status-menu > div > button:hover:not(:disabled) { background: var(--fork-hover); }
-.fork-status-menu > div > button small { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 
 /* ---------- Conversation settings tab: fewer words ---------- */
 .dsh-local-settings .dsh-tavern-status-head { padding: 12px 14px 10px; }
@@ -1327,60 +1311,32 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 /* Voice library entries */
 .fork-voice-entries { display: grid; gap: 8px; }
 .fork-voice-entry { display: grid; gap: 10px; padding: 8px 8px 8px 10px; border: 1px solid var(--fork-hairline); border-radius: 12px; background: var(--fork-surface); }
-.fork-voice-entry-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .fork-voice-option-badge.is-large { width: 40px; height: 40px; font-size: var(--fork-fs-body); --bubble-color: var(--fork-accent); }
-.fork-voice-users { display: inline-flex; flex: none; align-items: center; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; }
 .fork-voice-users .fork-bubble-avatar { width: 20px; height: 20px; margin-left: -6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--fork-surface); font-size: 10px; }
 .fork-voice-users .fork-bubble-avatar:first-child { margin-left: 0; }
-.fork-voice-users > span:last-child { margin-left: 6px; }
 .fork-voice-entry-demo { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--fork-hairline); }
 .fork-voice-menu-title { display: flex; align-items: center; gap: 5px; }
 :is(.fork-bubble-settings, .fork-popover) .fork-voice-menu-foot { margin: 4px 0 0; padding: 8px 8px 4px; border: 0; border-top: 1px solid var(--fork-hairline); border-radius: 0; background: transparent; color: var(--fork-accent); font: 500 12px/1.2 var(--fork-font-ui); text-align: left; cursor: pointer; }
 :is(.fork-bubble-settings, .fork-popover) .fork-voice-menu-foot:hover { text-decoration: underline; }
 /* Voice library v2: kind + status chips, clone editor with reference slots. */
-.fork-voice-status { flex: none; padding: 2px 7px; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-3); font: 500 11px/1.4 var(--fork-font-ui); white-space: nowrap; }
-.fork-voice-status[data-state="ready"] { background: color-mix(in srgb, #2fae6a 14%, var(--fk-current-bgSolid, Canvas)); color: #2a8f59; }
-.fork-voice-status:is([data-state="loading"], [data-state="experimental"]) { background: color-mix(in srgb, #d9942a 14%, var(--fk-current-bgSolid, Canvas)); color: #b0761c; }
-.fork-voice-status:is([data-state="missing-reference"], [data-state="offline"]) { background: color-mix(in srgb, var(--dsh-tavern-accent-error) 10%, var(--fk-current-bgSolid, Canvas)); color: var(--dsh-tavern-accent-error); }
 .fork-voice-option-badge.is-clone { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--fork-accent) 16%, var(--fork-surface)) 0 4px, color-mix(in srgb, var(--fork-accent) 8%, var(--fork-surface)) 4px 8px); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--fork-accent) 45%, transparent); }
 .fork-voice-entry.is-retired { filter: var(--fk-current-dim, grayscale(1)); }
 .fork-voice-entry.is-open { box-shadow: 0 4px 16px rgb(0 0 0 / .06); }
-.fork-voice-entry-body { display: grid; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--fork-hairline); }
-.fork-voice-entry-meta { display: flex; align-items: center; gap: 6px; }
-.fork-voice-entry-meta input { box-sizing: border-box; flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12px/1.4 var(--fork-font-ui); }
-.fork-voice-entry-meta input:first-child { flex: 0 1 38%; font-weight: 600; font-size: var(--fork-fs-body); }
-.fork-voice-entry-meta input:focus { border-color: var(--fork-accent); outline: none; }
-.fork-voice-refs { display: grid; gap: 8px; }
-.fork-voice-refs-head { display: flex; align-items: center; gap: 6px; color: var(--fork-ink-2); font: 600 12px/1 var(--fork-font-ui); }
 .fork-voice-slots { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
 .fork-bubble-settings .fork-voice-slot { display: grid; justify-items: center; gap: 3px; min-width: 0; margin: 0; padding: 4px 0 3px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: color-mix(in srgb, var(--mood-color) 80%, var(--fork-ink)); cursor: pointer; }
-.fork-voice-slot-mark { display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px dashed color-mix(in srgb, var(--mood-color) 50%, transparent); border-radius: 50%; color: color-mix(in srgb, var(--mood-color) 70%, var(--fork-ink-3)); }
 .fork-voice-slot.has .fork-voice-slot-mark { border: 0; background: var(--mood-color); color: #fff; }
 .fork-voice-slot.is-default .fork-voice-slot-mark { width: 28px; height: 28px; }
-.fork-voice-slot-label { max-width: 100%; overflow: hidden; font: 500 10.5px/1.2 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
 .fork-voice-slot:not(.has) .fork-voice-slot-label { color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
 .fork-bubble-settings .fork-voice-slot:hover { background: var(--fork-hover); }
 .fork-bubble-settings .fork-voice-slot[aria-selected="true"] { border-color: color-mix(in srgb, var(--mood-color) 45%, transparent); background: color-mix(in srgb, var(--mood-color) 10%, var(--fk-current-bgSolid, Canvas)); }
-.fork-voice-slot-panel { display: grid; gap: 8px; padding: 10px; border: 1px solid color-mix(in srgb, var(--mood-color) 30%, var(--fork-hairline)); border-radius: 12px; background: color-mix(in srgb, var(--mood-color) 4%, var(--fk-current-bgSolid, Canvas)); }
 .fork-bubble-settings .fork-voice-drop { display: grid; justify-items: center; gap: 4px; margin: 0; padding: 14px 10px; border: 1.5px dashed color-mix(in srgb, var(--mood-color) 45%, transparent); border-radius: 10px; background: transparent; color: var(--fork-ink-2); cursor: pointer; }
 .fork-bubble-settings .fork-voice-drop:hover:not(:disabled) { border-color: var(--mood-color); background: color-mix(in srgb, var(--mood-color) 7%, var(--fk-current-bgSolid, Canvas)); }
-.fork-voice-drop b { font: 600 12.5px/1.3 var(--fork-font-ui); }
-.fork-voice-drop small { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-voice-slot-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fork-voice-new { color: #b0761c; font-size: var(--fork-fs-meta); }
-.fork-voice-lang { display: inline-flex; margin-left: auto; padding: 2px; border-radius: 8px; background: var(--fork-hover); }
 .fork-bubble-settings .fork-voice-lang button { margin: 0; padding: 3px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-3); font: 500 11.5px/1.3 var(--fork-font-ui); cursor: pointer; }
 .fork-bubble-settings .fork-voice-lang button[aria-checked="true"] { background: var(--fork-surface); box-shadow: 0 1px 3px rgb(0 0 0 / .1); color: var(--fork-ink); }
 .fork-bubble-settings .fork-voice-transcript { box-sizing: border-box; width: 100%; resize: vertical; font: 12.5px/1.6 var(--fork-font-ui); }
-.fork-voice-retired { display: grid; gap: 6px; justify-items: start; }
 .fork-voice-retired > .fork-voice-entries { width: 100%; }
 @media (max-width: 480px) { .fork-voice-slots { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 /* Voice */
-.fork-voice-health { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-voice-health::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--fork-ink-3); filter: var(--fk-current-dim, grayscale(1)); }
-.fork-voice-health[data-state="ready"]::before { background: #2fae6a; opacity: 1; }
-.fork-voice-health:is([data-state="loading"], [data-state="checking"])::before { background: #d9942a; opacity: 1; }
-.fork-voice-health:is([data-state="offline"], [data-state="error"])::before { background: var(--dsh-tavern-accent-error); opacity: 1; }
 /* the CG entry page — preview, title, inline rows, then 差分 tiles,
    图中人物 chips with a searchable picker and 构图焦点 (asset-pack-cg-ui.js). Solid paints only. */
 .ap-cg-preview { position: relative; width: min(100%, calc(52vh * 16 / 9)); margin-inline: auto; }
@@ -1435,11 +1391,8 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .ap-cg-variant-fields { margin-top: 12px; }
 .ap-cg-variant-fields > .fork-inline-field, .ap-cg-focus-fields > .fork-inline-field { --fork-inline-label-w: 6.5em; }
 .ap-cg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.ap-cg-figure-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 3px 0 4px; border-radius: 14px; background: var(--fork-hover); font-size: var(--fork-fs-meta); }
 .ap-cg-figure-chip .ap-avatar.is-mini { flex: none; }
-.ap-cg-figure-chip[data-missing] { padding-left: 9px; color: var(--fork-warn); }
 .ap-cg-figure-chip[data-missing] > .ap-glyph { flex: none; width: 13px; height: 13px; }
-.ap-cg-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ap-ui button.ap-cg-chip-remove { display: grid; flex: none; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fork-ink-2); }
 .ap-ui button.ap-cg-chip-remove:hover:not(:disabled) { background: var(--fk-current-bgSolid, Canvas); color: var(--fork-ink); }
 .ap-cg-chip-remove .ap-glyph { width: 11px; height: 11px; }
@@ -1477,7 +1430,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
   .ap-variant-chip, .ap-ui button.ap-variant-pick { height: 38px; border-radius: 19px; }
   .ap-ui button.ap-variant-add { width: 38px; height: 38px; border-radius: 19px; }
 }
-.ap-cg-figure-add { position: relative; display: inline-flex; }
 .ap-ui button.ap-cg-focus-chip { min-height: 0; height: 26px; padding: 0 11px; border: 0; border-radius: 13px; background: var(--fork-hover); color: var(--fork-ink); font-size: var(--fork-fs-meta); }
 .ap-ui button.ap-cg-focus-chip[aria-pressed=true] { background: var(--fork-accent-soft, var(--fork-hover)); color: var(--fork-accent); font-weight: 600; }
 .ap-cg-focus-detail { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; }
@@ -1485,14 +1437,9 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .ap-cg-focus-tools { flex: none; padding-top: 4px; }
 .fork-inline-pop.ap-cg-picker { width: 300px; }
 .ap-cg-picker .ap-search.is-compact { margin: 2px 2px 4px; }
-.ap-cg-pick-group + .ap-cg-pick-group, .ap-cg-pick-group + .ap-cg-pick-others { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ap-border); }
-.ap-cg-pick-others + .ap-cg-pick-group { margin-top: 2px; }
-.ap-cg-pick-head { padding: 4px 10px 2px; color: var(--fork-ink); font-size: var(--fork-fs-meta); font-weight: 600; letter-spacing: .04em; }
 .ap-cg-pick-option .ap-avatar.is-mini { flex: none; }
-.ap-cg-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fork-inline-pop button.ap-cg-pick-others { color: var(--fork-ink-2); }
 .ap-cg-pick-others .ap-glyph { flex: none; width: 13px; height: 13px; }
-.ap-cg-pick-count { margin-left: auto; color: var(--fork-ink-3, var(--fork-ink-2)); font-size: var(--fork-fs-meta); }
 .ap-cg-savebar { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 22px; padding: 10px 0; border-top: 1px solid var(--ap-border); background: var(--fk-current-bgSolid, var(--fork-surface, Canvas)); }
 @media (max-width: 720px) {
   .ap-cg-preview { width: 100%; }
@@ -1585,17 +1532,9 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-voice-option-badge.is-large img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
 @media (max-width: 520px) { .fork-static-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 /* Music library */
-.fork-music-list { display: grid; gap: 2px; max-height: 320px; overflow-y: auto; }
-.fork-music-row { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px; border-radius: 8px; }
 .fork-music-row:hover, .fork-music-row.is-playing { background: var(--fork-hover); }
 .fork-music-row.is-playing .fork-bubble-icon-button { color: var(--fork-accent); }
 .fork-bubble-settings .fork-music-main { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; margin: 0; padding: 4px 2px; border: 0; background: transparent; color: var(--fork-ink); text-align: left; cursor: pointer; }
-.fork-music-main b { flex: none; font: 600 12.5px/1.3 var(--fork-font-ui); }
-.fork-music-main small { overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-music-editor { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--fork-hairline); border-radius: 12px; background: var(--fork-surface); }
-.fork-music-editor input { box-sizing: border-box; width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12.5px/1.4 var(--fork-font-ui); }
-.fork-music-source { display: flex; align-items: center; gap: 6px; }
-.fork-music-file { display: inline-flex; flex: 1; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
 /* ---------- Motion (unified single source of truth) ----------
    应用内 CONFIG「减少动态」同步至 <html data-dsh-motion="reduced">，作为全应用统一开关；
    Windows 系统开启减少动画时默认仍保留 Tavern 动效，并保留宿主思考微光，仅在用户开启应用内减少动态时关闭。 */
@@ -1634,33 +1573,7 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 .fork-modal-section[data-fold-entering="true"] > :not(.fork-bubble-section-head) { animation: dsh-fold-enter var(--dsh-motion-dur-fast, 160ms) var(--dsh-motion-ease-out, ease-out); }
 :root[data-dsh-motion="reduced"] .fork-modal-section[data-fold-entering="true"] > :not(.fork-bubble-section-head) { animation: none; }
 .fork-bubble-section.is-folded { padding-bottom: 2px; }
-.fork-pack-head { display: grid; gap: 8px; min-width: 0; }
-.fork-pack-head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.fork-pack-title { display: inline-flex; align-items: center; gap: 6px; color: var(--fork-accent); font: 600 11px/1.3 var(--fork-font-ui); letter-spacing: .04em; }
-.fork-pack-action { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 1px solid var(--fork-hairline); border-radius: 999px; background: transparent; color: var(--fork-ink-2); font: 500 12px/1 var(--fork-font-ui); cursor: pointer; transition: background .15s var(--fork-ease), color .15s var(--fork-ease), border-color .15s var(--fork-ease); }
-.fork-pack-action:hover, .fork-pack-action[aria-expanded="true"] { border-color: color-mix(in srgb, var(--fork-accent) 45%, transparent); background: var(--fork-accent-soft); color: var(--fork-accent); }
-.fork-pack-import { display: grid; gap: 10px; padding: 10px; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius-lg); background: var(--fork-surface); }
-.fork-pack-items { display: grid; gap: 12px; max-height: 360px; overflow: auto; padding-right: 2px; }
-.fork-pack-kind { display: grid; gap: 6px; }
-.fork-pack-kind-head { display: flex; align-items: center; justify-content: space-between; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.fork-pack-kind-head b { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.fork-pack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
-.fork-pack-item { position: relative; display: grid; justify-items: center; gap: 4px; min-width: 0; padding: 6px 4px; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius); background: transparent; color: var(--fork-ink-2); font: 11.5px/1.25 var(--fork-font-ui); cursor: pointer; transition: border-color .15s var(--fork-ease), background .15s var(--fork-ease); }
-.fork-pack-item:hover { background: var(--fork-hover); }
 .fork-pack-item.is-on { border-color: var(--fork-accent); background: var(--fork-accent-soft); color: var(--fork-ink); }
-.fork-pack-item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: 50% 20%; border-radius: 5px; background: var(--fork-surface-2); }
-.fork-pack-item span { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fork-pack-check { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--fork-accent-fill); color: var(--fork-on-accent); }
-.fork-pack-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
-.fork-pack-run:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-pack-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.fork-pack-action:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-pack-dialog { gap: 8px; }
-.fork-pack-dialog-head { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--fork-ink); font-size: var(--fork-fs-body); }
-.fork-pack-dialog-head b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fork-pack-dialog-head span { margin-left: auto; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-pack-counts { margin: 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.fork-pack-body { margin: 0; color: var(--fork-ink-2); font-size: var(--fork-fs-body); line-height: 1.6; }
 /* ---------- 卡片脚本 tab ---------- */
 .fork-scripts-tab { display: grid; gap: 12px; padding: 14px 16px; font-family: var(--fork-font-ui); }
 .fork-scripts-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1706,24 +1619,15 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 .dsh-tavern-card-picker > :last-child:not(.dsh-tavern-greeting-preview) { background-color: transparent; }
 /* ---------- Asset libraries ---------- */
 /* Source badge on library items: subtle, read-only marker */
-.fork-asset-badge { flex: none; padding: 0 6px; border: 1px solid var(--fork-hairline); border-radius: 999px; background: var(--fk-current-hover, var(--fork-hover, Canvas)); color: var(--fork-ink-3); font: 500 10.5px/1.6 var(--fork-font-ui); white-space: nowrap; }
 .fork-bg-thumb .fork-asset-badge { position: absolute; top: 6px; left: 6px; width: auto; padding: 0 6px; border: 0; background: var(--fk-current-mediaChip, #16141c); color: rgb(255 255 255 / .9); font-size: 10px; text-align: center; }
 .fork-bg-thumb em ~ .fork-asset-badge { top: 27px; }
 .fork-bubble-settings .fork-bg-thumb.is-library { cursor: zoom-in; }
 .fork-bubble-settings .fork-music-main.is-readonly { cursor: default; }
-.fork-music-row.is-library .fork-music-main b { font-weight: 500; }
 /* Worldview row and 素材来源 block in 舞台模式 */
 .fork-worldview { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .fork-worldview .fork-stage-select { min-width: 140px; }
 .fork-worldview .fork-bubble-icon-button[aria-expanded="true"] { background: var(--fork-accent-soft); color: var(--fork-accent); }
-.fork-asset-sources { display: grid; gap: 6px; min-width: 0; }
 .fork-bubble-section-head.fork-asset-sources-head { display: grid; grid-template-columns: var(--fork-stage-label-w, 6.4em) minmax(0, 1fr) auto; gap: 10px; min-height: 30px; }
-.fork-asset-sources-summary { min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-asset-source-list { display: grid; padding: 2px 10px; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius-lg); background: var(--fork-surface); }
-.fork-asset-source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; min-height: 32px; padding: 4px 0; }
-.fork-asset-source + .fork-asset-source { border-top: 1px solid var(--fork-hairline); }
-.fork-asset-source-name { flex: 0 0 4.6em; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
-.fork-asset-source-count { margin-left: auto; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; }
 .fork-asset-source-count.is-warning { color: #d9942a; }
 .fork-asset-source-count.is-muted { color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
 .fork-asset-source.is-off .fork-asset-source-name { color: var(--fork-ink-3); }
@@ -1738,16 +1642,6 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-director-note-input::placeholder { color: var(--fork-ink-3); font-style: italic; color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
 /* Sound and look lists */
-.fork-asset-group { display: grid; gap: 2px; min-width: 0; }
-.fork-asset-group-head { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-weight: 600; }
-.fork-asset-main { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; padding: 4px 2px; }
-.fork-asset-main b { flex: none; color: var(--fork-ink); font: 600 12.5px/1.3 var(--fork-font-ui); }
-.fork-asset-main small { min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-asset-row { min-height: 30px; }
-.fork-asset-row > .fork-asset-main:first-child { padding-left: 6px; }
-.fork-asset-tag { flex: none; padding: 0 5px; border-radius: 4px; background: var(--fork-accent-soft); color: var(--fork-accent); font: 500 10.5px/1.6 var(--fork-font-ui); }
-.fork-asset-id { flex: none; color: var(--fork-ink-3); font: 11px/1.4 var(--fork-font-mono, ui-monospace, monospace); }
-.fork-asset-note-editor { display: grid; gap: 6px; margin: 2px 0 6px; padding: 8px 10px; border: 1px solid var(--fork-hairline); border-radius: 10px; background: var(--fork-surface); }
 /* ---------- 对话气泡 settings: 简单 / 高级 (bubble-modes.js) ---------- */
 .fork-bubble-settings-head .fork-mode-switch { flex: none; }
 .fork-mode-switch, .fork-segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 999px; background: var(--fork-hover); }
@@ -1782,19 +1676,13 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 :is(.fork-bubble-settings, .fork-modal-nav) .fork-set-open:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .fork-partial { margin-right: 6px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, #d9942a 18%, var(--fk-current-bgSolid, Canvas)); color: #b8761a; font: 600 10.5px/1.6 var(--fork-font-ui); font-style: normal; }
 /* 角色: a row of small avatars */
-.fork-avatar-row { display: flex; flex-wrap: wrap; gap: 8px 6px; min-width: 0; padding: 2px 0; }
 .fork-bubble-settings .fork-avatar-chip { display: grid; justify-items: center; gap: 3px; width: 52px; margin: 0; padding: 2px 0; border: 0; border-radius: 10px; background: transparent; color: var(--fork-ink-2); cursor: pointer; }
 .fork-bubble-settings .fork-avatar-chip:hover { background: var(--fork-hover); }
 .fork-bubble-settings .fork-avatar-chip:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.fork-avatar-chip-face { position: relative; display: grid; place-items: center; width: 40px; height: 40px; }
 .fork-avatar-chip .fork-bubble-avatar { width: 40px; height: 40px; border-radius: 50%; font-size: var(--fork-fs-body); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bubble-color) 50%, transparent); }
 .fork-avatar-chip.is-add .fork-avatar-chip-face { border: 1.5px dashed var(--fork-hairline); border-radius: 50%; color: var(--fork-ink-3); }
 .fork-avatar-chip.is-add:hover .fork-avatar-chip-face { border-color: var(--fork-accent); color: var(--fork-accent); }
-.fork-avatar-chip-name { max-width: 100%; overflow: hidden; font-size: var(--fork-fs-meta); line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
-.fork-avatar-dot { position: absolute; top: 0; right: 0; width: 9px; height: 9px; border-radius: 50%; background: #e0704f; box-shadow: 0 0 0 2px var(--fork-surface); }
 .fork-avatar-chip.is-offstage .fork-bubble-avatar { filter: var(--fk-current-dim, grayscale(1)); filter: grayscale(.6); }
-.fork-avatar-chip.is-offstage .fork-avatar-chip-name { color: var(--fork-ink-3); }
-.fork-avatar-badge { position: absolute; bottom: -3px; left: 50%; padding: 0 4px; transform: translateX(-50%); border-radius: 999px; background: var(--fork-ink-2); color: var(--fork-surface); font: 600 8.5px/1.5 var(--fork-font-ui); font-style: normal; white-space: nowrap; }
 /* 舞台 rows (advanced) */
 .fork-stage-summary { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .fork-stage-summary-text { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
@@ -1881,21 +1769,12 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-offstage input { width: 15px; height: 15px; margin: 0; accent-color: var(--fork-accent); }
 .fork-character-editor .fork-bubble-moods { max-width: 640px; }
 /* Assets modal: modules × sources grid */
-.fork-source-quick { margin-bottom: 4px; }
-.fork-source-grid { width: 100%; border-collapse: collapse; font-size: var(--fork-fs-body); }
-.fork-source-grid th, .fork-source-grid td { padding: 7px 10px; border-bottom: 1px solid var(--fork-hairline); text-align: center; white-space: nowrap; }
-.fork-source-grid tbody tr:last-child > * { border-bottom: 0; }
-.fork-source-grid thead th { position: sticky; top: 0; background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink-2); font-weight: 600; }
-.fork-source-grid thead th small { display: block; color: #b8761a; font-size: 10px; font-weight: 500; }
-.fork-source-grid th[scope="row"], .fork-source-grid thead th:first-child { text-align: left; color: var(--fork-ink); }
 .fork-source-grid .is-card { color: var(--fork-accent); }
 .fork-source-grid tr.is-off th[scope="row"] { color: var(--fork-ink-3); }
 .fork-bubble-settings .fork-source-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 40px; height: 26px; margin: 0; padding: 0 7px; border: 1px solid var(--fork-hairline); border-radius: 8px; background: transparent; color: var(--fork-ink-3); cursor: pointer; }
 .fork-bubble-settings .fork-source-toggle:hover { border-color: color-mix(in srgb, var(--fork-accent) 40%, transparent); color: var(--fork-accent); }
 .fork-bubble-settings .fork-source-toggle.is-on { border-color: transparent; background: var(--fork-accent-fill); color: var(--fork-on-accent); }
 .fork-bubble-settings .fork-source-toggle:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.fork-source-toggle small { font: 500 10.5px/1 var(--fork-font-ui); color: inherit; }
-.fork-source-count { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); text-align: right !important; }
 .fork-source-count.is-warning { color: #d9942a; }
 .fork-source-count.is-muted { color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
 .fork-modal-body .fork-director-rules-text { box-sizing: border-box; width: 100%; min-height: 0; padding: 10px 12px; border: 1px solid var(--fork-hairline); border-radius: 10px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12.5px/1.65 var(--dsw-font-mono, ui-monospace, monospace); resize: vertical; }
@@ -1911,10 +1790,7 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-lamp[data-lamp="violet"], [data-reason="violet"], [data-count="violet"] { --lamp: #9a7cf0; }
 .fork-lamp[data-lamp="off"], [data-reason="off"], [data-count="off"] { --lamp: var(--fork-lamp-off); }
 .fork-lamp[data-lamp="off"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--lamp); }
-.fork-catalogue-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 12px; border: 1px solid var(--fork-hairline); border-radius: 10px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 .fork-catalogue-legend > span:not(.fork-catalogue-summary) { display: inline-flex; align-items: center; gap: 6px; }
-.fork-catalogue-legend b { color: var(--fork-ink); font-weight: 600; }
-.fork-catalogue-legend small { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 .fork-catalogue-legend .fork-catalogue-summary { flex-basis: 100%; color: var(--fork-ink-3); }
 /* Chat: host surfaces may be glass (a frosted skin's bg tokens are ~20% alpha), so every paint comes from the validated
    surface table (popover level, resolved from the host on body): opaque panel, solid row states, an on-accent play glyph
@@ -1986,7 +1862,6 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-bgm .fork-bg-tile[aria-current="true"] .fork-bg-thumb { box-shadow: 0 0 0 2px var(--bgm-accent); }
 .fork-bg-cue { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--bgm-surface); }
 .fork-bg-loading { display: grid; place-items: center; min-height: 96px; color: var(--bgm-ink-2); }
-.fork-voice-lang-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 .fork-bubble-settings .fork-voice-lang-pick select { height: 28px; }
 /* Voice library: Azure voice editor (fork-voice-azure.js) */
 .fork-azure-editor { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--fork-hairline); }
@@ -2083,35 +1958,20 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-modal-empty > strong { font-size: 13.5px; font-weight: 600; }
 .fork-modal-empty-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background-color: Canvas; background-image: linear-gradient(var(--fork-accent-soft), var(--fork-accent-soft)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-accent); }
 .fork-modal-empty .dsh-tavern-btn { display: inline-flex; align-items: center; gap: 5px; }
-.fork-avatar-assets { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 .fork-bubble-settings .fork-avatar-asset { display: grid; justify-items: center; gap: 4px; min-width: 0; margin: 0; padding: 10px 6px 8px; border: 1px solid var(--fork-hairline); border-radius: 12px; background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink); cursor: pointer; }
 .fork-bubble-settings .fork-avatar-asset:hover { border-color: color-mix(in srgb, var(--fork-accent) 45%, var(--fork-hairline)); background-color: Canvas; background-image: linear-gradient(var(--fork-accent-soft), var(--fork-accent-soft)), linear-gradient(var(--fork-surface), var(--fork-surface)); }
 .fork-bubble-settings .fork-avatar-asset:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.fork-avatar-asset-face { position: relative; display: grid; place-items: center; width: 52px; height: 52px; }
 .fork-avatar-asset .fork-bubble-avatar { width: 52px; height: 52px; border-radius: 50%; font-size: 17px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--bubble-color) 50%, transparent); }
-.fork-avatar-asset > b { max-width: 100%; overflow: hidden; font-size: var(--fork-fs-body); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-.fork-avatar-asset-count { color: var(--fork-ink-2); font: 500 11px/1.3 var(--fork-font-ui); font-variant-numeric: tabular-nums; }
 /* 素材库 → 「＋ 添加」 (fork-asset-add.js): 本地导入 / 从链接下载 */
-.fork-asset-add { display: inline-flex; flex: none; margin-left: auto; }
 .fork-bubble-section-head > .fork-asset-add ~ .fork-asset-add, .fork-bubble-section-head > .fork-voice-health + .fork-asset-add { margin-left: 0; }
 :is(.fork-bubble-settings, .fork-modal-nav) .fork-asset-add-button { gap: 4px; padding: 0 8px 0 9px; }
 .fork-popover.fork-asset-add-menu { padding: 6px; border: 1px solid var(--fork-hairline); border-radius: 12px; background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)); box-shadow: 0 12px 34px rgb(0 0 0 / .22); }
-.fork-asset-add-list { display: grid; gap: 1px; }
-.fork-asset-add-item { display: flex; align-items: center; gap: 4px; padding-right: 4px; }
-.fork-asset-add-item > button { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-height: 32px; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--fork-ink); font: 500 12.5px/1.2 var(--fork-font-ui); text-align: left; cursor: pointer; }
-.fork-asset-add-item > button:hover:not(:disabled), .fork-asset-add-item > button:focus-visible { background-color: Canvas; background-image: linear-gradient(var(--fork-hover), var(--fork-hover)), linear-gradient(var(--fork-surface), var(--fork-surface)); outline: none; }
 .fork-asset-add-item > button > .fork-icon { flex: none; color: var(--fork-accent); }
-.fork-asset-add-item > button:disabled { color: var(--fork-ink-3); cursor: default; }
 .fork-asset-add-item > button:disabled > .fork-icon { color: inherit; }
-.fork-asset-add-sep { height: 1px; margin: 4px 6px; background: var(--fork-hairline); }
-.fork-asset-url { display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); padding: 4px; }
-.fork-asset-url-head { display: flex; align-items: center; gap: 6px; }
-.fork-asset-url-head b { font-size: var(--fork-fs-body); }
 .fork-popover .fork-asset-url-back { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-2); cursor: pointer; }
 .fork-asset-url-back .fork-icon { transform: rotate(90deg); }
 .fork-popover .fork-asset-url-input, .fork-popover .fork-asset-url-fields select { box-sizing: border-box; width: 100%; height: 30px; margin: 0; padding: 0 10px; border: 1px solid var(--fork-hairline); border-radius: 8px; background-color: Canvas; background-image: linear-gradient(var(--dsw-specific-input-major, transparent), var(--dsw-specific-input-major, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink); font: 12.5px/1 var(--fork-font-ui); }
 .fork-popover .fork-asset-url-input:focus { border-color: var(--fork-accent); outline: none; }
-.fork-asset-url-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .fork-popover .fork-segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background-color: Canvas; background-image: linear-gradient(var(--fork-hover), var(--fork-hover)), linear-gradient(var(--fork-surface), var(--fork-surface)); }
 .fork-popover .fork-segmented button { height: 24px; margin: 0; padding: 0 11px; border: 0; border-radius: 999px; background: transparent; color: var(--fork-ink-2); font: 500 12px/1 var(--fork-font-ui); cursor: pointer; }
 .fork-popover .fork-segmented button.is-on { background: var(--fork-accent-fill); color: var(--fork-on-accent); }
@@ -2120,10 +1980,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-popover .dsh-tavern-btn { display: inline-flex; align-items: center; gap: 5px; }
 .fork-popover .fork-bubble-note { margin: 0; font-size: var(--fork-fs-meta); }
 .fork-popover .fork-bubble-note.is-error { color: #c4513a; }
-.fork-asset-url-progress { display: inline-flex; align-items: center; gap: 6px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 /* 素材库 → 配音: providers → presets (fork-voice-providers.js) */
-.fork-voice-providers { display: grid; gap: 12px; min-width: 0; }
-.fork-voice-provider { display: grid; gap: 8px; padding: 8px 12px 10px !important; border: 1px solid var(--fork-hairline) !important; border-radius: 12px; background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)); }
 .fork-voice-provider > .fork-bubble-section-head > strong { display: inline-flex; align-items: center; gap: 7px; }
 .fork-provider-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--fork-ink-3); }
 .fork-provider-dot[data-state="ready"] { background: #3aa66a; box-shadow: 0 0 0 3px color-mix(in srgb, #3aa66a 22%, transparent); }
@@ -2134,9 +1991,6 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-provider-state[data-state="ready"] { background-color: Canvas; background-image: linear-gradient(color-mix(in srgb, #3aa66a 14%, transparent), color-mix(in srgb, #3aa66a 14%, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: #2f8a57; }
 .fork-provider-state[data-state="error"] { background-color: Canvas; background-image: linear-gradient(color-mix(in srgb, #d0533b 14%, transparent), color-mix(in srgb, #d0533b 14%, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: #b8452f; }
 .fork-provider-state:is([data-state="unconfigured"], [data-state="loading"]) { background-color: Canvas; background-image: linear-gradient(color-mix(in srgb, #d9942a 16%, transparent), color-mix(in srgb, #d9942a 16%, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: #a86c14; }
-.fork-voice-provider-tools, .fork-voice-provider-foot { display: flex; align-items: center; gap: 8px; }
-.fork-voice-provider-foot { padding-top: 4px; }
-.fork-voice-langs { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
 .fork-lang-chip { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 999px; background-color: Canvas; background-image: linear-gradient(var(--fork-accent-soft), var(--fork-accent-soft)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-accent); font: 500 10.5px/1 var(--fork-font-ui); white-space: nowrap; }
 .fork-lang-chip.is-soft { background-color: Canvas; background-image: linear-gradient(var(--fork-hover), var(--fork-hover)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink-2); }
 .fork-voice-entry.is-preset .fork-voice-option-text { display: grid; }
@@ -2166,14 +2020,9 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-modal.is-compact .fork-modal-nav-sep { width: 28px; height: 1px; margin: 6px auto; overflow: hidden; background: var(--fork-hairline); font-size: 0; }
 .fork-modal.is-compact .fork-modal-body.fork-bubble-settings { padding: 14px 16px 24px; }/* ==== asset catalogue (素材目录, asset-catalogue.js) ==== */
 /* Settings group: the mode segmented control, three small cap fields, the diagnostics button. */
-.fork-catalogue-caps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
-.fork-catalogue-caps.is-idle .fork-catalogue-cap label { filter: var(--fk-current-dim, grayscale(1)); }
-.fork-catalogue-cap { display: inline-flex; align-items: center; gap: 4px; }
-.fork-catalogue-cap label { display: inline-flex; align-items: center; gap: 5px; color: var(--fork-ink-2); font: 500 12px/1.3 var(--fork-font-ui); }
 .fork-bubble-settings .fork-catalogue-cap input { box-sizing: border-box; width: 4.2em; height: 26px; margin: 0; padding: 0 4px 0 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, var(--fork-surface)); color: var(--fork-ink); font: 500 12.5px/1 var(--fork-font-ui); font-variant-numeric: tabular-nums; }
 .fork-bubble-settings .fork-catalogue-cap input:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
 /* Recall chips (the 触发词 editor): pills, one line. */
-.fork-recall-chip, .fork-recall-flag { display: inline-flex; flex: none; align-items: center; box-sizing: border-box; height: 20px; max-width: 9em; margin: 0; padding: 0 7px; overflow: hidden; border: 1px solid var(--fork-hairline); border-radius: 999px; corner-shape: round; background: var(--fork-surface); color: var(--fork-ink-2); font: 500 11px/1 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
 .fork-recall-chip.is-more { color: var(--fork-ink-3); }
 /* 「必发」 pill (read-only items, the scene grid). */
 .fork-recall-flag.is-on { border-color: transparent; background: color-mix(in srgb, var(--fork-accent) 16%, var(--fork-surface)); color: var(--fork-accent); }
@@ -2184,19 +2033,12 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-recall-chip.is-dim { filter: var(--fk-current-dim, grayscale(1)); }
 .fork-recall-editor-line.is-dim > .fork-recall-chips { filter: var(--fk-current-dim, grayscale(1)); }
 /* 「召回」 segmented control: 必发 / 关键词; compact in list rows. */
-.fork-recall-switch { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 .fork-bubble-settings .fork-recall-segmented, .fork-bubble-settings .fork-recall-segmented button { corner-shape: round; }
 .fork-bubble-settings .fork-recall-segmented button { min-width: 0; height: 22px; padding: 0 9px; font-size: var(--fork-fs-meta); }
 .fork-bubble-settings .fork-recall-switch.is-compact .fork-recall-segmented button { height: 18px; padding: 0 7px; font-size: 10.5px; }
 .fork-bubble-settings .fork-recall-segmented button:disabled { cursor: default; }
 .fork-bubble-settings .fork-recall-segmented button:disabled { filter: var(--fk-current-dim, grayscale(1)); }
 /* Editor block inside a card item's editor. */
-.fork-recall-editor { display: grid; gap: 6px; min-width: 0; }
-.fork-recall-editor-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
-.fork-recall-editor-label { display: inline-flex; align-items: center; gap: 4px; color: var(--fork-ink-2); font: 500 11.5px/1.4 var(--fork-font-ui); }
-.fork-recall-chips { display: flex; flex: 1 1 14em; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.fork-recall-chip.is-editable { gap: 2px; max-width: 14em; padding-right: 2px; background: color-mix(in srgb, var(--fork-accent) 10%, var(--fork-surface)); color: var(--fork-ink); }
-.fork-recall-chip.is-editable > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fork-bubble-settings .fork-recall-chip-remove { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 50%; corner-shape: round; background: transparent; color: var(--fork-ink-3); font: 500 13px/1 var(--fork-font-ui); cursor: pointer; }
 .fork-bubble-settings .fork-recall-chip-remove:hover:not(:disabled) { background: var(--fork-hover); color: var(--dsh-tavern-accent-error, #c4513a); }
 .fork-bubble-settings .fork-recall-input { flex: 1 1 7em; box-sizing: border-box; width: auto; min-width: 6em; height: 24px; margin: 0; padding: 0 8px; border: 1px dashed var(--fork-hairline); border-radius: 999px; corner-shape: round; background: var(--dsw-specific-input-major, var(--fork-surface)); color: var(--fork-ink); font: 12px/1 var(--fork-font-ui); }
@@ -2204,86 +2046,30 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-bubble-settings .fork-recall-add { flex: none; height: 24px; margin: 0; padding: 0 10px; border: 1px solid var(--fork-hairline); border-radius: 999px; corner-shape: round; background: transparent; color: var(--fork-ink-2); font: 500 12px/1 var(--fork-font-ui); cursor: pointer; }
 .fork-bubble-settings .fork-recall-add:hover:not(:disabled) { border-color: var(--fork-accent); color: var(--fork-accent); }
 .fork-bubble-settings .fork-recall-add:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-recall-count { flex: none; color: var(--fork-ink-3); font: 500 11px/1 var(--fork-font-ui); font-variant-numeric: tabular-nums; }
 .fork-bg-editor-fields .fork-recall-input { width: auto; }
 /* 导演 → 本轮清单: one opaque block per module, counts as pills, one line per listed item. */
-.fork-catalogue-warnings { display: grid; gap: 2px; margin: 0; padding: 6px 10px 6px 24px; border: 1px solid color-mix(in srgb, #d9942a 40%, var(--fork-hairline)); border-radius: 10px; background: color-mix(in srgb, #d9942a 8%, var(--fork-surface)); color: #9a6212; font: 500 12px/1.5 var(--fork-font-ui); }
-.fork-catalogue-modules { display: grid; gap: 6px; }
-.fork-catalogue-module { border: 1px solid var(--fork-hairline); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, var(--fork-surface)); }
-.fork-catalogue-module > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; cursor: pointer; list-style: none; }
-.fork-catalogue-module > summary::-webkit-details-marker { display: none; }
-.fork-catalogue-module > summary::before { content: ""; flex: none; width: 6px; height: 6px; border-right: 1.5px solid var(--fork-ink-3); border-bottom: 1.5px solid var(--fork-ink-3); transform: rotate(-45deg); transition: transform .15s; }
-.fork-catalogue-module[open] > summary::before { transform: rotate(45deg); }
-.fork-catalogue-module > summary > b { flex: none; min-width: 4em; font-weight: 600; }
-.fork-catalogue-counts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.fork-catalogue-count { padding: 0 7px; border-radius: 999px; corner-shape: round; background: var(--fork-hover); color: var(--fork-ink-2); font: 500 11px/1.7 var(--fork-font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fork-catalogue-count[data-count="selected"] { background: color-mix(in srgb, var(--fork-accent) 14%, var(--fork-surface)); color: var(--fork-accent); }
 .fork-catalogue-count.is-warn, .fork-recall-flag.is-warn { background: color-mix(in srgb, #d9942a 14%, var(--fork-surface)); color: #9a6212; }
-.fork-catalogue-items { display: grid; margin: 0; padding: 2px 12px 8px; border-top: 1px solid var(--fork-hairline); list-style: none; }
-.fork-catalogue-item { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; }
-.fork-catalogue-item + .fork-catalogue-item { border-top: 1px dashed color-mix(in srgb, var(--fork-hairline) 80%, transparent); }
-.fork-catalogue-name { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--fork-ink); font: 500 12.5px/1.4 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
 .fork-catalogue-item.is-out .fork-catalogue-name { color: var(--fork-ink-3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--fork-ink-3) 60%, transparent); }
-.fork-catalogue-source { flex: none; padding: 0 6px; border: 1px solid var(--fork-hairline); border-radius: 999px; corner-shape: round; color: var(--fork-ink-3); font: 500 10.5px/1.6 var(--fork-font-ui); white-space: nowrap; }
 .fork-catalogue-source.is-card { border-color: transparent; background: var(--fork-hover); color: var(--fork-ink-2); }
-.fork-catalogue-reasons { display: inline-flex; flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0; }
-.fork-catalogue-reason { padding: 0 7px; border-radius: 999px; corner-shape: round; background: var(--fork-hover); color: var(--fork-ink-2); font: 500 11px/1.7 var(--fork-font-ui); white-space: nowrap; }
-.fork-catalogue-reason[data-reason="lexical"] { background: color-mix(in srgb, var(--fork-accent) 14%, var(--fork-surface)); color: var(--fork-accent); }
-.fork-catalogue-reason[data-reason="always"], .fork-catalogue-reason[data-reason="curated"] { background: color-mix(in srgb, #2f8a57 14%, var(--fork-surface)); color: #2f7a4f; }
-.fork-catalogue-reason[data-reason="cap"] { background: color-mix(in srgb, #d9942a 14%, var(--fork-surface)); color: #9a6212; }
-.fork-catalogue-rest { margin: 0; padding: 0 12px 8px; color: var(--fork-ink-3); font: 500 11.5px/1.5 var(--fork-font-ui); }
-.fork-catalogue-digest { display: grid; gap: 2px; margin: 0 12px 10px; padding: 6px 10px; border-radius: 8px; background: var(--fork-hover); color: var(--fork-ink-2); font: 11.5px/1.5 var(--fork-font-ui); }
-.fork-catalogue-digest ul { margin: 0; padding-left: 16px; }
 /* 素材库 per-card choices (fork-asset-plan.js): 用 switch (in the item editors), 改过 pill, pack badge, filter counts, greyed-out hidden items. */
-.fork-asset-use { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--fork-ink-2); font: 500 11px/1 var(--fork-font-ui); cursor: pointer; }
-.fork-asset-use:has(input:disabled) { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-asset-changed { flex: none; padding: 0 6px; border-radius: 999px; corner-shape: round; background: color-mix(in srgb, var(--fork-accent) 14%, var(--fork-surface)); color: var(--fork-accent); font: 600 10.5px/1.6 var(--fork-font-ui); white-space: nowrap; cursor: help; }
-.fork-asset-badge { corner-shape: round; }
 .fork-asset-badge.is-card { border-color: transparent; background: var(--fork-hover); color: var(--fork-ink-2); }
 /* Long library names shorten; the full name is in the tooltip. */
-.fork-asset-plan-head > .fork-asset-badge { min-width: 0; max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; }
-.fork-asset-filter-count { color: inherit; color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); font-variant-numeric: tabular-nums; }
 /* Hidden (用 off): just greyed out, no label. The tile keeps its magnifier and stays clickable. */
 .fork-bg-cell.is-hidden > .fork-bg-thumb { filter: var(--fk-current-dim, grayscale(1)); filter: grayscale(.8); }
 .fork-asset-row.is-hidden > *, .fork-music-row.is-hidden > * { filter: var(--fk-current-dim, grayscale(1)); filter: grayscale(.8); }
-.fork-asset-use-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.fork-asset-use-line .fork-asset-use { font-size: var(--fork-fs-meta); }
-.fork-asset-plan-editor { display: grid; gap: 6px; min-width: 0; }
-.fork-asset-plan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font: 600 13px/1.4 var(--fork-font-ui); }
 .fork-bubble-settings .fork-bg-editor-image.is-static { border-style: solid; cursor: default; }
 /* 这张卡用哪些素材包: rows are packs, one small switch per kind, the last row counts what the card ends up with. */
-.fork-source-switch { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-.fork-source-cell-count { min-width: 2ch; color: var(--fork-ink-3); font: 500 10.5px/1 var(--fork-font-ui); font-variant-numeric: tabular-nums; text-align: left; }
 .fork-source-grid tr.is-card > th[scope="row"] { color: var(--fork-accent); }
 .fork-source-grid tr.is-missing > th[scope="row"] { color: var(--fork-ink-3); }
-.fork-source-grid th[scope="row"] small { margin-left: 6px; color: #b8761a; font-size: 10.5px; font-weight: 500; }
-.fork-source-grid tr.fork-source-total > * { border-top: 1px solid var(--fork-hairline); color: var(--fork-ink-2); font-variant-numeric: tabular-nums; }
-.fork-source-grid tr.fork-source-total > td { text-align: center !important; }
 /* 本轮清单: items this card does not use. */
 .fork-catalogue-item.is-hidden .fork-catalogue-name { color: var(--fork-ink-3); }
-.fork-catalogue-reason[data-reason="hidden"] { background: var(--fork-hover); color: var(--fork-ink-3); }
 /* ==== end asset catalogue ==== */
 /* Lamp rows (after the older catalogue rules so these win). */
-.fork-catalogue-count.is-lamp { display: inline-flex; align-items: center; gap: 5px; background: color-mix(in srgb, var(--lamp) 12%, var(--fork-surface)); color: var(--fork-ink-2); }
-.fork-catalogue-lamp { display: inline-flex; flex: none; width: 12px; justify-content: center; }
-.fork-catalogue-keywords { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.fork-catalogue-keyword { padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, #3fae6a 14%, var(--fork-surface)); color: color-mix(in srgb, #3fae6a 70%, var(--fork-ink)); font: 500 11px/1.6 var(--fork-font-ui); white-space: nowrap; }
-.fork-catalogue-reason[data-reason] { background: color-mix(in srgb, var(--lamp, var(--fork-ink-3)) 14%, var(--fork-surface)); color: color-mix(in srgb, var(--lamp, var(--fork-ink-3)) 75%, var(--fork-ink)); }
-.fork-catalogue-module > summary .fork-catalogue-tokens { margin-left: auto; color: var(--fork-ink-3); font: 400 11.5px/1.4 var(--fork-font-ui); font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fork-catalogue-raw { display: grid; gap: 4px; margin-top: 8px; }
-.fork-catalogue-raw-section { border: 1px dashed var(--fork-hairline); border-radius: 8px; }
-.fork-catalogue-raw-section > summary { display: flex; align-items: center; gap: 8px; padding: 5px 10px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; list-style: none; }
-.fork-catalogue-raw-section > summary::-webkit-details-marker { display: none; }
-.fork-catalogue-raw-section > summary::before { content: ""; flex: none; width: 5px; height: 5px; border-right: 1.5px solid var(--fork-ink-3); border-bottom: 1.5px solid var(--fork-ink-3); transform: rotate(-45deg); transition: transform .15s; }
-.fork-catalogue-raw-section[open] > summary::before { transform: rotate(45deg); }
-.fork-catalogue-raw-section > summary em { margin-left: auto; color: var(--fork-ink-3); font-style: normal; font-variant-numeric: tabular-nums; }
-.fork-catalogue-raw-section pre { max-height: 40vh; margin: 0; padding: 8px 12px 10px; overflow: auto; border-top: 1px dashed var(--fork-hairline); white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.6 var(--dsw-font-mono, ui-monospace, monospace); }
 /* Asset-library catalogue (dsh-asset-library client) renders an <img> inside the thumb instead of a background image. */
 .fork-bg-thumb > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .fork-bg-thumb > span { position: relative; }
 
 /* asset-pack workbench, shared by header and card settings. */
-.fork-catalogue-item > code { min-width: 0; overflow-wrap: anywhere; font-size: var(--fork-fs-meta); }
 .fork-settings-simple .ap-actions { gap: 8px; }
 
 /* Panel language: one container, hairlines, accent-marked sections. */
@@ -2501,7 +2287,6 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-cast > li.is-open .ap-cast-row { background: var(--fork-accent-soft); }
 .ap-chevron { flex: none; width: 7px; height: 7px; margin-right: 6px; border-right: 1.5px solid var(--ap-ink-3); border-bottom: 1.5px solid var(--ap-ink-3); transform: rotate(-45deg); transition: transform .15s; }
 .ap-cast-row[aria-expanded=true] .ap-chevron { transform: rotate(45deg); }
-.ap-cast-editor { padding: 4px 0 14px 48px; }
 .ap-row-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
 .ap-avatar, .ap-thumb { position: relative; display: block; flex: none; overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--fork-accent) 16%, var(--fork-hover)), var(--fork-hover)); }
 .ap-avatar { width: 36px; height: 36px; border-radius: 8px; }
@@ -2528,16 +2313,9 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-tile .ap-thumb img { transition: transform .3s var(--fork-ease, ease); }
 .ap-ui .ap-tile[aria-pressed=true] { outline: 2px solid var(--fork-accent); outline-offset: 2px; }
 /* Character select (after the old 素材库 立绘 browser): a 3:4 standing sprite, name over a gradient, form summary. */
-.ap-figure-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; }
 .ap-ui .ap-figure-card { position: relative; display: block; min-width: 0; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 10px; background: none; color: #fff; text-align: left; white-space: normal; }
 .ap-ui button.ap-figure-card:hover:not(:disabled) { background: none; }
-.ap-figure-art { position: relative; display: block; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 10px; background: radial-gradient(120% 80% at 50% 18%, color-mix(in srgb, var(--fork-accent) 22%, var(--fork-hover)), var(--fork-hover) 70%); }
-.ap-figure-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; transition: transform .35s var(--fork-ease, ease); }
-.ap-figure-art.is-standing img { width: 150%; height: auto; max-width: none; margin-left: -25%; object-fit: initial; }
 .ap-ui button.ap-figure-card:hover .ap-figure-art img { transform: scale(1.04); }
-.ap-figure-card[data-disabled] .ap-figure-art { filter: grayscale(.85); filter: var(--fk-current-dim, grayscale(1)); }
-.ap-figure-caption { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 1px; padding: 26px 9px 8px; border-radius: 0 0 10px 10px; background: var(--fk-current-mediaScrim, none); text-shadow: 0 1px 2px #0008; pointer-events: none; }
-.ap-figure-caption strong { overflow: hidden; font-size: var(--fork-fs-body); font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .ap-ui .ap-figure-caption small { overflow: hidden; color: #ffffffc0; font-size: var(--fork-fs-meta); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Pack category navigation: underline tabs with glyphs; a left rail (old 素材库 modal) once the panel is wide. */
@@ -2613,7 +2391,6 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
   .dsh-tavern-frame-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
 }
 @container (max-width: 560px) {
-  .ap-cast-editor { padding-left: 0; }
   .ap-thumb-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
   .ap-actions { justify-content: flex-start; }
 }
@@ -2694,7 +2471,6 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 /* Packs used by the card. */
 .ap-pill.is-muted { background: var(--fork-hover, var(--fk-current-hover, var(--fork-hover, Canvas))); color: var(--fork-ink-2); font-weight: 500; }
 .ap-plain-value { font-size: var(--fork-fs-body); }
-.ap-figure-meta { display: inline-flex; align-items: center; gap: 3px; margin-right: 8px; }
 .ap-figure-meta .ap-glyph { width: 12px; height: 12px; }
 .ap-pill { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; background: var(--fork-accent-soft, var(--fk-current-selected, var(--fork-accent-soft, Canvas))); color: var(--fork-accent); font-size: var(--fork-fs-meta); font-weight: 600; letter-spacing: .04em; }
 .ap-ui button.ap-more { width: 28px; height: 28px; font-size: 16px; letter-spacing: .05em; }
@@ -2713,11 +2489,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-ui button.ap-chip-button { min-height: 26px; margin-left: 8px; padding: 0 12px; font-size: var(--fork-fs-meta); }
 
 /* Cast rows. */
-.ap-cast-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; }
-.ap-cast-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 3px; border-radius: 6px; background: var(--fork-hover, var(--fk-current-hover, var(--fork-hover, Canvas))); color: var(--fork-ink-2); }
 .ap-cast-chip .ap-glyph { width: 13px; height: 13px; }
-.ap-cast-mark { font-size: var(--fork-fs-meta); font-weight: 600; line-height: 1; }
-.ap-cast-chips .ap-issue { margin-left: 2px; }
 .ap-stage .ap-create { max-width: 420px; }
 .ap-stage .ap-create .ap-link, .ap-ui .ap-stage .ap-create button.ap-icon-button:not(:disabled) { color: var(--fork-accent); }
 
@@ -3101,7 +2873,6 @@ button.fork-inline-add-field.dsh-tavern-profile-add { padding: 0 10px; }
 [data-ap-media=in] img, img[data-ap-media=in] { animation: fork-media-in .2s ease-out; }
 @keyframes fork-media-in { from { opacity: 0; } }
 :root[data-dsh-motion="reduced"] [data-ap-media=in] img, :root[data-dsh-motion="reduced"] img[data-ap-media=in], :root[data-dsh-motion="reduced"] .fork-live2d-preview-canvas[data-reveal=in] { animation: none; }
-.ap-figure-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0; }
 .ap-outfit-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .ap-ui button.ap-outfit-chip { gap: 5px; min-height: 0; height: 26px; padding: 0 11px 0 9px; border-radius: 13px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 .ap-outfit-chip .ap-glyph { width: 13px; height: 13px; }
@@ -3111,14 +2882,12 @@ button.fork-inline-add-field.dsh-tavern-profile-add { padding: 0 10px; }
 .ap-ui .ap-tool-group > button.ap-icon-button:hover:not(:disabled), .ap-ui .ap-tool-group > label.ap-icon-button:hover { background: var(--fork-surface, Canvas); color: var(--fork-ink); }
 .ap-tool-group > label.ap-icon-button:focus-within { outline: 2px solid var(--fork-accent); outline-offset: -1px; }
 .ap-tool-group .ap-glyph { width: 16px; height: 16px; }
-.ap-figure-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 12px 0 2px; }
 .ap-figure-avatar .ap-avatar { width: 36px; height: 36px; border-radius: 9px; }
 .ap-inline-switch { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; font-size: var(--fork-fs-body); cursor: pointer; }
 .ap-inline-switch > input { order: 2; }
 .ap-inline-switch > .ap-switch-name { order: 1; }
 .ap-inline-switch .ap-switch-name > .ap-glyph { color: var(--fork-ink-2); }
 .ap-inline-switch.is-solo { display: flex; justify-content: space-between; margin: 12px 0 2px; }
-.ap-figure-frame { position: relative; display: block; }
 /* Thumbnails with corner tools (表情 editor): small round dark buttons pinned to the corners, always visible (touch). */
 .ap-media { position: relative; display: inline-block; vertical-align: middle; }
 .ap-media.is-avatar .ap-avatar { display: block; width: 52px; height: 52px; border-radius: 10px; }
@@ -3163,32 +2932,22 @@ button.fork-inline-add-field.dsh-tavern-profile-add { padding: 0 10px; }
 
 /* 表情: one grid, six per row (9 built-in + 3 card emotions = two full rows; four per row on a phone). Faces are sprite
    crops or Live2D snapshots; an unset slot shows the default face dimmed (read-only) or a ＋ (editable). */
-.ap-emotion-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
 .ap-ui button.ap-emotion-slot { display: grid; justify-items: center; gap: 4px; min-width: 0; min-height: 0; padding: 7px 2px 5px; border: 0; border-radius: 10px; background: none; }
 .ap-ui button.ap-emotion-slot:hover:not(:disabled) { background: var(--fork-hover); }
 .ap-ui button.ap-emotion-slot[aria-pressed=true] { background: var(--fork-accent-soft, var(--fork-hover)); }
 .ap-ui button.ap-emotion-slot:disabled { opacity: 1; cursor: default; }
 .ap-emotion-slot .ap-avatar { width: 46px; height: 46px; border-radius: 12px; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--chip-color) 55%, transparent); }
 .ap-emotion-slot[aria-pressed=true] .ap-avatar { box-shadow: 0 0 0 2px var(--chip-color); }
-.ap-emotion-face > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ap-emotion-face.is-default > .ap-avatar { width: 100%; height: 100%; border-radius: inherit; box-shadow: none; }
-.ap-emotion-slot:not([data-set]) .ap-emotion-face { filter: var(--fk-current-dim, grayscale(1)); filter: saturate(.5); }
 /* A face still being snapshotted is a quiet neutral tile (no shimmer); the face fades in over it. */
 .ap-emotion-face.is-loading { background: var(--fk-current-hover, var(--fork-hover)); }
 .ap-emotion-add { display: grid !important; place-items: center; background: none !important; color: var(--ap-ink-3); box-shadow: inset 0 0 0 1px var(--ap-border-strong) !important; }
 .ap-emotion-add .ap-glyph { width: 15px; height: 15px; }
-.ap-emotion-label { max-width: 100%; overflow: hidden; font-size: var(--fork-fs-meta); color: var(--fork-ink-2); text-overflow: ellipsis; white-space: nowrap; }
-.ap-emotion-slot:not([data-set]) .ap-emotion-label { color: var(--ap-ink-3); }
 /* Fallback when Live2D faces cannot be rendered: a compact chip list, never empty boxes. */
-.ap-emotion-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .ap-ui button.ap-emotion-chip { gap: 6px; min-height: 0; height: 26px; padding: 0 11px 0 9px; border-radius: 13px; font-size: var(--fork-fs-meta); }
-.ap-emotion-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--chip-color); }
 .ap-ui button.ap-emotion-chip:not([data-set]) { color: var(--ap-ink-3); }
 .ap-ui button.ap-emotion-chip:not([data-set]) .ap-emotion-dot { filter: var(--fk-current-dim, grayscale(1)); }
 .ap-ui button.ap-emotion-chip[aria-pressed=true] { border-color: transparent; background: color-mix(in srgb, var(--chip-color) 14%, var(--fk-current-bgSolid, Canvas)); color: color-mix(in srgb, var(--chip-color) var(--fk-current-chipInk, 62%), var(--fk-current-fg, var(--fork-ink))); }
-.ap-emotion-editor { display: flex; align-items: center; gap: 18px; margin: 12px 0 4px; padding: 6px 0 6px 12px; border-left: 3px solid var(--fork-accent); }
-.ap-emotion-editor > strong { min-width: 3em; font-size: var(--fork-fs-body); }
-.ap-emotion-media { display: flex; align-items: flex-end; gap: 20px; }
 @container (max-width: 400px) { .ap-emotion-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .fork-prompt-source { margin-left: 8px; color: var(--fork-accent); font-size: var(--fork-fs-meta); font-style: normal; }
 /* 开场画面 — the 皮肤 field works without 舞台模式; only 主角 and the scenes grey out. */
@@ -3417,31 +3176,7 @@ button.fork-inline-add-field.dsh-tavern-profile-add { padding: 0 10px; }
 }
 
 /* 头像裁切 (card-centric-ux.md §6.8): sprite with a square box on the left, live previews and scope on the right. */
-.ap-crop { display: grid; gap: 8px; }
-.ap-crop-layout { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 16px; align-items: start; }
-.ap-crop-wrap { justify-self: center; width: 100%; max-width: calc(380px * var(--crop-aspect, .5) + 20px); box-sizing: border-box; padding: 10px; overflow: hidden; border-radius: 8px; background: color-mix(in srgb, var(--fork-ink) 4%, var(--fk-current-bgSolid, Canvas)); }
-.ap-crop-stage { position: relative; width: 100%; max-height: 380px; overflow: visible; touch-action: none; user-select: none;
-  background: repeating-conic-gradient(var(--fk-current-hover, var(--fork-hover, Canvas)) 0 25%, var(--fk-current-bgSolid, Canvas) 0 50%) 0 0 / 16px 16px; }
-.ap-crop-stage > img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
 .ap-crop-stage > .ap-loading { display: flex; min-height: 200px; align-items: center; justify-content: center; }
-.ap-crop-box { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 1px solid rgba(0,0,0,.45); cursor: move; touch-action: none;
-  box-shadow: 0 0 0 9999px rgba(10,12,16,.48); }
-.ap-crop-box:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.ap-crop-box::before, .ap-crop-box::after { content: ""; position: absolute; pointer-events: none; border-color: rgba(255,255,255,.45); border-style: dashed; border-width: 0; }
-.ap-crop-box::before { left: 33.3%; right: 33.3%; top: 0; bottom: 0; border-left-width: 1px; border-right-width: 1px; }
-.ap-crop-box::after { top: 33.3%; bottom: 33.3%; left: 0; right: 0; border-top-width: 1px; border-bottom-width: 1px; }
-.ap-crop-handle { position: absolute; width: 18px; height: 18px; margin: -10px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.4); touch-action: none; }
-.ap-crop-handle[data-corner="nw"] { left: 0; top: 0; cursor: nwse-resize; }
-.ap-crop-handle[data-corner="ne"] { right: 0; top: 0; cursor: nesw-resize; }
-.ap-crop-handle[data-corner="sw"] { left: 0; bottom: 0; cursor: nesw-resize; }
-.ap-crop-handle[data-corner="se"] { right: 0; bottom: 0; cursor: nwse-resize; }
-.ap-crop-side { display: grid; gap: 10px; align-content: start; }
-.ap-crop-previews { display: flex; gap: 14px; align-items: flex-end; }
-.ap-crop-preview { display: grid; gap: 4px; justify-items: center; }
-.ap-crop-preview > small { color: var(--fork-ink-3, GrayText); font-size: var(--fork-fs-meta); }
-.ap-crop-chat { position: relative; display: block; width: 58px; height: 58px; overflow: hidden; border-radius: 10px; background: var(--fork-hover); }
-.ap-crop-face { position: relative; display: block; width: 92px; height: 108px; overflow: hidden; border-radius: 8px 2px 2px 8px;
-  --ap-crop-glow: color-mix(in srgb, var(--fork-accent) 30%, var(--ap-crop-base)); --ap-crop-base: color-mix(in srgb, var(--fork-ink) 82%, var(--fk-current-bgSolid)); background: radial-gradient(80% 90% at 50% 100%, var(--ap-crop-glow), transparent 72%), var(--ap-crop-base); }
 @media (max-width: 600px) {
   .ap-crop-layout { grid-template-columns: 1fr; }
   .ap-crop-stage { max-height: 52vh; }
@@ -4065,7 +3800,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-item.is-figure .ap-item-name { flex: 0 1 auto; min-width: 2em; }
 .ap-item.is-figure .ap-item-meta { flex: 0 1 auto; flex-wrap: nowrap; gap: 8px; min-width: 0; margin-left: auto; white-space: nowrap; }
 .ap-item.is-figure .ap-item-user { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ap-figure-meta { display: inline-flex; align-items: center; gap: 3px; margin-right: 0; font-variant-numeric: tabular-nums; }
 .ap-figure-meta .ap-glyph { width: 12px; height: 12px; }
 /* the list is its own column; the figure is one
    scrolling page — a preview card pinned on its left (desktop: as tall as the page's visible height, v3.1 r2), the editor beside it. No split left column, no hairline
@@ -4330,7 +4064,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-face[data-missing] .ap-face-art::after { box-shadow: none; border: 1.5px dashed var(--emotion-color, var(--fork-accent)); }
 .ap-face[aria-pressed=true] .ap-face-art::after, .ap-face[aria-expanded=true] .ap-face-art::after { box-shadow: inset 0 0 0 3px var(--emotion-color, var(--fork-accent)); }
 .ap-face[data-missing][aria-pressed=true] .ap-face-art::after, .ap-face[data-missing][aria-expanded=true] .ap-face-art::after { box-shadow: none; border-width: 3px; }
-.ap-emotion-rest { position: absolute; left: calc(50% - 34px); top: -2px; z-index: 1; padding: 0 5px; border-radius: 6px; background: var(--emotion-color, var(--fork-accent)); color: #fff; font-size: 10px; font-weight: 600; line-height: 15px; }
 .ap-face-add .ap-face-art { display: grid; place-items: center; background: none; color: var(--fork-ink-2); }
 .ap-face-add .ap-face-art::after { box-shadow: none; border: 1.5px dashed var(--ap-border-strong); }
 .ap-face-add:hover .ap-face-art::after { border-color: var(--fork-accent); }
@@ -4338,7 +4071,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-ui button.ap-face-add:hover:not(:disabled) { background: none; color: var(--fork-accent); }
 .ap-face-add[aria-expanded=true] .ap-face-art { color: var(--fork-accent); }
 .ap-face-add[aria-expanded=true] .ap-face-art::after { border: 2px solid var(--fork-accent); }
-.ap-emotion-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--emotion-color, var(--fork-accent)); }
 /* the open 差分 has no title and no heading row — inline 「label value」
    rows (名称 for a custom 差分, 使用情景 wrapping in its value column, then the media rows), one label column wide
    enough for 「使用情景 (?)」; delete / fold are quiet icons at the end of the first row. */
@@ -4371,33 +4103,16 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-ui button.ap-map-choice[aria-checked=true] { border-color: transparent; background: var(--fork-accent-fill, var(--fork-accent)); color: var(--fork-on-accent, #fff); }
 /* 立绘 are standing pictures — small 3:4 busts in the outfit tile's frame, an upload
    tile last; the 对白头像 is its own line (the current face circle, then 上传 / 裁切 / 清除 of equal height). */
-.ap-map-states { display: grid; grid-template-columns: repeat(auto-fill, 52px); gap: 10px 10px; max-height: 236px; overflow: auto; padding: 2px; }
 .ap-ui button.ap-map-state, .ap-ui label.ap-map-state { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; align-content: start; gap: 4px; width: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; color: var(--fork-ink); font-size: var(--fork-fs-meta); font-weight: 400; white-space: nowrap; cursor: pointer; }
 .ap-ui button.ap-map-state:hover:not(:disabled), .ap-ui label.ap-map-state:hover { background: none; color: var(--fork-accent); }
-.ap-map-state-art { position: relative; display: block; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 8px;
-  background: linear-gradient(color-mix(in srgb, var(--figure-color, var(--fork-accent)) 9%, Canvas), color-mix(in srgb, var(--figure-color, var(--fork-accent)) 20%, Canvas)); }
 .ap-ui button.ap-map-state[aria-checked=true] { color: var(--fork-accent); font-weight: 600; }
 /* one selection colour inside an emotion — its own colour, as on the roster and the
    detail's mark (the accent blue only selects outside an emotion: outfits, cast). Light emotion colours stay readable:
    the chip is a tint with ink text and the labels mix the colour with ink. */
 .ap-ui .ap-emotion-detail button.ap-map-state[aria-checked=true] { color: color-mix(in srgb, var(--detail-color, var(--fork-accent)) 80%, var(--fork-ink)); }
 .ap-ui .ap-emotion-detail button.ap-map-choice[aria-checked=true] { border-color: transparent; background: color-mix(in srgb, var(--detail-color, var(--fork-accent)) 22%, var(--fk-current-bgSolid, Canvas)); box-shadow: inset 0 0 0 1.5px var(--detail-color, var(--fork-accent)); color: var(--fork-ink); font-weight: 600; }
-.ap-map-state > span:not(.ap-map-state-art) { max-width: 100%; overflow: hidden; text-align: center; text-overflow: ellipsis; }
-.ap-map-states { align-items: start; }
-.ap-map-state-add .ap-map-state-art { display: grid; place-items: center; box-sizing: border-box; background: none; border: 1.5px dashed var(--ap-border-strong); color: var(--fork-ink-2); }
-.ap-map-state-add:not([data-disabled]):hover .ap-map-state-art { border-color: var(--fork-accent); color: var(--fork-accent); }
 /* v3.1 r2: a layered sprite's ＋ is shown but unavailable (dimmed, the tooltip says why), so it keeps pointer events. */
-.ap-map-states > span.ap-map-state-add { display: grid; min-width: 0; cursor: not-allowed; }
-.ap-map-states > span.ap-map-state-add[data-disabled] { pointer-events: auto; }
-.ap-map-states > span.ap-map-state-add[data-disabled] .ap-map-state-art { color: var(--fork-ink-3, var(--fork-ink-2)); }
 .ap-map-state-add .ap-map-state-art .ap-glyph { width: 16px; height: 16px; }
-.ap-map-state-add > input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
-.ap-map-state-add:focus-within .ap-map-state-art { outline: 2px solid var(--fork-accent); outline-offset: 2px; }
-.ap-map-state-add[data-disabled] { filter: var(--fk-current-dim, grayscale(1)); pointer-events: none; }
-.ap-map-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ap-map-avatar-art { position: relative; display: grid; flex: none; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; background: var(--fork-hover); color: var(--fork-ink-2); }
-.ap-map-avatar-art > .ap-map-avatar-thumb { position: absolute; inset: 0; }
-.ap-map-avatar-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ap-map-avatar-art > .ap-glyph { width: 18px; height: 18px; }
 .ap-ui .ap-map-actions .ap-file-button, .ap-ui .ap-map-actions button.ap-chip-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 0; height: 32px; margin: 0; padding: 0 14px; border-radius: 16px; font-size: var(--fork-fs-meta); }
 .ap-map-actions .ap-glyph { width: 13px; height: 13px; }
@@ -4536,10 +4251,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
   .ap-ui .ap-prop button.ap-swatch-button > .ap-glyph { margin-left: auto; }
   .ap-ui .ap-prop button.ap-pick-pill > .ap-glyph { margin-left: auto; }
   /* r4: the emotion's 对白头像 actions are an even row (face + three equal buttons), never 3 + 1. */
-  .ap-map-avatar .ap-map-actions { display: grid; grid-template-columns: 40px repeat(3, minmax(0, 1fr)); gap: 8px; }
   .ap-ui .ap-map-avatar .ap-map-actions .ap-file-button, .ap-ui .ap-map-avatar .ap-map-actions button.ap-chip-button { width: 100%; height: 36px; padding: 0 8px; font-size: var(--fork-fs-body); }
-  .ap-map-states { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 8px; max-height: none; }
-  .ap-map-state-art { width: 100%; }
   .ap-ui .ap-prop .ap-segmented button { flex: 1; height: 32px; font-size: 14px; }
   .ap-prop.ap-height .ap-field-error { top: auto; bottom: 2px; left: 76px; }
   .ap-fe-section { margin-top: 20px; }
@@ -4561,7 +4273,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
   /* v3.1 r3: the open emotion's properties are hairline rows too, with the label above (its controls need the width). */
   .ap-emotion-props .ap-prop { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 8px; padding: 12px 0; }
   .ap-emotion-props .ap-prop.is-wide > .ap-prop-value { display: block; }
-  .ap-emotion-props .ap-map-avatar .ap-map-actions { flex: 1; }
 }
 
 /* 生图. The figure page has two tabs under its name —
@@ -4612,12 +4323,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
    mark (a label around the hidden file picker) and one phrase; filled = the 设定图 tile (the palette is not shown). */
 /* The 编辑 tab's generators (gen-tab redesign): the 立绘 row's dashed ✦ tile and the preview card's ✦. Gated = shown,
    unavailable, its reason as tooltip and as one ⚠ line when clicked; a request in flight / waiting / failed marks the ✦. */
-.ap-map-state-gen .ap-map-state-art { position: relative; }
 .ap-map-state-gen .ap-map-state-art .ap-glyph { width: 15px; height: 15px; }
-.ap-map-state-gen[data-gen-state=blocked] { cursor: not-allowed; }
-.ap-map-state-gen[data-gen-state=blocked] .ap-map-state-art, .ap-map-state-gen[data-gen-state=blocked]:hover .ap-map-state-art { border-color: var(--ap-border-strong); color: var(--ap-ink-3); }
-.ap-map-state-gen:is([data-gen-state=running], [data-gen-state=candidate]) .ap-map-state-art { border-style: solid; border-color: var(--ap-border); }
-.ap-map-state-gen[data-gen-state=failed] .ap-map-state-art { border-color: var(--fork-warn); }
 .ap-ui button.ap-view-tool[data-gen-state] { position: relative; overflow: visible; }
 .ap-view-tool > .ap-gen-dot { right: -1px; top: -1px; }
 .ap-view-tool > .ap-gen-flag { right: -5px; bottom: -5px; }
@@ -5107,7 +4813,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-cast-row.ap-cast-add .ap-cast-face > .fork-spinner, .ap-cast-row.ap-cast-add .ap-cast-face > [class*=spinner] { align-self: center; }
 .ap-ui button.ap-cast-row.ap-cast-add:hover:not(:disabled) .ap-cast-face > .ap-glyph { border-color: var(--fork-accent); color: var(--fork-accent); }
 .ap-ui button.ap-cast-row.ap-cast-add:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; }
-.ap-cast-add-error { grid-column: 1 / -1; margin: 2px 0 0; text-align: center; }
 /* with several 绿灯 packs the ＋ tile is a menu trigger; its anchor fills the grid cell like the tile. */
 .ap-ui .ap-cast > li > .ap-cast-add-anchor { display: block; width: 100%; height: 100%; }
 .ap-cast-add-anchor .ap-popover { min-width: 160px; max-width: 280px; }
@@ -5282,7 +4987,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-cast-face::before { transition: background-color .15s; }
 .ap-cast-row:hover:not(:disabled) .ap-cast-face::before, .ap-cast-choice:hover:not(:disabled) .ap-cast-face::before { background: color-mix(in srgb, var(--figure-color, var(--fork-accent)) 70%, var(--fk-current-bgSolid, Canvas)); }
 .ap-ui button.ap-cast-row:hover:not(:disabled) .ap-cast-name, .ap-ui button.ap-cast-choice:hover:not(:disabled) .ap-cast-name { color: var(--fork-accent); }
-.ap-cast-issue { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; color: var(--fork-warn); font-size: var(--fork-fs-meta); line-height: 1.4; }
 .ap-cast-issue .ap-glyph { flex: none; width: 12px; height: 12px; }
 .ap-cast-badge { position: absolute; z-index: 1; right: 0; top: 2px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--fk-current-bgSolid, Canvas); box-shadow: 0 0 0 1px var(--ap-border-strong); color: var(--fork-ink); }
 .ap-cast-badge .ap-glyph { width: 12px; height: 12px; }
@@ -5301,7 +5005,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-avatar.is-live2d img, .ap-item-avatar.is-live2d img { width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .ap-ui .ap-cast > li.ap-cast-new:has(form) { grid-column: span 2; }
 .ap-ui .ap-cast-new .ap-create { display: grid; align-content: center; gap: 8px; min-width: 0; height: 100%; margin: 0; padding: 8px 4px; }
-.ap-cast-new .ap-create-tools { display: flex; align-items: center; gap: 4px; }
 .ap-ui .ap-cast-new .ap-create-tools .ap-chip-button { margin: 0; }
 .ap-cast-new .ap-create > .ap-field-error { margin: 0; }
 /* a figure's lamp is a dot on its face's shoulder (the library's outfit lamp): a button
@@ -5373,35 +5076,20 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-ui button.ap-voice-play[data-state=error] { color: var(--ap-warn); }
 
 .ap-voice-page { min-width: 0; padding-bottom: 8px; }
-.ap-voice-saving { display: inline-flex; margin-left: auto; --fork-spinner-size: 16px; }
 .ap-voice-page > .ap-voice-error { position: sticky; top: 0; z-index: 2; margin: 0 0 12px; background: var(--fk-current-bgSolid, Canvas); }
 
 /* The current voice: disc · name (⋯) · how it speaks · ⚠; then 配音语言 and the 试听 line — the page's focal point. */
-.ap-voice-hero { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 16px 20px; padding: 4px 0 24px; }
 .ap-voice-hero > .ap-voice-props, .ap-voice-hero > .ap-voice-try, .ap-voice-hero > .ap-voice-try-error, .ap-voice-hero > .ap-notice { grid-column: 1 / -1; }
-.ap-voice-id { display: grid; justify-items: start; gap: 4px; min-width: 0; }
-.ap-voice-name-row { display: flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; }
 /* 「旁白声音正在用这个声音」: the figure 通用声音 / 旁白 point at (its ⋯ › 用作…). */
-.ap-voice-uses { margin: 0; font-size: var(--fork-fs-meta); color: var(--fork-ink-3); }
 /* m6: 还没有选择配音来源 is a row of its own under the 配音来源 title, above the sources. */
-.ap-voice-ways-hint { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 6px; }
 .ap-voice-ways-hint:not(:has(> .ap-voice-warn)) { display: none; }
-.ap-voice-ways-hint-narrow { display: none; }
 @media (max-width: 520px) {
   .ap-voice-ways-action > .ap-voice-warn { display: none; }
   .ap-voice-ways-hint, .ap-voice-ways-hint:not(:has(> .ap-voice-warn)), .ap-voice-ways-hint-narrow { display: flex; }
 }
-.ap-voice-name { min-width: 0; overflow: hidden; font-size: var(--fork-fs-title); font-weight: 600; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
 .ap-voice-hero.is-empty .ap-voice-name { color: var(--fork-ink-2); font-weight: 500; }
 .ap-ui input.ap-voice-name-input { width: min(320px, 100%); height: 32px; font-size: 16px; font-weight: 600; }
 .ap-voice-line { color: var(--fork-ink-2); font-size: var(--fork-fs-body); line-height: 1.5; }
-.ap-voice-disc { display: flex; align-items: center; justify-content: center; gap: 3px; width: 64px; height: 64px; border-radius: 50%;
-  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--figure-color, var(--fork-accent)) 20%, var(--fk-current-bgSolid, Canvas)), color-mix(in srgb, var(--figure-color, var(--fork-accent)) 42%, var(--fk-current-bgSolid, Canvas)));
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--figure-color, var(--fork-accent)) 55%, var(--fk-current-bgSolid, Canvas)); color: color-mix(in srgb, var(--figure-color, var(--fork-accent)) 62%, var(--fork-ink)); }
-.ap-voice-disc > i { display: block; width: 4px; height: 8px; border-radius: 2px; background: currentColor; transform-origin: center; }
-.ap-voice-disc > i:nth-child(2), .ap-voice-disc > i:nth-child(4) { height: 16px; }
-.ap-voice-disc > i:nth-child(3) { height: 24px; }
-.ap-voice-disc[data-empty] { background: var(--fk-current-bgSolid, Canvas); box-shadow: inset 0 0 0 1.5px var(--ap-border-strong); color: var(--fork-ink-2); }
   :root:not([data-dsh-motion="reduced"]) .ap-voice-disc[data-playing] > i { animation: ap-voice-wave .8s ease-in-out infinite alternate; }
   :root:not([data-dsh-motion="reduced"]) .ap-voice-disc[data-playing] > i:nth-child(2n) { animation-delay: -.4s; }
   :root:not([data-dsh-motion="reduced"]) .ap-voice-disc[data-playing] > i:nth-child(3) { animation-delay: -.2s; }
@@ -5410,13 +5098,11 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 /* 配音语言 and the 调音 parameters are InlineGrid rows — label (?) and
    value on one line; a ⚠ under the value wraps inside the value column. */
 .fork-inline-grid.ap-voice-props, .fork-inline-grid.ap-voice-tune-props { margin: 0; }
-.ap-voice-try { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ap-ui input.ap-voice-try-text { flex: 1; min-width: 0; height: 32px; }
 .ap-ui button.ap-voice-go { flex: none; gap: 6px; height: 32px; min-height: 0; padding: 0 18px 0 14px; border: 0; border-radius: 16px; background: var(--fork-accent-fill, var(--fork-accent)); color: var(--fork-on-accent, #fff); font-weight: 600; }
 .ap-ui button.ap-voice-go:hover:not(:disabled) { background: var(--fork-accent-fill, var(--fork-accent)); box-shadow: 0 2px 10px color-mix(in srgb, var(--fork-accent) 32%, var(--fk-current-bgSolid, Canvas)); }
 .ap-voice-go .ap-glyph { width: 14px; height: 14px; }
 .ap-voice-go .fork-spinner { --fork-spinner-size: 14px; }
-.ap-voice-try-error { margin: 0; }
 .ap-voice-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--emotion-color, var(--fork-ink-2)); }
 /* the voice's own language is marked in the menu; the ⚠ sits on the control's line. */
 .ap-voice-warn { display: inline-flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; min-height: 24px; padding: 2px 10px 2px 8px; border-radius: 12px;
@@ -5424,20 +5110,14 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-voice-warn .ap-glyph { flex: none; width: 14px; height: 14px; }
 .ap-ui .ap-voice-warn button.ap-link { min-height: 20px; margin: 0 -4px 0 2px; padding: 0 6px; color: inherit; font-weight: 600; text-decoration: underline; }
 .ap-voice-line-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
-.ap-voice-empty { margin: 4px 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 
 /* The ways: hairline rows that open in place (title · 使用中 · summary · chevron). */
-.ap-voice-ways { border-top: 1px solid var(--ap-border); }
-.ap-voice-way { border-bottom: 1px solid var(--ap-border); }
 /* one hairline between blocks — the last source has none
    (the next section's own rule follows), and the 试听 line reads as text (underline on hover / focus only, §三.4) so it never
    sits right above the 配音来源 rule. */
-.ap-voice-ways > .ap-voice-way:last-child { border-bottom: 0; }
 .ap-ui button.ap-voice-way-head, .ap-ui button.ap-voice-subhead { display: flex; justify-content: flex-start; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--fork-ink); font-size: var(--fork-fs-body); font-weight: 600; text-align: left; }
-.ap-voice-way-heading { display: flex; align-items: center; gap: 8px; }
 /* a way with a (?) — title · (?) · 使用中 … summary · chevron; the head button's ::after covers the
    whole row so a click anywhere toggles it, the (?) stays above. */
-.ap-voice-way-heading.has-help { position: relative; gap: 10px; min-height: 48px; padding: 0 2px; }
 .ap-ui .ap-voice-way-heading.has-help button.ap-voice-way-head { position: static; width: auto; min-height: 48px; padding: 0; }
 .ap-ui .ap-voice-way-heading.has-help button.ap-voice-way-head::after { content: ''; position: absolute; inset: 0; }
 .ap-voice-way-heading.has-help > .fork-help-tip, .ap-voice-way-heading.has-help > .ap-help-anchor { position: relative; z-index: 1; margin-left: -6px; }
@@ -5447,17 +5127,12 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-voice-way-heading.has-help:has(> button.ap-voice-way-head[aria-expanded=true]) > .ap-glyph { transform: rotate(180deg); }
 :root:not([data-dsh-motion="reduced"]) .ap-voice-way-heading.has-help > .ap-glyph { transition: transform .15s; }
 /* Fish 声音 (voice-source-ui): the search / paste-an-ID box on top, then one list of 5 rows and 「显示更多」. */
-.ap-voice-fish { display: grid; gap: 12px; min-width: 0; }
 .ap-ui button.ap-voice-way-head:hover:not(:disabled), .ap-ui button.ap-voice-subhead:hover:not(:disabled) { background: none; color: var(--fork-accent); }
 .ap-ui button.ap-voice-way-head:focus-visible, .ap-ui button.ap-voice-subhead:focus-visible { outline-offset: -2px; }
-.ap-voice-way-sum { margin-left: auto; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 400; font-variant-numeric: tabular-nums; }
 .ap-voice-way-head > .ap-glyph, .ap-voice-subhead > .ap-glyph { flex: none; width: 14px; height: 14px; color: var(--fork-ink-2); }
 .ap-voice-way-head[aria-expanded=true] > .ap-glyph, .ap-voice-subhead[aria-expanded=true] > .ap-glyph { transform: rotate(180deg); }
-.ap-voice-way-body { display: grid; gap: 12px; min-width: 0; padding: 0 0 20px; }
 /* 配音来源 is one choice — a radio-like dot before each way (filled for the one in use),
    its state or summary on the right (⚠ in the warning colour), the open way's settings indented under its name. */
-.ap-voice-way-dot { flex: none; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--fork-ink-3); border-radius: 50%; }
-.ap-voice-way[data-current] .ap-voice-way-dot { border: 4px solid var(--fork-accent); }
 /* the radio is its own control above the row's open/close hit area (the head's ::after);
    30px (36px on touch) around the 14px dot, pulled back by negative margins so the row does not move. */
 .ap-ui .ap-voice-way-heading button.ap-voice-way-radio { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 30px; height: 30px; min-height: 0; margin: 0 -8px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
@@ -5465,27 +5140,18 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-ui .ap-voice-way-heading button.ap-voice-way-radio[aria-checked=true], .ap-ui .ap-voice-way-heading button.ap-voice-way-radio:disabled { cursor: default; }
 .ap-ui .ap-voice-way-heading button.ap-voice-way-radio:focus-visible { outline: var(--fork-focus); outline-offset: -4px; }
 @media (pointer: coarse) { .ap-ui .ap-voice-way-heading button.ap-voice-way-radio { width: 36px; height: 36px; margin: 0 -11px; } }
-.ap-voice-way[data-current] .ap-voice-way-title { color: var(--fork-accent); }
 .ap-voice-way-sum.is-warn { display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--ap-warn) 80%, var(--fork-ink)); }
 .ap-voice-way-sum.is-warn > .ap-glyph { flex: none; width: 14px; height: 14px; }
 /* 可用 carries the same green dot as 配音后端. */
 .ap-voice-way-sum.is-ok::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--fork-state-card); vertical-align: 1px; }
-.ap-voice-way-pad { flex: none; width: 14px; }
-.ap-voice-way-heading.has-help > .ap-voice-way-action { position: relative; z-index: 1; flex: none; }
-.ap-voice-ways .ap-voice-way-sum { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; }
-.ap-voice-ways .ap-voice-way-title { min-width: 0; overflow-wrap: anywhere; }
 /* Narrow: the state stays at the row's right and wraps only when it does not fit (owner: no horizontal scrolling, never a scrollbar). */
 @media (max-width: 520px) {
   .ap-voice-ways .ap-voice-way-heading { flex-wrap: wrap; row-gap: 0; }
   .ap-voice-ways .ap-voice-way-sum { white-space: normal; }
   .ap-voice-ways .ap-voice-way-action { margin-left: auto; }
 }
-.ap-voice-ways .ap-voice-way-body { padding-left: 24px; }
-.ap-voice-ways-section .ap-voice-ways { border-top: 0; }
 /* 配音来源's own hints (nothing set up / no source chosen) and 「配音后端 ›」 on its title row. */
-.ap-voice-ways-action { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; min-width: 0; }
 /* What opens under a service row: 生成方式 · 模型 · 音色, one line each. */
-.ap-voice-source-props { min-width: 0; }
 .ap-voice-voice-row > .fork-inline-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .ap-voice-voice-row.is-needed button.ap-voice-pick { border-color: var(--ap-warn); }
 /* A filterable pick (配音语言 / 模型 / 音色): its search box on top of the menu, an option's ▶ at its end. */
@@ -5497,39 +5163,20 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-voice-pick-meta { margin-left: auto; padding-left: 12px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); white-space: nowrap; }
 .ap-voice-pick-meta + .ap-state-check { margin-left: 6px; }
 .ap-voice-pick-placeholder { color: var(--fork-ink-2); }
-.ap-voice-pick-foot { display: flex; justify-content: flex-end; padding: 4px 6px; border-top: 1px solid var(--ap-border); }
-.ap-voice-others .ap-voice-group:first-child { margin-top: 0; }
-.ap-voice-group { display: flex; align-items: center; margin: 4px 0 0; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 600; }
-.ap-voice-group:not(:first-child) { margin-top: 12px; }
 
 /* 推荐声音: tiles (name · gender / language · tone · marks), ▶ in the corner; the one in use carries the accent ring. */
-.ap-voice-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-.ap-voice-tile { position: relative; min-width: 0; }
 .ap-ui button.ap-voice-tile-main { display: grid; justify-content: stretch; justify-items: start; align-content: start; gap: 3px; width: 100%; height: 100%; min-height: 104px; padding: 12px 48px 12px 14px; border: 1px solid var(--ap-border-strong); border-radius: 14px;
   background: linear-gradient(160deg, color-mix(in srgb, var(--figure-color, var(--fork-accent)) 7%, var(--fk-current-bgSolid, Canvas)), var(--fk-current-bgSolid, Canvas) 70%); color: var(--fork-ink); text-align: left; white-space: normal; }
 .ap-ui button.ap-voice-tile-main:hover:not(:disabled) { border-color: color-mix(in srgb, var(--fork-accent) 55%, var(--fk-current-bgSolid, Canvas)); background: linear-gradient(160deg, color-mix(in srgb, var(--figure-color, var(--fork-accent)) 7%, var(--fk-current-bgSolid, Canvas)), var(--fk-current-bgSolid, Canvas) 70%); }
 .ap-ui button.ap-voice-tile-main[aria-pressed=true] { border-color: var(--fork-accent); box-shadow: 0 0 0 1px var(--fork-accent); }
-.ap-voice-tile-name { font-size: var(--fork-fs-body); font-weight: 600; line-height: 1.35; }
-.ap-voice-tile-meta, .ap-voice-tile-tags { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); line-height: 1.45; }
-.ap-voice-tile-marks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.ap-voice-tile-marks:empty { display: none; }
 .ap-voice-tile-marks .ap-tag { height: 20px; padding: 0 7px; font-size: var(--fork-fs-meta); }
 .ap-ui button.ap-voice-tile-play { position: absolute; top: 10px; right: 10px; }
 
 /* Rows chosen from a list (search results, online voices, pack voices, templates, local models). */
-.ap-voice-rows { margin: 0; padding: 0; list-style: none; }
-.ap-voice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 10px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--ap-border); }
-.ap-voice-row:last-child { border-bottom: 0; }
-.ap-voice-row-main { display: grid; justify-items: start; gap: 2px; min-width: 0; }
-.ap-voice-row-name { display: flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; font-size: var(--fork-fs-body); font-weight: 600; }
-.ap-voice-row-meta { max-width: 100%; overflow: hidden; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
 .ap-ui .ap-voice-row button.ap-chip-button { height: 30px; margin: 0; }
 .ap-ui .ap-voice-row button.ap-voice-use:is(:disabled, [aria-disabled=true]) { border-color: transparent; color: var(--fork-accent); filter: none; cursor: default; }
-.ap-voice-finder, .ap-voice-existing, .ap-voice-refs { display: grid; gap: 12px; min-width: 0; }
 /* 在线 TTS is a list of services — name · state ·
    chevron — each opening to its voices; flat rows under hairlines (no box), a dashed ＋ at the end adds a custom service. */
-.ap-voice-way-count { flex: none; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-weight: 400; font-variant-numeric: tabular-nums; }
-.ap-voice-search { display: flex; gap: 8px; }
 .ap-ui .ap-voice-search input { flex: 1; min-width: 0; height: 34px; }
 .ap-ui .ap-voice-search button.ap-voice-find { flex: none; gap: 6px; height: 34px; margin: 0; padding: 0 14px 0 12px; }
 .ap-voice-find .fork-spinner { --fork-spinner-size: 14px; }
@@ -5572,9 +5219,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
    centre) and amber title on its row, the same amber mark before the figure page's 声音 pill; its settings open with the
    missing field as the highlighted next step: the empty clip list's ＋ (accent fill), the 使用 / 用这个模型 buttons, an empty
    「默认」 pool chip (amber dashed). */
-.ap-voice-way[data-incomplete] .ap-voice-way-dot, .ap-voice-pending { border: 1.5px solid var(--ap-warn); background: radial-gradient(circle, var(--ap-warn) 0 2.5px, transparent 3px); }
-.ap-voice-way[data-incomplete] .ap-voice-way-title { color: color-mix(in srgb, var(--ap-warn) 80%, var(--fork-ink)); }
-.ap-voice-pending { flex: none; box-sizing: border-box; width: 12px; height: 12px; margin-right: 2px; border-radius: 50%; }
 .ap-clip-add[data-needed] { height: 56px; border-color: var(--fork-accent); background: var(--fork-accent-soft); color: var(--fork-accent); }
 .ap-clip-add[data-needed] .ap-glyph { width: 20px; height: 20px; }
 .ap-ui .ap-voice-way-body[data-needed] .ap-voice-row button.ap-voice-use:not([aria-disabled=true]) { border-color: var(--fork-accent); color: var(--fork-accent); }
@@ -5582,27 +5226,17 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 
 /* 声音预设 — every voice × preset of the pack as a tile (the figure's own carries the accent ring
    and its ⋯); the dashed ＋ tile saves the current settings as a new preset; parameters open below via ⋯ → 调整参数. */
-.ap-voice-presets-wrap { display: grid; gap: 12px; min-width: 0; }
 .ap-ui .ap-voice-preset button.ap-voice-tile-main { min-height: 72px; }
 .ap-ui button.ap-voice-tile-main[aria-checked=true] { border-color: var(--fork-accent); box-shadow: 0 0 0 1px var(--fork-accent); }
-.ap-voice-tile-menu { position: absolute; top: 8px; right: 8px; }
-.ap-voice-preset-rename { display: grid; align-content: start; gap: 6px; min-height: 72px; padding: 12px 14px; border: 1px solid var(--fork-accent); border-radius: 14px; box-shadow: 0 0 0 1px var(--fork-accent); }
 .ap-ui .ap-voice-preset-rename input.ap-voice-preset-name-input { width: 100%; height: 30px; }
-.ap-voice-preset-add-row { display: grid; min-width: 0; }
 .ap-ui button.ap-voice-preset-add { width: 100%; height: 100%; min-height: 72px; padding: 0; border: 1.5px dashed var(--ap-border-strong); border-radius: 14px; background: none; color: var(--fork-ink-2); }
 .ap-ui button.ap-voice-preset-add:hover:not(:disabled) { border-color: var(--fork-accent); background: none; color: var(--fork-accent); }
 .ap-voice-preset-add .ap-glyph { width: 16px; height: 16px; }
 .ap-voice-tune-row > .fork-inline-value > .ap-tune { flex: 0 1 320px; min-width: 0; }
 .ap-slider output.ap-tune-value { width: 52px; }
-.ap-voice-na { color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
-.ap-voice-bymood { margin-top: 4px; border-top: 1px solid var(--ap-border); }
 .ap-ui button.ap-voice-subhead { min-height: 44px; font-size: var(--fork-fs-body); }
 /* 按差分调音: title → count → (?) on one line; the toggle no longer spans the row. */
-.ap-voice-subhead-row { display: flex; align-items: center; gap: 4px; }
 .ap-ui .ap-voice-subhead-row > button.ap-voice-subhead { width: auto; flex: 0 1 auto; min-width: 0; }
-.ap-voice-moods { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 4px 28px; margin: 0; padding: 0 0 4px; list-style: none; }
-.ap-voice-mood-row { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-.ap-voice-mood-name { min-width: 3em; font-size: var(--fork-fs-body); }
 .ap-voice-mood-row > .ap-popover-anchor { margin-left: auto; }
 .ap-voice-dialog { width: min(460px, 100%); }
 
@@ -5769,19 +5403,13 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .ap-figure-editor[data-tab="voice"] > .ap-figure-stage { display: none; }
   .ap-voice-page > .ap-voice-error { top: 60px; }
   /* m5: as compact as the approved mockup — 44 px rows, one-line clips, the 试听 line on one row. */
-  .ap-voice-hero { grid-template-columns: 44px minmax(0, 1fr); gap: 8px 12px; padding-bottom: 14px; }
-  .ap-voice-disc { width: 44px; height: 44px; }
-  .ap-voice-name { font-size: 16px; }
   .ap-voice-lang-row > .fork-inline-value > .ap-voice-warn { flex: 1 1 100%; }
-  .ap-voice-try { gap: 6px; }
   .ap-ui input.ap-voice-try-text { flex: 1 1 auto; height: 36px; font-size: 14px; }
   .ap-voice-mood-anchor { flex: none; }
   .ap-ui button.ap-voice-go { height: 36px; padding: 0 14px 0 12px; font-size: 14px; }
   .ap-ui button.ap-voice-way-head { min-height: 44px; font-size: 15px; }
-  .ap-voice-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .ap-ui button.ap-voice-tile-main { min-height: 112px; padding: 12px 44px 12px 12px; }
   .ap-ui button.ap-voice-tile-play { top: 8px; right: 8px; width: 36px; height: 36px; }
-  .ap-voice-row { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; }
   .ap-ui .ap-voice-row button.ap-chip-button { height: 36px; padding: 0 12px; }
   .ap-ui .ap-voice-row button.ap-voice-play, .ap-ui .ap-voice-row button.ap-icon-button { width: 36px; height: 36px; }
   .ap-ui .ap-voice-search input, .ap-ui .ap-voice-search button.ap-voice-find { height: 36px; }
@@ -5794,7 +5422,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .ap-ui .ap-clip-menu .ap-icon-button, .ap-ui .ap-clip-lang button.ap-voice-pick { min-height: 36px; }
   .ap-clip-add { height: 44px; }
   .ap-voice-tune-row > .fork-inline-value > .ap-tune { flex: 1; }
-  .ap-voice-moods { grid-template-columns: minmax(0, 1fr); }
   .ap-ui .ap-voice-tile-menu .ap-icon-button { width: 36px; height: 36px; }
   .ap-ui .ap-voice-preset button.ap-voice-tile-main, .ap-ui button.ap-voice-preset-add { min-height: 84px; }
 }
@@ -6166,11 +5793,9 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
    art (an outfit's in a tint of the figure colour, an emotion's in its own colour), a 3px inset ring when selected, and
    one badge — a small frosted pill on the tile's top-left corner inside the art (「开场」, 「默认」). */
 .ap-outfit-art, .ap-face-art { border-radius: 12px; }
-.ap-map-state-art { border-radius: 10px; }
 .ap-outfit-art { --tile-ring: color-mix(in srgb, var(--figure-color, var(--fork-accent)) 40%, transparent); }
 .ap-outfit-art::after, .ap-map-state-art::after { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--tile-ring, color-mix(in srgb, var(--fork-ink) 14%, transparent)); pointer-events: none; transition: box-shadow .15s; }
 .ap-outfit-face[aria-checked=true] .ap-outfit-art::after { box-shadow: inset 0 0 0 3px var(--fork-accent); }
-.ap-map-state[aria-checked=true] .ap-map-state-art::after { box-shadow: inset 0 0 0 3px var(--fork-accent); }
 .ap-emotion-detail .ap-map-state[aria-checked=true] .ap-map-state-art::after { box-shadow: inset 0 0 0 3px var(--detail-color, var(--fork-accent)); }
 .ap-outfit-add .ap-outfit-art::after, .ap-map-state-add .ap-map-state-art::after { content: none; }
 /* 「默认」 — a CG's default variant — is one element badge (it carries a tooltip). The figure editor no longer shows one
@@ -6179,7 +5804,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   background: var(--fk-current-bgSolid, Canvas); color: var(--fork-ink); box-shadow: 0 1px 3px #00000024;
   font-size: 10px; font-weight: 600; line-height: 15px; letter-spacing: .02em; white-space: nowrap; }
 .ap-tile-badge.is-inline { position: static; pointer-events: auto; background: var(--fork-hover); box-shadow: none; }
-.ap-emotion-rest { display: none; }
 /* A picture that could not be loaded (after one retry) is an empty dashed slot, never an endless spinner. */
 .ap-art-missing { position: absolute; z-index: 1; inset: 0; box-sizing: border-box; border: 1.5px dashed var(--ap-border-strong); border-radius: inherit; background: var(--fk-current-bgSolid, Canvas); }
 .ap-stand.ap-stand-missing { display: grid; place-items: center; color: var(--fork-ink-3, var(--fork-ink-2)); }
@@ -6376,7 +6000,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-ui button.ap-pick-pill.ap-quiet-pick:is(:hover, [aria-expanded=true]):not(:disabled) { background: var(--fork-hover); }
 .ap-ui .ap-clip-lang button.ap-pick-pill.ap-quiet-pick { height: 28px; font-size: var(--fork-fs-meta); }
 .ap-voice-mood-row > .ap-popover-anchor { min-width: 0; margin-left: 8px; }
-.ap-voice-mood-row .ap-voice-mood-name { min-width: 4em; }
 .ap-ui :is(input.ap-voice-preset-name-input) { padding: 0 6px; }
 /* a switch in a 「label value」 row sits right after its label, in the value
    column like every other inline value — never pushed to the far edge. */

@@ -43,12 +43,12 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         }) : [];
         const computedTabs = isPlayPanel ? buildCandidateTabs(normalizedItems, isScriptMode) : { hasTabs: false, tabs: [], current: { key: "featured", kind: "featured", items: [] } };
         const computedCurrentTab = computedTabs.hasTabs ? (computedTabs.tabs.find(function (tab) { return tab.key === activeTab; }) || computedTabs.tabs[0]) : computedTabs.current;
-        const questionTabsSliding = useSlidingIndicator(questionTabsRef, computedCurrentTab ? computedCurrentTab.key : "", {
+        const questionTabsSliding = typeof useSlidingIndicator === "function" ? useSlidingIndicator(questionTabsRef, computedCurrentTab ? computedCurrentTab.key : "", {
             enabled: Boolean(isPlayPanel && computedTabs.hasTabs && expanded),
             variant: "pill",
             selector: 'button[role="tab"][aria-selected="true"]',
             deps: [computedTabs.tabs.length, expanded],
-        });
+        }) : { element: null };
         React.useEffect(function () {
             if (!isPlayPanel || !computedTabs.hasTabs || !expanded) {
                 prevTabKeyRef.current = null;
@@ -144,6 +144,18 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             if (buttons[nextIndex]) buttons[nextIndex].focus();
         }
         const hasContent = tabs.hasTabs || visibleItems.length > 0;
+        const CandidateCard = typeof tavernModernUi !== "undefined" && tavernModernUi?.workbenches?.PlayInteractionPanels?.CandidateQuestionCardUi;
+        if (CandidateCard) return h(CandidateCard, {
+            title: (globalThis.__dshTavernT?.("playInteractionPanels.1476c61c") ?? "接下来的行动"), summary: summary,
+            expanded: expanded, hasContent: hasContent,
+            toggleLabel: expanded ? (globalThis.__dshTavernT?.("playInteractionPanels.185dfae3") ?? "收起行动列表") : (globalThis.__dshTavernT?.("playInteractionPanels.146d0b1c") ?? "展开行动列表"),
+            tablistLabel: (globalThis.__dshTavernT?.("playInteractionPanels.7c282dd9") ?? "行动视角切换"), directMode: directMode,
+            tabsRef: questionTabsRef, bodyRef: questionBodyRef, slidingIndicator: questionTabsSliding.element,
+            tabs: tabs.hasTabs ? tabs.tabs.map(function (tab) { return { key: tab.key, kind: tab.kind, label: tab.label, selected: tab.key === currentTab.key, hasPicked: (tab.kind !== "featured" || tab.custom) && tab.items.some(function (item) { return added.includes(item.index); }) }; }) : [],
+            items: visibleItems.map(function (item) { return { index: item.index, text: item.text, type: item.type, actorAttr: item.actor || (Array.isArray(item.actors) && item.actors.length ? item.actors.join(",") : undefined), isAdded: added.includes(item.index), badges: candidateItemBadges(item, currentTab.kind) }; }),
+            onToggle: function () { setExpanded(!expanded); }, onSelectTab: setActiveTab, onTabKeyDown: onTabKeyDown, onPick: pick,
+            pickTitle: function (item) { return directMode ? (globalThis.__dshTavernT?.("playInteractionPanels.a9319c09") ?? "立即发送此行动") : (item.isAdded ? (globalThis.__dshTavernT?.("playInteractionPanels.7a8dbb79") ?? "从输入框移除") : (globalThis.__dshTavernT?.("playInteractionPanels.0751177a") ?? "追加到输入框")); }
+        });
         return h("div", { className: "dsh-tavern-question dsh-tavern-candidate-question" + (expanded ? "" : " collapsed") },
             h("div", { className: "dsh-tavern-question-head", role: "button", tabIndex: 0, "aria-expanded": expanded ? "true" : "false", onClick: function () { setExpanded(!expanded); }, onKeyDown: function (event) { if (event.target === event.currentTarget && !event.isComposing && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setExpanded(!expanded); } } },
                 h("span", null, (globalThis.__dshTavernT?.("playInteractionPanels.1476c61c") ?? "接下来的行动")),
