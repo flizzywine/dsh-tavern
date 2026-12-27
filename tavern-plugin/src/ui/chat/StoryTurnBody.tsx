@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { Badge, Button, Dialog, Inline, Stack, Text } from '@dsh-tavern/ui'
 import { projectDisplayParts } from '../../../lib/domain/display-source.js'
+import { resolveMediaUrl } from '../mobile/platform.ts'
 import { CardHtmlFrame, type SlashExecutor } from './CardHtmlFrame.tsx'
 
 export type ChatPluginMarker = {
@@ -77,7 +78,7 @@ function renderBasicMarkdown(text: string): React.ReactNode {
       return (
         <img
           key={idx}
-          src={imgMatch[2]}
+          src={resolveMediaUrl(imgMatch[2])}
           alt={imgMatch[1] || '配图'}
           loading="lazy"
         />
@@ -180,14 +181,14 @@ export function StoryTurnBody({
                   return (
                     <img
                       key={`media-${idx}`}
-                      src={item.url}
+                      src={resolveMediaUrl(item.url)}
                       alt={item.alt || item.label || '配图'}
                       loading="lazy"
                     />
                   )
                 }
                 if (item?.url && (item.kind === 'audio' || /^audio\//i.test(item.mime || ''))) {
-                  return <audio key={`media-${idx}`} controls src={item.url} />
+                  return <audio key={`media-${idx}`} controls src={resolveMediaUrl(item.url)} />
                 }
                 return null
               })}

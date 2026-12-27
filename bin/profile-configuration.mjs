@@ -42,7 +42,7 @@ function uniqueStrings(values) {
   return result
 }
 
-export function mergeProfileManifest({ source, current = {}, pluginPath, dataRoot, host, dshVersion, previousLaunchers = [], mobileLayout = process.env.DSH_TAVERN_MOBILE_LAYOUT === '1' }) {
+export function mergeProfileManifest({ source, current = {}, pluginPath, dataRoot, host, dshVersion, previousLaunchers = [], mobileLayout = process.env.DSH_TAVERN_MOBILE_LAYOUT === '1', thinMobileShell = process.env.DSH_TAVERN_THIN_MOBILE_SHELL === '1' }) {
   const sourceDocument = object(source)
   const currentDocument = object(current)
   const sourceDsh = { ...object(sourceDocument.dsh) }
@@ -59,10 +59,18 @@ export function mergeProfileManifest({ source, current = {}, pluginPath, dataRoo
   // CLI ships none, so a layout the user installed there is left alone — unless
   // the CLI runs inside the self-contained Android APK (DSH_TAVERN_MOBILE_LAYOUT=1).
   const desktop = host === 'desktop' || host === 'next'
-  const selectedLayout = host === 'android' || (host === 'cli' && mobileLayout) ? 'dsh-web-mobile' : desktop ? 'dsh-pocket' : null
-  const excludedHostBundles = selectedLayout
-    ? ['dsh-pocket', 'dsh-web-mobile', '@dsh-external/dsh-mobile-nav'].filter(name => name !== selectedLayout)
-    : []
+  const selectedLayout = thinMobileShell && !desktop
+    ? null
+    : host === 'android' || (host === 'cli' && mobileLayout)
+      ? 'dsh-web-mobile'
+      : desktop
+        ? 'dsh-pocket'
+        : null
+  const excludedHostBundles = thinMobileShell && !desktop
+    ? ['dsh-pocket', 'dsh-web-mobile', '@dsh-external/dsh-mobile-nav']
+    : selectedLayout
+      ? ['dsh-pocket', 'dsh-web-mobile', '@dsh-external/dsh-mobile-nav'].filter(name => name !== selectedLayout)
+      : []
   // The installer re-adds its bundled launcher from the installed source.
   // Drop previous official and NEXT launchers before the profiles are composed.
   excludedHostBundles.push(...previousLaunchers)

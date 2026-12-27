@@ -43,6 +43,7 @@ import { ContextCompactionSection } from './settings/ContextCompaction.tsx'
 import { ModelProvidersPage } from './mobile/ModelProvidersPage.tsx'
 import { HostPreferencesPage, applyThemePreference, readThemePreference } from './mobile/HostPreferencesPage.tsx'
 import { MobileStageClientWait, MobileStageSurface } from './mobile/StageSurface.tsx'
+import { createPlatformBridge, resolveMediaUrl } from './mobile/platform.ts'
 import { CardHtmlFrame } from './chat/CardHtmlFrame.tsx'
 import { StoryTurnBody } from './chat/StoryTurnBody.tsx'
 import { MobilePersistentStatusRuntime, MobileCardAppDock } from './chat/CardRuntimePanels.tsx'
@@ -111,6 +112,8 @@ export const mobile = {
   HostPreferencesPage,
   MobileStageClientWait,
   MobileStageSurface,
+  createPlatformBridge,
+  resolveMediaUrl,
   applyThemePreference,
   readThemePreference,
 }

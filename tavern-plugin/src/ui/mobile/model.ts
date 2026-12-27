@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import type { ChatPluginExtensions } from '../chat/StoryTurnBody'
+import type { PlatformBridge } from './platform'
 import type { Session as Game, Preview } from '../directory/adapter'
 export type { Game }
 export type Row = {
@@ -56,6 +57,7 @@ export type MobileAdapter = {
   project: (story: Story) => Array<Row & { hidden?: boolean; streaming?: boolean; text: string }>
   markdown?: (text: string) => ReactNode
   extensions?: ChatPluginExtensions
+  platform?: PlatformBridge
 }
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 export const titleOf = (game: Game) => game.title || game.cardName || '未命名会话'

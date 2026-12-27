@@ -351,6 +351,7 @@ function keyboardPadPx(keyboard, shellHeight) {
 }
 
 function installVisualViewportPin(doc) {
+    if (typeof mobileEnabled !== "undefined" && mobileEnabled) return function () {};
     const view = doc && doc.defaultView;
     if (!view || !doc.documentElement) return function () {};
     const html = doc.documentElement;

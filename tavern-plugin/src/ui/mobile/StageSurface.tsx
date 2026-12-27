@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Alert, Badge, Button, Card, Icon, Inline, Section, Stack, Text } from '@dsh-tavern/ui'
 import { TavernUiRoot, useTavernBridge } from '../bridge.tsx'
+import { resolveMediaUrl } from './platform.ts'
 import { errorText, type MobileAdapter } from './model'
 
 type StageStatus = {
@@ -185,7 +186,7 @@ export function MobileStageSurface({
           <Stack gap={8}>
             {direction.background?.url && (
               <img
-                src={direction.background.url}
+                src={resolveMediaUrl(direction.background.url)}
                 alt={direction.background.label || '舞台背景'}
                 style={{ width: '100%', borderRadius: 8, objectFit: 'cover', maxHeight: 220 }}
               />
@@ -196,7 +197,7 @@ export function MobileStageSurface({
                   <Stack key={fig.id || idx} gap={4}>
                     {fig.url && (
                       <img
-                        src={fig.url}
+                        src={resolveMediaUrl(fig.url)}
                         alt={fig.name || '角色立绘'}
                         style={{ height: 140, borderRadius: 6, objectFit: 'contain' }}
                       />
@@ -211,7 +212,7 @@ export function MobileStageSurface({
                 ))}
               </Inline>
             )}
-            {direction.bgm?.url && <audio controls src={direction.bgm.url} />}
+            {direction.bgm?.url && <audio controls src={resolveMediaUrl(direction.bgm.url)} />}
             {(direction.speaker || direction.line) && (
               <Stack gap={4}>
                 {direction.speaker && <Text variant="bodyStrong">{direction.speaker}</Text>}

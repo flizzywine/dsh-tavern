@@ -30,6 +30,7 @@ function mobileAdapter(ctx) {
         project: tavernStoryTranscriptRows,
         markdown: text => React.createElement(tavernModernUi.HostMarkdown, { text }),
         extensions: typeof tavernUiExtensions !== "undefined" ? tavernUiExtensions : undefined,
+        platform: tavernModernUi.mobile.createPlatformBridge(),
         subscribePages: mobilePages.subscribe,
         pages() {
             const pages = mobilePages.pages();

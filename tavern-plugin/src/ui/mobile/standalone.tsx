@@ -3,6 +3,7 @@ import { createSession, followSession, post, archives } from './transport'
 import React from 'react'
 import { TavernUiRoot, type TavernClientBridge } from '../bridge'
 import { MobileShell } from './MobileShell'
+import { createPlatformBridge } from './platform'
 import { command, errorText, type MobileAdapter } from './model'
 
 // No credentials, storage or alternate API origin. The authenticated server
@@ -68,8 +69,10 @@ export function Standalone(
     ...api,
     ...props,
     ...props.workbenches(api),
+    platform: createPlatformBridge(),
     watch: followSession(props.clean),
   }))
+  React.useEffect(() => adapter.platform?.attachAudioLifecycle(), [adapter])
   const [error, fail] = React.useState('')
   React.useEffect(() => {
     let starting = false
