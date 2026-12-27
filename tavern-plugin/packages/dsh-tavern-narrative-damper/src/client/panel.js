@@ -1,10 +1,3 @@
-function TndSegmented({ label, value, options, disabled, onChange }) {
-  return h(kit.Segmented, {
-    'aria-label': label, value, disabled, onValueChange: onChange, size: 'sm',
-    options: options.map(([value, label]) => ({ value, label }))
-  })
-}
-
 // 文本 / 数字输入：编辑中留草稿，回车或失焦提交；宿主要求的边界在这里先收紧一次。
 function TndField({ kind = 'text', label, value, placeholder, unit, inline, multiline, secret, maxLength, min, max, step, integer, disabled, validate, onCommit }) {
   const [draft, setDraft] = useState(value === undefined || value === null ? '' : String(value))
@@ -253,34 +246,40 @@ function TndGamePanel({ ui, gameId }) {
             onChange: value => { void savePatch({ showTurnStatus: value }) }
           })),
 
-        h(WorkbenchField, {
-          label: (globalThis.__dshTavernT?.("narrativeDamperPanel.6dee474a") ?? "判定模式"),
+        h(WorkbenchRow, {
+          title: (globalThis.__dshTavernT?.("narrativeDamperPanel.6dee474a") ?? "判定模式"),
           help: TND_HELP.judgeMode,
-          hint: (config.judgeMode || 'roleplay') === 'author'
+          sub: (config.judgeMode || 'roleplay') === 'author'
             ? (globalThis.__dshTavernT?.("narrativeDamperPanel.3c25e0bf") ?? "当前：可为任意角色落笔与切镜头，仅拦截与既定设定矛盾的吃书")
             : (globalThis.__dshTavernT?.("narrativeDamperPanel.50d3f5d5") ?? "当前：你只控制主角，替 NPC 落笔反应或调用场外情报会被剥离")
         },
-          h(TndSegmented, {
+          h(kit.Select, {
             label: (globalThis.__dshTavernT?.("narrativeDamperPanel.6dee474a") ?? "判定模式"),
             disabled,
             value: config.judgeMode || 'roleplay',
-            options: [['roleplay', (globalThis.__dshTavernT?.("narrativeDamperStatus.0ac31384") ?? "角色扮演")], ['author', (globalThis.__dshTavernT?.("narrativeDamperPanel.1b55aa52") ?? "写作 · 上帝视角")]],
-            onChange: value => { void savePatch({ judgeMode: value }) }
+            options: [
+              { value: 'roleplay', label: (globalThis.__dshTavernT?.("narrativeDamperStatus.0ac31384") ?? "角色扮演") },
+              { value: 'author', label: (globalThis.__dshTavernT?.("narrativeDamperPanel.1b55aa52") ?? "写作 · 上帝视角") }
+            ],
+            onValueChange: value => { void savePatch({ judgeMode: value }) }
           })),
 
-        h(WorkbenchField, {
-          label: (globalThis.__dshTavernT?.("narrativeDamperPanel.adec3a33") ?? "阻尼模式"),
+        h(WorkbenchRow, {
+          title: (globalThis.__dshTavernT?.("narrativeDamperPanel.adec3a33") ?? "阻尼模式"),
           help: TND_HELP.mode,
-          hint: (config.mode || 'balanced') === 'strict'
+          sub: (config.mode || 'balanced') === 'strict'
             ? (globalThis.__dshTavernT?.("narrativeDamperPanel.b0f843ad") ?? "当前：慢热严苛（常规 ±3 / 突破 ±8，内部判定阈值自动再收紧 0.08）")
             : (globalThis.__dshTavernT?.("narrativeDamperPanel.875120a1") ?? "当前：标准拉扯（常规 ±5 / 突破 ±12，适合大多数恋爱与剧情向游玩）")
         },
-          h(TndSegmented, {
+          h(kit.Select, {
             label: (globalThis.__dshTavernT?.("narrativeDamperPanel.adec3a33") ?? "阻尼模式"),
             disabled,
             value: config.mode || 'balanced',
-            options: [['balanced', (globalThis.__dshTavernT?.("narrativeDamperPanel.17804b0f") ?? "标准拉扯（推荐）")], ['strict', (globalThis.__dshTavernT?.("narrativeDamperStatus.263245ab") ?? "慢热严苛")]],
-            onChange: value => { void savePatch({ mode: value }) }
+            options: [
+              { value: 'balanced', label: (globalThis.__dshTavernT?.("narrativeDamperPanel.17804b0f") ?? "标准拉扯（推荐）") },
+              { value: 'strict', label: (globalThis.__dshTavernT?.("narrativeDamperStatus.263245ab") ?? "慢热严苛") }
+            ],
+            onValueChange: value => { void savePatch({ mode: value }) }
           })),
 
         h(WorkbenchRow, {

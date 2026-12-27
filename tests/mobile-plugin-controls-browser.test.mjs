@@ -143,9 +143,10 @@ test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和�
           if (capture) await page.screenshot({ path: capture + '/help-' + theme + '.png' })
           await page.keyboard.press('Escape')
           await page.getByRole('tooltip').waitFor({ state: 'hidden' })
-          const radio = page.getByRole('radio').first()
-          await radio.press('ArrowRight')
-          await page.getByRole('radio', { checked: true }).first().waitFor()
+          const judgeMode = page.getByRole('button', { name: /^判定模式 ·/ })
+          await judgeMode[touch ? 'tap' : 'click']()
+          await page.getByRole('menuitemradio', { name: '写作 · 上帝视角' })[touch ? 'tap' : 'click']()
+          assert.ok((await judgeMode.textContent()).includes('写作'))
         } else {
           await page.getByRole('tab', { name: id === 'fate-dice' ? '检定设置' : '设置', exact: true })[touch ? 'tap' : 'click']()
           const active = page.getByRole('tab', { selected: true }).first()
