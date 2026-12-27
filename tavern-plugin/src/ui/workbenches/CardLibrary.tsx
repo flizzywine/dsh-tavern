@@ -1,5 +1,5 @@
 import React, { useState, type ComponentProps, type ComponentType, type ReactNode } from 'react'
-import { ActionDock, SelectionBar, Button, DisclosureRow, Icon, List, ListItem, ListRow, IconButton, MediaSummary, Stack, PanelHeader, PanelPage, SubpageHeader, Text } from '@dsh-tavern/ui'
+import { ActionDock, Badge, SelectionBar, Button, DisclosureRow, EmptyState, Icon, Inline, List, ListItem, ListRow, IconButton, MediaSummary, Section, Stack, PanelHeader, PanelPage, SubpageHeader, Text } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 /** Unified page shell for 人物卡库 so its margins, background, and scroll match every other sidebar tab. */
@@ -93,4 +93,86 @@ function CardDetailSectionsUi(p: { packs: { id: string; name: string; note: stri
     </ListRow>)}</List></TavernUiRoot>
 }
 
-export const CardLibrary = { CardLibraryShellUi: LibraryPage, CardLibraryHeaderUi, CardBatchToolbarUi, CardTextFoldUi, CardDetailHeaderUi, CardDetailSectionsUi }
+type CardExtensionItem = {
+  key: string
+  kind: 'REGEX' | 'SCRIPT' | 'EXT'
+  title: string
+  preview: string
+  status?: string
+  statusTone?: 'neutral' | 'success'
+  tags?: string[]
+  renderBody: () => ReactNode
+}
+
+type CardMvuItem = {
+  key: string
+  kindLabel: string
+  name: string
+  enabled: boolean
+  enabledLabel: string
+  disabledLabel: string
+}
+
+function CardExtensionRowUi({ item }: { item: CardExtensionItem }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <DisclosureRow
+      label={item.title}
+      preview={item.preview}
+      open={open}
+      onToggle={() => setOpen(v => !v)}
+      action={item.status ? <Badge size="sm" tone={item.statusTone || 'neutral'}>{item.status}</Badge> : undefined}
+    >
+      <Stack gap={8}>
+        {item.tags && item.tags.length > 0 ? (
+          <Inline gap={4} wrap>
+            {item.tags.map((tag, idx) => <Badge key={idx} size="sm">{tag}</Badge>)}
+          </Inline>
+        ) : null}
+        {item.renderBody()}
+      </Stack>
+    </DisclosureRow>
+  )
+}
+
+function CardExtensionsPanelUi(p: {
+  groups: { key: string; title: string; items: CardExtensionItem[] }[]
+  mvuTitle: string
+  mvuItems: CardMvuItem[]
+  emptyText: string
+}) {
+  const hasAny = p.groups.some(g => g.items.length > 0) || p.mvuItems.length > 0
+  if (!hasAny) {
+    return <TavernUiRoot><EmptyState compact title={p.emptyText} /></TavernUiRoot>
+  }
+  return (
+    <TavernUiRoot>
+      <Stack gap={12}>
+        {p.groups.filter(g => g.items.length > 0).map(group => (
+          <Section key={group.key} variant="plain" title={group.title} badge={<Badge size="sm">{group.items.length}</Badge>}>
+            <Stack gap={4}>
+              {group.items.map(item => <CardExtensionRowUi key={item.key} item={item} />)}
+            </Stack>
+          </Section>
+        ))}
+        {p.mvuItems.length > 0 ? (
+          <Section variant="plain" title={p.mvuTitle} badge={<Badge size="sm">{p.mvuItems.length}</Badge>}>
+            <List>
+              {p.mvuItems.map(item => (
+                <ListRow key={item.key}>
+                  <ListItem as="div" compact title={item.name} description={item.kindLabel}>
+                    <Badge size="sm" tone={item.enabled ? 'success' : 'neutral'}>
+                      {item.enabled ? item.enabledLabel : item.disabledLabel}
+                    </Badge>
+                  </ListItem>
+                </ListRow>
+              ))}
+            </List>
+          </Section>
+        ) : null}
+      </Stack>
+    </TavernUiRoot>
+  )
+}
+
+export const CardLibrary = { CardLibraryShellUi: LibraryPage, CardLibraryHeaderUi, CardBatchToolbarUi, CardTextFoldUi, CardDetailHeaderUi, CardDetailSectionsUi, CardExtensionsPanelUi }

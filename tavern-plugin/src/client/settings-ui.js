@@ -163,6 +163,13 @@ function FloatingPanel(props) {
 // `face` replaces the「?」with a visible label of its own (a badge such as「主书」) whose meaning the text explains;
 // `faceClassName` styles it. `prefer: "up"` opens it above the trigger when it fits (a tip over the last row must not cover the buttons below).
 function HelpTip(props) {
+    if (!props.face && typeof tavernModernUi !== "undefined" && tavernModernUi && tavernModernUi.UI && tavernModernUi.UI.HelpTip) {
+        return React.createElement(tavernModernUi.UI.HelpTip, {
+            label: props.label || (globalThis.__dshTavernT?.("common.26670dda") ?? "说明"),
+            interactive: !!props.interactive,
+            side: props.prefer === "up" ? "top" : "bottom",
+        }, props.children);
+    }
     const h = React.createElement;
     const id = React.useId();
     const [open, setOpen] = React.useState(false);

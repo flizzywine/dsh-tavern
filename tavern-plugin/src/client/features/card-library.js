@@ -767,64 +767,92 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const mvuResources = cardExtensions.mvuResources || [];
 			const otherExtensions = cardExtensions.otherExtensions || [];
 			const extensionCount = Number(cardExtensions.extensionCount) || 0;
-			function extensionSectionTitle(title, count) {
-				return count ? h("div", { className: "dsh-tavern-preset-section-title" }, title + " · " + count) : null;
-			}
-			function extensionTags(items) {
-				return h("span", { className: "dsh-tavern-prompt-tags" }, items.filter(Boolean).map(function (item, index) { return h("span", { key: index, className: "dsh-tavern-prompt-tag" }, item); }));
-			}
-			function regexExtensionRow(item, index) {
-				const placement = item.placement && item.placement.length ? item.placement.join(", ") : (globalThis.__dshTavernT?.("common.55a04b58") ?? "未设置");
-				const snippet = String(item.findRegex || "").slice(0, 400).replace(/\s+/g, " ").trim() || (globalThis.__dshTavernT?.("common.eda73729") ?? "空查找规则");
-				const metadata = [
-					"placement: [" + placement + "]", "promptOnly: " + Boolean(item.promptOnly), "markdownOnly: " + Boolean(item.markdownOnly),
-					"runOnEdit: " + Boolean(item.runOnEdit), "substituteRegex: " + String(item.substituteRegex === null ? "null" : item.substituteRegex),
-					"minDepth: " + String(item.minDepth === null ? "null" : item.minDepth), "maxDepth: " + String(item.maxDepth === null ? "null" : item.maxDepth),
-					"trimStrings: " + JSON.stringify(item.trimStrings || [])
-				].join("\n");
-				return h(TavernLazyDetails, { key: item.ref || item.id || index, className: "dsh-tavern-prompt-row role-regex",
-					summary: h("summary", { className: "dsh-tavern-prompt-head" },
-						h("span", { className: "dsh-tavern-prompt-role" }, "REGEX"),
-						h("span", { className: "dsh-tavern-prompt-title" }, h("b", null, item.name), h("span", null, snippet), extensionTags([(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.034dbcae", { p0: placement }) : ("位置 " + placement)), item.promptOnly ? (globalThis.__dshTavernT?.("cardLibrary.df0f4fd5") ?? "仅提示词") : "", item.markdownOnly ? (globalThis.__dshTavernT?.("cardLibrary.b3f3ce1a") ?? "仅 Markdown") : "", item.runOnEdit ? (globalThis.__dshTavernT?.("common.25ecd07a") ?? "编辑时运行") : ""])),
-						h("span", { className: "dsh-tavern-prompt-state" + (item.enabled ? "" : " off") }, item.enabled ? (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭"))
-					),
-					render: function () { return h("div", { className: "dsh-tavern-regex-body" },
-						h("div", { className: "dsh-tavern-regex-label" }, (globalThis.__dshTavernT?.("common.c23292c1") ?? "查找正则")), h("pre", { className: "dsh-tavern-regex-code" }, item.findRegex || (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")),
-						h("div", { className: "dsh-tavern-regex-label" }, (globalThis.__dshTavernT?.("common.f56aff4f") ?? "替换内容")), h("pre", { className: "dsh-tavern-regex-code" }, item.replaceString || (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")),
-						h("div", { className: "dsh-tavern-regex-meta" }, metadata)
-					); }
+			const extensionPanel = () => {
+				const enabledLabel = globalThis.__dshTavernT?.("common.25d28431") ?? "已启用";
+				const disabledLabel = globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭";
+				const readonlyLabel = globalThis.__dshTavernT?.("cardLibrary.ffc1d065") ?? "只读";
+				const emptyVal = globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）";
+				const regexItems = cardRegexScripts.map(function (item, index) {
+					const placement = item.placement && item.placement.length ? item.placement.join(", ") : (globalThis.__dshTavernT?.("common.55a04b58") ?? "未设置");
+					const snippet = String(item.findRegex || "").slice(0, 400).replace(/\s+/g, " ").trim() || (globalThis.__dshTavernT?.("common.eda73729") ?? "空查找规则");
+					const metadata = [
+						"placement: [" + placement + "]", "promptOnly: " + Boolean(item.promptOnly), "markdownOnly: " + Boolean(item.markdownOnly),
+						"runOnEdit: " + Boolean(item.runOnEdit), "substituteRegex: " + String(item.substituteRegex === null ? "null" : item.substituteRegex),
+						"minDepth: " + String(item.minDepth === null ? "null" : item.minDepth), "maxDepth: " + String(item.maxDepth === null ? "null" : item.maxDepth),
+						"trimStrings: " + JSON.stringify(item.trimStrings || [])
+					].join("\n");
+					return {
+						key: String(item.ref || item.id || index),
+						kind: "REGEX",
+						title: item.name,
+						preview: snippet,
+						status: item.enabled ? enabledLabel : disabledLabel,
+						statusTone: item.enabled ? "success" : "neutral",
+						tags: [
+							globalThis.__dshTavernT ? globalThis.__dshTavernT("common.034dbcae", { p0: placement }) : ("位置 " + placement),
+							item.promptOnly ? (globalThis.__dshTavernT?.("cardLibrary.df0f4fd5") ?? "仅提示词") : "",
+							item.markdownOnly ? (globalThis.__dshTavernT?.("cardLibrary.b3f3ce1a") ?? "仅 Markdown") : "",
+							item.runOnEdit ? (globalThis.__dshTavernT?.("common.25ecd07a") ?? "编辑时运行") : ""
+						].filter(Boolean),
+						renderBody: function () {
+							return h(tavernModernUi.UI.Stack, { gap: 8 },
+								h(tavernModernUi.UI.Field, { label: globalThis.__dshTavernT?.("common.c23292c1") ?? "查找正则" }, h("pre", { className: "dsh-tavern-regex-code" }, item.findRegex || emptyVal)),
+								h(tavernModernUi.UI.Field, { label: globalThis.__dshTavernT?.("common.f56aff4f") ?? "替换内容" }, h("pre", { className: "dsh-tavern-regex-code" }, item.replaceString || emptyVal)),
+								h(tavernModernUi.UI.Text, { variant: "caption", tone: "secondary", preserveLines: true }, metadata)
+							);
+						}
+					};
 				});
-			}
-			function helperScriptRow(item, index) {
-				const snippet = String(item.content || "").slice(0, 400).replace(/\s+/g, " ").trim() || (globalThis.__dshTavernT?.("cardLibrary.eaf7a0f5") ?? "空脚本");
-				return h(TavernLazyDetails, { key: item.ref || item.id || index, className: "dsh-tavern-prompt-row role-script",
-					summary: h("summary", { className: "dsh-tavern-prompt-head" },
-						h("span", { className: "dsh-tavern-prompt-role" }, "SCRIPT"),
-						h("span", { className: "dsh-tavern-prompt-title" }, h("b", null, item.name), h("span", null, snippet), extensionTags([item.type, item.buttonCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.86f3c121", { p0: item.buttonCount }) : (item.buttonCount + " 个按钮")) : "", (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8c2f619b", { p0: item.chars }) : (item.chars + " 字"))])),
-						h("span", { className: "dsh-tavern-prompt-state" + (item.enabled ? "" : " off") }, item.enabled ? (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭"))
-					),
-					render: function () { return h("div", { className: "dsh-tavern-regex-body" },
-						h(TavernScriptCode, { label: (globalThis.__dshTavernT?.("cardLibrary.2a33eaa9") ?? "脚本内容"), content: item.content, collapsible: true }),
-						item.dataText ? h(TavernScriptCode, { label: (globalThis.__dshTavernT?.("cardLibrary.9667ec37") ?? "脚本配置"), content: item.dataText, collapsible: true }) : null,
-						item.info ? h("div", null, h("div", { className: "dsh-tavern-regex-label" }, (globalThis.__dshTavernT?.("common.26670dda") ?? "说明")), h("pre", { className: "dsh-tavern-regex-code" }, item.info)) : null,
-						item.exportWith !== null ? h("div", { className: "dsh-tavern-regex-meta" }, "export_with: " + JSON.stringify(item.exportWith)) : null
-					); }
+				const scriptItems = helperScripts.map(function (item, index) {
+					const snippet = String(item.content || "").slice(0, 400).replace(/\s+/g, " ").trim() || (globalThis.__dshTavernT?.("cardLibrary.eaf7a0f5") ?? "空脚本");
+					return {
+						key: String(item.ref || item.id || index),
+						kind: "SCRIPT",
+						title: item.name,
+						preview: snippet,
+						status: item.enabled ? enabledLabel : disabledLabel,
+						statusTone: item.enabled ? "success" : "neutral",
+						tags: [
+							item.type,
+							item.buttonCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.86f3c121", { p0: item.buttonCount }) : (item.buttonCount + " 个按钮")) : "",
+							globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8c2f619b", { p0: item.chars }) : (item.chars + " 字")
+						].filter(Boolean),
+						renderBody: function () {
+							return h(tavernModernUi.UI.Stack, { gap: 8 },
+								h(TavernScriptCode, { label: (globalThis.__dshTavernT?.("cardLibrary.2a33eaa9") ?? "脚本内容"), content: item.content, collapsible: true }),
+								item.dataText ? h(TavernScriptCode, { label: (globalThis.__dshTavernT?.("cardLibrary.9667ec37") ?? "脚本配置"), content: item.dataText, collapsible: true }) : null,
+								item.info ? h(tavernModernUi.UI.Field, { label: globalThis.__dshTavernT?.("common.26670dda") ?? "说明" }, h("pre", { className: "dsh-tavern-regex-code" }, item.info)) : null,
+								item.exportWith !== null ? h(tavernModernUi.UI.Text, { variant: "caption", tone: "secondary" }, "export_with: " + JSON.stringify(item.exportWith)) : null
+							);
+						}
+					};
 				});
-			}
-			function otherExtensionRow(item, index) {
-				return h(TavernLazyDetails, { key: item.ref || item.name || index, className: "dsh-tavern-prompt-row role-extension",
-					summary: h("summary", { className: "dsh-tavern-prompt-head" }, h("span", { className: "dsh-tavern-prompt-role" }, "EXT"), h("span", { className: "dsh-tavern-prompt-title" }, h("b", null, item.name), h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.6b4c16fd", { p0: item.type, p1: item.chars }) : (item.type + " · " + item.chars + " 字")))), h("span", { className: "dsh-tavern-mvu-state" }, (globalThis.__dshTavernT?.("cardLibrary.ffc1d065") ?? "只读"))),
-					render: function () { return h("pre", { className: "dsh-tavern-prompt-content" }, item.text || (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")); }
+				const otherItems = otherExtensions.map(function (item, index) {
+					return {
+						key: String(item.ref || item.name || index),
+						kind: "EXT",
+						title: item.name,
+						preview: globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.6b4c16fd", { p0: item.type, p1: item.chars }) : (item.type + " · " + item.chars + " 字"),
+						status: readonlyLabel,
+						statusTone: "neutral",
+						renderBody: function () {
+							return h(tavernModernUi.UI.Text, { as: "pre", variant: "caption", tone: "secondary", preserveLines: true }, item.text || emptyVal);
+						}
+					};
 				});
-			}
-			const extensionPanel = () => h("div", { className: "dsh-tavern-card-extensions" },
-				extensionSectionTitle((globalThis.__dshTavernT?.("cardLibrary.f5ddc151") ?? "正则脚本"), cardRegexScripts.length), cardRegexScripts.map(regexExtensionRow),
-				extensionSectionTitle((globalThis.__dshTavernT?.("cardLibrary.02022cc9") ?? "Tavern Helper 脚本"), helperScripts.length), helperScripts.map(helperScriptRow),
-				extensionSectionTitle((globalThis.__dshTavernT?.("cardLibrary.43e377cd") ?? "MVU 相关资源"), mvuResources.length),
-				mvuResources.length ? h("div", { className: "dsh-tavern-mvu-list" }, mvuResources.map(function (item, index) { return h("div", { key: item.ref || index, className: "dsh-tavern-mvu-row" }, h("span", { className: "dsh-tavern-mvu-kind" }, item.kindLabel), h("span", { className: "dsh-tavern-mvu-name", title: item.name }, item.name), h("span", { className: "dsh-tavern-mvu-state" }, item.enabled ? (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭"))); })) : null,
-				extensionSectionTitle((globalThis.__dshTavernT?.("cardLibrary.53fd7945") ?? "其他扩展"), otherExtensions.length), otherExtensions.map(otherExtensionRow),
-				extensionCount === 0 && mvuResources.length === 0 ? h("div", { className: "dsh-tavern-worldbook-empty" }, (globalThis.__dshTavernT?.("cardLibrary.acf63b35") ?? "这张人物卡没有可展示的扩展内容")) : null
-			);
+				return h(tavernModernUi.workbenches.CardLibrary.CardExtensionsPanelUi, {
+					groups: [
+						{ key: "regex", title: globalThis.__dshTavernT?.("cardLibrary.f5ddc151") ?? "正则脚本", items: regexItems },
+						{ key: "helper", title: globalThis.__dshTavernT?.("cardLibrary.02022cc9") ?? "Tavern Helper 脚本", items: scriptItems },
+						{ key: "other", title: globalThis.__dshTavernT?.("cardLibrary.53fd7945") ?? "其他扩展", items: otherItems }
+					],
+					mvuTitle: globalThis.__dshTavernT?.("cardLibrary.43e377cd") ?? "MVU 相关资源",
+					mvuItems: mvuResources.map(function (item, index) {
+						return { key: String(item.ref || index), kindLabel: item.kindLabel, name: item.name, enabled: !!item.enabled, enabledLabel, disabledLabel };
+					}),
+					emptyText: globalThis.__dshTavernT?.("cardLibrary.acf63b35") ?? "这张人物卡没有可展示的扩展内容"
+				});
+			};
 			const selectableResources = availableResources.filter(function (item) { return !Array.isArray(item.boundCards) || item.boundCards.length === 0 || item.boundCards.some(function (boundCard) { return boundCard.path === cardPath; }); });
 			const SCRIPT_IMPORT = "\u0000import";
 			const scriptOptions = (script ? [{ value: "", label: (globalThis.__dshTavernT?.("cardLibrary.3bf179d8") ?? "未绑定") }] : [])
