@@ -1005,6 +1005,8 @@ test('移动端 390×844 实测：Dockkit 宽度变化不打断滑块、顶部�
     const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
     const dockInd = dockRow.querySelector('[data-dsh-host-tab-indicator]')
     const dockW0 = dockRow.getBoundingClientRect().width
+    // 单行底栏由父级分配宽度，模拟移动端视口变窄。
+    dockRow.parentElement.style.width = '360px'
     const vtBtns = vtRow.querySelectorAll('button[role="tab"]')
     vtBtns[0].setAttribute('aria-selected', 'false')
     vtBtns[2].setAttribute('aria-selected', 'true')

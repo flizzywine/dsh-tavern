@@ -46,7 +46,12 @@ function createMockEventTarget() {
   }
 }
 
-test('移动端全屏右栏的返回按钮并入顶栏胶囊，不遮挡底部内容且兼容纸感皮肤', async t => {
+const stripScript = primitives + '\n' + sidebarStartSrc.slice(sidebarStartSrc.indexOf('const TAVERN_PHONE_PANEL_QUERY ='), sidebarStartSrc.indexOf('function registerTavernPhonePanel('))
+async function mountDock(page) {
+  await page.addScriptTag({ content: stripScript + '\nwindow.stopDock = installTavernPhoneTabStrip({view:window,doc:document,narrow:matchMedia("(max-width: 767px)")});' })
+}
+
+test('移动端全屏右栏使用单行底栏，不遮挡保存按钮，桌面保留原布局', async t => {
   assert.doesNotMatch(sidebarStartSrc, /dsh-tavern-story-return/, 'sidebar-start.js 不应再往 body 挂载底部悬浮按钮')
   assert.doesNotMatch(css, /\.dsh-tavern-story-return\b/, 'tavern.css 不应再保留底部悬浮按钮规则')
 
@@ -58,7 +63,8 @@ test('移动端全屏右栏的返回按钮并入顶栏胶囊，不遮挡底部�
 <html class="dsh-tavern-viewport-pinned" style="--dsh-vv-top: 0px; --dsh-vv-height: 844px;">
 <head><meta name="viewport" content="width=device-width, initial-scale=1" /></head>
 <body class="dsh-tavern-shell-active" data-dream-skin="paper">
-  <div data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true" style="display:flex;flex-direction:column;height:100vh;">
+  <div id="desktop-pet-stage" style="position:fixed;right:0;bottom:0;width:90px;height:80px;z-index:1200"></div>
+  <div data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true" style="position:fixed;inset:0;display:flex;flex-direction:column;height:100vh;">
     <div data-dockkit-strip style="display:flex;align-items:center;">
       <div data-dockkit-strip-tabs style="display:flex;flex:1 1 auto;min-width:0;overflow-x:auto;">
         <div role="tab" data-dockkit-tab aria-selected="true"><span data-dockkit-tab-title>酒馆状态</span></div>
@@ -76,39 +82,34 @@ test('移动端全屏右栏的返回按钮并入顶栏胶囊，不遮挡底部�
   </div>
 </body></html>`
 
-  // 1) 标准手机宽度 390px（含纸感皮肤）
-  const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-  const mobile = await mobileCtx.newPage()
+  const mobile = await browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
   await mobile.setContent(html)
   await mobile.addStyleTag({ content: css + '\n' + themeCss + '\n' + paperCss })
-  const m = await mobile.evaluate(() => {
-    const toggle = document.querySelector('[data-sidebar-right-toggle]')
-    const svg = toggle.querySelector('svg')
-    const bottom = document.getElementById('bottom-action')
-    const br = bottom.getBoundingClientRect()
-    const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2)
-    return {
-      beforeContent: getComputedStyle(toggle, '::before').content,
-      svgDisplay: getComputedStyle(svg).display,
-      rect: toggle.getBoundingClientRect(),
-      bottomHit: hit === bottom || bottom.contains(hit),
-    }
-  })
-  assert.equal(m.beforeContent, '"‹ 返回"')
-  assert.equal(m.svgDisplay, 'none')
-  assert.ok(m.rect.width >= 44 && m.rect.width <= 72, `顶栏返回胶囊应紧凑自适应「‹ 返回」，实际 ${m.rect.width}`)
-  assert.ok(m.rect.height >= 32, `顶栏返回胶囊高度应易于点击，实际 ${m.rect.height}`)
-  assert.equal(m.bottomHit, true, '页面底部居中主按钮不应被任何悬浮控件遮挡')
-  await mobileCtx.close()
-
-  // 2) 极窄屏 340px 收短为「‹ 返回」
-  const tinyCtx = await browser.newContext({ viewport: { width: 340, height: 740 }, hasTouch: true, isMobile: true })
-  const tiny = await tinyCtx.newPage()
-  await tiny.setContent(html)
-  await tiny.addStyleTag({ content: css + '\n' + themeCss + '\n' + paperCss })
-  const tinyContent = await tiny.evaluate(() => getComputedStyle(document.querySelector('[data-sidebar-right-toggle]'), '::before').content)
-  assert.equal(tinyContent, '"‹ 返回"')
-  await tinyCtx.close()
+  await mountDock(mobile)
+  for (const width of [320, 360, 390, 430]) {
+    await mobile.setViewportSize({ width, height: 640 })
+    const m = await mobile.evaluate(() => {
+      const rect = sel => document.querySelector(sel).getBoundingClientRect()
+      return {
+        strip: rect('[data-dockkit-strip]'), back: rect('[data-sidebar-right-toggle]'),
+        tab: rect('[role="tab"]'), counter: rect('[data-dsh-mobile-tab-switcher]'),
+        save: rect('#bottom-action'), pet: getComputedStyle(document.querySelector('#desktop-pet-stage')).zIndex,
+      }
+    })
+    assert.equal(m.strip.bottom, 640)
+    assert.equal(m.strip.height, 40)
+    assert.ok(m.save.bottom <= m.strip.top)
+    assert.ok(m.back.right <= m.tab.left && m.tab.right <= m.counter.left + 1)
+    assert.equal(m.pet, '0')
+    await mobile.locator('#bottom-action').tap({ timeout: 2000 })
+    await mobile.locator('[data-dsh-mobile-tab-switcher]').tap({ timeout: 2000 })
+    assert.equal(await mobile.locator('.dsh-tavern-mobile-tab-item').count(), 1)
+    await mobile.keyboard.press('Escape')
+  }
+  await mobile.setViewportSize({ width: 1100, height: 800 })
+  await mobile.waitForSelector('[data-dsh-phone-dock]', { state: 'detached' })
+  assert.equal(await mobile.locator('[data-dsh-tab-label]').count(), 0)
+  await mobile.close()
 
   // 3) 桌面端 1280px 保持原本图标按钮，不渲染文字胶囊
   const desktopCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
@@ -431,14 +432,14 @@ test('Android APK MainActivity 在历史为空时通过兜底脚本关闭展开�
   assert.match(mainActivitySrc, /evaluateJavascript\(BACK_FALLBACK_JS/, 'canGoBack() 为 false 时应先询问页面是否消费返回键')
 })
 
-test('本地 dsh-web-mobile 下手机全屏右侧栏不被 hit 遮罩拦截且激活标签关闭按钮完整可见', { timeout: 60000 }, async t => {
+test('dsh-web-mobile 全屏右栏底部总览和关闭、新建操作不被 hit 遮罩或纸感皮肤拦截', { timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
 
   // 使用 DSH 0.3 dockkit + sidebar-right 宿主样式与本地内置 dsh-web-mobile 真实 BASE_CSS + LAYOUT_CSS：
   // 确认本地 dsh-web-mobile 直接保留全屏右侧栏（width: 100%, z-index: 40, 无 hit 遮罩拦截），
-  // 点 + 与关闭按钮都能直接命中且不被裁出 stripTabs。
+  // 关闭和新建由总览转交给宿主。
   const mobileClient = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
   const mobileBaseCss = mobileClient.match(/(?:var|const|exports\.)\s*BASE_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
   const mobileLayoutCss = mobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
@@ -504,14 +505,15 @@ test('本地 dsh-web-mobile 下手机全屏右侧栏不被 hit 遮罩拦截且�
           <div class="host_panelBody"><div class="host_surface"><div class="host_tabLayout">
             <div class="host_tabCell" data-dockkit-host="dock" data-dockkit-column="0">
               <div class="host_tabHost"><div class="host_pane" data-dockkit-pane="pane1">
-                <div class="host_tabStrip" role="tablist" data-dockkit-strip="pane1">
+                <div class="host_tabHostHeader"><div class="host_tabStrip" role="tablist" data-dockkit-strip="pane1">
                   <div class="host_stripTabs" role="presentation" data-dockkit-strip-tabs="pane1">${tabsHtml}</div>
                   <button type="button" class="host_addTab" data-dockkit-add-tab="pane1" aria-label="新建标签">+</button>
                   <div class="host_stripFill" data-dockkit-strip-fill="true"></div>
                   <div class="host_stripChrome" data-dockkit-strip-chrome="true">
                     <button type="button" data-sidebar-right-toggle="true" aria-label="收起"><svg width="15" height="15"><path d="M2 2h12v12H2z"/></svg></button>
                   </div>
-                </div>
+                </div></div>
+                <div style="flex:1"></div>
               </div></div>
             </div>
           </div></div></div>
@@ -526,53 +528,39 @@ test('本地 dsh-web-mobile 下手机全屏右侧栏不被 hit 遮罩拦截且�
     await page.addStyleTag({ content: themeCss })
     if (cfg.skin === 'paper') await page.addStyleTag({ content: paperCss })
     await page.addStyleTag({ content: hostAndMobile34Css })
+    await mountDock(page)
 
     const res = await page.evaluate(() => {
       let hitClicks = 0, addClicks = 0, closeClicks = 0
       document.querySelector('[data-mobile-nav="hit"]').addEventListener('click', () => { hitClicks += 1 })
       document.querySelector('[data-dockkit-add-tab]').addEventListener('click', () => { addClicks += 1 })
       document.querySelector('[role="tab"][aria-selected="true"] [data-dockkit-tab-close]').addEventListener('click', () => { closeClicks += 1 })
-      // 模拟 dockkit TabPanel 的 alignChip：激活标签滚入 stripTabs 视野
-      document.querySelector('[role="tab"][aria-selected="true"]').scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
-
       const panel = document.querySelector('[data-sidebar-right-panel]').getBoundingClientRect()
-      const stripTabs = document.querySelector('[data-dockkit-strip-tabs]').getBoundingClientRect()
-      const activeTab = document.querySelector('[role="tab"][aria-selected="true"]')
-      const title = activeTab.querySelector('[data-dockkit-tab-title]').getBoundingClientRect()
-      const closeBtn = activeTab.querySelector('[data-dockkit-tab-close]')
-      const closeRect = closeBtn.getBoundingClientRect()
-      const addBtn = document.querySelector('[data-dockkit-add-tab]')
-      const addRect = addBtn.getBoundingClientRect()
-      const closeCs = getComputedStyle(closeBtn)
-
-      const hitOf = r => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-      const addHitEl = hitOf(addRect)
-      const closeHitEl = hitOf(closeRect)
-      addHitEl?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-      closeHitEl?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-
+      const hit = el => {
+        const r = el.getBoundingClientRect()
+        const node = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        if (!node || !el.contains(node)) throw new Error('点击被拦截 ' + el.className)
+        node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+        return r
+      }
+      document.documentElement.setAttribute('data-dsh-motion','reduced')
+      const counter = hit(document.querySelector('[data-dsh-mobile-tab-switcher]'))
+      const menu = document.querySelector('[data-dsh-mobile-tab-popover]')
+      const close = hit(menu.querySelector('[data-active] .dsh-tavern-mobile-tab-item-close'))
+      const add = hit(menu.querySelector('.dsh-tavern-mobile-tab-popover-add'))
       return {
         panelX: Math.round(panel.left),
         panelW: Math.round(panel.width),
         centerTransform: getComputedStyle(document.querySelector('.host_centerCol')).transform,
-        closeOpacity: Number(closeCs.opacity),
-        closeDisplay: closeCs.display,
-        closeInStrip: closeRect.left >= stripTabs.left - 1 && closeRect.right <= stripTabs.right + 1,
-        closeAligned: Math.abs((closeRect.top + closeRect.height / 2) - (title.top + title.height / 2)) <= 2,
-        addHitsAdd: addHitEl === addBtn || addBtn.contains(addHitEl),
-        closeHitsClose: closeHitEl === closeBtn || closeBtn.contains(closeHitEl),
-        hitClicks, addClicks, closeClicks,
+        counter, close, add, hitClicks, addClicks, closeClicks,
       }
     })
     const label = `${cfg.vw}px/${cfg.skin}/${cfg.tabs.join('+')}`
     assert.equal(res.panelX, 0, `${label}: 右侧全屏面板应从左缘 0 开始，实际 ${res.panelX}`)
     assert.equal(res.panelW, cfg.vw, `${label}: 右侧全屏面板应占满 ${cfg.vw}px，实际 ${res.panelW}`)
     assert.equal(res.centerTransform, 'none', `${label}: 右侧全屏展开时正文列不应偏移缩放`)
-    assert.ok(res.closeDisplay !== 'none' && res.closeOpacity >= 0.7, `${label}: 激活标签关闭按钮应可见`)
-    assert.equal(res.closeInStrip, true, `${label}: 激活标签关闭按钮不应被 stripTabs 裁切`)
-    assert.equal(res.closeAligned, true, `${label}: 关闭按钮应与标题垂直居中对齐`)
-    assert.equal(res.addHitsAdd, true, `${label}: 点 + 应命中新增标签按钮而非 hit 遮罩`)
-    assert.equal(res.closeHitsClose, true, `${label}: 点 × 应命中关闭按钮而非 hit 遮罩`)
+    assert.ok(Math.abs(res.counter.bottom - 844) <= 1, label)
+    assert.ok(res.close.bottom <= res.add.top && res.add.bottom <= 844, label)
     assert.equal(res.hitClicks, 0, `${label}: 点击 + 和 × 不应触发 hit 遮罩退出右侧栏`)
     assert.equal(res.addClicks, 1, `${label}: 点击 + 应触发新建标签`)
     assert.equal(res.closeClicks, 1, `${label}: 点击 × 应触发关闭标签`)
@@ -580,14 +568,12 @@ test('本地 dsh-web-mobile 下手机全屏右侧栏不被 hit 遮罩拦截且�
   }
 })
 
-test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉总览切换、关闭、新建与返回键收起', { timeout: 60000 }, async t => {
+test('移动端标签简称、底部总览切换、关闭、新建与返回键收起', { timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
 
-  const start = sidebarStartSrc.indexOf('const TAVERN_PHONE_PANEL_QUERY =')
-  const end = sidebarStartSrc.indexOf('function registerTavernPhonePanel(')
-  const helperScript = primitives + '\n' + sidebarStartSrc.slice(start, end)
+  const helperScript = stripScript
   const hostCss = `
     body { margin: 0; font-family: sans-serif; font-size: 16px; }
     .host_panel { position: fixed; inset: 0; display: flex; flex-direction: column; background: #fff; }
@@ -716,19 +702,19 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
       const activeHeight = Math.round(tabs[2].getBoundingClientRect().height)
       const errorIconDisplay = getComputedStyle(tabs[0].querySelector('[data-sidebar-right-tab] > [aria-hidden="true"]')).display
       const decorativeIconDisplay = getComputedStyle(tabs[1].querySelector('[data-sidebar-right-tab] > [aria-hidden="true"]')).display
-      const fadeRightBefore = stripTabs.hasAttribute('data-tv-fade-right')
+      const labels = tabs.map(tab => tab.dataset.dshTabLabel)
 
       const switcher = document.querySelector('[data-dsh-mobile-tab-switcher]')
       const switcherCount = switcher?.querySelector('.dsh-tavern-mobile-tab-count')?.textContent
       const switcherHidden = switcher?.hidden
 
-      // 打开下拉总览
+      // 打开底部总览
       switcher.click()
       const popover = document.querySelector('[data-dsh-mobile-tab-popover]')
       const rowTitles = Array.from(popover.querySelectorAll('.dsh-tavern-mobile-tab-item-label')).map(el => el.textContent)
       const hasErrorBadge = Boolean(popover.querySelector('.dsh-tavern-mobile-tab-item-state[data-state="error"]'))
 
-      // 在下拉总览里直接关闭一个非激活标签（预设管理器），弹层保持打开并刷新数量
+      // 在底部总览里直接关闭一个非激活标签（预设管理器），弹层保持打开并刷新数量
       popover.querySelectorAll('.dsh-tavern-mobile-tab-item-close')[4].click()
       await new Promise(r => setTimeout(r, 70))
       const countAfterClose = switcher.querySelector('.dsh-tavern-mobile-tab-count').textContent
@@ -750,14 +736,10 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
       document.querySelector('[data-dsh-mobile-tab-popover] .dsh-tavern-mobile-tab-popover-add').click()
       const closedByAdd = !document.querySelector('[data-dsh-mobile-tab-popover]')
 
-      // 只剩 1 个短标签时，+ 按钮应紧贴标签右侧（不被拉到最右边贴着「‹ 返回」）
+      // 只剩一个标签时也可以通过总览新建和关闭。
       for (const el of Array.from(stripTabs.querySelectorAll('[role="tab"]')).slice(1)) el.remove()
-      for (const el of Array.from(stripTabs.querySelectorAll('.host_slot'))) el.remove()
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-      const singleTabRect = stripTabs.querySelector('[role="tab"]').getBoundingClientRect()
-      const addRectSingle = addBtn.getBoundingClientRect()
-      const toggleRectSingle = document.querySelector('[data-sidebar-right-toggle]').getBoundingClientRect()
-      const addNextToTab = (addRectSingle.left - singleTabRect.right) <= 16 && (toggleRectSingle.left - addRectSingle.right) >= 80
+      const single = !switcher.hidden && switcher.textContent === '1' && !addBtn.getClientRects().length
 
       // 两个标签时也应保留总览入口。手机首栏经常只能完整显示两项，
       // 入口必须从第二项开始可用，才能继续切换后面的打开标签。
@@ -783,7 +765,7 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
         height: activeHeight,
         errorIconDisplay,
         decorativeIconDisplay,
-        fadeRightBefore,
+        labels,
         switcherHidden,
         switcherCount,
         rowTitles,
@@ -797,22 +779,22 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
         closedByEscape,
         addCount,
         closedByAdd,
-        addNextToTab,
+        single,
         twoTabSwitcherVisible,
         twoTabSwitcherCount,
       }
     })
 
-    assert.equal(res.fontSize, '12.5px', `${skin}: 移动端标签字号应紧凑为 12.5px`)
-    assert.equal(res.height, 32, `${skin}: 移动端标签高度应紧凑为 32px`)
-    assert.notEqual(res.errorIconDisplay, 'none', `${skin}: 非激活标签的状态告警图标应保留显示`)
-    assert.equal(res.decorativeIconDisplay, 'none', `${skin}: 非激活标签的纯装饰图标应隐藏以释放横宽`)
-    assert.ok(res.fullyVisibleCount >= 2 && res.partiallyVisibleCount >= 3, `${skin}: 390px 屏宽应至少完整显示 2 个且可见 3 个以上标签，实际 full=${res.fullyVisibleCount} partial=${res.partiallyVisibleCount}`)
-    assert.equal(res.fadeRightBefore, true, `${skin}: 标签横向溢出时应设置 data-tv-fade-right`)
+    assert.equal(res.fontSize, '12px')
+    assert.equal(res.height, 40)
+    assert.notEqual(res.errorIconDisplay, 'none', skin)
+    assert.notEqual(res.decorativeIconDisplay, 'none', skin)
+    assert.deepEqual(res.labels, ['状态', '书库', 'RunningHub', '设置', '预设管'])
+    assert.equal(res.fullyVisibleCount, 5, skin)
     assert.equal(res.switcherHidden, false, `${skin}: 多标签时应显示计数切换按钮`)
     assert.equal(res.switcherCount, '5', `${skin}: 计数按钮应显示 5`)
     assert.deepEqual(res.rowTitles, ['酒馆状态', '世界书库', 'RunningHub', '本局对话设置', '预设管理器'])
-    assert.equal(res.hasErrorBadge, true, `${skin}: 下拉总览应保留异常状态标记`)
+    assert.equal(res.hasErrorBadge, true, `${skin}: 底部总览应保留异常状态标记`)
     assert.deepEqual(res.closedIds, ['t4'], `${skin}: 在总览里点关闭应触发对应非激活标签的关闭`)
     assert.equal(res.countAfterClose, '4', `${skin}: 关闭后计数应实时更新为 4`)
     assert.equal(res.popoverStillOpenAfterClose, true, `${skin}: 连续管理关闭后总览应保持展开`)
@@ -822,7 +804,7 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
     assert.equal(res.closedByEscape, true, `${skin}: 按 Escape 应收起总览`)
     assert.equal(res.addCount, 1, `${skin}: 点击总览里的「+ 新建」应触发宿主新建标签`)
     assert.equal(res.closedByAdd, true)
-    assert.equal(res.addNextToTab, true, `${skin}: 标签未满时 + 按钮应紧跟标签右侧，返回胶囊靠最右`)
+    assert.equal(res.single, true)
     assert.equal(res.twoTabSwitcherVisible, true, `${skin}: 两个标签时也应显示计数切换按钮`)
     assert.equal(res.twoTabSwitcherCount, '2', `${skin}: 两个标签时计数按钮应显示 2`)
     await ctx.close()
