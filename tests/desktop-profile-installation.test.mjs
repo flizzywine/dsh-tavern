@@ -517,6 +517,25 @@ test('旧 install.json 事务恢复受锁与独立酒馆检查保护，损坏或
   }
 })
 
+test('旧 install.json 自动恢复失败时标记 unsafeToRetry，保留事务记录并释放 pending', t => {
+  const r = fixture(t)
+  const state = path.join(r.home, 'profile-bridge')
+  const journalFile = path.join(state, 'install.json')
+  mkdirSync(state, { recursive: true })
+  const movedDesktop = path.join(r.home, 'backups', 'old-previous-desktop')
+  mkdirSync(path.dirname(movedDesktop), { recursive: true })
+  renameSync(r.desktop, movedDesktop)
+  writeFileSync(journalFile, JSON.stringify({ phase: 'preparing', backup: path.dirname(movedDesktop), actions: [{ from: r.desktop, to: movedDesktop }] }))
+  const rename = (from, to) => {
+    if (from === movedDesktop) throw Object.assign(Error('injected recovery failure'), { code: 'EIO' })
+    renameSync(from, to)
+  }
+  assert.throws(() => prepare({ ...r, rename }), error => error.unsafeToRetry === true && /injected recovery failure/.test(error.message))
+  assert.equal(JSON.parse(readFileSync(journalFile, 'utf8')).phase, 'preparing')
+  assert.equal(existsSync(movedDesktop), true)
+  assert.equal(existsSync(path.join(state, 'pending')), false)
+})
+
 test('rollback 失败保留 pending 并标记 unsafeToRetry；commit 清理失败后再 rollback 失败会重新将 install.json 设为 preparing', t => {
   // 1. rollback 失败保留 pending
   {

@@ -140,6 +140,32 @@ test('独立服务启动与切换互斥，已链接的桌面不能另起服务',
   assert.equal(existsSync(pending), false)
 })
 
+test('Windows 根目录盘符大小写与链接目标不同时，仍识别 desktop 已链接 tavern', { skip: process.platform !== 'win32' }, async t => {
+  const root = createLinkedDesktopRoot(t)
+  const flipped = (root[0] === root[0].toLowerCase() ? root[0].toUpperCase() : root[0].toLowerCase()) + root.slice(1)
+  for (const variant of [root, flipped]) {
+    const order = []
+    await openTavernWindow({
+      host: 'desktop', root: variant, findDesktop: () => '/fake/DeepSeek Harness',
+      start: async () => { order.push('start'); return { webUrl: 'http://127.0.0.1:3081/' } },
+      open: async command => { order.push(['open', command]) },
+    })
+    assert.deepEqual(order, [['open', '/fake/DeepSeek Harness']], variant)
+  }
+})
+
+test('kill 返回 EPERM 时告知探针进程存在，避免 hidepid 下的 ENOENT 被当作已退出', t => {
+  const root = createLinkedDesktopRoot(t)
+  mkdirSync(path.join(root, 'logs'))
+  writeFileSync(path.join(root, 'logs', 'tavern.pid.json'), JSON.stringify({ pid: process.pid, startToken: '12345' }))
+  const seen = []
+  const probe = (_pid, options) => { seen.push(options.denied); return null }
+  const denied = () => { throw Object.assign(new Error('denied'), { code: 'EPERM' }) }
+  assert.throws(() => assertStandaloneIdle(root, { platform: 'linux', kill: denied, probe }), { code: 'standalone-busy' })
+  assert.throws(() => assertStandaloneIdle(root, { platform: 'linux', kill: () => {}, probe }), { code: 'standalone-busy' })
+  assert.deepEqual(seen, [true, false])
+})
+
 test('assertStandaloneIdle 根据进程身份区分复用 PID、同进程与未知结果，且不修改服务记录', t => {
   const root = createLinkedDesktopRoot(t)
   mkdirSync(path.join(root, 'logs'))
