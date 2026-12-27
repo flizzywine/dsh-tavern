@@ -14,13 +14,13 @@ function isMvuCodeEntry(entry) {
   return /^\s*(?:\d+[a-z]?[_\s.-]*)?\[mvu_code\]/i.test(title === undefined || title === null ? '' : String(title))
 }
 
-// An entry titled [custom-...] holds plugin/author custom structured data
-// (e.g. [custom-event], [custom-loot], [custom-recipe]): editable in the
+// An entry titled [dsht-...] holds DSH Tavern plugin/author custom structured
+// data (e.g. [dsht-event], [dsht-loot], [dsht-recipe]): editable in the
 // worldbook UI, auto-grouped by tag, and readable by plugins, but excluded
 // from normal foreground/background LLM recall and worldbook skills (0 Token).
 function isCustomWorldbookEntry(entry) {
   const title = entry && (entry.comment || entry.title || entry.name)
-  return /^\s*(?:\d+[a-z]?[_\s.-]*)?\[custom-[^\]]+\]/i.test(title === undefined || title === null ? '' : String(title))
+  return /^\s*(?:\d+[a-z]?[_\s.-]*)?\[dsht-[^\]]+\]/i.test(title === undefined || title === null ? '' : String(title))
 }
 
 export { isMvuUpdateEntry, isMvuCodeEntry, isCustomWorldbookEntry }

@@ -73,13 +73,13 @@ ctx.tavern.registerWorldbookGate(({ stage, statData, entries }) => {
 
 启用后仍只作为世界书中的说明保存，详情里归到「程序管理」。标题标记本身不执行正文、注册控制器或声明变量所有权。原生游玩时，正文提示、`query_lorebook` 与后台变量更新提示都排除这类条目，闸门也不能把它送给模型。后台需要遵守的叙事判断写进 `[mvu_update]`，正文需要知道的事实写进合适的普通条目。
 
-## 插件自定义数据表 · `[custom-*]` 与 `[tag]` 分组
+## 插件自定义数据表 · `[dsht-*]` 与 `[tag]` 分组
 
-如果希望把随机事件表、掉落表、配方表、剧情 DAG 等结构化数据留在世界书里供作者可视化编辑，同时确保它们**绝不进入常规前后台召回与世界书 Skill（0 Token）**，可以把条目标题以 `[custom-<类型>]` 开头（例如 `[custom-event]`、`[custom-loot]`、`[custom-recipe]`）：
+如果希望把随机事件表、掉落表、配方表、剧情 DAG 等结构化数据留在世界书里供作者可视化编辑，同时确保它们**绝不进入常规前后台召回与世界书 Skill（0 Token）**，可以把条目标题以 `[dsht-<类型>]` 开头（例如 `[dsht-event]`、`[dsht-loot]`、`[dsht-recipe]`）：
 
-- 宿主原生在前台召回、后台结算、世界书 Skill 派生与 `query_lorebook` 中过滤所有 `[custom-*]` 条目；
+- 宿主原生在前台召回、后台结算、世界书 Skill 派生与 `query_lorebook` 中过滤所有 `[dsht-*]` 条目；
 - 普通社区条目（如 `[人物]`、`[地点]`、`[设定]`）不受影响，照常参与召回；
-- 与只读的 `[mvu_code]` 不同，`[custom-*]` 在世界书详情页保持**可编辑**，且仍允许插件通过 `registerWorldbookGate` 驱动其界面上的「程序开启 / 程序关闭」状态徽章，并由插件通过 `ctx.tavern.worldbook.listEntries(gameId)` 自行读取与解析；
-- 世界书详情页会自动按标题开头的 `[tag]` 归类折叠展示（内置标签如 `[world_event]` →「世界事件」、`[tool_module]` →「工具模块」、`[initvar]` →「初始变量」，其余自定义 `[custom-*]` 或普通 `[tag]` 按原标签名成组）。
+- 与只读的 `[mvu_code]` 不同，`[dsht-*]` 在世界书详情页保持**可编辑**，且仍允许插件通过 `registerWorldbookGate` 驱动其界面上的「程序开启 / 程序关闭」状态徽章，并由插件通过 `ctx.tavern.worldbook.listEntries(gameId)` 自行读取与解析；
+- 世界书详情页会自动按标题开头的 `[tag]` 归类折叠展示（内置标签如 `[world_event]` →「世界事件」、`[tool_module]` →「工具模块」、`[initvar]` →「初始变量」，其余自定义 `[dsht-*]` 或普通 `[tag]` 按原标签名成组）。
 
 在隔离新局中检查开局初值、一次结算后的派生值、闸门开启和关闭时的前台请求，以及后台请求是否只读到应有的更新规则。兼容卡的脚本处理范围见 [SillyTavern 人物卡兼容原理](https://github.com/flizzywine/dsh-tavern/wiki/SillyTavern人物卡兼容原理)。

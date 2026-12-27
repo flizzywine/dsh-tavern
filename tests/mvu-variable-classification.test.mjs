@@ -625,19 +625,20 @@ test('[mvu_code] 世界书前缀在前台检索/注入与后台 mvuUpdateRules �
   assert.deepEqual(bgRules, ['好感度随互动变化。'])
 })
 
-test('[custom-*] 世界书前缀在前台检索/注入、虚拟资料与后台结算中 0 Token 屏蔽，同时不误伤普通 [tag] 条目', async () => {
-  assert.equal(isCustomWorldbookEntry({ comment: '[custom-loot] 黑风谷掉落表' }), true)
-  assert.equal(isCustomWorldbookEntry({ comment: '02_[CUSTOM-event] 野外遭遇' }), true)
+test('[dsht-*] 世界书前缀在前台检索/注入、虚拟资料与后台结算中 0 Token 屏蔽，同时不误伤普通 [tag] 条目', async () => {
+  assert.equal(isCustomWorldbookEntry({ comment: '[dsht-loot] 黑风谷掉落表' }), true)
+  assert.equal(isCustomWorldbookEntry({ comment: '02_[DSHT-event] 野外遭遇' }), true)
   assert.equal(isCustomWorldbookEntry({ comment: '[人物] 林渊' }), false)
   assert.equal(isCustomWorldbookEntry({ comment: '[地点] 黑风谷' }), false)
+  assert.equal(isCustomWorldbookEntry({ comment: '[custom-note] 普通笔记' }), false)
   assert.equal(isCustomWorldbookEntry({ comment: '[mvu_code] 说明' }), false)
 
   const worldBook = {
     view: {
       entries: [
         { ref: 'c1', comment: '[人物] 林渊', content: '青云宗外门弟子。', enabled: true, constant: true, primaryKeys: [] },
-        { ref: 'c2', comment: '[custom-loot] 黑风谷掉落表', content: 'when: true\n---\n妖狼掉落紫心草。', enabled: true, constant: true, primaryKeys: ['黑风谷'] },
-        { ref: 'c3', comment: '[custom-recipe] 丹方表', content: '回气丹需聚气草。', enabled: true, constant: false, primaryKeys: ['炼丹'] }
+        { ref: 'c2', comment: '[dsht-loot] 黑风谷掉落表', content: 'when: true\n---\n妖狼掉落紫心草。', enabled: true, constant: true, primaryKeys: ['黑风谷'] },
+        { ref: 'c3', comment: '[dsht-recipe] 丹方表', content: '回气丹需聚气草。', enabled: true, constant: false, primaryKeys: ['炼丹'] }
       ]
     }
   }
