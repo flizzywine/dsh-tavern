@@ -69,6 +69,8 @@
 			{ key: "code", title: "程序管理", help: WORLD_BOOK_CODE_HELP }];
 		const WORLD_BOOK_TAG_GROUP_META = {
 			world_event: { title: "世界事件", help: "标记为 [world_event] 的条目，供世界事件引擎按条件与权重读取。" },
+			constant_tool: { title: "常驻工具", help: "标记为 [constant_tool] 的常驻基础工具声明，进入稳定前缀。" },
+			dynamic_tool: { title: "非常驻工具", help: "标记为 [dynamic_tool] 的非常驻场景工具，按条件动态激活并经万能工具调用。" },
 			tool_module: { title: "工具模块", help: "标记为 [tool_module] 的条目，按条件动态挂载为万能工具可用模块。" },
 			initvar: { title: "初始变量", help: "标记为 [initvar] 的条目，定义对局初始变量快照。" }
 		};
