@@ -55,7 +55,42 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
       tavernSessionSignals.emit(target, { kind: 'play-event' })
     },
   }
-  const tavernUiExtensions = { startGroups: () => [], scriptReaderExtensions: () => [] }
+  const extListeners = new Set()
+  const extNotify = () => extListeners.forEach((fn) => { try { fn() } catch {} })
+  const extTurnViews = []
+  const extMarkers = []
+  const extMediaRenderers = new Map()
+  const extStartGroups = []
+  const extScriptReaders = []
+  const extReceiptSummaries = []
+  const addExtItem = (list, item) => {
+    list.push(item)
+    extNotify()
+    return () => {
+      const idx = list.indexOf(item)
+      if (idx >= 0) { list.splice(idx, 1); extNotify() }
+    }
+  }
+  const tavernUiExtensions = {
+    subscribe: (fn) => { extListeners.add(fn); return () => extListeners.delete(fn) },
+    startGroups: () => extStartGroups.slice(),
+    scriptReaderExtensions: () => extScriptReaders.slice(),
+    turnViews: () => extTurnViews.slice(),
+    markers: () => extMarkers.slice(),
+    mediaRenderers: () => extMediaRenderers,
+    variableReceiptSummaries: (sessionId) =>
+      extReceiptSummaries.flatMap((fn) => { try { return fn(sessionId) || [] } catch { return [] } }),
+    addTurnView: (item) => addExtItem(extTurnViews, item),
+    addMarker: (item) => addExtItem(extMarkers, item),
+    addMediaRenderer: (kind, entry) => {
+      extMediaRenderers.set(kind, entry)
+      extNotify()
+      return () => { if (extMediaRenderers.get(kind) === entry) { extMediaRenderers.delete(kind); extNotify() } }
+    },
+    addStartGroup: (item) => addExtItem(extStartGroups, item),
+    addScriptReaderExtension: (item) => addExtItem(extScriptReaders, item),
+    addVariableReceiptSummary: (fn) => addExtItem(extReceiptSummaries, fn),
+  }
   const tavernPluginBoundary = () => React.Fragment
   const useTavernUiExtensions = () => tavernUiExtensions
   const packClient = () => undefined
@@ -63,12 +98,21 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   const galStageHold = () => undefined
   const galStageAvailable = { subscribe: () => () => {}, get: () => false }
   const dshReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-  const StageClientWait = () => h(tavernModernUi.UI.Alert, null, '舞台功能请切换到完整界面使用。')
+  const StageClientWait = (props) => h(tavernModernUi.mobile.MobileStageClientWait, { sessionId: api.current(), ...props })
   const StagePackView = StageClientWait
   const latestTavernAssistantMessageId = () => null
-  const TavernDebugButton = () => null,
-    TavernCardAppDock = () => null,
-    TavernPersistentStatusRuntime = () => null
+  const TavernDebugButton = () => null
+  const TavernCardAppDock = (props) => {
+    const view = useLiveTavernView(props.sessionId).view
+    return h(tavernModernUi.chat.MobileCardAppDock, { sessionId: props.sessionId, view })
+  }
+  const TavernPersistentStatusRuntime = (props) =>
+    h(tavernModernUi.chat.MobilePersistentStatusRuntime, {
+      sessionId: props.sessionId,
+      view: props.view,
+      executeSlash: props.executeSlash,
+      section: props.section,
+    })
   function TavernStopBackgroundAction({ sessionId }) {
     const activity = useLiveTavernView(sessionId).view?.activity
     return activity?.operationId
@@ -254,6 +298,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
       }
     },
     bridge,
+    extensions: tavernUiExtensions,
     route(open, update) {
       route = open
       updateTab = update

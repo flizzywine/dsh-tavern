@@ -39,12 +39,27 @@ function subscribeBuiltinPanels() {
     const dispose = () => disposers.reverse().forEach((stop) => stop())
     const owner = plugin.id
     const panelId = (id) => owner + ':' + id
+    const kit = tavernModernUi.UI
     const ui = {
       apiVersion: 14,
-      components: { DecisionModelField },
-      ui: tavernModernUi.UI,
+      components: {
+        DecisionModelField,
+        Button: kit.Button,
+        Badge: kit.Badge,
+        Tabs: kit.Tabs,
+        Section: kit.Section,
+        FieldRow: kit.SettingRow,
+      },
+      ui: kit,
       uiRoot: tavernModernUi.TavernUiRoot,
-      capabilities: { panelsOnly: true },
+      capabilities: { panelsOnly: false },
+      assetUrl: (file) =>
+        '/api/dsh-tavern/plugin-assets/' +
+        owner.split('/').map(encodeURIComponent).join('/') +
+        '/' +
+        String(file || '').split('/').map(encodeURIComponent).join('/'),
+      readPluginData: (key, sessionId) => rpc('readPluginData', { plugin: owner, key }, sessionId),
+      savePluginData: (key, value, sessionId) => rpc('savePluginData', { plugin: owner, key, value }, sessionId),
       callHost: async (name, args) => (await rpc('callPluginHandler', { name, args })).result,
       watchState: (id, name, notify) =>
         watch(async () => (await rpc('pluginState', { plugin: owner, name }, id)).data, notify),
@@ -67,6 +82,36 @@ function subscribeBuiltinPanels() {
           title: spec.title,
           component: ({ scope, visible, meta }) => h(spec.render, { gameId: scope.sessionId, visible, meta }),
         })
+        disposers.push(off)
+        return off
+      },
+      registerTurnView(spec) {
+        const off = tavernUiExtensions.addTurnView({ id: panelId(spec.id || 'turn'), owner, render: spec.render })
+        disposers.push(off)
+        return off
+      },
+      registerTextMarker(spec) {
+        const off = tavernUiExtensions.addMarker({ ...spec, owner })
+        disposers.push(off)
+        return off
+      },
+      registerMediaRenderer(kind, render) {
+        const off = tavernUiExtensions.addMediaRenderer(kind, { kind, owner, render })
+        disposers.push(off)
+        return off
+      },
+      registerStartGroup(spec) {
+        const off = tavernUiExtensions.addStartGroup({ ...spec, owner })
+        disposers.push(off)
+        return off
+      },
+      registerScriptReaderExtension(spec) {
+        const off = tavernUiExtensions.addScriptReaderExtension({ ...spec, owner })
+        disposers.push(off)
+        return off
+      },
+      registerVariableReceiptSummary(fn) {
+        const off = tavernUiExtensions.addVariableReceiptSummary(fn)
         disposers.push(off)
         return off
       },

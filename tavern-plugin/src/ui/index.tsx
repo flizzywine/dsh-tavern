@@ -42,6 +42,10 @@ import { VertexRegionSection } from './settings/VertexRegion.tsx'
 import { ContextCompactionSection } from './settings/ContextCompaction.tsx'
 import { ModelProvidersPage } from './mobile/ModelProvidersPage.tsx'
 import { HostPreferencesPage, applyThemePreference, readThemePreference } from './mobile/HostPreferencesPage.tsx'
+import { MobileStageClientWait, MobileStageSurface } from './mobile/StageSurface.tsx'
+import { CardHtmlFrame } from './chat/CardHtmlFrame.tsx'
+import { StoryTurnBody } from './chat/StoryTurnBody.tsx'
+import { MobilePersistentStatusRuntime, MobileCardAppDock } from './chat/CardRuntimePanels.tsx'
 import { SettingsControls } from './settings/SettingsControls.tsx'
 import * as ModConfigPanel from './settings/ModConfigPanel.tsx'
 import { RegexLibrary } from './workbenches/RegexLibrary.tsx'
@@ -95,9 +99,18 @@ export const settings = {
   ModConfigPanel,
 }
 
+export const chat = {
+  CardHtmlFrame,
+  StoryTurnBody,
+  MobilePersistentStatusRuntime,
+  MobileCardAppDock,
+}
+
 export const mobile = {
   ModelProvidersPage,
   HostPreferencesPage,
+  MobileStageClientWait,
+  MobileStageSurface,
   applyThemePreference,
   readThemePreference,
 }

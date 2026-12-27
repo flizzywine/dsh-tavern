@@ -1,8 +1,10 @@
-import { projectDisplayParts } from '../../../lib/domain/display-source.js'
 import type { Drafts } from './Drafts'
 import { TurnTools } from './TurnTools'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Alert, Button, EmptyState, IconButton, Textarea } from '@dsh-tavern/ui'
+import { StoryTurnBody } from '../chat/StoryTurnBody'
+import { MobilePersistentStatusRuntime } from '../chat/CardRuntimePanels'
+import { MobileStageSurface } from './StageSurface'
 import { command, errorText, type MobileAdapter, type Game, type Live, type Story } from './model'
 
 type Props = {
@@ -17,6 +19,10 @@ type Props = {
 export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Props) {
   const id = game.sessionId
   const [story, setStory] = useState<Story>()
+  const [sessionView, setSessionView] = useState<any>(null)
+  const [stageOpen, setStageOpen] = useState(false)
+  const [, bumpExt] = useState(0)
+  useEffect(() => api.extensions?.subscribe?.(() => bumpExt((n) => n + 1)), [api.extensions])
   const [live, setLive] = useState<Live>({ running: false, partial: '' })
   const [snapshotBusy, setSnapshotBusy] = useState(false)
   const generating = live.running || snapshotBusy
@@ -98,6 +104,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
             !!result.view?.streamingMessageUid || (tail?.role === 'assistant' && tail.placeholder === true),
           )
         }
+        if (result.view) setSessionView(result.view)
         setStory(next)
         setIssue('')
       } catch (error) {
@@ -204,39 +211,36 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
         : [],
     [api, story],
   )
+  const executeSlash = useCallback(
+    async (cmd: string) => {
+      const trimmed = cmd.trim()
+      if (!trimmed) return
+      if (/^\/send\s+/i.test(trimmed)) {
+        const text = trimmed.replace(/^\/send\s+/i, '').trim()
+        if (text) await command(api, id, 'sendPlayerInput', { text })
+        return
+      }
+      await command(api, id, 'sendPlayerInput', { text: trimmed })
+    },
+    [api, id],
+  )
   // Draft and token changes must not reparse historical card markup.
   const articles = React.useMemo(
     () =>
-      rows.map((row) => {
-        const player = row.message.role === 'user'
-        const projection = player ? undefined : row.projection
-        const parts =
-          projection?.parts ??
-          (['html', 'rich'].includes(projection?.mode || '')
-            ? projectDisplayParts(row.text).parts
-            : undefined)
-        const interactive = parts?.some((p) => p.kind === 'html')
-        const text = interactive
-          ? (parts || [])
-              .filter((p) => p.kind === 'markdown')
-              .map((p) => p.text)
-              .join('\n\n')
-          : row.text
-        return (
-          <article
-            key={row.messageUid || row.absoluteIndex}
-            data-index={row.absoluteIndex}
-            data-player={player || undefined}
-          >
-            {!player && row.floorNo && <small>第 {row.floorNo} 楼</small>}
-            {player || !text ? text : (api.markdown?.(text) ?? text)}
-            {interactive && <small>请在完整界面查看互动卡片。</small>}
-          </article>
-        )
-      }),
-    [rows, api],
+      rows.map((row) => (
+        <StoryTurnBody
+          key={row.messageUid || row.absoluteIndex}
+          row={row}
+          sessionId={id}
+          markdown={api.markdown}
+          extensions={api.extensions}
+          executeSlash={executeSlash}
+        />
+      )),
+    [rows, id, api.markdown, api.extensions, executeSlash],
   )
   const tail = rows.at(-1)
+  const hasStage = Boolean(sessionView?.stageEnabled || sessionView?.assetPack)
   return (
     <>
       <div
@@ -271,6 +275,26 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
           )}
           {story && !rows.length && !generating && (
             <EmptyState title="还没有故事记录" description="输入行动，开始这一局。" />
+          )}
+          {hasStage && !stageOpen && (
+            <Button size="sm" variant="soft" onClick={() => setStageOpen(true)}>
+              切换舞台演出视图
+            </Button>
+          )}
+          {stageOpen && (
+            <MobileStageSurface
+              api={api}
+              sessionId={id}
+              latestLine={tail?.message.role === 'assistant' ? tail.text : undefined}
+              onClose={() => setStageOpen(false)}
+            />
+          )}
+          {sessionView?.statusBarPlacement === 'body' && (
+            <MobilePersistentStatusRuntime
+              sessionId={id}
+              view={sessionView}
+              executeSlash={executeSlash}
+            />
           )}
           {articles}
           {tail?.message.role === 'assistant' && !tail.message.greeting && (

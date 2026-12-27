@@ -379,3 +379,47 @@ browser('插件任务独立分组，取消交接后不会把任务作为剧情�
   )
   assert.equal(await page.evaluate(() => sessionStorage.getItem('tavern.directory.open')), null)
 })
+
+browser('移动壳在沙箱 iframe 中渲染互动 HTML 卡片、常驻状态栏与舞台视图切换', async (t) => {
+  const { page, click } = await open(t, {
+    respond(method) {
+      if (method === 'getStoryTranscript')
+        return {
+          storyTranscript: {
+            from: 0,
+            messages: [
+              {
+                absoluteIndex: 0,
+                floorNo: 1,
+                projection: {
+                  mode: 'rich',
+                  parts: [
+                    { kind: 'markdown', text: '屋檐下的雨声。' },
+                    { kind: 'html', text: '<div class="hp">HP 100</div>' },
+                  ],
+                },
+                message: { role: 'assistant', text: '屋檐下的雨声。' },
+              },
+            ],
+          },
+          view: {
+            sessionId: 'a',
+            mode: 'story',
+            stageEnabled: true,
+            statusBarPlacement: 'body',
+            tavernStatusViews: [{ viewId: 'status-1', title: '角色面板', content: '<div>生命值 99</div>' }],
+          },
+        }
+      if (method === 'getStageDirection')
+        return { direction: { speaker: '掌柜', line: '雨停了。', figures: [] } }
+      if (method === 'getAssetPackPresentation') return { presentation: {} }
+    },
+  })
+  await page.locator('[data-card-html-frame="true"] iframe').first().waitFor()
+  await page.locator('[data-persistent-status-runtime="true"]').waitFor()
+  await click('切换舞台演出视图')
+  await page.locator('[data-mobile-stage-surface="true"]').waitFor()
+  await page.getByText('雨停了。').waitFor()
+  await click('返回文本')
+  assert.equal(await page.locator('[data-mobile-stage-surface="true"]').count(), 0)
+})

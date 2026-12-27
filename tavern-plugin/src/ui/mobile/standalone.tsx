@@ -61,7 +61,7 @@ export function Standalone(
     clean: (text: string) => string
     workbenches: (
       base: typeof api,
-    ) => Pick<MobileAdapter, 'pages' | 'route' | 'subscribePages'> & { bridge: TavernClientBridge }
+    ) => Pick<MobileAdapter, 'pages' | 'route' | 'subscribePages' | 'extensions'> & { bridge: TavernClientBridge }
   },
 ) {
   const [adapter] = React.useState(() => ({
