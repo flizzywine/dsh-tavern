@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   Alert, Badge, Button, EmptyState, Field, Icon, IconButton, Inline, Input,
-  List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton, Popover, SearchInput, Section, Stack, SubpageHeader,
+  List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton, Popover, SearchInput, Section, SettingRow, Stack, SubpageHeader,
   Switch, Text, Textarea, Toolbar,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot, type TavernRpcFn } from '../bridge.tsx'
@@ -133,10 +133,10 @@ function PlayerPersonaContent({ sessionId, invalidateView, rpc, useTavernConfirm
         <Stack gap={12}>
           <Field label={t('common.1be7ae4f', '名称')}><Input value={draft.name} maxLength={80} disabled={busy} autoFocus={!draft.id} onChange={event => setDraft({ ...draft, name: event.target.value })} /></Field>
           <Field label={t('playerPersonas.f6e67296', '设定描述')}><Textarea value={draft.description} maxLength={16000} rows={4} disabled={busy} placeholder={t('playerPersonas.3bde75e0', '例如：{{user}} 是一名旅行医师，曾在 {{char}} 的家乡行医。')} onChange={event => setDraft({ ...draft, description: event.target.value })} /></Field>
-          <Inline gap={8}><Button type="submit" variant="primary" disabled={!library || busy || !dirty || !draft.name.trim()}>{t('playerPersonas.392c3093', '保存设定')}</Button>{saved && <Button type="button" danger disabled={busy} onClick={() => void remove()}>{t('playerPersonas.0f96e336', '删除设定')}</Button>}</Inline>
+          <Inline justify="end" gap={8}>{saved && <Button type="button" variant="ghost" danger disabled={busy} onClick={() => void remove()}>{t('playerPersonas.0f96e336', '删除设定')}</Button>}<Button type="submit" variant="primary" disabled={!library || busy || !dirty || !draft.name.trim()}>{t('playerPersonas.392c3093', '保存设定')}</Button></Inline>
         </Stack>
       </form>
-      {saved && <Section title={t('common.a5644f4b', '全局')} collapsible open={globalOpen} onOpenChange={setGlobalOpen}><Inline gap={8}><Icon name="globe" /><Field label={t('common.c05aa03b', '设为全局默认')} help={t('playerPersonas.a81fbb8b', '人物卡没有单独绑定时，对局会使用这套人设，并将人设名称填入玩家称呼。全局默认只能选一套。')}><Switch checked={library.defaultId === saved.id} disabled={busy} onCheckedChange={value => void change('default', { id: value ? saved.id : '' })} /></Field></Inline></Section>}
+      {saved && <Section title={t('common.a5644f4b', '全局')} collapsible open={globalOpen} onOpenChange={setGlobalOpen} variant="settings"><SettingRow leading={<Icon name="globe" />} title={t('common.c05aa03b', '设为全局默认')} help={t('playerPersonas.a81fbb8b', '人物卡没有单独绑定时，对局会使用这套人设，并将人设名称填入玩家称呼。全局默认只能选一套。')}><Switch label={t('common.c05aa03b', '设为全局默认')} checked={library.defaultId === saved.id} disabled={busy} onCheckedChange={value => void change('default', { id: value ? saved.id : '' })} /></SettingRow></Section>}
       {saved && <Bindings persona={saved} library={library} busy={busy} change={change} askConfirm={askConfirm} rpc={rpc} />}
   </PanelPage>
   const items = library?.items || []

@@ -96,7 +96,7 @@ export function ProviderRoutingUi(m: Model) {
       <ActionInput aria-label={onlyLabel} value={m.manualInput} disabled={busy || !m.activeModel}
         placeholder={tr('providerRouting.manualPlaceholder', '手动输入提供商 ID，逗号分隔（如 creekside, inferact）')}
         onChange={m.setManualInput} actionLabel={tr('providerRouting.add', '添加')} onAction={() => m.handleAddManual()} />
-      <SettingRow title={fallback}>
+      <SettingRow title={tr('providerRouting.fallbackOn', '允许回退')} help={fallback}>
         <Switch label={fallback} checked={activeEntry.allowFallbacks} disabled={busy || !activeEntry.only.length}
           onCheckedChange={m.handleToggleFallbacks} />
       </SettingRow>

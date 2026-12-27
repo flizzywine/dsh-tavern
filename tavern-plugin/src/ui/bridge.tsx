@@ -83,8 +83,12 @@ export function getGlobalTavernUiController(): TavernUIController | null {
   return globalControllerRef.current
 }
 
+export function useOptionalTavernBridge() {
+  return useContext(TavernBridgeContext) ?? globalBridge
+}
+
 export function useTavernBridge(): TavernClientBridge {
-  const bridge = useContext(TavernBridgeContext) ?? globalBridge
+  const bridge = useOptionalTavernBridge()
   if (!bridge) {
     throw new Error('useTavernBridge() requires TavernUiRoot or setGlobalTavernBridge()')
   }

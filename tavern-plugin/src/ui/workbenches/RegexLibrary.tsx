@@ -484,7 +484,7 @@ export function RegexLibraryTabUi(m: Model) {
           onValueChange={m.setFilter}
           options={scopes.map((scope) => ({
             value: scope,
-            label: `${scopeLabels[scope]} ${counts[scope]}`,
+            label: counts[scope] ? `${scopeLabels[scope]} ${counts[scope]}` : scopeLabels[scope],
           }))}
         />
       ) : null}
@@ -501,20 +501,26 @@ export function RegexLibraryTabUi(m: Model) {
       ) : null}
 
       {selectionMode ? (
-        <SelectionBar count={selectedCount} clearLabel={t('common.eae7c2c8', '批量操作')}
-          label={selectedCount > 0 ? t('common.898bc958', '已选 ' + selectedCount + ' 条', { p0: selectedCount }) : t('common.53e2db70', '未选择')}>
-          {btn(t('regexLibrary.9543da0f', '全选当前'), m.selectAllVisible, busy || visibleEntries.length === 0, false, t('regexLibrary.efb99a1a', '选择当前筛选下的全部规则'))}
-          {selectedCount > 0 ? <>
-            {btn(t('common.7b15e5e8', '清除'), m.clearSelected)}
-            {btn(t('common.d4e9ca3d', '启用'), () => { void m.bulkSetEnabled(true) })}
-            {btn(t('common.d989e551', '停用'), () => { void m.bulkSetEnabled(false) })}
-            {btn(t('common.18889679', '导出'), m.bulkExport)}
-            {btn(t('common.3755f56f', '删除'), () => { void m.bulkDelete() }, busy, true, t('regexLibrary.4a766b0f', '只删除选中的全局正则；预设/人物卡规则来自来源文件'))}
-          </> : null}
-          <Button size="sm" variant="ghost" onClick={() => { m.clearSelected(); setSelecting(false) }}>
-            {t('common.f4d628be', '完成')}
-          </Button>
-        </SelectionBar>
+        <Stack>
+          <SelectionBar count={selectedCount} clearLabel={t('common.eae7c2c8', '批量操作')}
+            label={selectedCount > 0 ? t('common.898bc958', '已选 ' + selectedCount + ' 条', { p0: selectedCount }) : t('common.53e2db70', '未选择')}>
+            <Stack gap={4}>
+              <Inline gap={4}>
+                {btn(t('regexLibrary.9543da0f', '全选当前'), m.selectAllVisible, busy || visibleEntries.length === 0, false, t('regexLibrary.efb99a1a', '选择当前筛选下的全部规则'))}
+                {selectedCount > 0 && btn(t('common.7b15e5e8', '清除'), m.clearSelected)}
+                <Button size="sm" variant="ghost" onClick={() => { m.clearSelected(); setSelecting(false) }}>
+                  {t('common.f4d628be', '完成')}
+                </Button>
+              </Inline>
+              {selectedCount > 0 ? <Inline gap={4}>
+                {btn(t('common.d4e9ca3d', '启用'), () => { void m.bulkSetEnabled(true) })}
+                {btn(t('common.d989e551', '停用'), () => { void m.bulkSetEnabled(false) })}
+                {btn(t('common.18889679', '导出'), m.bulkExport)}
+                {btn(t('common.3755f56f', '删除'), () => { void m.bulkDelete() }, busy, true, t('regexLibrary.4a766b0f', '只删除选中的全局正则；预设/人物卡规则来自来源文件'))}
+              </Inline> : null}
+            </Stack>
+          </SelectionBar>
+        </Stack>
       ) : null}
 
       {error ? <Alert tone="error" role="alert">{error}</Alert> : null}

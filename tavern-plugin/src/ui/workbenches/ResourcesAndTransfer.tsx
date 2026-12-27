@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react'
-import { ActionDock, SelectionBar, Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Icon, IconButton, Inline, Link, List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton, Progress, ScrollStack, Section, Segmented, Select, Stack, SubpageHeader, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
+import { ActionDock, SelectionBar, Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, HelpTip, Icon, IconButton, Inline, Link, List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton, Progress, ScrollStack, Section, Segmented, Select, Stack, SubpageHeader, Text, Toolbar, useContextMenu } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 type Model = Record<string, any>
@@ -76,9 +76,9 @@ function TransferContent({ model: m }: { model: Model }) {
   function renderImport() {
     const state = importing
     if (!state) return <ScrollStack ref={bodyRef}>
-      <Card onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const file = event.dataTransfer?.files?.[0]; if (!busy && file) void m.readImportFile(file) }}><Stack gap={8}><Button disabled={busy} onClick={() => fileInput.current?.click()} icon={<Icon name="upload" />}>{t('transfer.dbb2c049', '选择 .dshtransfer 文件')}</Button><Text variant="caption" tone="secondary">{t('transfer.d6d6cc50', '或把导出包拖到这里；多数内容会新增副本，设置按白名单合并，同名插件数据会覆盖')}</Text></Stack></Card>
+      <Card onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const file = event.dataTransfer?.files?.[0]; if (!busy && file) void m.readImportFile(file) }}><Stack gap={8}><Button variant="primary" disabled={busy} onClick={() => fileInput.current?.click()} icon={<Icon name="upload" />}>{t('transfer.dbb2c049', '选择 .dshtransfer 文件')}</Button><Text variant="caption" tone="secondary">{t('transfer.d6d6cc50', '或把导出包拖到这里；多数内容会新增副本，设置按白名单合并，同名插件数据会覆盖')}</Text></Stack></Card>
       <Text variant="caption">{t('transfer.476c6fc7', '支持导入 DSH 酒馆备份包，或由 SillyTavern「dsh-tavern迁移助手」导出的聊天记录与角色迁移包（.dshtransfer）。')}</Text>
-      <Card><Inline gap={8}><Badge>ST</Badge><Stack gap={4}><Text>{t('transfer.dd968ebc', '从 SillyTavern 批量迁移聊天记录')}</Text><Text variant="caption">{t('transfer.8ab2d3a1', '下载「dsh-tavern迁移助手」脚本（.json），导入 SillyTavern 的酒馆助手（JS-Slash-Runner）脚本库后，点「📦 DSH 迁移导出」即可批量打包角色与聊天记录为 .dshtransfer')}</Text></Stack><Button disabled={busy} onClick={m.downloadMigrationScript}>{t('transfer.8fd91c63', '下载酒馆迁移助手脚本')}</Button></Inline></Card>
+      <Card><Stack gap={8}><Inline gap={4}><Text>{t('transfer.dd968ebc', '从 SillyTavern 批量迁移聊天记录')}</Text><HelpTip interactive label="迁移说明">{t('transfer.8ab2d3a1', '下载「dsh-tavern迁移助手」脚本（.json），导入 SillyTavern 的酒馆助手（JS-Slash-Runner）脚本库后，点「📦 DSH 迁移导出」即可批量打包角色与聊天记录为 .dshtransfer')}</HelpTip></Inline><Button disabled={busy} onClick={m.downloadMigrationScript}>{t('transfer.8fd91c63', '下载酒馆迁移助手脚本')}</Button></Stack></Card>
     </ScrollStack>
     if (state.stage === 'reading' || !state.bundle) { const uploading = state.readPhase === 'uploading' && state.uploadPercent !== 100; return <ScrollStack ref={bodyRef}>{progress({ title: (uploading ? t('transfer.5a6fb9be', '正在上传 ') : t('transfer.6d5f6b22', '正在读取 ')) + (state.fileName || t('transfer.d2ed9ecd', '迁移包')) + '…', detail: uploading ? t('transfer.74174a76', '正在上传包文件到本机服务') : t('transfer.afcbf811', '正在解析并校验包内文件与本机冲突'), percent: uploading && typeof state.uploadPercent === 'number' ? state.uploadPercent : null, meterLabel: t('transfer.6e27a903', '读取导入包进度') })}</ScrollStack> }
     const bundle = state.bundle || { parts: [] }, totals = m.planTotals(bundle, state.policies, state.selection), undoToken = state.undoToken || state.result?.undoToken || ''

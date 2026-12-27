@@ -518,7 +518,9 @@ function InlineGrid(props) {
                 children: [h(InlineGlyph, { key: "g", name: "plus" }), h("span", { key: "t" }, add.name)] };
             if (add.render) return h(React.Fragment, { key: add.key }, add.render(chip));
             if (add.menu) return h(React.Fragment, { key: add.key }, h(InlineMenu, { ...add.menu, name: add.control, chip }), add.menu.trail || null);
-            return h("button", { key: add.key, ...chip.props, onClick: add.onAdd ? () => add.onAdd() : () => setOpened(s => new Set(s).add(add.key)) }, ...chip.children);
+            const Button = p.className === "dsh-card-fields" && typeof tavernModernUi !== "undefined" && tavernModernUi.UI?.Button;
+            if (Button) Object.assign(chip.props, { className: undefined, variant: "soft", size: "sm" });
+            return h(Button || "button", { key: add.key, ...chip.props, onClick: add.onAdd ? () => add.onAdd() : () => setOpened(s => new Set(s).add(add.key)) }, ...chip.children);
         })) : null);
 }
 // Preserve bare input slots (comboboxes, custom stage skins) and the plugin's string callback.
