@@ -119,8 +119,8 @@ test('内嵌世界书冲突后只在玩家确认重新应用时写入原条目',
   })
   await openWorldBookLibrary(page, source)
   await page.locator('button.dsh-wbd-entry-main').click()
-  await page.locator('.dsh-wbd-text-body').dblclick()
-  const field = page.locator('.dsh-wbd-text textarea')
+  await page.locator('[data-entry-preview]').dblclick()
+  const field = page.locator('[data-entry-content] textarea')
   await field.fill('草稿')
   content = '后台'
   revision++
@@ -129,10 +129,10 @@ test('内嵌世界书冲突后只在玩家确认重新应用时写入原条目',
   assert.equal(await field.inputValue(), '草稿')
   await field.blur()
   await page.getByText('重新载入', { exact: true }).click()
-  await page.locator('.dsh-wbd-text-body', { hasText: '后台' }).waitFor()
+  await page.locator('[data-entry-preview]', { hasText: '后台' }).waitFor()
   assert.equal(content, '后台')
   await page.getByText('重新应用', { exact: true }).click()
-  await page.locator('.dsh-wbd-text-body', { hasText: '草稿' }).waitFor()
+  await page.locator('[data-entry-preview]', { hasText: '草稿' }).waitFor()
   assert.equal(content, '草稿')
   assert.deepEqual(writes, [1, 2])
 })
@@ -181,12 +181,12 @@ for (const action of ['delete', 'add']) test(action === 'delete'
     await started.promise
   }
   await row('B').getByRole('button', { name: '编辑内容' }).click()
-  const field = row('B').locator('.dsh-wbd-text textarea')
+  const field = row('B').locator('[data-entry-content] textarea')
   await field.fill('B-edited')
   const done = page.waitForResponse(response => response.url().endsWith('/updateWorldBook') && writes.length === 2)
   await field.blur()
   if (action === 'add') {
-    await row('B').locator('.dsh-wbd-text-body', { hasText: 'B-edited' }).waitFor()
+    await row('B').locator('[data-entry-preview]', { hasText: 'B-edited' }).waitFor()
     release.resolve()
   }
   await done
@@ -194,7 +194,7 @@ for (const action of ['delete', 'add']) test(action === 'delete'
   assert.deepEqual(writes.map(op => op.op), [action, 'update'])
   assert.equal(book.entries.find(entry => entry.comment === 'B').content, 'B-edited')
   assert.equal(book.entries.find(entry => entry.comment === 'C').content, 'C-initial')
-  assert.equal(await row('B').locator('.dsh-wbd-text-body').innerText(), 'B-edited')
+  assert.equal(await row('B').locator('[data-entry-preview]').innerText(), 'B-edited')
   assert.equal(await page.locator('.dsh-wbd-entry').count(), action === 'delete' ? 2 : 4)
 })
 
@@ -256,7 +256,7 @@ test('世界书保存未完成时返回并打开另一本世界书，迟到响�
   await page.locator('button.dsh-wbd-entry-main[title="Alpha"]').click()
   const entryA = page.locator('.dsh-wbd-entry[data-open]').filter({ has: page.locator('button[title="Alpha"]') })
   await entryA.getByRole('button', { name: '编辑内容', exact: true }).click()
-  const textareaA = entryA.locator('.dsh-wbd-text textarea')
+  const textareaA = entryA.locator('[data-entry-content] textarea')
   await textareaA.fill('Alpha edited')
   await textareaA.blur()
   await saveASeen.promise
@@ -279,7 +279,7 @@ test('世界书保存未完成时返回并打开另一本世界书，迟到响�
   await page.locator('button.dsh-wbd-entry-main[title="Beta"]').click()
   const entryB = page.locator('.dsh-wbd-entry[data-open]').filter({ has: page.locator('button[title="Beta"]') })
   await entryB.getByRole('button', { name: '编辑内容', exact: true }).click()
-  const textareaB = entryB.locator('.dsh-wbd-text textarea')
+  const textareaB = entryB.locator('[data-entry-content] textarea')
   await textareaB.fill('Beta edited')
   const bSaved = page.waitForResponse(resp => resp.url().endsWith('/updateWorldBook'))
   await textareaB.blur()
@@ -321,7 +321,7 @@ test('世界书保存过程中返回列表，迟到响应不会触发 reading ki
   await page.locator('button.dsh-wbd-entry-main[title="Alpha"]').click()
   const entryA = page.locator('.dsh-wbd-entry[data-open]').filter({ has: page.locator('button[title="Alpha"]') })
   await entryA.getByRole('button', { name: '编辑内容', exact: true }).click()
-  const textareaA = entryA.locator('.dsh-wbd-text textarea')
+  const textareaA = entryA.locator('[data-entry-content] textarea')
   await textareaA.fill('Alpha edited')
   await textareaA.blur()
   await saveASeen.promise
@@ -375,16 +375,16 @@ test('世界书连续保存第一次成功、第二次失败时，回滚到第�
 
   // 第一次保存发出但未返回时，发起第二次编辑并入队
   await entryA.getByRole('button', { name: '编辑内容', exact: true }).click()
-  await entryA.locator('.dsh-wbd-text textarea').fill('Saved-1')
-  await entryA.locator('.dsh-wbd-text textarea').blur()
+  await entryA.locator('[data-entry-content] textarea').fill('Saved-1')
+  await entryA.locator('[data-entry-content] textarea').blur()
   await save1Seen.promise
-  await entryA.locator('.dsh-wbd-text-body').waitFor()
-  assert.equal(await entryA.locator('.dsh-wbd-text-body').innerText(), 'Saved-1')
+  await entryA.locator('[data-entry-preview]').waitFor()
+  assert.equal(await entryA.locator('[data-entry-preview]').innerText(), 'Saved-1')
 
   await entryA.getByRole('button', { name: '编辑内容', exact: true }).click()
-  await entryA.locator('.dsh-wbd-text textarea').fill('Failed-2')
+  await entryA.locator('[data-entry-content] textarea').fill('Failed-2')
   const save2 = page.waitForResponse(resp => resp.url().endsWith('/updateWorldBook') && callIndex >= 2)
-  await entryA.locator('.dsh-wbd-text textarea').blur()
+  await entryA.locator('[data-entry-content] textarea').blur()
 
   // 放行第一次保存（成功），随后第二次保存失败：应提示错误、清除“已保存”、并回滚至 Saved-1（而非 Initial）
   save1Gate.resolve()
@@ -392,6 +392,6 @@ test('世界书连续保存第一次成功、第二次失败时，回滚到第�
 
   await page.getByText('磁盘写入失败', { exact: false }).waitFor()
   assert.equal(await page.locator('.dsh-wbd-save').count(), 0, '保存失败后不应继续显示“已保存”')
-  assert.equal(await entryA.locator('.dsh-wbd-text-body').innerText(), 'Saved-1', '应回滚到第一次已成功保存的内容')
+  assert.equal(await entryA.locator('[data-entry-preview]').innerText(), 'Saved-1', '应回滚到第一次已成功保存的内容')
   assert.deepEqual(pageErrors, [])
 })

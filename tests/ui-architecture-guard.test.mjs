@@ -103,6 +103,9 @@ test('placeFloating handles vertical flipping and beside placement within viewpo
 
 test('migrated views do not ship their retired markup or styles', () => {
   const retired = [
+    'dsh-tavern-rx-editor', 'dsh-tavern-rx-test-out', 'dsh-tavern-rx-code',
+    'dsh-tavern-prompt-editor', 'dsh-tavern-preset-summary', 'dsh-tavern-preset-unassigned',
+    'dsh-wbd-text', 'dsh-wbd-text-body', 'dsh-wbd-gate-notice',
     'dsh-tavern-rx-row', 'dsh-tavern-transfer-part', 'dsh-tavern-routing-details',
     'dsh-tavern-wblib-row', 'dsh-tavern-card-batch-dock', 'dsh-tavern-preset-hub-row',
     'dsh-tavern-about-modal', 'fork-card-update-packs',

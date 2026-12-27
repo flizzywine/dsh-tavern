@@ -54,3 +54,34 @@ test('320px 预设库保留长标题的编辑入口，缺少正则计数时显�
   assert.ok(box && box.x >= 0 && box.x + box.width <= 320)
   assert.doesNotMatch(await page.locator('main').innerText(), /undefined/)
 })
+
+test('预设编辑器窄栏折叠后保留内容草稿和条目开关', async t => {
+  const preset = {
+    path: 'a.json', title: '白塔港', valid: true, recognized: true,
+    entries: [{ entryKey: 'a', name: '世界背景', role: 'system', enabled: true,
+      content: '潮汐群岛', edit: { promptPath: ['a'], enabledPaths: [['a']] } }],
+    dshPreset: { front: [{ id: 'a' }] }, extractableRegexScripts: [],
+  }
+  const { page } = await openTavernSettings(t, {
+    section: 'dsh-tavern: preset library', sessionId: 's', desktopTheme: true,
+    contextOptions: { viewport: { width: 340, height: 760 } },
+    respond(method) {
+      if (method === 'listPresets') return { activePresetPath: preset.path, presets: [preset] }
+      if (method === 'getPreset') return { preset }
+      return {}
+    },
+  })
+  await page.getByText('酒馆预设', { exact: true }).first().click()
+  await page.getByRole('button', { name: '编辑当前预设' }).click()
+  const row = page.locator('[data-preset-row]')
+  const heading = row.getByText('世界背景', { exact: true })
+  await heading.click()
+  const content = row.getByRole('textbox', { name: '内容', exact: true })
+  await content.fill('第一行\n第二行')
+  await heading.click()
+  await content.waitFor({ state: 'hidden' })
+  await heading.click()
+  assert.equal(await content.inputValue(), '第一行\n第二行')
+  assert.equal(await row.getByRole('switch').getAttribute('aria-checked'), 'true')
+  assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+})

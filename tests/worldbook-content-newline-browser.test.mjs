@@ -26,7 +26,7 @@ test('手动编辑世界书内容时按回车换行而不退出编辑，失焦�
 
   // 1. 点击编辑按钮进入内容编辑，按 Enter 和 Shift+Enter 都应正常换行且不退出编辑、不提前保存
   await entry.getByRole('button', { name: '编辑内容', exact: true }).click()
-  const textarea = entry.locator('.dsh-wbd-text textarea')
+  const textarea = entry.locator('[data-entry-content] textarea')
   await textarea.waitFor({ state: 'visible' })
   await textarea.fill('第一行')
   await textarea.press('Enter')
@@ -43,11 +43,11 @@ test('手动编辑世界书内容时按回车换行而不退出编辑，失焦�
   await textarea.blur()
   const blurRecord = await (await blurSaved).json()
   assert.equal(blurRecord.view.entries.find(item => item.comment === 'Alice').content, '第一行\n第二行\n第三行')
-  await entry.locator('.dsh-wbd-text-body').waitFor({ state: 'visible' })
-  assert.equal(await entry.locator('.dsh-wbd-text-body').innerText(), '第一行\n第二行\n第三行')
+  await entry.locator('[data-entry-preview]').waitFor({ state: 'visible' })
+  assert.equal(await entry.locator('[data-entry-preview]').innerText(), '第一行\n第二行\n第三行')
 
   // 2. 双击再次进入编辑，按 Enter 换行后用 Ctrl+Enter 快捷保存并退出编辑
-  await entry.locator('.dsh-wbd-text-body').dblclick()
+  await entry.locator('[data-entry-preview]').dblclick()
   await textarea.waitFor({ state: 'visible' })
   await textarea.evaluate(el => el.setSelectionRange(el.value.length, el.value.length))
   await textarea.press('Enter')
@@ -58,7 +58,7 @@ test('手动编辑世界书内容时按回车换行而不退出编辑，失焦�
   await textarea.press('Control+Enter')
   const shortcutRecord = await (await shortcutSaved).json()
   assert.equal(shortcutRecord.view.entries.find(item => item.comment === 'Alice').content, '第一行\n第二行\n第三行\n第四行')
-  await entry.locator('.dsh-wbd-text-body').waitFor({ state: 'visible' })
+  await entry.locator('[data-entry-preview]').waitFor({ state: 'visible' })
 
   // 3. 单行字段（标题）按 Enter 仍应正常保存并失焦
   const titleInput = entry.getByRole('textbox', { name: '标题', exact: true })

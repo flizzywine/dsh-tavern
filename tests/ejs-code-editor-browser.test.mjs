@@ -17,9 +17,9 @@ test('世界书直接编辑并保存 EJS 文本，不显示代码编辑入口或
   const entry = page.locator('.dsh-wbd-entry[data-open]').filter({ has: page.locator('button[title="Alice"]') })
   assert.equal(await entry.getByRole('button', { name: 'EJS 代码编辑', exact: true }).count(), 0)
   // 内容 reads as text until ✎ turns it into the field; leaving the field saves the entry.
-  assert.equal(await entry.locator('.dsh-wbd-text-body').innerText(), 'Alice 在钟楼值班。')
+  assert.equal(await entry.locator('[data-entry-preview]').innerText(), 'Alice 在钟楼值班。')
   await entry.getByRole('button', { name: '编辑内容', exact: true }).click()
-  const input = entry.locator('.dsh-wbd-text textarea')
+  const input = entry.locator('[data-entry-content] textarea')
   assert.equal(await input.inputValue(), 'Alice 在钟楼值班。')
   const text = '<% window.templateWasExecuted = true; %>\nAlice 的新模板'
   await input.fill(text)

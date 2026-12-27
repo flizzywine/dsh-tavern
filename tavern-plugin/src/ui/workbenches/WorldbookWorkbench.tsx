@@ -242,7 +242,7 @@ export function WorldBookDetailHeaderUi(p: DetailHeaderProps) {
 
 export function WorldBookEntryEditorUi(p: { gateState?: string; gateLabel?: string; gateNotice?: string; children: ReactNode }) {
   return <TavernUiRoot className="dsh-wbd-editor">
-    {p.gateState && <Inline gap={4} className="dsh-wbd-gate-notice" data-gate={p.gateState} role="note">
+    {p.gateState && <Inline gap={4} data-gate={p.gateState} role="note">
       <span data-gate={p.gateState}><Badge className="dsh-wbd-gate-badge">{p.gateLabel}</Badge></span>
       <Text variant="caption" tone="secondary">{p.gateNotice}</Text>
     </Inline>}
@@ -254,13 +254,13 @@ export function WorldBookEntryTextUi(p: { value: string; readOnly: boolean; onCo
   const { editing, setEditing } = p
   const label = t('common.163aec91', '内容')
   return <TavernUiRoot>
-    <div className="dsh-wbd-text" data-readonly={p.readOnly || undefined} onBlur={event => { if (editing && !event.currentTarget.contains(event.relatedTarget)) setTimeout(() => setEditing(false), 0) }}>
-      <div className="dsh-wbd-text-head"><span>{p.readOnly ? '程序管理 · 只读，不进入 LLM' : label}</span>
-        {!p.readOnly && !editing && <IconButton name="edit" label={t('worldbookDetail.b527a049', '编辑内容')} title={t('common.a7f814c0', '编辑')} tooltip={false} className="ap-icon-button dsh-card-fold-edit" onClick={() => setEditing(true)} />}
-      </div>
+    <Stack gap={4} data-entry-content="" data-readonly={p.readOnly || undefined} onBlur={event => { if (editing && !event.currentTarget.contains(event.relatedTarget)) setTimeout(() => setEditing(false), 0) }}>
+      <Inline gap={4}><Text variant="secondaryStrong">{p.readOnly ? '程序管理 · 只读，不进入 LLM' : label}</Text>
+        {!p.readOnly && !editing && <IconButton name="edit" label={t('worldbookDetail.b527a049', '编辑内容')} title={t('common.a7f814c0', '编辑')} tooltip={false} onClick={() => setEditing(true)} />}
+      </Inline>
       {!p.readOnly && editing ? <p.InlineField kind="text" multiline lines wide hideLabel trim={false} label={label} value={p.value} autoEdit onCommit={p.onCommit} />
-        : <Text as="div" className="dsh-wbd-text-body" data-empty={t('worldbookDetail.b4473300', '还没有内容')} onDoubleClick={p.readOnly ? undefined : () => setEditing(true)}>{p.value}</Text>}
-    </div>
+        : <Text as="div" preserveLines data-entry-preview="" tone={p.value ? 'primary' : 'secondary'} onDoubleClick={p.readOnly ? undefined : () => setEditing(true)}>{p.value || t('worldbookDetail.b4473300', '还没有内容')}</Text>}
+    </Stack>
   </TavernUiRoot>
 }
 

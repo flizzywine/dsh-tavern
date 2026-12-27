@@ -1,6 +1,6 @@
 import { CardPersonasUi, SystemPromptsUi } from './PromptEditors'
 import React from 'react'
-import { Alert, Badge, Button, Card, Checkbox, SearchInput, List, ListRow, Dialog, EmptyState, Icon, IconBadge, Inline, Input, ListItem, PanelHeader, PanelPage, Section, Select, SettingRow, Stack, SubpageHeader, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Card, Checkbox, Field, HelpTip, SearchInput, List, ListRow, Dialog, EmptyState, Icon, IconBadge, Inline, Input, ListItem, PanelHeader, PanelPage, Section, Select, SettingRow, Stack, SubpageHeader, Switch, Text, Textarea, Toolbar } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge'
 
 type HubProps = {
@@ -74,7 +74,7 @@ export function PresetLibraryUi(p: any) {
   ]
   const roleOptions = ['system', 'user', 'assistant'].map(value => ({ value, label: value }))
   const feedback = error && <Alert tone="error" role="alert">{error}</Alert>
-  const label = (text: string, control: React.ReactNode) => <label className="dsh-tavern-prompt-editor-field full">{text}{control}</label>
+  const label = (text: string, control: React.ReactNode) => <Field label={text}>{control}</Field>
   const dropZone = (phase: string, before = '') => <div className="dsh-tavern-preset-drop" data-drop-phase={phase} data-drop-before={before} {...p.presetDropHandlers(phase, before)} />
   function entryRow(entry: any) {
     const phase = phases.find(x => groups[x.id].some((item: any) => item.entryKey === entry.entryKey))?.id
@@ -85,71 +85,71 @@ export function PresetLibraryUi(p: any) {
     const dirty = JSON.stringify(draft) !== JSON.stringify(p.entryValue(entry))
     const rowKey = 'entry:' + entry.entryKey
     const switchLabel = tr('presetLibrary.5864d27c', entry.name + '启用状态', { p0: entry.name })
-    return <details key={entry.entryKey} className={'dsh-tavern-prompt-row role-' + String(entry.role || 'system')} {...p.rowToggle(rowKey)} {...(phase ? p.presetDropHandlers(phase, entry.entryKey) : {})}>
+    return <Card key={entry.entryKey}><details data-preset-row="" {...p.rowToggle(rowKey)} {...(phase ? p.presetDropHandlers(phase, entry.entryKey) : {})}>
       <summary className={'dsh-tavern-prompt-head dsh-tavern-preset-entry-head' + (phase ? ' has-drag' : '')}>
         {phase && <button type="button" className="dsh-tavern-preset-drag" disabled={busy} draggable={!busy} aria-label={tr('presetLibrary.ac4ea1f6', '拖动条目：' + entry.name, { p0: entry.name })} title={tr('presetLibrary.012d9b11', '拖动排序或移到其他分段')}
           onClick={event => { event.preventDefault(); event.stopPropagation() }}
           onDragStart={event => { event.stopPropagation(); p.dragEntry.current = entry.entryKey; event.dataTransfer.setData('text/plain', entry.entryKey); event.dataTransfer.effectAllowed = 'move'; p.setDragging(true) }}
-          onDragEnd={event => { event.stopPropagation(); p.dragEntry.current = null; p.setDragging(false); event.currentTarget.closest('.dsh-tavern-presets')?.querySelectorAll('.is-drop-target').forEach(node => node.classList.remove('is-drop-target')) }}>⠿</button>}
-        <span className="dsh-tavern-prompt-title"><b>{entry.name}</b><span>{String(entry.content || '').slice(0, 400).replace(/\s+/g, ' ').trim() || (entry.marker ? tr('presetLibrary.6ffce629', '系统占位') : tr('presetLibrary.9f1f04ea', '空条目'))}</span></span>
-        {toggleable ? <span onClick={event => { event.preventDefault(); event.stopPropagation() }}><Switch label={switchLabel} checked={entry.enabled === true} disabled={busy} title={entry.enabled ? tr('presetLibrary.e6b51b43', '点击停用此条目') : tr('presetLibrary.55e34408', '点击启用此条目')} onCheckedChange={() => p.togglePresetEntry(entry)} /></span> : <span className={'dsh-tavern-prompt-state ' + (entry.enabled ? 'on' : 'off')} title={tr('presetLibrary.0b6b8c76', '系统占位状态只读')}>{entry.enabled ? tr('common.d4e9ca3d', '启用') : tr('common.d989e551', '停用')}</span>}
+          onDragEnd={event => { event.stopPropagation(); p.dragEntry.current = null; p.setDragging(false); event.currentTarget.closest('[data-preset-editor]')?.querySelectorAll('.is-drop-target').forEach(node => node.classList.remove('is-drop-target')) }}>⠿</button>}
+        <Stack gap={4}><Text variant="bodyStrong" truncate>{entry.name}</Text><Text variant="caption" tone="secondary" truncate>{String(entry.content || '').slice(0, 400).replace(/\s+/g, ' ').trim() || (entry.marker ? tr('presetLibrary.6ffce629', '系统占位') : tr('presetLibrary.9f1f04ea', '空条目'))}</Text></Stack>
+        {toggleable ? <span onClick={event => { event.preventDefault(); event.stopPropagation() }}><Switch label={switchLabel} checked={entry.enabled === true} disabled={busy} title={entry.enabled ? tr('presetLibrary.e6b51b43', '点击停用此条目') : tr('presetLibrary.55e34408', '点击启用此条目')} onCheckedChange={() => p.togglePresetEntry(entry)} /></span> : <Text variant="caption" tone="secondary" title={tr('presetLibrary.0b6b8c76', '系统占位状态只读')}>{entry.enabled ? tr('common.d4e9ca3d', '启用') : tr('common.d989e551', '停用')}</Text>}
       </summary>
-      {p.openRows.has(rowKey) && (editable ? <Stack gap={8} className="dsh-tavern-prompt-editor">
+      {p.openRows.has(rowKey) && (editable ? <Stack gap={8}>
         {phase && <Inline gap={8}>
           <span>{tr('presetLibrary.ac9d34fd', '移动到')}</span><Select aria-label={tr('presetLibrary.158693ef', entry.name + '所在分段', { p0: entry.name })} value={phase} disabled={busy} options={phases.map(x => ({ value: x.id, label: x.title }))} onValueChange={value => p.movePresetEntry(entry.entryKey, value)} />
           <Button disabled={busy || index === 0} onClick={() => p.movePresetEntry(entry.entryKey, phase, groups[phase][index - 1].entryKey)}>{tr('common.8a0c8397', '上移')}</Button>
           <Button disabled={busy || index === groups[phase].length - 1} onClick={() => p.movePresetEntry(entry.entryKey, phase, groups[phase][index + 2]?.entryKey || '')}>{tr('common.05c46fa3', '下移')}</Button>
         </Inline>}
         {label(tr('common.1be7ae4f', '名称'), <Input value={draft.name} disabled={busy} onChange={event => p.updateEntryDraft(entry, { name: event.target.value })} />)}
-        {label(tr('common.6b26695e', '角色'), <Select aria-label={tr('common.6b26695e', '角色')} value={draft.role} disabled={busy} options={roleOptions} onValueChange={role => p.updateEntryDraft(entry, { role })} />)}
-        {label(tr('common.163aec91', '内容'), <Textarea value={draft.content} disabled={busy} onChange={event => p.updateEntryDraft(entry, { content: event.target.value })} />)}
+        {label(tr('common.6b26695e', '角色'), <Select fullWidth aria-label={tr('common.6b26695e', '角色')} value={draft.role} disabled={busy} options={roleOptions} onValueChange={role => p.updateEntryDraft(entry, { role })} />)}
+        {label(tr('common.163aec91', '内容'), <Textarea rows={6} value={draft.content} disabled={busy} onChange={event => p.updateEntryDraft(entry, { content: event.target.value })} />)}
         <Checkbox label={tr('presetLibrary.bf9c712b', '启用此条目')} checked={draft.enabled} disabled={busy} onCheckedChange={enabled => p.updateEntryDraft(entry, { enabled })} />
         <Button disabled={busy || !dirty} onClick={() => p.savePresetEntry(entry)}>{tr('presetLibrary.94f0c2d7', '保存此条目')}</Button>
-      </Stack> : <div><div className="dsh-tavern-extension-note">{tr('presetLibrary.08a335a8', '这是由兼容运行时填充的系统占位，不能在这里编辑。')}</div><pre className="dsh-tavern-prompt-content">{entry.content || tr('presetLibrary.0bc2249a', '[由运行时提供的占位]')}</pre></div>)}
-    </details>
+      </Stack> : <Stack gap={4}><Text variant="caption" tone="secondary">{tr('presetLibrary.08a335a8', '这是由兼容运行时填充的系统占位，不能在这里编辑。')}</Text><Text as="div" preserveLines>{entry.content || tr('presetLibrary.0bc2249a', '[由运行时提供的占位]')}</Text></Stack>)}
+    </details></Card>
   }
   function regexRow(script: any) {
     const draft = p.regexDraft(script)
     const dirty = JSON.stringify(draft) !== JSON.stringify(p.regexValue(script))
     const rowKey = 'regex:' + script.regexKey
-    return <details key={script.regexKey} className="dsh-tavern-prompt-row role-regex" {...p.rowToggle(rowKey)}>
-      <summary className="dsh-tavern-prompt-head dsh-tavern-preset-regex-head"><span className="dsh-tavern-prompt-role">REGEX</span><span className="dsh-tavern-prompt-title"><b>{script.name}</b><span>{script.findRegex || tr('common.eda73729', '空查找规则')}</span></span>
+    return <Card key={script.regexKey}><details data-preset-row="" {...p.rowToggle(rowKey)}>
+      <summary className="dsh-tavern-prompt-head dsh-tavern-preset-regex-head"><Badge>REGEX</Badge><Stack gap={4}><Text variant="bodyStrong" truncate>{script.name}</Text><Text variant="caption" tone="secondary" truncate>{script.findRegex || tr('common.eda73729', '空查找规则')}</Text></Stack>
         <span onClick={event => { event.preventDefault(); event.stopPropagation() }}><Switch label={tr('presetLibrary.5864d27c', script.name + '启用状态', { p0: script.name })} checked={script.enabled === true} disabled={busy} title={script.enabled ? tr('presetLibrary.a83e623d', '点击停用此正则') : tr('presetLibrary.d49df6f6', '点击启用此正则')} onCheckedChange={() => p.togglePresetRegex(script)} /></span>
       </summary>
-      {p.openRows.has(rowKey) && <Stack gap={8} className="dsh-tavern-prompt-editor">
+      {p.openRows.has(rowKey) && <Stack gap={8}>
         {label(tr('common.1be7ae4f', '名称'), <Input value={draft.name} disabled={busy} onChange={event => p.updateRegexDraft(script, { name: event.target.value })} />)}
-        {label(tr('presetLibrary.0432ca2c', '查找规则'), <Textarea value={draft.findRegex} disabled={busy} onChange={event => p.updateRegexDraft(script, { findRegex: event.target.value })} />)}
-        {label(tr('common.f56aff4f', '替换内容'), <Textarea value={draft.replaceString} disabled={busy} onChange={event => p.updateRegexDraft(script, { replaceString: event.target.value })} />)}
+        {label(tr('presetLibrary.0432ca2c', '查找规则'), <Textarea rows={6} value={draft.findRegex} disabled={busy} onChange={event => p.updateRegexDraft(script, { findRegex: event.target.value })} />)}
+        {label(tr('common.f56aff4f', '替换内容'), <Textarea rows={6} value={draft.replaceString} disabled={busy} onChange={event => p.updateRegexDraft(script, { replaceString: event.target.value })} />)}
         <Checkbox label={tr('presetLibrary.e7c4100d', '启用此正则')} checked={draft.enabled} disabled={busy} onCheckedChange={enabled => p.updateRegexDraft(script, { enabled })} />
         <Button disabled={busy || !dirty} onClick={() => p.savePresetRegex(script)}>{tr('presetLibrary.9f9bb20f', '保存此正则')}</Button>
       </Stack>}
-    </details>
+    </details></Card>
   }
   const title = tr('presetLibrary.62edb1ba', '酒馆预设库')
-  if (preset && preset.path === p.detailPath) return <TavernUiRoot><div className={'dsh-tavern-presets' + (p.dragging ? ' is-dragging' : '')}><Stack gap={12}>
+  if (preset && preset.path === p.detailPath) return <TavernUiRoot><Stack gap={12} data-preset-editor="" data-dragging={p.dragging || undefined}>
     <SubpageHeader onBack={busy ? undefined : p.back} backLabel={tr('presetLibrary.d434b982', '← 返回酒馆预设库')} title={preset.title} />
     {feedback}
-    <div className="dsh-tavern-preset-summary"><b>{tr('presetLibrary.1269285e', '编辑前／中／后三段预设')}</b>
+    <Inline gap={4}><Text variant="heading">{tr('presetLibrary.1269285e', '编辑前／中／后三段预设')}</Text><HelpTip interactive label={tr('presetLibrary.15683f6c', '使用说明')}><Stack gap={8}>
       <p>{tr('presetLibrary.5f0cdcae', '前、中、后表示这些内容放在提示词的什么位置。点击条目就能修改；拖动左侧手柄可调整顺序或跨段移动，松开后自动保存。')}</p>
       <p>{tr('presetLibrary.ec614608', '保存后可在“本局设置”中选择预设，让已保存的提示词和正则从下一轮生效；这会使提示词缓存失效。')}</p>
       <p>{tr('presetLibrary.2541441e', '预设会影响游玩时的正文生成。DSH 和酒馆的工作方式不同，同一份预设不一定有同样的效果。')}</p>
       <p>{tr('presetLibrary.427bb0e0', '在卡片模式里引用预设，只是让 Agent 帮你查看或修改它；负责后台工作的 Agent 默认不使用这些预设，如需附加可在“本局设置 → 功能”开启“后台任务附加预设”。')}</p>
-    </div>
-    <Toolbar><Inline gap={8}><Button variant="primary" disabled={busy} onClick={p.openNewEntry}>{tr('presetLibrary.65f2e5d1', '新建条目')}</Button><Button disabled={busy} onClick={() => p.exportFile(preset)}>{tr('common.18889679', '导出')}</Button><Button disabled={busy} onClick={() => p.rename(preset)}>{tr('common.1cd80fd7', '重命名')}</Button><Button danger disabled={busy} onClick={() => p.remove(preset)}>{tr('common.3755f56f', '删除')}</Button></Inline></Toolbar>
-    <div className="dsh-tavern-preset-section-title">{tr('presetLibrary.7d4d551b', '提示词三段 · ' + (preset.entries || []).length + ' 个源条目', { p0: (preset.entries || []).length })}</div>
-    {phases.map(phase => <div key={phase.id} className={'dsh-tavern-preset-phase phase-' + phase.id} {...p.presetDropHandlers(phase.id)}><Section title={phase.title} description={phase.description} badge={<Badge>{tr('common.bdf9c08e', groups[phase.id].length + ' 项', { p0: groups[phase.id].length })}</Badge>} variant="plain">
-      {groups[phase.id].map((entry: any) => <React.Fragment key={entry.entryKey}>{dropZone(phase.id, entry.entryKey)}{entryRow(entry)}</React.Fragment>)}{dropZone(phase.id)}{!groups[phase.id].length && <div className="dsh-tavern-preset-phase-empty">{tr('presetLibrary.09410215', '此段暂无提示词，可将条目拖到这里')}</div>}
+    </Stack></HelpTip></Inline>
+    <Inline gap={4} justify="end"><Button size="sm" disabled={busy} onClick={() => p.exportFile(preset)}>{tr('common.18889679', '导出')}</Button><Button size="sm" disabled={busy} onClick={() => p.rename(preset)}>{tr('common.1cd80fd7', '重命名')}</Button><Button size="sm" variant="ghost" danger disabled={busy} onClick={() => p.remove(preset)}>{tr('common.3755f56f', '删除')}</Button><Button size="sm" variant="primary" disabled={busy} onClick={p.openNewEntry}>{tr('presetLibrary.65f2e5d1', '新建条目')}</Button></Inline>
+    <Text variant="secondaryStrong">{tr('presetLibrary.7d4d551b', '提示词三段 · ' + (preset.entries || []).length + ' 个源条目', { p0: (preset.entries || []).length })}</Text>
+    {phases.map(phase => <div key={phase.id} data-preset-phase={phase.id} {...p.presetDropHandlers(phase.id)}><Section title={phase.title} help={phase.description} badge={<Badge>{tr('common.bdf9c08e', groups[phase.id].length + ' 项', { p0: groups[phase.id].length })}</Badge>} variant="plain">
+      {groups[phase.id].map((entry: any) => <React.Fragment key={entry.entryKey}>{dropZone(phase.id, entry.entryKey)}{entryRow(entry)}</React.Fragment>)}{dropZone(phase.id)}{!groups[phase.id].length && <Text variant="caption" tone="secondary">{tr('presetLibrary.09410215', '此段暂无提示词，可将条目拖到这里')}</Text>}
     </Section></div>)}
-    {!!groups.unassigned.length && <details className="dsh-tavern-preset-unassigned"><summary>{tr('presetLibrary.626d944d', '未进入三段 · ' + groups.unassigned.length + ' 项', { p0: groups.unassigned.length })}</summary><p>{tr('presetLibrary.77e1a52e', '这些条目是人物卡、聊天历史等内容的占位，或没有排进预设的发送顺序，不会作为预设文字发给模型。')}</p>{groups.unassigned.map(entryRow)}</details>}
-    <div className="dsh-tavern-preset-section-title">{tr('presetLibrary.4a8c040e', '正则脚本 · ' + (preset.extractableRegexScripts || []).length, { p0: (preset.extractableRegexScripts || []).length })}</div>{(preset.extractableRegexScripts || []).map(regexRow)}
+    {!!groups.unassigned.length && <Section variant="plain" collapsible defaultOpen={false} title={tr('presetLibrary.626d944d', '未进入三段 · ' + groups.unassigned.length + ' 项', { p0: groups.unassigned.length })} help={tr('presetLibrary.77e1a52e', '这些条目是人物卡、聊天历史等内容的占位，或没有排进预设的发送顺序，不会作为预设文字发给模型。')}>{groups.unassigned.map(entryRow)}</Section>}
+    <Text variant="secondaryStrong">{tr('presetLibrary.4a8c040e', '正则脚本 · ' + (preset.extractableRegexScripts || []).length, { p0: (preset.extractableRegexScripts || []).length })}</Text>{(preset.extractableRegexScripts || []).map(regexRow)}
     {newEntry && <Dialog open onClose={p.closeNewEntry} closable={!newEntry.busy} size="lg" title={tr('presetLibrary.7f5f1a8c', '在预设中新建条目（默认中段）')}><form onSubmit={event => { event.preventDefault(); void p.createNewEntry() }}><Stack gap={8}>
-      {label(tr('presetLibrary.8a4b1a41', '目标预设'), <Select aria-label={tr('presetLibrary.8a4b1a41', '目标预设')} value={newEntry.targetPath} disabled={newEntry.busy} options={validPresets.map((item: any) => ({ value: item.path, label: item.title }))} onValueChange={targetPath => p.patchNewEntry({ targetPath })} />)}
+      {label(tr('presetLibrary.8a4b1a41', '目标预设'), <Select fullWidth aria-label={tr('presetLibrary.8a4b1a41', '目标预设')} value={newEntry.targetPath} disabled={newEntry.busy} options={validPresets.map((item: any) => ({ value: item.path, label: item.title }))} onValueChange={targetPath => p.patchNewEntry({ targetPath })} />)}
       {label(tr('presetLibrary.4d1b0a2f', '条目标题'), <Input value={newEntry.name} maxLength={200} placeholder={tr('presetLibrary.8c3c6f20', '例如：世界书召回规则')} disabled={newEntry.busy} autoFocus onChange={event => p.patchNewEntry({ name: event.target.value })} />)}
-      {label(tr('presetLibrary.7e1e5f42', '角色'), <Select aria-label={tr('presetLibrary.7e1e5f42', '角色')} value={newEntry.role} disabled={newEntry.busy} options={[{ value: 'system', label: tr('presetLibrary.1e2d2b4a', 'system（系统指令）') }, { value: 'user', label: tr('presetLibrary.9b0d0e31', 'user（用户）') }, { value: 'assistant', label: tr('presetLibrary.6f0c4d1e', 'assistant（助手）') }]} onValueChange={role => p.patchNewEntry({ role })} />)}
-      {label(tr('presetLibrary.5d2f0a77', '条目内容（作为深度注入放入中段）'), <Textarea value={newEntry.content} disabled={newEntry.busy} placeholder={tr('presetLibrary.0f5e7c19', '写入要在中段注入的提示词……')} onChange={event => p.patchNewEntry({ content: event.target.value })} />)}
+      {label(tr('presetLibrary.7e1e5f42', '角色'), <Select fullWidth aria-label={tr('presetLibrary.7e1e5f42', '角色')} value={newEntry.role} disabled={newEntry.busy} options={[{ value: 'system', label: tr('presetLibrary.1e2d2b4a', 'system（系统指令）') }, { value: 'user', label: tr('presetLibrary.9b0d0e31', 'user（用户）') }, { value: 'assistant', label: tr('presetLibrary.6f0c4d1e', 'assistant（助手）') }]} onValueChange={role => p.patchNewEntry({ role })} />)}
+      {label(tr('presetLibrary.5d2f0a77', '条目内容（作为深度注入放入中段）'), <Textarea rows={6} value={newEntry.content} disabled={newEntry.busy} placeholder={tr('presetLibrary.0f5e7c19', '写入要在中段注入的提示词……')} onChange={event => p.patchNewEntry({ content: event.target.value })} />)}
       {newEntry.error && <Alert tone="error" role="alert">{newEntry.error}</Alert>}<Inline gap={8}><Button type="button" disabled={newEntry.busy} onClick={p.closeNewEntry}>{tr('common.4d0b4688', '取消')}</Button><Button type="submit" variant="primary" disabled={newEntry.busy}>{newEntry.busy ? tr('common.6644f061', '保存中…') : tr('presetLibrary.65f2e5d1', '新建条目')}</Button></Inline>
     </Stack></form></Dialog>}
-  </Stack></div></TavernUiRoot>
+  </Stack></TavernUiRoot>
   return <TavernUiRoot><Stack gap={12}>
     <PanelHeader title={title} help={<Stack gap={8}>
       <p><strong>{tr('presetLibrary.925d2cfb', '使用建议：')}</strong>{tr('presetLibrary.d3dbb452', '一般用内置设置就够了。想改文风或写法，可以在卡片模式里让 Agent 修改人物卡，也可以在游玩时用 Guide 告诉它你的要求。酒馆预设也会影响模型怎么写，使用前先看看里面写了什么。')}</p>

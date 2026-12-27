@@ -135,10 +135,10 @@ export function RegexLibraryTabUi(m: Model) {
       description={t('regexLibrary.7eb8b781', '只跑当前这一条，按') + (options.isMarkdown ? t('regexLibrary.f33b7f1f', '显示层') : t('regexLibrary.1a044a3f', '上下文层'))}>
       <Stack gap={8}>
         {previewControls(state, options, patch => m.patchTest(key, patch))}
-        <Textarea autoSize className="dsh-tavern-rx-code" rows={4} value={state.input ?? sample} spellCheck={false} disabled={busy} aria-label={t('regexLibrary.54dcc3b7', '试运行文本')} onChange={event => m.patchTest(key, { input: event.target.value })} />
+        <Textarea autoSize rows={4} value={state.input ?? sample} spellCheck={false} disabled={busy} aria-label={t('regexLibrary.54dcc3b7', '试运行文本')} onChange={event => m.patchTest(key, { input: event.target.value })} />
         <Inline gap={8}>{btn(t('common.0c3acd44', '运行'), () => { void m.runPreview([script], state, options, (result: Entry) => m.setTests((current: Entry) => ({ ...current, [key]: { ...state, result } }))) })}<Text variant="caption" tone="secondary">{meta}</Text></Inline>
         {diagnostics(result)}
-        {result ? <pre className="dsh-tavern-rx-test-out">{result.text || emptyText}</pre> : null}
+        {result ? <Textarea data-regex-result="" aria-label={t('regexLibrary.previewResult', '试运行结果')} autoSize readOnly rows={2} spellCheck={false} value={result.text || emptyText} /> : null}
         {result?.warnings?.length ? <Alert tone="warning">{result.warnings.join('\n')}</Alert> : null}
       </Stack>
     </Section>
@@ -160,7 +160,7 @@ export function RegexLibraryTabUi(m: Model) {
             <IconButton name="close" size="sm" label={t('common.4d0b4688', '关闭')} onClick={() => m.setChainOpen(false)} />
           </Inline>
           {previewControls(chainTest, options, patch)}
-          <Textarea autoSize className="dsh-tavern-rx-code" rows={4} value={chainTest.input ?? sample} spellCheck={false} disabled={busy} aria-label={t('regexLibrary.789960fa', '全链路试运行文本')} onChange={event => patch({ input: event.target.value })} />
+          <Textarea autoSize rows={4} value={chainTest.input ?? sample} spellCheck={false} disabled={busy} aria-label={t('regexLibrary.789960fa', '全链路试运行文本')} onChange={event => patch({ input: event.target.value })} />
           <Inline gap={8} align="center">
             <Button type="button" size="sm" variant="primary" disabled={busy} onClick={() => {
               const items = m.enabledScripts()
@@ -173,7 +173,7 @@ export function RegexLibraryTabUi(m: Model) {
             const item = chainResult.items[applied.index]
             return item ? <Inline key={applied.index} gap={8} align="center"><Text variant="caption">{m.regexSourceLabel(item.source) + ' · ' + item.entry.name}</Text><Badge size="sm">{t('regexLibrary.2916bae4', `${applied.matches} 处`, { p0: applied.matches })}</Badge></Inline> : null
           })}
-          {result ? <pre className="dsh-tavern-rx-test-out">{result.text || emptyText}</pre> : null}
+          {result ? <Textarea data-regex-result="" aria-label={t('regexLibrary.previewResult', '试运行结果')} autoSize readOnly rows={2} spellCheck={false} value={result.text || emptyText} /> : null}
           {result?.warnings?.length ? <Alert tone="warning">{result.warnings.join('\n')}</Alert> : null}
         </Stack>
       </Card>
@@ -206,11 +206,11 @@ export function RegexLibraryTabUi(m: Model) {
     if (!draft) return null
     const patch = (changes: Entry) => m.patchDraft(entry, changes)
     const dirty = entry ? m.regexDraftSignature(draft) !== m.regexDraftSignature(m.regexDraftFromEntry(entry)) : true
-    return <Stack gap={12} className="dsh-tavern-rx-editor">
+    return <Stack gap={12} data-regex-editor="">
       {field(t('common.1be7ae4f', '名称'), <CommitInput trim={false} label={t('common.1be7ae4f', '名称')} value={draft.name} maxLength={120} disabled={busy} onCommit={name => patch({ name })} />)}
-      {field(t('common.c23292c1', '查找正则'), <Textarea autoSize className="dsh-tavern-rx-code" rows={3} value={draft.findRegex} spellCheck={false} disabled={busy} aria-label={t('common.c23292c1', '查找正则')} onChange={event => patch({ findRegex: event.target.value })} />, t('regexLibrary.93bf5a4b', 'SillyTavern 格式，支持 /pattern/flags。'))}
+      {field(t('common.c23292c1', '查找正则'), <Textarea autoSize rows={3} value={draft.findRegex} spellCheck={false} disabled={busy} aria-label={t('common.c23292c1', '查找正则')} onChange={event => patch({ findRegex: event.target.value })} />, t('regexLibrary.93bf5a4b', 'SillyTavern 格式，支持 /pattern/flags。'))}
       {formError ? <Alert tone="error" role="alert">{formError}</Alert> : null}
-      {field(t('common.f56aff4f', '替换内容'), <Textarea autoSize className="dsh-tavern-rx-code" rows={2} value={draft.replaceString} spellCheck={false} disabled={busy} aria-label={t('common.f56aff4f', '替换内容')} onChange={event => patch({ replaceString: event.target.value })} />, t('regexLibrary.9c0b95c5', '可用 $1、$<name>、{{match}}，留空表示删除。'))}
+      {field(t('common.f56aff4f', '替换内容'), <Textarea autoSize rows={2} value={draft.replaceString} spellCheck={false} disabled={busy} aria-label={t('common.f56aff4f', '替换内容')} onChange={event => patch({ replaceString: event.target.value })} />, t('regexLibrary.9c0b95c5', '可用 $1、$<name>、{{match}}，留空表示删除。'))}
       {fieldGroup(t('regexLibrary.71b9f90d', '作用位置'), <Inline gap={8}>{placementList.map(item => <Checkbox key={item.id} label={item.label} checked={(draft.placement || []).map(Number).includes(item.id)} disabled={busy} onCheckedChange={on => {
         const values = (draft.placement || []).map(Number).filter((id: number) => id !== item.id)
         if (on) values.push(item.id)
@@ -254,10 +254,10 @@ export function RegexLibraryTabUi(m: Model) {
 
   function sourceEditor(source: string, entry: Entry) {
     const preset = source === 'preset'
-    return <Stack gap={8} className="dsh-tavern-rx-editor">
+    return <Stack gap={8} data-regex-editor="">
       <Text as="p" variant="caption" tone="secondary">{t('regexLibrary.16593aa8', '来自') + (preset ? t('common.5b12ab5c', '本局预设') : t('regexLibrary.c1bcdf70', '本局人物卡')) + t('regexLibrary.5d498e3c', '，这里的开关只影响本局，不改写') + (preset ? t('regexLibrary.3eed30b3', '预设文件') : t('regexLibrary.ff3759b2', '人物卡文件')) + '。'}</Text>
-      {field(t('common.c23292c1', '查找正则'), <pre className="dsh-tavern-rx-code">{entry.findRegex || emptyText}</pre>)}
-      {field(t('common.f56aff4f', '替换内容'), <pre className="dsh-tavern-rx-code">{entry.replaceString || emptyText}</pre>)}
+      {field(t('common.c23292c1', '查找正则'), <Text as="div" variant="code" preserveLines>{entry.findRegex || emptyText}</Text>)}
+      {field(t('common.f56aff4f', '替换内容'), <Text as="div" variant="code" preserveLines>{entry.replaceString || emptyText}</Text>)}
       <Stack gap={4}>
         <Text variant="caption" tone="secondary">{t('regexLibrary.bfe85c14', '作用位置：' + m.regexPlacementText(entry), { p0: m.regexPlacementText(entry) })}</Text>
         <Text variant="caption" tone="secondary">{t('regexLibrary.fa526c0c', '作用层：') + m.regexLayerText(entry) + (entry.runOnEdit ? t('regexLibrary.79907e14', ' · 编辑时运行') : '')}</Text>

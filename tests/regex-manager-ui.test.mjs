@@ -152,10 +152,10 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
 
   // new regex editor saves through the global list
   await page.getByRole('button', { name: '新建' }).click()
-  await page.locator('.dsh-tavern-rx-editor input').first().fill('新规则')
-  await page.locator('.dsh-tavern-rx-editor textarea').first().fill('/n/g')
-  await page.locator('.dsh-tavern-rx-editor textarea').nth(1).fill('N')
-  await page.locator('.dsh-tavern-rx-editor').getByRole('button', { name: '保存' }).click()
+  await page.locator('[data-regex-editor] input').first().fill('新规则')
+  await page.locator('[data-regex-editor] textarea').first().fill('/n/g')
+  await page.locator('[data-regex-editor] textarea').nth(1).fill('N')
+  await page.locator('[data-regex-editor]').getByRole('button', { name: '保存' }).click()
   await page.waitForFunction(() => window.__calls.some(call => call.method === 'writeGlobalRegexes' && call.args.scripts.length === 2))
   await page.waitForSelector('text=新规则')
 
@@ -181,7 +181,7 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
   const chain = page.getByRole('group', { name: '全链路试运行' })
   await chain.getByRole('button', { name: '运行', exact: true }).click()
   await page.waitForFunction(() => window.__calls.filter(call => call.method === 'previewRegexScripts').length === 2)
-  assert.equal(await chain.locator('pre').innerText(), 'PREVIEW')
+  assert.equal(await chain.locator('[data-regex-result]').inputValue(), 'PREVIEW')
 
   // multi-select: a row checkbox selects without expanding the row, select-all follows the current filters
   await page.getByRole('button', { name: '批量操作' }).click()
@@ -236,18 +236,18 @@ test('试运行：世界书单条使用本局身份，推理全链可更换位�
   const { page, errors } = await openLibrary(t, data, createRegexHandlers({ regexManager, str: String }).previewRegexScripts)
   const run = async panel => {
     await panel.getByRole('button', { name: '运行', exact: true }).click()
-    return panel.locator('.dsh-tavern-rx-test-out').innerText()
+    return panel.locator('[data-regex-result]').inputValue()
   }
   const single = page.getByRole('region', { name: '试运行', exact: true })
   await page.getByText('全局A', { exact: true }).click()
   await page.getByRole('button', { name: '试运行', exact: true }).click()
-  await single.locator('textarea').fill('A+B vs AAAB')
+  await single.getByRole('textbox', { name: '试运行文本' }).fill('A+B vs AAAB')
   assert.equal(await run(single), 'WI vs AAAB')
   const request = await page.evaluate(() => window.__calls.at(-1).args)
   assert.equal(request.placement, 5)
   assert.equal(request.isMarkdown, false)
   await single.getByRole('textbox', { name: '角色名' }).fill('Temp')
-  await single.locator('textarea').fill('Temp vs A+B')
+  await single.getByRole('textbox', { name: '试运行文本' }).fill('Temp vs A+B')
   assert.equal(await run(single), 'WI vs A+B')
   await single.getByRole('button', { name: /试运行位置/ }).click()
   await page.getByRole('menuitemradio', { name: '用户输入' }).click()
@@ -260,7 +260,7 @@ test('试运行：世界书单条使用本局身份，推理全链可更换位�
   await page.getByRole('button', { name: '全链路试运行' }).click()
   await chain.getByRole('button', { name: /试运行位置/ }).click()
   await page.getByRole('menuitemradio', { name: '推理' }).click()
-  await chain.locator('textarea').fill('Q+2')
+  await chain.getByRole('textbox', { name: '全链路试运行文本' }).fill('Q+2')
   await chain.getByRole('textbox', { name: '玩家名' }).fill('Q+2')
   assert.equal(await run(chain), 'Q+2')
   assert.match(await chain.innerText(), /深度不符/)
