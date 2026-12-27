@@ -188,7 +188,8 @@ export function createTavernPluginApi(deps) {
   const handlers = new Map(), candidateSections = new Map(), compactionSections = new Map()
   const replacements = { settlement: new Map() }
   const settlementTasks = new Map(), ownEvents = new Map(), manualTasks = new Map()
-  const jobs = new Map(), toolScopes = new Map(), toolSkillGates = new Map(), toolNetworks = new Map()
+  const jobs = new Map(), toolScopes = new Map(), toolSkillGates = new Map(), toolNetworks = new Map(), dynamicTools = new Map()
+  let disposeInvokeTool = null
   const reservedToolNames = new Set(deps.reservedToolNames || []), notified = new Set()
   const publishedStates = new Map(), turnStateRuns = new Map(), poolReports = new Map()
   const log = deps.logger || console
@@ -207,7 +208,7 @@ export function createTavernPluginApi(deps) {
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1, compactionPolicy: 1, historyPolicy: 1,
-    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
+    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, dynamicTools: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyGenerationEnabledForGame: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
@@ -1964,6 +1965,116 @@ export function createTavernPluginApi(deps) {
         } catch (err) { rollback(); throw err }
         return rollback
       }, 'tavern.registerTool()')
+    },
+
+    registerDynamicTool({ name, description, when, execute } = {}) {
+      if (typeof name !== 'string' || !name.trim() || name.length > 64) throw new TypeError('registerDynamicTool 需要有效的模块名 name')
+      if (typeof execute !== 'function') throw new TypeError('execute 必须是函数')
+      if (when !== undefined && typeof when !== 'function') throw new TypeError('when 必须是函数')
+      const owner = ownerOf(this)
+      const modName = name.trim()
+      const key = owner + '\u0000' + modName
+      const directTools = deps.tools || this.ctx?.tools
+
+      async function entriesForGame(gameId) {
+        if (!dynamicTools.size) return []
+        const choices = await choicesFor(gameId)
+        return Array.from(dynamicTools.values()).filter(entry => !choices.disabled.has(entry.owner))
+      }
+
+      function ensureBuiltinInvokeTool() {
+        if (disposeInvokeTool) return
+        const toolName = 'invoke_tool'
+        const whenFn = async ({ agent, signal } = {}) => {
+          if (signal?.aborted) return false
+          const gameId = agent?.session?.id
+          if (!gameId) return false
+          const active = await entriesForGame(gameId)
+          if (!active.length) return false
+          for (const entry of active) {
+            if (!entry.when) return true
+            try {
+              if (await entry.when({ gameId, agent, signal })) return true
+            } catch {}
+          }
+          return false
+        }
+        const definition = {
+          name: toolName,
+          description: '万能工具分发器（全游戏统一入口）：用于调用当前场景已激活的非常驻工具模块（[dynamic_tool]），传入 module 名称与 params 参数对象。',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['module'],
+            properties: {
+              module: { type: 'string', description: '当前场景已激活的非常驻工具模块名（见上下文 [dynamic_tool] 说明）' },
+              params: { type: 'object', description: '传给该模块的参数对象' }
+            }
+          },
+          timeoutMs: 600000,
+          output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text: String(text || '') }] },
+          async execute(args = {}, execCtx = {}) {
+            const gameId = String(execCtx?.agent?.session?.id || '').trim()
+            if (!gameId) throw new Error('无法定位当前对局')
+            const requested = String(args.module || '').trim()
+            const active = await entriesForGame(gameId)
+            const target = active.find(entry => entry.name === requested)
+            if (!target) {
+              const available = active.map(entry => entry.name).join('、') || '无'
+              return `当前对局未找到模块「${requested || '空'}」（当前可用模块：${available}）。`
+            }
+            if (target.when) {
+              const allowed = await target.when({ gameId, agent: execCtx?.agent, signal: execCtx?.signal })
+              if (!allowed) return `模块「${requested}」当前未满足触发条件，暂不可用。`
+            }
+            const params = args.params && typeof args.params === 'object' ? args.params : {}
+            const result = await target.execute(params, { ...execCtx, gameId })
+            return typeof result === 'string' ? result : JSON.stringify(result ?? '')
+          }
+        }
+        const disposers = []
+        if (!toolScopes.has(toolName)) {
+          toolScopes.set(toolName, {
+            owner: 'dsh-tavern',
+            name: toolName,
+            modes: ['play'],
+            text: async ({ gameId } = {}) => {
+              const active = await entriesForGame(gameId)
+              return active.length ? '【万能工具 invoke_tool】凡是上下文中激活了 [dynamic_tool] 非常驻工具模块，一律通过 invoke_tool(module, params) 执行硬规则结算。' : ''
+            },
+            when: whenFn
+          })
+          disposers.push(() => toolScopes.delete(toolName))
+        }
+        if (typeof deps.tools?.register === 'function') {
+          const off = deps.tools.register(definition, { when: whenFn })
+          if (typeof off === 'function') disposers.push(off)
+        } else if (typeof deps.ctx?.inject === 'function') {
+          const fork = deps.ctx.inject(['tools'], scoped => {
+            if (typeof scoped?.tools?.register !== 'function') return
+            const off = scoped.tools.register(definition, { when: whenFn })
+            if (typeof scoped.effect === 'function' && typeof off === 'function') scoped.effect(() => off)
+          })
+          disposers.push(() => fork?.dispose?.())
+        } else if (typeof directTools?.register === 'function') {
+          const off = directTools.register(definition, { when: whenFn })
+          if (typeof off === 'function') disposers.push(off)
+        }
+        disposeInvokeTool = () => {
+          disposeInvokeTool = null
+          while (disposers.length) try { disposers.pop()() } catch {}
+        }
+      }
+
+      return owned(this, () => {
+        if (dynamicTools.has(key)) throw new Error('模块 ' + modName + ' 已被本插件重复注册')
+        dynamicTools.set(key, { owner, name: modName, description: String(description || ''), when, execute })
+        ensureBuiltinInvokeTool()
+        return () => {
+          dynamicTools.delete(key)
+          if (!dynamicTools.size && disposeInvokeTool) disposeInvokeTool()
+        }
+      }, 'tavern.registerDynamicTool()')
     },
 
     skillSource({ dir, role = 'card' } = {}) {
