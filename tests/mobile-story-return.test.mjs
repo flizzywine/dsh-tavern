@@ -475,14 +475,14 @@ test('Android APK MainActivity 在历史为空时通过兜底脚本关闭展开�
   assert.match(mainActivitySrc, /evaluateJavascript\(BACK_FALLBACK_JS/, 'canGoBack() 为 false 时应先询问页面是否消费返回键')
 })
 
-test('dsh-web-mobile 全屏右栏底部总览和关闭、新建操作不被 hit 遮罩或纸感皮肤拦截', { timeout: 60000 }, async t => {
+test('手机底栏可直接关闭当前标签，默认和纸感皮肤下总览、关闭、新建均可点击', { timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
 
   // 使用 DSH 0.3 dockkit + sidebar-right 宿主样式与本地内置 dsh-web-mobile 真实 BASE_CSS + LAYOUT_CSS：
   // 确认本地 dsh-web-mobile 直接保留全屏右侧栏（width: 100%, z-index: 40, 无 hit 遮罩拦截），
-  // 关闭和新建由总览转交给宿主。
+  // 当前标签直接用宿主关闭按钮，总览仍可转交关闭和新建操作。
   const mobileClient = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
   const mobileBaseCss = mobileClient.match(/(?:var|const|exports\.)\s*BASE_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
   const mobileLayoutCss = mobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
@@ -512,6 +512,7 @@ test('dsh-web-mobile 全屏右栏底部总览和关闭、新建操作不被 hit 
   const hostAndMobile34Css = `${hostCss}\n${mobileBaseCss}\n${mobileLayoutCss}`
 
   const cases = [
+    { vw: 320, skin: 'default', tabs: ['世界书库', '导出与导入', '本局设置', '预设'] },
     { vw: 360, skin: 'default', tabs: ['本局对话设置', '酒馆状态'] },
     { vw: 390, skin: 'default', tabs: ['本局对话设置', '酒馆状态'] },
     { vw: 360, skin: 'default', tabs: ['非常非常长的自定义面板标签名称测试'] },
@@ -587,6 +588,11 @@ test('dsh-web-mobile 全屏右栏底部总览和关闭、新建操作不被 hit 
         return r
       }
       document.documentElement.setAttribute('data-dsh-motion','reduced')
+      const active = document.querySelector('[role="tab"][aria-selected="true"]')
+      const direct = hit(active.querySelector('[data-dockkit-tab-close]'))
+      const tabBox = active.getBoundingClientRect()
+      const titleBox = active.querySelector('[data-dockkit-tab-title]').getBoundingClientRect()
+      const visibleCloseCount = [...document.querySelectorAll('[data-dockkit-tab-close]')].filter(el => el.getClientRects().length).length
       const counter = hit(document.querySelector('[data-dsh-mobile-tab-switcher]'))
       const menu = document.querySelector('[data-dsh-mobile-tab-popover]')
       const close = hit(menu.querySelector('[data-active] .dsh-tavern-mobile-tab-item-close'))
@@ -595,7 +601,7 @@ test('dsh-web-mobile 全屏右栏底部总览和关闭、新建操作不被 hit 
         panelX: Math.round(panel.left),
         panelW: Math.round(panel.width),
         centerTransform: getComputedStyle(document.querySelector('.host_centerCol')).transform,
-        counter, close, add, hitClicks, addClicks, closeClicks,
+        counter, close, add, hitClicks, addClicks, closeClicks, direct, tabBox, titleBox, visibleCloseCount,
       }
     })
     const label = `${cfg.vw}px/${cfg.skin}/${cfg.tabs.join('+')}`
@@ -603,10 +609,14 @@ test('dsh-web-mobile 全屏右栏底部总览和关闭、新建操作不被 hit 
     assert.equal(res.panelW, cfg.vw, `${label}: 右侧全屏面板应占满 ${cfg.vw}px，实际 ${res.panelW}`)
     assert.equal(res.centerTransform, 'none', `${label}: 右侧全屏展开时正文列不应偏移缩放`)
     assert.ok(Math.abs(res.counter.bottom - 844) <= 1, label)
+    assert.equal(res.visibleCloseCount, 1, label)
+    assert.ok(res.direct.width >= 40 && res.direct.height >= 40, label)
+    assert.ok(res.titleBox.right <= res.direct.left && res.direct.right <= res.counter.left + 1, label)
+    assert.ok(res.tabBox.left + res.tabBox.width / 2 < res.direct.left, label + ' 标签中心不应落入关闭区')
     assert.ok(res.close.bottom <= res.add.top && res.add.bottom <= 844, label)
     assert.equal(res.hitClicks, 0, `${label}: 点击 + 和 × 不应触发 hit 遮罩退出右侧栏`)
     assert.equal(res.addClicks, 1, `${label}: 点击 + 应触发新建标签`)
-    assert.equal(res.closeClicks, 1, `${label}: 点击 × 应触发关闭标签`)
+    assert.equal(res.closeClicks, 2, `${label}: 底栏和总览的 × 应各触发一次宿主关闭`)
     await ctx.close()
   }
 })

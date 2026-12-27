@@ -1196,7 +1196,7 @@ function installTavernPhoneTabStrip(options) {
    clear();
    held = null;
    const tab = event.target.closest('[role="tab"]');
-   if (!tab || event.button !== 0 || !event.isPrimary) return;
+   if (!tab || event.target.closest("[data-dockkit-tab-close]") || event.button !== 0 || !event.isPrimary) return;
    origin = event;
    timer = view.setTimeout(() => {
     if (!tab.isConnected) return;

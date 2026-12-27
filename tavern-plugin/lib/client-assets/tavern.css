@@ -6437,11 +6437,12 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock]
     :is([data-sidebar-right-toggle] svg, [data-sidebar-right-mode], [data-dockkit-strip-fill], [data-dockkit-split-control],
-        [data-dsh-mobile-tab-switcher][hidden], [data-dockkit-strip-tabs] > [class*="_slot"], [role="tab"] [data-dockkit-tab-close]),
+        [data-dsh-mobile-tab-switcher][hidden], [data-dockkit-strip-tabs] > [class*="_slot"],
+        [role="tab"]:not([aria-selected="true"]) [data-dockkit-tab-close], [data-dockkit-tab-close]:is(:disabled, [hidden])),
   body.dsh-tavern-shell-active [data-dsh-phone-dock]:has([data-dsh-mobile-tab-switcher]:not([hidden])) [data-dockkit-add-tab] {
     display: none !important;
   }
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dsh-phone-dock] [data-dockkit-strip-tabs] {
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock] [data-dockkit-strip-tabs] {
     flex: 1 1 0 !important; min-width: 0 !important; height: 40px; gap: 0 !important; padding: 0;
     overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
   }
@@ -6452,6 +6453,20 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
     font-size: 12px !important; line-height: 15px; user-select: none; -webkit-touch-callout: none;
   }
   body.dsh-tavern-shell-active [data-dsh-phone-dock] [role="tab"][aria-selected="true"] { color: var(--dsh-tavern-accent) !important; }
+  /* 仅当前可关闭的标签留出整高的关闭区，图标与标题仍在同一列。 */
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock]
+    [role="tab"][data-dsh-tab-label][aria-selected="true"]:has(> [data-dockkit-tab-close]:not(:disabled, [hidden])) {
+    display: grid; grid-template-columns: minmax(44px, auto) 40px; grid-template-rows: 16px 15px;
+    align-content: center; justify-items: center; padding: 0 0 0 6px !important; min-width: 90px !important;
+  }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock]
+    [role="tab"][aria-selected="true"] > [data-dockkit-tab-close]:not(:disabled, [hidden]) {
+    grid-area: 1 / 2 / 3 / 3; display: inline-flex; align-items: center; justify-content: center;
+    position: static !important; width: 40px !important; height: 40px !important; margin: 0; padding: 0;
+    border: 0; background: radial-gradient(circle, var(--dsh-tavern-accent-soft) 10px, transparent 11px) !important;
+    color: var(--dsh-tavern-accent); pointer-events: auto; opacity: 1; touch-action: manipulation;
+  }
+  [data-dsh-phone-dock] [data-dockkit-tab-close] svg { width: 14px; height: 14px; }
   /* 保留宿主提供的图标、运行状态和 DOM 全称，简称只参与手机显示。 */
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock] [role="tab"][data-dsh-tab-label] [data-dockkit-tab-title] {
     flex: none; height: 16px; max-width: 100%; mask-image: none !important;
