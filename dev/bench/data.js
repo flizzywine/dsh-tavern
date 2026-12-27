@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798359939991,
+  "lastUpdate": 1798371725165,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -5022,6 +5022,60 @@ window.BENCHMARK_DATA = {
             "value": 64.96,
             "unit": "MB",
             "extra": "min=64.69, max=73.99, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "500e16d11875b10bc584091802635a71f337cdb9",
+          "message": "chore: ignore root HANDOFF.md",
+          "timestamp": "2026-12-27T19:34:41+08:00",
+          "tree_id": "27609d7dd05240cd9350806aa12f3913172af078",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/500e16d11875b10bc584091802635a71f337cdb9"
+        },
+        "date": 1798371723541,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 444,
+            "unit": "ms",
+            "extra": "min=440, max=484, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2694,
+            "unit": "ms",
+            "extra": "min=2674, max=2879, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 359,
+            "unit": "ms",
+            "extra": "min=315, max=382, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 71.64,
+            "unit": "MB",
+            "extra": "min=64.59, max=74.45, runs=3"
           }
         ]
       }
