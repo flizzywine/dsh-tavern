@@ -120,3 +120,13 @@ test('卡片工作台压缩按钮在剧情双 off 时仍保留，只在游玩模
   await act(() => root.render(React.createElement(Action, { sessionId: 'story-1', useSession, playMode: true })))
   assert.equal(document.querySelector('.dsh-tavern-choice-trigger'), null, '游玩模式双 off 时隐藏压缩按钮')
 })
+
+test('压缩完成文案不会把后台无历史误报为已压缩', async () => {
+  const source = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
+  const start = source.indexOf('function compactionCompletedLabel(')
+  const component = source.slice(start, source.indexOf('function TavernCompactionAction(', start))
+  const label = vm.runInNewContext(component + ';compactionCompletedLabel', {})
+  assert.equal(label({ foreground: { status: 'skipped' }, backgroundSessionId: 'back', background: { status: 'succeeded', message: 'No compactable history yet.' } }), '暂时没有可以整理的较早剧情')
+  assert.equal(label({ foreground: { status: 'succeeded' }, backgroundSessionId: 'back', background: { status: 'succeeded', message: 'No compactable history yet.' } }), '前台已压缩')
+  assert.equal(label({ foreground: { status: 'skipped' }, backgroundSessionId: 'back', background: { status: 'succeeded', message: 'done' } }), '后台已压缩')
+})

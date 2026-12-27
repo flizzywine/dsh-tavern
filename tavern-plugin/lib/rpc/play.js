@@ -7,6 +7,7 @@ import { sessionEvents } from '../domain/session-events.js'
 import { rollbackAvailability } from '../domain/rollback-surface.js'
 import { applyPolishEdits, composePolishEdits } from '../domain/polish-review.js'
 import { readSessionAttachmentContent } from '../tools/attachments.js'
+import { contextCompactionPolicy } from '../domain/auto-compaction.js'
 import { randomUUID } from 'node:crypto'
 
 export const PLUGIN_REGENERATION_TARGET = Symbol('plugin regeneration target')
@@ -132,7 +133,13 @@ export function createPlayHandlers(deps) {
     },
     async runCompaction(args) {
       const id = str(args && args.sessionId), chat = await chatForSession(id)
-      if (chat && ['story', 'script'].includes(chat.mode)) return { result: await deps.autoCompaction.run(id, { manual: true, signal: compactionAbort.signal }) }
+      if (chat && ['story', 'script'].includes(chat.mode)) {
+        const policy = contextCompactionPolicy(typeof readTavernSettings === 'function' ? (await readTavernSettings())?.contextCompaction : undefined)
+        if (policy.foreground.mode === 'off' && policy.background.mode === 'off') {
+          throw new Error('上下文压缩已关闭，请先在设置中开启')
+        }
+        return { result: await deps.autoCompaction.run(id, { manual: true, signal: compactionAbort.signal }) }
+      }
       const result = await withCompactionSession(id, async agent => (await agentCompaction(agent)).compactNow(agent, compactionAbort.signal))
       return { result: { status: 'completed', foreground: { status: 'succeeded', message: result ? '压缩完成' : '没有可压缩的历史' }, background: { status: 'skipped' } } }
     },

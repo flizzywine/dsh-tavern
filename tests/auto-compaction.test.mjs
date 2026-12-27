@@ -47,6 +47,42 @@ test('completed percent compression without afterPercent suppresses repeats when
   assert.deepEqual(h.calls, [])
 })
 
+test('background-only completed operation does not suppress foreground percent compression', async () => {
+  const h = fixture()
+  h.round(1); h.round(2)
+  h.pressure = 90
+  const policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: ['1', '2'], backgroundBaseline: ['1', '2'],
+    operation: { status: 'completed', rounds: ['1', '2'], foreground: { status: 'skipped' }, background: { status: 'succeeded' } }
+  }
+  const result = await h.run()
+  assert.ok(result)
+  assert.deepEqual(h.calls, ['foreground'])
+})
+
+test('partial operation with succeeded foreground suppresses repeats without fresh rounds', async () => {
+  const h = fixture()
+  h.round(1); h.round(2)
+  h.pressure = 85
+  const policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: ['1', '2'], backgroundBaseline: ['1', '2'],
+    operation: { status: 'partial', rounds: ['1', '2'], afterPercent: 85, foreground: { status: 'succeeded' }, background: { status: 'failed' } }
+  }
+  const result = await h.run()
+  assert.equal(result.status, 'partial')
+  assert.deepEqual(h.calls, [])
+})
+
 test('background native compaction records its baseline while another operation is running', async () => {
   const h = fixture()
   h.round(1); h.round(2)

@@ -527,13 +527,16 @@
         function compactionOutcomeLabel(operation) {
             const fg = operation && operation.foreground;
             const bg = operation && operation.background;
-            const fgMessage = String(fg && fg.message || "").trim();
-            const noHistory = /^(No compactable history yet\.?|没有可压缩的历史)$/.test(fgMessage);
-            if ((fg && fg.status === "skipped" || noHistory) && (!operation.backgroundSessionId || !bg || bg.status === "skipped")) {
+            const noHistoryText = /^(No compactable history yet\.?|没有可压缩的历史)$/;
+            const foregroundNoHistory = noHistoryText.test(String(fg && fg.message || "").trim());
+            const backgroundNoHistory = noHistoryText.test(String(bg && bg.message || "").trim());
+            const foregroundDone = Boolean(fg && fg.status === "succeeded" && !foregroundNoHistory);
+            const backgroundDone = Boolean(bg && bg.status === "succeeded" && !backgroundNoHistory);
+            const foregroundIdle = Boolean((fg && fg.status === "skipped") || foregroundNoHistory);
+            const backgroundIdle = !operation?.backgroundSessionId || !bg || bg.status === "skipped" || backgroundNoHistory;
+            if (foregroundIdle && backgroundIdle) {
                 return (globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情");
             }
-            const foregroundDone = Boolean(fg && fg.status === "succeeded");
-            const backgroundDone = Boolean(bg && bg.status === "succeeded");
             return backgroundDone && foregroundDone
                 ? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩")
                 : backgroundDone
@@ -1363,13 +1366,7 @@
                 setCompactionNotice("");
                 try {
                     const op = await executeSessionCompaction(props.contextSessionId, compaction.operation);
-                    const foregroundDone = op.foreground?.status === "succeeded";
-                    const backgroundDone = op.background?.status === "succeeded";
-                    setCompactionNotice(foregroundDone && backgroundDone
-                        ? (globalThis.__dshTavernT?.("requestContext.acb08efe") ?? "前后台压缩已启动")
-                        : backgroundDone
-                            ? (globalThis.__dshTavernT?.("requestContext.compactionBackgroundDone") ?? "后台压缩已完成")
-                            : (globalThis.__dshTavernT?.("requestContext.373ecf23") ?? "压缩已完成"));
+                    setCompactionNotice(compactionOutcomeLabel(op));
                     setRefresh(v => v + 1);
                 } catch (err) {
                     setCompactionNotice(String(err && err.message || err));

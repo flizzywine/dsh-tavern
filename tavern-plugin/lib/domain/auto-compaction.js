@@ -183,10 +183,13 @@ export function createAutoCompaction(deps) {
             state = chat.contextCompaction || {}
           }
           runForeground = pressure.percent >= foregroundPolicy.percent
-          // No useful progress since the last successful compression: do not compress in a loop.
-          // Missing afterPercent keeps the upstream conservative self-bound.
-          if (runForeground && !foregroundFresh.length && operation?.status === 'completed'
-            && pressure.percent <= (operation.afterPercent ?? pressure.percent)) runForeground = false
+          // No useful progress since the last successful foreground compression: do not
+          // compress in a loop. Missing afterPercent keeps the upstream conservative self-bound.
+          if (runForeground && !foregroundFresh.length && operation?.foreground?.status === 'succeeded'
+            && (['partial', 'failed'].includes(operation.status)
+              || (operation.status === 'completed' && pressure.percent <= (operation.afterPercent ?? pressure.percent)))) {
+            runForeground = false
+          }
         }
       }
       if (runForeground && suppressed('foreground', foregroundFresh, foregroundPolicy)) runForeground = false

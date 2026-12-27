@@ -50,6 +50,8 @@ test('压缩完成提示按前后台实际成功状态区分', () => {
   assert.equal(label({ foreground: { status: 'skipped' }, background: { status: 'succeeded' }, backgroundSessionId: 'back' }), '后台已压缩')
   assert.equal(label({ foreground: { status: 'succeeded' }, background: { status: 'skipped' }, backgroundSessionId: 'back' }), '前台已压缩')
   assert.equal(label({ foreground: { status: 'succeeded' } }), '前台已压缩')
+  assert.equal(label({ foreground: { status: 'skipped' }, backgroundSessionId: 'back', background: { status: 'succeeded', message: 'No compactable history yet.' } }), '暂时没有可以整理的较早剧情')
+  assert.equal(label({ foreground: { status: 'succeeded' }, backgroundSessionId: 'back', background: { status: 'succeeded', message: 'No compactable history yet.' } }), '前台已压缩')
 })
 
 test('白手套的世界书标题提示归入世界书筛选', () => {

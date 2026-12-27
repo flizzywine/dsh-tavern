@@ -279,13 +279,16 @@
 			function compactionCompletedLabel(operation) {
 				const fg = operation && operation.foreground;
 				const bg = operation && operation.background;
-				const fgMessage = String(fg && fg.message || "").trim();
-				const noHistory = /^(No compactable history yet\.?|没有可压缩的历史)$/.test(fgMessage);
-				if ((fg && fg.status === "skipped" || noHistory) && (!operation.backgroundSessionId || !bg || bg.status === "skipped")) {
+				const noHistoryText = /^(No compactable history yet\.?|没有可压缩的历史)$/;
+				const foregroundNoHistory = noHistoryText.test(String(fg && fg.message || "").trim());
+				const backgroundNoHistory = noHistoryText.test(String(bg && bg.message || "").trim());
+				const foregroundDone = Boolean(fg && fg.status === "succeeded" && !foregroundNoHistory);
+				const backgroundDone = Boolean(bg && bg.status === "succeeded" && !backgroundNoHistory);
+				const foregroundIdle = Boolean((fg && fg.status === "skipped") || foregroundNoHistory);
+				const backgroundIdle = !operation?.backgroundSessionId || !bg || bg.status === "skipped" || backgroundNoHistory;
+				if (foregroundIdle && backgroundIdle) {
 					return (globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情");
 				}
-				const foregroundDone = Boolean(fg && fg.status === "succeeded");
-				const backgroundDone = Boolean(bg && bg.status === "succeeded");
 				return backgroundDone && foregroundDone
 					? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩")
 					: backgroundDone
