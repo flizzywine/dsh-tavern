@@ -8,7 +8,6 @@ import { createRequire } from 'node:module'
 import { chromium } from 'playwright'
 
 const cssAsset = name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name, import.meta.url), 'utf8')
-const paperSkinCss = () => readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
 const clientSource = () => readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 
 const localRequire = createRequire(import.meta.url)
@@ -85,15 +84,14 @@ const page_html = (htmlClass, { extra = '', collapsed = false, dark = false } = 
   </div>
 </body></html>`
 
-async function open(browser, { viewport, htmlClass, extra, collapsed, dark, mobile = true, includePaper = true }) {
+async function open(browser, { viewport, htmlClass, extra, collapsed, dark, mobile = true }) {
   const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile })
   const page = await context.newPage()
-  const [tavernCss, themeCss, paperCss] = await Promise.all([cssAsset('tavern.css'), cssAsset('theme.css'), paperSkinCss()])
+  const [tavernCss, themeCss] = await Promise.all([cssAsset('tavern.css'), cssAsset('theme.css')])
   await page.setContent(page_html(htmlClass, { extra, collapsed, dark }))
   await page.addStyleTag({ content: hostCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
-  if (includePaper) await page.addStyleTag({ content: paperCss })
   return { context, page }
 }
 
@@ -152,7 +150,7 @@ test('手机暗色主题下脚本按钮并入操作栏同排、无实心黑条�
 test('桌面上脚本按钮并入操作栏同排且容器透明', async t => {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
-  const { context, page } = await open(browser, { viewport: { width: 1280, height: 800 }, htmlClass: '', mobile: false, dark: true, includePaper: false })
+  const { context, page } = await open(browser, { viewport: { width: 1280, height: 800 }, htmlClass: '', mobile: false, dark: true })
   t.after(() => context.close())
   const m = await measure(page)
   assert.equal(m.minHeight, '0px')

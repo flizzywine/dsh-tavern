@@ -61,27 +61,6 @@ const HOST_PALETTES = {
       '--dsw-static-red-500': '#ef4444',
     },
   },
-  'paper-light': {
-    darkAttr: false,
-    colorScheme: 'light',
-    includePaper: true,
-    vars: {
-      '--dsw-alias-bg-base': '#ffffff',
-      '--dsw-alias-bg-layer-1': '#f7f8fa',
-      '--dsw-alias-bg-layer-2': '#eef0f4',
-      '--dsw-specific-input-major': '#ffffff',
-      '--dsw-specific-sidebar-fill': '#f3f4f6',
-      '--dsw-alias-interactive-bg-hover': 'rgba(15, 23, 42, 0.06)',
-      '--dsw-alias-label-primary': '#111827',
-      '--dsw-alias-label-secondary': '#4b5563',
-      '--dsw-alias-label-tertiary': '#6b7280',
-      '--dsw-alias-border-l2': '#e5e7eb',
-      '--dsw-alias-border-l3': '#d1d5db',
-      '--dsw-alias-brand-primary': '#4d6bfe',
-      '--dsw-alias-brand-text': '#ffffff',
-      '--dsw-static-red-500': '#dc2626',
-    },
-  },
 }
 
 const FIXTURE_HTML = `<!doctype html>
@@ -152,11 +131,10 @@ test('client bundle boots in headless Chromium with zero uncaught errors', async
 })
 
 test('engine UI computed styles, layout geometry, and z-index hierarchy match runtime baseline', async t => {
-  const [tavernCss, themeCss, modConfigCss, paperCss] = await Promise.all([
+  const [tavernCss, themeCss, modConfigCss] = await Promise.all([
     readRepo('tavern-plugin/lib/client-assets/tavern.css'),
     readRepo('tavern-plugin/lib/client-assets/theme.css'),
     readRepo('tavern-plugin/lib/client-assets/mod-config.css'),
-    readRepo('tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css'),
   ])
 
   const browser = await launchBrowser()
@@ -179,7 +157,6 @@ test('engine UI computed styles, layout geometry, and z-index hierarchy match ru
       await page.addStyleTag({ content: tavernCss })
       await page.addStyleTag({ content: themeCss })
       await page.addStyleTag({ content: modConfigCss })
-      if (cfg.includePaper) await page.addStyleTag({ content: paperCss })
       await page.addStyleTag({ content: '* { transition: none !important; animation: none !important; }' })
 
       await page.evaluate(({ darkAttr, colorScheme }) => {

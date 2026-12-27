@@ -29,7 +29,7 @@ test('content-slot and plugin exemptions cover stage skins, phone view, mod stag
   assert.equal(isContentSlotExempt('tavern-plugin/packages/dsh-tavern-tts/src/client.css'), true)
   assert.equal(isContentSlotExempt('tavern-plugin/lib/client-assets/tavern.css'), false)
   assert.equal(isContentSlotExempt('tavern-plugin/lib/client-assets/mod-config.css'), false)
-  assert.equal(isContentSlotExempt('tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css'), false)
+  assert.equal(isContentSlotExempt('tavern-plugin/packages/dsh-dream-skin/src/font-picker.css'), false)
 })
 
 test('ratchet comparator catches increases in !important, new token prefixes, and MutationObservers', () => {

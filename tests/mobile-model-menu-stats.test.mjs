@@ -7,7 +7,6 @@ import { chromium } from 'playwright'
 import { generationStreamModeBootScript } from '../tavern-plugin/lib/domain/generation-stream-mode-boot-patch.js'
 
 const cssAsset = name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name, import.meta.url), 'utf8')
-const paperSkinCss = () => readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
 
 const hostCss = `
 :root{--dsw-radius-sm:6px;--dsw-radius-md:8px;--dsw-radius-lg:12px;--dsw-alias-border-l1:#e2dcd2;--dsw-alias-border-l2:#dfd9d0;--dsw-alias-border-l3:#ece7df;--dsw-alias-bg-base:#faf9f7;--dsw-specific-menu:#fcfbf9;--dsw-specific-sidebar-fill:#fbfaf7;--dsw-specific-input-major:#fff;--dsw-alias-label-primary:#262421;--dsw-alias-label-secondary:#6f6960;--dsw-alias-label-tertiary:#8a8379;--dsw-alias-menu-icon:#8a8379;--dsw-alias-separator-primary:#b4aea4;--dsw-alias-interactive-bg-hover:#f1ede6;--dsw-alias-brand-primary:#c96442;--dsw-elevation-prominent:0 10px 30px rgba(0,0,0,.12)}
@@ -103,10 +102,9 @@ const markup = `<!doctype html>
 </body></html>`
 
 test('移动端模型菜单末行以缩小字号展示运行统计，隐藏底部原生状态栏，桌面端恢复原状', async t => {
-  const [tavernCss, themeCss, paperCss] = await Promise.all([
+  const [tavernCss, themeCss] = await Promise.all([
     cssAsset('tavern.css'),
     cssAsset('theme.css'),
-    paperSkinCss(),
   ])
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
@@ -120,7 +118,6 @@ test('移动端模型菜单末行以缩小字号展示运行统计，隐藏底�
   await page.addStyleTag({ content: hostCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
-  await page.addStyleTag({ content: paperCss })
   await page.addScriptTag({ content: generationStreamModeBootScript() })
 
   const statsRow = page.locator('#model-menu [data-dsh-tavern-mobile-stats]')
@@ -172,10 +169,9 @@ test('移动端模型菜单末行以缩小字号展示运行统计，隐藏底�
 })
 
 test('移动端模型触发按钮呈现方案 C 液位与告警角标且不增加触发按钮宽度或引起窄屏溢出', async t => {
-  const [tavernCss, themeCss, paperCss] = await Promise.all([
+  const [tavernCss, themeCss] = await Promise.all([
     cssAsset('tavern.css'),
     cssAsset('theme.css'),
-    paperSkinCss(),
   ])
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
@@ -189,7 +185,6 @@ test('移动端模型触发按钮呈现方案 C 液位与告警角标且不增�
   await page.addStyleTag({ content: hostCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
-  await page.addStyleTag({ content: paperCss })
 
   const baseTriggerWidth = await page.locator('._7KE1Ra_trigger').evaluate(el => el.getBoundingClientRect().width)
   await page.addScriptTag({ content: generationStreamModeBootScript() })

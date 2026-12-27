@@ -83,13 +83,10 @@ test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和�
         .evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth + 1).map(n => [n.className, n.scrollWidth, n.clientWidth]))
       assert.deepEqual(overflow, [], id + ' ' + theme + JSON.stringify(overflow))
     }
-    // Keep the optional Paper stress case separate from default DSH references.
-    const paper = await page.addStyleTag({ content: await read('packages/dsh-dream-skin/lib/skins/paper.css') })
     const scenarios = touch
-      ? [['narrow-dark', 340], ['phone-light', 390], ['wide-light', 620], ['paper-light', 390]]
+      ? [['narrow-dark', 340], ['phone-light', 390], ['wide-light', 620]]
       : [['desktop-light', 384], ['desktop-dark', 384], ['wide-desktop', 520]]
     for (const [theme, width] of scenarios) {
-      await paper.evaluate((el, active) => { el.sheet.disabled = !active }, theme === 'paper-light')
       await page.setViewportSize({ width, height: touch ? 760 : 782 })
       await setDesktopDark(page, theme.endsWith('dark'))
       await page.evaluate(desktop => {

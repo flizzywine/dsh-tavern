@@ -5,7 +5,6 @@ import vm from 'node:vm'
 
 const css = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
 const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
-const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
 const sidebarStartSrc = readFileSync(new URL('../tavern-plugin/src/client/modules/sidebar-start.js', import.meta.url), 'utf8')
 const primitives = readFileSync(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8')
 const mainActivitySrc = readFileSync(new URL('../android/native/app/src/io/github/flizzywine/dshtavern/bionic/MainActivity.java', import.meta.url), 'utf8')
@@ -46,7 +45,7 @@ function createMockEventTarget() {
   }
 }
 
-test('移动端全屏右栏的返回按钮并入顶栏胶囊，不遮挡底部内容且兼容纸感皮肤', async t => {
+test('移动端全屏右栏的返回按钮并入顶栏胶囊，不遮挡底部内容', async t => {
   assert.doesNotMatch(sidebarStartSrc, /dsh-tavern-story-return/, 'sidebar-start.js 不应再往 body 挂载底部悬浮按钮')
   assert.doesNotMatch(css, /\.dsh-tavern-story-return\b/, 'tavern.css 不应再保留底部悬浮按钮规则')
 
@@ -57,7 +56,7 @@ test('移动端全屏右栏的返回按钮并入顶栏胶囊，不遮挡底部�
   const html = `<!doctype html>
 <html class="dsh-tavern-viewport-pinned" style="--dsh-vv-top: 0px; --dsh-vv-height: 844px;">
 <head><meta name="viewport" content="width=device-width, initial-scale=1" /></head>
-<body class="dsh-tavern-shell-active" data-dream-skin="paper">
+<body class="dsh-tavern-shell-active">
   <div data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true" style="display:flex;flex-direction:column;height:100vh;">
     <div data-dockkit-strip style="display:flex;align-items:center;">
       <div data-dockkit-strip-tabs style="display:flex;flex:1 1 auto;min-width:0;overflow-x:auto;">
@@ -76,11 +75,11 @@ test('移动端全屏右栏的返回按钮并入顶栏胶囊，不遮挡底部�
   </div>
 </body></html>`
 
-  // 1) 标准手机宽度 390px（含纸感皮肤）
+  // 1) 标准手机宽度 390px
   const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   const mobile = await mobileCtx.newPage()
   await mobile.setContent(html)
-  await mobile.addStyleTag({ content: css + '\n' + themeCss + '\n' + paperCss })
+  await mobile.addStyleTag({ content: css + '\n' + themeCss })
   const m = await mobile.evaluate(() => {
     const toggle = document.querySelector('[data-sidebar-right-toggle]')
     const svg = toggle.querySelector('svg')
@@ -105,7 +104,7 @@ test('移动端全屏右栏的返回按钮并入顶栏胶囊，不遮挡底部�
   const tinyCtx = await browser.newContext({ viewport: { width: 340, height: 740 }, hasTouch: true, isMobile: true })
   const tiny = await tinyCtx.newPage()
   await tiny.setContent(html)
-  await tiny.addStyleTag({ content: css + '\n' + themeCss + '\n' + paperCss })
+  await tiny.addStyleTag({ content: css + '\n' + themeCss })
   const tinyContent = await tiny.evaluate(() => getComputedStyle(document.querySelector('[data-sidebar-right-toggle]'), '::before').content)
   assert.equal(tinyContent, '"‹ 返回"')
   await tinyCtx.close()
@@ -114,7 +113,7 @@ test('移动端全屏右栏的返回按钮并入顶栏胶囊，不遮挡底部�
   const desktopCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   const desktop = await desktopCtx.newPage()
   await desktop.setContent(html)
-  await desktop.addStyleTag({ content: css + '\n' + themeCss + '\n' + paperCss })
+  await desktop.addStyleTag({ content: css + '\n' + themeCss })
   const d = await desktop.evaluate(() => {
     const toggle = document.querySelector('[data-sidebar-right-toggle]')
     return {
@@ -471,8 +470,6 @@ test('本地 dsh-web-mobile 下手机全屏右侧栏不被 hit 遮罩拦截且�
     { vw: 360, skin: 'default', tabs: ['本局对话设置', '酒馆状态'] },
     { vw: 390, skin: 'default', tabs: ['本局对话设置', '酒馆状态'] },
     { vw: 360, skin: 'default', tabs: ['非常非常长的自定义面板标签名称测试'] },
-    { vw: 390, skin: 'paper', tabs: ['本局对话设置', '酒馆状态'] },
-    { vw: 360, skin: 'paper', tabs: ['非常非常长的自定义面板标签名称测试'] },
   ]
 
   for (const cfg of cases) {
@@ -494,7 +491,7 @@ test('本地 dsh-web-mobile 下手机全屏右侧栏不被 hit 遮罩拦截且�
     await page.setContent(`<!doctype html>
 <html class="dsh-tavern-viewport-pinned" style="--dsh-vv-top: 0px; --dsh-vv-height: 844px; --dsh-shell-height: 844px;">
 <head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body class="dsh-tavern-shell-active"${cfg.skin === 'paper' ? ' data-dream-skin="paper"' : ''}>
+<body class="dsh-tavern-shell-active">
   <div data-slot="root" style="height:100vh;">
     <div class="host_frame" data-mobile-nav="frame" data-sidebar-drawer="true" data-sidebar-collapsed="true" data-rightbar-fullscreen="true" data-mobile-nav-right-open="">
       <div class="host_sidebarCol"></div>
@@ -524,7 +521,6 @@ test('本地 dsh-web-mobile 下手机全屏右侧栏不被 hit 遮罩拦截且�
     // 故意将 dsh-web-mobile 3.4 样式放在 tavern.css 之后，确保靠选择器权重而非加载顺序胜出
     await page.addStyleTag({ content: css })
     await page.addStyleTag({ content: themeCss })
-    if (cfg.skin === 'paper') await page.addStyleTag({ content: paperCss })
     await page.addStyleTag({ content: hostAndMobile34Css })
 
     const res = await page.evaluate(() => {
@@ -603,13 +599,13 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
     .host_addTab { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; background: transparent; }
   `
 
-  for (const skin of ['default', 'paper']) {
+  for (const skin of ['default']) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     const page = await ctx.newPage()
     await page.setContent(`<!doctype html>
 <html>
 <head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body class="dsh-tavern-shell-active"${skin === 'paper' ? ' data-dream-skin="paper"' : ''}>
+<body class="dsh-tavern-shell-active">
   <div class="host_panel" data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true">
     <div class="host_tabStrip" role="tablist" data-dockkit-strip="pane1">
       <div class="host_stripTabs" role="presentation" data-dockkit-strip-tabs="pane1">
@@ -668,7 +664,6 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
     await page.addStyleTag({ content: hostCss })
     await page.addStyleTag({ content: css })
     await page.addStyleTag({ content: themeCss })
-    if (skin === 'paper') await page.addStyleTag({ content: paperCss })
     await page.addScriptTag({ content: `${helperScript}\nwindow.__installTabStrip = installTavernPhoneTabStrip;` })
 
     const res = await page.evaluate(async () => {

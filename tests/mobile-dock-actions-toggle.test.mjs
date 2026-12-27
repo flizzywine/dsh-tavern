@@ -8,7 +8,6 @@ import { chromium } from 'playwright'
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 
 const cssAsset = name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name, import.meta.url), 'utf8')
-const paperSkinCss = () => readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
 
 const localRequire = createRequire(import.meta.url)
 const reactDomFile = localRequire.resolve('react-dom/client')
@@ -52,10 +51,9 @@ body{margin:0;font:15px/1.5 system-ui}
 `
 
 test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持居中且桌面端不受影响', async t => {
-  const [tavernCss, themeCss, paperCss, client, reactPrelude] = await Promise.all([
+  const [tavernCss, themeCss, client, reactPrelude] = await Promise.all([
     cssAsset('tavern.css'),
     cssAsset('theme.css'),
-    paperSkinCss(),
     readClientSource(),
     buildReactPrelude(),
   ])
@@ -107,7 +105,6 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
   await page.addStyleTag({ content: hostCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
-  await page.addStyleTag({ content: paperCss })
 
   await page.addScriptTag({
     content: `${reactPrelude}

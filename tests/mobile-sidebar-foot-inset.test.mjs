@@ -387,17 +387,6 @@ html,body{margin:0;height:100%}
   assert.equal(measured.checkHit, 'check-update', '同行右侧的「检查更新」按钮可点击')
   assert.equal(measured.scrollFadeDisplay, 'none', '隐藏宿主 _scrollFade 渐隐遮罩，避免悬空横切最后一条历史记录')
 
-  // 3) 加载纸感皮肤后，移动端仍保持同一单行（设置按钮不被桌面规则 fixed 到 206px）。
-  const paperCss = await readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
-  await page.addStyleTag({ content: paperCss })
-  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
-  const paperMeasured = await measureSingleRow()
-  assert.ok(paperMeasured.buttonLeft < 24, '纸感皮肤在移动端设置按钮仍留在左下角：' + JSON.stringify(paperMeasured))
-  assert.ok(Math.abs(paperMeasured.rowBottom - paperMeasured.buttonBottom) <= 2, '纸感皮肤在移动端底栏仍对齐单行：' + JSON.stringify(paperMeasured))
-  assert.equal(paperMeasured.settingsHit, 'settings', '纸感皮肤下设置按钮仍可点')
-  assert.equal(paperMeasured.checkHit, 'check-update', '纸感皮肤下检查更新按钮仍可点')
-  assert.equal(paperMeasured.scrollFadeDisplay, 'none', '纸感皮肤下同样隐藏宿主 _scrollFade 渐隐遮罩')
-
   // 4) 本地 dsh-web-mobile 已停用底栏一键设置齿轮并移除隐藏账户菜单首项「设置」的规则：
   //    注入真实的本地 dsh-web-mobile BASE_CSS，确认账户菜单首项「设置」正常可见、不依赖额外覆写。
   const mobileClient = await readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')

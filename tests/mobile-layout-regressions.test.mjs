@@ -6,10 +6,9 @@ import { chromium } from 'playwright'
 const readAsset = rel => readFile(new URL(rel, import.meta.url), 'utf8')
 
 test('DSH 0.3.x 移动端核心布局回归：禁止整屏左移、回到最新避让罗盘、输入座不透字、宿主轮次导航贴右、设置弹层等高', { timeout: 60000 }, async t => {
-  const [tavernCss, themeCss, paperCss, webMobileClient] = await Promise.all([
+  const [tavernCss, themeCss, webMobileClient] = await Promise.all([
     readAsset('../tavern-plugin/lib/client-assets/tavern.css'),
     readAsset('../tavern-plugin/lib/client-assets/theme.css'),
-    readAsset('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css'),
     readAsset('../tavern-plugin/packages/dsh-web-mobile/lib/client.js'),
   ])
 
@@ -128,7 +127,6 @@ test('DSH 0.3.x 移动端核心布局回归：禁止整屏左移、回到最新�
   await page.addStyleTag({ content: mobileLayoutCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
-  await page.addStyleTag({ content: paperCss })
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
 
   // 尝试触发 _root 水平滚动并校验所有 5 项修复

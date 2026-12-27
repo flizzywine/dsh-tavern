@@ -1460,14 +1460,11 @@ test('DSH 0.2.3-alpha.3 dual-compat CSS rules support [data-slot-item] wrappers 
 
   // DSH 0.2.3-alpha.3+ compiles CSS Modules as `<hash>_markdown` (e.g. `G5Nw3G_markdown`, `yX2x5q_markdown`, no trailing underscore):
   // ensure `[class*="_markdown"]` is used everywhere so both legacy `_markdown_<hash>` and 0.2.3-alpha.4 `G5Nw3G_markdown` match.
-  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
   const clientJs = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   assert.equal(tavernCss.includes('_markdown_'), false, 'tavern.css must not depend on trailing underscore _markdown_')
   assert.equal(themeCss.includes('_markdown_'), false, 'theme.css must not depend on trailing underscore _markdown_')
-  assert.equal(paperCss.includes('_markdown_'), false, 'paper.css must not depend on trailing underscore _markdown_')
   assert.equal(clientJs.includes('_markdown_'), false, 'built client.js must not embed stale _markdown_ selector')
   assert.ok(tavernCss.includes('[class*="_markdown"]'))
-  assert.ok(paperCss.includes('.dsh-tavern-assistant [class*="_markdown"]'))
   assert.match(clientJs, /\[class\*=["']?_markdown["']?\]/)
   const matchesAttrSubstring = (className, needle) => className.includes(needle)
   for (const sampleClass of ['G5Nw3G_markdown', 'yX2x5q_markdown', 'AssistantMarkdown_markdown_9a2f1c']) {
@@ -2125,13 +2122,6 @@ test('P1-1: installRetiredBackgroundFilter & startLegacySessionRepairs unwrap Sy
   assert.ok(branchOrigin)
 })
 
-test('P1-5: paper.css sidebar.settings rules support both direct child (0.2.2) and [data-slot-item] wrapper (0.2.3+)', () => {
-  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
-  assert.doesNotMatch(paperCss, /\[data-slot="sidebar\.settings"\]\s*>\s*\*/, 'bare > * rule would target display:contents [data-slot-item]')
-  assert.match(paperCss, /\[data-slot="sidebar\.settings"\]\s*>\s*:not\(\[data-slot-item\]\)/)
-  assert.match(paperCss, /\[data-slot="sidebar\.settings"\]\s*>\s*\[data-slot-item\]\s*>\s*\*/)
-})
-
 test('P1-6: installHostSessionPatch refuses experimental SQLite persistence cleanly instead of patching with JSONL methods', async () => {
   const { installHostSessionPatch } = await import('../tavern-plugin/lib/domain/host-session-patch.js')
   class SqliteSessionPersistence {
@@ -2228,7 +2218,7 @@ test('0.3.0-rc.1: cordis.patch.yml disables default recommendations, action card
   }
 })
 
-test('0.3.0-rc.1: tavern.css, theme.css, and paper.css replace stale CSS module hashes and removed class names', () => {
+test('0.3.0-rc.1: tavern.css and theme.css replace stale CSS module hashes and removed class names', () => {
   const tavernCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
   assert.match(tavernCss, /\[class\*="_headerUtilities"\]:has\(\.dsh-tavern-header-items\)\s+\[data-context-menu-trigger\]/)
   assert.equal(tavernCss.includes('[data-context-menu-trigger][class*="_headerMenuButton"]'), false)
@@ -2243,16 +2233,6 @@ test('0.3.0-rc.1: tavern.css, theme.css, and paper.css replace stale CSS module 
   const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
   assert.ok(themeCss.includes('[data-chat-running]'))
 
-  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
-  for (const stale of ['.uV2eYG_', '_7KE1Ra_trigger', '.iWlSmW_trigger', '.P3OORG_iconButton', '.hHd-Xa_']) {
-    assert.equal(paperCss.includes(stale), false, `paper.css must not depend on stale CSS hash ${stale}`)
-  }
-  assert.ok(paperCss.includes('[data-composer-card] [class*="_add"]'))
-  assert.ok(paperCss.includes('[data-composer-card] button[class*="_trigger"]'))
-  assert.equal(paperCss.includes('[data-composer-card] [class*="_trigger"]'), false, 'paper.css must scope _trigger to button elements')
-  assert.ok(paperCss.includes('[data-composer-card] [class*="_primary"]'))
-  assert.ok(paperCss.includes('[data-dockkit-strip] [class*="_iconButton"]'))
-  assert.ok(paperCss.includes('[class*="_root"]:has(> [data-composer-card])'))
 })
 
 test('0.3.0-rc.1: dsh-dream-skin material rules and probes support hash-free 0.3.0 selectors without regressing Bloom or closed right sidebar', () => {

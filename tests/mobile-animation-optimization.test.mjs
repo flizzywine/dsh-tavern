@@ -6,7 +6,6 @@ import { chromium } from 'playwright'
 import vm from './fixtures/client-vm.mjs'
 
 const tavernCss = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
-const paperCss = await readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
 const stageThemesCss = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/themes.css', import.meta.url), 'utf8')
 const mobileLayoutSource = await readFile(new URL('../tavern-plugin/src/client/modules/mobile-layout.js', import.meta.url), 'utf8')
 const frameTouchSource = await readFile(new URL('../tavern-plugin/src/client/modules/frame-touch-scroll.js', import.meta.url), 'utf8')
@@ -20,7 +19,6 @@ test('移动端左侧栏抽屉在收起与展开态保持恒定 100vw 宽度且�
 
   await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
     <style>${tavernCss}</style>
-    <style>${paperCss}</style>
   </head><body class="dsh-tavern-shell-active">
     <div data-slot="root">
       <div class="VFpnAa_frame" data-mobile-nav="frame" data-sidebar-drawer="true" data-sidebar-collapsed="true">
@@ -168,7 +166,6 @@ test('移动端抽屉展开时内容先成帧再动：真实浏览器里揭示�
   const page = await context.newPage()
   await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
     <style>${tavernCss}</style>
-    <style>${paperCss}</style>
   </head><body class="dsh-tavern-shell-active">
     <div data-slot="root">
       <div class="VFpnAa_frame" data-mobile-nav="frame" data-sidebar-drawer="true" data-sidebar-collapsed="true">
@@ -313,10 +310,6 @@ test('frame-touch-scroll 缓存可滚动祖先链，惯性滚动期间不重复�
 })
 
 test('常驻状态点与舞台扫光/宝石动画全部使用合成层属性，不再逐帧触发 left 或 box-shadow/filter 重绘', () => {
-  const pulseMatch = paperCss.match(/@keyframes\s+tv-live-pulse\s*\{[\s\S]*?\n\}/)
-  assert.ok(pulseMatch, '存在 tv-live-pulse 关键帧')
-  assert.doesNotMatch(pulseMatch[0], /box-shadow/, 'tv-live-pulse 不再逐帧重绘 box-shadow')
-
   const sweepMatch = stageThemesCss.match(/@keyframes\s+fork-gal-sweep\s*\{[^\n]*\}/)
   assert.ok(sweepMatch, '存在 fork-gal-sweep 关键帧')
   assert.doesNotMatch(sweepMatch[0], /\bleft\s*:/, 'fork-gal-sweep 不再逐帧触发 left 布局')
@@ -508,18 +501,17 @@ test('减少动态策略收敛为唯一 data-dsh-motion 事实源：无 update:n
   for (const [name, css] of [
     ['tavern.css', tavernCss],
     ['themes.css', stageThemesCss],
-    ['paper.css', paperCss],
     ['font-picker.css', fontPickerCss],
     ['tts/client.css', ttsCss],
     ['fate-dice/styles.js', fateDiceStyles],
     ['plot-compass/styles.js', plotCompassStyles],
-    ['narrative-damper/styles.js', damperStyles],
   ]) {
     const clean = stripComments(css)
     assert.doesNotMatch(clean, /update\s*:\s*none/, `${name} 不再保留 update:none 死代码`)
     assert.doesNotMatch(clean, /@media[^{]*prefers-reduced-motion/, `${name} 不再直接使用 prefers-reduced-motion 媒体查询`)
     assert.match(clean, /:root\[data-dsh-motion="reduced"\]/, `${name} 接入统一 data-dsh-motion="reduced"`)
   }
+  assert.doesNotMatch(stripComments(damperStyles), /(?:animation|transition)\s*:/, '无动效的 narrative-damper 不需要减动效覆盖')
   const cleanTheme = stripComments(themeCss)
   assert.doesNotMatch(cleanTheme, /update\s*:\s*none/, 'theme.css 不再保留 update:none 死代码')
   const themeReducedBlocks = cleanTheme.match(/@media[^{]*prefers-reduced-motion[^{]*\{[^}]*\}/g) || []
@@ -710,7 +702,6 @@ test('P0/P1 移动端高频浮层退场、窄屏底部 Sheet、残余非合成�
   assert.match(tavernCss, /\.dsh-tavern-turn-rail-undo\[data-leaving="true"\]/)
   assert.match(tavernCss, /html\[data-dsh-thermal="light"\] \.dsh-tavern-image-pending-frame::after/)
   assert.match(tavernCss, /\.dsh-sliding-indicator\.is-pill\s*\{[^}]*contain:\s*layout style/)
-  assert.match(tavernCss, /\.dsh-tavern-transfer-meter-fill\s*\{[^}]*transition:\s*transform/)
   assert.match(tavernCss, /\.dsh-script-nav-progress > span\s*\{[^}]*transition:\s*transform/)
   assert.doesNotMatch(tavernCss, /\.dsh-tavern-story-hidden > \.dsh-tavern-story-body\s*\{[^}]*transition:[^;]*filter/)
   assert.doesNotMatch(themeCss, /\.dsh-tavern-illustration\[data-running\] img\s*\{[^}]*transition:[^;]*filter/)

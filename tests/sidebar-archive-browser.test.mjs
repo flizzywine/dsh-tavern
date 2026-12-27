@@ -451,7 +451,7 @@ test('人物卡筛选限高滚动，支持搜索、区分同名卡和清除', as
   assert.deepEqual(errors, [])
 })
 
-test('纸感主题下长预览的三点菜单不遮住按钮，点击外部或 Esc 也能关', async t => {
+test('长预览的三点菜单不遮住按钮，点击外部或 Esc 也能关', async t => {
   const { page, errors } = await mountSidebar(t, {
     archived: [],
     initialHistory: [{
@@ -461,7 +461,7 @@ test('纸感主题下长预览的三点菜单不遮住按钮，点击外部或 E
     }],
   })
   await page.setViewportSize({ width: 1100, height: 680 })
-  for (const asset of ['../tavern-plugin/lib/client-assets/tavern.css', '../tavern-plugin/lib/client-assets/theme.css', '../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css']) {
+  for (const asset of ['../tavern-plugin/lib/client-assets/tavern.css', '../tavern-plugin/lib/client-assets/theme.css']) {
     await page.addStyleTag({ content: await readFile(new URL(asset, import.meta.url), 'utf8') })
   }
   await page.addStyleTag({ content: 'main { width: 260px; }' })

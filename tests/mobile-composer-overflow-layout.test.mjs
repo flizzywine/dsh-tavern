@@ -3,7 +3,7 @@
 // - 文字换行（超出窄列宽或显式换行）后自动切换为「全宽输入区 + 底部单行工具栏」；
 // - 具备回滞余量，展开变宽后不会在临界字数上反复展开/收起抖动；
 // - 长草稿超出最大高度时由单一滚动容器滚动，并在工具栏上方显示细分隔线；
-// - 兼容 dsh-tavern-coarse-play、dsh-fork-phone-play、paper.css 皮肤、附件栏与极短横屏视口。
+// - 兼容 dsh-tavern-coarse-play、dsh-fork-phone-play、附件栏与极短横屏视口。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -88,12 +88,11 @@ function buildMarkup({ htmlClass = '', withAccessory = false, withAttachment = f
 </div></body></html>`
 }
 
-async function setupPage(page, { layoutSource, tavernCss, themeCss, paperCss = '', htmlClass = '', withAccessory = false, withAttachment = false, initialHtml } = {}) {
+async function setupPage(page, { layoutSource, tavernCss, themeCss, htmlClass = '', withAccessory = false, withAttachment = false, initialHtml } = {}) {
   await page.setContent(buildMarkup({ htmlClass, withAccessory, withAttachment, initialHtml }))
   await page.addStyleTag({ content: hostCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
-  if (paperCss) await page.addStyleTag({ content: paperCss })
   await page.addScriptTag({
     content: `
       function composerOffsetPx(vh, _top, rt) { return Math.max(0, Math.round(vh - rt)) }
@@ -150,12 +149,11 @@ async function setDraftHtml(page, html) {
 }
 
 test('移动端输入框文字超出时自动展开为全宽编辑区与底部工具栏，短文本回落且无临界抖动', async t => {
-  const [primitives, layout, tavernCss, themeCss, paperCss] = await Promise.all([
+  const [primitives, layout, tavernCss, themeCss] = await Promise.all([
     readText('../tavern-plugin/src/client/ui/primitives.js'),
     readText('../tavern-plugin/src/client/modules/mobile-layout.js'),
     readText('../tavern-plugin/lib/client-assets/tavern.css'),
     readText('../tavern-plugin/lib/client-assets/theme.css'),
-    readText('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css'),
   ])
   const layoutSource = primitives + '\n' + layout
   const browser = await chromium.launch({ headless: true })
@@ -219,22 +217,21 @@ test('移动端输入框文字超出时自动展开为全宽编辑区与底部�
   assert.ok(scrolled.rowBorderTopWidth >= 0.5, '滚动态工具栏上方应显示细分隔线')
   assert.ok(scrolled.row.top >= scrolled.scroll.bottom - 1, '滚动态工具栏不被文本压住')
 
-  // 7) 带顶部提示 + 附件栏 + paper.css 皮肤的展开态排版无重叠
+  // 7) 带顶部提示 + 附件栏的展开态排版无重叠
   await setupPage(page, {
     layoutSource,
     tavernCss,
     themeCss,
-    paperCss,
     withAccessory: true,
     withAttachment: true,
-    initialHtml: '<p>带着附件与顶部提示一起编辑一整段较长的行动描述，确保纸墨皮肤下四层纵向排布清晰不重叠。</p>',
+    initialHtml: '<p>带着附件与顶部提示一起编辑一整段较长的行动描述，确保四层纵向排布清晰不重叠。</p>',
   })
-  const withPaper = await readMetrics(page)
-  assert.equal(withPaper.multiline, 'true', 'paper.css 皮肤下超长文本也应自动展开')
-  assert.ok(withPaper.acc.bottom <= withPaper.rail.top + 1, '顶部提示在附件栏上方')
-  assert.ok(withPaper.rail.bottom <= withPaper.scroll.top + 1, '附件栏在全宽输入区上方')
-  assert.ok(withPaper.scroll.bottom <= withPaper.row.top + 1, '全宽输入区在底部工具栏上方')
-  assert.ok(withPaper.scroll.width >= withPaper.card.width - 24, 'paper.css 下输入区同样铺满卡片全宽')
+  const withAccessoryLayout = await readMetrics(page)
+  assert.equal(withAccessoryLayout.multiline, 'true', '超长文本也应自动展开')
+  assert.ok(withAccessoryLayout.acc.bottom <= withAccessoryLayout.rail.top + 1, '顶部提示在附件栏上方')
+  assert.ok(withAccessoryLayout.rail.bottom <= withAccessoryLayout.scroll.top + 1, '附件栏在全宽输入区上方')
+  assert.ok(withAccessoryLayout.scroll.bottom <= withAccessoryLayout.row.top + 1, '全宽输入区在底部工具栏上方')
+  assert.ok(withAccessoryLayout.scroll.width >= withAccessoryLayout.card.width - 24, '输入区同样铺满卡片全宽')
 
   // 8) phone-play（极简游玩）同样支持多行展开
   await setupPage(page, {

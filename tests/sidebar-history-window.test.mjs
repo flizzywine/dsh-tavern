@@ -6,7 +6,6 @@ import { browserReactScript } from './fixtures/browser-react.mjs'
 
 const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 const tavernCss = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
-const paperCss = await readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
 
 // DSH 0.2.2 把工作区放在可滚动网格的第 4 行，设置区仍在滚动容器外。
 const hostSidebar = `<!doctype html>
@@ -19,7 +18,7 @@ const hostSidebar = `<!doctype html>
   .host_regionArea { grid-area: 4 / 2; display: flex; flex-direction: column; min-height: 0; }
   .host_footArea { display: flex; flex: none; height: 40px; }
 </style>
-<body class="dsh-tavern-shell-active" data-dream-skin="paper">
+<body class="dsh-tavern-shell-active">
   <aside class="host_root">
     <div class="host_scrollRegion"><div data-sidebar-scrollport><div class="host_regionArea">
       <main id="sidebar" data-slot="sidebar.workspaces"></main>
@@ -72,7 +71,6 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
 
   await page.goto('http://tavern.test/')
   await page.addStyleTag({ content: tavernCss })
-  await page.addStyleTag({ content: paperCss })
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?modules.react:{});}};` })
   await page.addScriptTag({ content: clientSource })

@@ -288,11 +288,8 @@ test('Bloom paints both sidebars and keeps the fullscreen panel legible', async 
   assert.notEqual(custom.rightContent, 'rgba(0, 0, 0, 0)')
 })
 
-test('DSH 0.3.0-rc.1: paper.css scopes _trigger to buttons and dream-skin material CSS matches without drift warnings', async t => {
-  const [paperCss, dreamClient] = await Promise.all([
-    read('packages/dsh-dream-skin/lib/skins/paper.css'),
-    read('packages/dsh-dream-skin/lib/client.js'),
-  ])
+test('DSH 0.3.0-rc.1: dream-skin material CSS matches without drift warnings', async t => {
+  const dreamClient = await read('packages/dsh-dream-skin/lib/client.js')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage()
@@ -354,26 +351,6 @@ test('DSH 0.3.0-rc.1: paper.css scopes _trigger to buttons and dream-skin materi
     return route.fulfill({ contentType: 'text/html', body: html })
   })
   await page.goto('http://tavern.test/')
-  const paperStyle = await page.addStyleTag({ content: `${paperCss}\n* { transition: none !important; }` })
-
-  // 1) Verify paper.css button[class*="_trigger"] does not leak font-size or hover background onto nested spans.
-  await page.locator('button._9r0rkG_trigger').hover()
-  const triggerStyles = await page.evaluate(() => {
-    const btn = getComputedStyle(document.querySelector('button._9r0rkG_trigger'))
-    const effort = getComputedStyle(document.querySelector('._9r0rkG_triggerEffort'))
-    return {
-      btnFontSize: btn.fontSize,
-      btnBg: btn.backgroundColor,
-      effortFontSize: effort.fontSize,
-      effortBg: effort.backgroundColor,
-    }
-  })
-  assert.equal(triggerStyles.btnFontSize, '13px')
-  assert.notEqual(triggerStyles.btnBg, 'rgba(0, 0, 0, 0)')
-  assert.equal(triggerStyles.effortFontSize, '11px')
-  assert.equal(triggerStyles.effortBg, 'rgba(0, 0, 0, 0)')
-  await paperStyle.evaluate(el => el.remove())
-
   // 2) Boot real dsh-dream-skin/lib/client.js so ensureMaterialStyle() + warnOnMaterialSelectorDrift() execute.
   await page.evaluate(src => {
     const noop = () => () => {}

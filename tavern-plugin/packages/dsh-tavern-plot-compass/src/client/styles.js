@@ -382,6 +382,9 @@ const PC_CSS_TEXT = `
   border-radius: 50%; animation: dsh-pc-spin 0.8s linear infinite;
 }
 @keyframes dsh-pc-spin { to { transform: rotate(360deg); } }
+:root[data-dsh-motion="reduced"] .pc-stream-cursor,
+:root[data-dsh-motion="reduced"] .pc-floating-alert,
+:root[data-dsh-motion="reduced"] .dsh-tavern-compass-spinner { animation: none; }
 .dsh-tavern-compass-status-box { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .dsh-tavern-compass-status-box p { margin: 0; }
 .dsh-tavern-compass-desc { margin: 0; font-size: 12px; line-height: 1.5; opacity: 0.78; }

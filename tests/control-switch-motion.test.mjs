@@ -16,13 +16,6 @@ const drawerSrc = read('tavern-plugin/src/client/modules/native-session-drawer.j
 const tavernCss = read('tavern-plugin/lib/client-assets/tavern.css')
 const themeCss = read('tavern-plugin/lib/client-assets/theme.css')
 
-function extractSegmentedSource() {
-  const start = inlineFieldSrc.indexOf('function Segmented(props)')
-  const end = inlineFieldSrc.indexOf('// the one slider', start)
-  assert.ok(start > 0 && end > start, '未找到 Segmented 组件源码')
-  return inlineFieldSrc.slice(start, end)
-}
-
 async function bundleReactBrowserRuntime() {
   const result = await build({
     stdin: {
@@ -53,13 +46,14 @@ function extractNativeSidebarLayout() {
 
 test('静态约束：各高频切换控件接入滑动指示器，舞台皮肤保持跳过，减弱动效走单一事实源', () => {
   assert.match(primitivesSrc, /function useSlidingIndicator\(/, 'primitives.js 应提供 useSlidingIndicator')
-  assert.match(primitivesSrc, /sliding\.element/, 'DshTabs 应渲染 sliding.element')
+  assert.match(primitivesSrc, /React\.createElement\(tavernModernUi\.UI\.Tabs/, 'DshTabs 应交由共享组件库渲染')
+  assert.match(inlineFieldSrc, /React\.createElement\(tavernModernUi\.UI\.Segmented/, 'Segmented 应交由共享组件库渲染')
   assert.match(sidebarSrc, /useSlidingIndicator\(modeSwitchRef,\s*uiMode/, 'sidebar.js 应对 mode-switch 接入滑动指示器')
   assert.match(sidebarSrc, /data-mode-enter/, 'sidebar.js 应触发方向性 data-mode-enter')
   assert.match(read('tavern-plugin/src/client/asset-pack-ui.js'), /useSlidingIndicator\(tabsLineRef,\s*current/, 'PackKindNav 应接入下划线滑块')
   assert.match(read('tavern-plugin/src/client/asset-pack-setup-ui.js'), /useSlidingIndicator\(tabsLineRef,\s*step/, 'StageSetupSteps 应接入下划线滑块')
   assert.match(read('tavern-plugin/src/client/asset-pack-figure-ui.js'), /useSlidingIndicator\(tabsRef,\s*tab/, 'FigureTabs 应接入下划线滑块')
-  assert.match(read('tavern-plugin/src/client/features/turn-history.js'), /useSlidingIndicator\(panelTabsRef,\s*active/, 'turn-history 应接入面板页签滑块')
+  assert.match(read('tavern-plugin/src/client/features/turn-history.js'), /h\(kit\.Tabs,/, 'turn-history 应使用共享页签')
 
   const tavernClean = tavernCss.replace(/\/\*[\s\S]*?\*\//g, '')
   const tavernReducedQueries = tavernClean.match(/@media[^{]*prefers-reduced-motion/g) || []
@@ -72,9 +66,8 @@ test('静态约束：各高频切换控件接入滑动指示器，舞台皮肤�
   assert.match(sidebarSrc, /IconChevronRightOutlineRegular/, '历史分组折叠箭头应保持单一图标由 CSS 旋转')
 })
 
-test('浏览器实测：mode-switch / DshTabs / Segmented 滑块跟随、方向性入场与清理、减弱动效与抽屉取色', async t => {
+test('浏览器实测：mode-switch 滑块跟随、方向性入场与清理、减弱动效与抽屉取色', async t => {
   const reactBundle = await bundleReactBrowserRuntime()
-  const segmentedSrc = extractSegmentedSource()
   const layoutSrc = extractNativeSidebarLayout()
 
   const browser = await chromium.launch({
@@ -122,15 +115,11 @@ test('浏览器实测：mode-switch / DshTabs / Segmented 滑块跟随、方向�
   await page.addScriptTag({
     content: `
       ${primitivesSrc}
-      ${segmentedSrc}
       ${layoutSrc}
       window.nativeSidebarLayout = nativeSidebarLayout;
       const h = React.createElement;
       function Demo() {
         const [mode, setMode] = React.useState('play');
-        const [tab, setTab] = React.useState('a');
-        const [seg, setSeg] = React.useState('s1');
-        const [galSeg, setGalSeg] = React.useState('g1');
         const modeSwitchRef = React.useRef(null);
         const listRef = React.useRef(null);
         const prevRef = React.useRef(mode);
@@ -165,28 +154,6 @@ test('浏览器实测：mode-switch / DshTabs / Segmented 滑块跟随、方向�
               h('div', { className: 'dsh-tavern-side-row active', 'data-native-session': 's1' },
                 h('div', { className: 'dsh-tavern-side-row-title' }, mode === 'play' ? '游玩条目' : '卡片条目'))
             )
-          ),
-          h('div', { className: 'ap-ui' },
-            h(DshTabs, {
-              label: '视图',
-              value: tab,
-              onChange: setTab,
-              items: [{ id: 'a', label: '短' }, { id: 'b', label: '较长标签项' }, { id: 'c', label: '第三项' }],
-            }),
-            h('div', { className: 'dsh-tab-panel-enter', key: tab }, '面板 ' + tab),
-            h(Segmented, {
-              label: '分段',
-              value: seg,
-              onChange: setSeg,
-              options: [['s1', '选项一'], ['s2', '选项二']],
-            }),
-            h(Segmented, {
-              base: 'fork-gal-config-seg',
-              label: '舞台分段',
-              value: galSeg,
-              onChange: setGalSeg,
-              options: [['g1', '甲'], ['g2', '乙']],
-            })
           )
         );
       }
@@ -202,7 +169,6 @@ test('浏览器实测：mode-switch / DshTabs / Segmented 滑块跟随、方向�
     const sw = document.querySelector('.dsh-tavern-mode-switch')
     const ind = sw.querySelector('.dsh-sliding-indicator')
     const btn = sw.querySelector('button.active')
-    const galSeg = document.querySelector('.fork-gal-config-seg')
     const handles = Object.assign(new WeakMap(), { serial: 0 })
     const layout = window.nativeSidebarLayout(window, { sideList: window.__listRef }, handles, new Map())
     return {
@@ -212,7 +178,6 @@ test('浏览器实测：mode-switch / DshTabs / Segmented 滑块跟随、方向�
       btnLeft: btn.offsetLeft,
       btnWidth: btn.offsetWidth,
       indWidth: parseFloat(ind.style.width),
-      galIndicatorCount: galSeg.querySelectorAll('.dsh-sliding-indicator').length,
       drawerTabBg: getComputedStyle(ind).backgroundColor,
       drawerTabArgb: layout.colors.tab,
       drawerTabAlpha: (layout.colors.tab >>> 24) & 255,
@@ -224,7 +189,6 @@ test('浏览器实测：mode-switch / DshTabs / Segmented 滑块跟随、方向�
   assert.equal(initial.sliding, 'ready')
   assert.equal(initial.slidingAnimate, null, '首次挂载不应开启滑块飞入动画')
   assert.ok(Math.abs(initial.indWidth - initial.btnWidth) <= 1, '初始滑块宽度应与激活按钮一致')
-  assert.equal(initial.galIndicatorCount, 0, '舞台皮肤 Segmented 不应渲染滑块')
   assert.equal(initial.drawerTabAlpha, 255, `nativeSidebarLayout 读取到的 colors.tab 应为非透明色 (bg=${initial.drawerTabBg}, colors=${JSON.stringify(initial.layoutColors)})`)
 
   // 2. 切换游玩 -> 卡片：滑块移动 + data-mode-enter="forward" -> animationend 后清理
@@ -255,47 +219,19 @@ test('浏览器实测：mode-switch / DshTabs / Segmented 滑块跟随、方向�
   const backDir = await page.evaluate(() => document.querySelector('.dsh-tavern-side-list').dataset.modeEnter)
   assert.equal(backDir, 'backward')
 
-  // 4. DshTabs 与 Segmented 滑块跟移
-  await page.click('.dsh-ui-tabs button[data-dsh-tab="b"]')
-  const tabCheck = await page.evaluate(() => {
-    const root = document.querySelector('.dsh-ui-tabs')
-    const ind = root.querySelector('.dsh-sliding-indicator')
-    const btn = root.querySelector('button[aria-selected="true"]')
-    const m = /translate3d\(([-\d.]+)px/.exec(ind.style.transform)
-    return { animate: root.dataset.slidingAnimate, x: m ? parseFloat(m[1]) : NaN, left: btn.offsetLeft, w: parseFloat(ind.style.width), bw: btn.offsetWidth }
-  })
-  assert.equal(tabCheck.animate, 'true')
-  assert.ok(Math.abs(tabCheck.x - tabCheck.left) <= 1)
-  assert.ok(Math.abs(tabCheck.w - tabCheck.bw) <= 1)
-
-  await page.click('.ap-segmented button:nth-of-type(2)')
-  const segCheck = await page.evaluate(() => {
-    const root = document.querySelector('.ap-segmented')
-    const ind = root.querySelector('.dsh-sliding-indicator')
-    const btn = root.querySelector('button[aria-pressed="true"]')
-    const m = /translate3d\(([-\d.]+)px/.exec(ind.style.transform)
-    return { animate: root.dataset.slidingAnimate, x: m ? parseFloat(m[1]) : NaN, left: btn.offsetLeft }
-  })
-  assert.equal(segCheck.animate, 'true')
-  assert.ok(Math.abs(segCheck.x - segCheck.left) <= 1)
-
   // 5. data-dsh-motion="reduced" 下滑块过渡与入场动画全部关闭
   await page.evaluate(() => document.documentElement.setAttribute('data-dsh-motion', 'reduced'))
   await page.click('.dsh-tavern-mode-switch button[data-native-mode="card"]')
-  await page.click('.dsh-ui-tabs button[data-dsh-tab="c"]')
   const reduced = await page.evaluate(() => {
     const ind = document.querySelector('.dsh-tavern-mode-switch .dsh-sliding-indicator')
     const list = document.querySelector('.dsh-tavern-side-list')
-    const panel = document.querySelector('.dsh-tab-panel-enter')
     return {
       transitionDuration: getComputedStyle(ind).transitionDuration,
       listAnimationName: getComputedStyle(list).animationName,
-      panelAnimationName: getComputedStyle(panel).animationName,
     }
   })
   assert.equal(reduced.transitionDuration, '0s')
   assert.equal(reduced.listAnimationName, 'none')
-  assert.equal(reduced.panelAnimationName, 'none')
 })
 
 test('vm 兼容：nativeSidebarLayout 在缺少滑块节点时仍正常读取激活按钮颜色', () => {
@@ -527,7 +463,6 @@ test('P2：主会话切换纯 opacity 淡入（避让 StoryLoading）、视图�
 test('宿主标签栏实测：顶部视图下划线滑动与淡入、右侧 Dockkit 胶囊/纸张下划线自适应及减弱动效', async t => {
   const viewTabsSrc = read('tavern-plugin/src/client/modules/view-tabs.js')
   const sidebarStartSrc = read('tavern-plugin/src/client/modules/sidebar-start.js')
-  const paperCss = read('tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css')
   const stripStart = sidebarStartSrc.indexOf('const TAVERN_PHONE_PANEL_QUERY =')
   const stripEnd = sidebarStartSrc.indexOf('function registerTavernPhonePanel(')
   assert.ok(stripStart >= 0 && stripEnd > stripStart, '应能定位 sidebar-start.js 中的标签栏辅助逻辑')
@@ -737,92 +672,7 @@ test('宿主标签栏实测：顶部视图下划线滑动与淡入、右侧 Dock
     assert.equal(reduced.paneEnter, false)
   }
 
-  // B. 纸张皮肤（paper.css）：顶部 padding:0 对齐 & 右侧 Dockkit 自动降级 underline 并扣除关闭位 padding
-  {
-    const page = await browser.newPage({ viewport: { width: 1024, height: 720 } })
-    t.after(() => page.close())
-    await page.setContent(`<!doctype html><html><body class="dsh-tavern-shell-active" data-dream-skin="paper">
-      <style>
-        body { margin: 0; padding: 20px; font-family: sans-serif; }
-        .host_pane { display: flex; flex-direction: column; width: 420px; margin-top: 20px; }
-        .host_tabStrip { display: flex; align-items: center; }
-        .host_stripTabs { display: flex; align-items: center; overflow-x: auto; flex: 1 1 auto; min-width: 0; }
-        .host_tab { position: relative; display: flex; align-items: center; cursor: pointer; white-space: nowrap; }
-      </style>
-      <div data-slot="conversation.session.header">
-        <div class="wSkVaW_tabs" role="tablist" data-conversation-tabs="">
-          <button type="button" role="tab" aria-selected="true" class="wSkVaW_tab wSkVaW_tabActive">对话</button>
-          <button type="button" role="tab" aria-selected="false" class="wSkVaW_tab">轨迹</button>
-        </div>
-      </div>
-      <div data-sidebar-right-panel="dock" data-sidebar-right-open="true">
-        <div class="host_pane" data-dockkit-pane="p1">
-          <div class="host_tabStrip" role="tablist" data-dockkit-strip="p1">
-            <div class="host_stripTabs" role="presentation" data-dockkit-strip-tabs="p1">
-              <div role="tab" aria-selected="true" class="host_tab" data-dockkit-tab="t1"><span data-dockkit-tab-title>素材库</span></div>
-              <div role="tab" aria-selected="false" class="host_tab" data-dockkit-tab="t2"><span data-dockkit-tab-title>舞台素材</span></div>
-            </div>
-          </div>
-          <div id="paper-body">内容</div>
-        </div>
-      </div>
-    </body></html>`)
-    await page.addStyleTag({ content: tavernCss })
-    await page.addStyleTag({ content: themeCss })
-    await page.addStyleTag({ content: paperCss })
-    await page.addScriptTag({
-      content: `
-        const displayPreferences = {
-          snapshot: () => ({ viewTabs: { items: ['chat', 'trajectory'] } }),
-          subscribe: () => () => {}
-        };
-        ${primitivesSrc}
-        ${viewTabsSrc}
-        ${dockStripScript}
-        installTavernViewTabLayout({
-          document,
-          slots: { entries: () => [{ options: { id: 'chat', label: '对话' } }, { options: { id: 'trajectory', label: '轨迹' } }] }
-        });
-        installTavernPhoneTabStrip({
-          view: window,
-          doc: document,
-          narrow: window.matchMedia('(max-width: 767px)')
-        });
-      `,
-    })
-    await page.waitForFunction(() => {
-      const vtRow = document.querySelector('[data-conversation-tabs]')
-      const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
-      const vtInd = vtRow?.querySelector('[data-dsh-host-tab-indicator]')
-      const dockInd = dockRow?.querySelector('[data-dsh-host-tab-indicator]')
-      return vtRow?.dataset.sliding === 'ready' && dockRow?.dataset.sliding === 'ready'
-        && vtInd && dockInd && !vtInd.hasAttribute('data-instant') && !dockInd.hasAttribute('data-instant')
-    })
 
-    const paper = await page.evaluate(() => {
-      const vtRow = document.querySelector('[data-conversation-tabs]')
-      const vtInd = vtRow.querySelector('[data-dsh-host-tab-indicator]')
-      const vtBtn = vtRow.querySelector('button[aria-selected="true"]')
-      const vtMatch = /translate3d\(([-\d.]+)px,\s*[-\d.]+px,\s*[-\d.]+(?:px)?\)\s*scaleX\(([-\d.]+)\)/.exec(vtInd.style.transform)
-      const dockRow = document.querySelector('[data-dockkit-strip-tabs]')
-      const dockInd = dockRow.querySelector('[data-dsh-host-tab-indicator]')
-      const dockBtn = dockRow.querySelector('[role="tab"][aria-selected="true"]')
-      const dockCs = getComputedStyle(dockBtn)
-      const dockMatch = /translate3d\(([-\d.]+)px,\s*[-\d.]+px,\s*[-\d.]+(?:px)?\)\s*scaleX\(([-\d.]+)\)/.exec(dockInd.style.transform)
-      return {
-        vtW: vtMatch ? parseFloat(vtMatch[2]) : NaN,
-        vtBtnW: vtBtn.getBoundingClientRect().width,
-        dockVariant: dockRow.dataset.slidingVariant,
-        dockIndClass: dockInd.className,
-        dockW: dockMatch ? parseFloat(dockMatch[2]) : NaN,
-        dockExpectW: dockBtn.getBoundingClientRect().width - parseFloat(dockCs.paddingLeft) - parseFloat(dockCs.paddingRight),
-      }
-    })
-    assert.ok(Math.abs(paper.vtW - paper.vtBtnW) <= 1.5, `纸张皮肤下顶部下划线宽(${paper.vtW}) 应对齐按钮宽(${paper.vtBtnW})`)
-    assert.equal(paper.dockVariant, 'underline', '纸张皮肤透明标签应自动切换为 underline 模式')
-    assert.match(paper.dockIndClass, /is-underline/)
-    assert.ok(Math.abs(paper.dockW - paper.dockExpectW) <= 1.5, `纸张皮肤下右栏下划线宽(${paper.dockW}) 应扣除右侧关闭位 padding(${paper.dockExpectW})`)
-  }
 })
 
 test('移动端 390×844 实测：Dockkit 宽度变化不打断滑块、顶部视图、设置横向导航、多标签弹层、行动建议与 MVU 变量滑块', async t => {

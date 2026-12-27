@@ -395,11 +395,8 @@ test('Windows 酒馆标志紧跟标题栏，收起按钮仍可点击', async t =
   await page.addStyleTag({ content: css })
   const brand = () => page.locator('.dsh-tavern-side-brand').boundingBox()
   assert.equal((await brand()).y, 50, '标题栏以下只留正常边距')
-  await page.addStyleTag({ content: readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8') })
-  const paperBrand = await brand()
-  assert.equal(paperBrand.y, 50, '纸感主题也不叠加额外顶部内边距')
   const modeSwitch = await page.locator('.dsh-tavern-mode-switch').boundingBox()
-  assert.ok(modeSwitch.y >= paperBrand.y + paperBrand.height, '模式切换位于标志下方')
+  assert.ok(modeSwitch.y >= (await brand()).y + (await brand()).height, '模式切换位于标志下方')
   const toggle = page.getByRole('button', { name: '收起侧栏' })
   assert.equal((await toggle.boundingBox()).y, 6)
   await toggle.click({ timeout: 2000 })
@@ -412,14 +409,13 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
 
   const { chromium } = await import('playwright')
   const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
-  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
 
   const html = `<!doctype html>
 <html class="dsh-tavern-viewport-pinned" style="--dsh-vv-top: 0px; --dsh-vv-height: 823px;">
 <head><meta name="viewport" content="width=device-width, initial-scale=1" /></head>
-<body class="dsh-tavern-shell-active dsh-tavern-picker-open" data-dream-skin="paper">
+<body class="dsh-tavern-shell-active dsh-tavern-picker-open">
   <div data-slot="root">
     <div class="host_frame" data-mobile-nav="frame">
       <div class="host_sidebarCol" style="position: fixed; inset: 0; z-index: 1300;">
@@ -475,7 +471,7 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
   const mobileContext = await browser.newContext({ viewport: { width: 386, height: 823 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
   const mobile = await mobileContext.newPage()
   await mobile.setContent(html)
-  await mobile.addStyleTag({ content: css + '\n' + themeCss + '\n' + paperCss })
+  await mobile.addStyleTag({ content: css + '\n' + themeCss })
   const overlay = await mobile.locator('.ap-modal-scrim').evaluate(node => {
     const { position, zIndex } = getComputedStyle(node)
     return { position, zIndex }
@@ -515,7 +511,7 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
   const desktopContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   const desktop = await desktopContext.newPage()
   await desktop.setContent(html)
-  await desktop.addStyleTag({ content: css + '\n' + themeCss + '\n' + paperCss })
+  await desktop.addStyleTag({ content: css + '\n' + themeCss })
   const d = await desktop.evaluate(() => {
     const row = document.querySelector('.dsh-tavern-history-manager-row')
     const body = row.querySelector('.dsh-tavern-history-manager-body').getBoundingClientRect()
@@ -531,7 +527,6 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
 test('侧边栏历史行默认单行正文、常驻展开按钮，点击展开显示额外两行且不与更多按钮重叠', async t => {
   const { chromium } = await import('playwright')
   const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
-  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
 
@@ -619,16 +614,6 @@ test('侧边栏历史行默认单行正文、常驻展开按钮，点击展开�
   assert.equal(collapsed.lines, 1, '再次点击应收起回 1 行')
   assert.equal(collapsed.hasMeta, false, '收起后底部元信息应隐藏')
 
-  // 2) 纸感主题下也保持 1 行 → 3 行且不重叠
-  await desktop.addStyleTag({ content: paperCss })
-  const paperBefore = await measure(desktop)
-  assert.equal(paperBefore.lines, 1, `纸感主题默认应为 1 行，实测 ${paperBefore.lines}`)
-  assert.equal(paperBefore.overlap, false, '纸感主题展开按钮不应与更多按钮重叠')
-  await desktop.locator('.dsh-tavern-side-row-expand').click()
-  const paperAfter = await measure(desktop)
-  assert.equal(paperAfter.lines, 3, `纸感主题展开应为 3 行，实测 ${paperAfter.lines}`)
-  assert.equal(paperAfter.metaBelowPreview, true, '纸感主题展开后元信息应位于正文预览下方')
-  assert.equal(paperAfter.overlap, false, '纸感主题展开后两按钮仍不应重叠')
   await desktop.close()
 
   // 3) 移动端触屏视口

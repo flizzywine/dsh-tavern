@@ -90,11 +90,10 @@ const sampleRpcPayload = {
 }
 
 async function mountTestPage(page, width, height) {
-  const [reactScript, tavernCss, themeCss, paperCss, systemSectionsJs, clipboardJs, modelJs, featureJs] = await Promise.all([
+  const [reactScript, tavernCss, themeCss, systemSectionsJs, clipboardJs, modelJs, featureJs] = await Promise.all([
     browserReactScript(),
     readRepoFile('lib/client-assets/tavern.css'),
     readRepoFile('lib/client-assets/theme.css'),
-    readRepoFile('packages/dsh-dream-skin/lib/skins/paper.css'),
     readRepoFile('lib/domain/system-prompt-sections.cjs'),
     readRepoFile('src/client/clipboard.js'),
     readRepoFile('src/client/modules/context-window-model.js'),
@@ -141,7 +140,6 @@ async function mountTestPage(page, width, height) {
   await page.addStyleTag({ content: baseHostCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
-  await page.addStyleTag({ content: paperCss })
   await page.addScriptTag({ content: generationStreamModeBootScript() })
 
   const bootstrap = `
