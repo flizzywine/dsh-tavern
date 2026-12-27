@@ -37,7 +37,7 @@ const panelFiles = [
   })),
   { name: 'STcontext', path: 'packages/dsh-tavern-STcontext/client.js' },
   { name: 'tts', path: 'packages/dsh-tavern-tts/lib/client.js', core: true },
-  { name: 'image-bundled', path: 'packages/dsh-tavern-image-bundled/client.js', core: true },
+  { name: 'image-bundled', path: 'packages/dsh-tavern-image-bundled/client.js' },
 ]
 const panels = await Promise.all(
   panelFiles.map(async ({ name, path: rel, core }) => {

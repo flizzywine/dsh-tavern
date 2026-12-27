@@ -2988,12 +2988,13 @@ body[data-ds-dark-theme] .dsh-ctx-tile.is-selected,
 
 /* Collapse header chrome while keeping the same fullscreen control reachable. */
 header.dsh-tavern-immersive-header {
+  position: relative; z-index: var(--dsh-z-modal);
   height: 0 !important; min-height: 0 !important; max-height: 0 !important;
   padding: 0 !important; margin: 0 !important; border: 0 !important;
   visibility: hidden; overflow: visible !important;
 }
 header.dsh-tavern-immersive-header button.dsh-tavern-play-fullscreen {
-  visibility: visible; position: fixed; z-index: 100;
+  visibility: visible; pointer-events: auto; position: fixed; z-index: var(--dsh-z-modal);
   top: max(6px, var(--dsh-safe-top)); right: max(6px, var(--dsh-safe-right));
   background: var(--dsw-alias-bg-base); box-shadow: var(--dsh-ui-shadow-sm);
 }
@@ -3185,15 +3186,7 @@ body.dsh-tavern-shell-active > :is([role="tree"], [role="menu"], [role="listbox"
 .dsh-tavern-menu-unavailable { display: grid; gap: 2px; white-space: normal !important; }
 .dsh-tavern-menu-unavailable small { font-size: 11px; font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
 
-/* Presentation only: hide process content in play; card workbenches keep their full work log. */
-html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind="context"],
-html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind="system-prompt"],
-/* 宿主给「不是玩家发起」的回合插的说明卡：游玩时每个重生成/重试都会多一张。 */
-html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind="turn-trigger"],
-html.dsh-tavern-hide-process [data-dsh-fork-session="play"] .dsh-tavern-assistant-reasoning:not(.dsh-tavern-stream-reasoning),
-html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind="turn-process"]:has([data-turn-process-tool-calls="0"][data-turn-process-subagents="0"]):not(:has(.dsh-tavern-stream-reasoning[open])),
-/* 已收起的回合整块是「已调用工具」这类步骤行，也不该占行。
-   正在跑的那一轮还没有分页锚点，进度照常可见。 */
+/* Process hiding rules moved to unlayered host-overrides.css */
 /* Global defaults share the surrounding configuration cards and row insets. */
 .dsh-tavern-global-defaults .dsh-local-section { margin: 0; padding: 20px; gap: 16px; border-radius: 14px; background: var(--dsw-specific-sidebar-fill); }
 .dsh-tavern-global-defaults .dsh-tavern-background-task { padding: 12px 0; gap: 20px; }

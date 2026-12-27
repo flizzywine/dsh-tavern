@@ -114,7 +114,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
             signal: opts?.signal,
-            body: JSON.stringify({ method: prop, params }),
+            body: JSON.stringify({ method: prop, args: params }),
           })
           const body = await res.json().catch(() => ({}))
           if (!res.ok || body?.ok === false) {

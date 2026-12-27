@@ -253,7 +253,7 @@ function subscribeBuiltinPanels() {
       for (const row of plugins || []) {
         const pkg = row.packageName || row.id
         if (!pkg || builtinIds.has(pkg)) continue
-        if (row.enabled && row.state === 'loaded') {
+        if (row.enabled && row.state === 'loaded' && (row.hasClient === true || row.clientEntry)) {
           void tryLoadThirdParty(row)
         } else if (mounted.has(pkg)) {
           mounted.get(pkg)?.()
