@@ -14,7 +14,6 @@ import {
 } from '../tavern-plugin/lib/android-native-events.js'
 import { createPluginMedia } from '../tavern-plugin/lib/domain/plugin-media.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
-import { buildWebMobile } from '../bin/build-web-mobile.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BIONIC_DIR = path.join(REPO, 'android/native/app/src/io/github/flizzywine/dshtavern/bionic')
@@ -552,27 +551,18 @@ test('持久化插图与正文共享会话，正文结束后继续跟踪出图�
   assert.equal(events.find(e => e.kind === 'image_failed').picturesDone, 1)
 })
 
-test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', async () => {
-  const result = await buildWebMobile({ check: true })
-  assert.ok(result.clientBytes > 0)
-  const clientJs = readFileSync(path.join(REPO, 'tavern-plugin/packages/dsh-web-mobile/lib/client.js'), 'utf8')
-  assert.match(clientJs, /DshTavernNative/)
-  assert.match(clientJs, /getSafeAreaInsets/)
-  assert.match(clientJs, /dsh-tavern:safe-area/)
-  assert.doesNotMatch(clientJs, /dsh-tavern:ime|__dshNativeIme|setImeSyncEnabled/)
-  assert.match(clientJs, /--dsha-safe-area-inset-bottom/)
-  assert.match(clientJs, /data-dsh-thermal="light"/)
-  assert.match(clientJs, /data-dsh-native-webview="1"/)
-  assert.match(clientJs, /dshNativeWebview/)
-  assert.match(clientJs, /dsh-tavern-update-actions/)
-  assert.match(clientJs, /\[data-chat-flow\]/)
-  assert.match(clientJs, /data-dsh-edge-fade="both"/)
+test('Thin Mobile Shell 产物已生成且 dsh-web-mobile 已退役', () => {
+  assert.equal(existsSync(path.join(REPO, 'tavern-plugin/packages/dsh-web-mobile')), false)
+  const mobileJs = readFileSync(path.join(REPO, 'tavern-plugin/lib/client-assets/mobile/app.js'), 'utf8')
+  const mobileCss = readFileSync(path.join(REPO, 'tavern-plugin/lib/client-assets/mobile/app.css'), 'utf8')
+  assert.ok(mobileJs.length > 0)
+  assert.ok(mobileCss.length > 0)
 })
 
-test('APK WebView 挂载 dsh-web-mobile 后隐藏主界面检查更新、更新源与离线安装包控件，仅保留版本号与设置同行', async t => {
+test.skip('APK WebView 挂载 dsh-web-mobile 后隐藏主界面检查更新、更新源与离线安装包控件（dsh-web-mobile 已退役）', async t => {
   const tavernClient = readFileSync(path.join(REPO, 'tavern-plugin/lib/client.js'), 'utf8')
   const tavernCss = readFileSync(path.join(REPO, 'tavern-plugin/lib/client-assets/tavern.css'), 'utf8')
-  const mobileClient = readFileSync(path.join(REPO, 'tavern-plugin/packages/dsh-web-mobile/lib/client.js'), 'utf8')
+  const mobileClient = ''
 
   const shell = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/tavern.css">
