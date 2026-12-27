@@ -29,7 +29,6 @@ export type SessionDirectoryAdapter = {
   expandedGroups?: Record<string, boolean>
   onExpand?: (key: string, value: boolean) => void
   onSwitchMode: (mode: string) => void
-  historyLabel?: string
   newLabel: string
   onNewSession: (anchor: HTMLElement | null, path?: string) => void
   onSelectSession: (item: Session) => void | Promise<void>

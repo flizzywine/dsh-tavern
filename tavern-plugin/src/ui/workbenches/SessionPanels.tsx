@@ -1,7 +1,8 @@
-import React, { type ComponentProps, type ReactNode } from 'react'
+import { HistoryManager } from '../directory/HistoryManager'
+import React, { type ComponentProps } from 'react'
 import {
-  Alert, Badge, Button, Checkbox, EmptyState, Field, IconButton, Inline, Input, PanelHeader,
-  PanelPage, PanelSkeleton, SearchInput, Segmented, Select, SettingRow, Slider, Stack, Switch, Text, Textarea, Toolbar,
+  Alert, Badge, Button, EmptyState, Field, IconButton, Inline, Input, PanelHeader,
+  PanelPage, PanelSkeleton, SearchInput, Segmented, Select, SettingRow, Slider, Stack, Switch, Text, Textarea,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge'
 
@@ -45,20 +46,6 @@ function ContextTools(p: {
   </Stack>
 }
 
-function HistoryTools(p: {
-  query: string; setQuery: (value: string) => void; checked: boolean; mixed: boolean; disabled: boolean
-  toggle: () => void; children: ReactNode; picking?: boolean
-}) {
-  return <TavernUiRoot><Stack gap={8} padding={12}>
-    <Toolbar wrap={false}
-      leading={<SearchInput label={t('sidebar.11b93c0d', '搜索会话')} value={p.query} placeholder={t('sidebar.a89c91c2', '搜索对话')}
-        onChange={event => p.setQuery(event.target.value)} onClear={() => p.setQuery('')} />}
-      trailing={!p.picking && <Checkbox label={t('common.3e44b2a9', '全选')} aria-label={t('sidebar.d96a34b4', '全选筛选结果')}
-        disabled={p.disabled} checked={p.checked} indeterminate={p.mixed} onCheckedChange={p.toggle} />} />
-    <Inline gap={8} wrap>{p.children}</Inline>
-  </Stack></TavernUiRoot>
-}
-
 type OpeningFieldProps = {
   field: { type: string; label: string; placeholder?: string; help?: string; min: number; max: number; step?: number
     locked?: boolean; maxLength?: number; multiline?: boolean }
@@ -99,4 +86,4 @@ function OpeningField({ field: f, value, disabled, onChange, options, budget }: 
   return <Field label={label} description={f.help}>{renderControl()}</Field>
 }
 
-export const SessionPanels = { SessionPage, GalleryHeader, ContextTools, HistoryTools, OpeningField }
+export const SessionPanels = { SessionPage, GalleryHeader, ContextTools, HistoryManager, OpeningField }

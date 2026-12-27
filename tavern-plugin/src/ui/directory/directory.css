@@ -21,8 +21,7 @@
   font-size: 14px;
   gap: 6px;
 }
-.dt-directory-create > span:last-child,
-.dt-directory-heading {
+.dt-directory-create > span:last-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -35,14 +34,10 @@
   min-height: 36px;
   gap: 3px;
 }
-.dt-directory-line > :first-child {
+.dt-directory-line[data-searching] > :first-child,
+.dt-directory-spacer {
   flex: 1;
   min-width: 0;
-}
-.dt-directory-heading {
-  padding-inline-start: 1px;
-  font-size: 14px;
-  color: var(--dsh-ui-text-muted);
 }
 .dt-directory-scroll {
   overflow: auto;

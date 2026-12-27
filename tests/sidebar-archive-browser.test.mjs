@@ -131,7 +131,7 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
 }
 
 async function chooseHistoryStatus(page, manager, status) {
-  await manager.getByRole('button', { name: /^按状态筛选：/ }).click()
+  await manager.getByRole('button', { name: /^按状态筛选/ }).click()
   await page.getByRole('menu', { name: '按状态筛选' }).getByRole('menuitemradio', { name: status, exact: true }).click()
 }
 
@@ -168,17 +168,17 @@ test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', as
   const manage = page.locator('.dt-directory-line').getByRole('button', { name: '管理', exact: true })
   const manager = page.getByRole('dialog', { name: '会话管理' })
   assert.equal(await manage.count(), 1)
-  await page.getByRole('button', { name: '筛选会话' }).click()
+  await page.getByRole('button', { name: /^筛选会话/ }).click()
   await page.getByRole('menu').getByText('已归档', { exact: true }).click()
   assert.equal(await row('普通存档').count(), 0)
   await row('旧归档').waitFor()
-  await page.getByRole('button', { name: '筛选会话' }).click()
+  await page.getByRole('button', { name: /^筛选会话/ }).click()
   await page.getByRole('menu').getByText('全部会话', { exact: true }).click()
   await row('普通存档').waitFor()
   await manage.click()
   await manager.waitFor()
-  const activeCard = manager.locator('.dsh-tavern-history-manager-row').filter({ hasText: '普通存档' })
-  const batchActions = manager.locator('.dsh-tavern-history-manager-foot')
+  const activeCard = manager.locator('.dt-history-row').filter({ hasText: '普通存档' })
+  const batchActions = manager.locator('.dt-history-foot')
   assert.equal(await batchActions.count(), 0)
   assert.equal(await activeCard.getByRole('button').count(), 1)
   await chooseManagerAction(page, activeCard, '归档')
@@ -187,9 +187,9 @@ test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', as
   assert.deepEqual(deleteCalls, [])
   await activeCard.waitFor({ state: 'detached' })
   await row('普通存档').waitFor()
-  const archivedCard = manager.locator('.dsh-tavern-history-manager-row')
+  const archivedCard = manager.locator('.dt-history-row')
   const selectArchived = archivedCard.getByRole('checkbox', { name: '选择对话：旧归档' })
-  await archivedCard.locator('.dsh-tavern-history-manager-preview').click()
+  await archivedCard.locator('.dt-history-preview').click()
   assert.equal(await selectArchived.isChecked(), true)
   assert.equal(await manager.getByRole('button', { name: '彻底删除（1）', exact: true }).isEnabled(), true)
   await archivedCard.getByText('旧归档', { exact: true }).click()
@@ -287,7 +287,7 @@ test('右键、Shift+F10 或长按卡名弹出菜单：新建游戏、折叠展�
   await menu.getByRole('menuitem', { name: '管理存档…', exact: true }).click()
   const manager = page.getByRole('dialog', { name: '会话管理' })
   await manager.waitFor()
-  assert.equal(await manager.locator('.dsh-tavern-history-manager-row').count(), 1)
+  assert.equal(await manager.locator('.dt-history-row').count(), 1)
   assert.deepEqual(errors, [])
 })
 test('宽屏管理沿用侧栏的组顺序和组内排序，筛选保留原顺序', async t => {
@@ -319,9 +319,9 @@ test('宽屏管理沿用侧栏的组顺序和组内排序，筛选保留原顺�
       const manage = page.getByRole('button', { name: '管理', exact: true })
       await manage.click()
       const manager = page.getByRole('dialog', { name: '会话管理' })
-      const groups = manager.locator('.dsh-tavern-history-manager-group')
+      const groups = manager.locator('.dt-history-group')
       const groupNames = () => groups.evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')))
-      const managerTitles = () => manager.locator('.dsh-tavern-history-manager-title').allTextContents()
+      const managerTitles = () => manager.locator('.dt-history-title').allTextContents()
       const archived = manager.getByRole('region', { name: '已归档', exact: true })
       await archived.waitFor()
       assert.deepEqual(await groupNames(), await sidebar.locator('.dt-directory-label > span').allTextContents())
@@ -392,30 +392,32 @@ test('人物卡筛选限高滚动，支持搜索、区分同名卡和清除', as
   await page.getByRole('button', { name: '管理', exact: true }).click()
   const manager = page.getByRole('dialog', { name: '会话管理' })
   await manager.waitFor()
-  assert.ok(await manager.evaluate(node => node.matches('.ap-layer .ap-modal-scrim > .ap-modal')))
+  assert.ok(await manager.evaluate(node => node.matches('.dt-history[aria-modal=true]')))
   assert.equal(await manager.getByRole('searchbox', { name: '搜索会话' }).count(), 1)
   assert.ok(await manager.evaluate(node => node.scrollWidth <= node.clientWidth))
   const trigger = manager.getByRole('button', { name: /^按人物卡筛选：/ })
-  const picker = page.getByRole('dialog', { name: '筛选人物卡', exact: true })
-  const search = picker.getByRole('searchbox', { name: '搜索人物卡' })
-  const list = picker.getByRole('menu', { name: '人物卡', exact: true })
-  const titles = () => manager.locator('.dsh-tavern-history-manager-title').allTextContents()
+  const picker = page.getByRole('listbox')
+  const search = page.getByRole('searchbox', { name: '搜索人物卡' })
+  const list = picker
+  const titles = () => manager.locator('.dt-history-title').allTextContents()
 
   await trigger.click()
   await picker.waitFor()
   await search.evaluate(input => {
     if (document.activeElement !== input) throw new Error('打开人物卡筛选后应自动聚焦搜索框')
   })
+  // The phone sheet slides in from below the viewport.
+  await picker.evaluate(el => Promise.all(el.closest('[role=dialog]').getAnimations().map(a => a.finished)))
   const bounds = await picker.boundingBox()
-  // the popup takes the window's room on its side (inline menus are not capped at a fixed height); the list scrolls inside it.
-  assert.ok(bounds.width <= 320 && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0 && bounds.y + bounds.height <= 720)
+  // Both the desktop popup and the mobile sheet must stay inside the viewport.
+  assert.ok(bounds.width <= 390 && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0 && bounds.y + bounds.height <= 720)
   assert.equal(await list.evaluate(element => element.clientHeight < element.scrollHeight), true)
-  assert.equal(await list.getByRole('menuitemradio').count(), 32)
+  assert.equal(await list.getByRole('option').count(), 32)
 
   await search.fill('同名人物卡')
-  assert.deepEqual(await list.getByRole('menuitemradio').allTextContents(), ['同名人物卡旧版/同名人物卡.png', '同名人物卡新版/同名人物卡.png'])
+  assert.deepEqual(await list.getByRole('option').allTextContents(), ['同名人物卡旧版/同名人物卡.png', '同名人物卡新版/同名人物卡.png'])
   await search.fill('不存在的人物卡')
-  await picker.getByRole('status').getByText('没有匹配的人物卡').waitFor()
+  await picker.getByText('没有匹配的人物卡').waitFor()
   await search.fill('新版/')
   await search.press('ArrowDown')
   await page.keyboard.press('Enter')
@@ -430,11 +432,11 @@ test('人物卡筛选限高滚动，支持搜索、区分同名卡和清除', as
 
   await trigger.click()
   await search.fill('名字特别长')
-  await list.getByRole('menuitemradio', { name: longName, exact: true }).click()
+  await list.getByRole('option', { name: longName, exact: true }).click()
   assert.deepEqual(await titles(), ['长标题存档'])
   assert.ok((await trigger.boundingBox()).width < 390)
   await trigger.click()
-  await list.getByRole('menuitemradio', { name: '全部人物卡', exact: true }).click()
+  await list.getByRole('option', { name: '全部人物卡', exact: true }).click()
   assert.equal((await titles()).length, initialHistory.length)
   assert.deepEqual(errors, [])
 })
@@ -556,9 +558,9 @@ test('对话管理支持收藏、取消收藏、收藏分组与归档联动', as
   })
   const manage = page.locator('.dt-directory-line').getByRole('button', { name: '管理', exact: true })
   const manager = page.getByRole('dialog', { name: '会话管理' })
-  const groups = manager.locator('.dsh-tavern-history-manager-group')
+  const groups = manager.locator('.dt-history-group')
   const groupNames = () => groups.evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')))
-  const row = title => manager.locator('.dsh-tavern-history-manager-row').filter({ hasText: title })
+  const row = title => manager.locator('.dt-history-row').filter({ hasText: title })
 
   await manage.click()
   await manager.waitFor()
@@ -567,8 +569,8 @@ test('对话管理支持收藏、取消收藏、收藏分组与归档联动', as
   assert.deepEqual(await groupNames(), ['收藏', '甲卡'])
   const favGroup = manager.getByRole('region', { name: '收藏', exact: true })
   await favGroup.getByRole('button', { name: '收藏 1', exact: true }).waitFor()
-  assert.equal(await favGroup.locator('.dsh-tavern-history-manager-card').textContent(), '乙卡')
-  assert.equal(await favGroup.locator('.dsh-tavern-history-manager-favorite').count(), 1)
+  assert.equal(await favGroup.locator('.dt-history-card').textContent(), '乙卡')
+  assert.equal(await favGroup.locator('.dt-history-favorite').count(), 1)
 
   // 未收藏项的菜单包含「收藏」，当前正在打开的会话「甲一」收藏后移入「收藏」分组
   await row('甲一').getByRole('button', { name: '对话操作：甲一' }).click()
@@ -576,20 +578,20 @@ test('对话管理支持收藏、取消收藏、收藏分组与归档联动', as
   assert.deepEqual(await activeMenu.getByRole('menuitem').allTextContents(), ['打开', '重命名', '收藏', '归档', '彻底删除'])
   await activeMenu.getByRole('menuitem', { name: '收藏', exact: true }).click()
   await favGroup.getByRole('button', { name: '收藏 2', exact: true }).waitFor()
-  assert.deepEqual(await favGroup.locator('.dsh-tavern-history-manager-title').allTextContents(), ['甲一', '乙一'])
-  assert.equal(await row('甲一').evaluate(el => el.classList.contains('current')), true)
+  assert.deepEqual(await favGroup.locator('.dt-history-title').allTextContents(), ['甲一', '乙一'])
+  assert.equal(await row('甲一').evaluate(el => !!el.querySelector('[aria-current=true]')), true)
 
   // 收藏分组支持折叠与展开
   await favGroup.getByRole('button', { name: '收藏 2', exact: true }).click()
   assert.equal(await favGroup.getByRole('button', { name: '收藏 2', exact: true }).getAttribute('aria-expanded'), 'false')
-  assert.deepEqual(await manager.locator('.dsh-tavern-history-manager-title').allTextContents(), ['甲二'])
+  assert.deepEqual(await manager.locator('.dt-history-title').allTextContents(), ['甲二'])
   await favGroup.getByRole('button', { name: '收藏 2', exact: true }).click()
   assert.equal(await favGroup.getByRole('button', { name: '收藏 2', exact: true }).getAttribute('aria-expanded'), 'true')
 
   // 「已收藏」状态筛选仅显示收藏分组且默认展开
   await chooseHistoryStatus(page, manager, '已收藏')
   assert.deepEqual(await groupNames(), ['收藏'])
-  assert.deepEqual(await manager.locator('.dsh-tavern-history-manager-title').allTextContents(), ['甲一', '乙一'])
+  assert.deepEqual(await manager.locator('.dt-history-title').allTextContents(), ['甲一', '乙一'])
 
   // 切回「全部状态」并归档已收藏的「乙一」：归档后移入「已归档」，保留收藏标记；恢复后回到「收藏」分组
   await chooseHistoryStatus(page, manager, '全部状态')
@@ -597,7 +599,7 @@ test('对话管理支持收藏、取消收藏、收藏分组与归档联动', as
   await favGroup.getByRole('button', { name: '收藏 1', exact: true }).waitFor()
   await chooseHistoryStatus(page, manager, '已归档')
   assert.deepEqual(await groupNames(), ['已归档'])
-  assert.equal(await row('乙一').locator('.dsh-tavern-history-manager-favorite').count(), 1)
+  assert.equal(await row('乙一').locator('.dt-history-favorite').count(), 1)
   await row('乙一').getByRole('button', { name: '对话操作：乙一' }).click()
   const archivedFavMenu = page.getByRole('menu', { name: '对话操作：乙一' })
   assert.deepEqual(await archivedFavMenu.getByRole('menuitem').allTextContents(), ['打开', '重命名', '取消收藏', '恢复', '彻底删除'])
@@ -688,32 +690,146 @@ test('窄屏点击其他存档在请求主会话之前就收起，完成后不�
   assert.deepEqual(errors, [])
 })
 
-test('桌面共享目录在 240–280px 亮暗主题下截断长标题，展开正文并搜索',async t=>{
- const {page,errors}=await mountSidebar(t,{archived:[],current:'long',initialHistory:[{
-  sessionId:'long',chatId:'chat-long',mode:'story',title:'雨夜旅店'.repeat(22),cardPath:'inn.png',cardName:'旅店'.repeat(32),
-  preview:{latest:true,floorNo:7,turnCount:3,lastRole:'assistant',messageCount:7,replyText:'风吹过窗外的银杏树。'.repeat(16)}
- }]})
- await installDesktopTheme(page)
- await page.addStyleTag({content:'main{height:680px;margin-top:24px;background:var(--dsw-specific-sidebar-fill)}'})
- const dir=page.locator('.dt-directory')
- await dir.locator('.dt-directory-row').hover()
- await dir.getByRole('button',{name:'展开预览'}).click()
- const shots=process.env.TAVERN_MOBILE_SHOTS
- if(shots)await mkdir(shots,{recursive:true})
- for(const width of [240,260,280])for(const dark of [false,true]){
-  await setDesktopDark(page,dark)
-  await page.locator('main').evaluate((el,w)=>el.style.width=w+'px',width)
-  await dir.locator('.dt-directory-detail').waitFor()
-  assert.equal(await dir.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.querySelector('.dt-directory-scroll').scrollWidth<=el.clientWidth+1),true)
-  if(shots)await page.locator('main').screenshot({path:shots+'/desktop-'+width+'-'+dark+'.png'})
-  await dir.getByRole('button', {name:'搜索会话'}).click()
-  assert.equal(await dir.getByRole('searchbox').evaluate(el=>document.activeElement===el), true)
-  await dir.getByRole('searchbox').fill('未找到')
-  await dir.getByText('没有匹配的会话').waitFor()
-  await dir.getByRole('searchbox').fill('银杏')
-  await dir.locator('[data-selected]').waitFor()
-  await dir.getByRole('searchbox').press('Escape')
-  await dir.getByRole('button', {name:'搜索会话'}).waitFor()
- }
- assert.deepEqual(errors,[])
+test('桌面共享目录在 240–280px 亮暗主题下截断长标题，展开正文并搜索', async (t) => {
+  const { page, errors } = await mountSidebar(t, {
+    archived: [],
+    current: 'long',
+    initialHistory: [
+      {
+        sessionId: 'long',
+        chatId: 'chat-long',
+        mode: 'story',
+        title: '雨夜旅店'.repeat(22),
+        cardPath: 'inn.png',
+        cardName: '旅店'.repeat(32),
+        preview: {
+          latest: true,
+          floorNo: 7,
+          turnCount: 3,
+          lastRole: 'assistant',
+          messageCount: 7,
+          replyText: '风吹过窗外的银杏树。'.repeat(16),
+        },
+      },
+    ],
+  })
+  await installDesktopTheme(page)
+  await page.addStyleTag({
+    content: 'main{height:680px;margin-top:24px;background:var(--dsw-specific-sidebar-fill)}',
+  })
+  const dir = page.locator('.dt-directory')
+  const row = dir.locator('.dt-directory-row')
+  const aligned = () =>
+    row.evaluate((el) => {
+      const center = (node) => {
+        const r = node.getBoundingClientRect()
+        return r.top + r.height / 2
+      }
+      const title = el.querySelector('[data-session-id] > span:last-child > span:first-child')
+      const actions = Array.from(el.querySelectorAll('button:not([data-session-id])'))
+      return actions.length === 2 && actions.every((action) => Math.abs(center(action) - center(title)) <= 2)
+    })
+  assert.ok(
+    await dir.locator('.dt-directory-line').evaluate((el) => {
+      const [search, filter, manage] = Array.from(el.querySelectorAll('button'), (button) =>
+        button.getBoundingClientRect(),
+      )
+      const line = el.getBoundingClientRect()
+      return (
+        search.left - line.left <= 2 &&
+        filter.left - search.right <= 6 &&
+        line.right - manage.right <= 2 &&
+        !el.textContent.includes('游玩历史')
+      )
+    }),
+  )
+  await row.hover()
+  assert.ok(await aligned())
+  await dir.getByRole('button', { name: '展开预览' }).click()
+  assert.ok(await aligned())
+  const shots = process.env.TAVERN_MOBILE_SHOTS
+  if (shots) await mkdir(shots, { recursive: true })
+  for (const width of [240, 260, 280])
+    for (const dark of [false, true]) {
+      await setDesktopDark(page, dark)
+      await page.locator('main').evaluate((el, w) => (el.style.width = w + 'px'), width)
+      await dir.locator('.dt-directory-detail').waitFor()
+      assert.equal(
+        await dir.evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.querySelector('.dt-directory-scroll').scrollWidth <= el.clientWidth + 1,
+        ),
+        true,
+      )
+      if (shots)
+        await page.locator('main').screenshot({ path: shots + '/desktop-' + width + '-' + dark + '.png' })
+      await dir.getByRole('button', { name: '搜索会话' }).click()
+      assert.equal(await dir.getByRole('searchbox').evaluate((el) => document.activeElement === el), true)
+      await dir.getByRole('searchbox').fill('未找到')
+      await dir.getByText('没有匹配的会话').waitFor()
+      await dir.getByRole('searchbox').fill('银杏')
+      await dir.locator('[data-selected]').waitFor()
+      await dir.getByRole('searchbox').press('Escape')
+      await dir.getByRole('button', { name: '搜索会话' }).waitFor()
+    }
+  assert.deepEqual(errors, [])
+})
+
+test('会话管理在窄屏和桌面保持工具、列表和批量操作可达', async (t) => {
+  const { page, errors } = await mountSidebar(t, {
+    archived: [],
+    initialHistory: Array.from({ length: 40 }, (_, i) => ({
+      sessionId: 's' + i,
+      chatId: 'c' + i,
+      mode: 'story',
+      title: '第' + i + '局' + '长标题'.repeat(30),
+      cardName: '测试卡',
+      cardPath: 'card.png',
+      preview: {
+        latest: true,
+        turnCount: 3,
+        messageCount: 11,
+        floorNo: 11,
+        replyText: '旅店的钟声。'.repeat(32),
+      },
+    })),
+  })
+  await installDesktopTheme(page)
+  await page.getByRole('button', { name: '管理', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '会话管理' })
+  await dialog.getByRole('checkbox', { name: '全选筛选结果' }).check()
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 720 })
+    await dialog.getByRole('button', { name: '归档所选（40）' }).waitFor()
+    assert.ok(
+      await dialog.evaluate((el) => {
+        const list = el.querySelector('.dt-history-list')
+        const search = el.querySelector('input[type=search]').getBoundingClientRect()
+        const filters = el.querySelector('.dt-history-filters').getBoundingClientRect()
+        const row = list.querySelector('.dt-history-row')
+        const body = row.querySelector('.dt-history-copy').getBoundingClientRect()
+        const more = row.querySelector('[aria-haspopup]').getBoundingClientRect()
+        const foot = el.querySelector('footer').getBoundingClientRect()
+        const archive = el.querySelector('footer button')
+        const rect = archive.getBoundingClientRect()
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        list.scrollTop = list.scrollHeight
+        return (
+          archive.contains(hit) &&
+          body.width / row.clientWidth > 0.75 &&
+          filters.right <= el.getBoundingClientRect().right &&
+          /^rgb\(/.test(getComputedStyle(el).backgroundColor) &&
+          list.scrollTop > 0 &&
+          list.scrollWidth <= list.clientWidth + 1 &&
+          el.scrollWidth <= el.clientWidth + 1 &&
+          (filters.top >= search.bottom || filters.left >= search.right) &&
+          more.left >= body.right - 1 &&
+          foot.bottom <= innerHeight &&
+          foot.top >= list.getBoundingClientRect().bottom - 1
+        )
+      }),
+    )
+  }
+  assert.deepEqual(errors, [])
 })

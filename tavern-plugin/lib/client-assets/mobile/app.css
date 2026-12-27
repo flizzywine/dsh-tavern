@@ -2428,6 +2428,23 @@ body[data-ds-dark-theme],
     height: 28px;
   }
 }
+.Combobox_comboTrigger.Combobox_filled {
+  border-color: transparent;
+  background: var(--dsh-ui-hover);
+  padding-inline: 12px 10px;
+  font-size: var(--dsh-ui-fs-md);
+}
+.Combobox_comboTrigger.Combobox_filled:hover:not(:disabled) {
+  background: var(--dsh-ui-active);
+}
+.Combobox_comboMenu.Combobox_sheetMenu {
+  box-sizing: border-box;
+  padding: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  box-shadow: none;
+}
 
 /* src/components/ChipInput.module.css */
 .ChipInput_chipRoot {
@@ -4031,7 +4048,7 @@ body[data-ds-dark-theme],
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 9px;
+  padding: 6px 9px 4px;
   min-height: 32px;
   border: 0;
   border-radius: inherit;
@@ -4085,6 +4102,8 @@ body[data-ds-dark-theme],
   line-height: 17px;
 }
 .NavigationRow_actions {
+  align-self: flex-start;
+  margin-block-start: 2px;
   display: flex;
   flex: none;
   margin-inline-end: 2px;
@@ -4116,5 +4135,9 @@ body[data-ds-dark-theme],
 @media (pointer: coarse) {
   .NavigationRow_target {
     min-height: 44px;
+    padding-block: 12px 6px;
+  }
+  .NavigationRow_actions {
+    margin-block-start: 0;
   }
 }

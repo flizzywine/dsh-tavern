@@ -340,8 +340,8 @@ test('侧边栏行渲染预览、轮数与展开开关，并挂上宽屏管理�
   assert.match(sidebar, /tavernModernUi.SessionDirectory/)
   assert.match(sidebar, /preview\.floorBadge/)
   assert.match(sidebar, /call\("loadSessionPreviews"/)
-  assert.match(sidebar, /dsh-tavern-history-manager/)
-  assert.match(css, /\.dsh-tavern-history-manager \{/)
+  assert.match(sidebar, /SessionPanels.HistoryManager/)
+  assert.doesNotMatch(css, /\.dsh-tavern-history-manager|\.dsh-tavern-story-return\b/)
 })
 
 test('Windows 酒馆标志紧跟标题栏，收起按钮仍可点击', async t => {
@@ -376,6 +376,7 @@ test('Windows 酒馆标志紧跟标题栏，收起按钮仍可点击', async t =
     </div>
   </body></html>`)
   await page.addStyleTag({ content: css })
+  await page.addStyleTag({ content: readFileSync(new URL('../tavern-plugin/lib/client-assets/host-overrides.css', import.meta.url), 'utf8') })
   const brand = () => page.locator('.dsh-tavern-side-brand').boundingBox()
   assert.equal((await brand()).y, 50, '标题栏以下只留正常边距')
   const modeSwitch = await page.locator('.dsh-tavern-mode-switch').boundingBox()
@@ -384,139 +385,12 @@ test('Windows 酒馆标志紧跟标题栏，收起按钮仍可点击', async t =
   assert.equal((await toggle.boundingBox()).y, 6)
   await toggle.click({ timeout: 2000 })
   assert.equal(await toggle.getAttribute('data-clicked'), 'true')
-})
-
-test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操作', async t => {
-  assert.match(sidebar, /historyManagerOpen \? h\(packUi\.Modal,/)
-  assert.doesNotMatch(css, /\.dsh-tavern-story-return\b/, '底部悬浮「回到故事」按钮已并入顶栏，不应再悬浮遮挡')
-
-  const { chromium } = await import('playwright')
-  const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
-  const browser = await chromium.launch({ headless: true })
-  t.after(() => browser.close())
-
-  const html = `<!doctype html>
-<html class="dsh-tavern-viewport-pinned" style="--dsh-vv-top: 0px; --dsh-vv-height: 823px;">
-<head><meta name="viewport" content="width=device-width, initial-scale=1" /></head>
-<body class="dsh-tavern-shell-active dsh-tavern-picker-open">
-  <div data-slot="root">
-    <div class="host_frame" data-mobile-nav="frame">
-      <div class="host_sidebarCol" style="position: fixed; inset: 0; z-index: 1300;">
-        <div class="hHd-Xa_root" style="width: 280px;">
-          <div class="hHd-Xa_logoRow"><button class="hHd-Xa_toggle" aria-label="收起侧边栏">◧</button></div>
-          <div class="hHd-Xa_regionArea"><div data-slot="sidebar.workspaces"><div class="dsh-tavern-sidebar"></div></div></div>
-          <div data-slot="sidebar.settings"><div><div data-slot="settings.launcher"><button data-signed-out="true" data-collapsed="false">··· </button></div></div></div>
-        </div>
-      </div>
-      <div class="host_rightbarCol"><div data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true"></div></div>
-    </div>
-  </div>
-  <div class="ap-ui ap-layer"><div class="ap-modal-scrim">
-    <section class="ap-modal dsh-tavern-history-manager" role="dialog" aria-modal="true" aria-label="会话管理">
-      <header>
-        <h2>游玩历史</h2>
-        <button aria-label="关闭">关闭</button>
-      </header>
-      <div class="dsh-tavern-history-manager-toolbar">
-        <div class="dsh-tavern-history-manager-filters">
-          <div class="dsh-tavern-history-manager-select"><button class="dsh-tavern-history-card-trigger">全部人物卡</button></div>
-          <span class="fork-inline-anchor"><button class="fork-inline-trigger dsh-tavern-history-card-trigger">全部状态</button></span>
-        </div>
-      </div>
-      <div class="dsh-tavern-history-manager-list">
-        <div class="dsh-tavern-history-manager-row current">
-          <button type="button" role="checkbox" aria-checked="true" class="ap-pack-check dsh-tavern-history-manager-check"><span class="ap-check-mark" aria-hidden="true"></span></button>
-          <div class="dsh-tavern-history-manager-body">
-            <div class="dsh-tavern-history-manager-headline">
-              <span class="dsh-tavern-history-manager-title">11/7 20:25 开局</span>
-              <span class="dsh-tavern-history-manager-turn">11 楼</span>
-              <span class="dsh-tavern-history-manager-time">11/12 11:42</span>
-            </div>
-            <div class="dsh-tavern-history-manager-card">示例角色卡</div>
-            <div class="dsh-tavern-history-manager-preview">多行预览文本在窄屏下应占满整行宽度，不在右侧留下大片空白。</div>
-          </div>
-          <button class="dsh-tavern-history-manager-icon dsh-tavern-history-manager-more" aria-label="对话操作">⋯</button>
-        </div>
-      </div>
-      <div class="dsh-tavern-history-manager-foot">
-        <span class="dsh-tavern-history-manager-selected">已选 1 个</span>
-        <button class="dsh-tavern-history-manager-bulk">取消选择</button>
-        <span class="dsh-tavern-spacer"></span>
-        <button class="dsh-tavern-history-manager-bulk">归档所选（1）</button>
-        <button class="dsh-tavern-history-manager-bulk danger">彻底删除（1）</button>
-      </div>
-    </section>
-  </div></div>
-</body></html>`
-
-  const { browserReactScript } = await import('./fixtures/browser-react.mjs')
-  const { installWorkbenchUi } = await import('./fixtures/workbench-ui.mjs')
-  async function renderTools(page) {
-    await page.addScriptTag({content:await browserReactScript()})
-    await installWorkbenchUi(page)
-    await page.evaluate(()=>{
-      const host=document.querySelector('.dsh-tavern-history-manager-toolbar')
-      const filters=host.firstElementChild
-      const react=modules.react
-      modules['react-dom/client'].createRoot(host).render(react.createElement(tavernModernUi.workbenches.SessionPanels.HistoryTools,
-        {query:'',checked:false,mixed:false,disabled:false},react.createElement('div',{ref:el=>el?.append(filters)})))
-    })
-    await page.getByRole('searchbox').waitFor()
-  }
-  const mobileContext = await browser.newContext({ viewport: { width: 386, height: 823 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
-  const mobile = await mobileContext.newPage()
-  await mobile.setContent(html)
-  await mobile.addStyleTag({ content: css + '\n' + themeCss })
-  await renderTools(mobile)
-  const overlay = await mobile.locator('.ap-modal-scrim').evaluate(node => {
-    const { position, zIndex } = getComputedStyle(node)
-    return { position, zIndex }
+  await page.setViewportSize({ width: 390, height: 720 })
+  await page.evaluate(() => {
+    const drawer = document.createElement('div')
+    drawer.setAttribute('data-sidebar-drawer', '')
+    document.body.append(drawer)
+    drawer.append(document.querySelector('.host_root'))
   })
-  assert.equal(overlay.position, 'fixed')
-  assert.ok(Number(overlay.zIndex) > 1300)
-  const m = await mobile.evaluate(() => {
-    const dialog = document.querySelector('.dsh-tavern-history-manager')
-    const row = document.querySelector('.dsh-tavern-history-manager-row')
-    const body = row.querySelector('.dsh-tavern-history-manager-body')
-    const more = row.querySelector('.dsh-tavern-history-manager-more').getBoundingClientRect()
-    const search = document.querySelector('.dsh-tavern-history-manager-toolbar input[type=search]').getBoundingClientRect()
-    const filters = document.querySelector('.dsh-tavern-history-manager-filters').getBoundingClientRect()
-    const foot = document.querySelector('.dsh-tavern-history-manager-foot')
-    const archive = [...foot.querySelectorAll('button')].find(button => button.textContent.startsWith('归档'))
-    const rr = row.getBoundingClientRect(), br = body.getBoundingClientRect(), ar = archive.getBoundingClientRect()
-    const hit = document.elementFromPoint(ar.left + ar.width / 2, ar.top + ar.height / 2)
-    return {
-      bodyRatio: br.width / rr.width,
-      moreOnRight: more.left >= br.right - 1,
-      filtersBelowSearch: filters.top >= search.bottom,
-      toolbarFits: filters.right <= dialog.getBoundingClientRect().right,
-      archiveHit: archive === hit || archive.contains(hit),
-      logoRowDisplay: getComputedStyle(document.querySelector('.hHd-Xa_logoRow')).display,
-      opaqueDialogBg: /^rgb\(/.test(getComputedStyle(dialog).backgroundColor)
-    }
-  })
-  assert.ok(m.bodyRatio > 0.75, `移动端预览应占据列表的大部分宽度：${m.bodyRatio}`)
-  assert.equal(m.moreOnRight, true)
-  assert.equal(m.filtersBelowSearch, true)
-  assert.equal(m.toolbarFits, true)
-  assert.equal(m.archiveHit, true, '底栏归档按钮不应被宿主浮层遮挡')
-  assert.equal(m.logoRowDisplay, 'none')
-  assert.equal(m.opaqueDialogBg, true)
-  await mobileContext.close()
-
-  const desktopContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
-  const desktop = await desktopContext.newPage()
-  await desktop.setContent(html)
-  await desktop.addStyleTag({ content: css + '\n' + themeCss })
-  await renderTools(desktop)
-  const d = await desktop.evaluate(() => {
-    const row = document.querySelector('.dsh-tavern-history-manager-row')
-    const body = row.querySelector('.dsh-tavern-history-manager-body').getBoundingClientRect()
-    const more = row.querySelector('.dsh-tavern-history-manager-more').getBoundingClientRect()
-    const search = document.querySelector('.dsh-tavern-history-manager-toolbar input[type=search]').getBoundingClientRect()
-    const filters = document.querySelector('.dsh-tavern-history-manager-filters').getBoundingClientRect()
-    return { moreOnRight: more.left >= body.right - 1, filtersFit: filters.top >= search.bottom && filters.right <= row.closest(".dsh-tavern-history-manager").getBoundingClientRect().right }
-  })
-  assert.deepEqual(d, { moreOnRight: true, filtersFit: true })
-  await desktopContext.close()
+  assert.equal(await page.locator('.host_logoRow').isVisible(), false, '抽屉内不应出现宿主标志行')
 })

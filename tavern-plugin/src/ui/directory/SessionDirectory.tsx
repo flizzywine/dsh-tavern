@@ -381,7 +381,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
           <span>{a.newLabel.replace(/^[＋+]\s*/, '')}</span>
         </Button>
       )}
-      <div className="dt-directory-line">
+      <div className="dt-directory-line" data-searching={searching || undefined}>
         {searching ? (
           <>
             <SearchInput
@@ -402,11 +402,6 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
           </>
         ) : (
           <>
-            <span className="dt-directory-heading">
-              {filter === 'all'
-                ? a.historyLabel || t(a.mode === 'play' ? '游玩历史' : '对话历史')
-                : filters.find((f) => f.id === filter)?.label}
-            </span>
             <IconButton
               ref={searchButton}
               size="sm"
@@ -419,11 +414,16 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
               iconOnly
               icon={<Icon name="sliders" />}
               variant={filter === 'all' ? 'ghost' : 'soft'}
-              label={t('筛选会话')}
+              label={
+                filter === 'all'
+                  ? t('筛选会话')
+                  : t('筛选会话') + ' · ' + filters.find((f) => f.id === filter)?.label
+              }
               items={filters}
               selectedId={filter}
               onSelect={setFilter}
             />
+            <span className="dt-directory-spacer" />
             {a.onOpenHistoryManager && (
               <Button
                 size="sm"

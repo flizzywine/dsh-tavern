@@ -5936,7 +5936,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   100% { --fork-vscroll-start: 22px; --fork-vscroll-end: 0px; }
 }
 @supports (animation-timeline: scroll()) {
-  :is(.fork-inline-pop, .dsh-tavern-history-card-options) { --fork-vscroll-edge: color-mix(in srgb, var(--fork-ink, CanvasText) 28%, transparent);
+  .fork-inline-pop { --fork-vscroll-edge: color-mix(in srgb, var(--fork-ink, CanvasText) 28%, transparent);
     animation: fork-vscroll-edges linear both; animation-timeline: scroll(self block);
     --fork-vscroll-shade: inset 0 var(--fork-vscroll-start) var(--fork-vscroll-start) calc(-1 * var(--fork-vscroll-start)) var(--fork-vscroll-edge),
       inset 0 calc(-1 * var(--fork-vscroll-end)) var(--fork-vscroll-end) calc(-1 * var(--fork-vscroll-end)) var(--fork-vscroll-edge);
@@ -7290,7 +7290,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
     .ap-switch-row,
     .fork-cfg-drop,
     .dsh-ctx-waffle-cell,
-    .dsh-tavern-history-manager-row,
     .dsh-wbd-entry-row,
     .dsh-tavern-wbsw-switch,
     .dsh-tavern-wbsw-row
@@ -7305,7 +7304,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
     .ap-switch-row,
     .fork-cfg-drop,
     .dsh-ctx-waffle-cell,
-    .dsh-tavern-history-manager-row,
     .dsh-wbd-entry-row,
     .dsh-tavern-wbsw-switch,
     .dsh-tavern-wbsw-row
@@ -7320,7 +7318,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
     .ap-switch-row,
     .fork-cfg-drop,
     .dsh-ctx-waffle-cell,
-    .dsh-tavern-history-manager-row,
     .dsh-wbd-entry-row,
     .dsh-tavern-wbsw-switch,
     .dsh-tavern-wbsw-row

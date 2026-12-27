@@ -98,62 +98,6 @@
 			{ value: "opening", label: (globalThis.__dshTavernT?.("common.f336e1e2") ?? "仅开场") }, { value: "archived", label: (globalThis.__dshTavernT?.("sidebar.5cfbea2b") ?? "已归档") }
 		];
 
-		function HistoryManagerCheck({ checked, label, disabled, onToggle, children }) {
-			const h = React.createElement;
-			return h(tavernModernUi.UI.Checkbox, { "aria-label": label, label: children, checked: checked === true,
-				indeterminate: checked === "mixed", disabled, onCheckedChange: onToggle, className: "dsh-tavern-history-manager-check" });
-
-		}
-
-		function HistoryCardFilter({ options, value, onChange }) {
-			const h = React.createElement;
-			const popup = useInlinePopup({ focusSelector: "input" });
-			const popupId = React.useId();
-			const [query, setQuery] = React.useState("");
-			const all = { value: "all", label: (globalThis.__dshTavernT?.("sidebar.63f577c7") ?? "全部人物卡") };
-			const current = options.find(option => option.value === value) || all;
-			const needle = query.trim().toLowerCase();
-			const matches = needle ? options.filter(option => option.label.toLowerCase().includes(needle) || option.path.toLowerCase().includes(needle)) : [all, ...options];
-			function choose(next) {
-				onChange(next);
-				popup.close(true);
-			}
-			function open() {
-				setQuery("");
-				popup.setOpen(true);
-			}
-			function searchKeys(event) {
-				if (event.nativeEvent.isComposing) return;
-				if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-					const buttons = popup.pop.current.querySelectorAll('[role="menuitemradio"]');
-					event.preventDefault();
-					buttons[event.key === "ArrowDown" ? 0 : buttons.length - 1]?.focus();
-				} else if (event.key === "Enter" && needle && matches.length) {
-					event.preventDefault();
-					choose(matches[0].value);
-				}
-			}
-			return h("div", { className: "dsh-tavern-history-manager-select fork-inline-anchor", ref: popup.root, onKeyDown: event => {
-				if (!event.nativeEvent.isComposing) popup.keys(event);
-				else if (event.key === "Escape") event.stopPropagation();
-			} },
-				h("button", { type: "button", className: "dsh-tavern-history-card-trigger",
-					ref: popup.trigger, title: current.label, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.75e982e2", { p0: current.label }) : ("按人物卡筛选：" + current.label)),
-					"aria-haspopup": "dialog", "aria-expanded": popup.open, "aria-controls": popup.open ? popupId : undefined,
-					onClick: () => popup.open ? popup.close(false) : open(),
-					onKeyDown: event => { if (!popup.open && event.key === "ArrowDown") { event.preventDefault(); open(); } } },
-					h("span", { className: "fork-inline-text" }, current.label), h(InlineGlyph, { name: "chevDown" })),
-				popup.open ? popup.layer({ id: popupId, className: "fork-inline-pop dsh-tavern-history-card-popup", role: "dialog", "aria-label": (globalThis.__dshTavernT?.("sidebar.cf3a8327") ?? "筛选人物卡") },
-					h(SearchBox, { bare: true, inputClassName: "dsh-tavern-library-search", label: (globalThis.__dshTavernT?.("sidebar.3bf06981") ?? "搜索人物卡"), value: query, onChange: setQuery, onKeyDown: searchKeys, inputProps: { autoComplete: "off" } }),
-					matches.length ? h("div", { className: "dsh-tavern-history-card-options", role: "menu", "aria-label": (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), onKeyDown: inlineMenuKeys },
-						matches.map(option => h("button", { key: option.value, type: "button", className: "fork-inline-option", role: "menuitemradio",
-							"aria-checked": option.value === current.value, title: option.path || option.label, onClick: () => choose(option.value) },
-							h("span", { className: "dsh-tavern-history-card-option-text" }, option.label,
-								option.duplicate ? h("small", { className: "fork-inline-text" }, option.path) : null),
-							option.value === current.value ? h(InlineGlyph, { name: "check" }) : null)))
-						: h("p", { className: "dsh-tavern-history-card-empty", role: "status" }, (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"))) : null);
-		}
-
 		function TavernSidebar(props) {
             const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
             const askUpdateConfirm = useTavernConfirm();
@@ -249,11 +193,6 @@
 			const [managerFoldedGroups, setManagerFoldedGroups] = React.useState(() => new Set());
 			const [managerArchiveExpanded, setManagerArchiveExpanded] = React.useState(false);
 			const [managerRenaming, setManagerRenaming] = React.useState(null);
-			const managerMenu = useInlinePopup({ alignEnd: true });
-			const [managerMenuSession, setManagerMenuSession] = React.useState(null);
-			React.useEffect(function () {
-				if (!historyManagerOpen) managerMenu.setOpen(false);
-			}, [historyManagerOpen]);
 			const [debugTargetPicker, setDebugTargetPicker] = React.useState(null);
 			const [debugAttachBusy, setDebugAttachBusy] = React.useState(false);
 			const attemptedPreviewIds = React.useRef(new Set());
@@ -2078,7 +2017,7 @@
 			const managerSelectedArchived = managerSelectedItems.length - managerSelectedActive;
 			const allVisibleSelected = managerVisible.length > 0 && managerVisible.every(item => selectedChatSet.has(item.chatId));
 			const someVisibleSelected = !allVisibleSelected && managerVisible.some(item => selectedChatSet.has(item.chatId));
-			function renderManagerRow(item, groupName) {
+			function managerRow(item, groupName) {
 				const archived = archivedSessions.has(item.sessionId);
 				const summary = summaries[item.sessionId];
 				const fullTitle = historyTitle(item, summary);
@@ -2089,123 +2028,76 @@
 				const renaming = !pickingPlayChat && Boolean(managerRenaming) && managerRenaming.chatId === item.chatId;
 				const play = isPlayMode(item.mode || "story");
 				const time = formatTime(tavernHistoryStamp(item, summary, summaries, historyOrder));
-				const menuOpen = !pickingPlayChat && managerMenu.open && managerMenuSession === item.sessionId;
-				return h("div", {
-					key: item.sessionId,
-					onKeyDown: menuOpen ? managerMenu.keys : undefined,
-					className: "dsh-tavern-history-manager-row" + (selected ? " selected" : "") + ((pickingPlayChat ? linkedNow : current === item.sessionId) ? " current" : ""),
-					onClick: function (event) {
-						if (!event.currentTarget.contains(event.target) || event.target.closest("input, button, label")) return;
-						const selection = window.getSelection();
-						if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
-						if (pickingPlayChat) {
-							const onSelect = playPickRequest.onSelect;
-							closeHistoryManager();
-							void onSelect(item, fullTitle);
-							return;
-						}
-						toggleChatSelection(item.chatId);
-					}
-				},
-					pickingPlayChat ? null : h(HistoryManagerCheck, { checked: selected, disabled: busy, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.cace3042", { p0: title }) : ("选择对话：" + title)), onToggle: function () { toggleChatSelection(item.chatId); } }),
-					h("div", { className: "dsh-tavern-history-manager-body" },
-						h("div", { className: "dsh-tavern-history-manager-headline" },
-							renaming ? h("input", {
-								className: "dsh-tavern-history-manager-rename", value: managerRenaming.value, maxLength: 80, disabled: busy, autoFocus: true, "aria-label": (globalThis.__dshTavernT?.("sidebar.b259c016") ?? "对话标题"),
-								onChange: function (event) { setManagerRenaming({ chatId: item.chatId, value: event.target.value }); },
-								onBlur: function () { void commitManagerRename(item); },
-								onKeyDown: function (event) {
-									if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
-									else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setManagerRenaming(null); }
-								}
-							}) : h("span", { className: "dsh-tavern-history-manager-title", "aria-current": (pickingPlayChat ? linkedNow : current === item.sessionId) ? "true" : undefined }, title),
-							item.favorite === true ? h("span", { className: "dsh-tavern-history-manager-favorite", title: (globalThis.__dshTavernT?.("pluginExtensions.2d2cdabf") ?? "已收藏"), "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.2d2cdabf") ?? "已收藏") }, h(Icon, { name: "star", size: 12 })) : null,
-							linkedNow ? h("span", { className: "dsh-tavern-wb-linked-badge" }, "当前已关联") : null,
-							preview.floorBadge ? h("span", { className: "dsh-tavern-history-manager-turn" }, preview.floorBadge) : null,
-							time && !title.includes(time) ? h("span", { className: "dsh-tavern-history-manager-time" }, time) : null),
-						groupName ? null : h("div", { className: "dsh-tavern-history-manager-card" }, (function () {
-							if (play) return item.cardName || (globalThis.__dshTavernT?.("sidebar.adadf2fd") ?? "未绑定人物卡");
-							const modeEntry = item.task ? pluginModeByTask.get(item.task) : null;
-							if (modeEntry) return item.cardPath ? (item.cardName || (globalThis.__dshTavernT?.("sidebar.adadf2fd") ?? "未绑定人物卡")) + " · " + modeEntry.label : modeEntry.label;
-							return (item.cardName || (globalThis.__dshTavernT?.("sidebar.adadf2fd") ?? "未绑定人物卡")) + (globalThis.__dshTavernT?.("sidebar.a40a9c33") ?? " · 卡片工作台");
-						})()),
-						preview.hasPreview ? h("div", { className: "dsh-tavern-history-manager-preview", title: preview.detailText }, preview.detailText) : null),
-					pickingPlayChat ? null : h("button", { type: "button", className: "dsh-tavern-history-manager-icon dsh-tavern-history-manager-more", disabled: busy,
-						ref: menuOpen ? node => { managerMenu.root.current = node; managerMenu.trigger.current = node; } : undefined,
-						"aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.df60446b", { p0: title }) : ("对话操作：" + title)), title: (globalThis.__dshTavernT?.("sidebar.4259b30d") ?? "对话操作"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
-						onClick: () => { setManagerMenuSession(item.sessionId); managerMenu.setOpen(!menuOpen); } },
-						h("span", { "aria-hidden": "true" }, sidebarIcon("IconEllipsisOutlineRegular", 16, "⋯"))),
-					menuOpen ? managerMenu.layer({ className: "fork-inline-pop dsh-tavern-history-manager-menu", role: "menu", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.df60446b", { p0: title }) : ("对话操作：" + title)), onKeyDown: inlineMenuKeys },
-						h(packUi.MenuItem, { disabled: busy, onClick: () => { managerMenu.close(false); void openManagerSession(item); } }, (globalThis.__dshTavernT?.("common.65fc81e1") ?? "打开")),
-						h(packUi.MenuItem, { disabled: busy, onClick: () => { managerMenu.close(false); setManagerRenaming({ chatId: item.chatId, value: play ? (item.title || "") : title }); } }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")),
-						h(packUi.MenuItem, { disabled: busy, onClick: () => { managerMenu.close(true); void toggleConversationFavorite(item); } }, item.favorite === true ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏")),
-						h(packUi.MenuItem, { disabled: busy, onClick: () => { managerMenu.close(true); void changeConversationArchive(item, !archived); } }, archived ? (globalThis.__dshTavernT?.("common.79748ca1") ?? "恢复") : (globalThis.__dshTavernT?.("sidebar.ddfde75b") ?? "归档")),
-						h(packUi.MenuItem, { danger: true, disabled: busy, onClick: () => { managerMenu.close(false); void deleteConversation(item, fullTitle); } }, (globalThis.__dshTavernT?.("sidebar.8c0b37b6") ?? "彻底删除"))
-					) : null);
+				const card = item.cardName || (globalThis.__dshTavernT?.("sidebar.adadf2fd") ?? "未绑定人物卡");
+				const mode = item.task && pluginModeByTask.get(item.task);
+				const context = play ? card : mode ? (item.cardPath ? card + " · " : "") + mode.label
+					: card + (globalThis.__dshTavernT?.("sidebar.a40a9c33") ?? " · 卡片工作台");
+				return {
+					id: item.sessionId, title, selected, archived, favorite: Boolean(item.favorite),
+					current: pickingPlayChat ? Boolean(linkedNow) : current === item.sessionId,
+					context: groupName ? "" : context, floor: preview.floorBadge,
+					time: time && !title.includes(time) ? time : "",
+					preview: preview.hasPreview ? preview.detailText : "",
+					activate() {
+						if (!pickingPlayChat) return toggleChatSelection(item.chatId);
+						const select = playPickRequest.onSelect;
+						closeHistoryManager();
+						void select(item, fullTitle);
+					},
+					edit: renaming ? {
+						value: managerRenaming.value,
+						change: value => setManagerRenaming({ chatId: item.chatId, value }),
+						commit: () => commitManagerRename(item),
+						cancel: () => setManagerRenaming(null)
+					} : null,
+					open: () => openManagerSession(item),
+					rename: () => setManagerRenaming({ chatId: item.chatId, value: play ? (item.title || "") : title }),
+					toggleFavorite: () => toggleConversationFavorite(item),
+					toggleArchive: () => changeConversationArchive(item, !archived),
+					remove: () => deleteConversation(item, fullTitle)
+				};
 			}
-			function renderManagerGroup(group) {
-				if (!group.items.length) return null;
-				if (!group.name) return group.items.map(item => renderManagerRow(item));
+			function managerGroup(group) {
 				const archived = group.key === archiveHistoryGroup.key;
-				const favoritedGroup = group.key === favoriteHistoryGroup.key;
+				const favorites = group.key === favoriteHistoryGroup.key;
+				const fixed = (archived && managerStatusFilter === "archived") || (favorites && managerStatusFilter === "favorite");
 				const folded = isManagerGroupFolded(group);
-				const label = h(React.Fragment, null, h("span", { className: "dsh-tavern-history-manager-group-name" }, group.name),
-					h("span", { className: "dsh-tavern-history-manager-count" }, group.items.length));
-				const header = (archived && managerStatusFilter === "archived") || (favoritedGroup && managerStatusFilter === "favorite")
-					? h("h3", { className: "dsh-tavern-history-manager-group-head" }, label)
-					: h("h3", { className: "dsh-tavern-history-manager-group-heading" },
-						h(packUi.Button, { className: "dsh-tavern-history-manager-group-head", "aria-expanded": !folded, title: group.path || group.name, onClick: function () {
-							managerMenu.setOpen(false);
-							if (archived) setManagerArchiveExpanded(value => !value);
-							else setManagerFoldedGroups(function (previous) {
-								const next = new Set(previous);
-								if (previous.has(group.key)) next.delete(group.key);
-								else next.add(group.key);
-								return next;
-							});
-						} }, h(Icon, { name: "chevron", size: 14 }), label));
-				return h("section", { key: group.key, className: "dsh-tavern-history-manager-group", "aria-label": group.name }, header,
-					folded ? null : h("div", { className: "dsh-tavern-history-manager-group-items" }, group.items.map(item => renderManagerRow(item, archived || favoritedGroup ? "" : group.name))));
+				return {
+					key: group.key, name: group.name, path: group.path, count: group.items.length, folded,
+					rows: folded ? [] : group.items.map(item => managerRow(item, archived || favorites ? "" : group.name)),
+					toggle: fixed ? undefined : () => {
+						if (archived) setManagerArchiveExpanded(value => !value);
+						else setManagerFoldedGroups(previous => {
+							const next = new Set(previous);
+							if (previous.has(group.key)) next.delete(group.key);
+							else next.add(group.key);
+							return next;
+						});
+					}
+				};
 			}
-			const historyUi = tavernModernUi.workbenches.SessionPanels;
-			const historyFilters = h("div", { className: "dsh-tavern-history-manager-filters" },
-				managerCardOptions.length ? h(HistoryCardFilter, { options: managerCardOptions, value: managerCardFilter, onChange: setManagerCardFilter }) : null,
-				h(InlineMenu, { name: (globalThis.__dshTavernT?.("sidebar.fe317271") ?? "按状态筛选"), controlClassName: "dsh-tavern-history-card-trigger", options: historyStatusOptions, value: managerStatusFilter, onCommit: setManagerStatusFilter }));
-			const historyManagerPanel = historyManagerOpen ? h(packUi.Modal, {
-				key: "history-manager", className: "dsh-tavern-history-manager",
-				title: pickingPlayChat ? "选择要关联的游玩对话" : (uiMode === "play" ? (globalThis.__dshTavernT?.("sidebar.b0374ac6") ?? "游玩历史") : activePluginMode ? activePluginMode.modeTab.historyLabel : (globalThis.__dshTavernT?.("sidebar.662d7016") ?? "卡片历史")),
-				frame: { "aria-label": pickingPlayChat ? "选择要关联的游玩对话" : (globalThis.__dshTavernT?.("sidebar.35a427a6") ?? "会话管理") },
-				initialFocus: "dialog", onClose: () => managerRenaming ? setManagerRenaming(null) : closeHistoryManager()
-			},
-				pickingPlayChat && playPickRequest.linked ? h("div", { className: "dsh-tavern-wb-picker-current" },
-					h("div", { className: "dsh-tavern-wb-picker-current-info" },
-						h("strong", null, "当前已关联：" + (playPickRequest.linked.title || playPickRequest.linked.cardName || "游玩对话")),
-						h("span", { className: "dsh-tavern-wb-picker-current-meta" },
-							playPickRequest.linked.missing ? "原对话已不存在" : ((playPickRequest.linked.cardName ? (playPickRequest.linked.cardName + " · ") : "") + (playPickRequest.linked.turn > 0 ? ("第 " + playPickRequest.linked.turn + " 轮") : "新开局")))),
-					h("div", { className: "dsh-tavern-wb-picker-current-actions" },
-						!playPickRequest.linked.missing && playPickRequest.linked.sessionId && typeof playPickRequest.onOpenPlayChat === "function" ? h(packUi.Button, {
-							disabled: Boolean(playPickRequest.busy),
-							onClick: function () { const open = playPickRequest.onOpenPlayChat; const sid = playPickRequest.linked.sessionId; closeHistoryManager(); open(sid); }
-						}, "打开该对局") : null,
-						typeof playPickRequest.onDetach === "function" ? h(packUi.Button, {
-							danger: true,
-							disabled: Boolean(playPickRequest.busy),
-							onClick: function () { const detach = playPickRequest.onDetach; closeHistoryManager(); void detach(); }
-						}, "断开关联") : null)) : null,
-				h(historyUi.HistoryTools, {
-					picking: pickingPlayChat, query: managerQuery, setQuery: setManagerQuery, checked: allVisibleSelected, mixed: !allVisibleSelected && someVisibleSelected,
-					disabled: busy || !managerVisible.length, toggle: () => setSelectedChats(allVisibleSelected ? [] : managerVisible.map(item => item.chatId))
-				}, historyFilters),
-				h("div", { className: "dsh-tavern-history-manager-list", onScroll: () => { if (managerMenu.open) managerMenu.setOpen(false); } },
-					managerGroups.some(group => group.items.length) ? managerGroups.map(renderManagerGroup) : h("div", { className: "dsh-tavern-history-manager-empty" }, managerQueryText ? (globalThis.__dshTavernT?.("sidebar.e44ab4cb") ?? "没有匹配的会话") : (globalThis.__dshTavernT?.("sidebar.290c31af") ?? "没有会话"))),
-				!pickingPlayChat && managerSelectedItems.length ? h("div", { className: "dsh-tavern-history-manager-foot" },
-					h("span", { className: "dsh-tavern-history-manager-selected", role: "status" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.2e34abc2", { p0: managerSelectedItems.length }) : ("已选 " + managerSelectedItems.length + " 个"))),
-					h(tavernModernUi.UI.Button, { size: "sm", className: "dsh-tavern-history-manager-bulk", disabled: busy, onClick: () => setSelectedChats([]) }, (globalThis.__dshTavernT?.("common.f02e9439") ?? "取消选择")),
-					h("span", { className: "dsh-tavern-spacer" }),
-					managerSelectedActive ? h(tavernModernUi.UI.Button, { size: "sm", className: "dsh-tavern-history-manager-bulk", disabled: busy, onClick: () => void archiveSelectedConversations(true, managerPool) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.c5a7f428", { p0: managerSelectedActive }) : ("归档所选（" + managerSelectedActive + "）"))) : null,
-					managerSelectedArchived ? h(tavernModernUi.UI.Button, { size: "sm", className: "dsh-tavern-history-manager-bulk", disabled: busy, onClick: () => void archiveSelectedConversations(false, managerPool) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.23ac4602", { p0: managerSelectedArchived }) : ("恢复所选（" + managerSelectedArchived + "）"))) : null,
-					h(tavernModernUi.UI.Button, { size: "sm", className: "dsh-tavern-history-manager-bulk danger", danger: true, disabled: busy, onClick: () => void deleteSelectedConversations(managerPool) }, busy ? (globalThis.__dshTavernT?.("common.1cac8ac7") ?? "处理中…") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.663c405b", { p0: managerSelectedItems.length }) : ("彻底删除（" + managerSelectedItems.length + "）")))) : null,
-				deleteNotice ? h("div", { className: "dsh-tavern-history-manager-notice", role: "status" }, deleteNotice) : null) : null;
+			const linked = pickingPlayChat && playPickRequest.linked;
+			const historyManagerPanel = historyManagerOpen ? h(tavernModernUi.workbenches.SessionPanels.HistoryManager, {
+				key: "history-manager", picking: pickingPlayChat, busy: busy || Boolean(playPickRequest?.busy),
+				modeLabel: activePluginMode?.modeTab.historyLabel,
+				onClose: () => managerRenaming ? setManagerRenaming(null) : closeHistoryManager(),
+				query: managerQuery, setQuery: setManagerQuery, cards: managerCardOptions,
+				card: managerCardFilter, setCard: setManagerCardFilter, statuses: historyStatusOptions,
+				status: managerStatusFilter, setStatus: setManagerStatusFilter,
+				groups: managerGroups.filter(group => group.items.length).map(managerGroup),
+				checked: allVisibleSelected, mixed: someVisibleSelected, visible: managerVisible.length,
+				toggleAll: () => setSelectedChats(allVisibleSelected ? [] : managerVisible.map(item => item.chatId)),
+				active: managerSelectedActive, archived: managerSelectedArchived,
+				clear: () => setSelectedChats([]),
+				archive: value => archiveSelectedConversations(value, managerPool),
+				remove: () => deleteSelectedConversations(managerPool), notice: deleteNotice, error,
+				linked: linked ? {
+					...linked,
+					open: !linked.missing && linked.sessionId && playPickRequest.onOpenPlayChat
+						? () => { closeHistoryManager(); playPickRequest.onOpenPlayChat(linked.sessionId); } : undefined,
+					detach: playPickRequest.onDetach ? () => { closeHistoryManager(); void playPickRequest.onDetach(); } : undefined
+				} : undefined
+			}) : null;
 			const selectedOpening = openingPicker && openingPicker.openings[openingPicker.index];
 			const pickerError = error ? h("div", { className: "dsh-tavern-picker-error", role: "alert" },
 				h("div", null, error),
