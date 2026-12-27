@@ -279,12 +279,20 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
     if (journal) {
       try {
         recover(journalFile, journal, moveDirectory)
-        release()
       } catch (recoveryError) {
         throw Object.assign(Error(`桌面安装自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${recoveryError.message}`), { unsafeToRetry: true, cause: recoveryError })
       }
-    } else {
+    }
+    try {
       release()
+    } catch (cleanupError) {
+      // Keep the original recovery failure and its unsafeToRetry fence; a lock
+      // that could not be released only adds diagnostics and stays unsafe.
+      throw Object.assign(error, {
+        unsafeToRetry: true,
+        cleanupError,
+        message: `${error.message}；释放安装锁失败：${cleanupError.message}`,
+      })
     }
     throw error
   }

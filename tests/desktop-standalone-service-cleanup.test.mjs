@@ -166,6 +166,17 @@ test('kill 返回 EPERM 时告知探针进程存在，避免 hidepid 下的 ENOE
   assert.deepEqual(seen, [true, false])
 })
 
+test('默认 Linux 探针在 EPERM 后读到 /proc ENOENT 仍视为进程可能在运行', t => {
+  const root = createLinkedDesktopRoot(t)
+  mkdirSync(path.join(root, 'logs'))
+  // 该 PID 不存在，默认探针读取 /proc/<pid>/stat 会得到 ENOENT。
+  writeFileSync(path.join(root, 'logs', 'tavern.pid.json'), JSON.stringify({ pid: 0x7fffffff, startToken: '12345' }))
+  const denied = () => { throw Object.assign(new Error('denied'), { code: 'EPERM' }) }
+  assert.throws(() => assertStandaloneIdle(root, { platform: 'linux', kill: denied }), { code: 'standalone-busy' })
+  // 对照：kill 未报 EPERM 时，同一 ENOENT 仍可判定进程已退出。
+  assert.doesNotThrow(() => assertStandaloneIdle(root, { platform: 'linux', kill: () => {} }))
+})
+
 test('assertStandaloneIdle 根据进程身份区分复用 PID、同进程与未知结果，且不修改服务记录', t => {
   const root = createLinkedDesktopRoot(t)
   mkdirSync(path.join(root, 'logs'))
