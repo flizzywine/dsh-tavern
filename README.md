@@ -4,6 +4,7 @@ Latest 20 main results, newest first. Columns are MiB. All metrics and like-for-
 
 | Run | Revision | Result | Long save peak heap | Disconnect GC heap | Attachment peak external | Image peak RSS | Chromium peak RSS |
 |---|---|---|---:|---:|---:|---:|---:|
+| [52069193025.1](runs/52069193025-1.json) | 1b9b37d2c8af | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/52069193025/attempts/1) | 85.7 | 5.3 | 147.5 | 217.4 | 940.6 |
 | [52063727838.1](runs/52063727838-1.json) | cef8e50176fd | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/52063727838/attempts/1) | 85.7 | 5.3 | 157.9 | 211.0 | 976.6 |
 | [52061361433.1](runs/52061361433-1.json) | a91c12d80a6c | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/52061361433/attempts/1) | 85.7 | 5.3 | 142.5 | 218.7 | 943.6 |
 | [51986910185.1](runs/51986910185-1.json) | abd26cedea3b | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51986910185/attempts/1) | 85.7 | 5.3 | 136.6 | 213.9 | 940.9 |
@@ -23,4 +24,3 @@ Latest 20 main results, newest first. Columns are MiB. All metrics and like-for-
 | [51777828800.1](runs/51777828800-1.json) | 8dccf1f94cda | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51777828800/attempts/1) | 85.6 | 5.3 | 136.6 | 216.2 | 941.4 |
 | [51776827208.1](runs/51776827208-1.json) | 5d3b146172bd | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51776827208/attempts/1) | 85.7 | 5.3 | 136.5 | 213.1 | 936.8 |
 | [51776612138.1](runs/51776612138-1.json) | 8ca24ba9c7ef | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51776612138/attempts/1) | 85.7 | 5.3 | 136.5 | 212.8 | 935.4 |
-| [51776193396.1](runs/51776193396-1.json) | 7d6c7a2e5e83 | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51776193396/attempts/1) | 85.6 | 5.3 | 157.9 | 213.2 | 941.9 |
