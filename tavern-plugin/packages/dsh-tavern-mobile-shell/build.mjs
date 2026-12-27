@@ -88,7 +88,11 @@ const result = await build({
     style.textContent=${JSON.stringify('@layer dsh.legacy {' + libraryCss + '}')}
     document.head.appendChild(style)
     const dark = matchMedia('(prefers-color-scheme: dark)')
-    function sync() {document.documentElement.dataset.dshColorScheme = dark.matches ? 'dark':'light'}
+    function sync() {
+      let pref = 'system'
+      try { pref = localStorage.getItem('tavern.mobile.theme') || 'system' } catch {}
+      document.documentElement.dataset.dshColorScheme = pref === 'light' || pref === 'dark' ? pref : (dark.matches ? 'dark' : 'light')
+    }
     sync()
     dark.addEventListener('change',sync)
     createRoot(document.getElementById('app')).render(<Standalone workbenches={api=>createMobileWorkbenches(React,ReactDOM,modern,api,ReactDOMClient)} clean={tavernStripHiddenProtocolBlocks} project={tavernStoryTranscriptRows} formatChoice={candidateTabs.formatCandidateChoiceText}/>)

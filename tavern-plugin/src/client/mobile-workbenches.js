@@ -15,7 +15,26 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
       if (id === api.current()) void api.select('')
     },
   }
-  const tavernSessionSignals = null
+  const signalListeners = new Map()
+  const tavernSessionSignals = {
+    subscribe(id, listener) {
+      if (!id || typeof listener !== 'function') return () => {}
+      let set = signalListeners.get(id)
+      if (!set) {
+        set = new Set()
+        signalListeners.set(id, set)
+      }
+      set.add(listener)
+      return () => {
+        set.delete(listener)
+        if (!set.size) signalListeners.delete(id)
+      }
+    },
+    emit(id, detail) {
+      const set = signalListeners.get(id)
+      if (set) set.forEach((fn) => { try { fn(detail) } catch {} })
+    },
+  }
   function openTavernSidebarTab(_ctx, seed, options) {
     if (!route?.(seed.type, seed.meta, options?.sessionId)) throw Error('当前移动端无法打开此页面')
     return Promise.resolve(true)
@@ -29,7 +48,13 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
         () => false,
       ),
   }
-  const tavernPlayEvents = { emit: () => invalidateView(api.current()) }
+  const tavernPlayEvents = {
+    emit: (id) => {
+      const target = id || api.current()
+      invalidateView(target)
+      tavernSessionSignals.emit(target, { kind: 'play-event' })
+    },
+  }
   const tavernUiExtensions = { startGroups: () => [], scriptReaderExtensions: () => [] }
   const tavernPluginBoundary = () => React.Fragment
   const useTavernUiExtensions = () => tavernUiExtensions
@@ -176,7 +201,14 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   })
   registerTavernLibraries({ ctx, appendMention, add })
   add({
+    id: 'models',
+    withoutSession: true,
+    title: '模型与 API Key',
+    component: () => h(tavernModernUi.mobile.ModelProvidersPage),
+  })
+  add({
     id: 'global',
+    withoutSession: true,
     title: '全局设置',
     component: () => h(TavernSettingsSection, { sessions, renderSlot: () => null }),
   })
@@ -185,6 +217,12 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
     withoutSession: true,
     title: '插件管理',
     component: () => h(TavernPluginsSettingsSection, { sessions, renderSlot: () => null }),
+  })
+  add({
+    id: 'preferences',
+    withoutSession: true,
+    title: '通用偏好',
+    component: () => h(tavernModernUi.mobile.HostPreferencesPage, { onExitFull: api.exit }),
   })
   tavernHeaderCatalog.attach({
     subscribe,

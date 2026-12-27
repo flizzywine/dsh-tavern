@@ -36,6 +36,12 @@ import {
   ConversationSettingsActionUi,
 } from './settings/ConversationSettings.tsx'
 import { ProviderRoutingUi } from './settings/ProviderRouting.tsx'
+import { ProviderRoutingSection } from './settings/ProviderRoutingSection.tsx'
+import { DecisionModelsSection } from './settings/DecisionModels.tsx'
+import { VertexRegionSection } from './settings/VertexRegion.tsx'
+import { ContextCompactionSection } from './settings/ContextCompaction.tsx'
+import { ModelProvidersPage } from './mobile/ModelProvidersPage.tsx'
+import { HostPreferencesPage, applyThemePreference, readThemePreference } from './mobile/HostPreferencesPage.tsx'
 import { SettingsControls } from './settings/SettingsControls.tsx'
 import * as ModConfigPanel from './settings/ModConfigPanel.tsx'
 import { RegexLibrary } from './workbenches/RegexLibrary.tsx'
@@ -82,7 +88,18 @@ export const settings = {
   ConversationSettingsAction: ConversationSettingsActionUi,
   SettingsControls,
   ProviderRoutingUi,
+  ProviderRoutingSection,
+  DecisionModelsSection,
+  VertexRegionSection,
+  ContextCompactionSection,
   ModConfigPanel,
+}
+
+export const mobile = {
+  ModelProvidersPage,
+  HostPreferencesPage,
+  applyThemePreference,
+  readThemePreference,
 }
 
 export const overlays = {
