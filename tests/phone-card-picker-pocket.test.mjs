@@ -11,7 +11,7 @@ import { browserReactScript } from './fixtures/browser-react.mjs'
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8')
 const sidebar = await read('../tavern-plugin/src/client/features/sidebar.js')
-const extensions = await read('../tavern-plugin/src/client/features/plugin-extensions.js')
+const grid = await read('../tavern-plugin/src/client/modules/card-grid.js')
 const organization = await read('../tavern-plugin/src/client/card-organization.js')
 
 async function pocketMobileCss() {
@@ -42,9 +42,6 @@ const TAGS = ['外部', '同人', '原创', '舞台', '自制', '程序', 'NSFW'
 for (const [width, height] of [[390, 844], [844, 390]]) {
   test(width + '×' + height + ' 手机：pocket 样式下选卡弹窗标题在、卡片至少两列不叠压、封面看得见，桌面的 6 列不搬过来', async t => {
     const panel = sliceFunction(sidebar, 'tavernDialogPanel')
-    const gridStart = extensions.indexOf('function tavernCardListViewCard(')
-    const gridEnd = extensions.indexOf('\n\t\t}\n', extensions.indexOf('function TavernCardList(props)', gridStart)) + 4
-    assert.ok(gridStart >= 0 && gridEnd > gridStart)
     const browser = await webkit.launch({ headless: true }); t.after(() => browser.close())
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }), errors = []
     page.setDefaultTimeout(8000); page.on('pageerror', error => errors.push(error.message))
@@ -64,7 +61,7 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
       + 'const packUi={Glyph:()=>null,PackSearchBox:()=>null,useContextMenu:()=>null};'
       + 'const tavernCardImageUrl=path=>"http://pick.test/cover/"+encodeURIComponent(path)+".svg";'
       + 'const rpc=async()=>({tags:' + JSON.stringify(TAGS) + '});'
-      + extensions.slice(gridStart, gridEnd) + '\n' + panel + '\n'
+      + grid + '\n' + panel + '\n'
       + 'window.__render=' + (cards => {
         const h = React.createElement
         function Picker() {

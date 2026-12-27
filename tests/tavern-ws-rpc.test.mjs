@@ -1,3 +1,4 @@
+import { parseExpressionAt } from 'acorn'
 // 酒馆自建独立 WebSocket RPC 通道（/api/dsh-tavern/ws）：协议编解码、安全围栏、大包多路复用与断线回退单测
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
@@ -453,7 +454,7 @@ for (const [file, readSource] of [['core template', () => readFile(new URL('../t
     const startMatch = /function rpc\(\s*method\s*,\s*args\s*,\s*sessionId\s*,\s*requestOptions\s*\)/.exec(source)
     assert.ok(startMatch, `${file} 应包含 rpc() 定义`)
     const start = startMatch.index
-    const end = source.indexOf('function rpcWithTimeout', start)
+    const { end } = parseExpressionAt(source, start, { ecmaVersion: 'latest' })
     const httpUrls = []
     const muxCalls = []
     const perfTraces = []

@@ -1,3 +1,4 @@
+import { parseExpressionAt } from 'acorn'
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -347,8 +348,7 @@ for (const [file, readSource] of coreSources) {
   test(`${file}: slow stage reads use the mux while origin-bound projections leave HTTP slots free`, async () => {
     const source = await readSource()
     const start = source.indexOf('function rpc(method, args, sessionId, requestOptions)')
-    // d6e5cb1ed removed recordImageInteraction; rpc is now followed by rpcWithTimeout.
-    const end = source.indexOf('function rpcWithTimeout',start)
+    const { end } = parseExpressionAt(source, start, { ecmaVersion: 'latest' })
     const waiting = [], multiplexed = [], remoteGate = deferred()
     const sandbox = {
       window: { crypto: globalThis.crypto }, Date, performance, Promise, JSON, Error, clipExportTransport: null,
@@ -509,7 +509,7 @@ for (const [file, readSource] of coreSources) {
     const h = await mountedRemote(t)
     const source = await readSource()
     const start = source.indexOf('function rpc(method, args, sessionId, requestOptions)')
-    const end = source.indexOf('function rpcWithTimeout', start) // d6e5cb1ed
+    const { end } = parseExpressionAt(source, start, { ecmaVersion: 'latest' })
     const bubbles = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/bubbles.js', import.meta.url), 'utf8')
     const storeStart = bubbles.indexOf('const bubbleStore =')
     const storeEnd = bubbles.indexOf('function useBubbles', storeStart)
