@@ -68,14 +68,16 @@ export function createWritingPreparation({ allowed, runAgent, readSources, defau
 
   async function forGame(gameId) {
     if (!entries.size) return null
-    const fallbackEnabled = typeof defaultEnabled === 'function'
-      ? await defaultEnabled(gameId) === true
-      : defaultEnabled !== false
+    let fallbackEnabled
     const applicable = []
     for (const entry of entries.values()) {
       if (!await allowed(entry.owner, gameId)) continue
       const settings = await entry.settingsForGame?.(gameId)
-      const enabled = typeof settings?.enabled === 'boolean' ? settings.enabled : fallbackEnabled
+      const enabled = typeof settings?.enabled === 'boolean'
+        ? settings.enabled
+        : (fallbackEnabled ??= typeof defaultEnabled === 'function'
+          ? await defaultEnabled(gameId) === true
+          : defaultEnabled !== false)
       if (enabled && !entry.lifetime.signal.aborted) {
         applicable.push({ ...entry, selection: settings?.selection, keepSubmitStory: settings?.keepSubmitStory === true })
       }

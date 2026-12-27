@@ -40,13 +40,16 @@ export function apply(ctx) {
     return { provider, model }
   }
 
+  async function readDefaultSelection() {
+    return (await tavern.readPluginData())?.defaultSelection ?? null
+  }
+
   async function settingsForGame(gameId) {
     // 酒馆的 readGameData 已按单局覆盖、新局快照和全局默认解析开关。
-    const [saved, defaults] = await Promise.all([
+    const [saved, defaultSelection] = await Promise.all([
       tavern.readGameData({ gameId }),
-      tavern.readPluginData()
+      readDefaultSelection()
     ])
-    const defaultSelection = defaults?.defaultSelection ?? null
     const override = Boolean(saved && Object.hasOwn(saved, 'selection'))
     return {
       enabled: saved?.enabled === true,
@@ -93,7 +96,12 @@ export function apply(ctx) {
   })
 
   tavern.writingPreparation({
-    settingsForGame,
+    async settingsForGame(gameId) {
+      const saved = await tavern.readGameData({ gameId })
+      if (saved?.enabled !== true) return { enabled: false }
+      const selection = Object.hasOwn(saved, 'selection') ? saved.selection ?? null : await readDefaultSelection()
+      return { enabled: true, keepSubmitStory: saved.keepSubmitStory === true, selection }
+    },
     async prepare({ listSkills, readSkill, findWorldbook, recallMemory, readVariables, submitVariableFacts, runAgent }) {
       const skills = (await listSkills()).map(({ name, description }) => description ? name + '　' + description : name)
       const fromReply = preparationVersion >= 8

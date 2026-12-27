@@ -101,10 +101,11 @@ test('白手套全局默认开关未配置时默认为 false，支持布尔补�
 
 test('createWritingPreparation 在提供 defaultEnabled 时遵循默认开关并允许单局显式覆盖', async () => {
   let globalDefault = false
+  let defaultReads = 0
   const overrides = new Map()
   const prep = createWritingPreparation({
-    allowed: async () => true,
-    defaultEnabled: async () => globalDefault,
+    allowed: async owner => owner !== 'blocked',
+    defaultEnabled: async () => { defaultReads++; return globalDefault },
     runAgent: async () => ({ text: '' }),
     readSources: () => ({})
   })
@@ -112,15 +113,22 @@ test('createWritingPreparation 在提供 defaultEnabled 时遵循默认开关并
     prepare: async () => {},
     settingsForGame: async gameId => overrides.has(gameId) ? { enabled: overrides.get(gameId) } : {}
   })
+  prep.register('blocked', {
+    prepare: async () => {},
+    settingsForGame: async () => assert.fail('不应读取不可用插件的配置')
+  })
 
   assert.equal(await prep.forGame('g1'), null)
+  assert.equal(defaultReads, 1)
   overrides.set('g1', true)
   assert.ok(await prep.forGame('g1'))
+  assert.equal(defaultReads, 1)
 
   globalDefault = true
   assert.ok(await prep.forGame('g2'))
   overrides.set('g2', false)
   assert.equal(await prep.forGame('g2'), null)
+  assert.equal(defaultReads, 2)
 })
 
 test('新局初始化按全局默认开关写入 whiteGloveEnabled，并联动白手套插件读写、单局覆盖与旧会话兼容', async () => {
@@ -172,6 +180,8 @@ test('新局初始化按全局默认开关写入 whiteGloveEnabled，并联动�
   settingsDoc = applyTavernSettingsPatch(settingsDoc, { defaultPlaySettings: { whiteGloveEnabled: false } })
 
   const { root, child } = createFakeCtx()
+  let modelDefaultReads = 0
+  const defaultSelection = { provider: 'fixture', model: 'white-glove' }
   const runningUserPlugins = new Map([
     ['dsh-tavern-pure-writer', { runtimeName: 'dsh-tavern-pure-writer', folder: 'dsh-tavern-pure-writer', origin: 'global' }],
     ['other-plugin', { runtimeName: 'other-plugin', folder: 'other-plugin', origin: 'global' }]
@@ -179,6 +189,12 @@ test('新局初始化按全局默认开关写入 whiteGloveEnabled，并联动�
   const api = createTavernPluginApi({
     ctx: root,
     data: pluginData,
+    pluginData: {
+      async read() {
+        modelDefaultReads++
+        return { defaultSelection }
+      }
+    },
     runningUserPlugins,
     writingSources: () => ({}),
     resolveGame: async gameId => {
@@ -212,17 +228,27 @@ test('新局初始化按全局默认开关写入 whiteGloveEnabled，并联动�
 
   // Game created while global default was OFF -> white-glove is OFF in both readGameData and forGame
   assert.deepEqual(await wgTavern.readGameData({ gameId: gameOff.sessionId }), { enabled: false })
-  assert.equal((await wgSettingsForGame(gameOff.sessionId)).enabled, false)
+  const offPanel = await wgSettingsForGame(gameOff.sessionId)
+  assert.equal(offPanel.enabled, false)
+  assert.deepEqual(offPanel.defaultSelection, defaultSelection)
+  const readsBeforeOffTurn = modelDefaultReads
   assert.equal(await api.writingPreparation.forGame(gameOff.sessionId), null)
+  assert.equal(modelDefaultReads, readsBeforeOffTurn)
 
   // Game created while global default was ON -> stays ON even after global default flipped back OFF
   assert.deepEqual(await wgTavern.readGameData({ gameId: gameOn.sessionId }), { enabled: true })
   assert.equal((await wgSettingsForGame(gameOn.sessionId)).enabled, true)
-  assert.ok(await api.writingPreparation.forGame(gameOn.sessionId))
+  assert.deepEqual((await api.writingPreparation.forGame(gameOn.sessionId)).selection, defaultSelection)
 
   // Manual per-session override: enable on gameOff, disable on gameOn
   await api.callHandler('dsh-tavern-pure-writer/save-settings', { gameId: gameOff.sessionId, enabled: true })
   assert.ok(await api.writingPreparation.forGame(gameOff.sessionId))
+  await api.callHandler('dsh-tavern-pure-writer/save-settings', { gameId: gameOff.sessionId, selection: null, keepSubmitStory: true })
+  const readsBeforeOverrideTurn = modelDefaultReads
+  const withOverride = await api.writingPreparation.forGame(gameOff.sessionId)
+  assert.equal(withOverride.selection, null)
+  assert.equal(withOverride.keepSubmitStory, true)
+  assert.equal(modelDefaultReads, readsBeforeOverrideTurn)
 
   await api.callHandler('dsh-tavern-pure-writer/save-settings', { gameId: gameOn.sessionId, enabled: false })
   assert.equal(await api.writingPreparation.forGame(gameOn.sessionId), null)
