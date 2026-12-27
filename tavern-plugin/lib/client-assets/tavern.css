@@ -3769,17 +3769,25 @@ body[data-ds-dark-theme] .dsh-ctx-tile.is-selected,
 [data-dsh-immersive="hidden"] :is(header:has(.dsh-tavern-play-fullscreen), [data-composer-seat], [data-mobile-nav="chat-jump"]) {
   display: none !important;
 }
+[data-dsh-immersive="hidden"] .dsh-tavern-immersive-guide {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  height: 0;
+  align-self: stretch;
+  margin-top: auto;
+  z-index: 10;
+}
 button.dsh-tavern-immersive-wake {
   position: absolute;
   inset: auto 0 0;
   z-index: 10;
   border: 0;
-  padding: 6px 12px calc(8px + var(--dsh-safe-bottom));
-  height: calc(58px + var(--dsh-safe-bottom));
+  padding: 0 12px var(--dsh-safe-bottom);
+  height: calc(max(84px, 100dvh / 6) + var(--dsh-safe-bottom));
   background: transparent;
-  color: white;
-  font: 500 14px/1.4 var(--dsh-tavern-font-sans, sans-serif);
-  cursor: pointer;
+  color: var(--fork-ink, var(--dsh-ui-text, CanvasText));
+  font: 500 15px/1.4 var(--dsh-tavern-font-sans, sans-serif);
   touch-action: manipulation;
 }
 html[data-dsh-native-edge-to-edge] [data-mobile-nav="frame"] .dsh-tavern-immersive-wake {
@@ -3788,14 +3796,23 @@ html[data-dsh-native-edge-to-edge] [data-mobile-nav="frame"] .dsh-tavern-immersi
 button.dsh-tavern-immersive-wake::before {
   content: "";
   position: absolute;
-  inset: 6px 12px calc(8px + var(--dsh-safe-bottom));
+  inset: 4px 8px calc(6px + var(--dsh-safe-bottom));
   z-index: -1;
-  max-width: 224px;
-  margin-inline: auto;
-  border: 1.5px dashed rgb(255 255 255 / 85%);
-  border-radius: 14px;
-  background: rgb(29 31 37 / 94%);
-  box-shadow: 0 0 0 4px rgb(29 31 37 / 94%), 0 3px 14px #0003;
+  border: 2px dashed color-mix(in srgb, var(--fork-accent, var(--dsh-ui-accent, currentColor)) 72%, currentColor);
+  border-radius: var(--dsh-ui-radius-lg);
+  background: var(--fork-raised, var(--dsh-ui-surface-raised, Canvas));
+  backdrop-filter: blur(6px);
+}
+button.dsh-tavern-immersive-wake:empty { pointer-events: none; }
+/* 卡片 iframe 不向正文冒泡点击，中间保留一个可直接唤回的落点。 */
+[data-dsh-immersive="hidden"]:has([data-conversation-scroll] iframe) .dsh-tavern-immersive-wake::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 160px;
+  height: 44px;
+  pointer-events: auto;
 }
 button.dsh-tavern-immersive-wake:empty:not(:focus-visible)::before { display: none; }
 button.dsh-tavern-immersive-wake[hidden] { display: none !important; }

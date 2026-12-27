@@ -46,13 +46,15 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
     <style>${css}
       body { margin:0 } main { position:relative; display:flex; flex-direction:column; height:100dvh }
       header { height:64px } [data-conversation-scroll] { flex:1; overflow:auto }
-      article { height:2300px } [data-composer-seat] { position:sticky; bottom:0; height:90px }
+      article { height:2300px; position:relative } [data-composer-seat] { position:sticky; bottom:0; height:90px }
       [data-slot], [data-chain-overlay-fallback] { display:contents }
     </style>
     <main data-phase="active">
       <header><div data-slot><button class="dsh-tavern-play-fullscreen">全屏</button></div></header>
       <div data-conversation-scroll>
-        <article><button style="margin-top:650px">复制</button></article>
+        <article><button style="margin-top:650px">复制</button>
+          <button id="edit" style="position:absolute;top:1186px;right:20px" onclick="this.textContent='已点'">编辑</button>
+        </article>
         <div data-composer-seat><div data-slot><div data-chain-overlay-fallback>
           <div id="stack"><textarea>保留这份草稿</textarea></div>
         </div></div></div>
@@ -72,15 +74,39 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   assert.equal(await header.isVisible(), false)
   assert.equal(await input.isVisible(), false)
   assert.equal(await top(), -436)
-  assert.match(await wake.textContent(), /唤回工具栏/)
+  assert.match(await wake.textContent(), /框内任意位置/)
+  const colors = await wake.evaluate(el => {
+    // 文字直接落在整片提示区，不加容易被当成单独按钮的内框。
+    const skin = (ink, surface, accent) => {
+      el.parentElement.style.cssText = `--fork-ink:${ink}; --fork-raised:${surface}; --fork-accent:${accent}`
+      const frame = getComputedStyle(el, '::before')
+      return [getComputedStyle(el).color, frame.backgroundColor, frame.borderColor]
+    }
+    return [el.childElementCount, skin('#111111', '#ffffff', '#337799'), skin('#eeeeee', '#222222', '#ffbb66')]
+  })
+  assert.equal(colors[0], 0)
+  assert.deepEqual(colors[1].slice(0, 2), ['rgb(17, 17, 17)', 'rgb(255, 255, 255)'])
+  assert.deepEqual(colors[2].slice(0, 2), ['rgb(238, 238, 238)', 'rgb(34, 34, 34)'])
+  assert.notEqual(colors[1][2], colors[2][2])
   assert.equal(await wake.evaluate(el => getComputedStyle(el, '::before').borderStyle), 'dashed')
-  await page.touchscreen.tap(195, 815)
+  const box = await wake.boundingBox()
+  assert.ok(box.width >= 380 && Math.abs(box.height - 844 / 6) < 1)
+  assert.ok(await wake.evaluate(el => parseFloat(getComputedStyle(el, '::before').width) > 360))
+  await page.touchscreen.tap(35, 680)
+  assert.equal(await header.isVisible(), false)
+  const scroll = page.locator('[data-conversation-scroll]')
+  await page.mouse.move(185, 770)
+  await page.mouse.wheel(0, 100)
+  await page.waitForFunction(() => document.querySelector('[data-conversation-scroll]').scrollTop > 436)
+  assert.equal(await header.isVisible(), false)
+  await scroll.evaluate(el => { el.scrollTop = 436 })
+  await page.touchscreen.tap(30, 720)
   assert.deepEqual(await page.evaluate(() => document.getAnimations().filter(a => a.effect.getKeyframes()[0].translate)
     .map(a => a.effect.target.id || a.effect.target.tagName).sort()), ['BUTTON', 'stack'])
   assert.equal(await top(), -436)
   assert.equal(await wake.isVisible(), false)
   assert.equal(await input.evaluate(el => el === document.activeElement), false)
-  await page.locator('article button').tap()
+  await page.getByRole('button', { name: '复制' }).tap()
   assert.equal(await header.isVisible(), true)
   await input.tap()
   await page.touchscreen.tap(130, 380)
@@ -89,9 +115,11 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   assert.equal(await input.isVisible(), false)
   assert.equal(await wake.textContent(), '')
   assert.equal(await wake.evaluate(el => getComputedStyle(el, '::before').display), 'none')
-  const scroll = page.locator('[data-conversation-scroll]')
+  await page.locator('#edit').tap({ timeout: 2000 })
+  assert.equal(await page.locator('#edit').textContent(), '已点')
+  assert.equal(await header.isVisible(), false)
   await scroll.evaluate(el => { el.scrollTop = el.scrollHeight })
-  await page.touchscreen.tap(195, 815)
+  await page.touchscreen.tap(360, 720)
   await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
   assert.equal(await scroll.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight), 0)
   await page.touchscreen.tap(130, 380)

@@ -31,10 +31,15 @@
             const wake = doc.createElement("button");
             wake.type = "button";
             wake.className = "dsh-tavern-immersive-wake";
-            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点这里，唤回工具栏";
+            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点框内任意位置，唤回工具栏";
             wake.setAttribute("aria-label", label);
             wake.textContent = label;
-            root.appendChild(wake);
+            // 教学层放在滚动容器内，框内起手也能滑动，轻点则不会误触下方的操作。
+            const guide = doc.createElement("div");
+            guide.className = "dsh-tavern-immersive-guide";
+            const scroller = root.querySelector("[data-conversation-scroll]");
+            if (scroller) scroller.appendChild(guide);
+            (scroller ? guide : root).appendChild(wake);
 
             function showBars(show) {
                 // 保持阅读位置。读到末尾时跟随输入栏，否则抵消顶栏改变带来的正文位移。
@@ -67,6 +72,10 @@
                 }
             }
             function reveal() {
+                if (guide.isConnected) {
+                    root.appendChild(wake);
+                    guide.remove();
+                }
                 wake.textContent = "";
                 showBars(true);
                 slideContents(header, -32);
@@ -79,11 +88,16 @@
                 editing = !!doc.activeElement?.matches("[data-composer-seat] :is([contenteditable], textarea, input)");
             }
             function onClick(event) {
-                if (!wake.hidden || editing || event.defaultPrevented || doc.getSelection()?.isCollapsed === false) return;
+                if (editing || event.defaultPrevented || doc.getSelection()?.isCollapsed === false) return;
                 const target = event.target;
                 if (!target.closest("[data-conversation-scroll]") ||
                     target.closest('button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], [role="menu"], [role="dialog"], [data-composer-seat], img, video, audio, iframe')) return;
-                showBars(false);
+                if (wake.hidden) showBars(false);
+                else {
+                    // 用提示框本身的范围接收轻点，滚动和楼层操作仍由正文处理。
+                    const box = wake.getBoundingClientRect();
+                    if (event.clientY >= box.top && event.clientY <= box.bottom) reveal();
+                }
             }
             wake.addEventListener("click", reveal);
             doc.defaultView.addEventListener("pointerdown", onPointerDown, true);
@@ -93,6 +107,7 @@
                 doc.defaultView.removeEventListener("pointerdown", onPointerDown, true);
                 root.removeEventListener("click", onClick);
                 wake.remove();
+                guide.remove();
                 delete root.dataset.dshImmersive;
             };
         }
