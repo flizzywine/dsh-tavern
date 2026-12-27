@@ -1,6 +1,6 @@
 		// 顶部视图标签（对话 / 轨迹 / 完整上下文 / 画廊 / 精修）：设置决定
 		// 显示哪些、按什么顺序。「对话」由宿主注册，始终保留在最前，不能移除。
-		// 标签行由宿主渲染，这里只给每个标签按钮设置 order / display。
+		// 标签行由宿主渲染，包装层先筛选，DOM 布局兼容旧宿主。
 		const TAVERN_VIEW_TAB_RESIDENT = "chat";
 		const TAVERN_VIEW_TAB_ITEM_LIMIT = 24;
 		const TAVERN_VIEW_TABS_DEFAULT = Object.freeze({ items: Object.freeze(["chat", "trajectory", "dsh-tavern:gallery", "dsh-tavern:polish"]) });
@@ -46,6 +46,15 @@
 				list.push({ id: String(id), label: tavernViewTabLabel(options.label) || String(id).replace(/^[^:]+:/, "") });
 			}
 			return list;
+		}
+
+		// 在宿主决定标签行与更多菜单之前应用设置，避免依赖 WebView 的后续布局时机。
+		function tavernConfiguredViewTabs(tabs, preferences) {
+			if (!Array.isArray(tabs)) return TAVERN_VIEW_TABS_EMPTY;
+			const byId = new Map(tabs.map(tab => [tab.id, tab]));
+			return tavernViewTabItems(preferences?.viewTabs)
+				.filter(id => id !== "dsh-tavern:polish" || preferences?.polishEnabled === true)
+				.map(id => byId.get(id)).filter(Boolean);
 		}
 
 		// 标签按钮没有 data 属性，按文字与槽位条目对齐。宿主只在开发者工具
@@ -273,7 +282,7 @@
 		// 有注册时，会按固定 120px/个估算可见标签上限（Math.floor((clientWidth - 48) / 120)），
 		// 手机端宽度不足 408px 时只渲染前 2 个标签并把其余标签折叠进「⋯」，导致右侧大面积留白。
 		// 在插件侧包装 conversation.session.header：向宿主传入关闭截断的 useEntryActions，
-		// 由宿主完整渲染所有视图标签供 view-tabs 排序与移动端横向滚动，同时把原「⋯」更多菜单
+		// 由宿主渲染设置中保留的视图标签供 view-tabs 排序与移动端横向滚动，同时把原「⋯」更多菜单
 		// （conversation.session.header.views.actions）以 Portal 挂回同一标签行右侧。
 		const TAVERN_VIEW_TABS_EMPTY = Object.freeze([]);
 		function tavernDisableHostViewTruncation() { return false; }
@@ -354,7 +363,14 @@
 							const unpinned = typeof props.useEntryPins === "function" ? props.useEntryPins(ids => ids) : TAVERN_VIEW_TABS_EMPTY;
 							const markerRef = React.useRef(null);
 							const [tabsRow, setTabsRow] = React.useState(null);
-							const tabList = Array.isArray(tabs) ? tabs : TAVERN_VIEW_TABS_EMPTY;
+							const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
+							const tabList = React.useMemo(() => tavernConfiguredViewTabs(tabs, preferences), [tabs, preferences]);
+							// 被过滤的按钮不会挂载，DOM 布局无法再通过点击「对话」退出隐藏视图。
+							React.useLayoutEffect(function () {
+								if (!preferences || !selectedId || props.hideChrome || typeof props.selectView !== "function") return;
+								if (tabList.some(tab => tab.id === selectedId) || !tabList.some(tab => tab.id === TAVERN_VIEW_TAB_RESIDENT)) return;
+								if (tabs.some(tab => tab.id === selectedId)) props.selectView(TAVERN_VIEW_TAB_RESIDENT);
+							}, [preferences, selectedId, tabs, tabList, props.hideChrome, props.selectView]);
 							const unpinnedList = Array.isArray(unpinned) ? unpinned : TAVERN_VIEW_TABS_EMPTY;
 							const showTabs = !props.hideChrome && tabList.length > 1;
 							React.useLayoutEffect(function () {
@@ -385,7 +401,10 @@
 								});
 							}, [moreTabs, unpinnedList, active && active.id]);
 							const currentInMore = Boolean(active && moreTabs.some(tab => tab.id === active.id));
-							const delegatedProps = Object.assign({}, props, { useEntryActions: tavernDisableHostViewTruncation });
+							const delegatedProps = Object.assign({}, props, {
+								useConversationViews: selector => selector(tabList),
+								useEntryActions: tavernDisableHostViewTruncation
+							});
 							const moreLabel = (typeof props.t === "function" ? props.t("session.moreViews") : "") || "";
 							const portal = showTabs && hasEntryActions && tabsRow && tabsRow.isConnected
 								? reactDom.createPortal(
