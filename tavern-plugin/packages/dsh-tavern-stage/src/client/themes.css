@@ -5833,8 +5833,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    before it keeps a tilted bar's (art.choices.tilt) taller field clear of it. */
 .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-tool], .is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
   align-self: flex-end; margin-inline-start: .8em; margin-block: 0 calc((var(--art-choice-h) - var(--art-choice-y)) * var(--cu) - var(--gal-ui-choice-tool) / 2 - max(0, var(--art-choice-h) - var(--art-choice-y) - var(--art-choice-d) - 12) * var(--cu)); }
-.fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-tool]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
-  top: auto; bottom: calc((var(--art-choice-h) - var(--art-choice-y)) * var(--cu) - var(--gal-ui-choice-tool) / 2); translate: none; }
+.fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-field=grow], [data-fk-skin-choices-tool], .is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
+  margin-block: min(0px, calc(var(--art-choice-d) * var(--cu) - var(--gal-ui-choice-tool) / 2)) calc(var(--art-choice-d) * var(--cu) - var(--gal-ui-choice-tool) / 2); }
 /* (a game's field: its words in the bar's own band, so 发送 stands on y over the band's bottom) */
 .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-tool], .is-film) .fork-gal-choices.has-field > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
   margin-block-end: calc(var(--art-choice-d) * var(--cu) - var(--gal-ui-choice-tool) / 2); }
