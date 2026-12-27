@@ -1,7 +1,7 @@
 import { projectAgentContent, projectAgentMessageText } from './runtime-content-projection.js'
 import { historyScanDepth, matchesWorldBookKeywords, worldBookSettings } from './worldbook-activation.js'
 import { extractMvuStoryText } from './mvu-background-settlement.js'
-import { isMvuCodeEntry, isMvuUpdateEntry, isWorldBookTemplateEntry, projectWorldBookTemplates } from './worldbook-recall.js'
+import { isCustomWorldbookEntry, isMvuCodeEntry, isMvuUpdateEntry, isWorldBookTemplateEntry, projectWorldBookTemplates } from './worldbook-recall.js'
 import { withPluginWorldbookEntries } from './plugin-worldbook.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
@@ -206,7 +206,7 @@ export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, p
 /** Select the rules for both play and evaluation, before any template execution. */
 export function selectMvuSettlementRules(entries, { chat = {}, target, worldBook, projection } = {}) {
   const enabled = entries.filter(entry =>
-    entry.enabled !== false && !isMvuCodeEntry(entry) && isMvuUpdateEntry(entry) && entry.content?.trim())
+    entry.enabled !== false && !isMvuCodeEntry(entry) && !isCustomWorldbookEntry(entry) && isMvuUpdateEntry(entry) && entry.content?.trim())
   const context = { chat, target, projection, settings: worldBookSettings(worldBook) }
   const active = filterMvuUpdateRuleEntries(selectMvuNpcRegistrations(enabled, context), context)
   // Preserve the first active rule's position, even when a later copy supplies the NPC profile.

@@ -14,4 +14,13 @@ function isMvuCodeEntry(entry) {
   return /^\s*(?:\d+[a-z]?[_\s.-]*)?\[mvu_code\]/i.test(title === undefined || title === null ? '' : String(title))
 }
 
-export { isMvuUpdateEntry, isMvuCodeEntry }
+// An entry titled [custom-...] holds plugin/author custom structured data
+// (e.g. [custom-event], [custom-loot], [custom-recipe]): editable in the
+// worldbook UI, auto-grouped by tag, and readable by plugins, but excluded
+// from normal foreground/background LLM recall and worldbook skills (0 Token).
+function isCustomWorldbookEntry(entry) {
+  const title = entry && (entry.comment || entry.title || entry.name)
+  return /^\s*(?:\d+[a-z]?[_\s.-]*)?\[custom-[^\]]+\]/i.test(title === undefined || title === null ? '' : String(title))
+}
+
+export { isMvuUpdateEntry, isMvuCodeEntry, isCustomWorldbookEntry }

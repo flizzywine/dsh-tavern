@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { classifyWorldbookEntry, hasWorldbookPreprocessingSyntax, isWorldbookRuntimeEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
 import { isWorldbookPromptSkillEntry } from './worldbook-skill-entries.js'
-import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
+import { isCustomWorldbookEntry, isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { promptOrder } from './worldbook-activation.js'
 import { promptSection } from './prompt-section.js'
 import { applyWorldbookRegex, isWorldbookRegexScript, replayWorldbookRegex } from './tavern-regex-display.js'
@@ -82,7 +82,7 @@ export function currentVirtualState(chat, entries) {
  * the foreground runtime establishes a version-valid view, fail closed. */
 function visibleVirtualSourceEntries(worldBook, chat) {
   const entries = worldBook?.view?.entries || []
-  const enabled = entries.filter(entry => entry.enabled !== false && !isMvuCodeEntry(entry) && !isWorldbookPromptSkillEntry(entry))
+  const enabled = entries.filter(entry => entry.enabled !== false && !isMvuCodeEntry(entry) && !isCustomWorldbookEntry(entry) && !isWorldbookPromptSkillEntry(entry))
   if (!entries.some(hasWorldbookPreprocessingSyntax)) return enabled
   const state = chat.worldBookVirtualState
   if (state?.scope !== virtualScope(chat) || state.visibility?.version !== virtualHash(entries)) return null
@@ -101,7 +101,7 @@ export function eligibleVirtualSourceEntries(worldBook, chat) {
  */
 export function projectVirtualWorldbookPrefix(worldBook, chat, { restore = true, restoreRefs, regexScripts, charName } = {}) {
   const visible = visibleVirtualSourceEntries(worldBook, chat)
-  const entries = promptOrder((visible ?? []).filter(entry => !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry)))
+  const entries = promptOrder((visible ?? []).filter(entry => !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry) && !isCustomWorldbookEntry(entry)))
   const state = currentVirtualState(chat, entries)
   const regexOptions = worldbookRegexOptions(regexScripts, chat, charName)
   const hasRegex = Boolean(regexOptions.regexVersion)

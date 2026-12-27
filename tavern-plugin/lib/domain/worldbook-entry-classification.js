@@ -1,4 +1,4 @@
-import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
+import { isCustomWorldbookEntry, isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
 import { worldBookChannel } from './worldbook-channel.js'
 
 const MACRO_COMMENT_RE = /\{\{\s*[!?~#/>]*\s*\/\/[^{}]*\}\}/g
@@ -50,7 +50,7 @@ export function classifyWorldbookEntry(entry = {}) {
   const body = ejs ? rawBody : stripWorldbookMacroComments(rawBody)
   const decorators = hasWorldbookPreprocessingSyntax(entry)
   const macros = /\{\{|\}\}/.test(body)
-  const program = isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || hasRuntimeLabel(entry) || /<script\b|```\s*(?:javascript|js|typescript|ts|ejs)\b/i.test(body)
+  const program = isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || isCustomWorldbookEntry(entry) || hasRuntimeLabel(entry) || /<script\b|```\s*(?:javascript|js|typescript|ts|ejs)\b/i.test(body)
   const gateControlled = entry.gateControlled === true
   const dynamic = ejs || decorators || macros || program || gateControlled
   const dependencies = []
@@ -101,7 +101,7 @@ export function isWorldbookRuntimeEntry(entry = {}) {
   if (entry.gateControlled === true) return true
   const rawBody = String(entry.content ?? '')
   const body = /<%|%>/.test(rawBody) ? rawBody : stripWorldbookMacroComments(rawBody)
-  return isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || hasWorldbookPreprocessingSyntax(entry) ||
+  return isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || isCustomWorldbookEntry(entry) || hasWorldbookPreprocessingSyntax(entry) ||
     hasRuntimeLabel(entry) ||
     /<script\b|```\s*(?:javascript|js|typescript|ts|ejs)\b/i.test(body) ||
     /<%(?![=-])/.test(body) ||

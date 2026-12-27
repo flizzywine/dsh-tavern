@@ -6,7 +6,7 @@ import { currentVirtualState, withdrawnEntryText, virtualEntriesVersion, virtual
 import { promptOrder } from './worldbook-activation.js'
 import { worldbookRandomState, hasWorldbookRandom, entryRandom } from './worldbook-random.js'
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
-import { fingerprint, isMvuCodeEntry, isMvuUpdateEntry, isWorldBookTemplateEntry, prepareTemplateWorldbook, projectWorldBookRequest, worldbookTemplatesEnabled } from './worldbook-recall.js'
+import { fingerprint, isCustomWorldbookEntry, isMvuCodeEntry, isMvuUpdateEntry, isWorldBookTemplateEntry, prepareTemplateWorldbook, projectWorldBookRequest, worldbookTemplatesEnabled } from './worldbook-recall.js'
 import { applyWorldbookRegex } from './tavern-regex-display.js'
 import { needsPromptBudget } from './runtime-presets.js'
 
@@ -208,7 +208,7 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
     return hasWorldbookRegex ? applyWorldbookRegex(raw, regexOptions) : raw
   }
   const staticEntries = promptOrder((worldBook?.view?.entries || []).filter(entry =>
-    entry.enabled !== false && classify(entry).kind === 'static-constant' && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry)))
+    entry.enabled !== false && classify(entry).kind === 'static-constant' && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry) && !isCustomWorldbookEntry(entry)))
   const staticTexts = staticEntries.map(entry => {
     const text = projectStaticText((original.get(entry.ref) || entry).content)
     return hasWorldbookRegex ? text.trim() : text

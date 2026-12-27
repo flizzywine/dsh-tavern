@@ -1,6 +1,6 @@
 import { isWorldBookEntryLockedToTail } from './worldbook-entry-dynamic.js'
 import { mergeWorldBooks } from './worldbook-merge.js'
-import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
+import { isCustomWorldbookEntry, isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { worldBookChannel, worldBookChannelValue } from './worldbook-channel.js'
 import {
@@ -117,7 +117,7 @@ export function buildWorldBookPromptLayout({
     originOf = entry => lookup.get(Number(entry.sourceUid)) || { bookIndex: 0, originalEntry: entry }
   }
 
-  const enabled = (effectiveRecord.view?.entries || []).filter(entry => entry.constant === true && entry.enabled !== false && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry))
+  const enabled = (effectiveRecord.view?.entries || []).filter(entry => entry.constant === true && entry.enabled !== false && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry) && !isCustomWorldbookEntry(entry))
   // The editor sees identity macros before the play book substitutes the names.
   const locked = new Set(enabled.filter(isWorldBookEntryLockedToTail))
   const inTail = entry => locked.has(entry) || worldBookChannel(entry) === 'tail'
