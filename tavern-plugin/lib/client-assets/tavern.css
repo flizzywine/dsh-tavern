@@ -3765,7 +3765,42 @@ body[data-ds-dark-theme] .dsh-ctx-tile.is-selected,
 /* Keep the existing browsing context when presenting a card at screen size. */
 .dsh-tavern-message-frame-slot > iframe.dsh-tavern-message-frame:fullscreen { width: 100vw !important; height: 100vh !important; max-height: none !important; background: var(--dsw-alias-bg-base, Canvas); }
 
-/* Collapse header chrome while keeping the same fullscreen control reachable. */
+/* 移动全屏只收起当前会话的上下栏，保留输入组件、草稿和正文滚动容器。 */
+[data-dsh-immersive="hidden"] :is(header:has(.dsh-tavern-play-fullscreen), [data-composer-seat], [data-mobile-nav="chat-jump"]) {
+  display: none !important;
+}
+button.dsh-tavern-immersive-wake {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 10;
+  border: 0;
+  padding: 6px 12px calc(8px + var(--dsh-safe-bottom));
+  height: calc(58px + var(--dsh-safe-bottom));
+  background: transparent;
+  color: white;
+  font: 500 14px/1.4 var(--dsh-tavern-font-sans, sans-serif);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+html[data-dsh-native-edge-to-edge] [data-mobile-nav="frame"] .dsh-tavern-immersive-wake {
+  --dsh-safe-bottom: 0px;
+}
+button.dsh-tavern-immersive-wake::before {
+  content: "";
+  position: absolute;
+  inset: 6px 12px calc(8px + var(--dsh-safe-bottom));
+  z-index: -1;
+  max-width: 224px;
+  margin-inline: auto;
+  border: 1.5px dashed rgb(255 255 255 / 85%);
+  border-radius: 14px;
+  background: rgb(29 31 37 / 94%);
+  box-shadow: 0 0 0 4px rgb(29 31 37 / 94%), 0 3px 14px #0003;
+}
+button.dsh-tavern-immersive-wake:empty:not(:focus-visible)::before { display: none; }
+button.dsh-tavern-immersive-wake[hidden] { display: none !important; }
+
+/* Desktop retains its floating exit control. */
 header.dsh-tavern-immersive-header {
   height: 0 !important; min-height: 0 !important; max-height: 0 !important;
   padding: 0 !important; margin: 0 !important; border: 0 !important;

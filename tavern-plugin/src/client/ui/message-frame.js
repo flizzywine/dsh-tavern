@@ -26,19 +26,102 @@
             if (typeof exit !== "function" || !nativeFullscreenElement(doc)) return Promise.resolve();
             return Promise.resolve(exit.call(doc)).catch(function () {});
         }
+        function installMobileImmersiveBars(root, header) {
+            const doc = root.ownerDocument;
+            const wake = doc.createElement("button");
+            wake.type = "button";
+            wake.className = "dsh-tavern-immersive-wake";
+            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点这里，唤回工具栏";
+            wake.setAttribute("aria-label", label);
+            wake.textContent = label;
+            root.appendChild(wake);
+
+            function showBars(show) {
+                // 保持阅读位置。读到末尾时跟随输入栏，否则抵消顶栏改变带来的正文位移。
+                const scroll = root.querySelector("[data-conversation-scroll]");
+                const top = scroll?.getBoundingClientRect().top;
+                const offset = scroll?.scrollTop;
+                const atEnd = scroll && scroll.scrollHeight - scroll.clientHeight - offset < 2;
+                root.dataset.dshImmersive = show ? "shown" : "hidden";
+                wake.hidden = show;
+                if (!scroll) return;
+                const anchor = offset + scroll.getBoundingClientRect().top - top;
+                scroll.scrollTop = atEnd ? scroll.scrollHeight : offset <= 0 ? 0 : anchor;
+                // 首尾无法用 scrollTop 抵消的位移，随两栏一起滑动，避免末行突然跳到输入框上方。
+                const shift = scroll.scrollTop - anchor;
+                if (show && Math.abs(shift) > 1) slideContents(scroll, shift, true);
+            }
+            // 插槽可嵌套多层 display: contents。只滑动第一层实际盒子，
+            // 让顶栏和输入座自身的安全区、键盘和弹层锚点始终量到最终坐标。
+            function slideContents(bar, shift, story = false) {
+                if (doc.documentElement.dataset.dshMotion === "reduced") return;
+                for (const child of bar.children) {
+                    if (child.hasAttribute("data-composer-seat")) continue;
+                    const display = doc.defaultView.getComputedStyle(child).display;
+                    if (display === "contents") slideContents(child, shift, story);
+                    else if (display !== "none") {
+                        const from = { translate: "0 " + shift + "px" };
+                        if (!story) from.opacity = 0;
+                        child.animate?.([from, {}], { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+                    }
+                }
+            }
+            function reveal() {
+                wake.textContent = "";
+                showBars(true);
+                slideContents(header, -32);
+                const seat = root.querySelector("[data-composer-seat]");
+                if (seat) slideContents(seat, 40);
+            }
+            // click 前浏览器可能已让编辑器失焦。第一次点正文只收键盘，不连带收起输入栏。
+            let editing = false;
+            function onPointerDown() {
+                editing = !!doc.activeElement?.matches("[data-composer-seat] :is([contenteditable], textarea, input)");
+            }
+            function onClick(event) {
+                if (!wake.hidden || editing || event.defaultPrevented || doc.getSelection()?.isCollapsed === false) return;
+                const target = event.target;
+                if (!target.closest("[data-conversation-scroll]") ||
+                    target.closest('button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], [role="menu"], [role="dialog"], [data-composer-seat], img, video, audio, iframe')) return;
+                showBars(false);
+            }
+            wake.addEventListener("click", reveal);
+            doc.defaultView.addEventListener("pointerdown", onPointerDown, true);
+            root.addEventListener("click", onClick);
+            showBars(false);
+            return function () {
+                doc.defaultView.removeEventListener("pointerdown", onPointerDown, true);
+                root.removeEventListener("click", onClick);
+                wake.remove();
+                delete root.dataset.dshImmersive;
+            };
+        }
         function installTavernImmersiveMode(button) {
             const header = button?.closest("header");
             if (!header) return { enter() {}, leave() {}, dispose() {} };
             const doc = header.ownerDocument;
             const view = doc.defaultView || (typeof window !== "undefined" ? window : null);
             const htmlClass = doc.documentElement && doc.documentElement.classList;
+            const root = header.closest?.("[data-phase]");
+            const mobile = view?.matchMedia?.(TAVERN_MOBILE_QUERY);
+            let removeBars = null;
             let disposed = false, intent = 0;
             function isOn() {
                 return !!nativeFullscreenElement(doc) || !!(htmlClass && htmlClass.contains("dsh-tavern-play-fullscreen"));
             }
+            function syncBars() {
+                const on = htmlClass?.contains("dsh-tavern-play-fullscreen");
+                const useBars = on && root && (mobile?.matches || view?.DshTavernNative);
+                header.classList?.toggle("dsh-tavern-immersive-header", on && !useBars);
+                if (useBars) removeBars ??= installMobileImmersiveBars(root, header);
+                else if (removeBars) {
+                    removeBars();
+                    removeBars = null;
+                }
+            }
             function setOn(on) {
                 if (htmlClass) htmlClass.toggle("dsh-tavern-play-fullscreen", on);
-                header.classList?.toggle("dsh-tavern-immersive-header", on);
+                syncBars();
             }
             function enter() {
                 if (disposed) return;
@@ -64,11 +147,12 @@
             // its header is covered, and toggling the <html> class would restyle the whole page twice.
             let stageFullscreen = false;
             function onFsChange() {
-                const full = !!nativeFullscreenElement(doc);
+                const full = nativeFullscreenElement(doc);
+                if (full && full !== doc.documentElement) return;
                 if (full && !(htmlClass && htmlClass.contains("dsh-tavern-play-fullscreen")) && doc.documentElement?.hasAttribute("data-fork-gal-stage")) { stageFullscreen = true; return; }
                 if (!full && stageFullscreen) { stageFullscreen = false; return; }
                 stageFullscreen = false;
-                setOn(full);
+                setOn(!!full);
             }
             function onChromeEvent(event) {
                 const action = event && event.detail;
@@ -80,12 +164,14 @@
                 doc.addEventListener("webkitfullscreenchange", onFsChange);
             }
             if (view && typeof view.addEventListener === "function") view.addEventListener("dsh-tavern-play-chrome", onChromeEvent);
+            mobile?.addEventListener("change", syncBars);
             return {
                 enter: enter,
                 leave: leave,
                 dispose() {
                     disposed = true;
                     ++intent;
+                    mobile?.removeEventListener("change", syncBars);
                     setOn(false);
                     if (nativeFullscreenElement(doc) === doc.documentElement) void exitDocumentFullscreen(doc);
                     if (typeof doc.removeEventListener === "function") {

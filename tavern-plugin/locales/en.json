@@ -5416,6 +5416,7 @@
   "messageFrame.db8c10b1": "Variables not updated this turn",
   "messageFrame.e1c93c0f": "Variables updated · old record has no details",
   "messageFrame.e2912ddc": "Enter fullscreen and collapse the top status bar",
+  "messageFrame.showBars": "Tap here to show the toolbars",
   "messageFrame.e96c7d7b": "Only the latest 3 turns render the card UI; earlier turns show text only. Click to render this turn.",
   "messageFrame.fe3e6c28": "Variables partially updated · {p0} succeeded · {p1} failed{p2}",
   "messageFrameLifecycle.011dec98": "Pre-generation prompt not ready",
