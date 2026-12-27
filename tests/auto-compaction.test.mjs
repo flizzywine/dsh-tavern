@@ -24,12 +24,42 @@ function fixture() {
 }
 
 test('percent mode, unknown capacity, no-progress suppression and branch reset', async () => {
-  const h = fixture(); h.policy = { mode: 'percent', percent: 80 }; h.pressure = null; await h.run(); assert.match(h.chat.contextCompaction.warning, /容量/)
+  const h = fixture(); h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'off' } }; h.pressure = null; await h.run(); assert.match(h.chat.contextCompaction.warning, /容量/)
   h.pressure = 79; await h.run(); assert.equal(h.calls.length, 0)
-  h.pressure = 80; await h.run(); assert.equal(h.calls.length, 2)
-  await h.run(); assert.equal(h.calls.length, 2)
-  h.chat.timeline.branchId = 'fork'; h.policy = { mode: 'rounds', rounds: 1 }; await h.run(); assert.equal(h.calls.length, 2)
-  h.round(1); await h.run(); assert.equal(h.calls.length, 4)
+  h.pressure = 80; await h.run(); assert.deepEqual(h.calls, ['foreground'])
+  await h.run(); assert.deepEqual(h.calls, ['foreground'])
+  h.chat.timeline.branchId = 'fork'; h.policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'off' } }; await h.run(); assert.deepEqual(h.calls, ['foreground'])
+  h.round(1); await h.run(); assert.deepEqual(h.calls, ['foreground', 'foreground'])
+})
+
+test('foreground off still runs background rounds on its own baseline', async () => {
+  const h = fixture()
+  h.policy = { foreground: { mode: 'off' }, background: { mode: 'rounds', rounds: 1 } }
+  await h.run()
+  h.round(1)
+  const operation = await h.run()
+  assert.equal(operation.status, 'completed')
+  assert.equal(operation.foreground.status, 'skipped')
+  assert.equal(operation.background.status, 'succeeded')
+  assert.deepEqual(h.calls, ['background'])
+  assert.deepEqual(h.chat.contextCompaction.baseline, [])
+  assert.deepEqual(h.chat.contextCompaction.backgroundBaseline, ['1'])
+  await h.run()
+  assert.deepEqual(h.calls, ['background'], 'background count advances without foreground participation')
+})
+
+test('background manual skips automatic rounds and off skips manual work', async () => {
+  const h = fixture()
+  h.policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'manual' } }
+  await h.run()
+  h.round(1)
+  await h.run()
+  assert.deepEqual(h.calls, ['foreground'])
+  await h.run({ manual: true })
+  assert.deepEqual(h.calls, ['foreground', 'foreground', 'background'])
+  h.policy = { foreground: { mode: 'off' }, background: { mode: 'off' } }
+  assert.equal(await h.run({ manual: true }), null)
+  assert.deepEqual(h.calls, ['foreground', 'foreground', 'background'])
 })
 
 test('manual retry joining an automatic failure suppression still retries the failed side', async () => {

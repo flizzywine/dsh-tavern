@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { resolveAgentCompaction } from '../agent-compaction.js'
-import { createAutoCompaction, installCompactionPolicy } from '../domain/auto-compaction.js'
+import { contextCompactionPolicy, createAutoCompaction, installCompactionPolicy } from '../domain/auto-compaction.js'
 import { boundedCompaction, summarizeNativeCompaction } from '../domain/bounded-compaction.js'
 import { compactBackgroundIfNeeded, measureBackgroundBudget } from '../domain/background-compaction.js'
 import { TIMELINE_MEMBERS, participantOf } from '../domain/background-members.js'
@@ -48,6 +48,7 @@ export function installTavernCompaction(ctx, {
   const pendingCompactionMessages = new WeakMap()
   const checkedCompactionPressure = new WeakSet()
   const compactionDisposers = new Set()
+  const storyBackgroundSessions = new Set()
   const collectedCompactionEngines = new FinalizationRegistry(dispose => compactionDisposers.delete(dispose))
 
   ctx.effect(() => () => {
@@ -68,7 +69,7 @@ export function installTavernCompaction(ctx, {
   // Rounds kept verbatim after a story summary, bounded by a share of the model window.
   async function storyRetention({ sessionId, provider, model, signal }) {
     // Provider-confirmed overflow must shrink as far as possible; it keeps no extra rounds.
-    const rounds = overflowingCompactions.has(sessionId) ? 0 : (await readTavernSettings()).contextCompaction.retainRounds
+    const rounds = overflowingCompactions.has(sessionId) ? 0 : contextCompactionPolicy((await readTavernSettings()).contextCompaction).foreground.retainRounds
     const info = provider && model ? await Promise.resolve(ctx.llm.resolveModelInfo?.(provider, model, signal)).catch(() => undefined) : undefined
     const window = info?.context?.contextWindow
     const meter = ctx.get('tokenMeter')
@@ -248,6 +249,15 @@ export function installTavernCompaction(ctx, {
     compactionTimers.set(sessionId, timer)
   }
 
+  async function storyBackgroundMember(background, sessionId) {
+    if (!background || !background.parentSessionId) return ''
+    const chat = await chatHeaderForSession(background.parentSessionId, ['mode', 'timeline']).catch(() => null)
+    if (!chat || !['story', 'script'].includes(chat.mode)) return ''
+    const member = TIMELINE_MEMBERS.find(item => chat.timeline?.participants?.[item]?.sessionId === sessionId) || ''
+    if (member) storyBackgroundSessions.add(sessionId)
+    return member
+  }
+
   async function configureAgentCompaction(agent) {
     const engine = await agentCompaction(agent)
     const dispose = installCompactionPolicy(engine, async (target, trigger, signal, fallback, forced) => {
@@ -266,11 +276,20 @@ export function installTavernCompaction(ctx, {
         return native.call(owner, input, target, signal)
       } : undefined,
       compactNow: async (native, target, signal, sourceCommandId) => {
-        const chat = backgroundAgentRunner.owns(target.session.id) ? null : await sessionStateForSession(target.session.id)
+        const ownsBackground = backgroundAgentRunner.owns(target.session.id)
+        const chat = ownsBackground ? null : await sessionStateForSession(target.session.id)
         if (chat && ['story', 'script'].includes(chat.mode)) {
+          const settingsPolicy = contextCompactionPolicy((await readTavernSettings()).contextCompaction)
+          if (settingsPolicy.foreground.mode === 'off' && settingsPolicy.background.mode === 'off') return null
           return autoCompaction.run(target.session.id, { manual: true, agent: target, signal })
         }
-        return backgroundAgentRunner.owns(target.session.id) || chat?.mode === 'card'
+        if (ownsBackground) {
+          const background = backgroundAgentRunner.requestContext(target.session.id)
+          const member = await storyBackgroundMember(background, target.session.id)
+            || (storyBackgroundSessions.has(target.session.id) ? 'background' : '')
+          if (member && contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode === 'off') return null
+        }
+        return ownsBackground || chat?.mode === 'card'
           ? compactWholeTurnsNow(engine, native, target, signal, sourceCommandId) : native.call(engine, target, signal, sourceCommandId)
       },
       compactPressure: async (native, target, proposedHeader, signal, modelSwitch, ...rest) => {
@@ -279,6 +298,11 @@ export function installTavernCompaction(ctx, {
         if (!backgroundAgentRunner.owns(target.session.id)) {
           const chat = await chatHeaderForSession(target.session.id, ['mode'])
           if (chat && ['story', 'script'].includes(chat.mode)) return null
+        } else {
+          const background = backgroundAgentRunner.requestContext(target.session.id)
+          const member = await storyBackgroundMember(background, target.session.id)
+            || (storyBackgroundSessions.has(target.session.id) ? 'background' : '')
+          if (member && contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode === 'off') return null
         }
         return native.call(engine, target, proposedHeader, signal, modelSwitch, ...rest)
       },
@@ -298,18 +322,37 @@ export function installTavernCompaction(ctx, {
         if (checkedCompactionPressure.has(target)) return null
         checkedCompactionPressure.add(target)
       }
-      // The manual policy also governs the native capacity check: one story must
-      // not keep summarizing at a threshold the player never set. Only Tavern
-      // sessions read it; every other agent keeps the host policy untouched.
-      const manualPolicy = async () => (await readTavernSettings()).contextCompaction.mode === 'manual'
       const background = backgroundAgentRunner.requestContext(target.session.id)
       if (background) {
         if (background.gameModeActor && !background.compactionPrompt) return null
+        const member = await storyBackgroundMember(background, target.session.id)
+        if (!member) {
+          // Members outside the story timeline keep the host's native compaction policy.
+          return compactBackgroundIfNeeded({
+            trigger,
+            forced,
+            native: fallback,
+            automatic: true,
+            pressure: () => measureBackgroundBudget({
+              agent: target,
+              background,
+              signal,
+              llm: ctx.llm,
+              meter: ctx.get('tokenMeter'),
+              logger: ctx.logger,
+              pending: pendingCompactionMessages.get(target) || [],
+            }),
+          })
+        }
+        const policy = contextCompactionPolicy((await readTavernSettings()).contextCompaction)
+        const backgroundPolicy = policy.background
+        if (backgroundPolicy.mode === 'off') return null
         return compactBackgroundIfNeeded({
           trigger,
           forced,
           native: fallback,
-          automatic: !(await manualPolicy()),
+          mode: backgroundPolicy.mode,
+          percent: backgroundPolicy.percent,
           pressure: () => measureBackgroundBudget({
             agent: target,
             background,
@@ -326,11 +369,13 @@ export function installTavernCompaction(ctx, {
       // DSH 0.4 preview foreground overflow is owned by the terminal request hook.
       // Only it can turn a committed Chat checkpoint into a body retry.
       if (preview && trigger === 'context-overflow') return null
+      const foregroundPolicy = contextCompactionPolicy((await readTavernSettings()).contextCompaction).foreground
+      if (foregroundPolicy.mode === 'off') return null
       const pendingMessages = pendingCompactionMessages.get(target) || []
       const forcedChatCompact = () => compactChatForeground(target.session.id, { agent: target, signal, retainRoundsOverride: 0 })
       return compactForegroundIfNeeded({
         trigger,
-        automatic: !(await manualPolicy()),
+        automatic: foregroundPolicy.mode !== 'manual',
         // 前台游玩模式不再回落到改写原生 session.surface 的 compactNativePlayIfNeeded
         native: async () => (trigger === 'context-overflow' ? forcedChatCompact() : null),
         forced: forcedChatCompact,

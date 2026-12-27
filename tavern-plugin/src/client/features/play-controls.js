@@ -284,19 +284,37 @@
 				if ((fg && fg.status === "skipped" || noHistory) && (!operation.backgroundSessionId || !bg || bg.status === "skipped")) {
 					return (globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情");
 				}
-				return operation && operation.backgroundSessionId
+				const foregroundDone = Boolean(fg && fg.status === "succeeded");
+				const backgroundDone = Boolean(bg && bg.status === "succeeded");
+				return backgroundDone && foregroundDone
 					? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩")
-					: (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
+					: backgroundDone
+						? (globalThis.__dshTavernT?.("playControls.compactionBackgroundDone") ?? "后台已压缩")
+						: (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
 			}
 
 			function TavernCompactionAction(props) {
 				const [busy, setBusy] = React.useState(false);
 				const [resultLabel, setResultLabel] = React.useState("");
 				const [resultTitle, setResultTitle] = React.useState("");
+				const [compactionEnabled, setCompactionEnabled] = React.useState(true);
 				const running = props.useSession(function (snapshot) { return snapshot.running; });
 				// all button instances share foreground + background progress.
 				const compaction = useCompactionState(props.sessionId);
 				const compacting = compaction.running || (busy && !compaction.settled);
+				React.useEffect(function () {
+					let active = true;
+					function load() {
+						rpc("getTavernSettings").then(function (result) {
+							if (!active) return;
+							const policy = result && result.settings && result.settings.contextCompaction;
+							setCompactionEnabled(!policy || !(policy.foreground && policy.background && policy.foreground.mode === "off" && policy.background.mode === "off"));
+						}, function () { if (active) setCompactionEnabled(true); });
+					}
+					load();
+					if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("dsh-tavern-settings-changed", load);
+					return function () { active = false; if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("dsh-tavern-settings-changed", load); };
+				}, []);
 				React.useEffect(function () {
 					if (busy && compaction.settled) setBusy(false);
 				}, [busy, compaction.settled]);
@@ -326,6 +344,7 @@
 				}
 				const progress = compactionProgressTitle(compaction.operation);
 				const title = compacting ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.7a0d54e9", { p0: progress ? " " + progress : "" }) : ("压缩中…" + (progress ? " " + progress : ""))) : resultTitle || progress || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文");
+				if (!compactionEnabled) return null;
 				return React.createElement("button", { className: props.inMenu ? "" : "dsh-tavern-choice-trigger", role: props.inMenu ? "menuitem" : undefined, disabled: compacting || running, "aria-busy": compacting, "aria-label": compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"), title: title, onClick: compactContext }, compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (resultLabel || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")));
 			}
 

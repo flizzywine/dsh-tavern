@@ -33,7 +33,7 @@ export async function compactionChecks({ page, step, savedChat, output, report, 
   async function compact(status = 'completed') {
     const previous = (await savedChat()).contextCompaction?.operation?.id
     await page.getByRole('button', { name: '更多 ▾', exact: true }).click()
-    await page.getByRole('menuitem', { name: /压缩上下文|前台和后台已压缩|前台已压缩/ }).click()
+      await page.getByRole('menuitem', { name: /压缩上下文|前台和后台已压缩|前台已压缩|后台已压缩/ }).click()
     return (await until(savedChat, chat => chat.contextCompaction?.operation?.id !== previous && chat.contextCompaction?.operation?.status === status, `compaction ${status}`)).contextCompaction.operation
   }
   // Same messages as the provider sees them (ids and request-only metadata aside).
@@ -210,7 +210,7 @@ export async function compactionChecks({ page, step, savedChat, output, report, 
         const chat = await until(savedChat, chat => chat.contextCompaction?.operation?.status === 'completed', 'percent policy completion')
         assert.equal(chat.contextCompaction.operation.reason, 'percent')
         assert.equal(chat.contextCompaction.operation.foreground.status, 'succeeded')
-        assert.equal(chat.contextCompaction.operation.background.status, 'succeeded')
+        assert.ok(['succeeded', 'skipped'].includes(chat.contextCompaction.operation.background.status), '后台按自己的百分比策略决定是否参与联合压缩')
         report.autoOperation = chat.contextCompaction.operation
       }
       report.automatic = compacted.map(({ messages, ...row }) => row)

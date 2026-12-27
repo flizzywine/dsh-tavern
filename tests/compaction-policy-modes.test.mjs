@@ -1,0 +1,145 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { installTavernCompaction } from '../tavern-plugin/lib/host/compaction.js'
+
+function fixture(contextCompaction) {
+  const calls = []
+  let policy = contextCompaction
+  const engine = {
+    ctx: {},
+    async compactIfNeeded(_agent, trigger) { calls.push({ kind: 'native', trigger }); return null },
+    async compactNow() { calls.push({ kind: 'compactNow' }); return null },
+    async compactRegion() { calls.push({ kind: 'compactRegion' }); return null },
+    async compactPressure() { calls.push({ kind: 'compactPressure' }); return null },
+  }
+  const session = id => ({
+    id,
+    seq: 1,
+    requestHeader: () => ({ config: { provider: 'fixture-provider', model: 'fixture-model' } }),
+  })
+  const backgroundAgent = { session: session('bg-1'), phase: { kind: 'idle' } }
+  const foregroundAgent = { session: session('story-1'), phase: { kind: 'idle' } }
+  const background = {
+    parentSessionId: 'story-1',
+    selection: { provider: 'fixture-provider', model: 'fixture-model' },
+    maxTokens: 128,
+    task: 'background',
+  }
+  const chats = {
+    'story-1': {
+      id: 'story-1', mode: 'story', sessionId: 'story-1',
+      timeline: { branchId: 'main', revision: 0, participants: { background: { sessionId: 'bg-1' } } },
+    },
+  }
+  const meter = { measure: () => ({ totalTokens: 600 }), estimateMessage: () => 0 }
+  const deps = {
+    agentRegistry: { get: () => null },
+    agentDefaultModel: {},
+    sessionStore: { get: () => null },
+    foregroundSessionHost: {},
+    wholeReads: { allow: async (_label, work) => work() },
+    readTavernSettings: async () => ({ contextCompaction: policy }),
+    runtimePrompt: null,
+    chatForSession: async id => chats[id] ? structuredClone(chats[id]) : null,
+    chatHeaderForSession: async id => chats[id] ? structuredClone(chats[id]) : null,
+    sessionStateForSession: async id => chats[id] ? structuredClone(chats[id]) : null,
+    taskStateReader: { forSession: async () => null },
+    chatPersistence: { readSlice: async () => ({ chat: null }) },
+    updateChat: async (id, mutate) => {
+      const next = mutate(structuredClone(chats[id]))
+      if (next) chats[id] = next
+      return chats[id]
+    },
+    updateChatHeader: async () => {},
+    sessionSignals: { publish() {} },
+    storyEvents: { emit() {} },
+    backgroundTasks: {
+      activity: () => ({ role: '', phase: 'idle', busy: false }),
+      exclusive: async (_id, work) => work(),
+    },
+    backgroundAgentRunner: {
+      requestContext: id => id === 'bg-1' ? background : null,
+      owns: id => id === 'bg-1',
+      compact: async id => { calls.push({ kind: 'compact', id }); return { message: 'done' } },
+    },
+    getPluginApi: async () => null,
+    queueSettlement: async () => {},
+  }
+  const ctx = {
+    effect(setup) { setup() },
+    on() {},
+    get(name) {
+      if (name === 'agentPresets') return { serviceFor: () => engine }
+      if (name === 'tokenMeter') return meter
+      return undefined
+    },
+    llm: { resolveModelInfo: async () => ({ context: { contextWindow: 1000 }, defaultMaxTokens: 128 }) },
+    logger: { warn() {} },
+  }
+  const installed = installTavernCompaction(ctx, deps)
+  return {
+    calls, engine, backgroundAgent, foregroundAgent, installed,
+    setPolicy(value) { policy = value },
+  }
+}
+
+test('foreground off blocks story pressure and overflow recovery', async () => {
+  const h = fixture({ foreground: { mode: 'off' }, background: { mode: 'manual' } })
+  await h.installed.configureAgentCompaction(h.foregroundAgent)
+  assert.equal(await h.engine.compactIfNeeded(h.foregroundAgent, 'pressure'), null)
+  assert.equal(await h.engine.compactIfNeeded(h.foregroundAgent, 'context-overflow'), null)
+  assert.deepEqual(h.calls, [])
+})
+
+test('story background off blocks pressure and overflow, while manual and rounds keep overflow rescue', async () => {
+  const off = fixture({ foreground: { mode: 'off' }, background: { mode: 'off' } })
+  await off.installed.configureAgentCompaction(off.backgroundAgent)
+  assert.equal(await off.engine.compactIfNeeded(off.backgroundAgent, 'pressure'), null)
+  assert.equal(await off.engine.compactIfNeeded(off.backgroundAgent, 'context-overflow'), null)
+  assert.deepEqual(off.calls, [])
+
+  for (const mode of ['manual', 'rounds']) {
+    const h = fixture({ foreground: { mode: 'off' }, background: { mode } })
+    await h.installed.configureAgentCompaction(h.backgroundAgent)
+    assert.equal(await h.engine.compactIfNeeded(h.backgroundAgent, 'pressure'), null)
+    assert.equal(await h.engine.compactIfNeeded(h.backgroundAgent, 'context-overflow'), null)
+    assert.deepEqual(h.calls, [{ kind: 'native', trigger: 'context-overflow' }])
+  }
+})
+
+test('story background percent uses its own input ratio instead of the native threshold', async () => {
+  const h = fixture({ foreground: { mode: 'off' }, background: { mode: 'percent', percent: 60 } })
+  await h.installed.configureAgentCompaction(h.backgroundAgent)
+  await h.engine.compactIfNeeded(h.backgroundAgent, 'pressure')
+  assert.deepEqual(h.calls, [{ kind: 'native', trigger: 'context-overflow' }])
+  h.setPolicy({ foreground: { mode: 'off' }, background: { mode: 'percent', percent: 61 } })
+  h.calls.length = 0
+  await h.engine.compactIfNeeded(h.backgroundAgent, 'pressure')
+  assert.deepEqual(h.calls, [], '600/1000 is below 61%')
+})
+
+test('story background percent overflow still recovers at the provider boundary', async () => {
+  const h = fixture({ foreground: { mode: 'off' }, background: { mode: 'percent', percent: 60 } })
+  await h.installed.configureAgentCompaction(h.backgroundAgent)
+  assert.equal(await h.engine.compactIfNeeded(h.backgroundAgent, 'context-overflow'), null)
+  assert.deepEqual(h.calls, [{ kind: 'native', trigger: 'context-overflow' }])
+})
+
+test('native manual compaction is blocked when both sides are off', async () => {
+  const h = fixture({ foreground: { mode: 'off' }, background: { mode: 'off' } })
+  await h.installed.configureAgentCompaction(h.foregroundAgent)
+  assert.equal(await h.engine.compactNow(h.foregroundAgent, new AbortController().signal), null)
+  assert.deepEqual(h.calls, [])
+
+  const background = fixture({ foreground: { mode: 'off' }, background: { mode: 'off' } })
+  await background.installed.configureAgentCompaction(background.backgroundAgent)
+  assert.equal(await background.engine.compactNow(background.backgroundAgent, new AbortController().signal), null)
+  assert.deepEqual(background.calls, [])
+})
+
+test('background off blocks model-switch pressure compaction', async () => {
+  const h = fixture({ foreground: { mode: 'rounds', rounds: 20 }, background: { mode: 'off' } })
+  await h.installed.configureAgentCompaction(h.backgroundAgent)
+  await h.engine.compactPressure(h.backgroundAgent, { provider: 'fixture-provider', model: 'fixture-model' }, new AbortController().signal, true)
+  assert.deepEqual(h.calls, [])
+})

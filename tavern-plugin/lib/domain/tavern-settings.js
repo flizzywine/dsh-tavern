@@ -1,4 +1,4 @@
-import { compactionPolicy } from './auto-compaction.js'
+import { compactionPolicy, contextCompactionPolicy } from './auto-compaction.js'
 import { normalizeBackgroundModel } from './background-model-selection.js'
 import { applyCardPersonaChange, presentCardPersonas } from './card-personas.js'
 import { applyModelPresetChange, applyModelPresetToDefaults, findModelPreset, readModelPresets } from './model-presets.js'
@@ -546,7 +546,38 @@ export function applyTavernSettingsPatch(current, patch) {
     if (input.viewTabs === null) delete next.viewTabs
     else next.viewTabs = viewTabs(input.viewTabs)
   }
-  if (Object.hasOwn(input, 'contextCompaction')) next.contextCompaction = { ...compactionPolicy(input.contextCompaction), revision: Date.now() }
+  if (Object.hasOwn(input, 'contextCompaction')) {
+    const supplied = object(input.contextCompaction)
+    const current = contextCompactionPolicy(next.contextCompaction)
+    const changedAt = Math.max(Date.now(), Number(current.foreground.revision) + 1, Number(current.background.revision) + 1)
+    const nested = Object.hasOwn(supplied, 'foreground') || Object.hasOwn(supplied, 'background')
+    if (!nested) {
+      const legacy = compactionPolicy(supplied)
+      next.contextCompaction = {
+        foreground: { ...legacy, revision: changedAt },
+        background: { mode: legacy.mode, rounds: legacy.rounds, percent: legacy.percent, revision: changedAt },
+      }
+    } else {
+      const side = (name, value) => {
+        if (value === undefined) return current[name]
+        const normalized = name === 'foreground'
+          ? compactionPolicy(value)
+          : (() => {
+            const item = compactionPolicy({ ...object(value), retainRounds: compactionPolicy({}).retainRounds })
+            return { mode: item.mode, rounds: item.rounds, percent: item.percent, revision: item.revision }
+          })()
+        const { revision: ignored, ...fields } = normalized
+        const { revision: _currentRevision, ...currentFields } = current[name]
+        return JSON.stringify(fields) === JSON.stringify(currentFields)
+          ? current[name]
+          : { ...fields, revision: changedAt }
+      }
+      next.contextCompaction = {
+        foreground: side('foreground', supplied.foreground),
+        background: side('background', supplied.background),
+      }
+    }
+  }
   if (Object.prototype.hasOwnProperty.call(input, 'backgroundTasks')) {
     next.backgroundTasks = normalizeConfiguredBackgroundTasks({ ...normalizeBackgroundTasks(next.backgroundTasks), ...object(input.backgroundTasks) })
   }
@@ -676,7 +707,7 @@ export function presentTavernSettings(document, defaults) {
     polishModel: normalizeBackgroundModel(object(document).polishModel),
     defaultWorkbenchModel: normalizeBackgroundModel(object(document).defaultWorkbenchModel),
     defaultCompactionModel: normalizeBackgroundModel(object(document).defaultCompactionModel),
-    contextCompaction: compactionPolicy(object(document).contextCompaction),
+    contextCompaction: contextCompactionPolicy(object(document).contextCompaction),
     debugViewEnabled,
     showPlayProcess: debugViewEnabled,
     hideContextAndReasoning: !debugViewEnabled,
