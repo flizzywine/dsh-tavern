@@ -32,6 +32,85 @@ test('percent mode, unknown capacity, no-progress suppression and branch reset',
   h.round(1); await h.run(); assert.equal(h.calls.length, 4)
 })
 
+for (const status of ['succeeded', 'failed']) test(`a late clerk preserves the foreground ${status} check and warning`, async () => {
+  const h = fixture()
+  h.deps.strategy = async () => ({ foreground: { mode: 'percent', percent: 80 }, background: { mode: 'rounds', rounds: 1 } })
+  delete h.chat.timeline.participants.background
+  h.pressure = 0
+  await h.run()
+  h.round(1)
+  h.pressure = 90
+  if (status === 'failed') h.fail = 'foreground'
+  await h.run()
+  assert.deepEqual(h.calls, ['foreground'])
+  const warning = h.chat.contextCompaction.warning
+  assert.ok(warning)
+  h.chat.timeline.participants.background = { sessionId: 'back' }
+  await h.run()
+  await h.run()
+  assert.deepEqual(h.calls, ['foreground', 'background'])
+  assert.equal(h.chat.contextCompaction.warning, warning)
+  assert.equal(h.chat.contextCompaction.sideChecks.foreground.last.status, status)
+})
+
+test('closing a strategy during settlement blocks dispatch and leaves manual compaction available', async () => {
+  const h = fixture()
+  let strategy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'off' } }
+  h.deps.strategy = async () => strategy
+  await h.run()
+  h.round(1)
+  h.activity = { role: 'settlement', phase: 'pending' }
+  h.deps.settle = async () => {
+    strategy = { foreground: { mode: 'off' }, background: { mode: 'off' } }
+    h.activity = {}
+  }
+  assert.equal(await h.run(), null)
+  assert.deepEqual(h.calls, [])
+  assert.equal(h.blocked(), false)
+  assert.equal((await h.run({ manual: true })).status, 'completed')
+  assert.deepEqual(h.calls, ['foreground', 'background'])
+})
+
+test('closing during dispatch preserves work already sent and skips an unsent side', async () => {
+  const h = fixture()
+  let strategy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'rounds', rounds: 1 } }
+  h.deps.strategy = async () => strategy
+  await h.run()
+  h.round(1)
+  let release
+  const sent = new Promise(resolve => { release = resolve })
+  h.deps.checkpoint = async target => { if (target === 'back') await sent; return 7 }
+  h.deps.compact = async (_target, side) => {
+    h.calls.push(side)
+    strategy = { foreground: { mode: 'off' }, background: { mode: 'off' } }
+    release()
+    return { message: 'done' }
+  }
+  const result = await h.run()
+  assert.deepEqual(h.calls, ['foreground'])
+  assert.equal(result.foreground.status, 'succeeded')
+  assert.equal(result.background.status, 'skipped')
+  assert.equal(h.blocked(), false)
+})
+
+test('a recovered legacy dispatching side is reconciled while a pending side obeys off', async () => {
+  const h = fixture()
+  h.policy = { mode: 'rounds', rounds: 1 }
+  await h.run()
+  h.round(1)
+  await h.run()
+  h.calls.length = 0
+  Object.assign(h.chat.contextCompaction.operation, {
+    status: 'running', foreground: { status: 'dispatching', before: 6 }, background: { status: 'pending' },
+  })
+  h.deps.strategy = async () => ({ foreground: { mode: 'off' }, background: { mode: 'off' } })
+  const result = await h.run()
+  assert.deepEqual(h.calls, [])
+  assert.equal(result.foreground.status, 'succeeded')
+  assert.equal(result.background.status, 'skipped')
+  assert.equal(h.blocked(), false)
+})
+
 test('manual retry joining an automatic failure suppression still retries the failed side', async () => {
   const h = fixture(); h.policy = { mode: 'rounds', rounds: 1 }; await h.run(); h.round(1)
   h.fail = 'background'; await h.run(); h.fail = ''

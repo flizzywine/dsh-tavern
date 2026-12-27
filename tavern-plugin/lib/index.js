@@ -3719,7 +3719,7 @@ export async function apply(ctx, config) {
     chatForSession: hookChatForSession,
     chatHeaderForSession,
     chatOverflowCompaction: async (sessionId, { agent, signal }) => {
-      const result = await compactChatForeground(sessionId, { agent, signal, retainRoundsOverride: 0 })
+      const result = await compactChatForeground(sessionId, { agent, signal, retainRoundsOverride: 0, trigger: 'context-overflow' })
       if (result?.changed) await autoCompaction.recordForeground(sessionId).catch(() => {})
       return result
     },
