@@ -340,7 +340,7 @@ export function RegexLibraryTabUi(m: Model) {
       <IconButton name="refresh" size="sm" label={t('common.38108eaa', '刷新')} disabled={busy} onClick={() => { void m.load() }} />
       <IconButton name="upload" size="sm" label={t('common.60e2bcad', '导入')} disabled={busy} onClick={() => importInput.current?.click()} />
       <IconButton name="download" size="sm" label={t('common.18889679', '导出')} disabled={busy} onClick={m.exportAll} />
-      <Button size="sm" variant="primary" icon={<Icon name="plus" size={14} />} disabled={busy || !!newDraft} onClick={m.startNew}>
+      <Button size="sm" variant="primary" disabled={busy || !!newDraft} onClick={m.startNew}>
         {t('common.0cda8d1c', '新建')}
       </Button>
     </Inline>

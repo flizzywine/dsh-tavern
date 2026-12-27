@@ -90,7 +90,7 @@ export function ProviderRoutingUi(m: Model) {
       <Inline justify="between"><Text variant="bodyStrong">{onlyLabel}</Text>
         {activeEntry.only.length > 0 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => m.clear(m.activeModel)}>{tr('providerRouting.clearAll', '清空')}</Button>}
       </Inline>
-      {activeEntry.only.length ? <Inline>{activeEntry.only.map(id => <Inline key={id} gap={4}>
+      {activeEntry.only.length ? <Inline>{activeEntry.only.map(id => <Inline key={id} gap={4} wrap={false}>
         <Text>{id}</Text><IconButton name="close" label={tr('providerRouting.removeUpstream', '移除 {p0}', { p0: id })} size="sm" disabled={busy} onClick={() => m.handleRemoveOnly(id)} />
       </Inline>)}</Inline> : <Text variant="caption" tone="secondary">{tr('providerRouting.emptyHint', '未配置固定上游；将按渠道默认策略自动路由。')}</Text>}
       <ActionInput aria-label={onlyLabel} value={m.manualInput} disabled={busy || !m.activeModel}

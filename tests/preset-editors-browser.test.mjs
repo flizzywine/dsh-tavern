@@ -36,3 +36,21 @@ test('预设子页在窄栏中保存单条提示词和性格，其他草稿不�
   assert.equal(calls.find(c => c.method === 'manageCardPersona').args.text, '新性格')
   assert.ok(await page.locator('.dt-page').evaluate(el => el.scrollWidth <= el.clientWidth))
 })
+
+test('320px 预设库保留长标题的编辑入口，缺少正则计数时显示零', async t => {
+  const preset = { title: '白塔港长篇叙事与多角色互动世界观设定（冬季特别修订版）', path: 'a.json', valid: true, recognized: true }
+  const { page } = await openTavernSettings(t, {
+    section: 'dsh-tavern: preset library',
+    desktopTheme: true,
+    sessionId: 's',
+    contextOptions: { viewport: { width: 320, height: 620 } },
+    respond: method => method === 'listPresets' ? { activePresetPath: preset.path, presets: [preset] } : {},
+  })
+  await page.getByText('酒馆预设', { exact: true }).first().click()
+  await page.getByText(/正则 0/).first().waitFor()
+  const edit = page.getByRole('button', { name: '编辑当前预设' })
+  assert.ok(await edit.isEnabled())
+  const box = await edit.boundingBox()
+  assert.ok(box && box.x >= 0 && box.x + box.width <= 320)
+  assert.doesNotMatch(await page.locator('main').innerText(), /undefined/)
+})

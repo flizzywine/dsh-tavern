@@ -281,9 +281,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
           >
             {tGlobal('skills.b44d3227', '导入 Skill')}
           </Button>
-          <Button size="sm" disabled={busy} icon={<Icon name="refresh" size={14} />} onClick={() => void run(refresh)}>
-            {tGlobal('common.38108eaa', '刷新')}
-          </Button>
+          <IconButton name="refresh" size="sm" label={tGlobal('common.38108eaa', '刷新')} disabled={busy} onClick={() => void run(refresh)} />
         </PanelHeader>
         {error && <Alert tone="error">{error}</Alert>}
         {notice && <Text role="status" variant="caption" tone="secondary">{notice}</Text>}

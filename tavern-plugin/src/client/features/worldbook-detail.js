@@ -890,10 +890,10 @@
 					help: (globalThis.__dshTavernT?.("worldbookDetail.0a79e5df") ?? "所有人物卡都使用这本书。新对话直接生效；已有对话要重新载入人物卡和世界书，这会覆盖对话里对世界书的修改。") },
 					h(kit.Switch, { label: (globalThis.__dshTavernT?.("common.3af2ad9a") ?? "全局生效"), checked: props.globalEnabled, disabled: props.busy, onCheckedChange: props.onToggleGlobal })) : null,
 				h(kit.SettingRow, {
-						key: "channel", title: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"),
+						key: "channel", layout: "vertical", title: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"),
 						helpLabel: (globalThis.__dshTavernT?.("worldbookDetail.6dd1e0cf") ?? "整本注入位置 说明") , help: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c9643c9c", { p0: WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] }) : ("设置本书常驻条目的全局默认注入位置（选「跟随当前世界书全局设置」的常驻条目会自动跟随；单独覆盖过的条目保留自身设置）。当前默认：" + WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] + "。非常驻条目统一在命中触发词后注入尾部。"))
 				},
-						h(kit.Segmented, { size: "sm", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"),
+						h(kit.Segmented, { fullWidth: true, size: "sm", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"),
 						 options: WORLD_BOOK_CHANNEL_OPTIONS, value: currentBookChannel, disabled: pending > 0, onValueChange: applyBookChannel })),
 					h(InlineField, { key: "description", kind: "text", multiline: true, lines: true, wide: true, hideEmpty: true, label: (globalThis.__dshTavernT?.("common.26670dda") ?? "说明"), value: draft.description || "",
 						onCommit: function (value) { return saveMeta("description", value); } }));
