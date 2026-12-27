@@ -6,7 +6,13 @@
 		}
 		function worldBookLampPatch(mode) { return mode === "off" ? { enabled: false } : mode === "on" ? { enabled: true } : { enabled: true, constant: mode === "constant" }; }
 		const WORLD_BOOK_LAMP_WORDS = { constant: (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻"), keyword: (globalThis.__dshTavernT?.("worldbookLibrary.6d17ba0f") ?? "非常驻"), on: (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用"), off: (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用") };
-		// The entry list in groups — 常驻 · 非常驻 · 禁用 · 仅后台变量更新 · 程序管理 — each in the book's order; `filter` keeps one lamp.
+		function worldBookEntryTag(entry) {
+			if (!entry || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry)) return "";
+			const title = String(entry.comment || entry.title || "").trim();
+			const match = title.match(/^\[([a-zA-Z0-9_\-\u4e00-\u9fa5]{1,32})\]/);
+			return match ? match[1] : "";
+		}
+		// The entry list in groups — 常驻 · 非常驻 · 禁用 · 仅后台变量更新 · 程序管理 · 以及按标题 [tag] 自动分组 — each in the book's order; `filter` keeps one lamp.
 		function groupWorldBookEditorEntries(entries, query, filter) {
 			const groups = { constant: [], keyword: [], off: [], background: [], code: [] };
 			const needle = String(query || "").trim().toLocaleLowerCase();
@@ -14,7 +20,15 @@
 				const background = isMvuUpdateEntry(entry), code = isMvuCodeEntry(entry), lamp = worldBookEntryLamp(entry);
 				if (filter && filter !== "all" && (background || code || lamp !== filter)) continue;
 				if (needle && ![entry.comment, entry.title, entry.content, ...(entry.primaryKeys || []), ...(entry.secondaryKeys || [])].join("\n").toLocaleLowerCase().includes(needle)) continue;
-				groups[code ? "code" : background ? "background" : lamp].push({ entry: entry, index: index });
+				let groupKey = code ? "code" : background ? "background" : lamp;
+				if (!code && !background) {
+					const tag = worldBookEntryTag(entry);
+					if (tag) {
+						groupKey = "tag:" + tag.toLocaleLowerCase();
+						if (!groups[groupKey]) groups[groupKey] = [];
+					}
+				}
+				groups[groupKey].push({ entry: entry, index: index });
 			}
 			return groups;
 		}
@@ -53,6 +67,29 @@
 			{ key: "off", title: (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用"), help: (globalThis.__dshTavernT?.("worldbookLibrary.97d3218a") ?? "不参与游玩。") },
 			{ key: "background", title: (globalThis.__dshTavernT?.("worldbookLibrary.0c3859c5") ?? "仅后台变量更新"), help: WORLD_BOOK_BACKGROUND_HELP },
 			{ key: "code", title: "程序管理", help: WORLD_BOOK_CODE_HELP }];
+		const WORLD_BOOK_TAG_GROUP_META = {
+			world_event: { title: "世界事件", help: "标记为 [world_event] 的条目，供世界事件引擎按条件与权重读取。" },
+			tool_module: { title: "工具模块", help: "标记为 [tool_module] 的条目，按条件动态挂载为万能工具可用模块。" },
+			initvar: { title: "初始变量", help: "标记为 [initvar] 的条目，定义对局初始变量快照。" }
+		};
+		function worldBookEditorGroupDefs(groups) {
+			const defs = WORLD_BOOK_ENTRY_GROUPS.slice();
+			const seen = new Set(defs.map(function (item) { return item.key; }));
+			for (const key of Object.keys(groups || {})) {
+				if (seen.has(key) || !key.startsWith("tag:")) continue;
+				seen.add(key);
+				const tagKey = key.slice(4);
+				const firstEntry = (groups[key] && groups[key][0] && groups[key][0].entry) || null;
+				const rawTag = (firstEntry && worldBookEntryTag(firstEntry)) || tagKey;
+				const meta = WORLD_BOOK_TAG_GROUP_META[tagKey];
+				defs.push({
+					key: key,
+					title: meta ? meta.title : "[" + rawTag + "]",
+					help: meta ? meta.help : ("按标题标签 [" + rawTag + "] 自动分组的条目。")
+				});
+			}
+			return defs;
+		}
 		const WORLD_BOOK_ENTRY_FILTERS = [["all", (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ["constant", (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻")], ["keyword", (globalThis.__dshTavernT?.("worldbookLibrary.6d17ba0f") ?? "非常驻")], ["off", (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用")]];
 
 		const WORLD_BOOK_SORT_STORAGE_KEY = "dsh-tavern-worldbook-sort";

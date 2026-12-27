@@ -108,3 +108,31 @@ test('局内世界书列表与详情正确渲染程序门控徽章（程序开�
   const noticePlain = openedPlain.nodes().find(node => node.props && node.props.className === 'dsh-wbd-gate-notice')
   assert.equal(noticePlain, undefined, '非门控条目不显示门控提示')
 })
+
+test('世界书详情按标题 [tag] 自动分组（世界事件 / 工具模块 / 初始变量 / 自定义 tag）', () => {
+  const entries = [
+    { ref: 'init', comment: '[initvar] 初始状态', content: '{}', enabled: false, constant: false },
+    { ref: 'mvu', comment: '[mvu_update] 变量更新', content: '规则', enabled: true, constant: true },
+    { ref: 'const', comment: '青云宗设定', content: '常驻设定', enabled: true, constant: true },
+    { ref: 'kw', comment: '宗门·炼丹房', content: '地点设定', enabled: true, constant: false },
+    { ref: 'ev1', comment: '[world_event] 野外·紫心草', content: 'when: true\n---\n事件1', enabled: true, constant: false },
+    { ref: 'ev2', comment: '[world_event] 野外·赤眼妖狼', content: 'when: true\n---\n事件2', enabled: true, constant: false },
+    { ref: 'mod', comment: '[tool_module] 炼丹炉', content: 'when: true\n---\n模块', enabled: true, constant: false },
+    { ref: 'dag', comment: '[plot_dag] 第一章·入宗', content: 'when: true\n---\n主线', enabled: true, constant: false }
+  ]
+  const page = mountWorldBookDetail({ displayName: '修仙模拟器', entries }, { open: false })
+  const groups = page.nodes().filter(node => node.tag === page.ui.StageSection && node.props.className === 'dsh-wbd-group')
+  const rows = title => {
+    const group = groups.find(node => node.props.title === title)
+    return group ? group.children.flatMap(function walk(node) { return !node || typeof node !== 'object' ? [] : node.tag === page.components.WorldBookEntryRow ? [node.props.entry.ref] : node.children.flatMap(walk) }) : []
+  }
+
+  assert.deepEqual(groups.map(node => node.props.title), ['常驻', '非常驻', '仅后台变量更新', '初始变量', '世界事件', '工具模块', '[plot_dag]'])
+  assert.deepEqual(rows('常驻'), ['const'])
+  assert.deepEqual(rows('非常驻'), ['kw'])
+  assert.deepEqual(rows('仅后台变量更新'), ['mvu'])
+  assert.deepEqual(rows('初始变量'), ['init'])
+  assert.deepEqual(rows('世界事件'), ['ev1', 'ev2'])
+  assert.deepEqual(rows('工具模块'), ['mod'])
+  assert.deepEqual(rows('[plot_dag]'), ['dag'])
+})
