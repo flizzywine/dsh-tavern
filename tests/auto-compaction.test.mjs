@@ -139,6 +139,52 @@ test('changing only background policy clears warning when no foreground receipt 
   assert.equal(h.chat.contextCompaction.warning, '')
 })
 
+test('changing only background policy clears a stale background failure warning while keeping foreground success', async () => {
+  const h = fixture()
+  h.round(1)
+  const policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: [], backgroundBaseline: [],
+  }
+  h.fail = 'background'
+  await h.run()
+  assert.match(h.chat.contextCompaction.warning, /后台：fixture failure/)
+  h.fail = ''
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'off' } }
+  assert.equal(await h.run(), null)
+  assert.equal(h.chat.contextCompaction.operation.status, 'completed')
+  assert.equal(h.chat.contextCompaction.operation.background.status, 'skipped')
+  assert.doesNotMatch(h.chat.contextCompaction.warning, /后台|fixture failure/)
+})
+
+test('changing only foreground policy clears a stale foreground failure warning while keeping background success', async () => {
+  const h = fixture()
+  h.round(1)
+  const policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: [], backgroundBaseline: [],
+  }
+  h.fail = 'foreground'
+  await h.run()
+  assert.match(h.chat.contextCompaction.warning, /前台：fixture failure/)
+  h.fail = ''
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'off' }, background: { mode: 'rounds', rounds: 1 } }
+  assert.equal(await h.run(), null)
+  assert.equal(h.chat.contextCompaction.operation.status, 'completed')
+  assert.equal(h.chat.contextCompaction.operation.foreground.status, 'skipped')
+  assert.doesNotMatch(h.chat.contextCompaction.warning, /前台|fixture failure/)
+})
+
 test('background native compaction records its baseline while another operation is running', async () => {
   const h = fixture()
   h.round(1); h.round(2)

@@ -155,10 +155,11 @@ export function createAutoCompaction(deps) {
         chat = await save(chat.id, old => {
           const previous = old.operation
           let operation = previous
-          let keepWarning = Boolean(old.warning)
+          let warning = old.warning || ''
+          const failureWarning = side => `上下文压缩未全部完成。${side}：${previous[side === '前台' ? 'foreground' : 'background'].message || '压缩失败'} 请根据具体原因处理。`
           if (foregroundChanged && backgroundChanged) {
             operation = null
-            keepWarning = false
+            warning = ''
           } else if (foregroundChanged) {
             // Only invalidate foreground's receipt/suppression; keep a
             // background receipt so manual joins can reuse it and failures stay
@@ -174,9 +175,10 @@ export function createAutoCompaction(deps) {
                 foreground: { status: 'skipped' },
                 receiptReuse: true,
               }
+              warning = previous.background.status === 'succeeded' ? '' : failureWarning('后台')
             } else {
               operation = null
-              keepWarning = false
+              warning = ''
             }
           } else {
             // Only invalidate background's receipt/suppression; keep foreground's
@@ -188,7 +190,9 @@ export function createAutoCompaction(deps) {
             operation = keep
               ? { ...previous, status: foregroundStatus === 'failed' ? 'failed' : 'completed', background: { status: 'skipped' }, receiptReuse: true }
               : null
-            if (!keep) keepWarning = false
+            if (!keep) warning = ''
+            else if (foregroundStatus === 'failed') warning = failureWarning('前台')
+            else if (previous.status !== 'completed') warning = ''
           }
           return {
             ...old,
@@ -199,7 +203,7 @@ export function createAutoCompaction(deps) {
             baseline: foregroundChanged ? rounds : (old.baseline || rounds),
             backgroundBaseline: backgroundChanged ? rounds : (old.backgroundBaseline || rounds),
             operation,
-            warning: keepWarning ? old.warning : '',
+            warning,
           }
         })
         state = chat.contextCompaction || {}
