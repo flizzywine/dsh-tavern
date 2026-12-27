@@ -532,9 +532,13 @@
             if ((fg && fg.status === "skipped" || noHistory) && (!operation.backgroundSessionId || !bg || bg.status === "skipped")) {
                 return (globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情");
             }
-            return operation && operation.backgroundSessionId
+            const foregroundDone = Boolean(fg && fg.status === "succeeded");
+            const backgroundDone = Boolean(bg && bg.status === "succeeded");
+            return backgroundDone && foregroundDone
                 ? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩")
-                : (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
+                : backgroundDone
+                    ? (globalThis.__dshTavernT?.("playControls.compactionBackgroundDone") ?? "后台已压缩")
+                    : (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩");
         }
         async function executeSessionCompaction(sessionId, currentOperation) {
             if (!sessionId) throw new Error((globalThis.__dshTavernT?.("requestContext.75dec812") ?? "当前会话未就绪"));
@@ -1768,8 +1772,8 @@
                             !compactError && (effectiveCompacting || compactNotice)
                                 ? h("p", { className: "dsh-ctx-sheet-note", role: "status" }, effectiveCompacting ? (globalThis.__dshTavernT?.("playControls.ebc6b0d8") ?? "正在压缩前后台上下文…") : compactNotice)
                                 : null),
-                        h("div", { className: "dsh-ctx-sheet-sticky" },
-                            h("button", {
+                        (latest.meta?.compactionEnabled !== false || focusKey) ? h("div", { className: "dsh-ctx-sheet-sticky" },
+                            latest.meta?.compactionEnabled === false ? null : h("button", {
                                 type: "button",
                                 className: "dsh-ctx-action-btn",
                                 disabled: effectiveCompacting,
@@ -1781,7 +1785,7 @@
                                     className: "dsh-ctx-action-btn is-primary",
                                     onClick: () => openSheetDetail(focusKey)
                                 }, summary?.firstBreakKey ? (globalThis.__dshTavernT?.("requestContext.f6fb7862") ?? "查看断层原文 ›") : (globalThis.__dshTavernT?.("requestContext.1b95d4c7") ?? "查看重点原文 ›"))
-                                : null))
+                                : null) : null)
                     : h(React.Fragment, null,
                         h("div", { className: "dsh-ctx-sheet-subhead" },
                             h("button", {

@@ -437,6 +437,7 @@ export function createAutoCompaction(deps) {
             ...old,
             operation: structuredClone(nextOp),
             ...(nextOp.foreground?.status === 'succeeded' && nextOp.rounds ? { baseline: nextOp.rounds } : {}),
+            ...(nextOp.background?.status === 'succeeded' && nextOp.rounds ? { backgroundBaseline: nextOp.rounds } : {}),
             warning
           }
         })

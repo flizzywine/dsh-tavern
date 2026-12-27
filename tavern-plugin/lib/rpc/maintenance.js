@@ -164,8 +164,8 @@ export function createMaintenanceHandlers(deps) {
       const work = (async () => {
         const background = backgroundAgentRunner.requestContext(sessionId)
         const session = sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session
-        // 仅读取定位 chatId 与解析后台模型所需的 4 个极窄头字段，避免每次刷新上下文面板都全历史扫描 sessionSummaries。
-        const requestContextHeaderFields = ['id', 'modelSetVersion', 'backgroundModelRevision', 'backgroundModelSelection']
+        // 仅读取定位 chatId、判断会话模式与解析后台模型所需的 5 个极窄头字段，避免每次刷新上下文面板都全历史扫描 sessionSummaries。
+        const requestContextHeaderFields = ['id', 'mode', 'modelSetVersion', 'backgroundModelRevision', 'backgroundModelSelection']
         const readContextChat = typeof chatHeaderForSession === 'function'
           ? id => chatHeaderForSession(id, requestContextHeaderFields)
           : sessionStateForSession
@@ -186,9 +186,9 @@ export function createMaintenanceHandlers(deps) {
         const compactionPolicy = contextCompaction
           ? (effectiveScope === 'background' ? contextCompaction.background : contextCompaction.foreground)
           : null
-        const compactionEnabled = contextCompaction
-          ? !(contextCompaction.foreground?.mode === 'off' && contextCompaction.background?.mode === 'off')
-          : true
+        const compactionEnabled = !['story', 'script'].includes(chat?.mode)
+          || !contextCompaction
+          || !(contextCompaction.foreground?.mode === 'off' && contextCompaction.background?.mode === 'off')
         const reqProvider = record && !record.unchanged ? (record.provider || record.request?.provider) : ''
         const reqModel = record && !record.unchanged ? (record.model || record.request?.model) : ''
         let route = (reqProvider && reqModel)

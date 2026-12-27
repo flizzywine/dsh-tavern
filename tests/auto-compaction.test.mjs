@@ -20,7 +20,8 @@ function fixture() {
   let service = createAutoCompaction(deps)
   return { calls, deps, get chat() { return chat }, set policy(v) { policy = v }, set activity(v) { activity = v }, set pressure(v) { pressure = v }, set fail(v) { fail = v },
     run: options => service.run('front', options), round(n) { chat.messages.push({ role: 'assistant', turn: n }) },
-    restart() { service = createAutoCompaction(deps) }, blocked: () => service.blocked(chat) }
+    restart() { service = createAutoCompaction(deps) }, blocked: () => service.blocked(chat),
+    recoverOrphaned: (ids, options) => service.recoverOrphaned(ids, options) }
 }
 
 test('percent mode, unknown capacity, no-progress suppression and branch reset', async () => {
@@ -46,6 +47,26 @@ test('foreground off still runs background rounds on its own baseline', async ()
   assert.deepEqual(h.chat.contextCompaction.backgroundBaseline, ['1'])
   await h.run()
   assert.deepEqual(h.calls, ['background'], 'background count advances without foreground participation')
+})
+
+test('recovering an orphaned completed background operation advances its baseline without recompressing', async () => {
+  const h = fixture()
+  h.round(1); h.round(2)
+  h.chat.contextCompaction = {
+    backgroundBaseline: [],
+    operation: {
+      id: 'orphan', status: 'running', startedAt: 1, rounds: ['1', '2'],
+      foreground: { status: 'skipped', sessionId: 'front' },
+      background: { status: 'succeeded', sessionId: 'back' }
+    }
+  }
+  h.deps.readMetadataById = async id => id === 'chat' ? structuredClone(h.chat) : null
+  h.policy = { foreground: { mode: 'off' }, background: { mode: 'rounds', rounds: 1 } }
+  assert.equal(await h.recoverOrphaned(['chat'], { startedBefore: 10 }), 1)
+  assert.equal(h.chat.contextCompaction.operation.status, 'completed')
+  assert.deepEqual(h.chat.contextCompaction.backgroundBaseline, ['1', '2'])
+  await h.run()
+  assert.deepEqual(h.calls, [], 'recovered rounds do not run background compaction again')
 })
 
 test('background manual skips automatic rounds and off skips manual work', async () => {

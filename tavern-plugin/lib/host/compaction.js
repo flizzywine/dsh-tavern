@@ -327,12 +327,14 @@ export function installTavernCompaction(ctx, {
         if (background.gameModeActor && !background.compactionPrompt) return null
         const member = await storyBackgroundMember(background, target.session.id)
         if (!member) {
-          // Members outside the story timeline keep the host's native compaction policy.
+          // Members outside the story timeline keep the host's native compaction policy,
+          // including the legacy manual-policy gate for automatic background compaction.
+          const automatic = contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode !== 'manual'
           return compactBackgroundIfNeeded({
             trigger,
             forced,
             native: fallback,
-            automatic: true,
+            automatic,
             pressure: () => measureBackgroundBudget({
               agent: target,
               background,

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { installTavernCompaction } from '../tavern-plugin/lib/host/compaction.js'
 
-function fixture(contextCompaction) {
+function fixture(contextCompaction, { nonStory = false } = {}) {
   const calls = []
   let policy = contextCompaction
   const engine = {
@@ -20,7 +20,7 @@ function fixture(contextCompaction) {
   const backgroundAgent = { session: session('bg-1'), phase: { kind: 'idle' } }
   const foregroundAgent = { session: session('story-1'), phase: { kind: 'idle' } }
   const background = {
-    parentSessionId: 'story-1',
+    parentSessionId: nonStory ? 'card-1' : 'story-1',
     selection: { provider: 'fixture-provider', model: 'fixture-model' },
     maxTokens: 128,
     task: 'background',
@@ -30,6 +30,7 @@ function fixture(contextCompaction) {
       id: 'story-1', mode: 'story', sessionId: 'story-1',
       timeline: { branchId: 'main', revision: 0, participants: { background: { sessionId: 'bg-1' } } },
     },
+    ...(nonStory ? { 'card-1': { id: 'card-1', mode: 'card', sessionId: 'card-1' } } : {}),
   }
   const meter = { measure: () => ({ totalTokens: 600 }), estimateMessage: () => 0 }
   const deps = {
@@ -142,4 +143,21 @@ test('background off blocks model-switch pressure compaction', async () => {
   await h.installed.configureAgentCompaction(h.backgroundAgent)
   await h.engine.compactPressure(h.backgroundAgent, { provider: 'fixture-provider', model: 'fixture-model' }, new AbortController().signal, true)
   assert.deepEqual(h.calls, [])
+})
+
+test('non-story background tasks keep upstream manual-policy gating and stay outside story off', async () => {
+  const manual = fixture({ foreground: { mode: 'off' }, background: { mode: 'manual' } }, { nonStory: true })
+  await manual.installed.configureAgentCompaction(manual.backgroundAgent)
+  assert.equal(await manual.engine.compactIfNeeded(manual.backgroundAgent, 'pressure'), null)
+  assert.deepEqual(manual.calls, [], 'manual background policy still suppresses automatic native compaction')
+
+  const automatic = fixture({ foreground: { mode: 'off' }, background: { mode: 'rounds', rounds: 1 } }, { nonStory: true })
+  await automatic.installed.configureAgentCompaction(automatic.backgroundAgent)
+  await automatic.engine.compactIfNeeded(automatic.backgroundAgent, 'pressure')
+  assert.deepEqual(automatic.calls, [{ kind: 'native', trigger: 'pressure' }], 'automatic background policy keeps native compaction')
+
+  const storyOff = fixture({ foreground: { mode: 'off' }, background: { mode: 'off' } }, { nonStory: true })
+  await storyOff.installed.configureAgentCompaction(storyOff.backgroundAgent)
+  await storyOff.engine.compactIfNeeded(storyOff.backgroundAgent, 'pressure')
+  assert.deepEqual(storyOff.calls, [{ kind: 'native', trigger: 'pressure' }], 'story off does not disable independent background tasks')
 })
