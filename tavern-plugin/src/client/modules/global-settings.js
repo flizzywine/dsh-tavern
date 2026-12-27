@@ -352,9 +352,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                         ? h(Row, { title: "移动界面", help: "实验功能。使用单栏阅读和独立输入区。可从工作台切回完整界面。" },
                             h(ActionButton, { disabled, onClick: async () => {
                                 if (!await askConfirm("页面将重新加载，请先保存草稿。舞台、附件及部分插件仍需使用完整界面。", { title: "体验移动界面？", confirmText: "切换" })) return;
-                                const url = new URL(window.location.href);
-                                url.searchParams.set("tavernShell", "mobile");
-                                window.location.replace(url.href);
+                                window.location.replace("/api/dsh-tavern/client-assets/mobile/index.html");
                             } }, "试用")) : null,
                     h(DebugSetting),
                     renderSlot("settings.tavern.appearance", {}),

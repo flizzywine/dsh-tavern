@@ -82,6 +82,7 @@ export async function isServerScriptSessionBusy(sessionId, {
 export function createServerScriptExecutor({
   handle,
   readHistory,
+  readResource,
   subscribeSignals,
   busy = () => false,
   lingerMs,
@@ -242,13 +243,20 @@ export function createServerScriptExecutor({
     const child = spawn(worker, [jsdomEntry], {
       env,
       execArgv,
-      stdio: ['ignore', 'ignore', 'pipe', 'ipc', readHistory ? 'pipe' : 'ignore'], serialization: 'advanced', windowsHide: true
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc', readHistory || readResource ? 'pipe' : 'ignore'], serialization: 'advanced', windowsHide: true
     })
     const record = { sessionId: id, child, demandedAt: Math.max(demandedAt, now()), stderr: '', stopSignals: () => {}, startTimer: null }
     records.set(id, record)
     if (child.stdio?.[4]) {
       // Synchronous legacy Helper reads can only address this worker's save.
-      serveTemplateHistoryPipe(child.stdio[4], ({ token, messageId }) => readSessionHistory(record, token, messageId, messageId))
+      serveTemplateHistoryPipe(child.stdio[4], async ({ token, messageId, kind }) => {
+        if (kind !== 'resource') return readSessionHistory(record, token, messageId, messageId)
+        if (readResource && records.get(id) === record && typeof token === 'string' && token.length <= 4096) {
+          const json = await readResource(id, token)
+          if (records.get(id) === record) return json
+        }
+        throw new Error('Resource unavailable')
+      })
     }
     starting.add(id)
     record.startTimer = setTimeout(() => finishStart(id, record), resolvedStartTimeoutMs)

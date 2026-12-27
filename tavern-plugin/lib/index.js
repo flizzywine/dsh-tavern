@@ -3575,6 +3575,7 @@ export async function apply(ctx, config) {
     serverScripts = createServerScriptExecutor({
       handle: (req, res) => tavernHttpHandle(req, res),
       readHistory: helperHistoryAccess.readForSession,
+      readResource: async (sessionId, token) => sessionResources.readForChat((await readSessionMap())[sessionId], token),
       // Keep the runtime through a whole settlement, not just one dispatched event.
       busy: serverScriptSessionBusy,
       subscribeSignals: (sessionId, listener) => sessionSignals.subscribe(sessionId, [], listener)

@@ -252,6 +252,7 @@ test('the card-script worker applies view deltas and reads deferred worldbooks o
   const reports = []
   const synchronize = createSessionViewSync()
   const resources = createSessionResourceAccess({ async read({ kind, revision }) {
+    if (kind === 'card') return { name: 'Fixture player' }
     worldbookReads.push(revision)
     assert.equal(kind, 'worldbook')
     return { name: 'Fixture book', entries: [{ uid: revision }] }
@@ -264,7 +265,7 @@ test('the card-script worker applies view deltas and reads deferred worldbooks o
       if (method === 'getSession') {
         requests.push(args)
         const view = {
-          chatId: 'fixture',
+          chatId: 'fixture', cardResourceAccess: resources.issue('fixture', revision, 'card'),
           tavernHelper: {
             chatId: 'fixture', messages: [], lifecycleRevision: 1, stateRevision: revision,
             worldbook: { name: 'Fixture book', resourceAccess: resources.issue('fixture', revision, 'worldbook') }
@@ -276,7 +277,7 @@ test('the card-script worker applies view deltas and reads deferred worldbooks o
               await replaceVariables({uid: book[0].uid}, {type: 'chat'});
             }
             eventOn(tavern_events.GENERATION_ENDED, recordBook);
-            void replaceVariables({loaded: getWorldbookNames()}, {type: 'chat'});
+            void replaceVariables({loaded: getWorldbookNames(), player: getCharData().name}, {type: 'chat'});
           ` }]
         }
         if (revision > 1) view.tavernHelper.messages = [{ message_id: 0, role: 'assistant', message: 'Generated' }]
@@ -291,6 +292,7 @@ test('the card-script worker applies view deltas and reads deferred worldbooks o
   })
   const executor = createServerScriptExecutor({
     handle: route,
+    readResource: (id, token) => resources.readForChat(id === sessionId ? 'fixture' : undefined, token),
     subscribeSignals: (_id, listener) => { publish = listener; return () => {} },
     logger: { log(){}, warn(){}, error(){} },
     spawn(file, args, options) {
@@ -301,6 +303,7 @@ test('the card-script worker applies view deltas and reads deferred worldbooks o
   executor.demand(sessionId)
   for (let attempt = 0; attempt < 100 && !reports.some(value => value.loaded); attempt++) await delay(50)
   assert.deepEqual(reports.find(value => value.loaded)?.loaded, ['Fixture book'])
+  assert.equal(reports.find(value => value.loaded)?.player, 'Fixture player')
   assert.deepEqual(worldbookReads, [], 'loading or listing names does not fetch entries')
   assert.ok(requests.every(args => args.resourceSync === 1 && args.helperWorldbookSync === 1))
 

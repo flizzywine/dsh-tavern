@@ -384,6 +384,10 @@ export function registerTavernHttpRoutes({
             }
             const headers = {
               'Content-Type': asset.mediaType,
+              ...(pathname === TAVERN_CLIENT_ASSET_PREFIX + 'mobile/index.html' ? {
+                'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                'Referrer-Policy': 'no-referrer'
+              } : {}),
               'Cache-Control': 'no-cache',
               'Vary': 'Accept-Encoding',
               ...(asset.etag ? { 'ETag': asset.etag } : {}),

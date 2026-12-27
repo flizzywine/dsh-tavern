@@ -139,3 +139,11 @@ test('Playbook #5 · 视图不再直接指定旧按钮样式', () => {
   }
   assert.deepEqual(violations, [])
 })
+
+test('移动壳手写样式仍受架构检查，发布样式只包含组件库原文件', () => {
+  const {cssFiles} = scanUiArchitecture(root)
+  assert.deepEqual(cssFiles['tavern-plugin/src/ui/mobile/mobile.css'], {important:0, hardcodedColors:0, highZIndex:0})
+  const kit = path.resolve(root, '../dsh-tavern-ui-dumi/kit/dist')
+  const css = ['tokens/standalone.css', 'index.css'].map(file => readFileSync(path.join(kit, file), 'utf8')).join('\n')
+  assert.ok(readFileSync(path.join(root, 'tavern-plugin/lib/client-assets/mobile/app.css'), 'utf8') === css)
+})

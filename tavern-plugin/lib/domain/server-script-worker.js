@@ -118,6 +118,12 @@ function installHelperHistory(frame) {
   // into the dedicated read-only pipe, including when a read fails.
   const install = vm.compileFunction(`
     "use strict";
+    Object.defineProperty(window, "__dshTavernReadResource", {
+      value(token) {
+        if (typeof token !== 'string') throw new Error('Invalid resource request');
+        return JSON.parse(read(token, null));
+      }
+    });
     Object.defineProperty(window, "__dshTavernReadHelperHistory", {
       value(token, messageId) {
         if (typeof token !== 'string' || !Number.isSafeInteger(messageId)) throw new Error('Invalid history request');
@@ -129,6 +135,9 @@ function installHelperHistory(frame) {
   `, ['read'], { parsingContext: frame.getInternalVMContext() })
   install((token, messageId) => {
     try {
+      if (messageId === null && typeof token === 'string' && token.length <= 4096) {
+        return readHelperHistory({ kind: 'resource', token })
+      }
       if (typeof token !== 'string' || token.length > 4096 || !Number.isSafeInteger(messageId)) throw new Error('Invalid history request')
       return JSON.stringify({ result: readHelperHistory({ token, messageId }) })
     }
@@ -295,7 +304,7 @@ async function start(sessionId) {
   w.__dshTavernHeadless = true
   w.eval(await readFile(clientUrl, 'utf8'))
   await runDocumentScripts(w, dom.getInternalVMContext())
-  const React = new Proxy({ createElement: () => null, useState: value => [typeof value === 'function' ? value() : value, () => {}], useRef: value => ({ current: value }), useMemo: fn => fn(), useCallback: fn => fn, useEffect() {}, useLayoutEffect() {}, useSyncExternalStore: (_subscribe, get) => get(), useReducer: (_reducer, state) => [state, () => {}], useContext() {}, createContext: () => ({ Provider: 'provider' }), memo: value => value, forwardRef: value => value, Fragment: 'fragment' }, { get: (target, key) => key in target ? target[key] : () => null })
+  const React = new Proxy({ Component: class {}, createElement: () => null, useState: value => [typeof value === 'function' ? value() : value, () => {}], useRef: value => ({ current: value }), useMemo: fn => fn(), useCallback: fn => fn, useEffect() {}, useLayoutEffect() {}, useSyncExternalStore: (_subscribe, get) => get(), useReducer: (_reducer, state) => [state, () => {}], useContext() {}, createContext: () => ({ Provider: 'provider' }), memo: value => value, forwardRef: value => value, Fragment: 'fragment' }, { get: (target, key) => key in target ? target[key] : () => null })
   const exports = factory(name => name === 'react' ? React : new Proxy({}, { get: () => () => null }))
 
   const realCreateElement = w.document.createElement.bind(w.document)

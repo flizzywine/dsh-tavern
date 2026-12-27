@@ -60,7 +60,6 @@ test(
     })
     await host.rpc('setPlayerName', { sessionId, userName: '旅人' })
     assert.equal((await host.rpc('listSessions')).sessions[0].title, title)
-    await import('../tavern-plugin/packages/dsh-tavern-mobile-shell/build.mjs')
     const files = new Map([
       ['/', 'index.html'],
       ['/app.js', 'app.js'],
@@ -77,7 +76,7 @@ test(
               ? 'text/css'
               : 'text/html; charset=utf-8',
         )
-        return res.end(await readFile(join('output/mobile-shell', file)))
+        return res.end(await readFile(join('tavern-plugin/lib/client-assets/mobile', file)))
       }
       const method = req.url.match(
         /^\/api\/dsh-tavern\/(listSessions|getStoryTranscript|getSession|getChoices|sendPlayerInput|setPlayerName)$/,
@@ -112,6 +111,28 @@ test(
     })
     page.setDefaultTimeout(5000)
     const click = (name) => page.getByRole('button', { name, exact: true }).click()
+    // Deliberately lose a chunk. Reopen from the compact snapshot, without
+    // repeating the prompt or mixing private reasoning into the transcript.
+    const streams = []
+    await page.routeWebSocket('**/api/remote.mux', (socket) => {
+      socket.onMessage((raw) => {
+        const { endpoint, streamId, payload } = JSON.parse(String(raw))
+        assert.equal(endpoint, 'session/follow')
+        assert.equal(payload.args.request.address.sessionId, sessionId)
+        const item = (value) => socket.send(JSON.stringify({ type: 'item', streamId, value }))
+        streams.push((frame) => item({ type: 'assistant-stream', frame: { attemptId: 'a', ...frame } }))
+        const activeAttempt = {
+          attemptId: 'a',
+          nextIndex: 4,
+          stream: [
+            { type: 'reasoning-chunks', index: 0, texts: ['不可见内容'] },
+            { type: 'chunk', chunk: { type: 'block-start', index: 1, blockType: 'text' } },
+            { type: 'text-chunks', index: 1, texts: ['雨又', '下了'] },
+          ],
+        }
+        item({ type: 'snapshot', assistantStream: streams.length === 1 ? {} : { activeAttempt } })
+      })
+    })
     await page.goto(origin)
     await click(title)
     await page.getByText('雨停了。').waitFor()
@@ -132,5 +153,15 @@ test(
     assert.equal(prompts.length, 1)
     assert.equal(prompts[0].content[0].text, '住一晚。')
     assert.equal(prompts[0].sessionId, sessionId)
+    streams[0]({ type: 'start' })
+    streams[0]({ type: 'chunk', index: 0, chunk: { type: 'block-start', index: 1, blockType: 'text' } })
+    streams[0]({ type: 'chunk', index: 2, chunk: { type: 'text-delta', index: 1, text: '丢帧' } })
+    await page.getByText('雨又下了', { exact: true }).waitFor()
+    streams[1]({ type: 'chunk', index: 4, chunk: { type: 'text-delta', index: 1, text: '。' } })
+    await page.getByText('雨又下了。', { exact: true }).waitFor()
+    assert.doesNotMatch(await page.locator('body').innerText(), /不可见内容|丢帧/)
+    streams[1]({ type: 'end', index: 5 })
+    await page.getByRole('button', { name: '停止生成' }).waitFor()
+    assert.equal(prompts.length, 1)
   },
 )

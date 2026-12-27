@@ -61,15 +61,29 @@ export async function checkMobileShell({ page, step, savedChat, output }) {
     await page.getByText('你获得了十枚金币。', { exact: false }).filter({ visible: true }).first().waitFor()
   })
   await step('独立页面沿用同源登录和存档，不加载 DSH 客户端', async () => {
-    await import('../../tavern-plugin/packages/dsh-tavern-mobile-shell/build.mjs')
-    // Only serve static assets through Playwright. All API requests still reach DSH.
-    const base = new URL('/mobile-test/', page.url())
-    for (const file of ['index.html', 'app.js', 'app.css']) {
-      await page.route(new URL(file, base).href, (route) =>
-        route.fulfill({ path: join('output/mobile-shell', file) }),
-      )
-    }
-    await page.goto(new URL('index.html', base).href)
+    const prefix = '/api/dsh-tavern/client-assets/mobile/'
+    const url = new URL(prefix + 'index.html', page.url())
+    await page.goto('about:blank')
+    const assets = []
+    let streamed = false
+    page.on('websocket', (socket) => {
+      if (new URL(socket.url()).pathname === '/api/remote.mux')
+        socket.on('framereceived', ({ payload }) => {
+          if (JSON.parse(String(payload)).value?.frame?.chunk?.type === 'text-delta') streamed = true
+        })
+    })
+    page.on('request', (req) => {
+      if (['script', 'stylesheet', 'document'].includes(req.resourceType()))
+        assets.push(new URL(req.url()).pathname)
+    })
+    const response = await page.goto(url.href)
+    assert.equal(response.status(), 200)
+    assert.match(response.headers()['content-security-policy'], /frame-ancestors 'none'/)
+    assert.deepEqual(
+      assets.sort(),
+      ['app.css', 'app.js', 'index.html'].map((name) => prefix + name),
+    )
+    assert.equal(await page.evaluate(() => typeof window.__ModuleLoader__), 'undefined')
     await open()
     await story.getByText('你获得了十枚金币。', { exact: false }).first().waitFor()
     assert.doesNotMatch(await story.innerText(), /<script>|getAllVariables/)
@@ -92,6 +106,30 @@ export async function checkMobileShell({ page, step, savedChat, output }) {
       .first()
       .waitFor()
     assert.equal((await savedChat()).messages.filter((m) => m.role === 'user').length, 2)
+    assert.ok(streamed, '独立页应收到真实正文增量')
     await page.screenshot({ path: join(output, 'standalone-reply.png') })
+    await page.reload()
+    await story.getByText('再次领取奖励', { exact: true }).waitFor()
+    await button('工作台').click()
+    await button('全局设置', page.getByRole('dialog', { name: '工作台' })).click()
+    const defaults = shell.getByRole('textbox', { name: '玩家称呼' })
+    await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.disabled === false)
+    await defaults.fill('小舟')
+    const changed = page.waitForResponse((r) => r.url().endsWith('/updateTavernSettings'))
+    await defaults.press('Enter')
+    assert.equal((await (await changed).json()).settings.defaultPlaySettings.playerName, '小舟')
+    await button('返回对话').click()
+    await button('工作台').click()
+    await button('人物卡库', page.getByRole('dialog', { name: '工作台' })).click()
+    await button('E2E 奖励验收').click()
+    await button('开始游玩').click()
+    await button('返回对话').waitFor({ state: 'hidden' })
+    await story.getByText('欢迎领取奖励。', { exact: false }).first().waitFor()
+    assert.equal(await story.locator('[data-player]').count(), 0)
+    await shell.getByLabel('输入行动').fill('领取任务奖励')
+    await button('发送').click()
+    await story.getByText('你获得了十枚金币。', { exact: false }).first().waitFor()
+    await page.screenshot({ path: join(output, 'standalone-new.png') })
+    assert.ok(assets.every((path) => path.startsWith(prefix)))
   })
 }

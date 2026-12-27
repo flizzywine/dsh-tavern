@@ -17,3 +17,12 @@ test('capabilities read only their issued revision, deduplicate reads and reject
   await assert.rejects(createSessionResourceAccess({read: async () => assert.fail()}).read(access.token), /capability/)
   assert.equal(calls.length, 1)
 })
+
+test('脚本工作进程只能读取本局资源，即便另一局内容已在缓存中', async () => {
+  const resources = createSessionResourceAccess({read: async () => ({name:'旅店'})})
+  const {token} = resources.issue('a', 2, 'card')
+  await assert.rejects(resources.readForChat(undefined, token), /required/)
+  await assert.rejects(resources.readForChat('b', token), /outside/)
+  assert.equal(JSON.parse(await resources.readForChat('a', token)).value.name, '旅店')
+  await assert.rejects(resources.readForChat('b', token), /outside/)
+})

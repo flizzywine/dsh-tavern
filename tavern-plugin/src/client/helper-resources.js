@@ -16,6 +16,9 @@ function createTavernResourceReader(options) {
     function read(access) {
         if (cache.has(access.token)) return cache.get(access.token);
         if (options && options.request) return accept(access, options.request(access));
+        // The sandboxed worker uses its existing read-only pipe. Synchronous
+        // jsdom XHR would require launching a child process.
+        if (typeof globalThis.__dshTavernReadResource === 'function') return accept(access, globalThis.__dshTavernReadResource(access.token));
         const xhr = new XMLHttpRequest();
         xhr.open('GET', url(access), false);
         xhr.send();

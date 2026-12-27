@@ -47,7 +47,14 @@ test('完整客户端必须可解析，局部源码测试不能代替入口语�
 for (const check of [false, true]) {
   test(`客户端 ${check ? '--check' : 'build'} 拒绝非法语法且保留现有产物`, async t => {
     await mkdir(new URL('../.tmp/', import.meta.url), {recursive:true})
-    const root = await realpath(await mkdtemp(new URL('../.tmp/tavern-client-build-', import.meta.url)))
+    const fixtureRoot = await realpath(await mkdtemp(new URL('../.tmp/tavern-client-build-', import.meta.url)))
+    t.after(() => rm(fixtureRoot, { recursive: true, force: true }))
+    const root = path.join(fixtureRoot, 'tavern')
+    const kit = path.join(fixtureRoot, 'dsh-tavern-ui-dumi/kit/dist')
+    await mkdir(path.join(kit, 'tokens'), { recursive: true })
+    for (const file of ['tokens/dsh-host.css', 'index.css']) await writeFile(path.join(kit, file), '')
+    await mkdir(path.join(root, 'tavern-plugin/src/ui'), { recursive: true })
+    await writeFile(path.join(root, 'tavern-plugin/src/ui/index.tsx'), 'export {}')
     const builder = path.join(root, 'bin/build-tavern-client.mjs')
     const template = path.join(root, 'tavern-plugin/src/client/main.js')
     const output = path.join(root, 'tavern-plugin/lib/client.js')

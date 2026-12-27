@@ -7,6 +7,12 @@ export const TAVERN_CLIENT_ASSET_PREFIX = '/api/dsh-tavern/client-assets/'
 export const TAVERN_UI_SFX_CUES = Object.freeze(['open', 'close', 'move', 'confirm', 'cancel', 'toggle', 'choice'])
 
 const assets = Object.freeze({
+  ...Object.fromEntries(Object.entries({
+    'index.html': 'text/html', 'app.js': 'text/javascript', 'app.css': 'text/css'
+  }).map(([file,type]) => ['mobile/' + file, Object.freeze({
+    url: new URL('../client-assets/mobile/' + file, import.meta.url),
+    mediaType: type + '; charset=utf-8'
+  })])),
   'tavern.css': Object.freeze({
     url: new URL('../client-assets/tavern.css', import.meta.url),
     mediaType: 'text/css; charset=utf-8'

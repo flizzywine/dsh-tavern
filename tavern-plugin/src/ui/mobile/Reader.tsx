@@ -17,6 +17,16 @@ export function Reader({ api, game, drafts, hidden, onTool }: Props) {
   const id = game.sessionId
   const [story, setStory] = useState<Story>()
   const [live, setLive] = useState<Live>({ running: false, partial: '' })
+  const [snapshotBusy, setSnapshotBusy] = useState(false)
+  const generating = live.running || snapshotBusy
+  const [delayed, setDelayed] = useState(false)
+  const waiting = generating && !live.partial
+  useEffect(() => {
+    setDelayed(false)
+    if (!waiting) return
+    const timer = window.setTimeout(() => setDelayed(true), 20000)
+    return () => window.clearTimeout(timer)
+  }, [waiting])
   const [loading, setLoading] = useState(true)
   const [issue, setIssue] = useState('')
   const {
@@ -77,13 +87,11 @@ export function Reader({ api, game, drafts, hidden, onTool }: Props) {
         signature.current = result.storySignature
         earliest.current = next.from
         if (older) first.current = next.from
-        if (!api.watch) {
+        if (!api.watch || api.poll) {
           const tail = next.messages.at(-1)?.message
-          setLive({
-            running:
-              !!result.view?.streamingMessageUid || (tail?.role === 'assistant' && tail.placeholder === true),
-            partial: '',
-          })
+          setSnapshotBusy(
+            !!result.view?.streamingMessageUid || (tail?.role === 'assistant' && tail.placeholder === true),
+          )
         }
         setStory(next)
         setIssue('')
@@ -118,8 +126,8 @@ export function Reader({ api, game, drafts, hidden, onTool }: Props) {
       },
       invalidate,
     )
-    // Standalone has no DSH signal transport. Conditional reads only while visible.
-    const timer = api.watch ? undefined : window.setInterval(invalidate, 5000)
+    // Reconcile background settlement and recover when the stream is unavailable.
+    const timer = api.watch && !api.poll ? undefined : window.setInterval(invalidate, 5000)
     window.addEventListener('online', invalidate)
     document.addEventListener('visibilitychange', invalidate)
     return () => {
@@ -176,7 +184,7 @@ export function Reader({ api, game, drafts, hidden, onTool }: Props) {
     }
   }
   async function send() {
-    if (!draft.trim() || busy || live.running || !story || issue) return
+    if (!draft.trim() || busy || generating || !story || issue) return
     latest()
     await drafts.send(id, (text) => command(api, id, 'sendPlayerInput', { text }))
   }
@@ -256,7 +264,7 @@ export function Reader({ api, game, drafts, hidden, onTool }: Props) {
               查看更早的剧情
             </Button>
           )}
-          {story && !rows.length && !live.running && (
+          {story && !rows.length && !generating && (
             <EmptyState title="还没有故事记录" description="输入行动，开始这一局。" />
           )}
           {articles}
@@ -264,7 +272,7 @@ export function Reader({ api, game, drafts, hidden, onTool }: Props) {
             <TurnTools
               api={api}
               id={id}
-              disabled={busy || !!issue || live.running}
+              disabled={busy || !!issue || generating}
               append={(value) => edit(draft ? draft + '\n' + value : value)}
               refresh={refresh}
               onOpen={onTool}
@@ -274,7 +282,14 @@ export function Reader({ api, game, drafts, hidden, onTool }: Props) {
           {outgoing && !(tail?.message.role === 'user' && tail.text === outgoing) && (
             <article data-player="true">{outgoing}</article>
           )}
-          {live.running && <article aria-busy="true">{live.partial || '正在生成…'}</article>}
+          {generating && (
+            <article aria-busy="true">
+              {live.partial ||
+                (delayed
+                  ? '仍在等待回复。若卡片依赖页面脚本，请从工作台切回完整界面核对进度，避免重复发送。'
+                  : '正在生成…')}
+            </article>
+          )}
         </div>
       </div>
       <div className="dt-mobile-compose">
@@ -311,7 +326,7 @@ export function Reader({ api, game, drafts, hidden, onTool }: Props) {
               }
             }}
           />
-          {live.running ? (
+          {generating ? (
             <IconButton
               name="stop"
               label="停止生成"

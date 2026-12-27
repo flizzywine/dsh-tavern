@@ -331,7 +331,7 @@ try {
           TAVERN_E2E_CONTEXT_AUDIT: foregroundCandidatesScenario || workbenchForkScenario || inlineOpeningScenario || process.argv.includes('--native-repair') || process.argv.includes('--failure-resilience') ? join(output, 'context-requests.jsonl') : '',
           TAVERN_E2E_LLM_MODULE: join(modules, '@deepseek-ai/dsh-llm/lib/index.js'),
           // Server card scripts are the default; ordinary scenarios keep exercising the page path.
-          DSH_TAVERN_SERVER_SCRIPTS: process.argv.includes('--server-scripts') ? '1' : '0',
+          DSH_TAVERN_SERVER_SCRIPTS: process.argv.includes('--server-scripts') || process.argv.includes('--mobile-shell') ? '1' : '0',
           ...(process.argv.includes('--server-scripts') ? { DSH_TAVERN_SCRIPT_LINGER_MS: '30000' } : {}),
           TAVERN_E2E_WRONG_GOLD: process.env.TAVERN_E2E_WRONG_GOLD || '' }, stdio: ['ignore', 'pipe', 'pipe']
       })

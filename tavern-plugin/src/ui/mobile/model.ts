@@ -19,6 +19,7 @@ export type MobileAdapter = {
     options?: { signal: AbortSignal; singleAttempt?: boolean } | { singleAttempt: true },
   ) => Promise<any>
   onSession?: (notify: (id: string) => void) => () => void
+  poll?: boolean
   current?: () => string
   select?: (id: string) => Promise<unknown>
   watch?: (id: string, update: (live: Live) => void, invalidate: () => void) => () => void

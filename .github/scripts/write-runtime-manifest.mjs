@@ -34,8 +34,8 @@ const developmentOnly = [
   { prefix: 'tavern-plugin/src/', keep: ['client/bubble-line.cjs', 'client/widget-contracts.cjs', 'client/stage-page-index.cjs', 'client/mod-projection.cjs', 'client/stage-performance-kinds.cjs', 'client/stage-auto-timing.cjs', 'client/stage-widgets.cjs', 'client/widget-definitions.cjs', 'client/widgets/countdown.cjs', 'client/widgets/notification.cjs', 'client/widgets/note.cjs', 'client/widgets/chat-thread.cjs'] },
   // Locales are inlined into tavern-plugin/lib/client.js at build time and unused on disk at runtime.
   { prefix: 'tavern-plugin/locales/' },
-  // Only tavern.css and ui-sfx/*.ogg are served from client-assets at runtime; other CSS/SVGs are inlined into client.js.
-  { prefix: 'tavern-plugin/lib/client-assets/', keep: ['tavern.css', 'ui-sfx/'] },
+  // Standalone mobile assets, tavern.css and ui-sfx/*.ogg are served from client-assets at runtime; other CSS/SVGs are inlined into client.js.
+  { prefix: 'tavern-plugin/lib/client-assets/', keep: ['tavern.css', 'ui-sfx/', 'mobile/index.html', 'mobile/app.js', 'mobile/app.css'] },
   { prefix: 'tavern-plugin/lib/vendor/st-prompt-template/upstream/', keep: ['LICENSE', 'settings.html'] },
   { prefix: 'tavern-plugin/lib/vendor/magvarupdate/upstream/', keep: ['LICENSE'] },
 ]

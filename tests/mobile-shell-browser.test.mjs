@@ -270,10 +270,10 @@ browser('触屏端试用需确认，取消后仍在完整界面', async (t) => {
   assert.equal(new URL(page.url()).searchParams.has('tavernShell'), false)
   assert.equal(await page.locator('.dt-mobile').count(), 0)
   await page.route(
-    (url) => url.searchParams.get('tavernShell') === 'mobile',
+    (url) => url.pathname === '/api/dsh-tavern/client-assets/mobile/index.html',
     (route) => route.fulfill({ contentType: 'text/html', body: '<main>OK</main>' }),
   )
   await enter.click()
   await prompt.getByRole('button', { name: '切换' }).click()
-  await page.waitForURL((url) => url.searchParams.get('tavernShell') === 'mobile')
+  await page.waitForURL((url) => url.pathname === '/api/dsh-tavern/client-assets/mobile/index.html')
 })
