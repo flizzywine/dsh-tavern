@@ -91,58 +91,112 @@ function stageSkinRevealCount(reveal, shown, step) {
 // an unfinished Latin word) stay hidden so later text cannot move them. Each glyph fades in with a slight rise;
 // the rhythm pauses briefly after punctuation. Fonts settle before the first glyph.
 // props.speed: milliseconds per character (the reading preference; 0 shows the whole line at once).
+const GAL_TEXT_INHERITED_PROPS = [
+    "font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-variant",
+    "font-feature-settings", "font-variation-settings", "font-kerning", "font-optical-sizing",
+    "line-height", "letter-spacing", "word-spacing",
+    "word-break", "overflow-wrap", "line-break",
+    "text-indent", "text-align", "text-align-last", "text-transform",
+    "text-wrap", "text-wrap-mode", "text-wrap-style", "text-autospace", "text-spacing-trim",
+    "hyphens", "hyphenate-character", "tab-size", "direction", "writing-mode", "text-orientation", "unicode-bidi"
+];
+const GAL_TEXT_HOST_PROPS = [
+    "box-sizing", "width",
+    "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+    "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+    "white-space",
+    ...GAL_TEXT_INHERITED_PROPS
+];
+const GAL_TEXT_COPY_PROPS = [
+    "display", "white-space", "word-break", "overflow-wrap", "line-break",
+    "letter-spacing", "word-spacing", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-indent"
+];
+const GAL_TEXT_CUE_PROPS = [
+    "display", "position", "width", "height",
+    "margin-top", "margin-right", "margin-bottom", "margin-left",
+    "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "box-sizing", "vertical-align", "float"
+];
+function galSyncStyleProps(target, live, props, prev) {
+    for (let i = 0; i < props.length; i++) {
+        const prop = props[i], val = live.getPropertyValue(prop);
+        if (prev[i] !== val) { prev[i] = val; target.setProperty(prop, val); }
+    }
+}
+
 // Measure visual lines only when text/fonts/width change. The line clock never queries layout.
 function GalNarrationLines(props) {
-    const h = React.createElement, ref = React.useRef(null), clock = React.useRef(null);
+    const h = React.createElement, ref = React.useRef(null), clock = React.useRef(null), probeRef = React.useRef(null), measureRef = React.useRef(null);
     const fontsReady = useGalFontsReady();
     const fontRevision = React.useSyncExternalStore(tavernFonts.subscribe, tavernFonts.getSnapshot);
     const glyphs = React.useMemo(() => stageGlyphs(props.text), [props.text]);
-    const limit = Math.max(0, Math.min(galRevealLimit(glyphs, props.pending), glyphs.length - (props.pending && props.movable ? stageGlyphs(props.movable).length : 0)));
-    const text = glyphs.slice(0, limit).join('');
+    const movableLen = React.useMemo(() => props.pending && props.movable ? stageGlyphs(props.movable).length : 0, [props.pending, props.movable]);
+    const limit = Math.max(0, Math.min(galRevealLimit(glyphs, props.pending), glyphs.length - movableLen));
+    const list = React.useMemo(() => glyphs.slice(0, limit), [glyphs, limit]);
+    const text = React.useMemo(() => list.join(''), [list]);
+    const latestText = React.useRef({ text, list }); latestText.current = { text, list };
     const [lines, setLines] = React.useState([]), [visible, setVisible] = React.useState(0);
     const instant = props.instant || props.reducedMotion || props.speed === 0;
     const callbacks = React.useRef(props); callbacks.current = props;
     React.useLayoutEffect(() => {
         if (!fontsReady || !ref.current) return;
         const parent = ref.current.parentElement;
+        if (!parent) return;
+        const container = parent.parentNode || parent;
+        let entry = probeRef.current;
+        if (!entry) {
+            const probe = document.createElement('span'), words = document.createTextNode('');
+            probe.className = 'fork-gal-measure-slot';
+            probe.setAttribute('aria-hidden', 'true');
+            probe.setAttribute('data-gal-measure', 'narration');
+            Object.assign(probe.style, { display:'block', position:'fixed', left:'-100000px', top:'0', height:'auto', maxHeight:'none', minHeight:'0', margin:'0', padding:'0', border:'0', boxSizing:'content-box', visibility:'hidden', overflow:'visible', pointerEvents:'none', whiteSpace:'pre-wrap' });
+            probe.appendChild(words);
+            entry = probeRef.current = { probe, words, synced: new Array(GAL_TEXT_INHERITED_PROPS.length) };
+        }
+        if (entry.probe.parentNode !== container) container.appendChild(entry.probe);
         const measure = () => {
-            const probe = document.createElement('span'), style = getComputedStyle(parent);
-            Object.assign(probe.style, { display:'block', position:'absolute', visibility:'hidden', pointerEvents:'none', whiteSpace:'pre-wrap',
-                width:(parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))+'px' });
-            probe.textContent = text; parent.appendChild(probe);
-            const node = probe.firstChild, range = document.createRange(), result = [];
-            const list = stageGlyphs(text);
-            if (node && list.length) {
-                // 预计算每个 grapheme 的 UTF-16 偏移，按行二分定位换行边界，将 O(N) Range 测高降至 O(L log N)。
-                const startsAt = new Array(list.length + 1);
-                startsAt[0] = 0;
-                for (let i = 0; i < list.length; i++) startsAt[i + 1] = startsAt[i] + list[i].length;
-                const rowY = idx => {
-                    range.setStart(node, startsAt[idx]);
-                    range.setEnd(node, startsAt[idx + 1]);
-                    return Math.round(range.getBoundingClientRect().top);
-                };
-                let cursor = 0;
-                while (cursor < list.length) {
-                    const y = rowY(cursor);
-                    let lo = cursor, hi = list.length - 1;
-                    while (lo < hi) {
-                        const mid = (lo + hi + 1) >> 1;
-                        if (rowY(mid) === y) lo = mid;
-                        else hi = mid - 1;
+            const { text: curText, list: curList } = latestText.current;
+            const style = getComputedStyle(parent);
+            const width = (parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) + 'px';
+            galSyncStyleProps(entry.probe.style, style, GAL_TEXT_INHERITED_PROPS, entry.synced);
+            if (entry.probe.style.width !== width) entry.probe.style.width = width;
+            entry.words.data = curText;
+            const node = entry.words, range = document.createRange(), result = [];
+            try {
+                if (curText.length && curList.length) {
+                    // 预计算每个 grapheme 的 UTF-16 偏移，按行二分定位换行边界，将 O(N) Range 测高降至 O(L log N)。
+                    const startsAt = new Array(curList.length + 1);
+                    startsAt[0] = 0;
+                    for (let i = 0; i < curList.length; i++) startsAt[i + 1] = startsAt[i] + curList[i].length;
+                    const rowY = idx => {
+                        range.setStart(node, startsAt[idx]);
+                        range.setEnd(node, startsAt[idx + 1]);
+                        return Math.round(range.getBoundingClientRect().top);
+                    };
+                    let cursor = 0;
+                    while (cursor < curList.length) {
+                        const y = rowY(cursor);
+                        let lo = cursor, hi = curList.length - 1;
+                        while (lo < hi) {
+                            const mid = (lo + hi + 1) >> 1;
+                            if (rowY(mid) === y) lo = mid;
+                            else hi = mid - 1;
+                        }
+                        result.push(curText.slice(startsAt[cursor], startsAt[lo + 1]));
+                        cursor = lo + 1;
                     }
-                    result.push(text.slice(startsAt[cursor], startsAt[lo + 1]));
-                    cursor = lo + 1;
                 }
-            }
-            probe.remove();
+            } finally { entry.words.data = ''; }
             setLines(old => old.join('\u0000') === result.join('\u0000') ? old : result);
         };
+        measureRef.current = measure;
         measure();
         const observer = new ResizeObserver(measure); observer.observe(parent);
         document.fonts?.addEventListener('loadingdone', measure);
-        return () => { observer.disconnect(); document.fonts?.removeEventListener('loadingdone', measure); };
-    }, [text, fontsReady, fontRevision, props.skin]);
+        return () => { measureRef.current = null; entry.probe.remove(); observer.disconnect(); document.fonts?.removeEventListener('loadingdone', measure); };
+    }, [fontsReady, fontRevision, props.skin]);
+    React.useLayoutEffect(() => { measureRef.current?.(); }, [text]);
     React.useEffect(() => {
         if (!lines.length || props.hold || !fontsReady) return;
         if (clock.current === null) clock.current = forkForeground.now();
@@ -156,9 +210,15 @@ function GalNarrationLines(props) {
         else lines.forEach((_, i) => timers.push(forkForeground.setTimeout(() => show(i + 1), Math.max(0, clock.current + (i * stagger + fade) * 1000 - forkForeground.now()))));
         return () => timers.forEach(timer => forkForeground.clearTimeout(timer));
     }, [lines, instant, fontsReady, props.hold, props.pending, props.lines.fade, props.lines.stagger]);
+    const offsets = React.useMemo(() => {
+        const arr = new Array(lines.length);
+        let acc = 0;
+        for (let i = 0; i < lines.length; i++) { arr[i] = acc; acc += lines[i].length; }
+        return arr;
+    }, [lines]);
     return h('span', {ref, className:'fork-gal-narration-lines', 'data-instant':instant || undefined, 'data-held':props.hold || !fontsReady || undefined},
         lines.map((line, i) => {
-            const from = lines.slice(0, i).join('').length, words = line.replace(/\r?\n$/, '');
+            const from = offsets[i], words = line.replace(/\r?\n$/, '');
             return h('span', {key:i, className:'fork-gal-narration-line', style:{'--nar-fade':props.lines.fade+'s', '--nar-delay':(i * props.lines.stagger)+'s', '--nar-rise':'calc('+(props.lines.rise || 0)+' * var(--nar-u))'}, 'data-visible':i < visible || undefined},
                 words ? (props.marks?.length ? stageMarkText.textMarkNodes(text, from, from + words.length, props.marks) : words) : '\u200b');
         }));
@@ -195,7 +255,13 @@ function GalTypewriter(props) {
     const [settled, setSettled] = React.useState(-1);
     const onDone = React.useRef(props.onDone), onReveal=React.useRef(props.onReveal), onVisible=React.useRef(props.onVisible);
     onVisible.current=props.onVisible;
-    React.useLayoutEffect(()=>{onVisible.current?.(glyphs.slice(0,visible).join(""));},[visible,glyphs,props.visibleKey]);
+    const lastSentVisible = React.useRef({ key: undefined, text: undefined });
+    const shownPrefix = React.useMemo(() => glyphs.slice(0, visible).join(""), [glyphs, visible]);
+    React.useLayoutEffect(() => {
+        if (lastSentVisible.current.key === props.visibleKey && lastSentVisible.current.text === shownPrefix) return;
+        lastSentVisible.current = { key: props.visibleKey, text: shownPrefix };
+        onVisible.current?.(shownPrefix);
+    }, [shownPrefix, props.visibleKey]);
     onDone.current = props.onDone;onReveal.current=props.onReveal;
     // When the next glyph is due. A streaming chunk re-renders the page (new text after the shown glyphs); the glyph
     // keeps its time instead of restarting the wait, which stalled typing at every pause while chunks kept arriving.
@@ -275,26 +341,30 @@ function GalTypewriter(props) {
     // opportunity between lines, so the page keeps exactly the typed page's breaks.
     const typeRef = React.useRef(null);
     const [lineStarts, setLineStarts] = React.useState(null);
-    const whole = glyphs.join("");
+    const whole = React.useMemo(() => glyphs.join(""), [glyphs]);
+    const latestWhole = React.useRef({ whole, glyphs }); latestWhole.current = { whole, glyphs };
+    const measureLinesRef = React.useRef(null);
     React.useLayoutEffect(() => {
         const type = typeRef.current, host = type && type.parentElement;
         if (instant || !fontsReady || !host || !host.parentNode || typeof ResizeObserver !== "function") return;
-        // The probe is an element put into the page (a whole-stage restyle on the host page), so the observer's calls that
-        // leave the text's width and font as they were (its first call, the box growing a line taller) measure nothing.
+        // Decouple observer/font-load subscriptions from streaming text updates: ResizeObserver calls that leave the
+        // text's width and font as they were (its initial call, or the box growing a line taller) measure nothing.
         let laidFor = null;
         const measure = force => {
-            const style = getComputedStyle(host), key = [style.width, style.font, style.letterSpacing, style.padding].join('|');
+            const { whole: curWhole, glyphs: curGlyphs } = latestWhole.current;
+            const style = getComputedStyle(host), key = [style.width, style.font, style.lineHeight, style.letterSpacing, style.padding, style.textIndent].join('|');
             if (force !== true && key === laidFor) return;
             laidFor = key;
-            const starts = galTypeLineStarts(type, whole, glyphs, style);
+            const starts = galTypeLineStarts(type, curWhole, curGlyphs, style);
             setLineStarts(old => old && old.join() === starts.join() ? old : starts);
         };
+        measureLinesRef.current = () => measure(true);
         const fontLoaded = () => measure(true);
-        measure(true);
-        const observer = new ResizeObserver(() => measure()); observer.observe(host);
+        const observer = new ResizeObserver(() => measure(false)); observer.observe(host);
         document.fonts?.addEventListener('loadingdone', fontLoaded);
-        return () => { observer.disconnect(); document.fonts?.removeEventListener('loadingdone', fontLoaded); };
-    }, [whole, instant, fontsReady]);
+        return () => { measureLinesRef.current = null; observer.disconnect(); document.fonts?.removeEventListener('loadingdone', fontLoaded); };
+    }, [instant, fontsReady]);
+    React.useLayoutEffect(() => { if (!instant && fontsReady) measureLinesRef.current?.(); }, [whole, instant, fontsReady]);
     const glyphNode = (glyph, at) => {
         const mark = markOf(at);
         if (mark) return h("span", { key: at, className: "fork-gal-glyph" }, mark.render(glyph, 'g' + at));
@@ -323,61 +393,107 @@ function GalTypewriter(props) {
         lines ? lines.slice(1).flatMap((end, i) => [i ? h("wbr", { key: "b" + i }) : null, h("span", { key: "l" + i, className: "fork-gal-type-line", style: lines.length > 2 ? { whiteSpace: "nowrap" } : undefined }, runs(lines[i], end))])
             : runs(0, glyphs.length));
 }
-// The glyph indexes that start a new line when the page's text is laid out as one run in its text element (a hidden
-// copy of the element, its width and styles, including the next-page cue if present).
-function galTypeLineStarts(type, text, steps, layout) {
-    const host = type.parentElement, probe = host.cloneNode(true), copy = probe.querySelector(".fork-gal-type");
-    copy.textContent = text;
-    probe.removeAttribute("id"); probe.removeAttribute("aria-live"); probe.setAttribute("aria-hidden", "true");
-    Object.assign(probe.style, { position: "fixed", left: "-100000px", top: "0", width: layout.width, height: "auto", maxHeight: "none", minHeight: "0", boxSizing: layout.boxSizing, visibility: "hidden", overflow: "visible", pointerEvents: "none" });
-    host.parentNode.appendChild(probe);
-    const node = copy.firstChild, range = document.createRange(), starts = [], style = getComputedStyle(copy);
-    const half = (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2) / 2;
-    if (node && steps.length) {
-        // 先收集所有拥有布局矩形的字形索引与偏移，再按行二分查找下一行起点，避免 O(N) 同步几何查询。
-        const offsets = new Array(steps.length + 1);
-        offsets[0] = 0;
-        for (let i = 0; i < steps.length; i++) offsets[i + 1] = offsets[i] + steps[i].length;
-        const rectTop = idx => {
-            range.setStart(node, offsets[idx]);
-            range.setEnd(node, offsets[idx + 1]);
-            const rect = range.getClientRects()[0];
-            return rect ? rect.top : null;
-        };
-        const nextMeasured = from => {
-            for (let i = from; i < steps.length; i++) {
-                const y = rectTop(i);
-                if (y !== null) return { index: i, top: y };
-            }
-            return null;
-        };
-        let current = nextMeasured(0);
-        while (current) {
-            const lineTop = current.top;
-            let lo = current.index, hi = steps.length - 1, firstNext = null;
-            // 若末字形（或最后一个可测字形）仍在本行，直接结束无需二分。
-            let tail = hi;
-            let tailY = null;
-            while (tail > lo && (tailY = rectTop(tail)) === null) tail--;
-            if (tail <= lo || tailY <= lineTop + half) break;
-            hi = tail;
-            while (lo < hi) {
-                const mid = (lo + hi) >> 1;
-                let probeIdx = mid, probeY = rectTop(probeIdx);
-                while (probeY === null && probeIdx < hi) probeY = rectTop(++probeIdx);
-                if (probeY !== null && probeY > lineTop + half) {
-                    hi = mid;
-                } else {
-                    lo = Math.max(mid + 1, probeIdx + 1);
-                }
-            }
-            firstNext = nextMeasured(lo);
-            if (!firstNext || firstNext.top <= lineTop + half) break;
-            starts.push(firstNext.index);
-            current = firstNext;
-        }
+// The glyph indexes that start a new line when the page's text is laid out as one run in its text element (a persistent
+// classless offscreen slot on the box, mirroring the host's computed typography and next-page cue reservation).
+const galLineStartProbes = new WeakMap();
+function getGalLineStartProbe(box, hostTag) {
+    let entry = galLineStartProbes.get(box);
+    if (entry && entry.probe.tagName === hostTag) {
+        if (entry.probe.parentNode !== box) box.appendChild(entry.probe);
+        return entry;
     }
-    probe.remove();
+    if (entry) entry.probe.remove();
+    const probe = document.createElement(hostTag);
+    probe.className = "fork-gal-measure-slot";
+    probe.setAttribute("aria-hidden", "true");
+    probe.setAttribute("data-gal-measure", "line-starts");
+    Object.assign(probe.style, { position: "fixed", left: "-100000px", top: "0", height: "auto", maxHeight: "none", minHeight: "0", margin: "0", visibility: "hidden", overflow: "visible", pointerEvents: "none" });
+    const copy = document.createElement("span"), words = document.createTextNode("");
+    copy.appendChild(words);
+    const cue = document.createElement("span"), afterText = document.createTextNode("");
+    cue.setAttribute("aria-hidden", "true");
+    cue.style.display = "none";
+    probe.appendChild(copy);
+    probe.appendChild(cue);
+    probe.appendChild(afterText);
+    box.appendChild(probe);
+    entry = {
+        probe, copy, words, cue, afterText,
+        hostSynced: new Array(GAL_TEXT_HOST_PROPS.length),
+        copySynced: new Array(GAL_TEXT_COPY_PROPS.length),
+        cueSynced: new Array(GAL_TEXT_CUE_PROPS.length),
+    };
+    galLineStartProbes.set(box, entry);
+    return entry;
+}
+function galCssContentText(raw) {
+    if (!raw || raw === "none" || raw === "normal") return "";
+    return (raw.startsWith('"') && raw.endsWith('"') || raw.startsWith("'") && raw.endsWith("'")) ? raw.slice(1, -1) : "";
+}
+function galTypeLineStarts(type, text, steps, layout) {
+    const host = type.parentElement, box = host.parentNode;
+    // Read all live computed styles up front before mutating the persistent offscreen probe to avoid style thrashing.
+    const hostStyle = layout || getComputedStyle(host);
+    const typeStyle = getComputedStyle(type);
+    const liveCue = host.querySelector(":scope > .fork-gal-next");
+    const cueStyle = liveCue ? getComputedStyle(liveCue) : null;
+    const afterVal = galCssContentText(getComputedStyle(host, "::after").content);
+    const entry = getGalLineStartProbe(box, host.tagName);
+    const { probe, copy, words, cue, afterText } = entry;
+    galSyncStyleProps(probe.style, hostStyle, GAL_TEXT_HOST_PROPS, entry.hostSynced);
+    galSyncStyleProps(copy.style, typeStyle, GAL_TEXT_COPY_PROPS, entry.copySynced);
+    if (cueStyle) galSyncStyleProps(cue.style, cueStyle, GAL_TEXT_CUE_PROPS, entry.cueSynced);
+    else if (cue.style.display !== "none") { entry.cueSynced[0] = "none"; cue.style.display = "none"; }
+    if (afterText.data !== afterVal) afterText.data = afterVal;
+    words.data = text;
+    const node = words, range = document.createRange(), starts = [];
+    const half = (parseFloat(hostStyle.lineHeight) || parseFloat(hostStyle.fontSize) * 1.2) / 2;
+    try {
+        if (text.length && steps.length) {
+            // 先收集所有拥有布局矩形的字形索引与偏移，再按行二分查找下一行起点，避免 O(N) 同步几何查询。
+            const offsets = new Array(steps.length + 1);
+            offsets[0] = 0;
+            for (let i = 0; i < steps.length; i++) offsets[i + 1] = offsets[i] + steps[i].length;
+            const rectTop = idx => {
+                range.setStart(node, offsets[idx]);
+                range.setEnd(node, offsets[idx + 1]);
+                const rect = range.getClientRects()[0];
+                return rect ? rect.top : null;
+            };
+            const nextMeasured = from => {
+                for (let i = from; i < steps.length; i++) {
+                    const y = rectTop(i);
+                    if (y !== null) return { index: i, top: y };
+                }
+                return null;
+            };
+            let current = nextMeasured(0);
+            while (current) {
+                const lineTop = current.top;
+                let lo = current.index, hi = steps.length - 1, firstNext = null;
+                // 若末字形（或最后一个可测字形）仍在本行，直接结束无需二分。
+                let tail = hi;
+                let tailY = null;
+                while (tail > lo && (tailY = rectTop(tail)) === null) tail--;
+                if (tail <= lo || tailY <= lineTop + half) break;
+                hi = tail;
+                while (lo < hi) {
+                    const mid = (lo + hi) >> 1;
+                    let probeIdx = mid, probeY = rectTop(probeIdx);
+                    while (probeY === null && probeIdx < hi) probeY = rectTop(++probeIdx);
+                    if (probeY !== null && probeY > lineTop + half) {
+                        hi = mid;
+                    } else {
+                        lo = Math.max(mid + 1, probeIdx + 1);
+                    }
+                }
+                firstNext = nextMeasured(lo);
+                if (!firstNext || firstNext.top <= lineTop + half) break;
+                starts.push(firstNext.index);
+                current = firstNext;
+            }
+        }
+    } finally { if (words.data !== "") words.data = ""; }
     return starts;
 }
 // The presentation clock (forkForeground: stops while the window is in the background) at the current frame's start.
