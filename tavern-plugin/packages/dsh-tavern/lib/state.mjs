@@ -17,6 +17,7 @@ import { homedir } from 'node:os'
 import { inspectInstallation } from './installation.mjs'
 import { readDefaultProfile } from './startup-profile.mjs'
 import { installPublishGate, nextUpdatePreparation, originalBackup, readLastResult } from './helper.mjs'
+import { readWindowsCimProcess, windowsCimProcessProbe } from './windows-cim-process.mjs'
 import { defaultStoragePaths, guardStorageActivation, isDsh04OrLater } from './storage-compatibility.mjs'
 export { readLastResult } from './helper.mjs'
 
@@ -243,25 +244,7 @@ export function validateLauncherStorage(paths, profile, executable = detectAppEx
 function probeStandaloneProcess(pid, { platform = process.platform } = {}) {
   try {
     if (platform === 'win32') {
-      if (!Number.isSafeInteger(pid) || pid <= 1 || pid > 0xffffffff) return null
-      const script = `
-        $ErrorActionPreference = 'Stop'
-        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-        $row = Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId = ${pid}'
-        if ($null -ne $row) {
-          ([DateTime]$row.CreationDate).ToUniversalTime().ToString('o')
-        }
-      `
-      const { stdout, status, error } = spawnSync(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-        { encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 16 * 1024 },
-      )
-      if (error || status !== 0) return null
-      const text = String(stdout ?? '').trim()
-      if (!text) return { exited: true }
-      if (!Number.isFinite(Date.parse(text))) return null
-      return { created: text }
+      return readWindowsCimProcess(pid, spawnSync(...windowsCimProcessProbe(pid)))
     }
     if (platform === 'darwin') {
       const { stdout, status, error } = spawnSync(

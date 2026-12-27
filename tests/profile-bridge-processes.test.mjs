@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFile, spawn } from 'node:child_process'
+import childProcess, { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { captureOwnedProcesses, selectOwnedProcesses, waitForOwnedExit } from '../tavern-plugin/packages/dsh-tavern/lib/processes.mjs'
+import { readWindowsCimProcess } from '../tavern-plugin/packages/dsh-tavern/lib/windows-cim-process.mjs'
 import { runSwitchJob } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
 import { renameWithRetry } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { prepareWindowsQuit } from '../tavern-plugin/packages/dsh-tavern/lib/quit.mjs'
@@ -75,20 +77,66 @@ test('prepareWindowsQuit.request 省略 onError 时助手失败也不会抛错',
   assert.equal(await prepared.request(row(42, 3, '133000000000000002')), false)
 })
 
+test('failed Windows CIM queries and invalid replies leave process identity unknown', () => {
+  const pid = 1234
+  const validReply = JSON.stringify({ pid, created: '2026-12-27T06:00:00.1234567Z' })
+  for (const result of [
+    { status: 0, stdout: validReply, error: Object.assign(Error(), { code: 'ETIMEDOUT' }) },
+    { status: 1, stdout: validReply },
+    { status: 0, stdout: '' },
+    { status: 0, stdout: '{broken' },
+    { status: 0, stdout: JSON.stringify({ pid: pid + 1, exited: true }) },
+    { status: 0, stdout: JSON.stringify({ pid, created: null }) },
+  ]) assert.equal(readWindowsCimProcess(pid, result), null)
+  assert.deepEqual(readWindowsCimProcess(pid, { status: 0, stdout: JSON.stringify({ pid, exited: true }) }), { exited: true })
+  assert.equal(readWindowsCimProcess(pid, { status: 0, stdout: validReply }).created, '2026-12-27T06:00:00.1234567Z')
+})
+
 test('Windows CIM: equivalent timestamps still identify a live standalone PID', { skip: process.platform !== 'win32' }, t => {
   const home = mkdtempSync(join(tmpdir(), 'pr2321-maintainer-fix-pid-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   mkdirSync(join(home, 'logs'))
   const file = join(home, 'logs', 'tavern.pid.json')
-  const startToken = serviceProcessStartToken(process.pid)
-  assert.match(startToken, /Z$/)
   const record = start => writeFileSync(file, JSON.stringify({ pid: process.pid, ...start }))
-  record({ startToken: startToken.replace(/Z$/, '+00:00') })
-  assert.throws(() => assertStandaloneIdle(home), { code: 'standalone-busy' })
-  record({ startToken: '2000-01-01T00:00:00.0000000Z' })
-  assert.doesNotThrow(() => assertStandaloneIdle(home))
-  record({ startedAt: new Date(Date.parse(startToken) + 500).toISOString() })
-  assert.throws(() => assertStandaloneIdle(home), { code: 'standalone-busy' })
+  const samples = []
+  const run = childProcess.spawnSync
+  t.mock.method(childProcess, 'spawnSync', (...args) => {
+    const start = performance.now()
+    const result = run(...args)
+    samples.push(result)
+    t.diagnostic(`CIM query ${samples.length}: ${Math.round(performance.now() - start)} ms, status=${result.status}, spawnError=${result.error?.code ?? 'none'}`)
+    return result
+  })
+  syncBuiltinESMExports()
+  const assertSample = () => {
+    const sample = samples.at(-1)
+    assert.ok(sample, 'A native CIM query must have run')
+    assert.ifError(sample.error)
+    assert.equal(sample.status, 0, sample.stderr)
+    const value = readWindowsCimProcess(process.pid, sample)
+    assert.ok(value?.created, `CIM returned no creation time for live PID ${process.pid}`)
+    return value.created
+  }
+  try {
+    const startToken = serviceProcessStartToken(process.pid)
+    assert.equal(startToken, assertSample())
+    assert.match(startToken, /Z$/)
+    record({ startToken: startToken.replace(/Z$/, '+00:00') })
+    assert.throws(() => assertStandaloneIdle(home), { code: 'standalone-busy' })
+    assert.equal(samples.length, 2)
+    assert.equal(assertSample(), startToken)
+    record({ startToken: '2000-01-01T00:00:00.0000000Z' })
+    assert.doesNotThrow(() => assertStandaloneIdle(home))
+    assert.equal(samples.length, 3)
+    assert.equal(assertSample(), startToken)
+    record({ startedAt: new Date(Date.parse(startToken) + 500).toISOString() })
+    assert.throws(() => assertStandaloneIdle(home), { code: 'standalone-busy' })
+    assert.equal(samples.length, 4)
+    assert.equal(assertSample(), startToken)
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
 })
 
 test('Windows 托盘预加载在输入关闭或进程创建时间变化时拒绝退出', { skip: process.platform !== 'win32' }, async () => {
