@@ -26,7 +26,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => run(3) }, (globalThis.__dshTavernT?.("globalSettings.65e01f0c") ?? "升级所有存档")),
             h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: () => run(2) }, (globalThis.__dshTavernT?.("globalSettings.78450cd2") ?? "全部转回")));
     }
-    function GlobalPlayDefaults({ settings, whiteGloveAvailable, children }) {
+    function GlobalPlayDefaults({ settings, children }) {
         const h = React.createElement;
         const [data, setData] = React.useState(null), [busy, setBusy] = React.useState(false), [message, setMessage] = React.useState("");
         React.useEffect(() => {
@@ -42,7 +42,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 const result = await rpc(method || "updateTavernSettings", args || { patch: { defaultPlaySettings: patch } });
                 if (method === "selectPreset") setData(current => ({ ...current, preset: args.path }));
                 else setData(current => ({ ...current, ...result.settings.defaultPlaySettings }));
-                if (patch && (Object.hasOwn(patch, "statusBarPlacement") || Object.hasOwn(patch, "whiteGloveEnabled"))) notifySettingsChanged();
+                if (patch && Object.hasOwn(patch, "statusBarPlacement")) notifySettingsChanged();
                 setMessage((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"));
             } catch (err) { setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: err.message }) : ("保存失败：" + err.message))); }
             finally { setBusy(false); }
@@ -70,8 +70,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             h("section", { className: "dsh-local-section", "aria-label": (globalThis.__dshTavernT?.("common.4e1ff3eb") ?? "功能") }, h("h3", null, (globalThis.__dshTavernT?.("common.4e1ff3eb") ?? "功能")),
                 children,
                 toggle("preset", (globalThis.__dshTavernT?.("common.6f5ac753") ?? "后台任务附加预设"), (globalThis.__dshTavernT?.("globalSettings.114d5188") ?? "默认关闭。开启后，新游戏的全部后台 Agent 任务在生成时也会附加当前对局的三段预设提示词，不执行预设正则。"), true),
-                toggle("webSearchEnabled", (globalThis.__dshTavernT?.("common.45e62e47") ?? "联网搜索"), (globalThis.__dshTavernT?.("globalSettings.13a6671b") ?? "允许新游戏的前台和后台按需搜索。")),
-                whiteGloveAvailable && toggle("whiteGloveEnabled", "白手套默认开启", "默认关闭。开启后，新对局默认启用已安装的白手套插件接管写作准备流程；仍可在单局的白手套面板中手动开关覆盖。")),
+                toggle("webSearchEnabled", (globalThis.__dshTavernT?.("common.45e62e47") ?? "联网搜索"), (globalThis.__dshTavernT?.("globalSettings.13a6671b") ?? "允许新游戏的前台和后台按需搜索。"))),
             message ? h("p", { role: "status", className: "dsh-tavern-gs-notice" }, message) : null);
     }
 
@@ -204,7 +203,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         React.useEffect(function () {
             let active = true;
             rpc("getTavernSettings").then(function (result) {
-                if (active) setState({ loading: false, busy: false, notice: "", whiteGloveAvailable: result.whiteGloveAvailable, settings: result.settings, antigravityDiagnostics: result.antigravityDiagnostics || null, modModelSlots: result.modModelSlots || [], scoringCatalog: result.scoringCatalog || [], decisionCatalog: result.decisionCatalog || [], modelCatalog: Array.isArray(result.modelCatalog) ? result.modelCatalog : [], error: "" });
+                if (active) setState({ loading: false, busy: false, notice: "", settings: result.settings, antigravityDiagnostics: result.antigravityDiagnostics || null, modModelSlots: result.modModelSlots || [], scoringCatalog: result.scoringCatalog || [], decisionCatalog: result.decisionCatalog || [], modelCatalog: Array.isArray(result.modelCatalog) ? result.modelCatalog : [], error: "" });
             }, function (error) {
                 if (active) setState(function (current) { return Object.assign({}, current, { loading: false, busy: false, error: String(error && error.message || error) }); });
             });
@@ -212,11 +211,10 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         }, []);
         React.useEffect(() => {
             let active=true;
-            const refresh=()=>rpc('getTavernSettings').then(result=>{if(active)setState(current=>({...current,whiteGloveAvailable:result.whiteGloveAvailable,modModelSlots:result.modModelSlots || [],settings:result.settings,antigravityDiagnostics:result.antigravityDiagnostics ?? null}));},error=>{if(active)setState(current=>({...current,error:String(error.message || error)}));});
-            window.addEventListener('dsh-tavern-user-plugins-changed',refresh);
+            const refresh=()=>rpc('getTavernSettings').then(result=>{if(active)setState(current=>({...current,modModelSlots:result.modModelSlots || [],settings:result.settings,antigravityDiagnostics:result.antigravityDiagnostics ?? null}));},error=>{if(active)setState(current=>({...current,error:String(error.message || error)}));});
             window.addEventListener('dsh-tavern-mods-changed',refresh);
             window.addEventListener('dsh-tavern-settings-changed',refresh);
-            return ()=>{active=false;window.removeEventListener('dsh-tavern-user-plugins-changed',refresh);window.removeEventListener('dsh-tavern-mods-changed',refresh);window.removeEventListener('dsh-tavern-settings-changed',refresh);};
+            return ()=>{active=false;window.removeEventListener('dsh-tavern-mods-changed',refresh);window.removeEventListener('dsh-tavern-settings-changed',refresh);};
         },[]);
         async function saveDefault(name, selection, noticeGroup = (globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型")) {
             if (state.loading || state.busy) return;
@@ -337,7 +335,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 h(TavernModelSlotGroups,{slots:state.modModelSlots.filter(slot=>slot.owner === 'core' && slot.kind !== 'decision'),values:state.settings?.modModels,catalog:state.modelCatalog,scoringCatalog:state.scoringCatalog,disabled:state.loading || state.busy,onChange:saveSlot})),
             state.settings ? profileGroup : null,
             group((globalThis.__dshTavernT?.("globalSettings.f400268c") ?? "开局默认"), (globalThis.__dshTavernT?.("globalSettings.7c1fae02") ?? "新对局继承开局设置。精修适用于所有对局。"),
-                state.settings ? h(GlobalPlayDefaults, { settings: state.settings, whiteGloveAvailable: state.whiteGloveAvailable },
+                state.settings ? h(GlobalPlayDefaults, { settings: state.settings },
                     sw("polishEnabled", (globalThis.__dshTavernT?.("globalSettings.f8baa355") ?? "启用精修"), (globalThis.__dshTavernT?.("globalSettings.50c1012b") ?? "开启后可在重新生成面板中手动精修，并在顶部「精修」页查看对比、撤销或开启自动精修。"), false)) : null),
             group((globalThis.__dshTavernT?.("globalSettings.1b94acb0") ?? "候选项"), { status: state.noticeGroup === "候选项" ? settingsStatus : null },
                 card(

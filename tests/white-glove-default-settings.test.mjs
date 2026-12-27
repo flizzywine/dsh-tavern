@@ -9,6 +9,7 @@ import {
   normalizePlayDefaults,
   presentTavernSettings
 } from '../tavern-plugin/lib/domain/tavern-settings.js'
+import { apply as applyWhiteGlove } from '../tavern-plugin/packages/dsh-tavern-pure-writer/lib/index.js'
 import { createWritingPreparation } from '../tavern-plugin/lib/domain/writing-preparation.js'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createConversationInitialization } from '../tavern-plugin/lib/domain/conversation-initialization.js'
@@ -192,15 +193,11 @@ test('新局初始化按全局默认开关写入 whiteGloveEnabled，并联动�
     }
   })
 
-  // Simulate the real dsh-tavern-pure-writer plugin (uses saved?.enabled !== false)
   const wg = child('dsh-tavern-pure-writer')
   const wgTavern = Object.create(api.service)
   wgTavern.ctx = wg.ctx
-  const wgSettingsForGame = async gameId => {
-    const saved = await wgTavern.readGameData({ gameId })
-    return { enabled: saved?.enabled !== false, selection: saved?.selection ?? null }
-  }
-  wgTavern.writingPreparation({ settingsForGame: wgSettingsForGame, prepare: async () => {} })
+  applyWhiteGlove({ tavern: wgTavern })
+  const wgSettingsForGame = gameId => api.callHandler('dsh-tavern-pure-writer/settings', { gameId })
 
   // Non-white-glove plugin still receives null when no game data is saved
   const other = child('other-plugin')
@@ -224,10 +221,10 @@ test('新局初始化按全局默认开关写入 whiteGloveEnabled，并联动�
   assert.ok(await api.writingPreparation.forGame(gameOn.sessionId))
 
   // Manual per-session override: enable on gameOff, disable on gameOn
-  await wgTavern.saveGameData({ gameId: gameOff.sessionId, data: { enabled: true } })
+  await api.callHandler('dsh-tavern-pure-writer/save-settings', { gameId: gameOff.sessionId, enabled: true })
   assert.ok(await api.writingPreparation.forGame(gameOff.sessionId))
 
-  await wgTavern.saveGameData({ gameId: gameOn.sessionId, data: { enabled: false } })
+  await api.callHandler('dsh-tavern-pure-writer/save-settings', { gameId: gameOn.sessionId, enabled: false })
   assert.equal(await api.writingPreparation.forGame(gameOn.sessionId), null)
 
   // Legacy saved states are preserved regardless of global default
@@ -242,58 +239,15 @@ test('新局初始化按全局默认开关写入 whiteGloveEnabled，并联动�
   assert.equal(await api.writingPreparation.forGame('legacy-saved-off'), null)
 })
 
-test('未加载白手套时隐藏已开启的默认开关，插件加载和卸载后同步更新', async t => {
+test('酒馆全局设置不再显示白手套开关，即使用户之前已开启', async t => {
   const settings = presentTavernSettings({ defaultPlaySettings: { whiteGloveEnabled: true } }, {})
-  let whiteGloveAvailable = false
   const { page } = await openTavernSettings(t, {
     respond(method) {
-      if (method === 'getTavernSettings') return { settings, whiteGloveAvailable, modelCatalog: [] }
+      if (method === 'getTavernSettings') return { settings, modelCatalog: [] }
     }
   })
-  const toggle = page.getByRole('switch', { name: '白手套默认开启', exact: true })
   await page.getByRole('switch', { name: '联网搜索', exact: true }).waitFor()
-  assert.equal(await toggle.count(), 0)
-  const refresh = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('dsh-tavern-user-plugins-changed')))
-  whiteGloveAvailable = true
-  await refresh()
-  await toggle.waitFor()
-  assert.equal(await toggle.isChecked(), true)
-  whiteGloveAvailable = false
-  await refresh()
-  await toggle.waitFor({ state: 'detached' })
-})
-
-test('全局设置 UI 默认关闭「白手套默认开启」，切换后保存 defaultPlaySettings.whiteGloveEnabled', async t => {
-  let document = {}
-  const read = () => presentTavernSettings(document, {})
-  const { page, calls } = await openTavernSettings(t, {
-    respond(method, args) {
-      if (method === 'getTavernSettings') return { settings: read(), whiteGloveAvailable: true, modelCatalog: [], releaseCapabilities: {} }
-      if (method === 'updateTavernSettings') {
-        document = applyTavernSettingsPatch(document, args.patch)
-        return { settings: read() }
-      }
-    }
-  })
-  const toggle = page.getByRole('switch', { name: '白手套默认开启', exact: true })
-  await toggle.waitFor()
-  assert.equal(await toggle.isChecked(), false)
-
-  await toggle.press('Space')
-  await page.getByRole('switch', { name: '白手套默认开启', exact: true, checked: true }).waitFor()
-  assert.deepEqual(
-    calls.filter(call => call.method === 'updateTavernSettings').at(-1).args.patch,
-    { defaultPlaySettings: { whiteGloveEnabled: true } }
-  )
-  assert.equal(read().defaultPlaySettings.whiteGloveEnabled, true)
-
-  await toggle.press('Space')
-  await page.getByRole('switch', { name: '白手套默认开启', exact: true, checked: false }).waitFor()
-  assert.deepEqual(
-    calls.filter(call => call.method === 'updateTavernSettings').at(-1).args.patch,
-    { defaultPlaySettings: { whiteGloveEnabled: false } }
-  )
-  assert.equal(read().defaultPlaySettings.whiteGloveEnabled, false)
+  assert.equal(await page.getByText(/白手套/).count(), 0)
 })
 
 test('白手套侧栏面板顶部注入「默认开启白手套（新对局生效）」全局开关，与本局开关成对展示并保存全局配置', async () => {
@@ -343,7 +297,12 @@ test('白手套侧栏面板顶部注入「默认开启白手套（新对局生�
   const tabs = new Map()
   ui.attachHost({ betterSidebar: { registerTab(tab) { tabs.set(tab.id, tab); return () => tabs.delete(tab.id) } } })
   const plugin = Object.assign(Object.create(ui.service), { ctx: { fiber: { name: 'dsh-tavern-pure-writer' } } })
-  plugin.registerPanel({ id: 'white-glove', title: '白手套', render: ({ gameId }) => ({ type: 'PluginBody', gameId }) })
+  const client = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-pure-writer/client.js', import.meta.url), 'utf8')
+  vm.runInNewContext(client, {
+    window: { __ModuleLoader__: { load({ factory }) {
+      factory(() => ReactMock).apply({ tavernUi: plugin })
+    } } }
+  })
 
   const tab = tabs.get('tavern-plugin:dsh-tavern-pure-writer:white-glove')
   const rendered = tab.component({ scope: { sessionId: 'game-1' }, visible: true })
@@ -381,4 +340,14 @@ test('白手套侧栏面板顶部注入「默认开启白手套（新对局生�
     { defaultPlaySettings: { whiteGloveEnabled: true } }
   )
   cleanup?.()
+
+  // The bundled client contributes only the session switch, alongside the host's default.
+  states.length = 0
+  stateIndex = 0
+  const body = pluginBodyEl.type(pluginBodyEl.props)
+  const controls = body.type(body.props).children[0].children[0].children
+  const switches = controls.filter(row => row?.children?.[1]?.props?.role === 'switch')
+  assert.equal(switches.length, 1)
+  assert.equal(switches[0].children[0], '由白手套接管本局写作流程')
+  assert.equal(switches[0].children[1].props.checked, false)
 })

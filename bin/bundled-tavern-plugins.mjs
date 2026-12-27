@@ -54,6 +54,11 @@ export const BUNDLED_TAVERN_PLUGINS = Object.freeze([
     preserveExternalInstalls: true,
   },
   {
+    folder: 'dsh-tavern-pure-writer',
+    packageName: 'dsh-tavern-pure-writer',
+    source: ['tavern-plugin', 'packages', 'dsh-tavern-pure-writer'],
+  },
+  {
     folder: 'dsh-tavern-memory-book',
     packageName: 'dsh-tavern-memory-book',
     source: ['tavern-plugin', 'packages', 'dsh-tavern-memory-book'],
@@ -233,7 +238,7 @@ function installOne({ sourceRoot, dataRoot, profileDir, profileDependencies, def
     return { action: 'skipped', reason: 'profile 仍登记着同名插件包，保持单一来源', version: bundled.version, installedVersion, target, packageName: definition.packageName }
   }
 
-  if (definition.preserveExternalInstalls) {
+  if (definition.preserveExternalInstalls || definition.packageName === 'dsh-tavern-pure-writer') {
     const other = otherInstallation(pluginsDir, definition)
     if (other) return { action: 'skipped', reason: '保留已有同名插件目录 ' + other, version: bundled.version, installedVersion, target, packageName: definition.packageName }
   }

@@ -4,34 +4,22 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {createSettingsHandlers} from '../tavern-plugin/lib/rpc/settings.js'
-import { createWritingPreparation } from '../tavern-plugin/lib/domain/writing-preparation.js'
 import { createModelSlotRuntime } from '../tavern-plugin/lib/domain/model-slot-runtime.js'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { mkdtemp } from './helpers/temp-directory.mjs'
 
-function harness({settingsDelay = 0, writingPreparation} = {}){
+function harness({settingsDelay = 0} = {}){
   let reads = 0, catalogCalls = 0
   const deps = {
     readTavernSettings: async () => { reads++; if (settingsDelay) await new Promise(r => setTimeout(r, settingsDelay)); return { playerName: '你' } },
     slotDeclarations: async () => [],
     scoringCatalog: () => ({ weights: [] }),
     tavernModelCatalog: async () => { catalogCalls++; return [{ provider: 'p1', providerName: 'P1', models: [{ id: 'm1', name: 'M1' }] }] },
-    pluginApi: { writingPreparation, bodyGenerators: { list: async () => [] } },
+    pluginApi: { bodyGenerators: { list: async () => [] } },
     presentSystemPrompts: () => ({})
   }
   return { handlers: createSettingsHandlers(deps), reads: () => reads, catalogCalls: () => catalogCalls }
 }
-
-test('全局设置按白手套注册状态返回可用性', async () => {
-  const writingPreparation = createWritingPreparation({})
-  const { handlers } = harness({ writingPreparation })
-  const available = async () => (await handlers.getTavernSettings({})).whiteGloveAvailable
-  assert.equal(await available(), false)
-  const unregister = writingPreparation.register('dsh-tavern-pure-writer', { prepare: async () => {} })
-  assert.equal(await available(), true)
-  unregister()
-  assert.equal(await available(), false)
-})
 
 test('模型槽按插件注册生命周期解析和验证会话选项', async () => {
   const background = { provider: 'background', model: 'model' }
