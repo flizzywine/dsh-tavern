@@ -415,8 +415,13 @@ function installVisualViewportPin(doc) {
         if (seat && seat.children) for (const child of seat.children) observer?.observe(child);
         composerMultiline.bind(card);
     }
+    // WebKit 的 innerHeight 可能随可视区变短，而 fixed 外壳的 100% 仍按根布局视口计算。
+    function layoutHeight() {
+        const rootHeight = vv && !nativeWebView ? html.clientHeight : 0;
+        return rootHeight || Number(view.innerHeight) || 0;
+    }
     function snapshotChanged() {
-        const innerH = Number(view.innerHeight) || 0;
+        const innerH = layoutHeight();
         const innerW = Number(view.innerWidth) || 0;
         const vvH = vv ? Number(vv.height) || 0 : innerH;
         const vvTop = vv ? Number(vv.offsetTop) || 0 : 0;
@@ -426,7 +431,7 @@ function installVisualViewportPin(doc) {
         return boxDirty || innerH !== lastInnerH || innerW !== lastInnerW || vvH !== lastVvH || vvTop !== lastVvTop || kbTop !== lastKbTop || kbH !== lastKbH;
     }
     function recordSnapshot() {
-        const innerH = Number(view.innerHeight) || 0;
+        const innerH = layoutHeight();
         lastInnerH = innerH;
         lastInnerW = Number(view.innerWidth) || 0;
         lastVvH = vv ? Number(vv.height) || 0 : innerH;
@@ -466,7 +471,7 @@ function installVisualViewportPin(doc) {
         const bounds = activeCard ? (activeCard === pin ? pinRect : activeCard.getBoundingClientRect()) : null;
         const seatScroll = Boolean(seat && seat.scrollHeight > seat.clientHeight + 1);
         const viewportWidth = Number(doc.documentElement.clientWidth) || Number(view.innerWidth) || 0;
-        const layoutH = Number(view.innerHeight) || height;
+        const layoutH = layoutHeight() || height;
         const shell = tavernShellHeight(layoutH, height);
         const shellHeight = shell && shell !== "100%" ? parseFloat(shell) : layoutH;
         const keyboardInset = keyboardPadPx(keyboard, shellHeight);
@@ -584,7 +589,7 @@ function installVisualViewportPin(doc) {
     }
     function onViewportScroll() {
         if (snapshotChanged()) sync();
-        const layout = Number(view.innerHeight) || 0;
+        const layout = layoutHeight();
         const visual = vv && vv.height > 0 ? Number(vv.height) : layout;
         if (Math.round(layout - visual) >= TAVERN_KEYBOARD_INSET_MIN) chaseFor(TAVERN_KEYBOARD_SETTLE_MS);
     }
