@@ -351,7 +351,8 @@ export function installTavernCompaction(ctx, {
         if (!member) {
           // Members outside the story timeline keep the host's native compaction policy,
           // including the legacy manual-policy gate for automatic background compaction.
-          const automatic = contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode !== 'manual'
+          const backgroundMode = contextCompactionPolicy((await readTavernSettings()).contextCompaction).background.mode
+          const automatic = !['manual', 'off'].includes(backgroundMode)
           return compactBackgroundIfNeeded({
             trigger,
             forced,

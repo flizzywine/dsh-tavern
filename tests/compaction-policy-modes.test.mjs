@@ -149,21 +149,25 @@ test('background off blocks model-switch pressure compaction', async () => {
   assert.deepEqual(h.calls, [])
 })
 
-test('non-story background tasks keep upstream manual-policy gating and stay outside story off', async () => {
+test('non-story background tasks keep upstream manual gating and treat story off as no automatic compaction', async () => {
   const manual = fixture({ foreground: { mode: 'off' }, background: { mode: 'manual' } }, { nonStory: true })
   await manual.installed.configureAgentCompaction(manual.backgroundAgent)
   assert.equal(await manual.engine.compactIfNeeded(manual.backgroundAgent, 'pressure'), null)
   assert.deepEqual(manual.calls, [], 'manual background policy still suppresses automatic native compaction')
 
-  const automatic = fixture({ foreground: { mode: 'off' }, background: { mode: 'rounds', rounds: 1 } }, { nonStory: true })
-  await automatic.installed.configureAgentCompaction(automatic.backgroundAgent)
-  await automatic.engine.compactIfNeeded(automatic.backgroundAgent, 'pressure')
-  assert.deepEqual(automatic.calls, [{ kind: 'native', trigger: 'pressure' }], 'automatic background policy keeps native compaction')
+  for (const background of [{ mode: 'rounds', rounds: 1 }, { mode: 'percent', percent: 60 }]) {
+    const automatic = fixture({ foreground: { mode: 'off' }, background }, { nonStory: true })
+    await automatic.installed.configureAgentCompaction(automatic.backgroundAgent)
+    await automatic.engine.compactIfNeeded(automatic.backgroundAgent, 'pressure')
+    assert.deepEqual(automatic.calls, [{ kind: 'native', trigger: 'pressure' }], `${background.mode} background policy keeps native compaction`)
+  }
 
   const storyOff = fixture({ foreground: { mode: 'off' }, background: { mode: 'off' } }, { nonStory: true })
   await storyOff.installed.configureAgentCompaction(storyOff.backgroundAgent)
-  await storyOff.engine.compactIfNeeded(storyOff.backgroundAgent, 'pressure')
-  assert.deepEqual(storyOff.calls, [{ kind: 'native', trigger: 'pressure' }], 'story off does not disable independent background tasks')
+  assert.equal(await storyOff.engine.compactIfNeeded(storyOff.backgroundAgent, 'pressure'), null)
+  assert.deepEqual(storyOff.calls, [], 'story off also suppresses automatic native compaction for independent tasks')
+  await storyOff.engine.compactIfNeeded(storyOff.backgroundAgent, 'context-overflow')
+  assert.deepEqual(storyOff.calls, [{ kind: 'native', trigger: 'context-overflow' }], 'overflow recovery still runs for independent tasks')
 })
 
 test('story background native overflow recovery advances background baseline', async () => {
