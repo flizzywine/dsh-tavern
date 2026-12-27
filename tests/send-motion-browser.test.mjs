@@ -879,3 +879,91 @@ test('长按未提交、拒绝/不同会话与减少动态效果均不制造动�
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
 })
+
+for (const desktop of [true, false]) {
+  test(`${desktop ? '桌面' : 'APK WebView'} 临时行移除数帧后才挂载正式行，保留同一段动画`, async t => {
+    const page = await open(t, { desktop })
+    const result = await page.evaluate(async desktop => {
+      if (!desktop) window.DshTavernNative = {}
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+      const pending = mount('gap')
+      motion.arm('s', input, 'click')
+      motion.admit('s', '新消息', 'gap')
+      const layer = document.querySelector('.dsh-tavern-send-flight')
+      const [animation] = layer.getAnimations()
+      await frame()
+      pending.remove()
+      const other = mount('gap', 'other')
+      await frame()
+      await frame()
+      const live = layer.isConnected && layer.getAnimations()[0] === animation
+      const saved = mount('gap')
+      await Promise.resolve()
+      const hidden = saved.hasAttribute('data-dsh-send-handoff')
+      const unrelated = other.hasAttribute('data-dsh-send-handoff')
+      await animation.finished.catch(() => {})
+      return { live, hidden, unrelated, restored: !saved.hasAttribute('data-dsh-send-handoff') && !layer.isConnected }
+    }, desktop)
+    assert.deepEqual(result, { live: true, hidden: true, unrelated: false, restored: true })
+  })
+}
+
+test('原生层持有发送文字时只传落点，替换行不重播，收到同一请求的落地回执才交还显示', async t => {
+  const page = await open(t)
+  const state = await page.evaluate(async () => {
+    const sent = []
+    const bridge = { request: 7, post: (type, data) => sent.push({ type, ...data }) }
+    motion.arm('s', input, 'native', { bridge })
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'native-7')
+    const pending = mount('native-7')
+    await Promise.resolve()
+    const webLayer = !!document.querySelector('.dsh-tavern-send-flight')
+    pending.remove()
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    const row = mount('native-7')
+    row.style.bottom = '90px'
+    await Promise.resolve()
+    motion.finishNative(6)
+    const hidden = row.hasAttribute('data-dsh-send-handoff')
+    motion.finishNative(7)
+    return { sent, webLayer, hidden, restored: !row.hasAttribute('data-dsh-send-handoff') }
+  })
+  assert.deepEqual(state.sent.map(e => e.type), ['sendTarget', 'sendTarget', 'sendRelease'])
+  assert.equal(state.sent[0].surface, 0xf1e4db)
+  assert.equal(state.sent[0].top - state.sent[1].top, 40)
+  assert.equal(state.webLayer, false)
+  assert.ok(state.hidden && state.restored)
+})
+
+test('原生气泡到达时仍为临时行，等待正式行绘制再释放，用户取消可立即清理', async t => {
+  const page = await open(t)
+  const steps = await page.evaluate(async () => {
+    const log = []
+    const send = id => {
+      const bridge = { request: id, post: type => log.push([id, type]) }
+      motion.arm('s', input, 'native', { bridge })
+      motion.admit('s', '新消息', String(id))
+      const pending = mount(String(id))
+      pending.dataset.rowKey = 'pending:' + id
+      return pending
+    }
+    const row = send(10)
+    await Promise.resolve()
+    motion.finishNative(10)
+    row.remove()
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    const before = log.slice()
+    mount('10')
+    await Promise.resolve()
+    const after = log.slice()
+    send(11)
+    await Promise.resolve()
+    motion.cancel()
+    return { before, after, log, hidden: document.querySelectorAll('[data-dsh-send-handoff]').length }
+  })
+  assert.deepEqual(steps.before, [[10, 'sendTarget']])
+  assert.deepEqual(steps.after, [...steps.before, [10, 'sendRelease']])
+  assert.deepEqual(steps.log, [...steps.after, [11, 'sendTarget'], [11, 'sendRelease']])
+  assert.equal(steps.hidden, 0)
+})

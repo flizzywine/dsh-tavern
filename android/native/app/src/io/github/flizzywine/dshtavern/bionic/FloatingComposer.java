@@ -70,6 +70,7 @@ final class FloatingComposer extends TavernPageChannel {
     private Dialog dialog;
     private ActiveBodyEdit bodyEditSession;
     private WebView page;
+    private SendBubble sendBubble;
     private boolean suppressIme;
 
     private static final class ActiveBodyEdit {
@@ -168,6 +169,7 @@ final class FloatingComposer extends TavernPageChannel {
             post(new JSONObject().put("type", "attached").put("bodyEdit", true));
         } else if (attached && "open".equals(type)) {
             int request = event.getInt("request");
+            if (sendBubble != null) sendBubble.remove();
             if (dialog != null || !activity.hasWindowFocus() || activity.isFinishing()) {
                 post(new JSONObject().put("type", "cancel").put("request", request));
                 return;
@@ -177,6 +179,12 @@ final class FloatingComposer extends TavernPageChannel {
             } else {
                 open(request, event);
             }
+        } else if (sendBubble != null && sendBubble.request == event.optInt("request", -1)
+                && "sendTarget".equals(type)) {
+            sendBubble.target(event);
+        } else if (sendBubble != null && sendBubble.request == event.optInt("request", -1)
+                && "sendRelease".equals(type)) {
+            sendBubble.release();
         } else if ("editSaved".equals(type)) {
             int request = event.optInt("request", -1);
             if (bodyEditSession != null && bodyEditSession.request == request) {
@@ -197,6 +205,7 @@ final class FloatingComposer extends TavernPageChannel {
     }
 
     @Override void reset() {
+        if (sendBubble != null) sendBubble.remove();
         bodyEditSession = null;
         if (dialog != null) {
             dialog.setOnDismissListener(null);
@@ -1370,6 +1379,21 @@ final class FloatingComposer extends TavernPageChannel {
             try {
                 JSONObject origin = sendOrigin(field, card, bg);
                 if (blendText && origin != null) addSendLayout(origin, field);
+                if (event.optBoolean("sendOverlay") && origin != null && origin.has("layout")
+                        && !field.getText().toString().trim().startsWith("/")) {
+                    try {
+                        sendBubble = new SendBubble(page, request, field, origin, () -> {
+                            try { post(new JSONObject().put("type", "sendArrived").put("request", request)); }
+                            catch (JSONException ignored) {}
+                        }, () -> {
+                            if (sendBubble != null && sendBubble.request == request) sendBubble = null;
+                        });
+                        origin.put("overlay", true);
+                    } catch (RuntimeException | JSONException unavailable) {
+                        // An optional visual must never prevent submission.
+                        if (sendBubble != null) sendBubble.remove();
+                    }
+                }
                 // Admission and the existing revision/caret checks on the page
                 // happen immediately; dismissal is no longer the submission gate.
                 sent[0] = true;
@@ -1394,8 +1418,8 @@ final class FloatingComposer extends TavernPageChannel {
                 send.invalidate();
             });
             launch.start();
-            // Fade the actual EditText in place over its aligned WebView
-            // counterpart. Following the IME here would pull the two apart.
+            // Fade the actual EditText in place over its aligned preview
+            // instead of following the IME and pulling the two apart.
             row.animate().translationY(blendText ? 0 : dp(22)).alpha(0f)
                     .setDuration(blendText ? 110 : 135).start();
             ValueAnimator shade = ValueAnimator.ofInt(0x44, 0);

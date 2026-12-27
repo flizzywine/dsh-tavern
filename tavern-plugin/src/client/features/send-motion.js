@@ -331,9 +331,24 @@ function createTavernSendMotion(view) {
         job.iconAnimation?.cancel();
         job.layer?.remove();
         job.target?.removeAttribute("data-dsh-send-handoff");
+        job.bridge?.post("sendRelease");
         if (active === job) active = null;
     }
-    function cancel() { armed = null; dispose(active); }
+    function cancel() {
+        armed?.bridge?.post("sendRelease");
+        armed = null;
+        dispose(active);
+    }
+    function land(job) {
+        // The host can drop pendingSubmissions before publishing the saved
+        // transcript. Keep the last frame through that gap, bounded by timer.
+        job.landed = true;
+        if (job.target?.isConnected && !job.target.closest('[data-row-key^="pending:"]')) dispose(job);
+    }
+    function finishNative(request) {
+        if (active?.bridge && active.bridge.request === request) land(active);
+        if (armed?.bridge && armed.bridge.request === request) cancel();
+    }
     function arm(sessionId, input, source, origin) {
         if (!enabled() || !sessionId || !input?.state?.getSnapshot || !["click", "enter", "native"].includes(source)) return;
         const snapshot = input.state.getSnapshot();
@@ -344,12 +359,19 @@ function createTavernSendMotion(view) {
             snapshot.occurrences?.length || input.draftEditor?.projection?.quotes?.length ||
             input.editor?.isComposing?.()) return;
         const root = input.editor?.getRootElement?.();
-        if (!root?.isConnected || (source !== "native" && !visible(root))) return;
+        if (!root?.isConnected) return;
         if (source !== "native" && armed?.source === "native" && armed.sessionId === String(sessionId) &&
             armed.text === text && now() - armed.at < 600) return;
+        if (source !== "native" && !visible(root)) return;
         cancel();
-        const card = root.closest("[data-composer-card]");
         const profile = resolveProfile(source);
+        if (source === "native" && origin?.bridge) {
+            // Android already owns the pixels. Reading the input geometry here
+            // would force a second layout during keyboard dismissal.
+            armed = { sessionId: String(sessionId), text, source, profile, root, rect: {}, bridge: origin.bridge, at: now() };
+            return true;
+        }
+        const card = root.closest("[data-composer-card]");
         const rawRect = source === "native" ? nativeRect(origin, snapshot.draft) : root.getBoundingClientRect();
         if (!validRect(rawRect)) return;
         const sourceSnap = captureSource(root, rawRect, card, source === "native");
@@ -542,6 +564,22 @@ function createTavernSendMotion(view) {
         job.target?.removeAttribute("data-dsh-send-handoff");
         job.target = target;
         target.setAttribute("data-dsh-send-handoff", "");
+    }
+    function sendNativeTarget(job, target) {
+        const r = target.getBoundingClientRect();
+        if (!validRect(r)) return;
+        takeTarget(job, target);
+        const { left, top, width, height } = r;
+        const last = job.destination;
+        if (last && Math.abs(left - last.left) < 1 && Math.abs(top - last.top) < 1 &&
+            Math.abs(width - last.width) < 1 && Math.abs(height - last.height) < 1) return;
+        const style = view.getComputedStyle(target);
+        const rgb = style.backgroundColor.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        const surface = rgb && style.backgroundColor !== "rgba(0, 0, 0, 0)"
+            ? (+rgb[1] << 16) | (+rgb[2] << 8) | +rgb[3] : undefined;
+        job.destination = r;
+        job.bridge.post("sendTarget", { left, top, width, height, viewportWidth: view.innerWidth,
+            radius: parseFloat(style.borderTopLeftRadius), surface });
     }
     function animateCardFlight(job, target) {
         const layer = job.layer, cfg = PROFILES[job.profile];
@@ -807,16 +845,16 @@ function createTavernSendMotion(view) {
             job.placeholderTimer = view.setTimeout(() => revealPlaceholder(job, true), delay);
         }
         view.clearTimeout(job.timer);
-        job.timer = view.setTimeout(() => dispose(job), flight + 140);
+        job.timer = view.setTimeout(() => dispose(job), flight + 500);
         animation.finished.then(() => {
-            if (active === job && job.animation === animation) dispose(job);
+            if (active === job && job.animation === animation) land(job);
         }, () => {});
     }
     function admit(sessionId, text, requestId) {
         const job = armed;
         if (!job || job.sessionId !== String(sessionId) || job.text !== normalize(text)) return;
         armed = null;
-        if (!enabled() || !requestId || now() - job.at > 900 || !job.root.isConnected) return;
+        if (!enabled() || !requestId || now() - job.at > 900 || !job.root.isConnected) return dispose(job);
         const cfg = PROFILES[job.profile];
         job.id = String(requestId);
         job.startedAt = now();
@@ -832,9 +870,12 @@ function createTavernSendMotion(view) {
                     { transform: "translateY(0)", opacity: 1 }
                 ], { duration: cfg.iconDuration, easing: cfg.easing });
             }
-            job.timer = view.setTimeout(() => dispose(job), cfg.waitMs);
+            job.timer = view.setTimeout(() => dispose(job), job.bridge ? 2600 : cfg.waitMs);
             const target = find(job);
-            if (job.rect.preview) {
+            if (job.bridge) {
+                hideSource(job);
+                if (target) sendNativeTarget(job, target);
+            } else if (job.rect.preview) {
                 // Leave desktop controls and the sending arrow visible while
                 // the editor still shows the draft and no row has mounted.
                 if (job.profile !== "desktop" || target || !compact(job.root.textContent)) launchComposer(job, target);
@@ -864,8 +905,16 @@ function createTavernSendMotion(view) {
                     return;
                 }
                 if (!next) {
-                    if (job.phase === "flight") dispose(job);
-                    else schedule(); // also handles the host scrolling the new row into view
+                    // Acknowledgement may retire the pending row a render
+                    // before the persisted row mounts. Keep flying to the
+                    // last known rect until the same request reappears.
+                    schedule();
+                    return;
+                }
+                if (job.landed && !next.closest('[data-row-key^="pending:"]')) return dispose(job);
+                if (job.bridge) {
+                    sendNativeTarget(job, next);
+                    schedule();
                     return;
                 }
                 if ((job.profile === "native" || job.rect.preview) && job.phase !== "flight") {
@@ -897,7 +946,23 @@ function createTavernSendMotion(view) {
                             job.finalText = null;
                         }
                         const left = anchor.left + (r.left - anchor.left) * progress;
-                        const top = anchor.top + (r.top - anchor.top) * progress;
+                        let top = anchor.top + (r.top - anchor.top) * progress;
+                        // A late follow-tail scroll can shift the row by a full
+                        // line. Spread that correction over the remaining frames.
+                        if (job.rect.preview && progress > .5) {
+                            const t = job.animation.currentTime;
+                            const duration = job.animation.effect.getTiming().duration;
+                            if (!job.correction && Math.abs(top - job.destination.top) > 12) {
+                                job.correction = { from: job.destination.top, at: t };
+                            }
+                            if (job.correction) {
+                                const { from, at } = job.correction;
+                                const span = Math.min(96, duration - at);
+                                const k = span > 0 ? Math.min(1, (t - at) / span) : 1;
+                                top = from + (top - from) * k;
+                                if (k >= 1) job.correction = null;
+                            }
+                        }
                         if (Math.abs(left - job.destination.left) > .5 || Math.abs(top - job.destination.top) > .5) {
                             job.layer.style.left = left + "px";
                             job.layer.style.top = top + "px";
@@ -917,7 +982,7 @@ function createTavernSendMotion(view) {
                 } else schedule();
             });
             job.observer.observe(doc.body, { childList: true, subtree: true, attributes: true,
-                attributeFilter: ["data-dsh-send-request", "data-dsh-send-session", "data-story-held", "data-story-phase", "hidden"] });
+                attributeFilter: ["data-row-key", "data-dsh-send-request", "data-dsh-send-session", "data-story-held", "data-story-phase", "hidden"] });
             schedule();
         } catch (_) { dispose(job); }
     }
@@ -941,6 +1006,6 @@ function createTavernSendMotion(view) {
             cancel();
         };
     }
-    return { arm, admit, install, enabled, cancel };
+    return { arm, admit, install, enabled, cancel, finishNative };
 }
 const tavernSendMotion = createTavernSendMotion(typeof window !== "undefined" ? window : null);
