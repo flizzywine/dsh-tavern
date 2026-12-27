@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -50,7 +50,6 @@ test('openTavernWindow 在 desktop 已链接 tavern 且无 tavern.pid.json 时�
     root,
     findDesktop: () => '/fake/DeepSeek Harness',
     start: async () => { order.push('start'); return { webUrl: 'http://127.0.0.1:3081/' } },
-    stop: async () => { order.push('stop') },
     open: async (command) => { order.push(['open', command]) },
   })
 
@@ -343,4 +342,105 @@ test('startService 清理 pending 锁失败时重试且不掩盖原始启动异�
     error => error === boom,
   )
   assert.equal(attempts, 6)
+})
+
+test('startService 释放锁时 rename 重试期间保留 worker.json，并发启动不会误报 busy', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-start-rename-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const pending = path.join(root, 'profile-bridge', 'pending')
+  const profileDir = path.join(root, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+
+  let renameAttempts = 0
+  let ownerIntactDuringRetries = true
+  let releaseFirst
+  const firstEntered = new Promise(resolve => { releaseFirst = resolve })
+  const first = startService({
+    host: 'desktop',
+    root,
+    profileDir,
+    platform: 'win32',
+    retryDelayMs: 25,
+    renameDir: (from, to) => {
+      renameAttempts += 1
+      if (renameAttempts <= 2) {
+        const owner = path.join(from, 'worker.json')
+        ownerIntactDuringRetries &&= existsSync(owner) && JSON.parse(readFileSync(owner, 'utf8')).mode === 'standalone-start'
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      }
+      renameSync(from, to)
+    },
+    startProfile: async () => {
+      releaseFirst()
+      await new Promise(resolve => setTimeout(resolve, 20))
+      return { role: 'first' }
+    },
+  })
+  await firstEntered
+  const second = startService({
+    host: 'desktop',
+    root,
+    profileDir,
+    pollMs: 10,
+    timeoutMs: 2000,
+    startProfile: async () => ({ role: 'second' }),
+  })
+  const [firstResult, secondResult] = await Promise.all([first, second])
+  assert.deepEqual(firstResult, { role: 'first' })
+  assert.deepEqual(secondResult, { role: 'second' })
+  assert.equal(renameAttempts, 3)
+  assert.equal(ownerIntactDuringRetries, true)
+  assert.equal(existsSync(pending), false)
+})
+
+test('startService rename 失败回退删目录时，已观察到 standalone-start 的并发启动可渡过短暂空目录窗口', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-start-grace-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const pending = path.join(root, 'profile-bridge', 'pending')
+  const profileDir = path.join(root, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+
+  let removeAttempts = 0
+  let releaseFirst
+  const firstEntered = new Promise(resolve => { releaseFirst = resolve })
+  const first = startService({
+    host: 'desktop',
+    root,
+    profileDir,
+    platform: 'win32',
+    retryDelayMs: 30,
+    renameDir: () => { throw Object.assign(new Error('rename denied'), { code: 'EACCES' }) },
+    removeDir: dir => {
+      removeAttempts += 1
+      if (removeAttempts <= 2) throw Object.assign(new Error('dir busy'), { code: 'EBUSY' })
+      rmSync(dir, { recursive: true })
+    },
+    startProfile: async () => {
+      releaseFirst()
+      await new Promise(resolve => setTimeout(resolve, 20))
+      return { role: 'first' }
+    },
+  })
+  await firstEntered
+  const second = startService({
+    host: 'desktop',
+    root,
+    profileDir,
+    pollMs: 10,
+    retryDelayMs: 30,
+    timeoutMs: 2000,
+    startProfile: async () => ({ role: 'second' }),
+  })
+  const [firstResult, secondResult] = await Promise.all([first, second])
+  assert.deepEqual(firstResult, { role: 'first' })
+  assert.deepEqual(secondResult, { role: 'second' })
+  assert.equal(removeAttempts, 3)
+  assert.equal(existsSync(pending), false)
+
+  // 初始就是空的 pending 目录仍应立即拒绝。
+  mkdirSync(pending, { recursive: true })
+  await assert.rejects(
+    startService({ host: 'desktop', root, profileDir, pollMs: 10, retryDelayMs: 30, timeoutMs: 2000, startProfile: async () => assert.fail('must not start') }),
+    { code: 'busy' },
+  )
 })
