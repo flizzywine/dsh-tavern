@@ -231,6 +231,7 @@ function GalChoices(props) {
         const list = rootRef.current, field = list?.querySelector?.(":scope > .is-editing"), input = field?.querySelector?.(".fork-gal-choice-input");
         if (!input) return;
         input.style.maxHeight = "";
+        resnapRef.current?.(null, null, true);
         if (list.scrollHeight > list.clientHeight + 1) {
             const box = getComputedStyle(list), room = list.clientHeight - parseFloat(box.paddingTop) - parseFloat(box.paddingBottom) - (field.offsetHeight - input.offsetHeight);
             input.style.maxHeight = Math.max(room, parseFloat(getComputedStyle(input).lineHeight) || 0) + "px";
