@@ -174,7 +174,12 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
       h('span',{role:'tooltip',id,className:'ap-help-tip'},text));
   }
   function Actions({children}) { return h('div',{className:'ap-actions'},children); }
-  function Button({children, primary, ...props}) { return h('button',{type:'button',className:primary?'ap-primary':'',...props},children); }
+  function Button({children, primary, ...props}) {
+    if (typeof tavernModernUi !== 'undefined' && tavernModernUi?.workbenches?.AssetPackPrimitives?.PackButtonUi) {
+      return h(tavernModernUi.workbenches.AssetPackPrimitives.PackButtonUi, { primary, ...props }, children);
+    }
+    return h('button',{type:'button',className:primary?'ap-primary':'',...props},children);
+  }
   function validDraft() { return typeof document==='undefined'||!document.querySelector?.('.ap-ui [aria-invalid="true"]'); }
   // the JSON box of the old 导演风格 library is gone (its only user).
   function useTask(binding, toText=errorText) {
@@ -183,7 +188,14 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     async function task(fn) { const generation=life.current;setBusy(true);setError('');try{const result=await fn();return generation===life.current?result:undefined;}catch(e){if(generation===life.current)setError(toText(e));return undefined;}finally{if(generation===life.current)setBusy(false);} }
     return {busy,error,task,life};
   }
-  function ErrorBox({error, reload}) { return error && h('div',{role:'alert',className:'ap-alert ap-hint-chip'},'\u26a0 ',error,reload && h(Button,{onClick:reload},(globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"))); }
+  function ErrorBox({error, reload}) {
+    if (!error) return null;
+    const reloadLabel = globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入";
+    if (typeof tavernModernUi !== 'undefined' && tavernModernUi?.workbenches?.AssetPackPrimitives?.PackErrorBoxUi) {
+      return h(tavernModernUi.workbenches.AssetPackPrimitives.PackErrorBoxUi, { error, reload, reloadLabel });
+    }
+    return h('div',{role:'alert',className:'ap-alert ap-hint-chip'},'\u26a0 ',error,reload && h(Button,{onClick:reload},reloadLabel));
+  }
   function useLoad(binding,loader,deps) {
     const [value,setValue]=React.useState(null), work=useTask(binding),sequence=React.useRef(0);
     async function reload(){const ticket=++sequence.current,result=await work.task(loader);if(ticket===sequence.current&&result!==undefined)setValue(result);}
@@ -636,9 +648,13 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
       flip:id=>setIds(current=>{if(!current)return current;const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})};
   }
   function SelectBar({count,action,danger=false,busy=false,onAction,onCancel}) {
+    const cancelLabel = globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消";
+    if (typeof tavernModernUi !== 'undefined' && tavernModernUi?.workbenches?.AssetPackPrimitives?.PackSelectBarUi) {
+      return h(tavernModernUi.workbenches.AssetPackPrimitives.PackSelectBarUi, { count, action, danger, busy, cancelLabel, onAction, onCancel });
+    }
     return h(React.Fragment,null,
       h('span',{className:'ap-select-count ap-lib-picked',role:'status'},(globalThis.__dshTavernT?.("common.17f3287f") ?? "已选 "),h('b',null,count)),
-      h(Button,{className:'ap-manage ap-pick-cancel',disabled:busy,onClick:onCancel},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+      h(Button,{className:'ap-manage ap-pick-cancel',disabled:busy,onClick:onCancel},cancelLabel),
       h(Button,{className:'ap-manage ap-pick-action'+(danger?' ap-danger-text':' is-done'),disabled:busy||!count,onClick:onAction},action));
   }
   // the one 「back to parent」 header of every settings sub-page — 引擎设置,
@@ -648,6 +664,10 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
   // page handled it first (an open menu, a text edit being cancelled). Styles: .ap-subhead in theme.css.
   function SubpageBack({parent,onBack,disabled}) { const label=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.7329a389", { p0: parent }) : ('返回'+parent)); return h('button',{type:'button',className:'ap-icon-button ap-subhead-back','aria-label':label,title:label,disabled,onClick:onBack},h(Glyph,{name:'back'})); }
   function SubpageHead({parent,title,onBack,level=2,titleRef,help,tools,className}) {
+    const backLabel = globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.7329a389", { p0: parent }) : ('返回' + parent);
+    if (typeof tavernModernUi !== 'undefined' && tavernModernUi?.workbenches?.AssetPackPrimitives?.PackSubpageHeaderUi) {
+      return h(tavernModernUi.workbenches.AssetPackPrimitives.PackSubpageHeaderUi, { backLabel, title, onBack, titleRef, help, tools, className });
+    }
     return h('header',{className:'ap-subhead'+(className?' '+className:'')},h(SubpageBack,{parent,onBack}),
       h('h'+level,{className:'ap-subhead-title',ref:titleRef,tabIndex:titleRef?-1:undefined},h('span',{className:'ap-subhead-text'},title),help||null),
       tools?h('span',{className:'ap-subhead-tools'},tools):null);
@@ -937,6 +957,9 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     return h(React.Fragment,null,h(PackKindFilter,{packs,kind,setKind}),h(SortMenu,{sort,onSort}));
   }
   function PackSearchBox({value,onChange,label,placeholder,className='',onKeyDown}) {
+    if (typeof tavernModernUi !== 'undefined' && tavernModernUi?.workbenches?.AssetPackPrimitives?.PackSearchBoxUi) {
+      return h(tavernModernUi.workbenches.AssetPackPrimitives.PackSearchBoxUi, { value, onChange, label, placeholder, className, onKeyDown });
+    }
     return h(SearchBox,{className:('ap-search '+className).trim(),icon:h(Glyph,{name:'search'}),label,placeholder:placeholder||label,value,onChange,onKeyDown});
   }
   // New pack: an inline row in edit state, right under the toolbar. Enter creates; Escape / ✕ cancels.

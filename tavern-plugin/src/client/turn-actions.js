@@ -60,18 +60,28 @@ function TurnReceiptButton({ sessionId, view, receipt, storyTurn }) {
     return h(React.Fragment, null,
         h("button", { type: "button", className: "fork-receipt-icon", "data-receipt": shown, title: title, "aria-label": title, onClick: function () { setOpen(true); } },
             detail ? h("span", { className: "fork-receipt-count" }, detail) : null),
-        open ? bodyPortal(h("div", { className: "fork-dialog-backdrop", onPointerDown: function (event) { if (event.target === event.currentTarget) setOpen(false); } },
-            h("div", { className: "fork-dialog", role: "dialog", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnActions.f3e3bc37", { p0: storyTurn }) : ("第 " + storyTurn + " 轮变量结算")),
-                ref: function (node) { if (node && !node.contains(document.activeElement)) node.focus(); }, tabIndex: -1,
-                onKeyDown: function (event) { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); } } },
-                h("header", { className: "fork-dialog-head" },
-                    h("div", { className: "fork-dialog-title" },
-                        h("strong", null, (globalThis.__dshTavernT?.("turnActions.64ebdebe") ?? "变量变化")),
-                        h("span", { className: "fork-dialog-subtitle", "data-status": status }, subtitle),
-                        storyTurn === view?.settlementTurn ? h(VariableRetryButton, { sessionId, turn: storyTurn, status: status, busy }) : null),
-                    h("button", { type: "button", className: "fork-dialog-close", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: function () { setOpen(false); } }, "×")),
-                h("div", { className: "fork-dialog-body fork-var-body" },
-                    h(VariableReceipt, { receipt, visibility: view && view.mvuVisibility, sessionId, turn: storyTurn, latest: storyTurn === view?.settlementTurn, busy }))))) : null);
+        open ? (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Dialog
+            ? h(tavernModernUi.UI.Dialog, {
+                open: true,
+                size: "md",
+                title: h(tavernModernUi.UI.Inline, { gap: 8, align: "center" },
+                    h("span", null, globalThis.__dshTavernT?.("turnActions.64ebdebe") ?? "变量变化"),
+                    h(tavernModernUi.UI.Text, { variant: "caption", tone: "secondary", className: "fork-dialog-subtitle", "data-status": status }, subtitle),
+                    storyTurn === view?.settlementTurn ? h(VariableRetryButton, { sessionId, turn: storyTurn, status: status, busy }) : null),
+                onClose: function () { setOpen(false); },
+            }, h(VariableReceipt, { receipt, visibility: view && view.mvuVisibility, sessionId, turn: storyTurn, latest: storyTurn === view?.settlementTurn, busy }))
+            : bodyPortal(h("div", { className: "fork-dialog-backdrop", onPointerDown: function (event) { if (event.target === event.currentTarget) setOpen(false); } },
+                h("div", { className: "fork-dialog", role: "dialog", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnActions.f3e3bc37", { p0: storyTurn }) : ("第 " + storyTurn + " 轮变量结算")),
+                    ref: function (node) { if (node && !node.contains(document.activeElement)) node.focus(); }, tabIndex: -1,
+                    onKeyDown: function (event) { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); } } },
+                    h("header", { className: "fork-dialog-head" },
+                        h("div", { className: "fork-dialog-title" },
+                            h("strong", null, (globalThis.__dshTavernT?.("turnActions.64ebdebe") ?? "变量变化")),
+                            h("span", { className: "fork-dialog-subtitle", "data-status": status }, subtitle),
+                            storyTurn === view?.settlementTurn ? h(VariableRetryButton, { sessionId, turn: storyTurn, status: status, busy }) : null),
+                        h("button", { type: "button", className: "fork-dialog-close", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: function () { setOpen(false); } }, "×")),
+                    h("div", { className: "fork-dialog-body fork-var-body" },
+                        h(VariableReceipt, { receipt, visibility: view && view.mvuVisibility, sessionId, turn: storyTurn, latest: storyTurn === view?.settlementTurn, busy })))))) : null);
 }
 
 function TurnMenu(props) {
