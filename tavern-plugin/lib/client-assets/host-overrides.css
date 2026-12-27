@@ -23,12 +23,13 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
 html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind="context"],
 html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind="system-prompt"],
 html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind="turn-trigger"],
-html.dsh-tavern-hide-process [data-dsh-fork-session="play"] .dsh-tavern-assistant-reasoning:not(.dsh-tavern-stream-reasoning),
-html.dsh-tavern-hide-process [data-dsh-fork-session="play"] .dsh-tavern-stream-reasoning:not([open]),
+html.dsh-tavern-hide-process .dsh-tavern-assistant-reasoning:not(.dsh-tavern-stream-reasoning),
+html.dsh-tavern-hide-process .dsh-tavern-stream-reasoning:not([open]),
 html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind="turn-process"]:has([data-turn-process-tool-calls="0"][data-turn-process-subagents="0"]):not(:has(.dsh-tavern-stream-reasoning[open])),
 html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind="turn-process"]:has([data-chat-paging-anchor]) { display: none; }
 body.dsh-tavern-shell-active [class*="_headerUtilities"]:has(.dsh-tavern-header-items) > :not([data-slot="conversation.session.header.utilities"]):has([data-context-menu-trigger]) { display: none; }
 body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-sidebar-about-link { display: none; }
 body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*="_collapsed"]) > [class*="_logoRow"]:has(~ :is([class*="_regionArea"], [class*="_scrollRegion"]) [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) { display: none; }
 header.dsh-tavern-immersive-header { position: relative; z-index: var(--dsh-z-modal); }
-header.dsh-tavern-immersive-header button.dsh-tavern-play-fullscreen { visibility: visible; pointer-events: auto; position: fixed; z-index: var(--dsh-z-modal); }
+header.dsh-tavern-immersive-header button.dsh-tavern-play-fullscreen,
+button.dsh-tavern-play-fullscreen-floating { visibility: visible; pointer-events: auto; position: fixed; top: max(6px, var(--dsh-safe-top, 0px)); right: max(6px, var(--dsh-safe-right, 0px)); z-index: var(--dsh-z-modal); background: var(--dsw-alias-bg-base); box-shadow: var(--dsh-ui-shadow-sm); }

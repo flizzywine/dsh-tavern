@@ -976,7 +976,7 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
       const card=await binding.rpc('getCardAssetBindings',{path:cardPath,metadataOnly:true}).catch(error=>{if(error?.code==='NOT_FOUND')return null;throw error;});
       return card?{card,packs:[]}:null;
     },[cardPath,cardStamp]);
-    const writer=useStageWriter(binding,cardPath,cardState,sessionId),ext=cardPath&&cardState.value?writer.extension:null;
+    const writer=typeof useStageWriter==='function'?useStageWriter(binding,cardPath,cardState,sessionId):{extension:null,save:async()=>{}},ext=cardPath&&cardState.value?writer.extension:null;
     // bindings are the card's own data, whether or not its stage is on: a card without stage settings reads as no bindings.
     const cardCtx=cardPath&&cardState.value?{binding,ext:ext||{schemaVersion:1,assetBindings:{boundPackIds:[]}},fresh:!ext,writer,packs,path:cardPath,sessionId}:null;
     const scope=usePackScope({binding,ctx:cardCtx,packs}),actions=usePackActions(binding,{onChanged:()=>state.reload()});
@@ -1004,7 +1004,7 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
     React.useEffect(()=>{if(wasPicking.current!==!!picking)home.current?.querySelector?.(picking?'.ap-lib-cancel':'.ap-lib-batch')?.focus?.({preventScroll:true});wasPicking.current=!!picking;},[!!picking]);
     const lead=(id,pack)=>picking&&h('button',{type:'button',role:'checkbox',className:'ap-pack-check','aria-checked':picking.has(id),'aria-label':pack.manifest.name,disabled:busy,onClick:()=>flip(id)},
       h('span',{className:'ap-check-mark','aria-hidden':true},picking.has(id)&&h(Glyph,{name:'check'})));
-    const aside=(id,pack)=>{const size=stageBytesText(stagePackBytes(pack));
+    const aside=(id,pack)=>{const size=typeof stageBytesText==='function'&&typeof stagePackBytes==='function'?stageBytesText(stagePackBytes(pack)):'';
       return h('span',{className:'ap-lib-aside'},size&&h('span',{className:'ap-lib-size'},size),
         picking?h('span',{className:'ap-lib-export is-gap','aria-hidden':true}):h(Button,{className:'ap-icon-button ap-lib-export',title:(globalThis.__dshTavernT?.("common.18889679") ?? "导出"),'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.1964edaa", { p0: pack.manifest.name }) : ('导出 '+pack.manifest.name)),'aria-busy':actions.exportingId===id||undefined,disabled:busy,onClick:()=>actions.exportPack(pack)},actions.exportingId===id?h(Spinner):h(Glyph,{name:'share'})));};
     const tools=picking?h(React.Fragment,null,
@@ -1744,8 +1744,22 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
   // @include asset-pack-catalogue-ui.js
   // @include asset-pack-setup-ui.js
   // @include asset-pack-character-ui.js
+  // 素材库 manages packs only; the per-card page lives in the Tavern 舞台 tab (StagePanel).
+  // packs-v3: the tab is only the pack list; a pack opens the shared modal. A deep link from 舞台设置 or the character
+  // window (props.nav.take()) opens the modal at that pack / kind / figure. No basic/advanced split.
+  function App(props) {
+    const [open,setOpen]=React.useState(null),[filter,setFilter]=React.useState(null),[available,setAvailable]=React.useState(true);
+    const binding=props.binding;
+    React.useEffect(()=>{setAvailable(true);if(props.enabled===true)return binding?.onUnavailable?.(()=>setAvailable(false));},[binding,props.enabled]);
+    React.useEffect(()=>{if(props.enabled!==true||!props.nav)return;const consume=()=>{const next=props.nav.take();if(!next)return;setFilter({kind:next.kind||''});setOpen(next.packId?{...next,at:Date.now()}:null);};consume();return props.nav.subscribe(consume);},[props.nav,props.enabled]);
+    if(props.enabled!==true)return null;
+    if(!available||!binding?.service||binding.service.apiVersion!==2)return h('section',{className:'ap-ui',role:'status'},h('p',{className:'ap-empty'},(globalThis.__dshTavernT?.("assetPackUi.15c73d81") ?? "素材插件不可用")));
+    return h('div',{className:'ap-ui ap-library'},
+      h('header',{className:'ap-head'},h('h2',null,(globalThis.__dshTavernT?.("assetPackUi.cb53997e") ?? "舞台素材"))),
+      h(Home,{binding,open,onOpen:setOpen,sessionId:props.sessionId,cardPath:props.cardPath,cardStamp:props.cardStamp,filter,nav:props.nav}));
+  }
   const prepareImage = prepareImageOverride || browserPrepareImage;
-  if (libraryOnly) return { SortMenu, PackSearchBox, StageSection, Modal, Button, IconButton, SwitchRow, Popover, MenuItem, ImageFramer, HintLine, Glyph, LampMenu, WindowedItems, useContextMenu, stageScope: { use: () => false } };
+  if (libraryOnly) return { App, Home, SortMenu, PackSearchBox, StageSection, Modal, Button, IconButton, SwitchRow, Popover, MenuItem, ImageFramer, HintLine, Glyph, LampMenu, WindowedItems, useContextMenu, stageScope: { use: () => false } };
   // @include mod-library.js
   // The stage package's pages — asset-pack-{gen,card,engine}-ui.js and mod-manager.js of dsh-tavern-stage — are not in this
   // bundle (the stage is a plugin of its own). When the stage client mounts (gal-stage.js bindStageViews → entry.js
@@ -1769,20 +1783,6 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
   })();
   // The stage pages' names on the returned API read live from the bound views (undefined until the stage client mounts).
   const stageExposed=(target,list)=>{for(const name of list)Object.defineProperty(target,name,{enumerable:true,get:()=>{if(stageScope.views===null)stageScope.request();return stageScope.views?.[name];}});return target;};
-  // 素材库 manages packs only; the per-card page lives in the Tavern 舞台 tab (StagePanel).
-  // packs-v3: the tab is only the pack list; a pack opens the shared modal. A deep link from 舞台设置 or the character
-  // window (props.nav.take()) opens the modal at that pack / kind / figure. No basic/advanced split.
-  function App(props) {
-    const [open,setOpen]=React.useState(null),[filter,setFilter]=React.useState(null),[available,setAvailable]=React.useState(true);
-    const binding=props.binding;
-    React.useEffect(()=>{setAvailable(true);if(props.enabled===true)return binding?.onUnavailable?.(()=>setAvailable(false));},[binding,props.enabled]);
-    React.useEffect(()=>{if(props.enabled!==true||!props.nav)return;const consume=()=>{const next=props.nav.take();if(!next)return;setFilter({kind:next.kind||''});setOpen(next.packId?{...next,at:Date.now()}:null);};consume();return props.nav.subscribe(consume);},[props.nav,props.enabled]);
-    if(props.enabled!==true)return null;
-    if(!available||!binding?.service||binding.service.apiVersion!==2)return h('section',{className:'ap-ui',role:'status'},h('p',{className:'ap-empty'},(globalThis.__dshTavernT?.("assetPackUi.15c73d81") ?? "素材插件不可用")));
-    return h('div',{className:'ap-ui ap-library'},
-      h('header',{className:'ap-head'},h('h2',null,(globalThis.__dshTavernT?.("assetPackUi.cb53997e") ?? "舞台素材"))),
-      h(Home,{binding,open,onOpen:setOpen,sessionId:props.sessionId,cardPath:props.cardPath,cardStamp:props.cardStamp,filter,nav:props.nav}));
-  }
   // Modal, Button, IconButton: the house dialog for the host's own dialogs too (人物卡更新, card-update-dialog.js).
   // SwitchRow, Popover, MenuItem, HintLine, Glyph: the panel rows and menus 本局设置 shares (conversation-settings.js).
   // LampMenu, WindowedItems: the 世界书 page's entry lamps and its long entry lists.

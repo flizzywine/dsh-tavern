@@ -36,6 +36,10 @@ function mobileAdapter(ctx) {
             const pages = mobilePages.pages();
             pages.push(
                 {
+                    id: "dsh-tavern:asset-packs", withoutSession: true, title: "素材包管理",
+                    render: ({ scope }) => React.createElement(AssetLibraryTab, { scope })
+                },
+                {
                     id: "models", withoutSession: true, title: "模型与 API Key",
                     render: () => React.createElement(tavernModernUi.mobile.ModelProvidersPage)
                 },

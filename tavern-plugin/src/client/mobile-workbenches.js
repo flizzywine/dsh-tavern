@@ -98,47 +98,12 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   const useTavernUiExtensions = () => tavernUiExtensions
   const packListeners = new Set()
   let packRevision = 0
-  let packReady = false
+  let packTransport = null
   const bumpPackRevision = () => {
     packRevision += 1
     packListeners.forEach((fn) => { try { fn() } catch {} })
   }
-  const mobilePackService = new Proxy(
-    {},
-    {
-      get(_target, prop) {
-        if (typeof prop !== 'string' || prop === 'then') return undefined
-        return async (params = {}, opts) => {
-          const res = await fetch('/api/dsh-asset-library/v2/control', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            signal: opts?.signal,
-            body: JSON.stringify({ method: prop, args: params }),
-          })
-          const body = await res.json().catch(() => ({}))
-          if (!res.ok || body?.ok === false) {
-            throw Object.assign(new Error(body?.error?.message || body?.message || '素材库请求失败（HTTP ' + res.status + '）'), {
-              status: res.status,
-              code: body?.error?.code,
-            })
-          }
-          if (/^(save|create|patch|remove|put|copy|move|publish|consolidate|set|apply|merge|delete|assign|undo|adopt)/.test(prop)) {
-            bumpPackRevision()
-          }
-          return body?.value !== undefined ? body.value : body
-        }
-      },
-    },
-  )
-  void mobilePackService.capabilities().then(
-    () => {
-      packReady = true
-      bumpPackRevision()
-    },
-    () => {},
-  )
-  const packClient = () => (packReady ? mobilePackService : undefined)
+  const packClient = () => (packTransport?.available?.() ? packTransport.service : undefined)
   const usePackRevision = (select) =>
     React.useSyncExternalStore(
       (fn) => {
@@ -256,6 +221,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   // @include card-dsh-export.js
   // @include card-scripts.js
   // @include pack-transport.js
+  // @include asset-pack-binding.js
   // @include features/disable-enter-send.js
   // @include image-viewer.js
   // @include modules/session-status.js
@@ -291,6 +257,9 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   // @include features/card-library.js
   // @include modules/library-registry.js
   const packUi = createAssetPackUI(React, { HelpTip, libraryOnly: true })
+  packTransport = createPackTransport()
+  packTransport.service.subscribe(bumpPackRevision)
+  packTransport.start()
   const { TavernConversationSettingsTab } = createConversationSettingsModule({
     React,
     rpc,
@@ -327,11 +296,29 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
     title: '素材包管理',
     component: ({ scope }) => {
       const client = usePackRevision(() => packClient())
-      if (!client) return h(tavernModernUi.UI.EmptyState, { title: '素材库未就绪或未启用' })
-      if (typeof packUi?.AssetPackLibrary === 'function') {
-        return h(packUi.AssetPackLibrary, { service: client, sessionId: scope?.sessionId })
+      const sessionId = scope?.sessionId || ''
+      const binding = React.useMemo(
+        () =>
+          client && packTransport
+            ? createAssetPackBinding({
+                service: client,
+                rpc: (method, args) => rpc(method, args || {}, sessionId),
+                engineRpc: (method, args) => rpc(method, args || {}),
+                settings: packTransport.settings,
+                download: (result, options) => packTransport.download(result, options),
+                pickSave: (options) => packTransport.pickSave(options),
+                readExport: (result) => packTransport.bytes(result),
+                onUnavailable: (fn) => packTransport.onUnavailable(fn),
+              })
+            : null,
+        [client, sessionId],
+      )
+      React.useEffect(() => () => binding?.dispose?.(), [binding])
+      if (!client || !binding) return h(tavernModernUi.UI.EmptyState, { title: '素材库未就绪或未启用' })
+      if (typeof packUi?.App === 'function') {
+        return h(packUi.App, { enabled: true, binding, sessionId })
       }
-      return h(tavernModernUi.mobile.MobileStageClientWait, { sessionId: scope?.sessionId })
+      return h(tavernModernUi.mobile.MobileStageClientWait, { sessionId })
     },
   })
   add({

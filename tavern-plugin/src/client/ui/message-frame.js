@@ -116,12 +116,13 @@
             }, React.createElement("path", { d: d }));
         }
         function TavernImmersiveAction() {
-            const button = React.useRef(null), controller = React.useRef(null);
+            const anchor = React.useRef(null), button = React.useRef(null), controller = React.useRef(null);
             const [on, setOn] = React.useState(false);
             React.useEffect(() => {
-                controller.current = installTavernImmersiveMode(button.current);
+                controller.current = installTavernImmersiveMode(anchor.current || button.current);
                 function sync() {
-                    const doc = button.current && button.current.ownerDocument;
+                    const el = anchor.current || button.current;
+                    const doc = el && el.ownerDocument;
                     setOn(!!(doc && (nativeFullscreenElement(doc) || (doc.documentElement && doc.documentElement.classList.contains("dsh-tavern-play-fullscreen")))));
                 }
                 sync();
@@ -141,20 +142,25 @@
                     controller.current = null;
                 };
             }, []);
-            return React.createElement("button", {
+            const btn = React.createElement("button", {
                 ref: button,
                 type: "button",
-                className: "dsh-tavern-btn dsh-tavern-play-fullscreen" + (on ? " active" : ""),
+                className: "dsh-tavern-btn dsh-tavern-play-fullscreen" + (on ? " active dsh-tavern-play-fullscreen-floating" : ""),
                 "aria-label": on ? (globalThis.__dshTavernT?.("common.a170c537") ?? "退出全屏") : (globalThis.__dshTavernT?.("common.93c44f6b") ?? "全屏"),
                 "aria-pressed": on,
                 title: on ? (globalThis.__dshTavernT?.("messageFrame.bf0d47d6") ?? "退出全屏，显示浏览器顶栏和会话标题") : (globalThis.__dshTavernT?.("messageFrame.e2912ddc") ?? "进入全屏并折叠顶部状态栏"),
                 onClick: function () {
                     if (on) controller.current?.leave();
                     else controller.current?.enter();
-                    const doc = button.current && button.current.ownerDocument;
+                    const el = anchor.current || button.current;
+                    const doc = el && el.ownerDocument;
                     setOn(!!(doc && (nativeFullscreenElement(doc) || (doc.documentElement && doc.documentElement.classList.contains("dsh-tavern-play-fullscreen")))));
                 }
             }, React.createElement(FullscreenIcon, { on: on }));
+            const portalTarget = on && typeof document !== "undefined" && document.body && typeof ReactDOM !== "undefined" && typeof ReactDOM.createPortal === "function" ? document.body : null;
+            return React.createElement(React.Fragment, null,
+                React.createElement("span", { ref: anchor, style: { display: "none" }, "aria-hidden": "true" }),
+                portalTarget ? ReactDOM.createPortal(btn, portalTarget) : btn);
         }
 		// The first click both activates the panel and expands it; the iframe only
 		// mounts after React commits that state, so wait briefly for it to appear.
