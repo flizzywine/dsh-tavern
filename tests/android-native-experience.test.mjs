@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -225,32 +225,11 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
     mkdirSync(classesDir, { recursive: true })
     mkdirSync(dexDir, { recursive: true })
     mkdirSync(harnessDir, { recursive: true })
-    const javaFiles = [
-      'AboutDialog.java',
-      'DataRepair.java',
-      'DrawerChannel.java',
-      'TavernPageChannel.java',
-      'FloatingComposer.java',
-      'DrawerMotion.java',
-      'DrawerNavigator.java',
-      'DrawerPages.java',
-      'NativeSessionDrawer.java',
-      'NativeSidebar.java',
-      'FramePerformanceMonitor.java',
-      'HapticSoundEngine.java',
-      'LanProxy.java',
-      'LiveStatusController.java',
-      'MainActivity.java',
-      'NativeAppBridge.java',
-      'PerfBenchmark.java',
-      'SessionNotifier.java',
-      'TarExtractor.java',
-      'TavernService.java',
-      'ThermalMonitor.java',
-      'UpdatedReceiver.java',
-      'WakeLockArbiter.java',
-      'WebDownloads.java',
-    ].map(f => path.join(BIONIC_DIR, f))
+    // 与 build-apk.sh 一样编译 app/src 下的所有 Java 源文件。
+    const srcDir = path.join(REPO, 'android/native/app/src')
+    const javaFiles = readdirSync(srcDir, { recursive: true })
+      .filter(file => file.endsWith('.java'))
+      .map(file => path.join(srcDir, file))
 
     const serial = process.env.DSH_ANDROID_TEST_SERIAL
     if (serial) javaFiles.push(path.join(REPO, 'tests/fixtures/NativeSidebarTest.java'))
