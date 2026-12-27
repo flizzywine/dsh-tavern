@@ -170,6 +170,19 @@ test('assertStandaloneIdle 根据进程身份区分复用 PID、同进程与未�
     error => error.code === 'standalone-busy' && error.message.includes(file),
   )
 
+  for (const [platform, recorded, created] of [
+    ['win32', '2026-12-27T12:00:00.123456700+08:00', token],
+    ['win32', token, '2026-12-26T23:00:00.123456700-05:00'],
+    ['darwin', '2026-12-27T04:00:00Z', '2026-12-27T04:00:00.000Z'],
+  ]) {
+    writeFileSync(file, JSON.stringify({ pid: process.pid, startToken: recorded }))
+    assert.throws(() => assertStandaloneIdle(root, { platform, kill: alive, probe: () => ({ created }) }), { code: 'standalone-busy' })
+  }
+  writeFileSync(file, rawToken)
+  assert.doesNotThrow(() => assertStandaloneIdle(root, {
+    platform: 'win32', kill: alive, probe: () => ({ created: '2026-12-27T04:00:00.1234568Z' }),
+  }))
+
   // 探测结果不确定（null）-> fail closed。
   assert.throws(
     () => assertStandaloneIdle(root, { platform: 'win32', kill: alive, probe: () => null }),

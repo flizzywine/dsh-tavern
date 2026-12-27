@@ -317,7 +317,7 @@ test('pending 锁标记 standalone-start / next-switch / install 时 busy 错误
     assert.match(error.message, /正在安装或更新桌面配置，请稍后再试；若安装已异常中断，重试时系统会自动清理陈旧记录/)
     return true
   })
-  writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt, mode: 'next-switch' }))
+  writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt, mode: 'next-switch', phase: 'reserved' }))
   assert.throws(() => acquirePendingLock(stateDir, { alive: () => true, now: () => startedAt + 120000 }), error => {
     assert.equal(error.code, 'busy')
     assert.match(error.message, /NEXT 正在切换配置，请稍后再试；若切换已中断，重试时系统会自动清理陈旧记录/)

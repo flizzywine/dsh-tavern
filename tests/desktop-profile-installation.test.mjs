@@ -6,9 +6,11 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { beginDesktopProfileInstallation, clearUninstalledInstallationRecord } from '../bin/desktop-profile-installation.mjs'
 import { startService } from '../bin/service-lifecycle.mjs'
-import { acquirePendingLock, installPublishGate, switchProfile } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { acquirePendingLock, installPublishGate, readLastResult, scheduleSwitch, switchProfile } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { removeTreeSync } from '../bin/portable-fs.mjs'
 import { createFileSymlink } from './helpers/file-symlink.mjs'
+import { writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
+import { setTimeout as delay } from 'node:timers/promises'
 function fixture(t) {
   const home = mkdtempSync(path.join(tmpdir(), 'bridge-install-中文 '))
   t.after(() => removeTreeSync(home))
@@ -356,6 +358,87 @@ test('桌面应用内首装复用 install-pending 不会自锁，且同时阻塞
   assert.equal(existsSync(r.tavern), true)
   writeFileSync(path.join(lock, 'request.json'), JSON.stringify({ mode: 'install', host: 'next', stamp: 'desk-inapp' }))
   assert.throws(() => prepare({ ...r, host: 'desktop', launcherGate }), /发布许可/)
+})
+
+test('应用内首装进程退出后离线安装恢复同一事务', async t => {
+  const r = fixture(t)
+  const state = path.join(r.home, 'profile-bridge')
+  const { lock } = acquirePendingLock(state, { installing: true })
+  const launcherGate = installPublishGate(state)
+  const mark = pid => writeFileSync(path.join(lock, 'worker.json'), JSON.stringify({ pid }))
+  mark(process.pid)
+  writeFileSync(path.join(lock, 'request.json'), JSON.stringify({ mode: 'install', host: 'desktop', stamp: 'first' }))
+  writeFileSync(path.join(state, 'last-result.json'), JSON.stringify({ status: 'pending', mode: 'install', stamp: 'first' }))
+  prepare({ ...r, launcherGate })
+  assert.throws(() => prepare(r), { code: 'busy' })
+  mark(spawnSync(process.execPath, ['-e', '']).pid)
+  // The bootstrap and its publisher can outlive the launcher independently.
+  assert.throws(() => prepare(r), { code: 'busy' })
+  unlinkSync(path.join(lock, 'publisher.json'))
+  writeFileSync(path.join(lock, 'installer.json'), JSON.stringify({ pid: process.pid }))
+  assert.throws(() => prepare(r), { code: 'busy' })
+  assert.throws(() => acquirePendingLock(state, { installing: true, allowInterruptedInstall: true }), { code: 'busy' })
+  assert.equal(readLastResult(state).status, 'pending')
+  unlinkSync(path.join(lock, 'installer.json'))
+  const retry = prepare(r)
+  assert.equal(existsSync(lock), false)
+  assert.throws(() => acquirePendingLock(state, { installing: true, allowInterruptedInstall: true }), { code: 'busy' })
+  await assert.rejects(startService({ host: 'desktop', root: r.home, profileDir: r.tavern,
+    startProfile: async () => assert.fail('installation holds the fence') }), { code: 'busy' })
+  retry.finish()
+  retry.commit()
+  assert.equal(readLastResult(state).recoveryRequired, false)
+  assert.equal(readFileSync(path.join(r.home, 'profile-data/tavern/data/story'), 'utf8'), '正文与历史')
+})
+
+test('应用内重试重新取得首装许可并回滚旧 Tavern 暂存', { timeout: 15000 }, async t => {
+  const r = fixture(t)
+  const initial = prepare(r)
+  initial.finish(); initial.commit()
+  removeTreeSync(r.tavern)
+  const stateDir = path.join(r.home, 'profile-bridge')
+  const { lock } = acquirePendingLock(stateDir, { installing: true })
+  const launcherGate = installPublishGate(stateDir)
+  writeFileSync(path.join(lock, 'worker.json'), JSON.stringify({ pid: process.pid }))
+  writeFileSync(path.join(lock, 'request.json'), JSON.stringify({ mode: 'install', host: 'desktop', stamp: 'first' }))
+  writeFileSync(path.join(stateDir, 'last-result.json'), JSON.stringify({ status: 'pending', mode: 'install', stamp: 'first' }))
+  prepare({ ...r, launcherGate, preparingForPid: process.ppid })
+  writeFileSync(path.join(r.tavern, 'interrupted-stage'), 'not published')
+  const exited = JSON.stringify({ pid: spawnSync(process.execPath, ['-e', '']).pid })
+  writeFileSync(path.join(lock, 'worker.json'), exited)
+  writeFileSync(path.join(lock, 'publisher.json'), exited)
+  assert.equal(readLastResult(stateDir).retryableInstall, true)
+
+  // Drive the real launcher worker with a local archive. The bootstrap fixture
+  // runs the same install transaction under the launcher's publication gate.
+  const bootstrap = path.join(r.home, 'bootstrap.mjs')
+  writeFileSync(bootstrap, `
+    import { beginDesktopProfileInstallation } from ${JSON.stringify(new URL('../bin/desktop-profile-installation.mjs', import.meta.url).href)}
+    import { existsSync, writeFileSync } from 'node:fs'
+    import { join } from 'node:path'
+    const home = process.env.DSH_HOME
+    const tavern = join(home, 'profiles', 'tavern')
+    const tx = beginDesktopProfileInstallation({ home, sourceRoot: ${JSON.stringify(r.sourceRoot)},
+      preparingForPid: Number(process.env.DSH_TAVERN_PREPARING_DESKTOP_PID),
+      launcherGate: process.env.DSH_TAVERN_PUBLISH_GATE, checkStopped() {} })
+    if (existsSync(join(tavern, 'interrupted-stage'))) throw Error('previous staging was not rolled back')
+    writeFileSync(join(tavern, 'package.json'), '{}')
+    tx.commit()
+  `)
+  const offlineArchive = path.join(r.home, 'offline.zip')
+  writeFileSync(offlineArchive, writeZipEntries([
+    { path: 'install.sh', content: 'exec "${DSH_TEST_NODE_EXECUTABLE:-node}" "$DSH_HOME/bootstrap.mjs"\n' },
+    { path: 'install.ps1', content: '$node = if ($env:DSH_TEST_NODE_EXECUTABLE) { $env:DSH_TEST_NODE_EXECUTABLE } else { "node" }\n& $node (Join-Path $env:DSH_HOME bootstrap.mjs)\nexit $LASTEXITCODE\n' },
+  ]))
+  const ticket = await scheduleSwitch({ mode: 'install', host: 'desktop', home: r.home,
+    profilesRoot: r.profiles, liveDir: r.desktop, stateDir, stamp: 'retry', pids: [process.pid, process.ppid], offlineArchive })
+  assert.equal(ticket.reclaimed, true)
+  while (existsSync(lock)) await delay(25, undefined, { signal: t.signal })
+  const result = readLastResult(stateDir)
+  assert.equal(result?.status, 'succeeded', result?.message)
+  assert.equal(result.stamp, 'retry')
+  assert.equal(readFileSync(path.join(r.desktop, 'cordis.patch.yml'), 'utf8'), '# original\n[]\n')
+  assert.equal(readFileSync(path.join(r.home, 'profile-data/tavern/data/story'), 'utf8'), '正文与历史')
 })
 
 test('重建路径持锁阻塞独立服务，并在锁内复核独立酒馆进程', async t => {

@@ -1,7 +1,7 @@
 // Update only the independent bridge owned by the original Desktop profile.
 // The install lease is held by profile-installation; the pending slot also fences
 // profile switches for the entire staging/validation/receipt transaction.
-import { lstatSync, realpathSync, readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync, rmdirSync } from 'node:fs'
+import { lstatSync, realpathSync, readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync, rmdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { copyTreeSync, removeTreeSync } from './portable-fs.mjs'
@@ -79,9 +79,33 @@ function revertJournal(journal, journalFile, managementFile, rename) {
 // The process that holds the transaction's switch fence; a dead one can no
 // longer roll back by itself. Nobody else can take that fence while the journal
 // is unfinished (acquirePendingLock refuses), so its worker is the owner.
-function transactionOwner(state, journal) {
-  try { return JSON.parse(readFileSync(path.join(state, journal.nextProfile ? 'install-pending' : 'pending', 'worker.json'), 'utf8')).pid }
-  catch (error) { if (error.code === 'ENOENT') return null; throw error }
+function transactionOwner(state) {
+  for (const [slot, names] of [['install-pending', ['worker.json', 'installer.json', 'publisher.json']], ['pending', ['worker.json']]]) {
+    for (const name of names) {
+      try {
+        const { pid } = JSON.parse(readFileSync(path.join(state, slot, name), 'utf8'))
+        if (processAlive(pid)) return pid
+      } catch (error) { if (error.code !== 'ENOENT') throw error }
+    }
+  }
+}
+function assertLauncherInstallPermit(state, host, requirePublishGate) {
+  const gate = installPublishGate(state)
+  const lock = path.dirname(path.dirname(gate))
+  const jobFile = path.join(lock, 'request.json')
+  const workerFile = path.join(lock, 'worker.json')
+  for (const file of [...(requirePublishGate ? [gate] : []), jobFile, workerFile, path.join(state, 'last-result.json')]) {
+    ordinary(path.dirname(file))
+    if (!lstatSync(file).isFile()) throw Error(`更新记录不是普通文件：${file}`)
+  }
+  const request = JSON.parse(readFileSync(jobFile, 'utf8'))
+  const worker = JSON.parse(readFileSync(workerFile, 'utf8'))
+  const result = readLastResult(state)
+  if (request.mode !== 'install' || (request.host ?? 'desktop') !== host || request.stamp !== result?.stamp
+      || result?.status !== 'pending' || result.mode !== 'install' || !processAlive(worker.pid)
+      || (requirePublishGate && readFileSync(gate, 'utf8') !== 'publish')
+      || present(path.join(state, 'pending'))) throw Error(`${host === 'next' ? 'NEXT' : '桌面'}更新尚未获得发布许可，请刷新后重试。`)
+  return lock
 }
 export function holdProfileSwitches(state, launcherGate, trusted, options = {}) {
   const {
@@ -94,24 +118,15 @@ export function holdProfileSwitches(state, launcherGate, trusted, options = {}) 
   if (launcherGate && same(trusted.map(launcherGate), gate)) {
     // The launcher keeps this lock until the installer exits, including rollback.
     // A prepared NEXT update borrows the fence while it builds the new profile.
-    const lock = path.dirname(path.dirname(gate))
-    const jobFile = path.join(lock, 'request.json')
-    const workerFile = path.join(lock, 'worker.json')
-    for (const file of [...(requirePublishGate ? [gate] : []), jobFile, workerFile, path.join(state, 'last-result.json')]) {
-      ordinary(path.dirname(file))
-      if (!lstatSync(file).isFile()) throw Error(`更新记录不是普通文件：${file}`)
-    }
-    const request = JSON.parse(readFileSync(jobFile, 'utf8'))
-    const worker = JSON.parse(readFileSync(workerFile, 'utf8'))
-    const result = readLastResult(state)
-    if (request.mode !== 'install' || (request.host ?? 'desktop') !== host || request.stamp !== result?.stamp
-        || result?.status !== 'pending' || result.mode !== 'install' || !processAlive(worker.pid)
-        || (requirePublishGate && readFileSync(gate, 'utf8') !== 'publish')
-        || present(path.join(state, 'pending'))) throw Error(`${host === 'next' ? 'NEXT' : '桌面'}更新尚未获得发布许可，请刷新后重试。`)
-    return () => {}
+    const lock = assertLauncherInstallPermit(state, host, requirePublishGate)
+    // If the shell and launcher exit first, this process can still be
+    // publishing or rolling back the transaction.
+    const publisher = path.join(lock, 'publisher.json')
+    writeFileSync(publisher, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 })
+    return () => rmSync(publisher, { force: true })
   }
   if (prepareNext) throw Error('缺少 NEXT 更新的发布许可文件。')
-  const { lock } = acquirePendingLock(state, { allowInterruptedInstall })
+  const { lock } = acquirePendingLock(state, { allowInterruptedInstall, recoverInstall: true })
   const owner = path.join(lock, 'worker.json')
   // A live PID prevents the switch helper from reclaiming a long-running install.
   try { writeFileSync(owner, JSON.stringify({ pid: process.pid, startedAt: Date.now(), mode: 'install' }), { flag: 'wx' }) }
@@ -164,8 +179,8 @@ export function recoverInterruptedBridgeUpdate(home, { rename = renameSync } = {
   if (!present(journalFile) || lstatSync(journalFile).isSymbolicLink()) return
   const journal = JSON.parse(readFileSync(journalFile, 'utf8'))
   if (journal.schemaVersion !== 1 || journal.phase !== 'preparing') return
-  const owner = transactionOwner(state, journal)
-  if (processAlive(owner)) throw unsafe(`切换组件更新仍在进程 ${owner} 中进行，请等它结束后重试；若该进程已不是安装器，结束它后重试会自动恢复。`)
+  const owner = transactionOwner(state)
+  if (owner) throw unsafe(`切换组件更新仍在进程 ${owner} 中进行，请等它结束后重试；若该进程已不是安装器，结束它后重试会自动恢复。`)
   try { revertJournal(journal, journalFile, path.join(state, 'installation-operation.json'), rename) }
   catch (error) { throw unsafe(`上次中断的切换组件更新自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${error.message}`) }
 }
@@ -279,7 +294,7 @@ export function beginOriginalBridgeUpdate({ home, sourceRoot, host = 'desktop', 
         if (done || finished) return
         try {
           if (prepareNext) {
-            holdProfileSwitches(state, launcherGate, trusted, { prepareNext: false, host: 'next', requirePublishGate: true })
+            assertLauncherInstallPermit(state, 'next', true)
             ordinary(original)
           }
           const originalBridgeDeferred = !linked && checkStopped()?.originalDesktopActive === true

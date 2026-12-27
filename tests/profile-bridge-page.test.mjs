@@ -376,8 +376,20 @@ test('启动器从旧存档补记成就，保留原卡片并继续提示新结�
 
 test('NEXT 共用酒馆启动器和更新状态，通过原生 Profile 切换', async () => {
   const nativeCalls = []
-  const page = await mount({ host: 'next', activeName: 'desktop', appKind: 'desktop', desktopApp: true,
-    profiles: [tavernProfile], installation: { available: true } }, [], { next: command => nativeCalls.push(command) })
+  const token = 'f12bdd91-b896-4288-a13e-400c499b5323'
+  const status = { host: 'next', activeName: 'desktop', appKind: 'desktop', desktopApp: true,
+    profiles: [tavernProfile], installation: { available: true } }
+  const calls = []
+  let settle
+  let entered
+  const nativeStarted = new Promise(resolve => { entered = resolve })
+  const page = await mount(status, calls, {
+    next: command => {
+      nativeCalls.push(command)
+      return new Promise(resolve => { settle = resolve; entered() })
+    },
+    rpc: async endpoint => ({ ok: true, value: endpoint === 'check-next-switch' ? { target: 'tavern', token } : status }),
+  })
   try {
     assert.equal(page.label(), '酒馆启动器')
     const logo = page.dom.window.document.querySelector('.pb-head img')
@@ -385,10 +397,14 @@ test('NEXT 共用酒馆启动器和更新状态，通过原生 Profile 切换', 
     assert.equal(logo.alt, '')
     assert.match(page.text(), /检查更新/)
     assert.match(page.text(), /删除 DSH 酒馆/)
-    await page.act(async () => page.button().click())
+    await page.act(async () => { page.button().click(); await nativeStarted })
     assert.deepEqual(nativeCalls, [{ type: 'switch', name: 'tavern' }])
-    assert.deepEqual(page.calls.map(([endpoint]) => endpoint), ['achievements', 'status', 'update-status', 'check-next-switch'])
-    assert.deepEqual(page.calls.at(-1)[1], { target: 'tavern' })
+    assert.deepEqual(page.calls.slice(-2), [
+      ['check-next-switch', { target: 'tavern' }],
+      ['start-next-switch', { token }],
+    ])
+    await page.act(async () => settle())
+    assert.deepEqual(page.calls.at(-1), ['release-next-switch', { token }])
   } finally {
     await page.dispose()
   }
@@ -427,8 +443,9 @@ test('NEXT 原生切换命令失败时释放切换锁并展示原错误', async 
   })
   try {
     await page.act(async () => page.button().click())
-    assert.deepEqual(page.calls.slice(-2), [
+    assert.deepEqual(page.calls.slice(-3), [
       ['check-next-switch', { target: 'tavern' }],
+      ['start-next-switch', { token }],
       ['release-next-switch', { token }],
     ])
     assert.match(page.text(), /原生切换被拒绝/)
@@ -696,15 +713,18 @@ test('官方桌面在新版准备好后提供重启和手动退出提示', async
 })
 
 test('原版桌面首次安装需要确认，排队后隐藏安装按钮', async () => {
-  const page = await mount({ appKind: 'desktop', desktopApp: true, installAvailable: true, profiles: [] })
-  try {
-    await page.act(async () => namedButton(page, '安装酒馆').click())
-    assert.deepEqual(page.calls, [['achievements', {}], ['status', {}]])
-    await page.act(async () => namedButton(page, '确认安装').click())
-    assert.deepEqual(page.calls.at(-1), ['install', { confirmed: true }])
-    assert.equal(namedButton(page, '安装酒馆'), undefined)
-  } finally {
-    await page.dispose()
+  const interrupted = { status: 'failed', mode: 'install', code: 'install-interrupted', recoveryRequired: true, retryableInstall: true }
+  for (const lastResult of [undefined, interrupted]) {
+    const page = await mount({ appKind: 'desktop', desktopApp: true, installAvailable: true, profiles: [], lastResult })
+    try {
+      await page.act(async () => namedButton(page, '安装酒馆').click())
+      assert.deepEqual(page.calls, [['achievements', {}], ['status', {}]])
+      await page.act(async () => namedButton(page, '确认安装').click())
+      assert.deepEqual(page.calls.at(-1), ['install', { confirmed: true }])
+      assert.equal(namedButton(page, '安装酒馆'), undefined)
+    } finally {
+      await page.dispose()
+    }
   }
 })
 

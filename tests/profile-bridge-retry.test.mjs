@@ -496,6 +496,7 @@ test('NEXT 在原生切换前重查目标插件文件和独立服务', async t =
   const ok = await check()
   assert.equal(ok.ok, true)
   assert.match(ok.value.token, /^[0-9a-f-]{36}$/)
+  assert.equal((await handle('release-next-switch', { token: ok.value.token })).value.released, true)
   const pidFile = join(request.home, 'logs', 'tavern.pid.json')
   putJson(pidFile, { pid: process.pid })
   assert.equal((await check()).error.code, 'standalone-busy')
@@ -561,6 +562,11 @@ test('NEXT 原生切换与 startService 双向互斥，支持显式释放、死�
   assert.equal(acquired.ok, true)
   const token = acquired.value.token
   assert.match(token, /^[0-9a-f-]{36}$/)
+  assert.equal((await handle('start-next-switch', { token })).value.started, true)
+  assert.equal((await handle('start-next-switch', { token })).error.code, 'switch-expired')
+  unlinkSync(join(dir, 'lib/client.js'))
+  assert.equal((await handle('check-next-switch', { target: 'tavern' })).error.code, 'busy')
+  putJson(join(dir, 'lib/client.js'), {})
   await assert.rejects(
     startService({
       host: 'desktop',
@@ -583,6 +589,19 @@ test('NEXT 原生切换与 startService 双向互斥，支持显式释放、死�
   // 4. 宿主 PID 已退出或 next-switch 锁超过 TTL 时，startService 可自动回收并成功启动。
   const deadAcquired = await handle('check-next-switch', { target: 'tavern' })
   assert.equal(deadAcquired.ok, true)
+  const acceptedToken = deadAcquired.value.token
+  assert.equal((await handle('start-next-switch', { token: acceptedToken })).value.started, true)
+  const workerFile = join(pending, 'worker.json')
+  const worker = JSON.parse(readFileSync(workerFile, 'utf8'))
+  putJson(workerFile, { ...worker, startedAt: Date.now() - DESKTOP_EXIT_WAIT_MS - 1000 })
+  // The native command wrote the Profile before returning and is still shutting down.
+  putJson(join(request.home, 'desktop-next.json'), { version: 1, active: 'tavern' })
+  assert.equal((await handle('release-next-switch', { token: acceptedToken })).value.released, false)
+  await assert.rejects(startService({
+    host: 'desktop', root: request.home, profileDir: request.targetDir,
+    alive: pid => pid === worker.guiPid,
+    startProfile: async () => assert.fail('NEXT GUI is still running'),
+  }), { code: 'busy' })
   assert.deepEqual(await startService({
     host: 'desktop',
     root: request.home,
@@ -598,9 +617,11 @@ test('NEXT 原生切换与 startService 双向互斥，支持显式释放、死�
     pid: process.pid,
     startedAt: Date.now() - DESKTOP_EXIT_WAIT_MS - 1000,
     mode: 'next-switch',
+    phase: 'reserved',
     target: 'tavern',
     token: expiredAcquired.value.token,
   })
+  assert.equal((await handle('start-next-switch', { token: expiredAcquired.value.token })).error.code, 'switch-expired')
   assert.deepEqual(await startService({
     host: 'desktop',
     root: request.home,
@@ -609,6 +630,13 @@ test('NEXT 原生切换与 startService 双向互斥，支持显式释放、死�
     startProfile: async () => ({ reclaimed: 'ttl-expired' }),
   }), { reclaimed: 'ttl-expired' })
   assert.equal(existsSync(pending), false)
+  const newest = await handle('check-next-switch', { target: 'tavern' })
+  assert.equal(newest.ok, true)
+  for (const oldToken of [token, acceptedToken, expiredAcquired.value.token]) {
+    assert.equal((await handle('release-next-switch', { token: oldToken })).value.released, false)
+    assert.equal((await handle('start-next-switch', { token: oldToken })).error.code, 'switch-expired')
+  }
+  assert.equal((await handle('release-next-switch', { token: newest.value.token })).value.released, true)
 })
 
 test('启动器破损的原版备份在退出前被拦截，等待期间损坏也不会覆盖当前入口', async t => {

@@ -227,9 +227,10 @@ export function readLastResult(stateDir, { alive = processAlive, now = Date.now 
     if (!result || !['pending', 'succeeded', 'failed', 'cancelled'].includes(result.status)) return undefined
     if (result.status === 'pending') {
       let worker
-      try { worker = JSON.parse(readFileSync(join(stateDir, result.mode === 'install' ? 'install-pending' : 'pending', 'worker.json'), 'utf8')) } catch {}
+      const lock = join(stateDir, result.mode === 'install' ? 'install-pending' : 'pending')
+      try { worker = JSON.parse(readFileSync(join(lock, 'worker.json'), 'utf8')) } catch {}
       const hasWorker = Number.isInteger(worker?.pid) && worker.pid > 1
-      const abandoned = hasWorker ? !alive(worker.pid)
+      const abandoned = hasWorker ? !alive(worker.pid) && (result.mode !== 'install' || !installerIsActive(lock, alive))
         : now() - statSync(join(stateDir, 'last-result.json')).mtimeMs > 3 * 60 * 1000
       if (abandoned) {
         // A helper may have died between moves: never claim the old entry is
@@ -238,6 +239,20 @@ export function readLastResult(stateDir, { alive = processAlive, now = Date.now 
         result.code = 'helper-exited'
         result.message = '切换助手已退出或未能启动，结果不确定；请检查日志、当前入口和备份目录。'
         result.recoveryRequired = true
+        const install = result.mode === 'install' && interruptedInstall(lock, alive, result.stamp)
+        if (install) {
+          result.code = 'install-interrupted'
+          result.retryableInstall = !install.appDir
+          result.message = '安装助手已退出。重新安装时会先恢复上次未完成的安装。'
+        }
+      }
+    }
+    if (result.code === 'install-interrupted' && !present(join(stateDir, 'install-pending'))) {
+      const journal = join(stateDir, 'install.json')
+      if (!present(journal) || ['completed', 'rolled-back'].includes(readJson(journal)?.phase)) {
+        result.recoveryRequired = false
+        result.retryableInstall = false
+        result.message = '上次安装助手已退出，未完成的安装事务已处理。'
       }
     }
     return {
@@ -251,6 +266,7 @@ export function readLastResult(stateDir, { alive = processAlive, now = Date.now 
       message: typeof result.message === 'string' ? result.message : '',
       code: typeof result.code === 'string' ? result.code : undefined,
       recoveryRequired: result.recoveryRequired === true,
+      ...(result.retryableInstall === true ? { retryableInstall: true } : {}),
       logPath: join(stateDir, 'last-run.log'),
     }
   } catch {
@@ -399,22 +415,74 @@ function retryWin32Sync(fn) {
   }
 }
 
-function pendingIsStale(lock, alive, now) {
+const INSTALL_WRITERS = ['installer.json', 'publisher.json']
+
+function installerIsActive(lock, alive) {
+  return INSTALL_WRITERS.some(name => {
+    const file = join(lock, name)
+    if (!present(file)) return false
+    const installer = readJson(file)
+    return !Number.isSafeInteger(installer?.pid) || installer.pid <= 1 || alive(installer.pid)
+  })
+}
+
+function interruptedInstall(lock, alive, stamp) {
+  const trust = trustedHome(dirname(dirname(resolve(lock))))
+  for (const name of ['request.json', 'worker.json', ...INSTALL_WRITERS]) trust.ordinary(join(lock, name))
+  const request = readJson(join(lock, 'request.json'))
+  const worker = readJson(join(lock, 'worker.json'))
+  if (request?.mode === 'install' && (stamp === undefined || request.stamp === stamp)
+      && Number.isSafeInteger(worker?.pid) && worker.pid > 1 && !alive(worker.pid) && !installerIsActive(lock, alive)) return request
+}
+
+function installLockIsStale(lock, alive, now, mtimeMs) {
+  if (present(join(lock, 'worker.json'))) return interruptedInstall(lock, alive)
+  // The handshake records the worker before permitting it to run. Preserve the
+  // grace period for an abandoned reservation with no recorded writer.
+  return !installerIsActive(lock, alive) && pendingIsStale(lock, alive, now, mtimeMs)
+}
+
+function pendingIsStale(lock, alive, now, mtimeMs) {
   const worker = readJson(join(lock, 'worker.json'))
   const pid = worker?.pid
   if (Number.isInteger(pid) && pid > 1) {
+    if (worker.mode === 'next-switch' && worker.phase === 'native') {
+      return !alive(pid) && !alive(worker.guiPid)
+    }
     if (!alive(pid)) return true
-    if (worker.mode === 'next-switch' && Number.isFinite(worker.startedAt) && now() - worker.startedAt > DESKTOP_EXIT_WAIT_MS) return true
+    if (worker.mode === 'next-switch' && worker.phase === 'reserved') return nextReservationExpired(worker, now)
     return false
   }
   // Locks written by older versions carry no worker pid. Keep them while the
   // app they were waiting for is still running; otherwise only age can tell.
   const request = readJson(join(lock, 'request.json'))
   if (Array.isArray(request?.pids) && request.pids.some(candidate => alive(candidate))) return false
-  const startedAt = Number.isFinite(worker?.startedAt) ? worker.startedAt : (() => {
-    try { return statSync(lock).mtimeMs } catch { return 0 }
-  })()
+  const startedAt = Number.isFinite(worker?.startedAt) ? worker.startedAt : mtimeMs
   return now() - startedAt > PENDING_STALE_MS
+}
+
+function nextReservationExpired(worker, now) {
+  return Number.isFinite(worker.startedAt) && now() - worker.startedAt > DESKTOP_EXIT_WAIT_MS
+}
+
+// Reclaim, dispatch and settlement all recheck ownership inside this gate.
+// If the directory is detached, clean up the gate at its new path.
+function withPendingMutation(lock, mutate) {
+  const gate = join(lock, '.mutation')
+  const before = lstatSync(lock)
+  if (!before.isDirectory() || before.isSymbolicLink()) throw busyError(lock)
+  mkdirSync(gate)
+  let location = lock
+  try {
+    const current = lstatSync(lock)
+    if (current.ino !== before.ino || current.dev !== before.dev || current.birthtimeMs !== before.birthtimeMs) return false
+    return mutate(target => {
+      retryWin32Sync(() => renameSync(lock, target))
+      location = target
+    }, before.mtimeMs)
+  } finally {
+    try { retryWin32Sync(() => rmdirSync(join(location, '.mutation'))) } catch {}
+  }
 }
 
 function pruneStale(staleRoot, keep) {
@@ -432,14 +500,30 @@ function pruneStale(staleRoot, keep) {
   } catch {}
 }
 
-function archiveStale(lock, stateDir, now, keep) {
+function archiveStale(stateDir, now, detach) {
   const staleRoot = join(stateDir, 'stale')
   mkdirSync(staleRoot, { recursive: true })
   const stamp = new Date(now()).toISOString().replace(/[:.]/g, '-')
   const target = join(staleRoot, `pending-${stamp}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`)
-  renameSync(lock, target)
-  pruneStale(staleRoot, keep)
+  detach(target)
   return target
+}
+
+function reclaimPending(lock, stateDir, stale, now, keep, beforeArchive = () => {}) {
+  try {
+    if (!stale(lstatSync(lock).mtimeMs)) return false
+    const archived = withPendingMutation(lock, (detach, mtimeMs) => {
+      if (!stale(mtimeMs)) return false
+      beforeArchive()
+      return archiveStale(stateDir, now, detach)
+    })
+    if (archived) pruneStale(join(stateDir, 'stale'), keep)
+    return Boolean(archived)
+  } catch (error) {
+    if (error.code === 'ENOENT') return true
+    if (['EEXIST', 'busy'].includes(error.code)) return false
+    throw busyError(lock, `陈旧记录无法自动归档：${error.message}`)
+  }
 }
 
 function busyError(lock, detail = '') {
@@ -462,64 +546,51 @@ function busyError(lock, detail = '') {
 /**
  * Claim the single pending slot, archiving a lock whose helper is gone.
  * @param {string} stateDir - profile-bridge state directory.
- * @param {{ alive?: Function, now?: Function, keep?: number, installing?: boolean, allowInterruptedInstall?: boolean }} [options] - test seams.
+ * @param {{ alive?: Function, now?: Function, keep?: number, installing?: boolean, recoverInstall?: boolean, allowInterruptedInstall?: boolean }} [options] - lock and recovery options.
  * @returns {{ lock: string, reclaimed: boolean }} claimed lock and whether an old one was archived.
  */
-export function acquirePendingLock(stateDir, { alive = processAlive, now = Date.now, keep = STALE_LIMIT, installing = false, allowInterruptedInstall = false } = {}) {
+export function acquirePendingLock(stateDir, { alive = processAlive, now = Date.now, keep = STALE_LIMIT, installing = false, recoverInstall = false, allowInterruptedInstall = false } = {}) {
   trustedHome(dirname(resolve(stateDir))).ordinary(stateDir)
   assertBridgeUpdateComplete(stateDir)
   if (!allowInterruptedInstall) assertInstallJournalComplete(stateDir, alive)
   mkdirSync(stateDir, { recursive: true })
-  // The standalone installer rejects pending profile switches. Its own
-  // installation lease still protects the files while the launcher waits.
+  // Both slots fence one another. Only an installer can recover the other
+  // slot's interrupted installation, and only while holding its own slot.
   const lock = join(stateDir, installing ? 'install-pending' : 'pending')
   const other = join(stateDir, installing ? 'pending' : 'install-pending')
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    if ((installing || !recoverInstall) && present(other)) throw busyError(other)
     try {
-      if (present(other)) throw busyError(other)
       mkdirSync(lock)
-      if (present(other)) {
-        rmSync(lock, { recursive: true })
-        throw busyError(other)
-      }
-      return { lock, reclaimed: attempt > 0 }
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
-      if (attempt === 0 && pendingIsStale(lock, alive, now)) {
-        try {
-          archiveStale(lock, stateDir, now, keep)
-        } catch (archiveError) {
-          if (archiveError.code === 'ENOENT') continue
-          throw busyError(lock, `陈旧记录无法自动归档：${archiveError.message}`)
-        }
-        continue
-      }
+      const stale = mtimeMs => installing ? installLockIsStale(lock, alive, now, mtimeMs) : pendingIsStale(lock, alive, now, mtimeMs)
+      if (attempt === 0 && reclaimPending(lock, stateDir, stale, now, keep)) continue
       throw busyError(lock)
+    }
+    try {
+      let recoveredOther = false
+      if (present(other)) {
+        if (!installing && recoverInstall) {
+          recoveredOther = reclaimPending(other, stateDir, () => interruptedInstall(other, alive), now, keep, () => {
+            const result = readLastResult(stateDir, { alive, now })
+            if (result?.code === 'install-interrupted') publishResult(stateDir, result)
+          })
+        }
+        if (present(other)) throw busyError(other)
+      }
+      return { lock, reclaimed: attempt > 0 || recoveredOther }
+    } catch (error) {
+      try {
+        rmSync(lock, { recursive: true })
+      } catch (cleanupError) { if (cleanupError.code !== 'ENOENT') throw cleanupError }
+      throw error
     }
   }
   throw busyError(lock)
 }
 
-function releaseLockDir(stateDir, lock, expectedToken) {
-  if (!present(lock)) return false
-  const worker = readJson(join(lock, 'worker.json'))
-  if (worker?.mode !== 'next-switch' || worker.pid !== process.pid || worker.token !== expectedToken || present(join(lock, 'request.json'))) {
-    return false
-  }
-  const releasing = join(stateDir, `.pending-releasing-${process.pid}-${randomUUID()}`)
-  let targetDir = lock
-  try {
-    retryWin32Sync(() => renameSync(lock, releasing))
-    targetDir = releasing
-  } catch (error) {
-    if (error?.code === 'ENOENT') return false
-  }
-  try { unlinkSync(join(targetDir, 'worker.json')) } catch {}
-  try { retryWin32Sync(() => rmdirSync(targetDir)) } catch {}
-  return true
-}
-
-export function beginNextSwitch(paths, { target, validate, alive = processAlive, now = Date.now }) {
+export function beginNextSwitch(paths, { validate, alive = processAlive, now = Date.now }) {
   if (paths?.host !== 'next') {
     throw Object.assign(new Error('仅 NEXT 宿主支持原生配置切换锁。'), { code: 'bad-target' })
   }
@@ -527,52 +598,70 @@ export function beginNextSwitch(paths, { target, validate, alive = processAlive,
   if (readLastResult(paths.stateDir, { alive, now })?.recoveryRequired) {
     throw Object.assign(new Error('上次切换需要检查入口与备份，未安排新切换。'), { code: 'recovery-required', recoveryRequired: true })
   }
-  const pendingDir = join(paths.stateDir, 'pending')
-  let lock
-  let reused = false
+  const { lock } = acquirePendingLock(paths.stateDir, { alive, now })
   try {
-    ({ lock } = acquirePendingLock(paths.stateDir, { alive, now }))
+    const { name } = validate()
+    const token = randomUUID()
+    writeJsonAtomic(join(lock, 'worker.json'), {
+      pid: process.pid, startedAt: now(), mode: 'next-switch', phase: 'reserved', target: name, token,
+    })
+    return { target: name, token }
   } catch (error) {
-    if (error?.code !== 'busy') throw error
-    const workerFile = join(pendingDir, 'worker.json')
-    try { trustedHome(paths.home).ordinary(workerFile) } catch { throw error }
-    const worker = readJson(workerFile)
-    if (present(join(paths.stateDir, 'install-pending')) || present(join(pendingDir, 'request.json'))
-        || worker?.mode !== 'next-switch' || worker.pid !== process.pid) {
-      throw error
-    }
-    lock = pendingDir
-    reused = true
-  }
-  const token = randomUUID()
-  try {
-    writeJsonAtomic(join(lock, 'worker.json'), { pid: process.pid, startedAt: now(), mode: 'next-switch', target, token })
-  } catch (error) {
-    if (!reused) {
-      try { rmSync(lock, { recursive: true, force: true }) } catch {}
-    }
-    throw error
-  }
-  try {
-    const validated = validate()
-    return { target: validated.name, token }
-  } catch (error) {
-    releaseLockDir(paths.stateDir, lock, token)
+    rmSync(lock, { recursive: true, force: true })
     throw error
   }
 }
 
-export function releaseNextSwitch(paths, token) {
-  if (paths?.host !== 'next') {
-    throw Object.assign(new Error('仅 NEXT 宿主支持释放原生配置切换锁。'), { code: 'bad-target' })
-  }
+function mutateNextSwitch(paths, token, mutate) {
   const value = String(token || '')
   if (!/^[0-9a-f-]{36}$/.test(value)) {
     throw Object.assign(new Error('切换凭据无效。'), { code: 'bad-request' })
   }
   const lock = join(paths.stateDir, 'pending')
-  trustedHome(paths.home).ordinary(join(lock, 'worker.json'))
-  const released = releaseLockDir(paths.stateDir, lock, value)
+  const file = join(lock, 'worker.json')
+  trustedHome(paths.home).ordinary(file)
+  const owns = worker => worker?.mode === 'next-switch' && worker.pid === process.pid && worker.token === value
+  if (!owns(readJson(file))) return false
+  try {
+    return withPendingMutation(lock, detach => {
+      const worker = readJson(file)
+      if (!owns(worker) || present(join(lock, 'request.json'))) return false
+      return mutate(worker, { detach, file })
+    })
+  } catch (error) {
+    if (['ENOENT', 'EEXIST'].includes(error.code)) return false
+    throw error
+  }
+}
+
+export function startNextSwitch(paths, token) {
+  const started = mutateNextSwitch(paths, token, (worker, { file }) => {
+    if (worker.phase !== 'reserved' || nextReservationExpired(worker, Date.now)) return false
+    writeJsonAtomic(file, { ...worker, phase: 'native', guiPid: process.ppid })
+    return true
+  })
+  if (!started) throw Object.assign(new Error('切换请求已失效，请重试。'), { code: 'switch-expired' })
+  return { started }
+}
+
+export function releaseNextSwitch(paths, token) {
+  const releasing = join(paths.stateDir, `.pending-releasing-${process.pid}-${randomUUID()}`)
+  const released = mutateNextSwitch(paths, token, (worker, { detach }) => {
+    if (worker.phase === 'native') {
+      // NEXT's native command resolves both on cancel and after writing the
+      // selection and initiating relaunch. In the latter case the GUI still owns
+      // the operation, even if the renderer or Host disconnects first.
+      const file = join(paths.home, 'desktop-next.json')
+      trustedHome(paths.home).ordinary(file)
+      const selection = present(file) ? readJson(file)?.active : 'desktop'
+      if (selection !== paths.activeName || selection === worker.target) return false
+    }
+    detach(releasing)
+    return true
+  })
+  if (released) {
+    try { rmSync(releasing, { recursive: true, force: true, maxRetries: 3 }) } catch {}
+  }
   return { released }
 }
 
@@ -607,7 +696,8 @@ function liveInstallLock(stateDir, alive) {
       trust.ordinary(workerFile)
       const request = readJson(requestFile)
       const worker = readJson(workerFile)
-      if (request?.mode === 'install' && Number.isInteger(worker?.pid) && worker.pid > 1 && alive(worker.pid)) return installPending
+      if (request?.mode === 'install' && ((Number.isInteger(worker?.pid) && worker.pid > 1 && alive(worker.pid))
+          || installerIsActive(installPending, alive))) return installPending
     }
   } catch {}
   return undefined
@@ -668,7 +758,9 @@ async function startWorker(worker, job, request, reclaimed) {
 export function scheduleSwitch(request, options = {}) {
   assertManagementJournalComplete(request.stateDir)
   const last = readLastResult(request.stateDir, options)
-  if (last?.recoveryRequired) {
+  const installing = request.mode === 'install'
+  const firstInstall = installing && !request.appDir
+  if (last?.recoveryRequired && !(firstInstall && last.retryableInstall)) {
     throw Object.assign(new Error(`上次切换需要检查入口与备份，未安排新切换：${last.message} 日志：${last.logPath}`), { code: 'recovery-required' })
   }
   const alive = options.alive ?? processAlive
@@ -699,14 +791,26 @@ export function scheduleSwitch(request, options = {}) {
       return { pid: worker.pid, logPath: join(request.stateDir, 'last-run.log'), reclaimed: false, reused: true, stamp: existing.stamp }
     }
   }
-  const { lock, reclaimed } = acquirePendingLock(request.stateDir, { ...options, installing: request.mode === 'install' })
+  const { lock, reclaimed } = acquirePendingLock(request.stateDir, { ...options, installing, allowInterruptedInstall: firstInstall })
   const job = join(lock, 'request.json')
+  let jobWritten = false
   const failed = error => {
     const message = '无法启动切换助手：' + error.message
+    const releasing = join(request.stateDir, `.pending-releasing-${process.pid}-${randomUUID()}`)
     try {
-      publishResult(request.stateDir, { status: 'failed', mode: request.mode, stamp: request.stamp, code: 'worker-start-failed', message })
+      withPendingMutation(lock, detach => {
+        // An installer may have reclaimed the slot after the helper exited.
+        if (jobWritten && readJson(job)?.stamp !== request.stamp) return
+        try {
+          publishResult(request.stateDir, { status: 'failed', mode: request.mode, stamp: request.stamp, code: 'worker-start-failed', message })
+        } finally {
+          detach(releasing)
+        }
+      })
+    } catch (cleanupError) {
+      if (!['ENOENT', 'EEXIST'].includes(cleanupError.code)) throw cleanupError
     } finally {
-      rmSync(lock, { recursive: true, force: true, maxRetries: 3 })
+      rmSync(releasing, { recursive: true, force: true, maxRetries: 3 })
     }
     throw Object.assign(new Error(message, { cause: error }), { code: 'worker-start-failed' })
   }
@@ -729,6 +833,7 @@ export function scheduleSwitch(request, options = {}) {
       writeFileSync(switchPermit(lock, request), '', { flag: 'wx', mode: 0o600 })
     }
     writeFileSync(job, JSON.stringify(request), { flag: 'wx', mode: 0o600 })
+    jobWritten = true
     publishResult(request.stateDir, { status: 'pending', mode: request.mode, stamp: request.stamp })
     return startWorker(worker, job, request, reclaimed).catch(failed)
   } catch (error) {

@@ -717,13 +717,13 @@ window.__ModuleLoader__.load({
             if (typeof window.desktopNext?.command !== 'function') throw new Error(t('nextExplain'))
             const check = await call('check-next-switch', { target })
             if (check?.ok !== true) throw new Error(describeFailure(check?.error))
+            const token = check.value.token
             try {
-              await window.desktopNext.command({ type: 'switch', name: target })
-            } catch (error) {
-              if (check.value?.token) {
-                try { await call('release-next-switch', { token: check.value.token }) } catch {}
-              }
-              throw error
+              const start = await call('start-next-switch', { token })
+              if (start?.ok !== true) throw new Error(describeFailure(start?.error))
+              await window.desktopNext.command({ type: 'switch', name: check.value.target })
+            } finally {
+              try { await call('release-next-switch', { token }) } catch {}
             }
             return
           }
@@ -902,7 +902,7 @@ window.__ModuleLoader__.load({
       const updateError = !checking && (updateFailure || update?.error || (['failed', 'check-failed'].includes(update?.phase) ? t('updateFailed') : ''))
       const progressLabel = updateAction === 'cancel-update' || update?.phase === 'cancelling' ? t('cancellingUpdate')
         : update?.phase === 'blocked' ? t('updateBlocked') : update?.stage || t('updating')
-      const installBlocked = !status?.installAvailable || busy || pending || Boolean(lastFailure?.recoveryRequired)
+      const installBlocked = !status?.installAvailable || busy || pending || Boolean(lastFailure?.recoveryRequired && !lastFailure.retryableInstall)
       const absoluteDestination = status?.platform === 'win32'
         ? /^[A-Za-z]:[\\/]/.test(destination.trim())
         : destination.trim().startsWith('/')
@@ -960,7 +960,7 @@ window.__ModuleLoader__.load({
           h('strong', null, t(lastFailure.code === 'relaunch-failed' ? 'relaunchFailure'
             : ['install', 'relocate', 'uninstall'].includes(lastFailure.mode) ? 'lastOperationFailure' : 'lastFailure')),
           h('div', null, lastFailure.message),
-          lastFailure.recoveryRequired ? h('div', null, t('recoveryRequired')) : null,
+          lastFailure.recoveryRequired && !lastFailure.retryableInstall ? h('div', null, t('recoveryRequired')) : null,
           h('div', null, t('logLocation') + (lastFailure.logPath || status.logPath || '')),
           diagnosticLog ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', onClick: copyLogs }, t('copyLogs')) : null,
           logCopy ? h('div', { role: 'status' }, t(logCopy)) : null,

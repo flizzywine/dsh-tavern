@@ -8,6 +8,7 @@ import { copyTreeSync, renameWithRetrySync } from './portable-fs.mjs'
 import { assertDesktopStopped } from './import-user-home.mjs'
 import { originalBackup } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { assertLauncherSlotAvailable, assertStandaloneIdle, hasBridge, hasNextTavern, LAUNCHER_BUNDLE, launcherBundles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
+import { withinPath } from '../tavern-plugin/packages/dsh-tavern/lib/trusted-home.mjs'
 
 const present = file => { try { lstatSync(file); return true } catch (e) { if (e.code === 'ENOENT') return false; throw e } }
 const read = dir => JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'))
@@ -137,8 +138,8 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
   const completed = installationRecord?.schemaVersion === 1 && installationRecord.phase === 'completed' && Array.isArray(installationRecord.entries)
   const retainedData = completed && installationRecord.layout === 'retained-data'
   const relocated = completed && installationRecord.layout === undefined
-  if (!prepareNext && preparingForPid && (interrupted || relocated || !present(live) || !lstatSync(live).isDirectory()
-      || !hasBridge(read(live), live) || isTavern(read(live)) || (present(tavern) && !replacesNext))) {
+  if (!prepareNext && preparingForPid && (relocated || !present(live) || !lstatSync(live).isDirectory()
+      || !hasBridge(read(live), live) || isTavern(read(live)) || (!interrupted && present(tavern) && !replacesNext))) {
     throw Error('当前配置无法在桌面打开时准备安装，请先退出桌面再运行安装器。')
   }
   // Only a completed relocation may own the profile. An uninstalled marker means
@@ -188,8 +189,14 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
     const oldJournal = readInstallJournal(state)
     journalFile = oldJournal.journalFile
     if (oldJournal.interrupted) {
+      // A launcher first-install stages only Tavern while the original Desktop
+      // is running. Rollback involving the live Desktop entry needs it closed.
+      if (preparingForPid && oldJournal.journal.actions.some(action =>
+        [action.from, action.to, action.path].some(file => typeof file === 'string'
+          && withinPath(trusted.map(file), trusted.map(live))))) throw Error('请先退出桌面，再恢复上次安装。')
       recover(journalFile, oldJournal.journal, moveDirectory)
       replacesNext = hasNextTavern(home)
+      if (preparingForPid && present(tavern) && !replacesNext) throw Error('请先退出桌面，再重新安装。')
     }
     if (!present(live)) throw Error('请先启动一次官方桌面，再完整退出后安装。')
     const linked = lstatSync(live).isSymbolicLink()

@@ -294,8 +294,7 @@ function probeStandaloneProcess(pid, { platform = process.platform } = {}) {
   return null
 }
 
-const ISO_UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$/
-const ISO_TIMESTAMP_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/
+const ISO_TIMESTAMP_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-](\d{2}):(\d{2}))$/
 const LINUX_START_TOKEN_RE = /^[1-9]\d*$/
 
 function isValidCalendarTimestamp(match, offsetHour, offsetMinute) {
@@ -314,14 +313,13 @@ function isValidCalendarTimestamp(match, offsetHour, offsetMinute) {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
 }
 
-const isValidIsoUtc = value => {
-  if (typeof value !== 'string') return false
-  return isValidCalendarTimestamp(ISO_UTC_RE.exec(value)) && Number.isFinite(Date.parse(value))
-}
-const isValidIsoTimestamp = value => {
-  if (typeof value !== 'string') return false
+function creationInstant(value, utcOnly = false) {
+  if (typeof value !== 'string') return undefined
   const match = ISO_TIMESTAMP_RE.exec(value)
-  return isValidCalendarTimestamp(match, match?.[7], match?.[8]) && Number.isFinite(Date.parse(value))
+  if (match?.[0] !== value || !isValidCalendarTimestamp(match, match[9], match[10]) || (utcOnly && match[8] !== 'Z')) return undefined
+  // Date.parse normalizes offsets, but truncates Windows' sub-millisecond creation time.
+  const seconds = Date.parse(value.slice(0, 19) + match[8]) / 1000
+  return Number.isFinite(seconds) ? { seconds, fraction: Number((match[7] ?? '').padEnd(9, '0')) } : undefined
 }
 const isValidLinuxStartToken = value => typeof value === 'string' && LINUX_START_TOKEN_RE.test(value)
 
@@ -341,11 +339,10 @@ export function assertStandaloneIdle(home, { platform = process.platform, kill =
     const hasStartTokenField = Object.hasOwn(record, 'startToken') && record.startToken !== undefined
     const hasStartedAtField = Object.hasOwn(record, 'startedAt') && record.startedAt !== undefined
     if (hasStartTokenField) {
+      const instant = creationInstant(record.startToken, platform === 'darwin')
       const validToken = platform === 'linux'
         ? isValidLinuxStartToken(record.startToken)
-        : (platform === 'win32' || platform === 'darwin')
-          ? isValidIsoUtc(record.startToken)
-          : false
+        : (platform === 'win32' || platform === 'darwin') && instant
       if (!validToken) {
         fail('standalone-unknown', `服务记录中的启动标记无效，无法确认独立酒馆服务（PID ${record.pid}）是否已退出，请检查服务记录 ${file} 后重试。未结束任何进程。`)
       }
@@ -354,16 +351,17 @@ export function assertStandaloneIdle(home, { platform = process.platform, kill =
       if (platform === 'linux') {
         if (isValidLinuxStartToken(result?.startToken) && result.startToken !== record.startToken) return
       } else if (platform === 'win32' || platform === 'darwin') {
-        if (isValidIsoUtc(result?.created) && result.created !== record.startToken) return
+        const created = creationInstant(result?.created, platform === 'darwin')
+        if (created && (created.seconds !== instant.seconds || created.fraction !== instant.fraction)) return
       }
     } else if (hasStartedAtField) {
-      if (!isValidIsoTimestamp(record.startedAt)) {
+      if (!creationInstant(record.startedAt)) {
         fail('standalone-unknown', `服务记录中的启动时间无效，无法确认独立酒馆服务（PID ${record.pid}）是否已退出，请检查服务记录 ${file} 后重试。未结束任何进程。`)
       }
       if (platform === 'win32' || platform === 'darwin') {
         const result = (probe ?? probeStandaloneProcess)(record.pid, { platform })
         if (result?.exited) return
-        if (isValidIsoUtc(result?.created)) {
+        if (creationInstant(result?.created, platform === 'darwin')) {
           const age = Date.parse(record.startedAt) - Date.parse(result.created)
           const grace = platform === 'darwin' ? 3000 : 2000
           if (Number.isFinite(age) && (age < -1 || age > grace)) return
@@ -469,7 +467,7 @@ export function statusPayload(paths, pendingSwitch) {
     installation,
     host: paths.host ?? 'desktop',
     defaultProfile, defaultProfileError,
-    installAvailable: canInstallTavern(paths),
+    installAvailable: canInstallTavern(paths, lastResult),
     replacesNext: hasNextTavern(paths.home),
     platform: process.platform,
     dshHome: paths.home,
@@ -517,13 +515,13 @@ export function hasNextTavern(home) {
   }
 }
 
-export function canInstallTavern(paths) {
+export function canInstallTavern(paths, lastResult = readLastResult(paths.stateDir)) {
   if (!['win32', 'darwin'].includes(process.platform) || !process.versions.electron || !process.send || process.ppid <= 1) return false
   if (paths.activeDir !== join(paths.profilesDir, 'desktop')) return false
   try {
     if (!lstatSync(paths.activeDir).isDirectory()) return false
     lstatSync(join(paths.profilesDir, 'tavern'))
-    if (!hasNextTavern(paths.home)) return false
+    if (!lastResult?.retryableInstall && !hasNextTavern(paths.home)) return false
   } catch (error) {
     if (error.code !== 'ENOENT' || !existsSync(paths.activeDir)) return false
   }

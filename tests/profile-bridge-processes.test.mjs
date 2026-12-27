@@ -9,6 +9,8 @@ import { captureOwnedProcesses, selectOwnedProcesses, waitForOwnedExit } from '.
 import { runSwitchJob } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
 import { renameWithRetry } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { prepareWindowsQuit } from '../tavern-plugin/packages/dsh-tavern/lib/quit.mjs'
+import { assertStandaloneIdle } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
+import { serviceProcessStartToken } from '../bin/service-process-identity.mjs'
 
 const row = (pid, parentPid, created) => ({ pid, parentPid, created: String(created) })
 test('ownership follows pre-quit ancestry, not executable names or shared profile paths', () => {
@@ -71,6 +73,22 @@ test('prepareWindowsQuit.request 省略 onError 时助手失败也不会抛错',
   })
   const prepared = prepareWindowsQuit('Desktop.exe', run)
   assert.equal(await prepared.request(row(42, 3, '133000000000000002')), false)
+})
+
+test('Windows CIM: equivalent timestamps still identify a live standalone PID', { skip: process.platform !== 'win32' }, t => {
+  const home = mkdtempSync(join(tmpdir(), 'pr2321-maintainer-fix-pid-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  mkdirSync(join(home, 'logs'))
+  const file = join(home, 'logs', 'tavern.pid.json')
+  const startToken = serviceProcessStartToken(process.pid)
+  assert.match(startToken, /Z$/)
+  const record = start => writeFileSync(file, JSON.stringify({ pid: process.pid, ...start }))
+  record({ startToken: startToken.replace(/Z$/, '+00:00') })
+  assert.throws(() => assertStandaloneIdle(home), { code: 'standalone-busy' })
+  record({ startToken: '2000-01-01T00:00:00.0000000Z' })
+  assert.doesNotThrow(() => assertStandaloneIdle(home))
+  record({ startedAt: new Date(Date.parse(startToken) + 500).toISOString() })
+  assert.throws(() => assertStandaloneIdle(home), { code: 'standalone-busy' })
 })
 
 test('Windows 托盘预加载在输入关闭或进程创建时间变化时拒绝退出', { skip: process.platform !== 'win32' }, async () => {

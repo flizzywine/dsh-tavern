@@ -33,6 +33,7 @@ on:
       - 'tests/dsh-version-policy.test.mjs'
       - 'tests/pi-ai-vertex-stream.test.mjs'
       - 'tests/runtime-startup-optimization.test.mjs'
+      - 'tests/profile-bridge-processes.test.mjs'
       - '.github/scripts/check-runtime-imports.mjs'
       - '.github/scripts/write-runtime-manifest.mjs'
       - '.github/workflows/dsh-compatibility-checks.yml'
@@ -77,6 +78,8 @@ jobs:
         with:
           node-version: 24.22.3
       - run: node --test tests/durable-file-promotion.test.mjs tests/conversation-page-store.test.mjs
+      - name: Check Desktop switch ownership and native Windows process identity
+        run: node --test tests/profile-bridge-processes.test.mjs
       - name: Check native session publication rejects replacement
         shell: pwsh
         run: |

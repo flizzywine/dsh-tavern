@@ -638,7 +638,10 @@ export async function startService({
   ])
   const stateDir = path.join(root, 'profile-bridge')
   assertManagementJournalComplete(stateDir, trustedHome, root)
-  if (readLastResult(stateDir)?.recoveryRequired) throw Error('上次切换需要检查入口和备份，请先恢复后再启动独立酒馆。')
+  const lastResult = readLastResult(stateDir)
+  if (lastResult?.recoveryRequired && lastResult.code !== 'install-interrupted') {
+    throw Error('上次切换需要检查入口和备份，请先恢复后再启动独立酒馆。')
+  }
   const deadline = Date.now() + (timeoutMs ?? startupTimeoutMs(host))
   let lock
   let releaseGraceUntil = 0

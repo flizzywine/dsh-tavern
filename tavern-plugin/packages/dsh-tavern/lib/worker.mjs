@@ -89,7 +89,8 @@ async function installTavern(request, { log, waitForDesktop }) {
   const next = request.host === 'next'
   const replacesNext = hasNextTavern(request.home)
   const name = windows ? 'install.ps1' : 'install.sh'
-  const script = join(request.stateDir, 'install-pending', 'runtime', name)
+  const lock = join(request.stateDir, 'install-pending')
+  const script = join(lock, 'runtime', name)
   const gate = installPublishGate(request.stateDir)
   const transcriptPath = join(request.stateDir, 'last-run.log.out')
   writeFileSync(transcriptPath, '')
@@ -136,6 +137,12 @@ async function installTavern(request, { log, waitForDesktop }) {
         return resolve(new Error(`酒馆安装失败（${signal ?? code}）${detail ? `：${detail}` : '，请查看「说明与日志」。'}`))
       })
     }).then(error => { finished = true; return error })
+    try {
+      if (child.pid) writeFileSync(join(lock, 'installer.json'), JSON.stringify({ pid: child.pid }), { flag: 'wx', mode: 0o600 })
+    } catch (error) {
+      await completion
+      throw error
+    }
     if (waitForDesktop) {
       try {
         const restart = nextUpdateRestartMarker(request.stateDir, request.stamp)
@@ -364,6 +371,10 @@ export async function runSwitchJob(job, {
     try {
       if (request?.permit) rmSync(switchPermit(lock, request), { force: true })
       rmSync(job, { force: true })
+      if (request?.mode === 'install') {
+        rmSync(join(lock, 'installer.json'), { force: true })
+        rmSync(join(lock, 'publisher.json'), { force: true })
+      }
       rmSync(join(lock, 'worker.json'), { force: true })
       rmSync(join(lock, 'runtime'), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
       rmdirSync(lock)
