@@ -1,9 +1,12 @@
 import type { Drafts } from './Drafts'
-import { TurnTools } from './TurnTools'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Alert, Button, EmptyState, IconButton, Textarea } from '@dsh-tavern/ui'
 import { StoryTurnBody } from '../chat/StoryTurnBody'
 import { MobilePersistentStatusRuntime } from '../chat/CardRuntimePanels'
+import { SharedTurnActionBar, type TurnAction } from '../chat/TurnActionBar'
+import { useMessageSelection } from '../chat/MessageSelection'
+import { ChatComposerDock, ChatJumpLatestUi } from '../chat/ComposerDock'
+import { FloorJumpMenu } from '../chat/FloorJumpMenu'
 import { MobileStageSurface } from './StageSurface'
 import { command, errorText, type MobileAdapter, type Game, type Live, type Story } from './model'
 
@@ -45,8 +48,10 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
     pending: outgoing,
     error: failure,
   } = React.useSyncExternalStore(drafts.subscribe, () => drafts.get(id))
-  const busy = !!outgoing
-  const setFailure = (message: string) => drafts.report(id, message)
+  const [action, setAction] = useState<TurnAction>()
+  const [compacting, setCompacting] = useState(false)
+  const busy = !!outgoing || compacting
+  const setFailure = useCallback((message: string) => drafts.report(id, message), [drafts, id])
   const [jump, setJump] = useState(false)
   const lastOutgoing = useRef(outgoing)
   const reader = useRef<HTMLDivElement>(null)
@@ -205,9 +210,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
       story
         ? api
             .project(story)
-            .filter(
-              (row) => !row.hidden && !row.streaming && ['user', 'assistant'].includes(row.message.role),
-            )
+            .filter((row) => !row.streaming && ['user', 'assistant'].includes(row.message.role))
         : [],
     [api, story],
   )
@@ -230,31 +233,91 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
     const source = api.extensions
     if (!source) return
     const views = source.turnViews?.() ?? []
+    const markers = source.markers?.() ?? []
     const media = source.mediaRenderers?.() ?? new Map()
     const receipts = source.variableReceiptSummaries?.(id) ?? []
     return {
       turnViews: () => views,
+      markers: () => markers,
       mediaRenderers: () => media,
       variableReceiptSummaries: () => receipts,
     }
   }, [api.extensions, id, extensionVersion, story, sessionVars])
+  const floorEntries = React.useMemo(
+    () =>
+      rows
+        .filter(
+          (row) => row.message.role === 'assistant' && typeof row.floorNo === 'number' && row.floorNo > 0,
+        )
+        .map((row) => ({
+          key: row.messageUid || row.absoluteIndex,
+          floorNo: row.floorNo as number,
+          preview: String(row.text || '')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 60),
+        })),
+    [rows],
+  )
+  const maxFloorNo = React.useMemo(() => {
+    const windowMax = floorEntries.reduce((max, item) => Math.max(max, item.floorNo), 0)
+    const serverCount = Number(story?.floorCount) || 0
+    return Math.max(windowMax, serverCount)
+  }, [floorEntries, story])
+  const tail = rows.at(-1)
+  const revision = story?.revision
+  const disabled = !story || busy || !!issue || generating
+  const actions = React.useMemo(
+    () => ({
+      api,
+      sessionId: id,
+      revision,
+      disabled,
+      refresh,
+      report: setFailure,
+      open: setAction,
+    }),
+    [api, id, revision, disabled, refresh, setFailure],
+  )
+  const { active, checkbox, enter, dock } = useMessageSelection({ ...actions, rows, onTool })
   // Draft and token changes must not reparse historical card markup.
   const articles = React.useMemo(
     () =>
-      rows.map((row) => (
-        <StoryTurnBody
-          key={row.messageUid || row.absoluteIndex}
-          row={row}
-          sessionId={id}
-          markdown={api.markdown}
-          extensions={extensions}
-          variables={sessionVars}
-          executeSlash={executeSlash}
-        />
-      )),
-    [rows, id, api.markdown, extensions, sessionVars, executeSlash],
+      rows.map((row) => ({
+        row,
+        body: (
+          <StoryTurnBody
+            row={row}
+            sessionId={id}
+            floorCount={maxFloorNo}
+            markdown={api.markdown}
+            extensions={extensions}
+            variables={sessionVars}
+            executeSlash={executeSlash}
+            footer={!active && <SharedTurnActionBar {...actions} row={row} isLatest={row === tail} />}
+          />
+        ),
+      })),
+    [rows, tail, id, maxFloorNo, api.markdown, extensions, sessionVars, executeSlash, active, actions],
   )
-  const tail = rows.at(-1)
+  const transcript = React.useMemo(
+    () =>
+      articles.map(({ row, body }) => (
+        <div key={row.messageUid || row.absoluteIndex} className="dt-chat-row">
+          {checkbox(row)}
+          {body}
+        </div>
+      )),
+    [articles, checkbox],
+  )
+  const jumpToFloor = useCallback((floorNo: number) => {
+    const target = reader.current?.querySelector<HTMLElement>(`[data-floor="${floorNo}"]`)
+    if (!target) return
+    follow.current = false
+    setJump(true)
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
   const hasStage = Boolean(sessionView?.stageEnabled || sessionView?.assetPack)
   return (
     <>
@@ -305,24 +368,9 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
             />
           )}
           {sessionView?.statusBarPlacement === 'body' && (
-            <MobilePersistentStatusRuntime
-              sessionId={id}
-              view={sessionView}
-              executeSlash={executeSlash}
-            />
+            <MobilePersistentStatusRuntime sessionId={id} view={sessionView} executeSlash={executeSlash} />
           )}
-          {articles}
-          {tail?.message.role === 'assistant' && !tail.message.greeting && (
-            <TurnTools
-              api={api}
-              id={id}
-              disabled={busy || !!issue || generating}
-              append={(value) => edit(draft ? draft + '\n' + value : value)}
-              refresh={refresh}
-              onOpen={onTool}
-              report={setFailure}
-            />
-          )}
+          {transcript}
           {outgoing && !(tail?.message.role === 'user' && tail.text === outgoing) && (
             <article data-player="true">{outgoing}</article>
           )}
@@ -339,9 +387,8 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
       <div className="dt-mobile-compose">
         {jump && (
           <div className="dt-mobile-jump">
-            <Button pill size="sm" onClick={latest}>
-              回到最新
-            </Button>
+            <FloorJumpMenu floors={floorEntries} onJump={jumpToFloor} />
+            <ChatJumpLatestUi visible={jump} onJump={latest} />
           </div>
         )}
         {failure && (
@@ -349,45 +396,62 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
             {failure}
           </Alert>
         )}
-        <div className="dt-mobile-field">
-          <Textarea
-            aria-label="输入行动"
-            placeholder="输入你的行动…"
-            rows={1}
-            autoSize
-            value={draft}
-            onChange={(e) => edit(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === 'Enter' &&
-                (e.ctrlKey || e.metaKey) &&
-                !e.nativeEvent.isComposing &&
-                story &&
-                !issue
-              ) {
-                e.preventDefault()
-                void send()
-              }
-            }}
-          />
-          {generating ? (
-            <IconButton
-              name="stop"
-              label="停止生成"
-              variant="primary"
-              disabled={stopBusy}
-              onClick={() => void stop()}
+        {active ? (
+          dock
+        ) : (
+          <>
+            <ChatComposerDock
+              {...actions}
+              tail={tail}
+              script={sessionView?.mode === 'script'}
+              action={action}
+              draft={draft}
+              edit={edit}
+              onDelete={enter}
+              onTool={onTool}
+              onCompacting={setCompacting}
             />
-          ) : (
-            <IconButton
-              name="arrowUp"
-              label="发送"
-              variant="primary"
-              disabled={!story || !!issue || !draft.trim() || busy}
-              onClick={() => void send()}
-            />
-          )}
-        </div>
+            <div className="dt-mobile-field">
+              <Textarea
+                aria-label="输入行动"
+                placeholder="输入你的行动…"
+                rows={1}
+                autoSize
+                value={draft}
+                onChange={(e) => edit(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === 'Enter' &&
+                    (e.ctrlKey || e.metaKey) &&
+                    !e.nativeEvent.isComposing &&
+                    story &&
+                    !issue
+                  ) {
+                    e.preventDefault()
+                    void send()
+                  }
+                }}
+              />
+              {generating ? (
+                <IconButton
+                  name="stop"
+                  label="停止生成"
+                  variant="primary"
+                  disabled={stopBusy}
+                  onClick={() => void stop()}
+                />
+              ) : (
+                <IconButton
+                  name="arrowUp"
+                  label="发送"
+                  variant="primary"
+                  disabled={!story || !!issue || !draft.trim() || busy}
+                  onClick={() => void send()}
+                />
+              )}
+            </div>
+          </>
+        )}
       </div>
     </>
   )

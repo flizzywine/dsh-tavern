@@ -80,7 +80,8 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
     }
     await route.fulfill({ json: result })
   })
-  await page.goto('http://tavern.test/')
+  // Exercise the desktop slots even on a narrow touch viewport, which otherwise redirects to Pocket.
+  await page.goto('http://tavern.test/?tavernShell=full')
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};` })
   await page.addScriptTag({ content: clientSource })

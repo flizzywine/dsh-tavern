@@ -153,6 +153,7 @@ export type CandidateChoiceItem = {
   text: string
   type?: string
   actorAttr?: string
+  accessibleLabel?: string
   isAdded: boolean
   badges: CandidateChoiceBadge[]
 }
@@ -190,7 +191,7 @@ export function CandidateQuestionCardUi(p: CandidateQuestionUiProps) {
   return (
       <Card padding="sm" className={'dt-scope dsh-tavern-question dsh-tavern-candidate-question' + (p.expanded ? '' : ' collapsed')}>
         <div
-          className="dsh-tavern-question-head"
+          className="dsh-tavern-question-head dt-chat-choice-head"
           role="button"
           tabIndex={0}
           aria-expanded={p.expanded ? 'true' : 'false'}
@@ -255,7 +256,7 @@ export function CandidateQuestionCardUi(p: CandidateQuestionUiProps) {
                 </div>
               ) : null}
 
-              <div ref={p.bodyRef} className="dsh-tavern-question-body">
+              <div ref={p.bodyRef} className="dsh-tavern-question-body dt-chat-choice-body">
                 {p.items.map((item, visibleIndex) => (
                   <Button
                     variant={item.isAdded ? "soft" : "ghost"}
@@ -265,6 +266,7 @@ export function CandidateQuestionCardUi(p: CandidateQuestionUiProps) {
                     data-type={item.type}
                     data-actor={item.actorAttr}
                     aria-pressed={item.isAdded}
+                    aria-label={item.accessibleLabel}
                     tabIndex={p.expanded ? undefined : -1}
                     title={p.pickTitle(item)}
                     onClick={event => p.onPick(item.index, event)}
@@ -272,9 +274,9 @@ export function CandidateQuestionCardUi(p: CandidateQuestionUiProps) {
                     <span className="dsh-tavern-question-index" aria-hidden="true">
                       {item.isAdded ? '✓' : String(visibleIndex + 1)}
                     </span>
-                    <span className="dsh-tavern-question-text">
+                    <span className="dsh-tavern-question-text dt-chat-choice-text">
                       {item.badges.length > 0 ? (
-                        <span className="dsh-tavern-question-tags">
+                        <span className="dsh-tavern-question-tags dt-chat-choice-tags">
                           {item.badges.map((badge, badgeIndex) => (
                             <Badge key={badgeIndex} size="sm" className={badge.className}>{badge.label}</Badge>
                           ))}

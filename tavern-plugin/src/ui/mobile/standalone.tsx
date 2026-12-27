@@ -9,7 +9,7 @@ import { command, errorText, type MobileAdapter } from './model'
 
 // No credentials, storage or alternate API origin. The authenticated server
 // serving this document owns the session, just as for the normal Tavern client.
-const api: Omit<MobileAdapter, 'project'> = {
+const api: Omit<MobileAdapter, 'project' | 'candidateTabs'> = {
   async rpc(method, args, id, options) {
     const response = await fetch('/api/dsh-tavern/' + encodeURIComponent(method), {
       method: 'POST',
@@ -59,7 +59,7 @@ const api: Omit<MobileAdapter, 'project'> = {
   pages: () => [],
 }
 export function Standalone(
-  props: Pick<MobileAdapter, 'project' | 'formatChoice' | 'groups' | 'preview'> & {
+  props: Pick<MobileAdapter, 'project' | 'candidateTabs' | 'groups' | 'preview'> & {
     clean: (text: string) => string
     workbenches: (
       base: typeof api,

@@ -461,3 +461,161 @@ browser('移动壳在沙箱 iframe 中渲染互动 HTML 卡片、常驻状态栏
   await click('返回文本')
   assert.equal(await page.locator('[data-mobile-stage-surface="true"]').count(), 0)
 })
+
+browser('共享候选任务按请求读取，跨角色多选、引导重生成与三主题窄屏排版', async t => {
+  const choices = [
+    { type: 'featured', actors: ['掌柜', '旅人'], hasEvent: true, text: '一同前行' },
+    { type: 'action', actor: '掌柜', text: '问路' },
+    { type: 'action', actor: '旅人', text: '推开房门' },
+    { type: 'scene', text: '灯火熄灭' },
+    { type: 'event', text: '很长的选项'.repeat(35) },
+  ]
+  let requestId
+  const { page, click, calls, input } = await open(t, {
+    respond(method, args) {
+      if (method === 'submitTask') {
+        requestId = args.requestId
+        return { sync: { task: { requestId, busy: true, status: 'queued' } } }
+      }
+      if (method === 'syncSession' && args.requestId === requestId)
+        return { sync: { tasks: { candidate: {
+          status: 'succeeded', result: { candidates: { choices } },
+        } } } }
+    },
+  })
+  await click('生成候选项')
+  await page.getByRole('tab', { name: '精选' }).waitFor()
+  assert.equal(calls.find(c => c.method === 'submitTask').args.kind, 'candidate')
+  await click('一同前行')
+  await page.getByRole('tab', { name: '掌柜' }).click()
+  await click('掌柜：问路')
+  await page.getByRole('tab', { name: '全局' }).click()
+  await click('【场景变化】灯火熄灭')
+  assert.equal(await input.inputValue(), '一同前行\n掌柜：问路\n【场景变化】灯火熄灭')
+  await click('【场景变化】灯火熄灭')
+  assert.equal(await input.inputValue(), '一同前行\n掌柜：问路')
+  for (const theme of ['default', 'paper', 'dark']) {
+    await page.evaluate(theme => {
+      localStorage.setItem('tavern.appearance.v1', JSON.stringify({ theme }))
+      window.dispatchEvent(new StorageEvent('storage', { key: 'tavern.appearance.v1' }))
+    }, theme)
+    await page.locator('style[data-tavern-appearance="' + theme + '"]').first().waitFor({ state: 'attached' })
+    for (const width of [375, 390]) {
+      await page.setViewportSize({ width, height: 812 })
+      const overflow = await page.evaluate(() => {
+        const boxes = document.querySelectorAll('.dt-mobile-reader,.dt-mobile-compose,.dt-chat-choices,.dt-chat-dock,.dt-mobile-actions,.dt-mobile button')
+        return [...boxes].filter(el => {
+          const rect = el.getBoundingClientRect()
+          return rect.left < -1 || rect.right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1
+        }).map(el => el.className)
+      })
+      assert.deepEqual(overflow, [], theme + '/' + width + ': ' + overflow.join(', '))
+    }
+  }
+  await click('重新生成候选项')
+  await page.getByPlaceholder('对候选的要求（可选）').fill(' 换个角度 ')
+  await click('重新生成')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  assert.deepEqual(calls.filter(c => c.method === 'submitTask').map(c => c.args.guidance), ['', '换个角度'])
+})
+
+browser('隐藏、恢复和批量删除保持原始消息身份，回退与压缩显示真实结果', async t => {
+  let revision = 9
+  let messages = [
+    { role: 'user', text: '进门' },
+    { role: 'assistant', turn: 3, swipeId: 1, text: '屋檐下的雨声。' },
+  ]
+  const pending = Promise.withResolvers()
+  let compacted = false
+  const { page, click, calls, input } = await open(t, {
+    respond(method, args) {
+      if (method === 'getStoryTranscript') return {
+        storyTranscript: {
+          from: 0, revision,
+          messages: messages.map((message, absoluteIndex) => ({
+            message, absoluteIndex, messageUid: 'uid-' + absoluteIndex, floorNo: 1, legacyTurn: message.turn,
+          })),
+        },
+      }
+      if (method === 'setMessageHidden') {
+        messages[args.messageIndex].tavernHidden = args.hidden
+        return { revision: ++revision }
+      }
+      if (method === 'deleteMessages') {
+        messages = []
+        return { deletedCount: 2 }
+      }
+      if (method === 'rollbackTurn') return {}
+      if (method === 'runCompaction') {
+        if (compacted) return { result: { status: 'partial', background: { status: 'failed', message: '后台中断' } } }
+        compacted = true
+        return pending.promise
+      }
+    },
+  })
+  const menu = async name => {
+    await click('更多')
+    await page.getByRole('menuitem', { name }).click()
+  }
+  await input.fill('未发送')
+  await page.locator('article[data-player]').getByRole('button', { name: '隐藏消息' }).click()
+  await page.locator('article[data-player][data-hidden]').getByText('已隐藏').waitFor()
+  await click('取消隐藏消息')
+  await page.locator('article[data-player]:not([data-hidden])').waitFor()
+  assert.deepEqual(calls.filter(c => c.method === 'setMessageHidden').map(c =>
+    [c.args.messageUid, c.args.messageIndex, c.args.revision, c.args.hidden]),
+    [['uid-0', 0, 9, true], ['uid-0', 0, 10, false]])
+  await menu('压缩上下文')
+  await page.getByText('正在压缩上下文…').waitFor()
+  pending.resolve({ result: { status: 'completed' } })
+  await page.getByText('上下文压缩完成').waitFor()
+  await menu('压缩上下文')
+  await page.getByText(/后台中断/).waitFor()
+  await menu('回退本轮')
+  assert.equal(calls.some(c => c.method === 'rollbackTurn'), false)
+  await click('确认回退')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  assert.equal(calls.find(c => c.method === 'rollbackTurn').args.expectedTurn, 3)
+  await menu('批量删除消息')
+  await page.getByRole('checkbox', { name: '选择这条用户输入' }).click()
+  await page.getByRole('checkbox', { name: '选择这条 AI 输出' }).click()
+  await page.getByText('已选 2 条').waitFor()
+  await click('删除')
+  assert.equal(calls.some(c => c.method === 'deleteMessages'), false)
+  await click('确认删除')
+  await page.getByText('还没有故事记录').waitFor()
+  assert.deepEqual(calls.find(c => c.method === 'deleteMessages').args.items, [
+    { role: 'user', messageUid: 'uid-0', messageIndex: 0, revision: 11, text: '进门' },
+    { role: 'assistant', messageUid: 'uid-1', messageIndex: 1, revision: 11, text: '屋檐下的雨声。', swipe: 1 },
+  ])
+  assert.equal(await input.inputValue(), '未发送')
+})
+
+browser('共享 Markdown 仅输出允许的元素，原始标签与不安全链接不执行', async t => {
+  const text = [
+    '屋檐下的雨声。', '', '## 灯影', '', '**停下** *回头* ~~离开~~ `"代码"`',
+    '', '“请进。” "Hello" 「晚安」', '', '> 引用', '', '- 一', '- 二', '', '1. 甲', '2. 乙',
+    '', '---', '', '```js', 'const a = "<tag>"', '```', '',
+    '![配图](/safe.png)', '[危险](javascript:alert(1)) ![坏图](data:text/html,not-an-image)',
+    '', '<img src="x" onerror="window.__unsafe = true">',
+  ].join('\n')
+  const { page } = await open(t, {
+    respond(method) {
+      if (method === 'getStoryTranscript') return {
+        storyTranscript: { from: 0, revision: 1, messages: [
+          { absoluteIndex: 0, floorNo: 1, message: { role: 'assistant', text,
+            displayParts: [{ kind: 'markdown', text }] } },
+        ] },
+      }
+    },
+  })
+  const prose = page.locator('article .dt-prose')
+  for (const selector of ['h2', 'strong', 'em', 'del', 'p code', 'blockquote', 'ul', 'ol', 'hr', 'pre code', 'img']) {
+    assert.equal(await prose.locator(selector).count(), 1, selector)
+  }
+  assert.equal(await prose.locator('img').getAttribute('src'), '/safe.png')
+  assert.equal(await prose.locator('.dt-chat-dialogue').count(), 3)
+  assert.equal(await prose.locator('a,script,[onerror]').count(), 0)
+  assert.equal(await prose.locator('pre code').textContent(), 'const a = "<tag>"')
+  assert.equal(await page.evaluate(() => window.__unsafe), undefined)
+})

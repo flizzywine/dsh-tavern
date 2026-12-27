@@ -25,6 +25,7 @@ import {
   type Theme,
 } from './theme-presets'
 import css from './Appearance.css'
+import chatCss from '../chat/chat.css'
 
 function useAppearance() {
   const [value, set] = useState(readAppearance)
@@ -44,7 +45,7 @@ const preview =
 function readingCss(value: Appearance) {
   const { font, size, leading, spacing, width } = value
   const prose =
-    'body :is(.dt-look-preview, .dt-mobile-copy article .dt-prose, .dt-mobile-copy > article:is([data-player], [aria-busy]), .dsh-tavern-assistant, .dsh-tavern-user-bubble)'
+    'body :is(.dt-look-preview, .dt-mobile-copy article .dt-prose, .dt-mobile-copy article:is([data-player], [aria-busy]), .dsh-tavern-assistant, .dsh-tavern-user-bubble)'
   return `
     ${prose} {
       ${font === 'serif' ? 'font-family: Georgia, "Songti SC", "Noto Serif CJK SC", serif;' : font === 'sans' ? 'font-family: var(--dsh-ui-font-sans);' : ''}
@@ -81,7 +82,7 @@ export function AppearanceRuntime({ standalone = false }: { standalone?: boolean
   // Only Tavern tokens reach body-level portals. Never switch the host's theme or its --dsw-* variables.
   return (
     <>
-      <style>{css + preview}</style>
+      <style>{chatCss + css + preview}</style>
       <style>{readingCss(value)}</style>
       <style data-tavern-appearance={theme}>
         {theme === 'default'

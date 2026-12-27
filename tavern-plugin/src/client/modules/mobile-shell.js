@@ -26,9 +26,8 @@ function mobileAdapter(ctx) {
                 if (id && id !== previous) { previous = id; notify(id); }
             });
         },
-        formatChoice: item => candidateTabs.formatCandidateChoiceText(item),
+        candidateTabs,
         project: tavernStoryTranscriptRows,
-        markdown: text => React.createElement(tavernModernUi.HostMarkdown, { text }),
         extensions: typeof tavernUiExtensions !== "undefined" ? tavernUiExtensions : undefined,
         platform: tavernModernUi.mobile.createPlatformBridge(),
         subscribePages: mobilePages.subscribe,

@@ -1,0 +1,116 @@
+.dt-chat-row {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
+}
+.dt-chat-row article {
+  flex: 1;
+  min-width: 0;
+}
+.dt-chat-row article[data-player] {
+  flex: initial;
+  box-sizing: border-box;
+  margin-inline-start: auto;
+}
+.dt-chat-row article[data-hidden] .dt-chat-content {
+  opacity: var(--dsh-ui-disabled-opacity);
+}
+.dt-chat-content .dt-prose {
+  overflow-wrap: anywhere;
+}
+.dt-chat-content .dt-prose :is(h1, h2, h3, h4, h5, h6, p, ol, ul, blockquote, pre) {
+  margin-block: 0.5em;
+}
+.dt-chat-content .dt-prose :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.35;
+}
+.dt-chat-content .dt-prose :is(ol, ul) {
+  padding-inline-start: 1.6em;
+}
+.dt-chat-content .dt-prose blockquote {
+  margin-inline: 0;
+  padding-inline-start: 1em;
+  border-inline-start: 3px solid var(--dsh-ui-border-strong);
+  color: var(--dsh-ui-text-secondary);
+}
+.dt-chat-content .dt-prose hr {
+  border: 0;
+  border-top: 1px solid var(--dsh-ui-border);
+}
+.dt-chat-content .dt-prose :is(code, pre) {
+  background: var(--dsh-ui-surface-sunken);
+  border-radius: var(--dsh-ui-radius-sm);
+  font-family: var(--dsh-ui-font-mono);
+}
+.dt-chat-content .dt-prose pre {
+  box-sizing: border-box;
+  padding: 0.75em;
+  white-space: pre-wrap;
+}
+.dt-chat-content .dt-prose :not(pre) > code {
+  padding: 0.1em 0.3em;
+}
+.dt-chat-dialogue {
+  color: var(--dsh-ui-accent);
+  background: var(--dsh-ui-accent-soft);
+  border-radius: var(--dsh-ui-radius-xs);
+  font-weight: 500;
+}
+.dt-chat-dock,
+.dt-chat-choices .dt-chat-choice-head,
+.dt-chat-choices [role='tablist'],
+.dt-chat-choices .dt-chat-choice-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.dt-chat-dock {
+  justify-content: center;
+  gap: 6px;
+  margin-block: 4px 6px;
+}
+.dt-chat-dock button {
+  padding-inline: 8px;
+}
+.dt-chat-choices {
+  max-height: min(38dvh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dt-chat-choices > div {
+  width: 100%;
+}
+.dt-chat-choices .dt-chat-choice-head {
+  justify-content: space-between;
+}
+.dt-chat-choices [role='tablist'] {
+  overflow: visible;
+  flex-wrap: wrap;
+}
+.dt-chat-choices [role='tab'],
+.dt-chat-choices .dt-chat-choice-badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dt-chat-choices .dt-chat-choice-body {
+  margin: 0;
+  padding: 0;
+  max-height: none;
+  overflow: visible;
+}
+.dt-chat-choices .dt-chat-choice-body button {
+  width: 100%;
+  padding: 6px;
+  align-items: flex-start;
+  text-align: start;
+  line-height: 1.5;
+}
+.dt-chat-choices .dt-chat-choice-text {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

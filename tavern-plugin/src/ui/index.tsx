@@ -46,8 +46,24 @@ import { HostPreferencesPage } from './mobile/HostPreferencesPage.tsx'
 import { MobileStageClientWait, MobileStageSurface } from './mobile/StageSurface.tsx'
 import { createPlatformBridge, resolveMediaUrl } from './mobile/platform.ts'
 import { CardHtmlFrame } from './chat/CardHtmlFrame.tsx'
-import { StoryTurnBody } from './chat/StoryTurnBody.tsx'
+import { StoryTurnBody, StoryReasoningBox, StoryToolCallsView } from './chat/StoryTurnBody.tsx'
 import { MobilePersistentStatusRuntime, MobileCardAppDock } from './chat/CardRuntimePanels.tsx'
+import {
+  CompactionCheckpointUi,
+  ManualCompactionStatusUi,
+  CompactionStatusBannerUi,
+} from './chat/CompactionNodes.tsx'
+import {
+  ReplyVersionNavUi,
+  SharedTurnActionBar,
+  TurnOverflowMenuUi,
+  TurnPopoverMenuUi,
+  TurnReceiptTriggerUi,
+  TurnRollbackToButtonUi,
+  DesktopStoryRowActionsUi,
+} from './chat/TurnActionBar.tsx'
+import { ChatComposerDock, MessageDeletionDockUi, ChatJumpLatestUi, ComposerMoreMenuUi } from './chat/ComposerDock.tsx'
+import { FloorJumpMenu } from './chat/FloorJumpMenu.tsx'
 import { SettingsControls } from './settings/SettingsControls.tsx'
 import * as ModConfigPanel from './settings/ModConfigPanel.tsx'
 import { RegexLibrary } from './workbenches/RegexLibrary.tsx'
@@ -107,8 +123,25 @@ export const settings = {
 export const chat = {
   CardHtmlFrame,
   StoryTurnBody,
+  StoryReasoningBox,
+  StoryToolCallsView,
   MobilePersistentStatusRuntime,
   MobileCardAppDock,
+  CompactionCheckpointUi,
+  ManualCompactionStatusUi,
+  CompactionStatusBannerUi,
+  ReplyVersionNavUi,
+  SharedTurnActionBar,
+  TurnOverflowMenuUi,
+  TurnPopoverMenuUi,
+  TurnReceiptTriggerUi,
+  TurnRollbackToButtonUi,
+  DesktopStoryRowActionsUi,
+  ChatComposerDock,
+  MessageDeletionDockUi,
+  ChatJumpLatestUi,
+  ComposerMoreMenuUi,
+  FloorJumpMenu,
 }
 
 export const mobile = {

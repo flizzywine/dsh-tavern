@@ -102,7 +102,7 @@ const result = await build({
     }
     sync()
     dark.addEventListener('change',sync)
-    createRoot(document.getElementById('app')).render(<Standalone workbenches={api=>createMobileWorkbenches(React,ReactDOM,modern,api,ReactDOMClient)} clean={tavernStripHiddenProtocolBlocks} project={tavernStoryTranscriptRows} formatChoice={candidateTabs.formatCandidateChoiceText}/>)
+    createRoot(document.getElementById('app')).render(<Standalone workbenches={api=>createMobileWorkbenches(React,ReactDOM,modern,api,ReactDOMClient)} clean={tavernStripHiddenProtocolBlocks} project={tavernStoryTranscriptRows} candidateTabs={candidateTabs}/>)
   `,
   },
   outfile: join(out, 'app.js'),
