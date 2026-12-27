@@ -138,6 +138,12 @@ export function createPlayHandlers(deps) {
         if (policy.foreground.mode === 'off' && policy.background.mode === 'off') {
           throw new Error('上下文压缩已关闭，请先在设置中开启')
         }
+        const foregroundAvailable = policy.foreground.mode !== 'off'
+        const backgroundAvailable = policy.background.mode !== 'off'
+          && Boolean(chat.timeline?.participants?.background?.sessionId)
+        if (!foregroundAvailable && !backgroundAvailable && chat.contextCompaction?.operation?.status !== 'running') {
+          return { result: { status: 'completed', foreground: { status: 'skipped' }, background: { status: 'skipped' }, completedAt: Date.now() } }
+        }
         return { result: await deps.autoCompaction.run(id, { manual: true, signal: compactionAbort.signal }) }
       }
       const result = await withCompactionSession(id, async agent => (await agentCompaction(agent)).compactNow(agent, compactionAbort.signal))

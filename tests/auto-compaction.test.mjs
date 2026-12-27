@@ -83,6 +83,44 @@ test('partial operation with succeeded foreground suppresses repeats without fre
   assert.deepEqual(h.calls, [])
 })
 
+test('changing only background policy keeps foreground suppression and warning', async () => {
+  const h = fixture()
+  h.round(1)
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'manual' } }
+  h.pressure = 85
+  await h.run()
+  assert.deepEqual(h.calls, ['foreground'])
+  const warning = h.chat.contextCompaction.warning
+  assert.ok(warning)
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'off' } }
+  assert.equal(await h.run(), null)
+  assert.deepEqual(h.calls, [])
+  assert.equal(h.chat.contextCompaction.warning, warning)
+})
+
+test('changing only foreground policy keeps background failure suppression', async () => {
+  const h = fixture()
+  h.round(1); h.round(2)
+  const policy = { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'rounds', rounds: 1 } }
+  const normalized = contextCompactionPolicy(policy)
+  h.policy = policy
+  h.chat.contextCompaction = {
+    sessionId: 'front', branch: 'main',
+    policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+    baseline: ['1'], backgroundBaseline: ['1'],
+  }
+  h.fail = 'background'
+  await h.run()
+  assert.deepEqual(h.calls, ['foreground', 'background'])
+  h.fail = ''
+  h.calls.length = 0
+  h.policy = { foreground: { mode: 'manual' }, background: { mode: 'rounds', rounds: 1 } }
+  const result = await h.run()
+  assert.equal(result.status, 'failed')
+  assert.deepEqual(h.calls, [])
+})
+
 test('background native compaction records its baseline while another operation is running', async () => {
   const h = fixture()
   h.round(1); h.round(2)
@@ -163,6 +201,43 @@ test('manual retry joining an automatic failure suppression still retries the fa
   const manual = h.run({ manual: true }); await new Promise(resolve => setImmediate(resolve)); release()
   await automatic; assert.equal((await manual).status, 'completed')
   assert.deepEqual(h.calls, ['foreground', 'background', 'background'])
+})
+
+test('manual joining an automatic one-side job also compresses the missing manual side', async () => {
+  for (const scenario of [
+    { label: 'background-only automatic', policy: { foreground: { mode: 'manual' }, background: { mode: 'rounds', rounds: 1 } }, first: 'background', missing: 'foreground' },
+    { label: 'foreground-only automatic', policy: { foreground: { mode: 'rounds', rounds: 1 }, background: { mode: 'manual' } }, first: 'foreground', missing: 'background' },
+  ]) {
+    const h = fixture()
+    h.round(1)
+    h.policy = scenario.policy
+    const normalized = contextCompactionPolicy(scenario.policy)
+    h.chat.contextCompaction = {
+      sessionId: 'front', branch: 'main',
+      policyKey: JSON.stringify(normalized.foreground), backgroundPolicyKey: JSON.stringify(normalized.background),
+      baseline: [], backgroundBaseline: [],
+    }
+    const original = h.deps.compact
+    let startedResolve, releaseResolve
+    const started = new Promise(resolve => { startedResolve = resolve })
+    const gate = new Promise(resolve => { releaseResolve = resolve })
+    h.deps.compact = async (id, side, options, signal, parentSessionId) => {
+      if (side === scenario.first) { startedResolve(); await gate }
+      return original(id, side, options, signal, parentSessionId)
+    }
+    const automatic = h.run()
+    await started
+    const manual = h.run({ manual: true })
+    releaseResolve()
+    const [autoResult, manualResult] = await Promise.all([automatic, manual])
+    assert.equal(autoResult.status, 'completed')
+    assert.equal(autoResult[scenario.first].status, 'succeeded')
+    assert.equal(autoResult[scenario.missing].status, 'skipped')
+    assert.equal(manualResult.status, 'completed')
+    assert.equal(manualResult.foreground.status, 'succeeded')
+    assert.equal(manualResult.background.status, 'succeeded')
+    assert.deepEqual(h.calls, [scenario.first, scenario.missing], `${scenario.label}: reuse the succeeded receipt and only run the missing side`)
+  }
 })
 
 test('manual policy bypasses summary history but enabled policies and running recovery retain it',async()=>{

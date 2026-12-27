@@ -330,7 +330,7 @@
 					try {
                         const response = await rpc("runCompaction", {}, props.sessionId);
                         const operation = response.result;
-                        if (!operation) throw new Error((globalThis.__dshTavernT?.("common.3f64fe84") ?? "当前会话不支持剧情压缩"));
+                        if (!operation) throw new Error((globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情"));
                         const detail = compactionProgressTitle(operation);
                         setResultTitle(detail);
                         if (operation.status !== "completed") {

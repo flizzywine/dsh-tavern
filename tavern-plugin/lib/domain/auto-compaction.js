@@ -86,12 +86,24 @@ export function createAutoCompaction(deps) {
       try { result = await active.promise } catch (error) {
         if (!options.manual || active.manual || active.performed) throw error
       }
-      const needsManual = options.manual && !active.manual && !active.performed
+      let needsManual = options.manual && !active.manual && !active.performed
+      if (options.manual && !active.manual && active.performed) {
+        const current = await (deps.readState || deps.readChat)(sessionId)
+        if (current && current.id === chat.id) {
+          const policy = contextCompactionPolicy(await deps.policy())
+          const foregroundNeeded = policy.foreground.mode !== 'off' && Boolean(current.sessionId)
+          const backgroundNeeded = policy.background.mode !== 'off'
+            && Boolean(current.timeline?.participants?.background?.sessionId)
+          needsManual = (foregroundNeeded && result?.foreground?.status !== 'succeeded')
+            || (backgroundNeeded && result?.background?.status !== 'succeeded')
+        }
+      }
       const retryDeferred = result?.status === 'deferred' && result.reason !== 'settlement' && (options.openTurnCompact || options.manual)
       if (result?.reason === 'settlement' || (!needsManual && !retryDeferred)) return result
       if (jobs.get(chat.id) === active) jobs.delete(chat.id)
       options.signal?.throwIfAborted()
-      return run(sessionId, options)
+      const reuseOperationId = needsManual && result?.status === 'completed' ? result.id || '' : ''
+      return run(sessionId, reuseOperationId ? { ...options, reuseOperationId } : options)
     }
     const job = { manual: Boolean(options.manual), performed: false }
     job.promise = execute(chat, options, job)
@@ -140,17 +152,47 @@ export function createAutoCompaction(deps) {
       const foregroundChanged = sessionChanged || state.policyKey !== policyKey
       const backgroundChanged = sessionChanged || state.backgroundPolicyKey !== backgroundPolicyKey
       if (foregroundChanged || backgroundChanged) {
-        chat = await save(chat.id, old => ({
-          ...old,
-          sessionId: chat.sessionId,
-          branch,
-          policyKey,
-          backgroundPolicyKey,
-          baseline: foregroundChanged ? rounds : (old.baseline || rounds),
-          backgroundBaseline: backgroundChanged ? rounds : (old.backgroundBaseline || rounds),
-          operation: null,
-          warning: '',
-        }))
+        chat = await save(chat.id, old => {
+          const previous = old.operation
+          let operation = previous
+          let keepWarning = Boolean(old.warning)
+          if (foregroundChanged && backgroundChanged) {
+            operation = null
+            keepWarning = false
+          } else if (foregroundChanged) {
+            // Only invalidate foreground's receipt/suppression; keep a failed
+            // background receipt so it is not retried before new rounds arrive.
+            if (previous && ['partial', 'failed'].includes(previous.status) && previous.background?.status === 'failed') {
+              const rest = { ...previous }
+              delete rest.afterPercent
+              operation = { ...rest, status: 'failed', foreground: { status: 'skipped' } }
+            } else {
+              operation = null
+              keepWarning = false
+            }
+          } else {
+            // Only invalidate background's receipt/suppression; keep foreground's
+            // successful no-progress bound or failed-side suppression.
+            const foregroundStatus = previous?.foreground?.status
+            const keep = foregroundStatus === 'succeeded'
+              ? ['completed', 'partial', 'failed'].includes(previous.status)
+              : foregroundStatus === 'failed' && ['partial', 'failed'].includes(previous.status)
+            operation = keep
+              ? { ...previous, status: foregroundStatus === 'failed' ? 'failed' : 'completed', background: { status: 'skipped' } }
+              : null
+          }
+          return {
+            ...old,
+            sessionId: chat.sessionId,
+            branch,
+            policyKey,
+            backgroundPolicyKey,
+            baseline: foregroundChanged ? rounds : (old.baseline || rounds),
+            backgroundBaseline: backgroundChanged ? rounds : (old.backgroundBaseline || rounds),
+            operation,
+            warning: keepWarning ? old.warning : '',
+          }
+        })
         state = chat.contextCompaction || {}
       }
     }
@@ -247,7 +289,10 @@ export function createAutoCompaction(deps) {
       if (!recover) {
         state = chat.contextCompaction || {}
         rounds = storyRoundKeys(chat)
-        const previous = ((options.manual && ['partial', 'failed'].includes(state.operation?.status)) || state.operation?.status === 'deferred')
+        const reuseCompleted = options.manual && options.reuseOperationId
+          && state.operation?.status === 'completed' && state.operation.id === options.reuseOperationId
+        const previous = ((options.manual && ['partial', 'failed'].includes(state.operation?.status))
+            || state.operation?.status === 'deferred' || reuseCompleted)
           && state.operation.branch === (chat.timeline?.branchId || '')
           && state.operation.revision === chat.timeline?.revision
           && JSON.stringify(state.operation.rounds) === JSON.stringify(rounds) ? state.operation : null

@@ -566,6 +566,19 @@ test('maintenance.getLatestRequestContext 返回 meta 元信息、支持 scope �
     readTavernSettings: async () => offSettings
   })
   assert.equal((await card.getLatestRequestContext({ sessionId: 's-fg', includeMeta: true, summaryOnly: true })).meta.compactionEnabled, true)
+  const fgOffBgManual = { contextCompaction: { foreground: { mode: 'off' }, background: { mode: 'manual' } } }
+  const noBackground = createMaintenanceHandlers({
+    ...history,
+    sessionStateForSession: async () => ({ id: 'chat-m1', sessionId: 's-fg', mode: 'story' }),
+    readTavernSettings: async () => fgOffBgManual
+  })
+  assert.equal((await noBackground.getLatestRequestContext({ sessionId: 's-fg', includeMeta: true, summaryOnly: true })).meta.compactionEnabled, false)
+  const boundBackground = createMaintenanceHandlers({
+    ...history,
+    sessionStateForSession: async () => ({ id: 'chat-m1', sessionId: 's-fg', mode: 'story', timeline: { participants: { background: { sessionId: 'bg-1' } } } }),
+    readTavernSettings: async () => fgOffBgManual
+  })
+  assert.equal((await boundBackground.getLatestRequestContext({ sessionId: 's-fg', includeMeta: true, summaryOnly: true })).meta.compactionEnabled, true)
 })
 
 test('request.system 无 systemSections 时按顶层 XML 标签拆分常驻世界书、人物卡、变量目录，不误拆世界书内部标签', () => {
