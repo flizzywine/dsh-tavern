@@ -72,25 +72,6 @@ function bubbleOutgoing(config) {
     if (Array.isArray(next.emotions)) next.emotions = customEmotions(next).map(item => item.note ? item : { id: item.id, label: item.label, ...(item.words ? {words:item.words} : {}) });
     return next;
 }
-// A config read from an older host: its single protagonist becomes that character's offstage flag.
-function bubbleIncoming(config) {
-    const input = config || { enabled: false, characters: [] };
-    const characters = Array.isArray(input.characters) ? input.characters : [];
-    const protagonist = input.stage && typeof input.stage.protagonist === "string" ? input.stage.protagonist : "";
-    if (!protagonist || characters.some(item => item && Object.prototype.hasOwnProperty.call(item, "offstage"))) return { ...input, characters };
-    return { ...input, characters: characters.map(item => item && item.alias === protagonist ? { ...item, offstage: true } : item) };
-}
-// What a character still lacks (status dot): a stage portrait and, while voices are on, a voice. Offstage
-// characters (usually the player) need neither. An unloaded portrait list never reports a bound portrait as missing.
-function characterIssues(character, models, voiceOn) {
-    const item = character || {}, issues = [];
-    const list = models || [];
-    if (item.offstage) return issues;
-    if ((!item.portrait || (list.length && !list.some(model => model.id === item.portrait && !model.retired)))) issues.push(tavernT("assetPackFigureUi.3ba83ed2"));
-    if (voiceOn && !item.voice) issues.push(tavernT("common.0f10bb37"));
-    return issues;
-}
-function characterLabel(character) { return character && (character.name || character.alias) || tavernT("common.35563060"); }
 
 // ---------- Components ----------
 // the old 简单 / 高级 panels, their rows and switches had no caller and were

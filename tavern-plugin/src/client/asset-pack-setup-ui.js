@@ -164,10 +164,12 @@ function StageSetupWizard({ctx,onClose,onComplete=onClose}) {
 }
 // The step bar: the shared underline tab line; every step can be opened directly (←→ Home End move).
 function StageSetupSteps({step,onStep}) {
-  const ref=React.useRef(null),n=STAGE_SETUP_STEPS.length;
+  const ref=React.useRef(null),tabsLineRef=React.useRef(null),n=STAGE_SETUP_STEPS.length;
+  const sliding=useSlidingIndicator(tabsLineRef,step,{variant:'underline',selector:'button[aria-selected="true"]',deps:[n]});
   const keys=e=>{const delta={ArrowRight:1,ArrowLeft:-1,Home:-step,End:n-1-step}[e.key];if(delta===undefined)return;e.preventDefault();const next=(step+delta+n)%n;onStep(next);
     setTimeout(()=>ref.current?.querySelectorAll('[role=tab]')[next]?.focus?.(),0);};
-  return h('div',{ref,className:'ap-pack-kinds ap-wizard-steps'},h('div',{role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.1a187f30") ?? "设置步骤"),className:'ap-kind-tabs-line',onKeyDown:keys},
+  return h('div',{ref,className:'ap-pack-kinds ap-wizard-steps'},h('div',{ref:tabsLineRef,role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.1a187f30") ?? "设置步骤"),className:'ap-kind-tabs-line',onKeyDown:keys},
+    sliding.element,
     STAGE_SETUP_STEPS.map(([key,label],index)=>h('button',{key,type:'button',role:'tab','data-step':key,'aria-selected':index===step,tabIndex:index===step?0:-1,onClick:()=>onStep(index)},
       h('span',{className:'ap-wizard-step-no'},index+1),h('span',null,label())))));
 }

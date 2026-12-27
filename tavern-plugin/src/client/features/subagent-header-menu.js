@@ -182,7 +182,7 @@
 		function resolveSubagentStatusStore(ctx) {
 			try {
 				if (!ctx || typeof ctx.get !== "function") return null;
-				const direct = ctx.get("uiSession.sessionStatus");
+				const direct = ctx.get("uiSession:sessionStatus") ?? ctx.get("uiSession.sessionStatus");
 				if (direct && typeof direct.getSnapshot === "function" && typeof direct.subscribe === "function") return direct;
 				const uiSession = ctx.get("uiSession");
 				const nested = uiSession && uiSession.sessionStatus;

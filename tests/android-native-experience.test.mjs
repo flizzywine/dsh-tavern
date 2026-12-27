@@ -117,6 +117,9 @@ test('原生会话保留真实列表，目标可绘制才一次滑入，无任�
   assert.match(pending, /move\(1\);[\s\S]*channel\.send\("select", row\.id, request, "scene", null\);/)
   assert.doesNotMatch(pending, /settle\(false\)|postOnAnimation|setAlpha\(0\)/)
   assert.match(drawer, /postVisualStateCallback\(pending,[\s\S]*if \(pending == request && !sessionFrameReady\)[\s\S]*channel.send\("checkReveal", null, pending\)/)
+  assert.match(drawer, /private final Runnable revealFallback =/)
+  assert.match(drawer, /postDelayed\(revealFallback, 100\);/)
+  assert.match(drawer, /removeCallbacks\(revealFallback\);\s*revealFallbackRequest = 0;/)
   assert.match(drawer, /"revealReady"\.equals\(type\) && sceneHandoff/)
   assert.match(drawer, /private void revealSession\(int request\) \{[\s\S]*sessionFrameReady = true;[\s\S]*channel\.send\("revealSession", null, request\);[\s\S]*if \(pending == request\) settle\(false\);/)
   assert.match(drawer, /if \(!target && \(cancelledRequest != 0 \|\| !DrawerMotion\.canCloseSession\(pending, sessionFrameReady\)\)\) return;/)
@@ -148,6 +151,13 @@ test('APK 新建、管理和确认弹窗等网页绘制后再收起抽屉，Logo
   assert.match(pages, /root\.openPanel\(type \+ ":" \+ row\.id\)/)
   assert.doesNotMatch(pages, /revealConfirmation|directPanels|sessionActions/)
   assert.doesNotMatch(pages, /"library"|"startCard"|cardDetail/)
+  // 模式切换滑块、列表方向性过渡、分组折叠箭头平滑旋转与减弱动效门控
+  assert.match(sidebar, /private View modeIndicator;/)
+  assert.match(sidebar, /ValueAnimator\.ofFloat\(0f, 1f\)/)
+  assert.match(sidebar, /setInterpolator\(NativeSessionDrawer\.EASING\)/)
+  assert.match(sidebar, /animateListModeEnter\(/)
+  assert.match(sidebar, /arrow\.animate\(\)\.rotation\(targetRot\)\.setDuration\(180L\)/)
+  assert.match(sidebar, /!root\.reduced && ValueAnimator\.areAnimatorsEnabled\(\)/)
 })
 
 test('原生侧栏不再保留旧版列表和切回网页侧栏的入口', () => {

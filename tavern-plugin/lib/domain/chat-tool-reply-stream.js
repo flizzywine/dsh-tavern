@@ -126,10 +126,10 @@ export function patchToolReplyStreamChatSource(text) {
   const visibleReplacement = 'if (block === void 0 || (block.kind === "tool-call" && !tavernSubmitStoryVisible(block))) return false;'
   patched = patched.slice(0, visibleMatch.index) + visibleReplacement + patched.slice(visibleMatch.index + visibleMatch[0].length)
 
-  const earlyRe = /if\s*\(\s*previous\?\.kind\s*===\s*(["'`])tool-call\1\s*&&\s*previous\.callId\s*!==\s*(["'`])\2\s*&&\s*\(\s*chunk\.name\s*===\s*void\s*0\s*\|\|\s*chunk\.name\s*===\s*previous\.name\s*\)\s*&&\s*\(\s*state\.firstTokenTime\s*!==\s*void\s*0\s*\|\|\s*!\s*isTokenDelta\(\s*chunk\s*\)\s*\)\s*\)\s*return\s+state\s*;?/
+  const earlyRe = /if\s*\(\s*previous\?\.kind\s*===\s*(["'`])tool-call\1\s*&&\s*previous\.callId\s*!==\s*(["'`])\2\s*&&\s*\(\s*chunk\.name\s*===\s*void\s*0\s*\|\|\s*chunk\.name\s*===\s*previous\.name\s*\)(\s*&&\s*\(\s*state\.firstTokenTime\s*!==\s*void\s*0\s*\|\|\s*!\s*isTokenDelta\(\s*chunk\s*\)\s*\))?\s*\)\s*return\s+state\s*;?/
   const earlyMatch = earlyRe.exec(patched)
   if (!earlyMatch) return { status: 'unmatched', text }
-  const earlyReplacement = 'if (previous?.kind === "tool-call" && previous.callId !== "" && (chunk.name ?? previous.name) !== "submit_story" && (chunk.name === void 0 || chunk.name === previous.name) && (state.firstTokenTime !== void 0 || !isTokenDelta(chunk))) return state;'
+  const earlyReplacement = 'if (previous?.kind === "tool-call" && previous.callId !== "" && (chunk.name ?? previous.name) !== "submit_story" && (chunk.name === void 0 || chunk.name === previous.name)' + (earlyMatch[3] || '') + ') return state;'
   const earlyIdx = earlyMatch.index
   patched = patched.slice(0, earlyIdx) + earlyReplacement + patched.slice(earlyIdx + earlyMatch[0].length)
 

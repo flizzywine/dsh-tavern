@@ -8,14 +8,6 @@ export const ST_VIRTUAL_DOM_CATEGORIES = Object.freeze({
 	UI_SLOT: "ui-slot",
 });
 
-export const ST_LAYOUT_ANCHOR_IDS = Object.freeze([
-	"sheld",
-	"form_sheld",
-	"send_form",
-	"top-settings-holder",
-	"top-bar",
-]);
-
 export const ST_LAYOUT_TARGET_SELECTORS = Object.freeze({
 	chat: Object.freeze([
 		"[data-conversation-scroll]",

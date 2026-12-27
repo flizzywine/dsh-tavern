@@ -135,7 +135,7 @@ export const VARIABLE_READ_TOOL = {
   }
 }
 
-export function registerVariableReadTool({ tools, defineTool, chatForSession, mvuForegroundPolicyFor }) {
+export function registerVariableReadTool({ tools, defineTool, chatForSession, resolveVariableChat, mvuForegroundPolicyFor }) {
   tools.register(defineTool({
     ...VARIABLE_READ_TOOL,
     parameters: dshParameterFields(VARIABLE_READ_TOOL.parameters),
@@ -147,9 +147,10 @@ export function registerVariableReadTool({ tools, defineTool, chatForSession, mv
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const sessionId = exec?.agent?.session?.id || ''
-      const chat = await chatForSession(sessionId)
+      const rawChat = await chatForSession(sessionId)
+      const chat = typeof resolveVariableChat === 'function' ? await resolveVariableChat(rawChat) : rawChat
       const foregroundPolicy = typeof mvuForegroundPolicyFor === 'function'
-        ? await mvuForegroundPolicyFor(chat, sessionId).catch(() => null)
+        ? await mvuForegroundPolicyFor(chat, chat?.sessionId || sessionId).catch(() => null)
         : null
       return { report: readVariables(chat, args, { foregroundPolicy }) }
     }

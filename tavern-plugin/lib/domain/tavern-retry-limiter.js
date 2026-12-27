@@ -1,26 +1,27 @@
 import { sessionEvents } from './session-events.js'
 import { randomUUID } from 'node:crypto'
+import { CONTEXT_WINDOW_EXCEEDED, isContextOverflow, requestFailureOf } from './provider-overflow.js'
 
 const POLICY_KEY = 'dsh-tavern:max-attempts:2'
 const MAX_RETRIES = 1
 
-function retryable(payload) {
+function retryable(payload, failure) {
   const policy = payload && payload.retryPolicy
-  if (!policy) return false
+  if (!policy || !failure) return false
   // Overflow is recovered by compacting, not by resending the same request.
-  if (payload.failure && payload.failure.code === 'CONTEXT_WINDOW_EXCEEDED') return false
+  if (failure.code === CONTEXT_WINDOW_EXCEEDED || isContextOverflow(failure)) return false
   if (policy.mode === 'always') return true
-  return Array.isArray(policy.retryableCodes) && policy.retryableCodes.includes(payload.failure && payload.failure.code)
+  return Array.isArray(policy.retryableCodes) && policy.retryableCodes.includes(failure.code)
 }
 
-function priorRetry(session, payload) {
+function priorRetry(session, payload, provider) {
   const events = sessionEvents(session)
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i]
     const data = event && event.data
     if (event?.type === 'llm/retry' && data &&
       data.turn === payload.turn && data.step === payload.step &&
-      data.provider === payload.provider && data.policyKey === POLICY_KEY) return event
+      data.provider === provider && data.policyKey === POLICY_KEY) return event
     if (event?.type === 'turn/start' && data?.turn === payload.turn) break
   }
   return undefined
@@ -55,12 +56,20 @@ export function createTavernRetryLimiter(options = {}) {
   }
 
   async function handle(payload, next) {
-    if (!await owns(payload.agent)) return next()
-    if (!retryable(payload)) return next()
+    if (payload?.reason !== undefined && payload?.reason !== null &&
+      payload.reason.kind !== 'error' && payload.reason.kind !== 'aborted') return next()
+    if (!await owns(payload?.agent)) return next()
+    if (payload?.signal?.aborted) return undefined
+    const failure = requestFailureOf(payload)
+    if (!failure) return next()
+    if (failure.code === CONTEXT_WINDOW_EXCEEDED || isContextOverflow(failure)) return next()
     if (!await retryAllowed()) return undefined
+    if (payload?.signal?.aborted) return undefined
+    if (!retryable(payload, failure)) return next()
     const session = payload.agent && payload.agent.session
     if (!session || typeof session.append !== 'function') return next()
-    const previous = priorRetry(session, payload)
+    const provider = payload?.config?.provider ?? payload?.provider
+    const previous = priorRetry(session, payload, provider)
     const previousRetry = Number(previous && previous.data && previous.data.retry) || 0
     if (previousRetry >= MAX_RETRIES) return undefined
 
@@ -72,15 +81,16 @@ export function createTavernRetryLimiter(options = {}) {
       retryId,
       turn: payload.turn,
       step: payload.step,
-      provider: payload.provider,
+      provider,
       mode: 'normal',
       policyKey: POLICY_KEY,
       retry,
       maxRetries: MAX_RETRIES,
       delayMs,
-      failure: payload.failure
+      failure
     })
     if (!await wait(delayMs, payload.signal)) return undefined
+    if (payload?.signal?.aborted) return undefined
     session.append('llm/retry-started', { retryId, turn: payload.turn, step: payload.step, retry })
     return { kind: 'retry' }
   }

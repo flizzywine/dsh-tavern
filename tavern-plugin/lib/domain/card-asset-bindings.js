@@ -3,7 +3,7 @@ import { validateCardVariableBindings } from './variable-bindings/index.js'
 import { rawData } from './card-preparation.js'
 import { validateCardStage } from './card-stage-settings.js'
 import { validateCardOpenings } from './card-opening-scenes.js'
-import { assertJson, check, shape, text, version, array, unique, object, cloneJson, canonicalJson } from '../../packages/dsh-presentation-protocol/src/asset-pack-json.js'
+import { assertJson, check, shape, version, array, unique, object, cloneJson, canonicalJson } from '../../packages/dsh-presentation-protocol/src/asset-pack-json.js'
 import { validateUuid } from '../../packages/dsh-presentation-protocol/src/asset-packs.js'
 import { validateGenStyleValue, validateCarriedStyles } from '../../packages/dsh-asset-library/lib/asset-packs/gen-style.js'
 export function validateCardAssetExtension(value, path = '$.dsh_tavern') {

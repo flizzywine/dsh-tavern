@@ -21,6 +21,7 @@ const TAVERN_SECTION_ORDER = Object.freeze({
   'tavern:card-reference': 110,
   'tavern:resource-workspace': 120,
   'tavern:play-chat-diagnostics': 130,
+  'tavern:linked-play-chat': 130,
   'tavern:plugin-body-generation': 140,
   'tavern:story-tool-submission': 150,
   'tavern:no-foreground-tools': 160,

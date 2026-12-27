@@ -60,11 +60,11 @@
 
 ## 写入
 
-用 `tavern_update_card` 的 `rawOperations` 只 `set` 整个 `/data/extensions/dsh_tavern/pages` 数组，不动卡的其他部分：
+用 `tavern_json`（`action: "patch"`）只 `set` 整个 `/raw/data/extensions/dsh_tavern/pages` 数组，不动卡的其他部分：
 
 ```js
-tavern_update_card({ rawOperations: [
-  { op: 'set', path: '/data/extensions/dsh_tavern/pages', value: [ /* 页面 */ ] }
+tavern_json({ action: 'patch', ops: [
+  { op: 'set', path: '/raw/data/extensions/dsh_tavern/pages', value: [ /* 页面 */ ] }
 ] })
 ```
 

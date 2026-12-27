@@ -165,6 +165,18 @@
   disabled: true
 - id: cua-runtime
   disabled: true
+# DSH 0.4.0-alpha.1 enables multi-folder workspace environments by default in dsh-base,
+# appending `environment/change` on first turn (unreadable by 0.2/0.3 hosts) and adding
+# `session-environment:other-directories` to system prompt contexts.
+- id: session-environment
+  disabled: true
+# DSH 0.4.0-alpha.1 routes session titles through DeepSeek Flash by default via auxiliary-model.
+# Default Tavern's bundle row to `primary` so third-party / local model players' prompts stay on
+# their chosen model; explicit user overrides in profile cordis.patch.yml still take precedence.
+# Older DSH (<0.4.0) without this row ignores the override cleanly.
+- id: auxiliary-model-session-title
+  config:
+    model: primary
 - insert:
     - id: dsh-tavern
       name: dsh-tavern-plugin

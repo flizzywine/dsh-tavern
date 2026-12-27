@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { installWorldbookHost } from '../tavern-plugin/lib/host/worldbook.js'
 
-function setup(select, { origin = 'global', prepareWorldbook, enabled = true, ...options } = {}) {
+function setup(select, { origin = 'global', prepareWorldbook, enabled = true, strategyOptions, ...options } = {}) {
   const worldBook = { view: { entries: [
     { ref: 'built-in', title: '钟楼', content: '钟楼每天六点鸣钟。', enabled: true, primaryKeys: ['钟楼'] },
     { ref: 'plugin-first', title: '秘密通道', content: '地道入口藏在壁炉里。', enabled: true, primaryKeys: ['壁炉'] },
     { ref: 'plugin-second', title: '通行证', content: '通行证是一张金色卡片。', enabled: true },
     { ref: 'off', title: '停用资料', content: '停用内容', enabled: false },
     { ref: 'fixed', title: '夜色', content: '这里永远都是夜晚。', constant: true },
-    { ref: 'tail', title: '钟声', content: '夜间禁止敲钟。', channel: 'tail' },
+    { ref: 'tail', title: '钟声', content: '夜间禁止敲钟。', constant: true, channel: 'tail' },
     { ref: 'mvu', title: '[mvu_update] 变量', content: '变量更新规则', constant: true }
   ] } }
   const ctx = { fiber: { name: 'test/plugin@one' }, effect: register => register(), get() {}, on() {} }
@@ -28,14 +28,23 @@ function setup(select, { origin = 'global', prepareWorldbook, enabled = true, ..
   const api = createTavernPluginApi({ ctx, registerWorldbookStrategy: host.registerStrategy, runningUserPlugins,
     resolveGame: async sessionId => ({ sessionId }),
     logger: { warn() {} }, ...options })
-  const dispose = api.service.worldbookStrategy({ name: 'choose', label: 'Choose', enabled, select })
+  const tavern = api.service
+  const dispose = tavern.worldbookStrategy({ name: 'choose', label: 'Choose', enabled, select, ...strategyOptions })
   const chat = { sessionId: 'game-1', tavernScriptPrompts: [{ content: '脚本扫描文本' }], messages: [
     { role: 'assistant', turn: 1, text: '开场菜单', greeting: true },
     { role: 'user', text: '往门里看看。' },
     { role: 'assistant', turn: 2, text: '你发现了壁炉。' },
     { role: 'user', placeholder: true, text: '你走到钟楼。' }
   ] }
-  return { host, worldBook, dispose, chat, input: { chat, turn: 3, card: {}, userText: '你走到钟楼。', requestKey: 'request-3' } }
+  return { tavern, host, worldBook, dispose, chat, input: { chat, turn: 3, card: {}, userText: '你走到钟楼。', requestKey: 'request-3' } }
+}
+
+function addRecallEntries(worldBook) {
+  const entries = Array.from({ length: 10 }, (_, index) => ({
+    ref: 'short-' + index, title: '短文 ' + index, content: '简短内容。', primaryKeys: ['钟楼']
+  }))
+  worldBook.view.entries.push(...entries)
+  return entries.map(entry => entry.ref)
 }
 
 test('native read scope uses only chat metadata when rejecting a path outside worldbook files', async t => {
@@ -86,6 +95,66 @@ test('空列表跳过自动注入，非法 ID 或选择异常恢复内置排序'
     else assert.equal(result.log.strategy, 'native-skills')
     assert.equal(result.automaticContext.includes('钟楼每天六点鸣钟。'), index > 0)
   }
+})
+
+test('实际采用的插件策略可新选 8 条，省略上限时仍新选 5 条', async () => {
+  const select = ({ entries }) => entries.filter(entry => entry.ref.startsWith('short-')).map(entry => entry.ref)
+  const h = setup(select, { strategyOptions: { maxEntries: 8 } })
+  const refs = addRecallEntries(h.worldBook)
+  assert.equal(h.tavern.capabilities.worldbookStrategyMaxEntries, 1)
+
+  const first = await h.host.projectForeground(h.input)
+  assert.match(first.log.strategy, /^plugin-.+-choose$/)
+  assert.deepEqual(first.automaticEntries.map(entry => entry.ref), refs.slice(0, 8))
+  assert.match(first.titleHints, /短文 8/)
+  assert.doesNotMatch(first.titleHints, /短文 7/)
+
+  h.dispose()
+  h.tavern.worldbookStrategy({ name: 'choose', label: 'Choose', enabled: true, select })
+  const second = await h.host.projectForeground(h.input)
+  assert.equal(second.log.strategy, first.log.strategy)
+  assert.deepEqual(second.automaticEntries.map(entry => entry.ref), refs.slice(0, 5))
+})
+
+test('maxEntries 接受 1–20 的整数及 undefined，其他值注册时抛出 RangeError', () => {
+  const { tavern } = setup(() => [])
+  const strategy = { name: 'check-limit', label: 'Check limit', select: () => [] }
+  for (const maxEntries of [null, false, '8', [], {}, NaN, Infinity, -1, 0, 1.5, 21]) {
+    assert.throws(() => tavern.worldbookStrategy({ ...strategy, maxEntries }), { name: 'RangeError', message: /maxEntries/ })
+  }
+  for (const maxEntries of [1, 20, undefined]) {
+    tavern.worldbookStrategy({ ...strategy, maxEntries })()
+  }
+})
+
+test('选择失败、退出或多个插件策略竞争时，内置策略仍只新选 5 条', async () => {
+  const scenarios = [
+    { select() { throw new Error('plugin failed') } },
+    { select: () => ['off'] },
+    { enabled: false },
+    { competing: true },
+    { unloaded: true }
+  ]
+  for (const { select = () => [], enabled = true, competing, unloaded } of scenarios) {
+    const h = setup(select, { enabled, strategyOptions: { maxEntries: 8 } })
+    addRecallEntries(h.worldBook)
+    if (competing) h.tavern.worldbookStrategy({ name: 'other', label: 'Other', enabled: true, maxEntries: 1, select: () => [] })
+    if (unloaded) h.dispose()
+    const result = await h.host.projectForeground(h.input)
+    assert.equal(result.log.strategy, 'native-skills')
+    assert.equal(result.automaticEntries.length, 5)
+  }
+})
+
+test('maxEntries 放宽条数时仍受世界书 token_budget 约束', async () => {
+  const h = setup(({ entries }) => entries.filter(entry => entry.ref.startsWith('short-')).map(entry => entry.ref),
+    { strategyOptions: { maxEntries: 8 } })
+  const refs = addRecallEntries(h.worldBook)
+  h.worldBook.view.raw = { token_budget: 30 }
+  const result = await h.host.projectForeground(h.input)
+  assert.match(result.log.strategy, /^plugin-.+-choose$/)
+  assert.deepEqual(result.automaticEntries.map(entry => entry.ref), refs.slice(0, 2))
+  assert.match(result.titleHints, /短文 2/)
 })
 
 test('插件收到预处理后的可见条目，脚本隐藏的资料不会传入回调', async () => {

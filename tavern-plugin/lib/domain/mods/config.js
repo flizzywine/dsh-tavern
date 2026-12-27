@@ -2,7 +2,6 @@ import {analyzeVariableSchema,resolveSlot,resolveVariable,variablePointer} from 
 import {parseFormula,evaluateFormula} from './config-formula.js'
 import {assertJson} from '../../../packages/dsh-presentation-protocol/src/asset-pack-json.js'
 import {validateFigureRef} from '../../../packages/dsh-presentation-protocol/src/asset-packs.js'
-import {normalizeCatalogueText} from '../asset-pack-lexical.js'
 export const CONFIG_FILE_PATH=/^files\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|webp|jpg|mp3|ogg|wav)$/
 const own=(value,key)=>Object.hasOwn(value || {},key)
 // The card's variable schema (its <initvar> YAML), once per card read: the config host keeps one context, and its raw,

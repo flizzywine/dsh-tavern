@@ -279,7 +279,9 @@ export function createSessionViewProjection({
       helperEnabled
         ? requestPerformance.stage('helperMessagesProjection', () => projectTavernHelperContext(chat, { skeletonUntil, indexed: true }))
         : null,
-      deferResources ? { path: str(card.path || chat.cardPath), name: card.name, tags: card.tags || [] } : cardViewOf(card, chat),
+      deferResources
+        ? { path: str(card.path || chat.cardPath), name: card.name, tags: card.tags || [] }
+        : cardViewOf(card, chat, groupOfMode(chat.mode) === 'play' ? 'session-card' : 'view'),
       helperEnabled ? readPromptTemplateGlobalVariables() : null
     ])
     const liveHelperContext = helperContext && cardExtensions.xiaobaixTasks !== undefined && helperContext.xiaobaixTasks === undefined

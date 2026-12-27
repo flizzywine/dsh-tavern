@@ -30,48 +30,6 @@ export function StatusEmptyPanelUi({ title, message, retryLabel, onRetry }: Stat
   )
 }
 
-export type StoryGraphStatusUiProps = {
-  visitedCount: number
-  totalStages: number
-  nodeTitle: string
-  isTerminal?: boolean
-  trail: string
-  worldbookSummary: string
-  onOpen?: () => void
-}
-
-export function StoryGraphStatusUi(p: StoryGraphStatusUiProps) {
-  return (
-    <Section
-      variant="plain"
-      title={t('common.77141e85', '剧情图')}
-      badge={<Badge size="sm">{t('statusPanel.e40fa759', `${p.visitedCount}/${p.totalStages} 阶段`, { p0: p.visitedCount, p1: p.totalStages })}</Badge>}
-    >
-      <Card padding="sm">
-        <Stack gap={8}>
-          <Inline justify="between" align="center" gap={8} wrap={false}>
-            <Text variant="bodyStrong" truncate>
-              {p.nodeTitle}
-              {p.isTerminal ? t('common.c50a7be5', '（终局）') : ''}
-            </Text>
-            {p.onOpen ? (
-              <Button size="sm" variant="secondary" onClick={p.onOpen}>
-                {t('common.94a81bdc', '打开剧情图面板 ↗')}
-              </Button>
-            ) : null}
-          </Inline>
-          {p.trail ? (
-            <Text variant="caption" tone="secondary">
-              {t('common.e25bf060', '轨迹：')}{p.trail}
-            </Text>
-          ) : null}
-          <Text variant="caption" tone="tertiary">{p.worldbookSummary}</Text>
-        </Stack>
-      </Card>
-    </Section>
-  )
-}
-
 export type StatusAlertEntry = {
   key: string
   tone: 'info' | 'warning' | 'error'
@@ -98,7 +56,6 @@ export type StatusPanelUiProps = {
   cardAppDock?: ReactNode
   runtimeSlot?: ReactNode
   scriptSlot?: ReactNode
-  storyGraphSlot?: ReactNode
   guides: StatusGuideItem[]
   guideDraft: string
   guideBusy: boolean
@@ -172,7 +129,6 @@ export function StatusPanelUi(p: StatusPanelUiProps) {
         {p.runtimeSlot ? <div className="fork-status-card">{p.runtimeSlot}</div> : null}
 
         {p.scriptSlot}
-        {p.storyGraphSlot}
 
         <Section
           variant="plain"
@@ -273,6 +229,5 @@ export function StatusPanelUi(p: StatusPanelUiProps) {
 
 export const StatusPanel = {
   StatusEmptyPanelUi,
-  StoryGraphStatusUi,
   StatusPanelUi,
 }

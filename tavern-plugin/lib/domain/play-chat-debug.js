@@ -108,18 +108,21 @@ function agentEvidence(value, label) {
   return '【' + label + ' Agent Session log】\nSession：' + str(value.sessionId) + '\n\n' + json(value.events || [])
 }
 
-export function createPlayChatDebugReference(editorChat, sourceChat, requestedTurn) {
+export function createPlayChatDebugReference(editorChat, sourceChat, requestedTurn, options = {}) {
   if (!editorChat || str(editorChat.mode) !== 'card') throw new Error('游玩记录只能关联到卡片工作台')
   if (!sourceChat || !playMode(sourceChat)) throw new Error('只能引用游玩模式对话')
-  if (str(editorChat.cardPath) === '' || str(editorChat.cardPath) !== str(sourceChat.cardPath)) throw new Error('游玩记录与当前人物卡不一致')
   const turn = latestAssistantTurn(sourceChat)
-  if (turn < 1) throw new Error('游玩记录还没有可调试的模型回复')
-  if (messageForTurn(sourceChat, turn) === null) throw new Error('游玩记录中不存在第 ' + turn + ' 轮回复')
+  const title = str(options?.title || sourceChat.title).trim()
+  const cardName = str(sourceChat.cardName) || '人物卡'
   return {
     kind: 'play-chat',
     path: referencePath(sourceChat.id),
-    label: (str(sourceChat.cardName) || '人物卡') + ' · 游玩第 ' + turn + ' 轮',
+    label: (title || cardName) + (turn > 0 ? (' · 第 ' + turn + ' 轮') : ' · 新开局'),
+    title: title || cardName,
+    cardPath: str(sourceChat.cardPath),
+    cardName,
     chatId: str(sourceChat.id),
+    sessionId: str(sourceChat.sessionId),
     turn,
     sourceUpdatedAt: Number(sourceChat.updatedAt || sourceChat.createdAt) || 0,
     cardSnapshotVersion: Math.max(0, Number(sourceChat.cardContextSnapshotVersion) || 0),
@@ -131,7 +134,6 @@ export function readPlayChatDebugTurn(editorChat, sourceChat, reference, request
   if (!editorChat || str(editorChat.mode) !== 'card') throw new Error('游玩记录只能在卡片工作台中读取')
   if (!sourceChat || !playMode(sourceChat)) throw new Error('游玩记录不存在或不是游玩对话')
   if (!reference || reference.kind !== 'play-chat' || str(reference.chatId) !== str(sourceChat.id)) throw new Error('该游玩记录未关联到当前对话')
-  if (str(editorChat.cardPath) !== str(sourceChat.cardPath)) throw new Error('游玩记录与当前人物卡不一致')
 
   const turn = Math.max(1, Number(request.turn) || latestAssistantTurn(sourceChat))
   const found = messageForTurn(sourceChat, turn)

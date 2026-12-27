@@ -1,11 +1,9 @@
-import z from '@deepseek-ai/schemastery'
-import { installSettingsSection, settingsSectionProvider } from './native-settings.js'
 import {isDeepStrictEqual as equal} from 'node:util'
 import {rawData} from './domain/card-preparation.js'
 import {warnDuplicateCard} from './domain/mod-system-choices.js'
 import {validateModCardBindings} from './domain/mods/card-bindings.js'
 import contract from '../packages/dsh-presentation-protocol/src/mod-contract.cjs'
-const {modCheck:check,modShape:shape,modJson,modFreeze} = contract
+const {modCheck:check,modShape:shape,modJson} = contract
 export const MOD_SETTINGS_SECTION = 'tavern-mods'
 export const defaultModSettings = () => ({global:{enabledModIds:[],mods:{}},grants:{}})
 
@@ -23,31 +21,6 @@ export function validateModSettings(value) {
   }
   check(Object.values(value.grants).every(revision => typeof revision === 'string'), '$.grants')
   return value
-}
-
-export function createModSettingsOwner(ctx) {
-  const defaults = defaultModSettings()
-  let source = () => defaults, active = true
-  const listeners = new Set(), changed = () => { for (const listener of listeners) listener() }
-  const validate = validateModSettings
-  ctx.inject(['settings'], child => installSettingsSection(ctx, child.get('settings'), MOD_SETTINGS_SECTION,
-    z.object({global:z.any().default(defaults.global),grants:z.any().default(defaults.grants)}), defaults,
-    {setSource:fn => {source=fn},onChange:changed,validate}))
-  ctx.effect(() => () => {active=false;changed();listeners.clear()})
-  const read = () => {
-    check(active, '$', 'Mod settings owner is disposed', 'MOD_RESOURCE_UNAVAILABLE')
-    const provider = settingsSectionProvider(ctx, MOD_SETTINGS_SECTION)
-    return modFreeze({revision:provider?.describe?.().find(section => section.ns === MOD_SETTINGS_SECTION)?.revision ?? '0',value:structuredClone(source())})
-  }
-  return Object.freeze({read,subscribe(fn) {listeners.add(fn);return () => listeners.delete(fn)},
-    async compareAndSwap({expectedRevision,expectedValue,value}) {
-      const provider = settingsSectionProvider(ctx, MOD_SETTINGS_SECTION), current = read()
-      check(current.revision === expectedRevision && equal(current.value,expectedValue), '$.expectedRevision', 'Native mod settings changed', 'MOD_REVISION_CONFLICT')
-      check(provider && provider.writable !== false, '$', 'Native settings are unavailable', 'MOD_RESOURCE_UNAVAILABLE')
-      await provider.replace(MOD_SETTINGS_SECTION,value,expectedRevision)
-      return read()
-    },
-  })
 }
 
 // The caller supplies existing Card Preparation and its shared card queue/writer, not a raw FS path.

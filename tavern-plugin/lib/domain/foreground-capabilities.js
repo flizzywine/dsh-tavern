@@ -246,10 +246,3 @@ export function createForegroundCapabilities({session,readConfig,render,save,mod
   return {project,preview:async(...args)=>{try{return await preview(...args)}catch(error){if(!active)return [];throw error}},refresh,
     update:(chat,options)=>updateFor(chat,options),dispose(){active=false;accepted.clear()}}
 }
-
-// Authored voice/availability identity of a configuration (the roster figures as written); tools compare installs by it.
-const rosterRow=row=>({alias:row.alias,ref:row.ref,name:row.name,aliases:row.aliases,recall:row.recall,voice:row.voice,language:row.voiceLang,voiceDirection:row.voiceDirection})
-export function foregroundVoiceConfigurationKey(config,figures) {
-  const frozen=figures && new Set(figures)
-  return digest({enabled:config.enabled,voice:config.voice,characters:config.characters.filter(row=>!frozen || frozen.has(row.alias)).map(rosterRow)})
-}

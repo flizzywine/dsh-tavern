@@ -15,6 +15,8 @@ import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
 import { patchChatTurnUsageTiming } from './chat-turn-usage-timing-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { resolveDesktopAsarCommand, resolveDshCliEntry, resolveHostDependencies } from './plugin-dependencies.mjs'
+import { extractDshVersion } from './dsh-compatibility.mjs'
+import { defaultStoragePaths, guardStorageActivation } from './storage-compatibility.mjs'
 import { proxyEnvironment } from './system-proxy.mjs'
 import { buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, lowMemoryNodeArgs, lowMemoryProcessEnv, minifyRuntimePackages, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from './runtime-startup-optimization.mjs'
 import path from 'node:path'
@@ -508,6 +510,66 @@ export function serviceDshArgs(bindHost, port) {
   return args
 }
 
+export function detectRuntimeDshVersion({
+  dsh,
+  host = RUNTIME_HOST,
+  env = process.env,
+  platform = process.platform,
+  run = spawnSync,
+} = {}) {
+  try {
+    const cliEntry = resolveDshCliEntry({ dsh, env, platform })
+    if (cliEntry && !isAsarPath(cliEntry)) {
+      let dir = path.dirname(cliEntry)
+      for (let depth = 0; depth < 6; depth += 1) {
+        const pkgFile = path.join(dir, 'package.json')
+        if (existsSync(pkgFile)) {
+          try {
+            const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'))
+            if ((pkg.name === '@deepseek-ai/dsh' || pkg.name === '@deepseek-ai/dsh-desktop-host') && typeof pkg.version === 'string' && pkg.version.trim()) {
+              return pkg.version.trim()
+            }
+          } catch {}
+        }
+        const parent = path.dirname(dir)
+        if (parent === dir) break
+        dir = parent
+      }
+    }
+  } catch {}
+
+  try {
+    const invocation = resolveDshInvocation(dsh, ['--version'], host, process.execPath, env, platform)
+    const pinned = invocation.args[0] === '--expose-internals'
+    if (platform === 'win32' && !pinned) {
+      const desktop = host === 'desktop' ? resolveDesktopAsarCommand({ dsh, env, platform }) : null
+      if (desktop) {
+        invocation.command = desktop.command
+        invocation.args = ['--expose-internals', desktop.entry, ...invocation.args]
+        invocation.env = { ...(invocation.env ?? {}), ...desktop.env }
+      } else {
+        invocation.args = [resolveDshCliEntry({ dsh, env, platform }), ...invocation.args]
+        invocation.command = process.execPath
+      }
+    }
+    const probed = run(invocation.command, invocation.args, {
+      env: { ...env, ...(invocation.env ?? {}) },
+      encoding: 'utf8',
+      timeout: 15_000,
+      shell: false,
+      windowsHide: true,
+    })
+    if (!probed.error && probed.status === 0) {
+      return extractDshVersion(probed.stdout || probed.stderr || '')
+    }
+  } catch {}
+  return ''
+}
+
+export function guardServiceStorageForDshVersion({ dshHome = DSH_ROOT, profile = PROFILE, dshVersion } = {}) {
+  return guardStorageActivation({ ...defaultStoragePaths(dshHome, profile), targetVersion: dshVersion })
+}
+
 export async function startService() {
   verifyProfile()
   ensureSidebarDefaults()
@@ -551,6 +613,7 @@ export async function startService() {
 
   const runtimeHost = RUNTIME_HOST
   const dsh = findDshCommand(runtimeHost)
+  guardServiceStorageForDshVersion({ dshVersion: detectRuntimeDshVersion({ dsh, host: runtimeHost }) })
   const prefixScanStarted = performance.now()
   const [prefixRepairs] = await Promise.all([
     migrateSessionPrefixEvents({

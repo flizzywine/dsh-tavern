@@ -12,6 +12,20 @@ const TAVERN_ABOUT_CREDITS = [
         descEn: "Core agent and plugin runtime framework; DSH Tavern builds on its plugin and runtime ecosystem, and early Android packaging also drew on DSHA concepts."
     },
     {
+        name: "dsh-better-sidebar",
+        license: "MIT · © 2026 dsh-external",
+        url: "https://github.com/omdsh-dev/DSH-better-sidebar",
+        descZh: "DSH 侧边栏增强与文件树/标签页扩展服务插件，为酒馆及角色工作台提供侧边栏扩展位与文件浏览能力。",
+        descEn: "Enhanced sidebar, file tree, and tab service plugin for DSH, providing sidebar extension slots and file viewing for DSH Tavern."
+    },
+    {
+        name: "dsh-pocket",
+        license: "GPL-2.0",
+        url: "https://github.com/shaobeichen/dsh-pocket",
+        descZh: "可选移动端局域网/公网扫码同屏访问插件，支持手机直连电脑端 DSH Tavern 同步游玩。",
+        descEn: "Optional mobile companion plugin for LAN/remote QR-code access to desktop DSH Tavern."
+    },
+    {
         name: "dsh-web-mobile",
         license: "MIT · © 2026 mexiaosqwq",
         url: "https://github.com/mexiaosqwq/dsh-web-mobile",
@@ -29,8 +43,8 @@ const TAVERN_ABOUT_CREDITS = [
         name: "dsh-mnemon",
         license: "MIT",
         url: "https://github.com/omdsh-dev/dsh-mnemon",
-        descZh: "DSH 生态记忆与检索侧插件依赖。",
-        descEn: "Memory and retrieval plugin dependency in the DSH ecosystem."
+        descZh: "DSH 生态记忆与检索侧插件依赖（含 dsh-mnemon-source-runtime 与 dsh-mnemon-source-documents）。",
+        descEn: "Memory and retrieval plugin dependencies in the DSH ecosystem (including dsh-mnemon-source-runtime and dsh-mnemon-source-documents)."
     },
     {
         name: "SillyTavern (Macros)",
@@ -68,11 +82,25 @@ const TAVERN_ABOUT_CREDITS = [
         descEn: "Optional component invoked only when the user explicitly enables dsh-agy-link; governed by its own third-party terms."
     },
     {
-        name: "基础开源库与资源 / Foundation Libraries & Assets",
+        name: "外观配色方案 / Appearance Color Palettes",
+        license: "MIT",
+        url: TAVERN_ABOUT_NOTICES_URL,
+        descZh: "包含 Flexoki（浅色预设）、Obsidian Minimal、Nord 与 Everforest（深色预设）配色体系，随附许可文本位于 dsh-dream-skin。",
+        descEn: "Includes Flexoki (light preset), Obsidian Minimal, Nord, and Everforest (dark preset) color palettes; bundled license notices reside in dsh-dream-skin."
+    },
+    {
+        name: "服务端与解析依赖 / Server, Image & Parsing Libraries",
+        license: "MIT / Apache-2.0 / ISC",
+        url: TAVERN_ABOUT_NOTICES_URL,
+        descZh: "包含 sharp (Apache-2.0)、@jsquash/jpeg·png·webp (Apache-2.0)、jsdom (MIT)、parse5 (MIT)、acorn (MIT)、chevrotain (Apache-2.0)、ws (MIT)、undici (MIT)、schemastery (MIT) 与 yaml (ISC)。",
+        descEn: "Includes sharp (Apache-2.0), @jsquash/jpeg·png·webp (Apache-2.0), jsdom (MIT), parse5 (MIT), acorn (MIT), chevrotain (Apache-2.0), ws (MIT), undici (MIT), schemastery (MIT), and yaml (ISC)."
+    },
+    {
+        name: "基础开源库与前端资源 / Foundation Libraries & Assets",
         license: "BSD-3 / Apache-2.0 / MIT / CC-BY / CC0",
         url: TAVERN_ABOUT_NOTICES_URL,
-        descZh: "包含 zip.js (BSD-3-Clause)、OpenCC (Apache-2.0)、mathjs (Apache-2.0)、Vue、Tailwind CSS、jQuery、Three.js、Marked、Lodash、Font Awesome、Zod、YAML 及 CC0-1.0 / AI 生成 UI 音效。完整清单与许可文本请见仓库 THIRD_PARTY_NOTICES.md。",
-        descEn: "Includes zip.js (BSD-3-Clause), OpenCC (Apache-2.0), mathjs (Apache-2.0), Vue, Tailwind CSS, jQuery, Three.js, Marked, Lodash, Font Awesome, Zod, YAML, and CC0-1.0 / AI-generated UI audio assets. See THIRD_PARTY_NOTICES.md in the repository for the full list."
+        descZh: "包含 zip.js (BSD-3-Clause)、OpenCC (Apache-2.0)、mathjs (Apache-2.0)、PixiJS 与 pixi-filters、Three.js、Vue、Vue Router、Tailwind CSS、jQuery、jQuery UI / Touch Punch、Marked、Lodash、Font Awesome、Zod、@chenglou/pretext 及 CC0-1.0 / AI 生成 UI 音效（Live2D / Spine 运行时仅按需由用户自行下载或导入）。完整清单请见仓库 THIRD_PARTY_NOTICES.md。",
+        descEn: "Includes zip.js (BSD-3-Clause), OpenCC (Apache-2.0), mathjs (Apache-2.0), PixiJS & pixi-filters, Three.js, Vue, Vue Router, Tailwind CSS, jQuery, jQuery UI / Touch Punch, Marked, Lodash, Font Awesome, Zod, @chenglou/pretext, and CC0-1.0 / AI-generated UI audio assets (optional Live2D / Spine runtimes are user-installed on demand). See THIRD_PARTY_NOTICES.md for the full list."
     }
 ];
 

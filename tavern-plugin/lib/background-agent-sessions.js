@@ -213,10 +213,27 @@ export function createBackgroundAgentSessions(options, task) {
     return JSON.stringify([str(input.sessionId), memberFor(input)])
   }
 
+  async function retireDisplacedSession(id, parentId, { notify = true } = {}) {
+    if (!id || !parentId) return
+    abandonedSessions.add(id)
+    try { await options.retirement?.retire(id, parentId) }
+    catch (retireError) { console.warn('dsh-tavern: 替代退休旧后台会话状态保存失败', id, retireError) }
+    if (notify) {
+      options.onRetired?.(id, parentId)
+      void options.retirement?.prune?.(parentId)?.catch?.(() => {})
+    }
+  }
+
   async function releaseSuperseded(key) {
     for (const [id, resident] of residentHandles) {
       if (resident.key !== key || residentSessionByParent.get(key) === id || activeSessions.has(id)) continue
-      if ((resident.retryAt || 0) <= now()) await releaseResident(id, resident)
+      if ((resident.retryAt || 0) <= now()) {
+        await releaseResident(id, resident)
+        if (abandonedSessions.has(id)) {
+          options.onRetired?.(id, resident.parentSessionId)
+          void options.retirement?.prune?.(resident.parentSessionId)?.catch?.(() => {})
+        }
+      }
     }
   }
 
@@ -326,9 +343,11 @@ export function createBackgroundAgentSessions(options, task) {
             const corrupted = corruptedStoredSession(error) || (input.writingPreparation && corruptedWritingToolLog(error))
             if (!missingSession(error) && !corrupted) throw error
             if (corrupted) {
-              abandonedSessions.add(traceSessionId)
-              if (residentSessionByParent.get(key) === traceSessionId) residentSessionByParent.delete(key)
-              console.warn(`dsh-tavern: 持久后台会话 ${traceSessionId} 校验失败，已放弃并自动重建：${str(error.message || error)}`)
+              const corruptedId = traceSessionId
+              abandonedSessions.add(corruptedId)
+              if (residentSessionByParent.get(key) === corruptedId) residentSessionByParent.delete(key)
+              if (persistent && !gameConversation) await retireDisplacedSession(corruptedId, str(input.sessionId))
+              console.warn(`dsh-tavern: 持久后台会话 ${corruptedId} 校验失败，已放弃并自动重建：${str(error.message || error)}`)
             }
             handle = undefined
             traceSessionId = makeId()
@@ -345,8 +364,11 @@ export function createBackgroundAgentSessions(options, task) {
               throw new Error('持久后台 Agent 的父会话或任务类型不匹配，未创建替代会话')
             }
             if (savedDescriptor && STALE_BACKGROUND_PROVIDERS.has(savedDescriptor.provider)) {
+              const staleId = traceSessionId
               await handle.dispose()
               handle = undefined
+              if (residentSessionByParent.get(key) === staleId) residentSessionByParent.delete(key)
+              if (persistent && !gameConversation) await retireDisplacedSession(staleId, str(input.sessionId))
               traceSessionId = makeId()
             }
           }
@@ -386,9 +408,13 @@ export function createBackgroundAgentSessions(options, task) {
       catalogChild(parent, handle.agent.session, descriptor)
       if (conversation) Object.assign(conversation, { handle, state, traceSessionId })
       if (persistent) {
+        const previousResidentId = residentSessionByParent.get(key)
         resident = { handle, state, parentSessionId: str(input.sessionId), key, queueKey: queueKey(input), lastUsedAt: now() }
         residentHandles.set(traceSessionId, resident)
         residentSessionByParent.set(key, traceSessionId)
+        if (!gameConversation && previousResidentId && previousResidentId !== traceSessionId && !activeSessions.has(previousResidentId)) {
+          await retireDisplacedSession(previousResidentId, str(input.sessionId), { notify: !residentHandles.has(previousResidentId) })
+        }
       }
     }
     // A failed preparation can leave the assistant call in the trace before DSH rejects its receipt.
@@ -401,6 +427,7 @@ export function createBackgroundAgentSessions(options, task) {
       requestSessions.delete(traceSessionId)
       try { await handle.dispose() }
       catch (error) { console.warn('dsh-tavern: 无法释放有无效工具调用的白手套会话', traceSessionId, error?.message || error) }
+      await retireDisplacedSession(traceSessionId, str(input.sessionId))
       return execute({ ...input, newSession: true })
     }
     let taskInput = input

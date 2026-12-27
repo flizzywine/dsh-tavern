@@ -78,6 +78,7 @@ function describeTavernSystemSection(name, rest) {
     if (key.includes(":writingRules:")) return { category: "plugin", label: "写作规则", groupKey: "system" };
     if (key === "tavern:resource-workspace") return { category: "plugin", label: "工作区资源", groupKey: "system" };
     if (key === "tavern:play-chat-diagnostics") return { category: "plugin", label: "游玩记录排查指引", groupKey: "system" };
+    if (key === "tavern:linked-play-chat") return { category: "story", label: "关联游玩对话", groupKey: "story:linked-play-chat" };
     if (key === "tavern:plugin-body-generation" || key === "tavern:plugin-body-generation-reminder") return { category: "plugin", label: "正文生成规范", groupKey: "system" };
     if (key === "tavern:story-tool-submission" || key === "tavern:story-tool-submission-reminder") return { category: "plugin", label: "工具提交规范", groupKey: "system" };
     if (key === "tavern:no-foreground-tools") return { category: "plugin", label: "工具禁用说明", groupKey: "system" };

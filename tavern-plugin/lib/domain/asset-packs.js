@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { pipeline } from 'node:stream/promises'
-import { Readable, Transform } from 'node:stream'
+import { Readable } from 'node:stream'
 
 // Asset packs (Wiki「设计：dsh-card-format」): what a DSH card carries besides its text, kept as
 // opaque data. Every file is stored once by its SHA-256; a pack is an index of path → file, named

@@ -88,14 +88,6 @@ function useTavernLocale() {
 	return getTavernLocale();
 }
 
-function withTavernLocale(Component) {
-	if (typeof Component !== "function") return Component;
-	return function TavernLocaleBound(props) {
-		useTavernLocale();
-		return React.createElement(Component, props);
-	};
-}
-
 function setTavernLocaleOverride(locale) {
 	tavernLocaleOverride = locale ? String(locale) : null;
 	notifyTavernLocaleListeners();

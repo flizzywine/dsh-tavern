@@ -1365,8 +1365,19 @@
 		// ephemeral stage snapshot per session. Memory only: never Story Timeline, stage state or a save.
 		// The stage attaches as consumer; with no consumer the game keeps its page view.
 		function createTavernStageLeases() {
-			const leases = new Map(), consumers = new Map(), watchers = new Map();
+			const leases = new Map(), consumers = new Map(), watchers = new Map(), refused = new Set(), off = new Map();
 			function notify(sessionId) { for (const fn of Array.from(watchers.get(sessionId) || [])) fn(leases.get(sessionId) || null); }
+			function retain(counts, sessionId) {
+				counts.set(sessionId, (counts.get(sessionId) || 0) + 1); notify(sessionId);
+				let held = true;
+				return function () {
+					if (!held) return;
+					held = false;
+					const count = counts.get(sessionId) - 1;
+					if (count > 0) counts.set(sessionId, count); else counts.delete(sessionId);
+					notify(sessionId);
+				};
+			}
 			return Object.freeze({
 				publish(sessionId, lease) { leases.set(sessionId, Object.freeze({ owner: lease.owner, scene: lease.scene, hud: lease.hud || null, props: lease.props, game: lease.game || null })); notify(sessionId); },
 				release(sessionId, owner) { const lease = leases.get(sessionId); if (!lease || lease.owner !== owner) return; leases.delete(sessionId); notify(sessionId); },
@@ -1375,12 +1386,14 @@
 					const set = watchers.get(sessionId) || new Set(); set.add(fn); watchers.set(sessionId, set);
 					return function () { set.delete(fn); if (!set.size && watchers.get(sessionId) === set) watchers.delete(sessionId); };
 				},
-				attach(sessionId) {
-					consumers.set(sessionId, (consumers.get(sessionId) || 0) + 1); notify(sessionId);
-					let attached = true;
-					return function () { if (!attached) return; attached = false; const count = consumers.get(sessionId) - 1; if (count > 0) consumers.set(sessionId, count); else consumers.delete(sessionId); notify(sessionId); };
-				},
-				attached(sessionId) { return consumers.has(sessionId); }
+				attach(sessionId) { refused.delete(sessionId); return retain(consumers, sessionId); },
+				attached(sessionId) { return consumers.has(sessionId); },
+				// Unlike a failure, a confirmed off setting only speaks for this visit.
+				stageOff(sessionId) { return retain(off, sessionId); },
+				// The stage client is here but cannot take this session (it failed, or its settings cannot be read): until it attaches,
+				// the game shows its page view instead of waiting for it.
+				refuse(sessionId) { refused.add(sessionId); notify(sessionId); },
+				refused(sessionId, { includeOff = false } = {}) { return refused.has(sessionId) || (includeOff && off.has(sessionId)); }
 			});
 		}
 		const tavernStageLeases = createTavernStageLeases();
@@ -2138,8 +2151,15 @@
 			const cornerCount = (canStar ? 1 : 0) + (mention ? 1 : 0) + (menu && content ? 1 : 0);
 			const hasCorner = cornerCount > 0;
 			const placeholder = !card.imageUrl || imageFailed;
+			const staggerStyle = props.staggerIndex !== undefined && props.staggerIndex !== null
+				? { "--dsh-stagger-i": String(props.staggerIndex) }
+				: null;
+			const itemStyle = hasCorner
+				? Object.assign({ "--dsh-tavern-card-corner-n": String(cornerCount) }, staggerStyle || undefined)
+				: (staggerStyle || undefined);
 			return h("div", Object.assign({ className: "dsh-tavern-card-grid-item" + (hasCorner ? " has-corner" : "") + (input.selecting ? " picking" : "") + (selected ? " selected" : "") + (card.starred ? " starred" : "") + (card.error ? " broken" : ""),
-				style: hasCorner ? { "--dsh-tavern-card-corner-n": String(cornerCount) } : undefined }, menu && menu.target),
+				"data-dsh-stagger": staggerStyle ? "true" : undefined,
+				style: itemStyle }, menu && menu.target),
 				h("button", Object.assign({
 					type: "button", className: "dsh-tavern-card-grid-open" + (placeholder ? " is-placeholder" : ""),
 					title: card.error || [card.name, card.fileName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.fc8d22fd", { p0: card.fileName }) : ("文件：" + card.fileName)) : "", script ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.743d310c", { p0: script }) : ("剧本：" + script)) : (globalThis.__dshTavernT?.("pluginExtensions.ba286961") ?? "自由故事"), card.tags.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.93966fd0", { p0: card.tags.join("、") }) : ("标签：" + card.tags.join("、"))) : "", card.starred ? (globalThis.__dshTavernT?.("pluginExtensions.2d2cdabf") ?? "已收藏") : ""].filter(Boolean).join("\n"),
@@ -2179,7 +2199,12 @@
 			const h = React.createElement;
 			const input = props.input, columns = input.columns;
 			const [, bumpAspect] = React.useState(0);
+			const [staggerActive, setStaggerActive] = React.useState(true);
 			const rafRef = React.useRef(null);
+			React.useEffect(function () {
+				const timer = setTimeout(function () { setStaggerActive(false); }, 420);
+				return function () { clearTimeout(timer); };
+			}, []);
 			const scheduleRelayout = React.useCallback(function () {
 				if (rafRef.current) return;
 				const schedule = typeof requestAnimationFrame === "function" ? requestAnimationFrame : function (fn) { return setTimeout(fn, 16); };
@@ -2198,12 +2223,14 @@
 			}, []);
 			if (!input.cards.length) return h(EmptyState, { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" });
 			const buckets = distributeMasonryColumns(input.cards, columns);
+			const staggerIndexByPath = staggerActive ? new Map(input.cards.slice(0, 8).map(function (card, idx) { return [card.path, idx]; })) : null;
 			return h("div", { className: "dsh-tavern-card-grid-container" },
 				h("div", { className: "dsh-tavern-card-grid dsh-tavern-card-masonry" + (columns >= 5 ? " dense" : ""), style: { "--dsh-tavern-card-grid-cols": String(columns) } },
 					buckets.map(function (bucket, colIndex) {
 						return h("div", { key: colIndex, className: "dsh-tavern-card-masonry-col" },
 							bucket.map(function (card) {
-								return h(TavernCardGridItem, { key: card.path, card: card, input: input, onAspect: scheduleRelayout });
+								const staggerIndex = staggerIndexByPath && staggerIndexByPath.has(card.path) ? staggerIndexByPath.get(card.path) : undefined;
+								return h(TavernCardGridItem, { key: card.path, card: card, input: input, staggerIndex: staggerIndex, onAspect: scheduleRelayout });
 							}));
 					})));
 		}

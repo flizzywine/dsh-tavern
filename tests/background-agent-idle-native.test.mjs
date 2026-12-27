@@ -20,6 +20,46 @@ test('native JSONL idle release unloads Agent and Session, then restores history
   assert.match(JSON.stringify(runtime.requests.at(-1).messages), /恢复后的新任务/)
 })
 
+test('resident settlement sends one current complete system prompt after four revisions', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
+  let revision = 0, time = 0
+  const runtime = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
+    systemAppend: () => revision === 1 ? 'OBSOLETE_APPEND' : '',
+    residentOptions: {
+      now: () => time,
+      residentIdleMs: 1000,
+      resolveStablePrefixRevision: () => revision,
+      resolveStablePrefix: () => '<card_system>\nCARD_' + revision + '\n</card_system>',
+      resolveCurrentWorldbook: () => ({ staticPrefix: 'CONSTANT_' + revision, snapshots: 'DYNAMIC_' + revision })
+    }
+  })
+  t.after(() => runtime.dispose())
+  let backgroundId
+  for (revision = 1; revision <= 4; revision++) {
+    const result = await runtime.runBackground({ sessionId: 'scene-parent', task: 'settlement', persistent: true,
+      turn: revision, selection: { provider: 'scene-fixture', model: 'fixture-text' },
+      messages: [], tools: [], system: 'SETTLEMENT_PROTOCOL' })
+    backgroundId ??= result.traceSessionId
+    assert.equal(result.traceSessionId, backgroundId)
+    const { system, messages } = runtime.requests.at(-1)
+    assert.equal(system.length, 1)
+    for (const marker of ['CARD_' + revision, 'CONSTANT_' + revision]) assert.ok(system[0].text.includes(marker), marker)
+    assert.equal(system[0].text.includes('OBSOLETE_APPEND'), revision === 1)
+    for (let old = 1; old < revision; old++) {
+      assert.ok(!system[0].text.includes('CARD_' + old))
+      assert.ok(!system[0].text.includes('CONSTANT_' + old))
+    }
+    const task = messages.findLast(message => message.role === 'user')
+    for (const marker of ['DYNAMIC_' + revision, 'SETTLEMENT_PROTOCOL']) {
+      assert.ok(task.content.some(block => block.text?.includes(marker)), marker)
+    }
+    if (revision === 2) {
+      time = 1000
+      await runtime.reapBackground()
+      assert.deepEqual(runtime.backgroundLoaded(backgroundId), { agent: false, session: false })
+    }
+  }
+})
+
 test('native stalled model times out, releases the queue and retries on a new session', {skip:!process.env.DSH_BOOT_MODULE,timeout:30000}, async t=>{
   let release, first=true
   const gate=new Promise(resolve=>{release=resolve})

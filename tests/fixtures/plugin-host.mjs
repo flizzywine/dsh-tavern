@@ -160,9 +160,9 @@ export async function createPluginHost({ withTools = false, composition, config,
       await routes.get('/api/dsh-tavern')(req, { writeHead(code) { status = code }, end(value) { body = value } })
       return { status, body }
     },
-    async compat(sessionId, url, args = {}) {
+    async compat(sessionId, url, args = {}, headers = {}) {
       return post(routes.has(url) ? url : url.slice(0, url.lastIndexOf('/')), url, args, {
-        'content-type': 'application/json', 'x-dsh-tavern-session-id': sessionId,
+        ...headers, 'content-type': 'application/json', 'x-dsh-tavern-session-id': sessionId,
       })
     },
     async rpc(method, args = {}, headers = {}) {

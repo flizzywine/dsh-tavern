@@ -118,7 +118,25 @@ function largeModalCompact(width) { return width > 0 && width < LARGE_MODAL_COMP
 function LargeModalSection(props) {
     const h = React.createElement;
     const [open, head, chevron] = useFold("modal:" + props.id, props.defaultOpen);
-    return h("section", { className: "fork-bubble-section fork-modal-section" + (open ? "" : " is-folded") + (props.className ? " " + props.className : ""), "data-section": props.id },
+    const prevOpen = React.useRef(open);
+    const [entering, setEntering] = React.useState(false);
+    React.useEffect(function () {
+        if (open && !prevOpen.current) {
+            const reduced = typeof dshReducedMotion === "function"
+                ? dshReducedMotion()
+                : Boolean(typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced");
+            if (!reduced) {
+                setEntering(true);
+                const timer = setTimeout(() => setEntering(false), 200);
+                prevOpen.current = open;
+                return () => clearTimeout(timer);
+            }
+        }
+        prevOpen.current = open;
+        if (!open) setEntering(false);
+        return undefined;
+    }, [open]);
+    return h("section", { className: "fork-bubble-section fork-modal-section" + (open ? "" : " is-folded") + (props.className ? " " + props.className : ""), "data-section": props.id, "data-fold-entering": entering ? "true" : undefined },
         h("div", head, chevron,
             h("strong", null, props.icon ? h(Icon, { name: props.icon, size: 15 }) : null, props.title,
                 props.help ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: props.title }) : (props.title + "说明")) }, props.help) : null),

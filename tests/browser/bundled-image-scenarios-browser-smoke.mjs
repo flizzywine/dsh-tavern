@@ -106,7 +106,12 @@ try{
   document.body.append(row)
  })
  const centeredPicture=page.locator('#agent-center-wrap-fixture')
- await centeredPicture.locator('figure[data-dti-inline-wrap=both]').waitFor()
+ // The wrap attribute can appear before ResizeObserver updates the reserved height for the new image width.
+ await page.waitForFunction(()=>{
+  const figure=document.querySelector('#agent-center-wrap-fixture figure[data-dti-inline-wrap=both]')
+  const image=figure?.querySelector('img')
+  return image?.naturalHeight>0 && parseFloat(figure.style.getPropertyValue('--dti-center-overlap'))===Math.ceil(figure.getBoundingClientRect().height)
+ })
  const centered=await centeredPicture.evaluate(row=>{
   const figure=row.querySelector('figure'),photo=figure.querySelector('img').getBoundingClientRect()
   const range=document.createRange()

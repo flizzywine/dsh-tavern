@@ -11,10 +11,26 @@ import { createCardWorkspaceReader } from './domain/card-workspace-reader.js'
 import { createFileResourceStore, normalizeResourcePath } from './domain/file-resources.js'
 import { USE_SKILL_TOOL } from './domain/foreground-tools.js'
 import { createPresetEditor } from './domain/preset-editor.js'
+import { splitNovelText } from './domain/script-chunks.js'
+import { createScriptLibrary } from './domain/script-library.js'
 import { resolveTavernDataRoot } from './domain/tavern-data.js'
 import { createTavernSkillModule } from './domain/tavern-skills.js'
+import { createWorkbenchStyleReference } from './domain/workbench-style-reference.js'
 import { createWorldBookLibrary } from './domain/worldbook-library.js'
 import { createProfileDataStore } from './profile-data-store.js'
+
+export const MCP_CARD_WORKBENCH_TOOLS = Object.freeze([
+  'tavern_list_resources',
+  'tavern_json',
+  'tavern_apply_mvu',
+  'tavern_style_reference',
+  'tavern_memory',
+  'tavern_set_card_cover',
+  'tavern_read_skill_reference',
+  'tavern_read_skill',
+  'tavern_save_skill',
+])
+const MCP_TOOL_ALLOWLIST = new Set(MCP_CARD_WORKBENCH_TOOLS)
 
 const SHIM_URL = 'data:text/javascript,' + encodeURIComponent('export function defineTool(spec) { return spec }\n')
 const PROTOCOL_VERSION = '2024-11-05'
@@ -313,19 +329,17 @@ export async function createCardWorkbenchRuntime(options = {}) {
     { createCardValidationCheck },
     { registerCardReadingTools },
     { registerCardEditingTools },
-    { registerWorldbookTools },
+    { registerJsonResourceTool },
+    { registerStyleReferenceTool },
     { registerCardCoverTools },
-    { registerCardMigrationTools },
-    { registerPresetTools },
     { registerSkillTools },
   ] = await Promise.all([
     import('./tools/card-validation-check.js'),
     import('./tools/card-reading.js'),
     import('./tools/card-editing.js'),
-    import('./tools/worldbook.js'),
+    import('./tools/json-resource.js'),
+    import('./tools/style-reference.js'),
     import('./tools/card-cover.js'),
-    import('./tools/card-migration.js'),
-    import('./tools/preset.js'),
     import('./tools/skills.js'),
   ])
 
@@ -334,6 +348,7 @@ export async function createCardWorkbenchRuntime(options = {}) {
   const tools = {
     register(tool) {
       if (!tool || !tool.name || tool.name === USE_SKILL_TOOL) return
+      if (!MCP_TOOL_ALLOWLIST.has(tool.name)) return
       registry.set(tool.name, tool)
     },
     get(name) {
@@ -409,26 +424,24 @@ export async function createCardWorkbenchRuntime(options = {}) {
     tools,
   })
 
-  registerCardMigrationTools({
-    chatForSession,
+  const scriptLibrary = createScriptLibrary({
     fileResources,
-    readCardWorkspace,
-    str,
-    tools,
+    version: 'mcp',
+    async readScript(sourcePath) {
+      const text = await fileResources.readText(sourcePath)
+      const chunks = splitNovelText(text)
+      return { path: sourcePath, title: path.basename(sourcePath, path.extname(sourcePath)), chunks }
+    },
   })
-
-  registerWorldbookTools({
-    chatForSession,
-    checkCard,
-    readChatCard,
-    str,
-    tools,
-    worldBooks,
+  const workbenchStyleReference = createWorkbenchStyleReference({
+    scriptLibrary,
+    fileResources,
+    resourcesRoot: path.join(dataRoot, 'resources'),
   })
-
-  registerPresetTools({
+  registerStyleReferenceTool({
     chatForSession,
-    presetEditor,
+    workbenchStyleReference,
+    str,
     tools,
   })
 
@@ -438,6 +451,17 @@ export async function createCardWorkbenchRuntime(options = {}) {
     chatForSession,
     checkCard,
     readCardWorkspace,
+    str,
+    tools,
+    turnOrchestrator,
+    worldBooks,
+  })
+
+  registerJsonResourceTool({
+    activeTurnOf,
+    chatForSession,
+    checkCard,
+    fileResources,
     str,
     tools,
     turnOrchestrator,

@@ -126,6 +126,7 @@
    - 扫描工具：[`bin/ui-architecture-audit.mjs`](../../bin/ui-architecture-audit.mjs)
    - 门禁测试：[`tests/ui-architecture-guard.test.mjs`](../../tests/ui-architecture-guard.test.mjs)
    - 规则：**只减不增**。锁定当前引擎域中各文件的 `!important`、硬编码色值、高 `z-index`（`> 100`）、允许的 CSS 变量前缀集合、插件穿透宿主 API 清单与 `MutationObserver` 数量。每完成一个 Phase，运行 `node bin/ui-architecture-audit.mjs --write-baseline` 下调基线。
+   - 合并 origin/main：tavern.css 的 `!important` 380→395（移动编辑、发送及动效样式），高 z-index 0→1（会话切换遮罩 950）；theme.css 的 `!important` 63→64、硬编码色值 293→294（移动编辑样式）。保留上游功能所需规则，新增发送变量改用 `--dsh-ui-*`。
 2. **运行态浏览器基线（Runtime & Computed-Style Baseline）**：
    - 基线文件：[`config/ui-runtime-baseline.json`](../../config/ui-runtime-baseline.json)
    - 回归测试：[`tests/ui-runtime-baseline-browser.test.mjs`](../../tests/ui-runtime-baseline-browser.test.mjs)

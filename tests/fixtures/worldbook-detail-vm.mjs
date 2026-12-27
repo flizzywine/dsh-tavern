@@ -47,6 +47,7 @@ export function mountWorldBookDetail(view, { open = true, props: extra = {}, rpc
     if (Array.isArray(node)) return node.map(expand)
     if (!node || typeof node !== 'object') return node
     if (own.has(node.tag)) return { tag: node.tag, props: node.props, children: [expand(node.tag({ ...node.props, children: node.children.length ? node.children : undefined }))] }
+    if (node.tag === named.Toolbar) return { ...node, children: [expand(node.props.leading), expand(node.props.trailing)] }
     if (node.tag === named.WindowedItems) return { ...node, children: node.props.items.map(item => expand(node.props.render(item))) }
     return { ...node, children: node.children.map(expand) }
   }

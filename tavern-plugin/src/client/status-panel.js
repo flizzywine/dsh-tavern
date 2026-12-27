@@ -18,44 +18,6 @@ function StatusTabIcon(props) {
             : GaugeIcon ? h(GaugeIcon, { size: props.size, width: props.size, height: props.size }) : null);
 }
 
-function StoryGraphStatusSection(props) {
-    const h = React.createElement;
-    const [graph, setGraph] = React.useState(null);
-
-    React.useEffect(function () {
-        let alive = true;
-        if (!props.sessionId) { setGraph(null); return; }
-        rpc("getStoryGraphState", { sessionId: props.sessionId }).then(function (result) {
-            if (!alive) return;
-            setGraph(result && result.storyGraph ? result.storyGraph : null);
-        }).catch(function () { if (alive) setGraph(null); });
-        return function () { alive = false; };
-    }, [props.sessionId, props.revision]);
-
-    if (!graph || !graph.currentNode) return null;
-
-    const trail = (graph.visitedNodes || []).map(function (n) { return n.title; }).join(" → ");
-    const globalCount = (graph.globalWorldbooks || []).length;
-    const activeBooks = (graph.globalWorldbooks || []).concat(graph.activeWorldbook ? [graph.activeWorldbook] : []);
-    const activeEntries = activeBooks.reduce(function (acc, b) { return acc + (b.enabledCount || 0); }, 0);
-    const totalStages = (graph.nodesDetail || graph.allNodes || []).length;
-    const worldbookSummary = (globalThis.__dshTavernT?.("statusPanel.4a9227da") ?? "当前生效世界书：全局 ") + globalCount +
-        (globalThis.__dshTavernT?.("statusPanel.18635874") ?? " 本") +
-        (graph.activeWorldbook ? (globalThis.__dshTavernT?.("statusPanel.f559b14d") ?? " + 阶段 1 本") : "") +
-        (globalThis.__dshTavernT?.("statusPanel.e9b6bd47") ?? "（共 ") + activeEntries +
-        (globalThis.__dshTavernT?.("statusPanel.6b6221d0") ?? " 条启用）");
-
-    return h(tavernModernUi.workbenches.StatusPanel.StoryGraphStatusUi, {
-        visitedCount: (graph.visitedNodes || []).length,
-        totalStages: totalStages,
-        nodeTitle: graph.currentNode.title,
-        isTerminal: !!graph.currentNode.isTerminal,
-        trail: trail,
-        worldbookSummary: worldbookSummary,
-        onOpen: typeof props.openStoryGraph === "function" ? props.openStoryGraph : undefined,
-    });
-}
-
 function StatusPanelView(p) {
     const h = React.createElement;
     const view = p.view, running = p.running;
@@ -131,11 +93,6 @@ function StatusPanelView(p) {
         cardAppDock: h(TavernCardAppDock, { key: p.props.sessionId, sessionId: p.props.sessionId, active: p.props.active !== false }),
         runtimeSlot: h(TavernPersistentStatusRuntime, { sessionId: p.props.sessionId, view: view, executeSlash: p.props.executeSlash, panels: view.statusBarPlacement === "body" ? "pinned" : "all", section: true }),
         scriptSlot: scriptSlot,
-        storyGraphSlot: h(StoryGraphStatusSection, {
-            sessionId: p.props.sessionId,
-            revision: view.revision || view.storageRevision || (view.messages && view.messages.length) || 0,
-            openStoryGraph: function () { p.props.openStyleTab("dsh-tavern:story-graph", { mode: "live" }); }
-        }),
         guides: guides,
         guideDraft: p.guideDraft,
         guideBusy: p.guideBusy,

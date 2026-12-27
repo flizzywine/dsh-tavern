@@ -3,7 +3,7 @@ import { TYPERT_REMOTE } from 'dsh-tavern-remote/remote';
 export const inject = ['remote'];
 export async function apply(ctx) {
     const unmount = await ctx.remote.$mount(TYPERT_REMOTE);
-    const tavernSignals = ctx.get('remote.tavernSignals');
+    const tavernSignals = ctx.get('remote:tavernSignals') ?? ctx.get('remote.tavernSignals');
     if (tavernSignals === undefined)
         throw new Error('dsh-tavern-remote: remote.tavernSignals is unavailable after mount');
     const listeners = new Set();

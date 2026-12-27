@@ -155,6 +155,9 @@ export function createPluginApiBridge({
   getControlledToolNames,
   getSetPlayerName,
   getListTavernSessions,
+  getGuideQueue,
+  setGuideQueue,
+  resolveDirectorGuideSection,
   notifyPluginTimeline,
 }) {
   async function readPluginCard(sessionId) {
@@ -808,6 +811,9 @@ export function createPluginApiBridge({
     },
     // Tavern decides where its own tools show; a plugin may only scope the tools it registered.
     isControlledTool: name => getControlledToolNames().has(name),
+    getGuideQueue,
+    setGuideQueue,
+    resolveDirectorGuideSection,
     skills: tavernSkills,
     addSkillRoot: addPluginSkillRoot,
     registerWorldbookStrategy: playWorldbooks.registerStrategy,

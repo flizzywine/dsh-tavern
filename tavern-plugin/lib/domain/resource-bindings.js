@@ -1,13 +1,14 @@
 import { access, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { copyJsonTree } from './copy-json-tree.js'
+import { acknowledgeCommittedWrite } from './commit-recovery.js'
 
 const str = value => value == null ? '' : String(value)
 async function exists(target) { try { await access(target); return true } catch { return false } }
 
 // Owns binding persistence and its mutation queue. Filesystem operations join
 // through mutate(), so rename/import/delete and binding edits share one lock.
-export function createResourceBindings({ dataRoot, durableFiles, absolute, list, normalizeResourcePath }) {
+export function createResourceBindings({ dataRoot, durableFiles, absolute, list, normalizeResourcePath, readWorldbookCommit }) {
   const bindingsPath = path.join(dataRoot, '.material-bindings.json')
   const worldBookBindingsPath = path.join(dataRoot, '.worldbook-bindings.json')
   const styleBindingsPath = path.join(dataRoot, '.style-reference-bindings.json')
@@ -74,9 +75,20 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
     await durableFiles.write(bindingsPath, JSON.stringify(bindings, null, 2))
   }
 
-  async function readWorldBookBindings() {
+  async function readWorldBookBindings(resolvePending = true) {
     const value = await readJsonCached(worldBookBindingsPath)
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {}
+    const bindings = value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {}
+    if (resolvePending) {
+      for (const [card, record] of Object.entries(bindings)) {
+        const pending = record?.pendingChatCommit
+        if (!pending) continue
+        const committed = await readWorldbookCommit?.(pending.chatId) === record.compatibilityRevision
+        if (committed) delete record.pendingChatCommit
+        else if (Object.hasOwn(pending, 'previous')) bindings[card] = pending.previous
+        else delete bindings[card]
+      }
+    }
+    return bindings
   }
 
   async function writeWorldBookBindings(bindings) {
@@ -229,7 +241,7 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
       const sources = await Promise.all(value.sources.map(async source => source.kind === 'embedded'
         ? { kind: 'embedded', cardPath: normalizeResourcePath(source.cardPath, 'card'), available: await exists(absolute(normalizeResourcePath(source.cardPath, 'card'))) }
         : { kind: 'standalone', path: normalizeResourcePath(source.path, 'worldbook'), available: await exists(absolute(normalizeResourcePath(source.path, 'worldbook'))) }))
-      return { kind: 'multiple', sources }
+      return { kind: 'multiple', sources, ...(value.compatibilityRevision && { compatibilityRevision: value.compatibilityRevision }) }
     }
     if (value === null) return { kind: 'none' }
     if (typeof value === 'string') {
@@ -267,7 +279,7 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
     return { kind: 'standalone', path: worldBook, available: true }
   }
 
-  async function bindWorldBooks(cardPath, sources) {
+  async function bindWorldBooks(cardPath, sources, transaction) {
     const card = normalizeResourcePath(cardPath, 'card')
     if (!await exists(absolute(card))) throw new Error('人物卡不存在: ' + card)
     if (!Array.isArray(sources)) throw new Error('世界书绑定需要有序列表')
@@ -284,8 +296,37 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
       normalized.push(item)
     }
     const bindings = await readWorldBookBindings()
-    bindings[card] = { version: 2, sources: normalized }
-    await writeWorldBookBindings(bindings)
+    const previous = bindings[card]
+    const compatibilityRevision = transaction?.revision ?? previous?.compatibilityRevision
+    const next = { version: 2, sources: normalized, ...(compatibilityRevision && { compatibilityRevision }) }
+    async function write(record) {
+      if (record === undefined) delete bindings[card]
+      else bindings[card] = record
+      await acknowledgeCommittedWrite(async () => { await writeWorldBookBindings(bindings); return true }, async () => {
+        const persisted = (await readWorldBookBindings(false))[card]
+        return JSON.stringify(persisted) === JSON.stringify(record) ? true : undefined
+      })
+    }
+    await transaction?.validate()
+    if (transaction?.chatId) {
+      // The same file that owns the default holds the unpublished replacement.
+      // Readers keep the previous binding until the chat journal acknowledges
+      // the revision, even if the service exits before the final cleanup.
+      const pending = { ...next, pendingChatCommit: { chatId: transaction.chatId, previous } }
+      await write(pending)
+      try { await transaction.commit() }
+      catch (error) {
+        if (await readWorldbookCommit(transaction.chatId) !== compatibilityRevision) {
+          await write(previous).catch(() => {}) // Readers still see the previous binding.
+          throw error
+        }
+      }
+      // The journal has committed. A failed cleanup leaves a recoverable record.
+      await write(next).catch(() => {})
+    } else {
+      await transaction?.commit()
+      await write(next)
+    }
     return await worldBookBindingForCard(card)
   }
 

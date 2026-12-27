@@ -47,7 +47,7 @@ function PageView({ GameControls }) {
 
 ### 独立页面的宿主面板
 
-`presentation: 'page'` 的 `render` 可选接收 `hostPanels` 和 `openHostPanel`。`hostPanels` 是当前局可用的只读清单，条目为 `{ id, title, mode: 'readonly' }`。清单可随着玩法推进、回退或调试视图设置变化。浏览器 API 版本仍为 13，直接检查这两个 props。旧宿主可省略它们。
+`presentation: 'page'` 的 `render` 可选接收 `hostPanels` 和 `openHostPanel`。`hostPanels` 是当前局可用的只读清单，条目为 `{ id, title, mode: 'readonly' }`。清单可随着玩法推进、回退或调试视图设置变化。这两个 props 在浏览器 API 13 时已提供。旧宿主可省略它们，使用前直接检查这两个 props。
 
 `openHostPanel(id, { gameId, trigger? })` 返回布尔值。传入此次 `render` 的 `gameId`，可用 `trigger` 指定页内触发按钮（`HTMLElement`）。宿主在独立页面上方打开面板并处理滚动、焦点与 Esc，关闭后恢复到触发元素。页面原有输入与场景保持挂载。过时回调、其他局、清单之外的面板或不可用的页面返回 `false`。原来的 `ctx.tavernUi.openPanel` 仍打开原生侧栏。
 
@@ -343,7 +343,7 @@ const stop = ctx.tavernUi.watchReply(gameId, (state) => {
 | `text` | 最新一条助手回复的纯文本；生成中是当前已写出的部分 |
 | `streaming` | 正在逐字写（已经拿到部分文字） |
 | `busy` | 这一轮还在跑（生成正文或执行工具），此时 `text` 可能还是上一轮 |
-| `tool` | 正在执行的工具名（如 `tavern_update_card`），拿不到时 `null` |
+| `tool` | 正在执行的工具名（如 `tavern_json`），拿不到时 `null` |
 | `cardSave` | 工作台最近一次落盘：`{ turn, path, createsCard, changed }`，没有时 `null` |
 | `cardSaved` | 这一轮刚创建的新卡路径（`createsCard`），否则 `null` |
 | `changed` | 这一轮改过或创建了这张卡（含工具直接保存），否则 `false` |
@@ -398,6 +398,7 @@ const stop = ctx.tavernUi.onPlayEvent((event) => {
 | `voice_replay` | 点了语音按钮重播 | 舞台上另有 `page` |
 | `page` | 舞台上离开一页（翻页、暂停阅读或关掉页面） | `page`、`dwellMs`（只算页面可见、未暂停的时间）、`skipped` |
 | `auto_on`、`auto_off`、`skip` | 舞台的 AUTO 开关、开始快进 | — |
+| `stage_exit` | 舞台正显示这一局时被收走（玩家自己离开不算） | `reason`：`settings_off`、`revoked`、`service_unavailable`、`assets_unavailable`、`render_error` |
 
 - 只有计数和序号，不含任何正文文字。`editChars` 是改动的字数（去掉前后相同的部分），不是长度差。
 - 插件在这一局被关掉时收不到这一局的事件。
@@ -671,7 +672,7 @@ ctx.tavernUi.registerTurnView({
 | `lines` | 这一轮对话气泡的台词（同宿主侧 `getCast` 的 `lines`），写完前或没有气泡时为空数组 |
 | `children` | Tavern 自己渲染好的这一轮正文（含人物卡的 HTML 界面、正文标记、插件媒体的位置） |
 | `renderBubbles(lines, options?)` | 将插件的台词画成普通对话的原生气泡。每行传 `{ id, alias?, name?, mood?, text, recording?, stageAnchor? }`，`id` 是稳定的行标识，`alias` 和 `mood` 用于解析已绑定的人物与表情。有 `name` 的行显示角色气泡，没有 `name` 的行显示旁白。`recording` 是本插件 `assets/` 内录音的相对路径，显示在角色头像边上，可直接播放录音。 |
-| `stageEntry` | 宿主的「进入舞台 / 回到舞台」按钮（React 元素），由插件决定放在哪、长什么样。只在写完的开场白这一轮给，其他轮为 `null`；这张卡没有可用的舞台时它什么也不画。旧宿主没有这个字段（`undefined`），浏览器 API 版本仍为 13，直接检查它 |
+| `stageEntry` | 宿主的「进入舞台 / 回到舞台」按钮（React 元素），由插件决定放在哪、长什么样。只在写完的开场白这一轮给，其他轮为 `null`；这张卡没有可用的舞台时它什么也不画。此字段在浏览器 API 13 时已提供。旧宿主没有这个字段（`undefined`），使用前直接检查它 |
 
 指定 `options.stageReader: { pageId, panelId }` 时，带 `stageAnchor` 的角色气泡可从该句进入舞台。`pageId` 是本卡声明的舞台页面，`panelId` 是本插件注册的全屏舞台阅读面板。通过沙漏进入时，面板的 `render` 收到 `entryAnchor` 作为回看的起点。插件自行解析此标识并决定是否写入游玩进度。
 

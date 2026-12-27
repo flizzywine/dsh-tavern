@@ -33,18 +33,6 @@ export function stripEngineSyntax(text) {
     .split('\n').map(l => l.replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-export function rulesFromEntries(entries, selected) {
-  const hasEnabled = entries.some(e => e && 'enabled' in e)
-  const wanted = Array.isArray(selected) && selected.length ? new Set(selected.map(Number)) : new Set(RULE_ENTRY_HINT)
-  const blocks = []
-  for (const entry of entries) {
-    if (hasEnabled ? entry.enabled === false : !wanted.has(entry.index)) continue
-    const body = stripEngineSyntax(entry.content)
-    if (body.trim()) blocks.push(`<!-- ${entry.comment} -->\n${body}`)
-  }
-  return blocks.join('\n\n')
-}
-
 /** 取某个标签里的文字（不区分大小写，非贪婪）。 */
 function tagInner(chunk, tag) {
   const hit = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'i').exec(chunk)

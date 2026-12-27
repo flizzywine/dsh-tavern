@@ -80,7 +80,28 @@ export function apply(ctx) {
   if (typeof tavern.member !== 'function') throw new Error('侧边导演需要支持常驻子代理的 Tavern 版本')
   const runs = new Map()
   const activeRuns = new Map()
+  const useSharedQueue = typeof tavern.getGuideQueue === 'function' && typeof tavern.setGuideQueue === 'function'
   const read = async gameId => restoreState(await tavern.readGameData({ gameId }))
+
+  async function readGuideQueue(gameId, state, latest) {
+    if (!useSharedQueue) return inspectQueue(tavern, gameId, state.queue, latest)
+    const shared = await tavern.getGuideQueue({ gameId })
+    if (shared && !shared.pending.length && !shared.used.length && state.queue?.pending?.length && !latest?.generating) {
+      const legacy = await inspectQueue(tavern, gameId, state.queue, latest)
+      if (legacy.pending.length) {
+        try {
+          const migrated = await tavern.setGuideQueue({ gameId, items: legacy.pending })
+          const cleaned = { ...state }
+          delete cleaned.queue
+          await save(gameId, cleaned).catch(() => {})
+          return migrated
+        } catch {
+          return legacy
+        }
+      }
+    }
+    return shared || { used: [], pending: [], afterTurn: latest?.turn ?? 0 }
+  }
 
   function abortRun(gameId, run) {
     const active = activeRuns.get(gameId)
@@ -92,7 +113,7 @@ export function apply(ctx) {
     const latest = anchor ?? await tavern.getTurnState({ gameId })
     const traceSessionId = clean(state?.traceSessionId)
     const [resolved, contextUsage] = await Promise.all([
-      inspectQueue(tavern, gameId, state.queue, latest),
+      readGuideQueue(gameId, state, latest),
       traceSessionId && typeof tavern.getTaskContext === 'function'
         ? tavern.getTaskContext({ gameId, sessionId: traceSessionId, selection: state.model }).catch(() => null)
         : null
@@ -200,7 +221,7 @@ export function apply(ctx) {
     const stories = await readStoryRange(tavern, gameId, seen + 1, before.turn)
     const context = { anchor, member: previous?.member ?? 'director-' + randomUUID(), history: 'conversation',
       storyTurn: stories.at(-1)?.turn ?? seen }
-    const currentQueue = await inspectQueue(tavern, gameId, state.queue, before)
+    const currentQueue = await readGuideQueue(gameId, state, before)
     const background = formatDirectorContext({
       turn: anchor.turn,
       stories,
@@ -242,7 +263,7 @@ export function apply(ctx) {
         taskSignal.throwIfAborted()
         const latest = await tavern.getTurnState({ gameId })
         taskSignal.throwIfAborted()
-        const resolved = await inspectQueue(tavern, gameId, currentState.queue, latest)
+        const resolved = await readGuideQueue(gameId, currentState, latest)
         if (position !== undefined) {
           if (!resolved.pending.length) return { ok: false, error: '当前没有待用的 Guide。' }
           if (!Number.isSafeInteger(position) || position < 1 || position > resolved.pending.length) {
@@ -306,7 +327,7 @@ export function apply(ctx) {
           stream.update({ toolStatus: '剧情已推进，未写入队列' })
           return { ok: false, error: '讨论期间剧情已推进，请按最新进度重新安排' }
         }
-        const existing = await inspectQueue(tavern, gameId, currentState.queue, latest)
+        const existing = await readGuideQueue(gameId, currentState, latest)
         const currentPending = existing.pending.slice()
         const rawItems = items !== undefined ? items : (typeof text === 'string' ? [text] : undefined)
         let nextPending, summary
@@ -352,9 +373,19 @@ export function apply(ctx) {
           stream.update({ toolStatus: 'Guide 队列校验失败' })
           return { ok: false, error: error.message }
         }
-        const nextQueue = await updateQueue(gameId, currentState, latest, nextPending)
-        taskSignal.throwIfAborted()
-        currentState = await save(gameId, { ...currentState, queue: nextQueue })
+        if (useSharedQueue) {
+          await tavern.setGuideQueue({ gameId, items: nextPending })
+          taskSignal.throwIfAborted()
+          if (currentState.queue) {
+            const cleaned = { ...currentState }
+            delete cleaned.queue
+            currentState = await save(gameId, cleaned)
+          }
+        } else {
+          const nextQueue = await updateQueue(gameId, currentState, latest, nextPending)
+          taskSignal.throwIfAborted()
+          currentState = await save(gameId, { ...currentState, queue: nextQueue })
+        }
         proposedQueue = nextPending
         lastEditSummary = summary
         stream.update({ toolStatus: summary })
@@ -556,6 +587,7 @@ export function apply(ctx) {
   tavern.guideSource({
     name: 'direction',
     async text({ gameId, turn, storyTurn = turn } = {}) {
+      if (useSharedQueue) return ''
       const phase = runs.get(gameId)?.phase
       if (phase === 'timeline' || phase === 'reset') return ''
       const { queue } = await read(gameId)
@@ -581,6 +613,16 @@ export function apply(ctx) {
     if (runs.has(gameId)) throw new Error('导演正在处理上一条操作')
     const entries = queueItems(items)
     return start(gameId, 'switch', null, async (state, signal) => {
+      if (useSharedQueue) {
+        await tavern.setGuideQueue({ gameId, items: entries, expectedUsed: used })
+        signal.throwIfAborted()
+        if (state.queue) {
+          const cleaned = { ...state }
+          delete cleaned.queue
+          return save(gameId, cleaned)
+        }
+        return state
+      }
       const latest = await tavern.getTurnState({ gameId })
       const queue = await updateQueue(gameId, state, latest, entries, used)
       signal.throwIfAborted()

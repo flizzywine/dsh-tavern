@@ -64,7 +64,8 @@ export function createWorldInfoHandler(options) {
           return true
         }
         const result = await books.edit(name, data, sessionId, req.headers?.['x-dsh-read-version'],
-          req.headers?.['x-dsh-copy-version'], req.headers?.['x-dsh-rename-version'])
+          req.headers?.['x-dsh-copy-version'], req.headers?.['x-dsh-rename-version'],
+          req.headers?.['x-dsh-native-worldinfo'] === 'v1')
         sendJson(res, 200, { ok: true, name, persisted: true, ...result },
           result._dshReadVersion ? { 'X-DSH-Read-Version': result._dshReadVersion } : {})
         return true

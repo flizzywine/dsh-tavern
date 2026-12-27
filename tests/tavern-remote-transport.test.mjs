@@ -63,7 +63,7 @@ async function signalHarness(format, { holdDisposal = false } = {}) {
       $stream(options) { return options },
     },
     get(name) {
-      assert.equal(name, 'remote.tavernSignals')
+      assert.ok(name === 'remote:tavernSignals' || name === 'remote.tavernSignals', `unexpected service lookup: ${name}`)
       return { follow(ids, signal) { follows.push({ ids: Array.from(ids), signal }); return [] } }
     },
     provide(name, value) { assert.equal(name, 'tavernSessionSignals'); provided = value },
@@ -449,6 +449,7 @@ test('the host mux carries a stage direction read only when it is readOnly, thro
   const chat={id:'chat-1'}
   const stage=createStageRequests({
     chatForSession:async()=>chat, readRoundView:async()=>chat,
+    assetRuntime:{},
     requestPerformance:{stage:(_name,run)=>run()},
     stageDirector:{get:async(_chat,turn,_config,options)=>{director.push({turn,readOnly:options?.readOnly===true});return {status:'done',turn}}},
   })

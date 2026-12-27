@@ -10,7 +10,8 @@ import path from 'node:path'
 // Save upgrade, host patch, app update and diagnostics requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
 export function createMaintenanceHandlers(deps) {
-  const { TAVERN_PACKAGE_VERSION, agentRegistry, applicationUpdater, attachPlayChatDebug,
+  const { TAVERN_PACKAGE_VERSION, agentRegistry, applicationUpdater, attachPlayChatDebug, detachPlayChat,
+    getLinkedPlayChatState, setLinkedPlayChatGuideQueue,
     backgroundAgentRunner, chatForSession, chatHeaderForSession, compatibilityDiagnostics, ctx,
     displayRuntimeCaptures, exportTavernLogs, hostCompatibility, llm, modelRequestLog, modelSelection,
     mvuDiagnostics, offlineUpdateUploads, pluginApi, preparedSaveSessions, readChat, readChatCard, readSessionMap,
@@ -281,7 +282,18 @@ export function createMaintenanceHandlers(deps) {
       return { card: { path: sourceChat.cardPath, name: card.name }, chatId: sourceChat.id }
     },
     async attachPlayChatDebug(args) {
-      return { reference: await attachPlayChatDebug(args && args.targetSessionId, args && args.sourceSessionId, args && args.turn, { replace: args && args.replace === true }) }
+      const reference = await attachPlayChatDebug(args && args.targetSessionId, args && args.sourceSessionId, args && args.turn, { replace: true, title: args && args.title })
+      const state = typeof getLinkedPlayChatState === 'function' ? await getLinkedPlayChatState(args && args.targetSessionId) : null
+      return { reference, ...(state || {}) }
+    },
+    async detachPlayChat(args) {
+      return await detachPlayChat(args && args.targetSessionId)
+    },
+    async getLinkedPlayChat(args) {
+      return await getLinkedPlayChatState(args && args.sessionId)
+    },
+    async setLinkedPlayChatGuideQueue(args) {
+      return await setLinkedPlayChatGuideQueue(args && args.sessionId, args && args.items, { expectedUsed: args && args.expectedUsed })
     },
     async captureDisplayRuntime(args) {
       return await displayRuntimeCaptures.capture(args && args.sessionId, args && args.turn, args && args.partIndex, args && args.runtime)

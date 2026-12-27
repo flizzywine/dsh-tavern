@@ -132,6 +132,8 @@ for (const failure of ['create', 'flush', 'plugins', 'publish']) test('import co
   await assert.rejects(h.run(archive()), /failed/)
   assert.ok(h.calls.includes('remove-chat'))
   assert.ok(h.calls.includes('rollback'))
+  // A failure before acquisition gives us no authority to remove or detach a session.
+  assert.equal(h.calls.includes('detach'), failure !== 'create')
   assert.equal(h.calls.includes('remove-session'), failure !== 'create')
   assert.equal(h.calls.includes('dispose'), failure !== 'create')
   if (failure !== 'publish') assert.equal(h.calls.includes('publish'), false)

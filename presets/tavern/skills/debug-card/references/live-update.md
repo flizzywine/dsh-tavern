@@ -11,7 +11,7 @@
 
 ## 变量迁移声明
 
-写在人物卡 `extensions.dsh_tavern.stateMigrations`，用 `tavern_update_card` 的 rawOperations 修改。V2/V3 原始文件通常是 `/data/extensions/dsh_tavern/stateMigrations`，先读原始结构确认。保留已有声明，新迁移用新 id；已执行过的 id 内容不能再改。
+写在人物卡 `extensions.dsh_tavern.stateMigrations`，用 `tavern_json`（`action: "patch"`）修改。V2/V3 原始文件通常是 `/raw/data/extensions/dsh_tavern/stateMigrations`，先读原始结构确认。保留已有声明，新迁移用新 id；已执行过的 id 内容不能再改。
 
 ```json
 [

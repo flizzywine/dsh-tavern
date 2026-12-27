@@ -69,6 +69,34 @@ function stripDisallowedBackgroundSystemSections(message) {
   }
 }
 
+function isCompletePersona(message) {
+  const { source, content } = message || {}
+  return message?.role === 'system' && source?.kind === 'system-prompt' && source.complete === true &&
+    Array.isArray(content) && content.every(block => block?.type === 'text') &&
+    Array.isArray(source.sections) && source.sections.length > 0 &&
+    source.sections.every(section => section.name === 'deployment:persona' && section.state === 'active' &&
+      Number.isInteger(section.contentIndex) && content[section.contentIndex]?.type === 'text')
+}
+
+function projectSettlementPersona(messages) {
+  const first = messages.findIndex(isCompletePersona)
+  if (first === -1) return messages
+  const last = messages.findLastIndex(isCompletePersona)
+  const current = messages[last]
+  if (first === last && current.content.length === 1) return messages
+
+  // Keep the latest complete persona in the original system position. DSH
+  // surface updates and their notices remain available for replay and rewind.
+  const { noticeIndex: _notices, ...section } = current.source.sections.at(-1)
+  const projected = {
+    ...current,
+    content: [current.content[section.contentIndex]],
+    source: { ...current.source, sections: [{ ...section, contentIndex: 0 }] }
+  }
+  return messages.flatMap((message, index) =>
+    index === first ? [projected] : isCompletePersona(message) ? [] : [message])
+}
+
 function filterBackgroundMessages(messages, input) {
   const result = []
   let changed = false
@@ -584,6 +612,15 @@ export function createBackgroundAgentTask(options) {
         }).filter(function (dispose) { return typeof dispose === 'function' })
       }
       state.refreshConfiguredTools()
+      // Project complete settlement snapshots before Tavern's preset and request-log hooks.
+      childCtx.on('llm/stream', function (request, next) {
+        if (request?.sessionId === state.session?.id && state.input.task === 'settlement' &&
+            request.purpose === undefined && Array.isArray(request.messages)) {
+          const messages = projectSettlementPersona(request.messages)
+          if (messages !== request.messages) return childCtx.llm.stream({ ...request, messages })
+        }
+        return next()
+      }, { global: true, prepend: true })
       // Enforce message allowlist at the LLM boundary as well so resumed resident background
       // sessions drop any legacy host-injected reminders (e.g., PTC notices or working-directory contexts).
       childCtx.on('llm/stream', function (request, next) {

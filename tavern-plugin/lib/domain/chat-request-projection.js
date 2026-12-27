@@ -1,6 +1,6 @@
 import { isCompactionCheckpoint } from './compaction-checkpoint.js'
 import { cardSystemPromptSnapshot, CARD_SYSTEM_PROMPT_SECTION } from './card-system-prompt.js'
-import { isProducerSource, isSystemPromptSource, sourceProducerName } from './message-source.js'
+import { isProducerSource, sourceProducerName } from './message-source.js'
 import { legacyMessageUid } from './message-uid.js'
 import { projectPlayerContent } from './player-input-content.js'
 import { promptSection, promptSectionBody } from './prompt-section.js'

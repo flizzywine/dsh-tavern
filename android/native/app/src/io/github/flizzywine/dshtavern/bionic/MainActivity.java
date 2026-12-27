@@ -2310,6 +2310,8 @@ public final class MainActivity extends Activity {
         final boolean installed = item.optBoolean("installed", false);
         final long size = item.optLong("size", 0);
         boolean downgrade = activeId != null && !activeId.isEmpty() && compareSemverSimple(ver, activeId) < 0;
+        boolean restorePre04Storage = activeId != null && compareSemverSimple(activeId, "0.4.0-0") >= 0
+                && compareSemverSimple(ver, "0.4.0-0") < 0;
 
         StringBuilder msg = new StringBuilder();
         if (installed) {
@@ -2326,15 +2328,20 @@ public final class MainActivity extends Activity {
             msg.append("\n\n⚠ 提示：正在切换到更低版本的 DSH 运行时（").append(activeId).append(" → ").append(ver)
                     .append("）。建议先点「先救援存档」导出一份备份，以防高版本写入的新配置或实验特性不兼容旧版。");
         }
+        if (restorePre04Storage) {
+            msg.append("\n\n将先归档当前工作区和定时任务，再恢复本次升级对应的已校验备份。")
+                    .append("升级后在这两类存储中新增的内容会保留在归档中。找不到匹配备份时会停止切换。");
+        }
 
         AlertDialog.Builder b = dialogBuilder()
                 .setTitle(downgrade ? "确认降级 DSH 运行环境？" : (installed ? "切换 DSH 运行环境" : "下载并切换 DSH 运行环境"))
                 .setMessage(msg.toString())
-                .setPositiveButton(installed ? "开始切换" : "下载并切换", (d, w) -> {
+                .setPositiveButton(restorePre04Storage ? "确认恢复备份并降级" : (installed ? "开始切换" : "下载并切换"), (d, w) -> {
                     runtimeReportShownAt = TavernService.runtimeReportAt;
                     showLauncher = true;
                     Intent intent = TavernService.intent(this, TavernService.ACTION_RUNTIME_SWITCH);
                     intent.putExtra(TavernService.EXTRA_RUNTIME_ID, id);
+                    intent.putExtra(TavernService.EXTRA_RESTORE_PRE_04_STORAGE, restorePre04Storage);
                     if (!installed) intent.putExtra(TavernService.EXTRA_RUNTIME_JSON, item.toString());
                     startForegroundService(intent);
                     render();

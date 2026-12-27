@@ -42,6 +42,10 @@ test('MainActivity wires bottom About button right after footerText and opens Ab
 
 test('AboutDialog and THIRD_PARTY_NOTICES cover required attributions and legal clauses in zh/en', () => {
   for (const needle of [
+    'dsh-better-sidebar',
+    'https://github.com/omdsh-dev/DSH-better-sidebar',
+    'dsh-pocket',
+    'https://github.com/shaobeichen/dsh-pocket',
     'dsh-web-mobile',
     'https://github.com/mexiaosqwq/dsh-web-mobile',
     'dsh-agy-link',
@@ -50,6 +54,9 @@ test('AboutDialog and THIRD_PARTY_NOTICES cover required attributions and legal 
     'ST-Prompt-Template',
     'MagVarUpdate',
     'DeepSeek Harness (DSH)',
+    'Flexoki',
+    'PixiJS',
+    'sharp',
     'Termux',
     'AGPL-3.0',
   ]) {

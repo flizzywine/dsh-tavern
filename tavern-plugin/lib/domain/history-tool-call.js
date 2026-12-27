@@ -450,16 +450,6 @@ export function historyLayoutOf(value) {
   }
 }
 
-/** The experiment switch: a plain word in a file, so one restart covers every arm. */
-export function readHistoryLayoutFile(file) {
-  if (str(file) === '') return 'story'
-  try {
-    return historyLayoutOf(readFileSync(file, 'utf8')).name
-  } catch {
-    return 'story'
-  }
-}
-
 /** Explicit file override reader: returns null when unset or missing so UI settings apply. */
 export function readHistoryLayoutOverrideFile(file) {
   if (str(file) === '') return null

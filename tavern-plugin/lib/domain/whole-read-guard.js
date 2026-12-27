@@ -56,7 +56,7 @@ export function createWholeReadGuard({ mode = 'warn', logger = console, minFloor
 }
 
 // Per-turn host events. Their handlers, and the work those handlers start, run marked.
-const TURN_EVENTS = new Set(['agent/pre-step', 'agent/request', 'agent/request-error', 'agent/turn-stopping',
+const TURN_EVENTS = new Set(['agent/pre-step', 'agent/request', 'agent/request-finish', 'agent/request-error', 'agent/turn-stopping',
   'agent/error', 'agent/status', 'system-prompt/assemble', 'llm/stream', 'session/event'])
 
 /** The plugin context with per-turn hook handlers marked; everything else is the host's own. */

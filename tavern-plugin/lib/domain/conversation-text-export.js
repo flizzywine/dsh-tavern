@@ -126,14 +126,6 @@ function storyTurn(message) {
 /** Story turns whose illustration belongs in the export, in reading order. */
 import { pluginAnchorInsertion } from './plugin-text-segments.js'
 
-export function conversationStoryTurns(chat) {
-  const turns = []
-  for (const message of Array.isArray(chat?.messages) ? chat.messages : []) {
-    if (message?.role === 'assistant' && storyTurn(message) > 0 && !turns.includes(storyTurn(message))) turns.push(storyTurn(message))
-  }
-  return turns
-}
-
 /**
  * The story as Markdown: player turns as quotes, story text as paragraphs, and each
  * turn's illustration linked right after its text. `images` maps a story turn to the

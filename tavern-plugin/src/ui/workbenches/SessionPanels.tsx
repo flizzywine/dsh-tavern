@@ -12,53 +12,6 @@ function SessionPage({ children, ...props }: ComponentProps<typeof PanelPage>) {
   return <TavernUiRoot><PanelPage {...props}>{children}</PanelPage></TavernUiRoot>
 }
 
-function GraphBookTools(p: {
-  global: boolean; count: number; bookScope: string; setBookScope: (value: string) => void
-  entryFilter: string; setEntryFilter: (value: string) => void
-  entryQuery: string; setEntryQuery: (value: string) => void
-}) {
-  const label = t('storyGraphPanel.161909ad', '搜索条目标题、关键词或正文…')
-  const filters = [
-    ['all', t('common.778fc8f9', '全部')], ['constant', t('common.08a4dc38', '常驻')],
-    ['keyword', t('storyGraphPanel.cc1b21e8', '关键词')], ['initvar', '[initvar]'], ['mvu_update', '[mvu_update]'],
-  ]
-  return <Stack gap={8}>
-    {!p.global && <Segmented fullWidth size="sm" value={p.bookScope} onValueChange={p.setBookScope}
-      aria-label={t('storyGraphPanel.865e6a32', '世界书内容')} options={[
-        { value: 'stage', label: t('storyGraphPanel.7b21af16', '本阶段世界书（' + p.count + '）', { p0: p.count }) },
-        { value: 'effective', label: t('storyGraphPanel.17cb401a', '本阶段完整生效（全局 + 阶段）') },
-      ]} />}
-    <Toolbar wrap={false} leading={<SearchInput value={p.entryQuery} label={label} placeholder={label}
-      onChange={event => p.setEntryQuery(event.target.value)} onClear={() => p.setEntryQuery('')} />}
-      trailing={<Select aria-label={t('common.51543d15', '筛选条目')} value={p.entryFilter}
-        options={filters.map(([value, label]) => ({ value, label }))} onValueChange={p.setEntryFilter} />} />
-  </Stack>
-}
-
-function GraphStatus({ loading, error, openCard, refresh }: {
-  loading: boolean; error: string; openCard: () => void; refresh: () => void
-}) {
-  const title = t('common.77141e85', '剧情图')
-  return <SessionPage>
-    <PanelHeader title={title}>
-      <IconButton name="refresh" size="sm" label={t('common.38108eaa', '刷新')} onClick={refresh} disabled={loading} />
-    </PanelHeader>
-    {loading ? <PanelSkeleton label={t('storyGraphPanel.7c4e8dcf', '正在读取剧情图…')} />
-      : error ? <Alert tone="error" role="alert">{error}</Alert>
-      : <EmptyState title={t('storyGraphPanel.86c13fe4', '暂无剧情图人物卡')}
-          description={t('storyGraphPanel.766b5f5a', '当前会话与人物卡库中还没有包含多阶段剧情图（x_dsh_story_graph）的卡片。导入支持剧情图的 .dshcard 后，这里将显示剧情图。')}
-          action={<Button onClick={openCard}>{t('storyGraphPanel.8b4810c0', '前往人物卡库 ↗')}</Button>} />}
-  </SessionPage>
-}
-
-function GraphHeader({ title, mode, summary, children }: { title: string; mode: string; summary: string; children: ReactNode }) {
-  return <Stack gap={8}>
-    <PanelHeader title={title}><Badge>{mode}</Badge></PanelHeader>
-    <Text variant="caption" tone="secondary">{summary}</Text>
-    <Inline gap={8}>{children}</Inline>
-  </Stack>
-}
-
 function GalleryHeader(p: {
   count: number; ready: boolean; failed: boolean; busy: boolean; picking: boolean; selected: number
   refresh: () => void; begin: () => void; finish: () => void; toggleAll: () => void; remove: () => void
@@ -94,13 +47,13 @@ function ContextTools(p: {
 
 function HistoryTools(p: {
   query: string; setQuery: (value: string) => void; checked: boolean; mixed: boolean; disabled: boolean
-  toggle: () => void; children: ReactNode
+  toggle: () => void; children: ReactNode; picking?: boolean
 }) {
   return <TavernUiRoot><Stack gap={8} padding={12}>
     <Toolbar wrap={false}
       leading={<SearchInput label={t('sidebar.11b93c0d', '搜索会话')} value={p.query} placeholder={t('sidebar.a89c91c2', '搜索对话')}
         onChange={event => p.setQuery(event.target.value)} onClear={() => p.setQuery('')} />}
-      trailing={<Checkbox label={t('common.3e44b2a9', '全选')} aria-label={t('sidebar.d96a34b4', '全选筛选结果')}
+      trailing={!p.picking && <Checkbox label={t('common.3e44b2a9', '全选')} aria-label={t('sidebar.d96a34b4', '全选筛选结果')}
         disabled={p.disabled} checked={p.checked} indeterminate={p.mixed} onCheckedChange={p.toggle} />} />
     <Inline gap={8} wrap>{p.children}</Inline>
   </Stack></TavernUiRoot>
@@ -146,4 +99,4 @@ function OpeningField({ field: f, value, disabled, onChange, options, budget }: 
   return <Field label={label} description={f.help}>{renderControl()}</Field>
 }
 
-export const SessionPanels = { SessionPage, GraphBookTools, GraphStatus, GraphHeader, GalleryHeader, ContextTools, HistoryTools, OpeningField }
+export const SessionPanels = { SessionPage, GalleryHeader, ContextTools, HistoryTools, OpeningField }

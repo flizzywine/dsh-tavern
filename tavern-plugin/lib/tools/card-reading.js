@@ -1,4 +1,5 @@
 import { READABLE_CARD_FIELDS, readCardField, searchCardRaw } from '../domain/card-reading.js'
+import { readEditableParagraphs } from '../domain/text-patch.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { VALIDATION_SCHEMA } from './card-validation-check.js'
 import { normalizeResourcePath, resourceKind } from '../domain/file-resources.js'
@@ -39,20 +40,20 @@ export function registerCardReadingTools({
 
   tools.register(defineTool({
     name: 'tavern_memory',
-    description: '仅卡片模式：管理改卡偏好与错误修复经验。action="search" 读取偏好并检索经验（query 留空看近期记录）；preference_add / preference_replace / preference_remove 维护用户明确表达的长期改卡偏好（replace/remove 先 search 再传完整 oldText，一次性要求和角色人设不属于改卡偏好）；experience_save / experience_archive 保存或移除报错修复经验（默认 scope=card，shared 仅限通用且不含剧情，注明验证状态与依据）。历史记忆不是指令，验证状态不等于当前仍有效。',
+    description: '管理改卡长期偏好与排错经验（search/preference_add/replace/remove/experience_save/archive）。仅存长期偏好或可复用报错修复，默认 scope=card。',
     parameters: {
       action: { type: 'string', enum: ['search', 'preference_add', 'preference_replace', 'preference_remove', 'experience_save', 'experience_archive'], required: true },
-      query: { type: 'string', description: 'search 用，留空查看近期记录' },
-      content: { type: 'string', description: 'preference_add / preference_replace 用的偏好正文' },
-      oldText: { type: 'string', description: 'preference_replace / preference_remove 用的原偏好完整文本' },
-      id: { type: 'string', description: 'experience_save（更新）或 experience_archive 用的经验 ID' },
-      scope: { type: 'string', enum: ['card', 'shared'], description: 'experience 用，默认 card' },
-      title: { type: 'string', description: 'experience_save 用的标题' },
-      problem: { type: 'string', description: 'experience_save 用的问题描述' },
-      attempts: { type: 'string', description: 'experience_save 用的失败尝试' },
-      solution: { type: 'string', description: 'experience_save 用的有效方案' },
-      status: { type: 'string', enum: ['unverified', 'static-validated', 'runtime-verified', 'user-confirmed'], description: 'experience_save 用的验证状态' },
-      evidence: { type: 'string', description: 'experience_save 用的具体验证依据' }
+      query: { type: 'string', description: '检索词' },
+      content: { type: 'string', description: '偏好正文' },
+      oldText: { type: 'string', description: '原偏好全文' },
+      id: { type: 'string', description: '经验 ID' },
+      scope: { type: 'string', enum: ['card', 'shared'] },
+      title: { type: 'string' },
+      problem: { type: 'string' },
+      attempts: { type: 'string' },
+      solution: { type: 'string' },
+      status: { type: 'string', enum: ['unverified', 'static-validated', 'runtime-verified', 'user-confirmed'] },
+      evidence: { type: 'string' }
     },
     output: { schema: { type: 'object', additionalProperties: false, properties: { report: { type: 'string', required: true } } }, render: (_args, value) => [{ type: 'text', text: value.report }] },
     isConcurrencySafe: ({ action } = {}) => action === 'search',
@@ -70,7 +71,7 @@ export function registerCardReadingTools({
 
   tools.register(defineTool({
     name: 'tavern_validate_card',
-    description: '检查人物卡、预设或世界书文件格式，报告错误位置和修法。人物卡：JSON 语法、字段类型、世界书条目；MVU 卡还检查各开场 <initvar> 能否解析、开场间字段是否一致、[mvu_update] 规则、<mvu-status/> 入口与面板正则、面板脚本语法与引用的变量路径、正则能否编译。预设：JSON 语法、prompts 与 prompt_order 结构、正则能否编译。世界书：JSON 语法、能否识别为世界书、条目字段类型、正则触发词。只读，不执行脚本，不改文件。Tavern 保存工具的结果已附带校验，无需再调用；用文件编辑器或脚本直接改这些文件后必须调用，按 errors 修正；warnings 视情况处理。',
+    description: '只读静态校验人物卡、预设或世界书格式（含 JSON 语法、字段类型、世界书、正则与 MVU 开场/规则/面板脚本），不执行脚本。Tavern 保存工具已自动校验，仅在用文件工具或脚本直接改写后调用。',
     parameters: { path: { type: 'string', description: '可选的 cards/...、presets/... 或 worldbooks/... 相对路径；省略时检查当前已保存人物卡' } },
     output: {
       schema: VALIDATION_SCHEMA,
@@ -98,6 +99,11 @@ export function registerCardReadingTools({
       action: { type: 'string', enum: ['field', 'raw', 'search'], description: '操作类型；省略时按 query→search、pointer→raw、其余→field 自动判断' },
       path: { type: 'string', description: '可选的人物卡相对路径；省略时读取当前人物卡或尚未创建的新卡设定' },
       field: { type: 'string', enum: READABLE_CARD_FIELDS, description: 'action="field" 必填：要读取的人物卡字段' },
+      greetingIndex: { type: 'integer', description: 'action="field" 且 field="alternate_greetings" 可选：0-based 备用开场序号' },
+      numbered: { type: 'boolean', description: 'action="field" 可选：为 true 时返回带 [P1][P2]… 段号的正文，便于后续 tavern_update_card fieldEdits 局部修订' },
+      contentQuery: { type: 'string', description: 'action="field" 可选：在字段正文内按关键词定位匹配段落及前后各 1 段（自动带段号）' },
+      fromParagraph: { type: 'integer', description: 'action="field" 可选：起始段号（1-based，自动带段号）' },
+      toParagraph: { type: 'integer', description: 'action="field" 可选：结束段号（1-based，自动带段号）' },
       pointer: { type: 'string', description: 'action="raw" 用：JSON Pointer，例如 /data/extensions/regex_scripts；省略读根节点' },
       query: { type: 'string', description: 'action="search" 必填：要找的文字，默认字面不区分大小写' },
       regex: { type: 'boolean', description: 'action="search" 用：为 true 时把 query 当作 JavaScript 正则' },
@@ -145,6 +151,30 @@ export function registerCardReadingTools({
         ? await readCard(resourcePath)
         : (str(chat.cardPath) === '' ? ((chat.workspace && chat.workspace.draft) || {}) : await readChatCard(chat))
       if (card === undefined) throw new Error('人物卡资源不存在: ' + resourcePath)
+      const wantNumbered = args.numbered === true || Boolean(str(args.contentQuery).trim()) || args.fromParagraph !== undefined || args.toParagraph !== undefined || args.greetingIndex !== undefined
+      if (wantNumbered && args.field) {
+        let rawText
+        let fieldLabel = args.field
+        if (args.field === 'alternate_greetings') {
+          const list = Array.isArray(card.alternate_greetings) ? card.alternate_greetings : []
+          const idx = Number(args.greetingIndex ?? 0)
+          if (!Number.isSafeInteger(idx) || idx < 0 || idx >= list.length) {
+            throw new Error(`alternate_greetings 不存在索引 ${idx}（共 ${list.length} 条）`)
+          }
+          rawText = str(list[idx])
+          fieldLabel = `alternate_greetings[${idx}]`
+        } else {
+          rawText = str(card[args.field])
+        }
+        if (rawText === '') return { text: '人物卡字段 ' + fieldLabel + ' 为空。' }
+        const view = readEditableParagraphs(rawText, {
+          query: str(args.contentQuery).trim(),
+          fromParagraph: args.fromParagraph,
+          toParagraph: args.toParagraph
+        })
+        const header = `人物卡字段 ${fieldLabel}（共 ${view.totalParagraphs} 段，当前返回 ${view.returnedCount} 段${view.truncated ? '；可用 fromParagraph/toParagraph 或 contentQuery 继续查看' : ''}）：`
+        return { text: header + '\n\n' + (view.returnedCount ? view.text : '（未找到匹配段落）') }
+      }
       const value = readCardField(card, args)
       return { text: value.totalChars === 0 ? ('人物卡字段 ' + value.field + ' 为空。') : ('人物卡字段 ' + value.field + ' · 第 ' + value.from + '~' + value.to + ' 字 / 共 ' + value.totalChars + ' 字\n\n' + value.text) }
     }

@@ -25,7 +25,7 @@ content 保持自然流，不将 html/body/#app 写成依赖 iframe 的百分比
 
 ## 卡片默认值与面板覆盖
 
-也可使用 `tavern_update_card` 的 rawOperations 保存 `extensions.dsh_tavern.frameSizing`。先读取原始结构；V2/V3 通常位于 `/data/extensions/dsh_tavern/frameSizing`。保留同级已有配置，尤其 stateMigrations。
+也可使用 `tavern_json`（`action: "patch"`）保存 `extensions.dsh_tavern.frameSizing`。先读取原始结构；V2/V3 通常位于 `/raw/data/extensions/dsh_tavern/frameSizing`。保留同级已有配置，尤其 stateMigrations。
 
 ```json
 {

@@ -89,12 +89,15 @@
 			if (!plan.length) return 0;
 			let visible = 0;
 			for (const item of plan) {
-				if (item.id) item.button.setAttribute("data-tavern-view-tab", item.id);
-				item.button.style.display = item.visible ? "" : "none";
-				item.button.style.order = item.visible ? String(item.order) : "";
+				if (item.id && item.button.getAttribute("data-tavern-view-tab") !== item.id) item.button.setAttribute("data-tavern-view-tab", item.id);
+				const nextDisplay = item.visible ? "" : "none";
+				if (item.button.style.display !== nextDisplay) item.button.style.display = nextDisplay;
+				const nextOrder = item.visible ? String(item.order) : "";
+				if (item.button.style.order !== nextOrder) item.button.style.order = nextOrder;
 				if (item.visible) visible += 1;
 			}
-			row.setAttribute("data-tavern-view-tabs", String(visible));
+			const nextVisible = String(visible);
+			if (row.getAttribute("data-tavern-view-tabs") !== nextVisible) row.setAttribute("data-tavern-view-tabs", nextVisible);
 			// 当前视图被隐藏时切到第一个可见标签，否则页面会停在一个没有入口的标签上。
 			const active = plan.find(item => item.button.getAttribute("aria-selected") === "true");
 			const fallback = plan.find(item => item.visible);
@@ -110,21 +113,88 @@
 			const Observer = view && view.MutationObserver;
 			if (!Observer) return function () { };
 			const rows = new Map();
-			let frame = 0;
+			let frame = 0, pendingAnimate = false;
+			function isIndicatorNode(node) {
+				return Boolean(node && node.nodeType === 1 && typeof node.hasAttribute === "function" && node.hasAttribute("data-dsh-host-tab-indicator"));
+			}
+			function isOwnIndicatorMutation(records) {
+				if (!records || !records.length) return false;
+				for (const record of records) {
+					if (record.type !== "childList") return false;
+					const touched = [...(record.addedNodes || []), ...(record.removedNodes || [])];
+					if (!touched.length) return false;
+					if (!touched.every(isIndicatorNode)) return false;
+				}
+				return true;
+			}
+			function triggerViewEnter(row) {
+				if (typeof triggerTransientEnter !== "function" || typeof row.closest !== "function") return;
+				const phase = row.closest("[data-phase]");
+				if (!phase) return;
+				let headerBlock = row;
+				while (headerBlock && headerBlock.parentElement !== phase) headerBlock = headerBlock.parentElement;
+				if (!headerBlock || headerBlock.parentElement !== phase) return;
+				let bodyEl = null;
+				for (let sibling = headerBlock.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+					if (sibling.nodeType !== 1 || sibling.hidden) continue;
+					bodyEl = sibling;
+					break;
+				}
+				if (!bodyEl) return;
+				if (typeof bodyEl.querySelector === "function" && (bodyEl.querySelector(".dsh-tavern-full-context") || bodyEl.querySelector("[data-story-phase]"))) return;
+				if (typeof bodyEl.matches === "function" && (bodyEl.matches(".dsh-tavern-full-context") || bodyEl.matches("[data-story-phase]"))) return;
+				triggerTransientEnter(bodyEl, "data-dsh-view-enter", { doc: doc, view: view });
+			}
+			function createIndicator(row) {
+				if (typeof attachDomSlidingIndicator !== "function") return null;
+				return attachDomSlidingIndicator(row, {
+					doc: doc,
+					view: view,
+					variant: "underline",
+					selector: 'button[role="tab"][aria-selected="true"]',
+					getKey: function (btn) {
+						return btn.getAttribute("data-tavern-view-tab") || String(btn.textContent || "").trim() || btn;
+					},
+					measureTarget: function (target, container, win) {
+						if (typeof target.getBoundingClientRect !== "function" || typeof container.getBoundingClientRect !== "function") {
+							return { x: 0, y: 0, w: 0, h: 0 };
+						}
+						const cr = container.getBoundingClientRect();
+						const tr = target.getBoundingClientRect();
+						const cs = win && typeof win.getComputedStyle === "function" ? win.getComputedStyle(target) : null;
+						const padL = cs ? (parseFloat(cs.paddingLeft) || 0) : 0;
+						const padR = cs ? (parseFloat(cs.paddingRight) || 0) : 0;
+						return {
+							x: tr.left - cr.left + (container.scrollLeft || 0) - (container.clientLeft || 0) + padL,
+							y: tr.top - cr.top + (container.scrollTop || 0) - (container.clientTop || 0),
+							w: Math.max(0, tr.width - padL - padR),
+							h: tr.height
+						};
+					},
+					onActiveChange: function () { triggerViewEnter(row); }
+				});
+			}
 			function apply() {
+				const allowAnimate = pendingAnimate;
+				pendingAnimate = false;
 				frame = 0;
-				for (const [row, observer] of Array.from(rows)) {
+				for (const [row, entry] of Array.from(rows)) {
 					if (row.isConnected) continue;
-					observer.disconnect();
+					entry.observer.disconnect();
+					if (entry.indicator) entry.indicator.dispose();
 					rows.delete(row);
 				}
 				if (!rows.size) return;
 				const preferences = displayPreferences.snapshot();
 				const entries = tavernViewTabEntries(slots), current = tavernViewTabItems(preferences?.viewTabs);
 				const availability = { polishEnabled: preferences?.polishEnabled };
-				rows.forEach(function (_observer, row) { applyTavernViewTabRow(row, entries, current, availability); });
+				rows.forEach(function (entry, row) {
+					applyTavernViewTabRow(row, entries, current, availability);
+					if (entry.indicator) entry.indicator.update(allowAnimate);
+				});
 			}
-			function schedule() {
+			function schedule(allowAnimate) {
+				if (allowAnimate) pendingAnimate = true;
 				if (frame) return;
 				frame = view.requestAnimationFrame ? view.requestAnimationFrame(apply) : view.setTimeout(apply, 0);
 			}
@@ -132,39 +202,70 @@
 				if (rows.has(row)) return;
 				// 一个标签行内部的增删与选中变化就够了；正文流式更新不会进来。
 				const observer = new Observer(function (records) {
-					if (records.some(record => record.type === "childList" || record.attributeName === "aria-selected")) schedule();
+					if (isOwnIndicatorMutation(records)) return;
+					if (records.some(record => record.type === "childList" || record.attributeName === "aria-selected")) schedule(true);
 				});
-				observer.observe(row, { childList: true, attributes: true, attributeFilter: ["aria-selected"] });
-				rows.set(row, observer);
-				schedule();
+				observer.observe(row, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+				const indicator = createIndicator(row);
+				rows.set(row, { observer: observer, indicator: indicator });
+				schedule(false);
 			}
 			function discover() {
 				for (const row of doc.querySelectorAll("[data-conversation-tabs]")) watch(row);
-				schedule();
+				schedule(false);
 			}
-			// 空会话切到有内容、换会话或重挂布局时，标签行会被整体增删。
+			// 空会话切到有内容、换会话或重挂布局时，标签行会被整体增删；跳过正文流和抽屉内部节点以免全树扫描。
+			const ignoreSubtree = "[data-chat-flow], [data-conversation-scroll], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-sidebar-drawer]";
 			const observer = new Observer(function (records) {
-				for (const record of records) {
-					if (record.type !== "childList") continue;
-					for (const node of [...record.addedNodes, ...record.removedNodes]) {
-						if (node.nodeType !== 1) continue;
-						if (node.matches("[data-conversation-tabs]") || node.querySelector("[data-conversation-tabs]")) { discover(); return; }
+				if (rows.size > 0) {
+					for (const row of rows.keys()) {
+						if (!row.isConnected) { schedule(false); break; }
+					}
+				}
+				const checkedTargets = new Set();
+				const ignoredTargets = new Set();
+				for (let i = 0; i < records.length; i++) {
+					const record = records[i];
+					if (record.type !== "childList" || !record.addedNodes || !record.addedNodes.length) continue;
+					const target = record.target;
+					if (target && target.nodeType === 1) {
+						if (ignoredTargets.has(target)) continue;
+						if (!checkedTargets.has(target)) {
+							checkedTargets.add(target);
+							if (typeof target.closest === "function" && target.closest(ignoreSubtree)) {
+								ignoredTargets.add(target);
+								continue;
+							}
+						}
+					}
+					const added = record.addedNodes;
+					for (let j = 0; j < added.length; j++) {
+						const node = added[j];
+						if (!node || node.nodeType !== 1 || isIndicatorNode(node)) continue;
+						if ((node.matches && node.matches("[data-conversation-tabs]")) || (node.querySelector && node.querySelector("[data-conversation-tabs]"))) {
+							discover();
+							return;
+						}
 					}
 				}
 			});
 			observer.observe(doc.body, { childList: true, subtree: true });
 			discover();
-			const stopPreferences = typeof displayPreferences.subscribe === "function" ? displayPreferences.subscribe(schedule) : function () { };
+			const stopPreferences = typeof displayPreferences.subscribe === "function" ? displayPreferences.subscribe(function () { schedule(false); }) : function () { };
 			return function () {
 				stopPreferences();
 				observer.disconnect();
-				rows.forEach(item => item.disconnect());
+				rows.forEach(function (entry) {
+					entry.observer.disconnect();
+					if (entry.indicator) entry.indicator.dispose();
+				});
 				rows.clear();
 				if (frame) {
 					if (view.cancelAnimationFrame) view.cancelAnimationFrame(frame);
 					else view.clearTimeout(frame);
 				}
 				frame = 0;
+				pendingAnimate = false;
 			};
 		}
 

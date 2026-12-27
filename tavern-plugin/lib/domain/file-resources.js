@@ -126,7 +126,7 @@ export function createFileResourceStore(options = {}) {
     fault: options.mutationFault
   })
 
-  const bindings = createResourceBindings({ dataRoot, durableFiles, absolute, list, normalizeResourcePath })
+  const bindings = createResourceBindings({ dataRoot, durableFiles, absolute, list, normalizeResourcePath, readWorldbookCommit: options.readWorldbookCommit })
   const { globalWorldBookSources, setGlobalWorldBook, bindMaterial, unbindMaterial, bindWorldBook, bindWorldBooks,
     unbindWorldBook, worldBookBindingForCard, scriptForCard, scriptBindingsForCards, cardsForMaterial, legacyScriptForCard,
     styleReferenceBindings, styleReferenceForCard, setGlobalStyleReference, setCardStyleReference, setBookStyleReferenceCards } = bindings

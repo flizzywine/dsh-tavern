@@ -205,7 +205,7 @@ export function createTavernPluginApi(deps) {
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1,
-    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
+    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
@@ -224,6 +224,7 @@ export function createTavernPluginApi(deps) {
     ...(deps.readCharacterDesign && deps.saveCharacterDesign && deps.removeCharacterDesign ? { characterDesignTools: 1 } : {}),
     ...(deps.narrativeDamper ? { narrativeDamper: 1 } : {}),
     ...(deps.worldBooks ? { worldbookEntryControl: 1 } : {}),
+    ...(typeof deps.worldBooks?.read === 'function' ? { boundWorldbookEntries: 1 } : {}),
     ...(deps.readReplyPrefix ? { replyPrefix: 1 } : {}),
     streamingMedia: 1
   })
@@ -741,7 +742,7 @@ export function createTavernPluginApi(deps) {
     for (const { locator, record } of books) {
       const source = record.source || locator
       for (const entry of Array.isArray(record.entries) ? record.entries : []) {
-        entries.push(summarizeWorldbookEntry(entry, source))
+        entries.push(summarizeWorldbookEntry(entry, source, record.revision))
       }
     }
     return structuredClone(entries)
@@ -1381,6 +1382,18 @@ export function createTavernPluginApi(deps) {
         return { enabled: defaultOn === true }
       }
       return null
+    },
+
+    async getGuideQueue({ gameId } = {}) {
+      const game = await requireGame(gameId)
+      if (typeof deps.getGuideQueue !== 'function') throw new Error('当前 Tavern 不支持共享 Guide 队列')
+      return await deps.getGuideQueue(game.sessionId)
+    },
+
+    async setGuideQueue({ gameId, items, expectedUsed } = {}) {
+      const game = await requireGame(gameId)
+      if (typeof deps.setGuideQueue !== 'function') throw new Error('当前 Tavern 不支持共享 Guide 队列')
+      return await deps.setGuideQueue(game.sessionId, items, { expectedUsed })
     },
 
     async savePluginData({ data } = {}) {
@@ -2347,11 +2360,14 @@ export function createTavernPluginApi(deps) {
       return register.call(this, handlers, name, { owner, handler }, 'tavern.handle()', '处理函数 ' + name + ' 已被注册，请在名字前加上插件名')
     },
 
-    worldbookStrategy({ name, label, description = '', enabled = false, select } = {}) {
+    worldbookStrategy({ name, label, description = '', enabled = false, maxEntries, select } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
       if (typeof select !== 'function') throw new TypeError('select 必须是函数')
       if (typeof enabled !== 'boolean' && typeof enabled !== 'function') throw new TypeError('enabled 必须是布尔值或函数')
+      if (maxEntries !== undefined && (!Number.isInteger(maxEntries) || maxEntries < 1 || maxEntries > 20)) {
+        throw new RangeError('maxEntries 必须是 1–20 的整数')
+      }
       if (!deps.registerWorldbookStrategy) throw new Error('世界书策略服务不可用')
       const id = 'plugin-' + createHash('sha256').update(owner).digest('hex').slice(0, 16) + '-' + name
       return owned(this, () => {
@@ -2392,7 +2408,7 @@ export function createTavernPluginApi(deps) {
             return [...new Set(refs)]
           } catch (error) { input.signal?.throwIfAborted(); recordError(gameId, owner, '世界书策略 ' + name, error); return null }
         }
-        const dispose = deps.registerWorldbookStrategy({ id, label, description, shouldUse, select: selectForGame })
+        const dispose = deps.registerWorldbookStrategy({ id, label, description, maxEntries, shouldUse, select: selectForGame })
         return () => { active = false; dispose() }
       }, 'tavern.worldbookStrategy()')
     },
@@ -2762,11 +2778,26 @@ export function createTavernPluginApi(deps) {
   }
 
   async function guideSections(gameId, { beforeBody, waitForGuide = beforeBody, signal, turn, storyTurn } = {}) {
-    if (!guideSources.size || !gameId) return []
-    const { game, disabled } = await choicesFor(gameId)
-    if (!game) return []
+    if (!gameId) return []
     const context = { gameId, ...(beforeBody ? { beforeBody: true, waitForGuide } : {}), ...(Number.isSafeInteger(turn) ? { turn } : {}), ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {}) }
-    return (await collectSections(guideSources, context, 'Guide 来源', disabled, signal))
+    const results = []
+    if (typeof deps.resolveDirectorGuideSection === 'function') {
+      try {
+        const coreGuide = await deps.resolveDirectorGuideSection(gameId, context)
+        if (typeof coreGuide === 'string' && coreGuide.trim()) {
+          results.push({ name: 'tavern:director-guide-queue', owner: 'dsh-tavern', text: coreGuide.trim() })
+        }
+      } catch (error) {
+        recordError(gameId, 'dsh-tavern', 'Guide 队列', error)
+      }
+    }
+    if (guideSources.size) {
+      const { game, disabled } = await choicesFor(gameId)
+      if (game) {
+        results.push(...await collectSections(guideSources, context, 'Guide 来源', disabled, signal))
+      }
+    }
+    return results
       .filter(g => !/<%|%>|(?:^|\n)\s*@@|@INJECT|\[(?:GENERATE:|RENDER:)/i.test(g.text))
       .map(g => ({ ...g, text: g.text.slice(0, 2000) }))
   }

@@ -81,7 +81,7 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
         ? [...historyActiveEntries.values()].map(item => `${item.ref}:${item.version}:${item.turn}`)
         : []
       const regexOptions = worldbookRegexOptions(regexScripts, chat, card?.name)
-      const version = virtualHash([executionKey, virtualEntriesVersion(sourceEntries), staticStrategy?.id, resolvedScanText, recentlyReadRefs, recentLookupTurns, historyActiveKey, useTemplates,
+      const version = virtualHash([executionKey, virtualEntriesVersion(sourceEntries), staticStrategy?.id, staticStrategy?.maxEntries, resolvedScanText, recentlyReadRefs, recentLookupTurns, historyActiveKey, useTemplates,
         purpose, userText, userTextInHistory, worldbookEpoch, currentTurn, [...completedTurns], regexOptions.regexVersion])
       const previous = requests.get(scope)
       if (previous?.version === version) return await previous.result

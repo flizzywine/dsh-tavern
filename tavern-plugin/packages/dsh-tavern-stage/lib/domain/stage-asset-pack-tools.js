@@ -1,5 +1,5 @@
 // both pack tool paths share a closed schema and semantic reducer.
-import { ASSET_PACK_FORMAT, TIMES_OF_DAY, assetRefKey, validateAssetRef, validateAssetPackState, validateSceneSelection } from '../../../dsh-presentation-protocol/src/asset-packs.js'
+import { ASSET_PACK_FORMAT, assetRefKey, validateAssetRef, validateAssetPackState, validateSceneSelection } from '../../../dsh-presentation-protocol/src/asset-packs.js'
 import { assertJson, check, object, canonicalJson } from '../../../dsh-presentation-protocol/src/asset-pack-json.js'
 import { reduceAssetPackScene, applyAssetPackLight } from '../../../dsh-presentation-protocol/src/asset-pack-stage.js'
 import { recalledAsset } from './stage-asset-pack-catalogue.js'
@@ -39,10 +39,6 @@ export const assetPackDimensions = input => {
   value.sound &&= value.soundscape
   value.lighting &&= value['lighting.time'] || value['lighting.mood']
   return value
-}
-export function assetPackOperationSchema(context) {
-  const variants = directorCommands.schemas(context)
-  return variants.length ? {oneOf:variants} : {not:{}}
 }
 export function buildAssetPackTool(context, { incremental = true } = {}) {
   // Actual ranges and budgets belong to the transaction, not the provider cache prefix.

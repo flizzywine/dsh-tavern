@@ -194,7 +194,7 @@ function bindStageViews(createViews) {
         skinResources:{setTimeout,clearTimeout,classic:BUILTIN_STAGE_SKINS.classic},
         skinContract:{stageSkinImageOf,stageSkinSliceEdges,stageSkinScreenFiles,stageSkinPortraitOrder,skinContrast},
         skinReadableInk:forkSurfaces.readableInk,
-        useBubbles, Icon,
+        useBubbles, settingsFailed:bubbleStore.failed, watchSettings:bubbleStore.subscribe, stageExited:reportStageExit, Icon,
         controller:{useLiveView:useLiveTavernView,storyTurn:tavernStoryTurnForDshTurn,useCoordination:useTavernCoordination,rpc,phoneCall:()=>typeof phoneModCall==='object'?phoneModCall:null,
             optimisticRegen:{
                 subscribe:listener=>typeof tavernOptimisticStoryTransitions!=='undefined'&&tavernOptimisticStoryTransitions?tavernOptimisticStoryTransitions.subscribe(listener):()=>{},

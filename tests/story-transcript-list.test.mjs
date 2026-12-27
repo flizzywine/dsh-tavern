@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom'
 import { JSDOM } from 'jsdom'
 
 import { projectStoryTranscript } from '../tavern-plugin/lib/domain/story-transcript.js'
+import { pruneSupersededTailPlayerInputs } from '../tavern-plugin/lib/domain/rollback-surface.js'
 
 const dataSource = await readFile(new URL('../tavern-plugin/src/client/features/story-transcript-data.js', import.meta.url), 'utf8').then(withStyleReferenceProtocol)
 const refreshSource = await readFile(new URL('../tavern-plugin/src/client/modules/session-refresh-controller.js', import.meta.url), 'utf8')
@@ -960,4 +961,37 @@ test('新一轮推进使倒数第二楼进入按需挂载区间时，已在视�
 	})))
 	const turn2After = scroller.querySelector('[data-row-key="turn:2"]')
 	assert.equal(turn2After.hasAttribute('data-story-held'), false, '已在视口附近的楼层推进后不应闪退成占位壳')
+})
+
+
+test('旧尾部是玩家输入时，发送回声、落盘和正文到达均保留两条独立气泡', async t => {
+	const page = createPage(t)
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const first = { role: 'user', text: '旧输入', native: true, source: { kind: 'user', rpcId: 'old' } }
+	const second = { role: 'user', text: '新输入', native: true, placeholder: true, source: { kind: 'user', rpcId: 'new' } }
+	const chat = { messages: [{ role: 'assistant', greeting: true, turn: 1, text: '开场' }, first] }
+	const view = { mode: 'story' }
+	const element = (revision, pendingInputs = [], running = false) => React.createElement(feature.StoryTranscriptList, {
+		transcript: story(chat.messages, revision), sessionId: 'consecutive', view, pendingInputs, running
+	})
+	const root = await mount(page, element(1))
+	const bubbles = () => [...page.dom.window.document.querySelectorAll('.dsh-tavern-user-bubble')]
+	const texts = () => bubbles().map(row => row.textContent)
+	const oldBubble = bubbles()[0]
+	assert.deepEqual(texts(), ['旧输入'])
+	await act(async () => root.render(element(1, [{ requestId: 'new', text: '新输入' }], true)))
+	assert.deepEqual(texts(), ['旧输入', '新输入'])
+	const newBubble = bubbles()[1]
+	chat.messages = chat.messages.concat(second)
+	// 新轮开始前原生历史的失败清理已经收口旧输入，不能据此删故事存档里的真实玩家行。
+	pruneSupersededTailPlayerInputs(chat, { events: [], nodes: [], currentRequestId: 'new' })
+	await act(async () => root.render(element(2, [{ requestId: 'new', text: '新输入' }], true)))
+	assert.deepEqual(texts(), ['旧输入', '新输入'])
+	assert.equal(bubbles()[0], oldBubble)
+	assert.equal(bubbles()[1], newBubble)
+	chat.messages = chat.messages.map(row => row === second ? { ...row, placeholder: false } : row).concat({ role: 'assistant', text: '新正文', turn: 2 })
+	await act(async () => root.render(element(3)))
+	assert.deepEqual(texts(), ['旧输入', '新输入'])
+	assert.equal(bubbles()[0], oldBubble)
+	assert.equal(bubbles()[1], newBubble)
 })

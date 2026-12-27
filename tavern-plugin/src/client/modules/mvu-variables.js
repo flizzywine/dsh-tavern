@@ -27,6 +27,14 @@ function TavernMvuVariables(props) {
   liveRef.current = { key: floorKey, revision, viewFloor, floor };
   const dirtyRef = React.useRef(false);
   dirtyRef.current = dirty;
+  const mvuTabsRef = React.useRef(null);
+  const editable = Boolean(floor && floor.statData);
+  const mvuTabsSliding = useSlidingIndicator(mvuTabsRef, tab, {
+    enabled: Boolean(open && floor && editable),
+    variant: 'pill',
+    selector: 'button[role="tab"][aria-selected="true"]',
+    deps: [open, editable]
+  });
 
   function editorData(source) {
     const data = source.statData || {};
@@ -199,7 +207,6 @@ function TavernMvuVariables(props) {
     }
     return leaf(value, path, label, key);
   }
-  const editable = Boolean(floor && floor.statData);
   const badge = floor ? (floor.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f42378a0", { p0: floor.turn }) : ('第 ' + floor.turn + ' 轮')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.5f68dd8b", { p0: floor.messageId }) : ('楼层 #' + floor.messageId))) : (globalThis.__dshTavernT?.("common.5dbd0154") ?? "暂无");
   return h('section', { className: 'dsh-tavern-status-section dsh-mvu-variables', 'aria-label': (globalThis.__dshTavernT?.("common.9aa7a02c") ?? "MVU 变量") },
     h('div', { className: 'dsh-tavern-character-design-head' },
@@ -213,16 +220,17 @@ function TavernMvuVariables(props) {
             : editable ? (floor.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.70e91f9a", { p0: floor.turn, p1: floor.messageId }) : ('第 ' + floor.turn + ' 轮楼层 #' + floor.messageId)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.5f68dd8b", { p0: floor.messageId }) : ('楼层 #' + floor.messageId))) + (globalThis.__dshTavernT?.("mvuVariables.e00bcaea") ?? " 的 MVU 状态数据。保存后下一轮从这些值接着走；更早的楼层不变，也不会重新结算。")
               : (globalThis.__dshTavernT?.("mvuVariables.00fa75f8") ?? "当前楼层还没有 MVU 状态数据。首次变量结算后会出现。")),
     open && floor && editable ? h('div', null,
-      h('div', { className: 'dsh-ledger-tabs dsh-mvu-tabs', role: 'tablist', 'aria-label': (globalThis.__dshTavernT?.("mvuVariables.e9a7f465") ?? "MVU 变量编辑方式") },
+      h('div', { ref: mvuTabsRef, className: 'dsh-ledger-tabs dsh-mvu-tabs', role: 'tablist', 'aria-label': (globalThis.__dshTavernT?.("mvuVariables.e9a7f465") ?? "MVU 变量编辑方式") },
+        mvuTabsSliding.element,
         [['fields', (globalThis.__dshTavernT?.("mvuVariables.77a49f2c") ?? "字段")], ['json', 'JSON']].map(function ([id, label]) {
           return h('button', { key: id, type: 'button', role: 'tab', 'aria-selected': tab === id, onClick: function () { switchTab(id); } }, label);
         })),
       tab === 'fields'
-        ? h('div', { className: 'dsh-mvu-tree' },
+        ? h('div', { key: 'fields', className: 'dsh-mvu-tree dsh-tab-panel-enter' },
           Object.keys(draft || {}).length
             ? Object.entries(draft || {}).map(function ([key, value]) { return node(value, [key], key, 0); })
             : h('p', { className: 'dsh-tavern-status-empty' }, (globalThis.__dshTavernT?.("mvuVariables.dd5cac74") ?? "状态数据还是空的。可以在 JSON 里添加字段。")))
-        : h('div', null,
+        : h('div', { key: 'json', className: 'dsh-tab-panel-enter' },
           h('p', { className: 'dsh-tavern-status-empty' }, (globalThis.__dshTavernT?.("mvuVariables.fd8a37f1") ?? "直接编辑 stat_data。schema、display_data 和其他变量字段会原样保留。")),
           // the shared draft text area.
           h(TextArea, { className: 'dsh-mvu-json', value: jsonText, spellCheck: false, disabled: busy, label: (globalThis.__dshTavernT?.("mvuVariables.d5a4b634") ?? "MVU 状态数据 JSON"), rows: 12,

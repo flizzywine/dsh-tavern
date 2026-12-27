@@ -101,6 +101,8 @@ test('tavern_audit_card 和 tavern_pack_dshcard 端到端校验、继承封面�
     assert.equal(a1.lorebookTotal, 3)
     assert.equal(a1.lorebookByCategory.mvu, 1)
     assert.equal(a1.lorebookByCategory.narrative, 1)
+    assert.equal(typeof a1.mvuSurvey, 'string')
+    assert.ok(a1.mvuSurvey.length > 0, 'tavern_audit_card 应包含合并后的 mvuSurvey 体检文本')
 
     // 2. 精读指定条目（不重复返回完整目录）
     const a2 = await registered.tavern_audit_card.execute({ path: 'cards/demo.json', readIndices: [1] }, {})

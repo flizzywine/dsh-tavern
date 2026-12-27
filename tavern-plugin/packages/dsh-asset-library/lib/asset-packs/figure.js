@@ -1,4 +1,4 @@
-import { assertJson, check, shape, text, integer, bool, oneOf, version, array, unique, extensions, record, relativePath, validateUuid, validateShortId, validateStateId, validateHash } from './common.js'
+import { assertJson, check, shape, text, bool, oneOf, version, array, unique, extensions, record, relativePath, validateUuid, validateShortId, validateStateId, validateHash } from './common.js'
 import { validateSpriteManifest, spriteResourcePaths } from './sprite.js'
 import { validateStateImagePools } from './state-image-pools.js'
 import imageContract from '../shared/sprite-images.cjs'

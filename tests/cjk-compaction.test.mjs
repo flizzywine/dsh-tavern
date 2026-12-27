@@ -98,45 +98,68 @@ test('system-only pressure and cancellation do not spend summary calls; overflow
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
 test('real host transaction: old chars/4 retry stalls, Tavern CJK selection yields a smaller next request', native, async t => {
-  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { contextWindow: 258000, assembleStablePrefix: false })
-  t.after(() => h.dispose())
   const { BasicCompactionEngine } = await import(new URL('../../dsh-compaction-basic/lib/index.js', pathToFileURL(process.env.DSH_BOOT_MODULE)))
-  const session = h.target.session, agent = h.target.agent
-  session.append('system/message', { message: message('system', cjk(26686)) }, { surfaceOp: 'append' })
-  session.append('request/header', { header: { config: { provider: 'initialization-fixture', model: 'text' } }, reason: 'initial' })
-  session.append('user/message', checkpoint(cjk(1829)), { surfaceOp: 'append' })
-  for (let i = 0; i < 15; i++) {
-    session.append('turn/start', { turn: i + 1 })
-    session.append('step/start', { turn: i + 1, step: 1 })
-    if (i < 9) session.append('user/message', snapshot(cjk(i === 8 ? 6354 : 5965) + i), { surfaceOp: 'append' })
-    session.append('user/message', message('user', 'continue'), { surfaceOp: 'append' })
-    session.append('assistant/message', { turn: i + 1, step: 1, stream: [],
-      message: message('assistant', cjk(7952), { kind: 'model', provider: 'initialization-fixture', model: 'text' }),
-      ...(i === 14 ? { usage: { inputTokens: 7523, cacheWriteTokens: 198365, outputTokens: 0, totalTokens: 205888 } } : {}) }, { surfaceOp: 'append' })
-    session.append('step/end', { turn: i + 1, step: 1 })
-    session.append('turn/end', { turn: i + 1, reason: { kind: 'completed' } })
-  }
-  const calls = []
-  class SummaryFixture extends BasicCompactionEngine {
-    async summarize(input) {
-      calls.push(input.messages)
-      return { summary: [{ type: 'text', text: cjk(calls.length === 1 ? 1000 : 500) }], provider: 'initialization-fixture', model: 'text' }
+  async function createSeededHost(engineConfig = { auto: false, thresholdRatio: 0.5 }) {
+    const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { contextWindow: 258000, assembleStablePrefix: false })
+    t.after(() => h.dispose())
+    const session = h.target.session, agent = h.target.agent
+    session.append('system/message', { message: message('system', cjk(26686)) }, { surfaceOp: 'append' })
+    session.append('request/header', { header: { config: { provider: 'initialization-fixture', model: 'text' } }, reason: 'initial' })
+    session.append('user/message', checkpoint(cjk(1829)), { surfaceOp: 'append' })
+    for (let i = 0; i < 15; i++) {
+      session.append('turn/start', { turn: i + 1 })
+      session.append('step/start', { turn: i + 1, step: 1 })
+      if (i < 9) session.append('user/message', snapshot(cjk(i === 8 ? 6354 : 5965) + i), { surfaceOp: 'append' })
+      session.append('user/message', message('user', 'continue'), { surfaceOp: 'append' })
+      session.append('assistant/message', { turn: i + 1, step: 1, stream: [],
+        message: message('assistant', cjk(7952), { kind: 'model', provider: 'initialization-fixture', model: 'text' }),
+        ...(i === 14 ? { usage: { inputTokens: 7523, cacheWriteTokens: 198365, outputTokens: 0, totalTokens: 205888 } } : {}) }, { surfaceOp: 'append' })
+      session.append('step/end', { turn: i + 1, step: 1 })
+      session.append('turn/end', { turn: i + 1, reason: { kind: 'completed' } })
     }
+    const calls = []
+    class SummaryFixture extends BasicCompactionEngine {
+      async summarize(input) {
+        calls.push(input.messages)
+        return { summary: [{ type: 'text', text: cjk(calls.length === 1 ? 1000 : 500) }], provider: 'initialization-fixture', model: 'text' }
+      }
+    }
+    const engine = new SummaryFixture(h.ctx, engineConfig)
+    const before = h.ctx.tokenMeter.measure(session).totalTokens
+    assert.equal(before, 207884, '205,888 reported input plus the newest reply heuristic')
+    session.append('turn/start', { turn: 16 })
+    return { h, session, agent, engine, calls, before }
   }
-  const engine = new SummaryFixture(h.ctx, { auto: false, thresholdRatio: 0.5 })
-  const before = h.ctx.tokenMeter.measure(session).totalTokens
-  assert.equal(before, 207884, '205,888 reported input plus the newest reply heuristic')
-  session.append('turn/start', { turn: 16 })
+
   const signal = new AbortController().signal
-  await assert.rejects(engine.compactIfNeeded(agent, 'pressure', signal), /still above threshold/)
-  const oldRetained = session.deriveMessages().filter(m => m.role === 'assistant').length
-  assert.ok(oldRetained >= 14)
-  assert.equal(calls.at(-1).filter(m => m.role === 'assistant').length, 0, 'host retried only the summary')
-  const oldCalls = calls.length
+  // 1. Baseline: host BasicCompactionEngine.compactIfNeeded uses chars/4 pricing and fails to bring CJK pressure below threshold.
+  const hostRun = await createSeededHost({ auto: false, thresholdRatio: 0.5 })
+  await assert.rejects(hostRun.engine.compactIfNeeded(hostRun.agent, 'pressure', signal), /still above threshold/)
+  const oldRetained = hostRun.session.deriveMessages().filter(m => m.role === 'assistant').length
+  if (hostRun.engine.config.retainTail === false) {
+    // DSH 0.4.0+ defaults retainTail=false (retainTokens=0): host wipes all replies yet still throws threshold error under chars/4.
+    assert.equal(oldRetained, 0)
+    // Even with retainTail=true enabled on 0.4.0+, host chars/4 under-prices CJK replies so it retains all 15 and compacts nothing.
+    const retainRun = await createSeededHost({ auto: false, thresholdRatio: 0.5, retainTail: true })
+    assert.equal(await retainRun.engine.compactIfNeeded(retainRun.agent, 'pressure', signal), null)
+    assert.equal(retainRun.session.deriveMessages().filter(m => m.role === 'assistant').length, 15)
+    assert.equal(retainRun.calls.length, 0)
+  } else {
+    // DSH 0.2/0.3 defaults to retaining 16% by chars/4: host keeps >=14 replies and retries only the old summary.
+    assert.ok(oldRetained >= 14)
+    assert.equal(hostRun.calls.at(-1).filter(m => m.role === 'assistant').length, 0, 'host retried only the summary')
+  }
+
+  // 2. Tavern CJK compaction runs against an unmutated copy of the same 15-turn session with production { auto: false, thresholdRatio: 0.5 }.
+  const tavernRun = await createSeededHost({ auto: false, thresholdRatio: 0.5 })
+  const { h, session, agent, engine, calls, before } = tavernRun
   const result = await compactNativePlayIfNeeded(engine, agent, 'pressure', signal, () => engine.compactIfNeeded(agent, 'pressure', signal))
   assert.ok(result)
-  assert.ok(calls.slice(oldCalls).every(call => call.some(m => m.role === 'assistant')))
+  assert.ok(calls.length >= 1)
+  assert.ok(calls.every(call => call.some(m => m.role === 'assistant')))
   session.append('turn/end', { turn: 16, reason: { kind: 'completed' } })
+  const retainedReplies = session.deriveMessages().filter(m => m.role === 'assistant').length
+  assert.ok(retainedReplies >= 1 && retainedReplies < 15, `expected partial recent-tail retention, got ${retainedReplies}`)
   const retainedSnapshots = session.deriveMessages().filter(m => m.source?.worldbookSnapshot).length
   const next = session.deriveMessages().concat([snapshot(cjk(6354)), message('user', cjk(1000))])
   const nextTokens = next.reduce((sum, m) => sum + estimateCjkText(m.content.map(b => b.text || '').join('')) + 8, 0)
@@ -148,7 +171,7 @@ test('real host transaction: old chars/4 retry stalls, Tavern CJK selection yiel
   assert.equal(events.filter(e => e.type === 'compaction/start').length, events.filter(e => e.type === 'compaction/end').length)
   assert.equal(events.filter(e => e.type === 'assistant/message').length, 15, 'original story remains in append-only history')
   t.diagnostic(JSON.stringify({ providerInput: 205888, meterBefore: before, oldRetained, calibratedAfter: after.totalTokens, nextRequestCjkTokens: nextTokens,
-    retainedReplies: next.filter(m => m.role === 'assistant').length, newSummaryCalls: calls.length - oldCalls }))
+    retainedReplies, newSummaryCalls: calls.length }))
 })
 
 test('boundedCompaction 对中文历史按 CJK 词元估算分段，不再按 length/4 误判为可单次发送', async () => {

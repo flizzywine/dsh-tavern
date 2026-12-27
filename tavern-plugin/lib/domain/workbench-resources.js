@@ -5,9 +5,13 @@ function str(value) {
   return value === undefined || value === null ? '' : String(value)
 }
 
-function mountedPlayChats(chat) {
+export function mountedPlayChats(chat) {
   const items = chat?.workspace?.mountedResources
   return Array.isArray(items) ? items.filter(item => item && item.kind === 'play-chat') : []
+}
+
+export function linkedPlayChatReference(chat) {
+  return mountedPlayChats(chat)[0] || null
 }
 
 export function createWorkbenchResources({ root, listCards, fileResources, readChat, chatForSession, writeChat }) {
@@ -59,18 +63,33 @@ export function createWorkbenchResources({ root, listCards, fileResources, readC
     const sourceChat = await chatForSession(str(sourceSessionId))
     if (editorChat === undefined) throw new Error('卡片工作台对话不存在')
     if (sourceChat === undefined) throw new Error('游玩对话不存在')
-    const reference = createPlayChatDebugReference(editorChat, sourceChat, turn)
+    const reference = createPlayChatDebugReference(editorChat, sourceChat, turn, { title: options?.title })
     if (!editorChat.workspace || typeof editorChat.workspace !== 'object') editorChat.workspace = {}
     const mounted = Array.isArray(editorChat.workspace.mountedResources) ? editorChat.workspace.mountedResources : []
-    const replace = Boolean(options && options.replace === true)
+    // Single linked play chat per card workbench.
     editorChat.workspace.mountedResources = mounted.filter(function (item) {
-      if (!item || item.kind !== 'play-chat') return true
-      return !replace && item.path !== reference.path
+      return !item || item.kind !== 'play-chat'
     }).concat([reference])
     await writeChat(editorChat, { source: 'play-chat.attach' })
     await publishResourceWorkspace(targetId, editorChat)
     return reference
   }
 
-  return { publishResourceWorkspace, attachPlayChatDebug }
+  async function detachPlayChat(targetSessionId) {
+    const targetId = str(targetSessionId)
+    const editorChat = await chatForSession(targetId)
+    if (editorChat === undefined) throw new Error('卡片工作台对话不存在')
+    if (!editorChat.workspace || typeof editorChat.workspace !== 'object') editorChat.workspace = {}
+    const mounted = Array.isArray(editorChat.workspace.mountedResources) ? editorChat.workspace.mountedResources : []
+    const next = mounted.filter(item => !item || item.kind !== 'play-chat')
+    const removed = next.length !== mounted.length
+    if (removed) {
+      editorChat.workspace.mountedResources = next
+      await writeChat(editorChat, { source: 'play-chat.detach' })
+      await publishResourceWorkspace(targetId, editorChat)
+    }
+    return { detached: removed }
+  }
+
+  return { publishResourceWorkspace, attachPlayChatDebug, detachPlayChat }
 }

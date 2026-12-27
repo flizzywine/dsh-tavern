@@ -1,17 +1,22 @@
 /* Shared workbench base styles for bundled tavern plugins (__P__- prefix substituted at build time). */
 .__P__-root {
-  --__P__-line: var(--dsh-ui-border-strong);
-  --__P__-line-soft: var(--dsh-ui-border);
-  --__P__-fill: var(--dsh-ui-hover);
-  --__P__-fill-strong: var(--dsh-ui-surface-raised);
-  --__P__-accent: var(--dsh-ui-accent);
-  --__P__-accent-soft: var(--dsh-ui-accent-soft);
-  --__P__-ok: var(--dsh-ui-success);
-  --__P__-warn: var(--dsh-ui-warn);
-  --__P__-bad: var(--dsh-ui-error);
-  --__P__-shadow: var(--dsh-ui-shadow-md);
-  color: var(--dsh-ui-text);
-  font-size: var(--dsh-ui-fs-md);
+  --__P__-line: rgba(128, 128, 142, 0.24);
+  --__P__-line: var(--dsh-ui-border-strong, color-mix(in oklab, currentColor 18%, transparent));
+  --__P__-line-soft: rgba(128, 128, 142, 0.14);
+  --__P__-line-soft: var(--dsh-ui-border, color-mix(in oklab, currentColor 11%, transparent));
+  --__P__-fill: rgba(128, 128, 142, 0.09);
+  --__P__-fill: var(--dsh-ui-hover, color-mix(in oklab, currentColor 7%, transparent));
+  --__P__-fill-strong: rgba(128, 128, 142, 0.16);
+  --__P__-fill-strong: var(--dsh-ui-surface-raised, color-mix(in oklab, currentColor 13%, transparent));
+  --__P__-accent: var(--dsh-ui-accent, var(--dsh-tavern-accent, #b9824a));
+  --__P__-accent-soft: rgba(185, 130, 74, 0.16);
+  --__P__-accent-soft: var(--dsh-ui-accent-soft, color-mix(in oklab, var(--__P__-accent) 18%, transparent));
+  --__P__-ok: var(--dsh-ui-success, #2f8f66);
+  --__P__-warn: var(--dsh-ui-warn, #b9772f);
+  --__P__-bad: var(--dsh-ui-error, #bb5044);
+  --__P__-shadow: var(--dsh-ui-shadow-md, 0 6px 20px rgba(30, 30, 40, 0.12));
+  color: var(--dsh-ui-text, var(--dsh-ink, inherit));
+  font-size: var(--dsh-ui-fs-md, 13px);
   line-height: 1.55;
   display: flex;
   flex-direction: column;

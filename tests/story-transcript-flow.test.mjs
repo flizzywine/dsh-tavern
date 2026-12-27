@@ -950,3 +950,62 @@ test('故事切换首帧随客户端内置湖景，不依赖封面或插画请�
 	assert.ok(background)
 	assert.deepEqual(Buffer.from(background[1], 'base64'), lake)
 })
+
+test('顶层即时过渡遮罩接管当前会话时 StoryLoading 避让，正文或降级就绪后通知 markReady', async t => {
+	const p = page(t)
+	p.context.ReactDOM = { createPortal }
+	const { window } = p.dom
+	window.DshTavernNative = {}
+	window.matchMedia = query => ({ matches: query === '(pointer: coarse)' })
+	const main = window.document.querySelector('main')
+	main.setAttribute('data-conversation-scroll', '')
+	const readyCalls = []
+	let covering = 'a'
+	window.__dshStoryTransitionCover = {
+		isCovering: id => covering === id,
+		markReady: id => readyCalls.push(id),
+	}
+	const dataModule = p.context.createTavernStoryTranscriptDataModule({ rpc: () => new Promise(() => {}) })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule })
+	const flow = (sessionId, ready) => React.createElement(feature.StoryTranscriptFlow, {
+		sessionId, transcript: ready ? transcript(messages) : null,
+		useChat: select => select({ legacy: {} }), useSession: select => select({})
+	})
+	const root = await mount(p, flow('a', false))
+	assert.equal(main.querySelector('[data-story-phase]'), null, '顶层遮罩接管期间 StoryLoading 不得叠播')
+	await act(async () => root.render(flow('a', true)))
+	assert.ok(main.querySelector('.dsh-tavern-story-body'), '移动端顶层遮罩接管期间正文应正常挂载不崩溃')
+	assert.ok(readyCalls.includes('a'), '正文就绪后应通知顶层遮罩 markReady')
+	await act(async () => {
+		covering = ''
+		window.dispatchEvent(new window.Event('dsh-story-transition-change'))
+	})
+	assert.equal(main.querySelector('[data-story-phase]'), null, '顶层遮罩撤出后 StoryLoading 不得二次弹出')
+	assert.ok(main.querySelector('.dsh-tavern-story-body'), '顶层遮罩撤出后正文仍完整保留')
+})
+
+test('顶层遮罩撤出后仅 isHandled 为真时，晚挂载的 StoryLoading 仍保持避让', async t => {
+	const p = page(t)
+	p.context.ReactDOM = { createPortal }
+	const { window } = p.dom
+	window.DshTavernNative = {}
+	window.matchMedia = query => ({ matches: query === '(pointer: coarse)' })
+	const main = window.document.querySelector('main')
+	main.setAttribute('data-conversation-scroll', '')
+	window.__dshStoryTransitionCover = {
+		isCovering: () => false,
+		isHandled: id => id === 'a',
+		markReady: () => {},
+	}
+	const dataModule = p.context.createTavernStoryTranscriptDataModule({ rpc: () => new Promise(() => {}) })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule })
+	const flow = (sessionId, ready) => React.createElement(feature.StoryTranscriptFlow, {
+		sessionId, transcript: ready ? transcript(messages) : null,
+		useChat: select => select({ legacy: {} }), useSession: select => select({})
+	})
+	const root = await mount(p, flow('a', false))
+	assert.equal(main.querySelector('[data-story-phase]'), null, 'isHandled 为真时 StoryLoading 不得二次弹出')
+	await act(async () => root.render(flow('a', true)))
+	assert.equal(main.querySelector('[data-story-phase]'), null, '正文就绪后仍不得弹出第二套加载动画')
+	assert.ok(main.querySelector('.dsh-tavern-story-body'), '正文应正常挂载')
+})

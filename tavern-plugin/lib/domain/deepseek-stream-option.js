@@ -23,6 +23,13 @@ function replaceOnce(text, from, to) {
   return text.slice(0, first) + to + text.slice(first + from.length)
 }
 
+function replaceOnceRegex(text, regex, replacer) {
+  const matches = [...text.matchAll(regex)]
+  if (matches.length !== 1) return null
+  const match = matches[0]
+  return text.slice(0, match.index) + replacer(match) + text.slice(match.index + match[0].length)
+}
+
 /** Patch the writable host artifact; repeated installs are no-ops and drift is left untouched. */
 export function patchDeepSeekStreamSource(source) {
   const text = String(source)
@@ -31,14 +38,25 @@ export function patchDeepSeekStreamSource(source) {
   const replacements = [
     ['\n\t\tstream: true,', '\n\t\tstream: options.stream !== false,'],
     ['"accept": "text/event-stream",', '"accept": options.stream === false ? "application/json" : "text/event-stream",'],
-    ['yield* translate(parseSse(response.body, activity), options.model);', 'yield* translate(options.stream === false ? deepSeekEventsFromResponse(await response.json()) : parseSse(response.body, activity), options.model);'],
   ]
   for (const [from, to] of replacements) {
     patched = replaceOnce(patched, from, to)
     if (patched === null) return { status: 'unmatched', text }
   }
-  const anchor = 'async function* translate(events, model) {'
-  if (!patched.includes(anchor) || patched.indexOf(anchor) !== patched.lastIndexOf(anchor)) return { status: 'unmatched', text }
-  patched = patched.replace(anchor, DEEPSEEK_STREAM_OPTION_MARKER + '\n' + deepSeekEventsFromResponse.toString() + '\n' + anchor)
+  const translateCallRe = /yield\*\s*translate\(parseSse\(response\.body,\s*activity\),\s*options\.model(,\s*identity)?\);/g
+  patched = replaceOnceRegex(
+    patched,
+    translateCallRe,
+    match => `yield* translate(options.stream === false ? deepSeekEventsFromResponse(await response.json()) : parseSse(response.body, activity), options.model${match[1] ?? ''});`,
+  )
+  if (patched === null) return { status: 'unmatched', text }
+
+  const translateDeclRe = /async\s+function\*\s*translate\(\s*events,\s*model(?:,\s*identity\s*=\s*\{\s*\})?\s*\)\s*\{/g
+  patched = replaceOnceRegex(
+    patched,
+    translateDeclRe,
+    match => DEEPSEEK_STREAM_OPTION_MARKER + '\n' + deepSeekEventsFromResponse.toString() + '\n' + match[0],
+  )
+  if (patched === null) return { status: 'unmatched', text }
   return { status: 'applied', text: patched }
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Session, adoptSessionEvent } from './fixtures/dsh-session-host.mjs'
 import { sessionEvents, appendSessionEvent } from '../tavern-plugin/lib/domain/session-events.js'
+import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 import { rollbackAvailability, clearFailedTurnSurface, locateRegenerationSurface, locateRollbackSurface, interruptedSurfaceTurns, supersededTailPlayerInputIndices, pruneSupersededTailPlayerInputs } from '../tavern-plugin/lib/domain/rollback-surface.js'
 
 function fixture() {
@@ -79,7 +80,7 @@ test('服务中途停掉、从未结束的回合：下一轮开始时按失败�
   assert.deepEqual(interruptedSurfaceTurns({ events: sessionEvents(session), nodes: session.surface.nodes }), [])
 })
 
-test('回合在 step/start 前失败或中止消费了 inbox，下一轮发送新消息时清理 chat.messages 里的幽灵玩家气泡且保留排队输入与拆轮独立玩家楼层', () => {
+test('新一轮只清理从未进入消息面的悬空占位，保留已经提交的玩家输入与排队输入', () => {
   const session = Session.create('ghost-user-bubble')
   const modelSource = { kind: 'model', provider: 'test', model: 'test' }
   session.append('turn/start', { turn: 1 })
@@ -92,7 +93,7 @@ test('回合在 step/start 前失败或中止消费了 inbox，下一轮发送�
   session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
   session.append('turn/end', { turn: 2, reason: { kind: 'error', error: { code: 'UNKNOWN', message: '后台 Agent 正在执行 settlement，请等待完成' } } })
 
-  // 样本2：turn 3 写入了 user/message 后失败，下一轮清理 surface 后 chat.messages 也不得残留该气泡
+  // 样本2：turn 3 已实际提交玩家消息，即使正文失败也必须保留玩家气泡。
   session.append('turn/start', { turn: 3 })
   session.append('user/message', { id: 'm-ghost-2', role: 'user', content: [{ type: 'text', text: '幽灵输入二' }], source: { kind: 'user', rpcId: 'req-ghost-2' } }, { surfaceOp: 'append' })
   session.append('turn/end', { turn: 3, reason: { kind: 'aborted' } })
@@ -118,19 +119,39 @@ test('回合在 step/start 前失败或中止消费了 inbox，下一轮发送�
 
   assert.deepEqual(
     supersededTailPlayerInputIndices(chat.messages, { events: sessionEvents(session), nodes: session.surface.nodes, currentRequestId: 'req-live' }),
-    [2, 3]
+    [2]
   )
   assert.equal(
     pruneSupersededTailPlayerInputs(chat, { events: sessionEvents(session), nodes: session.surface.nodes, currentRequestId: 'req-live' }),
-    2
+    1
   )
   assert.deepEqual(
     chat.messages.map(row => [row.role, row.source?.rpcId || null, row.text]),
     [
       ['assistant', null, '开场正文'],
       ['user', 'req-split-floor', '已删回复但保留的玩家楼层'],
+      ['user', 'req-ghost-2', '幽灵输入二'],
       ['user', 'req-live', '幽灵输入一'],
       ['user', 'req-queued', '排队中的下一条']
     ]
   )
+  const history = projectChatHistoryMessages({ chat, session, currentTurn: 4,
+    currentInputMessage: { role: 'user', source: { kind: 'user', rpcId: 'req-live' } } })
+  assert.deepEqual(history.filter(row => row.role === 'user').map(row => row.content[0].text),
+    ['已删回复但保留的玩家楼层', '幽灵输入二'], '正文未生成不应把已提交玩家输入从历史上下文丢掉，也不重复注入新请求')
+})
+
+test('已落盘的连续输入不能因宿主历史清理或缺失请求号被当作悬空气泡', () => {
+  const chat = { messages: [
+    { role: 'assistant', text: '旧正文', turn: 1 },
+    { role: 'user', native: true, text: '旧的完整玩家消息' },
+    { role: 'user', native: true, text: '同一文本', source: { kind: 'user', rpcId: 'old' } },
+    { role: 'user', native: true, text: '同一文本', placeholder: true, source: { kind: 'user', rpcId: 'sent-before-crash' } },
+    { role: 'user', native: true, text: '同一文本', placeholder: true, source: { kind: 'user', rpcId: 'current' } }
+  ] }
+  const events = [
+    { seq: 1, type: 'user/message', data: { role: 'user', source: { kind: 'user', rpcId: 'sent-before-crash' }, content: [{ type: 'text', text: '同一文本' }] } }
+  ]
+  assert.equal(pruneSupersededTailPlayerInputs(chat, { events, nodes: [], currentRequestId: 'current' }), 0)
+  assert.equal(chat.messages.length, 5)
 })

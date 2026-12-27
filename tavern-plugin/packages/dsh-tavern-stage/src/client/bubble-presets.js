@@ -1,24 +1,4 @@
-// the settings save queue and the 对话气泡 page body.
-
-// One in-flight save per settings view, with latest-pending coalescing. A retired
-// card generation never publishes old responses into the current view.
-function bubbleSaveQueue(send, publish, failed) {
-    let generation = 0, pending = null, running = false;
-    async function drain() {
-        if (running) return;
-        running = true;
-        while (pending) {
-            const job = pending; pending = null;
-            try { const result = await send(job.value); if (job.generation === generation && !pending) publish(result, job.value); }
-            catch (error) { if (job.generation === generation && !pending) failed(error, job.value); }
-        }
-        running = false;
-    }
-    return {
-        push(value) { pending = { value, generation }; drain(); },
-        retire() { generation++; pending = null; }
-    };
-}
+// the 对话气泡 page body.
 // The card's dialogue template (config.injection.template); "" = the host's default template.
 const BUBBLE_TEMPLATE_TOKENS = ["bubble_format", "bubble_emotions", "bubble_characters"];
 function bubbleTemplateOf(config) {

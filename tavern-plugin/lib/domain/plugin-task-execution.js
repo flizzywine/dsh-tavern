@@ -277,14 +277,14 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
               }
               return { prefix: initial.prefix, context: initial.context }
             } } : {})
-          }),
-          ...(node ? {
-            rewindTo: node.checkpoint?.traceBoundary ?? -1, rewindFormatVersion: 4,
-            resolvePersistentSessionId: () => node.checkpoint?.traceSessionId ?? ''
-          } : {
-            resolvePersistentSessionId: () => data.readModeAgent(game.chatId, game.sessionId, memberId),
-            onPersistentSessionReady: sessionId => data.writeModeAgent(game.chatId, game.sessionId, memberId, sessionId)
           })
+        } : {}),
+        ...(node ? {
+          rewindTo: node.checkpoint?.traceBoundary ?? -1, rewindFormatVersion: 4,
+          resolvePersistentSessionId: () => node.checkpoint?.traceSessionId ?? ''
+        } : memberId && typeof data?.readModeAgent === 'function' ? {
+          resolvePersistentSessionId: () => data.readModeAgent(game.chatId, game.sessionId, memberId),
+          onPersistentSessionReady: sessionId => data.writeModeAgent(game.chatId, game.sessionId, memberId, sessionId)
         } : {}),
         ...(onProgress ? { onProgress(event) {
           // Published recall can only release model text after the final version check.

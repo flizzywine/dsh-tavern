@@ -64,6 +64,14 @@ function bubbleColor(character, colors, alias) {
 const bubbleStore = (function () {
     const entries = new Map();
     const listeners = new Set(), watches = new Map();
+    // While the stage service is away the host answers with 对话气泡 and 舞台模式 off, the same as a card that has them off.
+    // So each entry carries the stage visit it was asked in (none while no stage stands on the session): off settings
+    // from outside this visit are read once more (loadForStage), whichever the reason was. readIn: the visit the data itself
+    // came in; a failed read keeps both.
+    const visits = new Map();
+    let lastVisit = 0;
+    const visitOf = sessionId => visits.get(sessionId)?.id;
+    const givesNoStage = data => Boolean(data?.config && !data.config.stage?.enabled);
     function remember(sessionId, entry) {
         entries.delete(sessionId); entries.set(sessionId, entry);
         while (entries.size > 64) entries.delete(entries.keys().next().value);
@@ -73,21 +81,59 @@ const bubbleStore = (function () {
         const current = entries.get(sessionId);
         // A renewal supersedes an in-flight read.
         if (current && !renew && (current.loading || current.data)) return;
-        const request = { loading: true, data: current && current.data || null };
+        const request = { loading: true, data: current && current.data || null, readIn: current?.readIn, lostTo: current?.lostTo, visit: visitOf(sessionId) };
         remember(sessionId, request);
         rpc("getDialogueBubbles", { sessionId: sessionId }, sessionId).then(function (data) {
             if (entries.get(sessionId) !== request) return;
-            remember(sessionId, { loading: false, data: data });
+            remember(sessionId, { loading: false, data: data, readIn: request.visit, visit: request.visit });
             emit();
         }, function (error) {
-            const revoked = ["FORBIDDEN", "REVISION_CONFLICT", "CONSUMER_UNAVAILABLE", "ASSET_LIBRARY_UNAVAILABLE"].includes(error?.code);
-            if (entries.get(sessionId) === request) entries.set(sessionId, { loading: false, data: revoked ? null : request.data });
+            // REVISION_CONFLICT is no answer: something was written while the settings were read. It keeps them, as an offline read does.
+            const revoked = ["FORBIDDEN", "CONSUMER_UNAVAILABLE", "ASSET_LIBRARY_UNAVAILABLE"].includes(error?.code);
+            if (entries.get(sessionId) === request) {
+                const data = revoked ? null : request.data;
+                // Off settings from before the standing stage do not say this card is off: as good as none.
+                const visit = visitOf(sessionId), outdated = visit !== undefined && request.readIn !== visit && givesNoStage(data);
+                entries.set(sessionId, { loading: false, data, lostTo: revoked ? error.code : request.lostTo, readIn: request.readIn, failedIn: !data || outdated ? visit : undefined, visit: request.visit });
+                emit();
+            }
         });
     }
     return {
         subscribe(fn) { listeners.add(fn); return function () { listeners.delete(fn); }; },
         get(sessionId) { const entry = entries.get(sessionId); if (entry) remember(sessionId, entry); return entry ? entry.data : null; },
+        // The last read failed for the stage standing here and there are no settings to go on with (none, or outdated off
+        // ones). A failure from before it came is not its own: it reads for itself first.
+        failed(sessionId) { const visit = visitOf(sessionId); return visit !== undefined && entries.get(sessionId)?.failedIn === visit; },
+        // The code of the read that took the settings away, until a read brings settings again.
+        lostTo(sessionId) { return entries.get(sessionId)?.lostTo; },
+        // A read ended without settings.
+        unread(sessionId) { const entry = entries.get(sessionId); return Boolean(entry && !entry.loading && !entry.data); },
         load: load,
+        // A stage consumer stands on this session until released; consumers standing together share one visit.
+        visit(sessionId, onStageOff) {
+            const visit = visits.get(sessionId) || { id: ++lastVisit, count: 0 };
+            visits.set(sessionId, visit);
+            visit.count++;
+            // Only a standby needs this signal. A cached off answer from another visit
+            // cannot decide while the new read is pending; a confirmed one survives a failed renewal.
+            let release;
+            const sync = () => {
+                const entry = entries.get(sessionId);
+                if (entry?.readIn === visit.id && givesNoStage(entry.data)) release ??= onStageOff(sessionId);
+                else { release?.(); release = null; }
+            };
+            if (onStageOff) { listeners.add(sync); sync(); }
+            return () => {
+                if (--visit.count === 0) visits.delete(sessionId);
+                listeners.delete(sync);
+                release?.();
+            };
+        },
+        loadForStage(sessionId) {
+            const entry = entries.get(sessionId);
+            load(sessionId, givesNoStage(entry?.data) && !entry.loading && entry.visit !== visitOf(sessionId));
+        },
         watch(sessionId) {
             let watch = watches.get(sessionId);
             if (!watch) {
@@ -113,17 +159,26 @@ const bubbleStore = (function () {
                 if (entry.data?.cardPath === data.cardPath) entries.set(id, {loading:false, data:update(entry.data)});
             }
             const temporarySpeakerColors = entries.get(sessionId)?.data?.temporarySpeakerColors;
-            remember(sessionId, {loading:false, data:{temporarySpeakerColors, ...data}}); emit();
+            remember(sessionId, {loading:false, data:{temporarySpeakerColors, ...data}, readIn:visitOf(sessionId), visit:visitOf(sessionId)}); emit();
         },
         invalidate(sessionId) { entries.delete(sessionId); emit(); }
     };
 })();
-function useBubbles(sessionId, wanted, select) {
+// stage: the caller is the stage itself, wanted only while its service is up.
+function useBubbles(sessionId, wanted, select, stage = false, onStageOff) {
     const data = React.useSyncExternalStore(bubbleStore.subscribe, function () {
         const value = bubbleStore.get(sessionId);
         return select ? select(value) : value;
     });
-    React.useEffect(function () { if (wanted) bubbleStore.load(sessionId); }, [wanted, sessionId, data]);
+    React.useEffect(function () { if (wanted && stage) return bubbleStore.visit(sessionId, onStageOff); }, [wanted, sessionId, stage, onStageOff]);
+    const asked = React.useRef(null);
+    React.useEffect(function () {
+        const again = wanted && asked.current === sessionId;
+        asked.current = wanted ? sessionId : null;
+        // Settings lost to a failed read come back with the next renewal, not at once.
+        if (!wanted || again && bubbleStore.unread(sessionId)) return;
+        (stage ? bubbleStore.loadForStage : bubbleStore.load)(sessionId);
+    }, [wanted, sessionId, data, stage]);
     React.useEffect(function () { if (wanted) return bubbleStore.watch(sessionId); }, [wanted, sessionId]);
     return data;
 }
@@ -718,71 +773,6 @@ function BubbleLibraryPicker(props) {
                 const library = typeof document !== "undefined" && document.querySelector(props.footTarget);
                 if (library) library.scrollIntoView({ block: "start", behavior: "smooth" });
             } }, props.footLabel)) : null);
-}
-
-// Portrait chip: which Live2D model the galgame stage uses for this character.
-function BubblePortraitPicker(props) {
-    return React.createElement(BubbleLibraryPicker, {
-        value: props.value, onChange: props.onChange, onFoot: props.onFoot, icon: "figure", noneIcon: "figure-off",
-        // Grouped by character; this character's own outfits first.
-        entries: (props.models || []).map(model => ({ id: model.id, label: model.label, group: modelOwner(model.label), short: outfitName(model.label), note: model.kind === "static" ? tavernT("stageBubbles.3e6b6a36") : "Live2D", retired: model.retired, kind: model.kind, thumb: portraitThumb(model) }))
-            .sort((a, b) => (b.group === props.owner) - (a.group === props.owner)),
-        noneLabel: tavernT("stageBubbles.9e29965d"), noneNote: tavernT("stageBubbles.6dd50189"), missingNote: tavernT("stageBubbles.34a2e02f"),
-        ariaPrefix: tavernT("stageBubbles.2208cb66"), titlePrefix: tavernT("assetPackFigureUi.3ba83ed2"), pickTitle: tavernT("stageBubbles.75f85b91"), menuLabel: tavernT("stageBubbles.27425624"), menuTitle: tavernT("stageBubbles.30174de6"),
-        footTarget: ".fork-portrait-library", footLabel: props.footLabel || tavernT("stageBubbles.b198705b"),
-        badgeImage: option => option.thumb || "",
-    });
-}
-// Outfits: the default portrait plus extra outfits; the stage director picks one per scene.
-// A model label like 「鹿目圆（魔法少女）」 gives the outfit name 「魔法少女」.
-function outfitName(label) { const match = /[（(]([^）)]+)[）)]\s*$/.exec(String(label || "")); return (match ? match[1] : String(label || "")).slice(0, 12); }
-function portraitOwner(item, models) { const bound = (models || []).find(model => model.id === item.portrait); return bound ? modelOwner(bound.label) : item.name; }
-function portraitThumb(model) { return model ? (model.kind === "static" ? (model.images && model.images.default) || "" : model.thumb || "") : ""; }
-function modelOwner(label) { return String(label || "").replace(/[（(][^）)]*[）)]\s*$/, "").trim(); }
-function BubbleOutfits(props) {
-    const h = React.createElement;
-    const item = props.item, models = props.models || [];
-    const base = models.find(model => model.id === item.portrait);
-    if (!base) return null;
-    const owner = modelOwner(base.label);
-    const outfits = item.outfits || [];
-    const used = new Set([item.portrait].concat(outfits.map(outfit => outfit.model)));
-    const same = models.filter(model => !used.has(model.id) && !model.retired && modelOwner(model.label) === owner);
-    const others = models.filter(model => !used.has(model.id) && !model.retired && modelOwner(model.label) !== owner);
-    const defaultLabel = item.outfitLabel || outfitName(base.label) || tavernT("common.c8d09cf9");
-    function add(id) {
-        const model = models.find(entry => entry.id === id);
-        if (!model) return;
-        let label = outfitName(model.label) || model.label, n = 2;
-        while (label === defaultLabel || outfits.some(outfit => outfit.label === label)) label = outfitName(model.label) + n++;
-        props.onChange({ outfitLabel: defaultLabel, outfits: outfits.concat([{ label, model: id }]) });
-    }
-    return h("div", { className: "fork-outfits", "aria-label": tavernT("common.931a5af2") },
-        h("span", { className: "fork-outfits-title", title: tavernT("stageBubbles.7849232e") }, h(Icon, { name: "figure", size: 13 }), tavernT("common.931a5af2")),
-        h("span", { className: "fork-outfit is-default", title: tavernT("stageBubbles.b310c502", { p0: base.label }) }, defaultLabel, h("small", null, tavernT("common.c8d09cf9"))),
-        outfits.map((outfit, index) => h("span", { key: outfit.label, className: "fork-outfit", title: (models.find(model => model.id === outfit.model) || {}).label || outfit.model },
-            outfit.label,
-            h("button", { type: "button", "aria-label": tavernT("stageBubbles.5694c7c2", { p0: outfit.label }), onClick: () => props.onChange({ outfits: outfits.filter((_, i) => i !== index) }) }, "×"))),
-        same.length || others.length ? h("label", { className: "fork-outfit-add", title: tavernT("stageBubbles.6b3df27e") },
-            h(Icon, { name: "plus", size: 12 }),
-            h("select", { value: "", "aria-label": tavernT("assetPackFigureUi.f0ec85b3"), onChange: e => add(e.target.value) },
-                h("option", { value: "" }, tavernT("assetPackFigureUi.f0ec85b3")),
-                same.length ? h("optgroup", { label: owner }, same.map(model => h("option", { key: model.id, value: model.id }, outfitName(model.label)))) : null,
-                others.length ? h("optgroup", { label: tavernT("stageBubbles.3e8aeb51") }, others.map(model => h("option", { key: model.id, value: model.id }, model.label))) : null)) : null);
-}
-
-// refresh only native-owned projections, preserving unfinished character edits.
-function bubbleRefreshAssets(draft, config, append) {
-    if (!draft || !config) return draft;
-    const matched = new Set();
-    const characters = draft.characters.map(item => {
-        const source = bubbleCharacter(config, item);
-        if (!source) return item;
-        matched.add(source.alias);
-        return { ...item, avatarMedia: source.avatarMedia, assetAlias: source.assetAlias || source.alias };
-    });
-    if (append) characters.push(...config.characters.filter(item => !matched.has(item.alias)));
-    return { ...draft, characters };
 }
 
 // dialogue options share the native Engine CAS owner, not card files.

@@ -5,6 +5,7 @@ import { createPlayCardSnapshots, cardContentDigest } from '../tavern-plugin/lib
 import { createPlayCardUpdate } from '../tavern-plugin/lib/domain/card-auto-reload.js'
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { migrationsAtStart } from '../tavern-plugin/lib/domain/live-card-update.js'
+import { ensureSessionStablePrefix, sessionStablePrefixSections } from '../tavern-plugin/lib/domain/session-stable-prefix.js'
 
 const oldChat = () => ({ id: 'chat', mode: 'story', messages: [{ text: '既有剧情' }], cardContextSnapshot: '旧前缀', cardContextSnapshotVersion: 5, _storageRevision: 7 })
 
@@ -97,4 +98,90 @@ test('a new game records the save migrations its card carries as done: its openi
   assert.deepEqual(chat.cardStateMigrationIds, ['flatten'])
   assert.deepEqual(chat.cardStateMigrationsAtStart, migrationsAtStart(card))
   assert.deepEqual(api.libraryBoundStatus(chat, card).migrations, [], 'nothing pending for a game made on this card')
+})
+
+test('卡片工作台在外部修改人物卡或常驻世界书后直接刷新快照与稳定前缀', async () => {
+  const entry = (id, content) => ({ id, comment: content, content, constant: true, enabled: true, keys: [] })
+  let card = { name: '林栖', description: '旧版设定', character_book: { entries: [entry(0, '旧世界书')] } }
+  const worldBooks = createWorldBookLibrary({
+    normalizePath: p => p,
+    removeStandalone: async () => {},
+    cards: { read: async () => card },
+    resources: { bindingForCard: async () => ({ kind: 'default' }) }
+  })
+  const writes = []
+  let saved = null
+  const api = createPlayCardSnapshots({
+    worldBooks,
+    planner: {
+      plan: async ({ card: current, worldBookContext }) => ({
+        text: `<character_card>\nName: ${current.name}\n${current.description}\n</character_card>\n\n<lorebook_constant>\n${worldBookContext}\n</lorebook_constant>`
+      })
+    },
+    readCard: async () => structuredClone(card),
+    writeChat: async draft => { saved = structuredClone(draft); return saved },
+    updateChat: async (_id, fn, meta) => {
+      const next = fn(structuredClone(saved))
+      if (next === undefined) return undefined
+      writes.push(meta?.source)
+      saved = structuredClone(next)
+      return saved
+    }
+  })
+
+  const events = []
+  const session = {
+    id: 'wb-1',
+    header: {},
+    surface: { nodes: [] },
+    events,
+    append(type, data) {
+      const event = { seq: events.length, type, data }
+      events.push(event)
+      this.surface.nodes.push(event.seq)
+      return event
+    }
+  }
+
+  const chat = { id: 'wb-chat', mode: 'card', cardPath: 'cards/linqi.json', cardName: '林栖', cardReferenceContext: { version: 1 } }
+  await api.prepare(chat, card)
+  saved = structuredClone(chat)
+  await ensureSessionStablePrefix(session, chat.cardContextSnapshot, null, Number(chat.cardContextRevision) || 0)
+  assert.match(sessionStablePrefixSections(session).map(s => s.text).join('\n'), /旧版设定/)
+  assert.match(sessionStablePrefixSections(session).map(s => s.text).join('\n'), /旧世界书/)
+
+  // 未改动时是 no-op：不写 chat、不递增 revision、不追加新的 prefix 事件
+  const beforeCount = events.length
+  assert.equal(await api.syncCardWorkbench(chat), null)
+  assert.equal(writes.length, 0)
+  assert.equal(events.length, beforeCount)
+
+  // 修改人物卡设定与名字后立刻刷新
+  card = { ...card, name: '林栖·改', description: '新版设定' }
+  const patch1 = await api.syncCardWorkbench(chat)
+  assert.ok(patch1)
+  assert.equal(chat.cardContextRevision, 1)
+  assert.equal(chat.cardName, '林栖·改')
+  assert.deepEqual(writes, ['card-context.workbench-refresh'])
+  await ensureSessionStablePrefix(session, await api.ensure(chat), null, Number(chat.cardContextRevision) || 0)
+  const sections1 = sessionStablePrefixSections(session).map(s => s.text).join('\n')
+  assert.match(sections1, /新版设定/)
+  assert.match(sections1, /林栖·改/)
+  assert.doesNotMatch(sections1, /旧版设定/)
+
+  // 修改常驻世界书条目后再次刷新
+  card = { ...card, character_book: { entries: [entry(0, '新世界书')] } }
+  const patch2 = await api.syncCardWorkbench(chat)
+  assert.ok(patch2)
+  assert.equal(chat.cardContextRevision, 2)
+  assert.deepEqual(writes, ['card-context.workbench-refresh', 'card-context.workbench-refresh'])
+  await ensureSessionStablePrefix(session, await api.ensure(chat), null, Number(chat.cardContextRevision) || 0)
+  const sections2 = sessionStablePrefixSections(session).map(s => s.text).join('\n')
+  assert.match(sections2, /新世界书/)
+  assert.doesNotMatch(sections2, /旧世界书/)
+
+  // 空白工作台与游玩模式不受 syncCardWorkbench 影响
+  assert.equal(await api.syncCardWorkbench({ id: 'blank', mode: 'card', cardPath: '' }), null)
+  assert.equal(await api.syncCardWorkbench({ id: 'unbound', mode: 'card', cardPath: 'cards/linqi.json' }), null)
+  assert.equal(await api.syncCardWorkbench({ id: 'play', mode: 'story', cardPath: 'cards/linqi.json' }), null)
 })

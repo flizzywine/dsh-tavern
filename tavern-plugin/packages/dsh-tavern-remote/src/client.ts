@@ -28,7 +28,7 @@ export const inject = ['remote']
 
 export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const unmount = await ctx.remote.$mount(TYPERT_REMOTE)
-  const tavernSignals = ctx.get('remote.tavernSignals') as TavernSignalRemote | undefined
+  const tavernSignals = (ctx.get('remote:tavernSignals') ?? ctx.get('remote.tavernSignals')) as TavernSignalRemote | undefined
   if (tavernSignals === undefined) throw new Error('dsh-tavern-remote: remote.tavernSignals is unavailable after mount')
   const listeners = new Set<Listener>()
   const latest = new Map<string, TavernSessionSignal>()

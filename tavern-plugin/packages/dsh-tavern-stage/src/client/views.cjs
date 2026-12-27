@@ -1,5 +1,5 @@
 'use strict';
-function createStageViews({React, ReactDOM, window, document, navigation, useBubbles, useGalEntryLoader, GalStage, Icon, leases = null, portable = () => false}) {
+function createStageViews({React, ReactDOM, window, document, navigation, useBubbles, settingsFailed = () => false, watchSettings = () => () => {}, useGalEntryLoader, GalStage, Icon, leases = null, portable = () => false, stageExited = () => {}}) {
 const cleanups = new Set();
 let disposed = false;
 function own(cleanup) {
@@ -23,10 +23,10 @@ function dispose() {
     if (errors.length) throw new AggregateError(errors, 'Stage host cleanup failed');
 }
 const {galStageAvailable, galCoverChat, galUncover, galHandoverEnd, galActive, galMenuRequest, galEscapeLock, galLeave, galEnter, galEnterCurrent} = navigation;
-function useGalOn(sessionId) {
+function useGalOn(sessionId, onStageOff) {
     const enabled = React.useSyncExternalStore(galStageAvailable.subscribe, galStageAvailable.get);
     const active = React.useSyncExternalStore(galActive.subscribe, galActive.get);
-    const data = useBubbles(sessionId, enabled && Boolean(sessionId));
+    const data = useBubbles(sessionId, enabled && Boolean(sessionId), undefined, true, onStageOff);
     // The stage opens with 对话气泡 or 舞台模式 on for this card: either is a way the card shows on it (the two are independent).
     const available = !disposed && enabled && Boolean(data && data.cardPath && data.config && (data.config.enabled || data.config.stage?.enabled));
     // 舞台模式 in effect for this card (card-stage-settings.js effectiveCardStage, projected as config.stage.enabled): the one
@@ -129,6 +129,8 @@ function boundaryType() {
         componentDidCatch(error,info) {
             window.console?.error((globalThis.__dshTavernT?.("stageViews.e3d13cb2") ?? "[dsh-tavern-stage] 舞台渲染失败"),error,info?.componentStack || '');
             this.recover();
+            leases?.refuse(this.props.sessionId);
+            stageExited(this.props.sessionId, true);
         }
         render() {
             if (!this.state.failed) return this.props.children;
@@ -148,14 +150,30 @@ function boundaryType() {
 // to the chat; the chat's way back is the header's 舞台 and a card's own opening (GalStageEntryButton). Inside the boundary: a failed
 // stage detaches and the game keeps its page view.
 function StageStandby(props) {
-    const state = useGalOn(props.sessionId);
+    const state = useGalOn(props.sessionId, leases.stageOff);
+    const unreadable = React.useSyncExternalStore(watchSettings, () => settingsFailed(props.sessionId));
     React.useEffect(() => state.leasable ? leases.attach(props.sessionId) : undefined, [props.sessionId, state.leasable]);
+    React.useEffect(() => { if (unreadable) leases.refuse(props.sessionId); }, [props.sessionId, unreadable]);
+    // A stage taken away while it showed this session (its game, or open on the story) is told once (stageExited). The player
+    // leaving it, or going to another chat, is not: the stage could still show it. A stage that threw is told by the boundary.
+    const lease = useLease(props.sessionId), shown = React.useRef('');
+    React.useEffect(() => {
+        const lostGame = shown.current === 'game' && !state.leasable;
+        const taken = lostGame || (shown.current === 'story' && !state.available);
+        // Bubbles can keep the story portal above the returning game page. Only
+        // leave the open stage that just lost its game, not a story or another chat.
+        const uncoverGame = lostGame && state.on && galActive.get() === props.sessionId;
+        shown.current = state.leasable && lease ? 'game' : state.on && !uncoverGame ? 'story' : '';
+        if (uncoverGame) (navigation.galLeaveNow || galLeave)();
+        if (taken) stageExited(props.sessionId);
+    }, [props.sessionId, state.available, state.leasable, state.on, lease]);
+    React.useEffect(() => () => { if (shown.current && (disposed || !galStageAvailable.get())) stageExited(props.sessionId); }, [props.sessionId]);
     return null;
 }
 function GalStageHost(props) {
     const active = React.useSyncExternalStore(galActive.subscribe,galActive.get);
     const h = React.createElement;
-    return h(boundaryType(),{key:props.sessionId},
+    return h(boundaryType(),{key:props.sessionId,sessionId:props.sessionId},
         leases && !disposed ? h(StageStandby,{sessionId:props.sessionId}) : null,
         !disposed && active === props.sessionId ? h(StagePortal,props) : null);
 }

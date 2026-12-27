@@ -6,6 +6,10 @@ import { createMediaFilesHandler } from './media-files-handler.js'
 import { createProxyCompletionsHandler } from './proxy-completions-handler.js'
 import { connectionRequestRejection, isTrustedHostRequest } from '../http/host-fence.js'
 import { isSameOriginRequest } from '../http/request-origin.js'
+import { readFile } from 'node:fs/promises'
+
+const WORLD_INFO_MODULE = '/scripts/world-info.js'
+const worldInfoModuleSource = () => readFile(new URL('./world-info-client.mjs', import.meta.url))
 
 /**
  * All 50 historical SillyTavern deprecated endpoints (src/server-startup.js redirectDeprecatedEndpoints).
@@ -144,6 +148,7 @@ export const ST_COMPAT_MOUNT_PREFIXES = Object.freeze([
 ])
 
 export const ST_COMPAT_MOUNT_EXACT = Object.freeze([
+  WORLD_INFO_MODULE,
   '/api/settings/get',
   '/api/settings/save',
   '/api/settings/get-snapshots',
@@ -292,6 +297,12 @@ export function createStCompatGateway(deps = {}) {
     const context = { sessionId }
 
     try {
+      if (pathname === WORLD_INFO_MODULE && req.method === 'GET') {
+        const source = await worldInfoModuleSource()
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' })
+        res.end(source)
+        return true
+      }
       if (await characters.handle(req, res, pathname, context)) return true
       if (await worldinfo.handle(req, res, pathname, context)) return true
       if (await chats.handle(req, res, pathname, context)) return true
@@ -368,6 +379,7 @@ export function registerStCompatGatewayRoutes(webServer, gateway, { auth = 'requ
     '/csrf-token',
   ])
   const staticReadExact = new Set([
+    WORLD_INFO_MODULE,
     '/lib/jquery-3.5.1.min.js',
     '/lib/jquery.min.js',
   ])

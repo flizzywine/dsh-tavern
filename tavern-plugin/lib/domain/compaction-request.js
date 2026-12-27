@@ -1,4 +1,4 @@
-import { boundedCompaction } from './bounded-compaction.js'
+import { boundedCompaction, isNativeCompactionSegment } from './bounded-compaction.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
 import { withoutReplayReasoning } from './prefix-bound-reasoning.js'
 import { hasProviderContent } from './provider-message-content.js'
@@ -35,9 +35,27 @@ export function installCompactionRequestProjection(ctx, ownsSession, prepare = a
     return (async function * () {
       if (!(await ownsSession(request.sessionId))) { yield* next(); return }
       const prepared = await prepare(projectCompactionRequest(request))
-      yield* withAppendix(withPrefix(withTextFallback(ctx, prepared.request, stream), prepared.prefix), prepared.appendix)
+      const summary = isNativeCompactionSegment(request)
+        ? completeNativeSegment(prepared.request, stream) : withTextFallback(ctx, prepared.request, stream)
+      yield* withAppendix(withPrefix(summary, prepared.prefix), prepared.appendix)
     })()
   })
+}
+
+async function* completeNativeSegment(request, stream) {
+  let finished = false
+  for await (const event of stream(request)) {
+    if (event.type === 'block-end' && event.block?.type === 'tool-call') {
+      throw new Error('分段总结返回工具调用，未修改历史')
+    }
+    if (event.type === 'finish') {
+      const kind = event.reason?.kind
+      if (!['stop', 'error', 'aborted'].includes(kind)) throw new Error('分段总结未完整完成，未修改历史')
+      finished = true
+    }
+    yield event
+  }
+  if (!finished) throw new Error('分段总结未完整完成，未修改历史')
 }
 
 // Blocks placed before the summarizer's output (carried story volumes). Emitted only once

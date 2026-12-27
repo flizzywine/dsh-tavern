@@ -523,14 +523,4 @@ function createPackVoicePlayer({ getClient, createAudio = url => new Audio(url),
     };
     return player;
 }
-// P6 mounts this only beside a new-path bubble/stage descriptor; settings ownership stays outside it.
-function PackVoiceButton({player, descriptor, text, mood, enabled}) {
-    const [, refresh] = React.useReducer(value => value + 1, 0);
-    React.useEffect(() => player.subscribe(refresh), [player]);
-    React.useEffect(() => { player.setEnabled(enabled); }, [player, enabled]);
-    const state = player.get();
-    return React.createElement('button', {type:'button', disabled:!enabled || !descriptor?.available,
-        title:state?.error || descriptor?.diagnostics?.join(', ') || 'Speech',
-        onClick:() => state?.audio && !state.audio.paused ? player.stop() : void player.play(descriptor,{text,mood})}, state?.loading ? 'Loading speech' : state?.audio && !state.audio.paused ? 'Stop speech' : 'Play speech');
-}
 if (typeof window === 'undefined' && typeof module !== 'undefined') module.exports = {packPerformanceScene, createPackCalibration, createPackFigureCalibration, createPackSceneLayers, packSpriteViews, packBlinkBundle, packSpineInputs, packSpineBottomFade, packFigureRenderInputs, packFigureReactions, packFigureStill, packStillMedia, createPackVoicePlayer};

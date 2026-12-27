@@ -157,7 +157,10 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
   }
 
   function bookSnapshot(record) {
-    return { version: 1, libraryDigest: worldbookContentDigest(record), source: structuredClone(record?.source ?? null), document: structuredClone(record?.document ?? null) }
+    return { version: 1, libraryDigest: worldbookContentDigest(record), source: structuredClone(record?.source ?? null), document: structuredClone(record?.document ?? null),
+      ...(record?.mergedSources && { mergedSources: structuredClone(record.mergedSources) }),
+      ...(record?.compatibilityRevision && { compatibilityRevision: record.compatibilityRevision }),
+    }
   }
 
   async function liveBook(chat, card) {
@@ -274,6 +277,11 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
       }
       lastSyncWarning.delete(key)
       const change = compare(chat, observed)
+      // A compatibility binding applies to its originating save. Another
+      // game's copy retains its own entries until an explicit reload.
+      if (observed.snapshot.compatibilityRevision) {
+        return { observed, applied: false }
+      }
       // A legacy save has no recorded baseline: its copy may already contain
       // script writes, so only an explicit reload may replace it.
       if (!change.worldbookChanged) return { observed, applied: false }
@@ -311,6 +319,17 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
       try { Object.assign(chat, patch) } catch { /* a projection may be frozen; the save above is authoritative */ }
       return { observed, applied: true, patch, saved }
     } finally { syncing.delete(key) }
+  }
+
+  async function prepareCompatibilityBinding(chat, card, snapshot) {
+    const patch = await build({ ...chat, openingWorldbookSnapshot: snapshot }, card, snapshot.document
+      ? { view: inspectWorldBookDocument(snapshot.document) } : null)
+    return {
+      cardContextSnapshot: patch.cardContextSnapshot, cardContextSnapshotVersion: patch.cardContextSnapshotVersion,
+      cardContextConstants: patch.cardContextConstants, openingWorldbookSnapshot: snapshot,
+      worldbookLibraryDigest: snapshot.libraryDigest, preparedWorldBook: null, preparedWorldBookContext: '',
+      cardContextRevision: (Number(chat.cardContextRevision) || 0) + 1,
+    }
   }
 
   async function refreshConstantPrefix(chat, definition, syncEmbeddedBook) {
@@ -399,5 +418,70 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
     }
   }
 
-  return Object.freeze({ prepare, ensure, settled, constantContext, updateStatus, libraryBoundStatus, autoSync, currentStatus, replacement, rebuildPrefix })
+  /** Refresh a card workbench's reference snapshot from the latest card & bound worldbook on disk. */
+  async function syncCardWorkbench(chat) {
+    if (!chat || chat.mode !== 'card' || unboundCardAgent(chat) || str(chat.cardPath) === '') return null
+    const key = chat.id || chat
+    if (pending.has(key)) {
+      const patch = await pending.get(key)
+      if (patch) {
+        try { Object.assign(chat, patch) } catch { /* a projection may be frozen */ }
+      }
+      return patch
+    }
+    const operation = (async function () {
+      let latest
+      try { latest = await readCard(chat) } catch { return null }
+      if (!latest) return null
+      const next = await build(chat, latest)
+      const unchanged = next.cardContextSnapshot === str(chat.cardContextSnapshot)
+        && Number(chat.cardContextSnapshotVersion) >= VERSION
+        && next.cardContextConstants === chat.cardContextConstants
+      if (unchanged) return null
+      if (typeof updateChat === 'function') {
+        let syncedPatch = null
+        await updateChat(chat.id, current => {
+          if (next.cardContextSnapshot === str(current.cardContextSnapshot)
+            && Number(current.cardContextSnapshotVersion) >= VERSION
+            && next.cardContextConstants === current.cardContextConstants) {
+            syncedPatch = {
+              cardContextSnapshot: current.cardContextSnapshot,
+              cardContextSnapshotVersion: current.cardContextSnapshotVersion,
+              cardContextConstants: current.cardContextConstants,
+              cardContextRevision: Number(current.cardContextRevision) || 0,
+              cardName: current.cardName
+            }
+            return undefined
+          }
+          syncedPatch = {
+            ...next,
+            cardName: latest.name || current.cardName,
+            cardContextRevision: (Number(current.cardContextRevision) || 0) + 1
+          }
+          return Object.assign({}, current, syncedPatch)
+        }, { source: 'card-context.workbench-refresh', touchUpdatedAt: false })
+        if (syncedPatch) {
+          try { Object.assign(chat, syncedPatch) } catch { /* a projection may be frozen */ }
+          return syncedPatch
+        }
+        return null
+      }
+      const patch = {
+        ...next,
+        cardName: latest.name || chat.cardName,
+        cardContextRevision: (Number(chat.cardContextRevision) || 0) + 1
+      }
+      const draft = Object.assign({}, chat, patch)
+      const saved = await writeChat(draft, { source: 'card-context.workbench-refresh' })
+      const committed = saved && typeof saved === 'object' ? saved : draft
+      for (const field of Object.keys(chat)) if (!Object.hasOwn(committed, field)) delete chat[field]
+      Object.assign(chat, committed)
+      return patch
+    })()
+    pending.set(key, operation)
+    try { return await operation }
+    finally { if (pending.get(key) === operation) pending.delete(key) }
+  }
+
+  return Object.freeze({ prepare, ensure, settled, constantContext, updateStatus, libraryBoundStatus, autoSync, currentStatus, replacement, rebuildPrefix, syncCardWorkbench, prepareCompatibilityBinding })
 }

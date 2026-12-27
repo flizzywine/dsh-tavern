@@ -55,34 +55,6 @@ test('完整上下文搜索只过滤展示记录，清除后恢复消息和 JSON
   assert.equal(calls.filter(c => c.method === 'getLatestRequestContext').length, 1)
 })
 
-test('剧情图从空状态刷新可载入卡片并切换阶段', async t => {
-  let ready = false
-  const card = { cardPath: 'cards/test.json', cardName: '旅人' }
-  const { page } = await openPanel(t, 'Better Sidebar story graph tab', method => {
-    if (method === 'listStoryGraphCards') return { enabled: true, cards: ready ? [card] : [] }
-    if (method === 'getStoryGraphState' || method === 'getSession') return {}
-    if (method === 'getCardStoryGraph') return { storyGraph: { ...card, title: '山中来信',
-      nodes: ['序章', '归来', '远行'].map((title, i) => ({ id: 'node' + i, title, name: title, conditions: [], next: i ? [] : ['node1', 'node2'], branches: [] })) } }
-  })
-  await page.getByText('暂无剧情图人物卡').waitFor()
-  ready = true
-  await page.getByRole('button', { name: '刷新' }).click()
-  await page.getByText('山中来信').waitFor()
-  const viewport = page.locator('.dsh-sg-graph-viewport')
-  assert.ok(await viewport.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '两列节点应在窄栏中完整展示')
-  await page.getByText('归来', { exact: true }).first().click()
-  await page.getByText('归来', { exact: true }).nth(1).waitFor()
-  const search = page.getByPlaceholder('搜索条目标题、关键词或正文…')
-  await search.fill('村庄')
-  await page.getByRole('radio', { name: /本阶段完整生效/ }).click()
-  await page.getByRole('tab', { name: '世界书内容' }).press('ArrowRight')
-  assert.equal(await page.getByRole('tab', { name: '准入条件与流向' }).getAttribute('aria-selected'), 'true')
-  await page.getByRole('tab', { name: '准入条件与流向' }).press('ArrowLeft')
-  assert.equal(await search.inputValue(), '村庄')
-  assert.equal(await page.getByRole('radio', { name: /本阶段完整生效/ }).getAttribute('aria-checked'), 'true')
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-})
-
 test('模型编辑器同时挂载并行数和上游路由，重开后各只出现一次且保留已保存的值', async t => {
   const settings = { providerParallelism: { test: 4 }, modelProviderRouting: { test: {} } }
   const { page, calls } = await openTavernSettings(t, {

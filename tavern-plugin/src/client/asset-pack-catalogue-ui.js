@@ -582,12 +582,6 @@ function catPackState(pack,installed) {
   if(pack.sha256&&d.archiveSha256&&pack.sha256!==d.archiveSha256)return {kind:'changed'};
   return {kind:'current'};
 }
-function CatStateChip({state}) {
-  if(state.kind==='update')return h(CatChip,{tone:'update',icon:'arrow'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.0545833b", { p0: state.to }) : ('可更新 '+state.to)));
-  if(state.kind==='changed')return h(CatWarn,{title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.8cc3b3d0") ?? "发布者换了文件却没有改版本号")},(globalThis.__dshTavernT?.("assetPackCatalogueUi.beb524c3") ?? "暂时无法更新"));
-  if(state.kind==='none')return null;
-  return h(CatChip,{tone:'installed',icon:'check'},(globalThis.__dshTavernT?.("assetPackCatalogueUi.eb88ff57") ?? "已安装"));
-}
 // Detail: 封面, name, one line of facts and the primary action; download source / 加速镜像 only when there is a choice;
 // licence, source catalogue, exact link and 文件指纹 in 「详情」. `sheet` = inside the update sheet (centred, action at the foot).
 function CatalogueDetail({binding,pack,catalogue,source,installed,onBack,onStarted,sheet}) {

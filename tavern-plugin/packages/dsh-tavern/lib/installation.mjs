@@ -3,6 +3,7 @@ import * as fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { renameWithRetry } from './helper.mjs'
+import { validateLauncherStorage } from './state.mjs'
 import { trustedHome, withinPath } from './trusted-home.mjs'
 
 const present = p => { try { fs.lstatSync(p); return true } catch (e) { if (e.code === 'ENOENT') return false; throw e } }
@@ -219,6 +220,7 @@ export async function performInstallation(request, { retry = {}, rename = fs.ren
       if (selection?.active === 'tavern') previousNextProfile = selection
     }
   }
+  let relaunchWarning
   let nextProfileWritten = false
   let registryWritten = false
   const stamp = randomUUID(), journalFile = path.join(request.stateDir, 'installation-operation.json')
@@ -262,13 +264,25 @@ export async function performInstallation(request, { retry = {}, rename = fs.ren
         if (e.from !== e.source) { const aliasBackup = e.from + '.switch-removed-' + stamp; await move(e.from, aliasBackup); journal.retained.push(aliasBackup); persist(journalFile, journal) }
       }
       if (previousNextProfile) {
-        persist(nextProfileFile, { ...previousNextProfile, active: 'desktop' })
-        nextProfileWritten = true
+        guard(() => {
+          if (JSON.stringify(json(nextProfileFile)) !== JSON.stringify(previousNextProfile)) {
+            fail('NEXT 的 Profile 选择已改变，请刷新后重试。')
+          }
+          try {
+            validateLauncherStorage({ home: fresh.installation.home, host: 'next' }, 'desktop', request.relaunch ?? '')
+          } catch (error) {
+            if (!error.preventRelaunch) throw error
+            relaunchWarning = '已保留 NEXT 原有选择，未启用或打开原版 Profile。请使用与原版资料兼容的宿主。' + error.message
+            return
+          }
+          write(nextProfileFile, { ...previousNextProfile, active: 'desktop' })
+          nextProfileWritten = true
+        })
       }
       persist(registryFile, { schemaVersion: 1, phase: 'uninstalled', retained: journal.retained, dataDir: fresh.installation.dataDir }); registryWritten = true
     }
     journal.phase = 'completed'; persist(journalFile, journal)
-    return { changed: true, mode: request.mode, destination: request.destination, retained: journal.retained, dataDir: request.mode === 'relocate' ? path.join(request.destination, 'data') : fresh.installation.dataDir }
+    return { changed: true, mode: request.mode, destination: request.destination, retained: journal.retained, relaunchWarning, dataDir: request.mode === 'relocate' ? path.join(request.destination, 'data') : fresh.installation.dataDir }
   } catch (error) {
     try {
       ownership?.assertOwnership()

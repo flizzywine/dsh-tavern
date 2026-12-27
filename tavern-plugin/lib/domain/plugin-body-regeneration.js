@@ -341,8 +341,3 @@ function bodyStillOnSurface(session, oldSeq, oldTurn) {
     return Number(event.data?.turn) === Number(oldTurn) || (Number.isSafeInteger(oldTurn) && oldTurn > 0 && declared === Number(oldTurn))
   })
 }
-
-function storyTurnOfEvent(event) {
-  const original = event?.type === 'assistant/message' ? event.data?.message?.source?.tavernStoryTurn : undefined
-  return Number.isSafeInteger(Number(original)) ? Number(original) : Number(event?.data?.turn)
-}

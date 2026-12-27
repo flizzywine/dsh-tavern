@@ -193,7 +193,8 @@ let openFollowRefused = false
 /**
  * Which gesture family owns the current stroke: 'drawer' = the sidebar
  * gestures (every pre-existing behavior, untouched); 'files' = the
- * right-edge files-panel gesture (no follow painting, host-panel commit).
+ * right-edge files-panel gesture (phone layout follows the finger via
+ * followPhoneDrawer; wider touch layouts commit the host panel on release).
  * Written by beginStroke only; a fresh beginStroke always routes it.
  */
 let strokeMode: 'drawer' | 'files' | 'pending' = 'drawer'
@@ -1430,6 +1431,11 @@ function endStroke(
     // which is dispatched asynchronously after the release (the send button,
     // a row button, … sit under the release point).
     filesToggleFn()
+    try {
+      (window as Window & { DshTavernNative?: { haptic?: (k: string) => void } }).DshTavernNative?.haptic?.('threshold')
+    } catch {
+      // 忽略桥接异常
+    }
     markStrokeConsumed(event.target)
     cooldownUntil = performance.now() + COOLDOWN_MS
   }

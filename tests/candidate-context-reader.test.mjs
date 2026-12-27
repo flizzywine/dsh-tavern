@@ -64,7 +64,6 @@ test('live worldbook games read bounded windows and supplement embedded characte
   worldbookLibraryDigest: 'digest-live-1',
   macroState: { userName: 'Aria' },
   playerPersona: { id: 'persona-1', name: 'Aria', description: 'Traveling scholar' },
-  storyGraphState: { currentNodeId: 'act-2' },
   cardDefinitionSnapshot: {
    name: 'Dragon', description: 'A fantasy world', character_book: embeddedBook,
    extensions: { script: 'x'.repeat(2 * 1024 * 1024) }
@@ -86,7 +85,6 @@ test('live worldbook games read bounded windows and supplement embedded characte
  assert.equal(candidateChat.cardDefinitionSnapshot.extensions, undefined)
  assert.deepEqual(candidateChat.playerPersona, { id: 'persona-1', name: 'Aria', description: 'Traveling scholar' })
  assert.deepEqual(candidateChat.macroState, { userName: 'Aria' })
- assert.deepEqual(candidateChat.storyGraphState, { currentNodeId: 'act-2' })
  assert.equal(windows.length, 2)
  assert.deepEqual(windows[1].fields, ['cardDefinitionSnapshot.character_book'])
  assert.equal(windows[1].before, 0)
@@ -96,7 +94,6 @@ test('live worldbook games read bounded windows and supplement embedded characte
  assert.deepEqual(wbChat.cardDefinitionSnapshot.character_book, embeddedBook)
  assert.equal(wbChat.cardDefinitionSnapshot.extensions, undefined)
  assert.deepEqual(wbChat.macroState, { userName: 'Aria' })
- assert.deepEqual(wbChat.storyGraphState, { currentNodeId: 'act-2' })
  assert.equal(wbChat.cardName, 'Dragon')
  assert.equal(windows.length, 4)
  assert.deepEqual(windows[3].fields, ['cardDefinitionSnapshot.character_book'])
