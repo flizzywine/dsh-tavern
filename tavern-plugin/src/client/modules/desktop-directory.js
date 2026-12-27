@@ -25,6 +25,7 @@ function desktopDirectoryAdapter() {
     preview: (item) => historyPreview(item, summaries[item.sessionId]),
     expandedGroups: historyGroupState,
     onExpand: (key, value) => setHistoryGroupState((prev) => ({ ...prev, [key]: value })),
+    historyLabel: activePluginMode?.modeTab.historyLabel,
     newLabel:
       uiMode === 'play'
         ? openingPicker

@@ -396,6 +396,11 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
           </>
         ) : (
           <>
+            {a.onOpenHistoryManager && (
+              <span className="dt-directory-heading">
+                {a.historyLabel || t(a.mode === 'play' ? '游玩历史' : '对话历史')}
+              </span>
+            )}
             <IconButton
               ref={searchButton}
               size="sm"
@@ -419,7 +424,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
                 onSelect={setFilter}
               />
             )}
-            <span className="dt-directory-spacer" />
+            {!a.onOpenHistoryManager && <span className="dt-directory-spacer" />}
             {a.onOpenHistoryManager && (
               <IconButton
                 size="sm"

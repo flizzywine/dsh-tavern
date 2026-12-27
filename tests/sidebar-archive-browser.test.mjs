@@ -737,10 +737,13 @@ test('桌面共享目录在 240–280px 亮暗主题下截断长标题，展开�
       )
       const line = el.getBoundingClientRect()
       return (
-        search.left - line.left <= 2 &&
+        search.right <= manage.left &&
+        manage.left - search.right <= 6 &&
+        search.top === manage.top &&
         el.querySelectorAll('button').length === 2 &&
         line.right - manage.right <= 2 &&
-        !el.textContent.includes('游玩历史')
+        el.querySelector('.dt-directory-heading').textContent === '游玩历史' &&
+        el.querySelector('.dt-directory-heading').getBoundingClientRect().left === line.left
       )
     }),
   )
