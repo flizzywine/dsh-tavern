@@ -126,6 +126,7 @@
   ],
   "tavern-plugin/lib/domain/chat-answer-boot-patch.js": [
     "@deepseek-ai/dsh-client-ui-chat",
+    "@deepseek-ai/dsh-client-ui-primitives",
     "@deepseek-ai/dsh-client-ui-settings-models",
     "@deepseek-ai/dsh-client-ui-trajectory"
   ],
