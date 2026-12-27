@@ -95,7 +95,9 @@
   - `--dsh-z-backdrop: 50`
   - `--dsh-z-modal: 60`（LargeModal、ConfirmDialog、FrameSheet）
   - `--dsh-z-toast: 70`（错误中心与全局通知）
-- **明暗模式单一真相源**：由唯一 `ThemeController` 同步宿主状态并在 `<html>` 写入 `data-dsh-color-scheme="light|dark"`；所有引擎 CSS 与 JS 统一订阅该源，逐步淘汰 9 个散落的主题 `MutationObserver`。
+- **主题运行时**由 [AppearanceRuntime](../../tavern-plugin/src/ui/settings/Appearance.tsx) 统一挂载。默认主题在桌面沿用宿主变量，独立移动壳监听系统明暗。纸张与暗色固定配色。酒馆为挂到 `body` 的浮层提供语义变量，仅在酒馆控件和兼容容器内映射宿主别名，避免改写宿主全局明暗状态。
+- **持久化**由 [theme-presets.ts](../../tavern-plugin/src/ui/settings/theme-presets.ts) 管理。`localStorage` 键为 `tavern.appearance.v1`，同源窗口通过 `storage` 事件同步。无新记录时沿用旧移动端暗色偏好，原先的浅色和系统模式均使用默认主题。写入失败时本次页面仍可使用临时偏好。
+- **回归测试**覆盖[宿主主题与嵌套浮层](../../tests/desktop-theme-browser.test.mjs)、[独立移动端切换与刷新](../../tests/mobile-shell-standalone.test.mjs)及[局内排版与插件刷新](../../tests/mobile-shell-browser.test.mjs)。设置 `TAVERN_MOBILE_SHOTS` 为截图目录可额外遍历三套主题下的 12 个工作台页面。
 - **旧前缀退役路径**：`--dsh-tavern-*`、`--fork-*`、`--fk-*`、`--ap-*`、`--bgm-*` 等历史前缀在过渡期统一桥接到 `--dsh-ui-*`，禁止新增任何新前缀。
 
 ### 3.3 统一组件原语与 Overlay 协议
@@ -136,9 +138,9 @@
 
 ---
 
-## 5. 五阶段渐进治理路线
+## 5. 首轮治理路线（历史记录）
 
-每个阶段均可独立验证、同步 CLI 体验并单独提交：
+下表记录早期治理阶段，与后续 P4 主题和 P5 体验优化的编号独立。旧移动外挂已退役。P5 后的[架构基线](../../config/ui-architecture-baseline.json)为 322 处 `!important`、168 处硬编码颜色和 1 处高层级值。
 
 | 阶段 | 状态 | 核心目标 | 关键验收门禁 |
 |---|---|---|---|
