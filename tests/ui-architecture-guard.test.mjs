@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 import {
@@ -118,4 +118,21 @@ test('migrated views do not ship their retired markup or styles', () => {
       assert.ok(!markup.includes(marker), file + ' contains retired UI class ' + marker)
     }
   }
+})
+
+test('Playbook #5 · 视图不再直接指定旧按钮样式', () => {
+  const source = path.join(root, 'tavern-plugin/src')
+  const violations = []
+  for (const dir of ['ui', 'client/features']) {
+    for (const name of readdirSync(path.join(source, dir), { recursive: true })) {
+      if (!/\.(tsx|js)$/.test(name)) continue
+      const lines = readFileSync(path.join(source, dir, name), 'utf8').split('\n')
+      lines.forEach((line, index) => {
+        if (/\bvariant\s*[:=]\s*[{]?\s*['"](?:outline|toolbar)['"]/.test(line)) {
+          violations.push(dir + '/' + name + ':' + (index + 1))
+        }
+      })
+    }
+  }
+  assert.deepEqual(violations, [])
 })

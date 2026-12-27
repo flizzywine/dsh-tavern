@@ -242,10 +242,10 @@ export function WorldBookDetailHeaderUi(p: DetailHeaderProps) {
 
 export function WorldBookEntryEditorUi(p: { gateState?: string; gateLabel?: string; gateNotice?: string; children: ReactNode }) {
   return <TavernUiRoot className="dsh-wbd-editor">
-    {p.gateState && <Alert className="dsh-wbd-gate-notice" data-gate={p.gateState} role="note">
+    {p.gateState && <Inline gap={4} className="dsh-wbd-gate-notice" data-gate={p.gateState} role="note">
       <span data-gate={p.gateState}><Badge className="dsh-wbd-gate-badge">{p.gateLabel}</Badge></span>
-      <span className="dsh-wbd-gate-notice-text">{p.gateNotice}</span>
-    </Alert>}
+      <Text variant="caption" tone="secondary">{p.gateNotice}</Text>
+    </Inline>}
     {p.children}
   </TavernUiRoot>
 }

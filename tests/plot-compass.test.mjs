@@ -3581,9 +3581,12 @@ test('剧情罗盘面板小说参考增强 UI：拆书规模选择、起始块�
   // 从剧本库拆书表单：选择「连拆全书」并设置起始块为 10（传 0-based startChunk=9）
   const fromScriptBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '+ 从剧本库拆书')
   await act(async () => { fromScriptBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  const allBatchChip = [...host.querySelectorAll('button')].find(b => b.textContent === '连拆全书')
-  assert.ok(allBatchChip)
-  await act(async () => { allBatchChip.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const batchSize = host.querySelector('[aria-label="拆书规模："]')
+  assert.ok(batchSize)
+  await act(async () => { batchSize.click() })
+  const allBatches = [...dom.window.document.querySelectorAll('[role^="menuitem"]')].find(option => option.textContent.includes('连拆全书'))
+  assert.ok(allBatches)
+  await act(async () => { allBatches.click() })
 
   const startInput = host.querySelector('input[aria-label="拆书起始块序号"]')
   assert.ok(startInput)

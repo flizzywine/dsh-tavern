@@ -1198,7 +1198,7 @@
                         canCompact
                             ? h(kit.Button, {
                                 type: "button",
-                                size: "sm", variant: "outline",
+                                size: "sm", variant: "secondary",
                                 disabled: props.compacting || props.compactDisabled,
                                 onClick: props.onCompact
                             }, props.compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"))
@@ -1766,7 +1766,7 @@
                         h("div", { className: "dsh-ctx-sheet-sticky" },
                             h(kit.Button, {
                                 type: "button",
-                                size: "sm", variant: "outline",
+                                size: "sm", variant: "secondary",
                                 disabled: effectiveCompacting,
                                 onClick: handleCompact
                             }, effectiveCompacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")),

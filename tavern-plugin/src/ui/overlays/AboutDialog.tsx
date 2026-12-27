@@ -36,7 +36,7 @@ export function AboutBodyUi(p: Props) {
             <Link href={p.repoUrl} external variant="pill">{p.en ? 'GitHub Repo ↗' : '项目仓库 ↗'}</Link>
             <Link href={p.licenseUrl} external variant="pill">{p.en ? 'AGPL-3.0 License ↗' : 'AGPL-3.0 协议 ↗'}</Link>
             <Link href={p.noticesUrl} external variant="pill">{p.en ? 'Third-Party Notices ↗' : '完整第三方清单 ↗'}</Link>
-            {p.inline && <Button size="sm" variant="outline" onClick={p.onCopy}>{p.copyLabel}</Button>}
+            {p.inline && <Button size="sm" variant="secondary" onClick={p.onCopy}>{p.copyLabel}</Button>}
           </Inline>
         </Stack>
       </Card>

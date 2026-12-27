@@ -62,7 +62,7 @@ function DecisionEditor({askConfirm}) {
 		return refresh();
 	});
 	const field = (label, props) => h(InlineField,{setting:true,label,disabled:busy,...props});
-	const button = (text,onClick,disabled) => h(tavernModernUi.UI.Button,{type:"button",variant:"outline",disabled:busy || disabled,onClick},text);
+	const button = (text,onClick,disabled) => h(tavernModernUi.UI.Button,{type:"button",variant:"secondary",disabled:busy || disabled,onClick},text);
 	return React.createElement(tavernModernUi.TavernUiRoot, null, h("div", {className:"dsh-decision-models"},
 		h(DecisionModelMenu,{view,slotId:"decision",busy,onCommit:selection=>run(async()=>{
 			await saveDecisionSelection(rpc,"decision",selection);

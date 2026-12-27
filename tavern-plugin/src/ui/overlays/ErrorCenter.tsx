@@ -60,10 +60,10 @@ export function TavernErrorCenterUi({
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onPauseChange(false) }}>
         <Inline className="dsh-tavern-error-center-head" align="center">
           <Text>{t('errorCenter.c89853ea', undefined, '最新错误')}</Text>
-          <Button variant="outline" onClick={() => { if (onCopy) onCopy(); else void writeClipboard(diagnosticText) }}>
+          <Button variant="secondary" onClick={() => { if (onCopy) onCopy(); else void writeClipboard(diagnosticText) }}>
             {copyState === 'copied' ? t('common.e381a576', undefined, '已复制') : t('common.4edd1d00', undefined, '复制')}
           </Button>
-          <Button variant="outline" onClick={onClear}>{t('common.7b15e5e8', undefined, '清除')}</Button>
+          <Button variant="secondary" onClick={onClear}>{t('common.7b15e5e8', undefined, '清除')}</Button>
         </Inline>
         <div className="dsh-tavern-error-list">
           <article className="dsh-tavern-error-item">
@@ -74,7 +74,7 @@ export function TavernErrorCenterUi({
             </Inline>
             <Alert tone="error" className="dsh-tavern-error-message">{message}</Alert>
             {copyState === 'failed' && <div className="dsh-tavern-error-copy-hint" role="status">{t('imageCardGallery.06f128b3', undefined, '复制失败，请选中下方内容手动复制')}</div>}
-            {failure && <div className="dsh-tavern-error-actions"><Button variant="outline" onClick={() => window.location.reload()}>{t('errorCenter.efb76932', undefined, '刷新页面重试')}</Button></div>}
+            {failure && <div className="dsh-tavern-error-actions"><Button variant="secondary" onClick={() => window.location.reload()}>{t('errorCenter.efb76932', undefined, '刷新页面重试')}</Button></div>}
             <details className={failure ? 'dsh-tavern-error-details dsh-tavern-module-error-details' : 'dsh-tavern-error-details'}
               open={detailsOpen} onToggle={event => onDetailsOpenChange(event.currentTarget.open)}>
               <summary>{t('errorCenter.faea8c1d', undefined, '查看详情')}</summary>

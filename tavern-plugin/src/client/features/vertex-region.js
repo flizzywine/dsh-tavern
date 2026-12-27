@@ -283,7 +283,7 @@ function createVertexRegionFeature({ React, rpc }) {
 					),
 					h("div", { className: "dsh-vertex-region-actions" },
 						h(kit.Button, {
-							type: "button", size: "sm", variant: "outline",
+							type: "button", size: "sm", variant: "secondary",
 							onClick: function () { setOpen(false); }
 						}, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
 						h(kit.Button, {

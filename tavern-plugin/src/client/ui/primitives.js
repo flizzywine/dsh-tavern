@@ -54,7 +54,7 @@ function DshButton(p) {
     const variant = p.variant || "secondary";
     return React.createElement(tavernModernUi.UI.Button, {
         type: p.type || "button",
-        variant: variant === "danger" || variant === "secondary" ? "outline" : variant,
+        variant: variant === "danger" || variant === "outline" ? "secondary" : variant === "toolbar" ? "ghost" : variant,
         danger: variant === "danger", size: p.size, loading: p.loading, disabled: p.disabled,
         className: p.className, title: p.title, "aria-label": p.ariaLabel || p["aria-label"],
         "aria-pressed": p.pressed != null ? Boolean(p.pressed) : p["aria-pressed"],

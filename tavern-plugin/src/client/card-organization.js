@@ -113,12 +113,12 @@ function dshCardTooltip(label, child, side = 'bottom') {
 function dshCardButton(props, ...children) {
   const h = React.createElement;
   const ui = dshCardUi();
-  const { variant = 'outline', size = 'sm', icon, danger, className = '', ...rest } = props || {};
+  const { variant = 'secondary', size = 'sm', icon, danger, className = '', ...rest } = props || {};
   const toneClass = danger ? ' is-danger' : '';
   const fullClass = ('dsh-card-ui-btn is-' + variant + ' is-' + size + toneClass + (className ? ' ' + className : '')).trim();
   const modern = dshCardModernUi();
   if (modern && dshCardIsComponent(modern.Button)) {
-    const mappedVariant = variant === 'primary' ? 'primary' : variant === 'ghost' ? 'ghost' : 'outline';
+    const mappedVariant = variant === 'primary' ? 'primary' : variant === 'ghost' ? 'ghost' : variant === 'soft' ? 'soft' : 'secondary';
     return h(modern.Button, Object.assign({ variant: mappedVariant, size, icon, danger, className: fullClass }, rest), ...children);
   }
   if (ui && dshCardIsComponent(ui.Button)) {
@@ -465,7 +465,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
         const message = scripts ? (globalThis.__dshTavernT?.("cardOrganization.7a53ed1e") ?? "其中的剧本会保留。") : (globalThis.__dshTavernT?.("cardOrganization.f2e22f7c") ?? "只去掉这个标签，人物卡不受影响。");
         if (await askConfirm(message, { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.20d6b06d", { p0: tagLabel, p1: tag }) : ('删除' + tagLabel + '“' + tag + '”？')), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: scripts ? 'script-group' : 'card-tag' })) submit({ action: 'delete', tag });
       } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))))) : h(EmptyState, { compact: true, noun: tagLabel });
-    const tagManagerFooter = dshCardButton({ variant: 'outline', size: 'sm', icon: dshCardIcon('plus', 14), disabled, onClick: () => nameTag() },
+    const tagManagerFooter = dshCardButton({ variant: 'secondary', size: 'sm', icon: dshCardIcon('plus', 14), disabled, onClick: () => nameTag() },
       (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faac09ce", { p0: tagLabel }) : ('新建' + tagLabel)));
     const filterTip = filterByLabel + '：' + filterLabel;
     const filterUsesTooltip = !active && dshCardHasTooltip();
