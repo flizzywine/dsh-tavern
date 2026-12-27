@@ -46,9 +46,13 @@ import { ResourcesAndTransfer } from './workbenches/ResourcesAndTransfer.tsx'
 import { AssetPackPrimitives } from './workbenches/AssetPackPrimitives.tsx'
 
 import { SessionPanels } from './workbenches/SessionPanels.tsx'
+import { StatusPanel } from './workbenches/StatusPanel.tsx'
+import { CardMemory } from './workbenches/CardMemory.tsx'
 
 export const workbenches = {
   SessionPanels,
+  StatusPanel,
+  CardMemory,
   RegexLibrary,
   SkillsAndGuides,
   PlayerPersonas,

@@ -519,13 +519,12 @@
 				finally { setSettlementRetryBusy(false); }
 			}
 			const h = React.createElement;
-			if (!view) return h("aside", { className: "dsh-tavern-status dsh-tavern-status-dashboard" },
-				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("playControls.f90aa1fc") ?? "状态栏"))),
-				h("div", { className: "dsh-tavern-status-body" },
-					h("div", { className: "dsh-tavern-status-empty" }, missingCard ? (globalThis.__dshTavernT?.("playControls.53ee2473") ?? "人物卡已删除，酒馆状态不可用；已有对话仍可查看。") : (loadState === "retrying" ? (globalThis.__dshTavernT?.("playControls.999dd6a4") ?? "正在重新连接酒馆状态…") : (readFailed ? playerErrorText(liveState.error, { fallback: (globalThis.__dshTavernT?.("playControls.1390e305") ?? "酒馆状态读取失败，已停止自动重试。") }) : (error || (loadState === "loading" ? (globalThis.__dshTavernT?.("playControls.634abc5f") ?? "正在加载酒馆状态…") : (globalThis.__dshTavernT?.("playControls.80db3141") ?? "选择人物卡后，这里会显示持续状态。")))))),
-					readFailed ? h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { liveTavernView.invalidate(props.sessionId); } }, (globalThis.__dshTavernT?.("common.5982c44c") ?? "重新加载")) : null
-				)
-			);
+			if (!view) return h(tavernModernUi.workbenches.StatusPanel.StatusEmptyPanelUi, {
+				title: globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态",
+				message: missingCard ? (globalThis.__dshTavernT?.("playControls.53ee2473") ?? "人物卡已删除，酒馆状态不可用；已有对话仍可查看。") : (loadState === "retrying" ? (globalThis.__dshTavernT?.("playControls.999dd6a4") ?? "正在重新连接酒馆状态…") : (readFailed ? playerErrorText(liveState.error, { fallback: (globalThis.__dshTavernT?.("playControls.1390e305") ?? "酒馆状态读取失败，已停止自动重试。") }) : (error || (loadState === "loading" ? (globalThis.__dshTavernT?.("playControls.634abc5f") ?? "正在加载酒馆状态…") : (globalThis.__dshTavernT?.("playControls.80db3141") ?? "选择人物卡后，这里会显示持续状态。"))))),
+				retryLabel: readFailed ? (globalThis.__dshTavernT?.("common.5982c44c") ?? "重新加载") : undefined,
+				onRetry: readFailed ? function () { liveTavernView.invalidate(props.sessionId); } : undefined
+			});
 			if (view.mode === "card") return null;
 			// rendering moved to status-panel.js (StatusPanelView).
 			return h(StatusPanelView, { view: view, running: running, props: props, guideDraft: guideDraft, setGuideDraft: setGuideDraft, guideBusy: guideBusy, guideError: guideError, guideInputRef: guideInputRef,
@@ -569,14 +568,14 @@
 				}
 			}, [props.active]);
 			return React.createElement("section", { className: "dsh-tavern-status-section dsh-tavern-card-app-section", hidden: !presence.visible },
-				React.createElement("div", { className: "dsh-tavern-card-app-head" },
-					React.createElement("div", { className: "dsh-tavern-status-label" }, (globalThis.__dshTavernT?.("playControls.91578541") ?? "人物卡应用")),
-					React.createElement("div", { className: "dsh-tavern-card-app-actions" },
-						presence.attached ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", title: (globalThis.__dshTavernT?.("playControls.d45bb539") ?? "刷新手机界面"), onClick: function () { if (controllerRef.current) controllerRef.current.trigger((globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")); } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")) : null,
-						React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: !presence.attached, onClick: function () { if (controllerRef.current) controllerRef.current.toggle(); } }, presence.attached ? (presence.expanded ? (globalThis.__dshTavernT?.("playControls.5b21c738") ?? "收起手机") : (globalThis.__dshTavernT?.("playControls.7e7ba034") ?? "打开手机")) : (globalThis.__dshTavernT?.("common.17623805") ?? "恢复中…"))
+				React.createElement(tavernModernUi.UI.Inline, { justify: "between", align: "center", gap: 8 },
+					React.createElement(tavernModernUi.UI.Text, { variant: "bodyStrong" }, (globalThis.__dshTavernT?.("playControls.91578541") ?? "人物卡应用")),
+					React.createElement(tavernModernUi.UI.Inline, { gap: 4, wrap: false },
+						presence.attached ? React.createElement(tavernModernUi.UI.Button, { size: "sm", variant: "secondary", title: (globalThis.__dshTavernT?.("playControls.d45bb539") ?? "刷新手机界面"), onClick: function () { if (controllerRef.current) controllerRef.current.trigger((globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")); } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")) : null,
+						React.createElement(tavernModernUi.UI.Button, { size: "sm", variant: "secondary", disabled: !presence.attached, onClick: function () { if (controllerRef.current) controllerRef.current.toggle(); } }, presence.attached ? (presence.expanded ? (globalThis.__dshTavernT?.("playControls.5b21c738") ?? "收起手机") : (globalThis.__dshTavernT?.("playControls.7e7ba034") ?? "打开手机")) : (globalThis.__dshTavernT?.("common.17623805") ?? "恢复中…"))
 					)
 				),
-				presence.recovering ? React.createElement("div", { className: "dsh-tavern-card-app-recovering", role: "status" }, (globalThis.__dshTavernT?.("playControls.4a778822") ?? "正在恢复人物卡应用…")) : null,
+				presence.recovering ? React.createElement(tavernModernUi.UI.Text, { variant: "caption", tone: "secondary", role: "status" }, (globalThis.__dshTavernT?.("playControls.4a778822") ?? "正在恢复人物卡应用…")) : null,
 				React.createElement("div", { ref: slotRef, className: "dsh-tavern-card-app-slot", "data-collapsed": presence.attached && !presence.expanded ? "true" : undefined })
 			);
 		}
@@ -594,10 +593,10 @@
 			);
 			const active = !activeSessionId || activeSessionId === String(props.sessionId || "");
 			const h = React.createElement;
-			if (!binding) return h("aside", { className: "dsh-tavern-status" },
-				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态"))),
-				h("div", { className: "dsh-tavern-status-body" }, h("div", { className: "dsh-tavern-status-empty" }, (globalThis.__dshTavernT?.("playControls.4497e52d") ?? "正在连接当前会话…")))
-			);
+			if (!binding) return h(tavernModernUi.workbenches.StatusPanel.StatusEmptyPanelUi, {
+				title: globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态",
+				message: globalThis.__dshTavernT?.("playControls.4497e52d") ?? "正在连接当前会话…"
+			});
 			function useSession(selector) {
 				return React.useSyncExternalStore(
 					function (listener) { return binding.session.subscribe(listener); },

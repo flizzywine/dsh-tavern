@@ -889,10 +889,20 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				styleOptions.push({ value: styleSource, label: styleSource.split("/").pop(), note: scriptCatalogLoaded ? (globalThis.__dshTavernT?.("cardLibrary.00df3a5b") ?? "剧本库中找不到") : undefined, disabled: true });
 			}
 			if (scriptCatalogLoaded && !availableResources.length) styleOptions.push({ value: "\u0000empty", label: (globalThis.__dshTavernT?.("cardLibrary.fe4c83cb") ?? "请先在剧本库导入小说"), disabled: true });
-			const styleField = styleReference?.cardPath === cardPath ? h(InlineField, { key: "style-reference", kind: "menu", label: (globalThis.__dshTavernT?.("common.07fc1f78") ?? "文风参考"), value: styleSource,
-				options: styleOptions, disabled: styleReference.saving || scriptCatalogLoading, wide: true, error: styleReferenceError,
-				help: h(HelpTip, { label: (globalThis.__dshTavernT?.("cardLibrary.f995025c") ?? "文风参考说明") }, "默认无参考；也可为此卡选一本小说，或手动选择沿用全局默认。"),
-				onCommit: bindStyleReference }) : null;
+			const styleField = styleReference?.cardPath === cardPath ? h(tavernModernUi.UI.Stack, { key: "style-reference", gap: 4 },
+				h(tavernModernUi.UI.SettingRow, {
+					title: (globalThis.__dshTavernT?.("common.07fc1f78") ?? "文风参考"),
+					help: "默认无参考；也可为此卡选一本小说，或手动选择沿用全局默认。",
+					helpLabel: (globalThis.__dshTavernT?.("cardLibrary.f995025c") ?? "文风参考说明"),
+				}, h(tavernModernUi.UI.Select, {
+					label: (globalThis.__dshTavernT?.("common.07fc1f78") ?? "文风参考"),
+					value: styleSource,
+					disabled: styleReference.saving || scriptCatalogLoading,
+					options: styleOptions.map(item => ({ value: item.value, label: item.label, description: item.note, disabled: item.disabled })),
+					onValueChange: bindStyleReference,
+				})),
+				styleReferenceError ? h(tavernModernUi.UI.Alert, { tone: "error", role: "alert" }, styleReferenceError) : null
+			) : null;
 			const boundWorldBooks = worldBookBinding && worldBookBinding.kind === "multiple" ? worldBookBinding.books : worldBookBinding && worldBookBinding.source ? [worldBookBinding] : [];
 			const hasWorldBookBinding = boundWorldBooks.length > 0;
 			const ownWorldBook = props.view.card.character_book;
