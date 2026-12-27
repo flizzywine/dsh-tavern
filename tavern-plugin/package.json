@@ -41,6 +41,96 @@
     "./user-tools-bridge": "./lib/user-tools-bridge.js"
   },
   "dsh": {
+    "dataDirsVersion": 3,
+    "dataDirs": [
+      {
+        "id": "tavern-data",
+        "root": "dshHome",
+        "path": "profile-data/tavern/data",
+        "role": "config",
+        "label": {
+          "zh": "Tavern 资源与存档",
+          "en": "Tavern resources and saves"
+        },
+        "include": [
+          "resources/cards/**/*.json",
+          "resources/worldbooks/**/*.json",
+          "resources/presets/**/*.json",
+          "card-covers/**/*.png",
+          ".material-bindings.json",
+          ".worldbook-bindings.json",
+          ".file-resources-v1.json",
+          "index.json",
+          "sessions.json",
+          "chats/*.json",
+          "chats/*/snapshots/*.json",
+          "chats/*/snapshots/*.json.gz",
+          "chats/*/journals/*.jsonl",
+          "chats/*/storage-format.json",
+          "chats/*/head.json",
+          "chats/*/blocks/*/*.json",
+          "chats/*/chat.sqlite",
+          "chats/*/chat.sqlite-wal",
+          "compatible-conversations/*/*/head.json",
+          "compatible-conversations/*/*/blocks/*/*.json",
+          "compatible-conversations/*/*/chat.sqlite",
+          "compatible-conversations/*/*/chat.sqlite-wal"
+        ],
+        "exclude": [
+          "*.legacy-*.json",
+          "*-before-workspace-migration-*.json",
+          "*.pending-*",
+          "*.staging-*",
+          "*.tmp*",
+          "*.write-lock",
+          "**/cache/**",
+          "**/.cache/**",
+          "**/secrets.json",
+          "**/credentials.json",
+          "**/*.write-lock/**",
+          "**/*.pending-*/**",
+          "**/*.staging-*/**",
+          "**/*.tmp*/**"
+        ],
+        "children": [
+          {
+            "id": "tavern-vendor-cache",
+            "path": "vendor-cache",
+            "role": "cache",
+            "label": {
+              "zh": "Tavern 运行时资源缓存",
+              "en": "Tavern runtime asset cache"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tavern-native-sessions",
+        "root": "dshHome",
+        "path": "profile-data/tavern/sessions",
+        "role": "config",
+        "label": {
+          "zh": "Tavern 原生会话日志",
+          "en": "Tavern native session logs"
+        },
+        "include": [
+          "*/*.jsonl",
+          "*/*.jsonl.zstd",
+          "*/*/session.jsonl",
+          "*/*/session.jsonl.zstd",
+          "*/*/session.v*.jsonl",
+          "*/*/session.v*.jsonl.zstd"
+        ],
+        "exclude": [
+          "*.pending-*",
+          "*.staging-*",
+          "*.tmp*",
+          "*.lock",
+          "**/cache/**",
+          "**/.cache/**"
+        ]
+      }
+    ],
     "bundle": {
       "patch": "./cordis.patch.yml"
     },

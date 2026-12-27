@@ -51,6 +51,18 @@ dsh-tavern chat export <chatId|sessionId> [--out file.md] [--json]
 
 Optional `--data-root` / `--dsh-home` override the host data directory.
 
+## Back up Tavern data with DSH Config Manager
+
+Use DSH Config Manager v0.19.2, the minimum version verified for this workflow, and a source and target Tavern installation that both ship the `dsh-tavern-plugin` data declaration. For an offline backup, stop the source Tavern cleanly and use the DSH home that actually contains its Profile. For standalone CLI this is normally `~/.dsh-tavern`, or the directory set by `DSH_TAVERN_CLI_HOME`.
+
+```sh
+DSH_HOME="/path/to/dsh-home" dcm backup --profile tavern --sections pluginData --out tavern-backup.zip
+```
+
+In the host UI, select plugin data to export the same declared Tavern files. Restore either ZIP through DSH Config Manager's host import. Review the preview and use **Keep current** for conflicts you want to preserve. Use an empty target Tavern Profile for a full restore so that related chat and index files are restored together.
+
+The declaration covers character cards and covers, worldbooks, presets, saves and chat files, and the indexes, bindings and native session logs they need. It excludes caches, temporary and maintenance files, credentials files, Tavern settings, and other plugins' data from Tavern's declared scope. The archive still contains private material if the user saved it in a card or conversation. Regenerate offline archives made with earlier DCM versions from the source Profile using v0.19.2 before importing them.
+
 ## Card workbench MCP
 
 Expose DSH Tavern's card workbench tools (`tavern_*`) over stdio MCP, or initialize a directory-scoped workspace for AGY and Codex without global installation:
