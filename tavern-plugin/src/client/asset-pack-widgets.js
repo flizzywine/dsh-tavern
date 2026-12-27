@@ -27,12 +27,12 @@ function StageSection({detail=false,variant='plain',title,meta,help,need,active,
   const [folded,setFolded]=useStageFold(foldKey||title,defaultFolded),bodyId=React.useId(),toggleRef=React.useRef(null);
   React.useEffect(()=>{if(reveal&&folded)setFolded(false);},[reveal]);
   React.useEffect(()=>{if(focusToggle)toggleRef.current?.focus?.({preventScroll:true});},[]);
-  const kit=detail && typeof tavernModernUi!=='undefined' && tavernModernUi?.UI;
-  if(kit) return h(kit.Section,{
-    title,help,className,variant,collapsible:true,keepMounted:true,open:!folded,
-    badge:meta!=null?h(kit.Text,{variant:'caption',tone:'secondary'},meta):null,
-    action,onOpenChange:open=>{setFolded(!open);onFold?.(!open);}
-  },h(AssetPackPanelBoundary,{name:foldKey||title},h(kit.Stack,{gap:8},children)));
+  const modern=typeof tavernModernUi!=='undefined'&&tavernModernUi?.workbenches?.AssetPackPrimitives;
+  if(modern?.PackStageSectionUi)return h(modern.PackStageSectionUi,{title,meta,help:help&&h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: title }) : (title+' 说明'))}),blocked,folded,level,className,bodyId,toggleRef,
+    onToggle:()=>{setFolded(!folded);onFold?.(!folded);},lead,aside,action,
+    needLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.a538e7ae", { p0: STAGE_NAMES[need] }) : ('需要'+STAGE_NAMES[need])),
+    enableLabel:(globalThis.__dshTavernT?.("common.13ec1708") ?? "去开启"),onEnable:()=>onEnable(need)},
+    h(AssetPackPanelBoundary,{name:foldKey||(typeof title==='string'?title:'section')},children));
   return h('section',{className:'ap-section'+(className?' '+className:''),'data-blocked':blocked||undefined,'data-folded':folded||undefined,'data-level':level},
     // title → count → 「?」, the 「?」 always last.
     h('header',{className:'ap-section-head'},lead,h(level===2?'h4':'h3',null,
@@ -55,6 +55,8 @@ function StageSection({detail=false,variant='plain',title,meta,help,need,active,
 // `tag` (基础设置): a four-state text switch (StageSwitchTag) in place of the on/off switch; the row is then never a <label>.
 function SwitchRow({label,ariaLabel,icon,help,checked,disabled,onChange,status,onOpen,tag}) {
   const name=h('span',{className:'ap-switch-name'},icon&&h(Glyph,{name:icon}),h('span',null,label),help&&h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))}));
+  const modern=typeof tavernModernUi!=='undefined'&&tavernModernUi?.workbenches?.AssetPackPrimitives;
+  if(modern?.PackSwitchRowUi)return h(modern.PackSwitchRowUi,{label,ariaLabel,name,checked,disabled,onChange,status,onOpen,tag,onRowClick:onOpen?switchRowClick(onOpen):undefined});
   if(tag)return h('div',{className:'ap-switch-row has-tag'+(onOpen?' is-openable':''),'data-disabled':disabled||undefined,onClick:onOpen?switchRowClick(onOpen):undefined},
     h('div',{className:'ap-switch-main'},name,status||null,tag));
   // The switch comes first in the DOM (CSS order puts it on the right) so the label's control is the switch, not the 「?」.
@@ -74,6 +76,8 @@ const switchRowClick=open=>e=>{const target=e.target;
 // accessible name; standalone: the short state stays beside the mark in normal ink.
 // `link`: the state itself is the way to fix it (one button ⚠ + the short state, no chip), e.g. 自动素材's 「未配置」 (主人 11-22).
 function HintLine({text,action,onAction,compact,link,label}) {
+  const modern=typeof tavernModernUi!=='undefined'&&tavernModernUi?.workbenches?.AssetPackPrimitives;
+  if(modern?.PackHintLineUi)return h(modern.PackHintLineUi,{text,action,onAction,compact,link,label});
   const chip=action&&h(Button,{className:'ap-hint-chip',...(compact?{'aria-label':action+'（'+text+'）',title:text}:{}),onClick:onAction},action);
   if(link)return h('button',{type:'button',className:'ap-hint-line is-link','aria-label':label||text,title:label||undefined,onClick:onAction},h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),h('span',null,text));
   if(compact)return h('span',{className:'ap-hint-line is-compact'},h('span',{className:'ap-hint-mark',role:'img','aria-label':text,title:text},h(Glyph,{name:'warning'})),chip);
@@ -234,12 +238,14 @@ function mergeProps(...list) {
     const prev=out[key];out[key]=typeof prev==='function'&&typeof value==='function'&&/^on[A-Z]/.test(key)?event=>{prev(event);value(event);}:value;}
   return out;
 }
-function MenuItem({onClick,disabled,title,danger,children}) { return h('button',{type:'button',role:'menuitem',className:'ap-menu-item'+(danger?' is-danger':''),disabled,title,onClick},children); }
+function MenuItem({onClick,disabled,title,danger,children}) { const modern=typeof tavernModernUi!=='undefined'&&tavernModernUi?.workbenches?.AssetPackPrimitives; if(modern?.PackMenuItemUi)return h(modern.PackMenuItemUi,{onClick,disabled,title,danger},children); return h('button',{type:'button',role:'menuitem',className:'ap-menu-item'+(danger?' is-danger':''),disabled,title,onClick},children); }
 // 删除 asks first unless 「以后不再显示」 was ticked for that kind of confirmation. Asset and host dialogs share hiddenConfirms.
 // askDelete shows `spec` (a ConfirmDialog's props) or runs at once; a failure then goes to `onError` (the dialog would have shown it).
 const askDelete=(ask,kind,spec,run,onError)=>hiddenConfirms.has(kind)?Promise.resolve().then(run).catch(e=>onError?onError(errorText(e)):Promise.reject(e)):ask({...spec,hide:kind,onConfirm:run});
 // 「以后不再显示」 — the first item of a confirmation's action row (bottom left); the caller stores it on confirm, never on tick.
 function HideCheck({checked,disabled,onToggle}) {
+  const modern=typeof tavernModernUi!=='undefined'&&tavernModernUi?.workbenches?.AssetPackPrimitives;
+  if(modern?.PackHideCheckUi)return h(modern.PackHideCheckUi,{checked,disabled,onToggle,label:(globalThis.__dshTavernT?.("common.11cfb160") ?? "以后不再显示")});
   return h('button',{type:'button',role:'checkbox','aria-checked':checked,className:'ap-check-row ap-confirm-hide',disabled,onClick:onToggle},
     h('span',{className:'ap-check-mark','aria-hidden':true},checked&&h(Glyph,{name:'check'})),h('span',null,(globalThis.__dshTavernT?.("common.11cfb160") ?? "以后不再显示")));
 }
@@ -249,6 +255,12 @@ function ConfirmDialog({title,body,extra,confirmLabel,danger,hide,onConfirm,onCl
     // A pack write can outlive its response. Stop waiting, not the transaction; never offer a blind retry.
     try{if(hide&&muted)hiddenConfirms.hide(hide);await Promise.race([Promise.resolve().then(onConfirm),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(new Error((globalThis.__dshTavernT?.("assetPackWidgets.8c1f9f35") ?? "操作超时：素材包服务未及时返回，结果尚未确认；请关闭此提示并重新打开素材包检查，勿重复删除。")),{code:'CONFIRM_TIMEOUT'})),8000);})]);onClose();}
     catch(e){setError(errorText(e));setUncertain(e?.code==='CONFIRM_TIMEOUT');setBusy(false);}finally{clearTimeout(timer);}}
+  const modern=typeof tavernModernUi!=='undefined'&&tavernModernUi?.workbenches?.AssetPackPrimitives;
+  if(modern?.PackConfirmBodyUi)return h(Modal,{title,onClose,busy,closable:false,className:'ap-confirm'},h(modern.PackConfirmBodyUi,{
+    body,extra,error,hideControl:hide&&h(HideCheck,{checked:muted,disabled:busy,onToggle:()=>setMuted(v=>!v)}),busy,
+    busyLabel:(globalThis.__dshTavernT?.("common.ce9fd54c") ?? "正在处理…"),uncertain,
+    cancelLabel:uncertain?(globalThis.__dshTavernT?.("assetPackWidgets.5abfc1f8") ?? "关闭并检查"):(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"),
+    confirmLabel,danger,onClose,onConfirm:run},children));
   return h(Modal,{title,onClose,busy,closable:false,className:'ap-confirm'},
     h('p',null,body),extra&&h('p',{className:'ap-confirm-extra'},extra),children,
     error&&h('p',{className:'ap-alert',role:'alert'},error),

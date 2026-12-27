@@ -1,5 +1,5 @@
 import React, { Component, useRef, type ButtonHTMLAttributes, type ComponentType, type KeyboardEvent, type ReactNode, type Ref } from 'react'
-import { Alert, Button, ErrorBoundary, SearchInput, SelectionBar, SubpageHeader } from '@dsh-tavern/ui'
+import { Alert, Button, Checkbox, ErrorBoundary, Icon, SearchInput, SelectionBar, Spinner, SubpageHeader, Switch, Text } from '@dsh-tavern/ui'
 
 type PanelProps = {
   name?: string
@@ -185,6 +185,59 @@ export function PackSubpageHeaderUi({
   )
 }
 
+export function PackSwitchRowUi({ label, ariaLabel, name, checked, disabled, onChange, status, onOpen, tag, onRowClick }: {
+  label: string; ariaLabel?: string; name: ReactNode; checked?: boolean; disabled?: boolean;
+  onChange?: (checked: boolean) => void; status?: ReactNode; onOpen?: unknown; tag?: ReactNode;
+  onRowClick?: React.MouseEventHandler<HTMLDivElement>
+}) {
+  const toggle = <Switch label={ariaLabel || label} checked={!!checked} disabled={disabled} onChange={onChange} />
+  return <div className={'ap-switch-row' + (tag ? ' has-tag' : '') + (onOpen ? ' is-openable' : '')} data-disabled={disabled || undefined} onClick={onOpen ? onRowClick : undefined}>
+    {tag ? <div className="ap-switch-main">{name}{status}{tag}</div> : onOpen
+      ? <div className="ap-switch-main"><label className="ap-switch-hit">{toggle}</label>{name}{status}</div>
+      : <label className="ap-switch-main">{toggle}{name}{status}</label>}
+  </div>
+}
+
+export function PackHideCheckUi({ checked, disabled, onToggle, label }: { checked: boolean; disabled?: boolean; onToggle: () => void; label: string }) {
+  return <Checkbox className="ap-confirm-hide" label={label} checked={checked} disabled={disabled} onChange={onToggle} />
+}
+
+export function PackHintLineUi({ text, action, onAction, compact, link, label }: { text: string; action?: string; onAction?: () => void; compact?: boolean; link?: boolean; label?: string }) {
+  if (link) return <Button size="sm" variant="ghost" className="ap-hint-line is-link ap-kit-button" aria-label={label || text} title={label} onClick={onAction}><Icon name="warning" />{text}</Button>
+  const chip = action && <Button size="sm" variant="secondary" className="ap-hint-chip ap-kit-button" aria-label={compact ? action + '（' + text + '）' : undefined} title={compact ? text : undefined} onClick={onAction}>{action}</Button>
+  if (compact) return <span className="ap-hint-line is-compact"><Icon name="warning" label={text} />{chip}</span>
+  return <Alert tone="warning" className="ap-hint-line" action={chip}>{text}</Alert>
+}
+
+export function PackStageSectionUi({ title, meta, help, blocked, folded, level, className, bodyId, toggleRef, onToggle, lead, aside, action, needLabel, enableLabel, onEnable, children }: {
+  title: ReactNode; meta?: ReactNode; help?: ReactNode; blocked: boolean; folded: boolean; level: number; className?: string;
+  bodyId: string; toggleRef: Ref<HTMLButtonElement>; onToggle: () => void; lead?: ReactNode; aside?: ReactNode; action?: ReactNode;
+  needLabel?: string; enableLabel: string; onEnable: () => void; children?: ReactNode
+}) {
+  const heading = <><Button size="sm" variant="ghost" className="ap-section-toggle ap-kit-button" aria-expanded={!folded} aria-controls={bodyId} ref={toggleRef} onClick={onToggle}>
+    <Text className="ap-section-title" variant="bodyStrong">{title}</Text>{meta != null && !blocked && <Text className="ap-section-meta" variant="caption" tone="secondary">{meta}</Text>}
+    <Icon name={folded ? 'right' : 'down'} size={14} />
+  </Button>{help}</>
+  return <section className={'ap-section' + (className ? ' ' + className : '')} data-blocked={blocked || undefined} data-folded={folded || undefined} data-level={level}>
+    <header className="ap-section-head">{lead}{level === 2 ? <h4>{heading}</h4> : <h3>{heading}</h3>}{!blocked && aside}{blocked ? <span className="ap-need"><Text variant="caption" tone="secondary">{needLabel}</Text> · <Button size="sm" variant="soft" className="ap-kit-button" onClick={onEnable}>{enableLabel}</Button></span> : action}</header>
+    <div className="ap-section-body" id={bodyId} hidden={folded || undefined} inert={blocked || undefined}>{children}</div>
+  </section>
+}
+
+export function PackMenuItemUi({ danger, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { danger?: boolean }) {
+  return <Button {...props} size="sm" variant="ghost" danger={danger} role="menuitem" className={'ap-menu-item ap-kit-button' + (danger ? ' is-danger' : '')}>{children}</Button>
+}
+
+export function PackConfirmBodyUi({ body, extra, children, error, hideControl, busy, busyLabel, uncertain, cancelLabel, confirmLabel, danger, onClose, onConfirm }: {
+  body?: ReactNode; extra?: ReactNode; children?: ReactNode; error?: ReactNode; hideControl?: ReactNode; busy: boolean; busyLabel: string;
+  uncertain: boolean; cancelLabel: string; confirmLabel: ReactNode; danger?: boolean; onClose: () => void; onConfirm: () => void
+}) {
+  return <><p>{body}</p>{extra && <p className="ap-confirm-extra">{extra}</p>}{children}{error && <Alert tone="error" className="ap-alert ap-kit-alert">{error}</Alert>}
+    <div className="ap-actions">{hideControl}{busy && <span className="ap-busy"><Spinner size="sm" />{busyLabel}</span>}
+      <Button size="sm" variant="secondary" className="ap-kit-button" disabled={busy} onClick={onClose}>{cancelLabel}</Button>
+      <Button size="sm" variant="primary" className="ap-kit-button" danger={danger} disabled={busy || uncertain} onClick={onConfirm}>{confirmLabel}</Button></div></>
+}
+
 // Registered by the workbench coordinator when its bridge is assembled.
 export const AssetPackPrimitives = {
   PackPanelBoundaryUi,
@@ -193,4 +246,5 @@ export const AssetPackPrimitives = {
   PackSearchBoxUi,
   PackSelectBarUi,
   PackSubpageHeaderUi,
+  PackSwitchRowUi, PackHideCheckUi, PackHintLineUi, PackStageSectionUi, PackMenuItemUi, PackConfirmBodyUi,
 }

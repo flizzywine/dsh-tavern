@@ -2179,7 +2179,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-export-pct { font-variant-numeric: tabular-nums; }
 
 /* Controls — aligned with DSH Tavern Button Hierarchy (.stitch/DESIGN.md & docs/specs/ui-architecture.md). */
-.ap-ui button, .ap-file-button {
+.ap-ui button:not(.ap-kit-button), .ap-file-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 var(--dsh-ui-space-3, 12px);
   border: 1px solid var(--dsh-ui-border, var(--ap-border-strong)); border-radius: var(--dsh-ui-radius-md, 10px);
   color: var(--dsh-ui-text, inherit); background: var(--dsh-ui-surface-lowest, transparent);
@@ -2189,7 +2189,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-ui button:focus-visible, .ap-file-button:focus-visible { outline: 2px solid var(--dsh-ui-accent, var(--fork-accent)); outline-offset: 1px; }
 .ap-ui button:disabled { opacity: var(--dsh-ui-disabled-opacity, 0.45); cursor: not-allowed; }
 .ap-ui button.ap-primary { padding: 0 var(--dsh-ui-space-4, 16px); border-color: transparent; background: var(--dsh-ui-accent, var(--dsw-alias-brand-primary, CanvasText)); color: var(--dsh-ui-on-accent, var(--dsw-alias-brand-text, Canvas)); font-weight: 500; }
-.ap-ui button:hover:not(:disabled), .ap-file-button:hover { background: var(--dsh-ui-hover, var(--fork-hover)); border-color: var(--dsh-ui-border-strong, var(--ap-border-strong)); }
+.ap-ui button:not(.ap-kit-button):hover:not(:disabled), .ap-file-button:hover { background: var(--dsh-ui-hover, var(--fork-hover)); border-color: var(--dsh-ui-border-strong, var(--ap-border-strong)); }
 .ap-ui button.ap-primary:hover:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--dsh-ui-accent, var(--dsw-alias-brand-primary, CanvasText)) 88%, var(--dsh-ui-text, CanvasText)); }
 .ap-ui button.ap-link { min-height: 28px; padding: 0 var(--dsh-ui-space-2, 8px); border: 0; border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-2)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); }
 .ap-ui button.ap-link:hover:not(:disabled) { border: 0; background: var(--dsh-ui-hover, var(--fork-hover)); color: var(--dsh-ui-text, var(--fork-ink)); }
@@ -2229,11 +2229,11 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-ui input[type=color]::-webkit-color-swatch-wrapper { padding: 3px; }
 .ap-ui input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
 /* Toggles are switches (host Switch geometry); acknowledgements in risk dialogs stay checkboxes. */
-.ap-ui input[type=checkbox] { appearance: none; flex: none; position: relative; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--dsh-ui-text-muted); cursor: pointer; transition: background .15s; }
-.ap-ui input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--dsh-ui-surface); box-shadow: var(--dsh-ui-shadow-sm); transition: transform .15s; }
-.ap-ui input[type=checkbox]:checked { background: var(--fork-accent); }
-.ap-ui input[type=checkbox]:checked::after { transform: translateX(16px); background: var(--dsw-alias-label-primary-foreground, var(--dsh-ui-on-accent)); }
-.ap-ui input[type=checkbox]:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
+.ap-ui input[type=checkbox]:not([role=switch]):not(.ap-confirm-hide input) { appearance: none; flex: none; position: relative; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--dsh-ui-text-muted); cursor: pointer; transition: background .15s; }
+.ap-ui input[type=checkbox]:not([role=switch]):not(.ap-confirm-hide input)::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--dsh-ui-surface); box-shadow: var(--dsh-ui-shadow-sm); transition: transform .15s; }
+.ap-ui input[type=checkbox]:not([role=switch]):not(.ap-confirm-hide input):checked { background: var(--fork-accent); }
+.ap-ui input[type=checkbox]:not([role=switch]):not(.ap-confirm-hide input):checked::after { transform: translateX(16px); background: var(--dsw-alias-label-primary-foreground, var(--dsh-ui-on-accent)); }
+.ap-ui input[type=checkbox]:not([role=switch]):not(.ap-confirm-hide input):disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .ap-file-button { position: relative; overflow: hidden; }
 .ap-file-button:focus-within { outline: 2px solid var(--fork-accent); outline-offset: 2px; }
 .ap-file-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
@@ -2263,7 +2263,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-create > input { flex: 1; }
 .ap-create > button { flex-shrink: 0; }
 .ap-note { margin: 4px 0; color: var(--fork-accent); font-size: var(--fork-fs-meta); }
-.ap-alert { margin: 10px 0; padding: 2px 0 2px 10px; border-left: 2px solid var(--ap-error); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); overflow-wrap: anywhere; }
+.ap-alert:not(.ap-kit-alert) { margin: 10px 0; padding: 2px 0 2px 10px; border-left: 2px solid var(--ap-error); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); overflow-wrap: anywhere; }
 .ap-alert.ap-hint-chip { width: fit-content; max-width: 100%; padding: 6px 10px; border: 1px solid var(--ap-error); border-radius: 12px; color: var(--ap-error); }
 .ap-detail-pane > .ap-alert.ap-hint-chip, .ap-figure-main > .ap-alert.ap-hint-chip { position: sticky; top: 0; z-index: 2; background: var(--fk-current-bgSolid, Canvas); }
 .ap-ui .ap-alert button { min-height: 24px; margin-left: 10px; padding: 0 8px; border: 0; color: var(--fork-accent); font-size: var(--fork-fs-meta); }
@@ -2454,8 +2454,8 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .fork-panel-error > .ap-hint-chip { position: relative; }
 .fork-panel-error > .ap-hint-chip::after { content: ""; position: absolute; inset: -4px -2px; }
 @media (max-width: 720px) { .fork-panel-error > .ap-hint-chip::after { inset: -7px -4px; } }
-.ap-ui button.ap-hint-chip { min-height: 0; height: 22px; padding: 0 9px; border: 0; border-radius: 11px; background: var(--fork-accent-soft, var(--fk-current-selected, Canvas)); color: var(--fork-accent); font-size: var(--fork-fs-meta); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; }
-.ap-ui button.ap-hint-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--fork-accent) 22%, var(--fk-current-bgSolid, Canvas)); }
+.ap-ui button.ap-hint-chip:not(.ap-kit-button) { min-height: 0; height: 22px; padding: 0 9px; border: 0; border-radius: 11px; background: var(--fork-accent-soft, var(--fk-current-selected, Canvas)); color: var(--fork-accent); font-size: var(--fork-fs-meta); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; }
+.ap-ui button.ap-hint-chip:not(.ap-kit-button):hover:not(:disabled) { background: color-mix(in srgb, var(--fork-accent) 22%, var(--fk-current-bgSolid, Canvas)); }
 
 /* First run: the single solid button on the page. */
 .ap-first-run { padding: 26px 0 10px; border-top: 1px solid var(--ap-border); }
@@ -3678,7 +3678,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-pack-modal > .ap-modal-body > .ap-pack-loading { flex: 1; width: min(360px, 100%); box-sizing: border-box; padding: 8px 20px 16px 16px; border-right: 1px solid var(--ap-border); }
 @media (max-width: 720px) { .ap-pack-modal > .ap-modal-body > .ap-pack-loading { width: 100%; border-right: 0; } }
 .ap-pack-foot { flex: none; padding: 8px 20px 12px; border-top: 1px solid var(--ap-border); }
-.ap-pack-foot .ap-loading, .ap-pack-foot .ap-alert { margin: 4px 0; }
+.ap-pack-foot .ap-loading, .ap-pack-foot .ap-alert:not(.ap-kit-alert) { margin: 4px 0; }
 .ap-notice { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--fork-fs-body); }
 .ap-notice .ap-hint-chip { margin-left: auto; }
 
@@ -4412,7 +4412,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-gen-slice.is-skip { aspect-ratio: 1; box-sizing: border-box; border: 1.5px dashed var(--ap-border); border-radius: 14px; }
 .ap-gen-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; box-sizing: border-box; padding: 20px; overflow: auto; border-left: 1px solid var(--ap-border); }
 .ap-gen-side > * { margin: 0; }
-.ap-gen-side > .ap-alert { margin: 0; }
+.ap-gen-side > .ap-alert:not(.ap-kit-alert) { margin: 0; }
 .ap-gen-side .ap-gen-reason { margin: 0; }
 .ap-gen-warns { display: flex; flex-wrap: wrap; gap: 6px; }
 .ap-gen-warn { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 26px; box-sizing: border-box; padding: 3px 10px 3px 8px; border-radius: 13px; font-size: var(--fork-fs-meta); line-height: 18px; cursor: help;
@@ -5603,7 +5603,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-get-group-head { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
 .ap-ui .ap-get-group-head h3 { min-width: 0; margin: 0; overflow: hidden; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-weight: 600; letter-spacing: .04em; text-overflow: ellipsis; white-space: nowrap; }
 .ap-get-group > .ap-cat-band[data-compact] { margin: 0 0 4px; }
-.ap-get-group > .ap-loading, .ap-get-group > .ap-alert { margin: 8px 0; }
+.ap-get-group > .ap-loading, .ap-get-group > .ap-alert:not(.ap-kit-alert) { margin: 8px 0; }
 .ap-ui p.ap-get-quiet-line { margin: 8px 0; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
 .ap-get-rows { margin: 0; padding: 0; list-style: none; }
 .ap-get-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 1px 0; border-top: 1px solid var(--ap-border); }
