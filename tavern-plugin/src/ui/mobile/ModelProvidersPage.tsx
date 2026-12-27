@@ -291,15 +291,21 @@ export function ModelProvidersPage() {
   }
 
   async function saveParallelism(value: number) {
-    if (!selected) return
+    if (!selected || saving || value === (parallelism[selected.provider] ?? 4)) return
+    const provider = selected.provider
+    setSaving(true)
+    setSaveError('')
+    setSaveNotice('')
     try {
-      await bridge.rpc('updateTavernSettings', {
-        patch: { providerParallelism: { [selected.provider]: value } },
+      const { settings } = await bridge.rpc('updateTavernSettings', {
+        patch: { providerParallelism: { provider, limit: value } },
       })
-      setParallelism((prev) => ({ ...prev, [selected.provider]: value }))
+      setParallelism(settings.providerParallelism)
       bridge.notifySettingsChanged()
     } catch (err) {
       setSaveError(errorText(err))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -461,11 +467,6 @@ export function ModelProvidersPage() {
                     保存配置
                   </Button>
                 </Inline>
-                {saveError && (
-                  <Alert tone="error" role="alert">
-                    {saveError}
-                  </Alert>
-                )}
                 {saveNotice && !saveError && (
                   <Text role="status" variant="caption" tone="secondary">
                     {saveNotice}
@@ -473,6 +474,7 @@ export function ModelProvidersPage() {
                 )}
               </Stack>
             )}
+            {saveError && <Alert tone="error" role="alert">{saveError}</Alert>}
           </Section>
           <ProviderRoutingSection
             provider={selected.provider}

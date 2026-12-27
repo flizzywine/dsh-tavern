@@ -160,7 +160,8 @@ export function StoryTurnBody({
                 />
               )
             }
-            const text = String(part.text ?? '')
+            // An unresolved status slot belongs to the card runtime, never the prose.
+            const text = String(part.text ?? '').replace(/<StatusPlaceHolderImpl\s*\/?>/gi, '')
             if (!text.trim()) return null
             return (
               <div key={`md-${idx}`}>

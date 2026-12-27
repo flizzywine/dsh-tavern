@@ -1038,7 +1038,7 @@ function clipReplayCore() {
 			// 服务端 provider-concurrency.js 对发往该服务的所有请求生效。宿主只给每行一个行内位置（按设置命名空间分发，
 			// 所以按服务目录里的命名空间各登记一次），这里只放一个不占位的锚点，编辑器出现时把字段放进编辑器，样式沿用它自己的字段。
 			ctx.inject(["remote.llm"], scope => {
-				const { ProviderRouting, useProviderEditorMount } = createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip });
+				const { ProviderRouting, useProviderEditorMount } = createProviderRoutingFeature({ React, ReactDOM });
 				// The editor is a direct child of the row; its 「自定义设置」 section is a direct <details> (0.2.2) or last FoldSection (0.3.0+).
 				function ProviderParallelism(props) {
 					const h = React.createElement, provider = props.provider.provider, anchor = React.useRef(null);

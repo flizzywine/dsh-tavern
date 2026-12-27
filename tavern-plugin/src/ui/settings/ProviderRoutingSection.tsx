@@ -87,7 +87,9 @@ export function ProviderRoutingSection({
 
   const tr = useCallback(
     (key: string, fallback: string, params?: Record<string, unknown>) =>
-      bridge.t(key, params, fallback) || fallback,
+      (bridge.t(key, params, fallback) || fallback).replace(/\{(\w+)\}/g, (token, name) =>
+        params?.[name] === undefined ? token : String(params[name]),
+      ),
     [bridge],
   )
 
@@ -96,7 +98,9 @@ export function ProviderRoutingSection({
       const settings = result?.settings || {}
       const byProvider: Record<string, Rule> = settings.modelProviderRouting?.[provider] || {}
       setRoutingMap(byProvider)
-      const catalog = Array.isArray(result?.modelCatalog) ? result.modelCatalog : []
+      // Writes return settings only. Keep the catalog and provider URL from the last read.
+      if (!Array.isArray(result?.modelCatalog)) return
+      const catalog = result.modelCatalog
       const group = catalog.find((item: any) => item?.provider === provider)
       const catalogModels = Array.isArray(group?.models) ? group.models : []
       setModels(catalogModels)
@@ -137,7 +141,7 @@ export function ProviderRoutingSection({
   const effectiveBaseUrl = (baseURLOverride || baseUrl || defaultBaseURL || '').trim()
   const isNanoGpt = isNanoGptUrl(effectiveBaseUrl)
   const activeModel = (selectedModel === '__custom__' ? customModel : selectedModel).trim()
-  const activeEntry: Rule = routingMap[activeModel] || { only: [], allowFallbacks: true }
+  const activeEntry: Rule = routingMap[activeModel] || { only: [], allowFallbacks: false }
   const configuredEntries = useMemo(
     () =>
       Object.entries(routingMap).filter(
@@ -162,32 +166,32 @@ export function ProviderRoutingSection({
       setError('')
       setStatusText('')
       try {
-        const nextProviderMap: Record<string, Rule | null> = { ...routingMap }
-        if (!nextRule || !nextRule.only.length) nextProviderMap[modelId] = null
-        else nextProviderMap[modelId] = nextRule
+        const change = nextRule?.only.length
+          ? { provider, model: modelId, ...nextRule }
+          : { provider, model: modelId, routing: null }
         const result = await bridge.rpc('updateTavernSettings', {
-          patch: { modelProviderRouting: { [provider]: nextProviderMap } },
+          patch: { modelProviderRouting: change },
         })
         applyPayload(result)
         setStatusText(tr('providerRouting.saved', '已保存'))
         bridge.notifySettingsChanged()
+        return true
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err))
       } finally {
         setBusy(false)
       }
     },
-    [bridge, provider, routingMap, applyPayload, tr],
+    [bridge, provider, applyPayload, tr],
   )
 
   const handleAddManual = () => {
     const ids = parseManualIds(manualInput)
     if (!ids.length || !activeModel) return
-    setManualInput('')
     void saveRule(activeModel, {
       only: mergeUnique(activeEntry.only, ids),
       allowFallbacks: activeEntry.allowFallbacks,
-    })
+    }).then((saved) => { if (saved) setManualInput('') })
   }
 
   const handleRemoveOnly = (id: string) => {

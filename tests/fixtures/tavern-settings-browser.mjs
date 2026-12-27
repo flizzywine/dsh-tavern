@@ -138,7 +138,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
         testSignals.addEventListener(key, listener)
         return () => testSignals.removeEventListener(key, listener)
       } },
-      effect(run, label) { if ((mobileShell && ['dsh-tavern: modern ui overlay host', 'dsh-tavern: conversation settings tab', 'dsh-tavern: Better Sidebar card library tab', 'dsh-tavern: Better Sidebar status tab'].includes(label)) || label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
+      effect(run, label) { if ((section.startsWith("dsh-tavern: provider card extras for ") && label === "dsh-tavern: modern ui overlay host") || (mobileShell && ['dsh-tavern: modern ui overlay host', 'dsh-tavern: conversation settings tab', 'dsh-tavern: Better Sidebar card library tab', 'dsh-tavern: Better Sidebar status tab'].includes(label)) || label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
       (sessionId && label === 'dsh-tavern: player personas tab') || (displayPreferences && label === 'dsh-tavern: global display preferences')) return run() },
       slots: { inject(name, run) { window.__tavernTestSlots.push(name); return run() }, register(spec, Component) {
         if (spec?.name !== 'settings.models.provider-card') { Settings = Component; return }

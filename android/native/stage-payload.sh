@@ -20,6 +20,12 @@ rm -rf "$H/logs" "$H/backups"; mkdir -p "$H/logs"
 # 0) 移动端界面现由内置 Thin Mobile Shell（tavern-plugin/lib/client-assets/mobile/）提供，
 #    不再向 profile 注入已退役的 dsh-web-mobile。
 
+if [ -e "$SRC/tavern-plugin/packages/dsh-web-mobile" ] || [ -L "$H/profiles/tavern/node_modules/dsh-web-mobile" ] ||
+   [ -e "$H/profiles/tavern/node_modules/dsh-web-mobile" ] || grep -q '"dsh-web-mobile"' "$H/profiles/tavern/package.json"; then
+  echo "Android 载荷仍包含已经退役的 dsh-web-mobile，请重新生成源码和隔离 Profile。" >&2
+  exit 1
+fi
+
 # 1) 删掉其他平台的预编译包：bionic 上一个都加载不了，只占体积。
 NM="$H/runtime/lib/node_modules"
 before=$(du -sm "$STAGE" | cut -f1)

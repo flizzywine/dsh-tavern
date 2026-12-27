@@ -11,7 +11,7 @@ import installationLocation from './installation-location.cjs'
 import { resolveTavernDataRoot } from '../tavern-plugin/lib/domain/tavern-data.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const PATHS = ['bin', 'config', 'presets', 'patches', 'tavern-plugin', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'cordis.patch.yml', 'install.ps1', 'install.sh']
+const PATHS = ['bin', 'config', 'presets', 'patches', 'vendor', 'tavern-plugin', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'cordis.patch.yml', 'install.ps1', 'install.sh']
 const ACHIEVEMENT_PLUGIN = 'dsh-tavern-achievements'
 const ACHIEVEMENT_PACKAGE = 'tavern-plugin/packages/' + ACHIEVEMENT_PLUGIN
 const ACHIEVEMENT_FILES = ['tavern-plugin/packages/dsh-tavern/client.js',

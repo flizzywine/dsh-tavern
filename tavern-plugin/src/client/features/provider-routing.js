@@ -1,28 +1,6 @@
 // 设置 › 模型 › 渠道卡片内的「模型上游路由（固定提供商）」零补丁配置区。
 // 挂载在 settings.models.provider-card 槽位，支持 NanoGPT / OpenRouter / 任意聚合网关。
-function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
-	function tr(key, fallback, params) {
-		if (typeof globalThis.__dshTavernT === "function") {
-			return globalThis.__dshTavernT(key, params) ?? fallback;
-		}
-		if (!params) return fallback;
-		return String(fallback).replace(/\{([a-zA-Z0-9_]+)\}/g, function (_, name) {
-			return params[name] === undefined ? "" : String(params[name]);
-		});
-	}
-
-	function isNanoGptUrl(url) {
-		if (typeof url !== "string") return false;
-		const trimmed = url.trim();
-		if (!trimmed) return false;
-		try {
-			const host = new URL(trimmed).hostname.toLowerCase();
-			return host === "nano-gpt.com" || host.endsWith(".nano-gpt.com");
-		} catch (_) {
-			return /(?:^|\/|\.)nano-gpt\.com(?:[/:]|$)/i.test(trimmed);
-		}
-	}
-
+function createProviderRoutingFeature({ React, ReactDOM }) {
 	function detectEditorBaseUrl(row) {
 		if (!row) return "";
 		const inputs = row.querySelectorAll("input[type='url'], input[type='text'], input:not([type])");
@@ -31,34 +9,6 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 			if (/^https?:\/\//i.test(value)) return value;
 		}
 		return "";
-	}
-
-	function formatPricePerMillion(per1k) {
-		if (typeof per1k !== "number" || !Number.isFinite(per1k)) return "";
-		const perM = per1k * 1000;
-		if (perM === 0) return "$0/M";
-		if (perM < 0.01) return "$" + perM.toFixed(4) + "/M";
-		if (perM < 0.1) return "$" + perM.toFixed(3) + "/M";
-		return "$" + perM.toFixed(2) + "/M";
-	}
-
-	function parseManualIds(text) {
-		return String(text || "")
-			.split(/[\s,，;；]+/)
-			.map(function (item) { return item.trim(); })
-			.filter(Boolean);
-	}
-
-	function mergeUnique(list, incoming) {
-		const out = [];
-		const seen = new Set();
-		for (const item of list.concat(incoming)) {
-			const id = String(item || "").trim();
-			if (!id || seen.has(id)) continue;
-			seen.add(id);
-			out.push(id);
-		}
-		return out;
 	}
 
 	function findProviderEditorFoldAnchor(row) {

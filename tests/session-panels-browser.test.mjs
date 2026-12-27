@@ -69,6 +69,7 @@ test('模型编辑器同时挂载并行数和上游路由，重开后各只出�
         const { model, only, allowFallbacks } = modelProviderRouting
         settings.modelProviderRouting.test[model] = { only, allowFallbacks }
       }
+      if (method === 'updateTavernSettings') return { settings }
       return { settings, modelCatalog: [{ provider: 'test', models: [{ id: 'demo' }] }] }
     },
   })
@@ -88,6 +89,7 @@ test('模型编辑器同时挂载并行数和上游路由，重开后各只出�
   await limit.waitFor({ state: 'detached' })
   await toggle.click()
   assert.equal(await limit.inputValue(), '6')
+  await page.getByText('模型上游路由（固定提供商）', { exact: true }).click()
   await page.getByRole('button', { name: '移除 north' }).waitFor()
   assert.equal(await fallback.getAttribute('aria-checked'), 'true')
   assert.deepEqual(calls.filter(c => c.method === 'updateTavernSettings').map(c => c.args.patch), [

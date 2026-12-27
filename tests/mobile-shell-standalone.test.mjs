@@ -49,7 +49,7 @@ test(
     }).write({
       ...chat,
       messages: [
-        { role: 'assistant', turn: 1, greeting: true, text: '雨停了。' },
+        { role: 'assistant', turn: 1, greeting: true, text: '雨停了。\n\n<StatusPlaceHolderImpl/>' },
         { role: 'user', text: '我收起伞，走到柜台前。' },
         {
           role: 'assistant',
@@ -152,6 +152,29 @@ test(
     await click('保存名称')
     await click('旅店新章')
     await page.getByText('雨停了。').waitFor()
+    assert.doesNotMatch(await page.getByRole('region', { name: '故事正文' }).innerText(), /StatusPlaceHolderImpl/)
+    // Only the DSH provider directory is simulated. Settings still use the real Tavern RPC.
+    await page.route(/\/api\/(llm|settings|credentials)\//, async route => {
+      const { rpcId, method } = route.request().postDataJSON()
+      const directory = {
+        'llm/listProviders': [{ id: 'demo', name: '模拟服务' }],
+        'llm/listConfigurableProviders': [],
+        'settings/describe': { writable: true, namespaces: [] },
+        'credentials/describe': {},
+      }
+      assert.ok(Object.hasOwn(directory, method))
+      await route.fulfill({ json: { rpcId, result: { ok: true, value: directory[method] } } })
+    })
+    await click('工作台')
+    await click('模型与 API Key')
+    await page.getByRole('button', { name: /模拟服务/ }).click()
+    const limit = page.getByLabel('最大并发数', { exact: true })
+    await limit.fill('6')
+    const savedLimit = page.waitForResponse(r => r.url().endsWith('/updateTavernSettings'))
+    await limit.press('Enter')
+    assert.equal((await (await savedLimit).json()).ok, true)
+    assert.equal((await host.rpc('getTavernSettings')).settings.providerParallelism.demo, 6)
+    await click('返回对话')
     await click('工作台')
     const tools = page.getByRole('dialog', { name: '工作台' })
     for (const [name, text] of Object.entries({

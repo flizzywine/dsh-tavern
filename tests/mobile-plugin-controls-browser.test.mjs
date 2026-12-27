@@ -15,6 +15,8 @@ test('内置工作台在触屏侧栏共用组件库，切换面板、编辑和�
     const { page } = await openTavernSettings(t, {
       browserExecutable: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
       desktopTheme: true, section: 'plugin workbench',
+      // Exercise the full host's sidebar even on touch screens.
+      beforeRender: () => history.replaceState(null, '', '/?tavernShell=full'),
       contextOptions: { viewport: { width: 340, height: 760 }, hasTouch: touch, isMobile: touch },
       respond(method) {
         if (method === 'getNarrativeDamperSettings') return { connections: [], config: {}, selections: {}, providers: {} }

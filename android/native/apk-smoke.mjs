@@ -91,12 +91,9 @@ async function openDrawer() {
   await picker.waitFor()
 }
 async function storyVisible(text) {
-  const deadline = Date.now() + 60000
-  while (Date.now() < deadline) {
-    for (const frame of page.frames()) if (await frame.getByText(text).filter({ visible: true }).count().catch(() => 0)) return
-    await page.waitForTimeout(250)
-  }
-  throw new Error('正文未出现：' + text)
+  const reader = page.getByRole('region', { name: '故事正文' })
+  await reader.getByText(text).first().waitFor()
+  if (/StatusPlaceHolderImpl/i.test(await reader.innerText())) throw Error('正文中残留状态栏占位符')
 }
 function memory() {
   const pid = adb('shell', 'pgrep', '-f', 'libnode.so').trim().split(/\s+/)
@@ -173,14 +170,17 @@ try {
     await browser.close().catch(() => {})
     const r = await launchAndWait(120000)
     ;({ browser, page } = await connectWebView()); watch(page)
-    await storyVisible('你获得了十枚金币。').catch(async () => {
-      await dismissNotice()
-      await openDrawer()
-      const toggle = page.locator('.dt-directory-group > button[aria-expanded=false]').filter({ hasText: 'E2E 奖励验收' }).first()
-      if (await toggle.isVisible().catch(() => false)) await toggle.click()
-      await page.locator('.dt-directory-row [data-list-item]').filter({ visible: true }).first().click()
-      await storyVisible('你获得了十枚金币。')
-    })
+    await dismissNotice()
+    // A directory preview can contain the entire reply. Reopen the actual saved game.
+    const reader = page.getByRole('region', { name: '故事正文' })
+    const saved = page.getByRole('button', { name: 'E2E 奖励验收', exact: true })
+    const group = page.locator('.dt-directory-group > button[aria-expanded=false]').filter({ hasText: 'E2E 奖励验收' })
+    await reader.or(saved).or(group).first().waitFor()
+    if (!await reader.isVisible()) {
+      if (await group.isVisible()) await group.click()
+      await saved.click()
+    }
+    await storyVisible('你获得了十枚金币。')
     return { bootMs: r.ms }
   })
   await step('HTTPS 证书校验（以应用身份请求模型 API）', () => {
@@ -191,6 +191,7 @@ try {
     return { result: out }
   })
   report.pageErrors = errors
+  if (errors.length) throw new Error('WebView 页面异常：' + errors.join('、'))
   report.status = 'passed'
 } catch (error) {
   report.status = 'failed'

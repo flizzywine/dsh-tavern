@@ -33,7 +33,7 @@ APK 阶段新发现并处理的：
 | --- | --- |
 | Termux 的 node 读 Termux 路径下的 CA 文件，APK 里没有 → **所有 HTTPS 校验失败**（真实模型调用必挂；命令行验证用固定输出模型没暴露） | `--use-bundled-ca`，并在 `NODE_OPTIONS` 里给继承环境的子进程也加上 |
 | PackageManager 只解出 `lib*.so`；Termux 库名带版本号 | `pack-jnilibs.py` 改名并改写引用 |
-| 命令行版安装不带手机布局（安装器只在 host=android 时选 `dsh-web-mobile`） | `stage-payload.sh` 用仓库里已打补丁的 `dsh-web-mobile@3.1.0` 补进 profile |
+| 移动端入口 | 使用内置 Thin Mobile Shell。打包前确认 Profile 和依赖目录均不含旧移动插件 |
 | Playwright 按 `ps -A \| grep <pid>` 反查 WebView 包名，会取到父进程号相同的 `libnode.so` | 验收脚本按 pid 选 WebView |
 
 ```sh
