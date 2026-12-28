@@ -7,7 +7,12 @@ import { selectStageEntrance } from './domain/stage-entrance.js'
 import { rawData } from '../../../lib/domain/card-preparation.js'
 import { readCardAssetExtension, cardAssetExtensionView } from '../../../lib/domain/card-asset-bindings.js'
 import { hasCardAssetBindings } from '../../../lib/card-asset-bindings.js'
-import { normalizeBubbleConfig, syncDialogueBubbleWorldbook } from '../../../lib/domain/dialogue-bubbles.js'
+import {
+  BUBBLE_WORLDBOOK_COMMENT,
+  LEGACY_BUBBLE_WORLDBOOK_COMMENTS,
+  normalizeBubbleConfig,
+  syncDialogueBubbleWorldbook,
+} from '../../../lib/domain/dialogue-bubbles.js'
 import { selectPackFigure } from './domain/asset-pack-presentation.js'
 import { effectiveVoiceLanguage, figureBubbleMoods, voiceTranslates } from '../../../src/client/bubble-line.cjs'
 import { assetPackDigest } from './domain/stage-asset-pack-catalogue.js'
@@ -229,39 +234,367 @@ export function watchFigureBubbleBooks({service, listCards, readWorkspace, sync,
   return {drain:() => pending, dispose() {active = false; stop(); stopSettings?.()}}
 }
 
+const PROJECTION_CACHE_LIMIT = 32
+const SYNC_CACHE_LIMIT = 128
+
+function stableKey(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value ?? null)
+  if (Array.isArray(value)) return '[' + value.map(item => stableKey(item)).join(',') + ']'
+  const entries = []
+  for (const key of Object.keys(value).sort()) {
+    const item = value[key]
+    if (item === undefined || typeof item === 'function' || typeof item === 'symbol') continue
+    entries.push(JSON.stringify(key) + ':' + stableKey(item))
+  }
+  return '{' + entries.join(',') + '}'
+}
+
+const isFrozenPackSnapshot = pack =>
+  Boolean(pack) &&
+  Object.isFrozen(pack.manifest) &&
+  (!pack.figures || Object.isFrozen(pack.figures)) &&
+  (!pack.sprites || Object.isFrozen(pack.sprites)) &&
+  (!pack.skins || Object.isFrozen(pack.skins))
+
+const packIdentityTuple = pack =>
+  pack ? [pack.revision, pack.manifest, pack.figures, pack.sprites, pack.skins] : [null]
+
+function projectionInputSignature(cardPath, extension, engine, globalIds, services, reading) {
+  return stableKey({
+    cardPath: String(cardPath || ''),
+    extension: !extension ? null : {
+      boundPackIds: extension.assetBindings?.boundPackIds || [],
+      modConfigPackId: extension.modConfigPackId ?? null,
+      readings: extension.readings ?? null,
+      stage: {
+        enabled: extension.stage?.enabled ?? null,
+        dialogue: extension.stage?.dialogue ?? null,
+        stage: extension.stage?.stage ?? null,
+        widgets: extension.stage?.widgets ?? null,
+        voice: extension.stage?.switches?.voice ?? null,
+        defaultSkin: extension.stage?.defaultSkin ?? null,
+        defaultEntrance: extension.stage?.defaultEntrance ?? null,
+        narrator: extension.stage?.narrator?.enabled ?? null,
+      },
+    },
+    engine: {
+      stageToggles: engine?.stageToggles ?? null,
+      dialogue: engine?.dialogue ?? null,
+      dialogueTheme: engine?.dialogueTheme ?? null,
+      dialogueThemes: engine?.dialogueThemes ?? null,
+    },
+    globalIds: globalIds || [],
+    services: services || [],
+    reading: {
+      general: reading?.general ?? null,
+      narrator: reading?.narrator ?? null,
+    },
+  })
+}
+
+function syncInputSignature(cardPath, extension, engine, globalIds, services) {
+  const stage = effectiveCardStage(extension, engine)
+  return stableKey({
+    cardPath: String(cardPath || ''),
+    hasBindings: Boolean(extension),
+    boundPackIds: extension?.assetBindings?.boundPackIds || [],
+    readings: extension?.readings ?? null,
+    globalIds: globalIds || [],
+    dialogue: Boolean(extension && stage.dialogue),
+    voice: Boolean(stage.voice),
+    engineDialogue: engine?.dialogue ?? null,
+    services: services || [],
+  })
+}
+
+function embeddedBubbleDigest(raw) {
+  const data = raw ? rawData(raw) : null
+  if (!data || typeof data !== 'object') return null
+  const book = data.character_book
+  if (!book || typeof book !== 'object') return 'none'
+  const entries = Array.isArray(book.entries)
+    ? book.entries
+    : book.entries && typeof book.entries === 'object'
+      ? Object.values(book.entries)
+      : []
+  const relevant = []
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    const extra = entry.extensions?.dsh_tavern_helper_extra
+    if (
+      extra?.forkDialogueBubbles ||
+      entry.comment === BUBBLE_WORLDBOOK_COMMENT ||
+      LEGACY_BUBBLE_WORLDBOOK_COMMENTS.includes(entry.comment)
+    ) {
+      relevant.push(entry)
+    }
+  }
+  return stableKey(relevant)
+}
+
+async function inspectSyncWorldBooks(worldBooks, cardPath, raw) {
+  if (!worldBooks || typeof worldBooks.binding !== 'function') return { verifiable: false }
+  const cardData = raw ? rawData(raw) : undefined
+  const binding = await worldBooks.binding(cardPath, { card: cardData })
+  const books = binding?.kind === 'multiple' ? (binding.books || []) : binding?.source ? [binding] : []
+  if (books.some(book => book.available === false)) {
+    throw new Error('绑定的世界书不可用，未保存设置；请恢复绑定后重试')
+  }
+  const rawItems = books.length ? books : [{ source: { kind: 'card', cardPath }, generation: binding?.generation }]
+  const hasRevisionApi = typeof worldBooks.revision === 'function'
+  const seenKeys = new Set()
+  const tokens = []
+  for (const item of rawItems) {
+    const source = item.source || item
+    const key = source.kind === 'card'
+      ? (source.cardPath === cardPath ? 'card' : 'card:' + source.cardPath)
+      : 'standalone:' + source.path
+    if (seenKeys.has(key)) continue
+    seenKeys.add(key)
+    const generation = item.generation ?? (books.length <= 1 ? binding?.generation : undefined)
+    const hasGen =
+      (typeof generation === 'string' && generation.length > 0) ||
+      (typeof generation === 'number' && Number.isFinite(generation))
+    if (key === 'card') {
+      if (!hasRevisionApi && !hasGen) return { verifiable: false }
+      const digest = embeddedBubbleDigest(raw)
+      if (digest === null) return { verifiable: false }
+      tokens.push([key, hasGen ? String(generation) : '', digest])
+    } else if (hasRevisionApi) {
+      const rev = await worldBooks.revision(source)
+      if (typeof rev !== 'string' || !rev) return { verifiable: false }
+      tokens.push([key, 'rev:' + rev])
+    } else if (hasGen) {
+      tokens.push([key, 'gen:' + String(generation)])
+    } else {
+      return { verifiable: false }
+    }
+  }
+  return { verifiable: true, booksKey: stableKey(tokens) }
+}
+
 export function createCardStage({cardStorage, getEngine, getAssetLibrary = () => null, getGlobalEnabledPackIds = () => [], getTts = () => null, measure = (_name,run) => run()}) {
   const workspace = cardStorage.readWorkspace
+  const projectionCache = new Map()
+  const syncStatesByWorldBooks = new WeakMap()
+  const syncQueuesByWorldBooks = new WeakMap()
+  const packEpochs = new Map()
+  const seenPackRefs = new Map()
+  let subscribedService = null
+  let stopServiceSub = null
+  let serviceEpoch = 0
+  let wildcardPackEpoch = 0
+
+  function trackService(service) {
+    if (service === subscribedService) return typeof service?.subscribe === 'function'
+    try { stopServiceSub?.() } catch {}
+    stopServiceSub = null
+    subscribedService = null
+    serviceEpoch++
+    if (typeof service?.subscribe !== 'function') return false
+    try {
+      stopServiceSub = service.subscribe(event => {
+        if (event?.packId) packEpochs.set(event.packId, (packEpochs.get(event.packId) || 0) + 1)
+        else wildcardPackEpoch++
+      })
+      subscribedService = service
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  function observePackRef(pack) {
+    const id = pack?.manifest?.id
+    if (!id) return
+    const prev = seenPackRefs.get(id)
+    if (prev && (prev.manifest !== pack.manifest || prev.figures !== pack.figures)) {
+      packEpochs.set(id, (packEpochs.get(id) || 0) + 1)
+    }
+    seenPackRefs.set(id, { manifest: pack.manifest, figures: pack.figures })
+  }
+
+  function getSyncMap(worldBooks) {
+    let map = syncStatesByWorldBooks.get(worldBooks)
+    if (!map) {
+      map = new Map()
+      syncStatesByWorldBooks.set(worldBooks, map)
+    }
+    return map
+  }
+
+  function withCardSyncLock(worldBooks, cardPath, fn) {
+    if (!worldBooks || typeof worldBooks !== 'object') return fn()
+    let queues = syncQueuesByWorldBooks.get(worldBooks)
+    if (!queues) {
+      queues = new Map()
+      syncQueuesByWorldBooks.set(worldBooks, queues)
+    }
+    const key = String(cardPath || '')
+    const prev = queues.get(key) || Promise.resolve()
+    const next = prev.catch(() => {}).then(fn)
+    queues.set(key, next)
+    const cleanup = () => {
+      if (queues.get(key) === next) queues.delete(key)
+    }
+    next.then(cleanup, cleanup)
+    return next
+  }
+
+  async function snapshotFromOpened(cardPath, opened, {requireAvailable = false} = {}) {
+    const raw = opened?.raw || null
+    const extension = raw && hasCardAssetBindings(raw) ? cardAssetExtensionView(raw) : null
+    const service = getAssetLibrary(), packs = []
+    trackService(service)
+    const globalIds = getGlobalEnabledPackIds()
+    const packIds = [...new Set([...(extension?.assetBindings.boundPackIds || []), ...globalIds])]
+    // Queue the scope together: serial awaits rejoin the busy publication gate once per pack.
+    const reads = await measure('bubbles.packs', () => Promise.allSettled(packIds.map(packId => service?.getPackSnapshot({packId}))))
+    function assertAvailable() {
+      // Missing packs project away; actual read failures must still prevent freezing a broken read.
+      for (const result of reads) {
+        if (result.status === 'rejected') throw result.reason
+      }
+    }
+    if (requireAvailable) assertAvailable()
+    const allFulfilled = reads.every(result => result.status === 'fulfilled')
+    for (const result of reads) {
+      if (result.status === 'fulfilled' && result.value) {
+        observePackRef(result.value)
+        packs.push(result.value)
+      }
+    }
+    const services = await measure('bubbles.voiceServices', () => getTts()?.listServices()) || []
+    // 通用声音 / 旁白: the figures tts.reading() points at, from any installed pack (already read when the card uses it).
+    const reading = getTts()?.reading(), pointAt = async ref => {
+      if (!ref) return null
+      const pack = packs.find(row => row.manifest.id === ref.packId) || await service?.getPackSnapshot({packId:ref.packId})
+      if (pack) observePackRef(pack)
+      return {ref, pack, figure:pack?.figures[ref.figureId]}
+    }
+    const pointed = {general:await pointAt(reading?.general.figure), narrator:await pointAt(reading?.narrator.figure)}
+    const engine = getEngine()
+    const cacheable =
+      allFulfilled &&
+      reads.every(result => !result.value || isFrozenPackSnapshot(result.value)) &&
+      (!pointed.general?.pack || isFrozenPackSnapshot(pointed.general.pack)) &&
+      (!pointed.narrator?.pack || isFrozenPackSnapshot(pointed.narrator.pack))
+
+    if (cacheable) {
+      const inputKey = projectionInputSignature(cardPath, extension, engine, globalIds, services, reading)
+      const parts = [
+        ...reads.flatMap(result => packIdentityTuple(result.value)),
+        ...packIdentityTuple(pointed.general?.pack),
+        ...packIdentityTuple(pointed.narrator?.pack),
+      ]
+      const cached = projectionCache.get(inputKey)
+      if (cached && cached.parts.length === parts.length && cached.parts.every((part, i) => part === parts[i])) {
+        projectionCache.delete(inputKey)
+        projectionCache.set(inputKey, cached)
+        const config = structuredClone(cached.config)
+        return {config, allFulfilled, requireAvailable() { assertAvailable(); return config }}
+      }
+      const projected = await measure('bubbles.project', () =>
+        cardBubbleConfig(raw, engine, packs, globalIds, services, (source, list) => getTts()?.chooseService(source, list), reading?.narrator, pointed),
+      )
+      projectionCache.delete(inputKey)
+      projectionCache.set(inputKey, {parts, config:structuredClone(projected)})
+      while (projectionCache.size > PROJECTION_CACHE_LIMIT) {
+        projectionCache.delete(projectionCache.keys().next().value)
+      }
+      return {config:projected, allFulfilled, requireAvailable() { assertAvailable(); return projected }}
+    }
+
+    const config = await measure('bubbles.project', () =>
+      cardBubbleConfig(raw, engine, packs, globalIds, services, (source, list) => getTts()?.chooseService(source, list), reading?.narrator, pointed),
+    )
+    // One request may also preview a prompt. Reuse its catalogue, but retain strict admission failures.
+    return {config, allFulfilled, requireAvailable() { assertAvailable(); return config }}
+  }
+
   const bubbles = {
     async read(cardPath, options) { return (await bubbles.snapshot(cardPath, options)).config },
-    async snapshot(cardPath, {requireAvailable = false} = {}) {
-      const opened = cardPath ? await measure('bubbles.workspace', () => workspace(cardPath)) : null, raw = opened?.raw || null
-      const extension = raw && hasCardAssetBindings(raw) ? readCardAssetExtension(raw) : null
-      const service = getAssetLibrary(), packs = []
-      const packIds = [...new Set([...(extension?.assetBindings.boundPackIds || []),...getGlobalEnabledPackIds()])]
-      // Queue the scope together: serial awaits rejoin the busy publication gate once per pack.
-      const reads = await measure('bubbles.packs', () => Promise.allSettled(packIds.map(packId => service?.getPackSnapshot({packId}))))
-      function assertAvailable() {
-        // Missing packs project away; actual read failures must still prevent freezing a broken read.
-        for (const result of reads) {
-          if (result.status === 'rejected') throw result.reason
-        }
-      }
-      if (requireAvailable) assertAvailable()
-      for (const result of reads) if (result.status === 'fulfilled' && result.value) packs.push(result.value)
-      const services = await measure('bubbles.voiceServices', () => getTts()?.listServices()) || []
-      // 通用声音 / 旁白: the figures tts.reading() points at, from any installed pack (already read when the card uses it).
-      const reading = getTts()?.reading(), pointAt = async ref => {
-        if (!ref) return null
-        const pack = packs.find(row => row.manifest.id === ref.packId) || await service?.getPackSnapshot({packId:ref.packId})
-        return {ref, pack, figure:pack?.figures[ref.figureId]}
-      }
-      const pointed = {general:await pointAt(reading?.general.figure), narrator:await pointAt(reading?.narrator.figure)}
-      const config = await measure('bubbles.project', () => cardBubbleConfig(raw, getEngine(), packs, getGlobalEnabledPackIds(), services, (source, list) => getTts()?.chooseService(source, list), reading?.narrator, pointed))
-      // One request may also preview a prompt. Reuse its catalogue, but retain strict admission failures.
-      return {config, requireAvailable() { assertAvailable(); return config }}
+    async snapshot(cardPath, options = {}) {
+      const opened = cardPath ? await measure('bubbles.workspace', () => workspace(cardPath)) : null
+      const {config, requireAvailable} = await snapshotFromOpened(cardPath, opened, options)
+      return {config, requireAvailable}
     },
     async sync(worldBooks, cardPath) {
-      return syncDialogueBubbleWorldbook(worldBooks, cardPath, await bubbles.read(cardPath))
+      return withCardSyncLock(worldBooks, cardPath, async () => {
+        const service = getAssetLibrary()
+        const hasPackSub = trackService(service)
+        const opened = cardPath ? await measure('bubbles.workspace', () => workspace(cardPath)) : null
+        const raw = opened?.raw || null
+        const extension = raw && hasCardAssetBindings(raw) ? cardAssetExtensionView(raw) : null
+        const engine = getEngine()
+        const globalIds = getGlobalEnabledPackIds()
+        const services = (await measure('bubbles.voiceServices', () => getTts()?.listServices())) || []
+        const packIds = [...new Set([...(extension?.assetBindings?.boundPackIds || []), ...globalIds])]
+        const preServiceEpoch = serviceEpoch
+        const preWildcardEpoch = wildcardPackEpoch
+        const prePackEpochs = packIds.map(id => [id, packEpochs.get(id) || 0])
+        const inputKey = syncInputSignature(cardPath, extension, engine, globalIds, services)
+        const syncMap = worldBooks && typeof worldBooks === 'object' ? getSyncMap(worldBooks) : null
+        const cached = syncMap?.get(cardPath)
+
+        if (
+          hasPackSub &&
+          cached &&
+          cached.inputKey === inputKey &&
+          cached.serviceEpoch === preServiceEpoch &&
+          cached.wildcardEpoch === preWildcardEpoch &&
+          cached.packEpochs.length === prePackEpochs.length &&
+          cached.packEpochs.every(([id, ep], i) => prePackEpochs[i][0] === id && prePackEpochs[i][1] === ep)
+        ) {
+          const booksCheck = await inspectSyncWorldBooks(worldBooks, cardPath, raw)
+          if (booksCheck.verifiable && booksCheck.booksKey === cached.booksKey) {
+            syncMap.delete(cardPath)
+            syncMap.set(cardPath, cached)
+            return {source:cached.source, name:cached.name, changed:false, removed:0, updated:0}
+          }
+        }
+
+        const {config, allFulfilled} = await snapshotFromOpened(cardPath, opened)
+        let result
+        try {
+          result = await syncDialogueBubbleWorldbook(worldBooks, cardPath, config)
+        } catch (error) {
+          syncMap?.delete(cardPath)
+          throw error
+        }
+
+        if (
+          syncMap &&
+          hasPackSub &&
+          allFulfilled &&
+          serviceEpoch === preServiceEpoch &&
+          wildcardPackEpoch === preWildcardEpoch &&
+          prePackEpochs.every(([id, ep]) => (packEpochs.get(id) || 0) === ep)
+        ) {
+          const postRaw = result.changed && cardPath ? (await workspace(cardPath))?.raw || null : raw
+          const postBooks = await inspectSyncWorldBooks(worldBooks, cardPath, postRaw).catch(() => ({verifiable:false}))
+          if (postBooks.verifiable) {
+            syncMap.delete(cardPath)
+            syncMap.set(cardPath, {
+              inputKey,
+              serviceEpoch:preServiceEpoch,
+              wildcardEpoch:preWildcardEpoch,
+              packEpochs:prePackEpochs,
+              booksKey:postBooks.booksKey,
+              source:result.source,
+              name:result.name,
+            })
+            while (syncMap.size > SYNC_CACHE_LIMIT) {
+              syncMap.delete(syncMap.keys().next().value)
+            }
+          } else {
+            syncMap.delete(cardPath)
+          }
+        } else {
+          syncMap?.delete(cardPath)
+        }
+        return result
+      })
     }
   }
   // The card's stage skin alone (the bubble config's stage.skin), from the packs its choice names: the mods resolve their
