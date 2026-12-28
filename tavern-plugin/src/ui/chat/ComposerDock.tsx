@@ -103,13 +103,13 @@ export function ChatJumpLatestUi({
     <TavernUiRoot>
       <Button
         pill
-        variant="secondary"
+        variant="ghost"
         className="fork-jump-latest-btn"
         aria-label={label}
         title={label}
         onClick={onJump}
       >
-        <Icon name="arrowDown" size={18} />
+        <Icon name="arrowDown" size={14} />
       </Button>
     </TavernUiRoot>
   )

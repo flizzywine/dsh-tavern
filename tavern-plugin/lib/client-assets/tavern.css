@@ -718,9 +718,10 @@ body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea
 /* 回到最新 (jump-latest.js, mounted in the composer's overlay anchor) sits in the
    composer's top-right corner instead of over the last lines of the story, and only while scrolled away from the newest
    message; while it shows, the input's first line wraps before it. The host's own 回到底部 is replaced. */
-.fork-chat-jump-latest { position: absolute; top: 9px; right: 9px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; pointer-events: none; }
+.fork-chat-jump-latest { position: absolute; top: 11px; right: 12px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; pointer-events: none; }
 .fork-chat-jump-latest > * { pointer-events: auto; }
-.fork-jump-latest-btn { width: 34px; height: 34px; min-width: 34px; min-height: 34px; padding: 0; }
+.fork-jump-latest-btn { width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; border: 0; background: color-mix(in srgb, var(--dsh-ui-text) 34%, transparent); color: var(--dsh-ui-text-inverted); }
+.fork-jump-latest-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--dsh-ui-text) 56%, transparent); color: var(--dsh-ui-text-inverted); }
 [data-composer-card]:has(.fork-chat-jump-latest button) [contenteditable] { padding-right: 46px; }
 [data-composer-card]:has(.fork-chat-jump-latest button) [class*="_placeholder"] { padding-right: 38px; }
 /* 输入座位顶缘那条 36px 淡出遮罩（宿主 .composerSeat 的 linear-gradient：transparent → 实色底）会把滚到
