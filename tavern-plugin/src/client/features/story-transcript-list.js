@@ -1616,11 +1616,12 @@ function createTavernStoryTranscriptFeature(deps) {
 		const transcript = props.transcript || state.transcript
 		let error = null
 		if (state.status === 'error') {
-			error = h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-error', role: 'alert', 'data-story-transcript': 'story', 'data-story-fallback-session': props.sessionId },
-				h('span', null, (globalThis.__dshTavernT?.("storyTranscriptList.cb128ee2") ?? "故事历史读取失败")),
-				props.store ? h('button', { type: 'button', className: 'dsh-tavern-btn', onClick: function () {
+			error = h(tavernModernUi.chat.StoryTranscriptErrorUi, {
+				sessionId: props.sessionId,
+				onRetry: props.store ? function () {
 					void props.store.read(props.sessionId, { historyFrom: props.historyFrom, force: true })
-				} }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")) : null)
+				} : undefined
+			})
 		}
 		const scene = transcript || state.status === 'idle' || state.status === 'loading'
 			? h(StoryLoading, { key: props.sessionId, sessionId: props.sessionId, ready: Boolean(transcript) }) : null

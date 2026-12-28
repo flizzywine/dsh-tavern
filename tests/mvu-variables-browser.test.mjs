@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { clientControls } from './fixtures/native-controls.mjs'
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import { MVU_HIDDEN_SENTINEL, maskMvuStatDataForDisplay, maskMvuStatDataForEditor, restoreHiddenMvuStatData } from '../tavern-plugin/lib/domain/mvu-visibility.js'
 
 // 真实 DOM 上的状态面板回归：展开、改字段、保存时只写当前楼层。
@@ -41,8 +42,9 @@ function panelFactory() {
       .replace(/\r?\nexport \{[\s\S]*\}\r?\n?$/, '\n')).join('\n')
   const panel = readFileSync(path.join(root, 'tavern-plugin/src/client/modules/mvu-variables.js'), 'utf8')
   const controls = clientControls(React)
-  const factory = new Function('React', 'rpc', 'liveTavernView', ...Object.keys(controls), domain + '\n' + panel + '\nreturn { TavernMvuVariables };')
-  return (...args) => factory(...args, ...Object.values(controls))
+  const tavernModernUi = loadWorkbenchUi()
+  const factory = new Function('React', 'rpc', 'liveTavernView', 'tavernModernUi', ...Object.keys(controls), domain + '\n' + panel + '\nreturn { TavernMvuVariables };')
+  return (...args) => factory(...args, tavernModernUi, ...Object.values(controls))
 }
 
 const view = {

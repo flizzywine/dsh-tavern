@@ -238,6 +238,68 @@ export function PackConfirmBodyUi({ body, extra, children, error, hideControl, b
       <Button size="sm" variant="primary" className="ap-kit-button" danger={danger} disabled={busy || uncertain} onClick={onConfirm}>{confirmLabel}</Button></div></>
 }
 
+export function PackFormRowUi({ icon, label, htmlFor, help, className, children, ...rest }: React.HTMLAttributes<HTMLDivElement> & {
+  icon?: ReactNode; label: ReactNode; htmlFor?: string; help?: ReactNode; children?: ReactNode
+}) {
+  return (
+    <div className={'ap-form-row' + (className ? ' ' + className : '')} {...rest}>
+      <span className="ap-form-label">
+        {icon}
+        {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
+        {help}
+      </span>
+      <div className="ap-form-control">{children}</div>
+    </div>
+  )
+}
+
+export function PackTitleEditUi({ shown, editLabel, pencilRef, onStartEdit }: {
+  shown: ReactNode; editLabel: string; pencilRef?: Ref<HTMLButtonElement>; onStartEdit: () => void
+}) {
+  return (
+    <span className="ap-title">
+      <span className="ap-title-text" title={typeof shown === 'string' ? shown : undefined}>{shown}</span>
+      <Button
+        ref={pencilRef}
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="ap-icon-button ap-title-pencil ap-kit-button"
+        aria-label={editLabel}
+        title={editLabel}
+        onClick={onStartEdit}
+      >
+        <Icon name="edit" size={14} />
+      </Button>
+    </span>
+  )
+}
+
+export function PackUploadButtonUi({ label, text, accept, disabled, primary, onFile }: {
+  label: string; text?: string; accept: string; disabled?: boolean; primary?: boolean; onFile: (file: File) => void
+}) {
+  return (
+    <label
+      className={'ap-file-button' + (primary ? ' is-accent' : '')}
+      data-disabled={disabled || undefined}
+      title={text ? label : undefined}
+    >
+      {text ? <><Icon name="upload" size={14} />{text}</> : label}
+      <input
+        type="file"
+        accept={accept}
+        aria-label={label}
+        disabled={disabled}
+        onChange={e => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) onFile(file)
+        }}
+      />
+    </label>
+  )
+}
+
 // Registered by the workbench coordinator when its bridge is assembled.
 export const AssetPackPrimitives = {
   PackPanelBoundaryUi,
@@ -247,4 +309,5 @@ export const AssetPackPrimitives = {
   PackSelectBarUi,
   PackSubpageHeaderUi,
   PackSwitchRowUi, PackHideCheckUi, PackHintLineUi, PackStageSectionUi, PackMenuItemUi, PackConfirmBodyUi,
+  PackFormRowUi, PackTitleEditUi, PackUploadButtonUi,
 }

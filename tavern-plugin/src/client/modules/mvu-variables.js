@@ -1,7 +1,5 @@
-// Player-only MVU variable inspector for the current story floor. Editing is a
-// direct card-side write; it never reaches the foreground model or reruns MVU.
+// Player-only MVU variable inspector for the current story floor (UI rendered by src/ui/workbenches/MvuVariables.tsx).
 function TavernMvuVariables(props) {
-  const h = React.createElement;
   const view = props.view || {};
   const helper = view.tavernHelper || null;
   const visibility = React.useMemo(function () {
@@ -11,7 +9,6 @@ function TavernMvuVariables(props) {
   const viewFloor = React.useMemo(function () { return readMvuVariableFloor(helper, view.latestAssistantTurn); }, [helper, view.latestAssistantTurn]);
   const floorKey = viewFloor ? JSON.stringify([props.sessionId, viewFloor.turn, viewFloor.messageId, viewFloor.swipeId, visibility]) : '';
   const revision = helper && helper.lifecycleRevision;
-  // Reopening or saving again can precede the view refresh. Use the reply only for this snapshot.
   const [saved, setSaved] = React.useState(null);
   const floor = saved && saved.viewFloor === viewFloor && saved.key === floorKey && saved.revision === revision ? saved.floor : viewFloor;
   const [open, setOpen] = React.useState(false);
@@ -27,24 +24,23 @@ function TavernMvuVariables(props) {
   liveRef.current = { key: floorKey, revision, viewFloor, floor };
   const dirtyRef = React.useRef(false);
   dirtyRef.current = dirty;
-  const mvuTabsRef = React.useRef(null);
   const editable = Boolean(floor && floor.statData);
-  const mvuTabsSliding = useSlidingIndicator(mvuTabsRef, tab, {
-    enabled: Boolean(open && floor && editable),
-    variant: 'pill',
-    selector: 'button[role="tab"][aria-selected="true"]',
-    deps: [open, editable]
-  });
 
   function editorData(source) {
     const data = source.statData || {};
     return visibility && !source.displayData && typeof maskMvuStatDataForEditor === 'function'
       ? maskMvuStatDataForEditor(data, visibility) : data;
   }
-  // A saved projection may omit the input to revealWhen. Compare the two
-  // projections instead of testing the condition again on masked data.
   function locked(value, display) {
     return value === MVU_HIDDEN_SENTINEL && display !== value;
+  }
+  function rawAtPath(root, path) {
+    let cur = root;
+    for (let i = 0; i < path.length; i += 1) {
+      if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;
+      cur = cur[path[i]];
+    }
+    return cur;
   }
   function hiddenField(path) {
     const base = loadedRef.current;
@@ -74,7 +70,6 @@ function TavernMvuVariables(props) {
     setJsonText(serializeMvuStatData(data));
     setDirty(false);
   }
-  // A refresh can change the floor while the field or JSON draft is still open.
   function matchesDraft(base, current) {
     return base && current.floor && base.key === current.key && base.revision === current.revision
       && JSON.stringify(base.data) === JSON.stringify(editorData(current.floor));
@@ -160,88 +155,33 @@ function TavernMvuVariables(props) {
     finally { setBusy(false); }
   }
 
-  // a leaf is one shared inline field (text / number commit on Enter or blur into the
-  // draft; 保存修改 still writes the floor), a yes/no leaf the shared switch.
-  function leaf(value, path, label, key) {
-    if (typeof value === 'boolean') {
-      return h(InlineRow, { key: key, className: 'dsh-mvu-field', label: label },
-        h('span', { className: 'dsh-mvu-check' },
-          h(Switch, { label: label, checked: value, disabled: busy, onChange: function (next) { editPath(path, next); } }),
-          value ? (globalThis.__dshTavernT?.("common.30160a21") ?? "是") : (globalThis.__dshTavernT?.("common.8bf5c10a") ?? "否")));
-    }
-    if (typeof value === 'number' || typeof value === 'string') {
-      const number = typeof value === 'number';
-      return h(InlineField, { key: key, className: 'dsh-mvu-field', kind: number ? 'number' : 'text', label: label, trim: false, disabled: busy,
-        value: number ? (Number.isFinite(value) ? value : 0) : value, validate: number ? function (next) { return next === null ? (globalThis.__dshTavernT?.("common.5956fe52") ?? "请输入数字") : ''; } : undefined,
-        onCommit: function (next) { editPath(path, next); } });
-    }
-    return h(InlineRow, { key: key, className: 'dsh-mvu-field', label: label }, h('span', { className: 'dsh-mvu-null' }, 'null'));
-  }
-
-  function rawAtPath(root, path) {
-    let cur = root;
-    for (let i = 0; i < path.length; i += 1) {
-      if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;
-      cur = cur[path[i]];
-    }
-    return cur;
-  }
-
-  function node(value, path, label, depth) {
-    const key = JSON.stringify(path);
-    const hiddenInfo = hiddenField(path);
-    if (hiddenInfo) {
-      return h(InlineRow, { key: key, className: 'dsh-mvu-field', label: label },
-        h('span', { className: 'dsh-mvu-hidden', title: (globalThis.__dshTavernT?.("mvuVariables.266a0695") ?? "隐藏属性，具体数值不可查看或直接修改") }, '🔒 ' + hiddenInfo.displayText));
-    }
-    if (Array.isArray(value)) {
-      return h('details', { key: key, className: 'dsh-mvu-node', open: depth < 1 },
-        h('summary', null, h('span', { className: 'dsh-mvu-node-label' }, label), h('span', { className: 'dsh-mvu-kind' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.667496c5", { p0: value.length }) : ('数组 · ' + value.length)))),
-        value.length ? value.map(function (item, index) { return node(item, path.concat(index), String(index), depth + 1); }) : h('span', { className: 'dsh-mvu-empty' }, (globalThis.__dshTavernT?.("mvuVariables.82ca4a6b") ?? "空")));
-    }
-    if (value && typeof value === 'object') {
-      const entries = Object.entries(value);
-      return h('details', { key: key, className: 'dsh-mvu-node', open: depth < 1 },
-        h('summary', null, h('span', { className: 'dsh-mvu-node-label' }, label), h('span', { className: 'dsh-mvu-kind' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: entries.length }) : (entries.length + ' 项')))),
-        entries.length ? entries.map(function ([childKey, child]) { return node(child, path.concat(childKey), childKey, depth + 1); }) : h('span', { className: 'dsh-mvu-empty' }, (globalThis.__dshTavernT?.("mvuVariables.82ca4a6b") ?? "空")));
-    }
-    return leaf(value, path, label, key);
-  }
   const badge = floor ? (floor.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f42378a0", { p0: floor.turn }) : ('第 ' + floor.turn + ' 轮')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.5f68dd8b", { p0: floor.messageId }) : ('楼层 #' + floor.messageId))) : (globalThis.__dshTavernT?.("common.5dbd0154") ?? "暂无");
-  return h('section', { className: 'dsh-tavern-status-section dsh-mvu-variables', 'aria-label': (globalThis.__dshTavernT?.("common.9aa7a02c") ?? "MVU 变量") },
-    h('div', { className: 'dsh-tavern-character-design-head' },
-      h('button', { type: 'button', className: 'dsh-ledger-toggle', 'aria-expanded': open, onClick: toggle },
-        (globalThis.__dshTavernT?.("common.9aa7a02c") ?? "MVU 变量"), h('span', null, open ? (globalThis.__dshTavernT?.("common.5d581564") ?? "收起") : (globalThis.__dshTavernT?.("common.f7acefd2") ?? "查看"))),
-      h('span', { className: 'dsh-mvu-floor' }, badge)),
-    h('p', { className: 'dsh-tavern-status-empty' },
-      !helper ? (globalThis.__dshTavernT?.("mvuVariables.d6939b21") ?? "当前会话没有可用的酒馆变量上下文。")
-        : helper.mvuEnabled === false ? (globalThis.__dshTavernT?.("mvuVariables.d67cc26b") ?? "本局没有启用 MVU 兼容运行时。")
-          : !floor ? (globalThis.__dshTavernT?.("mvuVariables.62220db2") ?? "还没有可编辑的楼层。")
-            : editable ? (floor.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.70e91f9a", { p0: floor.turn, p1: floor.messageId }) : ('第 ' + floor.turn + ' 轮楼层 #' + floor.messageId)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.5f68dd8b", { p0: floor.messageId }) : ('楼层 #' + floor.messageId))) + (globalThis.__dshTavernT?.("mvuVariables.e00bcaea") ?? " 的 MVU 状态数据。保存后下一轮从这些值接着走；更早的楼层不变，也不会重新结算。")
-              : (globalThis.__dshTavernT?.("mvuVariables.00fa75f8") ?? "当前楼层还没有 MVU 状态数据。首次变量结算后会出现。")),
-    open && floor && editable ? h('div', null,
-      h('div', { ref: mvuTabsRef, className: 'dsh-ledger-tabs dsh-mvu-tabs', role: 'tablist', 'aria-label': (globalThis.__dshTavernT?.("mvuVariables.e9a7f465") ?? "MVU 变量编辑方式") },
-        mvuTabsSliding.element,
-        [['fields', (globalThis.__dshTavernT?.("mvuVariables.77a49f2c") ?? "字段")], ['json', 'JSON']].map(function ([id, label]) {
-          return h('button', { key: id, type: 'button', role: 'tab', 'aria-selected': tab === id, onClick: function () { switchTab(id); } }, label);
-        })),
-      tab === 'fields'
-        ? h('div', { key: 'fields', className: 'dsh-mvu-tree dsh-tab-panel-enter' },
-          Object.keys(draft || {}).length
-            ? Object.entries(draft || {}).map(function ([key, value]) { return node(value, [key], key, 0); })
-            : h('p', { className: 'dsh-tavern-status-empty' }, (globalThis.__dshTavernT?.("mvuVariables.dd5cac74") ?? "状态数据还是空的。可以在 JSON 里添加字段。")))
-        : h('div', { key: 'json', className: 'dsh-tab-panel-enter' },
-          h('p', { className: 'dsh-tavern-status-empty' }, (globalThis.__dshTavernT?.("mvuVariables.fd8a37f1") ?? "直接编辑 stat_data。schema、display_data 和其他变量字段会原样保留。")),
-          // the shared draft text area.
-          h(TextArea, { className: 'dsh-mvu-json', value: jsonText, spellCheck: false, disabled: busy, label: (globalThis.__dshTavernT?.("mvuVariables.d5a4b634") ?? "MVU 状态数据 JSON"), rows: 12,
-            onChange: function (next) { setJsonText(next); setDirty(true); setNotice(''); } })),
-      error ? h('div', { className: 'dsh-card-error', role: 'alert' }, error) : null,
-      notice ? h('p', { className: 'dsh-tavern-status-empty', role: 'status' }, notice) : null,
-      h('div', { className: 'dsh-mvu-actions' },
-        dirty ? h('span', { className: 'dsh-mvu-dirty' }, (globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改")) : null,
-        h('button', { type: 'button', className: 'dsh-mvu-reset', disabled: busy || !dirty, onClick: reset }, (globalThis.__dshTavernT?.("mvuVariables.457d449c") ?? "还原")),
-        h('button', { type: 'button', className: 'dsh-mvu-save', disabled: busy || !dirty, onClick: save }, busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.60b4ae90") ?? "保存修改")))
-    ) : null);
+  const description = !helper ? (globalThis.__dshTavernT?.("mvuVariables.d6939b21") ?? "当前会话没有可用的酒馆变量上下文。")
+    : helper.mvuEnabled === false ? (globalThis.__dshTavernT?.("mvuVariables.d67cc26b") ?? "本局没有启用 MVU 兼容运行时。")
+      : !floor ? (globalThis.__dshTavernT?.("mvuVariables.62220db2") ?? "还没有可编辑的楼层。")
+        : editable ? (floor.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.70e91f9a", { p0: floor.turn, p1: floor.messageId }) : ('第 ' + floor.turn + ' 轮楼层 #' + floor.messageId)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.5f68dd8b", { p0: floor.messageId }) : ('楼层 #' + floor.messageId))) + (globalThis.__dshTavernT?.("mvuVariables.e00bcaea") ?? " 的 MVU 状态数据。保存后下一轮从这些值接着走；更早的楼层不变，也不会重新结算。")
+          : (globalThis.__dshTavernT?.("mvuVariables.00fa75f8") ?? "当前楼层还没有 MVU 状态数据。首次变量结算后会出现。");
+
+  return React.createElement(tavernModernUi.workbenches.MvuVariablesUi, {
+    open,
+    editable,
+    badge,
+    description,
+    tab,
+    draft,
+    jsonText,
+    dirty,
+    busy,
+    error,
+    notice,
+    hiddenField,
+    onToggle: toggle,
+    onSwitchTab: switchTab,
+    onEditPath: editPath,
+    onJsonChange: function (next) { setJsonText(next); setDirty(true); setNotice(''); },
+    onReset: reset,
+    onSave: save
+  });
 }
 
 function mvuCloneJson(value) {

@@ -163,9 +163,12 @@ function useLive2dShots(source,names,frame='face') {
 // The one row grammar of the modal: icon + short name in a fixed label column, the control fills the rest
 // (same height and left edge for every control). `htmlFor` makes the name the label of the first native control.
 function Row({icon,label,htmlFor,help,className,children,...rest}) {
-  return h('div',{className:'ap-form-row'+(className?' '+className:''),...rest},
-    h('span',{className:'ap-form-label'},icon&&h(Glyph,{name:icon}),htmlFor?h('label',{htmlFor},label):h('span',null,label),help&&h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))})),
-    h('div',{className:'ap-form-control'},children));
+  return h(tavernModernUi.workbenches.AssetPackPrimitives.PackFormRowUi,{
+    icon:icon&&h(Glyph,{name:icon}),
+    label,htmlFor,
+    help:help&&h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))}),
+    className,...rest
+  },children);
 }
 // the shared `fork-edit` look (plain text at rest; tint, caret and ✎ on hover).
 // `onDone` (TitleEdit): called once the edit is over — saved (Enter, leaving) or put back (Esc, which then never reaches the window).
@@ -226,12 +229,11 @@ function TitleEdit({value,text,label,validate,onCommit,nameKey,inputClassName='a
     h(CommitInput,{className:inputClassName,'aria-label':label,value,validate,onCommit,autoFocus:true,onFocus:e=>e.target.select?.(),
       onDone:how=>{refocus.current=how!=='blur';setEditing(false);}}));
   const shown=text??value,editLabel=globalThis.__dshTavernT?.("assetPackCharacterUi.9b5dbc03",{p0:label})??('修改'+label);
-  return h('span',{className:'ap-title'},h('span',{className:'ap-title-text',title:shown},shown),
-    h('button',{ref:pencil,type:'button',className:'ap-icon-button ap-title-pencil','aria-label':editLabel,title:editLabel,onClick:()=>setEditing(true)},h(Glyph,{name:'edit'})));
+  return h(tavernModernUi.workbenches.AssetPackPrimitives.PackTitleEditUi,{shown,editLabel,pencilRef:pencil,onStartEdit:()=>setEditing(true)});
 }
 // `text` (optional) is a shorter visible caption; the input keeps the full accessible name.
 function UploadButton({label,text,onFile,disabled,primary}) {
-  return h('label',{className:'ap-file-button'+(primary?' is-accent':''),'data-disabled':disabled||undefined,title:text?label:undefined},text?h(React.Fragment,null,h(Glyph,{name:'upload'}),text):label,h('input',{type:'file',accept:IMAGE_ACCEPT,'aria-label':label,disabled,onChange:e=>{const file=e.target.files?.[0];e.target.value='';if(file)onFile(file);}}));
+  return h(tavernModernUi.workbenches.AssetPackPrimitives.PackUploadButtonUi,{label,text,accept:IMAGE_ACCEPT,disabled,primary,onFile});
 }
 function useUpload() {
   const [busy,setBusy]=React.useState(''),[error,setError]=React.useState(''),[warnings,setWarnings]=React.useState([]);

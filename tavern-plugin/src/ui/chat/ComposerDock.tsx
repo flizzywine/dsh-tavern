@@ -108,6 +108,68 @@ export function ChatJumpLatestUi({
   )
 }
 
+export function MobileDockActionsToggleUi({
+  open = true,
+  label,
+  onToggle,
+}: {
+  open?: boolean
+  label?: string
+  onToggle: () => void
+}) {
+  const ariaLabel = label || (open ? t('playControls.adb4e9f4', '收起操作栏') : t('playControls.1ac1beb7', '展开操作栏'))
+  return (
+    <TavernUiRoot>
+      <div className="dsh-tavern-mobile-dock-toggle-row">
+        <button
+          type="button"
+          className="dsh-tavern-mobile-dock-toggle"
+          aria-label={ariaLabel}
+          title={ariaLabel}
+          aria-expanded={open}
+          onClick={onToggle}
+        >
+          <span aria-hidden="true" className="dsh-tavern-mobile-dock-toggle-tab">
+            <Icon name="chevron-down" size={12} className="dsh-tavern-mobile-dock-toggle-icon" />
+          </span>
+        </button>
+      </div>
+    </TavernUiRoot>
+  )
+}
+
+export function StoryTranscriptErrorUi({
+  sessionId,
+  message,
+  retryLabel,
+  onRetry,
+}: {
+  sessionId: string
+  message?: string
+  retryLabel?: string
+  onRetry?: () => void
+}) {
+  return (
+    <TavernUiRoot>
+      <div
+        className="dsh-tavern-story-transcript-row dsh-tavern-story-error"
+        role="alert"
+        data-story-transcript="story"
+        data-story-fallback-session={sessionId}
+      >
+        <Alert tone="error">
+          <span>{message || t('storyTranscriptList.cb128ee2', '故事历史读取失败')}</span>
+          {onRetry ? (
+            <Button size="sm" variant="secondary" onClick={onRetry}>
+              {retryLabel || t('common.e2d53a6d', '重试')}
+            </Button>
+          ) : null}
+        </Alert>
+      </div>
+    </TavernUiRoot>
+  )
+}
+
 export type ComposerMoreMenuUiProps = {
   label: string
   srSuffix?: string

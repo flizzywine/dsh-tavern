@@ -1204,11 +1204,13 @@
 			const [box, setBox] = React.useState(null);
 			const latest = useJumpLatest(box);
 			const wrap = React.useCallback(function (node) { setBox(node && node.closest ? node.closest("[data-conversation-scroll]") : null); }, []);
+			const onJump = React.useCallback(function () {
+				latest.jump();
+				const input = box && box.querySelector("[data-composer-input]");
+				if (input) input.focus({ preventScroll: true });
+			}, [latest, box]);
 			return React.createElement("span", { ref: wrap, className: "fork-chat-jump-latest" },
-				React.createElement(JumpLatest, { skin: "chat", away: latest.away, onJump: latest.jump, focusAfter: function () {
-					const input = box && box.querySelector("[data-composer-input]");
-					if (input) input.focus({ preventScroll: true });
-				} }));
+				React.createElement(tavernModernUi.chat.ChatJumpLatestUi, { visible: latest.away, onJump }));
 		}
 
 		function CandidateDockActions(props) {
@@ -1329,37 +1331,10 @@
 			);
 		}
 		function MobileDockActionsToggle(props) {
-			const open = props.open !== false;
-			const label = open ? (globalThis.__dshTavernT?.("playControls.adb4e9f4") ?? "收起操作栏") : (globalThis.__dshTavernT?.("playControls.1ac1beb7") ?? "展开操作栏");
-			const h = React.createElement;
-			return h("div", { className: "dsh-tavern-mobile-dock-toggle-row" },
-				h("button", {
-					type: "button",
-					className: "dsh-tavern-mobile-dock-toggle",
-					"aria-label": label,
-					title: label,
-					"aria-expanded": open,
-					onClick: props.onToggle
-				},
-					h("span", { "aria-hidden": "true", className: "dsh-tavern-mobile-dock-toggle-tab" },
-						h("svg", {
-							className: "dsh-tavern-mobile-dock-toggle-icon",
-							width: 12,
-							height: 7,
-							viewBox: "0 0 12 7",
-							fill: "none"
-						},
-							h("path", {
-								d: "M2 1.5L6 5.5L10 1.5",
-								stroke: "currentColor",
-								strokeWidth: 1.6,
-								strokeLinecap: "round",
-								strokeLinejoin: "round"
-							})
-						)
-					)
-				)
-			);
+			return React.createElement(tavernModernUi.chat.MobileDockActionsToggleUi, {
+				open: props.open !== false,
+				onToggle: props.onToggle
+			});
 		}
 
         function observeTurnErrorProjection(root, apply, host = window) {

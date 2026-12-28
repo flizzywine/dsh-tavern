@@ -9,7 +9,7 @@
   ],
   "totals": {
     "important": 299,
-    "hardcodedColors": 163,
+    "hardcodedColors": 149,
     "highZIndex": 1
   },
   "cssFiles": {
@@ -35,7 +35,7 @@
     },
     "tavern-plugin/lib/client-assets/theme.css": {
       "important": 31,
-      "hardcodedColors": 113,
+      "hardcodedColors": 99,
       "highZIndex": 0
     },
     "tavern-plugin/packages/dsh-dream-skin/src/bloom-appearance.css": {

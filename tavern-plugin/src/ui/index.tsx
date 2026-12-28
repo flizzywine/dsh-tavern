@@ -62,8 +62,18 @@ import {
   TurnRollbackToButtonUi,
   DesktopStoryRowActionsUi,
 } from './chat/TurnActionBar.tsx'
-import { ChatComposerDock, MessageDeletionDockUi, ChatJumpLatestUi, ComposerMoreMenuUi } from './chat/ComposerDock.tsx'
+import { ChatComposerDock, MessageDeletionDockUi, ChatJumpLatestUi, ComposerMoreMenuUi, MobileDockActionsToggleUi, StoryTranscriptErrorUi } from './chat/ComposerDock.tsx'
 import { FloorJumpMenu } from './chat/FloorJumpMenu.tsx'
+import {
+  TavernDamperClampedListUi,
+  StoryFloorDamperPillUi,
+  StoryFloorDamperPanelUi,
+  DamperReceiptSummaryUi,
+} from './chat/NarrativeDamperStatus.tsx'
+import { VariableReceiptUi, VariableRetryButtonUi } from './chat/VariableReceipt.tsx'
+import { BgmChatPanelUi } from './chat/BgmPlayer.tsx'
+import { MvuVariablesUi } from './workbenches/MvuVariables.tsx'
+import { WorkbenchGuideQueuePanelUi, WorkbenchLinkedPlayControlsUi } from './workbenches/WorkbenchLinkedPlay.tsx'
 import { SettingsControls } from './settings/SettingsControls.tsx'
 import * as ModConfigPanel from './settings/ModConfigPanel.tsx'
 import { RegexLibrary } from './workbenches/RegexLibrary.tsx'
@@ -84,6 +94,9 @@ export const workbenches = {
   SessionPanels,
   StatusPanel,
   CardMemory,
+  MvuVariablesUi,
+  WorkbenchGuideQueuePanelUi,
+  WorkbenchLinkedPlayControlsUi,
   PlayInteractionPanels,
   RegexLibrary,
   SkillsAndGuides,
@@ -142,7 +155,16 @@ export const chat = {
   MessageDeletionDockUi,
   ChatJumpLatestUi,
   ComposerMoreMenuUi,
+  MobileDockActionsToggleUi,
+  StoryTranscriptErrorUi,
   FloorJumpMenu,
+  TavernDamperClampedListUi,
+  StoryFloorDamperPillUi,
+  StoryFloorDamperPanelUi,
+  DamperReceiptSummaryUi,
+  VariableReceiptUi,
+  VariableRetryButtonUi,
+  BgmChatPanelUi,
 }
 
 export const mobile = {
