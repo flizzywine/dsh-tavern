@@ -8,7 +8,7 @@ DSH Tavern 把扩展功能交给第三方 **DSH 插件**：文生图、文生视
 
 生图扩展另提供 `imageModels: 1`（查询已配置模型、指定来源和模型生成）、`imageLibrary: 1`（提供与查询人物、服装库），用法与数据契约见[生图模型与人物、服装库](plugin-api-data.md)。
 
-上下文历史策略 `historyPolicy: 1` 让授权插件按对局限制剧情正文请求携带的未压缩历史原文轮数，并可隐藏本局已有的压缩摘要卷；详见[玩法 API](plugin-api-game.md)的上下文历史策略。
+授权插件可用 `historyPolicy: 1` 按局独立设置前台正文请求携带的未压缩原文轮数与摘要卷。回调可按回合、游玩模式和生成方式选取策略。详见[上下文历史策略](plugin-api-game.md#context-history-policy)。
 
 独立桌游或多角色玩法使用 `capabilities.gameMode === 1`：通过 `gameMode` 管理状态、行动和玩家投影，通过 `registerGameModeView` 提供大厅与整页界面，并可复用已注册成员的持久子代理。需要由外部 Opening 插件向目标卡 GameMode 交接冻结起始包并读回证明时，可探测 `capabilities.gameModeHandoff === 1`，由目标 `gameMode` 声明 `handoff` 适配器并通过 `ctx.tavern.gameModeHandoff` 完成首次初始化与只读读回。需要复用的轻量级快判（例如难度分级、门槛裁定或状态评估）时可探测 `capabilities.decisionJudge === 1`，直接调用宿主配置的决策模型接口 `decisionJudgeStatus()` 与 `judgeDecision(...)`。以上均见[玩法 API](plugin-api-game.md)和[浏览器 API](plugin-api-ui.md)。
 

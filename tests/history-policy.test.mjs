@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 import { selectRecentHistoryRounds } from '../tavern-plugin/lib/domain/history-window.js'
 import { createPluginHistoryPolicies } from '../tavern-plugin/lib/domain/plugin-history-policy.js'
 import { createForegroundOrchestrationStrategies, createNativePlayOrchestrationStrategy } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
-import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { projectChatHistoryMessages, projectFallbackHistoryPolicy } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 import { collectUncompactedStoryRounds } from '../tavern-plugin/lib/domain/chat-compaction.js'
 import { STORY_SUMMARY_NOTE } from '../tavern-plugin/lib/domain/story-compaction.js'
+import { registerRequestHooks } from '../tavern-plugin/lib/hooks/request.js'
+import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
 
 function rows() {
   return [
@@ -317,6 +319,49 @@ test('正文投影：重生成先排除目标旧正文和配对输入，再数�
   assert.equal(texts.some(t => t.includes('正文二')), false)
 })
 
+test('读取不到历史页时，零轮仍可单独保留或关闭摘要', () => {
+  const chat = compactedChat()
+  delete chat.messages[5]
+  assert.equal(projectChatHistoryMessages({ chat, historyPolicy: { rounds: 1 } }), null)
+  assert.deepEqual(projectChatHistoryMessages({ chat, historyPolicy: { rounds: 0, includeSummary: false } }), [])
+  const summary = textsOf(projectChatHistoryMessages({ chat, historyPolicy: { rounds: 0 } }))
+  assert.equal(summary.length, 1)
+  assert.match(summary[0], /摘要卷二/)
+})
+
+test('原生回退保留本轮上下文，摘要开关与旧检查点附带的原文分开应用', () => {
+  const message = (role, text, source) => ({ role, content: [{ type: 'text', text }], source })
+  const system = message('system', '系统')
+  const summary = message('user', '旧摘要', { kind: 'compact-checkpoint' })
+  const transcript = { type: 'text', text: '<recent_transcript>\n最近 1 轮原文（未压缩，按时间顺序）\n\n原文\n</recent_transcript>' }
+  const checkpoint = { ...summary, content: [...summary.content, transcript] }
+  const history = message('assistant', '往轮正文')
+  const input = message('user', '本轮输入', { kind: 'user' })
+  const context = message('user', '本轮材料', { kind: 'plugin:dsh-tavern', form: 'foreground-frame' })
+  const tool = message('tool', '本轮工具结果')
+  const messages = [system, checkpoint, history, input, context, tool]
+  assert.equal(projectFallbackHistoryPolicy(messages, null), messages)
+  assert.deepEqual(projectFallbackHistoryPolicy(messages, { rounds: 0 }), [system, summary, input, context, tool])
+  assert.deepEqual(projectFallbackHistoryPolicy(messages, { rounds: 0, includeSummary: false }), [system, input, context, tool])
+  assert.deepEqual(projectFallbackHistoryPolicy(messages, { rounds: 1, includeSummary: false }),
+    [system, { ...checkpoint, content: [transcript] }, history, input, context, tool])
+  assert.deepEqual(checkpoint.content, [...summary.content, transcript])
+})
+
+test('后续解析期间撤回对局授权的声明不会阻止仍有权限的插件生效', async () => {
+  const authorized = new Set(['first', 'second'])
+  const policies = createPluginHistoryPolicies({ allowed: owner => authorized.has(owner), report: assert.fail })
+  policies.register('first', { resolve: () => ({ rounds: 1 }) })
+  let resolveSecond, started
+  const entered = new Promise(resolve => { started = resolve })
+  policies.register('second', { resolve: () => { started(); return new Promise(resolve => { resolveSecond = resolve }) } })
+  const pending = policies.forGame('game')
+  await entered
+  authorized.delete('first')
+  resolveSecond({ rounds: 0 })
+  assert.deepEqual(await pending, { rounds: 0, includeSummary: true })
+})
+
 test('单轮多步冻结历史策略，下一回合重新取值；每回合实际发给模型的历史不超过 R 轮', async () => {
   const calls = []
   let chat = { id: 'chat-policy-strategy', mode: 'story', messages: rows() }
@@ -364,7 +409,7 @@ test('单轮多步冻结历史策略，下一回合重新取值；每回合实�
 
   const req1 = await run(5, 1, '玩家五')
   assert.equal(calls.length, 1)
-  assert.deepEqual(calls[0], { gameId: 'session-policy' })
+  assert.deepEqual(calls[0], { gameId: 'session-policy', turn: 5, mode: 'story', trigger: 'normal' })
   const text1 = textsOf(req1.messages).join('\n')
   assert.equal(text1.includes('正文四') && text1.includes('玩家四'), true)
   assert.equal(text1.includes('玩家五'), true)
@@ -414,6 +459,7 @@ test('单轮多步冻结历史策略，下一回合重新取值；每回合实�
     requestId: 'rpc-6',
   })
   assert.equal(calls.length, 3, '重新生成同一回合时重新读取策略')
+  assert.deepEqual(calls.at(-1), { gameId: 'session-policy', turn: 6, mode: 'story', trigger: 'regenerate' })
   const regenRequest = strategies.projectRequest({
     sessionId: 'session-policy', provider: 'anthropic', model: 'claude-sonnet-4-5',
     messages: [
@@ -468,7 +514,7 @@ test('纯净写作正文请求同样按历史策略裁剪并隐藏摘要，保�
       requestId: 'pure-rpc-5',
     })
     assert.equal(calls.length, 1)
-    assert.deepEqual(calls[0], { gameId: 'session-policy-pure' })
+    assert.deepEqual(calls[0], { gameId: 'session-policy-pure', turn: 5, mode: 'story', trigger: 'normal' })
     const request = await strategy.prepareWritingRequest({
       sessionId: 'session-policy-pure', provider: 'test', model: 'test-model',
       system: '', messages: decision.messages, tools: [],
@@ -550,4 +596,85 @@ test('历史策略读取失败时只告警并按宿主默认继续，正文历�
   } finally {
     console.warn = originalWarn
   }
+})
+
+test('真实 DSH Agent 的剧情、剧本与纯净写作请求按授权策略裁剪', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
+  const requests = []
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { async *modelStream(request) {
+    requests.push(structuredClone({ system: request.system, messages: request.messages }))
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: '继续故事。' } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  } })
+  t.after(() => h.dispose())
+  const initialization = h.open()
+  const saved = await initialization.start(h.input)
+  const gameId = saved.sessionId
+  let mode = 'story', pureWriting = false, rounds = 0
+  const compacted = compactedChat()
+  const sparse = compacted.messages.slice()
+  delete sparse[5]
+  const readChat = async () => ({ ...saved, mode, compaction: compacted.compaction, messages: sparse })
+  let active = true
+  const policies = createPluginHistoryPolicies({ allowed: (_owner, id) => active && id === gameId, report: assert.fail })
+  const contexts = []
+  policies.register('memory', { resolve(context) { contexts.push(context); return { rounds, includeSummary: false } } })
+  const strategies = createForegroundOrchestrationStrategies({ nativePlay: {
+    modeFor: async () => mode, filterMessages: messages => messages, resolvePreset: async () => null,
+    readRequestHistoryChat: async () => { throw new Error('fixture: 历史页暂不可用') },
+    prepareTurn: async ({ turn, userText }) => ({ frame: {
+      kind: 'foreground', frameId: `history-policy-${turn}`, turn, userInput: { sourceText: userText, projectedText: userText },
+      contributions: [{ slot: 'writingRules', text: '本轮记忆注入', source: { stage: 'plugin', plugin: 'memory' } }], source: {},
+    } }),
+    keepTransientFramesOffSurface: true,
+    appendFrame: ({ messages }) => ({ messages: [...messages, {
+      id: 'off-surface-memory', role: 'user', source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' },
+      content: [{ type: 'text', text: '本轮记忆注入' }],
+    }] }), recordFrame() {},
+    writingPreparation: {
+      forGame: async () => pureWriting ? { keepSubmitStory: false } : null,
+      prepare: async () => ({ material: '', skills: [] }),
+    },
+    resolveHistoryPolicy: ({ gameId: id, ...context }) => policies.forGame(id, context),
+  } })
+  registerRequestHooks({
+    ctx: h.ctx, openingRequest: initialization.openingRequest, chatForSession: readChat, foregroundStrategies: strategies,
+    backgroundAgentRunner: { owns: () => false }, sessionStore: h.ctx.sessions,
+    cardMemory: { appendRecall: ({ decision }) => decision }, requestCoordinates: new Map(),
+    requestIdForMessages: messages => messages.at(-1)?.id, tavernRetryLimiter: { handle() {} },
+  })
+  const checked = new WeakSet()
+  h.ctx.on('llm/stream', async function * (request, next) {
+    if (checked.has(request)) { yield * next(); return }
+    const projected = strategies.pureWritingTurn(gameId)
+      ? await strategies.prepareWritingRequest(request) : strategies.projectRequest(request)
+    if (!projected) { yield * next(); return }
+    checked.add(projected)
+    yield * h.ctx.llm.stream(projected)
+  })
+  for (const scenario of ['story', 'script', 'pure']) {
+    mode = scenario === 'script' ? 'script' : 'story'
+    pureWriting = scenario === 'pure'
+    await h.continueInPlace({ kind: 'user' })
+    const request = requests.at(-1)
+    assert.equal(contexts.at(-1).mode, mode)
+    assert.equal(contexts.at(-1).trigger, 'normal')
+    const text = [request.system, ...textsOf(request.messages)].join('\n')
+    assert.match(text, /继续。/)
+    assert.doesNotMatch(text, /玩家，你好|摘要卷二|正文四/)
+    assert.match(text, /本轮记忆注入/)
+  }
+  assert.equal(requests.length, 3)
+  assert.equal(contexts.length, 3)
+  pureWriting = false
+  rounds = 1
+  await h.continueInPlace({ kind: 'user' })
+  const fallback = textsOf(requests.at(-1).messages).join('\n')
+  assert.match(fallback, /玩家，你好/)
+  assert.match(fallback, /本轮记忆注入/)
+  active = false
+  await h.continueInPlace({ kind: 'user' })
+  assert.equal(contexts.length, 4)
+  assert.match(textsOf(requests.at(-1).messages).join('\n'), /玩家，你好/)
+  assert.deepEqual((await h.persistence.read(saved.id)).messages, saved.messages)
 })

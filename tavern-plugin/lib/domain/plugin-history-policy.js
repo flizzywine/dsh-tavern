@@ -36,23 +36,36 @@ export function createPluginHistoryPolicies({ allowed, report }) {
       entries.set(owner, entry)
       return () => { if (entries.get(owner) === entry) entries.delete(owner) }
     },
-    async forGame(gameId) {
+    async forGame(gameId, { turn, mode, trigger } = {}) {
       if (!gameId) return null
-      let selected
       const eligible = owner => bounded(Promise.resolve().then(() => allowed(owner, gameId)), '上下文历史策略授权', 500).catch(() => false)
-      for (const [owner, entry] of [...entries]) {
-        if (entries.get(owner) !== entry || !(await eligible(owner)) || entries.get(owner) !== entry) continue
+      const context = Object.freeze({ gameId, turn, mode, trigger })
+      const results = await Promise.all([...entries].map(async ([owner, entry]) => {
+        if (!(await eligible(owner)) || entries.get(owner) !== entry) return null
         try {
-          const policy = await bounded(Promise.resolve().then(async () => normalize(await entry.resolve({ gameId }))), '上下文历史策略', 500)
-          if (!policy || entries.get(owner) !== entry) continue
-          if (selected) return null
-          selected = { owner, entry, policy }
+          const policy = await bounded(Promise.resolve().then(async () => normalize(await entry.resolve(context))), '上下文历史策略', 500)
+          return policy ? { owner, entry, policy } : null
         } catch (error) {
-          report(gameId, owner, '上下文历史策略', error)
-          return null
+          return { owner, entry, error, failed: true }
+        }
+      }))
+      // Wait for all callbacks before checking authority again. A plugin removed
+      // while another callback was pending cannot cause a conflict or a fallback.
+      const authorized = await Promise.all(results.map(result => result && entries.get(result.owner) === result.entry && eligible(result.owner)))
+      let selected
+      let fallback = false
+      for (const [index, result] of results.entries()) {
+        if (!authorized[index] || entries.get(result.owner) !== result.entry) continue
+        if (result.failed) {
+          report(gameId, result.owner, '上下文历史策略', result.error)
+          fallback = true
+        } else if (selected) {
+          fallback = true
+        } else {
+          selected = result.policy
         }
       }
-      return selected && await eligible(selected.owner) && entries.get(selected.owner) === selected.entry ? selected.policy : null
+      return fallback ? null : selected ?? null
     },
   }
 }
