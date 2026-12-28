@@ -1,4 +1,4 @@
-import { isCompactionCheckpoint } from './compaction-checkpoint.js'
+import { isCompactionCheckpoint, isCompactionCheckpointMessage } from './compaction-checkpoint.js'
 import { cardSystemPromptSnapshot, CARD_SYSTEM_PROMPT_SECTION } from './card-system-prompt.js'
 import { isProducerSource, sourceProducerName } from './message-source.js'
 import { legacyMessageUid } from './message-uid.js'
@@ -14,6 +14,7 @@ import { formatWorldbookHistoryBlock } from './worldbook-auto-injection.js'
 import { isWithdrawnEntryText } from './worldbook-virtual-state.js'
 import { hasUnloadedMessages, isUnloadedMessage } from './scoped-messages.js'
 import { stripInitVarBlocks } from './reply-presentation.js'
+import { selectRecentHistoryRounds } from './history-window.js'
 
 export { hasUnloadedMessages as hasUnloadedChatRows, isUnloadedMessage as isUnloadedChatRow }
 
@@ -136,9 +137,11 @@ function buildVolumeSummaryMessage(volumes, compactionId = 'chat-compaction') {
   }
 }
 
+const isCheckpointTranscript = item => item?.type === 'text' && typeof item.text === 'string' && TRANSCRIPT_HEADER.test(item.text)
+
 function countTranscriptRounds(checkpointMessage) {
   const blocks = Array.isArray(checkpointMessage?.content) ? checkpointMessage.content : []
-  const block = blocks.find(item => item?.type === 'text' && typeof item.text === 'string' && TRANSCRIPT_HEADER.test(item.text))
+  const block = blocks.find(isCheckpointTranscript)
   if (!block) return 0
   const body = block.text.replace(TRANSCRIPT_HEADER, '').replace(/\n<\/recent_transcript>$/, '')
   return body.split(/\n\n(?=\[玩家\]\n)/).filter(text => text.trim() !== '').length
@@ -361,13 +364,21 @@ export function projectChatHistoryMessages({
   session,
   currentTurn = null,
   currentInputMessage = null,
-  rawUserText = ''
+  rawUserText = '',
+  historyPolicy = null
 } = {}) {
   if (!chat || !Array.isArray(chat.messages)) return null
   const messages = chat.messages
 
   const boundary = resolveHistoryCompactionBoundary({ chat, session })
   const startIndex = Math.max(0, Math.min(messages.length, boundary.startIndex))
+  const summary = historyPolicy?.includeSummary === false ? null : boundary.summaryMessage
+  // An empty original-history window needs no authoritative rows. This matters
+  // when the current input is available but historical pages failed to load.
+  if (historyPolicy?.rounds === 0) {
+    const summaryOnly = summary && projectCheckpointHistory(summary, false)
+    return summaryOnly ? [summaryOnly] : []
+  }
 
   // 若存在压缩摘要但未能锚定截断点，且前置消息含未加载的稀疏空洞或分页 stub，不可静默丢失未压缩历史
   if (boundary.cutIndex < 0 && boundary.summaryMessage && hasUnloadedMessages(messages, 0)) {
@@ -435,11 +446,12 @@ export function projectChatHistoryMessages({
   }
 
   const projected = []
-  if (boundary.summaryMessage) {
-    projected.push(boundary.summaryMessage)
-  }
+  if (summary) projected.push(summary)
 
-  for (const { index, row, role, text } of entries) {
+  const windowRounds = historyPolicy && Number.isSafeInteger(historyPolicy.rounds) && historyPolicy.rounds >= 0
+    ? historyPolicy.rounds : null
+  const visibleEntries = windowRounds === null ? entries : selectRecentHistoryRounds(entries, windowRounds)
+  for (const { index, row, role, text } of visibleEntries) {
     const stableId = row.messageUid || (
       role === 'assistant'
         ? (row.greeting ? `tavern-opening:${index}` : `tavern-chat-assistant:${index}`)
@@ -778,6 +790,30 @@ export function splitCurrentTurnFromRequestMessages(messages = []) {
   }
 }
 
+// A legacy native checkpoint can carry separate summary and recent-transcript
+// blocks. Keep the requested part without interpreting the transcript as rows.
+function projectCheckpointHistory(message, transcriptOnly) {
+  if (!Array.isArray(message.content)) return transcriptOnly ? null : message
+  const content = message.content.filter(block => isCheckpointTranscript(block) === transcriptOnly)
+  if (content.length === message.content.length) return message
+  return content.length > 0 ? { ...message, content } : null
+}
+
+export function projectFallbackHistoryPolicy(messages, policy) {
+  if (policy?.rounds !== 0 && policy?.includeSummary !== false) return messages
+  const split = splitCurrentTurnFromRequestMessages(messages)
+  if (!split) return messages
+  const history = messages.slice(0, split.inputIndex).flatMap(message => {
+    if (isCompactionCheckpointMessage(message)) {
+      if (policy.rounds === 0 && policy.includeSummary === false) return []
+      const projected = projectCheckpointHistory(message, policy.includeSummary === false)
+      return projected ? [projected] : []
+    }
+    return policy.rounds !== 0 || message.role === 'system' ? [message] : []
+  })
+  return [...history, ...messages.slice(split.inputIndex)]
+}
+
 /**
  * 基于权威 Chat 组装完整的游玩模式模型请求 messages：
  * - step 1：构建并冻结 [system, ...chatHistory, currentInput, ...selfContainedTurnContext]
@@ -791,9 +827,10 @@ export function projectChatBackedPlayMessages({
   staged,
   turn,
   rawUserText = '',
-  stagedTurnContext = []
+  stagedTurnContext = [],
+  fallbackMessages
 } = {}) {
-  const split = splitCurrentTurnFromRequestMessages(messages)
+  let split = splitCurrentTurnFromRequestMessages(messages)
   if (!split) return null
 
   const turnNumber = Math.max(0, Number(turn) || 0)
@@ -808,9 +845,21 @@ export function projectChatBackedPlayMessages({
     session,
     currentTurn: turnNumber,
     currentInputMessage: split.currentInput,
-    rawUserText
+    rawUserText,
+    historyPolicy: staged?.historyPolicy || null
   })
-  if (historyMessages === null) return null
+  let historyPrefix
+  if (historyMessages !== null) {
+    historyPrefix = [...split.systemMessages, ...historyMessages]
+  } else {
+    // Keep the off-surface turn frame even when a positive window cannot be
+    // counted. Only the historical portion falls back to the native surface.
+    if (!staged?.historyPolicy || !fallbackMessages) return null
+    const fallback = fallbackMessages()
+    split = splitCurrentTurnFromRequestMessages(fallback)
+    if (!split) return null
+    historyPrefix = fallback.slice(0, split.inputIndex)
+  }
 
   const combinedTurnContext = Array.isArray(stagedTurnContext) && stagedTurnContext.length > 0
     ? [...stagedTurnContext, ...split.rawTurnContext]
@@ -824,8 +873,7 @@ export function projectChatBackedPlayMessages({
   })
 
   const prefixMessages = [
-    ...split.systemMessages,
-    ...historyMessages,
+    ...historyPrefix,
     split.currentInput,
     ...turnContext
   ]
