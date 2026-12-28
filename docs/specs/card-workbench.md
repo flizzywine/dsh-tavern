@@ -49,26 +49,13 @@ Better Sidebar 提供四个职责分离的库：
 
 ## 4. Agent 能力边界
 
-卡片 Agent 复用 DSH 极简模式，获得当前平台的 Shell、文件工具（`read`/`edit`/`write`）和 Tavern 专属工具：
+卡片工作台默认提供宿主的 `bash` 或 `pwsh`、`read`、`write`、`edit`、`read_image` 和 `apply_patch`。文件和 Shell 工具沿用当前 DSH 沙箱和审批设置，工具是否可用取决于宿主版本及运行环境。用文件工具整理工作区素材、编辑插件源文件或执行静态检查。人物卡、世界书和预设通过 `tavern_json` 保存，由酒馆处理格式校验和资源关联。
 
-- `tavern_read_card`：按字段渐进读取稳定人物卡投影；
-- `tavern_read_card_raw`：按 JSON Pointer 读取正则、脚本、MVU 和未知扩展；
-- `tavern_search_card`：一次搜遍字段、开场、内置世界书（标题、关键词、正文）、正则和脚本，返回 JSON Pointer、所属条目和上下文片段，用于改动前定位；
-- `tavern_replace_card_text`：按字面或正则在全卡批量替换（可用 pointers 限定、expectedCount 防误改），按位置拆成标准字段、内置世界书补丁和 raw 操作走正常保存，返回各位置处数、全卡剩余处数和格式校验；
-- `tavern_mvu_overview`：只读，一次列出开场、内置世界书、正则和脚本的概览，并按关键词标出可能的旧状态协议，供转 MVU 前摸底；
-- `tavern_apply_mvu`：Agent 给出变量、各开场差异值、更新规则和面板（自写 HTML 或分组字段生成标准面板），工具负责把 `<initvar>`/`<mvu-status/>` 写进每个开场、维护 `[mvu_update]`/`[initvar]` 条目和两条正则，省略的部分保留原样，结果附格式校验；
-- `tavern_read_play_chat`：按轮次和层次只读查看已挂载的游玩记录，并用当前人物卡重新检查正则命中；
-- `tavern_read_lorebook`：按编号、关键词或分页读取世界书；
-- `tavern_update_lorebook`：通过现有世界书 Library interface 保存已确认的条目级修改；
-- `tavern_read_preset`：按 JSON Pointer 分段读取预设工作 JSON；
-- `tavern_update_preset`：按 JSON Pointer 保存已确认的最小修改并重新校验；
-- `tavern_read_regex_library`：读取本局全局、预设快照和人物卡自带的正则及本局覆盖状态；预设/人物卡开关不写回来源文件；
-- `tavern_update_card`：暂存并在本轮最终回复后提交已确认的人物卡最小变更；
-- `tavern_restore_card`：仅在灾难性损坏且用户再次确认后从原版恢复；
-- `skill` 与 `tavern_save_skill`：按需使用或创建 Tavern 专属 Skill。
-- `cordis_inspect_*`、`cordis_define`、`cordis_run`、`cordis_stop` 与 `cordis_undefine`：复用 DSH 创造模式，在当前进程中检查 Runtime，并创建、运行或移除临时插件和工具；只向卡片 Agent 开放。
+`web_search` 默认在工作台启用，DSH 会根据当前模型渠道、搜索设置和凭证决定是否向模型提供该工具，并通过配置的搜索提供方返回出处。
 
-任务专用工具按 Skill 提供。Cordis 工具在加载 `tavern-plugin` 后可见，`tavern_read_skill` / `tavern_save_skill` 随建 Skill 类 Skill 提供，`tavern_audit_card` / `tavern_mvu_overview` / `tavern_apply_mvu` 随 `adapt-dsht` 提供，`tavern_pack_dshcard` 随 `adapt-dsht` 与 `create-dsh-card` 提供，`tavern_read_play_chat` / `tavern_read_runtime_health` 随 `debug-card` 提供，生图与 STcontext 插件工具亦分别随对应 Skill 解锁；基础校验与封面工具（`tavern_validate_card`、`tavern_set_card_cover`）默认向卡片工作台开放。普通改卡不为专用 schema 每步付费，加载 Skill 时工具列表变化只造成一次缓存失效。
+`tavern_json`、`tavern_memory`、`tavern_style_reference`、`tavern_set_card_cover` 与 Skill 读取入口用于普通工作台任务。MVU 装配、运行诊断、创建 Skill 和插件专用工具由相应 Skill 解锁。已有游玩记录可通过关联引用诊断，实际试玩在游玩区进行。
+
+外部 Agent 的 `card mcp` 提供自己的 Tavern 工具清单。文件、Shell 和联网能力由该 Agent 的宿主提供。
 
 目标预设只作为待编辑数据，不成为当前 Agent 的提示词，也不启用预设提示词或正则效果。游玩 Agent 和后台 Agent 不获得卡片工作区文件工具或 Skill。
 

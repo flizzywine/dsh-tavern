@@ -210,34 +210,39 @@ test('旧 Session 的 Tavern 开场白在请求边界恢复为合成模型来源
   assert.equal(opening.source.kind, 'model')
 })
 
-test('新版 DSH 文件工具只向卡片 Agent 开放，不泄漏给正文 Agent', async () => {
+test('默认卡片工作台提供 DSH 文件和搜索工具，普通游玩继续过滤这些工具', async () => {
+  const fileTools = ['read', 'write', 'edit', 'read_image', 'apply_patch']
+  const controlled = ['web_search', 'tavern_json', 'tavern_apply_mvu', 'submit_story']
+  const visible = createSkillGatedTools()
   async function assembledToolNames(mode) {
-    const fileTools = dshFileToolNames
+    const chat = { mode, requestMode: 'dsh', messages: [] }
+    const turns = createTurnOrchestrator({ store: { chatForSession: async () => chat }, frameBuilder: { build() {} } })
     const run = strategies({
       nativePlay: {
-        async modeFor() { return mode },
+        modeFor: turns.modeFor,
         filterMessages(messages) { return messages },
         async resolvePreset() { return null },
         async prepareTurn() { return { text: '' } },
         appendFrame(input) { return { messages: input.messages, receipt: {} } },
         recordFrame() {},
-        async visibleTools() { return mode === 'card' ? fileTools : ['tavern_recall_history'] },
+        async visibleTools(sessionId) { return visible(await turns.visibleTools(sessionId)) },
         modePrompt() { return mode },
         workspaceContext() { return '/resources' },
         async ensureSessionPrefix() {},
-        controlledToolNames: new Set([...fileTools, 'tavern_recall_history'])
+        controlledToolNames: new Set([...dshFileToolNames, ...controlled])
       }
     })
     const assembly = await run.value.assembleSystemPrompt({
       sections: [],
       contexts: [],
-      tools: [...fileTools, 'tavern_recall_history'].map(function (name) { return { name } })
-    }, { sessionId: 'native', chat: run.chats.get('native'), cwd: '/workspace' })
+      tools: [...fileTools, ...controlled].map(name => ({ name }))
+    }, { sessionId: 'native', chat, cwd: '/workspace' })
     return assembly.tools.map(function (tool) { return tool.name })
   }
 
-  assert.deepEqual(await assembledToolNames('card'), ['read', 'write', 'edit', 'read_image'])
-  assert.deepEqual(await assembledToolNames('story'), ['tavern_recall_history'])
+  assert.deepEqual(dshFileToolNames, fileTools)
+  assert.deepEqual(await assembledToolNames('card'), [...fileTools, 'web_search', 'tavern_json'])
+  assert.deepEqual(await assembledToolNames('story'), [])
 })
 
 test('工作台诊断工具按 debug-card Skill 解锁，解锁并关联游玩记录后提示先读概览', async () => {
