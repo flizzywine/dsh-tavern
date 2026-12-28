@@ -383,6 +383,11 @@ function TavernStoryReader(props) {
         for (const block of media) observer.observe(block);
         return () => observer.disconnect();
     }, [floor, blocks, prefs.size, original, ready]);
+    React.useEffect(() => {
+        if (typeof document === "undefined" || !document.body) return undefined;
+        document.body.classList.toggle("dsh-tavern-reader-open", !original);
+        return () => document.body.classList.remove("dsh-tavern-reader-open");
+    }, [original]);
 
     function button(text, click, extra) {
         return h("button", { type: "button", onClick: click, ...extra }, text);

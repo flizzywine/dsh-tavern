@@ -1262,7 +1262,7 @@ button.fork-help-tip-face.dsh-tavern-worldbook-primary:focus-visible { outline: 
 :root[data-dsh-motion="reduced"] .dsh-tavern-prompt::backdrop { animation: none; }
 .dsh-tavern-prompt-panel { display: flex; flex-direction: column; gap: 10px; }
 .dsh-tavern-prompt-title { font-size: 15px; font-weight: 700; }
-:root:has(.dsh-tavern-game-host-panel[open]) { overflow: hidden; }
+html.dsh-tavern-game-host-open { overflow: hidden; }
 .dsh-tavern-game-host-panel { width: min(480px, calc(100vw - 32px)); overflow: hidden; }
 .dsh-tavern-game-host-panel > .dsh-tavern-prompt-panel { max-height: calc(100dvh - 66px); }
 .dsh-tavern-game-host-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -3390,7 +3390,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     max-height: var(--dsh-sheet-max, calc(var(--dsh-vv-height, 100dvh) * .6)); overflow-y: auto; overscroll-behavior: contain;
   }
   /* 宿主设置关闭按钮与字号步进器：移动端保持紧凑对称，避免 40px 方形箭头撑爆胶囊并压扁左侧说明。 */
-  body.dsh-tavern-shell-active:not(:has([data-mobile-nav="frame"])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_close"] { min-width: 36px; min-height: 36px; }
+  body.dsh-tavern-shell-active:not([data-dsh-mobile-nav-frame]) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_close"] { min-width: 36px; min-height: 36px; }
   body.dsh-tavern-shell-active [role="dialog"]:has(> nav[class*="_nav"]) [class*="_control"]:has(> [class*="_stepper"]) { flex: none; gap: 6px; }
   body.dsh-tavern-shell-active [role="dialog"]:has(> nav[class*="_nav"]) [class*="_stepper"] { width: auto; height: 36px; min-height: 36px; padding: 3px 3px 3px 10px; gap: 8px; box-sizing: border-box; }
   body.dsh-tavern-shell-active [role="dialog"]:has(> nav[class*="_nav"]) [class*="_arrows"] { position: static; display: inline-flex; flex-direction: row; align-items: center; gap: 4px; width: auto; height: auto; opacity: 1; }
@@ -3477,7 +3477,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
 }
 
 @media (max-width: 1023px) {
-  html:has(body.dsh-tavern-shell-active), body.dsh-tavern-shell-active { touch-action: pan-y pinch-zoom !important; }
+  html.dsh-tavern-shell-active, body.dsh-tavern-shell-active { touch-action: pan-y pinch-zoom !important; }
   /* the native right-sidebar entry (header.corner slot) goes back into the row's flex layout, so nothing measures a
      floating button. The rule does not depend on the mobile shell marker. dsh-web-mobile 3.1.0 hides the corner under
      [data-mobile-nav="frame"] (its files button stands in); Tavern wants the host's right-sidebar button, so it is shown with a
@@ -3572,16 +3572,12 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     display: flex; flex-direction: column-reverse;
     margin-top: 4px; padding-top: 6px;
   }
-  /* 手机侧栏底部两行：下行与宿主「设置」同行放更新按钮（::before 让出设置按钮的宽度），上行放版本号与更新源。
-     wrap-reverse 让放不下的按钮向上换行、不压到「设置」；控件画 32px，热区扩到 44px（行距 12px，热区不重叠）。 */
+  /* 窄屏侧栏更新行位于列表下方、宿主底栏上方，独立占行避免与「设置」或「导出会话日志」重叠。 */
   body.dsh-tavern-shell-active .dsh-tavern-update-row {
     --dsh-tavern-update-source-w: calc(13.5em + 12px);
-    flex-wrap: wrap-reverse; align-items: center; align-content: flex-start; justify-content: flex-end; gap: 12px 6px;
-    min-height: var(--dsh-tavern-host-settings-h, 32px); font-size: 11px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 6px;
+    min-height: 32px; font-size: 11px;
     box-sizing: border-box;
-  }
-  body.dsh-tavern-shell-active .dsh-tavern-update-row::before {
-    content: ""; order: -1; flex: 0 0 max(0px, calc(var(--dsh-tavern-host-settings-inset, 0px) - 6px));
   }
   body.dsh-tavern-shell-active .dsh-tavern-update-row > .dsh-tavern-update-actions { display: contents; }
   body.dsh-tavern-shell-active .dsh-tavern-update-row > .dsh-tavern-update-identity {
@@ -3618,10 +3614,10 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   }
   /* 壁纸可见时，取消输入座整块不透明实底，消除底部与壁纸割裂的黑/白横带；
      输入卡与快捷按钮各自承载柔和半透明底色，壁纸直通底部安全区。 */
-  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] [data-composer-seat] {
+  html:not([data-dsh-skin]) body[data-dsh-wallpaper-active] [data-composer-seat] {
     background: transparent !important;
   }
-  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-dock-actions .dsh-tavern-choice-trigger:not([data-fork-action="choices"]):not([data-fork-action="choices-again"]) {
+  html:not([data-dsh-skin]) body[data-dsh-wallpaper-active] .dsh-tavern-dock-actions .dsh-tavern-choice-trigger:not([data-fork-action="choices"]):not([data-fork-action="choices-again"]) {
     background: color-mix(in srgb, var(--dsh-dream-skin-composer-base, var(--dsw-alias-bg-base)) 58%, transparent);
   }
   /* 独立编辑器接管后，聊天页只显示单行草稿预览。保留宿主节点及其行动、引用。 */
@@ -3914,36 +3910,35 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
   transition: transform .24s var(--dsh-motion-ease-out), visibility 0s;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] [data-slot="sidebar"] > [class*="_root"] {
-  width: 100% !important;
+  width: 100% !important; max-width: none !important; box-sizing: border-box;
 }
   :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_sidebarCol"] {
     transition: none !important;
   }
-/* 首屏前 15 项在抽屉屏外成帧拍即完成排版与绘制，避免滑入视口首帧才同步解冻掉帧；
-   第 16 项及之后的视口下方长列表仍启用 content-visibility: auto 跳过布局绘制，展开菜单时保留锚点位置。 */
-body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-sidebar:not(.collapsed) {
-  position: fixed !important; inset: 0 !important; width: auto !important; max-width: none !important; margin-top: 0;
-  padding-top: max(8px, var(--dsh-safe-top));
-  padding-left: calc(10px + var(--dsh-safe-left));
-  padding-right: calc(10px + var(--dsh-safe-right));
-  padding-bottom: calc(var(--dsh-tavern-host-foot-inset, var(--dsh-safe-bottom)) + 10px);
+/* 抽屉模式沿用宿主原生 Flex 列布局（_scrollRegion 占满剩余空间，_footArea 固定在底部），
+   不再用 position: fixed 强行铺满整屏，避免历史列表与「导出会话日志」「设置」底栏重叠或从底栏下缘漏出。 */
+body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) [data-sidebar-scrollport] {
+  overflow: hidden;
 }
-body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-sidebar:not(.collapsed):has(> .dsh-tavern-update) {
-  padding-bottom: var(--dsh-tavern-host-foot-bottom, var(--dsh-safe-bottom));
+body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-sidebar:not(.collapsed) {
+  position: relative;
+  flex: 1 1 0%;
+  height: auto;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  margin-top: 0;
+  padding: max(4px, var(--dsh-safe-top)) calc(6px + var(--dsh-safe-right)) 6px calc(6px + var(--dsh-safe-left));
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update {
   display: flex; flex-direction: column-reverse;
   margin-top: 4px; padding-top: 6px;
 }
-/* 与上方 max-width: 1023px 里的手机底部两行布局相同（DSH 0.2.2 抽屉在宽视口下也用）。 */
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row {
   --dsh-tavern-update-source-w: calc(13.5em + 12px);
-  flex-wrap: wrap-reverse; align-items: center; align-content: flex-start; justify-content: flex-end; gap: 12px 6px;
-  min-height: var(--dsh-tavern-host-settings-h, 32px); font-size: 11px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 6px;
+  min-height: 32px; font-size: 11px;
   box-sizing: border-box;
-}
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row::before {
-  content: ""; order: -1; flex: 0 0 max(0px, calc(var(--dsh-tavern-host-settings-inset, 0px) - 6px));
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row > .dsh-tavern-update-actions { display: contents; }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row > .dsh-tavern-update-identity {
@@ -3966,37 +3961,6 @@ body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed])
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-status {
   margin-top: 0; margin-bottom: 4px;
-}
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) :is([class*="_footArea"], [class*="_settingsArea"], [data-slot="sidebar.settings"], [data-slot="sidebar.settings"] *) {
-  pointer-events: none;
-}
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] button,
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] button *,
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] a,
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] a *,
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [role="menu"],
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [role="menu"] *,
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [role="dialog"],
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [role="dialog"] *,
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] :is([class*="_notifications"], [data-slot="settings.launcher.notifications"]),
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] :is([class*="_notifications"], [data-slot="settings.launcher.notifications"]) * {
-  pointer-events: auto;
-}
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [class*="_anchor"] {
-  width: auto !important;
-  display: inline-flex;
-}
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] button:not([role="menuitem"]):not([class*="_close"]):not([class*="_action"]) {
-  position: relative;
-  z-index: 1;
-  width: auto !important;
-  flex: 0 0 auto !important;
-  max-width: min(132px, 36vw);
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 0 8px !important;
-  font-size: 13px !important;
-  line-height: 20px !important;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-side-collapse {
   grid-column: 3; grid-row: 1; position: static; display: inline-flex; align-items: center; gap: 2px;
@@ -4055,42 +4019,42 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-update-status[dat
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]) [data-sidebar-right-panel] [data-dockkit-strip] { padding-left: 48px; }
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]) [data-sidebar-right-mode] { display: none; }
 
-  /* 宿主设置：188px 导航 + 内容的桌面双栏会把内容压成一字一行。设置浮层渲染在 body 下（不在 frame 内），所以用 body:has(frame) 判断外壳。 */
-  html body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) {
+  /* 宿主设置：188px 导航 + 内容的桌面双栏会把内容压成一字一行。设置浮层渲染在 body 下（不在 frame 内），由 JS 标记 data-dsh-fallback-frame 判断外壳，避免 body:has(...) 触发整页样式重算。 */
+  html body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) {
     position: fixed !important; top: var(--dsh-vv-top, 0px) !important; left: 0;
     display: flex; flex-direction: column; width: 100vw; max-width: 100vw;
     height: var(--dsh-vv-height, 100dvh); max-height: var(--dsh-vv-height, 100dvh); border-radius: 0;
     padding-top: var(--dsh-play-top-inset, 0px); box-sizing: border-box;
   }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav {
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > nav {
     flex: 0 0 auto; flex-direction: row; align-items: center; width: auto; min-width: 0; gap: 0; padding: 4px 8px 0;
   }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_navTitle"],
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav > [class*="_navTitle"] { display: none; }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav > [class*="_navList"] { flex: 1 1 auto; min-width: 0; flex-direction: row; gap: 4px; overflow-y: hidden; }
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_navTitle"],
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > nav > [class*="_navTitle"] { display: none; }
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > nav > [class*="_navList"] { flex: 1 1 auto; min-width: 0; flex-direction: row; gap: 4px; overflow-y: hidden; }
   /* The settings-style dialogs' page list is the strip that scrolls sideways in every narrow layout (this window layout,
      the phone sheet, both host dialog shapes): one scroller, one registered edge fade (theme.css 「fork horizontal scrollers」). */
   body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) > nav[class*="_nav"] > [class*="_navList"] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav [class*="_navCell"] { flex: none; width: auto; min-width: 0; white-space: nowrap; }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] { min-height: 0; }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"],
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] > [class*="_header"] {
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > nav [class*="_navCell"] { flex: none; width: auto; min-width: 0; white-space: nowrap; }
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] { min-height: 0; }
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"],
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] > [class*="_header"] {
     height: auto; align-items: center; padding: 6px 8px 6px 16px;
   }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"] > [class*="_actions"],
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] > [class*="_header"] > [class*="_actions"] {
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"] > [class*="_actions"],
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] > [class*="_header"] > [class*="_actions"] {
     flex-wrap: wrap; justify-content: flex-start; margin-left: 0;
   }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"] > [class*="_actions"] *,
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] > [class*="_header"] > [class*="_actions"] * { flex-wrap: wrap; }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"] > [class*="_actions"] button,
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] > [class*="_header"] > [class*="_actions"] button { width: auto; white-space: nowrap; }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_options"] {
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"] > [class*="_actions"] *,
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] > [class*="_header"] > [class*="_actions"] * { flex-wrap: wrap; }
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"] > [class*="_actions"] button,
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] > [class*="_header"] > [class*="_actions"] button { width: auto; white-space: nowrap; }
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) [class*="_options"] {
     flex: 1 1 auto; min-height: 0; padding: 0 16px max(24px, var(--dsh-safe-bottom)); overscroll-behavior: contain;
   }
   /* 设置行：说明在左、控件在右；放不下时控件换到下一行，而不是把说明压成竖条。 */
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_row"]:has(> [class*="_rowText"]) { flex-wrap: wrap; }
-  body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_rowText"] { flex: 1 1 160px; padding-right: 0; }
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) [class*="_row"]:has(> [class*="_rowText"]) { flex-wrap: wrap; }
+  body.dsh-tavern-shell-active[data-dsh-fallback-frame] [role="dialog"]:has(> nav[class*="_nav"]) [class*="_rowText"] { flex: 1 1 160px; padding-right: 0; }
 }
 
 @media (max-width: 720px), (max-width: 1023px) and (pointer: coarse) {
@@ -4124,7 +4088,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-update-status[dat
 
 /* Keep DockKit's tabs and close targets. Only the extra action changes with the guide. */
 @media (max-width: 767px) {
-  body:has([data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]:not([data-sidebar-right-open="false"]) [data-dsh-phone-dock]) #desktop-pet-stage { z-index: 0 !important; }
+  body.dsh-tavern-phone-dock-open #desktop-pet-stage { z-index: 0 !important; }
   [data-sidebar-right-panel] [data-dockkit-pane] > :has(> [data-dsh-phone-dock]),
   [data-sidebar-right-panel] [data-dsh-phone-dock] { order: 10; flex: none; }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock] {
@@ -5486,7 +5450,7 @@ body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][ari
 
 /* @mobile-library */
 /* 阅读模式使用当前会话的输入座与卡片。原貌仅替换顶栏。 */
-body:has([data-phase="active"] > .dsh-reader) :is(#desktop-pet-root, #desktop-pet-stage) { display: none; }
+body.dsh-tavern-reader-open :is(#desktop-pet-root, #desktop-pet-stage) { display: none; }
 [data-phase]:has(> :is(.dsh-reader, .dsh-reader-original)) :is(header:has(.dsh-tavern-play-reader, [data-fork-more]), .dsh-tavern-immersive-wake, [data-mobile-nav="chat-jump"]) {
   display: none !important;
 }
@@ -5571,9 +5535,5 @@ body:has([data-phase="active"] > .dsh-reader) :is(#desktop-pet-root, #desktop-pe
   body.dsh-tavern-shell-active [class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"]) {
     min-width: 0;
     max-width: calc(100vw - 32px);
-  }
-  body.dsh-tavern-shell-active [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] :is([class*="_notifications"], [data-slot="settings.launcher.notifications"]),
-  body.dsh-tavern-shell-active [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] :is([class*="_notifications"], [data-slot="settings.launcher.notifications"]) * {
-    pointer-events: auto;
   }
 }

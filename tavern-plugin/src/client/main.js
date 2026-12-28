@@ -66,12 +66,23 @@ window.__ModuleLoader__.load({
 		// to the host's `display: none` and the whole top bar vanished, while the
 		// host's own corner buttons stayed. Mark the document as soon as the Tavern
 		// client loads, independently of which panels are mounted.
+		function syncTavernShellFrameAttrs() {
+			if (typeof document === "undefined" || !document.body) return;
+			const hasMobileNav = Boolean(document.querySelector('[data-mobile-nav="frame"]'));
+			const hasFallbackFrame = Boolean(document.querySelector('[data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])'));
+			document.body.toggleAttribute("data-dsh-mobile-nav-frame", hasMobileNav);
+			document.body.toggleAttribute("data-dsh-fallback-frame", hasFallbackFrame);
+		}
 		function markTavernShellActive() {
 			if (typeof document === "undefined") return;
 			const mark = function () {
+				if (document.documentElement && !document.documentElement.classList.contains("dsh-tavern-shell-active")) {
+					document.documentElement.classList.add("dsh-tavern-shell-active");
+				}
 				if (document.body && !document.body.classList.contains("dsh-tavern-shell-active")) {
 					document.body.classList.add("dsh-tavern-shell-active");
 				}
+				syncTavernShellFrameAttrs();
 			};
 			if (document.body) mark();
 			else document.addEventListener("DOMContentLoaded", mark, { once: true });

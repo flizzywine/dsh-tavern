@@ -201,11 +201,24 @@ function installTavernDisableEnterSend() {
     if (typeof MutationObserver === "function" && typeof document !== "undefined") {
         const root = document.body || document.documentElement;
         if (root) {
+            let syncFrame = 0;
+            function scheduleSync() {
+                if (syncFrame) return;
+                const schedule = typeof requestAnimationFrame === "function" ? requestAnimationFrame : function (fn) { return setTimeout(fn, 16); };
+                syncFrame = schedule(function () {
+                    syncFrame = 0;
+                    syncTavernComposerEnterKeyHint();
+                });
+            }
             const observer = new MutationObserver(function (mutations) {
                 for (let i = 0; i < mutations.length; i++) {
-                    if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
-                        syncTavernComposerEnterKeyHint();
-                        break;
+                    const added = mutations[i].addedNodes;
+                    if (!added || added.length === 0) continue;
+                    for (let j = 0; j < added.length; j++) {
+                        if (added[j] && added[j].nodeType === 1) {
+                            scheduleSync();
+                            return;
+                        }
                     }
                 }
             });

@@ -579,6 +579,7 @@ function installTavernPhoneTabStrip(options) {
  }
  function clearPhoneDock(strip, state) {
   strip.removeAttribute("data-dsh-phone-dock");
+  doc.body?.classList.remove("dsh-tavern-phone-dock-open");
   for (const tab of strip.querySelectorAll("[data-dsh-tab-label]")) tab.removeAttribute("data-dsh-tab-label");
   strip.querySelector("[data-sidebar-right-toggle]")?.removeAttribute("data-dsh-dock-label");
   for (const tab of strip.querySelectorAll("[data-dsh-temp-guide]")) tab.removeAttribute("data-dsh-temp-guide");
@@ -638,6 +639,10 @@ function installTavernPhoneTabStrip(options) {
   };
  }
  function syncPhoneDock(strip, state, tabs) {
+  const rightPanel = strip.closest("[data-sidebar-right-panel]");
+  const dockOpen = Boolean(rightPanel && rightPanel.getAttribute("data-sidebar-right-panel") === "fullscreen"
+   && rightPanel.hasAttribute("data-sidebar-right-open") && rightPanel.getAttribute("data-sidebar-right-open") !== "false");
+  doc.body?.classList.toggle("dsh-tavern-phone-dock-open", dockOpen);
   if (!state.stopPreview) {
    strip.setAttribute("data-dsh-phone-dock", "");
    state.stopPreview = installPreview(strip);

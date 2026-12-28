@@ -123,17 +123,33 @@ function TavernSendHoldListener(props) {
             if (typeof root.querySelectorAll === "function") root.querySelectorAll("[data-composer-card] button").forEach(prepare);
         }
         scan(document);
+        let scanFrame = 0;
+        function scheduleScan() {
+            if (scanFrame) return;
+            const schedule = typeof requestAnimationFrame === "function" ? requestAnimationFrame : function (fn) { return setTimeout(fn, 16); };
+            scanFrame = schedule(function () {
+                scanFrame = 0;
+                scan(document);
+            });
+        }
         const observer = typeof MutationObserver === "function" ? new MutationObserver(function (records) {
-            records.forEach(function (record) {
+            let needsScan = false;
+            for (let i = 0; i < records.length; i++) {
+                const record = records[i];
                 if (record.type === "attributes") {
                     if (!isSendButton(record.target)) {
                         record.target.removeAttribute(TAVERN_SEND_HOLD_READY);
                         prepared.delete(record.target);
                     } else prepare(record.target);
-                } else record.addedNodes.forEach(scan);
-            });
+                } else if (!needsScan && record.addedNodes && record.addedNodes.length > 0) {
+                    for (let j = 0; j < record.addedNodes.length; j++) {
+                        if (record.addedNodes[j] && record.addedNodes[j].nodeType === 1) { needsScan = true; break; }
+                    }
+                }
+            }
+            if (needsScan) scheduleScan();
         }) : null;
-        if (observer) observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
+        if (observer) observer.observe(document.body || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
 
         // disabled 按钮在部分移动浏览器里不会成为 elementFromPoint 的结果。
         // 先走正常命中；命中被 disabled 吃掉时，再按按钮矩形找，空输入时也能长按。

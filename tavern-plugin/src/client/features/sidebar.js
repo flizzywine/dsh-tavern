@@ -214,152 +214,7 @@
 				document.body.classList.add("dsh-tavern-picker-open");
 				return function () { document.body.classList.remove("dsh-tavern-picker-open"); };
 			}, [pickerOpen]);
-			// 手机端侧栏整屏 fixed（见 tavern.css），宿主的侧栏底部还留着「设置」那一行
-			// （宿主 footArea 排在 regionArea 之后），整屏侧栏的版本行和更新状态会压到它上面。
-			// 宿主底栏高度随宿主版本和账号状态变化，量出来写进变量，让侧栏底部自己让位。
-			// 基准全在宿主自己的坐标系里：手机上布局视口常比外壳可视区高一截（系统手势条、
-			// 浏览器工具栏），fixed 侧栏又被外壳的 transform 收进更矮的包含块，拿
-			// window.innerHeight 减底栏上沿就会多让出那段差值，底部留出一整块空白。
-			// 量的也不是「regionArea 下沿」：宿主底栏里「设置」上面还排着一条 footerActions
-			// （整屏侧栏铺开后被画在侧栏之下，看不见；空着时也占 34px），按 regionArea 下沿算
-			// 会连它一起让出来，版本行和「设置」之间就空出一块。只让到「设置」那一行的上沿。
-			React.useEffect(function () {
-				return function () {
-					if (typeof document !== "undefined" && document.documentElement) {
-						document.documentElement.style.removeProperty("--dsh-tavern-host-foot-inset");
-						document.documentElement.style.removeProperty("--dsh-tavern-host-foot-bottom");
-						document.documentElement.style.removeProperty("--dsh-tavern-host-settings-inset");
-						document.documentElement.style.removeProperty("--dsh-tavern-host-settings-h");
-					}
-				};
-			}, []);
-			React.useEffect(function () {
-				if (collapsed || typeof document === "undefined" || typeof window === "undefined") return function () {};
-				const root = document.documentElement;
-				const FOOT_VARS = [
-					"--dsh-tavern-host-foot-inset",
-					"--dsh-tavern-host-foot-bottom",
-					"--dsh-tavern-host-settings-inset",
-					"--dsh-tavern-host-settings-h",
-				];
-				let frame = 0;
-				let watched = [];
-				const observer = typeof ResizeObserver === "function" ? new ResizeObserver(function () { schedule(); }) : null;
-				function syncWatch(targets) {
-					if (!observer) return;
-					const next = [];
-					for (let i = 0; i < targets.length; i += 1) {
-						const el = targets[i];
-						if (el && next.indexOf(el) === -1) next.push(el);
-					}
-					if (next.length === watched.length && next.every(function (el, idx) { return el === watched[idx]; })) return;
-					for (let i = 0; i < watched.length; i += 1) observer.unobserve(watched[i]);
-					watched = next;
-					for (let i = 0; i < watched.length; i += 1) observer.observe(watched[i]);
-				}
-				function setPxVar(name, px) {
-					if (px > 0) {
-						const next = px + "px";
-						if (root.style.getPropertyValue(name) !== next) {
-							root.style.setProperty(name, next);
-						}
-					} else if (root.style.getPropertyValue(name) !== "") {
-						root.style.removeProperty(name);
-					}
-				}
-				function clearVars() {
-					for (let i = 0; i < FOOT_VARS.length; i += 1) {
-						if (root.style.getPropertyValue(FOOT_VARS[i]) !== "") {
-							root.style.removeProperty(FOOT_VARS[i]);
-						}
-					}
-				}
-				function measure() {
-					frame = 0;
-					const own = document.querySelector(".dsh-tavern-sidebar:not(.collapsed)");
-					const region = own && own.closest ? own.closest('[data-slot="sidebar.workspaces"]') : null;
-					let area = region ? region.parentElement : null;
-					let column = area ? area.parentElement : null;
-					// DSH 0.2.2 在侧栏根与 _regionArea 之间多了 _scrollRegion 和 [data-sidebar-scrollport] 两层，
-					// 沿祖先链找到同时包含工作区和底栏的宿主侧栏根，避免把 [data-sidebar-scrollport] 误当根导致找不到 sidebar.settings。
-					if (area && column) {
-						let candidateArea = area;
-						let candidateColumn = column;
-						while (
-							candidateColumn &&
-							candidateColumn !== document.body &&
-							candidateColumn !== document.documentElement &&
-							!candidateColumn.matches('[data-slot="root"], [data-mobile-nav="frame"], [class*="_frame"]')
-						) {
-							if (candidateColumn.querySelector('[data-slot="sidebar.settings"], [class*="_footArea"]')) {
-								area = candidateArea;
-								column = candidateColumn;
-								break;
-							}
-							candidateArea = candidateColumn;
-							candidateColumn = candidateColumn.parentElement;
-						}
-					}
-					// 桌面端侧栏不是 fixed（宿主 regionArea 自己让出了底栏），这时不需要让位。
-					if (!own || !area || !column || window.getComputedStyle(own).position !== "fixed") { clearVars(); return; }
-					const settingsSlot = column.querySelector('[data-slot="sidebar.settings"]');
-					const footArea = column.querySelector('[class*="_footArea"]') || (settingsSlot && settingsSlot.parentElement !== column ? settingsSlot.parentElement : null);
-					const settingsButton = settingsSlot ? settingsSlot.querySelector("button") : null;
-					const ownBox = own.getBoundingClientRect();
-					const areaBox = area.getBoundingClientRect();
-					// 抽屉在屏外挂载帧（content-visibility: hidden）尚无几何尺寸，保留上次缓存的让位高度，避免误删根变量触发整页样式重算与动画中途跳动。
-					if (ownBox.height <= 0 || areaBox.height <= 0) {
-						syncWatch([column, area, footArea, settingsButton]);
-						return;
-					}
-					const areaBottom = areaBox.bottom;
-					// 移动端把版本行与宿主「设置」按钮压在同一行：量出设置按钮的底边偏移、高度和右缘，
-					// 让 .dsh-tavern-update-row 与「设置」垂直对齐且横向错开；没有更新块时仍按设置行上沿让位。
-					let anchor = null;
-					for (let node = settingsSlot; node && node !== column; node = node.parentElement) {
-						if (node !== settingsSlot && node.querySelector('[class*="_footerActions"], [data-slot="sidebar.footer.action"]')) break;
-						const box = node.getBoundingClientRect();
-						if (box.height > 0 && box.top >= areaBottom - 1) { anchor = box.top; break; }
-					}
-					let settingsBox = null;
-					if (settingsButton) {
-						const box = settingsButton.getBoundingClientRect();
-						if (box.height > 0 && box.top >= areaBottom - 1) {
-							settingsBox = box;
-							if (anchor === null) anchor = box.top;
-						}
-					}
-					const fallbackTop = settingsSlot ? ownBox.bottom : areaBottom;
-					const footInset = Math.max(0, Math.round(ownBox.bottom - (anchor === null ? fallbackTop : anchor)));
-					setPxVar("--dsh-tavern-host-foot-inset", footInset);
-					if (settingsBox) {
-						const padLeft = parseFloat(window.getComputedStyle(own).paddingLeft) || 0;
-						const footBottom = Math.max(0, Math.round(ownBox.bottom - settingsBox.bottom));
-						const settingsInset = Math.max(0, Math.ceil(settingsBox.right - (ownBox.left + padLeft)) + 8);
-						setPxVar("--dsh-tavern-host-foot-bottom", footBottom);
-						setPxVar("--dsh-tavern-host-settings-inset", settingsInset);
-						setPxVar("--dsh-tavern-host-settings-h", Math.max(0, Math.round(settingsBox.height)));
-					} else {
-						setPxVar("--dsh-tavern-host-foot-bottom", settingsSlot ? 0 : footInset);
-						setPxVar("--dsh-tavern-host-settings-inset", 0);
-						setPxVar("--dsh-tavern-host-settings-h", 0);
-					}
-					syncWatch([column, area, footArea, settingsButton]);
-				}
-				function schedule() { if (!frame) frame = window.requestAnimationFrame(measure); }
-				// 延后到下一帧合并测量，并保留上次打开缓存的让位高度，避免点击展开第 0 帧强制同步布局与根样式重算。
-				schedule();
-				window.addEventListener("resize", schedule);
-				window.addEventListener("dsh-tavern:safe-area", schedule);
-				if (window.visualViewport) window.visualViewport.addEventListener("resize", schedule);
-				return function () {
-					window.removeEventListener("resize", schedule);
-					window.removeEventListener("dsh-tavern:safe-area", schedule);
-					if (window.visualViewport) window.visualViewport.removeEventListener("resize", schedule);
-					if (observer) observer.disconnect();
-					if (frame) window.cancelAnimationFrame(frame);
-				};
-			}, [collapsed]);
+			// 抽屉模式沿用宿主原生 Flex 列布局（见 tavern.css），不再通过 JS 测量并写入 :root CSS 变量。
 
 			const [chatImport, setChatImport] = React.useState(null);
 			// 批量导入逐份进行，用它告诉用户停在第几份。
@@ -2598,15 +2453,23 @@
 				ctx.layout?.panels.setRightbar?.(Math.round(window.innerWidth * 0.3));
 			}, "dsh-tavern: default right sidebar width");
 			ctx.effect(function () {
+				document.documentElement.classList.add("dsh-tavern-shell-active");
 				document.body.classList.add("dsh-tavern-shell-active");
+				if (typeof syncTavernShellFrameAttrs === "function") syncTavernShellFrameAttrs();
+				const onResize = typeof syncTavernShellFrameAttrs === "function" ? function () { syncTavernShellFrameAttrs(); } : null;
+				if (onResize) window.addEventListener("resize", onResize);
 				const releaseLandingStyles = installTavernLandingStyles(document);
 				const releaseBrand = installTavernBrand(document, __TAVERN_BRAND_URLS__);
 				const releaseHScroll = installHScroll(window, "capture"); // hidden scrollbars, no sideways-only scrolling on PC
 				return function () {
+					if (onResize) window.removeEventListener("resize", onResize);
 					releaseHScroll();
 					releaseBrand();
 					releaseLandingStyles();
+					document.documentElement.classList.remove("dsh-tavern-shell-active");
 					document.body.classList.remove("dsh-tavern-shell-active");
+					document.body.removeAttribute("data-dsh-mobile-nav-frame");
+					document.body.removeAttribute("data-dsh-fallback-frame");
 				};
 			}, "dsh-tavern: shell marker");
 			// Keep the native account menu, but present its launcher as Settings.
@@ -2620,21 +2483,30 @@
 						if (button.getAttribute("aria-label") !== settingsLabel) button.setAttribute("aria-label", settingsLabel);
 					}
 				}
+				let syncFrame = 0;
+				function scheduleSync() {
+					if (syncFrame) return;
+					syncFrame = window.requestAnimationFrame(function () {
+						syncFrame = 0;
+						sync();
+					});
+				}
 				const observer = new MutationObserver(function (records) {
 					for (const record of records) {
 						if (record.type === "attributes") {
 							const target = record.target;
-							if (target && target.nodeType === 1 && target.matches && target.matches(selector)) { sync(); return; }
+							if (target && target.nodeType === 1 && target.matches && target.matches(selector)) { scheduleSync(); return; }
 							continue;
 						}
 						for (const node of record.addedNodes) {
-							if (node && node.nodeType === 1 && ((node.matches && node.matches(selector)) || (node.querySelector && node.querySelector(selector)))) { sync(); return; }
+							if (node && node.nodeType === 1) { scheduleSync(); return; }
 						}
 					}
 				});
 				observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
 				sync();
 				return function () {
+					if (syncFrame) window.cancelAnimationFrame(syncFrame);
 					observer.disconnect();
 					for (const [button, label] of originals) {
 						if (label === null) button.removeAttribute("aria-label");

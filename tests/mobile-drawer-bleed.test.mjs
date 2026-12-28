@@ -73,3 +73,92 @@ test('手机全屏左栏展开后整幅不透出聊天正文，收起后正文�
     assert.ok(await magentaShare() > 0.95, '收起后聊天正文应完整可见')
   }
 })
+
+test('手机抽屉左栏使用宿主 Flex 布局，历史列表不压盖导出会话日志与设置底栏，且无根/body :has() 规则', { timeout: 60000 }, async t => {
+  const { chromium } = await import('playwright')
+  const tavernCss = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+  const hostOverridesCss = await readFile(new URL('../tavern-plugin/lib/client-assets/host-overrides.css', import.meta.url), 'utf8')
+
+  // Guard against re-introducing document-wide root/body :has() invalidation selectors.
+  const cssWithoutComments = tavernCss.replace(/\/\*[\s\S]*?\*\//g, '')
+  const rootBodyHas = cssWithoutComments.split('\n').filter(line => /(^|[,}\s])(html|:root|body)[^\s,{]*:has\(|(html|:root|body)[^\s,{]*:not\(:has\(/.test(line))
+  assert.deepEqual(rootBodyHas, [], 'tavern.css 不应包含 html/:root/body 级 :has() 选择器')
+
+  const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => browser.close())
+
+  const hostCss = `
+    body { margin: 0; background: #fff; }
+    .Abc_frame { position: fixed; inset: 0; display: grid; overflow: hidden; }
+    .Abc_sidebarCol { background: #f9fafb; overflow: hidden; }
+    [data-slot="sidebar"] { display: contents; }
+    .Xyz_root { display: flex; flex-direction: column; height: 100%; width: 280px; }
+    .Xyz_scrollRegion { display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; position: relative; }
+    .Xyz_scrollArea { display: grid; flex: 1 1 0%; min-height: 0; overflow-y: auto; }
+    .Xyz_regionArea { display: flex; flex-direction: column; min-height: 0; }
+    .Xyz_footArea { display: flex; flex-direction: column; flex: 0 0 auto; padding: 6px 8px; gap: 6px; }
+    .Xyz_footerActions { display: flex; flex: 0 0 auto; height: 36px; align-items: center; }
+    .Xyz_settingsArea { display: flex; flex: 0 0 auto; height: 44px; align-items: center; }
+    .dt-directory { display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; }
+    .dt-directory-scroll { flex: 1 1 0%; min-height: 0; overflow-y: auto; }
+    .row { height: 48px; }
+  `
+  const rows = Array.from({ length: 30 }, (_, i) => `<div class="row">会话 ${i + 1}</div>`).join('')
+  const html = `<!doctype html><html class="dsh-tavern-shell-active"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${hostCss}</style></head>
+    <body class="dsh-tavern-shell-active">
+      <div data-slot="root">
+        <div class="Abc_frame" data-sidebar-drawer>
+          <div class="Abc_sidebarCol"><div data-slot="sidebar"><div class="Xyz_root">
+            <div class="Xyz_scrollRegion">
+              <div class="Xyz_scrollArea" data-sidebar-scrollport>
+                <div></div><div></div><div></div>
+                <div class="Xyz_regionArea">
+                  <div data-slot="sidebar.workspaces">
+                    <div class="dsh-tavern-sidebar">
+                      <div class="dt-directory"><div class="dt-directory-scroll">${rows}</div></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="Xyz_footArea">
+              <div class="Xyz_footerActions"><button id="export-btn">导出会话日志</button></div>
+              <div class="Xyz_settingsArea" data-slot="sidebar.settings"><button id="settings-btn">设置</button></div>
+            </div>
+          </div></div></div>
+          <div class="Abc_centerCol"></div>
+        </div>
+      </div>
+    </body></html>`
+
+  const page = await browser.newPage({ viewport: { width: 412, height: 844 }, hasTouch: true, isMobile: true })
+  await page.setContent(html)
+  await page.addStyleTag({ content: tavernCss })
+  await page.addStyleTag({ content: hostOverridesCss })
+
+  const metrics = await page.evaluate(() => {
+    const own = document.querySelector('.dsh-tavern-sidebar')
+    const scroll = document.querySelector('.dt-directory-scroll')
+    const foot = document.querySelector('.Xyz_footArea')
+    const exp = document.querySelector('#export-btn')
+    const set = document.querySelector('#settings-btn')
+    const cs = getComputedStyle(own)
+    return {
+      position: cs.position,
+      ownRect: own.getBoundingClientRect().toJSON(),
+      scrollRect: scroll.getBoundingClientRect().toJSON(),
+      footRect: foot.getBoundingClientRect().toJSON(),
+      expRect: exp.getBoundingClientRect().toJSON(),
+      setRect: set.getBoundingClientRect().toJSON(),
+      scrollHeight: scroll.scrollHeight,
+      clientHeight: scroll.clientHeight,
+    }
+  })
+
+  assert.notEqual(metrics.position, 'fixed', '抽屉左栏不应使用 position: fixed 盖住宿主底栏')
+  assert.ok(metrics.ownRect.bottom <= metrics.footRect.top + 1, `左栏下沿(${metrics.ownRect.bottom})不应越过底栏上沿(${metrics.footRect.top})`)
+  assert.ok(metrics.scrollRect.bottom <= metrics.expRect.top + 1, `滚动列表下沿(${metrics.scrollRect.bottom})不应压住导出会话日志(${metrics.expRect.top})`)
+  assert.ok(metrics.scrollHeight > metrics.clientHeight, '长列表应在自身滚动容器内滚动，不撑破底栏')
+})

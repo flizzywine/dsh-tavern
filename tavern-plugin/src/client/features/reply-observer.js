@@ -384,6 +384,11 @@
 					return true;
 				}, [renderer, sessions, gameId, modeKey, pageRef, close]);
 				const isHostPanelOpen = React.useCallback(() => currentView.current?.renderer === renderer && dialogRef.current?.open === true, [renderer]);
+				React.useEffect(() => {
+					if (typeof document === 'undefined' || !document.documentElement) return undefined;
+					document.documentElement.classList.toggle('dsh-tavern-game-host-open', open);
+					return () => document.documentElement.classList.remove('dsh-tavern-game-host-open');
+				}, [open]);
 				// Overlay state stays local to the host. Capture listeners can check it synchronously.
 				const view = React.useMemo(() => h(renderer.render, { ...viewProps, hostPanels, openHostPanel, isHostPanelOpen }),
 					[renderer, viewProps, hostPanels, openHostPanel, isHostPanelOpen]);
