@@ -84,14 +84,13 @@ test('createPlatformBridge uses Android DshNativeDownload when available', async
   }
 })
 
-test('mergeProfileManifest retires dsh-web-mobile when thinMobileShell is enabled on Android', () => {
+test('mergeProfileManifest retires dsh-web-mobile on Android', () => {
   const merged = mergeProfileManifest({
     source: {
       dsh: { profile: { bundles: ['dsh-tavern-plugin', 'dsh-web-mobile'] } },
       devDependencies: { 'dsh-tavern-plugin': 'workspace:*', 'dsh-web-mobile': '3.1.0' },
     },
     host: 'android',
-    thinMobileShell: true,
   })
   assert.equal(merged.dsh.profile.bundles.includes('dsh-web-mobile'), false)
   assert.equal(merged.dependencies['dsh-web-mobile'], undefined)

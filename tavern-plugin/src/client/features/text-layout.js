@@ -128,16 +128,13 @@ function createTavernTextLayoutFeature() {
                     onChange: live ? onChange : undefined, onCommit: onChange }),
                 h("span", { className: "dsh-tavern-text-layout-value" }, value + unit));
         }
-        const kit = typeof tavernModernUi !== "undefined" && tavernModernUi ? tavernModernUi.UI : null;
-        const UiRoot = typeof tavernModernUi !== "undefined" && tavernModernUi ? tavernModernUi.TavernUiRoot : React.Fragment;
+        const { UI: kit, TavernUiRoot: UiRoot } = tavernModernUi;
         function toggle(label, description, checked, onChange) {
             return h("div", { className: "dsh-tavern-text-layout-switch" },
                 h("span", { className: "dsh-tavern-text-layout-switch-copy" },
                     h("b", null, label),
                     h("small", null, description)),
-                kit && kit.Switch
-                    ? h(kit.Switch, { checked: checked === true, onCheckedChange: onChange, "aria-label": label })
-                    : h("input", { type: "checkbox", role: "switch", checked: checked === true, onChange: event => onChange(event.target.checked), "aria-label": label }));
+                h(kit.Switch, { checked: checked === true, onCheckedChange: onChange, "aria-label": label }));
         }
         const preview = layoutTavernProseText((globalThis.__dshTavernT?.("textLayout.3d5109c3") ?? "夜色从窗棂上滑下来，落在她的发梢。她抬起头，轻声说：「雨停了，我们走吧。」窗外的水声一层层退下去，像有人在很远的地方翻书。她没有等到回答，只是把伞往他那边斜了斜，自己半边肩膀湿在雨里。"), current);
         const resetDisabled = current.lineHeight === null && current.letterSpacing === null && shownFontSize === TAVERN_THEME_FONT_DEFAULT && current.paragraphs === TAVERN_PROSE_DEFAULTS.paragraphs && current.indent === false && current.sentences === TAVERN_PROSE_DEFAULTS.sentences;
@@ -145,9 +142,7 @@ function createTavernTextLayoutFeature() {
         return h(UiRoot, null, h("section", { className: "dsh-tavern-text-layout" },
             h("div", { className: "dsh-tavern-text-layout-head" },
                 h("strong", null, (globalThis.__dshTavernT?.("textLayout.29378cde") ?? "正文排版")),
-                kit && kit.Button
-                    ? h(kit.Button, { type: "button", size: "sm", variant: "secondary", disabled: resetDisabled, onClick: onReset }, (globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"))
-                    : h("button", { type: "button", className: "dsh-tavern-btn", disabled: resetDisabled, onClick: onReset }, (globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"))),
+                h(kit.Button, { type: "button", size: "sm", variant: "secondary", disabled: resetDisabled, onClick: onReset }, (globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"))),
             h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("textLayout.0cb544d4") ?? "作用于酒馆正文、你的对话气泡和舞台文本，卡片自带的界面不受影响。字号与「通用设置」里的字号大小是同一个设置。")),
             field((globalThis.__dshTavernT?.("common.576ccdb1") ?? "字号"), "px", shownFontSize, TAVERN_THEME_FONT_MIN, maxFontSize, 1, "px", changeFontSize, false),
             field((globalThis.__dshTavernT?.("textLayout.e017835f") ?? "行间距"), (globalThis.__dshTavernT?.("textLayout.a1f58208") ?? "倍"), lineHeight, 1, 3, 0.05, "×", function (value) { update({ lineHeight: value }); }, true),

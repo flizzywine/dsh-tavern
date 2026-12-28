@@ -77,8 +77,8 @@ function createProviderRoutingFeature({ React, ReactDOM }) {
 		const provider = props.provider.provider;
 		const anchor = React.useRef(null);
 		const mount = useProviderEditorMount(anchor, "dsh-tavern-provider-routing");
-		const Section = typeof tavernModernUi !== "undefined" ? tavernModernUi?.settings?.ProviderRoutingSection : null;
-		const panel = mount && Section ? ReactDOM.createPortal(
+		const Section = tavernModernUi.settings.ProviderRoutingSection;
+		const panel = mount ? ReactDOM.createPortal(
 			h(Section, {
 				provider,
 				defaultBaseURL: String(props.provider.defaultBaseURL || ""),

@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 // 外观 → 正文排版：行距、字距只在调过时接管正文；字号就是 DSH 通用设置里的字号。
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
@@ -20,7 +21,7 @@ async function setup() {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator })
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   const React = (await import('react')).default
-  const controls = clientControls(React)
+  const controls = { ...clientControls(React), tavernModernUi: loadWorkbenchUi() }
   const api = new Function('React', 'window', 'document', ...Object.keys(controls), source + '\nreturn { feature: tavernTextLayoutFeature, prose: tavernProseLayoutSettings, layoutText: layoutTavernProseText };')(React, dom.window, dom.window.document, ...Object.values(controls))
   return { dom, React, feature: api.feature, prose: api.prose, layoutText: api.layoutText }
 }
@@ -100,7 +101,7 @@ test('自动分段：开关写进同一份设置、立刻改显示，并通知�
   assert.equal(rootNode.hasAttribute('data-dsh-tavern-prose-indent'), false, '默认不缩进')
   assert.equal(prose().paragraphs, true, '默认开着自动分段')
 
-  const layers = () => [...dom.window.document.querySelectorAll('.dsh-tavern-text-layout-switch input[role="switch"]')]
+  const layers = () => [...dom.window.document.querySelectorAll('.dsh-tavern-text-layout-switch [role="switch"]')]
   await act(async () => { layers()[0].click() })
   assert.equal(prose().paragraphs, false, '关掉后正文不再自动分段')
   assert.equal(JSON.parse(dom.window.localStorage.getItem('dsh-tavern-text-layout')).paragraphs, false)

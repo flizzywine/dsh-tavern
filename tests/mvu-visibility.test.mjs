@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -196,7 +197,8 @@ test('MVU 变量面板：字段页显示只读锁标、JSON 页显示占位符�
   const visSource = readFileSync(path.join(root, 'tavern-plugin/lib/domain/mvu-visibility.js'), 'utf8').replace(/\r?\nexport \{[\s\S]*\}\r?\n?$/, '\n')
   const editorSource = readFileSync(path.join(root, 'tavern-plugin/lib/domain/mvu-variable-editor.js'), 'utf8').replace(/\r?\nexport \{[\s\S]*\}\r?\n?$/, '\n')
   const panelSource = readFileSync(path.join(root, 'tavern-plugin/src/client/modules/mvu-variables.js'), 'utf8')
-  const controls = clientControls(React)
+  const primitives = readFileSync(path.join(root, 'tavern-plugin/src/client/ui/primitives.js'), 'utf8')
+  const controls = { ...clientControls(React), useSlidingIndicator: new Function('React', primitives + '\nreturn useSlidingIndicator;')(React) }
   const factory = new Function('React', 'rpc', 'liveTavernView', ...Object.keys(controls), visSource + '\n' + editorSource + '\n' + panelSource + '\nreturn { TavernMvuVariables };')
 
   const calls = []
@@ -325,8 +327,8 @@ test('客户端变量回执弹窗与气泡回执渲染三种隐藏模式，无�
   const h = (type, props, ...children) => ({ type, props: props || {}, children })
   const ReactMock = { createElement: h, useState: v => [v, () => {}] }
   ReactMock.useEffect = () => {}
-  const { VariableReceipt } = new Function('React', 'useTavernUiExtensions', 'tavernUiExtensions',
-    visSource + '\n' + receiptUiSource + '\nreturn { VariableReceipt };')(ReactMock, () => 0, { variableReceiptSummaries: () => [] })
+  const { VariableReceipt } = new Function('tavernModernUi', 'React', 'useTavernUiExtensions', 'tavernUiExtensions',
+    visSource + '\n' + receiptUiSource + '\nreturn { VariableReceipt };')(loadWorkbenchUi(), ReactMock, () => 0, { variableReceiptSummaries: () => [] })
 
   function textOf(node) {
     if (Array.isArray(node)) return node.map(textOf).join(' ')

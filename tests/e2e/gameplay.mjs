@@ -218,7 +218,6 @@ try {
       'dsh-tavern-plugin': process.env.TAVERN_E2E_PLUGIN_SOURCE || join(applicationSource, 'tavern-plugin'),
       'dsh-tavern-stage': join(applicationSource, 'tavern-plugin/packages/dsh-tavern-stage'),
       'dsh-tavern-remote': join(applicationSource, 'tavern-plugin/packages/dsh-tavern-remote'),
-      'dsh-web-mobile': process.env.TAVERN_E2E_MOBILE || join(applicationSource, 'tavern-plugin/packages/dsh-web-mobile')
     })) if (!(stageIsolation === 'absent' && name === 'dsh-tavern-stage')) await symlink(target, join(profile, 'node_modules', name), directoryLink)
     const sidebar = process.env.TAVERN_E2E_SIDEBAR || join(source, 'node_modules/dsh-better-sidebar')
     const sidebarVersion = JSON.parse(await readFile(join(sidebar, 'package.json'), 'utf8')).version
@@ -446,7 +445,7 @@ try {
   if (startupSmokeScenario) {
     await step('在真实 DSH 中打开发布包的酒馆界面', async () => {
       assert.notEqual(applicationSource, source, '启动验收必须使用解压后的发布包')
-      assert.doesNotMatch(log, /skipping profile bundle "(?:dsh-web-mobile|dsh-better-sidebar)"/, '发布包应加载配套的移动端和侧栏插件')
+      assert.doesNotMatch(log, /skipping profile bundle "(?:dsh-pocket|dsh-better-sidebar)"/, '发布包应加载配套的移动端和侧栏插件')
       const rpc = async method => {
         const response = await page.request.post(new URL('/api/dsh-tavern/' + method, page.url()).href, { data: {} })
         assert.ok(response.ok(), `${method} 返回 HTTP ${response.status()}`)
