@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/image-plugin-checks.yml'
       - 'bin/bundled-scene-image-plugin.mjs'
+      - 'bin/build-image-client.mjs'
       - 'tests/bundled-image-*.test.mjs'
       - 'tests/bundled-scene-image-plugin.test.mjs'
       - 'tests/browser/bundled-image-gallery-views-browser-smoke.mjs'
@@ -13,42 +14,48 @@ on:
       - 'tests/browser/bundled-image-scenarios-browser-smoke.mjs'
       - 'tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs'
       - 'tests/browser/tavern-gallery-provider-browser-smoke.mjs'
-      - 'tests/interface-skin-line-endings.test.mjs'
       - 'tests/plugin-media-sqlite.test.mjs'
-      - 'tavern-plugin/lib/domain/plugin-media*.js'
-      - 'tests/plugin-api.test.mjs'
       - 'tests/plugin-api-image.test.mjs'
       - 'tests/plugin-image-catalog.test.mjs'
-      - 'tests/plugin-guide-api.test.mjs'
       - 'tests/scene-image-gallery.test.mjs'
       - 'tests/scene-image-frontend.test.mjs'
       - 'tests/stage-image-outfits.test.mjs'
-      - 'tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-image-outfits.js'
-      - 'tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-director.js'
-      - 'tavern-plugin/packages/dsh-tavern-stage/lib/module.js'
-      - 'tavern-plugin/lib/plugin-api.js'
-      - 'tavern-plugin/lib/domain/plugin-image-catalog.js'
-      - 'tavern-plugin/lib/domain/asset-generation.js'
-      - 'tavern-plugin/lib/domain/plugin-media-views.js'
-      - 'tavern-plugin/lib/rpc/media.js'
-      - 'tavern-plugin/lib/http/routes.js'
-      - 'tavern-plugin/lib/index.js'
-      - 'tavern-plugin/src/client/features/scene-images.js'
-      - 'presets/tavern/skills/tavern-plugin/references/plugin-api.md'
-      - 'presets/tavern/skills/tavern-plugin/references/plugin-api-data.md'
-      - 'presets/tavern/skills/tavern-plugin/references/plugin-api-cards.md'
       - 'tests/fixtures/browser-react.mjs'
+      - 'tests/fixtures/image-plugin-runtime.mjs'
+      - 'tests/helpers/synthetic-link-fixture.mjs'
       - 'tavern-plugin/packages/dsh-tavern-image-bundled/**'
-      - 'tavern-plugin/src/client/features/assistant-renderer.js'
-      - 'tavern-plugin/src/client/features/plugin-extensions.js'
-      - 'tavern-plugin/lib/client.js'
-      - 'bin/build-image-client.mjs'
-      - 'bin/build-tavern-client.mjs'
+      - 'tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-image-outfits.js'
+      - 'tavern-plugin/lib/domain/plugin-media*.js'
+      - 'tavern-plugin/lib/domain/plugin-image-catalog.js'
+      - 'tavern-plugin/lib/domain/asset-generation*.js'
+      - 'tavern-plugin/lib/domain/asset-image-processing.js'
+      - 'tavern-plugin/lib/domain/card-cover-image.js'
+      - 'tavern-plugin/lib/domain/image-*.js'
+      - 'tavern-plugin/lib/domain/scene-illustration.js'
+      - 'tavern-plugin/lib/domain/scene-prefix-hash.js'
+      - 'tavern-plugin/lib/image-character-*.js'
+      - 'tavern-plugin/lib/rpc/image-characters.js'
+      - 'tavern-plugin/lib/rpc/media.js'
+      # Media SQLite writes and migration depend on these file operations.
+      - 'tavern-plugin/lib/profile-data-store.js'
+      - 'tavern-plugin/lib/durable-file-promotion.js'
+      - 'tavern-plugin/lib/process-directory-lock.js'
+      - 'tavern-plugin/packages/dsh-asset-library/lib/shared/replace-file.cjs'
+      - 'tavern-plugin/packages/dsh-asset-library/lib/pack-v2/media.js'
+      - 'tavern-plugin/src/client/features/scene-images.js'
+      - 'tavern-plugin/src/client/image-viewer.js'
+      - 'tavern-plugin/src/client/stage-scene-images.js'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tavern-plugin/package.json'
+      - 'tavern-plugin/pnpm-lock.yaml'
+      - 'tavern-plugin/pnpm-workspace.yaml'
+  # Run on a candidate branch when a change confined to a shared entry point needs OS coverage.
+  workflow_dispatch:
 
 concurrency:
-  group: image-plugin-pr-${{ github.event.pull_request.number }}
+  group: image-plugin-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -70,6 +77,8 @@ jobs:
             node: 24.12.0
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
           version: 11.8.0
@@ -84,10 +93,13 @@ jobs:
         run: |
           node --check bin/bundled-scene-image-plugin.mjs
           find tavern-plugin/packages/dsh-tavern-image-bundled -type f -name '*.js' -print0 | xargs -0 -n 1 node --check
-          pnpm check:client
-          node --test tests/interface-skin-line-endings.test.mjs
-      - name: Run Tavern API, gallery, and plugin guide regressions
-        run: node --test tests/plugin-media-sqlite.test.mjs tests/plugin-api.test.mjs tests/plugin-image-catalog.test.mjs tests/plugin-api-image.test.mjs tests/plugin-guide-api.test.mjs tests/scene-image-gallery.test.mjs tests/scene-image-frontend.test.mjs tests/stage-image-outfits.test.mjs
+          node bin/build-image-client.mjs --check
+          node bin/build-tavern-client.mjs --check
+      - name: Run media SQLite, image API, gallery, and Stage regressions
+        run: node --test tests/plugin-media-sqlite.test.mjs tests/plugin-image-catalog.test.mjs tests/plugin-api-image.test.mjs tests/scene-image-gallery.test.mjs tests/scene-image-frontend.test.mjs tests/stage-image-outfits.test.mjs
+      - name: Check image hooks in the shared plugin API
+        if: matrix.os == 'ubuntu-22.04'
+        run: node --test tests/plugin-api.test.mjs
       - name: Run bundled image and installer tests
         shell: bash
         run: node --test --test-concurrency=2 --test-timeout=30000 tests/bundled-image-*.test.mjs tests/bundled-scene-image-plugin.test.mjs
