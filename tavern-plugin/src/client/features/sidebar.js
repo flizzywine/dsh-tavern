@@ -2026,8 +2026,25 @@
 						messageIndex: plan.messageIndex, messageUid: plan.messageUid
 					});
 					forkCreated = true;
-					const titleSuffix = target && typeof target.titleSuffix === "string" && target.titleSuffix ? target.titleSuffix : (globalThis.__dshTavernT?.("sidebar.5e538167") ?? " · 分支");
-					const forkTitle = (currentTitle || (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: item.cardName }) : (item.cardName + "的新对话"))) + titleSuffix;
+					const defaultSuffix = globalThis.__dshTavernT?.("sidebar.5e538167") ?? " · 分支";
+					const customSuffix = target && typeof target.titleSuffix === "string" && target.titleSuffix ? target.titleSuffix : "";
+					const rawTitle = currentTitle || (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: item.cardName }) : (item.cardName + "的新对话"));
+					const forkTitle = customSuffix
+						? rawTitle + customSuffix
+						: (() => {
+							const escaped = defaultSuffix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+							const repeatedRe = new RegExp("(?:" + escaped + "(?:\\s*\\d+)?)+$");
+							const base = rawTitle.replace(repeatedRe, "").trim() || rawTitle;
+							const existing = new Set(Object.values(summaries || {}).map(s => String(s && s.displayTitle || "").trim()).filter(Boolean));
+							existing.add(rawTitle.trim());
+							let candidate = base + defaultSuffix;
+							if (!existing.has(candidate)) return candidate;
+							for (let n = 2; n < 1000; n++) {
+								candidate = base + defaultSuffix + " " + n;
+								if (!existing.has(candidate)) return candidate;
+							}
+							return base + defaultSuffix + " " + Date.now();
+						})();
 					try { await (isPlayMode(item.mode || "story") ? props.renameChat : props.renameSession)(targetSessionId, forkTitle); }
 					catch (renameError) { console.warn("dsh-tavern: 分叉已创建，但自动命名失败", renameError); }
 					const pending = { sessionId: targetSessionId, targetMode: item.mode };
