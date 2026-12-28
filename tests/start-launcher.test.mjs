@@ -9,12 +9,12 @@ import { JSDOM } from 'jsdom'
 
 const source = name => readFileSync(new URL('../tavern-plugin/src/client/modules/' + name + '.js', import.meta.url), 'utf8')
 const { icons, cards } = runInNewContext(
-  source('start-catalog') + '\n' + source('sidebar-start').split('function registerTavernStartPage')[0] +
+  source('start-icons') + '\n' + source('start-catalog') + '\n' + source('sidebar-start').split('function registerTavernStartPage')[0] +
     '\n({ icons: TAVERN_LAUNCHER_ICONS, cards: TavernStartCards })',
   { React, tavernModernUi: { UI } },
 )
 
-test('Start uses all color icons by tab ID, preserving extension icons and tab actions', () => {
+test('Start uses all outline icons by tab ID, preserving extension icons and tab actions', () => {
   assert.deepEqual([...new Set(icons.values())].sort(), [...UI.tavernIconNames].sort())
   const options = [...icons.keys()].map(id => ({ id, label: 'Translated ' + id }))
   options.push({ id: 'third-party', label: 'Extra', disabled: true, icon: () => React.createElement('i', { id: 'extra-icon' }) })
@@ -23,17 +23,18 @@ test('Start uses all color icons by tab ID, preserving extension icons and tab a
   const dom = new JSDOM(renderToStaticMarkup(tree))
   try {
     const doc = dom.window.document
-    assert.equal(doc.querySelectorAll('.dsh-tavern-start-icon svg[width="22"]').length, icons.size)
+    assert.equal(doc.querySelectorAll('.dsh-tavern-start-icon svg[width="24"][stroke="currentColor"]').length, icons.size)
     assert.ok(doc.querySelector('button:disabled #extra-icon'))
-    const chat = renderToStaticMarkup(React.createElement(UI.Icon, { name: 'sideChat', size: 22 }))
-    for (const id of ['sidechat', 'dsh-better-sidebar:sidechat']) {
-      assert.equal(doc.querySelector(`button[title="Translated ${id}"] .dsh-tavern-start-icon`).innerHTML, chat)
-    }
+    const chats = ['sidechat', 'dsh-better-sidebar:sidechat'].map(id =>
+      doc.querySelector(`button[title="Translated ${id}"] .dsh-tavern-start-icon path`).getAttribute('d'))
+    assert.equal(chats[0], chats[1])
+    assert.equal(doc.querySelectorAll('[data-layout="session"] .dsh-tavern-start-art').length, 2)
+    assert.deepEqual([...doc.querySelectorAll('[data-layout="library"]')].map(grid => grid.childElementCount), [4, 5])
     const sections = React.Children.toArray(tree.props.children)
     assert.equal(tree.type, UI.PanelPage)
     for (const section of sections) {
       assert.equal(section.type, UI.Section)
-      assert.equal(section.props.variant, 'settings')
+      assert.equal(section.props.variant, section === sections[0] ? 'plain' : 'settings')
       assert.equal(section.props.children.type, UI.Grid)
     }
     const buttons = sections.flatMap(section => section.props.children.props.children)

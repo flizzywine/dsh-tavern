@@ -5480,7 +5480,7 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   cursor: pointer;
 }
 /* Each complete row draws its lower rule. Clip the last one against the Section edge. */
-.dsh-tavern-start-card::after {
+.dsh-tavern-start-grid[data-layout="list"] > .dsh-tavern-start-card::after {
   content: "";
   position: absolute;
   inset-inline: -2px;
@@ -5494,5 +5494,49 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
 .dsh-tavern-start-card:focus-visible { outline: 2px solid var(--dsh-ui-accent); outline-offset: -2px; }
 .dsh-tavern-start-card:disabled { opacity: .5; cursor: default; }
 .dsh-tavern-start-icon { display: grid; place-items: center; flex: none; color: var(--dsh-ui-text-secondary); }
-.dsh-tavern-start-icon, .dsh-tavern-start-icon svg { width: 22px; height: 22px; }
+.dsh-tavern-start-icon, .dsh-tavern-start-icon svg { width: 24px; height: 24px; }
 .dsh-tavern-start-label { min-width: 0; overflow-wrap: anywhere; }
+.dsh-tavern-start-grid:is([data-layout="session"], [data-layout="library"]) > button {
+  flex-direction: column;
+  justify-content: center;
+}
+.dsh-tavern-start-grid[data-layout="library"] > button {
+  min-height: 80px;
+  padding-inline: 0;
+  font-size: var(--dsh-ui-fs-sm);
+  text-align: center;
+}
+.dsh-tavern-start .dsh-tavern-start-grid[data-layout="session"] {
+  margin-inline: 0;
+}
+.dsh-tavern-start-grid[data-layout="session"] > button {
+  isolation: isolate;
+  overflow: hidden;
+  align-items: flex-start;
+  min-height: 96px;
+  margin: 0;
+  padding: 14px 16px;
+  gap: 10px;
+  border: var(--dsh-ui-hairline) solid var(--dsh-ui-border);
+  border-radius: var(--dsh-ui-radius-xl);
+  background: var(--dsh-ui-bg);
+  font-weight: 500;
+}
+.dsh-tavern-start-grid[data-layout="session"] > button:nth-child(odd):last-child {
+  grid-column: 1 / -1;
+}
+.dsh-tavern-start-grid[data-layout="session"] .dsh-tavern-start-icon {
+  margin-inline-start: -2px;
+  color: inherit;
+}
+.dsh-tavern-start-art {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  width: 128px;
+  height: 128px;
+  inset-inline-end: -38px;
+  bottom: -31px;
+  opacity: .105;
+  mask-image: linear-gradient(100deg, transparent 7%, black 67%);
+}

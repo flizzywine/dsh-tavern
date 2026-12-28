@@ -5,7 +5,7 @@ function useTavernHeaderItems() {
 	return value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT;
 }
 
-// Keep the header and tab strip monochrome. Unknown extensions retain their registered icon.
+// @include modules/start-icons.js
 const TAVERN_LAUNCHER_ICONS = new Map([
   ['dsh-tavern:status', 'tavernStatus'],
   ['dsh-tavern:conversation-settings', 'sessionSettings'],
@@ -38,10 +38,39 @@ const TAVERN_LAUNCHER_ICONS = new Map([
 
 function tavernLauncherIcon(option) {
   const name = TAVERN_LAUNCHER_ICONS.get(option.id);
-  if (name && tavernModernUi?.UI?.Icon) {
-    return React.createElement(tavernModernUi.UI.Icon, { name, size: 22 });
-  }
-  return tavernStartIcon(option.id, option, 22);
+  if (!name) return tavernStartIcon(option.id, option, 24);
+  return React.createElement('svg', {
+    width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+  }, React.createElement('path', { d: tavernMenuPaths[name] }));
+}
+
+function tavernSessionArt(id) {
+  const h = React.createElement;
+  const status = id === 'dsh-tavern:status';
+  if (!status && id !== 'dsh-tavern:conversation-settings') return null;
+  return h('svg', {
+    className: 'dsh-tavern-start-art', 'aria-hidden': true, viewBox: '-60 -60 120 120',
+    fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round',
+  }, status ? h('g', null,
+    h('circle', { r: 51, strokeWidth: 2 }),
+    h('circle', { r: 44, strokeWidth: 6, opacity: .48, strokeDasharray: '157 140', transform: 'rotate(144)' }),
+    Array.from({ length: 27 }, (_, i) => h('path', {
+      key: i, d: i % 4 ? 'M0 -39v3.5' : 'M0 -39v7', strokeWidth: i % 4 ? 1.2 : 2,
+      transform: 'rotate(' + (i * 10 - 130) + ')',
+    })),
+    h('circle', { r: 6, strokeWidth: 3 }),
+    h('path', { d: 'M-4-4 17-31 5 1Z', fill: 'currentColor', stroke: 'none' }),
+    h('circle', { r: 56, opacity: .5 })
+  ) : h('g', { transform: 'rotate(-12)' },
+    Array.from({ length: 10 }, (_, i) => h('path', {
+      key: i, d: 'M-13-40L-9-41 -7.5-52.5H7.5L9-41 13-40', strokeWidth: 3,
+      transform: 'rotate(' + (i * 36) + ')',
+    })),
+    h('circle', { r: 33, strokeWidth: 1.5 }),
+    h('circle', { r: 23, strokeWidth: 6 }),
+    h('circle', { r: 16, strokeWidth: 1.5 })
+  ));
 }
 
 function TavernStartCards({ newTabOptions, onNewTab, pluginGroups }) {
@@ -50,19 +79,29 @@ function TavernStartCards({ newTabOptions, onNewTab, pluginGroups }) {
   const { PanelPage, Section, Grid } = tavernModernUi.UI;
   const h = React.createElement;
   const groups = tavernStartGroups(newTabOptions, pluginGroups);
-  return h(PanelPage, { className: 'dsh-tavern-start' }, groups.map(([title, options]) =>
-    h(Section, { key: options[0].id, title: tr(title), variant: 'settings' },
-      h(Grid, { className: 'dsh-tavern-start-grid', min: 124, gap: 0 }, options.map(option => {
+  return h(PanelPage, { className: 'dsh-tavern-start' }, groups.map(([title, options]) => {
+    const first = options[0].id;
+    const group = TAVERN_START_GROUPS.findIndex(([, ids]) => ids.includes(first));
+    const session = group === 0;
+    const library = group === 1 || group === 2;
+    const layout = session ? 'session' : library ? 'library' : 'list';
+    const columns = session ? Math.min(2, options.length) : options.length;
+    return h(Section, { key: first, title: tr(title), variant: session ? 'plain' : 'settings' },
+      h(Grid, {
+        className: 'dsh-tavern-start-grid', 'data-layout': layout, min: 124, gap: session ? 10 : 0,
+        style: session || library ? { gridTemplateColumns: 'repeat(' + columns + ', minmax(0, 1fr))' } : undefined,
+      }, options.map(option => {
         const label = tr(option.label);
         return h('button', {
           key: option.id, type: 'button', className: 'dsh-tavern-start-card',
           disabled: option.disabled === true, title: label, onClick: () => onNewTab(option.id),
         },
         h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernLauncherIcon(option)),
-        h('span', { className: 'dsh-tavern-start-label' }, label));
+        h('span', { className: 'dsh-tavern-start-label' }, label),
+        session && tavernSessionArt(option.id));
       }))
-    )
-  ));
+    );
+  }));
 }
 
 function registerTavernStartPage(ctx, slots) {
