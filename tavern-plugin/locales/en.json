@@ -5960,6 +5960,7 @@
   "playControls.fee335a9": "Running: {p0} (plugin {p1})",
   "playControls.ffe799c2": "Expand next actions",
   "playControls.fff156a3": "Clear incomplete reply",
+  "playControls.readingMode": "Reading mode",
   "playInteractionPanels.0751177a": "Append to input box",
   "playInteractionPanels.08f59dff": "Regenerating candidates…",
   "playInteractionPanels.11503005": "Polish not confirmed complete: {p0}",

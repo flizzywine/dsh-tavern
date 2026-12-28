@@ -5960,6 +5960,7 @@
   "playControls.fee335a9": "正在运行：{p0}（插件 {p1}）",
   "playControls.ffe799c2": "展开接下来的行动",
   "playControls.fff156a3": "清除未完成回复",
+  "playControls.readingMode": "阅读模式",
   "playInteractionPanels.0751177a": "追加到输入框",
   "playInteractionPanels.08f59dff": "正在重新生成候选项…",
   "playInteractionPanels.11503005": "精修未确认完成：{p0}",

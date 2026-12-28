@@ -7360,7 +7360,10 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] [cl
    按钮是什么情况」, ui:phone-composer-1220); widening the window brings it back. */
 html.dsh-fork-phone-play [data-windows-menu] { display: none !important; }
 @media (max-width: 767px) { body.dsh-tavern-shell-active [data-windows-menu] { display: none !important; } }
-/* ⋯ is the only entry in the top bar: ink, not the secondary grey of a desktop toolbar glyph (r2: 「看不到省略号」). */
+/* 全屏在宿主动作组中使用 order:2。组内两键同序，始终按 DOM 顺序紧邻显示。 */
+.dsh-tavern-reading-actions { display: inline-flex; align-items: center; flex: none; gap: var(--dsh-tavern-header-gap); }
+.dsh-tavern-reading-actions > .dsh-tavern-play-reader { order: 2; }
+/* Keep ⋯ legible beside the shortcuts. */
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] header .dsh-tavern-export-action[data-fork-more] { color: var(--fork-ink); font-size: var(--fork-fs-title); font-weight: 700; letter-spacing: 0; }
 
 /* The corner seat (right-panel toggle, reachable as ⋯ → 酒馆状态) is forced visible with !important by tavern.css (its phone-frame

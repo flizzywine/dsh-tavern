@@ -98,6 +98,50 @@ async function setup(t) {
 }
 
 const browser = { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 45000 }
+test('移动顶栏在快捷入口折叠、移除更多后仍能从全屏右侧进入阅读', browser, async t => {
+  const page = await setup(t)
+  await page.getByLabel('退出阅读模式').tap()
+  await page.addStyleTag({ content: source('../../lib/client-assets/theme.css') })
+  await page.addScriptTag({ content: [
+    source('features/conversation-header.js'), source('tab-icons.js'),
+    slice('modules/sidebar-start.js', 'const TAVERN_START_ICON_PATHS', 'function tavernStartGroups'),
+    slice('modules/sidebar-start.js', 'const TAVERN_HEADER_MOBILE_LIMIT', 'function tavernMobileHeader'),
+    slice('phone-play.js', 'const PHONE_ICONS', 'function phoneModFullscreenOn'),
+    slice('ui/message-frame.js', 'function nativeFullscreenElement', 'async function waitForTavernFrame'),
+    slice('features/play-controls.js', 'function useHeaderSession', 'const { HeaderItems: TavernHeaderItems }'),
+    `const TAVERN_MOBILE_QUERY = "(max-width: 1023px)";
+    document.documentElement.classList.add("dsh-fork-phone-play");
+    document.body.classList.add("dsh-tavern-shell-active");
+    props.root.dataset.dshForkSession = "play";
+    props.root.insertAdjacentHTML("afterbegin", '<header><div class="host_titleRow" style="display:flex;justify-content:flex-end"><div class="host_headerActions" style="width:88px">会话工具</div><div class="host_headerUtilities"></div></div></header>');
+    const h = React.createElement, sessions = {subagentAddress(){}};
+    const useTavernMobileHeader = () => true, useTavernSessionMode = () => "story", isPlayMode = mode => mode === "story";
+    const catalog = ["worldbooks", "presets", "resources", "skills"].map(id => ({id:"dsh-tavern:"+id,label:id}));
+    const useTavernHeaderCatalog = () => catalog, useTavernHeaderItems = () => ({items:catalog.map(c=>c.id)});
+    const {HeaderItems} = createTavernHeaderFeature({});
+    const {reader:canRead} = useHeaderSession("demo", sessions);
+    modules["react-dom/client"].createRoot(document.querySelector(".host_headerUtilities")).render(
+      h(HeaderItems, {sessionId:"demo", sessions, pinnedActions:canRead && h(TavernReadingActions,{sessionId:"demo"})}));
+    window.addEventListener("dsh-open-story-reader", event => { if(event.detail === props.sessionId) render(); });`
+  ].join('\n') })
+  const button = page.getByRole('button', { name: '阅读模式' })
+  const fullscreen = page.getByRole('button', { name: '全屏' })
+  const world = page.getByRole('button', { name: 'worldbooks' })
+  assert.notEqual(await button.locator('path').getAttribute('d'), await world.locator('path').getAttribute('d'))
+  for (const width of [390, 320, 390]) {
+    await page.setViewportSize({ width, height: 820 })
+    await page.waitForFunction(limit => document.querySelector('[data-tavern-header-limit]')?.dataset.tavernHeaderLimit === limit,
+      width === 320 ? '2' : '3')
+    const left = await fullscreen.boundingBox(), right = await button.boundingBox()
+    assert.ok(left.x >= 0 && left.x + left.width <= right.x && right.x + right.width <= width)
+    assert.ok(right.x - (left.x + left.width) <= 3)
+    await button.tap()
+    await page.getByLabel('退出阅读模式').waitFor()
+    assert.equal(await page.locator('header:has(.dsh-tavern-play-reader)').isVisible(), false)
+    await page.getByLabel('退出阅读模式').tap()
+  }
+})
+
 test('书页支持点按、横滑、跨楼、重排和续读，原貌沿用原来的卡片', browser, async t => {
   const page = await setup(t)
   const pageNo = () => page.getByLabel('本楼页码').innerText()

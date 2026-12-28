@@ -6681,7 +6681,7 @@ html[data-dsh-tavern-prose-indent] .dsh-tavern-assistant :is(.dsh-tavern-colored
    槽位（每格 42px = 40px 按钮 + 2px 间距）：
    142 = 标题行两处间距 4×2、标题簇内间距 10、宿主动作组（dsh-web-mobile 目录开关 28 + 全屏 40）68、
    角落按钮 40、标题下限 16（390px 实测，标题行无内边距；mobile-layout-browser 断言）。
-   （手机方向 A「极简游玩」，phone-play.js）：手机游玩会话去掉角落按钮（40），全屏收进 ⋯（动作组 68 → 28），
+   （手机方向 A「极简游玩」，phone-play.js）：手机游玩会话去掉角落按钮（40），全屏和阅读移到工具区按实际宽度另计（动作组 68 → 28），
    预算降到 58 = 4 + 10 + 28 + 16（没有角落按钮，标题行只剩一处间距；审计按两处算出 62，实测 58）；卡片模式、桌面与调试视图仍是 142。 */
 @media (max-width: 1023px), (pointer: coarse) {
   body.dsh-tavern-shell-active header:has([class*="_headerUtilities"]) [class*="_titleRow"] {
@@ -9234,7 +9234,7 @@ body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][ari
 
 /* 阅读模式使用当前会话的输入座与卡片。原貌仅替换顶栏。 */
 body:has([data-phase="active"] > .dsh-reader) :is(#desktop-pet-root, #desktop-pet-stage) { display: none !important; }
-[data-phase]:has(> :is(.dsh-reader, .dsh-reader-original)) :is(header:has([data-fork-more]), .dsh-tavern-immersive-wake, [data-mobile-nav="chat-jump"]) {
+[data-phase]:has(> :is(.dsh-reader, .dsh-reader-original)) :is(header:has(.dsh-tavern-play-reader, [data-fork-more]), .dsh-tavern-immersive-wake, [data-mobile-nav="chat-jump"]) {
   display: none !important;
 }
 [data-phase]:has(> .dsh-reader:not([data-writing])) [data-composer-seat] { visibility: hidden; }

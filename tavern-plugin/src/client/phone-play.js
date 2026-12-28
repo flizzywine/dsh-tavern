@@ -1,7 +1,7 @@
 // on a phone
-// (TAVERN_PHONE_PANEL_QUERY, ≤767px) in a play session with the debug view off, the top bar is the title and ⋯ only, and
+// (TAVERN_PHONE_PANEL_QUERY, ≤767px) in a play session with the debug view off, the top bar keeps fullscreen and reading beside the shortcuts, and
 // the composer is ＋ · input · send. Everything moved keeps its one implementation and is reached from there:
-// ⋯ → 酒馆状态 / 舞台 / BGM / 全屏 / 导出… and a last row with the model and context controls (dsh-tavern-ui fills the
+// ⋯ → 酒馆状态 / 舞台 / BGM / 导出… and a last row with the model and context controls (dsh-tavern-ui fills the
 // `tavern.play.readout` slot with the composer's own ModelControl and ComposerMetrics);
 // ＋ → the composer's round actions (候选项, Guide, 压缩上下文, 停止后台), 附件 (the host composer's file input) and, when
 // the latest player input can be edited, 编辑上一条输入 (that bubble's own edit button; the action rows stay hidden).
@@ -33,7 +33,7 @@ function holdPhonePlayClass() {
 
 const PHONE_ICONS = Object.freeze({
     status: "M4 4h16v16H4zM15 4v16",
-    book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+    reader: "M2 14l2-8q.5-2 2.5-2M22 14l-2-8q-.5-2-2.5-2M10 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm12 0a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM10 14q2-2 4 0",
     fullscreen: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
     exitFullscreen: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
     export: "M12 4v11M7 10l5 5 5-5M5 20h14",
@@ -148,7 +148,6 @@ function PhonePlayMoreItems(props) {
         !headerVisible.cardStage ? h(CardStageToggle, { sessionId: props.sessionId }) : null,
         stage && !headerVisible.bgm ? tavernStageBoundary((globalThis.__dshTavernT?.("common.d77bcb52") ?? "背景音乐"), h(BgmChat, { key: "bgm:" + props.sessionId, sessionId: props.sessionId, menu: true })) : null,
         !headerVisible.pluginTools ? h(TavernPluginHeaderTools, { sessionId: props.sessionId, menu: true }) : null,
-        props.readerItem,
         !headerVisible.fullscreen ? h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "fullscreen", onClick: function () { window.dispatchEvent(new CustomEvent("dsh-tavern-play-chrome", { detail: "toggle" })); } },
             phoneModIcon(full ? "exitFullscreen" : "fullscreen"), full ? (globalThis.__dshTavernT?.("common.a170c537") ?? "退出全屏") : (globalThis.__dshTavernT?.("common.93c44f6b") ?? "全屏")) : null,
         h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "export", "data-keep-open": "", "aria-haspopup": "menu", onClick: function () { setView("export"); } }, phoneModIcon("export"), (globalThis.__dshTavernT?.("common.aa093cf6") ?? "导出…")),

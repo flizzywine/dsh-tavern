@@ -40,7 +40,9 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
         // 或宿主动作组里多出的模式/状态 chip）。两项都不随快捷入口的折叠数量变化，不会来回抖动。
         function tavernHeaderMobileExtraWidth(row, node) {
             if (!row || !node) return 0;
-            let extra = 0;
+            // 全屏和阅读在快捷列表之外，先扣除整组实际宽度及其与列表的间距。
+            const pinned = node.querySelector(".dsh-tavern-reading-actions");
+            let extra = pinned ? pinned.offsetWidth + (parseFloat(window.getComputedStyle(node).columnGap) || 0) : 0;
             const utilities = node.closest("[class*=\"_headerUtilities\"]");
             if (utilities) {
                 const siblings = utilities.querySelectorAll(".fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle, [data-session-panel-toggle]");
@@ -52,7 +54,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             const actions = row.querySelector("[class*=\"_headerActions\"]");
             if (actions) {
                 const actionWidth = Math.max(actions.scrollWidth || 0, actions.offsetWidth || 0);
-                // 基础固定预算已覆盖全屏按钮（32–40px）；超过 44px 的部分来自额外宿主/插件 chip。
+                // 标题区的基础预算已包含一颗宿主按钮，额外的 chip 另计。
                 if (actionWidth > 44) extra += actionWidth - 44;
             }
             return extra;
@@ -185,12 +187,15 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                             limit: TAVERN_HEADER_MOBILE_LIMIT,
                             reserveMore: !mergeMoreInExport
                         });
-                        if (capacity !== mobileLimit) setMobileLimit(capacity);
+                        setMobileLimit(capacity);
                     });
                 }
                 syncCapacity();
                 const node = host.current;
                 const row = node && node.closest ? node.closest("[class*=\"_titleRow\"]") : null;
+                const resize = row && typeof ResizeObserver === "function" ? new ResizeObserver(syncCapacity) : null;
+                if (resize) resize.observe(row);
+                else window.addEventListener("resize", syncCapacity);
                 let observer = null;
                 if (row && typeof MutationObserver === "function") {
                     observer = new MutationObserver(function (records) {
@@ -203,25 +208,10 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 return function () {
                     window.cancelAnimationFrame(frame);
                     if (observer) observer.disconnect();
+                    if (resize) resize.disconnect();
+                    else window.removeEventListener("resize", syncCapacity);
                 };
-            }, [mobile, mobileLimit, folded.join("|"), visible.join("|"), mergeMoreInExport]);
-            React.useEffect(function () {
-                if (!mobile) return undefined;
-                let timer = 0;
-                function onResize() {
-                    window.clearTimeout(timer);
-                    // 旋屏后回到上限重算，不该一直停在横屏时收窄的结果。
-                    setMobileLimit(TAVERN_HEADER_MOBILE_LIMIT);
-                    timer = window.setTimeout(function () { setMobileLimit(TAVERN_HEADER_MOBILE_LIMIT); }, 0);
-                }
-                window.addEventListener("resize", onResize);
-                window.addEventListener("orientationchange", onResize);
-                return function () {
-                    window.clearTimeout(timer);
-                    window.removeEventListener("resize", onResize);
-                    window.removeEventListener("orientationchange", onResize);
-                };
-            }, [mobile]);
+            }, [mobile, visible.join("|"), mergeMoreInExport, Boolean(props.pinnedActions)]);
             React.useEffect(function () {
                 if (!context && !more) return undefined;
                 function close(event) {
@@ -329,6 +319,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 "data-tavern-header-limit": mobile ? mobileLimit : "",
                 "data-tavern-header-merged": mergeMoreInExport ? "export" : ""
             },
+            props.pinnedActions,
             orderedVisible.map(item),
             !mergeMoreInExport && foldedEntries.length ? h("div", { className: "dsh-tavern-more-actions dsh-tavern-header-more" },
                 h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-header-more-button", "data-tavern-header-trigger": "more", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), "aria-haspopup": "menu", "aria-expanded": Boolean(more), title: (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), onClick: function (event) {
