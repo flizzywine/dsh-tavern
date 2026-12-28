@@ -1,0 +1,122 @@
+name: Plugin API checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/plugin-api-checks.yml'
+      - 'tavern-plugin/lib/plugin-api.js'
+      - 'tavern-plugin/lib/host/plugin-api-bridge.js'
+      - 'tavern-plugin/lib/index.js'
+      - 'tavern-plugin/lib/http/routes.js'
+      - 'tavern-plugin/lib/domain/plugin-history-policy.js'
+      - 'tavern-plugin/lib/domain/history-window.js'
+      - 'tavern-plugin/lib/domain/chat-request-projection.js'
+      - 'tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
+      - 'tavern-plugin/lib/domain/turn-guides.js'
+      - 'tavern-plugin/lib/domain/plugin-image-catalog.js'
+      - 'tavern-plugin/lib/domain/plugin-media.js'
+      - 'tavern-plugin/lib/domain/plugin-media-views.js'
+      - 'tavern-plugin/lib/domain/plugin-turns.js'
+      - 'tavern-plugin/lib/domain/plugin-text-segments.js'
+      - 'tavern-plugin/lib/domain/scene-illustration.js'
+      - 'tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-director.js'
+      - 'tavern-plugin/packages/dsh-tavern-stage/lib/module.js'
+      - 'tavern-plugin/src/client/features/assistant-renderer.js'
+      - 'tavern-plugin/src/client/features/plugin-extensions.js'
+      - 'tavern-plugin/src/client/features/reply-observer.js'
+      - 'tavern-plugin/src/client/modules/reply-reveal.js'
+      - 'tavern-plugin/src/client/inline-field.js'
+      - 'tavern-plugin/src/client/ui/message-frame.js'
+      - 'tavern-plugin/src/client/runtime/helper-host.js'
+      - 'tavern-plugin/lib/client-assets/tavern.css'
+      - 'tavern-plugin/lib/client.js'
+      - 'bin/build-tavern-client.mjs'
+      - 'bin/build-interface-skin-client.mjs'
+      - 'tests/interface-skin-line-endings.test.mjs'
+      - 'tests/fixtures/client-vm.mjs'
+      - 'tests/plugin-api.test.mjs'
+      - 'tests/plugin-guide-api.test.mjs'
+      - 'tests/history-policy.test.mjs'
+      - 'tests/plugin-image-catalog.test.mjs'
+      - 'tests/plugin-media-streaming-anchors.test.mjs'
+      - 'tests/browser/tavern-gallery-provider-browser-smoke.mjs'
+      # The manual-direction smoke reads the bundled client plus the shared illustration UI above.
+      - 'tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs'
+      - 'tests/fixtures/browser-react.mjs'
+      - 'tavern-plugin/packages/dsh-tavern-image-bundled/client.js'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+
+concurrency:
+  group: plugin-api-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  plugin-api:
+    name: Plugin API and shared host regressions
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.8.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.12.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check the shared plugin contracts
+        run: >-
+          node --test tests/plugin-api.test.mjs tests/plugin-guide-api.test.mjs tests/history-policy.test.mjs
+          tests/scene-image-gallery.test.mjs tests/scene-image-frontend.test.mjs tests/stage-image-outfits.test.mjs
+          tests/plugin-image-catalog.test.mjs tests/bundled-image-character-library.test.mjs
+          tests/plugin-media-streaming-anchors.test.mjs
+          tests/browser/tavern-gallery-provider-browser-smoke.mjs
+      - name: Check shared client changes
+        id: client
+        shell: bash
+        run: |
+          # The PR merge commit's first parent is the base used by the checked-out code.
+          generated=$(git diff --no-renames --name-only HEAD^ HEAD -- \
+            .github/workflows/plugin-api-checks.yml tavern-plugin/lib/client.js \
+            bin/build-tavern-client.mjs bin/build-interface-skin-client.mjs \
+            tests/interface-skin-line-endings.test.mjs)
+          if [[ -n "$generated" ]]; then
+            node bin/build-tavern-client.mjs --check
+            node --test tests/interface-skin-line-endings.test.mjs
+          fi
+          illustration=$(git diff --no-renames --name-only HEAD^ HEAD -- \
+            .github/workflows/plugin-api-checks.yml tavern-plugin/lib/client-assets/tavern.css \
+            tavern-plugin/src/client/features/assistant-renderer.js \
+            tavern-plugin/src/client/features/plugin-extensions.js \
+            tavern-plugin/src/client/modules/reply-reveal.js tavern-plugin/src/client/inline-field.js \
+            tavern-plugin/src/client/ui/message-frame.js tavern-plugin/src/client/runtime/helper-host.js)
+          if [[ -n "$illustration" ]]; then
+            echo 'scenario=true' >> "$GITHUB_OUTPUT"
+          fi
+          manual=$(git diff --no-renames --name-only HEAD^ HEAD -- \
+            tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs \
+            tests/fixtures/browser-react.mjs tavern-plugin/packages/dsh-tavern-image-bundled/client.js \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml)
+          if [[ -n "$illustration$manual" ]]; then
+            echo 'manual=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install Chromium for shared illustration UI
+        if: steps.client.outputs.manual == 'true'
+        shell: bash
+        run: |
+          (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
+          pnpm exec playwright install --with-deps chromium
+      - name: Check illustration placement in Chromium
+        if: steps.client.outputs.scenario == 'true'
+        run: node tests/browser/bundled-image-scenarios-browser-smoke.mjs
+      - name: Check manual illustration direction in Chromium
+        if: steps.client.outputs.manual == 'true'
+        run: node tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs
