@@ -3,7 +3,8 @@ name: Memory Benchmark
 on:
   pull_request:
     branches: [main]
-    paths:
+    paths: &memory_paths
+      # Measurement, native fixtures, and the host-backed verdict test.
       - .github/workflows/memory-benchmark.yml
       - scripts/memory-benchmark.mjs
       - scripts/memory-benchmark/**
@@ -11,28 +12,88 @@ on:
       - tests/fixtures/conversation-initialization-native.mjs
       - tests/fixtures/dsh-session-boot.mjs
       - tests/fixtures/host-runtime-preload.mjs
-      - tavern-plugin/**
-      - bin/build-*.mjs
+      - tests/fixtures/host-session-patch-preload.mjs
+      - bin/test-tavern.mjs
+      - bin/test-runtime.mjs
+      - bin/launcher-environment.mjs
+      - bin/plugin-dependencies.mjs
+      - bin/desktop-host-paths.mjs
+      - bin/official-desktop-runtime.cjs
+      - bin/dsh-compatibility.mjs
+      - bin/dependency-fingerprint.mjs
+      - bin/runtime-dependencies.mjs
+      - bin/portable-fs.mjs
+      - bin/service-address.mjs
+      - bin/installation-process.mjs
+      - bin/installation-state.cjs
+      - config/dsh-compatibility.json
+      # Native workloads and browserPages' full Tavern profile, including client assets.
+      - tavern-plugin/package.json
+      - tavern-plugin/cordis.patch.yml
+      - tavern-plugin/lib/**
+      - bin/update-diagnostics.mjs
+      - bin/system-proxy.mjs
+      - bin/update-state.mjs
+      - bin/installation-receipt.mjs
+      - bin/desktop-update-preflight.mjs
+      - bin/download.cjs
+      - bin/service-process-identity.mjs
+      - tavern-plugin/src/client/**
+      - tavern-plugin/shared/**
+      - tavern-plugin/locales/**
+      - tavern-plugin/prompts/**
+      - tavern-plugin/presets/**
+      - tavern-plugin/mods/**
+      - tavern-plugin/packages/dsh-presentation-protocol/**
+      - tavern-plugin/packages/dsh-tavern-card-memory/**
+      - tavern-plugin/packages/dsh-tavern/lib/proxy-environment.mjs
+      - tavern-plugin/packages/dsh-tavern/lib/quit.mjs
+      - tavern-plugin/packages/dsh-tavern/lib/windows-cim-process.mjs
+      - tavern-plugin/packages/dsh-tavern-stage/**
+      - tavern-plugin/packages/dsh-dream-skin/**
+      - tavern-plugin/packages/dsh-web-mobile/**
+      - tavern-plugin/packages/dsh-tavern-remote/package.json
+      - tavern-plugin/packages/dsh-tavern-remote/cordis.patch.yml
+      - tavern-plugin/packages/dsh-tavern-remote/lib/**
+      - tavern-plugin/packages/dsh-asset-library/package.json
+      - tavern-plugin/packages/dsh-asset-library/cordis.patch.yml
+      - tavern-plugin/packages/dsh-asset-library/lib/**
+      - tavern-plugin/packages/dsh-tavern-tts/package.json
+      - tavern-plugin/packages/dsh-tavern-tts/cordis.patch.yml
+      - tavern-plugin/packages/dsh-tavern-tts/lib/**
+      # Shared image prompt imports and build:client inputs for the optional image plugin.
+      - tavern-plugin/packages/dsh-tavern-image-bundled/package.json
+      - tavern-plugin/packages/dsh-tavern-image-bundled/build.mjs
+      - tavern-plugin/packages/dsh-tavern-image-bundled/src/client/**
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/client/transport.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-image-tool.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-strategy-options.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-provider-capabilities.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/job-limits.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/library-prompts.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/outfit-parts.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/planner.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/prompt-*.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/story-prompt.js
+      - tavern-plugin/packages/dsh-tavern-image-bundled/lib/template-modules.js
+      # Both revisions install locked dependencies and rebuild the clients.
+      - bin/build-image-client.mjs
+      - bin/build-tavern-client.mjs
+      - bin/build-interface-skin-client.mjs
+      - bin/build-web-mobile.mjs
+      - bin/lib/client-export-guard.mjs
+      - bin/lib/css-syntax-guard.mjs
       - config/cli-runtime/package*.json
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
+      - patches/**
+      - '!tavern-plugin/**/README*.md'
+      - '!tavern-plugin/**/AGENTS.md'
+      - '!tavern-plugin/packages/*/tests/**'
   push:
     branches: [main]
-    paths:
-      - .github/workflows/memory-benchmark.yml
-      - scripts/memory-benchmark.mjs
-      - scripts/memory-benchmark/**
-      - tests/memory-benchmark.test.mjs
-      - tests/fixtures/conversation-initialization-native.mjs
-      - tests/fixtures/dsh-session-boot.mjs
-      - tests/fixtures/host-runtime-preload.mjs
-      - tavern-plugin/**
-      - bin/build-*.mjs
-      - config/cli-runtime/package*.json
-      - package.json
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
+    paths: *memory_paths
   workflow_dispatch:
     inputs:
       mode:
