@@ -81,9 +81,10 @@ function installStageFrontend(ctx, signals, registrations) {
         sessions: ctx.sessions, views: liveTavernView,
         runtime: {
             read: ({workbench}) => rpc(workbench ? 'prepareStageWorkbench' : 'getStageRuntimeStatus', {}),
-            subscribe: (changed, wake) => signals.subscribe('plugin:dsh-tavern-stage', 'plugin-lifecycle', changed, wake, wake)
+            subscribe: (changed, wake, reconnect) => signals.subscribe('plugin:dsh-tavern-stage', 'plugin-lifecycle', changed, wake, reconnect)
         },
-        load: () => import('/api/dsh-tavern/client-assets/stage-client.mjs'),
+        // WebKit remembers failed imports in this document. A fragment changes only the module key, not the HTTP request.
+        load: attempt => import('/api/dsh-tavern/client-assets/stage-client.mjs' + (attempt ? '#retry-' + attempt : '')),
         install: plugin => ctx.plugin(plugin),
         report
     });
