@@ -85,13 +85,13 @@ async function dismissNotice() {
 const PICKER_BTN_RE = /选择人物卡.*新开游玩|Select Character Card.*New Playthrough/
 async function openDrawer() {
   const picker = page.getByRole('button', { name: PICKER_BTN_RE }).filter({ visible: true }).first()
-  const toggle = page.getByRole('button', { name: '切换会话', exact: true })
+  const toggle = page.locator('[data-sidebar-opener], [title="展开侧栏"]').filter({ visible: true }).first()
   await picker.or(toggle).first().waitFor()
   if (await toggle.isVisible() && !await picker.isVisible()) await toggle.click()
   await picker.waitFor()
 }
 async function storyVisible(text) {
-  const reader = page.getByRole('region', { name: '故事正文' })
+  const reader = page.locator('[data-conversation-scroll]').filter({ visible: true }).first()
   await reader.getByText(text).first().waitFor()
   if (/StatusPlaceHolderImpl/i.test(await reader.innerText())) throw Error('正文中残留状态栏占位符')
 }
@@ -137,7 +137,7 @@ try {
   await step('冷启动（已解压）', async () => { const r = await launchAndWait(120000); return { bootMs: r.ms } })
   await step('连上 APK 内的 WebView', async () => {
     ({ browser, page } = await connectWebView()); watch(page)
-    const ready = page.getByRole('button', { name: '切换会话' }).or(page.getByRole('button', { name: PICKER_BTN_RE }))
+    const ready = page.locator('[data-sidebar-opener], [title="展开侧栏"]').or(page.getByRole('button', { name: PICKER_BTN_RE }))
     const cont = page.getByRole('button', { name: /^(Continue|继续)$/ })
     await Promise.race([cont.waitFor(), ready.filter({ visible: true }).first().waitFor()])
     const ua = await page.evaluate(() => navigator.userAgent)
@@ -172,7 +172,7 @@ try {
     ;({ browser, page } = await connectWebView()); watch(page)
     await dismissNotice()
     // A directory preview can contain the entire reply. Reopen the actual saved game.
-    const reader = page.getByRole('region', { name: '故事正文' })
+    const reader = page.locator('[data-conversation-scroll]').filter({ visible: true }).first()
     const saved = page.getByRole('button', { name: 'E2E 奖励验收', exact: true })
     const group = page.locator('.dt-directory-group > button[aria-expanded=false]').filter({ hasText: 'E2E 奖励验收' })
     await reader.or(saved).or(group).first().waitFor()
@@ -183,23 +183,21 @@ try {
     await storyVisible('你获得了十枚金币。')
     return { bootMs: r.ms }
   })
-  await step('局内切换纸张和暗色，系统返回后保留草稿，恢复默认', async () => {
-    const click = name => page.getByRole('button', { name, exact: true }).click()
-    const input = page.getByLabel('输入行动')
+  await step('宿主工作台切换外观后保留草稿', async () => {
+    const input = page.locator('[data-composer-card] :is(textarea, [contenteditable=true])').filter({ visible: true }).first()
     await input.fill('保留这条草稿')
     await input.blur()
-    await click('切换外观')
-    for (const [name, color] of [['纸张', 'rgb(250, 249, 245)'], ['暗色', 'rgb(21, 21, 23)']]) {
-      await click(name)
-      await page.waitForFunction(expected => getComputedStyle(document.querySelector('.dt-mobile')).backgroundColor === expected, color)
+    await page.locator('[data-sidebar-right-toggle]').filter({ visible: true }).first().click()
+    const start = page.getByRole('button', { name: '外观与主题' }).filter({ visible: true }).first()
+    if (!await start.isVisible()) await page.locator('[data-dsh-dock-action="add"]').filter({ visible: true }).first().click()
+    await start.click()
+    for (const [name, theme] of [['纸张', 'paper'], ['暗色', 'dark'], ['恢复默认外观', 'default']]) {
+      await page.getByRole('button', { name, exact: true }).filter({ visible: true }).first().click()
+      await page.locator('style[data-tavern-appearance="' + theme + '"]').waitFor({ state: 'attached' })
       await page.screenshot({ path: join(OUT, name + '.png') })
     }
-    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-    await page.getByRole('button', { name: '切换外观' }).waitFor()
-    if (await input.inputValue() !== '保留这条草稿') throw new Error('返回时草稿丢失')
-    await click('切换外观')
-    await click('恢复默认外观')
-    await click('返回对话')
+    await page.locator('[data-sidebar-right-open] [data-sidebar-right-toggle]').first().click()
+    if (await input.evaluate(el => el.value ?? el.textContent) !== '保留这条草稿') throw Error('返回时草稿丢失')
     await input.fill('')
     await storyVisible('你获得了十枚金币。')
   })

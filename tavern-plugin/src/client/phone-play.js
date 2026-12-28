@@ -1,12 +1,4 @@
-// on a phone
-// (TAVERN_PHONE_PANEL_QUERY, ≤767px) in a play session with the debug view off, the top bar keeps fullscreen and reading beside the shortcuts, and
-// the composer is ＋ · input · send. Everything moved keeps its one implementation and is reached from there:
-// ⋯ → 酒馆状态 / 舞台 / BGM / 导出… and a last row with the model and context controls (dsh-tavern-ui fills the
-// `tavern.play.readout` slot with the composer's own ModelControl and ComposerMetrics);
-// ＋ → the composer's round actions (候选项, Guide, 压缩上下文, 停止后台), 附件 (the host composer's file input) and, when
-// the latest player input can be edited, 编辑上一条输入 (that bubble's own edit button; the action rows stay hidden).
-// While a phone play session is mounted <html> carries `dsh-fork-phone-play`; theme.css 「phone play」 hides the moved
-// chrome only under it, so card sessions, the desktop and the debug view look as before.
+// Fold crowded header actions into the same overflow menu on narrow screens.
 const PHONE_PLAY_CLASS = "dsh-fork-phone-play";
 function phoneModQuery() { return typeof window !== "undefined" && window.matchMedia ? window.matchMedia(TAVERN_PHONE_PANEL_QUERY) : null; }
 function usePhoneWidth() {
@@ -120,7 +112,7 @@ function phoneModMenuKeys(event) {
 }
 
 // 手机游玩态下唯一的 ⋯ 菜单：按顶栏当前实际可见状态动态去重（顶栏已有 [|] / [ ] / 舞台 / BGM 时不再重复列出），
-// 随后分组展示被折叠的自定义快捷页面、顶栏设置…，以及底部 readout 行。
+// 随后分组展示被折叠的自定义快捷页面、顶栏设置…，以。
 function PhonePlayMoreItems(props) {
     const h = React.createElement;
     const live = useLiveTavernView(props.sessionId), stage = live && live.view && live.view.stage && live.view.stage.stage === true;
@@ -166,14 +158,5 @@ function PhonePlayMoreItems(props) {
                 role: "menuitem",
                 "data-fork-phone-item": "header-settings",
                 onClick: function () { props.onOpenHeaderSettings(); }
-            }, phoneModIcon("settings"), (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…"))) : null,
-        h(PhoneReadoutRow, { renderSlot: props.renderSlot }));
-}
-// The last row of ⋯ at phone width: the composer's model and context controls (the slot tavern.play.readout, filled by a UI plugin).
-function PhoneReadoutRow(props) {
-    const h = React.createElement;
-    const readout = props.renderSlot ? props.renderSlot("tavern.play.readout", {}) : null;
-    return readout ? h(React.Fragment, null,
-        h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
-        h("div", { className: "fork-phone-readout", "data-keep-open": "" }, readout)) : null;
+            }, phoneModIcon("settings"), (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…"))) : null);
 }

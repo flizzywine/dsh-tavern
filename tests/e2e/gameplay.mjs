@@ -260,14 +260,6 @@ try {
       name: ${JSON.stringify(join(source,'tests/e2e/stage-lifecycle-host.mjs'))}
 `)
     }
-    if (process.argv.includes('--mobile-panels')) {
-      await mkdir(data, { recursive: true })
-      for (const name of ['memory-book','plot-compass','fate-dice','story-director','narrative-damper']) {
-        const [installed] = installBundledTavernPlugins({ sourceRoot: source, dataRoot: data, profileDir: profile, packageName: 'dsh-tavern-' + name })
-        assert.equal(installed?.action, 'installed', name)
-        if (name === 'memory-book') await rm(join(data, 'plugins', 'dsh-tavern-memory-book', '.tavern-disabled'))
-      }
-    }
     if (memoryBookScenario) {
       const { dsh } = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'))
       await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'tavern', dsh }))
@@ -341,7 +333,7 @@ try {
           TAVERN_E2E_CONTEXT_AUDIT: foregroundCandidatesScenario || workbenchForkScenario || inlineOpeningScenario || process.argv.includes('--native-repair') || process.argv.includes('--failure-resilience') ? join(output, 'context-requests.jsonl') : '',
           TAVERN_E2E_LLM_MODULE: join(modules, '@deepseek-ai/dsh-llm/lib/index.js'),
           // Server card scripts are the default; ordinary scenarios keep exercising the page path.
-          DSH_TAVERN_SERVER_SCRIPTS: process.argv.includes('--server-scripts') || process.argv.includes('--mobile-shell') ? '1' : '0',
+          DSH_TAVERN_SERVER_SCRIPTS: process.argv.includes('--server-scripts') ? '1' : '0',
           ...(process.argv.includes('--server-scripts') ? { DSH_TAVERN_SCRIPT_LINGER_MS: '30000' } : {}),
           TAVERN_E2E_WRONG_GOLD: process.env.TAVERN_E2E_WRONG_GOLD || '' }, stdio: ['ignore', 'pipe', 'pipe']
       })
@@ -394,7 +386,7 @@ try {
       return {bootMs,openStarted,openSessionStarted}
     }
     browser = await chromium.launch({ headless: true, ...(stagePluginScenario ? {args:['--use-angle=swiftshader', '--enable-unsafe-swiftshader']} : {}) })
-    context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: process.env.TAVERN_E2E_LOCALE || (startupSmokeScenario ? 'en-US' : 'zh-CN'), ...(recoveryScenario || process.argv.includes('--mobile-shell') ? { hasTouch: true } : {}) })
+    context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: process.env.TAVERN_E2E_LOCALE || (startupSmokeScenario ? 'en-US' : 'zh-CN'), ...(recoveryScenario || process.argv.includes('--mobile-sidebar') ? { hasTouch: true } : {}) })
     context.setDefaultTimeout(timeout)
     if (!process.argv.includes('--settlement-performance')) await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
     if(stageAudioLifecycle)await context.addInitScript(installStageAudioProbe)
@@ -607,16 +599,13 @@ try {
     await page.getByText(report.card || 'E2E 奖励验收', { exact: true }).first().click()
     await page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).waitFor()
     await page.getByRole('dialog', { name: '选择人物卡开始游玩' }).waitFor({ state: 'hidden' })
-    if (inlineOpeningScenario || memoryBookScenario || process.argv.includes('--mobile-shell')) return
+    if (inlineOpeningScenario || memoryBookScenario) return
     if (process.argv.includes('--real-gameplay')) return
     await openStatus()
     await page.frameLocator('.dsh-tavern-status-runtime iframe.dsh-tavern-message-frame:not([aria-hidden="true"])')
       .locator('#e2e-gold').filter({ hasText: /^金币：0$/ }).waitFor()
   })
-  if (process.argv.includes('--mobile-shell')) {
-    const { checkMobileShell } = await import('./mobile-shell.mjs')
-    await checkMobileShell({ page, step, savedChat, output })
-  } else if (statusSectionScenario) {
+  if (statusSectionScenario) {
     await statusSectionPlacementChecks({ page, step, report })
     assert.deepEqual(errors, [])
     report.status = 'passed'

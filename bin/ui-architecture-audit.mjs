@@ -43,9 +43,6 @@ export function isContentSlotExempt(relPath) {
 
 function isGeneratedClientBundle(relPath) {
   if (relPath === 'tavern-plugin/lib/client.js') return true
-  // check:client verifies the standalone bundle and the kit's concatenated
-  // CSS byte for byte. Keep auditing the hand-written src/ui/mobile files.
-  if (/^tavern-plugin\/lib\/client-assets\/mobile\/app\.(?:js|css)$/.test(relPath)) return true
   if (/^tavern-plugin\/packages\/[^/]+\/lib\/client\.js$/.test(relPath)) return true
   if (/^tavern-plugin\/packages\/dsh-tavern-stage\/lib\//.test(relPath)) return true
   return false

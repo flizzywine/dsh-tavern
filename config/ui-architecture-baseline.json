@@ -68,11 +68,6 @@
       "hardcodedColors": 0,
       "highZIndex": 0
     },
-    "tavern-plugin/src/ui/mobile/mobile.css": {
-      "important": 0,
-      "hardcodedColors": 0,
-      "highZIndex": 0
-    },
     "tavern-plugin/src/ui/settings/Appearance.css": {
       "important": 0,
       "hardcodedColors": 0,

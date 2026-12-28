@@ -1456,7 +1456,7 @@ test('DSH 0.2.3-alpha.3 dual-compat CSS rules support [data-slot-item] wrappers 
   assert.ok(themeCss.includes('[data-slot="conversation.session.header.actions"] > .dsh-tavern-play-fullscreen,'))
   assert.ok(themeCss.includes('[data-slot="conversation.session.header.actions"] > [data-slot-item] > .dsh-tavern-play-fullscreen,'))
   assert.ok(themeCss.includes('[data-slot="conversation.session.header.utilities"] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),'))
-  assert.ok(themeCss.includes('[data-slot="conversation.session.header.utilities"] > [data-slot-item] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),'))
+  assert.ok(themeCss.includes('[data-slot="conversation.session.header.utilities"] > [data-slot-item] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip) { display: none !important; }'))
 
   // DSH 0.2.3-alpha.3+ compiles CSS Modules as `<hash>_markdown` (e.g. `G5Nw3G_markdown`, `yX2x5q_markdown`, no trailing underscore):
   // ensure `[class*="_markdown"]` is used everywhere so both legacy `_markdown_<hash>` and 0.2.3-alpha.4 `G5Nw3G_markdown` match.
@@ -1715,14 +1715,14 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
 
   const rootPkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(rootPkg.devDependencies['dsh-web-mobile'], undefined)
-  assert.match(rootPkg.scripts['check:client'], /dsh-tavern-mobile-shell\/build.mjs --check/)
-  const mobileClient = readFileSync(new URL('../tavern-plugin/lib/client-assets/mobile/app.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(rootPkg.scripts['check:client'], /dsh-tavern-mobile-shell/)
+  const hostClient = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   for (const retired of ['installSessionMenuDelete', 'createDrawerQuickSettingsTask', 'installTabletQuickSettings',
     'mobile-nav-file-upload', 'installComposerFilePicker', 'mobile-nav.session.delete']) {
-    assert.equal(mobileClient.includes(retired), false, retired)
+    assert.equal(hostClient.includes(retired), false, retired)
   }
-  for (const marker of ['dt-mobile-jump', 'dt-mobile-reader', 'dt-directory', 'data-conversation-scroll']) {
-    assert.ok(mobileClient.includes(marker), marker)
+  for (const marker of ['dsh-tavern-dock-actions', 'dt-directory', 'data-conversation-scroll']) {
+    assert.ok(hostClient.includes(marker), marker)
   }
 })
 

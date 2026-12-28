@@ -1,7 +1,7 @@
 import React from 'react'
 import { Alert, DisclosureRow, Inline, Spinner, Text } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
-import type { ChatCompactionPhase } from './adapter.ts'
+export type ChatCompactionPhase = 'running' | 'failed' | 'completed' | 'ended' | 'succeeded'
 
 const t = (key: string, fallback: string) => (globalThis as any).__dshTavernT?.(key) ?? fallback
 

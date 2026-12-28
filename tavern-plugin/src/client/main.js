@@ -81,7 +81,7 @@ window.__ModuleLoader__.load({
 
 		// @include foreground.js
 		// @include-domain mvu-visibility.js
-		// @include modules/mobile-shell.js
+		// @include modules/workbench-pages.js
 		// @include tab-icons.js
 		// @include settings-nav-icons.js
 		// @include mobile-settings-nav.js
@@ -484,7 +484,6 @@ window.__ModuleLoader__.load({
 
         const tavernSidebarOpens = new Map();
         function openTavernSidebarTab(ctx, seed, scope) {
-            if (typeof mobileRoute === "function" && mobileRoute(seed.type, seed.meta, scope.sessionId)) return Promise.resolve(true);
             const key = JSON.stringify([scope.sessionId, seed]);
             if (tavernSidebarOpens.has(key)) return tavernSidebarOpens.get(key);
             const operation = (async function () {
@@ -950,11 +949,6 @@ function clipReplayCore() {
 		function apply(ctx) {
 			// The Tavern profile switch page names itself by side from this flag.
 			window.__dshTavernLoaded = true;
-            // Only the authenticated Tavern root opts into the phone entry. Preserve deep links and the full UI escape hatch.
-            if (preferTavernPhoneEntry(window)) {
-                window.location.replace("/api/dsh-tavern/client-assets/mobile/index.html");
-                return;
-            }
 			const syncLocale = typeof ctx.get === "function" ? ctx.get("locale") : ctx.locale;
 			if (syncLocale) ctx.effect(() => attachTavernLocale(syncLocale), "dsh-tavern: i18n locale (sync)");
 			ctx.inject(["locale"], child => {
@@ -1170,7 +1164,7 @@ function clipReplayCore() {
 					}
 				};
 				ctx.effect(function () {
-					return tavernModernUi.mountGlobalOverlayHost(ReactDOMClient, modernBridge, mobileEnabled ? mobileAdapter(ctx) : undefined);
+					return tavernModernUi.mountGlobalOverlayHost(ReactDOMClient, modernBridge);
 				}, "dsh-tavern: modern ui overlay host");
 			}
 			if (typeof ctx.provide === "function") ctx.provide("tavernLauncherUi", {

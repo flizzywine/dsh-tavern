@@ -1,5 +1,3 @@
-import { MobileShell } from './mobile/MobileShell'
-import type { MobileAdapter } from './mobile/model'
 import React from 'react'
 import * as UI from '@dsh-tavern/ui'
 import {
@@ -40,14 +38,9 @@ import { ProviderRoutingSection } from './settings/ProviderRoutingSection.tsx'
 import { DecisionModelsSection } from './settings/DecisionModels.tsx'
 import * as vertex from './settings/VertexRegion.tsx'
 import { ContextCompactionSection } from './settings/ContextCompaction.tsx'
-import { ModelProvidersPage } from './mobile/ModelProvidersPage.tsx'
 import { AppearancePage, AppearanceRuntime, AppearanceDialog, AppearanceLink } from './settings/Appearance'
-import { HostPreferencesPage } from './mobile/HostPreferencesPage.tsx'
-import { MobileStageClientWait, MobileStageSurface } from './mobile/StageSurface.tsx'
-import { createPlatformBridge, resolveMediaUrl } from './mobile/platform.ts'
-import { CardHtmlFrame } from './chat/CardHtmlFrame.tsx'
-import { StoryTurnBody, StoryReasoningBox, StoryToolCallsView } from './chat/StoryTurnBody.tsx'
-import { MobilePersistentStatusRuntime, MobileCardAppDock } from './chat/CardRuntimePanels.tsx'
+export { resolveMediaUrl } from './platform'
+import { StoryReasoningBox, StoryToolCallsView } from './chat/StoryTurnBody.tsx'
 import {
   CompactionCheckpointUi,
   ManualCompactionStatusUi,
@@ -55,15 +48,13 @@ import {
 } from './chat/CompactionNodes.tsx'
 import {
   ReplyVersionNavUi,
-  SharedTurnActionBar,
   TurnOverflowMenuUi,
   TurnPopoverMenuUi,
   TurnReceiptTriggerUi,
   TurnRollbackToButtonUi,
   DesktopStoryRowActionsUi,
 } from './chat/TurnActionBar.tsx'
-import { BatchDeleteAction, ChatComposerDock, MessageDeletionDockUi, ChatJumpLatestUi, ComposerMoreMenuUi, MobileDockActionsToggleUi, StoryTranscriptErrorUi } from './chat/ComposerDock.tsx'
-import { FloorJumpMenu } from './chat/FloorJumpMenu.tsx'
+import { BatchDeleteAction, MessageDeletionDockUi, ChatJumpLatestUi, ComposerMoreMenuUi, MobileDockActionsToggleUi, StoryTranscriptErrorUi } from './chat/ComposerDock.tsx'
 import {
   TavernDamperClampedListUi,
   StoryFloorDamperPillUi,
@@ -154,30 +145,23 @@ export const settings = {
 }
 
 export const chat = {
-  CardHtmlFrame,
-  StoryTurnBody,
   StoryReasoningBox,
   StoryToolCallsView,
-  MobilePersistentStatusRuntime,
-  MobileCardAppDock,
   CompactionCheckpointUi,
   ManualCompactionStatusUi,
   CompactionStatusBannerUi,
   ReplyVersionNavUi,
-  SharedTurnActionBar,
   TurnOverflowMenuUi,
   TurnPopoverMenuUi,
   TurnReceiptTriggerUi,
   TurnRollbackToButtonUi,
   DesktopStoryRowActionsUi,
   BatchDeleteAction,
-  ChatComposerDock,
   MessageDeletionDockUi,
   ChatJumpLatestUi,
   ComposerMoreMenuUi,
   MobileDockActionsToggleUi,
   StoryTranscriptErrorUi,
-  FloorJumpMenu,
   TavernDamperClampedListUi,
   StoryFloorDamperPillUi,
   StoryFloorDamperPanelUi,
@@ -188,15 +172,6 @@ export const chat = {
   IllustrateInstructionsPanelUi,
   StoryVisibilityIconUi,
   HeaderSettingsDialogUi,
-}
-
-export const mobile = {
-  ModelProvidersPage,
-  HostPreferencesPage,
-  MobileStageClientWait,
-  MobileStageSurface,
-  createPlatformBridge,
-  resolveMediaUrl,
 }
 
 export const overlays = {
@@ -221,7 +196,6 @@ export const overlays = {
 export function mountGlobalOverlayHost(
   ReactDOM: { createRoot?: (el: Element) => { render: (node: React.ReactNode) => void; unmount: () => void } } | null,
   bridge: TavernClientBridge,
-  mobile?: MobileAdapter,
 ): () => void {
   setGlobalTavernBridge(bridge)
   if (typeof document === 'undefined' || !document.body || !ReactDOM?.createRoot) {
@@ -240,7 +214,6 @@ export function mountGlobalOverlayHost(
   root.render(
     <TavernUiRoot bridge={bridge} renderOverlayHost>
       <AppearanceRuntime />
-      {mobile ? <MobileShell api={mobile}/> : null}
     </TavernUiRoot>,
   )
   return () => {
@@ -267,6 +240,5 @@ export {
   HostJsonBlock,
 }
 export type { TavernClientBridge }
-export { MobileShell }
 
 export { SessionDirectory } from './directory/SessionDirectory'

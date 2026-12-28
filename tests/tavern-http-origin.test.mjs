@@ -270,7 +270,7 @@ test('舞台脚本 HTTP 资源仅在插件注册期间可用，保留旧 URL', a
   assert.equal((await call(handler, request)).status, 404)
 })
 
-test('独立移动页仅公开三个静态资源，禁止嵌入，不携带宿主客户端', async () => {
+test('旧手机书签只跳回宿主，旧脚本和样式不再提供', async () => {
   const handler = handle(createTavernClientAssets())
   const get = name => call(handler, { host: 'localhost:3081', url: '/api/dsh-tavern/client-assets/mobile/' + name })
   const html = await get('index.html')
@@ -278,12 +278,10 @@ test('独立移动页仅公开三个静态资源，禁止嵌入，不携带宿�
   assert.match(html.headers['Content-Type'], /^text\/html/)
   assert.match(html.headers['Content-Security-Policy'], /frame-ancestors 'none'/)
   assert.equal(html.headers['Referrer-Policy'], 'no-referrer')
-  assert.match(html.body, /src="\.\/app\.js"/)
-  const js = await get('app.js')
-  assert.equal(js.status, 200)
-  assert.match(js.headers['Content-Type'], /^text\/javascript/)
-  assert.doesNotMatch(js.body, /__ModuleLoader__|@deepseek-ai\/dsh-client-|TavernClientBridge|betterSidebar/)
-  assert.equal((await get('app.css')).status, 200)
+  assert.match(html.body, /http-equiv="refresh" content="0;url=\/"/)
+  assert.doesNotMatch(html.body, /<script/i)
+  assert.equal((await get('app.js')).status, 404)
+  assert.equal((await get('app.css')).status, 404)
   assert.equal((await get('app.js.map')).status, 404)
   assert.equal((await get('package.json')).status, 404)
 })

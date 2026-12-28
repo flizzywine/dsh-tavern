@@ -33,7 +33,7 @@ APK 阶段新发现并处理的：
 | --- | --- |
 | Termux 的 node 读 Termux 路径下的 CA 文件，APK 里没有 → **所有 HTTPS 校验失败**（真实模型调用必挂；命令行验证用固定输出模型没暴露） | `--use-bundled-ca`，并在 `NODE_OPTIONS` 里给继承环境的子进程也加上 |
 | PackageManager 只解出 `lib*.so`；Termux 库名带版本号 | `pack-jnilibs.py` 改名并改写引用 |
-| 移动端入口 | 使用内置 Thin Mobile Shell。打包前确认 Profile 和依赖目录均不含旧移动插件 |
+| 移动端入口 | 直接加载酒馆宿主客户端。打包前确认 Profile 和依赖目录均不含旧移动插件 |
 | Playwright 按 `ps -A \| grep <pid>` 反查 WebView 包名，会取到父进程号相同的 `libnode.so` | 验收脚本按 pid 选 WebView |
 
 ```sh
@@ -106,7 +106,7 @@ node android/native/apk-smoke.mjs            # 卸载 → 安装 → 验收；�
      - 平台：根依赖用 `--os=android --cpu=arm64 --cpu=x64 --cpu=wasm32`，sharp 只装 wasm 版。
      - 预加载补的平台差异：应用数据目录里的文件不能执行，`dsh` 之类 `#!/usr/bin/env node` 脚本改成用 libnode.so 运行，
        `pnpm` 命令映射到自带的 pnpm，`command -v node|pnpm` 探测直接放行，直接跑 DSH 的 `bin.js` 时补 `--expose-internals`。
-     - 安装器在 `DSH_TAVERN_MOBILE_LAYOUT=1` 时与 Android 宿主一样装 `dsh-web-mobile`（`bin/profile-configuration.mjs`）。
+     - Android 和命令行使用同一套酒馆界面，不安装额外的移动端插件。
   2. **整包更新**：DSH 运行时变了，或有 versionCode 更大的安装包 → 读发布信息 `dsh-tavern-native.json`（`build-apk.sh` 生成，
      随 APK 上传到 GitHub Release，默认地址 `releases/latest/download/dsh-tavern-native.json`）→ 流式下载并校验 SHA-256
      → PackageInstaller 覆盖安装。覆盖安装时，热更新过、比安装包自带的新、且依赖指纹相同的源码会保留。
@@ -227,11 +227,9 @@ node android/native/device-smoke.mjs        # 报告与截图在 output/native-p
 
 ## 会话目录
 
-手机竖屏登录后默认进入 Mobile Shell。首次开局由 APK 启动时的 DSH 部署配置指定应用私有 Documents 目录，既有工作区和用户配置保持原样。
+手机登录后直接进入酒馆。首次开局由 APK 启动时的 DSH 部署配置指定应用私有 Documents 目录，既有工作区和用户配置保持原样。
 
-手机浏览器和 APK 共用 React 抽屉。点故事页左上角或从左缘右滑打开，点会话切换，系统返回逐层关闭。没有当前会话时直接显示目录。搜索、预览、收藏、重命名、归档与批量操作使用同一套酒馆接口。启动页不再提供原生侧栏开关。
-
-从会话目录确认后可打开改卡和插件任务。网页管理浮层和历史记录，WebView 无可回退记录时调用页面返回钩子。启动页仍负责更新、救援和后台保活。
+手机浏览器、APK 和桌面共用会话侧栏。窄屏时从左上角展开，可直接切换会话、改卡或打开插件任务。启动页仍负责更新、救援和后台保活。
 
 ## 悬浮输入框（v3.7-rc11）
 

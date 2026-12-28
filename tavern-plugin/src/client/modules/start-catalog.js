@@ -139,14 +139,9 @@ function tavernHeaderMobileCapacity(itemCount, rowWidth, options) {
 // 标题行里「不归快捷入口」的固定开销，实测值（390px 视口）：
 //   标题行两处间距 4 + 4、标题簇内间距 10、宿主动作组（目录开关 28 + 全屏 40）68、
 //   角落按钮 40、标题至少留 16；标题行没有内边距（角落按钮在行内 flex 流里）。
-// （手机方向 A「极简游玩」）：手机游玩会话（调试视图关闭）没有角落按钮，全屏收进 ⋯（动作组 68 → 28），
-// 固定开销降到 58 = 4 + 10 + 28 + 16（角落按钮没了，标题行只剩一处间距；审计按两处估 62，390px 实测 58），
-// 由 tavern.css 在 html.dsh-fork-phone-play 下给出；卡片模式与桌面仍是 142。
-// CSS 变量 --dsh-tavern-header-fixed 是权威值，这里只是读不到时的同值后备。
 const TAVERN_HEADER_MOBILE_CHROME = 142;
-const TAVERN_HEADER_MOBILE_CHROME_PHONE_PLAY = 58;
 function tavernHeaderMobileChrome(row) {
-	const fallback = typeof document !== "undefined" && document.documentElement.classList.contains("dsh-fork-phone-play") ? TAVERN_HEADER_MOBILE_CHROME_PHONE_PLAY : TAVERN_HEADER_MOBILE_CHROME;
+	const fallback = TAVERN_HEADER_MOBILE_CHROME;
 	if (!row) return fallback;
 	const raw = window.getComputedStyle(row).getPropertyValue("--dsh-tavern-header-fixed");
 	const value = Number.parseFloat(raw);
@@ -317,36 +312,8 @@ function TavernStartCards({ newTabOptions, onNewTab, pluginGroups }) {
 
 
 // Adapt the shell's route IDs at the boundary. The launcher always sees desktop tab IDs.
-function TavernWorkbenchStart({ pages, onOpen, groups }) {
-  const options = pages.map(page => ({
-    id: page.launcherId || page.id, label: page.title, icon: page.icon, disabled: page.disabled,
-  }));
-  const routes = new Map(pages.map(page => [page.launcherId || page.id, page.id]));
-  return React.createElement(TavernStartCards, {
-    newTabOptions: options, pluginGroups: groups,
-    onNewTab: id => onOpen(routes.get(id)),
-  });
-}
-
 function useTavernHeaderItems() {
 	const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
 	const value = preferences && preferences.headerItems;
 	return value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT;
-}
-
-function TavernWorkbenchShortcuts({ pages, onOpen, sessionId, title }) {
-  const { items } = useTavernHeaderItems();
-  const routes = new Map(pages.map(page => [page.launcherId || page.id, page]));
-  const visible = [...new Set(items)].filter(id => id === "header:export" || routes.has(id));
-  if (!visible.length) return null;
-  return React.createElement('nav', { className: 'dt-header-shortcuts', 'aria-label': '顶栏快捷入口' },
-    visible.map(id => {
-      if (id === "header:export") return React.createElement(TavernShellExport, { key: id, sessionId, title });
-      const page = routes.get(id);
-      const label = typeof tavernTranslateText === 'function' ? tavernTranslateText(page.title) : page.title;
-      return React.createElement('button', {
-        key: id, type: 'button', title: label, 'aria-label': label, disabled: page.disabled,
-        onClick: () => onOpen(page.id),
-      }, tavernStartIcon(id, page, 18));
-    }));
 }

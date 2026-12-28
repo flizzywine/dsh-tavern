@@ -59,7 +59,6 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...result }) })
   })
   // These tests exercise host slots, including the full UI on touch devices.
-  if (pageSection !== 'mobile shell') await page.addInitScript(() => sessionStorage.setItem('tavern.shell.full', '1'))
   await page.goto('http://tavern.test/')
   if (desktopTheme) await installDesktopTheme(page)
   if (beforeRender) await page.evaluate(beforeRender)
@@ -92,17 +91,6 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     window.__tavernTestSlots = []
     const testSignals = new EventTarget()
     window.__tavernTestSignal = (id, kind) => testSignals.dispatchEvent(new Event(id + ':' + kind))
-    const mobileShell = section === 'mobile shell'
-    const stream = new EventTarget()
-    let snapshot = { running: false, chat: {} }
-    const binding = { session: {
-      subscribe(fn) { stream.addEventListener('change', fn); return () => stream.removeEventListener('change', fn) },
-      getSnapshot: () => snapshot
-    } }
-    window.__mobileReply = (text, running) => {
-      snapshot = { running, chat: { legacy: { partial: { blocks: [{ kind: 'text', text }] } } } }
-      stream.dispatchEvent(new Event('change'))
-    }
     const host = {
       inject(names, apply) {
         if (sidebarStart && names[0] === 'sidebarRightTabs') apply(host)
@@ -116,7 +104,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       provide(name, value) { services[name] = value; if (name === provided) Settings = () => value.render() },
       plugin(plugin) { return plugin.apply(stageCtx) },
       get(name) { if (name === 'sidebarRightTabs') return registry },
-      sessions: { ...(mobileShell ? { open() {}, binding: () => binding } : {}), subagentAddress() {}, list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} } },
+      sessions: { subagentAddress() {}, list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} } },
       betterSidebar: {
         registerTab(spec) {
           tabs.set(spec.id, spec)
@@ -140,7 +128,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
         testSignals.addEventListener(key, listener)
         return () => testSignals.removeEventListener(key, listener)
       } },
-      effect(run, label) { if (((section === "dsh-tavern: settings section" || section === "dsh-tavern: decision models on the models page" || section.startsWith("dsh-tavern: provider card extras for ")) && label === "dsh-tavern: modern ui overlay host") || (mobileShell && ['dsh-tavern: modern ui overlay host', 'dsh-tavern: conversation settings tab', 'dsh-tavern: Better Sidebar card library tab', 'dsh-tavern: Better Sidebar status tab'].includes(label)) || label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
+      effect(run, label) { if (((section === "dsh-tavern: settings section" || section === "dsh-tavern: decision models on the models page" || section.startsWith("dsh-tavern: provider card extras for ")) && label === "dsh-tavern: modern ui overlay host") || label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
       (sessionId && label === 'dsh-tavern: player personas tab') || (displayPreferences && label === 'dsh-tavern: global display preferences')) return run() },
       slots: { inject(name, run) { window.__tavernTestSlots.push(name); return run() }, register(spec, Component) {
         if (spec?.name !== 'settings.models.provider-card') { Settings = Component; return }
@@ -156,7 +144,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     }
     window.client.apply(host)
     window.__tavernTestUi = services.tavernUi
-    if (mobileShell || section === 'plugin workbench') return
+    if (section === 'plugin workbench') return
     if (section === 'opening form') Settings = window.__openingForm
     if (sidebarStart) services.tavernUi.registerStartGroup({ title: '舞台装置', tabs: ['dsh-asset-library:library'] })
     // A renamed or removed section would otherwise leave the test waiting forever.

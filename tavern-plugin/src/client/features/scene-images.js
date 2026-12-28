@@ -169,7 +169,7 @@
 									else if (event.nativeEvent.pointerType === "touch" && revealed !== shot.id) {
 										event.currentTarget.focus({ preventScroll: true }); setRevealed(shot.id);
 									} else openSceneImagePreview(shot.url, event.currentTarget, null, { urls: urls, index: urls.indexOf(shot.url), previews: true });
-								} }, h("img", { src: shot.url, alt: shot.version.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), loading: "lazy" })),
+								} }, h("img", { src: tavernModernUi.resolveMediaUrl(shot.url), alt: shot.version.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), loading: "lazy" })),
 								picking ? h("div", { className: "dsh-tavern-gallery-pick" }, h(tavernModernUi.UI.Checkbox, {
 									"aria-label": globalThis.__dshTavernT?.("sceneImages.6ad151b9", { p0: shot.item.turn }) ?? ("选择第 " + shot.item.turn + " 轮插图"),
 									checked: Boolean(picked[shot.id]), disabled: busy, onCheckedChange: checked => toggle(shot, checked)

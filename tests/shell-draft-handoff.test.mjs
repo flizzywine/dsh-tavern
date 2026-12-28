@@ -1,28 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { transform } from 'esbuild'
+import { sourceFunction } from './fixtures/source-function.mjs'
 
-test('仅在切换时暂存每局草稿，返回只恢复一次，发送未结束时禁止交接', async () => {
-  const source = await readFile(new URL('../tavern-plugin/src/ui/mobile/Drafts.ts', import.meta.url), 'utf8')
-  const { code } = await transform(source, { loader: 'ts', format: 'cjs' })
-  const store = new Map()
-  const { Drafts } = runInNewContext(code + '\nmodule.exports', { module: {}, sessionStorage: {
-    setItem: (key, value) => store.set(key, value), getItem: key => store.get(key), removeItem: key => store.delete(key),
-  } })
-  const drafts = new Drafts()
-  drafts.edit('a', '草稿一')
-  drafts.edit('b', '草稿二')
-  assert.equal(store.size, 0)
-  const sending = drafts.send('a', async () => { throw Error('送达状态未知') })
-  assert.throws(() => drafts.saveForReturn(), /正在发送/)
-  await sending
-  drafts.saveForReturn()
-  const restored = new Drafts()
-  restored.restore()
-  assert.equal(restored.get('a').text, '草稿一')
-  assert.equal(restored.get('b').text, '草稿二')
-  assert.equal(restored.get('a').pending, '')
+test('升级时只导入当前会话的旧草稿，不覆盖新输入、不重发', () => {
+  const source = readFileSync(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
+  const key = 'dsh-tavern.mobile.drafts.v1'
+  const store = new Map([[key, JSON.stringify([['a', '草稿一'], ['b', '草稿二']])]])
+  const restore = runInNewContext('(' + sourceFunction(source, 'restoreSavedTavernDraft') + ')', {
+    sessionStorage: { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+  })
+  const writes = []
+  const input = { setDraft: value => writes.push(value) }
+  restore('b', '当前输入', input)
+  restore('a', '', { setDraft() { throw Error('尚未就绪') } })
+  restore('a', '', input)
+  restore('a', '', input)
+  assert.deepEqual(writes, ['草稿一'])
+  assert.deepEqual(JSON.parse(store.get(key)), [['b', '草稿二']])
+  restore('b', '', input)
+  assert.deepEqual(writes, ['草稿一', '草稿二'])
   assert.equal(store.size, 0)
 })

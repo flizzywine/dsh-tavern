@@ -151,19 +151,15 @@
                     () => tavernBottomPanel.tabs(sidebar) ? (tavernBottomPanel.open(sidebar) ? "open" : "closed") : "");
                 // on a phone in play the ⋯ also holds the moved top-bar entries (phone-play.js).
                 const phone = usePhonePlay(props.sessionId, props.sessions);
-                // At phone width outside phone play (card session, debug view) the composer drops its model and
-                // context controls too (theme.css 「phone composer row」); ⋯ ends with the same readout row.
-                const phoneWidth = usePhoneWidth();
                 React.useEffect(function () {
                     setOpen(false);
                 }, [props.sessionId]);
                 React.useLayoutEffect(function () {
-                    if (open && phone && root.current) root.current.querySelectorAll(".dsh-tavern-more-menu button").forEach(function (node) { if (!node.closest(".fork-phone-readout")) node.setAttribute("role", "menuitem"); });
+                    if (open && phone && root.current) root.current.querySelectorAll(".dsh-tavern-more-menu button").forEach(function (node) { node.setAttribute("role", "menuitem"); });
                 });
                 React.useEffect(function () {
                     if (!open) return;
-                    // The readout's model and context popovers are portalled to <body>; using them keeps this menu open.
-                    function outside(event) { if (!root.current || !root.current.contains(event.target) && !event.target.closest?.(".fork-model-panel, .fork-metrics-popover, .fork-metrics-tooltip")) setOpen(false); }
+                    function outside(event) { if (!root.current?.contains(event.target)) setOpen(false); }
                     function escape(event) { if (event.key === "Escape") { setOpen(false); root.current?.querySelector("[aria-haspopup]")?.focus(); } }
                     document.addEventListener("pointerdown", outside, true);
                     document.addEventListener("keydown", escape);
@@ -216,7 +212,6 @@
                                 sessionId: props.sessionId,
                                 exportItems,
                                 extraItems: bottomItem,
-                                renderSlot: open ? props.renderSlot : null,
                                 openStatus: function () { props.openStatus(owner); },
                                 headerVisible: headerVisible,
                                 visibleHeaderIds: props.visibleHeaderIds,
@@ -224,8 +219,7 @@
                                 onActivateShortcut: props.onActivateShortcut ? function (targetId) { props.onActivateShortcut(targetId, root.current); } : null,
                                 onOpenHeaderSettings: props.onOpenHeaderSettings
                             })
-                            : React.createElement(React.Fragment, null, exportItems, bottomItem, nonPhoneShortcutItems, nonPhoneSettingsItem,
-                                phoneWidth ? React.createElement(PhoneReadoutRow, { renderSlot: open ? props.renderSlot : null }) : null)
+                            : React.createElement(React.Fragment, null, exportItems, bottomItem, nonPhoneShortcutItems, nonPhoneSettingsItem)
                     ));
             }
             TavernConversationExportAction.supportsMobileHeaderMerge = true;
@@ -1176,7 +1170,28 @@
 				React.createElement(tavernModernUi.chat.ChatJumpLatestUi, { visible: latest.away, onJump }));
 		}
 
-		function CandidateDockActions(props) {
+		function restoreSavedTavernDraft(id, draft, input) {
+            if (!id || draft !== "" || !input?.setDraft) return;
+            try {
+                const key = "dsh-tavern.mobile.drafts.v1";
+                const saved = JSON.parse(sessionStorage.getItem(key) || "[]");
+                if (!Array.isArray(saved)) return;
+                const entry = saved.find(row => Array.isArray(row) && row[0] === id && typeof row[1] === "string");
+                if (!entry) return;
+                input.setDraft(entry[1]);
+                const remaining = saved.filter(row => row !== entry);
+                if (remaining.length) sessionStorage.setItem(key, JSON.stringify(remaining));
+                else sessionStorage.removeItem(key);
+            } catch { /* Storage can be disabled. Keep the draft if the editor is not ready. */ }
+        }
+        function LegacyDraftImport({ sessionId, useInput, inputActions }) {
+            const draft = useInput(snapshot => snapshot?.draft);
+            React.useEffect(() => {
+                restoreSavedTavernDraft(sessionId, draft, inputActions);
+            }, [sessionId, inputActions]);
+            return null;
+        }
+        function CandidateDockActions(props) {
 			const address = props.sessions && props.sessions.subagentAddress(props.sessionId);
 			const ownerSessionId = address ? address.parentSessionId : props.sessionId;
 			const sessionMode = useTavernSessionMode(ownerSessionId);
@@ -1241,6 +1256,7 @@
 					h("div", { className: "dsh-tavern-dock-actions-primary" }, h(TavernStopBackgroundAction, { sessionId: ownerSessionId }))),
 				h(MobileDockActionsToggle, { open: mobileDockOpen, onToggle: toggleMobileDock })) : null;
 			return h(React.Fragment, null,
+                typeof props.useInput === "function" && h(LegacyDraftImport, props),
 				compactionStatus,
 				isCardWorkbench && linkedPlay.guideOpen && linkedPlay.linked && !linkedPlay.linked.missing ? h(WorkbenchGuideQueuePanel, {
 					queue: linkedPlay.guideQueue,
@@ -1571,7 +1587,7 @@
                 }),
             });
             ctx.effect(() => registerTab(ctx.betterSidebar, sessionPages.settings), "dsh-tavern: conversation settings tab");
-            if (!mobileEnabled) ctx.effect(() => registerTab(ctx.betterSidebar, {
+            ctx.effect(() => registerTab(ctx.betterSidebar, {
                 id: "dsh-tavern:appearance", title: "外观与主题", order: 90, single: true,
                 component: tavernModernUi.settings.AppearancePage
             }), "dsh-tavern: appearance tab");
@@ -1649,8 +1665,7 @@
                 }
             )), "dsh-tavern: 0.3.0+ read-only subagent header menu");
             ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
-                // the ⋯ menu's phone-play readout row (filled by dsh-tavern-ui with the composer's model and context controls).
-                { name: "conversation.session.header.utilities", id: "dsh-tavern-header-items", order: 80, children: { "tavern.play.readout": { kind: "list", scope: "session" } } },
+                { name: "conversation.session.header.utilities", id: "dsh-tavern-header-items", order: 80 },
                 function (props) {
                     const { mode, reader } = useHeaderSession(props.sessionId, ctx.sessions);
                     if (!mode) return null;

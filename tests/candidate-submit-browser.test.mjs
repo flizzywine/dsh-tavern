@@ -14,7 +14,7 @@ const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', im
 
 // Mount the shipped sidebar and dock. listSessions populates mode through the
 // real sidebar, so this exercises the registered click handler and HTTP client.
-async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrowser, viewport, hasTouch, completedChoices, savedChoices, choiceSession, trackSubmission } = {}) {
+async function mount(t, outcome, { mode = 'story', preferences, settings, browser: sharedBrowser, viewport, hasTouch, completedChoices, savedChoices, choiceSession, trackSubmission } = {}) {
   const browser = sharedBrowser || await chromium.launch({ headless: true })
   if (!sharedBrowser) t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', viewport, hasTouch })
@@ -68,7 +68,7 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
         appendPlayerInput: { saved: true },
         getActiveInterfaceSkin: { css: '' },
         getTavernSettings: { settings: {} }, // composer and sidebar preferences
-        getCandidatePreferences: { candidateDismissMode: 'after-send' },
+        getCandidatePreferences: preferences || { candidateDismissMode: 'after-send' },
         getCandidateGuidanceShortcuts: { shortcuts: { story: [] } },
         getChoices: method === 'getChoices' && generator ? { candidates: await generator.find(args) }
           : { candidates: savedChoices ?? (settings ? { choices: ['继续走近'] } : null) },
@@ -80,8 +80,7 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
     }
     await route.fulfill({ json: result })
   })
-  // Exercise the desktop slots even on a narrow touch viewport, which otherwise redirects to Pocket.
-  await page.goto('http://tavern.test/?tavernShell=full')
+  await page.goto('http://tavern.test/')
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};` })
   await page.addScriptTag({ content: clientSource })
@@ -136,7 +135,7 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
       const props = {
         sessionId: 'game', useSession: select => select({ running }), useInput: select => select({ draft }),
         useChat: select => select({ legacy: { nodes: [{ kind: 'assistant', messageId }] } }),
-        inputActions: { setDraft(value) { draft = value; composer.value = value } }
+        inputActions: { setDraft(value) { draft = value; composer.value = value }, submit(mode) { (window.submitted ||= []).push([mode, draft]) } }
       }
       root.render(React.createElement(React.Fragment, null,
         React.createElement(slots['dsh-tavern-candidate-actions'], props), React.createElement(slots['dsh-tavern-candidate-guide'], props),
@@ -462,3 +461,28 @@ for (const [outcome, contract] of [
     assert.deepEqual(errors, [])
   })
 }
+
+test('触屏与桌面首页直接使用同一宿主输入器，遵循直接发送与填入后收起偏好', async t => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  for (const hasTouch of [true, false]) {
+    for (const candidatePickMode of ['send', 'fill']) {
+      const { page, errors } = await mount(t, 'success', {
+        browser, hasTouch, viewport: { width: hasTouch ? 390 : 1200, height: 844 },
+        preferences: { candidatePickMode, candidateDismissMode: 'after-fill' },
+        completedChoices: [{ type: 'action', actor: '甲', text: '走到门前' }],
+      })
+      assert.equal(page.url(), 'http://tavern.test/')
+      await page.getByRole('button', { name: '生成候选项', exact: true }).click()
+      const choice = page.getByRole('button', { name: '走到门前' })
+      if (hasTouch) await choice.tap()
+      else await choice.click()
+      await choice.waitFor({ state: 'hidden' })
+      const draft = await page.locator('[data-composer-card] textarea').inputValue()
+      assert.match(draft, /走到门前/)
+      assert.deepEqual(await page.evaluate(() => window.submitted || []), candidatePickMode === 'send' ? [['queue', draft]] : [])
+      assert.deepEqual(errors, [])
+      await page.close()
+    }
+  }
+})

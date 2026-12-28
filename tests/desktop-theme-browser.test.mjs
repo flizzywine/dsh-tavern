@@ -111,7 +111,11 @@ test('本局设置在桌面右栏使用宿主字体和原生滚动条', { skip: 
     await page.setViewportSize({ width: dark ? 340 : 390, height: 782 })
     await setDesktopDark(page, dark)
     assert.ok(await page.locator('main .dt-page').first().evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth))
+    // Short windows must scroll even when the expanded controls fit at 782px.
+    await page.setViewportSize({ width: dark ? 340 : 390, height: 480 })
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight))
+    await page.setViewportSize({ width: dark ? 340 : 390, height: 782 })
     if (process.env.TAVERN_PLUGIN_SHOTS) {
       await page.screenshot({ path: process.env.TAVERN_PLUGIN_SHOTS + '/session-' + (dark ? 'dark' : 'light') + '.png', animations: 'disabled' })
     }

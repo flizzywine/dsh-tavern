@@ -117,7 +117,6 @@
 			const [initialResources, setInitialResources] = React.useState([]);
 			const [selectedInitialResources, setSelectedInitialResources] = React.useState({});
 			const [history, setHistory] = React.useState([]);
-			const [directoryLoaded, setDirectoryLoaded] = React.useState(false);
 			// "created"（默认，按创建时间固定排列）或 "recent"（最近回复优先）。
 			const [historyOrder, setHistoryOrder] = React.useState("created");
 			function reloadHistoryOrder(stillWanted) {
@@ -757,7 +756,6 @@
 					(!kinds || kinds.indexOf("sessions") >= 0 || kinds.indexOf("cards") >= 0) && call("listSessions").then(function (result) {
 						const sessions = result.sessions || [];
 						setHistory(sessions);
-						setDirectoryLoaded(true);
 						setTrustedCardMode(!result.capabilities || result.capabilities.trustedCardMode !== false); publishSessionModes(sessions);
 						tavernErrorHub.resolve((globalThis.__dshTavernT?.("sidebar.7a8a0e9d") ?? "左侧栏历史"));
 					}, function (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("sidebar.7a8a0e9d") ?? "左侧栏历史"), err); }),
@@ -1671,23 +1669,6 @@
 			// 只在首屏、且不在新建/待打开流程里时，直接打开最近游玩的那一局。
 			React.useEffect(function () {
 				if (sidebarStartupHandled) return;
-                // Consume a confirmed mobile handoff only after both lists have arrived.
-                if (!busy && directoryLoaded && workbenchTasksLoaded) {
-                    let request;
-                    try { request = JSON.parse(sessionStorage.getItem("tavern.directory.open")); } catch {}
-                    if (request) {
-                        sessionStorage.removeItem("tavern.directory.open");
-                        sidebarStartupHandled = true;
-                        const item = history.find(row=>row.sessionId===request.sessionId && row.mode==="card");
-                        const mode = item ? tavernSessionUiMode(item, pluginModeByTask) : request.mode;
-                        const plugin = typeof mode === "string" && mode.startsWith("task:") && pluginModeByTask.get(mode.slice(5));
-                        setUiMode(plugin ? mode : "card");
-                        if (item) void openSidebarConversation(item).catch(err=>setError(String(err)));
-                        else if (plugin) launchPluginMode(plugin);
-                        else openPicker();
-                        return;
-                    }
-                }
 				if (!workbenchTasksLoaded || !unarchivedHistory.length || !current) return;
 				if (busy || picking || pendingOpen) return;
 				if (history.some(function (item) { return item.sessionId === current; })) { sidebarStartupHandled = true; return; }
@@ -1697,7 +1678,7 @@
 				}, null);
 				if (!fallback) return;
 				openSessionWhenReady(fallback.sessionId).catch(function (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.cc7f4261", { p0: String(err && err.message || err) }) : ("打开上一局失败：" + String(err && err.message || err)))); });
-			}, [history, unarchivedHistory, current, busy, picking, pendingOpen, directoryLoaded, workbenchTasksLoaded]);
+			}, [history, unarchivedHistory, current, busy, picking, pendingOpen, workbenchTasksLoaded]);
 
 			async function switchToPlay(showPanel) {
 				playPrewarmRef.current.cancel();

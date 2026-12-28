@@ -45,7 +45,7 @@ export async function mobileSidebarChecks({ page, step, output, report }) {
     const back = page.locator('[data-sidebar-right-open] [data-sidebar-right-toggle]').first()
     if (await back.isVisible()) await back.click()
     await page.waitForTimeout(500)
-    await page.locator('[data-mobile-nav="toggle"]').filter({ visible: true }).first().click()
+    await page.locator('[data-sidebar-opener], [title="展开侧栏"]').filter({ visible: true }).first().click()
     await picker.first().waitFor()
     await page.screenshot({ path: join(output, 'mobile-drawer.png') })
     await picker.first().click()

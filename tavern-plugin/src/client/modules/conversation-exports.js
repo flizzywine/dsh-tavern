@@ -62,16 +62,3 @@ function conversationExportItems({ sessionId, sessions, title = "" }, setBusy) {
       description: (globalThis.__dshTavernT?.("playControls.140ec3fc") ?? "导出为 SillyTavern 兼容的 .jsonl 聊天记录（含时间戳与 MVU 变量）") },
   ];
 }
-function TavernShellExport({ sessionId, title }) {
-  const [busy, setBusy] = React.useState(false);
-  const { Dropdown, Icon } = tavernModernUi.UI;
-  const h = React.createElement;
-  const items = conversationExportItems({ sessionId, title }, setBusy);
-  return h(Dropdown, {
-    label: globalThis.__dshTavernT?.("common.18889679") ?? "导出",
-    icon: h(Icon, { name: "more", size: 18 }), iconOnly: true, variant: "ghost",
-    disabled: busy, align: "end",
-    items,
-    onSelect: id => items.find(item => item.id === id)?.run(),
-  });
-}

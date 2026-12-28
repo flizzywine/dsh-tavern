@@ -23,17 +23,7 @@ function registerTab(service, descriptor) {
         return typeof tavernTranslateText === "function" ? tavernTranslateText(baseTitle) : baseTitle;
     };
     let currentTitle = translateTitle();
-    function installTab(spec) {
-        const dispose = service.registerTab(spec);
-        if (typeof mobileEnabled === "undefined" || !mobileEnabled) return dispose;
-        const remove = mobilePages.add(typeof spec.icon === "function"
-            ? { ...spec, icon: ({ size }) => spec.icon(size) } : spec);
-        return function () {
-            remove();
-            if (typeof dispose === "function") dispose();
-        };
-    }
-    let disposeReg = installTab(baseTitle ? Object.assign({}, withIcon, { title: currentTitle }) : withIcon);
+    let disposeReg = service.registerTab(baseTitle ? Object.assign({}, withIcon, { title: currentTitle }) : withIcon);
     if (!baseTitle || typeof subscribeTavernLocale !== "function") return disposeReg;
     let disposed = false;
     const unsubLocale = subscribeTavernLocale(function () {
@@ -42,7 +32,7 @@ function registerTab(service, descriptor) {
         if (nextTitle === currentTitle) return;
         currentTitle = nextTitle;
         if (typeof disposeReg === "function") { try { disposeReg(); } catch (_) {} }
-        disposeReg = installTab(Object.assign({}, withIcon, { title: currentTitle }));
+        disposeReg = service.registerTab(Object.assign({}, withIcon, { title: currentTitle }));
         if (withIcon.id && typeof service.getSnapshot === "function" && typeof service.updateTab === "function") {
             try {
                 const snap = service.getSnapshot();

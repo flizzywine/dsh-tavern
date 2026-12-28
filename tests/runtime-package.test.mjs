@@ -24,7 +24,7 @@ required.push('tavern-plugin/lib/host/worldbook.js')
 const bundledWorldbooks = ['tavern-plugin/packages/dsh-tavern-image-bundled/世界书-通用生图规则.json', 'tavern-plugin/packages/dsh-tavern-image-bundled/世界书-角色与服装库.json']
 required.push('bin/bundled-scene-image-plugin.mjs', 'tavern-plugin/packages/dsh-tavern-image-bundled/package.json', 'tavern-plugin/packages/dsh-tavern-image-bundled/BUNDLED-VERSION.json', 'tavern-plugin/packages/dsh-tavern-image-bundled/cordis.patch.yml', 'tavern-plugin/packages/dsh-tavern-image-bundled/lib/index.js', 'tavern-plugin/packages/dsh-tavern-image-bundled/client.js', ...bundledWorldbooks)
 required.push('tavern-plugin/lib/domain/server-template-runtime.js', 'tavern-plugin/lib/domain/server-template-worker.js', 'tavern-plugin/lib/vendor/st-prompt-template/server-artifact/engine.js', 'tavern-plugin/lib/vendor/st-prompt-template/server-artifact/manifest.json')
-required.push(...['index.html', 'app.js', 'app.css'].map(file => 'tavern-plugin/lib/client-assets/mobile/' + file))
+required.push('tavern-plugin/lib/client-assets/mobile/index.html')
 required.push('tavern-plugin/lib/domain/card-export-settings.js', 'tavern-plugin/lib/domain/tavern-client-assets.js', 'tavern-plugin/lib/client-assets/tavern.css')
 required.push('bin/build-tavern-client.mjs', 'tavern-plugin/lib/optional-stage.js', 'tavern-plugin/lib/stage-switch.js', 'tavern-plugin/lib/asset-engine-settings-owner.js')
 required.push(...['bubble-line.cjs', 'widget-contracts.cjs', 'stage-page-index.cjs', 'mod-projection.cjs', 'stage-performance-kinds.cjs', 'stage-auto-timing.cjs', 'stage-widgets.cjs', 'widget-definitions.cjs', 'widgets/countdown.cjs', 'widgets/notification.cjs', 'widgets/note.cjs', 'widgets/chat-thread.cjs'].map(file=>'tavern-plugin/src/client/'+file))

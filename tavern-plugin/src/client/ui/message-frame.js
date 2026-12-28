@@ -1,4 +1,3 @@
-        // Thin Mobile Shell owns mobile viewport layout; keep narrowLayout helper for desktop sidebar responsiveness.
         function narrowLayout() { return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(DSH_TABLET_MEDIA_QUERY).matches; }
         function nativeFullscreenElement(doc) {
             return doc.fullscreenElement || doc.webkitFullscreenElement || null;

@@ -3474,7 +3474,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   /* 触控命中区放大到 40px（#215）。宿主的 + 和附件按钮是 28px 的圆形底色：不改它的尺寸，
      用透明的 ::after 向外扩出命中区，外观在任何宿主版本下都不变。
      只用老 WebView 也认的选择器（不用 :is()、inset），否则整条规则失效、按钮又被撑成大灰块。 */
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] button:not([class*="_add"]) { min-width: 40px; min-height: 40px; flex-shrink: 0; }
+  body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] button:not([class*="_add"], [class*="_primary"]) { min-width: 40px; min-height: 40px; flex-shrink: 0; }
   body.dsh-tavern-shell-active [data-composer-card] button[class*="_add"] { position: relative; flex-shrink: 0; }
   body.dsh-tavern-shell-active [data-composer-card] button[class*="_add"]::after { content: ""; position: absolute; top: -6px; right: -6px; bottom: -6px; left: -6px; }
   body.dsh-tavern-shell-active :is([data-sidebar-right-panel], .dsh-tavern-picker-overlay, .dsh-tavern-prompt, .dsh-tavern-group-manager, .dsh-ejs-editor, [role="dialog"]:has(> nav[class*="_nav"]))
@@ -3692,7 +3692,10 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   }
   .dsh-tavern-dock-actions-primary::-webkit-scrollbar { display: none; }
   .dsh-tavern-dock-actions-primary > * { flex: none; }
-  .dsh-tavern-dock-actions :is(button, [role="button"]) { min-height: 44px; }
+  .dsh-tavern-dock-actions-primary { padding-block: 8px; }
+  .dsh-tavern-dock-actions .dsh-tavern-choice-trigger { position: relative; min-height: var(--dsh-ui-control-height-sm, 28px); }
+  .dsh-tavern-dock-actions .dsh-tavern-choice-trigger::after { content: ""; position: absolute; inset: -8px 0; }
+  .dt-scope:has(> .dsh-tavern-mobile-dock-toggle-row) { display: contents; }
   .dsh-tavern-dock-actions[data-mobile-collapsed="true"] { display: none !important; }
   .dsh-tavern-mobile-dock-toggle-row {
     order: 3; display: flex; align-items: center; justify-content: center;
@@ -3788,7 +3791,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active [data-composer-card] [class*="_trailing"] { flex: 1; min-width: 0; gap: 2px; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_trailing"] > :has([class*="_triggerEffort"]),
   body.dsh-tavern-shell-active [data-composer-card] [class*="_root"]:has(> [class*="_trigger"] > [class*="_triggerEffort"]) { flex: 1; min-width: 0; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] button:not([class*="_add"]) { min-width: 40px; min-height: 40px; flex-shrink: 0; }
+  body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] button:not([class*="_add"], [class*="_primary"]) { min-width: 40px; min-height: 40px; flex-shrink: 0; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_trigger"]:has(> [class*="_triggerEffort"]) { width: 100%; min-width: 40px; overflow: hidden; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_triggerLabel"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_triggerEffort"] { display: none; }
@@ -4404,19 +4407,18 @@ html[data-dsh-text-layout] :is(.dsh-tavern-assistant, .dsh-tavern-user-bubble) :
 html[data-dsh-tavern-prose-indent] .dsh-tavern-assistant :is(.dsh-tavern-colored-markdown, [class*="_markdown"]) p { text-indent: 2em; }
 .dsh-tavern-text-layout-preview { white-space: pre-wrap; }
 
-/* 手机顶栏：快捷入口最多 3 个，其余进 ⋮。留给它们的宽度由 JS 读下面这个变量折算
-   槽位（每格 42px = 40px 按钮 + 2px 间距）：
-   142 = 标题行两处间距 4×2、标题簇内间距 10、宿主动作组（dsh-web-mobile 目录开关 28 + 全屏 40）68、
-   角落按钮 40、标题下限 16（390px 实测，标题行无内边距；mobile-layout-browser 断言）。
-   （手机方向 A「极简游玩」，phone-play.js）：手机游玩会话去掉角落按钮（40），全屏和阅读移到工具区按实际宽度另计（动作组 68 → 28），
-   预算降到 58 = 4 + 10 + 28 + 16（没有角落按钮，标题行只剩一处间距；审计按两处算出 62，实测 58）；卡片模式、桌面与调试视图仍是 142。 */
+/* 手机顶栏为标题、侧栏开关和宿主动作预留空间，其余快捷入口按宽度折叠。 */
 @media (max-width: 1023px), (pointer: coarse) {
   body.dsh-tavern-shell-active header:has([class*="_headerUtilities"]) [class*="_titleRow"] {
     --dsh-tavern-header-fixed: 142px;
     /* no right padding for the corner button - here it sits in the row's flex flow (header.corner rule above);
        upstream's 44px for a floating corner would reserve its width twice and squeeze the title to nothing at 320px. */
   }
-  html.dsh-fork-phone-play body.dsh-tavern-shell-active [data-dsh-fork-session="play"] header:has([class*="_headerUtilities"]) [class*="_titleRow"] {
+  /* Fullscreen is counted in the reading group. Reserve the corner only when mounted. */
+  html.dsh-fork-phone-play [data-dsh-fork-session="play"] header [class*="_titleRow"] {
+    --dsh-tavern-header-fixed: 102px;
+  }
+  html.dsh-fork-phone-play [data-dsh-fork-session="play"] header:not(:has([data-conversation-header-corner])) [class*="_titleRow"] {
     --dsh-tavern-header-fixed: 58px;
   }
   /* 动作组在空间够用时按自然宽度靠右排布；窄屏（如同时开启舞台与多项宿主 chip）下允许收缩并横滑，

@@ -43,7 +43,7 @@ for (const host of ['desktop', 'next', 'android', 'cli']) {
   })
 }
 
-test('Android 与 APK 内的命令行版使用内置 Thin Mobile Shell，不再注入 dsh-web-mobile 或 dsh-pocket', async t => {
+test('Android 与 APK 内的命令行版使用统一宿主客户端，不再注入 dsh-web-mobile 或 dsh-pocket', async t => {
   const profileDir = await mkdtemp(path.join(tmpdir(), 'tavern-mobile-profile-'))
   t.after(() => rm(profileDir, { recursive: true, force: true }))
   const options = { source, current: {}, host: 'cli', dshVersion: '0.2.1-rc.2', pluginPath: path.join(sourceRoot, 'tavern-plugin'), dataRoot: '/fixture/data' }

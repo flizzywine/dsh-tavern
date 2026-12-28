@@ -1,19 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import {
-  Alert,
-  Button,
-  ConfirmDialog,
-  Dropdown,
-  Icon,
-  IconButton,
-  Inline,
-  Popover,
-  Sheet,
-  Text,
-} from '@dsh-tavern/ui'
+import { Button, Dropdown, Icon, IconButton, Inline, Popover, Sheet, Text } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
-import { BodyEditPanelUi, RegenGuideFormUi, TurnRegenIconButtonUi } from '../workbenches/PlayInteractionPanels.tsx'
-import { command, errorText, storyTarget, type ChatHostAdapter, type StoryRowLike } from './adapter'
 
 
 const t = (key: string, fallback: string) => (globalThis as any).__dshTavernT?.(key) ?? fallback
@@ -27,7 +14,7 @@ export type ReplyVersionNavUiProps = {
 
 /**
  * Unified reply version switcher (‹ 1/3 ›), shared by desktop story rows,
- * latest-reply bar, and mobile reader.
+ * latest-reply bar.
  */
 export function ReplyVersionNavUi({ current, count, disabled, onSelect }: ReplyVersionNavUiProps) {
   if (count <= 1) return null
@@ -77,7 +64,6 @@ export function ReplyVersionNavUi({ current, count, disabled, onSelect }: ReplyV
 
 export type DesktopStoryRowActionsUiProps = {
   role: 'user' | 'assistant'
-  compact?: boolean
   latest?: boolean
   hidden?: boolean
   copied?: boolean
@@ -106,7 +92,6 @@ export type DesktopStoryRowActionsUiProps = {
  */
 export function DesktopStoryRowActionsUi({
   role,
-  compact,
   latest,
   hidden,
   copied,
@@ -134,7 +119,7 @@ export function DesktopStoryRowActionsUi({
       size="sm"
       variant="ghost"
       label={copyLabel}
-      className={compact ? undefined : 'dsh-tavern-story-row-action dsh-tavern-story-row-copy'}
+      className={'dsh-tavern-story-row-action dsh-tavern-story-row-copy'}
       onClick={onCopy}
     />
   )
@@ -145,7 +130,7 @@ export function DesktopStoryRowActionsUi({
       variant="ghost"
       label={editLabel}
       disabled={Boolean(busy)}
-      className={compact ? undefined : 'dsh-tavern-story-row-action dsh-tavern-story-row-edit'}
+      className={'dsh-tavern-story-row-action dsh-tavern-story-row-edit'}
       onClick={onEdit}
     />
   )
@@ -154,7 +139,7 @@ export function DesktopStoryRowActionsUi({
       size="sm"
       variant="soft"
       icon={<Icon name="eyeOff" size={14} />}
-      className={compact ? undefined : 'dsh-tavern-story-row-action dsh-tavern-story-row-hide is-hidden'}
+      className={'dsh-tavern-story-row-action dsh-tavern-story-row-hide is-hidden'}
       data-hidden="true"
       aria-pressed="true"
       aria-label={hideLabel}
@@ -172,7 +157,7 @@ export function DesktopStoryRowActionsUi({
       label={hideLabel}
       aria-pressed="false"
       disabled={Boolean(busy) || running === true}
-      className={compact ? undefined : 'dsh-tavern-story-row-action dsh-tavern-story-row-hide'}
+      className={'dsh-tavern-story-row-action dsh-tavern-story-row-hide'}
       onClick={onToggleHidden}
     />
   )
@@ -184,7 +169,7 @@ export function DesktopStoryRowActionsUi({
         variant="ghost"
         label={forkLabel}
         disabled={Boolean(busy) || running === true}
-        className={compact ? undefined : 'dsh-tavern-story-row-action dsh-tavern-story-row-fork'}
+        className={'dsh-tavern-story-row-action dsh-tavern-story-row-fork'}
         onClick={onFork}
       />
     ) : null
@@ -192,7 +177,7 @@ export function DesktopStoryRowActionsUi({
   return (
     <TavernUiRoot>
       <div
-        className={compact ? 'dt-mobile-actions' : 'dsh-tavern-story-row-actions'}
+        className={'dsh-tavern-story-row-actions'}
         data-story-latest-actions={latest || undefined}
       >
         {versionNav}
@@ -418,316 +403,5 @@ export function TurnOverflowMenuUi({
         />
       </span>
     </TavernUiRoot>
-  )
-}
-
-type EditPayload = {
-  parts: { kind: string; text?: string }[]
-  token: string
-  role?: string
-  index?: number
-  turn?: number
-  seq?: number
-  messageIndex?: number
-  revision?: number
-  messageUid?: string
-}
-
-export type TurnAction =
-  | { kind: 'edit'; row: StoryRowLike; revision?: number }
-  | { kind: 'regen' }
-  | { kind: 'rollback' | 'rollbackTo'; row: StoryRowLike }
-  | { kind: 'choices' }
-
-export type ChatActions = {
-  api: ChatHostAdapter
-  sessionId: string
-  disabled: boolean
-  revision?: number
-  refresh: () => Promise<void>
-  report: (message: string) => void
-  open: (action?: TurnAction) => void
-}
-
-export function SharedTurnActionBar({
-  api,
-  sessionId,
-  row,
-  isLatest,
-  revision,
-  disabled,
-  open,
-  refresh,
-  report,
-  onFork,
-}: ChatActions & {
-  row: StoryRowLike
-  isLatest: boolean
-  onFork?: (target: {
-    messageIndex: number
-    revision: number
-    messageUid?: string
-    turn?: number
-  }) => Promise<void>
-}) {
-  const [busy, setBusy] = useState('')
-  const [copied, setCopied] = useState(false)
-  const target = storyTarget(row, revision)
-  const turn = row.legacyTurn ?? row.message.turn
-  const player = row.message.role === 'user'
-  const latestReply = isLatest && !player && !row.message.greeting
-  const timestamp = row.message.ts
-  const date = typeof timestamp === 'number' && timestamp > 0 ? new Date(timestamp) : null
-  const locked = disabled || !!busy
-  useEffect(() => {
-    if (!copied) return
-    const timer = window.setTimeout(() => setCopied(false), 1200)
-    return () => window.clearTimeout(timer)
-  }, [copied])
-
-  async function run(label: string, operation: () => Promise<unknown>) {
-    if (locked) return
-    setBusy(label)
-    try {
-      await operation()
-      await refresh()
-    } catch (error) {
-      report(label + '失败，' + errorText(error))
-    } finally {
-      setBusy('')
-    }
-  }
-
-  const hideLabel = row.hidden ? '取消隐藏消息' : '隐藏消息'
-  return (
-    <DesktopStoryRowActionsUi
-      compact
-      role={player ? 'user' : 'assistant'}
-      latest={isLatest}
-      hidden={row.hidden}
-      busy={locked || (!target && !latestReply) ? 'busy' : ''}
-      running={!target}
-      copied={copied}
-      copyLabel={copied ? '已复制' : '复制'}
-      editLabel={player ? '编辑输入' : '编辑正文'}
-      hideLabel={hideLabel}
-      onCopy={async () => {
-        try {
-          await navigator.clipboard.writeText(row.text)
-          setCopied(true)
-        } catch {
-          report('复制失败，请长按正文手动复制。')
-        }
-      }}
-      onEdit={() => open({ kind: 'edit', row, revision })}
-      onToggleHidden={() =>
-        target &&
-        void run(hideLabel, () =>
-          command(api, sessionId, 'setMessageHidden', { ...target, hidden: !row.hidden }),
-        )
-      }
-      onFork={onFork && target ? () => void run('分叉对话', () => onFork({ ...target, turn })) : undefined}
-      versionNav={
-        latestReply && (
-          <ReplyVersionNavUi
-            current={row.message.swipeId ?? 0}
-            count={row.message.replyVersionCount ?? 0}
-            disabled={locked}
-            onSelect={(swipeId) =>
-              void run('切换正文版本', () =>
-                command(api, sessionId, 'switchReplyVersion', { swipeId, turn, messageUid: row.messageUid }),
-              )
-            }
-          />
-        )
-      }
-      assistantExtras={
-        isLatest &&
-        !player && (
-          <>
-            {latestReply && <TurnRegenIconButtonUi aria-label="重新生成这一轮正文" disabled={locked}
-              onClick={() => open({ kind: 'regen' })} />}
-            <IconButton name="checklist" size="sm" variant="ghost" label="候选项" tooltip={false}
-              disabled={locked} onClick={() => open({ kind: 'choices' })} />
-            {latestReply && <TurnPopoverMenuUi label="本轮更多操作">
-              <button type="button" role="menuitem" disabled={locked}
-                onClick={() => open({ kind: 'edit', row, revision })}>编辑正文</button>
-              <button type="button" role="menuitem" className="danger" disabled={locked}
-                onClick={() => open({ kind: 'rollback', row })}>回退本轮</button>
-            </TurnPopoverMenuUi>}
-          </>
-        )
-      }
-      turnFooter={latestReply && date && Number.isFinite(date.getTime()) && (
-        <time dateTime={date.toISOString()}>{date.toLocaleString(undefined, {
-          month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
-        })}</time>
-      )}
-      rollbackAction={
-        !isLatest &&
-        !player &&
-        !!turn &&
-        !!row.messageUid && (
-          <TurnRollbackToButtonUi
-            label={row.floorNo ? '回退到第 ' + row.floorNo + ' 楼' : '回退到此轮'}
-            disabled={locked}
-            onClick={() => open({ kind: 'rollbackTo', row })}
-          />
-        )
-      }
-    />
-  )
-}
-
-// One editor/confirmation host for the entire transcript and the composer.
-export function TurnActionPanel({
-  action,
-  api,
-  sessionId,
-  disabled,
-  refresh,
-  report,
-  open,
-}: ChatActions & { action: Exclude<TurnAction, { kind: 'choices' }> }) {
-  const [edit, setEdit] = useState<EditPayload>()
-  const [texts, setTexts] = useState<string[]>([])
-  const [guidance, setGuidance] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const lock = useRef(false)
-  const close = () => {
-    if (!lock.current) open()
-  }
-
-  useEffect(() => {
-    if (action.kind !== 'edit') return
-    const controller = new AbortController()
-    async function read(row: StoryRowLike, revision?: number) {
-      try {
-        const target = storyTarget(row, revision)
-        const { edit: body } = (await api.rpc('getBodyEdit', target ?? {}, sessionId, {
-          signal: controller.signal,
-          singleAttempt: true,
-        })) as { edit: EditPayload }
-        if (controller.signal.aborted) return
-        if (target?.messageUid && target.messageUid !== body.messageUid)
-          throw new Error('消息已变化，请重新打开编辑。')
-        const initial = body.parts.filter((part) => part.kind === 'text').map((part) => part.text || '')
-        if (!initial.length) throw new Error('本轮没有可编辑的正文。')
-        setTexts(initial)
-        setEdit(body)
-      } catch (err) {
-        if (!controller.signal.aborted) setError(errorText(err))
-      }
-    }
-    void read(action.row, action.revision)
-    return () => controller.abort()
-  }, [action, api, sessionId])
-
-  async function submit() {
-    if (lock.current || disabled) return
-    lock.current = true
-    setBusy(true)
-    setError('')
-    try {
-      if (action.kind === 'edit' && edit) {
-        const { token, role, index, turn, seq, messageIndex, revision, messageUid } = edit
-        const saved = await command(api, sessionId, 'saveBodyEdit', {
-          token,
-          role,
-          index,
-          turn,
-          seq,
-          messageIndex,
-          revision,
-          messageUid,
-          texts,
-        })
-        if (saved.queued) report('正文修改已排队，结算完成后生效。')
-      } else if (action.kind === 'regen') {
-        await command(api, sessionId, 'regenBody', { guidance: guidance.trim() })
-      }
-      open()
-      await refresh()
-    } catch (err) {
-      setError('请核对本轮记录后再操作。' + errorText(err))
-    } finally {
-      lock.current = false
-      setBusy(false)
-    }
-  }
-
-  if (action.kind === 'rollback' || action.kind === 'rollbackTo') {
-    const { row } = action
-    const turn = row.legacyTurn ?? row.message.turn
-    const historical = action.kind === 'rollbackTo'
-    return (
-      <ConfirmDialog
-        open
-        tone="danger"
-        title={
-          historical ? (row.floorNo ? '回退到第 ' + row.floorNo + ' 楼？' : '回退到此轮？') : '回退本轮？'
-        }
-        description={
-          historical
-            ? '将移除该楼层之后的全部对话记录，影响后续上下文。'
-            : '将移除最近一次用户输入和本轮回复。'
-        }
-        confirmLabel="确认回退"
-        cancelLabel="取消"
-        onClose={close}
-        onConfirm={async () => {
-          if (disabled) throw new Error('当前对话忙，请稍后再试。')
-          if (historical)
-            await command(api, sessionId, 'rollbackToTurn', { turn, messageUid: row.messageUid })
-          else await command(api, sessionId, 'rollbackTurn', turn ? { expectedTurn: turn } : {})
-          await refresh()
-        }}
-      />
-    )
-  }
-
-  const player = action.kind === 'edit' && action.row.message.role === 'user'
-  return (
-    <Sheet
-      open
-      onClose={close}
-      closable={!busy}
-      closeLabel="关闭"
-      title={action.kind === 'regen' ? '重新生成' : player ? '本轮输入' : '本轮正文'}
-    >
-      {error && <Alert tone="error">{error}</Alert>}
-      {action.kind === 'edit' && !edit && !error && <div role="status">正在读取…</div>}
-      {edit && (
-        <BodyEditPanelUi
-          label={player ? '编辑输入' : '编辑正文'}
-          mobile={false}
-          busy={busy || disabled}
-          parts={edit.parts}
-          texts={texts}
-          cancelLabel="取消"
-          closeLabel="关闭"
-          saveLabel="保存"
-          htmlLabel="保留原有 HTML 内容"
-          textLabel={(n) => (player ? '输入 ' : '正文 ') + n}
-          onChange={(i, value) => setTexts((old) => old.map((text, j) => (i === j ? value : text)))}
-          onClose={close}
-          onSave={() => void submit()}
-        />
-      )}
-      {action.kind === 'regen' && (
-        <RegenGuideFormUi
-          title="重新生成正文"
-          hint="将重新请求模型并替换本轮回复，可能产生费用。"
-          loading={busy ? '正在提交重生成…' : undefined}
-          value={guidance}
-          placeholder="指导意见（可选）"
-          submitLabel="确认重新生成"
-          onChange={setGuidance}
-          onSubmit={() => void submit()}
-          onCancel={close}
-        />
-      )}
-    </Sheet>
   )
 }

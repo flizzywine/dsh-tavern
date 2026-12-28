@@ -3,37 +3,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { browserReactScript } from './fixtures/browser-react.mjs'
+import { workbenchScript } from './fixtures/workbench-ui.mjs'
 import { chromium } from 'playwright'
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 
 const cssAsset = name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name, import.meta.url), 'utf8')
-
-const localRequire = createRequire(import.meta.url)
-const reactDomFile = localRequire.resolve('react-dom/client')
-const reactRequire = createRequire(reactDomFile)
-const reactFile = reactRequire.resolve('react')
-
-async function buildReactPrelude() {
-  const modules = new Map()
-  async function bundle(file) {
-    if (modules.has(file)) return
-    modules.set(file, '')
-    let source = await readFile(file, 'utf8')
-    const req = createRequire(file)
-    for (const match of source.matchAll(/require\(['"]([^'"]+)['"]\)/g)) {
-      const target = match[1] === 'react' ? reactFile : req.resolve(match[1])
-      await bundle(target)
-      source = source.replaceAll(match[0], `require(${JSON.stringify(target)})`)
-    }
-    modules.set(file, `function(module,exports,require){${source}\n}`)
-  }
-  await bundle(reactFile)
-  await bundle(reactDomFile)
-  return `const process={env:{NODE_ENV:'production'}},modules={${[...modules].map(([name, code]) => `${JSON.stringify(name)}:${code}`).join(',')}},cache={};`
-    + `function require(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,require);return m.exports;}`
-    + `const React=require(${JSON.stringify(reactFile)}),ReactDOM=require(${JSON.stringify(reactDomFile)});`
-}
 
 const hostCss = `
 :root{--dsw-alias-border-l2:#dfd9d0;--dsw-alias-bg-base:#faf9f7;--dsw-alias-label-primary:#262421;--dsw-alias-label-secondary:#746e65;--dsw-specific-sidebar-fill:#fff;--dsw-specific-input-major:#fff;--dsw-alias-brand-primary:#c96442}
@@ -55,7 +30,7 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
     cssAsset('tavern.css'),
     cssAsset('theme.css'),
     readClientSource(),
-    buildReactPrelude(),
+    browserReactScript(),
   ])
 
   const sliceStart = client.indexOf('function CandidateDockActions(')
@@ -67,9 +42,13 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
   t.after(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   const page = await context.newPage()
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  t.after(() => assert.deepEqual(errors, []))
 
   await page.goto('about:blank')
-  await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  await page.setContent(`<!doctype html><html class="dsh-fork-phone-play"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
   <body class="dsh-tavern-shell-active">
     <div data-dsh-fork-session="play">
       <div class="wSkVaW_composerSeat" data-composer-seat>
@@ -89,7 +68,7 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
                   </div>
                   <div class="uV2eYG_row">
                     <div class="uV2eYG_tools"><button class="uV2eYG_add" type="button">+</button></div>
-                    <div class="uV2eYG_trailing"><button class="uV2eYG_primary" type="button">↑</button></div>
+                    <div class="uV2eYG_trailing"><button class="fork-model-trigger">示例模型</button><button class="uV2eYG_primary" type="button">↑</button></div>
                   </div>
                 </div>
                 <div class="uV2eYG_dock" data-composer-dock="">
@@ -108,6 +87,8 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
 
   await page.addScriptTag({
     content: `${reactPrelude}
+    const React = modules.react, ReactDOM = modules['react-dom/client'];
+    ${workbenchScript}
     const storageMap = new Map();
     const mockStorage = {
       getItem: k => storageMap.has(k) ? storageMap.get(k) : null,
@@ -205,6 +186,17 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
   const desktopPage = await desktopContext.newPage()
   await desktopPage.setContent(await page.content())
   // 即使 DOM 上带有移动端收起标记 data-mobile-collapsed="true"，桌面端依然显示操作栏且隐藏移动展开按钮
+  await desktopPage.evaluate(() => document.documentElement.classList.remove('dsh-fork-phone-play'))
+  const geometry = target => target.evaluate(() => {
+    const card = document.querySelector('[data-composer-card]')
+    const send = card.querySelector('.uV2eYG_primary')
+    const plus = card.querySelector('.uV2eYG_add')
+    const model = card.querySelector('.fork-model-trigger')
+    return [send.offsetWidth, send.offsetHeight, getComputedStyle(send).borderRadius,
+      plus.offsetWidth, plus.offsetHeight, model.offsetWidth > 0,
+      card.querySelector('[data-input-scroll]').getBoundingClientRect().bottom <= send.getBoundingClientRect().top]
+  })
+  assert.deepEqual(await geometry(page), await geometry(desktopPage))
   const desktopView = await desktopPage.evaluate(() => ({
     dockDisplay: getComputedStyle(document.querySelector('.dsh-tavern-dock-actions')).display,
     rowDisplay: getComputedStyle(document.querySelector('.dsh-tavern-mobile-dock-toggle-row')).display,

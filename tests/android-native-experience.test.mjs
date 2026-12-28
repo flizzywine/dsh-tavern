@@ -574,10 +574,8 @@ test('持久化插图与正文共享会话，正文结束后继续跟踪出图�
   assert.equal(events.find(e => e.kind === 'image_failed').picturesDone, 1)
 })
 
-test('Thin Mobile Shell 产物已生成且 dsh-web-mobile 已退役', () => {
+test('Android 仅发布宿主客户端', () => {
   assert.equal(existsSync(path.join(REPO, 'tavern-plugin/packages/dsh-web-mobile')), false)
-  const mobileJs = readFileSync(path.join(REPO, 'tavern-plugin/lib/client-assets/mobile/app.js'), 'utf8')
-  const mobileCss = readFileSync(path.join(REPO, 'tavern-plugin/lib/client-assets/mobile/app.css'), 'utf8')
-  assert.ok(mobileJs.length > 0)
-  assert.ok(mobileCss.length > 0)
+  assert.ok(existsSync(path.join(REPO, 'tavern-plugin/lib/client.js')))
+  assert.equal(existsSync(path.join(REPO, 'tavern-plugin/lib/client-assets/mobile/app.js')), false)
 })

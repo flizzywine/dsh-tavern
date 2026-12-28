@@ -6224,36 +6224,16 @@ button.fork-mod-manager-open:focus-visible { outline: var(--fork-focus); }
   .fork-mod-list-row { min-height: 48px; }
 }
 
-/* ---------- phone composer row (every Tavern session at ≤767px: card, play, debug view) ----------
-   The owner (12-20, iPhone): the input kept ~60px while the context ring and the full model name sat in the row and the
-   pinned plot compass's tinted circle was pushed under its neighbours. At phone width the composer's model and context
-   controls are reached from the top bar's ⋯ (its last row, `tavern.play.readout`, the same components), so the input
-   gets the row. Scoped to [data-dsh-fork-session]: a host session without Tavern has no ⋯ readout and keeps them. ＋ and
-   send keep their look and gain a 44px reach (a transparent ::after, like the coarse ＋ in tavern.css). */
 @media (max-width: 767px) {
-  [data-dsh-fork-session] [data-composer-card] :is(.fork-metrics, .fork-model-trigger) { display: none; }
-  /* The host ＋ is 28px and sits 4px from the card edge: at the phone play control size (36px) its 44px reach still starts on screen. */
-  [data-dsh-fork-session] [data-composer-card] > [class*="_row"] > [class*="_tools"] > button[class*="_add"] { width: 36px; min-width: 36px; height: 36px; }
   [data-dsh-fork-session] [data-composer-card] :is(button[class*="_add"], button[class*="_primary"]) { position: relative; overflow: visible; }
   /* Doubled attribute: outranks tavern.css's coarse ＋ reach (inset -6px). */
   [data-dsh-fork-session] [data-composer-card][data-composer-card] :is(button[class*="_add"], button[class*="_primary"])::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 44px; height: 44px; min-width: 100%; min-height: 100%; transform: translate(-50%, -50%); }
 }
 
-/* ---------- phone play: mobile declutter direction A 「极简游玩」 (phone-play.js) ----------
-   Only while <html> has .dsh-fork-phone-play (a play session at ≤767px with the debug view off) and only inside the play
-   session: card sessions, the desktop and the debug view are untouched. Host hooks used here (no slot or setting exists):
-   the corner seat [data-conversation-header-corner], the composer's [data-input-scroll] and its hashed _row / _tools /
-   _trailing / _add classes, and the host file input in the composer card (＋ → 附件). */
 html.dsh-fork-phone-play:not(.dsh-tavern-play-fullscreen) [data-dsh-fork-session="play"] [data-slot="conversation.session.header.actions"] > .dsh-tavern-play-fullscreen,
 html.dsh-fork-phone-play:not(.dsh-tavern-play-fullscreen) [data-dsh-fork-session="play"] [data-slot="conversation.session.header.actions"] > [data-slot-item] > .dsh-tavern-play-fullscreen,
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-slot="conversation.session.header.utilities"] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-slot="conversation.session.header.utilities"] > [data-slot-item] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] .dsh-tavern-user-actions,
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] :is(button[class*="_add"], .fork-metrics, .fork-model-trigger) { display: none !important; }
-/* The composer's trailing column is send only (and the host's running activity): any other control the host or a plugin
-   puts there (model, context, permission) is reached from ⋯, and must never squeeze the input column to nothing (r2: a
-   stray model picker there wrapped the draft one character per line and left a tall empty card). */
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] [class*="_trailing"] > :not([class*="_primary"], [class*="_activity"]) { display: none !important; }
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-slot="conversation.session.header.utilities"] > [data-slot-item] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip) { display: none !important; }
 /* Windows Desktop draws its own menu bar (Application / Edit, [data-windows-menu], position:fixed at
    --dsh-windows-menu-start) over the top-left of the page; at phone width that is the title (r2: 「标题里两种文字重叠」).
    A phone-width window has no room for a desktop menu bar in any session (card and the debug view too: 「应用，编辑，两个
@@ -6266,11 +6246,7 @@ html.dsh-fork-phone-play [data-windows-menu] { display: none !important; }
 /* Keep ⋯ legible beside the shortcuts. */
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] header .dsh-tavern-export-action[data-fork-more] { color: var(--fork-ink); font-size: var(--fork-fs-title); font-weight: 700; letter-spacing: 0; }
 
-/* The corner seat (right-panel toggle, reachable as ⋯ → 酒馆状态) is forced visible with !important by tavern.css (its phone-frame
-   variant has specificity 0,6,2); the repeated attribute outranks it. */
-html.dsh-fork-phone-play body [data-dsh-fork-session="play"] [data-conversation-header-corner][data-conversation-header-corner][data-conversation-header-corner][data-conversation-header-corner][data-conversation-header-corner] { display: none !important; }
-
-/* ⋯: the moved entries, 导出… and the model / context row. */
+/* Narrow header overflow menu. */
 .fork-phone-more-menu { width: 232px; }
 .dsh-tavern-more-actions > .fork-phone-more-menu button { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .dsh-tavern-more-actions > .fork-phone-more-menu button > svg { flex: none; color: var(--fork-ink-2); }
@@ -6280,62 +6256,6 @@ body.dsh-tavern-shell-active .dsh-tavern-more-actions > .fork-phone-more-menu .f
 body.dsh-tavern-shell-active .dsh-tavern-more-actions > .fork-phone-more-menu .fork-gal-toggle > span { display: inline; }
 .fork-phone-more-menu .fork-phone-menu-back { color: var(--fork-ink-2); }
 .dsh-tavern-more-actions > .fork-phone-more-menu .fork-bgm-menu-track { min-width: 0; margin-left: auto; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-phone-readout { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; padding: 2px 0 0; }
-.dsh-tavern-more-actions > .dsh-tavern-more-menu .fork-phone-readout button { width: auto; min-width: 0; min-height: 36px; padding: 0 8px; font-weight: 400; color: var(--fork-ink-3); }
-/* The model name takes what the context ring leaves; the menu widens for the row (232px cut 「ChatGPT (chat-latest)」). */
-.fork-phone-readout .fork-model-trigger { flex: 1 1 auto; max-width: none; justify-content: flex-start; }
-.dsh-tavern-more-actions > .dsh-tavern-more-menu:has(> .fork-phone-readout) { width: min(272px, calc(100vw - 24px)); }
-.fork-phone-readout .fork-model-trigger-effort { display: none; }
-.fork-phone-readout .fork-metrics { flex: none; }
-/* readout 槽位未注册任何控件时隐藏占位行及其上方分隔线，避免菜单底部悬空一条线。 */
-.dsh-tavern-header-menu-sep:has(+ .fork-phone-readout:not(:has(button, .fork-model-trigger, .fork-metrics, [role]))),
-.fork-phone-readout:not(:has(button, .fork-model-trigger, .fork-metrics, [role])) { display: none; }
-
-/* Composer: ＋ · input · send on one line. */
-/* Mock A: the card 10px from either edge (the host seat pads 16px), 50px tall: 7px around a 36px ＋ and send (its stroke
-   is a shadow, not a border). The coarse-pointer composer (tavern.css, !important) adds a 6px row gap that here would
-   stand above the line even with no attachments. The inset sits on the card, not on the InputBar root: with dock actions in
-   the seat the coarse-pointer layout (tavern.css) flattens that root to display: contents, which drops its padding. */
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-seat] :has(> [data-composer-card]) { padding-inline: 0; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-composer-card] { width: calc(100% - 20px); margin-inline: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 2px !important; padding: 7px 6px 7px 4px !important; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_accessory"] { grid-column: 1 / -1; grid-row: 1; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [data-slot="conversation.input.attachments"] > *,
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_attachments"] > [data-slot="conversation.input.attachments"] > * { grid-column: 1 / -1; grid-row: 2; margin-bottom: 6px; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] > :is([class*="_tools"], [class*="_trailing"]) { height: auto; min-height: 36px; align-items: center; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] :is([class*="_trailing"] > [class*="_primary"]) { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > :is([data-input-scroll], [class*="_scroll"]) { grid-column: 2; grid-row: 3; margin: 0; align-self: center; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] [data-composer-input] { padding: 6px 6px 6px 4px; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] { display: contents; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] > [class*="_tools"] { grid-column: 1; grid-row: 3; gap: 0; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] > [class*="_trailing"] { grid-column: 3; grid-row: 3; gap: 0; }
-/* Phone play multiline overflow: mirror the stacked full-width editor + bottom bar while keeping 36px primary controls. */
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-composer-card][data-mobile-multiline="true"] {
-  position: relative;
-  grid-template-columns: minmax(0, 1fr); align-items: stretch;
-  gap: 0 !important; padding: 10px 8px 6px 8px !important; border-radius: 16px !important;
-}
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"] > :is([data-input-scroll], [class*="_scroll"]) {
-  grid-column: 1 / -1; grid-row: 3; display: block; width: 100%; min-width: 0; margin: 0; align-self: stretch;
-}
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"] [data-composer-input] {
-  padding: 2px 6px 6px 6px;
-}
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"] > [class*="_row"] {
-  display: flex !important; grid-column: 1 / -1; grid-row: 4;
-  align-items: center; justify-content: space-between; width: 100%; min-width: 0; box-sizing: border-box;
-  padding: 4px 0 0; margin-top: 2px;
-}
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"][data-mobile-input-scrollable="true"] > [class*="_row"] {
-  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2, currentColor) 50%, transparent);
-  padding-top: 6px; margin-top: 4px;
-}
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"] > [class*="_row"] > [class*="_tools"] {
-  grid-column: auto; grid-row: auto; flex: 0 0 auto; min-height: 36px; gap: 2px;
-}
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"] > [class*="_row"] > [class*="_trailing"] {
-  grid-column: auto; grid-row: auto; flex: 1 1 auto; justify-content: flex-end; min-width: 0; margin-left: auto; min-height: 36px; gap: 2px;
-}
-
 /* Manual compaction uses player copy, with the successful summary on demand. */
 /* A later successful compaction supersedes an earlier failure line (flow items are siblings). */
 [data-chat-flow-kind="manual-compaction"]:has([data-fork-compaction="failed"]):has(~ [data-chat-flow-kind] [data-fork-compaction="succeeded"]) { display: none; }

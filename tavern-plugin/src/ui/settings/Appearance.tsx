@@ -46,7 +46,7 @@ const preview =
 function readingCss(value: Appearance) {
   const { font, size, leading, spacing, width } = value
   const prose =
-    'body :is(.dt-look-preview, .dt-mobile-copy article .dt-prose, .dt-mobile-copy article:is([data-player], [aria-busy]), .dsh-tavern-assistant, .dsh-tavern-user-bubble)'
+    'body :is(.dt-look-preview, .dsh-tavern-assistant, .dsh-tavern-user-bubble)'
   return `
     ${prose} {
       ${font === 'serif' ? 'font-family: Georgia, "Songti SC", "Noto Serif CJK SC", serif;' : font === 'sans' ? 'font-family: var(--dsh-ui-font-sans);' : ''}
@@ -63,23 +63,13 @@ function readingCss(value: Appearance) {
         : ''
     }
     ${spacing != null ? `${prose} p { margin-block:0; } ${prose} p + p { margin-block-start:${spacing}em; }` : ''}
-    ${width ? `body .dt-mobile-copy:has(article), body [data-chat-flow]:has(.dsh-tavern-story-transcript-row) { width:min(100%, ${width}px); max-width:100%; margin-inline:auto; }` : ''}
+    ${width ? `body [data-chat-flow]:has(.dsh-tavern-story-transcript-row) { width:min(100%, ${width}px); max-width:100%; margin-inline:auto; }` : ''}
   `
 }
 
-export function AppearanceRuntime({ standalone = false }: { standalone?: boolean }) {
+export function AppearanceRuntime() {
   const value = useAppearance()
-  const [dark, setDark] = useState(
-    () => standalone && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches,
-  )
-  useLayoutEffect(() => {
-    if (!standalone) return
-    const media = window.matchMedia?.('(prefers-color-scheme: dark)')
-    const sync = () => setDark(!!media?.matches)
-    media?.addEventListener('change', sync)
-    return () => media?.removeEventListener('change', sync)
-  }, [standalone])
-  const theme = value.theme === 'default' && dark ? 'dark' : value.theme
+  const { theme } = value
   // Only Tavern tokens reach body-level portals. Never switch the host's theme or its --dsw-* variables.
   return (
     <>
@@ -90,7 +80,7 @@ export function AppearanceRuntime({ standalone = false }: { standalone?: boolean
           ? ''
           : `
     html body { ${palette(theme)} }
-    body :is([data-dsh-fork-session="play"], .dt-scope, .dt-page, .dt-mobile, .dsh-tavern-story-transcript-row, .dsh-tavern-assistant,
+    body :is([data-dsh-fork-session="play"], .dt-scope, .dt-page, .dsh-tavern-story-transcript-row, .dsh-tavern-assistant,
               .dsh-tavern-user-bubble, .dsh-tavern-header-popup, [data-chat-flow]:has(.dsh-tavern-story-transcript-row)) {
       color-scheme: ${theme === 'dark' ? 'dark' : 'light'};
       --dsw-alias-label-primary: var(--dsh-ui-text);

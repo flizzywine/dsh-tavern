@@ -25,7 +25,7 @@
 以下所有界面均属于 DSH Tavern 引擎本体，必须遵守本规范：
 
 - **应用外壳（App Shell）**：左侧栏、顶栏、中间对话流外框与消息工具栏、底部输入 Dock、右侧面板容器。
-- **移动端外壳**：`dsh-web-mobile` 与 `tavern-plugin/src/client/modules/mobile-layout.js`、`sidebar-start.js` 的窄屏布局与抽屉交互。
+- **响应式布局**：手机、桌面和 APK 均由宿主加载 `client.js`。目录、工作台与聊天只注册一次，窄屏使用宿主抽屉和全屏侧栏。
 - **核心工作区与大弹窗**：人物卡库、世界书库、剧本库、素材包工作台、历史管理、群聊管理、错误中心与全局通知。
 - **引擎设置体系**：全局设置、本局设置、Mod 配置页（`mod-config`）。
 - **引擎皮肤层**：`dsh-dream-skin` 与 `paper.css` 等官方皮肤。
@@ -95,9 +95,9 @@
   - `--dsh-z-backdrop: 50`
   - `--dsh-z-modal: 60`（LargeModal、ConfirmDialog、FrameSheet）
   - `--dsh-z-toast: 70`（错误中心与全局通知）
-- **主题运行时**由 [AppearanceRuntime](../../tavern-plugin/src/ui/settings/Appearance.tsx) 统一挂载。默认主题在桌面沿用宿主变量，独立移动壳监听系统明暗。纸张与暗色固定配色。酒馆为挂到 `body` 的浮层提供语义变量，仅在酒馆控件和兼容容器内映射宿主别名，避免改写宿主全局明暗状态。
+- **主题运行时**由 [AppearanceRuntime](../../tavern-plugin/src/ui/settings/Appearance.tsx) 统一挂载。默认主题沿用宿主变量。纸张与暗色固定配色。酒馆为挂到 `body` 的浮层提供语义变量，仅在酒馆控件和兼容容器内映射宿主别名，避免改写宿主全局明暗状态。
 - **持久化**由 [theme-presets.ts](../../tavern-plugin/src/ui/settings/theme-presets.ts) 管理。`localStorage` 键为 `tavern.appearance.v1`，同源窗口通过 `storage` 事件同步。无新记录时沿用旧移动端暗色偏好，原先的浅色和系统模式均使用默认主题。写入失败时本次页面仍可使用临时偏好。
-- **回归测试**覆盖[宿主主题与嵌套浮层](../../tests/desktop-theme-browser.test.mjs)、[独立移动端切换与刷新](../../tests/mobile-shell-standalone.test.mjs)及[局内排版与插件刷新](../../tests/mobile-shell-browser.test.mjs)。设置 `TAVERN_MOBILE_SHOTS` 为截图目录可额外遍历三套主题下的 12 个工作台页面。
+- **回归测试**覆盖[宿主主题](../../tests/desktop-theme-browser.test.mjs)、[窄屏插件工作台](../../tests/mobile-plugin-controls-browser.test.mjs)和[候选项交互](../../tests/candidate-submit-browser.test.mjs)。
 - **旧前缀退役路径**：`--dsh-tavern-*`、`--fork-*`、`--fk-*`、`--ap-*`、`--bgm-*` 等历史前缀在过渡期统一桥接到 `--dsh-ui-*`，禁止新增任何新前缀。
 
 ### 3.3 统一组件原语与 Overlay 协议

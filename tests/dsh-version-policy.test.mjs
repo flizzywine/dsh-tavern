@@ -266,7 +266,7 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
   assert.equal(existsSync(new URL('../patches/dsh-web-mobile@3.1.0.patch', import.meta.url)), false)
   assert.equal(existsSync(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url)), false)
   assert.equal(existsSync(new URL('../tavern-plugin/packages/dsh-web-mobile', import.meta.url)), false)
-  assert.equal(existsSync(new URL('../tavern-plugin/lib/client-assets/mobile/app.js', import.meta.url)), true)
+  assert.equal(existsSync(new URL('../tavern-plugin/lib/client-assets/mobile/app.js', import.meta.url)), false)
   assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.32.1.patch', import.meta.url)), false)
 })
 
