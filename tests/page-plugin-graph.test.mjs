@@ -42,7 +42,7 @@ test('only session switches request a graph and an incompatible host prompts onc
   // The in-app error center keeps focus in the page.
   let visible
   const tavernErrorHub = {
-    report(source, message) { visible = source; notices.push(message) },
+    report(source, message) { visible = source; notices.push(message.message || message) },
     resolve(source) { if (source === visible) visible = undefined }
   }
   let current = 'A', calls = 0, syncs = 0, notify, dispose, rev = 'new'
@@ -183,11 +183,35 @@ test('an unchanged graph is answered at once; a held sync or a plugin that never
   const plugins = [{ folder: 'card-werewolf', name: 'dsh-card-werewolf' }]
   assert.equal((await createPagePluginGraph({ modules: () => loaded, pluginsDir: dir, sync: async () => ({ plugins }) })()).settled, true)
   const empty = clientModules([])
-  assert.equal((await createPagePluginGraph({ modules: () => empty, pluginsDir: dir, sync: async () => ({ pending: true }) })()).settled, false)
+  const pending = await createPagePluginGraph({ modules: () => empty, pluginsDir: dir, sync: async () => ({ pending: true }) })()
+  assert.equal(pending.settled, false)
+  assert.deepEqual(pending.diagnostics, { kind: 'pending' })
   const reply = await createPagePluginGraph({ modules: () => empty, pluginsDir: dir, sync: async () => ({ plugins }), timeoutMs: 20 })()
   assert.equal(reply.settled, false)
+  assert.deepEqual(reply.diagnostics, { kind: 'entries', issues: [{ id: 'dsh-card-werewolf', reason: 'missing' }] })
   assert.equal(empty.listening(), 0)
   assert.deepEqual(await createPagePluginGraph({ modules: () => undefined, pluginsDir: dir, sync: async () => ({ plugins }) })(), { graph: null, settled: false })
+})
+
+
+test('an unsettled host identifies absent, wrong-source, and extra plugin entries without disclosing paths', async t => {
+  const dir = await pluginsDir(t, {
+    'missing': web('dsh-missing'),
+    'correct-source': { ...web('dsh-wrong'), exports: { './client': './client.js' } },
+  })
+  const service = clientModules([
+    ['dsh-wrong', path.join(dir, 'old-source', 'client.js')],
+    ['dsh-extra', path.join(dir, 'retired', 'client.js')],
+    ['dsh-tavern-plugin', '/app/host/client.js'],
+  ])
+  const result = await createPagePluginGraph({ modules: () => service, pluginsDir: dir,
+    sync: async () => ({ plugins: [{ folder: 'missing' }, { folder: 'correct-source' }] }), timeoutMs: 20 })()
+  assert.equal(result.settled, false)
+  assert.deepEqual(new Map(result.diagnostics.issues.map(issue => [issue.id, issue.reason])), new Map([
+    ['dsh-missing', 'missing'], ['dsh-wrong', 'client-mismatch'], ['dsh-extra', 'unexpected'],
+  ]))
+  assert.ok(!JSON.stringify(result.diagnostics).includes(dir))
+  assert.deepEqual(Object.keys(result.diagnostics.issues[0]).sort(), ['id', 'reason'])
 })
 
 test('user plugin settings mutations dispatch dsh-tavern-user-plugins-changed and followTavernPagePlugins listens to it', async () => {

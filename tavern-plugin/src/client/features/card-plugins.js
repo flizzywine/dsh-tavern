@@ -206,14 +206,21 @@
 					let legacy;
 					if (!before.scopes) {
 						loading = rpc("cardPluginScopes");
-						try { legacy = await loading; } finally { loading = null; }
+						try { legacy = await loading; }
+						catch (error) { throw new TavernPluginSyncError("Plugin snapshot request failed", "request", {}, error); }
+						finally { loading = null; }
 						if (!current()) return;
 					}
-					const after = await rpc('pagePluginGraph');
+					let after;
+					try { after = await rpc("pagePluginGraph"); }
+					catch (error) { throw new TavernPluginSyncError("Plugin snapshot request failed", "request", {}, error); }
 					narrowSnapshot(after);
 					if (!current()) return;
-					if (!after.settled || signature(before.graph) !== signature(after.graph)) throw new Error('Plugin graph changed');
-					if (before.scopes && (!after.scopes || !after.globalOwners)) throw new Error('Plugin snapshot missing');
+					if (!after.settled) throw new TavernPluginSyncError("Plugin graph changed", "incomplete",
+						{ unsettled: true, diagnostics: after.diagnostics });
+					if (signature(before.graph) !== signature(after.graph)) throw new TavernPluginSyncError("Plugin graph changed", "graph-changed",
+						{ changed: tavernPluginGraphChangeIds(before.graph, after.graph) });
+					if (before.scopes && (!after.scopes || !after.globalOwners)) throw new TavernPluginSyncError("Plugin snapshot missing", "snapshot-missing");
 					// Both missing: legacy compatibility only, not proof of identity.
 					if (globals || before.globalOwners || after.globalOwners) {
 						const confirmed = new Set(after.globalOwners);
@@ -242,11 +249,86 @@
 		// A card's plugins enabled or removed while this page is open (a card imported or deleted, 卡内插件 turned on or off):
 		// the page loads or unloads their browser halves now, from the host's client graph (pagePluginGraph), so a game card
 		// imported here plays without a page refresh. One request at a time; a change during it asks once more after.
+		// The DSH entry state includes package ids and raw exception texts. Only
+		// display known reasons: raw messages can contain URLs, tokens or private data.
+		class TavernPluginSyncError extends Error {
+			constructor(message, kind, details = {}, cause) {
+				super(message, { cause });
+				this.kind = kind;
+				this.details = details;
+			}
+		}
+		function tavernPluginDiagnosticId(value) {
+			return typeof value === "string" && value.length <= 214 &&
+				/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i.test(value) ? value : "";
+		}
+		function tavernPluginFailureReason(error) {
+			const text = typeof error === "string" ? error : typeof error?.message === "string" ? error.message : "";
+			const status = [error?.httpStatus, error?.status, error?.statusCode, error?.details?.httpStatus]
+				.map(value => typeof value === "number" || typeof value === "string" ? Number(value) : 0)
+				.find(n => Number.isInteger(n) && n >= 400 && n <= 599)
+				|| Number(/\bHTTP(?:\s+status)?\s*[:=]?\s*([45]\d\d)\b/i.exec(text)?.[1]);
+			if (status) return "HTTP " + status + " 请求失败";
+			if (/waiting for activation/i.test(text)) return "等待激活，插件尚未就绪";
+			if (/without registering|did not register|no plugin exports?|exports? no plugin/i.test(text)) return "前端模块未注册插件入口";
+			if (/cannot find (?:module|package)|module not found|missing dependency|dependency .*not (?:found|available)|unresolved import/i.test(text)) return "依赖模块缺失或不可用";
+			if (/failed to fetch|networkerror|network request failed|^offline$|err_(?:connection|network|internet)|load failed|failed to load/i.test(text)) return "前端资源或网络请求失败";
+			if (/import failed|failed to import/i.test(text)) return "前端模块导入失败";
+			const type = /^(SyntaxError|ReferenceError|TypeError|RangeError|AggregateError):/.exec(text)?.[1];
+			const name = type || (["SyntaxError", "ReferenceError", "TypeError", "RangeError", "AggregateError"].includes(error?.name) ? error.name : "");
+			return name ? "插件脚本异常（" + name + "）" : "加载或执行失败，原始异常见开发者控制台";
+		}
+		function tavernPluginGraphChangeIds(before, after) {
+			const revisions = graph => new Map((Array.isArray(graph?.entries) ? graph.entries : []).map(row => [row.id, row.rev]));
+			const left = revisions(before), right = revisions(after);
+			return [...new Set([...left.keys(), ...right.keys()])].filter(id =>
+				!left.has(id) || !right.has(id) || left.get(id) !== right.get(id));
+		}
+		function tavernPluginSyncMessage(error) {
+			const kind = error instanceof TavernPluginSyncError ? error.kind : "unknown";
+			const details = error instanceof TavernPluginSyncError ? error.details : {};
+			const lines = [], rows = new Set();
+			if (kind === "host-version") lines.push("酒馆核心前端与服务端版本不一致（dsh-tavern-plugin）。");
+			else if (kind === "graph-unavailable") lines.push("服务端插件清单不可用。");
+			else if (kind === "snapshot-missing") lines.push("服务端未返回完整的插件权限快照。");
+			else if (kind === "graph-changed") {
+				lines.push("同步期间插件清单发生变动，尚未确认完成。");
+				for (const id of details.changed || []) {
+					const name = tavernPluginDiagnosticId(id);
+					if (name) rows.add(name + "：版本或加载状态发生变动");
+				}
+			} else if (kind === "request") {
+				lines.push("读取插件清单或权限快照失败：" + tavernPluginFailureReason(error.cause) + "。");
+			} else if (kind === "incomplete") {
+				if (details.releaseChange) lines.push("主程序版本发生变化，当前页面不能继续同步插件。");
+				if (details.unsettled) lines.push(details.diagnostics?.kind === "pending"
+					? "服务端插件同步仍在处理中。" : "服务端插件清单尚未就绪。");
+				const issues = Array.isArray(details.diagnostics?.issues) ? details.diagnostics.issues : [];
+				const reasons = new Map([["missing", "服务端未注册前端模块"], ["unexpected", "服务端仍保留不在当前清单中的模块"],
+					["client-mismatch", "服务端注册的前端模块与当前版本不一致"]]);
+				for (const issue of issues) {
+					const id = tavernPluginDiagnosticId(issue?.id), reason = reasons.get(issue?.reason);
+					if (reason && id) rows.add(id + "：" + reason);
+				}
+			} else if (kind === "entry-sync") lines.push("应用前端插件清单时发生异常：" + tavernPluginFailureReason(error.cause) + "。");
+			else lines.push("插件同步发生异常：" + tavernPluginFailureReason(error) + "。");
+			for (const failure of Array.isArray(details.failures) ? details.failures : []) {
+				const id = tavernPluginDiagnosticId(failure?.id);
+				// DSH uses 'graph' as the subject of a whole-graph reconciliation failure.
+				const subject = id === "graph" ? "前端插件清单" : id || "未标识插件";
+				rows.add(subject + "：" + tavernPluginFailureReason(failure?.message));
+			}
+			lines.push(...Array.from(rows).slice(0, 20));
+			if (rows.size > 20) lines.push("另有 " + (rows.size - 20) + " 项，请查看开发者控制台。");
+			if (!lines.length) lines.push("前端插件加载未完成，服务端未提供具体失败项。");
+			return ["插件界面未能完成更新。", ...lines, "请先保存未发送的输入，再刷新页面。"].join("\n");
+		}
+
 		let syncTavernPagePlugins;
 		function followTavernPagePlugins(ctx) {
 			ctx.inject(["modules", "sessions"], function (child) {
 				const entries = child.modules.entries;
-				let asking = null, again = null, stopped = false, warned = false, appliedSignature = "";
+				let asking = null, again = null, stopped = false, warned = "", appliedSignature = "";
 				let confirmedEntries = null;
 				// Either read can revoke live access, even if a queued wake or a graph change prevents confirmation.
 				function narrowSnapshot(reply) {
@@ -263,22 +345,23 @@
 				}
 				function clearWarning() {
 					if (warned) tavernErrorHub.resolve("插件界面");
-					warned = false;
+					warned = "";
 				}
 				async function applyGraph(reply) {
 					const kept = narrowSnapshot(reply);
 					if (!isCurrent()) return;
-					if (!reply.graph) throw new Error("Plugin graph unavailable");
+					if (!reply.graph) throw new TavernPluginSyncError("Plugin graph unavailable", "graph-unavailable");
 					const host = child.modules.manifest?.modules?.find(row => row.id === "dsh-tavern-plugin");
 					if (host && !reply.graph.entries.some(row => row.id === host.id && row.rev === host.rev)) {
-						throw new Error("Tavern client changed");
+						throw new TavernPluginSyncError("Tavern client changed", "host-version");
 					}
 					const nextSignature = graphSignature(reply.graph);
 					const existingFailures = entries.state?.getSnapshot().failures;
 					const healthy = !entries.releaseChange?.getSnapshot() && !existingFailures?.length;
 					const unchanged = healthy && appliedSignature && nextSignature === appliedSignature;
 					// A pending host has no new bindings. Leave the current view (or forced invalidation) intact.
-					if (unchanged && !reply.settled) throw new Error("Plugin sync incomplete");
+					if (unchanged && !reply.settled) throw new TavernPluginSyncError("Plugin sync incomplete", "incomplete",
+						{ unsettled: true, diagnostics: reply.diagnostics });
 					if (!unchanged) {
 						if (!healthy || !kept) {
 							confirmedEntries = null;
@@ -287,10 +370,16 @@
 						}
 						// A failed or superseded sync may already have replaced some fibers.
 						appliedSignature = "";
-						await entries.sync(reply.graph);
+						try { await entries.sync(reply.graph); }
+						catch (error) {
+							throw new TavernPluginSyncError("Plugin entry sync failed", "entry-sync",
+								{ failures: entries.state?.getSnapshot().failures }, error);
+						}
 						const failures = entries.state?.getSnapshot().failures;
-						if (!reply.settled || entries.releaseChange?.getSnapshot() || failures?.length) {
-							throw new Error("Plugin sync incomplete", { cause: failures });
+						const releaseChange = entries.releaseChange?.getSnapshot();
+						if (!reply.settled || releaseChange || failures?.length) {
+							throw new TavernPluginSyncError("Plugin sync incomplete", "incomplete",
+								{ unsettled: !reply.settled, releaseChange: Boolean(releaseChange), diagnostics: reply.diagnostics, failures: releaseChange ? [] : failures }, failures);
 						}
 					}
 					await tavernCardPluginScopes.afterSync(isCurrent, reply, graphSignature, narrowSnapshot);
@@ -316,16 +405,25 @@
 						tavernCardPluginScopes.invalidate(keep);
 						return asking;
 					}
-					asking = rpc("pagePluginGraph").then(applyGraph)
+					asking = rpc("pagePluginGraph").then(applyGraph, error => {
+						throw new TavernPluginSyncError("Plugin snapshot request failed", "request", {}, error);
+					})
 						.catch(function (error) {
 							console.warn("dsh-tavern: 卡内插件的界面部分没有载入", error);
 							if (!stopped) {
 								tavernCardPluginScopes.cancelDrafts();
 								tavernCardPluginScopes.finishLeases();
 							}
-							if (stopped || warned || again) return;
-							warned = true;
-							tavernErrorHub.report("插件界面", "插件界面未能完成更新。请先保存未发送的输入，再刷新页面。");
+							if (stopped || again) return;
+							const message = tavernPluginSyncMessage(error);
+							if (warned === message) return;
+							warned = message;
+							// playerErrorText normally hides raw Latin ids; this reason is already
+							// a safe player-facing summary. Long lists remain in the copyable details.
+							const reason = message.length <= 500 ? message :
+								message.slice(0, 390).split("\n").slice(0, -1).join("\n") +
+								"\n更多失败项见详情。请先保存未发送的输入，再刷新页面。";
+							tavernErrorHub.report("插件界面", { message, reason });
 						})
 						.finally(function () {
 							asking = null;

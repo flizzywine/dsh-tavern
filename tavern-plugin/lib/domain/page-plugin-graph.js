@@ -47,11 +47,28 @@ export function createPagePluginGraph({ modules, sync, pluginsDir, cardPlugins, 
     })
     return ours.length === expected.size && ours.every(id => expected.has(id) && (!expected.get(id) || normalize(path.resolve(service.clientPath(id))) === expected.get(id)))
   }
+  // An unsettled graph may omit the very plugins the page needs to diagnose.
+  // Report package ids and reason codes only, never filesystem paths or plugin data.
+  function unsettledReply(service, expected, canonical, graph = service.graph()) {
+    const entries = new Map(graph.entries.map(({ id }) => [id, service.clientPath(id)]))
+    const normalize = file => file.startsWith(root) ? canonical + file.slice(root.length) : file
+    const location = file => typeof file === 'string' ? normalize(path.resolve(file)) : null
+    const issues = []
+    for (const [id, clientFile] of expected) {
+      const actual = location(entries.get(id))
+      if (!entries.has(id)) issues.push({ id, reason: 'missing' })
+      else if (!actual?.startsWith(canonical) || (clientFile && actual !== clientFile)) issues.push({ id, reason: 'client-mismatch' })
+    }
+    for (const [id, file] of entries) {
+      if (!expected.has(id) && location(file)?.startsWith(canonical)) issues.push({ id, reason: 'unexpected' })
+    }
+    return { graph, settled: false, diagnostics: { kind: 'entries', issues } }
+  }
   return async function pagePluginGraph() {
     const service = modules()
     if (!service) return { graph: null, settled: false }
     const result = await sync()
-    if (!result || result.pending) return { graph: service.graph(), settled: false }
+    if (!result || result.pending) return { graph: service.graph(), settled: false, diagnostics: { kind: 'pending' } }
     // Node resolves package paths through symlinks (e.g. /var → /private/var on macOS).
     const canonical = await realpath(root).then(dir => dir + path.sep, () => root)
     const expected = await browserHalves(result.plugins, canonical)
@@ -81,13 +98,13 @@ export function createPagePluginGraph({ modules, sync, pluginsDir, cardPlugins, 
         }
       }
     }
-    if (!settled) return { graph: service.graph(), settled }
+    if (!settled) return unsettledReply(service, expected, canonical)
     // A guard installs a new identity object even for a same-name, same-artifact reload.
     const identities = new Map(runningUserPlugins)
     const bindings = await cardPlugins?.scope({ fresh: true })
     settled = matches(service, expected, canonical)
     const graph = service.graph()
-    if (!settled) return { graph, settled }
+    if (!settled) return unsettledReply(service, expected, canonical, graph)
     const candidates = new Map(result.plugins.map(row => [row.name, row]))
     const globalOwners = [], scopes = Object.create(null)
     for (const { id } of graph.entries) {
