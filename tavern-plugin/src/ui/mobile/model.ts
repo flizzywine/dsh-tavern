@@ -43,6 +43,8 @@ export type MobileAdapter = ChatHostAdapter & {
   exit?: () => void
   project: (story: Story) => StoryRowLike[]
   markdown?: (text: string) => ReactNode
+  allowPlugin?: (owner: string, id: string) => boolean
+  fork?: (game: Game, target: { messageIndex: number; revision: number; messageUid?: string }) => Promise<void>
   extensions?: ChatPluginExtensions
   platform?: PlatformBridge
 }

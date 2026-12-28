@@ -40,6 +40,12 @@ function subscribeBuiltinPanels() {
     const owner = plugin.id
     const panelId = (id) => owner + ':' + id
     const kit = tavernModernUi.UI
+    function registerTool(spec, add) {
+      if (!spec?.id || typeof spec.render !== 'function') throw new TypeError('插件工具需要 id 和 render')
+      const off = add({ ...spec, owner, key: panelId(spec.id), modes: spec.modes ?? ['card'] })
+      disposers.push(off)
+      return off
+    }
     const ui = {
       apiVersion: 14,
       components: {
@@ -86,7 +92,7 @@ function subscribeBuiltinPanels() {
         return off
       },
       registerTurnView(spec) {
-        const off = tavernUiExtensions.addTurnView({ id: panelId(spec.id || 'turn'), owner, render: spec.render })
+        const off = tavernUiExtensions.addTurnView({ ...spec, id: panelId(spec.id || 'turn'), owner })
         disposers.push(off)
         return off
       },
@@ -115,9 +121,18 @@ function subscribeBuiltinPanels() {
         disposers.push(off)
         return off
       },
+      registerComposerSlot: spec => registerTool(spec, tavernUiExtensions.addComposerSlot),
+      registerComposerTool: spec => registerTool(spec, tavernUiExtensions.addComposerTool),
+      registerHeaderTool: spec => registerTool(spec, tavernUiExtensions.addHeaderTool),
+      registerComposerAction(spec) {
+        if (!spec?.label || typeof spec.run !== 'function') return () => {}
+        const off = tavernUiExtensions.addComposerAction({ ...spec, id: spec.id || spec.label, owner })
+        disposers.push(off)
+        return off
+      },
       registerMessageAction(spec) {
         if (!spec || typeof spec.run !== 'function') return () => {}
-        const off = tavernUiExtensions.addMessageAction?.({ ...spec, owner }) || (() => {})
+        const off = tavernUiExtensions.addMessageAction?.({ ...spec, id: spec.id || spec.label, owner }) || (() => {})
         disposers.push(off)
         return off
       },

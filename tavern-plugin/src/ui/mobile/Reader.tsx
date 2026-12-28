@@ -1,3 +1,5 @@
+import { StoryWindow } from '../chat/StoryWindow'
+import { PluginTools, PluginActions } from '../chat/PluginControls'
 import type { Drafts } from './Drafts'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Alert, Button, EmptyState, IconButton, Textarea } from '@dsh-tavern/ui'
@@ -232,11 +234,16 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
   const extensions = React.useMemo(() => {
     const source = api.extensions
     if (!source) return
+    const allowed = (entry: { owner: string }) => api.allowPlugin?.(entry.owner, id) ?? true
     const views = source.turnViews?.() ?? []
     const markers = source.markers?.() ?? []
     const media = source.mediaRenderers?.() ?? new Map()
     const receipts = source.variableReceiptSummaries?.(id) ?? []
     return {
+      messages: source.messageActions?.().filter(allowed),
+      commands: source.composerActions?.().filter(allowed),
+      slots: source.composerSlots?.().filter(allowed),
+      tools: source.composerTools?.().filter(allowed),
       turnViews: () => views,
       markers: () => markers,
       mediaRenderers: () => media,
@@ -280,6 +287,12 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
     }),
     [api, id, revision, disabled, refresh, setFailure],
   )
+  const mode: string = sessionView?.mode || game.mode || 'story'
+  const fork = React.useMemo(() => {
+    const run = api.fork
+    return run && ['story','script'].includes(mode) && !game.task
+      ? (target: Parameters<typeof run>[1]) => run(game, target) : undefined
+  }, [api, game, mode])
   const { active, checkbox, enter, dock } = useMessageSelection({ ...actions, rows, onTool })
   // Draft and token changes must not reparse historical card markup.
   const articles = React.useMemo(
@@ -295,20 +308,19 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
             extensions={extensions}
             variables={sessionVars}
             executeSlash={executeSlash}
-            footer={!active && <SharedTurnActionBar {...actions} row={row} isLatest={row === tail} />}
+            footer={!active && <>
+              <SharedTurnActionBar {...actions} row={row} isLatest={row === tail} onFork={fork} />
+              {row.message.role === 'assistant' && !row.message.placeholder &&
+                <PluginActions entries={extensions?.messages} gameId={id} report={setFailure}
+                  turn={row.legacyTurn ?? row.message.turn} settled={!row.streaming} text={row.text} />}
+            </>}
           />
         ),
       })),
-    [rows, tail, id, maxFloorNo, api.markdown, extensions, sessionVars, executeSlash, active, actions],
+    [rows, tail, id, maxFloorNo, api.markdown, extensions, sessionVars, executeSlash, active, actions, fork],
   )
   const transcript = React.useMemo(
-    () =>
-      articles.map(({ row, body }) => (
-        <div key={row.messageUid || row.absoluteIndex} className="dt-chat-row">
-          {checkbox(row)}
-          {body}
-        </div>
-      )),
+    () => <StoryWindow items={articles} check={checkbox} follow={follow} />,
     [articles, checkbox],
   )
   const jumpToFloor = useCallback((floorNo: number) => {
@@ -400,6 +412,9 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
           dock
         ) : (
           <>
+            <PluginTools entries={extensions?.slots} id={id} busy={generating} mode={mode} />
+            <PluginActions entries={extensions?.commands} gameId={id} busy={generating}
+              turn={tail?.legacyTurn ?? tail?.message.turn} report={setFailure} />
             <ChatComposerDock
               {...actions}
               tail={tail}
@@ -412,6 +427,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
               onCompacting={setCompacting}
             />
             <div className="dt-mobile-field">
+              <PluginTools entries={extensions?.tools} id={id} busy={generating} mode={mode} />
               <Textarea
                 aria-label="输入行动"
                 placeholder="输入你的行动…"

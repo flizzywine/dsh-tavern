@@ -16,6 +16,7 @@ async function open(t, options = {}) {
     async respond(method, args) {
       const result = await options.respond?.(method, args)
       if (result !== undefined) return result
+      if (method === 'cardPluginScopes') return { scopes: {} }
       if (method === 'listWorkbenchTasks') return { tasks: [] }
       if (method === 'listSessions')
         return {
@@ -244,7 +245,7 @@ browser('长局插件动态注册，输入草稿不重复渲染，卸载后立�
       if (method === 'getStoryTranscript') return {
         storyTranscript: { from: 0, messages: Array.from({ length: 120 }, (_, i) => ({
           absoluteIndex: i, floorNo: i + 1,
-          message: { role: 'assistant', text: i ? '灯影摇曳。'.repeat(120) : '屋檐下的雨声。' },
+          message: { role: 'assistant', text: i === 119 ? '屋檐下的雨声。' : '灯影摇曳。'.repeat(120) },
         })) },
       }
     },
@@ -257,7 +258,15 @@ browser('长局插件动态注册，输入草稿不重复渲染，卸载后立�
     })
   })
   await page.getByText('插件回合').first().waitFor()
-  assert.equal(await page.getByText('插件回合').count(), 120)
+  const reader = page.getByRole('region', { name: '故事正文' })
+  await reader.locator('article[data-index="119"]').waitFor()
+  assert.ok(await page.getByText('插件回合').count() < 20)
+  await reader.evaluate(el => el.scrollTop = 0)
+  await reader.locator('article[data-index="0"]').waitFor()
+  await reader.locator('article[data-index="60"]').waitFor({ state: 'detached' })
+  await reader.evaluate(el => el.scrollTop = el.scrollHeight)
+  await reader.locator('article[data-index="0"]').waitFor({ state: 'detached' })
+  await page.waitForTimeout(150)
   const renders = await page.evaluate(() => window.reads)
   const start = await page.evaluate(() => performance.now())
   await input.fill('保留草稿')
@@ -618,4 +627,28 @@ browser('共享 Markdown 仅输出允许的元素，原始标签与不安全链�
   assert.equal(await prose.locator('a,script,[onerror]').count(), 0)
   assert.equal(await prose.locator('pre code').textContent(), 'const a = "<tag>"')
   assert.equal(await page.evaluate(() => window.__unsafe), undefined)
+})
+
+browser('插件消息按钮、输入工具和顶栏按会话挂载，卸载后立即消失', async t => {
+  const { page, click } = await open(t)
+  await page.evaluate(() => {
+    const ui = window.__tavernTestUi
+    const owner = { ctx: { fiber: { name: 'reader-test' } } }
+    const stops = [
+      ui.registerMessageAction.call(owner, {
+        id: 'draw', label: '测试配图', when: ({ text }) => text.includes('雨声'),
+        run: ({ gameId, text }) => { window.drawn = [gameId, text] },
+      }),
+      ui.registerComposerTool.call(owner, { id: 'route', modes: ['play'], render: () => '剧情工具' }),
+      ui.registerComposerSlot.call(owner, { id: 'card', modes: ['card'], render: () => '改卡工具' }),
+      ui.registerHeaderTool.call(owner, { id: 'audio', render: () => '朗读入口' }),
+    ]
+    window.stopTools = () => stops.forEach(stop => stop())
+  })
+  await click('测试配图')
+  assert.deepEqual(await page.evaluate(() => window.drawn), ['a', '屋檐下的雨声。'])
+  for (const label of ['剧情工具','朗读入口']) await page.getByText(label).first().waitFor()
+  assert.equal(await page.getByText('改卡工具').count(), 0)
+  await page.evaluate(() => window.stopTools())
+  for (const label of ['剧情工具','朗读入口','测试配图']) await page.getByText(label).first().waitFor({ state: 'detached' })
 })

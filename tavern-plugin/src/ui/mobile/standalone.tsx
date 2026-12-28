@@ -25,6 +25,27 @@ const api: Omit<MobileAdapter, 'project' | 'candidateTabs'> = {
     if (result.ok !== true) throw new Error(result.error?.message || result.error || '操作失败')
     return result
   },
+  async fork(game, target) {
+    const source = game.sessionId
+    const plan = await command(api, source, 'prepareConversationFork', { ...target, chatId: game.chatId })
+    if (!plan.storyDirect || !Number.isSafeInteger(plan.messageIndex)) throw Error('请重新选择故事楼层')
+    const targetSessionId = await createSession()
+    try {
+      await command(api, source, 'forkChat', {
+        chatId: game.chatId, targetSessionId, sourceRevision: plan.sourceRevision, turn: plan.turn,
+        messageIndex: plan.messageIndex, messageUid: plan.messageUid, atSeq: plan.atSeq,
+      })
+    } catch (error) {
+      // Never replay a write or archive a possibly committed fork after a lost response.
+      throw Error(errorText(error) + '。请先核对会话列表。')
+    }
+    await command(api, targetSessionId, 'renameConversation', {
+      title: (game.title || game.cardName || '故事') + ' · 分支',
+    }).catch(() => {})
+    if (api.current?.() !== source) return
+    await api.select?.(targetSessionId)
+    window.dispatchEvent(new CustomEvent('tavern-mobile-open', { detail: targetSessionId }))
+  },
   poll: true,
   archives,
   archive: async (sessionId, archive) =>

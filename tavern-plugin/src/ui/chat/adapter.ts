@@ -50,7 +50,13 @@ export type ChatVariableReceiptSummary = {
   tone?: 'neutral' | 'success' | 'warning' | 'error'
 }
 
+import type { PluginAction, PluginTool } from './PluginControls'
 export type ChatPluginExtensions = {
+  messageActions?: () => PluginAction[]
+  composerActions?: () => PluginAction[]
+  composerSlots?: () => PluginTool[]
+  composerTools?: () => PluginTool[]
+  headerTools?: () => PluginTool[]
   turnViews?: () => ChatPluginTurnView[]
   markers?: () => ChatPluginMarker[]
   mediaRenderers?: () => Map<string, ChatPluginMediaRenderer>

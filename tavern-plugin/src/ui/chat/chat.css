@@ -1,3 +1,4 @@
+.dt-story-window { display: contents; }
 .dt-chat-row {
   display: flex;
   min-width: 0;

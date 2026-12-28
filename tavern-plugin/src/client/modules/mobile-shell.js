@@ -27,8 +27,19 @@ function mobileAdapter(ctx) {
             });
         },
         candidateTabs,
+        allowPlugin: (owner, id) => tavernPluginAllowed(owner, id),
+        fork: async (game, target) => {
+            await tavernConversationForkRequests.request({ ...target, sessionId: game.sessionId });
+        },
         project: tavernStoryTranscriptRows,
-        extensions: typeof tavernUiExtensions !== "undefined" ? tavernUiExtensions : undefined,
+        extensions: typeof tavernUiExtensions !== "undefined" ? {
+            ...tavernUiExtensions,
+            subscribe(listener) {
+                const off = tavernUiExtensions.subscribe(listener);
+                const unbind = tavernCardPluginScopes.subscribe(listener);
+                return () => { off(); unbind(); };
+            }
+        } : undefined,
         platform: tavernModernUi.mobile.createPlatformBridge(),
         subscribePages: mobilePages.subscribe,
         pages() {

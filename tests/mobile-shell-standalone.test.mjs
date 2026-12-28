@@ -172,6 +172,23 @@ test(
     await player.getByRole('button', { name: '取消隐藏消息', exact: true }).click()
     await player.getByRole('button', { name: '隐藏消息', exact: true }).waitFor()
     assert.notEqual((await readInput()).tavernHidden, true)
+    // Real prepare and message identity, simulated DSH workspace and lost write response.
+    const forks = []
+    await page.route(/\/api\/(workspace\/initializeDefault|session\/create|agentPresets\/select)$/, route => {
+      const { rpcId, method } = route.request().postDataJSON()
+      const value = method === 'workspace/initializeDefault' ? { workspace: { workspaceId: 'w' } } : { sessionId: 'branch' }
+      return route.fulfill({ json: { rpcId, result: { ok: true, value } } })
+    })
+    await page.route('**/api/dsh-tavern/forkChat', route => {
+      forks.push(route.request().postDataJSON())
+      return route.fulfill({ status: 503 })
+    })
+    await page.getByRole('button', { name: '从这一轮分叉' }).last().click()
+    await page.getByText(/请先核对会话列表/).waitFor({ timeout: 5000 })
+    assert.equal(forks.length, 1)
+    assert.equal(forks[0].messageIndex, 2)
+    assert.equal(forks[0].targetSessionId, 'branch')
+    assert.equal(forks[0].sessionId, sessionId)
     const prose = page.locator('.dt-prose').first()
     assert.equal(await prose.evaluate(el => getComputedStyle(el).fontSize), '17px')
     await click('切换外观')

@@ -1,3 +1,4 @@
+import { PluginTools } from '../chat/PluginControls'
 import { MobileDirectory } from './MobileDirectory'
 import { Drafts } from './Drafts'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -57,8 +58,13 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   const root = useRef<HTMLDivElement>(null)
   useViewport(root)
   const [drafts] = useState(() => new Drafts())
+  const [pluginVersion, invalidatePlugins] = React.useReducer(n => n + 1, 0)
+  useEffect(() => api.extensions?.subscribe?.(invalidatePlugins), [api.extensions])
   const [games, setGames] = useState<Game[]>([])
   const [game, setGame] = useState<Game>()
+  const headers = React.useMemo(() => game && api.extensions?.headerTools?.().filter(
+    tool => api.allowPlugin?.(tool.owner, game.sessionId) ?? true
+  ), [game, api, pluginVersion])
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [generating, setGenerating] = useState(false)
@@ -319,6 +325,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
             }}
           />
           <strong>{game ? titleOf(game) : '会话'}</strong>
+          {game && <PluginTools entries={headers} id={game.sessionId} busy={busy} />}
           {api.pages().some(page => page.id === 'appearance') && (
             <IconButton name="sun" label="切换外观" onClick={() => open('appearance')} />
           )}

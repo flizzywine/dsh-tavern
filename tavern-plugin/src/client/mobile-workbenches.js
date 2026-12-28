@@ -64,6 +64,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   const extScriptReaders = []
   const extReceiptSummaries = []
   const extMessageActions = []
+  const composerActions = [], composerSlots = [], composerTools = [], headerTools = []
   const addExtItem = (list, item) => {
     list.push(item)
     extNotify()
@@ -80,6 +81,14 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
     markers: () => extMarkers.slice(),
     mediaRenderers: () => extMediaRenderers,
     messageActions: () => extMessageActions.slice(),
+    composerActions: () => composerActions.slice(),
+    composerSlots: () => composerSlots.slice(),
+    composerTools: () => composerTools.slice(),
+    headerTools: () => headerTools.slice(),
+    addComposerAction: item => addExtItem(composerActions, item),
+    addComposerSlot: item => addExtItem(composerSlots, item),
+    addComposerTool: item => addExtItem(composerTools, item),
+    addHeaderTool: item => addExtItem(headerTools, item),
     variableReceiptSummaries: (sessionId) =>
       extReceiptSummaries.flatMap((fn) => { try { return fn(sessionId) || [] } catch { return [] } }),
     addTurnView: (item) => addExtItem(extTurnViews, item),
