@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -35,7 +36,8 @@ function mount(t) {
   let visible = true
   Object.defineProperty(document, 'visibilityState', { get: () => visible ? 'visible' : 'hidden' })
   const CandidateAction = vm.runInNewContext(component + '; CandidateAction', {
-    React, candidatePanelForRound, document,
+    React, candidatePanelForRound, document, tavernModernUi: loadWorkbenchUi(),
+    useMobileBodyEditSheet: () => false, liveTavernView: { invalidate() {} },
     window: { setTimeout, clearTimeout, addEventListener: window.addEventListener.bind(window), removeEventListener: window.removeEventListener.bind(window) },
     useCandidatePanel: () => panel,
     useRegenPanel: () => null,
