@@ -9,15 +9,6 @@
 // r3 brevity pass (owner: 「不要一件事重复说」): no sentence repeats another on the same screen — a list says no count of
 // itself, a button does not repeat the warning above it, 「详情」 does not repeat what the hero already shows.
 // Included inside createAssetPackUI (shares h, Modal, Button, Glyph, Popover, ConflictDialog, useTask, Row …).
-Object.assign(glyphs,{
-  link:'M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-1 1M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l1-1',
-  catalogue:'M2.5 3.5h4a1.5 1.5 0 0 1 1.5 1.5v8.5a1.2 1.2 0 0 0-1.2-1.2H2.5zM13.5 3.5h-4A1.5 1.5 0 0 0 8 5v8.5a1.2 1.2 0 0 1 1.2-1.2h4.3z',
-  refresh:'M12.8 6.2A5 5 0 1 0 13 9.5M13 3v3.2H9.8',sources:'M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6M10 3v3M6 10v3',
-  pause:'M5.5 3.5v9M10.5 3.5v9',arrow:'M3 8h10M9.5 4.5 13 8l-3.5 3.5',
-  // 获取素材包 — an arrow into a tray.
-  download:'M8 2.5v7.5M5 7l3 3 3-3M3 11.5v2h10v-2',
-  // r2: the generic 「封面」 of a pack whose contents are not known yet (a link, a catalogue entry).
-  package:'M2.5 5.2 8 2.5l5.5 2.7v5.6L8 13.5l-5.5-2.7zM2.5 5.2 8 7.9l5.5-2.7M8 7.9v5.6M5.2 3.85l5.5 2.75'});
 // The host exposes the catalogue only with its capability; older hosts keep the library exactly as before.
 const catalogueReady=binding=>typeof binding?.service?.startPackDownload==='function'&&(binding.service.capabilities||[]).includes('url-install');
 const catBytes=n=>{if(!Number.isFinite(n)||n<0)return '';const units=['B','KB','MB','GB'];let i=0,v=n;while(v>=1024&&i<units.length-1){v/=1024;i++;}return (i?v.toFixed(v<10?1:0):String(v))+' '+units[i];};

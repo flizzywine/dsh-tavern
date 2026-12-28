@@ -60,7 +60,83 @@ __export(client_exports, {
   default: () => client_default
 });
 module.exports = __toCommonJS(client_exports);
-var import_react15 = __toESM(require("react"), 1);
+var import_react14 = __toESM(require("react"), 1);
+
+// node_modules/@dsh-tavern/ui/dist/components/OutlinePaths.js
+var outlinePaths = {
+  package: "M3 5L8 2.67l5 2.33v6L8 13.33l-5-2.33zM3 5L8 7.33l5-2.33M8 7.33v6",
+  zoomIn: "M7 11.33a4.33 4.33 0 1 0 0-8.66 4.33 4.33 0 0 0 0 8.66zM10.13 10.13l3.2 3.2M7 5.33v3.34M5.33 7h3.34",
+  auto: "M6 5.47v5.06l4-2.53-4-2.53zM8 13.67a5.67 5.67 0 1 0 0-11.34 5.67 5.67 0 0 0 0 11.34z",
+  skip: "M3 4.33v7.34l4.67-3.67-4.67-3.67zM8.33 4.33v7.34l4.67-3.67-4.67-3.67z",
+  list: "M6 4.33h7M6 8h7M6 11.67h4.33M3.2 4.33h0.01M3.2 8h0.01M3.2 11.67h0.01",
+  menu: "M3 4.67h10M3 8h10M3 11.33h10",
+  face: "M8 13.67a5.67 5.67 0 1 0 0-11.34 5.67 5.67 0 0 0 0 11.34zM6.13 6.8h0.01M9.87 6.8h0M5.87 9.47c1.13 1.26 3.13 1.26 4.26 0",
+  userOff: "M8 7a2.13 2.13 0 1 0 0-4.27 2.13 2.13 0 0 0 0 4.27zM3.67 13.67c0.4-2.8 2.13-4.54 4.33-4.54s3.93 1.74 4.33 4.54M2.67 2.67l10.66 10.66",
+  stage: "M2.33 3h11.34M3.33 3c0 2.67 1.2 4.33 3 5M12.67 3c0 2.67-1.2 4.33-3 5M2.33 13h11.34M4.67 13v-2.33h6.66v2.33",
+  previousTrack: "M4.33 4v8M12 4.4v7.2a0.4 0.4 0 0 1-0.6 0.33L6.27 8.33a0.4 0.4 0 0 1 0-0.66l5.13-3.6a0.4 0.4 0 0 1 0.6 0.33z",
+  nextTrack: "M11.67 4v8M4 4.4v7.2a0.4 0.4 0 0 0 0.6 0.33l5.13-3.6a0.4 0.4 0 0 0 0-0.66L4.6 4.07a0.4 0.4 0 0 0-0.6 0.33z",
+  wave: "M2.33 8h1M5 5.67v4.66M7.33 3.67v8.66M9.67 5.33v5.34M12 6.67v2.66M13.67 8h0",
+  card: "M4.33 2.33h7.34a1 1 0 0 1 1 1v9.34a1 1 0 0 1-1 1h-7.34A1 1 0 0 1 3.33 12.67V3.33a1 1 0 0 1 1-1zM6 10.33h4M8 8.33a1.47 1.47 0 1 0 0-2.93 1.47 1.47 0 0 0 0 2.93z",
+  headphones: "M3 11.33v-2.66a5 5 0 0 1 10 0v2.66M3 9.33h2v4h-1a1 1 0 0 1-1-1zM13 9.33h-2v4h1a1 1 0 0 0 1-1z",
+  die: "M4 2.33h8A1.67 1.67 0 0 1 13.67 4v8a1.67 1.67 0 0 1-1.67 1.67H4A1.67 1.67 0 0 1 2.33 12V4A1.67 1.67 0 0 1 4 2.33zM5.67 5.67h0M10.33 5.67h0.01M8 8h0.01M5.67 10.33h0M10.33 10.33h0.01",
+  clip: "M3.33 3h9.34A1 1 0 0 1 13.67 4v8a1 1 0 0 1-1 1H3.33A1 1 0 0 1 2.33 12V4A1 1 0 0 1 3.33 3zM5 3v10M11 3v10M2.33 6.33h2.67M2.33 9.67h2.67M11 6.33h2.67M11 9.67h2.67",
+  clock: "M8 13.67a5.67 5.67 0 1 0 0-11.34 5.67 5.67 0 0 0 0 11.34zM8 5V8l2 1.33",
+  calendar: "M3.33 3.67h9.34A1 1 0 0 1 13.67 4.67v8a1 1 0 0 1-1 1H3.33A1 1 0 0 1 2.33 12.67V4.67A1 1 0 0 1 3.33 3.67zM2.33 6.67h11.34M5.33 2.33v2.67M10.67 2.33v2.67M5 9h1.33M7.33 9h1.34M9.67 9h1.33M5 11.33h1.33M7.33 11.33h1.34",
+  turn: "M4.67 3H3.67v10H4.67M11.33 3h1v10H11.33M6.33 6h3.34M6.33 8h3.34M6.33 10h2",
+  recent: "M3 4.33h6M3 7.33h6M3 10.33h4M12 3.67v8.33M10 10l2 2 2-2",
+  skipToEnd: "M8 3v7.33M5.33 7.67l2.67 2.66 2.67-2.66M4 13h8",
+  film: "M2.33 3.67h11.34v8.66h-11.34zM2.33 5.67h11.34M2.33 10.33h11.34M7 6.8v2.4l2.13-1.2z",
+  widget: "M2.67 2.67h4.66v4.66H2.67zM8.67 2.67h4.66v4.66h-4.66zM2.67 8.67h4.66v4.66H2.67zM8.67 8.67h4.66v4.66h-4.66z",
+  dieHidden: "M4 2.33h8A1.67 1.67 0 0 1 13.67 4v8a1.67 1.67 0 0 1-1.67 1.67H4A1.67 1.67 0 0 1 2.33 12V4A1.67 1.67 0 0 1 4 2.33zM6.53 6.4a1.53 1.53 0 1 1 2.27 1.33c-0.53 0.34-0.8 0.67-0.8 1.27M8 10.93h0.01",
+  sortAscending: "M2.67 4h6M2.67 8h4M2.67 12h2M11.33 3.33v9.34m0 0l-2-2m2 2l2-2",
+  sortDescending: "M2.67 4h2M2.67 8h4M2.67 12h6M11.33 12.67V3.33m0 0l-2 2m2-2l2 2",
+  script: "M4 2.67h6l2.67 2.66v8a0.67 0.67 0 0 1-0.67 0.67H4a0.67 0.67 0 0 1-0.67-0.67V3.33a0.67 0.67 0 0 1 0.67-0.66z m5.33 0v2.66h2.67M5.33 8h5.34M5.33 10.67h3.34",
+  language: "M2.5 4h6M5.5 2.5V4M7.5 4c-.6 2.6-2.4 4.6-4.8 5.6M4.3 6c.7 1.5 1.9 2.8 3.4 3.6M8.5 13.5l2.5-6 2.5 6M9.3 11.7h3.4",
+  outfit: "M5.5 2.5 8 4l2.5-1.5 3 2-1.5 2.5-1-.5v7h-6v-7l-1 .5L2.5 4.5z",
+  share: "M8 9.5V2.5M5.5 5 8 2.5 10.5 5M6 7H4.5a1 1 0 0 0-1 1v4.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H10",
+  crop: "M4.5 1.5v10h10M1.5 4.5h10v10",
+  ruler: "M2 10.5 10.5 2l3.5 3.5L5.5 14zM5.2 8.3l1.3 1.3M7.2 6.3l1.9 1.9M9.2 4.3l1.3 1.3",
+  swap: "M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13",
+  avatarUpload: "M6.5 7a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5zM2.5 13.5c.5-2.4 2-3.8 4-3.8.9 0 1.7.3 2.4.8M12.5 14V9.5M10.5 11.5l2-2 2 2",
+  palette: "M8 2.5a5.5 5.5 0 1 0 0 11c.9 0 1.3-.7 1-1.4-.3-.8.2-1.6 1.1-1.6H12a1.5 1.5 0 0 0 1.5-1.5A5.5 5.5 0 0 0 8 2.5zM5.2 7.6h.01M6.8 5h.01M9.8 5.2h.01",
+  circle: "M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z",
+  stateCard: "M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM5.6 8.1l1.7 1.7 3.1-3.5",
+  undo: "M6 3.5 3 6.5l3 3M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7",
+  judge: "M8 2.5v11M5.5 13.5h5M3.5 4.5h9M3.5 4.5 2 8.5a1.5 1.5 0 0 0 3 0zM12.5 4.5 11 8.5a1.5 1.5 0 0 0 3 0z",
+  shoppingBag: "M3.5 5.5h9l-.8 8h-7.4zM6 5.5v-1a2 2 0 0 1 4 0v1",
+  textCard: "M2.5 3.5h11v9h-11zM5.5 6h5M8 6v4",
+  redact: "M2.5 4.5h11M2.5 11.5h6M3 7h8v2H3z",
+  timer: "M8 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM6.5 1.5h3M8 4V2M8 9V6.5M12 4.5l1-1",
+  ambience: "M2 6.5c2-1.5 4-1.5 6 0s4 1.5 6 0M2 10c2-1.5 4-1.5 6 0s4 1.5 6 0",
+  layout: "M3 2.5h10a.5.5 0 0 1 .5.5v10a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM4.5 9h7v3h-7zM4.5 5h3",
+  clapperboard: "M2.5 7h11v6.5h-11zM2.5 7 3.6 3.4l9.6 1.2L12.8 7M6.3 3.8 5.4 7M9.8 4.2 9 7",
+  megaphone: "M2.5 6.2h2.2l6.3-3.2v10l-6.3-3.2H2.5zM4.7 9.8l1 3.4M13 6.5v3",
+  entrance: "M8 9.2a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4zM8 12.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM8 1.5v1M8 13.5v1M1.5 8h1M13.5 8h1",
+  catalogue: "M2.5 3.5h4a1.5 1.5 0 0 1 1.5 1.5v8.5a1.2 1.2 0 0 0-1.2-1.2H2.5zM13.5 3.5h-4A1.5 1.5 0 0 0 8 5v8.5a1.2 1.2 0 0 1 1.2-1.2h4.3z",
+  sources: "M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6M10 3v3M6 10v3",
+  ban: "M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM4.2 4.2l7.6 7.6",
+  paperclip: "M14 7.67L8.4 13.27a3.33 3.33 0 0 1-4.73-4.74l5.66-5.66a2.2 2.2 0 0 1 3.14 3.13l-5.67 5.67a1.13 1.13 0 0 1-1.6-1.6l5.2-5.2",
+  gauge: "M2.67 12a6 6 0 1 1 10.66 0M8 8.67l3.33-3.34M7.33 8.67a0.67 0.67 0 1 0 1.34 0 0.67 0.67 0 1 0-1.34 0",
+  bookOpen: "M8 4.2C6.4 2.8 4 2.6 2.33 3.07v8.66c1.67-0.46 4.07-0.26 5.67 1.14 1.6-1.4 4-1.6 5.67-1.14v-8.66c-1.67-0.47-4.07-0.27-5.67 1.13zM8 4.2v8.67",
+  nodes: "M6.67 2.67a1.33 1.33 0 1 0 2.66 0 1.33 1.33 0 1 0-2.66 0M2 12a1.33 1.33 0 1 0 2.67 0 1.33 1.33 0 1 0-2.67 0M11.33 12a1.33 1.33 0 1 0 2.67 0 1.33 1.33 0 1 0-2.67 0M5.33 4l-2 5.33M10.67 4l2 5.33M6 12.67h4",
+  fileSparkle: "M8.67 14H3.33V2h9.34v6M5.33 4.67h5.34M5.33 7.33h3.34M12 9l.9 2.1 2.1.9-2.1.9L12 15l-.9-2.1L9 12l2.1-.9z",
+  regex: "M10 2.67v6M7.33 4.13l5.34 3.07M7.33 7.2l5.34-3.07M2.67 12a1.33 1.33 0 1 0 2.66 0 1.33 1.33 0 1 0-2.66 0",
+  fileText: "M3.33 2h9.34v12H3.33zM5.33 4.67h5.34M5.33 7.33h5.34M5.33 10h3.34",
+  compass: "M8 2a6 6 0 1 0 0 12 6 6 0 1 0 0-12M10.83 5.17l-1.42 4.24-4.24 1.42 1.42-4.24zM8 8h0.01",
+  damper: "M6 2h4M8 2v2M5.67 4h4.66l-4.66 2h4.66l-4.66 2h4.66M5.33 8v3.67a1 1 0 0 0 1 1h3.34a1 1 0 0 0 1-1V8M8 12.67v1.33M6 14h4",
+  diceD20: "M8 1.67L13.47 4.83v6.34L8 14.33 2.53 11.17v-6.34zM8 5L10.87 10H5.13zM8 1.67v3.33M2.53 4.83L8 5M13.47 4.83L8 5M2.53 11.17L5.13 10M13.47 11.17L10.87 10M8 14.33L5.13 10M8 14.33L10.87 10",
+  audiobook: "M2.33 8.67v-0.67a5.67 5.67 0 0 1 11.34 0v0.67M2.33 9a1 1 0 0 1 1-1h0.34a1 1 0 0 1 1 1v2.67a1 1 0 0 1-1 1H3.33a1 1 0 0 1-1-1zM11.33 9a1 1 0 0 1 1-1h0.34a1 1 0 0 1 1 1v2.67A1 1 0 0 1 12.67 12.67h-0.34a1 1 0 0 1-1-1zM8 9.53c-0.6-0.4-1.33-0.53-1.93-0.33v3.2c0.6-0.2 1.33-0.07 1.93 0.33 0.6-0.4 1.33-0.53 1.93-0.33v-3.2c-0.6-0.2-1.33-0.07-1.93 0.33zM8 9.53v3.2",
+  trophy: "M4.8 2.67h6.4v3.33a3.2 3.2 0 0 1-6.4 0V2.67zM4.8 3.87H3.2a1 1 0 0 0 0 2c0 0.93 0.67 1.46 1.6 1.6M11.2 3.87h1.6a1 1 0 0 1 0 2c0 0.93-0.67 1.46-1.6 1.6M8 9.2v2.8M5.67 13.33h4.66M6.33 12h3.34",
+  feather: "M13.47 2.53C10.53 2.4 7.6 3.93 6 6.8L4.4 11.6l4.8-1.6c2.87-1.6 4.4-4.53 4.27-7.47zM10.93 5.07L2.67 13.33M7.67 13.33h5.66",
+  imageSparkle: "M8.33 3H3.67a1.33 1.33 0 0 0-1.34 1.33v8a1.33 1.33 0 0 0 1.34 1.34h8a1.33 1.33 0 0 0 1.33-1.34v-4.33M2.33 11.2l3-3a0.8 0.8 0 0 1 1.14 0l2.06 2.07 1.34-1.34a0.8 0.8 0 0 1 1.13 0l2 2M12.13 2l0.55 1.45L14.13 4l-1.45 0.55L12.13 6l-0.54-1.45L10.13 4l1.46-0.55z",
+  journal: "M4 2.33h7.33a1.33 1.33 0 0 1 1.34 1.34v8.66a1.33 1.33 0 0 1-1.34 1.34H4a1 1 0 0 1-1-1V3.33A1 1 0 0 1 4 2.33zM5.67 2.33v11.34M8.33 2.33v4.34l1.34-0.94 1.33 0.94V2.33",
+  portraitStack: "M3.67 2.53h7.33a1.33 1.33 0 0 1 1.33 1.34v7.2a1.33 1.33 0 0 1-1.33 1.33h-7.33a1.33 1.33 0 0 1-1.34-1.33V3.87a1.33 1.33 0 0 1 1.34-1.34zM5.2 14.13h6.93a1.6 1.6 0 0 0 1.6-1.6V5.6M7.33 5.07a1.53 1.53 0 1 0 0 3.06 1.53 1.53 0 1 0 0-3.06M4.67 12.27a2.8 2.8 0 0 1 5.33 0",
+  power: "M8 1.75v5.5M4.6 3.75a5.25 5.25 0 1 0 6.8 0",
+  chip: "M5 4h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM6.5 1.75V4M9.5 1.75V4M6.5 12v2.25M9.5 12v2.25M1.75 6.5H4M1.75 9.5H4M12 6.5h2.25M12 9.5h2.25",
+  mug: "M2.75 4.5h7.5v8a1.25 1.25 0 0 1-1.25 1.25h-5A1.25 1.25 0 0 1 2.75 12.5zM10.25 6.5h1.25a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-1.25M5.25 7.25v4M7.75 7.25v4M2.75 4.5a1.75 1.75 0 0 1 2.5-2.1 2 2 0 0 1 3.4-.15 1.75 1.75 0 0 1 1.6 2.25",
+  rollbackTo: "M5 3.5v9M13 8H6.25M9 5.25 6.25 8 9 10.75",
+  alignLeft: "M2.5 3.5h11M2.5 8h7M2.5 12.5h9"
+};
 
 // node_modules/@dsh-tavern/ui/dist/components/TavernGlyphs.js
 var import_jsx_runtime = require("react/jsx-runtime");
@@ -445,7 +521,11 @@ function mergeRefs(...refs) {
 // node_modules/@dsh-tavern/ui/dist/components/Icon.js
 var import_jsx_runtime2 = require("react/jsx-runtime");
 var Icon_default = { icon: "Icon_icon" };
-var BUILTIN_PATHS = {
+function dotPath(radius, centers) {
+  const arc = `a${radius} ${radius} 0 1 0`;
+  return centers.map(([x, y]) => `M${x - radius} ${y}${arc} ${2 * radius} 0${arc} ${-2 * radius} 0Z`).join("");
+}
+var basePaths = {
   search: "M7.25 12.5a5.25 5.25 0 1 0 0-10.5 5.25 5.25 0 0 0 0 10.5ZM11.2 11.2l2.8 2.8",
   plus: "M8 3.25v9.5M3.25 8h9.5",
   minus: "M3.25 8h9.5",
@@ -475,14 +555,14 @@ var BUILTIN_PATHS = {
   book: "M3 3.25A1.25 1.25 0 0 1 4.25 2H12.5a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75H4.25A1.25 1.25 0 0 1 3 12.75V3.25ZM3 11.5h10.25",
   upload: "M8 10.5V3M4.75 6.25 8 3l3.25 3.25M2.75 11.5v1a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1v-1",
   download: "M8 3v7.5M4.75 7.25 8 10.5l3.25-3.25M2.75 11.5v1a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1v-1",
-  more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
-  moreVertical: "M8 3.5h.01M8 8h.01M8 12.5h.01",
+  more: dotPath(1.375, [[3, 8], [8, 8], [13, 8]]),
+  moreVertical: dotPath(1.375, [[8, 3], [8, 8], [8, 13]]),
   play: "M5 3.5 12.5 8 5 12.5V3.5Z",
   pause: "M5.5 3.5v9M10.5 3.5v9",
   stop: "M4.5 4.5h7v7h-7z",
   sliders: "M2.75 4.75h10.5M2.75 8h10.5M2.75 11.25h10.5M5.75 3.25v3M10.25 6.5v3M6.75 9.75v3",
   checklist: "M3 4.5 4.25 5.75 6.25 3.5M8 4.75h5M3 8.5 4.25 9.75 6.25 7.5M8 8.75h5M8 12.75h5M3.5 12.75h2",
-  drag: "M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01",
+  drag: dotPath(1.25, [[5.5, 3], [10.5, 3], [5.5, 8], [10.5, 8], [5.5, 13], [10.5, 13]]),
   eye: "M1.75 8S4.25 3.75 8 3.75 14.25 8 14.25 8 11.75 12.25 8 12.25 1.75 8 1.75 8ZM8 9.75a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z",
   eyeOff: "M2.25 2.25l11.5 11.5M6.6 6.6a1.75 1.75 0 0 0 2.8 2.8M3.7 5.5C2.5 6.6 1.75 8 1.75 8s2.5 4.25 6.25 4.25c1.1 0 2.1-.3 3-.8M6.5 3.95c.48-.13.98-.2 1.5-.2 3.75 0 6.25 4.25 6.25 4.25s-.65 1.1-1.75 2.15",
   folderOpen: "M1.5 12V3.5h5L8 5h5v2M1.5 12l2-5h11l-2 5.5H2Z",
@@ -526,6 +606,10 @@ var BUILTIN_PATHS = {
   moon: "M12.75 9.5A5 5 0 0 1 6.5 3.25 5.25 5.25 0 1 0 12.75 9.5Z",
   archive: "M2.5 3.5h11v2.75h-11V3.5ZM3.5 6.25v6.25a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V6.25M6.5 9h3"
 };
+var BUILTIN_PATHS = { ...basePaths, ...outlinePaths, starFilled: basePaths.star };
+function iconPath(name) {
+  return Object.hasOwn(BUILTIN_PATHS, name) ? BUILTIN_PATHS[name] : void 0;
+}
 var customIcons = /* @__PURE__ */ new Map();
 var iconNames = Object.keys(BUILTIN_PATHS);
 function Icon({
@@ -543,7 +627,8 @@ function Icon({
     const Glyph = tavernGlyphs[name];
     content = /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": "true", focusable: "false", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Glyph, {}) });
   } else {
-    const pathD = typeof custom === "string" ? custom : BUILTIN_PATHS[name] ?? BUILTIN_PATHS.info;
+    const dots = custom === void 0 && (name === "more" || name === "moreVertical" || name === "drag");
+    const pathD = typeof custom === "string" ? custom : iconPath(name) ?? BUILTIN_PATHS.info;
     content = /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
       "svg",
       {
@@ -557,7 +642,8 @@ function Icon({
           "path",
           {
             d: pathD,
-            stroke: "currentColor",
+            fill: dots || name === "starFilled" && custom === void 0 ? "currentColor" : void 0,
+            stroke: dots ? "none" : "currentColor",
             strokeWidth,
             strokeLinecap: "round",
             strokeLinejoin: "round"
@@ -579,7 +665,7 @@ function Icon({
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/Button.js
-var import_react5 = require("react");
+var import_react4 = require("react");
 
 // node_modules/@dsh-tavern/ui/dist/components/Spinner.js
 var import_jsx_runtime3 = require("react/jsx-runtime");
@@ -597,9 +683,6 @@ function Spinner({ size = "md", label, className }) {
     }
   );
 }
-
-// node_modules/@dsh-tavern/ui/dist/components/Tooltip.js
-var import_react4 = require("react");
 
 // node_modules/@dsh-tavern/ui/dist/overlay/Portal.js
 var import_react2 = require("react");
@@ -895,70 +978,10 @@ function useFloating({
   ]);
 }
 
-// node_modules/@dsh-tavern/ui/dist/components/Tooltip.js
-var import_jsx_runtime5 = require("react/jsx-runtime");
-var Tooltip_default = { anchor: "Tooltip_anchor", tooltip: "Tooltip_tooltip" };
-function Tooltip({ label, side = "top", disabled = false, delayMs = 400, children }) {
-  const [open, setOpen] = (0, import_react4.useState)(false), anchor = (0, import_react4.useRef)(null), floating = (0, import_react4.useRef)(null), timer = (0, import_react4.useRef)(void 0), touch = (0, import_react4.useRef)(false), id = (0, import_react4.useId)();
-  const close = () => {
-    clearTimeout(timer.current);
-    setOpen(false);
-  };
-  const show = () => {
-    if (!disabled) {
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setOpen(true), delayMs);
-    }
-  };
-  (0, import_react4.useEffect)(() => {
-    if (disabled) close();
-    return () => clearTimeout(timer.current);
-  }, [disabled]);
-  useFloating({
-    open: open && !disabled,
-    anchorRef: anchor,
-    floatingRef: floating,
-    side,
-    align: "center",
-    gap: 8,
-    onClose: close,
-    closeOnOutside: false
-  });
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
-      "span",
-      {
-        ref: anchor,
-        className: Tooltip_default.anchor,
-        onPointerDown: (e) => {
-          touch.current = e.pointerType === "touch";
-        },
-        onKeyDown: () => {
-          touch.current = false;
-        },
-        onPointerEnter: (e) => {
-          if (e.pointerType !== "touch") show();
-        },
-        onPointerLeave: close,
-        onFocus: () => {
-          if (!touch.current) show();
-        },
-        onBlur: (e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) close();
-        },
-        children: (0, import_react4.cloneElement)(children, {
-          "aria-describedby": mergeIds(children.props["aria-describedby"], open && !disabled && id)
-        })
-      }
-    ),
-    open && !disabled && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Portal, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { id, role: "tooltip", ref: floating, className: Tooltip_default.tooltip, children: label }) })
-  ] });
-}
-
 // node_modules/@dsh-tavern/ui/dist/components/Button.js
-var import_jsx_runtime6 = require("react/jsx-runtime");
+var import_jsx_runtime5 = require("react/jsx-runtime");
 var Button_default = { button: "Button_button", md: "Button_md", sm: "Button_sm", pill: "Button_pill", primary: "Button_primary", secondary: "Button_secondary", outline: "Button_outline", soft: "Button_soft", ghost: "Button_ghost", toolbar: "Button_toolbar", danger: "Button_danger", block: "Button_block", iconButton: "Button_iconButton" };
-var Button = (0, import_react5.forwardRef)(function Button2({
+var Button = (0, import_react4.forwardRef)(function Button2({
   variant = "secondary",
   size = "md",
   loading = false,
@@ -972,7 +995,7 @@ var Button = (0, import_react5.forwardRef)(function Button2({
   type = "button",
   ...props
 }, ref) {
-  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
     "button",
     {
       ...props,
@@ -990,40 +1013,23 @@ var Button = (0, import_react5.forwardRef)(function Button2({
       disabled: disabled || loading,
       "aria-busy": loading || props["aria-busy"],
       children: [
-        loading ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Spinner, { size }) : icon,
+        loading ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Spinner, { size }) : icon,
         children
       ]
     }
   );
 });
-var IconButton = (0, import_react5.forwardRef)(function IconButton2({ label, name, variant = "ghost", size = "md", tooltip = true, className, disabled, loading, ...props }, ref) {
-  const button = /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
-    Button,
-    {
-      ...props,
-      ref,
-      variant,
-      size,
-      disabled,
-      loading,
-      className: cls(Button_default.iconButton, className),
-      "aria-label": label,
-      icon: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Icon, { name })
-    }
-  );
-  return tooltip ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Tooltip, { label, side: "top", disabled: disabled || loading, children: button }) : button;
-});
 
 // node_modules/@dsh-tavern/ui/dist/components/Input.js
-var import_react10 = require("react");
+var import_react9 = require("react");
 
 // node_modules/@dsh-tavern/ui/dist/hooks/useControllableState.js
-var import_react6 = require("react");
+var import_react5 = require("react");
 function useControllableState({ value, defaultValue, onChange }) {
-  const [uncontrolled, setUncontrolled] = (0, import_react6.useState)(defaultValue);
+  const [uncontrolled, setUncontrolled] = (0, import_react5.useState)(defaultValue);
   const isControlled = value !== void 0;
   const current = isControlled ? value : uncontrolled;
-  const stateRef = (0, import_react6.useRef)({
+  const stateRef = (0, import_react5.useRef)({
     current,
     isControlled,
     onChange,
@@ -1031,7 +1037,7 @@ function useControllableState({ value, defaultValue, onChange }) {
     pending: current,
     pendingToken: 0
   });
-  (0, import_react6.useInsertionEffect)(() => {
+  (0, import_react5.useInsertionEffect)(() => {
     const state = stateRef.current;
     state.current = current;
     state.isControlled = isControlled;
@@ -1040,7 +1046,7 @@ function useControllableState({ value, defaultValue, onChange }) {
     state.pending = current;
     state.pendingToken += 1;
   });
-  const setState = (0, import_react6.useCallback)((next) => {
+  const setState = (0, import_react5.useCallback)((next) => {
     const state = stateRef.current;
     const prev = state.hasPending ? state.pending : state.current;
     const resolved = typeof next === "function" ? next(prev) : next;
@@ -1069,14 +1075,14 @@ function useControllableState({ value, defaultValue, onChange }) {
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/Field.js
-var import_react9 = require("react");
-
-// node_modules/@dsh-tavern/ui/dist/components/HelpTip.js
 var import_react8 = require("react");
 
-// node_modules/@dsh-tavern/ui/dist/locale.js
+// node_modules/@dsh-tavern/ui/dist/components/HelpTip.js
 var import_react7 = require("react");
-var import_jsx_runtime7 = require("react/jsx-runtime");
+
+// node_modules/@dsh-tavern/ui/dist/locale.js
+var import_react6 = require("react");
+var import_jsx_runtime6 = require("react/jsx-runtime");
 var zhCN = Object.freeze({
   confirm: "确认",
   cancel: "取消",
@@ -1110,16 +1116,16 @@ var zhCN = Object.freeze({
   loading: "正在载入…",
   loadingElapsed: (label, seconds) => `${label} ${seconds} 秒`
 });
-var TavernLocaleContext = (0, import_react7.createContext)(zhCN);
+var TavernLocaleContext = (0, import_react6.createContext)(zhCN);
 function useTavernLocale() {
-  return (0, import_react7.useContext)(TavernLocaleContext);
+  return (0, import_react6.useContext)(TavernLocaleContext);
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/HelpTip.js
-var import_jsx_runtime8 = require("react/jsx-runtime");
+var import_jsx_runtime7 = require("react/jsx-runtime");
 var shared_default = { popShell: "shared_popShell", surface: "shared_surface", srOnly: "shared_srOnly", menuAnchor: "shared_menuAnchor", chevron: "shared_chevron", optionGroup: "shared_optionGroup", optionItem: "shared_optionItem", optionCheck: "shared_optionCheck", fieldError: "shared_fieldError" };
 var HelpTip_default = { helpTipWrap: "HelpTip_helpTipWrap", helpTipBtn: "HelpTip_helpTipBtn", helpTipPop: "HelpTip_helpTipPop", helpTipInteractive: "HelpTip_helpTipInteractive", helpTipTitle: "HelpTip_helpTipTitle", helpTipBody: "HelpTip_helpTipBody" };
-var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
+var HelpTip = (0, import_react7.forwardRef)(function HelpTip2({
   children,
   label,
   title,
@@ -1143,13 +1149,13 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
     defaultValue: defaultOpen,
     onChange: onOpenChange
   });
-  const [pinned, setPinned] = (0, import_react8.useState)(false);
-  const descId = (0, import_react8.useId)();
-  const wrapRef = (0, import_react8.useRef)(null);
-  const btnRef = (0, import_react8.useRef)(null);
-  const popRef = (0, import_react8.useRef)(null);
-  const timerRef = (0, import_react8.useRef)(0);
-  (0, import_react8.useEffect)(() => () => window.clearTimeout(timerRef.current), []);
+  const [pinned, setPinned] = (0, import_react7.useState)(false);
+  const descId = (0, import_react7.useId)();
+  const wrapRef = (0, import_react7.useRef)(null);
+  const btnRef = (0, import_react7.useRef)(null);
+  const popRef = (0, import_react7.useRef)(null);
+  const timerRef = (0, import_react7.useRef)(0);
+  (0, import_react7.useEffect)(() => () => window.clearTimeout(timerRef.current), []);
   function showHover() {
     window.clearTimeout(timerRef.current);
     setOpen(true);
@@ -1190,7 +1196,7 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
       closeAll(shouldRefocus);
     }
   });
-  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
     "span",
     {
       ref: wrapRef,
@@ -1198,7 +1204,7 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
       onMouseEnter: showHover,
       onMouseLeave: hideHover,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
           "button",
           {
             type: "button",
@@ -1239,13 +1245,13 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
               setOpen(false);
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Icon, { name: "help", size: 14 }),
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: shared_default.srOnly, children: "?" })
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Icon, { name: "help", size: 14 }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: shared_default.srOnly, children: "?" })
             ]
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { id: descId, hidden: interactive, className: shared_default.srOnly, children }),
-        open && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Portal, { children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { id: descId, hidden: interactive, className: shared_default.srOnly, children }),
+        open && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Portal, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
           "div",
           {
             ref: popRef,
@@ -1257,9 +1263,9 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
             ),
             onMouseEnter: interactive ? showHover : void 0,
             onMouseLeave: interactive ? hideHover : void 0,
-            children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { role: interactive ? "dialog" : "tooltip", "aria-label": resolvedLabel, children: [
-              title && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: HelpTip_default.helpTipTitle, children: title }),
-              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: HelpTip_default.helpTipBody, children })
+            children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { role: interactive ? "dialog" : "tooltip", "aria-label": resolvedLabel, children: [
+              title && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: HelpTip_default.helpTipTitle, children: title }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: HelpTip_default.helpTipBody, children })
             ] })
           }
         ) })
@@ -1269,14 +1275,14 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
 });
 
 // node_modules/@dsh-tavern/ui/dist/components/Field.js
-var import_jsx_runtime9 = require("react/jsx-runtime");
+var import_jsx_runtime8 = require("react/jsx-runtime");
 var Field_default = { formField: "Field_formField", formFieldLabel: "Field_formFieldLabel", formFieldHead: "Field_formFieldHead", formFieldLabelRow: "Field_formFieldLabelRow", formFieldReq: "Field_formFieldReq", formFieldExtra: "Field_formFieldExtra", formFieldControl: "Field_formFieldControl", formFieldDesc: "Field_formFieldDesc", formFieldError: "Field_formFieldError" };
-var FieldContext = (0, import_react9.createContext)(null);
+var FieldContext = (0, import_react8.createContext)(null);
 function useField() {
-  return (0, import_react9.useContext)(FieldContext);
+  return (0, import_react8.useContext)(FieldContext);
 }
 function FieldReset({ children }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(FieldContext.Provider, { value: null, children });
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(FieldContext.Provider, { value: null, children });
 }
 var NATIVE_CONTROL_TAGS = /* @__PURE__ */ new Set(["input", "textarea", "select", "button"]);
 var NATIVE_DISABLEABLE_TAGS = /* @__PURE__ */ new Set([
@@ -1295,15 +1301,15 @@ function isDirectBindableControl(child) {
   return typeof child.type === "string" ? NATIVE_CONTROL_TAGS.has(child.type) : false;
 }
 function getDirectControlId(children) {
-  if (!(0, import_react9.isValidElement)(children)) return void 0;
+  if (!(0, import_react8.isValidElement)(children)) return void 0;
   const { type, props } = children;
   if (type === FieldControl) {
-    return (0, import_react9.isValidElement)(props.children) ? readNonEmptyId(props.children.props.id) : void 0;
+    return (0, import_react8.isValidElement)(props.children) ? readNonEmptyId(props.children.props.id) : void 0;
   }
   if (typeof type === "string") {
     return NATIVE_CONTROL_TAGS.has(type) ? readNonEmptyId(props.id) : void 0;
   }
-  if (type === import_react9.Fragment || type === FieldReset) return void 0;
+  if (type === import_react8.Fragment || type === FieldReset) return void 0;
   return readNonEmptyId(props.id);
 }
 function buildBindingProps(field, userProps, allowNativeDisabled, includeLabelledBy) {
@@ -1344,19 +1350,19 @@ function buildBindingProps(field, userProps, allowNativeDisabled, includeLabelle
 }
 function FieldControl({ children }) {
   const field = useField();
-  if (!field) return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_jsx_runtime9.Fragment, { children: typeof children === "function" ? children({ id: "" }) : children });
+  if (!field) return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_jsx_runtime8.Fragment, { children: typeof children === "function" ? children({ id: "" }) : children });
   if (typeof children === "function") {
     const props = buildBindingProps(field, void 0, true, true);
-    return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_jsx_runtime9.Fragment, { children: children(props) });
+    return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_jsx_runtime8.Fragment, { children: children(props) });
   }
-  if (!(0, import_react9.isValidElement)(children)) return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_jsx_runtime9.Fragment, { children });
+  if (!(0, import_react8.isValidElement)(children)) return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_jsx_runtime8.Fragment, { children });
   const child = children;
   const isHostElement = typeof child.type === "string";
   const allowNativeDisabled = !isHostElement || NATIVE_DISABLEABLE_TAGS.has(child.type);
   const includeLabelledBy = isHostElement ? !NATIVE_CONTROL_TAGS.has(child.type) : true;
-  return (0, import_react9.cloneElement)(child, buildBindingProps(field, child.props, allowNativeDisabled, includeLabelledBy));
+  return (0, import_react8.cloneElement)(child, buildBindingProps(field, child.props, allowNativeDisabled, includeLabelledBy));
 }
-var FieldRoot = (0, import_react9.forwardRef)(function Field({
+var FieldRoot = (0, import_react8.forwardRef)(function Field({
   label,
   help,
   helpLabel,
@@ -1372,7 +1378,7 @@ var FieldRoot = (0, import_react9.forwardRef)(function Field({
 }, ref) {
   const locale = useTavernLocale();
   const resolvedHelpLabel = helpLabel ?? locale.helpLabel(label);
-  const autoId = (0, import_react9.useId)();
+  const autoId = (0, import_react8.useId)();
   const baseId = customId ?? autoId;
   const id = getDirectControlId(children) ?? baseId;
   const labelId = `${baseId}-label`;
@@ -1380,11 +1386,11 @@ var FieldRoot = (0, import_react9.forwardRef)(function Field({
   const errorId = error ? `${baseId}-err` : void 0;
   const invalid = Boolean(error);
   const describedBy = mergeIds(errorId, descriptionId);
-  const contextValue = (0, import_react9.useMemo)(
+  const contextValue = (0, import_react8.useMemo)(
     () => ({ id, labelId, descriptionId, errorId, describedBy, invalid, disabled, required }),
     [id, labelId, descriptionId, errorId, describedBy, invalid, disabled, required]
   );
-  const control = (0, import_react9.isValidElement)(children) && isDirectBindableControl(children) ? (0, import_react9.cloneElement)(
+  const control = (0, import_react8.isValidElement)(children) && isDirectBindableControl(children) ? (0, import_react8.cloneElement)(
     children,
     buildBindingProps(contextValue, children.props, true, false)
   ) : children;
@@ -1395,7 +1401,7 @@ var FieldRoot = (0, import_react9.forwardRef)(function Field({
     if (NATIVE_CONTROL_TAGS.has(target.tagName.toLowerCase())) return;
     target.focus();
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
     "div",
     {
       ref,
@@ -1405,19 +1411,19 @@ var FieldRoot = (0, import_react9.forwardRef)(function Field({
       "data-disabled": disabled || void 0,
       "data-required": required || void 0,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: Field_default.formFieldHead, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: Field_default.formFieldLabelRow, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { id: labelId, htmlFor: id, className: Field_default.formFieldLabel, onClick: handleLabelClick, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: Field_default.formFieldHead, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: Field_default.formFieldLabelRow, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("label", { id: labelId, htmlFor: id, className: Field_default.formFieldLabel, onClick: handleLabelClick, children: [
               label,
-              required && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: Field_default.formFieldReq, "aria-hidden": "true", children: "*" })
+              required && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: Field_default.formFieldReq, "aria-hidden": "true", children: "*" })
             ] }),
-            help != null && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(HelpTip, { label: resolvedHelpLabel, children: help })
+            help != null && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(HelpTip, { label: resolvedHelpLabel, children: help })
           ] }),
-          extra != null && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: Field_default.formFieldExtra, children: extra })
+          extra != null && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: Field_default.formFieldExtra, children: extra })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(FieldContext.Provider, { value: contextValue, children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: Field_default.formFieldControl, children: control }) }),
-        error ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { id: errorId, className: Field_default.formFieldError, role: "alert", children: error }) : null,
-        description ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { id: descriptionId, className: Field_default.formFieldDesc, children: description }) : null
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(FieldContext.Provider, { value: contextValue, children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: Field_default.formFieldControl, children: control }) }),
+        error ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { id: errorId, className: Field_default.formFieldError, role: "alert", children: error }) : null,
+        description ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { id: descriptionId, className: Field_default.formFieldDesc, children: description }) : null
       ]
     }
   );
@@ -1465,9 +1471,9 @@ function useFieldControl({
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/Input.js
-var import_jsx_runtime10 = require("react/jsx-runtime");
+var import_jsx_runtime9 = require("react/jsx-runtime");
 var Input_default = { inputWrap: "Input_inputWrap", searchWrap: "Input_searchWrap", sm: "Input_sm", input: "Input_input", field: "Input_field", icon: "Input_icon", searchClear: "Input_searchClear", textareaWrap: "Input_textareaWrap", textareaCount: "Input_textareaCount", fieldAutoSize: "Input_fieldAutoSize", nativeSelect: "Input_nativeSelect" };
-var Input = (0, import_react10.forwardRef)(function Input2({
+var Input = (0, import_react9.forwardRef)(function Input2({
   className,
   inputClassName,
   icon,
@@ -1492,7 +1498,7 @@ var Input = (0, import_react10.forwardRef)(function Input2({
     "aria-invalid": ariaInvalid,
     "aria-required": required
   });
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
     "span",
     {
       className: cls(Input_default.inputWrap, size === "sm" && Input_default.sm, className),
@@ -1500,8 +1506,8 @@ var Input = (0, import_react10.forwardRef)(function Input2({
       "data-invalid": field.invalid || void 0,
       "data-disabled": field.disabled || void 0,
       children: [
-        icon && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: Input_default.icon, children: icon }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+        icon && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: Input_default.icon, children: icon }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
           "input",
           {
             ...props,
@@ -1515,7 +1521,7 @@ var Input = (0, import_react10.forwardRef)(function Input2({
     }
   );
 });
-var NativeSelect = (0, import_react10.forwardRef)(function NativeSelect2({ className, disabled, id, ...props }, ref) {
+var NativeSelect = (0, import_react9.forwardRef)(function NativeSelect2({ className, disabled, id, ...props }, ref) {
   const field = useFieldControl({
     id,
     disabled,
@@ -1525,7 +1531,7 @@ var NativeSelect = (0, import_react10.forwardRef)(function NativeSelect2({ class
     "aria-invalid": props["aria-invalid"],
     "aria-required": props["aria-required"]
   });
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
     "select",
     {
       ...props,
@@ -1538,7 +1544,7 @@ var NativeSelect = (0, import_react10.forwardRef)(function NativeSelect2({ class
     }
   );
 });
-var SearchInput = (0, import_react10.forwardRef)(function SearchInput2({
+var SearchInput = (0, import_react9.forwardRef)(function SearchInput2({
   label,
   icon,
   size = "md",
@@ -1562,7 +1568,7 @@ var SearchInput = (0, import_react10.forwardRef)(function SearchInput2({
   ...props
 }, ref) {
   const locale = useTavernLocale();
-  const innerRef = (0, import_react10.useRef)(null);
+  const innerRef = (0, import_react9.useRef)(null);
   const [text, setText] = useControllableState({
     value: value !== void 0 ? String(value) : void 0,
     defaultValue: () => String(defaultValue ?? "")
@@ -1590,15 +1596,15 @@ var SearchInput = (0, import_react10.forwardRef)(function SearchInput2({
     setText("");
     innerRef.current?.focus({ preventScroll: true });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
     "span",
     {
       className: cls(Input_default.inputWrap, Input_default.searchWrap, size === "sm" && Input_default.sm, className),
       "data-invalid": field.invalid || void 0,
       "data-disabled": field.disabled || void 0,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: Input_default.icon, children: icon ?? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Icon, { name: "search", size: 14 }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: Input_default.icon, children: icon ?? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Icon, { name: "search", size: 14 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
           "input",
           {
             ...props,
@@ -1617,7 +1623,7 @@ var SearchInput = (0, import_react10.forwardRef)(function SearchInput2({
             }
           }
         ),
-        text.length > 0 && !field.disabled && !readOnly && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+        text.length > 0 && !field.disabled && !readOnly && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
           "button",
           {
             type: "button",
@@ -1625,7 +1631,7 @@ var SearchInput = (0, import_react10.forwardRef)(function SearchInput2({
             "aria-label": clearLabel ?? locale.clear,
             onMouseDown: (event) => event.preventDefault(),
             onClick: handleClear,
-            children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Icon, { name: "closeCircle", size: 14 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Icon, { name: "closeCircle", size: 14 })
           }
         )
       ]
@@ -1641,7 +1647,7 @@ function resizeTextarea(element) {
   element.style.height = `${Math.min(height, 240)}px`;
   element.style.overflowY = element.scrollHeight + border > 240 ? "auto" : "hidden";
 }
-var Textarea = (0, import_react10.forwardRef)(function Textarea2({
+var Textarea = (0, import_react9.forwardRef)(function Textarea2({
   autoSize = false,
   showCount = false,
   error = false,
@@ -1659,8 +1665,8 @@ var Textarea = (0, import_react10.forwardRef)(function Textarea2({
   "aria-required": required,
   ...props
 }, ref) {
-  const innerRef = (0, import_react10.useRef)(null);
-  const wasAutoSize = (0, import_react10.useRef)(false);
+  const innerRef = (0, import_react9.useRef)(null);
+  const wasAutoSize = (0, import_react9.useRef)(false);
   const [text, setText] = useControllableState({
     value: value !== void 0 ? String(value) : void 0,
     defaultValue: () => String(defaultValue ?? "")
@@ -1675,7 +1681,7 @@ var Textarea = (0, import_react10.forwardRef)(function Textarea2({
     "aria-invalid": ariaInvalid,
     "aria-required": required
   });
-  (0, import_react10.useLayoutEffect)(() => {
+  (0, import_react9.useLayoutEffect)(() => {
     const node = innerRef.current;
     if (!node) return;
     if (autoSize) resizeTextarea(node);
@@ -1685,7 +1691,7 @@ var Textarea = (0, import_react10.forwardRef)(function Textarea2({
     }
     wasAutoSize.current = autoSize;
   }, [autoSize, text]);
-  const element = /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
+  const element = /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
     "textarea",
     {
       rows: 4,
@@ -1705,14 +1711,14 @@ var Textarea = (0, import_react10.forwardRef)(function Textarea2({
     }
   );
   if (!showCount) return element;
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: cls(Input_default.textareaWrap, className), children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: cls(Input_default.textareaWrap, className), children: [
     element,
-    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: Input_default.textareaCount, "aria-live": "polite", children: maxLength !== void 0 ? `${text.length} / ${maxLength}` : text.length })
+    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: Input_default.textareaCount, "aria-live": "polite", children: maxLength !== void 0 ? `${text.length} / ${maxLength}` : text.length })
   ] });
 });
 
 // node_modules/@dsh-tavern/ui/dist/components/Badge.js
-var import_jsx_runtime11 = require("react/jsx-runtime");
+var import_jsx_runtime10 = require("react/jsx-runtime");
 var Badge_default = { badge: "Badge_badge", sm: "Badge_sm", md: "Badge_md", neutral: "Badge_neutral", accent: "Badge_accent", success: "Badge_success", warning: "Badge_warning", error: "Badge_error", dot: "Badge_dot" };
 function Badge({
   tone = "neutral",
@@ -1722,23 +1728,23 @@ function Badge({
   children,
   title
 }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: cls(Badge_default.badge, Badge_default[tone], Badge_default[size], className), title, children: [
-    dot && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: Badge_default.dot, "aria-hidden": "true" }),
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { className: cls(Badge_default.badge, Badge_default[tone], Badge_default[size], className), title, children: [
+    dot && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: Badge_default.dot, "aria-hidden": "true" }),
     children
   ] });
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/Card.js
-var import_react11 = require("react");
-var import_jsx_runtime12 = require("react/jsx-runtime");
+var import_react10 = require("react");
+var import_jsx_runtime11 = require("react/jsx-runtime");
 var Card_default = { card: "Card_card", none: "Card_none", sm: "Card_sm", md: "Card_md", lg: "Card_lg", interactive: "Card_interactive" };
-var Card = (0, import_react11.forwardRef)(function Card2({ padding = "md", interactive = false, className, ...props }, ref) {
-  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { ref, ...props, className: cls(Card_default.card, Card_default[padding], interactive && Card_default.interactive, className) });
+var Card = (0, import_react10.forwardRef)(function Card2({ padding = "md", interactive = false, className, ...props }, ref) {
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { ref, ...props, className: cls(Card_default.card, Card_default[padding], interactive && Card_default.interactive, className) });
 });
 
 // node_modules/@dsh-tavern/ui/dist/components/Text.js
-var import_react12 = require("react");
-var import_jsx_runtime13 = require("react/jsx-runtime");
+var import_react11 = require("react");
+var import_jsx_runtime12 = require("react/jsx-runtime");
 var Text_default = { text: "Text_text", textDisplay: "Text_textDisplay", textTitle: "Text_textTitle", textHeading: "Text_textHeading", textBody: "Text_textBody", textBodyStrong: "Text_textBodyStrong", textSecondary: "Text_textSecondary", textSecondaryStrong: "Text_textSecondaryStrong", textCaption: "Text_textCaption", textCaptionStrong: "Text_textCaptionStrong", textMicro: "Text_textMicro", textCode: "Text_textCode", tonePrimary: "Text_tonePrimary", toneSecondary: "Text_toneSecondary", toneTertiary: "Text_toneTertiary", toneCaption: "Text_toneCaption", toneAccent: "Text_toneAccent", toneSuccess: "Text_toneSuccess", toneWarning: "Text_toneWarning", toneError: "Text_toneError", textTruncate: "Text_textTruncate", textTabular: "Text_textTabular", preserveLines: "Text_preserveLines" };
 var variantClass = {
   display: Text_default.textDisplay,
@@ -1763,7 +1769,7 @@ var toneClass = {
   warning: Text_default.toneWarning,
   error: Text_default.toneError
 };
-var Text = (0, import_react12.forwardRef)(function Text2({
+var Text = (0, import_react11.forwardRef)(function Text2({
   as,
   variant = "body",
   tone = "primary",
@@ -1775,7 +1781,7 @@ var Text = (0, import_react12.forwardRef)(function Text2({
   ...rest
 }, ref) {
   const Tag = as ?? (variant === "code" ? "code" : "span");
-  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
     Tag,
     {
       ref,
@@ -1795,10 +1801,10 @@ var Text = (0, import_react12.forwardRef)(function Text2({
 });
 
 // node_modules/@dsh-tavern/ui/dist/components/Alert.js
-var import_react13 = require("react");
-var import_jsx_runtime14 = require("react/jsx-runtime");
+var import_react12 = require("react");
+var import_jsx_runtime13 = require("react/jsx-runtime");
 var Alert_default = { alert: "Alert_alert", alertTitled: "Alert_alertTitled", alertIcon: "Alert_alertIcon", alertBody: "Alert_alertBody", alertTitle: "Alert_alertTitle", alertContent: "Alert_alertContent", alertAction: "Alert_alertAction", alertClose: "Alert_alertClose" };
-var Alert = (0, import_react13.forwardRef)(function Alert2({
+var Alert = (0, import_react12.forwardRef)(function Alert2({
   tone = "info",
   title,
   action,
@@ -1812,7 +1818,7 @@ var Alert = (0, import_react13.forwardRef)(function Alert2({
 }, ref) {
   const locale = useTavernLocale();
   const resolvedCloseLabel = closeLabel ?? locale.closeAlert;
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
     "div",
     {
       ref,
@@ -1821,20 +1827,20 @@ var Alert = (0, import_react13.forwardRef)(function Alert2({
       "data-tone": tone,
       role: role ?? (tone === "error" ? "alert" : "status"),
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: Alert_default.alertIcon, "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Icon, { name: tone, size: 15 }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: Alert_default.alertBody, children: [
-          title && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: Alert_default.alertTitle, children: title }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: Alert_default.alertContent, children })
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: Alert_default.alertIcon, "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Icon, { name: tone, size: 15 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: Alert_default.alertBody, children: [
+          title && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: Alert_default.alertTitle, children: title }),
+          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: Alert_default.alertContent, children })
         ] }),
-        action != null && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: Alert_default.alertAction, children: action }),
-        closable && onClose && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+        action != null && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: Alert_default.alertAction, children: action }),
+        closable && onClose && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
           "button",
           {
             type: "button",
             className: Alert_default.alertClose,
             "aria-label": resolvedCloseLabel,
             onClick: onClose,
-            children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Icon, { name: "close", size: 14 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Icon, { name: "close", size: 14 })
           }
         )
       ]
@@ -1843,13 +1849,13 @@ var Alert = (0, import_react13.forwardRef)(function Alert2({
 });
 
 // node_modules/@dsh-tavern/ui/dist/components/Layout.js
-var import_react14 = require("react");
-var import_jsx_runtime15 = require("react/jsx-runtime");
+var import_react13 = require("react");
+var import_jsx_runtime14 = require("react/jsx-runtime");
 var Layout_default = { stack: "Layout_stack", inline: "Layout_inline", grid: "Layout_grid", panelPage: "Layout_panelPage", divider: "Layout_divider", dividerLabeled: "Layout_dividerLabeled", grow: "Layout_grow", scroll: "Layout_scroll", dropTarget: "Layout_dropTarget", dock: "Layout_dock", dockNotice: "Layout_dockNotice", dockActions: "Layout_dockActions" };
 function makeLayout(base, displayName) {
-  const Component = (0, import_react14.forwardRef)(function Layout({ gap, padding, align, justify, wrap, grow, dropTarget, style, className, ...props }, ref) {
+  const Component = (0, import_react13.forwardRef)(function Layout({ gap, padding, align, justify, wrap, grow, dropTarget, style, className, ...props }, ref) {
     const resolvedJustify = justify === "between" ? "space-between" : justify;
-    return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
       "div",
       {
         ref,
@@ -1873,9 +1879,9 @@ function makeLayout(base, displayName) {
 var Stack = makeLayout(Layout_default.stack, "Stack");
 var ScrollStack = makeLayout(cls(Layout_default.stack, Layout_default.scroll), "ScrollStack");
 var Inline = makeLayout(Layout_default.inline, "Inline");
-var PanelPage = (0, import_react14.forwardRef)(function PanelPage2({ gap, padding, align, justify, wrap, grow, dropTarget, style, className, ...props }, ref) {
+var PanelPage = (0, import_react13.forwardRef)(function PanelPage2({ gap, padding, align, justify, wrap, grow, dropTarget, style, className, ...props }, ref) {
   const resolvedJustify = justify === "between" ? "space-between" : justify;
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
     "div",
     {
       ref,
@@ -1893,8 +1899,8 @@ var PanelPage = (0, import_react14.forwardRef)(function PanelPage2({ gap, paddin
   );
 });
 PanelPage.displayName = "PanelPage";
-var Grid = (0, import_react14.forwardRef)(function Grid2({ min = 160, gap, padding, align, justify, style, className, ...props }, ref) {
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+var Grid = (0, import_react13.forwardRef)(function Grid2({ min = 160, gap, padding, align, justify, style, className, ...props }, ref) {
+  return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
     "div",
     {
       ref,
@@ -1914,10 +1920,10 @@ var Grid = (0, import_react14.forwardRef)(function Grid2({ min = 160, gap, paddi
 Grid.displayName = "Grid";
 
 // node_modules/@dsh-tavern/ui/dist/components/Link.js
-var import_jsx_runtime16 = require("react/jsx-runtime");
+var import_jsx_runtime15 = require("react/jsx-runtime");
 var Link_default = { link: "Link_link", pill: "Link_pill" };
 function Link({ variant = "inline", external = false, className, children, ...props }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
     "a",
     {
       ...props,
@@ -1930,7 +1936,7 @@ function Link({ variant = "inline", external = false, className, children, ...pr
 }
 
 // tavern-plugin/packages/dsh-tavern/src/client.js
-var h = import_react15.default.createElement;
+var h = import_react14.default.createElement;
 var KIT_CSS = true ? '@layer dsh.host, dsh.legacy, dsh.tokens, dsh.base, dsh.primitives;\n@layer dsh.tokens { :root,body{--dsh-safe-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px));--dsh-safe-right: var(--dsha-safe-area-inset-right, env(safe-area-inset-right, 0px));--dsh-safe-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));--dsh-safe-left: var(--dsha-safe-area-inset-left, env(safe-area-inset-left, 0px));--dsh-ui-bg: var(--dsw-alias-bg-base, #ffffff);--dsh-ui-surface-lowest: var(--dsw-alias-bg-base, #ffffff);--dsh-ui-surface: var(--dsw-alias-bg-layer-1, #f7f8fa);--dsh-ui-surface-raised: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1, #ffffff));--dsh-ui-surface-sunken: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-module-platform, #f0f2f5));--dsh-ui-surface-popover: var(--dsw-menu-surface-fill, var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1, #ffffff)));--dsh-ui-hover: var(--dsw-alias-interactive-bg-hover, rgba(15, 23, 42, 0.05));--dsh-ui-active: var(--dsw-alias-interactive-bg-active, rgba(15, 23, 42, 0.09));--dsh-ui-selected: var(--dsw-alias-interactive-bg-hover, rgba(15, 23, 42, 0.06));--dsh-ui-navigation-active: var(--dsw-alias-state-business-primary, var(--dsh-ui-accent));--dsh-ui-scrim: var(--dsw-alias-bg-mask-1, rgba(15, 17, 21, 0.44));--dsh-ui-text: var(--dsw-alias-label-primary, #111318);--dsh-ui-text-secondary: var(--dsw-alias-label-secondary, #4e5664);--dsh-ui-text-muted: var(--dsw-alias-label-tertiary, #768091);--dsh-ui-text-inverted: var(--dsw-alias-label-primary-foreground, #ffffff);--dsh-ui-border: var(--dsw-alias-border-l2, rgba(15, 23, 42, 0.1));--dsh-ui-border-strong: var(--dsw-alias-border-l3, var(--dsw-alias-border-l4, rgba(15, 23, 42, 0.18)));--dsh-ui-hairline: var(--dsh-hairline-width, 1px);--dsh-ui-btn-primary-bg: var(--dsw-alias-button-primary-fill, #141414);--dsh-ui-btn-primary-hover: var(--dsw-alias-button-primary-hover, color-mix(in srgb, var(--dsh-ui-btn-primary-bg) 86%, var(--dsh-ui-bg)));--dsh-ui-btn-primary-fg: var(--dsw-alias-label-primary-foreground, #ffffff);--dsh-ui-btn-secondary-bg: var(--dsw-alias-button-elevated-fill, var(--dsh-ui-surface-raised));--dsh-ui-accent: var(--dsw-alias-button-primary-fill, #141414);--dsh-ui-accent-hover: var(--dsw-alias-button-primary-hover, color-mix(in srgb, var(--dsh-ui-accent) 86%, var(--dsh-ui-bg)));--dsh-ui-on-accent: var(--dsw-alias-label-primary-foreground, #ffffff);--dsh-ui-accent-soft: var(--dsw-alias-interactive-bg-hover, rgba(15, 23, 42, 0.06));--dsh-ui-accent-border: color-mix(in srgb, var(--dsh-ui-accent) 24%, transparent);--dsh-ui-focus-ring: var(--dsw-focus-ring-color, color-mix(in srgb, var(--dsh-ui-accent) 32%, transparent));--dsh-ui-focus-width: var(--dsw-focus-ring-width, 2px);--dsh-ui-success: var(--dsw-alias-state-success-primary, #1f8a5b);--dsh-ui-success-soft: var(--dsw-alias-state-success-tertiary, color-mix(in srgb, var(--dsh-ui-success) 14%, transparent));--dsh-ui-warn: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary, #b4690e));--dsh-ui-warn-soft: var(--dsw-alias-state-warn-tertiary, color-mix(in srgb, var(--dsh-ui-warn) 14%, transparent));--dsh-ui-error: var(--dsw-alias-state-error-primary, var(--dsw-static-red-500, #cf3636));--dsh-ui-error-soft: var(--dsw-alias-interactive-bg-hover-danger, color-mix(in srgb, var(--dsh-ui-error) 12%, transparent));--dsh-ui-font-sans: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);--dsh-ui-font-mono: var(--ds-font-family-code, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace);--dsh-ui-fs-xxs: 11px;--dsh-ui-fs-xs: 12px;--dsh-ui-fs-sm: 13px;--dsh-ui-fs-md: 14px;--dsh-ui-fs-lg: 15px;--dsh-ui-fs-xl: 17px;--dsh-ui-fs-2xl: 20px;--dsh-ui-lh-tight: 1.3;--dsh-ui-lh-normal: 1.5;--dsh-ui-radius-xs: 4px;--dsh-ui-radius-sm: 6px;--dsh-ui-radius-md: 8px;--dsh-ui-radius-lg: 12px;--dsh-ui-radius-xl: 14px;--dsh-ui-radius-pill: 9999px;--dsh-ui-space-1: 4px;--dsh-ui-space-2: 8px;--dsh-ui-space-3: 12px;--dsh-ui-space-4: 16px;--dsh-ui-space-5: 20px;--dsh-ui-space-6: 24px;--dsh-ui-space-8: 32px;--dsh-ui-control-height-sm: 28px;--dsh-ui-control-height-md: 32px;--dsh-ui-control-height-lg: 38px;--dsh-ui-touch-target-min: 44px;--dsh-ui-disabled-opacity: 0.45;--dsh-ui-shadow-sm: var(--dsw-shadow-lv1, 0 1px 2px rgba(15, 17, 21, 0.08));--dsh-ui-shadow-md: var(--dsw-elevation-prominent, var(--dsw-shadow-lv2, 0 8px 24px rgba(15, 17, 21, 0.14)));--dsh-ui-shadow-lg: var(--dsw-shadow-lv3, 0 18px 48px rgba(15, 17, 21, 0.24));--dsh-motion-dur-instant: var(--ds-transition-duration-fast, 100ms);--dsh-motion-dur-fast: var(--ds-transition-duration-fast, 150ms);--dsh-motion-dur-normal: var(--ds-transition-duration, 220ms);--dsh-motion-dur-slow: var(--ds-transition-duration-slow, 320ms);--dsh-motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);--dsh-motion-ease-inout: var(--ds-ease-in-out, cubic-bezier(0.32, 0.72, 0, 1));--dsh-z-base: 0;--dsh-z-sticky: 100;--dsh-z-drawer: 1300;--dsh-z-dropdown: 1600;--dsh-z-backdrop: 1900;--dsh-z-modal: 2000;--dsh-z-toast: 2400;--dsh-z-popover-top: 10010}.dt-scope{box-sizing:border-box;font-family:var(--dsh-ui-font-sans);font-size:var(--dsh-ui-fs-md);line-height:var(--dsh-ui-lh-normal);color:var(--dsh-ui-text);-webkit-font-smoothing:antialiased}.dt-scope *,.dt-scope *::before,.dt-scope *::after{box-sizing:border-box}\n }\n@layer dsh.primitives { .Icon_icon{display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:0;color:currentColor}.Spinner_spinner{display:inline-block;box-sizing:border-box;flex:none;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;corner-shape:round!important;animation:Spinner_spin 700ms linear infinite}@keyframes Spinner_spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.Spinner_spinner{animation:none}}.Tooltip_anchor{display:inline-flex;max-width:100%}.Tooltip_tooltip{position:fixed;z-index:var(--dsh-z-popover-top);max-width:min(280px,calc(100vw - 20px));padding:6px 9px;border-radius:var(--dsh-ui-radius-sm);background:var(--dsh-ui-text);color:var(--dsh-ui-bg);box-shadow:var(--dsh-ui-shadow-md);font:var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);pointer-events:none}.Button_button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:var(--dsh-ui-space-2);border:var(--dsh-ui-hairline) solid transparent;border-radius:var(--dsh-ui-radius-md);font-family:var(--dsh-ui-font-sans);font-weight:500;line-height:var(--dsh-ui-lh-tight);white-space:nowrap;cursor:pointer;transition:background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out),border-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}.Button_md{min-height:var(--dsh-ui-control-height-md);padding:0 12px;font-size:var(--dsh-ui-fs-sm)}.Button_sm{min-height:var(--dsh-ui-control-height-sm);padding:0 10px;border-radius:var(--dsh-ui-radius-sm);font-size:var(--dsh-ui-fs-xs)}.Button_pill{border-radius:var(--dsh-ui-radius-pill);corner-shape:round!important}.Button_primary{background:var(--dsh-ui-btn-primary-bg);color:var(--dsh-ui-btn-primary-fg)}.Button_secondary,.Button_outline{background:var(--dsh-ui-btn-secondary-bg);border-color:var(--dsh-ui-border);color:var(--dsh-ui-text)}.Button_soft{background:var(--dsh-ui-accent-soft);color:var(--dsh-ui-accent)}.Button_ghost,.Button_toolbar{background:transparent;color:var(--dsh-ui-text-secondary)}@media(hover:hover){.Button_button:hover:not(:disabled){background:var(--dsh-ui-hover)}.Button_secondary:hover:not(:disabled),.Button_outline:hover:not(:disabled){background:var(--dsh-ui-hover);border-color:var(--dsh-ui-border-strong)}.Button_primary:hover:not(:disabled){background:var(--dsh-ui-btn-primary-hover)}.Button_soft:hover:not(:disabled){background:color-mix(in srgb,var(--dsh-ui-accent) 20%,transparent)}}.Button_button:active:not(:disabled){background:var(--dsh-ui-active)}.Button_button:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:2px}.Button_button:disabled{opacity:var(--dsh-ui-disabled-opacity);cursor:not-allowed}.Button_button.Button_danger{color:var(--dsh-ui-error)}.Button_button.Button_primary.Button_danger{background:var(--dsh-ui-error);color:var(--dsh-ui-surface-lowest)}@media(hover:hover){.Button_button.Button_danger:hover:not(:disabled){background:var(--dsh-ui-error-soft);color:var(--dsh-ui-error)}}.Button_block{width:100%}.Button_iconButton{flex:none;width:var(--dsh-ui-control-height-md);padding:0}.Button_iconButton.Button_sm{width:var(--dsh-ui-control-height-sm)}@media(pointer:coarse){.Button_button{min-height:var(--dsh-ui-touch-target-min)}.Button_iconButton{min-width:var(--dsh-ui-touch-target-min)}}@media(prefers-reduced-motion:reduce){.Button_button{transition:none}}.shared_popShell{position:fixed;z-index:var(--dsh-z-dropdown);margin:0;padding:0;border:0;background:transparent;overflow:visible;color:var(--dsh-ui-text)}.shared_popShell:focus{outline:none}.shared_surface{border-radius:var(--dsh-ui-radius-lg);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);background:var(--dsh-ui-surface-popover);box-shadow:var(--dsh-ui-shadow-md);color:var(--dsh-ui-text);overflow:auto}.shared_srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.shared_menuAnchor{display:inline-flex;position:relative;min-width:0;max-width:100%}.shared_menuAnchor>button{max-width:100%}.shared_chevron{color:var(--dsh-ui-text-secondary);transition:transform var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}[aria-expanded=true]>.shared_chevron,[data-open=true]>.shared_chevron{transform:rotate(180deg)}@media(prefers-reduced-motion:reduce){.shared_chevron{transition:none;animation:none}}.shared_optionGroup{padding:6px 8px 3px;color:var(--dsh-ui-text-muted);font-size:var(--dsh-ui-fs-xxs);font-weight:500;line-height:var(--dsh-ui-lh-tight);user-select:none}.shared_optionItem{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:6px 8px;border:0;border-radius:var(--dsh-ui-radius-sm);background:transparent;color:var(--dsh-ui-text);font-family:var(--dsh-ui-font-sans);font-size:var(--dsh-ui-fs-sm);line-height:var(--dsh-ui-lh-tight);text-align:start;cursor:pointer;transition:background-color var(--dsh-motion-dur-instant) var(--dsh-motion-ease-out)}.shared_optionItem[data-highlighted=true],.shared_optionItem:hover:not(:disabled){background:var(--dsh-ui-hover)}.shared_optionItem[data-selected=true]{background:var(--dsh-ui-selected)}.shared_optionItem:disabled{opacity:var(--dsh-ui-disabled-opacity);cursor:not-allowed}@media(pointer:coarse){.shared_optionItem{min-height:var(--dsh-ui-touch-target-min);padding:8px 10px}}.shared_optionCheck{flex:none;margin-inline-start:auto;color:var(--dsh-ui-accent)}.shared_fieldError{color:var(--dsh-ui-error);font-size:var(--dsh-ui-fs-xs);line-height:var(--dsh-ui-lh-tight)}.HelpTip_helpTipWrap{display:inline-flex;align-items:center;vertical-align:middle}.HelpTip_helpTipBtn{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;border-radius:50%;corner-shape:round!important;background:transparent;color:var(--dsh-ui-text-muted);cursor:pointer;transition:background 150ms ease,color 150ms ease}@media(hover:hover){.HelpTip_helpTipBtn:hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}}.HelpTip_helpTipBtn[data-pinned=true]{background:var(--dsh-ui-accent-soft);color:var(--dsh-ui-accent)}.HelpTip_helpTipBtn:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:1px}.HelpTip_helpTipPop{z-index:var(--dsh-z-popover-top);max-width:min(320px,calc(100vw - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:10px 12px;box-shadow:var(--dsh-ui-shadow-md);color:var(--dsh-ui-text-secondary);font:12px/1.5 var(--dsh-ui-font-sans);pointer-events:none}.HelpTip_helpTipInteractive{pointer-events:auto}.HelpTip_helpTipTitle{color:var(--dsh-ui-text);font:600 12px/1.5 var(--dsh-ui-font-sans);margin-bottom:4px}.HelpTip_helpTipBody{line-height:1.55}.Field_formField{display:flex;flex-direction:column;gap:6px;width:100%;min-width:0}.Field_formField[data-disabled=true] .Field_formFieldLabel{color:var(--dsh-ui-text-muted)}.Field_formFieldHead{display:flex;align-items:center;justify-content:space-between;gap:8px}.Field_formFieldLabelRow{display:inline-flex;align-items:center;gap:5px;min-width:0}.Field_formFieldLabel{color:var(--dsh-ui-text);font:600 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);cursor:pointer}.Field_formFieldReq{margin-inline-start:3px;color:var(--dsh-ui-error)}.Field_formFieldExtra{flex:none;color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Field_formFieldControl{min-width:0}.Field_formFieldDesc{color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);line-height:1.5}.Field_formFieldError{color:var(--dsh-ui-error);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);line-height:1.45}.Input_inputWrap{box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;width:100%;min-width:0;max-width:100%;min-height:var(--dsh-ui-control-height-md);padding:0 10px;border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-surface-raised);color:var(--dsh-ui-text);transition:border-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out),box-shadow var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}.Input_searchWrap{padding:0 8px 0 10px;border-radius:var(--dsh-ui-radius-md)}.Input_inputWrap.Input_sm{min-height:var(--dsh-ui-control-height-sm);border-radius:var(--dsh-ui-radius-sm)}.Input_inputWrap:hover:not([data-disabled]):not(:focus-within){border-color:var(--dsh-ui-border-strong)}.Input_inputWrap:focus-within{border-color:var(--dsh-ui-accent);box-shadow:0 0 0 2px var(--dsh-ui-accent-soft);outline:none}.Input_inputWrap[data-invalid]{border-color:var(--dsh-ui-error)}.Input_inputWrap[data-disabled]{opacity:var(--dsh-ui-disabled-opacity);cursor:not-allowed}.Input_input{box-sizing:border-box;flex:1;min-width:0;width:100%;padding:0;border:0;outline:none;background:transparent;color:inherit;font:inherit;font-family:var(--dsh-ui-font-sans);font-size:var(--dsh-ui-fs-md)}.Input_sm .Input_input{font-size:var(--dsh-ui-fs-sm)}.Input_input::placeholder,.Input_field::placeholder{color:var(--dsh-ui-text-muted)}.Input_input::-webkit-search-cancel-button{display:none}.Input_icon{display:inline-flex;flex:none;color:var(--dsh-ui-text-muted)}.Input_searchClear{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:var(--dsh-ui-radius-sm);background:transparent;color:var(--dsh-ui-text-muted);cursor:pointer}.Input_searchClear:hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}.Input_searchClear:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring)}.Input_textareaWrap{display:flex;flex-direction:column;gap:4px;width:100%;min-width:0}.Input_textareaCount{align-self:flex-end;color:var(--dsh-ui-text-muted);font-size:var(--dsh-ui-fs-xxs);font-variant-numeric:tabular-nums}.Input_field{box-sizing:border-box;display:block;width:100%;min-width:0;max-width:100%;min-height:84px;padding:8px 12px;border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-surface-raised);color:var(--dsh-ui-text);font-family:var(--dsh-ui-font-sans);font-size:var(--dsh-ui-fs-md);line-height:var(--dsh-ui-lh-normal);resize:vertical}.Input_field:focus{border-color:var(--dsh-ui-accent);box-shadow:0 0 0 2px var(--dsh-ui-accent-soft);outline:none}.Input_field[data-invalid]{border-color:var(--dsh-ui-error)}.Input_field:disabled{opacity:var(--dsh-ui-disabled-opacity);cursor:not-allowed}.Input_field:read-only{background:var(--dsh-ui-surface-sunken)}.Input_fieldAutoSize{max-height:240px;resize:none}@media(pointer:coarse){.Input_inputWrap,.Input_inputWrap.Input_sm{min-height:var(--dsh-ui-touch-target-min)}.Input_input,.Input_sm .Input_input,.Input_field{font-size:16px}.Input_searchClear{width:32px;height:32px}}@media(prefers-reduced-motion:reduce){.Input_inputWrap{transition:none}}.Input_nativeSelect{display:block;font:inherit;font-family:var(--dsh-ui-font-sans);font-size:var(--dsh-ui-fs-md);cursor:pointer}.Switch_switch{appearance:none;-webkit-appearance:none;box-sizing:border-box;position:relative;display:inline-flex;flex:none;align-items:center;margin:0;padding:2px;border:0;border-radius:var(--dsh-ui-radius-pill);corner-shape:round!important;background:color-mix(in srgb,var(--dsh-ui-text) 24%,transparent);cursor:pointer;transition:background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}@media(hover:hover){.Switch_switch:hover:not(:disabled):not(:checked):not([aria-checked=true]){background:color-mix(in srgb,var(--dsh-ui-text) 34%,transparent)}}.Switch_md{width:36px;height:20px}.Switch_sm{width:28px;height:16px}.Switch_switch::after{content:"";display:block;width:16px;height:16px;border-radius:50%;corner-shape:round!important;background:#ffffff;box-shadow:0 1px 2px rgba(0,0,0,0.22);transition:transform var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}.Switch_sm::after{width:12px;height:12px}.Switch_switch:checked,.Switch_switch[aria-checked=true]{background:var(--dsh-ui-accent)}.Switch_switch:checked::after,.Switch_switch[aria-checked=true]::after{background:var(--dsh-ui-on-accent)}.Switch_md:checked::after,.Switch_md[aria-checked=true]::after{transform:translateX(16px)}.Switch_sm:checked::after,.Switch_sm[aria-checked=true]::after{transform:translateX(12px)}.Switch_switch:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:2px}.Switch_switch:disabled{opacity:var(--dsh-ui-disabled-opacity);cursor:not-allowed}@media(pointer:coarse){.Switch_switch::before{content:"";position:absolute;inset:-12px -6px}}@media(prefers-reduced-motion:reduce){.Switch_switch,.Switch_switch::after{transition:none}}.Checkbox_checkbox{display:inline-flex;align-items:center;gap:var(--dsh-ui-space-2);color:var(--dsh-ui-text);font-family:var(--dsh-ui-font-sans);font-size:var(--dsh-ui-fs-md);line-height:var(--dsh-ui-lh-normal);cursor:pointer}.Checkbox_checkbox[data-disabled]{opacity:var(--dsh-ui-disabled-opacity);cursor:not-allowed}.Checkbox_control{position:relative;display:inline-flex;flex:none;width:16px;height:16px}.Checkbox_input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit}.Checkbox_box{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:var(--dsh-ui-hairline) solid var(--dsh-ui-border-strong);border-radius:var(--dsh-ui-radius-xs);background:var(--dsh-ui-surface-raised);color:var(--dsh-ui-on-accent);pointer-events:none}.Checkbox_input:checked+.Checkbox_box,.Checkbox_input:indeterminate+.Checkbox_box{border-color:var(--dsh-ui-accent);background:var(--dsh-ui-accent)}.Checkbox_input:focus-visible+.Checkbox_box{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:2px}@media(pointer:coarse){.Checkbox_checkbox{min-height:var(--dsh-ui-touch-target-min)}.Checkbox_input{inset:-14px;width:44px;height:44px}}.Badge_badge{display:inline-flex;align-items:center;gap:4px;max-width:100%;border-radius:var(--dsh-ui-radius-pill);corner-shape:round!important;font-family:var(--dsh-ui-font-sans);font-weight:500;line-height:var(--dsh-ui-lh-tight)}.Badge_sm{padding:2px 6px;font-size:var(--dsh-ui-fs-xxs)}.Badge_md{padding:3px 8px;font-size:var(--dsh-ui-fs-xs)}.Badge_neutral{color:var(--dsh-ui-text-secondary);background:var(--dsh-ui-hover)}.Badge_accent{color:var(--dsh-ui-accent);background:var(--dsh-ui-accent-soft)}.Badge_success{color:var(--dsh-ui-success);background:var(--dsh-ui-success-soft)}.Badge_warning{color:var(--dsh-ui-warn);background:var(--dsh-ui-warn-soft)}.Badge_error{color:var(--dsh-ui-error);background:var(--dsh-ui-error-soft)}.Badge_dot{width:6px;height:6px;flex:none;border-radius:50%;corner-shape:round!important;background:currentColor}.Card_card{box-sizing:border-box;border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);border-radius:var(--dsh-ui-radius-lg);background:var(--dsh-ui-surface-lowest);color:var(--dsh-ui-text)}.Card_none{padding:0}.Card_sm{padding:10px 12px}.Card_md{padding:12px 14px}.Card_lg{padding:16px 20px}.Card_interactive{cursor:pointer;transition:background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out),border-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}@media(hover:hover){.Card_interactive:hover{background:var(--dsh-ui-surface);border-color:var(--dsh-ui-border-strong)}}.Card_interactive:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:2px}@media(prefers-reduced-motion:reduce){.Card_interactive{transition:none}}.Avatar_avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;border-radius:50%;corner-shape:round!important;overflow:hidden;background:var(--dsh-ui-surface-sunken);color:var(--dsh-ui-text-secondary);font:600 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);user-select:none}.Avatar_avatarRounded{border-radius:var(--dsh-ui-radius-md);corner-shape:round!important}.Avatar_avatarBordered{border:var(--dsh-ui-hairline) solid var(--dsh-ui-border)}.Avatar_avatar[data-size=xs]{width:22px;height:22px;font:600 var(--dsh-ui-fs-xxs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Avatar_avatar[data-size=sm]{width:28px;height:28px;font:600 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Avatar_avatar[data-size=md]{width:36px;height:36px;font:600 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Avatar_avatar[data-size=lg]{width:48px;height:48px;font:600 var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Avatar_avatar[data-size=xl]{width:64px;height:64px;font:400 var(--dsh-ui-fs-xl)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Avatar_avatar[data-size=xs].Avatar_avatarRounded,.Avatar_avatar[data-size=sm].Avatar_avatarRounded{border-radius:var(--dsh-ui-radius-sm)}.Avatar_avatar[data-size=lg].Avatar_avatarRounded,.Avatar_avatar[data-size=xl].Avatar_avatarRounded{border-radius:var(--dsh-ui-radius-lg)}.Avatar_avatarImg{width:100%;height:100%;object-fit:cover;display:block}.Avatar_avatarFallback{display:inline-flex;align-items:center;justify-content:center;line-height:1}.Text_text{margin:0;min-width:0}.Text_textDisplay{font:400 var(--dsh-ui-fs-2xl)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textTitle{font:400 var(--dsh-ui-fs-2xl)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textHeading{font:600 var(--dsh-ui-fs-lg)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textBody{font:400 var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textBodyStrong{font:600 var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textSecondary{font:400 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textSecondaryStrong{font:600 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textCaption{font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textCaptionStrong{font:600 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textMicro{font:400 var(--dsh-ui-fs-xxs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Text_textCode{font:400 var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-mono);padding:1px 6px;border-radius:var(--dsh-ui-radius-xs);background:var(--dsh-ui-surface-sunken)}.Text_tonePrimary{color:var(--dsh-ui-text)}.Text_toneSecondary{color:var(--dsh-ui-text-secondary)}.Text_toneTertiary{color:var(--dsh-ui-text-muted)}.Text_toneCaption{color:var(--dsh-ui-text-muted)}.Text_toneAccent{color:var(--dsh-ui-accent)}.Text_toneSuccess{color:var(--dsh-ui-success)}.Text_toneWarning{color:var(--dsh-ui-warn)}.Text_toneError{color:var(--dsh-ui-error)}.Text_textTruncate{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.Text_textTabular{font-variant-numeric:tabular-nums}.Text_preserveLines{white-space:pre-wrap;overflow-wrap:anywhere}.Slider_slider{display:flex;align-items:center;gap:12px;width:100%;min-width:120px}.Slider_slider[data-disabled=true]{opacity:0.45}.Slider_sliderTrack{position:relative;flex:1;min-width:0;height:28px;display:flex;align-items:center;cursor:pointer;touch-action:none;user-select:none;border-radius:var(--dsh-ui-radius-sm)}.Slider_sliderSm .Slider_sliderTrack{height:22px}.Slider_slider[data-disabled=true] .Slider_sliderTrack{cursor:not-allowed}.Slider_sliderTrack:focus-visible{outline:none}.Slider_sliderTrack:focus-visible .Slider_sliderThumb{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:2px}.Slider_sliderRail{position:relative;width:100%;height:4px;border-radius:999px;corner-shape:round!important;background:var(--dsh-ui-border);overflow:hidden}.Slider_sliderSm .Slider_sliderRail{height:3px}.Slider_sliderFill{display:block;height:100%;border-radius:999px;corner-shape:round!important;background:var(--dsh-ui-accent)}.Slider_sliderThumb{position:absolute;top:50%;width:16px;height:16px;margin-left:-8px;transform:translateY(-50%);border-radius:50%;corner-shape:round!important;background:var(--dsh-ui-surface-raised);border:1px solid var(--dsh-ui-border-strong);box-shadow:var(--dsh-ui-shadow-sm);transition:transform var(--dsh-motion-dur-fast) var(--dsh-motion-ease-inout)}.Slider_sliderSm .Slider_sliderThumb{width:14px;height:14px;margin-left:-7px}@media(hover:hover){.Slider_slider:not([data-disabled=true]) .Slider_sliderTrack:hover .Slider_sliderThumb{transform:translateY(-50%) scale(1.08)}}.Slider_slider[data-dragging=true] .Slider_sliderThumb{transform:translateY(-50%) scale(1.14);border-color:var(--dsh-ui-accent)}.Slider_sliderOutput{flex:none;min-width:36px;text-align:end;color:var(--dsh-ui-text-secondary);font:400 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);font-variant-numeric:tabular-nums}.NumberInput_numField{box-sizing:border-box;display:inline-flex;align-items:center;height:var(--dsh-ui-control-height-md, 32px);border-radius:var(--dsh-ui-radius-md);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);background:var(--dsh-ui-bg);color:var(--dsh-ui-text);overflow:hidden;transition:border-color var(--dsh-motion-dur-fast) ease}.NumberInput_numFieldSm{height:var(--dsh-ui-control-height-sm, 28px);border-radius:var(--dsh-ui-radius-sm)}.NumberInput_numField:focus-within{border-color:var(--dsh-ui-accent)}.NumberInput_numField:has(:focus-visible){outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:2px}.NumberInput_numField[data-invalid=true],.NumberInput_numField[data-invalid=true]:focus-within{border-color:var(--dsh-ui-error)}.NumberInput_numField[data-disabled=true]{opacity:0.45;cursor:not-allowed}.NumberInput_numInput{box-sizing:border-box;width:64px;min-width:0;flex:1;align-self:stretch;height:100%;padding:0 8px;border:0;background:transparent;color:inherit;font:400 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);font-variant-numeric:tabular-nums;text-align:center;outline:none}.NumberInput_numFieldSm .NumberInput_numInput{font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.NumberInput_numUnit{padding-inline-end:8px;color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);user-select:none}.NumberInput_numStep{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;align-self:stretch;width:30px;height:100%;padding:0;border:0;background:transparent;color:var(--dsh-ui-text-secondary);cursor:pointer;flex:none}.NumberInput_numFieldSm .NumberInput_numStep{width:28px}.NumberInput_numStep:first-child{border-right:var(--dsh-ui-hairline) solid var(--dsh-ui-border)}.NumberInput_numStep:last-child{border-left:var(--dsh-ui-hairline) solid var(--dsh-ui-border)}.NumberInput_numStep:disabled{opacity:0.35;cursor:not-allowed}@media(hover:hover){.NumberInput_numStep:not(:disabled):hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}}.NumberInput_numMinus{display:block;width:10px;height:1.5px;border-radius:999px;corner-shape:round!important;background:currentColor}@media(prefers-reduced-motion:reduce){.NumberInput_numField{transition:none}}@media(pointer:coarse){.NumberInput_numField{min-height:var(--dsh-ui-touch-target-min, 44px)}.NumberInput_numField .NumberInput_numInput{font-size:16px}.NumberInput_numField .NumberInput_numStep{width:var(--dsh-ui-touch-target-min, 44px)}}@keyframes Progress_progressSlide{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}.Progress_progress,.Progress_meter{display:flex;flex-direction:column;gap:6px;width:100%}.Progress_progressHead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.Progress_progressLabel{color:var(--dsh-ui-text);font:400 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Progress_progressValue{color:var(--dsh-ui-text-secondary);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);font-variant-numeric:tabular-nums}.Progress_progressTrack,.Progress_meterTrack{position:relative;display:flex;width:100%;height:6px;border-radius:999px;corner-shape:round!important;background:color-mix(in srgb,var(--dsh-ui-text) 9%,transparent);overflow:hidden}.Progress_progressSm .Progress_progressTrack,.Progress_progressSm .Progress_meterTrack{height:4px}.Progress_progressFill{height:100%;border-radius:999px;corner-shape:round!important;background:var(--dsh-ui-accent);transition:width var(--dsh-motion-dur-normal) var(--dsh-motion-ease-inout)}.Progress_progress[data-tone=success] .Progress_progressFill{background:var(--dsh-ui-success)}.Progress_progress[data-tone=warning] .Progress_progressFill{background:var(--dsh-ui-warn)}.Progress_progress[data-tone=error] .Progress_progressFill{background:var(--dsh-ui-error)}.Progress_progressIndeterminate{width:35%;animation:Progress_progressSlide 1.3s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.Progress_progressIndeterminate{animation:none;width:100%;opacity:0.45}}.Progress_meterTrack{gap:1.5px}.Progress_meterSeg{height:100%;min-width:2px;background:var(--dsh-ui-accent)}.Progress_meterSeg[data-tone=success],.Progress_meterDot[data-tone=success]{background:var(--dsh-ui-success)}.Progress_meterSeg[data-tone=warning],.Progress_meterDot[data-tone=warning]{background:var(--dsh-ui-warn)}.Progress_meterSeg[data-tone=error],.Progress_meterDot[data-tone=error]{background:var(--dsh-ui-error)}.Progress_meterSeg[data-tone=done],.Progress_meterDot[data-tone=done]{background:var(--dsh-ui-success)}.Progress_meterSeg[data-tone=neutral],.Progress_meterDot[data-tone=neutral]{background:var(--dsh-ui-text-muted)}.Progress_meterLegend{display:flex;flex-wrap:wrap;gap:10px 14px}.Progress_meterLegendItem{display:inline-flex;align-items:center;gap:5px;color:var(--dsh-ui-text-secondary);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Progress_meterDot{width:7px;height:7px;border-radius:50%;corner-shape:round!important;background:var(--dsh-ui-accent)}.Progress_meterLegendLabel{white-space:nowrap}@keyframes Skeleton_skelPulse{0%,100%{opacity:0.55}50%{opacity:1}}.Skeleton_skeleton{display:block;border-radius:var(--dsh-ui-radius-sm);background:color-mix(in srgb,var(--dsh-ui-text) 9%,transparent);animation:Skeleton_skelPulse 1.4s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.Skeleton_skeleton{animation:none}}.Skeleton_skeletonCircle{border-radius:50%;corner-shape:round!important}.Skeleton_panelSkel{display:flex;flex-direction:column;gap:10px;width:100%}.Skeleton_panelSkelLine{display:inline-flex;width:120px;height:14px;vertical-align:middle}.Skeleton_panelSkelLine .Skeleton_skeleton{width:100%;height:100%}.Skeleton_panelSkelGrid{display:flex;flex-direction:column;gap:8px}.Skeleton_panelSkelTiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:12px}.Skeleton_panelSkelRow{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-bg);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border)}.Skeleton_panelSkelLead{width:34px;height:34px;border-radius:var(--dsh-ui-radius-sm);flex:none}.Skeleton_panelSkelRowCopy{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}.Skeleton_panelSkelName{width:var(--skel-width, 52%);height:13px}.Skeleton_panelSkelMeta{width:calc(var(--skel-width, 52%) * 0.65);height:10px}.Skeleton_panelSkelPill{width:48px;height:20px;border-radius:999px;corner-shape:round!important;flex:none}.Skeleton_panelSkelField{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 2px;border-bottom:var(--dsh-ui-hairline) solid var(--dsh-ui-border)}.Skeleton_panelSkelField:last-child{border-bottom:0}.Skeleton_panelSkelFieldLabel{width:88px;height:13px}.Skeleton_panelSkelFieldControl{width:var(--skel-width, 45%);height:24px}.Skeleton_panelSkelTile{display:flex;flex-direction:column;gap:6px}.Skeleton_panelSkelTileThumb{width:100%;aspect-ratio:4 / 3;border-radius:var(--dsh-ui-radius-md)}.Skeleton_panelSkelTileCaption{width:var(--skel-width, 60%);height:11px}.Skeleton_panelSkelHint{margin:2px 0 0;text-align:center;color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Dialog_backdrop{position:fixed;inset:0;z-index:var(--dsh-z-modal);display:flex;align-items:center;justify-content:center;padding:20px;background:var(--dsh-ui-scrim)}.Dialog_panel{box-sizing:border-box;display:flex;flex-direction:column;width:100%;max-height:calc(100dvh - 40px);overflow:auto;border:1px solid var(--dsh-ui-border);border-radius:var(--dsh-ui-radius-xl);background:var(--dsh-ui-surface-raised);color:var(--dsh-ui-text);box-shadow:var(--dsh-ui-shadow-lg);font-family:var(--dsh-ui-font-sans)}.Dialog_sm{max-width:400px}.Dialog_md{max-width:560px}.Dialog_lg{max-width:800px}.Dialog_full{max-width:100%;height:100%}.Dialog_header{display:flex;align-items:center;gap:12px;padding:20px 20px 0}.Dialog_title{flex:1;font-size:var(--dsh-ui-fs-xl);font-weight:600}.Dialog_close{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--dsh-ui-control-height-sm);height:var(--dsh-ui-control-height-sm);margin-inline-start:auto;padding:0;border:0;border-radius:var(--dsh-ui-radius-sm);background:transparent;color:var(--dsh-ui-text-secondary);font-size:20px;line-height:1;cursor:pointer;transition:background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}@media(hover:hover){.Dialog_close:hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}}.Dialog_close:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:2px}.Dialog_description{padding:8px 20px 0;color:var(--dsh-ui-text-secondary)}.Dialog_body{padding:20px}.Dialog_footer{padding:0 20px 20px}.Dialog_warning .Dialog_title{color:var(--dsh-ui-warn)}.Dialog_danger .Dialog_title{color:var(--dsh-ui-error)}@media(max-width:767px){.Dialog_backdrop{padding:0;align-items:flex-end}.Dialog_panel{max-width:none;max-height:calc(100dvh - var(--dsh-safe-top));border-radius:var(--dsh-ui-radius-xl) var(--dsh-ui-radius-xl) 0 0;padding-bottom:var(--dsh-safe-bottom)}}.Sheet_backdrop{position:fixed;inset:0;z-index:var(--dsh-z-modal);display:flex;background:var(--dsh-ui-scrim)}.Sheet_bottom{align-items:flex-end}.Sheet_right{justify-content:flex-end}.Sheet_left{justify-content:flex-start}.Sheet_panel{box-sizing:border-box;display:flex;flex-direction:column;overflow:auto;background:var(--dsh-ui-surface-raised);color:var(--dsh-ui-text);box-shadow:var(--dsh-ui-shadow-lg);font-family:var(--dsh-ui-font-sans)}.Sheet_bottom .Sheet_panel{width:100%;max-height:calc(100dvh - var(--dsh-safe-top));padding-bottom:var(--dsh-safe-bottom);border-radius:var(--dsh-ui-radius-xl) var(--dsh-ui-radius-xl) 0 0;animation:Sheet_up var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out)}.Sheet_right .Sheet_panel,.Sheet_left .Sheet_panel{width:min(420px,100%);height:100%;padding-top:var(--dsh-safe-top);padding-bottom:var(--dsh-safe-bottom)}.Sheet_right .Sheet_panel{animation:Sheet_fromRight var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out)}.Sheet_left .Sheet_panel{animation:Sheet_fromLeft var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out)}.Sheet_header{display:flex;align-items:center;gap:12px;padding:16px 20px 0}.Sheet_title{flex:1;font-size:var(--dsh-ui-fs-lg);font-weight:600}.Sheet_close{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--dsh-ui-control-height-sm);height:var(--dsh-ui-control-height-sm);margin-inline-start:auto;padding:0;border:0;border-radius:var(--dsh-ui-radius-sm);background:transparent;color:var(--dsh-ui-text-secondary);font-size:20px;line-height:1;cursor:pointer;transition:background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}@media(hover:hover){.Sheet_close:hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}}.Sheet_close:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:2px}.Sheet_description{padding:8px 20px 0;color:var(--dsh-ui-text-secondary)}.Sheet_body{overflow:auto;padding:16px 20px}.Sheet_footer{padding:0 20px 16px}@keyframes Sheet_up{from{transform:translateY(100%)}}@keyframes Sheet_fromRight{from{transform:translateX(100%)}}@keyframes Sheet_fromLeft{from{transform:translateX(-100%)}}@media(prefers-reduced-motion:reduce){.Sheet_panel{animation:none!important}}.Alert_alert{box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere;display:flex;align-items:center;gap:10px;padding:10px 12px;border:0;border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-surface-sunken);color:var(--dsh-ui-text-secondary);font:400 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Alert_alertTitled{align-items:flex-start;padding:12px 14px}.Alert_alertIcon{display:inline-flex;align-items:center;justify-content:center;flex:none;height:20px;color:var(--alert-tone, var(--dsh-ui-text-muted))}.Alert_alertBody{flex:1;min-width:0}.Alert_alertTitle{color:var(--dsh-ui-text);font:600 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);margin-bottom:2px}.Alert_alertContent{min-width:0}.Alert_alertAction{flex:none;margin-inline-start:auto}.Alert_alertClose{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;margin:-2px -4px -2px 0;padding:0;border:0;border-radius:var(--dsh-ui-radius-sm);background:transparent;color:var(--dsh-ui-text-muted);cursor:pointer}@media(hover:hover){.Alert_alertClose:hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}}.Alert_alertClose:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:1px}.Alert_alert[data-tone=success]{--alert-tone: var(--dsh-ui-success);background:color-mix(in srgb,var(--dsh-ui-success) 9%,var(--dsh-ui-bg));color:var(--dsh-ui-text);border:1px solid color-mix(in srgb,var(--dsh-ui-success) 24%,transparent)}.Alert_alert[data-tone=warning]{--alert-tone: var(--dsh-ui-warn);background:color-mix(in srgb,var(--dsh-ui-warn) 10%,var(--dsh-ui-bg));color:var(--dsh-ui-text);border:1px solid color-mix(in srgb,var(--dsh-ui-warn) 26%,transparent)}.Alert_alert[data-tone=error]{--alert-tone: var(--dsh-ui-error);background:color-mix(in srgb,var(--dsh-ui-error) 8%,var(--dsh-ui-bg));color:var(--dsh-ui-error);border:1px solid color-mix(in srgb,var(--dsh-ui-error) 24%,transparent)}.Alert_alert[data-tone=error] .Alert_alertTitle{color:var(--dsh-ui-error)}.Layout_stack,.Layout_inline,.Layout_grid{box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere}.Layout_stack,.Layout_inline{display:flex}.Layout_stack{flex-direction:column;gap:12px}.Layout_inline{align-items:center;flex-wrap:wrap;gap:8px}.Layout_grid{display:grid;gap:12px}.dt-scope:has(>.dt-page){display:flex;flex-direction:column;width:100%;height:100%;min-height:100%}.Layout_panelPage{box-sizing:border-box;flex:1 1 auto;min-width:0;width:100%;min-height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:var(--dsh-ui-space-3, 12px);padding:var(--dsh-ui-space-4, 16px) var(--dsh-ui-space-4, 16px) var(--dsh-ui-space-5, 20px);background:var(--dsh-ui-bg);color:var(--dsh-ui-text);overflow-wrap:anywhere}.Layout_divider{border:0;height:var(--dsh-ui-hairline);background:var(--dsh-ui-border);margin:0;width:100%}.Layout_dividerLabeled{display:flex;align-items:center;gap:10px;width:100%;color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Layout_dividerLabeled::before,.Layout_dividerLabeled::after{content:"";flex:1;height:var(--dsh-ui-hairline);background:var(--dsh-ui-border)}.Layout_grow,.Layout_scroll{flex:1 1 0%;min-width:0}.Layout_scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain}.Layout_scroll>*{flex-shrink:0}.Layout_dropTarget{border-radius:var(--dsh-ui-radius-lg);outline:2px dashed var(--dsh-ui-accent);outline-offset:-2px}.Layout_dock{position:sticky;bottom:12px;z-index:3;display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:auto;pointer-events:none}.Layout_dockNotice,.Layout_dockActions{box-sizing:border-box;pointer-events:auto;max-width:100%;background:var(--dsh-ui-surface-popover);color:var(--dsh-ui-text);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);border-radius:var(--dsh-ui-radius-lg);box-shadow:var(--dsh-ui-shadow-md);padding:6px}.Layout_dockActions{display:flex;gap:4px;flex-wrap:wrap;align-items:center;justify-content:center}.Layout_dockNotice{padding:8px 12px;font-size:var(--dsh-ui-fs-sm)}.ConfirmDialog_confirmFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;flex-wrap:wrap}.ConfirmDialog_confirmDesc{color:var(--dsh-ui-text-secondary);font:var(--dsh-ui-fs-sm)/1.55 var(--dsh-ui-font-sans)}.Menu_popup{min-width:180px;max-width:calc(100vw - 20px);overflow:hidden;z-index:var(--dsh-z-popover-top)}.Menu_content{outline:none}.Menu_list{overflow-y:auto;padding:4px}.Menu_item{min-height:40px}.Menu_dense{min-height:32px}.Menu_danger{color:var(--dsh-ui-error)}.Menu_text{flex:1;min-width:0}.Menu_description{display:block;color:var(--dsh-ui-text-secondary);font-size:var(--dsh-ui-fs-xs)}.Menu_shortcut{color:var(--dsh-ui-text-muted);font-size:var(--dsh-ui-fs-xs)}.Menu_icon{display:inline-flex}.Menu_separator{height:1px;margin:4px;background:var(--dsh-ui-border)}.Menu_empty{padding:12px;color:var(--dsh-ui-text-muted)}.Menu_search{display:flex;padding:8px;border-bottom:1px solid var(--dsh-ui-border)}.Menu_search input{flex:1;width:0;padding:6px;border:1px solid var(--dsh-ui-border);border-radius:var(--dsh-ui-radius-sm);color:var(--dsh-ui-text);background:var(--dsh-ui-surface);font:var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}@media(pointer:coarse){.Menu_search input{font-size:16px}}.Menu_search button{border:0;background:transparent;color:var(--dsh-ui-text-secondary);cursor:pointer}.Menu_popup{display:flex;flex-direction:column}.Menu_popup .Menu_content{display:flex;flex-direction:column;max-height:inherit;min-height:0}.Menu_popup .Menu_list{min-height:0}.Dropdown_caption{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.Dropdown_dropdownTrigger[data-variant=primary] .Dropdown_dropdownChevron{color:currentColor;opacity:0.85}.Dropdown_dropdownTrigger:not([data-variant=primary])[aria-expanded=true]{background:var(--dsh-ui-hover)}.Dropdown_dropdownTrigger[data-variant=primary][aria-expanded=true]{background:var(--dsh-ui-btn-primary-hover)}.Dropdown_iconButton{justify-content:center;padding:0}.Dropdown_iconButtonSm{width:var(--dsh-ui-control-height-sm)}.Dropdown_iconButtonMd{width:var(--dsh-ui-control-height-md)}.Dropdown_iconButtonGhost{background:transparent}.Select_selectFull{width:100%}.Select_trigger{box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;max-width:100%;height:var(--dsh-ui-control-height-md);padding:0 10px 0 12px;border:0;border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-hover);color:var(--dsh-ui-text);font:var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);cursor:pointer;transition:background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}.Select_triggerGhost{background:transparent;padding:0 8px}.Select_triggerOutline{border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);background:var(--dsh-ui-btn-secondary-bg)}.Select_triggerSm{height:var(--dsh-ui-control-height-sm);font-size:var(--dsh-ui-fs-xs)}.Select_triggerFull{width:100%;justify-content:space-between}.Select_triggerIcon{display:inline-flex;color:var(--dsh-ui-text-secondary)}.Select_triggerValue{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.Select_triggerFull .Select_triggerValue{flex:1;text-align:start}.Select_trigger[data-placeholder] .Select_triggerValue,.Select_trigger[data-placeholder] .Select_triggerChevron{color:var(--dsh-ui-text-muted)}.Select_trigger:disabled{opacity:var(--dsh-ui-disabled-opacity);cursor:not-allowed}.Select_trigger:hover:enabled,.Select_trigger[aria-expanded=true]{background:var(--dsh-ui-active)}.Select_triggerGhost:hover:enabled,.Select_triggerGhost[aria-expanded=true],.Select_triggerOutline:hover:enabled,.Select_triggerOutline[aria-expanded=true]{background:var(--dsh-ui-hover)}.Select_triggerOutline[data-invalid=true]{border-color:var(--dsh-ui-error)}.Select_trigger:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:2px}.Select_selectOptionRich{display:flex;flex-direction:column;gap:2px;min-width:0;white-space:normal}.Select_selectOptionTitle{color:var(--dsh-ui-text);font-size:var(--dsh-ui-fs-sm)}.Select_selectOptionDesc{color:var(--dsh-ui-text-secondary);font-size:var(--dsh-ui-fs-xs)}@media(pointer:coarse){.Select_trigger{min-height:var(--dsh-ui-touch-target-min)}}.Popover_popoverTrigger[aria-expanded=true]{background:var(--dsh-ui-hover)}.Popover_pop{z-index:var(--dsh-z-popover-top);max-width:calc(100vw - 24px);overflow-wrap:anywhere;padding:12px;font-size:var(--dsh-ui-fs-sm)}.Popover_popHeader{margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--dsh-ui-border)}.Popover_popTitle{font-weight:600}.Popover_popDesc{margin-top:2px;color:var(--dsh-ui-text-muted);font-size:var(--dsh-ui-fs-xs)}.Popover_popBody{min-width:0}.Popover_popFooter{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--dsh-ui-border)}.Combobox_comboWrap{display:inline-flex;max-width:100%}.Combobox_comboTrigger{box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:var(--dsh-ui-control-height-md, 32px);max-width:100%;padding:0 10px;border-radius:var(--dsh-ui-radius-md);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);background:var(--dsh-ui-bg);color:var(--dsh-ui-text);font:13px/1.5 var(--dsh-ui-font-sans);cursor:pointer;transition:background 150ms ease,border-color 150ms ease}.Combobox_comboTriggerSm{height:var(--dsh-ui-control-height-sm, 28px);padding:0 8px;border-radius:var(--dsh-ui-radius-sm);font:12px/1.5 var(--dsh-ui-font-sans)}.Combobox_comboTrigger[data-empty=true]{color:var(--dsh-ui-text-muted)}@media(hover:hover){.Combobox_comboTrigger:not(:disabled):hover{background:var(--dsh-ui-hover)}}.Combobox_comboTrigger[aria-expanded=true]{background:var(--dsh-ui-hover);border-color:var(--dsh-ui-border-strong)}.Combobox_comboTrigger[data-invalid=true]{border-color:var(--dsh-ui-error)}.Combobox_comboTrigger:disabled{opacity:0.45;cursor:not-allowed}.Combobox_comboTrigger:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:2px}.Combobox_comboValue{display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1}.Combobox_comboChevron{flex:none;color:var(--dsh-ui-text-muted)}.Combobox_comboLeadIcon{display:inline-flex;align-items:center;color:var(--dsh-ui-text-secondary);flex:none}.Combobox_comboText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.Combobox_comboClear{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:var(--dsh-ui-radius-xs);color:var(--dsh-ui-text-muted);cursor:pointer}@media(hover:hover){.Combobox_comboClear:hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}}.Combobox_comboMenu{z-index:var(--dsh-z-popover-top);display:flex;flex-direction:column;width:max-content;min-width:220px;max-width:min(360px,calc(100vw - 24px));max-height:min(340px,calc(100dvh - 24px));padding:6px;gap:4px;box-shadow:var(--dsh-ui-shadow-md)}.Combobox_comboSearchRow{flex:none;padding:2px}.Combobox_comboList{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:1px}.Combobox_comboOptionCopy{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}.Combobox_comboOptionLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.Combobox_comboOptionDesc{color:var(--dsh-ui-text-muted);font:11px/1.5 var(--dsh-ui-font-sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.Combobox_comboEmpty{padding:18px 8px;text-align:center;color:var(--dsh-ui-text-muted);font:12px/1.5 var(--dsh-ui-font-sans)}@media(prefers-reduced-motion:reduce){.Combobox_comboTrigger{transition:none}}@media(pointer:coarse){.Combobox_comboTrigger{min-height:var(--dsh-ui-touch-target-min, 44px)}.Combobox_comboClear{width:28px;height:28px}}.Combobox_comboTrigger.Combobox_filled{border-color:transparent;background:var(--dsh-ui-hover);padding-inline:12px 10px;font-size:var(--dsh-ui-fs-md)}.Combobox_comboTrigger.Combobox_filled:hover:not(:disabled){background:var(--dsh-ui-active)}.Combobox_comboMenu.Combobox_sheetMenu{box-sizing:border-box;padding:0;min-width:0;width:100%;max-width:none;box-shadow:none}.ChipInput_chipRoot{display:flex;flex-direction:column;gap:4px;width:100%}.ChipInput_chipRoot[data-disabled=true]{opacity:0.5}.ChipInput_chipBox{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:36px;padding:5px 8px;border-radius:var(--dsh-ui-radius-md);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);background:var(--dsh-ui-bg);cursor:text}.ChipInput_chipBox:focus-within{border-color:var(--dsh-ui-accent);outline:var(--dsh-ui-focus-width) solid color-mix(in srgb,var(--dsh-ui-accent) 22%,transparent)}.ChipInput_chipBox[data-invalid=true]{border-color:var(--dsh-ui-error)}.ChipInput_chipItem{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:24px;padding:0 4px 0 8px;border-radius:var(--dsh-ui-radius-sm);background:var(--dsh-ui-surface-sunken);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);color:var(--dsh-ui-text);font:12px/1.5 var(--dsh-ui-font-sans)}.ChipInput_chipPrefix{display:inline-flex;align-items:center;color:var(--dsh-ui-text-muted)}.ChipInput_chipLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ChipInput_chipLabelBtn{border:0;padding:0;background:transparent;color:inherit;font:inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@media(hover:hover){.ChipInput_chipLabelBtn:not(:disabled):hover{color:var(--dsh-ui-accent)}}.ChipInput_chipRemove{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;border-radius:var(--dsh-ui-radius-xs);background:transparent;color:var(--dsh-ui-text-muted);cursor:pointer;flex:none}@media(hover:hover){.ChipInput_chipRemove:not(:disabled):hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}}.ChipInput_chipInput{flex:1 1 80px;min-width:64px;height:24px;padding:0 2px;border:0;background:transparent;color:var(--dsh-ui-text);font:13px/1.5 var(--dsh-ui-font-sans);outline:none}.ChipInput_chipInput::placeholder{color:var(--dsh-ui-text-muted)}@media(pointer:coarse){.ChipInput_chipInput{font-size:16px}}.ChipInput_chipMenu{z-index:var(--dsh-z-popover-top);padding:4px;max-height:240px;overflow:auto;box-shadow:var(--dsh-ui-shadow-md)}.ChipInput_chipMenu .ChipInput_chipCreateOption{color:var(--dsh-ui-accent)}.ColorPicker_colorWrap{display:inline-flex}.ColorPicker_colorTrigger{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 10px 0 6px;border-radius:var(--dsh-ui-radius-md);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);background:var(--dsh-ui-bg);color:var(--dsh-ui-text);font:13px/1.5 var(--dsh-ui-font-sans);cursor:pointer}@media(hover:hover){.ColorPicker_colorTrigger:not(:disabled):hover{background:var(--dsh-ui-hover)}}.ColorPicker_colorTrigger:disabled{opacity:0.45;cursor:not-allowed}.ColorPicker_colorTrigger[data-invalid=true]{border-color:var(--dsh-ui-error)}.ColorPicker_colorTrigger:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:1px}.ColorPicker_colorSwatch{width:18px;height:18px;border-radius:50%;corner-shape:round!important;background:var(--swatch);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);flex:none}.ColorPicker_colorTriggerText{font-variant-numeric:tabular-nums;color:var(--dsh-ui-text-secondary)}.ColorPicker_colorPop{z-index:var(--dsh-z-popover-top);display:flex;flex-direction:column;gap:10px;width:224px;padding:10px;box-shadow:var(--dsh-ui-shadow-md)}.ColorPicker_colorAutoRow{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:var(--dsh-ui-radius-sm);background:transparent;color:var(--dsh-ui-text);font:13px/1.5 var(--dsh-ui-font-sans);cursor:pointer}@media(hover:hover){.ColorPicker_colorAutoRow:hover{background:var(--dsh-ui-hover)}}.ColorPicker_colorPalette{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.ColorPicker_colorCell{width:26px;height:26px;padding:0;border-radius:50%;corner-shape:round!important;background:var(--swatch);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);cursor:pointer;transition:transform 150ms ease}@media(hover:hover){.ColorPicker_colorCell:hover{transform:scale(1.1)}}.ColorPicker_colorCell[data-selected=true]{outline:2px solid var(--dsh-ui-accent);outline-offset:2px}.ColorPicker_colorHexRow{display:flex;align-items:center;gap:6px}.ColorPicker_colorDropper{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;flex:none;border-radius:var(--dsh-ui-radius-sm);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);background:var(--dsh-ui-bg);color:var(--dsh-ui-text-secondary);cursor:pointer}@media(hover:hover){.ColorPicker_colorDropper:hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}}.ContextMenu_contextTarget{user-select:none;-webkit-touch-callout:none}.ContextMenu_contextMenu{z-index:var(--dsh-z-popover-top);min-width:168px;padding:4px;box-shadow:var(--dsh-ui-shadow-md)}.ContextMenu_contextSep{height:var(--dsh-ui-hairline);margin:4px 6px;background:var(--dsh-ui-border)}.ContextMenu_contextItemRow{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%}.ContextMenu_contextShortcut{color:var(--dsh-ui-text-muted);font:11px/1.5 var(--dsh-ui-font-sans)}.ContextMenu_contextMenu [data-danger=true]{color:var(--dsh-ui-error)}.InlineEdit_root{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:4px;min-width:0}.InlineEdit_display,.InlineEdit_editor{min-width:0;padding:2px 4px;border:1px solid transparent;border-radius:var(--dsh-ui-radius-xs);background:transparent;color:var(--dsh-ui-text);font:inherit;text-align:start}.InlineEdit_display{cursor:text}.InlineEdit_display:hover:not(:disabled){background:var(--dsh-ui-hover)}.InlineEdit_display:disabled{cursor:default;opacity:var(--dsh-ui-disabled-opacity)}.InlineEdit_editor{border-color:var(--dsh-ui-accent);background:var(--dsh-ui-bg);outline:2px solid var(--dsh-ui-focus-ring)}.InlineEdit_unit{color:var(--dsh-ui-text-muted)}.InlineEdit_error{flex-basis:100%;color:var(--dsh-ui-error);font-size:var(--dsh-ui-fs-xs)}.InlineAdd_inlineAddBtn{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border-radius:var(--dsh-ui-radius-md);border:1px dashed var(--dsh-ui-border);background:transparent;color:var(--dsh-ui-text-secondary);font:400 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);cursor:pointer}@media(hover:hover){.InlineAdd_inlineAddBtn:not(:disabled):hover{border-color:var(--dsh-ui-accent);color:var(--dsh-ui-text);background:var(--dsh-ui-hover)}}.InlineAdd_inlineAddBtn:disabled{opacity:0.45;cursor:not-allowed}.InlineAdd_inlineAddBtn:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:1px}.InlineAdd_inlineAddRow{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 4px 0 8px;border-radius:var(--dsh-ui-radius-md);border:var(--dsh-ui-hairline) solid var(--dsh-ui-accent);background:var(--dsh-ui-bg)}.InlineAdd_inlineAddInput{width:140px;min-width:80px;border:0;background:transparent;color:var(--dsh-ui-text);font:400 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);outline:none}@media(pointer:coarse){.InlineAdd_inlineAddInput{font-size:16px}}.InlineAdd_inlineAddConfirm,.InlineAdd_inlineAddCancel{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--dsh-ui-radius-xs);background:transparent;color:var(--dsh-ui-text-secondary);cursor:pointer}.InlineAdd_inlineAddConfirm{color:var(--dsh-ui-accent)}.InlineAdd_inlineAddConfirm:disabled{opacity:0.35;cursor:not-allowed}@media(hover:hover){.InlineAdd_inlineAddConfirm:not(:disabled):hover,.InlineAdd_inlineAddCancel:not(:disabled):hover{background:var(--dsh-ui-hover)}}.ActionInput_root{display:flex;align-items:center;gap:var(--dsh-ui-space-2);width:100%;min-width:0}.ActionInput_input{flex:1 1 auto;min-width:0}.ActionInput_action{flex:none}.SelectionBar_bar{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--dsh-ui-space-2);width:100%;min-width:0;min-height:36px;padding:4px 8px 4px 12px;border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-surface-sunken);color:var(--dsh-ui-text);font:500 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-tight) var(--dsh-ui-font-sans)}.SelectionBar_summary{display:inline-flex;align-items:center;gap:6px;min-width:0}.SelectionBar_count{color:var(--dsh-ui-text-secondary);white-space:nowrap}.SelectionBar_actions{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;margin-inline-start:auto}.Tabs_root{min-width:0;color:var(--dsh-ui-text)}.Tabs_list{display:flex;gap:4px;border-bottom:1px solid var(--dsh-ui-border)}.Tabs_list[data-variant=pill]{box-sizing:border-box;width:fit-content;max-width:100%;padding:3px;border:0;border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-surface-sunken)}.Tabs_tab{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--dsh-ui-text-secondary);font:inherit;cursor:pointer}.Tabs_list[data-size=sm] .Tabs_tab{padding:5px 8px;font-size:var(--dsh-ui-fs-sm)}.Tabs_tab[aria-selected=true]{color:var(--dsh-ui-accent);border-color:var(--dsh-ui-accent)}.Tabs_list[data-variant=pill] .Tabs_tab{border:0;border-radius:var(--dsh-ui-radius-sm)}.Tabs_list[data-variant=pill] .Tabs_tab[aria-selected=true]{background:var(--dsh-ui-surface-raised);box-shadow:var(--dsh-ui-shadow-sm)}.Tabs_tab:hover:not(:disabled){background:var(--dsh-ui-hover)}.Tabs_tab:disabled{opacity:var(--dsh-ui-disabled-opacity);cursor:not-allowed}.Tabs_tab:focus-visible{outline:2px solid var(--dsh-ui-focus-ring);outline-offset:-2px}.Segmented_root{box-sizing:border-box;display:inline-flex;width:fit-content;max-width:100%;align-self:flex-start;gap:2px;padding:3px;border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-surface-sunken)}.Segmented_root[data-full-width=true]{display:flex;width:100%;align-self:stretch}.Segmented_option{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--dsh-ui-control-height-md);padding:0 12px;border:0;border-radius:var(--dsh-ui-radius-sm);background:transparent;color:var(--dsh-ui-text-secondary);font:inherit;cursor:pointer}.Segmented_root[data-full-width=true] .Segmented_option{flex:1}.Segmented_root[data-size=sm] .Segmented_option{min-height:var(--dsh-ui-control-height-sm);font-size:var(--dsh-ui-fs-sm)}.Segmented_option[aria-checked=true]{background:var(--dsh-ui-surface-raised);color:var(--dsh-ui-text);box-shadow:var(--dsh-ui-shadow-sm)}.Segmented_option:hover:not(:disabled){background:var(--dsh-ui-hover)}.Segmented_option:disabled{opacity:var(--dsh-ui-disabled-opacity);cursor:not-allowed}.Segmented_option:focus-visible{outline:2px solid var(--dsh-ui-focus-ring)}.Toast_viewport{position:fixed;z-index:var(--dsh-z-toast);right:max(16px,var(--dsh-safe-right));bottom:max(16px,var(--dsh-safe-bottom));top:max(16px,var(--dsh-safe-top));display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:8px;pointer-events:none}.Toast_toast{box-sizing:border-box;display:flex;align-items:flex-start;gap:12px;width:min(360px,calc(100vw - 32px));padding:12px 16px;border:1px solid var(--dsh-ui-border);border-inline-start:4px solid var(--dsh-ui-accent);border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-surface-raised);color:var(--dsh-ui-text);box-shadow:var(--dsh-ui-shadow-md);font:var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);pointer-events:auto}.Toast_success{border-inline-start-color:var(--dsh-ui-success)}.Toast_warning{border-inline-start-color:var(--dsh-ui-warn)}.Toast_error{border-inline-start-color:var(--dsh-ui-error)}.Toast_content{flex:1}.Toast_title{font-weight:600}.Toast_close{border:0;background:transparent;color:var(--dsh-ui-text-secondary);font-size:20px;cursor:pointer}.FailureNotice_failureNotice{box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-radius:var(--dsh-ui-radius-md);background:var(--dsh-ui-surface-sunken);color:var(--dsh-ui-text-secondary);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.FailureNotice_failureMessage{flex:1 1 112px;min-width:0;overflow-wrap:anywhere}.FailureNotice_failureMessage:has(>.FailureNotice_failureToggle){flex-basis:100%}.FailureNotice_failureToggle{display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;min-height:20px;padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:start;cursor:pointer}.FailureNotice_failureToggle>svg{flex:none;transition:transform var(--dsh-motion-dur-fast) var(--dsh-motion-ease-inout)}.FailureNotice_failureToggle[aria-expanded=true]>svg{transform:rotate(180deg)}.FailureNotice_failureToggle:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:2px;border-radius:var(--dsh-ui-radius-xs)}.FailureNotice_failureDetails{flex-basis:100%;min-width:0;font-size:11px;line-height:16px;color:var(--dsh-ui-text-muted);overflow-wrap:anywhere}.FailureNotice_retryLabel{position:relative;display:inline-flex;align-items:center;justify-content:center}.FailureNotice_retryTextHidden{visibility:hidden}.FailureNotice_retrySpinner{position:absolute;inset:0;display:inline-flex;align-items:center;justify-content:center}.FailureNotice_retryFailure{flex-basis:100%;display:flex;align-items:center;gap:6px;color:var(--dsh-ui-error)}.FailureNotice_statusDot{width:8px;height:8px;border-radius:50%;corner-shape:round!important;background:var(--dsh-ui-accent);animation:FailureNotice_retryPulse 1s ease-in-out infinite alternate}@keyframes FailureNotice_retryPulse{to{opacity:.35}}@media(prefers-reduced-motion:reduce){.FailureNotice_statusDot{animation:none}}.FailureNotice_failureToggle>span:last-child{flex:none;transition:transform var(--dsh-motion-dur-fast) var(--dsh-motion-ease-inout)}.FailureNotice_failureToggle[aria-expanded=true]>span:last-child{transform:rotate(180deg)}.EmptyState_root{display:flex;flex-direction:column;align-items:center;gap:8px;padding:32px 16px;text-align:center;color:var(--dsh-ui-text)}.EmptyState_root[data-compact=true]{padding:16px 8px;gap:4px}.EmptyState_icon{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;corner-shape:round!important;background:var(--dsh-ui-hover);color:var(--dsh-ui-text-muted)}.EmptyState_title{font-size:var(--dsh-ui-fs-sm);font-weight:500;color:var(--dsh-ui-text-secondary)}.EmptyState_description{color:var(--dsh-ui-text-muted);font-size:var(--dsh-ui-fs-xs)}.EmptyState_action{margin-top:6px}.Section_settingRow,.Section_panelHeader,.Section_section,.Section_group{box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere}.Section_sectionHead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;padding-inline:4px}.Section_sectionHeadCopy{flex:1;min-width:0}.Section_sectionAction{flex:none;display:inline-flex;align-items:center;gap:6px}.Section_sectionTitleRow{display:inline-flex;align-items:center;gap:6px}.Section_sectionToggle{display:inline-flex;align-items:center;gap:5px;padding:2px 4px;margin:-2px -4px;border:0;border-radius:var(--dsh-ui-radius-sm);background:transparent;color:var(--dsh-ui-text-secondary);cursor:pointer;transition:background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-inout)}@media(hover:hover){.Section_sectionToggle:hover{background:var(--dsh-ui-hover);color:var(--dsh-ui-text)}}.Section_sectionToggle:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:2px}.Section_sectionChevron{color:var(--dsh-ui-text-muted);transition:transform var(--dsh-motion-dur-fast) var(--dsh-motion-ease-inout)}.Section_sectionChevronOpen{transform:rotate(90deg)}.Section_sectionBadge{display:inline-flex;align-items:center}.Section_sectionTitle{margin:0;color:var(--dsh-ui-text);font:600 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);white-space:nowrap}.Section_sectionNote{margin-top:2px;color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Section_section>.Section_group{margin-top:8px;padding:0 16px;font:400 var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Section_section>.Section_groupPlain{padding:0}.Section_section>.Section_groupSettings{margin-top:8px;border-radius:var(--dsh-ui-radius-xl);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);background:var(--dsh-ui-surface)}.Section_section>.Section_groupSettings>.Section_settingRow{padding:9px 0}.Section_section>.Section_group[hidden]{display:none}.Section_group:not(.Section_groupPlain)>*+*{border-top:var(--dsh-ui-hairline) solid var(--dsh-ui-border)}.Section_group:has(>[data-list-item]),.Section_group:has(>div>[data-list-item]){padding:4px}.Section_group:has(>[data-list-item])>*+*,.Section_group:has(>div>[data-list-item])>*+*{border-top:0;margin-top:2px}.Section_settingRow{display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:8px 16px;min-height:44px;padding:9px 0;color:var(--dsh-ui-text);font:400 var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Section_settingRowVertical{flex-direction:column;align-items:stretch;gap:8px}.Section_settingRowInteractive{width:100%;border:0;background:transparent;text-align:start;cursor:pointer;margin-inline:-16px;padding-inline:16px;width:calc(100% + 32px);max-width:calc(100% + 32px);border-radius:var(--dsh-ui-radius-md);transition:background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-inout)}.Section_section>.Section_groupSettings>.Section_settingRowInteractive{padding:14px 16px}.Section_section>.Section_groupSettings>.Section_settingRowInteractive:first-child{border-top-left-radius:var(--dsh-ui-radius-xl);border-top-right-radius:var(--dsh-ui-radius-xl)}.Section_section>.Section_groupSettings>.Section_settingRowInteractive:last-child{border-bottom-left-radius:var(--dsh-ui-radius-xl);border-bottom-right-radius:var(--dsh-ui-radius-xl)}@media(hover:hover){.Section_settingRowInteractive:hover:not(:disabled){background:var(--dsh-ui-hover)}}.Section_settingRowInteractive:active:not(:disabled){background:var(--dsh-ui-active)}.Section_settingRowInteractive:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:-2px}.Section_settingChevron{color:var(--dsh-ui-text-muted)}.Section_settingRow[data-disabled] .Section_settingTitle,.Section_settingRow[data-disabled] .Section_settingIcon{color:var(--dsh-ui-text-muted)}.Section_settingLead{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0}.Section_settingRowVertical .Section_settingLead{flex:none}.Section_settingIcon{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--dsh-ui-text-secondary)}.Section_settingCopy{flex:1;min-width:0}.Section_settingTitleRow{display:inline-flex;align-items:center;gap:5px;min-width:0}.Section_settingTitle{color:var(--dsh-ui-text);font:400 var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Section_note{display:block;margin-top:2px;color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-xs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Section_settingControl{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px;flex:0 0 auto;min-width:0;max-width:56%}.Section_settingRow:not(.Section_settingRowVertical) .Section_settingControl>[data-dt-input]{width:min(148px,46cqi);flex:0 1 auto}.Section_settingRowVertical .Section_settingControl{flex-wrap:wrap;justify-content:flex-start;width:100%;max-width:100%}.Section_settingRowVertical .Section_settingControl>:only-child{width:100%}.Section_panelHeader{display:flex;flex-direction:row;flex:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;min-height:var(--dsh-ui-control-sm, 28px);padding:0;color:var(--dsh-ui-text)}.Section_panelHeaderDivider{padding-bottom:14px;border-bottom:var(--dsh-ui-hairline) solid var(--dsh-ui-border)}.Section_panelMain{display:flex;align-items:flex-start;gap:10px;flex:1 1 7rem;min-width:0}.Section_panelLeading{display:inline-flex;align-items:center;flex:none;margin-top:1px}.Section_panelCopy{flex:1;min-width:0}.Section_panelTitleRow{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.Section_panelTitle{margin:0;color:var(--dsh-ui-text);font:600 var(--dsh-ui-fs-xl)/var(--dsh-ui-lh-tight) var(--dsh-ui-font-sans)}.Section_panelNote{margin-top:2px;color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.Section_panelActions{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;flex:none;min-height:28px;max-width:100%}@media(prefers-reduced-motion:reduce){.Section_sectionToggle,.Section_sectionChevron,.Section_settingRowInteractive{transition:none;animation:none}}@media(pointer:coarse){.Section_settingControl:has(>[role=switch]:only-child){padding-inline:6px;min-height:44px}.Section_settingRowInteractive{min-height:44px}}.Section_section,.Section_group{container-type:inline-size}@container (max-width: 220px){.Section_settingRow:not(:has(>.Section_settingControl>[role=switch]:only-child)){flex-direction:column;align-items:stretch}.Section_settingLead{flex:none}.Section_settingRow:has(>.Section_settingControl>[role=switch]:only-child) .Section_settingLead{flex:1 1 0}.Section_settingControl:not(:has(>[role=switch]:only-child)){width:100%;max-width:100%;justify-content:flex-start}.Section_settingControl>[data-dt-input]{width:100%}}.SubpageHeader_header{container-type:inline-size;min-width:0;color:var(--dsh-ui-text)}.SubpageHeader_sticky{position:sticky;top:0;z-index:var(--dsh-z-sticky);background:var(--dsh-ui-bg)}.SubpageHeader_divider{border-bottom:var(--dsh-ui-hairline) solid var(--dsh-ui-border)}.SubpageHeader_content{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--dsh-ui-space-3);padding:0}.SubpageHeader_copy{min-width:0;flex:1}.SubpageHeader_parent,.SubpageHeader_titleRow,.SubpageHeader_actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--dsh-ui-space-2)}.SubpageHeader_parent,.SubpageHeader_description{color:var(--dsh-ui-text-secondary);font-size:var(--dsh-ui-fs-sm)}.SubpageHeader_back{display:inline-flex;padding:4px;border:0;border-radius:var(--dsh-ui-radius-sm);background:transparent;color:inherit;cursor:pointer}.SubpageHeader_back:hover{background:var(--dsh-ui-hover)}.SubpageHeader_back:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring)}.SubpageHeader_title{margin:0;font:600 var(--dsh-ui-fs-xl)/var(--dsh-ui-lh-tight) var(--dsh-ui-font-sans)}.SubpageHeader_description{margin-top:var(--dsh-ui-space-1)}.SubpageHeader_actions{min-width:0}@container (max-width: 340px){.SubpageHeader_content:not(.SubpageHeader_compact){flex-direction:column;align-items:stretch}}.SubpageHeader_header{flex:none}.SubpageHeader_compact{align-items:flex-start;gap:var(--dsh-ui-space-2)}.SubpageHeader_compact .SubpageHeader_titleRow,.SubpageHeader_compact .SubpageHeader_back{min-height:28px;align-items:center}.SubpageHeader_compact .SubpageHeader_title{min-width:0;overflow-wrap:anywhere}.SubpageHeader_compact .SubpageHeader_actions{max-width:60%;justify-content:flex-end}.Toolbar_container{container-type:inline-size;min-width:0}.Toolbar_sticky{position:sticky;top:0;z-index:var(--dsh-z-sticky);background:var(--dsh-ui-bg)}.Toolbar_toolbar{display:flex;align-items:center;gap:var(--dsh-ui-space-2);min-width:0}.Toolbar_wrap{flex-wrap:wrap}.Toolbar_leading{display:flex;align-items:center;flex:1 1 auto;gap:var(--dsh-ui-space-2);min-width:0}.Toolbar_trailing{display:flex;align-items:center;flex-wrap:wrap;gap:var(--dsh-ui-space-2);min-width:0;flex:none;margin-inline-start:auto}@container (max-width: 320px){.Toolbar_wrap .Toolbar_trailing{margin-inline-start:0}}.MasterDetail_container{container-type:inline-size;min-width:0}.MasterDetail_panes{display:grid;min-width:0}.MasterDetail_master,.MasterDetail_detail{min-width:0}.MasterDetail_detail,.MasterDetail_panes[data-has-detail]>.MasterDetail_master{display:none}.MasterDetail_panes[data-has-detail]>.MasterDetail_detail{display:block}.List_list{display:flex;flex-direction:column;min-width:0}.List_spaced{gap:2px}.List_divided>*+*{border-top:var(--dsh-ui-hairline) solid var(--dsh-ui-border)}.List_card{border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);border-radius:var(--dsh-ui-radius-lg);background:var(--dsh-ui-surface-lowest);overflow:hidden}.List_card.List_spaced{padding:4px}.List_row{min-width:0}.ListItem_item{box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:46px;padding:9px 10px;border:0;border-radius:var(--dsh-ui-radius-md);background:transparent;color:var(--dsh-ui-text);font:400 var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans);text-align:start;cursor:pointer;transition:background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-inout)}.ListItem_itemCompact{min-height:36px;padding:6px 10px}.ListItem_itemSplit{padding:0 8px 0 0;cursor:default}.ListItem_itemSplit.ListItem_itemCompact{padding:0 6px 0 0}.ListItem_itemMainBtn{display:flex;align-items:center;gap:12px;flex:1 1 6rem;min-width:0;min-height:inherit;padding:10px 8px 10px 12px;border:0;border-radius:var(--dsh-ui-radius-md);background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}.ListItem_itemSplit.ListItem_itemCompact .ListItem_itemMainBtn{padding:6px 6px 6px 10px}.ListItem_itemMainBtn:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:-2px}.ListItem_itemSplit[data-disabled]{opacity:0.4}.ListItem_itemMainBtn:disabled{cursor:not-allowed}.ListItem_itemLeading{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--dsh-ui-text-secondary)}.ListItem_itemCopy{flex:1 1 6rem;min-width:0}.ListItem_itemTitle{display:block;color:var(--dsh-ui-text);font:500 var(--dsh-ui-fs-md)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.ListItem_itemNote{display:block;margin-top:2px;color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-sm)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.ListItem_itemMeta{display:block;margin-top:4px;color:var(--dsh-ui-text-muted);font:400 var(--dsh-ui-fs-xxs)/var(--dsh-ui-lh-normal) var(--dsh-ui-font-sans)}.ListItem_itemTrailing{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--dsh-ui-text-secondary)}@media(hover:hover){.ListItem_item:hover:not(:disabled){background:var(--dsh-ui-hover)}}.ListItem_item:enabled:active{background:var(--dsh-ui-active)}.ListItem_item[aria-pressed=true],.ListItem_item[aria-current=true],.ListItem_item[aria-expanded=true],.ListItem_item[data-selected]{background:var(--dsh-ui-selected)}.ListItem_itemDanger .ListItem_itemTitle,.ListItem_itemDanger .ListItem_itemLeading{color:var(--dsh-ui-error)}@media(hover:hover){.ListItem_itemDanger:hover:not(:disabled){background:var(--dsh-ui-error-soft)}}.ListItem_item:disabled{opacity:0.4;cursor:not-allowed}.ListItem_item:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-accent, var(--dsh-ui-focus-ring));outline-offset:-2px}.ListItem_item[data-dragging=true]{opacity:0.45}.ListItem_item[data-drop=before]{box-shadow:inset 0 2px 0 0 var(--dsh-ui-accent)}.ListItem_item[data-drop=after]{box-shadow:inset 0 -2px 0 0 var(--dsh-ui-accent)}@media(prefers-reduced-motion:reduce){.ListItem_item{transition:none;animation:none}}@media(pointer:coarse){.ListItem_item,.ListItem_itemMainBtn{min-height:44px}}.Link_link{display:inline-flex;align-items:center;gap:4px;color:var(--dsh-ui-accent);font-family:var(--dsh-ui-font-sans);font-size:var(--dsh-ui-fs-xs);line-height:var(--dsh-ui-lh-normal);text-decoration:none;word-break:break-all;transition:color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out),background-color var(--dsh-motion-dur-fast) var(--dsh-motion-ease-out)}@media(hover:hover){.Link_link:hover{text-decoration:underline}}.Link_pill{padding:4px 10px;border-radius:var(--dsh-ui-radius-sm);background:var(--dsh-ui-accent-soft);font-weight:500;word-break:normal}@media(hover:hover){.Link_pill:hover{text-decoration:none;background:color-mix(in srgb,var(--dsh-ui-accent) 20%,transparent)}}.Link_link:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:2px;border-radius:var(--dsh-ui-radius-xs)}.IconBadge_badge{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:var(--dsh-ui-radius-md)}.IconBadge_md{width:32px;height:32px}.IconBadge_sm{width:26px;height:26px;border-radius:var(--dsh-ui-radius-sm)}.IconBadge_neutral{background:var(--dsh-ui-surface-sunken);color:var(--dsh-ui-text-secondary)}.IconBadge_accent{background:var(--dsh-ui-accent-soft);color:var(--dsh-ui-accent)}.IconBadge_success{background:var(--dsh-ui-success-soft);color:var(--dsh-ui-success)}.IconBadge_warning{background:var(--dsh-ui-warn-soft);color:var(--dsh-ui-warn)}.IconBadge_error{background:var(--dsh-ui-error-soft);color:var(--dsh-ui-error)}.MediaSummary_container{container-type:inline-size;min-width:0}.MediaSummary_layout{display:grid;grid-template-columns:clamp(120px,30%,192px) minmax(0,1fr);grid-template-areas:"cover copy" "cover action";gap:12px 16px;align-items:center}.MediaSummary_cover{grid-area:cover;display:grid;place-items:center;position:relative;aspect-ratio:3 / 4;width:100%;overflow:hidden;background:var(--dsh-ui-surface-sunken);border:var(--dsh-ui-hairline) solid var(--dsh-ui-border);border-radius:var(--dsh-ui-radius-lg);color:var(--dsh-ui-text-muted)}.MediaSummary_preview,.MediaSummary_preview img{display:block;width:100%;height:100%}.MediaSummary_preview{position:absolute;inset:0;padding:0;border:none;cursor:zoom-in}.MediaSummary_preview:focus-visible{outline:2px solid var(--dsh-ui-focus-ring);outline-offset:-2px}.MediaSummary_preview img{object-fit:cover;object-position:top}.MediaSummary_corner{position:absolute;right:8px;bottom:8px;background:var(--dsh-ui-surface-raised);border-radius:var(--dsh-ui-radius-md)}.MediaSummary_copy{grid-area:copy;min-width:0;overflow-wrap:anywhere}.MediaSummary_action{grid-area:action}.MediaSummary_action>button{min-height:40px}@container (max-width: 560px){.MediaSummary_layout{grid-template-columns:min(120px,46%) minmax(0,1fr);grid-template-areas:"cover copy" "action action";gap:12px}}.DisclosureRow_trigger{display:grid;grid-template-columns:12px minmax(5em,max-content) minmax(0,1fr);flex:1;gap:8px;min-width:0;align-items:center;min-height:36px;padding:6px 8px;font:inherit;text-align:start;color:var(--dsh-ui-text);background:transparent;border:0;border-radius:var(--dsh-ui-radius-md);cursor:pointer}.DisclosureRow_trigger:hover,.DisclosureRow_trigger[aria-expanded=true]{background:var(--dsh-ui-hover)}.DisclosureRow_trigger:focus-visible{outline:2px solid var(--dsh-ui-focus-ring);outline-offset:-2px}.NavigationRow_row{display:flex;align-items:center;min-width:0;border-radius:var(--dsh-ui-radius-md);color:var(--dsh-ui-text)}.NavigationRow_target{flex:1;min-width:0;display:flex;align-items:center;gap:6px;padding:6px 9px 4px;min-height:32px;border:0;border-radius:inherit;background:transparent;text-align:start;color:inherit;font:400 14px/20px var(--dsh-ui-font-sans);cursor:pointer}.NavigationRow_target:disabled{opacity:0.55;cursor:default}.NavigationRow_target:focus-visible{outline:var(--dsh-ui-focus-width) solid var(--dsh-ui-focus-ring);outline-offset:-2px}.NavigationRow_slot,.NavigationRow_folder{display:inline-flex;align-items:center;justify-content:center}.NavigationRow_slot{flex:none;width:16px;height:20px;color:var(--dsh-ui-text-muted)}.NavigationRow_active{color:var(--dsh-ui-navigation-active, var(--dsh-ui-accent))}.NavigationRow_slot .NavigationRow_arrow{display:none}.NavigationRow_copy{min-width:0;flex:1}.NavigationRow_title,.NavigationRow_description{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.NavigationRow_description{margin-top:1px;color:var(--dsh-ui-text-secondary);font-size:12px;line-height:17px}.NavigationRow_withSummary{display:grid;grid-template-columns:minmax(0,1fr) auto}.NavigationRow_withSummary .NavigationRow_target,.NavigationRow_withSummary .NavigationRow_copy{display:grid;grid-template-columns:subgrid;grid-column:1 / -1;grid-row:1;gap:0}.NavigationRow_withSummary .NavigationRow_target{position:relative;padding-inline-start:31px}.NavigationRow_withSummary .NavigationRow_slot{position:absolute;inset-inline-start:9px;top:6px}.NavigationRow_withSummary .NavigationRow_title{grid-column:1}.NavigationRow_withSummary .NavigationRow_description{grid-column:1 / -1}.NavigationRow_withSummary .NavigationRow_actions{grid-column:2;grid-row:1;position:relative}.NavigationRow_description[data-expanded]{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere}.NavigationRow_actions{align-self:flex-start;margin-block-start:2px;display:flex;flex:none;margin-inline-end:2px}.NavigationRow_row:focus-within,.NavigationRow_row:has(.NavigationRow_actions [aria-haspopup][aria-expanded=true]){background:var(--dsh-ui-hover)}@media(hover:hover)and (pointer:fine){.NavigationRow_row:hover{background:var(--dsh-ui-hover)}.NavigationRow_row:hover .NavigationRow_folder{display:none}.NavigationRow_row:hover .NavigationRow_arrow{display:inline-flex}.NavigationRow_row:not(:hover,:focus-within):not(:has(.NavigationRow_actions [aria-haspopup][aria-expanded=true])) .NavigationRow_actions{width:0;margin:0;overflow:hidden;opacity:0}}.NavigationRow_row.NavigationRow_selected{background:var(--dsh-ui-selected)}@media(pointer:coarse){.NavigationRow_target{min-height:44px;padding-block:12px 6px}.NavigationRow_withSummary .NavigationRow_slot{top:12px}.NavigationRow_actions{margin-block-start:0}}\n }' : "";
 var CHANNEL = "/profile-bridge";
 var ACHIEVEMENT_UNLOCK_EVENT = "dsh-tavern-achievements:unlocked";
@@ -2293,7 +2299,7 @@ var inTavern = () => window.__dshTavernLoaded === true;
 var updateInProgress = (phase) => ["running", "cancelling", "blocked"].includes(phase);
 function renderBuild(t, version, commit) {
   return h(
-    import_react15.default.Fragment,
+    import_react14.default.Fragment,
     null,
     version && version !== "unknown" ? `v${version} · ` : null,
     /^[0-9a-f]{40}$/i.test(commit || "") ? h("a", { href: `https://github.com/flizzywine/dsh-tavern/commit/${commit}`, target: "_blank", rel: "noreferrer", title: commit }, h("code", null, commit.slice(0, 8))) : t("unknownBuild")
@@ -2345,21 +2351,21 @@ function AchievementCard({ tier, t }) {
       "div",
       { className: "achievement-art-footer" },
       t("achievementMemento"),
-      unlocked ? h(import_react15.default.Fragment, null, " · ", h("time", { dateTime: unlocked.toISOString() }, date(unlocked))) : null
+      unlocked ? h(import_react14.default.Fragment, null, " · ", h("time", { dateTime: unlocked.toISOString() }, date(unlocked))) : null
     )
   );
 }
 function AchievementLibrary({ call, refreshAchievements, t }) {
-  const [earned, setEarned] = import_react15.default.useState([]);
-  const [refresh, setRefresh] = import_react15.default.useState(null);
-  const request = import_react15.default.useRef(0);
-  const loadEarned = import_react15.default.useCallback(async () => {
+  const [earned, setEarned] = import_react14.default.useState([]);
+  const [refresh, setRefresh] = import_react14.default.useState(null);
+  const request = import_react14.default.useRef(0);
+  const loadEarned = import_react14.default.useCallback(async () => {
     const current = ++request.current;
     const result = await call("achievements", {});
     if (result?.ok !== true || !Array.isArray(result.value)) throw new Error(describeFailure(result?.error));
     if (current === request.current) setEarned(result.value.filter((tier) => tier.earned === true));
   }, [call]);
-  import_react15.default.useEffect(() => {
+  import_react14.default.useEffect(() => {
     const onUnlock = () => {
       void loadEarned().catch(() => {
       });
@@ -2409,21 +2415,21 @@ function AchievementLibrary({ call, refreshAchievements, t }) {
 function ProfileBridgeSettings(props) {
   const t = props.t;
   const call = props.rpcCall;
-  const [status, setStatus] = import_react15.default.useState(null);
-  const [failure, setFailure] = import_react15.default.useState(null);
-  const [applied, setApplied] = import_react15.default.useState(null);
-  const [busy, setBusy] = import_react15.default.useState(false);
-  const actionInFlight = import_react15.default.useRef(false);
-  const [managementAction, setManagementAction] = import_react15.default.useState(null);
-  const [destination, setDestination] = import_react15.default.useState("");
-  const [logCopy, setLogCopy] = import_react15.default.useState("");
-  const [update, setUpdate] = import_react15.default.useState(null);
-  const [updateAction, setUpdateAction] = import_react15.default.useState("");
-  const [updateFailure, setUpdateFailure] = import_react15.default.useState("");
-  const [offlineReview, setOfflineReview] = import_react15.default.useState(null);
-  const [offlineDragOver, setOfflineDragOver] = import_react15.default.useState(false);
-  const offlineInputRef = import_react15.default.useRef(null);
-  const [aboutOpen, setAboutOpen] = import_react15.default.useState(false);
+  const [status, setStatus] = import_react14.default.useState(null);
+  const [failure, setFailure] = import_react14.default.useState(null);
+  const [applied, setApplied] = import_react14.default.useState(null);
+  const [busy, setBusy] = import_react14.default.useState(false);
+  const actionInFlight = import_react14.default.useRef(false);
+  const [managementAction, setManagementAction] = import_react14.default.useState(null);
+  const [destination, setDestination] = import_react14.default.useState("");
+  const [logCopy, setLogCopy] = import_react14.default.useState("");
+  const [update, setUpdate] = import_react14.default.useState(null);
+  const [updateAction, setUpdateAction] = import_react14.default.useState("");
+  const [updateFailure, setUpdateFailure] = import_react14.default.useState("");
+  const [offlineReview, setOfflineReview] = import_react14.default.useState(null);
+  const [offlineDragOver, setOfflineDragOver] = import_react14.default.useState(false);
+  const offlineInputRef = import_react14.default.useRef(null);
+  const [aboutOpen, setAboutOpen] = import_react14.default.useState(false);
   const { AboutModal, HostCompatibility } = props.tavernLauncherUi ?? {};
   const diagnosticLog = [status?.logTail?.trim(), status?.transcriptTail?.trim()].filter(Boolean).join("\n\n");
   async function copyLogs() {
@@ -2462,7 +2468,7 @@ function ProfileBridgeSettings(props) {
     }
     setLogCopy("copyLogsFailed");
   }
-  import_react15.default.useEffect(() => {
+  import_react14.default.useEffect(() => {
     let alive = true;
     call("status", {}).then((result) => {
       if (!alive) return;
@@ -2476,7 +2482,7 @@ function ProfileBridgeSettings(props) {
     };
   }, [call]);
   const pending = status?.lastResult?.status === "pending";
-  import_react15.default.useEffect(() => {
+  import_react14.default.useEffect(() => {
     if (!pending) return;
     let alive = true;
     let timer;
@@ -2525,7 +2531,7 @@ function ProfileBridgeSettings(props) {
     originalUnavailable = desktopIsLink ? "nextOriginalLinked" : "nextOriginalUnavailable";
   }
   const blocked = options.length === 0 && !status?.installAvailable ? t(current === "desktop" ? "noTavern" : originalUnavailable) : null;
-  const [shortcut, setShortcut] = import_react15.default.useState(null);
+  const [shortcut, setShortcut] = import_react14.default.useState(null);
   async function addShortcut() {
     setBusy(true);
     setFailure(null);
@@ -2596,7 +2602,7 @@ function ProfileBridgeSettings(props) {
   const updating = updateInProgress(update?.phase);
   const nextManagementUnavailable = next && !["desktop", "tavern"].includes(current);
   const managementBlocked = !isDesktop || status?.desktopApp !== true || nextManagementUnavailable || !installation?.available || busy || pending || !!updateAction || updating || Boolean(lastFailure?.recoveryRequired);
-  import_react15.default.useEffect(() => {
+  import_react14.default.useEffect(() => {
     if (!showUpdates || updateUnavailable || updateAction) return;
     let alive = true, timer;
     const refresh = async () => {
@@ -2943,8 +2949,8 @@ function ProfileBridgeSettings(props) {
         h("dt", null, "DSH Tavern"),
         h("dd", null, update ? renderBuild(t, update.currentVersion, update.currentCommit) : "—"),
         HostCompatibility ? h(HostCompatibility) : null,
-        status?.launcherVersion ? h(import_react15.default.Fragment, null, h("dt", null, t("launcherVersion")), h("dd", null, `v${status.launcherVersion}`)) : null,
-        status?.nodeVersion ? h(import_react15.default.Fragment, null, h("dt", null, "Node.js"), h("dd", null, `v${status.nodeVersion}`)) : null
+        status?.launcherVersion ? h(import_react14.default.Fragment, null, h("dt", null, t("launcherVersion")), h("dd", null, `v${status.launcherVersion}`)) : null,
+        status?.nodeVersion ? h(import_react14.default.Fragment, null, h("dt", null, "Node.js"), h("dd", null, `v${status.nodeVersion}`)) : null
       ),
       AboutModal ? h(AboutModal, {
         open: aboutOpen,
@@ -2959,12 +2965,12 @@ function ProfileBridgeSettings(props) {
       ),
       packageManaged ? h("p", { className: "pb-sub", role: "status" }, t("packageManaged")) : null,
       showUpdates && !packageManaged ? h(
-        import_react15.default.Fragment,
+        import_react14.default.Fragment,
         null,
         nextUpdatePreparation === "ready" ? h("p", { role: "status" }, t("nextUpdateReady")) : null,
         nextUpdatePreparation === "restarting" ? h("p", { role: "status" }, t("nextUpdateRestarting")) : null,
         nextUpdatePreparation === "preparing" ? h(
-          import_react15.default.Fragment,
+          import_react14.default.Fragment,
           null,
           h("p", { role: "status" }, status.installProgress || t("updating")),
           h("progress", { "aria-label": status.installProgress || t("updating") })
@@ -3045,7 +3051,7 @@ function ProfileBridgeSettings(props) {
           )
         ) : null,
         update?.awaitingDesktopExit ? h("p", { role: "status" }, t("desktopUpdateReady")) : updating || updateAction === "start-update" ? h(
-          import_react15.default.Fragment,
+          import_react14.default.Fragment,
           null,
           h("p", { role: "status" }, progressLabel),
           update?.phase !== "blocked" ? h("progress", { "aria-label": progressLabel }) : null
@@ -3108,7 +3114,7 @@ function ProfileBridgeSettings(props) {
         { className: "pb-review", role: "group", "aria-label": t(managementAction === "relocate" ? "reviewRelocate" : "reviewUninstall") },
         h("strong", null, t(managementAction === "relocate" ? "reviewRelocate" : "reviewUninstall")),
         managementAction === "relocate" ? h(
-          import_react15.default.Fragment,
+          import_react14.default.Fragment,
           null,
           h("label", { htmlFor: "pb-destination" }, t("destination")),
           h(Input, { id: "pb-destination", size: "sm", type: "text", value: destination, disabled: busy || pending, autoComplete: "off", spellCheck: false, "aria-describedby": "pb-destination-hint", onChange: (event) => setDestination(event.target.value) }),

@@ -684,7 +684,7 @@
 							: (typeof builtinPluginIconPath === "function" ? builtinPluginIconPath(owner, input.id) : "");
 						if (path) {
 							return function (size) {
-								if (typeof tabPathIcon === "function") return tabPathIcon(path, size);
+								if (typeof tabPathIcon === "function") return tabPathIcon(path, size, typeof customIcon === "string");
 								const px = size || 16;
 								return React.createElement("svg", { viewBox: "0 0 24 24", width: px, height: px, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
 									React.createElement("path", { d: path }));

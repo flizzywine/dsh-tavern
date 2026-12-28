@@ -20,32 +20,14 @@ function dshCardHasTooltip() {
   return Boolean(ui && dshCardIsComponent(ui.Tooltip));
 }
 
-const DSH_CARD_ICON_PATHS = {
-  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.35-4.35',
-  filter: 'M3.5 5h17l-6.6 7.4v5.2l-3.8 1.9v-7.1L3.5 5z',
-  // A sort's own order: bars shortening downwards with a down arrow; reversed: bars growing with an up arrow.
-  sortForward: 'M4 6h9M4 12h6M4 18h3M17 5v14m0 0l-3-3m3 3l3-3',
-  sortReverse: 'M4 6h3M4 12h6M4 18h9M17 19V5m0 0l-3 3m3-3l3 3',
-  minus: 'M5 12h14',
-  plus: 'M12 5v14M5 12h14',
-  select: 'M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2',
-  close: 'M6 6l12 12M18 6L6 18',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
-  check: 'M5 12.5l4.5 4.5L19 7.5',
-  download: 'M12 4v11m0 0l-4-4m4 4l4-4M4 19h16',
-  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z',
-  link: 'M10 14a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.5 6.43M14 10a5 5 0 0 0-7.07 0L4.81 12.12a5 5 0 0 0 7.07 7.07l1.62-1.62',
-  trash: 'M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-8 0l1 12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1l1-12',
-  edit: 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z',
-  star: 'M12 3.5l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 17.02l-5.3 2.79 1.01-5.9-4.29-4.18 5.93-.86L12 3.5z',
-  starFilled: 'M12 3.5l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 17.02l-5.3 2.79 1.01-5.9-4.29-4.18 5.93-.86L12 3.5z',
-  chevDown: 'M6 9l6 6 6-6',
-  chevRight: 'M9 6l6 6-6 6',
-  chevLeft: 'M15 6l-6 6 6 6',
-  script: 'M6 4h9l4 4v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm8 0v4h4M8 12h8M8 16h5',
-  hash: 'M9 4L7 20M17 4l-2 16M4 9h16M3 15h16'
+const CARD_ICON_NAMES = {
+    "sortForward": "sortAscending",
+    "sortReverse": "sortDescending",
+    "select": "checklist",
+    "chevDown": "down",
+    "chevRight": "right",
+    "chevLeft": "left",
 };
-
 const DSH_CARD_ICON_MAP = {
   search: ['IconSearchOutlineRegular'],
   plus: ['IconPlusOutlineRegular'],
@@ -62,25 +44,11 @@ const DSH_CARD_ICON_MAP = {
   chevRight: ['IconChevronRightOutlineRegular'],
   script: ['IconPlanOutlineRegular']
 };
-const DSH_CARD_REGISTERED_ICONS = new WeakMap();
-
 function dshCardIcon(name, size = 15, extraClass = '') {
   const h = React.createElement;
   const modern = dshCardModernUi();
-  if (modern && dshCardIsComponent(modern.Icon) && typeof modern.registerIcons === 'function' && DSH_CARD_ICON_PATHS[name]) {
-    // Register the existing artwork so filled stars and sort direction retain their meaning.
-    const iconName = 'dsh-card-' + name + '-' + size;
-    let registered = DSH_CARD_REGISTERED_ICONS.get(modern);
-    if (!registered) { registered = new Set(); DSH_CARD_REGISTERED_ICONS.set(modern, registered); }
-    if (!registered.has(iconName)) {
-      modern.registerIcons({ [iconName]: () => h('svg', {
-        viewBox: '0 0 24 24', width: size, height: size,
-        fill: name === 'starFilled' ? 'currentColor' : 'none', stroke: 'currentColor',
-        strokeWidth: name === 'more' ? 2.4 : 1.75, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true
-      }, h('path', { d: DSH_CARD_ICON_PATHS[name] })) });
-      registered.add(iconName);
-    }
-    return h(modern.Icon, { name: iconName, size, className: extraClass ? 'dsh-card-ui-icon ' + extraClass : 'dsh-card-ui-icon' });
+  if (modern?.Icon) {
+    return h(modern.Icon, { name: CARD_ICON_NAMES[name] || name, size, className: ('dsh-card-ui-icon ' + extraClass).trim() });
   }
   const ui = dshCardUi();
   const candidates = DSH_CARD_ICON_MAP[name];
@@ -91,15 +59,7 @@ function dshCardIcon(name, size = 15, extraClass = '') {
       }
     }
   }
-  const path = DSH_CARD_ICON_PATHS[name] || '';
-  const filled = name === 'starFilled';
-  return h('svg', {
-    className: extraClass ? ('dsh-card-ui-icon ' + extraClass) : 'dsh-card-ui-icon',
-    viewBox: '0 0 24 24', width: size, height: size,
-    fill: filled ? 'currentColor' : 'none',
-    stroke: 'currentColor', strokeWidth: name === 'more' ? 2.4 : 1.75,
-    strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true
-  }, h('path', { d: path }));
+  return null;
 }
 
 function dshCardTooltip(label, child, side = 'bottom') {

@@ -1,3 +1,4 @@
+import * as UI from '@dsh-tavern/ui'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -5,7 +6,7 @@ import vm from 'node:vm'
 import { JSDOM } from 'jsdom'
 
 const source = readFileSync(new URL('../tavern-plugin/src/client/settings-nav-icons.js', import.meta.url), 'utf8')
-const load = () => { const context = {}; vm.runInNewContext(source + '\nthis.css = settingsNavIconCss; this.install = installSettingsNavIcons;', context); return context }
+const load = () => { const context = { tavernModernUi: { UI } }; vm.runInNewContext(source + '\nthis.css = settingsNavIconCss; this.install = installSettingsNavIcons;', context); return context }
 const entry = (id, order) => ({ options: { id, order } })
 
 test('settings navigation: each known section gets its glyph at the row the shell sorts it to', () => {
@@ -15,7 +16,7 @@ test('settings navigation: each known section gets its glyph at the row the shel
   const rows = [...sheet.matchAll(/button:nth-child\((\d+)\)::before \{[^}]*data:image\/svg\+xml,([^"]+)"/g)].map(m => [Number(m[1]), decodeURIComponent(m[2])])
   // general 1, pocket 2, market 3, tts 4, dsh-tavern 5: the shell's own and unknown ids keep their icon.
   assert.deepEqual(rows.map(row => row[0]), [2, 4, 5])
-  assert.match(rows[1][1], /M2\.5 6\.5v3M5\.25 4\.5v7/)
+  assert.ok(rows[1][1].includes(UI.iconPath('wave')))
   assert.doesNotMatch(sheet, /nth-child\([13]\)/)
 })
 

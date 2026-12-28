@@ -582,44 +582,56 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
     return h(ImageViewer,{src:src||full.url||null,failed:!src&&(full.failed||src===undefined&&!hash),alt:label,onClose,onKeyDown,viewKey,onSwipe,
       actions:actions.filter(Boolean).map(a=>({...a,icon:typeof a.icon==='string'?h(Glyph,{name:a.icon}):a.icon}))});
   }
-  // line glyphs for the library's icon buttons (16px, currentColor stroke).
-  const glyphs={bubble:'M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7.5L4.5 14v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z',voice:'M2.5 6h2.5l3-2.5v9L5 10H2.5zM10.5 5.5a3.5 3.5 0 0 1 0 5M12.2 3.8a6 6 0 0 1 0 8.4',voiceOff:'M2.5 6h2.5l3-2.5v9L5 10H2.5zM10.5 6l3 4M13.5 6l-3 4',language:'M2.5 4h6M5.5 2.5V4M7.5 4c-.6 2.6-2.4 4.6-4.8 5.6M4.3 6c.7 1.5 1.9 2.8 3.4 3.6M8.5 13.5l2.5-6 2.5 6M9.3 11.7h3.4',stage:'M2 2.5h12M3 2.5v11M13 2.5v11M3 2.5c0 3.5 2 5 4 5.5M13 2.5c0 3.5-2 5-4 5.5M2 13.5h12',globe:'M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM2.5 8h11M8 2.5c1.6 1.6 2.3 3.5 2.3 5.5S9.6 11.9 8 13.5M8 2.5C6.4 4.1 5.7 6 5.7 8s.7 3.9 2.3 5.5',offstage:'M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM3 13 13 3',outfit:'M5.5 2.5 8 4l2.5-1.5 3 2-1.5 2.5-1-.5v7h-6v-7l-1 .5L2.5 4.5z',back:'M10 3.5 5.5 8l4.5 4.5',export:'M8 2.5v7.5M5 7l3 3 3-3M3 11.5v2h10v-2',
-    // 导出 in the 素材库 — an arrow up out of an open box (never the ⤓ of 获取素材包).
-    share:'M8 9.5V2.5M5.5 5 8 2.5 10.5 5M6 7H4.5a1 1 0 0 0-1 1v4.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H10',copy:'M5.5 5.5h7v8h-7zM3.5 10.5v-8h7',remove:'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9M7 7v4M9 7v4',card:'M4.5 2.5h7a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM8 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM5.8 11.2c.4-1 1.2-1.6 2.2-1.6s1.8.6 2.2 1.6',
-    // Character modal tools (panel-ui-design.md §六之二).
-    // 人物卡库's 导入 menu: 选择本地文件… and 从网址导入….
-    folder:'M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z',
-    link:'M6.8 9.2a2.5 2.5 0 0 0 3.5 0l2.2-2.2A2.5 2.5 0 0 0 9 3.5l-.9.9M9.2 6.8a2.5 2.5 0 0 0-3.5 0L3.5 9A2.5 2.5 0 0 0 7 12.5l.9-.9',
-    plus:'M8 3v10M3 8h10',upload:'M8 10.5V3M5 6l3-3 3 3M3 10.5v2.5h10v-2.5',crop:'M4.5 1.5v10h10M1.5 4.5h10v10',ruler:'M2 10.5 10.5 2l3.5 3.5L5.5 14zM5.2 8.3l1.3 1.3M7.2 6.3l1.9 1.9M9.2 4.3l1.3 1.3',
-    // 查看大图 and 调整后重试… in the 差分 tile menus and the 生图 records.
-    eye:'M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',sliders:'M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6M10 3v3M6 10v3',
-    openExternal:'M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3',edit:'M10.6 2.9a1.4 1.4 0 0 1 2 2L5.5 12 2.8 12.7l.7-2.7zM9.4 4.1l2 2',reset:INLINE_GLYPHS.reset,warning:'M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1',
-    // Character modal v2 (panel-ui-design.md §六之三): row icons and the figure tool group.
-    swap:'M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13',avatarUpload:'M6.5 7a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5zM2.5 13.5c.5-2.4 2-3.8 4-3.8.9 0 1.7.3 2.4.8M12.5 14V9.5M10.5 11.5l2-2 2 2',
-    play:'M5.5 3.5v9l7-4.5z',mic:'M8 2.5a2 2 0 0 1 2 2V8a2 2 0 0 1-4 0V4.5a2 2 0 0 1 2-2zM4.5 7.5a3.5 3.5 0 0 0 7 0M8 11v2.5M6 13.5h4',
-    palette:'M8 2.5a5.5 5.5 0 1 0 0 11c.9 0 1.3-.7 1-1.4-.3-.8.2-1.6 1.1-1.6H12a1.5 1.5 0 0 0 1.5-1.5A5.5 5.5 0 0 0 8 2.5zM5.2 7.6h.01M6.8 5h.01M9.8 5.2h.01',
-    note:'M4 2.5h5.5L12 5v8.5H4zM9.5 2.5V5H12M6 8h4M6 10.5h2.5',hash:'M6.5 2.5 5 13.5M11 2.5 9.5 13.5M3 6h10.5M2.5 10H13',
-    // packs-v3: pack state (关闭 / 本卡使用 / 全局启用), menus and the pack modal tools.
-    stateOff:'M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z',stateCard:'M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM5.6 8.1l1.7 1.7 3.1-3.5',
-    check:'M3.5 8.5l3 3 6-7',chevDown:'M5 6.5 8 9.5l3-3',chevRight:'M6 4l4 4-4 4',filter:'M2.5 4h11M4.5 8h7M6.5 12h3',close:'M4 4l8 8M12 4l-8 8',
-    more:'M3.5 8h.01M8 8h.01M12.5 8h.01',select:'M2.5 4.6l1.3 1.3 2.2-2.4M2.5 10.6l1.3 1.3 2.2-2.4M8.5 5h5M8.5 11h5',search:'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3 13.5 13.5',stop:'M5 5h6v6H5z',
-    // the library sort icon; the image framer's zoom out.
-    sort:'M4.5 2.5v11M2.5 11.5l2 2 2-2M8.5 4h5M8.5 8h3.5M8.5 12h2',sortReverse:'M4.5 13.5v-11M2.5 4.5l2-2 2 2M8.5 4h2M8.5 8h3.5M8.5 12h5',minus:'M3 8h10',
-    // 世界书库「常驻排布」: three stacked layers, the always-on entries piled in request order.
-    layers:'M8 2.5 13.5 5.25 8 8 2.5 5.25zM2.5 8 8 10.75 13.5 8M2.5 10.75 8 13.5 13.5 10.75',
-    // ↩ — a 差分 this outfit does not need falls back to its default picture.
-    fallback:'M6 3.5 3 6.5l3 3M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7',
-    // ★ — the default variant's mark on its chip.
-    star:'M8 2.3l1.75 3.55 3.9.57-2.83 2.76.67 3.89L8 11.23l-3.49 1.84.67-3.89L2.35 6.42l3.9-.57z',
-    // 复原 — the preview's reset view (four corners).
-    fit:'M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10',
-    // 智能判断 — a balance.
-    judge:'M8 2.5v11M5.5 13.5h5M3.5 4.5h9M3.5 4.5 2 8.5a1.5 1.5 0 0 0 3 0zM12.5 4.5 11 8.5a1.5 1.5 0 0 0 3 0z',
-    // ✦ — generation's mark inside the dashed add tile.
-    spark:'M7 2.5c.5 2.7 1.3 3.5 4 4-2.7.5-3.5 1.3-4 4-.5-2.7-1.3-3.5-4-4 2.7-.5 3.5-1.3 4-4zM12.2 9.8c.2 1.1.6 1.5 1.7 1.7-1.1.2-1.5.6-1.7 1.7-.2-1.1-.6-1.5-1.7-1.7 1.1-.2 1.5-.6 1.7-1.7z',
-    // the 舞台设置 › 模组 row icons of 物品 / 手机 / 文字演出 (MOD_GLYPHS).
-    item:'M3.5 5.5h9l-.8 8h-7.4zM6 5.5v-1a2 2 0 0 1 4 0v1',phone:'M5 2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM7 11.5h2',textcard:'M2.5 3.5h11v9h-11zM5.5 6h5M8 6v4',redact:'M2.5 4.5h11M2.5 11.5h6M3 7h8v2H3z'};
-  function Glyph({name}) { return h('svg',{className:'ap-glyph',width:16,height:16,viewBox:'0 0 16 16',fill:'none','aria-hidden':true},h('path',{d:glyphs[name]||kindGlyphs[name],stroke:'currentColor',strokeWidth:1.3,strokeLinecap:'round',strokeLinejoin:'round'})); }
+  // Existing names in menus and pack manifests resolve to the shared UI catalog.
+  const assetNames = {
+    "bubble": "chat",
+    "voice": "volume",
+    "voiceOff": "volumeMute",
+    "offstage": "eyeOff",
+    "back": "left",
+    "export": "download",
+    "remove": "trash",
+    "openExternal": "externalLink",
+    "note": "file",
+    "stateOff": "circle",
+    "chevDown": "down",
+    "chevRight": "right",
+    "select": "checklist",
+    "sort": "sortAscending",
+    "sortReverse": "sortDescending",
+    "fallback": "undo",
+    "fit": "expand",
+    "spark": "sparkle",
+    "item": "shoppingBag",
+    "textcard": "textCard",
+    "arrow": "arrowRight",
+    "forward": "right",
+};
+  const categoryNames = {
+    "timers": "timer",
+    "backgrounds": "image",
+    "music": "music",
+    "sfx": "wave",
+    "ambience": "ambience",
+    "looks": "sparkle",
+    "widgets": "widget",
+    "figures": "user",
+    "skins": "layout",
+    "performances": "clapperboard",
+    "directions": "megaphone",
+    "entrances": "entrance",
+    "videos": "film",
+    "other": "folder",
+    "props": "package",
+};
+  // Existing stage skins style the SVG itself (size, fill and transitions).
+  function Glyph({ name, className = 'ap-glyph' }) {
+    const key = assetNames[name] || categoryNames[name] || name;
+    const path = typeof tavernModernUi !== 'undefined' && tavernModernUi?.UI?.iconPath?.(key);
+    if (!path) return null;
+    return h('svg', { className, width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+      h('path', { d: path, fill: key === 'more' ? 'currentColor' : undefined, stroke: key === 'more' ? 'none' : 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }));
+  }
   function IconButton({icon,label,danger,...props}) { return h(Button,{className:'ap-icon-button'+(danger?' is-danger':''),'aria-label':label,title:label,...props},h(Glyph,{name:icon})); }
   // the one multi-select mode. useSelection holds the checked
   // ids (null when the mode is off); SelectBar is the heading's action area while it is on — 「已选 N」 (role=status) ·
@@ -1697,20 +1709,9 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
       make.map(k=>h('button',{key:'new-'+k,type:'button',role:'menuitem','aria-label':newKindLabel(k),disabled:makeBusy,className:'ap-menu-item ap-kind-option',onClick:()=>onMake(k)},
         h(Glyph,{name:'plus'}),h('span',null,newKindLabel(k)))));
   }  // Category glyphs for the pack navigation (the old 素材库 rail had one per kind).
-  const kindGlyphs={timers:'M8 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM6.5 1.5h3M8 4V2M8 9V6.5M12 4.5l1-1',backgrounds:'M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 3',music:'M6 12.5V4l7-1.5V11M6 12.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM13 11a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z',sfx:'M3 8h1.5M6 5v6M8.5 3v10M11 5.5v5M13.5 7v2',ambience:'M2 6.5c2-1.5 4-1.5 6 0s4 1.5 6 0M2 10c2-1.5 4-1.5 6 0s4 1.5 6 0',looks:'M8 2.5l1.4 3.6 3.6 1.4-3.6 1.4L8 12.5l-1.4-3.6L3 7.5l3.6-1.4z',widgets:'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',figures:'M8 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3.5 13.5c.6-2.6 2.3-4 4.5-4s3.9 1.4 4.5 4',
-    // packs-v3: 舞台皮肤 (a screen with a dialogue box) and 演出 (a clapperboard) were missing.
-    skins:'M3 2.5h10a.5.5 0 0 1 .5.5v10a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM4.5 9h7v3h-7zM4.5 5h3',performances:'M2.5 7h11v6.5h-11zM2.5 7 3.6 3.4l9.6 1.2L12.8 7M6.3 3.8 5.4 7M9.8 4.2 9 7',
-    // 演出风格 — the director's megaphone.
-    directions:'M2.5 6.2h2.2l6.3-3.2v10l-6.3-3.2H2.5zM4.7 9.8l1 3.4M13 6.5v3',
-    // 入场演出: a point of light inside the rings of a tunnel.
-    entrances:'M8 9.2a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4zM8 12.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM8 1.5v1M8 13.5v1M1.5 8h1M13.5 8h1',
-    // 视频: a film frame with a play triangle.
-    videos:'M2 3.5h12v9H2zM2 5.5h12M2 10.5h12M6.8 6.6v2.8L9.2 8z',
-    // 其他: a folder (the files a card's plugin reads for its own screens).
-    other:'M1.5 3.5h4.5l1.5 1.5h7v7.5h-13zM1.5 6.5h13',
-    // 物品: a parcel.
-    props:'M2.5 5 8 2.5 13.5 5v6.5L8 14l-5.5-2.5zM2.5 5 8 7.5 13.5 5M8 7.5V14M5.2 3.8l5.5 2.5'};
-  function KindIcon({kind}) { return h('svg',{className:'ap-kind-icon',width:16,height:16,viewBox:'0 0 16 16',fill:'none','aria-hidden':true},h('path',{d:kindGlyphs[kind==='cg'?'backgrounds':kind],stroke:'currentColor',strokeWidth:1.2,strokeLinecap:'round',strokeLinejoin:'round'})); }
+  function KindIcon({ kind }) {
+    return h(Glyph, { className: 'ap-kind-icon', name: categoryNames[kind === 'cg' ? 'backgrounds' : kind] || 'folder' });
+  }
   // @include asset-pack-widgets.js
   // @include widget-settings-ui.js
   // @include asset-pack-style-ui.js
@@ -1752,6 +1753,9 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
     const notify=()=>{for(const fn of [...listeners])fn();};
     const take=next=>{({CandidateArt, CandidateImageView, FigureGenTab, GEN_ART_ROLE, GEN_CELL_WORDS, GEN_PROBLEMS, GEN_REASONS, GEN_REF_LIMIT, GenCellStatus, GenDialog, GenFaceCandidate, GenFaceMarks, GenGateNote, GenOutfitTool, GenRefChip, GenSheet, GenStageCandidate, GenStageWait, GenTileDecide, ManagedModSection, PackPreviews, StageAvatar, StageKindJump, genBasis, genCell, genFailText, genKey, genMenuKeys, genOutfitPlan, genOwnSprite, genPromptFor, genReadUpload, stageBytesText, stageFigure, stageFigureRows, stageKindPacks, stagePackBytes, stageSwitchTag, unbindPatch, useAssetGen, useElapsed, useGenNote, useManagedModControls, useStageWriter}=next);};
     // The exact names the stage pages reference from this factory (its declarations and parameters) and from the core client.
+    const iconPath = typeof tavernModernUi !== 'undefined' && tavernModernUi?.UI?.iconPath;
+    const glyphs = { mic: iconPath?.('mic') };
+    const kindGlyphs = Object.fromEntries(Object.entries(categoryNames).map(([kind, name]) => [kind, iconPath?.(name)]));
     const names={useFigureLook, GenLookFields, CastVoiceList, useReadingPointers, useSystemVoicePacks, VoicePicker, VoiceRowPlay, VoiceAddDialog, VoiceLangChip, VoiceOptionPick, VoiceLoading, VoiceLoadError, defaultCastVoices, voiceErrorText, CommitInput, useVoicePreview, useVoiceReadiness, useVoiceWriter, figureVoiceSpec, voiceSourceId, figureVoiceLanguage, sampleText, voiceServiceName, voiceLanguageName, primaryLanguage, openVoiceSettings, voiceSourceUnset, React, Actions, BustArt, Button, CAST_FACE, CardCover, CardImportSheet, CatAddTile, CatBand, CatSheet, CatSub, ConfirmDialog, askDelete, hiddenConfirms, ErrorBox, FigureCastFace, Glyph, Help, HintLine, IconButton, ImageFramer, KIND_ORDER, KindSortTools, LampMenu, Loading, MOD_GLYPHS, MenuItem, ModEntries, Modal, NewFigurePage, PackImageView, PackList, PackModal, PackRow, PackSearchBox, Popover, RevealImg, STAGE_NAMES, Silhouette, StageModPage, StageModSection, StageOpenings, StageSection, StageSetupWizard, SubpageHead, SwitchRow, Thumb, UploadButton, VOICE_PROVIDERS, catBusyLabel, cellMenuTrigger, clone, downloadPackMedia, emotionMapped, emotionState, errorText, figureAvatar, figureEditorEmotions, figureOutfitView, globalFirst, glyphs, h, holdMedia, keywordProblem, kindGlyphs, kinds, loadPackDetail, loadPackRows, newResourceKey, openingMenuFocus, openingMenuKeys, orderPacks, outfitEmotionRows, outfitHead, outfitImageId, packCount, packFilter, packRowClick, splitKeywords, spriteSlotTakesStill, stageMissing, stageSetupCardPack, stageSetupReady, standInValue, stateBust, subpageKeys, switchRowClick, useLoad, usePackScope, usePackSort, useStageFold, useStageSetupAutoOpen, useVoiceLoad, useVoiceRefresh, validDraft, voiceIssueText, voiceNeedle, voiceMatches,
       EmptyState, DecisionModelField, InlineAdd, InlineField, InlineGrid, InlineRow, OverrideDot, ResetButton, ScopeSwitch, Segmented, Slider, Spinner, Switch, TextArea, browserSpeechVoiceList, directorCommands, playerErrorText, selectFigureAvatar, selectPackAvatar, GenStyleLine, genStyleFromText, CardGenStyleSection};
     return {names, get views(){return views;}, bound:()=>views!==null,

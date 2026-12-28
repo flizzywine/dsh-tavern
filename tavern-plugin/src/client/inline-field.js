@@ -1,8 +1,7 @@
 // the plugin-wide inline field — 「label value」 on one line, the value
 // read as text and edited in place (no boxed inputs). Styles: `.fork-inline-*`
 // in theme.css. main.js bundles this file at the outer client level next to Spinner, so every feature (素材库,
-// settings pages, stage panels) can use it. It depends on nothing but the React global: its few glyphs are drawn here and
-// it reads no closure of another module.
+// settings pages, stage panels) can use it. It uses the shared UI icon set.
 //
 // <InlineField kind label value onCommit … />
 //   kind     'text' | 'number' | 'menu' | 'color' | 'chips' | 'link'
@@ -29,13 +28,12 @@
 // (focus a text box with the caret at the end, open a menu / colour / link, focus the chips' ＋ field).
 // <InlineGrid label columns? className?> — the container: two aligned columns on desktop, one on a phone.
 // <InlineRow label help? multiline?> — the same row around any other control (switch, slider, text area).
-const INLINE_GLYPHS = { chevDown: "M4.5 6.5 8 10l3.5-3.5", chevRight: "M6.5 4.5 10 8l-3.5 3.5", check: "M3.5 8.5l3 3 6-7", plus: "M8 3.5v9M3.5 8h9", close: "M5 5l6 6M11 5l-6 6",
-    // the one rotate-arrow reset glyph (the panel's IconButton icon:'reset' reads this path too).
-    reset: "M3.2 6.5A5 5 0 1 1 3.5 10M3 3v3.5h3.5", eyedropper: "M10 3.2l2.8 2.8M11.6 2.4a1.4 1.4 0 0 1 2 2L12 6 10 4zM9.4 4.6l2 2-5.6 5.6-2.6.9.9-2.6z", warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1" };
-function InlineGlyph(props) {
-    const h = React.createElement;
-    return h("svg", { className: "fork-inline-glyph", "data-glyph": props.name, width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
-        h("path", { d: INLINE_GLYPHS[props.name], stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" }));
+const INLINE_ICON_NAMES = { chevDown: "down", chevRight: "right" };
+function InlineGlyph({ name }) {
+    const path = typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.iconPath?.(INLINE_ICON_NAMES[name] || name);
+    if (!path) return null;
+    return React.createElement("svg", { className: "fork-inline-glyph", "data-glyph": name, width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
+        React.createElement("path", { d: path, stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" }));
 }
 // the one reset control — a quiet 30px rotate-arrow icon
 // button, its name and tooltip the exact action (「恢复为全局」, 「全部恢复为自动…」). <ResetButton label onClick disabled className>.
@@ -545,8 +543,6 @@ function SearchBox(p) {
     });
 }
 // Keep plugin-specific copy, filters and glyphs while sharing layout and actions.
-const EMPTY_GLYPHS = { search: "M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3 13.5 13.5", filter: "M2.5 4h11M4.5 8h7M6.5 12h3",
-    empty: "M2.5 9 4.2 3.5h7.6L13.5 9v3.5h-11zM2.5 9h3l.8 1.5h3.4l.8-1.5h3", off: "M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM4.2 4.2l7.6 7.6" };
 function EmptyState(props) {
     const h = React.createElement, p = props || {};
     const q = String(p.query || "").trim(), searching = !!q, filtered = !!p.filter, noun = p.noun || (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目");
@@ -554,9 +550,8 @@ function EmptyState(props) {
     const quiet = !!p.plain && searching && !filtered;
     const clear = !quiet && (searching || filtered) && p.onClear ? (searching && filtered ? (globalThis.__dshTavernT?.("inlineField.03b54137") ?? "清除搜索和筛选") : searching ? (globalThis.__dshTavernT?.("inlineField.318ea18e") ?? "清除搜索") : (globalThis.__dshTavernT?.("common.4bbc4e5f") ?? "清除筛选")) : "";
     const name = searching ? "search" : filtered ? "filter" : !p.icon || typeof p.icon === "string" ? p.icon || "empty" : null;
-    const icon = name ? h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none" },
-        h("path", { d: EMPTY_GLYPHS[name] || EMPTY_GLYPHS.empty, stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round" })) : p.icon;
     const UI = tavernModernUi.UI;
+    const icon = name ? h(UI.Icon, { name: { empty: "inbox", off: "ban" }[name] || name }) : p.icon;
     return h("div", { role: "status", className: p.className },
         h(UI.EmptyState, { title: line, compact: p.compact, icon: quiet ? null : icon,
             action: clear ? h(UI.Button, { variant: "ghost", size: "sm", onClick: e => { e.stopPropagation(); p.onClear(); } }, clear)

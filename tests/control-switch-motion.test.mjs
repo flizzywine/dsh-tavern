@@ -21,6 +21,8 @@ async function bundleReactBrowserRuntime() {
       contents: `
         import React from 'react';
         import { createRoot } from 'react-dom/client';
+        import { iconPath } from '@dsh-tavern/ui';
+        window.tavernModernUi = { UI: { iconPath } };
         window.React = React;
         window.createRoot = createRoot;
       `,
@@ -59,7 +61,7 @@ test('静态约束：各高频切换控件接入滑动指示器，舞台皮肤�
 
 test('P1 浏览器实测：InlineMenu 两拍过渡、Popover 方向进场及减弱动效', async t => {
   const reactBundle = await bundleReactBrowserRuntime()
-  const glyphStart = inlineFieldSrc.indexOf('const INLINE_GLYPHS =')
+  const glyphStart = inlineFieldSrc.indexOf('const INLINE_ICON_NAMES =')
   const glyphEnd = inlineFieldSrc.indexOf('function ResetButton(', glyphStart)
   const placeStart = inlineFieldSrc.indexOf('function inlinePlace(')
   const placeEnd = inlineFieldSrc.indexOf('function inlineNumberProblem(', placeStart)

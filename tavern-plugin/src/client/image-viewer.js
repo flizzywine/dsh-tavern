@@ -58,12 +58,9 @@ function viewerCarry(t, from, to, view) {
     return viewerZoomAt({ s, x: cx - u * to.width * s, y: cy - v * to.height * s }, s, { x: cx, y: cy }, to, view);
 }
 var VIEWER_SWIPE = 60;
-var VIEWER_GLYPHS = { close: "M4 4l8 8M12 4l-8 8", prev: "M10 3.5 5.5 8l4.5 4.5", next: "M6 3.5 10.5 8 6 12.5",
-    edit: "M10.6 2.9a1.4 1.4 0 0 1 2 2L5.5 12 2.8 12.7l.7-2.7zM9.4 4.1l2 2" };
 function viewerGlyph(name) {
-    const h = React.createElement;
-    return h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
-        h("path", { d: VIEWER_GLYPHS[name], stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" }));
+    const direction = { prev: 'left', next: 'right' };
+    return React.createElement(tavernModernUi.UI.Icon, { name: direction[name] || name });
 }
 function ImageViewer(props) {
     const h = React.createElement, p = props || {}, actions = (p.actions || []).filter(Boolean);

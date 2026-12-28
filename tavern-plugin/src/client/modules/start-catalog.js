@@ -11,34 +11,29 @@ const TAVERN_START_GROUPS = Object.freeze([
 	[(globalThis.__dshTavernT?.("sidebarStart.614f418c") ?? "其他资料"), Object.freeze(["dsh-tavern:guide-library", "dsh-tavern:card-memory", "dsh-tavern:regex-library", "dsh-tavern:resources", "dsh-tavern:skills"])]
 ]);
 
-const TAVERN_START_ICON_PATHS = Object.freeze({
-	status: 'M4 18a9 9 0 1 1 16 0M12 13l5-5M11 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0',
-	'conversation-settings': 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
-	cards: 'M8 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21a8 8 0 0 1 16 0',
-	// 打开的书（两页外扩 + 中缝书脊），比数据库圆柱更像「世界书」；tab-icons.js 的签条图标用同一条 path。
-	worldbooks: 'M12 6.3C9.6 4.2 6 3.9 3.5 4.6v13c2.5-.7 6.1-.4 8.5 1.7 2.4-2.1 6-2.4 8.5-1.7v-13c-2.5-.7-6.1-.4-8.5 1.7zM12 6.3v13',
-	presets: 'M10 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M3 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M8 6l-3 8M16 6l3 8M9 19h6',
-	resources: 'M3 8V5h7l3 3h8v12H3zM3 11h18',
-	skills: 'M13 21H5V3h14v9M8 7h8M8 11h5M18 14l1.5 3.5L23 19l-3.5 1.5L18 24l-1.5-3.5L13 19l3.5-1.5z',
-	'regex-library': 'M15 4v9M11 6.2l8 4.6M11 10.8l8-4.6M4 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-	'guide-library': 'M5 3h14v18H5zM8 7h8M8 11h8M8 15h5',
-	'system-prompts': 'M10 3L6 21M18 3l-4 18M3 9h18M2 15h18',
-	'player-personas': 'M3 6h10m4 0h4M3 12h4m4 0h10M3 18h10m4 0h4M13 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
-	'card-memory': 'M5 3h14v18H5zM8 7h8M8 11h8M8 15h5',
-	transfer: 'M12 3v10m0 0-3.5-3.5M12 13l3.5-3.5M4 15v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
-	fallback: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'
-});
-
-// One icon for a page, wherever it is drawn: the start page card, the top bar
-// button, or the settings list. Tavern tabs keep their path; a plugin tab hands
-// over its own component; everything else gets the neutral square.
-function tavernStartIcon(id, option, size) {
-	const key = String(id || "").replace(/^dsh-tavern:/, "");
-	const dimension = size ? { width: size, height: size } : {};
-	const path = TAVERN_START_ICON_PATHS[key];
-	if (!path && option && option.icon) return React.createElement(option.icon, { size: size || 24 });
-	const pluginPath = !path && typeof pluginTabIconPath === "function" ? pluginTabIconPath(id) : "";
-	return React.createElement("svg", Object.assign({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, dimension), React.createElement("path", { d: path || pluginPath || TAVERN_START_ICON_PATHS.fallback }));
+// Header and settings use monochrome counterparts of the launcher icons.
+const TAVERN_HEADER_ICONS = {
+    "status": "gauge",
+    "conversation-settings": "settings",
+    "cards": "user",
+    "worldbooks": "bookOpen",
+    "presets": "nodes",
+    "resources": "folder",
+    "skills": "fileSparkle",
+    "regex-library": "regex",
+    "guide-library": "fileText",
+    "system-prompts": "hash",
+    "player-personas": "sliders",
+    "card-memory": "fileText",
+    "transfer": "download",
+    "fallback": "widget",
+};
+function tavernStartIcon(id, option, size = 24) {
+    const name = TAVERN_HEADER_ICONS[String(id || "").replace(/^dsh-tavern:/, "")];
+    if (!name && option?.icon) return React.createElement(option.icon, { size });
+    const path = !name && typeof pluginTabIconPath === "function" && pluginTabIconPath(id);
+    if (path) return tabPathIcon(path, size);
+    return React.createElement(tavernModernUi.UI.Icon, { name: name || TAVERN_HEADER_ICONS.fallback, size });
 }
 
 // Group the flat catalog the same way the start page does: Tavern's own groups

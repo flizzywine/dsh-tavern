@@ -1,3 +1,4 @@
+import * as UI from '@dsh-tavern/ui'
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -735,8 +736,8 @@ test('内置插件专属图标表与 registerPanel({ icon })：9 个内置插件
   assert.ok(iconsStart >= 0 && iconsEnd > iconsStart)
   const h = (type, props, ...children) => ({ type, props, children })
   const icons = vm.runInNewContext(
-    source.slice(iconsStart, iconsEnd) + '; ({ BUILTIN_PLUGIN_ICON_PATHS, BUILTIN_PLUGIN_PANEL_ICON_PATHS, GENERIC_PLUGIN_ICON_PATH, builtinPluginIconPath, pluginTabIconPath, tabPathIcon, renderPluginGlyph })',
-    { React: { createElement: h }, DshUi: {} }
+    source.slice(iconsStart, iconsEnd) + '; ({ builtinPluginIconPath, pluginTabIconPath, tabPathIcon, renderPluginGlyph })',
+    { React: { createElement: h }, DshUi: {}, tavernModernUi: { UI } }
   )
 
   const expectedBuiltins = [
@@ -767,7 +768,7 @@ test('内置插件专属图标表与 registerPanel({ icon })：9 个内置插件
     '侧栏 tabId 应反查到对应的内置插件图标'
   )
   const genericGlyph = icons.renderPluginGlyph('third-party-plugin', 19)
-  assert.equal(genericGlyph.children[0].props.d, icons.GENERIC_PLUGIN_ICON_PATH, '未知第三方插件列表图标回落到通用拼图')
+  assert.equal(genericGlyph.children[0].props.d, UI.iconPath('puzzle'), '未知第三方插件列表图标回落到通用拼图')
 
   // 验证 registerPanel 优先级：自定义函数 > 自定义 path > 内置专属图标 > 宿主默认图标
   const ui = load({

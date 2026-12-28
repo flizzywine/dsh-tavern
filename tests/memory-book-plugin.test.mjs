@@ -1,3 +1,4 @@
+import * as UI from '@dsh-tavern/ui'
 import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -504,11 +505,11 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
 })
 
 test('tab-icons.js 为内置记忆簿插件注册了独立 SVG 图标', () => {
-  const tabIconsSrc = readFileSync(new URL('../tavern-plugin/src/client/tab-icons.js', import.meta.url), 'utf8')
+  const tabIconsSrc = readFileSync(new URL('../tavern-plugin/src/client/modules/tab-glyphs.js', import.meta.url), 'utf8')
   const h = (type, props, ...children) => ({ type, props, children })
   const icons = vm.runInNewContext(
-    tabIconsSrc + '; ({ BUILTIN_PLUGIN_ICON_PATHS, builtinPluginIconPath, pluginTabIconPath })',
-    { React: { createElement: h }, DshUi: {} }
+    tabIconsSrc + '; ({ BUILTIN_PLUGIN_ICONS, builtinPluginIconPath, pluginTabIconPath })',
+    { React: { createElement: h }, DshUi: {}, tavernModernUi: { UI } }
   )
   const mbPath = icons.builtinPluginIconPath('dsh-tavern-memory-book')
   assert.ok(typeof mbPath === 'string' && mbPath.length > 10, 'dsh-tavern-memory-book 应有专属 SVG path')
@@ -517,6 +518,6 @@ test('tab-icons.js 为内置记忆簿插件注册了独立 SVG 图标', () => {
     mbPath,
     '侧栏记忆簿 tabId 应解析到专属图标'
   )
-  const allPaths = Object.values(icons.BUILTIN_PLUGIN_ICON_PATHS)
+  const allPaths = Object.values(icons.BUILTIN_PLUGIN_ICONS).map(UI.iconPath)
   assert.equal(new Set(allPaths).size, allPaths.length, '所有内置插件图标 path 互不重复')
 })

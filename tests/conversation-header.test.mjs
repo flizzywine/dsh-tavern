@@ -226,6 +226,7 @@ test('PhonePlayMoreItems dynamically deduplicates visible top-bar controls and m
 
   const context = vm.createContext({
     React, window: dom.window, document: dom.window.document,
+    tavernModernUi: loadWorkbenchUi(),
     TAVERN_PHONE_PANEL_QUERY: '(max-width: 767px)',
     isPlayMode: () => true, useTavernSessionMode: () => 'story',
     displayPreferences: { subscribe: () => () => {}, snapshot: () => ({ debugViewEnabled: false }) },

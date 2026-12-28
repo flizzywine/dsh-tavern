@@ -10,18 +10,11 @@ import {
   Popover,
   Sheet,
   Text,
-  registerIcons,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 import { BodyEditPanelUi, RegenGuideFormUi } from '../workbenches/PlayInteractionPanels.tsx'
 import { command, errorText, storyTarget, type ChatHostAdapter, type StoryRowLike } from './adapter'
 
-// Register chat-specific 16x16 1.5px monochrome stroke icons matching @dsh-tavern/ui Icon.tsx
-registerIcons({
-  branch:
-    'M5 3.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM5 12.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM11.5 5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM5 6.5v3M5 9.5c0-1.6 1.4-2.5 3.2-2.5H10',
-  rollbackTo: 'M3.5 3.5v9M13 8H6.25M9 5.25 6.25 8 9 10.75',
-})
 
 const t = (key: string, fallback: string) => (globalThis as any).__dshTavernT?.(key) ?? fallback
 

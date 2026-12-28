@@ -9,13 +9,13 @@ function registerTab(service, descriptor) {
         const host = descriptor.component;
         descriptor = Object.assign({}, descriptor, { component: function (props) { return React.createElement(CardLibraryWithZip, { host: host, hostProps: props }); } });
     }
-    const ownPath = descriptor && !descriptor.icon && TAB_ICON_PATHS[descriptor.id];
-    const names = !ownPath && descriptor && !descriptor.icon && TAB_ICONS[descriptor.id];
+    const ownIcon = descriptor && !descriptor.icon && TAB_ICON_NAMES[descriptor.id];
+    const names = !ownIcon && descriptor && !descriptor.icon && TAB_ICONS[descriptor.id];
     const Icon = names && DshUi && (Array.isArray(names) ? names : [names]).map(function (n) { return DshUi[n]; }).find(function (fn) { return typeof fn === "function"; });
     // better-sidebar takes `icon(size)`; a plain element only reaches the chip, and the
     // right sidebar's start page then falls back to a placeholder cube.
-    const withIcon = ownPath
-        ? Object.assign({}, descriptor, { icon: function (size) { return tabPathIcon(ownPath, size); } })
+    const withIcon = ownIcon
+        ? Object.assign({}, descriptor, { icon: function (size) { return tabPathIcon(tavernModernUi.UI.iconPath(ownIcon), size); } })
         : (Icon ? Object.assign({}, descriptor, { icon: function (size) { return React.createElement(Icon, { size: size || 16, width: size || 16, height: size || 16 }); } }) : descriptor);
     const baseTitle = withIcon && typeof withIcon.title === "string" ? withIcon.title : null;
     const translateTitle = function () {

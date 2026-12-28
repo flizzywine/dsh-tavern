@@ -63,40 +63,14 @@
 			});
 		}
 
-		function WblIcon(props) {
-			const h = React.createElement, name = props.name;
-			if (name === "eye") {
-				return h("svg", { className: "dsh-wbl-svg", width: 15, height: 15, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
-					h("path", { d: "M1.75 8C3.2 5.1 5.45 3.75 8 3.75S12.8 5.1 14.25 8C12.8 10.9 10.55 12.25 8 12.25S3.2 10.9 1.75 8Z", stroke: "currentColor", strokeWidth: 1.35, strokeLinecap: "round", strokeLinejoin: "round" }),
-					h("circle", { cx: 8, cy: 8, r: 2, stroke: "currentColor", strokeWidth: 1.35 }));
-			}
-			if (name === "grip") {
-				return h("svg", { className: "dsh-wbl-svg", width: 14, height: 14, viewBox: "0 0 16 16", fill: "currentColor", "aria-hidden": true },
-					h("circle", { cx: 5.5, cy: 3.5, r: 1.15 }), h("circle", { cx: 10.5, cy: 3.5, r: 1.15 }),
-					h("circle", { cx: 5.5, cy: 8, r: 1.15 }), h("circle", { cx: 10.5, cy: 8, r: 1.15 }),
-					h("circle", { cx: 5.5, cy: 12.5, r: 1.15 }), h("circle", { cx: 10.5, cy: 12.5, r: 1.15 }));
-			}
-			if (name === "up") {
-				return h("svg", { className: "dsh-wbl-svg", width: 13, height: 13, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
-					h("path", { d: "M4 10l4-4 4 4", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" }));
-			}
-			if (name === "down") {
-				return h("svg", { className: "dsh-wbl-svg", width: 13, height: 13, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
-					h("path", { d: "M4 6l4 4 4-4", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" }));
-			}
-			if (name === "bars") {
-				return h("svg", { className: "dsh-wbl-svg", width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
-					h("rect", { x: 2, y: 2.5, width: 11, height: 2.6, rx: 1.2, fill: "currentColor" }),
-					h("rect", { x: 2, y: 6.7, width: 7.5, height: 2.6, rx: 1.2, fill: "currentColor" }),
-					h("rect", { x: 2, y: 10.9, width: 9.5, height: 2.6, rx: 1.2, fill: "currentColor" }));
-			}
-			if (name === "lock") {
-				return h("svg", { className: "dsh-wbl-svg", width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
-					h("rect", { x: 3.5, y: 7.2, width: 9, height: 6.3, rx: 1.6, stroke: "currentColor", strokeWidth: 1.35 }),
-					h("path", { d: "M5.5 7.2V5.3a2.5 2.5 0 0 1 5 0v1.9", stroke: "currentColor", strokeWidth: 1.35, strokeLinecap: "round" }));
-			}
-			return null;
-		}
+		function WblIcon({ name }) {
+            const sizes = { eye: 15, grip: 14, up: 13, down: 13, bars: 14, lock: 12 };
+            if (!sizes[name]) return null;
+            return React.createElement(tavernModernUi.UI.Icon, {
+                name: { grip: 'drag', bars: 'alignLeft' }[name] || name,
+                size: sizes[name], className: 'dsh-wbl-svg'
+            });
+        }
 
 		// 快速查看条目内容弹层（桌面端居中、移动端自动底部抽屉；独立滚动、文字可选中、支持一键切通道与跳原书编辑）。
 		function WorldBookLayoutPreviewModal(props) {

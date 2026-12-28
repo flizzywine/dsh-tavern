@@ -1,3 +1,4 @@
+import {workbenchScript} from './fixtures/workbench-ui.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -96,9 +97,10 @@ async function openPictureStage(browser, {width, height, mobile = false}, fixtur
   await page.exposeFunction('hostProjection', () => { throw Error('Director is off') })
   await page.exposeFunction('hostLease', () => { throw Error('No media') })
   const settings = readFileSync(new URL('../tavern-plugin/src/client/settings-ui.js', import.meta.url), 'utf8')
-  const icons = settings.slice(settings.indexOf('const ICON_PATHS'), settings.indexOf('// Foldable settings sections'))
+  const icons = settings.slice(settings.indexOf('const STAGE_ICON_NAMES'), settings.indexOf('// Floating panels'))
   await page.addScriptTag({content:await browserReactScript()
     + ';const React=modules.react,ReactDOM={...modules["react-dom"],...modules["react-dom/client"]};'
+    + workbenchScript + '\n'
     + icons + '\nwindow.stageHostIcon=Icon;'
     + 'window.stageShellConfig={characters:[],voice:{enabled:false},stage:{face:"off",music:false,theme:"classic"}};'
     + fixture + mountedStageShell()})

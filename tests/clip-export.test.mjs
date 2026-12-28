@@ -1,3 +1,4 @@
+import * as UI from '@dsh-tavern/ui'
 // 履历 clip export — host-coordinate band, presets and the background job UI.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -67,9 +68,12 @@ test('a late polling response cannot replace the cancelled terminal state', asyn
 
 test('clip export and cinema buttons retain separate icon registrations',async()=>{
   const settings=await read('tavern-plugin/src/client/settings-ui.js'),stage=await read('tavern-plugin/src/client/stage-entries.js'),backlog=await read('tavern-plugin/packages/dsh-tavern-stage/src/client/backlog-view.cjs')
-  const icons=vm.runInNewContext(settings.slice(settings.indexOf('const ICON_PATHS'),settings.indexOf('// Foldable settings sections'))+'\n;({film:Icon({name:"film-mode"}),clip:Icon({name:"clip"})})',{React:{createElement:(type,props,...children)=>({type,props,children})}})
-  const film=icons.film.children[0].props.d,clip=icons.clip.children[0].props.d
-  assert.ok(film.startsWith('M3.5 5.5'));assert.ok(clip.startsWith('M5 4.5'));assert.notEqual(film,clip)
+  const icons=vm.runInNewContext(settings.slice(settings.indexOf('const STAGE_ICON_NAMES'),settings.indexOf('// Floating panels'))+'\n;({film:Icon({name:"film-mode"}),clip:Icon({name:"clip"})})',{tavernModernUi:{UI},React:{createElement:(type,props,...children)=>({type,props,children})}})
+  assert.equal(icons.film.type, UI.Icon)
+  assert.equal(icons.clip.type, UI.Icon)
+  assert.equal(icons.film.props.name, 'film')
+  assert.equal(icons.clip.props.name, 'clip')
+  assert.notEqual(UI.iconPath('film'), UI.iconPath('clip'))
   assert.match(stage,/className: "fork-gal-film"[\s\S]*?name: "film-mode"/)
   assert.match(backlog,/className: "fork-gal-backlog-clip[\s\S]*?name: "clip"/)
   assert.ok(!source.includes('name: "film"')&&!source.includes('icon: "film"'))

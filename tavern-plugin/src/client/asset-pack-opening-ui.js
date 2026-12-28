@@ -2,7 +2,6 @@
 // replies, so the director never stages them: each greeting shows its own opening scene here, or the default the
 // host derives (theme gradient, bound pack's first music, nobody on stage).
 const OPENING_TIMES=[[null,(globalThis.__dshTavernT?.("common.4afad877") ?? "自动")],['day',(globalThis.__dshTavernT?.("common.9dd6c2d4") ?? "白天")],['dusk',(globalThis.__dshTavernT?.("common.22697b86") ?? "黄昏")],['night',(globalThis.__dshTavernT?.("common.640265ca") ?? "夜晚")]];
-glyphs.forward='M6 3.5 10.5 8 6 12.5';
 // Pickable assets: bound packs and globally enabled ones. the picker groups
 // list 全局 packs first, then 本卡 packs (display order only; the scene stores explicit refs).
 function openingAssets(ctx,kind) {

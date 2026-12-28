@@ -31,20 +31,16 @@ function holdPhonePlayClass() {
     return function () { if (--phoneModPlayHolds === 0) document.documentElement.classList.remove(PHONE_PLAY_CLASS); };
 }
 
-const PHONE_ICONS = Object.freeze({
-    status: "M4 4h16v16H4zM15 4v16",
-    fullscreen: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
-    exitFullscreen: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
-    export: "M12 4v11M7 10l5 5 5-5M5 20h14",
-    back: "M15 6l-6 6 6 6",
-    edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
-    plus: "M12 5v14M5 12h14",
-    attach: "M21 11.5 12.6 19.9a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",
-    settings: "M12 15a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
-});
-function phoneModIcon(name, size) {
-    const h = React.createElement;
-    return h("svg", { width: size || 18, height: size || 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, h("path", { d: PHONE_ICONS[name] }));
+const PHONE_ICON_NAMES = {
+    "status": "sidebar",
+    "fullscreen": "expand",
+    "exitFullscreen": "collapse",
+    "export": "download",
+    "back": "left",
+    "attach": "paperclip",
+};
+function phoneModIcon(name, size = 18) {
+    return React.createElement(tavernModernUi.UI.Icon, { name: PHONE_ICON_NAMES[name] || name, size });
 }
 function phoneModFullscreenOn() {
     return Boolean(document.fullscreenElement || document.webkitFullscreenElement || document.documentElement.classList.contains("dsh-tavern-play-fullscreen"));

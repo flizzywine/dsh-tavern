@@ -2,7 +2,7 @@ import React, { type ReactNode } from 'react'
 import {
   Alert, Badge, Button, Dropdown, EmptyState, HelpTip, Icon, IconButton, Inline,
   Grid, Input, PanelHeader, PanelPage, PanelSkeleton, Section, Select, SettingRow, Spinner, Stack, Switch, Text,
-  registerIcons, type PanelSkeletonProps,
+  type PanelSkeletonProps,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
@@ -12,11 +12,6 @@ const helpLabel = (label: string) => t('common.b6f80951', label + '说明', { p0
 const sectionHelpLabel = (label: string) => t('common.9f615526', label + ' 说明', { p0: label })
 const helpContent = (help: ReactNode) => React.isValidElement<{ children?: ReactNode }>(help) ? help.props.children : help
 
-registerIcons({
-  'conversation-chevron-right': 'M6 4l4 4-4 4',
-  'conversation-stage': 'M2 2.5h12M3 2.5v11M13 2.5v11M3 2.5c0 3.5 2 5 4 5.5M13 2.5c0 3.5-2 5-4 5.5M2 13.5h12',
-  'conversation-action': size => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M4 7h3m4 0h9M4 17h9m4 0h3" /><circle cx="9" cy="7" r="2" /><circle cx="15" cy="17" r="2" /></svg>,
-})
 
 function Group({ title, meta, help, foldKey, defaultFolded, action, className, children }: {
   title: string; meta?: string; help?: ReactNode; foldKey?: string; defaultFolded?: boolean
@@ -112,9 +107,9 @@ function SwitchRow({ label, help, checked, disabled, onChange, status }: {
 function StageRow({ label, status, opening, openingLabel, openLabel, onOpen }: {
   label: string; status: string; opening: boolean; openingLabel: string; openLabel: string; onOpen: () => void
 }) {
-  return <div onClick={event => { const target = event.target as Element; if (event.currentTarget.contains(target) && !target.closest('button,a,input,label,[role=menu],[role=menuitem],[role=dialog]')) onOpen() }}><SettingRow title={label} leading={<Icon name="conversation-stage" />} className="is-openable">
+  return <div onClick={event => { const target = event.target as Element; if (event.currentTarget.contains(target) && !target.closest('button,a,input,label,[role=menu],[role=menuitem],[role=dialog]')) onOpen() }}><SettingRow title={label} leading={<Icon name="stage" />} className="is-openable">
     <Text as="span" className="dsh-session-stage-state">{opening ? <Spinner label={openingLabel} /> : status}</Text>
-    <IconButton name="conversation-chevron-right" label={openLabel} title={openLabel} variant="ghost" className="ap-kind-jump" onClick={onOpen} />
+    <IconButton name="right" label={openLabel} title={openLabel} variant="ghost" className="ap-kind-jump" onClick={onOpen} />
   </SettingRow></div>
 }
 function Problem({ text, retry, retryLabel }: { text: string; retry?: () => void; retryLabel?: string }) {
@@ -197,6 +192,6 @@ ConversationSettingsUi.primitives = primitives
 export function ConversationSettingsLoadingUi(props: PanelSkeletonProps) { return <PanelSkeleton {...props} /> }
 export function ConversationSettingsActionUi({ onOpen, label, title }: { onOpen: () => void; label: string; title: string }) {
   return <TavernUiRoot><Button className="dsh-tavern-btn dsh-tavern-header-settings" aria-label={label} title={title} onClick={onOpen}>
-    <Icon name="conversation-action" size={18} /><Text as="span" className="dsh-tavern-header-action-label">{label}</Text>
+    <Icon name="sliders" size={18} /><Text as="span" className="dsh-tavern-header-action-label">{label}</Text>
   </Button></TavernUiRoot>
 }
