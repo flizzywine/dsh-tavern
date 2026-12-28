@@ -38,7 +38,7 @@ import {
 import { ProviderRoutingUi } from './settings/ProviderRouting.tsx'
 import { ProviderRoutingSection } from './settings/ProviderRoutingSection.tsx'
 import { DecisionModelsSection } from './settings/DecisionModels.tsx'
-import { VertexRegionSection } from './settings/VertexRegion.tsx'
+import * as vertex from './settings/VertexRegion.tsx'
 import { ContextCompactionSection } from './settings/ContextCompaction.tsx'
 import { ModelProvidersPage } from './mobile/ModelProvidersPage.tsx'
 import { AppearancePage, AppearanceRuntime, AppearanceDialog, AppearanceLink } from './settings/Appearance'
@@ -115,7 +115,8 @@ export const settings = {
   ProviderRoutingUi,
   ProviderRoutingSection,
   DecisionModelsSection,
-  VertexRegionSection,
+  vertex,
+  VertexRegionSection: vertex.VertexRegionSection,
   ContextCompactionSection,
   ModConfigPanel,
 }

@@ -28,7 +28,11 @@ test('真实 DSH 主题切换配色时，酒馆设置保留组件尺寸、圆角
       await page.screenshot({ path: process.env.TAVERN_PLUGIN_SHOTS + '/global-' + (dark ? 'dark' : 'light') + '.png', animations: 'disabled' })
     }
     const { color, geometry } = await toggle.evaluate(el => {
-      const style = selector => getComputedStyle(document.querySelector('main .dt-scope ' + selector))
+      const style = selector => {
+        const node = document.querySelector('main .dt-scope ' + selector)
+        if (!node) throw Error('Missing theme sample ' + selector)
+        return getComputedStyle(node)
+      }
       const track = getComputedStyle(el)
       const thumb = getComputedStyle(el, '::after')
       return {
@@ -36,7 +40,7 @@ test('真实 DSH 主题切换配色时，酒馆设置保留组件尺寸、圆角
         geometry: {
           small: style('.Button_sm').borderRadius,
           regular: style('.Button_md').borderRadius,
-          field: style('.Input_inputWrap:not(.Input_sm)').borderRadius,
+          field: style('.NumberInput_numField:not(.NumberInput_numFieldSm)').borderRadius,
           group: style('.Section_groupSettings').borderRadius,
           track: [track.width, track.height, track.borderRadius, track.cornerShape],
           thumb: [thumb.width, thumb.height, thumb.borderRadius, thumb.cornerShape],

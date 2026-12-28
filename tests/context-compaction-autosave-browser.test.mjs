@@ -23,7 +23,7 @@ async function openCompaction(t, { fail } = {}) {
     }
   })
   const block = opened.page.getByRole('group', { name: '上下文压缩', exact: true })
-  await block.getByRole('button', { name: /^压缩模式：/ }).waitFor()
+  await block.getByRole('button', { name: '压缩模式', exact: true }).waitFor()
   return { ...opened, block, saves, stored: () => stored }
 }
 
@@ -37,7 +37,7 @@ test('压缩设置即改即存：下拉选中即存，数字回车或失焦才�
   assert.equal(await block.getByRole('button', { name: /保存/ }).count(), 0)
   assert.equal(await block.getByText('有未保存的修改').count(), 0)
 
-  await block.getByRole('button', { name: /^压缩模式：/ }).click()
+  await block.getByRole('button', { name: '压缩模式', exact: true }).click()
   await page.getByRole('menuitemradio', { name: '每 N 轮自动压缩', exact: true }).click()
   await until(() => saves.length === 1)
   assert.deepEqual(saves[0], { mode: 'rounds', rounds: 20, percent: 80, retainRounds: 10 })
@@ -61,7 +61,7 @@ test('压缩设置即改即存：下拉选中即存，数字回车或失焦才�
 
 test('同值不重复保存，不会重复重新计数', async t => {
   const { page, block, saves, stored } = await openCompaction(t)
-  await block.getByRole('button', { name: /^压缩模式：/ }).click()
+  await block.getByRole('button', { name: '压缩模式', exact: true }).click()
   await page.getByRole('menuitemradio', { name: '每 N 轮自动压缩', exact: true }).click()
   await until(() => saves.length === 1)
   const revision = stored().contextCompaction.revision
@@ -72,7 +72,7 @@ test('同值不重复保存，不会重复重新计数', async t => {
   await rounds.press('Enter')
   await rounds.fill('20')
   await rounds.blur()
-  await block.getByRole('button', { name: /^压缩模式：/ }).click()
+  await block.getByRole('button', { name: '压缩模式', exact: true }).click()
   await page.getByRole('menuitemradio', { name: '每 N 轮自动压缩', exact: true }).click()
   await page.waitForTimeout(200)
   assert.equal(saves.length, 1)
@@ -81,7 +81,7 @@ test('同值不重复保存，不会重复重新计数', async t => {
 
 test('非法值不保存并就地提示，Esc 回到上次保存的值；保存失败时提示并保持原值', async t => {
   const { page, block, saves, stored } = await openCompaction(t, { fail: patch => patch.contextCompaction.retainRounds === 7 })
-  await block.getByRole('button', { name: /^压缩模式：/ }).click()
+  await block.getByRole('button', { name: '压缩模式', exact: true }).click()
   await page.getByRole('menuitemradio', { name: '每 N 轮自动压缩', exact: true }).click()
   await until(() => saves.length === 1)
 
