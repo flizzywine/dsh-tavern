@@ -1159,3 +1159,121 @@ test('原生气泡到达时仍为临时行，等待正式行绘制再释放，�
   assert.deepEqual(steps.log, [...steps.after, [11, 'sendTarget'], [11, 'sendRelease']])
   assert.equal(steps.hidden, 0)
 })
+
+for (const native of [true, false]) {
+  test(`APK ${native ? '原生' : 'WebView'} 滚动长文贴底发送，先用输入框大小移动，再在真实楼层展开`, async t => {
+    const page = await open(t)
+    const result = await page.evaluate(async native => {
+      window.DshTavernNative = {}
+      const text = '车厢里的灯一盏接一盏亮了。\n'.repeat(40).trim()
+      const root = input.editor.getRootElement()
+      const card = root.parentElement
+      card.style.height = '140px'
+      root.style.cssText = 'display:block;height:108px;overflow:auto;white-space:pre-wrap;line-height:24px'
+      root.textContent = text
+      root.scrollTop = 10000
+      input.state.getSnapshot = () => ({ draft: text, phase: 'plain' })
+      const { left, top, width, height } = root.getBoundingClientRect()
+      const sent = []
+      const bridge = { request: 8, post: (type, data) => sent.push({ type, ...data }) }
+      motion.arm('s', input, native ? 'native' : 'click', { left, top, width, height, viewportWidth: innerWidth, bridge })
+      root.replaceChildren()
+      card.style.height = '48px'
+      const add = () => {
+        const row = mount('long', 's', text)
+        row.style.cssText = 'width:255px;line-height:24px;white-space:pre-wrap;bottom:0'
+        return row
+      }
+      const row = add()
+      row.dataset.rowKey = 'pending:long'
+      motion.admit('s', text, 'long')
+      const layer = document.querySelector('.dsh-tavern-send-flight')
+      const frames = []
+      if (native) {
+        frames.push(sent[0])
+        motion.finishNative(8)
+      } else {
+        const [travel] = layer.getAnimations()
+        travel.pause()
+        for (const p of [0, .45, 1]) {
+          travel.currentTime = p * travel.effect.getTiming().duration
+          const bounds = layer.getBoundingClientRect()
+          frames.push({ top: bounds.top, width: bounds.width, height: bounds.height, hidden: getComputedStyle(row).visibility })
+        }
+        travel.finish()
+        await travel.finished
+      }
+      const [open] = row.getAnimations().filter(a => a.effect.getKeyframes()[0].clipPath)
+      open.pause()
+      open.currentTime = 0
+      const first = getComputedStyle(row).clipPath
+      const visible = getComputedStyle(row).visibility
+      open.currentTime = 50
+      const mid = getComputedStyle(row).clipPath
+      row.remove()
+      const saved = add()
+      await Promise.resolve()
+      const [continued] = saved.getAnimations()
+      const resumed = continued.currentTime
+      continued.finish()
+      await continued.finished
+      return { frames, top, width, height, first, mid, visible, resumed, sent,
+        clip: getComputedStyle(saved).clipPath, restored: getComputedStyle(saved).visibility,
+        hidden: document.querySelectorAll('[data-dsh-send-handoff],.dsh-tavern-send-flight').length }
+    }, native)
+    for (const frame of result.frames) {
+      assert.equal(frame.height, result.height)
+      assert.equal(frame.width, result.width)
+      if (!native) assert.equal(frame.hidden, 'hidden')
+    }
+    assert.ok(result.frames.at(-1).top >= 0 && result.frames.at(-1).top < result.top - 40)
+    if (native) assert.deepEqual(result.sent.map(m => m.type), ['sendTarget', 'sendRelease'])
+    assert.match(result.first, /^inset\(/)
+    assert.notEqual(result.first, result.mid)
+    assert.equal(result.visible, 'visible')
+    assert.equal(result.resumed, 50)
+    assert.equal(result.clip, 'none')
+    assert.equal(result.restored, 'visible')
+    assert.equal(result.hidden, 0)
+  })
+}
+
+test('APK WebView 长文等待楼层时先移出输入框，目标晚到不中断上移，再次触摸立刻清理', async t => {
+  const page = await open(t)
+  const result = await page.evaluate(async () => {
+    window.DshTavernNative = {}
+    const root = input.editor.getRootElement()
+    const text = '站台上的灯亮了。\n'.repeat(20).trim()
+    root.parentElement.style.height = '120px'
+    root.style.cssText = 'height:96px;overflow:auto;white-space:pre-wrap;line-height:24px'
+    root.textContent = text
+    root.scrollTop = 10000
+    input.state.getSnapshot = () => ({ draft: text, phase: 'plain' })
+    const origin = root.getBoundingClientRect().top
+    motion.arm('s', input, 'click')
+    root.replaceChildren()
+    motion.admit('s', text, 'slow')
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const lift = layer.getAnimations().find(a => a.effect.getKeyframes()[0].transform)
+    lift.pause()
+    lift.currentTime = 80
+    const waiting = layer.getBoundingClientRect().top
+    const row = mount('slow', 's', text)
+    row.style.whiteSpace = 'pre-wrap'
+    await Promise.resolve()
+    const flight = layer.getAnimations()[0]
+    flight.pause()
+    flight.currentTime = 0
+    const resumed = layer.getBoundingClientRect().top
+    flight.finish()
+    await flight.finished
+    window.dispatchEvent(new PointerEvent('pointerdown'))
+    return { origin, waiting, resumed, removed: !layer.isConnected,
+      clip: getComputedStyle(row).clipPath, visible: getComputedStyle(row).visibility }
+  })
+  assert.ok(result.waiting < result.origin - 20)
+  assert.ok(Math.abs(result.resumed - result.waiting) < 1)
+  assert.ok(result.removed)
+  assert.equal(result.clip, 'none')
+  assert.equal(result.visible, 'visible')
+})

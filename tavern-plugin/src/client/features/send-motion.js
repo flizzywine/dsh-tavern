@@ -10,6 +10,10 @@ function createTavernSendMotion(view) {
         revealAt: .38,
         easing: "cubic-bezier(.25,.08,.2,1)"
     };
+    const longDraft = {
+        travelMs: 170, openMs: 125, fadeMs: 100,
+        openEasing: "cubic-bezier(.23,1,.32,1)"
+    };
     const PROFILES = {
         mobile: {
             launchMs: 120,
@@ -190,7 +194,8 @@ function createTavernSendMotion(view) {
             left: clip.left, top, width, height, surface,
             card: { left, top: start, width: right - left, height: end - start,
                 radius: style.borderRadius, blur: face.backdropFilter },
-            preview: { draft, width: clip.width, offset: clip.scrollOffset + root.scrollTop + top - clip.top }
+            preview: { draft, width: clip.width, offset: clip.scrollOffset + root.scrollTop + top - clip.top,
+                clipped: raw.height > clip.height + 2 || root.scrollHeight > root.clientHeight + 2 }
         };
     }
     function watchSourceInput(job) {
@@ -343,6 +348,11 @@ function createTavernSendMotion(view) {
         dispose(active);
     }
     function land(job) {
+        if (job.destination?.expand && job.phase !== "opening") {
+            job.phase = "arrived";
+            if (job.target?.isConnected) openRow(job, job.target);
+            return;
+        }
         // The host can drop pendingSubmissions before publishing the saved
         // transcript. Keep the last frame through that gap, bounded by timer.
         job.landed = true;
@@ -369,9 +379,10 @@ function createTavernSendMotion(view) {
         cancel();
         const profile = resolveProfile(source);
         if (source === "native" && origin?.bridge) {
-            // Android already owns the pixels. Reading the input geometry here
-            // would force a second layout during keyboard dismissal.
-            armed = { sessionId: String(sessionId), text, source, profile, root, rect: {}, bridge: origin.bridge, at: now() };
+            // Use the EditText viewport captured before IME dismissal. The
+            // WebView editor underneath is only a single-line draft proxy.
+            armed = { sessionId: String(sessionId), text, source, profile, root,
+                rect: nativeRect(origin, snapshot.draft) || {}, bridge: origin.bridge, at: now() };
             return true;
         }
         const card = root.closest("[data-composer-card]");
@@ -545,8 +556,13 @@ function createTavernSendMotion(view) {
             takeTarget(job, target);
             if (!job.scroll) return animateCardFlight(job, target);
         }
-        // Keep the text in place until its row exists. On timeout only
-        // the submitted text fades, leaving the editor fully interactive.
+        // A long draft can take several frames to mount. Start moving the
+        // visible slice while waiting, then continue from its painted position.
+        if (job.profile === "webview" && box.preview.clipped) {
+            const lift = Math.min(54, Math.max(0, card.top));
+            track(job, layer.animate([{ transform: "translateY(0)" }, { transform: "translateY(-" + lift + "px)" }],
+                { duration: 150, easing: longDraft.openEasing, fill: "forwards" }));
+        }
         job.phase = layer.dataset.dshSendPhase = "waiting";
         const delay = Math.max(0, job.waitMs - (now() - job.startedAt) - 150);
         job.animation = track(job, layer.animate([{ opacity: 1 }, { opacity: 0 }],
@@ -599,9 +615,58 @@ function createTavernSendMotion(view) {
         job.target = target;
         target.setAttribute("data-dsh-send-handoff", "");
     }
+    // Pick a landing inside the visible row. If the editor collapses and
+    // the row ends at the old caret, leave room to travel before opening.
+    function landing(job, target, row) {
+        const start = job.rect.preview ? job.rect.card : job.rect;
+        if (!validRect(start) || row.height <= start.height + 12) return row;
+        const pane = target.closest("[data-conversation-scroll]")?.getBoundingClientRect();
+        const top = Math.max(0, pane?.top || 0, row.top);
+        const bottom = Math.min(view.innerHeight, pane?.bottom ?? view.innerHeight, row.bottom);
+        const last = bottom - start.height;
+        const lift = Math.min(90, start.height * .75);
+        const y = Math.abs(last - start.top) >= lift ? last : start.top - lift;
+        return {
+            left: Math.max(0, Math.min(view.innerWidth - start.width, row.right - start.width)),
+            top: Math.max(top, Math.min(last, y)), width: start.width, height: start.height, expand: true
+        };
+    }
+    // Reveal the actual row, with its own wrapping, clipping and skin. Never
+    // stretch a screenshot of a few lines to fill an entire transcript.
+    function openRow(job, target) {
+        const box = job.destination, row = target.getBoundingClientRect();
+        if (!validRect(row)) return dispose(job);
+        const elapsed = job.phase === "opening" ? job.animation.currentTime : 0;
+        // Bound the reveal distance by the visible pane. A chapter whose
+        // first line is several screens above us should take the same time.
+        const pane = target.closest("[data-conversation-scroll]")?.getBoundingClientRect();
+        const radius = view.getComputedStyle(target).borderTopLeftRadius;
+        const clip = (...edges) => "inset(" + edges.map(n => Math.max(0, n) + "px").join(" ") + " round " + radius + ")";
+        const animation = target.animate([
+            { clipPath: clip(box.top - row.top, row.right - box.left - box.width,
+                row.bottom - box.top - box.height, box.left - row.left) },
+            { clipPath: clip(Math.max(0, pane?.top || 0) - row.top, 0,
+                row.bottom - Math.min(view.innerHeight, pane?.bottom ?? view.innerHeight), 0) }
+        ], { duration: longDraft.openMs, easing: longDraft.openEasing });
+        if (elapsed) animation.currentTime = elapsed;
+        job.target?.removeAttribute("data-dsh-send-handoff");
+        if (job.phase !== "opening") {
+            job.bridge?.post("sendRelease");
+            job.bridge = null;
+            if (job.layer) track(job, job.layer.animate([{ opacity: 1 }, { opacity: 0 }],
+                { duration: longDraft.fadeMs, fill: "forwards" }));
+        }
+        job.target = target;
+        job.phase = "opening";
+        job.animation = track(job, animation);
+        animation.finished.then(() => {
+            if (active === job && job.animation === animation) land(job);
+        }, () => {});
+    }
     function sendNativeTarget(job, target) {
-        const r = target.getBoundingClientRect();
-        if (!validRect(r)) return;
+        const row = target.getBoundingClientRect();
+        if (!validRect(row)) return;
+        const r = landing(job, target, row);
         takeTarget(job, target);
         const { left, top, width, height } = r;
         const last = job.destination;
@@ -612,7 +677,7 @@ function createTavernSendMotion(view) {
         const surface = rgb && style.backgroundColor !== "rgba(0, 0, 0, 0)"
             ? (+rgb[1] << 16) | (+rgb[2] << 8) | +rgb[3] : undefined;
         job.destination = r;
-        job.bridge.post("sendTarget", { left, top, width, height, viewportWidth: view.innerWidth,
+        job.bridge.post("sendTarget", { left, top, width, height, expand: r.expand, viewportWidth: view.innerWidth,
             radius: parseFloat(style.borderTopLeftRadius), surface });
     }
     function readyForFlight(job, target, timestamp) {
@@ -696,6 +761,26 @@ function createTavernSendMotion(view) {
         const style = view.getComputedStyle(target);
         cancelLayers(job);
         job.phase = layer.dataset.dshSendPhase = "flight";
+        if (job.profile === "webview") {
+            const box = landing(job, target, end);
+            if (box.expand) {
+                // Keep the scrolled crop and its line width fixed throughout
+                // the flight. Only the real row ever paints the full text.
+                job.destination = box;
+                job.flightEnd = { ...box };
+                layer.style.willChange = "auto";
+                const from = start.top - job.rect.card.top;
+                const dx = box.left - start.left, dy = box.top - job.rect.card.top;
+                const arc = Math.max(0, Math.min(54, start.top) - Math.abs(dy));
+                const animation = layer.animate([
+                    { transform: "translate3d(0," + from + "px,0)" },
+                    { transform: "translate3d(" + dx / 2 + "px," + ((dy + from) / 2 - arc) + "px,0)", offset: .5 },
+                    { transform: "translate3d(" + dx + "px," + dy + "px,0)",
+                        backgroundColor: style.backgroundColor, borderRadius: style.borderRadius }
+                ], { duration: longDraft.travelMs, easing: cfg.easing, fill: "forwards" });
+                return finishFlight(job, animation, longDraft.travelMs + longDraft.openMs);
+            }
+        }
         job.destination = { left: end.left, top: end.top, height: end.height };
         job.flightEnd = end;
         job.wrapAt = cfg.wrapAt;
@@ -1017,7 +1102,7 @@ function createTavernSendMotion(view) {
                 }
                 // Keep reflow on the animation clock, including frames when
                 // neither the pending nor the saved row is mounted.
-                const progress = job.flightEnd ? job.animation.effect.getComputedTiming().progress ?? 0 : 1;
+                const progress = job.flightEnd && job.phase === "flight" ? job.animation.effect.getComputedTiming().progress ?? 0 : 1;
                 if (job.finalText && progress >= job.wrapAt) rewrap(job, progress);
                 const next = find(job);
                 if (job.rect.preview && !job.layer) {
@@ -1036,6 +1121,11 @@ function createTavernSendMotion(view) {
                     return;
                 }
                 if (job.landed && !next.closest('[data-row-key^="pending:"]')) return dispose(job);
+                if (job.phase === "arrived" || job.phase === "opening") {
+                    if (job.phase === "arrived" || job.target !== next) openRow(job, next);
+                    schedule();
+                    return;
+                }
                 if (job.bridge) {
                     sendNativeTarget(job, next);
                     schedule();
@@ -1063,8 +1153,9 @@ function createTavernSendMotion(view) {
                         // Early scroll corrections should move the destination,
                         // not yank the bubble away from the input field.
                         const anchor = job.flightEnd || r;
-                        const left = anchor.left + (r.left - anchor.left) * progress;
-                        let top = anchor.top + (r.top - anchor.top) * progress;
+                        const dest = job.destination.expand ? landing(job, next, r) : r;
+                        const left = anchor.left + (dest.left - anchor.left) * progress;
+                        let top = anchor.top + (dest.top - anchor.top) * progress;
                         // A late follow-tail scroll can shift the row by a full
                         // line. Spread that correction over the remaining frames.
                         if (job.rect.preview && progress > .5) {
@@ -1082,9 +1173,13 @@ function createTavernSendMotion(view) {
                             }
                         }
                         if (Math.abs(left - job.destination.left) > .5 || Math.abs(top - job.destination.top) > .5) {
-                            job.layer.style.left = left + "px";
-                            job.layer.style.top = top + "px";
-                            job.destination = { left, top };
+                            if (job.destination.expand) {
+                                job.layer.style.translate = (left - anchor.left) + "px " + (top - anchor.top) + "px";
+                            } else {
+                                job.layer.style.left = left + "px";
+                                job.layer.style.top = top + "px";
+                            }
+                            Object.assign(job.destination, { left, top });
                         }
                     }
                     schedule();

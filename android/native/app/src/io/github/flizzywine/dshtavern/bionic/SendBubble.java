@@ -33,7 +33,7 @@ final class SendBubble extends View {
     private long lastFrame;
     private final long createdAt = android.os.SystemClock.uptimeMillis();
     private int endColor;
-    private boolean moving, done;
+    private boolean moving, done, expand;
     private final Runnable timeout = this::remove;
     private final Runnable onRemoved;
     private boolean removed;
@@ -50,6 +50,13 @@ final class SendBubble extends View {
         radius = sourceRadius = (float) card.getDouble("radius");
         frame.set(card.getInt("left"), card.getInt("top"), card.getInt("left") + card.getInt("width"),
                 card.getInt("top") + card.getInt("height"));
+        // When only a slice of the draft fits, the toolbars fade with the
+        // dialog. Carry precisely the EditText viewport, even for a fast ack.
+        boolean clipped = field.canScrollVertically(-1) || field.canScrollVertically(1);
+        if (clipped) {
+            int left = origin.getInt("left"), top = origin.getInt("top");
+            frame.set(left, top, left + field.getWidth(), top + field.getHeight());
+        }
         start.set(frame);
 
         // One crop of the visible lines only, including the original typeface,
@@ -73,9 +80,14 @@ final class SendBubble extends View {
         glyphs.set(0, 0, width, height);
         glyphs.offset(origin.getInt("left") + x, origin.getInt("top") + y);
         drawText.set(glyphs);
-        end.set(glyphs);
-        end.inset(-12 * density, -6 * density);
-        end.intersect(frame);
+        if (clipped) {
+            end.set(frame);
+            end.offset(0, -Math.min(30 * density, Math.max(0, frame.top)));
+        } else {
+            end.set(glyphs);
+            end.inset(-12 * density, -6 * density);
+            end.intersect(frame);
+        }
         endRadius = Math.min(end.height() / 2, radius);
         endColor = surface;
         layout(0, 0, web.getWidth(), web.getHeight());
@@ -96,6 +108,10 @@ final class SendBubble extends View {
             frame.set(mix(start.left, end.left, p), mix(start.top, end.top, p),
                     mix(start.right, end.right, p), mix(start.bottom, end.bottom, p));
             radius = mix(sourceRadius, endRadius, p);
+            if (clipped && !moving) {
+                drawText.set(glyphs);
+                drawText.offset(0, frame.top - start.top);
+            }
             if (moving) {
                 // Preserve the original baseline through contraction, then
                 // carry the text along with its surface to the measured row.
@@ -110,8 +126,8 @@ final class SendBubble extends View {
             invalidate();
             if (moving && p >= 1) finish();
         });
-        animator.setStartDelay(60);
-        animator.setDuration(420);
+        animator.setStartDelay(clipped ? 110 : 60);
+        animator.setDuration(clipped ? 150 : 420);
         animator.start();
         web.postDelayed(timeout, 3000);
     }
@@ -124,6 +140,9 @@ final class SendBubble extends View {
         float x = (float) data.optDouble("left") * scale, y = (float) data.optDouble("top") * scale;
         float w = (float) data.optDouble("width") * scale, h = (float) data.optDouble("height") * scale;
         if (!(w > 0 && h > 0 && x < page.getWidth() && y < page.getHeight() && x + w > 0 && y + h > 0)) return;
+        // The page opens the actual row after sendArrived. This target
+        // describes only the part occupied by the visible draft.
+        expand = data.optBoolean("expand");
         targetY = y;
         if (moving) {
             end.set(x, end.top, x + w, end.top + h);
@@ -132,6 +151,7 @@ final class SendBubble extends View {
         end.set(x, y, x + w, y + h);
         animator.cancel();
         moving = true;
+        glyphs.set(drawText);
         start.set(frame);
         sourceRadius = radius;
         endRadius = (float) data.optDouble("radius", 16) * scale;
@@ -139,7 +159,7 @@ final class SendBubble extends View {
         animator.setInterpolator(new PathInterpolator(.28f, .04f, .22f, 1f));
         // A fast page can provide the row before the 110 ms dialog fade ends.
         animator.setStartDelay(Math.max(0, createdAt + 110 - android.os.SystemClock.uptimeMillis()));
-        animator.setDuration(420);
+        animator.setDuration(expand ? 170 : 420);
         animator.start();
     }
 
@@ -164,7 +184,11 @@ final class SendBubble extends View {
         // The JS acknowledgement comes after restoring row visibility. Wait
         // for that paint, not a guessed delay, before dropping the overlay.
         page.postVisualStateCallback(request, new WebView.VisualStateCallback() {
-            @Override public void onComplete(long id) { remove(); }
+            @Override public void onComplete(long id) {
+                if (removed) return;
+                if (expand) animate().alpha(0f).setDuration(100).withEndAction(SendBubble.this::remove).start();
+                else remove();
+            }
         });
     }
 
@@ -173,6 +197,7 @@ final class SendBubble extends View {
         removed = done = true;
         page.removeCallbacks(timeout);
         animator.cancel();
+        animate().cancel();
         page.getOverlay().remove(this);
         onRemoved.run();
     }
