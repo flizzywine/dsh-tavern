@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { runAndroidInstrumentation } from './fixtures/run-android-instrumentation.mjs'
 import { setImmediate } from 'node:timers/promises'
 import vm from 'node:vm'
 import { chromium } from 'playwright'
@@ -130,6 +133,60 @@ test('目标 settling、旧帧和过期揭示都不能启动目标场景，首�
   t.receive('revealSession', 1)
   assert.equal(t.host.__dshNativeStorySceneHold, null)
   assert.equal(t.timers.size, 0)
+})
+
+test('checkReveal 复核未通过时回 revealHold 并只保留一条可见性轮询，恢复可见后重新确认', async () => {
+  const t = harness()
+  t.receive('attached')
+  t.receive('select', 1, 'B', 'scene')
+  await setImmediate()
+  t.model.current.current = 'B'
+  t.show('B')
+  t.tick(16)
+  t.paint()
+  assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 1 })
+
+  // 复核前目标短暂离屏：绝不回 revealReady，明确回 revealHold。
+  t.show('A')
+  t.receive('checkReveal', 1)
+  assert.deepEqual(t.sent.at(-1), { type: 'revealHold', request: 1 })
+  assert.equal(t.sent.some(m => m.type === 'revealReady'), false)
+
+  // 重复复核不会叠加多条 checkVisible 定时轮询。
+  t.receive('checkReveal', 1)
+  assert.deepEqual(t.sent.at(-1), { type: 'revealHold', request: 1 })
+  const pollTimers = [...t.timers.values()].filter(task => task.ms === 16)
+  assert.equal(pollTimers.length, 1, '同一时间最多一条 16ms 可见性轮询定时器')
+
+  // 目标重新可见并连续一帧稳定后再次报告 ready，复核通过回 revealReady。
+  t.show('B')
+  t.tick(16)
+  t.paint()
+  assert.deepEqual(t.sent.at(-1), { type: 'ready', request: 1 })
+  t.receive('checkReveal', 1)
+  assert.deepEqual(t.sent.at(-1), { type: 'revealReady', request: 1 })
+})
+
+test('原生侧栏在模拟器验收：未经确认绝不收起、超时恢复与旧版兼容', (t) => {
+  const serial = process.env.DSH_ANDROID_TEST_SERIAL
+  if (!serial) {
+    t.diagnostic('未设置 DSH_ANDROID_TEST_SERIAL，跳过模拟器原生交接验收')
+    return
+  }
+  const repo = path.resolve(import.meta.dirname, '..')
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'dsh-drawer-handoff-'))
+  try {
+    runAndroidInstrumentation({
+      repo,
+      tmp,
+      serial,
+      fixtureJava: path.join(repo, 'tests/fixtures/NativeDrawerHandoffTest.java'),
+      fixtureClass: 'io.github.flizzywine.dshtavern.bionic.NativeDrawerHandoffTest',
+      okMarker: 'DRAWER_HANDOFF_OK',
+    })
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
 })
 
 test('超时、拒绝、卸载和延迟响应均不能覆盖新选择', async () => {

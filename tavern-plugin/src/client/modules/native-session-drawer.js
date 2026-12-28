@@ -566,18 +566,23 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		if (message.type === "checkReveal") {
-			if (pending?.request === message.request && pending.ready) {
-				if (pending.coverToken) {
-					if (coverVisible(pending)) send({ type: "revealReady", request: message.request });
-					else {
-						pending.ready = false;
-						checkCoverVisible(pending);
-					}
-				} else if (targetVisible(pending)) send({ type: "revealReady", request: message.request });
+			// 新版交接协议三态答复：已可见 → revealReady；仍在等待 → revealHold
+			// （原生收到后绝不收起侧栏，等可见性恢复后的 ready 或超时恢复流程）；
+			// 切换失败由既有的 failed + cancelled 通道走恢复。
+			if (pending?.request !== message.request) return;
+			if (pending.ready) {
+				const visible = pending.coverToken ? coverVisible(pending) : targetVisible(pending);
+				if (visible) send({ type: "revealReady", request: message.request });
 				else {
 					pending.ready = false;
-					checkVisible(pending);
+					send({ type: "revealHold", request: message.request });
+					if (pending.coverToken) checkCoverVisible(pending);
+					else checkVisible(pending);
 				}
+			} else {
+				// 已在重新等待可见（上一轮 checkReveal 已重置 ready 并启动轮询），
+				// 不重复挂轮询，只明确告知原生仍在等待。
+				send({ type: "revealHold", request: message.request });
 			}
 			return;
 		}

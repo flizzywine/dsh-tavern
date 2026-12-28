@@ -6,7 +6,9 @@ import path from 'node:path'
 
 // Compile android/native/app/src + one Instrumentation fixture into an isolated
 // test APK and run it on a connected emulator/device via `am instrument`.
-// Never touches the installed dsh-tavern APK.
+// Never touches the installed dsh-tavern APK. One instrumentation run at a time
+// per emulator — parallel instrumented suites steal each other's foreground
+// windows and break visibility/animation assertions.
 export function runAndroidInstrumentation({ repo, tmp, serial, fixtureJava, fixtureClass, okMarker, extraArgs = {} }) {
   const sdk = process.env.ANDROID_HOME || path.join(os.homedir(), 'Android/Sdk')
   const jar = process.env.ANDROID_JAR || path.join(sdk, 'platforms/android-36/android.jar')

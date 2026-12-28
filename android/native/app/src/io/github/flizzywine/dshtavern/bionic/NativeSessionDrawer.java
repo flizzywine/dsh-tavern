@@ -65,11 +65,22 @@ final class NativeSessionDrawer extends FrameLayout {
     private JSONObject deferredList;
     private boolean touchingSessions;
     private boolean sessionFrameReady;
-    private final Runnable revealFallback = () -> {
+    // Fallback NEVER reveals on its own: when the review has not confirmed
+    // visibility, the page may be showing an old session or a blank frame.
+    // Only re-ask checkReveal and keep the list covering the WebView; reveal
+    // happens solely on revealReady (or legacy ready without sceneHandoff),
+    // and the overall timeout runs cancelSelection(true) recovery instead.
+    private final Runnable revealFallback = this::onRevealFallback;
+
+    private void onRevealFallback() {
         int request = revealFallbackRequest;
-        revealFallbackRequest = 0;
-        if (request != 0 && pending == request && !sessionFrameReady) revealSession(request);
-    };
+        if (request != 0 && pending == request && !sessionFrameReady) {
+            channel.send("checkReveal", null, request);
+            postDelayed(revealFallback, 150);
+        } else {
+            revealFallbackRequest = 0;
+        }
+    }
     static final PathInterpolator EASING = new PathInterpolator(.25f, .46f, .28f, 1f);
     private final Runnable timeout = () -> {
         if (pending != 0) {
@@ -270,6 +281,11 @@ final class NativeSessionDrawer extends FrameLayout {
                 });
             }
             if ("revealReady".equals(type) && sceneHandoff) revealSession(data.optInt("request"));
+            if ("revealHold".equals(type)) {
+                // Page explicitly reports "still waiting" (revealHold): keep
+                // polling checkReveal via revealFallback, never reveal early.
+                revealFallbackRequest = pending;
+            }
             if ("failed".equals(type)) {
                 if (sceneHandoff && !sessionFrameReady) cancelledRequest = pending;
                 finish(false);
