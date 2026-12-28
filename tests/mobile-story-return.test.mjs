@@ -135,19 +135,18 @@ test('移动端全屏右栏使用单行底栏，不遮挡保存按钮，桌面�
       const rect = sel => document.querySelector(sel).getBoundingClientRect()
       return {
         strip: rect('[data-dockkit-strip]'), back: rect('[data-sidebar-right-toggle]'),
-        tab: rect('[role="tab"]'), counter: rect('[data-dsh-mobile-tab-switcher]'),
+        tab: rect('[role="tab"]'), add: rect('[data-dsh-dock-action]'),
         save: rect('#bottom-action'), pet: getComputedStyle(document.querySelector('#desktop-pet-stage')).zIndex,
       }
     })
     assert.equal(m.strip.bottom, 640)
-    assert.equal(m.strip.height, 40)
+    assert.equal(m.strip.height, 56)
     assert.ok(m.save.bottom <= m.strip.top)
-    assert.ok(m.back.right <= m.tab.left && m.tab.right <= m.counter.left + 1)
+    assert.ok(m.tab.right <= m.add.left + 1 && m.add.right <= m.back.left + 1 && m.back.right >= width - 6)
     assert.equal(m.pet, '0')
     await mobile.locator('#bottom-action').tap({ timeout: 2000 })
-    await mobile.locator('[data-dsh-mobile-tab-switcher]').tap({ timeout: 2000 })
-    assert.equal(await mobile.locator('.dsh-tavern-mobile-tab-item').count(), 1)
-    await mobile.keyboard.press('Escape')
+    assert.equal(await mobile.locator('[data-dsh-dock-action]').innerText(), '新建')
+    assert.equal(await mobile.locator('[data-dsh-mobile-tab-switcher]').count(), 0)
   }
   await mobile.setViewportSize({ width: 1100, height: 800 })
   await mobile.waitForSelector('[data-dsh-phone-dock]', { state: 'detached' })
@@ -475,14 +474,14 @@ test('Android APK MainActivity 在历史为空时通过兜底脚本关闭展开�
   assert.match(mainActivitySrc, /evaluateJavascript\(BACK_FALLBACK_JS/, 'canGoBack() 为 false 时应先询问页面是否消费返回键')
 })
 
-test('手机底栏可直接关闭当前标签，默认和纸感皮肤下总览、关闭、新建均可点击', { timeout: 60000 }, async t => {
+test('手机底栏可直接关闭当前标签，默认和纸感皮肤下关闭、新建和返回均可点击', { timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
 
   // 使用 DSH 0.3 dockkit + sidebar-right 宿主样式与本地内置 dsh-web-mobile 真实 BASE_CSS + LAYOUT_CSS：
   // 确认本地 dsh-web-mobile 直接保留全屏右侧栏（width: 100%, z-index: 40, 无 hit 遮罩拦截），
-  // 当前标签直接用宿主关闭按钮，总览仍可转交关闭和新建操作。
+  // 当前标签直接用宿主关闭按钮，常驻新建和返回入口。
   const mobileClient = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
   const mobileBaseCss = mobileClient.match(/(?:var|const|exports\.)\s*BASE_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
   const mobileLayoutCss = mobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
@@ -593,35 +592,36 @@ test('手机底栏可直接关闭当前标签，默认和纸感皮肤下总览�
       const tabBox = active.getBoundingClientRect()
       const titleBox = active.querySelector('[data-dockkit-tab-title]').getBoundingClientRect()
       const visibleCloseCount = [...document.querySelectorAll('[data-dockkit-tab-close]')].filter(el => el.getClientRects().length).length
-      const counter = hit(document.querySelector('[data-dsh-mobile-tab-switcher]'))
-      const menu = document.querySelector('[data-dsh-mobile-tab-popover]')
-      const close = hit(menu.querySelector('[data-active] .dsh-tavern-mobile-tab-item-close'))
-      const add = hit(menu.querySelector('.dsh-tavern-mobile-tab-popover-add'))
+      const add = hit(document.querySelector('[data-dsh-dock-action="add"]'))
+      const back = hit(document.querySelector('[data-sidebar-right-toggle]'))
+      const rail = document.querySelector('[data-dockkit-strip-tabs]')
+      const overflow = rail.scrollWidth - rail.clientWidth
       return {
         panelX: Math.round(panel.left),
         panelW: Math.round(panel.width),
         centerTransform: getComputedStyle(document.querySelector('.host_centerCol')).transform,
-        counter, close, add, hitClicks, addClicks, closeClicks, direct, tabBox, titleBox, visibleCloseCount,
+        back, overflow, add, hitClicks, addClicks, closeClicks, direct, tabBox, titleBox, visibleCloseCount,
       }
     })
     const label = `${cfg.vw}px/${cfg.skin}/${cfg.tabs.join('+')}`
     assert.equal(res.panelX, 0, `${label}: 右侧全屏面板应从左缘 0 开始，实际 ${res.panelX}`)
     assert.equal(res.panelW, cfg.vw, `${label}: 右侧全屏面板应占满 ${cfg.vw}px，实际 ${res.panelW}`)
     assert.equal(res.centerTransform, 'none', `${label}: 右侧全屏展开时正文列不应偏移缩放`)
-    assert.ok(Math.abs(res.counter.bottom - 844) <= 1, label)
+    assert.ok(Math.abs(res.back.bottom - 840) <= 1, label)
+    assert.ok(res.overflow <= 1, label)
     assert.equal(res.visibleCloseCount, 1, label)
     assert.ok(res.direct.width >= 40 && res.direct.height >= 40, label)
-    assert.ok(res.titleBox.right <= res.direct.left && res.direct.right <= res.counter.left + 1, label)
+    assert.ok(res.titleBox.right <= res.direct.left && res.direct.right <= res.add.left + 1, label)
     assert.ok(res.tabBox.left + res.tabBox.width / 2 < res.direct.left, label + ' 标签中心不应落入关闭区')
-    assert.ok(res.close.bottom <= res.add.top && res.add.bottom <= 844, label)
+    assert.ok(res.add.right <= res.back.left + 1 && res.back.right >= cfg.vw - 6, label)
     assert.equal(res.hitClicks, 0, `${label}: 点击 + 和 × 不应触发 hit 遮罩退出右侧栏`)
     assert.equal(res.addClicks, 1, `${label}: 点击 + 应触发新建标签`)
-    assert.equal(res.closeClicks, 2, `${label}: 底栏和总览的 × 应各触发一次宿主关闭`)
+    assert.equal(res.closeClicks, 1, `${label}: × 应触发一次宿主关闭`)
     await ctx.close()
   }
 })
 
-test('移动端标签简称、底部总览切换、关闭、新建与返回键收起', { timeout: 60000 }, async t => {
+test('移动端保留已恢复的桌面标签和状态图标，常驻新建替代总览', { timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
@@ -740,16 +740,7 @@ test('移动端标签简称、底部总览切换、关闭、新建与返回键�
       const stop = window.__installTabStrip({ view: window, doc: document, narrow })
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
 
-      const stripRect = stripTabs.getBoundingClientRect()
-      const tabs = Array.from(stripTabs.querySelectorAll('[role="tab"]'))
-      const fullyVisibleCount = tabs.filter(el => {
-        const r = el.getBoundingClientRect()
-        return r.left >= stripRect.left - 1 && r.right <= stripRect.right + 1
-      }).length
-      const partiallyVisibleCount = tabs.filter(el => {
-        const r = el.getBoundingClientRect()
-        return r.right > stripRect.left + 8 && r.left < stripRect.right - 8
-      }).length
+      const tabs = Array.from(stripTabs.querySelectorAll('[role=tab]'))
       const activeCs = getComputedStyle(tabs[2])
       const activeFontSize = activeCs.fontSize
       const activeHeight = Math.round(tabs[2].getBoundingClientRect().height)
@@ -757,109 +748,155 @@ test('移动端标签简称、底部总览切换、关闭、新建与返回键�
       const decorativeIconDisplay = getComputedStyle(tabs[1].querySelector('[data-sidebar-right-tab] > [aria-hidden="true"]')).display
       const labels = tabs.map(tab => tab.dataset.dshTabLabel)
 
-      const switcher = document.querySelector('[data-dsh-mobile-tab-switcher]')
-      const switcherCount = switcher?.querySelector('.dsh-tavern-mobile-tab-count')?.textContent
-      const switcherHidden = switcher?.hidden
-
-      // 打开底部总览
-      switcher.click()
-      const popover = document.querySelector('[data-dsh-mobile-tab-popover]')
-      const rowTitles = Array.from(popover.querySelectorAll('.dsh-tavern-mobile-tab-item-label')).map(el => el.textContent)
-      const hasErrorBadge = Boolean(popover.querySelector('.dsh-tavern-mobile-tab-item-state[data-state="error"]'))
-
-      // 在底部总览里直接关闭一个非激活标签（预设管理器），弹层保持打开并刷新数量
-      popover.querySelectorAll('.dsh-tavern-mobile-tab-item-close')[4].click()
-      await new Promise(r => setTimeout(r, 70))
-      const countAfterClose = switcher.querySelector('.dsh-tavern-mobile-tab-count').textContent
-      const popoverStillOpenAfterClose = Boolean(document.querySelector('[data-dsh-mobile-tab-popover]'))
-
-      // 点击「本局对话设置」切换激活并自动收起弹层
-      document.querySelectorAll('[data-dsh-mobile-tab-popover] .dsh-tavern-mobile-tab-item-main')[3].click()
-      const popoverClosedAfterPick = !document.querySelector('[data-dsh-mobile-tab-popover]')
-      const pickedActive = document.querySelector('[data-dockkit-tab="t3"]').getAttribute('aria-selected') === 'true'
-
-      // 再次打开并用 Escape 收起
-      switcher.click()
-      const reopened = Boolean(document.querySelector('[data-dsh-mobile-tab-popover]'))
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-      const closedByEscape = !document.querySelector('[data-dsh-mobile-tab-popover]')
-
-      // 再次打开并点击「+ 新建」委托到宿主 addTab
-      switcher.click()
-      document.querySelector('[data-dsh-mobile-tab-popover] .dsh-tavern-mobile-tab-popover-add').click()
-      const closedByAdd = !document.querySelector('[data-dsh-mobile-tab-popover]')
-
-      // 只剩一个标签时也可以通过总览新建和关闭。
-      for (const el of Array.from(stripTabs.querySelectorAll('[role="tab"]')).slice(1)) el.remove()
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-      const single = !switcher.hidden && switcher.textContent === '1' && !addBtn.getClientRects().length
-
-      // 两个标签时也应保留总览入口。手机首栏经常只能完整显示两项，
-      // 入口必须从第二项开始可用，才能继续切换后面的打开标签。
-      const secondTab = document.querySelector('[data-dockkit-strip-tabs] [role="tab"]')
-      const secondTabSlot = secondTab?.nextElementSibling
-      const thirdTab = document.createElement('div')
-      thirdTab.setAttribute('role', 'tab')
-      thirdTab.setAttribute('aria-selected', 'false')
-      thirdTab.setAttribute('data-dockkit-tab', 't2')
-      thirdTab.innerHTML = '<span data-dockkit-tab-title>酒馆状态</span><button type="button" data-dockkit-tab-close>×</button>'
-      stripTabs.append(thirdTab)
-      if (secondTabSlot?.classList.contains('host_slot')) stripTabs.append(secondTabSlot)
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-      const twoTabSwitcher = document.querySelector('[data-dsh-mobile-tab-switcher]')
-      const twoTabSwitcherVisible = Boolean(twoTabSwitcher && !twoTabSwitcher.hidden)
-      const twoTabSwitcherCount = twoTabSwitcher?.querySelector('.dsh-tavern-mobile-tab-count')?.textContent
-
+      const add = document.querySelector('[data-dsh-dock-action]')
+      add.click()
+      tabs[3].click()
+      const picked = tabs[3].getAttribute('aria-selected')
       stop()
       return {
-        fullyVisibleCount,
-        partiallyVisibleCount,
-        fontSize: activeFontSize,
-        height: activeHeight,
-        errorIconDisplay,
-        decorativeIconDisplay,
-        labels,
-        switcherHidden,
-        switcherCount,
-        rowTitles,
-        hasErrorBadge,
-        closedIds,
-        countAfterClose,
-        popoverStillOpenAfterClose,
-        popoverClosedAfterPick,
-        pickedActive,
-        reopened,
-        closedByEscape,
-        addCount,
-        closedByAdd,
-        single,
-        twoTabSwitcherVisible,
-        twoTabSwitcherCount,
+        fontSize: activeFontSize, height: activeHeight, errorIconDisplay, decorativeIconDisplay,
+        labels, closedIds, picked, addCount, cleaned: !add.isConnected,
       }
     })
-
     assert.equal(res.fontSize, '12px')
-    assert.equal(res.height, 40)
+    assert.equal(res.height, 48)
     assert.notEqual(res.errorIconDisplay, 'none', skin)
     assert.notEqual(res.decorativeIconDisplay, 'none', skin)
-    assert.deepEqual(res.labels, ['状态', '书库', 'RunningHub', '设置', '预设管'])
-    assert.equal(res.fullyVisibleCount, 5, skin)
-    assert.equal(res.switcherHidden, false, `${skin}: 多标签时应显示计数切换按钮`)
-    assert.equal(res.switcherCount, '5', `${skin}: 计数按钮应显示 5`)
-    assert.deepEqual(res.rowTitles, ['酒馆状态', '世界书库', 'RunningHub', '本局对话设置', '预设管理器'])
-    assert.equal(res.hasErrorBadge, true, `${skin}: 底部总览应保留异常状态标记`)
-    assert.deepEqual(res.closedIds, ['t4'], `${skin}: 在总览里点关闭应触发对应非激活标签的关闭`)
-    assert.equal(res.countAfterClose, '4', `${skin}: 关闭后计数应实时更新为 4`)
-    assert.equal(res.popoverStillOpenAfterClose, true, `${skin}: 连续管理关闭后总览应保持展开`)
-    assert.equal(res.popoverClosedAfterPick, true, `${skin}: 选中标签后总览应收起`)
-    assert.equal(res.pickedActive, true, `${skin}: 选中标签应切换激活`)
-    assert.equal(res.reopened, true)
-    assert.equal(res.closedByEscape, true, `${skin}: 按 Escape 应收起总览`)
-    assert.equal(res.addCount, 1, `${skin}: 点击总览里的「+ 新建」应触发宿主新建标签`)
-    assert.equal(res.closedByAdd, true)
-    assert.equal(res.single, true)
-    assert.equal(res.twoTabSwitcherVisible, true, `${skin}: 两个标签时也应显示计数切换按钮`)
-    assert.equal(res.twoTabSwitcherCount, '2', `${skin}: 两个标签时计数按钮应显示 2`)
+    assert.deepEqual(res.labels, ['状态', '书库', 'Runni', '设置', '预设管'])
+    assert.deepEqual(res.closedIds, [])
+    assert.equal(res.picked, 'true')
+    assert.equal(res.addCount, 1)
+    assert.equal(res.cleaned, true)
     await ctx.close()
   }
+})
+
+test('手机右栏重挂标签条时，开始页可取消，新开第五页才关闭最早一页，最后一页替换为开始', async t => {
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true })
+  page.setDefaultTimeout(3000)
+  await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
+    <body class="dsh-tavern-shell-active">
+      <div data-sidebar-right-panel="fullscreen" data-sidebar-right-open data-sidebar-right-session="a">
+        <div data-dockkit-pane="p" style="position:fixed;inset:auto 0 0"></div>
+      </div>`)
+  await page.addStyleTag({ content: css + '\n' + themeCss })
+  await page.addScriptTag({ content: stripScript + '\nwindow.install = installTavernPhoneTabStrip' })
+  await page.evaluate(() => {
+    const root = document.querySelector('[data-sidebar-right-panel]')
+    const pane = root.firstElementChild
+    const tabs = new Map()
+    // The host inventories tabs in creation order, independently of strip slots.
+    const slots = []
+    let active, sequence = 0
+    const panel = {
+      mounted: { getSnapshot: () => 'a' },
+      tabsIn: () => Array.from(tabs.values()),
+      actionsFor: () => ({
+        placeTab(session, id, paneId, slot) {
+          if (session !== 'a' || paneId !== 'p') throw new Error('wrong pane')
+          slots.splice(slots.indexOf(id), 1)
+          slots.splice(slot, 0, id)
+          render()
+        },
+      }),
+      active: () => tabs.get(active),
+      focus(id) { active = id; render() },
+      close(id) {
+        tabs.delete(id)
+        slots.splice(slots.indexOf(id), 1)
+        if (!tabs.size) root.removeAttribute('data-sidebar-right-open')
+        if (active === id) active = Array.from(tabs.keys()).at(-1)
+        render()
+      },
+      openTab(kind, { replaceTab } = {}) {
+        const existing = panel.tabsIn().find(t => t.kind === kind)
+        if (existing) return panel.focus(existing.id)
+        if (replaceTab) tabs.delete(replaceTab)
+        const id = 't' + ++sequence
+        tabs.set(id, { id, kind, contentId: 'sidebar://' + kind })
+        if (replaceTab) slots.splice(slots.indexOf(replaceTab), 1, id)
+        else slots.push(id)
+        panel.focus(id)
+      },
+    }
+    // DockKit renders the selected tab's own strip, replacing all previous nodes.
+    function render() {
+      pane.innerHTML = `<div data-dockkit-strip="p" style="display:flex">
+        <div data-dockkit-strip-tabs style="display:flex">${slots.map(id => tabs.get(id)).map(({ id, kind }) =>
+          `<div role="tab" data-dockkit-tab="${id}" aria-selected="${id === active}">
+            <span data-dockkit-tab-title>${kind}</span><button data-dockkit-tab-close>×</button>
+          </div>`).join('')}</div>
+        <button data-dockkit-add-tab>+</button><button data-sidebar-right-toggle></button>
+      </div>`
+      pane.querySelector('[data-dockkit-add-tab]').onclick = () => panel.openTab('guide')
+      for (const el of pane.querySelectorAll('[role=tab]')) el.onclick = () => panel.focus(el.dataset.dockkitTab)
+    }
+    for (const title of ['酒馆状态', '世界书库', '预设', '人设管理']) panel.openTab(title)
+    panel.focus('t2')
+    window.pickPage = kind => panel.openTab(kind, { replaceTab: active })
+    window.members = () => slots.map(id => tabs.get(id).kind)
+    window.install({ view: window, doc: document, narrow: matchMedia('(max-width: 767px)'), panel })
+  })
+  const members = () => page.evaluate(() => window.members())
+  const initial = await members()
+  const add = page.locator('[data-dsh-dock-action=add]')
+  const cancel = page.locator('[data-dsh-dock-action=cancel]')
+  const close = page.locator('[aria-selected=true] [data-dockkit-tab-close]')
+  const undo = page.locator('.dsh-dock-notice button')
+  const selected = page.locator('[aria-selected=true] [data-dockkit-tab-title]')
+  await add.tap()
+  await cancel.waitFor()
+  assert.equal(await page.locator('[role=tab]:visible').count(), 4)
+  assert.match(await page.locator('.dsh-dock-notice').innerText(), /酒馆状态/)
+  await cancel.tap()
+  await add.waitFor()
+  assert.deepEqual(await members(), initial)
+  assert.equal(await selected.innerText(), '世界书库')
+  await add.tap()
+  await cancel.waitFor()
+  await page.evaluate(() => window.pickPage('酒馆状态'))
+  await add.waitFor()
+  assert.deepEqual(await members(), initial)
+  await add.tap()
+  await cancel.waitFor()
+  await page.evaluate(() => window.pickPage('剧情罗盘'))
+  await undo.waitFor()
+  assert.deepEqual(await members(), [...initial.slice(1), '剧情罗盘'])
+  await undo.tap()
+  await page.waitForFunction(() => window.members().includes('酒馆状态'))
+  assert.deepEqual(await members(), initial)
+  assert.equal(await selected.innerText(), '酒馆状态')
+  // Undo of a manual close must put a middle tab back in its slot, too.
+  await page.locator('[role=tab]').nth(1).tap()
+  await close.tap()
+  await undo.waitFor()
+  assert.deepEqual(await members(), ['酒馆状态', '预设', '人设管理'])
+  await undo.tap()
+  await add.waitFor()
+  assert.deepEqual(await members(), initial)
+  assert.equal(await selected.innerText(), '世界书库')
+  // The oldest reopened tab has a fresh id but is still the next to go.
+  await add.tap()
+  await cancel.waitFor()
+  assert.match(await page.locator('.dsh-dock-notice').innerText(), /酒馆状态/)
+  await page.evaluate(() => window.pickPage('剧情罗盘'))
+  await undo.waitFor()
+  assert.deepEqual(await members(), [...initial.slice(1), '剧情罗盘'])
+  await undo.tap()
+  await add.waitFor()
+  assert.deepEqual(await members(), initial)
+  assert.equal(await selected.innerText(), '世界书库')
+  for (let left = 3; left >= 0; left--) {
+    await close.tap()
+    await page.waitForFunction(n => window.members().filter(t => t !== 'guide').length === n, left)
+  }
+  await page.locator('[data-sidebar-right-open] [data-dsh-dock-action=search]').waitFor()
+  assert.deepEqual(await members(), ['guide'])
+  await undo.tap()
+  await add.waitFor()
+  assert.equal((await members()).length, 1)
+  assert.notEqual((await members())[0], 'guide')
 })

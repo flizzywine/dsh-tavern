@@ -2021,21 +2021,6 @@ button[aria-label*="子智能体"]::before {
     height: 24px !important;
     opacity: 1 !important;
   }
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dsh-mobile-tab-switcher] {
-    border-color: var(--border) !important;
-    background: var(--bg-sunken) !important;
-    color: var(--text-secondary) !important;
-  }
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dsh-mobile-tab-switcher][aria-expanded="true"] {
-    border-color: var(--accent-ring) !important;
-    background: var(--accent-soft) !important;
-    color: var(--accent) !important;
-  }
-  body.dsh-tavern-shell-active .dsh-tavern-mobile-tab-popover {
-    background: var(--bg-raised) !important;
-    border-color: var(--border) !important;
-    color: var(--text-primary) !important;
-  }
 }
 
 

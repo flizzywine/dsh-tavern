@@ -825,7 +825,7 @@ test('宿主标签栏实测：顶部视图下划线滑动与淡入、右侧 Dock
   }
 })
 
-test('移动端 390×844 实测：Dockkit 宽度变化不打断滑块、顶部视图、设置横向导航、多标签弹层、行动建议与 MVU 变量滑块', async t => {
+test('移动端 390×844 实测：Dockkit 宽度变化不打断滑块、顶部视图、设置横向导航、行动建议与 MVU 变量滑块', async t => {
   const { BASE_CSS } = await import('../tavern-plugin/packages/dsh-web-mobile/src/client/styles/base.css.ts')
   const { LAYOUT_CSS } = await import('../tavern-plugin/packages/dsh-web-mobile/src/client/styles/layout.css.ts')
   const reactBundle = await bundleReactBrowserRuntime()
@@ -1062,23 +1062,9 @@ test('移动端 390×844 实测：Dockkit 宽度变化不打断滑块、顶部�
   assert.equal(navCheck.paneEnter, 'true')
   assert.equal(navCheck.paneAnim, 'dsh-mode-fade-in')
 
-  // 3. 移动端多标签下拉总览弹层进退场
-  const popCheck = await page.evaluate(() => {
-    const btn = document.querySelector('[data-dsh-mobile-tab-switcher]')
-    btn.click()
-    const pop = document.querySelector('[data-dsh-mobile-tab-popover]')
-    const openAnim = pop ? getComputedStyle(pop).animationName : ''
-    btn.click()
-    const queryAfterClose = Boolean(document.querySelector('[data-dsh-mobile-tab-popover]'))
-    const leavingEl = document.querySelector('.dsh-tavern-mobile-tab-popover[data-leaving="true"]')
-    const closeAnim = leavingEl ? getComputedStyle(leavingEl).animationName : ''
-    return { openAnim, queryAfterClose, hasLeaving: Boolean(leavingEl), closeAnim }
-  })
-  assert.equal(popCheck.openAnim, 'dsh-mobile-tab-pop-in')
-  assert.equal(popCheck.queryAfterClose, false, '关闭瞬间应同步移除 data-dsh-mobile-tab-popover 属性')
-  assert.equal(popCheck.hasLeaving, true, '退场期间应标记 data-leaving="true"')
-  assert.equal(popCheck.closeAnim, 'dsh-mobile-tab-pop-out')
-  await page.waitForFunction(() => !document.querySelector('.dsh-tavern-mobile-tab-popover'))
+  // 3. 切换时常驻新建按钮不随滑块一起移位
+  assert.equal(await page.locator('[data-dsh-dock-action="add"]').count(), 1)
+  assert.equal(await page.locator('[data-dsh-mobile-tab-switcher]').count(), 0)
 
   // 4. 行动建议视角 Tab 与 MVU 变量编辑 Tab 滑动指示器
   const tavernTabCheck = await page.evaluate(async () => {
@@ -1106,26 +1092,17 @@ test('移动端 390×844 实测：Dockkit 宽度变化不打断滑块、顶部�
   // 5. 减弱动效 data-dsh-motion="reduced" 覆盖全部新增动效
   await page.evaluate(() => document.documentElement.setAttribute('data-dsh-motion', 'reduced'))
   const reducedCheck = await page.evaluate(async () => {
-    const btn = document.querySelector('[data-dsh-mobile-tab-switcher]')
-    btn.click()
-    const popAnim = getComputedStyle(document.querySelector('[data-dsh-mobile-tab-popover]')).animationName
-    btn.click()
-    const leavingExists = Boolean(document.querySelector('.dsh-tavern-mobile-tab-popover'))
     const navList = document.querySelector('.VOzbGW_navList')
     const btns = Array.from(navList.querySelectorAll('button'))
     btns[2].removeAttribute('aria-current')
     btns[1].setAttribute('aria-current', 'true')
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
     return {
-      popAnim,
-      leavingExists,
       navDur: getComputedStyle(navList.querySelector('[data-dsh-host-tab-indicator]')).transitionDuration,
       qDur: getComputedStyle(document.querySelector('.dsh-tavern-question-tabs .dsh-sliding-indicator')).transitionDuration,
       mDur: getComputedStyle(document.querySelector('.dsh-mvu-tabs .dsh-sliding-indicator')).transitionDuration,
     }
   })
-  assert.equal(reducedCheck.popAnim, 'none')
-  assert.equal(reducedCheck.leavingExists, false, '减弱动效下弹层关闭应直接移除')
   assert.equal(reducedCheck.navDur, '0s')
   assert.equal(reducedCheck.qDur, '0s')
   assert.equal(reducedCheck.mDur, '0s')
