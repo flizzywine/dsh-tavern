@@ -718,10 +718,10 @@ body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea
 /* 回到最新 (jump-latest.js, mounted in the composer's overlay anchor) sits in the
    composer's top-right corner instead of over the last lines of the story, and only while scrolled away from the newest
    message; while it shows, the input's first line wraps before it. The host's own 回到底部 is replaced. */
-.fork-chat-jump-latest { position: absolute; top: 10px; right: 14px; z-index: 2; display: block; width: 36px; height: 36px; pointer-events: none; }
-.fork-chat-jump-latest > .fork-jump-latest { pointer-events: auto; }
-[data-composer-card]:has(.fork-jump-latest[data-shown]) [contenteditable] { padding-right: 46px; }
-[data-composer-card]:has(.fork-jump-latest[data-shown]) [class*="_placeholder"] { padding-right: 38px; }
+.fork-chat-jump-latest { position: absolute; top: 10px; right: 14px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; pointer-events: none; }
+.fork-chat-jump-latest > * { pointer-events: auto; }
+[data-composer-card]:has(.fork-chat-jump-latest button) [contenteditable] { padding-right: 46px; }
+[data-composer-card]:has(.fork-chat-jump-latest button) [class*="_placeholder"] { padding-right: 38px; }
 /* 输入座位顶缘那条 36px 淡出遮罩（宿主 .composerSeat 的 linear-gradient：transparent → 实色底）会把滚到
    座位下面的最后一行正文涂成半透明，看上去像输入框上方的浮层图标挡住了那一行。座位自身没有实色背景，
    关掉渐变后内容只是正常滚到卡片后面，文字不再被“吃掉”一行。桌面与手机同一条规则，表现一致。 */

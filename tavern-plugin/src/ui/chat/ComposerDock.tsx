@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Dropdown, Icon, Popover, SelectionBar, Stack } from '@dsh-tavern/ui'
+import { Alert, Button, Dropdown, Icon, IconButton, Popover, SelectionBar, Stack } from '@dsh-tavern/ui'
 import { command, errorText, type StoryRowLike } from './adapter'
 import { TurnActionPanel, type ChatActions, type TurnAction } from './TurnActionBar'
 import { CompactionStatusBannerUi, type CompactionStatusBannerUiProps } from './CompactionNodes'
@@ -101,9 +101,7 @@ export function ChatJumpLatestUi({
   if (!visible) return null
   return (
     <TavernUiRoot>
-      <Button pill size="sm" variant="secondary" onClick={onJump}>
-        {label}
-      </Button>
+      <IconButton name="arrowDown" label={label} pill size="md" variant="secondary" onClick={onJump} />
     </TavernUiRoot>
   )
 }

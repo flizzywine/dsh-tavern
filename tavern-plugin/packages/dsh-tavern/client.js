@@ -62,6 +62,356 @@ __export(client_exports, {
 module.exports = __toCommonJS(client_exports);
 var import_react15 = __toESM(require("react"), 1);
 
+// node_modules/@dsh-tavern/ui/dist/components/TavernGlyphs.js
+var import_jsx_runtime = require("react/jsx-runtime");
+var paper = "#DDE3E8";
+var gray = "#AAB2BF";
+var slate = "#6A6F7F";
+var ink = "#324350";
+var blue = "#4CC3FA";
+var gold = "#FBCD2C";
+var pink = "#FF7D95";
+var green = "#3BCE4A";
+var tavernGlyphs = {
+  tavernStatus: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", { strokeWidth: "4", strokeLinecap: "round", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: slate, d: "M3.75 18.75A9.5 9.5 0 0 1 3.75 9.25" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: gray, d: "M6.75 6.08A9.5 9.5 0 0 1 14.3 4.78" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: blue, d: "M18.32 6.9A9.5 9.5 0 0 1 20.23 18.75" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: slate, d: "M10.25 12.62 16.14 8.4c.65-.47 1.41.2.99.92l-3.06 6.6a2.6 2.6 0 1 1-3.82-3.3Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "11.7", cy: "14.8", r: "1", fill: "white" })
+  ] }),
+  sessionSettings: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", { fill: slate, children: [
+      [0, 45, 90, 135].map((angle) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+        "rect",
+        {
+          transform: `rotate(${angle} 12 12)`,
+          x: "9.5",
+          y: "1",
+          width: "5",
+          height: "22",
+          rx: "1.2"
+        },
+        angle
+      )),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "9" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "6.25", fill: paper }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "4.25", fill: blue })
+  ] }),
+  characterCards: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "6", y: "2", width: "15", height: "19", rx: "2", transform: "rotate(10 13.5 11.5)", fill: gray }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "2", y: "4", width: "16", height: "19", rx: "2", fill: gold }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "10", cy: "11", r: "3.25", fill: "white" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: "white", d: "M4.5 19c0-2 2.5-3.6 5.5-3.6s5.5 1.6 5.5 3.6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z" })
+  ] }),
+  worldBooks: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: slate,
+        d: "M1 6.75c0-.7.55-1.25 1.25-1.25h19.5c.7 0 1.25.55 1.25 1.25V19c0 .7-.55 1.25-1.25 1.25-3.6 0-6.3.25-8.8 1.53a2.1 2.1 0 0 1-1.9 0c-2.5-1.28-5.2-1.53-8.8-1.53C1.55 20.25 1 19.7 1 19Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: paper,
+        d: "M3 3.5c0-.7.55-1.25 1.25-1.22C7.2 2.4 9.8 3.04 12 4.64v15c-2.15-1.52-4.85-2.22-7.85-2.35A1.2 1.2 0 0 1 3 16.1Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: blue,
+        d: "M21 3.5c0-.7-.55-1.25-1.25-1.22C16.8 2.4 14.2 3.04 12 4.64v15c2.15-1.52 4.85-2.22 7.85-2.35A1.2 1.2 0 0 0 21 16.1Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: "white",
+        d: "M16.18 6.55q.32-1.1.64 0c.48 1.85 1.12 2.53 2.62 3.08q.94.37 0 .74c-1.5.55-2.14 1.23-2.62 3.08q-.32 1.1-.64 0c-.48-1.85-1.12-2.53-2.62-3.08q-.94-.37 0-.74c1.5-.55 2.14-1.23 2.62-3.08Z"
+      }
+    )
+  ] }),
+  presets: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: slate,
+        d: "m2 15 9-4.7a2.2 2.2 0 0 1 2 0l9 4.7a1.35 1.35 0 0 1 0 2.4l-9 4.8a2.2 2.2 0 0 1-2 0l-9-4.8A1.35 1.35 0 0 1 2 15Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: paper,
+        d: "m2 10.8 9-4.7a2.2 2.2 0 0 1 2 0l9 4.7a1.35 1.35 0 0 1 0 2.4L13 18a2.2 2.2 0 0 1-2 0l-9-4.8a1.35 1.35 0 0 1 0-2.4Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: blue,
+        d: "m2 6.6 9-4.7a2.2 2.2 0 0 1 2 0l9 4.7a1.35 1.35 0 0 1 0 2.4l-9 4.8a2.2 2.2 0 0 1-2 0L2 9a1.35 1.35 0 0 1 0-2.4Z"
+      }
+    )
+  ] }),
+  personas: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: slate, d: "M10 1.5c3.2 0 5 2.1 5 5.1 0 3.2-2.3 6-5 6s-5-2.8-5-6c0-3 1.8-5.1 5-5.1Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: slate,
+        d: "M2.5 21.5c-.85 0-1.5-.6-1.4-1.45.35-3.35 4.15-6.05 8.9-6.05 1.73 0 3.05.28 4.35.8l-2.85 2.85q-.55.55-.72 1.3l-.6 2.55Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", { transform: "translate(12 22.35) rotate(45) scale(1.05)", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: gold, d: "M-2.25-10H2.25V-2.8L.54-.36Q0 .36-.54-.36L-2.25-2.8Z" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: gray, d: "M-2.25-11.25v-1.25q0-1.5 1.5-1.5h1.5q1.5 0 1.5 1.5v1.25Z" })
+    ] })
+  ] }),
+  guideLibrary: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "3", y: "2", width: "18", height: "20", rx: "2", fill: slate }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: paper, d: "M7 2h12q2 0 2 2v16q0 2-2 2H7Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: pink, d: "M13 2h5v9l-2.5-1.8L13 11Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: slate, strokeWidth: "2", strokeLinecap: "round", d: "M10 14h7m-7 3.5h4" })
+  ] }),
+  cardMemory: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "2", y: "2", width: "16", height: "20", rx: "2.5", fill: gray }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M6 7h8m-8 4h4", stroke: "white", strokeLinecap: "round", strokeWidth: "2" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "16.5", cy: "16.5", r: "6.5", fill: blue }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        d: "M16.5 13v3.5l2.5 1.5",
+        stroke: "white",
+        strokeWidth: "2",
+        strokeLinecap: "round",
+        strokeLinejoin: "round"
+      }
+    )
+  ] }),
+  regexLibrary: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "1.5", y: "3.5", width: "21", height: "17", rx: "3", fill: slate }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "6", cy: "16", r: "2", fill: gold }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        stroke: blue,
+        strokeWidth: "2.4",
+        strokeLinecap: "round",
+        d: "M14.5 7v9m-3.9-6.75 7.8 4.5m0-4.5-7.8 4.5"
+      }
+    )
+  ] }),
+  scriptLibrary: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "4", y: "2", width: "17", height: "20", rx: "2.5", fill: gold }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: slate, strokeWidth: "2.5", strokeLinecap: "round", d: "M2.5 7H6m-3.5 5H6m-3.5 5H6" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: "white", d: "M10 8.6q0-1.45 1.3-.75l6.1 3.4q1.3.75 0 1.5l-6.1 3.4Q10 16.85 10 15.4Z" })
+  ] }),
+  skillLibrary: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "2", y: "2", width: "16", height: "20", rx: "2.5", fill: gray }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M6 7h8m-8 4h4", stroke: "white", strokeWidth: "2", strokeLinecap: "round" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: gold,
+        d: "M16 10q.5-1.6 1 0c.8 3.5 2 4.7 5.5 5.5q1.6.5 0 1c-3.5.8-4.7 2-5.5 5.5q-.5 1.6-1 0c-.8-3.5-2-4.7-5.5-5.5q-1.6-.5 0-1c3.5-.8 4.7-2 5.5-5.5Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: pink, d: "M8 15q.5 3 3 3.5Q8.5 19 8 22q-.5-3-3-3.5Q7.5 18 8 15Z" })
+  ] }),
+  stageSettings: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "1", y: "2.5", width: "22", height: "17", rx: "2.5", fill: slate }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M6 7v8m6-8v8m6-8v8", stroke: paper, strokeWidth: "2", strokeLinecap: "round" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "6", cy: "10", r: "2.5", fill: blue }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "14", r: "2.5", fill: gold }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "18", cy: "8", r: "2.5", fill: pink }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "6", y: "20.5", width: "12", height: "2", rx: "1", fill: slate })
+  ] }),
+  stageAssets: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "3", y: "3", width: "18", height: "16", rx: "2", fill: paper }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "15.5", cy: "7.5", r: "2.5", fill: gold }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: green, d: "m3 14 5.3-6q.7-.8 1.4 0l5.3 6 3-3 3 3v4H3Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: slate, d: "M1 13h6l2 3h6l2-3h6v7q0 2-2 2H3q-2 0-2-2Z" })
+  ] }),
+  stageEngine: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        stroke: gray,
+        strokeWidth: "2.4",
+        strokeLinecap: "round",
+        d: "M7 2v20M12 2v20M17 2v20M2 7h20M2 12h20M2 17h20"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "4", y: "4", width: "16", height: "16", rx: "2.5", fill: slate }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: gold, d: "M13 5.8 7.5 13h4L10 18.2l6.5-8h-4Z" })
+  ] }),
+  fateDice: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: blue,
+        d: "M11 1.32a2 2 0 0 1 2 0l8 4.6a2 2 0 0 1 1 1.74v8.68a2 2 0 0 1-1 1.74l-8 4.6a2 2 0 0 1-2 0l-8-4.6a2 2 0 0 1-1-1.74V7.66a2 2 0 0 1 1-1.74Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: "#0077FA",
+        d: "M2 16.34 6.5 15h11l4.5 1.34a2 2 0 0 1-1 1.74l-8 4.6a2 2 0 0 1-2 0l-8-4.6a2 2 0 0 1-1-1.74Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: "white", opacity: ".30", d: "m2.4 6.45 9.6-.95 9.6.95L17.5 15 12 22.95 6.5 15Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: blue, d: "m12 5.5 5.5 9.5h-11Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        stroke: "white",
+        strokeWidth: "1.05",
+        strokeLinejoin: "round",
+        d: "M12 1.1v4.4M2.4 6.45 12 5.5l9.6.95M12 5.5 6.5 15h11Zm-9.7 11.6L6.5 15l5.5 7.6 5.5-7.6 4.2 2.1"
+      }
+    )
+  ] }),
+  narrativeDamper: () => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_jsx_runtime.Fragment, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", { transform: "rotate(26 12 12)", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "9.5", y: "2", width: "5", height: "20", rx: "1", fill: gray }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: slate, strokeWidth: "2.8", strokeLinecap: "round", d: "M6.5 2.6h11m-10 18.8h9" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: pink, strokeWidth: "3.1", strokeLinecap: "round", d: "M5.5 7.7 18.5 5.4m-13 6.7 13-2.3" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: gray, d: "M6 14h12v2.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 16.5Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "4.75", y: "13", width: "14.5", height: "3.25", rx: "1.5", fill: slate })
+  ] }) }),
+  plotCompass: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "10.5", fill: slate }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "8", fill: paper }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: pink, d: "m9 9 8.4-3.25q1.35-.5.85.85L15 15Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: ink, d: "m15 15-8.4 3.25q-1.35.5-.85-.85L9 9Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "1.65", fill: "white" })
+  ] }),
+  storyDirector: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: slate, d: "M2 9h20v10.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 19.5Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", { transform: "rotate(-12 2 9)", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: gray, d: "M2 9V6.5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2V9Z" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: paper, d: "M5 4.5h3.5L11 9H7.5Zm8 0h3.5L19 9h-3.5Z" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: gold, d: "M10 12q-.9-.5-.9.6v5.8q0 1.1.9.6l5.6-2.95q.95-.55 0-1.1Z" })
+  ] }),
+  whiteGlove: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "12", cy: "12", r: "11", fill: blue }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: "white",
+        d: "m8.6 18-4.1-6.1c-1-1.6.9-2.9 2.1-1.6L8 11.8V6.6a1.05 1.05 0 0 1 2.1 0v3a.35.35 0 0 0 .7 0V4.9a1.1 1.1 0 0 1 2.2 0v4.7a.35.35 0 0 0 .7 0V6a1.05 1.05 0 0 1 2.1 0v4.4a.35.35 0 0 0 .7 0V8.6a1 1 0 0 1 2 0V13c0 2-.8 3.3-2 5Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "8", y: "18", width: "9", height: "3", rx: "1", fill: ink })
+  ] }),
+  importExport: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: gray, d: "M1 16.5 3.3 12a1.8 1.8 0 0 1 1.6-1h14.2a1.8 1.8 0 0 1 1.6 1l2.3 4.5V19H1Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: paper, d: "M3.5 16.5 5 13h14l1.5 3.5V20h-17Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: slate,
+        d: "M1 16h6.3q.8 0 1.2.7l.6 1q.3.55 1 .55h3.8q.7 0 1-.55l.6-1q.4-.7 1.2-.7H23v3.5a2.5 2.5 0 0 1-2.5 2.5h-17A2.5 2.5 0 0 1 1 19.5Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("g", { strokeWidth: "3", strokeLinecap: "round", strokeLinejoin: "round", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: blue, d: "M7 12V3L3.5 6.5M7 3l3.5 3.5" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: pink, d: "M17 3v9l-3.5-3.5M17 12l3.5-3.5" })
+    ] })
+  ] }),
+  files: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: "#F0B114", d: "M1 5.5A2.5 2.5 0 0 1 3.5 3h5q1 0 1.7.7l2 2H20.5A2.5 2.5 0 0 1 23 8.2V17H1Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "3", y: "8", width: "18", height: "9", rx: "1", fill: "white" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: gold, d: "M1 10h22v8.5a2.5 2.5 0 0 1-2.5 2.5h-17A2.5 2.5 0 0 1 1 18.5Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "4", y: "14", width: "7", height: "2.5", rx: "1.25", fill: "white" })
+  ] }),
+  cardScripts: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: slate,
+        d: "M3 4a2.5 2.5 0 0 1 2.5-2.5H14l7 7V20a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 20Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: blue, d: "M14 1.5v5a2 2 0 0 0 2 2h5Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        d: "m10.6 9-1.7 10m6-10-1.7 10M7.4 12h9.8m-10.5 4h9.8",
+        stroke: "white",
+        strokeWidth: "1.75",
+        strokeLinecap: "round"
+      }
+    )
+  ] }),
+  attachmentPreview: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: slate, d: "M1 5a2 2 0 0 1 2-2h5q1 0 1.7.7l1.6 1.6H18a2 2 0 0 1 2 2V21H3a2 2 0 0 1-2-2Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "3", y: "7.5", width: "15", height: "10", rx: "1", fill: paper }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: blue,
+        d: "M4.6 11.4A2 2 0 0 1 6.5 10h15q2 0 1.4 2l-2.3 7.5A2.1 2.1 0 0 1 18.5 21H2.75q-1.25 0-.85-1.2Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: "white",
+        fillRule: "evenodd",
+        d: "M7 15.5q5.5-6.6 11 0-5.5 6.6-11 0Zm7.25 0a1.75 1.75 0 1 0-3.5 0 1.75 1.75 0 1 0 3.5 0Z"
+      }
+    )
+  ] }),
+  sideChat: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: blue,
+        d: "M1 6a3.5 3.5 0 0 1 3.5-3.5h10A3.5 3.5 0 0 1 18 6v6a3.5 3.5 0 0 1-3.5 3.5H9l-4 3q-1 .7-1-.6v-2.44A3.5 3.5 0 0 1 1 12Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: slate,
+        d: "M10 12a3 3 0 0 1 3-3h7a3 3 0 0 1 3 3v4.5a3 3 0 0 1-2.5 2.96v2.1q0 1.1-1 .5l-3.5-2.56h-3a3 3 0 0 1-3-3Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: "white", strokeLinecap: "round", strokeWidth: "2", d: "M5 7h6m3 7.25h5" })
+  ] }),
+  clueCollection: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("rect", { x: "2", y: "2", width: "16", height: "19.5", rx: "2.5", fill: gray }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: paper, d: "M4 2h11.5A2.5 2.5 0 0 1 18 4.5V19H4a2 2 0 0 0-2 2V4a2 2 0 0 1 2-2Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { fill: pink, d: "M5 2h5v8L7.5 8.25 5 10Z" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { stroke: slate, strokeWidth: "3.3", strokeLinecap: "round", d: "m18.5 18 3.3 3.3" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "15", cy: "14.5", r: "6.5", fill: slate }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "15", cy: "14.5", r: "3.8", fill: "white" })
+  ] }),
+  appearance: () => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+      "path",
+      {
+        fill: slate,
+        d: "M12 1.5C5.9 1.5 1 6.2 1 12c0 5.9 4.65 10.5 10.4 10.5 2.62 0 3.68-1.98 2.7-4.1-.93-2.03.41-3.65 2.45-3.65H19c2.58 0 4-1.62 4-4.1C23 5.65 17.66 1.5 12 1.5Z"
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "6.1", cy: "13.8", r: "2.1", fill: "white" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "7.7", cy: "8", r: "2.1", fill: blue }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "13.2", cy: "6.35", r: "2.1", fill: pink }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", { cx: "18", cy: "9.7", r: "2.1", fill: gold })
+  ] })
+};
+var tavernIconNames = Object.keys(tavernGlyphs);
+
 // node_modules/@dsh-tavern/ui/dist/utils.js
 var import_react = require("react");
 function cls(...parts) {
@@ -93,7 +443,7 @@ function mergeRefs(...refs) {
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/Icon.js
-var import_jsx_runtime = require("react/jsx-runtime");
+var import_jsx_runtime2 = require("react/jsx-runtime");
 var Icon_default = { icon: "Icon_icon" };
 var BUILTIN_PATHS = {
   search: "M7.25 12.5a5.25 5.25 0 1 0 0-10.5 5.25 5.25 0 0 0 0 10.5ZM11.2 11.2l2.8 2.8",
@@ -189,9 +539,12 @@ function Icon({
   let content = null;
   if (typeof custom === "function") {
     content = custom(size);
+  } else if (custom === void 0 && Object.hasOwn(tavernGlyphs, name)) {
+    const Glyph = tavernGlyphs[name];
+    content = /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": "true", focusable: "false", children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Glyph, {}) });
   } else {
     const pathD = typeof custom === "string" ? custom : BUILTIN_PATHS[name] ?? BUILTIN_PATHS.info;
-    content = /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+    content = /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
       "svg",
       {
         width: size,
@@ -200,7 +553,7 @@ function Icon({
         fill: "none",
         "aria-hidden": "true",
         focusable: "false",
-        children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+        children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
           "path",
           {
             d: pathD,
@@ -213,7 +566,7 @@ function Icon({
       }
     );
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
     "span",
     {
       className: cls(Icon_default.icon, className),
@@ -229,11 +582,11 @@ function Icon({
 var import_react5 = require("react");
 
 // node_modules/@dsh-tavern/ui/dist/components/Spinner.js
-var import_jsx_runtime2 = require("react/jsx-runtime");
+var import_jsx_runtime3 = require("react/jsx-runtime");
 var Spinner_default = { spinner: "Spinner_spinner", spin: "Spinner_spin" };
 function Spinner({ size = "md", label, className }) {
   const pixels = typeof size === "number" || size === "100%" ? size : { sm: 14, md: 16, lg: 22 }[size];
-  return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(
     "span",
     {
       className: cls(Spinner_default.spinner, className),
@@ -251,7 +604,7 @@ var import_react4 = require("react");
 // node_modules/@dsh-tavern/ui/dist/overlay/Portal.js
 var import_react2 = require("react");
 var import_react_dom = require("react-dom");
-var import_jsx_runtime3 = require("react/jsx-runtime");
+var import_jsx_runtime4 = require("react/jsx-runtime");
 var PortalContainerContext = (0, import_react2.createContext)(null);
 function usePortalContainer() {
   return (0, import_react2.useContext)(PortalContainerContext);
@@ -259,10 +612,10 @@ function usePortalContainer() {
 function Portal({ container, children }) {
   const contextContainer = usePortalContainer();
   if (typeof document === "undefined" || typeof import_react_dom.createPortal !== "function") {
-    return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_jsx_runtime3.Fragment, { children });
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_jsx_runtime4.Fragment, { children });
   }
   const target = container ?? contextContainer ?? document.body;
-  if (!target) return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(import_jsx_runtime3.Fragment, { children });
+  if (!target) return /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(import_jsx_runtime4.Fragment, { children });
   return (0, import_react_dom.createPortal)(children, target);
 }
 
@@ -543,7 +896,7 @@ function useFloating({
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/Tooltip.js
-var import_jsx_runtime4 = require("react/jsx-runtime");
+var import_jsx_runtime5 = require("react/jsx-runtime");
 var Tooltip_default = { anchor: "Tooltip_anchor", tooltip: "Tooltip_tooltip" };
 function Tooltip({ label, side = "top", disabled = false, delayMs = 400, children }) {
   const [open, setOpen] = (0, import_react4.useState)(false), anchor = (0, import_react4.useRef)(null), floating = (0, import_react4.useRef)(null), timer = (0, import_react4.useRef)(void 0), touch = (0, import_react4.useRef)(false), id = (0, import_react4.useId)();
@@ -571,8 +924,8 @@ function Tooltip({ label, side = "top", disabled = false, delayMs = 400, childre
     onClose: close,
     closeOnOutside: false
   });
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(import_jsx_runtime5.Fragment, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
       "span",
       {
         ref: anchor,
@@ -598,12 +951,12 @@ function Tooltip({ label, side = "top", disabled = false, delayMs = 400, childre
         })
       }
     ),
-    open && !disabled && /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(Portal, { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { id, role: "tooltip", ref: floating, className: Tooltip_default.tooltip, children: label }) })
+    open && !disabled && /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Portal, { children: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)("div", { id, role: "tooltip", ref: floating, className: Tooltip_default.tooltip, children: label }) })
   ] });
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/Button.js
-var import_jsx_runtime5 = require("react/jsx-runtime");
+var import_jsx_runtime6 = require("react/jsx-runtime");
 var Button_default = { button: "Button_button", md: "Button_md", sm: "Button_sm", pill: "Button_pill", primary: "Button_primary", secondary: "Button_secondary", outline: "Button_outline", soft: "Button_soft", ghost: "Button_ghost", toolbar: "Button_toolbar", danger: "Button_danger", block: "Button_block", iconButton: "Button_iconButton" };
 var Button = (0, import_react5.forwardRef)(function Button2({
   variant = "secondary",
@@ -619,7 +972,7 @@ var Button = (0, import_react5.forwardRef)(function Button2({
   type = "button",
   ...props
 }, ref) {
-  return /* @__PURE__ */ (0, import_jsx_runtime5.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime6.jsxs)(
     "button",
     {
       ...props,
@@ -637,14 +990,14 @@ var Button = (0, import_react5.forwardRef)(function Button2({
       disabled: disabled || loading,
       "aria-busy": loading || props["aria-busy"],
       children: [
-        loading ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Spinner, { size }) : icon,
+        loading ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Spinner, { size }) : icon,
         children
       ]
     }
   );
 });
 var IconButton = (0, import_react5.forwardRef)(function IconButton2({ label, name, variant = "ghost", size = "md", tooltip = true, className, disabled, loading, ...props }, ref) {
-  const button = /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(
+  const button = /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(
     Button,
     {
       ...props,
@@ -655,10 +1008,10 @@ var IconButton = (0, import_react5.forwardRef)(function IconButton2({ label, nam
       loading,
       className: cls(Button_default.iconButton, className),
       "aria-label": label,
-      icon: /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Icon, { name })
+      icon: /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Icon, { name })
     }
   );
-  return tooltip ? /* @__PURE__ */ (0, import_jsx_runtime5.jsx)(Tooltip, { label, side: "top", disabled: disabled || loading, children: button }) : button;
+  return tooltip ? /* @__PURE__ */ (0, import_jsx_runtime6.jsx)(Tooltip, { label, side: "top", disabled: disabled || loading, children: button }) : button;
 });
 
 // node_modules/@dsh-tavern/ui/dist/components/Input.js
@@ -723,7 +1076,7 @@ var import_react8 = require("react");
 
 // node_modules/@dsh-tavern/ui/dist/locale.js
 var import_react7 = require("react");
-var import_jsx_runtime6 = require("react/jsx-runtime");
+var import_jsx_runtime7 = require("react/jsx-runtime");
 var zhCN = Object.freeze({
   confirm: "确认",
   cancel: "取消",
@@ -763,7 +1116,7 @@ function useTavernLocale() {
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/HelpTip.js
-var import_jsx_runtime7 = require("react/jsx-runtime");
+var import_jsx_runtime8 = require("react/jsx-runtime");
 var shared_default = { popShell: "shared_popShell", surface: "shared_surface", srOnly: "shared_srOnly", menuAnchor: "shared_menuAnchor", chevron: "shared_chevron", optionGroup: "shared_optionGroup", optionItem: "shared_optionItem", optionCheck: "shared_optionCheck", fieldError: "shared_fieldError" };
 var HelpTip_default = { helpTipWrap: "HelpTip_helpTipWrap", helpTipBtn: "HelpTip_helpTipBtn", helpTipPop: "HelpTip_helpTipPop", helpTipInteractive: "HelpTip_helpTipInteractive", helpTipTitle: "HelpTip_helpTipTitle", helpTipBody: "HelpTip_helpTipBody" };
 var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
@@ -837,7 +1190,7 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
       closeAll(shouldRefocus);
     }
   });
-  return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
     "span",
     {
       ref: wrapRef,
@@ -845,7 +1198,7 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
       onMouseEnter: showHover,
       onMouseLeave: hideHover,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
           "button",
           {
             type: "button",
@@ -886,13 +1239,13 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
               setOpen(false);
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Icon, { name: "help", size: 14 }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: shared_default.srOnly, children: "?" })
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Icon, { name: "help", size: 14 }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: shared_default.srOnly, children: "?" })
             ]
           }
         ),
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { id: descId, hidden: interactive, className: shared_default.srOnly, children }),
-        open && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Portal, { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { id: descId, hidden: interactive, className: shared_default.srOnly, children }),
+        open && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Portal, { children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
           "div",
           {
             ref: popRef,
@@ -904,9 +1257,9 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
             ),
             onMouseEnter: interactive ? showHover : void 0,
             onMouseLeave: interactive ? hideHover : void 0,
-            children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { role: interactive ? "dialog" : "tooltip", "aria-label": resolvedLabel, children: [
-              title && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: HelpTip_default.helpTipTitle, children: title }),
-              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: HelpTip_default.helpTipBody, children })
+            children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { role: interactive ? "dialog" : "tooltip", "aria-label": resolvedLabel, children: [
+              title && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: HelpTip_default.helpTipTitle, children: title }),
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: HelpTip_default.helpTipBody, children })
             ] })
           }
         ) })
@@ -916,14 +1269,14 @@ var HelpTip = (0, import_react8.forwardRef)(function HelpTip2({
 });
 
 // node_modules/@dsh-tavern/ui/dist/components/Field.js
-var import_jsx_runtime8 = require("react/jsx-runtime");
+var import_jsx_runtime9 = require("react/jsx-runtime");
 var Field_default = { formField: "Field_formField", formFieldLabel: "Field_formFieldLabel", formFieldHead: "Field_formFieldHead", formFieldLabelRow: "Field_formFieldLabelRow", formFieldReq: "Field_formFieldReq", formFieldExtra: "Field_formFieldExtra", formFieldControl: "Field_formFieldControl", formFieldDesc: "Field_formFieldDesc", formFieldError: "Field_formFieldError" };
 var FieldContext = (0, import_react9.createContext)(null);
 function useField() {
   return (0, import_react9.useContext)(FieldContext);
 }
 function FieldReset({ children }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(FieldContext.Provider, { value: null, children });
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(FieldContext.Provider, { value: null, children });
 }
 var NATIVE_CONTROL_TAGS = /* @__PURE__ */ new Set(["input", "textarea", "select", "button"]);
 var NATIVE_DISABLEABLE_TAGS = /* @__PURE__ */ new Set([
@@ -991,12 +1344,12 @@ function buildBindingProps(field, userProps, allowNativeDisabled, includeLabelle
 }
 function FieldControl({ children }) {
   const field = useField();
-  if (!field) return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_jsx_runtime8.Fragment, { children: typeof children === "function" ? children({ id: "" }) : children });
+  if (!field) return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_jsx_runtime9.Fragment, { children: typeof children === "function" ? children({ id: "" }) : children });
   if (typeof children === "function") {
     const props = buildBindingProps(field, void 0, true, true);
-    return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_jsx_runtime8.Fragment, { children: children(props) });
+    return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_jsx_runtime9.Fragment, { children: children(props) });
   }
-  if (!(0, import_react9.isValidElement)(children)) return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(import_jsx_runtime8.Fragment, { children });
+  if (!(0, import_react9.isValidElement)(children)) return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(import_jsx_runtime9.Fragment, { children });
   const child = children;
   const isHostElement = typeof child.type === "string";
   const allowNativeDisabled = !isHostElement || NATIVE_DISABLEABLE_TAGS.has(child.type);
@@ -1042,7 +1395,7 @@ var FieldRoot = (0, import_react9.forwardRef)(function Field({
     if (NATIVE_CONTROL_TAGS.has(target.tagName.toLowerCase())) return;
     target.focus();
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
     "div",
     {
       ref,
@@ -1052,19 +1405,19 @@ var FieldRoot = (0, import_react9.forwardRef)(function Field({
       "data-disabled": disabled || void 0,
       "data-required": required || void 0,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: Field_default.formFieldHead, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("div", { className: Field_default.formFieldLabelRow, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)("label", { id: labelId, htmlFor: id, className: Field_default.formFieldLabel, onClick: handleLabelClick, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: Field_default.formFieldHead, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: Field_default.formFieldLabelRow, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("label", { id: labelId, htmlFor: id, className: Field_default.formFieldLabel, onClick: handleLabelClick, children: [
               label,
-              required && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("span", { className: Field_default.formFieldReq, "aria-hidden": "true", children: "*" })
+              required && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: Field_default.formFieldReq, "aria-hidden": "true", children: "*" })
             ] }),
-            help != null && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(HelpTip, { label: resolvedHelpLabel, children: help })
+            help != null && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(HelpTip, { label: resolvedHelpLabel, children: help })
           ] }),
-          extra != null && /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: Field_default.formFieldExtra, children: extra })
+          extra != null && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: Field_default.formFieldExtra, children: extra })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(FieldContext.Provider, { value: contextValue, children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { className: Field_default.formFieldControl, children: control }) }),
-        error ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { id: errorId, className: Field_default.formFieldError, role: "alert", children: error }) : null,
-        description ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)("div", { id: descriptionId, className: Field_default.formFieldDesc, children: description }) : null
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(FieldContext.Provider, { value: contextValue, children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { className: Field_default.formFieldControl, children: control }) }),
+        error ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { id: errorId, className: Field_default.formFieldError, role: "alert", children: error }) : null,
+        description ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("div", { id: descriptionId, className: Field_default.formFieldDesc, children: description }) : null
       ]
     }
   );
@@ -1112,7 +1465,7 @@ function useFieldControl({
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/Input.js
-var import_jsx_runtime9 = require("react/jsx-runtime");
+var import_jsx_runtime10 = require("react/jsx-runtime");
 var Input_default = { inputWrap: "Input_inputWrap", searchWrap: "Input_searchWrap", sm: "Input_sm", input: "Input_input", field: "Input_field", icon: "Input_icon", searchClear: "Input_searchClear", textareaWrap: "Input_textareaWrap", textareaCount: "Input_textareaCount", fieldAutoSize: "Input_fieldAutoSize", nativeSelect: "Input_nativeSelect" };
 var Input = (0, import_react10.forwardRef)(function Input2({
   className,
@@ -1139,7 +1492,7 @@ var Input = (0, import_react10.forwardRef)(function Input2({
     "aria-invalid": ariaInvalid,
     "aria-required": required
   });
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
     "span",
     {
       className: cls(Input_default.inputWrap, size === "sm" && Input_default.sm, className),
@@ -1147,8 +1500,8 @@ var Input = (0, import_react10.forwardRef)(function Input2({
       "data-invalid": field.invalid || void 0,
       "data-disabled": field.disabled || void 0,
       children: [
-        icon && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: Input_default.icon, children: icon }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        icon && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: Input_default.icon, children: icon }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           "input",
           {
             ...props,
@@ -1172,7 +1525,7 @@ var NativeSelect = (0, import_react10.forwardRef)(function NativeSelect2({ class
     "aria-invalid": props["aria-invalid"],
     "aria-required": props["aria-required"]
   });
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
     "select",
     {
       ...props,
@@ -1237,15 +1590,15 @@ var SearchInput = (0, import_react10.forwardRef)(function SearchInput2({
     setText("");
     innerRef.current?.focus({ preventScroll: true });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)(
     "span",
     {
       className: cls(Input_default.inputWrap, Input_default.searchWrap, size === "sm" && Input_default.sm, className),
       "data-invalid": field.invalid || void 0,
       "data-disabled": field.disabled || void 0,
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: Input_default.icon, children: icon ?? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Icon, { name: "search", size: 14 }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: Input_default.icon, children: icon ?? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Icon, { name: "search", size: 14 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           "input",
           {
             ...props,
@@ -1264,7 +1617,7 @@ var SearchInput = (0, import_react10.forwardRef)(function SearchInput2({
             }
           }
         ),
-        text.length > 0 && !field.disabled && !readOnly && /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        text.length > 0 && !field.disabled && !readOnly && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           "button",
           {
             type: "button",
@@ -1272,7 +1625,7 @@ var SearchInput = (0, import_react10.forwardRef)(function SearchInput2({
             "aria-label": clearLabel ?? locale.clear,
             onMouseDown: (event) => event.preventDefault(),
             onClick: handleClear,
-            children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Icon, { name: "closeCircle", size: 14 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Icon, { name: "closeCircle", size: 14 })
           }
         )
       ]
@@ -1332,7 +1685,7 @@ var Textarea = (0, import_react10.forwardRef)(function Textarea2({
     }
     wasAutoSize.current = autoSize;
   }, [autoSize, text]);
-  const element = /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+  const element = /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
     "textarea",
     {
       rows: 4,
@@ -1352,14 +1705,14 @@ var Textarea = (0, import_react10.forwardRef)(function Textarea2({
     }
   );
   if (!showCount) return element;
-  return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: cls(Input_default.textareaWrap, className), children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("div", { className: cls(Input_default.textareaWrap, className), children: [
     element,
-    /* @__PURE__ */ (0, import_jsx_runtime9.jsx)("span", { className: Input_default.textareaCount, "aria-live": "polite", children: maxLength !== void 0 ? `${text.length} / ${maxLength}` : text.length })
+    /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: Input_default.textareaCount, "aria-live": "polite", children: maxLength !== void 0 ? `${text.length} / ${maxLength}` : text.length })
   ] });
 });
 
 // node_modules/@dsh-tavern/ui/dist/components/Badge.js
-var import_jsx_runtime10 = require("react/jsx-runtime");
+var import_jsx_runtime11 = require("react/jsx-runtime");
 var Badge_default = { badge: "Badge_badge", sm: "Badge_sm", md: "Badge_md", neutral: "Badge_neutral", accent: "Badge_accent", success: "Badge_success", warning: "Badge_warning", error: "Badge_error", dot: "Badge_dot" };
 function Badge({
   tone = "neutral",
@@ -1369,23 +1722,23 @@ function Badge({
   children,
   title
 }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime10.jsxs)("span", { className: cls(Badge_default.badge, Badge_default[tone], Badge_default[size], className), title, children: [
-    dot && /* @__PURE__ */ (0, import_jsx_runtime10.jsx)("span", { className: Badge_default.dot, "aria-hidden": "true" }),
+  return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)("span", { className: cls(Badge_default.badge, Badge_default[tone], Badge_default[size], className), title, children: [
+    dot && /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("span", { className: Badge_default.dot, "aria-hidden": "true" }),
     children
   ] });
 }
 
 // node_modules/@dsh-tavern/ui/dist/components/Card.js
 var import_react11 = require("react");
-var import_jsx_runtime11 = require("react/jsx-runtime");
+var import_jsx_runtime12 = require("react/jsx-runtime");
 var Card_default = { card: "Card_card", none: "Card_none", sm: "Card_sm", md: "Card_md", lg: "Card_lg", interactive: "Card_interactive" };
 var Card = (0, import_react11.forwardRef)(function Card2({ padding = "md", interactive = false, className, ...props }, ref) {
-  return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { ref, ...props, className: cls(Card_default.card, Card_default[padding], interactive && Card_default.interactive, className) });
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)("div", { ref, ...props, className: cls(Card_default.card, Card_default[padding], interactive && Card_default.interactive, className) });
 });
 
 // node_modules/@dsh-tavern/ui/dist/components/Text.js
 var import_react12 = require("react");
-var import_jsx_runtime12 = require("react/jsx-runtime");
+var import_jsx_runtime13 = require("react/jsx-runtime");
 var Text_default = { text: "Text_text", textDisplay: "Text_textDisplay", textTitle: "Text_textTitle", textHeading: "Text_textHeading", textBody: "Text_textBody", textBodyStrong: "Text_textBodyStrong", textSecondary: "Text_textSecondary", textSecondaryStrong: "Text_textSecondaryStrong", textCaption: "Text_textCaption", textCaptionStrong: "Text_textCaptionStrong", textMicro: "Text_textMicro", textCode: "Text_textCode", tonePrimary: "Text_tonePrimary", toneSecondary: "Text_toneSecondary", toneTertiary: "Text_toneTertiary", toneCaption: "Text_toneCaption", toneAccent: "Text_toneAccent", toneSuccess: "Text_toneSuccess", toneWarning: "Text_toneWarning", toneError: "Text_toneError", textTruncate: "Text_textTruncate", textTabular: "Text_textTabular", preserveLines: "Text_preserveLines" };
 var variantClass = {
   display: Text_default.textDisplay,
@@ -1422,7 +1775,7 @@ var Text = (0, import_react12.forwardRef)(function Text2({
   ...rest
 }, ref) {
   const Tag = as ?? (variant === "code" ? "code" : "span");
-  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
     Tag,
     {
       ref,
@@ -1443,7 +1796,7 @@ var Text = (0, import_react12.forwardRef)(function Text2({
 
 // node_modules/@dsh-tavern/ui/dist/components/Alert.js
 var import_react13 = require("react");
-var import_jsx_runtime13 = require("react/jsx-runtime");
+var import_jsx_runtime14 = require("react/jsx-runtime");
 var Alert_default = { alert: "Alert_alert", alertTitled: "Alert_alertTitled", alertIcon: "Alert_alertIcon", alertBody: "Alert_alertBody", alertTitle: "Alert_alertTitle", alertContent: "Alert_alertContent", alertAction: "Alert_alertAction", alertClose: "Alert_alertClose" };
 var Alert = (0, import_react13.forwardRef)(function Alert2({
   tone = "info",
@@ -1459,7 +1812,7 @@ var Alert = (0, import_react13.forwardRef)(function Alert2({
 }, ref) {
   const locale = useTavernLocale();
   const resolvedCloseLabel = closeLabel ?? locale.closeAlert;
-  return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
     "div",
     {
       ref,
@@ -1468,20 +1821,20 @@ var Alert = (0, import_react13.forwardRef)(function Alert2({
       "data-tone": tone,
       role: role ?? (tone === "error" ? "alert" : "status"),
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("span", { className: Alert_default.alertIcon, "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Icon, { name: tone, size: 15 }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)("div", { className: Alert_default.alertBody, children: [
-          title && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: Alert_default.alertTitle, children: title }),
-          /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: Alert_default.alertContent, children })
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("span", { className: Alert_default.alertIcon, "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Icon, { name: tone, size: 15 }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)("div", { className: Alert_default.alertBody, children: [
+          title && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: Alert_default.alertTitle, children: title }),
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: Alert_default.alertContent, children })
         ] }),
-        action != null && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)("div", { className: Alert_default.alertAction, children: action }),
-        closable && onClose && /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+        action != null && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)("div", { className: Alert_default.alertAction, children: action }),
+        closable && onClose && /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
           "button",
           {
             type: "button",
             className: Alert_default.alertClose,
             "aria-label": resolvedCloseLabel,
             onClick: onClose,
-            children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(Icon, { name: "close", size: 14 })
+            children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Icon, { name: "close", size: 14 })
           }
         )
       ]
@@ -1491,12 +1844,12 @@ var Alert = (0, import_react13.forwardRef)(function Alert2({
 
 // node_modules/@dsh-tavern/ui/dist/components/Layout.js
 var import_react14 = require("react");
-var import_jsx_runtime14 = require("react/jsx-runtime");
+var import_jsx_runtime15 = require("react/jsx-runtime");
 var Layout_default = { stack: "Layout_stack", inline: "Layout_inline", grid: "Layout_grid", panelPage: "Layout_panelPage", divider: "Layout_divider", dividerLabeled: "Layout_dividerLabeled", grow: "Layout_grow", scroll: "Layout_scroll", dropTarget: "Layout_dropTarget", dock: "Layout_dock", dockNotice: "Layout_dockNotice", dockActions: "Layout_dockActions" };
 function makeLayout(base, displayName) {
   const Component = (0, import_react14.forwardRef)(function Layout({ gap, padding, align, justify, wrap, grow, dropTarget, style, className, ...props }, ref) {
     const resolvedJustify = justify === "between" ? "space-between" : justify;
-    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
       "div",
       {
         ref,
@@ -1522,7 +1875,7 @@ var ScrollStack = makeLayout(cls(Layout_default.stack, Layout_default.scroll), "
 var Inline = makeLayout(Layout_default.inline, "Inline");
 var PanelPage = (0, import_react14.forwardRef)(function PanelPage2({ gap, padding, align, justify, wrap, grow, dropTarget, style, className, ...props }, ref) {
   const resolvedJustify = justify === "between" ? "space-between" : justify;
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
     "div",
     {
       ref,
@@ -1541,7 +1894,7 @@ var PanelPage = (0, import_react14.forwardRef)(function PanelPage2({ gap, paddin
 });
 PanelPage.displayName = "PanelPage";
 var Grid = (0, import_react14.forwardRef)(function Grid2({ min = 160, gap, padding, align, justify, style, className, ...props }, ref) {
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
     "div",
     {
       ref,
@@ -1561,10 +1914,10 @@ var Grid = (0, import_react14.forwardRef)(function Grid2({ min = 160, gap, paddi
 Grid.displayName = "Grid";
 
 // node_modules/@dsh-tavern/ui/dist/components/Link.js
-var import_jsx_runtime15 = require("react/jsx-runtime");
+var import_jsx_runtime16 = require("react/jsx-runtime");
 var Link_default = { link: "Link_link", pill: "Link_pill" };
 function Link({ variant = "inline", external = false, className, children, ...props }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
     "a",
     {
       ...props,
