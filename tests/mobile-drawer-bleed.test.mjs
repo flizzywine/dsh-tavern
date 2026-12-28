@@ -161,4 +161,18 @@ test('手机抽屉左栏使用宿主 Flex 布局，历史列表不压盖导出�
   assert.ok(metrics.ownRect.bottom <= metrics.footRect.top + 1, `左栏下沿(${metrics.ownRect.bottom})不应越过底栏上沿(${metrics.footRect.top})`)
   assert.ok(metrics.scrollRect.bottom <= metrics.expRect.top + 1, `滚动列表下沿(${metrics.scrollRect.bottom})不应压住导出会话日志(${metrics.expRect.top})`)
   assert.ok(metrics.scrollHeight > metrics.clientHeight, '长列表应在自身滚动容器内滚动，不撑破底栏')
+
+  // Verify pre-laid-out width and persistent GPU layer when collapsed so opening causes zero frame-0 reflow.
+  const collapsedMetrics = await page.evaluate(() => {
+    const frame = document.querySelector('[data-sidebar-drawer]')
+    frame.setAttribute('data-sidebar-collapsed', 'true')
+    const col = document.querySelector('.Abc_sidebarCol')
+    const root = document.querySelector('.Xyz_root')
+    return {
+      willChange: getComputedStyle(col).willChange,
+      rootWidth: Math.round(root.getBoundingClientRect().width),
+    }
+  })
+  assert.equal(collapsedMetrics.willChange, 'transform', '抽屉列应常驻 will-change: transform 避免首帧建层掉帧')
+  assert.equal(collapsedMetrics.rootWidth, 412, '抽屉收起态内部 _root 应预先保持全宽，展开首帧不触发重排')
 })
