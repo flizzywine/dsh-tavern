@@ -48,7 +48,7 @@ export const cordisToolNames = Object.freeze([
   'cordis_define', 'cordis_run', 'cordis_stop', 'cordis_undefine'
 ])
 
-export const dshFileToolNames = Object.freeze(['read', 'write', 'edit', 'read_image'])
+export const dshFileToolNames = Object.freeze(['read', 'write', 'edit', 'read_image', 'apply_patch'])
 
 const RECENT_REGENERATION_FRAMES = 3
 const FRAME_INSTRUCTION_KIND = Object.freeze({

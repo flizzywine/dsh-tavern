@@ -31,6 +31,8 @@ description: "为人物卡配置舞台演出、素材包绑定与对话气泡，
 
 ## 工作流程
 
+管理工作区内随卡分发的文本素材或插件源文件时，可以使用 DSH 原生文件工具，宿主提供 `apply_patch` 时可一次编辑多处。人物卡和已导入的结构化资源用 `tavern_json` 保存并校验。
+
 1. 用 `tavern_json`（`action: "outline"` / `"read"`）读取已有卡的原始格式和扩展。新卡先整理已经确定的设定与模式。
 2. 用 `tavern_read_skill_reference`（name 为 `create-dsh-card`）读取 [references/format-and-stage.md](references/format-and-stage.md)，确认目标格式版本、字段位置和舞台前置条件。
 3. 用 `tavern_json`（`action: "patch"`；新建时传 `createName` 与 `player` 及 `ops`）保存角色设定、场景、完整开场、示例对话、世界书条目（`/raw/data/character_book/entries`，写法照 `create-card` 的 `references/worldbook-entries.md`，用 `tavern_read_skill_reference` 读取）与扩展字段（`/raw/data/extensions/...`）。沿用已有素材包的真实 ID 和版本，保留其他扩展。人物与开场引用只能指向真实存在的素材。用户仅要求导出卡包时，保留原卡模式。
