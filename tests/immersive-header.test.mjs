@@ -77,6 +77,7 @@ test('全屏查看轨迹时保留对话和退出入口，返回正文后仍能�
   await page.getByText('轨迹记录').tap()
   assert.equal(await chat.isVisible(), true)
   await chat.tap()
+  assert.equal(await fullscreen.isVisible(), true, '从轨迹切回对话后应保留退出全屏入口')
   await page.locator('article').tap()
   assert.equal(await fullscreen.isVisible(), false)
   // 顶栏收起时宿主也可能通过快捷键切换视图。
