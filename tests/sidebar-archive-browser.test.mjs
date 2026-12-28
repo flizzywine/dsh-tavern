@@ -646,6 +646,40 @@ test('对话管理支持收藏、取消收藏、收藏分组与归档联动', as
   assert.deepEqual(errors, [])
 })
 
+test('会话管理在手机占满可用高度，键盘弹出后能滚到末行和使用批量操作，桌面保持原高', async t => {
+  const { page } = await mountSidebar(t, { archived: [], viewport: { width: 1280, height: 800 },
+    initialHistory: Array.from({ length: 24 }, (_, i) => ({ sessionId: `s${i}`, chatId: `c${i}`,
+      mode: 'story', title: `存档 ${i}`, cardPath: 'a.png', cardName: '测试卡' })),
+  })
+  for (const css of ['tavern.css', 'theme.css']) {
+    await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/' + css, import.meta.url), 'utf8') })
+  }
+  await page.evaluate(() => { document.documentElement.dataset.dshMotion = 'reduced' })
+  await page.getByRole('button', { name: '管理', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '会话管理' })
+  await dialog.waitFor()
+  assert.equal(await dialog.evaluate(el => el.offsetHeight), 688)
+  await page.setViewportSize({ width: 375, height: 800 })
+  const height = () => dialog.evaluate(el => el.offsetHeight)
+  const full = await height()
+  await dialog.getByRole('checkbox', { name: '全选筛选结果' }).press('Space')
+  await dialog.getByRole('searchbox').fill('存档')
+  await page.evaluate(() => document.documentElement.style.setProperty('--dsh-vv-height', '460px'))
+  const list = dialog.locator('.dsh-tavern-history-manager-list')
+  await list.evaluate(el => { el.scrollTop = el.scrollHeight })
+  const last = await list.locator('.dsh-tavern-history-manager-row').last().boundingBox()
+  const foot = await dialog.locator('.dsh-tavern-history-manager-foot').boundingBox()
+  assert.ok(full >= 768 && full <= 800, `手机弹窗高度 ${full}`)
+  assert.ok(await height() >= 428 && foot.y + foot.height <= 460)
+  assert.ok(await list.evaluate(el => el.scrollTop > 0 && el.clientHeight > 0))
+  assert.ok(last.y >= 0 && last.y + last.height <= foot.y + 1)
+  await dialog.getByRole('button', { name: '取消选择' }).click()
+  await page.evaluate(() => document.documentElement.style.removeProperty('--dsh-vv-height'))
+  assert.equal(await height(), full)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+})
+
 test('窄屏删除当前存档后保持左侧边栏打开，手动选择存档后再收起', async t => {
   const { page, errors, releaseDeletion } = await mountSidebar(t, {
     viewport: { width: 390, height: 844 },
