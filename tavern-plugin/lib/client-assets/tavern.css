@@ -980,10 +980,7 @@ body.dsh-tavern-picker-open [id^="improved-phone-floating-button-"],
 .dsh-tavern-picker-group { margin-top: 10px; color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 700; }
 .dsh-tavern-picker-foot { position: sticky; bottom: -10px; display: flex; justify-content: flex-end; margin: 10px -10px -10px; padding: 10px; border-top: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-specific-sidebar-fill); }
 .dsh-tavern-dock-actions { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; max-width: var(--dsh-composer-card-max-width, 780px); box-sizing: border-box; margin: 0 auto; padding: 6px 2px 2px; flex-wrap: wrap; }
-/* 「接下来的行动」的下移入口：桌面上由收起卡片承担，手机才在操作行里出现。 */
-.dsh-tavern-candidate-entry { display: none; }
 .dsh-tavern-dock-actions-primary { display: contents; }
-.dsh-tavern-mobile-dock-toggle-row { display: none; }
 .dsh-tavern-more-actions { position: relative; }
 .dsh-tavern-more-menu { position: absolute; z-index: 40; right: 0; bottom: calc(100% + 6px); display: grid; gap: 1px; min-width: 172px; padding: 4px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-specific-menu, var(--dsw-specific-sidebar-fill)); box-shadow: var(--dsh-ui-shadow-md); transform-origin: bottom right; }
 .dsh-tavern-more-menu:not([hidden]) { animation: dsh-tavern-menu-in 150ms var(--dsh-motion-ease-out); }
@@ -3383,7 +3380,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   /* 原生全屏已隐藏浏览器顶部栏；聊天、抽屉和面板统一释放预留行。
      仅切换酒馆的沉浸布局时仍保留安全区，避免未全屏的手机被状态栏遮挡。 */
   html:is(:fullscreen, :-webkit-full-screen) { --dsh-play-top-inset: 0px; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_primary"] { transform: none; }
   /* 模型菜单以聊天列为中心，避免窄屏伸出边界、平板横跨相邻侧栏。 */
   body.dsh-tavern-shell-active [data-composer-card] [class*="_menu"][role="menu"] {
     /* 以输入框为中心，但左侧有侧栏轨道时不能伸出屏幕：中心夹在半个菜单宽度加边距之内。 */
@@ -3393,39 +3389,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     width: min(320px, calc(100vw - 16px)); box-sizing: border-box;
     max-height: var(--dsh-sheet-max, calc(var(--dsh-vv-height, 100dvh) * .6)); overflow-y: auto; overscroll-behavior: contain;
   }
-  @media (max-height: 440px) {
-    [data-composer-seat]:has([data-composer-input]:focus-within) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons) { display: none; }
-  }
-  /* 展开候选时操作集中在候选卡底部；收起即恢复生成与历史入口，减少重复工具条占位。 */
-  [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons) { display: none; }
-  /* 候选面板已经占据输入区上方，已展开的运行状态也先让位。 */
-  [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) [data-composer-dock] { display: none !important; }
-  /* 候选卡与桌面同一个组件、同一套外观：宽度、圆角、内边距都不再单独覆盖；手机沿用候选卡自身的滚动。 */
-  .dsh-tavern-question.dsh-tavern-candidate-question { box-sizing: border-box; margin: 0 auto; }
-  /* 收起态在手机上不再单占一行：入口并进下面的操作行（「行动 N」按钮），
-     候选卡只在展开时出现，输入框上方因此少一整行。 */
-  .dsh-tavern-question.dsh-tavern-candidate-question.collapsed { display: none; }
-  .dsh-tavern-dock-actions .dsh-tavern-candidate-entry { display: inline-flex; align-items: center; gap: 3px; }
-  .dsh-tavern-candidate-question .dsh-tavern-question-head {
-    flex: none; min-height: 40px; margin-bottom: 4px; gap: 6px; font-size: 14px; flex-wrap: nowrap;
-  }
-  .dsh-tavern-candidate-question .dsh-tavern-question-head > span:first-child { flex: none; }
-  .dsh-tavern-candidate-question .dsh-tavern-question-sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-  .dsh-tavern-candidate-question .dsh-tavern-question-close {
-    flex: none; min-width: 40px; min-height: 40px; margin-left: auto; padding: 4px 6px; font-size: 13px;
-  }
-  .dsh-tavern-candidate-question .dsh-tavern-question-body {
-    flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain;
-  }
-  .dsh-tavern-question-option { min-height: 40px; box-sizing: border-box; padding: 8px; gap: 8px; font-size: 14px; line-height: 1.5; }
-  .dsh-tavern-question-text { min-width: 0; overflow-wrap: anywhere; }
-  .dsh-tavern-candidate-question .dsh-tavern-question-foot {
-    flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px;
-    margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--dsw-alias-border-l2);
-  }
-  .dsh-tavern-candidate-question .dsh-tavern-question-free { width: auto; min-height: 36px; margin: 0; padding: 4px 6px; font-size: 12px; }
-  .dsh-tavern-question-primary { min-height: 40px; padding: 6px 12px; font-size: 13px; }
-
   /* 宿主设置关闭按钮与字号步进器：移动端保持紧凑对称，避免 40px 方形箭头撑爆胶囊并压扁左侧说明。 */
   body.dsh-tavern-shell-active:not(:has([data-mobile-nav="frame"])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_close"] { min-width: 36px; min-height: 36px; }
   body.dsh-tavern-shell-active [role="dialog"]:has(> nav[class*="_nav"]) [class*="_control"]:has(> [class*="_stepper"]) { flex: none; gap: 6px; }
@@ -3471,12 +3434,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      低于手机布局的抽屉、悬浮按钮（55）和弹层。 */
   body.dsh-tavern-shell-active [data-sidebar-right-open][data-sidebar-right-panel="fullscreen"] { z-index: 40; }
   body.dsh-tavern-shell-active [data-composer-card] :is(textarea, [contenteditable="true"]) { font-size: 16px !important; }
-  /* 触控命中区放大到 40px（#215）。宿主的 + 和附件按钮是 28px 的圆形底色：不改它的尺寸，
-     用透明的 ::after 向外扩出命中区，外观在任何宿主版本下都不变。
-     只用老 WebView 也认的选择器（不用 :is()、inset），否则整条规则失效、按钮又被撑成大灰块。 */
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] button:not([class*="_add"], [class*="_primary"]) { min-width: 40px; min-height: 40px; flex-shrink: 0; }
-  body.dsh-tavern-shell-active [data-composer-card] button[class*="_add"] { position: relative; flex-shrink: 0; }
-  body.dsh-tavern-shell-active [data-composer-card] button[class*="_add"]::after { content: ""; position: absolute; top: -6px; right: -6px; bottom: -6px; left: -6px; }
   body.dsh-tavern-shell-active :is([data-sidebar-right-panel], .dsh-tavern-picker-overlay, .dsh-tavern-prompt, .dsh-tavern-group-manager, .dsh-ejs-editor, [role="dialog"]:has(> nav[class*="_nav"]))
     :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select):not(.dt-scope *) { font-size: 16px; max-width: 100%; box-sizing: border-box; }
   /* 开关轨道（role="switch"）是横向胶囊，不能被 40px 高度地板撑成方块。 */
@@ -3660,14 +3617,11 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     padding-bottom: calc(var(--dsh-safe-bottom) + var(--dsh-keyboard-inset, 0px));
   }
   /* 壁纸可见时，取消输入座整块不透明实底，消除底部与壁纸割裂的黑/白横带；
-     输入卡、收起拉手与展开后的快捷按钮各自承载柔和半透明底色，壁纸直通底部安全区。 */
+     输入卡与快捷按钮各自承载柔和半透明底色，壁纸直通底部安全区。 */
   html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] [data-composer-seat] {
     background: transparent !important;
   }
-  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-mobile-dock-toggle-tab {
-    background: color-mix(in srgb, var(--dsh-dream-skin-composer-base, var(--dsw-specific-sidebar-fill)) 56%, transparent);
-  }
-  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-dock-actions .dsh-tavern-choice-trigger:not([data-fork-action="choices"]):not([data-fork-action="choices-again"]):not([data-fork-action="open-choices"]) {
+  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-dock-actions .dsh-tavern-choice-trigger:not([data-fork-action="choices"]):not([data-fork-action="choices-again"]) {
     background: color-mix(in srgb, var(--dsh-dream-skin-composer-base, var(--dsw-alias-bg-base)) 58%, transparent);
   }
   /* 独立编辑器接管后，聊天页只显示单行草稿预览。保留宿主节点及其行动、引用。 */
@@ -3682,62 +3636,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-assistant { font-size: var(--dsh-content-font-size, 14px); line-height: 1.7; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
   .dsh-tavern-user-bubble { font-size: var(--dsh-content-font-size, 14px); line-height: 1.6; padding: 8px 12px; border-radius: 16px; }
   .dsh-tavern-user-stack { max-width: 90%; }
-  /* 方案 B 的上半层：高频动作留在操作行，窄了横滑、绝不折行；运行状态收纳进模型菜单末行。 */
-  .dsh-tavern-dock-actions { order: 2; justify-content: flex-start; padding: 0 6px; gap: 2px; flex-wrap: wrap; }
-  .dsh-tavern-dock-actions > * { flex-shrink: 0; }
-  .dsh-tavern-dock-actions-primary {
-    display: flex; align-items: center; flex: 1 1 0; min-width: 0; gap: 5px;
-    padding-right: 4px;
-    overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
-  }
-  .dsh-tavern-dock-actions-primary::-webkit-scrollbar { display: none; }
-  .dsh-tavern-dock-actions-primary > * { flex: none; }
-  .dsh-tavern-dock-actions-primary { padding-block: 8px; }
-  .dsh-tavern-dock-actions .dsh-tavern-choice-trigger { position: relative; min-height: var(--dsh-ui-control-height-sm, 28px); }
-  .dsh-tavern-dock-actions .dsh-tavern-choice-trigger::after { content: ""; position: absolute; inset: -8px 0; }
-  .dt-scope:has(> .dsh-tavern-mobile-dock-toggle-row) { display: contents; }
-  .dsh-tavern-dock-actions[data-mobile-collapsed="true"] { display: none !important; }
-  .dsh-tavern-mobile-dock-toggle-row {
-    order: 3; display: flex; align-items: center; justify-content: center;
-    width: 100%; max-width: var(--dsh-composer-card-max-width, 780px); box-sizing: border-box;
-    height: 16px; margin: -4px auto -3px; pointer-events: none;
-  }
-  .dsh-tavern-mobile-dock-toggle-row:has([aria-expanded="false"]) { margin-top: 0; }
-  .dsh-tavern-mobile-dock-toggle {
-    position: relative; display: inline-flex; align-items: center; justify-content: center;
-    padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-secondary);
-    cursor: pointer; pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
-  }
-  .dsh-tavern-mobile-dock-toggle::before { content: ""; position: absolute; inset: -6px -12px; }
-  .dsh-tavern-mobile-dock-toggle:focus-visible { outline: none; }
-  .dsh-tavern-mobile-dock-toggle-tab {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 36px; height: 15px; box-sizing: border-box;
-    border: 1px solid var(--dsw-alias-border-l2); border-radius: 3px 3px 11px 11px;
-    background: var(--dsw-specific-sidebar-fill);
-  }
-  .dsh-tavern-mobile-dock-toggle[aria-expanded="false"] .dsh-tavern-mobile-dock-toggle-tab {
-    border-radius: 11px 11px 3px 3px;
-  }
-  .dsh-tavern-mobile-dock-toggle:active .dsh-tavern-mobile-dock-toggle-tab,
-  .dsh-tavern-mobile-dock-toggle:focus-visible .dsh-tavern-mobile-dock-toggle-tab {
-    color: var(--dsh-tavern-accent);
-    border-color: color-mix(in srgb, var(--dsh-tavern-accent) 45%, var(--dsw-alias-border-l2));
-  }
-  @media (hover: hover) {
-    .dsh-tavern-mobile-dock-toggle:hover .dsh-tavern-mobile-dock-toggle-tab {
-      color: var(--dsh-tavern-accent);
-      border-color: color-mix(in srgb, var(--dsh-tavern-accent) 45%, var(--dsw-alias-border-l2));
-    }
-  }
-  .dsh-tavern-mobile-dock-toggle-icon { display: block; flex-shrink: 0; transition: transform 160ms ease; }
-  .dsh-tavern-mobile-dock-toggle[aria-expanded="false"] .dsh-tavern-mobile-dock-toggle-icon { transform: rotate(180deg); }
-  /* 让宿主 InputBar 的卡片与操作栏参与同一纵向布局，折叠舌头排在操作行与输入卡之间。 */
-  [data-composer-seat]:has(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle) [class*="_composerStack"] { display: flex; flex-direction: column; }
-  [data-composer-seat]:has(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle) [data-slot="conversation.composer.bar"] > :has(> [data-composer-card]) { display: contents; }
-  [data-composer-seat]:has(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle) [data-composer-card] { order: 4; }
-  /* 移动端折叠整条宿主状态栏（移入模型菜单末行）；只藏插槽会留下原生上下文计量，等于没省高度。 */
-  body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock] { display: none !important; }
   /* 面板窄于屏幕时也允许内容收缩，长名称、代码和下拉选项不能撑开整个页面。 */
   .dsh-tavern-library, .dsh-tavern-status, .dsh-local-settings, .dsh-template-panel,
   .dsh-tavern-settings-section { min-width: 0; min-height: 0; }
@@ -3784,21 +3682,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-picker-foot { bottom: -12px; flex-wrap: wrap; gap: 8px; }
   .dsh-tavern-more-menu { box-sizing: border-box; max-width: calc(100vw - 24px); max-height: calc(var(--dsh-vv-height, 100dvh) * .65); overflow-y: auto; }
 
-  /* 宿主的真实输入器是 contenteditable。工具保持一行，模型名称让出空间给发送按钮。 */
+  /* Keep long drafts scrollable. The host controls model and effort text fitting. */
   body.dsh-tavern-shell-active [data-composer-card] [class*="_scroll"] { max-height: var(--dsh-composer-text-max-height); overflow-y: auto; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] { gap: 4px; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_tools"] { flex: none; gap: 2px; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_trailing"] { flex: 1; min-width: 0; gap: 2px; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_trailing"] > :has([class*="_triggerEffort"]),
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_root"]:has(> [class*="_trigger"] > [class*="_triggerEffort"]) { flex: 1; min-width: 0; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] button:not([class*="_add"], [class*="_primary"]) { min-width: 40px; min-height: 40px; flex-shrink: 0; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_trigger"]:has(> [class*="_triggerEffort"]) { width: 100%; min-width: 40px; overflow: hidden; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_triggerLabel"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body.dsh-tavern-shell-active [data-composer-card] [class*="_triggerEffort"] { display: none; }
-  /* 酷馆的模型按钮最宽 240px，不能跟随上面的 flex-shrink:0，否则发送键会被挤出输入卡。 */
-  body.dsh-tavern-shell-active [data-composer-card] .fork-model-trigger { flex: 0 1 auto; min-width: 40px; padding-inline: 8px; }
-  body.dsh-tavern-shell-active [data-composer-card] .fork-model-trigger-effort { display: none; }
-  body.dsh-tavern-shell-active [data-composer-card] button svg { flex-shrink: 0; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_placeholder"] { font-size: 16px; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [role="tab"] { min-width: 40px; }
   body.dsh-tavern-shell-active [data-slot="conversation.session.header.lineage"] button { min-height: 40px; }

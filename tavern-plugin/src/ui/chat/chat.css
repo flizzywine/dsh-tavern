@@ -95,3 +95,39 @@
     padding: 8px 10px;
   }
 }
+
+/* One action row for every composer. Reserve vertical hit space outside the
+   visible buttons, including between rows when extra plugin actions wrap. */
+@layer dsh.features {
+  .dsh-tavern-dock-actions {
+    container: tavern-actions / inline-size;
+    row-gap: 16px;
+    padding-block: 8px;
+  }
+  .dsh-tavern-dock-actions .dsh-tavern-choice-trigger,
+  .dsh-tavern-candidate-question .dsh-tavern-question-close {
+    --dsh-ui-touch-target-min: var(--dsh-ui-control-height-sm, 28px);
+    position: relative;
+  }
+  @media (pointer: coarse) {
+    .dsh-tavern-dock-actions .dsh-tavern-choice-trigger::after,
+    .dsh-tavern-candidate-question .dsh-tavern-question-close::after {
+      content: "";
+      position: absolute;
+      inset: -8px 0;
+    }
+  }
+  @container tavern-actions (max-width: 340px) {
+    .dsh-tavern-choice-trigger { padding-inline: 5px; gap: 4px; }
+  }
+  .dsh-tavern-candidate-question .dsh-tavern-question-sub {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .dsh-tavern-candidate-question .dsh-tavern-question-body {
+    max-height: min(300px, 38vh, max(72px, var(--dsh-vv-height, 100dvh) - 340px));
+    overscroll-behavior: contain;
+  }
+}

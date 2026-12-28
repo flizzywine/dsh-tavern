@@ -68,11 +68,9 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
   }
 }
 
-/* DSH keeps the input card inside an unlayered flex root. Order that root in the stack. */
+/* Let host controls wrap without rearranging the composer slots. */
 @media (max-width: 767px) {
-  body.dsh-tavern-shell-active [data-composer-seat] [data-slot="conversation.composer.bar"] > [class*="_root"]:has(> [data-composer-card]) { order: 4; min-width: 0; }
-  body.dsh-tavern-shell-active [data-composer-seat] .dsh-tavern-dock-actions { flex-wrap: wrap; justify-content: center; gap: 16px 6px; padding-block: 8px; }
-  body.dsh-tavern-shell-active [data-composer-seat] .dsh-tavern-dock-actions-primary { display: contents; }
+  body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock] { flex-wrap: wrap; row-gap: 2px; min-width: 0; }
   body.dsh-tavern-shell-active [data-composer-card] > [class*="_row"] { flex-wrap: wrap; row-gap: 4px; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] > [class*="_trailing"] { margin-inline-start: auto; max-width: 100%; }
 }

@@ -194,7 +194,7 @@ test('CandidateDockActions 将压缩状态横幅渲染在操作栏之外，覆�
   assert.match(banner, /data-phase=\{phase\}/)
   assert.match(banner, /phase === 'running' \? <Spinner/)
   assert.match(banner, /closable=\{phase !== 'running'/)
-  assert.match(playControlsSource, /return h\(React\.Fragment, null,\s*compactionStatus,[\s\S]*?h\("div", \{ className: "dsh-tavern-dock-actions"/)
+  assert.match(playControlsSource, /return h\(React\.Fragment, null,\s*(?:typeof props\.useInput[^\n]+\s*)?compactionStatus,[\s\S]*?h\("div", \{ className: "dsh-tavern-dock-actions"/)
   assert.match(themeCssSource, /\.fork-compaction-status\[data-phase="running"\]/)
   assert.match(themeCssSource, /\.fork-compaction-status\[data-phase="failed"\]/)
   assert.match(themeCssSource, /\.fork-compaction-status\[data-phase="completed"\]/)

@@ -258,7 +258,7 @@ test('桌面端拦截原生上下文按钮弹出 426px Magpie 浮层、切 Waffl
   assert.ok(fullCheck.svgWidths.length === 2 && fullCheck.svgWidths.every(w => w >= 12), `切换按钮 SVG 图标应可见，实际宽度 ${JSON.stringify(fullCheck.svgWidths)}`)
   assert.equal(fullCheck.tileAnim, 'dsh-ctx-tile-enter', 'Treemap 色块具备 Magpie 错峰入场动画')
 
-  // 验证悬停选择高亮：其余色块（含剩余空间）降淡、当前色块高亮、弹出深色悬浮气泡
+  // 验证悬停选择高亮：其余色块（含剩余空间）降淡、当前色块高亮、弹出主题悬浮气泡
   const targetTile = modal.locator('[data-ctx-tile^="msg:0#"]')
   await targetTile.hover()
   await modal.locator('.dsh-ctx-tip.is-placed').waitFor({ state: 'visible' })
@@ -285,7 +285,16 @@ test('桌面端拦截原生上下文按钮弹出 426px Magpie 浮层、切 Waffl
   assert.equal(hoverCheck.activeOn, true, '悬停色块标记为 is-on')
   assert.ok(hoverCheck.freeOpacity < 0.5, `其余色块应明显变淡，实际 opacity=${hoverCheck.freeOpacity}`)
   assert.equal(hoverCheck.tipVisible, true, '悬停色块弹出悬浮气泡')
-  assert.equal(hoverCheck.tipBg, 'rgb(23, 23, 27)', '悬浮气泡采用深色高对比背景')
+  const surface = await modal.evaluate(el => {
+    const sample = document.createElement('div')
+    sample.style.backgroundColor = 'var(--dsh-ui-surface-popover)'
+    el.append(sample)
+    const color = getComputedStyle(sample).backgroundColor
+    sample.remove()
+    return color
+  })
+  assert.match(surface, /^rgb\(/, '共享浮层使用不透明底色')
+  assert.equal(hoverCheck.tipBg, surface, '悬浮气泡跟随共享浮层主题')
   assert.equal(hoverCheck.tipBgImage, 'none', '悬浮气泡不被 theme.css 的浅色 tooltip 渐变覆盖')
 
   // 切换到 Waffle 网格检查波浪入场动画与聚焦效果，再切回 Treemap
@@ -307,17 +316,13 @@ test('桌面端拦截原生上下文按钮弹出 426px Magpie 浮层、切 Waffl
   assert.deepEqual(pageErrors, [])
 })
 
-test('移动端通过菜单底栏开启 Bottom Sheet，支持 390px/320px 零溢出、tap 选中查看详情及真压缩 RPC', async t => {
+test('移动端通过共享上下文按钮开启 Bottom Sheet，支持 390px/320px 零溢出、tap 选中查看详情及真压缩 RPC', async t => {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ hasTouch: true })
   const { consoleErrors, pageErrors } = await mountTestPage(page, 390, 844)
 
-  // 验证方案 C 已根据实时摘要给模型触发器同步 0% 告警微角标
-  await page.waitForFunction(() => document.querySelector('._7KE1Ra_trigger')?.getAttribute('data-ctx-pill') === '0%')
-
-  // 点击模型菜单底栏唤起 Bottom Sheet
-  await page.locator('#model-menu [data-dsh-tavern-mobile-stats]').click()
+  await page.locator('[data-composer-dock] .JObwrW_trigger').tap()
   const sheet = page.locator('.dsh-ctx-sheet[role="dialog"]')
   await sheet.waitFor({ state: 'visible' })
 

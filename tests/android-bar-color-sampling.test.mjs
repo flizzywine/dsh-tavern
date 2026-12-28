@@ -430,11 +430,6 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
                     <div class="dsh-tavern-dock-actions">
                       <button id="regen-btn" type="button" class="dsh-tavern-choice-trigger" data-fork-action="regen">重新生成正文</button>
                     </div>
-                    <div class="dsh-tavern-mobile-dock-toggle-row">
-                      <button type="button" class="dsh-tavern-mobile-dock-toggle" aria-expanded="false">
-                        <span id="dock-tab" class="dsh-tavern-mobile-dock-toggle-tab">^</span>
-                      </button>
-                    </div>
                     <div id="card" class="uV2eYG_card" data-composer-card="true">
                       <div class="uV2eYG_scroll" data-input-scroll="true"><div data-composer-input="true" contenteditable="true"></div></div>
                     </div>
@@ -522,7 +517,6 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
     const scroll = document.getElementById('scroll')
     const seat = document.getElementById('seat')
     const card = document.getElementById('card')
-    const dockTab = document.getElementById('dock-tab')
     const regenBtn = document.getElementById('regen-btn')
     scroll.scrollTop = 240
     return {
@@ -536,7 +530,6 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
       seatBg: getComputedStyle(seat).backgroundColor,
       cardBg: getComputedStyle(card).backgroundColor,
       cardBeforeBg: getComputedStyle(card, '::before').backgroundColor,
-      dockTabBg: getComputedStyle(dockTab).backgroundColor,
       regenBtnBg: getComputedStyle(regenBtn).backgroundColor,
       sampled: eval(js),
     }
@@ -552,8 +545,6 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
   assert.equal(active.cardBg, 'rgba(0, 0, 0, 0)', '输入卡本体背景在后挂载 .uV2eYG_card 后仍应保持透明')
   const cardBeforeAlpha = alphaOf(active.cardBeforeBg)
   assert.ok(cardBeforeAlpha > 0.35 && cardBeforeAlpha < 0.75, `输入卡 ::before 应为柔和半透明（实测 ${active.cardBeforeBg}）`)
-  const dockTabAlpha = alphaOf(active.dockTabBg)
-  assert.ok(dockTabAlpha > 0.35 && dockTabAlpha < 0.75, `收起拉手应为柔和半透明（实测 ${active.dockTabBg}）`)
   const regenAlpha = alphaOf(active.regenBtnBg)
   assert.ok(regenAlpha > 0.35 && regenAlpha < 0.75, `展开后的快捷动作按钮应具备柔和半透明底色（实测 ${active.regenBtnBg}）`)
   assert.equal(active.sampled, '16,22,22', '壁纸透明顶栏下原生状态栏采样仍应读到深色皮肤基色')

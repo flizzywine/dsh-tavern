@@ -541,7 +541,6 @@
 		function CandidateAction(props) {
 			const [busy, setBusy] = React.useState(false);
 			const candidatePanelState = useCandidatePanel();
-            const mobileDock = useMobileBodyEditSheet();
 			const regenPanelState = useRegenPanel();
 			const sessionMode = useTavernSessionMode(props.sessionId);
 			const frontRunning = props.useSession(function (snapshot) { return snapshot.running === true; });
@@ -705,14 +704,9 @@
 			const h = React.createElement;
 			const isScript = sessionMode === "script";
 			if (!isPlayMode(sessionMode)) return null;
-			// 收起的「接下来的行动」在手机上不再单占一行：它的入口并进这一行操作，
-			// 点开还是同一个候选抽屉（候选卡自己在手机上隐藏收起态，见 tavern.css）。
-			const openablePanel = !props.only && hasReadyPanel && currentPanel.expanded !== true && Array.isArray(currentPanel.choices) && currentPanel.choices.length > 0
-				? currentPanel : null;
 			// only="choices" in the composer, only="regen" under the latest reply.
 			return h(React.Fragment, null,
 				!props.only && canRecoverFailedInput ? h(TavernDraftRefSync, { useInput: props.useInput, draftRef: draftRef }) : null,
-				openablePanel && mobileDock ? h(tavernModernUi.workbenches.PlayInteractionPanels.DockButtonUi, { type: "button", className: "dsh-tavern-choice-trigger dsh-tavern-candidate-entry", "data-fork-action": "open-choices", title: (globalThis.__dshTavernT?.("playControls.ffe799c2") ?? "展开接下来的行动"), "aria-label": (globalThis.__dshTavernT?.("playControls.ffe799c2") ?? "展开接下来的行动"), onClick: function () { setCandidatePanel(Object.assign({}, openablePanel, { expanded: true })); } }, (globalThis.__dshTavernT?.("playControls.01979cf3") ?? "行动 ⌃")) : null,
 				props.only === "regen" ? null : h(tavernModernUi.workbenches.PlayInteractionPanels.DockButtonUi, { type: "button", className: "dsh-tavern-choice-trigger", "data-fork-action": hasReadyPanel ? "choices-again" : "choices", "data-busy": (choiceBusy || activity.busy || settlementActive) || undefined, "aria-busy": (choiceBusy || activity.busy || settlementActive) || undefined, disabled: choiceBusy || activity.busy || settlementActive || regenBusy || compacting, title: compacting ? (globalThis.__dshTavernT?.("playControls.6c486952") ?? "正在压缩上下文，完成后可生成候选项") : choiceBusy ? (globalThis.__dshTavernT?.("common.9fea7c2d") ?? "正在生成候选项…") : settlementActive ? (globalThis.__dshTavernT?.("playControls.4d39af15") ?? "当前正文正在后台结算，请等待完成") : (activity.busy ? activity.blockReason : (hasReadyPanel ? (globalThis.__dshTavernT?.("playControls.63329147") ?? "重新生成候选项（可先填写意见）") : (isScript ? (globalThis.__dshTavernT?.("playControls.770f0e31") ?? "手动生成候选项；由于跟随剧本，只有一个推荐候选项") : (globalThis.__dshTavernT?.("playControls.248b5f08") ?? "手动生成候选项")))), onClick: function () {
 					setRegenPanel(null);
 					if (hasReadyPanel) {
@@ -1199,12 +1193,10 @@
 			const running = props.useSession(function (snapshot) { return snapshot.running === true; });
 			const live = useLiveTavernView(ownerSessionId, String(running) + ":" + String(latestMessageId || ""));
 			const compaction = useCompactionState(ownerSessionId, [["contextCompaction"]]);
-			const mobileDockOpen = useMobileDockActionsOpen();
 			const isCardWorkbench = !address && sessionMode === "card";
 			const linkedPlay = typeof useWorkbenchLinkedPlay === "function" ? useWorkbenchLinkedPlay(ownerSessionId, running, isCardWorkbench) : {};
 			const imageTurn = Number(live.view && live.view.latestAssistantTurn) || 0;
 			const h = React.createElement;
-			const toggleMobileDock = function () { setMobileDockActionsOpen(!mobileDockOpen); };
 			const compacting = compaction.running;
 			const localCompaction = compaction.local;
 			const localFailed = !compacting && localCompaction && localCompaction.phase === "failed" ? (localCompaction.message || (globalThis.__dshTavernT?.("turnActions.da641c5a") ?? "压缩未完成")) : "";
@@ -1251,10 +1243,8 @@
 				dismissLabel: globalThis.__dshTavernT?.("playControls.c168c9f3") ?? "关闭这条提示",
 				onDismiss: dismissCompactionStatus
 			}) : null;
-			if (address) return isPlayMode(sessionMode) ? h(React.Fragment, null,
-				h("div", { className: "dsh-tavern-dock-actions", "data-mobile-collapsed": !mobileDockOpen || undefined },
-					h("div", { className: "dsh-tavern-dock-actions-primary" }, h(TavernStopBackgroundAction, { sessionId: ownerSessionId }))),
-				h(MobileDockActionsToggle, { open: mobileDockOpen, onToggle: toggleMobileDock })) : null;
+			if (address) return isPlayMode(sessionMode) ? h("div", { className: "dsh-tavern-dock-actions" },
+				h("div", { className: "dsh-tavern-dock-actions-primary" }, h(TavernStopBackgroundAction, { sessionId: ownerSessionId }))) : null;
 			return h(React.Fragment, null,
                 typeof props.useInput === "function" && h(LegacyDraftImport, props),
 				compactionStatus,
@@ -1266,7 +1256,6 @@
 					onClose: function () { linkedPlay.setGuideOpen(false); }
 				}) : null,
 				h("div", { className: "dsh-tavern-dock-actions",
-					"data-mobile-collapsed": !mobileDockOpen || undefined,
 					"data-compacting": compacting || undefined },
 					h("div", { className: "dsh-tavern-dock-actions-primary" },
 						isPlayMode(sessionMode) ? React.createElement(CandidateAction, Object.assign({}, props, { messageId: latestMessageId })) : null,
@@ -1274,46 +1263,8 @@
 						isPlayMode(sessionMode) ? React.createElement(TavernScriptButtonMenu, { key: "script-buttons:" + props.sessionId, sessionId: props.sessionId }) : null,
 						isCardWorkbench ? React.createElement(WorkbenchLinkedPlayControls, { ctrl: linkedPlay, onOpenPlayChat: props.openSession }) : null),
 					isPlayMode(sessionMode) ? React.createElement(TavernMoreActions, Object.assign({}, props, { compacting: compacting })) : React.createElement(TavernCompactionAction, props)
-				),
-				h(MobileDockActionsToggle, { open: mobileDockOpen, onToggle: toggleMobileDock })
+				)
 			);
-		}
-
-		const MOBILE_DOCK_ACTIONS_STORAGE_KEY = "dsh-tavern:mobile-dock-actions-open";
-		const mobileDockActionsListeners = new Set();
-		function readMobileDockActionsOpen() {
-			try {
-				return typeof window !== "undefined" && window.localStorage
-					? window.localStorage.getItem(MOBILE_DOCK_ACTIONS_STORAGE_KEY) !== "0"
-					: true;
-			} catch (_) {
-				return true;
-			}
-		}
-		function setMobileDockActionsOpen(open) {
-			try {
-				if (typeof window !== "undefined" && window.localStorage) {
-					window.localStorage.setItem(MOBILE_DOCK_ACTIONS_STORAGE_KEY, open ? "1" : "0");
-				}
-			} catch (_) {}
-			mobileDockActionsListeners.forEach(function (listener) { listener(); });
-		}
-		function useMobileDockActionsOpen() {
-			if (typeof React.useSyncExternalStore !== "function") return readMobileDockActionsOpen();
-			return React.useSyncExternalStore(
-				function (listener) {
-					mobileDockActionsListeners.add(listener);
-					return function () { mobileDockActionsListeners.delete(listener); };
-				},
-				readMobileDockActionsOpen,
-				function () { return true; }
-			);
-		}
-		function MobileDockActionsToggle(props) {
-			return React.createElement(tavernModernUi.chat.MobileDockActionsToggleUi, {
-				open: props.open !== false,
-				onToggle: props.onToggle
-			});
 		}
 
         function observeTurnErrorProjection(root, apply, host = window) {

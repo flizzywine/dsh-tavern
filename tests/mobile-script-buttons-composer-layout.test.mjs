@@ -1,6 +1,6 @@
 // 人物卡脚本按钮（.dsh-tavern-script-buttons）并入底部操作栏 .dsh-tavern-dock-actions 同排展示：
 // 不再独立成行或挂 .ap-ui 整页背景（避免在深色主题/背景图上出现实心黑条），
-// 移动端随操作栏一并收起/展开，且弹出菜单通过 TopLayer（.ap-ui.ap-layer）浮层挂载到 body，不被横滑容器裁剪。
+// 弹出菜单挂载到 body，避免被操作栏裁剪。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -52,14 +52,14 @@ body{font:15px/1.5 system-ui}
 .uV2eYG_add,.uV2eYG_primary{width:34px;height:34px;border-radius:999px;display:grid;place-items:center}
 `
 
-const page_html = ({ extra = '', collapsed = false, dark = false } = {}) => `<!doctype html><html${dark ? ' style="color-scheme:dark"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+const page_html = ({ extra = '', dark = false } = {}) => `<!doctype html><html${dark ? ' style="color-scheme:dark"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body class="dsh-tavern-shell-active"${dark ? ' data-ds-dark-theme="true"' : ''}>
   <div class="root">
     <div class="chat"><div style="height:2000px">正文</div></div>
     <div class="wSkVaW_composerSeat" data-composer-seat>
       <div class="wSkVaW_composerStack">
         <div data-slot="conversation.input.dock" style="display:contents">
-          <div class="dsh-tavern-dock-actions"${collapsed ? ' data-mobile-collapsed="true"' : ''}>
+          <div class="dsh-tavern-dock-actions">
             <div class="dsh-tavern-dock-actions-primary">
               <button type="button" class="dsh-tavern-choice-trigger" data-fork-action="choices-again">重新生成候选项</button>
               <button type="button" class="dsh-tavern-choice-trigger" data-fork-action="regen">重新生成正文</button>
@@ -84,11 +84,11 @@ const page_html = ({ extra = '', collapsed = false, dark = false } = {}) => `<!d
   </div>
 </body></html>`
 
-async function open(browser, { viewport, extra, collapsed, dark, mobile = true }) {
+async function open(browser, { viewport, extra, dark, mobile = true }) {
   const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile })
   const page = await context.newPage()
   const [tavernCss, themeCss] = await Promise.all([cssAsset('tavern.css'), cssAsset('theme.css')])
-  await page.setContent(page_html({ extra, collapsed, dark }))
+  await page.setContent(page_html({ extra, dark }))
   await page.addStyleTag({ content: hostCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
@@ -161,20 +161,7 @@ test('桌面上脚本按钮并入操作栏同排且容器透明', async t => {
   assert.ok(m.cardBottom <= m.viewportHeight + 1)
 })
 
-test('移动端收起操作栏时脚本按钮一并隐藏', async t => {
-  const browser = await chromium.launch({ headless: true })
-  t.after(() => browser.close())
-  const { context, page } = await open(browser, {
-    viewport: { width: 390, height: 844 },
-    collapsed: true,
-  })
-  t.after(() => context.close())
-  const m = await measure(page)
-  assert.equal(m.dockDisplay, 'none')
-  assert.equal(m.buttonsHeight, 0)
-})
-
-test('候选抽屉展开时手机隐藏脚本按钮', async t => {
+test('候选抽屉展开时手机保留脚本按钮', async t => {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const { context, page } = await open(browser, {
@@ -183,17 +170,17 @@ test('候选抽屉展开时手机隐藏脚本按钮', async t => {
   })
   t.after(() => context.close())
   const m = await measure(page)
-  assert.equal(m.display, 'none')
+  assert.notEqual(m.display, 'none')
 })
 
-test('软键盘弹出的极短视口里聚焦输入框时隐藏脚本按钮', async t => {
+test('软键盘弹出的极短视口里聚焦输入框时保留脚本按钮', async t => {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const { context, page } = await open(browser, { viewport: { width: 390, height: 360 } })
   t.after(() => context.close())
   assert.notEqual((await measure(page)).display, 'none')
   await page.locator('[data-composer-input]').focus()
-  assert.equal((await measure(page)).display, 'none')
+  assert.notEqual((await measure(page)).display, 'none')
 })
 
 test('TavernScriptButtonMenu 无按钮不渲染，有按钮时浮层菜单挂载到 body 不被横滑操作栏裁剪且可点击触发', async t => {

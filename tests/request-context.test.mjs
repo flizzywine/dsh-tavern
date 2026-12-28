@@ -349,7 +349,7 @@ test('每段消息按世界书、预设、人物卡、正文、状态、插件�
   assert.deepEqual(byKey['msg:6'], [{ category: 'tool', label: '工具结果' }])
 })
 
-test('上下文窗口模型：6 桶归类、最大余数法整数归一化及方案 C triggerState 状态判定', () => {
+test('上下文窗口模型：6 桶归类、最大余数法整数归一化及健康 状态判定', () => {
   const sampleRequest = {
     system: '系统指令说明',
     tools: [{ name: 'dice', description: '掷骰' }],
@@ -386,9 +386,7 @@ test('上下文窗口模型：6 桶归类、最大余数法整数归一化及方
   assert.equal(s1.items.reduce((sum, item) => sum + item.tokens, 0), 10000)
   assert.equal(s1.buckets.reduce((sum, bucket) => sum + bucket.tokens, 0), 10000)
   assert.equal(s1.health, 'healthy')
-  assert.equal(s1.triggerState.tone, 'normal')
-  assert.equal(s1.triggerState.percent, 10)
-  assert.equal(s1.triggerState.alertPill, '')
+  assert.equal(s1.cache.hasAlert, false)
 
   // 2) 缓存命中归 0 触发 cache-break 状态与 0% 告警微角标
   const cacheBreakRecord = {
@@ -406,11 +404,10 @@ test('上下文窗口模型：6 桶归类、最大余数法整数归一化及方
     compactionPolicy: { mode: 'percent', percent: 80 }
   }))
   assert.equal(s2.health, 'warn')
-  assert.equal(s2.triggerState.tone, 'cache-break')
-  assert.equal(s2.triggerState.alertPill, '0%')
+  assert.equal(s2.cache.hasAlert, true)
   assert.equal(s2.firstBreakKey, 'msg:0')
 
-  // 3) 容量超出自动压缩阈值触发 danger 状态与百分比红角标
+  // 3) 容量超出自动压缩阈值触发 danger 状态
   const dangerRecord = {
     ...healthyRecord,
     cacheDiff: {
@@ -424,8 +421,6 @@ test('上下文窗口模型：6 桶归类、最大余数法整数归一化及方
     compactionPolicy: { mode: 'percent', percent: 80 }
   }))
   assert.equal(s3.health, 'danger')
-  assert.equal(s3.triggerState.tone, 'danger')
-  assert.equal(s3.triggerState.alertPill, '87%')
 })
 
 test('上下文窗口模型：Treemap 非线性分布与碎项合并及 400 格 Waffle 保底分配', () => {

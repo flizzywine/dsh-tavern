@@ -9,6 +9,7 @@ import { createCandidateGenerator } from '../tavern-plugin/lib/domain/candidate-
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
+import { buildModernUiBundle } from '../bin/build-tavern-client.mjs'
 
 const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 
@@ -484,5 +485,69 @@ test('触屏与桌面首页直接使用同一宿主输入器，遵循直接发�
       assert.deepEqual(errors, [])
       await page.close()
     }
+  }
+})
+
+test('触屏与桌面共用三项操作、候选卡、输入器和运行状态，窄屏不叠行', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const { tokensCss, kitCss } = await buildModernUiBundle()
+  const asset = name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name, import.meta.url), 'utf8')
+  const css = `
+    body { margin: 0 }
+    [data-composer-seat] { display:flex; flex-direction:column; gap:6px; padding:0 8px }
+    #dock, [data-slot="conversation.composer.bar"] { display:contents }
+    .host_root { display:flex; flex-direction:column }
+    @layer dsh.legacy { ${await asset('tavern.css')} ${await asset('theme.css')} }
+    @layer dsh.tokens { ${tokensCss} }
+    @layer dsh.primitives { ${kitCss} }
+    ${await asset('host-overrides.css')}
+    ${await readFile(new URL('../tavern-plugin/src/ui/chat/chat.css', import.meta.url), 'utf8')}`
+  for (const hasTouch of [false, true]) {
+    const { page, errors } = await mount(t, 'success', {
+      browser, hasTouch, viewport: { width: hasTouch ? 390 : 1200, height: 844 },
+      savedChoices: { messageId: 'reply-1', choices: [{ text: '走到门前' }] },
+    })
+    await page.evaluate(() => {
+      document.body.classList.add('dsh-tavern-shell-active')
+      document.querySelector('#sidebar').style.display = 'none'
+      const seat = document.createElement('div')
+      seat.setAttribute('data-composer-seat', '')
+      seat.innerHTML = '<div data-slot="conversation.composer.bar"><div class="host_root"><div data-composer-dock>7 轮 · 12 步</div></div></div>'
+      document.body.append(seat)
+      seat.prepend(document.querySelector('#dock'))
+      seat.querySelector('.host_root').prepend(document.querySelector('[data-composer-card]'))
+    })
+    await page.addStyleTag({ content: css })
+    const toggle = page.getByRole('button', { name: '展开行动列表', exact: true })
+    await toggle.waitFor()
+    for (const width of hasTouch ? [390, 360, 320, 768] : [1200, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      const result = await page.evaluate(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect()
+        const buttons = [...document.querySelectorAll('.dsh-tavern-dock-actions .dsh-tavern-choice-trigger')]
+        const panel = box('.dsh-tavern-candidate-question')
+        const input = box('[data-composer-card]')
+        const stats = box('[data-composer-dock]')
+        return {
+          labels: buttons.map(b => b.dataset.forkAction),
+          heights: buttons.map(b => b.offsetHeight),
+          tops: buttons.map(b => b.getBoundingClientRect().top),
+          fits: document.documentElement.scrollWidth <= innerWidth && panel.height > 0 && stats.height > 0 &&
+            box('.dsh-tavern-dock-actions').bottom <= panel.top && panel.bottom <= input.top && input.bottom <= stats.top,
+        }
+      })
+      if (process.env.DSH_DOCK_SCREENSHOTS) await page.locator('[data-composer-seat]').screenshot({ path: process.env.DSH_DOCK_SCREENSHOTS + '/dock-' + width + '-' + hasTouch + '.png' })
+      const info = JSON.stringify({ width, hasTouch, result })
+      assert.deepEqual(result.labels, ['choices-again', 'regen', 'more'], info)
+      assert.deepEqual(result.heights, [28, 28, 28], info)
+      assert.equal(new Set(result.tops).size, 1, info)
+      assert.ok(result.fits, info)
+    }
+    await toggle.click()
+    await page.getByRole('button', { name: '走到门前' }).waitFor()
+    assert.equal(await page.locator('.dsh-tavern-dock-actions').isVisible(), true)
+    assert.deepEqual(errors, [])
+    await page.close()
   }
 })

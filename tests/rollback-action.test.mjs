@@ -289,18 +289,13 @@ test('撤回持久输入后立即刷新故事列表，原输入只回填到输�
   assert.deepEqual(calls, ['native-hidden', ['story-refresh', 'session'], ['draft', '6']])
 })
 
-test('手机操作行里的「行动」入口把候选抽屉就地展开，不另占一行', () => {
+test('展开和收起候选卡时都只保留重新生成入口', () => {
   const h = harness()
   h.running(false)
-  assert.equal(h.buttons().some(button => button.props['data-fork-action'] === 'open-choices'), false, '没有候选项时没有入口')
-  h.candidate({ sessionId: 'session', messageId: 'reply', phase: 'ready', choices: [{ text: '甲' }, { text: '乙' }, { text: '丙' }] })
-  const entry = h.buttons().find(button => button.props['data-fork-action'] === 'open-choices')
-  assert.ok(entry, '有候选项时操作行里出现入口')
-  assert.equal(entry.children[0], '行动 ⌃')
-  entry.props.onClick()
-  const written = h.candidateWrites().at(-1)
-  assert.equal(written.expanded, true, '点一下就是展开抽屉')
-  assert.equal(written.choices.length, 3, '交回的是同一份候选项')
-  h.candidate({ sessionId: 'session', messageId: 'reply', phase: 'ready', choices: [{ text: '甲' }], expanded: true })
-  assert.equal(h.buttons().some(button => button.props['data-fork-action'] === 'open-choices'), false, '抽屉已经打开时不再多一个入口')
+  for (const expanded of [false, true]) {
+    h.candidate({ sessionId: 'session', messageId: 'reply', phase: 'ready', choices: [{ text: '甲' }], expanded })
+    const actions = h.buttons().map(button => button.props['data-fork-action'])
+    assert.ok(actions.includes('choices-again'))
+    assert.ok(!actions.includes('open-choices'))
+  }
 })

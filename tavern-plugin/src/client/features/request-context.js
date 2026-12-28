@@ -419,15 +419,6 @@
             const freeTokens = cw > 0 ? Math.max(0, cw - estimate.tokens) : summary.freeTokens;
             const threshold = Number(summary.compactionThresholdPercent) || 80;
             const health = estimate.percent >= threshold ? "danger" : estimate.percent >= Math.max(60, threshold - 15) ? "warn" : "ok";
-            const nextTrigger = summary.triggerState
-                ? {
-                    ...summary.triggerState,
-                    percent: estimate.percent,
-                    level: estimate.percent > 0 ? Math.max(6, Math.min(100, estimate.percent)) : 0,
-                    tone: health === "danger" ? "danger" : (health === "warn" ? "warn" : "normal"),
-                    alertPill: health === "danger" ? (estimate.percent + "%") : ""
-                }
-                : null;
             return {
                 ...summary,
                 totalTokens: estimate.tokens,
@@ -435,8 +426,7 @@
                 usedPercent,
                 freeTokens,
                 health,
-                postCompaction: true,
-                triggerState: nextTrigger
+                postCompaction: true
             };
         }
         function pickLatestCompactionOperation(compaction) {
@@ -446,13 +436,12 @@
             if (!localOp) return serverOp;
             return (Number(localOp.completedAt) || 0) >= (Number(serverOp.completedAt) || 0) ? localOp : serverOp;
         }
-        function syncBootTriggerVisual(sessionId, summary, postCompaction) {
+        function syncBootContextMeter(sessionId, postCompaction) {
             if (typeof window === "undefined") return;
             const bridge = window.__dshTavernGenerationStreamMode;
             if (!bridge || typeof bridge.setContextVisual !== "function") return;
             bridge.setContextVisual({
                 sessionId: sessionId || "",
-                triggerState: summary ? summary.triggerState : null,
                 postCompaction: postCompaction || null
             });
         }
@@ -1220,7 +1209,7 @@
                 [rawSummary, postCompaction]
             );
             React.useEffect(() => {
-                if (scope === "foreground" && (summary || postCompaction)) syncBootTriggerVisual(props.contextSessionId, summary, postCompaction);
+                if (scope === "foreground" && (summary || postCompaction)) syncBootContextMeter(props.contextSessionId, postCompaction);
             }, [props.contextSessionId, scope, summary, postCompaction]);
             const injection = foregroundMode === "white-glove"
                 ? sections.findLast(section => isCurrentWhiteGloveInjection(section.value, record.turn)) : undefined;
@@ -1402,7 +1391,7 @@
             React.useEffect(() => {
                 if (!sessionId) {
                     setLatest({ record: null, meta: null });
-                    syncBootTriggerVisual("", null);
+                    syncBootContextMeter("", null);
                     return;
                 }
                 let active = true;
@@ -1457,7 +1446,7 @@
             );
 
             React.useEffect(() => {
-                syncBootTriggerVisual(sessionId, summary, postCompaction);
+                syncBootContextMeter(sessionId, postCompaction);
             }, [sessionId, summary, postCompaction]);
 
             const NATIVE_CONTEXT_TRIGGER_SELECTOR = [

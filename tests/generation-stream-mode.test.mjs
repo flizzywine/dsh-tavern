@@ -68,7 +68,7 @@ test('原生模型根菜单加入所有模型的流式/非流式切换，默认�
   }
 })
 
-test('移动端在模型根菜单最后一行显示当前输入栏的运行统计，实时同步且桌面端隐藏', async () => {
+test('窄屏保留宿主统计和压缩读数，模型菜单仅追加输出方式', async () => {
   const dom = new JSDOM(`<!doctype html><html><body class="dsh-tavern-shell-active">
     <div data-conversation-content>
       <div data-composer-seat>
@@ -110,87 +110,28 @@ test('移动端在模型根菜单最后一行显示当前输入栏的运行统�
     await settle(dom)
     const menu = dom.window.document.getElementById('m1-menu')
     const streamRow = menu.querySelector('[data-dsh-tavern-stream-mode]')
-    const statsRow = menu.querySelector('[data-dsh-tavern-mobile-stats]')
-    assert.ok(streamRow && statsRow)
-    assert.equal(menu.lastElementChild, statsRow, '统计行位于模型面板最后一行')
-    assert.equal(statsRow.previousElementSibling, streamRow, '统计行排在输出方式行之后')
-    assert.equal(statsRow.hidden, false)
-    const items = [...statsRow.querySelectorAll('[data-dsh-tavern-menu-stat]')]
-    assert.deepEqual(items.map(item => item.getAttribute('data-dsh-tavern-menu-stat')), ['activity', 'usage', 'context'])
-    assert.equal(items.every(item => item.querySelector('button') === null && item.querySelector('svg') !== null), true, '保留图标并转为纯展示节点')
-    assert.match(items[0].textContent, /49 轮 67 步·161 tok\/s/)
-    assert.match(items[1].textContent, /1\.2M tok·缓存命中 47%/)
-    assert.equal(items[2].textContent.trim(), '7%')
+    assert.ok(streamRow)
+    assert.equal(menu.querySelector('[data-dsh-tavern-mobile-stats]'), null)
+    const meter = dom.window.document.querySelector('.JObwrW_trigger span')
+    const bridge = dom.window.__dshTavernGenerationStreamMode
+    bridge.setContextVisual({ postCompaction: { percent: 3 } })
+    assert.equal(meter.textContent, '3%')
+    bridge.setContextVisual(null)
+    assert.equal(meter.textContent, '7%')
 
-    // mousedown 阻止默认焦点转移，避免触发宿主 ModelSelect 的 onBlur 误关菜单
-    const down = new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true })
-    statsRow.dispatchEvent(down)
-    assert.equal(down.defaultPrevented, true)
-
-    // 宿主异步补上「推理等级」菜单项后，输出方式与统计行依然保持在菜单末尾最后两行
+    // 宿主异步补上「推理等级」菜单项后，输出方式仍在菜单末尾
     const effortRow = dom.window.document.createElement('button')
     effortRow.setAttribute('role', 'menuitem')
     effortRow.className = 'cell'
     effortRow.innerHTML = '<span class="hash_cellLabel">推理等级</span><span class="hash_cellValue">Medium</span>'
     menu.appendChild(effortRow)
     await settle(dom)
-    assert.equal(menu.lastElementChild, statsRow, '异步新增菜单项后统计行仍是最后一行')
-    assert.equal(statsRow.previousElementSibling, streamRow, '输出方式仍在统计行正上方')
-
-    // 运行统计实时变动时自动刷新
-    dom.window.document.querySelector('[data-composer-stat="activity"] .bOPqQW_label').innerHTML = '50 轮 68 步<span class="bOPqQW_sep">·</span>175 tok/s'
-    await settle(dom)
-    assert.match(statsRow.querySelector('[data-dsh-tavern-menu-stat="activity"]').textContent, /50 轮 68 步·175 tok\/s/)
-
-    // 切到宽屏桌面视口时隐藏菜单内统计行
-    dom.window.innerWidth = 1280
-    dom.window.dispatchEvent(new dom.window.Event('resize'))
-    await settle(dom)
-    assert.equal(statsRow.hidden, true, '桌面视口隐藏模型菜单内的移动统计行')
-
-    // 回到移动端恢复显示，钻入模型子菜单时一并清理
-    dom.window.innerWidth = 390
-    dom.window.dispatchEvent(new dom.window.Event('resize'))
-    await settle(dom)
-    assert.equal(statsRow.hidden, false)
-
-    // 方案 C：触发器纯属性与 CSS 变量同步，绝不向 React 按钮内插入子节点
-    const triggerBtn = dom.window.document.querySelector('[data-composer-card] button[aria-controls="m1-menu"]')
-    const initialChildren = triggerBtn.childNodes.length
-    assert.equal(triggerBtn.getAttribute('data-dsh-tavern-ctx-trigger'), 'scheme-c')
-    assert.equal(triggerBtn.getAttribute('data-ctx-tone'), 'normal')
-    assert.equal(triggerBtn.style.getPropertyValue('--dsh-ctx-level'), '7%')
-    assert.equal(triggerBtn.childNodes.length, initialChildren)
-
-    // 推送精确触发态：cache-break（0% 告警微角标）与危险高占用态
-    dom.window.__dshTavernGenerationStreamMode.setContextVisual({
-      sessionId: 's1',
-      triggerState: { percent: 42, level: 42, tone: 'cache-break', alertPill: '0%', bucketShares: [{ key: 'worldbook', share: 0.25 }, { key: 'story', share: 0.17 }] }
-    })
-    assert.equal(triggerBtn.getAttribute('data-ctx-tone'), 'cache-break')
-    assert.equal(triggerBtn.getAttribute('data-ctx-alert'), '1')
-    assert.equal(triggerBtn.getAttribute('data-ctx-pill'), '0%')
-    assert.equal(triggerBtn.style.getPropertyValue('--dsh-ctx-level'), '42%')
-    assert.ok(statsRow.querySelector('[data-dsh-tavern-stats-more]').textContent.includes('分布'))
-    assert.ok(statsRow.querySelectorAll('[data-dsh-tavern-stats-seg]').length >= 2)
-    assert.equal(triggerBtn.childNodes.length, initialChildren, '按钮子节点数始终保持零侵入')
-
-    // 点击底部运行信息栏派发打开上下文分布浮层事件
-    const openedEvents = []
-    dom.window.addEventListener('dsh-tavern:open-context-window', e => openedEvents.push(e.detail))
-    statsRow.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }))
-    assert.equal(openedEvents.length, 1)
-    assert.equal(openedEvents[0].source, 'mobile-menu-stats')
+    assert.equal(menu.lastElementChild, streamRow)
 
     menu.setAttribute('role', 'group')
     for (const button of [...menu.querySelectorAll('[role="menuitem"]')]) button.remove()
     await settle(dom)
-    assert.equal(menu.querySelector('[data-dsh-tavern-mobile-stats]'), null, '进入子面板时移除统计行')
-
-    // dispose 完整清理触发器附加属性
-    dom.window.__dshTavernGenerationStreamMode.dispose()
-    assert.equal(triggerBtn.getAttribute('data-dsh-tavern-ctx-trigger'), null)
-    assert.equal(triggerBtn.getAttribute('data-ctx-pill'), null)
+    assert.equal(menu.querySelector('[data-dsh-tavern-stream-mode]'), null)
   } finally {
     dom.window.__dshTavernGenerationStreamMode?.dispose()
     dom.window.close()

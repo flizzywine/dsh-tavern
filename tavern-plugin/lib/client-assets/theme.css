@@ -789,7 +789,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 [data-dsh-card-stage] .dsh-tavern-assistant { color: var(--stage-text, var(--fork-ink)); font-family: var(--fork-font-reading); }
 [data-dsh-card-stage] .dsh-tavern-mvu-receipt { color: var(--stage-muted, var(--fork-ink-3)); }
 [data-dsh-card-stage] .dsh-tavern-dock-actions .dsh-tavern-choice-trigger,
-[data-dsh-card-stage] .dsh-tavern-mobile-dock-toggle-tab { background: rgb(from var(--stage-panel, var(--fk-s-base-bgSolid)) r g b); color: var(--stage-text, var(--fork-ink-2)); border-color: var(--stage-border, var(--fork-hairline)); }
   :root[data-dsh-motion="reduced"] .dsh-card-stage-layer { opacity: .6; }
 /* ---------- Dialogue bubbles (bubbles.js) ---------- */
 .fork-bubbles { display: flex; flex-direction: column; gap: .8em; font-size: var(--dsh-content-font-size, var(--fork-reading-size)); } /* scales with the reading font size */
@@ -1334,7 +1333,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
    The stage's own menus (choices, the system menu, the widget menus, a card page's title menu) are opaque in the stage tokens.
    In-page lists that are listboxes (voice slots, a card's world books) sit on their panel and are not floating layers.
    Tooltips (host DshUi.Tooltip uses opaque dark --dsw-alias-tooltip-bg + white --dsw-alias-tooltip-label;
-   .dsh-ctx-tip is dark; .fork-help-tip-body and .dsh-polish-tip paint their own opaque Canvas base)
+   .dsh-ctx-tip uses the shared popover surface; .fork-help-tip-body and .dsh-polish-tip paint their own opaque Canvas base)
    must NOT receive the light menu background-image, otherwise light mode turns them white-on-white. */
 :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list, .dsh-wbd-entries), [role="dialog"][style*="--dsh-context-"], [data-radix-popper-content-wrapper] > :not([role="tooltip"]), .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) {
   background-image: linear-gradient(var(--dsw-specific-menu, transparent), var(--dsw-specific-menu, transparent)), linear-gradient(Canvas, Canvas);
@@ -6226,8 +6225,7 @@ button.fork-mod-manager-open:focus-visible { outline: var(--fork-focus); }
 
 @media (max-width: 767px) {
   [data-dsh-fork-session] [data-composer-card] :is(button[class*="_add"], button[class*="_primary"]) { position: relative; overflow: visible; }
-  /* Doubled attribute: outranks tavern.css's coarse ＋ reach (inset -6px). */
-  [data-dsh-fork-session] [data-composer-card][data-composer-card] :is(button[class*="_add"], button[class*="_primary"])::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 44px; height: 44px; min-width: 100%; min-height: 100%; transform: translate(-50%, -50%); }
+  [data-dsh-fork-session] [data-composer-card] :is(button[class*="_add"], button[class*="_primary"])::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 44px; height: 44px; min-width: 100%; min-height: 100%; transform: translate(-50%, -50%); }
 }
 
 html.dsh-fork-phone-play:not(.dsh-tavern-play-fullscreen) [data-dsh-fork-session="play"] [data-slot="conversation.session.header.actions"] > .dsh-tavern-play-fullscreen,

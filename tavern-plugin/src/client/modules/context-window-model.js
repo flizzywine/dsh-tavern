@@ -1,5 +1,5 @@
 // 酒馆上下文窗口共享纯函数数据模型：
-// 负责 6 个酒馆语境桶归类、最大余数法整数归一化、方案 C 触发器状态、
+// 负责 6 个酒馆语境桶归类、最大余数法整数归一化、上下文健康状态、
 // 非线性 Squarified Treemap 与 400 格 Waffle 计算。
 // 通过 main.js 中的 `// @include` 编入前端脚本，并与 request-context.js 共享全局作用域。
 
@@ -396,23 +396,6 @@ function buildContextWindowSummary(record, meta, sectionsInput) {
     if (usedPercent !== null && usedPercent >= compactionThresholdPercent) health = "danger";
     else if ((usedPercent !== null && usedPercent >= warnPercent) || hasCacheAlert) health = "warn";
 
-    let tone = "normal";
-    if (usedPercent !== null && usedPercent >= compactionThresholdPercent) tone = "danger";
-    else if (hasCacheAlert) tone = "cache-break";
-    else if (usedPercent !== null && usedPercent >= warnPercent) tone = "warn";
-
-    const intPercent = usedPercent !== null ? Math.round(usedPercent) : null;
-    const liquidLevel = intPercent !== null
-        ? (intPercent > 0 ? Math.max(6, Math.min(100, intPercent)) : 0)
-        : 0;
-    const alertPill = tone === "danger" && intPercent !== null
-        ? (intPercent + "%")
-        : (tone === "cache-break" ? "0%" : "");
-
-    const bucketShares = buckets
-        .filter(function (b) { return b.tokens > 0; })
-        .map(function (b) { return { key: b.key, share: b.shareOfWindow, shareOfUsed: b.shareOfUsed }; });
-
     return {
         measured,
         usedTokens,
@@ -441,14 +424,7 @@ function buildContextWindowSummary(record, meta, sectionsInput) {
         recentSeries: Array.isArray(meta && meta.recentSeries) ? meta.recentSeries : [],
         scope: (meta && meta.scope) || (record && record.scope) || "foreground",
         hasBackground: Boolean(meta && meta.hasBackground),
-        firstBreakKey,
-        triggerState: {
-            percent: intPercent,
-            level: liquidLevel,
-            tone,
-            alertPill,
-            bucketShares
-        }
+        firstBreakKey
     };
 }
 
