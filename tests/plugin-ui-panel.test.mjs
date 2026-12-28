@@ -131,7 +131,7 @@ test('插件面板：注册为当前游戏的侧栏页，卸载时移除；没�
   const disposeKeep = plugin.registerPanel({ id: 'sticky', title: '常驻', keepMounted: true, render: () => 'sticky' })
   assert.equal(tabs.get('tavern-plugin:memory-plugin:sticky').keepMounted, true, '显式声明 keepMounted: true 时透传保留')
   disposeKeep()
-  assert.equal(ui.service.apiVersion, 14)
+  assert.equal(ui.service.apiVersion, 15)
   const rendered = tab.component({ scope: { sessionId: 'game-1' } })
   assert.equal(rendered.type, 'Boundary')
   assert.equal(seen.length, 0, '渲染回调由边界内的子组件执行')
@@ -639,7 +639,13 @@ test('状态分节与正文视图：注册校验；正文视图拿到 Tavern 自
   let input = null
   plugin.registerTurnView({ id: 'bubble', label: '气泡', render: value => { input = value; return value.settled ? ['wrapped', value.children] : null } })
   plugin.registerStatusSection({ id: 'scene', title: '当前场景', render: ({ gameId }) => 'scene:' + gameId })
-  plugin.registerStatusSection({ id: 'hidden', title: '隐藏标题', render: () => null })
+  const disposeLeading = plugin.registerStatusSection({ id: 'leading', title: '总览', placement: 'beforeGuide', render: ({ gameId }) => 'overview:' + gameId })
+  plugin.registerStatusSection({ id: 'hidden', title: '隐藏标题', placement: 'afterGuide', render: () => null })
+  assert.equal(plugin.capabilities.statusSectionPlacement, 1)
+  for (const placement of ['beforeMvu', '', null, 1]) {
+    assert.throws(() => plugin.registerStatusSection({ id: 'invalid', title: '总览', placement, render() {} }), { name: 'TypeError', message: /placement/ })
+  }
+  assert.throws(() => plugin.registerStatusSection({ id: 'scene', title: '重复', placement: 'beforeGuide', render() {} }), /已注册/)
   assert.throws(() => plugin.registerTurnView({ id: 'bubble', label: '重复', render() {} }), /已注册/)
   assert.throws(() => plugin.registerStatusSection({ id: 'Bad', title: 'x', render() {} }), /id/)
   assert.throws(() => plugin.registerStatusSection({ id: 'x', title: '', render() {} }), /title/)
@@ -648,9 +654,9 @@ test('状态分节与正文视图：注册校验；正文视图拿到 Tavern 自
   const code = source.slice(start, source.indexOf('function useTavernUiExtensions()', start))
   const h = (type, props, ...children) => ({ type, props, children: children.flat() })
   const stored = new Map()
-  const view = vm.runInNewContext(code + '; ({ useTavernTurnView, tavernTurnViewElement, TavernPluginStatusSections })', {
+  const view = vm.runInNewContext(code + '; ({ useTavernTurnView, tavernTurnViewElement, TavernPluginTurnViewSwitch, TavernPluginStatusSections })', {
     React: { createElement: h, Fragment: 'Fragment', useState: init => [typeof init === 'function' ? init() : init, () => {}], useRef: current => ({ current }), useLayoutEffect() {} },
-    useTavernUiExtensions() {}, useTavernCardPluginScopes() { return {} }, tavernPluginAllowed: () => true, tavernUiExtensions: ui, tavernPluginBoundary: () => 'Boundary',
+    useTavernUiExtensions() {}, useTavernCardPluginScopes() { return {} }, tavernPluginAllowed: (_owner, gameId) => gameId === 'game-1', tavernUiExtensions: ui, tavernPluginBoundary: () => 'Boundary',
     window: { localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) } }
   })
   const choice = view.useTavernTurnView('game-1')
@@ -665,9 +671,18 @@ test('状态分节与正文视图：注册校验；正文视图拿到 Tavern 自
   assert.equal(streaming.children[0].type(streaming.children[0].props).children[0], 'tavern-body', '返回 null 时用内置')
   assert.equal(view.tavernTurnViewElement(null, {}, 'tavern-body'), 'tavern-body')
 
-  const page = view.TavernPluginStatusSections({ sessionId: 'game-1' })
-  const [turnSwitch, sectionBoundary, hiddenBoundary] = page.children
+  const turnSwitch = view.TavernPluginTurnViewSwitch({ sessionId: 'game-1' })
   assert.equal(turnSwitch.children[0].children[0], '正文样式')
+  const leading = () => view.TavernPluginStatusSections({ sessionId: 'game-1', placement: 'beforeGuide' }).children
+  assert.equal(leading().length, 1)
+  const [overview] = leading()[0].children
+  assert.equal(overview.type(overview.props).children[1], 'overview:game-1')
+  assert.equal(view.TavernPluginStatusSections({ sessionId: 'game-2', placement: 'beforeGuide' }).children.length, 0)
+  disposeLeading()
+  assert.equal(leading().length, 0)
+  const trailing = view.TavernPluginStatusSections({ sessionId: 'game-1', placement: 'afterGuide' }).children
+  assert.equal(trailing.length, 2)
+  const [sectionBoundary, hiddenBoundary] = trailing
   const content = sectionBoundary.children[0]
   const section = content.type(content.props)
   assert.equal(section.children[0].children[0], '当前场景')

@@ -89,6 +89,7 @@ function StatusPanelView(p) {
             view.mode === "story" && view.requestMode !== "sillytavern" && view.card.path ? h(BoundScriptJoin, { key: p.props.sessionId + ":" + view.card.path, sessionId: p.props.sessionId, cardPath: view.card.path,
                     busy: running || view.activity?.busy || view.regenInProgress }) : null,
 
+            h(TavernPluginStatusSections, { sessionId: p.props.sessionId, placement: "beforeGuide" }),
             section("guide", "Guide", h("span", { className: "fork-status-count", title: (globalThis.__dshTavernT?.("statusPanel.1cf4ff4c") ?? "Guide 会注入之后的正文、候选与变量结算") }, guides.length ? String(guides.length) : ""),
                 h(React.Fragment, null,
                     guides.length ? h("ul", { className: "fork-status-guides" }, guides.map(function (guide, index) {
@@ -111,7 +112,8 @@ function StatusPanelView(p) {
                     p.guideError ? h("div", { className: "fork-status-alert", "data-kind": "error" }, h("span", null, p.guideError)) : null)),
 
             h(TavernPluginTasks, { sessionId: p.props.sessionId, activity: view.activity, busy: running || view.activity?.busy || view.activity?.phase === "pending" }),
-            h(TavernPluginStatusSections, { sessionId: p.props.sessionId }),
+            h(TavernPluginTurnViewSwitch, { sessionId: p.props.sessionId }),
+            h(TavernPluginStatusSections, { sessionId: p.props.sessionId, placement: "afterGuide" }),
             h(TavernMvuVariables, { sessionId: p.props.sessionId, view: view }),
 
             h("footer", { className: "fork-status-foot" },
