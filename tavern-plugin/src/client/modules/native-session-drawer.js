@@ -4,6 +4,7 @@ const nativeSettingsPanel = '[data-shortcut-modal="settings"]';
 const nativeManagePanel = ".dsh-tavern-history-manager";
 const nativePrompt = "dialog.dsh-tavern-prompt[open]";
 const nativePickerPanel = ".dsh-tavern-picker-overlay .dsh-tavern-card-picker";
+const nativePanelWaitMs = 5000;
 function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	const list = state.sideList?.current;
 	const root = list?.closest(".dsh-tavern-sidebar");
@@ -201,7 +202,7 @@ function connectTavernDrawer(host, port, model) {
 	}
 	function waitForPanel(request, selector) {
 		host.cancelAnimationFrame(panelFrame);
-		const until = host.performance.now() + 1800;
+		const until = host.performance.now() + nativePanelWaitMs;
 		function check() {
 			if (disposed) return;
 			const route = direct?.request === request ? direct : null;

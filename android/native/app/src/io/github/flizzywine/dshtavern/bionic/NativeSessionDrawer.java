@@ -34,6 +34,10 @@ import java.util.List;
  * the horizontal axis. Once handed over, input and animation stay in Android. */
 final class NativeSessionDrawer extends FrameLayout {
     private static final int MATCH = LayoutParams.MATCH_PARENT;
+    // WebView may need a few frames to mount settings or the card picker while
+    // it is restoring a heavy page. Keep the drawer handoff alive until the
+    // web side has either confirmed the panel or reported a real failure.
+    private static final long PANEL_TIMEOUT_MS = 6000;
     final DrawerChannel channel = new DrawerChannel(this);
     private final float density;
     private final int slop;
@@ -306,7 +310,7 @@ final class NativeSessionDrawer extends FrameLayout {
     void openPanel(String id) {
         if (panelRequest != 0 || cancelledRequest != 0) return;
         panelRequest = directRequest = nextRequest();
-        postDelayed(panelTimeout, 2000);
+        postDelayed(panelTimeout, PANEL_TIMEOUT_MS);
         channel.send("panel", id, panelRequest);
     }
 
