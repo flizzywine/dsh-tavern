@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
@@ -334,7 +335,8 @@ async function compactOldGame(t, cold, mode) {
   const { createModelCalls } = await import('../tavern-plugin/lib/domain/model-calls.js')
   const { selectSessionModel } = await import('../tavern-plugin/lib/domain/session-model-selection.js')
   const host = name => import(new URL('../../dsh-' + name + '.js', pathToFileURL(process.env.DSH_BOOT_MODULE)))
-  const { installModelSelectionProjection } = await host('api-session-controller/lib/types/model-selection-projection')
+  const projection = new URL('../../dsh-api-session-controller/lib/types/model-selection-projection.js', pathToFileURL(process.env.DSH_BOOT_MODULE))
+  const { installModelSelectionProjection } = existsSync(projection) ? await import(projection) : {}
   const { ApiSessionAgentController } = await host('api-session-controller/lib/types/agent')
   const { SessionCommandController } = await host('api-session-controller/lib/types/commands')
   const { BasicCompactionEngine } = await host('compaction-basic/lib/index')
@@ -346,7 +348,7 @@ async function compactOldGame(t, cold, mode) {
   const requests = []
   const fixture = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, { setupHost(value) {
     ctx = value
-    installModelSelectionProjection(ctx)
+    installModelSelectionProjection?.(ctx)
     new CommandRuntime(ctx)
     new BasicCompactionEngine(ctx, { auto: false })
     command.apply(ctx)

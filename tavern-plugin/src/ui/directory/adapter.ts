@@ -1,4 +1,12 @@
-export type Session = {
+export type ReplyStatus = {
+  completionUnread?: boolean
+  completionFailed?: boolean
+  manualUnread?: boolean
+  completedTurn?: number
+  readTurn?: number
+  running?: boolean
+}
+export type Session = ReplyStatus & {
   sessionId: string
   chatId?: string
   id?: string
@@ -18,6 +26,7 @@ export type SessionDirectoryAdapter = {
   sessions: Session[]
   currentSessionId?: string
   archivedIds: Set<string>
+  status?: (item: Session) => ReplyStatus | undefined
   generatingIds: Set<string>
   modeTabs: { value: string; label: string }[]
   mode: string

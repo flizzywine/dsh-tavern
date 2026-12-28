@@ -5,6 +5,7 @@ function desktopDirectoryAdapter() {
     sessions: activeHistory.concat(archivedHistory),
     currentSessionId: current,
     archivedIds: archivedSessions,
+    status: (item) => liveStatus.get(item.sessionId),
     generatingIds: new Set(
       listedHistory.filter((item) => sessionGenerating(item.sessionId)).map((item) => item.sessionId),
     ),

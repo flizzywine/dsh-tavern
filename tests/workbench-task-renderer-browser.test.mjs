@@ -178,7 +178,7 @@ test('首页按注册顺序选全局 renderer，公开只读任务，撤销或�
     const { tasks } = window.latest
     return { tasks, frozen: Object.isFrozen(tasks) && tasks.every(Object.isFrozen), api: window.ui.apiVersion, capability: window.ui.capabilities.workbenchTaskRenderer }
   })
-  assert.equal(snapshot.api, 14)
+  assert.equal(snapshot.api, 15)
   assert.equal(snapshot.capability, 1)
   assert.equal(snapshot.frozen, true)
   assert.deepEqual(snapshot.tasks.map(item => item.key), ['create', 'edit', 'fixture/launch', 'mvu', 'writing-skill', 'extract', 'resource-edit', 'blank'])

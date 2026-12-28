@@ -138,7 +138,8 @@
                 // The header only needs session membership. Building a complete
                 // Tavern view here delays the button behind templates and history.
                 const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
-                const available = Boolean(useTavernSessionMode(owner));
+                const mode = useTavernSessionMode(owner);
+                const available = Boolean(mode);
                 const [busy, setBusy] = React.useState(false);
                 const [open, setOpen] = React.useState(false);
                 const menuPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(open, 100) : { mounted: open, leaving: false };
@@ -1560,6 +1561,21 @@
             interactions, useCandidatePanel, useCandidateGuidePanel, useRegenPanel, dismissCandidateError,
             usePolishEnabled: () => React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot)?.polishEnabled === true
         });
+        function useHeaderSession(sessionId, sessions) {
+            const owner = sessions.subagentAddress(sessionId)?.parentSessionId || sessionId;
+            const mode = useTavernSessionMode(owner);
+            return { mode, reader: owner === sessionId && isPlayMode(mode) };
+        }
+        function TavernReadingActions({ sessionId }) {
+            const label = globalThis.__dshTavernT?.("playControls.readingMode") ?? "阅读模式";
+            return React.createElement("span", { className: "dsh-tavern-reading-actions" },
+                React.createElement(TavernImmersiveAction),
+                React.createElement("button", {
+                    type: "button", className: "dsh-tavern-btn dsh-tavern-header-page dsh-tavern-play-reader",
+                    "aria-label": label, title: label,
+                    onClick: () => window.dispatchEvent(new CustomEvent("dsh-open-story-reader", { detail: sessionId }))
+                }, phoneModIcon("reader")));
+        }
         const { HeaderItems: TavernHeaderItems } = createTavernHeaderFeature({
             StatusAction: TavernConversationSettingsAction, ExportAction: TavernConversationExportAction,
             openPage: (ctx, id, sessionId) => openTavernSidebarTab(ctx, { type: id }, { sessionId }),
@@ -1620,7 +1636,7 @@
                 )), "dsh-tavern: hide host subagent catalog in play");
                 return function () { if (--playShadowHolds === 0) { releasePlayShadow(); releasePlayShadow = null; } };
             }
-            // on a phone the play top bar is the title and ⋯ only. The
+            // On a phone, keep fullscreen and reading beside the shortcuts. The
             // context diagnostics hourglass (Better Sidebar) is shadowed like the subagent catalog; the rest is CSS under the class.
             let phoneShadowHolds = 0, releasePhoneShadow = null;
             function holdPhoneShadow() {
@@ -1654,7 +1670,11 @@
             )), "dsh-tavern: hide host session-log-download");
             ctx.effect(() => slots.inject("conversation.session.header.actions", () => slots.register(
                 { name: "conversation.session.header.actions", id: "dsh-tavern-immersive", order: 9 },
-                () => React.createElement(TavernImmersiveAction)
+                function (props) {
+                    // 游玩时全屏与阅读一起放在固定工具区，避开可横滑的标题和宿主按钮。
+                    const { reader } = useHeaderSession(props.sessionId, ctx.sessions);
+                    return reader ? null : React.createElement(TavernImmersiveAction);
+                }
             )), "dsh-tavern: immersive header action");
             ctx.effect(() => slots.inject("conversation.session.header.actions", () => slots.register(
                 { name: "conversation.session.header.actions", id: "dsh-tavern-subagent-menu", order: 10 },
@@ -1672,10 +1692,13 @@
                 // the ⋯ menu's phone-play readout row (filled by dsh-tavern-ui with the composer's model and context controls).
                 { name: "conversation.session.header.utilities", id: "dsh-tavern-header-items", order: 80, children: { "tavern.play.readout": { kind: "list", scope: "session" } } },
                 function (props) {
-                    const owner = ctx.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
-                    const mode = useTavernSessionMode(owner);
+                    const { mode, reader } = useHeaderSession(props.sessionId, ctx.sessions);
                     if (!mode) return null;
-                    return React.createElement(TavernHeaderItems, Object.assign({}, props, { ctx: ctx, sessions: ctx.sessions, openStatus: sessionId => openTavernSidebarTab(ctx, { type: "dsh-tavern:status" }, { sessionId }) }));
+                    return React.createElement(TavernHeaderItems, Object.assign({}, props, {
+                        ctx, sessions: ctx.sessions,
+                        pinnedActions: reader ? React.createElement(TavernReadingActions, { sessionId: props.sessionId }) : null,
+                        openStatus: sessionId => openTavernSidebarTab(ctx, { type: "dsh-tavern:status" }, { sessionId })
+                    }));
                 }
             )), "dsh-tavern: header items");
 			ctx.effect(() => tavernPanelRegistry.onPin(sessionId => openTavernSidebarTab(ctx, { type: "dsh-tavern:status" }, { sessionId })), "dsh-tavern: reveal pinned panels");

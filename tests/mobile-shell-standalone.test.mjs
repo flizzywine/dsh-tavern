@@ -265,6 +265,35 @@ test(
         await click('工作台')
       }
     }
+    const plugin = 'dsh-tavern-pure-writer'
+    let enabled = true
+    const changes = []
+    await page.route('**/api/dsh-tavern/listUserPlugins', route => route.fulfill({
+      json: { ok: true, plugins: [{packageName:plugin, enabled, state:enabled ? 'loaded' : 'disabled'}] },
+    }))
+    await page.route('**/api/dsh-tavern/callPluginHandler', route => {
+      const { name, args } = route.request().postDataJSON()
+      if (!name.startsWith(plugin + '/')) return route.continue()
+      if (name.endsWith('/save-settings')) changes.push(args)
+      const result = name.endsWith('/models') ? [] : { enabled:false, override:false, ...changes.at(-1) }
+      return route.fulfill({json:{ok:true,result}})
+    })
+    const refreshPlugins = () => page.evaluate(() => window.dispatchEvent(new Event('dsh-tavern-user-plugins-changed')))
+    await refreshPlugins()
+    await click('白手套')
+    const globalSwitch = page.getByRole('switch', {name:'默认开启白手套（新对局生效）'})
+    await globalSwitch.click()
+    await page.waitForFunction(() => document.querySelector('[aria-label="默认开启白手套（新对局生效）"]')?.getAttribute('aria-checked') === 'true')
+    assert.equal((await host.rpc('getTavernSettings')).settings.defaultPlaySettings.whiteGloveEnabled, true)
+    await page.getByRole('switch', {name:'由白手套接管本局写作流程'}).click()
+    await page.getByRole('button', {name:'本局白手套模型', exact:true}).click()
+    await page.getByText('跟随前台', {exact:true}).last().click()
+    assert.deepEqual(changes, [{gameId:sessionId, enabled:true}, {gameId:sessionId, selection:null}])
+    await click('返回对话')
+    await click('工作台')
+    enabled = false
+    await refreshPlugins()
+    await tools.getByText('白手套', {exact:true}).waitFor({state:'hidden'})
     await click('本局设置')
     await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '旅人')
     const field = page.getByLabel('玩家称呼', { exact: true })
@@ -275,8 +304,24 @@ test(
     assert.equal((await host.rpc('getSession', { sessionId })).view.playerName, '归舟')
     await click('返回对话')
     await page.getByLabel('输入行动').fill('住一晚。')
+    for (const button of ['全屏', '退出全屏', '阅读模式', '阅读设置', '完成']) await click(button)
+    const article = page.locator('.dsh-reader-sheet:not(.is-leaving) > article')
+    if (await page.getByRole('button', {name:'上一页', exact:true}).isEnabled()) await click('上一页')
+    await article.getByText('雨停了。', {exact:true}).waitFor()
+    assert.doesNotMatch(await article.innerText(), /StatusPlaceHolder/)
+    await click('下一页')
+    await article.getByText(/掌柜合上手里的旧书/).first().waitFor()
+    for (const button of ['原貌', '读正文', '退出阅读模式']) await click(button)
+    assert.equal(await page.getByLabel('输入行动').inputValue(), '住一晚。')
+    const gate = Promise.withResolvers()
+    await page.route('**/api/dsh-tavern/sendPlayerInput', async route => {
+      await gate.promise
+      await route.continue()
+    })
     const sent = page.waitForResponse((r) => r.url().endsWith('/sendPlayerInput'))
-    await click('发送')
+    try {
+      await Promise.all([page.locator('.dsh-tavern-send-flight').waitFor({state:'attached'}), click('发送')])
+    } finally { gate.resolve() }
     assert.equal((await (await sent).json()).ok, true)
     assert.equal(prompts.length, 1)
     assert.equal(prompts[0].content[0].text, '住一晚。')

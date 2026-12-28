@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   Alert,
+  Badge,
   Button,
   Checkbox,
   useContextMenu,
@@ -72,6 +73,18 @@ function GroupToggle({
 export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdapter }) {
   const t = a.translate ?? ((s: string) => s)
   const { sessions: games, currentSessionId: current, archivedIds: archived, preview, busy } = a
+  const unread = new Map<string, number>()
+  for (const game of games) {
+    const status = a.status?.(game) ?? game
+    if (status.completionUnread && !status.running && !status.completionFailed && !archived.has(game.sessionId)) {
+      unread.set(game.sessionId, Math.max(1, (Number(status.completedTurn) || 0) - (Number(status.readTurn) || 0)))
+    }
+  }
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const onlyNew = unreadOnly && unread.size > 0
+  React.useEffect(() => {
+    if (!unread.size) setUnreadOnly(false)
+  }, [unread.size])
   const [query, search] = useState('')
   const [searching, setSearching] = useState(false)
   const searchButton = React.useRef<HTMLButtonElement>(null)
@@ -101,7 +114,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
   const [deleting, remove] = useState(false)
   const needle = query.trim().toLowerCase()
   const filtered =
-    filter === 'all'
+    onlyNew ? games.filter(item => unread.has(item.sessionId)) : filter === 'all'
       ? games
       : games.filter((item) =>
           filter === 'archived'
@@ -117,7 +130,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
   useEffect(() => {
     grow(24)
     toggleResult({})
-  }, [query, filter, a.mode])
+  }, [query, filter, onlyNew, a.mode])
   function clear() {
     manage(false)
     setBatch([])
@@ -165,7 +178,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
   const all = rows.length > 0 && rows.every((item) => selectedIds.has(item.sessionId))
   function group(group: ReturnType<typeof a.groups>[number]) {
     const { key, name, items, path } = group
-    const forced = !!needle || filter !== 'all'
+    const forced = onlyNew || !!needle || filter !== 'all'
     const open =
       !name ||
       (forced
@@ -207,7 +220,9 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
             leading={
               !open && items.some((item) => a.generatingIds.has(item.sessionId)) ? (
                 <Spinner />
-              ) : key === 'favorites' || key === 'archived' ? (
+              ) : !open && items.some(item => unread.has(item.sessionId)) ? (
+                <Badge size="sm">{items.filter(item => unread.has(item.sessionId)).length} {t('未读')}</Badge>
+              ) : key === 'favorites'  || key === 'archived' ? (
                 <Icon name={key === 'favorites' ? 'star' : 'archive'} />
               ) : undefined
             }
@@ -309,7 +324,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
                         <span role="status" aria-label={t('正在生成')}>
                           <Spinner />
                         </span>
-                      ) : undefined
+                      ) : unread.has(id) ? <Badge size="sm">{t('新回复')} {unread.get(id)}</Badge> : undefined
                     }
                     description={info?.detailText || info?.compactText || info?.floorBadge}
                     descriptionExpanded={details === id && !managing}
@@ -421,7 +436,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
                 }
                 items={filters}
                 selectedId={filter}
-                onSelect={setFilter}
+                onSelect={id => { setUnreadOnly(false); setFilter(id) }}
               />
             )}
             {!a.onOpenHistoryManager && <span className="dt-directory-spacer" />}
@@ -442,6 +457,12 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
           </>
         )}
       </div>
+      {!managing && unread.size > 0 && (
+        <Button size="sm" variant={onlyNew ? 'soft' : 'ghost'} aria-pressed={onlyNew}
+          onClick={() => { setFilter('all'); setUnreadOnly(!onlyNew) }}>
+          {t('未读回复')} · {Array.from(unread.values()).reduce((sum, n) => sum + n, 0)}
+        </Button>
+      )}
       {managing && (
         <>
           <SelectionBar

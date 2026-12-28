@@ -30,7 +30,7 @@ const libraryCss = [
   .join('\n')
 // Extract static declarations during the build. No host loader or remote scripts.
 const panelFiles = [
-  ...['memory-book', 'story-director', 'plot-compass', 'narrative-damper', 'fate-dice'].map((name) => ({
+  ...['memory-book', 'story-director', 'pure-writer', 'plot-compass', 'narrative-damper', 'fate-dice'].map((name) => ({
     name,
     path: 'packages/dsh-tavern-' + name + '/client.js',
   })),

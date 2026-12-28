@@ -1407,6 +1407,18 @@ function GalStage(props) {
         setAuto(false); setSkipping(false);
         selectTurn(latestTurn, -1);
     }
+    // The CG insert pages a page turn passes (pictures.cjs passed): forward off a page's last card to the next page's paragraph
+    // (or past the round's last page), back off a page's first card. Skip never stops on them.
+    function enterPictures(delta) {
+        if (leasing || !pictureState || skipping || transitioning || !pages[page] || delta > 0 && atEnd) return false;
+        const from = pages[page].para;
+        const list = delta > 0 ? (lastCard ? stageViews.pictures.passed(pictureState.items, from, page < pages.length - 1 ? pages[page + 1].para : null, true, auto) : [])
+            : card === 0 && page > 0 ? stageViews.pictures.passed(pictureState.items, from, pages[page - 1].para, false) : [];
+        if (!list.length) return false;
+        voicePlayer.stopPlayback();
+        setInserted({key:pictureKey, list, index:0, delta, view:false, since:Date.now()});
+        return true;
+    }
     // On an insert page: the way it was entered walks its pictures, then turns the page it was entered for; the other way
     // walks back and lands where it was entered. A picture opened from the notice (view) closes on any input.
     function turnPicture(delta) {

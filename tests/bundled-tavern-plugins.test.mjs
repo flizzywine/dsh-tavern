@@ -462,3 +462,38 @@ test('内置插件同步按相对根目录路径计算内容摘要，子目录�
   const moved = syncBundled()
   assert.equal(moved.action, 'upgraded')
 })
+
+test('白手套随酒馆加载，升级保留单独停用标记与插件数据，已有其他目录时不重复安装', async t => {
+  const packageName = 'dsh-tavern-pure-writer'
+  const sourceRoot = fileURLToPath(new URL('..', import.meta.url))
+  const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-white-glove-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const dataRoot = path.join(dshHome, 'profile-data', 'tavern', 'data')
+  const profileDir = path.join(dshHome, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+  writeFileSync(path.join(profileDir, 'package.json'), '{}')
+  const install = () => installBundledTavernPlugins({ sourceRoot, dataRoot, profileDir, packageName, logger: quiet })[0]
+  const sync = () => syncUserPlugins({ dataRoot, dshHome, logger: quiet })
+  const fresh = install()
+  assert.equal(fresh.action, 'installed')
+  assert.equal(JSON.parse(readFileSync(path.join(fresh.target, SOURCE_FILE))).kind, 'builtin')
+  assert.equal((await sync()).plugins.filter(p => p.name === packageName).length, 1)
+
+  const data = path.join(dataRoot, 'plugin-data', packageName + '.json')
+  mkdirSync(path.dirname(data), { recursive: true })
+  const saved = JSON.stringify({ defaultSelection: { provider: 'test', model: 'test' } })
+  writeFileSync(data, saved)
+  rmSync(path.join(fresh.target, SOURCE_FILE))
+  writeFileSync(path.join(fresh.target, 'package.json'), JSON.stringify({ name: packageName, version: '0.2.24' }))
+  writeFileSync(path.join(fresh.target, DISABLED_FILE), '{}')
+  assert.equal(install().action, 'upgraded')
+  assert.equal((await sync()).plugins.some(p => p.name === packageName), false)
+  assert.equal(readFileSync(data, 'utf8'), saved)
+
+  rmSync(fresh.target, { recursive: true })
+  const custom = path.join(dataRoot, 'plugins', 'custom-writer')
+  mkdirSync(custom)
+  writeFileSync(path.join(custom, 'package.json'), JSON.stringify({ name: packageName, version: '0.2.27' }))
+  assert.equal(install().action, 'skipped')
+  assert.equal(existsSync(fresh.target), false)
+})

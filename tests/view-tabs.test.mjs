@@ -232,7 +232,8 @@ test('接管宿主 conversation.session.header：取消窄屏 120px 标签截断
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
   t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
 
-  const api = loadModule()
+  const all = { viewTabs: { items: TAB_ENTRIES.map(tab => tab.id) }, polishEnabled: true }
+  const api = loadModule({ displayPreferences: { snapshot: () => all, subscribe: () => () => {} } })
   const h = React.createElement
 
   // 模拟 DSH 0.2.2 宿主：hasEntryActions=true 时按 390px 窄屏截断成 2 个标签。
@@ -363,4 +364,59 @@ test('接管宿主 conversation.session.header：取消窄屏 120px 标签截断
   await act(async () => root.unmount())
   dispose()
   assert.equal(entry.component, FakeHostSessionHeader, '卸载后应恢复宿主原组件')
+})
+
+test('宿主包装阶段就应用保存的顶部标签清单，移动端首帧不会短暂显示全部标签', async t => {
+  const dom = new JSDOM('<header id="host-header"></header>', { pretendToBeVisual: true })
+  const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
+  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
+
+  const saved = { viewTabs: { items: ['chat', 'dsh-tavern:gallery'] } }
+  let current = saved
+  let notify
+  let selected = 'dsh-tavern:gallery'
+  const api = loadModule({ displayPreferences: {
+    snapshot: () => current,
+    subscribe(listener) { notify = listener; return () => { notify = null } }
+  } })
+  const h = React.createElement
+  function FakeHost(props) {
+    const tabs = props.useConversationViews(v => v)
+    return h('div', { 'data-conversation-tabs': '' }, tabs.map(tab => h('button', { key: tab.id, role: 'tab' }, tab.label)))
+  }
+  const entry = { component: FakeHost, children: { 'conversation.session.header.views.actions': { kind: 'list', scope: 'root' } } }
+  const slots = { inject: (_key, cb) => cb(), entries: () => [entry], subscribe: () => () => {} }
+  const fakeUi = {
+    Button: ({ children, ...rest }) => h('button', { type: 'button', ...rest }, children),
+    Tooltip: ({ children }) => children,
+    IconEllipsisOutlineRegular: () => h('span', null, '⋯'),
+    Menu: ({ anchor }) => h('span', { className: 'dsh-tavern_viewsMoreAnchor' }, anchor)
+  }
+  const dispose = api.installTavernHostSessionHeaderViewTabs({ slots, ui: fakeUi, reactDom: ReactDOM })
+  const root = createRoot(dom.window.document.getElementById('host-header'))
+  await act(async () => root.render(h(entry.component, {
+    hideChrome: false,
+    useConversationViews: selector => selector(TAB_ENTRIES),
+    useEntryPins: selector => selector([]),
+    useEntryActions: selector => selector(true),
+    useStore: selector => selector({ view: selected }),
+    renderSlot: () => null,
+    selectView: id => { selected = id },
+    setPinned: () => {},
+    t: () => '更多'
+  })))
+  const labels = () => [...dom.window.document.querySelectorAll('[data-conversation-tabs] button')].map(node => node.textContent)
+  assert.deepEqual(labels(), ['对话', '画廊'])
+  assert.equal(selected, 'dsh-tavern:gallery')
+  await act(async () => { current = { viewTabs: { items: ['chat'] } }; notify() })
+  assert.deepEqual(labels(), ['对话'])
+  assert.equal(selected, 'chat')
+  await act(async () => { current = { viewTabs: { items: ['chat', 'dsh-tavern:gallery', 'trajectory', 'dsh-tavern:polish'] } }; notify() })
+  assert.deepEqual(labels(), ['对话', '画廊', '轨迹'])
+  await act(async () => { current = null; notify() })
+  await act(async () => { current = saved; notify() })
+  assert.deepEqual(labels(), ['对话', '画廊'])
+  await act(async () => root.unmount())
+  dispose()
 })

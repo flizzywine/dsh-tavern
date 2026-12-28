@@ -277,7 +277,7 @@ function bindStageViews(createViews) {
             roundActions:sessionId=>tavernUiExtensions.stageRoundActions(sessionId),
             createCardFrame:props=>createTavernMessageFrameLifecycle(props,{executeSlash:stageCardPageSlash()})},
         device:{matchMedia},
-        mixer:{Icon, Slider, audio:forkStageAudio, sounds:forkUiSfx, entries:stageEntries, report:useStageEntryState, icons:ICON_PATHS},
+        mixer:{Icon, Slider, audio:forkStageAudio, sounds:forkUiSfx, entries:stageEntries, report:useStageEntryState},
         sfx:{fetch, audio:forkStageAudio, foreground:forkForeground},
         music:{audio:forkStageAudio,foreground:forkForeground,fetch,AbortController},
         bgm:{

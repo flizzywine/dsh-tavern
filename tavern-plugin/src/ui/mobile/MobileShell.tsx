@@ -62,6 +62,14 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   useEffect(() => api.extensions?.subscribe?.(invalidatePlugins), [api.extensions])
   const [games, setGames] = useState<Game[]>([])
   const [game, setGame] = useState<Game>()
+  // Hosts without live unread metadata still publish the last settled floor.
+  // Keep only floor numbers. Opening the directory never acknowledges a reply.
+  const seen = useRef(new Map<string, number>())
+  const onRead = useCallback((id: string, floor: number) => {
+    if (seen.current.get(id) === floor) return
+    seen.current.set(id, floor)
+    try { localStorage.setItem('dsh.mobile.read.' + id, String(floor)) } catch { /* private browsing */ }
+  }, [])
   const headers = React.useMemo(() => game && api.extensions?.headerTools?.().filter(
     tool => api.allowPlugin?.(tool.owner, game.sessionId) ?? true
   ), [game, api, pluginVersion])
@@ -90,7 +98,22 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
             item.requestMode !== 'sillytavern' &&
             (!item.mode || ['story', 'script', 'card'].includes(item.mode)),
         )
-        setGames(rows)
+        setGames(rows.map(item => {
+          if (item.completionUnread !== undefined) return item
+          const preview = item.preview as { floorNo?: number; lastRole?: string; replyText?: string } | undefined
+          const floor = preview?.floorNo
+          if (floor == null || !Number.isSafeInteger(floor) || floor < 0) return item
+          const id = item.sessionId
+          let read = seen.current.get(id)
+          if (read === undefined) {
+            try { read = Number(localStorage.getItem('dsh.mobile.read.' + id) ?? floor) } catch { read = floor }
+            if (!Number.isSafeInteger(read) || read < 0) read = floor
+            onRead(id, read)
+          }
+          if (read > floor) onRead(id, floor)
+          if (floor <= read || preview?.lastRole !== 'assistant' || !preview.replyText) return item
+          return { ...item, completionUnread:true, completedTurn:floor, readTurn:read }
+        }))
         if (!rows.length)
           setStack((prev) => prev.filter((entry) => entry.kind !== 'sessions' || entry.cardPath))
         if (target && rows.some((item) => item.sessionId === target)) setStack([])
@@ -107,7 +130,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
         if (!controller.signal.aborted) setBusy(false)
       }
     },
-    [api],
+    [api, onRead],
   )
   useEffect(() => {
     void list()
@@ -173,7 +196,13 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   }, [route, back])
   const [leaving, setLeaving] = useState(false)
   const [tool, setTool] = useState(false)
-  const hasRoute = !!route || tool || !!task || leaving
+  const [reading, read] = useState(false)
+  const [immersive, immerse] = useState(false)
+  const readerBack = useRef<(() => void)[]>([])
+  const display = useRef({ reading, immersive })
+  display.current = { reading, immersive }
+  const hasRoute = !!route || tool || !!task || leaving || reading || immersive
+  useEffect(() => { read(false); immerse(false) }, [game?.sessionId])
   useEffect(() => {
     if (!hasRoute) return
     const marker = crypto.getRandomValues(new Uint32Array(1))[0]
@@ -182,6 +211,8 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
 
     function dismiss() {
       if (getOverlayCount()) closeTopOverlay('escape')
+      else if (display.current.reading) (readerBack.current.at(-1) ?? (() => read(false)))()
+      else if (display.current.immersive) immerse(false)
       else back()
       return true
     }
@@ -190,12 +221,18 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
     const host = window as Window & { __dshTavernHandleBack?: () => boolean }
     const previous = host.__dshTavernHandleBack
     host.__dshTavernHandleBack = dismiss
+    function exitFullscreen(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing &&
+          display.current.immersive && !getOverlayCount()) immerse(false)
+    }
+    window.addEventListener('keydown', exitFullscreen)
     function pop() {
       dismiss()
       if (history.state?.tavernMobile !== marker) push()
     }
     window.addEventListener('popstate', pop)
     return () => {
+      window.removeEventListener('keydown', exitFullscreen)
       window.removeEventListener('popstate', pop)
       if (host.__dshTavernHandleBack === dismiss) {
         if (previous) host.__dshTavernHandleBack = previous
@@ -206,6 +243,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   }, [hasRoute, back])
   const swipe = useRef<{ x: number; y: number } | null>(null)
   function startSwipe(e: React.TouchEvent) {
+    if (reading || immersive) return
     const point = e.touches[0]
     swipe.current =
       game &&
@@ -213,7 +251,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
       !getOverlayCount() &&
       e.touches.length === 1 &&
       point.clientX <= 40 &&
-      !(e.target as Element).closest('input, textarea, button, [contenteditable], [role="slider"]')
+      !(e.target as Element).closest('input, textarea, button, [contenteditable], [role="slider"], [data-trajectory-scroll], [data-conversation-composer-overlay]')
         ? { x: point.clientX, y: point.clientY }
         : null
   }
@@ -307,7 +345,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
     <div className="dt-mobile dt-scope" ref={root} aria-label="移动酒馆" role="main">
       <style>{css}</style>
       <div
-        className="dt-mobile-stage"
+        className="dt-mobile-stage" data-immersive={immersive || undefined}
         onTouchStart={startSwipe}
         onTouchMove={moveSwipe}
         onTouchCancel={() => {
@@ -326,11 +364,18 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
           />
           <strong>{game ? titleOf(game) : '会话'}</strong>
           {game && <PluginTools entries={headers} id={game.sessionId} busy={busy} />}
+          {game && <>
+            <IconButton name="expand" label="全屏" onClick={() => immerse(true)} />
+            {api.StoryReader && <IconButton name="book" label="阅读模式" onClick={() => read(true)} />}
+          </>}
           {api.pages().some(page => page.id === 'appearance') && (
             <IconButton name="sun" label="切换外观" onClick={() => open('appearance')} />
           )}
           <IconButton name="layers" label="工作台" onClick={() => setStack([{ kind: 'tools' }])} />
         </header>
+        {immersive && <div className="dt-mobile-wake">
+          <Button size="sm" variant="ghost" onClick={() => immerse(false)}>退出全屏</Button>
+        </div>}
         {game ? (
           <Reader
             key={game.sessionId}
@@ -338,7 +383,11 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
             game={game}
             drafts={drafts}
             hidden={!!route}
+            reading={reading}
+            closeReader={() => read(false)}
+            readerBack={readerBack}
             onTool={setTool}
+            onRead={onRead}
             onGenerating={setGenerating}
           />
         ) : (

@@ -293,11 +293,10 @@ function createStageResourceRunner({read, owner, clock = globalThis, foreground 
         const prepared = warm.prepared.splice(0);
         cleanupAll(prepared.map(value => () => value.release()));
     }
-    // the lookahead covers every page of
-    // the round, nearest-ahead first, so a forward page turn finds its projection and media ready. Below the high 画质
-    // (lookahead(), entry.js) it covers the page behind the reader and the next few only, moving on with each page turn:
-    // a phone does not read and decode a whole round's projections (~0.5 MB JSON each) and media up front. A page turn only
-    // re-prioritises; a new prefix while streaming adds its new paragraphs (and refreshes the next pages' reads).
+    // the lookahead covers a bounded sliding window ahead of the reader (lookahead(), entry.js: 8 ahead on high 画质, 3 below
+    // it; Infinity remains supported for unbounded callers), nearest-ahead first, plus the page behind the reader, moving on
+    // with each page turn so neither desktop nor phone reads and decodes a whole round's projections (~0.5 MB JSON each) and
+    // media up front. A page turn only re-prioritises; a new prefix while streaming adds its new paragraphs (and refreshes the next pages' reads).
     function warmTimeline(state, token, direction, history, getSnapshot) {
         const snapshot = getSnapshot(), through = snapshot.director.through, pages = snapshot.text?.pages || [];
         const key = JSON.stringify([token.source,history]), version = JSON.stringify([direction,snapshot.director.assetRevision]);
@@ -756,12 +755,12 @@ function createStageResourceRunner({read, owner, clock = globalThis, foreground 
             break;
         }
     }
-    // read-only lookahead state for the debug snapshot (forkStageResourceDebug).
-    const lookahead = sessionId => {
+    // read-only lookahead state for the debug snapshot (forkStageResourceDebug); named lookaheadState so it does not shadow lookahead().
+    const lookaheadState = sessionId => {
         const warm = sessions.get(sessionId)?.warm;
         return warm ? {queued:warm.queue.size, read:warm.read.size, running:!!warm.running, pins:warm.prepared.length, current:warm.current} : null;
     };
-    return {onEffect, prefetch, invalidate, lookahead, revoke(sessionId,scope,dispatch,getSnapshot) {
+    return {onEffect, prefetch, invalidate, lookahead:lookaheadState, revoke(sessionId,scope,dispatch,getSnapshot) {
         if (disposed) return;
         const source = getSnapshot().source;
         if (source) revoke(session(sessionId),scope,source,dispatch,getSnapshot);

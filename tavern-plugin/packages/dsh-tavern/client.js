@@ -1632,12 +1632,12 @@ var zh = {
   destinationHint: "选择一个不存在或为空的独立目录，例如 D:\\DSH-Tavern；不能是当前目录的上级或子目录。",
   relocationScope: "迁移酒馆程序、酒馆配置与依赖，以及全部酒馆专属数据（包括会话和存储）。原版 DSH、共享设置、凭据、缓存和已有备份不会移动。旧位置保留兼容链接。",
   backupSpace: "为便于失败恢复，旧磁盘上的回滚备份会保留，不会自动删除；本操作不保证立即释放旧磁盘空间。",
-  uninstallScope: "将恢复原版 DSH，并停用酒馆注册、把酒馆程序和配置移入可恢复的隔离备份。保留全部用户数据和备份，不卸载原版 DSH、不删除共享凭据。",
+  uninstallScope: "将停用酒馆注册，把酒馆程序和配置移入可恢复的隔离备份。原版 Profile 与当前宿主兼容时才会自动启用，否则请使用与原版资料兼容的宿主。原版 DSH、两份资料、备份和共享凭据都会保留。",
   reviewRelocate: "确认迁移 DSH 酒馆",
   reviewUninstall: "确认删除 DSH 酒馆（保留数据）",
   restartWarning: "请先保存工作。确认后桌面将正常退出，操作完成后重新打开；若取消退出，操作会超时且不修改安装。",
   confirmRelocate: "确认迁移并重启",
-  confirmUninstall: "确认删除并重启",
+  confirmUninstall: "确认删除",
   cancel: "取消",
   unavailable: "当前安装不支持此操作；请检查安装状态和日志。",
   desktopOnly: "请在官方桌面中管理安装。",
@@ -1724,6 +1724,7 @@ var zh = {
   installDone: "酒馆安装完成。",
   explain: "切换当前使用的配置并重启，不改变下次启动的默认设置。",
   nextExplain: "通过 DSH NEXT 的 Profile 功能在原版 DSH 和 DSH 酒馆之间切换。",
+  nextSwitchUnavailable: "当前窗口没有提供 NEXT 的 Profile 切换功能，请在 DSH NEXT 桌面应用中切换。",
   nextInstallHint: "请保存工作。确认后请从托盘退出 DSH NEXT，安装完成后会重新打开。",
   nextSwitchToUpdate: "请在原版 DSH 或酒馆配置中更新。",
   nextUpdateHint: "准备更新期间可以继续使用酒馆。新版准备好后，你可以选择何时重启。",
@@ -1735,6 +1736,7 @@ var zh = {
   nextManage: "请在原版 DSH 或酒馆配置中删除酒馆。",
   nextUninstallWarning: "请先保存工作。确认后 NEXT 将退出，删除完成后会重新打开原版 DSH。",
   nextQuit: "请在两分钟内从应用菜单或托盘退出 NEXT。操作完成后会重新打开。",
+  nextUninstallQuit: "请在两分钟内从应用菜单或托盘退出 NEXT。卸载后仅在原版配置兼容时自动打开。",
   startupTitle: "默认启动配置",
   startupInvalid: "无法读取默认启动配置。可重置为原版 DSH，当前窗口不受影响。",
   resetDefault: "重置默认配置",
@@ -1757,6 +1759,11 @@ var zh = {
   standalone: "这是 DSH 酒馆的独立窗口，原版 DSH 就是 DeepSeek Harness 本身，不用切换、不用重启。",
   openOriginal: "打开原版 DSH",
   restarting: "正在重启…",
+  waitingQuit: "正在重启，等待桌面退出。如果已在确认框中取消退出，请取消切换。",
+  cancelSwitch: "取消切换",
+  cancellingSwitch: "正在取消切换…",
+  switchCancelled: "已取消切换，当前配置保持不变。",
+  damagedTavern: "酒馆配置或启动器不完整，请先修复酒馆安装。",
   quitHint: "请从托盘退出桌面版，切换完成后会自动重新打开（两分钟内有效）。",
   loading: "读取中…",
   cliHint: "当前不是桌面版。命令行用户直接用 dsh --profile <名称> 选择即可。",
@@ -1784,12 +1791,12 @@ var en = {
   destinationHint: "Choose an absent or empty separate directory, such as D:\\DSH-Tavern; it must not contain or be inside the current directory.",
   relocationScope: "Moves Tavern application files, profile and dependencies, and all Tavern-owned data (including sessions and storage). Original DSH, shared settings, credentials, caches, and existing backups stay in place. Compatibility links remain at the old paths.",
   backupSpace: "Rollback backups remain on the old disk and are not deleted automatically. This operation does not guarantee immediate disk-space savings.",
-  uninstallScope: "Restores original DSH, disables Tavern registration, and quarantines Tavern application and profile files in recoverable backups. All user data and backups are kept. Original DSH and shared credentials are not deleted.",
+  uninstallScope: "Disables Tavern registration and moves Tavern application and profile files to recoverable backups. The original Profile is enabled automatically only if the current host can read it. If needed, use a host compatible with the original data. Original DSH, both sets of user data, backups, and shared credentials are kept.",
   reviewRelocate: "Review DSH Tavern relocation",
   reviewUninstall: "Review DSH Tavern removal (keep data)",
   restartWarning: "Save your work first. Confirmation requests a normal Desktop quit, then reopens it after the operation. Cancelling quit causes a timeout without changing the installation.",
   confirmRelocate: "Confirm migration and restart",
-  confirmUninstall: "Confirm removal and restart",
+  confirmUninstall: "Confirm removal",
   cancel: "Cancel",
   unavailable: "This installation cannot be managed here. Check installation status and logs.",
   desktopOnly: "Manage this installation in the official Desktop app.",
@@ -1875,6 +1882,7 @@ var en = {
   installDone: "Tavern installation complete.",
   explain: "Switch the current profile and restart without changing the next-launch default.",
   nextExplain: "Use DSH NEXT Profiles to switch between original DSH and DSH Tavern.",
+  nextSwitchUnavailable: "Profile switching is unavailable in this window. Switch profiles in the DSH NEXT desktop app.",
   nextInstallHint: "Save your work. After confirming, quit DSH NEXT from the tray. It reopens after installation.",
   nextSwitchToUpdate: "Update from the original DSH or Tavern Profile.",
   nextUpdateHint: "Keep using Tavern while the update is prepared. Choose when to restart once it is ready.",
@@ -1886,6 +1894,7 @@ var en = {
   nextManage: "Remove Tavern from the original DSH or Tavern Profile.",
   nextUninstallWarning: "Save your work first. NEXT will quit after confirmation and reopen in original DSH when removal finishes.",
   nextQuit: "Quit NEXT from the app menu or tray within two minutes. It reopens after the operation.",
+  nextUninstallQuit: "Quit NEXT from the app menu or tray within two minutes. It reopens after removal if the original Profile is compatible.",
   startupTitle: "Default startup profile",
   startupInvalid: "The startup preference could not be read. Reset it to original DSH without switching this window.",
   resetDefault: "Reset startup profile",
@@ -1908,6 +1917,11 @@ var en = {
   standalone: "This is the standalone DSH Tavern window. The original DSH is DeepSeek Harness itself; no switch or restart needed.",
   openOriginal: "Open original DSH",
   restarting: "Restarting…",
+  waitingQuit: "Waiting for Desktop to quit. If you dismissed the quit prompt, cancel the switch here.",
+  cancelSwitch: "Cancel switch",
+  cancellingSwitch: "Cancelling switch…",
+  switchCancelled: "Switch cancelled. Your profile is unchanged.",
+  damagedTavern: "The Tavern profile or launcher is incomplete. Repair the installation before switching.",
   quitHint: "Quit Desktop from the tray; it reopens by itself after the switch (valid for two minutes).",
   loading: "Loading…",
   cliHint: "This is not the Desktop app. Command-line users can pick one with dsh --profile <name>.",
@@ -2097,6 +2111,7 @@ function ProfileBridgeSettings(props) {
   const [status, setStatus] = import_react14.default.useState(null);
   const [failure, setFailure] = import_react14.default.useState(null);
   const [applied, setApplied] = import_react14.default.useState(null);
+  const [cancellingStamp, setCancellingStamp] = import_react14.default.useState(null);
   const [busy, setBusy] = import_react14.default.useState(false);
   const actionInFlight = import_react14.default.useRef(false);
   const [managementAction, setManagementAction] = import_react14.default.useState(null);
@@ -2161,37 +2176,53 @@ function ProfileBridgeSettings(props) {
     };
   }, [call]);
   const pending = status?.lastResult?.status === "pending";
+  const next = status?.host === "next";
+  const switchPending = pending && !next && ["link", "unlink"].includes(status.lastResult.mode) && !!status.lastResult.stamp;
+  const pendingSwitch = switchPending ? status.lastResult.stamp : void 0;
+  const cancellingSwitch = switchPending && cancellingStamp === pendingSwitch;
   import_react14.default.useEffect(() => {
     if (!pending) return;
     let alive = true;
     let timer;
+    let interval = cancellingSwitch ? 200 : 1500;
     const refresh = async () => {
       try {
-        const result = await call("status", {});
+        const result = await call("status", pendingSwitch ? { pendingSwitch } : {});
         if (!alive) return;
         if (result?.ok === true && result.value?.lastResult) {
-          setStatus(result.value);
-          if (["failed", "succeeded"].includes(result.value?.lastResult?.status)) {
+          const { lastResult, progressOnly } = result.value;
+          if (progressOnly) {
+            setStatus((previous) => {
+              const current2 = previous.lastResult;
+              if (current2?.stamp !== lastResult.stamp || current2.status !== "pending" || lastResult.closesApp === void 0 || current2.closesApp === lastResult.closesApp) return previous;
+              return { ...previous, lastResult };
+            });
+          } else {
+            setStatus(result.value);
+          }
+          if (["failed", "succeeded", "cancelled"].includes(lastResult.status)) {
             setApplied(null);
+            setFailure(null);
             return;
           }
+          if (pendingSwitch && lastResult.stamp !== pendingSwitch) setApplied(null);
         }
       } catch {
       }
-      if (alive) timer = setTimeout(refresh, 1500);
+      interval = Math.min(interval * 2, 1500);
+      if (alive) timer = setTimeout(refresh, interval);
     };
-    timer = setTimeout(refresh, 1500);
+    timer = setTimeout(refresh, interval);
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [call, pending]);
+  }, [call, pending, pendingSwitch, cancellingSwitch]);
   const lastFailure = status?.lastResult?.status === "failed" ? status.lastResult : null;
   const installDone = status?.lastResult?.status === "succeeded" && status.lastResult.mode === "install";
-  const next = status?.host === "next";
   const cli = status?.host === "cli";
   const nextUpdatePreparation = pending ? status.nextUpdatePreparation : void 0;
-  const manualQuitPending = pending && !next && !["install", "relocate", "uninstall"].includes(status?.lastResult?.mode) && (applied?.closesApp === false || applied === null && status?.lastResult?.closesApp === false);
+  const manualQuitPending = switchPending && !cancellingSwitch && (status.lastResult.closesApp ?? applied?.closesApp) === false;
   const current = next ? status.activeName : status?.linkTargetName ?? (inTavern() ? "tavern" : "desktop");
   const standalone = status?.desktopApp === false;
   const ready = (name) => (status?.profiles ?? []).some((profile) => {
@@ -2199,7 +2230,7 @@ function ProfileBridgeSettings(props) {
     return profile.name === name && profile.hasNodeModules && (!next || !profile.isLink) && !bundles.includes("dsh-tavern-bundle") && profile.hasBridge === true;
   });
   const destinations = [
-    { name: "desktop", label: "profileDesktop", action: "toOriginal", ready: next ? ready("desktop") : (status?.backups ?? []).length > 0 },
+    { name: "desktop", label: "profileDesktop", action: "toOriginal", ready: next ? ready("desktop") : !status?.backupError && (status?.backups ?? []).length > 0 },
     { name: "tavern", label: "profileTavern", action: "toTavern", ready: ready("tavern") }
   ];
   const currentLabel = current === "reader" ? "profileReader" : destinations.find(({ name }) => name === current)?.label;
@@ -2209,7 +2240,16 @@ function ProfileBridgeSettings(props) {
     const desktopIsLink = status.profiles?.some((profile) => profile.name === "desktop" && profile.isLink);
     originalUnavailable = desktopIsLink ? "nextOriginalLinked" : "nextOriginalUnavailable";
   }
-  const blocked = options.length === 0 && !status?.installAvailable ? t(current === "desktop" ? "noTavern" : originalUnavailable) : null;
+  const tavernUnavailable = status?.profiles?.some((profile) => profile.name === "tavern") ? "damagedTavern" : "noTavern";
+  const blocked = !switchPending && options.length === 0 && !status?.installAvailable ? current === "desktop" ? t(tavernUnavailable) : status?.backupError || t(originalUnavailable) : null;
+  function switchStatus() {
+    if (cancellingSwitch) return t("cancellingSwitch");
+    if (switchPending) return t(manualQuitPending ? "quitHint" : "waitingQuit");
+    const mode = status?.lastResult?.mode;
+    if (next && pending && !nextUpdatePreparation) return t(mode === "uninstall" ? "nextUninstallQuit" : "nextQuit");
+    if (mode !== "install" && (pending || applied)) return t(applied?.closesApp === false ? "quitHint" : "restarting");
+    return `${t("current")} · ${currentLabel ? t(currentLabel) : current}`;
+  }
   const [shortcut, setShortcut] = import_react14.default.useState(null);
   async function addShortcut() {
     setBusy(true);
@@ -2249,6 +2289,37 @@ function ProfileBridgeSettings(props) {
       setBusy(false);
     }
   }
+  async function cancelSwitch() {
+    if (!switchPending || cancellingSwitch || actionInFlight.current) return;
+    actionInFlight.current = true;
+    const { stamp } = status.lastResult;
+    setCancellingStamp(stamp);
+    setFailure(null);
+    try {
+      const result = await call("cancel-switch", { stamp });
+      if (result?.ok !== true) {
+        if (result?.error?.code === "switch-expired") {
+          try {
+            const fresh = await call("status", {});
+            if (fresh?.ok === true && fresh.value?.lastResult && ["failed", "succeeded", "cancelled"].includes(fresh.value.lastResult.status)) {
+              setStatus(fresh.value);
+              setApplied(null);
+              setFailure(null);
+              setCancellingStamp(null);
+              return;
+            }
+          } catch {
+          }
+        }
+        throw new Error(describeFailure(result?.error));
+      }
+    } catch (error) {
+      setCancellingStamp(null);
+      setFailure(describeFailure(error));
+    } finally {
+      actionInFlight.current = false;
+    }
+  }
   async function apply(target) {
     if (actionInFlight.current || busy || pending && !manualQuitPending || updateInProgress(update?.phase) || lastFailure?.recoveryRequired) return;
     actionInFlight.current = true;
@@ -2256,8 +2327,20 @@ function ProfileBridgeSettings(props) {
     setFailure(null);
     try {
       if (next) {
-        if (typeof window.desktopNext?.command !== "function") throw new Error(t("nextExplain"));
-        await window.desktopNext.command({ type: "switch", name: target });
+        if (typeof window.desktopNext?.command !== "function") throw new Error(t("nextSwitchUnavailable"));
+        const check = await call("check-next-switch", { target });
+        if (check?.ok !== true) throw new Error(describeFailure(check?.error));
+        const token = check.value.token;
+        try {
+          const start = await call("start-next-switch", { token });
+          if (start?.ok !== true) throw new Error(describeFailure(start?.error));
+          await window.desktopNext.command({ type: "switch", name: check.value.target });
+        } finally {
+          try {
+            await call("release-next-switch", { token });
+          } catch {
+          }
+        }
         return;
       }
       const result = target === "desktop" ? await call("unlink", {}) : await call("link", { target });
@@ -2442,7 +2525,7 @@ function ProfileBridgeSettings(props) {
   const offlineImportAllowed = Boolean(update) && !updateButtonsBlocked && !offlineGitBlocked && !updating && !updateRestart;
   const updateError = !checking && (updateFailure || update?.error || (["failed", "check-failed"].includes(update?.phase) ? t("updateFailed") : ""));
   const progressLabel = updateAction === "cancel-update" || update?.phase === "cancelling" ? t("cancellingUpdate") : update?.phase === "blocked" ? t("updateBlocked") : update?.stage || t("updating");
-  const installBlocked = !status?.installAvailable || busy || pending || Boolean(lastFailure?.recoveryRequired);
+  const installBlocked = !status?.installAvailable || busy || pending || Boolean(lastFailure?.recoveryRequired && !lastFailure.retryableInstall);
   const absoluteDestination = status?.platform === "win32" ? /^[A-Za-z]:[\\/]/.test(destination.trim()) : destination.trim().startsWith("/");
   function reviewManagement(action) {
     if ((action === "install" ? installBlocked : managementBlocked) || actionInFlight.current) return;
@@ -2500,12 +2583,21 @@ function ProfileBridgeSettings(props) {
       { padding: "sm", className: "pb-bar" },
       h(
         "span",
-        { className: "pb-bar-text" },
-        next && pending && !nextUpdatePreparation ? t(status.lastResult?.mode === "uninstall" ? "restarting" : "nextQuit") : status?.lastResult?.mode === "install" ? `${t("current")} · ${currentLabel ? t(currentLabel) : current}` : manualQuitPending ? t("quitHint") : applied === null ? pending ? t("restarting") : `${t("current")} · ${currentLabel ? t(currentLabel) : current}` : applied.closesApp ? t("restarting") : t("quitHint"),
+        { className: "pb-bar-text", role: "status" },
+        switchStatus(),
         ...(applied?.warnings ?? []).map((warning) => h("span", { key: warning, style: { display: "block", opacity: 0.75 } }, `• ${warning}`))
       ),
-      applied !== null && !manualQuitPending ? null : h("div", { className: "pb-actions" }, ...options.map(({ name, action }) => h(Button, { key: name, type: "button", size: "sm", variant: "primary", className: "pb-btn", disabled: busy || pending && !manualQuitPending || !!updateAction || updating || lastFailure?.recoveryRequired, onClick: () => void apply(name) }, t(action))))
+      (switchPending || applied !== null) && !manualQuitPending ? null : h("div", { className: "pb-actions" }, ...options.map(({ name, action }) => h(Button, { key: name, type: "button", size: "sm", variant: "primary", className: "pb-btn", disabled: busy || pending && !manualQuitPending || !!updateAction || updating || lastFailure?.recoveryRequired, onClick: () => void apply(name) }, t(action)))),
+      switchPending ? h(Button, {
+        type: "button",
+        size: "sm",
+        variant: "secondary",
+        className: "pb-btn pb-btn-quiet",
+        disabled: busy || cancellingSwitch,
+        onClick: () => void cancelSwitch()
+      }, t("cancelSwitch")) : null
     ),
+    status?.lastResult?.status === "cancelled" ? h("p", { className: "pb-sub", role: "status" }, t("switchCancelled")) : null,
     lastFailure ? h(
       Alert,
       { tone: "error", role: "alert" },
@@ -2514,7 +2606,7 @@ function ProfileBridgeSettings(props) {
         { gap: 4 },
         h("strong", null, t(lastFailure.code === "relaunch-failed" ? "relaunchFailure" : ["install", "relocate", "uninstall"].includes(lastFailure.mode) ? "lastOperationFailure" : "lastFailure")),
         h("div", null, lastFailure.message),
-        lastFailure.recoveryRequired ? h("div", null, t("recoveryRequired")) : null,
+        lastFailure.recoveryRequired && !lastFailure.retryableInstall ? h("div", null, t("recoveryRequired")) : null,
         h("div", null, t("logLocation") + (lastFailure.logPath || status.logPath || "")),
         diagnosticLog ? h("div", null, h(Button, { type: "button", size: "sm", variant: "outline", onClick: copyLogs }, t("copyLogs"))) : null,
         logCopy ? h("div", { role: "status" }, t(logCopy)) : null
@@ -2780,7 +2872,7 @@ function ProfileBridgeSettings(props) {
       !installation.available ? h(Alert, { tone: "error", role: "alert" }, installation.reason || t("unavailable")) : null,
       !isDesktop || status?.desktopApp !== true ? h("p", null, t("desktopOnly")) : null,
       nextManagementUnavailable ? h("p", null, t("nextManage")) : null,
-      pending ? h("p", { role: "status" }, t(next && status.lastResult?.mode === "uninstall" ? "nextQuit" : "operationPending")) : null,
+      pending ? h("p", { role: "status" }, t(next && status.lastResult?.mode === "uninstall" ? "nextUninstallQuit" : "operationPending")) : null,
       status?.lastResult?.status === "succeeded" && ["relocate", "uninstall"].includes(status.lastResult.mode) ? h("p", { role: "status" }, t("operationDone")) : null,
       h(
         "div",

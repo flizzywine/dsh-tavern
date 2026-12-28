@@ -636,15 +636,21 @@ ctx.tavernUi.registerStartGroup({ title: '叙事锚定', tabs: ['narrative-ancho
 
 人物卡列表与开始游玩窗口现已统一使用 Tavern 内置的共享宫格视图，自定义视图不再渲染。该方法保留为空操作兼容层，已有插件调用注册与卸载不会报错，新插件无需再使用。
 
-## `registerStatusSection({ id, title, render })`（第 3 版）
+## `registerStatusSection({ id, title, render, placement? })`（第 3 版，位置选项第 15 版）
 
-在这一局的「酒馆状态」页加一节插件自己的内容，排在 Tavern 自己的各节之后，例如当前场景、好感度、导演状态。和 `registerPanel` 的区别：面板是单独的一页，要玩家从「＋」里打开；状态分节和本局状态放在一起，打开状态页就能看到。
+在这一局的「酒馆状态」页加一节插件自己的内容，例如当前场景、好感度、导演状态。和 `registerPanel` 的区别：面板是单独的一页，要玩家从「＋」里打开；状态分节和本局状态放在一起，打开状态页就能看到。
 
 ```js
-ctx.tavernUi.registerStatusSection({ id: 'scene', title: '当前场景', render: ({ gameId }) => h(SceneSummary, { gameId }) })
+const ui = ctx.tavernUi
+ui.registerStatusSection?.({
+  id: 'scene', title: '当前场景', render: ({ gameId }) => h(SceneSummary, { gameId }),
+  ...(ui.capabilities?.statusSectionPlacement === 1 ? { placement: 'beforeGuide' } : {}),
+})
 ```
 
 - `id` 规则同 `registerPanel`；`title` 1–20 字，Tavern 画成这一节的标题。
+- `placement: 'beforeGuide'` 排在 Guide 正上方。`'afterGuide'` 或省略时沿用原位，排在插件任务和正文样式之后、MVU 变量之前。每个位置内按注册顺序显示。其他位置值会抛出 `TypeError`。
+- 用 `tavernUi.capabilities?.statusSectionPlacement === 1` 检查位置选项。旧宿主沿用原位置，且旧插件无需修改。
 - `render` 返回 `null` 时隐藏整节。`render` 可以是使用 React hooks 的组件函数，直接返回 `null` 或该节的内容。
 - 出错时这一节只显示一行错误，状态页其余部分照常。卡内插件的分节只出现在它那张卡的局里。插件卸载时自动移除。
 

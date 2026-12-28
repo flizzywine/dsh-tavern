@@ -374,16 +374,16 @@ function FigureLivePreview(props) {
 const FIGURE_DESCRIPTION_MAX=1000;
 function FigureBasics({figure,write}) {
   const automatic=figure.autoColor??FIGURE_AUTO_NEUTRAL,[aliasNote,setAliasNote]=React.useState(''),names=figureNames(figure),repeat=repeatCheck(names,splitAliases,aliasProblem);
-  return h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.212c93c6") ?? "人物资料"),className:'ap-fe-basics'},
+  return h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.212c93c6") ?? "人物资料"),pencil:true,className:'ap-fe-basics'},
     h(InlineField,{kind:'number',label:(globalThis.__dshTavernT?.("common.3612a433") ?? "身高"),className:'ap-height',hideEmpty:true,unit:'cm',integer:false,min:1,max:400,value:figure.heightCm||null,title:(globalThis.__dshTavernT?.("assetPackFigureUi.d240d480") ?? "用于在舞台上和其他角色比较高低"),
       validate:v=>v>0&&v<=400?'':(globalThis.__dshTavernT?.("assetPackFigureUi.4aacd665") ?? "身高需为 1–400 的数字"),onCommit:v=>write(()=>({heightCm:v}))}),
     h(InlineField,{kind:'color',label:(globalThis.__dshTavernT?.("assetPackFigureUi.d09c0526") ?? "形象色"),className:'ap-color',auto:automatic,value:figure.imageColor||'',onCommit:v=>write(()=>({imageColor:v||null}))}),
     h(InlineField,{kind:'chips',label:(globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"),controlLabel:(globalThis.__dshTavernT?.("common.24ad4b30") ?? "人物触发词"),className:'is-aliases',wide:true,help:h(Help,{text:ALIAS_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.02d65a1c") ?? "人物触发词 说明")}),value:names,split:repeat.split,validate:repeat.validate,error:aliasNote,
       onCommit:names=>{setAliasNote('');return write(f=>namesPatch(f,names),setAliasNote).then(result=>{if(result?.coveredAliases?.length)setAliasNote(coveredText(result.coveredAliases));});}}),
-    // 使用情景 (figure.guidance, owner 11-08) stands open like every entry's: the line the story model reads for this figure in
+    // 使用情景 (figure.guidance, owner 11-08) — a 「＋ 使用情景」 chip while empty (owner 12-20), else text with ✎: the line the story model reads for this figure in
     // <speaker_roster> (card-stage.js → dialogue-bubbles.js) and the background judge's text for it. A paragraph under 触发词;
     // line breaks kept (Shift+Enter), Enter / blur saves, Esc reverts; empty removes the field. The pack validates it (string ≤ 1000) on write.
-    h(InlineField,{kind:'text',multiline:true,lines:true,count:true,maxLength:FIGURE_DESCRIPTION_MAX,label:(globalThis.__dshTavernT?.("common.d138b18c") ?? "使用情景"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.f43d4276") ?? "人物使用情景"),className:'is-description is-guidance',wide:true,
+    h(InlineField,{kind:'text',multiline:true,lines:true,count:true,maxLength:FIGURE_DESCRIPTION_MAX,label:(globalThis.__dshTavernT?.("common.d138b18c") ?? "使用情景"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.f43d4276") ?? "人物使用情景"),className:'is-description is-guidance',wide:true,hideEmpty:true,
       help:h(Help,{text:(globalThis.__dshTavernT?.("assetPackFigureUi.9863376c") ?? "正文 AI 在说话人名单里看到的这个人物，也用来判断这一幕要不要让她/他出场"),label:(globalThis.__dshTavernT?.("assetPackFigureUi.434a6931") ?? "人物使用情景 说明")}),placeholder:(globalThis.__dshTavernT?.("assetPackFigureUi.af67f1af") ?? "这个人是谁、什么时候出场"),value:figure.guidance||'',
       validate:v=>v.length<=FIGURE_DESCRIPTION_MAX?'':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.0525b1bd", { p0: FIGURE_DESCRIPTION_MAX }) : ('使用情景最多 '+FIGURE_DESCRIPTION_MAX+' 字')),onCommit:v=>write(()=>({guidance:v||null}))}),
     // figure.description (人物介绍) is now only what 生成形象 draws from.
@@ -605,10 +605,10 @@ const OUTFIT_USAGE_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.50c4d4b2")
 // `pool`: the 立绘 view's 「同义图片」 row (FigureStatePool) or, for a 差分 of one picture, its 「＋ 同义图片」 chip.
 function EmotionDetail({row,validName,save,onClose,media,stand=null,status=null,pool=null}) {
   return h('div',{className:'ap-selection-detail ap-emotion-detail',role:'group','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1b028de0", { p0: row.label }) : (row.label+'设置'))},
-    h(InlineGrid,{columns:1,className:'ap-emotion-fields',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a0af9e3a", { p0: row.label }) : (row.label+'字段'))},
+    h(InlineGrid,{columns:1,pencil:true,className:'ap-emotion-fields',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a0af9e3a", { p0: row.label }) : (row.label+'字段'))},
       status,
       h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),controlLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.ff2ebb03", { p0: row.label }) : (row.label+'名称')),className:'is-name',value:row.label,maxLength:4,validate:v=>validName(v,row.id),onCommit:v=>save(row.id,{label:v})}),
-      h(InlineField,{kind:'text',multiline:true,label:(globalThis.__dshTavernT?.("common.d138b18c") ?? "使用情景"),controlLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a723cf89", { p0: row.label }) : (row.label+'使用情景')),help:h(Help,{text:USAGE_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.7e2019a4") ?? "使用情景 说明")}),className:'is-usage',
+      h(InlineField,{kind:'text',multiline:true,label:(globalThis.__dshTavernT?.("common.d138b18c") ?? "使用情景"),controlLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a723cf89", { p0: row.label }) : (row.label+'使用情景')),help:h(Help,{text:USAGE_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.7e2019a4") ?? "使用情景 说明")}),className:'is-usage',hideEmpty:true,
         value:row.guidance||'',placeholder:guidanceExample(row),maxLength:60,validate:v=>v.length<=60?'':(globalThis.__dshTavernT?.("assetPackFigureUi.54fc1114") ?? "使用情景最多 60 字"),onCommit:v=>save(row.id,{guidance:v})}),
       stand&&h(InlineField,{kind:'menu',label:(globalThis.__dshTavernT?.("common.dedece75") ?? "回退"),controlLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.38441f44", { p0: row.label }) : (row.label+'回退')),help:h(Help,{text:STAND_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.ab22b2f3") ?? "回退 说明")}),className:'is-stand',
         value:stand.value,options:stand.options,onCommit:stand.onCommit}),
@@ -1000,10 +1000,11 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const outfit=list.find(o=>o.key===key)||list[0]||null;
   const pickOutfit=next=>{setKey(next);};
   // A new outfit's name field takes focus (and its text) once it is on show.
+  // a new outfit's name opens in its editor (autoEdit: a pencil field is text at rest, with no box to focus), selected.
   const outfitNameRef=React.useRef(null);
   React.useEffect(()=>{if(!nameFocus||outfit?.key!==nameFocus)return;const input=outfitNameRef.current;setNameFocus(null);input?.focus?.();input?.select?.();},[nameFocus,outfit?.key]);
   // `onError` shows a failure beside the field that made the edit instead of in the page's banner.
-  const write=(make,onError=setError)=>{setError('');return commitFigure(figure.id,make).catch(e=>{onError(errorText(e));});};
+  const write=(make,onError=setError)=>{setError('');return inlineWrite(commitFigure(figure.id,make),e=>onError(errorText(e)));};
   const writeOutfit=update=>write(f=>({outfits:f.outfits.map(o=>o.key===outfit.key?update(o):o)}));
   const info={figure,outfit,pack,ref:{packId,figureId:figure.id},sprites:pack.sprites};
   const manifest=outfit?.sprite&&pack.sprites?.[outfit.sprite.manifestKey];
@@ -1353,11 +1354,11 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
         // r7: the selected outfit's 触发词 are their own inline row under the tiles — 「触发词」, the chips,
         // a dashed ＋ (the figure 触发词 row's language). Outfit polish: the block is the selected outfit's whole detail —
         // 服装名 (edited in place; replaces 重命名), 使用情景, 触发词 (figure select: no action line; hidden in the delete mode).
-        !pickIn('outfits')&&outfit&&h(InlineGrid,{key:'props:'+outfit.key,className:'ap-outfit-props',columns:1,label:(globalThis.__dshTavernT?.("assetPackFigureUi.2b049132") ?? "所选服装设置")},
-          h(InlineField,{key:'name:'+outfit.key,kind:'text',label:(globalThis.__dshTavernT?.("common.0d08863a") ?? "服装名"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.1febed63") ?? "服装名称"),className:'is-outfit-name',controlRef:outfitNameRef,value:outfit.label||'',placeholder:(globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
+        !pickIn('outfits')&&outfit&&h(InlineGrid,{key:'props:'+outfit.key,className:'ap-outfit-props',columns:1,pencil:true,label:(globalThis.__dshTavernT?.("assetPackFigureUi.2b049132") ?? "所选服装设置")},
+          h(InlineField,{key:'name:'+outfit.key,kind:'text',label:(globalThis.__dshTavernT?.("common.0d08863a") ?? "服装名"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.1febed63") ?? "服装名称"),className:'is-outfit-name',controlRef:outfitNameRef,autoEdit:outfit.key===nameFocus,value:outfit.label||'',placeholder:(globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
             validate:v=>v.trim()?'':(globalThis.__dshTavernT?.("assetPackFigureUi.ff40ee11") ?? "请填写服装名称"),onCommit:v=>writeOutfit(o=>({...o,label:v.trim()}))}),
           // 「使用情景」 before 触发词 — when the director should switch to this outfit.
-          h(InlineField,{key:'usage:'+outfit.key,kind:'text',multiline:true,label:(globalThis.__dshTavernT?.("common.d138b18c") ?? "使用情景"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.3a56712b") ?? "服装使用情景"),help:h(Help,{text:OUTFIT_USAGE_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.97cc7ac1") ?? "服装使用情景 说明")}),className:'is-usage',
+          h(InlineField,{key:'usage:'+outfit.key,kind:'text',multiline:true,label:(globalThis.__dshTavernT?.("common.d138b18c") ?? "使用情景"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.3a56712b") ?? "服装使用情景"),help:h(Help,{text:OUTFIT_USAGE_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.97cc7ac1") ?? "服装使用情景 说明")}),className:'is-usage',hideEmpty:true,
             value:outfit.guidance||'',placeholder:(globalThis.__dshTavernT?.("assetPackFigureUi.9e58b5b6") ?? "例：在中转站工作时"),maxLength:80,validate:v=>[...v].length<=80?'':(globalThis.__dshTavernT?.("assetPackFigureUi.98f806b0") ?? "使用情景最多 80 字"),
             onCommit:v=>writeOutfit(o=>{const next={...o};if(v)next.guidance=v;else delete next.guidance;return next;})}),
           remarkField({key:'remark:'+outfit.key,value:outfit.remark,controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.be99c42e") ?? "服装备注"),className:'is-remark',onCommit:v=>writeOutfit(o=>withRemark(o,v))}),
@@ -1407,7 +1408,7 @@ const IMAGE_OUTFIT_HINTS={upper:(globalThis.__dshTavernT?.("assetPackFigureUi.b3
 const IMAGE_LOOK_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.d84fc4fe") ?? "这里的文字就是配图插件人物库里这个人物的记录，两边改的是同一份。生成设定图、立绘和场景配图都从这里组装：人物的字段每套服装共用，服装的字段只属于这一套。");
 function GenLookFields({c}) {
   const {look,outfit}=c,record=look.record,[error,setError]=React.useState('');
-  const save=(label,patch)=>{setError('');return look.write(patch).catch(e=>setError(label+'：'+(e?.code==='REVISION_CONFLICT'?(globalThis.__dshTavernT?.("assetPackFigureUi.42e8220b") ?? "配图人物库刚在别处改过，请再改一次"):errorText(e))));};
+  const save=(label,patch)=>{setError('');return inlineWrite(look.write(patch),e=>setError(targetSaveError(patch.outfits && outfit.label,label+'：'+(e?.code==='REVISION_CONFLICT'?(globalThis.__dshTavernT?.("assetPackFigureUi.42e8220b") ?? "配图人物库刚在别处改过，请再改一次"):errorText(e)))));};
   if(!look.status)return h(Loading,null);
   if(look.status==='unavailable')return h(HintLine,{text:(globalThis.__dshTavernT?.("assetPackFigureUi.9fe373ba") ?? "启用配图插件后，可在这里写外貌和服装")});
   if(!record)return h(HintLine,{text:(globalThis.__dshTavernT?.("assetPackFigureUi.7836a580") ?? "这个人物还没有配图人物库记录"),action:look.libraries.length===1?(globalThis.__dshTavernT?.("assetPackFigureUi.d70e955c") ?? "新建记录"):undefined,onAction:()=>look.link().catch(e=>setError(errorText(e)))});
@@ -1416,8 +1417,8 @@ function GenLookFields({c}) {
     maxLength:8000,placeholder:hints[key],value:value||'',onCommit:write});
   return h('div',{className:'ap-gw-look'},h(ErrorBox,{error}),
     h('h5',{className:'ap-gw-subhead'},(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"),h('span',{className:'ap-gw-subnote'},(globalThis.__dshTavernT?.("assetPackFigureUi.8c476a9f") ?? "每套服装共用")),h(Help,{text:IMAGE_LOOK_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.1e178651") ?? "生图文字 说明")})),
-    h(InlineGrid,{label:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物")},IMAGE_TRAIT_FIELDS.filter(f=>!GEN_HIDDEN.has('t.'+f[0])).map(f=>field('t',f,IMAGE_TRAIT_SHOWN,IMAGE_TRAIT_HINTS,record.traits?.[f[0]],v=>save((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3a193703", { p0: f[1] }) : ('保存'+f[1])),{traits:{[f[0]]:v}})))),
+    h(InlineGrid,{label:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"),pencil:true},IMAGE_TRAIT_FIELDS.filter(f=>!GEN_HIDDEN.has('t.'+f[0])).map(f=>field('t',f,IMAGE_TRAIT_SHOWN,IMAGE_TRAIT_HINTS,record.traits?.[f[0]],v=>save((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3a193703", { p0: f[1] }) : ('保存'+f[1])),{traits:{[f[0]]:v}})))),
     h('h5',{className:'ap-gw-subhead'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.0d6d2357", { p0: outfit.label }) : ('「'+outfit.label+'」的衣服'))),
-    h(InlineGrid,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.0d6d2357", { p0: outfit.label }) : ('「'+outfit.label+'」的衣服'))},IMAGE_OUTFIT_FIELDS.filter(f=>!GEN_LEGACY.has('o.'+f[0])||String(own?.[f[0]]||'').trim()).map(f=>field('o',f,IMAGE_OUTFIT_SHOWN,IMAGE_OUTFIT_HINTS,own?.[f[0]],
+    h(InlineGrid,{key:'outfit:'+outfit.key,pencil:true,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.0d6d2357", { p0: outfit.label }) : ('「'+outfit.label+'」的衣服'))},IMAGE_OUTFIT_FIELDS.filter(f=>!GEN_LEGACY.has('o.'+f[0])||String(own?.[f[0]]||'').trim()).map(f=>field('o',f,IMAGE_OUTFIT_SHOWN,IMAGE_OUTFIT_HINTS,own?.[f[0]],
       v=>save((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3a193703", { p0: f[1] }) : ('保存'+f[1])),{outfits:[{id:outfit.key,[f[0]]:v,...(own?{}:{name:outfit.label})}]})))));
 }

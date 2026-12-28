@@ -1,3 +1,4 @@
+import { runAndroidInstrumentation } from './fixtures/run-android-instrumentation.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
@@ -102,6 +103,29 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(packSrc, /minifyRuntimePackages/)
 })
 
+test('原生发送气泡短句收敛 240ms、长文交接保留 150ms（模拟器可选实测）', () => {
+  const java = readFileSync(path.join(BIONIC_DIR, 'SendBubble.java'), 'utf8')
+  assert.match(java, /animator\.setDuration\(clipped \? 250 : 240\)/)
+  assert.match(java, /long travelMs = expand \? 170 : 240;/)
+  assert.match(java, /if \(scheduled\) travelMs = Math\.max\(1, Math\.min\(250, data\.optInt\("travelMs", 150\)\)\);/)
+  const client = readFileSync(path.join(REPO, 'tavern-plugin/src/client/features/send-motion.js'), 'utf8')
+  assert.match(client, /travelMs: 150, openMs: 150, fadeMs: 100/)
+
+  const serial = process.env.DSH_ANDROID_TEST_SERIAL
+  if (!serial) return
+  const tmp = mkdtempSync(path.join('/tmp', 'dsh-send-bubble-'))
+  try {
+    runAndroidInstrumentation({
+      repo: REPO, tmp, serial,
+      fixtureJava: path.join(REPO, 'tests/fixtures/SendBubbleTimingTest.java'),
+      fixtureClass: 'io.github.flizzywine.dshtavern.bionic.SendBubbleTimingTest',
+      okMarker: 'SEND_BUBBLE_TIMING_OK'
+    })
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
 test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) => {
   const tc = findToolchain()
   if (!tc.ready) {
@@ -122,6 +146,7 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
       'DataRepair.java',
       'TavernPageChannel.java',
       'FloatingComposer.java',
+      'SendBubble.java',
       'FramePerformanceMonitor.java',
       'HapticSoundEngine.java',
       'LanProxy.java',

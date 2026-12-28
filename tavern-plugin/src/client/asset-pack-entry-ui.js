@@ -29,7 +29,7 @@
   // no performance). The look is not an entry's: it is the timer's options, set by the active skin (mod-options.js). A fallback is kept only by a reply deadline (manifest validation requires mode reply).
   // `performancePacks` are the full documents of the packs holding 演出 (useFullPacksOfKinds in EntryDetail; the list rows are
   // summaries without entries), null while they are read: the 时间到演出组合 row shows the shared spinner until then.
-  function timerEntryFields({content,performancePacks:packs,entryHelp,writeContent}) {
+  function timerEntryFields({content,variantId,performancePacks:packs,entryHelp,writeContent}) {
     const set=(key,value)=>writeContent(c=>{const next={...c};if(value===undefined||value==='')delete next[key];else next[key]=value;if(key==='mode'&&value!=='reply')delete next.onTimeout;if(key==='mode'&&value==='reply')delete next.pauseOnChoices;return next;});
     const reply=content.mode==='reply',refKey=ref=>ref?ref.packId+'/'+ref.assetId:'';
     const timeupHelp=entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.3ad69906") ?? "时间到演出组合"),(globalThis.__dshTavernT?.("assetPackEntryUi.f5da4a16") ?? "时间到时播放的演出组合；演出组合全局开关关闭或素材不可用时不播放，计时照常结束。"));
@@ -38,16 +38,17 @@
     return [
       h(InlineField,{key:'mode',kind:'menu',label:(globalThis.__dshTavernT?.("assetPackEntryUi.b49ca151") ?? "计时方式"),value:reply?'reply':'story',help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.b49ca151") ?? "计时方式"),(globalThis.__dshTavernT?.("assetPackEntryUi.e244fb46") ?? "剧情倒计时：阅读时走；回应时限：等你回应时走，到时自动替你回应。打开菜单、履历、设置或手机时都暂停。")),
         options:[{value:'story',label:(globalThis.__dshTavernT?.("assetPackEntryUi.e98c8519") ?? "剧情倒计时")},{value:'reply',label:(globalThis.__dshTavernT?.("assetPackEntryUi.38bb8206") ?? "回应时限")}],onCommit:v=>set('mode',v==='story'?undefined:v)}),
-      h(InlineField,{key:'seconds',kind:'text',label:(globalThis.__dshTavernT?.("assetPackEntryUi.7a886eba") ?? "时长（秒）"),value:content.seconds===undefined?'':String(content.seconds),placeholder:'60',
+      // a number, like 身高: keeps its box in the pencil grid.
+      h(InlineField,{key:'seconds:'+variantId,kind:'text',pencil:false,label:(globalThis.__dshTavernT?.("assetPackEntryUi.7a886eba") ?? "时长（秒）"),value:content.seconds===undefined?'':String(content.seconds),placeholder:'60',
         help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.7a886eba") ?? "时长（秒）"),(globalThis.__dshTavernT?.("assetPackEntryUi.7084be47") ?? "导演开始计时却没写时长时用这个；最多 86400 秒。")),
         validate:v=>{if(!v.trim())return '';const n=Number(v);return Number.isFinite(n)&&n>=0.001&&n<=86400?'':(globalThis.__dshTavernT?.("assetPackEntryUi.51e6ee53") ?? "填 0.001–86400 之间的秒数");},
         onCommit:v=>set('seconds',v.trim()?Number(v):undefined)}),
-      h(InlineField,{key:'label',kind:'text',label:(globalThis.__dshTavernT?.("assetPackEntryUi.c10bbf5d") ?? "显示名"),value:content.label||'',placeholder:reply?(globalThis.__dshTavernT?.("assetPackEntryUi.38bb8206") ?? "回应时限"):(globalThis.__dshTavernT?.("assetPackEntryUi.80176c18") ?? "倒计时"),help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.c10bbf5d") ?? "显示名"),(globalThis.__dshTavernT?.("assetPackEntryUi.096ec6af") ?? "计时条上显示的名字，一行，最多 80 字。")),
+      h(InlineField,{key:'label:'+variantId,kind:'text',label:(globalThis.__dshTavernT?.("assetPackEntryUi.c10bbf5d") ?? "显示名"),value:content.label||'',placeholder:reply?(globalThis.__dshTavernT?.("assetPackEntryUi.38bb8206") ?? "回应时限"):(globalThis.__dshTavernT?.("assetPackEntryUi.80176c18") ?? "倒计时"),help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.c10bbf5d") ?? "显示名"),(globalThis.__dshTavernT?.("assetPackEntryUi.096ec6af") ?? "计时条上显示的名字，一行，最多 80 字。")),
         validate:v=>/[\r\n]/.test(v)?(globalThis.__dshTavernT?.("assetPackEntryUi.1ee2f250") ?? "只能一行"):chars(v)>80?(globalThis.__dshTavernT?.("assetPackEntryUi.395b9c04") ?? "最多 80 字"):'',onCommit:v=>set('label',v.trim()||undefined)}),
       // pauseOnChoices: a story countdown that holds while the player picks from the end-of-round choices.
       !reply&&h(InlineField,{key:'choices',kind:'menu',label:(globalThis.__dshTavernT?.("assetPackEntryUi.79097688") ?? "选择时"),value:content.pauseOnChoices?'pause':'run',help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.79097688") ?? "选择时"),(globalThis.__dshTavernT?.("assetPackEntryUi.d1a8e745") ?? "轮末选项等你选择、输入时，计时是否继续走。例如限时审判的时钟可以在你选择时冻结。")),
         options:[{value:'run',label:(globalThis.__dshTavernT?.("assetPackEntryUi.1d7ec6d9") ?? "继续计时")},{value:'pause',label:(globalThis.__dshTavernT?.("assetPackEntryUi.0f694c0d") ?? "暂停计时")}],onCommit:v=>set('pauseOnChoices',v==='pause'?true:undefined)}),
-      reply&&h(InlineField,{key:'timeout',kind:'text',label:(globalThis.__dshTavernT?.("assetPackEntryUi.0fab83b9") ?? "超时回应"),value:content.onTimeout||'',placeholder:(globalThis.__dshTavernT?.("assetPackEntryUi.b9096d27") ?? "不自动回应"),
+      reply&&h(InlineField,{key:'timeout:'+variantId,kind:'text',label:(globalThis.__dshTavernT?.("assetPackEntryUi.0fab83b9") ?? "超时回应"),value:content.onTimeout||'',placeholder:(globalThis.__dshTavernT?.("assetPackEntryUi.b9096d27") ?? "不自动回应"),
         help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.0fab83b9") ?? "超时回应"),(globalThis.__dshTavernT?.("assetPackEntryUi.85b3f39b") ?? "时间到而你还没开始输入时，自动替你发出的回应，例如「沉默」。最多 160 字。")),
         validate:v=>chars(v)>160?(globalThis.__dshTavernT?.("assetPackEntryUi.5096e769") ?? "最多 160 字"):'',onCommit:v=>set('onTimeout',v.trim()||undefined)}),
       !performances?h(InlineRow,{key:'timeup',label:(globalThis.__dshTavernT?.("assetPackEntryUi.3ad69906") ?? "时间到演出组合"),help:timeupHelp},h('span',{className:'ap-loading',role:'status','aria-label':(globalThis.__dshTavernT?.("assetPackEntryUi.39b4c8ec") ?? "正在读取演出组合")},h(Spinner))):
@@ -458,17 +459,17 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
     const name=asset.name,on=asset.enabled!==false;
     const [variantChoice,setVariant]=React.useState(undefined),selected=asset.variants&&(assetVariantRow(asset.variants,variantChoice)||assetVariantRow(asset.variants));
     const content=selected?selected.content:asset;
-    const write=update=>{setError('');return commit('directions',asset.id,update).catch(e=>setError(errorText(e)));};
+    const write=update=>{setError('');return inlineWrite(commit('directions',asset.id,update),e=>setError(errorText(e)));};
     const askRemove=()=>askDelete(setConfirm,'asset-entry',{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackEntryUi.3fb16a8d", { p0: asset.name }) : ('删除演出风格「'+asset.name+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackEntryUi.5a2bacbd", { p0: pack.manifest.name }) : ('从素材包「'+pack.manifest.name+'」中删除，用到这个素材包的卡都不再发送它。')),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},()=>remove(asset.id));
     const menu=remove&&h(Popover,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: asset.name }) : (asset.name+' 操作')),className:'ap-entry-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6b8c4d2e", { p0: asset.name }) : ('更多操作 '+asset.name)),'aria-expanded':open,disabled:busy,onClick:toggle}),
       content:close=>h(MenuItem,{danger:true,onClick:()=>{close();askRemove();}},(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))});
     return h('div',{className:'ap-detail-pane ap-style-detail','data-disabled':!on||undefined},h(ErrorBox,{error}),
       h('div',{className:'ap-detail-title'+(back?' ap-subhead':'')},back&&h(SubpageBack,back),h(TitleEdit,{label:(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),nameKey:asset.id,value:name,validate:v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):chars(v)>256?(globalThis.__dshTavernT?.("common.a1a47436") ?? "名称最多 256 字"):'',
         onCommit:v=>write(c=>({...c,name:v.trim()}))}),menu||null),
-      h(InlineGrid,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5c4234a8", { p0: name }) : (name+' 设置')),columns:1,className:'ap-entry-fields'},
+      h(InlineGrid,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5c4234a8", { p0: name }) : (name+' 设置')),columns:1,pencil:true,className:'ap-entry-fields'},
         h(InlineRow,{label:(globalThis.__dshTavernT?.("common.62e951a6") ?? "状态"),help:entryHelp((globalThis.__dshTavernT?.("common.62e951a6") ?? "状态"),LAMPLESS_HELP.directions)},
           h(LampMenu,{mode:on?'on':'off',onOff:true,named:true,label:(globalThis.__dshTavernT?.("common.62e951a6") ?? "状态"),onChange:mode=>write(c=>setEntryLamp(c,mode))})),
-        h(InlineField,{kind:'text',multiline:true,lines:true,label:(globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文"),className:'ap-style-text-field',placeholder:(globalThis.__dshTavernT?.("assetPackEntryUi.ce8a1302") ?? "写给导演的演出要求"),value:content.text||'',
+        h(InlineField,{key:selected?'variant:'+selected.id:'body',kind:'text',multiline:true,lines:true,label:(globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文"),className:'ap-style-text-field',placeholder:(globalThis.__dshTavernT?.("assetPackEntryUi.ce8a1302") ?? "写给导演的演出要求"),value:content.text||'',
           help:entryHelp((globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文"),(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackEntryUi.16cea61e", { p0: STYLE_TEXT_MAX }) : ('原样发给导演。Enter 保存，Shift+Enter 换行，最多 '+STYLE_TEXT_MAX+' 字。'))),validate:styleTextProblem,
           onCommit:v=>write(c=>c.variants?{...c,variants:{...c.variants,entries:c.variants.entries.map(row=>row.id===selected.id?{...row,content:{text:v}}:row)}}:{...c,text:v})}),
         // a 演出风格 offers no 「＋ 变体」 (variants are not a style concept); a stored table still shows below.
@@ -484,7 +485,7 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
     // ⋯ › 删除… on every kind's name row (entryRemoveItem); the confirmation dialog it opens is this one.
     const [confirm,setConfirm]=React.useState(null);
     const removeItem=remove&&entryRemoveItem({asset,pack,remove,ask:setConfirm,onError:message=>setError(message)});
-    const write=update=>{setError('');return commit(kind,asset.id,update).catch(e=>setError(errorText(e)));};
+    const write=(update,target)=>{setError('');return inlineWrite(commit(kind,asset.id,update),e=>setError(targetSaveError(target,errorText(e))));};
     const [copyIssue,setCopyIssue]=React.useState(null);
     const copyMenu=kind==='widgets'&&card?.writer?.cardOp&&card.path&&card.ext?.assetBindings&&h(WidgetCopyMenu,{card,pack,asset,extra:removeItem,
       onCopied:(packId,itemId)=>{setCopyIssue(null);onOpenPack?.(packId,'widgets',itemId);},onError:(text,packId)=>setCopyIssue(text?{text,packId}:null)});
@@ -492,7 +493,7 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
     const content=selected?selected.content:asset,view={...asset,...content};delete view.variants;
     const document=selected?pack.variantDocuments?.[kind+'/'+asset.id]?.[selected.id]:pack[kind]?.[asset.id];
     const hash=content.media;
-    const writeContent=update=>write(current=>current.variants?{...current,variants:{...current.variants,entries:current.variants.entries.map(row=>row.id===selected.id?{...row,content:update(row.content)}:row)}}:update(current));
+    const writeContent=update=>write(current=>current.variants?{...current,variants:{...current.variants,entries:current.variants.entries.map(row=>row.id===selected.id?{...row,content:update(row.content)}:row)}}:update(current),selected?.name);
     const status=audio.state?.id===kind+'/'+asset.id?audio.state:null,pct=status?.duration?Math.min(100,100*status.time/status.duration):0;
     const timeSwitch=null;
     // a 背景 / 物品 picture opens the shared viewer on a click.
@@ -531,7 +532,7 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
       copyIssue&&h('div',{role:'alert',className:'ap-alert ap-hint-chip'},'\u26a0 ',copyIssue.text,copyIssue.packId&&onOpenPack&&h(Button,{onClick:()=>onOpenPack(copyIssue.packId,'widgets')},(globalThis.__dshTavernT?.("assetPackEntryUi.9b75ccb9") ?? "打开副本"))),
       // the settings are one column of inline rows — 「label value」, the
       // value read as text and edited in place (InlineField); switches, the slider and the 详情 text sit in the same rows.
-      h(InlineGrid,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5c4234a8", { p0: asset.name }) : (asset.name+' 设置')),columns:1,className:'ap-entry-fields'},
+      h(InlineGrid,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5c4234a8", { p0: asset.name }) : (asset.name+' 设置')),columns:1,pencil:true,className:'ap-entry-fields'},
         // enabling is part of 触发策略 — 蓝灯 / 绿灯 / 关闭 (关闭 = enabled: false;
         // the lamp keeps its mode underneath), the separate 启用 switch is gone. Kinds the director never picks by lamp get
         // 启用 / 关闭 and no 触发词 (nothing reads them there).
@@ -541,8 +542,8 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
           onCommit:keywords=>write(c=>applyEntryFields(c,{recall:{keywords},top:{}}))}),
         // 详情 is an inline multi-line field (no underline, no grip, grows with
         // its text, one paragraph like the stored note); no counter — only the over-limit message.
-        // 使用情景 stands open with 触发词 on every entry.
-        !UNDIRECTED_KINDS.includes(kind)&&h(InlineField,{kind:'text',multiline:true,label:NOTE_LABEL,className:'ap-note-field',help:entryHelp(NOTE_LABEL,NOTE_HELP[kind]),placeholder:NOTE_PLACEHOLDER,value:note,
+        // 使用情景: a 「＋ 使用情景」 chip while empty (owner 12-20), like 备注.
+        !UNDIRECTED_KINDS.includes(kind)&&h(InlineField,{kind:'text',multiline:true,label:NOTE_LABEL,className:'ap-note-field',hideEmpty:true,help:entryHelp(NOTE_LABEL,NOTE_HELP[kind]),placeholder:NOTE_PLACEHOLDER,value:note,
           validate:v=>chars(v)>300?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.a9e5ac1c", { p0: NOTE_LABEL }) : (NOTE_LABEL+'最多 300 字')):'',onCommit:v=>write(c=>({...c,directorNote:v}))}),
         kind==='other'&&h(InlineRow,{label:'文件夹',help:entryHelp('文件夹','卡的插件用 tavernUi.packAssetUrl({packId, assetId, path}) 按文件夹里的相对路径读取这些文件。')},otherFolderText(pack,asset)),
         remarkField({value:asset.remark,onCommit:v=>write(c=>withRemark(c,v))}),
@@ -553,8 +554,8 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
           options:[{value:'',label:(globalThis.__dshTavernT?.("assetPackEntryUi.2bbd87b3") ?? "不覆盖")},...pack.manifest.assets.filter(a=>a.kind==='backgrounds').map(a=>({value:a.id,label:a.name}))],
           onCommit:v=>writeContent(c=>{const next={...c};if(v)next.background=v;else delete next.background;return next;})}),
         // a 计时器 entry's own settings - story countdown or reply deadline, seconds, the plate label, a reply's fallback words and the timeup performance.
-        ...(kind==='timers'?timerEntryFields({content,performancePacks,entryHelp,writeContent}):[]),
-        kind==='music'&&!!content.usage&&h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("assetPackEntryUi.7c49c8f2") ?? "用途"),help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.7c49c8f2") ?? "用途"),(globalThis.__dshTavernT?.("assetPackEntryUi.c565e9c4") ?? "这首曲子的用途笔记，不发给导演。")),value:content.usage||'',onCommit:v=>writeContent(c=>({...c,usage:v}))}),
+        ...(kind==='timers'?timerEntryFields({content,variantId:selected?.id,performancePacks,entryHelp,writeContent}):[]),
+        kind==='music'&&!!content.usage&&h(InlineField,{key:'usage:'+selected?.id,kind:'text',label:(globalThis.__dshTavernT?.("assetPackEntryUi.7c49c8f2") ?? "用途"),help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.7c49c8f2") ?? "用途"),(globalThis.__dshTavernT?.("assetPackEntryUi.c565e9c4") ?? "这首曲子的用途笔记，不发给导演。")),value:content.usage||'',onCommit:v=>writeContent(c=>({...c,usage:v}))}),
         kind==='ambience'&&h(InlineRow,{label:(globalThis.__dshTavernT?.("assetPackEntryUi.40d9cb2d") ?? "循环播放")},h('label',{className:'ap-inline-switch'},h(Switch,{bare:true,label:(globalThis.__dshTavernT?.("assetPackEntryUi.40d9cb2d") ?? "循环播放"),checked:content.loop!==false,onChange:on=>writeContent(c=>({...c,loop:on}))}))), // the one switch
         // 标签 (stored as `category`, an array of full paths) is one chip per tag; a click filters the
         // list by that tag (and the tags under it). Removing every chip stores [].

@@ -46,7 +46,7 @@ async function open(t, backend, { mobile = false, running = false } = {}) {
     document.getElementById('send').addEventListener('click', () => { window.__sends += 1 })
   })
   // 开关是异步读取的；ready 也证明后插入的宿主发送键已被 MutationObserver 预处理。
-  if (backend.enabled) await page.waitForFunction(() => document.getElementById('send')?.classList.contains('dsh-tavern-send-hold-ready'))
+  if (backend.enabled) await page.waitForFunction(() => document.getElementById('send')?.hasAttribute('data-dsh-send-hold-ready'))
   const box = await page.locator('#send').boundingBox()
   return { page, center: { x: box.x + box.width / 2, y: box.y + box.height / 2 } }
 }
@@ -135,7 +135,7 @@ test('桌面端描边沿用输入卡实际材质，暖陶土与深色壁纸底�
     node.style.height='150px'
     // rc11 / current desktop InputBar 的实际控制行结构。
     const send=node.querySelector('#send')
-    send.className='uV2eYG_primary dsh-tavern-send-hold-ready'
+    send.className='uV2eYG_primary'
     Object.assign(send.style,{position:'absolute',left:'auto',top:'auto',right:'18px',bottom:'12px'})
     const row=document.createElement('div')
     row.className='uV2eYG_row'
@@ -202,14 +202,27 @@ test('桌面端描边沿用输入卡实际材质，暖陶土与深色壁纸底�
   assert.equal(await page.evaluate(()=>window.__sends),0)
 })
 
+test('桌面鼠标短点直接发送，松手后也不补挂长按描边', async t => {
+  const { page, center } = await open(t, fixture())
+  await page.evaluate(() => {
+    window.traces = 0
+    new MutationObserver(records => {
+      for (const r of records) for (const n of r.addedNodes) if (n.matches?.('.dsh-tavern-send-trace')) window.traces++
+    }).observe(document.querySelector('[data-composer-card]'), { childList: true })
+  })
+  await page.mouse.click(center.x, center.y)
+  await page.waitForTimeout(220)
+  assert.deepEqual(await page.evaluate(() => [window.__sends, window.traces]), [1, 0])
+})
+
 test('桌面端按住不到 1 秒就松开，清空描边并照常发送这次点击', async t => {
   const backend = fixture()
   const { page, center } = await open(t, backend)
   const trace = page.locator('.dsh-tavern-send-trace')
   await page.mouse.move(center.x, center.y)
   await page.mouse.down()
-  assert.equal(await trace.count(), 1)
   await page.waitForTimeout(500)
+  assert.equal(await trace.count(), 1)
   await page.mouse.up()
   assert.equal(await trace.count(), 0)
   await page.waitForTimeout(1800)
@@ -291,6 +304,53 @@ test('触屏按住 1 秒稳定重新生成，轻微移动不会取消', async t 
   await touchHold(page, center, { move: { x: 12, y: 8 } })
   assert.equal(regenerations(backend).length, 1)
   assert.deepEqual(regenArgs(backend), { guidance: '', fresh: true, sessionId: 'game' })
+  assert.equal(await page.evaluate(() => window.__sends), 0)
+})
+
+test('触屏长按先画出完整描边和勾号，再触发原生震动与正文刷新', async t => {
+  const backend = fixture()
+  const { page, center } = await open(t, backend, { mobile: true })
+  await page.evaluate(() => {
+    const events = window.__holdEvents = []
+    window.DshTavernNative = { haptic(kind) { events.push(kind) } }
+    window.addEventListener('dsh-tavern-story-mutated', () => events.push('refresh'))
+    // 在绘制帧里观察结果。只改 DOM 随即同步调用原生接口，屏幕仍会停在未画完的上一帧。
+    requestAnimationFrame(function observe() {
+      const layer = document.querySelector('.dsh-tavern-send-trace.is-fired')
+      if (!layer) return requestAnimationFrame(observe)
+      const line = layer.querySelector('.dsh-tavern-send-rail rect')
+      const check = layer.querySelector('.dsh-tavern-send-disc svg:last-child')
+      if (parseFloat(getComputedStyle(line).strokeDashoffset) === 0 && getComputedStyle(check).display !== 'none') {
+        events.push('confirmed')
+      }
+    })
+  })
+  await touchHold(page, center)
+  const events = await page.evaluate(() => window.__holdEvents)
+  // 快速返回的请求只在开始和结束时各刷新一次。
+  assert.deepEqual(events, ['confirmed', 'threshold', 'refresh', 'refresh'])
+  assert.equal(regenerations(backend).length, 1)
+  assert.equal(await page.evaluate(() => window.__sends), 0)
+})
+
+test('触屏长按确认时 WebView 暂停绘制，恢复后仍只提交一次', async t => {
+  const backend = fixture()
+  const { page, center } = await open(t, backend, { mobile: true })
+  await page.evaluate(() => {
+    const { requestAnimationFrame, cancelAnimationFrame } = window
+    const frames = new Set()
+    window.requestAnimationFrame = callback => { frames.add(callback); return callback }
+    window.cancelAnimationFrame = callback => frames.delete(callback)
+    window.resumeFrames = () => {
+      Object.assign(window, { requestAnimationFrame, cancelAnimationFrame })
+      for (const callback of frames) requestAnimationFrame(callback)
+    }
+  })
+  await touchHold(page, center)
+  assert.equal(regenerations(backend).length, 1)
+  await page.evaluate(() => window.resumeFrames())
+  await page.waitForTimeout(100)
+  assert.equal(regenerations(backend).length, 1)
   assert.equal(await page.evaluate(() => window.__sends), 0)
 })
 

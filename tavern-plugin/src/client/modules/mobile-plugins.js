@@ -1,10 +1,10 @@
 // Only repository-owned panel factories are bundled. Server data selects entries,
 // never a script URL. Keep background listeners scoped to the mounted shell.
 const statusSections = createWorkbenchPages()
-function TavernPluginStatusSections({ sessionId }) {
+function TavernPluginStatusSections({ sessionId, placement }) {
   const [, refresh] = React.useReducer((n) => n + 1, 0)
   React.useEffect(() => statusSections.subscribe(refresh), [])
-  return statusSections.pages().map((page) => h('section', { key: page.id }, page.render(sessionId)))
+  return statusSections.pages().filter(page => page.placement === placement).map((page) => h('section', { key: page.id }, page.render(sessionId)))
 }
 function subscribeBuiltinPanels() {
   const mounted = new Map()
@@ -47,7 +47,7 @@ function subscribeBuiltinPanels() {
       return off
     }
     const ui = {
-      apiVersion: 14,
+      apiVersion: 15,
       components: {
         DecisionModelField,
         Button: kit.Button,
@@ -58,7 +58,7 @@ function subscribeBuiltinPanels() {
       },
       ui: kit,
       uiRoot: tavernModernUi.TavernUiRoot,
-      capabilities: { panelsOnly: false },
+      capabilities: { panelsOnly: false, statusSectionPlacement: 1 },
       assetUrl: (file) =>
         '/api/dsh-tavern/plugin-assets/' +
         owner.split('/').map(encodeURIComponent).join('/') +
@@ -74,7 +74,10 @@ function subscribeBuiltinPanels() {
         openTavernSidebarTab(ctx, { type: id.includes(':') ? id : panelId(id), meta }, { sessionId }),
       notifyResourceChanges: notifyTavernDataChanged,
       registerStatusSection(spec) {
+        const placement = spec.placement ?? 'afterGuide'
+        if (!['beforeGuide', 'afterGuide'].includes(placement)) throw new TypeError('未知状态分节位置')
         const off = statusSections.add({
+          placement,
           id: panelId(spec.id),
           title: spec.title,
           component: ({ scope }) => h(spec.render, { gameId: scope.sessionId }),
@@ -86,7 +89,11 @@ function subscribeBuiltinPanels() {
         const off = add({
           id: panelId(spec.id),
           title: spec.title,
-          component: ({ scope, visible, meta }) => h(spec.render, { gameId: scope.sessionId, visible, meta }),
+          component: ({ scope, visible = true, meta }) => {
+            const panel = h(spec.render, { gameId: scope.sessionId, visible, meta })
+            if (spec.id !== 'white-glove' || !['dsh-tavern-pure-writer', 'dsh-tavern-white-glove'].includes(owner)) return panel
+            return h(React.Fragment, null, h(WhiteGloveGlobalDefaultPanel, { visible }), panel)
+          },
         })
         disposers.push(off)
         return off
@@ -208,17 +215,19 @@ function subscribeBuiltinPanels() {
       throw error
     }
   }
-  const dynamicLoaded = new Set()
+  const pending = new Map()
+  const versions = new Map()
   async function tryLoadThirdParty(row) {
     const pkg = row.packageName || row.id
-    if (!pkg || dynamicLoaded.has(pkg) || mounted.has(pkg)) return
-    dynamicLoaded.add(pkg)
+    if (pending.has(pkg) || mounted.has(pkg)) return
+    const controller = new AbortController()
+    pending.set(pkg, controller)
     try {
       const url = '/api/dsh-tavern/plugin-assets/' + pkg.split('/').map(encodeURIComponent).join('/') + '/client.js'
-      const res = await fetch(url, { credentials: 'same-origin' })
+      const res = await fetch(url, { credentials: 'same-origin', signal: controller.signal, cache: 'no-cache' })
       if (!res.ok) return
       const code = await res.text()
-      if (!code.trim()) return
+      if (controller.signal.aborted || !code.trim()) return
       let captured = null
       const prevLoader = window.__ModuleLoader__
       window.__ModuleLoader__ = {
@@ -236,7 +245,9 @@ function subscribeBuiltinPanels() {
         mounted.set(pkg, mount({ ...captured, id: pkg }))
       }
     } catch (err) {
-      console.warn('第三方插件动态加载跳过', pkg, err)
+      if (!controller.signal.aborted) console.warn('第三方插件动态加载跳过', pkg, err)
+    } finally {
+      if (pending.get(pkg) === controller) pending.delete(pkg)
     }
   }
   async function refresh() {
@@ -265,26 +276,40 @@ function subscribeBuiltinPanels() {
           }
         }
       }
-      for (const row of plugins || []) {
+      const desired = new Map()
+      for (const row of plugins) {
         const pkg = row.packageName || row.id
-        if (!pkg || builtinIds.has(pkg)) continue
-        if (row.enabled && row.state === 'loaded' && (row.hasClient === true || row.clientEntry)) {
-          void tryLoadThirdParty(row)
-        } else if (mounted.has(pkg)) {
-          mounted.get(pkg)?.()
-          mounted.delete(pkg)
-          dynamicLoaded.delete(pkg)
-        }
+        if (!pkg || builtinIds.has(pkg) || !row.enabled || row.state !== 'loaded' || !(row.hasClient || row.clientEntry)) continue
+        desired.set(pkg, { row, version: row.rev ?? row.version ?? '' })
+      }
+      for (const pkg of new Set([...mounted.keys(), ...pending.keys()])) {
+        if (builtinIds.has(pkg)) continue
+        if (desired.has(pkg) && versions.get(pkg) === desired.get(pkg).version) continue
+        pending.get(pkg)?.abort()
+        pending.delete(pkg)
+        mounted.get(pkg)?.()
+        mounted.delete(pkg)
+        versions.delete(pkg)
+      }
+      for (const [pkg, {row, version}] of desired) {
+        versions.set(pkg, version)
+        void tryLoadThirdParty(row)
       }
     } catch (error) {
       if (token === revision) console.warn('无法读取内置插件列表', error)
     }
   }
   void refresh()
+  const wake = () => { if (!document.hidden) void refresh() }
+  document.addEventListener('visibilitychange', wake)
+  window.addEventListener('online', wake)
   window.addEventListener('dsh-tavern-user-plugins-changed', refresh)
   return () => {
     revision++
     window.removeEventListener('dsh-tavern-user-plugins-changed', refresh)
+    document.removeEventListener('visibilitychange', wake)
+    window.removeEventListener('online', wake)
+    pending.forEach(controller => controller.abort())
     mounted.forEach((stop) => stop())
   }
 }

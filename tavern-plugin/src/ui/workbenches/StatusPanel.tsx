@@ -55,6 +55,7 @@ export type StatusPanelUiProps = {
   alerts: StatusAlertEntry[]
   cardAppDock?: ReactNode
   runtimeSlot?: ReactNode
+  beforeGuideSlot?: ReactNode
   scriptSlot?: ReactNode
   guides: StatusGuideItem[]
   guideDraft: string
@@ -129,6 +130,7 @@ export function StatusPanelUi(p: StatusPanelUiProps) {
         {p.runtimeSlot ? <div className="fork-status-card">{p.runtimeSlot}</div> : null}
 
         {p.scriptSlot}
+        {p.beforeGuideSlot}
 
         <Section
           variant="plain"
@@ -194,6 +196,10 @@ export function StatusPanelUi(p: StatusPanelUiProps) {
               }
               actionLabel={p.guideBusy ? t('statusPanel.af31a0f4', '添加中…') : t('common.94191ce2', '添加')}
               onChange={p.onGuideDraftChange}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && event.shiftKey) event.preventDefault()
+              }}
+              clearOnAction={false}
               onAction={() => p.onAddGuide()}
             />
 

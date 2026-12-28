@@ -1,9 +1,10 @@
+import { renderStoryMarkdown } from '../chat/StoryMarkdown'
 import { StoryWindow } from '../chat/StoryWindow'
 import { PluginTools, PluginActions } from '../chat/PluginControls'
 import type { Drafts } from './Drafts'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Alert, Button, EmptyState, IconButton, Textarea } from '@dsh-tavern/ui'
-import { StoryTurnBody } from '../chat/StoryTurnBody'
+import { StoryTurnBody, type StoryRowLike } from '../chat/StoryTurnBody'
 import { MobilePersistentStatusRuntime } from '../chat/CardRuntimePanels'
 import { SharedTurnActionBar, type TurnAction } from '../chat/TurnActionBar'
 import { useMessageSelection } from '../chat/MessageSelection'
@@ -17,11 +18,15 @@ type Props = {
   game: Game
   drafts: Drafts
   hidden: boolean
+  reading: boolean
+  closeReader: () => void
+  readerBack: React.MutableRefObject<(() => void)[]>
+  onRead: (id: string, floor: number) => void
   onGenerating: (v: boolean) => void
   onTool: (value: boolean) => void
 }
 
-export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Props) {
+export function Reader({ api, game, drafts, hidden, onTool, onRead, onGenerating, reading, closeReader, readerBack }: Props) {
   const id = game.sessionId
   const [story, setStory] = useState<Story>()
   const [sessionView, setSessionView] = useState<any>(null)
@@ -69,7 +74,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
   const signature = useRef<string | undefined>(undefined)
   const queued = useRef(false)
   const refresh = useCallback(
-    async function refresh(older = false) {
+    async function refresh(older = false, restoreIndex?: number) {
       if (!mounted.current) return
       // A burst of settlement signals must not starve the initial read.
       if (request.current) {
@@ -79,7 +84,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
       const read = (request.current = new AbortController())
       setLoading(true)
       try {
-        const from = older ? Math.max(0, earliest.current - 40) : first.current
+        const from = older ? Math.max(0, Math.min(earliest.current - 40, restoreIndex ?? Infinity)) : first.current
         const result = await api.rpc(
           'getStoryTranscript',
           {
@@ -202,10 +207,34 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
       setStopBusy(false)
     }
   }
-  async function send() {
+  const requestKey = useRef(0)
+  const [readingKey, setReadingKey] = useState<string | null>(null)
+  useEffect(() => { if (!reading) setReadingKey(null) }, [reading])
+  useEffect(() => {
+    const motion = api.sendMotion
+    return motion?.install?.() ?? (() => motion?.cancel())
+  }, [api.sendMotion])
+  useEffect(() => { if (hidden || reading) api.sendMotion?.cancel() }, [api.sendMotion, hidden, reading])
+  async function send(method = 'click') {
     if (!draft.trim() || busy || generating || !story || issue) return
     latest()
-    await drafts.send(id, (text) => command(api, id, 'sendPlayerInput', { text }))
+    const root = reader.current?.parentElement?.querySelector('.dt-mobile-field textarea')
+    const key = 'shell:' + ++requestKey.current
+    let confirmFlight: ((request: string) => void) | undefined
+    try {
+      if (root && !reading) {
+        api.sendMotion?.arm(id, {
+          state: { getSnapshot: () => ({ draft, phase: 'plain' }) },
+          editor: { getRootElement: () => root },
+        }, method)
+        confirmFlight = api.sendMotion?.admit(id, draft, key)
+      }
+    } catch { api.sendMotion?.cancel() }
+    await drafts.send(id, async text => {
+      const result = await command(api, id, 'sendPlayerInput', { text })
+      if (result?.requestId) confirmFlight?.(result.requestId)
+    })
+    if (mounted.current && drafts.get(id).error) api.sendMotion?.cancel()
   }
   const rows = React.useMemo(
     () =>
@@ -273,6 +302,15 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
     return Math.max(windowMax, serverCount)
   }, [floorEntries, story])
   const tail = rows.at(-1)
+  useEffect(() => {
+    if (hidden || reading || jump || generating || issue || !tail?.floorNo ||
+        tail.message.role !== 'assistant' || tail.message.placeholder) return
+    const floor = tail.floorNo
+    const mark = () => { if (!document.hidden && follow.current) onRead(id, floor) }
+    mark()
+    document.addEventListener('visibilitychange', mark)
+    return () => document.removeEventListener('visibilitychange', mark)
+  }, [tail, hidden, reading, jump, generating, issue, id, onRead])
   const revision = story?.revision
   const disabled = !story || busy || !!issue || generating
   const actions = React.useMemo(
@@ -299,7 +337,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
     () =>
       rows.map((row) => ({
         row,
-        body: (
+        body: reading && readingKey && (row.key ?? String(row.messageUid ?? row.absoluteIndex)) === readingKey ? null : (
           <StoryTurnBody
             row={row}
             sessionId={id}
@@ -317,7 +355,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
           />
         ),
       })),
-    [rows, tail, id, maxFloorNo, api.markdown, extensions, sessionVars, executeSlash, active, actions, fork],
+    [reading, readingKey, rows, tail, id, maxFloorNo, api.markdown, extensions, sessionVars, executeSlash, active, actions, fork],
   )
   const transcript = React.useMemo(
     () => <StoryWindow items={articles} check={checkbox} follow={follow} />,
@@ -330,11 +368,45 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
     setJump(true)
     target.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [])
+  const Book = api.StoryReader
+  const bookRows = React.useMemo(() => {
+    if (!reading) return []
+    const pages = rows.map(row => ({ ...row, key: row.key ?? String(row.messageUid ?? row.absoluteIndex), role: row.message.role }))
+    if (live.partial && generating) pages.push({
+      key: 'live', role: 'assistant', message: { role: 'assistant' },
+      text: live.partial, streaming: true, absoluteIndex: (tail?.absoluteIndex ?? 0) + 1,
+    })
+    return pages
+  }, [rows, live.partial, generating, reading, tail])
+  function useMobileReaderBlocks(
+    _: unknown, floor: { inputs: StoryRowLike[]; reply?: StoryRowLike }, _latest: boolean, visible: boolean,
+  ) {
+    return React.useMemo(() => {
+      if (!visible) return []
+      const blocks: React.ReactNode[] = []
+      let paragraph = 0
+      for (const row of [...floor.inputs, ...(floor.reply ? [floor.reply] : [])]) {
+        const rich = row.message.media?.length || row.projection?.parts?.some(part => part.kind !== 'markdown') ||
+          row.attachments?.length || /<(div|script|html|iframe|details)\b|!\[|image###/i.test(row.text)
+        if (rich) {
+          blocks.push(<div className="dsh-reader-block" data-reader-block={row.key} key={row.key}
+            data-paragraph={paragraph}>
+            <StoryTurnBody row={row} sessionId={id} floorCount={row.floorNo}
+              markdown={api.markdown} extensions={extensions} variables={sessionVars} executeSlash={executeSlash} />
+          </div>)
+        } else for (const line of row.text.replace(/<StatusPlaceHolderImpl\s*\/>/gi, '').split(/\n+/).filter(Boolean)) {
+          blocks.push(<div key={paragraph} data-paragraph={paragraph++}
+            className={row.role === 'user' ? 'is-player' : undefined}>{row.role === 'user' ? line : (api.markdown ?? renderStoryMarkdown)(line)}</div>)
+        }
+      }
+      return blocks
+    }, [visible, floor, id, api.markdown, extensions, sessionVars, executeSlash])
+  }
   const hasStage = Boolean(sessionView?.stageEnabled || sessionView?.assetPack)
   return (
     <>
       <div
-        className="dt-mobile-reader"
+        className="dt-mobile-reader" data-conversation-scroll=""
         ref={reader}
         role="region"
         aria-label="故事正文"
@@ -344,7 +416,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
           setJump(!follow.current)
         }}
       >
-        <div className="dt-mobile-copy" ref={copy}>
+        <div className="dt-mobile-copy" data-chat-flow="" ref={copy}>
           {issue && (
             <Alert
               tone="error"
@@ -384,7 +456,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
           )}
           {transcript}
           {outgoing && !(tail?.message.role === 'user' && tail.text === outgoing) && (
-            <article data-player="true">{outgoing}</article>
+            <article data-player="true" data-dsh-send-session={id} data-dsh-send-request={'shell:' + requestKey.current}>{outgoing}</article>
           )}
           {generating && (
             <article aria-busy="true">
@@ -396,7 +468,20 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
           )}
         </div>
       </div>
-      <div className="dt-mobile-compose">
+      {reading && Book && reader.current?.parentElement && story && (
+        <Book root={reader.current.parentElement} sessionId={id} rows={bookRows}
+          readingKey={readingKey} setReadingKey={setReadingKey}
+          from={story.from} loadOlder={index => void refresh(true, index)}
+          historyError={issue} loading={loading} failure={failure} running={generating || !!outgoing}
+          onClose={closeReader}
+          backGuard={({ collapse }) => ({
+            sync() { readerBack.current.push(collapse) },
+            dispose() { readerBack.current = readerBack.current.filter(fn => fn !== collapse) },
+          })}
+          useBlocks={useMobileReaderBlocks}
+        />
+      )}
+      <div className="dt-mobile-compose" data-composer-seat="">
         {jump && (
           <div className="dt-mobile-jump">
             <FloorJumpMenu floors={floorEntries} onJump={jumpToFloor} />
@@ -426,7 +511,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
               onTool={onTool}
               onCompacting={setCompacting}
             />
-            <div className="dt-mobile-field">
+            <div className="dt-mobile-field" data-composer-card="">
               <PluginTools entries={extensions?.tools} id={id} busy={generating} mode={mode} />
               <Textarea
                 aria-label="输入行动"
@@ -444,7 +529,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onGenerating }: Prop
                     !issue
                   ) {
                     e.preventDefault()
-                    void send()
+                    void send('enter')
                   }
                 }}
               />

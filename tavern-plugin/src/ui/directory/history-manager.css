@@ -159,6 +159,15 @@
     min-height: 44px;
   }
 }
+@media (max-width: 767px) {
+  :has(> .dt-history[role="dialog"]) {
+    max-height: var(--dsh-vv-height, 100dvh);
+  }
+  .dt-history[role="dialog"] {
+    height: var(--dsh-vv-height, 100dvh);
+    max-height: var(--dsh-vv-height, 100dvh);
+  }
+}
 @media (max-width: 480px) {
   .dt-history-row {
     padding-inline: 8px 4px;

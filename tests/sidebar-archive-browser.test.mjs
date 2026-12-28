@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises'
 import {installDesktopTheme,setDesktopDark} from './fixtures/desktop-theme.mjs'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
-async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, interactiveSessions = false } = {}) {
+async function mountSidebar(t, { initialHistory, archived, statuses = {}, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, interactiveSessions = false } = {}) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', ...(viewport ? { viewport } : {}) })
@@ -64,7 +64,8 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: 'window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};' })
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8') })
-  await page.evaluate(({ archived, current, initialHistory, interactiveSessions }) => {
+  await page.evaluate(({ archived, current, initialHistory, statuses, interactiveSessions }) => {
+    const live = new Map(Object.entries(statuses))
     const slots = {}, listeners = new Set(), sessionListeners = new Set()
     const byId = interactiveSessions
       ? Object.fromEntries(initialHistory.map(item => [item.sessionId, { id: item.sessionId, blank: false, title: item.title || item.cardName || '' }]))
@@ -122,11 +123,12 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
     const subscribeSessions = listener => { sessionListeners.add(listener); return () => sessionListeners.delete(listener) }
     modules['react-dom/client'].createRoot(document.querySelector('main')).render(React.createElement(slots['sidebar.workspaces'], {
       wide: true,
+      useSessionStatus: select => select(live),
       useSessions: select => select(interactiveSessions ? React.useSyncExternalStore(subscribeSessions, () => sessionState) : sessionState),
       useWorkspaces: select => select(React.useSyncExternalStore(subscribe, () => workspace)),
       renderSlot: () => null,
     }))
-  }, { archived, current, initialHistory, interactiveSessions })
+  }, { archived, current, initialHistory, statuses, interactiveSessions })
   return { page, errors, deleteCalls, favoriteCalls, releaseDeletion, updatePreviews }
 }
 
@@ -638,6 +640,40 @@ test('对话管理支持收藏、取消收藏、收藏分组与归档联动', as
   assert.deepEqual(errors, [])
 })
 
+test('会话管理在手机占满可用高度，键盘弹出后能滚到末行和使用批量操作，桌面保持原高', async t => {
+  const { page } = await mountSidebar(t, { archived: [], viewport: { width: 1280, height: 800 },
+    initialHistory: Array.from({ length: 24 }, (_, i) => ({ sessionId: `s${i}`, chatId: `c${i}`,
+      mode: 'story', title: `存档 ${i}`, cardPath: 'a.png', cardName: '测试卡' })),
+  })
+  for (const css of ['tavern.css', 'theme.css']) {
+    await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/' + css, import.meta.url), 'utf8') })
+  }
+  await page.evaluate(() => { document.documentElement.dataset.dshMotion = 'reduced' })
+  await page.getByRole('button', { name: '管理', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '会话管理' })
+  await dialog.waitFor()
+  assert.equal(await dialog.evaluate(el => el.offsetHeight), 688)
+  await page.setViewportSize({ width: 375, height: 800 })
+  const height = () => dialog.evaluate(el => el.offsetHeight)
+  const full = await height()
+  await dialog.getByRole('checkbox', { name: '全选筛选结果' }).press('Space')
+  await dialog.getByRole('searchbox').fill('存档')
+  await page.evaluate(() => document.documentElement.style.setProperty('--dsh-vv-height', '460px'))
+  const list = dialog.locator('.dt-history-list')
+  await list.evaluate(el => { el.scrollTop = el.scrollHeight })
+  const last = await list.locator('.dt-history-row').last().boundingBox()
+  const foot = await dialog.locator('.dt-history-foot').boundingBox()
+  assert.ok(full >= 768 && full <= 800, `手机弹窗高度 ${full}`)
+  assert.ok(await height() >= 428 && foot.y + foot.height <= 460)
+  assert.ok(await list.evaluate(el => el.scrollTop > 0 && el.clientHeight > 0))
+  assert.ok(last.y >= 0 && last.y + last.height <= foot.y + 1)
+  await dialog.getByRole('button', { name: '取消选择' }).click()
+  await page.evaluate(() => document.documentElement.style.removeProperty('--dsh-vv-height'))
+  assert.equal(await height(), full)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+})
+
 test('窄屏删除当前存档后保持左侧边栏打开，手动选择存档后再收起', async t => {
   const { page, errors, releaseDeletion } = await mountSidebar(t, {
     viewport: { width: 390, height: 844 },
@@ -843,5 +879,28 @@ test('会话管理在窄屏和桌面保持工具、列表和批量操作可达',
       }),
     )
   }
+  assert.deepEqual(errors, [])
+})
+
+test('共享目录按宿主状态累计未读，筛选排除归档、失败和生成中的会话', async t => {
+  const ids = ['new', 'archived', 'failed', 'running', 'read']
+  const { page, errors } = await mountSidebar(t, {
+    archived: ['archived'],
+    initialHistory: ids.map(id => ({
+      sessionId: id, chatId: id, title: '存档-' + id, mode: 'story', cardName: '旅店', cardPath: 'inn.json',
+    })),
+    statuses: {
+      new: { completionUnread: true, completedTurn: 5, readTurn: 2 },
+      archived: { completionUnread: true },
+      failed: { completionUnread: true, completionFailed: true },
+      running: { completionUnread: true, running: true },
+    },
+  })
+  await page.getByRole('button', {name:'未读回复 · 3'}).click()
+  await page.getByText('新回复 3', {exact:true}).waitFor()
+  for (const id of ids.slice(1)) assert.equal(await page.getByText('存档-' + id, {exact:true}).count(), 0)
+  await page.getByRole('button', {name:'未读回复 · 3'}).click()
+  await page.getByRole('button', {name:/^旅店 · /}).click()
+  await page.getByText('存档-read', {exact:true}).waitFor()
   assert.deepEqual(errors, [])
 })

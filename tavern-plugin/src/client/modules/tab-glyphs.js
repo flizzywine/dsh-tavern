@@ -19,6 +19,7 @@ const BUILTIN_PLUGIN_ICONS = {
     "dsh-tavern-plot-compass": "compass",
     "dsh-tavern-narrative-damper": "damper",
     "dsh-tavern-fate-dice": "diceD20",
+    "dsh-tavern-pure-writer": "feather",
     "dsh-tavern-story-director": "clapperboard",
     "dsh-tavern-audiobook": "audiobook",
     "dsh-tavern-achievements": "trophy",

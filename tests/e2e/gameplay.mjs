@@ -51,8 +51,11 @@ import { createChatJournalStore } from '../../tavern-plugin/lib/domain/chat-jour
 import { currentSessionLogs, dropOtherGenerations } from './session-files.mjs'
 import { installBundledTavernPlugins } from '../../bin/bundled-tavern-plugins.mjs'
 import { memoryBookLifecycle } from './memory-book-lifecycle.mjs'
+import { installStatusSectionPlugin, statusSectionPlacementChecks } from './status-section-placement.mjs'
 
 const memoryBookScenario = process.argv.includes('--memory-book-lifecycle')
+const statusSectionScenario = process.argv.includes('--status-section-placement')
+const cardPluginUpdate = process.argv.find(arg => arg.startsWith('--page-plugin-card-update='))?.split('=')[1]
 const pinScenario = process.argv.includes('--pin-panel')
 const displayScenario = pinScenario || process.argv.includes('--display-regression')
 const recoveryScenario = process.argv.includes('--surface-recovery')
@@ -357,8 +360,9 @@ try {
       assert.ok(url, 'DSH startup timeout')
       return url
     }
-    const checkPagePlugin = process.argv.includes('--page-plugin-update')
+    const checkPagePlugin = cardPluginUpdate || process.argv.includes('--page-plugin-update')
       ? await (await import('./page-plugin-update.mjs')).installPagePlugin(data, root) : null
+    if (statusSectionScenario) await installStatusSectionPlugin(data, root)
     const url = await launchServer()
     restartServer = async (whileStopped) => {
       const current = new URL(page.url())
@@ -434,9 +438,10 @@ try {
     }
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     await page.getByRole('button', { name: /^(Continue|继续)$/ }).click()
-    if (checkPagePlugin) await checkPagePlugin(page)
+    if (cardPluginUpdate) await (await import('./page-plugin-card-update.mjs')).checkCardPluginUpdate(page, cardPluginUpdate)
+    else if (checkPagePlugin) await checkPagePlugin(page)
   })
-  if (process.argv.includes('--page-plugin-update')) {
+  if (cardPluginUpdate || process.argv.includes('--page-plugin-update')) {
     assert.deepEqual(errors, [])
     report.status = 'passed'
     delete report.currentStep
@@ -611,6 +616,8 @@ try {
   if (process.argv.includes('--mobile-shell')) {
     const { checkMobileShell } = await import('./mobile-shell.mjs')
     await checkMobileShell({ page, step, savedChat, output })
+  } else if (statusSectionScenario) {
+    await statusSectionPlacementChecks({ page, step, report })
     assert.deepEqual(errors, [])
     report.status = 'passed'
     delete report.currentStep

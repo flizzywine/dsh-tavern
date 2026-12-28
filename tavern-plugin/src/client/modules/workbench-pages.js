@@ -30,6 +30,7 @@ function createWorkbenchPages() {
       .map((entry) => ({
         id: entry.id,
         title: entry.title,
+        placement: entry.placement,
         withoutSession: entry.withoutSession,
         render(sessionId, meta, visible = true) {
           const scope = { sessionId }

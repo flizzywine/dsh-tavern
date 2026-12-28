@@ -494,7 +494,7 @@ window.__ModuleLoader__.load({
           applyResponse(await ui.callHost(plugin + '/set-model', { gameId, selection }))
         } catch (failure) {
           setError(failure.message || String(failure))
-          setState(current => current && current.phase === 'compact' ? { ...current, phase: '' } : current)
+          setState(current => current && current.phase === 'switch' ? { ...current, phase: '' } : current)
         } finally {
           setSwitching(false)
         }

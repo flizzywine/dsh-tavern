@@ -27,24 +27,23 @@ export async function mobileSidebarChecks({ page, step, output, report }) {
     await page.getByRole('button', { name: '酒馆状态', exact: true }).filter({ visible: true }).first().click()
     await status.first().waitFor()
     await page.screenshot({ path: join(output, 'mobile-status.png') })
-    // Touch targets grow without growing the visuals (#215): the tab's × stays level with its title.
-    const layout = await page.evaluate(() => {
-      const close = document.querySelector('[data-dockkit-tab-close]')
-      const tab = close?.closest('[data-dockkit-tab]')
-      const box = el => el.getBoundingClientRect()
-      const title = tab?.querySelector('[data-dockkit-tab-title]')
-      return close && title ? { close: box(close), title: box(title) } : null
-    })
-    assert.ok(layout, '侧栏标签应有关闭按钮')
-    const middle = rect => rect.top + rect.height / 2
-    assert.ok(Math.abs(middle(layout.close) - middle(layout.title)) <= 2, '关闭按钮应与标签标题对齐')
+    const strip = page.locator('[data-sidebar-right-open] [data-dsh-phone-dock]').filter({ visible: true }).first()
+    const box = await strip.boundingBox()
+    assert.equal(box.height, 56)
+    assert.ok(box.y + box.height >= 840, '手机标签应在右栏底部')
+    await strip.locator('[data-dsh-dock-action="add"]').click()
+    await page.locator('.dsh-tavern-start:visible').first().waitFor()
+    await strip.locator('[data-dsh-dock-action="cancel"]').click()
+    await status.first().waitFor()
     report.mobileSidebar = true
   })
   // The right column used to close the left drawer as a side effect; with it staying shut,
   // starting a game from the drawer must close the drawer itself.
   await step('手机宽度下从左侧栏开局后，左侧栏自动收起', async () => {
     const picker = page.getByRole('button', { name: /选择人物卡.*新开游玩/ }).filter({ visible: true })
-    await page.locator('[data-dockkit-tab-close]').filter({ visible: true }).first().click()
+    await page.locator('[data-dsh-phone-dock] [aria-selected=true] [data-dockkit-tab-close]').first().click()
+    const back = page.locator('[data-sidebar-right-open] [data-sidebar-right-toggle]').first()
+    if (await back.isVisible()) await back.click()
     await page.waitForTimeout(500)
     await page.locator('[data-mobile-nav="toggle"]').filter({ visible: true }).first().click()
     await picker.first().waitFor()

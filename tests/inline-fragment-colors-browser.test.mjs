@@ -57,16 +57,18 @@ test('page-root layout changes do not re-read every message; a theme change does
   await page.setContent('<style>body{color:rgb(30,30,30)} html.dark body{color:rgb(220,220,220)}</style>' + Array.from({ length: 5 }, (_, i) => `<p>“第${i}句。”</p>`).join(''))
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/src/client/text-colors.js', import.meta.url), 'utf8') + `
     window.walks = 0; const walker = document.createTreeWalker; document.createTreeWalker = function (...args) { window.walks++; return walker.apply(this, args) };
-    window.ranges = name => CSS.highlights.get(name)?.size || 0;
+    // Each palette has its own generated prefix. Count only the requested quote variant.
+    window.ranges = kind => [...CSS.highlights].reduce((total, [name, ranges]) =>
+      total + (name.startsWith('dsh-tavern-text-') && name.endsWith('-' + kind) ? ranges.size : 0), 0);
     Array.from(document.querySelectorAll('p'), p => installTavernTextColors(p, {}, findTavernQuoteRanges));
   ` })
-  await page.waitForFunction(() => window.ranges('dsh-tavern-text-quote-light') === 5)
+  await page.waitForFunction(() => window.ranges('quote-light') === 5)
   const settle = () => page.evaluate(() => new Promise(resolve => setTimeout(resolve, 100)))
   await page.evaluate(() => { window.walks = 0; document.documentElement.style.setProperty('--layout-height', '220px'); document.body.style.setProperty('--font', '18px') })
   await settle()
   assert.equal(await page.evaluate(() => window.walks), 0)
   await page.evaluate(() => document.documentElement.classList.add('dark'))
-  await page.waitForFunction(() => window.ranges('dsh-tavern-text-quote-dark') === 5)
+  await page.waitForFunction(() => window.ranges('quote-dark') === 5)
   assert.equal(await page.evaluate(() => window.walks), 5)
 })
 

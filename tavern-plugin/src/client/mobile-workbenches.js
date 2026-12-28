@@ -1,5 +1,7 @@
 function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMClient) {
   const { rpc } = api
+  // @include features/story-reader.js
+  // @include features/send-motion.js
   // @include modules/directory-modes.js
   // @include modules/workbench-pages.js
   // @include-domain mvu-visibility.js
@@ -186,7 +188,8 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
     updateTab?.(id, patch.meta)
   }
 
-  // @include modules/mobile-plugins.js
+  // @include features/white-glove-default.js
+// @include modules/mobile-plugins.js
   // @include modules/plugin-tasks.js
   // @include modules/tab-glyphs.js
   // @include modules/zip-files.js
@@ -376,6 +379,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   }
   tavernModernUi.setGlobalTavernBridge(bridge)
   return {
+    StoryReader: TavernStoryReader, sendMotion: tavernSendMotion,
     archiveBatch: (items, archive) => changeTavernArchives(items, archive, api.archive),
     removeChats: (items) => deleteTavernChats(items, ctx.workspaces.archiveSession),
     groups: directoryGroups, directoryModes: () => loadDirectoryModes(rpc),

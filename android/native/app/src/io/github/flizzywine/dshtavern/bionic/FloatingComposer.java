@@ -1,5 +1,6 @@
 package io.github.flizzywine.dshtavern.bionic;
 
+import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
@@ -12,6 +13,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
@@ -20,7 +22,9 @@ import android.text.style.ReplacementSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -68,6 +72,7 @@ final class FloatingComposer extends TavernPageChannel {
     private Dialog dialog;
     private ActiveBodyEdit bodyEditSession;
     private WebView page;
+    private SendBubble sendBubble;
     private boolean suppressIme;
 
     private static final class ActiveBodyEdit {
@@ -94,14 +99,46 @@ final class FloatingComposer extends TavernPageChannel {
 
     // Positions are relative to the real WebView in physical pixels. The page
     // converts using its current CSS viewport width, not a guessed density.
-    private JSONObject sendOrigin(EditText field) throws JSONException {
+    private JSONObject sendOrigin(EditText field, View card, GradientDrawable background) throws JSONException {
         if (page == null || page.getWidth() <= 0 || field.getWidth() <= 0 || field.getHeight() <= 0) return null;
         int[] from = new int[2], to = new int[2];
         field.getLocationOnScreen(from);
         page.getLocationOnScreen(to);
-        return new JSONObject().put("left", from[0] - to[0]).put("top", from[1] - to[1])
+        JSONObject origin = new JSONObject().put("left", from[0] - to[0]).put("top", from[1] - to[1])
                 .put("width", field.getWidth()).put("height", field.getHeight())
                 .put("viewportWidth", page.getWidth());
+        // The dialog has its own palette and includes the toolbars. Hand off
+        // the whole surface, not just the transparent EditText inside it.
+        card.getLocationOnScreen(from);
+        return origin.put("surface", background.getColor().getDefaultColor() & 0xffffff)
+                .put("card", new JSONObject().put("left", from[0] - to[0]).put("top", from[1] - to[1])
+                        .put("width", card.getWidth()).put("height", card.getHeight())
+                        .put("radius", background.getCornerRadius()));
+    }
+
+    // Carry only the visible run offsets and baselines. The result already
+    // contains the UTF-16 text. Keep TextView's gravity and scroll in the same
+    // physical coordinate system as sendOrigin, including partial edge lines.
+    private void addSendLayout(JSONObject origin, EditText field) throws JSONException {
+        Layout layout = field.getLayout();
+        if (layout == null || layout.getLineCount() == 0) return;
+        int left = field.getCompoundPaddingLeft() - field.getScrollX();
+        int top = field.getBaseline() - layout.getLineBaseline(0) - field.getScrollY();
+        int clipTop = field.getExtendedPaddingTop();
+        int clipBottom = field.getHeight() - field.getExtendedPaddingBottom();
+        JSONArray lines = new JSONArray();
+        int first = layout.getLineForVertical(clipTop - top);
+        for (int i = first; i < layout.getLineCount() && layout.getLineTop(i) + top < clipBottom; i++) {
+            int start = layout.getLineStart(i), end = layout.getLineVisibleEnd(i);
+            if (end <= start) continue;
+            lines.put(new JSONObject().put("start", start).put("end", end)
+                    .put("left", left + layout.getLineLeft(i))
+                    .put("width", layout.getLineRight(i) - layout.getLineLeft(i))
+                    .put("baseline", top + layout.getLineBaseline(i)));
+        }
+        if (lines.length() > 0) origin.put("layout", new JSONObject()
+                .put("fontSize", field.getTextSize()).put("color", field.getCurrentTextColor() & 0xffffff)
+                .put("clipTop", clipTop).put("clipBottom", clipBottom).put("lines", lines));
     }
 
     private void postComposerResult(int request, EditText field, boolean send, JSONObject origin) throws JSONException {
@@ -134,6 +171,7 @@ final class FloatingComposer extends TavernPageChannel {
             post(new JSONObject().put("type", "attached").put("bodyEdit", true));
         } else if (attached && "open".equals(type)) {
             int request = event.getInt("request");
+            if (sendBubble != null) sendBubble.remove();
             if (dialog != null || !activity.hasWindowFocus() || activity.isFinishing()) {
                 post(new JSONObject().put("type", "cancel").put("request", request));
                 return;
@@ -143,6 +181,12 @@ final class FloatingComposer extends TavernPageChannel {
             } else {
                 open(request, event);
             }
+        } else if (sendBubble != null && sendBubble.request == event.optInt("request", -1)
+                && "sendTarget".equals(type)) {
+            sendBubble.target(event);
+        } else if (sendBubble != null && sendBubble.request == event.optInt("request", -1)
+                && "sendRelease".equals(type)) {
+            sendBubble.release();
         } else if ("editSaved".equals(type)) {
             int request = event.optInt("request", -1);
             if (bodyEditSession != null && bodyEditSession.request == request) {
@@ -163,6 +207,7 @@ final class FloatingComposer extends TavernPageChannel {
     }
 
     @Override void reset() {
+        if (sendBubble != null) sendBubble.remove();
         bodyEditSession = null;
         if (dialog != null) {
             dialog.setOnDismissListener(null);
@@ -249,6 +294,75 @@ final class FloatingComposer extends TavernPageChannel {
         field.requestFocus();
     }
 
+    /**
+     * Native press feedback for flat toolbar buttons: an immediate pressed tint
+     * (no platform tap delay, since we set pressed state on ACTION_DOWN before
+     * View.onTouchEvent), 120ms release fade and optional scale. Returning false
+     * from the touch listener keeps OnClickListener / OnLongClickListener (undo /
+     * long-press redo) intact; slide-out, ACTION_CANCEL and parent scroll
+     * interception all clear the pressed state right away.
+     */
+    private void attachPressFeedback(View view, int pressedFill, int idleFill, float pressedScale) {
+        attachPressFeedback(view, pressedFill, idleFill, 9, pressedScale);
+    }
+
+    private void attachPressFeedback(View view, int pressedFill, int idleFill, int radiusDp, float pressedScale) {
+        GradientDrawable background = rounded(idleFill, dp(radiusDp));
+        view.setBackground(background);
+        final int pressedColor = pressedFill;
+        final int idleColor = idleFill;
+        final ArgbEvaluator colors = new ArgbEvaluator();
+        final float slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop() * 1.5f;
+        view.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (!v.isEnabled()) return false;
+                    if (v.getTag() instanceof ValueAnimator) ((ValueAnimator) v.getTag()).cancel();
+                    background.setColor(pressedColor);
+                    v.setPressed(true);
+                    if (pressedScale != 1f) {
+                        v.animate().scaleX(pressedScale).scaleY(pressedScale).setDuration(80).start();
+                    }
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (v.isPressed() && (event.getX() < -slop || event.getY() < -slop
+                            || event.getX() > v.getWidth() + slop || event.getY() > v.getHeight() + slop)) {
+                        releasePress(v, background, pressedColor, idleColor, colors, pressedScale, true);
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                    // Do NOT call setPressed(false) here: our OnTouchListener runs before
+                    // View.onTouchEvent, which checks PFLAG_PRESSED on UP to decide whether
+                    // to fire OnClickListener (and resets pressed itself).
+                    releasePress(v, background, pressedColor, idleColor, colors, pressedScale, false);
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    releasePress(v, background, pressedColor, idleColor, colors, pressedScale, true);
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
+    }
+
+    private void releasePress(View view, GradientDrawable background, int pressedFill, int idleFill,
+                              ArgbEvaluator colors, float pressedScale, boolean clearPressed) {
+        if (clearPressed) view.setPressed(false);
+        if (pressedScale != 1f) {
+            view.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+        }
+        // Fade the tint back over the shared 120ms motion slot.
+        ValueAnimator fade = ValueAnimator.ofFloat(0f, 1f);
+        fade.setDuration(120);
+        fade.addUpdateListener(anim -> {
+            float f = (float) anim.getAnimatedValue();
+            background.setColor((int) colors.evaluate(f, pressedFill, idleFill));
+        });
+        view.setTag(fade);
+        fade.start();
+    }
+
     private TextView button(String label, String description, int color, float size, Runnable action) {
         TextView button = new TextView(activity);
         button.setText(label);
@@ -257,17 +371,24 @@ final class FloatingComposer extends TavernPageChannel {
         button.setGravity(Gravity.CENTER);
         button.setSingleLine(true);
         button.setIncludeFontPadding(false);
-        button.setPadding(dp(5), 0, dp(5), 0);
+        button.setPadding(dp(6), 0, dp(6), 0);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
         button.setMinHeight(0);
         button.setMinimumHeight(0);
         button.setClickable(true);
         button.setFocusable(false);
-        button.setBackground(null);
+        attachPressFeedback(button, withAlpha(color, 32), Color.TRANSPARENT, 0.97f);
         if (description != null) button.setContentDescription(description);
         button.setOnClickListener(v -> action.run());
         return button;
+    }
+
+    /** Tool-row buttons get a 48dp touch target while the icon/text stays compact. */
+    private void addToolButton(LinearLayout tools, TextView view) {
+        view.setMinWidth(dp(48));
+        view.setMinimumWidth(dp(48));
+        tools.addView(view, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)));
     }
 
     private TextView panelItem(String label, int ink, int accent, Runnable action) {
@@ -280,7 +401,7 @@ final class FloatingComposer extends TavernPageChannel {
         item.setMinHeight(dp(42));
         item.setSingleLine(false);
         item.setMaxLines(4);
-        item.setBackground(rounded(withAlpha(accent, 26), dp(9)));
+        attachPressFeedback(item, withAlpha(accent, 52), withAlpha(accent, 26), 0.98f);
         item.setClickable(true);
         item.setFocusable(false);
         item.setOnClickListener(v -> action.run());
@@ -379,9 +500,9 @@ final class FloatingComposer extends TavernPageChannel {
                         }
                     }
                 }
-                int fixed = dp(76)
+                int fixed = dp(88)
                         + extra
-                        + (symbols.getVisibility() == View.VISIBLE ? dp(38) : 0)
+                        + (symbols.getVisibility() == View.VISIBLE ? dp(52) : 0)
                         + (panel.getVisibility() == View.VISIBLE ? dp(136) : 0);
                 int desired = expanded ? available : line * 8 + dp(20);
                 int max = Math.max(dp(48), Math.min(desired, available - fixed));
@@ -389,8 +510,8 @@ final class FloatingComposer extends TavernPageChannel {
                 return;
             }
             int desired = line * (expanded ? 12 : 5) + dp(20);
-            int fixed = dp(84)
-                    + (symbols.getVisibility() == View.VISIBLE ? dp(38) : 0)
+            int fixed = dp(96)
+                    + (symbols.getVisibility() == View.VISIBLE ? dp(52) : 0)
                     + (panel.getVisibility() == View.VISIBLE ? dp(136) : 0);
             int max = Math.max(dp(44), Math.min(desired, available - fixed));
             field.setMaxHeight(max);
@@ -791,7 +912,7 @@ final class FloatingComposer extends TavernPageChannel {
         LinearLayout symbols = new LinearLayout(activity);
         symbols.setOrientation(LinearLayout.HORIZONTAL);
         symbols.setGravity(Gravity.CENTER_VERTICAL);
-        symbols.setPadding(0, dp(2), 0, dp(2));
+        symbols.setPadding(0, dp(1), 0, dp(1));
 
         // 7. 主编辑框
         EditText field = new EditText(activity);
@@ -846,12 +967,37 @@ final class FloatingComposer extends TavernPageChannel {
             saveUndoState(history, undoStates.get(idx));
         };
 
+        final boolean tabMotion = event.optBoolean("tabMotion");
+        final int selectedInk = Color.luminance(accent) > .4f ? 0xff10312c : Color.WHITE;
+        final int idleFill = withAlpha(ink, 18);
         Runnable refreshPartTabs = () -> {
             for (int i = 0; i < partTabs.size(); i++) {
                 TextView tab = partTabs.get(i);
                 boolean selected = i == activePart[0];
-                tab.setTextColor(selected ? (Color.luminance(accent) > .4f ? 0xff10312c : Color.WHITE) : dim);
-                tab.setBackground(rounded(selected ? accent : withAlpha(ink, 18), dp(14)));
+                if (tab.isSelected() == selected) continue;
+                tab.setSelected(selected);
+                int color = selected ? selectedInk : dim;
+                int fill = selected ? accent : idleFill;
+                GradientDrawable pill = (GradientDrawable) tab.getBackground();
+                if (tab.getTag() instanceof ValueAnimator) ((ValueAnimator) tab.getTag()).cancel();
+                if (!tabMotion || !tab.isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) {
+                    tab.setTextColor(color);
+                    pill.setColor(fill);
+                    continue;
+                }
+                int fromText = tab.getCurrentTextColor();
+                int fromFill = pill.getColor().getDefaultColor();
+                ArgbEvaluator colors = new ArgbEvaluator();
+                ValueAnimator transition = ValueAnimator.ofFloat(0f, 1f);
+                transition.setDuration(160L);
+                transition.setInterpolator(new android.view.animation.PathInterpolator(.25f, .46f, .28f, 1f));
+                transition.addUpdateListener(anim -> {
+                    float f = (float) anim.getAnimatedValue();
+                    tab.setTextColor((int) colors.evaluate(f, fromText, color));
+                    pill.setColor((int) colors.evaluate(f, fromFill, fill));
+                });
+                tab.setTag(transition);
+                transition.start();
             }
         };
 
@@ -861,6 +1007,8 @@ final class FloatingComposer extends TavernPageChannel {
                 TextView tab = new TextView(activity);
                 tab.setText("第 " + (i + 1) + " 段");
                 tab.setTextSize(12);
+                tab.setTextColor(dim);
+                tab.setBackground(rounded(idleFill, dp(14)));
                 tab.setGravity(Gravity.CENTER);
                 tab.setPadding(dp(11), dp(5), dp(11), dp(5));
                 tab.setMinHeight(dp(28));
@@ -902,7 +1050,7 @@ final class FloatingComposer extends TavernPageChannel {
             expand.setTextColor(layout.expanded ? accent : ink);
         });
         for (TextView btn : new TextView[]{quote, action, bracket, ellipsis, list, person, expand}) {
-            symbols.addView(btn, new LinearLayout.LayoutParams(0, dp(38), 1f));
+            symbols.addView(btn, new LinearLayout.LayoutParams(0, dp(48), 1f));
         }
 
         TextView swap = button("{}", "快捷符号", dim, 14, () -> {});
@@ -932,12 +1080,16 @@ final class FloatingComposer extends TavernPageChannel {
         saveBtn.setClickable(true);
         saveBtn.setFocusable(false);
 
-        tools.addView(swap, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(phraseButton, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(undo, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        saveBtn.setMinHeight(dp(48));
+        attachPressFeedback(saveBtn, withAlpha(accent, 224), accent, 18, 0.98f);
+        cancelBtn.setMinHeight(dp(48));
+        attachPressFeedback(cancelBtn, withAlpha(ink, 32), Color.TRANSPARENT, 9, 0.98f);
+        addToolButton(tools, swap);
+        addToolButton(tools, phraseButton);
+        addToolButton(tools, undo);
         View toolSpacer = new View(activity);
         tools.addView(toolSpacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
-        tools.addView(saveBtn, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        tools.addView(saveBtn, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)));
 
         final View[] interactiveViews = {field, cancelBtn, saveBtn, swap, phraseButton, undo,
                 quote, action, bracket, ellipsis, list, person, expand};
@@ -1187,7 +1339,7 @@ final class FloatingComposer extends TavernPageChannel {
         LinearLayout symbols = new LinearLayout(activity);
         symbols.setOrientation(LinearLayout.HORIZONTAL);
         symbols.setGravity(Gravity.CENTER_VERTICAL);
-        symbols.setPadding(0, dp(2), 0, dp(2));
+        symbols.setPadding(0, dp(1), 0, dp(1));
 
         LinearLayout tools = new LinearLayout(activity);
         tools.setOrientation(LinearLayout.HORIZONTAL);
@@ -1207,9 +1359,18 @@ final class FloatingComposer extends TavernPageChannel {
         final float[] arrowLaunch = {0f};
         final View send = new View(activity) {
             final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void drawableStateChanged() {
+                super.drawableStateChanged();
+                invalidate();
+            }
             @Override protected void onDraw(Canvas canvas) {
                 float cx = getWidth() / 2f, cy = getHeight() / 2f;
                 float launch = arrowLaunch[0];
+                if (isPressed()) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(withAlpha(ink, 52));
+                    canvas.drawCircle(cx, cy, dp(24), paint);
+                }
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(accent);
                 paint.setAlpha(255);
@@ -1250,7 +1411,7 @@ final class FloatingComposer extends TavernPageChannel {
             expand.setTextColor(layout.expanded ? accent : ink);
         });
         for (TextView button : new TextView[]{quote, action, bracket, ellipsis, list, person, expand}) {
-            symbols.addView(button, new LinearLayout.LayoutParams(0, dp(38), 1f));
+            symbols.addView(button, new LinearLayout.LayoutParams(0, dp(48), 1f));
         }
 
         TextView swap = button("{}", "快捷符号", dim, 14, () -> {});
@@ -1269,13 +1430,15 @@ final class FloatingComposer extends TavernPageChannel {
             history.redo();
             return true;
         });
-        tools.addView(swap, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(inspiration, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(phraseButton, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(undo, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        addToolButton(tools, swap);
+        addToolButton(tools, inspiration);
+        addToolButton(tools, phraseButton);
+        addToolButton(tools, undo);
         View spacer = new View(activity);
         tools.addView(spacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
-        tools.addView(send, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        // 48×48 touch target; the painted arrow circle stays at its original 40dp.
+        attachPressFeedback(send, Color.TRANSPARENT, Color.TRANSPARENT, 24, 0.95f);
+        tools.addView(send, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -1296,6 +1459,7 @@ final class FloatingComposer extends TavernPageChannel {
         send.setAlpha(enabled ? 1f : .4f);
         // Keep old frontends compatible. Only the new page explicitly opts in.
         final boolean animateSend = event.optBoolean("sendMotion", false) && ValueAnimator.areAnimatorsEnabled();
+        final boolean blendText = event.optBoolean("sendLayout", false);
         final boolean[] sent = {false};
         final boolean[] exiting = {false};
         send.setOnClickListener(v -> {
@@ -1306,7 +1470,24 @@ final class FloatingComposer extends TavernPageChannel {
                 return;
             }
             try {
-                JSONObject origin = sendOrigin(field);
+                JSONObject origin = sendOrigin(field, card, bg);
+                if (blendText && origin != null) addSendLayout(origin, field);
+                if (event.optBoolean("sendOverlay") && origin != null && origin.has("layout")
+                        && !field.getText().toString().trim().startsWith("/")) {
+                    try {
+                        origin.put("followTail", event.optBoolean("followTail"));
+                        sendBubble = new SendBubble(page, request, field, origin, () -> {
+                            try { post(new JSONObject().put("type", "sendArrived").put("request", request)); }
+                            catch (JSONException ignored) {}
+                        }, () -> {
+                            if (sendBubble != null && sendBubble.request == request) sendBubble = null;
+                        });
+                        origin.put("overlay", true).put("scheduledReveal", true);
+                    } catch (RuntimeException | JSONException unavailable) {
+                        // An optional visual must never prevent submission.
+                        if (sendBubble != null) sendBubble.remove();
+                    }
+                }
                 // Admission and the existing revision/caret checks on the page
                 // happen immediately; dismissal is no longer the submission gate.
                 sent[0] = true;
@@ -1318,7 +1499,8 @@ final class FloatingComposer extends TavernPageChannel {
                 panel.dismiss();
                 return;
             }
-            field.setAlpha(0f);
+            field.setCursorVisible(false);
+            if (!blendText) field.setAlpha(0f);
             send.setClickable(false);
             send.animate().scaleX(.84f).scaleY(.84f).setDuration(90).start();
             ValueAnimator launch = ValueAnimator.ofFloat(0f, 1f);
@@ -1330,11 +1512,14 @@ final class FloatingComposer extends TavernPageChannel {
                 send.invalidate();
             });
             launch.start();
-            // The page starts its draft flight on admission; clear the native
-            // card fast enough that the flight is not hidden behind it.
-            row.animate().translationY(dp(22)).alpha(0f).setDuration(135).start();
+            // Fade the actual EditText in place over its aligned preview
+            // instead of following the IME and pulling the two apart.
+            row.animate().translationY(blendText ? 0 : dp(22)).alpha(0f)
+                    .setDuration(blendText ? 110 : 135).start();
             ValueAnimator shade = ValueAnimator.ofInt(0x44, 0);
-            shade.setDuration(160);
+            // Clear the scrim before the WebView surface becomes visible
+            // through the dialog, otherwise an identical color looks darker.
+            shade.setDuration(blendText ? 65 : 160);
             shade.addUpdateListener(anim -> {
                 if (dialog == panel) backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | 0x050909);
             });
@@ -1348,7 +1533,7 @@ final class FloatingComposer extends TavernPageChannel {
         backdrop.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
                 WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
             @Override public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
-                if (exiting[0] && dialog == panel) {
+                if (!blendText && exiting[0] && dialog == panel) {
                     Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
                             | WindowInsets.Type.ime());
                     backdrop.setPadding(safe.left + dp(9), safe.top + dp(6), safe.right + dp(9), safe.bottom + dp(8));
@@ -1365,6 +1550,7 @@ final class FloatingComposer extends TavernPageChannel {
             boolean seenKeyboard;
             @Override public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
                 boolean visible = insets.isVisible(WindowInsets.Type.ime());
+                if (blendText && exiting[0]) return insets;
                 if (seenKeyboard && !visible) {
                     // The final insets are reported before the animation frames.
                     // A sending dialog follows onProgress and closes onEnd.

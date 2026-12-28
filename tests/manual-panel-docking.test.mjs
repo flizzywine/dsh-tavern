@@ -1,4 +1,4 @@
-import { workbenchScript } from './fixtures/workbench-ui.mjs'
+import { workbenchScript, loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -19,6 +19,7 @@ test('酒馆状态父组件在没有 Helper 时仍挂载手动停靠区，两种
     const view = { mode: 'story', tavernHelper: null, statusBarPlacement: placement, card: { name: '仅正则卡', path: '' }, activity: {}, posture: '在窗边等候', ledger: { location: '大厅' } }
     const runtime = () => {}
     const context = {
+      tavernModernUi: loadWorkbenchUi(),
       React: {
         useState: value => [value, () => {}], useRef: value => ({ current: value }), useEffect() {},
         createElement: (type, props, ...children) => ({ type, props, children })
@@ -27,7 +28,7 @@ test('酒馆状态父组件在没有 Helper 时仍挂载手动停靠区，两种
       useLiveTavernView: () => ({ view, phase: 'ready' }), isMissingTavernCardError: () => false,
       latestTavernAssistantMessageId: () => null, TavernPersistentStatusRuntime: runtime
     }
-    for (const name of ['TextArea', 'EmptyState', 'TavernDebugButton', 'TavernBackgroundWait', 'TavernBackgroundRunsLink', 'TavernSaveUpgrade', 'TavernCardAppDock', 'TavernPluginTasks', 'TavernPluginStatusSections', 'TavernMvuVariables', 'BoundScriptJoin', 'StoryGraphStatusSection']) context[name] = () => {}
+    for (const name of ['TextArea', 'EmptyState', 'TavernDebugButton', 'TavernBackgroundWait', 'TavernBackgroundRunsLink', 'TavernSaveUpgrade', 'TavernCardAppDock', 'TavernPluginTasks', 'TavernPluginStatusSections', 'TavernPluginTurnViewSwitch', 'TavernMvuVariables', 'BoundScriptJoin', 'StoryGraphStatusSection']) context[name] = () => {}
     const component = vm.runInNewContext('(' + source.slice(start, node.end) + ')', context)
     const result = component({ view, props:{sessionId:'s'}, guideDraft:'' })
     const found = []
@@ -38,7 +39,9 @@ test('酒馆状态父组件在没有 Helper 时仍挂载手动停靠区，两种
       if (value.type === runtime) found.push(value)
       for (const child of value.children || []) Array.isArray(child) ? child.forEach(walk) : walk(child)
     }
-    walk(result)
+    walk(result.props.runtimeSlot)
+    assert.equal(result.props.beforeGuideSlot.props.placement, "beforeGuide")
+    assert.equal(result.props.pluginSectionsSlot.props.placement, "afterGuide")
     assert.equal(found.length, 1, placement + ': parent must not suppress manual docking')
     assert.equal(found[0].props.panels, placement === 'body' ? 'pinned' : 'all')
     assert.equal(found[0].props.view, view)

@@ -140,6 +140,16 @@ function createNativeComposer() {
         if (!binding || !event.isTrusted) return;
         event.preventDefault();
         event.stopPropagation();
+        openBinding(binding);
+    }
+
+    function openForReader(editor, event) {
+        const binding = editors.get(editor);
+        if (!port || !binding || !event?.isTrusted || !editor.isContentEditable) return;
+        openBinding(binding);
+    }
+
+    function openBinding(binding) {
         if (active) return;
         const { input, root } = binding;
         const snapshot = input.state.getSnapshot();
@@ -155,15 +165,20 @@ function createNativeComposer() {
         const suggestions = nativeComposerQuickItems(quick.suggestions, 12);
         const phrases = nativeComposerQuickItems(quick.phrases, 12);
         const request = ++serial;
+        const labels = nativeComposerLabels(projection);
+        const pane = root.ownerDocument?.querySelector("[data-conversation-scroll]");
         const message = {
-            type: "open", request, text, dark, accent, sendMotion: typeof tavernSendMotion !== "undefined" && tavernSendMotion.enabled(), labels: nativeComposerLabels(projection),
+            type: "open", request, text, dark, accent, sendMotion: typeof tavernSendMotion !== "undefined" && tavernSendMotion.enabled(),
+            sendLayout: true, labels,
+            followTail: Boolean(pane && pane.scrollTop > 0 && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 2),
+            sendOverlay: !labels.length && !snapshot.attachmentIds.length && snapshot.phase === "plain",
             characters, suggestions, phrases,
             caret: last?.rev === snapshot.draftRev ? last.caret : text.length,
             attachments: snapshot.attachmentIds.length > 0,
             hint: root.getAttribute("data-placeholder") || globalThis.__dshTavernT?.("playControls.614e8ccb") || "下一步行动",
             sendLabel: globalThis.__dshTavernT?.("storyDirectorClient.1214d633") || "发送"
         };
-        active = { binding, request, text, rev: snapshot.draftRev, root };
+        active = { binding, request, text, rev: snapshot.draftRev, root, dark };
         port.postMessage(JSON.stringify(message));
     }
 
@@ -202,6 +217,7 @@ function createNativeComposer() {
             type: "open",
             mode: "body-edit",
             request,
+            tabMotion: typeof tavernSendMotion !== "undefined" && tavernSendMotion.enabled(),
             title: options.title || "编辑正文",
             subtitle: options.subtitle || "",
             hasHtml: options.hasHtml === true,
@@ -236,6 +252,10 @@ function createNativeComposer() {
     }
 
     function receive(result) {
+        if (result.type === "sendArrived") {
+            if (typeof tavernSendMotion !== "undefined") tavernSendMotion.finishNative(result.request);
+            return;
+        }
         if (!active || active.request !== result.request) return;
         if (active.mode === "body-edit") {
             const current = active;
@@ -247,36 +267,54 @@ function createNativeComposer() {
             }
             return;
         }
-        const { binding, text, rev, root } = active;
+        const { binding, text, rev, root, dark } = active;
         active = null;
         if (result.type !== "result") return;
+        const channel = port;
+        const bridge = result.origin?.overlay ? {
+            request: result.request,
+            post(type, data) {
+                if (channel !== port) return;
+                try { channel.postMessage(JSON.stringify({ type, request: result.request, ...data })); } catch (_) {}
+            }
+        } : null;
         const { input } = binding;
         if (input.state.getSnapshot().draftRev !== rev) {
+            bridge?.post("sendRelease");
             input.notify("error", "草稿已在别处更新，未覆盖或发送。");
             return;
         }
         try {
             applyNativeComposerText(input, text, result);
         } catch (error) {
+            bridge?.post("sendRelease");
             input.notify("error", error.message);
             return;
         }
         const updated = input.state.getSnapshot();
         positions.set(input, { rev: updated.draftRev, caret: result.caret });
-        if (!result.send || (!updated.draft.trim() && !updated.attachmentIds.length)) return;
+        if (!result.send || (!updated.draft.trim() && !updated.attachmentIds.length)) return bridge?.post("sendRelease");
         // Let the host refresh its disabled/stop/steer/queue state before invoking
         // the exact same button used for ordinary clicks. Never click a stop button.
         window.requestAnimationFrame(() => {
             if (editors.get(root) !== binding || !root.isConnected || active ||
-                input.state.getSnapshot().draftRev !== updated.draftRev) return;
+                input.state.getSnapshot().draftRev !== updated.draftRev) return bridge?.post("sendRelease");
             const button = root.closest("[data-composer-card]")?.querySelector('button[class*="_primary"][aria-busy="false"]');
             if (button && !button.disabled && !button.querySelector("svg rect")) {
                 if (result.origin && typeof tavernSendMotion !== "undefined") {
-                    try { tavernSendMotion.arm(binding.sessionId, input, "native", result.origin); } catch (_) {}
+                    // Older shells use these fixed FloatingComposer colors and
+                    // only return the field bounds. New shells report the fill.
+                    const surface = result.origin.surface ?? (dark ? 0x182523 : 0xfffdf9);
+                    try {
+                        const armed = tavernSendMotion.arm(binding.sessionId, input, "native", { ...result.origin, surface, bridge });
+                        if (!armed) bridge?.post("sendRelease");
+                    } catch (_) { bridge?.post("sendRelease"); }
                 }
                 button.click();
+            } else {
+                bridge?.post("sendRelease");
+                input.notify("info", "暂时无法发送，已保留草稿。");
             }
-            else input.notify("info", "暂时无法发送，已保留草稿。");
         });
     }
 
@@ -322,7 +360,7 @@ function createNativeComposer() {
             detach();
         };
     }
-    return { install, bind, supportsBodyEdit, openBodyEdit };
+    return { install, bind, openForReader, supportsBodyEdit, openBodyEdit };
 }
 
 const tavernNativeComposer = createNativeComposer();

@@ -14,6 +14,28 @@ export type Page = {
   render: (sessionId: string, meta?: unknown, visible?: boolean) => ReactNode
 }
 export type MobileAdapter = ChatHostAdapter & {
+  StoryReader?: React.ComponentType<{
+    root: HTMLElement
+    sessionId: string
+    rows: StoryRowLike[]
+    from: number
+    running: boolean
+    loading: boolean
+    historyError: string
+    failure: string
+    loadOlder: (index?: number) => void
+    onClose: () => void
+    readingKey: string | null
+    setReadingKey: (key: string | null) => void
+    backGuard: (options: { collapse: () => void }) => { sync(): void; dispose(): void }
+    useBlocks: (props: unknown, floor: { inputs: StoryRowLike[]; reply?: StoryRowLike }, latest: boolean, visible: boolean) => ReactNode[]
+  }>
+  sendMotion?: {
+    arm(id: string, source: object, method: string): void
+    admit(id: string, text: string, request: string): ((request: string) => void) | undefined
+    cancel(): void
+    install?(): () => void
+  }
   onSession?: (notify: (id: string) => void) => () => void
   directoryModes?: () => Promise<{ value: string; label: string }[]>
   groups?: (

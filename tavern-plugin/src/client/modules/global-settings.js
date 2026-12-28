@@ -45,7 +45,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 const result = await rpc(method || "updateTavernSettings", args || { patch: { defaultPlaySettings: patch } });
                 if (method === "selectPreset") setData(current => ({ ...current, preset: args.path }));
                 else setData(current => ({ ...current, ...result.settings.defaultPlaySettings }));
-                if (patch && (Object.hasOwn(patch, "statusBarPlacement") || Object.hasOwn(patch, "whiteGloveEnabled"))) notifySettingsChanged();
+                if (patch && Object.hasOwn(patch, "statusBarPlacement")) notifySettingsChanged();
                 setMessage((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"));
             } catch (err) { setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: err.message }) : ("保存失败：" + err.message))); }
             finally { setBusy(false); }
@@ -71,8 +71,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                     value => save(null, "selectPreset", { path: value }))];
         const features = [children,
                 toggle("preset", (globalThis.__dshTavernT?.("common.6f5ac753") ?? "后台任务附加预设"), (globalThis.__dshTavernT?.("globalSettings.114d5188") ?? "默认关闭。开启后，新游戏的全部后台 Agent 任务在生成时也会附加当前对局的三段预设提示词，不执行预设正则。"), true),
-                toggle("webSearchEnabled", (globalThis.__dshTavernT?.("common.45e62e47") ?? "联网搜索"), (globalThis.__dshTavernT?.("globalSettings.13a6671b") ?? "允许新游戏的前台和后台按需搜索。")),
-                toggle("whiteGloveEnabled", "白手套默认开启", "默认关闭。开启后，新对局默认启用已安装的白手套插件接管写作准备流程；仍可在单局的白手套面板中手动开关覆盖。")];
+                toggle("webSearchEnabled", (globalThis.__dshTavernT?.("common.45e62e47") ?? "联网搜索"), (globalThis.__dshTavernT?.("globalSettings.13a6671b") ?? "允许新游戏的前台和后台按需搜索。"))];
         const basicTitle = title;
         const featureTitle = title + " · " + (globalThis.__dshTavernT?.("common.4e1ff3eb") ?? "功能");
         return h(modern.GlobalPlayDefaultsUi, { help: scopeHelp, basicTitle, featureTitle, basic, features, message, loading });

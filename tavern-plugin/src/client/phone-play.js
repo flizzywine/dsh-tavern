@@ -1,7 +1,7 @@
 // on a phone
-// (TAVERN_PHONE_PANEL_QUERY, ≤767px) in a play session with the debug view off, the top bar is the title and ⋯ only, and
+// (TAVERN_PHONE_PANEL_QUERY, ≤767px) in a play session with the debug view off, the top bar keeps fullscreen and reading beside the shortcuts, and
 // the composer is ＋ · input · send. Everything moved keeps its one implementation and is reached from there:
-// ⋯ → 酒馆状态 / 舞台 / BGM / 全屏 / 导出… and a last row with the model and context controls (dsh-tavern-ui fills the
+// ⋯ → 酒馆状态 / 舞台 / BGM / 导出… and a last row with the model and context controls (dsh-tavern-ui fills the
 // `tavern.play.readout` slot with the composer's own ModelControl and ComposerMetrics);
 // ＋ → the composer's round actions (候选项, Guide, 压缩上下文, 停止后台), 附件 (the host composer's file input) and, when
 // the latest player input can be edited, 编辑上一条输入 (that bubble's own edit button; the action rows stay hidden).
@@ -32,6 +32,7 @@ function holdPhonePlayClass() {
 }
 
 const PHONE_ICON_NAMES = {
+    "reader": "book",
     "status": "sidebar",
     "fullscreen": "expand",
     "exitFullscreen": "collapse",

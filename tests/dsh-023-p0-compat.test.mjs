@@ -1418,7 +1418,7 @@ test('DSH 0.2.3-alpha.3 dual-compat CSS rules support [data-slot-item] wrappers 
   assert.equal(themeCss.includes(':is(>'), false, 'theme.css must not use invalid :is(> ...) combinator syntax')
 
   // conversation.chat.assistant-actions hide rule: matches direct children, non-approved [data-slot-item] wrappers, and unapproved Fragment siblings.
-  const assistantHideMatch = tavernCss.match(/([\s\S]*?)\{\s*display:\s*none\s*!important;\s*\}/g)
+  const assistantHideMatch = tavernCss.match(/body\.dsh-tavern-shell-active [^{}]*\{\s*display:\s*none\s*!important;\s*\}/g)
     ?.find(block => block.includes('[data-slot="conversation.chat.assistant-actions"]') && block.includes('.dsh-tavern-message-fork'))
   assert.ok(assistantHideMatch, 'assistant-actions hide rule exists in tavern.css')
   assert.ok(assistantHideMatch.includes(':not([data-slot-item]):not(.dsh-tavern-message-fork):not(.dsh-tavern-illustration-instructions)'))
@@ -1500,7 +1500,8 @@ function orderLayoutEntries(entries){const turnStartSeq=new Map;for(const entry 
 })
 
 test('DSH 0.2.3-alpha.4 client icons resolve *Regular exports and fall back to legacy *16/*14 icons across all updated files', () => {
-  const tabIconsSource = readFileSync(new URL('../tavern-plugin/src/client/tab-icons.js', import.meta.url), 'utf8')
+  const tabIconsSource = ['modules/tab-glyphs', 'tab-icons'].map(name =>
+    readFileSync(new URL('../tavern-plugin/src/client/' + name + '.js', import.meta.url), 'utf8')).join('\n')
   const statusPanelSource = readFileSync(new URL('../tavern-plugin/src/client/status-panel.js', import.meta.url), 'utf8')
   const pluginExtSource = readFileSync(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8')
   const clientJs = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
@@ -1713,27 +1714,16 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
   assert.ok(sidebarPatch.includes('keepMounted: false'))
 
   const rootPkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  assert.equal(rootPkg.devDependencies['dsh-web-mobile'], 'link:./tavern-plugin/packages/dsh-web-mobile')
-  const mobilePkg = JSON.parse(readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/package.json', import.meta.url), 'utf8'))
-  assert.equal(mobilePkg.peerDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-rc.1')
-  const mobileClient = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
-  const mobileServer = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/index.js', import.meta.url), 'utf8')
-  assert.equal(mobileClient.includes('installSessionMenuDelete'), false, 'bundled dsh-web-mobile must not include deleted session-menu module')
-  assert.equal(mobileClient.includes('createDrawerQuickSettingsTask'), false, 'bundled dsh-web-mobile must not include deleted drawer-quick-settings module')
-  assert.equal(mobileClient.includes('installTabletQuickSettings'), false, 'bundled dsh-web-mobile must not include deleted tablet-quick-settings module')
-  assert.equal(mobileClient.includes('mobile-nav-file-upload'), false, 'bundled dsh-web-mobile must not inject duplicate paperclip file-upload button')
-  assert.equal(mobileClient.includes('installComposerFilePicker'), false, 'bundled dsh-web-mobile must not include deleted composer-file-picker module')
-  assert.equal(mobileServer.includes('mobile-nav.session.delete'), false, 'bundled dsh-web-mobile server must not register deleted session delete route')
-  assert.ok(mobileClient.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
-  assert.ok(mobileClient.includes('function openDrawerAnimated(ctx)'))
-  assert.ok(mobileClient.includes('installChatJump'), 'bundled dsh-web-mobile must keep chat-jump')
-  assert.ok(mobileClient.includes('installFileShare'), 'bundled dsh-web-mobile must keep file-share')
-  assert.ok(mobileClient.includes('createImageLightboxZoomTask'), 'bundled dsh-web-mobile must keep image-lightbox-zoom')
-  assert.equal(/\[class\*="_trailing"\] > \[class\*="_primary"\][^{]*\{[^}]*width:\s*(?:28|30)px !important/.test(mobileClient), false, 'bundled dsh-web-mobile must not shrink primary send button to 28/30px')
-  assert.equal(/\[class\*="_trailing"\] > \[class\*="_primary"\][^{]*\{[^}]*border-radius:\s*50% !important/.test(mobileClient), false, 'bundled dsh-web-mobile must not force circle radius over skins')
-  assert.equal(mobileClient.includes('html[data-mobile-nav-quick-pending] [role="menu"] > [role="presentation"]'), false, 'bundled dsh-web-mobile must not hide account menu first item')
-  assert.equal(/\[data-mobile-nav-right-open\] > \[data-mobile-nav="hit"\]/.test(mobileClient), false, 'bundled dsh-web-mobile must not enable hit overlay over fullscreen right panel')
-  assert.match(mobileClient, /\[data-mobile-nav="frame"\] \[data-sidebar-right-panel="fullscreen"\] \{\s*width: 100% !important;\s*inset-inline: 0 !important;/)
+  assert.equal(rootPkg.devDependencies['dsh-web-mobile'], undefined)
+  assert.match(rootPkg.scripts['check:client'], /dsh-tavern-mobile-shell\/build.mjs --check/)
+  const mobileClient = readFileSync(new URL('../tavern-plugin/lib/client-assets/mobile/app.js', import.meta.url), 'utf8')
+  for (const retired of ['installSessionMenuDelete', 'createDrawerQuickSettingsTask', 'installTabletQuickSettings',
+    'mobile-nav-file-upload', 'installComposerFilePicker', 'mobile-nav.session.delete']) {
+    assert.equal(mobileClient.includes(retired), false, retired)
+  }
+  for (const marker of ['dt-mobile-jump', 'dt-mobile-reader', 'dt-directory', 'data-conversation-scroll']) {
+    assert.ok(mobileClient.includes(marker), marker)
+  }
 })
 
 test('dsh-session-boot.mjs: places dsh-session-data-persisted before dsh-session-store and binds ArraySessionData(log, service) on 0.3.0+', async t => {

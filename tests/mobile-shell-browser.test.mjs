@@ -36,7 +36,7 @@ async function open(t, options = {}) {
           },
         }
       if (method === 'sendPlayerInput') {
-        messages.push({ role: 'user', text: args.text })
+        messages.push({ role: 'user', text: args.text, source:{rpcId:'1'} })
         return { requestId: '1' }
       }
       if (method === 'listMobileCardImports') return { available: false, files: [] }
@@ -56,6 +56,25 @@ async function open(t, options = {}) {
   return { page, calls, click, input: page.getByLabel('输入行动') }
 }
 
+browser('移动目录只标记基线建立后的已完成回复，看到正文后清除', async t => {
+  let floor = 0
+  const { page, click } = await open(t, { respond(method) {
+    if (method === 'listSessions') return { sessions: [
+      { sessionId:'a', title:'山中旅店' },
+      { sessionId:'b', title:'夜航', preview:{ floorNo:floor, lastRole:'assistant', replyText:'远处有一盏灯。' } },
+    ] }
+  } })
+  floor = 1
+  await click('切换会话')
+  await click('未读回复 · 1')
+  await page.getByRole('button', {name:'山中旅店', exact:true}).waitFor({state:'hidden'})
+  await click('夜航')
+  await page.getByText('远处有一盏灯。', {exact:true}).waitFor()
+  await click('切换会话')
+  await page.getByRole('button', {name:'山中旅店', exact:true}).waitFor()
+  assert.equal(await page.getByText('未读回复 · 1').count(), 0)
+})
+
 browser('移动壳按局保留草稿、切换会话、订阅流式正文与发送', async (t) => {
   const { page, calls, click, input } = await open(t)
   await click('切换外观')
@@ -73,7 +92,7 @@ browser('移动壳按局保留草稿、切换会话、订阅流式正文与发�
   await input.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing: true })
   assert.equal(calls.filter((c) => c.method === 'sendPlayerInput').length, 0)
   await click('发送')
-  await page.locator('article[data-player]').filter({ hasText: '进门' }).waitFor()
+  await page.locator('article[data-player] [data-dsh-send-session="a"][data-dsh-send-request="1"]').filter({ hasText: '进门' }).waitFor()
   await page.evaluate(() => window.__mobileReply('掌柜抬头', true))
   await page.getByText('掌柜抬头').waitFor()
   for (const selector of ['article[data-player]', 'article[aria-busy]', 'article .dt-prose']) {

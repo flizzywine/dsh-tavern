@@ -246,13 +246,14 @@
         return row;
     }
     const gameText=$('game-text'),gameSend=$('game-send');
-    let gamePending=null,draftFor=null;
+    const drafts=new Map();
+    let gamePending=null,draftFor=null,pendingDraft=null;
     function gameAction(kind) {
         const thread=shownThread();
         if(!source?.game || !thread || thread.disabledReason || source.busy || gamePending)return;
         const text=gameText.value.trim();
         if(kind==='send' && !text)return;
-        gamePending={kind,to:thread.id};$('game-error').textContent='';
+        pendingDraft=draftFor;gamePending={kind,to:thread.id};$('game-error').textContent='';
         send('phone.game',{...gamePending,gameKey:source.gameKey,...(kind==='send'?{text}:{})});render();
     }
     gameSend.onclick=()=>gameAction('send');gameText.oninput=()=>{gameSend.disabled=!gameText.value.trim() || !!gamePending || source?.busy;};
@@ -285,8 +286,11 @@
         const thread=shownThread(),group=isGroup();
         const gameEditor=Boolean(source?.game && !list && thread && !thread.disabledReason);
         $('game-composer').hidden=!gameEditor;document.querySelector('footer.composer').hidden=gameEditor;
-        const recipient=gameEditor ? thread.id : null;
-        if(draftFor!==recipient){draftFor=recipient;gameText.value='';$('game-error').textContent='';}
+        const recipient=gameEditor ? JSON.stringify([source.gameKey,thread.id]) : null;
+        if(draftFor!==recipient){
+            if(draftFor && gameText.value)drafts.set(draftFor,gameText.value);
+            draftFor=recipient;gameText.value=drafts.get(recipient) || '';drafts.delete(recipient);$('game-error').textContent='';
+        }
         gameText.disabled=Boolean(gamePending || source?.busy);gameText.oninput();
         // The details belong to the group on screen: another conversation, the list or a one-to-one closes them.
         if(groupInfo && (list || !group || thread.id!==groupInfo))groupInfo=null;
@@ -307,6 +311,7 @@
         renderGroupInfo(group ? thread : null);
         $('call-button').hidden=!(callable(callee?.id) && callee.id!==PLAYER && state==='open' && !list);
         if(app==='phone' || motion?.app==='phone')dialer.render({contacts:source?.contacts,call,own:owner()===PLAYER,video:Boolean(settings.callVideo)});
+        if(!inMessages || list || groupInfo || state!=='open' || !live())resetArrivals();
         if(list)renderList();
         // The conversation is only kept up to date while Messages is on screen (a hidden box cannot hold its scroll place).
         else if(inMessages || state!=='open')renderThread(lines,current,typingIn,composing);
@@ -405,7 +410,7 @@
     phone.addEventListener('animationend',event=>{if(event.target===phone)phone.classList.remove('handover');});
     handover.onclick=event=>{event.stopPropagation();endHandover();};
     // A switch hands over that phone, unlocked to its home screen; the host keeps the choice until the story brings a new
-    // phone line (which opens Messages on whichever phone receives it).
+    // phone line (which opens Messages on the phone following the exchange).
     function switchPhone(id) {
         if(!id || id===owner())return;
         pendingPhone=id;switched=true;
@@ -782,13 +787,72 @@
     // A group member without a photo shows their initial on the grey contact circle beside their last bubble.
     function initial(row,name) {const value=Array.from(name.trim())[0] || '';if(value)row.dataset.initial=value;else delete row.dataset.initial;}
     let threadTask=null,typedId=null;
+    // Track the source tail, not DOM insertions: history is prepended and rendered in chunks.
+    let tail,arrivalAnimation,arrivalKey;
+    const arrivals=[],seen=new Set();
+    function resetArrivals(){
+        arrivalAnimation?.cancel();arrivalAnimation=null;arrivals.length=0;tail=undefined;
+    }
+    function stageArrivals(lines,current,typingIn,composing){
+        const key=JSON.stringify([source?.gameKey,owner(),source?.threadKey]);
+        if(key!==arrivalKey){resetArrivals();seen.clear();arrivalKey=key;}
+        const enabled=live() && presentation.state==='open' && app==='messages' && !groupInfo && typeof messages.animate==='function';
+        if(!enabled)resetArrivals();
+        else {
+            const start=tail===null ? 0 : lines.findIndex(m=>m.id===tail)+1;
+            if(tail!==undefined && (start || tail===null)){
+                for(const m of lines.slice(start))if(!seen.has(m.id))arrivals.push({id:m.id,typing:m.side==='in'});
+            }else resetArrivals();
+            // A source update can precede onVisible by one render, even for an already revealed send.
+            const last=lines.at(-1);
+            if(last?.side==='out' && last.form==='voice' && !last.text.trim() && arrivals.at(-1)?.id===last.id){
+                arrivals.pop();tail=lines.at(-2)?.id ?? null;
+            }else tail=last?.id ?? null;
+            for(const m of lines)if(m!==last || tail===m.id)seen.add(m.id);
+        }
+        while(arrivals.length){
+            const next=arrivals[0],index=lines.findIndex(m=>m.id===next.id),m=lines[index];
+            if(!m){resetArrivals();break;}
+            if(next.typing || m.id===current?.id && (typingIn || composing))return {visible:lines.slice(0,index),typing:m.side==='in'?m:null};
+            if(!reduced() && m.form==='voice' && m.text.trim() && m.transcript!==false)return {visible:lines.slice(0,index+1),writing:m.id};
+            if(arrivalAnimation){arrivalAnimation?.cancel();arrivalAnimation=null;}
+            arrivals.shift();
+        }
+        return {visible:typingIn || composing ? lines.filter(m=>m.id!==current.id) : lines,typing:typingIn?current:null};
+    }
+    function advanceArrival(writing){
+        if(arrivalAnimation || !arrivals.length || !writing && !arrivals[0].typing)return;
+        const cue=writing ? messages.querySelector('.transcribing [role=status]') : typingRow.lastChild;
+        arrivalAnimation=cue.animate({opacity:writing?[1,.78,1]:[.8,1,.85]},
+            {duration:writing?650:reduced()?220:420,easing:'ease-in-out'});
+        arrivalAnimation.onfinish=event=>{
+            if(event.target!==arrivalAnimation)return;
+            arrivalAnimation=null;
+            if(writing)arrivals.shift();else arrivals[0].typing=false;
+            render();
+        };
+    }
     // Same sender run: a group starts a new run whenever the speaker changes (name above the first bubble, face on the last).
     const sameRun=(a,b,group)=>Boolean(a && b && a.side===b.side && a.turn===b.turn && (!group || a.side!=='in' || senderKey(a)===senderKey(b)));
+    // A reply is evidence only after its bubble has joined this direct conversation.
+    function renderReceipts(visible,count,group){
+        let replied=false;
+        for(let i=count-1;i>=0;i--){
+            const m=visible[i],row=messages.children[i];
+            if(m.side==='in' && m.revealed===true && m.text.trim())replied=true;
+            const sent=m.side==='out' && m.revealed===true && m.text.trim() && (!m.status || ['queued','delivered','replied'].includes(m.status));
+            const read=!group && (source?.game ? m.status==='replied' : replied);
+            const label=sent ? read?'已读':'已发送' : '';
+            if((row.dataset.receipt || '')===label)continue;
+            row.dataset.receipt=label;
+            row.querySelector('.receipt')?.remove();
+            if(label)row.insertAdjacentHTML('beforeend',`<svg class="receipt" role="img" aria-label="${label}" viewBox="0 0 20 14"><path d="M2 7l4 4 8-9${read?'M10 10l1 1 8-9':''}"/></svg>`);
+        }
+    }
     function renderThread(lines,current,typingIn,composing) {
         const top=messages.scrollTop,atBottom=messages.scrollHeight-messages.clientHeight-top<24;
         const anchor=atBottom?null:[...messages.children].find(row=>row.getBoundingClientRect().bottom>messages.getBoundingClientRect().top),anchorTop=anchor?.getBoundingClientRect().top;
-        const typing=typingIn ? current : null,group=isGroup();
-        const visible=composing || typing ? lines.filter(row=>row.id!==current.id) : lines;
+        const group=isGroup(),{visible,typing,writing}=stageArrivals(lines,current,typingIn,composing);
         const existing=new Map([...messages.children].filter(row=>row!==typingRow).map(row=>[row.dataset.messageId,row])),keep=new Set(visible.map(message=>message.id));
         for(const [id,row] of existing)if(!keep.has(id))row.remove();
         let index=0,created=0;const started=performance.now();
@@ -813,17 +877,24 @@
             const who=group && message.side==='in' && row.classList.contains('start') ? senderName(message) : '';
             if(sender.textContent!==who)sender.textContent=who;
             sender.hidden=!who;
-            if(text.textContent!==message.text)text.textContent=message.text;
+            const busy=writing===message.id;
+            text.classList.toggle('transcribing',busy);
+            if(busy && !text.querySelector('[role=status]')){
+                const words=document.createElement('span'),status=document.createElement('span');
+                words.className='words';words.textContent=message.text;
+                status.setAttribute('role','status');status.textContent='正在转写…';text.replaceChildren(words,status);
+            }else if(!busy && (text.childElementCount || text.textContent!==message.text))text.textContent=message.text;
             bubble.classList.toggle('sticker',STICKER.test(message.text.trim()) && message.revealed!==false);
             const voice=message.form==='voice';
             row.dataset.form=voice?'voice':'text';
             // Mod rows always have a form; generic source-widget rows retain their optional replay handle.
             play.hidden=message.form ? !voice : !message.voice;play.disabled=!message.voice;
-            duration.hidden=transcript.hidden=!voice;
+            const readable=voice && !!message.text.trim(),expanded=readable && message.transcript!==false;
+            duration.hidden=!voice;transcript.hidden=!readable;
             if(voice){const label='约 '+voiceSeconds(message.text)+' 秒';if(duration.textContent!==label)duration.textContent=label;}
-            transcript.setAttribute('aria-expanded',String(Boolean(message.transcript)));
-            text.classList.toggle('transcript',voice);text.classList.toggle('is-expanded',Boolean(message.transcript));
-            text.setAttribute('aria-hidden',String(voice && !message.transcript));
+            transcript.setAttribute('aria-expanded',String(expanded));
+            text.classList.toggle('transcript',voice);text.classList.toggle('is-expanded',expanded);
+            text.setAttribute('aria-hidden',String(voice && !expanded));
             note.hidden=!message.truncated;
             if(source?.game && message.status){
                 let status=column.querySelector('.game-delivery');
@@ -835,6 +906,7 @@
             if(messages.children[index]!==row)messages.insertBefore(row,messages.children[index] || null);
             index++;
         }
+        renderReceipts(visible,index,group);
         if(typing && index===visible.length) {
             const previous=visible.at(-1),fresh=!typingRow.isConnected;
             typingRow.classList.toggle('start',!sameRun(previous,typing,group));
@@ -845,6 +917,7 @@
             if(fresh && hydrated && live())typingRow.classList.add('enter');
             if(messages.lastChild!==typingRow)messages.append(typingRow);
         } else typingRow.remove();
+        if(index===visible.length && (typing || writing))advanceArrival(writing);
         typedId=typing && typingRow.isConnected ? typing.id : null;
         messages.scrollTop=atBottom?messages.scrollHeight:top+(anchor?.isConnected?anchor.getBoundingClientRect().top-anchorTop:0);
         requestEarlier();
@@ -884,6 +957,8 @@
     island.onclick=openFromIsland;
     island.onkeydown=event=>{if(event.key==='Enter' || event.key===' '){event.preventDefault();openFromIsland();}};
     const collapse=()=>send('action',{action:'collapse'});
+    $('accounts-exit').onclick=collapse;
+    $('stage-exit').onclick=collapse;
     $('toggle').onclick=()=>{if(navigable())go('list');else send('action',{action:presentation.state==='open'?'collapse':'open'});};
     // Clicking the live conversation reads on, as the dialogue box does; the list, other threads, the home screen and
     // Settings never do.
@@ -1165,7 +1240,8 @@
         else if(value.type==='settings'){settings=value.settings || {};settingAssets=value.settingAssets || {};appearance();if(source)render();if(call)renderCall();}
         else if(value.type==='phone.config'){config=value.config || null;configSerial++;photos.update(config);if(config?.status==='idle' && (app==='settings' || app==='photos'))ask('load').catch(()=>{});renderPrefs();if(detail)renderDetail();appearance();}
         else if(value.type==='phone.game.result' && gamePending && gamePending.to===value.to){
-            if(value.to===draftFor){if(value.ok && gamePending.kind==='send')gameText.value='';if(!value.ok)$('game-error').textContent='操作未完成，请再试一次';}
+            if(value.ok && gamePending.kind==='send')drafts.delete(pendingDraft);
+            if(pendingDraft===draftFor){if(value.ok && gamePending.kind==='send')gameText.value='';if(!value.ok)$('game-error').textContent='操作未完成，请再试一次';}
             gamePending=null;render();
         }
         else if(value.type==='phone.settings.result'){const wait=waiting.get(value.requestId);if(wait){waiting.delete(value.requestId);if(value.ok)wait.resolve();else wait.reject(new Error(value.error || '没能保存'));}}
@@ -1197,6 +1273,6 @@
         else if(value.type==='theme'){theme=value.theme || {};appearance(value.transitionMs || 0);}
         else if(value.type==='wheel'){if(presentation.state==='open')scrollView(Number(value.deltaY) || 0,value.deltaMode);}
         else if(value.type==='phone.call.state'){const key=next=>JSON.stringify([next?.threads || {},next?.available === true,next?.voices || null,next?.logFailed === true]),before=key(call);call=value.call || null;renderCall();if(key(call)!==before && source)render();}
-        else if(value.type==='hide'){source=null;shownPhoneId=null;pendingPhone=null;messages.replaceChildren();hydrated=false;lastCurrent=null;endHandover();}
+        else if(value.type==='hide'){resetArrivals();source=null;shownPhoneId=null;pendingPhone=null;messages.replaceChildren();hydrated=false;lastCurrent=null;endHandover();}
     });
 })();

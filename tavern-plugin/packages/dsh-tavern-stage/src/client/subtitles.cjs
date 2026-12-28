@@ -245,15 +245,78 @@ function galPageLines(element, style, film) {
     const boxStyle = box && getComputedStyle(box), room = box ? fitMax || galBoxRoom(box.clientHeight - parseFloat(boxStyle.paddingTop) - parseFloat(boxStyle.paddingBottom), lineHeight, parseFloat(style.fontSize)) : undefined;
     return {lineHeight, lines: film ? 2 : stageTextLines(parseInt(style.getPropertyValue("--gal-skin-lines"), 10) || 3, percent, room), fitMax, fitMin};
 }
+const GAL_SUBTITLE_MEASURE_PROPS = [
+    "box-sizing", "width",
+    "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+    "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+    "font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-variant",
+    "font-feature-settings", "font-variation-settings", "font-kerning", "font-optical-sizing",
+    "line-height", "letter-spacing", "word-spacing",
+    "word-break", "overflow-wrap", "line-break", "white-space",
+    "text-indent", "text-align", "text-align-last", "text-transform",
+    "text-wrap", "text-wrap-mode", "text-wrap-style", "text-autospace", "text-spacing-trim",
+    "hyphens", "hyphenate-character", "tab-size", "direction", "writing-mode", "text-orientation", "unicode-bidi"
+];
+function galSyncSubtitleMeasureStyle(target, live, prev) {
+    if (typeof live.getPropertyValue !== "function" || typeof target.setProperty !== "function") {
+        target.boxSizing = live.boxSizing;
+        target.width = live.width;
+        return;
+    }
+    for (let i = 0; i < GAL_SUBTITLE_MEASURE_PROPS.length; i++) {
+        const prop = GAL_SUBTITLE_MEASURE_PROPS[i], val = live.getPropertyValue(prop);
+        if (prev[i] !== val) { prev[i] = val; target.setProperty(prop, val); }
+    }
+}
+function galSameSubtitleFit(a, b) {
+    if (a === b) return true;
+    if (!a || !b || a.page !== b.page || a.cards.length !== b.cards.length) return false;
+    for (let i = 0; i < a.cards.length; i++) {
+        if (a.cards[i].lines !== b.cards[i].lines || a.cards[i].block !== b.cards[i].block) return false;
+    }
+    return true;
+}
+function galSameSubtitleCards(a, b) {
+    if (a === b) return true;
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+        if (a[i].start !== b[i].start || a[i].end !== b[i].end || a[i].text !== b[i].text || Boolean(a[i].even) !== Boolean(b[i].even)) return false;
+    }
+    return true;
+}
 function useGalSubtitles(film, pages, page, identity, theme, textScales, active = true, limit = 0) {
     const [element, setElement] = React.useState(null);
     const textRef = React.useCallback(node => setElement(node), []);
     const [layout, setLayout] = React.useState(null);
     const layoutRef = React.useRef(null);
     const [position, setPosition] = React.useState(null);
-    const cache = React.useMemo(() => galSubtitleCache(256), []);
+    const probeHeights = React.useRef({ at: null, map: new Map() });
+    const cache = React.useMemo(() => {
+        const inner = galSubtitleCache(256);
+        return { get: inner.get, clear() { inner.clear(); probeHeights.current = { at: null, map: new Map() }; } };
+    }, []);
+    const singleCards = React.useMemo(() => {
+        const map = new Map();
+        return text => {
+            const value = String(text || "");
+            let hit = map.get(value);
+            if (hit) return hit;
+            hit = [{ text: value, start: 0, end: Array.from(value).length }];
+            map.set(value, hit);
+            if (map.size > 512) map.delete(map.keys().next().value);
+            return hit;
+        };
+    }, []);
     const measureNode = React.useRef(null);
-    const texts = JSON.stringify(pages.map(item => item.text));
+    const hasTransition = pages.some(item => item.kind === "transition");
+    const nearKey = JSON.stringify([
+        pages.length,
+        hasTransition,
+        page > 0 && pages[page - 1] ? [pages[page - 1].text, Boolean(pages[page - 1].pending), pages[page - 1].kind] : null,
+        pages[page] ? [pages[page].text, Boolean(pages[page].pending), pages[page].kind] : null,
+        page + 1 < pages.length && pages[page + 1] ? [pages[page + 1].text, Boolean(pages[page + 1].pending), pages[page + 1].kind] : null
+    ]);
     const key = identity + ":" + page;
     const current = layout && layout.theme === theme && layout.film === film ? layout : null;
     // a page keeps its last measured cards until the new text is measured
@@ -270,104 +333,140 @@ function useGalSubtitles(film, pages, page, identity, theme, textScales, active 
     // only the current page and its neighbours are measured (navigation needs
     // their card counts). Measuring every page of the turn on each width change (the face gutter toggles it between
     // faced and unfaced pages) thrashed the cache and cost a 0.5–1 s long task per toggle in reading and fast-forward.
-    const pageRef = React.useRef(page);
-    pageRef.current = page;
+    const latestRef = React.useRef(null);
+    latestRef.current = { film, pages, page, theme, textScales, active, limit, hasTransition, nearKey };
     const measureNow = React.useRef(null);
-    const all = pages.map((item, index) => cardsOf(item, index) || [{ text: item.text, start: 0, end: Array.from(item.text).length }]);
+    const all = pages.map((item, index) => cardsOf(item, index) || singleCards(item.text));
     const cards = all[page] || [{ text: "", start: 0, end: 0 }];
     const sameText = position && pages[page] && (pages[page].text === position.text || position.pending && pages[page].text.startsWith(position.text));
     const offset = position && position.key === key && sameText ? position.offset : 0;
     const card = Math.max(0, cards.findIndex(item => item.end > offset || item === cards[cards.length - 1]));
     React.useLayoutEffect(function () {
         if (!element) return;
-        let scheduled = 0, disposed = false;
+        let scheduled = 0, disposed = false, words = null, ran = null;
+        const syncedStyle = new Array(GAL_SUBTITLE_MEASURE_PROPS.length);
         const clone = measureNode.current || (measureNode.current = element.cloneNode(false));
-        clone.removeAttribute("id"); clone.removeAttribute("aria-live"); clone.setAttribute("aria-hidden", "true");
-        clone.className = element.className;
-        Object.assign(clone.style, { position: "fixed", left: "-100000px", top: "0", height: "auto", maxHeight: "none", minHeight: "0", visibility: "hidden", overflow: "visible", pointerEvents: "none" });
-        // Each probe only rewrites this text node: inserting or removing an element anywhere restyles the whole page (the
-        // host's :has() rules), so the clone gets its children once per run, before it joins the document.
-        const words = document.createTextNode("");
-        let ran = null;
+        clone.removeAttribute("id"); clone.removeAttribute("aria-live");
+        clone.setAttribute("aria-hidden", "true"); clone.setAttribute("data-gal-measure", "subtitles");
+        // Keep a classless offscreen measurement slot (never .fork-gal-text, and never size containment on height:auto)
+        // mounted across turns/chunks so probing only mutates Text.data without element childList churn (:has() restyles).
+        clone.className = "fork-gal-measure-slot";
+        Object.assign(clone.style, { position: "fixed", left: "-100000px", top: "0", height: "auto", maxHeight: "none", minHeight: "0", margin: "0", visibility: "hidden", overflow: "visible", pointerEvents: "none" });
         function measure() {
             if (disposed || scheduled) return;
-            scheduled = forkForeground.requestAnimationFrame(function () { scheduled = 0; run(); });
+            scheduled = forkForeground.requestAnimationFrame(function () { scheduled = 0; run(false); });
         }
-        function run() {
-            if (disposed || !active) return;
+        function run(force) {
+            const state = latestRef.current;
+            if (disposed || !state || !state.active) return;
             if (!element.clientWidth) return;
+            const { film: curFilm, pages: curPages, page: curPage, theme: curTheme, limit: curLimit, hasTransition: curTrans, nearKey: curNear } = state;
             // clientWidth rounds up fractional boxes; the last glyph can then spill onto a fourth line.
-            const live = getComputedStyle(element), width = live.width;
+            const live = getComputedStyle(element), width = live.width, lineHeight = parseFloat(live.lineHeight);
+            // Without the stage stylesheet there is no fixed-height box to paginate.
+            if (!Number.isFinite(lineHeight) || lineHeight <= 0) { ran = null; return; }
+            const skinLayout = element.closest('.fork-gal-stage')?.dataset.fkSkinLayout;
+            const pageSpec = galPageLines(element, live, curFilm);
             // A run where nothing it reads has changed since the last (the observer's first call, a resize or a stage-layout that
-            // moved nothing) cuts the same cards: it stops before the clone joins the document. The transition label's room is
+            // moved nothing) cuts the same cards: it stops before probing layout. The transition label's room is
             // measured on the stage, so a page set with a transition always runs.
-            const inputs = pages.some(item => item.kind === "transition") ? null : JSON.stringify([width, pageRef.current, live.font, live.letterSpacing, live.wordBreak,
-                live.overflowWrap, live.whiteSpace, live.padding, live.boxSizing, galPageLines(element, live, film), element.closest('.fork-gal-stage')?.dataset.fkSkinLayout]);
-            if (inputs && inputs === ran) return;
+            const inputs = curTrans ? null : JSON.stringify([width, lineHeight, curPage, curFilm, curTheme || 'classic', curLimit, curNear,
+                live.font, live.letterSpacing, live.wordBreak, live.overflowWrap, live.whiteSpace, live.padding, live.boxSizing, pageSpec, skinLayout]);
+            if (!force && inputs && inputs === ran) return;
             ran = inputs;
-            clone.style.boxSizing = live.boxSizing;
-            clone.style.width = width;
-            words.data = "";
-            clone.replaceChildren(words);
-            element.parentNode.appendChild(clone);
+            if (!words) {
+                words = clone.firstChild && clone.firstChild.nodeType === 3 ? clone.firstChild : document.createTextNode("");
+                if (clone.firstChild !== words || clone.childNodes.length !== 1) clone.replaceChildren(words);
+            }
+            if (words.data !== "") words.data = "";
+            galSyncSubtitleMeasureStyle(clone.style, live, syncedStyle);
+            if (element.parentNode && clone.parentNode !== element.parentNode) element.parentNode.appendChild(clone);
             try {
-                const style = getComputedStyle(clone), lineHeight = parseFloat(style.lineHeight);
-                // Without the stage stylesheet there is no fixed-height box to paginate.
-                if (!Number.isFinite(lineHeight) || lineHeight <= 0) return;
                 // Match the visible stage: ADV art layouts do not add classic dialogue brackets.
-                const skinLayout = element.closest('.fork-gal-stage')?.dataset.fkSkinLayout;
-                const quoted = !film && (theme || 'classic') === 'classic' && (!skinLayout || skinLayout === 'box');
-                const font = [style.fontFamily, style.fontWeight, style.fontStyle, style.fontStretch, style.letterSpacing, style.lineHeight, style.wordBreak, style.overflowWrap, style.whiteSpace, style.padding, style.boxSizing, quoted].join("|");
-                const {lines, fitMax, fitMin} = galPageLines(element, style, film), near = index => Math.abs(index - pageRef.current) <= 1;
-                const labelRoom = !film && pages.some(item => item.kind === "transition") ? galInputLabelRoom(element, lineHeight * lines) : 0;
-                const fits = item => text => {
+                const quoted = !curFilm && (curTheme || 'classic') === 'classic' && (!skinLayout || skinLayout === 'box');
+                const {lines, fitMax, fitMin} = pageSpec, near = index => Math.abs(index - curPage) <= 1;
+                const labelRoom = !curFilm && curTrans ? galInputLabelRoom(element, lineHeight * lines) : 0;
+                const effective = curTrans ? getComputedStyle(element) : live;
+                if (curTrans) galSyncSubtitleMeasureStyle(clone.style, effective, syncedStyle);
+                const font = [effective.fontFamily, effective.fontWeight, effective.fontStyle, effective.fontStretch, effective.letterSpacing, effective.lineHeight, effective.wordBreak, effective.overflowWrap, effective.whiteSpace, effective.padding, effective.boxSizing, quoted].join("|");
+                // In the same box (at) a given probe string always lays out to the exact same height; cleared whenever `at` or fonts change.
+                const at = JSON.stringify([width, font, lines, labelRoom, effective.fontSize, curTheme || 'classic']), prev = layoutRef.current && layoutRef.current.at === at ? layoutRef.current : null;
+                if (probeHeights.current.at !== at) probeHeights.current = { at, map: new Map() };
+                const heights = probeHeights.current.map;
+                const measureHeight = item => text => {
                     // The real inline typewriter/cursor also occupies the line after a trailing newline.
-                    words.data = (quoted && item.kind === 'line' ? galQuoted(text, false) : text) + (/[\r\n]$/.test(text) ? "\u200b" : "");
+                    const probeText = (quoted && item.kind === 'line' ? galQuoted(text, false) : text) + (/[\r\n]$/.test(text) ? "\u200b" : "");
+                    let h = heights.get(probeText);
+                    if (h !== undefined) return h;
+                    words.data = probeText;
                     // Layout pixels ignore both dock scaling and statement rotation; a rotated AABB distorts height.
-                    return clone.offsetHeight <= lineHeight * lines + 0.5;
+                    h = clone.offsetHeight;
+                    heights.set(probeText, h);
+                    if (heights.size > 512) heights.delete(heights.keys().next().value);
+                    return h;
                 };
-                // In the same box a page keeps its cards; one whose text changed since (streaming) keeps them as galSubtitleCards' hold.
-                const at = JSON.stringify([width, font, lines, labelRoom, style.fontSize, theme || 'classic']), prev = layoutRef.current && layoutRef.current.at === at ? layoutRef.current : null;
-                const next = { pageTexts: pages.map(item => item.text), pageShown: pages.map(galShownEnd), at, theme, film, block: Math.round(lines * lineHeight * 100) / 100, cards: pages.map((item, index) => {
-                    if (!near(index)) return null;
+                const fits = item => {
+                    const heightOf = measureHeight(item), maxH = lineHeight * lines + 0.5;
+                    return text => heightOf(text) <= maxH;
+                };
+                const pageTexts = new Array(curPages.length), pageShown = new Array(curPages.length), nextCards = new Array(curPages.length);
+                let changed = !prev || prev.theme !== curTheme || prev.film !== curFilm || prev.cards.length !== curPages.length;
+                for (let index = 0; index < curPages.length; index++) {
+                    const item = curPages[index];
+                    pageTexts[index] = item.text;
+                    if (!near(index)) {
+                        pageShown[index] = prev && prev.pageTexts[index] === item.text ? prev.pageShown[index] : 0;
+                        nextCards[index] = null;
+                        if (prev && prev.cards[index] !== null) changed = true;
+                        continue;
+                    }
+                    pageShown[index] = galShownEnd(item);
                     const before = prev && prev.pageTexts[index], old = prev && prev.cards[index];
-                    if (old && before === item.text) return old;
+                    if (old && before === item.text) { nextCards[index] = old; continue; }
                     // The last chunk can also close a spoken line. Keep its displayed prefix just as on earlier chunks;
                     // settled narration still splits afresh (its unfinished sentence was held back from the reader).
-                    const extendsLine = index === pageRef.current && item.kind === "line" && before && item.text.startsWith(before);
+                    const extendsLine = index === curPage && item.kind === "line" && before && item.text.startsWith(before);
                     const hold = (item.pending || extendsLine) && old && typeof before === "string" ? galHeldCards(old, before, item.text, prev.pageShown[index]) : null;
-                    if (hold && hold.end > 0) return galSubtitleCards(item.text, fits(item), hold, limit);
-                    return cache.get(item.text, width, font + ':' + lines + ':' + labelRoom + ':' + item.kind + ':' + limit, style.fontSize, () => galSubtitleCards(item.text, fits(item), null, limit));
-                }) };
+                    const measured = hold && hold.end > 0
+                        ? galSubtitleCards(item.text, fits(item), hold, curLimit)
+                        : cache.get(item.text, width, font + ':' + lines + ':' + labelRoom + ':' + item.kind + ':' + curLimit, effective.fontSize, () => galSubtitleCards(item.text, fits(item), null, curLimit));
+                    nextCards[index] = measured;
+                    if (!old || before !== item.text || !galSameSubtitleCards(old, measured)) changed = true;
+                }
+                const block = Math.round(lines * lineHeight * 100) / 100;
+                if (!prev || prev.block !== block) changed = true;
                 // The fitted box: each card of the current page as its whole lines (min..max) and their block in px.
-                const shown = pageRef.current, own = fitMax && pages[shown] && next.cards[shown];
-                next.fit = own ? { page: shown, cards: own.map(card => {
-                    fits(pages[shown])(card.text);
-                    const count = Math.min(fitMax, Math.max(fitMin, Math.ceil((clone.offsetHeight - 0.5) / lineHeight)));
+                const own = fitMax && curPages[curPage] && nextCards[curPage];
+                const nextFit = own ? { page: curPage, cards: own.map(c => {
+                    const h = measureHeight(curPages[curPage])(c.text);
+                    const count = Math.min(fitMax, Math.max(fitMin, Math.ceil((h - 0.5) / lineHeight)));
                     return { lines: count, block: Math.round(count * lineHeight * 100) / 100 };
                 }) } : null;
+                if (!galSameSubtitleFit(prev && prev.fit, nextFit)) changed = true;
+                const next = { pageTexts, pageShown, at, theme: curTheme, film: curFilm, block, cards: nextCards, fit: nextFit };
                 layoutRef.current = next;
-                setLayout(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
-            } finally { clone.remove(); }
+                if (changed) setLayout(next);
+            } finally { if (words && words.data !== "") words.data = ""; }
         }
-        measureNow.current = run;
+        const onStageLayout = () => run(true);
+        measureNow.current = () => run(false);
         // New text is measured before paint (only the changed page costs a text layout; the rest is cached).
-        run();
+        run(false);
         const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
         if (observer) observer.observe(element);
         window.addEventListener("resize", measure);
         const stage = element.closest('.fork-gal-stage');
         // A skin, skin mode or layout change on the stage (dispatched from its layout effect, after this one in the same commit)
         // re-measures at once, so the first painted frame already has the cards of the box it paints in.
-        stage?.addEventListener('stage-layout', run);
-        const unsubscribe = typeof tavernFonts !== "undefined" ? tavernFonts.subscribe(() => Promise.resolve().then(() => { if (!disposed) { ran = null; measure(); } })) : null;
+        stage?.addEventListener('stage-layout', onStageLayout);
+        const unsubscribe = typeof tavernFonts !== "undefined" ? tavernFonts.subscribe(() => Promise.resolve().then(() => { if (!disposed) { probeHeights.current = { at: null, map: new Map() }; ran = null; measure(); } })) : null;
         const fonts = typeof document !== "undefined" && document.fonts;
         function fontLoaded() { cache.clear(); layoutRef.current = null; ran = null; measure(); }
         if (fonts) fonts.addEventListener("loadingdone", fontLoaded);
-        return () => { disposed = true; measureNow.current = null; forkForeground.cancelAnimationFrame(scheduled); clone.remove(); if (observer) observer.disconnect(); window.removeEventListener("resize", measure); stage?.removeEventListener('stage-layout', run); if (unsubscribe) unsubscribe(); if (fonts) fonts.removeEventListener("loadingdone", fontLoaded); };
-    }, [film, texts, theme, element, textScales, active, limit]);
-    // A page turn measures its new neighbourhood before paint (cached pages cost no text layout).
-    React.useLayoutEffect(function () { if (measureNow.current) measureNow.current(); }, [page]);
+        return () => { disposed = true; measureNow.current = null; forkForeground.cancelAnimationFrame(scheduled); clone.remove(); if (observer) observer.disconnect(); window.removeEventListener("resize", measure); stage?.removeEventListener('stage-layout', onStageLayout); if (unsubscribe) unsubscribe(); if (fonts) fonts.removeEventListener("loadingdone", fontLoaded); };
+    }, [element]);
+    // Local text, theme, scale or page changes measure their 3-page neighbourhood before paint without rebuilding observers or removing the probe.
+    React.useLayoutEffect(function () { if (measureNow.current) measureNow.current(); }, [film, nearKey, theme, element, textScales, active, limit, page]);
     function select(nextPage, nextCard) {
         const target = all[nextPage] && all[nextPage][nextCard];
         const source = pages[nextPage];

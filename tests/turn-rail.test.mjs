@@ -196,6 +196,30 @@ test('窄屏画紧凑刻度：贴右边，不落在页面末尾', t => {
   roomy.dispose()
 })
 
+test('侧栏收起时会话列用 transform 平移回位：过渡结束后刻度回到右边，不停在半途', async t => {
+  const narrow = page([[1, 40], [2, 140]], { narrow: true })
+  t.after(() => narrow.dom.window.close())
+  const { dom, document, scope } = narrow
+  const column = document.createElement('div')
+  scope.parentNode.insertBefore(column, scope)
+  column.appendChild(scope)
+  const rail = narrow.create(scope)
+  rail.apply()
+  const box = document.querySelector('.dsh-tavern-turn-rail')
+  const settled = (dom.window.innerWidth - 700) + 10 + 'px'
+  assert.equal(box.style.right, settled)
+  // 滑动半途量到的位置：容器整体左移了 300px。
+  scope.getBoundingClientRect = () => ({ left: -280, right: 400, top: 40, bottom: 640, width: 680, height: 600 })
+  rail.sync()
+  assert.notEqual(box.style.right, settled, '半途定位偏到中间')
+  // 过渡结束：位置回到原处，尺寸没变。
+  scope.getBoundingClientRect = () => ({ left: 20, right: 700, top: 40, bottom: 640, width: 680, height: 600 })
+  column.dispatchEvent(new dom.window.Event('transitionend', { bubbles: true }))
+  await new Promise(resolve => setTimeout(resolve, 160))
+  assert.equal(box.style.right, settled, '祖先过渡结束后重新贴回右边')
+  rail.dispose()
+})
+
 test('紧凑版最多 14 根：层数多了隔层取样，首末层总在', t => {
   const tall = page(Array.from({ length: 30 }, (_, index) => [index + 1, index * 120]), { narrow: true })
   t.after(() => tall.dom.window.close())
@@ -227,7 +251,7 @@ test('手指滑过不算点：按下后移动超过 8px 的那次点击不跳转
   rail.dispose()
 })
 
-test('跳完能撤回：目标层闪一下，点「回到刚才」回到原处', t => {
+test('跳完能撤回：目标层闪一下，点「回到刚才」回到原处', async t => {
   const { dom, document, scope, create } = page([[1, 40], [2, 140], [3, 240]])
   t.after(() => dom.window.close())
   scope.scrollTo = null // jsdom 没有元素滚动实现，走 scrollTop 分支
@@ -241,6 +265,7 @@ test('跳完能撤回：目标层闪一下，点「回到刚才」回到原处',
   scope.scrollTop = 900
   undo.click()
   assert.equal(scope.scrollTop, 480, '回到跳之前的 scrollTop')
+  await new Promise(resolve => setTimeout(resolve, 130))
   assert.equal(document.querySelector('.dsh-tavern-turn-rail-undo'), null, '撤回后自己收起')
   rail.dispose()
 })
@@ -262,6 +287,7 @@ test('窄屏要双击：第一下只选定，第二下才跳', async t => {
   doTap()
   assert.equal(narrow.scope.dataset.scrolledTo, '2', '第二下真的跳')
   assert.equal(tick.hasAttribute('data-armed'), false, '跳完清掉选定')
+  await new Promise(resolve => setTimeout(resolve, 130))
   assert.equal(narrow.document.querySelector('.dsh-tavern-turn-rail-hint'), null, '提示收起')
   rail.dispose()
 })
@@ -275,6 +301,7 @@ test('窄屏第一下选定后超时自己取消', async t => {
   tap(narrow.dom.window, tick)
   await new Promise(resolve => setTimeout(resolve, 80))
   assert.equal(tick.hasAttribute('data-armed'), false, '过时不亮')
+  await new Promise(resolve => setTimeout(resolve, 130))
   assert.equal(narrow.document.querySelector('.dsh-tavern-turn-rail-hint'), null, '提示也跟着收')
   assert.equal(narrow.scope.dataset.scrolledTo, undefined, '始终没跳')
   rail.dispose()

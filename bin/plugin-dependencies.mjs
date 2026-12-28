@@ -362,7 +362,7 @@ function tryRelinkHostDependenciesInPlace({ pluginDirectory, dependencies, finge
     removeTreeSync(linkPath)
     const target = platform === 'win32'
       ? path.resolve(directory)
-      : path.relative(path.dirname(linkPath), path.resolve(directory))
+      : path.relative(realpathSync(path.dirname(linkPath)), realpathSync(directory))
     symlinkSync(target, linkPath, platform === 'win32' ? 'junction' : 'dir')
     if (!existsSync(path.join(linkPath, 'package.json'))) return false
   }

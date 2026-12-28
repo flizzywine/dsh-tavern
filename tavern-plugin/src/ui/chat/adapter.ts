@@ -74,6 +74,10 @@ export type ChatReplyVersion = {
 export type ChatCompactionPhase = 'running' | 'failed' | 'completed' | 'ended' | 'succeeded'
 
 export type StoryRowLike = {
+  requestId?: string | null
+  key?: string
+  role?: string
+  attachments?: Array<{ url?: string; name?: string; mime?: string }>
   absoluteIndex: number
   messageUid?: string
   floorNo?: number

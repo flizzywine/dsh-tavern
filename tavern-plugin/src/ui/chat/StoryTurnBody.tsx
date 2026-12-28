@@ -325,7 +325,18 @@ export function StoryTurnBody({
       ) : null}
 
       {player ? (
-        <div className="dt-chat-content">{row.text}</div>
+        <div className="dt-chat-content"
+          data-dsh-send-session={row.requestId ? sessionId : undefined}
+          data-dsh-send-request={row.requestId || undefined}>
+          {row.attachments?.map((file, index) => {
+            if (!file.url || !/^(?:https?:|blob:|data:image\/|\/)/i.test(file.url)) return null
+            const url = resolveMediaUrl(file.url)
+            return file.mime?.startsWith('image/') || /^data:image\//i.test(url)
+              ? <img key={index} src={url} alt={file.name || '附件'} />
+              : <a key={index} href={url} target="_blank" rel="noopener noreferrer">{file.name || '附件'}</a>
+          })}
+          {row.text}
+        </div>
       ) : (
         <Stack gap={8} className="dt-chat-content">
           {row.reasoningText ? (

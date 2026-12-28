@@ -18,19 +18,131 @@
             if (typeof exit !== "function" || !nativeFullscreenElement(doc)) return Promise.resolve();
             return Promise.resolve(exit.call(doc)).catch(function () {});
         }
+        function installMobileImmersiveBars(root, header, startShown) {
+            const doc = root.ownerDocument;
+            const wake = doc.createElement("button");
+            wake.type = "button";
+            wake.className = "dsh-tavern-immersive-wake";
+            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点底部，唤回工具栏";
+            wake.setAttribute("aria-label", label);
+            let hintTimer;
+            // 提示放在滚动容器内，从底部起手也能滑动。淡出后让楼层操作重新接收点击。
+            const guide = doc.createElement("div");
+            guide.className = "dsh-tavern-immersive-guide";
+            if (!startShown) {
+                wake.setAttribute("data-hint", "");
+                hintTimer = setTimeout(() => wake.removeAttribute("data-hint"), 2600);
+                root.querySelector("[data-conversation-scroll]")?.appendChild(guide);
+            }
+            (guide.isConnected ? guide : root).appendChild(wake);
+
+            function showBars(show) {
+                // 保持阅读位置。读到末尾时跟随输入栏，否则抵消顶栏改变带来的正文位移。
+                const scroll = root.querySelector("[data-conversation-scroll]");
+                const top = scroll?.getBoundingClientRect().top;
+                const offset = scroll?.scrollTop;
+                const atEnd = scroll && scroll.scrollHeight - scroll.clientHeight - offset < 2;
+                root.dataset.dshImmersive = show ? "shown" : "hidden";
+                wake.hidden = show;
+                if (!scroll) return;
+                const anchor = offset + scroll.getBoundingClientRect().top - top;
+                scroll.scrollTop = atEnd ? scroll.scrollHeight : offset <= 0 ? 0 : anchor;
+                // 首尾无法用 scrollTop 抵消的位移，随两栏一起滑动，避免末行突然跳到输入框上方。
+                const shift = scroll.scrollTop - anchor;
+                if (show && Math.abs(shift) > 1) slideContents(scroll, shift, true);
+            }
+            // 插槽可嵌套多层 display: contents。只滑动第一层实际盒子，
+            // 让顶栏和输入座自身的安全区、键盘和弹层锚点始终量到最终坐标。
+            function slideContents(bar, shift, story = false) {
+                if (doc.documentElement.dataset.dshMotion === "reduced") return;
+                for (const child of bar.children) {
+                    if (child.hasAttribute("data-composer-seat")) continue;
+                    const display = doc.defaultView.getComputedStyle(child).display;
+                    if (display === "contents") slideContents(child, shift, story);
+                    else if (display !== "none") {
+                        const from = { translate: "0 " + shift + "px" };
+                        if (!story) from.opacity = 0;
+                        child.animate?.([from, {}], { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+                    }
+                }
+            }
+            function reveal() {
+                if (guide.isConnected) {
+                    root.appendChild(wake);
+                    guide.remove();
+                }
+                clearTimeout(hintTimer);
+                wake.removeAttribute("data-hint");
+                showBars(true);
+                slideContents(header, -32);
+                const seat = root.querySelector("[data-composer-seat]");
+                if (seat) slideContents(seat, 40);
+            }
+            // click 前浏览器可能已让编辑器失焦。第一次点正文只收键盘，不连带收起输入栏。
+            let editing = false;
+            function onPointerDown() {
+                editing = !!doc.activeElement?.matches("[data-composer-seat] :is([contenteditable], textarea, input)");
+            }
+            function onClick(event) {
+                if (editing || event.defaultPrevented || doc.getSelection()?.isCollapsed === false) return;
+                const target = event.target;
+                if (!target.closest("[data-conversation-scroll]") ||
+                    target.closest('button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], [role="menu"], [role="dialog"], [data-composer-seat], img, video, audio, iframe')) return;
+                if (wake.hidden) showBars(false);
+                else {
+                    // 提示消失后仍按相同的底部范围唤回工具栏。
+                    const box = wake.getBoundingClientRect();
+                    if (event.clientY >= box.top && event.clientY <= box.bottom) reveal();
+                }
+            }
+            wake.addEventListener("click", reveal);
+            doc.defaultView.addEventListener("pointerdown", onPointerDown, true);
+            root.addEventListener("click", onClick);
+            showBars(startShown);
+            return function () {
+                clearTimeout(hintTimer);
+                doc.defaultView.removeEventListener("pointerdown", onPointerDown, true);
+                root.removeEventListener("click", onClick);
+                wake.remove();
+                guide.remove();
+                delete root.dataset.dshImmersive;
+            };
+        }
         function installTavernImmersiveMode(button) {
             const header = button?.closest("header");
             if (!header) return { enter() {}, leave() {}, dispose() {} };
             const doc = header.ownerDocument;
             const view = doc.defaultView || (typeof window !== "undefined" ? window : null);
             const htmlClass = doc.documentElement && doc.documentElement.classList;
+            const root = header.closest?.("[data-phase]");
+            const mobile = view?.matchMedia?.(TAVERN_MOBILE_QUERY);
+            let removeBars = null;
+            let keepBarsShown = false;
+            const tabs = view?.MutationObserver && new view.MutationObserver(syncBars);
             let disposed = false, intent = 0;
             function isOn() {
                 return !!nativeFullscreenElement(doc) || !!(htmlClass && htmlClass.contains("dsh-tavern-play-fullscreen"));
             }
+            function syncBars() {
+                const on = htmlClass?.contains("dsh-tavern-play-fullscreen");
+                // 对话固定在首位，只有一个视图时没有标签行。轨迹等视图也在正文滚动容器内，
+                // 点击记录不能收起返回入口，切回对话时也保留刚才的顶栏。
+                const chat = header.querySelector?.('[data-conversation-tabs] button[role="tab"]');
+                const immersive = on && chat?.getAttribute("aria-selected") !== "false";
+                if (!immersive) keepBarsShown = on;
+                const useBars = immersive && root && (mobile?.matches || view?.DshTavernNative);
+                header.classList?.toggle("dsh-tavern-immersive-header", immersive && !useBars);
+                if (useBars) removeBars ??= installMobileImmersiveBars(root, header, keepBarsShown);
+                else if (removeBars) {
+                    removeBars();
+                    removeBars = null;
+                }
+            }
             function setOn(on) {
                 if (htmlClass) htmlClass.toggle("dsh-tavern-play-fullscreen", on);
-                header.classList?.toggle("dsh-tavern-immersive-header", on);
+                if (on) tabs?.observe(header, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-selected"] });
+                else tabs?.disconnect();
+                syncBars();
             }
             function enter() {
                 if (disposed) return;
@@ -56,11 +168,12 @@
             // its header is covered, and toggling the <html> class would restyle the whole page twice.
             let stageFullscreen = false;
             function onFsChange() {
-                const full = !!nativeFullscreenElement(doc);
+                const full = nativeFullscreenElement(doc);
+                if (full && full !== doc.documentElement) return;
                 if (full && !(htmlClass && htmlClass.contains("dsh-tavern-play-fullscreen")) && doc.documentElement?.hasAttribute("data-fork-gal-stage")) { stageFullscreen = true; return; }
                 if (!full && stageFullscreen) { stageFullscreen = false; return; }
                 stageFullscreen = false;
-                setOn(full);
+                setOn(!!full);
             }
             function onChromeEvent(event) {
                 const action = event && event.detail;
@@ -72,12 +185,14 @@
                 doc.addEventListener("webkitfullscreenchange", onFsChange);
             }
             if (view && typeof view.addEventListener === "function") view.addEventListener("dsh-tavern-play-chrome", onChromeEvent);
+            mobile?.addEventListener("change", syncBars);
             return {
                 enter: enter,
                 leave: leave,
                 dispose() {
                     disposed = true;
                     ++intent;
+                    mobile?.removeEventListener("change", syncBars);
                     setOn(false);
                     if (nativeFullscreenElement(doc) === doc.documentElement) void exitDocumentFullscreen(doc);
                     if (typeof doc.removeEventListener === "function") {
@@ -511,7 +626,7 @@
 			return parts.map(function (part, index) {
 				if (part.kind === "markdown") {
 					const partKey = "markdown:" + String(markdownOrdinal++);
-					const renderMarkdown = function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
+					const renderMarkdown = options.renderMarkdown || function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
 					const scripted = Boolean(options.scriptLayer && !options.streaming);
 					const markdown = options.plugin ? options.plugin.render(String(part.text || ""), index, renderMarkdown, scripted) : renderMarkdown(String(part.text || ""), options.scriptLayer ? index : partKey);
 					if (options.scriptLayer) {

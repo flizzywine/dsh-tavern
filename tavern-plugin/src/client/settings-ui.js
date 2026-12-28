@@ -4,6 +4,7 @@
 const STAGE_ICON_NAMES = {
     "pencil": "edit",
     "speaker": "volume",
+    "speaker-low": "volume",
     "speaker-off": "volumeMute",
     "chevron": "down",
     "chevron-left": "left",

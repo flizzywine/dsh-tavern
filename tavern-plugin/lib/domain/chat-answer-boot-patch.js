@@ -13,6 +13,27 @@ import { patchTurnUsageTimingChatSource } from './chat-turn-usage-timing.js'
 export const CHAT_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-chat'
 export const TRAJECTORY_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-trajectory'
 export const SETTINGS_MODELS_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-settings-models'
+const UI_PRIMITIVES_MODULE_ID = '@deepseek-ai/dsh-client-ui-primitives'
+
+function patchMarkdownFormulaCopy(text) {
+  const marker = '/* dsh-tavern:markdown-formula-copy */'
+  if (text.includes(marker)) return { status: 'patched', text }
+  const copy = /\bfunction\s+copyKatexAsTex\s*\(\s*[\w$]+\s*,\s*([\w$]+)\s*\)\s*\{[\s\S]{0,900}?\bconst\s+([\w$]+)\s*=\s*[\w$]+\.cloneContents\(\)\s*;\s*const\s+([\w$]+)\s*=\s*\[\.\.\.\2\.querySelectorAll\((["'`])\.katex\4\)\]\s*;\s*if\s*\(\s*\3\.length\s*===\s*0\s*\)\s*return\s*;?/g
+  const [match, duplicate] = text.matchAll(copy)
+  if (!match || duplicate) return { status: 'unmatched', text }
+  const [, root, fragment] = match
+  const end = match.index + match[0].length
+  // cloneContents keeps unselectable nodes. Remove only the code toolbar from
+  // the APK chat's formula-copy fragment before either MIME type is written.
+  const filter = `
+    ${marker}
+    if (${root}.ownerDocument.documentElement.matches('[data-dsh-native-webview="1"]')
+        && ${root}.closest('[data-chat-flow], .dsh-tavern-assistant')) {
+      for (const banner of ${fragment}.querySelectorAll('[data-code-block-banner]')) banner.remove()
+    }
+  `
+  return { status: 'applied', text: text.slice(0, end) + filter + text.slice(end) }
+}
 
 // The initial prompt for a real request belongs to that request's turn. Hoisting
 // that cell ahead of an opening turn also hoists its entire turn in the layout.
@@ -30,23 +51,84 @@ export function patchTrajectoryPromptOrder(text) {
   return patched === text ? { status: 'unmatched', text } : { status: 'applied', text: patched }
 }
 
+// Only wrap the raw tab. Overview previews and rendered Markdown share the
+// same component, and the original renderer owns image and tool navigation.
+export function patchTrajectoryRawCopy(text) {
+  const marker = '/* dsh-tavern:trajectory-raw-copy */'
+  if (text.includes(marker)) return { status: 'patched', text }
+  const raw = /(activeTab\s*===\s*["'`]raw["'`]\s*&&\s*\(0,\s*react_jsx_runtime\.jsx\)\()MarkdownRecordContent,/
+  const anchor = 'function MarkdownRecordContent('
+  const uiName = text.match(/\b_deepseek_ai_dsh_client_ui_primitives(?:_client)?\b/)?.[0]
+  if (!uiName || !raw.test(text) || ![anchor, 'function markdownSource(', 'function trajectoryRecordId(', 'react.useState'].every(part => text.includes(part))) {
+    return { status: 'unmatched', text }
+  }
+  const wrapper = `${marker}
+    function TavernRawContent(props) {
+      const { record, t } = props;
+      const cell = record.cell;
+      const ui = ${uiName};
+      const content = react.createElement(MarkdownRecordContent, props);
+      if (typeof ui.writeClipboard !== "function" || !ui.Button) return content;
+      const blocks = cell.sourceBlocks;
+      let parts;
+      if (blocks?.length && blocks.every(block => block.type === "tool-addition" || block.type === "tool-removal")) {
+        parts = [cell.inputDetail];
+      } else if (blocks?.length) {
+        parts = blocks.filter(block => !block.attachment && !block.file).map(block => block.content);
+      } else {
+        parts = cell.thinkingDetail ? [cell.thinkingDetail, cell.outputDetail] : [markdownSource(record)];
+      }
+      const values = parts.filter(value => typeof value === "string" && value.length);
+      if (!values.length) return content;
+      return react.createElement(react.Fragment, null,
+        react.createElement(TavernRawCopyButton, { key: trajectoryRecordId(cell), values, t, ui }),
+        content);
+    }
+    function TavernRawCopyButton({ values, t, ui }) {
+      const [status, setStatus] = react.useState("copy");
+      react.useEffect(() => {
+        if (status === "copy" || status === "pending") return;
+        const timer = setTimeout(() => setStatus("copy"), 1500);
+        return () => clearTimeout(timer);
+      }, [status]);
+      async function copy() {
+        setStatus("pending");
+        try {
+          const ok = await ui.writeClipboard(values.join("\\n\\n"));
+          setStatus(ok ? "copied" : "copy.failed");
+        } catch {
+          setStatus("copy.failed");
+        }
+      }
+      return react.createElement("div", { style: { display: "flex", justifyContent: "flex-end", marginBottom: 8 } },
+        react.createElement(ui.Button, { type: "button", variant: "outline", onClick: copy,
+          disabled: status === "pending", "aria-live": "polite" }, t(status === "pending" ? "copy" : status)));
+    }
+  `
+  return { status: 'applied', text: text.replace(raw, '$1TavernRawContent,').replace(anchor, () => wrapper + anchor) }
+}
+
 export function chatAnswerBootScript() {
   return `(function () {
   var CHAT_ID = ${JSON.stringify(CHAT_UI_MODULE_ID)}
   var TRAJECTORY_ID = ${JSON.stringify(TRAJECTORY_UI_MODULE_ID)}
   var SETTINGS_MODELS_ID = ${JSON.stringify(SETTINGS_MODELS_UI_MODULE_ID)}
+  var UI_PRIMITIVES_ID = ${JSON.stringify(UI_PRIMITIVES_MODULE_ID)}
   var patchChatSource = ${patchChatSource.toString()}
   var patchReasoningChatSource = ${patchReasoningChatSource.toString()}
   var patchSettingsModelsSource = ${patchSettingsModelsSource.toString()}
   var patchToolReplyStreamChatSource = ${patchToolReplyStreamChatSource.toString()}
   var patchTurnUsageTimingChatSource = ${patchTurnUsageTimingChatSource.toString()}
   var patchTrajectoryPromptOrder = ${patchTrajectoryPromptOrder.toString()}
+  var patchTrajectoryRawCopy = ${patchTrajectoryRawCopy.toString()}
+  var patchMarkdownFormulaCopy = ${patchMarkdownFormulaCopy.toString()}
   function patchFactory(id, factory) {
     try {
       var source = String(factory)
       var changed = false
-      var patches = id === TRAJECTORY_ID ? [patchTrajectoryPromptOrder]
+      var patches = id === TRAJECTORY_ID ? [patchTrajectoryPromptOrder, patchTrajectoryRawCopy]
         : id === SETTINGS_MODELS_ID ? [patchSettingsModelsSource]
+        : id === UI_PRIMITIVES_ID ? [patchMarkdownFormulaCopy]
         : [patchChatSource, patchReasoningChatSource, patchToolReplyStreamChatSource, patchTurnUsageTimingChatSource]
       for (var patch of patches) {
         var result = patch(source)
@@ -62,7 +144,10 @@ export function chatAnswerBootScript() {
   }
   function installed(load) {
     return function (registration) {
-      if (registration && (registration.id === CHAT_ID || registration.id === TRAJECTORY_ID || registration.id === SETTINGS_MODELS_ID) && typeof registration.factory === 'function') {
+      if (registration && typeof registration.factory === 'function'
+          && (registration.id === CHAT_ID || registration.id === TRAJECTORY_ID
+            || registration.id === SETTINGS_MODELS_ID
+            || (registration.id === UI_PRIMITIVES_ID && !registration.chunk && window.DshTavernNative))) {
         var factory = patchFactory(registration.id, registration.factory)
         if (factory !== registration.factory) registration = Object.assign({}, registration, { factory: factory })
       }

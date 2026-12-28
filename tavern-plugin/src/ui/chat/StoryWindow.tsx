@@ -67,7 +67,7 @@ export function StoryWindow({ items, check, follow }: {
     {items.map(({ row, body }, i) => {
       const key = row.messageUid || row.absoluteIndex
       const show = !enabled || i >= items.length - 3 || (i >= range[0] && i <= range[1])
-      return <div key={key} className="dt-chat-row" data-pos={i}
+      return <div key={key} className="dt-chat-row" data-pos={i} data-story-row="" data-row-key={row.key ?? String(key)}
         data-index={show ? undefined : row.absoluteIndex} data-floor={show ? undefined : row.floorNo}
         style={show ? undefined : { height: heights.current.get(key) ?? 160 }}>
         {show && <>{check(row)}{body}</>}

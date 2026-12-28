@@ -1,0 +1,20 @@
+{
+  "name": "dsh-tavern-pure-writer",
+  "displayName": "白手套",
+  "version": "0.2.28",
+  "description": "白手套 Agent 查询写作资料，酒馆自动将自然语言回执交给前台 Agent。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "client.js", "cordis.patch.yml"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web", "inject": ["dsh-tavern-plugin", "dsh-better-sidebar"] },
+    "compatibility": { "tavernApiVersion": 8 }
+  },
+  "license": "AGPL-3.0-only"
+}

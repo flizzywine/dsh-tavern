@@ -160,6 +160,11 @@ function createAssetPackUI(React, {libraryOnly=false, DecisionModelField, VoiceP
   const KIND_TAB_LABELS = {skins:(globalThis.__dshTavernT?.("assetPackUi.cd5778ae") ?? "皮肤")};
   const clone = value => JSON.parse(JSON.stringify(value));
   const errorText = (error, fallback) => playerErrorText(error, {fallback});
+  function targetSaveError(target, message) {
+    if (!target) return message;
+    const detail = target + ' · ' + message;
+    return globalThis.__dshTavernT?.('common.1a1cb2ff', { p0: detail }) ?? '保存失败：' + detail;
+  }
   // no grey helper text (panel-ui-design.md §一.5). Help is the one place explanations live: a small
   // 「?」 button whose tooltip shows on hover / keyboard focus and toggles on click or tap; Esc or an outside tap closes.
   // In the client the shared HelpTip is injected (viewport-placed popover, same look as the settings pages);

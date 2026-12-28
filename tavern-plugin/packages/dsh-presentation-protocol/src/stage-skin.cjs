@@ -707,7 +707,7 @@ const skinArtShape = skinObject({
     // bottom = the image's bottom margin on the screen; text = column left, right and the text block's vertical centre;
     // font = body text size; lines = lines per page; cue = the page cue's centre x, resting bottom y and height; rise = its bob.
     // images.narration: the box image for narration pages (no speaker), else plain.
-    textbox:value => skinObject({images:skinObject({plain:skinImage,left:skinImage,center:skinImage,right:skinImage,narration:skinImage},['plain']),body:skinArray(skinNumber(0,4096),4,4),
+    textbox:value => skinObject({opacity:skinNumber(0,1),images:skinObject({plain:skinImage,left:skinImage,center:skinImage,right:skinImage,narration:skinImage},['plain']),body:skinArray(skinNumber(0,4096),4,4),
         // cue inline: the page cue (next image, else the cursor) follows the page's last glyph instead of a fixed place.
         // controls (§18 E2): the quick menu row on the box image - its right edge x, top y, each control size px square, gap
         // apart (the quickMenu.icons; hide / back only with an icon of their own). slice (§13 narrow): the edges [top, right,

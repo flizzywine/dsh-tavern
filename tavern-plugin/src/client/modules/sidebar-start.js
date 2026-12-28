@@ -420,18 +420,11 @@ function readTavernDockTabInfo(tab) {
   title = parts.join(" ").trim() || String(titleHost.textContent || "").trim();
  }
  if (!title) title = String((typeof tab.getAttribute === "function" && tab.getAttribute("aria-label")) || tab.textContent || "").trim() || (globalThis.__dshTavernT?.("sidebarStart.mobileTabsTitle") ?? "标签页");
- const statusIcon = tab.querySelector(".fork-status-tab-icon[data-state]");
- const rawState = statusIcon && typeof statusIcon.getAttribute === "function" ? String(statusIcon.getAttribute("data-state") || "") : "";
- const state = rawState === "error" || rawState === "running" ? rawState : "";
  const closeBtn = tab.querySelector("[data-dockkit-tab-close]");
- const closable = Boolean(closeBtn && !closeBtn.disabled);
  return {
-  tab,
-  title,
-  active: typeof tab.getAttribute === "function" && tab.getAttribute("aria-selected") === "true",
-  state,
-  closable,
-  closeBtn: closable ? closeBtn : null,
+  tab, title, id: tab.getAttribute("data-dockkit-tab"),
+  active: tab.getAttribute("aria-selected") === "true",
+  closeBtn: closeBtn && !closeBtn.disabled ? closeBtn : null,
  };
 }
 const TAVERN_TAB_OVERFLOW_THRESHOLD_PX = 2, TAVERN_TAB_SWITCHER_MIN_COUNT = 3;
@@ -466,267 +459,172 @@ function isOpaqueDockTabColor(color) {
 function installTavernPhoneTabStrip(options) {
  const view = options.view, doc = options.doc, narrow = options.narrow;
  if (!view || !doc || typeof doc.querySelectorAll !== "function") return () => {};
- let disposed = false, rafId = 0, syncTimer = 0, pendingAnimate = false;
- const stripStates = new Map(); // strip -> { tabsEl, switcherBtn, onScroll, resizeObserver, sliding }
- let openPopover = null; // { strip, backdrop, popover, listEl, titleEl, addBtn }
- const leavingNodes = new Set(); // { node, timer, onEnd }
- function isReducedMotion() {
-  return Boolean(doc.documentElement && typeof doc.documentElement.getAttribute === "function" && doc.documentElement.getAttribute("data-dsh-motion") === "reduced");
+ let disposed = false, rafId = 0, pendingAnimate = false;
+ const stripStates = new Map();
+ // DockKit mounts a fresh strip under the selected body on every tab switch.
+ // Keep the page order and undo with the pane, never with a particular strip node.
+ const phoneDocks = new Map();
+ const panel = options.panel;
+ const limit = 4;
+ const isNarrow = () => Boolean(narrow && narrow.matches);
+ const text = (key, fallback) => globalThis.__dshTavernT?.(key) ?? fallback;
+ function currentStrip(strip) {
+  const owner = strip.closest("[data-sidebar-right-panel]");
+  return isNarrow() && owner?.hasAttribute("data-sidebar-right-open") && owner.getAttribute("data-sidebar-right-open") !== "false"
+   && (!panel || owner.getAttribute("data-sidebar-right-session") === tavernPanelSessionId(panel));
  }
- function finishLeaving(entry) {
-  if (!entry) return;
-  leavingNodes.delete(entry);
-  if (entry.timer) { try { view.clearTimeout(entry.timer); } catch (_) {} entry.timer = 0; }
-  if (entry.onEnd && typeof entry.node.removeEventListener === "function") {
-   try { entry.node.removeEventListener("animationend", entry.onEnd); } catch (_) {}
+ function clearNotice(state) {
+  view.clearTimeout(state.timer);
+  state.notice?.remove();
+  state.notice = null;
+ }
+ function notice(strip, state, message, undo) {
+  clearNotice(state);
+  const bar = doc.createElement("div");
+  bar.className = "dsh-dock-notice";
+  bar.setAttribute("role", "status");
+  const label = doc.createElement("span");
+  label.textContent = message;
+  bar.appendChild(label);
+  if (undo) {
+   const btn = doc.createElement("button");
+   btn.type = "button";
+   btn.textContent = text("common.9fcefd8d", "撤销");
+   btn.onclick = () => {
+    clearNotice(state);
+    if (currentStrip(state.strip)) undo();
+   };
+   bar.appendChild(btn);
+   state.timer = view.setTimeout(() => clearNotice(state), 5000);
   }
-  try { entry.node.remove(); } catch (_) {}
+  strip.appendChild(bar);
+  state.notice = bar;
  }
- function flushLeaving() {
-  for (const entry of [...leavingNodes]) finishLeaving(entry);
- }
- function removeWithExit(node) {
-  if (!node) return;
-  if (disposed || isReducedMotion() || typeof node.setAttribute !== "function") {
-   try { node.remove(); } catch (_) {}
-   return;
-  }
-  node.setAttribute("data-leaving", "true");
-  const entry = { node, timer: 0, onEnd: null };
-  entry.onEnd = event => {
-   if (event && event.target !== node) return;
-   finishLeaving(entry);
-  };
-  if (typeof node.addEventListener === "function") node.addEventListener("animationend", entry.onEnd);
-  entry.timer = view.setTimeout(() => finishLeaving(entry), 150);
-  leavingNodes.add(entry);
- }
- const tTabsTitle = () => globalThis.__dshTavernT?.("sidebarStart.mobileTabsTitle") ?? "标签页";
- const tTabsAria = count => globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebarStart.mobileTabsAria", { p0: count }) : `已打开 ${count} 个标签页`;
- const tNewTab = () => globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建";
- const tCloseTab = () => globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭";
- const backGuard = createTavernPhonePanelBackGuard({
-  view,
-  doc,
-  stateKey: "dshTavernTabPopover",
-  isOpen: () => Boolean(openPopover),
-  collapse: () => { closePopover(false); },
-  shouldBlockArm: () => false,
-  shouldIgnorePop: () => false,
- });
- function isNarrow() {
-  return Boolean(narrow && narrow.matches);
- }
- function createChevronSvg() {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = doc.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 12 12");
-  svg.setAttribute("aria-hidden", "true");
-  const path = doc.createElementNS(ns, "path");
-  path.setAttribute("d", "M2.5 4.25L6 7.75L9.5 4.25");
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.6");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  svg.appendChild(path);
-  return svg;
- }
- function createCloseSvg() {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = doc.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 12 12");
-  svg.setAttribute("width", "12");
-  svg.setAttribute("height", "12");
-  svg.setAttribute("aria-hidden", "true");
-  const path = doc.createElementNS(ns, "path");
-  path.setAttribute("d", "M3 3L9 9M9 3L3 9");
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.6");
-  path.setAttribute("stroke-linecap", "round");
-  svg.appendChild(path);
-  return svg;
- }
- function closePopover(restoreFocus = false) {
-  if (!openPopover) return;
-  const { strip, backdrop, popover } = openPopover;
-  openPopover = null;
-  if (typeof backdrop.removeAttribute === "function") backdrop.removeAttribute("data-dsh-mobile-tab-backdrop");
-  if (typeof popover.removeAttribute === "function") {
-   popover.removeAttribute("data-dsh-mobile-tab-popover");
-   popover.removeAttribute("role");
-   popover.removeAttribute("aria-modal");
-  }
-  if (backdrop.style) backdrop.style.pointerEvents = "none";
-  if (popover.style) popover.style.pointerEvents = "none";
-  removeWithExit(backdrop);
-  removeWithExit(popover);
-  const st = stripStates.get(strip);
-  if (st && st.switcherBtn) {
-   st.switcherBtn.setAttribute("aria-expanded", "false");
-   if (restoreFocus && typeof st.switcherBtn.focus === "function") {
-    try { st.switcherBtn.focus(); } catch (_) {}
+ // Reopen through the owner so resource cleanup, deduplication and persisted layout stay in sync.
+ function closePages(strip, state, removed, replacement) {
+  const session = tavernPanelSessionId(panel);
+  const paneId = strip.getAttribute("data-dockkit-strip");
+  const last = !replacement && state.pages.length === 1;
+  const previousId = replacement ? state.beforeAdd : removed[0].id;
+  const order = state.order.filter(id => id !== replacement);
+  // Closing a sole tab also collapses DockKit. Replace it with the guide in one operation.
+  if (last && !state.guide) panel.openTab("guide", { replaceTab: removed[0].id });
+  else for (const page of removed) panel.close(page.id);
+  if (removed.some(({ record }) => !record || record.contentId.startsWith("sidebar://" + record.kind + "/content/"))) return;
+  const after = panel.active()?.id;
+  const names = removed.map(page => page.title).join("、");
+  const message = replacement
+   ? globalThis.__dshTavernT?.("sidebarStart.autoClosed", { p0: names }) ?? `已自动关闭「${names}」`
+   : globalThis.__dshTavernT?.("sidebarStart.closed", { p0: names }) ?? `已关闭「${names}」`;
+  notice(strip, state, message, () => {
+   if (session !== tavernPanelSessionId(panel) || after !== panel.active()?.id) return;
+   let replaceTab = replacement || (last ? state.guide?.id : undefined);
+   // Reopened tabs have new ids. Restore both the strip slots and opening order,
+   // including the case where the selected page itself was the oldest one.
+   const restored = new Map();
+   for (const { id, slot, record: { kind, contentId } } of removed.slice().sort((a, b) => a.slot - b.slot)) {
+    if (contentId.startsWith("dsh-resource://")) panel.openResource(contentId, { paneId, replaceTab, kind, revealIfOpened: false });
+    else panel.openTab(kind, { paneId, replaceTab });
+    replaceTab = undefined;
+    const opened = panel.active();
+    if (opened?.kind !== kind) return;
+    restored.set(id, opened.id);
+    // Use the same placement action as a strip drag when available in the host.
+    panel.actionsFor?.(session)?.placeTab?.(session, opened.id, paneId, slot);
    }
-  }
-  backGuard.sync();
- }
- function positionPopover(strip, popover) {
-  try {
-   const rect = strip.getBoundingClientRect();
-   const vh = (view.visualViewport && view.visualViewport.height) || view.innerHeight || 640;
-   const top = Math.max(8, Math.min(Math.round(rect.bottom + 6), Math.max(8, vh - 160)));
-   popover.style.top = `${top}px`;
-   popover.style.maxHeight = `${Math.max(140, Math.min(380, Math.round(vh - top - 12)))}px`;
-  } catch (_) {
-   popover.style.top = "52px";
-  }
- }
- function renderPopoverList() {
-  if (!openPopover) return;
-  const { strip, popover, listEl, titleEl, addBtn } = openPopover;
-  if (!strip.isConnected || !isNarrow()) { closePopover(false); return; }
-  const rightPanel = typeof strip.closest === "function" ? strip.closest("[data-sidebar-right-panel]") : null;
-  if (rightPanel && (!rightPanel.hasAttribute("data-sidebar-right-open") || rightPanel.getAttribute("data-sidebar-right-open") === "false")) {
-   closePopover(false);
-   return;
-  }
-  const tabsEl = strip.querySelector("[data-dockkit-strip-tabs]");
-  const tabs = tabsEl ? Array.from(tabsEl.querySelectorAll('[role="tab"]')) : [];
-  if (tabs.length <= 1) { closePopover(false); return; }
-  positionPopover(strip, popover);
-  titleEl.textContent = `${tTabsTitle()} (${tabs.length})`;
-  const hostAdd = strip.querySelector("[data-dockkit-add-tab]");
-  addBtn.hidden = !hostAdd;
-  listEl.textContent = "";
-  for (const tab of tabs) {
-   const info = readTavernDockTabInfo(tab);
-   if (!info) continue;
-   const row = doc.createElement("div");
-   row.className = "dsh-tavern-mobile-tab-item";
-   row.setAttribute("role", "listitem");
-   if (info.active) row.setAttribute("data-active", "true");
-   const mainBtn = doc.createElement("button");
-   mainBtn.type = "button";
-   mainBtn.className = "dsh-tavern-mobile-tab-item-main";
-   mainBtn.setAttribute("aria-current", info.active ? "page" : "false");
-   if (info.state === "error" || info.state === "running") {
-    const stateEl = doc.createElement("span");
-    stateEl.className = "dsh-tavern-mobile-tab-item-state";
-    stateEl.setAttribute("data-state", info.state);
-    stateEl.setAttribute("aria-hidden", "true");
-    if (info.state === "error") stateEl.textContent = "!";
-    mainBtn.appendChild(stateEl);
-   } else {
-    const dot = doc.createElement("span");
-    dot.className = "dsh-tavern-mobile-tab-item-dot";
-    dot.setAttribute("aria-hidden", "true");
-    mainBtn.appendChild(dot);
-   }
-   const labelEl = doc.createElement("span");
-   labelEl.className = "dsh-tavern-mobile-tab-item-label";
-   labelEl.textContent = info.title;
-   mainBtn.appendChild(labelEl);
-   mainBtn.addEventListener("click", () => {
-    closePopover(false);
-    try { info.tab.click(); } catch (_) {}
-    try { info.tab.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); }
-    catch (_) { try { info.tab.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (_) {} }
-    scheduleSync();
-   });
-   row.appendChild(mainBtn);
-   if (info.closable && info.closeBtn) {
-    const closeBtn = doc.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "dsh-tavern-mobile-tab-item-close";
-    closeBtn.setAttribute("aria-label", `${tCloseTab()} ${info.title}`);
-    closeBtn.appendChild(createCloseSvg());
-    closeBtn.addEventListener("click", event => {
-     event.stopPropagation();
-     try { info.closeBtn.click(); } catch (_) {}
-     scheduleSync(true);
-    });
-    row.appendChild(closeBtn);
-   }
-   listEl.appendChild(row);
-  }
- }
- function togglePopover(strip) {
-  if (openPopover && openPopover.strip === strip) { closePopover(true); return; }
-  closePopover(false);
-  flushLeaving();
-  if (!isNarrow() || !doc.body) return;
-  const backdrop = doc.createElement("div");
-  backdrop.className = "dsh-tavern-mobile-tab-backdrop";
-  backdrop.setAttribute("data-dsh-mobile-tab-backdrop", "true");
-  backdrop.setAttribute("data-swipe-ignore", "true");
-  backdrop.addEventListener("click", () => closePopover(false));
-  const popover = doc.createElement("div");
-  popover.className = "dsh-tavern-mobile-tab-popover";
-  popover.setAttribute("data-dsh-mobile-tab-popover", "true");
-  popover.setAttribute("data-swipe-ignore", "true");
-  popover.setAttribute("role", "dialog");
-  popover.setAttribute("aria-modal", "true");
-  popover.setAttribute("aria-label", tTabsTitle());
-  const head = doc.createElement("div");
-  head.className = "dsh-tavern-mobile-tab-popover-head";
-  const titleEl = doc.createElement("span");
-  titleEl.className = "dsh-tavern-mobile-tab-popover-title";
-  const addBtn = doc.createElement("button");
-  addBtn.type = "button";
-  addBtn.className = "dsh-tavern-mobile-tab-popover-add";
-  addBtn.textContent = `+ ${tNewTab()}`;
-  addBtn.addEventListener("click", () => {
-   const hostAdd = strip.querySelector("[data-dockkit-add-tab]");
-   closePopover(false);
-   if (hostAdd && typeof hostAdd.click === "function") {
-    try { hostAdd.click(); } catch (_) {}
-   }
+   state.order = order.map(id => restored.get(id) ?? id);
+   if (previousId) panel.focus(restored.get(previousId) ?? previousId);
   });
-  head.appendChild(titleEl);
-  head.appendChild(addBtn);
-  const listEl = doc.createElement("div");
-  listEl.className = "dsh-tavern-mobile-tab-popover-list";
-  listEl.setAttribute("role", "list");
-  popover.appendChild(head);
-  popover.appendChild(listEl);
-  doc.body.appendChild(backdrop);
-  doc.body.appendChild(popover);
-  openPopover = { strip, backdrop, popover, listEl, titleEl, addBtn };
-  const st = stripStates.get(strip);
-  if (st && st.switcherBtn) st.switcherBtn.setAttribute("aria-expanded", "true");
-  renderPopoverList();
-  backGuard.sync();
  }
- function ensureSwitcherButton(strip, state) {
-  if (state.switcherBtn && state.switcherBtn.parentElement === strip) return state.switcherBtn;
-  const existing = strip.querySelector(":scope > [data-dsh-mobile-tab-switcher]");
-  if (existing) { state.switcherBtn = existing; return existing; }
-  const btn = doc.createElement("button");
-  btn.type = "button";
-  btn.setAttribute("data-dsh-mobile-tab-switcher", "true");
-  btn.setAttribute("data-swipe-ignore", "true");
-  btn.setAttribute("aria-haspopup", "dialog");
-  btn.setAttribute("aria-expanded", "false");
-  btn.hidden = true;
-  const countSpan = doc.createElement("span");
-  countSpan.className = "dsh-tavern-mobile-tab-count";
-  btn.appendChild(countSpan);
-  btn.appendChild(createChevronSvg());
-  btn.addEventListener("click", event => {
+ function cancelStart(state) {
+  const previous = state.pages.find(p => p.id === state.beforeAdd) || state.pages.at(-1);
+  if (previous) previous.tab.click();
+ }
+ function installActions(strip, state) {
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.setAttribute("data-swipe-ignore", "true");
+  button.onclick = event => {
    event.stopPropagation();
-   togglePopover(strip);
-  });
-  strip.appendChild(btn);
-  state.switcherBtn = btn;
-  return btn;
+   if (!state.guide?.active) {
+    state.beforeAdd = state.pages.find(p => p.active)?.id;
+    (state.guide?.tab || strip.querySelector("[data-dockkit-add-tab]"))?.click();
+   } else if (state.pages.length) cancelStart(state);
+   else {
+    const pane = strip.closest("[data-dockkit-pane]") || strip.parentElement;
+    pane.querySelector(".dsh-tavern-start-search")?.focus();
+   }
+  };
+  strip.appendChild(button);
+  state.action = button;
+  function onClick(event) {
+   if (event.target.closest(".dsh-dock-notice")) return;
+   clearNotice(state);
+   if (!currentStrip(strip)) return;
+   const close = event.target.closest("[data-dockkit-tab-close]");
+   const page = close && state.pages?.find(p => p.closeBtn === close);
+   if (close && page && panel) {
+    event.stopPropagation();
+    event.preventDefault();
+    closePages(strip, state, [page]);
+   } else if (event.target.closest("[data-sidebar-right-toggle]") && state.guide?.active && state.pages.length) {
+    cancelStart(state);
+   }
+  }
+  strip.addEventListener("click", onClick, true);
+  return () => {
+   strip.removeEventListener("click", onClick, true);
+   button.remove();
+  };
+ }
+ function syncActions(strip, state, infos) {
+  const records = panel?.tabsIn?.(tavernPanelSessionId(panel)) || [];
+  for (const info of infos) info.record = records.find(item => item.id === info.id);
+  const guide = infos.find(info => info.record ? info.record.kind === "guide" :
+   info.tab.hasAttribute("data-dockkit-tab-quiet") || [text("common.79cc871c", "开始"), "开始", "Start"].includes(info.title));
+  // Seed from the saved strip, then append only new ids. Focus and drags do not
+  // make an old tab younger. Undo supplies the original order with remapped ids.
+  const pages = infos.filter(info => info !== guide);
+  pages.forEach((page, slot) => { page.slot = slot; });
+  const prev = state.order;
+  if (prev) {
+   const rank = new Map(prev.map((id, i) => [id, i]));
+   pages.sort((a, b) => (rank.get(a.id) ?? prev.length) - (rank.get(b.id) ?? prev.length));
+  }
+  state.order = pages.map(p => p.id);
+  state.pages = pages;
+  state.guide = guide;
+  for (const info of infos) info.tab.toggleAttribute("data-dsh-temp-guide", info === guide && pages.length > 0);
+  const mode = !guide?.active ? "add" : pages.length ? "cancel" : "search";
+  const label = mode === "add" ? text("common.0cda8d1c", "新建") : mode === "cancel" ? text("common.4d0b4688", "取消") : text("common.f0409080", "搜索");
+  const button = state.action;
+  if (button.dataset.dshDockAction !== mode) button.dataset.dshDockAction = mode;
+  if (button.textContent !== label) button.textContent = label;
+  const back = strip.querySelector("[data-sidebar-right-toggle]");
+  const backLabel = text("common.11d02415", "返回");
+  if (back && back.dataset.dshDockLabel !== backLabel) back.dataset.dshDockLabel = backLabel;
+  const open = currentStrip(strip);
+  if (!open || (state.mode === "cancel" && mode !== "cancel")) clearNotice(state);
+  state.mode = mode;
+  if (!open) return;
+  if (mode === "cancel" && pages.length >= limit && !state.notice) {
+   const names = pages.slice(0, pages.length - limit + 1).map(p => p.title).join("、");
+   notice(strip, state, globalThis.__dshTavernT?.("sidebarStart.willClose", { p0: names }) ?? `新开标签会关闭最早打开的「${names}」`);
+  }
+  // Revealing a page already in the pane leaves the temporary guide behind in DockKit.
+  if (guide && !guide.active && pages.length && prev && state.beforeAdd) panel?.close(guide.id);
+  // A restored desktop layout or a resize alone must never discard existing pages.
+  if (!prev || !panel || pages.length <= limit) return;
+  const added = pages.find(p => p.active && !prev.includes(p.id));
+  if (!added) return;
+  const victims = pages.filter(p => !p.active && p.closeBtn).slice(0, pages.length - limit);
+  if (victims.length) closePages(strip, state, victims, added.id);
  }
  function cleanupStrip(strip, state) {
-  if (openPopover && openPopover.strip === strip) closePopover(false);
+  clearPhoneDock(strip, state);
   if (state.tabsEl && state.onScroll) state.tabsEl.removeEventListener("scroll", state.onScroll);
   if (state.resizeObserver) { try { state.resizeObserver.disconnect(); } catch (_) {} }
   if (state.sliding) { try { state.sliding.dispose(); } catch (_) {} state.sliding = null; }
-  if (state.switcherBtn) { try { state.switcherBtn.remove(); } catch (_) {} }
   stripStates.delete(strip);
  }
  function createDockSliding(strip, tabsEl) {
@@ -779,12 +677,101 @@ function installTavernPhoneTabStrip(options) {
    },
   });
  }
+ function clearPhoneDock(strip, state) {
+  strip.removeAttribute("data-dsh-phone-dock");
+  for (const tab of strip.querySelectorAll("[data-dsh-tab-label]")) tab.removeAttribute("data-dsh-tab-label");
+  strip.querySelector("[data-sidebar-right-toggle]")?.removeAttribute("data-dsh-dock-label");
+  for (const tab of strip.querySelectorAll("[data-dsh-temp-guide]")) tab.removeAttribute("data-dsh-temp-guide");
+  state.stopActions?.();
+  state.stopPreview?.();
+  state.stopPreview = null;
+  state.active = null;
+ }
+ function installPreview(strip) {
+  let timer, tip, origin, held;
+  function clear() {
+   view.clearTimeout(timer);
+   tip?.remove();
+   tip = origin = null;
+  }
+  function down(event) {
+   clear();
+   held = null;
+   const tab = event.target.closest('[role="tab"]');
+   if (!tab || event.target.closest("[data-dockkit-tab-close]") || event.button !== 0 || !event.isPrimary) return;
+   origin = event;
+   timer = view.setTimeout(() => {
+    if (!tab.isConnected) return;
+    held = tab;
+    tip = doc.createElement("div");
+    tip.className = "dsh-tavern-mobile-tab-preview";
+    tip.textContent = readTavernDockTabInfo(tab).title;
+    doc.body.appendChild(tip);
+    const box = tab.getBoundingClientRect();
+    tip.style.left = Math.max(6, Math.min(view.innerWidth - tip.offsetWidth - 6, box.left + (box.width - tip.offsetWidth) / 2)) + "px";
+    tip.style.top = Math.max(0, box.top - tip.offsetHeight - 6) + "px";
+   }, 440);
+  }
+  function move(event) {
+   if (origin && Math.hypot(event.clientX - origin.clientX, event.clientY - origin.clientY) > 9) clear();
+  }
+  function up() {
+   view.clearTimeout(timer);
+   origin = null;
+   if (tip) timer = view.setTimeout(clear, 850);
+  }
+  function click(event) {
+   if (held && held.contains(event.target) && event.detail) {
+    event.preventDefault();
+    event.stopPropagation();
+    held = null;
+   }
+  }
+  function context(event) {
+   if (event.target.closest('[role="tab"]')) event.preventDefault();
+  }
+  const handlers = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: clear, pointerleave: up, contextmenu: context, click };
+  for (const [name, fn] of Object.entries(handlers)) strip.addEventListener(name, fn, true);
+  return () => {
+   clear();
+   for (const [name, fn] of Object.entries(handlers)) strip.removeEventListener(name, fn, true);
+  };
+ }
+ function syncPhoneDock(strip, state, tabs) {
+  if (!state.stopPreview) {
+   strip.setAttribute("data-dsh-phone-dock", "");
+   state.stopPreview = installPreview(strip);
+   const key = JSON.stringify([strip.closest("[data-sidebar-right-panel]").getAttribute("data-sidebar-right-session"), strip.getAttribute("data-dockkit-strip")]);
+   const dock = phoneDocks.get(key) || {};
+   phoneDocks.set(key, dock);
+   dock.strip = strip;
+   state.dock = dock;
+   state.stopActions = installActions(strip, dock);
+   if (dock.notice) strip.appendChild(dock.notice);
+  }
+  const infos = tabs.map(readTavernDockTabInfo);
+  syncActions(strip, state.dock, infos);
+  const labels = tavernPhoneTabLabels(infos);
+  const titles = new Set(infos.map(info => info.title));
+  for (const [i, tab] of tabs.entries()) {
+   if (tab.getAttribute("data-dsh-tab-label") !== labels[i]) tab.setAttribute("data-dsh-tab-label", labels[i]);
+  }
+  const pane = strip.closest("[data-dockkit-pane]") || strip.parentElement;
+  for (const card of pane.querySelectorAll(".dsh-tavern-start-card[data-start-label]")) {
+   card.toggleAttribute("data-tab-open", titles.has(card.getAttribute("data-start-label")));
+  }
+  const active = infos.find(info => info.active)?.tab;
+  if (active && state.active !== active && state.tabsEl.clientWidth) {
+   active.scrollIntoView({ inline: "nearest", block: "nearest" });
+   state.active = active;
+  }
+ }
  function syncOneStrip(strip, allowAnimate) {
   const tabsEl = strip.querySelector("[data-dockkit-strip-tabs]");
   if (!tabsEl) return;
   let state = stripStates.get(strip);
   if (!state) {
-   state = { tabsEl: null, switcherBtn: null, onScroll: null, resizeObserver: null, sliding: null };
+   state = { tabsEl: null, onScroll: null, resizeObserver: null, sliding: null };
    stripStates.set(strip, state);
   }
   if (state.tabsEl !== tabsEl) {
@@ -795,34 +782,17 @@ function installTavernPhoneTabStrip(options) {
    state.onScroll = () => { syncTavernStripFade(tabsEl); };
    tabsEl.addEventListener("scroll", state.onScroll, { passive: true });
    if (typeof view.ResizeObserver === "function") {
-    state.resizeObserver = new view.ResizeObserver(() => { scheduleSync(false, false); });
+    state.resizeObserver = new view.ResizeObserver(() => { scheduleSync(false); });
     state.resizeObserver.observe(tabsEl);
     state.resizeObserver.observe(strip);
    }
    state.sliding = createDockSliding(strip, tabsEl);
   }
   const tabs = Array.from(tabsEl.querySelectorAll('[role="tab"]'));
-  const overflow = syncTavernStripFade(tabsEl);
-  const inRightPanel = Boolean(strip.closest && strip.closest("[data-sidebar-right-panel]"));
-  const shouldShow = inRightPanel && isNarrow() && (tabs.length >= TAVERN_TAB_SWITCHER_MIN_COUNT || (tabs.length >= 2 && overflow));
-  if (shouldShow) {
-   const btn = ensureSwitcherButton(strip, state);
-   const countEl = btn.querySelector(".dsh-tavern-mobile-tab-count");
-   const nextCount = String(tabs.length);
-   if (countEl && countEl.textContent !== nextCount) countEl.textContent = nextCount;
-   const nextAria = tTabsAria(tabs.length);
-   if (btn.getAttribute("aria-label") !== nextAria) btn.setAttribute("aria-label", nextAria);
-   if (btn.hidden) btn.hidden = false;
-   // 显示按钮后横宽可能略微收窄，复检一次边缘渐隐。
-   syncTavernStripFade(tabsEl);
-  } else {
-   if (state.switcherBtn && !state.switcherBtn.hidden) state.switcherBtn.hidden = true;
-   if (!isNarrow() && state.switcherBtn) {
-    try { state.switcherBtn.remove(); } catch (_) {}
-    state.switcherBtn = null;
-   }
-   if (openPopover && openPopover.strip === strip) closePopover(false);
-  }
+  const mobile = isNarrow() && strip.closest("[data-sidebar-right-panel]");
+  if (!mobile && state.stopPreview) clearPhoneDock(strip, state);
+  if (mobile) syncPhoneDock(strip, state, tabs);
+  syncTavernStripFade(tabsEl);
   if (state.sliding) state.sliding.update(allowAnimate);
  }
  function syncAll() {
@@ -835,15 +805,15 @@ function installTavernPhoneTabStrip(options) {
    if (!connected.has(strip) || !strip.isConnected) cleanupStrip(strip, state);
   }
   for (const strip of connected) syncOneStrip(strip, allowAnimate);
-  if (openPopover) renderPopoverList();
+  for (const [key, dock] of phoneDocks) {
+   if (isNarrow() && connected.has(dock.strip)) continue;
+   clearNotice(dock);
+   phoneDocks.delete(key);
+  }
  }
- function scheduleSync(delayed = false, allowAnimate = true) {
+ function scheduleSync(allowAnimate) {
   if (disposed) return;
   if (allowAnimate) pendingAnimate = true;
-  if (delayed) {
-   if (syncTimer) view.clearTimeout(syncTimer);
-   syncTimer = view.setTimeout(() => { syncTimer = 0; syncAll(); }, 40);
-  }
   if (rafId) return;
   if (typeof view.requestAnimationFrame === "function") rafId = view.requestAnimationFrame(syncAll);
   else rafId = view.setTimeout(syncAll, 0);
@@ -856,10 +826,10 @@ function installTavernPhoneTabStrip(options) {
    const record = records[i];
    const target = record && record.target;
    if (!target || target.nodeType !== 1) return false;
-   if (target.closest && target.closest("[data-dsh-mobile-tab-popover], [data-dsh-mobile-tab-backdrop], .dsh-tavern-mobile-tab-popover, .dsh-tavern-mobile-tab-backdrop, [data-dsh-mobile-tab-switcher], [data-dsh-host-tab-indicator]")) continue;
+   if (target.closest && target.closest(".dsh-dock-notice, [data-dsh-dock-action], [data-dsh-host-tab-indicator]")) continue;
    if (record.type === "childList") {
     const touched = [...(record.addedNodes || []), ...(record.removedNodes || [])];
-    if (touched.length > 0 && touched.every(node => isIndicatorNode(node) || (node && node.nodeType === 1 && node.matches && node.matches(".dsh-tavern-mobile-tab-popover, .dsh-tavern-mobile-tab-backdrop")))) continue;
+    if (touched.length > 0 && touched.every(node => isIndicatorNode(node) || (node && node.nodeType === 1 && node.matches && node.matches(".dsh-dock-notice, [data-dsh-dock-action]")))) continue;
    }
    return false;
   }
@@ -867,7 +837,7 @@ function installTavernPhoneTabStrip(options) {
  }
  // 流式正文在 [data-chat-flow] 里逐帧插入节点；整个 body 的 childList 观察
  // 都会回调到这里。只有右侧栏、底部面板、dock 标签条和本模块自己的标签 UI 变化才需要重算。
- const tabUiSelector = "[data-sidebar-right-session], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-dockkit-strip], [data-dsh-mobile-tab-popover], [data-dsh-mobile-tab-backdrop], [data-dsh-mobile-tab-switcher]";
+ const tabUiSelector = "[data-sidebar-right-session], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-dockkit-strip]";
  const ignoreFlowSelector = "[data-chat-flow], [data-conversation-scroll]";
  function affectsTabUi(records) {
   if (stripStates.size > 0) {
@@ -875,7 +845,6 @@ function installTavernPhoneTabStrip(options) {
     if (!strip.isConnected) return true;
    }
   }
-  if (openPopover && !openPopover.strip.isConnected) return true;
   const checkedTargets = new Set();
   const ignoredTargets = new Set();
   for (let i = 0; i < records.length; i++) {
@@ -902,20 +871,20 @@ function installTavernPhoneTabStrip(options) {
   return false;
  }
  const observer = typeof view.MutationObserver === "function" && doc.body
-  ? new view.MutationObserver(records => { if (!isOwnMutation(records) && affectsTabUi(records)) scheduleSync(false, true); })
+  ? new view.MutationObserver(records => { if (!isOwnMutation(records) && affectsTabUi(records)) scheduleSync(true); })
   : null;
  observer?.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected", "data-sidebar-right-open", "data-sidebar-right-panel", "data-state"] });
  const onKeyDown = event => {
-  if (openPopover && event && event.key === "Escape") {
+  if (event.key !== "Escape") return;
+  for (const state of phoneDocks.values()) {
+   if (state.mode !== "cancel" || !currentStrip(state.strip)) continue;
    event.preventDefault();
    event.stopPropagation();
-   closePopover(true);
+   cancelStart(state);
+   break;
   }
  };
- const onResize = () => {
-  if (openPopover && !isNarrow()) closePopover(false);
-  scheduleSync(false, false);
- };
+ const onResize = () => scheduleSync(false);
  view.addEventListener("keydown", onKeyDown, true);
  view.addEventListener("resize", onResize, { passive: true });
  if (narrow && narrow.addEventListener) narrow.addEventListener("change", onResize);
@@ -928,12 +897,10 @@ function installTavernPhoneTabStrip(options) {
    else view.clearTimeout(rafId);
    rafId = 0;
   }
-  if (syncTimer) { view.clearTimeout(syncTimer); syncTimer = 0; }
-  closePopover(false);
-  flushLeaving();
-  backGuard.dispose();
   observer?.disconnect();
   for (const [strip, state] of [...stripStates.entries()]) cleanupStrip(strip, state);
+  for (const dock of phoneDocks.values()) clearNotice(dock);
+  phoneDocks.clear();
   view.removeEventListener("keydown", onKeyDown, true);
   view.removeEventListener("resize", onResize);
   if (narrow && narrow.removeEventListener) narrow.removeEventListener("change", onResize);
@@ -1012,7 +979,7 @@ function registerTavernPhonePanel(ctx) {
    else if (narrow.addListener) narrow.addListener(onNarrowChange);
    schedule();
    const stopSwipe = installTavernPhonePanelSwipe({ view, doc: document, narrow, isOpen: isFullscreenOpen, collapse });
-   const stopTabStrip = installTavernPhoneTabStrip({ view, doc: document, narrow });
+   const stopTabStrip = installTavernPhoneTabStrip({ view, doc: document, narrow, panel });
    const stopBottom = tavernPhoneBottomGuard(ctx, view, () => gestureAt);
    return () => {
     disposed = true; if (timer) view.clearTimeout(timer);

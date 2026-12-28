@@ -31,6 +31,9 @@ function mobileAdapter(ctx) {
         fork: async (game, target) => {
             await tavernConversationForkRequests.request({ ...target, sessionId: game.sessionId });
         },
+        StoryReader: TavernStoryReader,
+        // main.js already owns the window listeners in the embedded shell.
+        sendMotion: { arm: tavernSendMotion.arm, admit: tavernSendMotion.admit, cancel: tavernSendMotion.cancel },
         project: tavernStoryTranscriptRows,
         extensions: typeof tavernUiExtensions !== "undefined" ? {
             ...tavernUiExtensions,
