@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798463897513,
+  "lastUpdate": 1798467458000,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -5832,6 +5832,60 @@ window.BENCHMARK_DATA = {
             "value": 73.43,
             "unit": "MB",
             "extra": "min=73.04, max=73.53, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "1479fbb9ebb8f1c8523539b1b873f0bc9274a8dd",
+          "message": "fix(fullscreen): 查看轨迹时保留对话和退出全屏入口\n\n轨迹和正文共用滚动容器，点击轨迹记录也会触发正文收栏。全屏时根据顶栏选中的视图启停沉浸布局，切回正文时保持工具栏可见。补充切换视图、直接全屏和返回对话的浏览器回归测试。",
+          "timestamp": "2026-12-28T22:08:19+08:00",
+          "tree_id": "7d6e411a98802cdba82ec6c59f826361e634eb7c",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/1479fbb9ebb8f1c8523539b1b873f0bc9274a8dd"
+        },
+        "date": 1798467456545,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 356,
+            "unit": "ms",
+            "extra": "min=328, max=368, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1896,
+            "unit": "ms",
+            "extra": "min=1786, max=2171, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 247,
+            "unit": "ms",
+            "extra": "min=245, max=275, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 73.48,
+            "unit": "MB",
+            "extra": "min=72.48, max=73.67, runs=3"
           }
         ]
       }
