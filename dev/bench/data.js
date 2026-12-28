@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798449328947,
+  "lastUpdate": 1798463897513,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -5778,6 +5778,60 @@ window.BENCHMARK_DATA = {
             "value": 73.19,
             "unit": "MB",
             "extra": "min=72.69, max=74.44, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8456594b1c556a41371422d5ec450af87334f909",
+          "message": "chore(presentation-protocol): update stage-skin.cjs and 2 other files (#2347)",
+          "timestamp": "2026-12-28T22:05:40+09:00",
+          "tree_id": "38f174750536842babab1a50da07ac62d6f03be7",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/8456594b1c556a41371422d5ec450af87334f909"
+        },
+        "date": 1798463896158,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 340,
+            "unit": "ms",
+            "extra": "min=292, max=356, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1651,
+            "unit": "ms",
+            "extra": "min=1603, max=1810, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 243,
+            "unit": "ms",
+            "extra": "min=236, max=260, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 73.43,
+            "unit": "MB",
+            "extra": "min=73.04, max=73.53, runs=3"
           }
         ]
       }
