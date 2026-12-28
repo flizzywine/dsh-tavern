@@ -1408,7 +1408,8 @@ export function createTavernPluginApi(deps) {
     async editGuideQueue({ gameId, turn, textVersion, action, position, text, items } = {}) {
       const game = await requireGame(gameId)
       if (typeof deps.editGuideQueue !== 'function') throw new Error('当前 Tavern 不支持按操作编辑共享 Guide 队列')
-      return await deps.editGuideQueue(game.sessionId, { action, position, text, items }, { turn, textVersion })
+      const anchor = turn === undefined && textVersion === undefined ? undefined : { turn, textVersion }
+      return await deps.editGuideQueue(game.sessionId, { action, position, text, items }, anchor)
     },
 
     async savePluginData({ data } = {}) {

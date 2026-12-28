@@ -27,9 +27,10 @@ async function fixture(t) {
     model: { provider: 'test', model: 'director' }, queue: { afterTurn: 1, items: ['旧条目'] }
   } })
   let beforeWrite
+  let generating = false
   const queues = createDirectorGuideQueues({
     headerForSession: async id => id === game.sessionId ? initial : null,
-    pluginData: data, isGenerating: () => false,
+    pluginData: data, isGenerating: () => generating,
     async updateChat(...args) {
       const interleave = beforeWrite
       beforeWrite = null
@@ -61,10 +62,11 @@ async function fixture(t) {
     taskStateReader: { forSession: async () => null }, agentRegistry: new Map(),
     pluginData: data, getGuideQueue, setGuideQueue: queues.set, editGuideQueue: queues.edit
   })
+  const plugin = Object.assign(Object.create(pluginApi.service), { ctx: { fiber: { name } } })
   function director(runTask) {
     const handlers = new Map()
-    const tavern = Object.assign(Object.create(pluginApi.service), {
-      ctx: { fiber: { name } }, handle: (key, handler) => handlers.set(key, handler),
+    const tavern = Object.assign(Object.create(plugin), {
+      handle: (key, handler) => handlers.set(key, handler),
       member() {}, guideSource() {}, onTimelineChanged() {}, async publishState() {},
       async getHistory() { return [{ turn: 1, text: '开场' }] },
       runTask
@@ -74,10 +76,59 @@ async function fixture(t) {
   }
   return {
     director, workbench, beforeNextWrite(fn) { beforeWrite = fn },
+    editGuideQueue: args => plugin.editGuideQueue({ gameId: game.sessionId, ...args }),
+    readTurnState: () => plugin.getTurnState({ gameId: game.sessionId }),
+    startGenerating() { generating = true },
     updateStory: mutate => persistence.update(game.chatId, mutate, { source: 'story' }),
     reopen: () => open().read(game.chatId)
   }
 }
+
+test('公开插件 API 不带正文锚点也能追加旧版 Guide 队列并持久化', async t => {
+  const f = await fixture(t)
+  const initial = await f.reopen()
+  assert.equal(Object.hasOwn(initial, 'directorGuideQueue'), false)
+  const result = await f.editGuideQueue({ action: 'append', text: '新条目' })
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(result.pending, ['旧条目', '新条目'])
+  const saved = await f.reopen()
+  assert.deepEqual(saved.directorGuideQueue.pending, result.pending)
+  assert.equal(saved._storageRevision, initial._storageRevision + 1)
+})
+
+test('公开插件 API 接受当前正文锚点，拒绝只提供一项或任一项过期的锚点', async t => {
+  const f = await fixture(t)
+  const { turn, textVersion } = await f.readTurnState()
+  const result = await f.editGuideQueue({ turn, textVersion, action: 'append', text: '新条目' })
+  const saved = await f.reopen()
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(saved.directorGuideQueue.pending, ['旧条目', '新条目'])
+  for (const anchor of [
+    { turn }, { textVersion },
+    { turn: turn + 1, textVersion }, { turn, textVersion: '过期版本' },
+    { turn: 0, textVersion: null }
+  ]) {
+    const rejected = await f.editGuideQueue({ ...anchor, action: 'remove', position: 1 })
+    assert.equal(rejected.ok, false)
+    assert.match(rejected.error, /剧情已推进/)
+  }
+  const reopened = await f.reopen()
+  assert.deepEqual(reopened.directorGuideQueue, saved.directorGuideQueue)
+  assert.equal(reopened._storageRevision, saved._storageRevision)
+})
+
+test('公开插件 API 未提供锚点时仍拒绝在 journal 更新前开始生成的编辑', async t => {
+  const f = await fixture(t)
+  await f.workbench({ action: 'replace', items: ['A', 'B'] })
+  const saved = await f.reopen()
+  f.beforeNextWrite(f.startGenerating)
+  const result = await f.editGuideQueue({ action: 'remove', position: 1 })
+  assert.equal(result.ok, false)
+  assert.match(result.error, /请等当前正文保存/)
+  const reopened = await f.reopen()
+  assert.deepEqual(reopened.directorGuideQueue, saved.directorGuideQueue)
+  assert.equal(reopened._storageRevision, saved._storageRevision)
+})
 
 test('侧边导演读取后、写入前工作台追加 Guide，两边的追加和旧条目都保留', async t => {
   const f = await fixture(t)
