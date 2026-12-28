@@ -5453,7 +5453,10 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
 }
 
 /* Start tab uses the same PanelPage and settings Sections as conversation settings. */
-.dsh-tavern-start-grid {
+.dsh-tavern-start .dsh-tavern-start-grid {
+  /* Extend the hit area into the Section gutter while keeping the icon aligned. */
+  margin-inline: -10px;
+  max-width: none;
   overflow: clip;
 }
 .dsh-tavern-start-card {
@@ -5464,8 +5467,8 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   gap: 8px;
   min-width: 0;
   min-height: 44px;
-  margin-block: 3px;
-  padding: 6px 2px 6px 0;
+  margin: 4px 2px;
+  padding: 6px 8px;
   border: 0;
   border-radius: var(--dsh-ui-radius-md);
   background: transparent;
@@ -5478,8 +5481,8 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
 .dsh-tavern-start-card::after {
   content: "";
   position: absolute;
-  inset-inline: 0;
-  top: calc(100% + 3px);
+  inset-inline: -2px;
+  top: calc(100% + 4px);
   height: var(--dsh-ui-hairline);
   background: var(--dsh-ui-border);
   pointer-events: none;

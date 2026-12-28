@@ -15,7 +15,7 @@ const { icons, cards } = runInNewContext(
 )
 
 test('Start uses all color icons by tab ID, preserving extension icons and tab actions', () => {
-  assert.deepEqual([...icons.values()].sort(), [...UI.tavernIconNames].sort())
+  assert.deepEqual([...new Set(icons.values())].sort(), [...UI.tavernIconNames].sort())
   const options = [...icons.keys()].map(id => ({ id, label: 'Translated ' + id }))
   options.push({ id: 'third-party', label: 'Extra', disabled: true, icon: () => React.createElement('i', { id: 'extra-icon' }) })
   const opened = []
@@ -25,6 +25,10 @@ test('Start uses all color icons by tab ID, preserving extension icons and tab a
     const doc = dom.window.document
     assert.equal(doc.querySelectorAll('.dsh-tavern-start-icon svg[width="22"]').length, icons.size)
     assert.ok(doc.querySelector('button:disabled #extra-icon'))
+    const chat = renderToStaticMarkup(React.createElement(UI.Icon, { name: 'sideChat', size: 22 }))
+    for (const id of ['sidechat', 'dsh-better-sidebar:sidechat']) {
+      assert.equal(doc.querySelector(`button[title="Translated ${id}"] .dsh-tavern-start-icon`).innerHTML, chat)
+    }
     const sections = React.Children.toArray(tree.props.children)
     assert.equal(tree.type, UI.PanelPage)
     for (const section of sections) {

@@ -31,6 +31,7 @@ const TAVERN_LAUNCHER_ICONS = new Map([
   ['dsh-tavern:card-scripts', 'cardScripts'],
   ['dsh-tavern:attachment-preview', 'attachmentPreview'],
   ['sidechat', 'sideChat'],
+  ['dsh-better-sidebar:sidechat', 'sideChat'],
   ['clues', 'clueCollection'],
   ['dsh-tavern:appearance', 'appearance'],
 ]);
