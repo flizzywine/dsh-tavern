@@ -222,12 +222,19 @@ test('上下文历史策略只接受按局的 rounds 与 includeSummary，缺省
   for (const value of [
     { rounds: -1 }, { rounds: 1.5 }, { rounds: '2' }, { rounds: true }, { rounds: false }, { rounds: NaN },
     { rounds: Infinity }, { rounds: Number.MAX_SAFE_INTEGER + 1 }, { rounds: 0n }, { rounds: 1, includeSummary: 'no' },
-    { rounds: 1, includeSummary: null }, { rounds: 1, includeSummary: 0 }, { rounds: 1, extra: true }, [], 'off', () => {}
+    { rounds: 1, includeSummary: null }, { rounds: 1, includeSummary: 0 }, { rounds: 1, extra: true },
+    { rounds: 1, [Symbol('extra')]: true }, [], new Map(), new Date(), new Set(), 'off', () => {}
   ]) {
     response = () => value
     assert.equal(await policies.forGame('game-1'), null)
     assert.equal(errors.at(-1).stage, '上下文历史策略')
   }
+  const benign = errors.length
+  response = () => { const hidden = { includeSummary: false }; Object.defineProperty(hidden, 'rounds', { value: 0 }); return hidden }
+  assert.deepEqual(await policies.forGame('game-1'), { rounds: null, includeSummary: false })
+  response = () => { const hidden = { rounds: 2 }; Object.defineProperty(hidden, 'includeSummary', { value: false }); return hidden }
+  assert.deepEqual(await policies.forGame('game-1'), { rounds: 2, includeSummary: true })
+  assert.equal(errors.length, benign, '非枚举字段不参与归一化')
   response = () => { throw new Error('fixture') }
   assert.equal(await policies.forGame('game-1'), null)
   assert.match(errors.at(-1).error.message, /fixture/)

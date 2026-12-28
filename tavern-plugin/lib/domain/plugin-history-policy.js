@@ -2,13 +2,18 @@ import { bounded } from './plugin-callback.js'
 
 function normalize(result) {
   if (result == null) return null
-  const keys = result && typeof result === 'object' && !Array.isArray(result) ? Object.keys(result) : null
-  if (!keys || keys.some(key => key !== 'rounds' && key !== 'includeSummary')) {
+  const plainish = typeof result === 'object' && !Array.isArray(result)
+    && Object.prototype.toString.call(result) === '[object Object]'
+  if (!plainish) {
+    throw new TypeError('historyPolicy 需要返回 { rounds?, includeSummary? }')
+  }
+  const keys = Reflect.ownKeys(result).filter(key => Object.prototype.propertyIsEnumerable.call(result, key))
+  if (keys.some(key => key !== 'rounds' && key !== 'includeSummary')) {
     throw new TypeError('historyPolicy 需要返回 { rounds?, includeSummary? }')
   }
   if (keys.length === 0) return null
-  const roundsValue = Object.hasOwn(result, 'rounds') ? result.rounds : undefined
-  const summaryValue = Object.hasOwn(result, 'includeSummary') ? result.includeSummary : undefined
+  const roundsValue = keys.includes('rounds') ? result.rounds : undefined
+  const summaryValue = keys.includes('includeSummary') ? result.includeSummary : undefined
   if (roundsValue === undefined && summaryValue === undefined) return null
   const rounds = roundsValue ?? null
   if (rounds !== null && (!Number.isSafeInteger(rounds) || rounds < 0)) throw new TypeError('无效的上下文历史策略')
