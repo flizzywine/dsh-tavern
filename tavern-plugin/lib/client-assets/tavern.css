@@ -3070,7 +3070,7 @@ select.dsh-tavern-update-source { padding-right: 24px; background-position: righ
   display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; grid-auto-flow: column; grid-auto-columns: auto;
   align-items: center; column-gap: 8px; row-gap: 2px; margin: 0; padding: 16px 16px 14px; border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
-:is(.dsh-tavern-library, .dsh-tavern-status:not(.dsh-tavern-status-dashboard)) > .dsh-tavern-status-head > :is(.dsh-tavern-status-title, .dsh-tavern-status-role, strong) {
+:is(.dsh-tavern-library, .dsh-tavern-status:not(.dsh-tavern-status-dashboard)) > .dsh-tavern-status-head > strong {
   grid-column: 1; grid-row: 2; min-width: 0; overflow-wrap: anywhere;
   font-family: var(--dsh-tavern-font-sans); font-size: 17px; font-weight: 650; line-height: 1.4; letter-spacing: 0; color: var(--dsw-alias-label-primary);
 }
@@ -5165,10 +5165,10 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
    read as prose and ✎ to edit (saved when left, R17). Low-frequency actions (导出, 管理存档, 删除 …) live in ⋯. */
 .ap-ui.dsh-card-detail { max-width: 1080px; padding: 0 16px 32px; }
 .dsh-card-title-row { position: relative; display: flex; align-items: center; gap: 2px; min-height: 40px; margin-left: -8px; }
-.ap-ui button.ap-icon-button:is(.dsh-card-back, .dsh-card-rename, .dsh-card-more, .dsh-card-fold-edit, .dsh-card-row-icon) { flex: none; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: var(--fork-radius); background: none; color: var(--fork-ink-2); }
-.ap-ui button.ap-icon-button:is(.dsh-card-back, .dsh-card-rename, .dsh-card-more, .dsh-card-fold-edit, .dsh-card-row-icon):hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
+.ap-ui button.ap-icon-button:is(.dsh-card-back, .dsh-card-rename, .dsh-card-more, .dsh-card-row-icon) { flex: none; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: var(--fork-radius); background: none; color: var(--fork-ink-2); }
+.ap-ui button.ap-icon-button:is(.dsh-card-back, .dsh-card-rename, .dsh-card-more, .dsh-card-row-icon):hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
 .dsh-card-back .ap-glyph { width: 18px; height: 18px; }
-.ap-ui button.ap-icon-button.dsh-card-rename, .ap-ui button.ap-icon-button:is(.dsh-card-fold-edit, .dsh-card-row-icon) { width: 30px; height: 30px; color: var(--fork-ink-3); }
+.ap-ui button.ap-icon-button.dsh-card-rename, .ap-ui button.ap-icon-button.dsh-card-row-icon { width: 30px; height: 30px; color: var(--fork-ink-3); }
 .ap-ui button.ap-icon-button.dsh-card-more { margin-left: auto; }
 .ap-ui .dsh-card-name { display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0; font-size: var(--fork-fs-title); font-weight: 600; line-height: 1.35; }
 .dsh-card-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -5203,10 +5203,7 @@ body :is(.ap-ui.dsh-card-detail) button.dsh-tavern-card-tagline { display: inlin
 .dsh-card-detail .dsh-tavern-worldbook-row + .dsh-tavern-worldbook-row::before { left: 24px; right: 0; }
 .dsh-card-detail .dsh-tavern-worldbook-grip { margin-left: -16px; }
 .dsh-card-detail .dsh-tavern-worldbook-row:is(:hover, :focus-within) .dsh-tavern-worldbook-grip { opacity: 1; }
-.dsh-card-book-link > .ap-glyph:last-child { flex: none; width: 12px; height: 12px; color: var(--fork-ink-3); }
-.ap-ui.dsh-card-detail button.dsh-card-book-link:hover:not(:disabled) .dsh-card-book-name,
 .ap-ui.dsh-card-detail button.dsh-card-book-toggle:hover:not(:disabled) .dsh-card-book-name { color: var(--fork-accent); }
-.dsh-card-book-link > .ap-glyph:first-child { width: 14px; height: 14px; }
 .dsh-card-book-toggle > .ap-glyph:nth-child(2) { flex: none; width: 14px; height: 14px; color: var(--fork-ink-3); }
 .dsh-card-book-name { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-card-detail .ap-save-state.dsh-card-wb-save { position: static; flex: none; min-height: 0; padding: 0 6px; white-space: nowrap; }
