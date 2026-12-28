@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { computeSceneTarget } from './scene-illustration.js'
 
 export const GUIDE_LIMIT = 1600
 export const QUEUE_LIMIT = 24
@@ -231,6 +232,68 @@ export function applyGuideQueueAction(chat, rawQueue, { action, position, text, 
     pending: nextPending,
     summary,
     currentTurn: existing.currentTurn
+  }
+}
+
+class GuideQueueEditError extends Error {}
+
+function matchesDirectorAnchor(chat, { turn, textVersion }) {
+  // getTurnState identifies the active story branch by its scene key, not the Guide excerpt hash.
+  const latest = chat.messages?.findLast(message => message?.role === 'assistant')
+  if (!latest) return turn === 0 && textVersion === null
+  const currentTurn = Number(latest.turn || (latest.greeting ? 1 : 0))
+  return currentTurn === turn && turn > 0 && computeSceneTarget(chat, turn).key === textVersion
+}
+
+export function createDirectorGuideQueues({ headerForSession, updateChat, pluginData, isGenerating }) {
+  async function readQueue(chat) {
+    if (!chat) return null
+    // A saved empty queue is authoritative even if the old plugin still has pending items.
+    if (Object.hasOwn(chat, 'directorGuideQueue')) return chat.directorGuideQueue
+    const legacy = await pluginData.readGame({ chatId: chat.id, owner: 'dsh-tavern-story-director' })
+    return normalizeGuideQueue(legacy?.queue)
+  }
+
+  async function change(gameId, build) {
+    const header = await headerForSession(gameId, [])
+    if (!header) throw new GuideQueueEditError('游玩对话不存在')
+    // Only the binding comes from the header. The queue and story turn can both
+    // change while this request waits for an earlier writer.
+    const saved = await updateChat(header.id, async current => {
+      if (current.sessionId !== header.sessionId) throw new GuideQueueEditError('会话已变化，请刷新后重试')
+      const queue = await readQueue(current)
+      current.directorGuideQueue = build(current, queue, isGenerating(current))
+      return current
+    }, { source: 'director-guide-queue', touchUpdatedAt: false })
+    if (!saved) throw new GuideQueueEditError('游玩对话不存在')
+    return saved
+  }
+
+  return {
+    // Reads are best effort. Writes must never replace an unreadable legacy queue.
+    read: chat => readQueue(chat).catch(() => null),
+    async set(gameId, items, { expectedUsed } = {}) {
+      const saved = await change(gameId, (current, queue, generating) =>
+        buildUpdatedGuideQueue(current, queue, items, { generating, expectedUsed }))
+      return inspectGuideQueue(saved, saved.directorGuideQueue, { generating: isGenerating(saved) })
+    },
+    async edit(gameId, actionArgs, directorAnchor) {
+      let result
+      try {
+        await change(gameId, (current, queue, generating) => {
+          if (directorAnchor && !matchesDirectorAnchor(current, directorAnchor)) {
+            throw new GuideQueueEditError('讨论期间剧情已推进，请按最新进度重新安排')
+          }
+          result = applyGuideQueueAction(current, queue, actionArgs, { generating })
+          if (!result.ok) throw new GuideQueueEditError(result.error)
+          return result.queue
+        })
+      } catch (error) {
+        if (error instanceof GuideQueueEditError) return { ok: false, error: error.message }
+        throw error
+      }
+      return result
+    }
   }
 }
 

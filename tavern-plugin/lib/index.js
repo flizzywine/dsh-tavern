@@ -59,13 +59,11 @@ import { createSkillGatedTools } from './domain/skill-gated-tools.js'
 import { registerPlayChatTool } from './tools/play-chat.js'
 import { registerDirectorGuideTools, WORKBENCH_GUIDE_TOOLS } from './tools/director-guide.js'
 import {
-  applyGuideQueueAction,
-  buildUpdatedGuideQueue,
+  createDirectorGuideQueues,
   formatLinkedPlayChatContext,
   guideSectionForChatTurn,
   inspectGuideQueue,
   latestPlayTurnState,
-  normalizeGuideQueue,
 } from './domain/director-guide-queue.js'
 import { registerRuntimeHealthTool } from './tools/runtime-health.js'
 import { registerScriptTool } from './tools/script.js'
@@ -1011,10 +1009,10 @@ export async function apply(ctx, config) {
   }
   let conversationRegistry
   // Summary reads distinguish committed message changes from header-only projections.
-  async function syncChatSummary(chat, metadata, summaryOptions) {
-    if (chat) presentationObservers.saved(chat, metadata)
+  async function syncChatSummary(chat, options) {
+    if (chat) presentationObservers.saved(chat, options)
     if (!conversationRegistry || chat === undefined) return
-    try { await conversationRegistry.sync(chat, summaryOptions || metadata) }
+    try { await conversationRegistry.sync(chat, options) }
     catch (error) { console.warn('dsh-tavern: 会话摘要索引同步失败，将在下次启动修复:', str(error && error.message || error)) }
   }
   const deletedChatIds = new Set()
@@ -2207,15 +2205,9 @@ export async function apply(ctx, config) {
     pluginApi: () => pluginApi, cardSpeech: (input, origin) => stageRuntime.assets.cardSpeech(input, origin)
   })
   // ---------- 插件接口：读人物卡与历史、改变量、后台任务（docs/plugin-api.md） ----------
-  async function readEffectiveGuideQueueRaw(chat) {
-    if (!chat) return null
-    if (chat.directorGuideQueue) return chat.directorGuideQueue
-    try {
-      const legacy = await pluginDataStore.readGame({ chatId: chat.id, owner: 'dsh-tavern-story-director' })
-      if (legacy?.queue) return normalizeGuideQueue(legacy.queue)
-    } catch {}
-    return null
-  }
+  const {
+    read: readEffectiveGuideQueueRaw, set: setGuideQueueForSession, edit: editGuideQueueForSession
+  } = createDirectorGuideQueues({ headerForSession: chatHeaderForSession, updateChat, pluginData, isGenerating: isPlayChatGenerating })
 
   function isPlayChatGenerating(chat) {
     if (!chat?.sessionId) return false
@@ -2227,27 +2219,6 @@ export async function apply(ctx, config) {
     if (!chat) throw new Error('游玩对话不存在')
     const rawQueue = await readEffectiveGuideQueueRaw(chat)
     return inspectGuideQueue(chat, rawQueue, { generating: isPlayChatGenerating(chat) })
-  }
-
-  async function setGuideQueueForSession(gameId, items, { expectedUsed } = {}) {
-    const chat = await readOnlyChatForSession(gameId)
-    if (!chat) throw new Error('游玩对话不存在')
-    const generating = isPlayChatGenerating(chat)
-    const rawQueue = await readEffectiveGuideQueueRaw(chat)
-    const nextQueue = buildUpdatedGuideQueue(chat, rawQueue, items, { generating, expectedUsed })
-    await updateChat(chat.id, current => ({ ...current, directorGuideQueue: nextQueue }), { source: 'director-guide-queue', touchUpdatedAt: false })
-    return inspectGuideQueue({ ...chat, directorGuideQueue: nextQueue }, nextQueue, { generating })
-  }
-
-  async function editGuideQueueForSession(gameId, actionArgs) {
-    const chat = await readOnlyChatForSession(gameId)
-    if (!chat) return { ok: false, error: '游玩对话不存在' }
-    const generating = isPlayChatGenerating(chat)
-    const rawQueue = await readEffectiveGuideQueueRaw(chat)
-    const result = applyGuideQueueAction(chat, rawQueue, actionArgs, { generating })
-    if (!result.ok) return result
-    await updateChat(chat.id, current => ({ ...current, directorGuideQueue: result.queue }), { source: 'director-guide-queue', touchUpdatedAt: false })
-    return result
   }
 
   async function resolveDirectorGuideSection(gameId, { turn, storyTurn = turn } = {}) {
@@ -2342,6 +2313,7 @@ export async function apply(ctx, config) {
     getListTavernSessions: () => listTavernSessions,
     getGuideQueue: getGuideQueueForSession,
     setGuideQueue: setGuideQueueForSession,
+    editGuideQueue: editGuideQueueForSession,
     resolveDirectorGuideSection,
     notifyPluginTimeline: (...args) => notifyPluginTimeline(...args),
   })

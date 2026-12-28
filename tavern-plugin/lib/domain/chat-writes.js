@@ -24,7 +24,8 @@ export function createChatWrites({ persistence, isDeleted, candidatesChanged, sy
     if (kind === 'header' || kind === 'update' || !mailbox) {
       // Header writes refresh the caller's draft, including its full history.
       // Their returned value may be only a projection; the summary needs input.
-      await syncSummary(kind === 'header' ? input : saved, observation)
+      const options = observation ?? (metadata?.metadataOnly ? { metadataOnly: true } : undefined)
+      await syncSummary(kind === 'header' ? input : saved, options)
     }
     if (saved === undefined) return saved
     void publish(saved.sessionId)

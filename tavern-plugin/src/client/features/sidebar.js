@@ -1233,15 +1233,20 @@
 				// 视图（多半是空会话的）判定，要等它自己重试或者玩家点开「更多」——那里的
 				// 菜单项一挂载就 invalidate——才恢复。等一个渲染周期，让订阅先挂上。
 				window.setTimeout(function () {
+					if (signal?.aborted) return;
 					try { if (liveTavernView && typeof liveTavernView.invalidate === "function") liveTavernView.invalidate(sessionId); } catch (_) { /* 订阅方自己会重试 */ }
 					try { if (tavernCoordination && typeof tavernCoordination.invalidate === "function") tavernCoordination.invalidate(sessionId); } catch (_) { /* 同上 */ }
 				}, 80);
 				// Last-opened ordering is bookkeeping, not a first-paint dependency. Defer it
 				// past the opening RPC burst and native sidebar snapshot publish.
 				window.setTimeout(function () {
-					void call("markConversationOpened", { sessionId: sessionId })
-						.then(function () { return refresh(["sessions"]); })
-						.catch(function (error) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.9536c25e", { p0: String(error && error.message || error) }) : ("更新最近打开顺序失败：" + String(error && error.message || error)))); });
+					if (signal?.aborted) return;
+					void call("markConversationOpened", { sessionId: sessionId }, { signal })
+						.then(function () { if (!signal?.aborted) return refresh(["sessions"]); })
+						.catch(function (error) {
+							if (signal?.aborted) return;
+							setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.9536c25e", { p0: String(error && error.message || error) }) : ("更新最近打开顺序失败：" + String(error && error.message || error))));
+						});
 				}, 450);
 				setError("");
 			}
