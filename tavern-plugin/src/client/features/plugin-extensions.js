@@ -509,8 +509,8 @@
 
 			const service = {
 				ctx: undefined,
-				apiVersion: 14,
-				capabilities: Object.freeze({ workbenchTaskRenderer: 1 }),
+				apiVersion: 15,
+				capabilities: Object.freeze({ workbenchTaskRenderer: 1, statusSectionPlacement: 1 }),
 				// Tavern's own controls (apiVersion 9+, extended in UI Architecture Phase 3), so a plugin's UI looks and behaves
 				// like Tavern's without copying CSS: Slider, Segmented, Switch, SearchBox, Icon, Spinner, EmptyState,
 				// DecisionModelField, plus canonical Button, Badge, Tabs, FieldRow, Section and placeFloating.
@@ -1234,13 +1234,15 @@
 					const entry = { owner: owner, title: input.title.trim(), tabs: input.tabs.map(function (tab) { return tab.indexOf(":") >= 0 ? tab : "tavern-plugin:" + owner + ":" + tab; }) };
 					return owned(this, function () { return addTo(startGroups, entry); }, "tavernUi.registerStartGroup()");
 				},
-				// A section of the plugin's own on the game's 酒馆状态 page, after Tavern's own sections.
+				// A section of the plugin's own on the game's 酒馆状态 page, before or after Guide.
 				registerStatusSection(input) {
 					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.dfe38cd4") ?? "registerStatusSection 的 id 只能用小写字母、数字、点、下划线和连字符"));
 					if (typeof input.title !== "string" || !input.title.trim() || input.title.trim().length > 20) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.72bd2821") ?? "registerStatusSection 需要 1–20 字的 title"));
 					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.a6b55d76") ?? "registerStatusSection 需要 render 函数"));
+					const { placement = "afterGuide" } = input;
+					if (placement !== "beforeGuide" && placement !== "afterGuide") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.e3662e8e") ?? "registerStatusSection 的 placement 只支持 beforeGuide 或 afterGuide"));
 					const owner = ownerOf(this);
-					const entry = { key: owner + ":" + input.id, owner: owner, title: input.title.trim(), render: input.render };
+					const entry = { key: owner + ":" + input.id, owner: owner, title: input.title.trim(), placement: placement, render: input.render };
 					return owned(this, function () {
 						if (statusSections.some(function (section) { return section.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.157c0b7e", { p0: input.id }) : ("状态分节 " + input.id + " 已注册")));
 						return addTo(statusSections, entry);
@@ -1618,21 +1620,24 @@
 			const body = props.section.render({ gameId: props.sessionId });
 			return body ? tavernPluginStatusSection(props.section.title, body) : null;
 		}
-		/** Plugins' own sections of 酒馆状态, and the switch for how turn text is shown when a plugin offers one. */
+		function TavernPluginTurnViewSwitch(props) {
+			const h = React.createElement;
+			const turnView = useTavernTurnView(props.sessionId);
+			return turnView.views.length ? h("section", { className: "dsh-tavern-status-section" },
+				h("div", { className: "dsh-tavern-status-label" }, (globalThis.__dshTavernT?.("pluginExtensions.add8a41b") ?? "正文样式")),
+				h(TavernPluginViewSwitch, { choice: turnView, label: (globalThis.__dshTavernT?.("pluginExtensions.add8a41b") ?? "正文样式"), className: "dsh-tavern-turn-view-switch" })) : null;
+		}
 		function TavernPluginStatusSections(props) {
 			const h = React.createElement;
 			useTavernUiExtensions();
-			const turnView = useTavernTurnView(props.sessionId);
-			const sections = tavernUiExtensions.statusSections().filter(function (section) { return tavernPluginAllowed(section.owner, props.sessionId); });
-			return h(React.Fragment, null,
-				turnView.views.length ? h("section", { className: "dsh-tavern-status-section" },
-					h("div", { className: "dsh-tavern-status-label" }, (globalThis.__dshTavernT?.("pluginExtensions.add8a41b") ?? "正文样式")),
-					h(TavernPluginViewSwitch, { choice: turnView, label: (globalThis.__dshTavernT?.("pluginExtensions.add8a41b") ?? "正文样式"), className: "dsh-tavern-turn-view-switch" })) : null,
-				sections.map(function (section) {
-					const error = h("div", { className: "dsh-tavern-plugin-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.ed57a909", { p0: section.owner }) : ("插件 " + section.owner + " 的内容出错了")));
-					return h(tavernPluginBoundary(), { key: section.key + ":" + props.sessionId, owner: section.owner, fallback: tavernPluginStatusSection(section.title, error) },
-						h(TavernPluginStatusSection, { section: section, sessionId: props.sessionId }));
-				}));
+			const sections = tavernUiExtensions.statusSections().filter(function (section) {
+				return section.placement === props.placement && tavernPluginAllowed(section.owner, props.sessionId);
+			});
+			return h(React.Fragment, null, sections.map(function (section) {
+				const error = h("div", { className: "dsh-tavern-plugin-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.ed57a909", { p0: section.owner }) : ("插件 " + section.owner + " 的内容出错了")));
+				return h(tavernPluginBoundary(), { key: section.key + ":" + props.sessionId, owner: section.owner, fallback: tavernPluginStatusSection(section.title, error) },
+					h(TavernPluginStatusSection, { section: section, sessionId: props.sessionId }));
+			}));
 		}
 		/** Plugins' header tools of a game (registerHeaderTool): in the header, or as rows of the phone's ⋯ menu (menu). */
 		function TavernPluginHeaderTool(props) { return props.tool.render({ gameId: props.sessionId, menu: props.menu === true }) || null; }

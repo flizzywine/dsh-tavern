@@ -51,8 +51,10 @@ import { createChatJournalStore } from '../../tavern-plugin/lib/domain/chat-jour
 import { currentSessionLogs, dropOtherGenerations } from './session-files.mjs'
 import { installBundledTavernPlugins } from '../../bin/bundled-tavern-plugins.mjs'
 import { memoryBookLifecycle } from './memory-book-lifecycle.mjs'
+import { installStatusSectionPlugin, statusSectionPlacementChecks } from './status-section-placement.mjs'
 
 const memoryBookScenario = process.argv.includes('--memory-book-lifecycle')
+const statusSectionScenario = process.argv.includes('--status-section-placement')
 const cardPluginUpdate = process.argv.find(arg => arg.startsWith('--page-plugin-card-update='))?.split('=')[1]
 const pinScenario = process.argv.includes('--pin-panel')
 const displayScenario = pinScenario || process.argv.includes('--display-regression')
@@ -353,6 +355,7 @@ try {
     }
     const checkPagePlugin = cardPluginUpdate || process.argv.includes('--page-plugin-update')
       ? await (await import('./page-plugin-update.mjs')).installPagePlugin(data, root) : null
+    if (statusSectionScenario) await installStatusSectionPlugin(data, root)
     const url = await launchServer()
     restartServer = async (whileStopped) => {
       const current = new URL(page.url())
@@ -603,6 +606,13 @@ try {
     await page.frameLocator('.dsh-tavern-status-runtime iframe.dsh-tavern-message-frame:not([aria-hidden="true"])')
       .locator('#e2e-gold').filter({ hasText: /^金币：0$/ }).waitFor()
   })
+  if (statusSectionScenario) {
+    await statusSectionPlacementChecks({ page, step, report })
+    assert.deepEqual(errors, [])
+    report.status = 'passed'
+    delete report.currentStep
+    break scenario
+  }
   if (memoryBookScenario) {
     await memoryBookLifecycle({ page, output, step, savedChat })
     assert.deepEqual(errors, [])

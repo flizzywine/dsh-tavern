@@ -174,6 +174,6 @@ export function resolveWorldbookGate({ channel, variables }) {
 ## 5. 前端轻量状态栏（`tavernUi`）
 
 前端通过 `window.__ModuleLoader__.load({ id: '<pluginId>', factory })` 导出客户端插件：
-- `ui.registerStatusSection({ id, title, render({ gameId }) })`：在右侧栏「酒馆状态」渲染分标签面板（角色状态 / 钱包与网购 / 关系进度 / 日程 / 手机）。
+- `ui.registerStatusSection({ id, title, render({ gameId }), placement? })`：在右侧栏「酒馆状态」渲染插件分节（角色状态 / 钱包与网购 / 关系进度 / 日程 / 手机）。宿主提供 `ui.capabilities?.statusSectionPlacement === 1` 时，可用 `placement: 'beforeGuide'` 放在 Guide 上方。省略时沿用 Guide 后的位置。
 - `ui.registerMediaRenderer(kind, Component)`：在正文中渲染内联媒体卡片（如微信气泡卡、朋友圈卡片）。
 - `ui.registerVariableReceiptSummary(fn)`：在每轮结算回执中将程序处理的交易、入库等变化格式化为人话摘要。

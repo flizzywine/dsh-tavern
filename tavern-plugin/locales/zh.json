@@ -6823,6 +6823,7 @@
   "pluginExtensions.e0424f48": "用这段重画",
   "pluginExtensions.e2304509": "为这一轮另选一个场景，再加一张插图",
   "pluginExtensions.e2c726e6": "watchState 的 name 只能用小写字母、数字、点、下划线和连字符",
+  "pluginExtensions.e3662e8e": "registerStatusSection 的 placement 只支持 beforeGuide 或 afterGuide",
   "pluginExtensions.e9f6e3ad": "插件面板加载失败。",
   "pluginExtensions.eb1ad01b": "{p0} 需要 text 字符串",
   "pluginExtensions.eb34de0f": "重新整理这张图的提示词再画，多跑一次文字模型",

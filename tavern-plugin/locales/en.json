@@ -6823,6 +6823,7 @@
   "pluginExtensions.e0424f48": "Redraw with this",
   "pluginExtensions.e2304509": "Pick a different scene for this turn and add another illustration",
   "pluginExtensions.e2c726e6": "watchState name may only contain lowercase letters, digits, dots, underscores and hyphens",
+  "pluginExtensions.e3662e8e": "registerStatusSection placement must be beforeGuide or afterGuide",
   "pluginExtensions.e9f6e3ad": "Failed to load plugin panel.",
   "pluginExtensions.eb1ad01b": "{p0} requires a text string",
   "pluginExtensions.eb34de0f": "Reorganize this image's prompt and redraw, running the text model once more",

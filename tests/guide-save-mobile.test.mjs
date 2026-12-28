@@ -25,7 +25,7 @@ function render({ draft = "", busy = false, guides = [] } = {}) {
     latestTavernAssistantMessageId: () => null, TavernPersistentStatusRuntime: () => {}, packUi: {},
     TextArea,
     EmptyState: () => {}, TavernDebugButton: () => {}, TavernBackgroundWait: () => {}, TavernBackgroundRunsLink: () => {},
-    TavernSaveUpgrade: () => {}, TavernCardAppDock: () => {}, TavernPluginTasks: () => {}, TavernPluginStatusSections: () => {},
+    TavernSaveUpgrade: () => {}, TavernCardAppDock: () => {}, TavernPluginTasks: () => {}, TavernPluginStatusSections: () => {}, TavernPluginTurnViewSwitch: () => {},
     TavernMvuVariables: () => {}, TavernLazyDetails: () => {}, ScriptNavigation: () => {},
     BoundScriptJoin: () => {}, StoryGraphStatusSection: () => {}
   }
