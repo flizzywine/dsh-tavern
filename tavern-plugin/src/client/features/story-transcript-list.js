@@ -490,31 +490,8 @@ function createTavernStoryTranscriptFeature(deps) {
 			}
 		}
 		const disabled = switching || Boolean(props.disabled)
-		const NavUi = typeof tavernModernUi !== 'undefined' && tavernModernUi?.chat?.ReplyVersionNavUi
-		if (NavUi) {
-			return h(NavUi, { current: current, count: count, disabled: disabled, onSelect: function (next) { void select(next) } })
-		}
-		const label = '正文版本 ' + (current + 1) + '/' + count
-		return h('span', { className: 'dsh-tavern-reply-version-nav', role: 'group', 'aria-label': label },
-			h('button', {
-				type: 'button',
-				className: 'dsh-tavern-reply-version-btn',
-				disabled: disabled || current <= 0,
-				'aria-label': '上一版正文',
-				title: '上一版正文',
-				onClick: function () { void select(current - 1) }
-			}, h('svg', { width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-				h('path', { d: 'M10 3.5L5.5 8 10 12.5' }))),
-			h('span', { className: 'dsh-tavern-reply-version-count', 'aria-live': 'polite' }, (current + 1) + '/' + count),
-			h('button', {
-				type: 'button',
-				className: 'dsh-tavern-reply-version-btn',
-				disabled: disabled || current >= count - 1,
-				'aria-label': '下一版正文',
-				title: '下一版正文',
-				onClick: function () { void select(current + 1) }
-			}, h('svg', { width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-				h('path', { d: 'M6 3.5L10.5 8 6 12.5' }))))
+		const NavUi = tavernModernUi.chat.ReplyVersionNavUi
+		return h(NavUi, { current: current, count: count, disabled: disabled, onSelect: function (next) { void select(next) } })
 	}
 
 	function StoryTranscriptActions(props) {
@@ -651,7 +628,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				count: versionCount,
 				disabled: Boolean(busy) || props.running === true
 			}) : null
-		const DesktopActionsUi = typeof tavernModernUi !== 'undefined' && tavernModernUi?.chat?.DesktopStoryRowActionsUi
+		const DesktopActionsUi = tavernModernUi.chat.DesktopStoryRowActionsUi
 		const assistantExtrasNode = assistantActions ? h('span', { className: 'dsh-fork-turn-actions' },
 			turn ? h('span', { 'data-fork-turn': 'receipt' }, h(StoryTranscriptMvuReceipt, actionProps)) : null,
 			props.latest && props.host ? h(replyActions.Latest, {
@@ -664,42 +641,29 @@ function createTavernStoryTranscriptFeature(deps) {
 		const checkboxNode = selector ? h(messageDeletionFeature.Checkbox, { sessionId: String(props.sessionId || ''), selector: selector }) : null
 		const footerNode = props.turnFooter && row.role === 'assistant' && !row.greeting && !row.streaming && row.nativeTurn > 0
 			? h(StoryTranscriptTurnFooter, { host: props.turnFooter, nativeTurn: row.nativeTurn }) : null
-		if (DesktopActionsUi) {
-			return h(DesktopActionsUi, {
-				role: row.role,
-				latest: Boolean(props.latest),
-				hidden: Boolean(row.hidden),
-				copied: copied,
-				busy: busy,
-				running: props.running === true,
-				copyLabel: copied ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"),
-				editLabel: busy === 'edit' ? (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…") : editLabel,
-				hideLabel: busy === 'hide' ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : hideLabel,
-				hiddenBadgeLabel: globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏",
-				forkLabel: busy === 'fork' ? (globalThis.__dshTavernT?.("common.a45a4265") ?? "正在分叉…") : (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"),
-				onCopy: copy,
-				onEdit: edit,
-				onToggleHidden: toggleHidden,
-				onFork: row.role === 'assistant' ? fork : undefined,
-				versionNav: versionNav,
-				assistantExtras: assistantExtrasNode,
-				rollbackAction: rollbackNode,
-				illustrateAction: illustrateNode,
-				selectionCheckbox: checkboxNode,
-				turnFooter: footerNode
-			})
-		}
-		return h('div', { className: 'dsh-tavern-story-row-actions', 'data-story-latest-actions': props.latest || undefined },
-			versionNav,
-			row.role === 'user' ? hideButton : copyButton,
-			editButton,
-			row.role === 'user' ? copyButton : hideButton,
-			assistantExtrasNode,
-			rollbackNode,
-			forkButton,
-			illustrateNode,
-			checkboxNode,
-			footerNode)
+		return h(DesktopActionsUi, {
+			role: row.role,
+			latest: Boolean(props.latest),
+			hidden: Boolean(row.hidden),
+			copied: copied,
+			busy: busy,
+			running: props.running === true,
+			copyLabel: copied ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"),
+			editLabel: busy === 'edit' ? (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…") : editLabel,
+			hideLabel: busy === 'hide' ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : hideLabel,
+			hiddenBadgeLabel: globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏",
+			forkLabel: busy === 'fork' ? (globalThis.__dshTavernT?.("common.a45a4265") ?? "正在分叉…") : (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"),
+			onCopy: copy,
+			onEdit: edit,
+			onToggleHidden: toggleHidden,
+			onFork: row.role === 'assistant' ? fork : undefined,
+			versionNav: versionNav,
+			assistantExtras: assistantExtrasNode,
+			rollbackAction: rollbackNode,
+			illustrateAction: illustrateNode,
+			selectionCheckbox: checkboxNode,
+			turnFooter: footerNode
+		})
 	}
 
 	function StoryLegacyGreeting(props) {
@@ -1094,72 +1058,8 @@ function createTavernStoryTranscriptFeature(deps) {
 		const displayText = typeof formatTavernReasoningText === 'function'
 			? formatTavernReasoningText(text, { view: reasoningView, depth })
 			: String(text || '')
-		const SharedBox = typeof tavernModernUi !== 'undefined' && tavernModernUi?.chat?.StoryReasoningBox
-		if (SharedBox) {
-			return h(SharedBox, { text: displayText, live: active })
-		}
-		const detailsRef = React.useRef(null)
-		const preRef = React.useRef(null)
-		const scrollStateRef = React.useRef({
-			pinned: true,
-			prevActive: active,
-			lastTop: 0,
-			programmaticTop: null
-		})
-		const syncToBottom = React.useCallback(function () {
-			const pre = preRef.current
-			const details = detailsRef.current
-			if (!pre || !active || !scrollStateRef.current.pinned) return
-			if (details && details.open === false) return
-			const floor = Math.max(0, pre.scrollHeight - pre.clientHeight)
-			if (floor <= 0) {
-				scrollStateRef.current.lastTop = pre.scrollTop
-				return
-			}
-			if (floor - pre.scrollTop > 1) {
-				pre.scrollTop = floor
-				const actual = pre.scrollTop
-				scrollStateRef.current.programmaticTop = actual
-				scrollStateRef.current.lastTop = actual
-			}
-		}, [active])
-		React.useEffect(function () {
-			const state = scrollStateRef.current
-			if (active && !state.prevActive) state.pinned = true
-			state.prevActive = active
-			if (!displayText) return
-			syncToBottom()
-		}, [active, displayText, syncToBottom])
-		const onScroll = React.useCallback(function (event) {
-			const el = event && event.currentTarget
-			if (!el) return
-			const state = scrollStateRef.current
-			const top = el.scrollTop
-			const floor = Math.max(0, el.scrollHeight - el.clientHeight)
-			if (floor - top <= 16) {
-				state.pinned = true
-			} else if (state.programmaticTop !== null && Math.abs(top - state.programmaticTop) <= 1) {
-				// 忽略自身同步滚动触发的异步 scroll 事件，防止新分片继续撑高内容时误判为上翻
-			} else if (top < state.lastTop - 1 || state.programmaticTop === null) {
-				state.pinned = false
-			}
-			state.programmaticTop = null
-			state.lastTop = top
-		}, [])
-		const onToggle = React.useCallback(function (event) {
-			if (event && event.currentTarget && event.currentTarget.open && active && scrollStateRef.current.pinned) {
-				syncToBottom()
-			}
-		}, [active, syncToBottom])
-		if (!displayText) return null
-		return h('details', {
-			ref: detailsRef,
-			className: 'dsh-tavern-assistant-reasoning dsh-tavern-stream-reasoning',
-			open: active,
-			onToggle: onToggle
-		},
-			h('summary', null, active ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("common.bcc347f5") ?? "思考过程")),
-			h('pre', { ref: preRef, onScroll: onScroll }, displayText))
+		const SharedBox = tavernModernUi.chat.StoryReasoningBox
+		return h(SharedBox, { text: displayText, live: active })
 	}
 
 	function StoryTurnReasoningLive({ useChat, nativeTurn, fallbackText, fallbackLive, streaming, reasoningView, depth }) {
@@ -1175,28 +1075,15 @@ function createTavernStoryTranscriptFeature(deps) {
 	}
 
 	function StoryToolCalls({ calls, visibility }) {
-		const SharedCalls = typeof tavernModernUi !== 'undefined' && tavernModernUi?.chat?.StoryToolCallsView
-		if (SharedCalls) {
-			return h(SharedCalls, {
-				calls: calls,
-				maskResult: function (call) {
-					return call.name === 'tavern_read_variables' && call.result && visibility && typeof maskTavernReadVariablesResultText === 'function'
-						? maskTavernReadVariablesResultText(call.result, visibility)
-						: call.result
-				}
-			})
-		}
-		return h('details', { className: 'dsh-tavern-assistant-reasoning dsh-tavern-story-tools' },
-			h('summary', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.02c76f4b", { p0: calls.length }) : ('工作过程 · ' + calls.length + ' 次工具调用'))),
-			h('ol', null, calls.map(call => {
-				const resultText = call.name === 'tavern_read_variables' && call.result && visibility && typeof maskTavernReadVariablesResultText === 'function'
+		const SharedCalls = tavernModernUi.chat.StoryToolCallsView
+		return h(SharedCalls, {
+			calls: calls,
+			maskResult: function (call) {
+				return call.name === 'tavern_read_variables' && call.result && visibility && typeof maskTavernReadVariablesResultText === 'function'
 					? maskTavernReadVariablesResultText(call.result, visibility)
-					: call.result;
-				return h('li', { key: call.id },
-					h('strong', null, call.name), ' · ', call.status === 'error' ? (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败") : call.status === 'success' ? (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成") : (globalThis.__dshTavernT?.("storyTranscriptList.79fb1033") ?? "未返回结果"),
-					call.arguments && h('pre', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.2e48b8cd", { p0: call.arguments }) : ('参数\n' + call.arguments))),
-					resultText && h('pre', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.08284631", { p0: resultText }) : ('结果\n' + resultText))));
-			})))
+					: call.result
+			}
+		})
 	}
 
 	function TavernStoryTranscriptList(props) {

@@ -1,3 +1,4 @@
+import { workbenchScript } from './workbench-ui.mjs'
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import { parse } from 'acorn'
@@ -56,6 +57,7 @@ export async function openingFloorScript() {
   const nativeScript = withoutDeclarations(native, ['liveTavernView', 'useLiveTavernView', 'useTavernUiExtensions', 'tavernStoryTurnForDshTurn', 'tavernProjectionForTurn',
     'tavernLatestProjectionTurn', 'isPlayMode', 'useTavernTurnView', 'useTavernPluginMedia', 'tavernUiExtensions', 'tavernStageBoundary'])
   return await browserReactScript() + `(() => {
+${workbenchScript}
 const React = modules.react, ReactDOM = {...modules['react-dom'], ...modules['react-dom/client']};
 const h = React.createElement, nothing = () => null, idle = () => () => {};
 let games = {}, current = '', scopeReply = {};

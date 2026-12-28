@@ -1,3 +1,5 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+const tavernModernUi = loadWorkbenchUi()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -86,7 +88,7 @@ function createDomPage(t, transitions) {
 	globalThis.document = dom.window.document
 	globalThis.IS_REACT_ACT_ENVIRONMENT = true
 	const context = vm.createContext({
-		React,
+		React, tavernModernUi,
 		window: dom.window,
 		document: dom.window.document,
 		CustomEvent: dom.window.CustomEvent,
@@ -482,7 +484,7 @@ test('重生成流式落盘后（RPC 仍在等后台结算未返回）不得回�
 	globalThis.document = dom.window.document
 	globalThis.IS_REACT_ACT_ENVIRONMENT = true
 	const context = vm.createContext({
-		React,
+		React, tavernModernUi,
 		window: dom.window,
 		document: dom.window.document,
 		CustomEvent: dom.window.CustomEvent,

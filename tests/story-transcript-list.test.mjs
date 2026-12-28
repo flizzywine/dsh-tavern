@@ -1,3 +1,5 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+const tavernModernUi = loadWorkbenchUi()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -36,7 +38,7 @@ function createPage(t, extra) {
 		dom.window.close()
 	})
 	const context = vm.createContext(Object.assign({
-		React, AbortController, console,
+		React, tavernModernUi, AbortController, console,
 		window: dom.window, document: dom.window.document, CustomEvent: dom.window.CustomEvent,
 		// 宿主 Markdown 原语的替身：记录文本，证明正文走 Markdown 而不是纯文本 <pre>。
 		DshUi: {
@@ -113,8 +115,7 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 		{ role: 'assistant', turn: 19, text: '最新正文' },
 		{ role: 'user', text: '玩家输入' }
 	])
-	const menus = vm.runInContext(turnActionsSource.slice(turnActionsSource.indexOf('function usePopover('), turnActionsSource.indexOf('function ReceiptButton('))
-		+ turnActionsSource.slice(turnActionsSource.indexOf('function TurnMenu('), turnActionsSource.indexOf('const compactionRuns'))
+	const menus = vm.runInContext(turnActionsSource.slice(turnActionsSource.indexOf('function TurnMenu('), turnActionsSource.indexOf('const compactionRuns'))
 		+ '\n({ TurnMenu, LatestReplyActions })', page.context)
 	const rollback = vm.runInContext(playControlsSource.slice(
 		playControlsSource.indexOf('function TavernRollbackToTurnButton('),
@@ -149,14 +150,15 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 	let openedEdit
 	page.dom.window.addEventListener('dsh-tavern-open-body-edit', event => { openedEdit = event.detail }, { once: true })
 	await act(async () => action(historical, '更多').click())
-	const oldMenu = document.querySelector('.fork-turn-menu')
+	const oldMenu = document.querySelector('[role="menu"]')
 	assert.equal(oldMenu.querySelector('[aria-label="回退本轮"]'), null)
 	await act(async () => oldMenu.querySelector('[role="menuitem"]').click())
 	assert.deepEqual(calls[2], { method: 'getBodyEdit', role: 'assistant', messageIndex: 2, revision: 7, messageUid: 'story-12', text: '可回退的正文', sessionId: 'game' })
 	assert.equal(openedEdit.texts[0], '可回退的正文')
 	await act(async () => action(latest, '更多').click())
-	const latestMenu = Array.from(document.querySelectorAll('.fork-turn-menu')).find(menu => menu.querySelector('[aria-label="回退本轮"]'))
-	assert.equal(latestMenu?.querySelector('[role="menuitem"]')?.textContent, '编辑正文')
+	const latestMenu = Array.from(document.querySelectorAll('[role="menu"]')).find(menu => menu.querySelector('[aria-label="回退本轮"]'))
+	assert.ok(latestMenu)
+	assert.ok(action(latest, '编辑正文'))
 })
 
 

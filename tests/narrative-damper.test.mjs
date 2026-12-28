@@ -1,3 +1,5 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+const tavernModernUi = loadWorkbenchUi()
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { withStyleReferenceProtocol } from './helpers/style-reference-source.mjs'
@@ -642,7 +644,7 @@ test('故事窗口读取保留 narrativeDamper 与 damperState，前端楼层渲
   const icon = name => () => React.createElement('svg', { 'data-icon': name })
   const mvuReceiptTurn3 = savedChat.messages[4].mvu.receipt
   const context = vm.createContext({
-    React,
+    React, tavernModernUi,
     AbortController,
     console,
     window: dom.window,
@@ -862,7 +864,7 @@ test('决策模型返回后生成中楼层立即显示阻尼胶囊：涵盖新�
   let currentLiveView = { mode: 'script', tavernHelper: null, storageRevision: 10, regenInProgress: false }
 
   const context = vm.createContext({
-    React,
+    React, tavernModernUi,
     AbortController,
     console,
     window: dom.window,

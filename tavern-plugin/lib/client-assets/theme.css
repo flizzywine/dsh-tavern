@@ -1065,40 +1065,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 [data-dsh-fork-session="play"] [data-turn-tail] .dsh-tavern-message-fork:not(.dsh-tavern-message-illustrate) { display: none; }
 [data-dsh-fork-session="play"] [data-turn-tail] [class*="_timeEnd"] { margin-left: 4px; color: var(--fork-ink-3); font: 12px/1 var(--fork-font-ui); font-variant-numeric: tabular-nums; }
 [data-dsh-fork-session="play"] .dsh-tavern-assistant > .dsh-tavern-mvu-receipt { display: none; } /* shown as the variable icon */
-.fork-receipt-icon, .fork-turn-more { position: relative; }
-/* Variable receipt: sliders icon + inline count "⦿ 23"; states other than updated tint the icon. */
-.dsh-fork-turn-actions [data-fork-turn="receipt"] > .fork-receipt-icon {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4'/%3E%3C/svg%3E");
-}
-.dsh-fork-turn-actions [data-fork-turn="receipt"] > .fork-receipt-icon:has(.fork-receipt-count) { width: auto; gap: 4px; padding: 0 9px 0 7px; }
-.fork-receipt-count { font: 600 var(--fork-ui-small, 12px)/1 var(--fork-font-ui); font-variant-numeric: tabular-nums; color: var(--dsh-ui-success); }
-.fork-receipt-icon[data-receipt="pending"] { color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
-.fork-receipt-icon[data-receipt="running"] { color: var(--fork-accent); }
-.fork-receipt-icon[data-receipt="running"]::before { animation: fork-pulse 1.1s ease-in-out infinite; }
-@keyframes fork-pulse { 50% { scale: .6; } }
-.fork-receipt-icon:is([data-receipt="partial"], [data-receipt="stale"], [data-receipt="interrupted"]) { color: var(--dsh-ui-warn); }
-.fork-receipt-icon:is([data-receipt="partial"]) .fork-receipt-count { color: inherit; }
-.fork-receipt-icon[data-receipt="error"] { color: var(--dsh-tavern-accent-error, var(--dsh-ui-error)); }
-.dsh-fork-turn-actions [data-fork-turn="more"] > .fork-turn-more { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='12' cy='12' r='1.8'/%3E%3Ccircle cx='19' cy='12' r='1.8'/%3E%3C/svg%3E"); }
-.fork-turn-menu { position: fixed; z-index: var(--fk-z-host-menu); display: grid; gap: 1px; min-width: 172px; padding: 4px; border: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline)); border-radius: 10px; background: linear-gradient(var(--dsw-specific-menu, var(--fork-surface-2)), var(--dsw-specific-menu, var(--fork-surface-2))), Canvas; box-shadow: var(--dsh-ui-shadow-md); font: 13px/1.4 var(--fork-font-ui); }
-.fork-turn-menu > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink); font: inherit; text-align: left; cursor: pointer; transition: background 120ms var(--fork-ease); }
-.fork-turn-menu > button:hover:not(:disabled) { background: var(--fork-hover); }
-.fork-turn-menu > button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-turn-menu > button.danger { color: var(--dsh-tavern-accent-error); }
-.fork-turn-menu > button.danger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, color-mix(in srgb, var(--dsh-tavern-accent-error) 10%, transparent)); }
-.fork-turn-menu > span[role="status"] { padding: 6px 10px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-
-/* Receipt dialog */
-.fork-dialog-backdrop { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: var(--fk-z-host-dialog); display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fk-s-modal-veil); }
-.fork-dialog { display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(86vh, 860px, 100%); overflow: hidden; border-radius: 16px; background: linear-gradient(var(--dsw-specific-menu, var(--dsw-specific-sidebar-fill)), var(--dsw-specific-menu, var(--dsw-specific-sidebar-fill))), Canvas; color: var(--fork-ink); box-shadow: var(--dsh-ui-shadow-lg); font: 13px/1.6 var(--fork-font-ui); outline: none; }
-.fork-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--fork-hairline); }
-.fork-dialog-head strong { font-size: 14px; }
-.fork-dialog-close { width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--fork-ink-3); font-size: var(--fork-fs-title); cursor: pointer; }
-.fork-dialog-close:hover { background: var(--fork-hover); color: var(--fork-ink); }
-.fork-dialog-body { overflow: auto; padding: 12px 16px 16px; }
-.fork-dialog-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .fork-dialog-subtitle { overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-ui-small, 12px); white-space: nowrap; text-overflow: ellipsis; }
-.fork-dialog-head:has(.fork-dialog-title) { padding: 10px 12px 9px 20px; }
 .fork-var-sub + .fork-var-sub { margin-top: 4px; }
 .fork-var-sub-name { margin: 2px 0 0; color: var(--fork-ink); font-weight: 600; overflow-wrap: anywhere; }
 .fork-var-sub-name ~ .fork-var-row { padding-left: 12px; }
@@ -1106,7 +1073,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-var-tree { display: block; flex: 1 1 100%; text-decoration: none; }
 
 /* Variable receipt dialog (variable-receipt.js): grouped, one row per field. */
-.fork-var-body { padding: 2px 20px 18px; }
 .fork-var-receipt { line-height: 1.6; }
 .fork-var-notice { margin: 12px 0 2px; padding: 9px 12px; border-radius: 10px; background: var(--fork-hover); color: var(--fork-ink-2); }
 .fork-var-notice:is([data-status="partial"], [data-status="stale"], [data-status="interrupted"]) { background: color-mix(in srgb, var(--dsh-ui-warn) 12%, var(--fk-current-bgSolid, Canvas)); color: var(--dsh-ui-warn); }
@@ -1260,7 +1226,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-var-retry:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .fork-var-retry[data-busy] { opacity: 1; color: var(--fork-accent); }
 .fork-var-retry[data-busy]::before { animation: dsh-fork-spin 1s linear infinite; }
-@media (max-width: 600px) { .fork-var-row { grid-template-columns: minmax(0, 1fr); gap: 0; } .fork-var-body { padding-inline: 14px; } }
+@media (max-width: 600px) { .fork-var-row { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 .fork-voice-spinner { --fork-spinner-size: 12px; }
 /* Backlog voice waves (gal-backlog.js: VoiceButton glyph speaker): the row's replay is a speaker whose body stays still while
    the sound-wave arcs to its right light one after another, inner first, as that line plays; idle, paused and the stage's
@@ -3198,10 +3164,10 @@ button.fork-inline-add-field.dsh-tavern-profile-add { padding: 0 10px; }
    paint (the 素材库 / 舞台设置 page takes the base level); inside them the host aliases (--fork-*, the --dsw-* label/hover colours) are re-pointed at that level, so every
    descendant row, chip, hover and selection is a solid, contrast-checked paint and secondary text is the validated muted
    ink (no grey helper text). Stage-themed portals (.fork-gal-theme-scope) keep their stage paints. */
-:is(.fork-popover, .fork-metrics-popover, .fork-metrics-tooltip, .fork-turn-menu, .fork-model-panel, .fork-image-pop, .fork-voice-combobox-list, .ap-popover, .fork-inline-pop):not(.fork-gal-theme-scope, .is-stage) { --fk-current-bg: var(--fk-s-popover-bg); --fk-current-bgSolid: var(--fk-s-popover-bgSolid); --fk-current-border: var(--fk-s-popover-border); --fk-current-line: var(--fk-s-popover-line); --fk-current-shadow: var(--fk-s-popover-shadow); --fk-current-veil: var(--fk-s-popover-veil); --fk-current-blur: var(--fk-s-popover-blur); --fk-current-fg: var(--fk-s-popover-fg); --fk-current-fgMuted: var(--fk-s-popover-fgMuted); --fk-current-fgDisabled: var(--fk-s-popover-fgDisabled); --fk-current-icon: var(--fk-s-popover-icon); --fk-current-dim: var(--fk-s-popover-dim); --fk-current-hover: var(--fk-s-popover-hover); --fk-current-selected: var(--fk-s-popover-selected); --fk-current-accent: var(--fk-s-popover-accent); --fk-current-fill: var(--fk-s-popover-fill); --fk-current-accentHover: var(--fk-s-popover-accentHover); --fk-current-onAccent: var(--fk-s-popover-onAccent); --fk-current-scrim: var(--fk-s-popover-scrim); --fk-current-mediaScrim: var(--fk-s-popover-mediaScrim); --fk-current-mediaChip: var(--fk-s-popover-mediaChip); --fk-current-mediaFg: var(--fk-s-popover-mediaFg); }
+:is(.fork-popover, .fork-metrics-popover, .fork-metrics-tooltip, .fork-model-panel, .fork-image-pop, .fork-voice-combobox-list, .ap-popover, .fork-inline-pop):not(.fork-gal-theme-scope, .is-stage) { --fk-current-bg: var(--fk-s-popover-bg); --fk-current-bgSolid: var(--fk-s-popover-bgSolid); --fk-current-border: var(--fk-s-popover-border); --fk-current-line: var(--fk-s-popover-line); --fk-current-shadow: var(--fk-s-popover-shadow); --fk-current-veil: var(--fk-s-popover-veil); --fk-current-blur: var(--fk-s-popover-blur); --fk-current-fg: var(--fk-s-popover-fg); --fk-current-fgMuted: var(--fk-s-popover-fgMuted); --fk-current-fgDisabled: var(--fk-s-popover-fgDisabled); --fk-current-icon: var(--fk-s-popover-icon); --fk-current-dim: var(--fk-s-popover-dim); --fk-current-hover: var(--fk-s-popover-hover); --fk-current-selected: var(--fk-s-popover-selected); --fk-current-accent: var(--fk-s-popover-accent); --fk-current-fill: var(--fk-s-popover-fill); --fk-current-accentHover: var(--fk-s-popover-accentHover); --fk-current-onAccent: var(--fk-s-popover-onAccent); --fk-current-scrim: var(--fk-s-popover-scrim); --fk-current-mediaScrim: var(--fk-s-popover-mediaScrim); --fk-current-mediaChip: var(--fk-s-popover-mediaChip); --fk-current-mediaFg: var(--fk-s-popover-mediaFg); }
 :is(.ap-ui:not(.fork-gal-theme-scope), .dsh-tavern-game-page) { --fk-current-bg: var(--fk-s-base-bg); --fk-current-bgSolid: var(--fk-s-base-bgSolid); --fk-current-border: var(--fk-s-base-border); --fk-current-line: var(--fk-s-base-line); --fk-current-shadow: var(--fk-s-base-shadow); --fk-current-veil: var(--fk-s-base-veil); --fk-current-blur: var(--fk-s-base-blur); --fk-current-fg: var(--fk-s-base-fg); --fk-current-fgMuted: var(--fk-s-base-fgMuted); --fk-current-fgDisabled: var(--fk-s-base-fgDisabled); --fk-current-icon: var(--fk-s-base-icon); --fk-current-dim: var(--fk-s-base-dim); --fk-current-hover: var(--fk-s-base-hover); --fk-current-selected: var(--fk-s-base-selected); --fk-current-accent: var(--fk-s-base-accent); --fk-current-fill: var(--fk-s-base-fill); --fk-current-accentHover: var(--fk-s-base-accentHover); --fk-current-onAccent: var(--fk-s-base-onAccent); --fk-current-scrim: var(--fk-s-base-scrim); --fk-current-mediaScrim: var(--fk-s-base-mediaScrim); --fk-current-mediaChip: var(--fk-s-base-mediaChip); --fk-current-mediaFg: var(--fk-s-base-mediaFg); }
-:is(.fork-modal, .fork-dialog, .ap-modal) { --fk-current-bg: var(--fk-s-modal-bg); --fk-current-bgSolid: var(--fk-s-modal-bgSolid); --fk-current-border: var(--fk-s-modal-border); --fk-current-line: var(--fk-s-modal-line); --fk-current-shadow: var(--fk-s-modal-shadow); --fk-current-veil: var(--fk-s-modal-veil); --fk-current-blur: var(--fk-s-modal-blur); --fk-current-fg: var(--fk-s-modal-fg); --fk-current-fgMuted: var(--fk-s-modal-fgMuted); --fk-current-fgDisabled: var(--fk-s-modal-fgDisabled); --fk-current-icon: var(--fk-s-modal-icon); --fk-current-dim: var(--fk-s-modal-dim); --fk-current-hover: var(--fk-s-modal-hover); --fk-current-selected: var(--fk-s-modal-selected); --fk-current-accent: var(--fk-s-modal-accent); --fk-current-fill: var(--fk-s-modal-fill); --fk-current-accentHover: var(--fk-s-modal-accentHover); --fk-current-onAccent: var(--fk-s-modal-onAccent); --fk-current-scrim: var(--fk-s-modal-scrim); --fk-current-mediaScrim: var(--fk-s-modal-mediaScrim); --fk-current-mediaChip: var(--fk-s-modal-mediaChip); --fk-current-mediaFg: var(--fk-s-modal-mediaFg); }
-:is(:is(.fork-popover, .fork-metrics-popover, .fork-metrics-tooltip, .fork-turn-menu, .fork-model-panel, .fork-image-pop, .fork-voice-combobox-list, .ap-popover, .fork-inline-pop):not(.fork-gal-theme-scope, .is-stage), .ap-ui:not(.fork-gal-theme-scope), .dsh-tavern-game-page, :is(.fork-modal, .fork-dialog, .ap-modal)) {
+:is(.fork-modal, .ap-modal) { --fk-current-bg: var(--fk-s-modal-bg); --fk-current-bgSolid: var(--fk-s-modal-bgSolid); --fk-current-border: var(--fk-s-modal-border); --fk-current-line: var(--fk-s-modal-line); --fk-current-shadow: var(--fk-s-modal-shadow); --fk-current-veil: var(--fk-s-modal-veil); --fk-current-blur: var(--fk-s-modal-blur); --fk-current-fg: var(--fk-s-modal-fg); --fk-current-fgMuted: var(--fk-s-modal-fgMuted); --fk-current-fgDisabled: var(--fk-s-modal-fgDisabled); --fk-current-icon: var(--fk-s-modal-icon); --fk-current-dim: var(--fk-s-modal-dim); --fk-current-hover: var(--fk-s-modal-hover); --fk-current-selected: var(--fk-s-modal-selected); --fk-current-accent: var(--fk-s-modal-accent); --fk-current-fill: var(--fk-s-modal-fill); --fk-current-accentHover: var(--fk-s-modal-accentHover); --fk-current-onAccent: var(--fk-s-modal-onAccent); --fk-current-scrim: var(--fk-s-modal-scrim); --fk-current-mediaScrim: var(--fk-s-modal-mediaScrim); --fk-current-mediaChip: var(--fk-s-modal-mediaChip); --fk-current-mediaFg: var(--fk-s-modal-mediaFg); }
+:is(:is(.fork-popover, .fork-metrics-popover, .fork-metrics-tooltip, .fork-model-panel, .fork-image-pop, .fork-voice-combobox-list, .ap-popover, .fork-inline-pop):not(.fork-gal-theme-scope, .is-stage), .ap-ui:not(.fork-gal-theme-scope), .dsh-tavern-game-page, :is(.fork-modal, .ap-modal)) {
   --fork-surface: var(--fk-current-bgSolid); --fork-surface-2: var(--fk-current-bgSolid); --fork-raised: var(--fk-current-bgSolid);
   --fork-hover: var(--fk-current-hover); --fork-accent: var(--fk-current-accent); --fork-accent-soft: var(--fk-current-selected); --fork-hairline: var(--fk-current-line);
   --fork-ink: var(--fk-current-fg); --fork-ink-2: var(--fk-current-fgMuted); --fork-ink-3: var(--fk-current-fgMuted);

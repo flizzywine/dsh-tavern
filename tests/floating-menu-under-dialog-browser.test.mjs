@@ -1,3 +1,4 @@
+import { installWorkbenchUi } from './fixtures/workbench-ui.mjs'
 // A floating menu (z-index 10010) left open when a confirmation opens from it (a paid ▶ in a voice pick) must not cover the
 // confirmation: its buttons stay the top element at their centre. Layers are separate `.ap-layer` portals in <body>.
 import test from 'node:test'
@@ -44,7 +45,6 @@ test('Windows Desktop overlays clear the 40px titlebar via --fork-safe-top while
     { name: 'ap-vx-add-modal (narrow full-bleed)', html: '<div class="ap-ui ap-layer"><div class="ap-modal-scrim"><section class="ap-modal ap-vx-add-modal" role="dialog"><header><h2>音色</h2><button class="close">✕</button></header><div class="ap-modal-body">body</div></section></div></div>', selector: '.ap-modal' },
     { name: 'frame-sheet (narrow full-bleed)', html: '<div class="ap-ui ap-layer"><div class="ap-modal-scrim dsh-tavern-frame-sheet-scrim" popover="manual"><section class="ap-modal dsh-tavern-frame-sheet is-wide" role="dialog"><header><h2>状态</h2><button class="close">关闭</button></header><div class="dsh-tavern-frame-sheet-body"></div></section></div></div>', selector: '.dsh-tavern-frame-sheet', popover: '.dsh-tavern-frame-sheet-scrim' },
     { name: 'LargeModal (.fork-modal)', html: '<div class="fork-modal-backdrop"><div class="fork-modal" role="dialog"><header class="fork-modal-head"><strong>设置</strong><button class="fork-modal-close">✕</button></header><div class="fork-modal-main"></div></div></div>', selector: '.fork-modal' },
-    { name: 'receipt dialog (.fork-dialog)', html: '<div class="fork-dialog-backdrop"><div class="fork-dialog" role="dialog"><header class="fork-dialog-head"><strong>结算</strong><button class="fork-dialog-close">✕</button></header></div></div>', selector: '.fork-dialog' },
     { name: 'card picker (.dsh-tavern-card-picker)', html: '<div class="dsh-tavern-picker-overlay"><div class="dsh-tavern-card-picker" role="dialog"><div class="dsh-tavern-card-picker-head">选卡</div></div></div>', selector: '.dsh-tavern-card-picker' },
     { name: 'mobile import (.dsh-tavern-mobile-import-panel)', html: '<div class="dsh-tavern-mobile-import"><div class="dsh-tavern-mobile-import-panel" role="dialog"><div class="dsh-tavern-mobile-import-title">导入</div></div></div>', selector: '.dsh-tavern-mobile-import-panel' },
     { name: 'header settings (.dsh-tavern-header-dialog)', html: '<div class="dsh-tavern-header-dialog-backdrop"><div class="dsh-tavern-header-dialog" role="dialog"><div class="dsh-tavern-header-dialog-head">顶栏设置</div></div></div>', selector: '.dsh-tavern-header-dialog' },
@@ -67,6 +67,19 @@ test('Windows Desktop overlays clear the 40px titlebar via --fork-safe-top while
       assert.ok(rect.top >= 40, `${item.name} at ${viewport.width}x${viewport.height}: top ${rect.top} should be >= 40`)
       assert.ok(rect.bottom <= rect.innerHeight + 1, `${item.name} at ${viewport.width}x${viewport.height}: bottom ${rect.bottom} should not exceed viewport ${rect.innerHeight}`)
     }
+    await page.addScriptTag({content: await loadReactBundle()})
+    await installWorkbenchUi(page)
+    await page.evaluate(() => {
+      document.body.replaceChildren()
+      modules['react-dom/client'].createRoot(document.body.appendChild(document.createElement('div')))
+        .render(modules.react.createElement(tavernModernUi.UI.Dialog, {
+          open: true, size: 'md', title: '变量变化', onClose() {}
+        }, '结算'))
+    })
+    const receipt = page.getByRole('dialog', { name: '变量变化' })
+    await receipt.waitFor({ timeout: 3000 })
+    const box = await receipt.boundingBox()
+    assert.ok(box.y >= 40 && box.y + box.height <= viewport.height + 1)
     await page.close()
   }
 

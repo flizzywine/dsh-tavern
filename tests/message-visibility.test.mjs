@@ -1,3 +1,5 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+const tavernModernUi = loadWorkbenchUi()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -272,7 +274,7 @@ test('story-transcript-reader 透出并归一化隐藏状态，列表按钮位�
   dom.window.addEventListener('dsh-tavern-story-mutated', () => { mutatedCount += 1 })
   const icon = name => () => React.createElement('svg', { 'data-icon': name })
   const context = vm.createContext({
-    React, AbortController, console,
+    React, tavernModernUi, AbortController, console,
     window: dom.window, document: dom.window.document, CustomEvent: dom.window.CustomEvent,
     isPlayMode: mode => mode === 'story',
     useLiveTavernView: () => ({ view: { mode: 'story' } }),
@@ -336,13 +338,13 @@ test('story-transcript-reader 透出并归一化隐藏状态，列表按钮位�
   assert.ok(assistantRow)
 
   // 用户消息操作栏顺序：隐藏 -> 编辑 -> 复制
-  const userButtons = [...userRow.querySelectorAll('.dsh-tavern-story-row-actions > button')].map(el => el.className)
+  const userButtons = [...userRow.querySelectorAll('.dsh-tavern-story-row-actions button')].map(el => el.className)
   assert.match(userButtons[0], /dsh-tavern-story-row-hide/)
   assert.match(userButtons[1], /dsh-tavern-story-row-edit/)
   assert.match(userButtons[2], /dsh-tavern-story-row-copy/)
 
   // AI 消息操作栏顺序：复制 -> 编辑 -> 隐藏 -> dsh-fork-turn-actions(含变量回执)
-  const assistantActionChildren = [...assistantRow.querySelector('.dsh-tavern-story-row-actions').children].map(el => el.className)
+  const assistantActionChildren = [...assistantRow.querySelectorAll('.dsh-tavern-story-row-actions :is(button, .dsh-fork-turn-actions)')].map(el => el.className)
   assert.match(assistantActionChildren[0], /dsh-tavern-story-row-copy/)
   assert.match(assistantActionChildren[1], /dsh-tavern-story-row-edit/)
   assert.match(assistantActionChildren[2], /dsh-tavern-story-row-hide/)
@@ -355,12 +357,12 @@ test('story-transcript-reader 透出并归一化隐藏状态，列表按钮位�
   const assistantHideBtn = assistantRow.querySelector('.dsh-tavern-story-row-hide')
   assert.equal(assistantHideBtn.getAttribute('aria-pressed'), 'true')
   assert.equal(assistantHideBtn.getAttribute('data-hidden'), 'true')
-  assert.equal(assistantHideBtn.querySelector('.dsh-tavern-story-row-hide-label')?.textContent, '已隐藏')
+  assert.equal(assistantHideBtn.textContent, '已隐藏')
 
   // 点击用户消息的隐藏按钮：应调用 setMessageHidden(hidden: true) 并广播 dsh-tavern-story-mutated
   const userHideBtn = userRow.querySelector('.dsh-tavern-story-row-hide')
   assert.equal(userHideBtn.getAttribute('aria-pressed'), 'false')
-  assert.equal(userHideBtn.querySelector('.dsh-tavern-story-row-hide-label'), null)
+  assert.doesNotMatch(userHideBtn.textContent, /已隐藏/)
   assert.match(userHideBtn.getAttribute('aria-label'), /#0/)
   assert.match(assistantHideBtn.getAttribute('aria-label'), /#1/)
   await act(async () => { userHideBtn.click() })

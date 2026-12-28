@@ -1,3 +1,5 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+const tavernModernUi = loadWorkbenchUi()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -27,7 +29,7 @@ function page(t) {
 		Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act })
 		dom.window.close()
 	})
-	const context = vm.createContext({ React, AbortController, console, window: dom.window, document: dom.window.document,
+	const context = vm.createContext({ React, tavernModernUi, AbortController, console, window: dom.window, document: dom.window.document,
 		DshUi: {
 			MarkdownText: props => React.createElement('span', { className: 'md-text' }, props.text),
 			Tooltip: props => props.children,
@@ -210,8 +212,8 @@ test('打开游玩工作过程后只在对应故事楼层显示可展开的工�
 	assert.equal(details.open, false)
 	details.querySelector('summary').click()
 	assert.equal(details.open, true)
-	assert.match(details.textContent, /worldbook_grep · 完成/)
-	assert.match(details.textContent, /read · 失败/)
+	assert.match(details.textContent, /worldbook_grep完成/)
+	assert.match(details.textContent, /read失败/)
 	assert.match(details.textContent, /<b>结果<\/b>/)
 	assert.equal(details.querySelector('b'), null, '工具结果按文本显示')
 	await setShowProcess(false)

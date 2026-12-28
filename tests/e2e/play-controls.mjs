@@ -53,7 +53,7 @@ export async function playControls({ page, step, savedChat, inspectRound, output
   })
   await step('重新结算变量：修正金币，保持编辑过的正文', async () => {
     const before = await savedChat()
-    await page.locator('.fork-receipt-icon[data-receipt="updated"]').filter({ visible: true }).last().click()
+    await page.locator('[data-receipt="updated"]').filter({ visible: true }).last().click()
     await page.getByRole('button', { name: '重新结算变量', exact: true }).click()
     await page.getByPlaceholder('例如：这轮还没有交付物品，不要扣除库存。').fill('E2E 修正金币为四十')
     await page.getByRole('button', { name: '重新结算', exact: true }).click()

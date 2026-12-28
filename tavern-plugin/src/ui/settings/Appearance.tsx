@@ -103,7 +103,7 @@ export function AppearanceRuntime({ standalone = false }: { standalone?: boolean
       color:var(--dsh-ui-text);
     }
     body :is([data-dsh-fork-session="play"], .dt-page, .dsh-tavern-assistant, .dsh-tavern-story-transcript-row, [data-chat-flow]:has(.dsh-tavern-story-transcript-row)) { background:var(--dsh-ui-bg); }
-    body :is(.ap-ui, .ap-modal, .ap-popover, .fork-inline-pop, .fork-turn-menu, .fork-model-panel):not(.fork-gal-theme-scope, .fork-gal-theme-scope *, .is-stage) {
+    body :is(.ap-ui, .ap-modal, .ap-popover, .fork-inline-pop, .fork-model-panel):not(.fork-gal-theme-scope, .fork-gal-theme-scope *, .is-stage) {
       color-scheme: ${theme === 'dark' ? 'dark' : 'light'};
       --fk-current-bg: var(--dsh-ui-surface);
       --fk-current-bgSolid: var(--dsh-ui-surface);

@@ -1,3 +1,5 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+const tavernModernUi = loadWorkbenchUi()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -63,7 +65,7 @@ test('普通对话在内置开场正文后显示作用于开场的插件补充�
     dom.window.close()
   })
   const context = vm.createContext({
-    React, window:dom.window, document:dom.window.document,
+    React, tavernModernUi, window:dom.window, document:dom.window.document,
     DshUi:{Tooltip:props => props.children, IconCopyOutlineRegular:'i', IconEditOutlineRegular:'i', IconBranchOutlineRegular:'i'},
     useTavernTurnView: () => ({view:null, after:[view]}),
     tavernPluginBoundary: () => props => props.children,

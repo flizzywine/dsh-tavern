@@ -191,7 +191,7 @@ test('CandidateDockActions 将压缩状态横幅渲染在操作栏之外，覆�
   assert.match(playControlsSource, /const localCompleted = !compacting && localCompaction && localCompaction\.phase === "completed"/)
   assert.match(playControlsSource, /"data-phase": statusPhase/)
   assert.match(playControlsSource, /statusPhase === "running" && typeof Spinner === "function" \? h\(Spinner/)
-  assert.match(playControlsSource, /return h\(React\.Fragment, null,\s*compactionStatus,\s*h\("div", \{ className: "dsh-tavern-dock-actions"/)
+  assert.match(playControlsSource, /return h\(React\.Fragment, null,\s*compactionStatus,[\s\S]*?h\("div", \{ className: "dsh-tavern-dock-actions"/)
   assert.match(themeCssSource, /\.fork-compaction-status\[data-phase="running"\]/)
   assert.match(themeCssSource, /\.fork-compaction-status\[data-phase="failed"\]/)
   assert.match(themeCssSource, /\.fork-compaction-status\[data-phase="completed"\]/)

@@ -6,7 +6,7 @@ export async function backgroundLifecycleChecks({page,step,savedChat,data,output
   async function wait(check, message = 'background lifecycle condition timed out') {for(let i=0;i<200;i++){if(await check())return;await new Promise(r=>setTimeout(r,100))}throw Error(message)}
   const audit = async file => (await readFile(join(output,file),'utf8').catch(()=>'' )).trim().split('\n').filter(Boolean).map(JSON.parse)
   async function retry() {
-    await page.locator('.fork-receipt-icon').filter({visible:true}).last().click()
+    await page.locator('[data-receipt]').filter({visible:true}).last().click()
     const receipt = page.getByRole('dialog', {name:/变量结算$/})
     await receipt.getByRole('button',{name:'重试变量结算',exact:true}).click()
     await page.getByPlaceholder('例如：这轮还没有交付物品，不要扣除库存。').fill('E2E 修正金币为四十')
@@ -30,7 +30,7 @@ export async function backgroundLifecycleChecks({page,step,savedChat,data,output
       native ? '子会话的原生停止按钮没有中断后台结算' : '停止后台后未退休后台会话')
     await control({mode:'pass'})
     await wait(async()=> (await audit('background-late.jsonl')).some(row=>row.attempt===attempt && row.tool==='mvu_submit_update'))
-    await page.locator('.fork-receipt-icon:is([data-receipt="interrupted"],[data-receipt="error"])').filter({visible:true}).last().waitFor()
+    await page.locator('[data-receipt]:is([data-receipt="interrupted"],[data-receipt="error"])').filter({visible:true}).last().waitFor()
     const reply = (await savedChat()).messages.at(-1)
     assert.equal(reply.variables[0].stat_data.gold,10)
     assert.equal(reply.text,before.messages.at(-1).text)
