@@ -1255,6 +1255,10 @@ test('APK WebView 长文等待楼层时先移出输入框，目标晚到不中�
     motion.admit('s', text, 'slow')
     const layer = document.querySelector('.dsh-tavern-send-flight')
     const lift = layer.getAnimations().find(a => a.effect.getKeyframes()[0].transform)
+    const fade = layer.getAnimations().find(a => a !== lift)
+    fade.pause()
+    fade.currentTime = 750
+    const opacity = getComputedStyle(layer).opacity
     lift.pause()
     lift.currentTime = 80
     const waiting = layer.getBoundingClientRect().top
@@ -1268,9 +1272,10 @@ test('APK WebView 长文等待楼层时先移出输入框，目标晚到不中�
     flight.finish()
     await flight.finished
     window.dispatchEvent(new PointerEvent('pointerdown'))
-    return { origin, waiting, resumed, removed: !layer.isConnected,
+    return { origin, waiting, resumed, opacity, removed: !layer.isConnected,
       clip: getComputedStyle(row).clipPath, visible: getComputedStyle(row).visibility }
   })
+  assert.equal(result.opacity, '1')
   assert.ok(result.waiting < result.origin - 20)
   assert.ok(Math.abs(result.resumed - result.waiting) < 1)
   assert.ok(result.removed)

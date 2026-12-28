@@ -31,6 +31,7 @@ function createTavernSendMotion(view) {
         webview: {
             ...composerMotion,
             waitMs: 500,
+            scrollWaitMs: 1700,
             minFlightMs: 345,
             maxFlightMs: 435
         },
@@ -768,15 +769,17 @@ function createTavernSendMotion(view) {
                 // the flight. Only the real row ever paints the full text.
                 job.destination = box;
                 job.flightEnd = { ...box };
+                // Keep the editor fill until the crossfade. Interpolating
+                // skin colors here can flash and forces a repaint on WebView.
                 layer.style.willChange = "auto";
+                layer.style.backgroundColor = job.rect.surface || "Canvas";
                 const from = start.top - job.rect.card.top;
                 const dx = box.left - start.left, dy = box.top - job.rect.card.top;
                 const arc = Math.max(0, Math.min(54, start.top) - Math.abs(dy));
                 const animation = layer.animate([
                     { transform: "translate3d(0," + from + "px,0)" },
                     { transform: "translate3d(" + dx / 2 + "px," + ((dy + from) / 2 - arc) + "px,0)", offset: .5 },
-                    { transform: "translate3d(" + dx + "px," + dy + "px,0)",
-                        backgroundColor: style.backgroundColor, borderRadius: style.borderRadius }
+                    { transform: "translate3d(" + dx + "px," + dy + "px,0)" }
                 ], { duration: longDraft.travelMs, easing: cfg.easing, fill: "forwards" });
                 return finishFlight(job, animation, longDraft.travelMs + longDraft.openMs);
             }
@@ -1073,7 +1076,10 @@ function createTavernSendMotion(view) {
                     { transform: "translateY(0)", opacity: 1 }
                 ], { duration: cfg.iconDuration, easing: cfg.easing });
             }
-            job.waitMs = job.scroll ? cfg.scrollWaitMs : cfg.waitMs;
+            // Folding a scrolled editor and mounting the pending row can
+            // take longer than a short draft, especially during IME dismissal.
+            const waitForScroll = job.scroll || (job.profile === "webview" && job.rect.preview?.clipped);
+            job.waitMs = waitForScroll ? cfg.scrollWaitMs : cfg.waitMs;
             job.timer = view.setTimeout(() => dispose(job), job.bridge ? 2600 : job.waitMs);
             const target = find(job);
             if (job.bridge) {
