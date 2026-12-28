@@ -235,8 +235,11 @@ function galCreateLookRenderer(env) {
             item.texture = art; item.tint = galLookHex(leak.color); item.alpha = Math.min(1, leak.amount * breathe);
             item.width = W * 1.06; item.height = H * 1.06; item.position.set(W * (drift - 0.03), H * -0.03); item.visible = true;
             core.texture = art; core.tint = galLookHex(leak.color.map(c => c + (1 - c) * 0.55)); core.alpha = Math.min(1, leak.amount * 0.45 * breathe);
-            core.width = W * 0.8; core.height = H * 0.8;
-            core.position.set(leak.from === "right" ? W * 0.2 : leak.from === "top" ? W * 0.1 : 0, leak.from === "top" ? 0 : leak.from === "corner" ? 0 : H * 0.1); core.visible = true;
+            // Compress only along the light direction: the other texture edges still carry light.
+            core.width = leak.from === "top" ? W : W * 0.8;
+            core.height = leak.from === "left" || leak.from === "right" ? H : H * 0.8;
+            core.position.set(leak.from === "right" ? W * 0.2 : 0, 0);
+            core.visible = true;
         });
         if (plan.flare) tickFlare(look.flare, now, W, H); else flare.visible = false;
         sweep(now);
