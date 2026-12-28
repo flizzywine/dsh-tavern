@@ -1,0 +1,45 @@
+import { bounded } from './plugin-callback.js'
+
+function normalize(result) {
+  if (result == null) return null
+  if (typeof result !== 'object' || Array.isArray(result) || Object.keys(result).some(key => !['rounds', 'includeSummary'].includes(key))) {
+    throw new TypeError('historyPolicy 需要返回 { rounds?, includeSummary? }')
+  }
+  const rounds = result.rounds ?? null
+  if (rounds !== null && (!Number.isSafeInteger(rounds) || rounds < 0)) throw new TypeError('无效的上下文历史策略')
+  if (result.includeSummary !== undefined && typeof result.includeSummary !== 'boolean') throw new TypeError('无效的上下文历史策略')
+  if (result.rounds === undefined && result.includeSummary === undefined) return null
+  return { rounds, includeSummary: result.includeSummary !== false }
+}
+
+export function createPluginHistoryPolicies({ allowed, report }) {
+  const entries = new Map()
+  return {
+    get registered() { return entries.size > 0 },
+    register(owner, { resolve } = {}) {
+      if (typeof resolve !== 'function') throw new TypeError('historyPolicy 需要提供 resolve 函数')
+      if (entries.has(owner)) throw new Error('插件已注册上下文历史策略')
+      const entry = { resolve }
+      entries.set(owner, entry)
+      return () => { if (entries.get(owner) === entry) entries.delete(owner) }
+    },
+    async forGame(gameId) {
+      if (!gameId) return null
+      let selected
+      const eligible = owner => bounded(Promise.resolve().then(() => allowed(owner, gameId)), '上下文历史策略授权', 500).catch(() => false)
+      for (const [owner, entry] of [...entries]) {
+        if (entries.get(owner) !== entry || !(await eligible(owner)) || entries.get(owner) !== entry) continue
+        try {
+          const policy = await bounded(Promise.resolve().then(async () => normalize(await entry.resolve({ gameId }))), '上下文历史策略', 500)
+          if (!policy || entries.get(owner) !== entry) continue
+          if (selected) return null
+          selected = { owner, entry, policy }
+        } catch (error) {
+          report(gameId, owner, '上下文历史策略', error)
+          return null
+        }
+      }
+      return selected && await eligible(selected.owner) && entries.get(selected.owner) === selected.entry ? selected.policy : null
+    },
+  }
+}

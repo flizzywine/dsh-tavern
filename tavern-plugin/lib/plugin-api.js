@@ -1,6 +1,7 @@
 import { numberParagraphs } from './domain/stage-paragraphs.js'
 import { createHostBehaviorPolicies } from './domain/plugin-host-behavior.js'
 import { createPluginCompactionPolicies } from './domain/plugin-compaction-policy.js'
+import { createPluginHistoryPolicies } from './domain/plugin-history-policy.js'
 import { MAX_PLUGIN_DATA } from './domain/plugin-data-store.js'
 import { createHash } from 'node:crypto'
 import { createPluginGameModes } from './domain/plugin-game-mode.js'
@@ -205,7 +206,7 @@ export function createTavernPluginApi(deps) {
 
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
-    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1, compactionPolicy: 1,
+    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1, compactionPolicy: 1, historyPolicy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
@@ -321,6 +322,10 @@ export function createTavernPluginApi(deps) {
   const bodyGenerators = createBodyGenerationProviders({ allowed: allowedInGame })
   const hostBehavior = createHostBehaviorPolicies({ allowed: allowedInGame })
   const compactionPolicies = createPluginCompactionPolicies({
+    allowed: async (owner, gameId) => Boolean(await deps.resolveGame(gameId)) && allowedInGame(owner, gameId),
+    report: recordError,
+  })
+  const historyPolicies = createPluginHistoryPolicies({
     allowed: async (owner, gameId) => Boolean(await deps.resolveGame(gameId)) && allowedInGame(owner, gameId),
     report: recordError,
   })
@@ -907,6 +912,10 @@ export function createTavernPluginApi(deps) {
     compactionPolicy(input) {
       const owner = ownerOf(this)
       return owned(this, () => compactionPolicies.register(owner, input), 'tavern.compactionPolicy()')
+    },
+    historyPolicy(input) {
+      const owner = ownerOf(this)
+      return owned(this, () => historyPolicies.register(owner, input), 'tavern.historyPolicy()')
     },
     registerPlayerAction({ name, prepare, receiptPaths } = {}) {
       const owner = ownerOf(this)
@@ -3253,7 +3262,7 @@ export function createTavernPluginApi(deps) {
     timelineChanged, checkVersions, pluginState, cardChanged, cardImporterFor, convertCard, cardImported,
     transformImportedCard,
     gameForked, forkTurns, promptSections, turnContext, guideSections, worldbookPoolEntries, worldbookScanTexts,
-    settlement, candidate, compactionNotes, compactionPolicies, replaceSettlement,
+    settlement, candidate, compactionNotes, compactionPolicies, historyPolicies, replaceSettlement,
     runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks: stopAllTasks, runningTask,
     gamePlugins, setGamePlugin, resetGamePluginSettings, pluginGameSettings
   })

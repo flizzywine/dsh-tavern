@@ -35,6 +35,30 @@ if (ctx.tavern.capabilities?.compactionPolicy === 1) {
 
 正文生成器继续用 `materials.modelHistory ?? materials.history` 构建模型请求，读取完整记录时使用 `materials.history`。旧宿主或缺少有效宿主摘要时，`modelHistory` 可省略。
 
+<a id="context-history-policy"></a>
+
+## 上下文历史策略 `historyPolicy({ resolve })`
+
+在宿主插件的 `apply(ctx)` 中注册。接口版本仍为 `8`，通过 `ctx.tavern.capabilities?.historyPolicy === 1` 探测。
+
+```js
+if (ctx.tavern.capabilities?.historyPolicy === 1) {
+  ctx.tavern.historyPolicy({
+    resolve({ gameId }) {
+      if (!enabledGames.has(gameId)) return null
+      return { rounds: 0, includeSummary: false }
+    },
+  })
+}
+```
+
+- 每插件可注册一次。返回注销函数，卸载时自动撤销。沿用宿主插件和卡内插件的对局授权，只作用于本局的剧情正文请求；不能设置其他对局或全局历史策略。
+- `resolve({ gameId })` 可同步或异步返回。返回 `null` 或省略字段时，该字段使用宿主默认：不限制原文轮数、保留摘要卷。返回对象只支持两个字段，可只写其中之一：`rounds` 为 0 及以上的安全整数，限制正文请求最多携带摘要截断点之后最近多少轮未压缩原文，`0` 不带往轮原文，`null` 或省略表示不限制；`includeSummary` 为布尔值，`false` 不在正文请求中注入本局已有的压缩摘要卷，省略或 `true` 保留。隐藏摘要卷不改压缩记录与存档；不写 `rounds` 也可以单独用 `includeSummary: false` 隐藏摘要卷。
+- 轮数按当前可见分支的已提交正文计：每个可见助手正文结束一轮，它前面尚未归属的可见玩家输入属于这一轮，开场白单独算一轮；当前本轮输入不计入轮数、始终保留。被裁掉的旧轮的正文、当时附带的世界书注入与工具结果一起略过；人物卡、系统提示、固定世界书、本轮动态上下文、Guide 与插件正常注入的段落不裁。
+- 只裁剪发往模型的正文请求，不改 `chat.messages`、DSH 会话、存档、显示、历史读取、回退与分叉数据，也不影响压缩策略、结算、候选、后台任务或其他插件的注入。正常走权威 Chat 投影（含纯净写作）；历史尚未完整加载导致回退原生请求时沿用宿主原有投影，不保证裁剪。
+- 同一回合只在首次组装请求时取一次策略并冻结，后续工具步骤沿用；下一回合或重新生成时重新读取。多个生效插件同时为本局返回非空策略、返回值无效、回调抛错或 500 毫秒内未完成时，本次使用宿主默认（不限制原文、保留摘要卷）。宿主可能在一次操作中多次读取策略，回调应快速且无副作用。
+- 与 `compactionPolicy` 相互独立：`compactionPolicy` 的 `off` 不会自动裁剪原文或隐藏摘要卷；`historyPolicy` 也不改变是否压缩。要同时关闭压缩并只让模型看到插件自己注入的记忆，可由同一插件分别声明两条策略。
+
 ## 托管模组 `registerMod(manifest, implementation)` 与 `modHostApi`
 
 - `ctx.tavern.modHostApi`：只读属性，返回宿主托管模组服务的 `apiVersion`（未启用时为 `null`）。

@@ -359,6 +359,83 @@ test('无身份插件不可接管压缩，授权全局插件可选择对局并�
   assert.equal(await resolve('own'), null)
 })
 
+test('历史策略受卡片授权、插件生命周期和回调边界约束', { skip: !cordis }, async t => {
+  let card = '/cards/a.json', response, calls = 0, revoke
+  const h = await harness(t, {
+    cardScope: async () => new Map([['card-history', { cards: ['/cards/a.json'] }]]),
+    cardPathOf: async () => card,
+  })
+  const { historyPolicies } = h.api
+  assert.equal(await historyPolicies.forGame('game-1'), null)
+  const fiber = await h.root.plugin({ name: 'card-history', inject: ['tavern'], apply(ctx) {
+    assert.equal(ctx.tavern.capabilities.historyPolicy, 1)
+    assert.throws(() => ctx.tavern.historyPolicy({}), /resolve/)
+    revoke = ctx.tavern.historyPolicy({ resolve({ gameId }) {
+      calls++
+      assert.equal(gameId, 'game-1')
+      return response()
+    } })
+    assert.throws(() => ctx.tavern.historyPolicy({ resolve() {} }), /已注册/)
+  } })
+  const policy = { rounds: 2, includeSummary: false }
+  response = () => policy
+  assert.deepEqual(await historyPolicies.forGame('game-1'), policy)
+  card = '/cards/b.json'
+  assert.equal(await historyPolicies.forGame('game-1'), null)
+  assert.equal(await historyPolicies.forGame('missing'), null)
+  assert.equal(calls, 1)
+  card = '/cards/a.json'
+  response = () => ({ rounds: -1 })
+  assert.equal(await historyPolicies.forGame('game-1'), null)
+  assert.match(h.errors()[0].stage, /上下文历史策略/)
+  response = () => ({ rounds: 0, includeSummary: false })
+  assert.deepEqual(await historyPolicies.forGame('game-1'), { rounds: 0, includeSummary: false })
+  response = () => { throw new Error('fixture') }
+  assert.equal(await historyPolicies.forGame('game-1'), null)
+  assert.match(h.errors()[0].message, /fixture/)
+  let entered, finish
+  const running = new Promise(resolve => { entered = resolve })
+  response = () => { entered(); return new Promise(resolve => { finish = resolve }) }
+  const inFlight = historyPolicies.forGame('game-1')
+  await running
+  await fiber.dispose()
+  finish(policy)
+  assert.equal(await inFlight, null)
+  assert.equal(await historyPolicies.forGame('game-1'), null)
+  revoke()
+})
+
+test('无身份插件不可设置历史策略，授权全局插件按对局生效且多策略并存时回退宿主', async () => {
+  const owner = 'global-history'
+  const identities = new Map()
+  const api = createTavernPluginApi({
+    runningUserPlugins: identities, resolveGame: async sessionId => ({ sessionId }), logger: { warn() {} },
+  })
+  const caller = Object.assign(Object.create(api.service), { ctx: { fiber: { name: owner } } })
+  let calls = 0
+  const revoke = caller.historyPolicy({ resolve({ gameId }) {
+    calls++
+    if (gameId === 'timeout') return new Promise(() => {})
+    return gameId === 'own' ? { rounds: 0, includeSummary: false } : null
+  } })
+  const resolve = api.historyPolicies.forGame
+  assert.equal(await resolve('own'), null)
+  assert.equal(calls, 0)
+  identities.set(owner, { runtimeName: owner, origin: 'global' })
+  assert.deepEqual(await resolve('own'), { rounds: 0, includeSummary: false })
+  assert.equal(await resolve('other'), null)
+  assert.equal(await resolve('timeout'), null)
+  const secondOwner = 'second-history'
+  identities.set(secondOwner, { runtimeName: secondOwner, origin: 'global' })
+  const second = Object.assign(Object.create(api.service), { ctx: { fiber: { name: secondOwner } } })
+  const revokeSecond = second.historyPolicy({ resolve: () => ({ includeSummary: false }) })
+  assert.equal(await resolve('own'), null, 'multiple policies fall back to the host')
+  revokeSecond()
+  revoke()
+  assert.equal(await resolve('own'), null)
+  assert.equal(await resolve('timeout'), null)
+})
+
 test('插件 Guide 与本局手动 Guide 一起进入正文、候选和舞台；卸载后移除', { skip: !cordis }, async t => {
   const h = await harness(t, { cardScope: async () => new Map([['other-card', { cards: ['/cards/other.json'] }]]),
     cardPathOf: async () => '/cards/a.json' })
@@ -551,7 +628,7 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
   await tick()
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
   assert.deepEqual(tavern.capabilities, { settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1,
-    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, compactionPolicy: 1,
+    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, compactionPolicy: 1, historyPolicy: 1,
     bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1, streamingMedia: 1 })
   assert.equal(Object.isFrozen(tavern.capabilities), true)
   assert.equal(tavern.capabilities.boundWorldbookEntries, undefined, 'without a worldbook reader')
