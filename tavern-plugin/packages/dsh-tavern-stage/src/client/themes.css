@@ -3852,7 +3852,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
      replayed from its vector record on each raster (a stage-wide printer frame: ~1.5 s of GPU raster per 2.5 s typed). */
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art]:not(.is-film) .fork-gal-box .fork-skin-frame { will-change: transform; }
   /* art.cast: a figure's own box image (--art-cast-box on its box) stands before the side images */
-  .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art]:not(.is-film) .fork-gal-box .fork-skin-frame::before { clip-path: none; background: var(--art-cast-box, var(--art-plain)) 0 0 / 100% 100% no-repeat; }
+  .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art]:not(.is-film) .fork-gal-box .fork-skin-frame::before { clip-path: none; opacity: var(--art-box-opacity, 1); background: var(--art-cast-box, var(--art-plain)) 0 0 / 100% 100% no-repeat; }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art]:not(.is-film) .fork-gal-box .fork-skin-frame::after { content: none; }
   /* art.textbox.tint (「代表色」): while the speaking figure has its own colour (-speaker-tint, the
      box's data-speaker-tint) the image's trim - each mask's alpha: rim, glow, printed tab - is drawn again over the colour in
