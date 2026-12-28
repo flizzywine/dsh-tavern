@@ -165,6 +165,7 @@ export function createStageDirector(deps) {
   // revision): one page's requests (presentation, phone, timer, their authority checks) read the round once. The key holds
   // what else the observation reads: the turn, the asset revision and the card's 物品 switch.
   const sealedReads = new WeakMap()
+  const offAssets = deps.assets?.subscribe?.(cardPath => { if (cardPath) openingAssets.delete(cardPath); else openingAssets.clear() })
   let revision = Date.now()
   let disposed = false
   const key = (chat, turn) => JSON.stringify([chat.id, turn])
@@ -290,12 +291,15 @@ export function createStageDirector(deps) {
   }
   // Greetings never call a model. Pooled openings persist their image once at initialization;
   // read-only observations project the saved record and never select an image.
+  // Coalesce concurrent greeting reads while in flight without pinning settled pack snapshots past library eviction.
   function openingSnapshot(cardPath) {
     const revision = deps.assets.revision, hit = openingAssets.get(cardPath)
     if (hit?.revision === revision) return hit.value
     const value = deps.assets.snapshot(cardPath)
-    openingAssets.set(cardPath, {revision, value})
-    value.catch(() => { if (openingAssets.get(cardPath)?.value === value) openingAssets.delete(cardPath) })
+    const entry = {revision, value}
+    openingAssets.set(cardPath, entry)
+    const clear = () => { if (openingAssets.get(cardPath) === entry) openingAssets.delete(cardPath) }
+    value.then(clear, clear)
     return value
   }
   async function openingRecord(chat, turn, index, round, persist = false) {
@@ -968,5 +972,5 @@ export function createStageDirector(deps) {
     async prepareSnapshot(chat,turn,{authorityOnly = false} = {}) { return (await prepare(chat,turn,{authorityOnly}))?.prepared },
     subscribe(fn) {listeners.add(fn); return () => listeners.delete(fn)},
     async generate(chat,turn,config) {const reset = await retry(chat,turn,{regenerate:true}); return get(reset.chat,turn,config,{generate:true})},
-    dispose() {disposed = true; openingAssets.clear(); stopAll(); listeners.clear(); versions.clear(); judgeResults.clear(); retryPreparations.clear(); historyCache.clear(); return drain()}}
+    dispose() {disposed = true; offAssets?.(); openingAssets.clear(); stopAll(); listeners.clear(); versions.clear(); judgeResults.clear(); retryPreparations.clear(); historyCache.clear(); return drain()}}
 }
