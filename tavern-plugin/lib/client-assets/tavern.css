@@ -646,12 +646,12 @@ body.dsh-tavern-shell-active [data-slot="conversation.view"] .dsh-tavern-assista
 body.dsh-tavern-shell-active [data-slot="conversation.view"] [data-fork-recent-floor] .dsh-tavern-assistant .fork-bubbles > * { content-visibility: visible; }
 /* 会话列表首次加载前不画首页，避免刷新时先闪首页再跳回上次的对话。 */
 /* 加载期间显示与空白首页同尺寸、同位置的标志，加载完成落到首页时画面不跳。 */
-body.dsh-tavern-sessions-pending [data-phase="hero"]::after { content: ""; position: absolute; inset: 0; margin: auto; width: min(460px, 80vw); aspect-ratio: 715 / 200; background: var(--dsh-tavern-lockup) center / contain no-repeat; pointer-events: none; animation: dsh-tavern-logo-breathe 1.8s ease-in-out infinite; }
+body.dsh-tavern-sessions-pending [data-phase="hero"]::after { content: ""; position: absolute; inset: 0; margin: auto; width: min(460px, 80vw); aspect-ratio: 132 / 24; background: var(--dsh-tavern-lockup) center / contain no-repeat; pointer-events: none; animation: dsh-tavern-logo-breathe 1.8s ease-in-out infinite; }
 [data-ds-dark-theme] body.dsh-tavern-sessions-pending [data-phase="hero"]::after, body[data-ds-dark-theme].dsh-tavern-sessions-pending [data-phase="hero"]::after { background-image: var(--dsh-tavern-lockup-dark); }
 @keyframes dsh-tavern-logo-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 :root[data-dsh-motion="reduced"] body.dsh-tavern-sessions-pending [data-phase="hero"]::after { animation: none; }
 /* A blank session is also a hero. Only the session-less landing page loses its composer. */
-body.dsh-tavern-shell-active .dsh-tavern-landing::before { content: ""; width: min(460px, 80vw); aspect-ratio: 715 / 200; background: var(--dsh-tavern-lockup) center / contain no-repeat; }
+body.dsh-tavern-shell-active .dsh-tavern-landing::before { content: ""; width: min(460px, 80vw); aspect-ratio: 132 / 24; background: var(--dsh-tavern-lockup) center / contain no-repeat; }
 [data-ds-dark-theme] body.dsh-tavern-shell-active .dsh-tavern-landing::before, body[data-ds-dark-theme].dsh-tavern-shell-active .dsh-tavern-landing::before { background-image: var(--dsh-tavern-lockup-dark); }
 body.dsh-tavern-shell-active [data-ref-chip="file"] { max-width: calc(100% - 4px); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dsh-tavern-side-head { height: 64px; display: flex; align-items: center; gap: 8px; flex: none; }
@@ -700,7 +700,7 @@ body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea
     padding-block-start: 0 !important;
   }
 }
-.dsh-tavern-hero-lockup { display: block; width: min(400px, 76vw); aspect-ratio: 715 / 200; background-position: center; }
+.dsh-tavern-hero-lockup { display: block; width: min(400px, 76vw); aspect-ratio: 132 / 24; background-position: center; }
 /* 酒馆标志已包含名称，隐藏宿主的标题与预览标记。 */
 .dsh-tavern-logo { flex: none; display: inline-block; width: 22px; height: 22px; background: var(--dsh-tavern-logo) center / contain no-repeat; vertical-align: middle; }
 .dsh-tavern-side-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: inherit; cursor: pointer; font-size: 17px; }
