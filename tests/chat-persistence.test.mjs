@@ -7,6 +7,9 @@ import { join } from 'node:path'
 
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
 import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
+import { createDirectorGuideQueues } from '../tavern-plugin/lib/domain/director-guide-queue.js'
+import { createPluginData } from '../tavern-plugin/lib/domain/plugin-data.js'
+import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createSpeakerColorWriter } from '../tavern-plugin/lib/domain/stage-speaker-colors.js'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
@@ -163,6 +166,49 @@ test('真实 journal 重开后仍保留并发结算与捕获结果，原历史 r
   assert.equal(saved.messages[0].variables[0].stat_data.hp, 9)
   assert.equal(saved.messages[0].displayRuntime.frames[0].dom, 'new')
   assert.deepEqual((await reopened.readRevision('chat-1', original._storageRevision)).messages, original.messages)
+})
+
+test('并发追加 Guide 保留旧插件队列和两次追加，重开后内容一致', async t => {
+  const dataRoot = await mkdtemp(join(tmpdir(), 'tavern-guide-queue-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const open = () => createChatPersistence({ store: createChatJournalStore({ dataRoot }) })
+  const persistence = open()
+  const original = await persistence.write({ id: 'chat', sessionId: 's', messages: [message()] })
+  const pluginData = createPluginData({ store: createProfileDataStore({ dataRoot }) })
+  await pluginData.saveGame({ chatId: 'chat', owner: 'dsh-tavern-story-director', data: { queue: { items: ['旧内容'], afterTurn: 1 } } })
+  const queues = createDirectorGuideQueues({
+    headerForSession: async () => original, updateChat: persistence.update, pluginData, isGenerating: () => false
+  })
+  const results = await Promise.all(['甲', '乙'].map(text => queues.edit('s', { action: 'append', text })))
+  assert.ok(results.every(result => result.ok))
+  const saved = await open().read('chat')
+  assert.deepEqual(saved.directorGuideQueue.pending, ['旧内容', '甲', '乙'])
+  assert.deepEqual(results[1].pending, saved.directorGuideQueue.pending)
+  assert.equal(saved.updatedAt, original.updatedAt)
+  assert.equal(saved._storageRevision, original._storageRevision + 2)
+})
+
+test('Guide 写入按提交时的正文和生成状态校验，拒绝时不推进版本', async () => {
+  const initial = { id: 'chat', sessionId: 's', messages: [message()], _storageRevision: 1,
+    directorGuideQueue: { afterTurn: 1, used: [], pending: ['上一轮指引'] } }
+  const app = harness(initial)
+  const queues = createDirectorGuideQueues({
+    headerForSession: async () => initial, updateChat: app.persistence.update, isGenerating: chat => chat.regenInProgress
+  })
+  await app.persistence.update('chat', chat => {
+    chat.messages.push({ role: 'assistant', text: '新正文', turn: 2 })
+    return chat
+  })
+  await assert.rejects(queues.set('s', ['新指引'], { expectedUsed: 0 }), /正文已推进/)
+  assert.equal(app.stored()._storageRevision, 2)
+  const saved = await queues.set('s', ['新指引'], { expectedUsed: 1 })
+  assert.deepEqual(saved.used, [{ turn: 2, text: '上一轮指引' }])
+  await app.persistence.update('chat', chat => ({ ...chat, regenInProgress: true }))
+  const before = app.stored()
+  const result = await queues.edit('s', { action: 'append', text: '迟到指引' })
+  assert.equal(result.ok, false)
+  assert.match(result.error, /当前正文保存/)
+  assert.deepEqual(app.stored(), before)
 })
 
 test('foreground speaker colors survive reopening and stay scoped to their chat', async t => {

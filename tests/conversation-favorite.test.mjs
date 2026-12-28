@@ -119,6 +119,16 @@ test('旧会话默认未收藏，收藏与取消收藏持久化到存档和索�
   assert.equal((await f.registry.list())[0].favorite, undefined)
 })
 
+test('收藏和取消收藏只更新摘要元数据，不扫描正文生成缺失的预览', async () => {
+  const f = createFixture()
+  for (const favorite of [true, false]) {
+    await f.handlers.setConversationFavorite({ sessionId: 'session-1', favorite })
+    const [summary] = f.index().chats
+    assert.equal(Boolean(summary.favorite), favorite)
+    assert.equal(summary.preview, undefined)
+  }
+})
+
 test('收藏状态在重新加载、未登记恢复与头部投影更新后保持不丢失', async () => {
   const f = createFixture({ favorite: true })
   await f.registry.sync(f.chat())

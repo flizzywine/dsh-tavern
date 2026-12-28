@@ -10,6 +10,7 @@ function fixture() {
   const draft = { card: { path: 'fixture.json' }, preparationId: 'draft', index: 2, userName: '玩家', requestMode: 'dsh' }
   const state = { openingPicker: draft, picking: true, uiMode: 'play', requestMode: 'dsh' }
   const ctx = vm.createContext({ ...state, busy: false, compatibilityAvailable: true,
+    autoOpenedCardSessionRef: { current: '' }, workbenchHome: { current: null },
     playPrewarmRef: { current: { cancel() {} } }, cardBatch: { reset() {} },
     tavernErrorHub: { clear() {}, report() {}, resolve() {} }, setCards() {}, setMenuSession() {}, setCardEntry() {}, setError() {}, setChatImport() {}, setBusy() {},
     setOpeningPicker(value) { ctx.openingPicker = state.openingPicker = value },
@@ -38,24 +39,58 @@ for (const targetMode of ['card', 'story']) test(`完成 ${targetMode} 创建时
   assert.deepEqual(calls, targetMode === 'card' ? [] : [['releaseOpeningPreparation', 'draft']])
 })
 
-test('会话打开后立即挂载，最近打开排序在后台写入并刷新', async () => {
+function sessionFixture() {
   const calls = []
-  let releaseMark
+  const timers = []
   const ctx = vm.createContext({
-    window: { setTimeout() {} },
+    window: { setTimeout(fn) { timers.push(fn) } },
     prefetchStoryOnSwitch() {},
     sessionListRecoveryRef: { current: { open: async id => { calls.push(['open', id]) } } },
-    call: async method => { calls.push([method]); await new Promise(resolve => { releaseMark = resolve }) },
-    refresh: async groups => { calls.push(['refresh', groups]) },
-    setError() {},
+    liveTavernView: { invalidate: id => calls.push(['view', id]) },
+    tavernCoordination: { invalidate: id => calls.push(['coordination', id]) },
+    call: async (method, args) => { calls.push([method, args.sessionId]) },
+    refresh: async groups => { calls.push(['refresh', ...groups]) },
+    setError(message) { if (message) calls.push(['error', message]) },
   })
   vm.runInContext(sourceFunction(sidebar, 'openSessionWhenReady'), ctx)
+  return { ctx, calls, runTimers() { for (const run of timers.splice(0)) run() } }
+}
+
+test('会话打开后立即挂载，最近打开排序在后台写入并刷新', async () => {
+  const { ctx, calls, runTimers } = sessionFixture()
   await ctx.openSessionWhenReady('session-fast')
-  assert.deepEqual(calls, [['open', 'session-fast'], ['markConversationOpened']])
-  releaseMark()
+  assert.deepEqual(calls, [['open', 'session-fast']])
+  runTimers()
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(calls.at(-1)[0], 'refresh')
-  assert.equal(calls.at(-1)[1][0], 'sessions')
+  assert.deepEqual(calls.slice(1), [
+    ['view', 'session-fast'], ['coordination', 'session-fast'],
+    ['markConversationOpened', 'session-fast'], ['refresh', 'sessions'],
+  ])
+})
+
+test('取消切换后不再刷新目标视图或更新最近打开时间', async () => {
+  const { ctx, calls, runTimers } = sessionFixture()
+  const controller = new AbortController()
+  await ctx.openSessionWhenReady('cancelled', controller.signal)
+  controller.abort()
+  runTimers()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, [['open', 'cancelled']])
+})
+
+test('最近打开请求发出后取消切换，迟到的结果不再刷新列表或报告错误', async () => {
+  for (const failed of [false, true]) {
+    const { ctx, calls, runTimers } = sessionFixture()
+    const controller = new AbortController()
+    let finish
+    ctx.call = () => new Promise((resolve, reject) => { finish = failed ? reject : resolve })
+    await ctx.openSessionWhenReady('pending', controller.signal)
+    runTimers()
+    controller.abort()
+    finish(new Error('cancelled'))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, [['open', 'pending'], ['view', 'pending'], ['coordination', 'pending']])
+  }
 })
 
 test('切换游玩 / 卡片时回到该模式下最近用过的对话，而不是最新创建的（#220）', async () => {

@@ -234,6 +234,56 @@ export function applyGuideQueueAction(chat, rawQueue, { action, position, text, 
   }
 }
 
+class GuideQueueEditError extends Error {}
+
+export function createDirectorGuideQueues({ headerForSession, updateChat, pluginData, isGenerating }) {
+  async function readQueue(chat) {
+    if (!chat) return null
+    if (chat.directorGuideQueue) return chat.directorGuideQueue
+    const legacy = await pluginData.readGame({ chatId: chat.id, owner: 'dsh-tavern-story-director' })
+    return normalizeGuideQueue(legacy?.queue)
+  }
+
+  async function change(gameId, build) {
+    const header = await headerForSession(gameId, [])
+    if (!header) throw new GuideQueueEditError('游玩对话不存在')
+    // Only the binding comes from the header. The queue and story turn can both
+    // change while this request waits for an earlier writer.
+    const saved = await updateChat(header.id, async current => {
+      if (current.sessionId !== header.sessionId) throw new GuideQueueEditError('会话已变化，请刷新后重试')
+      const queue = await readQueue(current)
+      current.directorGuideQueue = build(current, queue, isGenerating(current))
+      return current
+    }, { source: 'director-guide-queue', touchUpdatedAt: false })
+    if (!saved) throw new GuideQueueEditError('游玩对话不存在')
+    return saved
+  }
+
+  return {
+    // Reads are best effort. Writes must never replace an unreadable legacy queue.
+    read: chat => readQueue(chat).catch(() => null),
+    async set(gameId, items, { expectedUsed } = {}) {
+      const saved = await change(gameId, (current, queue, generating) =>
+        buildUpdatedGuideQueue(current, queue, items, { generating, expectedUsed }))
+      return inspectGuideQueue(saved, saved.directorGuideQueue, { generating: isGenerating(saved) })
+    },
+    async edit(gameId, actionArgs) {
+      let result
+      try {
+        await change(gameId, (current, queue, generating) => {
+          result = applyGuideQueueAction(current, queue, actionArgs, { generating })
+          if (!result.ok) throw new GuideQueueEditError(result.error)
+          return result.queue
+        })
+      } catch (error) {
+        if (error instanceof GuideQueueEditError) return { ok: false, error: error.message }
+        throw error
+      }
+      return result
+    }
+  }
+}
+
 function describeTurn(turn, text, note) {
   const input = clean(turn.input).slice(0, 400)
   return [`第 ${turn.turn} 轮`, input && '玩家的行动：' + escape(input),
