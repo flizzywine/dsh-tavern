@@ -36,8 +36,7 @@ const TAVERN_LAUNCHER_ICONS = new Map([
   ['dsh-tavern:appearance', 'appearance'],
 ]);
 
-function tavernLauncherIcon(option) {
-  const size = 32;
+function tavernLauncherIcon(option, size) {
   const name = TAVERN_LAUNCHER_ICONS.get(option.id);
   if (!name) return tavernStartIcon(option.id, option, size);
   return React.createElement('svg', {
@@ -83,20 +82,17 @@ function TavernStartCards({ newTabOptions, onNewTab, pluginGroups }) {
   return h(PanelPage, { className: 'dsh-tavern-start' }, groups.map(([title, options]) => {
     const first = options[0].id;
     const session = TAVERN_START_GROUPS[0][1].includes(first);
-    // Keep empty tracks so even single-row groups align with the other sections.
-    const style = session
-      ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }
-      : { gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 5em), 1fr))', maxWidth: 'none' };
+    const style = { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', maxWidth: 'none' };
     return h(Section, { key: first, title: tr(title), variant: session ? 'plain' : 'settings' },
       h(Grid, {
-        style, gap: session ? 10 : 0, className: 'dsh-tavern-start-grid', 'data-layout': session ? 'session' : 'tiles',
+        style, gap: session ? 10 : 0, className: 'dsh-tavern-start-grid', 'data-layout': session ? 'session' : 'list',
       }, options.map(option => {
         const label = tr(option.label);
         return h('button', {
           key: option.id, type: 'button', className: 'dsh-tavern-start-card',
           disabled: option.disabled === true, title: label, onClick: () => onNewTab(option.id),
         },
-        h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernLauncherIcon(option)),
+        h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernLauncherIcon(option, session ? 32 : 24)),
         h('span', { className: 'dsh-tavern-start-label' }, label),
         session && tavernSessionArt(option.id));
       }))
