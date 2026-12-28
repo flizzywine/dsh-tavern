@@ -3976,6 +3976,11 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] .dsh-tavern-side-collapse {
   gap: 3px;
 }
+/* 移动端抽屉打开时，点击底栏「设置」弹出的宿主菜单/弹层必须高于抽屉（--dsh-z-drawer），避免被抽屉盖住。 */
+body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] ~ :is([role="menu"], [data-portal]),
+body.dsh-tavern-shell-active > :is([role="menu"], [data-portal], [class*="_overlay"]:has(> [data-shortcut-modal="settings"])) {
+  z-index: calc(var(--dsh-z-drawer, 1300) + 10) !important;
+}
 body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-update-identity-wide { display: none; }
 body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-update-identity-compact { display: inline; }
 body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-sidebar-about-bar,
