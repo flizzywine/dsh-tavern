@@ -18,7 +18,7 @@ import { inspectInstallation } from './installation.mjs'
 import { readDefaultProfile } from './startup-profile.mjs'
 import { installPublishGate, nextUpdatePreparation, originalBackup, readLastResult } from './helper.mjs'
 import { readWindowsCimProcess, windowsCimProcessProbe } from './windows-cim-process.mjs'
-import { defaultStoragePaths, guardStorageActivation, isDsh04OrLater } from './storage-compatibility.mjs'
+import { defaultStoragePaths, guardStorageActivation } from './storage-compatibility.mjs'
 import { samePath } from './trusted-home.mjs'
 export { readLastResult } from './helper.mjs'
 
@@ -223,8 +223,6 @@ function launcherRuntimeVersion(executable, host) {
   return ''
 }
 
-const SUPPORTED_HOST_PREVIEW_VERSIONS = ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1']
-
 export function validateLauncherStorage(paths, profile, executable = detectAppExe()) {
   try {
     if (typeof profile !== 'string' || profile === '' || basename(profile) !== profile || ['.', '..'].includes(profile)) {
@@ -232,9 +230,6 @@ export function validateLauncherStorage(paths, profile, executable = detectAppEx
     }
     const version = launcherRuntimeVersion(executable, paths.host)
     const home = paths.home ?? dirname(paths.profilesDir)
-    if (isDsh04OrLater(version) && !SUPPORTED_HOST_PREVIEW_VERSIONS.includes(version)) {
-      fail('unsupported-host-preview', `目前仅支持 DSH ${SUPPORTED_HOST_PREVIEW_VERSIONS.join('、')} 预览。`)
-    }
     guardStorageActivation({ ...defaultStoragePaths(home, profile), targetVersion: version })
   } catch (error) {
     error.preventRelaunch = true

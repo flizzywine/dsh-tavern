@@ -410,6 +410,16 @@ test('NEXT 共用酒馆启动器和更新状态，通过原生 Profile 切换', 
   }
 })
 
+test('NEXT 缺少原生切换接口时显示原因并且不预约切换', async () => {
+  const status = { host: 'next', activeName: 'desktop', appKind: 'desktop', desktopApp: true, profiles: [tavernProfile] }
+  const page = await mount(status)
+  try {
+    await page.act(async () => page.button().click())
+    assert.match(page.text(), /当前窗口没有提供 NEXT 的 Profile 切换功能/)
+    assert.equal(page.calls.some(([endpoint]) => endpoint === 'check-next-switch'), false)
+  } finally { await page.dispose() }
+})
+
 test('NEXT 切入前发现独立酒馆正在运行时保留当前窗口', async () => {
   const status = { host: 'next', activeName: 'desktop', appKind: 'desktop', desktopApp: true, profiles: [tavernProfile] }
   const calls = []

@@ -121,6 +121,7 @@ window.__ModuleLoader__.load({
       installDone: '酒馆安装完成。',
       explain: '切换当前使用的配置并重启，不改变下次启动的默认设置。',
       nextExplain: '通过 DSH NEXT 的 Profile 功能在原版 DSH 和 DSH 酒馆之间切换。',
+      nextSwitchUnavailable: '当前窗口没有提供 NEXT 的 Profile 切换功能，请在 DSH NEXT 桌面应用中切换。',
       nextInstallHint: '请保存工作。确认后请从托盘退出 DSH NEXT，安装完成后会重新打开。',
       nextSwitchToUpdate: '请在原版 DSH 或酒馆配置中更新。',
       nextUpdateHint: '准备更新期间可以继续使用酒馆。新版准备好后，你可以选择何时重启。',
@@ -278,6 +279,7 @@ window.__ModuleLoader__.load({
       installDone: 'Tavern installation complete.',
       explain: 'Switch the current profile and restart without changing the next-launch default.',
       nextExplain: 'Use DSH NEXT Profiles to switch between original DSH and DSH Tavern.',
+      nextSwitchUnavailable: 'Profile switching is unavailable in this window. Switch profiles in the DSH NEXT desktop app.',
       nextInstallHint: 'Save your work. After confirming, quit DSH NEXT from the tray. It reopens after installation.',
       nextSwitchToUpdate: 'Update from the original DSH or Tavern Profile.',
       nextUpdateHint: 'Keep using Tavern while the update is prepared. Choose when to restart once it is ready.',
@@ -714,7 +716,7 @@ window.__ModuleLoader__.load({
         setFailure(null)
         try {
           if (next) {
-            if (typeof window.desktopNext?.command !== 'function') throw new Error(t('nextExplain'))
+            if (typeof window.desktopNext?.command !== 'function') throw new Error(t('nextSwitchUnavailable'))
             const check = await call('check-next-switch', { target })
             if (check?.ok !== true) throw new Error(describeFailure(check?.error))
             const token = check.value.token
