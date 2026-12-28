@@ -22,7 +22,9 @@ import android.text.style.ReplacementSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -292,6 +294,75 @@ final class FloatingComposer extends TavernPageChannel {
         field.requestFocus();
     }
 
+    /**
+     * Native press feedback for flat toolbar buttons: an immediate pressed tint
+     * (no platform tap delay, since we set pressed state on ACTION_DOWN before
+     * View.onTouchEvent), 120ms release fade and optional scale. Returning false
+     * from the touch listener keeps OnClickListener / OnLongClickListener (undo /
+     * long-press redo) intact; slide-out, ACTION_CANCEL and parent scroll
+     * interception all clear the pressed state right away.
+     */
+    private void attachPressFeedback(View view, int pressedFill, int idleFill, float pressedScale) {
+        attachPressFeedback(view, pressedFill, idleFill, 9, pressedScale);
+    }
+
+    private void attachPressFeedback(View view, int pressedFill, int idleFill, int radiusDp, float pressedScale) {
+        GradientDrawable background = rounded(idleFill, dp(radiusDp));
+        view.setBackground(background);
+        final int pressedColor = pressedFill;
+        final int idleColor = idleFill;
+        final ArgbEvaluator colors = new ArgbEvaluator();
+        final float slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop() * 1.5f;
+        view.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (!v.isEnabled()) return false;
+                    if (v.getTag() instanceof ValueAnimator) ((ValueAnimator) v.getTag()).cancel();
+                    background.setColor(pressedColor);
+                    v.setPressed(true);
+                    if (pressedScale != 1f) {
+                        v.animate().scaleX(pressedScale).scaleY(pressedScale).setDuration(80).start();
+                    }
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (v.isPressed() && (event.getX() < -slop || event.getY() < -slop
+                            || event.getX() > v.getWidth() + slop || event.getY() > v.getHeight() + slop)) {
+                        releasePress(v, background, pressedColor, idleColor, colors, pressedScale, true);
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                    // Do NOT call setPressed(false) here: our OnTouchListener runs before
+                    // View.onTouchEvent, which checks PFLAG_PRESSED on UP to decide whether
+                    // to fire OnClickListener (and resets pressed itself).
+                    releasePress(v, background, pressedColor, idleColor, colors, pressedScale, false);
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    releasePress(v, background, pressedColor, idleColor, colors, pressedScale, true);
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
+    }
+
+    private void releasePress(View view, GradientDrawable background, int pressedFill, int idleFill,
+                              ArgbEvaluator colors, float pressedScale, boolean clearPressed) {
+        if (clearPressed) view.setPressed(false);
+        if (pressedScale != 1f) {
+            view.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+        }
+        // Fade the tint back over the shared 120ms motion slot.
+        ValueAnimator fade = ValueAnimator.ofFloat(0f, 1f);
+        fade.setDuration(120);
+        fade.addUpdateListener(anim -> {
+            float f = (float) anim.getAnimatedValue();
+            background.setColor((int) colors.evaluate(f, pressedFill, idleFill));
+        });
+        view.setTag(fade);
+        fade.start();
+    }
+
     private TextView button(String label, String description, int color, float size, Runnable action) {
         TextView button = new TextView(activity);
         button.setText(label);
@@ -300,17 +371,24 @@ final class FloatingComposer extends TavernPageChannel {
         button.setGravity(Gravity.CENTER);
         button.setSingleLine(true);
         button.setIncludeFontPadding(false);
-        button.setPadding(dp(5), 0, dp(5), 0);
+        button.setPadding(dp(6), 0, dp(6), 0);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
         button.setMinHeight(0);
         button.setMinimumHeight(0);
         button.setClickable(true);
         button.setFocusable(false);
-        button.setBackground(null);
+        attachPressFeedback(button, withAlpha(color, 32), Color.TRANSPARENT, 0.97f);
         if (description != null) button.setContentDescription(description);
         button.setOnClickListener(v -> action.run());
         return button;
+    }
+
+    /** Tool-row buttons get a 48dp touch target while the icon/text stays compact. */
+    private void addToolButton(LinearLayout tools, TextView view) {
+        view.setMinWidth(dp(48));
+        view.setMinimumWidth(dp(48));
+        tools.addView(view, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)));
     }
 
     private TextView panelItem(String label, int ink, int accent, Runnable action) {
@@ -323,7 +401,7 @@ final class FloatingComposer extends TavernPageChannel {
         item.setMinHeight(dp(42));
         item.setSingleLine(false);
         item.setMaxLines(4);
-        item.setBackground(rounded(withAlpha(accent, 26), dp(9)));
+        attachPressFeedback(item, withAlpha(accent, 52), withAlpha(accent, 26), 0.98f);
         item.setClickable(true);
         item.setFocusable(false);
         item.setOnClickListener(v -> action.run());
@@ -422,9 +500,9 @@ final class FloatingComposer extends TavernPageChannel {
                         }
                     }
                 }
-                int fixed = dp(76)
+                int fixed = dp(88)
                         + extra
-                        + (symbols.getVisibility() == View.VISIBLE ? dp(38) : 0)
+                        + (symbols.getVisibility() == View.VISIBLE ? dp(52) : 0)
                         + (panel.getVisibility() == View.VISIBLE ? dp(136) : 0);
                 int desired = expanded ? available : line * 8 + dp(20);
                 int max = Math.max(dp(48), Math.min(desired, available - fixed));
@@ -432,8 +510,8 @@ final class FloatingComposer extends TavernPageChannel {
                 return;
             }
             int desired = line * (expanded ? 12 : 5) + dp(20);
-            int fixed = dp(84)
-                    + (symbols.getVisibility() == View.VISIBLE ? dp(38) : 0)
+            int fixed = dp(96)
+                    + (symbols.getVisibility() == View.VISIBLE ? dp(52) : 0)
                     + (panel.getVisibility() == View.VISIBLE ? dp(136) : 0);
             int max = Math.max(dp(44), Math.min(desired, available - fixed));
             field.setMaxHeight(max);
@@ -834,7 +912,7 @@ final class FloatingComposer extends TavernPageChannel {
         LinearLayout symbols = new LinearLayout(activity);
         symbols.setOrientation(LinearLayout.HORIZONTAL);
         symbols.setGravity(Gravity.CENTER_VERTICAL);
-        symbols.setPadding(0, dp(2), 0, dp(2));
+        symbols.setPadding(0, dp(1), 0, dp(1));
 
         // 7. 主编辑框
         EditText field = new EditText(activity);
@@ -972,7 +1050,7 @@ final class FloatingComposer extends TavernPageChannel {
             expand.setTextColor(layout.expanded ? accent : ink);
         });
         for (TextView btn : new TextView[]{quote, action, bracket, ellipsis, list, person, expand}) {
-            symbols.addView(btn, new LinearLayout.LayoutParams(0, dp(38), 1f));
+            symbols.addView(btn, new LinearLayout.LayoutParams(0, dp(48), 1f));
         }
 
         TextView swap = button("{}", "快捷符号", dim, 14, () -> {});
@@ -1002,12 +1080,16 @@ final class FloatingComposer extends TavernPageChannel {
         saveBtn.setClickable(true);
         saveBtn.setFocusable(false);
 
-        tools.addView(swap, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(phraseButton, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(undo, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        saveBtn.setMinHeight(dp(48));
+        attachPressFeedback(saveBtn, withAlpha(accent, 224), accent, 18, 0.98f);
+        cancelBtn.setMinHeight(dp(48));
+        attachPressFeedback(cancelBtn, withAlpha(ink, 32), Color.TRANSPARENT, 9, 0.98f);
+        addToolButton(tools, swap);
+        addToolButton(tools, phraseButton);
+        addToolButton(tools, undo);
         View toolSpacer = new View(activity);
         tools.addView(toolSpacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
-        tools.addView(saveBtn, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        tools.addView(saveBtn, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)));
 
         final View[] interactiveViews = {field, cancelBtn, saveBtn, swap, phraseButton, undo,
                 quote, action, bracket, ellipsis, list, person, expand};
@@ -1257,7 +1339,7 @@ final class FloatingComposer extends TavernPageChannel {
         LinearLayout symbols = new LinearLayout(activity);
         symbols.setOrientation(LinearLayout.HORIZONTAL);
         symbols.setGravity(Gravity.CENTER_VERTICAL);
-        symbols.setPadding(0, dp(2), 0, dp(2));
+        symbols.setPadding(0, dp(1), 0, dp(1));
 
         LinearLayout tools = new LinearLayout(activity);
         tools.setOrientation(LinearLayout.HORIZONTAL);
@@ -1277,9 +1359,18 @@ final class FloatingComposer extends TavernPageChannel {
         final float[] arrowLaunch = {0f};
         final View send = new View(activity) {
             final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void drawableStateChanged() {
+                super.drawableStateChanged();
+                invalidate();
+            }
             @Override protected void onDraw(Canvas canvas) {
                 float cx = getWidth() / 2f, cy = getHeight() / 2f;
                 float launch = arrowLaunch[0];
+                if (isPressed()) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(withAlpha(ink, 52));
+                    canvas.drawCircle(cx, cy, dp(24), paint);
+                }
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(accent);
                 paint.setAlpha(255);
@@ -1320,7 +1411,7 @@ final class FloatingComposer extends TavernPageChannel {
             expand.setTextColor(layout.expanded ? accent : ink);
         });
         for (TextView button : new TextView[]{quote, action, bracket, ellipsis, list, person, expand}) {
-            symbols.addView(button, new LinearLayout.LayoutParams(0, dp(38), 1f));
+            symbols.addView(button, new LinearLayout.LayoutParams(0, dp(48), 1f));
         }
 
         TextView swap = button("{}", "快捷符号", dim, 14, () -> {});
@@ -1339,13 +1430,15 @@ final class FloatingComposer extends TavernPageChannel {
             history.redo();
             return true;
         });
-        tools.addView(swap, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(inspiration, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(phraseButton, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
-        tools.addView(undo, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(36)));
+        addToolButton(tools, swap);
+        addToolButton(tools, inspiration);
+        addToolButton(tools, phraseButton);
+        addToolButton(tools, undo);
         View spacer = new View(activity);
         tools.addView(spacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
-        tools.addView(send, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        // 48×48 touch target; the painted arrow circle stays at its original 40dp.
+        attachPressFeedback(send, Color.TRANSPARENT, Color.TRANSPARENT, 24, 0.95f);
+        tools.addView(send, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
