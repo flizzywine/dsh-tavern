@@ -37,10 +37,11 @@ const TAVERN_LAUNCHER_ICONS = new Map([
 ]);
 
 function tavernLauncherIcon(option) {
+  const size = 32;
   const name = TAVERN_LAUNCHER_ICONS.get(option.id);
-  if (!name) return tavernStartIcon(option.id, option, 24);
+  if (!name) return tavernStartIcon(option.id, option, size);
   return React.createElement('svg', {
-    width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
     strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
   }, React.createElement('path', { d: tavernMenuPaths[name] }));
 }
@@ -82,10 +83,10 @@ function TavernStartCards({ newTabOptions, onNewTab, pluginGroups }) {
   return h(PanelPage, { className: 'dsh-tavern-start' }, groups.map(([title, options]) => {
     const first = options[0].id;
     const session = TAVERN_START_GROUPS[0][1].includes(first);
-    // Share column tracks across rows. Empty tracks collapse only when the entire group fits.
+    // Keep empty tracks so even single-row groups align with the other sections.
     const style = session
       ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }
-      : { gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 5em), 1fr))', maxWidth: 'none' };
+      : { gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 5em), 1fr))', maxWidth: 'none' };
     return h(Section, { key: first, title: tr(title), variant: session ? 'plain' : 'settings' },
       h(Grid, {
         style, gap: session ? 10 : 0, className: 'dsh-tavern-start-grid', 'data-layout': session ? 'session' : 'tiles',

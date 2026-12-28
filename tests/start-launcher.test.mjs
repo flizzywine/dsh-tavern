@@ -23,7 +23,7 @@ test('Start uses all outline icons by tab ID, preserving extension icons and tab
   const dom = new JSDOM(renderToStaticMarkup(tree))
   try {
     const doc = dom.window.document
-    assert.equal(doc.querySelectorAll('.dsh-tavern-start-icon svg[width="24"][stroke="currentColor"]').length, icons.size)
+    assert.equal(doc.querySelectorAll('.dsh-tavern-start-icon svg[width="32"][height="32"][viewBox="0 0 24 24"][stroke="currentColor"]').length, icons.size)
     assert.ok(doc.querySelector('button:disabled #extra-icon'))
     const chats = ['sidechat', 'dsh-better-sidebar:sidechat'].map(id =>
       doc.querySelector(`button[title="Translated ${id}"] .dsh-tavern-start-icon path`).getAttribute('d'))
@@ -38,7 +38,7 @@ test('Start uses all outline icons by tab ID, preserving extension icons and tab
       assert.equal(section.props.children.type, UI.Grid)
       if (section !== sections[0]) {
         assert.equal(section.props.children.props['data-layout'], 'tiles')
-        assert.match(section.props.children.props.style.gridTemplateColumns, /repeat\(auto-fit, minmax/)
+        assert.match(section.props.children.props.style.gridTemplateColumns, /repeat\(auto-fill, minmax/)
       }
     }
     const buttons = sections.flatMap(section => section.props.children.props.children)
