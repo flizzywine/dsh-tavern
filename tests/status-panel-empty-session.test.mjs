@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -7,6 +8,7 @@ import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
 const source = await readClientSource()
+const tavernModernUi = loadWorkbenchUi()
 
 // 当前对话不是游戏（no-session / no-chat / empty-view）时，酒馆状态显示空态提示，
 // 不能把「出错了，请稍后再试」推进错误中心；真正的读取失败仍照常上报。
@@ -17,6 +19,7 @@ function render(liveState) {
   const persistentErrors = {}
   const calls = []
   const context = {
+    tavernModernUi,
     React: {
       useState: value => [value, () => {}],
       useRef: value => ({ current: value ?? null }),
@@ -45,13 +48,8 @@ function render(liveState) {
     useSession: selector => selector({ running: false }),
     useChat: () => null
   })
-  const texts = []
-  ;(function walk(value) {
-    if (typeof value === 'string') { texts.push(value); return }
-    if (!value || typeof value !== 'object') return
-    if (Array.isArray(value)) { value.forEach(walk); return }
-    for (const child of value.children || []) walk(child)
-  })(tree)
+  assert.equal(tree.type, tavernModernUi.workbenches.StatusPanel.StatusEmptyPanelUi)
+  const texts = [tree.props.title, tree.props.message]
   return { persistentErrors, texts, calls }
 }
 
@@ -80,7 +78,8 @@ test('重试期间显示重新连接提示，不报错', () => {
 test('酒馆状态只在用户确认后升级本局，成功后收起提示', async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  page.setDefaultTimeout(3500)
   const conversions = []
   await page.route('http://tavern.test/**', async route => {
     const method = new URL(route.request().url()).pathname.split('/').at(-1)

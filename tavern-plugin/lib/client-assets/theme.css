@@ -506,7 +506,6 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   background: var(--fork-accent);
   color: var(--dsw-alias-label-primary-foreground, var(--dsh-ui-on-accent));
 }
-.dsh-tavern-question-radio { display: none; }
 .dsh-tavern-question-text { display: block; flex: 1; min-width: 0; }
 .dsh-tavern-question-option[data-type="scene"] .dsh-tavern-question-text { color: var(--fork-ink-2); font-style: italic; }
 .dsh-tavern-question-tags {
@@ -683,20 +682,8 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 /* ---------- Right panel: tavern status ---------- */
 .dsh-tavern-status { background: var(--fork-surface-2); }
 .dsh-tavern-status-head { padding: 16px 16px 12px; border-bottom-color: var(--fork-hairline); }
-.dsh-tavern-status-title { font-size: 15px; }
-.dsh-tavern-status-role { margin-top: 2px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 500; }
-.dsh-tavern-status-settle { color: var(--fork-ink-3); }
-.dsh-tavern-status-dot { background: var(--dsh-ui-success); }
-.dsh-tavern-status-dot.running { background: var(--dsh-ui-warn); }
-.dsh-tavern-status-body { padding: 14px 14px 24px; }
 .dsh-tavern-status-section { margin-bottom: 20px; }
 .dsh-tavern-status-label { margin-bottom: 8px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-weight: 500; letter-spacing: 0; }
-.dsh-tavern-status-now {
-  border: 0;
-  border-radius: var(--fork-radius);
-  background: var(--fork-hover);
-  color: var(--fork-ink);
-}
 /* Status bar cards draw their own frame (sidebar and below the reply alike); no second box around them. */
 .dsh-tavern-status-runtime { border: 0; border-radius: 0; background: transparent; }
 .dsh-tavern-panel-toolbar { border-bottom-color: var(--fork-hairline); }
@@ -729,7 +716,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-body-edit .dsh-tavern-question-sub { padding: 6px 16px; }
 .fork-body-edit > .dsh-tavern-question-foot { display: flex; justify-content: flex-end; align-items: center; margin: 0; padding: 4px 10px 10px; }
 .fork-body-edit .dsh-tavern-question-free { order: -1; margin: 0; padding: 5px 12px; border-radius: 999px; }
-.dsh-tavern-debug-open { border-style: dashed; }
 
 /* ---------- Card picker: native DSH masonry gallery ---------- */
 .dsh-tavern-picker-overlay { background: var(--fk-s-modal-veil); }
@@ -2719,51 +2705,21 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .dsh-tavern-global-settings .dsh-local-section > h3 { display: flex; align-items: center; gap: 4px; margin: 0; padding: 12px 0 2px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 500; line-height: 1.5; }
 .dsh-tavern-global-settings .dsh-tavern-settings-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; min-height: 44px; margin: 0; padding: 6px 0; box-sizing: border-box; cursor: default; }
 /* One hairline above every row but the first of its card (slot rows sit in a display: contents wrapper, so no `+`). */
-.dsh-tavern-global-settings :is(.dsh-local-section, .dsh-tavern-settings-group) .dsh-tavern-settings-row, .dsh-tavern-global-settings .fork-runtime + .fork-runtime { border-top: 1px solid var(--fork-hairline); }
-.dsh-tavern-global-settings :is(.dsh-local-section, .dsh-tavern-settings-group) > .dsh-tavern-settings-row:first-child,
+.dsh-tavern-global-settings .dsh-local-section .dsh-tavern-settings-row, .dsh-tavern-global-settings .fork-runtime + .fork-runtime { border-top: 1px solid var(--fork-hairline); }
+.dsh-tavern-global-settings .dsh-local-section > .dsh-tavern-settings-row:first-child,
 .dsh-tavern-global-settings :is(.dsh-local-section) > :first-child:not(.dsh-tavern-settings-row) > .dsh-tavern-settings-row:first-child,
 .dsh-tavern-global-settings h3 + .dsh-tavern-settings-row { border-top: 0; }
-.dsh-tavern-global-settings .dsh-tavern-settings-copy { flex: 1 1 10em; min-width: 0; }
-.dsh-tavern-global-settings .dsh-tavern-settings-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; color: var(--fork-ink); font-size: var(--fork-fs-body); font-weight: 400; line-height: 1.5; }
-.dsh-tavern-global-settings .dsh-tavern-settings-title > label { cursor: inherit; }
-.dsh-tavern-global-settings .dsh-tavern-settings-control { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-width: 0; max-width: 100%; margin-left: auto; }
-.dsh-tavern-global-settings .dsh-tavern-settings-control > .fork-inline-field { min-width: 0; max-width: 100%; min-height: 32px; }
-.dsh-tavern-global-settings .dsh-tavern-settings-control > .fork-inline-field > .fork-inline-value { justify-content: flex-end; }
-.dsh-tavern-global-settings .dsh-tavern-settings-control .fork-inline-trigger { max-width: 100%; }
-.dsh-tavern-global-settings .dsh-tavern-settings-control .fork-inline-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-tavern-global-settings .dsh-tavern-settings-note { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); overflow-wrap: anywhere; }
 .dsh-tavern-global-settings .dsh-tavern-settings-note:is([role=alert], [data-tone=warn]) { color: var(--fork-warn); }
 /* A bare text box in a row's control (本地语音引擎's paths): the inline-edit look (fork-edit) at a fixed column width. */
-.dsh-tavern-global-settings .dsh-tavern-settings-control > input.fork-edit { box-sizing: border-box; width: min(26em, 100%); min-width: 0; height: 30px; margin: 0; padding-left: 6px; color: var(--fork-ink); font: inherit; font-size: var(--fork-fs-body); }
-
-.dsh-tavern-global-settings .dsh-tavern-settings-control > input.fork-edit[type=number] { appearance: textfield; }
-.dsh-tavern-global-settings .dsh-tavern-settings-control > input.fork-edit[type=number]::-webkit-inner-spin-button,
-.dsh-tavern-global-settings .dsh-tavern-settings-control > input.fork-edit[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-@container (max-width: 520px) {
-  .dsh-tavern-global-settings .dsh-tavern-settings-control:has(> input.fork-edit) { flex: 1 1 100%; justify-content: flex-start; }
-  .dsh-tavern-global-settings .dsh-tavern-settings-control > input.fork-edit { width: calc(100% + 6px); margin-left: -6px; }
-}
-.dsh-tavern-global-settings .dsh-tavern-settings-copy > .dtts-line-main { min-height: 32px; }
-/* 场景生图: its card is the page's one .dsh-tavern-settings-group; headings carry their 「?」 inline. */
-.dsh-tavern-global-settings :is(.dsh-tavern-image-settings-title, .dsh-tavern-image-section > h4, .dsh-tavern-image-section > summary) .fork-help-tip { margin-left: 4px; vertical-align: middle; }
 .dsh-tavern-global-settings .fork-runtime { padding: 6px 0; }
 .dsh-tavern-global-settings .fork-runtime-head strong { font-weight: 400; }
-.dsh-tavern-text-btn { appearance: none; min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--fork-accent); font: inherit; cursor: pointer; }
-.dsh-tavern-text-btn:focus-visible { outline: var(--fork-focus); outline-offset: 2px; border-radius: 4px; }
-@media (max-width: 720px) { .dsh-tavern-global-settings .dsh-tavern-settings-control > .fork-inline-field { min-height: 36px; } }
 /* 模型方案 (global-settings.js): a profile row is 「名称 ›」 left and 应用 right, and the whole row opens its page with the
    hover of every row that has a detail page (§三.7); the dashed ＋ under the rows adds one (R4). Its page is the ‹ head
    (the name edits in place, R23) over one card: a row per use the profile names, the other uses as 「＋ 名称」 chips. */
-.dsh-tavern-global-settings .dsh-tavern-profile-row { margin: 0 -16px; padding: 6px 16px; cursor: pointer; transition: background-color 150ms; }
-.dsh-tavern-global-settings .dsh-tavern-profile-row:hover { background: var(--fork-hover); }
-.dsh-tavern-global-settings .dsh-tavern-profile-row:first-child { border-radius: var(--fork-radius-lg) var(--fork-radius-lg) 0 0; }
 .dsh-tavern-profile-open { appearance: none; display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: 30px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.dsh-tavern-profile-open > .dsh-tavern-settings-title { overflow-wrap: anywhere; }
 .dsh-tavern-profile-open > .fork-inline-glyph { flex: none; width: 12px; height: 12px; color: var(--fork-ink-3); }
 .dsh-tavern-profile-open:focus-visible { border-radius: 4px; outline: var(--fork-focus); outline-offset: 2px; }
-.dsh-tavern-global-settings :is(.dsh-tavern-profile-adds) { margin: 0; padding: 10px 0; }
-.dsh-tavern-global-settings :is(.dsh-tavern-profile-adds):not(:first-child) { border-top: 1px solid var(--fork-hairline); }
-button.fork-inline-add-field.dsh-tavern-profile-add { padding: 0 10px; }
 .dsh-tavern-profile-page { display: flex; flex-direction: column; gap: 12px; }
 /* the head alone wears the panel look (.ap-ui: ‹, ⋯ and its menu); the page under it is the settings card. */
 .dsh-tavern-profile-host .dsh-tavern-profile-page > .ap-ui { padding: 0; background: none; }
@@ -6822,25 +6778,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
 .fork-compaction-result > summary { cursor: pointer; color: var(--fork-ink-2); }
 .fork-compaction-summary { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 0; }
 
-/* Speech settings are a form: keep editable values distinct from their labels. */
-.dsh-tavern-speech-settings { padding: 20px; }
-.dsh-tavern-speech-settings > .dsh-tavern-settings-row { padding: 0 0 18px; margin-bottom: 20px; border-bottom: 1px solid var(--fork-hairline); }
-.dsh-tavern-speech-form { display: grid; gap: 14px; }
-.dsh-tavern-speech-field { display: grid; gap: 7px; min-width: 0; }
-.dsh-tavern-speech-field > span { display: flex; align-items: center; gap: 5px; color: var(--fork-ink-2); font-size: 12px; font-weight: 600; }
-.dsh-tavern-speech-field > .fork-inline-field {
-  box-sizing: border-box; width: 100%; min-height: 38px; padding: 0;
-  border: 0; color: var(--fork-ink); font-size: 14px;
-}
-.dsh-tavern-speech-field .fork-inline-value { width: 100%; min-width: 0; }
-.dsh-tavern-speech-field .fork-inline-anchor { width: 100%; }
-.dsh-tavern-speech-field .fork-inline-trigger { width: 100%; justify-content: space-between; }
-.dsh-tavern-speech-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 18px; margin-top: 2px; border-top: 1px solid var(--fork-hairline); }
-.dsh-tavern-speech-actions > .dsh-tavern-btn { min-height: 36px; min-width: 76px; }
-.dsh-tavern-speech-actions > .dsh-tavern-speech-save { background: var(--fork-accent); color: var(--dsw-alias-label-on-brand, var(--dsh-ui-on-accent)); border-color: var(--fork-accent); }
-.dsh-tavern-speech-actions > .dsh-tavern-speech-save:hover:not(:disabled) { background: color-mix(in srgb, var(--fork-accent) 88%, black); color: var(--dsw-alias-label-on-brand, var(--dsh-ui-on-accent)); }
-@media (max-width: 600px) { .dsh-tavern-speech-settings { padding: 14px; } }
-
 /* Local settings use one label column across inline editors and legacy fields. */
 .dsh-local-settings .dsh-local-section { border-color: color-mix(in srgb, var(--fork-ink) 23%, transparent); }
 .dsh-local-settings .fork-inline-field { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px 16px; align-items: start; }
@@ -6869,9 +6806,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
 .dsh-polish-settings > .dsh-tavern-background-task > span:first-child { flex: 1; font-size: 14px; font-weight: 600; }
 .dsh-polish-settings .dsh-tavern-settings-desc { display: block; margin-top: 6px; font-size: 12px; font-weight: 400; line-height: 1.7; color: var(--fork-ink-2); }
 .dsh-polish-settings .dsh-tavern-model-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 18px 0 0; }
-.dsh-polish-settings .dsh-tavern-settings-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
-.dsh-polish-settings .dsh-tavern-settings-title button { width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--fork-hover); font-size: 12px; }
-.dsh-polish-settings .dsh-tavern-settings-control { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, .35fr); gap: 10px; width: 100%; }
 .dsh-polish-settings .fork-inline-field { min-width: 0; }
 .dsh-polish-settings .fork-inline-value { margin: 0; width: 100%; }
 .dsh-polish-settings .fork-inline-anchor { width: 100%; }
@@ -6881,7 +6815,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
 .dsh-tavern-polish-compare .dsh-polish-col { border-color: color-mix(in srgb, var(--fork-ink) 23%, transparent); }
 @container (max-width: 420px) {
   .dsh-polish-settings { padding: 14px; }
-  .dsh-polish-settings .dsh-tavern-settings-control { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Candidate actions: calm DSH-native rows that wrap full text without harsh outer boxes. */

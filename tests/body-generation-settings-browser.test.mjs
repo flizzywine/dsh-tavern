@@ -15,10 +15,9 @@ test('本局设置不展示或请求正文生成配置', async t => {
     if (method === 'getConversationWritingSkills') return { skills: [] }
     if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
   } })
-  const sessionSettings = page.getByRole('region', { name: '本局设置', exact: true })
-  await sessionSettings.getByRole('heading', { name: '功能', exact: true }).waitFor()
-  assert.equal(await sessionSettings.getByRole('heading', { name: /正文生成/ }).count(), 0)
-  assert.equal(await sessionSettings.getByRole('button', { name: /^本局正文生成/ }).count(), 0)
+  await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '你')
+  assert.equal(await page.getByRole('heading', { name: /正文生成/ }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: /^本局正文生成/ }).count(), 0)
   assert.equal(calls.some(call => call.method === 'getBodyGenerationSettings'), false)
 })
 
@@ -29,7 +28,7 @@ test('STcontext 从右侧插件管理打开，可设置默认正文生成方式�
         defaultPlaySettings: { playerName: '你', backgroundTasks: {} } },
     }
   } })
-  await page.getByRole('region', { name: '开局默认', exact: true }).getByRole('region', { name: '功能', exact: true }).waitFor()
+  await page.getByRole('region', { name: '开局默认 · 功能', exact: true }).waitFor()
   assert.equal(await page.getByRole('region', { name: '正文生成', exact: true }).count(), 0)
 
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'tavern-plugin-manager-'))
