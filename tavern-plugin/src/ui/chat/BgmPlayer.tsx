@@ -111,7 +111,7 @@ export function BgmChatPanelUi(props: {
                 disabled={!s.tracks.length}
                 onClick={() => props.onStep(-1)}
               >
-                <Icon name="chevron-left" size={16} />
+                <Icon name="left" size={16} />
               </Button>
               <Button
                 type="button"
@@ -135,7 +135,7 @@ export function BgmChatPanelUi(props: {
                 disabled={!s.tracks.length}
                 onClick={() => props.onStep(1)}
               >
-                <Icon name="chevron-right" size={16} />
+                <Icon name="right" size={16} />
               </Button>
             </div>
             <SearchInput

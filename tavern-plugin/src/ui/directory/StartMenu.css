@@ -74,3 +74,8 @@
   opacity: .105;
   mask-image: linear-gradient(100deg, transparent 7%, black 67%);
 }
+
+@media (max-width: 767px) {
+  .dsh-tavern-start:lang(en) { --dsh-ui-start-track: 154px; }
+  .dsh-tavern-start-grid[data-layout="session"] > button { justify-content: flex-start; }
+}

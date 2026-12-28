@@ -133,7 +133,7 @@ export function MobileDockActionsToggleUi({
           onClick={onToggle}
         >
           <span aria-hidden="true" className="dsh-tavern-mobile-dock-toggle-tab">
-            <Icon name="chevron-down" size={12} className="dsh-tavern-mobile-dock-toggle-icon" />
+            <Icon name="down" size={12} className="dsh-tavern-mobile-dock-toggle-icon" />
           </span>
         </button>
       </div>

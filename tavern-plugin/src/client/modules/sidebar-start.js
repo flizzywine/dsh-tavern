@@ -651,10 +651,9 @@ function installTavernPhoneTabStrip(options) {
   }
   const infos = tabs.map(readTavernDockTabInfo);
   syncActions(strip, state.dock, infos);
-  const labels = tavernPhoneTabLabels(infos);
   const titles = new Set(infos.map(info => info.title));
   for (const [i, tab] of tabs.entries()) {
-   if (tab.getAttribute("data-dsh-tab-label") !== labels[i]) tab.setAttribute("data-dsh-tab-label", labels[i]);
+   if (tab.getAttribute("data-dsh-tab-label") !== infos[i].title) tab.setAttribute("data-dsh-tab-label", infos[i].title);
   }
   const pane = strip.closest("[data-dockkit-pane]") || strip.parentElement;
   for (const card of pane.querySelectorAll(".dsh-tavern-start-card[data-start-label]")) {

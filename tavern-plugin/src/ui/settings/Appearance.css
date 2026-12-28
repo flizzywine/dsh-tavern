@@ -65,3 +65,15 @@
 .dt-look-preview strong {
   color: var(--dsh-ui-accent);
 }
+
+@media (max-width: 380px) {
+  .dsh-session-settings:lang(en) .Section_settingRow:has(> .Section_settingControl [aria-haspopup="menu"]) {
+    flex-direction: column; align-items: stretch; gap: 6px;
+  }
+  .dsh-session-settings:lang(en) .Section_settingRow:has([aria-haspopup="menu"]) > :is(.Section_settingLead, .Section_settingControl) {
+    flex: none; width: 100%; max-width: 100%; justify-content: flex-start;
+  }
+  .dsh-session-settings:lang(en) .Section_settingControl > .shared_menuAnchor { width: 100%; }
+  .dsh-session-settings:lang(en) .Section_panelHeader { flex-wrap: wrap; gap: 6px; }
+  .dsh-session-settings:lang(en) .Section_panelMain { flex-basis: 100%; }
+}

@@ -61,7 +61,7 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
               </div>
             </div>
             <div data-slot="conversation.composer.bar" style="display:contents">
-              <div>
+              <div class="uV2eYG_root" style="display:flex;flex-direction:column">
                 <div class="uV2eYG_card" data-composer-card="true">
                   <div class="uV2eYG_scroll" data-input-scroll="true">
                     <div class="uV2eYG_grow"><div class="uV2eYG_input" data-composer-input="true" contenteditable="true" tabindex="0"><p>练习流星爆</p></div></div>
@@ -84,6 +84,7 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
   await page.addStyleTag({ content: hostCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
+  await page.addStyleTag({ content: await cssAsset('host-overrides.css') })
 
   await page.addScriptTag({
     content: `${reactPrelude}
