@@ -74,6 +74,29 @@ export function createPlayHandlers(deps) {
       await ctx.get('sessionController').prompt({ sessionId, requestId, content: [{ type: 'text', text }], mode: 'followup' }, new AbortController().signal)
       return { requestId }
     },
+    // Retry an interrupted/failed trailing user message: roll back the incomplete tail and re-send the same input.
+    async retryIncompleteTurn(args) {
+      const sessionId = str(args?.sessionId)
+      if (!sessionId) throw new Error('缺少会话')
+      await reconcileStory(sessionId)
+      const chat = await chatForSession(sessionId)
+      const messages = Array.isArray(chat?.messages) ? chat.messages : []
+      let tailUser = null
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const m = messages[i]
+        if (!m) continue
+        if (m.role === 'assistant' && m.placeholder === true) continue
+        if (m.role === 'user') tailUser = m
+        break
+      }
+      const text = str(tailUser?.sourceText ?? tailUser?.text).trim()
+      if (!text) throw new Error('没有可重试的未完成输入')
+      await rollbackTurn(sessionId, args?.chatId, null)
+      notifyPluginTimeline(sessionId, 'rollback', { turn: null })
+      const requestId = randomUUID()
+      await ctx.get('sessionController').prompt({ sessionId, requestId, content: [{ type: 'text', text }], mode: 'followup' }, new AbortController().signal)
+      return { requestId }
+    },
     async getBackgroundSuppressedTurns(args) {
       const id = str(args && args.sessionId)
       if (!id.startsWith('background-')) return { turns: [] }

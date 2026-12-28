@@ -1165,6 +1165,51 @@ function createTavernStoryTranscriptFeature(deps) {
 			})))
 	}
 
+	function StoryIncompleteTailBar(props) {
+		const [busy, setBusy] = React.useState('')
+		const sessionId = String(props.sessionId || '')
+		const canAct = Boolean(sessionId && typeof rpc === 'function')
+		function report(label, error) {
+			if (typeof tavernErrorHub !== 'undefined' && tavernErrorHub && typeof tavernErrorHub.report === 'function') tavernErrorHub.report(label, error)
+		}
+		function refresh() {
+			if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsh-tavern-story-mutated', { detail: { sessionId: sessionId } }))
+			if (typeof liveTavernView !== 'undefined' && liveTavernView && typeof liveTavernView.invalidate === 'function') liveTavernView.invalidate(sessionId)
+			if (typeof tavernCoordination !== 'undefined' && tavernCoordination && typeof tavernCoordination.invalidate === 'function') tavernCoordination.invalidate(sessionId)
+		}
+		async function handleRetry() {
+			if (!canAct || busy) return
+			setBusy('retry')
+			try {
+				await rpc('retryIncompleteTurn', { sessionId: sessionId }, sessionId)
+				refresh()
+			} catch (error) { report('重试生成', error) }
+			finally { setBusy('') }
+		}
+		async function handleRollback() {
+			if (!canAct || busy) return
+			setBusy('rollback')
+			try {
+				await rpc('rollbackTurn', { expectedTurn: null }, sessionId)
+				refresh()
+			} catch (error) { report('回退这条输入', error) }
+			finally { setBusy('') }
+		}
+		const message = props.failure || '回复未完成或已中断'
+		return h('div', {
+			className: 'dsh-tavern-story-transcript-row dsh-tavern-story-error',
+			role: 'alert',
+			'data-incomplete-tail': 'true'
+		},
+			h('span', null, '\u26a0 ' + message),
+			canAct ? h('span', { style: { display: 'inline-flex', gap: '6px', marginLeft: 'auto', flexShrink: 0 } },
+				h('button', { type: 'button', className: 'dsh-tavern-btn', disabled: Boolean(busy), onClick: handleRetry },
+					busy === 'retry' ? '重试中…' : (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")),
+				h('button', { type: 'button', className: 'dsh-tavern-btn', disabled: Boolean(busy), onClick: handleRollback },
+					busy === 'rollback' ? '回退中…' : '回退')
+			) : null)
+	}
+
 	function TavernStoryTranscriptList(props) {
 		const transcript = props.transcript || null
 		const sessionId = String(props.sessionId || '')
@@ -1497,9 +1542,10 @@ function createTavernStoryTranscriptFeature(deps) {
 				role: 'status'
 			}, props.emptyLabel || (globalThis.__dshTavernT?.("storyTranscriptList.a3b0a5a9") ?? "还没有故事内容"))
 		}
-		// A failed round keeps its input as the last row; the reason stands right under it
-		// (its withdraw and regenerate actions are the tail buttons below the transcript).
-		const failure = !generating && rows.at(-1)?.role === 'user' && props.view?.foregroundError?.message
+		// A failed or interrupted round keeps its input as the last row; offer inline retry & rollback right under it.
+		const lastRow = rows.at(-1)
+		const isIncompleteTail = !generating && !storyBusy && lastRow?.role === 'user' && lastRow?.message?.placeholder !== true
+		const failure = !generating && lastRow?.role === 'user' && props.view?.foregroundError?.message
 		// Only floors near the reader stay mounted (createTavernStoryRowWindow); the latest two floors and a streaming one always do.
 		const floorCount = Number(transcript && transcript.floorCount) || 0
 		const windowed = function (row, index) {
@@ -1562,9 +1608,8 @@ function createTavernStoryTranscriptFeature(deps) {
 				typeof Spinner === 'function' ? h(Spinner, { className: 'fork-compaction-dots' }) : null,
 				text))))
 		}
-		if (failure) {
-			items.push(h('div', { key: 'foreground-error', className: 'dsh-tavern-story-transcript-row dsh-tavern-story-error', role: 'alert' },
-				h('span', null, '\u26a0 ' + failure)))
+		if (failure || (isIncompleteTail && sessionId && typeof rpc === 'function')) {
+			items.push(h(StoryIncompleteTailBar, { key: 'foreground-error', sessionId: sessionId, failure: failure || '' }))
 		}
 		if (readerOpen) {
 			items.push(h(TavernStoryReader, {
