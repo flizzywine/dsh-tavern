@@ -427,8 +427,6 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   transition: background 140ms var(--fork-ease), color 140ms var(--fork-ease);
 }
 .dsh-tavern-question-close:hover { background: var(--fork-hover); color: var(--fork-ink); }
-.dsh-tavern-question-chevron { display: block; transition: transform 220ms var(--fork-ease); }
-.dsh-tavern-question.collapsed .dsh-tavern-question-chevron { transform: rotate(180deg); }
 .dsh-tavern-question-collapse {
   flex: 1 0 100%;
   min-width: 0;
@@ -454,7 +452,6 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   margin-top: 6px;
 }
 :root[data-dsh-motion="reduced"] .dsh-tavern-question-collapse,
-:root[data-dsh-motion="reduced"] .dsh-tavern-question-chevron,
 :root[data-dsh-motion="reduced"] .dsh-tavern-question:is(.dsh-tavern-regen, .fork-body-edit) {
   transition: none;
   animation: none;
@@ -600,8 +597,6 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 }
 .dsh-tavern-question-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill, var(--fork-accent))); }
 .dsh-tavern-regen { padding: 12px 14px; }
-.dsh-tavern-regen-head { margin-bottom: 8px; }
-.dsh-tavern-regen-title { font-size: 13px; font-weight: 600; color: var(--fork-ink); }
 .dsh-tavern-regen-cancel {
   height: 30px;
   padding: 0 12px;
@@ -624,45 +619,6 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   color: var(--fork-ink);
 }
 body:not(.dsh-fork-debug) [data-dsh-fork-session="play"] .dsh-tavern-question-free[title*="后台"] { display: none; }
-
-.dsh-tavern-candidate-error-banner {
-  box-sizing: border-box;
-  width: calc(100% - 32px);
-  max-width: var(--dsh-composer-card-max-width, 780px);
-  margin: 0 auto 6px;
-  padding: 6px 12px;
-  border: 1px solid color-mix(in srgb, var(--dsh-tavern-accent-error) 35%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--dsh-tavern-accent-error) 10%, var(--dsw-specific-input-major, var(--fork-raised)));
-  color: var(--dsh-tavern-accent-error);
-  font-size: var(--fork-fs-meta);
-  line-height: 1.5;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.dsh-tavern-candidate-error-banner > span { flex: 1 1 auto; min-width: 0; }
-/* ✕ dismisses the failure; quiet icon button (ui-design §三.20), ≥30px hit area, 36px on touch. */
-.dsh-tavern-candidate-error-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  margin: -4px -6px -4px 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dsw-radius-md, 8px);
-  background: transparent;
-  color: inherit;
-  font-size: var(--fork-fs-body);
-  line-height: 1;
-  cursor: pointer;
-}
-.dsh-tavern-candidate-error-close:hover { background: var(--fork-hover); }
-.dsh-tavern-candidate-error-close:focus-visible { outline: var(--fork-focus); outline-offset: -2px; }
-@media (pointer: coarse) { .dsh-tavern-candidate-error-close { width: 36px; height: 36px; margin-block: -8px; } }
 
 /* Guide entry in the composer; the badge mirrors the side panel's guide count. */
 .dsh-fork-inline-actions [data-fork-action="guide"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.86z'/%3E%3C/svg%3E"); }
@@ -759,7 +715,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .dsh-tavern-question.fork-body-edit { padding: 0; overflow: hidden; transition: border-color .15s, box-shadow .15s; }
 .dsh-tavern-question.fork-body-edit:focus-within { border-color: color-mix(in srgb, var(--fork-accent) 55%, transparent); box-shadow: 0 0 0 3px var(--fork-accent-soft), var(--dsw-shadow-lv2); }
 .fork-body-edit > .dsh-tavern-question-head { margin: 0; padding: 10px 16px 0; color: var(--fork-ink-3); font-size: var(--fork-ui-small, 12px); font-weight: 500; }
-.fork-body-edit > .dsh-tavern-choice-error { margin: 6px 16px 0; }
 .fork-body-edit > div[style] { max-height: min(60vh, 620px) !important; }
 .fork-body-edit .dsh-tavern-regen-input {
   display: block; margin: 0; padding: 6px 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none;
@@ -1240,7 +1195,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 
 /* Bubble settings sections: output format, voice, roster. Flat sections split by one
    hairline; each has a single header row, secondary actions are quiet text buttons. */
-.fork-bubble-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--fork-hairline); border-radius: 0; }
 .fork-bubble-section-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; }
 .fork-bubble-section-head > strong { display: inline-flex; flex: none; align-items: baseline; gap: 6px; color: var(--fork-ink); font-size: var(--fork-fs-body); font-weight: 600; }
 .fork-bubble-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
@@ -1535,10 +1489,6 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 .fork-bubble-section-head.is-foldable:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
 .fork-fold-chevron { display: inline-grid; flex: none; place-items: center; width: 16px; color: var(--fork-ink-3); transition: transform .15s; }
 .fork-bubble-section-head[aria-expanded="false"] .fork-fold-chevron { transform: rotate(-90deg); }
-.fork-bubble-section.is-folded > :not(.fork-bubble-section-head) { display: none; }
-.fork-modal-section[data-fold-entering="true"] > :not(.fork-bubble-section-head) { animation: dsh-fold-enter var(--dsh-motion-dur-fast, 160ms) var(--dsh-motion-ease-out, ease-out); }
-:root[data-dsh-motion="reduced"] .fork-modal-section[data-fold-entering="true"] > :not(.fork-bubble-section-head) { animation: none; }
-.fork-bubble-section.is-folded { padding-bottom: 2px; }
 .fork-pack-item.is-on { border-color: var(--fork-accent); background: var(--fork-accent-soft); color: var(--fork-ink); }
 /* ---------- 卡片脚本 tab ---------- */
 .fork-scripts-tab { display: grid; gap: 12px; padding: 14px 16px; font-family: var(--fork-font-ui); }
@@ -1620,8 +1570,6 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-settings-simple, .fork-settings-advanced { --fork-set-label-w: 7.4em; }
 .fork-settings-group { display: grid; gap: 2px; min-width: 0; padding: 8px 12px 10px; border: 1px solid var(--fork-hairline); border-radius: 14px; background: var(--dsw-alias-bg-layer-1, transparent); }
 .fork-settings-group-title { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; color: var(--fork-ink-3); font: 600 11px/1.6 var(--fork-font-ui); letter-spacing: .06em; }
-.fork-settings-group.fork-bubble-section > .fork-bubble-section-head { margin-bottom: 2px; }
-.fork-settings-group > .fork-bubble-section { padding: 6px 0 2px; border-top: 1px solid var(--fork-hairline); }
 .fork-set-row { display: grid; grid-template-columns: var(--fork-set-label-w, 8.6em) minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 4px; min-width: 0; min-height: 36px; padding: 4px 0; }
 .fork-set-row + .fork-set-row, .fork-stage-bg-grid + .fork-set-row { border-top: 1px dashed color-mix(in srgb, var(--fork-hairline) 80%, transparent); }
 .fork-set-row.is-wide { align-items: start; }
@@ -1699,11 +1647,6 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-modal-nav-avatar .fork-bubble-avatar { width: 26px; height: 26px; border-radius: 50%; font-size: 11px; }
 .fork-modal-nav-avatar.has-dot::after { content: ""; position: absolute; top: -1px; right: -1px; width: 8px; height: 8px; border-radius: 50%; background: var(--dsh-ui-error); box-shadow: 0 0 0 2px var(--fork-surface); }
 .fork-modal-body.fork-bubble-settings { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 16px 22px 28px; overflow-y: auto; overscroll-behavior: contain; }
-.fork-modal-body > .fork-bubble-section, .fork-modal-body .fork-modal-section { padding: 0; border: 0; }
-.fork-modal-section + .fork-modal-section { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--fork-hairline); }
-.fork-modal-section > .fork-bubble-section-head > strong { align-items: center; font-size: 13.5px; }
-.fork-modal-section > .fork-bubble-section-head > strong > .fork-icon { color: var(--fork-accent); }
-.fork-modal-section { display: grid; gap: 10px; }
 .fork-format-modal { width: min(80vw, 900px); }
 .fork-format-modal .fork-bubble-preview pre { max-height: none; margin: 0; white-space: pre-wrap; font: 12px/1.6 var(--dsw-font-mono, ui-monospace, monospace); }
 @media (max-width: 720px) {
@@ -2773,13 +2716,13 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 /* A folding entry inside a card (自定义顶栏 in 显示与交互) is one more row of that card, never a card in the card (R2):
    its summary is the row, hairline above it like the rest. */
 .dsh-tavern-global-settings :is(.dsh-local-section) { padding: 2px 16px; border-color: var(--fork-hairline); border-radius: var(--fork-radius-lg); }
-.dsh-tavern-global-settings :is(.dsh-local-section > h3, .dsh-tavern-gs-subhead) { display: flex; align-items: center; gap: 4px; margin: 0; padding: 12px 0 2px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 500; line-height: 1.5; }
+.dsh-tavern-global-settings .dsh-local-section > h3 { display: flex; align-items: center; gap: 4px; margin: 0; padding: 12px 0 2px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 500; line-height: 1.5; }
 .dsh-tavern-global-settings .dsh-tavern-settings-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; min-height: 44px; margin: 0; padding: 6px 0; box-sizing: border-box; cursor: default; }
 /* One hairline above every row but the first of its card (slot rows sit in a display: contents wrapper, so no `+`). */
 .dsh-tavern-global-settings :is(.dsh-local-section, .dsh-tavern-settings-group) .dsh-tavern-settings-row, .dsh-tavern-global-settings .fork-runtime + .fork-runtime { border-top: 1px solid var(--fork-hairline); }
 .dsh-tavern-global-settings :is(.dsh-local-section, .dsh-tavern-settings-group) > .dsh-tavern-settings-row:first-child,
 .dsh-tavern-global-settings :is(.dsh-local-section) > :first-child:not(.dsh-tavern-settings-row) > .dsh-tavern-settings-row:first-child,
-.dsh-tavern-global-settings :is(h3, .dsh-tavern-gs-subhead) + .dsh-tavern-settings-row { border-top: 0; }
+.dsh-tavern-global-settings h3 + .dsh-tavern-settings-row { border-top: 0; }
 .dsh-tavern-global-settings .dsh-tavern-settings-copy { flex: 1 1 10em; min-width: 0; }
 .dsh-tavern-global-settings .dsh-tavern-settings-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; color: var(--fork-ink); font-size: var(--fork-fs-body); font-weight: 400; line-height: 1.5; }
 .dsh-tavern-global-settings .dsh-tavern-settings-title > label { cursor: inherit; }
@@ -2803,7 +2746,6 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .dsh-tavern-global-settings .dsh-tavern-settings-copy > .dtts-line-main { min-height: 32px; }
 /* 场景生图: its card is the page's one .dsh-tavern-settings-group; headings carry their 「?」 inline. */
 .dsh-tavern-global-settings :is(.dsh-tavern-image-settings-title, .dsh-tavern-image-section > h4, .dsh-tavern-image-section > summary) .fork-help-tip { margin-left: 4px; vertical-align: middle; }
-.dsh-tavern-global-settings .dsh-tavern-compaction-settings { display: flex; flex-direction: column; gap: 0; padding: 0 0 10px; }
 .dsh-tavern-global-settings .fork-runtime { padding: 6px 0; }
 .dsh-tavern-global-settings .fork-runtime-head strong { font-weight: 400; }
 .dsh-tavern-text-btn { appearance: none; min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--fork-accent); font: inherit; cursor: pointer; }
