@@ -229,6 +229,21 @@ test('上下文历史策略只接受按局的 rounds 与 includeSummary，缺省
     assert.equal(await policies.forGame('game-1'), null)
     assert.equal(errors.at(-1).stage, '上下文历史策略')
   }
+  class InstancePolicy { constructor() { this.rounds = 1; this.includeSummary = false } }
+  const disguisedMap = Object.assign(new Map(), { rounds: 1 })
+  Object.defineProperty(disguisedMap, Symbol.toStringTag, { value: 'Object' })
+  for (const value of [
+    new InstancePolicy(),
+    Object.assign(Object.create({}), { rounds: 1 }),
+    Object.assign(Object.create(Array.prototype), { rounds: 1 }),
+    disguisedMap,
+    new Proxy({ rounds: 1 }, {}),
+    Object.assign(new Proxy(new Date(), {}), { rounds: 1 }),
+  ]) {
+    response = () => value
+    assert.equal(await policies.forGame('game-1'), null)
+    assert.equal(errors.at(-1).stage, '上下文历史策略')
+  }
   const benign = errors.length
   response = () => { const hidden = { includeSummary: false }; Object.defineProperty(hidden, 'rounds', { value: 0 }); return hidden }
   assert.deepEqual(await policies.forGame('game-1'), { rounds: null, includeSummary: false })

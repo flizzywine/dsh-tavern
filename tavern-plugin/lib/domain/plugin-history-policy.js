@@ -1,10 +1,14 @@
 import { bounded } from './plugin-callback.js'
+import { types } from 'node:util'
 
 function normalize(result) {
   if (result == null) return null
-  const plainish = typeof result === 'object' && !Array.isArray(result)
-    && Object.prototype.toString.call(result) === '[object Object]'
-  if (!plainish) {
+  const proto = typeof result === 'object' && !Array.isArray(result) && !types.isProxy(result)
+    ? Object.getPrototypeOf(result) : undefined
+  if (proto !== Object.prototype && proto !== null) {
+    throw new TypeError('historyPolicy 需要返回 { rounds?, includeSummary? }')
+  }
+  if (Object.prototype.toString.call(result) !== '[object Object]') {
     throw new TypeError('historyPolicy 需要返回 { rounds?, includeSummary? }')
   }
   const keys = Reflect.ownKeys(result).filter(key => Object.prototype.propertyIsEnumerable.call(result, key))
