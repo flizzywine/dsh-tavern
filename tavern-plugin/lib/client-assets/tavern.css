@@ -646,12 +646,12 @@ body.dsh-tavern-shell-active [data-slot="conversation.view"] .dsh-tavern-assista
 body.dsh-tavern-shell-active [data-slot="conversation.view"] [data-fork-recent-floor] .dsh-tavern-assistant .fork-bubbles > * { content-visibility: visible; }
 /* 会话列表首次加载前不画首页，避免刷新时先闪首页再跳回上次的对话。 */
 /* 加载期间显示与空白首页同尺寸、同位置的标志，加载完成落到首页时画面不跳。 */
-body.dsh-tavern-sessions-pending [data-phase="hero"]::after { content: ""; position: absolute; inset: 0; margin: auto; width: min(460px, 80vw); aspect-ratio: 132 / 24; background: var(--dsh-tavern-lockup) center / contain no-repeat; pointer-events: none; animation: dsh-tavern-logo-breathe 1.8s ease-in-out infinite; }
+body.dsh-tavern-sessions-pending [data-phase="hero"]::after { content: ""; position: absolute; inset: 0; margin: auto; width: min(288px, 60vw, 80%); aspect-ratio: 130 / 24; background: var(--dsh-tavern-lockup) center / contain no-repeat; pointer-events: none; animation: dsh-tavern-logo-breathe 1.8s ease-in-out infinite; }
 [data-ds-dark-theme] body.dsh-tavern-sessions-pending [data-phase="hero"]::after, body[data-ds-dark-theme].dsh-tavern-sessions-pending [data-phase="hero"]::after { background-image: var(--dsh-tavern-lockup-dark); }
 @keyframes dsh-tavern-logo-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 :root[data-dsh-motion="reduced"] body.dsh-tavern-sessions-pending [data-phase="hero"]::after { animation: none; }
 /* A blank session is also a hero. Only the session-less landing page loses its composer. */
-body.dsh-tavern-shell-active .dsh-tavern-landing::before { content: ""; width: min(460px, 80vw); aspect-ratio: 132 / 24; background: var(--dsh-tavern-lockup) center / contain no-repeat; }
+body.dsh-tavern-shell-active .dsh-tavern-landing::before { content: ""; width: min(288px, 60vw, 80%); aspect-ratio: 130 / 24; background: var(--dsh-tavern-lockup) center / contain no-repeat; }
 [data-ds-dark-theme] body.dsh-tavern-shell-active .dsh-tavern-landing::before, body[data-ds-dark-theme].dsh-tavern-shell-active .dsh-tavern-landing::before { background-image: var(--dsh-tavern-lockup-dark); }
 body.dsh-tavern-shell-active [data-ref-chip="file"] { max-width: calc(100% - 4px); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dsh-tavern-side-head { height: 64px; display: flex; align-items: center; gap: 8px; flex: none; }
@@ -660,7 +660,7 @@ body.dsh-tavern-shell-active [data-slot="settings.launcher"] button[data-signed-
 body.dsh-tavern-shell-active [data-slot="settings.launcher"] button[data-signed-out][data-collapsed="false"]::after { content: "设置"; }
 .dsh-tavern-lockup { background: var(--dsh-tavern-lockup) left center / contain no-repeat; }
 [data-ds-dark-theme] .dsh-tavern-lockup, .dsh-tavern-lockup[data-ds-dark-theme] { background-image: var(--dsh-tavern-lockup-dark); }
-.dsh-tavern-side-brand { flex: 1; min-width: 0; height: 56px; margin-right: 40px; }
+.dsh-tavern-side-brand { flex: 1; min-width: 0; height: 36px; margin: 0 40px 0 6px; background-size: min(148px, 100%) auto; }
 /* 展开酒馆侧栏时，让宿主标志行脱离布局并保留收起按钮。新版 DSH 将工作区插槽移进了滚动区。 */
 body.dsh-tavern-shell-active [class*="_root"]:not([class*="_collapsed"]):has(> :is([class*="_regionArea"], [class*="_scrollRegion"]) [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) { position: relative; }
 /* 在标志行上检查后续的工作区，避免从宿主的所有 :has() 变化重算其子元素。 */
@@ -700,7 +700,7 @@ body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea
     padding-block-start: 0 !important;
   }
 }
-.dsh-tavern-hero-lockup { display: block; width: min(400px, 76vw); aspect-ratio: 132 / 24; background-position: center; }
+.dsh-tavern-hero-lockup { display: block; width: min(260px, 58vw); aspect-ratio: 130 / 24; background-position: center; }
 /* 酒馆标志已包含名称，隐藏宿主的标题与预览标记。 */
 .dsh-tavern-logo { flex: none; display: inline-block; width: 22px; height: 22px; background: var(--dsh-tavern-logo) center / contain no-repeat; vertical-align: middle; }
 .dsh-tavern-side-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: inherit; cursor: pointer; font-size: 17px; }
@@ -3537,7 +3537,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   }
   .dsh-tavern-side-head { grid-column: 1; grid-row: 1; height: 34px; gap: 0; }
   .dsh-tavern-side-brand {
-    flex: none; width: 28px; height: 28px; margin-right: 0;
+    flex: none; width: 24px; height: 24px; margin: 0;
     background-image: var(--dsh-tavern-logo) !important; background-position: center;
   }
   body.dsh-tavern-shell-active .dsh-tavern-update {
