@@ -100,7 +100,7 @@ export function MobileDirectory({
         title: titleOf,
         groups: api.groups ?? ((items) => [{ key: 'all', name: '', items }]),
         onSelectSession: (item) => (active === 'play' ? choose(item) : openTask(item, active)),
-        newLabel: active === 'play' ? '选择人物卡 · 新开游玩' : '在完整界面新建对话',
+        newLabel: active === 'play' ? '选择人物卡 · 新开游玩' : '新建任务',
         onNewSession: (_, path) => (active === 'play' ? openCard(path) : openTask(undefined, active)),
         onRename: (item, title) => command(api, item.sessionId, 'renameConversation', { title }),
         onToggleFavorite: (item) =>

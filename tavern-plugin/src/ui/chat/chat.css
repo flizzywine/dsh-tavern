@@ -70,18 +70,26 @@
 .dt-chat-dock {
   justify-content: center;
   gap: 6px;
-  margin-block: 4px 6px;
+  margin-block: 8px 14px;
+  row-gap: 16px;
 }
-.dt-chat-dock button {
-  padding-inline: 8px;
+.dt-chat-dock button[data-fork-action] {
+  position: relative;
+  min-height: var(--dsh-ui-control-height-sm);
+  box-shadow: var(--dsh-ui-shadow-sm);
+}
+@media (pointer: coarse) {
+  /* Keep the visible desktop size and reserve space for the full touch target. */
+  .dt-chat-dock button[data-fork-action]::after {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
+  }
 }
 .dt-mobile-compose { container-type: inline-size; }
 @container (max-width: 345px) {
-  .dt-chat-dock { gap: 4px; }
-  .dt-chat-dock button { padding-inline: 5px; gap: 4px; }
-}
-@container (max-width: 295px) {
-  .dt-chat-dock .dsh-tavern-choice-icon { display: none; }
+  .dt-chat-dock { column-gap: 4px; }
+  .dt-chat-dock button[data-fork-action] { padding-inline: 5px; gap: 4px; }
 }
 .dt-chat-choices {
   max-height: min(38dvh, 320px);

@@ -107,7 +107,7 @@ export function Reader({ api, game, drafts, openPage, openTools, hidden, onTool,
           return
         }
         const next: Story = result.storyTranscript
-        if (!Array.isArray(next?.messages)) throw new Error('此会话暂无可用的故事记录，请切回完整界面。')
+        if (!Array.isArray(next?.messages)) throw new Error('此会话暂无可用的故事记录，请刷新或切换会话。')
         if (older && reader.current) {
           const row = reader.current.querySelector<HTMLElement>('[data-index]')
           if (row) anchor.current = { index: Number(row.dataset.index), top: row.getBoundingClientRect().top }
@@ -467,7 +467,7 @@ export function Reader({ api, game, drafts, openPage, openTools, hidden, onTool,
             <article aria-busy="true">
               {live.partial ||
                 (delayed
-                  ? '仍在等待回复。若卡片依赖页面脚本，请从工作台切回完整界面核对进度，避免重复发送。'
+                  ? '仍在等待回复。请先核对最新消息，避免重复发送。'
                   : '正在生成…')}
             </article>
           )}
@@ -533,7 +533,7 @@ export function Reader({ api, game, drafts, openPage, openTools, hidden, onTool,
             <div className="dt-mobile-field" data-composer-card="">
               <Textarea
                 aria-label="输入行动"
-                placeholder="下一步行动"
+                placeholder={(globalThis as any).__dshTavernT?.('playControls.614e8ccb') ?? '下一步行动'}
                 rows={1}
                 autoSize
                 value={draft}
@@ -552,7 +552,7 @@ export function Reader({ api, game, drafts, openPage, openTools, hidden, onTool,
                 }}
               />
               <div className="dt-composer-tools">
-                <IconButton name="plus" label="打开工具" variant="ghost" onClick={openTools} />
+                <IconButton pill tooltip={false} className="dt-composer-add" name="plus" label="打开工具" variant="ghost" onClick={openTools} />
                 <PluginTools entries={extensions?.tools} id={id} busy={generating} mode={mode} />
                 <span className="dt-composer-space" />
                 {api.pages().some(p => p.id === 'models') && (
@@ -562,6 +562,7 @@ export function Reader({ api, game, drafts, openPage, openTools, hidden, onTool,
               </div>
               {generating ? (
                 <IconButton
+                  pill tooltip={false} className="dt-composer-submit"
                   name="stop"
                   label="停止生成"
                   variant="primary"
@@ -570,6 +571,7 @@ export function Reader({ api, game, drafts, openPage, openTools, hidden, onTool,
                 />
               ) : (
                 <IconButton
+                  pill tooltip={false} className="dt-composer-submit"
                   name="arrowUp"
                   data-tavern-mobile-send=""
                   label="发送"

@@ -129,11 +129,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
-  gap: 4px 6px;
+  gap: 2px 6px;
   background: var(--dsh-ui-surface-raised);
   border: var(--dsh-ui-hairline) solid var(--dsh-ui-border);
-  box-shadow: var(--dsh-ui-shadow-sm);
-  border-radius: 24px;
+  box-shadow: var(--dsh-ui-shadow-md);
+  border-radius: var(--dsh-ui-radius-xl);
   padding: 7px;
 }
 .dt-mobile-field > :first-child { grid-column: 1 / -1; }
@@ -149,7 +149,7 @@
 .dt-composer-tools .dt-composer-space { flex: 1; }
 .dt-mobile-actions time { color: var(--dsh-ui-text-muted); font-size: var(--dsh-ui-fs-sm); }
 .dt-mobile-field:focus-within {
-  border-color: var(--dsh-ui-text-secondary);
+  border-color: var(--dsh-ui-border-strong);
 }
 .dt-mobile-field > div:first-child,
 .dt-mobile-field > div:first-child:hover,
@@ -175,24 +175,24 @@
   width: 100%;
   min-height: 40px;
   max-height: min(45dvh, 240px);
-  padding: 8px 12px;
+  padding: 8px 6px;
   resize: none;
   font-size: 16px;
   line-height: 24px;
   overflow-y: auto;
 }
-.dt-mobile-field > button, .dt-composer-tools > button:first-child {
-  border-radius: 50%;
-  width: 40px;
-  height: 40px;
-  flex: none;
+.dt-mobile-field :is(.dt-composer-submit, .dt-composer-add) {
+  position: relative;
+  width: var(--dsh-ui-control-height-md);
+  height: var(--dsh-ui-control-height-md);
+  min-width: 0;
+  min-height: 0;
 }
-.dt-mobile-center {
-  align-self: center;
-  margin: auto;
-  max-width: 100%;
-  padding: 16px;
-}
+.dt-mobile-field .dt-composer-add { background: var(--dsh-ui-hover); }
+.dt-composer-add svg { width: 18px; height: 18px; }
+.dt-composer-submit svg { width: 24px; height: 24px; }
+.dt-composer-submit svg path { stroke-width: 2; }
+.dt-mobile-field .dt-story-model button { min-height: var(--dsh-ui-control-height-md); }
 .dt-mobile-page {
   position: absolute;
   inset: var(--dsh-safe-top) var(--dsh-safe-right) var(--dsh-safe-bottom) var(--dsh-safe-left);
@@ -254,9 +254,19 @@
   overflow-x: auto;
 }
 @media (pointer: coarse) {
-  .dt-mobile-actions button, .dt-mobile-field button {
-    min-width: 44px;
-    min-height: 44px;
+  /* A transparent border keeps the entire touch target inside the button. */
+  .dt-mobile-field :is(.dt-composer-submit, .dt-composer-add) {
+    --dsh-ui-hit-padding: calc((var(--dsh-ui-touch-target-min) - var(--dsh-ui-control-height-md)) / 2);
+    width: var(--dsh-ui-touch-target-min);
+    height: var(--dsh-ui-touch-target-min);
+    margin: calc(-1 * var(--dsh-ui-hit-padding));
+    border: var(--dsh-ui-hit-padding) solid transparent;
+    background-clip: padding-box;
+  }
+  .dt-composer-tools {
+    margin: -6px 0 -6px -6px;
+    padding: 6px 0 6px 6px;
+    gap: 6px;
   }
 }
 @media (max-height: 440px) {

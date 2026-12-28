@@ -242,7 +242,9 @@ export function CandidateDock({
             else void generateChoices()
           }}
         >
-          {choices.length ? '重新生成候选项' : '生成候选项'}
+          {choices.length
+            ? ((globalThis as any).__dshTavernT?.('common.8e585d5d') ?? '重新生成候选项')
+            : ((globalThis as any).__dshTavernT?.('common.255b4811') ?? '生成候选项')}
         </DockButtonUi>
         {children}
       </div>

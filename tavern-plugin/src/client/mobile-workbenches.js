@@ -332,7 +332,7 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
       return h(tavernModernUi.mobile.MobileStageClientWait, { sessionId })
     },
   })
-  registerShellSettings(add, sessions, api.exit)
+  registerShellSettings(add, sessions)
   tavernHeaderCatalog.attach({
     subscribe,
     guide: () => pages().map((p) => ({ kind: p.launcherId || p.id, title: () => p.title, icon: p.icon })),

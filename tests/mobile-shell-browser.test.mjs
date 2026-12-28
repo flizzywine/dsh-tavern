@@ -438,7 +438,7 @@ browser('插件任务独立分组，取消交接后不会把任务作为剧情�
   await click('切换会话')
   await page.getByRole('radio', { name: '工具' }).click()
   await click('测试任务')
-  await page.getByRole('dialog', { name: '切换到完整界面？' }).getByRole('button', { name: '取消' }).click()
+  await page.getByRole('dialog', { name: '打开任务工作台？' }).getByRole('button', { name: '取消' }).click()
   await page.getByRole('radio', { name: '卡片' }).click()
   await page.getByText('暂无会话').waitFor()
   assert.equal(

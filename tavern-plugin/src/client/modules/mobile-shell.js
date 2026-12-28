@@ -16,13 +16,7 @@ function mobileAdapter(ctx) {
     const sessions = ctx.sessions;
     const compat = createSessionCompat(sessions, ctx.get("uiWorkspace"));
     const settings = createWorkbenchPages();
-    registerShellSettings(settings.add, sessions, exitFull);
-    function exitFull() {
-        const url = new URL(window.location.href);
-        try { window.sessionStorage.setItem("tavern.shell.full", "1"); } catch {}
-        url.searchParams.delete("tavernShell");
-        window.location.replace(url.href);
-    }
+    registerShellSettings(settings.add, sessions);
     return {
         backgroundActivity: result => stoppableActivity(coordinationView(result).activity),
         SendLongPress: playControlsFeature.SendLongPress, StartMenu: TavernWorkbenchStart, HeaderShortcuts: TavernWorkbenchShortcuts,
@@ -98,6 +92,5 @@ function mobileAdapter(ctx) {
             });
             return () => { offList(); unbind(); offStory?.(); offState?.(); };
         },
-        exit: exitFull,
     };
 }

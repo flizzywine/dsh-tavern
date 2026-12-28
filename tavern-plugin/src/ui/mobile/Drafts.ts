@@ -29,9 +29,6 @@ export class Drafts {
       this.listeners.delete(listener)
     }
   }
-  get size() {
-    return this.values.size
-  }
   get(id: string) {
     return this.values.get(id) || empty
   }

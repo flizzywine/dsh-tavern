@@ -141,13 +141,14 @@ test(
     })
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
+    await page.addInitScript(() => localStorage.setItem('dsh-tavern:locale', 'en'))
     await page.goto(origin)
     const background = () => page.locator('.dt-mobile').evaluate(el => getComputedStyle(el).backgroundColor)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await click('工作台')
     const workbench = page.getByRole('dialog', { name: '工作台' })
     await workbench.waitFor()
-    assert.equal(await workbench.getByRole('button', { name: /检查更新|更新源|离线安装包/ }).count(), 0)
+    assert.equal(await workbench.getByRole('button', { name: /检查更新|更新源|离线安装包|切回完整界面/ }).count(), 0)
     await click('外观与主题')
     await click('纸张')
     assert.equal(await workbench.isVisible(), false)
@@ -170,6 +171,23 @@ test(
     await click('旅店新章')
     await page.getByText('雨停了。').waitFor()
     assert.doesNotMatch(await page.getByRole('region', { name: '故事正文' }).innerText(), /StatusPlaceHolderImpl/)
+    const dock = page.locator('.dt-chat-dock button[data-fork-action]')
+    assert.deepEqual(await dock.allTextContents(), ['生成候选项', '重新生成正文', '更多'])
+    const controls = await dock.evaluateAll(nodes => nodes.map(node => {
+      const rect = node.getBoundingClientRect()
+      return [rect.height, document.elementFromPoint(rect.x + rect.width / 2, rect.y - 5)?.closest('button') === node]
+    }))
+    assert.deepEqual(controls, [[28, true], [28, true], [28, true]])
+    for (const button of ['.dt-composer-submit', '.dt-composer-add']) {
+      const geometry = await page.locator(button).evaluate(node => {
+        const rect = node.getBoundingClientRect()
+        const style = getComputedStyle(node)
+        const inset = parseFloat(style.borderLeftWidth)
+        return [rect.width, rect.height, rect.width - 2 * inset, rect.height - 2 * inset,
+          style.backgroundClip, parseFloat(style.borderRadius) >= rect.width / 2]
+      })
+      assert.deepEqual(geometry, [44, 44, 32, 32, 'padding-box', true])
+    }
     const player = page.locator('article[data-player]').filter({ hasText: '我收起伞' })
     await player.getByRole('button', { name: '隐藏消息', exact: true }).click()
     await player.getByText('已隐藏').waitFor()

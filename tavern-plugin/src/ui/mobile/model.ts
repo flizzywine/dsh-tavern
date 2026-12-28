@@ -70,7 +70,6 @@ export type MobileAdapter = ChatHostAdapter & {
     open: (id: string, meta?: unknown, sessionId?: string) => boolean,
     update: (id: string, meta: unknown) => void,
   ) => () => void
-  exit?: () => void
   project: (story: Story) => StoryRowLike[]
   markdown?: (text: string) => ReactNode
   allowPlugin?: (owner: string, id: string) => boolean

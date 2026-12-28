@@ -75,22 +75,19 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   const [error, setError] = useState('')
   const [generating, setGenerating] = useState(false)
   const [task, setTask] = useState<{ item?: Game; mode?: string }>()
-  const [leaving, setLeaving] = useState(false)
   const [handoffError, setHandoffError] = useState('')
-  useEffect(() => {
-    drafts.restore()
-    const request = () => setLeaving(true)
-    window.addEventListener('tavern-request-full', request)
-    return () => window.removeEventListener('tavern-request-full', request)
-  }, [drafts])
-  function leave(target?: { item?: Game; mode?: string }) {
+  useEffect(() => { drafts.restore() }, [drafts])
+  function openTaskWorkspace() {
+    if (!task) return
     try {
       drafts.saveForReturn()
-      if (target) sessionStorage.setItem('tavern.directory.open',
-        JSON.stringify({ sessionId: target.item?.sessionId, mode: target.mode }))
-      api.exit?.()
+      const url = new URL('/', location.href)
+      url.searchParams.set('tavernShell', 'full')
+      sessionStorage.setItem('tavern.directory.open', JSON.stringify({ sessionId: task.item?.sessionId, mode: task.mode }))
+      sessionStorage.setItem('tavern.shell.full', '1')
+      location.replace(url.href)
     } catch (error) {
-      setHandoffError('无法安全切换。' + errorText(error))
+      setHandoffError('无法打开任务。' + errorText(error))
     }
   }
   const [stack, setStack] = useState<Route[]>([])
@@ -104,7 +101,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
       return page ? [{ ...entry, page }] : []
     }))
   }), [api])
-  useEffect(() => { setHandoffError('') }, [task, leaving])
+  useEffect(() => { setHandoffError('') }, [task])
   const route = stack.at(-1)
   const active = useRef<AbortController | undefined>(undefined)
   const opening = useRef(false)
@@ -225,7 +222,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   const readerBack = useRef<(() => void)[]>([])
   const display = useRef({ reading, immersive })
   display.current = { reading, immersive }
-  const hasRoute = !!route || tool || !!task || leaving || reading || immersive
+  const hasRoute = !!route || tool || !!task || reading || immersive
   useEffect(() => { read(false); immerse(false) }, [game?.sessionId])
   useEffect(() => {
     if (!hasRoute) return
@@ -446,41 +443,15 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
           groups={api.extensions?.startGroups?.()}
           onOpen={open}
         />
-        {api.exit && (
-          <Button block variant="ghost" onClick={() => setLeaving(true)}>
-            切回完整界面
-          </Button>
-        )}
       </Sheet>
       {task && (
-        <Dialog open title="切换到完整界面？" closeLabel="关闭" onClose={() => setTask(undefined)}>
+        <Dialog open title="打开任务工作台？" closeLabel="关闭" onClose={() => setTask(undefined)}>
           <Stack>
-            <p>卡片与插件任务使用完整界面。返回此标签页的移动界面时会恢复草稿。</p>
+            <p>将在当前标签页打开任务。返回游玩时会恢复未发送的草稿。</p>
             <Button onClick={() => setTask(undefined)}>取消</Button>
             {handoffError && <Alert tone="error">{handoffError}</Alert>}
-            <Button onClick={() => leave(task)}>
-              切换
-            </Button>
+            <Button onClick={openTaskWorkspace}>打开任务</Button>
           </Stack>
-        </Dialog>
-      )}
-      {api.exit && (
-        <Dialog
-          open={leaving}
-          title="切回完整界面？"
-          onClose={() => setLeaving(false)}
-          closeLabel="关闭"
-          footer={
-            <>
-              <Button onClick={() => setLeaving(false)}>取消</Button>
-              <Button variant="primary" onClick={() => leave()}>
-                切换
-              </Button>
-            </>
-          }
-        >
-          {handoffError && <Alert tone="error">{handoffError}</Alert>}
-          {drafts.size ? '返回此标签页的移动界面时会恢复未发送的草稿。' : '页面将重新加载，已保存的进度会保留。'}
         </Dialog>
       )}
       {stack.map(

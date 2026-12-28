@@ -45,7 +45,7 @@ function createWorkbenchPages() {
   return { add, pages, subscribe }
 }
 
-function registerShellSettings(add, sessions, onExitFull) {
+function registerShellSettings(add, sessions) {
   const h = React.createElement
   add({
     id: 'models',
@@ -75,7 +75,7 @@ function registerShellSettings(add, sessions, onExitFull) {
     id: 'preferences',
     withoutSession: true,
     title: '通用偏好',
-    component: () => h(tavernModernUi.mobile.HostPreferencesPage, { onExitFull: onExitFull && (() => window.dispatchEvent(new Event('tavern-request-full'))) }),
+    component: tavernModernUi.mobile.HostPreferencesPage,
   })
 }
 

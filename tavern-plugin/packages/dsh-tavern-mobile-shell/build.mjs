@@ -96,6 +96,9 @@ const result = await build({
     import * as modern from './tavern-plugin/src/ui/index.tsx'
     import {createRoot} from 'react-dom/client'
     import {Standalone} from './tavern-plugin/src/ui/mobile/standalone'
+    // The standalone document declares its own language. A stale host locale
+    // cached on this origin must not translate only half of its controls.
+    setTavernLocaleOverride(document.documentElement.lang)
     const style=document.createElement('style')
     style.textContent=${JSON.stringify('@layer dsh.legacy {' + libraryCss + '}')}
     document.head.appendChild(style)

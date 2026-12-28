@@ -348,9 +348,9 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             group((globalThis.__dshTavernT?.("globalSettings.5b2a914d") ?? "显示与交互"), "",
                 card(sw("autoOpenStatusPanel", (globalThis.__dshTavernT?.("globalSettings.00f9c830") ?? "进入游戏时打开酒馆状态"), (globalThis.__dshTavernT?.("globalSettings.900d1223") ?? "进入或切换到一局游戏时，右侧面板自动展开并显示本局设置和酒馆状态。关闭后右侧面板保持你上次的样子。"), true),
                     typeof mobileEnabled !== "undefined" && !mobileEnabled && window.matchMedia?.("(pointer: coarse)").matches
-                        ? h(Row, { title: "移动界面", help: "使用单栏阅读和独立输入区。可从工作台切回完整界面。" },
+                        ? h(Row, { title: "移动界面", help: "返回单栏游玩界面。" },
                             h(ActionButton, { disabled, onClick: async () => {
-                                if (!await askConfirm("页面将重新加载，请先保存草稿。舞台、附件及部分插件仍需使用完整界面。", { title: "切换到移动界面？", confirmText: "切换" })) return;
+                                if (!await askConfirm("页面将重新加载，请先保存当前任务的草稿。", { title: "切换到移动界面？", confirmText: "切换" })) return;
                                 try { window.sessionStorage.removeItem("tavern.shell.full"); } catch {}
                                 window.location.replace("/api/dsh-tavern/client-assets/mobile/index.html");
                             } }, "切换")) : null,
