@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Sheet } from '@dsh-tavern/ui'
-import { CandidateQuestionCardUi, RegenGuideFormUi } from '../workbenches/PlayInteractionPanels'
+import { DockButtonUi, CandidateQuestionCardUi, RegenGuideFormUi } from '../workbenches/PlayInteractionPanels'
 import type { ChatActions } from './TurnActionBar'
 import { command, errorText, type CandidateProtocol } from './adapter'
 
@@ -233,8 +233,8 @@ export function CandidateDock({
         </div>
       )}
       <div className="dt-chat-dock">
-        <Button
-          size="sm"
+        <DockButtonUi
+          data-fork-action={choices.length ? 'choices-again' : 'choices'}
           loading={busy}
           disabled={disabled || busy}
           onClick={() => {
@@ -243,7 +243,7 @@ export function CandidateDock({
           }}
         >
           {choices.length ? '重新生成候选项' : '生成候选项'}
-        </Button>
+        </DockButtonUi>
         {children}
       </div>
       {guide && (

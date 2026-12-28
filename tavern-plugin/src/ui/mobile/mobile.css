@@ -24,9 +24,32 @@
   gap: 8px;
   padding: 6px 10px;
   min-height: 44px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.dt-header-shortcuts {
+  display: flex;
+  max-width: min(30%, 126px);
+  min-inline-size: 42px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dt-header-shortcuts > span { flex: 0 0 42px; }
+.dt-header-shortcuts button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  height: 42px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: var(--dsh-ui-radius-md);
+}
+.dt-header-shortcuts button:hover { background: var(--dsh-ui-hover); }
 .dt-mobile-bar strong {
   flex: 1;
+  min-width: 3em;
   text-align: center;
   font-size: 16px;
   font-weight: 600;
@@ -99,21 +122,38 @@
   flex: none;
   padding: 6px 12px 10px;
 }
+.dt-mobile-field:has(.dsh-tavern-send-trace) .dt-composer-tools { visibility: hidden; }
+.dt-mobile-field [data-dsh-send-hold-ready] { touch-action: none; -webkit-touch-callout: none; user-select: none; }
 .dt-mobile-field {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  background: var(--dsh-ui-surface);
-  border: 1px solid var(--dsh-ui-border);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 4px 6px;
+  background: var(--dsh-ui-surface-raised);
+  border: var(--dsh-ui-hairline) solid var(--dsh-ui-border);
+  box-shadow: var(--dsh-ui-shadow-sm);
   border-radius: 24px;
-  padding: 4px;
+  padding: 7px;
 }
+.dt-mobile-field > :first-child { grid-column: 1 / -1; }
+.dt-composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dt-composer-tools > * { flex: none; }
+.dt-composer-tools .dt-composer-space { flex: 1; }
+.dt-mobile-actions time { color: var(--dsh-ui-text-muted); font-size: var(--dsh-ui-fs-sm); }
 .dt-mobile-field:focus-within {
   border-color: var(--dsh-ui-text-secondary);
 }
-.dt-mobile-field > div,
-.dt-mobile-field > div:hover,
-.dt-mobile-field > div:focus-within {
+.dt-mobile-field > div:first-child,
+.dt-mobile-field > div:first-child:hover,
+.dt-mobile-field > div:first-child:focus-within {
   flex: 1;
   min-width: 0;
   background: transparent;
@@ -141,7 +181,7 @@
   line-height: 24px;
   overflow-y: auto;
 }
-.dt-mobile-field button {
+.dt-mobile-field > button, .dt-composer-tools > button:first-child {
   border-radius: 50%;
   width: 40px;
   height: 40px;
@@ -197,7 +237,7 @@
 .dt-mobile-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 4px;
   margin-top: 4px;
   flex-wrap: wrap;
@@ -245,3 +285,6 @@
   z-index: 1; opacity: .4;
 }
 .dt-mobile-wake:focus-within, .dt-mobile-wake:hover { opacity: 1; }
+.dt-composer-tools .dt-story-model { max-width: min(45vw, 18rem); overflow: hidden; }
+.dt-story-model button { max-width: 100%; }
+.dt-story-model button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

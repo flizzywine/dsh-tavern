@@ -144,3 +144,22 @@ test('空设置文件允许启动、读会话、保存错误可见性及重新�
     else process.env.DSH_HOME = previousHome
   }
 })
+
+test('输入框只修改当前游玩会话的前台模型，拒绝未知模型与任务会话', async () => {
+  const writes = []
+  const handlers = createSettingsHandlers({
+    str: v => String(v || ''), groupOfMode: mode => mode === 'story' ? 'play' : 'card',
+    chatHeaderForSession: async id => ({ mode: id === 'game' ? 'story' : 'card' }),
+    tavernModelCatalog: async () => [{ provider: 'p', models: [{ id: 'm' }] }],
+    modelSelection: () => ({ provider: 'p', model: 'old', secret: 'not part of the contract' }),
+    llm: { resolveCallConfig: async selection => assert.equal(selection.model, 'm') },
+    selectStoryModel: async (...args) => writes.push(args),
+    modelSelectionChanged() {},
+  })
+  assert.deepEqual(await handlers.getStoryModel({ sessionId: 'game' }), { selection: { provider: 'p', model: 'old' } })
+  const selection = { provider: 'p', model: 'm' }
+  await assert.rejects(handlers.setStoryModel({ ...selection, sessionId: 'task' }), /游玩/)
+  await assert.rejects(handlers.setStoryModel({ ...selection, sessionId: 'game', model: 'unknown' }), /模型不可用/)
+  await handlers.setStoryModel({ ...selection, sessionId: 'game' })
+  assert.deepEqual(writes, [['game', selection]])
+})

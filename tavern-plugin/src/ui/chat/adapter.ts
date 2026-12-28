@@ -52,6 +52,7 @@ export type ChatVariableReceiptSummary = {
 
 import type { PluginAction, PluginTool } from './PluginControls'
 export type ChatPluginExtensions = {
+  startGroups?: () => { title: string; tabs: string[] }[]
   messageActions?: () => PluginAction[]
   composerActions?: () => PluginAction[]
   composerSlots?: () => PluginTool[]
@@ -102,6 +103,7 @@ export type StoryRowLike = {
     parts?: Array<{ kind: string; text?: string; html?: string; content?: string; media?: any }>
   }
   message: {
+    ts?: number
     role: string
     text?: string
     turn?: number
@@ -167,6 +169,7 @@ export function storyTarget(row: StoryRowLike, revision?: number) {
 }
 
 export type ChatHostAdapter = {
+  backgroundActivity?: (result: unknown) => { operationId?: string } | undefined
   rpc: (
     method: string,
     args: Record<string, unknown>,

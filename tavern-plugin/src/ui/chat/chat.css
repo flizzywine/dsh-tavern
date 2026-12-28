@@ -75,6 +75,14 @@
 .dt-chat-dock button {
   padding-inline: 8px;
 }
+.dt-mobile-compose { container-type: inline-size; }
+@container (max-width: 345px) {
+  .dt-chat-dock { gap: 4px; }
+  .dt-chat-dock button { padding-inline: 5px; gap: 4px; }
+}
+@container (max-width: 295px) {
+  .dt-chat-dock .dsh-tavern-choice-icon { display: none; }
+}
 .dt-chat-choices {
   max-height: min(38dvh, 320px);
   overflow-y: auto;
@@ -124,6 +132,9 @@
   padding: 8px 8px 4px;
 }
 .dt-menu-list {
+  max-height: min(70dvh, 28rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   padding: 4px;

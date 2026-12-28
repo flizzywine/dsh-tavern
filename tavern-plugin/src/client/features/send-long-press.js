@@ -70,8 +70,17 @@ function useSendHoldRegenerate() {
 }
 
 function TavernSendLongPress(props) {
-    const enabled = useSendHoldRegenerate();
+    return React.createElement(props.onRegenerate ? TavernSendHoldListener : TavernHostSendHold, props);
+}
+function TavernHostSendHold(props) {
     const mode = useTavernSessionMode(props.sessionId);
+    return React.createElement(TavernSendHoldListener, { ...props, mode });
+}
+function TavernSendHoldListener(props) {
+    const enabled = useSendHoldRegenerate();
+    const mode = props.mode;
+    const regenerate = React.useRef(props.onRegenerate);
+    regenerate.current = props.onRegenerate;
     // the listener lives across renders; it reads the current session through this ref.
     // Busy/availability checks belong to regenBody: a stale host snapshot must not silently swallow a completed hold.
     const current = React.useRef(props.sessionId);
@@ -91,6 +100,7 @@ function TavernSendLongPress(props) {
         const nativeTouch = "ontouchstart" in window;
 
         function isSendButton(button) {
+            if (regenerate.current) return Boolean(button?.hasAttribute("data-tavern-mobile-send"));
             return Boolean(button && button.closest("[data-composer-card]")
                 && TAVERN_SEND_HOLD_LABELS.test(String(button.getAttribute("aria-label") || "")));
         }
@@ -189,6 +199,10 @@ function TavernSendLongPress(props) {
                     }, 100);
                 });
                 try { window.DshTavernNative?.haptic?.("threshold"); } catch (_) {}
+            }
+            if (regenerate.current) {
+                if (press.button.isConnected && sessionId === current.current) await regenerate.current();
+                return;
             }
             // submitBodyRegeneration 已在请求开始和结束时通知正文刷新。
             try {

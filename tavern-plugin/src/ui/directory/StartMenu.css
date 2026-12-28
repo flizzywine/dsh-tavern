@@ -1,0 +1,76 @@
+/* Start tab uses the same PanelPage and settings Sections as conversation settings. */
+/* Keep the settings Section border and radius on the same surface as the page. */
+.dsh-tavern-start {
+  --dsh-ui-surface: var(--dsh-ui-surface-lowest);
+  --dsh-ui-fs-sm: var(--dsh-ui-fs-md);
+}
+.dsh-tavern-start-grid[data-layout="list"] {
+  margin-inline: -10px;
+  overflow: clip;
+}
+.dsh-tavern-start-card {
+  position: relative;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  margin: 4px 2px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--dsh-ui-radius-md);
+  background: transparent;
+  color: inherit;
+  font: 400 var(--dsh-ui-fs-md)/1.4 var(--dsh-ui-font-sans);
+  text-align: start;
+  cursor: pointer;
+}
+/* Each complete row draws its lower rule. Clip the last one against the Section edge. */
+.dsh-tavern-start-grid[data-layout="list"] > .dsh-tavern-start-card::after {
+  content: "";
+  position: absolute;
+  inset-inline: -2px;
+  top: calc(100% + 4px);
+  height: var(--dsh-ui-hairline);
+  background: var(--dsh-ui-border);
+  pointer-events: none;
+}
+.dsh-tavern-start-card:hover:enabled { background: var(--dsh-ui-hover); }
+.dsh-tavern-start-card:active:enabled { background: var(--dsh-ui-selected); }
+.dsh-tavern-start-card:focus-visible { outline: 2px solid var(--dsh-ui-accent); outline-offset: -2px; }
+.dsh-tavern-start-card:disabled { opacity: .5; cursor: default; }
+.dsh-tavern-start-icon { display: grid; place-items: center; flex: none; color: var(--dsh-ui-text-secondary); }
+.dsh-tavern-start-label { min-width: 0; overflow-wrap: anywhere; }
+.dsh-tavern-start-grid[data-layout="session"] > button {
+  flex-direction: column;
+  justify-content: center;
+  margin: 0;
+  isolation: isolate;
+  overflow: hidden;
+  align-items: flex-start;
+  min-height: 96px;
+  padding: 14px 16px;
+  gap: 10px;
+  border: var(--dsh-ui-hairline) solid var(--dsh-ui-border);
+  border-radius: var(--dsh-ui-radius-xl);
+  background: var(--dsh-ui-surface);
+}
+.dsh-tavern-start-grid[data-layout="session"] > button:nth-child(odd):last-child {
+  grid-column: 1 / -1;
+}
+.dsh-tavern-start-grid[data-layout="session"] .dsh-tavern-start-icon {
+  margin-inline-start: -2px;
+  color: inherit;
+}
+.dsh-tavern-start-art {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  width: 128px;
+  height: 128px;
+  inset-inline-end: -38px;
+  bottom: -31px;
+  opacity: .105;
+  mask-image: linear-gradient(100deg, transparent 7%, black 67%);
+}

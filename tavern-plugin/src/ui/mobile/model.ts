@@ -8,12 +8,20 @@ export type Row = Omit<StoryRowLike, 'text'>
 export type Story = { from: number; revision?: number; floorCount?: number; messages: Row[] }
 export type Live = { running: boolean; partial: string }
 export type Page = {
+  disabled?: boolean
   withoutSession?: boolean
   id: string
   title: string
   render: (sessionId: string, meta?: unknown, visible?: boolean) => ReactNode
 }
 export type MobileAdapter = ChatHostAdapter & {
+  SendLongPress?: React.ComponentType<{ sessionId: string; mode: string; onRegenerate: () => Promise<void> }>
+  HeaderShortcuts?: React.ComponentType<{ sessionId: string; title: string; pages: Page[]; onOpen: (id: string) => void }>
+  StartMenu: React.ComponentType<{
+    pages: Page[]
+    groups?: { title: string; tabs: string[] }[]
+    onOpen: (id: string) => void
+  }>
   StoryReader?: React.ComponentType<{
     root: HTMLElement
     sessionId: string

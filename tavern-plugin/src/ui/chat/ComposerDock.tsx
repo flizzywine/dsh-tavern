@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Dropdown, Icon, IconButton, Popover, SelectionBar, Stack } from '@dsh-tavern/ui'
+import { Alert, Button, Icon, IconButton, Popover, SelectionBar, Stack } from '@dsh-tavern/ui'
 import { command, errorText, type StoryRowLike } from './adapter'
 import { TurnActionPanel, type ChatActions, type TurnAction } from './TurnActionBar'
 import { CompactionStatusBannerUi, type CompactionStatusBannerUiProps } from './CompactionNodes'
+import { DockButtonUi } from '../workbenches/PlayInteractionPanels'
 import { CandidateDock } from './CandidateDock'
 import { TavernUiRoot } from '../bridge.tsx'
 
@@ -177,13 +178,15 @@ export function StoryTranscriptErrorUi({
   )
 }
 
+const moreOrder = ['stop', 'edit', 'rollback', 'undo', 'delete', 'debug', 'compact'] as const
+
 export type ComposerMoreMenuUiProps = {
   label: string
   srSuffix?: string
   title?: string
   busy?: boolean
   onToggle?: (open: boolean) => void
-  children: React.ReactNode
+  actions: Partial<Record<typeof moreOrder[number], React.ReactNode>>
 }
 
 /**
@@ -196,7 +199,7 @@ export function ComposerMoreMenuUi({
   title,
   busy,
   onToggle,
-  children,
+  actions,
 }: ComposerMoreMenuUiProps) {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -270,12 +273,63 @@ export function ComposerMoreMenuUi({
               if (target?.closest?.('button:not(:disabled)') && event.currentTarget.contains(target)) closeMenu()
             }}
           >
-            {children}
+            {moreOrder.map(key => <React.Fragment key={key}>{actions[key]}</React.Fragment>)}
           </div>
         </Popover>
       </div>
     </TavernUiRoot>
   )
+}
+
+export function BatchDeleteAction({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return <button type="button" role="menuitem" className="danger" disabled={disabled} onClick={onClick}>
+    批量删除消息
+  </button>
+}
+
+// The transcript deliberately omits rollback evidence. Read the windowed session
+// only while the menu is open, and discard results after a switch or dismissal.
+function useMenuActions(props: ChatActions, visible: boolean) {
+  const { api, sessionId, revision, disabled, refresh, report } = props
+  const [undo, setUndo] = useState(0)
+  const [operation, setOperation] = useState<string>()
+  const [pending, setPending] = useState(false)
+  useEffect(() => {
+    setUndo(0)
+    setOperation(undefined)
+    if (!visible || pending) return
+    const abort = new AbortController()
+    const signal = abort.signal
+    api.rpc('getSession', { viewSync: 1, openingWindow: 1 }, sessionId, { signal }).then(({ view }) => {
+      if (signal.aborted || !view?.undoRollbackTurn) return
+      const order = view.displayRoundOrder
+      setUndo(Array.isArray(order) ? order.length + 1 : Number(view.undoRollbackTurn))
+    }).catch(() => {})
+    if (api.backgroundActivity) api.rpc('syncSession', { kind: 'candidate' }, sessionId, { signal })
+      .then(result => { if (!signal.aborted) setOperation(api.backgroundActivity?.(result)?.operationId) })
+      .catch(() => {})
+    return () => abort.abort()
+  }, [api, sessionId, revision, visible, pending])
+  async function run(method: string, args = {}) {
+    if (pending) return
+    setPending(true)
+    try {
+      await command(api, sessionId, method, args)
+      await refresh()
+    } catch (error) {
+      report(errorText(error))
+    } finally {
+      setPending(false)
+    }
+  }
+  return {
+    stop: operation && <button type="button" role="menuitem" disabled={pending}
+      onClick={() => void run('stopBackground', { operationId: operation })}>{t('playControls.12830651', '停止后台')}</button>,
+    undo: undo > 0 && <button type="button" role="menuitem" disabled={pending || disabled}
+      onClick={() => void run('undoRollbackTurn')}>
+      {(globalThis as any).__dshTavernT?.('playControls.4ced201e', { p0: undo }) ?? `撤销回退（恢复第 ${undo} 轮）`}
+    </button>,
+  }
 }
 
 type ComposerProps = ChatActions & {
@@ -292,6 +346,12 @@ type ComposerProps = ChatActions & {
 export function ChatComposerDock(props: ComposerProps) {
   const { api, tail, sessionId, script, revision, disabled, action, open, onTool, onCompacting } = props
   const [status, setStatus] = useState<CompactionStatusBannerUiProps>()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuActions = useMenuActions(props, menuOpen)
+  const toggleMenu = React.useCallback((value: boolean) => {
+    setMenuOpen(value)
+    onTool(value)
+  }, [onTool])
   const assistant = tail?.message.role === 'assistant' ? tail : undefined
   // Keep the candidate task tied to the reply across unrelated background revisions.
   const replyKey = React.useMemo(
@@ -355,30 +415,21 @@ export function ChatComposerDock(props: ComposerProps) {
         edit={props.edit}
         onTool={onTool}
       >
-        <Button size="sm" disabled={!canRevise} onClick={() => open({ kind: 'regen' })}>
-          重新生成正文
-        </Button>
-        <Dropdown
-          size="sm"
-          variant="secondary"
-          side="top"
-          align="end"
-          dense
-          label="更多"
-          onOpenChange={onTool}
-          items={[
-            { id: 'edit', label: '编辑正文', disabled: !canRevise },
-            { id: 'rollback', label: '回退本轮', danger: true, disabled: !canRevise },
-            { id: 'delete', label: '批量删除消息', danger: true, disabled: disabled || !tail || revision == null },
-            { id: 'compact', label: '压缩上下文', disabled: disabled || !tail },
-          ]}
-          onSelect={(id) => {
-            if (id === 'edit' && assistant) open({ kind: 'edit', row: assistant, revision })
-            else if (id === 'rollback' && assistant) open({ kind: 'rollback', row: assistant })
-            else if (id === 'delete') props.onDelete()
-            else if (id === 'compact') void compact()
-          }}
-        />
+        <DockButtonUi data-fork-action="regen" disabled={!canRevise} onClick={() => open({ kind: 'regen' })}>
+          {t('common.b189b30d', '重新生成正文')}
+        </DockButtonUi>
+        <ComposerMoreMenuUi label={t('common.9b0c6c78', '更多')} onToggle={toggleMenu} actions={{
+          ...menuActions,
+          edit: <button type="button" role="menuitem" disabled={!canRevise}
+            onClick={() => assistant && open({ kind: 'edit', row: assistant, revision })}>
+            {t('common.85a86377', '编辑正文')}
+          </button>,
+          rollback: <button type="button" role="menuitem" className="danger" disabled={!canRevise}
+            onClick={() => assistant && open({ kind: 'rollback', row: assistant })}>{t('playControls.372f8d76', '回退本轮')}</button>,
+          delete: <BatchDeleteAction disabled={disabled || !tail || revision == null} onClick={props.onDelete} />,
+          compact: <button type="button" role="menuitem" disabled={disabled || !tail}
+            onClick={() => void compact()}>{t('common.14a84866', '压缩上下文')}</button>,
+        }} />
       </CandidateDock>
       {panel && <TurnActionPanel {...props} action={panel} />}
     </>

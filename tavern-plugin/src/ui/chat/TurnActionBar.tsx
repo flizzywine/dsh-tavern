@@ -12,7 +12,7 @@ import {
   Text,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
-import { BodyEditPanelUi, RegenGuideFormUi } from '../workbenches/PlayInteractionPanels.tsx'
+import { BodyEditPanelUi, RegenGuideFormUi, TurnRegenIconButtonUi } from '../workbenches/PlayInteractionPanels.tsx'
 import { command, errorText, storyTarget, type ChatHostAdapter, type StoryRowLike } from './adapter'
 
 
@@ -476,6 +476,8 @@ export function SharedTurnActionBar({
   const turn = row.legacyTurn ?? row.message.turn
   const player = row.message.role === 'user'
   const latestReply = isLatest && !player && !row.message.greeting
+  const timestamp = row.message.ts
+  const date = typeof timestamp === 'number' && timestamp > 0 ? new Date(timestamp) : null
   const locked = disabled || !!busy
   useEffect(() => {
     if (!copied) return
@@ -542,11 +544,25 @@ export function SharedTurnActionBar({
       assistantExtras={
         isLatest &&
         !player && (
-          <Button size="sm" variant="ghost" disabled={locked} onClick={() => open({ kind: 'choices' })}>
-            候选项
-          </Button>
+          <>
+            {latestReply && <TurnRegenIconButtonUi aria-label="重新生成这一轮正文" disabled={locked}
+              onClick={() => open({ kind: 'regen' })} />}
+            <IconButton name="checklist" size="sm" variant="ghost" label="候选项" tooltip={false}
+              disabled={locked} onClick={() => open({ kind: 'choices' })} />
+            {latestReply && <TurnPopoverMenuUi label="本轮更多操作">
+              <button type="button" role="menuitem" disabled={locked}
+                onClick={() => open({ kind: 'edit', row, revision })}>编辑正文</button>
+              <button type="button" role="menuitem" className="danger" disabled={locked}
+                onClick={() => open({ kind: 'rollback', row })}>回退本轮</button>
+            </TurnPopoverMenuUi>}
+          </>
         )
       }
+      turnFooter={latestReply && date && Number.isFinite(date.getTime()) && (
+        <time dateTime={date.toISOString()}>{date.toLocaleString(undefined, {
+          month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+        })}</time>
+      )}
       rollbackAction={
         !isLatest &&
         !player &&

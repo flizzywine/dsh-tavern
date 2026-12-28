@@ -46,6 +46,8 @@ const panels = await Promise.all(
     return core ? `Object.assign({core:true},${declaration[1]})` : declaration[1]
   }),
 )
+const [zh, en] = await Promise.all(['zh', 'en'].map(async lang =>
+  JSON.stringify(JSON.parse(await source('locales/' + lang + '.json')))))
 const result = await build({
   write: false,
   absWorkingDir: root,
@@ -84,6 +86,9 @@ const result = await build({
     ${rows.replace('// @include-domain style-reference-protocol.cjs', () => styleReference)}
     ${choices}
     const builtinPanels=[${panels.join(',\n')}]
+    ${(await source('src/client/i18n.js'))
+      .replace('__TAVERN_LOCALE_ZH__', () => zh)
+      .replace('__TAVERN_LOCALE_EN__', () => en)}
     ${await expand('// @include mobile-workbenches.js')}
     import * as React from 'react'
     import * as ReactDOM from 'react-dom'

@@ -594,24 +594,8 @@ window.__ModuleLoader__.load({
 		// first read they had no delta cursor yet, so each downloaded the whole view (a few MB
 		// for heavy cards). Waiting for the conversation's view makes theirs a delta read.
 // @include modules/read-live.js
-		function coordinationView(result, sessionId) {
-			const sync = result && result.sync ? result.sync : (result || {});
-			const tasks = sync.tasks && typeof sync.tasks === "object" ? sync.tasks : {};
-			const background = tasks.background || null;
-			return {
-				runtimeGeneration: String(sync.runtimeGeneration || ""),
-				liveSession: sync.liveSession === true,
-				requestMode: sync.requestMode === "sillytavern" ? "sillytavern" : "dsh",
-				cardPath: String(sync.cardPath || ""),
-				cardName: String(sync.cardName || ""),
-				activity: background ? { ...sync.activity, phase: background.status === "queued" ? "pending" : (background.status === "succeeded" ? "idle" : background.status), busy: background.busy === true, role: background.kind, operationId: background.operationId, updatedAt: background.updatedAt } : (sync.activity || null),
-				task: tasks.candidate || sync.task || null,
-				tasks: tasks,
-				mailboxVersion: Number(sync.mailboxVersion) || 0,
-				projectionRevision: Number(sync.projectionRevision) || 0,
-				storageRevision: Number(sync.storageRevision) || 0
-			};
-		}
+// @include modules/conversation-exports.js
+  // @include modules/coordination-view.js
 
 		let tavernSessionSignals;
 

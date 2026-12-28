@@ -22,13 +22,14 @@ const transportFields = Object.freeze([
 ])
 // 会话视图投影本身不读 source，故事列表却要按请求号把宿主的提交回声换成落盘行；
 // 这里只点取请求号，不把整段 source 读进窗口。
-export const storyTranscriptMessageFields = Object.freeze([...sessionViewMessageFields, 'source.rpcId', 'inputAttachments'])
+export const storyTranscriptMessageFields = Object.freeze([...sessionViewMessageFields, 'source.rpcId', 'inputAttachments', 'ts'])
 function transportMessage(message, includeDisplayParts) {
   if (!message || typeof message !== 'object' || Array.isArray(message)) return message
   const result = {}
   for (const field of transportFields) {
     if (Object.hasOwn(message, field)) result[field] = message[field]
   }
+  if (Number.isFinite(message.ts)) result.ts = message.ts
   if (result.tavernHidden !== true && (message.is_hidden === true || message.hidden === true)) {
     result.tavernHidden = true
   }

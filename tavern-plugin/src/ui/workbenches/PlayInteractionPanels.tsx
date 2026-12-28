@@ -1,5 +1,5 @@
 import React, { forwardRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Alert, Badge, Button, Card, DisclosureRow, IconButton, Inline, Spinner, Stack, Text, Textarea } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Card, DisclosureRow, Icon, IconButton, Inline, Spinner, Stack, Text, Textarea } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 const t = (key: string, fallback: string) => (globalThis as any).__dshTavernT?.(key) ?? fallback
@@ -296,7 +296,9 @@ export function CandidateQuestionCardUi(p: CandidateQuestionUiProps) {
 
 
 export const DockButtonUi = forwardRef<HTMLButtonElement, React.ComponentProps<typeof Button>>(function DockButtonUi(props, ref) {
-  return <Button {...props} className={["dt-scope", props.className].filter(Boolean).join(" ")} ref={ref} size="sm" variant="secondary" />
+  const action = (props as { 'data-fork-action'?: string })['data-fork-action']
+  const name = action === 'regen' ? 'refresh' : action === 'choices' || action === 'choices-again' ? 'checklist' : null
+  return <Button icon={name ? <Icon name={name} size={14} className="dsh-tavern-choice-icon" /> : undefined} {...props} className={["dt-scope", props.className].filter(Boolean).join(" ")} ref={ref} size="sm" variant="secondary" />
 })
 
 export function TurnRegenIconButtonUi({ busy, children: _children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean }) {

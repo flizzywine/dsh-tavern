@@ -2,6 +2,9 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   const { rpc } = api
   // @include features/story-reader.js
   // @include features/send-motion.js
+  // @include features/send-long-press.js
+  // @include modules/conversation-exports.js
+  // @include modules/coordination-view.js
   // @include modules/directory-modes.js
   // @include modules/workbench-pages.js
   // @include-domain mvu-visibility.js
@@ -284,15 +287,9 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
     backgroundModelLabel,
   })
 
-  add({
-    id: 'dsh-tavern:conversation-settings',
-    title: '本局设置',
-    component: ({ scope }) => h(TavernConversationSettingsTab, { sessions, ...scope }),
-  })
-  add({
-    id: 'dsh-tavern:status',
-    title: '酒馆状态',
-    component: ({ scope }) =>
+  const sessionPages = sessionWorkbenchPages({
+    sessions, Settings: TavernConversationSettingsTab,
+    status: ({ scope }) =>
       h(TavernStatusPanel, {
         ...scope,
         active: true,
@@ -301,6 +298,8 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
         openStyleTab: (type, meta) => openTavernSidebarTab(ctx, { type, meta }, scope),
       }),
   })
+  add(sessionPages.status)
+  add(sessionPages.settings)
   registerTavernLibraries({ ctx, appendMention, add })
   add({
     id: 'dsh-tavern:asset-packs',
@@ -333,44 +332,15 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
       return h(tavernModernUi.mobile.MobileStageClientWait, { sessionId })
     },
   })
-  add({
-    id: 'models',
-    withoutSession: true,
-    title: '模型与 API Key',
-    component: () => h(tavernModernUi.mobile.ModelProvidersPage),
-  })
-  add({
-    id: 'global',
-    withoutSession: true,
-    title: '全局设置',
-    component: () => h(TavernSettingsSection, { sessions, renderSlot: () => null }),
-  })
-  add({
-    id: 'appearance',
-    withoutSession: true,
-    title: '外观与主题',
-    component: tavernModernUi.settings.AppearancePage,
-  })
-  add({
-    id: 'plugins',
-    withoutSession: true,
-    title: '插件管理',
-    component: () => h(TavernPluginsSettingsSection, { sessions, renderSlot: () => null }),
-  })
-  add({
-    id: 'preferences',
-    withoutSession: true,
-    title: '通用偏好',
-    component: () => h(tavernModernUi.mobile.HostPreferencesPage, { onExitFull: api.exit }),
-  })
+  registerShellSettings(add, sessions, api.exit)
   tavernHeaderCatalog.attach({
     subscribe,
-    guide: () => pages().map((p) => ({ kind: p.id, title: () => p.title })),
+    guide: () => pages().map((p) => ({ kind: p.launcherId || p.id, title: () => p.title, icon: p.icon })),
   })
   const bridge = {
     rpc,
-    isZh: () => true,
-    t: (key, args, fallback) => fallback || key,
+    isZh: isTavernZh,
+    t: (key, args, fallback) => tavernT(key, args) ?? fallback ?? key,
     askConfirm: askTavernConfirm,
     openSidebarTab: (seed, options) => openTavernSidebarTab(ctx, seed, options),
     notifyDataChanged: notifyTavernDataChanged,
@@ -379,6 +349,8 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
   }
   tavernModernUi.setGlobalTavernBridge(bridge)
   return {
+    backgroundActivity: result => stoppableActivity(coordinationView(result).activity),
+        SendLongPress: TavernSendLongPress, StartMenu: TavernWorkbenchStart, HeaderShortcuts: TavernWorkbenchShortcuts,
     StoryReader: TavernStoryReader, sendMotion: tavernSendMotion,
     archiveBatch: (items, archive) => changeTavernArchives(items, archive, api.archive),
     removeChats: (items) => deleteTavernChats(items, ctx.workspaces.archiveSession),
@@ -386,10 +358,12 @@ function createMobileWorkbenches(React, ReactDOM, tavernModernUi, api, ReactDOMC
     preview: formatTavernHistoryPreview,
     pages,
     subscribePages(fn) {
+      const stopPreferences = displayPreferences.start()
       const off = subscribe(fn),
         stop = subscribeBuiltinPanels()
       return () => {
         off()
+        stopPreferences()
         stop()
       }
     },

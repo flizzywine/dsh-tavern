@@ -26,7 +26,8 @@ function registerTab(service, descriptor) {
     function installTab(spec) {
         const dispose = service.registerTab(spec);
         if (typeof mobileEnabled === "undefined" || !mobileEnabled) return dispose;
-        const remove = mobilePages.add(spec);
+        const remove = mobilePages.add(typeof spec.icon === "function"
+            ? { ...spec, icon: ({ size }) => spec.icon(size) } : spec);
         return function () {
             remove();
             if (typeof dispose === "function") dispose();

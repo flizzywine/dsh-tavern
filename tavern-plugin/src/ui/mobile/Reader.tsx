@@ -9,6 +9,7 @@ import { MobilePersistentStatusRuntime } from '../chat/CardRuntimePanels'
 import { SharedTurnActionBar, type TurnAction } from '../chat/TurnActionBar'
 import { useMessageSelection } from '../chat/MessageSelection'
 import { ChatComposerDock, ChatJumpLatestUi } from '../chat/ComposerDock'
+import { StoryModelMenu } from '../chat/StoryModelMenu'
 import { FloorJumpMenu } from '../chat/FloorJumpMenu'
 import { MobileStageSurface } from './StageSurface'
 import { command, errorText, type MobileAdapter, type Game, type Live, type Story } from './model'
@@ -17,6 +18,8 @@ type Props = {
   api: MobileAdapter
   game: Game
   drafts: Drafts
+  openPage: (id: string) => boolean
+  openTools: () => void
   hidden: boolean
   reading: boolean
   closeReader: () => void
@@ -26,7 +29,7 @@ type Props = {
   onTool: (value: boolean) => void
 }
 
-export function Reader({ api, game, drafts, hidden, onTool, onRead, onGenerating, reading, closeReader, readerBack }: Props) {
+export function Reader({ api, game, drafts, openPage, openTools, hidden, onTool, onRead, onGenerating, reading, closeReader, readerBack }: Props) {
   const id = game.sessionId
   const [story, setStory] = useState<Story>()
   const [sessionView, setSessionView] = useState<any>(null)
@@ -57,7 +60,9 @@ export function Reader({ api, game, drafts, hidden, onTool, onRead, onGenerating
   } = React.useSyncExternalStore(drafts.subscribe, () => drafts.get(id))
   const [action, setAction] = useState<TurnAction>()
   const [compacting, setCompacting] = useState(false)
-  const busy = !!outgoing || compacting
+  const [regenerating, setRegenerating] = useState(false)
+  const [switchingModel, setSwitchingModel] = useState(false)
+  const busy = !!outgoing || compacting || regenerating || switchingModel
   const setFailure = useCallback((message: string) => drafts.report(id, message), [drafts, id])
   const [jump, setJump] = useState(false)
   const lastOutgoing = useRef(outgoing)
@@ -511,11 +516,24 @@ export function Reader({ api, game, drafts, hidden, onTool, onRead, onGenerating
               onTool={onTool}
               onCompacting={setCompacting}
             />
+            {!hidden && !reading && api.SendLongPress && (
+              <api.SendLongPress sessionId={id} mode={mode} onRegenerate={async () => {
+                if (disabled || !tail || tail.message.greeting || tail.message.role !== 'assistant') return
+                setRegenerating(true)
+                try {
+                  await command(api, id, 'regenBody', { guidance: '' })
+                  await refresh()
+                } catch (error) {
+                  setFailure(errorText(error))
+                } finally {
+                  setRegenerating(false)
+                }
+              }} />
+            )}
             <div className="dt-mobile-field" data-composer-card="">
-              <PluginTools entries={extensions?.tools} id={id} busy={generating} mode={mode} />
               <Textarea
                 aria-label="输入行动"
-                placeholder="输入你的行动…"
+                placeholder="下一步行动"
                 rows={1}
                 autoSize
                 value={draft}
@@ -533,6 +551,15 @@ export function Reader({ api, game, drafts, hidden, onTool, onRead, onGenerating
                   }
                 }}
               />
+              <div className="dt-composer-tools">
+                <IconButton name="plus" label="打开工具" variant="ghost" onClick={openTools} />
+                <PluginTools entries={extensions?.tools} id={id} busy={generating} mode={mode} />
+                <span className="dt-composer-space" />
+                {api.pages().some(p => p.id === 'models') && (
+                  <StoryModelMenu api={api} sessionId={id} disabled={disabled} hidden={hidden}
+                    onBusy={setSwitchingModel} onSettings={() => openPage('models')} report={setFailure} />
+                )}
+              </div>
               {generating ? (
                 <IconButton
                   name="stop"
@@ -544,6 +571,7 @@ export function Reader({ api, game, drafts, hidden, onTool, onRead, onGenerating
               ) : (
                 <IconButton
                   name="arrowUp"
+                  data-tavern-mobile-send=""
                   label="发送"
                   variant="primary"
                   disabled={!story || !!issue || !draft.trim() || busy}

@@ -56,3 +56,14 @@ button.dsh-tavern-play-fullscreen-floating { visibility: visible; pointer-events
 body.dsh-tavern-shell-active .dsh-tavern-story-turn-footer [data-turn-tail] > :not([data-clock="end"]),
 body.dsh-tavern-shell-active .dsh-tavern-story-turn-footer [data-clock="end"] > :not([class$="_endInfo"]) { display: none; }
 body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"] { display: none; }
+
+/* Keep installed UI 0.2.10 opaque until it includes the new host adapter. */
+:root, body { --dsh-ui-surface-popover: var(--dsh-ui-bg); }
+
+/* Host menus pair a translucent tint with native blur. Our surfaces must
+   remain readable without that compositor, including in reduced motion. */
+@supports (color: color(from white srgb r g b / 1)) {
+  :root, body {
+    --dsh-ui-surface-popover: color(from var(--dsw-menu-surface-fill, var(--dsw-specific-menu, var(--dsh-ui-bg))) srgb r g b / 1);
+  }
+}

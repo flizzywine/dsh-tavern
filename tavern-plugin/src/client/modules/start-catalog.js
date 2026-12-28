@@ -30,7 +30,10 @@ const TAVERN_HEADER_ICONS = {
 };
 function tavernStartIcon(id, option, size = 24) {
     const name = TAVERN_HEADER_ICONS[String(id || "").replace(/^dsh-tavern:/, "")];
-    if (!name && option?.icon) return React.createElement(option.icon, { size });
+    if (!name && typeof option?.icon === 'function') return React.createElement(option.icon, { size });
+    if (!name && typeof option?.icon === 'string' && tavernModernUi.UI.iconPath(option.icon)) {
+        return React.createElement(tavernModernUi.UI.Icon, { name: option.icon, size });
+    }
     const path = !name && typeof pluginTabIconPath === "function" && pluginTabIconPath(id);
     if (path) return tabPathIcon(path, size);
     return React.createElement(tavernModernUi.UI.Icon, { name: name || TAVERN_HEADER_ICONS.fallback, size });
@@ -213,4 +216,137 @@ const tavernHeaderCatalog = createTavernHeaderCatalog();
 
 function useTavernHeaderCatalog() {
 	return React.useSyncExternalStore(tavernHeaderCatalog.subscribe, tavernHeaderCatalog.snapshot, tavernHeaderCatalog.snapshot);
+}
+
+const TAVERN_LAUNCHER_ICONS = new Map([
+  ['dsh-tavern:status', 'tavernStatus'],
+  ['dsh-tavern:conversation-settings', 'sessionSettings'],
+  ['dsh-tavern:cards', 'characterCards'],
+  ['dsh-tavern:worldbooks', 'worldBooks'],
+  ['dsh-tavern:presets', 'presets'],
+  ['dsh-tavern:player-personas', 'personas'],
+  ['dsh-tavern:guide-library', 'guideLibrary'],
+  ['dsh-tavern:card-memory', 'cardMemory'],
+  ['dsh-tavern:regex-library', 'regexLibrary'],
+  ['dsh-tavern:resources', 'scriptLibrary'],
+  ['dsh-tavern:skills', 'skillLibrary'],
+  ['dsh-tavern:bubbles', 'stageSettings'],
+  ['dsh-asset-library:library', 'stageAssets'],
+  ['dsh-tavern:stage-config', 'stageEngine'],
+  ['tavern-plugin:dsh-tavern-fate-dice:fate-dice', 'fateDice'],
+  ['tavern-plugin:dsh-tavern-narrative-damper:narrative-damper', 'narrativeDamper'],
+  ['tavern-plugin:dsh-tavern-plot-compass:plot-compass', 'plotCompass'],
+  ['tavern-plugin:dsh-tavern-story-director:director', 'storyDirector'],
+  ['tavern-plugin:dsh-tavern-pure-writer:white-glove', 'whiteGlove'],
+  ['dsh-tavern:transfer', 'importExport'],
+  ['files', 'files'],
+  ['dsh-tavern:card-scripts', 'cardScripts'],
+  ['dsh-tavern:attachment-preview', 'attachmentPreview'],
+  ['sidechat', 'sideChat'],
+  ['dsh-better-sidebar:sidechat', 'sideChat'],
+  ['clues', 'clueCollection'],
+  ['dsh-tavern:appearance', 'appearance'],
+]);
+
+function tavernLauncherIcon(option, size) {
+  const name = TAVERN_LAUNCHER_ICONS.get(option.id) || ({
+    appearance: 'appearance', models: 'nodes', plugins: 'widget', preferences: 'sliders',
+    global: 'settings', 'dsh-tavern:asset-packs': 'stageAssets',
+  })[option.id];
+  if (!name) return tavernStartIcon(option.id, option, size);
+  return React.createElement(tavernModernUi.UI.Icon, { name, size });
+}
+
+function tavernSessionArt(id) {
+  const h = React.createElement;
+  const status = id === 'dsh-tavern:status';
+  if (!status && id !== 'dsh-tavern:conversation-settings') return null;
+  return h('svg', {
+    className: 'dsh-tavern-start-art', 'aria-hidden': true, viewBox: '-60 -60 120 120',
+    fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round',
+  }, status ? h('g', null,
+    h('circle', { r: 51, strokeWidth: 2 }),
+    h('circle', { r: 44, strokeWidth: 6, opacity: .48, strokeDasharray: '157 140', transform: 'rotate(144)' }),
+    Array.from({ length: 27 }, (_, i) => h('path', {
+      key: i, d: i % 4 ? 'M0 -39v3.5' : 'M0 -39v7', strokeWidth: i % 4 ? 1.2 : 2,
+      transform: 'rotate(' + (i * 10 - 130) + ')',
+    })),
+    h('circle', { r: 6, strokeWidth: 3 }),
+    h('path', { d: 'M-4-4 17-31 5 1Z', fill: 'currentColor', stroke: 'none' }),
+    h('circle', { r: 56, opacity: .5 })
+  ) : h('g', { transform: 'rotate(-12)' },
+    Array.from({ length: 10 }, (_, i) => h('path', {
+      key: i, d: 'M-13-40L-9-41 -7.5-52.5H7.5L9-41 13-40', strokeWidth: 3,
+      transform: 'rotate(' + (i * 36) + ')',
+    })),
+    h('circle', { r: 33, strokeWidth: 1.5 }),
+    h('circle', { r: 23, strokeWidth: 6 }),
+    h('circle', { r: 16, strokeWidth: 1.5 })
+  ));
+}
+
+function TavernStartCards({ newTabOptions, onNewTab, pluginGroups }) {
+  if (typeof useTavernLocale === 'function') useTavernLocale();
+  const tr = typeof tavernTranslateText === 'function' ? tavernTranslateText : (s => s);
+  const { PanelPage, Section, Grid } = tavernModernUi.UI;
+  const h = React.createElement;
+  const groups = tavernStartGroups(newTabOptions, pluginGroups);
+  return h(PanelPage, { className: 'dsh-tavern-start' }, groups.map(([title, options]) => {
+    const first = options[0].id;
+    const session = TAVERN_START_GROUPS[0][1].includes(first);
+    // Keep empty tracks so short groups align with the rest of the launcher.
+    const style = session
+      ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }
+      : { gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 124px), 1fr))', maxWidth: 'none' };
+    return h(Section, { key: first, title: tr(title), variant: session ? 'plain' : 'settings' },
+      h(Grid, {
+        style, gap: session ? 10 : 0, className: 'dsh-tavern-start-grid', 'data-layout': session ? 'session' : 'list',
+      }, options.map(option => {
+        const label = tr(option.label);
+        return h('button', {
+          key: option.id, type: 'button', className: 'dsh-tavern-start-card',
+          disabled: option.disabled === true, title: label, onClick: () => onNewTab(option.id),
+        },
+        h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernLauncherIcon(option, session ? 32 : 24)),
+        h('span', { className: 'dsh-tavern-start-label' }, label),
+        session && tavernSessionArt(option.id));
+      }))
+    );
+  }));
+}
+
+
+// Adapt the shell's route IDs at the boundary. The launcher always sees desktop tab IDs.
+function TavernWorkbenchStart({ pages, onOpen, groups }) {
+  const options = pages.map(page => ({
+    id: page.launcherId || page.id, label: page.title, icon: page.icon, disabled: page.disabled,
+  }));
+  const routes = new Map(pages.map(page => [page.launcherId || page.id, page.id]));
+  return React.createElement(TavernStartCards, {
+    newTabOptions: options, pluginGroups: groups,
+    onNewTab: id => onOpen(routes.get(id)),
+  });
+}
+
+function useTavernHeaderItems() {
+	const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
+	const value = preferences && preferences.headerItems;
+	return value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT;
+}
+
+function TavernWorkbenchShortcuts({ pages, onOpen, sessionId, title }) {
+  const { items } = useTavernHeaderItems();
+  const routes = new Map(pages.map(page => [page.launcherId || page.id, page]));
+  const visible = [...new Set(items)].filter(id => id === "header:export" || routes.has(id));
+  if (!visible.length) return null;
+  return React.createElement('nav', { className: 'dt-header-shortcuts', 'aria-label': '顶栏快捷入口' },
+    visible.map(id => {
+      if (id === "header:export") return React.createElement(TavernShellExport, { key: id, sessionId, title });
+      const page = routes.get(id);
+      const label = typeof tavernTranslateText === 'function' ? tavernTranslateText(page.title) : page.title;
+      return React.createElement('button', {
+        key: id, type: 'button', title: label, 'aria-label': label, disabled: page.disabled,
+        onClick: () => onOpen(page.id),
+      }, tavernStartIcon(id, page, 18));
+    }));
 }

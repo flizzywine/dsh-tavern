@@ -62,7 +62,7 @@ import {
   TurnRollbackToButtonUi,
   DesktopStoryRowActionsUi,
 } from './chat/TurnActionBar.tsx'
-import { ChatComposerDock, MessageDeletionDockUi, ChatJumpLatestUi, ComposerMoreMenuUi, MobileDockActionsToggleUi, StoryTranscriptErrorUi } from './chat/ComposerDock.tsx'
+import { BatchDeleteAction, ChatComposerDock, MessageDeletionDockUi, ChatJumpLatestUi, ComposerMoreMenuUi, MobileDockActionsToggleUi, StoryTranscriptErrorUi } from './chat/ComposerDock.tsx'
 import { FloorJumpMenu } from './chat/FloorJumpMenu.tsx'
 import {
   TavernDamperClampedListUi,
@@ -170,6 +170,7 @@ export const chat = {
   TurnReceiptTriggerUi,
   TurnRollbackToButtonUi,
   DesktopStoryRowActionsUi,
+  BatchDeleteAction,
   ChatComposerDock,
   MessageDeletionDockUi,
   ChatJumpLatestUi,

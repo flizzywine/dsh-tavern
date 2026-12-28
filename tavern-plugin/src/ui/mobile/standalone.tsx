@@ -9,7 +9,7 @@ import { command, errorText, type MobileAdapter } from './model'
 
 // No credentials, storage or alternate API origin. The authenticated server
 // serving this document owns the session, just as for the normal Tavern client.
-const api: Omit<MobileAdapter, 'project' | 'candidateTabs'> = {
+const api: Omit<MobileAdapter, 'project' | 'candidateTabs' | 'StartMenu'> = {
   async rpc(method, args, id, options) {
     const response = await fetch('/api/dsh-tavern/' + encodeURIComponent(method), {
       method: 'POST',
@@ -84,7 +84,7 @@ export function Standalone(
     clean: (text: string) => string
     workbenches: (
       base: typeof api,
-    ) => Pick<MobileAdapter, 'pages' | 'route' | 'subscribePages' | 'extensions'> & { bridge: TavernClientBridge }
+    ) => Pick<MobileAdapter, 'StartMenu' | 'pages' | 'route' | 'subscribePages' | 'extensions'> & { bridge: TavernClientBridge }
   },
 ) {
   const [adapter] = React.useState(() => ({

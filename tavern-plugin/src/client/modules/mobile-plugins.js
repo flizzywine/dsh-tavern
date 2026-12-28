@@ -88,6 +88,9 @@ function subscribeBuiltinPanels() {
       registerPanel(spec) {
         const off = add({
           id: panelId(spec.id),
+          launcherId: 'tavern-plugin:' + panelId(spec.id),
+          icon: spec.icon,
+          withoutSession: spec.withoutSession,
           title: spec.title,
           component: ({ scope, visible = true, meta }) => {
             const panel = h(spec.render, { gameId: scope.sessionId, visible, meta })
@@ -114,7 +117,9 @@ function subscribeBuiltinPanels() {
         return off
       },
       registerStartGroup(spec) {
-        const off = tavernUiExtensions.addStartGroup({ ...spec, owner })
+        const off = tavernUiExtensions.addStartGroup({ ...spec, owner,
+          tabs: spec.tabs.map(id => id.includes(':') ? id : 'tavern-plugin:' + panelId(id)),
+        })
         disposers.push(off)
         return off
       },

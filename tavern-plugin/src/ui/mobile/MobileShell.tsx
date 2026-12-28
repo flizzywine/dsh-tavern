@@ -8,8 +8,6 @@ import {
   Dialog,
   Icon,
   IconButton,
-  List,
-  ListItem,
   Sheet,
   Stack,
   closeTopOverlay,
@@ -77,9 +75,36 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
   const [error, setError] = useState('')
   const [generating, setGenerating] = useState(false)
   const [task, setTask] = useState<{ item?: Game; mode?: string }>()
+  const [leaving, setLeaving] = useState(false)
+  const [handoffError, setHandoffError] = useState('')
+  useEffect(() => {
+    drafts.restore()
+    const request = () => setLeaving(true)
+    window.addEventListener('tavern-request-full', request)
+    return () => window.removeEventListener('tavern-request-full', request)
+  }, [drafts])
+  function leave(target?: { item?: Game; mode?: string }) {
+    try {
+      drafts.saveForReturn()
+      if (target) sessionStorage.setItem('tavern.directory.open',
+        JSON.stringify({ sessionId: target.item?.sessionId, mode: target.mode }))
+      api.exit?.()
+    } catch (error) {
+      setHandoffError('无法安全切换。' + errorText(error))
+    }
+  }
   const [stack, setStack] = useState<Route[]>([])
   const [, refreshPages] = useState(0)
-  useEffect(() => api.subscribePages?.(() => refreshPages((n) => n + 1)), [api])
+  useEffect(() => api.subscribePages?.(() => {
+    refreshPages(n => n + 1)
+    const current = new Map(api.pages().map(page => [page.id, page]))
+    setStack(previous => previous.flatMap<Route>(entry => {
+      if (entry.kind !== 'page') return [entry]
+      const page = current.get(entry.page.id)
+      return page ? [{ ...entry, page }] : []
+    }))
+  }), [api])
+  useEffect(() => { setHandoffError('') }, [task, leaving])
   const route = stack.at(-1)
   const active = useRef<AbortController | undefined>(undefined)
   const opening = useRef(false)
@@ -158,7 +183,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
       // Delayed navigation from another session must never edit the current one.
       if (sessionId && sessionId !== game?.sessionId) return false
       const page = api.pages().find((item) => item.id === id)
-      if (!page) return false
+      if (!page || page.disabled) return false
       setStack((s) => [...s.filter((r) => r.kind === 'page'), { kind: 'page', page, meta }])
       return true
     },
@@ -194,7 +219,6 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [route, back])
-  const [leaving, setLeaving] = useState(false)
   const [tool, setTool] = useState(false)
   const [reading, read] = useState(false)
   const [immersive, immerse] = useState(false)
@@ -363,6 +387,7 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
             }}
           />
           <strong>{game ? titleOf(game) : '会话'}</strong>
+          {game && api.HeaderShortcuts && <api.HeaderShortcuts sessionId={game.sessionId} title={titleOf(game)} pages={api.pages()} onOpen={open} />}
           {game && <PluginTools entries={headers} id={game.sessionId} busy={busy} />}
           {game && <>
             <IconButton name="expand" label="全屏" onClick={() => immerse(true)} />
@@ -382,6 +407,8 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
             api={api}
             game={game}
             drafts={drafts}
+            openPage={open}
+            openTools={() => setStack([{ kind: 'tools' }])}
             hidden={!!route}
             reading={reading}
             closeReader={() => read(false)}
@@ -414,16 +441,11 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
         closeLabel="关闭"
         onClose={back}
       >
-        <List>
-          {api
-            .pages()
-            .filter((p) => game || p.withoutSession || ['global', 'dsh-tavern:cards'].includes(p.id))
-            .map((p) => (
-              <ListItem key={p.id} title={p.title} onClick={() => open(p.id)}>
-                <Icon name="right" />
-              </ListItem>
-            ))}
-        </List>
+        <api.StartMenu
+          pages={api.pages().filter(p => game || p.withoutSession || p.id === 'dsh-tavern:cards')}
+          groups={api.extensions?.startGroups?.()}
+          onOpen={open}
+        />
         {api.exit && (
           <Button block variant="ghost" onClick={() => setLeaving(true)}>
             切回完整界面
@@ -433,23 +455,10 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
       {task && (
         <Dialog open title="切换到完整界面？" closeLabel="关闭" onClose={() => setTask(undefined)}>
           <Stack>
-            <p>卡片与插件任务使用完整界面。切换会丢失未发送的草稿。</p>
+            <p>卡片与插件任务使用完整界面。返回此标签页的移动界面时会恢复草稿。</p>
             <Button onClick={() => setTask(undefined)}>取消</Button>
-            <Button
-              onClick={() => {
-                try {
-                  sessionStorage.setItem(
-                    'tavern.directory.open',
-                    JSON.stringify({ sessionId: task.item?.sessionId, mode: task.mode }),
-                  )
-                } catch {
-                  setTask(undefined)
-                  setError('无法记录目标会话，请从工作台切回完整界面。')
-                  return
-                }
-                api.exit?.()
-              }}
-            >
+            {handoffError && <Alert tone="error">{handoffError}</Alert>}
+            <Button onClick={() => leave(task)}>
               切换
             </Button>
           </Stack>
@@ -464,13 +473,14 @@ export function MobileShell({ api }: { api: MobileAdapter }) {
           footer={
             <>
               <Button onClick={() => setLeaving(false)}>取消</Button>
-              <Button variant="primary" onClick={api.exit}>
+              <Button variant="primary" onClick={() => leave()}>
                 切换
               </Button>
             </>
           }
         >
-          {drafts.size ? '页面将重新加载，未发送的草稿会丢失。' : '页面将重新加载，已保存的进度会保留。'}
+          {handoffError && <Alert tone="error">{handoffError}</Alert>}
+          {drafts.size ? '返回此标签页的移动界面时会恢复未发送的草稿。' : '页面将重新加载，已保存的进度会保留。'}
         </Dialog>
       )}
       {stack.map(

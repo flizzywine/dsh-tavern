@@ -18,7 +18,7 @@
   --dsh-ui-surface: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
   --dsh-ui-surface-raised: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base)));
   --dsh-ui-surface-sunken: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base)));
-  --dsh-ui-surface-popover: var(--dsw-menu-surface-fill, var(--dsw-specific-menu, var(--dsh-ui-surface-raised)));
+  --dsh-ui-surface-popover: var(--dsh-ui-bg);
   --dsh-ui-hover: var(--dsw-alias-interactive-bg-hover);
   --dsh-ui-selected: var(--dsw-alias-interactive-bg-selected, var(--dsh-ui-hover));
   --dsh-ui-scrim: var(--dsw-alias-bg-mask-1, color-mix(in srgb, black 44%, transparent));
@@ -4583,7 +4583,6 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
   transition: opacity 200ms ease-out;
 }
 
-/* @end-mobile-library */
 /* 桌面与触屏共用输入卡描边。图层稍后淡入，轻点发送不闪烁；进度和长按共用同一时钟。 */
 .dsh-tavern-send-trace {
   position: absolute; inset: 0; z-index: var(--dsh-z-sticky); border-radius: inherit;
@@ -4653,6 +4652,7 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
 :root[data-dsh-motion="reduced"] .dsh-tavern-send-caption svg { animation: none; }
 :root[data-dsh-motion="reduced"] .dsh-tavern-send-trace.is-fired .dsh-tavern-send-disc { transition: none; }
 :root[data-dsh-motion="reduced"] .dsh-tavern-send-rail { filter: none; }
+/* @end-mobile-library */
 /* Opening setup v2 (docs/specs/opening-setup-v2.md §3): the card's form on the prep page. Card tokens --dsh-opening-*
    fall back to the host theme; phone is one column, desktop centre or split (left art, right form). */
 .dsh-tavern-greeting-preview:has(> .dsh-opening-setup) { height: min(78vh, 900px); }
@@ -5436,82 +5436,6 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   border-top: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline));
 }
 
-/* Start tab uses the same PanelPage and settings Sections as conversation settings. */
-/* Keep the settings Section border and radius on the same surface as the page. */
-.dsh-tavern-start {
-  --dsh-ui-surface: var(--dsh-ui-surface-lowest);
-  --dsh-ui-fs-sm: var(--dsh-ui-fs-md);
-}
-.dsh-tavern-start-grid[data-layout="list"] {
-  margin-inline: -10px;
-  overflow: clip;
-}
-.dsh-tavern-start-card {
-  position: relative;
-  appearance: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 44px;
-  margin: 4px 2px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--dsh-ui-radius-md);
-  background: transparent;
-  color: inherit;
-  font: 400 var(--dsh-ui-fs-md)/1.4 var(--dsh-ui-font-sans);
-  text-align: start;
-  cursor: pointer;
-}
-/* Each complete row draws its lower rule. Clip the last one against the Section edge. */
-.dsh-tavern-start-grid[data-layout="list"] > .dsh-tavern-start-card::after {
-  content: "";
-  position: absolute;
-  inset-inline: -2px;
-  top: calc(100% + 4px);
-  height: var(--dsh-ui-hairline);
-  background: var(--dsh-ui-border);
-  pointer-events: none;
-}
-.dsh-tavern-start-card:hover:enabled { background: var(--dsh-ui-hover); }
-.dsh-tavern-start-card:active:enabled { background: var(--dsh-ui-selected); }
-.dsh-tavern-start-card:focus-visible { outline: 2px solid var(--dsh-ui-accent); outline-offset: -2px; }
-.dsh-tavern-start-card:disabled { opacity: .5; cursor: default; }
-.dsh-tavern-start-icon { display: grid; place-items: center; flex: none; color: var(--dsh-ui-text-secondary); }
-.dsh-tavern-start-label { min-width: 0; overflow-wrap: anywhere; }
-.dsh-tavern-start-grid[data-layout="session"] > button {
-  flex-direction: column;
-  justify-content: center;
-  margin: 0;
-  isolation: isolate;
-  overflow: hidden;
-  align-items: flex-start;
-  min-height: 96px;
-  padding: 14px 16px;
-  gap: 10px;
-  border: var(--dsh-ui-hairline) solid var(--dsh-ui-border);
-  border-radius: var(--dsh-ui-radius-xl);
-  background: var(--dsh-ui-surface);
-}
-.dsh-tavern-start-grid[data-layout="session"] > button:nth-child(odd):last-child {
-  grid-column: 1 / -1;
-}
-.dsh-tavern-start-grid[data-layout="session"] .dsh-tavern-start-icon {
-  margin-inline-start: -2px;
-  color: inherit;
-}
-.dsh-tavern-start-art {
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  width: 128px;
-  height: 128px;
-  inset-inline-end: -38px;
-  bottom: -31px;
-  opacity: .105;
-  mask-image: linear-gradient(100deg, transparent 7%, black 67%);
-}
 /* Only replace the host strip once the mobile action slot has a complete section list.
    Older shells without that slot keep the horizontal navigation above. */
 body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][aria-modal="true"]:has(> .dsh-settings-dock) {

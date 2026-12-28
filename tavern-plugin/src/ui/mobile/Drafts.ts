@@ -3,7 +3,24 @@
 // revision sent, even if the replacement happens to contain the same text.
 type Draft = { text: string; revision: number; pending: string; error: string }
 const empty: Draft = { text: '', revision: 0, pending: '', error: '' }
+const handoffKey = 'dsh-tavern.mobile.drafts.v1'
 export class Drafts {
+  // Only explicit full-interface handoffs persist text. Never replay a pending request.
+  saveForReturn() {
+    if ([...this.values.values()].some(draft => draft.pending)) throw Error('正在发送，请等待发送结果后再切换。')
+    const texts = [...this.values].filter(([, draft]) => draft.text).map(([id, draft]) => [id, draft.text])
+    if (texts.length) sessionStorage.setItem(handoffKey, JSON.stringify(texts))
+  }
+  restore() {
+    try {
+      const data = JSON.parse(sessionStorage.getItem(handoffKey) || '[]')
+      if (Array.isArray(data)) for (const entry of data) {
+        if (Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string' &&
+          !this.values.has(entry[0])) this.edit(entry[0], entry[1])
+      }
+      sessionStorage.removeItem(handoffKey)
+    } catch { /* Storage may be disabled. Ordinary editing stays in memory. */ }
+  }
   private values = new Map<string, Draft>()
   private listeners = new Set<() => void>()
   subscribe = (listener: () => void) => {

@@ -25,6 +25,7 @@ import {
   type Theme,
 } from './theme-presets'
 import css from './Appearance.css'
+import startCss from '../directory/StartMenu.css'
 import chatCss from '../chat/chat.css'
 
 function useAppearance() {
@@ -82,7 +83,7 @@ export function AppearanceRuntime({ standalone = false }: { standalone?: boolean
   // Only Tavern tokens reach body-level portals. Never switch the host's theme or its --dsw-* variables.
   return (
     <>
-      <style>{chatCss + css + preview}</style>
+      <style>{startCss + chatCss + css + preview}</style>
       <style>{readingCss(value)}</style>
       <style data-tavern-appearance={theme}>
         {theme === 'default'

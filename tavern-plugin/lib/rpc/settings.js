@@ -123,6 +123,26 @@ export function createSettingsHandlers(deps) {
     },
     // Model pickers only need the catalog; asking for the whole settings document
     // made each picker's mount read settings, slots and prompt files for nothing.
+    // The standalone composer uses the same per-session DSH selection as the native editor.
+    async getStoryModel(args) {
+      const selection = deps.modelSelection(str(args?.sessionId), false)
+      return { selection: selection && { provider: selection.provider, model: selection.model } }
+    },
+    async setStoryModel(args) {
+      const sessionId = str(args?.sessionId)
+      const chat = sessionId && await chatHeaderForSession(sessionId, ['mode'])
+      if (!chat || groupOfMode(chat.mode) !== 'play') throw Error('请先打开游玩会话')
+      const provider = str(args?.provider), model = str(args?.model)
+      const catalog = await tavernModelCatalog()
+      if (!catalog.some(group => group.provider === provider && group.models.some(row => row.id === model))) {
+        throw Error('模型不可用，请刷新模型目录')
+      }
+      const selection = { provider, model }
+      await llm.resolveCallConfig(selection)
+      await deps.selectStoryModel(sessionId, selection)
+      deps.modelSelectionChanged()
+      return { selection }
+    },
     async getTavernModelCatalog() {
       return { modelCatalog: await deps.tavernModelCatalog() }
     },

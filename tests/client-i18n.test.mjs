@@ -95,7 +95,7 @@ test('i18n runtime follows DSH locale service, interpolates params, and falls ba
 
 test('translateText maps both zh and en titles bidirectionally, and registerTab + tavernStartGroups update when locale switches en -> zh', async () => {
   const tabIconsSource = await readFile(new URL('../tavern-plugin/src/client/tab-icons.js', import.meta.url), 'utf8')
-  const sidebarStartSource = (await readFile(new URL('../tavern-plugin/src/client/modules/sidebar-start.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
+  const startCatalogSource = (await readFile(new URL('../tavern-plugin/src/client/modules/start-catalog.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
   const zh = {
     'common.75f5f0a8': 'Guide 库',
     'main.c488f281': '舞台装置',
@@ -115,14 +115,15 @@ test('translateText maps both zh and en titles bidirectionally, and registerTab 
     'sidebarStart.1a26edf9': 'Other',
   }
   const startGroupsBlock =
-    sidebarStartSource.match(/const TAVERN_START_GROUPS = [\s\S]*?\n\t*\]\);\n/)[0] +
-    sidebarStartSource.match(/function tavernStartGroups\(options, pluginGroups\) \{[\s\S]*?\n\t*return groups;\n\t*\}/)[0]
+    startCatalogSource.match(/const TAVERN_START_GROUPS = [\s\S]*?\n\t*\]\);\n/)[0] +
+    startCatalogSource.match(/function tavernStartGroups\(options, pluginGroups\) \{[\s\S]*?\n\t*return groups;\n\t*\}/)[0]
 
   const source =
     i18nSource
       .replace('__TAVERN_LOCALE_ZH__', JSON.stringify(zh))
       .replace('__TAVERN_LOCALE_EN__', JSON.stringify(en)) +
     '\n' +
+    (await readFile(new URL('../tavern-plugin/src/client/modules/tab-glyphs.js', import.meta.url), 'utf8')) + '\n' +
     tabIconsSource +
     '\n' +
     startGroupsBlock

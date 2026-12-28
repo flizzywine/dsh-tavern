@@ -177,3 +177,13 @@ test('空结果保留并区分 5 种 emptyReason 而不折叠为 null', async ()
   assert.deepEqual(await makeReader({ windowResult: { chat: { id: 'c1', sessionId: 'other', mode: 'story', messages: [] }, from: 0, to: -1, messageCount: 0, revision: 1 } })('s1'), { emptyReason: 'session-mismatch' })
   assert.deepEqual(await makeReader({ windowResult: { chat: { id: 'c1', sessionId: 's1', mode: 'card', messages: [] }, from: 0, to: -1, messageCount: 0, revision: 1 } })('s1'), { emptyReason: 'unsupported-mode' })
 })
+
+test('完整与分页故事只传递有效数字时间戳', async () => {
+  for (const paged of [true, false]) {
+    const { reader } = fixture([
+      { role: 'assistant', turn: 1, text: '正文', ts: 1700000000000 },
+      { role: 'assistant', turn: 2, text: '次章', ts: 'invalid' },
+    ], { paged })
+    assert.deepEqual((await reader('session')).storyTranscript.messages.map(row => row.message.ts), [1700000000000, undefined])
+  }
+})

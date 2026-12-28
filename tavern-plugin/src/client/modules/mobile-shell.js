@@ -15,7 +15,17 @@ let mobileRoute = null;
 function mobileAdapter(ctx) {
     const sessions = ctx.sessions;
     const compat = createSessionCompat(sessions, ctx.get("uiWorkspace"));
+    const settings = createWorkbenchPages();
+    registerShellSettings(settings.add, sessions, exitFull);
+    function exitFull() {
+        const url = new URL(window.location.href);
+        try { window.sessionStorage.setItem("tavern.shell.full", "1"); } catch {}
+        url.searchParams.delete("tavernShell");
+        window.location.replace(url.href);
+    }
     return {
+        backgroundActivity: result => stoppableActivity(coordinationView(result).activity),
+        SendLongPress: playControlsFeature.SendLongPress, StartMenu: TavernWorkbenchStart, HeaderShortcuts: TavernWorkbenchShortcuts,
         rpc, removeChats:items=>deleteTavernChats(items,id=>ctx.workspaces.archiveSession(id)), groups: directoryGroups, directoryModes: () => loadDirectoryModes(rpc), preview: formatTavernHistoryPreview,
         current: () => tavernMainSessionId(sessions),
         select: id => compat.open(id),
@@ -47,35 +57,13 @@ function mobileAdapter(ctx) {
         subscribePages: mobilePages.subscribe,
         pages() {
             const pages = mobilePages.pages();
-            pages.push(
-                {
-                    id: "dsh-tavern:asset-packs", withoutSession: true, title: "素材包管理",
-                    render: ({ scope }) => React.createElement(AssetLibraryTab, { scope })
-                },
-                {
-                    id: "models", withoutSession: true, title: "模型与 API Key",
-                    render: () => React.createElement(tavernModernUi.mobile.ModelProvidersPage)
-                },
-                {
-                    id: "global", withoutSession: true, title: "全局设置",
-                    render: () => React.createElement(TavernSettingsSection, { sessions, renderSlot: () => null })
-                },
-                {
-                    id: "appearance", withoutSession: true, title: "外观与主题",
-                    render: () => React.createElement(tavernModernUi.settings.AppearancePage)
-                },
-                {
-                    id: "preferences", withoutSession: true, title: "通用偏好",
-                    render: () => React.createElement(tavernModernUi.mobile.HostPreferencesPage, {
-                        onExitFull() {
-                            const url = new URL(window.location.href);
-                            try { window.sessionStorage.setItem("tavern.shell.full", "1"); } catch {}
-                            url.searchParams.delete("tavernShell");
-                            window.location.replace(url.href);
-                        }
-                    })
-                }
-            );
+            for (const page of settings.pages()) if (!pages.some(entry => entry.id === page.id)) pages.push(page);
+            if (!pages.some(page => page.id === 'dsh-tavern:asset-packs')) {
+                pages.push({
+                    id: 'dsh-tavern:asset-packs', withoutSession: true, title: '素材包管理',
+                    render: sessionId => React.createElement(AssetLibraryTab, { scope: { sessionId } })
+                });
+            }
             return pages;
         },
         route(open) {
@@ -110,11 +98,6 @@ function mobileAdapter(ctx) {
             });
             return () => { offList(); unbind(); offStory?.(); offState?.(); };
         },
-        exit() {
-            const url = new URL(window.location.href);
-            try { window.sessionStorage.setItem("tavern.shell.full", "1"); } catch {}
-            url.searchParams.delete("tavernShell");
-            window.location.replace(url.href);
-        }
+        exit: exitFull,
     };
 }

@@ -16,6 +16,8 @@ async function open(t, options = {}) {
     async respond(method, args) {
       const result = await options.respond?.(method, args)
       if (result !== undefined) return result
+      if (method === 'getStoryModel') return { selection: null }
+      if (method === 'syncSession' && !args.requestId) return { sync: {} }
       if (method === 'cardPluginScopes') return { scopes: {} }
       if (method === 'listWorkbenchTasks') return { tasks: [] }
       if (method === 'listSessions')
@@ -670,4 +672,79 @@ browser('插件消息按钮、输入工具和顶栏按会话挂载，卸载后�
   assert.equal(await page.getByText('改卡工具').count(), 0)
   await page.evaluate(() => window.stopTools())
   for (const label of ['剧情工具','朗读入口','测试配图']) await page.getByText(label).first().waitFor({ state: 'detached' })
+})
+
+browser('共享开始菜单、图标、模型选择与更多操作保持会话和草稿', async t => {
+  let model = 'old'
+  const { page, input, click, calls } = await open(t, { respond(method, args) {
+    if (method === 'getStoryModel') return { selection: { provider: 'p', model } }
+    if (method === 'getTavernModelCatalog') return { modelCatalog: [{ provider: 'p', models: [{ id: 'new', name: '新模型' }] }] }
+    if (method === 'setStoryModel') return { selection: { provider: 'p', model: model = args.model } }
+    if (method === 'getSession') return { view: { mode: 'story', undoRollbackTurn: 8, displayRoundOrder: [1, 3] } }
+    if (method === 'syncSession') return { sync: { tasks: { background: { busy: true, operationId: 'bg1' } } } }
+    if (method === 'stopBackground' || method === 'undoRollbackTurn') return {}
+  } })
+  page.setDefaultTimeout(5000)
+  await input.fill('保留草稿')
+  assert.equal(await input.getAttribute('placeholder'), '下一步行动')
+  for (const id of ['choices', 'regen', 'more']) {
+    await page.locator('.dt-mobile-compose [data-fork-action="' + id + '"] svg').first().waitFor()
+  }
+  await click('工作台')
+  await page.locator('.dsh-tavern-start-grid[data-layout="session"] .dsh-tavern-start-art').first().waitFor()
+  await click('关闭')
+  await click('本局前台模型')
+  await page.getByRole('menuitemradio', { name: /新模型/ }).click()
+  await page.getByRole('button', { name: '本局前台模型' }).filter({ hasText: '新模型' }).waitFor()
+  assert.equal(calls.find(call => call.method === 'setStoryModel').args.sessionId, 'a')
+  await click('更多')
+  await page.getByRole('menuitem', { name: '停止后台' }).click()
+  await click('更多')
+  await page.getByRole('menuitem', { name: '撤销回退（恢复第 3 轮）' }).click()
+  await page.waitForTimeout(100)
+  assert.equal(calls.find(call => call.method === 'stopBackground').args.operationId, 'bg1')
+  assert.equal(calls.filter(call => call.method === 'undoRollbackTurn').length, 1)
+  assert.equal(await input.inputValue(), '保留草稿')
+})
+
+browser('独立输入框复用桌面长按手势，松手不误发草稿', async t => {
+  const { page, input, calls } = await open(t, { respond(method) {
+    if (method === 'getTavernSettings') return { settings: { longPressSendRegenerate: true } }
+    if (method === 'regenBody') return {}
+  } })
+  await input.fill('草稿')
+  const send = page.locator('[data-tavern-mobile-send][data-dsh-send-hold-ready]')
+  await send.waitFor({ timeout: 5000 })
+  await send.click({ delay: 1150 })
+  assert.equal(calls.filter(call => call.method === 'regenBody').length, 1)
+  assert.equal(calls.filter(call => call.method === 'sendPlayerInput').length, 0)
+  assert.equal(await input.inputValue(), '草稿')
+})
+
+browser('宿主半透明菜单色在实际弹层保持不透明，顶栏提供共享导出项', async t => {
+  const { page, click } = await open(t)
+  page.setDefaultTimeout(5000)
+  await click('导出')
+  for (const label of ['存档', '日志（用于排查错误）', '故事正文', 'SillyTavern 聊天记录（.jsonl）']) {
+    await page.getByRole('menuitem').filter({ hasText: label }).first().waitFor()
+  }
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => document.body.style.setProperty('--dsw-menu-surface-fill', 'rgba(48,49,54,.64)'))
+  async function menuColor() {
+    await click('更多')
+    const menu = page.locator('.dt-menu-popover').last()
+    await menu.waitFor()
+    return menu.evaluate(node => {
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.fillStyle = getComputedStyle(node).backgroundColor
+      ctx.fillRect(0, 0, 1, 1)
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+    })
+  }
+  // A phone Sheet uses its raised surface. Desktop Popover preserves the menu tint.
+  assert.equal((await menuColor())[3], 255)
+  await page.keyboard.press('Escape')
+  await page.locator('.dt-menu-popover').waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 1120, height: 844 })
+  assert.deepEqual(await menuColor(), [48, 49, 54, 255])
 })
