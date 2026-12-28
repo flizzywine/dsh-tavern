@@ -140,6 +140,16 @@ function createNativeComposer() {
         if (!binding || !event.isTrusted) return;
         event.preventDefault();
         event.stopPropagation();
+        openBinding(binding);
+    }
+
+    function openForReader(editor, event) {
+        const binding = editors.get(editor);
+        if (!port || !binding || !event?.isTrusted || !editor.isContentEditable) return;
+        openBinding(binding);
+    }
+
+    function openBinding(binding) {
         if (active) return;
         const { input, root } = binding;
         const snapshot = input.state.getSnapshot();
@@ -348,7 +358,7 @@ function createNativeComposer() {
             detach();
         };
     }
-    return { install, bind, supportsBodyEdit, openBodyEdit };
+    return { install, bind, openForReader, supportsBodyEdit, openBodyEdit };
 }
 
 const tavernNativeComposer = createNativeComposer();

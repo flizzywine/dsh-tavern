@@ -1542,7 +1542,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			items.push(h(TavernStoryReader, {
 				key: 'reader:' + sessionId, root: readerRoot, sessionId, rows, projectionView, storyView: props.view,
 				running: props.running, failure, from: transcript?.from, loadOlder: props.loadOlder,
-				loading: props.loading, onClose: () => setReaderRoot(null)
+				loading: props.loading, historyError: props.historyError, onClose: () => setReaderRoot(null)
 			}))
 		}
 		return h(React.Fragment, null, items)
@@ -1710,7 +1710,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				state.status === 'refreshing' ? (globalThis.__dshTavernT?.("storyTranscriptList.2358991e") ?? "正在加载更早…") : (globalThis.__dshTavernT?.("storyTranscriptList.b6cea080") ?? "加载更早"))) : null
 		return h(React.Fragment, null, scene, error, older,
 			h(TavernStoryTranscriptList, { transcript: transcript, partial: props.partial, running: props.running,
-				loadOlder: props.loadOlder, loading: state.status === 'refreshing',
+				loadOlder: props.loadOlder, loading: state.status === 'refreshing', historyError: state.status === 'error',
 				runningCalls: props.runningCalls, pendingInputs: props.pendingInputs, emptyLabel: props.emptyLabel, sessionId: props.sessionId, view: props.view,
 				executeSlash: props.executeSlash, frameOwner: props.frameOwner, loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 				showPlayProcess: props.showPlayProcess, showDamperStatus: props.showDamperStatus, useChat: props.useChat, host: props.host, turnFooter: props.turnFooter,

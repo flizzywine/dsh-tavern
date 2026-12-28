@@ -1,5 +1,5 @@
 // Group the same visible rows the chat uses. Only the current floor is typeset.
-// A pending input keeps its identity when the server echoes it and starts the reply.
+// Keep consecutive inputs together until their reply arrives.
 function storyReaderFloors(rows) {
     const floors = [];
     let inputs = [];
@@ -124,10 +124,10 @@ function TavernStoryReader(props) {
     const [pageInfo, setPageInfo] = React.useState({ page: 0, count: 1 });
     const { page, count } = pageInfo;
     const columns = React.useRef(null), surface = React.useRef(null), stroke = React.useRef(null);
-    const position = React.useRef(start), pending = React.useRef(null);
+    const position = React.useRef(start), pending = React.useRef(null), saved = React.useRef(null);
     const actions = React.useRef(null);
     const scroll = root.querySelector("[data-conversation-scroll]");
-    const seat = root.querySelector("[data-composer-seat]");
+    const seat = scroll.querySelector("[data-composer-seat]");
     const last = latest && page === count - 1;
     const waiting = running || reply?.streaming;
     const compose = writing || (latest && waiting);
@@ -146,11 +146,14 @@ function TavernStoryReader(props) {
         const next = Math.max(0, Math.min(grid.count - 1, requested));
         // Read ranges before moving the column and keep the original anchor through
         // successive resizes (keyboard animation can fire several in one second).
-        const mark = previous.key === floor.key && target === undefined && previous.paragraph !== undefined
+        const mark = previous.key === floor.key && previous.index === reply?.absoluteIndex && target === undefined && previous.paragraph !== undefined
             ? previous : { key: floor.key, index: reply?.absoluteIndex, ...grid.bookmark(next) };
         el.style.transform = "translate3d(" + (-next * grid.stride) + "px,0,0)";
         position.current = mark;
-        if (mark !== previous && floor.key && !reply?.streaming && !pending.current) storyReaderSave(positionKey, mark);
+        if (mark !== saved.current && floor.key && !reply?.streaming && !pending.current) {
+            storyReaderSave(positionKey, mark);
+            saved.current = mark;
+        }
         setPageInfo(old => old.page === next && old.count === grid.count ? old : { page: next, count: grid.count });
     }
     function animate(direction) {
@@ -189,6 +192,12 @@ function TavernStoryReader(props) {
             pending.current = { before: floor.key, from: props.from };
             props.loadOlder();
         }
+    }
+    function writeReply(event) {
+        setSettings(false);
+        setWriting(true);
+        const editor = seat?.querySelector("[data-dsh-native-composer]");
+        if (editor) tavernNativeComposer.openForReader(editor, event);
     }
     function turn(direction) {
         if (settings) { setSettings(false); return; }
@@ -243,7 +252,9 @@ function TavernStoryReader(props) {
         };
     }, []);
     React.useLayoutEffect(() => {
-        if (!pending.current || props.loading || props.from === pending.current.from) return;
+        if (!pending.current || props.loading) return;
+        if (props.historyError) { pending.current = null; return; }
+        if (props.from === pending.current.from) return;
         const request = pending.current;
         pending.current = null;
         if (props.from >= request.from) return;
@@ -252,7 +263,7 @@ function TavernStoryReader(props) {
             const at = floors.findIndex(f => f.key === request.before);
             if (at > 0) go(at - 1, Infinity);
         }
-    }, [props.from, props.loading]);
+    }, [props.from, props.loading, props.historyError]);
     const layer = original || settings || writing;
     React.useLayoutEffect(() => {
         if (!layer) return;
@@ -285,7 +296,11 @@ function TavernStoryReader(props) {
         });
         observer.observe(columns.current);
         if (compose && seat) observer.observe(seat);
-        if (writing) seat?.querySelector('[contenteditable="true"], textarea')?.focus({ preventScroll: true });
+        if (writing) {
+            const editor = seat?.querySelector('[data-composer-input], [contenteditable="true"], textarea');
+            // On touch devices the host decides whether a tap on the field is required.
+            if (!editor?.hasAttribute("data-dsh-native-composer")) editor?.focus({ preventScroll: true });
+        }
         return () => {
             observer.disconnect();
             if (view) view.inert = wasInert;
@@ -295,7 +310,10 @@ function TavernStoryReader(props) {
     }, [original, compose, writing]);
     React.useLayoutEffect(() => {
         const mark = position.current;
-        layout(mark.key === floor.key ? mark.target : undefined);
+        // Prepending history renders the old floor once before go() commits the
+        // previous one. Keep its last-page request until that floor is mounted.
+        if (mark.target !== undefined && mark.key !== floor.key) return;
+        layout(mark.target);
     }, [floor, paragraphs, prefs.size, original]);
 
     function button(text, click, extra) {
@@ -316,7 +334,7 @@ function TavernStoryReader(props) {
     const book = h("section", { className: "dsh-reader", ref: surface, "aria-label": "阅读模式",
         "data-conversation-composer-overlay": "", "data-writing": compose || undefined },
         h("div", { className: "dsh-reader-top" }, exit,
-            h("span", null, props.loading ? "加载中…" : latest && waiting ? "正在生成…" : label),
+            h("span", null, props.loading ? "加载中…" : props.historyError ? "加载失败" : latest && waiting ? "正在生成…" : label),
             button("原貌", showOriginal, { title: "查看插图、状态栏和互动卡片" })),
         h("div", { className: "dsh-reader-paper",
             onPointerDown(e) {
@@ -344,7 +362,7 @@ function TavernStoryReader(props) {
         h("div", { className: "dsh-reader-foot" },
             button("Aa", () => { setWriting(false); setSettings(!settings); }, { "aria-label": "阅读设置" }),
             button((page + 1) + " / " + count, () => { setWriting(false); setSettings(!settings); }, { "aria-label": "本楼页码" }),
-            button(writing ? "收起" : "回复", () => { setSettings(false); setWriting(!writing); }, { "aria-expanded": writing })),
+            button(writing ? "收起" : "回复", writing ? () => setWriting(false) : writeReply, { "aria-expanded": writing })),
         menu);
     return ReactDOM.createPortal(original ? raw : book, root);
 }
