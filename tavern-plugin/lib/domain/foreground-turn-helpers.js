@@ -407,7 +407,7 @@ export function createRegenerationFrameCache({
   readCardExtensions,
   runtimePrompt,
 }) {
-  return async function prepareRegenerationFrameCache({ chat, card, turn, userText, target, targetAssistantIndex }) {
+  return async function prepareRegenerationFrameCache({ chat, card, turn, userText, target, targetAssistantIndex, regenerationChat }) {
     if (!chat || !card || !['story', 'script'].includes(chat.mode || 'story')) return null
     if ((await pluginBodyGeneration.route(chat.sessionId)).mode.startsWith('plugin-')) return null
     const settings = await readTavernSettings()
@@ -451,6 +451,7 @@ export function createRegenerationFrameCache({
       turn,
       branchId: chat.timeline?.branchId,
       targetAssistantIndex,
+      history: regenerationChat?.messages,
     })
     // Even without a reusable frame, pass the sections projected for the logical round.
     // A fresh preview only sees the new native attempt number.

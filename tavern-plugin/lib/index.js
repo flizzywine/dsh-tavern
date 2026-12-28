@@ -2713,7 +2713,7 @@ export async function apply(ctx, config) {
     projectUserTemplate: input => prepStage('prep.userTemplate', async () => {
       const { chat, text, preview } = input
       const global = await readPromptTemplateGlobalVariables()
-      const result = await fullTemplateRuntime.forSession(chat.sessionId).renderInput(text, {userName:chat.macroState?.userName || '你',scopes:{global,local:chat.variables || {},initial:chat.promptTemplateInitialVariables || {},message:lastTavernHelperVariables(chat.messages) || {}}})
+      const result = await fullTemplateRuntime.forSession(chat.sessionId).renderInput(text, {userName:chat.macroState?.userName || '你',scopes:{global,local:chat.variables || {},initial:chat.promptTemplateInitialVariables || {},message:lastTavernHelperVariables(chat.messages, preview ? chat.variables : undefined) || {}}})
       const row = result.message
       // A regeneration preview builds the same request but owns no story write:
       // template globals advance only when the real turn is prepared.

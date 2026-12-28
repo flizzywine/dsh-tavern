@@ -22,7 +22,7 @@ import { extractStreamedToolReplyContent, parsePartialToolReplyJson } from './to
 import { plainReplyProse, replyProse } from './reply-prose.js'
 import { computeSceneTarget } from './scene-illustration.js'
 import { createPluginBodyRegeneration } from './plugin-body-regeneration.js'
-import { lastTavernHelperVariables } from './tavern-helper-context.js'
+import { bodyRegenerationVariableSource, lastTavernHelperVariables } from './tavern-helper-context.js'
 import { consumeScriptPrompts } from './tavern-script-prompts.js'
 import { restoreDiscardedRegeneration } from './regeneration-discard.js'
 import { commitRegeneratedRound, createRegeneratedRoundHandoff } from './regenerated-round.js'
@@ -282,7 +282,7 @@ export function createRoundHistory({
   const finishRegeneratedRound = createRegeneratedRoundHandoff({ queueSettlement, readChat, updateChat, replyCommitted })
   const regenerateWithProvider = createPluginBodyRegeneration({
     chats, sessions, scripts, timeline, queueSettlement, finishRegeneratedRound, cancelSettlement, sessionPatch,
-    readRegenerationMaterials, prepareRegenerationReply, notifyRegeneration,
+    readRegenerationMaterials, prepareRegenerationReply, prepareRegenerationFrame, notifyRegeneration,
     recovery: regenerationRecovery, acquireAgent: acquireRegenerationAgent, pendingRegenerations, pendingRollbacks, selectTarget: selectRegenerationTarget
   })
 
@@ -523,9 +523,25 @@ export function createRoundHistory({
     const operationId = randomUUID(), guide = str(guidance).trim()
     const syntheticText = regenerationInputText(originalUserText, guide, options.fresh === true || failedTail ? '' : replyTextOf(msgs0[oldAssistantIndex]))
     const candidateTurn = (Number.isFinite(Number(agent.phase?.lastTurn)) ? Number(agent.phase.lastTurn) : 0) + 1
+    const legacyBefore = !failedTail && storyTimeline.inspect({ chat: originalChat }).checkpointCount === 0
+      ? await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex, originalUserText) : null
+    let rollbackIntent = null, missingHistoryFallback = false
+    if (!failedTail) {
+      try { rollbackIntent = await prepareRollbackIntent(originalChat, { kind: 'turn.rollback', turn: oldTurn, legacyBefore }) }
+      catch (error) {
+        if (error?.code !== 'DSH_TAVERN_REVISION_NOT_FOUND') throw error
+        missingHistoryFallback = true
+        rollbackIntent = { kind: 'turn.rollback', turn: oldTurn, legacyBefore: await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex, originalUserText, { preserveCurrentState: true }), allowMissingHistory: true }
+      }
+    }
+    const targetBefore = rollbackIntent?.beforeChat ?? rollbackIntent?.legacyBefore ?? originalChat.timeline?.checkpoints?.at(-1)?.before ?? legacyBefore
+    const officialReplacement = !failedTail && originalChat.mvu?.enabled && originalChat.mvu.owner === 'official'
+    const regenerationChat = officialReplacement
+      ? bodyRegenerationVariableSource(originalChat, oldAssistantIndex, targetBefore, inputIndex)
+      : undefined
     const cacheProbe = typeof prepareRegenerationFrameCache === 'function'
       ? await stage('regen.frame-key', async () => {
-        try { return await prepareRegenerationFrameCache({ chat: originalChat, card, turn: candidateTurn, userText: syntheticText, target: failedTail ? null : msgs0[oldAssistantIndex], targetAssistantIndex: oldAssistantIndex }) }
+        try { return await prepareRegenerationFrameCache({ chat: originalChat, card, turn: candidateTurn, userText: syntheticText, target: failedTail ? null : msgs0[oldAssistantIndex], targetAssistantIndex: oldAssistantIndex, regenerationChat }) }
         catch { return null }
       }) : null
     const cacheKey = typeof cacheProbe?.key === 'string' ? cacheProbe.key : ''
@@ -533,7 +549,7 @@ export function createRoundHistory({
     const storyTurn = failedTail ? Math.max(0, ...msgs0.map(m => Number(m?.turn) || 0)) + 1 : oldTurn
     const candidateFrame = await stage('regen.prepare-frame', () => candidateRegenerationFrame(
       originalChat, operationId, candidateTurn, storyTurn, syntheticText, prepareRegenerationFrame,
-      cached?.key === cacheKey ? cached : (cacheProbe?.arguments ? { arguments: cacheProbe.arguments } : null),
+      cached?.key === cacheKey ? cached : { arguments: { ...cacheProbe?.arguments, regenerationChat } },
       priorScriptReference, originalUserText, msgs0[oldAssistantIndex]?.playerAction
     ))
     const previewScriptState = candidateFrame?.source?.regenerationState?.scriptState
@@ -550,17 +566,6 @@ export function createRoundHistory({
       while (regenerationFrames.size > REGENERATION_FRAME_CACHE_LIMIT) regenerationFrames.delete(regenerationFrames.keys().next().value)
     } else regenerationFrames.delete(chat.id)
 
-    const legacyBefore = !failedTail && storyTimeline.inspect({ chat: originalChat }).checkpointCount === 0
-      ? await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex, originalUserText) : null
-    let rollbackIntent = null, missingHistoryFallback = false
-    if (!failedTail) {
-      try { rollbackIntent = await prepareRollbackIntent(originalChat, { kind: 'turn.rollback', turn: oldTurn, legacyBefore }) }
-      catch (error) {
-        if (error?.code !== 'DSH_TAVERN_REVISION_NOT_FOUND') throw error
-        missingHistoryFallback = true
-        rollbackIntent = { kind: 'turn.rollback', turn: oldTurn, legacyBefore: await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex, originalUserText, { preserveCurrentState: true }), allowMissingHistory: true }
-      }
-    }
     const roundBaselineRevision = Number(originalChat._storageRevision || 0)
     const replacingTurn = appending ? null : surfaceTurnOfSeq(sessionEvents(session), oldSeq)
     const attempt = regenerationRecovery.attempt({ originalChat, session, sessionId: effectiveSessionId, operationId, eventStart, replacingTurn, assistantIndex: failedTail ? null : oldAssistantIndex, inputIndex })
@@ -632,7 +637,9 @@ export function createRoundHistory({
       const beforeMessages = !hasUnloadedMessages(priorOriginalMessages) && priorOriginalMessages.length > 0
         ? priorOriginalMessages
         : (rollbackIntent?.beforeChat?.messages || legacyBefore?.messages || [])
-      const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
+      const previousVariables = regenerationChat
+        ? lastTavernHelperVariables(regenerationChat.messages, regenerationChat.variables)
+        : lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = oldAssistantIndex >= 0 ? originalChat.messages[oldAssistantIndex] : null
       let regenToolResults = []
       try {
