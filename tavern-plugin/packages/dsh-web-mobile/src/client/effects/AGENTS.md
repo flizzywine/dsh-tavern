@@ -24,8 +24,9 @@ effect；`components/` 只用 `platform/` + `core/`。`tests/architecture.test.t
   已经作废的旧形状，代码里已无这些标记）。现行流程：挂 `data-mobile-panel-exit` →
   `freezePanel()` 把面板**整棵拷贝**进 `[data-mobile-nav="panel-ghost"]`（fixed、
   pointer-events:none）→ **同一拍** `selectPanel()`（宿主换回会话，不等动画）→ 拷贝用
-  `dsh-web-mobile-panel-ghost-out` 滑出（280ms，走合成器），`animationend` 或 400ms 兜底
-  收尾。两个作废的旧形状别再试回来：①「只挂标记就换面板」——React 在同一次 commit 里
+  `dsh-web-mobile-panel-ghost-out` 滑出（时长走 `--dsh-ui-motion-dur-base` 240ms，走合成器），
+  `animationend` 收尾，`animationcancel` 立即清理，400ms 计时器仅兜底；快照带 `inert` +
+  `aria-hidden`，减少动态（`isReducedMotion()`，含系统与应用内开关）时不创建快照。两个作废的旧形状别再试回来：①「只挂标记就换面板」——React 在同一次 commit 里
   卸载面板，动画落在 0×0 空槽上；②「先动真面板再换」——会话重挂（约 390ms）被推迟
   220ms，店主报「空档有点久了」。快照现在挂进 frame（拿不到 frame 时退回 body）：
   真机 390×844 触屏仿真、421 节点、5 次中位，挂 body 的边际布局 ~5.9ms、挂 frame ~2.2ms

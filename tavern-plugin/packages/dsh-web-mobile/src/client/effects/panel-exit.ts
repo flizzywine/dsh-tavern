@@ -3,6 +3,7 @@ import type { ReconcilerTask } from '../core/reconciler-core.ts'
 import { panelSelectorOf } from '../core/layout-compat.ts'
 import { getFrame } from '../platform/frame.ts'
 import { installMobileEffect } from '../platform/breakpoints.ts'
+import { isReducedMotion } from '../platform/motion.ts'
 
 /**
  * Sidebar panel exit.
@@ -199,6 +200,7 @@ export function createPanelExit(layout: unknown): PanelExit {
   let ghost: HTMLElement | null = null
   let ghostTimer: number | null = null
   let ghostEnd: ((event: AnimationEvent) => void) | null = null
+  let ghostCancel: ((event: AnimationEvent) => void) | null = null
   /** Only the instance that armed `panelLeaving` may clear it. */
   const owner = Symbol('panel-exit')
 
@@ -263,7 +265,9 @@ export function createPanelExit(layout: unknown): PanelExit {
     ghost = null
     if (el === null) return
     if (ghostEnd !== null) el.removeEventListener('animationend', ghostEnd, true)
+    if (ghostCancel !== null) el.removeEventListener('animationcancel', ghostCancel, true)
     ghostEnd = null
+    ghostCancel = null
     el.remove()
   }
 
@@ -373,6 +377,11 @@ export function createPanelExit(layout: unknown): PanelExit {
     const ghost = document.createElement('div')
     ghost.dataset.mobileNav = PANEL_GHOST_VALUE
     ghost.setAttribute('aria-hidden', 'true')
+    // aria-hidden hides the copy from screen readers only; without `inert` a
+    // keyboard / focus() walk can still land on its cloned buttons while it
+    // slides over the incoming conversation.
+    ghost.setAttribute('inert', '')
+    ghost.inert = true
     ghost.append(panel.cloneNode(true))
     const frame = getFrame()
     ;(frame ?? document.body).append(ghost)
@@ -389,7 +398,11 @@ export function createPanelExit(layout: unknown): PanelExit {
     const frame = getFrame()
     if (frame !== null) frame.setAttribute(PANEL_EXIT_ATTR, '')
     const panel = panelElement()
-    ghost = panel === null ? null : freezePanel(panel)
+    // Reduced motion (OS or in-app toggle) disables the ghost's CSS animation:
+    // creating the clone there leaves an opaque frozen panel covering the
+    // screen until the fallback timer (~400ms) fires. Skip the snapshot.
+    const reduceMotion = isReducedMotion()
+    ghost = panel === null || reduceMotion ? null : freezePanel(panel)
     // Commit on this very tick — the whole point of the snapshot is that the
     // remount no longer waits for any animation to finish.
     // 2026-10-13：selectPanel 由**宿主**实现，可能抛。它排在本行的上面（冻结全屏快照）
@@ -411,8 +424,14 @@ export function createPanelExit(layout: unknown): PanelExit {
           if (event.animationName === 'dsh-web-mobile-panel-ghost-out') finishGhost()
         }
         owned.addEventListener('animationend', ghostEnd, true)
-        // Fallback: reduced-motion kills the animation, and a layer left behind
-        // would cover the whole screen — never rely on animationend alone.
+        // Cancelling the animation (e.g. the user flips reduced motion on
+        // mid-slide) removes the ghost immediately instead of holding it.
+        ghostCancel = (event: AnimationEvent): void => {
+          if (event.animationName === 'dsh-web-mobile-panel-ghost-out') finishGhost()
+        }
+        owned.addEventListener('animationcancel', ghostCancel, true)
+        // Fallback only: reduced motion never mounts a ghost, and normal
+        // completion / cancellation clean up through the events above.
         ghostTimer = window.setTimeout(finishGhost, PANEL_GHOST_MS + 120)
       }
     }

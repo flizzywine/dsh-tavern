@@ -9927,6 +9927,7 @@ function createPanelExit(layout) {
   let ghost = null;
   let ghostTimer = null;
   let ghostEnd = null;
+  let ghostCancel = null;
   const owner = Symbol("panel-exit");
   function revealAnimations() {
     const frame = getFrame();
@@ -9968,7 +9969,9 @@ function createPanelExit(layout) {
     ghost = null;
     if (el === null) return;
     if (ghostEnd !== null) el.removeEventListener("animationend", ghostEnd, true);
+    if (ghostCancel !== null) el.removeEventListener("animationcancel", ghostCancel, true);
     ghostEnd = null;
+    ghostCancel = null;
     el.remove();
   }
   function armExit(attempt) {
@@ -10020,6 +10023,8 @@ function createPanelExit(layout) {
     const ghost2 = document.createElement("div");
     ghost2.dataset.mobileNav = PANEL_GHOST_VALUE;
     ghost2.setAttribute("aria-hidden", "true");
+    ghost2.setAttribute("inert", "");
+    ghost2.inert = true;
     ghost2.append(panel.cloneNode(true));
     const frame = getFrame();
     (frame ?? document.body).append(ghost2);
@@ -10033,7 +10038,8 @@ function createPanelExit(layout) {
     const frame = getFrame();
     if (frame !== null) frame.setAttribute(PANEL_EXIT_ATTR, "");
     const panel = panelElement();
-    ghost = panel === null ? null : freezePanel(panel);
+    const reduceMotion = isReducedMotion();
+    ghost = panel === null || reduceMotion ? null : freezePanel(panel);
     try {
       selectPanel();
     } finally {
@@ -10047,6 +10053,10 @@ function createPanelExit(layout) {
           if (event.animationName === "dsh-web-mobile-panel-ghost-out") finishGhost();
         };
         owned.addEventListener("animationend", ghostEnd, true);
+        ghostCancel = (event) => {
+          if (event.animationName === "dsh-web-mobile-panel-ghost-out") finishGhost();
+        };
+        owned.addEventListener("animationcancel", ghostCancel, true);
         ghostTimer = window.setTimeout(finishGhost, PANEL_GHOST_MS + 120);
       }
     }
