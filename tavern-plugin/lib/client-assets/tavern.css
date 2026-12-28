@@ -7285,6 +7285,8 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
   backface-visibility: hidden;
 }
 [data-dsh-send-handoff] { visibility: hidden !important; }
+[data-dsh-send-opening] { overflow: clip; transform-origin: right bottom; }
+[data-dsh-send-opening] > .dsh-tavern-story-body { transform-origin: right bottom; }
 .dsh-tavern-send-flight[data-dsh-send-profile="desktop"] {
   transform-origin: left top;
   will-change: transform, opacity, background-color, box-shadow;

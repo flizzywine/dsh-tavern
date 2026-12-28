@@ -457,6 +457,31 @@ test('网页面板迟到、请求替换或侧栏卸载时不交接旧画面', ()
   assert.equal(t.frames.size, 0)
 })
 
+test('慢速 WebView 在两秒后才绘制面板时仍能完成原生交接', () => {
+  const t = harness()
+  let time = 0
+  let mounted = false
+  const target = {
+    closest: () => null,
+    getBoundingClientRect: () => ({ width: 100, height: 100, left: 0, right: 100, top: 0, bottom: 100 }),
+  }
+  Object.assign(t.host, {
+    innerWidth: 360, innerHeight: 720, performance: { now: () => time },
+    getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }),
+  })
+  t.host.document.querySelector = selector => mounted && selector === '.dsh-tavern-history-manager' ? target : null
+  t.model.current.manage = () => {}
+  t.receive('panel', 1, 'manage')
+  t.paint()
+  time = 2100
+  t.paint()
+  assert.equal(t.sent.some(message => message.type === 'panelFailed'), false)
+  mounted = true
+  time = 2300
+  t.paint()
+  assert.deepEqual(t.sent.at(-1), { type: 'panelReady', request: 1 })
+})
+
 test('取消尚未完成的切换使旧令牌立即失效；恢复原会话，后选目标不被迟到的 select 覆盖', async () => {
   const t = harness()
   t.show('A')

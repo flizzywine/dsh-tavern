@@ -1382,13 +1382,14 @@ final class FloatingComposer extends TavernPageChannel {
                 if (event.optBoolean("sendOverlay") && origin != null && origin.has("layout")
                         && !field.getText().toString().trim().startsWith("/")) {
                     try {
+                        origin.put("followTail", event.optBoolean("followTail"));
                         sendBubble = new SendBubble(page, request, field, origin, () -> {
                             try { post(new JSONObject().put("type", "sendArrived").put("request", request)); }
                             catch (JSONException ignored) {}
                         }, () -> {
                             if (sendBubble != null && sendBubble.request == request) sendBubble = null;
                         });
-                        origin.put("overlay", true);
+                        origin.put("overlay", true).put("scheduledReveal", true);
                     } catch (RuntimeException | JSONException unavailable) {
                         // An optional visual must never prevent submission.
                         if (sendBubble != null) sendBubble.remove();

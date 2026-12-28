@@ -41,6 +41,7 @@ function stageSetupGate(sessionId, current = () => true) {
 // so this opens it the way a player does (the sidebar's 设置 button › its 「设置」 item, then the section in the window's list),
 // like the theme menu's 「更多外观设置…」.
 let settingsWatch = null;
+const settingsOpenWaitMs = 5000;
 function findSettingsEntry() {
     const launcher = document.querySelector('[data-slot="settings.launcher"] button[aria-haspopup="menu"]')
         || document.querySelector('[data-slot="settings.launcher"] button[aria-haspopup="dialog"]')
@@ -75,7 +76,7 @@ function openSettingsSection(name, signal) {
         });
         if (item) { menu = true; item.click(); }
     };
-    const observer = new MutationObserver(step), timer = setTimeout(() => settingsWatch(), 3000);
+    const observer = new MutationObserver(step), timer = setTimeout(() => settingsWatch(), settingsOpenWaitMs);
     const abort = () => {
         stop();
         if (!menu && entry.getAttribute('aria-expanded') === 'true') entry.click();
@@ -85,7 +86,7 @@ function openSettingsSection(name, signal) {
         observer.disconnect(); clearTimeout(timer); settingsWatch = null;
     };
     signal?.addEventListener('abort', abort, { once: true });
-    observer.observe(document.body, { subtree: true, childList: true });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-expanded', 'hidden', 'open'] });
     if (entry.getAttribute('aria-expanded') !== 'true') entry.click();
     step();
     return true;
