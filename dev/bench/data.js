@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798409730417,
+  "lastUpdate": 1798436028174,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -5616,6 +5616,60 @@ window.BENCHMARK_DATA = {
             "value": 71.29,
             "unit": "MB",
             "extra": "min=70.28, max=72.98, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "7effaaf62b219a4fcac5ebe6014e7cadc19ad62b",
+          "message": "feat(mobile): 右栏改用单行标签，支持快捷新建和撤销关闭\n\n返回放在最右侧，关闭最后一页时用开始页原位替换。手机保留四个内容页，取消新建和切换已有页不挤掉旧标签。撤销时恢复原位置、选中页和打开顺序。",
+          "timestamp": "2026-12-28T11:51:04+08:00",
+          "tree_id": "dec0621b595fc8fa68f701a34389326c399b2742",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/7effaaf62b219a4fcac5ebe6014e7cadc19ad62b"
+        },
+        "date": 1798436026969,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 404,
+            "unit": "ms",
+            "extra": "min=400, max=488, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2453,
+            "unit": "ms",
+            "extra": "min=2438, max=2888, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 346,
+            "unit": "ms",
+            "extra": "min=339, max=479, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=133.3, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 74.71,
+            "unit": "MB",
+            "extra": "min=64.92, max=74.73, runs=3"
           }
         ]
       }
