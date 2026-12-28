@@ -7,6 +7,7 @@ import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
 import { createDirectorGuideQueues, inspectGuideQueue } from '../tavern-plugin/lib/domain/director-guide-queue.js'
 import { createPluginData } from '../tavern-plugin/lib/domain/plugin-data.js'
+import { createPluginTurnReader } from '../tavern-plugin/lib/domain/plugin-turns.js'
 import { registerRunningUserPlugin } from '../tavern-plugin/lib/domain/user-plugins.js'
 import { createPluginApiBridge } from '../tavern-plugin/lib/host/plugin-api-bridge.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
@@ -52,7 +53,12 @@ async function fixture(t) {
   t.after(registerRunningUserPlugin(name, { runtimeName: name, origin: 'global' }))
   const { pluginApi } = createPluginApiBridge({
     ctx: { get() {} }, dataRoot, backgroundTools: [], presetLibrary: {}, playWorldbooks: {},
-    pluginTurns: { resolveGame: async id => id === game.sessionId ? game : null },
+    pluginTurns: createPluginTurnReader({
+      sessionState: id => id === game.sessionId ? persistence.readSessionState(game.chatId) : null,
+      header: () => persistence.readReadOnly(game.chatId),
+      sceneState: (_id, turns) => persistence.readSceneImageState(game.chatId, { turns })
+    }),
+    taskStateReader: { forSession: async () => null }, agentRegistry: new Map(),
     pluginData: data, getGuideQueue, setGuideQueue: queues.set, editGuideQueue: queues.edit
   })
   function director(runTask) {
@@ -60,7 +66,6 @@ async function fixture(t) {
     const tavern = Object.assign(Object.create(pluginApi.service), {
       ctx: { fiber: { name } }, handle: (key, handler) => handlers.set(key, handler),
       member() {}, guideSource() {}, onTimelineChanged() {}, async publishState() {},
-      async getTurnState() { return { turn: 1, textVersion: 'opening', greeting: true } },
       async getHistory() { return [{ turn: 1, text: '开场' }] },
       runTask
     })
@@ -69,6 +74,7 @@ async function fixture(t) {
   }
   return {
     director, workbench, beforeNextWrite(fn) { beforeWrite = fn },
+    updateStory: mutate => persistence.update(game.chatId, mutate, { source: 'story' }),
     reopen: () => open().read(game.chatId)
   }
 }
@@ -91,6 +97,48 @@ test('侧边导演读取后、写入前工作台追加 Guide，两边的追加�
   assert.deepEqual(saved.directorGuideQueue.pending, ['旧条目', '工作台', '侧边导演'])
   assert.deepEqual(state.guideQueue.pending, saved.directorGuideQueue.pending)
   assert.deepEqual(state.turns.at(-1).appliedQueue, saved.directorGuideQueue.pending)
+})
+
+async function removeDuringStoryChange(t, changeStory) {
+  const f = await fixture(t)
+  await f.workbench({ action: 'replace', items: ['A', 'B'] })
+  let result, storyRevision
+  const call = f.director(async ({ tools }) => {
+    const edit = tools.find(tool => tool.name === 'set_guide')
+    // Commit the story after the director's check, before the queue update enters the journal.
+    f.beforeNextWrite(async () => {
+      const saved = await f.updateStory(chat => {
+        changeStory(chat)
+        return chat
+      })
+      storyRevision = saved._storageRevision
+    })
+    result = await edit.execute({ action: 'remove', position: 1 })
+    return { text: '已处理' }
+  })
+  await assert.rejects(call('send', { requestId: 'remove', question: '删除第一条' }), /剧情已推进/)
+  const saved = await f.reopen()
+  assert.equal(result.ok, false)
+  assert.match(result.error, /剧情已推进/)
+  assert.equal(saved._storageRevision, storyRevision)
+  return inspectGuideQueue(saved)
+}
+
+test('侧边导演删除前正文推进并消费 A，过期删除不会误删 B 或增加存档版本', async t => {
+  const queue = await removeDuringStoryChange(t, chat => {
+    chat.messages.push({ role: 'user', text: '继续' }, { role: 'assistant', turn: 2, text: '下一轮' })
+  })
+  assert.deepEqual(queue.used, [{ turn: 2, text: 'A' }])
+  assert.deepEqual(queue.pending, ['B'])
+})
+
+test('侧边导演删除前同一轮正文被改写，过期删除不会改变队列或增加存档版本', async t => {
+  const queue = await removeDuringStoryChange(t, chat => {
+    chat.messages[0].text = '另一个开场'
+  })
+  assert.equal(queue.currentTurn, 1)
+  assert.deepEqual(queue.used, [])
+  assert.deepEqual(queue.pending, ['A', 'B'])
 })
 
 test('工作台清空旧版 Guide 后，重新打开侧边导演不会写回旧队列', async t => {

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { computeSceneTarget } from './scene-illustration.js'
 
 export const GUIDE_LIMIT = 1600
 export const QUEUE_LIMIT = 24
@@ -236,6 +237,14 @@ export function applyGuideQueueAction(chat, rawQueue, { action, position, text, 
 
 class GuideQueueEditError extends Error {}
 
+function matchesDirectorAnchor(chat, { turn, textVersion }) {
+  // getTurnState identifies the active story branch by its scene key, not the Guide excerpt hash.
+  const latest = chat.messages?.findLast(message => message?.role === 'assistant')
+  if (!latest) return turn === 0 && textVersion === null
+  const currentTurn = Number(latest.turn || (latest.greeting ? 1 : 0))
+  return currentTurn === turn && turn > 0 && computeSceneTarget(chat, turn).key === textVersion
+}
+
 export function createDirectorGuideQueues({ headerForSession, updateChat, pluginData, isGenerating }) {
   async function readQueue(chat) {
     if (!chat) return null
@@ -268,10 +277,13 @@ export function createDirectorGuideQueues({ headerForSession, updateChat, plugin
         buildUpdatedGuideQueue(current, queue, items, { generating, expectedUsed }))
       return inspectGuideQueue(saved, saved.directorGuideQueue, { generating: isGenerating(saved) })
     },
-    async edit(gameId, actionArgs) {
+    async edit(gameId, actionArgs, directorAnchor) {
       let result
       try {
         await change(gameId, (current, queue, generating) => {
+          if (directorAnchor && !matchesDirectorAnchor(current, directorAnchor)) {
+            throw new GuideQueueEditError('讨论期间剧情已推进，请按最新进度重新安排')
+          }
           result = applyGuideQueueAction(current, queue, actionArgs, { generating })
           if (!result.ok) throw new GuideQueueEditError(result.error)
           return result.queue

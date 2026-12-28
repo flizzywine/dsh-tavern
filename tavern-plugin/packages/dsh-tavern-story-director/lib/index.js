@@ -330,7 +330,7 @@ export function apply(ctx) {
           if (typeof tavern.editGuideQueue !== 'function') {
             return { ok: false, error: '请更新 Tavern 后再通过侧边导演编辑共享 Guide 队列' }
           }
-          const result = await tavern.editGuideQueue({ gameId, action, position, text, items })
+          const result = await tavern.editGuideQueue({ gameId, ...anchor, action, position, text, items })
           taskSignal.throwIfAborted()
           if (!result.ok) {
             stream.update({ toolStatus: result.error })
