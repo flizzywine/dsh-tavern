@@ -101,7 +101,16 @@ export function ChatJumpLatestUi({
   if (!visible) return null
   return (
     <TavernUiRoot>
-      <IconButton name="arrowDown" label={label} pill size="md" variant="secondary" onClick={onJump} />
+      <Button
+        pill
+        variant="secondary"
+        className="fork-jump-latest-btn"
+        aria-label={label}
+        title={label}
+        onClick={onJump}
+      >
+        <Icon name="arrowDown" size={18} />
+      </Button>
     </TavernUiRoot>
   )
 }
