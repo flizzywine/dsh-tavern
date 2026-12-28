@@ -5452,59 +5452,37 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   border-top: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline));
 }
 
-/* Start tab: the sidebar can be resized independently of the window. */
-.dsh-tavern-start {
-  box-sizing: border-box;
-  container: tavern-start / inline-size;
-  width: 100%;
-  min-height: 0;
-  padding: 16px 12px 24px;
-  overflow: auto;
-  color: var(--dsh-ui-text);
-}
-.dsh-tavern-start section + section { margin-top: 18px; }
-.dsh-tavern-start h3 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 2px 7px;
-  color: var(--dsh-ui-text);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 20px;
-}
-.dsh-tavern-start h3::after {
-  content: "";
-  flex: 1;
-  height: var(--dsh-hairline-width, 1px);
-  background: var(--dsh-ui-border);
-}
+/* Start tab uses the same PanelPage and settings Sections as conversation settings. */
 .dsh-tavern-start-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
-  padding: 5px;
-  border: var(--dsh-hairline-width, 1px) solid var(--dsh-ui-border);
-  border-radius: var(--dsh-ui-radius-lg);
-  background: color-mix(in srgb, var(--dsh-ui-text) 3%, transparent);
+  overflow: clip;
 }
 .dsh-tavern-start-card {
+  position: relative;
   appearance: none;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px;
+  gap: 8px;
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
+  margin-block: 3px;
+  padding: 6px 2px 6px 0;
   border: 0;
   border-radius: var(--dsh-ui-radius-md);
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 13px;
-  line-height: 1.4;
   text-align: start;
   cursor: pointer;
+}
+/* Each complete row draws its lower rule. Clip the last one against the Section edge. */
+.dsh-tavern-start-card::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 3px);
+  height: var(--dsh-ui-hairline);
+  background: var(--dsh-ui-border);
+  pointer-events: none;
 }
 .dsh-tavern-start-card:hover:enabled { background: var(--dsh-ui-hover); }
 .dsh-tavern-start-card:active:enabled { background: var(--dsh-ui-selected); }
@@ -5513,12 +5491,3 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
 .dsh-tavern-start-icon { display: grid; place-items: center; flex: none; color: var(--dsh-ui-text-secondary); }
 .dsh-tavern-start-icon, .dsh-tavern-start-icon svg { width: 22px; height: 22px; }
 .dsh-tavern-start-label { min-width: 0; overflow-wrap: anywhere; }
-@container tavern-start (max-width: 409px) {
-  .dsh-tavern-start-card { padding-inline: 5px; gap: 6px; }
-}
-@container tavern-start (max-width: 351px) {
-  .dsh-tavern-start-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@container tavern-start (max-width: 233px) {
-  .dsh-tavern-start-grid { grid-template-columns: minmax(0, 1fr); }
-}

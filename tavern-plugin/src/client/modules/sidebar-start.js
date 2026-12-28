@@ -43,22 +43,25 @@ function tavernLauncherIcon(option) {
   return tavernStartIcon(option.id, option, 22);
 }
 
-function TavernStartCards(props) {
-	if (typeof useTavernLocale === "function") useTavernLocale();
-	const tr = typeof tavernTranslateText === "function" ? tavernTranslateText : (s => s);
-	const { newTabOptions, onNewTab } = props;
-	const h = React.createElement;
-	const groups = tavernStartGroups(newTabOptions, props.pluginGroups);
-	return h('div', { className: 'dsh-tavern-start' }, groups.map(([title, options], index) => {
-		if (!options.length) return null;
-		const displayTitle = tr(title);
-		return h('section', { key: index + ':' + title, 'aria-label': displayTitle }, h('h3', null, displayTitle), h('div', { className: 'dsh-tavern-start-grid' }, options.map(option => {
-			const displayLabel = tr(option.label);
-			return h('button', { key: option.id, type: 'button', className: 'dsh-tavern-start-card', disabled: option.disabled === true, title: displayLabel, onClick: () => onNewTab(option.id) },
-				h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernLauncherIcon(option)),
-				h('span', { className: 'dsh-tavern-start-label' }, displayLabel));
-		})));
-	}));
+function TavernStartCards({ newTabOptions, onNewTab, pluginGroups }) {
+  if (typeof useTavernLocale === 'function') useTavernLocale();
+  const tr = typeof tavernTranslateText === 'function' ? tavernTranslateText : (s => s);
+  const { PanelPage, Section, Grid } = tavernModernUi.UI;
+  const h = React.createElement;
+  const groups = tavernStartGroups(newTabOptions, pluginGroups);
+  return h(PanelPage, { className: 'dsh-tavern-start' }, groups.map(([title, options]) =>
+    h(Section, { key: options[0].id, title: tr(title), variant: 'settings' },
+      h(Grid, { className: 'dsh-tavern-start-grid', min: 124, gap: 0 }, options.map(option => {
+        const label = tr(option.label);
+        return h('button', {
+          key: option.id, type: 'button', className: 'dsh-tavern-start-card',
+          disabled: option.disabled === true, title: label, onClick: () => onNewTab(option.id),
+        },
+        h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernLauncherIcon(option)),
+        h('span', { className: 'dsh-tavern-start-label' }, label));
+      }))
+    )
+  ));
 }
 
 function registerTavernStartPage(ctx, slots) {

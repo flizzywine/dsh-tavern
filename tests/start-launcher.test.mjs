@@ -25,7 +25,14 @@ test('Start uses all color icons by tab ID, preserving extension icons and tab a
     const doc = dom.window.document
     assert.equal(doc.querySelectorAll('.dsh-tavern-start-icon svg[width="22"]').length, icons.size)
     assert.ok(doc.querySelector('button:disabled #extra-icon'))
-    const buttons = React.Children.toArray(tree.props.children).flatMap(section => section.props.children[1].props.children)
+    const sections = React.Children.toArray(tree.props.children)
+    assert.equal(tree.type, UI.PanelPage)
+    for (const section of sections) {
+      assert.equal(section.type, UI.Section)
+      assert.equal(section.props.variant, 'settings')
+      assert.equal(section.props.children.type, UI.Grid)
+    }
+    const buttons = sections.flatMap(section => section.props.children.props.children)
     buttons.find(button => button.props.title === 'Translated dsh-tavern:transfer').props.onClick()
     assert.deepEqual(opened, ['dsh-tavern:transfer'])
   } finally {
