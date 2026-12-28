@@ -23,7 +23,7 @@ export const stageReadCurrentFields = ['stageDirectionAssetPacksFailure','stageP
 // A chain-only turn view: an earlier floor carries its hashed source and the
 // identity of its record (digest, binding target, performance boundary), not the record. The state of round N is
 // local to record N, which only the target floor carries in full.
-export const stageReadChainFields = ['role','turn','sourceText','polishedFrom','stageDirectionAssetPacks.digest',
+export const stageReadChainFields = ['id','role','turn','swipeId','sourceText','polishedFrom','stageDirectionAssetPacks.digest',
   'stageDirectionAssetPacks.binding.target.sourceKey','stageDirectionAssetPacks.binding.target.predecessorDigest',
   'stageDirectionAssetPacks.baseline.performance']
 // An earlier round's record as its consumers read it (phone, widget windows, mod history, the page's predecessor chain):
@@ -82,19 +82,16 @@ export function createStageReads({open, whole}) {
     const references = await snapshot.refs(indices)
     const values = await snapshot.map(indices, async position => {
       const ref = references.get(position)
-      if (sourceOnly) {
-        // Prefix hashing consumes the preferred source, not duplicate display text or inactive swipes.
-        const row = await snapshot.fields(ref, position === index ? ['id','role','turn','greeting','swipeId','stageDirectionGeneration','sourceText'] : ['role','turn','sourceText'])
+      if (sourceOnly || chainOnly && position !== index) {
+        // Prefix hashing uses sourceText, but each recorded predecessor binds its own selected swipe.
+        const fields = sourceOnly ? (position === index ? ['id','role','turn','greeting','swipeId','stageDirectionGeneration','sourceText'] : ['role','turn','sourceText'])
+          : [...stageReadChainFields, ...stageReadFloorFields()]
+        const row = await snapshot.fields(ref, fields)
         if (row.sourceText == null) { const text = await snapshot.get(ref, 'text'); if (text !== undefined) row.text = text }
-        if (position === index) {
+        if (position === index || row.stageDirectionAssetPacks && !row.polishedFrom) {
           const swipe = Math.max(0, Number(row.swipeId) || 0), selected = await snapshot.selectedSwipe(ref, swipe)
           if (selected !== undefined) row.swipes = {[swipe]: selected}
         }
-        return row
-      }
-      if (chainOnly && position !== index) {
-        const row = await snapshot.fields(ref, [...stageReadChainFields, ...stageReadFloorFields()])
-        if (row.sourceText == null) { const text = await snapshot.get(ref, 'text'); if (text !== undefined) row.text = text }
         return row
       }
       return snapshot.fields(ref, configOnly ? [...stageReadIdentityFields, 'stageDirectionAssetPacks.stats.judge.probabilities', 'stageDirectionAssetPacks.end.cast']
