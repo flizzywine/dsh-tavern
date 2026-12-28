@@ -44,7 +44,9 @@ test('Start uses all outline icons by tab ID, preserving extension icons and tab
       assert.equal(section.props.variant, section === sections[0] ? 'plain' : 'settings')
       assert.equal(section.props.children.type, UI.Grid)
       assert.equal(section.props.children.props['data-layout'], section === sections[0] ? 'session' : 'list')
-      assert.equal(section.props.children.props.style.gridTemplateColumns, 'repeat(2, minmax(0, 1fr))')
+      const columns = section.props.children.props.style.gridTemplateColumns
+      if (section === sections[0]) assert.equal(columns, 'repeat(2, minmax(0, 1fr))')
+      else assert.equal(columns, 'repeat(auto-fill, minmax(min(100%, 124px), 1fr))')
     }
     const buttons = sections.flatMap(section => section.props.children.props.children)
     buttons.find(button => button.props.title === 'Translated dsh-tavern:transfer').props.onClick()

@@ -78,7 +78,10 @@ function TavernStartCards({ newTabOptions, onNewTab, pluginGroups }) {
   return h(PanelPage, { className: 'dsh-tavern-start' }, groups.map(([title, options]) => {
     const first = options[0].id;
     const session = TAVERN_START_GROUPS[0][1].includes(first);
-    const style = { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', maxWidth: 'none' };
+    // Keep empty tracks so short groups align with the rest of the launcher.
+    const style = session
+      ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }
+      : { gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 124px), 1fr))', maxWidth: 'none' };
     return h(Section, { key: first, title: tr(title), variant: session ? 'plain' : 'settings' },
       h(Grid, {
         style, gap: session ? 10 : 0, className: 'dsh-tavern-start-grid', 'data-layout': session ? 'session' : 'list',
