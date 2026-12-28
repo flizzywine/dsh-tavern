@@ -35,6 +35,32 @@ if (ctx.tavern.capabilities?.compactionPolicy === 1) {
 
 正文生成器继续用 `materials.modelHistory ?? materials.history` 构建模型请求，读取完整记录时使用 `materials.history`。旧宿主或缺少有效宿主摘要时，`modelHistory` 可省略。
 
+<a id="context-history-policy"></a>
+
+## 上下文历史策略 `historyPolicy({ resolve })`
+
+在宿主插件的 `apply(ctx)` 中注册。接口版本仍为 `8`，通过 `ctx.tavern.capabilities?.historyPolicy === 1` 探测。
+
+```js
+if (ctx.tavern.capabilities?.historyPolicy === 1) {
+  ctx.tavern.historyPolicy({
+    resolve({ gameId, mode, turn, trigger }) {
+      if (!memoryReadyFor({ gameId, mode, turn, trigger })) return null
+      return { rounds: 0, includeSummary: false }
+    },
+  })
+}
+```
+
+- 每插件可注册一次，返回注销函数，卸载时自动撤销。沿用宿主插件和卡内插件的对局授权。宿主为本局 `story`（剧情）或 `script`（剧本）组装前台正文请求时调用，覆盖纯净写作以及插件工具生成前的宿主备料请求。
+- `resolve({ gameId, mode, turn, trigger })` 可同步或异步返回。`gameId` 是本局 ID，`mode` 为 `'story'` 或 `'script'`，`turn` 为本次生成的回合号，`trigger` 为 `'normal'` 或 `'regenerate'`，失败尾轮重试也属于后者。示例中的 `memoryReadyFor` 由插件实现，用于判断是否已准备好给这次生成提供记忆。
+- 返回 `null`、`undefined` 或空对象时沿用宿主默认。`rounds` 为 0 及以上的安全整数，保留宿主摘要截断点之后最近多少完整轮原文；`0` 省略往轮原文，`null` 或省略沿用宿主原文窗口。`includeSummary` 为布尔值，`false` 省略注入已有摘要卷，`true` 或省略按宿主默认保留。两字段可以单独声明，隐藏摘要仍以原压缩边界为起点。返回原型为 `Object.prototype` 或 `null` 的普通对象，仅支持自有可枚举的 `rounds` 和 `includeSummary` 字段，非法对象、额外字段或非法值触发回退。
+- 轮数按当前可见分支的已提交正文计，与宿主压缩的完整轮次口径一致：以正式助手正文计轮，它前面尚未归属的可见玩家输入、同一轮里连续的助手正文以及辅助脚本追加的消息都归入该轮，不另起一轮；开场白单独算一轮，末尾没有正式助手正文的玩家输入不成轮；当前本轮输入不计入轮数、始终保留。被裁掉的旧轮的正文、当时附带的世界书注入与工具结果一起略过；人物卡、系统提示、固定世界书、本轮动态上下文、Guide 与插件正常注入的段落不裁。
+- 策略作用于正文请求里的往轮原文和压缩摘要。保存的楼层和摘要、回退与分叉、结算、候选、后台任务、按需召回，以及本轮预设宏和世界书按自身规则读取历史。`bodyGenerator` 自行决定模型输入，仍收到 `materials.history` 和有适用摘要时的 `materials.modelHistory`，见下文「正文生成器」。
+- 历史页读取失败时，能够识别本轮输入的请求仍遵守 `rounds: 0`，并可隐藏可识别的原生压缩摘要。正数窗口依赖权威楼层才能准确划分完整轮次，回退到原生历史时沿用宿主原文窗口。无法识别本轮输入时使用宿主原生投影以保留本轮材料。
+- 策略按生成回合冻结，后续工具步骤沿用。下一回合、回退或分叉后的新请求及重新生成重新读取。多个获授权插件同时返回有效策略、返回值无效、回调抛错或 500 毫秒内未返回时使用宿主默认。宿主在采用结果前复查授权，回调应快速且无副作用。
+- 与 `compactionPolicy` 相互独立：`compactionPolicy` 的 `off` 不会自动裁剪原文或隐藏摘要卷；`historyPolicy` 也不改变是否压缩。要同时关闭压缩并只让模型看到插件自己注入的记忆，可由同一插件分别声明两条策略。
+
 ## 托管模组 `registerMod(manifest, implementation)` 与 `modHostApi`
 
 - `ctx.tavern.modHostApi`：只读属性，返回宿主托管模组服务的 `apiVersion`（未启用时为 `null`）。

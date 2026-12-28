@@ -1,4 +1,4 @@
-function createStageBacklogView({React:react, window, document, stageViews, voicePlayer, modClients, useClipBacklog, useJumpLatest, JumpLatest, useFigureTextContrast, useResolvedSpeakerColors = () => null, stageSkinBacklogPlateStyle, stageSkinBacklogPlate, bubbleCharacter, galQuoted, VoiceButton, PackImage, Icon, HelpTip, Spinner, ransom, getComputedStyle, ResizeObserver, setTimeout:hostSetTimeout, clearTimeout:hostClearTimeout, requestAnimationFrame:hostRequestFrame, cancelAnimationFrame:hostCancelFrame}) {
+function createStageBacklogView({React:react, window, document, stageViews, voicePlayer, modClients, directionSignals, useClipBacklog, useJumpLatest, JumpLatest, useFigureTextContrast, useResolvedSpeakerColors = () => null, stageSkinBacklogPlateStyle, stageSkinBacklogPlate, bubbleCharacter, galQuoted, VoiceButton, PackImage, Icon, HelpTip, Spinner, ransom, getComputedStyle, ResizeObserver, setTimeout:hostSetTimeout, clearTimeout:hostClearTimeout, requestAnimationFrame:hostRequestFrame, cancelAnimationFrame:hostCancelFrame}) {
 let disposed=false;
 const cleanups=new Set(),timers=new Map(),frames=new Map();
 function own(cleanup){let active=true;const release=()=>{if(!active)return;active=false;cleanups.delete(release);cleanup();};cleanups.add(release);return release;}
@@ -20,6 +20,222 @@ const requestAnimationFrame=fn=>schedule(frames,hostRequestFrame,fn),cancelAnima
 // shrinks by it to keep within its column.
 const nameEm = name => [...name].reduce((sum, ch) => sum + (/[\x20-\x7e]/.test(ch) ? .6 : 1), 0);
 const BACKLOG_LIST = {layout:'list', close:'head', roles:{speech:{look:'row'}, player:{look:'row'}, narration:{look:'row'}, notice:{look:'row'}, divider:{look:'rule'}}, style:{}};
+const SEALED_DIRECTION_LIMIT = 256, IN_FLIGHT_DIRECTION_LIMIT = 64;
+const toRowToken = row => (row && typeof WeakRef === 'function' ? new WeakRef(row) : row);
+const derefRowToken = token => (token && typeof token.deref === 'function' ? token.deref() : token);
+let sealedDirectionScope = null, directionEpoch = 0;
+let sealedSignalSession = null, stopSealedSignal = null;
+const sealedMarkDirections = new Map(), inFlightMarkDirections = new Map(), epochListeners = new Set(), inFlightSubscribers = new Set(), activeMountGuards = new Set();
+function releaseInFlightTicket(ticket) {
+    if (!ticket) return;
+    ticket.cancelled = true;
+    ticket.rowToken = null;
+    ticket.listeners.clear();
+}
+function detachSubscriberTickets(sub) {
+    for (const ticket of sub.map.values()) ticket.listeners.delete(sub.notify);
+    sub.map.clear();
+}
+function deleteInFlightTurn(turn) {
+    const ticket = inFlightMarkDirections.get(turn);
+    inFlightMarkDirections.delete(turn);
+    for (const sub of inFlightSubscribers) sub.map.delete(turn);
+    releaseInFlightTicket(ticket);
+}
+function clearAllInFlight() {
+    const tickets = [...inFlightMarkDirections.values()];
+    inFlightMarkDirections.clear();
+    for (const sub of inFlightSubscribers) sub.map.clear();
+    for (const ticket of tickets) releaseInFlightTicket(ticket);
+}
+function attachInFlightResolution(ticket, rawPromise) {
+    Promise.resolve(rawPromise).then(value => {
+        if (disposed || ticket.cancelled || inFlightMarkDirections.get(ticket.turn) !== ticket || directionEpoch !== ticket.epoch || (sealedDirectionScope || '') !== ticket.scope) {
+            releaseInFlightTicket(ticket);
+            return;
+        }
+        const rowToken = ticket.rowToken;
+        const rowRef = derefRowToken(rowToken);
+        if (ticket.hasRow && !rowRef) {
+            deleteInFlightTurn(ticket.turn);
+            return;
+        }
+        for (const guardRef of activeMountGuards) {
+            const latest = guardRef.current;
+            if (latest.dirScope !== ticket.scope || ticket.turn === latest.currentTurn || (latest.textIndex ? latest.textIndex.get(ticket.turn) : undefined) !== rowRef) {
+                deleteInFlightTurn(ticket.turn);
+                return;
+            }
+        }
+        const listeners = [...ticket.listeners];
+        deleteInFlightTurn(ticket.turn);
+        if (!value) return;
+        const direction = projectBacklogDirection(value);
+        if (ticket.scope && value.phase === 'done' && rowRef && !rowRef.unloaded && directionEpoch === ticket.epoch && sealedDirectionScope === ticket.scope) {
+            let visibleSet = null;
+            for (const guardRef of activeMountGuards) visibleSet = guardRef.current.visibleSet;
+            touchMapEntry(sealedMarkDirections, ticket.turn, { rowToken, direction });
+            capSealedDirections(visibleSet);
+        }
+        for (const notify of listeners) notify(ticket.turn, ticket.scope, ticket.epoch, rowToken, rowRef, direction);
+    }, () => {
+        if (inFlightMarkDirections.get(ticket.turn) === ticket) deleteInFlightTurn(ticket.turn);
+        else releaseInFlightTicket(ticket);
+    });
+}
+function buildMountTicketListener(mountedRef, latestCommitRef, invalidatedTurnsRef, setMarkState) {
+    return (turn, scope, epoch, rowToken, rowRef, direction) => {
+        if (disposed || !mountedRef.current || !direction) return;
+        const latest = latestCommitRef.current;
+        if (directionEpoch !== epoch || latest.dirScope !== scope || turn === latest.currentTurn) return;
+        if ((latest.textIndex ? latest.textIndex.get(turn) : undefined) !== rowRef) return;
+        invalidatedTurnsRef.current.delete(turn);
+        setMarkState(prev => {
+            if (prev.scope !== scope || prev.epoch !== epoch) return prev;
+            if (prev.directions.get(turn) === direction && (rowRef ? derefRowToken(prev.rowRefs.get(turn)) === rowRef : !prev.rowRefs.has(turn))) return prev;
+            const directions = new Map(prev.directions).set(turn, direction);
+            const rowRefs = new Map(prev.rowRefs);
+            if (rowRef) rowRefs.set(turn, rowToken || toRowToken(rowRef)); else rowRefs.delete(turn);
+            capStateDirectionMaps(directions, rowRefs, latest.visibleSet);
+            return { scope, epoch, directions, rowRefs };
+        });
+    };
+}
+function invalidateCachedDirections(notify = false) {
+    directionEpoch++;
+    sealedMarkDirections.clear();
+    clearAllInFlight();
+    if (notify) for (const listener of [...epochListeners]) listener(directionEpoch);
+}
+const stopHistorySignalFallback = !directionSignals && typeof stageViews?.backlogHistory?.subscribeSignal === 'function'
+    ? stageViews.backlogHistory.subscribeSignal(() => { if (!disposed) invalidateCachedDirections(true); })
+    : null;
+function stopDirectionSignalWatch() {
+    const release = stopSealedSignal;
+    stopSealedSignal = null;
+    sealedSignalSession = null;
+    if (typeof release === 'function') release();
+}
+function ensureDirectionSignalWatch(sessionId) {
+    const wanted = sessionId || null;
+    if (sealedSignalSession === wanted) return;
+    stopDirectionSignalWatch();
+    if (!wanted || typeof directionSignals?.subscribe !== 'function') return;
+    sealedSignalSession = wanted;
+    let subscribing = true;
+    const onSignal = () => { if (!subscribing && !disposed) invalidateCachedDirections(true); };
+    stopSealedSignal = directionSignals.subscribe(wanted, 'stage-direction', onSignal, onSignal, onSignal);
+    subscribing = false;
+}
+function projectBacklogDirection(value) {
+    if (!value) return null;
+    const entries = value.entries || [];
+    return {
+        phase: value.phase,
+        through: value.through,
+        token: value.token,
+        entries: entries.filter(entry => entry.ops?.some(op => op.op === 'mod.command') || entry.events?.some(event => event.kind === 'title')),
+    };
+}
+function sameDirectionIdentity(cachedDir, liveValue) {
+    if (!cachedDir || !liveValue || cachedDir.phase !== 'done' || liveValue.phase !== 'done' || cachedDir.through !== liveValue.through) return false;
+    const ta = cachedDir.token, tb = liveValue.token;
+    if (Boolean(ta) !== Boolean(tb)) return false;
+    if (ta && (ta.bindingKey !== tb.bindingKey || ta.sourceKey !== tb.sourceKey || ta.generation !== tb.generation || ta.revision !== tb.revision || ta.digest !== tb.digest)) return false;
+    const projected = projectBacklogDirection(liveValue);
+    if (cachedDir.entries.length !== projected.entries.length) return false;
+    return cachedDir.entries.length === 0 || JSON.stringify(cachedDir.entries) === JSON.stringify(projected.entries);
+}
+function touchMapEntry(map, key, value) {
+    if (map.has(key)) map.delete(key);
+    map.set(key, value);
+}
+function capSealedDirections(visibleSet) {
+    if (visibleSet?.size) {
+        for (const vt of visibleSet) {
+            if (sealedMarkDirections.has(vt)) touchMapEntry(sealedMarkDirections, vt, sealedMarkDirections.get(vt));
+        }
+    }
+    if (sealedMarkDirections.size <= SEALED_DIRECTION_LIMIT) return;
+    for (const key of sealedMarkDirections.keys()) {
+        if (sealedMarkDirections.size <= SEALED_DIRECTION_LIMIT) break;
+        if (visibleSet?.has(key)) continue;
+        sealedMarkDirections.delete(key);
+    }
+    while (sealedMarkDirections.size > SEALED_DIRECTION_LIMIT) {
+        sealedMarkDirections.delete(sealedMarkDirections.keys().next().value);
+    }
+}
+function capStateDirectionMaps(directions, rowRefs, visibleSet) {
+    if (visibleSet?.size) {
+        for (const vt of visibleSet) {
+            if (directions.has(vt)) touchMapEntry(directions, vt, directions.get(vt));
+            if (rowRefs.has(vt)) touchMapEntry(rowRefs, vt, rowRefs.get(vt));
+        }
+    }
+    if (directions.size > SEALED_DIRECTION_LIMIT) {
+        for (const key of directions.keys()) {
+            if (directions.size <= SEALED_DIRECTION_LIMIT) break;
+            if (visibleSet?.has(key) || sealedMarkDirections.has(key)) continue;
+            directions.delete(key);
+            rowRefs.delete(key);
+        }
+        for (const key of directions.keys()) {
+            if (directions.size <= SEALED_DIRECTION_LIMIT) break;
+            if (visibleSet?.has(key)) continue;
+            directions.delete(key);
+            rowRefs.delete(key);
+        }
+        while (directions.size > SEALED_DIRECTION_LIMIT) {
+            const oldest = directions.keys().next().value;
+            directions.delete(oldest);
+            rowRefs.delete(oldest);
+        }
+    }
+    for (const key of rowRefs.keys()) {
+        if (!directions.has(key)) rowRefs.delete(key);
+    }
+}
+function isTurnRowRefValid(turn, rowRefs, textIndex) {
+    const currentRow = textIndex?.get(turn);
+    if (textIndex && (!textIndex.has(turn) || currentRow?.unloaded)) return false;
+    return rowRefs.has(turn) ? derefRowToken(rowRefs.get(turn)) === currentRow : !currentRow;
+}
+function readSealedMarkDirections(scope, textIndex, currentTurn) {
+    if (!scope || scope !== sealedDirectionScope) {
+        return { directions: new Map(), rowRefs: new Map(), epoch: directionEpoch };
+    }
+    const directions = new Map(), rowRefs = new Map();
+    for (const [turn, record] of sealedMarkDirections) {
+        if (turn === currentTurn) continue;
+        const currentRow = textIndex?.get(turn);
+        if (currentRow && !currentRow.unloaded && derefRowToken(record.rowToken) === currentRow) {
+            directions.set(turn, record.direction);
+            rowRefs.set(turn, record.rowToken);
+        }
+    }
+    return { directions, rowRefs, epoch: directionEpoch };
+}
+function filterValidMarkDirections(state, scope, textIndex, currentTurn, invalidatedSet) {
+    const source = state.scope === scope && state.epoch === directionEpoch
+        ? state
+        : readSealedMarkDirections(scope, textIndex, currentTurn);
+    if (!source.directions.size) return source.directions;
+    let filtered = null;
+    for (const [turn, direction] of source.directions) {
+        const valid = turn !== currentTurn && !invalidatedSet?.has(turn) && isTurnRowRefValid(turn, source.rowRefs, textIndex);
+        if (!valid && !filtered) {
+            filtered = new Map();
+            for (const [k, v] of source.directions) {
+                if (k === turn) break;
+                filtered.set(k, v);
+            }
+        } else if (valid && filtered) {
+            filtered.set(turn, direction);
+        }
+    }
+    return filtered || source.directions;
+}
 
 // ---------- Backlog view ----------
 // Without the export module (isolated fixtures) the backlog has no export mode.
@@ -47,7 +263,56 @@ function GalBacklog(props) {
     // The parts are fixed for the client's life, so their hooks run in the same order on every render.
     const backlogParts = modClients ? modClients.slot('backlog') : [];
     const modRows = backlogParts.map(part => part.value.use(props.useChat));
-    const [markDirections,setMarkDirections]=React.useState(()=>new Map());
+    const chatId = props.chatId || "", branchId = props.branchId || "", authorityEpoch = props.authorityEpoch ?? "";
+    const dirScope = props.sessionId ? [props.sessionId, chatId, branchId, authorityEpoch].join("\0") : "";
+    const [observedEpoch, setObservedEpoch] = React.useState(() => directionEpoch);
+    const mountedRef = React.useRef(true);
+    const readDirectionRef = React.useRef(props.readDirection);
+    readDirectionRef.current = props.readDirection;
+    const invalidatedTurnsRef = React.useRef(null);
+    if (!invalidatedTurnsRef.current) invalidatedTurnsRef.current = new Set();
+    const latestCommitRef = React.useRef({ dirScope, textIndex: props.textIndex, currentTurn: props.turn, visibleSet: null });
+    const [markState,setMarkState]=React.useState(()=>({scope:dirScope,...readSealedMarkDirections(dirScope,props.textIndex,props.turn)}));
+    const subscriberRef = React.useRef(null);
+    if (!subscriberRef.current) {
+        subscriberRef.current = {
+            map: new Map(),
+            notify: buildMountTicketListener(mountedRef, latestCommitRef, invalidatedTurnsRef, setMarkState),
+        };
+    }
+    React.useLayoutEffect(() => {
+        const sub = subscriberRef.current;
+        inFlightSubscribers.add(sub);
+        activeMountGuards.add(latestCommitRef);
+        const onEpoch = next => {
+            detachSubscriberTickets(sub);
+            if (!disposed) setObservedEpoch(next);
+        };
+        epochListeners.add(onEpoch);
+        setObservedEpoch(prev => (prev === directionEpoch ? prev : directionEpoch));
+        return () => {
+            epochListeners.delete(onEpoch);
+            activeMountGuards.delete(latestCommitRef);
+            inFlightSubscribers.delete(sub);
+            detachSubscriberTickets(sub);
+        };
+    }, []);
+    React.useEffect(() => {
+        const sub = subscriberRef.current;
+        mountedRef.current = true;
+        inFlightSubscribers.add(sub);
+        activeMountGuards.add(latestCommitRef);
+        return () => {
+            mountedRef.current = false;
+            activeMountGuards.delete(latestCommitRef);
+            inFlightSubscribers.delete(sub);
+            detachSubscriberTickets(sub);
+        };
+    }, []);
+    const markDirections = React.useMemo(
+        () => filterValidMarkDirections(markState, dirScope, props.textIndex, props.turn, invalidatedTurnsRef.current),
+        [markState, dirScope, props.textIndex, props.turn, observedEpoch],
+    );
     const lineKinds = React.useMemo(() => stageViews.backlogRows.backlogLineKinds(registry), [registry]);
     const looks = props.looks || BACKLOG_LIST;
     const lookOf = entry => looks.roles[stageViews.backlogRows.backlogRole(entry)]?.look || 'row';
@@ -158,7 +423,6 @@ function GalBacklog(props) {
         return h("div", { key: "avatar", className: "fork-gal-backlog-avatar", "aria-hidden": true, "data-empty": picture ? undefined : "" }, h("b", null, h("span", null, picture)));
     }
     // export mode — a band of host paragraphs up to the current page.
-    const chatId = props.chatId || "";
     const currentPage = (props.pages || [])[Math.min(props.page, (props.pages || []).length - 1)];
     // clip-export.js owns the mode (isolated backlog fixtures run without it).
     // (a lease's lines are no host paragraphs: nothing to export)
@@ -169,6 +433,7 @@ function GalBacklog(props) {
     React.useEffect(()=>()=>clearTimeout(press.current.timer),[]);
     const bandRef = React.useRef(null);
     const heights = React.useRef(new Map());
+    const heightsVersion = React.useRef(0);
     const nodes = React.useRef(new Map());
     const pendingFocus = React.useRef(null);
     const pendingEnd = React.useRef(false);
@@ -185,8 +450,15 @@ function GalBacklog(props) {
     const [listBox, setListBox] = React.useState(null);
     const latest = useJumpLatest(listBox);
     const listRef = React.useCallback(node => { scroller.current = node; setListBox(node); }, []);
-    const offsets = [0];
-    entries.forEach(entry => offsets.push(offsets[offsets.length - 1] + (heights.current.get(entry.key) || (entry.type === "turn" ? 54 : 100))));
+    const offsets = React.useMemo(() => {
+        const arr = new Array(entries.length + 1);
+        arr[0] = 0;
+        for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
+            arr[i + 1] = arr[i] + (heights.current.get(entry.key) || (entry.type === "turn" ? 54 : 100));
+        }
+        return arr;
+    }, [entries, heightsVersion.current]);
     // Rows inserted above the reader (earlier rounds paging in, a title row) move the row being read down the list: the window
     // is drawn round where that row now is, so the row stays drawn and the browser's anchoring keeps it in place.
     const moved = anchorRow.current && anchorRow.current.entries !== entries && viewport.top !== Infinity
@@ -199,26 +471,173 @@ function GalBacklog(props) {
     const visibleEntries = entries.slice(range.start, range.end);
     const speakerColors = useResolvedSpeakerColors(props.lease ? '' : props.sessionId, props.config, props.temporarySpeakerColors,
         visibleEntries.filter(entry => entry.kind === 'line'));
-    const visibleTurns=JSON.stringify([...new Set(visibleEntries.map(row=>row.turn))].filter(turn=>turn!==props.turn));
+    const visibleTurnList = React.useMemo(
+        () => [...new Set(visibleEntries.map(row => row.turn))].filter(turn => turn !== props.turn),
+        [visibleEntries, props.turn],
+    );
+    const visibleTurns = JSON.stringify(visibleTurnList);
     const firstTurn = entries.length ? entries[0].turn : null;
     const atTop = viewport.top !== Infinity && range.start === 0;
     const {older,loadOlder}=stageViews.backlogPaging.usePaging({sessionId:props.sessionId,textIndex:props.textIndex,visibleTurns,firstTurn,atTop});
-    React.useEffect(()=>{
-        if(!props.readDirection)return;
-        let active=true;
-        for(const turn of JSON.parse(visibleTurns)) {
-            if(markDirections.has(turn))continue;
-            // Read once per visible earlier turn: its mods' line marks (the line kinds' badges) and its director titles (报幕 rows),
-            // projected as the stage projects them (stage-director-source.cjs) so a title keeps its ledger ordinals.
-            Promise.resolve(props.readDirection({turn,readOnly:true})).then(async value=>{
-                if(!active)return;
-                const entries=value.entries || [];
-                const direction={phase:value.phase,through:value.through,token:value.token,entries:entries.filter(entry=>entry.ops?.some(op=>op.op==='mod.command') || entry.events?.some(event=>event.kind==='title'))};
-                setMarkDirections(old=>new Map(old).set(turn,direction));
-            }).catch(()=>{});
+    React.useLayoutEffect(() => {
+        ensureDirectionSignalWatch(dirScope ? props.sessionId : null);
+        latestCommitRef.current = {
+            dirScope,
+            textIndex: props.textIndex,
+            currentTurn: props.turn,
+            visibleSet: new Set(visibleTurnList),
+        };
+        if (dirScope && props.turn != null) {
+            deleteInFlightTurn(props.turn);
+            const curRow = props.textIndex?.get(props.turn);
+            const cachedRec = sealedDirectionScope === dirScope ? sealedMarkDirections.get(props.turn) : null;
+            if (cachedRec && (!curRow || curRow.unloaded || derefRowToken(cachedRec.rowToken) !== curRow || !sameDirectionIdentity(cachedRec.direction, props.direction))) {
+                sealedMarkDirections.delete(props.turn);
+            }
+            if (markState.scope === dirScope && markState.epoch === directionEpoch && markState.directions.has(props.turn)) {
+                const stateDir = markState.directions.get(props.turn);
+                const stateRow = derefRowToken(markState.rowRefs.get(props.turn));
+                if (!curRow || curRow.unloaded || stateRow !== curRow || !sameDirectionIdentity(stateDir, props.direction)) {
+                    invalidatedTurnsRef.current.add(props.turn);
+                }
+            }
         }
-        return()=>{active=false;};
-    },[props.sessionId,visibleTurns]);
+    });
+    React.useEffect(()=>{
+        const sub = subscriberRef.current;
+        ensureDirectionSignalWatch(dirScope ? props.sessionId : null);
+        const targetScope = dirScope || null;
+        if (sealedDirectionScope !== targetScope) {
+            const hadCached = sealedMarkDirections.size > 0 || inFlightMarkDirections.size > 0;
+            sealedDirectionScope = targetScope;
+            if (hadCached) invalidateCachedDirections(false);
+            detachSubscriberTickets(sub);
+            invalidatedTurnsRef.current.clear();
+        } else if (dirScope && props.turn != null) {
+            deleteInFlightTurn(props.turn);
+            if (sealedMarkDirections.has(props.turn)) {
+                const prevRec = sealedMarkDirections.get(props.turn);
+                const currentTurnRow = props.textIndex?.get(props.turn);
+                if (!currentTurnRow || currentTurnRow.unloaded || derefRowToken(prevRec.rowToken) !== currentTurnRow || !sameDirectionIdentity(prevRec.direction, props.direction)) {
+                    sealedMarkDirections.delete(props.turn);
+                }
+            }
+        }
+        if (props.textIndex) {
+            for (const [t, rec] of sealedMarkDirections) {
+                const recRow = derefRowToken(rec.rowToken);
+                if (!recRow || !props.textIndex.has(t) || props.textIndex.get(t)?.unloaded || props.textIndex.get(t) !== recRow) sealedMarkDirections.delete(t);
+            }
+            for (const [t, ticket] of inFlightMarkDirections) {
+                const ticketRow = derefRowToken(ticket.rowToken);
+                if (!ticketRow || !props.textIndex.has(t) || props.textIndex.get(t)?.unloaded || props.textIndex.get(t) !== ticketRow) {
+                    deleteInFlightTurn(t);
+                }
+            }
+        }
+        for (const [t, subTicket] of sub.map) {
+            if (inFlightMarkDirections.get(t) !== subTicket || subTicket.cancelled || subTicket.scope !== dirScope || subTicket.epoch !== directionEpoch) {
+                subTicket.listeners.delete(sub.notify);
+                sub.map.delete(t);
+            }
+        }
+        if (markState.scope !== dirScope || markState.epoch !== directionEpoch) {
+            invalidatedTurnsRef.current.clear();
+            const next = readSealedMarkDirections(dirScope, props.textIndex, props.turn);
+            setMarkState(prev => {
+                if (prev.directions.size === 0 && next.directions.size === 0) {
+                    return prev.scope === dirScope && prev.epoch === next.epoch
+                        ? prev
+                        : { scope: dirScope, epoch: next.epoch, directions: prev.directions, rowRefs: prev.rowRefs };
+                }
+                return { scope: dirScope, ...next };
+            });
+        }
+        const readDirection = readDirectionRef.current;
+        if (!readDirection) return;
+        const staleTurns = [];
+        if (markState.scope === dirScope && markState.epoch === directionEpoch) {
+            for (const [t, stateDir] of markState.directions) {
+                const cur = props.textIndex?.get(t);
+                const currentTurnMismatch = t === props.turn && (!cur || cur.unloaded || derefRowToken(markState.rowRefs.get(t)) !== cur || !sameDirectionIdentity(stateDir, props.direction));
+                if (!isTurnRowRefValid(t, markState.rowRefs, props.textIndex) || currentTurnMismatch || invalidatedTurnsRef.current.has(t)) {
+                    staleTurns.push(t);
+                    sealedMarkDirections.delete(t);
+                    deleteInFlightTurn(t);
+                }
+            }
+        }
+        const parsedVisibleTurns = JSON.parse(visibleTurns);
+        const visibleSet = new Set(parsedVisibleTurns);
+        if (dirScope && dirScope === sealedDirectionScope) capSealedDirections(visibleSet);
+        const staleSet = new Set(staleTurns);
+        const cachedHits = [];
+        for (const turn of parsedVisibleTurns) {
+            const currentRow = props.textIndex?.get(turn);
+            const validInState = !staleSet.has(turn) && !invalidatedTurnsRef.current.has(turn) &&
+                markState.scope === dirScope && markState.epoch === directionEpoch && markState.directions.has(turn) &&
+                isTurnRowRefValid(turn, markState.rowRefs, props.textIndex);
+            if (validInState) continue;
+            const cachedRec = dirScope && dirScope === sealedDirectionScope ? sealedMarkDirections.get(turn) : null;
+            const cachedRow = cachedRec ? derefRowToken(cachedRec.rowToken) : null;
+            if (cachedRec && currentRow && !currentRow.unloaded && cachedRow === currentRow) {
+                deleteInFlightTurn(turn);
+                invalidatedTurnsRef.current.delete(turn);
+                touchMapEntry(sealedMarkDirections, turn, cachedRec);
+                cachedHits.push([turn, cachedRec.direction, cachedRec.rowToken]);
+                continue;
+            }
+            if (cachedRec && currentRow !== cachedRow) {
+                sealedMarkDirections.delete(turn);
+            }
+            if (props.textIndex && (!currentRow || currentRow.unloaded)) continue;
+            let ticket = inFlightMarkDirections.get(turn);
+            if (!ticket || ticket.cancelled || ticket.scope !== dirScope || ticket.epoch !== directionEpoch || (ticket.hasRow ? derefRowToken(ticket.rowToken) !== currentRow : Boolean(currentRow))) {
+                // Read once per visible earlier turn: its mods' line marks (the line kinds' badges) and its director titles (报幕 rows),
+                // projected as the stage projects them (stage-director-source.cjs) so a title keeps its ledger ordinals.
+                if (ticket) deleteInFlightTurn(turn);
+                while (inFlightMarkDirections.size >= IN_FLIGHT_DIRECTION_LIMIT) {
+                    deleteInFlightTurn(inFlightMarkDirections.keys().next().value);
+                }
+                const nextTicket = { turn, scope: dirScope, epoch: directionEpoch, hasRow: Boolean(currentRow), rowToken: toRowToken(currentRow), cancelled: false, listeners: new Set() };
+                inFlightMarkDirections.set(turn, nextTicket);
+                ticket = nextTicket;
+                let rawPromise;
+                try { rawPromise = readDirection({ turn, readOnly: true }); } catch (err) { rawPromise = Promise.reject(err); }
+                attachInFlightResolution(nextTicket, rawPromise);
+            }
+            if (sub.map.get(turn) !== ticket) {
+                const prevSub = sub.map.get(turn);
+                if (prevSub) prevSub.listeners.delete(sub.notify);
+                sub.map.set(turn, ticket);
+                ticket.listeners.add(sub.notify);
+            }
+        }
+        if (staleTurns.length || cachedHits.length) {
+            const currentEpoch = directionEpoch;
+            for (const t of staleTurns) invalidatedTurnsRef.current.delete(t);
+            setMarkState(prev => {
+                if (prev.scope !== dirScope || prev.epoch !== currentEpoch) return prev;
+                const directions = new Map(prev.directions), rowRefs = new Map(prev.rowRefs);
+                let mutated = false;
+                for (const t of staleTurns) {
+                    if (directions.delete(t)) mutated = true;
+                    if (rowRefs.delete(t)) mutated = true;
+                }
+                for (const [t, dir, rowToken] of cachedHits) {
+                    const hitRow = derefRowToken(rowToken);
+                    if (directions.get(t) !== dir || derefRowToken(rowRefs.get(t)) !== hitRow) {
+                        touchMapEntry(directions, t, dir);
+                        touchMapEntry(rowRefs, t, rowToken);
+                        mutated = true;
+                    }
+                }
+                if (!mutated) return prev;
+                capStateDirectionMaps(directions, rowRefs, visibleSet);
+                return { scope: dirScope, epoch: currentEpoch, directions, rowRefs };
+            });
+        }
+    },[dirScope,observedEpoch,markState,props.direction,props.textIndex,props.turn,visibleTurns]);
     const barRef = React.useRef(null);
     const barDrag = React.useRef(null);
     const following = React.useRef(true);
@@ -314,16 +733,22 @@ function GalBacklog(props) {
         for (let i = range.start; i < range.end; i++) {
             const node = nodes.current.get(i), next = nodes.current.get(i + 1);
             if (!node) continue;
-            const style = getComputedStyle(node);
-            // Layout units (a docked stage is only scaled, createModStageDock): the last row's box over its scaled width.
-            const last = next ? null : node.getBoundingClientRect(), k = last && last.width > 0 && Math.abs(last.width - node.offsetWidth) >= 1 ? node.offsetWidth / last.width : 1;
-            const height = next ? next.offsetTop - node.offsetTop : last.height * k + parseFloat(style.marginBottom);
+            // Layout units (a docked stage is only scaled, createModStageDock): only the last row needs getComputedStyle / getBoundingClientRect.
+            let height;
+            if (next) {
+                height = next.offsetTop - node.offsetTop;
+            } else {
+                const style = getComputedStyle(node);
+                const last = node.getBoundingClientRect(), k = last.width > 0 && Math.abs(last.width - node.offsetWidth) >= 1 ? node.offsetWidth / last.width : 1;
+                height = last.height * k + (parseFloat(style.marginBottom) || 0);
+            }
             const previous = heights.current.get(entries[i].key) || (entries[i].type === "turn" ? 54 : 100);
             // offsetTop rounds each edge separately: a spacer shift can change their difference by one pixel without resizing
             // the row. Do not feed that jitter back into the window (it would redraw it back and forth).
             if (height > 0 && Math.abs(height - previous) > 1) { heights.current.set(entries[i].key, height); changed = true; }
         }
         if (changed) {
+            heightsVersion.current++;
             // The spacers take the measured heights; at the end the list then lands on the end again.
             if (atEnd) pendingEnd.current = true;
             redraw(n => n + 1);
@@ -344,7 +769,7 @@ function GalBacklog(props) {
     React.useLayoutEffect(function () {
         const plate = bandRef.current;
         if (!plate) return;
-        const first = band.findIndex(Boolean), last = band.findLastIndex(Boolean);
+        const first = clip.range ? band.findIndex(Boolean) : -1, last = first < 0 ? -1 : band.findLastIndex(Boolean);
         if (first < 0) { plate.hidden = true; return; }
         const pad = parseFloat(getComputedStyle(plate.parentNode).paddingTop) || 0;
         const start = nodes.current.get(first), end = nodes.current.get(last);
@@ -363,7 +788,7 @@ function GalBacklog(props) {
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(function () {
                 if(!active||disposed)return;
-                if (width !== box.clientWidth) { width = box.clientWidth; heights.current.clear(); }
+                if (width !== box.clientWidth) { width = box.clientWidth; heights.current.clear(); heightsVersion.current++; }
                 // a drawn row that changed size (a face or a late voice control) is measured again, so the rows above the
                 // reader keep their place and the end stays followed
                 readViewport(); redraw(n => n + 1);
@@ -576,6 +1001,10 @@ function GalBacklog(props) {
 
 return {Backlog:GalBacklog,dispose(){
     if(disposed)return;disposed=true;const errors=[];
+    try{stopDirectionSignalWatch();}catch(error){errors.push(error);}
+    try{stopHistorySignalFallback?.();}catch(error){errors.push(error);}
+    epochListeners.clear();
+    invalidateCachedDirections(false);for(const sub of inFlightSubscribers)detachSubscriberTickets(sub);inFlightSubscribers.clear();activeMountGuards.clear();sealedDirectionScope=null;
     for(const cleanup of [...cleanups]){try{cleanup();}catch(error){errors.push(error);}}
     for(const [map,cancel] of [[timers,hostClearTimeout],[frames,hostCancelFrame]]){for(const id of map.keys()){try{cancel(id);}catch(error){errors.push(error);}}map.clear();}
     if(errors.length)throw new AggregateError(errors,'Backlog view cleanup failed');
