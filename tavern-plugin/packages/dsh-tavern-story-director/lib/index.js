@@ -85,22 +85,8 @@ export function apply(ctx) {
 
   async function readGuideQueue(gameId, state, latest) {
     if (!useSharedQueue) return inspectQueue(tavern, gameId, state.queue, latest)
-    const shared = await tavern.getGuideQueue({ gameId })
-    if (shared && !shared.pending.length && !shared.used.length && state.queue?.pending?.length && !latest?.generating) {
-      const legacy = await inspectQueue(tavern, gameId, state.queue, latest)
-      if (legacy.pending.length) {
-        try {
-          const migrated = await tavern.setGuideQueue({ gameId, items: legacy.pending })
-          const cleaned = { ...state }
-          delete cleaned.queue
-          await save(gameId, cleaned).catch(() => {})
-          return migrated
-        } catch {
-          return legacy
-        }
-      }
-    }
-    return shared || { used: [], pending: [], afterTurn: latest?.turn ?? 0 }
+    // Only the host can distinguish an absent queue from one the player cleared.
+    return tavern.getGuideQueue({ gameId })
   }
 
   function abortRun(gameId, run) {
@@ -246,6 +232,17 @@ export function apply(ctx) {
     let proposedQueue, lastEditSummary
     const worldbookChanges = []
     const recordUnique = (list, item) => { if (item && !list.includes(item)) list.push(item) }
+    async function reportGuideEdit(pending, summary, latest) {
+      proposedQueue = pending
+      lastEditSummary = summary
+      stream.update({ toolStatus: summary })
+      await publish(gameId, currentState, 'chat', latest)
+      return {
+        ok: true,
+        pendingCount: pending.length,
+        queue: pending.map((entry, idx) => ({ position: idx + 1, turn: latest.turn + idx + 1, text: entry }))
+      }
+    }
     const tools = [{
       name: 'get_guide',
       description: '查看当前待用的 Guide。传入 1-based position 时只返回对应那一条，不传则返回全部待用项（只读，不包含已用历史）。',
@@ -327,6 +324,26 @@ export function apply(ctx) {
           stream.update({ toolStatus: '剧情已推进，未写入队列' })
           return { ok: false, error: '讨论期间剧情已推进，请按最新进度重新安排' }
         }
+        if (useSharedQueue) {
+          // The workbench can edit the queue during this run. Submit the operation,
+          // never a replacement assembled from the director's earlier snapshot.
+          if (typeof tavern.editGuideQueue !== 'function') {
+            return { ok: false, error: '请更新 Tavern 后再通过侧边导演编辑共享 Guide 队列' }
+          }
+          const result = await tavern.editGuideQueue({ gameId, action, position, text, items })
+          taskSignal.throwIfAborted()
+          if (!result.ok) {
+            stream.update({ toolStatus: result.error })
+            return result
+          }
+          if (currentState.queue) {
+            const cleaned = { ...currentState }
+            delete cleaned.queue
+            currentState = await save(gameId, cleaned)
+          }
+          return reportGuideEdit(result.pending, result.summary, latest)
+        }
+        // Older hosts keep the queue entirely in the director's per-game data.
         const existing = await readGuideQueue(gameId, currentState, latest)
         const currentPending = existing.pending.slice()
         const rawItems = items !== undefined ? items : (typeof text === 'string' ? [text] : undefined)
@@ -373,28 +390,10 @@ export function apply(ctx) {
           stream.update({ toolStatus: 'Guide 队列校验失败' })
           return { ok: false, error: error.message }
         }
-        if (useSharedQueue) {
-          await tavern.setGuideQueue({ gameId, items: nextPending })
-          taskSignal.throwIfAborted()
-          if (currentState.queue) {
-            const cleaned = { ...currentState }
-            delete cleaned.queue
-            currentState = await save(gameId, cleaned)
-          }
-        } else {
-          const nextQueue = await updateQueue(gameId, currentState, latest, nextPending)
-          taskSignal.throwIfAborted()
-          currentState = await save(gameId, { ...currentState, queue: nextQueue })
-        }
-        proposedQueue = nextPending
-        lastEditSummary = summary
-        stream.update({ toolStatus: summary })
-        await publish(gameId, currentState, 'chat', latest)
-        return {
-          ok: true,
-          pendingCount: nextPending.length,
-          queue: nextPending.map((entry, idx) => ({ position: idx + 1, turn: latest.turn + idx + 1, text: entry }))
-        }
+        const nextQueue = await updateQueue(gameId, currentState, latest, nextPending)
+        taskSignal.throwIfAborted()
+        currentState = await save(gameId, { ...currentState, queue: nextQueue })
+        return reportGuideEdit(nextPending, summary, latest)
       }
     }]
     if (tavern.worldbook && typeof tavern.worldbook.listEntries === 'function') {

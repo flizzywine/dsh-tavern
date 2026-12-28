@@ -1405,6 +1405,12 @@ export function createTavernPluginApi(deps) {
       return await deps.setGuideQueue(game.sessionId, items, { expectedUsed })
     },
 
+    async editGuideQueue({ gameId, action, position, text, items } = {}) {
+      const game = await requireGame(gameId)
+      if (typeof deps.editGuideQueue !== 'function') throw new Error('当前 Tavern 不支持按操作编辑共享 Guide 队列')
+      return await deps.editGuideQueue(game.sessionId, { action, position, text, items })
+    },
+
     async savePluginData({ data } = {}) {
       const owner = ownerOf(this)
       if (!deps.pluginData) throw new Error('当前 Tavern 不支持插件数据')

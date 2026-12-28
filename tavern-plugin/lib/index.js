@@ -2313,6 +2313,7 @@ export async function apply(ctx, config) {
     getListTavernSessions: () => listTavernSessions,
     getGuideQueue: getGuideQueueForSession,
     setGuideQueue: setGuideQueueForSession,
+    editGuideQueue: editGuideQueueForSession,
     resolveDirectorGuideSection,
     notifyPluginTimeline: (...args) => notifyPluginTimeline(...args),
   })

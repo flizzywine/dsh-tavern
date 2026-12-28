@@ -239,7 +239,8 @@ class GuideQueueEditError extends Error {}
 export function createDirectorGuideQueues({ headerForSession, updateChat, pluginData, isGenerating }) {
   async function readQueue(chat) {
     if (!chat) return null
-    if (chat.directorGuideQueue) return chat.directorGuideQueue
+    // A saved empty queue is authoritative even if the old plugin still has pending items.
+    if (Object.hasOwn(chat, 'directorGuideQueue')) return chat.directorGuideQueue
     const legacy = await pluginData.readGame({ chatId: chat.id, owner: 'dsh-tavern-story-director' })
     return normalizeGuideQueue(legacy?.queue)
   }
