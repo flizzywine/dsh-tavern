@@ -31,10 +31,11 @@
             const wake = doc.createElement("button");
             wake.type = "button";
             wake.className = "dsh-tavern-immersive-wake";
-            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点框内任意位置，唤回工具栏";
+            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点底部，唤回工具栏";
             wake.setAttribute("aria-label", label);
-            wake.textContent = label;
-            // 教学层放在滚动容器内，框内起手也能滑动，轻点则不会误触下方的操作。
+            wake.setAttribute("data-hint", "");
+            const hintTimer = setTimeout(() => wake.removeAttribute("data-hint"), 2600);
+            // 提示放在滚动容器内，从底部起手也能滑动。淡出后让楼层操作重新接收点击。
             const guide = doc.createElement("div");
             guide.className = "dsh-tavern-immersive-guide";
             const scroller = root.querySelector("[data-conversation-scroll]");
@@ -76,7 +77,8 @@
                     root.appendChild(wake);
                     guide.remove();
                 }
-                wake.textContent = "";
+                clearTimeout(hintTimer);
+                wake.removeAttribute("data-hint");
                 showBars(true);
                 slideContents(header, -32);
                 const seat = root.querySelector("[data-composer-seat]");
@@ -94,7 +96,7 @@
                     target.closest('button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], [role="menu"], [role="dialog"], [data-composer-seat], img, video, audio, iframe')) return;
                 if (wake.hidden) showBars(false);
                 else {
-                    // 用提示框本身的范围接收轻点，滚动和楼层操作仍由正文处理。
+                    // 提示消失后仍按相同的底部范围唤回工具栏。
                     const box = wake.getBoundingClientRect();
                     if (event.clientY >= box.top && event.clientY <= box.bottom) reveal();
                 }
@@ -104,6 +106,7 @@
             root.addEventListener("click", onClick);
             showBars(false);
             return function () {
+                clearTimeout(hintTimer);
                 doc.defaultView.removeEventListener("pointerdown", onPointerDown, true);
                 root.removeEventListener("click", onClick);
                 wake.remove();

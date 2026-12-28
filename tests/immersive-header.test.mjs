@@ -74,24 +74,25 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   assert.equal(await header.isVisible(), false)
   assert.equal(await input.isVisible(), false)
   assert.equal(await top(), -436)
-  assert.match(await wake.textContent(), /框内任意位置/)
+  assert.equal(await wake.getAttribute('aria-label'), '轻点底部，唤回工具栏')
+  await wake.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)))
   const colors = await wake.evaluate(el => {
-    // 文字直接落在整片提示区，不加容易被当成单独按钮的内框。
-    const skin = (ink, surface, accent) => {
-      el.parentElement.style.cssText = `--fork-ink:${ink}; --fork-raised:${surface}; --fork-accent:${accent}`
-      const frame = getComputedStyle(el, '::before')
-      return [getComputedStyle(el).color, frame.backgroundColor, frame.borderColor]
+    const skin = (ink, surface) => {
+      el.parentElement.style.cssText = `--fork-ink:${ink}; --fork-surface:${surface}`
+      const button = getComputedStyle(el), hint = getComputedStyle(el, '::before')
+      return [hint.color, hint.opacity, button.backgroundColor, hint.backgroundColor, hint.borderStyle, hint.backdropFilter]
     }
-    return [el.childElementCount, skin('#111111', '#ffffff', '#337799'), skin('#eeeeee', '#222222', '#ffbb66')]
+    return [skin('#111111', '#ffffff'), skin('#eeeeee', '#222222')]
   })
-  assert.equal(colors[0], 0)
-  assert.deepEqual(colors[1].slice(0, 2), ['rgb(17, 17, 17)', 'rgb(255, 255, 255)'])
-  assert.deepEqual(colors[2].slice(0, 2), ['rgb(238, 238, 238)', 'rgb(34, 34, 34)'])
-  assert.notEqual(colors[1][2], colors[2][2])
-  assert.equal(await wake.evaluate(el => getComputedStyle(el, '::before').borderStyle), 'dashed')
+  const transparent = 'rgba(0, 0, 0, 0)'
+  assert.deepEqual(colors[0], ['rgb(17, 17, 17)', '0.9', transparent, transparent, 'none', 'none'])
+  assert.deepEqual(colors[1], ['rgb(238, 238, 238)', '0.9', transparent, transparent, 'none', 'none'])
   const box = await wake.boundingBox()
   assert.ok(box.width >= 380 && Math.abs(box.height - 844 / 6) < 1)
-  assert.ok(await wake.evaluate(el => parseFloat(getComputedStyle(el, '::before').width) > 360))
+  assert.deepEqual(await wake.evaluate(el => {
+    const hint = getComputedStyle(el, '::before')
+    return [hint.content, hint.fontSize, getComputedStyle(el).paddingBottom]
+  }), ['"轻点底部，唤回工具栏"', '13px', '18px'])
   await page.touchscreen.tap(35, 680)
   assert.equal(await header.isVisible(), false)
   const scroll = page.locator('[data-conversation-scroll]')
@@ -100,6 +101,14 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   await page.waitForFunction(() => document.querySelector('[data-conversation-scroll]').scrollTop > 436)
   assert.equal(await header.isVisible(), false)
   await scroll.evaluate(el => { el.scrollTop = 436 })
+  // 文字自行淡出，按钮恢复可点，底部空白处仍能唤回。
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.dsh-tavern-immersive-wake')
+    return getComputedStyle(el, '::before').opacity === '0' && getComputedStyle(el).pointerEvents === 'none'
+  }, null, { timeout: 4500 })
+  await page.locator('#edit').tap({ timeout: 2000 })
+  assert.equal(await page.locator('#edit').textContent(), '已点')
+  assert.equal(await header.isVisible(), false)
   await page.touchscreen.tap(30, 720)
   assert.deepEqual(await page.evaluate(() => document.getAnimations().filter(a => a.effect.getKeyframes()[0].translate)
     .map(a => a.effect.target.id || a.effect.target.tagName).sort()), ['BUTTON', 'stack'])
@@ -113,11 +122,8 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   assert.equal(await input.isVisible(), true)
   await page.touchscreen.tap(130, 380)
   assert.equal(await input.isVisible(), false)
-  assert.equal(await wake.textContent(), '')
-  assert.equal(await wake.evaluate(el => getComputedStyle(el, '::before').display), 'none')
-  await page.locator('#edit').tap({ timeout: 2000 })
-  assert.equal(await page.locator('#edit').textContent(), '已点')
-  assert.equal(await header.isVisible(), false)
+  assert.equal(await wake.getAttribute('data-hint'), null)
+  assert.equal(await wake.evaluate(el => getComputedStyle(el, '::before').opacity), '0')
   await scroll.evaluate(el => { el.scrollTop = el.scrollHeight })
   await page.touchscreen.tap(360, 720)
   await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
@@ -143,7 +149,12 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
     window.controller.enter()
   })
   assert.equal(await input.isVisible(), false)
-  assert.match(await wake.textContent(), /唤回工具栏/)
+  assert.equal(await wake.getAttribute('data-hint'), '')
+  assert.equal(await page.evaluate(() => document.getAnimations().length), 0)
+  await wake.tap()
+  assert.equal(await input.isVisible(), true)
+  await page.touchscreen.tap(130, 380)
+  assert.equal(await wake.getAttribute('data-hint'), null)
   await page.evaluate(() => window.controller.dispose())
   assert.equal(await wake.count(), 0)
   assert.equal(await input.isVisible(), true)
