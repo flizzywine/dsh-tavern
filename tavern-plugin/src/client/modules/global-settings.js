@@ -405,7 +405,6 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                     sw("experimentalSqliteStorage", (globalThis.__dshTavernT?.("globalSettings.134e97c8") ?? "新存档使用新版格式"), (globalThis.__dshTavernT?.("globalSettings.ece445b1") ?? "默认开启。新版格式更快更省空间。旧版本 DSH Tavern 打不开新版存档。关闭后，新建存档使用原格式。用下一行的「全部转回」可恢复已有新版存档。"), true),
                     h(ConversationStorageConversion, { modern }),
                     h(PromptTemplateSettingsEntry),
-                    h(ContextCompactionSettings, { initial: state.settings?.contextCompaction }),
                     agyDiagnostics?.installed ? h(Row, {
                         key: "antigravityDisableCompaction",
                         title: agyThresholdTitle,
@@ -428,6 +427,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                             : (globalThis.__dshTavernT?.("globalSettings.agyDiagnosticsUnavailable") ?? "当前无法确认宿主是否已加载 dsh-agy-link。"),
                         noteTone: "warn"
                     }) : null)),
+            h(ContextCompactionSettings, { initial: state.settings?.contextCompaction }),
             group(globalThis.__dshTavernI18n?.isZh?.() === false ? "About" : "关于", "",
                 card(h(Row, {
                     key: "tavernAbout",

@@ -2366,8 +2366,18 @@
 			// @include modules/desktop-directory.js
 			return h(React.Fragment, null, statusBridge, h(TavernErrorCenter), debugTargetDialog, offlineUpdateDialog, aboutDialog, collapsedSidebar, h("div", { className: "dsh-tavern-sidebar", style: { display: collapsed ? "none" : undefined, position: "relative", width: props.embedded ? "100%" : props.width + "px" } },
 				h("div", { className: "dsh-tavern-side-top" },
-					// 手机宽度整屏铺开时宿主的抽屉把手被盖住，右上角留酒馆自己的收回按钮（桌面端由 CSS 隐藏）。
-					collapsed ? null : h("button", { className: "dsh-tavern-side-collapse", title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), "aria-label": (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), onClick: function () { props.toggleSidebar(); } }, h("span", { "aria-hidden": "true" }, sidebarIcon("IconChevronLeftOutlineRegular", 14, "‹")), h("span", null, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
+					// 手机宽度整屏铺开时宿主的抽屉把手被盖住，右上角放组件库按钮收回侧栏（桌面端由 CSS 隐藏）。
+					collapsed ? null : h(tavernModernUi.TavernUiRoot, { className: "dsh-tavern-side-collapse-host" },
+						h(tavernModernUi.UI.Button, {
+							type: "button",
+							variant: "secondary",
+							size: "sm",
+							pill: true,
+							className: "dsh-tavern-side-collapse",
+							title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"),
+							"aria-label": (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"),
+							onClick: function () { props.toggleSidebar(); }
+						}, h(tavernModernUi.UI.Icon, { name: "chevron-left", size: 14 }), (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
 					h("div", { className: "dsh-tavern-side-head" }, h("div", { className: "dsh-tavern-side-brand dsh-tavern-lockup", role: "img", "aria-label": "DSH Tavern" }), props.embedded ? null : h("button", { className: "dsh-tavern-side-icon", title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), onClick: props.toggleSidebar }, sidebarIcon("IconPanelLeftOutlineRegular", 16, "◧"))),
 					),
                 h("input", { ref: fileRef, type: "file", multiple: true, accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) {
@@ -2542,6 +2552,37 @@
 				if (frame && frame.hasAttribute("data-sidebar-collapsed")) { sidebarWide = false; return; }
 				if (sidebarWide) { sidebarWide = false; ctx.layout.toggleSidebar(); }
 			}
+			// 移动端抽屉模式下点击左栏底部的「设置」入口（或从设置菜单项打开设置弹窗）时，立即收起左栏抽屉避免遮挡设置页。
+			ctx.effect(function () {
+				let checkTimer = 0;
+				function closeDrawerIfSettingsOpened() {
+					const frame = document.querySelector('[data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed])');
+					if (!frame) return;
+					if (document.querySelector('[data-shortcut-modal="settings"], [role="dialog"][aria-modal="true"]')) {
+						closeNarrowSidebar();
+					}
+				}
+				function onDocumentClick(event) {
+					const target = event && event.target && event.target.closest ? event.target : null;
+					if (!target) return;
+					const frame = document.querySelector('[data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed])');
+					if (!frame) return;
+					const settingsButton = target.closest('[data-slot="sidebar.settings"] button, [data-slot="settings.launcher"] button');
+					const menuItem = target.closest('[role="menuitem"]');
+					if (!settingsButton && !menuItem) return;
+					if (settingsButton && settingsButton.hasAttribute("data-signed-out")) {
+						closeNarrowSidebar();
+						return;
+					}
+					if (checkTimer) window.clearTimeout(checkTimer);
+					checkTimer = window.setTimeout(closeDrawerIfSettingsOpened, 0);
+				}
+				document.addEventListener("click", onDocumentClick, true);
+				return function () {
+					if (checkTimer) window.clearTimeout(checkTimer);
+					document.removeEventListener("click", onDocumentClick, true);
+				};
+			}, "dsh-tavern: close drawer on settings open");
 			ctx.effect(() => slots.inject("sidebar.workspaces", () => slots.register(
 				{ name: "sidebar.workspaces", priority: -1, children: { "tavern.sidebar.chrome": { kind: "list", scope: "root" } } },
 				function (props) { sidebarWide = Boolean(props.wide); return React.createElement(TavernSidebar, Object.assign({}, props, {

@@ -20,10 +20,16 @@ type RowProps = {
   children?: ReactNode
 }
 function Row({ title, help, helpLabel, note, noteRole, noteTone, className, children }: RowProps) {
-  return <SettingRow title={title} help={help} helpLabel={helpLabel || helpLabelFor(title)} className={className}>
-    {note ? <Text as="span" role={noteRole === null ? undefined : noteRole || 'status'} tone={noteTone === 'warn' ? 'warning' : 'secondary'}>{note}</Text> : null}
-    {children}
-  </SettingRow>
+  const noteNode = note ? (
+    <Text as="span" variant="caption" role={noteRole === null ? undefined : noteRole || 'status'} tone={noteTone === 'warn' ? 'warning' : 'secondary'}>
+      {note}
+    </Text>
+  ) : undefined
+  return (
+    <SettingRow title={title} description={noteNode} help={help} helpLabel={helpLabel || helpLabelFor(title)} className={className}>
+      {children}
+    </SettingRow>
+  )
 }
 
 type FieldProps = {
