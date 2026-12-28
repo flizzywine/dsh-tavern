@@ -5455,6 +5455,10 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
 }
 
 /* Start tab uses the same PanelPage and settings Sections as conversation settings. */
+/* Keep the settings Section border and radius on the same surface as the page. */
+.dsh-tavern-start {
+  --dsh-ui-surface: var(--dsh-ui-surface-lowest);
+}
 .dsh-tavern-start .dsh-tavern-start-grid {
   /* Extend the hit area into the Section gutter while keeping the icon aligned. */
   margin-inline: -10px;
@@ -5519,7 +5523,7 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   gap: 10px;
   border: var(--dsh-ui-hairline) solid var(--dsh-ui-border);
   border-radius: var(--dsh-ui-radius-xl);
-  background: var(--dsh-ui-bg);
+  background: var(--dsh-ui-surface);
   font-weight: 500;
 }
 .dsh-tavern-start-grid[data-layout="session"] > button:nth-child(odd):last-child {
