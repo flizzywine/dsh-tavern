@@ -5,6 +5,7 @@ import { createPluginHistoryPolicies } from '../tavern-plugin/lib/domain/plugin-
 import { createForegroundOrchestrationStrategies, createNativePlayOrchestrationStrategy } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 import { collectUncompactedStoryRounds } from '../tavern-plugin/lib/domain/chat-compaction.js'
+import { STORY_SUMMARY_NOTE } from '../tavern-plugin/lib/domain/story-compaction.js'
 
 function rows() {
   return [
@@ -25,6 +26,16 @@ function rows() {
 
 function textsOf(messages) {
   return messages.map(message => (message.content || []).map(block => block.text || '').join('\n'))
+}
+
+function legacySession(events) {
+  const list = events.map((event, seq) => ({ seq, ...event }))
+  const nodes = []
+  for (const event of list) {
+    if (event.surfaceOp === 'append') nodes.push(event.seq)
+    else if (event.surfaceOp?.op === 'replace') nodes.splice(nodes.indexOf(event.surfaceOp.startSeq), nodes.indexOf(event.surfaceOp.endSeq) - nodes.indexOf(event.surfaceOp.startSeq) + 1, event.seq)
+  }
+  return { id: 'session-legacy-window', events: list, surface: { nodes }, eventAt: seq => list.find(event => event.seq === Number(seq)) || null }
 }
 
 function compactedChat() {
@@ -99,6 +110,82 @@ test('历史窗口与宿主压缩的轮次口径一致：辅助脚本消息、�
   assert.equal(bothText.includes('正文二'), true)
 })
 
+test('历史窗口：附件用户行计入轮次，连续玩家输入同轮，空正文助手行不占轮', () => {
+  const messages = [
+    { role: 'user', turn: 1, messageUid: 'u1', text: '玩家一' },
+    { role: 'assistant', turn: 1, messageUid: 'a1', text: '正文一' },
+    { role: 'user', turn: 2, messageUid: 'u2a', text: '玩家二甲' },
+    { role: 'user', turn: 2, messageUid: 'u2b', text: '玩家二乙' },
+    { role: 'assistant', turn: 2, messageUid: 'a2empty', text: '<initvar>{"x":1}</initvar>' },
+    { role: 'assistant', turn: 2, messageUid: 'a2', text: '正文二' },
+    { role: 'user', turn: 3, messageUid: 'u3', text: '', inputAttachments: [{ type: 'file', name: 'note.txt' }] },
+    { role: 'assistant', turn: 3, messageUid: 'a3', text: '正文三' },
+    { role: 'user', turn: 4, messageUid: 'u4', text: '   ' },
+    { role: 'assistant', turn: 4, messageUid: 'a4', text: '   ' },
+  ]
+  const chat = { id: 'chat-rounds-attach', mode: 'story', messages }
+  assert.deepEqual(collectUncompactedStoryRounds(chat, 0).map(round => round.entries.map(entry => entry.row.messageUid)),
+    [['u1', 'a1'], ['u2a', 'u2b', 'a2'], ['u3', 'a3']])
+  const oneMessages = projectChatHistoryMessages({ chat, historyPolicy: { rounds: 1, includeSummary: true } })
+  const one = textsOf(oneMessages)
+  assert.equal(one.some(text => text.includes('正文三')), true)
+  assert.equal(one.some(text => text.includes('玩家二甲') || text.includes('正文二') || text.includes('正文一')), false)
+  assert.equal(oneMessages.some(message => message.role === 'user' && message.content.some(block => block.type === 'file' && block.name === 'note.txt')), true)
+  const two = textsOf(projectChatHistoryMessages({ chat, historyPolicy: { rounds: 2, includeSummary: true } })).join('\n')
+  assert.equal(two.includes('玩家二甲') && two.includes('玩家二乙') && two.includes('正文二'), true)
+  assert.equal(two.includes('正文一'), false)
+})
+
+test('历史窗口：旧会话压缩检查点隐藏摘要卷时仍按截断点计算轮次，不把已压缩旧轮放回原文', () => {
+  const chat = {
+    id: 'chat-legacy-window', mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'g0', text: '开场' },
+      { role: 'user', turn: 2, messageUid: 'u2', text: '第2轮输入' },
+      { role: 'assistant', turn: 2, messageUid: 'a2', text: '第2轮正文' },
+      { role: 'user', turn: 3, messageUid: 'u3', text: '第3轮输入' },
+      { role: 'assistant', turn: 3, messageUid: 'a3', text: '第3轮正文' },
+      { role: 'user', turn: 4, messageUid: 'u4', text: '第4轮输入' },
+      { role: 'assistant', turn: 4, messageUid: 'a4', text: '第4轮正文' },
+      { role: 'user', turn: 5, messageUid: 'u5', text: '第5轮输入' },
+      { role: 'assistant', turn: 5, messageUid: 'a5', text: '第5轮正文' },
+    ],
+  }
+  const events = [
+    { type: 'user/message', surfaceOp: 'append', data: { id: 'su2', role: 'user', content: [{ type: 'text', text: '第2轮输入' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 2, message: { id: 'sa2', role: 'assistant', content: [{ type: 'text', text: '第2轮正文' }], source: { kind: 'model' } } } },
+    { type: 'user/message', surfaceOp: 'append', data: { id: 'su3', role: 'user', content: [{ type: 'text', text: '第3轮输入' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 3, message: { id: 'sa3', role: 'assistant', content: [{ type: 'text', text: '第3轮正文' }], source: { kind: 'model' } } } },
+    { type: 'user/message', surfaceOp: 'append', data: { id: 'su4', role: 'user', content: [{ type: 'text', text: '第4轮输入' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 4, message: { id: 'sa4', role: 'assistant', content: [{ type: 'text', text: '第4轮正文' }], source: { kind: 'model' } } } },
+    { type: 'compaction/summary', data: { compactionId: 'cmp-legacy-window', shadowedSeqs: [0, 1, 2, 3, 4, 5] } },
+    {
+      type: 'user/message', surfaceOp: { op: 'replace', startSeq: 0, endSeq: 5 }, sourceEventSeqs: [0, 1, 2, 3, 4, 5],
+      data: {
+        id: 'cp-legacy-window', role: 'user', source: { kind: 'compact-checkpoint', compactionId: 'cmp-legacy-window' },
+        content: [
+          { type: 'text', text: '<compacted-summary>' },
+          { type: 'text', text: STORY_SUMMARY_NOTE },
+          { type: 'text', text: '【前情总览】\n第2轮发生的事。' },
+          { type: 'text', text: '<recent_transcript>\n最近 2 轮原文（未压缩，按时间顺序）\n\n[玩家]\n第3轮输入\n\n[正文]\n第3轮正文\n\n[玩家]\n第4轮输入\n\n[正文]\n第4轮正文\n</recent_transcript>' },
+          { type: 'text', text: '</compacted-summary>' },
+        ],
+      },
+    },
+  ]
+  const session = legacySession(events)
+  const hiddenOnly = textsOf(projectChatHistoryMessages({ chat, session, historyPolicy: { rounds: null, includeSummary: false } }))
+  assert.equal(hiddenOnly.some(text => text.includes('前情总览')), false)
+  assert.equal(hiddenOnly.some(text => text === '第2轮正文'), false, '摘要覆盖的旧轮不因隐藏摘要回到原文')
+  assert.equal(hiddenOnly.some(text => text === '第3轮正文'), true)
+  assert.equal(hiddenOnly.some(text => text === '第5轮正文'), true)
+  const lastOne = textsOf(projectChatHistoryMessages({ chat, session, historyPolicy: { rounds: 1, includeSummary: false } }))
+  assert.deepEqual(lastOne, ['第5轮输入', '第5轮正文'])
+  const withSummary = textsOf(projectChatHistoryMessages({ chat, session, historyPolicy: { rounds: 1, includeSummary: true } }))
+  assert.equal(withSummary[0].includes('前情总览'), true)
+  assert.equal(withSummary.length, 3)
+})
+
 test('上下文历史策略只接受按局的 rounds 与 includeSummary，缺省回退宿主', async t => {
   const errors = []
   const policies = createPluginHistoryPolicies({ allowed: async () => true, report: (_gameId, _owner, stage, error) => errors.push({ stage, error }) })
@@ -126,6 +213,12 @@ test('上下文历史策略只接受按局的 rounds 与 includeSummary，缺省
   assert.deepEqual(await policies.forGame('game-1'), { rounds: 0, includeSummary: true })
   response = () => ({})
   assert.equal(await policies.forGame('game-1'), null)
+  response = () => Object.create({ rounds: 0, includeSummary: false })
+  assert.equal(await policies.forGame('game-1'), null, '继承属性不是自有可枚举字段，按空对象回退宿主')
+  response = () => { const hidden = {}; Object.defineProperty(hidden, 'rounds', { value: 0 }); return hidden }
+  assert.equal(await policies.forGame('game-1'), null, '没有自有可枚举字段的对象按空对象回退宿主')
+  response = () => Object.assign(Object.create(null), { rounds: 1 })
+  assert.deepEqual(await policies.forGame('game-1'), { rounds: 1, includeSummary: true })
   for (const value of [
     { rounds: -1 }, { rounds: 1.5 }, { rounds: '2' }, { rounds: true }, { rounds: false }, { rounds: NaN },
     { rounds: Infinity }, { rounds: Number.MAX_SAFE_INTEGER + 1 }, { rounds: 0n }, { rounds: 1, includeSummary: 'no' },

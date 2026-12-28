@@ -2,14 +2,18 @@ import { bounded } from './plugin-callback.js'
 
 function normalize(result) {
   if (result == null) return null
-  if (typeof result !== 'object' || Array.isArray(result) || Object.keys(result).some(key => !['rounds', 'includeSummary'].includes(key))) {
+  const keys = result && typeof result === 'object' && !Array.isArray(result) ? Object.keys(result) : null
+  if (!keys || keys.some(key => key !== 'rounds' && key !== 'includeSummary')) {
     throw new TypeError('historyPolicy 需要返回 { rounds?, includeSummary? }')
   }
-  const rounds = result.rounds ?? null
+  if (keys.length === 0) return null
+  const roundsValue = Object.hasOwn(result, 'rounds') ? result.rounds : undefined
+  const summaryValue = Object.hasOwn(result, 'includeSummary') ? result.includeSummary : undefined
+  if (roundsValue === undefined && summaryValue === undefined) return null
+  const rounds = roundsValue ?? null
   if (rounds !== null && (!Number.isSafeInteger(rounds) || rounds < 0)) throw new TypeError('无效的上下文历史策略')
-  if (result.includeSummary !== undefined && typeof result.includeSummary !== 'boolean') throw new TypeError('无效的上下文历史策略')
-  if (result.rounds === undefined && result.includeSummary === undefined) return null
-  return { rounds, includeSummary: result.includeSummary !== false }
+  if (summaryValue !== undefined && typeof summaryValue !== 'boolean') throw new TypeError('无效的上下文历史策略')
+  return { rounds, includeSummary: summaryValue !== false }
 }
 
 export function createPluginHistoryPolicies({ allowed, report }) {
