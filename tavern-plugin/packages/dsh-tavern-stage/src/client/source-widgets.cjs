@@ -962,10 +962,10 @@ function useWidgetStage(props) {
     const local=React.useRef(new Map()), sid=String(props.sessionId || '');
     if (!local.current.has(sid)) {local.current.set(sid,{state:null,refs:new Map()});while (local.current.size>16) local.current.delete(local.current.keys().next().value);}
     const context=props.context || sessions()?.owner?.getWidgetContext(props.sessionId) || local.current.get(sid);
-    if (Object.hasOwn(context,'_sid') && context._sid!==sid) {context.state=null;context.refs?.clear?.();context.transcripts=new Set();context.historyTrackers=new Map();}
+    if (Object.hasOwn(context,'_sid') && context._sid!==sid) {context.state=null;context.refs?.clear?.();context.foldedTranscripts=new Set();context.historyTrackers=new Map();}
     if (!context.state && !context.refs?.size) context.historyTrackers?.clear?.();
     context._sid=sid;
-    context.transcripts ||= new Set();
+    context.foldedTranscripts ||= new Set();
     context.historyTrackers ||= new Map();
     const [,redraw]=React.useState(0), [geometry,setGeometry]=React.useState(null), [ready,setReady]=React.useState({}), [failed,setFailed]=React.useState({});
     // The phone's band in this layout (phoneModStageSize memory) and the last measured geometry (held while the box eases).
@@ -1218,7 +1218,7 @@ function useWidgetStage(props) {
                 : row.turn===props.turn ? line?.voice : line ? props.historyVoice?.(line) : null;
             const handle=voice ? 'voice:'+row.turn+':'+row.para : null;
             if (handle) voiceHandles.set(handle,()=>{props.onPause?.();voice.click?.();});
-            return {...row,...(handle?{voice:handle}:{}),...(value.modSource?{transcript:context.transcripts.has(row.id)}:{})};
+            return {...row,...(handle?{voice:handle}:{}),...(value.modSource?{transcript:row.form==='voice' && !context.foldedTranscripts.has(row.id)}:{})};
         });
         const mark=props.record?.entries?.find(entry=>entry.at===cursor.para)?.ops.map(op=>sourceMark(op,value.ref)).find(Boolean);
         const token=mark ? JSON.stringify([currentRow.sourceKey,props.record.token.generation,props.turn,cursor.para]) : value.eventToken;
@@ -1249,7 +1249,7 @@ function useWidgetStage(props) {
             if (data.action==='snapshot') {if (props.phoneSettings && calls.snapshot) void phoneModTakePhoto(()=>calls.snapshot(),props.phoneSettings.request,{chatId:props.chatId,branchId:props.source?.branchId || 'main',turn:cursor.turn,...(cursor.para>0?{para:cursor.para}:{})}).catch(error=>console.warn('[phone] FaceTime snapshot',error));return;}
             calls.command({...data,sessionId:props.sessionId,at:{turn:cursor.turn,para:cursor.para},name:source?.threads?.flatMap(thread=>thread.participants).find(person=>person.id===data.contactId)?.name});};
             settingsBridge.onPhoneVideo=(video,frame)=>calls.layout?.(video ? {...video,frame} : null);}
-        return {...value,key,source,voiceHandles,...phoneHandlers,...settingsBridge,onTranscript:id=>{if(!source?.messages.some(row=>row.id===id && row.form==='voice'))return;if(context.transcripts.has(id))context.transcripts.delete(id);else context.transcripts.add(id);redraw(n=>n+1);},event:token ? {token,para:mark?cursor.para:value.eventAt,side:mark?.side} : null,
+        return {...value,key,source,voiceHandles,...phoneHandlers,...settingsBridge,onTranscript:id=>{if(!source?.messages.some(row=>row.id===id && row.form==='voice'))return;if(context.foldedTranscripts.has(id))context.foldedTranscripts.delete(id);else context.foldedTranscripts.add(id);redraw(n=>n+1);},event:token ? {token,para:mark?cursor.para:value.eventAt,side:mark?.side} : null,
             identity:props.sessionId+':'+(props.source?.authorityEpoch || 0)+':'+(props.source?.branchId || '')+':'+key+':'+value.definition.contentIdentity,notifications:value.definition.document.presentation.notifications,
             fingerprint:JSON.stringify(value.state),performance:Boolean(value.performance)};
     });
