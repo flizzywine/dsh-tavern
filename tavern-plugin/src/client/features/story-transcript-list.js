@@ -42,6 +42,43 @@ function storyRowProjection(row, turn, view, storyView) {
 	return row.projection
 }
 
+function useStoryRowMedia(sessionId, projectionTurn, playView, streaming) {
+	const pluginMedia = typeof useTavernPluginMedia === 'function'
+		? useTavernPluginMedia(sessionId, projectionTurn, playView, streaming)
+		: { key: null, items: [] }
+	const pluginText = playView && typeof createTavernPluginTextContext === 'function'
+		? createTavernPluginTextContext({ items: pluginMedia.items, extras: [], sessionId, turn: projectionTurn, streaming })
+		: null
+	return { pluginMedia, pluginText }
+}
+
+function storyRowFrameOptions(props) {
+	return {
+		helperContext: props.helperView?.tavernHelper,
+		helperContextReader: function () {
+			const current = typeof liveTavernView !== 'undefined' && liveTavernView && typeof liveTavernView.getSnapshot === 'function'
+				? liveTavernView.getSnapshot(String(props.sessionId || '')).view : null
+			const currentRevision = Number(current && (current.storageRevision ?? (current.tavernHelper && current.tavernHelper.stateRevision)))
+			const fallbackRevision = Number(props.helperView && (props.helperView.storageRevision ?? (props.helperView.tavernHelper && props.helperView.tavernHelper.stateRevision)))
+			if (current && current.tavernHelper && !(Number.isSafeInteger(currentRevision) && Number.isSafeInteger(fallbackRevision) && currentRevision < fallbackRevision)) {
+				return current.tavernHelper
+			}
+			return (props.helperView && props.helperView.tavernHelper) || (current && current.tavernHelper)
+		},
+		frameSizing: props.helperView?.tavernRuntimePolicy?.frameSizing,
+		trustedCardMode: props.helperView?.tavernRuntimePolicy?.trustedCardMode !== false,
+		frameOwner: props.frameOwner,
+		executeSlash: props.executeSlash
+	}
+}
+
+function storyRowStatus(props, row, latest) {
+	return latest === true && !row.streaming && props.helperView?.statusBarPlacement === 'body'
+		&& typeof TavernPersistentStatusRuntime === 'function'
+		? React.createElement(TavernPersistentStatusRuntime, { sessionId: String(props.sessionId || ''), view: props.helperView, executeSlash: props.executeSlash, panels: 'status' })
+		: null
+}
+
 function storyRowAsyncHtmlFrameKeys(projection, options) {
 	if (!projection || typeof projectionPartsOf !== 'function' || typeof options.deferHtml === 'function') return []
 	const parts = projectionPartsOf(projection)
@@ -763,12 +800,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		// Hook 在 user/assistant 分支前调用；用户行传空会话，不建立媒体订阅。
 		const mediaSessionId = row.role === 'assistant' ? String(props.sessionId || '') : ''
 		const turnView = typeof useTavernTurnView === 'function' ? useTavernTurnView(mediaSessionId) : null
-		const pluginMedia = typeof useTavernPluginMedia === 'function'
-			? useTavernPluginMedia(mediaSessionId, projectionTurn, playView, row.streaming === true)
-			: { key: null, items: [] }
-		const pluginText = playView && typeof createTavernPluginTextContext === 'function'
-			? createTavernPluginTextContext({ items: pluginMedia.items, extras: [], sessionId: mediaSessionId, turn: projectionTurn, streaming: row.streaming === true })
-			: null
+		const { pluginMedia, pluginText } = useStoryRowMedia(mediaSessionId, projectionTurn, playView, row.streaming === true)
 		const projection = row.role === 'assistant' ? storyRowProjection(row, projectionTurn, props.view, props.storyView) : null
 		const trustedCardMode = props.helperView?.tavernRuntimePolicy?.trustedCardMode !== false
 		const handoff = handoffRef.current
@@ -888,21 +920,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			streaming: row.streaming === true,
 			codeLabels: labels.code,
 			plugin: pluginText,
-			helperContext: helper,
-			helperContextReader: function () {
-				const current = typeof liveTavernView !== 'undefined' && liveTavernView && typeof liveTavernView.getSnapshot === 'function'
-					? liveTavernView.getSnapshot(String(props.sessionId || '')).view : null
-				const currentRevision = Number(current && (current.storageRevision ?? (current.tavernHelper && current.tavernHelper.stateRevision)))
-				const fallbackRevision = Number(props.helperView && (props.helperView.storageRevision ?? (props.helperView.tavernHelper && props.helperView.tavernHelper.stateRevision)))
-				if (current && current.tavernHelper && !(Number.isSafeInteger(currentRevision) && Number.isSafeInteger(fallbackRevision) && currentRevision < fallbackRevision)) {
-					return current.tavernHelper
-				}
-				return (props.helperView && props.helperView.tavernHelper) || (current && current.tavernHelper)
-			},
-			frameSizing: props.helperView && props.helperView.tavernRuntimePolicy && props.helperView.tavernRuntimePolicy.frameSizing,
-			trustedCardMode: trustedCardMode,
-			frameOwner: props.frameOwner,
-			executeSlash: props.executeSlash,
+			...storyRowFrameOptions(props),
 			scriptLayer: scriptLayer,
 			eagerFrame: handoffActive || row.streaming === true || props.latest === true || (typeof tavernLatestProjectionTurn === 'function' && projectionTurn === tavernLatestProjectionTurn(props.view)),
 			deferHtml: deferHtml,
@@ -938,10 +956,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				return tavernStageBoundary(part.label, h(part.value, { key: part.modId, useChat: props.useChat, nativeTurn: typeof tavernDshTurnForStoryTurn === 'function' ? tavernDshTurnForStoryTurn(props.view, projectionTurn) : projectionTurn, input: tavernModClients.input(props.executeSlash, props.sessionId) }))
 			}) : null
 		const hasTurn = replyActions && playView && !row.streaming && row.key === 'turn:' + projectionTurn
-		const inlineStatus = props.latest === true && !row.streaming && props.helperView?.statusBarPlacement === 'body'
-			&& typeof TavernPersistentStatusRuntime === 'function'
-			? h(TavernPersistentStatusRuntime, { sessionId: String(props.sessionId || ''), view: props.helperView, executeSlash: props.executeSlash, panels: 'status' })
-			: null
+		const inlineStatus = storyRowStatus(props, row, props.latest)
 		const rowVisibility = props.helperView?.mvuVisibility || props.helperView?.tavernHelper?.mvuVisibility || null
 		const damperOutcome = props.showDamperStatus !== false && !row.greeting && typeof tavernDamperOutcomeForMessage === 'function'
 			? tavernDamperOutcomeForMessage(row.message)
@@ -1449,6 +1464,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		const generating = Boolean(props.partial || streamView?.regenInProgress || (transitionSnapshot && transitionSnapshot.regenPhase !== null) || (props.running && rows.at(-1)?.role === 'user'))
 		const rowWindow = useTavernStoryRowWindow(sessionId)
 		const [readerRoot, setReaderRoot] = React.useState(null)
+		const [readingKey, setReadingKey] = React.useState(null)
 		React.useEffect(() => {
 			function openReader(event) {
 				if (event.detail !== sessionId) return
@@ -1491,13 +1507,17 @@ function createTavernStoryTranscriptFeature(deps) {
 			return rowWindow.window.supported && row.role === 'assistant' && !row.streaming && row !== latest
 				&& Number(row.floorNo) > 0 && floorCount - Number(row.floorNo) >= 2
 		}
+		const readerOpen = readerRoot && readerRoot.querySelector('[data-conversation-session]')?.dataset.conversationSession === sessionId
 		const items = []
 		for (const node of placedNative.before) items.push(renderNativeNode(node))
 		for (let index = 0; index < rows.length; index++) {
 			const row = rows[index]
 			const rowTransition = rowTransitions ? (rowTransitions.get(index) || null) : null
 			const renderKey = row.requestId ? 'request:' + row.requestId : row.key
-			const deferred = windowed(row, index)
+			// The chat and reader share a retained iframe per message. Give it exactly
+			// one live home and keep the chat scroll anchor while the reader owns it.
+			const reading = readerOpen && readingKey === row.key
+			const deferred = reading || windowed(row, index)
 			let textLength = 0
 			if (deferred) {
 				textLength = lengths.get(row)
@@ -1507,7 +1527,7 @@ function createTavernStoryTranscriptFeature(deps) {
 					lengths.set(row, textLength)
 				}
 			}
-			if (deferred && (rowWindow.covered || !rowWindow.window.near(row.key))) {
+			if (deferred && (reading || rowWindow.covered || !rowWindow.window.near(row.key))) {
 				items.push(h(HeldStoryRow, {
 					key: renderKey, row, transcript, windowRef: rowWindow.window.refFor(row.key),
 					height: rowWindow.window.height(row.key, textLength)
@@ -1546,11 +1566,13 @@ function createTavernStoryTranscriptFeature(deps) {
 			items.push(h('div', { key: 'foreground-error', className: 'dsh-tavern-story-transcript-row dsh-tavern-story-error', role: 'alert' },
 				h('span', null, '\u26a0 ' + failure)))
 		}
-		if (readerRoot && readerRoot.querySelector('[data-conversation-session]')?.dataset.conversationSession === sessionId) {
+		if (readerOpen) {
 			items.push(h(TavernStoryReader, {
 				key: 'reader:' + sessionId, root: readerRoot, sessionId, rows, projectionView, storyView: props.view,
+				readingKey, setReadingKey, helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
+				loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 				running: props.running, failure, from: transcript?.from, loadOlder: props.loadOlder,
-				loading: props.loading, historyError: props.historyError, onClose: () => setReaderRoot(null)
+				loading: props.loading, historyError: props.historyError, onClose: () => { setReadingKey(null); setReaderRoot(null) }
 			}))
 		}
 		return h(React.Fragment, null, items)

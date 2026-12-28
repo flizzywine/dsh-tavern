@@ -13,23 +13,58 @@ function storyReaderFloors(rows) {
     return floors;
 }
 
-function storyReaderParagraphs(floor, projection) {
-    const paragraphs = [];
-    for (const input of floor.inputs) {
-        if (input.text) paragraphs.push({ player: true, text: input.text });
-    }
+// Let the chat projection resolve HTML, markers and illustration anchors before
+// typesetting the prose. Only plain paragraphs can break across columns.
+function storyReaderBlocks(props, floor, projection, turn, latest, pluginMedia, pluginText) {
+    const h = React.createElement, blocks = [];
     const row = floor.reply;
-    if (!row) return paragraphs;
-    const parts = projectionPartsOf(projection || { text: row.text });
-    for (const part of parts) {
-        if (part.kind !== "markdown") continue;
-        const segments = parseBubbles(layoutTavernProseText(part.text), row.streaming);
-        for (const line of galParagraphs([{ segments }])) {
-            const text = line.kind === "line" && line.name ? line.name + "：" + line.text : line.text;
-            if (text) paragraphs.push({ text });
-        }
+    let paragraph = 0;
+    function prose(text, player) {
+        if (!text) return;
+        blocks.push(h("p", { key: "p:" + paragraph, "data-paragraph": paragraph,
+            className: player ? "is-player" : undefined }, text));
+        paragraph++;
     }
-    return paragraphs;
+    function rich(node, id) {
+        if (node) blocks.push(h("div", { key: id, className: "dsh-reader-block", "data-reader-block": id,
+            "data-paragraph": paragraph }, node));
+    }
+    for (const input of floor.inputs) {
+        if (input.attachments?.length) rich(renderTavernUserAttachments(props, input.attachments, "end"), "input:" + input.key);
+        prose(input.text, true);
+    }
+    if (!row) return blocks;
+    function renderMarkdown(text, key) {
+        const segments = parseBubbles(layoutTavernProseText(text), row.streaming);
+        return h(React.Fragment, { key }, galParagraphs([{ segments }]).map((line, i) => {
+            const value = line.kind === "line" && line.name ? line.name + "：" + line.text : line.text;
+            // galPlain discards images. Use the host's URL checks and preview for these paragraphs.
+            if ((line.block || value).includes("![")) {
+                return h(TavernStoryMarkdown, { key: i, text: line.block || value, streaming: row.streaming });
+            }
+            return value;
+        }));
+    }
+    function append(nodes, prefix) {
+        React.Children.forEach(nodes, (node, i) => {
+            if (typeof node === "string") return prose(node);
+            if (!node) return;
+            const id = prefix + ":" + (node.key ?? i);
+            if (node.type === React.Fragment) append(node.props.children, id);
+            else rich(node, id);
+        });
+    }
+    append(renderTavernProjection(projection || { text: row.text }, {
+        ...storyRowFrameOptions(props), sessionId: props.sessionId, turn, streaming: row.streaming,
+        plugin: pluginText, eagerFrame: true, renderMarkdown
+    }), "reply");
+    for (const item of pluginMedia.items) {
+        if (!pluginText?.placed.has(item.id)) rich(h(TavernPluginMediaItem, {
+            item, sessionId: props.sessionId, turn
+        }), "media:" + item.id);
+    }
+    rich(storyRowStatus(props, row, latest), "status");
+    return blocks;
 }
 
 function storyReaderRead(key) {
@@ -61,34 +96,43 @@ function storyReaderColumns(el) {
     const count = Math.max(1, Math.round((el.scrollWidth - width) / stride) + 1);
     const left = el.getBoundingClientRect().left;
     const range = document.createRange();
-    function pageOf(node, offset) {
-        range.setStart(node, offset);
-        range.setEnd(node, offset + 1);
+    function pageOf(block, offset) {
+        if (block.hasAttribute("data-reader-block")) {
+            return Math.round((block.getBoundingClientRect().left - left) / stride);
+        }
+        const text = block.firstChild;
+        const at = Math.min(text.length - 1, offset);
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
         return Math.round((range.getBoundingClientRect().left - left - width / 2) / stride);
     }
     function locate(mark) {
-        const text = el.children[mark.paragraph]?.firstChild;
-        if (!text?.length) return 0;
-        return pageOf(text, Math.min(text.length - 1, mark.offset || 0));
+        // Paragraphs are numbered independently of late-arriving illustrations.
+        if (mark.paragraph === undefined || mark.start) return 0;
+        const block = mark.block && el.querySelector(':scope > [data-reader-block="' + CSS.escape(mark.block) + '"]');
+        const target = block || el.querySelector(':scope > p[data-paragraph="' + Number(mark.paragraph) + '"]') || el.lastElementChild;
+        return target ? pageOf(target, mark.offset || 0) : 0;
     }
     function bookmark(page) {
-        if (!page) return { paragraph: 0, offset: 0 };
+        // An illustration can arrive before the first paragraph after opening.
+        if (!page) return { paragraph: 0, offset: 0, start: true };
         let start = 0, end = el.children.length;
         while (start < end) {
             const mid = (start + end) >> 1;
-            const text = el.children[mid].firstChild;
-            if (pageOf(text, text.length - 1) < page) start = mid + 1;
+            if (pageOf(el.children[mid], Infinity) < page) start = mid + 1;
             else end = mid;
         }
-        const node = el.children[start]?.firstChild;
-        if (!node) return {};
-        let low = 0, high = node.length - 1;
+        const block = el.children[start];
+        if (!block) return {};
+        const paragraph = Number(block.dataset.paragraph);
+        if (block.dataset.readerBlock) return { paragraph, block: block.dataset.readerBlock, offset: 0 };
+        let low = 0, high = block.firstChild.length - 1;
         while (low < high) {
             const mid = (low + high) >> 1;
-            if (pageOf(node, mid) < page) low = mid + 1;
+            if (pageOf(block, mid) < page) low = mid + 1;
             else high = mid;
         }
-        return { paragraph: start, offset: low };
+        return { paragraph, offset: low };
     }
     return { stride, count, locate, bookmark };
 }
@@ -116,9 +160,19 @@ function TavernStoryReader(props) {
     const floor = floors[index] || { inputs: [] };
     const reply = floor.reply;
     const latest = index === floors.length - 1;
-    const projection = reply && storyRowProjection(reply, storyRowProjectionTurn(reply), props.projectionView, props.storyView);
-    const paragraphs = React.useMemo(() => storyReaderParagraphs(floor, projection), [floor, projection]);
     const [original, setOriginal] = React.useState(false);
+    const readingKey = original ? null : reply?.key ?? null;
+    const ready = props.readingKey === readingKey;
+    React.useLayoutEffect(() => { props.setReadingKey(readingKey); }, [readingKey]);
+    const projectionTurn = reply ? storyRowProjectionTurn(reply) : 0;
+    const projection = reply && storyRowProjection(reply, projectionTurn, props.projectionView, props.storyView);
+    const play = projectionTurn > 0 && (typeof isPlayMode !== "function" || isPlayMode(props.projectionView?.mode));
+    const extensions = useTavernUiExtensions();
+    const { pluginMedia, pluginText } = useStoryRowMedia(readingKey ? sessionId : "", projectionTurn, play, reply?.streaming === true);
+    const blocks = React.useMemo(() => ready && !original
+        ? storyReaderBlocks(props, floor, projection, projectionTurn, latest, pluginMedia, pluginText) : [],
+        [ready, original, floor, projection, latest, play, extensions, pluginMedia.items, props.helperView,
+            props.loadImage, props.renderFactorySlot, props.executeSlash, props.frameOwner]);
     const [settings, setSettings] = React.useState(false);
     const [writing, setWriting] = React.useState(false);
     const [pageInfo, setPageInfo] = React.useState({ page: 0, count: 1 });
@@ -139,7 +193,7 @@ function TavernStoryReader(props) {
     }
     function layout(target) {
         const el = columns.current;
-        if (!el || !el.offsetWidth || !el.offsetHeight) return;
+        if (!ready || !el || !el.offsetWidth || !el.offsetHeight) return;
         const grid = storyReaderColumns(el);
         const previous = position.current;
         const requested = target ?? (previous.key === floor.key ? grid.locate(previous) : 0);
@@ -163,14 +217,18 @@ function TavernStoryReader(props) {
         const box = el.parentElement;
         box.parentElement.querySelector(".is-leaving")?.remove();
         for (const animation of box.getAnimations()) animation.cancel();
-        // Only plain text is copied for the outgoing page. Live cards stay in chat.
+        const options = { duration: 210, easing: "cubic-bezier(.2,.65,.3,1)" };
+        const shift = n => ({ transform: "translateX(" + n * direction + "%)" });
+        const fade = prefs.style === "fade", cover = prefs.style === "cover";
+        // Cloning a live iframe would execute the card a second time.
+        if (el.querySelector("[data-reader-block]")) {
+            box.animate(fade ? [{ opacity: 0 }, { opacity: 1 }] : [shift(1), shift(0)], options);
+            return;
+        }
         const ghost = box.cloneNode(true);
         ghost.setAttribute("aria-hidden", "true");
         ghost.classList.add("is-leaving");
         box.after(ghost);
-        const options = { duration: 210, easing: "cubic-bezier(.2,.65,.3,1)" };
-        const shift = n => ({ transform: "translateX(" + n * direction + "%)" });
-        const fade = prefs.style === "fade", cover = prefs.style === "cover";
         const out = ghost.animate(fade ? [{ opacity: 1 }, { opacity: 0 }] : [shift(0), shift(cover && direction > 0 ? 0 : -1)], options);
         if (!fade && !(cover && direction < 0)) {
             box.style.zIndex = "1";
@@ -238,6 +296,7 @@ function TavernStoryReader(props) {
             isOpen: () => true, collapse: onClose });
         guard.sync();
         function keydown(e) {
+            if (e.target.closest?.("[data-reader-block]")) return;
             if (e.key === "Escape") actions.current.closeLayer();
             else if (columns.current && !seat?.contains(e.target) && ["ArrowLeft", "ArrowRight"].includes(e.key))
                 actions.current.turn(e.key === "ArrowLeft" ? -1 : 1);
@@ -283,6 +342,7 @@ function TavernStoryReader(props) {
     }, [running, writing]);
     React.useLayoutEffect(() => {
         if (original) {
+            if (!ready) return;
             const row = scroll.querySelector('[data-row-key="' + CSS.escape(reply?.key || floor.inputs[0]?.key || "") + '"]');
             if (row) scroll.scrollTop += row.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
             return;
@@ -307,14 +367,20 @@ function TavernStoryReader(props) {
             if (seat?.contains(document.activeElement)) document.activeElement.blur();
             surface.current?.style.removeProperty("bottom");
         };
-    }, [original, compose, writing]);
+    }, [original, ready, compose, writing]);
     React.useLayoutEffect(() => {
         const mark = position.current;
         // Prepending history renders the old floor once before go() commits the
         // previous one. Keep its last-page request until that floor is mounted.
         if (mark.target !== undefined && mark.key !== floor.key) return;
         layout(mark.target);
-    }, [floor, paragraphs, prefs.size, original]);
+        if (!ready || original) return;
+        const media = columns.current.querySelectorAll(":scope > [data-reader-block]");
+        if (!media.length) return;
+        const observer = new ResizeObserver(() => actions.current.layout());
+        for (const block of media) observer.observe(block);
+        return () => observer.disconnect();
+    }, [floor, blocks, prefs.size, original, ready]);
 
     function button(text, click, extra) {
         return h("button", { type: "button", onClick: click, ...extra }, text);
@@ -335,10 +401,10 @@ function TavernStoryReader(props) {
         "data-conversation-composer-overlay": "", "data-writing": compose || undefined },
         h("div", { className: "dsh-reader-top" }, exit,
             h("span", null, props.loading ? "加载中…" : props.historyError ? "加载失败" : latest && waiting ? "正在生成…" : label),
-            button("原貌", showOriginal, { title: "查看插图、状态栏和互动卡片" })),
+            button("原貌", showOriginal, { title: "查看对话原貌" })),
         h("div", { className: "dsh-reader-paper",
             onPointerDown(e) {
-                stroke.current = e.isPrimary && e.button === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+                stroke.current = !e.target.closest("[data-reader-block]") && e.isPrimary && e.button === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
                 if (stroke.current) e.currentTarget.setPointerCapture(e.pointerId);
             },
             onPointerCancel() { stroke.current = null; },
@@ -356,12 +422,14 @@ function TavernStoryReader(props) {
             }
         }, h("div", { className: "dsh-reader-sheet" },
             h("article", { ref: columns, style: { fontSize: prefs.size + "px" } },
-                paragraphs.length ? paragraphs.map((p, i) => h("p", { key: i, className: p.player ? "is-player" : undefined }, p.text))
-                    : h("p", null, waiting ? "等待回复…" : "本楼没有可分页的文字，点「原貌」查看完整内容。")))),
+                blocks.length ? h(React.Fragment, { key: floor.key }, blocks)
+                    : h("p", null, waiting ? "等待回复…" : "本楼暂无内容。")))),
         latest && props.failure ? button("发送失败 · 查看详情", showOriginal, { role: "alert" }) : null,
         h("div", { className: "dsh-reader-foot" },
             button("Aa", () => { setWriting(false); setSettings(!settings); }, { "aria-label": "阅读设置" }),
+            button("‹", () => turn(-1), { "aria-label": "上一页", disabled: !page && !index && !props.from }),
             button((page + 1) + " / " + count, () => { setWriting(false); setSettings(!settings); }, { "aria-label": "本楼页码" }),
+            button("›", () => turn(1), { "aria-label": "下一页", disabled: last }),
             button(writing ? "收起" : "回复", writing ? () => setWriting(false) : writeReply, { "aria-expanded": writing })),
         menu);
     return ReactDOM.createPortal(original ? raw : book, root);

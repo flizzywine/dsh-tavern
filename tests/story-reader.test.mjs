@@ -54,7 +54,21 @@ async function setup(t) {
     await browserReactScript(), 'const React=modules.react,ReactDOM=modules["react-dom"];',
     slice('modules/sidebar-start.js', 'const TAVERN_PHONE_PANEL_SELF_BACK_MS', 'function installTavernPhonePanelSwipe'),
     slice('features/story-transcript-list.js', 'function storyRowProjectionTurn', 'function storyRowAsyncHtmlFrameKeys'),
-    slice('ui/message-frame.js', 'function htmlPartHasPresentation', '// @include inline-fragment'),
+    slice('ui/message-frame.js', 'function htmlPartHasPresentation', 'function TavernScriptLayerMedia'),
+    slice('ui/message-frame.js', 'function renderTavernMessageImages', 'function tavernUserTextForTurn'),
+    source('inline-fragment.js'),
+    source('../../lib/domain/plugin-text-segments.js').split('export {')[0],
+    slice('features/plugin-extensions.js', 'function TavernPluginMediaItem', 'function TavernPluginActionButtons'),
+    `const bindTavernFontZoom=()=>()=>{},installTavernTextColors=()=>({dispose(){}}),findTavernQuoteRanges=()=>[];
+    const tavernUiExtensions={markers:()=>window.markers || []},useTavernUiExtensions=()=>{};
+    const tavernPluginAllowed=()=>true,tavernPluginBoundary=()=>React.Fragment;
+    const useTavernPluginMedia=(_,turn)=>({items:turn===1 ? window.images || [] : []});
+    const tavernPluginMediaUrl=(_,item)=>item.attachment;
+    const openSceneImagePreview=url=>window.preview=url;
+    function TavernMessageFrame(props) {
+      return React.createElement("iframe",{srcDoc:props.content,sandbox:props.trustedCardMode?undefined:"allow-scripts",
+        "data-turn":props.turn,"data-part":props.partIndex,"data-context":props.helperContextReader()?.stateRevision});
+    }`,
     withVoiceCues(source('bubble-line.cjs')), stageHelpersPageSource, stagePageSource, source('features/prose-layout.js'), reader,
     `const mount=modules["react-dom/client"].createRoot(document.querySelector("#mount"));
     const props={
@@ -67,7 +81,11 @@ async function setup(t) {
         {role:"assistant",key:"b",floorNo:2,absoluteIndex:2,text:"第二楼"}
       ],onClose(){mount.render(null)}
     };
-    window.render=patch=>mount.render(React.createElement(TavernStoryReader,Object.assign(props, patch)));
+    function Reader(p) {
+      const [readingKey,setReadingKey]=React.useState(null);
+      return React.createElement(TavernStoryReader,{...p,readingKey,setReadingKey});
+    }
+    window.render=patch=>mount.render(React.createElement(Reader,Object.assign(props, patch)));
     document.getElementById("send").onclick=()=>{
       const input=document.querySelector("textarea");
       render({running:true,rows:props.rows.concat({role:"user",key:"u",text:input.value},{role:"assistant",floorNo:3,key:"c",text:"新回复",streaming:true})});
@@ -82,10 +100,11 @@ async function setup(t) {
 const browser = { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 45000 }
 test('书页支持点按、横滑、跨楼、重排和续读，原貌沿用原来的卡片', browser, async t => {
   const page = await setup(t)
-  const pageNo = () => page.locator('.dsh-reader-foot button').nth(1).innerText()
+  const pageNo = () => page.getByLabel('本楼页码').innerText()
   const article = page.locator('.dsh-reader-sheet:not(.is-leaving) article')
   assert.match(await article.innerText(), /我推开书店的门。.*阿林：早安！/s)
-  assert.doesNotMatch(await article.innerText(), /互动|@bubble/)
+  assert.doesNotMatch(await article.innerText(), /@bubble/)
+  assert.equal(await article.getByRole('button', { name: '互动' }).count(), 1)
   const total = Number((await pageNo()).split('/')[1])
   assert.ok(total > 3)
   await page.touchscreen.tap(330, 300)
@@ -106,7 +125,7 @@ test('书页支持点按、横滑、跨楼、重排和续读，原貌沿用原�
   await page.touchscreen.tap(40, 300)
   assert.equal(await pageNo(), total + ' / ' + total)
   await page.setViewportSize({ width: 320, height: 660 })
-  await page.waitForFunction(n => +document.querySelector('.dsh-reader-foot button:nth-child(2)').innerText.split('/')[0] > n, total)
+  await page.waitForFunction(n => +document.querySelector('.dsh-reader-foot [aria-label="本楼页码"]').innerText.split('/')[0] > n, total)
   const resized = await pageNo()
   await page.getByLabel('退出阅读模式').click()
   await page.evaluate(() => window.render())
@@ -172,10 +191,110 @@ test('在窗口首楼右滑，加载更早的历史并停在前一楼末页', br
   })
   await page.touchscreen.tap(50, 300)
   await page.locator('.dsh-reader article').filter({ hasText: '前一楼的故事' }).waitFor()
-  const [current, count] = (await page.locator('.dsh-reader-foot button').nth(1).innerText()).split(' / ').map(Number)
+  const [current, count] = (await page.getByLabel('本楼页码').innerText()).split(' / ').map(Number)
   assert.ok(count > 1)
   assert.equal(current, count)
   await page.touchscreen.tap(320, 300)
   await page.locator('.dsh-reader-sheet:not(.is-leaving) article').filter({ hasText: '早安' }).waitFor()
-  assert.match(await page.locator('.dsh-reader-foot button').nth(1).innerText(), /^1 \//)
+  assert.match(await page.getByLabel('本楼页码').innerText(), /^1 \//)
+})
+
+test('阅读页保留段间插图、玩家附件和楼末图片，点图预览和编辑控件不会翻页', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const picture = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="88" height="60"/>')
+    window.images = [
+      { id: 'pic', kind: 'image', anchor: '书店开门', caption: '书店', attachment: picture },
+      { id: 'tail', kind: 'image', caption: '尾图', attachment: picture }
+    ]
+    window.render({
+      renderFactorySlot: (_, { images }) => React.createElement('img', { src: images[0].preview, alt: '附件' }),
+      rows: [
+        { role: 'user', key: 'player', attachments: [{ type: 'image', preview: picture }] },
+        { role: 'assistant', key: 'a', message: { turn: 1 }, projection: { parts: [
+          { kind: 'markdown', text: '书店开门。\n\n欢迎光临。' },
+          { kind: 'html', content: '<details><summary>选项</summary><input value="故事"></details>' }
+        ] } }
+      ]
+    })
+  })
+  const article = page.locator('.dsh-reader-sheet > article')
+  await article.getByAltText('尾图').waitFor()
+  assert.deepEqual(await article.locator(':scope > *').evaluateAll(nodes =>
+    nodes.map(n => n.querySelector('img')?.alt || n.innerText.trim())), ['附件', '书店开门。', '书店', '欢迎光临。', '选项', '尾图'])
+  await article.getByAltText('书店').tap()
+  assert.match(await page.evaluate(() => window.preview), /^data:image/)
+  await article.locator('summary').tap()
+  const input = article.locator('input')
+  await input.focus()
+  await input.press('End')
+  await input.press('ArrowLeft')
+  assert.equal(await input.evaluate(node => node.selectionStart), 1)
+  assert.equal(await page.locator('.dsh-reader-settings').count(), 0)
+  assert.equal(await page.getByLabel('本楼页码').innerText(), '1 / 1')
+})
+
+test('整页控件能滚动，动态增高后重排，翻页和续读定位到控件', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => window.render({ rows: [{ role: 'assistant', key: 'a', absoluteIndex: 1, projection: { parts: [
+    { kind: 'markdown', text: '前文。' },
+    { kind: 'html', content: '<section><img alt="插画"><button>进入</button></section>' },
+    { kind: 'markdown', text: '后文。' }
+  ] } }] }))
+  const block = page.locator('.dsh-reader-block')
+  const pageNo = page.getByLabel('本楼页码')
+  await block.waitFor()
+  assert.equal(await pageNo.innerText(), '1 / 1')
+  await block.locator('section').evaluate(node => { node.style.height = '1600px' })
+  await page.waitForFunction(() => document.querySelector('[aria-label="本楼页码"]').textContent === '1 / 3')
+  await page.getByLabel('下一页').click()
+  assert.equal(await pageNo.innerText(), '2 / 3')
+  assert.ok(await block.evaluate(node => node.scrollHeight > node.clientHeight && node.getClientRects().length === 1))
+  assert.ok(await block.evaluate(node => { node.scrollTop = 500; return node.scrollTop === 500 }))
+  await page.getByLabel('退出阅读模式').click()
+  await page.evaluate(() => window.render())
+  await block.locator('section').evaluate(node => { node.style.height = '1600px' })
+  await page.waitForFunction(() => document.querySelector('[aria-label="本楼页码"]').textContent === '2 / 3')
+  await page.getByLabel('下一页').click()
+  assert.equal(await pageNo.innerText(), '3 / 3')
+})
+
+test('受限卡片沿用原楼层、Helper 与沙箱，翻页动画不会复制 iframe', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => window.render({
+    helperView: { tavernRuntimePolicy: { trustedCardMode: false }, tavernHelper: { stateRevision: 8 } },
+    rows: [{ role: 'assistant', key: 'a', message: { turn: 7 }, projection: { parts: [
+      { kind: 'markdown', text: '开场。' },
+      { kind: 'html', content: '<button>互动</button>' },
+      { kind: 'markdown', text: '故事仍在继续。'.repeat(130) }
+    ] } }]
+  }))
+  const frame = page.locator('.dsh-reader iframe')
+  await frame.waitFor()
+  assert.deepEqual(await frame.evaluate(node => [node.sandbox.value, node.dataset.turn, node.dataset.part, node.dataset.context]),
+    ['allow-scripts', '7', '1', '8'])
+  await page.getByLabel('下一页').click()
+  assert.equal(await frame.count(), 1)
+  assert.match(await page.getByLabel('本楼页码').innerText(), /^2 \//)
+})
+
+test('只有图片和插件控件的楼层也能直接阅读，正文状态栏跟随最新回复', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    window.markers = [{ owner: 'test', pattern: /\[选书\]/g, render: ({ turn }) =>
+      React.createElement('button', { onClick: () => { window.chosen = turn } }, '选书') }]
+    window.TavernStoryMarkdown = ({ text }) => React.createElement('img', { alt: text, width: 100, height: 80 })
+    window.TavernPersistentStatusRuntime = ({ panels }) => React.createElement('output', null, panels)
+    window.render({ helperView: { statusBarPlacement: 'body' }, rows: [
+      { role: 'assistant', key: 'a', message: { turn: 2 }, projection: { parts: [
+        { kind: 'markdown', text: '![封面](cover.png)\n\n[选书]' }
+      ] } }
+    ] })
+  })
+  const article = page.locator('.dsh-reader-sheet > article')
+  await article.getByAltText('![封面](cover.png)').waitFor()
+  await article.getByRole('button', { name: '选书' }).tap()
+  assert.equal(await page.evaluate(() => window.chosen), 2)
+  assert.equal(await article.locator('output').innerText(), 'status')
+  assert.doesNotMatch(await article.innerText(), /本楼暂无内容|\[选书\]/)
 })
