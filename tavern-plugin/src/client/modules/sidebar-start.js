@@ -5,20 +5,57 @@ function useTavernHeaderItems() {
 	return value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT;
 }
 
+// Keep the header and tab strip monochrome. Unknown extensions retain their registered icon.
+const TAVERN_LAUNCHER_ICONS = new Map([
+  ['dsh-tavern:status', 'tavernStatus'],
+  ['dsh-tavern:conversation-settings', 'sessionSettings'],
+  ['dsh-tavern:cards', 'characterCards'],
+  ['dsh-tavern:worldbooks', 'worldBooks'],
+  ['dsh-tavern:presets', 'presets'],
+  ['dsh-tavern:player-personas', 'personas'],
+  ['dsh-tavern:guide-library', 'guideLibrary'],
+  ['dsh-tavern:card-memory', 'cardMemory'],
+  ['dsh-tavern:regex-library', 'regexLibrary'],
+  ['dsh-tavern:resources', 'scriptLibrary'],
+  ['dsh-tavern:skills', 'skillLibrary'],
+  ['dsh-tavern:bubbles', 'stageSettings'],
+  ['dsh-asset-library:library', 'stageAssets'],
+  ['dsh-tavern:stage-config', 'stageEngine'],
+  ['tavern-plugin:dsh-tavern-fate-dice:fate-dice', 'fateDice'],
+  ['tavern-plugin:dsh-tavern-narrative-damper:narrative-damper', 'narrativeDamper'],
+  ['tavern-plugin:dsh-tavern-plot-compass:plot-compass', 'plotCompass'],
+  ['tavern-plugin:dsh-tavern-story-director:director', 'storyDirector'],
+  ['tavern-plugin:dsh-tavern-pure-writer:white-glove', 'whiteGlove'],
+  ['dsh-tavern:transfer', 'importExport'],
+  ['files', 'files'],
+  ['dsh-tavern:card-scripts', 'cardScripts'],
+  ['dsh-tavern:attachment-preview', 'attachmentPreview'],
+  ['sidechat', 'sideChat'],
+  ['clues', 'clueCollection'],
+  ['dsh-tavern:appearance', 'appearance'],
+]);
+
+function tavernLauncherIcon(option) {
+  const name = TAVERN_LAUNCHER_ICONS.get(option.id);
+  if (name && tavernModernUi?.UI?.Icon) {
+    return React.createElement(tavernModernUi.UI.Icon, { name, size: 22 });
+  }
+  return tavernStartIcon(option.id, option, 22);
+}
+
 function TavernStartCards(props) {
 	if (typeof useTavernLocale === "function") useTavernLocale();
 	const tr = typeof tavernTranslateText === "function" ? tavernTranslateText : (s => s);
 	const { newTabOptions, onNewTab } = props;
 	const h = React.createElement;
 	const groups = tavernStartGroups(newTabOptions, props.pluginGroups);
-	const css = `.dsh-tavern-start{box-sizing:border-box;padding:18px 16px 24px;overflow:auto;min-height:0;width:100%;color:var(--dsw-alias-label-primary);container-type:inline-size}.dsh-tavern-start section+section{margin-top:22px}.dsh-tavern-start h3{font-size:12px;font-weight:500;color:var(--dsw-alias-label-tertiary);margin:0 2px 8px}.dsh-tavern-start-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,104px),1fr));gap:8px}.dsh-tavern-start-card{appearance:none;font:inherit;font-size:13px;color:inherit;background:var(--dsw-specific-input-major,#fff);border:1px solid var(--dsw-alias-border-l2,#ddd);border-radius:12px;min-width:0;min-height:88px;padding:14px 8px 12px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;cursor:pointer;transition:border-color 140ms ease,transform 140ms ease,box-shadow 140ms ease}.dsh-tavern-start-card:hover:not(:disabled){border-color:var(--dsh-tavern-accent-border);box-shadow:0 4px 14px rgba(0,0,0,.06);transform:translateY(-1px)}.dsh-tavern-start-card:active:not(:disabled){transform:none}.dsh-tavern-start-card:focus-visible{outline:2px solid var(--dsh-tavern-accent);outline-offset:2px}.dsh-tavern-start-card:disabled{filter:var(--fk-current-dim, grayscale(1));cursor:default}.dsh-tavern-start-icon{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--dsh-tavern-accent-soft);color:var(--dsh-tavern-accent)}.dsh-tavern-start-icon svg{width:20px;height:20px}.dsh-tavern-start-label{text-align:center;line-height:1.4;overflow-wrap:anywhere}:root[data-dsh-motion="reduced"] .dsh-tavern-start-card{transition:none}:root[data-dsh-motion="reduced"] .dsh-tavern-start-card:hover:not(:disabled){transform:none}@container(max-width:260px){.dsh-tavern-start-grid{gap:6px}.dsh-tavern-start-card{font-size:12px;padding:10px 6px;min-height:76px}}`;
-	return h('div', { className: 'dsh-tavern-start' }, h('style', null, css), groups.map(([title, options], index) => {
+	return h('div', { className: 'dsh-tavern-start' }, groups.map(([title, options], index) => {
 		if (!options.length) return null;
 		const displayTitle = tr(title);
 		return h('section', { key: index + ':' + title, 'aria-label': displayTitle }, h('h3', null, displayTitle), h('div', { className: 'dsh-tavern-start-grid' }, options.map(option => {
 			const displayLabel = tr(option.label);
 			return h('button', { key: option.id, type: 'button', className: 'dsh-tavern-start-card', disabled: option.disabled === true, title: displayLabel, onClick: () => onNewTab(option.id) },
-				h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernStartIcon(option.id, option)),
+				h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernLauncherIcon(option)),
 				h('span', { className: 'dsh-tavern-start-label' }, displayLabel));
 		})));
 	}));

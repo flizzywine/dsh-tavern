@@ -1,0 +1,34 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import * as UI from '@dsh-tavern/ui'
+import { JSDOM } from 'jsdom'
+
+const source = name => readFileSync(new URL('../tavern-plugin/src/client/modules/' + name + '.js', import.meta.url), 'utf8')
+const { icons, cards } = runInNewContext(
+  source('start-catalog') + '\n' + source('sidebar-start').split('function registerTavernStartPage')[0] +
+    '\n({ icons: TAVERN_LAUNCHER_ICONS, cards: TavernStartCards })',
+  { React, tavernModernUi: { UI } },
+)
+
+test('Start uses all color icons by tab ID, preserving extension icons and tab actions', () => {
+  assert.deepEqual([...icons.values()].sort(), [...UI.tavernIconNames].sort())
+  const options = [...icons.keys()].map(id => ({ id, label: 'Translated ' + id }))
+  options.push({ id: 'third-party', label: 'Extra', disabled: true, icon: () => React.createElement('i', { id: 'extra-icon' }) })
+  const opened = []
+  const tree = cards({ newTabOptions: options, onNewTab: id => opened.push(id) })
+  const dom = new JSDOM(renderToStaticMarkup(tree))
+  try {
+    const doc = dom.window.document
+    assert.equal(doc.querySelectorAll('.dsh-tavern-start-icon svg[width="22"]').length, icons.size)
+    assert.ok(doc.querySelector('button:disabled #extra-icon'))
+    const buttons = React.Children.toArray(tree.props.children).flatMap(section => section.props.children[1].props.children)
+    buttons.find(button => button.props.title === 'Translated dsh-tavern:transfer').props.onClick()
+    assert.deepEqual(opened, ['dsh-tavern:transfer'])
+  } finally {
+    dom.window.close()
+  }
+})
