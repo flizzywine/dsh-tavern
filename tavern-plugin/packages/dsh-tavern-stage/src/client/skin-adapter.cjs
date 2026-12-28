@@ -438,6 +438,7 @@ function stageSkinArt(document, files, entry = '') {
     if (box) {
         const [w,h]=size(box.images.plain,box.scale), [x,y,bw,bh]=box.body, [left,right,middle]=box.text, cue=Array.isArray(box.cue) ? box.cue : [0,0,0];
         marks['data-fk-skin-art']='box';
+        if (box.opacity !== undefined) tokens['--art-box-opacity']=String(box.opacity);
         Object.assign(tokens,{'--art-img-w':String(w),'--art-img-h':String(h),'--art-body-x':String(x),'--art-body-y':String(y),'--art-body-w':String(bw),'--art-body-h':String(bh),
             '--art-bottom':String(box.bottom),'--art-text-l':String(left),'--art-text-r':String(right),'--art-text-y':String(middle),'--art-font':String(box.font),
             '--art-lines':String(box.lines),'--art-cue-x':String(cue[0]),'--art-cue-y':String(cue[1]),'--art-cue-h':String(cue[2]),'--art-rise':String(box.rise || 0)});
