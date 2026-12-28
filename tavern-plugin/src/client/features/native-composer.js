@@ -166,9 +166,11 @@ function createNativeComposer() {
         const phrases = nativeComposerQuickItems(quick.phrases, 12);
         const request = ++serial;
         const labels = nativeComposerLabels(projection);
+        const pane = root.ownerDocument?.querySelector("[data-conversation-scroll]");
         const message = {
             type: "open", request, text, dark, accent, sendMotion: typeof tavernSendMotion !== "undefined" && tavernSendMotion.enabled(),
             sendLayout: true, labels,
+            followTail: Boolean(pane && pane.scrollTop > 0 && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 2),
             sendOverlay: !labels.length && !snapshot.attachmentIds.length && snapshot.phase === "plain",
             characters, suggestions, phrases,
             caret: last?.rev === snapshot.draftRev ? last.caret : text.length,

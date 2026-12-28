@@ -1160,10 +1160,12 @@ test('原生气泡到达时仍为临时行，等待正式行绘制再释放，�
   assert.equal(steps.hidden, 0)
 })
 
-for (const native of [true, false]) {
-  test(`APK ${native ? '原生' : 'WebView'} 滚动长文贴底发送，先用输入框大小移动，再在真实楼层展开`, async t => {
+for (const mode of ['原生', '旧版原生', 'WebView']) {
+  const native = mode !== 'WebView'
+  test(`APK ${mode} 滚动长文贴底发送，先用输入框大小移动，再在真实楼层展开`, async t => {
     const page = await open(t)
-    const result = await page.evaluate(async native => {
+    const result = await page.evaluate(async mode => {
+      const native = mode !== 'WebView'
       window.DshTavernNative = {}
       const text = '车厢里的灯一盏接一盏亮了。\n'.repeat(40).trim()
       const root = input.editor.getRootElement()
@@ -1176,12 +1178,16 @@ for (const native of [true, false]) {
       const { left, top, width, height } = root.getBoundingClientRect()
       const sent = []
       const bridge = { request: 8, post: (type, data) => sent.push({ type, ...data }) }
-      motion.arm('s', input, native ? 'native' : 'click', { left, top, width, height, viewportWidth: innerWidth, bridge })
+      motion.arm('s', input, native ? 'native' : 'click', { left, top, width, height, viewportWidth: innerWidth, bridge, scheduledReveal: mode === '原生' })
       root.replaceChildren()
       card.style.height = '48px'
       const add = () => {
         const row = mount('long', 's', text)
         row.style.cssText = 'width:255px;line-height:24px;white-space:pre-wrap;bottom:0'
+        const body = document.createElement('div')
+        body.className = 'dsh-tavern-story-body'
+        body.append(row.firstChild)
+        row.append(body)
         return row
       }
       const row = add()
@@ -1191,47 +1197,61 @@ for (const native of [true, false]) {
       const frames = []
       if (native) {
         frames.push(sent[0])
-        motion.finishNative(8)
+        if (mode === '旧版原生') motion.finishNative(8)
       } else {
         const [travel] = layer.getAnimations()
         travel.pause()
         for (const p of [0, .45, 1]) {
           travel.currentTime = p * travel.effect.getTiming().duration
           const bounds = layer.getBoundingClientRect()
-          frames.push({ top: bounds.top, width: bounds.width, height: bounds.height, hidden: getComputedStyle(row).visibility })
+          frames.push({ top: bounds.top, width: bounds.width, height: bounds.height, hidden: getComputedStyle(row).opacity })
         }
         travel.finish()
         await travel.finished
       }
-      const [open] = row.getAnimations().filter(a => a.effect.getKeyframes()[0].clipPath)
-      open.pause()
-      open.currentTime = 0
-      const first = getComputedStyle(row).clipPath
-      const visible = getComputedStyle(row).visibility
-      open.currentTime = 50
-      const mid = getComputedStyle(row).clipPath
+      const parts = row.getAnimations({ subtree: true })
+      const open = parts.find(a => a.effect.getKeyframes()[0].opacity != null)
+      const delay = open.effect.getTiming().delay
+      const sample = ms => {
+        for (const part of parts) {
+          part.pause()
+          part.currentTime = delay + ms
+        }
+        return { height: row.getBoundingClientRect().height, width: row.getBoundingClientRect().width, opacity: Number(getComputedStyle(row).opacity),
+          textWidth: row.firstChild.getBoundingClientRect().width / row.firstChild.offsetWidth,
+          text: row.firstChild.getBoundingClientRect().height / row.firstChild.offsetHeight }
+      }
+      const full = row.offsetHeight, first = sample(0), mid = sample(50)
       row.remove()
       const saved = add()
       await Promise.resolve()
-      const [continued] = saved.getAnimations()
+      const continued = saved.getAnimations().find(a => a.effect.getKeyframes()[0].opacity != null)
       const resumed = continued.currentTime
-      continued.finish()
+      for (const part of saved.getAnimations({ subtree: true })) part.finish()
       await continued.finished
-      return { frames, top, width, height, first, mid, visible, resumed, sent,
-        clip: getComputedStyle(saved).clipPath, restored: getComputedStyle(saved).visibility,
-        hidden: document.querySelectorAll('[data-dsh-send-handoff],.dsh-tavern-send-flight').length }
-    }, native)
+      return { frames, top, width, height, first, mid, full, delay, resumed, sent,
+        clip: getComputedStyle(saved).transform, restored: getComputedStyle(saved).visibility,
+        hidden: document.querySelectorAll('[data-dsh-send-handoff],[data-dsh-send-opening],.dsh-tavern-send-flight').length }
+    }, mode)
     for (const frame of result.frames) {
       assert.equal(frame.height, result.height)
       assert.equal(frame.width, result.width)
-      if (!native) assert.equal(frame.hidden, 'hidden')
+      if (!native) assert.equal(frame.hidden, '0')
     }
     assert.ok(result.frames.at(-1).top >= 0 && result.frames.at(-1).top < result.top - 40)
     if (native) assert.deepEqual(result.sent.map(m => m.type), ['sendTarget', 'sendRelease'])
-    assert.match(result.first, /^inset\(/)
-    assert.notEqual(result.first, result.mid)
-    assert.equal(result.visible, 'visible')
-    assert.equal(result.resumed, 50)
+    if (mode === '原生') {
+      assert.ok(result.sent[0].scheduled)
+      assert.equal(result.sent[0].travelMs, result.delay)
+    }
+    assert.equal(result.delay > 0, mode !== '旧版原生')
+    assert.ok(Math.abs(result.first.width - result.width) < 1)
+    assert.ok(Math.abs(result.mid.textWidth - 1) < .005)
+    assert.ok(Math.abs(result.first.height - result.height) < 1)
+    assert.ok(result.first.height < result.mid.height && result.mid.height < result.full)
+    assert.ok(Math.abs(result.mid.text - 1) < .005, '文字不随气泡拉伸')
+    assert.ok(result.mid.opacity > 0 && result.mid.opacity < 1)
+    assert.equal(result.resumed, result.delay + 50)
     assert.equal(result.clip, 'none')
     assert.equal(result.restored, 'visible')
     assert.equal(result.hidden, 0)
@@ -1265,7 +1285,7 @@ test('APK WebView 长文等待楼层时先移出输入框，目标晚到不中�
     const row = mount('slow', 's', text)
     row.style.whiteSpace = 'pre-wrap'
     await Promise.resolve()
-    const flight = layer.getAnimations()[0]
+    const flight = layer.getAnimations().find(a => a.effect.getKeyframes()[0].translate)
     flight.pause()
     flight.currentTime = 0
     const resumed = layer.getBoundingClientRect().top

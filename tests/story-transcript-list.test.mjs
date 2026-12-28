@@ -995,3 +995,24 @@ test('旧尾部是玩家输入时，发送回声、落盘和正文到达均保�
 	assert.equal(bubbles()[0], oldBubble)
 	assert.equal(bubbles()[1], newBubble)
 })
+
+test('APK 在待发送玩家行出现时预留回复高度，开始生成沿用同一占位，取消则释放', async t => {
+	const page = createPage(t)
+	page.dom.window.DshTavernNative = {}
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const transcript = story([{ role: 'assistant', greeting: true, turn: 1, text: '开场' }])
+	const pending = [{ requestId: 'accepted', text: '沿河向前走。'.repeat(60) }]
+	const render = (pendingInputs, running = false) => React.createElement(feature.StoryTranscriptList, {
+		transcript, view: { mode: 'story' }, sessionId: 'reserve', pendingInputs, running
+	})
+	const root = await mount(page, render(pending))
+	const placeholder = () => document.querySelector('[data-story-transition="gen-waiting"]')
+	assert.equal(placeholder().style.visibility, 'hidden')
+	await act(async () => root.render(render([])))
+	assert.equal(placeholder(), null)
+	await act(async () => root.render(render(pending)))
+	const reserved = placeholder()
+	await act(async () => root.render(render(pending, true)))
+	assert.equal(placeholder(), reserved)
+	assert.equal(placeholder().style.visibility, '')
+})
