@@ -425,6 +425,12 @@ test('无身份插件不可设置历史策略，授权全局插件按对局生�
   assert.deepEqual(await resolve('own'), { rounds: 0, includeSummary: false })
   assert.equal(await resolve('other'), null)
   assert.equal(await resolve('timeout'), null)
+  const staleCalls = []
+  const stale = Object.assign(Object.create(api.service), { ctx: { fiber: { name: 'stale-history' } } })
+  const revokeStale = stale.historyPolicy({ resolve: () => { staleCalls.push(1); return { rounds: 9 } } })
+  assert.deepEqual(await resolve('own'), { rounds: 0, includeSummary: false })
+  assert.equal(staleCalls.length, 0, '未生效的注册既不被调用，也不参与冲突')
+  revokeStale()
   const secondOwner = 'second-history'
   identities.set(secondOwner, { runtimeName: secondOwner, origin: 'global' })
   const second = Object.assign(Object.create(api.service), { ctx: { fiber: { name: secondOwner } } })
@@ -434,6 +440,28 @@ test('无身份插件不可设置历史策略，授权全局插件按对局生�
   revoke()
   assert.equal(await resolve('own'), null)
   assert.equal(await resolve('timeout'), null)
+})
+
+test('历史策略与压缩策略独立注册、独立解析，同一插件可同时声明', async () => {
+  const owner = 'both-policies'
+  const identities = new Map([[owner, { runtimeName: owner, origin: 'global' }]])
+  const api = createTavernPluginApi({
+    runningUserPlugins: identities, resolveGame: async sessionId => ({ sessionId }), logger: { warn() {} },
+  })
+  const caller = Object.assign(Object.create(api.service), { ctx: { fiber: { name: owner } } })
+  const revokeCompaction = caller.compactionPolicy({ resolve: () => ({ foreground: { mode: 'off' } }) })
+  const revokeHistory = caller.historyPolicy({ resolve: ({ gameId }) => gameId === 'hidden' ? { rounds: 0, includeSummary: false } : null })
+  assert.deepEqual(await api.compactionPolicies.forGame('hidden'), { foreground: { mode: 'off' } })
+  assert.deepEqual(await api.historyPolicies.forGame('hidden'), { rounds: 0, includeSummary: false })
+  assert.equal(await api.historyPolicies.forGame('open'), null)
+  revokeHistory()
+  assert.equal(await api.historyPolicies.forGame('hidden'), null, '注销历史策略不影响压缩策略')
+  assert.deepEqual(await api.compactionPolicies.forGame('hidden'), { foreground: { mode: 'off' } })
+  const revokeHistoryAgain = caller.historyPolicy({ resolve: () => ({ includeSummary: false }) })
+  revokeCompaction()
+  assert.equal(await api.compactionPolicies.forGame('hidden'), null, '注销压缩策略不影响历史策略')
+  assert.deepEqual(await api.historyPolicies.forGame('hidden'), { rounds: null, includeSummary: false })
+  revokeHistoryAgain()
 })
 
 test('插件 Guide 与本局手动 Guide 一起进入正文、候选和舞台；卸载后移除', { skip: !cordis }, async t => {

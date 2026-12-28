@@ -4,6 +4,7 @@ import { selectRecentHistoryRounds } from '../tavern-plugin/lib/domain/history-w
 import { createPluginHistoryPolicies } from '../tavern-plugin/lib/domain/plugin-history-policy.js'
 import { createForegroundOrchestrationStrategies, createNativePlayOrchestrationStrategy } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { collectUncompactedStoryRounds } from '../tavern-plugin/lib/domain/chat-compaction.js'
 
 function rows() {
   return [
@@ -56,6 +57,48 @@ test('历史窗口按完整轮次保留：开场白成轮、未配对输入忽�
   assert.deepEqual(selectRecentHistoryRounds([{ role: 'assistant', text: '开场白' }], 0), [])
 })
 
+test('历史窗口与宿主压缩的轮次口径一致：辅助脚本消息、空正文和连续正文不误占或另起一轮', () => {
+  const withHelper = [
+    { role: 'assistant', greeting: true, turn: 1, messageUid: 'g0', text: '开场白' },
+    { role: 'user', turn: 2, messageUid: 'u2', text: '玩家二' },
+    { role: 'assistant', turn: 2, messageUid: 'a2', text: '正文二' },
+    { role: 'user', turn: 3, messageUid: 'u3', text: '玩家三' },
+    { role: 'assistant', turn: 3, messageUid: 'a3', text: '正文三' },
+    { role: 'tavern-helper', tavernRole: 'assistant', turn: 3, messageUid: 'h3', text: '辅助脚本消息' },
+    { role: 'assistant', turn: 3, messageUid: 'a3b', text: '<initvar>{"x":1}</initvar>' },
+  ]
+  const helperChat = { id: 'chat-rounds-helper', mode: 'story', messages: withHelper }
+  assert.deepEqual(collectUncompactedStoryRounds(helperChat, 0).map(round => round.entries.map(entry => entry.row.messageUid)),
+    [['g0'], ['u2', 'a2'], ['u3', 'a3', 'h3']])
+  const lastRound = textsOf(projectChatHistoryMessages({ chat: helperChat, historyPolicy: { rounds: 1, includeSummary: true } }))
+  assert.equal(lastRound.some(text => text.includes('玩家三')), true)
+  assert.equal(lastRound.some(text => text.includes('正文三')), true)
+  assert.equal(lastRound.some(text => text.includes('辅助脚本消息')), true)
+  assert.equal(lastRound.some(text => text.includes('玩家二') || text.includes('正文二') || text.includes('开场白')), false)
+  const lastTwo = textsOf(projectChatHistoryMessages({ chat: helperChat, historyPolicy: { rounds: 2, includeSummary: true } }))
+  const lastTwoText = lastTwo.join('\n')
+  assert.equal(lastTwoText.includes('玩家二') && lastTwoText.includes('正文二'), true)
+  assert.equal(lastTwoText.includes('开场白'), false)
+
+  const consecutive = [
+    { role: 'user', turn: 1, messageUid: 'u1', text: '玩家一' },
+    { role: 'assistant', turn: 1, messageUid: 'a1', text: '正文一' },
+    { role: 'assistant', turn: 1, messageUid: 'a1b', text: '补充正文' },
+    { role: 'user', turn: 2, messageUid: 'u2', text: '玩家二' },
+    { role: 'assistant', turn: 2, messageUid: 'a2', text: '正文二' },
+  ]
+  const consecutiveChat = { id: 'chat-rounds-consecutive', mode: 'story', messages: consecutive }
+  assert.deepEqual(collectUncompactedStoryRounds(consecutiveChat, 0).map(round => round.entries.map(entry => entry.row.messageUid)),
+    [['u1', 'a1', 'a1b'], ['u2', 'a2']])
+  const newest = textsOf(projectChatHistoryMessages({ chat: consecutiveChat, historyPolicy: { rounds: 1, includeSummary: true } }))
+  assert.equal(newest.some(text => text.includes('正文二')), true)
+  assert.equal(newest.some(text => text.includes('玩家一') || text.includes('正文一') || text.includes('补充正文')), false)
+  const both = textsOf(projectChatHistoryMessages({ chat: consecutiveChat, historyPolicy: { rounds: 2, includeSummary: true } }))
+  const bothText = both.join('\n')
+  assert.equal(bothText.includes('玩家一') && bothText.includes('正文一') && bothText.includes('补充正文'), true)
+  assert.equal(bothText.includes('正文二'), true)
+})
+
 test('上下文历史策略只接受按局的 rounds 与 includeSummary，缺省回退宿主', async t => {
   const errors = []
   const policies = createPluginHistoryPolicies({ allowed: async () => true, report: (_gameId, _owner, stage, error) => errors.push({ stage, error }) })
@@ -73,9 +116,21 @@ test('上下文历史策略只接受按局的 rounds 与 includeSummary，缺省
   assert.deepEqual(await policies.forGame('game-1'), { rounds: 3, includeSummary: true })
   response = () => ({ includeSummary: false })
   assert.deepEqual(await policies.forGame('game-1'), { rounds: null, includeSummary: false })
+  response = () => ({ rounds: null, includeSummary: false })
+  assert.deepEqual(await policies.forGame('game-1'), { rounds: null, includeSummary: false })
+  response = () => ({ rounds: undefined, includeSummary: false })
+  assert.deepEqual(await policies.forGame('game-1'), { rounds: null, includeSummary: false })
+  response = () => ({ includeSummary: true })
+  assert.deepEqual(await policies.forGame('game-1'), { rounds: null, includeSummary: true })
+  response = () => ({ rounds: 0, includeSummary: undefined })
+  assert.deepEqual(await policies.forGame('game-1'), { rounds: 0, includeSummary: true })
   response = () => ({})
   assert.equal(await policies.forGame('game-1'), null)
-  for (const value of [{ rounds: -1 }, { rounds: 1.5 }, { rounds: '2' }, { rounds: 1, includeSummary: 'no' }, { rounds: 1, extra: true }, [], 'off']) {
+  for (const value of [
+    { rounds: -1 }, { rounds: 1.5 }, { rounds: '2' }, { rounds: true }, { rounds: false }, { rounds: NaN },
+    { rounds: Infinity }, { rounds: Number.MAX_SAFE_INTEGER + 1 }, { rounds: 0n }, { rounds: 1, includeSummary: 'no' },
+    { rounds: 1, includeSummary: null }, { rounds: 1, includeSummary: 0 }, { rounds: 1, extra: true }, [], 'off', () => {}
+  ]) {
     response = () => value
     assert.equal(await policies.forGame('game-1'), null)
     assert.equal(errors.at(-1).stage, '上下文历史策略')
@@ -107,6 +162,7 @@ test('正文投影：窗口只裁旧轮原文及该轮附带资料，保留本�
 
 test('正文投影：窗口只数摘要截断点之后的原文轮次，includeSummary 可单独隐藏旧摘要卷', () => {
   const chat = compactedChat()
+  const snapshot = structuredClone(chat)
   const withSummary = textsOf(projectChatHistoryMessages({ chat, historyPolicy: { rounds: 1, includeSummary: true } }))
   assert.equal(withSummary.some(t => t.includes('摘要卷二')), true)
   assert.equal(withSummary.some(t => t.includes('正文四')), true)
@@ -127,6 +183,9 @@ test('正文投影：窗口只数摘要截断点之后的原文轮次，includeS
   assert.equal(hostDefault.some(t => t.includes('正文三')), true)
   assert.equal(hostDefault.some(t => t.includes('正文四')), true)
   assert.equal(chat.compaction.volumes[0].text.includes('摘要卷二'), true, '投影不改写摘要存档')
+  assert.deepEqual(projectChatHistoryMessages({ chat }), projectChatHistoryMessages({ chat, historyPolicy: null }))
+  assert.deepEqual(projectChatHistoryMessages({ chat, historyPolicy: null }), projectChatHistoryMessages({ chat, historyPolicy: { rounds: null, includeSummary: true } }))
+  assert.deepEqual(chat, snapshot, '投影不改写对话、压缩记录或存档')
 })
 
 test('正文投影：重生成先排除目标旧正文和配对输入，再数最近 R 轮', () => {
@@ -218,51 +277,162 @@ test('单轮多步冻结历史策略，下一回合重新取值；每回合实�
   const text3 = textsOf(req3.messages).join('\n')
   assert.equal(text3.includes('正文四') && text3.includes('正文五') && text3.includes('玩家六'), true)
   assert.equal(text3.includes('正文三') || text3.includes('正文二') || text3.includes('开场白'), false)
+
+  // 重新生成同一回合（步号重置为 1）必须重新读取策略，而不是沿用上一回合冻结的值
+  const regenInput = { role: 'user', content: [{ type: 'text', text: '玩家六' }], id: 'regen-6', source: { kind: 'plugin:dsh-tavern-regen', regenerationId: 'regen-6' } }
+  chat = {
+    id: 'chat-policy-strategy', mode: 'story',
+    regenInProgress: true,
+    regenRecovery: { id: 'regen-6', targetMessageUid: 'a6-committed', unansweredTail: false },
+    messages: [
+      ...rows().filter(row => !row.placeholder),
+      { role: 'user', turn: 5, messageUid: 'u5-committed', text: '玩家五' },
+      { role: 'assistant', turn: 5, messageUid: 'a5-committed', text: '正文五' },
+      { role: 'user', turn: 6, messageUid: 'u6-committed', text: '玩家六' },
+      { role: 'assistant', turn: 6, messageUid: 'a6-committed', text: '正文六' },
+    ],
+  }
+  await strategies.prepareStep({
+    sessionId: 'session-policy', chat,
+    payload: { turn: 6, step: 1, messages: [regenInput], agent: { session } },
+    decision: { kind: 'enter', messages: [regenInput] },
+    requestId: 'rpc-6',
+  })
+  assert.equal(calls.length, 3, '重新生成同一回合时重新读取策略')
+  const regenRequest = strategies.projectRequest({
+    sessionId: 'session-policy', provider: 'anthropic', model: 'claude-sonnet-4-5',
+    messages: [
+      { role: 'system', content: [{ type: 'text', text: '系统提示' }], id: 'sys-6', source: { kind: 'system-prompt' } },
+      regenInput,
+    ],
+  })
+  assert.ok(regenRequest)
+  const regenText = textsOf(regenRequest.messages).join('\n')
+  assert.equal(regenText.includes('正文四') && regenText.includes('玩家四'), true)
+  assert.equal(regenText.includes('正文五') && regenText.includes('玩家五'), true)
+  assert.equal(regenText.includes('玩家六') && regenText.includes('系统提示'), true)
+  assert.equal(regenText.includes('正文三') || regenText.includes('正文二') || regenText.includes('开场白'), false)
+  assert.equal(regenText.includes('正文六'), false, '重新生成的目标旧正文不得进入请求')
 })
 
-test('纯净写作正文请求同样按历史策略裁剪并隐藏摘要，保留本轮输入与固定段', async () => {
-  const calls = []
-  const chat = {
-    id: 'chat-policy-pure', mode: 'story', requestMode: 'dsh',
-    messages: rows().filter(row => !row.placeholder),
-  }
-  const session = { id: 'session-policy-pure', events: [], append() {} }
-  const strategy = createNativePlayOrchestrationStrategy({
-    modeFor: async () => 'story',
-    filterMessages: messages => messages,
-    resolvePreset: async () => null,
-    prepareTurn: async ({ userText }) => ({
-      frame: {
-        frameId: 'frame-pure', turn: 5,
-        userInput: { sourceText: userText, projectedText: userText },
-        contributions: [], source: {},
+test('纯净写作正文请求同样按历史策略裁剪并隐藏摘要，保留本轮输入、固定段与插件注入', async () => {
+  for (const policy of [{ rounds: 1, includeSummary: false, keepsLastRound: true }, { rounds: 0, includeSummary: false, keepsLastRound: false }]) {
+    const calls = []
+    const chat = {
+      ...compactedChat(),
+      id: 'chat-policy-pure-' + policy.rounds, mode: 'story', requestMode: 'dsh',
+    }
+    const snapshot = structuredClone(chat)
+    const session = { id: 'session-policy-pure', events: [], append() {} }
+    const strategy = createNativePlayOrchestrationStrategy({
+      modeFor: async () => 'story',
+      filterMessages: messages => messages,
+      resolvePreset: async () => null,
+      prepareTurn: async ({ userText }) => ({
+        frame: {
+          frameId: 'frame-pure', turn: 5,
+          userInput: { sourceText: userText, projectedText: userText },
+          contributions: [{ text: '插件注入的固定段', source: { stage: 'plugin', plugin: 'memory' } }], source: {},
+        },
+      }),
+      recordFrame() {},
+      resolveHistoryPolicy: async input => {
+        calls.push(input)
+        return { rounds: policy.rounds, includeSummary: policy.includeSummary }
       },
-    }),
+      writingPreparation: {
+        forGame: async () => ({ keepSubmitStory: false }),
+        prepare: async () => ({ material: '', skills: [] }),
+      },
+    })
+    const player = { role: 'user', content: [{ type: 'text', text: '玩家五' }], id: 'pure-input-5', source: { kind: 'user' } }
+    const decision = await strategy.prepareStep({
+      sessionId: 'session-policy-pure', chat,
+      payload: { agent: { session }, turn: 5, step: 1, messages: [player] },
+      decision: { kind: 'enter', messages: [player] },
+      requestId: 'pure-rpc-5',
+    })
+    assert.equal(calls.length, 1)
+    assert.deepEqual(calls[0], { gameId: 'session-policy-pure' })
+    const request = await strategy.prepareWritingRequest({
+      sessionId: 'session-policy-pure', provider: 'test', model: 'test-model',
+      system: '', messages: decision.messages, tools: [],
+    })
+    const texts = textsOf(request.messages)
+    assert.equal(request.system.includes('插件注入的固定段'), true)
+    assert.equal(texts.some(text => text.includes('玩家五')), true)
+    assert.equal(texts.some(text => text.includes('摘要卷二')), false, '纯净写作同样隐藏已有摘要卷')
+    assert.equal(texts.some(text => text.includes('正文三') || text.includes('正文二') || text.includes('三轮资料') || text.includes('开场白')), false)
+    assert.equal(texts.some(text => text.includes('正文四')), policy.keepsLastRound)
+    assert.deepEqual(chat, snapshot, '纯净写作投影不改写对话与压缩记录')
+  }
+})
+
+test('非剧情/剧本模式不读取历史策略，既有请求组装路径不受影响', async () => {
+  let resolved = 0
+  const strategy = createNativePlayOrchestrationStrategy({
+    modeFor: async () => 'card',
+    filterMessages: messages => messages,
+    prepareTurn: async () => ({ text: '' }),
     recordFrame() {},
-    resolveHistoryPolicy: async input => {
-      calls.push(input)
-      return { rounds: 1, includeSummary: false }
-    },
-    writingPreparation: {
-      forGame: async () => ({ keepSubmitStory: false }),
-      prepare: async () => ({ material: '', skills: [] }),
-    },
+    resolveHistoryPolicy: async () => { resolved += 1; return { rounds: 0, includeSummary: false } },
   })
-  const player = { role: 'user', content: [{ type: 'text', text: '玩家五' }], id: 'pure-input-5', source: { kind: 'user' } }
-  const decision = await strategy.prepareStep({
-    sessionId: 'session-policy-pure', chat,
-    payload: { agent: { session }, turn: 5, step: 1, messages: [player] },
-    decision: { kind: 'enter', messages: [player] },
-    requestId: 'pure-rpc-5',
+  const input = { role: 'user', content: [{ type: 'text', text: '整理一下' }], id: 'card-in', source: { kind: 'user' } }
+  const session = { id: 'session-card', events: [], surface: { nodes: [] } }
+  const entered = await strategy.prepareStep({
+    sessionId: 'session-card', chat: { id: 'chat-card', mode: 'card', messages: [] },
+    payload: { turn: 1, step: 1, messages: [input], agent: { session } },
+    decision: { kind: 'enter', messages: [input] },
+    requestId: 'rpc-card',
   })
-  assert.equal(calls.length, 1)
-  assert.deepEqual(calls[0], { gameId: 'session-policy-pure' })
-  const request = await strategy.prepareWritingRequest({
-    sessionId: 'session-policy-pure', provider: 'test', model: 'test-model',
-    system: '', messages: decision.messages, tools: [],
-  })
-  const texts = textsOf(request.messages)
-  assert.equal(texts.some(text => text.includes('玩家五')), true)
-  assert.equal(texts.some(text => text.includes('正文四')), true)
-  assert.equal(texts.some(text => text.includes('正文三') || text.includes('正文二') || text.includes('三轮资料')), false)
+  assert.equal(resolved, 0)
+  assert.equal(entered.kind, 'enter')
+  assert.equal(strategy.projectRequest({ sessionId: 'session-card', messages: [input] }), null)
+})
+
+test('历史策略读取失败时只告警并按宿主默认继续，正文历史保持完整', async () => {
+  const originalWarn = console.warn
+  const warnings = []
+  console.warn = (...args) => { warnings.push(args.join(' ')) }
+  try {
+    const session = { id: 'session-policy-throw', events: [], surface: { nodes: [] } }
+    const frame = {
+      kind: 'foreground', frameId: 'frame-throw', turn: 5,
+      userInput: { sourceText: '玩家五', projectedText: '玩家五' }, contributions: [], source: {},
+    }
+    const strategy = createNativePlayOrchestrationStrategy({
+      modeFor: async () => 'story',
+      filterMessages: messages => messages,
+      resolvePreset: async () => null,
+      prepareTurn: async () => ({ frame }),
+      appendFrame: ({ messages }) => ({ messages, receipt: { appended: true } }),
+      recordFrame() {},
+      visibleTools: async () => [],
+      resolveHistoryPolicy: async () => { throw new Error('policy down') },
+    })
+    const input = { role: 'user', content: [{ type: 'text', text: '玩家五' }], id: 'throw-input-5', source: { kind: 'user' } }
+    await strategy.prepareStep({
+      sessionId: 'session-policy-throw', chat: { id: 'chat-policy-throw', mode: 'story', messages: rows() },
+      payload: { turn: 5, step: 1, messages: [input], agent: { session } },
+      decision: { kind: 'enter', messages: [input] },
+      requestId: 'throw-rpc-5',
+    })
+    const request = strategy.projectRequest({
+      sessionId: 'session-policy-throw', provider: 'anthropic', model: 'claude-sonnet-4-5',
+      messages: [
+        { role: 'system', content: [{ type: 'text', text: '系统提示' }], id: 'sys-throw', source: { kind: 'system-prompt' } },
+        input,
+      ],
+    })
+    assert.ok(request)
+    const text = textsOf(request.messages).join('\n')
+    assert.equal(text.includes('开场白'), true)
+    assert.equal(text.includes('正文二'), true)
+    assert.equal(text.includes('正文三'), true)
+    assert.equal(text.includes('正文四'), true)
+    assert.equal(text.includes('玩家五'), true)
+    assert.equal(warnings.some(line => line.includes('读取上下文历史策略失败') && line.includes('policy down')), true)
+  } finally {
+    console.warn = originalWarn
+  }
 })
