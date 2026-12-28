@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Icon, Popover, SelectionBar, Stack } from '@dsh-tavern/ui'
+import { Alert, Button, Dropdown, Icon, Popover, SelectionBar, Stack } from '@dsh-tavern/ui'
 import { command, errorText, type StoryRowLike } from './adapter'
 import { TurnActionPanel, type ChatActions, type TurnAction } from './TurnActionBar'
 import { CompactionStatusBannerUi, type CompactionStatusBannerUiProps } from './CompactionNodes'
@@ -234,6 +234,7 @@ export function ComposerMoreMenuUi({
           side="top"
           align="end"
           label={label}
+          contentClassName="dt-menu-popover"
           trigger={
             <Button
               size="sm"
@@ -254,7 +255,7 @@ export function ComposerMoreMenuUi({
         >
           <div
             data-dsh-card-stage-scheme={stageScheme}
-            className="dsh-tavern-more-menu-inline"
+            className="dt-menu-list"
             role="menu"
             onKeyDown={onMenuKeyDown}
             onClick={(event) => {
@@ -350,44 +351,27 @@ export function ChatComposerDock(props: ComposerProps) {
         <Button size="sm" disabled={!canRevise} onClick={() => open({ kind: 'regen' })}>
           重新生成正文
         </Button>
-        <ComposerMoreMenuUi label="更多" onToggle={onTool}>
-          <Stack gap={4}>
-            <Button
-              role="menuitem"
-              variant="ghost"
-              disabled={!canRevise}
-              onClick={() => assistant && open({ kind: 'edit', row: assistant, revision })}
-            >
-              编辑正文
-            </Button>
-            <Button
-              role="menuitem"
-              variant="ghost"
-              danger
-              disabled={!canRevise}
-              onClick={() => assistant && open({ kind: 'rollback', row: assistant })}
-            >
-              回退本轮
-            </Button>
-            <Button
-              role="menuitem"
-              variant="ghost"
-              danger
-              disabled={disabled || !tail || revision == null}
-              onClick={props.onDelete}
-            >
-              批量删除消息
-            </Button>
-            <Button
-              role="menuitem"
-              variant="ghost"
-              disabled={disabled || !tail}
-              onClick={() => void compact()}
-            >
-              压缩上下文
-            </Button>
-          </Stack>
-        </ComposerMoreMenuUi>
+        <Dropdown
+          size="sm"
+          variant="secondary"
+          side="top"
+          align="end"
+          dense
+          label="更多"
+          onOpenChange={onTool}
+          items={[
+            { id: 'edit', label: '编辑正文', disabled: !canRevise },
+            { id: 'rollback', label: '回退本轮', danger: true, disabled: !canRevise },
+            { id: 'delete', label: '批量删除消息', danger: true, disabled: disabled || !tail || revision == null },
+            { id: 'compact', label: '压缩上下文', disabled: disabled || !tail },
+          ]}
+          onSelect={(id) => {
+            if (id === 'edit' && assistant) open({ kind: 'edit', row: assistant, revision })
+            else if (id === 'rollback' && assistant) open({ kind: 'rollback', row: assistant })
+            else if (id === 'delete') props.onDelete()
+            else if (id === 'compact') void compact()
+          }}
+        />
       </CandidateDock>
       {panel && <TurnActionPanel {...props} action={panel} />}
     </>

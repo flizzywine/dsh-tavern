@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Alert, Badge, Button, Card, Checkbox, EmptyState, Field, Grid, Icon, IconButton, Inline, Input,
-  List, ListItem, ListRow, PanelHeader, PanelPage, Popover, SearchInput, Section, Segmented, Select,
+  Alert, Badge, Button, Card, Checkbox, Dropdown, EmptyState, Field, Grid, Icon, IconButton, Inline, Input,
+  List, ListItem, ListRow, PanelHeader, PanelPage, SearchInput, Section, Segmented, Select,
   SelectionBar, Spinner, Stack, Switch, Text, Textarea, Toolbar,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
@@ -66,7 +66,6 @@ export function RegexLibraryTabUi(m: Model) {
     importInput, counts, stateCounts, playMode, REGEX_PLACEMENTS: placements,
     REGEX_SAMPLE: sample,
   } = m
-  const [filterOpen, setFilterOpen] = useState(false)
   const [selecting, setSelecting] = useState(false)
   const selectionMode = selecting || selectedCount > 0
 
@@ -431,29 +430,21 @@ export function RegexLibraryTabUi(m: Model) {
         }
         trailing={
           <>
-            <Popover
-              label={t('regexLibrary.e9e418eb', '按启用状态筛选')}
-              open={filterOpen}
-              onOpenChange={setFilterOpen}
-              trigger={(trigger) => (
-                <IconButton {...trigger} name="filter" variant={stateFilter !== 'all' ? 'soft' : 'ghost'} label={filterTriggerLabel} />
-              )}
-            >
-              <Stack gap={4} role="menu" aria-label={t('regexLibrary.e9e418eb', '按启用状态筛选')}>
-                {(['all', 'enabled', 'disabled'] as const).map((state) => (
-                  <Button
-                    key={state}
-                    size="sm"
-                    variant={stateFilter === state ? 'soft' : 'ghost'}
-                    role="menuitemradio"
-                    aria-checked={stateFilter === state}
-                    onClick={() => { m.setStateFilter(state); setFilterOpen(false) }}
-                  >
-                    {stateLabels[state]} · {stateCounts[state]}
-                  </Button>
-                ))}
-              </Stack>
-            </Popover>
+            <Dropdown
+              iconOnly
+              size="sm"
+              variant={stateFilter !== 'all' ? 'soft' : 'ghost'}
+              label={filterTriggerLabel}
+              icon={<Icon name="filter" size={14} />}
+              dense
+              align="end"
+              selectedId={stateFilter}
+              items={(['all', 'enabled', 'disabled'] as const).map((state) => ({
+                id: state,
+                label: `${stateLabels[state]} · ${stateCounts[state]}`,
+              }))}
+              onSelect={(id) => m.setStateFilter(id as 'all' | 'enabled' | 'disabled')}
+            />
             <IconButton
               name="play"
               variant={chainOpen ? 'soft' : 'ghost'}

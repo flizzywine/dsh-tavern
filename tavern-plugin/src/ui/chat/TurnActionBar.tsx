@@ -265,6 +265,7 @@ export function TurnPopoverMenuUi({
           side="bottom"
           align="start"
           label={label}
+          contentClassName="dt-menu-popover"
           trigger={
             <IconButton
               name="more"
@@ -279,7 +280,7 @@ export function TurnPopoverMenuUi({
         >
           <div
             ref={menuRef}
-            className="dsh-tavern-more-menu-inline"
+            className="dt-menu-list"
             role="menu"
             onKeyDown={onMenuKeyDown}
             onClick={(event) => {

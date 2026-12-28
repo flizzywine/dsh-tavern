@@ -326,7 +326,10 @@
 				}
 				const progress = compactionProgressTitle(compaction.operation);
 				const title = compacting ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.7a0d54e9", { p0: progress ? " " + progress : "" }) : ("压缩中…" + (progress ? " " + progress : ""))) : resultTitle || progress || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文");
-				return React.createElement(tavernModernUi.workbenches.PlayInteractionPanels.DockButtonUi, { className: props.inMenu ? "" : "dsh-tavern-choice-trigger", role: props.inMenu ? "menuitem" : undefined, disabled: compacting || running, "aria-busy": compacting, "aria-label": compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"), title: title, onClick: compactContext }, compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (resultLabel || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")));
+				const label = compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (resultLabel || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"));
+				const ariaLabel = compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文");
+				if (props.inMenu) return React.createElement("button", { type: "button", role: "menuitem", disabled: compacting || running, "aria-busy": compacting, "aria-label": ariaLabel, title: title, onClick: compactContext }, label);
+				return React.createElement(tavernModernUi.workbenches.PlayInteractionPanels.DockButtonUi, { className: "dsh-tavern-choice-trigger", disabled: compacting || running, "aria-busy": compacting, "aria-label": ariaLabel, title: title, onClick: compactContext }, label);
 			}
 
 			// @include modules/mvu-variables.js
@@ -581,8 +584,10 @@
 				catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.b60cdae2") ?? "交给调试 Agent"), error); }
 				finally { setBusy(false); }
 			}
-			return React.createElement(tavernModernUi.workbenches.PlayInteractionPanels.DockButtonUi, { type: "button", role: props.role, className: props.className, disabled: busy, onClick: open,
-				title: (globalThis.__dshTavernT?.("playControls.ddf8799b") ?? "卡不能玩、显示异常、太卡太慢，或有疑问：在卡片工作台打开调试 Agent，并附上这一局的记录") }, busy ? (globalThis.__dshTavernT?.("playControls.a27ca21a") ?? "正在打开调试 Agent…") : (props.label || (globalThis.__dshTavernT?.("common.b60cdae2") ?? "交给调试 Agent")));
+			const debugTitle = (globalThis.__dshTavernT?.("playControls.ddf8799b") ?? "卡不能玩、显示异常、太卡太慢，或有疑问：在卡片工作台打开调试 Agent，并附上这一局的记录");
+			const debugLabel = busy ? (globalThis.__dshTavernT?.("playControls.a27ca21a") ?? "正在打开调试 Agent…") : (props.label || (globalThis.__dshTavernT?.("common.b60cdae2") ?? "交给调试 Agent"));
+			if (props.role === "menuitem" || props.inMenu) return React.createElement("button", { type: "button", role: "menuitem", className: props.className, disabled: busy, onClick: open, title: debugTitle }, debugLabel);
+			return React.createElement(tavernModernUi.workbenches.PlayInteractionPanels.DockButtonUi, { type: "button", role: props.role, className: props.className, disabled: busy, onClick: open, title: debugTitle }, debugLabel);
 		}
 
 		function CandidateAction(props) {
@@ -1166,7 +1171,9 @@
 				} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.12830651") ?? "停止后台"), error); }
 				finally { setBusy(false); }
 			}
-			return React.createElement(tavernModernUi.workbenches.PlayInteractionPanels.DockButtonUi, { type: "button", className: "dsh-tavern-choice-trigger", role: props.inMenu ? "menuitem" : undefined, disabled: busy, onClick: stop }, busy ? (globalThis.__dshTavernT?.("playControls.a6dd18c3") ?? "正在停止…") : (globalThis.__dshTavernT?.("playControls.12830651") ?? "停止后台"));
+			const stopLabel = busy ? (globalThis.__dshTavernT?.("playControls.a6dd18c3") ?? "正在停止…") : (globalThis.__dshTavernT?.("playControls.12830651") ?? "停止后台");
+			if (props.inMenu) return React.createElement("button", { type: "button", role: "menuitem", disabled: busy, onClick: stop }, stopLabel);
+			return React.createElement(tavernModernUi.workbenches.PlayInteractionPanels.DockButtonUi, { type: "button", className: "dsh-tavern-choice-trigger", disabled: busy, onClick: stop }, stopLabel);
 		}
 
         // Manual plugin tasks (tavern.manualTask): one button each, run as an exclusive background task.

@@ -988,11 +988,6 @@ body.dsh-tavern-picker-open [id^="improved-phone-floating-button-"],
 .dsh-tavern-more-menu button.danger { color: var(--dsh-tavern-accent-error); }
 .dsh-tavern-more-menu button.danger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, color-mix(in srgb, var(--dsh-tavern-accent-error) 10%, transparent)); }
 .dsh-tavern-more-menu button:disabled { cursor: default; opacity: .45; }
-.dsh-tavern-more-menu-inline { display: grid; gap: 2px; min-width: 176px; }
-.dsh-tavern-more-menu-inline button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; border: 0; border-radius: 6px; padding: 6px 10px; background: transparent; color: var(--dsh-ui-text); font: inherit; font-size: 13px; font-weight: 400; line-height: 1.4; cursor: pointer; text-align: left; white-space: nowrap; transition: background 120ms var(--dsh-motion-ease-out); }
-.dsh-tavern-more-menu-inline button:hover:not(:disabled) { background: var(--dsh-ui-hover); }
-.dsh-tavern-more-menu-inline button.danger:not(:disabled) { color: var(--dsh-ui-error); }
-.dsh-tavern-more-menu-inline button:disabled { cursor: default; opacity: .45; }
 .dsh-tavern-question { width: calc(100% - 32px); max-width: var(--dsh-composer-card-max-width, 780px); box-sizing: border-box; margin: 0 auto; }
 .dsh-tavern-question:is(.dsh-tavern-candidate-question, .dsh-tavern-regen) { width: calc(100% - 32px); max-width: var(--dsh-composer-card-max-width, 780px); }
 

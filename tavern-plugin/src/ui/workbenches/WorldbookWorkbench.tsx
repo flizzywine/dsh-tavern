@@ -199,17 +199,22 @@ export function WorldBookLibraryUi(m: LibraryModel) {
           value={m.searchQuery} onChange={event => m.setSearchQuery(event.target.value)} onClear={() => m.setSearchQuery('')} />}
         trailing={<>
           <IconButton name="layers" label={m.layoutBtnLabel} onClick={m.onLayout} />
-          <Popover label={t('common.dc35af8d', '排序')} open={sortOpen} onOpenChange={setSortOpen}
+          <Popover label={t('common.dc35af8d', '排序')} open={sortOpen} onOpenChange={setSortOpen} contentClassName="dt-menu-popover"
             trigger={trigger => <IconButton {...trigger} name="sort" label={sortLabel} />}>
-            <Stack gap={8}>
-              <Segmented fullWidth aria-label={t('common.dc35af8d', '排序')} value={m.sortReversed ? 'reverse' : 'forward'}
-                options={[{ value: 'forward', label: t('cardOrganization.sortForward', '正序') }, { value: 'reverse', label: t('cardOrganization.sortReverse', '倒序') }]}
-                onValueChange={value => m.setSortReversed(value === 'reverse')} />
-              <Stack gap={4} role="menu">{m.sorts.map(([value, label]: string[]) => <Button key={value} size="sm" variant={m.sortMode === value ? 'soft' : 'ghost'} role="menuitemradio" aria-checked={m.sortMode === value}
-                onClick={() => { if (m.sortMode === value) m.setSortReversed(!m.sortReversed); else { m.changeSortMode(value); setSortOpen(false) } }}>
-                {t('common.4ddcaa93', '按' + label, { p0: label })}
-              </Button>)}</Stack>
-            </Stack>
+            <div>
+              <div className="dt-menu-popover-head">
+                <Segmented fullWidth aria-label={t('common.dc35af8d', '排序')} value={m.sortReversed ? 'reverse' : 'forward'}
+                  options={[{ value: 'forward', label: t('cardOrganization.sortForward', '正序') }, { value: 'reverse', label: t('cardOrganization.sortReverse', '倒序') }]}
+                  onValueChange={value => m.setSortReversed(value === 'reverse')} />
+              </div>
+              <div className="dt-menu-list" role="menu">{m.sorts.map(([value, label]: string[]) => (
+                <button key={value} type="button" role="menuitemradio" aria-checked={m.sortMode === value}
+                  onClick={() => { if (m.sortMode === value) m.setSortReversed(!m.sortReversed); else { m.changeSortMode(value); setSortOpen(false) } }}>
+                  <span>{t('common.4ddcaa93', '按' + label, { p0: label })}</span>
+                  {m.sortMode === value ? <span aria-hidden="true" className="dt-menu-item-check">✓</span> : null}
+                </button>
+              ))}</div>
+            </div>
           </Popover>
           <IconButton name="download" label={t('common.0270837c', '导入世界书')} disabled={m.busy} onClick={() => input.current?.click()} />
         </>}

@@ -70,17 +70,20 @@ function Bindings({ persona, library, busy, change, askConfirm, rpc }: {
         })}
       </div>}
       {error ? <Alert tone="error" action={<Button onClick={() => { setError(''); setAttempt(attempt + 1) }}>{t('common.7784972f', '重新读取')}</Button>}>{error}</Alert> :
-        <Popover label={label} disabled={busy} open={open} onOpenChange={next => { if (next) setQuery(''); setOpen(next) }} trigger={props => <IconButton {...props} name="plus" label={label} title={label} />}>
-          <Stack gap={8}>
-            {choices.length > 8 && <Input autoFocus aria-label={t('common.c32673a2', '搜索' + noun, { p0: noun })} placeholder={t('common.c32673a2', '搜索' + noun, { p0: noun })} value={query} onChange={event => setQuery(event.target.value)} />}
-            {cards === null && !choices.length && <PanelSkeleton shape="line" />}
-            {cards !== null && !shown.length && <EmptyState compact title={needle ? t('inlineField.81bb7afb', `没有找到「${query.trim()}」`, { p0: query.trim() }) : t('cardLibrary.c5d6740c', '没有可以绑定的' + noun, { p0: noun })} />}
-            {shown.length > 0 && <div role="menu" aria-label={label}>
-              <Stack gap={4}>
-                {shown.map(choice => <Button key={choice.value} role="menuitem" variant="ghost" title={choice.name} onClick={() => { setOpen(false); void bind(choice.value) }}><Inline gap={8}><Text>{choice.name}</Text><Text tone="secondary">{choice.note}</Text></Inline></Button>)}
-              </Stack>
+        <Popover label={label} disabled={busy} open={open} onOpenChange={next => { if (next) setQuery(''); setOpen(next) }} contentClassName="dt-menu-popover" trigger={props => <IconButton {...props} name="plus" label={label} title={label} />}>
+          <div>
+            {choices.length > 8 && <div className="dt-menu-popover-head"><Input autoFocus aria-label={t('common.c32673a2', '搜索' + noun, { p0: noun })} placeholder={t('common.c32673a2', '搜索' + noun, { p0: noun })} value={query} onChange={event => setQuery(event.target.value)} /></div>}
+            {cards === null && !choices.length && <div className="dt-menu-popover-head"><PanelSkeleton shape="line" /></div>}
+            {cards !== null && !shown.length && <div className="dt-menu-popover-head"><EmptyState compact title={needle ? t('inlineField.81bb7afb', `没有找到「${query.trim()}」`, { p0: query.trim() }) : t('cardLibrary.c5d6740c', '没有可以绑定的' + noun, { p0: noun })} /></div>}
+            {shown.length > 0 && <div role="menu" className="dt-menu-list" aria-label={label}>
+              {shown.map(choice => (
+                <button key={choice.value} type="button" role="menuitem" title={choice.name} onClick={() => { setOpen(false); void bind(choice.value) }}>
+                  <span>{choice.name}</span>
+                  {choice.note ? <span className="dt-menu-item-note">{choice.note}</span> : null}
+                </button>
+              ))}
             </div>}
-          </Stack>
+          </div>
         </Popover>}
     </Stack>
   </Section>
