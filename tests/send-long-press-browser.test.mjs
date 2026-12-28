@@ -339,7 +339,6 @@ test('触屏单行时淡出被确认条覆盖的草稿，多行则保留草稿�
   const {page}=await open(t,backend,{mobile:true})
   const card=page.locator('[data-composer-card]')
   await card.evaluate(node=>{
-    document.documentElement.classList.add('dsh-tavern-coarse-play')
     const send=node.querySelector('#send')
     const row=document.createElement('div')
     row.className='uV2eYG_row'
@@ -355,7 +354,9 @@ test('触屏单行时淡出被确认条覆盖的草稿，多行则保留草稿�
   const cdp=await page.context().newCDPSession(page)
   try {
     for(const multiline of [false,true]){
-      await card.evaluate((node,multi)=>node.setAttribute('data-mobile-multiline',String(multi)),multiline)
+      await card.locator('[data-input-scroll]').evaluate((node, multi) => {
+        node.style.cssText = 'position:absolute;height:20px;top:' + (multi ? 0 : 28) + 'px'
+      }, multiline)
       const key=await page.locator('#send').boundingBox()
       const point={x:key.x+key.width/2,y:key.y+key.height/2,id:1}
       await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]})

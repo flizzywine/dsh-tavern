@@ -69,7 +69,7 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
   const page = await context.newPage()
 
   await page.goto('about:blank')
-  await page.setContent(`<!doctype html><html class="dsh-tavern-viewport-pinned dsh-tavern-coarse-play"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
   <body class="dsh-tavern-shell-active">
     <div data-dsh-fork-session="play">
       <div class="wSkVaW_composerSeat" data-composer-seat>
@@ -226,8 +226,8 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
   assert.equal(await toggleBtn.isVisible(), true, '候选抽屉收起后恢复显示展开按钮行')
 
   // 6. 极短视口软键盘弹出且输入框聚焦时，展开按钮行一起让位隐藏
+  await page.setViewportSize({ width: 390, height: 360 })
   await page.evaluate(() => {
-    document.documentElement.classList.add('dsh-tavern-short-viewport')
     document.querySelector('[data-composer-input]').focus()
   })
   assert.equal(await toggleBtn.isVisible(), false, '软键盘极短视口聚焦输入时隐藏展开按钮行')

@@ -58,6 +58,8 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...result }) })
   })
+  // These tests exercise host slots, including the full UI on touch devices.
+  if (pageSection !== 'mobile shell') await page.addInitScript(() => sessionStorage.setItem('tavern.shell.full', '1'))
   await page.goto('http://tavern.test/')
   if (desktopTheme) await installDesktopTheme(page)
   if (beforeRender) await page.evaluate(beforeRender)

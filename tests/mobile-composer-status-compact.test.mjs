@@ -8,7 +8,7 @@ import { chromium } from 'playwright'
 
 const css = async name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name, import.meta.url), 'utf8')
 
-const markup = '<!doctype html><html class="__HTML_CLASS__"><head><meta name="viewport" content="width=device-width,initial-scale=1">'
+const markup = '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">'
   + '</head><body class="dsh-tavern-shell-active"><div data-composer-seat>'
   + '<div class="dsh-tavern-question dsh-tavern-candidate-question collapsed">'
   + '<div class="dsh-tavern-question-head" role="button" tabindex="0" aria-expanded="false">'
@@ -26,10 +26,10 @@ const tokens = ':root{--dsw-alias-border-l2:#ddd;--dsw-alias-bg-base:#fff;--dsw-
   + '--dsw-alias-brand-primary:#d9a15b;--dsw-shadow-lv1:0 1px 2px #0001}'
   + 'body{margin:0;font:16px/1.6 system-ui}'
 
-async function measure(viewport, htmlClass) {
+async function measure(viewport) {
   const browser = await chromium.launch({ headless: true })
   const page = await browser.newPage({ viewport, hasTouch: viewport.width < 1024 })
-  await page.setContent(markup.replace('__HTML_CLASS__', htmlClass))
+  await page.setContent(markup)
   await page.addStyleTag({ content: tokens })
   await page.addStyleTag({ content: await css('tavern.css') })
   await page.addStyleTag({ content: await css('theme.css') })
@@ -51,7 +51,7 @@ async function measure(viewport, htmlClass) {
 }
 
 test('手机上的「接下来的行动」不再单占一行，入口并进操作行', async () => {
-  const view = await measure({ width: 390, height: 844 }, 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play')
+  const view = await measure({ width: 390, height: 844 })
   assert.equal(view.panelDisplay, 'none', '收起卡片整块隐藏，省掉一整行')
   // 操作行是 flex 容器，行内元素会被 blockify，computed display 是 flex。
   assert.notEqual(view.entryDisplay, 'none', '入口出现在操作行里')
@@ -60,7 +60,7 @@ test('手机上的「接下来的行动」不再单占一行，入口并进操�
 })
 
 test('宽屏仍用收起卡片，操作行不出现入口', async () => {
-  const view = await measure({ width: 1280, height: 900 }, '')
+  const view = await measure({ width: 1280, height: 900 })
   assert.notEqual(view.panelDisplay, 'none', '桌面收起态照旧显示')
   assert.equal(view.entryDisplay, 'none', '桌面不重复一个入口')
 })

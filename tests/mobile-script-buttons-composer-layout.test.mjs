@@ -52,7 +52,7 @@ body{font:15px/1.5 system-ui}
 .uV2eYG_add,.uV2eYG_primary{width:34px;height:34px;border-radius:999px;display:grid;place-items:center}
 `
 
-const page_html = (htmlClass, { extra = '', collapsed = false, dark = false } = {}) => `<!doctype html><html class="${htmlClass}"${dark ? ' style="color-scheme:dark"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+const page_html = ({ extra = '', collapsed = false, dark = false } = {}) => `<!doctype html><html${dark ? ' style="color-scheme:dark"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body class="dsh-tavern-shell-active"${dark ? ' data-ds-dark-theme="true"' : ''}>
   <div class="root">
     <div class="chat"><div style="height:2000px">正文</div></div>
@@ -84,11 +84,11 @@ const page_html = (htmlClass, { extra = '', collapsed = false, dark = false } = 
   </div>
 </body></html>`
 
-async function open(browser, { viewport, htmlClass, extra, collapsed, dark, mobile = true }) {
+async function open(browser, { viewport, extra, collapsed, dark, mobile = true }) {
   const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile })
   const page = await context.newPage()
   const [tavernCss, themeCss] = await Promise.all([cssAsset('tavern.css'), cssAsset('theme.css')])
-  await page.setContent(page_html(htmlClass, { extra, collapsed, dark }))
+  await page.setContent(page_html({ extra, collapsed, dark }))
   await page.addStyleTag({ content: hostCss })
   await page.addStyleTag({ content: tavernCss })
   await page.addStyleTag({ content: themeCss })
@@ -129,7 +129,6 @@ test('手机暗色主题下脚本按钮并入操作栏同排、无实心黑条�
   t.after(() => browser.close())
   const { context, page } = await open(browser, {
     viewport: { width: 390, height: 844 },
-    htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play',
     dark: true,
   })
   t.after(() => context.close())
@@ -150,7 +149,7 @@ test('手机暗色主题下脚本按钮并入操作栏同排、无实心黑条�
 test('桌面上脚本按钮并入操作栏同排且容器透明', async t => {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
-  const { context, page } = await open(browser, { viewport: { width: 1280, height: 800 }, htmlClass: '', mobile: false, dark: true })
+  const { context, page } = await open(browser, { viewport: { width: 1280, height: 800 }, mobile: false, dark: true })
   t.after(() => context.close())
   const m = await measure(page)
   assert.equal(m.minHeight, '0px')
@@ -167,7 +166,6 @@ test('移动端收起操作栏时脚本按钮一并隐藏', async t => {
   t.after(() => browser.close())
   const { context, page } = await open(browser, {
     viewport: { width: 390, height: 844 },
-    htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play',
     collapsed: true,
   })
   t.after(() => context.close())
@@ -181,7 +179,6 @@ test('候选抽屉展开时手机隐藏脚本按钮', async t => {
   t.after(() => browser.close())
   const { context, page } = await open(browser, {
     viewport: { width: 390, height: 844 },
-    htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play',
     extra: '<div class="dsh-tavern-question dsh-tavern-candidate-question"><div class="dsh-tavern-question-head"><span>接下来的行动</span></div></div>',
   })
   t.after(() => context.close())
@@ -192,7 +189,7 @@ test('候选抽屉展开时手机隐藏脚本按钮', async t => {
 test('软键盘弹出的极短视口里聚焦输入框时隐藏脚本按钮', async t => {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
-  const { context, page } = await open(browser, { viewport: { width: 390, height: 844 }, htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play dsh-tavern-short-viewport' })
+  const { context, page } = await open(browser, { viewport: { width: 390, height: 360 } })
   t.after(() => context.close())
   assert.notEqual((await measure(page)).display, 'none')
   await page.locator('[data-composer-input]').focus()
@@ -223,7 +220,7 @@ test('TavernScriptButtonMenu 无按钮不渲染，有按钮时浮层菜单挂载
   t.after(() => context.close())
   const page = await context.newPage()
 
-  await page.setContent(`<!doctype html><html class="dsh-tavern-viewport-pinned dsh-tavern-coarse-play" style="color-scheme:dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  await page.setContent(`<!doctype html><html style="color-scheme:dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
   <body class="dsh-tavern-shell-active" data-ds-dark-theme="true">
     <div class="root">
       <div class="chat"></div>

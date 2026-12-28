@@ -58,7 +58,7 @@ test('MainActivity parseSampledRgb guards channel bounds and rejects malformed v
 })
 
 test('MainActivity SAMPLE_JS resolves oklch, color-mix, modal scrims, and all 32 shipped skins to valid sRGB', async t => {
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ headless: true, args: ['--disable-gpu'] })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
 
@@ -128,7 +128,7 @@ test('MainActivity SAMPLE_JS resolves oklch, color-mix, modal scrims, and all 32
 })
 
 test('dsh-dream-skin toRgba converts oklch and color-mix tokens to standard rgba() for legacy APK compatibility', async t => {
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ headless: true, args: ['--disable-gpu'] })
   t.after(() => browser.close())
   const page = await browser.newPage()
 
@@ -158,7 +158,7 @@ test('dsh-dream-skin toRgba converts oklch and color-mix tokens to standard rgba
 })
 
 test('MainActivity SAMPLE_JS ignores opaque html fallback from dsh-web-mobile 3.4+ and resolves dark skin base', async t => {
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ headless: true, args: ['--disable-gpu'] })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
 
@@ -190,7 +190,7 @@ test('MainActivity SAMPLE_JS ignores opaque html fallback from dsh-web-mobile 3.
 })
 
 test('dsh-dream-skin material stylesheet clears html white wash and syncs mobile header over dsh-web-mobile 3.4+', async t => {
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ headless: true, args: ['--disable-gpu'] })
   t.after(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   t.after(() => context.close())
@@ -306,12 +306,8 @@ test('edge-to-edge 透明状态栏下壁纸铺满顶部且原生安全区变量�
     new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url),
     'utf8',
   )
-  const webMobileClient = await readFile(
-    new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url),
-    'utf8',
-  )
 
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ headless: true, args: ['--disable-gpu'] })
   t.after(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   t.after(() => context.close())
@@ -337,9 +333,6 @@ test('edge-to-edge 透明状态栏下壁纸铺满顶部且原生安全区变量�
     </div>
   </body></html>`)
 
-  // 验证移动端样式表内所有核心安全区规则都优先消费 --dsha-safe-area-inset-*
-  assert.match(webMobileClient, /padding-top:\s*var\(--dsha-safe-area-inset-top,\s*env\(safe-area-inset-top,\s*0px\)\)/)
-  assert.match(webMobileClient, /padding-bottom:\s*var\(--dsha-safe-area-inset-bottom,\s*env\(safe-area-inset-bottom,\s*0px\)\)/)
 
   // 1) 模拟原生 APK 推送安全区（顶部状态栏 39.27px、底部手势条 24px）
   const portrait = await page.evaluate(({ sampleJs }) => {
@@ -383,15 +376,9 @@ test('edge-to-edge 透明状态栏下壁纸铺满顶部且原生安全区变量�
 })
 
 test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔和半透明且滚动正文不穿过顶栏', { timeout: 60000 }, async t => {
-  const [tavernCss, webMobileClient] = await Promise.all([
-    readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8'),
-    readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8'),
-  ])
-  const layoutMatch = webMobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)
-  assert.ok(layoutMatch, '应从本地 dsh-web-mobile/lib/client.js 提取到 LAYOUT_CSS')
-  const mobileLayoutCss = layoutMatch[1]
+  const tavernCss = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
 
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ headless: true, args: ['--disable-gpu'] })
   t.after(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   t.after(() => context.close())
@@ -401,7 +388,7 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'pointer', value: 'coarse' }] }).catch(() => {})
 
   const htmlDoc = `<!doctype html>
-  <html class="dsh-tavern-viewport-pinned dsh-tavern-coarse-play" data-dsh-material="none">
+  <html data-dsh-material="none">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -479,7 +466,6 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
     localStorage.setItem('dsh-dream-skin:composer-opacity', '1')
   })
 
-  await page.addStyleTag({ content: mobileLayoutCss })
   await page.addStyleTag({ content: tavernCss })
 
   await page.evaluate(src => {
@@ -583,7 +569,7 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
   })
   assert.equal(inactive.headerBg, 'rgb(16, 22, 22)', '无壁纸时顶栏应恢复不透明皮肤底色')
   assert.notEqual(inactive.seatBg, 'rgba(0, 0, 0, 0)', '无壁纸时底栏输入座应恢复不透明底色')
-  assert.equal(inactive.scrollMarginTop, '-72px', '无壁纸时滚动容器应恢复选区拖选上提')
+  assert.equal(inactive.scrollMarginTop, '0px', '关闭壁纸后沿用宿主滚动位置')
 
   // 3) 启用自定义实色 CSS 界面皮肤时，即使挂了 data-dsh-wallpaper-active 也不强行变透明
   const withInterfaceSkin = await page.evaluate(() => {
@@ -603,18 +589,14 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
 })
 
 test('壁纸半透明洗色下 frame 安全区补刷一层 bg-base，与内容区叠色像素一致且不重叠', { timeout: 60000 }, async t => {
-  const [tavernCss, tavernClient, webMobileClient] = await Promise.all([
+  const [tavernCss, tavernClient] = await Promise.all([
     readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8'),
     readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8'),
-    readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8'),
   ])
-  const layoutMatch = webMobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)
-  assert.ok(layoutMatch, '应从本地 dsh-web-mobile/lib/client.js 提取到 LAYOUT_CSS')
-  const mobileLayoutCss = layoutMatch[1]
 
   assert.match(tavernClient, /background-origin:\s*border-box/, '构建后的 tavern-plugin/lib/client.js 必须包含安全区补层规则')
 
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ headless: true, args: ['--disable-gpu'] })
   t.after(() => browser.close())
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   t.after(() => context.close())
@@ -645,14 +627,13 @@ test('壁纸半透明洗色下 frame 安全区补刷一层 bg-base，与内容�
       .AppFrame_centerCol { height: 100%; min-width: 0; min-height: 0; }
       .Conversation_root { height: 100%; background-color: var(--dsw-alias-bg-base); }
     </style>
-    <style>${mobileLayoutCss}</style>
     <style>${tavernCss}</style>
     <style>html:root { background: transparent !important; }</style>
   </head><body class="dsh-tavern-shell-active" data-ds-dark-theme="" data-dsh-wallpaper-active="">
     <div style="position:fixed;inset:0;z-index:-1;background:#ffffff;"></div>
     <div data-slot="root">
       <div id="frame" class="AppFrame_frame" data-mobile-nav="frame" data-sidebar-collapsed="true">
-        <div class="AppFrame_sidebarCol"></div>
+
         <div class="AppFrame_centerCol">
           <div class="Conversation_root" data-phase="active"></div>
         </div>

@@ -17,6 +17,8 @@ function showTavernSendTrace(button) {
     layer.style.setProperty("--hold-time", TAVERN_SEND_HOLD_MS + "ms");
     const radius = parseFloat(getComputedStyle(card).borderBottomRightRadius) || 0;
     const bounds = card.getBoundingClientRect(), key = button.getBoundingClientRect();
+    const draft = card.querySelector(':scope > :is([data-input-scroll], [class*="_scroll"])')?.getBoundingClientRect();
+    if (draft && draft.bottom > key.top && draft.top < key.bottom) layer.setAttribute("data-overlaps-draft", "");
     layer.style.setProperty("--key-right", bounds.right - key.right - card.clientLeft + "px");
     layer.style.setProperty("--key-bottom", bounds.bottom - key.bottom - card.clientTop + "px");
     layer.style.setProperty("--key-size", key.height + "px");

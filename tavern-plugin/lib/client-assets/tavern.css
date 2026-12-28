@@ -3541,34 +3541,15 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     [data-composer-seat]:has([data-composer-input]:focus-within) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons) { display: none; }
   }
   /* 展开候选时操作集中在候选卡底部；收起即恢复生成与历史入口，减少重复工具条占位。 */
-  html.dsh-tavern-short-viewport [data-composer-seat]:has([data-composer-input]:focus-within) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons),
-  html.dsh-tavern-viewport-pinned [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons) { display: none; }
+  [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) :is(.dsh-tavern-dock-actions, .dsh-tavern-mobile-dock-toggle-row, .dsh-tavern-script-buttons) { display: none; }
   /* 候选面板已经占据输入区上方，已展开的运行状态也先让位。 */
-  html.dsh-tavern-viewport-pinned [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) [data-composer-dock] { display: none !important; }
-  /* 候选卡与桌面同一个组件、同一套外观：宽度、圆角、内边距都不再单独覆盖；手机上只在展开时改为底部抽屉。 */
+  [data-composer-seat]:has(.dsh-tavern-candidate-question:not(.collapsed)) [data-composer-dock] { display: none !important; }
+  /* 候选卡与桌面同一个组件、同一套外观：宽度、圆角、内边距都不再单独覆盖；手机沿用候选卡自身的滚动。 */
   .dsh-tavern-question.dsh-tavern-candidate-question { box-sizing: border-box; margin: 0 auto; }
   /* 收起态在手机上不再单占一行：入口并进下面的操作行（「行动 N」按钮），
-     候选卡只在展开时以底部抽屉出现，输入框上方因此少一整行。 */
+     候选卡只在展开时出现，输入框上方因此少一整行。 */
   .dsh-tavern-question.dsh-tavern-candidate-question.collapsed { display: none; }
   .dsh-tavern-dock-actions .dsh-tavern-candidate-entry { display: inline-flex; align-items: center; gap: 3px; }
-  html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed) {
-    position: fixed; z-index: var(--dsh-play-z-sheet, 7);
-    left: max(8px, var(--dsh-safe-left), var(--dsh-sheet-left, 0px));
-    right: max(8px, var(--dsh-safe-right), var(--dsh-sheet-right, 0px));
-    bottom: var(--dsh-composer-offset, 8rem); width: auto; max-width: none; margin: 0;
-    max-height: var(--dsh-sheet-max, min(60dvh, 480px));
-    display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain;
-    /* 主题给候选项的是行向换行（每块 flex: 1 0 100% 独占一行）。抽屉改了列向却留着 wrap 时，
-       同一个 flex-wrap 会把每块换成一列排到面板右手边：正文只露最左一截，标题也被推到中间。 */
-    flex-wrap: nowrap; align-items: stretch; column-gap: 0; row-gap: 0;
-    background: var(--dsw-specific-sidebar-fill); box-shadow: var(--dsh-ui-shadow-md);
-  }
-  html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed) > :is(.dsh-tavern-question-head, .dsh-tavern-question-compass-bar, .dsh-tavern-question-sub, .dsh-tavern-question-tabs),
-  html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed) .dsh-tavern-question-tabs { flex: 0 0 auto; min-width: 0; }
-  /* 极短窗口（键盘弹出）里列表由整个面板滚动，body 仍是 flex: none。 */
-  html.dsh-tavern-viewport-pinned:not(.dsh-tavern-short-viewport) .dsh-tavern-candidate-question:not(.collapsed) > .dsh-tavern-question-collapse { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  html.dsh-tavern-viewport-pinned:not(.dsh-tavern-short-viewport) .dsh-tavern-candidate-question:not(.collapsed) .dsh-tavern-question-collapse-inner { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  html.dsh-tavern-viewport-pinned:not(.dsh-tavern-short-viewport) .dsh-tavern-candidate-question:not(.collapsed) .dsh-tavern-question-body { flex: 1 1 auto; min-width: 0; min-height: 0; }
   .dsh-tavern-candidate-question .dsh-tavern-question-head {
     flex: none; min-height: 40px; margin-bottom: 4px; gap: 6px; font-size: 14px; flex-wrap: nowrap;
   }
@@ -3634,26 +3615,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      同处 frame 的层叠上下文，顶栏和输入区反而盖在右栏上。恢复 40：高于中间栏，
      低于手机布局的抽屉、悬浮按钮（55）和弹层。 */
   body.dsh-tavern-shell-active [data-sidebar-right-open][data-sidebar-right-panel="fullscreen"] { z-index: 40; }
-  html.dsh-tavern-viewport-pinned [data-composer-seat] {
-    /* DSH 0.2.2 给激活态 .composerSeat 加了 will-change: transform，会将其变成 fixed 后代的包含块，
-       导致候选抽屉的视口坐标叠加左侧栏与底部偏移后甩出列外；移动端固定抽屉期间解除该包含块。 */
-    will-change: auto !important;
-    bottom: 0 !important;
-    /* 宿主用外侧 box-shadow 描边；候选收起后卡片紧贴滚动容器，需为上描边保留绘制空间。
-       border-box 让这 4px 计入可用高度，极短窗口也不能把发送栏挤到键盘下面。 */
-    box-sizing: border-box; padding-top: 4px; scroll-padding-top: 4px;
-    /* 输入法压住的那一截直接垫在输入条下面：外壳不必再缩，工具栏和正文也不会跟着抖。 */
-    padding-bottom: calc(var(--dsh-safe-bottom) + var(--dsh-keyboard-inset, 0px));
-    --dsh-composer-text-max-height: clamp(24px, calc(var(--dsh-vv-height, 100dvh) * .24), 160px);
-    --dsh-composer-expanded-max-height: clamp(92px, calc(var(--dsh-vv-height, 100dvh) * .30), 220px);
-    max-height: max(0px, calc(var(--dsh-vv-height, 100dvh) - var(--dsh-header-bottom, 80px)));
-  }
-  /* 手机外壳已在布局中留出导航栏安全区，输入栏不能再加第二份。 */
-  html.dsh-tavern-viewport-pinned[data-dsh-native-edge-to-edge] [data-mobile-nav="frame"] [data-composer-seat] {
-    padding-bottom: var(--dsh-keyboard-inset, 0px);
-  }
-  /* 仅在内容确实超出上限时滚动；常态下滚动容器会裁掉从输入区向上弹出的菜单。 */
-  html.dsh-tavern-viewport-pinned.dsh-tavern-seat-scroll [data-composer-seat] { overflow-y: auto; overscroll-behavior: contain; }
   body.dsh-tavern-shell-active .dsh-tavern-candidate-error-banner { max-height: calc(var(--dsh-vv-height, 100dvh) * .2); overflow-y: auto; }
   body.dsh-tavern-shell-active [data-composer-card] :is(textarea, [contenteditable="true"]) { font-size: 16px !important; }
   /* 触控命中区放大到 40px（#215）。宿主的 + 和附件按钮是 28px 的圆形底色：不改它的尺寸，
@@ -3706,13 +3667,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
 
 @media (max-width: 1023px) {
   html:has(body.dsh-tavern-shell-active), body.dsh-tavern-shell-active { touch-action: pan-y pinch-zoom !important; }
-  html.dsh-tavern-coarse-play {
-    --dsh-play-chrome: 44px;
-    --dsh-play-tap: 40px;
-    --dsh-play-z-sheet: 7;
-    --dsh-play-z-seat: 8;
-    --dsh-play-z-header: 9;
-  }
   /* the native right-sidebar entry (header.corner slot) goes back into the row's flex layout, so nothing measures a
      floating button. The rule does not depend on the mobile shell marker. dsh-web-mobile 3.1.0 hides the corner under
      [data-mobile-nav="frame"] (its files button stands in); Tavern wants the host's right-sidebar button, so it is shown with a
@@ -3846,70 +3800,22 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   /* 输入区保持宿主的滚动与草稿生命周期，不再用 bottom 额外上推一个键盘高度；
      将当前页面底色叠在 Canvas 上形成不透明底（兼容玻璃皮肤的半透明 --dsw-alias-bg-base），
      彻底防止滚动中的正文或「完整上下文」列表透过操作栏缝隙透字（不加 backdrop-filter/transform 以免制造包含块）。 */
-  html.dsh-tavern-coarse-play [data-composer-seat] {
+  body.dsh-tavern-shell-active [data-composer-seat] {
     bottom: 0 !important; z-index: var(--dsh-play-z-seat);
     background: linear-gradient(var(--dsw-alias-bg-base, transparent) 0 0) Canvas !important;
     padding-bottom: calc(var(--dsh-safe-bottom) + var(--dsh-keyboard-inset, 0px));
   }
   /* 壁纸可见时，取消输入座整块不透明实底，消除底部与壁纸割裂的黑/白横带；
      输入卡、收起拉手与展开后的快捷按钮各自承载柔和半透明底色，壁纸直通底部安全区。 */
-  html.dsh-tavern-coarse-play:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] [data-composer-seat] {
+  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] [data-composer-seat] {
     background: transparent !important;
   }
-  html.dsh-tavern-coarse-play:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-mobile-dock-toggle-tab {
+  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-mobile-dock-toggle-tab {
     background: color-mix(in srgb, var(--dsh-dream-skin-composer-base, var(--dsw-specific-sidebar-fill)) 56%, transparent);
   }
-  html.dsh-tavern-coarse-play:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-dock-actions .dsh-tavern-choice-trigger:not([data-fork-action="choices"]):not([data-fork-action="choices-again"]):not([data-fork-action="open-choices"]) {
+  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-dock-actions .dsh-tavern-choice-trigger:not([data-fork-action="choices"]):not([data-fork-action="choices-again"]):not([data-fork-action="open-choices"]) {
     background: color-mix(in srgb, var(--dsh-dream-skin-composer-base, var(--dsw-alias-bg-base)) 58%, transparent);
   }
-  html.dsh-tavern-coarse-play [data-composer-card] {
-    padding-top: 6px !important; padding-bottom: 6px; gap: 6px !important;
-    border-radius: 14px !important;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card] :is(textarea, [contenteditable="true"]) {
-    line-height: 1.5; min-height: 36px;
-    max-height: var(--dsh-composer-text-max-height); overflow-y: auto;
-  }
-  /* 方案 B：输入卡一行到底 —— 工具（＋ / 权限）· 输入 · 模型 / 发送。宿主原本是「草稿一行 + 控制行一行」
-     （实测 421×102：草稿 36 + 控制行 48 + 内边距），拆成三列网格后卡片只剩一行。 */
-  html.dsh-tavern-coarse-play [data-composer-card][data-composer-card] {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end;
-    gap: 0 2px !important; padding: 6px 6px 6px 4px !important; border-radius: 14px !important;
-  }
-  /* 顶部提示占第一行、附件栏占第二行，各自横跨整卡；跳转最新的锚点是绝对定位，不参与网格。
-     [data-slot="conversation.input.attachments"] 自身是 display:contents，其子元素不能放在 `[data-composer-card] > :is(...)` 里匹配。
-     宿主附件栏自带 margin-bottom:-6px 以抵消列布局 12px gap；改成行距 0 的网格后需改回正间距，避免向下盖住输入框。 */
-  html.dsh-tavern-coarse-play [data-composer-card] > [class*="_accessory"] {
-    grid-column: 1 / -1; grid-row: 1;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card] > [data-slot="conversation.input.attachments"] > * {
-    grid-column: 1 / -1; grid-row: 2; margin-bottom: 6px;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card] > :is([data-input-scroll], [class*="_scroll"]) {
-    grid-column: 2; grid-row: 3; box-sizing: border-box; min-height: 40px; margin: 0; align-self: center;
-    display: flex; flex-direction: column; justify-content: center;
-  }
-  /* 宿主的控制行只做分组：拆开（display: contents）后工具落左列、模型与发送落右列，输入框留在中间。 */
-  html.dsh-tavern-coarse-play [data-composer-card] > [class*="_row"] { display: contents; }
-  html.dsh-tavern-coarse-play [data-composer-card] > [class*="_row"] > [class*="_tools"] { grid-column: 1; grid-row: 3; gap: 0; align-items: center; min-height: 40px; }
-  html.dsh-tavern-coarse-play [data-composer-card] > [class*="_row"] > [class*="_trailing"] { grid-column: 3; grid-row: 3; gap: 2px; }
-  /* 只让可收缩的入口（模型、上下文）让位；发送键保持 40px 热区。 */
-  html.dsh-tavern-coarse-play [data-composer-card] > [class*="_row"] > [class*="_trailing"] > :not([class*="_primary"], [class*="_activity"]) { min-width: 0; }
-  html.dsh-tavern-coarse-play [data-composer-card] :is([class*="_primary"], [class*="_add"]) { transform: none; }
-  /* 权限入口整块移除（手机上不展示）：槽位连同宿主那层包装一起收起，宽度全给输入框。 */
-  /* 单行卡里「回到最新」原本落在卡片右上角，正好压住发送键：挪到输入框右端、右侧工具组左侧；
-     若右侧还挂载了剧情罗盘等插件工具按钮，再按工具数向左让位，避免与图标重合。 */
-  html.dsh-tavern-coarse-play [data-composer-card] .fork-chat-jump-latest { top: 8px; right: 100px; }
-  html.dsh-tavern-coarse-play [data-composer-card]:has(.dsh-tavern-composer-tool) .fork-chat-jump-latest { right: 142px; }
-  html.dsh-tavern-coarse-play [data-composer-card]:has(.dsh-tavern-composer-tool ~ .dsh-tavern-composer-tool) .fork-chat-jump-latest { right: 184px; }
-
-  html.dsh-tavern-coarse-play [data-composer-card] [class*="_modes"] { display: none !important; }
-  /* 模型只留图标（上游 conversation 的 compact 契约，_7KE1Ra 消费这两个变量），名字让给输入框。 */
-  html.dsh-tavern-coarse-play [data-composer-card] {
-    --dsh-composer-model-text-display: none;
-    --dsh-composer-model-icon-display: block;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card] [data-composer-input] { padding: 8px 6px 8px 4px; }
   /* 独立编辑器接管后，聊天页只显示单行草稿预览。保留宿主节点及其行动、引用。 */
   [data-composer-card] [data-composer-input][data-dsh-native-composer] {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap !important;
@@ -3919,59 +3825,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   [data-dsh-native-composer] p + p::before { content: "  ↵  "; opacity: .55; }
   [data-dsh-native-composer] :is(br, [data-lexical-text]) { white-space: nowrap !important; }
   [data-dsh-native-composer] br { display: none; }
-  /* 文字超出单行（换行或超宽）时自动切换为「全宽编辑区 + 底部单行工具栏」两行结构：
-     彻底释放左右工具列占用的水平宽度（手机上每行字数翻倍），消除侧边大块留白与底部裁切，
-     并以单一滚动容器承载长草稿；仅在内容真实滚动时于工具栏上方展示极细分隔线。 */
-  html.dsh-tavern-coarse-play [data-composer-card][data-composer-card][data-mobile-multiline="true"] {
-    position: relative;
-    grid-template-columns: minmax(0, 1fr); align-items: stretch;
-    gap: 0 !important; padding: 10px 8px 6px 8px !important; border-radius: 16px !important;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > [class*="_accessory"] {
-    grid-column: 1 / -1; grid-row: 1; padding: 0 4px 6px;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > [data-slot="conversation.input.attachments"] > * {
-    grid-column: 1 / -1; grid-row: 2; margin-bottom: 6px;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > :is([data-input-scroll], [class*="_scroll"]) {
-    grid-column: 1 / -1; grid-row: 3;
-    display: block; width: 100%; min-width: 0; min-height: 44px;
-    max-height: var(--dsh-composer-expanded-max-height, clamp(92px, calc(var(--dsh-vv-height, 100dvh) * .30), 220px));
-    margin: 0; align-self: stretch;
-    overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
-    scroll-padding-top: 6px; scroll-padding-bottom: 10px;
-    -webkit-overflow-scrolling: touch;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] [contenteditable="true"] {
-    display: block; width: 100%; box-sizing: border-box;
-    min-height: 44px; max-height: none; overflow: visible;
-    padding: 2px 8px 8px 8px; line-height: 1.55;
-    overflow-wrap: anywhere; word-break: break-word;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] textarea {
-    display: block; width: 100%; box-sizing: border-box;
-    min-height: 44px;
-    max-height: var(--dsh-composer-expanded-max-height, clamp(92px, calc(var(--dsh-vv-height, 100dvh) * .30), 220px));
-    padding: 2px 8px 8px 8px; line-height: 1.55;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > [class*="_row"] {
-    display: flex !important; grid-column: 1 / -1; grid-row: 4;
-    align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 6px;
-    width: 100%; min-width: 0; box-sizing: border-box;
-    padding: 4px 0 0; margin-top: 2px;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"][data-mobile-input-scrollable="true"] > [class*="_row"] {
-    border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2, currentColor) 50%, transparent);
-    padding-top: 6px; margin-top: 4px;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > [class*="_row"] > [class*="_tools"] {
-    grid-column: auto; grid-row: auto; flex: 0 0 auto; gap: 4px; align-items: center; min-height: 40px;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] > [class*="_row"] > [class*="_trailing"] {
-    grid-column: auto; grid-row: auto; flex: 1 1 auto; justify-content: flex-end; min-width: 0; margin-left: auto; gap: 4px; align-items: center; min-height: 40px;
-  }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"] .fork-chat-jump-latest { top: 8px; right: 10px; }
-  html.dsh-tavern-coarse-play [data-composer-card][data-mobile-multiline="true"]:has(.fork-jump-latest[data-shown]) [contenteditable="true"] { padding-right: 48px; }
   .dsh-tavern-assistant { font-size: var(--dsh-content-font-size, 14px); line-height: 1.7; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
   .dsh-tavern-user-bubble { font-size: var(--dsh-content-font-size, 14px); line-height: 1.6; padding: 8px 12px; border-radius: 16px; }
   .dsh-tavern-user-stack { max-width: 90%; }
@@ -4884,9 +4737,7 @@ body :is(.dsh-tavern-card-picker, .dsh-tavern-mobile-import-panel, .dsh-tavern-h
   .dsh-tavern-more-menu, .dsh-tavern-more-actions > .dsh-tavern-more-menu,
   .dsh-tavern-picker-foot,
   .dsh-mvu-actions,
-  .dsh-ctx-popover, .dsh-ctx-modal, .dsh-ctx-sheet, .dsh-ctx-sheet-sticky,
-  html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed),
-  html.dsh-tavern-short-viewport .dsh-tavern-candidate-question .dsh-tavern-question-head
+  .dsh-ctx-popover, .dsh-ctx-modal, .dsh-ctx-sheet, .dsh-ctx-sheet-sticky
 ) { background: var(--dsh-tavern-solid); }
 body[data-ds-dark-theme] :is(.dsh-ctx-popover, .dsh-ctx-modal, .dsh-ctx-sheet, .dsh-ctx-sheet-sticky, .dsh-polish-tip, .dsh-tavern-subagent-menu) { color-scheme: dark; }
 /* 宿主的设置窗口画的是上浮层 token（--dsw-alias-bg-layer-2），玻璃皮肤把它做成半透明且没有模糊，窗口后面的正文会透出来：
@@ -5005,7 +4856,7 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
 }
 [data-composer-card]:has(> .dsh-tavern-send-trace) > [class*="_row"] > :is([class*="_tools"], [class*="_trailing"]),
 [data-composer-card]:has(> .dsh-tavern-send-trace) > button.dsh-tavern-send-hold-ready,
-html.dsh-tavern-coarse-play [data-composer-card]:not([data-mobile-multiline="true"]):has(> .dsh-tavern-send-trace) > :is([data-input-scroll], [class*="_scroll"]) {
+[data-composer-card]:has(> .dsh-tavern-send-trace[data-overlaps-draft]) > :is([data-input-scroll], [class*="_scroll"]) {
   animation: var(--dsh-ui-send-underlay);
 }
 @keyframes dsh-send-underlay-out { to { opacity: 0; } }

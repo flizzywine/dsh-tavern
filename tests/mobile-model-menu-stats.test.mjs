@@ -31,7 +31,7 @@ body{margin:0;background:var(--dsw-alias-bg-base);font:14px/1.5 system-ui,-apple
 `
 
 const markup = `<!doctype html>
-<html class="dsh-tavern-viewport-pinned dsh-tavern-coarse-play">
+<html>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body class="dsh-tavern-shell-active">
   <div data-conversation-content>
@@ -162,7 +162,6 @@ test('移动端模型菜单末行以缩小字号展示运行统计，隐藏底�
 
   // 切换到桌面宽屏视口：底部状态栏恢复可见，模型菜单内统计行隐藏
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.evaluate(() => document.documentElement.classList.remove('dsh-tavern-viewport-pinned', 'dsh-tavern-coarse-play'))
   assert.equal(await statsRow.isVisible(), false, '桌面视口隐藏菜单末行移动统计')
   assert.equal(await page.locator('[data-composer-dock]').isVisible(), true, '桌面视口保留底部原生状态栏')
   assert.equal(await page.locator('._7KE1Ra_trigger').getAttribute('data-dsh-tavern-ctx-trigger'), null, '桌面端清除方案 C 触发器属性')
