@@ -29,13 +29,17 @@ test('Start uses all outline icons by tab ID, preserving extension icons and tab
       doc.querySelector(`button[title="Translated ${id}"] .dsh-tavern-start-icon path`).getAttribute('d'))
     assert.equal(chats[0], chats[1])
     assert.equal(doc.querySelectorAll('[data-layout="session"] .dsh-tavern-start-art').length, 2)
-    assert.deepEqual([...doc.querySelectorAll('[data-layout="library"]')].map(grid => grid.childElementCount), [4, 5])
+    assert.deepEqual([...doc.querySelectorAll('[data-layout="tiles"]')].map(grid => grid.childElementCount).slice(0, 2), [4, 5])
     const sections = React.Children.toArray(tree.props.children)
     assert.equal(tree.type, UI.PanelPage)
     for (const section of sections) {
       assert.equal(section.type, UI.Section)
       assert.equal(section.props.variant, section === sections[0] ? 'plain' : 'settings')
       assert.equal(section.props.children.type, UI.Grid)
+      if (section !== sections[0]) {
+        assert.equal(section.props.children.props['data-layout'], 'tiles')
+        assert.match(section.props.children.props.style.gridTemplateColumns, /repeat\(auto-fit, minmax/)
+      }
     }
     const buttons = sections.flatMap(section => section.props.children.props.children)
     buttons.find(button => button.props.title === 'Translated dsh-tavern:transfer').props.onClick()

@@ -5458,40 +5458,35 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
 /* Keep the settings Section border and radius on the same surface as the page. */
 .dsh-tavern-start {
   --dsh-ui-surface: var(--dsh-ui-surface-lowest);
+  --dsh-ui-fs-sm: var(--dsh-ui-fs-md);
 }
-.dsh-tavern-start .dsh-tavern-start-grid {
-  /* Extend the hit area into the Section gutter while keeping the icon aligned. */
-  margin-inline: -10px;
-  max-width: none;
-  overflow: clip;
+.dsh-tavern-start-grid[data-layout="tiles"] {
+  /* Extend equally into the settings Section's 16px gutters. */
+  margin-inline: -14px;
+  padding-block: 4px;
 }
 .dsh-tavern-start-card {
   position: relative;
+  box-sizing: border-box;
   appearance: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: 44px;
-  margin: 4px 2px;
-  padding: 6px 8px;
+  margin: 0;
   border: 0;
   border-radius: var(--dsh-ui-radius-md);
   background: transparent;
   color: inherit;
-  font: inherit;
-  text-align: start;
+  font: 400 var(--dsh-ui-fs-md)/1.4 var(--dsh-ui-font-sans);
   cursor: pointer;
 }
-/* Each complete row draws its lower rule. Clip the last one against the Section edge. */
-.dsh-tavern-start-grid[data-layout="list"] > .dsh-tavern-start-card::after {
-  content: "";
-  position: absolute;
-  inset-inline: -2px;
-  top: calc(100% + 4px);
-  height: var(--dsh-ui-hairline);
-  background: var(--dsh-ui-border);
-  pointer-events: none;
+.dsh-tavern-start-grid[data-layout="tiles"] > button {
+  min-height: 78px;
+  padding: 13px 0;
+  text-align: center;
+  word-break: keep-all;
 }
 .dsh-tavern-start-card:hover:enabled { background: var(--dsh-ui-hover); }
 .dsh-tavern-start-card:active:enabled { background: var(--dsh-ui-selected); }
@@ -5500,31 +5495,18 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
 .dsh-tavern-start-icon { display: grid; place-items: center; flex: none; color: var(--dsh-ui-text-secondary); }
 .dsh-tavern-start-icon, .dsh-tavern-start-icon svg { width: 24px; height: 24px; }
 .dsh-tavern-start-label { min-width: 0; overflow-wrap: anywhere; }
-.dsh-tavern-start-grid:is([data-layout="session"], [data-layout="library"]) > button {
-  flex-direction: column;
-  justify-content: center;
-}
-.dsh-tavern-start-grid[data-layout="library"] > button {
-  min-height: 80px;
-  padding-inline: 0;
-  font-size: var(--dsh-ui-fs-sm);
-  text-align: center;
-}
-.dsh-tavern-start .dsh-tavern-start-grid[data-layout="session"] {
-  margin-inline: 0;
-}
 .dsh-tavern-start-grid[data-layout="session"] > button {
+  justify-content: center;
+  text-align: start;
   isolation: isolate;
   overflow: hidden;
   align-items: flex-start;
   min-height: 96px;
-  margin: 0;
   padding: 14px 16px;
   gap: 10px;
   border: var(--dsh-ui-hairline) solid var(--dsh-ui-border);
   border-radius: var(--dsh-ui-radius-xl);
   background: var(--dsh-ui-surface);
-  font-weight: 500;
 }
 .dsh-tavern-start-grid[data-layout="session"] > button:nth-child(odd):last-child {
   grid-column: 1 / -1;

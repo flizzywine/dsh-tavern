@@ -81,15 +81,14 @@ function TavernStartCards({ newTabOptions, onNewTab, pluginGroups }) {
   const groups = tavernStartGroups(newTabOptions, pluginGroups);
   return h(PanelPage, { className: 'dsh-tavern-start' }, groups.map(([title, options]) => {
     const first = options[0].id;
-    const group = TAVERN_START_GROUPS.findIndex(([, ids]) => ids.includes(first));
-    const session = group === 0;
-    const library = group === 1 || group === 2;
-    const layout = session ? 'session' : library ? 'library' : 'list';
-    const columns = session ? Math.min(2, options.length) : options.length;
+    const session = TAVERN_START_GROUPS[0][1].includes(first);
+    // Share column tracks across rows. Empty tracks collapse only when the entire group fits.
+    const style = session
+      ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }
+      : { gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 5em), 1fr))', maxWidth: 'none' };
     return h(Section, { key: first, title: tr(title), variant: session ? 'plain' : 'settings' },
       h(Grid, {
-        className: 'dsh-tavern-start-grid', 'data-layout': layout, min: 124, gap: session ? 10 : 0,
-        style: session || library ? { gridTemplateColumns: 'repeat(' + columns + ', minmax(0, 1fr))' } : undefined,
+        style, gap: session ? 10 : 0, className: 'dsh-tavern-start-grid', 'data-layout': session ? 'session' : 'tiles',
       }, options.map(option => {
         const label = tr(option.label);
         return h('button', {
