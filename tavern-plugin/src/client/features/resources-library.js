@@ -317,25 +317,14 @@
 						return { value: card.path, name: card.name || card.path, note: note };
 					});
 
-				const more = h(ui.Popover, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: item.title }) : (item.title + " 操作")), className: "dsh-wbd-more",
-					trigger: function (t) { return h(ui.IconButton, { icon: "more", label: (globalThis.__dshTavernT?.("common.77836d3a") ?? "更多操作"), "aria-expanded": t.open, className: "ap-icon-button dsh-card-more", onClick: t.toggle }); },
-					content: function (close) {
-						const run = function (fn) { return function () { close(); fn(); }; };
-						return h(React.Fragment, null,
-							h(ui.MenuItem, { onClick: run(props.onOpenReader) }, (globalThis.__dshTavernT?.("resourcesLibrary.1ac9bf61") ?? "查看完整内容")),
-							props.onMention ? h(ui.MenuItem, { disabled: props.busy, onClick: run(props.onMention) }, (globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用")) : null,
-							h(ui.MenuItem, { disabled: props.busy, onClick: run(props.onRename) }, (globalThis.__dshTavernT?.("common.c2a64683") ?? "重命名文件…")),
-							h("div", { className: "ap-menu-sep", role: "separator" }),
-							h(ui.MenuItem, { danger: true, disabled: props.busy, onClick: run(props.onDelete) }, (globalThis.__dshTavernT?.("resourcesLibrary.38555e4b") ?? "删除剧本…")));
-					} });
 				const stats = formatScriptStats(item);
-				const { ResourcesDetailUi, ResourcesExcerptUi, ScriptBoundCardsListUi } = tavernModernUi.workbenches.ResourcesAndTransfer;
+				const { ResourcesDetailUi, ResourcesExcerptUi, ScriptBoundCardsListUi, ScriptDetailSectionUi } = tavernModernUi.workbenches.ResourcesAndTransfer;
 				const head = h(ResourcesDetailUi, {
-					title: item.title, stats, tags: h(TavernLibraryItemTags, { card: item, organization: props.organization }), more,
-					onBack: props.onBack, onRename: props.onRename, busy: props.busy
+					title: item.title, stats, tags: h(TavernLibraryItemTags, { card: item, organization: props.organization }),
+					onBack: props.onBack, onRename: props.onRename, onOpenReader: props.onOpenReader, onMention: props.onMention, onDelete: props.onDelete, busy: props.busy
 				});
 
-				const scriptBindingSection = h(ui.StageSection, { detail: true, key: "script-binding", title: (globalThis.__dshTavernT?.("resourcesLibrary.8f3d9d66") ?? "剧本绑定"), meta: boundCard ? (globalThis.__dshTavernT?.("resourcesLibrary.b3addb5e") ?? "已绑定") : 0, foldKey: "script-detail:script",
+				const scriptBindingSection = h(ScriptDetailSectionUi, { key: "script-binding", title: (globalThis.__dshTavernT?.("resourcesLibrary.8f3d9d66") ?? "剧本绑定"), meta: boundCard ? (globalThis.__dshTavernT?.("resourcesLibrary.b3addb5e") ?? "已绑定") : 0,
 					help: (globalThis.__dshTavernT?.("resourcesLibrary.607a510f") ?? "绑定后，新开的游玩按剧本分段推进；一本剧本只能绑定一张人物卡。") },
 					boundCard
 						? h(ScriptBoundCardsListUi, {
@@ -354,7 +343,7 @@
 					? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.2b5e4fc1", { p0: otherGlobalTitle }) : ("所有沿用全局默认的人物卡都会使用这本书作为文风参考。当前全局默认是「" + otherGlobalTitle + "」，开启后将改用本书。"))
 					: (globalThis.__dshTavernT?.("resourcesLibrary.ba686139") ?? "所有沿用全局默认的人物卡都会使用这本书作为文风参考。全局默认同时只能设一本。");
 				const styleMeta = [isGlobalStyle ? (globalThis.__dshTavernT?.("common.e0523a66") ?? "全局默认") : "", styleCards.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.cb9b10f7", { p0: styleCards.length }) : (styleCards.length + " 张卡")) : ""].filter(Boolean).join(" · ") || 0;
-				const styleBindingSection = h(ui.StageSection, { detail: true, key: "style-reference", title: (globalThis.__dshTavernT?.("common.07fc1f78") ?? "文风参考"), meta: styleMeta, foldKey: "script-detail:style",
+				const styleBindingSection = h(ScriptDetailSectionUi, { key: "style-reference", title: (globalThis.__dshTavernT?.("common.07fc1f78") ?? "文风参考"), meta: styleMeta,
 					help: (globalThis.__dshTavernT?.("resourcesLibrary.d7b6d49c") ?? "每轮用当前输入和前情做 BM25 关键词匹配，选取最相关的一段原文供正文模仿文风，无需额外调用模型。自由游玩、剧本游玩和纯净写作均可使用。") },
 					h(ui.SwitchRow, { icon: "globe", label: (globalThis.__dshTavernT?.("common.c05aa03b") ?? "设为全局默认"), checked: isGlobalStyle, disabled: props.busy, help: globalHelp,
 						onChange: props.onToggleGlobalStyle }),
@@ -374,13 +363,11 @@
 				const contentMeta = preview
 					? (globalThis.__dshTavernT?.("common.497064be") ?? "共 ") + preview.pageCount + (isChapterPreview ? (globalThis.__dshTavernT?.("resourcesLibrary.9419ce04") ?? " 章") : (globalThis.__dshTavernT?.("resourcesLibrary.af8438fe") ?? " 页"))
 					: (item.chapterCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f7ef5c28", { p0: item.chapterCount }) : ("共 " + item.chapterCount + " 章")) : undefined);
-				const excerptMetaParts = [];
-				if (contentMeta) excerptMetaParts.push(contentMeta);
-				if (item.sourceChars) excerptMetaParts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8c2f619b", { p0: item.sourceChars.toLocaleString("zh-CN") }) : (item.sourceChars.toLocaleString("zh-CN") + " 字")));
-				const contentSection = h(ui.StageSection, { detail: true, key: "content", title: (globalThis.__dshTavernT?.("resourcesLibrary.d5db3a96") ?? "正文内容"), meta: contentMeta, foldKey: "script-detail:content",
-					help: (globalThis.__dshTavernT?.("resourcesLibrary.80ea99ea") ?? "先查看开头节选，需要浏览完整正文时再打开阅读器（有章节标题时自动按章阅读）。") },
+				const contentSection = h(ScriptDetailSectionUi, { key: "content", title: (globalThis.__dshTavernT?.("resourcesLibrary.d5db3a96") ?? "正文内容"), meta: contentMeta,
+					help: (globalThis.__dshTavernT?.("resourcesLibrary.80ea99ea") ?? "先查看开头节选，需要浏览完整正文时再打开阅读器（有章节标题时自动按章阅读）。"),
+					action: h(tavernModernUi.UI.Button, { size: "sm", onClick: props.onOpenReader }, (globalThis.__dshTavernT?.("resourcesLibrary.1ac9bf61") ?? "查看完整内容")) },
 					previewError ? h(ui.HintLine, { text: previewError, action: (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"), onAction: function () { retryPreview(n => n + 1); } })
-						: h(ResourcesExcerptUi, { loading: previewLoading, excerpt, meta: excerptMetaParts.join(" · "), onOpenReader: props.onOpenReader,
+						: h(ResourcesExcerptUi, { loading: previewLoading, excerpt, onOpenReader: props.onOpenReader,
 							empty: h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("resourcesLibrary.d5db3a96") ?? "正文内容") }) }));
 
 				const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };

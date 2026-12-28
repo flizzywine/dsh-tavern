@@ -1,7 +1,7 @@
 import React, { useEffect, type ReactNode, type RefObject } from 'react'
 import {
-  ActionInput, Alert, Badge, Button, Card, Dropdown, EmptyState, Icon, IconButton, Inline,
-  List, ListItem, ListRow, PanelHeader, PanelPage, Section, Stack, Text,
+  ActionInput, Alert, Badge, Button, Divider, Dropdown, EmptyState, Icon, IconButton, Inline,
+  PanelHeader, PanelPage, Section, Stack, Text,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
@@ -140,7 +140,9 @@ export function StatusPanelUi(p: StatusPanelUiProps) {
               iconOnly
               size="sm"
               variant="ghost"
-              icon={<Icon name="more" />}
+              dense
+              align="end"
+              icon={<Icon name="more" size={16} />}
               label={t('statusPanel.guideActions', 'Guide 操作')}
               items={[
                 { id: 'library', label: t('statusPanel.3c342613', '打开 Guide 库 ↗') },
@@ -155,22 +157,21 @@ export function StatusPanelUi(p: StatusPanelUiProps) {
         >
           <Stack gap={8}>
             {p.guides.length > 0 ? (
-              <List>
+              <div className="dsh-status-guide-card">
                 {p.guides.map((guide, index) => (
-                  <ListRow key={guide.id || index}>
-                    <ListItem as="div" compact title={guide.text}>
-                      <IconButton
-                        name="close"
-                        size="sm"
-                        variant="ghost"
-                        label={t('statusPanel.88bb72e6', '删除这条指引')}
-                        disabled={p.guideBusy}
-                        onClick={() => p.onRemoveGuide(guide, index)}
-                      />
-                    </ListItem>
-                  </ListRow>
+                  <div key={guide.id || index} className="dsh-status-guide-row">
+                    <Text as="p" variant="secondary" preserveLines>{guide.text}</Text>
+                    <IconButton
+                      name="close"
+                      size="sm"
+                      variant="ghost"
+                      label={t('statusPanel.88bb72e6', '删除这条指引')}
+                      disabled={p.guideBusy}
+                      onClick={() => p.onRemoveGuide(guide, index)}
+                    />
+                  </div>
                 ))}
-              </List>
+              </div>
             ) : null}
 
             {p.guideNotice ? (
@@ -203,6 +204,8 @@ export function StatusPanelUi(p: StatusPanelUiProps) {
         {p.pluginTasksSlot}
         {p.pluginSectionsSlot}
         {p.mvuSlot}
+
+        <Divider />
 
         <Inline justify="between" align="center" gap={8}>
           <Dropdown

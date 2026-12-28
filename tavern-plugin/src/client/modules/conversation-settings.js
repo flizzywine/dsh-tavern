@@ -224,9 +224,14 @@ function createConversationSettingsModule({
             ...(!known ? [{ value: key, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.e5f2bba5", { p0: backgroundModelLabel(selection, catalog) }) : (backgroundModelLabel(selection, catalog) + "（当前不可用）")) }] : []),
             ...catalog.flatMap(group => group.models.map(model => ({ value: JSON.stringify({ provider: group.provider, model: model.id }), label: model.name || model.id, group: group.providerName || group.provider })))];
         const effort = selection?.reasoningEffort || "";
+        const showEffort = !scoring && Boolean(key && efforts.length);
+        if (!showEffort) {
+            return h(SessionField, { kind: "menu", label, controlLabel, help: helpText ? help(label, helpText) : null, className: "dsh-session-model",
+                value: key, disabled, options: models, onCommit: value => onModel(value ? JSON.parse(value) : null) });
+        }
         return h(SessionRow, { label, help: helpText ? help(label, helpText) : null, className: "dsh-session-model" },
                 h(SessionField, { kind: "menu", fullWidth: true, label: controlLabel, hideLabel: true, value: key, disabled, options: models, onCommit: value => onModel(value ? JSON.parse(value) : null) }),
-                scoring ? null : h(SessionField, { kind: "menu", fullWidth: true, label: effortLabel, hideLabel: true, value: effort, disabled: disabled || !key || !efforts.length,
+                h(SessionField, { kind: "menu", fullWidth: true, label: effortLabel, hideLabel: true, value: effort, disabled: disabled || !key || !efforts.length,
                     options: [{ value: "", label: key ? (globalThis.__dshTavernT?.("common.1562044f") ?? "模型默认") : fallback },
                         ...(effort && !efforts.some(item => item.id === effort) ? [{ value: effort, label: effort }] : []),
                         ...efforts.map(item => ({ value: item.id, label: item.name || item.id, note: item.id === "high" ? (globalThis.__dshTavernT?.("common.62b46f24") ?? "推荐") : undefined }))],

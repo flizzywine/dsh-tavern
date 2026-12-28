@@ -3,9 +3,9 @@ import {
   Alert,
   Badge,
   Button,
-  DisclosureRow,
   Inline,
   Input,
+  Section,
   Segmented,
   Stack,
   Switch,
@@ -227,14 +227,16 @@ export function MvuVariablesUi(props: MvuVariablesUiProps) {
   return (
     <TavernUiRoot>
       <section className="dsh-mvu-variables" aria-label={t('common.9aa7a02c', 'MVU 变量')}>
-        <Stack gap={8}>
-          <DisclosureRow
-            label={t('common.9aa7a02c', 'MVU 变量')}
-            preview={props.badge}
-            open={props.open}
-            onToggle={props.onToggle}
-            action={<Badge tone="neutral">{props.badge}</Badge>}
-          >
+        <Section
+          variant="settings"
+          title={t('common.9aa7a02c', 'MVU 变量')}
+          description={!props.open ? props.description : undefined}
+          badge={props.badge ? <Badge size="sm" tone="neutral">{props.badge}</Badge> : undefined}
+          collapsible
+          open={props.open}
+          onOpenChange={props.onToggle}
+        >
+          <div className="dsh-mvu-section-body">
             <Stack gap={8}>
               <Text variant="caption" tone="secondary">{props.description}</Text>
               {props.editable ? (
@@ -309,9 +311,8 @@ export function MvuVariablesUi(props: MvuVariablesUiProps) {
                 </Stack>
               ) : null}
             </Stack>
-          </DisclosureRow>
-          {!props.open ? <Text variant="caption" tone="secondary">{props.description}</Text> : null}
-        </Stack>
+          </div>
+        </Section>
       </section>
     </TavernUiRoot>
   )

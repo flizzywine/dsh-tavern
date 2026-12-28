@@ -164,8 +164,13 @@ export function PlayerNameField({ name, error, pending, save }: {
     onCommit={value => value === display ? undefined : save(value)} />
 }
 
+// Section(variant="settings") draws hairlines via `.group > * + *`; keep rows as direct children.
+function Rows({ children }: { className?: string; children?: ReactNode }) {
+  return <>{children}</>
+}
+
 const primitives = { Group, Field, PlayerNameField, Row, SwitchRow, StageRow, Problem, Empty, ToolsMenu, RequestTools, Help: HelpTip,
-  Loading: PanelSkeleton, Rows: Stack, Button, Text, Badge }
+  Loading: PanelSkeleton, Rows, Button, Text, Badge }
 
 type PageProps = {
   playable: boolean; regionLabel: string; emptyLabel: string; scope: string; scopeHelp: string; saveState: string; saveText: string

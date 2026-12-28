@@ -5169,8 +5169,14 @@ body :is(.ap-ui.dsh-card-detail) button.dsh-tavern-card-tagline { display: inlin
 .dsh-tavern-game-face img, .dsh-tavern-game-face svg { width: 100%; height: 100%; object-fit: cover; fill: currentColor; }
 /* 剧本库 (resources-library.js): 3-level library -> detail -> full reader, aligned with 世界书库. */
 .dsh-script-detail .dsh-tavern-card-detail-tags { padding: 0; }
-.dsh-script-detail .dsh-tavern-card-tagline { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; margin-left: -6px; padding: 2px 6px; border: 0; border-radius: var(--fork-radius); background: none; color: var(--fork-ink-2); font: inherit; font-size: var(--fork-fs-meta); cursor: pointer; }
-.dsh-script-detail .dsh-tavern-card-tagline:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
+.dsh-script-detail .dsh-tavern-card-tagline { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; margin-left: 4px; padding: 2px 8px; border: var(--dsh-ui-hairline, 1px) solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-2)); font: inherit; font-size: var(--dsh-ui-fs-xs, 12px); line-height: 1.4; cursor: pointer; }
+.dsh-script-detail .dsh-tavern-card-tagline:hover:not(:disabled) { background: var(--dsh-ui-hover, var(--fork-hover)); color: var(--dsh-ui-text, var(--fork-ink)); }
+.dsh-status-guide-card { padding: 0 14px; border: var(--dsh-ui-hairline, 1px) solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-xl, 14px); background: var(--dsh-ui-surface); }
+.dsh-status-guide-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 6px 0; }
+.dsh-status-guide-row + .dsh-status-guide-row { border-top: var(--dsh-ui-hairline, 1px) solid var(--dsh-ui-border); }
+.dsh-status-guide-row > p { flex: 1 1 auto; min-width: 0; margin: 0; padding-block: 4px; }
+.dsh-mvu-section-body { padding: 10px 0; }
+.dsh-tavern-plugin-status-section:has(> :nth-child(2):empty) { display: none; }
 .ap-ui.dsh-script-detail .fork-inline-anchor.dsh-tavern-worldbook-add-anchor { display: inline-flex; margin-top: 4px; }
 .dsh-script-reader-count { flex: none; margin-left: auto; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ap-ui.dsh-script-reader-error { flex: none; min-height: 0; width: auto; max-width: none; margin: 0; padding: 8px 12px 0; background: none; }

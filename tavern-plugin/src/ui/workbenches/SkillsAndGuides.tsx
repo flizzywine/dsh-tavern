@@ -4,7 +4,7 @@ import {
   Badge,
   Button,
   Card,
-  Checkbox,
+  Dropdown,
   EmptyState,
   Icon,
   IconButton,
@@ -52,8 +52,6 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
   const [opened, setOpened] = useState<any>(null)
   const [skillDraft, setSkillDraft] = useState<any>(null)
   const [skillPreview, setSkillPreview] = useState(false)
-  const [dragging, setDragging] = useState<{ name: string; group: string } | null>(null)
-  const [dropGroup, setDropGroup] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -260,7 +258,7 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
   return (
     <TavernUiRoot>
       <PanelPage>
-        <PanelHeader title={tGlobal('common.7b0eeec8', 'Skill 库')} help={tGlobal('skills.2c223f80', '拖动 Skill 调整用途，不需要的 Skill 可直接删除。')}>
+        <PanelHeader title={tGlobal('common.7b0eeec8', 'Skill 库')} help={tGlobal('skills.helpScope', '在卡片右上角菜单中可调整 Skill 适用范围或删除。')}>
           <input
             ref={importInput}
             type="file"
@@ -288,147 +286,130 @@ export function SkillsTabUi(props: { sessionId?: string; scope?: { sessionId?: s
 
         <Toolbar wrap={false} leading={<SearchInput label="搜索 Skill" placeholder="搜索 Skill" value={query} onChange={e => setQuery(e.target.value)} />} />
         {!!skills.length && !filtered.length && <EmptyState title="没有匹配的 Skill" action={<Button onClick={() => setQuery('')}>清除搜索</Button>} />}
-        {!!filtered.length && roles.map(([group, title]) => {
-          const items = filtered.filter(
-            (skill) =>
-              skill.agents.includes(group) ||
-              (!skill.agents.length &&
-                group ===
-                  (skill.purpose === 'writing'
-                    ? 'foreground'
-                    : skill.purpose === 'background' || skill.purpose === 'image'
-                      ? 'background'
-                      : 'card')),
+        {!!filtered.length && (() => {
+          const visibleGroups = roles
+            .map(([group, title]) => ({
+              group,
+              title,
+              items: filtered.filter(
+                (skill) =>
+                  skill.agents.includes(group) ||
+                  (!skill.agents.length &&
+                    group ===
+                      (skill.purpose === 'writing'
+                        ? 'foreground'
+                        : skill.purpose === 'background' || skill.purpose === 'image'
+                          ? 'background'
+                          : 'card')),
+              ),
+            }))
+            .filter((entry) => entry.items.length > 0)
+
+          const renderSkillCard = (skill: any, group: string) => (
+            <Card key={skill.name} padding="sm">
+              <Stack gap={8}>
+                <ListItem
+                  as="div"
+                  compact
+                  title={skill.name}
+                  disabled={busy}
+                  onClick={() => void run(async () => setOpened(await rpcFn('getSkill', { name: skill.name }, sessionId)))}
+                >
+                  <Inline gap={4} align="center" wrap={false}>
+                    <Badge size="sm">
+                      {skill.source === 'builtin'
+                        ? tGlobal('common.09ceea76', '内置')
+                        : skill.source === 'plugin'
+                          ? tGlobal('common.76fcd732', '插件')
+                          : tGlobal('skills.b5f0bfe1', '自建')}
+                    </Badge>
+                    <Dropdown
+                      iconOnly
+                      size="sm"
+                      variant="ghost"
+                      dense
+                      align="end"
+                      label={tGlobal('skills.41392fa3', '更多操作')}
+                      icon={<Icon name="more" size={14} />}
+                      disabled={busy}
+                      selectedIds={skill.agents.map((role: string) => 'role:' + role)}
+                      items={[
+                        { type: 'label', id: 'scope-label', text: tGlobal('skills.scopeLabel', '适用范围') },
+                        ...roles.map(([role, label]) => ({
+                          id: 'role:' + role,
+                          label,
+                          disabled: skill.agents.length === 1 && skill.agents.includes(role),
+                        })),
+                        { type: 'separator', id: 'sep-delete' },
+                        { id: 'delete', label: tGlobal('common.3755f56f', '删除'), danger: true },
+                      ]}
+                      onSelect={async (id) => {
+                        if (id.startsWith('role:')) {
+                          const role = id.slice(5)
+                          const has = skill.agents.includes(role)
+                          if (has && skill.agents.length === 1) return
+                          const agents = has
+                            ? skill.agents.filter((v: string) => v !== role)
+                            : skill.agents.concat(role)
+                          void run(async () => {
+                            await rpcFn('assignSkill', { name: skill.name, agents }, sessionId)
+                            await refresh()
+                          })
+                          return
+                        }
+                        if (id === 'delete') {
+                          const ok = await askConfirm(
+                            tGlobal('skills.7987f17f', 'Skill 和它的参考文件都会删除。'),
+                            {
+                              title: tGlobal('skills.aa494571', `删除 Skill “${skill.name}”？`, { p0: skill.name }),
+                              confirmText: tGlobal('common.3755f56f', '删除'),
+                              danger: true,
+                              hide: 'skill',
+                            },
+                          )
+                          if (ok) {
+                            void run(async () => {
+                              await rpcFn('deleteSkill', { name: skill.name }, sessionId)
+                              await refresh()
+                            })
+                          }
+                        }
+                      }}
+                    />
+                  </Inline>
+                </ListItem>
+                {skill.description && (
+                  <Text variant="caption" tone="secondary" as="p">
+                    {skill.description}
+                  </Text>
+                )}
+                {group === 'foreground' && typeof skill.defaultEnabled === 'boolean' && (
+                  <Inline gap={8} align="center" justify="between">
+                    <Text variant="caption">{tGlobal('skills.55bf5cd8', '新游戏默认开启')}</Text>
+                    <Switch
+                      id={defaultSwitchId + skill.name}
+                      label={tGlobal('skills.c6ec8d9f', `${skill.name}：新游戏默认开启`, { p0: skill.name })}
+                      checked={skill.defaultEnabled}
+                      disabled={busy}
+                      onChange={(enabled) => void setWritingDefault(skill.name, enabled)}
+                    />
+                  </Inline>
+                )}
+              </Stack>
+            </Card>
           )
-          if (!items.length && !dragging) return null
-          return (
-            <Stack key={group} dropTarget={dropGroup === group}
-              onDragOver={(event) => {
-                if (!dragging || busy) return
-                event.preventDefault()
-                event.dataTransfer.dropEffect = 'move'
-                setDropGroup(group)
-              }}
-              onDragLeave={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropGroup(null)
-              }}
-              onDrop={(event) => {
-                event.preventDefault()
-                setDropGroup(null)
-                setDragging(null)
-                if (!dragging || busy || dragging.group === group) return
-                const skill = skills.find((item) => item.name === dragging.name)
-                if (!skill) return
-                const agents = Array.from(new Set(skill.agents.filter((r: string) => r !== dragging.group).concat(group)))
-                void run(async () => {
-                  await rpcFn('assignSkill', { name: skill.name, agents }, sessionId)
-                  await refresh()
-                })
-              }}
-            >
-              <Section title={title} badge={<Badge size="sm">{items.length}</Badge>} variant="plain" collapsible defaultOpen>
-                <Stack gap={8}>
-                  {items.length ? (
-                    items.map((skill) => (
-                      <Card
-                        key={skill.name}
-                        padding="sm"
-                        draggable={!busy}
-                        onDragStart={(event) => {
-                          event.dataTransfer.setData('text/plain', skill.name)
-                          event.dataTransfer.effectAllowed = 'move'
-                          setDragging({ name: skill.name, group })
-                        }}
-                        onDragEnd={() => {
-                          setDragging(null)
-                          setDropGroup(null)
-                        }}
-                      >
-                        <Stack gap={8}>
-                          <ListItem as="div" compact title={skill.name} description={skill.description}
-                            leading={<Icon name="drag" size={14} />} disabled={busy}
-                            onClick={() => void run(async () => setOpened(await rpcFn('getSkill', { name: skill.name }, sessionId)))}>
-                            <Inline gap={4} align="center">
-                              <Badge size="sm">
-                                {skill.source === 'builtin'
-                                  ? tGlobal('common.09ceea76', '内置')
-                                  : skill.source === 'plugin'
-                                    ? tGlobal('common.76fcd732', '插件')
-                                    : tGlobal('skills.b5f0bfe1', '自建')}
-                              </Badge>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                danger
-                                disabled={busy}
-                                onClick={async () => {
-                                  const ok = await askConfirm(
-                                    tGlobal('skills.7987f17f', 'Skill 和它的参考文件都会删除。'),
-                                  {
-                                    title: tGlobal('skills.aa494571', `删除 Skill “${skill.name}”？`, { p0: skill.name }),
-                                    confirmText: tGlobal('common.3755f56f', '删除'),
-                                    danger: true,
-                                    hide: 'skill',
-                                  },
-                                )
-                                if (ok) {
-                                  void run(async () => {
-                                    await rpcFn('deleteSkill', { name: skill.name }, sessionId)
-                                    await refresh()
-                                  })
-                                }
-                              }}
-                            >
-                              {tGlobal('common.3755f56f', '删除')}
-                            </Button>
-                            </Inline>
-                          </ListItem>
-                          {group === 'foreground' && typeof skill.defaultEnabled === 'boolean' && (
-                            <Inline gap={8} align="center" justify="between">
-                              <Text variant="caption">{tGlobal('skills.55bf5cd8', '新游戏默认开启')}</Text>
-                              <Switch
-                                id={defaultSwitchId + skill.name}
-                                label={tGlobal('skills.c6ec8d9f', `${skill.name}：新游戏默认开启`, { p0: skill.name })}
-                                checked={skill.defaultEnabled}
-                                disabled={busy}
-                                onChange={(enabled) => void setWritingDefault(skill.name, enabled)}
-                              />
-                            </Inline>
-                          )}
-                          <Section variant="plain" collapsible defaultOpen={false} title={tGlobal('skills.41392fa3', '调整用途')}>
-                            <Inline gap={12}>
-                              {roles.map(([role, label]) => (
-                                <Checkbox
-                                  key={role}
-                                  label={label}
-                                  checked={skill.agents.includes(role)}
-                                  disabled={busy || (skill.agents.length === 1 && skill.agents.includes(role))}
-                                  onChange={(checked) => {
-                                    const agents = checked
-                                      ? skill.agents.concat(role)
-                                      : skill.agents.filter((v: string) => v !== role)
-                                    void run(async () => {
-                                      await rpcFn('assignSkill', { name: skill.name, agents }, sessionId)
-                                      await refresh()
-                                    })
-                                  }}
-                                />
-                              ))}
-                            </Inline>
-                          </Section>
-                        </Stack>
-                      </Card>
-                    ))
-                  ) : (
-                    <Text variant="caption" tone="tertiary">
-                      {tGlobal('skills.53c2534a', '拖动 Skill 到这里')}
-                    </Text>
-                  )}
-                </Stack>
-              </Section>
-            </Stack>
-          )
-        })}
+
+          if (visibleGroups.length === 1) {
+            const { group, items } = visibleGroups[0]
+            return <Stack gap={8}>{items.map((skill) => renderSkillCard(skill, group))}</Stack>
+          }
+
+          return visibleGroups.map(({ group, title, items }) => (
+            <Section key={group} title={title} badge={<Badge size="sm">{items.length}</Badge>} variant="plain" collapsible defaultOpen>
+              <Stack gap={8}>{items.map((skill) => renderSkillCard(skill, group))}</Stack>
+            </Section>
+          ))
+        })()}
 
         {!skills.length &&
           (busy ? (

@@ -154,26 +154,122 @@ export function ResourcesToolbarUi({ toolbar, importButton }: { toolbar: (extra:
   return <Toolbar wrap={false}><Stack grow>{toolbar(importButton)}</Stack></Toolbar>
 }
 
-export function ResourcesDetailUi(p: { title: string; stats: string; tags: ReactNode; more: ReactNode; onBack: () => void; onRename: () => void; busy: boolean }) {
+export function ResourcesDetailUi(p: {
+  title: string
+  stats: string
+  tags: ReactNode
+  more?: ReactNode
+  onBack: () => void
+  onRename: () => void
+  onOpenReader?: () => void
+  onMention?: () => void
+  onDelete?: () => void
+  busy: boolean
+}) {
   const backLabel = t('resourcesLibrary.2ef1e853', '返回剧本库')
   const renameLabel = t('common.1cd80fd7', '重命名')
-  return <TavernUiRoot><SubpageHeader onBack={p.onBack} backLabel={backLabel}
-    title={p.title} badge={<IconButton name="edit" label={renameLabel} title={renameLabel} tooltip={false} size="sm" disabled={p.busy} onClick={p.onRename} />}
-    actions={p.more} description={<>{p.stats && <Text variant="caption" tone="secondary">{p.stats}</Text>}<Inline>{p.tags}</Inline></>} />
-  </TavernUiRoot>
+  const moreLabel = t('common.77836d3a', '更多操作')
+  const actions = p.more ?? (
+    <Dropdown
+      iconOnly
+      size="sm"
+      variant="ghost"
+      dense
+      align="end"
+      label={moreLabel}
+      icon={<Icon name="more" size={16} />}
+      items={[
+        ...(p.onOpenReader ? [{ id: 'read', label: t('resourcesLibrary.1ac9bf61', '查看完整内容') }] : []),
+        ...(p.onMention ? [{ id: 'mention', label: t('common.93c71c2e', '在对话中引用'), disabled: p.busy }] : []),
+        { id: 'rename', label: t('resourcesLibrary.c2a64683', '重命名文件…'), disabled: p.busy },
+        ...(p.onDelete ? [{ id: 'sep', type: 'separator' as const }, { id: 'delete', label: t('resourcesLibrary.38555e4b', '删除剧本…'), danger: true, disabled: p.busy }] : []),
+      ]}
+      onSelect={(id) => {
+        if (id === 'read') p.onOpenReader?.()
+        else if (id === 'mention') p.onMention?.()
+        else if (id === 'rename') p.onRename()
+        else if (id === 'delete') p.onDelete?.()
+      }}
+    />
+  )
+  return (
+    <TavernUiRoot>
+      <Stack gap={8}>
+        <SubpageHeader
+          onBack={p.onBack}
+          backLabel={backLabel}
+          title={p.title}
+          badge={
+            <IconButton
+              name="edit"
+              label={renameLabel}
+              title={renameLabel}
+              tooltip={false}
+              size="sm"
+              disabled={p.busy}
+              onClick={p.onRename}
+            />
+          }
+          actions={actions}
+        />
+        {(p.stats || p.tags) && (
+          <Inline gap={8} align="center" wrap>
+            {p.stats && (
+              <Text variant="caption" tone="secondary" tabular>
+                {p.stats}
+              </Text>
+            )}
+            {p.tags}
+          </Inline>
+        )}
+      </Stack>
+    </TavernUiRoot>
+  )
 }
 
-export function ResourcesExcerptUi(p: { loading: boolean; excerpt: string; meta: string; empty: ReactNode; onOpenReader: () => void }) {
-  return <TavernUiRoot><Card>
-    <Stack>
-      {p.loading ? <Text role="status">{t('resourcesLibrary.365f67f1', '正在读取节选…')}</Text>
-        : p.excerpt ? <Text as="div" preserveLines onClick={p.onOpenReader}>{p.excerpt}</Text> : p.empty}
-      <Inline justify="between">
-        <Text variant="caption" tone="secondary">{p.meta}</Text>
-        <Button size="sm" onClick={p.onOpenReader}>{t('resourcesLibrary.1ac9bf61', '查看完整内容')}</Button>
-      </Inline>
-    </Stack>
-  </Card></TavernUiRoot>
+export function ScriptDetailSectionUi(p: {
+  title: string
+  meta?: string | number
+  help?: ReactNode
+  action?: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <TavernUiRoot>
+      <Section
+        title={p.title}
+        badge={p.meta !== undefined && p.meta !== '' ? <Badge size="sm">{p.meta}</Badge> : undefined}
+        help={p.help}
+        action={p.action}
+        variant="plain"
+        collapsible
+        keepMounted
+        defaultOpen
+      >
+        <Stack gap={8}>{p.children}</Stack>
+      </Section>
+    </TavernUiRoot>
+  )
+}
+
+export function ResourcesExcerptUi(p: { loading: boolean; excerpt: string; meta?: string; empty: ReactNode; onOpenReader: () => void }) {
+  return (
+    <TavernUiRoot>
+      <Card padding="sm">
+        {p.loading ? (
+          <Text role="status" variant="caption" tone="secondary">
+            {t('resourcesLibrary.365f67f1', '正在读取节选…')}
+          </Text>
+        ) : p.excerpt ? (
+          <Text as="div" variant="secondary" preserveLines onClick={p.onOpenReader}>
+            {p.excerpt}
+          </Text>
+        ) : (
+          p.empty
+        )}
+      </Card>
+    </TavernUiRoot>
+  )
 }
 
 export function ResourcesLibraryUi({ model: m }: { model: Model }) {
@@ -270,4 +366,4 @@ export function ScriptBoundCardsListUi(p: {
   )
 }
 
-export const ResourcesAndTransfer = { ReaderTypography, ResourcesLibraryUi, ResourcesToolbarUi, ResourcesDetailUi, ResourcesExcerptUi, TransferUi, ScriptBoundCardsListUi }
+export const ResourcesAndTransfer = { ReaderTypography, ResourcesLibraryUi, ResourcesToolbarUi, ResourcesDetailUi, ResourcesExcerptUi, TransferUi, ScriptBoundCardsListUi, ScriptDetailSectionUi }
