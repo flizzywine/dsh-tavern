@@ -12,11 +12,8 @@ on:
       - 'tests/browser/bundled-image-prompt-editor-browser-smoke.mjs'
       - 'tests/browser/bundled-image-reference-settings-browser-smoke.mjs'
       - 'tests/browser/bundled-image-scenarios-browser-smoke.mjs'
-      - 'tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs'
-      - 'tests/browser/tavern-gallery-provider-browser-smoke.mjs'
       - 'tests/plugin-media-sqlite.test.mjs'
       - 'tests/plugin-api-image.test.mjs'
-      - 'tests/plugin-image-catalog.test.mjs'
       - 'tests/scene-image-gallery.test.mjs'
       - 'tests/scene-image-frontend.test.mjs'
       - 'tests/stage-image-outfits.test.mjs'
@@ -96,7 +93,11 @@ jobs:
           node bin/build-image-client.mjs --check
           node bin/build-tavern-client.mjs --check
       - name: Run media SQLite, image API, gallery, and Stage regressions
-        run: node --test tests/plugin-media-sqlite.test.mjs tests/plugin-image-catalog.test.mjs tests/plugin-api-image.test.mjs tests/scene-image-gallery.test.mjs tests/scene-image-frontend.test.mjs tests/stage-image-outfits.test.mjs
+        run: node --test tests/plugin-media-sqlite.test.mjs tests/plugin-api-image.test.mjs tests/scene-image-gallery.test.mjs tests/scene-image-frontend.test.mjs tests/stage-image-outfits.test.mjs
+      # PRs cover these host contracts in Plugin API checks. A manual matrix runs them too.
+      - name: Check the image catalog in a manual matrix
+        if: github.event_name == 'workflow_dispatch'
+        run: node --test tests/plugin-image-catalog.test.mjs
       - name: Check image hooks in the shared plugin API
         if: matrix.os == 'ubuntu-22.04'
         run: node --test tests/plugin-api.test.mjs
@@ -116,7 +117,7 @@ jobs:
         if: matrix.os == 'ubuntu-22.04'
         run: node tests/browser/bundled-image-scenarios-browser-smoke.mjs
       - name: Run manual illustration direction browser check
-        if: matrix.os == 'ubuntu-22.04'
+        if: matrix.os == 'ubuntu-22.04' && github.event_name == 'workflow_dispatch'
         run: node tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs
       - name: Run prompt editor redraw error browser check
         if: matrix.os == 'ubuntu-22.04'
@@ -124,6 +125,6 @@ jobs:
       - name: Run gallery views browser check
         if: matrix.os == 'ubuntu-22.04'
         run: node tests/browser/bundled-image-gallery-views-browser-smoke.mjs
-      - name: Run gallery provider browser check
-        if: matrix.os == 'ubuntu-22.04'
+      - name: Check gallery providers in a manual matrix
+        if: matrix.os == 'ubuntu-22.04' && github.event_name == 'workflow_dispatch'
         run: node tests/browser/tavern-gallery-provider-browser-smoke.mjs

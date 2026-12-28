@@ -13,6 +13,12 @@ on:
       - 'tavern-plugin/lib/domain/chat-request-projection.js'
       - 'tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
       - 'tavern-plugin/lib/domain/turn-guides.js'
+      - 'tavern-plugin/lib/domain/plugin-image-catalog.js'
+      - 'tavern-plugin/lib/domain/plugin-media.js'
+      - 'tavern-plugin/lib/domain/plugin-media-views.js'
+      - 'tavern-plugin/lib/domain/plugin-turns.js'
+      - 'tavern-plugin/lib/domain/plugin-text-segments.js'
+      - 'tavern-plugin/lib/domain/scene-illustration.js'
       - 'tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-director.js'
       - 'tavern-plugin/packages/dsh-tavern-stage/lib/module.js'
       - 'tavern-plugin/src/client/features/assistant-renderer.js'
@@ -31,6 +37,16 @@ on:
       - 'tests/plugin-api.test.mjs'
       - 'tests/plugin-guide-api.test.mjs'
       - 'tests/history-policy.test.mjs'
+      - 'tests/plugin-image-catalog.test.mjs'
+      - 'tests/plugin-media-streaming-anchors.test.mjs'
+      - 'tests/browser/tavern-gallery-provider-browser-smoke.mjs'
+      # The manual-direction smoke reads the bundled client plus the shared illustration UI above.
+      - 'tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs'
+      - 'tests/fixtures/browser-react.mjs'
+      - 'tavern-plugin/packages/dsh-tavern-image-bundled/client.js'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
 
 concurrency:
   group: plugin-api-pr-${{ github.event.pull_request.number }}
@@ -60,6 +76,8 @@ jobs:
         run: >-
           node --test tests/plugin-api.test.mjs tests/plugin-guide-api.test.mjs tests/history-policy.test.mjs
           tests/scene-image-gallery.test.mjs tests/scene-image-frontend.test.mjs tests/stage-image-outfits.test.mjs
+          tests/plugin-image-catalog.test.mjs tests/bundled-image-character-library.test.mjs
+          tests/plugin-media-streaming-anchors.test.mjs
           tests/browser/tavern-gallery-provider-browser-smoke.mjs
       - name: Check shared client changes
         id: client
@@ -81,16 +99,24 @@ jobs:
             tavern-plugin/src/client/modules/reply-reveal.js tavern-plugin/src/client/inline-field.js \
             tavern-plugin/src/client/ui/message-frame.js tavern-plugin/src/client/runtime/helper-host.js)
           if [[ -n "$illustration" ]]; then
-            echo 'illustration=true' >> "$GITHUB_OUTPUT"
+            echo 'scenario=true' >> "$GITHUB_OUTPUT"
+          fi
+          manual=$(git diff --no-renames --name-only HEAD^ HEAD -- \
+            tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs \
+            tests/fixtures/browser-react.mjs tavern-plugin/packages/dsh-tavern-image-bundled/client.js \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml)
+          if [[ -n "$illustration$manual" ]]; then
+            echo 'manual=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Install Chromium for shared illustration UI
-        if: steps.client.outputs.illustration == 'true'
+        if: steps.client.outputs.manual == 'true'
         shell: bash
         run: |
           (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
           pnpm exec playwright install --with-deps chromium
-      - name: Check illustration placement and manual direction in Chromium
-        if: steps.client.outputs.illustration == 'true'
-        run: |
-          node tests/browser/bundled-image-scenarios-browser-smoke.mjs
-          node tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs
+      - name: Check illustration placement in Chromium
+        if: steps.client.outputs.scenario == 'true'
+        run: node tests/browser/bundled-image-scenarios-browser-smoke.mjs
+      - name: Check manual illustration direction in Chromium
+        if: steps.client.outputs.manual == 'true'
+        run: node tests/browser/tavern-illustrator-manual-direction-browser-smoke.mjs
