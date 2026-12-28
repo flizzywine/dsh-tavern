@@ -34,6 +34,66 @@ test('延迟全屏请求不能在退出或卸载后恢复沉浸状态', async ()
   }
 })
 
+test('全屏查看轨迹时保留对话和退出入口，返回正文后仍能收起工具栏', { skip: !process.env.TAVERN_BROWSER_TESTS }, async t => {
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  page.setDefaultTimeout(3000)
+  const css = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+  await page.setContent(`<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>${css} main { position:relative; height:100dvh } [data-conversation-scroll] { height:100% }</style>
+    <main data-phase="active">
+      <header>
+        <button class="dsh-tavern-play-fullscreen">全屏</button>
+        <div data-conversation-tabs><button role="tab" aria-selected="true">对话</button>
+          <button role="tab" aria-selected="false">轨迹</button></div>
+      </header>
+      <div data-conversation-scroll>
+        <article>正文</article>
+        <div data-trajectory-scroll hidden><div>轨迹记录</div></div>
+      </div>
+    </main>`)
+  await page.evaluate(source => {
+    document.documentElement.requestFullscreen = document.documentElement.webkitRequestFullscreen = undefined
+    const button = document.querySelector('header button')
+    const controller = new Function('TAVERN_MOBILE_QUERY', source + ';return installTavernImmersiveMode')('(max-width: 1023px)')(button)
+    button.onclick = () => document.documentElement.classList.contains('dsh-tavern-play-fullscreen') ? controller.leave() : controller.enter()
+    const tabs = document.querySelectorAll('[role=tab]')
+    for (const tab of tabs) tab.onclick = () => {
+      for (const item of tabs) item.setAttribute('aria-selected', String(item === tab))
+      document.querySelector('article').hidden = tab !== tabs[0]
+      document.querySelector('[data-trajectory-scroll]').hidden = tab !== tabs[1]
+    }
+  }, code)
+  const fullscreen = page.locator('button.dsh-tavern-play-fullscreen')
+  const chat = page.getByRole('tab', { name: '对话' })
+  const trajectory = page.getByRole('tab', { name: '轨迹' })
+  await fullscreen.tap()
+  await page.locator('.dsh-tavern-immersive-wake').tap()
+  await trajectory.tap()
+  await page.getByText('轨迹记录').tap()
+  assert.equal(await chat.isVisible(), true)
+  await chat.tap()
+  await page.locator('article').tap()
+  assert.equal(await fullscreen.isVisible(), false)
+  // 顶栏收起时宿主也可能通过快捷键切换视图。
+  await page.locator('[data-conversation-tabs] button').nth(1).evaluate(el => el.click())
+  assert.equal(await fullscreen.isVisible(), true)
+  await fullscreen.tap()
+  assert.equal(await page.locator('html.dsh-tavern-play-fullscreen').count(), 0)
+  // 从轨迹页直接进入全屏。
+  await fullscreen.tap()
+  assert.equal(await chat.isVisible(), true)
+  await fullscreen.tap()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await fullscreen.tap()
+  assert.equal(await chat.isVisible(), true)
+  await fullscreen.tap()
+})
+
 test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读位置', { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
