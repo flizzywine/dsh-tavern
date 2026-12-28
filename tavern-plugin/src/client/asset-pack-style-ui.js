@@ -80,9 +80,13 @@
   function PackGenStyleUses(){
     const style=useGenStyleNow();
     if(!style?.uses)return null;
-    return h(Modal,{title:(globalThis.__dshTavernT?.("assetPackStyleUi.91284dbf") ?? "画风 · 按用途"),className:'ap-style-uses-modal',onClose:style.closeUses},
-      style.menu?h(GenStyleUseRows,{menu:style.menu,place:'pack',onPick:style.pick}):!style.error&&h(Loading,{shape:'fields',count:5}),
-      style.error&&h(ErrorBox,{error:style.error}));
+    return h(tavernModernUi.assetPacks.PackGenStyleUsesModalUi,{
+      title:(globalThis.__dshTavernT?.("assetPackStyleUi.91284dbf") ?? "画风 · 按用途"),
+      rows:style.menu?h(GenStyleUseRows,{menu:style.menu,place:'pack',onPick:style.pick}):null,
+      loading:!style.menu&&!style.error?h(Loading,{shape:'fields',count:5}):null,
+      error:style.error||'',
+      onClose:style.closeUses
+    });
   }
   // One quiet line: the style the pictures of these uses get, and from where; a click opens the pack's menu. A 设定图
   // style different from the 人物 one is said too.
@@ -98,7 +102,7 @@
     const picker=h(GenStylePicker,{menu:style.menu,place:'pack',value:style.menu.pack?.value?.all,onPick:style.pick,onPerUse:style.openUses,
       chip:{props:{className:'ap-style-line-value','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackStyleUi.48421466", { p0: text }) : ('画风：'+text))},children:[h('span',{key:'t'},text),h(Glyph,{key:'g',name:'chevDown'})]}});
     if(row)return h(InlineRow,{label:(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风"),className},picker);
-    return h('div',{className:'ap-style-line'+(className?' '+className:'')},h('span',{className:'ap-style-line-key'},(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风")),picker);
+    return h(tavernModernUi.assetPacks.GenStyleLineUi,{className,label:(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风"),picker});
   }
   // 自动素材画风: the card's own pictures (its CG, its 自动素材 背景 and 新人物立绘), one menu per kind: 卡片内置 (shown in grey as
   // the style the card and its packs give, e.g. 三角机构) or 我的画风, a preset of the image plugin kept on this machine and never
@@ -153,18 +157,23 @@
     });
     if(!menu)return section(null,error?h(HintLine,{text:error}):h(Loading,{shape:'fields',count:3,label:'正在读取画风…'}));
     const player=menu.player||{},chosen=MY_STYLE_KINDS.some(([kind])=>player[kind]);
-    return section(chosen&&h(IconButton,{icon:'reset',label:'全部用回卡片内置',disabled:busy,onClick:reset}),
-      h('div',{className:'ap-my-style','aria-busy':busy||undefined},
-      h(InlineGrid,{label:MY_STYLE_TITLE,columns:1,className:'ap-my-style-grid'},
-        MY_STYLE_KINDS.map(([kind,label])=>{
-          const mine=player[kind],applies=!!mine&&!mine.missing;
-          return h(InlineField,{key:kind,kind:'menu',label,className:'ap-my-style-kind',value:mine?.style||'',disabled:busy,
-            options:myStyleOptions(menu,kind,{manage:!!openSettings}),onCommit:value=>choose(kind,value),
-            controlClassName:applies?undefined:'is-follow',
-            help:applies?h(OverrideDot,{layer:'card',label:'我的画风'}):null});
-        })),
-      h('p',{className:'ap-my-style-note',role:'status'},notice),
-      error&&h(HintLine,{text:error}),
-      own&&h(Modal,{title:'卡片内置画风',className:'ap-style-uses-modal',onClose:()=>setOwn(false)},
-        h(GenStyleUseRows,{menu:{...menu,resolved:menu.builtin},place:'card',onPick:pickOwn,disabled:busy}),error&&h(ErrorBox,{error}))));
+    return section(chosen&&h(tavernModernUi.assetPacks.CardGenStyleResetButtonUi,{disabled:busy,onReset:reset}),
+      h(tavernModernUi.assetPacks.CardGenStyleBodyUi,{
+        busy,notice,
+        error:error&&h(HintLine,{text:error}),
+        grid:h(InlineGrid,{label:MY_STYLE_TITLE,columns:1,className:'ap-my-style-grid'},
+          MY_STYLE_KINDS.map(([kind,label])=>{
+            const mine=player[kind],applies=!!mine&&!mine.missing;
+            return h(InlineField,{key:kind,kind:'menu',label,className:'ap-my-style-kind',value:mine?.style||'',disabled:busy,
+              options:myStyleOptions(menu,kind,{manage:!!openSettings}),onCommit:value=>choose(kind,value),
+              controlClassName:applies?undefined:'is-follow',
+              help:applies?h(OverrideDot,{layer:'card',label:'我的画风'}):null});
+          })),
+        ownModal:own&&h(tavernModernUi.assetPacks.PackGenStyleUsesModalUi,{
+          title:'卡片内置画风',
+          rows:h(GenStyleUseRows,{menu:{...menu,resolved:menu.builtin},place:'card',onPick:pickOwn,disabled:busy}),
+          error:error||'',
+          onClose:()=>setOwn(false)
+        })
+      }));
   }

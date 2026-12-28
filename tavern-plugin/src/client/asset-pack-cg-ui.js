@@ -178,9 +178,7 @@ function CgPreview({binding,packId,assetId,variant,files,blobs,focus,onFocus,vie
       h(CgArt,{key:variant.content.media,binding,packId,variant,files,blobs,className:'ap-cg-art'}),
       playing?h(CgMotionSurface,{binding,packId,assetId,variant,focus,files,blobs,view:stage,exiting,onExited}):size&&h(CgComposer,{view:stage,size,focus,onChange:onFocus}),
       h('span',{className:'ap-cg-hero-label'},variant.name)),
-    h('div',{className:'ap-cg-hero-tools'},
-      h(Segmented,{label:(globalThis.__dshTavernT?.("assetPackCgUi.0bd13445") ?? "预览视口"),value:view,onChange:setView,className:'ap-cg-view',options:[['pc',(globalThis.__dshTavernT?.("assetPackCgUi.ec87a4b8") ?? "电脑")],['phone',(globalThis.__dshTavernT?.("common.9c01ad09") ?? "手机")]]}),
-      h(IconButton,{icon:playing&&!exiting?'stop':'play',label:playing&&!exiting?(globalThis.__dshTavernT?.("assetPackCgUi.3d997a59") ?? "结束预览"):(globalThis.__dshTavernT?.("assetPackCgUi.5aa6a3fc") ?? "预览动效"),'aria-pressed':playing,className:'ap-icon-button ap-cg-play-toggle',onClick:onPlay})));
+    h(tavernModernUi.assetPacks.CgHeroToolsUi,{view,playing,exiting,onViewChange:setView,onPlayToggle:onPlay}));
 }
 // The selected tile's ⋯ — the fork's floating menu (useInlinePopup: kept inside the window, so a tile at the grid's
 // edge never clips it). 替换图片… opens a file input that stays outside the menu.
@@ -326,7 +324,6 @@ function CgEntryEditor({binding,pack,asset,save,remove,back=null,fresh=false}) {
     !blank&&h(CgVariants,{binding,pack,packId:pack.manifest.id,draft,variant,files,blobs,busy,onSelect:setSelected,set,update,upload,onError:setError}),
     !blank&&h(CgFocusHints,{draft:{...draft,editingVariant:variant.id},open:focusOpen,setOpen:setFocusOpen,set}),
     // Sticky while there is something to save (the engine settings page's foot); nothing when the draft is clean.
-    dirty&&h('div',{className:'ap-cg-savebar'},h('span',{className:'ap-save-state',role:'status','data-state':'dirty'},(globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改")),
-      h(Button,{disabled:busy,onClick:discard},(globalThis.__dshTavernT?.("common.1cead06d") ?? "放弃修改")),h(Button,{primary:true,disabled:busy,onClick:commit},busy?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):(globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))),
+    dirty&&h(tavernModernUi.assetPacks.CgSaveBarUi,{busy,onDiscard:discard,onCommit:commit}),
     confirm&&h(ConfirmDialog,{...confirm,onClose:()=>setConfirm(null)}));
 }

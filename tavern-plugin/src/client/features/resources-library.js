@@ -329,7 +329,7 @@
 							h(ui.MenuItem, { danger: true, disabled: props.busy, onClick: run(props.onDelete) }, (globalThis.__dshTavernT?.("resourcesLibrary.38555e4b") ?? "删除剧本…")));
 					} });
 				const stats = formatScriptStats(item);
-				const { ResourcesDetailUi, ResourcesExcerptUi } = tavernModernUi.workbenches.ResourcesAndTransfer;
+				const { ResourcesDetailUi, ResourcesExcerptUi, ScriptBoundCardsListUi } = tavernModernUi.workbenches.ResourcesAndTransfer;
 				const head = h(ResourcesDetailUi, {
 					title: item.title, stats, tags: h(TavernLibraryItemTags, { card: item, organization: props.organization }), more,
 					onBack: props.onBack, onRename: props.onRename, busy: props.busy
@@ -338,14 +338,14 @@
 				const scriptBindingSection = h(ui.StageSection, { detail: true, key: "script-binding", title: (globalThis.__dshTavernT?.("resourcesLibrary.8f3d9d66") ?? "剧本绑定"), meta: boundCard ? (globalThis.__dshTavernT?.("resourcesLibrary.b3addb5e") ?? "已绑定") : 0, foldKey: "script-detail:script",
 					help: (globalThis.__dshTavernT?.("resourcesLibrary.607a510f") ?? "绑定后，新开的游玩按剧本分段推进；一本剧本只能绑定一张人物卡。") },
 					boundCard
-						? h("ul", { className: "dsh-wbd-cards", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.291e2671") ?? "已绑定剧本的人物卡") },
-							h("li", { key: boundCard.path, className: "dsh-wbd-card" },
-								h("button", { type: "button", className: "dsh-wbd-card-link", disabled: !props.onOpenCard, title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0062c8b2", { p0: boundCard.name }) : ("在人物卡库打开「" + boundCard.name + "」")),
-									onClick: function () { if (props.onOpenCard) props.onOpenCard(boundCard.path); } },
-									h(ui.Glyph, { name: "card" }), h("span", { className: "dsh-wbd-card-name" }, boundCard.name),
-									props.onOpenCard ? h(ui.Glyph, { name: "openExternal" }) : null),
-								h("button", { type: "button", className: "ap-icon-button dsh-card-row-icon", disabled: props.busy, title: (globalThis.__dshTavernT?.("resourcesLibrary.9ff1a5c4") ?? "解绑剧本"), "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.385fe7f4", { p0: boundCard.name }) : ("解绑「" + boundCard.name + "」")),
-									onClick: function () { props.onUnbindScript(boundCard); } }, h(ui.Glyph, { name: "close" }))))
+						? h(ScriptBoundCardsListUi, {
+							ariaLabel: (globalThis.__dshTavernT?.("resourcesLibrary.291e2671") ?? "已绑定剧本的人物卡"),
+							cards: [boundCard],
+							busy: props.busy,
+							unbindTitle: (globalThis.__dshTavernT?.("resourcesLibrary.9ff1a5c4") ?? "解绑剧本"),
+							onOpenCard: props.onOpenCard,
+							onUnbind: props.onUnbindScript
+						})
 						: h(WorldBookAddMenu, { label: (globalThis.__dshTavernT?.("resourcesLibrary.d35e9d40") ?? "绑定剧本人物卡"), noun: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), text: (globalThis.__dshTavernT?.("common.79cd85fb") ?? "绑定人物卡"),
 							choices: availableScriptCards.map(function (card) { return { value: card.path, name: card.name || card.path, note: "" }; }),
 							loading: false, disabled: props.busy, onOpen: function () {}, onPick: props.onBindScript }));
@@ -358,16 +358,14 @@
 					help: (globalThis.__dshTavernT?.("resourcesLibrary.d7b6d49c") ?? "每轮用当前输入和前情做 BM25 关键词匹配，选取最相关的一段原文供正文模仿文风，无需额外调用模型。自由游玩、剧本游玩和纯净写作均可使用。") },
 					h(ui.SwitchRow, { icon: "globe", label: (globalThis.__dshTavernT?.("common.c05aa03b") ?? "设为全局默认"), checked: isGlobalStyle, disabled: props.busy, help: globalHelp,
 						onChange: props.onToggleGlobalStyle }),
-					styleCards.length ? h("ul", { className: "dsh-wbd-cards", "aria-label": (globalThis.__dshTavernT?.("resourcesLibrary.1851abe5") ?? "已绑定文风参考的人物卡") }, styleCards.map(function (card) {
-						const label = card.name || card.path;
-						return h("li", { key: card.path, className: "dsh-wbd-card" },
-							h("button", { type: "button", className: "dsh-wbd-card-link", disabled: !props.onOpenCard, title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0062c8b2", { p0: label }) : ("在人物卡库打开「" + label + "」")),
-								onClick: function () { if (props.onOpenCard) props.onOpenCard(card.path); } },
-								h(ui.Glyph, { name: "card" }), h("span", { className: "dsh-wbd-card-name" }, label),
-								props.onOpenCard ? h(ui.Glyph, { name: "openExternal" }) : null),
-							h("button", { type: "button", className: "ap-icon-button dsh-card-row-icon", disabled: props.busy, title: (globalThis.__dshTavernT?.("resourcesLibrary.a9a61147") ?? "解除文风参考绑定"), "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.e17c9fc7", { p0: label }) : ("解除「" + label + "」的文风参考绑定")),
-								onClick: function () { props.onUnbindStyleCard(card); } }, h(ui.Glyph, { name: "close" })));
-					})) : null,
+					styleCards.length ? h(ScriptBoundCardsListUi, {
+						ariaLabel: (globalThis.__dshTavernT?.("resourcesLibrary.1851abe5") ?? "已绑定文风参考的人物卡"),
+						cards: styleCards,
+						busy: props.busy,
+						unbindTitle: (globalThis.__dshTavernT?.("resourcesLibrary.a9a61147") ?? "解除文风参考绑定"),
+						onOpenCard: props.onOpenCard,
+						onUnbind: props.onUnbindStyleCard
+					}) : null,
 					h(WorldBookAddMenu, { label: (globalThis.__dshTavernT?.("resourcesLibrary.d561314c") ?? "绑定文风参考人物卡"), noun: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"), text: (globalThis.__dshTavernT?.("common.79cd85fb") ?? "绑定人物卡"), choices: styleCardChoices,
 						loading: false, disabled: props.busy, onOpen: function () {}, onPick: props.onBindStyleCard }));
 

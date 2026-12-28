@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
+import { workbenchScript } from './fixtures/workbench-ui.mjs'
 import { generationStreamModeBootScript } from '../tavern-plugin/lib/domain/generation-stream-mode-boot-patch.js'
 
 const readRepoFile = rel => readFile(new URL('../tavern-plugin/' + rel, import.meta.url), 'utf8')
@@ -144,6 +145,8 @@ async function mountTestPage(page, width, height) {
 
   const bootstrap = `
     ${reactScript}
+    ${workbenchScript}
+    window.tavernModernUi = tavernModernUi;
     window.React = modules.react;
     window.ReactDOM = { ...modules['react-dom'], ...modules['react-dom/client'] };
     window.__calls = [];

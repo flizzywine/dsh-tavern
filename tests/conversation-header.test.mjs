@@ -14,9 +14,9 @@ const phonePlaySource = await readFile(new URL('../tavern-plugin/src/client/phon
 const startCatalogSource = await readFile(new URL('../tavern-plugin/src/client/modules/start-catalog.js', import.meta.url), 'utf8')
 test('header owns popup dismissal, saves configured display and releases listeners on unmount', async t => {
   const dom = new JSDOM('<main></main>', { pretendToBeVisual: true })
-  const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
-  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
+  const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, getComputedStyle: globalThis.getComputedStyle, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
+  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, HTMLElement: previous.HTMLElement, getComputedStyle: previous.getComputedStyle, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
   const saved = [], removed = []
   const remove = dom.window.document.removeEventListener.bind(dom.window.document)
   dom.window.document.removeEventListener = (name, ...args) => { removed.push(name); return remove(name, ...args) }
@@ -46,9 +46,9 @@ test('header owns popup dismissal, saves configured display and releases listene
 
 test('header more dropdown and context menu portal to document.body outside header container', async t => {
   const dom = new JSDOM('<main id="header-slot"></main>', { pretendToBeVisual: true })
-  const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
-  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
+  const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, getComputedStyle: globalThis.getComputedStyle, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
+  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, HTMLElement: previous.HTMLElement, getComputedStyle: previous.getComputedStyle, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
   const context = vm.createContext({
     React, ReactDOM, window: dom.window, document: dom.window.document,
     useTavernHeaderCatalog: () => [{ id: 'dsh-tavern:worldbooks', label: '世界书' }],
@@ -89,9 +89,9 @@ test('header more dropdown and context menu portal to document.body outside head
 
 test('mobile header merges folded shortcuts and settings into single ⋯ export menu without rendering ⋮', async t => {
   const dom = new JSDOM('<main id="header-slot"></main>', { pretendToBeVisual: true })
-  const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
-  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
+  const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, getComputedStyle: globalThis.getComputedStyle, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
+  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, HTMLElement: previous.HTMLElement, getComputedStyle: previous.getComputedStyle, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
 
   const openedPages = []
   let capturedExportProps = null
@@ -162,9 +162,9 @@ test('mobile header merges folded shortcuts and settings into single ⋯ export 
 
 test('mobile header falls back to ⋮ when header:export is removed from header items', async t => {
   const dom = new JSDOM('<main id="header-slot"></main>', { pretendToBeVisual: true })
-  const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
-  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
+  const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, getComputedStyle: globalThis.getComputedStyle, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
+  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, HTMLElement: previous.HTMLElement, getComputedStyle: previous.getComputedStyle, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
 
   function MockExportAction() { return React.createElement('button', null, '⋯') }
   MockExportAction.supportsMobileHeaderMerge = true
@@ -220,9 +220,9 @@ test('PhonePlayMoreItems dynamically deduplicates visible top-bar controls and m
         <button type="button" id="btn-corner">[|]</button>
       </div>
     </header>`, { pretendToBeVisual: true })
-  const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
-  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
+  const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, getComputedStyle: globalThis.getComputedStyle, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true })
+  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, HTMLElement: previous.HTMLElement, getComputedStyle: previous.getComputedStyle, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
 
   const context = vm.createContext({
     React, window: dom.window, document: dom.window.document,

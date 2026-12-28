@@ -224,4 +224,50 @@ function ReaderTypography({ prefs, updatePrefs, children }: {
   </Inline>
 }
 
-export const ResourcesAndTransfer = { ReaderTypography, ResourcesLibraryUi, ResourcesToolbarUi, ResourcesDetailUi, ResourcesExcerptUi, TransferUi }
+export function ScriptBoundCardsListUi(p: {
+  ariaLabel: string
+  cards: Array<{ path: string; name?: string }>
+  busy?: boolean
+  unbindTitle: string
+  onOpenCard?: (path: string) => void
+  onUnbind: (card: { path: string; name?: string }) => void
+}) {
+  if (!p.cards.length) return null
+  return (
+    <TavernUiRoot>
+      <ul className="dsh-wbd-cards" aria-label={p.ariaLabel}>
+        {p.cards.map(card => {
+          const label = card.name || card.path
+          return (
+            <li key={card.path} className="dsh-wbd-card">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="dsh-wbd-card-link"
+                disabled={!p.onOpenCard}
+                title={`在人物卡库打开「${label}」`}
+                onClick={() => { if (p.onOpenCard) p.onOpenCard(card.path) }}
+              >
+                <Icon name="user" size={14} />
+                <span className="dsh-wbd-card-name">{label}</span>
+                {p.onOpenCard ? <Icon name="external-link" size={12} /> : null}
+              </Button>
+              <IconButton
+                name="close"
+                size="sm"
+                variant="ghost"
+                className="ap-icon-button dsh-card-row-icon"
+                disabled={p.busy}
+                label={`解绑「${label}」`}
+                title={p.unbindTitle}
+                onClick={() => p.onUnbind(card)}
+              />
+            </li>
+          )
+        })}
+      </ul>
+    </TavernUiRoot>
+  )
+}
+
+export const ResourcesAndTransfer = { ReaderTypography, ResourcesLibraryUi, ResourcesToolbarUi, ResourcesDetailUi, ResourcesExcerptUi, TransferUi, ScriptBoundCardsListUi }

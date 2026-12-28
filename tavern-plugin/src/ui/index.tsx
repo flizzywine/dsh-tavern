@@ -72,8 +72,11 @@ import {
 } from './chat/NarrativeDamperStatus.tsx'
 import { VariableReceiptUi, VariableRetryButtonUi } from './chat/VariableReceipt.tsx'
 import { BgmChatPanelUi } from './chat/BgmPlayer.tsx'
+import { IllustrateInstructionsPanelUi, StoryVisibilityIconUi } from './chat/IllustratePanel.tsx'
+import { HeaderSettingsDialogUi } from './chat/HeaderControls.tsx'
 import { MvuVariablesUi } from './workbenches/MvuVariables.tsx'
 import { WorkbenchGuideQueuePanelUi, WorkbenchLinkedPlayControlsUi } from './workbenches/WorkbenchLinkedPlay.tsx'
+import { ContextOverviewCardUi } from './workbenches/RequestContextViewer.tsx'
 import { SettingsControls } from './settings/SettingsControls.tsx'
 import * as ModConfigPanel from './settings/ModConfigPanel.tsx'
 import { RegexLibrary } from './workbenches/RegexLibrary.tsx'
@@ -84,6 +87,9 @@ import { WorldbookWorkbench } from './workbenches/WorldbookWorkbench.tsx'
 import { CardLibrary, LibraryPage } from './workbenches/CardLibrary.tsx'
 import { ResourcesAndTransfer } from './workbenches/ResourcesAndTransfer.tsx'
 import { AssetPackPrimitives } from './workbenches/AssetPackPrimitives.tsx'
+import { PackGenStyleUsesModalUi, GenStyleLineUi, CardGenStyleBodyUi, CardGenStyleResetButtonUi } from './asset-packs/StyleSection.tsx'
+import { SpineMissingLinesUi, SpineDialogBodyUi, SpineTalkToggleUi } from './asset-packs/SpineSection.tsx'
+import { CgHeroToolsUi, CgSaveBarUi } from './asset-packs/CgSection.tsx'
 
 import { SessionPanels } from './workbenches/SessionPanels.tsx'
 import { StatusPanel } from './workbenches/StatusPanel.tsx'
@@ -97,6 +103,7 @@ export const workbenches = {
   MvuVariablesUi,
   WorkbenchGuideQueuePanelUi,
   WorkbenchLinkedPlayControlsUi,
+  ContextOverviewCardUi,
   PlayInteractionPanels,
   RegexLibrary,
   SkillsAndGuides,
@@ -107,6 +114,18 @@ export const workbenches = {
   LibraryPage,
   ResourcesAndTransfer,
   AssetPackPrimitives,
+}
+
+export const assetPacks = {
+  PackGenStyleUsesModalUi,
+  GenStyleLineUi,
+  CardGenStyleBodyUi,
+  CardGenStyleResetButtonUi,
+  SpineMissingLinesUi,
+  SpineDialogBodyUi,
+  SpineTalkToggleUi,
+  CgHeroToolsUi,
+  CgSaveBarUi,
 }
 
 export const settings = {
@@ -165,6 +184,9 @@ export const chat = {
   VariableReceiptUi,
   VariableRetryButtonUi,
   BgmChatPanelUi,
+  IllustrateInstructionsPanelUi,
+  StoryVisibilityIconUi,
+  HeaderSettingsDialogUi,
 }
 
 export const mobile = {

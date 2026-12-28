@@ -107,7 +107,7 @@ function spineMissing(spine,names,rows) {
   return out;
 }
 function SpineMissingLines({missing}) {
-  return missing.map(m=>h('p',{key:m.where+m.name,className:'ap-warn',role:'status'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackSpineUi.1a3f3a63", { p0: m.name, p1: m.where }) : ('\u26a0 骨骼里没有「'+m.name+'」（'+m.where+'），舞台上会改用待机'))));
+  return h(tavernModernUi.assetPacks.SpineMissingLinesUi,{missing});
 }
 // The opened 差分's Spine mapping in the editor's detail block (the Live2D 表情 / 动作 rows' place).
 function SpineEmotionMap({binding,pack,outfit,row,writeOutfit}) {
@@ -131,7 +131,7 @@ const spineBlock=spine=>({defaultAnimation:spine.defaultAnimation,...(spine.talk
 // The live preview box's content: the rig playing the chosen 差分, and the button that adds the talk track.
 function SpineStage({source,config,play,talking,setTalking,names,label}) {
   return h(React.Fragment,null,source&&spineKit?h(spineKit.Preview,{source,config,animation:play.animation,talk:play.talk,talking,label}):h('span',{className:'ap-empty'},(globalThis.__dshTavernT?.("common.bddeca54") ?? "拖入文件夹或 ZIP")),
-    source&&names&&play.talk&&h('span',{className:'ap-spine-talk'},h(IconButton,{icon:'voice',label:talking?(globalThis.__dshTavernT?.("assetPackSpineUi.d4ebec51") ?? "停止说话动画"):(globalThis.__dshTavernT?.("assetPackSpineUi.34b763c2") ?? "试播说话动画"),'aria-pressed':talking,onClick:()=>setTalking(!talking)})));
+    source&&names&&play.talk&&h(tavernModernUi.assetPacks.SpineTalkToggleUi,{talking,onToggle:()=>setTalking(!talking)}));
 }
 // 待机 / 说话 / 隐藏插槽, then the folded per-差分 table (循环动画, 说话动画: ModelEmotionTable, asset-pack-import-ui.js), and
 // the ⚠ lines for mapped names the skeleton lacks. Both columns are disabled when the skeleton has no animation besides
@@ -175,16 +175,19 @@ function SpineDialog({binding,pack,figure,outfit,onClose,onSave}) {
   const ready=!!source&&!!names&&!!spine.defaultAnimation;
   return h(CatSheet,{title:(globalThis.__dshTavernT?.("assetPackSpineUi.ae542fcb") ?? "Spine 模型"),className:'ap-model-sheet',onClose,busy,frame:modelDropFrame(busy,load,'spine'),
       foot:h(React.Fragment,null,h(Button,{disabled:busy,onClick:onClose},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:busy||!ready,onClick:save},saving?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):picked?(globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入"):(globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")))},
-    h('div',{className:'ap-model-import'},
-      h('div',{className:'ap-model-stage','data-empty':!source||undefined},h(SpineStage,{source,config,play,talking,setTalking,names,label:figure.name})),
-      h('div',{className:'ap-model-form'},
-        h('div',{className:'ap-model-file'},
-          h('span',{className:'ap-model-file-name'},picked?picked.entry:current?(globalThis.__dshTavernT?.("assetPackSpineUi.a0af8f7d") ?? "当前模型"):(globalThis.__dshTavernT?.("common.bddeca54") ?? "拖入文件夹或 ZIP"),read.info?.version?h('span',{className:'ap-model-version'},' · Spine '+read.info.version):null),h(ModelPickers,{busy,load})),
-        h(SpineRuntimeLine,{runtime}),
-        reading&&h('p',{className:'ap-loading',role:'status'},h(Spinner),(globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…")),
-        picked?.renamed.length>0&&h('p',{className:'ap-notice',role:'status'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.103b480c", { p0: picked.renamed.length }) : (picked.renamed.length+' 个图集页的扩展名与内容不符，已改名并同步图集'))),
-        read.status==='loading'&&!reading&&h('p',{className:'ap-loading',role:'status'},h(Spinner),(globalThis.__dshTavernT?.("common.d8896054") ?? "正在读取骨骼…")),
-        read.error&&!runtime.missing&&h('p',{className:'ap-alert',role:'alert'},'\u26a0 ',read.error),
-        error&&h('p',{className:'ap-alert',role:'alert'},'\u26a0 ',error),
-        names&&h(SpineFields,{names,spine,setSpine,rows,shown,setShown}))));
+    h(tavernModernUi.assetPacks.SpineDialogBodyUi,{
+      hasSource:!!source,
+      stage:h(SpineStage,{source,config,play,talking,setTalking,names,label:figure.name}),
+      fileName:picked?picked.entry:current?(globalThis.__dshTavernT?.("assetPackSpineUi.a0af8f7d") ?? "当前模型"):(globalThis.__dshTavernT?.("common.bddeca54") ?? "拖入文件夹或 ZIP"),
+      version:read.info?.version||'',
+      pickers:h(ModelPickers,{busy,load}),
+      runtimeLine:h(SpineRuntimeLine,{runtime}),
+      reading,
+      renamedCount:picked?.renamed?.length||0,
+      infoLoading:read.status==='loading',
+      readError:read.error||'',
+      runtimeMissing:runtime.missing,
+      error,
+      fields:names&&h(SpineFields,{names,spine,setSpine,rows,shown,setShown})
+    }));
 }

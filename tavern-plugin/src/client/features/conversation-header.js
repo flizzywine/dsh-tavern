@@ -61,18 +61,10 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
         // The 顶栏设置 entry in the ⋯ and right-click menus: the settings page's own
         // editor in a dialog, so it works without a host route to the settings page.
         function TavernHeaderSettingsDialog(props) {
-            const h = React.createElement;
-            React.useEffect(function () {
-                function key(event) { if (event.key === "Escape") props.onClose(); }
-                document.addEventListener("keydown", key);
-                return function () { document.removeEventListener("keydown", key); };
-            }, [props.onClose]);
-            return require("react-dom").createPortal(h("div", { className: "dsh-tavern-header-dialog-backdrop", onPointerDown: function (event) { if (event.target === event.currentTarget) props.onClose(); } },
-                h("div", { className: "dsh-tavern-header-dialog dsh-tavern-global-settings", role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.bf9ec4de") ?? "顶栏设置") },
-                    h("div", { className: "dsh-tavern-header-dialog-head" },
-                        h("strong", null, (globalThis.__dshTavernT?.("conversationHeader.bf9ec4de") ?? "顶栏设置")),
-                        h(tavernModernUi.UI.IconButton, { name: "close", size: "sm", label: globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭", onClick: props.onClose })),
-                    h(HeaderItemsSettings, { collapsible: false }))), document.body);
+            return React.createElement(tavernModernUi.chat.HeaderSettingsDialogUi, {
+                open: true,
+                onClose: props.onClose
+            }, React.createElement(HeaderItemsSettings, { collapsible: false }));
         }
 
         // One slot for every top-bar shortcut. 酒馆状态 and 导出 keep their own

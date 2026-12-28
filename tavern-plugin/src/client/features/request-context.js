@@ -1058,155 +1058,68 @@
                 });
             }, [summary, activeBucket]);
 
-            const shownItems = showAll ? sortedItems : sortedItems.slice(0, topLimit);
-            const maxItemTokens = sortedItems.length ? Math.max(1, sortedItems[0].tokens) : 1;
             const modelName = props.record?.request?.model || "";
-            const usedPctStr = summary.usedPercent !== null ? (Math.round(summary.usedPercent * 10) / 10) + "%" : "—";
             const nonZeroBuckets = (summary.buckets || []).filter(b => b.tokens > 0);
             const canCompact = typeof props.onCompact === "function";
+            const turnStepLabel = props.record ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.51763f84", { p0: props.record.turn, p1: props.record.step }) : ("第 " + props.record.turn + " 轮 · 步骤 " + props.record.step)) : "";
+            const mapViz = h(TavernContextMapViz, {
+                summary,
+                mode,
+                onModeChange: setMode,
+                variant,
+                activeBucket,
+                onBucketChange: setActiveBucket,
+                selectedTile,
+                onSelectTile: setSelectedTile,
+                hoverFocus: rowHover,
+                onOpenSection: props.onSelectSection
+            });
+            const sparkline = variant !== "popover" && (summary.recentSeries?.length > 0 || canCompact)
+                ? h(TavernContextSparkline, {
+                    series: summary.recentSeries,
+                    contextWindow: summary.contextWindow,
+                    thresholdPercent: summary.compactionThresholdPercent
+                })
+                : null;
 
-            return h("div", { className: "dsh-ctx-card is-" + variant },
-                h("div", { className: "dsh-ctx-card-top" },
-                    h("div", { className: "dsh-ctx-card-title-row" },
-                        h("span", { className: "dsh-ctx-card-title" }, (globalThis.__dshTavernT?.("requestContext.9a1fbe0b") ?? "上下文窗口")),
-                        h("span", { className: "dsh-ctx-health is-" + summary.health }, safeHealthLabel(summary)),
-                        variant === "full" && summary.hasBackground && props.onScopeChange
-                            ? h("div", { className: "dsh-ctx-scope-switch", role: "group", "aria-label": (globalThis.__dshTavernT?.("requestContext.5073bd7c") ?? "作用域切换") },
-                                h("button", { type: "button", className: "dsh-ctx-scope-btn" + (props.scope !== "background" ? " is-active" : ""), onClick: () => props.onScopeChange("foreground") }, (globalThis.__dshTavernT?.("common.89408f6d") ?? "前台")),
-                                h("button", { type: "button", className: "dsh-ctx-scope-btn" + (props.scope === "background" ? " is-active" : ""), onClick: () => props.onScopeChange("background") }, (globalThis.__dshTavernT?.("common.579e1d73") ?? "后台")))
-                            : null),
-                    h("div", { className: "dsh-ctx-card-actions" },
-                        modelName ? h("span", { className: "dsh-ctx-model-pill", title: modelName }, modelName) : null,
-                        variant === "full" && props.onRefresh
-                            ? h("button", { type: "button", className: "dsh-ctx-icon-btn", disabled: props.loading, onClick: props.onRefresh }, props.loading ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))
-                            : null,
-                        props.onClose
-                            ? h("button", { type: "button", className: "dsh-ctx-close-btn", "aria-label": (globalThis.__dshTavernT?.("requestContext.190ce16a") ?? "关闭上下文窗口"), onClick: props.onClose }, "×")
-                            : null)),
-                h("div", { className: "dsh-ctx-kpi-grid" },
-                    h("div", { className: "dsh-ctx-kpi" },
-                        h("div", { className: "dsh-ctx-kpi-label" },
-                            h("span", null, (globalThis.__dshTavernT?.("requestContext.902f71af") ?? "已用上下文")),
-                            h("span", { className: "dsh-ctx-measure-tag" }, summary.measured ? (globalThis.__dshTavernT?.("requestContext.8669fc92") ?? "实测") : (globalThis.__dshTavernT?.("requestContext.b73b8f52") ?? "估算"))),
-                        h("div", { className: "dsh-ctx-kpi-main" },
-                            h("strong", { className: "dsh-ctx-kpi-value" }, safeFormatTokens(summary.usedTokens)),
-                            h("span", { className: "dsh-ctx-kpi-cap" }, summary.contextWindow ? (" / " + safeFormatTokens(summary.contextWindow) + " token") : " token")),
-                        h("div", { className: "dsh-ctx-kpi-sub" },
-                            summary.contextWindow
-                                ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.f3927878", { p0: usedPctStr, p1: safeFormatTokens(summary.freeTokens) }) : ("已用 " + usedPctStr + " · 剩余 " + safeFormatTokens(summary.freeTokens))))
-                                : (globalThis.__dshTavernT?.("requestContext.ba464827") ?? "模型窗口上限未知"))),
-                    h("div", { className: "dsh-ctx-kpi" },
-                        h("div", { className: "dsh-ctx-kpi-label" },
-                            h("span", null, (globalThis.__dshTavernT?.("requestContext.c684222f") ?? "缓存命中率")),
-                            summary.cache?.hasAlert ? h("span", { className: "dsh-ctx-cache-alert-dot" }, (globalThis.__dshTavernT?.("common.1ef91bc9") ?? "缓存中断")) : null),
-                        h("div", { className: "dsh-ctx-kpi-main" },
-                            h("strong", { className: "dsh-ctx-kpi-value" + (summary.cache?.hasAlert ? " is-warn" : "") },
-                                summary.cache?.measured ? formatCachePercent(summary.cache.hitRate) : "—"),
-                            summary.cache?.hasAlert && summary.firstBreakKey && props.onSelectSection
-                                ? h("button", {
-                                    type: "button",
-                                    className: "dsh-ctx-break-link",
-                                    onClick: () => props.onSelectSection(summary.firstBreakKey)
-                                }, (globalThis.__dshTavernT?.("requestContext.d26b2d4e") ?? "定位首处断层 ›"))
-                                : null),
-                        h("div", { className: "dsh-ctx-kpi-sub" },
-                            summary.cache?.measured
-                                ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.c7bd58fa", { p0: safeFormatTokens(summary.cache.readTokens), p1: safeFormatTokens(summary.cache.writeTokens), p2: safeFormatTokens(summary.cache.uncachedTokens) }) : ("读 " + safeFormatTokens(summary.cache.readTokens) + " · 写 " + safeFormatTokens(summary.cache.writeTokens) + " · 未命中 " + safeFormatTokens(summary.cache.uncachedTokens))))
-                                : (globalThis.__dshTavernT?.("requestContext.39b4ac50") ?? "等待供应商缓存统计")))),
-                h(TavernContextMapViz, {
-                    summary,
-                    mode,
-                    onModeChange: setMode,
-                    variant,
-                    activeBucket,
-                    onBucketChange: setActiveBucket,
-                    selectedTile,
-                    onSelectTile: setSelectedTile,
-                    hoverFocus: rowHover,
-                    onOpenSection: props.onSelectSection
-                }),
-                variant !== "popover" && (summary.recentSeries?.length > 0 || canCompact)
-                    ? h("div", { className: "dsh-ctx-trend-row" },
-                        h(TavernContextSparkline, {
-                            series: summary.recentSeries,
-                            contextWindow: summary.contextWindow,
-                            thresholdPercent: summary.compactionThresholdPercent
-                        }),
-                        variant === "full" && canCompact
-                            ? h("div", { className: "dsh-ctx-compact-wrap" },
-                                h(kit.Button, {
-                                    type: "button",
-                                    size: "sm", variant: "primary",
-                                    disabled: props.compacting || props.compactDisabled,
-                                    onClick: props.onCompact
-                                }, props.compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("requestContext.c9610111") ?? "手动压缩上下文")),
-                                props.compactionNotice ? h("span", { className: "dsh-ctx-compact-note" }, props.compactionNotice) : null)
-                            : null)
-                    : null,
-                h("div", { className: "dsh-ctx-ranking" },
-                    h("div", { className: "dsh-ctx-ranking-head" },
-                        h("span", { className: "dsh-ctx-ranking-title" }, (globalThis.__dshTavernT?.("requestContext.222ac682") ?? "内容分布")),
-                        nonZeroBuckets.length > 1
-                            ? h("div", { className: "dsh-ctx-chips", role: "group", "aria-label": (globalThis.__dshTavernT?.("requestContext.e5fbdebe") ?? "按语境桶筛选内容") },
-                                h("button", { type: "button", className: "dsh-ctx-chip" + (!activeBucket ? " is-active" : ""), onClick: () => setActiveBucket("") }, (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")),
-                                nonZeroBuckets.map(b => h("button", {
-                                    key: b.key,
-                                    type: "button",
-                                    className: "dsh-ctx-chip" + (activeBucket === b.key ? " is-active" : ""),
-                                    onClick: () => setActiveBucket(prev => prev === b.key ? "" : b.key)
-                                }, variant === "popover" ? b.shortLabel : b.label)))
-                            : null),
-                    h("div", { className: "dsh-ctx-rows" },
-                        shownItems.map(item => {
-                            const barPct = Math.max(3, Math.round((item.tokens / maxItemTokens) * 100));
-                            return h("button", {
-                                key: item.id,
-                                type: "button",
-                                className: "dsh-ctx-row" + (item.isFirstBreak ? " is-break" : ""),
-                                onMouseEnter: variant === "sheet" ? undefined : () => setRowHover({ kind: "item", itemId: item.id, bucket: item.bucket }),
-                                onMouseLeave: variant === "sheet" ? undefined : () => setRowHover(prev => (prev && prev.itemId === item.id ? null : prev)),
-                                onClick: () => item.cacheKey && props.onSelectSection && props.onSelectSection(item.cacheKey, item)
-                            },
-                            h("span", { className: "dsh-ctx-dot is-bucket-" + item.bucket }),
-                            h("span", { className: "dsh-ctx-row-main" },
-                                h("span", { className: "dsh-ctx-row-title" }, item.title),
-                                item.subtitle ? h("span", { className: "dsh-ctx-row-sub" }, item.subtitle) : null),
-                            item.isFirstBreak
-                                ? h("span", { className: "dsh-ctx-row-badge is-break" }, (globalThis.__dshTavernT?.("requestContext.b8e5e9c7") ?? "首处差异"))
-                                : (item.cacheStatus === "appended"
-                                    ? h("span", { className: "dsh-ctx-row-badge is-appended" }, (globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增"))
-                                    : null),
-                            h("span", { className: "dsh-ctx-row-meter", "aria-hidden": true },
-                                h("span", { className: "dsh-ctx-row-fill is-bucket-" + item.bucket, style: { width: barPct + "%" } })),
-                            h("span", { className: "dsh-ctx-row-val" }, safeFormatTokens(item.tokens)));
-                        })),
-                    sortedItems.length > topLimit
-                        ? h("button", {
-                            type: "button",
-                            className: "dsh-ctx-show-all",
-                            onClick: () => setShowAll(prev => !prev)
-                        }, showAll ? (globalThis.__dshTavernT?.("requestContext.58a70b4b") ?? "收起明细") : ((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.738fc1a6", { p0: sortedItems.length }) : ("显示全部 " + sortedItems.length + " 项"))))
-                        : null),
-                variant === "popover" && (props.compactError || props.compactionNotice || props.compacting)
-                    ? h("div", {
-                        className: "dsh-ctx-popover-feedback" + (props.compactError ? " is-error" : props.compacting ? " is-running" : " is-ok"),
-                        role: props.compactError ? "alert" : "status"
-                    }, props.compactError || (props.compacting ? (props.compactionNotice || (globalThis.__dshTavernT?.("playControls.ebc6b0d8") ?? "正在压缩前后台上下文…")) : props.compactionNotice))
-                    : null,
-                variant === "popover"
-                    ? h("div", { className: "dsh-ctx-popover-footer" },
-                        canCompact
-                            ? h(kit.Button, {
-                                type: "button",
-                                size: "sm", variant: "secondary",
-                                disabled: props.compacting || props.compactDisabled,
-                                onClick: props.onCompact
-                            }, props.compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"))
-                            : h("span", { className: "dsh-ctx-footer-hint" }, props.record ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.51763f84", { p0: props.record.turn, p1: props.record.step }) : ("第 " + props.record.turn + " 轮 · 步骤 " + props.record.step))) : ""),
-                        props.onOpenFull
-                            ? h(kit.Button, { type: "button", size: "sm", variant: "primary", onClick: props.onOpenFull }, (globalThis.__dshTavernT?.("requestContext.6c8cd4d1") ?? "完整分析 ›"))
-                            : null)
-                    : null);
+            return h(tavernModernUi.workbenches.ContextOverviewCardUi, {
+                summary,
+                variant,
+                scope: props.scope,
+                modelName,
+                healthLabel: safeHealthLabel(summary),
+                usedTokensText: safeFormatTokens(summary.usedTokens),
+                contextWindowText: summary.contextWindow ? safeFormatTokens(summary.contextWindow) : "",
+                freeTokensText: safeFormatTokens(summary.freeTokens),
+                cacheHitText: summary.cache?.measured ? formatCachePercent(summary.cache.hitRate) : "—",
+                cacheReadText: summary.cache?.measured ? safeFormatTokens(summary.cache.readTokens) : "0",
+                cacheWriteText: summary.cache?.measured ? safeFormatTokens(summary.cache.writeTokens) : "0",
+                cacheUncachedText: summary.cache?.measured ? safeFormatTokens(summary.cache.uncachedTokens) : "0",
+                turnStepLabel,
+                activeBucket,
+                showAll,
+                topLimit,
+                sortedItems,
+                nonZeroBuckets,
+                canCompact,
+                compacting: props.compacting,
+                compactDisabled: props.compactDisabled,
+                compactionNotice: props.compactionNotice,
+                compactError: props.compactError,
+                loading: props.loading,
+                mapViz,
+                sparkline,
+                formatTokens: safeFormatTokens,
+                onScopeChange: props.onScopeChange,
+                onRefresh: props.onRefresh,
+                onClose: props.onClose,
+                onSelectSection: props.onSelectSection,
+                onCompact: props.onCompact,
+                onOpenFull: props.onOpenFull,
+                onActiveBucketChange: setActiveBucket,
+                onToggleShowAll: () => setShowAll(prev => !prev),
+                onRowHoverChange: setRowHover
+            });
         }
         function FullRequestContextView(props) {
             const h = React.createElement;

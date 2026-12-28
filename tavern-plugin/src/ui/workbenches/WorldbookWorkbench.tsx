@@ -1,6 +1,6 @@
 import React, { useRef, useState, type MutableRefObject, type ReactNode, type ComponentType } from 'react'
 import {
-  Alert, Badge, Button, EmptyState, HelpTip, Icon, IconButton, Inline, List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton,
+  Alert, Badge, Button, Dialog, EmptyState, HelpTip, Icon, IconButton, Inline, List, ListItem, ListRow, PanelHeader, PanelPage, PanelSkeleton,
   Popover, PortalContainerProvider, SearchInput, Segmented, Select, Stack, SubpageHeader, Switch, Text, Toolbar, Tooltip, useContextMenu,
 } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
@@ -264,4 +264,125 @@ export function WorldBookEntryTextUi(p: { value: string; readOnly: boolean; onCo
   </TavernUiRoot>
 }
 
-export const WorldbookWorkbench = { WorldBookLibraryUi, WorldBookSwitcherUi, WorldBookDetailHeaderUi, WorldBookEntryEditorUi, WorldBookEntryTextUi }
+export function WorldBookLayoutPreviewModalUi(p: {
+  item: {
+    id: string
+    title?: string
+    zone: string
+    order: number
+    bookName: string
+    bookIndex: number
+    bookIsGlobal?: boolean
+    bookIsPrimary?: boolean
+    bookSource: unknown
+    entryRef: unknown
+    tokens: number
+    dynamic?: boolean
+    forcedChannel?: boolean
+    budgetEvicted?: boolean
+    lockedToTail?: boolean
+    primaryKeys?: string[]
+    contentLength?: number
+  }
+  colorIndex: number
+  placementLabel: string
+  tokensText: string
+  fullContent: string
+  loadingFull: boolean
+  loadError: string
+  busy?: boolean
+  onNudge: (id: string, delta: number) => void
+  onSwitchZone: (id: string) => void
+  onOpenBookEntry: (source: unknown, entryRef: unknown) => void
+  onClose: () => void
+}) {
+  const { item } = p
+  const toPrefix = item.zone === 'tail'
+  return (
+    <TavernUiRoot>
+      <Dialog
+        open
+        onClose={p.onClose}
+        title={item.title || t('common.7ff24384', '未命名条目')}
+        size="lg"
+        className="dsh-wbl-preview-modal"
+        footer={
+          <Inline justify="between" align="center" gap={8} wrap className="dsh-wbl-preview-foot">
+            <Inline gap={4} wrap className="dsh-wbl-preview-move-group">
+              <Button size="sm" variant="secondary" className="dsh-wbl-chip-btn" disabled={p.busy} onClick={() => p.onNudge(item.id, -1)}>
+                {t('worldbookLayout.6846a7d9', '↑ 前移')}
+              </Button>
+              <Button size="sm" variant="secondary" className="dsh-wbl-chip-btn" disabled={p.busy} onClick={() => p.onNudge(item.id, 1)}>
+                {t('worldbookLayout.264f1588', '↓ 后移')}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="dsh-wbl-chip-btn"
+                disabled={p.busy || (toPrefix && item.lockedToTail)}
+                title={toPrefix && item.lockedToTail ? t('worldbookLayout.793a4cf4', '内容含变量、模板或随机，每轮会变化，仅支持注入尾部') : undefined}
+                onClick={() => p.onSwitchZone(item.id)}
+              >
+                {toPrefix
+                  ? (item.lockedToTail ? t('worldbookLayout.424f060e', '动态条目锁尾部') : t('worldbookLayout.240e8038', '⇄ 移入注入头部'))
+                  : t('worldbookLayout.6e74445d', '⇄ 移至注入尾部')}
+              </Button>
+            </Inline>
+            <div className="dsh-wbl-preview-primary-group">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  p.onClose()
+                  p.onOpenBookEntry(item.bookSource, item.entryRef)
+                }}
+              >
+                {t('worldbookLayout.372bc183', '去原书编辑')}
+              </Button>
+            </div>
+          </Inline>
+        }
+      >
+        <Stack gap={12}>
+          <div className="dsh-wbl-preview-meta">
+            <span className="dsh-wbl-meta-pill" data-book-color={p.colorIndex}>
+              <i className="dsh-wbl-color-dot" />
+              {item.bookName}
+              {item.bookIsGlobal ? t('worldbookLayout.af36b149', ' · 全局') : item.bookIsPrimary ? t('worldbookLayout.dfa73fea', ' · 主书') : ''}
+            </span>
+            <span className="dsh-wbl-meta-pill">
+              {item.zone === 'prefix' ? t('worldbookDetail.channelPrefix', '注入头部') : t('worldbookDetail.channelTail', '注入尾部')}
+            </span>
+            <span className="dsh-wbl-meta-pill dsh-wbl-mono">{`#${item.order}`}</span>
+            <span className="dsh-wbl-meta-pill">{p.placementLabel}</span>
+            <span className="dsh-wbl-meta-pill dsh-wbl-mono">{p.tokensText}</span>
+            {item.dynamic ? <span className="dsh-wbl-meta-pill is-warn">{t('worldbookLayout.b1fc4e7d', '动态 · 锁定尾部')}</span> : null}
+            {item.forcedChannel ? <span className="dsh-wbl-meta-pill is-accent">{t('worldbookLayout.0fca8ca0', '非常驻强注')}</span> : null}
+            {item.budgetEvicted ? <span className="dsh-wbl-meta-pill is-danger">{t('worldbookLayout.6d339d00', '超出尾部预算')}</span> : null}
+          </div>
+          {item.primaryKeys && item.primaryKeys.length ? (
+            <div className="dsh-wbl-preview-keys">
+              <span className="dsh-wbl-preview-keys-label">{t('worldbookLayout.23ee13d1', '触发词：')}</span>
+              {item.primaryKeys.join('、')}
+            </div>
+          ) : null}
+          {p.loadError ? <Alert tone="warning">{p.loadError}</Alert> : null}
+          <div className="dsh-wbl-preview-body" role="region" aria-label={t('worldbookLayout.1b77ff65', '条目正文预览')}>
+            {p.fullContent ? (
+              <pre className="dsh-wbl-preview-text">{p.fullContent}</pre>
+            ) : (
+              <p className="dsh-wbl-preview-empty">{t('worldbookLayout.224238e1', '该条目目前没有正文内容')}</p>
+            )}
+            {p.loadingFull ? (
+              <p className="dsh-wbl-preview-loading">
+                {`正在载入剩余全文（共 ${item.contentLength ?? 0} 字）…`}
+              </p>
+            ) : null}
+          </div>
+        </Stack>
+      </Dialog>
+    </TavernUiRoot>
+  )
+}
+
+export const WorldbookWorkbench = { WorldBookLibraryUi, WorldBookSwitcherUi, WorldBookDetailHeaderUi, WorldBookEntryEditorUi, WorldBookEntryTextUi, WorldBookLayoutPreviewModalUi }

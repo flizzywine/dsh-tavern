@@ -1261,13 +1261,7 @@
 			}
 			// Drawn like DSH's own action icons (copy, branch): 16px, 1px strokes.
 			function TavernIllustrateIcon() {
-				if (typeof tavernModernUi !== "undefined" && tavernModernUi?.UI?.Icon) {
-					return React.createElement(tavernModernUi.UI.Icon, { name: "image", size: 16 });
-				}
-				return React.createElement("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, strokeWidth: 1.5 },
-					React.createElement("rect", { x: 1.5, y: 2.5, width: 13, height: 11, rx: 2, stroke: "currentColor" }),
-					React.createElement("circle", { cx: 5.5, cy: 6, r: 1.25, stroke: "currentColor" }),
-					React.createElement("path", { d: "M1.75 11.5 5.6 8.2C6 7.86 6.6 7.88 6.97 8.25L8.6 9.88 10.6 8.05C10.98 7.7 11.57 7.72 11.93 8.09L14.25 10.5", stroke: "currentColor", strokeLinejoin: "round" }));
+				return React.createElement(tavernModernUi.UI.Icon, { name: "image", size: 16 });
 			}
 			function TavernPluginIllustrateAction(props) {
 				const [busy, setBusy] = React.useState(false);
@@ -1346,17 +1340,16 @@
 					React.createElement(DshUi.Tooltip, { label: label, side: "bottom" },
 						React.createElement("button", Object.assign({ ref: buttonRef, type: "button", className: "dsh-tavern-message-fork dsh-tavern-message-illustrate", "aria-label": label, title: TAVERN_ILLUSTRATE_TITLE, disabled: busy }, press.handlers),
 							React.createElement(TavernIllustrateIcon, null))),
-					manualOpen ? React.createElement("section", { className: "dsh-tavern-illustration-instructions", "aria-labelledby": instructionTitleId },
-						React.createElement("form", { onSubmit: submitManual, onKeyDown: function (event) { if (event.key === "Escape" && !manualBusy) { event.preventDefault(); closeManual(); } } },
-							React.createElement("h2", { id: instructionTitleId, style: { margin: "0 0 6px", fontSize: "var(--fork-fs-heading)" } }, (globalThis.__dshTavernT?.("assistantRenderer.89ae9cfd") ?? "本次配图要求")),
-							React.createElement("p", { style: { margin: "0 0 12px", color: "var(--dsw-alias-label-secondary, GrayText)", fontSize: "var(--fork-fs-meta)", lineHeight: 1.5 } }, (globalThis.__dshTavernT?.("assistantRenderer.6f9e3d12") ?? "仅本次生图使用，不会保存到设置。可写视角、镜头、动作或想画的内容。")),
-							React.createElement(TextArea, { inputRef: instructionRef, rows: 4, maxLength: 2000, value: instruction, disabled: manualBusy, "aria-label": (globalThis.__dshTavernT?.("assistantRenderer.37bd1b80") ?? "本次配图要求（最多 2000 字）"), placeholder: (globalThis.__dshTavernT?.("common.afe7afdd") ?? "例如：从门外侧拍摄，镜头略低；角色正在推开窗户。"), onChange: function (text) { setInstruction(text); },
-								style: { boxSizing: "border-box", width: "100%", resize: "vertical", padding: "9px", borderRadius: "8px", border: "1px solid var(--dsw-alias-border-l2, currentColor)", background: "var(--dsw-specific-input-major, Canvas)", color: "var(--dsw-alias-label-primary, CanvasText)", font: "inherit" } }),
-							React.createElement("div", { style: { marginTop: "5px", textAlign: "right", color: "var(--dsw-alias-label-secondary, GrayText)", fontSize: "var(--fork-fs-meta)" } }, instruction.length + " / 2000"),
-							manualError ? React.createElement("div", { role: "alert", style: { marginTop: "8px", color: "var(--fork-danger)", fontSize: "var(--fork-fs-meta)" } }, manualError) : null,
-							React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" } },
-								React.createElement("button", { type: "button", className: "dsh-tavern-btn", disabled: manualBusy, onClick: closeManual }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
-								React.createElement("button", { type: "submit", className: "dsh-tavern-btn", disabled: manualBusy }, manualBusy ? (globalThis.__dshTavernT?.("common.10b2dbd5") ?? "正在提交…") : (globalThis.__dshTavernT?.("common.9eb42e1d") ?? "按要求配图"))))) : null)
+					manualOpen ? React.createElement(tavernModernUi.chat.IllustrateInstructionsPanelUi, {
+						titleId: instructionTitleId,
+						instruction,
+						busy: manualBusy,
+						error: manualError,
+						inputRef: instructionRef,
+						onChange: setInstruction,
+						onSubmit: submitManual,
+						onClose: closeManual
+					}) : null)
 			}
 			function register(input) {
 				// uiWorkspace 由 dsh-client-ui-workspace 提供；缺失时（老宿主/未加载）退化为 sessions.retain。
