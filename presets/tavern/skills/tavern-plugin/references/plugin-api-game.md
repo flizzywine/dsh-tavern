@@ -4,11 +4,36 @@
 
 ## `apiVersion`
 
-当前为 `8`，向后兼容旧版接口；浏览器侧的 `tavernUi.apiVersion` 单独计数（当前为 `14`）。调用新增的 provider 接口前检查对应能力标记；旧宿主缺少能力时关闭相关功能并说明原因。
+当前为 `8`，向后兼容旧版接口；浏览器侧的 `tavernUi.apiVersion` 单独计数（当前为 `15`）。调用新增的 provider 接口前检查对应能力标记；旧宿主缺少能力时关闭相关功能并说明原因。
 
 ## 宿主行为策略 `hostBehavior({ backgroundAgents })`
 
 检查 `ctx.tavern.capabilities?.hostBehavior === 1` 后调用。允许生效插件声明 `{ backgroundAgents: false }`，在自身启用的对局中停用宿主的后台 Agent；多插件并存时拒绝优先（任一活跃插件声明 `false` 即停用）。每个插件最多声明一次，返回注销函数，插件卸载时自动撤销。
+
+<a id="context-compaction-policy"></a>
+
+## 上下文压缩策略 `compactionPolicy({ resolve })`
+
+在宿主插件的 `apply(ctx)` 中注册。接口版本仍为 `8`，通过 `ctx.tavern.capabilities?.compactionPolicy === 1` 探测。
+
+```js
+if (ctx.tavern.capabilities?.compactionPolicy === 1) {
+  ctx.tavern.compactionPolicy({
+    resolve({ gameId }) {
+      if (!enabledGames.has(gameId)) return null
+      return { foreground: { mode: 'percent', percent: 80 }, background: { mode: 'rounds', rounds: 25 } }
+    },
+  })
+}
+```
+
+- 每插件可注册一次。返回注销函数，卸载时自动撤销。沿用宿主插件和卡内插件的对局授权。作用范围为本局剧情或剧本的前台及已绑定时间线的后台成员。
+- `resolve({ gameId })` 可同步或异步返回。返回 `null` 或省略某一侧时，该局或该侧使用宿主设置。发生冲突、返回值无效、回调抛错或 500 毫秒内未完成时，本次检查使用宿主策略。宿主可能在一次操作中多次读取策略，回调应快速且无副作用。
+- 两侧均支持 `{ mode: 'rounds', rounds }`（1–1000）、`{ mode: 'percent', percent }`（10–95）、`{ mode: 'manual' }` 和 `{ mode: 'off' }`。轮数按本局已提交剧情计数，切换模式或阈值后从当前剧情建立新的计数基线。前台百分比使用剧情模型请求预算，后台百分比使用该成员自己的模型窗口和输入占用。
+- `manual` 暂停该侧的自动维护，保留提供方报上下文溢出后的恢复。`off` 同时暂停该侧的溢出压缩恢复。玩家通过已有入口手动发起的压缩仍交给宿主执行。独立任务、卡片工作台和通用 DSH 会话使用原有策略。
+- 宿主继续负责结算等待、锁、摘要请求、收据和存档。等待中的自动操作会在派发前复查策略，已经发出的请求继续按原操作收尾。策略可按本局变化，无需写入全局酒馆设置。
+
+正文生成器继续用 `materials.modelHistory ?? materials.history` 构建模型请求，读取完整记录时使用 `materials.history`。旧宿主或缺少有效宿主摘要时，`modelHistory` 可省略。
 
 ## 托管模组 `registerMod(manifest, implementation)` 与 `modHostApi`
 

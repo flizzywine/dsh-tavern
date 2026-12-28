@@ -72,6 +72,11 @@ export function createWorldBookLibrary(options = {}) {
     forgetPath(source.cardPath || source.path)
   }
 
+  let mutationRevision = 0
+  function settledMutationRevision() {
+    return mutations.size ? null : mutationRevision
+  }
+
   function serializeMutation(work) {
     return (locator, ...args) => {
       const source = sourceOf(typeof locator === 'string' ? { kind: 'standalone', path: locator } : locator)
@@ -80,6 +85,7 @@ export function createWorldBookLibrary(options = {}) {
       // reports the same revision for both. Each mutation publishes its own
       // result, so the cache is only refreshed where it changed, not dropped.
       const operation = (mutations.get(key) || Promise.resolve()).catch(() => {}).then(() => work(locator, ...args))
+      mutationRevision++
       mutations.set(key, operation)
       const release = () => { if (mutations.get(key) === operation) mutations.delete(key) }
       operation.then(release, release)
@@ -815,5 +821,5 @@ export function createWorldBookLibrary(options = {}) {
     return { removed: source.cardPath, kind: 'embedded' }
   }
 
-  return Object.freeze({ catalog, get, revision, setGlobal, binding, associations, bound, previewBindings, promptLayout, templateSnapshot, bind, setBindings, unbind, import: importBook, update, replaceNative, mutate, export: exportBook, characterBookForCard, rename: serializeMutation(rename), remove: serializeMutation(remove) })
+  return Object.freeze({ catalog, get, revision, setGlobal, binding, associations, bound, previewBindings, promptLayout, templateSnapshot, bind, setBindings, unbind, import: importBook, update, replaceNative, mutate, settledMutationRevision, export: exportBook, characterBookForCard, rename: serializeMutation(rename), remove: serializeMutation(remove) })
 }

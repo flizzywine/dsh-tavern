@@ -31,7 +31,7 @@ test('插件正文重生成经过原生 MVU 存档和宿主入口', async t => {
   })
 
   const dataRoot = join(home, 'profile-data', 'tavern', 'data')
-  const cases = ['new', 'old', 'retry', 'text-change', 'uid-change']
+  const cases = ['new', 'old', 'retry', 'text-change', 'uid-change', 'legacy-mvu']
   await createProfileDataStore({ dataRoot }).writeJson('sessions.json', Object.fromEntries(cases.map(id => [id, id])))
   store = createChatJournalStore({ dataRoot, newConversations: true })
   const chats = createChatPersistence({ store })
@@ -46,7 +46,12 @@ test('插件正文重生成经过原生 MVU 存档和宿主入口', async t => {
   } })
   const _sessionPatchPage = '1'.repeat(32)
   await host.rpc('confirmSessionPatch', { _sessionPatchPage, protocol: 1, installed: true })
-  const { card } = await host.rpc('importCard', { payload: { name: 'regen.json', text: '{"name":"测试角色"}' } })
+  const { card } = await host.rpc('importCard', { payload: { name: 'regen.json', text: JSON.stringify({
+    name: '测试角色',
+    character_book: { name: '变量世界书', entries: [{
+      id: 1, enabled: true, constant: true, content: 'WORLD_STATE={{get_message_variable::stat_data.gold}}'
+    }] }
+  }) } })
   const sessions = host.services.get('sessions')
   sessions.flush = async () => {}
 
@@ -92,6 +97,45 @@ test('插件正文重生成经过原生 MVU 存档和宿主入口', async t => {
       followup() { throw new Error('意外进入原生正文生成') } })
     return saved
   }
+
+  await t.test('旧原生候选的 MVU 状态和世界书在插件 generate 与失败重试前重建', async () => {
+    const id = 'legacy-mvu'
+    await seed(id, { existingUid: 'legacy-mvu-input' })
+    const prior = { stat_data: { gold: 10 }, schema: {} }
+    const old = { stat_data: { gold: 20 }, schema: {} }
+    await chats.update(id, current => {
+      const [input, reply] = current.messages
+      input.variables = [prior]
+      reply.variables = [old, old]
+      reply.swipes = ['第一版', '旧正文']
+      reply.swipeId = 1
+      const frame = Object.values(current.foregroundFrames)[0]
+      frame.source.regenerationMaterials.generationState.messageVariables = old
+      frame.source.regenerationMaterials.worldbookEntries = [{ ref: 'old', text: 'WORLD_STATE=20' }]
+      current.regeneratedDshTurns = { '2': 3 }
+      return current
+    })
+    let calls = 0
+    generate = async ({ materials }) => {
+      assert.equal(materials.input.raw, calls === 0 ? '继续' : '改过的输入')
+      assert.deepEqual(materials.state.messageVariables?.stat_data, prior.stat_data)
+      assert.match(JSON.stringify(materials.context), /WORLD_STATE=10/)
+      assert.doesNotMatch(JSON.stringify(materials.context), /WORLD_STATE=20/)
+      if (++calls === 1) throw new Error('重试探针')
+      return { text: '基于目标前状态的插件正文' }
+    }
+    await assert.rejects(regenerateTurn(id), /重试探针/)
+    await chats.update(id, current => {
+      current.messages[0].text = '改过的输入'
+      current.messages[0].bodyEdit = { role: 'user' }
+      return current
+    })
+    await host.rpc('regenBody', { sessionId: id, _sessionPatchPage })
+    const reply = (await chats.read(id)).messages.at(-1)
+    assert.equal(calls, 2)
+    assert.equal(reply.swipeId, 2)
+    assert.deepEqual(reply.variables.map(v => v.stat_data), [old.stat_data, old.stat_data, prior.stat_data])
+  })
 
   async function regenerateTurn(gameId) {
     const { turn, textVersion } = await tavern.getTurnState({ gameId })

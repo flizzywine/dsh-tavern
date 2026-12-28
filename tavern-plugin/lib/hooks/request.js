@@ -9,6 +9,7 @@ import { synchronizeTemplateHistory } from '../domain/template-history.js'
 import { isWritingHostReminder } from '../domain/writing-system-reminders.js'
 import { isTimeContextMessage } from '../domain/message-source.js'
 import { isPlayMode } from '../domain/play-request-policy.js'
+import { isPreviewHost } from '../domain/host-compatibility.js'
 
 // Appended once at the start of a reply, so it joins the history after the cached prefix.
 export function appendVariableChanges({ chat, payload, decision, foregroundPolicy = null }) {
@@ -70,7 +71,7 @@ export function registerRequestHooks({
 
   // The supported host lines dispatch different terminal events. Use only the
   // native event to avoid running the same recovery twice on bridged hosts.
-  const preview = hostCompatibility?.version === '0.4.0-alpha.1'
+  const preview = isPreviewHost(hostCompatibility)
   const finishEvents = hostCompatibility
     ? [preview ? 'agent/request-finish' : 'agent/request-error']
     : ['agent/request-finish', 'agent/request-error']
@@ -99,7 +100,7 @@ export function registerRequestHooks({
         console.warn('dsh-tavern: Chat 侧溢出强制压缩失败', sessionId, error?.message || error)
       }
       // Only this hook can acknowledge a new Chat checkpoint with a resend.
-      // Alpha.1's native recovery measures Session surface progress instead.
+      // DSH 0.4 preview native recovery measures Session surface progress instead.
       return preview ? undefined : await next()
     }
     for (const event of finishEvents) ctx.on(event, handleOverflow, { prepend: true })

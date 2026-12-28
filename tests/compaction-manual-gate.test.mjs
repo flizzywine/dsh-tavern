@@ -99,3 +99,52 @@ test('background tasks honour the manual policy but keep overflow recovery', asy
   }), summary)
   assert.deepEqual(overflow.calls, ['forced'])
 })
+
+test('background off disables pressure and overflow recovery', async () => {
+  for (const trigger of ['pressure', 'context-overflow']) {
+    const seen = counter()
+    assert.equal(await compactBackgroundIfNeeded({
+      trigger, mode: 'off', percent: 80,
+      native: async () => { seen.hit('native'); return { shadowedSeqs: [1] } },
+      forced: async () => { seen.hit('forced'); return { shadowedSeqs: [2] } },
+      pressure: async () => { seen.hit('pressure'); return { inputTokens: 100, capacity: 100 } },
+    }), null)
+    assert.deepEqual(seen.calls, [])
+  }
+})
+
+test('background rounds leaves automatic compaction to the story scheduler but keeps overflow recovery', async () => {
+  const seen = counter()
+  assert.equal(await compactBackgroundIfNeeded({
+    trigger: 'pressure', mode: 'rounds',
+    native: async () => { seen.hit('native'); return { shadowedSeqs: [1] } },
+    forced: async () => { seen.hit('forced'); return { shadowedSeqs: [2] } },
+    pressure: async () => { seen.hit('pressure'); return { inputTokens: 100, capacity: 100 } },
+  }), null)
+  assert.deepEqual(seen.calls, [])
+  const summary = { shadowedSeqs: [3] }
+  assert.equal(await compactBackgroundIfNeeded({
+    trigger: 'context-overflow', mode: 'rounds',
+    native: async () => null, forced: async () => summary, pressure: async () => null,
+  }), summary)
+})
+
+test('background percent uses its own input ratio and forces only after crossing X', async () => {
+  const below = counter()
+  assert.equal(await compactBackgroundIfNeeded({
+    trigger: 'pressure', mode: 'percent', percent: 75,
+    native: async () => { below.hit('native'); return { shadowedSeqs: [1] } },
+    forced: async () => { below.hit('forced'); return { shadowedSeqs: [2] } },
+    pressure: async () => ({ inputTokens: 749, capacity: 1000 }),
+  }), null)
+  assert.deepEqual(below.calls, [])
+  const at = counter()
+  const summary = { shadowedSeqs: [3] }
+  assert.equal(await compactBackgroundIfNeeded({
+    trigger: 'pressure', mode: 'percent', percent: 75,
+    native: async () => { at.hit('native'); return { shadowedSeqs: [1] } },
+    forced: async () => { at.hit('forced'); return summary },
+    pressure: async () => ({ inputTokens: 750, capacity: 1000 }),
+  }), summary)
+  assert.deepEqual(at.calls, ['forced'])
+})

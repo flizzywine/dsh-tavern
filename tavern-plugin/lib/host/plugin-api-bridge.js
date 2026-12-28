@@ -33,7 +33,6 @@ import { sessionStablePrefixSections, withCurrentWorldbook } from '../domain/ses
 import { assistantResultForTurn } from '../domain/session-turn-result.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME } from '../domain/story-tool-submission.js'
 import { STYLE_REFERENCE_TOOL_NAME } from '../domain/style-reference-protocol.cjs'
-import { conversationUsesWhiteGlove } from '../domain/tavern-settings.js'
 import { resolveTurnGuides } from '../domain/turn-guides.js'
 import { DISABLED_FILE, loaderOrigin, runningUserPlugins } from '../domain/user-plugins.js'
 import { createWritingPreparationSources } from '../domain/writing-preparation-sources.js'
@@ -310,12 +309,11 @@ export function createPluginApiBridge({
     // even when the host has not disposed the old plugin fiber yet.
     writingPluginEnabled: folder => !existsSync(path.join(dataRoot, 'plugins', folder, DISABLED_FILE)),
     writingPreparationDefaultForGame: async sessionId => {
-      const [chat, settings] = await Promise.all([
-        chatHeaderForSession(sessionId, ['mode', 'whiteGloveEnabled']).catch(() => null),
-        readTavernSettings(),
-      ])
+      const chat = await chatHeaderForSession(sessionId, ['mode', 'whiteGloveEnabled']).catch(() => null)
       if (chat && groupOfMode(chat.mode) !== 'play') return false
-      return conversationUsesWhiteGlove(chat, settings.defaultPlaySettings?.whiteGloveEnabled)
+      if (typeof chat?.whiteGloveEnabled === 'boolean') return chat.whiteGloveEnabled
+      const settings = await readTavernSettings()
+      return settings.defaultPlaySettings?.whiteGloveEnabled === true
     },
     writingSources: createWritingPreparationSources({
       tavernSkills,

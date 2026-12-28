@@ -6,7 +6,7 @@ import { isNewPlayerInput } from './session-turn-input.js'
 import { regenerationProjection, applyRegenerationProjection, failedTurnReplayAvailability, surfaceTurnOfSeq } from './rollback-surface.js'
 import { assertPluginRegenerationTarget } from './last-round-replacement.js'
 import { plainReplyProse, replyProse } from './reply-prose.js'
-import { lastTavernHelperVariables } from './tavern-helper-context.js'
+import { bodyRegenerationVariableSource, lastTavernHelperVariables } from './tavern-helper-context.js'
 import { consumeScriptPrompts } from './tavern-script-prompts.js'
 import { compactionBeforeBodyReplacement, findBodyRegenerationFrame } from './body-regeneration-materials.js'
 import { untilAborted } from './plugin-callback.js'
@@ -42,7 +42,7 @@ const BACKGROUND_WRITE_KEYS = ['macroState', 'variables', 'posture', 'scriptStat
  */
 export function createPluginBodyRegeneration(deps) {
   const { chats, sessions, timeline, queueSettlement, finishRegeneratedRound, cancelSettlement,
-    sessionPatch, readRegenerationMaterials, prepareRegenerationReply, notifyRegeneration,
+    sessionPatch, readRegenerationMaterials, prepareRegenerationReply, prepareRegenerationFrame, notifyRegeneration,
     recovery, acquireAgent, pendingRegenerations, pendingRollbacks, selectTarget } = deps
 
   return async function regenerateWithProvider({ gameId, sessionId = gameId, turn, textVersion, expectedReply, generate, prepare, providerId, hostRegex = false, validateProvider, guidance = '', signal, onPhase } = {}) {
@@ -115,15 +115,33 @@ export function createPluginBodyRegeneration(deps) {
       if (!beforeChat || beforeChat.id !== chatId) throw error('TAVERN_PLUGIN_MATERIALS_UNAVAILABLE', '本轮起点快照已不可读取')
       const card = await chats.readCard(original)
       if (!card) throw new Error('人物卡不可读取')
-      const frame = findBodyRegenerationFrame(original, oldTurn)
+      if (failedMode && failed.inputAttachments?.length || inputRow?.inputAttachments?.length) throw error('TAVERN_PLUGIN_INPUT_UNSUPPORTED', '插件正文生成目前只支持文本输入')
+      let frame = findBodyRegenerationFrame(original, oldTurn)
+      const officialReplacement = !failedMode && original.mvu?.enabled && original.mvu.owner === 'official'
+      const regenerationChat = officialReplacement
+        ? bodyRegenerationVariableSource(original, index, beforeChat, inputIndex)
+        : undefined
+      const messageVariablesBefore = regenerationChat && lastTavernHelperVariables(regenerationChat.messages, regenerationChat.variables)
+      const editedInput = inputRow?.bodyEdit?.role === 'user' && text(inputRow.text) !== frameUserInput(frame).sourceText
+      // A frame frozen by the old native preview can contain rendered text from the replaced swipe.
+      const legacyNativeFrame = !frame?.source?.regenerationMaterials?.targetBefore &&
+        (original.regeneratedDshTurns?.[String(oldTurn)] || (targetRow?.swipes?.length > 1 && !targetRow.bodyRegenerationProcessed))
+      if (officialReplacement && frame && (legacyNativeFrame || editedInput)) {
+        if (!prepareRegenerationFrame) throw error("TAVERN_PLUGIN_MATERIALS_UNAVAILABLE", "无法从目标前状态重建正文材料")
+        const userText = inputRow ? text(inputRow.bodyEdit?.role === 'user' ? inputRow.text : inputRow.templateInputSource ?? inputRow.sourceText ?? inputRow.text) : ""
+        const refreshed = await prepareRegenerationFrame({ sessionId, storyTurn: oldTurn, turn: oldTurn,
+          requestId: 'regeneration:' + operationId, regenerationChat, userText, signal })
+        if (refreshed?.frame?.kind !== 'foreground') throw error("TAVERN_PLUGIN_MATERIALS_UNAVAILABLE", "无法从目标前状态重建正文材料")
+        frame = refreshed.frame
+      }
       if (!frame?.source?.regenerationState && ((original.mode || 'story') === 'script'
         || /{{|<%/.test(frameUserInput(frame).sourceText) || frameUserInput(frame).sourceText !== frameUserInput(frame).projectedText
         || inputRow?.templateInputSource)) {
         throw error('TAVERN_PLUGIN_MATERIALS_UNAVAILABLE', '这条旧存档缺少本轮输入处理后的快照，无法安全重生成')
       }
-      if (failedMode && failed.inputAttachments?.length || inputRow?.inputAttachments?.length) throw error('TAVERN_PLUGIN_INPUT_UNSUPPORTED', '插件正文生成目前只支持文本输入')
       const failedInput = failedMode ? text(original.userInputEdits?.[String(oldTurn)]?.text) || failed.userText : ''
-      let materials = await readRegenerationMaterials({ chat: original, beforeChat, card, turn: oldTurn, assistantIndex: index, inputIndex, operationId,
+      let materials = await readRegenerationMaterials({ chat: original, beforeChat, card, turn: oldTurn, assistantIndex: index, inputIndex, operationId, frame,
+        ...(officialReplacement ? { messageVariablesBefore: messageVariablesBefore ?? null } : {}),
         ...(failedMode ? { kind: 'failed', targetInput: { raw: failedInput } } : {}) })
       materials = { ...materials, guidance: String(guidance).trim(), outputProcessing: { hostRegex } }
       delete materials.digest
@@ -157,7 +175,9 @@ export function createPluginBodyRegeneration(deps) {
       startedAttempt = attempt
       await phase('generating')
       signal?.throwIfAborted()
-      const fingerprint = createHash('sha256').update(JSON.stringify({ ...materials, digest: undefined, modelHistory: undefined,
+      // A candidate produced before target scoping may already embed the old state.
+      const fingerprint = createHash('sha256').update(JSON.stringify({
+        ...(officialReplacement ? { targetBefore: true } : {}), ...materials, digest: undefined, modelHistory: undefined,
         outputProcessing: hostRegex ? materials.outputProcessing : undefined,
         target: { ...materials.target, operationId: undefined }, providerId })).digest('hex')
       const reusable = original.bodyGenerationCandidate?.fingerprint === fingerprint && original.bodyGenerationCandidate?.providerId === providerId
@@ -203,7 +223,8 @@ export function createPluginBodyRegeneration(deps) {
       const priorOriginalMessages = !failedMode && index >= 0 ? original.messages.slice(0, index) : []
       const hasPriorStub = priorOriginalMessages.some(row => !row || row.stub === true)
       const beforeMessages = !hasPriorStub && priorOriginalMessages.length > 0 ? priorOriginalMessages : beforeChat.messages
-      const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
+      const previousVariables = officialReplacement ? messageVariablesBefore
+        : lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = failedMode ? {} : original.messages[index]
       const row = { role: 'assistant', ...prose, native: true, turn: bodyTurn, ts: Date.now(), swipeId: 0, bodyRegenerationProcessed: true,
         ...(failedMode ? { messageUid: operationId } : {}),

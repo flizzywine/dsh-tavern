@@ -1,13 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm, access, readFile, readdir, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createGameFootprint } from '../tavern-plugin/lib/domain/game-footprint.js'
 
 const sha = value => createHash('sha256').update(value).digest('hex')
 const exists = target => access(target).then(() => true, () => false)
+function legacyFootprint(dataRoot) {
+  const sessions = path.join(path.dirname(dataRoot), 'sessions')
+  const persistence = {
+    locate: header => ({ kind: 'jsonl', path: path.join(header.cwd, 'session.v3.jsonl') }),
+    async stat(id) {
+      for (const project of await readdir(sessions)) {
+        const directory = path.join(sessions, project, id)
+        if (await exists(directory)) return { header: { id, cwd: directory } }
+      }
+    }
+  }
+  return createGameFootprint({ dataRoot, getSessionPersistence: () => persistence, allowLegacySessionDeletion: true })
+}
+const nativeItems = footprint => footprint.items.filter(item => item.category === 'subsession')
 
 test('单局数据清单找出本局散落各处的数据，清理时不碰其他游戏', async t => {
   const profile = await mkdtemp(path.join(tmpdir(), 'tavern-footprint-'))
@@ -28,7 +42,7 @@ test('单局数据清单找出本局散落各处的数据，清理时不碰其�
   for (const file of [...mine, ...others]) await put(file)
   await put('data/scene-images/' + sha('chat-a') + '/agent.json', JSON.stringify({ parentSessionId: 'session-a', sessionId: 'background-image' }))
 
-  const footprint = createGameFootprint({ dataRoot: data })
+  const footprint = legacyFootprint(data)
   // An imported save may still name another game's background session: it is not ours.
   const described = await footprint.describe(chat, { ownsSession: async id => id !== 'background-foreign' })
   assert.deepEqual(described.backgroundSessionIds.sort(), ['background-image', 'background-now', 'background-old'])
@@ -40,11 +54,12 @@ test('单局数据清单找出本局散落各处的数据，清理时不碰其�
 
   // Sessions DSH still holds are removed on the next start, and only inside sessions/.
   await put('sessions/--new-cwd--/session-live/session.v3.jsonl.zstd')
-  await footprint.deferSessionDeletion([{ path: path.join(sessions, '--new-cwd--', 'session-live') }, { path: path.join(profile, 'data') }])
-  assert.equal(await createGameFootprint({ dataRoot: data }).processDeferredDeletions(), 1)
+  const live = await footprint.describe({ id: 'chat-live', sessionId: 'session-live' })
+  await footprint.deferSessionDeletion([...nativeItems(live), { path: path.join(profile, 'data') }])
+  assert.equal(await legacyFootprint(data).processDeferredDeletions(), 1)
   assert.equal(await exists(path.join(sessions, '--new-cwd--', 'session-live')), false)
   assert.equal(await exists(path.join(profile, 'data', 'chats')), true)
-  assert.equal(await createGameFootprint({ dataRoot: data }).processDeferredDeletions(), 0)
+  assert.equal(await legacyFootprint(data).processDeferredDeletions(), 0)
 })
 
 test('已删除游戏的进行中调用不会把诊断写回', async () => {
@@ -64,7 +79,7 @@ test('old fork retirement ids do not grant ownership of parent session files', a
   t.after(() => rm(profile, { recursive: true, force: true }))
   const sessions = ['source-old', 'child', 'child-old']
   for (const id of sessions) await mkdir(path.join(profile, 'sessions', 'project', id), { recursive: true })
-  const footprint = createGameFootprint({ dataRoot: path.join(profile, 'data') })
+  const footprint = legacyFootprint(path.join(profile, 'data'))
   const fork = { id: 'fork', sessionId: 'child', forkedFrom: { chatId: 'source' }, retiredForegroundSessionIds: ['source-old'] }
   const legacy = await footprint.describe(fork)
   assert.deepEqual(legacy.items.filter(item => item.category === 'subsession').map(item => item.sessionId), ['child'])
@@ -74,19 +89,111 @@ test('old fork retirement ids do not grant ownership of parent session files', a
   assert.equal(await exists(path.join(profile, 'sessions', 'project', 'source-old')), true)
 })
 
- test('并发删除全部进入延迟队列，处理队列时新入队项目仍保留', async t => {
+test('并发删除全部进入延迟队列，处理队列时新入队项目仍保留', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'tavern-deletion-queue-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const footprint = createGameFootprint({ dataRoot: path.join(root, 'data') })
+  const footprint = legacyFootprint(path.join(root, 'data'))
   const targets = Array.from({ length: 12 }, (_, i) => path.join(root, 'sessions', 'project', 'session-' + i))
   for (const target of targets) await mkdir(target, { recursive: true })
-  await Promise.all(targets.map(target => footprint.deferSessionDeletion([{ path: target }])))
+  const plans = await footprint.describeMany(targets.map(target => ({ id: path.basename(target), sessionId: path.basename(target) })))
+  await Promise.all(plans.map(plan => footprint.deferSessionDeletion(nativeItems(plan))))
   const later = path.join(root, 'sessions', 'project', 'later')
   await mkdir(later, { recursive: true })
-  const [removed] = await Promise.all([footprint.processDeferredDeletions(), footprint.deferSessionDeletion([{ path: later }])])
+  const laterPlan = await footprint.describe({ id: 'later', sessionId: 'later' })
+  const [removed] = await Promise.all([footprint.processDeferredDeletions(), footprint.deferSessionDeletion(nativeItems(laterPlan))])
   assert.equal(removed, targets.length)
   for (const target of targets) assert.equal(await exists(target), false)
   assert.equal(await exists(later), true)
-  assert.equal(await createGameFootprint({ dataRoot: path.join(root, 'data') }).processDeferredDeletions(), 1)
+  assert.equal(await legacyFootprint(path.join(root, 'data')).processDeferredDeletions(), 1)
   assert.equal(await exists(later), false)
+})
+
+test('native cleanup rechecks ownership under the reservation and releases on failure', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'tavern-deletion-reservation-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const dataRoot = path.join(root, 'data')
+  const directory = path.join(root, 'sessions', 'project', 'session-a')
+  const log = path.join(directory, 'session.v4.jsonl')
+  await mkdir(directory, { recursive: true })
+  await writeFile(log, 'original')
+  const events = []
+  let where = log
+  let beforeReservation = async () => {}
+  const persistence = {
+    capabilities: () => ({ delete: true }),
+    async reserveDeletion() {
+      events.push('reserve')
+      await beforeReservation()
+      return {
+        async delete() { events.push('delete'); throw new Error('publication failed') },
+        async release() { events.push('release') },
+      }
+    },
+    async stat(id) {
+      events.push('stat')
+      return { header: { id }, location: { kind: 'jsonl', path: where } }
+    }
+  }
+  const footprint = createGameFootprint({ dataRoot, getSessionPersistence: () => persistence })
+  const plan = await footprint.describe({ id: 'chat-a', sessionId: 'session-a' })
+  assert.match((await footprint.removeLeftovers(plan)).failures[0].error, /publication failed/)
+  assert.deepEqual(events.splice(0), ['reserve', 'stat', 'delete', 'release'])
+  assert.equal(await readFile(log, 'utf8'), 'original')
+
+  where = path.join(root, 'sessions', 'other-project', 'session-a', 'session.v4.jsonl')
+  assert.match((await footprint.removeLeftovers(plan)).failures[0].error, /无法确认/)
+  assert.deepEqual(events.splice(0), ['reserve', 'stat', 'release'])
+
+  where = log
+  beforeReservation = async () => {
+    await rename(directory, directory + '-old')
+    await mkdir(directory)
+    await writeFile(log, 'replacement')
+  }
+  assert.deepEqual((await footprint.removeLeftovers(plan)).failures, [])
+  assert.deepEqual(events, ['reserve', 'stat', 'release'])
+  assert.equal(await readFile(log, 'utf8'), 'replacement')
+})
+
+test('unsupported and unverified persistence leave native files untouched', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'tavern-deletion-unsupported-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const dataRoot = path.join(root, 'data')
+  const directory = path.join(root, 'sessions', 'project', 'session-a')
+  await mkdir(directory, { recursive: true })
+  let persistence
+  const footprint = createGameFootprint({ dataRoot, getSessionPersistence: () => persistence })
+  const plan = await footprint.describe({ id: 'chat-a', sessionId: 'session-a' })
+  persistence = {
+    capabilities: () => ({ delete: false }),
+    reserveDeletion() { assert.fail('A backend without deletion support must never be asked to reserve') }
+  }
+  assert.match((await footprint.removeLeftovers(plan)).failures[0].error, /不支持删除/)
+  assert.deepEqual(await footprint.purgeRetiredSessions(['session-a']), { removed: [], deferred: ['session-a'], missing: [] })
+  for (const backend of [persistence, undefined, {}]) {
+    persistence = backend
+    assert.equal(await footprint.processDeferredDeletions(), 0)
+    assert.equal(await exists(directory), true)
+  }
+})
+
+test('deferred replay preserves a replacement directory and retains old pathname-only plans', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'tavern-deferred-replacement-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const dataRoot = path.join(root, 'data')
+  const project = path.join(root, 'sessions', 'project')
+  const directory = path.join(project, 'session-a')
+  const unverified = path.join(project, 'session-old')
+  await Promise.all([directory, unverified, dataRoot].map(dir => mkdir(dir, { recursive: true })))
+  const queue = path.join(dataRoot, 'pending-session-deletions.json')
+  await writeFile(queue, JSON.stringify([unverified]))
+  const footprint = legacyFootprint(dataRoot)
+  const plan = await footprint.describe({ id: 'chat-a', sessionId: 'session-a' })
+  await footprint.deferSessionDeletion(nativeItems(plan))
+  await rename(directory, directory + '-old')
+  await mkdir(directory)
+  assert.equal(await legacyFootprint(dataRoot).processDeferredDeletions(), 0)
+  assert.equal(await exists(directory), true)
+  assert.equal(await exists(unverified), true)
+  assert.deepEqual(JSON.parse(await readFile(queue, 'utf8')), [{ path: unverified, sessionId: 'session-old' }])
 })

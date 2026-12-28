@@ -1,5 +1,6 @@
 import { readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { runningUserPlugins } from './user-plugins.js'
 
 /**
  * The browser halves of Tavern's user plugins (data/plugins: card plugins, installed plugins) for a page that is
@@ -13,7 +14,7 @@ import path from 'node:path'
  * sync, `{ plugins: [{ folder, name }] } | { pending: true }`. `settled: false` means the graph did not reach that set in
  * `timeoutMs` (a plugin that fails to load, a sync held by an update in progress); the page applies it as it is.
  */
-export function createPagePluginGraph({ modules, sync, pluginsDir, timeoutMs = 15000 }) {
+export function createPagePluginGraph({ modules, sync, pluginsDir, cardPlugins, timeoutMs = 15000 }) {
   const root = path.resolve(pluginsDir) + path.sep
   // 缓存上次各插件浏览器端产物的 stat 指纹，仅在首次或文件/路径变化时触发 DSH rebuilt 检查。
   const rebuiltFingerprints = new Map()
@@ -46,11 +47,28 @@ export function createPagePluginGraph({ modules, sync, pluginsDir, timeoutMs = 1
     })
     return ours.length === expected.size && ours.every(id => expected.has(id) && (!expected.get(id) || normalize(path.resolve(service.clientPath(id))) === expected.get(id)))
   }
+  // An unsettled graph may omit the very plugins the page needs to diagnose.
+  // Report package ids and reason codes only, never filesystem paths or plugin data.
+  function unsettledReply(service, expected, canonical, graph = service.graph()) {
+    const entries = new Map(graph.entries.map(({ id }) => [id, service.clientPath(id)]))
+    const normalize = file => file.startsWith(root) ? canonical + file.slice(root.length) : file
+    const location = file => typeof file === 'string' ? normalize(path.resolve(file)) : null
+    const issues = []
+    for (const [id, clientFile] of expected) {
+      const actual = location(entries.get(id))
+      if (!entries.has(id)) issues.push({ id, reason: 'missing' })
+      else if (!actual?.startsWith(canonical) || (clientFile && actual !== clientFile)) issues.push({ id, reason: 'client-mismatch' })
+    }
+    for (const [id, file] of entries) {
+      if (!expected.has(id) && location(file)?.startsWith(canonical)) issues.push({ id, reason: 'unexpected' })
+    }
+    return { graph, settled: false, diagnostics: { kind: 'entries', issues } }
+  }
   return async function pagePluginGraph() {
     const service = modules()
     if (!service) return { graph: null, settled: false }
     const result = await sync()
-    if (!result || result.pending) return { graph: service.graph(), settled: false }
+    if (!result || result.pending) return { graph: service.graph(), settled: false, diagnostics: { kind: 'pending' } }
     // Node resolves package paths through symlinks (e.g. /var → /private/var on macOS).
     const canonical = await realpath(root).then(dir => dir + path.sep, () => root)
     const expected = await browserHalves(result.plugins, canonical)
@@ -64,7 +82,7 @@ export function createPagePluginGraph({ modules, sync, pluginsDir, timeoutMs = 1
         timer.unref?.()
       })
     }
-    const settled = matches(service, expected, canonical)
+    let settled = matches(service, expected, canonical)
     // A same-path write doesn't change Loader entries. DSH's rebuild hook checks
     // the artifact baseline and republishes revisioned URLs only on change.
     if (settled && typeof service.rebuilt === 'function') {
@@ -80,6 +98,27 @@ export function createPagePluginGraph({ modules, sync, pluginsDir, timeoutMs = 1
         }
       }
     }
-    return { graph: service.graph(), settled }
+    if (!settled) return unsettledReply(service, expected, canonical)
+    // A guard installs a new identity object even for a same-name, same-artifact reload.
+    const identities = new Map(runningUserPlugins)
+    const bindings = await cardPlugins?.scope({ fresh: true })
+    settled = matches(service, expected, canonical)
+    const graph = service.graph()
+    if (!settled) return unsettledReply(service, expected, canonical, graph)
+    const candidates = new Map(result.plugins.map(row => [row.name, row]))
+    const globalOwners = [], scopes = Object.create(null)
+    for (const { id } of graph.entries) {
+      const user = candidates.get(id), running = identities.get(id)
+      if (running !== runningUserPlugins.get(id)) continue
+      if (!user && !running) {
+        const file = service.clientPath(id)
+        if (file && !expected.has(id) && !bindings?.has(id) && !path.resolve(file).startsWith(canonical) && !path.resolve(file).startsWith(root)) globalOwners.push(id)
+        continue
+      }
+      if (!user || !running || !expected.has(id) || user.folder !== running.folder || user.sha256 !== running.sha256 || user.origin !== running.origin) continue
+      if (running.origin === 'global' && !user.bound && !running.bound && !bindings?.has(id)) globalOwners.push(id)
+      if (running.origin === 'card' && bindings?.has(id)) scopes[id] = bindings.get(id).cards
+    }
+    return { graph, settled, globalOwners, ...(bindings && { scopes }) }
   }
 }

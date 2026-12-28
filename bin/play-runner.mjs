@@ -1145,7 +1145,7 @@ export async function runPlayScenario(configPath, options = {}) {
           }
           const needsTrace = Boolean(step.expect?.backgroundRunsMin !== undefined || step.expect?.toolCallsContains?.length)
           const trace = needsTrace ? await collectSessionTrace(client, sessionId, { scope: 'all', includeRequests: false }) : null
-          entry.turn = done.latest?.turn ?? null
+          entry.turn = done.turn
           entry.input = input
           entry.body = body
           entry.settleStatus = done.chat?.settleStatus || null
@@ -1244,7 +1244,7 @@ export async function runPlayScenario(configPath, options = {}) {
           const body = done.latest?.text || ''
           const needsTrace = Boolean(step.expect?.backgroundRunsMin !== undefined || step.expect?.toolCallsContains?.length)
           const trace = needsTrace ? await collectSessionTrace(client, sessionId, { scope: 'all', includeRequests: false }) : null
-          entry.turn = done.latest?.turn ?? null
+          entry.turn = done.turn
           entry.body = body
           entry.settleStatus = done.chat?.settleStatus || null
           entry.summary = `重生成第 ${entry.turn ?? '?'} 轮，正文 ${body.length} 字`

@@ -132,7 +132,8 @@ test('补丁允许替换，未打补丁的读取仍拒绝，锚点漂移时明�
   }
   const client = evaluate(await readFile(hostRequire.resolve('@deepseek-ai/dsh-api-session-controller/client'), 'utf8'))
   const patched = evaluate(installed.clientSource)
-  const stream = new client.SessionEventStream({ session: { page: async () => ({ ok: true, value: { records: [{ type: 'event', event: edited }], hasMore: false } }) } }, { sessionId: session.id }, { publish() {}, failed() {} })
+  const readSessionEvents = async () => ({ ok: true, value: { records: [{ type: 'event', event: edited }], hasMore: false } })
+  const stream = new client.SessionEventStream({ session: { page: readSessionEvents, events: readSessionEvents } }, { sessionId: session.id }, { publish() {}, failed() {} })
   await assert.rejects(() => stream.readPage({}, edited.seq), /cannot carry sourceEventSeqs/)
   client.SessionEventStream.prototype.readPage = patched.SessionEventStream.prototype.readPage
   assert.equal((await stream.readPage({}, edited.seq)).records[0].event.type, 'assistant/message')

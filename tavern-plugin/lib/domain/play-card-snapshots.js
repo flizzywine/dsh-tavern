@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { constantWorldBookContext } from './worldbook-recall.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { withoutLongTermPreference } from './session-stable-prefix.js'
+import { refreshCompatibilitySnapshot } from './compatibility-worldbook-snapshot.js'
 
 export function cardContentDigest(card) { return createHash('sha256').update(JSON.stringify(withoutPresentationOnly(card ?? null))).digest('hex') }
 // the Card Stage (extensions.dsh_stage), the stage skin (dsh_tavern.stage defaultSkin 「使用皮肤」, CONFIG 本卡皮肤) and the
@@ -218,7 +219,12 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
     const base = cardStatusBase(chat, card)
     try {
       const current = observed ?? await observe(chat, card)
-      const { worldbookChanged, worldbookSyncRequired } = compare(chat, current)
+      const { worldbookChanged, worldbookSyncRequired: legacySyncRequired } = compare(chat, current)
+      // Full automatic card reload would overwrite copies that the scoped
+      // Workshop refresh intentionally left in place.
+      const worldbookSyncRequired = legacySyncRequired || Boolean(current.snapshot.compatibilityRevision
+        && (worldbookChanged || (base.cardChanged
+          && worldbookContentDigest(chat.openingWorldbookSnapshot) !== current.snapshot.libraryDigest)))
       const available = base.cardChanged || worldbookChanged || worldbookSyncRequired
       return { ...base, available, worldbookChanged, worldbookSyncRequired, digest: current.digest }
     } catch (error) {
@@ -263,6 +269,7 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
           ? { ...definition, character_book: latest.character_book } : definition, syncEmbeddedBook)
       }
       const definition = card ?? await readCard(chat)
+      const mutationRevision = worldBooks.settledMutationRevision?.()
       let observed
       try { observed = await observe(chat, definition) }
       catch (error) {
@@ -277,15 +284,17 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
       }
       lastSyncWarning.delete(key)
       const change = compare(chat, observed)
-      // A compatibility binding applies to its originating save. Another
-      // game's copy retains its own entries until an explicit reload.
-      if (observed.snapshot.compatibilityRevision) {
-        return { observed, applied: false }
-      }
       // A legacy save has no recorded baseline: its copy may already contain
       // script writes, so only an explicit reload may replace it.
-      if (!change.worldbookChanged) return { observed, applied: false }
-      const next = observed.snapshot
+      if (!change.previous || !change.worldbookChanged) return { observed, applied: false }
+      // A named Workshop write can roll back after saving the resource if the
+      // corresponding conversation write fails. Retry from a settled read.
+      if (observed.snapshot.compatibilityRevision && (mutationRevision === null
+        || mutationRevision !== worldBooks.settledMutationRevision?.())) return { observed, applied: false }
+      const next = observed.snapshot.compatibilityRevision
+        ? refreshCompatibilitySnapshot(chat.openingWorldbookSnapshot, observed.snapshot)
+        : observed.snapshot
+      if (!next) return { observed, applied: false }
       const patch = { openingWorldbookSnapshot: next, worldbookLibraryDigest: next.libraryDigest,
         preparedWorldBook: null, preparedWorldBookContext: '' }
       const regexScripts = await regexScriptsOf(chat)
@@ -294,10 +303,13 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
         // save was opened with, so an automatic update cannot pull a newer card
         // definition into the game behind the explicit reload's back.
         try {
-          Object.assign(patch, await build({ ...chat, openingWorldbookSnapshot: next },
-            chat.cardDefinitionSnapshot || definition))
-          patch.openingWorldbookSnapshot = next
-          patch.cardContextRevision = (Number(chat.cardContextRevision) || 0) + 1
+          const frozen = chat.cardDefinitionSnapshot || definition
+          if (next.compatibilityRevision) Object.assign(patch, await prepareCompatibilityBinding(chat, frozen, next))
+          else {
+            Object.assign(patch, await build({ ...chat, openingWorldbookSnapshot: next }, frozen))
+            patch.openingWorldbookSnapshot = next
+            patch.cardContextRevision = (Number(chat.cardContextRevision) || 0) + 1
+          }
         } catch (error) {
           // Keep the old copy instead of a prefix that disagrees with recall.
           logger.warn('dsh-tavern: 常驻世界书已变化但人物卡前缀重建失败，稍后重试：', str(error && error.message || error))
@@ -309,7 +321,8 @@ export function createPlayCardSnapshots({ worldBooks, planner, readCard, readLat
       let applied = false
       const saved = await updateChat(chat.id, current => {
         const latest = current.worldbookLibraryDigest ?? current.openingWorldbookSnapshot?.libraryDigest
-        if (latest !== change.previous) return current
+        if (latest !== change.previous || (next.compatibilityRevision
+          && current._storageRevision !== chat._storageRevision)) return current
         applied = true
         return Object.assign({}, current, patch)
       }, { source: 'card-context.worldbook-auto' })

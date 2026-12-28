@@ -75,4 +75,5 @@ test('故事直选：陈旧 revision、越界、role 不符与过期 token 都�
   // 存档计数/版本推进不再作废面板 token：行正文没变就照常写入。
   const bumped = await h.editor.saveUser(h.session.id, { token: edit.token, messageIndex: 0, revision: 3, role: 'user', texts: ['新'] })
   assert.equal(bumped.messages[0].text, '新')
+  assert.equal(bumped.messages[0].storyEdited, true)
 })

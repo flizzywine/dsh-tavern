@@ -29,8 +29,8 @@ function requestChat(chat) {
   return result
 }
 
-// The old prose is intentionally absent, but its variables, swipe and plugin
-// data still feed the template message scope of the next request.
+// The old prose is absent from the key. Keep the selected reply identity and
+// metadata so a cache hit still belongs to the same replacement target.
 function targetFingerprint(message) {
   if (!message || typeof message !== 'object') return null
   const result = {}

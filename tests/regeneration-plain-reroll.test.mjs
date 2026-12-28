@@ -7,13 +7,13 @@ import test from 'node:test'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 
-function harness(rows) {
+function harness(rows, fields = {}) {
   let counter = 0
   const calls = [], revisions = new Map(), prepared = []
   const timeline = createStoryTimeline({ id: prefix => prefix + '-' + (++counter) })
   let chat = {
     id: 'chat', sessionId: 'session', mode: 'story', _storageRevision: 1,
-    messages: rows, posture: '门外', scriptState: { cursor: 0 }, settleStatus: 'done'
+    messages: rows, posture: '门外', scriptState: { cursor: 0 }, settleStatus: 'done', ...fields
   }
   revisions.set(1, structuredClone(chat))
   const model = { kind: 'model', provider: 'fixture', model: 'fixture' }
@@ -74,6 +74,25 @@ function rows(assistant) {
     { role: 'assistant', turn: 2, text: '她笑了。', ...assistant }
   ]
 }
+
+test('官方 MVU 重生成预览和结算都从目标前快照开始，旧 swipe 仍可切换', async () => {
+  const prior = { stat_data: { gold: 10 }, schema: {} }
+  const old = { stat_data: { gold: 20 }, schema: {} }
+  const messages = rows({ variables: [old], mvu: { receipt: { status: 'updated' } } })
+  messages[0].variables = [prior]
+  messages[1].text = '改过的输入'
+  const h = harness(messages, { mvu: { enabled: true, owner: 'official' } })
+  const history = h.create()
+  await history.regenerate('', '', 'session')
+  assert.equal(h.prepared[0].userText, '改过的输入')
+  assert.deepEqual(h.prepared[0].regenerationChat.messages, messages.slice(0, 2))
+  assert.equal(h.chat.messages[2].swipeId, 1)
+  assert.deepEqual(h.chat.messages[2].variables, [old, prior])
+  await history.regenerate('', '写得更简短', 'session')
+  assert.match(h.prepared[1].userText, /写得更简短/)
+  assert.deepEqual(h.prepared[1].regenerationChat.messages, messages.slice(0, 2))
+  assert.deepEqual(h.chat.messages[2].variables, [old, prior, prior])
+})
 
 test('写了意见才改写：正文（含编辑标记）随请求送出并带改写说明', async () => {
   const oldBody = '<style_reference_submit">她轻声笑了。'

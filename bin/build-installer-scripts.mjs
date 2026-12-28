@@ -35,14 +35,19 @@ const modules = [
 ]
 const readModule = file => readFileSync(new URL(file, root), 'utf8').replaceAll('\r\n', '\n').replace(/\n+$/, '')
 function embeddedCliStop() {
-  const files = ['service-address.mjs', 'service-process-identity.mjs', 'official-desktop-runtime.cjs', 'service-stop.mjs', 'stop-recorded-cli.mjs']
-  const sources = Object.fromEntries(files.map(file => [file, readModule('bin/' + file) + '\n']))
+  const files = ['bin/service-address.mjs', 'bin/service-process-identity.mjs', 'bin/official-desktop-runtime.cjs',
+    'bin/service-stop.mjs', 'bin/stop-recorded-cli.mjs', 'tavern-plugin/packages/dsh-tavern/lib/windows-cim-process.mjs']
+  const sources = Object.fromEntries(files.map(file => [file, readModule(file) + '\n']))
   return [
-    "const { writeFileSync } = require('node:fs')",
-    "const { join } = require('node:path')",
+    "const { mkdirSync, writeFileSync } = require('node:fs')",
+    "const { dirname, join } = require('node:path')",
     `const modules = ${JSON.stringify(sources, null, 2)}`,
-    'for (const [file, source] of Object.entries(modules)) writeFileSync(join(__dirname, file), source, { mode: 0o600 })',
-    "import('./stop-recorded-cli.mjs')",
+    'for (const [file, source] of Object.entries(modules)) {',
+    '  const destination = join(__dirname, file)',
+    '  mkdirSync(dirname(destination), { recursive: true, mode: 0o700 })',
+    '  writeFileSync(destination, source, { mode: 0o600 })',
+    '}',
+    "import('./bin/stop-recorded-cli.mjs')",
   ].join('\n')
 }
 // Each installer carries its own release version, so it never installs code older than itself

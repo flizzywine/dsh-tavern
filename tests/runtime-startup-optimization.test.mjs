@@ -132,7 +132,7 @@ test('deduplicateRuntimePackages unlinks nested symlinks/junctions via removeTre
   }
 })
 
-test('patchClientModulesOnDemand patches bundle buffering idempotently', () => {
+test('patchClientModulesOnDemand snapshots replaceable bundles while reading installed packages on demand', () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-cm-'))
   try {
     const nm = path.join(root, 'node_modules')
@@ -154,14 +154,18 @@ test('patchClientModulesOnDemand patches bundle buffering idempotently', () => {
       '\t};',
       '}',
       'class C {',
-      '\trebuilt(record) {',
+      '\ttable = new Map();',
+      '\treadClientBundle(packageName, clientPath, read) { return read(); }',
+      '\trebuilt(record, id, rev, baseline) {',
       '\t\tconst bundle = readFileSync(record.meta.clientPath);',
       '\t\trecord.baseline = baseline;',
       '\t\trecord.entry = graphRow(id, rev, record.meta);',
       '\t\trecord.bundle = bundle;',
       '\t}',
-      '\treconcilePackage() {',
+      '\treconcilePackage(packageName, clientPath, source) {',
       '\t\tthis.table.set(packageName, {',
+      '\t\t\tloaderName: source.loaderName,',
+      '\t\t\tmeta: { clientPath },',
       '\t\t\tbundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),',
       '\t\t});',
       '\t}',
@@ -169,8 +173,27 @@ test('patchClientModulesOnDemand patches bundle buffering idempotently', () => {
     ].join('\n'))
     assert.equal(patchClientModulesOnDemand({ runtimeNodeModules: nm }), true)
     const content = readFileSync(file, 'utf8')
-    assert.match(content, /dsh-tavern-client-modules-ondemand-v1/)
-    assert.match(content, /bundle: null,/)
+    assert.match(content, /dsh-tavern-client-modules-ondemand-v2/)
+    const loadFixture = new Function('readFileSync', 'isAbsolute', 'graphRow', content + '\nreturn { C, prepareSource };')
+    const { C, prepareSource } = loadFixture(readFileSync, path.isAbsolute, (id, rev) => ({ id, rev }))
+    const registry = new C()
+    const clientPath = path.join(root, 'client.js')
+    const installedPath = path.join(root, 'installed.js')
+    const resource = record => ({ bundle: record.bundle, clientPath: record.meta.clientPath })
+    writeFileSync(clientPath, 'old plugin')
+    registry.reconcilePackage('demo-panel', clientPath, { loaderName: clientPath })
+    const old = resource(registry.table.get('demo-panel'))
+    writeFileSync(clientPath, 'new plugin')
+    registry.rebuilt(registry.table.get('demo-panel'), 'demo-panel', 'new', {})
+    const current = resource(registry.table.get('demo-panel'))
+    rmSync(clientPath)
+    assert.equal(prepareSource(old).source, 'old plugin')
+    assert.equal(prepareSource(current).source, 'new plugin')
+    registry.reconcilePackage('installed-package', installedPath, { loaderName: 'installed-package' })
+    writeFileSync(installedPath, 'installed')
+    const installed = resource(registry.table.get('installed-package'))
+    assert.equal(installed.bundle, null)
+    assert.equal(prepareSource(installed).source, 'installed')
     assert.equal(patchClientModulesOnDemand({ runtimeNodeModules: nm }), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -397,9 +420,18 @@ test('patchClientModulesOnDemand supports DSH 0.3.0-alpha.1 rebuilt() layout and
     ].join('\n'))
     assert.equal(patchClientModulesOnDemand({ runtimeNodeModules: nm }), true)
     const content = readFileSync(file, 'utf8')
-    assert.match(content, /dsh-tavern-client-modules-ondemand-v1/)
-    assert.match(content, /record\.bundle = null;/)
-    assert.match(content, /bundle: null,/)
+    assert.match(content, /dsh-tavern-client-modules-ondemand-v2/)
+    assert.match(content, /record\.bundle = bundle;/)
+    assert.match(content, /dshTavernMutableClientSource\(source\.loaderName\)/)
+    const v1 = content
+      .replace(/function dshTavernMutableClientSource\(name\) \{[^}]+\}\n/, '')
+      .replace('ondemand-v2', 'ondemand-v1')
+      .replace(/^.*const bundle = dshTavernMutableClientSource.*\n/m, '')
+      .replace('record.bundle = bundle;', 'record.bundle = null;')
+      .replace(/^\t\t\tbundle: dshTavernMutableClientSource.*,$/m, '\t\t\tbundle: null,')
+    writeFileSync(file, v1)
+    assert.equal(patchClientModulesOnDemand({ runtimeNodeModules: nm }), true)
+    assert.equal(readFileSync(file, 'utf8'), content)
     assert.equal(patchClientModulesOnDemand({ runtimeNodeModules: nm }), false)
 
     // DSH 0.2.3-alpha.2+ / 0.3.0-alpha.1 removed lib/types/providers.js from dsh-tool-cordis.

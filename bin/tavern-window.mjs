@@ -5,15 +5,16 @@ import { existsSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DSH_ROOT, RUNTIME_HOST } from './launcher-environment.mjs'
-import { browserOpenCommand, startService, stopService } from './service-lifecycle.mjs'
+import { browserOpenCommand, startService } from './service-lifecycle.mjs'
 import officialDesktopRuntime from './official-desktop-runtime.cjs'
 import { startWindowsWindowIcon } from './windows-window-icon.mjs'
 import { validateDesktopLaunch } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 import { relaunchCommand } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { samePath } from '../tavern-plugin/packages/dsh-tavern/lib/trusted-home.mjs'
 
 // 桌面版固定读 profiles/desktop；它链接到 tavern 时，桌面版本身就是酒馆，再起一份会同写一份存档。
 export function desktopUsesTavern(root = DSH_ROOT) {
-  try { return realpathSync(path.join(root, 'profiles', 'desktop')) === realpathSync(path.join(root, 'profiles', 'tavern')) } catch { return false }
+  try { return samePath(realpathSync(path.join(root, 'profiles', 'desktop')), realpathSync(path.join(root, 'profiles', 'tavern'))) } catch { return false }
 }
 
 export function appWindowBrowser(platform = process.platform, env = process.env, exists = existsSync, home = os.homedir()) {
@@ -50,17 +51,11 @@ function launch(command, args) {
   })
 }
 
-export async function openTavernWindow({ host = RUNTIME_HOST, root = DSH_ROOT, findDesktop = officialDesktopRuntime.discover, start = startService, stop = () => stopService({ onlyRecorded: true }), open = launch } = {}) {
+export async function openTavernWindow({ host = RUNTIME_HOST, root = DSH_ROOT, findDesktop = officialDesktopRuntime.discover, start = startService, open = launch } = {}) {
   if (host !== 'desktop') throw new Error('「DSH 酒馆」快捷方式只用于桌面版；命令行版请用 dsh-tavern open。')
   if (desktopUsesTavern(root)) {
     const executable = findDesktop()
     const paths = { home: root, profilesDir: path.join(root, 'profiles') }
-    validateDesktopLaunch(paths, executable)
-    if (existsSync(path.join(root, 'logs', 'tavern.pid.json'))) {
-      try { await stop() } catch (error) {
-        console.warn(`清理残留的独立酒馆服务失败（继续打开桌面版）：${error?.message || error}`)
-      }
-    }
     validateDesktopLaunch(paths, executable)
     const [command, args] = relaunchCommand(executable)
     await open(command, args)

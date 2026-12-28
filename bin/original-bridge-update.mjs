@@ -1,7 +1,7 @@
 // Update only the independent bridge owned by the original Desktop profile.
 // The install lease is held by profile-installation; the pending slot also fences
 // profile switches for the entire staging/validation/receipt transaction.
-import { lstatSync, realpathSync, readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync, rmdirSync } from 'node:fs'
+import { lstatSync, realpathSync, readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync, rmdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { copyTreeSync, removeTreeSync } from './portable-fs.mjs'
@@ -9,7 +9,7 @@ import { setLauncherPackageName } from './launcher-package-name.mjs'
 import installationLocation from './installation-location.cjs'
 import { assertDesktopStopped } from './import-user-home.mjs'
 import { acquirePendingLock, installPublishGate, originalBackup, processAlive, readLastResult } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
-import { launcherBundle, LAUNCHER_BUNDLE } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
+import { assertStandaloneIdle, launcherBundle, LAUNCHER_BUNDLE } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 
 const present = file => { try { lstatSync(file); return true } catch (error) { if (error.code === 'ENOENT') return false; throw error } }
 const read = dir => JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'))
@@ -79,37 +79,95 @@ function revertJournal(journal, journalFile, managementFile, rename) {
 // The process that holds the transaction's switch fence; a dead one can no
 // longer roll back by itself. Nobody else can take that fence while the journal
 // is unfinished (acquirePendingLock refuses), so its worker is the owner.
-function transactionOwner(state, journal) {
-  try { return JSON.parse(readFileSync(path.join(state, journal.nextProfile ? 'install-pending' : 'pending', 'worker.json'), 'utf8')).pid }
-  catch (error) { if (error.code === 'ENOENT') return null; throw error }
+function transactionOwner(state) {
+  for (const [slot, names] of [['install-pending', ['worker.json', 'installer.json', 'publisher.json']], ['pending', ['worker.json']]]) {
+    for (const name of names) {
+      try {
+        const { pid } = JSON.parse(readFileSync(path.join(state, slot, name), 'utf8'))
+        if (processAlive(pid)) return pid
+      } catch (error) { if (error.code !== 'ENOENT') throw error }
+    }
+  }
 }
-function holdProfileSwitches(state, launcherGate, trusted, prepareNext) {
+function assertLauncherInstallPermit(state, host, requirePublishGate) {
+  const gate = installPublishGate(state)
+  const lock = path.dirname(path.dirname(gate))
+  const jobFile = path.join(lock, 'request.json')
+  const workerFile = path.join(lock, 'worker.json')
+  for (const file of [...(requirePublishGate ? [gate] : []), jobFile, workerFile, path.join(state, 'last-result.json')]) {
+    ordinary(path.dirname(file))
+    if (!lstatSync(file).isFile()) throw Error(`更新记录不是普通文件：${file}`)
+  }
+  const request = JSON.parse(readFileSync(jobFile, 'utf8'))
+  const worker = JSON.parse(readFileSync(workerFile, 'utf8'))
+  const result = readLastResult(state)
+  if (request.mode !== 'install' || (request.host ?? 'desktop') !== host || request.stamp !== result?.stamp
+      || result?.status !== 'pending' || result.mode !== 'install' || !processAlive(worker.pid)
+      || (requirePublishGate && readFileSync(gate, 'utf8') !== 'publish')
+      || present(path.join(state, 'pending'))) throw Error(`${host === 'next' ? 'NEXT' : '桌面'}更新尚未获得发布许可，请刷新后重试。`)
+  return lock
+}
+export function holdProfileSwitches(state, launcherGate, trusted, options = {}) {
+  const {
+    prepareNext = false,
+    host = 'next',
+    requirePublishGate = host === 'next' && !prepareNext,
+    allowInterruptedInstall = false,
+  } = typeof options === 'boolean' ? { prepareNext: options } : options
   const gate = installPublishGate(state)
   if (launcherGate && same(trusted.map(launcherGate), gate)) {
     // The launcher keeps this lock until the installer exits, including rollback.
     // A prepared NEXT update borrows the fence while it builds the new profile.
-    const lock = path.dirname(path.dirname(gate))
-    const jobFile = path.join(lock, 'request.json')
-    const workerFile = path.join(lock, 'worker.json')
-    for (const file of [...(prepareNext ? [] : [gate]), jobFile, workerFile, path.join(state, 'last-result.json')]) {
-      ordinary(path.dirname(file))
-      if (!lstatSync(file).isFile()) throw Error(`NEXT 更新记录不是普通文件：${file}`)
-    }
-    const request = JSON.parse(readFileSync(jobFile, 'utf8'))
-    const worker = JSON.parse(readFileSync(workerFile, 'utf8'))
-    const result = readLastResult(state)
-    if (request.mode !== 'install' || request.host !== 'next' || request.stamp !== result?.stamp
-        || result?.status !== 'pending' || result.mode !== 'install' || !processAlive(worker.pid)
-        || (!prepareNext && readFileSync(gate, 'utf8') !== 'publish')
-        || present(path.join(state, 'pending'))) throw Error('NEXT 更新尚未获得发布许可，请刷新后重试。')
-    return () => {}
+    const lock = assertLauncherInstallPermit(state, host, requirePublishGate)
+    // If the shell and launcher exit first, this process can still be
+    // publishing or rolling back the transaction.
+    const publisher = path.join(lock, 'publisher.json')
+    writeFileSync(publisher, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 })
+    return () => rmSync(publisher, { force: true })
   }
   if (prepareNext) throw Error('缺少 NEXT 更新的发布许可文件。')
-  const { lock } = acquirePendingLock(state)
+  const { lock } = acquirePendingLock(state, { allowInterruptedInstall, recoverInstall: true })
+  const owner = path.join(lock, 'worker.json')
   // A live PID prevents the switch helper from reclaiming a long-running install.
-  try { writeFileSync(path.join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }), { flag: 'wx' }) }
+  try { writeFileSync(owner, JSON.stringify({ pid: process.pid, startedAt: Date.now(), mode: 'install' }), { flag: 'wx' }) }
   catch (error) { rmdirSync(lock); throw error }
-  return () => { unlinkSync(path.join(lock, 'worker.json')); rmdirSync(lock) }
+  let released = false
+  return () => {
+    if (released) return
+    const releasing = path.join(state, `.pending-releasing-${process.pid}-${randomUUID()}`)
+    let targetDir = lock
+    let targetOwner = owner
+    for (let attempt = 0; attempt <= 5; attempt += 1) {
+      try {
+        renameSync(lock, releasing)
+        targetDir = releasing
+        targetOwner = path.join(releasing, 'worker.json')
+        break
+      } catch (error) {
+        if (error?.code === 'ENOENT') { released = true; return }
+        if (process.platform === 'win32' && attempt < 5 && ['EBUSY', 'EPERM', 'EACCES'].includes(error?.code)) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+          continue
+        }
+        break
+      }
+    }
+    try { unlinkSync(targetOwner) } catch (error) { if (error?.code !== 'ENOENT') throw error }
+    for (let attempt = 0; attempt <= 5; attempt += 1) {
+      try {
+        rmdirSync(targetDir)
+        released = true
+        return
+      } catch (error) {
+        if (error?.code === 'ENOENT') { released = true; return }
+        if (process.platform === 'win32' && attempt < 5 && ['EBUSY', 'EPERM', 'EACCES'].includes(error?.code)) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+          continue
+        }
+        throw error
+      }
+    }
+  }
 }
 // An installer killed mid-update (e.g. a stopped debug start) leaves its journal
 // in preparing. Once the process holding its switch fence is gone, finish that
@@ -121,12 +179,12 @@ export function recoverInterruptedBridgeUpdate(home, { rename = renameSync } = {
   if (!present(journalFile) || lstatSync(journalFile).isSymbolicLink()) return
   const journal = JSON.parse(readFileSync(journalFile, 'utf8'))
   if (journal.schemaVersion !== 1 || journal.phase !== 'preparing') return
-  const owner = transactionOwner(state, journal)
-  if (processAlive(owner)) throw unsafe(`切换组件更新仍在进程 ${owner} 中进行，请等它结束后重试；若该进程已不是安装器，结束它后重试会自动恢复。`)
+  const owner = transactionOwner(state)
+  if (owner) throw unsafe(`切换组件更新仍在进程 ${owner} 中进行，请等它结束后重试；若该进程已不是安装器，结束它后重试会自动恢复。`)
   try { revertJournal(journal, journalFile, path.join(state, 'installation-operation.json'), rename) }
   catch (error) { throw unsafe(`上次中断的切换组件更新自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${error.message}`) }
 }
-export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prepareNext = false, preparingForPid, checkStopped = () => assertDesktopStopped([home], { requireGuiClosed: true }), copy = copyTreeSync, rename = renameSync }) {
+export function beginOriginalBridgeUpdate({ home, sourceRoot, host = 'desktop', launcherGate, prepareNext = false, preparingForPid, checkStopped = () => assertDesktopStopped([home], { requireGuiClosed: true }), copy = copyTreeSync, rename = renameSync }) {
   // Trust only configured-home ancestors, never a redirect inside managed DSH.
   // Pin filesystem work to that physical identity for the whole transaction.
   const trusted = installationLocation.trustedHome(home)
@@ -154,7 +212,7 @@ export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prep
   })()
   if (!relocated) ordinary(path.join(profiles, 'tavern'))
   const previousManagement = present(managementFile) ? readFileSync(managementFile, 'utf8') : null
-  const release = holdProfileSwitches(state, launcherGate, trusted, prepareNext)
+  const release = holdProfileSwitches(state, launcherGate, trusted, { prepareNext, host: prepareNext ? 'next' : host, requirePublishGate: host === 'next' && !prepareNext })
   let journal, done = false
   const save = () => writeAtomic(journalFile, JSON.stringify(journal, null, 2))
   const rollback = () => {
@@ -165,6 +223,7 @@ export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prep
     } catch (error) { throw unsafe(`切换组件自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${error.message}`) }
   }
   try {
+    assertStandaloneIdle(trusted.physical)
     const linked = lstatSync(live).isSymbolicLink()
     let original = live
     let originalActive = false
@@ -235,11 +294,12 @@ export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prep
         if (done || finished) return
         try {
           if (prepareNext) {
-            holdProfileSwitches(state, launcherGate, trusted, false)
+            assertLauncherInstallPermit(state, 'next', true)
             ordinary(original)
           }
           const originalBridgeDeferred = !linked && checkStopped()?.originalDesktopActive === true
           if (originalBridgeDeferred) assertIndependentBridge()
+          assertStandaloneIdle(trusted.physical)
           // The already-running Host may still have the previous helper loaded.
           // Fence crashes through its existing management-journal check too.
           writeAtomic(managementFile, managementFence(journal))

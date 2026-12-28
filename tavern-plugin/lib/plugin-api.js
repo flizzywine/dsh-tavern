@@ -1,5 +1,6 @@
 import { numberParagraphs } from './domain/stage-paragraphs.js'
 import { createHostBehaviorPolicies } from './domain/plugin-host-behavior.js'
+import { createPluginCompactionPolicies } from './domain/plugin-compaction-policy.js'
 import { MAX_PLUGIN_DATA } from './domain/plugin-data-store.js'
 import { createHash } from 'node:crypto'
 import { createPluginGameModes } from './domain/plugin-game-mode.js'
@@ -204,7 +205,7 @@ export function createTavernPluginApi(deps) {
 
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
-    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1,
+    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1, compactionPolicy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
@@ -319,6 +320,10 @@ export function createTavernPluginApi(deps) {
   const { runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask, checkVersions } = taskExecution
   const bodyGenerators = createBodyGenerationProviders({ allowed: allowedInGame })
   const hostBehavior = createHostBehaviorPolicies({ allowed: allowedInGame })
+  const compactionPolicies = createPluginCompactionPolicies({
+    allowed: async (owner, gameId) => Boolean(await deps.resolveGame(gameId)) && allowedInGame(owner, gameId),
+    report: recordError,
+  })
   const writingPreparation = createWritingPreparation({
     allowed: async (owner, gameId) => {
       const folder = runtimeIdentity(owner)?.folder
@@ -899,6 +904,10 @@ export function createTavernPluginApi(deps) {
     },
 
     hostBehavior(input) { const owner = ownerOf(this); return owned(this, () => hostBehavior.register(owner, input), 'tavern.hostBehavior()') },
+    compactionPolicy(input) {
+      const owner = ownerOf(this)
+      return owned(this, () => compactionPolicies.register(owner, input), 'tavern.compactionPolicy()')
+    },
     registerPlayerAction({ name, prepare, receiptPaths } = {}) {
       const owner = ownerOf(this)
       if (typeof name !== 'string' || !/^[a-z][a-z0-9._-]{0,63}$/.test(name) || typeof prepare !== 'function') throw new TypeError('行动需要有效的 name 和 prepare')
@@ -3244,7 +3253,7 @@ export function createTavernPluginApi(deps) {
     timelineChanged, checkVersions, pluginState, cardChanged, cardImporterFor, convertCard, cardImported,
     transformImportedCard,
     gameForked, forkTurns, promptSections, turnContext, guideSections, worldbookPoolEntries, worldbookScanTexts,
-    settlement, candidate, compactionNotes, replaceSettlement,
+    settlement, candidate, compactionNotes, compactionPolicies, replaceSettlement,
     runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks: stopAllTasks, runningTask,
     gamePlugins, setGamePlugin, resetGamePluginSettings, pluginGameSettings
   })

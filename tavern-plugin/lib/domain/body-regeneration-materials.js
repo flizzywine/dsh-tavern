@@ -205,7 +205,7 @@ function originalInput(chat, row, frame, turn) {
 }
 
 /** Safe DTO for a plugin. Host checkpoints, hidden rows and source diagnostics never cross this boundary. */
-export function buildBodyRegenerationMaterials({ chat, beforeChat, card: _liveCard, turn, assistantIndex, inputIndex = assistantIndex - 1, operationId, kind = 'replace', targetInput }) {
+export function buildBodyRegenerationMaterials({ chat, beforeChat, card: _liveCard, turn, assistantIndex, inputIndex = assistantIndex - 1, operationId, kind = 'replace', targetInput, frame = findBodyRegenerationFrame(chat, turn), messageVariablesBefore }) {
   if (!chat || !beforeChat || chat.id !== beforeChat.id || !Array.isArray(beforeChat.messages)) fail('缺少本轮开始前的权威存档')
   if (!['replace', 'failed', 'generate'].includes(kind)) fail('未知的重生成目标类型')
   const row = chat.messages?.[assistantIndex]
@@ -215,7 +215,6 @@ export function buildBodyRegenerationMaterials({ chat, beforeChat, card: _liveCa
     if (hidden(row) || (inputRow && hidden(inputRow)) || (chat.suppressedDshTurns || []).map(Number).includes(Number(turn)) && !chat.regeneratedDshTurns?.[String(turn)]
       || (chat.replacingDshTurns || []).map(Number).includes(Number(turn))) fail('不能向插件提供用户不可见的目标消息')
   } else if (typeof targetInput?.raw !== 'string' || hidden(targetInput)) fail('缺少用户可见的失败输入')
-  const frame = findBodyRegenerationFrame(chat, turn)
   if (!frame || !object(frame.userInput) || !Array.isArray(frame.contributions)) fail('找不到本轮原始上下文材料快照')
   const captured = frame.source?.regenerationMaterials
   const originalCard = captured?.version === 1 ? captured.card : beforeChat.cardDefinitionSnapshot
@@ -268,7 +267,7 @@ export function buildBodyRegenerationMaterials({ chat, beforeChat, card: _liveCa
       ? { outputProcessing: { hostRegex: frame.source.bodyGeneration.hostRegex } } : {}),
     generationState: clone(captured?.generationState),
     beforeState: { posture: text(beforeChat.posture), variables: clone(beforeChat.variables ?? null),
-      messageVariables: lastTavernHelperVariables(beforeChat.messages, beforeChat.variables) ?? null },
+      messageVariables: messageVariablesBefore === undefined ? (lastTavernHelperVariables(beforeChat.messages, beforeChat.variables) ?? null) : messageVariablesBefore },
     completeness: { history: 'all-visible', materials: captured?.version === 1 ? 'captured' : 'checkpoint' }
   }
   if (typeof frameUserInput(frame).sourceText !== 'string') fail('本轮原始输入快照不完整')

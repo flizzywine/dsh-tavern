@@ -437,6 +437,7 @@ export async function apply(ctx, config) {
   const wholeReads = createWholeReadGuard({ mode: process.env.DSH_TAVERN_WHOLE_READ_GUARD || 'warn' })
   ctx = scopeTurnHooks(ctx, wholeReads)
   const persistence = ctx.get('sessionPersistence')
+  const hostCompatibility = readHostCompatibility()
   try {
     const restoreSubprocess = await installHostSubprocessPatch({ persistence })
     ctx.effect(() => restoreSubprocess)
@@ -570,7 +571,10 @@ export async function apply(ctx, config) {
   const frameStorage = createFrameStorage(profileData)
   const transferExports = createTransferExportStore({ root: dataRoot + '/tmp-exports' })
   const displayRuntimeStore = createDisplayRuntimeStore({ store: profileData })
-  const gameFootprint = createGameFootprint({ dataRoot })
+  const gameFootprint = createGameFootprint({
+    dataRoot, getSessionPersistence: () => ctx.get('sessionPersistence'),
+    allowLegacySessionDeletion: hostCompatibility.status === 'allowed' && /^0\.[23]\./.test(hostCompatibility.version)
+  })
   // Maintenance: deleted games' sessions are never opened again, so their removal does not hold up host-ready.
   void gameFootprint.processDeferredDeletions().then(removed => { if (removed) console.log('dsh-tavern: 已清理已删除游戏的原生会话', removed) },
     error => console.warn('dsh-tavern: 清理已删除游戏的原生会话失败', error?.message || error))
@@ -752,7 +756,6 @@ export async function apply(ctx, config) {
     return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
   }
   const runtimeGeneration = uid('runtime')
-  const hostCompatibility = readHostCompatibility()
   let coordinationEvents = null
   function str(v) {
     return typeof v === 'string' ? v : (v === undefined || v === null ? '' : String(v))
@@ -1269,10 +1272,10 @@ export async function apply(ctx, config) {
     dataRoot, cardPaths: () => fileResources.list('card'),
     sync: cardPluginRuntime.sync,
   })
-  // An open page asks for the browser halves of the plugins Tavern just enabled or removed (page-plugin-graph.js).
-  const pagePluginGraph = createPagePluginGraph({ modules: () => ctx.get('clientModules'), sync: cardPluginRuntime.syncIfChanged || cardPluginRuntime.sync, pluginsDir: userPluginPaths(dataRoot).plugins })
   const cardPlugins = createCardPlugins({ dataRoot, cardPaths: () => fileResources.list('card'), pluginsDir: userPluginPaths(dataRoot).plugins, keyOf: castAssets.keyOf,
     journalPath: cardPluginRuntime.journalPath })
+  // An open page asks for the browser halves of the plugins Tavern just enabled or removed (page-plugin-graph.js).
+  const pagePluginGraph = createPagePluginGraph({ modules: () => ctx.get('clientModules'), sync: cardPluginRuntime.syncIfChanged || cardPluginRuntime.sync, pluginsDir: userPluginPaths(dataRoot).plugins, cardPlugins })
   // tavernUi.packAssetUrl: a card plugin's files from the 其他 folders of the packs its card binds.
   const pluginPackAssets = createPluginPackAssets({ scope: () => cardPlugins.scope(), library: () => ctx.get('assetLibrary'),
     boundPackIds: async cardPath => (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || [] })
@@ -2710,7 +2713,7 @@ export async function apply(ctx, config) {
     projectUserTemplate: input => prepStage('prep.userTemplate', async () => {
       const { chat, text, preview } = input
       const global = await readPromptTemplateGlobalVariables()
-      const result = await fullTemplateRuntime.forSession(chat.sessionId).renderInput(text, {userName:chat.macroState?.userName || '你',scopes:{global,local:chat.variables || {},initial:chat.promptTemplateInitialVariables || {},message:lastTavernHelperVariables(chat.messages) || {}}})
+      const result = await fullTemplateRuntime.forSession(chat.sessionId).renderInput(text, {userName:chat.macroState?.userName || '你',scopes:{global,local:chat.variables || {},initial:chat.promptTemplateInitialVariables || {},message:lastTavernHelperVariables(chat.messages, preview ? chat.variables : undefined) || {}}})
       const row = result.message
       // A regeneration preview builds the same request but owns no story write:
       // template globals advance only when the real turn is prepared.
@@ -3717,7 +3720,7 @@ export async function apply(ctx, config) {
     chatForSession: hookChatForSession,
     chatHeaderForSession,
     chatOverflowCompaction: async (sessionId, { agent, signal }) => {
-      const result = await compactChatForeground(sessionId, { agent, signal, retainRoundsOverride: 0 })
+      const result = await compactChatForeground(sessionId, { agent, signal, retainRoundsOverride: 0, trigger: 'context-overflow' })
       if (result?.changed) await autoCompaction.recordForeground(sessionId).catch(() => {})
       return result
     },

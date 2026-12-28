@@ -368,9 +368,9 @@ export function createTurnOrchestrator(options) {
   }
 
   async function prepare(input) {
-    let chat = await contextForSession(input.sessionId)
-    if (chat === undefined) return { ready: false, mode: 'unbound', cardName: '', text: promptSection('tavern_state', PROMPT_PROSE.p002) }
     const preview = input.preview === true
+    let chat = (preview ? input.regenerationChat : undefined) ?? await contextForSession(input.sessionId)
+    if (chat === undefined) return { ready: false, mode: 'unbound', cardName: '', text: promptSection('tavern_state', PROMPT_PROSE.p002) }
     if (preview) {
       chat = structuredClone(isScopedMessages(chat.messages) ? { ...chat, messages: Array.from(chat.messages) } : chat)
       if (Object.hasOwn(input, 'runtimePresetSnapshot')) chat.runtimePresetSnapshot = clone(input.runtimePresetSnapshot)
@@ -750,6 +750,7 @@ export function createTurnOrchestrator(options) {
 
     const regeneration = (state, systemPromptText) => captureBodyRegenerationSource({ chat: state, card, worldbookPrefix: foregroundWorldBook?.prefixContext ?? templateWorldBook?.prefixContext, systemPromptText })
     const preparedState = regeneration(chat, plan.systemPromptText)
+    if (input.regenerationChat) preparedState.regenerationMaterials.targetBefore = true
     const buildFrame = (state, contextPlan, regenerationState) => frameBuilder.build({
       chatId: state.id, branchId: foregroundOperation.basedOn.branchId, basedOnRevision: foregroundOperation.basedOn.revision,
       operationId: foregroundOperation.operationId, turn,

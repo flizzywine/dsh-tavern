@@ -3,11 +3,12 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSy
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import installationLocation from './installation-location.cjs'
-import { beginOriginalBridgeUpdate, recoverInterruptedBridgeUpdate } from './original-bridge-update.mjs'
+import { beginOriginalBridgeUpdate, holdProfileSwitches, recoverInterruptedBridgeUpdate } from './original-bridge-update.mjs'
 import { copyTreeSync, renameWithRetrySync } from './portable-fs.mjs'
 import { assertDesktopStopped } from './import-user-home.mjs'
 import { originalBackup } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
-import { assertLauncherSlotAvailable, hasBridge, hasNextTavern, LAUNCHER_BUNDLE, launcherBundles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
+import { assertLauncherSlotAvailable, assertStandaloneIdle, hasBridge, hasNextTavern, LAUNCHER_BUNDLE, launcherBundles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
+import { samePath, withinPath } from '../tavern-plugin/packages/dsh-tavern/lib/trusted-home.mjs'
 
 const present = file => { try { lstatSync(file); return true } catch (e) { if (e.code === 'ENOENT') return false; throw e } }
 const read = dir => JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'))
@@ -74,6 +75,9 @@ function installBridge(dir, sourceRoot, replaceNext) {
   save(path.join(dir, 'package.json'), doc)
 }
 function recover(journalFile, journal, rename) {
+  // commit cleanup can fail after writing completed. Re-fence before any
+  // reverse move so a mid-rollback failure never leaves install.json completed.
+  journal.phase = 'preparing'; save(journalFile, journal)
   for (const action of [...journal.actions].reverse()) {
     if (action.reverted) continue
     if (action.type === 'symlink') {
@@ -92,15 +96,34 @@ function recover(journalFile, journal, rename) {
   }
   journal.phase = 'rolled-back'; save(journalFile, journal)
 }
+function readInstallJournal(state) {
+  const journalFile = path.join(state, 'install.json')
+  if (!present(journalFile)) return { journalFile, journal: null, interrupted: false }
+  if (lstatSync(journalFile).isSymbolicLink()) {
+    throw Object.assign(Error('桌面安装事务记录不能是链接。'), { unsafeToRetry: true })
+  }
+  let doc
+  try {
+    doc = JSON.parse(readFileSync(journalFile, 'utf8'))
+  } catch (error) {
+    throw Object.assign(Error(`桌面安装事务记录损坏或状态异常，请先检查并恢复：${journalFile}`), { unsafeToRetry: true, cause: error })
+  }
+  if (!doc || !['preparing', 'completed', 'rolled-back'].includes(doc.phase)
+      || (doc.phase === 'preparing' && !Array.isArray(doc.actions))) {
+    throw Object.assign(Error(`桌面安装事务记录损坏或状态异常，请先检查并恢复：${journalFile}`), { unsafeToRetry: true })
+  }
+  return { journalFile, journal: doc, interrupted: doc.phase === 'preparing' }
+}
 // Existing installs retain their independent original profile and refresh only its
 // bridge. Tavern-active updates need no Desktop shutdown or profile replacement.
 export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desktop', guiRoot, preparingForPid, launcherGate, prepareNext = false, checkStopped = (allowedPid) => assertDesktopStopped([home], { requireGuiClosed: true, guiRoot, preparingForPid: allowedPid }), rename = renameSync, retry = {} }) {
   const moveDirectory = (from, to) => renameWithRetrySync(from, to, { ...retry, rename })
   recoverInterruptedBridgeUpdate(home, { rename })
+  const trusted = installationLocation.trustedHome(home)
   const profiles = path.join(home, 'profiles'), live = path.join(profiles, 'desktop'), tavern = path.join(profiles, 'tavern')
   let replacesNext = hasNextTavern(home)
-  const interrupted = (() => { try { return JSON.parse(readFileSync(path.join(home, 'profile-bridge', 'install.json'), 'utf8')).phase === 'preparing' } catch { return false } })()
-  const linkedToTavern = present(live) && lstatSync(live).isSymbolicLink() && present(tavern) && realpathSync(live) === realpathSync(tavern)
+  const { interrupted } = readInstallJournal(path.join(trusted.physical, 'profile-bridge'))
+  const linkedToTavern = present(live) && lstatSync(live).isSymbolicLink() && present(tavern) && samePath(realpathSync(live), realpathSync(tavern))
   const registryFile = path.join(home, 'profile-bridge', 'installation.json')
   const hasInstallationRecord = present(registryFile)
   const installationRecord = (() => {
@@ -115,8 +138,8 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
   const completed = installationRecord?.schemaVersion === 1 && installationRecord.phase === 'completed' && Array.isArray(installationRecord.entries)
   const retainedData = completed && installationRecord.layout === 'retained-data'
   const relocated = completed && installationRecord.layout === undefined
-  if (!prepareNext && preparingForPid && (interrupted || relocated || !present(live) || !lstatSync(live).isDirectory()
-      || !hasBridge(read(live), live) || isTavern(read(live)) || (present(tavern) && !replacesNext))) {
+  if (!prepareNext && preparingForPid && (relocated || !present(live) || !lstatSync(live).isDirectory()
+      || !hasBridge(read(live), live) || isTavern(read(live)) || (!interrupted && present(tavern) && !replacesNext))) {
     throw Error('当前配置无法在桌面打开时准备安装，请先退出桌面再运行安装器。')
   }
   // Only a completed relocation may own the profile. An uninstalled marker means
@@ -129,7 +152,7 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
         || !hasBridge(read(live), live)) {
       throw Error('当前 NEXT 配置需要离线安装或迁移。请完整退出桌面后运行安装器。')
     }
-    return beginOriginalBridgeUpdate({ home, sourceRoot, checkStopped, launcherGate, prepareNext, preparingForPid, rename })
+    return beginOriginalBridgeUpdate({ home, sourceRoot, host, checkStopped, launcherGate, prepareNext, preparingForPid, rename })
   }
   if (!interrupted && relocated) {
     const operationFile = path.join(home, 'profile-bridge', 'installation-operation.json')
@@ -138,7 +161,7 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
     // A registered relocation already owns its profile. Rebuilding it through
     // the first-install staging flow would replace its compatibility junction.
     if (!linkedToTavern && (!present(live) || !hasBridge(read(live), live))) throw Error('已迁移安装的原版 desktop 配置缺少切换组件，请先恢复备份。')
-    return beginOriginalBridgeUpdate({ home, sourceRoot, checkStopped, launcherGate })
+    return beginOriginalBridgeUpdate({ home, sourceRoot, host, checkStopped, launcherGate })
   }
   const originalReady = !interrupted && !replacesNext && !linkedToTavern && present(tavern) && present(live)
     && lstatSync(live).isDirectory() && !isTavern(read(live)) && hasBridge(read(live), live)
@@ -146,39 +169,58 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
     !launcherBundles(read(live), live, 'desktop').includes(LAUNCHER_BUNDLE)
     || launcherBundles(read(live), live, 'next').length > 0
   )
-  if (!interrupted && !replacesNext && !replaceOldLauncher && (linkedToTavern || originalReady)) return beginOriginalBridgeUpdate({ home, sourceRoot, checkStopped, launcherGate })
+  if (!interrupted && !replacesNext && !replaceOldLauncher && (linkedToTavern || originalReady)) return beginOriginalBridgeUpdate({ home, sourceRoot, host, checkStopped, launcherGate })
   // Direct reinstalls must keep unfinished removal/relocation transactions fenced.
   installationLocation.resolveInstallationApp({ dshHome: home })
   checkStopped(preparingForPid)
-  const state = path.join(home, 'profile-bridge')
+  const state = path.join(trusted.physical, 'profile-bridge')
   mkdirSync(state, { recursive: true })
-  if (existsSync(path.join(state, 'pending'))) throw Error('有未完成的 profile 切换，请先检查 profile-bridge/pending。')
-  const journalFile = path.join(state, 'install.json')
-  if (existsSync(journalFile)) {
-    const old = JSON.parse(readFileSync(journalFile, 'utf8'))
-    if (old.phase === 'preparing') {
-      recover(journalFile, old, moveDirectory)
-      replacesNext = hasNextTavern(home)
-    }
-  }
-  if (!present(live)) throw Error('请先启动一次官方桌面，再完整退出后安装。')
-  const linked = lstatSync(live).isSymbolicLink()
-  if (linked && realpathSync(live) !== realpathSync(tavern)) throw Error('desktop 当前链接到其他 profile，请先还原原版 desktop 再安装。')
-  if (present(tavern) && lstatSync(tavern).isSymbolicLink()) throw Error('tavern 必须是独立目录，不能是符号链接。')
-  const original = originalProfile(home, live, linked)
-  const stamp = new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID()
-  const backup = path.join(home, 'backups', 'profile-bridge-install-' + stamp)
-  mkdirSync(backup, { recursive: true })
-  const receipt = path.join(home, 'logs/tavern-installation.json')
-  if (replacesNext && present(receipt)) copyFileSync(receipt, path.join(backup, 'previous-tavern-installation.json'))
-  const journal = { phase: 'preparing', backup, actions: [] }
-  save(journalFile, journal)
-  const move = (from, to) => {
-    journal.actions.push({ from, to }); save(journalFile, journal)
-    moveDirectory(from, to)
-  }
+  const release = holdProfileSwitches(state, launcherGate, trusted, {
+    prepareNext: false,
+    host,
+    requirePublishGate: host === 'next',
+    allowInterruptedInstall: interrupted,
+  })
+  let journalFile = path.join(state, 'install.json')
+  let journal = null
   let done = false
   try {
+    assertStandaloneIdle(trusted.physical)
+    const oldJournal = readInstallJournal(state)
+    journalFile = oldJournal.journalFile
+    if (oldJournal.interrupted) {
+      // A launcher first-install stages only Tavern while the original Desktop
+      // is running. Rollback involving the live Desktop entry needs it closed.
+      if (preparingForPid && oldJournal.journal.actions.some(action =>
+        [action.from, action.to, action.path].some(file => typeof file === 'string'
+          && withinPath(trusted.map(file), trusted.map(live))))) throw Error('请先退出桌面，再恢复上次安装。')
+      try {
+        recover(journalFile, oldJournal.journal, moveDirectory)
+      } catch (error) {
+        // install.json stays preparing; retrying in-process would only repeat
+        // the failed rollback against a partially restored tree.
+        throw Object.assign(Error(`上次桌面安装自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${error.message}`), { unsafeToRetry: true, cause: error })
+      }
+      replacesNext = hasNextTavern(home)
+      if (preparingForPid && present(tavern) && !replacesNext) throw Error('请先退出桌面，再重新安装。')
+    }
+    if (!present(live)) throw Error('请先启动一次官方桌面，再完整退出后安装。')
+    const linked = lstatSync(live).isSymbolicLink()
+    if (linked && !samePath(realpathSync(live), realpathSync(tavern))) throw Error('desktop 当前链接到其他 profile，请先还原原版 desktop 再安装。')
+    if (present(tavern) && lstatSync(tavern).isSymbolicLink()) throw Error('tavern 必须是独立目录，不能是符号链接。')
+    const original = originalProfile(home, live, linked)
+    const stamp = new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID()
+    const backup = path.join(home, 'backups', 'profile-bridge-install-' + stamp)
+    mkdirSync(backup, { recursive: true })
+    const receipt = path.join(home, 'logs/tavern-installation.json')
+    if (replacesNext && present(receipt)) copyFileSync(receipt, path.join(backup, 'previous-tavern-installation.json'))
+    const nextJournal = { phase: 'preparing', backup, actions: [] }
+    save(journalFile, nextJournal)
+    journal = nextJournal
+    const move = (from, to) => {
+      journal.actions.push({ from, to }); save(journalFile, journal)
+      moveDirectory(from, to)
+    }
     const desktopStage = preparingForPid ? live : path.join(backup, 'prepared-desktop')
     if (!preparingForPid) {
       copyTreeSync(original.directory, desktopStage)
@@ -206,6 +248,7 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
             Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
           }
         }
+        assertStandaloneIdle(trusted.physical)
         // Installing Tavern never selects it as the default. The in-app path
         // already uses the live original profile; preserve edits made while
         // downloading. Offline installs publish the prepared original instead.
@@ -215,10 +258,42 @@ export function beginDesktopProfileInstallation({ home, sourceRoot, host = 'desk
         }
       },
       commit() {
-        journal.phase = 'completed'; save(journalFile, journal); done = true
+        if (done) return
+        journal.phase = 'completed'; save(journalFile, journal)
         clearUninstalledInstallationRecord(home)
+        release()
+        done = true
       },
-      rollback() { if (!done) { recover(journalFile, journal, moveDirectory); done = true } },
+      rollback() {
+        if (done) return
+        try {
+          recover(journalFile, journal, moveDirectory)
+          release()
+          done = true
+        } catch (error) {
+          throw Object.assign(Error(`桌面安装自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${error.message}`), { unsafeToRetry: true, cause: error })
+        }
+      },
     }
-  } catch (error) { recover(journalFile, journal, moveDirectory); throw error }
+  } catch (error) {
+    if (journal) {
+      try {
+        recover(journalFile, journal, moveDirectory)
+      } catch (recoveryError) {
+        throw Object.assign(Error(`桌面安装自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${recoveryError.message}`), { unsafeToRetry: true, cause: recoveryError })
+      }
+    }
+    try {
+      release()
+    } catch (cleanupError) {
+      // Keep the original recovery failure and its unsafeToRetry fence; a lock
+      // that could not be released only adds diagnostics and stays unsafe.
+      throw Object.assign(error, {
+        unsafeToRetry: true,
+        cleanupError,
+        message: `${error.message}；释放安装锁失败：${cleanupError.message}`,
+      })
+    }
+    throw error
+  }
 }

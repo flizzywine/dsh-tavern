@@ -98,6 +98,16 @@ export function tavernPromptMessageVariables(chat) {
   return lastTavernHelperVariables(chat?.promptTemplateInput?.message ? [chat.promptTemplateInput.message] : chat?.messages, chat?.variables)
 }
 
+// Keep the current, selected pre-target swipes (including saved player input
+// variables). The checkpoint only supplies data a partial projection lacks.
+export function bodyRegenerationVariableSource(chat, assistantIndex, beforeChat, inputIndex) {
+  const messages = chat.messages.slice(0, assistantIndex)
+  if (!hasUnloadedMessages(messages)) return { ...chat, messages }
+  const input = inputIndex >= 0 ? chat.messages[inputIndex] : null
+  const prior = (beforeChat?.messages || []).slice(0, input ? inputIndex : assistantIndex)
+  return { ...chat, messages: input ? [...prior, input] : prior }
+}
+
 /** How many trailing Helper floors keep full bodies on a cold getSession. */
 export const HELPER_MESSAGE_COLD_WINDOW = 48
 export const STORY_OPENING_WINDOW = 10

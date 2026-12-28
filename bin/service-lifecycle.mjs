@@ -2,9 +2,9 @@ import { DEFAULT_BIND_HOST, resolveBindHost, serviceOrigin, isLoopbackHost } fro
 import { inspectRecordedProcess as inspectProcess, serviceProcessStartToken } from './service-process-identity.mjs'
 import { isPortOpen, isProcessAlive, readPidRecord, removePidRecord, stopOwnedService, stopRecordedService, unverifiedService } from './service-stop.mjs'
 import { startupTimeoutMs, waitForServiceStartup, stopStartupChild } from './service-startup.mjs'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isAsarPath } from './desktop-host-paths.mjs'
 import { discoverVertexProject, patchPiAiVertexStream, repairVertexRouteBaseUrl, resolveVertexProject, vertexApiKeyFrom } from './pi-ai-vertex-stream-patch.mjs'
 import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore, patchPiAiRequestPayload } from './pi-ai-nonstream-patch.mjs'
@@ -570,13 +570,161 @@ export function guardServiceStorageForDshVersion({ dshHome = DSH_ROOT, profile =
   return guardStorageActivation({ ...defaultStoragePaths(dshHome, profile), targetVersion: dshVersion })
 }
 
-export async function startService() {
+function assertManagementJournalComplete(stateDir, trustedHome, root = DSH_ROOT) {
+  const file = path.join(stateDir, 'installation-operation.json')
+  const trust = trustedHome(root)
+  trust.ordinary(file)
+  let exists = false
+  try { lstatSync(file); exists = true } catch (error) { if (error?.code !== 'ENOENT') throw error }
+  if (!exists) return
+  try {
+    const record = JSON.parse(readFileSync(file, 'utf8'))
+    if (record?.schemaVersion === 1 && ['completed', 'rolled-back'].includes(record.phase)) return
+  } catch {}
+  throw Object.assign(
+    new Error(`安装管理记录尚未安全结束；请先检查备份与 ${file}，未启动独立酒馆。`),
+    { code: 'recovery-required', recoveryRequired: true },
+  )
+}
+
+function isStandaloneStartLock(stateDir, alive = isProcessAlive) {
+  const pending = path.join(stateDir, 'pending')
+  if (existsSync(path.join(stateDir, 'install-pending'))) return false
+  if (existsSync(path.join(pending, 'request.json'))) return false
+  let worker
+  try { worker = JSON.parse(readFileSync(path.join(pending, 'worker.json'), 'utf8')) } catch { return false }
+  return worker?.mode === 'standalone-start' && Number.isInteger(worker.pid) && worker.pid > 1 && alive(worker.pid)
+}
+
+function isEmptyPendingLock(stateDir) {
+  const pending = path.join(stateDir, 'pending')
+  if (existsSync(path.join(stateDir, 'install-pending'))) return false
+  if (existsSync(path.join(pending, 'request.json'))) return false
+  if (existsSync(path.join(pending, 'worker.json'))) return false
+  return existsSync(pending)
+}
+
+function sameDirectoryPath(left, right, platform = process.platform) {
+  if (!existsSync(left) || !existsSync(right)) return false
+  try {
+    const a = realpathSync(left)
+    const b = realpathSync(right)
+    return platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+  } catch {
+    return false
+  }
+}
+
+export async function startService({
+  host = RUNTIME_HOST,
+  root = DSH_ROOT,
+  profileDir = PROFILE_DIR,
+  startProfile = startProfileService,
+  timeoutMs,
+  pollMs = 150,
+  retryDelayMs = 50,
+  alive = isProcessAlive,
+  renameDir = (from, to) => renameSync(from, to),
+  removeOwner = file => rmSync(file, { force: true }),
+  removeDir = dir => rmdirSync(dir),
+  platform = process.platform,
+} = {}) {
+  if (host !== 'desktop') return startProfile()
+  // Hold the same slot as the switch worker until the service has recorded
+  // its PID. A shortcut opened during a switch cannot start a second writer.
+  const [{ acquirePendingLock, readLastResult }, { trustedHome }] = await Promise.all([
+    import('../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'),
+    import('../tavern-plugin/packages/dsh-tavern/lib/trusted-home.mjs'),
+  ])
+  const stateDir = path.join(root, 'profile-bridge')
+  assertManagementJournalComplete(stateDir, trustedHome, root)
+  const lastResult = readLastResult(stateDir)
+  if (lastResult?.recoveryRequired && lastResult.code !== 'install-interrupted') {
+    throw Error('上次切换需要检查入口和备份，请先恢复后再启动独立酒馆。')
+  }
+  const deadline = Date.now() + (timeoutMs ?? startupTimeoutMs(host))
+  let lock
+  let releaseGraceUntil = 0
+  for (;;) {
+    try {
+      ({ lock } = acquirePendingLock(stateDir, { alive }))
+      break
+    } catch (error) {
+      if (error?.code !== 'busy' || Date.now() >= deadline) throw error
+      if (isStandaloneStartLock(stateDir, alive)) {
+        while (Date.now() < deadline && isStandaloneStartLock(stateDir, alive)) {
+          await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, Math.max(0, deadline - Date.now()))))
+        }
+        releaseGraceUntil = Math.min(deadline, Date.now() + Math.max(retryDelayMs * 8, 300))
+        continue
+      }
+      if (releaseGraceUntil > Date.now() && isEmptyPendingLock(stateDir)) {
+        await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, retryDelayMs, Math.max(1, releaseGraceUntil - Date.now()))))
+        continue
+      }
+      throw error
+    }
+  }
+  const owner = path.join(lock, 'worker.json')
+  let releasePromise = null
+  const releaseLock = () => {
+    if (releasePromise) return releasePromise
+    releasePromise = (async () => {
+      const releasing = path.join(stateDir, `.pending-releasing-${process.pid}-${randomUUID()}`)
+      let targetDir = lock
+      let targetOwner = owner
+      for (let attempt = 0; attempt <= 5; attempt += 1) {
+        try {
+          renameDir(lock, releasing)
+          targetDir = releasing
+          targetOwner = path.join(releasing, 'worker.json')
+          break
+        } catch (error) {
+          if (error?.code === 'ENOENT') return
+          if (platform === 'win32' && attempt < 5 && ['EBUSY', 'EPERM', 'EACCES'].includes(error?.code)) {
+            await new Promise(resolve => setTimeout(resolve, retryDelayMs))
+            continue
+          }
+          break
+        }
+      }
+      try { removeOwner(targetOwner) } catch {}
+      for (let attempt = 0; attempt <= 5; attempt += 1) {
+        try {
+          removeDir(targetDir)
+          return
+        } catch (error) {
+          if (error?.code === 'ENOENT') return
+          if (platform === 'win32' && attempt < 5 && ['EBUSY', 'EPERM', 'EACCES'].includes(error?.code)) {
+            await new Promise(resolve => setTimeout(resolve, retryDelayMs))
+            continue
+          }
+          return
+        }
+      }
+    })()
+    return releasePromise
+  }
+  try {
+    writeFileSync(owner, JSON.stringify({ pid: process.pid, startedAt: Date.now(), mode: 'standalone-start' }), { flag: 'wx' })
+    const desktop = path.join(root, 'profiles', 'desktop')
+    if (sameDirectoryPath(desktop, profileDir, platform)) {
+      throw Error('桌面已使用酒馆配置，请打开桌面版，或先切回原版 DSH 再启动独立酒馆。')
+    }
+    return await startProfile({ onLockReleasable: releaseLock })
+  } finally {
+    await releaseLock()
+  }
+}
+
+async function startProfileService({ onLockReleasable } = {}) {
   verifyProfile()
   ensureSidebarDefaults()
   const timeoutMs = startupTimeoutMs(RUNTIME_HOST)
   const state = await serviceState()
   if (state.unknownPid) throw unverifiedService(state.unknownPid, PID_FILE)
   if (state.record) {
+    await onLockReleasable?.()
     let waiting = false
     // Join an existing start without taking ownership of its process or PID record.
     // Only the original starter may terminate it when startup fails.
@@ -716,6 +864,7 @@ export async function startService() {
   child.unref()
   try { writePidRecord(child.pid, state.port, logOffset, state.bindHost) }
   catch (error) { await stopStartupChild(child); throw error }
+  await onLockReleasable?.()
 
   let portOpen = false
   let serviceReady = false

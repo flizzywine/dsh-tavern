@@ -248,6 +248,45 @@ test('属主初始化遇到父目录删除竞争时重试，保留持续的 EINV
   }
 })
 
+test('回收死属主目录时重试共享 EPERM，保留持续的权限错误', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-file-promotion-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const target = path.join(root, 'card.json'), lock = target + '.write-lock'
+  const stageDeadOwner = async () => {
+    await mkdir(lock)
+    await writeFile(path.join(lock, 'owner-99999999-a'), '')
+  }
+  await stageDeadOwner()
+  const remove = fsPromises.rmdir
+  const permission = Object.assign(new Error('sharing violation'), { code: 'EPERM' })
+  const peer = path.join(lock, `owner-${process.pid}-a`)
+  let peerClaimed = false
+  let faults = 1
+  t.mock.method(fsPromises, 'rmdir', async (file, ...args) => {
+    if (file === lock && faults-- > 0) {
+      if (peerClaimed) await writeFile(peer, '')
+      throw permission
+    }
+    return remove(file, ...args)
+  })
+  syncBuiltinESMExports()
+  try {
+    const promotion = createDurableFilePromotion()
+    await promotion.write(target, 'saved')
+    await stageDeadOwner()
+    faults = Infinity
+    await assert.rejects(promotion.write(target, 'blocked'), error => error === permission)
+    peerClaimed = true
+    faults = 1
+    await assert.rejects(promotion.write(target, 'blocked by peer'), { code: 'DSH_TAVERN_WRITE_CONFLICT' })
+    assert.deepEqual(await readdir(lock), [path.basename(peer)])
+    assert.equal(await readFile(target, 'utf8'), 'saved')
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+})
+
 for (const code of ['EACCES', 'EBUSY']) test(`提交与移除属主同时失败时保留两项错误：${code}`, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-file-promotion-'))
   t.after(() => rm(root, { recursive: true, force: true }))

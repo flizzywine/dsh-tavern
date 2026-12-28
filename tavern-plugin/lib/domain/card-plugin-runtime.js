@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
-import { loaderReload, readPatchedUserPlugins, reconcileUserPluginsAtStartup, reloadUpdatedCardPlugins, stopManagedMemoryBook, syncUserPlugins, userPluginPaths, watchUserPlugins } from './user-plugins.js'
+import { loaderReload, readPatchedUserPlugins, reconcileUserPluginsAtStartup, reloadUpdatedCardPlugins, runningUserPlugins, stopManagedMemoryBook, syncUserPlugins, userPluginPaths, watchUserPlugins } from './user-plugins.js'
 
 export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, loader, fiber, appReady }) {
   const journalPath = path.join(dataRoot, 'card-plugin-update.journal.json')
@@ -25,7 +25,17 @@ export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, lo
   // folders may need an explicit reload even after DSH sees the new patch.
   const loaded = await readPatchedUserPlugins({ dataRoot, dshHome })
   const reload = loaderReload(loader, fiber)
-  const syncPatch = async beforePatch => {
+  async function reloadMovedCardPlugins(result) {
+    // Disabling one card and enabling another can land in the same patch sync.
+    // Restart the same-name entry before the loader sees only a path edit.
+    const moved = result.plugins.filter(plugin => {
+      const running = runningUserPlugins.get(plugin.name)
+      return plugin.bound && running?.origin === 'card' && running.folder !== plugin.folder
+    }).map(plugin => plugin.name)
+    if (moved.length) await reloadUpdatedCardPlugins({ result, names: moved, loaded, reload })
+  }
+
+  const syncPatch = async (beforePatch = reloadMovedCardPlugins) => {
     const result = await syncUserPlugins({
       dataRoot, dshHome, cardPaths, pending: () => writing || existsSync(journalPath), beforePatch,
     })
@@ -49,15 +59,12 @@ export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, lo
 
   // 切换会话时的轻量同步：若插件目录与 cast-assets 目录均未发生变化且已有成功快照，直接复用上次结果，
   // 避免每次切会话都全量扫描卡片库与全部插件清单。
+  // 换卡或更新插件期间不抢答「未就绪」：页面只问这一次，回答排在写入之后，拿到的就是换好的版本。
   const syncIfChanged = async () => {
-    if (writing || existsSync(journalPath) || existsSync(managedJournalPath)) {
-      return { pending: true, plugins: [], problems: [] }
-    }
-    if (lastSync && !lastSync.pending && !lastSync.skipped) {
-      const currentFp = await dirFingerprint()
-      if (currentFp === lastDirFingerprint) {
-        return { ...lastSync, changed: false, cached: true }
-      }
+    const snapshot = lastSync
+    if (snapshot && !writing && !existsSync(journalPath) && !existsSync(managedJournalPath)
+      && await dirFingerprint() === lastDirFingerprint && snapshot === lastSync) {
+      return { ...snapshot, changed: false, cached: true }
     }
     return sync()
   }
