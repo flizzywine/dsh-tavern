@@ -9,7 +9,7 @@ import { JSDOM } from 'jsdom'
 
 const source = name => readFileSync(new URL('../tavern-plugin/src/client/modules/' + name + '.js', import.meta.url), 'utf8')
 const { icons, cards } = runInNewContext(
-  source('start-icons') + '\n' + source('start-catalog') + '\n' + source('sidebar-start').split('function registerTavernStartPage')[0] +
+  source('start-catalog') + '\n' + source('sidebar-start').split('function registerTavernStartPage')[0] +
     '\n({ icons: TAVERN_LAUNCHER_ICONS, cards: TavernStartCards })',
   { React, tavernModernUi: { UI } },
 )
@@ -23,10 +23,15 @@ test('Start uses all outline icons by tab ID, preserving extension icons and tab
   const dom = new JSDOM(renderToStaticMarkup(tree))
   try {
     const doc = dom.window.document
-    assert.equal(doc.querySelectorAll('.dsh-tavern-start-icon svg[viewBox="0 0 24 24"][stroke="currentColor"]').length, icons.size)
+    assert.equal(doc.querySelectorAll('.dsh-tavern-start-icon svg[viewBox="0 0 24 24"] path[stroke="currentColor"]').length, icons.size)
     assert.ok(doc.querySelector('button:disabled #extra-icon'))
     assert.equal(doc.querySelectorAll('[data-layout="session"] .dsh-tavern-start-icon svg[width="32"]').length, 2)
     assert.equal(doc.querySelectorAll('[data-layout="list"] .dsh-tavern-start-icon svg[width="24"]').length, icons.size - 2)
+    for (const [id, name] of icons) {
+      const size = ['dsh-tavern:status', 'dsh-tavern:conversation-settings'].includes(id) ? 32 : 24
+      const icon = doc.querySelector(`button[title="Translated ${id}"] .dsh-tavern-start-icon`)
+      assert.equal(icon.innerHTML, renderToStaticMarkup(React.createElement(UI.Icon, { name, size })))
+    }
     const chats = ['sidechat', 'dsh-better-sidebar:sidechat'].map(id =>
       doc.querySelector(`button[title="Translated ${id}"] .dsh-tavern-start-icon path`).getAttribute('d'))
     assert.equal(chats[0], chats[1])

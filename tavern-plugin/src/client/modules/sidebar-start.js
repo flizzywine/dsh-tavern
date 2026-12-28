@@ -5,7 +5,6 @@ function useTavernHeaderItems() {
 	return value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT;
 }
 
-// @include modules/start-icons.js
 const TAVERN_LAUNCHER_ICONS = new Map([
   ['dsh-tavern:status', 'tavernStatus'],
   ['dsh-tavern:conversation-settings', 'sessionSettings'],
@@ -39,10 +38,7 @@ const TAVERN_LAUNCHER_ICONS = new Map([
 function tavernLauncherIcon(option, size) {
   const name = TAVERN_LAUNCHER_ICONS.get(option.id);
   if (!name) return tavernStartIcon(option.id, option, size);
-  return React.createElement('svg', {
-    width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-    strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
-  }, React.createElement('path', { d: tavernMenuPaths[name] }));
+  return React.createElement(tavernModernUi.UI.Icon, { name, size });
 }
 
 function tavernSessionArt(id) {
