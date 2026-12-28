@@ -5634,7 +5634,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) { font-size: 16px; max-width: 100%; box-sizing: border-box; }
 
   /* fixed 弹层也限制在键盘上方；内部滚动保留关闭、取消和保存入口。 */
-  .dsh-tavern-picker-overlay, .dsh-tavern-mobile-import {
+  .dsh-tavern-picker-overlay, .dsh-tavern-mobile-import, .ap-modal-scrim:has(> .dsh-tavern-history-manager) {
     top: var(--dsh-vv-top, 0px); bottom: auto; height: var(--dsh-vv-height, 100dvh);
     padding: max(8px, var(--fork-safe-top, var(--dsh-safe-top))) max(8px, var(--dsh-safe-right)) max(8px, var(--dsh-safe-bottom)) max(8px, var(--dsh-safe-left));
     box-sizing: border-box; align-items: stretch;
@@ -5642,7 +5642,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-card-picker, .dsh-tavern-mobile-import-panel, .dsh-tavern-history-manager { width: 100%; max-height: 100%; min-height: 0; padding: 12px; border-radius: 12px; }
   /* The gallery picker's desktop size (100vw - 48px, 86vh) outranks the line above: a phone held sideways kept 24px sides and a short sheet. */
   .dsh-tavern-card-picker.is-gallery { width: 100%; max-height: 100%; }
-  .dsh-tavern-history-manager { display: flex; height: 100%; padding: 0; }
+  .ap-modal.dsh-tavern-history-manager { height: 100%; max-height: 100%; }
   .ap-modal.dsh-tavern-history-manager > header { padding: 12px 12px 6px; }
   .dsh-tavern-history-manager-toolbar { padding: 0 12px 10px; }
   .dsh-tavern-history-manager-list { padding: 4px 8px 10px; }
