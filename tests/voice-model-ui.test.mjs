@@ -1,3 +1,4 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
@@ -17,7 +18,7 @@ async function mount(t) {
   Object.assign(globalThis,{window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:false})
   const React=(await import('react')).default,{createRoot}=await import('react-dom/client')
   const h=React.createElement
-  const sandbox={React,h,setTimeout,clearTimeout,Help:()=>null,Glyph:({name})=>h('i',{'data-glyph':name}),voiceErrorText:e=>String(e?.message||e),
+  const sandbox={tavernModernUi:loadWorkbenchUi(),React,h,setTimeout,clearTimeout,Help:()=>null,Glyph:({name})=>h('i',{'data-glyph':name}),voiceErrorText:e=>String(e?.message||e),
     Button:({children,...p})=>h('button',{type:'button',...p},children),stageSwitchTag:(ctx,key,name,disabled)=>h('button',{role:'switch','aria-label':name,disabled,'aria-checked':ctx.prefs.voice})}
   const figure=(id,name,extra={})=>({ref:{packId:'pack',figureId:id},pack:{revision:'r1',manifest:{}},figure:{name,enabled:true,voice:{voice:'v'},...extra}})
   // cast order: 豆包 before Claude 娘 (not alphabetical); 'off' and 'muted' are never read.
@@ -41,7 +42,7 @@ async function mount(t) {
   const settle=()=>new Promise(r=>setTimeout(r,30))
   const render=async(next,Component=sandbox.StageVoiceRow)=>{root.render(h(Component,{ctx:next||ctx}));await settle()}
   const emit=async(type='modelValidationChanged')=>{for(const fn of listeners)fn({type});await settle()}
-  const mark=()=>document.querySelector('.ap-hint-line .ap-hint-mark')
+  const mark=()=>document.querySelector('.ap-hint-line [role="img"]')
   const chip=()=>document.querySelector('.ap-hint-chip')
   t.after(async()=>{root.unmount();await settle();dom.window.close()})
   return {sandbox,ctx,state,calls,opened,render,settle,emit,mark,chip,at:figureId=>({packId:'voices',figureId})}
@@ -88,7 +89,7 @@ test('stage voice row: one line per broken figure in cast order, 去设置 opens
   state.issues={claude:[{code:'SERVICE_REQUIRED'}],doubao:[{code:'SERVICE_REQUIRED'}]}
   await render();await settle()
   assert.equal(mark().getAttribute('aria-label'),'豆包：音色用的服务还没配置\nClaude 娘：音色用的服务还没配置','cast order, short reasons, no codes')
-  assert.equal(mark().getAttribute('title'),mark().getAttribute('aria-label'))
+  assert.equal(chip().getAttribute('title'),mark().getAttribute('aria-label'))
   assert.equal(chip().textContent,'去设置')
   chip().click()
   assert.deepEqual(opened,[['pack','figures','doubao','voice']],'the first problem figure, on its 声音 page')

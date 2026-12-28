@@ -37,7 +37,7 @@ async function openMenu(r, context, props) {
 const sorts = [['imported', '导入时间'], ['name', '名称'], ['entries', '条目数']]
 test('带正倒序的排序菜单：顶上一行正序 | 倒序，在排序项之前', async t => {
   const r = assetRenderer(); t.after(() => r.dispose())
-  const context = { tavernModernUi: { UI: { Segmented: "kit-segmented" } }, React: r.React, document: { activeElement: null, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} }, setInterval, clearInterval, setTimeout, clearTimeout }
+  const context = { tavernModernUi: { UI: { Segmented: "kit-segmented" }, workbenches: { AssetPackPrimitives: { PackButtonUi: "button" } } }, React: r.React, document: { activeElement: null, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} }, setInterval, clearInterval, setTimeout, clearTimeout }
   vm.runInNewContext(source + ';this.views=createAssetPackUI;', context)
   const calls = []
   const tree = await openMenu(r, context, { sort: 'name', sorts, reversed: false, onSort: value => calls.push(['sort', value]), onReverse: value => calls.push(['reverse', value]) })
@@ -61,7 +61,7 @@ test('带正倒序的排序菜单：顶上一行正序 | 倒序，在排序项�
 
 test('没有正倒序的排序菜单不出这一行', async t => {
   const r = assetRenderer(); t.after(() => r.dispose())
-  const context = { tavernModernUi: { UI: { Segmented: "kit-segmented" } }, React: r.React, document: { activeElement: null, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} }, setInterval, clearInterval, setTimeout, clearTimeout }
+  const context = { tavernModernUi: { UI: { Segmented: "kit-segmented" }, workbenches: { AssetPackPrimitives: { PackButtonUi: "button" } } }, React: r.React, document: { activeElement: null, addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} }, setInterval, clearInterval, setTimeout, clearTimeout }
   vm.runInNewContext(source + ';this.views=createAssetPackUI;', context)
   const tree = await openMenu(r, context, { sort: 'imported', sorts, onSort() {} })
   assert.equal(walk(tree).some(node => node.type === 'kit-segmented'), false)
