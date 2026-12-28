@@ -67,16 +67,73 @@ function stageHistoryEntries(index,turn,pages,page,inputs) {
         const current = number === turn;
         entries.push({type:'turn',key:'t'+number,turn:number,current});
         if (inputs[number]) entries.push({type:'input',key:'i'+number,turn:number,text:inputs[number]});
-        const rows = current ? pages.slice(0,page+1) : index.get(number).units || index.get(number).text.pages;
-        rows.forEach((row,i) => entries.push(current ? currentHistoryEntry(row, number, i, page)
-            : {...row,type:'page',key:'p'+number+':'+i,turn:number,page:i,current:false,
-                targetPara:row.para || row.anchor.para,here:false,
-                descriptor:row.segment ? stageVoiceDescriptor(row) : row.voice,
-                // a narration unit's pages each carry their own narrator voice (stageVoiceDescriptor)
-                descriptors:row.kind === 'narration' && row.cards ? row.cards.map(card => card.voice).filter(Boolean) : undefined,
-                voice:null}));
+        if (current) {
+            pages.slice(0,page+1).forEach((row,i) => entries.push(currentHistoryEntry(row, number, i, page)));
+        } else {
+            const turnRow = index?.get(number);
+            for (const entry of sealedHistoryTurnEntries(turnRow, number, stageVoiceDescriptor)) entries.push(entry);
+        }
     }
     return entries;
+}
+
+const LAZY_VOICE_FN = Symbol('lazyVoiceFn');
+const LAZY_VOICE_ROW = Symbol('lazyVoiceRow');
+const LAZY_VOICE_VAL = Symbol('lazyVoiceVal');
+class SealedHistorySpokenEntry {
+    constructor(row, number, i, descriptors, voiceFn) {
+        Object.assign(this, row);
+        this.type = 'page';
+        this.key = 'p' + number + ':' + i;
+        this.turn = number;
+        this.page = i;
+        this.current = false;
+        this.targetPara = row.para || row.anchor.para;
+        this.here = false;
+        this.descriptors = descriptors;
+        this.voice = null;
+        this[LAZY_VOICE_FN] = voiceFn;
+        this[LAZY_VOICE_ROW] = row;
+        this[LAZY_VOICE_VAL] = null;
+    }
+    get descriptor() {
+        const fn = this[LAZY_VOICE_FN];
+        if (fn) {
+            const src = this[LAZY_VOICE_ROW];
+            this[LAZY_VOICE_FN] = null;
+            this[LAZY_VOICE_ROW] = null;
+            this[LAZY_VOICE_VAL] = fn(src);
+        }
+        return this[LAZY_VOICE_VAL];
+    }
+    set descriptor(next) {
+        this[LAZY_VOICE_FN] = null;
+        this[LAZY_VOICE_ROW] = null;
+        this[LAZY_VOICE_VAL] = next;
+    }
+}
+
+function buildSealedHistoryEntry(row, number, i, voiceFn) {
+    const descriptors = row.kind === 'narration' && row.cards ? row.cards.map(card => card.voice).filter(Boolean) : undefined;
+    if (!row.segment || typeof voiceFn !== 'function') {
+        return {
+            ...row, type:'page', key:'p'+number+':'+i, turn:number, page:i, current:false,
+            targetPara:row.para || row.anchor.para, here:false, descriptor:row.voice, descriptors, voice:null
+        };
+    }
+    return new SealedHistorySpokenEntry(row, number, i, descriptors, voiceFn);
+}
+
+const sealedHistoryTurnCache = new WeakMap();
+function sealedHistoryTurnEntries(turnRow, number, voiceFn) {
+    if (!turnRow) return [];
+    const rows = turnRow.units || turnRow.text?.pages || [], rowCount = rows.length, unloaded = Boolean(turnRow.unloaded);
+    const cached = sealedHistoryTurnCache.get(turnRow);
+    if (cached && cached.turn === number && cached.rows === rows && cached.rowCount === rowCount && cached.unloaded === unloaded && cached.voiceFn === voiceFn) return cached.entries;
+    const built = new Array(rowCount);
+    for (let i = 0; i < rowCount; i++) built[i] = buildSealedHistoryEntry(rows[i], number, i, voiceFn);
+    sealedHistoryTurnCache.set(turnRow, {turn:number, rows, rowCount, unloaded, voiceFn, entries:built});
+    return built;
 }
 
 // ---------- Performance rows ----------
@@ -112,6 +169,32 @@ function backlogPerformanceEntry(declaration, record, target) {
     if (!row) return null;
     return {...row, type:'performance', role:backlog.role, kind:declaration.kind, key:'perf:' + target.turn + ':' + JSON.stringify(target.id), turn:target.turn};
 }
+// Find only requested paragraphs, stopping as soon as the nearest page for each is known.
+function backlogPerformancePositions(entries, records, fromEnd) {
+    const turns = new Map();
+    let remaining = 0;
+    for (const {turn, at, row} of records) {
+        if (!row || (row.place === 'end') !== fromEnd) continue;
+        if (!turns.has(turn)) turns.set(turn, new Map());
+        const positions = turns.get(turn);
+        if (!positions.has(at)) {
+            positions.set(at, -1);
+            remaining++;
+        }
+    }
+    const step = fromEnd ? -1 : 1;
+    for (let i = fromEnd ? entries.length - 1 : 0; remaining && i >= 0 && i < entries.length; i += step) {
+        const item = entries[i];
+        if (item.type !== 'page') continue;
+        const positions = turns.get(item.turn);
+        if (!positions) continue;
+        const para = item.para || item.anchor?.para || item.targetPara || item.page + 1;
+        if (positions.get(para) !== -1) continue;
+        positions.set(para, i);
+        remaining--;
+    }
+    return turns;
+}
 // Mod performances (and core items) of each turn, plus the director's titles of the visible turns (directions: turn -> projected
 // direction), placed by their paragraph; removed performances never reach this list.
 function stageModHistoryEntries(entries,history,registry,directions) {
@@ -124,11 +207,13 @@ function stageModHistoryEntries(entries,history,registry,directions) {
             records.push({turn,at:entry.at,row:backlogPerformanceEntry(registry.get('core.event.title'),event,{turn,id:{event:[entry.ordinal,event.ordinal]}})});
     }
     if (!records.some(record => record.row)) return entries;
+    const first = backlogPerformancePositions(entries, records, false);
+    const last = backlogPerformancePositions(entries, records, true);
+    // A single page can receive both end and after rows. Insert in record order, not scan order.
     const after=new Map(),before=new Map();
     for (const {turn,at,row} of records) {
         if (!row) continue;
-        const matches=item=>item.type==='page' && item.turn===turn && (item.para || item.anchor?.para || item.targetPara || item.page+1)===at;
-        const index=row.place==='end' ? entries.findLastIndex(matches) : entries.findIndex(matches);
+        const index = (row.place === 'end' ? last : first).get(turn).get(at);
         if(index<0)continue;
         const target=row.place==='before' ? before : after;
         if(!target.has(index))target.set(index,[]);
@@ -156,20 +241,43 @@ function backlogLineMark(direction, para, kinds) {
 }
 // A marked story line is one 履历 row (its pages joined), tagged with its kind; it keeps its voice button only as the kind says.
 function backlogLineKindEntries(entries,directions,kinds) {
-    if (!kinds.length) return entries;
+    if (!kinds.length || !directions?.size) return entries;
+    const marksByTurn=new Map();
+    for (const [turn,direction] of directions) {
+        if (!direction || !['partial','done'].includes(direction.phase)) continue;
+        let byPara=null;
+        for (const entry of direction.entries || []) {
+            if (!(entry.at <= direction.through) || byPara?.has(entry.at)) continue;
+            for (const op of entry.ops || []) {
+                const kind = op.op === 'mod.command' && kinds.find(row => row.modId === op.modId && row.command === op.commandId);
+                if (kind) {
+                    if (!byPara) byPara=new Map();
+                    byPara.set(entry.at,{kind,params:op.params || {}});
+                    break;
+                }
+            }
+        }
+        if (byPara) marksByTurn.set(turn,byPara);
+    }
+    if (!marksByTurn.size) return entries;
     const out=[],seen=new Map();
     for (const entry of entries) {
-        const para=entry.para || entry.anchor?.para || entry.targetPara || entry.page+1;
-        const mark=entry.type==='page' && entry.kind==='line' ? backlogLineMark(directions.get(entry.turn),para,kinds) : null;
+        const byPara=entry.type==='page' && entry.kind==='line' ? marksByTurn.get(entry.turn) : null;
+        const para=byPara ? (entry.para || entry.anchor?.para || entry.targetPara || entry.page+1) : 0;
+        const mark=byPara ? byPara.get(para) : null;
         if (!mark) {out.push(entry);continue;}
-        const key=JSON.stringify([entry.turn,para]),previous=seen.get(key);
+        const key=entry.turn+':'+para,previous=seen.get(key);
         if (previous) {
             previous.text=previous.text.slice(0,entry.anchor?.offset ?? previous.text.length)+entry.text;
             previous.here=previous.here || entry.here;
             continue;
         }
         const voiced=!mark.kind.voice || stagePerformancePointer(mark.params,mark.kind.voice.when)===mark.kind.voice.is;
-        const row={...entry,lineKind:{kind:mark.kind.kind,label:mark.kind.label,icon:mark.kind.icon},...(voiced?{}:{voice:null,descriptor:null})};
+        const row=voiced && entry instanceof SealedHistorySpokenEntry
+            ? Object.assign(Object.create(SealedHistorySpokenEntry.prototype),entry)
+            : {...entry};
+        row.lineKind={kind:mark.kind.kind,label:mark.kind.label,icon:mark.kind.icon};
+        if(!voiced){row.voice=null;row.descriptor=null;}
         seen.set(key,row);out.push(row);
     }
     return out;
