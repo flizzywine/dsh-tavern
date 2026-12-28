@@ -646,9 +646,6 @@ button.dsh-tavern-message-select:disabled { cursor: wait; }
 .dsh-tavern-user-row:has(.dsh-tavern-message-select.user[aria-checked=true]) .dsh-tavern-user-bubble { box-shadow: 0 0 0 1px var(--dsh-tavern-accent); }
 .dsh-tavern-message-deletion-dock { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; box-sizing: border-box; width: 100%; padding: 9px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); }
 .dsh-tavern-message-deletion-count { flex: 1; min-width: 80px; color: var(--dsw-alias-label-secondary); font-size: 13px; }
-.dsh-tavern-message-deletion-actions { display: flex; align-items: center; gap: 7px; }
-.dsh-tavern-message-deletion-actions .dsh-tavern-btn { min-height: 30px; padding: 4px 12px; }
-.dsh-tavern-message-deletion-error { flex: 0 0 100%; color: var(--dsh-tavern-accent-error, var(--dsh-ui-error)); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .dsh-tavern-sidebar { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; margin-top: -20px; padding: 0 6px; color: var(--dsw-alias-label-primary); background: transparent; }
 .dsh-tavern-sidebar.collapsed { padding: 12px 10px; align-items: center; }
 /* 桌面端不参与排布，子元素照常做侧栏弹性子项；移动端切为紧凑顶栏网格。 */

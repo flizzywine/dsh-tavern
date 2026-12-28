@@ -472,7 +472,9 @@ function useFloating({
     if (!open || !onCloseRef.current) return;
     return pushOverlay({
       id: overlayIdRef.current,
-      getNodes: () => [anchorRef?.current, floatingRef.current],
+      // OverlayStack compares the first node with later body portals. The
+      // trigger may live in an earlier app root than an unrelated sibling.
+      getNodes: () => [floatingRef.current, anchorRef?.current],
       onClose: (reason) => onCloseRef.current?.(reason),
       closeOnEscape,
       closeOnOutside

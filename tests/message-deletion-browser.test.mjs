@@ -1,3 +1,4 @@
+import { installWorkbenchUi } from './fixtures/workbench-ui.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -17,6 +18,7 @@ test('Chromium：/delete 进入选择模式，用户与 AI 跨轮多选后批量
   await page.setContent('<main id="root"></main>')
   await page.addStyleTag({ content: styles + '\n:root { --dsw-alias-brand-primary: #6b5ce7; }' })
   await page.addScriptTag({ content: await browserReactScript() })
+  await installWorkbenchUi(page)
   await page.addScriptTag({ content: `
     const React=modules.react;
     const calls=[],views=[],notifications=[],invalidated=[];

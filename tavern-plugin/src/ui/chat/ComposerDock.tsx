@@ -130,19 +130,22 @@ export function ComposerMoreMenuUi({
   children,
 }: ComposerMoreMenuUiProps) {
   const [open, setOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const [stageScheme, setStageScheme] = useState<string>()
   useEffect(() => {
     if (!open) return
     onToggle?.(true)
-    const frame = window.requestAnimationFrame(() => {
-      menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
-    })
-    return () => {
-      window.cancelAnimationFrame(frame)
-      onToggle?.(false)
-    }
+    return () => onToggle?.(false)
   }, [open, onToggle])
+  function closeMenu() {
+    setOpen(false)
+    triggerRef.current?.focus({ preventScroll: true })
+  }
   function onMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Tab') {
+      closeMenu()
+      return
+    }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
     if (!items.length) return
@@ -161,7 +164,11 @@ export function ComposerMoreMenuUi({
       <div className="dsh-tavern-more-actions">
         <Popover
           open={open}
-          onOpenChange={setOpen}
+          ref={triggerRef}
+          onOpenChange={next => {
+            if (next) setStageScheme(triggerRef.current?.closest<HTMLElement>('[data-dsh-card-stage-scheme]')?.dataset.dshCardStageScheme)
+            setOpen(next)
+          }}
           side="top"
           align="end"
           label={label}
@@ -184,13 +191,13 @@ export function ComposerMoreMenuUi({
           }
         >
           <div
-            ref={menuRef}
+            data-dsh-card-stage-scheme={stageScheme}
             className="dsh-tavern-more-menu-inline"
             role="menu"
             onKeyDown={onMenuKeyDown}
             onClick={(event) => {
               const target = event.target as HTMLElement | null
-              if (target?.closest?.('button:not(:disabled)')) setOpen(false)
+              if (target?.closest?.('button:not(:disabled)') && event.currentTarget.contains(target)) closeMenu()
             }}
           >
             {children}

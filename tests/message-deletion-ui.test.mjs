@@ -1,3 +1,5 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+const tavernModernUi = loadWorkbenchUi()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -9,7 +11,7 @@ const source = await readFile(new URL('../tavern-plugin/src/client/features/mess
 const assistantSource = await readFile(new URL('../tavern-plugin/src/client/features/assistant-renderer.js', import.meta.url), 'utf8')
 const flush = () => new Promise(resolve => setImmediate(resolve))
 function contextWith(extra = {}) {
-  const context = vm.createContext({ React, rpc: async () => ({}), liveTavernView: { setView() {} }, askTavernConfirm: async () => false, ...extra })
+  const context = vm.createContext({ React, tavernModernUi, rpc: async () => ({}), liveTavernView: { setView() {} }, askTavernConfirm: async () => false, ...extra })
   vm.runInContext(source, context)
   return context
 }

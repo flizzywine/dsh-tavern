@@ -68,8 +68,8 @@ importers:
         version: 4.6.5
     devDependencies:
       '@dsh-tavern/ui':
-        specifier: file:vendor/dsh-tavern-ui-0.2.5.tgz
-        version: file:vendor/dsh-tavern-ui-0.2.5.tgz(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+        specifier: file:vendor/dsh-tavern-ui-0.2.6.tgz
+        version: file:vendor/dsh-tavern-ui-0.2.6.tgz(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@types/react':
         specifier: 19.3.4
         version: 19.3.4
@@ -258,9 +258,9 @@ packages:
   '@deepseek-ai/schemastery@3.18.5':
     resolution: {integrity: sha512-Mnobvqf9rHsZYv4g5edj5ddxS1oF1kIdSlz0DunUgnY3LWG5F26MqvH3YOOsSaodCgyzJ16OMN9O99/s5Crtdw==}
 
-  '@dsh-tavern/ui@file:vendor/dsh-tavern-ui-0.2.5.tgz':
-    resolution: {integrity: sha512-8Aap7WouNZr8VZxh0mkbk+DHWfpumcJpXvwGuFvzLj7Z2gWLudFhmcOv+JmJQvGlJ2PzFwEASHsZmFFTqWL/6A==, tarball: file:vendor/dsh-tavern-ui-0.2.5.tgz}
-    version: 0.2.5
+  '@dsh-tavern/ui@file:vendor/dsh-tavern-ui-0.2.6.tgz':
+    resolution: {integrity: sha512-uqaCPszBM9EGoObOjQwR4q3Lo9nnrhrWNwaG+EZ1PBXHrG+oXg+56aLTTZ/+1F9G+DdhY9hkenKROFI+UMnhDw==, tarball: file:vendor/dsh-tavern-ui-0.2.6.tgz}
+    version: 0.2.6
     peerDependencies:
       react: ^18.2.0 || ^19
       react-dom: ^18.2.0 || ^19
@@ -1845,7 +1845,7 @@ snapshots:
       '@deepseek-ai/cosmokit': 1.8.6
       '@standard-schema/spec': 1.1.0
 
-  '@dsh-tavern/ui@file:vendor/dsh-tavern-ui-0.2.5.tgz(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
+  '@dsh-tavern/ui@file:vendor/dsh-tavern-ui-0.2.6.tgz(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
     dependencies:
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)

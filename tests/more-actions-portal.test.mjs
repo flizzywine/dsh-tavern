@@ -1,89 +1,61 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import vm from 'node:vm'
-import React, { act } from 'react'
-import ReactDOM from 'react-dom'
-import { createRoot } from 'react-dom/client'
-import { JSDOM } from 'jsdom'
+import { chromium } from 'playwright'
+import { browserReactScript } from './fixtures/browser-react.mjs'
+import { installWorkbenchUi } from './fixtures/workbench-ui.mjs'
 
-const source = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
-const start = source.indexOf('function TavernMoreActions(')
-const component = source.slice(start, source.indexOf('// @include variable-receipt.js', start))
-
-test('Portal menu supports focus, keyboard navigation, outside click and stage scheme', async t => {
-  const dom = new JSDOM('<div data-dsh-card-stage-scheme="dark"><div id="root"></div></div><button id="outside">outside</button>')
-  const previous = Object.fromEntries(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
-  const root = createRoot(document.getElementById('root'))
-  t.after(async () => {
-    await act(() => root.unmount())
-    dom.window.close()
-    for (const [key, descriptor] of Object.entries(previous)) descriptor ? Object.defineProperty(globalThis, key, descriptor) : delete globalThis[key]
-  })
-  const button = (name, disabled = false) => () => React.createElement('button', { disabled }, name)
-  const Menu = vm.runInNewContext(component + ';TavernMoreActions', {
-    React, ReactDOM, window, document, MutationObserver: window.MutationObserver,
-    TavernStopBackgroundAction: button('stop', true), TavernEditBodyAction: button('edit'),
-    TavernRollbackAction: button('rollback'), TavernUndoRollbackAction: button('undo'),
-    TavernDebugButton: button('debug'), TavernCompactionAction: button('compact')
-  })
-  await act(() => root.render(React.createElement(Menu, { sessionId: 'game' })))
-  const trigger = document.querySelector('[data-fork-action="more"]')
-  const key = async value => act(() => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true })))
-  trigger.focus()
-  await act(() => trigger.click())
-  const menu = document.querySelector('[role="menu"]')
-  assert.ok(!document.getElementById('root').contains(menu), 'real body portal')
-  assert.equal(document.activeElement.textContent, 'edit')
-  assert.equal(menu.closest('[data-dsh-card-stage-scheme]')?.getAttribute('data-dsh-card-stage-scheme'), 'dark')
-  await key('ArrowDown'); assert.equal(document.activeElement.textContent, 'rollback')
-  await key('End'); assert.equal(document.activeElement.textContent, 'compact')
-  await key('ArrowDown'); assert.equal(document.activeElement.textContent, 'edit')
-  await key('Home'); assert.equal(document.activeElement.textContent, 'edit')
-  await key('Escape')
-  assert.equal(document.activeElement, trigger)
-  assert.equal(document.querySelector('[role="menu"]'), null)
-  await act(() => trigger.click())
-  await act(() => document.activeElement.click())
-  assert.equal(document.activeElement, trigger)
-  await act(() => trigger.click())
-  await key('Tab')
-  assert.equal(document.querySelector('[role="menu"]'), null)
-  await act(() => trigger.click())
-  const outside = document.getElementById('outside')
-  outside.focus()
-  await act(() => outside.dispatchEvent(new window.Event('pointerdown', { bubbles: true })))
-  assert.equal(document.activeElement, outside)
-  assert.equal(document.querySelector('[role="menu"]'), null)
-})
-
-test('关闭的内联菜单不挂 role=menu，宿主不会把它当成打开中的模态菜单', async t => {
-  const dom = new JSDOM('<div id="root"></div>')
-  const previous = Object.fromEntries(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
-  const root = createRoot(document.getElementById('root'))
-  t.after(async () => {
-    await act(() => root.unmount())
-    dom.window.close()
-    for (const [key, descriptor] of Object.entries(previous)) descriptor ? Object.defineProperty(globalThis, key, descriptor) : delete globalThis[key]
-  })
-  const button = (name, disabled = false) => () => React.createElement('button', { disabled }, name)
-  const inlineReactDom = { ...ReactDOM, createPortal: undefined }
-  const Menu = vm.runInNewContext(component + ';TavernMoreActions', {
-    React, ReactDOM: inlineReactDom, window, document, MutationObserver: window.MutationObserver,
-    TavernStopBackgroundAction: button('stop', true), TavernEditBodyAction: button('edit'),
-    TavernRollbackAction: button('rollback'), TavernUndoRollbackAction: button('undo'),
-    TavernDebugButton: button('debug'), TavernCompactionAction: button('compact')
-  })
-  await act(() => root.render(React.createElement(Menu, { sessionId: 'game' })))
-  const menu = document.querySelector('.dsh-tavern-more-menu')
-  assert.ok(menu, '没有 createPortal 时菜单常驻挂载')
-  assert.equal(menu.hasAttribute('hidden'), true)
-  assert.equal(menu.getAttribute('role'), null, '关闭时不能带 role=menu')
-  assert.equal(document.querySelector('[role="menu"]'), null, 'DSH 以 [role=menu] 判定打开中的模态菜单')
-  const trigger = document.querySelector('[data-fork-action="more"]')
-  await act(() => trigger.click())
-  assert.equal(menu.getAttribute('role'), 'menu')
-  assert.equal(menu.hasAttribute('hidden'), false)
+test('更多菜单通过共享浮层挂载，支持键盘、焦点归还与外部点击', async t => {
+  const source = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
+  const start = source.indexOf('function TavernMoreActions(')
+  const component = source.slice(start, source.indexOf('// @include variable-receipt.js', start))
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(3000)
+  await page.setContent('<div id="root" data-dsh-card-stage-scheme="dark"></div><button id="outside" style="position:fixed;right:10px">outside</button>')
+  await page.addScriptTag({ content: await browserReactScript() })
+  await installWorkbenchUi(page)
+  await page.addScriptTag({ content: `
+    const React = modules.react
+    const button = (name, disabled = false) => () => React.createElement('button', { disabled, role: 'menuitem' }, name)
+    const TavernStopBackgroundAction = button('stop', true), TavernEditBodyAction = button('edit'),
+      TavernRollbackAction = button('rollback'), TavernUndoRollbackAction = button('undo'),
+      TavernDebugButton = button('debug'), TavernCompactionAction = button('compact')
+    ${component}
+    modules['react-dom/client'].createRoot(document.getElementById('root')).render(React.createElement(TavernMoreActions, {sessionId: 'game'}))
+  ` })
+  const trigger = page.locator('[data-fork-action="more"]')
+  const menu = page.getByRole('menu')
+  const focus = text => page.waitForFunction(value => document.activeElement.textContent === value, text)
+  const open = async () => {
+    await trigger.click()
+    await focus('edit')
+    assert.equal(await menu.getAttribute('data-dsh-card-stage-scheme'), 'dark')
+    assert.equal(await menu.evaluate(node => !node.closest('#root')), true)
+  }
+  const closed = async () => {
+    await menu.waitFor({ state: 'detached' })
+    assert.equal(await page.locator('[role="menu"]').count(), 0)
+  }
+  await closed()
+  await open()
+  for (const [key, label] of [['ArrowDown', 'rollback'], ['End', 'compact'], ['ArrowDown', 'edit'], ['Home', 'edit']]) {
+    await page.keyboard.press(key)
+    await focus(label)
+  }
+  await page.keyboard.press('Escape')
+  await closed()
+  assert.ok(await trigger.evaluate(node => document.activeElement === node))
+  await open()
+  await page.keyboard.press('Enter')
+  await closed()
+  assert.ok(await trigger.evaluate(node => document.activeElement === node))
+  await open()
+  await page.keyboard.press('Tab')
+  await closed()
+  await open()
+  await page.locator('#outside').click()
+  await closed()
+  await focus('outside')
 })

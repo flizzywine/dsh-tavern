@@ -1053,12 +1053,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
   border-color: color-mix(in srgb, var(--dsh-ui-success) 45%, var(--dsw-alias-border-l2, transparent));
   color: var(--dsh-ui-success);
 }
-.fork-compaction-status-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.fork-compaction-dismiss { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--fork-ink-3); font-size: var(--fork-fs-body); line-height: 20px; cursor: pointer; }
-.fork-compaction-dismiss:hover { background: var(--fork-hover); color: var(--fork-ink); }
 
 /* ---------- Reply action row: [编辑] [变量] [重roll] [⋯]  time (turn-actions.js) ---------- */
 /* the fork action lives in the menu; upstream illustration stays visible. */

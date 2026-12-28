@@ -1,3 +1,5 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+const tavernModernUi = loadWorkbenchUi()
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -17,7 +19,7 @@ function harness(rollbackRpc) {
   let candidatePanel = null
   const states = [], calls = [], extraView = {}, refs = [], effects = [], timers = [], candidateWrites = []
   let cursor = 0
-  const context = {
+  const context = { tavernModernUi,
     React: {
       Fragment: 'fragment', createElement: (type, props, ...children) => ({ type, props, children }),
       // 同一位置的 ref 跨渲染保持，补读计数才不会被一次重渲染清零。
@@ -94,7 +96,7 @@ function harness(rollbackRpc) {
       effects.length = 0
       return actions.CandidateAction({ sessionId: 'session', messageId: 'reply',
         useSession: select => select({ running }), useChat: select => select({}), useInput: select => select({ draft: '' })
-      }).children.filter(child => child?.type === 'button')
+      }).children.filter(child => child?.type === tavernModernUi.workbenches.PlayInteractionPanels.DockButtonUi)
     },
     button() {
       cursor = 0
@@ -274,7 +276,7 @@ test('连续回退在视图补读返回前使用上一次回退返回的目标�
 
 test('撤回持久输入后立即刷新故事列表，原输入只回填到输入框', async () => {
   const calls = []
-  const context = {
+  const context = { tavernModernUi,
     rpc: async () => ({ view: { clearedInput: '6' } }),
     historyProjection: { rolledBack: () => calls.push('native-hidden') },
     window: { dispatchEvent: event => calls.push(['story-refresh', event.detail.sessionId]) },

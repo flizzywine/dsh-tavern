@@ -1,3 +1,5 @@
+import { loadWorkbenchUi } from './fixtures/workbench-ui.mjs'
+const tavernModernUi = loadWorkbenchUi()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -19,9 +21,9 @@ const polishSource = await readFile(new URL('../tavern-plugin/src/client/feature
 test('panels use the flow interface and candidate selection preserves user edits', async t => {
   const dom = new JSDOM('<main></main>', { pretendToBeVisual: true })
   dom.window.matchMedia = () => ({ matches: false })
-  const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
-  t.after(() => { Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
+  const previous = { getComputedStyle: globalThis.getComputedStyle, window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  Object.assign(globalThis, { getComputedStyle: dom.window.getComputedStyle.bind(dom.window), window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
+  t.after(() => { Object.assign(globalThis, { getComputedStyle: previous.getComputedStyle, window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act }); dom.window.close() })
   const { createRoot } = await import('react-dom/client')
   const calls = [], errors = [], playEvents = []
   let shortcutReads = 0
@@ -30,7 +32,7 @@ test('panels use the flow interface and candidate selection preserves user edits
   dom.window.addEventListener('error', event => errors.push(event.error))
   const interactions = createPlayInteractionFlow({ rpc: async (...args) => { calls.push(args); return { task: {}, view: {} } },
     coordinationView: v => v, coordination: { setView() {}, invalidate() {} }, applyBodyResult() {}, reportError: (...args) => errors.push(args) })
-  const context = vm.createContext({ React, ...clientControls(React), setInterval, clearInterval, candidateTabs, candidatePanelForRound,
+  const context = vm.createContext({ React, tavernModernUi, ...clientControls(React), setInterval, clearInterval, candidateTabs, candidatePanelForRound,
     tavernSessionSignals: signals, liveTavernView: { invalidate: id => invalidated.push(id) },
     rpc: async (method, args) => {
       if (method === 'getCandidateGuidanceShortcuts') {
@@ -104,14 +106,16 @@ test('panels use the flow interface and candidate selection preserves user edits
   await act(async () => interactions.regeneration.set({ sessionId: 'a', phase: 'input' }))
   await act(async () => [...dom.window.document.querySelectorAll('button')].find(button => button.textContent === '精修').click())
   assert.match(dom.window.document.querySelector('.dsh-tavern-regen-loading').textContent, /已修 1 处/)
-  assert.match(dom.window.document.querySelector('summary').textContent, /更具体/)
+  const change = [...dom.window.document.querySelectorAll('button')].find(button => button.textContent.includes('更具体'))
+  assert.equal(change.getAttribute('aria-expanded'), 'false')
+  await act(async () => change.click())
   assert.equal(dom.window.document.querySelector('del').textContent, '原句')
   assert.equal(dom.window.document.querySelector('ins').textContent, '改句')
   await act(async () => pendingPolish.resolve({ edits: [], view: null }))
-  assert.match(dom.window.document.querySelector('.dsh-tavern-choice-error').textContent, /没有发现需要修改/)
+  assert.match(dom.window.document.querySelector('[role="alert"]').textContent, /没有发现需要修改/)
   await act(async () => [...dom.window.document.querySelectorAll('button')].find(button => button.textContent === '精修').click())
   await act(async () => pendingPolish.reject(new Error('响应中断')))
-  assert.match(dom.window.document.querySelector('.dsh-tavern-choice-error').textContent, /精修未确认完成/)
+  assert.match(dom.window.document.querySelector('[role="alert"]').textContent, /精修未确认完成/)
   await act(async () => signals.publish('a', { kind: 'polish-saved', version: 'another-request' }))
   assert.ok(interactions.regeneration.getSnapshot(), '别的精修完成不会关闭当前表单')
   await act(async () => signals.publish('a', { kind: 'polish-saved', version: requestId }))
@@ -209,7 +213,7 @@ test('多角色与全局候选默认停在 [精选]，焦点角色排前，支�
   const interactions = createPlayInteractionFlow({ rpc: async () => ({ candidates: null }),
     coordinationView: v => v, coordination: { setView() {}, invalidate() {} }, applyBodyResult() {}, reportError() {} })
   let draft = ''
-  const context = vm.createContext({ React, ...clientControls(React), candidateTabs, candidatePanelForRound,
+  const context = vm.createContext({ React, tavernModernUi, ...clientControls(React), candidateTabs, candidatePanelForRound,
     tavernSessionSignals: signals, liveTavernView: { invalidate() {} }, rpc: async () => ({}),
     window: dom.window, document: dom.window.document,
     useCandidatePreferences: () => ({ candidateDismissMode: 'after-send' }), useTavernSessionMode: () => 'story',
@@ -279,7 +283,7 @@ test('AI 融合精选条目独占 [精选] Tab，渲染多角色/事件/场景�
   const interactions = createPlayInteractionFlow({ rpc: async () => ({ candidates: null }),
     coordinationView: v => v, coordination: { setView() {}, invalidate() {} }, applyBodyResult() {}, reportError() {} })
   let draft = ''
-  const context = vm.createContext({ React, ...clientControls(React), candidateTabs, candidatePanelForRound,
+  const context = vm.createContext({ React, tavernModernUi, ...clientControls(React), candidateTabs, candidatePanelForRound,
     tavernSessionSignals: signals, liveTavernView: { invalidate() {} }, rpc: async () => ({}),
     window: dom.window, document: dom.window.document,
     useCandidatePreferences: () => ({ candidateDismissMode: 'after-send' }), useTavernSessionMode: () => 'story',
@@ -352,7 +356,7 @@ test('候选项面板展示 routeTag 角标，并按全局设置填入或直发'
     coordinationView: v => v, coordination: { setView() {}, invalidate() {} }, applyBodyResult() {}, reportError() {} })
   const playEvents = []
   let candidatePickMode = 'fill'
-  const context = vm.createContext({ React, ...clientControls(React), setInterval, clearInterval, candidateTabs, candidatePanelForRound,
+  const context = vm.createContext({ React, tavernModernUi, ...clientControls(React), setInterval, clearInterval, candidateTabs, candidatePanelForRound,
     tavernSessionSignals: signals, liveTavernView: { invalidate() {} },
     rpc: async () => ({}), window: dom.window, document: dom.window.document,
     useCandidatePreferences: () => ({ candidatePickMode, candidateDismissMode: 'after-send' }), useTavernSessionMode: () => 'story',
