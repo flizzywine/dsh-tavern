@@ -194,24 +194,29 @@ async function checkCardFlight(t, desktop) {
     motion.admit('s', '新消息', 'web')
     const layer = document.querySelector('.dsh-tavern-send-flight')
     const [flight] = layer.getAnimations()
-    flight.pause()
-    flight.currentTime = 0
-    const first = { bounds: bounds(layer), glyph: glyph(layer), color: getComputedStyle(layer).backgroundColor }
-    const radius = getComputedStyle(layer).borderRadius
+    const duration = flight.effect.getTiming().duration
     const button = card.querySelector('button')
-    const path = [0, .1, .15, .35, .55, .75, .999].map(p => {
-      flight.currentTime = flight.effect.getTiming().duration * p
+    const seek = p => {
+      for (const a of layer.getAnimations({ subtree: true })) {
+        a.pause()
+        a.currentTime = a.effect.getTiming().duration * p
+      }
       return { bounds: bounds(layer), color: getComputedStyle(layer).backgroundColor, glyph: glyph(layer),
         card: bounds(card), opacity: getComputedStyle(card).opacity, surface: getComputedStyle(card).backgroundColor,
         button: getComputedStyle(button).visibility, cardAnimations: card.getAnimations().length }
-    })
+    }
+    const first = seek(0)
+    const radius = getComputedStyle(layer).borderRadius
+    const path = [0, .1, .15, .35, .55, .75, .999].map(seek)
+    seek(1)
     const landed = bounds(layer)
     flight.finish()
     await flight.finished
-    return { original, first, radius, path, landed, target: bounds(bubble),
+    return { duration, original, first, radius, path, landed, target: bounds(bubble),
       targetColor: getComputedStyle(bubble).backgroundColor, restored: getComputedStyle(card).opacity,
       visible: getComputedStyle(bubble).visibility, removed: !layer.isConnected }
   }, desktop)
+  assert.equal(frames.duration, 240, '短句飞行收敛到 240ms 档位')
   assert.deepEqual(frames.first.glyph, frames.original.glyph)
   assert.equal(frames.first.color, 'rgba(0, 0, 0, 0)', '首帧应透出原输入卡，避免重复叠色')
   assert.equal(frames.radius, '17px')
@@ -240,56 +245,63 @@ async function checkCardFlight(t, desktop) {
   assert.ok(frames.removed)
 }
 
-test('APK WebView 回车发送保留滚动后的可见行与皮肤底色，接着打字立即恢复输入卡', async t => {
-  const page = await open(t)
-  await page.addStyleTag({ content: '.card::before{content:"";position:absolute;inset:0;background:rgba(25,35,45,.8);backdrop-filter:blur(12px)}' })
-  const result = await page.evaluate(() => {
-    window.DshTavernNative = {}
-    const root = input.editor.getRootElement(), card = root.parentElement
-    const scroll = document.createElement('div')
-    scroll.dataset.inputScroll = ''
-    scroll.style.cssText = 'height:72px;overflow:auto'
-    card.style.height = '120px'
-    root.before(scroll)
-    scroll.append(root)
-    root.style.cssText = 'display:block;padding:8px 4px;white-space:pre-wrap;height:auto;line-height:24px'
-    const text = '第一行\n第二行\n第三行\n第四行\n第五行\n最后一行'
-    input.state.getSnapshot = () => ({ draft: text, phase: 'plain' })
-    root.textContent = text
-    scroll.scrollTop = 1000
-    function lastLine(el) {
-      const range = document.createRange()
-      range.selectNodeContents(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode())
-      return range.getClientRects()[range.getClientRects().length - 1].top
-    }
-    const y = lastLine(root)
-    motion.arm('s', input, 'enter')
-    root.replaceChildren()
-    card.style.height = '48px'
-    const target = mount('wv-long', 's', text)
-    motion.admit('s', text, 'wv-long')
-    const layer = document.querySelector('.dsh-tavern-send-flight')
-    const [flight] = layer.getAnimations()
-    flight.pause()
-    const first = { y: lastLine(layer), bg: getComputedStyle(layer).backgroundColor,
-      blur: getComputedStyle(layer).backdropFilter, opacity: getComputedStyle(card).opacity }
-    flight.currentTime = flight.effect.getTiming().duration * .15
-    const departed = { bg: getComputedStyle(layer).backgroundColor, blur: getComputedStyle(layer).backdropFilter }
-    root.textContent = '下一条'
-    root.dispatchEvent(new InputEvent('input', { bubbles: true }))
-    return { y, first, departed, removed: !layer.isConnected, opacity: getComputedStyle(card).opacity,
-      visible: getComputedStyle(target).visibility, draft: root.textContent }
+for (const desktop of [false, true]) {
+  test(`${desktop ? '桌面' : 'APK WebView'} 回车发送即时提交显示，连续输入不叠飞行也不隐藏真实楼层`, async t => {
+    const page = await open(t, { desktop })
+    const result = await page.evaluate(async desktop => {
+      if (!desktop) window.DshTavernNative = {}
+      const root = input.editor.getRootElement(), card = root.closest('[data-composer-card]')
+      const icon = card.querySelector('button svg')
+      // 先制造一个进行中的点击飞行，再用回车打断，确保旧层被立即清理。
+      root.textContent = '上一句'
+      input.state.getSnapshot = () => ({ draft: '上一句', phase: 'plain', attachmentIds: [], occurrences: [] })
+      motion.arm('s', input, 'click')
+      root.replaceChildren()
+      motion.admit('s', '上一句', 'before-enter')
+      mount('before-enter', 's', '上一句')
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      const beforeEnterLayer = !!document.querySelector('.dsh-tavern-send-flight')
+
+      root.textContent = '第一句回车'
+      input.state.getSnapshot = () => ({ draft: '第一句回车', phase: 'plain', attachmentIds: [], occurrences: [] })
+      motion.arm('s', input, 'enter')
+      root.replaceChildren()
+      const first = mount('enter-1', 's', '第一句回车')
+      motion.admit('s', '第一句回车', 'enter-1')
+      const syncOne = {
+        layers: document.querySelectorAll('.dsh-tavern-send-flight').length,
+        visible: getComputedStyle(first).visibility,
+        handoff: first.hasAttribute('data-dsh-send-handoff'),
+        sourceHidden: root.hasAttribute('data-dsh-send-source-hidden'),
+        phHidden: root.hasAttribute('data-dsh-send-placeholder-hidden'),
+        iconAnims: icon.getAnimations().length
+      }
+
+      // 紧接着第二次回车：上一条气泡仍即时可见，不产生第二次飞行。
+      root.textContent = '第二句回车'
+      input.state.getSnapshot = () => ({ draft: '第二句回车', phase: 'plain', attachmentIds: [], occurrences: [] })
+      motion.arm('s', input, 'enter')
+      root.replaceChildren()
+      const second = mount('enter-2', 's', '第二句回车')
+      motion.admit('s', '第二句回车', 'enter-2')
+      await new Promise(resolve => setTimeout(resolve, 80))
+      return { beforeEnterLayer, syncOne,
+        after: { layersAfter: document.querySelectorAll('.dsh-tavern-send-flight').length,
+          firstVisible: getComputedStyle(first).visibility, secondVisible: getComputedStyle(second).visibility,
+          handoffs: document.querySelectorAll('[data-dsh-send-handoff]').length,
+          sourceHidden: root.hasAttribute('data-dsh-send-source-hidden'),
+          iconAnims: icon.getAnimations().length } }
+    }, desktop)
+    assert.equal(result.beforeEnterLayer, true)
+    assert.deepEqual(result.syncOne, {
+      layers: 0, visible: 'visible', handoff: false, sourceHidden: false, phHidden: false, iconAnims: 0
+    })
+    assert.deepEqual(result.after, {
+      layersAfter: 0, firstVisible: 'visible', secondVisible: 'visible',
+      handoffs: 0, sourceHidden: false, iconAnims: 0
+    })
   })
-  assert.deepEqual(result.first, { y: result.y, bg: 'rgba(25, 35, 45, 0.8)', blur: 'blur(12px)', opacity: '1' },
-    '多行输入卡收起时，原底色应隔开草稿和下方消息')
-  assert.equal(result.departed.bg, result.first.bg)
-  const blur = Number(result.departed.blur.match(/^blur\(([\d.]+)px\)$/)?.[1])
-  assert.ok(blur > 0 && blur < 12, '离开输入卡后，玻璃模糊应逐渐减弱')
-  assert.ok(result.removed)
-  assert.equal(result.opacity, '1')
-  assert.equal(result.visible, 'visible')
-  assert.equal(result.draft, '下一条')
-})
+}
 
 test('APK WebView 消息晚到时原地衔接，目标出现即沿两个方向移动', async t => {
   const page = await open(t)
@@ -313,8 +325,10 @@ test('APK WebView 消息晚到时原地衔接，目标出现即沿两个方向�
     const bubble = mount('late')
     await Promise.resolve()
     const [flight] = layer.getAnimations()
-    flight.pause()
-    flight.currentTime = 85
+    for (const a of layer.getAnimations({ subtree: true })) {
+      a.pause()
+      a.currentTime = a.effect.getTiming().duration * (85 / flight.effect.getTiming().duration)
+    }
     const moving = glyph(layer)
     const hidden = getComputedStyle(bubble).visibility
     motion.cancel()
@@ -526,7 +540,7 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
   assert.equal(flightInfo.bubbleVis, 'hidden')
   assert.equal(flightInfo.srcHidden, true, '宿主未清空草稿前应临时隐藏输入框原文消除双影')
   assert.equal(flightInfo.easing, 'cubic-bezier(0.25, 0.08, 0.2, 1)')
-  assert.ok(flightInfo.duration >= 380 && flightInfo.duration <= 480, `桌面时长应在 380..480ms 区间，实得 ${flightInfo.duration}`)
+  assert.equal(flightInfo.duration, 240, `桌面短句时长应收敛到 240ms，实得 ${flightInfo.duration}`)
   assert.ok(Math.abs(flightInfo.startLeft - flightInfo.inputLeft) < 40, `第 0 帧应贴近输入框起点：startLeft=${flightInfo.startLeft}, inputLeft=${flightInfo.inputLeft}`)
   assert.equal(await page.locator('[data-dsh-send-request="old"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
 
@@ -559,7 +573,7 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
       layerStyleLeft: parseFloat(layer?.style?.left || '0'),
       layerStyleTop: parseFloat(layer?.style?.top || '0'),
       nextLeft: nextRect.left,
-      trackedTop: oldTop + (nextRect.top - oldTop) * resumedAnim.effect.getComputedTiming().progress
+      nextTop: nextRect.top
     }
   })
   assert.equal(trackInfo.srcHiddenAfterClear, false, '草稿清空后必须立即移除隐藏属性')
@@ -567,7 +581,7 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
   assert.equal(trackInfo.sameAnim, true, 'Optimistic 替换不应重启动画')
   assert.ok(trackInfo.resumedTime >= trackInfo.prevTime)
   assert.ok(Math.abs(trackInfo.layerStyleLeft - trackInfo.nextLeft) < 1)
-  assert.ok(Math.abs(trackInfo.layerStyleTop - trackInfo.trackedTop) < 1, '替换消息时按飞行进度修正落点，不牵动起点')
+  assert.ok(Math.abs(trackInfo.layerStyleTop - trackInfo.nextTop) < 1, '替换消息后锚点跟随新气泡落点且不重启 transform 动画')
 
   await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached' })
   assert.equal(await page.locator('[data-dsh-send-request="desk-1"]').evaluate(el => getComputedStyle(el).visibility), 'visible')
@@ -864,35 +878,21 @@ test('桌面等待时新输入、飞行中取消或目标始终没出现，均�
   assert.deepEqual(result, { typing: true, cancelled: true, holding: true, timeout: true })
 })
 
-test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播图标动画；无气泡时静默收尾', async t => {
+test('点击箭头仍播 220ms 图标动画；停止按钮不播图标动画且不留残留', async t => {
   const page = await open(t, { desktop: true })
   await page.evaluate(() => {
-    motion.arm('s', input, 'enter')
-    motion.admit('s', '新消息', 'desk-enter')
+    motion.arm('s', input, 'click')
+    motion.admit('s', '新消息', 'desk-click-icon')
   })
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
   assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.()[0]?.effect?.getTiming?.()?.duration ?? null), 220)
-  await page.evaluate(() => { input.editor.getRootElement().replaceChildren() })
-  const waiting = page.locator('.dsh-tavern-send-flight[data-dsh-send-phase="waiting"]')
-  await waiting.waitFor()
-  assert.equal(await waiting.textContent(), '新消息')
-  assert.equal(await page.locator('.card').evaluate(el => getComputedStyle(el).opacity), '1')
-  assert.equal(await waiting.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
-  await page.evaluate(() => mount('desk-enter'))
-  const ghost = page.locator('.dsh-tavern-send-flight')
-  await ghost.waitFor()
-  assert.equal(await ghost.getAttribute('data-dsh-send-profile'), 'desktop')
-  assert.equal(await ghost.getAttribute('data-dsh-send-phase'), 'flight')
-  await ghost.waitFor({ state: 'detached' })
-  assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
-  assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
+  await page.evaluate(() => motion.cancel())
 
   // 停止图标按钮不播箭头动画；始终无气泡时静默收尾无残留。
   await page.evaluate(() => {
-    input.editor.getRootElement().textContent = '新消息'
     const svg = document.querySelector('button svg')
     svg.innerHTML = '<rect x="3" y="3" width="6" height="6"/>'
-    motion.arm('s', input, 'enter')
+    motion.arm('s', input, 'click')
     motion.admit('s', '新消息', 'desk-stop-icon')
   })
   assert.equal(await page.evaluate(() => document.querySelector('button svg')?.getAnimations?.().length ?? 0), 0, '停止图标按钮不应播放发送箭头动画')
@@ -901,6 +901,92 @@ test('桌面键盘 Enter 发送触发图标与气泡飞行；停止按钮不播�
   assert.equal(await page.locator('.dsh-tavern-send-flight').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
+})
+
+test('APK WebView 短句 240ms 只用 transform 位移且布局次数显著收敛', async t => {
+  const page = await open(t)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const layoutCount = async () => {
+    const { metrics } = await cdp.send('Performance.getMetrics')
+    return metrics.find(m => m.name === 'LayoutCount')?.value ?? 0
+  }
+  const setupFlight = async (id, text) => page.evaluate(({ id, text }) => {
+    window.DshTavernNative = {}
+    const root = input.editor.getRootElement()
+    root.style.cssText = 'padding:8px 4px;height:auto;line-height:24px;color:white'
+    root.textContent = text
+    input.state.getSnapshot = () => ({ draft: text, phase: 'plain' })
+    root.closest('[data-composer-card]').style.cssText = 'display:flex;align-items:center;padding:0 8px;background:#263748;border-radius:17px'
+  }, { id, text })
+
+  // 对照组：APK WebView 滚动长文新版交接（150ms 位移 + 展开）。
+  await setupFlight('wv-long-ref', '车厢里的灯一盏接一盏亮了。\n'.repeat(40).trim())
+  await page.evaluate(() => {
+    const root = input.editor.getRootElement()
+    root.parentElement.style.height = '140px'
+    root.style.height = '108px'
+    root.style.overflow = 'auto'
+    root.scrollTop = 10000
+    const text = root.textContent
+    input.state.getSnapshot = () => ({ draft: text, phase: 'plain' })
+    motion.arm('s', input, 'click')
+    root.replaceChildren()
+    motion.admit('s', text, 'wv-long-ref')
+    const row = mount('wv-long-ref', 's', text)
+    row.style.cssText = 'width:255px;line-height:24px;white-space:pre-wrap;bottom:0'
+    const body = document.createElement('div'); body.className = 'dsh-tavern-story-body'
+    body.append(row.firstChild); row.append(body)
+  })
+  await page.locator('.dsh-tavern-send-flight').waitFor({ state: 'detached', timeout: 3000 })
+
+  // 被测组：短句真实时间飞行。
+  await setupFlight('wv-short-240', '短句消息测试')
+  const beforeLayouts = await layoutCount()
+  const measured = await page.evaluate(async () => {
+    const root = input.editor.getRootElement()
+    const row = mount('wv-short-240', 's', '短句消息测试')
+    motion.arm('s', input, 'click')
+    root.replaceChildren()
+    motion.admit('s', '短句消息测试', 'wv-short-240')
+    const layer = document.querySelector('.dsh-tavern-send-flight')
+    const shortTransform = layer?.dataset.dshSendMotion === 'transform'
+    const flight = layer?.getAnimations()[0]
+    const keyProps = new Set((flight?.effect.getKeyframes() || []).flatMap(k => Object.keys(k)))
+    const duration = flight?.effect.getTiming().duration
+    const started = performance.now()
+    await Promise.all((layer?.getAnimations({ subtree: true }) || []).map(a => a.finished.catch(() => {})))
+    const elapsed = performance.now() - started
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return { duration, elapsed, keyProps: [...keyProps], shortTransform,
+      rowVisible: getComputedStyle(row).visibility, layerGone: !layer.isConnected }
+  })
+  const shortLayouts = (await layoutCount()) - beforeLayouts
+  assert.equal(measured.shortTransform, true, '短句应走固定几何 transform 分支')
+  assert.equal(measured.duration, 240)
+  assert.ok(measured.elapsed >= 220 && measured.elapsed < 320, `短句实际动画时长应约 240ms，实得 ${measured.elapsed}`)
+  for (const prop of ['width', 'height', 'padding', 'paddingTop', 'paddingLeft', 'minHeight', 'boxShadow', 'backdropFilter']) {
+    assert.ok(!measured.keyProps.includes(prop), `短句外层关键帧不得插值布局/重绘属性 ${prop}`)
+  }
+  assert.ok(measured.keyProps.includes('transform'))
+  assert.equal(measured.rowVisible, 'visible')
+  assert.equal(measured.layerGone, true)
+  assert.ok(shortLayouts <= 8, `短句 240ms 飞行布局次数应接近长文交接档位（<=8），实得 ${shortLayouts} 次`)
+
+  // 回车发送：无飞行层，连提交本身也不触发动效额外布局。
+  await setupFlight('wv-enter-240', '回车直接上屏')
+  const beforeEnter = await layoutCount()
+  const enterState = await page.evaluate(() => {
+    const root = input.editor.getRootElement()
+    motion.arm('s', input, 'enter')
+    root.replaceChildren()
+    const row = mount('wv-enter-240', 's', '回车直接上屏')
+    motion.admit('s', '回车直接上屏', 'wv-enter-240')
+    return { layers: document.querySelectorAll('.dsh-tavern-send-flight').length,
+      visible: getComputedStyle(row).visibility }
+  })
+  assert.deepEqual(enterState, { layers: 0, visible: 'visible' })
+  assert.ok((await layoutCount()) - beforeEnter <= 4)
 })
 
 test('桌面减少动态效果关闭动效', async t => {

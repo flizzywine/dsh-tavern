@@ -31,8 +31,8 @@ function createTavernSendMotion(view) {
             ...composerMotion,
             waitMs: 500,
             scrollWaitMs: 1700,
-            minFlightMs: 345,
-            maxFlightMs: 435
+            minFlightMs: 240,
+            maxFlightMs: 240
         },
         native: {
             launchMs: 220,
@@ -49,8 +49,8 @@ function createTavernSendMotion(view) {
             waitMs: 650,
             scrollWaitMs: 1700,
             settleMs: 320,
-            minFlightMs: 380,
-            maxFlightMs: 480,
+            minFlightMs: 240,
+            maxFlightMs: 240,
             iconDuration: 220,
             iconUp: -10,
             iconDown: 7
@@ -319,6 +319,7 @@ function createTavernSendMotion(view) {
         return animation;
     }
     function cancelLayers(job) {
+        job.shortFlight = null;
         if (!job.animations) return;
         for (const animation of [...job.animations]) {
             try { animation.cancel(); } catch (_) {}
@@ -367,6 +368,12 @@ function createTavernSendMotion(view) {
         if (armed?.bridge && armed.bridge.request === request) cancel();
     }
     function arm(sessionId, input, source, origin) {
+        if (source === "enter") {
+            // Keyboard submit responds immediately. Cancel any lingering flight
+            // so rapid consecutive Enter sends never stack overlays or hide rows.
+            cancel();
+            return;
+        }
         if (!enabled() || !sessionId || !input?.state?.getSnapshot || !["click", "enter", "native"].includes(source)) return;
         const snapshot = input.state.getSnapshot();
         const text = normalize(snapshot.draft);
@@ -822,6 +829,147 @@ function createTavernSendMotion(view) {
         return [{ translate: "0px 0px" },
             { translate: (left - card.left) + "px " + (top - card.top + (job.lift || 0)) + "px" }];
     }
+    // Short sentences keep fixed bubble geometry on the flight layer and move by
+    // transform only. A counter-transformed inner preview keeps glyphs at scale 1
+    // and aligned with the source line on frame 0 and the bubble line at landing.
+    // No width/height/padding/minHeight keyframes -> no per-frame layout passes.
+    function shortFlightOffsets(sx0, sy0) {
+        const offsets = new Set([0, .12, .22, 1]);
+        for (const ratio of [sx0, sy0]) {
+            const steps = Math.max(8, Math.ceil(Math.abs(Math.log(ratio || 1)) / Math.log(1.04)));
+            for (let i = 1; i < steps; i++) offsets.add(i / steps);
+        }
+        return [...offsets].sort((a, b) => a - b);
+    }
+    function shortFlightFrames(sf) {
+        const outer = [], inner = [];
+        const sx0 = sf.start.width / sf.end.width, sy0 = sf.start.height / sf.end.height;
+        for (const o of sf.offsets) {
+            const sx = sx0 + (1 - sx0) * o, sy = sy0 + (1 - sy0) * o;
+            const left = sf.end.left + (sf.start.left - sf.end.left) * (1 - o);
+            const top = sf.end.top + (sf.start.top - sf.end.top) * (1 - o);
+            const frame = { offset: o, easing: "linear",
+                transform: "translate3d(" + (left - sf.end.left) + "px," + (top - sf.end.top) + "px,0) scale(" + sx + "," + sy + ")" };
+            if (o === 0) {
+                frame.backgroundColor = sf.paint.fromColor;
+                frame.borderRadius = sf.paint.fromRadius;
+            } else if (o === .12 || o === .22) {
+                frame.backgroundColor = sf.paint.surface;
+            } else if (o === 1) {
+                frame.backgroundColor = sf.paint.toColor;
+                frame.borderRadius = sf.paint.toRadius;
+            }
+            outer.push(frame);
+            const qx = (sf.fromGlyph.x + (sf.toGlyph.x - sf.fromGlyph.x) * o - left - sf.ax) / sx - sf.v0x;
+            const qy = (sf.fromGlyph.y + (sf.toGlyph.y - sf.fromGlyph.y) * o - top - sf.ay) / sy - sf.v0y;
+            inner.push({ offset: o, easing: "linear",
+                transform: "translate3d(" + qx + "px," + qy + "px,0) scale(" + (1 / sx) + "," + (1 / sy) + ")" });
+        }
+        return { outer, inner };
+    }
+    function launchShortTransformFlight(job, target, style, current) {
+        const layer = job.layer, cfg = PROFILES[job.profile], preview = layer.firstElementChild;
+        const textEl = job.draftText?.parentElement;
+        if (!preview || !textEl || !job.draftText?.isConnected || job.rect.preview.clipped ||
+            typeof layer.animate !== "function" || typeof preview.animate !== "function") return false;
+        job.liftAnimation?.cancel();
+        job.liftAnimation = null;
+        const srcStyle = job.sourceSnap?.style || {};
+        if (srcStyle.fontFamily !== style.fontFamily || srcStyle.fontSize !== style.fontSize ||
+            srcStyle.fontWeight !== style.fontWeight) return false;
+        const endPreview = flightRect(job, target);
+        if (!validRect(endPreview) || (job.scroll && (endPreview.crop > 0 || job.rect.preview.offset > 0))) return false;
+        let targetText = null;
+        if (doc.createTreeWalker) targetText = doc.createTreeWalker(target, view.NodeFilter?.SHOW_TEXT ?? 4).nextNode();
+        if (!targetText) return false;
+        const contentWidth = Math.max(1, endPreview.width - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0));
+        const srcRange = doc.createRange();
+        srcRange.selectNodeContents(job.draftText);
+        const srcRect = srcRange.getBoundingClientRect(), srcCount = srcRange.getClientRects().length;
+        const dstRange = doc.createRange();
+        dstRange.selectNodeContents(targetText);
+        const dstCount = dstRange.getClientRects().length;
+        const prevLayerCss = layer.style.cssText, prevPreviewCss = preview.style.cssText, prevTextCss = textEl.style.cssText;
+        // Trial line count at the bubble's content width. If wrapping differs,
+        // fall back to the reflow-once path rather than distorting line breaks.
+        Object.assign(preview.style, { position: "absolute", left: "0px", top: "0px", width: contentWidth + "px",
+            height: "auto", padding: "0px", margin: "0px", overflow: "visible", boxSizing: "border-box" });
+        textEl.style.width = contentWidth + "px";
+        layer.style.transform = "none";
+        preview.style.transform = "none";
+        const fittedCount = (() => { const r = doc.createRange(); r.selectNodeContents(job.draftText); return r.getClientRects().length; })();
+        if (!srcCount || srcCount !== dstCount || fittedCount !== srcCount) {
+            layer.style.cssText = prevLayerCss;
+            preview.style.cssText = prevPreviewCss;
+            textEl.style.cssText = prevTextCss;
+            return false;
+        }
+        const originBox = layer.getBoundingClientRect();
+        // Collapse the cleared editor in one pass now instead of animating
+        // minHeight over every frame of the flight.
+        if (job.editorHeight) {
+            job.editorHeight.cancel();
+            job.editorHeight = null;
+        }
+        const endBox = flightRect(job, target), r0 = target.getBoundingClientRect();
+        if (!validRect(endBox)) {
+            layer.style.cssText = prevLayerCss;
+            preview.style.cssText = prevPreviewCss;
+            textEl.style.cssText = prevTextCss;
+            return false;
+        }
+        const dstRect = dstRange.getBoundingClientRect();
+        styleFlightBubble(layer, endBox, style);
+        Object.assign(layer.style, { maxWidth: "none", border: style.border, boxShadow: shadow(style.boxShadow),
+            backdropFilter: "none", transformOrigin: "0 0", transform: "none", willChange: "transform" });
+        Object.assign(preview.style, { position: "absolute", left: "0px", top: "0px", width: contentWidth + "px",
+            height: endBox.height + "px", padding: "0px", margin: "0px", overflow: "visible",
+            boxSizing: "border-box", flexShrink: "0", transformOrigin: "0 0", transform: "none", willChange: "transform" });
+        const pb = preview.getBoundingClientRect(), lb = layer.getBoundingClientRect();
+        const gr = (() => { const range = doc.createRange(); range.selectNodeContents(job.draftText); return range.getBoundingClientRect(); })();
+        const start = { left: originBox.left, top: originBox.top, width: originBox.width, height: originBox.height };
+        const end = { left: endBox.left, top: endBox.top, width: endBox.width, height: endBox.height };
+        const sf = {
+            start, end,
+            fromGlyph: { x: srcRect.left, y: srcRect.top },
+            toGlyph: { x: endBox.left + (dstRect.left - r0.left), y: endBox.top + (dstRect.top - r0.top) },
+            v0x: pb.left - lb.left, v0y: pb.top - lb.top, ax: gr.left - pb.left, ay: gr.top - pb.top,
+            offsets: shortFlightOffsets(start.width / end.width, start.height / end.height),
+            paint: { fromColor: current.backgroundColor, fromRadius: current.borderRadius,
+                surface: job.rect.surface || "Canvas", toColor: style.backgroundColor, toRadius: style.borderRadius }
+        };
+        const flight = cfg.minFlightMs;
+        const timing = { duration: flight, easing: cfg.easing, fill: "forwards" };
+        const frames = shortFlightFrames(sf);
+        const animation = layer.animate(frames.outer, timing);
+        const innerAnimation = preview.animate(frames.inner, timing);
+        sf.innerAnimation = track(job, innerAnimation);
+        layer.dataset.dshSendMotion = "transform";
+        job.shortFlight = sf;
+        job.destination = { left: end.left, top: end.top, height: end.height };
+        job.flightEnd = { ...end };
+        job.wrapAt = cfg.wrapAt;
+        job.finalText = null;
+        finishFlight(job, animation, flight);
+        return true;
+    }
+    function followShortFlight(job, rect) {
+        const sf = job.shortFlight;
+        if (!sf || !sf.innerAnimation || !job.animation) return;
+        const prev = sf.end;
+        if (Math.abs(rect.left - prev.left) <= .5 && Math.abs(rect.top - prev.top) <= .5 &&
+            Math.abs(rect.width - prev.width) <= .5 && Math.abs(rect.height - prev.height) <= .5) return;
+        sf.toGlyph = { x: sf.toGlyph.x + (rect.left - prev.left), y: sf.toGlyph.y + (rect.top - prev.top) };
+        sf.end = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+        job.layer.style.left = rect.left + "px";
+        job.layer.style.top = rect.top + "px";
+        job.layer.style.width = rect.width + "px";
+        job.layer.style.height = rect.height + "px";
+        job.destination = { left: rect.left, top: rect.top, height: rect.height };
+        const frames = shortFlightFrames(sf);
+        job.animation.effect.setKeyframes(frames.outer);
+        sf.innerAnimation.effect.setKeyframes(frames.inner);
+    }
     function animateCardFlight(job, target) {
         const layer = job.layer, cfg = PROFILES[job.profile];
         const start = layer.getBoundingClientRect(), end = flightRect(job, target);
@@ -851,6 +999,7 @@ function createTavernSendMotion(view) {
             }
             job.liftAnimation?.cancel();
         }
+        if (job.rect.preview && launchShortTransformFlight(job, target, style, current)) return;
         job.destination = { left: end.left, top: end.top, height: end.height };
         job.flightEnd = end;
         job.wrapAt = cfg.wrapAt;
@@ -1221,7 +1370,8 @@ function createTavernSendMotion(view) {
                 takeTarget(job, next);
                 if (job.phase === "flight" && job.layer && job.target) {
                     const r = flightRect(job, job.target);
-                    if (job.scroll && validRect(r)) followDesktopRow(job, r);
+                    if (job.shortFlight && validRect(r)) followShortFlight(job, r);
+                    else if (job.scroll && validRect(r)) followDesktopRow(job, r);
                     else if (validRect(r)) {
                         // Early scroll corrections should move the destination,
                         // not yank the bubble away from the input field.

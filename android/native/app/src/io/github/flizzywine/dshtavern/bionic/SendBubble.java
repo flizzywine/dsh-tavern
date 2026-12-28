@@ -133,7 +133,7 @@ final class SendBubble extends View {
             if (moving && p >= 1) finish();
         });
         animator.setStartDelay(clipped ? 110 : 60);
-        animator.setDuration(clipped ? 250 : 420);
+        animator.setDuration(clipped ? 250 : 240);
         animator.start();
         web.postDelayed(timeout, 3000);
     }
@@ -179,7 +179,7 @@ final class SendBubble extends View {
         animator.setInterpolator(new PathInterpolator(.28f, .04f, .22f, 1f));
         // A fast page can provide the row before the 110 ms dialog fade ends.
         animator.setStartDelay(scheduled ? 0 : Math.max(0, createdAt + 110 - android.os.SystemClock.uptimeMillis()));
-        long travelMs = expand ? 170 : 420;
+        long travelMs = expand ? 170 : 240;
         if (scheduled) travelMs = Math.max(1, Math.min(250, data.optInt("travelMs", 150)));
         animator.setDuration(travelMs);
         animator.start();
