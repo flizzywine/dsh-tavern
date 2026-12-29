@@ -6,6 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from './fixtures/client-vm.mjs'
+import { isPreviewHost } from '../tavern-plugin/lib/domain/host-compatibility.js'
 import {
   CHAT_UI_MODULE_ID,
   SETTINGS_MODELS_UI_MODULE_ID,
@@ -117,6 +118,25 @@ test('chat-tool-reply-stream: matches both 0.2/0.3 (with isTokenDelta) and 0.4.0
   let state023 = runtime023.initialState(1, 1)
   state023 = runtime023.updateChunk(state023, { type: 'tool-call-delta', index: 0, id: 'c0', name: 'submit_story', argumentsDelta: '{"content":"ok"}' }, 1, 50)
   assert.deepEqual(runtime023.compactBlocks(state023.blocks), [{ kind: 'text', text: 'ok' }])
+})
+
+test('真实预览宿主的聊天和模型设置补丁匹配当前构建，重复应用保持原文', t => {
+  if (!process.env.DSH_BOOT_MODULE) return t.skip('需要 DSH 运行时')
+  const host = createRequire(process.env.DSH_BOOT_MODULE)
+  const { version } = host('@deepseek-ai/dsh-app-boot/package.json')
+  if (!isPreviewHost(version)) return t.skip('需要预览版 DSH')
+  for (const [name, patch] of [
+    ['@deepseek-ai/dsh-client-ui-chat', patchToolReplyStreamChatSource],
+    ['@deepseek-ai/dsh-client-ui-settings-models', patchSettingsModelsSource],
+  ]) {
+    const dir = path.dirname(host.resolve(name + '/package.json'))
+    const source = readFileSync(path.join(dir, 'lib', 'client.js'), 'utf8')
+    const first = patch(source)
+    assert.ok(['applied', 'patched'].includes(first.status), name + ' ' + version)
+    const second = patch(first.text)
+    assert.equal(second.status, 'patched', name)
+    assert.equal(second.text, first.text, name)
+  }
 })
 
 test('settings-models-endpoints: domain module & bin CLI disk patcher share transform and are idempotent on 0.4.0-alpha.1', t => {
