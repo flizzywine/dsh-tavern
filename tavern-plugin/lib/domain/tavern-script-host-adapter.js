@@ -723,7 +723,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     return tavernHelperWorldbookVersion(entries, [worldbookWriteKey(record), record.generation])
   }
 
-  async function worldbookRecord(sessionId, requestedName, template = false, suppliedChat, readOnly = false) {
+  async function worldbookRecord(sessionId, requestedName, { template = false, suppliedChat, readOnly = false, allowNamedAuxiliary = false } = {}) {
     const transaction = settlement.worldbookDraft(sessionId)
     const draft = transaction?.draft
     const selected = readOnly && !suppliedChat && !draft && await options.resolveChatSlice?.(sessionId, [], 'settlement')
@@ -736,6 +736,16 @@ export function createTavernScriptHostAdapter(options = {}) {
     const record = await options.worldBooks.bound(chat.cardPath, card, chat)
     if (record === null) throw Object.assign(new Error('当前人物卡没有绑定世界书'), { code: 'WORLDBOOK_NOT_BOUND' })
     if (name !== '' && name !== 'current' && name !== str(record.view.displayName)) {
+      // The merged name still selects the full book. A standalone auxiliary
+      // has its own version and must bypass the merged write cache.
+      if (allowNamedAuxiliary && !template && !chat.chatWorldbookSource && chat.openingWorldbookSnapshot?.version !== 1 && options.worldBooks.get) {
+        const { binding } = await currentWorldbookBinding(chat, card)
+        const source = binding?.kind === 'multiple' ? uniqueBoundWorldbookSource(binding, name) : undefined
+        if (source?.kind === 'standalone') {
+          const auxiliary = await options.worldBooks.get(source, { includeGeneration: true })
+          return { chat, record: auxiliary, transaction, sessionId, named: true }
+        }
+      }
       throw Object.assign(new Error('当前兼容层只能访问人物卡绑定的世界书: ' + name), { code: 'WORLDBOOK_NOT_BOUND' })
     }
     const written = transaction ? undefined : writtenWorldbooks.get(str(sessionId))
@@ -784,7 +794,7 @@ export function createTavernScriptHostAdapter(options = {}) {
   }
 
   async function getWorldbook(sessionId, name, template = false, knownVersion) {
-    const resolved = await worldbookRecord(sessionId, name, template, undefined, true)
+    const resolved = await worldbookRecord(sessionId, name, { template, readOnly: true, allowNamedAuxiliary: true })
     const version = scriptWorldbookVersion(resolved.record)
     const worldbook = projectTavernHelperWorldbook(resolved.record.view)
     if (knownVersion !== undefined && knownVersion === version) return { worldbook: { name: worldbook.name, version, unchanged: true }, ...(resolved.named ? { named: true } : {}) }
@@ -793,7 +803,7 @@ export function createTavernScriptHostAdapter(options = {}) {
 
   async function writeWorldbook(sessionId, name, template, requestedFrom) {
     let before
-    const { resolved, updated, changed } = await mutateBoundWorldbook(sessionId, () => worldbookRecord(sessionId, name, template), (latest, current) => {
+    const { resolved, updated, changed } = await mutateBoundWorldbook(sessionId, () => worldbookRecord(sessionId, name, { template, allowNamedAuxiliary: true }), (latest, current) => {
       // Keep plugin projections in the read contract, but apply the actual
       // operations to the current document read by the resource queue.
       before = projectTavernHelperWorldbook(latest.record.view).entries
@@ -911,8 +921,24 @@ export function createTavernScriptHostAdapter(options = {}) {
     })
   }
 
-  async function currentWorldbookBinding(chat) {
-    const card = await options.readCard(chat)
+  function boundWorldbookSourcesByName(binding, name) {
+    const sources = new Map()
+    for (const book of worldbookBindingBooks(binding)) {
+      if (str(book.name).trim() !== name) continue
+      const key = worldbookSourceKey(book.source)
+      if (key && !sources.has(key)) sources.set(key, book.source)
+    }
+    return sources
+  }
+
+  function uniqueBoundWorldbookSource(binding, name) {
+    const sources = boundWorldbookSourcesByName(binding, name)
+    if (sources.size > 1) throw new Error('世界书名称不唯一: ' + name)
+    return sources.values().next().value
+  }
+
+  async function currentWorldbookBinding(chat, suppliedCard) {
+    const card = suppliedCard ?? await options.readCard(chat)
     const binding = typeof options.worldBooks.binding === 'function'
       ? await options.worldBooks.binding(chat.cardPath, { card }).catch(() => null)
       : null
@@ -1071,9 +1097,8 @@ export function createTavernScriptHostAdapter(options = {}) {
     if (owned?.view?.displayName === name) return owned
     if (!chat.chatWorldbookSource || chat.openingWorldbookSnapshot?.version === 1) return null
     const { binding } = await currentWorldbookBinding(chat)
-    const matches = worldbookBindingBooks(binding).filter(book => book.name === name)
-    if (matches.length > 1) throw new Error("世界书名称不唯一: " + name)
-    return matches.length ? await options.worldBooks.get(matches[0].source, { includeGeneration: true }) : null
+    const source = uniqueBoundWorldbookSource(binding, name)
+    return source ? await options.worldBooks.get(source, { includeGeneration: true }) : null
   }
 
   async function resolveStWorldInfoRecord(sessionId, name, readOnly = true) {
@@ -1094,7 +1119,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
     if (!directNamed) {
       try {
-        const resolved = await worldbookRecord(sessionId, name, false, undefined, readOnly)
+        const resolved = await worldbookRecord(sessionId, name, { readOnly })
         const binding = await currentWorldbookBinding(resolved.chat)
         const document = await exportBoundWorldbook(resolved.record)
         return {
@@ -1119,23 +1144,15 @@ export function createTavernScriptHostAdapter(options = {}) {
     const sameNamed = (await listAllWorldbooks()).filter(book =>
       str(book?.name || book?.displayName).trim() === key)
     if (sameNamed.length > 1) throw new Error('世界书名称不唯一，请重新绑定或重新读取后再保存: ' + key)
-    const candidates = []
-    const seen = new Set()
-    const addCandidate = source => {
-      const identity = worldbookSourceKey(source)
-      if (!identity || seen.has(identity)) return
-      seen.add(identity)
-      candidates.push(source)
-    }
-    for (const book of worldbookBindingBooks(binding)) {
-      if (str(book.name).trim() === key) addCandidate(book.source)
-    }
+    const candidates = boundWorldbookSourcesByName(binding, key)
     const tracked = compatNamedWorldbooks.get(key)
-    if (tracked) addCandidate(tracked)
-    if (candidates.length === 0) throw originalError
-    if (candidates.length > 1) throw new Error('世界书名称不唯一，请重新绑定或重新读取后再保存: ' + key)
+    const trackedKey = worldbookSourceKey(tracked)
+    if (trackedKey && !candidates.has(trackedKey)) candidates.set(trackedKey, tracked)
+    if (candidates.size === 0) throw originalError
+    if (candidates.size > 1) throw new Error('世界书名称不唯一，请重新绑定或重新读取后再保存: ' + key)
+    const source = candidates.values().next().value
     const loaded = typeof options.worldBooks.get === 'function'
-      ? await options.worldBooks.get(candidates[0], { includeGeneration: true }).catch(() => null)
+      ? await options.worldBooks.get(source, { includeGeneration: true }).catch(() => null)
       : null
     if (!loaded?.source || !loaded?.view) throw originalError
     const record = loaded
@@ -1768,7 +1785,7 @@ export function createTavernScriptHostAdapter(options = {}) {
       } catch {}
     }
     try {
-      const resolved = await worldbookRecord(sessionId, 'current', false, chat)
+      const resolved = await worldbookRecord(sessionId, 'current', { suppliedChat: chat })
       projected.worldbook = projectTavernHelperWorldbook(resolved.record.view)
     } catch {}
     return projected
