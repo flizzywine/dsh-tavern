@@ -1,15 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import os from 'node:os'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 import { CHAT_TURN_USAGE_TIMING_MARKER, patchTurnUsageTimingChatSource } from '../tavern-plugin/lib/domain/chat-turn-usage-timing.js'
 import { chatAnswerBootScript } from '../tavern-plugin/lib/domain/chat-answer-boot-patch.js'
-
-const realChatClientPath = path.join(os.homedir(), '.dsh-tavern/runtime/lib/node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js')
-let realChatClient = ''
-try { realChatClient = readFileSync(realChatClientPath, 'utf8') } catch {}
 
 const fixtureSource = `
 const react_jsx_runtime = {
@@ -122,11 +118,50 @@ test('页面引导补丁会串联应用本轮用量计时补丁', () => {
   assert.ok(String(context.reg.factory).includes(CHAT_TURN_USAGE_TIMING_MARKER))
 })
 
-test('补丁可匹配真实宿主 dsh-client-ui-chat 包', { skip: !realChatClient && '需要本地已安装的 dsh-tavern 运行时' }, () => {
+test('rc.2 已写入旧计时补丁时恢复步骤列表，并保留宿主的分支条件', () => {
+  const stale = `${CHAT_TURN_USAGE_TIMING_MARKER}
+    function tailData(context) {
+      const turn = context.turn;
+      const closing = turn.steps.map(step => step.data).sort((a,b) => a.seq-b.seq).findLast(hasText) ?? null;
+      return { closing, branchUnavailable: closing === null || context.interrupted, finalized };
+    }
+    return tailData;`
+  const repaired = patchTurnUsageTimingChatSource(stale)
+  assert.equal(repaired.status, 'applied')
+  const tailData = new Function('hasText', repaired.text)(node => Boolean(node.text))
+  const turn = { steps: [{ data: { seq: 2 } }, { data: { seq: 1, text: '正文' } }] }
+  const result = tailData({ turn, interrupted: false })
+  assert.deepEqual(result.finalized.map(step => step.seq), [1, 2])
+  assert.equal(result.closing.text, '正文')
+  assert.equal(result.branchUnavailable, false)
+  assert.equal(tailData({ turn, interrupted: true }).branchUnavailable, true)
+  assert.equal(patchTurnUsageTimingChatSource(repaired.text).status, 'patched')
+})
+
+test('真实宿主回合结束时，计时取第一步，分支取最后一条正文', { skip: !process.env.DSH_BOOT_MODULE }, () => {
+  const host = createRequire(process.env.DSH_BOOT_MODULE)
+  const dir = path.dirname(host.resolve('@deepseek-ai/dsh-client-ui-chat/package.json'))
+  const realChatClient = readFileSync(path.join(dir, 'lib', 'client.js'), 'utf8')
   const res = patchTurnUsageTimingChatSource(realChatClient)
   assert.ok(res.status === 'applied' || res.status === 'patched', `unexpected status: ${res.status}`)
   assert.ok(res.text.includes(CHAT_TURN_USAGE_TIMING_MARKER))
   assert.doesNotThrow(() => new Function(res.text))
+  assert.equal(patchTurnUsageTimingChatSource(res.text).status, 'patched')
+
+  // A missing local in the injected call only throws when a turn actually closes.
+  const timing = res.text.slice(res.text.indexOf('function tavernAttachTurnTiming('), res.text.indexOf('function tavernTurnTimingLabels('))
+  const tail = res.text.slice(res.text.indexOf('function tailData('), res.text.indexOf('const turnTailDefinition='))
+  const tailData = new Function('turnLocation', 'hasText', 'isSessionEvent', 'deriveTurnTokenUsage',
+    timing + tail + ';return tailData')(context => context.turn, () => true, () => true, () => ({ totalTokens: 12 }))
+  const step = (seq, delay) => ({ data: new Map([['assistant-step', {
+    finalNode: { seq, timing: { stepStartTime: 1000, firstTokenTime: 1000 + delay } },
+  }]]) })
+  const end = { event: { type: 'turn/end', time: 3000, data: { turn: 1, reason: { kind: 'stop' } } } }
+  const context = { matches: [end], turn: { start: { time: 1000 }, steps: [step(3, 400), step(1, 200)] } }
+  const result = tailData({ ...context, start: { event: { type: 'turn/start' } } })
+  assert.equal(result.closing.finalNode.seq, 3)
+  assert.equal(result.tokenUsage.tavernTtftMs, 200)
+  assert.equal(tailData(context).tavernUsageTiming.tavernTotalDurationMs, 2000)
 })
 
 test('详细模式缺少整轮统计时仍可打开用量浮层，保留已知计时并兼容旧补丁', () => {
