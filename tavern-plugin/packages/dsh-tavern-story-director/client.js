@@ -128,9 +128,9 @@ window.__ModuleLoader__.load({
         if (!inserting || disabled || pending.length >= queueLimit) return
         const text = inserting.text.trim()
         if (!text) return
-        const next = pending.slice()
+        const next = inserting.queue.pending.slice()
         next.splice(inserting.index, 0, text)
-        if (await onSave(next)) setInserting(null)
+        if (await onSave(next, inserting.queue)) setInserting(null)
       }
 
       async function saveEdit(event) {
@@ -138,8 +138,8 @@ window.__ModuleLoader__.load({
         if (!editing || disabled) return
         const text = editing.text.trim()
         if (!text) return
-        const next = pending.map((item, idx) => idx === editing.index ? text : item)
-        if (await onSave(next)) setEditing(null)
+        const next = editing.queue.pending.map((item, idx) => idx === editing.index ? text : item)
+        if (await onSave(next, editing.queue)) setEditing(null)
       }
 
       async function moveEntry(index, delta) {
@@ -226,11 +226,11 @@ window.__ModuleLoader__.load({
                         type: 'button', className: 'tavern-director-guide-button',
                         title: index === 0 ? (globalThis.__dshTavernT?.("storyDirectorClient.2feece82") ?? "插入到队头") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyDirectorClient.6e2baa7d", { p0: index + 1 }) : (`插入到第 ${index + 1} 条之前`)),
                         disabled: disabled || pending.length >= queueLimit,
-                        onClick: () => { setEditing(null); setInserting({ index, text: '' }) }
+                        onClick: () => { setEditing(null); setInserting({ index, text: '', queue }) }
                       }, (globalThis.__dshTavernT?.("storyDirectorClient.27ec2d53") ?? "前插")),
                       h('button', {
                         type: 'button', className: 'tavern-director-guide-button',
-                        disabled, onClick: () => { setInserting(null); setEditing({ index, text: item }) }
+                        disabled, onClick: () => { setInserting(null); setEditing({ index, text: item, queue }) }
                       }, (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑")),
                       h('button', {
                         type: 'button', className: 'tavern-director-guide-button',
@@ -478,11 +478,12 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function saveQueue(items) {
+      async function saveQueue(items, basis = queue) {
         setError('')
         setSwitching(true)
         try {
-          const next = await ui.callHost(plugin + '/set-queue', { gameId, items, used: queue.usedCount ?? queue.used.length })
+          const next = await ui.callHost(plugin + '/set-queue', { gameId, items, used: basis.usedCount ?? basis.used.length,
+            expectedQueue: { pending: basis.pending, currentTurn: basis.currentTurn } })
           applyResponse(next)
           return true
         } catch (failure) {

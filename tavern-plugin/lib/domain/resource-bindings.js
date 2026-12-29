@@ -282,6 +282,10 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
   async function bindWorldBooks(cardPath, sources, transaction) {
     const card = normalizeResourcePath(cardPath, 'card')
     if (!await exists(absolute(card))) throw new Error('人物卡不存在: ' + card)
+    if (typeof sources === 'function') {
+      sources = await sources()
+      if (sources === undefined) return await worldBookBindingForCard(card)
+    }
     if (!Array.isArray(sources)) throw new Error('世界书绑定需要有序列表')
     const normalized = []
     const seen = new Set()

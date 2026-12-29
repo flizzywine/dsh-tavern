@@ -89,8 +89,13 @@ try {
   const beforeRefresh = await journal.read('current')
   assert.match(beforeRefresh.cardContextSnapshot, /First entry/)
   await editLibraryEntry('First', 'Native auxiliary edit')
-  await host.rpc('getSession', { sessionId: 'game' })
+  const primaryFile = join(root, 'resources', cardPath)
+  const originalPrimary = await readFile(primaryFile)
+  await editLibraryEntry('Primary', 'Library primary edit awaiting explicit sync')
+  const partial = await host.rpc('getSession', { sessionId: 'game' })
+  assert.equal(partial.view.cardUpdate.worldbookSyncRequired, true)
   const refreshed = await journal.read('current')
+  assert.equal(refreshed.worldbookLibraryDigest, beforeRefresh.worldbookLibraryDigest)
   assert.deepEqual({
     entries: await contents('game'),
     hasNewConstant: refreshed.cardContextSnapshot.includes('Native auxiliary edit'),
@@ -105,6 +110,9 @@ try {
   assert.equal(pinned.view.cardUpdate.worldbookSyncRequired, true)
   assert.equal(pinned.view.cardUpdate.autoReloading, false)
   assert.deepEqual(await contents('pinned'), ['Primary entry'])
+  await writeFile(primaryFile, originalPrimary)
+  const recovered = await host.rpc('getSession', { sessionId: 'game' })
+  assert.equal(recovered.view.cardUpdate.worldbookChanged, false, JSON.stringify(recovered.view.cardUpdate))
   await bind(await settings(), ['First'])
   assert.deepEqual(await contents('unpinned'), ['Native auxiliary edit', 'Primary entry'])
   assert.deepEqual(await contents('other'), ['Primary entry'])

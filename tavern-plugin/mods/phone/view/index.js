@@ -247,13 +247,13 @@
     }
     const gameText=$('game-text'),gameSend=$('game-send');
     const drafts=new Map();
-    let gamePending=null,draftFor=null,pendingDraft=null;
+    let gamePending=null,draftFor=null,pendingDraft=null,gameRequestId=0;
     function gameAction(kind) {
         const thread=shownThread();
         if(!source?.game || !thread || thread.disabledReason || source.busy || gamePending)return;
         const text=gameText.value.trim();
         if(kind==='send' && !text)return;
-        pendingDraft=draftFor;gamePending={kind,to:thread.id};$('game-error').textContent='';
+        pendingDraft=draftFor;gamePending={kind,to:thread.id,requestId:++gameRequestId};$('game-error').textContent='';
         send('phone.game',{...gamePending,gameKey:source.gameKey,...(kind==='send'?{text}:{})});render();
     }
     gameSend.onclick=()=>gameAction('send');gameText.oninput=()=>{gameSend.disabled=!gameText.value.trim() || !!gamePending || source?.busy;};
@@ -1239,7 +1239,7 @@
         else if(value.type==='update')render();
         else if(value.type==='settings'){settings=value.settings || {};settingAssets=value.settingAssets || {};appearance();if(source)render();if(call)renderCall();}
         else if(value.type==='phone.config'){config=value.config || null;configSerial++;photos.update(config);if(config?.status==='idle' && (app==='settings' || app==='photos'))ask('load').catch(()=>{});renderPrefs();if(detail)renderDetail();appearance();}
-        else if(value.type==='phone.game.result' && gamePending && gamePending.to===value.to){
+        else if(value.type==='phone.game.result' && gamePending && gamePending.requestId===value.requestId && gamePending.to===value.to){
             if(value.ok && gamePending.kind==='send')drafts.delete(pendingDraft);
             if(pendingDraft===draftFor){if(value.ok && gamePending.kind==='send')gameText.value='';if(!value.ok)$('game-error').textContent='操作未完成，请再试一次';}
             gamePending=null;render();

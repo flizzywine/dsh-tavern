@@ -53,6 +53,44 @@ test('background slots follow global defaults only for games without their own m
   assert.deepEqual(await resolve('independent'),story)
 })
 
+for (const [reason, change] of [
+  ['同字节正文的新生成操作', chat => {
+    const operations = chat.timeline.operations
+    const current = Object.values(operations).findLast(op => op.kind === 'body')
+    operations.replacement = { ...current, id: 'replacement' }
+  }],
+  ['同一轮换分支', chat => { chat.timeline.branchId = 'new-branch' }],
+  ['待重导轮已删除', chat => { chat.messages = [] }],
+  ['前台已推进到下一轮', chat => { chat.messages.push({ role:'assistant', turn:2, text:'下一轮' }) }]
+]) {
+  test('舞台重导在提交前拒绝重置' + reason, async t => {
+    let expected
+    const f = await fixture(() => assert.fail('旧请求不能发起新导演任务'), {
+      async beforeReset(store) {
+        expected = await store.updateChat('chat', chat => {
+          change(chat)
+          const current = chat.messages.find(message => message.role === 'assistant')
+          if (current) current.stageDirectionAssetPacks = { keep: true }
+          return chat
+        })
+      }
+    })
+    t.after(() => f.dispose())
+    await assert.rejects(f.director.retry(f.read(), 1, { regenerate:true }), { code:'REVISION_CONFLICT' })
+    assert.deepEqual(f.read(), expected)
+  })
+}
+
+test('舞台重导成功重置后换了分支，旧请求不会开始新分支的导演', async t => {
+  const f = await fixture(() => assert.fail('旧请求不能发起新导演任务'))
+  t.after(() => f.dispose())
+  const reset = await f.director.retry(f.read(), 1, { regenerate:true })
+  assert.equal(reset.generation, 1)
+  f.branch()
+  await assert.rejects(f.director.get(reset.chat, 1, null, { generate:true, retry:true }), { code:'REVISION_CONFLICT' })
+  assert.equal(f.calls.length, 0)
+})
+
 const text = Array.from({length:7}, (_, i) => `Synthetic paragraph ${i + 1}.`).join('\n\n')
 
 test('the windows of one round share one conversation, closed once the round settles; the next round opens its own', async t => {

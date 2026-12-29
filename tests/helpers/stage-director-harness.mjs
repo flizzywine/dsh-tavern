@@ -12,7 +12,7 @@ export const deferred = () => {let resolve; const promise = new Promise(r => {re
 export const answer = {sequence:1, through:2, done:true, beats:[{at:1,ops:[{op:"scene.set", background:{packId:PACK_ID,kind:'backgrounds',assetId:'classroom'}, time:'day'}]},{at:2,ops:[{op:"scene.set", background:{packId:PACK_ID,kind:'backgrounds',assetId:'classroom'}, time:'dusk'}]}]}
 export const GREETINGS = ['Synthetic greeting.\n\nSynthetic hello.', 'Alternate greeting.']
 // `greeting` starts the chat with a card greeting (turn 1) instead of a directed reply.
-export async function fixture(model, {bound = true, tts, getBinding, greeting = false, extension = stageEnabledExtension(cardExtension()), sessionId = 'session', paragraphParts, bodyForTurn, timedWidgets = false, configurePack, engineValues = {}, selection, foreground, judge, mods, log, openConversation} = {}) {
+export async function fixture(model, {bound = true, tts, getBinding, greeting = false, extension = stageEnabledExtension(cardExtension()), sessionId = 'session', paragraphParts, bodyForTurn, timedWidgets = false, configurePack, engineValues = {}, selection, foreground, judge, mods, log, openConversation, beforeReset} = {}) {
   const pack = await syntheticPack(), packListeners = new Set(), engineListeners = new Set(), effects = []
   // new-schema tests author figures explicitly without changing legacy-record fixtures.
   configurePack?.(pack)
@@ -51,7 +51,16 @@ export async function fixture(model, {bound = true, tts, getBinding, greeting = 
     updateChat:store.updateChat, readChat:store.readChat,
     publish:event => signals.publish(event.sessionId,event), readTaskChat:store.readChat,
     writeMessage:async (_id,index,mutate) => {const next = clone(chat); if (!next.messages[index]) return false; mutate(next.messages[index]); chat = next; director?.observe(chat); return true}, /* the director runs on the chat model (foreground) */ foreground:foreground || (async () => ({provider:'fake',model:'fake'})),
-    resetTask:async (_chat,turn,{regenerate,imageReplay}) => {const message=chat.messages.find(message=>message.turn===turn);message.stageDirectionGeneration = (message.stageDirectionGeneration || 0) + 1; delete message.stageDirectionAssetPacksDraft; if (imageReplay) message.stageDirectionAssetPacksDraft = {imageReplay}; delete message.stageDirectionAssetPacksFailure; if(regenerate) delete message.stageDirectionAssetPacks; return clone(chat)},
+    resetTask:async (_chat,turn,{regenerate,imageReplay,assertCurrent}) => {
+      await beforeReset?.(store)
+      const message = assertCurrent ? assertCurrent(chat) : chat.messages.find(message => message.turn === turn)
+      message.stageDirectionGeneration = (message.stageDirectionGeneration || 0) + 1
+      delete message.stageDirectionAssetPacksDraft
+      if (imageReplay) message.stageDirectionAssetPacksDraft = {imageReplay}
+      delete message.stageDirectionAssetPacksFailure
+      if (regenerate) delete message.stageDirectionAssetPacks
+      return clone(chat)
+    },
     runAgent:async request => {calls.push(request); await model(modelRequest(request))}})
   return {director,signals,tasks,calls,assets,services,workspace,engineSettings,ctx, store, read:() => clone(chat), reads:() => reads,
     // stream tests exercise an actually running body operation before commit.

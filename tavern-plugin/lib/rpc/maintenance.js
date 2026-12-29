@@ -293,7 +293,8 @@ export function createMaintenanceHandlers(deps) {
       return await getLinkedPlayChatState(args && args.sessionId)
     },
     async setLinkedPlayChatGuideQueue(args) {
-      return await setLinkedPlayChatGuideQueue(args && args.sessionId, args && args.items, { expectedUsed: args && args.expectedUsed })
+      return await setLinkedPlayChatGuideQueue(args?.sessionId, args?.items, { expectedUsed: args?.expectedUsed,
+        expectedQueue: args?.expectedQueue, expectedSessionId: args?.expectedSessionId })
     },
     async captureDisplayRuntime(args) {
       return await displayRuntimeCaptures.capture(args && args.sessionId, args && args.turn, args && args.partIndex, args && args.runtime)

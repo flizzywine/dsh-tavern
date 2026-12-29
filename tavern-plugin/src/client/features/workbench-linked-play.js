@@ -29,9 +29,9 @@
 				if (!inserting || disabled || pending.length >= WORKBENCH_QUEUE_LIMIT) return;
 				const text = inserting.text.trim();
 				if (!text) return;
-				const next = pending.slice();
+				const next = inserting.queue.pending.slice();
 				next.splice(inserting.index, 0, text);
-				if (await props.onSave(next)) setInserting(null);
+				if (await props.onSave(next, inserting.queue)) setInserting(null);
 			}
 
 			async function saveEdit(event) {
@@ -39,8 +39,8 @@
 				if (!editing || disabled) return;
 				const text = editing.text.trim();
 				if (!text) return;
-				const next = pending.map(function (item, idx) { return idx === editing.index ? text : item; });
-				if (await props.onSave(next)) setEditing(null);
+				const next = editing.queue.pending.map(function (item, idx) { return idx === editing.index ? text : item; });
+				if (await props.onSave(next, editing.queue)) setEditing(null);
 			}
 
 			async function moveEntry(index, delta) {
@@ -100,7 +100,7 @@
 										h("textarea", {
 											value: inserting.text, rows: 2, maxLength: WORKBENCH_GUIDE_LIMIT, disabled: disabled,
 											placeholder: "输入要插入的 Guide…",
-											onChange: function (event) { setInserting({ index: inserting.index, text: event.currentTarget.value }); },
+											onChange: function (event) { setInserting({ ...inserting, text: event.currentTarget.value }); },
 											onKeyDown: function (event) {
 												if (event.key === "Escape") { event.preventDefault(); setInserting(null); }
 												else if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); void saveInsert(); }
@@ -116,13 +116,13 @@
 										!isEditing ? h("div", { className: "dsh-tavern-wb-queue-actions" },
 											h("button", { type: "button", className: "dsh-tavern-wb-queue-icon", title: "上移", disabled: disabled || index === 0, onClick: function () { void moveEntry(index, -1); } }, "↑"),
 											h("button", { type: "button", className: "dsh-tavern-wb-queue-icon", title: "下移", disabled: disabled || index === pending.length - 1, onClick: function () { void moveEntry(index, 1); } }, "↓"),
-											h("button", { type: "button", className: "dsh-tavern-wb-queue-icon", title: "在此前插入", disabled: disabled || pending.length >= WORKBENCH_QUEUE_LIMIT, onClick: function () { setEditing(null); setInserting({ index: index, text: "" }); } }, "+"),
-											h("button", { type: "button", className: "dsh-tavern-wb-queue-icon", title: "编辑", disabled: disabled, onClick: function () { setInserting(null); setEditing({ index: index, text: item }); } }, "编辑"),
+											h("button", { type: "button", className: "dsh-tavern-wb-queue-icon", title: "在此前插入", disabled: disabled || pending.length >= WORKBENCH_QUEUE_LIMIT, onClick: function () { setEditing(null); setInserting({ index: index, text: "", queue: queue }); } }, "+"),
+											h("button", { type: "button", className: "dsh-tavern-wb-queue-icon", title: "编辑", disabled: disabled, onClick: function () { setInserting(null); setEditing({ index: index, text: item, queue: queue }); } }, "编辑"),
 											h("button", { type: "button", className: "dsh-tavern-wb-queue-icon", title: "删除", disabled: disabled, onClick: function () { void removeEntry(index); } }, "×")) : null),
 									isEditing ? h("form", { className: "dsh-tavern-wb-queue-edit", onSubmit: saveEdit },
 										h("textarea", {
 											value: editing.text, rows: 2, maxLength: WORKBENCH_GUIDE_LIMIT, disabled: disabled,
-											onChange: function (event) { setEditing({ index: editing.index, text: event.currentTarget.value }); },
+											onChange: function (event) { setEditing({ ...editing, text: event.currentTarget.value }); },
 											onKeyDown: function (event) {
 												if (event.key === "Escape") { event.preventDefault(); setEditing(null); }
 												else if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); void saveEdit(); }
@@ -228,7 +228,7 @@
 				}
 			}
 
-			async function saveGuideQueue(items) {
+			async function saveGuideQueue(items, basis = state.guideQueue) {
 				if (busy) return false;
 				setBusy(true);
 				setError("");
@@ -236,7 +236,9 @@
 					const result = await rpc("setLinkedPlayChatGuideQueue", {
 						sessionId: sessionId,
 						items: items,
-						expectedUsed: state.guideQueue ? state.guideQueue.usedCount : undefined
+						expectedUsed: basis?.usedCount,
+						expectedQueue: basis ? { pending: basis.pending, currentTurn: basis.currentTurn } : undefined,
+						expectedSessionId: state.linked?.sessionId
 					}, sessionId);
 					setState({
 						linked: (result && result.linked) || state.linked,
