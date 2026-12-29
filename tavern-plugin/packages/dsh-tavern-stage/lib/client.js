@@ -351,6 +351,9 @@ void main(void) {
         // a painted shadow is richer, not greyer: chroma grows as the light dims the colour (a plain darkening read as dirt)
         float before = dot(albedo, W), after = dot(lit, W);
         lit = max(vec3(after) + (lit - vec3(after)) * (1.0 + 0.4 * clamp(1.0 - after / max(before, 1e-4), 0.0, 1.0)), 0.0);
+        // A tinted channel can overflow on white highlights first, making them darker than their base
+        // after normalization. Ease back toward the paint only where both paint and scene stay bright.
+        lit = mix(lit, albedo, 0.82 * smoothstep(0.65, 0.93, before) * smoothstep(0.72, 0.92, after));
         lit /= max(1.0, max(lit.r, max(lit.g, lit.b)));
         c.rgb = pow(max(lit, 0.0), vec3(1.0 / 2.2));
     }
