@@ -117,7 +117,7 @@ function createStoryFloorRail(root, options) {
 	// 1500ms 留够阅读「再点一下 · 第 N 楼」并落第二指的时间，不再因 350ms 过短导致反复只闪不跳。
 	const armMs = (options && options.armMs) || 1500;
 	const hintLabel = (options && options.hintLabel) || (globalThis.__dshTavernT?.("turnRail.74287abc") ?? "再点一下 · 第 {floor} 楼");
-	let rail = null, frame = 0, scrollSync = false, floorsKey = null, compact = false;
+	let rail = null, frame = 0, scrollFrame = 0, floorsKey = null, compact = false;
 	let undoBox = null, undoTimer = 0, flashTimer = 0, undoFrom = 0, undoRow = null;
 	let hintBox = null, armTimer = 0, armedFloor = null, armedScrollTop = 0;
 	let retryTimer = 0, retries = 0;
@@ -163,6 +163,7 @@ function createStoryFloorRail(root, options) {
 		retries++;
 		retryTimer = host.setTimeout(function () { retryTimer = 0; sync(); }, 400);
 	}
+	let indexedRows = [], activeButton = null;
 	const ticks = new Map(); // floor -> { button, row }
 	const hiddenHostNavs = new Set(); // 被这一列收起来的宿主刻度列，卸下时还给宿主
 	// 把收起的宿主刻度列还给宿主：一层楼层都没有时（卡片模式）右侧只能靠宿主那列。
@@ -281,7 +282,7 @@ function createStoryFloorRail(root, options) {
 		cancelJumpSettle();
 		disarm();
 		const next = findScope();
-		if (next && next !== scope) { scope = next; floorsKey = null; watch(scope); }
+		if (next !== scope) sync();
 		const row = rowOf(floor);
 		if (!row || !scope) return;
 		const from = scope.scrollTop || 0;
@@ -349,7 +350,6 @@ function createStoryFloorRail(root, options) {
 		const box = doc.createElement("nav");
 		box.className = "dsh-tavern-turn-rail";
 		box.setAttribute("aria-label", label);
-		ticks.clear();
 		for (const row of sample(list)) {
 			const floor = floorOf(row);
 			if (ticks.has(floor)) continue;
@@ -408,7 +408,7 @@ function createStoryFloorRail(root, options) {
 			if (!host || !host.PointerEvent) button.addEventListener("click", function () { if (!dragged) activate(true); dragged = false; });
 			button.addEventListener("touchstart", function (event) {
 				const next = findScope();
-				if (next && next !== scope) { scope = next; floorsKey = null; watch(scope); }
+				if (next !== scope) sync();
 				const touch = event.touches && event.touches[0];
 				touchPending = true;
 				startY = touch ? touch.clientY : startY;
@@ -454,12 +454,14 @@ function createStoryFloorRail(root, options) {
 	// 当前层可能不在取样的刻度里：点亮「不超过当前层的最后一根」，就近示意你在哪。
 	function mirror(list) {
 		const at = current(list);
-		let active = null;
-		for (const [floor] of ticks) if (at !== null && floor <= at) active = floor;
-		for (const [floor, tick] of ticks) {
-			if (floor === active) tick.button.setAttribute("data-active", "");
-			else tick.button.removeAttribute("data-active");
+		let active = ticks.get(at)?.button || null;
+		if (!active && at !== null) {
+			for (const [floor, tick] of ticks) if (floor <= at) active = tick.button;
 		}
+		if (active === activeButton) return;
+		if (activeButton) activeButton.removeAttribute("data-active");
+		if (active) active.setAttribute("data-active", "");
+		activeButton = active;
 	}
 	function place(knownRect) {
 		if (!rail || !scope) return;
@@ -498,26 +500,34 @@ function createStoryFloorRail(root, options) {
 		undoBox.style.right = Math.max(0, Math.round(host.innerWidth - rect.right)) + "px";
 		undoBox.style.top = Math.round(rect.bottom + 10) + "px";
 	}
-	function schedule(scrollOnly) {
+	// 滚动只改当前刻度。楼层增删、换局、宿主重挂才重建索引。
+	function scheduleMirror() {
+		if (!rail || !observer || !host.requestAnimationFrame) { schedule(); return; }
+		if (scrollFrame) return;
+		scrollFrame = host.requestAnimationFrame(function () {
+			scrollFrame = 0;
+			if (!scopeMatchesTarget(scope) || !rail || rail.hidden || !indexedRows.length) { schedule(); return; }
+			mirror(indexedRows);
+		});
+	}
+	function schedule() {
 		retries = 0;
-		if (!host) return;
-		if (frame) { if (scrollOnly !== true) scrollSync = false; return; }
-		scrollSync = scrollOnly === true;
+		if (!host || frame) return;
 		frame = host.setTimeout(function () {
 			frame = 0;
-			const fromScroll = scrollSync;
-			scrollSync = false;
-			sync(fromScroll);
+			sync();
 		}, 120);
 	}
-	function sync(scrollOnly) {
+	function sync() {
 		if (frame && host) { host.clearTimeout(frame); frame = 0; }
-		// 宿主换过滚动容器（或常驻容器切去了别的会话）就跟着切换观察对象。
-		const next = scrollOnly === true && scope && scope.isConnected !== false && scopeMatchesTarget(scope) ? scope : findScope();
+		const next = findScope();
 		if (next !== scope) {
 			if (observer) observer.disconnect();
 			if (resize) resize.disconnect();
 			scope = next;
+			indexedRows = [];
+			ticks.clear();
+			activeButton = null;
 			floorsKey = null;
 			if (scope) watch(scope);
 		}
@@ -527,6 +537,7 @@ function createStoryFloorRail(root, options) {
 			return;
 		}
 		const list = rows();
+		indexedRows = list;
 		// 宿主那列刻度按 turn 画，跟故事楼层对不上：只有这件事确实画出了楼层刻度才收起它。
 		// 一层都没有时（卡片模式只用宿主那列）得原样留着，否则右侧一片空白。
 		if (list.length) {
@@ -539,17 +550,15 @@ function createStoryFloorRail(root, options) {
 		// 滚动排队期间也可能换容器或楼层，重建刻度前要按当前尺寸取样、定位。
 		const key = list.map(floorOf).join(",");
 		const wasCompact = compact;
-		let scopeRect = null;
-		if (scrollOnly !== true || key !== floorsKey) {
-			scopeRect = scope.getBoundingClientRect();
-			const width = scopeRect.width;
-			if (width > 0) compact = width <= narrow;
-		}
+		const scopeRect = scope.getBoundingClientRect();
+		if (scopeRect.width > 0) compact = scopeRect.width <= narrow;
 		if (key !== floorsKey || compact !== wasCompact) {
 			floorsKey = key;
 			hideUndo(true);
 			disarm(true);
 			if (rail) rail.remove();
+			activeButton = null;
+			ticks.clear();
 			rail = list.length ? build(list) : null;
 			if (rail && doc && doc.body) doc.body.appendChild(rail);
 		} else if (rail) {
@@ -560,7 +569,7 @@ function createStoryFloorRail(root, options) {
 				if (tick && tick.row !== row) tick.row = row;
 			}
 		}
-		if (rail) { mirror(list); if (scopeRect) place(scopeRect); }
+		if (rail) { mirror(list); place(scopeRect); }
 		else { hideUndo(); disarm(); }
 	}
 	function isOwnNode(node) {
@@ -619,7 +628,17 @@ function createStoryFloorRail(root, options) {
 		}
 		return false;
 	}
-	const observer = host && typeof host.MutationObserver === "function" ? new host.MutationObserver(schedule) : null;
+	const observer = host && typeof host.MutationObserver === "function" ? new host.MutationObserver(function (records) {
+		// 流式正文、图片与工具卡在楼层内部更新，外层 article 的顺序不变。
+		for (const record of records) {
+			if (record.type !== "childList" || !record.target.closest?.("[data-story-row]")) {
+				indexedRows = [];
+				schedule();
+				return;
+			}
+		}
+		scheduleMirror();
+	}) : null;
 	const bodyObserver = host && typeof host.MutationObserver === "function"
 		? new host.MutationObserver(function (mutations) {
 			if (hasScopeChange(mutations)) schedule();
@@ -664,7 +683,8 @@ function createStoryFloorRail(root, options) {
 		if (armedFloor !== null && scope && (!event || event.target === scope)) {
 			if (Math.abs((scope.scrollTop || 0) - armedScrollTop) > tapSlop) disarm();
 		}
-		schedule(scrollOnly);
+		if (scrollOnly && event.target === scope) scheduleMirror();
+		else schedule();
 	};
 	const onUserInterrupt = function (event) {
 		if (scope && event && event.target && !isOwnNode(event.target) && typeof scope.contains === "function" && scope.contains(event.target)) {
@@ -725,6 +745,9 @@ function createStoryFloorRail(root, options) {
 			}
 			if (frame) { host.clearTimeout(frame); frame = 0; }
 			if (retryTimer) { host.clearTimeout(retryTimer); retryTimer = 0; }
+			if (scrollFrame) { host.cancelAnimationFrame(scrollFrame); scrollFrame = 0; }
+			indexedRows = [];
+			activeButton = null;
 			cancelJumpSettle();
 			hideUndo(true);
 			disarm(true);

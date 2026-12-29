@@ -1,5 +1,11 @@
 // @include-protocol candidate-tabs.cjs
 // @include features/candidate-guidance-shortcuts.js
+// Only this leaf subscribes to typing. Choice lists and rollback controls read the latest draft on demand.
+function TavernDraftRefSync({ useInput, draftRef }) {
+	draftRef.current = typeof useInput === "function" ? useInput(snapshot => snapshot && snapshot.draft) : "";
+	return null;
+}
+
 // Presentation and composer draft lifetime; async transitions belong to interactions.
 function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandidateGuidePanel, useRegenPanel, usePolishEnabled, dismissCandidateError }) {
     const TAVERN_REGEN_STATUS_PATHS = Object.freeze([["regenInProgress"]]);
@@ -21,9 +27,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         const inputSelector = "[data-composer-card] :is(textarea, [contenteditable='true'])";
         const { candidatePickMode, candidateDismissMode } = useCandidatePreferences();
         const panelState = useCandidatePanel();
-        const draft = props.useInput(snapshot => snapshot.draft);
-        const draftRef = React.useRef(draft);
-        draftRef.current = draft;
+        const draftRef = React.useRef("");
         const sessionMode = useTavernSessionMode(props.sessionId);
         const running = props.useSession(function (snapshot) { return snapshot.running; });
         const latestMessageId = props.useChat(latestTavernAssistantMessageId);
@@ -138,7 +142,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         }
         const hasContent = tabs.hasTabs || visibleItems.length > 0;
         const CandidateCard = tavernModernUi.workbenches.PlayInteractionPanels.CandidateQuestionCardUi;
-        return h(CandidateCard, {
+        const card = h(CandidateCard, {
             title: (globalThis.__dshTavernT?.("playInteractionPanels.1476c61c") ?? "接下来的行动"), summary: summary,
             expanded: expanded, hasContent: hasContent,
             toggleLabel: expanded ? (globalThis.__dshTavernT?.("playInteractionPanels.185dfae3") ?? "收起行动列表") : (globalThis.__dshTavernT?.("playInteractionPanels.146d0b1c") ?? "展开行动列表"),
@@ -149,6 +153,9 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             onToggle: function () { setExpanded(!expanded); }, onSelectTab: setActiveTab, onTabKeyDown: onTabKeyDown, onPick: pick,
             pickTitle: function (item) { return directMode ? (globalThis.__dshTavernT?.("playInteractionPanels.a9319c09") ?? "立即发送此行动") : (item.isAdded ? (globalThis.__dshTavernT?.("playInteractionPanels.7a8dbb79") ?? "从输入框移除") : (globalThis.__dshTavernT?.("playInteractionPanels.0751177a") ?? "追加到输入框")); }
         });
+        return h(React.Fragment, null,
+            expanded && hasContent ? h(TavernDraftRefSync, { useInput: props.useInput, draftRef }) : null,
+            card);
     }
 
 		function CandidateGuidePanel(props) {

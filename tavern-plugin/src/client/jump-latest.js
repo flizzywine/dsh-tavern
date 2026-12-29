@@ -1,7 +1,7 @@
 // 回到最新 — the one jump-to-latest control.
 // Shown only while the reader is scrolled away from the newest content; a click (or Enter / Space) glides back to
 // the end. The chat page (in place of the host's always-on 回到底部) and the stage backlog both use it, each in
-// its own paint (`skin`). Pure helpers are tested in tests/fork-jump-latest.test.mjs.
+// its own paint (`skin`). Pure helpers are tested in tests/jump-latest.test.mjs.
 
 // How far from the end (px) still counts as "at the latest" (host chat uses 25; rows settle by a few px).
 const JUMP_LATEST_SLACK = 32;
@@ -10,49 +10,78 @@ function jumpLatestAway(box, slack) {
     const floor = Math.max(0, box.scrollHeight - box.clientHeight);
     return floor - box.scrollTop > (slack == null ? JUMP_LATEST_SLACK : slack);
 }
-// Glide to the end. Content that grows during the glide (rows measured late, a streaming reply) is chased: when
-// the glide settles short of the end, one more instant step lands on it. done() runs once at the end.
+// Only chase late content while the reader still wants to go to the end.
 function jumpLatestScroll(box, done) {
-    if (!box) return;
+    const interrupts = ["wheel", "touchstart", "pointerdown", "keydown", "beforematch"];
     let finished = false, timer = 0;
-    const settle = function () {
-        if (finished) return;
+    function cleanup() {
         finished = true;
         clearTimeout(timer);
         box.removeEventListener("scrollend", settle);
+        for (const name of interrupts) box.removeEventListener(name, interrupt, true);
+    }
+    function settle(event) {
+        if (finished || (event && event.target !== box)) return;
+        cleanup();
         if (jumpLatestAway(box, 2)) box.scrollTop = box.scrollHeight;
-        if (done) done();
-    };
-    if (typeof box.scrollTo === "function") box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
-    else box.scrollTop = box.scrollHeight;
+        done(true);
+    }
+    function interrupt(event) {
+        if (event.type === "keydown" && !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) return;
+        cleanup();
+        // Stop the native glide too, before the browser applies the user's input.
+        if (typeof box.scrollTo === "function") box.scrollTo({ top: box.scrollTop, behavior: "instant" });
+        done(false);
+    }
+    const reduced = typeof dshReducedMotion === "function" ? dshReducedMotion()
+        : box.ownerDocument?.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || typeof box.scrollTo !== "function") {
+        settle();
+        return null;
+    }
     box.addEventListener("scrollend", settle);
-    // No scrollend (already at the end, older engines): settle after the glide's usual length.
+    for (const name of interrupts) box.addEventListener(name, interrupt, { capture: true, passive: true });
     timer = setTimeout(settle, 900);
+    box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+    return cleanup;
 }
 // box: the scrolling element (or null while unknown). Returns { away, jump }. While a jump glides the control stays
 // hidden; growth of the box's children re-evaluates `away` without a scroll event.
 function useJumpLatest(box, options) {
     const slack = options && options.slack;
     const [away, setAway] = React.useState(false);
-    const jumping = React.useRef(false);
+    const cancelJump = React.useRef(null);
     React.useEffect(function () {
         if (!box) { setAway(false); return undefined; }
         let frame = 0;
         const check = function () {
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(function () { if (!jumping.current) setAway(jumpLatestAway(box, slack)); });
+            if (frame || cancelJump.current) return;
+            frame = requestAnimationFrame(function () {
+                frame = 0;
+                if (!cancelJump.current) setAway(jumpLatestAway(box, slack));
+            });
         };
         check();
         box.addEventListener("scroll", check, { passive: true });
         const observer = typeof ResizeObserver === "function" ? new ResizeObserver(check) : null;
         if (observer) { observer.observe(box); Array.from(box.children).forEach(child => observer.observe(child)); }
-        return function () { cancelAnimationFrame(frame); box.removeEventListener("scroll", check); if (observer) observer.disconnect(); };
+        return function () {
+            cancelJump.current?.();
+            cancelJump.current = null;
+            cancelAnimationFrame(frame);
+            box.removeEventListener("scroll", check);
+            observer?.disconnect();
+        };
     }, [box, slack]);
     const jump = React.useCallback(function (after) {
         if (!box) return;
-        jumping.current = true;
+        cancelJump.current?.();
         setAway(false);
-        jumpLatestScroll(box, function () { jumping.current = false; setAway(jumpLatestAway(box, slack)); if (after) after(); });
+        cancelJump.current = jumpLatestScroll(box, function (completed) {
+            cancelJump.current = null;
+            setAway(jumpLatestAway(box, slack));
+            if (completed && after) after();
+        });
     }, [box, slack]);
     return { away, jump };
 }

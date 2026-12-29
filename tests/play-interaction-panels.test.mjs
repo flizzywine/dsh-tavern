@@ -57,17 +57,29 @@ test('panels use the flow interface and candidate selection preserves user edits
     usePolishEnabled: () => polishEnabled,
     usePhonePlay: () => false })
   let draft = '玩家原文'
+  const listeners = new Set()
+  const subscribe = callback => { listeners.add(callback); return () => listeners.delete(callback) }
+  let normalizations = 0
+  context.candidateTabs = { ...candidateTabs, normalizeCandidateChoice(...args) {
+    normalizations++
+    return candidateTabs.normalizeCandidateChoice(...args)
+  } }
   let running = false
   const props = { sessionId: 'a', useSession: select => select({ running }), useChat: select => select({}),
-    useInput: select => select({ draft }), inputActions: { setDraft: value => { draft = value } } }
+    useInput: select => React.useSyncExternalStore(subscribe, () => select({ draft })), inputActions: { setDraft: value => { draft = value } } }
   const root = createRoot(dom.window.document.querySelector('main'))
   const render = component => act(async () => root.render(React.createElement(component, props)))
   interactions.candidates.set({ sessionId: 'a', messageId: 'm', phase: 'ready', choices: ['走近'], expanded: true })
   await render(panels.CandidateQuestion)
   await act(async () => dom.window.document.querySelector('.dsh-tavern-question-option').click())
   assert.equal(draft, '玩家原文\n走近')
-  draft = '玩家原文\n慢慢走近'
-  await render(panels.CandidateQuestion)
+  const beforeTyping = normalizations
+  assert.ok(beforeTyping > 0)
+  for (const edit of ['慢', '慢慢', '慢慢走近']) {
+    draft = '玩家原文\n' + edit
+    await act(async () => listeners.forEach(notify => notify()))
+  }
+  assert.equal(normalizations, beforeTyping, '输入时不重新解析候选')
   await act(async () => dom.window.document.querySelector('.dsh-tavern-question-option').click())
   assert.equal(draft, '玩家原文\n慢慢走近')
   assert.equal(JSON.stringify(playEvents), JSON.stringify([['choice', 'a', { choiceIndex: 0 }]]), 'picking a choice is a play event; taking it back is not')

@@ -1405,6 +1405,15 @@ function createTavernStoryTranscriptFeature(deps) {
 		// Rows survive stream updates by identity. Recompute estimates when
 		// either projection source changes, including live HTML replacements.
 		const lengths = React.useMemo(() => new WeakMap(), [transcript, projectionView, props.view])
+		// React.memo skips the row body, but creating and comparing every element
+		// still costs a full list of props on every token. Keep immutable history
+		// elements by row identity. Live rows and transitions always get fresh props.
+		const heldElements = React.useMemo(() => new WeakMap(), [transcript, rowWindow.window])
+		const historyElements = React.useMemo(() => new WeakMap(), [
+			transcript, rowWindow.window, storyBusy, sessionId, projectionView, props.view, helperView,
+			props.executeSlash, props.frameOwner, props.loadImage, props.renderFactorySlot, props.showPlayProcess,
+			showStreamReasoning, props.showDamperStatus, props.useChat, latest?.legacyTurn, props.turnFooter
+		])
 		const placedNative = React.useMemo(function () {
 			return placeStoryNativeNodes(rows, props.nativeFlowNodes, props.nativeTurns, transcript && transcript.from)
 		}, [rows, props.nativeFlowNodes, props.nativeTurns, transcript && transcript.from])
@@ -1456,19 +1465,29 @@ function createTavernStoryTranscriptFeature(deps) {
 				}
 			}
 			if (deferred && (reading || rowWindow.covered || !rowWindow.window.near(row.key))) {
-				items.push(h(HeldStoryRow, {
-					key: renderKey, row, transcript, windowRef: rowWindow.window.refFor(row.key),
-					height: rowWindow.window.height(row.key, textLength)
-				}))
+				const height = rowWindow.window.height(row.key, textLength)
+				let element = heldElements.get(row)
+				if (!element || element.props.height !== height) {
+					element = h(HeldStoryRow, { key: renderKey, row, transcript, windowRef: rowWindow.window.refFor(row.key), height })
+					heldElements.set(row, element)
+				}
+				items.push(element)
 			} else {
 				const observeRow = rowWindow.window.supported && row.role === 'assistant' && !row.streaming && Number(row.floorNo) > 0
 				if (deferred) rowWindow.window.remember(row.key, textLength)
-				items.push(h(StoryTranscriptRow, { windowRef: (deferred || observeRow) ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
-					sessionId: sessionId, view: projectionView, storyView: props.view, helperView: helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
-					loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
-					showPlayProcess: props.showPlayProcess, showStreamReasoning: showStreamReasoning, showDamperStatus: props.showDamperStatus, useChat: props.useChat,
-					latest: row === latest, latestTurn: latest?.legacyTurn,
-					host: row === latest ? props.host : null, turnFooter: props.turnFooter }))
+				const windowRef = (deferred || observeRow) ? rowWindow.window.refFor(row.key) : undefined
+				const stable = row !== latest && !row.streaming && !rowTransition
+				let element = stable && historyElements.get(row)
+				if (!element || element.props.windowRef !== windowRef) {
+					element = h(StoryTranscriptRow, { windowRef, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
+						sessionId: sessionId, view: projectionView, storyView: props.view, helperView: helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
+						loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
+						showPlayProcess: props.showPlayProcess, showStreamReasoning: showStreamReasoning, showDamperStatus: props.showDamperStatus, useChat: props.useChat,
+						latest: row === latest, latestTurn: latest?.legacyTurn,
+						host: row === latest ? props.host : null, turnFooter: props.turnFooter })
+					if (stable) historyElements.set(row, element)
+				}
+				items.push(element)
 			}
 			const afterNodes = placedNative.after.get(index)
 			if (afterNodes) for (const node of afterNodes) items.push(renderNativeNode(node))

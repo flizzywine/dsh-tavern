@@ -83,7 +83,7 @@ export function MessageDeletionDockUi({
 export type ChatJumpLatestUiProps = {
   visible: boolean
   label?: string
-  onJump: () => void
+  onJump: (keyboard: boolean) => void
 }
 
 /**
@@ -103,7 +103,7 @@ export function ChatJumpLatestUi({
         className="fork-jump-latest-btn"
         aria-label={label}
         title={label}
-        onClick={onJump}
+        onClick={event => onJump(event.detail === 0)}
       >
         <Icon name="arrowDown" size={14} />
       </Button>

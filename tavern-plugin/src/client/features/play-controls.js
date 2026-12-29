@@ -10,10 +10,6 @@
 		const TAVERN_HISTORY_PROJECTION_VIEW_PATHS = Object.freeze([
 			["mode"], ["transcriptTurns"], ["transcriptFrom"], ["regenInProgress"]
 		]);
-		function TavernDraftRefSync({ useInput, draftRef }) {
-			draftRef.current = typeof useInput === "function" ? useInput(snapshot => snapshot && snapshot.draft) : "";
-			return null;
-		}
 		// The regeneration RPC returns only after the model finishes, while its durable
 		// regenInProgress marker is written after request preparation. Keep re-reading
 		// until that marker is actually visible; a fixed burst can all run before the
@@ -1155,8 +1151,9 @@
 			const [box, setBox] = React.useState(null);
 			const latest = useJumpLatest(box);
 			const wrap = React.useCallback(function (node) { setBox(node && node.closest ? node.closest("[data-conversation-scroll]") : null); }, []);
-			const onJump = React.useCallback(function () {
+			const onJump = React.useCallback(function (keyboard) {
 				latest.jump();
+				if (!keyboard) return;
 				const input = box && box.querySelector("[data-composer-input]");
 				if (input) input.focus({ preventScroll: true });
 			}, [latest, box]);
@@ -1179,9 +1176,9 @@
             } catch { /* Storage can be disabled. Keep the draft if the editor is not ready. */ }
         }
         function LegacyDraftImport({ sessionId, useInput, inputActions }) {
-            const draft = useInput(snapshot => snapshot?.draft);
+            const empty = useInput(snapshot => snapshot?.draft === "");
             React.useEffect(() => {
-                restoreSavedTavernDraft(sessionId, draft, inputActions);
+                if (empty) restoreSavedTavernDraft(sessionId, "", inputActions);
             }, [sessionId, inputActions]);
             return null;
         }
