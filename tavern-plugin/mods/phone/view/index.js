@@ -901,7 +901,9 @@
         }
         if(/\p{Script=Han}/u.test(last)){
             const reading=readings[word] || readings[last];
-            return ['zh',reading?.at(-1),reading?.at(-1),reading,readings[word]?word:last];
+            // Show the IME committing the character with Space rather than guessing its pronunciation.
+            if(!reading)return ['zh','空格',last];
+            return ['zh',reading.at(-1),reading.at(-1),reading,readings[word]?word:last];
         }
         return [language];
     }
