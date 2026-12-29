@@ -2,7 +2,9 @@ package io.github.flizzywine.dshtavern.bionic;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.text.Layout;
 import android.text.StaticLayout;
+import android.graphics.Typeface;
 import android.text.TextPaint;
 
 import org.json.JSONArray;
@@ -19,8 +21,11 @@ final class ReaderPages {
         final int paragraph, y, height, first;
         final String id;
         final StaticLayout layout;
+        final boolean player, divider;
 
-        Piece(int paragraph, int y, int height, String id, StaticLayout layout, int first) {
+        Piece(int paragraph, int y, int height, String id, StaticLayout layout, int first, boolean player, boolean divider) {
+            this.player = player;
+            this.divider = divider;
             this.paragraph = paragraph;
             this.y = y;
             this.height = height;
@@ -43,49 +48,78 @@ final class ReaderPages {
 
     final List<List<Piece>> pages = new ArrayList<>();
     private List<Piece> page;
+    private final int width, height, gap, quill, dividerGap;
+    private final int heading, running;
     private int y;
 
+    int header(int index) { return index == 0 ? heading : running; }
+
     private void next() {
+        y = header(pages.size());
         pages.add(page = new ArrayList<>());
-        y = 0;
     }
 
     ReaderPages(JSONArray blocks, int width, int height, float scale, int size,
-                int ink, int accent, boolean waiting) throws JSONException {
+                BookPaper theme, boolean serif, int spacing, boolean waiting) throws JSONException {
+        this.width = width;
+        this.height = height;
+        // Reserve the heading before line breaking, including on a card-only floor.
+        heading = Math.min(Math.round(scale * 65), height / 3);
+        running = Math.min(Math.round(scale * 41), height / 4);
+        gap = Math.round(size * scale * .71f);
+        quill = Math.min(width / 3, Math.round(23 * scale));
+        dividerGap = Math.round(scale * 39);
         next();
-        TextPaint body = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        TextPaint body = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        body.setTypeface(serif ? theme.song : Typeface.DEFAULT);
         body.setTextSize(size * scale);
-        body.setColor(ink);
+        body.setColor(theme.ink);
+        body.setLetterSpacing(.028f);
         TextPaint player = new TextPaint(body);
-        player.setColor(accent);
-        int gap = Math.round(size * scale * .72f);
+        player.setTextSize(body.getTextSize() * .91f);
+        player.setColor(theme.accent);
+        float leading = spacing == 0 ? 1.64f : spacing == 1 ? 1.86f : 2.02f;
         for (int i = 0; i < blocks.length(); i++) {
             JSONObject block = blocks.getJSONObject(i);
             int paragraph = block.getInt("paragraph");
             if (block.has("id")) {
-                int h = Math.min(height, (int) Math.ceil(block.optDouble("height", 0) * scale));
+                int h = (int) Math.ceil(block.optDouble("height", 0) * scale);
                 if (h <= 0) continue;
-                if (y + h > height) next();
-                page.add(new Piece(paragraph, y, h, block.getString("id"), null, 0));
+                if (!page.isEmpty() && y + h > height) next();
+                h = Math.min(h, height - y);
+                page.add(new Piece(paragraph, y, h, block.getString("id"), null, 0, false, false));
                 y += h + gap;
             } else {
-                text(block.getString("text"), paragraph, block.optBoolean("player") ? player : body,
-                        width, height, gap);
+                boolean input = block.optBoolean("player");
+                text(block.getString("text"), paragraph, input ? player : body, input, input ? 1.8f : leading);
             }
         }
-        if (page.isEmpty()) text(waiting ? "等待回复…" : "本楼暂无内容。", 0, body, width, height, gap);
+        if (page.isEmpty()) text(waiting ? "等待回复…" : "本楼暂无内容。", 0, body, false, leading);
     }
 
-    private void text(String text, int paragraph, TextPaint paint, int width, int height, int gap) {
-        StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
-                .setIncludePad(false).setLineSpacing(0, 1.48f).build();
+    private void text(String text, int paragraph, TextPaint paint, boolean input, float leading) {
+        float extra = Math.max(0, paint.getTextSize() * leading - (paint.descent() - paint.ascent()));
+        StaticLayout.Builder builder = StaticLayout.Builder.obtain(text, 0, text.length(), paint, input ? width - quill : width)
+                .setIncludePad(false).setLineSpacing(extra, 1f);
+        if (input) builder.setAlignment(Layout.Alignment.ALIGN_CENTER);
+        else builder.setIndents(new int[]{Math.min(width / 3, Math.round(paint.getTextSize() * 2)), 0}, null);
+        StaticLayout layout = builder.build();
         for (int line = 0; line < layout.getLineCount();) {
-            if (y > 0 && y + layout.getLineBottom(line) - layout.getLineTop(line) > height) next();
+            if (!page.isEmpty() && y + layout.getLineBottom(line) - layout.getLineTop(line) > height) next();
             int first = line++, top = layout.getLineTop(first);
             while (line < layout.getLineCount() && y + layout.getLineBottom(line) - top <= height) line++;
+            if (line < layout.getLineCount()) {
+                if (line - first == 1 && !page.isEmpty()) {
+                    next();
+                    line = first;
+                    continue;
+                }
+                if (line - first > 2 && line + 1 == layout.getLineCount()) line--;
+            }
             int h = layout.getLineBottom(line - 1) - top;
-            page.add(new Piece(paragraph, y, h, null, layout, first));
-            y += h + gap;
+            boolean divider = input && line == layout.getLineCount();
+            page.add(new Piece(paragraph, y, h, null, layout, first, input, divider));
+            y += h + (divider ? dividerGap : gap + Math.round(extra * .65f));
             if (line < layout.getLineCount()) next();
         }
     }

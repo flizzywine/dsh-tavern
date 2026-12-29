@@ -93,7 +93,9 @@ function TavernStoryReader(props) {
     const [prefs] = React.useState(() => {
         const saved = storyReaderRead(prefsKey);
         return { style: ["slide", "cover", "fade", "none"].includes(saved.style) ? saved.style : "slide",
-            size: Math.min(28, Math.max(14, Number(saved.size) || 19)) };
+            size: Math.min(28, Math.max(14, Number(saved.size) || 18)),
+            face: saved.face === "sans" ? "sans" : "serif",
+            spacing: [0, 1, 2].includes(saved.spacing) ? saved.spacing : 2 };
     });
     const floors = React.useMemo(() => storyReaderFloors(rows), [rows]);
     const [start] = React.useState(() => {
@@ -141,6 +143,23 @@ function TavernStoryReader(props) {
             props.loadOlder();
         }
     }
+    // Fetch short previews only while the directory is open. Paged by key so
+    // that prepending older history cannot change which entry a tap selects.
+    function directory(data) {
+        const limit = 40;
+        const at = data.anchor ? floors.findIndex(f => f.key === data.anchor) : index;
+        if (at < 0) return;
+        const start = Math.max(0, data.direction < 0 ? at - limit : data.direction > 0 ? at + 1 : at - limit / 2);
+        const end = data.direction < 0 ? at : start + limit;
+        const entries = floors.slice(start, end).map(f => ({
+            key: f.key, floorNo: f.reply?.floorNo,
+            preview: Array.from((f.inputs.find(input => input.text?.trim())?.text || "").trim()
+                .slice(0, 100).replace(/\s+/g, " ")).slice(0, 40).join(""),
+            current: f.key === floor.key, latest: f === floors.at(-1)
+        }));
+        tavernNativeReader.send({ type: "directory", key: floor.key, visit, entries,
+            before: start > 0, older: start === 0 && props.from > 0, after: end < floors.length });
+    }
     function showText() {
         const visible = storyReaderVisibleFloor(root, floors);
         if (visible >= 0 && visible !== index) go(visible);
@@ -154,6 +173,14 @@ function TavernStoryReader(props) {
         if (data.request !== request.current && (data.type === "page" || data.key !== floor.key || data.visit !== visit)) return;
         switch (data.type) {
             case "original": setOriginal(true); break;
+            case "directory": directory(data); break;
+            case "jump": go(floors.findIndex(f => f.key === data.target)); break;
+            case "older":
+                if (props.from > 0 && !props.loading) {
+                    pending.current = { directory: true, from: props.from, anchor: floors[0]?.key };
+                    props.loadOlder();
+                }
+                break;
             case "earlier": previous(false); break;
             case "previous": previous(true); break;
             case "next": go(index + 1); break;
@@ -175,12 +202,14 @@ function TavernStoryReader(props) {
                     const slot = slots.get(child.dataset.readerBlock);
                     child.inert = !slot;
                     child.style.visibility = slot ? "visible" : "hidden";
+                    if (Number.isInteger(data.paper)) child.style.backgroundColor = "#" + data.paper.toString(16).padStart(6, "0");
                     if (!slot) continue;
                     child.style.left = (slot.x - bounds.left) + "px";
                     child.style.top = (slot.y - bounds.top) + "px";
                     child.style.maxHeight = slot.height + "px";
                 }
-                storyReaderSave(prefsKey, { size: data.size, style: data.style });
+                storyReaderSave(prefsKey, { size: data.size, style: data.style,
+                    face: data.face ?? prefs.face, spacing: data.spacing ?? prefs.spacing });
                 const mark = { ...data.mark, key: floor.key, index: reply?.absoluteIndex };
                 if (!pending.current && floor.key && !reply?.streaming) {
                     position.current = mark;
@@ -204,7 +233,9 @@ function TavernStoryReader(props) {
         if (props.from === pending.current.from) return;
         const old = pending.current;
         pending.current = null;
-        if (!old.restore && props.from < old.from) {
+        if (old.directory) {
+            directory({ anchor: old.anchor, direction: -1 });
+        } else if (!old.restore && props.from < old.from) {
             const at = floors.findIndex(f => f.key === old.before);
             if (at > 0) go(at - 1, old.end);
         }
@@ -245,7 +276,7 @@ function TavernStoryReader(props) {
             const style = getComputedStyle(el);
             let i = 0;
             const payload = {
-                type: "floor", key: floor.key || "", visit, prefs,
+                type: "floor", key: floor.key || "", visit, prefs, directory: true, floorNo: reply?.floorNo,
                 viewport: window.innerWidth, bg: style.backgroundColor, ink: style.color, accent: style.borderTopColor,
                 reduced: document.documentElement.dataset.dshMotion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches,
                 label: props.loading ? "加载中…" : props.historyError ? "加载失败" : latest && (running || reply?.streaming)

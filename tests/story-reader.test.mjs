@@ -93,7 +93,7 @@ async function setup(t) {
       render({running:true,rows:props.rows.concat({role:"user",key:"u",text:input.value},{role:"assistant",floorNo:3,key:"c",text:"新回复",streaming:true})});
     };
     window.finish=()=>render({running:false,rows:props.rows.slice(0,-1).concat({role:"assistant",key:"c",floorNo:3,text:"新回复已完成",absoluteIndex:4})});
-    const packets = [];
+    const packets = window.packets = [];
     let connect;
     const view={DshTavernNative:true,addEventListener(_,fn){connect=fn}};
     view.top=view;
@@ -194,13 +194,14 @@ test('正文只发给原生分页器，保存旧格式位置，忽略上一楼�
   assert.match(first.blocks.map(b => b.text).join(''), /我推开书店的门。阿林：早安！/)
   assert.equal(await page.locator('.dsh-reader').getByText('阿林：早安！').count(), 0)
   await page.evaluate(() => {
-    layout({size:22,style:'cover',mark:{paragraph:2,offset:60}})
+    layout({size:22,style:'cover',face:'sans',spacing:0,mark:{paragraph:2,offset:60}})
     send('close')
   })
   await page.locator('.dsh-reader').waitFor({ state:'detached' })
   await page.evaluate(() => render())
   await page.waitForFunction(() => floor.prefs.size === 22)
   assert.equal(await page.evaluate(() => floor.mark.offset), 60)
+  assert.deepEqual(await page.evaluate(() => [floor.prefs.face, floor.prefs.spacing]), ['sans', 0])
   await page.evaluate(() => send('next'))
   await page.waitForFunction(() => floor.key === 'b')
   await page.evaluate(request => layout({request,size:15}), first.request)
@@ -212,6 +213,48 @@ test('正文只发给原生分页器，保存旧格式位置，忽略上一楼�
   await page.locator('.dsh-reader').waitFor()
   await page.evaluate(() => send('previous'))
   await page.waitForFunction(() => floor.key === 'a' && floor.mark.end)
+})
+
+test('书卷目录按需读取真实楼号和玩家输入，按稳定的楼层键跳转', browser, async t => {
+  const page = await setup(t)
+  assert.equal(await page.evaluate(() => floor.floorNo), 1)
+  const rows = await page.evaluate(() => {
+    send('directory')
+    return packets.at(-1).entries
+  })
+  assert.deepEqual(rows.map(r => [r.key, r.floorNo, r.preview, r.current]), [
+    ['a', 1, '我推开书店的门。', true], ['b', 2, '', false]
+  ])
+  await page.evaluate(() => send('jump', {target:'b'}))
+  await page.waitForFunction(() => floor.key === 'b')
+  await page.evaluate(() => send('jump', {target:'a', key:'a', visit:0, request:-1}))
+  assert.equal(await page.evaluate(() => floor.key), 'b')
+  await page.evaluate(() => send('jump', {target:'a'}))
+  await page.waitForFunction(() => floor.key === 'a' && floor.visit === 2)
+  await page.evaluate(() => {
+    layout({mark:{paragraph:2,offset:136}})
+    send('close')
+  })
+  await page.locator('.dsh-reader').waitFor({state:'detached'})
+  await page.evaluate(() => render())
+  await page.waitForFunction(() => floor.visit === 0 && floor.key === 'a')
+  assert.deepEqual(await page.evaluate(() => floor.mark), {key:'a',index:1,paragraph:2,offset:136})
+})
+
+test('书卷目录加载更早历史时留在原文，直到点选目标', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const rows = props.rows
+    render({ from: 50, loadOlder() {
+      render({ from: 0, rows: [{role:'assistant', key:'prior', text:'早期正文'}, ...rows] })
+    } })
+  })
+  await page.waitForFunction(() => floor.earlier)
+  await page.evaluate(() => send('older'))
+  await page.waitForFunction(() => packets.some(p => p.type === 'directory' && p.entries[0]?.key === 'prior'))
+  assert.equal(await page.evaluate(() => floor.key), 'a')
+  await page.evaluate(() => send('jump', {target:'prior'}))
+  await page.waitForFunction(() => floor.key === 'prior')
 })
 
 test('发送后跟进流式回复并保存完成后的楼层', browser, async t => {
