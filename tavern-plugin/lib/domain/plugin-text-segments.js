@@ -3,6 +3,18 @@
 // anchor sentence. Shared with the browser bundle (@include-domain): keep
 // top-level names specific.
 const pluginAnchorSkipped = /[\s*_~`#>|​]/
+const pluginCardSlotExactRe = /^\[\[card:([a-zA-Z0-9_-]+)\]\]$/
+const pluginCardSlotGlobalRe = /[ \t]*\[\[card:([a-zA-Z0-9_-]+)\]\][ \t]*/g
+
+/** Extract explicit `[[card:slot]]` slot ids declared in an anchor string. */
+function pluginCardSlotsFromAnchor(anchor) {
+  const slots = []
+  for (const part of String(anchor || '').split('|')) {
+    const m = pluginCardSlotExactRe.exec(part.trim())
+    if (m) slots.push(m[1])
+  }
+  return slots
+}
 
 /** Text without markup and spacing, with a map from each kept char back to the source. */
 function pluginAnchorProjection(text) {
@@ -25,6 +37,7 @@ function pluginAnchorProjection(text) {
 function pluginAnchorInsertion(text, anchor, projection = pluginAnchorProjection(text)) {
   const candidates = String(anchor || '').split('|').map(s => s.trim()).filter(Boolean)
   for (const candidate of candidates) {
+    if (pluginCardSlotExactRe.test(candidate)) continue
     const needle = pluginAnchorProjection(candidate).normalized
     if (needle.length < 2) continue
     const found = projection.normalized.indexOf(needle)
@@ -126,8 +139,43 @@ function segmentPluginText(text, { markers = [], anchors = [], part = 0 } = {}) 
   for (const item of matches) if (!kept.length || item.start >= kept[kept.length - 1].end) kept.push(item)
   const inserts = new Map()
   const placed = []
-  const projection = anchors.length ? pluginAnchorProjection(source) : null
+  const placedSet = new Set()
+
+  // 1. Exact `[[card:slot]]` placeholder replacement: consumes the placeholder
+  //    token from visible text and emits its bound media item(s) at that exact spot.
+  //    Unmatched stray `[[card:...]]` placeholders are also stripped cleanly.
+  const slotToIds = new Map()
   for (const item of anchors) {
+    const point = item.anchorPoint
+    if (point?.part !== undefined && point.part !== part) continue
+    for (const slot of pluginCardSlotsFromAnchor(item.anchor)) {
+      if (!slotToIds.has(slot)) slotToIds.set(slot, [])
+      slotToIds.get(slot).push(item.id)
+    }
+  }
+  const slotSpans = []
+  if (source.includes('[[card:')) {
+    pluginCardSlotGlobalRe.lastIndex = 0
+    let slotMatch
+    while ((slotMatch = pluginCardSlotGlobalRe.exec(source)) !== null) {
+      const start = slotMatch.index
+      const end = start + slotMatch[0].length
+      if (kept.some(m => m.start < end && start < m.end)) continue
+      const slot = slotMatch[1]
+      const bound = (slotToIds.get(slot) || []).filter(id => !placedSet.has(id))
+      bound.forEach(id => { placedSet.add(id); placed.push(id) })
+      slotSpans.push({ start, end, ids: bound })
+    }
+  }
+  const consumed = [
+    ...kept.map(m => ({ kind: 'marker', start: m.start, end: m.end, marker: m.marker, match: m.match })),
+    ...slotSpans.map(s => ({ kind: 'slot', start: s.start, end: s.end, ids: s.ids })),
+  ].sort((a, b) => a.start - b.start)
+
+  // 2. Fallback anchorPoint / paragraph-keyword matching for items not placed via placeholder.
+  const remainingAnchors = anchors.filter(item => !placedSet.has(item.id))
+  const projection = remainingAnchors.length ? pluginAnchorProjection(source) : null
+  for (const item of remainingAnchors) {
     const point = item.anchorPoint
     const isStart = isPluginStartAnchorPoint(point)
     if (point?.part !== undefined && point.part !== part) continue
@@ -136,23 +184,31 @@ function segmentPluginText(text, { markers = [], anchors = [], part = 0 } = {}) 
       : point?.part === part && point.end > 0 && point.end <= source.length
         ? point.end : pluginAnchorInsertion(source, item.anchor, projection)
     if (at < 0) continue
-    const inside = kept.find(match => match.start < at && at < match.end)
+    const inside = consumed.find(span => span.start < at && at < span.end)
     if (inside) at = inside.end
     if (!inserts.has(at)) inserts.set(at, [])
     inserts.get(at).push(item.id)
+    placedSet.add(item.id)
     placed.push(item.id)
   }
-  const cuts = [...new Set([...kept.flatMap(item => [item.start, item.end]), ...inserts.keys()])].sort((a, b) => a - b)
+  const cuts = [...new Set([...consumed.flatMap(item => [item.start, item.end]), ...inserts.keys()])].sort((a, b) => a - b)
   const segments = []
   let cursor = 0
-  let keptIdx = 0
+  let spanIdx = 0
   const pushText = end => { if (end > cursor) segments.push({ kind: 'text', text: source.slice(cursor, end) }); cursor = Math.max(cursor, end) }
   for (const cut of cuts) {
-    while (keptIdx < kept.length && kept[keptIdx].start < cut) keptIdx++
-    const marker = keptIdx < kept.length && kept[keptIdx].start === cut ? kept[keptIdx] : undefined
+    while (spanIdx < consumed.length && consumed[spanIdx].start < cut) spanIdx++
+    const span = spanIdx < consumed.length && consumed[spanIdx].start === cut ? consumed[spanIdx] : undefined
     pushText(cut)
     if (inserts.has(cut)) segments.push({ kind: 'media', ids: inserts.get(cut) })
-    if (marker) { segments.push({ kind: 'marker', marker: marker.marker, match: marker.match }); cursor = marker.end }
+    if (span) {
+      if (span.kind === 'marker') {
+        segments.push({ kind: 'marker', marker: span.marker, match: span.match })
+      } else if (span.ids.length > 0) {
+        segments.push({ kind: 'media', ids: span.ids, sourceLength: span.end - span.start })
+      }
+      cursor = span.end
+    }
   }
   pushText(source.length)
   return { segments, placed }

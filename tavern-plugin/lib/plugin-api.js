@@ -2635,32 +2635,47 @@ export function createTavernPluginApi(deps) {
       ...(hasSingle ? [rawResult.inlineCard] : []),
       ...(hasList ? rawResult.inlineCards.filter(c => c && typeof c === 'object' && !Array.isArray(c)) : []),
     ]
+    const placeholders = []
     if (gameId && cards.length && typeof deps.media?.publishStreaming === 'function') {
       try {
         const game = await requireEnabledGame(owner, gameId)
         const turn = (await deps.readStreamingTurn?.(game.sessionId)) || ((await deps.readTurnState?.(game.sessionId))?.turn) || 1
         let bucket = pendingToolInlineCards.get(game.sessionId)
-        if (!bucket) { bucket = []; pendingToolInlineCards.set(game.sessionId, bucket) }
+        if (!bucket || (bucket.length && bucket[0].turn !== turn)) {
+          bucket = []
+          pendingToolInlineCards.set(game.sessionId, bucket)
+        }
         for (const card of cards) {
           const rawKind = String(card.kind || '').trim()
           if (!rawKind) continue
           const kind = rawKind.includes('/') ? rawKind : `${owner}/${rawKind}`
+          const rawSlot = typeof card.slot === 'string' ? card.slot.trim().replace(/[^a-zA-Z0-9_-]/g, '') : ''
+          const slot = rawSlot || String(bucket.length + 1)
+          const placeholder = `[[card:${slot}]]`
+          const rawAnchor = typeof card.anchor === 'string' ? card.anchor.trim() : ''
+          const anchor = rawAnchor ? `${placeholder}|${rawAnchor}` : placeholder
           const item = {
             kind,
             status: 'ready',
-            anchor: typeof card.anchor === 'string' ? card.anchor.trim() : '',
+            anchor,
             ...(card.caption ? { caption: String(card.caption) } : {}),
             ...(card.data !== undefined ? { data: card.data } : {}),
           }
           deps.media.publishStreaming({ sessionId: game.sessionId, owner, turn, item })
           bucket.push({ owner, turn, item })
+          placeholders.push(placeholder)
         }
         await changed(game.sessionId)
       } catch (error) {
         recordError(gameId, owner, '工具内嵌卡片', error)
       }
     }
-    return typeof rawResult.text === 'string' ? rawResult.text : JSON.stringify(rawResult.text ?? '')
+    const baseText = typeof rawResult.text === 'string' ? rawResult.text : JSON.stringify(rawResult.text ?? '')
+    if (!placeholders.length) return baseText
+    const hint = placeholders.length === 1
+      ? `\n[卡片占位符：${placeholders[0]}，请写在正文中对应事件段落末尾，渲染时会自动替换为卡片]`
+      : `\n[卡片占位符：${placeholders.join('、')}，请按顺序分别写在正文中对应事件段落末尾，渲染时会自动替换为卡片]`
+    return `${baseText}${hint}`
   }
 
   async function turnSettled(sessionId) {

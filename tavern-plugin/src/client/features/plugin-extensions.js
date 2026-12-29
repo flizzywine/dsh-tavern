@@ -2072,11 +2072,14 @@
 						const offset = sourceOffset;
 						if (segment.kind === "text") { sourceOffset += segment.text.length; return renderText(segment.text, index, offset); }
 						if (segment.kind === "marker") sourceOffset += segment.match[0].length;
-						if (segment.kind === "media") return React.createElement(React.Fragment, { key: index }, segment.ids.map(function (id) {
-							if (extras.has(id)) return React.createElement(React.Fragment, { key: id }, extras.get(id).render());
-							const media = React.createElement(TavernPluginMediaItem, { key: id, item: byId.get(id), sessionId: input.sessionId, turn: input.turn });
-							return scripted ? React.createElement(TavernScriptLayerMedia, { key: id, id: id }, media) : media;
-						}));
+						if (segment.kind === "media") {
+							if (segment.sourceLength) sourceOffset += segment.sourceLength;
+							return React.createElement(React.Fragment, { key: index }, segment.ids.map(function (id) {
+								if (extras.has(id)) return React.createElement(React.Fragment, { key: id }, extras.get(id).render());
+								const media = React.createElement(TavernPluginMediaItem, { key: id, item: byId.get(id), sessionId: input.sessionId, turn: input.turn });
+								return scripted ? React.createElement(TavernScriptLayerMedia, { key: id, id: id }, media) : media;
+							}));
+						}
 						return React.createElement(TavernPluginMarker, { key: index, marker: markers[segment.marker], match: segment.match, sessionId: input.sessionId, turn: input.turn, streaming: input.streaming });
 					}));
 				},

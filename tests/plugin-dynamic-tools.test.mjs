@@ -145,10 +145,11 @@ test('工具返回 { text, inlineCard } 自动流式发布并在 turnSettled 落
     { module: 'reward', params: { item: '金盆洗手帖' } },
     { agent: { session: { id: 'game-a' } } }
   )
-  assert.equal(toolReturn, '已入账【金盆洗手帖】', '返回给 LLM 的是纯自然语言，不含任何占位符标签')
+  assert.ok(toolReturn.startsWith('已入账【金盆洗手帖】'), '返回给 LLM 保留原始自然语言结果')
+  assert.ok(toolReturn.includes('[[card:1]]'), '宿主自动附带极简占位符 [[card:1]] 供正文精准定位')
   assert.equal(streamingCalls.length, 1)
   assert.equal(streamingCalls[0].item.kind, 'card-a/receipt')
-  assert.equal(streamingCalls[0].item.anchor, '金盆洗手帖|红帖')
+  assert.equal(streamingCalls[0].item.anchor, '[[card:1]]|金盆洗手帖|红帖')
 
   await api.turnSettled('game-a')
   assert.equal(attachedCalls.length, 1)
@@ -157,7 +158,18 @@ test('工具返回 { text, inlineCard } 自动流式发布并在 turnSettled 落
   assert.equal(attachedCalls[0].item.kind, 'card-a/receipt')
   assert.equal(clearedCalls.length, 1)
 
-  // 多候选 anchor（| 分隔）：正文写了「红帖」也能精准插在该段落末尾
+  // 1) 正文写了 [[card:1]] 占位符：即使正文没写任何关键词，也能 100% 精准替换并剥离占位符
+  const proseWithSlot = '第一段：仪琳取出一个素白瓷瓶。[[card:1]]\n\n第二段：她转身离去。[[card:99]]'
+  const slotSeg = segmentPluginText(proseWithSlot, {
+    anchors: [{ id: 'att-1', anchor: '[[card:1]]|生生造化丹' }],
+  })
+  assert.deepEqual(slotSeg.placed, ['att-1'])
+  assert.equal(slotSeg.segments.map(s => s.kind).join(','), 'text,media,text')
+  assert.equal(slotSeg.segments[0].text, '第一段：仪琳取出一个素白瓷瓶。')
+  assert.deepEqual(slotSeg.segments[1].ids, ['att-1'])
+  assert.equal(slotSeg.segments[2].text, '\n\n第二段：她转身离去。', '多余的未匹配占位符也被静默剥离')
+
+  // 2) 正文漏写占位符时，自动退回多候选 anchor（| 分隔）匹配：正文写了「红帖」也能精准插在该段落末尾
   const seg = segmentPluginText('衡山信使奉上一封烫金红帖。\n\n你拱手道谢。', {
     anchors: [{ id: 'att-1', anchor: '金盆洗手帖|红帖' }]
   })

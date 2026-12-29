@@ -10,7 +10,12 @@ function stripLegacyPresentationSuffix(value) {
 }
 
 function cleanMessageText(value) {
-  return str(value).replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').trim()
+  return str(value)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]*\[\[card:[a-zA-Z0-9_-]+\]\][ \t]*/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
 
 const BLOCK_TAGS = new Set([
