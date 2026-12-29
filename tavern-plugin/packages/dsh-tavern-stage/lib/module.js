@@ -185,15 +185,13 @@ export async function createStageModule(core) {
     readTaskChat: chatId => readChat(chatId),
     updateChat: (id, mutate) => rawUpdateChat(id, mutate, {source:'stage-director'}),
     writeMessage: (chatId, index, mutate) => updateChatMessage(chatId, index, mutate, {source:'stage-director.checkpoint'}),
-    resetTask: (chat, turn, {regenerate, imageReplay}) => updateChat(chat.id, current => {
-      const message = current.messages?.find(item => item.role === 'assistant' && Number(item.turn || (item.greeting ? 1 : 0)) === turn)
-      if (message) {
-        message.stageDirectionGeneration = (message.stageDirectionGeneration || 0) + 1
-        delete message.stageDirectionAssetPacksDraft
-        if (imageReplay) message.stageDirectionAssetPacksDraft = {imageReplay}
-        delete message.stageDirectionAssetPacksFailure
-        if (regenerate) delete message.stageDirectionAssetPacks
-      }
+    resetTask: (chat, turn, {regenerate, imageReplay, assertCurrent}) => updateChat(chat.id, current => {
+      const message = assertCurrent(current)
+      message.stageDirectionGeneration = (message.stageDirectionGeneration || 0) + 1
+      delete message.stageDirectionAssetPacksDraft
+      if (imageReplay) message.stageDirectionAssetPacksDraft = {imageReplay}
+      delete message.stageDirectionAssetPacksFailure
+      if (regenerate) delete message.stageDirectionAssetPacks
       return current
     }, {source:'stage-director.retry'}),
     // 舞台模式 › 导演模型 「跟随前台」 (the default) — the conversation's chat model.

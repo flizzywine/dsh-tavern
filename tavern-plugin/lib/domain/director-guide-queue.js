@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { computeSceneTarget } from './scene-illustration.js'
 
 export const GUIDE_LIMIT = 1600
@@ -158,13 +159,21 @@ export function guideSectionForChatTurn(chat, rawQueue = chat?.directorGuideQueu
   return entry ? GUIDE_PREFIX + entry : ''
 }
 
-export function buildUpdatedGuideQueue(chat, rawQueue, items, { generating = false, expectedUsed } = {}) {
+function matchesPendingQueue(queue, expected) {
+  return expected === undefined || (isDeepStrictEqual(queue.pending, expected?.pending)
+    && (expected.currentTurn === undefined || queue.currentTurn === expected.currentTurn))
+}
+
+const QUEUE_CHANGED = '待用 Guide 队列已变化，请查看最新列表后重试'
+
+export function buildUpdatedGuideQueue(chat, rawQueue, items, { generating = false, expectedUsed, expectedQueue } = {}) {
   if (generating) throw new Error('请等当前正文保存后再修改 Guide 队列')
   const entries = validateGuideQueueItems(items)
   const resolved = inspectGuideQueue(chat, rawQueue, { generating })
   if (expectedUsed !== undefined && resolved.used.length !== expectedUsed) {
     throw new Error('正文已推进，请确认最新 Guide 队列后再保存')
   }
+  if (!matchesPendingQueue(resolved, expectedQueue)) throw new GuideQueueEditError(QUEUE_CHANGED)
   return {
     used: resolved.used.slice(-QUEUE_HISTORY_LIMIT),
     afterTurn: resolved.currentTurn,
@@ -172,7 +181,7 @@ export function buildUpdatedGuideQueue(chat, rawQueue, items, { generating = fal
   }
 }
 
-export function applyGuideQueueAction(chat, rawQueue, { action, position, text, items } = {}, { generating = false } = {}) {
+export function applyGuideQueueAction(chat, rawQueue, { action, position, text, items } = {}, { generating = false, expectedQueue } = {}) {
   const op = clean(action)
   if (!['append', 'insert', 'update', 'remove', 'replace'].includes(op)) {
     return { ok: false, error: '请明确指定 action："append"、"insert"、"update"、"remove" 或 "replace"。' }
@@ -181,6 +190,7 @@ export function applyGuideQueueAction(chat, rawQueue, { action, position, text, 
     return { ok: false, error: '请等当前正文保存后再修改 Guide 队列' }
   }
   const existing = inspectGuideQueue(chat, rawQueue, { generating })
+  if (op !== 'append' && !matchesPendingQueue(existing, expectedQueue)) return { ok: false, error: QUEUE_CHANGED }
   const currentPending = existing.pending.slice()
   const rawItems = items !== undefined ? items : (typeof text === 'string' ? [text] : undefined)
   let nextPending, summary
@@ -254,7 +264,8 @@ export function createDirectorGuideQueues({ headerForSession, updateChat, plugin
     return normalizeGuideQueue(legacy?.queue)
   }
 
-  async function change(gameId, build) {
+  async function change(gameId, build, signal) {
+    signal?.throwIfAborted()
     const header = await headerForSession(gameId, [])
     if (!header) throw new GuideQueueEditError('游玩对话不存在')
     // Only the binding comes from the header. The queue and story turn can both
@@ -262,9 +273,11 @@ export function createDirectorGuideQueues({ headerForSession, updateChat, plugin
     const saved = await updateChat(header.id, async current => {
       if (current.sessionId !== header.sessionId) throw new GuideQueueEditError('会话已变化，请刷新后重试')
       const queue = await readQueue(current)
+      signal?.throwIfAborted()
       current.directorGuideQueue = build(current, queue, isGenerating(current))
       return current
-    }, { source: 'director-guide-queue', touchUpdatedAt: false })
+    }, { source: 'director-guide-queue', touchUpdatedAt: false,
+      ...(signal && { assertCurrent: () => signal.throwIfAborted() }) })
     if (!saved) throw new GuideQueueEditError('游玩对话不存在')
     return saved
   }
@@ -272,22 +285,22 @@ export function createDirectorGuideQueues({ headerForSession, updateChat, plugin
   return {
     // Reads are best effort. Writes must never replace an unreadable legacy queue.
     read: chat => readQueue(chat).catch(() => null),
-    async set(gameId, items, { expectedUsed } = {}) {
+    async set(gameId, items, { expectedUsed, expectedQueue, signal } = {}) {
       const saved = await change(gameId, (current, queue, generating) =>
-        buildUpdatedGuideQueue(current, queue, items, { generating, expectedUsed }))
+        buildUpdatedGuideQueue(current, queue, items, { generating, expectedUsed, expectedQueue }), signal)
       return inspectGuideQueue(saved, saved.directorGuideQueue, { generating: isGenerating(saved) })
     },
-    async edit(gameId, actionArgs, directorAnchor) {
+    async edit(gameId, actionArgs, directorAnchor, { expectedQueue, signal } = {}) {
       let result
       try {
         await change(gameId, (current, queue, generating) => {
           if (directorAnchor && !matchesDirectorAnchor(current, directorAnchor)) {
             throw new GuideQueueEditError('讨论期间剧情已推进，请按最新进度重新安排')
           }
-          result = applyGuideQueueAction(current, queue, actionArgs, { generating })
+          result = applyGuideQueueAction(current, queue, actionArgs, { generating, expectedQueue })
           if (!result.ok) throw new GuideQueueEditError(result.error)
           return result.queue
-        })
+        }, signal)
       } catch (error) {
         if (error instanceof GuideQueueEditError) return { ok: false, error: error.message }
         throw error

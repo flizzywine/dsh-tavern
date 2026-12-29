@@ -19,7 +19,9 @@ on:
       - 'tavern-plugin/lib/vendor/**'
       - 'tavern-plugin/lib/domain/stage-*.cjs'
       - 'tavern-plugin/lib/domain/pack-avatar.cjs'
+      - 'tavern-plugin/mods/phone/view/**'
       - 'tests/fork-stage-figure-video-scene-browser.test.mjs'
+      - 'tests/phone-game-receipt-browser.test.mjs'
       - 'tests/stage-asset-preview-browser.test.mjs'
       - 'tests/plot-compass-session-browser.test.mjs'
       - 'tests/fixtures/browser-react.mjs'
@@ -51,5 +53,7 @@ jobs:
         run: |
           (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
           pnpm exec playwright install --with-deps chromium --only-shell
-      - name: Check the stage and plot compass in headless Chromium
-        run: node --test tests/fork-stage-figure-video-scene-browser.test.mjs tests/stage-asset-preview-browser.test.mjs tests/plot-compass-session-browser.test.mjs
+      - name: Check the stage, phone iframe and plot compass in headless Chromium
+        run: >-
+          node --test tests/fork-stage-figure-video-scene-browser.test.mjs tests/stage-asset-preview-browser.test.mjs
+          tests/plot-compass-session-browser.test.mjs tests/phone-game-receipt-browser.test.mjs

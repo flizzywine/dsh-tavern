@@ -1408,17 +1408,20 @@ export function createTavernPluginApi(deps) {
       return await deps.getGuideQueue(game.sessionId)
     },
 
-    async setGuideQueue({ gameId, items, expectedUsed } = {}) {
+    // The bundled director can carry its observed queue and abort signal to the save.
+    async setGuideQueue({ gameId, items, expectedUsed } = {}, directorGuard) {
       const game = await requireGame(gameId)
       if (typeof deps.setGuideQueue !== 'function') throw new Error('当前 Tavern 不支持共享 Guide 队列')
-      return await deps.setGuideQueue(game.sessionId, items, { expectedUsed })
+      const guard = directorGuard && ownerOf(this) === 'dsh-tavern-story-director' ? directorGuard : undefined
+      return await deps.setGuideQueue(game.sessionId, items, { expectedUsed, ...guard })
     },
 
-    async editGuideQueue({ gameId, turn, textVersion, action, position, text, items } = {}) {
+    async editGuideQueue({ gameId, turn, textVersion, action, position, text, items } = {}, directorGuard) {
       const game = await requireGame(gameId)
       if (typeof deps.editGuideQueue !== 'function') throw new Error('当前 Tavern 不支持按操作编辑共享 Guide 队列')
       const anchor = turn === undefined && textVersion === undefined ? undefined : { turn, textVersion }
-      return await deps.editGuideQueue(game.sessionId, { action, position, text, items }, anchor)
+      const guard = directorGuard && ownerOf(this) === 'dsh-tavern-story-director' ? directorGuard : undefined
+      return await deps.editGuideQueue(game.sessionId, { action, position, text, items }, anchor, guard)
     },
 
     async savePluginData({ data } = {}) {

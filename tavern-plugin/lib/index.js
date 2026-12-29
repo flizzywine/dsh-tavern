@@ -2274,6 +2274,9 @@ export async function apply(ctx, config) {
     if (!editorChat || (editorChat.mode || 'story') !== 'card') throw new Error('只能在卡片工作台中修改关联对话的 Guide 队列')
     const linked = await resolveLinkedPlayChat(editorChat)
     if (!linked) throw new Error('当前工作台尚未关联游玩对话')
+    if (options.expectedSessionId !== undefined && linked.sessionId !== options.expectedSessionId) {
+      throw new Error('关联的游玩对话已变化，请刷新后重试')
+    }
     await setGuideQueueForSession(linked.sessionId, items, options)
     return await getLinkedPlayChatState(sessionId)
   }

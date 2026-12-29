@@ -514,7 +514,7 @@ return assetEngineSettings.exportPreset(args || {})
         // explicit redirection replaces even a successful record; observers remain read-only.
         const turn = Number(args?.turn)
         const reset = await stageDirector.retry(chat, turn, {regenerate:true})
-        await stageDirector.get(reset.chat, turn, await dialogueBubbles.read(chat.cardPath), {generate:true, guidance:str(args?.guidance).trim()})
+        await stageDirector.get(reset.chat, turn, await dialogueBubbles.read(chat.cardPath), {generate:true, retry:true, guidance:str(args?.guidance).trim()})
         return reset
 
     },

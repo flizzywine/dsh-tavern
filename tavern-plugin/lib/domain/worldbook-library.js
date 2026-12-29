@@ -643,23 +643,12 @@ export function createWorldBookLibrary(options = {}) {
   }
 
   async function bind(cardPath, locator) {
-    const normalized = normalizePath(cardPath, 'card')
-    const card = await cards.read(normalized)
-    if (card === undefined) throw new Error('人物卡不存在: ' + normalized)
     const source = sourceOf(locator)
-    if (source.kind === 'card') {
-      const owner = await cards.read(source.cardPath)
-      if (owner === undefined) throw new Error('人物卡不存在: ' + source.cardPath)
-      if (!owner.character_book || typeof owner.character_book !== 'object') throw new Error('该人物卡没有自带世界书')
-    }
-    const current = await binding(normalized)
-    if (bindingMatchesSource(current, source)) return current
-    const books = current.kind === 'multiple' ? current.books : current.source ? [current] : []
-    return await setBindings(normalized, books.map(book => book.source).concat([source]))
+    return await editBindings(cardPath, books => books.some(book => bindingMatchesSource(book, source))
+      ? undefined : [...books.map(book => book.source), source])
   }
 
-  async function setBindings(cardPath, locators, transaction) {
-    const normalized = normalizePath(cardPath, 'card')
+  async function checkedBindingSources(locators) {
     if (!Array.isArray(locators)) throw new Error('世界书绑定需要有序列表')
     const sources = locators.map(sourceOf)
     const identities = sources.map(source => JSON.stringify(source))
@@ -668,19 +657,34 @@ export function createWorldBookLibrary(options = {}) {
       await readRecord(source)
       if (source.kind === 'card') {
         const owner = await cards.read(source.cardPath)
-        if (!owner?.character_book) throw new Error('该人物卡没有自带世界书')
+        if (!owner?.character_book || typeof owner.character_book !== 'object') throw new Error('该人物卡没有自带世界书')
       }
     }
-    await resources.bindMany(normalized, sources.map(source => source.kind === 'card' ? { kind: 'embedded', cardPath: source.cardPath } : source), transaction)
+    return sources.map(source => source.kind === 'card' ? { kind: 'embedded', cardPath: source.cardPath } : source)
+  }
+
+  async function setBindings(cardPath, locators, transaction) {
+    const normalized = normalizePath(cardPath, 'card')
+    await resources.bindMany(normalized, await checkedBindingSources(locators), transaction)
+    return await binding(normalized)
+  }
+
+  async function editBindings(cardPath, edit) {
+    const normalized = normalizePath(cardPath, 'card')
+    // The file binding lock must cover this read as well as the write.
+    await resources.bindMany(normalized, async () => {
+      const current = await binding(normalized)
+      const books = current.kind === 'multiple' ? current.books : current.source ? [current] : []
+      const next = edit(books)
+      if (next !== undefined) return await checkedBindingSources(next)
+    })
     return await binding(normalized)
   }
 
   async function unbind(cardPath, locator) {
     if (!locator) { await resources.unbind(cardPath); return await binding(cardPath) }
-    const current = await binding(cardPath)
-    const books = current.kind === 'multiple' ? current.books : current.source ? [current] : []
     const source = sourceOf(locator)
-    return await setBindings(cardPath, books.filter(book => !bindingMatchesSource(book, source)).map(book => book.source))
+    return await editBindings(cardPath, books => books.filter(book => !bindingMatchesSource(book, source)).map(book => book.source))
   }
 
   async function importBook(payload) {

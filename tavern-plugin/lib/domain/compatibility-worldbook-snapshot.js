@@ -15,6 +15,19 @@ function sourceEntriesDigest(document, mapping) {
   return worldbookContentDigest({ source: mapping.source, document: sourceEntries(document, mapping) })
 }
 
+function libraryRemainderDigest(library, tracked) {
+  if (!library?.document) return worldbookContentDigest(library)
+  const mappings = library.mergedSources ?? []
+  const trackKeys = new Set(tracked.map(mapping => worldbookSourceKey(mapping.source)))
+  const trackedUids = new Set(mappings.filter(mapping => trackKeys.has(worldbookSourceKey(mapping.source)))
+    .flatMap(mapping => mapping.entries.map(entry => entry.uid)))
+  const entries = Object.fromEntries(Object.entries(library.document.entries ?? {}).map(([id, entry]) => [
+    id, trackedUids.has(Number(id)) ? { uid: entry.uid, displayIndex: entry.displayIndex } : entry
+  ]))
+  return worldbookContentDigest({ source: library.source,
+    document: { content: { ...library.document, entries }, mappings } })
+}
+
 /** Change only the affected sources inside a local copy, retaining its authored
  * and locally edited entries and the IDs already assigned to them. */
 export function rebindCompatibilitySnapshot(snapshot, before, after, removed, added, revision, replacing = false) {
@@ -47,7 +60,8 @@ export function rebindCompatibilitySnapshot(snapshot, before, after, removed, ad
       ...mapping, libraryEntriesDigest: sourceEntriesDigest(merged, mapping),
     }))]
   }
-  return { ...snapshot, libraryDigest, compatibilityRevision: revision, document: merged, mergedSources }
+  return { ...snapshot, libraryDigest, compatibilityRevision: revision, document: merged, mergedSources,
+    libraryRemainderDigest: libraryRemainderDigest(after, mergedSources.filter(book => book.libraryEntriesDigest)) }
 }
 
 /** Follow content edits within a Workshop binding while retaining local entries. */
@@ -63,6 +77,10 @@ export function refreshCompatibilitySnapshot(snapshot, live) {
 
   const mergedSources = [...(snapshot.mergedSources ?? [])]
   const entries = { ...snapshot.document?.entries }
+  // Read the live layout with the pre-refresh values of the entries we can
+  // update. It must match the previous library digest before we can claim
+  // that every library change was applied.
+  const previousLibraryEntries = { ...live.document?.entries }
   let changed = false
   for (const [index, mapping] of mergedSources.entries()) {
     if (!mapping.libraryEntriesDigest) continue
@@ -77,11 +95,24 @@ export function refreshCompatibilitySnapshot(snapshot, live) {
     const nextEntries = sourceEntries(live.document, next)
     if (!isDeepStrictEqual(mapping.entries.map(entry => entry.originalUid), nextEntries.map(entry => entry.uid))) return null
     mapping.entries.forEach(({ uid }, position) => {
+      const liveUid = next.entries[position].uid
+      previousLibraryEntries[liveUid] = {
+        ...snapshot.document.entries[uid], uid: liveUid, displayIndex: live.document.entries[liveUid].displayIndex
+      }
       entries[uid] = { ...nextEntries[position], uid, displayIndex: entries[uid].displayIndex }
     })
     mergedSources[index] = { ...mapping, libraryEntriesDigest: digest }
     changed = true
   }
-  return changed ? { ...snapshot, libraryDigest: worldbookContentDigest(live),
-    document: { ...snapshot.document, entries }, mergedSources } : null
+  const previousLibrary = { ...live, document: { ...live.document, entries: previousLibraryEntries } }
+  const tracked = mergedSources.filter(book => book.libraryEntriesDigest)
+  const remainderDigest = libraryRemainderDigest(live, tracked)
+  const fullySynced = snapshot.libraryRemainderDigest
+    ? snapshot.libraryRemainderDigest === remainderDigest
+    : changed && worldbookContentDigest(previousLibrary) === snapshot.libraryDigest
+  if (!changed && !fullySynced) return null
+  const libraryDigest = fullySynced
+    ? live.libraryDigest : snapshot.libraryDigest
+  return { ...snapshot, libraryDigest, document: { ...snapshot.document, entries }, mergedSources,
+    ...(fullySynced && { libraryRemainderDigest: remainderDigest }) }
 }

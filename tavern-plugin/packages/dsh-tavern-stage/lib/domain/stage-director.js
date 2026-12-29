@@ -259,10 +259,11 @@ export function createStageDirector(deps) {
   // The director's writes, beside settlement and every other task: no background task, no story
   // revision. A write queues only for the save itself (milliseconds). The prose fence is the one
   // proof the final record needs: this round's prose finished, unchanged, still the latest.
-  async function directedWriter(chat, turn) {
+  async function directedWriter(chat, turn, retryFence) {
     const basis = await deps.readTaskChat(chat.id)
     if (!basis) throw expired()
     const fence = proseFence(basis,turn)
+    if (retryFence && retryFence !== fence) throw sourceChanged()
     const assertSource = value => { if (!fence || proseFence(value,turn) !== fence) throw sourceChanged() }
     return {chat:basis,
       // Marks the round as being directed, so a restart can tell it was cut off.
@@ -642,6 +643,14 @@ export function createStageDirector(deps) {
   }
   async function getValue(chat, turn, config, options = {}) {
     if (disposed || !chat.cardPath) return {status:'off'}
+    let retryFence
+    if (options.retry) {
+      turn ||= latestTurn(chat)
+      retryFence = proseFence(chat,turn)
+      const current = await deps.readChat(chat.sessionId)
+      if (!retryFence || !current || proseFence(current,turn) !== retryFence) throw sourceChanged()
+      chat = current
+    }
     if (!options.observed) observe(chat)
     turn ||= latestTurn(chat)
     if (!turn) return {status:'off'}
@@ -685,7 +694,9 @@ export function createStageDirector(deps) {
       if (running && running.boot !== BOOT) return {status:'error',code:'DIRECTOR_INTERRUPTED',error:'演出编排因重启中断。',baseline}
       return {status:'missing',baseline}
     }
-    const job = {chatId:chat.id, sessionId:chat.sessionId, cardPath:chat.cardPath, turn, operationId:bodyOperationAt(chat,turn)?.id, target:targetAt(chat,index), stopId:'director:' + (++revision), controller:new AbortController(), value:{status:'running',baseline}}
+    const job = {chatId:chat.id, sessionId:chat.sessionId, cardPath:chat.cardPath, turn, operationId:bodyOperationAt(chat,turn)?.id,
+      generation:chat.messages[index].stageDirectionGeneration || 0, target:targetAt(chat,index), stopId:'director:' + (++revision),
+      controller:new AbortController(), value:{status:'running',baseline}}
     jobs.set(id,job)
     publish(job)
     const logMods = phase => deps.log?.({kind:'director-mods',sessionId:job.sessionId,chatId:job.chatId,turn,
@@ -694,7 +705,7 @@ export function createStageDirector(deps) {
     const promise = (async () => {
       let task
       try {
-        task = await directedWriter(chat,turn)
+        task = await directedWriter(chat,turn,retryFence)
         const basis = task.chat
         await task.markRunning(messageIndex(basis,turn))
         job.fence = proseFence(basis,turn)
@@ -851,7 +862,23 @@ export function createStageDirector(deps) {
   }
   async function retry(chat, turn, {regenerate = false} = {}) {
     turn ||= latestTurn(chat)
+    const index = messageIndex(chat,turn)
+    if (index < 0 || chat.regenInProgress) throw sourceChanged()
+    const target = captureStageTarget(chat,index), head = latestTurn(chat)
+    const operationId = bodyOperationAt(chat,turn)?.id
+    const generation = chat.messages[index].stageDirectionGeneration || 0
+    function assertCurrent(current) {
+      const at = current ? messageIndex(current,turn) : -1
+      if (at < 0 || current.regenInProgress || latestTurn(current) !== head || current.cardPath !== chat.cardPath
+        || current.timeline?.branchId !== target.branchId || bodyOperationAt(current,turn)?.id !== operationId
+        || captureStageTarget(current,at).sourceKey !== target.sourceKey
+        || (current.messages[at].stageDirectionGeneration || 0) !== generation) throw sourceChanged()
+      return current.messages[at]
+    }
     const id = key(chat,turn), job = jobs.get(id), stream = streams.get(id)
+    if (job && (job.target.sourceKey !== target.sourceKey || job.target.branchId !== target.branchId
+      || job.operationId !== operationId || (job.generation || 0) !== generation)) throw sourceChanged()
+    if (stream && (stream.branchId !== target.branchId || stream.operationId !== operationId)) throw sourceChanged()
     stream?.pack?.kernel.cancel(); streams.delete(id)
     job?.controller.abort()
     // Wait until checkpoint writes have stopped before resetting the authoritative draft.
@@ -859,15 +886,15 @@ export function createStageDirector(deps) {
     if (job) await drain()
     const failure = cachedFailure(chat,turn) || chat.messages[messageIndex(chat,turn)]?.[FAILURE]
     const preparation = failure?.preparation
+    const current = await deps.readChat(chat.sessionId)
+    const message = assertCurrent(current)
+    const imageReplay = stateImageReplay(message[RECORD]) || message[DRAFT]?.imageReplay || message[DRAFT]?.state?.imageReplay
+    regenerate ||= message[RECORD]?.stats?.imageAdmission?.director === 'error'
+    const reset = await deps.resetTask(current,turn,{regenerate,imageReplay,assertCurrent})
     if (preparation) retryPreparations.set(id,structuredClone(preparation))
     else retryPreparations.delete(id)
     while (retryPreparations.size > 64) retryPreparations.delete(retryPreparations.keys().next().value)
     failures.delete(id)
-    const current = await deps.readChat(chat.sessionId)
-    const message = current.messages[messageIndex(current,turn)]
-    const imageReplay = stateImageReplay(message[RECORD]) || message[DRAFT]?.imageReplay || message[DRAFT]?.state?.imageReplay
-    regenerate ||= message[RECORD]?.stats?.imageAdmission?.director === 'error'
-    const reset = await deps.resetTask(current,turn,{regenerate,imageReplay})
     publish({sessionId:chat.sessionId, turn})
     return {ok:true, generation:reset.messages[messageIndex(reset,turn)]?.stageDirectionGeneration || 0, chat:reset}
   }
@@ -971,6 +998,6 @@ export function createStageDirector(deps) {
     // Offline migrations use the same input assembler; never run an agent.
     async prepareSnapshot(chat,turn,{authorityOnly = false} = {}) { return (await prepare(chat,turn,{authorityOnly}))?.prepared },
     subscribe(fn) {listeners.add(fn); return () => listeners.delete(fn)},
-    async generate(chat,turn,config) {const reset = await retry(chat,turn,{regenerate:true}); return get(reset.chat,turn,config,{generate:true})},
+    async generate(chat,turn,config) {const reset = await retry(chat,turn,{regenerate:true}); return get(reset.chat,turn,config,{generate:true,retry:true})},
     dispose() {disposed = true; offAssets?.(); openingAssets.clear(); stopAll(); listeners.clear(); versions.clear(); judgeResults.clear(); retryPreparations.clear(); historyCache.clear(); return drain()}}
 }

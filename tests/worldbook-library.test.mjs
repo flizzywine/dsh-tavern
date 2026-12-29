@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
+import { createResourceBindings } from '../tavern-plugin/lib/domain/resource-bindings.js'
 import { migrateChatBubbleTitles } from '../tavern-plugin/lib/domain/worldbook-entry-title.js'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 
@@ -61,8 +65,12 @@ function harness(extra = {}) {
         if (locator === null) bindings.delete(cardPath)
         else bindings.set(cardPath, locator)
       },
-      async bindMany(cardPath, sources) { bindings.set(cardPath, clone(sources)) },
-      async unbind(cardPath) { bindings.set(cardPath, null) }
+      async bindMany(cardPath, sources) {
+        const next = typeof sources === 'function' ? await sources() : sources
+        if (next !== undefined) bindings.set(cardPath, clone(next))
+      },
+      async unbind(cardPath) { bindings.set(cardPath, null) },
+      ...extra.resources
     },
     cards: {
       async listPaths() { return Array.from(cards.keys()) },
@@ -74,6 +82,34 @@ function harness(extra = {}) {
   })
   return { library, cards, files, bindings, removed }
 }
+
+test('普通绑定 RPC 的并发加绑、解绑保留其余来源及顺序', async t => {
+  const dataRoot = await mkdtemp(path.join(tmpdir(), 'tavern-book-bindings-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const absolute = relative => path.join(dataRoot, relative)
+  const store = createResourceBindings({ dataRoot, absolute, normalizeResourcePath: value => value,
+    durableFiles: { read: readFile, write: writeFile } })
+  const { library, cards, files } = harness({ resources: {
+    bindingForCard: store.worldBookBindingForCard, bindMany: store.bindWorldBooks, unbind: store.unbindWorldBook
+  } })
+  const cardPath = 'cards/命运.json'
+  const own = { kind: 'card', cardPath }
+  const first = { kind: 'standalone', path: 'worldbooks/王都.json' }
+  const second = { kind: 'standalone', path: 'worldbooks/海港.json' }
+  const third = { kind: 'standalone', path: 'worldbooks/森林.json' }
+  files.set(second.path, '{"name":"海港","entries":{}}')
+  files.set(third.path, '{"name":"森林","entries":{}}')
+  await Promise.all(['cards', 'worldbooks'].map(folder => mkdir(absolute(folder))))
+  await Promise.all([...cards, ...files].map(([file]) => writeFile(absolute(file), '')))
+  const rpc = createResourceHandlers({ worldBooks: library })
+  const add = source => rpc.bindWorldBook({ cardPath, source })
+  const remove = source => rpc.unbindWorldBook({ cardPath, source })
+  const sources = async () => (await rpc.getWorldBookBinding({ cardPath })).binding.books.map(book => book.source.path ?? book.source.cardPath)
+  await Promise.all([add(first), add(second)])
+  assert.deepEqual(await sources(), [own.cardPath, first.path, second.path])
+  await Promise.all([add(third), remove(first)])
+  assert.deepEqual(await sources(), [own.cardPath, second.path, third.path])
+})
 
 for (const { scenario, emptyOwnBook, sharedBookName } of [
   { scenario: '书名不同' },

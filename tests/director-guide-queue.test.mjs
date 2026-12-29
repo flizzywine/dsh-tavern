@@ -27,15 +27,26 @@ async function fixture(t) {
     model: { provider: 'test', model: 'director' }, queue: { afterTurn: 1, items: ['旧条目'] }
   } })
   let beforeWrite
+  let beforeCommit
+  let afterWrite
   let generating = false
   const queues = createDirectorGuideQueues({
     headerForSession: async id => id === game.sessionId ? initial : null,
     pluginData: data, isGenerating: () => generating,
-    async updateChat(...args) {
+    async updateChat(id, mutate, metadata) {
       const interleave = beforeWrite
       beforeWrite = null
       await interleave?.()
-      return persistence.update(...args)
+      const saved = await persistence.update(id, mutate, beforeCommit ? { ...metadata, assertCurrent() {
+        const prepare = beforeCommit
+        beforeCommit = null
+        prepare?.()
+        metadata.assertCurrent?.()
+      } } : metadata)
+      const notify = afterWrite
+      afterWrite = null
+      notify?.()
+      return saved
     }
   })
   async function getGuideQueue() {
@@ -63,11 +74,12 @@ async function fixture(t) {
     pluginData: data, getGuideQueue, setGuideQueue: queues.set, editGuideQueue: queues.edit
   })
   const plugin = Object.assign(Object.create(pluginApi.service), { ctx: { fiber: { name } } })
-  function director(runTask) {
+  function director(runTask, onRun) {
     const handlers = new Map()
     const tavern = Object.assign(Object.create(plugin), {
       handle: (key, handler) => handlers.set(key, handler),
-      member() {}, guideSource() {}, onTimelineChanged() {}, async publishState() {},
+      member() {}, guideSource() {}, onTimelineChanged() {},
+      async publishState(event) { if (event.name === 'director-run' && event.data) onRun?.(event.data) },
       async getHistory() { return [{ turn: 1, text: '开场' }] },
       runTask
     })
@@ -76,6 +88,10 @@ async function fixture(t) {
   }
   return {
     director, workbench, beforeNextWrite(fn) { beforeWrite = fn },
+    beforeNextCommit(fn) { beforeCommit = fn },
+    afterNextWrite(fn) { afterWrite = fn },
+    workbenchRead: exec => tools.get('tavern_get_guide').execute({}, exec),
+    workbenchEdit: (args, exec) => tools.get('tavern_set_guide').execute(args, exec),
     editGuideQueue: args => plugin.editGuideQueue({ gameId: game.sessionId, ...args }),
     readTurnState: () => plugin.getTurnState({ gameId: game.sessionId }),
     startGenerating() { generating = true },
@@ -83,6 +99,67 @@ async function fixture(t) {
     reopen: () => open().read(game.chatId)
   }
 }
+
+test('侧栏整表保存拒绝覆盖同一轮中新追加的 Guide', async t => {
+  const f = await fixture(t)
+  const call = f.director()
+  const { guideQueue } = await call('state')
+  await f.workbench({ action: 'append', text: '工作台新增' })
+  const before = await f.reopen()
+  await assert.rejects(call('set-queue', { items: [], used: guideQueue.usedCount, expectedQueue: guideQueue }), /待用 Guide 队列已变化/)
+  assert.deepEqual(await f.reopen(), before)
+})
+
+test('工作台工具拒绝用读取时的序号修改换位后的条目', async t => {
+  const f = await fixture(t)
+  const exec = { agent: { session: { id: 'workbench' } } }
+  await f.workbenchRead(exec)
+  await f.workbench({ action: 'insert', position: 1, items: ['新增队头'] })
+  const result = await f.workbenchEdit({ action: 'remove', position: 1 }, exec)
+  assert.equal(result.ok, false)
+  assert.match(result.text, /待用 Guide 队列已变化/)
+  assert.deepEqual((await f.reopen()).directorGuideQueue.pending, ['新增队头', '旧条目'])
+})
+
+test('侧边导演按位修改使用先前读取的队列，落盘边界前取消不保存', async t => {
+  const f = await fixture(t)
+  const activeRun = Promise.withResolvers()
+  const call = f.director(async ({ tools }) => {
+    const get = tools.find(tool => tool.name === 'get_guide')
+    const edit = tools.find(tool => tool.name === 'set_guide')
+    const state = await call('state')
+    const before = await get.execute()
+    assert.deepEqual(before.pending.map(row => row.text), ['旧条目'])
+    f.beforeNextWrite(() => f.workbench({ action: 'insert', position: 1, items: ['新增队头'] }))
+    const stale = await edit.execute({ action: 'update', position: 1, text: '新内容' })
+    assert.equal(stale.ok, false)
+    assert.match(stale.error, /待用 Guide 队列已变化/)
+    assert.equal(state.phase, 'chat')
+    await get.execute()
+    const { id: activeRunId } = await activeRun.promise
+    f.beforeNextCommit(() => {
+      assert.equal(call('stop', { runId: activeRunId }), true)
+    })
+    await assert.rejects(edit.execute({ action: 'remove', position: 1 }), { name: 'AbortError' })
+    return { text: '写入已取消' }
+  }, activeRun.resolve)
+  await assert.rejects(call('send', { requestId: 'stop-edit', question: '修改指引' }), { name: 'AbortError' })
+  assert.deepEqual((await f.reopen()).directorGuideQueue.pending, ['新增队头', '旧条目'])
+})
+
+test('停止导演讨论时，已落盘的 Guide 工具返回实际保存结果', async t => {
+  const f = await fixture(t)
+  const activeRun = Promise.withResolvers()
+  const call = f.director(async ({ tools }) => {
+    const { id: runId } = await activeRun.promise
+    f.afterNextWrite(() => { assert.equal(call('stop', { runId }), true) })
+    const result = await tools.find(tool => tool.name === 'set_guide').execute({ action:'append', text:'已保存' })
+    assert.equal(result.ok, true)
+    return { text:'已保存' }
+  }, activeRun.resolve)
+  await assert.rejects(call('send', { requestId:'stop-after-write', question:'追加指引' }), { name:'AbortError' })
+  assert.deepEqual((await f.reopen()).directorGuideQueue.pending, ['旧条目', '已保存'])
+})
 
 test('公开插件 API 不带正文锚点也能追加旧版 Guide 队列并持久化', async t => {
   const f = await fixture(t)

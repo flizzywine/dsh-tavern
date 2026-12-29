@@ -50,6 +50,7 @@ export function registerDirectorGuideTools({
   notifyPluginTimeline,
   tools,
 }) {
+  const observedQueues = new WeakMap()
   tools.register(defineTool({
     name: 'tavern_get_guide',
     description: '查看当前工作台关联游玩对话的待用 Guide 队列。传入 1-based position 时只返回对应那一条，不传则返回全部待用项（只读）。',
@@ -82,6 +83,7 @@ export function registerDirectorGuideTools({
         return { ok: false, text: '当前卡片工作台尚未关联游玩对话。' }
       }
       const resolved = await getGuideQueue(linked.sessionId)
+      if (exec?.agent) observedQueues.set(exec.agent, { sessionId: linked.sessionId, queue: resolved })
       const pending = resolved.pending || []
       const currentTurn = resolved.currentTurn || 0
       if (args?.position !== undefined && args?.position !== null) {
@@ -157,10 +159,17 @@ export function registerDirectorGuideTools({
       if (!linked) {
         return { ok: false, text: '当前卡片工作台尚未关联游玩对话。' }
       }
-      const result = await editGuideQueue(linked.sessionId, args || {})
+      const observed = exec?.agent && observedQueues.get(exec.agent)
+      if (args?.action !== 'append' && observed && observed.sessionId !== linked.sessionId) {
+        return { ok: false, text: '关联的游玩对话已变化，请重新查看 Guide 队列后再编辑。' }
+      }
+      const expectedQueue = args?.action === 'append' ? undefined : observed?.queue ?? await getGuideQueue(linked.sessionId)
+      const result = await editGuideQueue(linked.sessionId, args || {}, undefined, { expectedQueue, signal: exec?.signal })
       if (!result.ok) {
         return { ok: false, text: result.error || '更新 Guide 队列失败。' }
       }
+      if (exec?.agent) observedQueues.set(exec.agent, { sessionId: linked.sessionId,
+        queue: { pending: result.pending, currentTurn: result.currentTurn } })
       return {
         ok: true,
         text: JSON.stringify({

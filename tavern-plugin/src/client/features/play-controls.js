@@ -1644,6 +1644,7 @@
 			return h(React.Fragment, null,
 				compactionStatus,
 				isCardWorkbench && linkedPlay.guideOpen && linkedPlay.linked && !linkedPlay.linked.missing ? h(WorkbenchGuideQueuePanel, {
+					key: linkedPlay.linked.sessionId,
 					queue: linkedPlay.guideQueue,
 					disabled: linkedPlay.busy || Boolean(linkedPlay.linked.generating),
 					error: linkedPlay.error,
