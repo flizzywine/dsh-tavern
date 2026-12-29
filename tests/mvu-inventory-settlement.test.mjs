@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { applyMvuOperations, createLocalMvuRuntime } from '../bin/lib/mvu-json-patch.mjs'
 import { createMvuSettlementModule } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
+import { maskMvuReceipt } from '../tavern-plugin/lib/domain/mvu-visibility.js'
 import { settleToolResults } from '../tavern-plugin/lib/domain/tool-settlement-context.js'
 import { backfillRulesCall, checkSettlement, CHECK_BACKFILL, rulesPaths, runRulesCall } from '../tavern-plugin/mods/dice/check-tool.js'
 import { compileRulesV2, foldRecords, readRulesState } from '../tavern-plugin/mods/dice/rules-engine.js'
@@ -98,4 +99,93 @@ test('前台移除后后台补记领取，恢复投递也只保留新条目的�
   const resumed = await module.resumeVariables({ ...input, submission: saved })
   assert.deepEqual(resumed.variables, result.variables)
   assert.deepEqual(snapshot.bag, {})
+})
+
+const removeFirst = { op: 'remove', path: '/stat_data/items/0' }
+const unequip = { op: 'replace', path: '/stat_data/equipped', value: false }
+
+async function largeInventory(size, operations, { script, rulings = [], bag = {} } = {}) {
+  const snapshot = { items: Array.from({ length: size }, (_, index) => index), equipped: true, bag }
+  const runtime = createLocalMvuRuntime()
+  const replies = []
+  const module = createMvuSettlementModule({
+    model: { async run({ onToolCall }) {
+      for (const batch of [operations, []]) {
+        const reply = JSON.parse(await onToolCall({ name: 'mvu_submit_update', arguments: { operations: batch } }))
+        replies.push(reply)
+        if (!reply.segmented) break
+      }
+      return { text: '' }
+    } },
+    runtime: { settleMvuUpdate(request) {
+      return runtime.settleMvuUpdate({ ...request, validate({ before, after }) {
+        script?.(after.stat_data)
+        return request.validate({ before, after })
+      } })
+    } }
+  })
+  const result = await module.settleVariables({
+    operationId: 'list', chatId: 'c', branchId: 'b', sessionId: 's', basedOnRevision: 1,
+    messageId: 0, swipeId: 0, turn: 2, storyText: '整理物品。', currentVariables: { stat_data: snapshot },
+    toolResults: rulings.length ? [settle(texts(records(snapshot, rulings)))] : []
+  })
+  assert.ok(result.receipt.changes.length + result.receipt.sideEffects.length <= 200)
+  assert.equal(snapshot.items.length, size)
+  return { replies, receipt: result.receipt, data: result.variables.stat_data }
+}
+
+test('列表移位填满回执时，仍能验收后续卸装与规则重新领取的物品', async () => {
+  for (const size of [199, 200, 250]) {
+    const { replies, receipt, data } = await largeInventory(size, [removeFirst, unequip], {
+      rulings: ['take', 'equip', 'drop', 'take']
+    })
+    assert.equal(replies.length, 1)
+    assert.equal(receipt.status, 'updated')
+    assert.equal(data.items.length, size - 1)
+    assert.equal(data.equipped, false)
+    assert.deepEqual(data.bag.A, { count: 1, equipped: false })
+  }
+})
+
+test('脚本的前 200 处变化不能挤掉唯一的提交结果', async () => {
+  const { receipt, data } = await largeInventory(250, [unequip], { script: state => state.items.shift() })
+  assert.equal(receipt.status, 'updated')
+  assert.deepEqual(receipt.changes.map(row => row.path), [unequip.path])
+  assert.equal(data.equipped, false)
+})
+
+test('回执截断后，移动的两端和整项修改中的可见字段仍可核对', async () => {
+  const move = { op: 'move', from: '/stat_data/equipped', path: '/stat_data/worn' }
+  const replace = { op: 'replace', path: '/stat_data/bag', value: { hidden: 2, count: 1 } }
+  for (const size of [199, 250]) {
+    const { receipt } = await largeInventory(size, [move, replace], {
+      bag: { hidden: 1, count: 2 }, script: state => state.items.shift()
+    })
+    const visible = maskMvuReceipt(receipt, { '/equipped': 'unlisted', '/bag/hidden': 'unlisted' })
+    assert.equal(visible.status, 'updated')
+    assert.deepEqual(visible.changes.map(row => row.path).sort(), ['/stat_data/bag/count', move.path])
+  }
+})
+
+test('已认领 200 处变化时，后续操作仍按实际结果验收', async () => {
+  const replace = { op: 'replace', path: '/stat_data/items', value: Array.from({ length: 200 }, (_, i) => -i - 1) }
+  for (const refused of [false, true]) {
+    const { receipt, data } = await largeInventory(200, [replace, unequip], {
+      script: state => { if (refused) state.equipped = true }
+    })
+    assert.equal(receipt.changes.length, 200)
+    assert.equal(data.equipped, refused)
+    assert.deepEqual((receipt.dropped || []).map(row => row.path), refused ? [unequip.path] : [])
+  }
+})
+
+test('回执已满时仍能发现脚本确实拒收的字段，保留通过的操作', async () => {
+  const { replies, receipt, data } = await largeInventory(250, [removeFirst, unequip], {
+    script: state => { state.equipped = true }
+  })
+  assert.deepEqual(replies[0].kept, [removeFirst.path])
+  assert.deepEqual(replies[0].rejected.map(row => row.path), [unequip.path])
+  assert.deepEqual(receipt.dropped.map(row => row.path), [unequip.path])
+  assert.equal(data.items.length, 249)
+  assert.equal(data.equipped, true)
 })

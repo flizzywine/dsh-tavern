@@ -242,27 +242,29 @@ function displayValue(value) {
   return text === undefined ? str(value) : text
 }
 
-function diffValues(before, after, path = '', result = []) {
-  if (before === after || result.length >= 200) return result
+const MAX_RECEIPT_CHANGES = 200
+
+function diffValues(before, after, path = '', result = [], limit = MAX_RECEIPT_CHANGES) {
+  if (before === after || result.length >= limit) return result
   const beforeObject = before !== null && typeof before === 'object'
   const afterObject = after !== null && typeof after === 'object'
   if (beforeObject && afterObject && Array.isArray(before) === Array.isArray(after)) {
     if (Array.isArray(before)) {
       const length = Math.max(before.length, after.length)
-      for (let i = 0; i < length && result.length < 200; i++) {
-        diffValues(before[i], after[i], path + '/' + i, result)
+      for (let i = 0; i < length && result.length < limit; i++) {
+        diffValues(before[i], after[i], path + '/' + i, result, limit)
       }
       return result
     }
     for (const key in before) {
-      if (result.length >= 200) break
+      if (result.length >= limit) break
       if (!Object.prototype.hasOwnProperty.call(before, key)) continue
-      diffValues(before[key], after[key], path + '/' + pointerSegment(key), result)
+      diffValues(before[key], after[key], path + '/' + pointerSegment(key), result, limit)
     }
     for (const key in after) {
-      if (result.length >= 200) break
+      if (result.length >= limit) break
       if (!Object.prototype.hasOwnProperty.call(after, key) || Object.prototype.hasOwnProperty.call(before, key)) continue
-      diffValues(undefined, after[key], path + '/' + pointerSegment(key), result)
+      diffValues(undefined, after[key], path + '/' + pointerSegment(key), result, limit)
     }
     return result
   }
@@ -360,6 +362,25 @@ function shenghaoEventCommits(before, after, operation, target) {
 function auditMvuSettlement(before, after, operations, gate, target, ruleOperations, unchanged, { forceBypass = false } = {}) {
   const allChanges = diffValues(before, after)
   const claimed = new Set()
+  const additional = new Map()
+  function claim(pointer) {
+    let found = false
+    for (let index = 0; index < allChanges.length; index++) {
+      if (!pathsOverlap(allChanges[index].path, pointer)) continue
+      claimed.add(index)
+      found = true
+    }
+    // A list shift can fill the receipt before we reach a submitted path.
+    // Check missing targets against the actual result, even with no space left to display them.
+    if (found || allChanges.length < MAX_RECEIPT_CHANGES) return found
+    const from = valueAtPointer(before, pointer).value
+    const to = valueAtPointer(after, pointer).value
+    const remaining = MAX_RECEIPT_CHANGES - claimed.size - additional.size
+    if (remaining <= 0) return !sameValue(from, to)
+    const changes = diffValues(from, to, pointer, [], remaining)
+    for (const change of changes) additional.set(change.path, change)
+    return changes.length > 0
+  }
   const checked = forceBypass
     ? { failures: [], segments: [], side: { warnings: [] } }
     : gate.check({ source: 'settlement', before, after, operations, ruleOperations })
@@ -367,16 +388,11 @@ function auditMvuSettlement(before, after, operations, gate, target, ruleOperati
   for (const operation of [...ruleOperations, ...operations]) {
     const eventCommits = shenghaoEventCommits(before, after, operation, target)
     const pointers = [...operationPointers(operation), ...eventCommits]
-    const matches = []
-    for (let index = 0; index < allChanges.length; index++) {
-      if (pointers.some(function (pointer) { return pathsOverlap(allChanges[index].path, pointer) })) {
-        matches.push(index)
-        claimed.add(index)
-      }
-    }
+    let matched = false
+    for (const pointer of pointers) if (claim(pointer)) matched = true
     // A numeric batch can intentionally end where it started, including after a maxStep clamp.
     const keepsValue = ['replace', 'delta', 'add', 'insert'].includes(operation.op) && unchanged.has(variablesPointer(operation.path))
-    if (matches.length === 0 && eventCommits.length === 0 && !keepsValue && operationNeedsMutation(operation, before)) {
+    if (!matched && eventCommits.length === 0 && !keepsValue && operationNeedsMutation(operation, before)) {
       const segment = checked.segments.find(item => item.operations.includes(operation))
       const failure = { operation: operation.op, path: operation.path, rule: 'no-effect',
         message: '提交后该路径没有变化：路径不存在，或卡的脚本拒收了它。路径写错就照 existingKeys 改正后重交；路径和值都对却被拒收，说明卡不接受这次改动，原样重交不会有用，不交它即可',
@@ -385,9 +401,11 @@ function auditMvuSettlement(before, after, operations, gate, target, ruleOperati
       segment?.failures.push(failure)
     }
   }
+  const changes = allChanges.filter((_change, index) => claimed.has(index))
+  changes.push(...Array.from(additional.values()).slice(0, MAX_RECEIPT_CHANGES - changes.length))
   return {
-    changes: allChanges.filter(function (_change, index) { return claimed.has(index) }),
-    sideEffects: allChanges.filter(function (_change, index) { return !claimed.has(index) }),
+    changes,
+    sideEffects: allChanges.filter((_change, index) => !claimed.has(index)).slice(0, MAX_RECEIPT_CHANGES - changes.length),
     failures, segments: checked.segments, warnings: checked.side.warnings
   }
 }
