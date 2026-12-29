@@ -170,6 +170,7 @@ function createTavernSendMotion(view) {
             clipBox: { left: visLeft, top: visTop, width: visWidth, height: visHeight, scrollOffset, clipped }
         };
     }
+    const painted = color => color && color !== "transparent" && !/^rgba\(.*, 0\)$/.test(color);
     // Snapshot before submit clears Lexical, folds a multiline card or
     // dismisses the IME. A skin may paint the card on its glass underlay.
     function captureComposer(root, raw, card, bounds, clip, draft) {
@@ -738,7 +739,7 @@ function createTavernSendMotion(view) {
             Math.abs(width - last.width) < 1 && Math.abs(height - last.height) < 1) return;
         const style = view.getComputedStyle(target);
         const rgb = style.backgroundColor.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-        const surface = rgb && style.backgroundColor !== "rgba(0, 0, 0, 0)"
+        const surface = rgb && painted(style.backgroundColor)
             ? (+rgb[1] << 16) | (+rgb[2] << 8) | +rgb[3] : undefined;
         job.destination = r;
         const scheduled = r.expand && job.scheduledReveal;
