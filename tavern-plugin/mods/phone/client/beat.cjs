@@ -7,7 +7,7 @@ function phoneModBeat(direction,para) {
     for (const entry of direction.entries || []) {
         if (entry.at!==para) continue;
         const mark=entry.ops?.find(op=>op.op==='mod.command' && op.modId==='dsh.phone' && op.commandId==='mark')?.params;
-        if (mark && ['in','out'].includes(mark.side) && typeof mark.contact==='string') return {...mark,form:mark.form || 'text'};
+        if (mark && ['in','out'].includes(mark.side) && (typeof mark.contact==='string' || typeof mark.thread==='string' && typeof mark.sender==='string')) return {...mark,form:mark.form || 'text'};
     }
     return null;
 }
@@ -33,8 +33,11 @@ function phoneModRun(direction,para) {
     // The run starts at its first phone line after the latest scene change (a line in the changing beat counts).
     const since=Math.max(0,...breaks.filter(at=>at<=para)),start=marks.find(at=>at>=since && at<=para);
     if (start===undefined) return null;
-    // It continues while a later phone line of the same scene follows (a line in a changing beat starts a new run).
-    const open=marks.some(at=>at>=para && !breaks.some(b=>b>para && b<=at)) || direction.phase!=='done' && para>=through;
-    return open ? {start,key:JSON.stringify([direction.token?.sourceKey || '',direction.token?.generation ?? '',start])} : null;
+    // Sealed narration alone cannot end an unfinished scene. A known scene cut can.
+    const end=breaks.find(at=>at>para) ?? Infinity;
+    const open=marks.some(at=>at>=para && at<end) || direction.phase==='partial' && end===Infinity;
+    // The preview and committed record share the stream operation, not the source digest.
+    const source=direction.binding?.stream?.operationId || direction.token?.sourceKey || '';
+    return open ? {start,key:JSON.stringify([source,direction.token?.generation ?? '',start])} : null;
 }
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports={phoneModBeat,phoneModRun};
