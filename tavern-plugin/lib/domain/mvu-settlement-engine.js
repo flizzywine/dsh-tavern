@@ -23,13 +23,14 @@ function canReplayPendingSubmission(snapshot, { delivery, receipt }) {
     return receipt?.status === 'pending' && receipt.summary === '等待本地 MVU 执行器恢复'
   }
   if (delivery.proposalStage === 'raw') return true
-  if (delivery.version !== 1 || delivery.proposalStage !== undefined || !delivery.provider?.owner
+  if (delivery.version !== 1 || delivery.proposalStage !== undefined
     || delivery.taskId !== delivery.operationId || receipt?.status !== 'pending') return false
-  // A provider's first completed defer stored its original submission even in v1.
-  // A crash after checkpointing can also leave a deferred operation, but without a committed revision.
+  // A committed first defer replaced the checkpoint with the original submission. Later
+  // attempts could have replayed a processed checkpoint or left accepted segments out of the save.
   const operation = snapshot.timeline?.operations?.[delivery.operationId]
-  return operation?.kind === 'agent' && operation.role === 'settlement' && operation.status === 'deferred'
-    && operation.committedRevision === delivery.revision
+  if (operation?.kind !== 'agent' || operation.role !== 'settlement' || operation.status !== 'deferred'
+    || operation.committedRevision !== delivery.revision) return false
+  return str(receipt.diagnosticId).endsWith(delivery.provider?.owner ? ':resume' : ':attempt-1')
 }
 
 // Everything one settlement turn knows about official MVU variables

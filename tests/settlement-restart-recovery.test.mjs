@@ -642,7 +642,7 @@ test('旧版安全挂起任务离线时保留提交，不丢弃为失败', async
   run.reconciler.dispose()
 })
 
-for (const variant of ['旧原始提案', '旧处理后检查点', '早期等待回执', '旧 provider 首次暂缓', '旧 provider 检查点', '新记录连续暂缓']) {
+for (const variant of ['旧原始提案', '旧处理后检查点', '旧补交暂缓', '早期等待回执', '旧 provider 首次暂缓', '旧 provider 检查点', '新记录连续暂缓']) {
   test(`${variant}按提案来源恢复，且最多写入一次`, async t => {
     const run = await harness({ beginRunning: false })
     t.after(() => { run.reconciler.dispose(); run.sandbox.settlementJobs.dispose() })
@@ -659,7 +659,8 @@ for (const variant of ['旧原始提案', '旧处理后检查点', '早期等待
     const early = variant === '早期等待回执'
     const provider = variant.startsWith('旧 provider')
     const modern = variant === '新记录连续暂缓'
-    const ambiguous = variant === '旧原始提案' || checkpoint
+    const segmented = variant === '旧补交暂缓'
+    const ambiguous = segmented || checkpoint
     if (!modern) {
       const task = await run.tasks.begin(run.get(), 'settlement')
       const submission = { operations: checkpoint ? [...raw.slice(0, 2), { op: 'replace', path: '/stat_data/trust', value: 52 }] : raw }
@@ -675,7 +676,8 @@ for (const variant of ['旧原始提案', '旧处理后检查点', '早期等待
       })
       if (checkpoint) await run.tasks.recover(run.get())
       else await task.defer({ apply(draft) {
-        draft.messages[1].mvu.receipt = { version: 1, status: 'pending', summary: early ? '等待本地 MVU 执行器恢复' : '变量操作已保存' }
+        draft.messages[1].mvu.receipt = { version: 1, status: 'pending', summary: early ? '等待本地 MVU 执行器恢复' : '变量操作已保存',
+          diagnosticId: `mvb:chat:2:1:${provider ? 'resume' : segmented ? 'attempt-2' : 'attempt-1'}` }
       } })
     }
 
@@ -720,7 +722,7 @@ for (const variant of ['旧原始提案', '旧处理后检查点', '早期等待
       assert.deepEqual(guidance, [''])
     } else {
       // Both an automatic wake and the existing wait-state redelivery go through the same guard.
-      if (variant === '旧原始提案') {
+      if (segmented) {
         await run.sandbox.retrySettlement('session', 2)
         await run.sandbox.queueSettlement('chat')
       } else assert.equal(await run.reconciler.wake('session'), true)
