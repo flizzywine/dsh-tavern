@@ -273,6 +273,7 @@
     gameSend.onclick=()=>gameAction('send');gameText.oninput=()=>{gameSend.disabled=!gameText.value.trim() || !!gamePending || source?.busy;};
     function render() {
         const state=presentation.state,lines=source?.messages || [],last=lines.at(-1),contact=last?.contact;
+        if(photoPreview && (state!=='open' || app!=='messages' || route!=='thread' || !photoPreview.matches(lines)))photoPreview.close();
         // Putting the phone away forgets the reader's choices: it comes back out as the reader's own phone, in Messages.
         if(state!=='open' && (route!=='thread' || viewing || switched || app!=='messages' || settingsPage!=='root' || motion || groupInfo)){route='thread';app='messages';settingsPage='root';groupInfo=null;closeDetail();confirmBox.hidden=true;stopMotion();if(viewing || switched){viewing=null;switched=false;send('phone.view',{threadId:null,phoneId:null});}}
         if(state!=='open'){endHandover();endHint();dialer.reset();photos.reset();}else maybeHint();
@@ -442,11 +443,71 @@
     let settingScope='card',writeSerial=0,settingsError=null,pickerReturn=null;
     const pendingSettings=new Map();
     // Inset groups without header text: appearance, status bar, sound.
-    const PREF_GROUPS=[['wallpaper','accentColor','surfaceColor','bodyColor','cutout'],['statusBar','clockText','carrier','signal','battery'],['sound']];
-    const PREF_ICONS={wallpaper:'M3 4.5h14v11H3zM3 13l4-4 3 3 2.5-2.5L17 14M12.5 7.5h.01',accentColor:'M10 3a7 7 0 1 0 0 14c1 0 1.5-.7 1.5-1.4 0-1.2-1-2.4 0-.8.6-1.2 1.4-1.2H14a3 3 0 0 0 3-3C17 5.7 13.9 3 10 3zM6.5 9.5h.01M8.5 6.5h.01M12 6.5h.01',
+    const PREF_GROUPS=[['wallpaper','accentColor','surfaceColor','bodyColor','cutout'],['statusBar','clockText','carrier','signal','battery'],['sound','autoPhoto']];
+    const PREF_ICONS={autoPhoto:'M3 4h14v12H3zM3 14l5-5 4 4 2-2 3 3M13 7h.1',wallpaper:'M3 4.5h14v11H3zM3 13l4-4 3 3 2.5-2.5L17 14M12.5 7.5h.01',accentColor:'M10 3a7 7 0 1 0 0 14c1 0 1.5-.7 1.5-1.4 0-1.2-1-2.4 0-.8.6-1.2 1.4-1.2H14a3 3 0 0 0 3-3C17 5.7 13.9 3 10 3zM6.5 9.5h.01M8.5 6.5h.01M12 6.5h.01',
         surfaceColor:'M4 4h12v12H4zM4 9h12',bodyColor:'M6.5 2.5h7a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 5 16V4a1.5 1.5 0 0 1 1.5-1.5zM8.5 4.5h3',cutout:'M3 6.5a3.5 3.5 0 0 1 3.5-3.5h7A3.5 3.5 0 0 1 17 6.5M7.5 6h5',
         statusBar:'M3 4h14M3 8h9M3 12h14M3 16h6',clockText:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM10 6.5V10l2.5 1.5',carrier:'M10 9v8M6.5 5.5a5 5 0 0 1 7 0M4 3a8.5 8.5 0 0 1 12 0M10 9h.01',
         signal:'M4 15v-2M8 15v-4.5M12 15V8M16 15V5',battery:'M3 6.5h12v7H3zM17 9v2M5 8.5h5v3H5z',sound:'M6 13V9a4 4 0 0 1 8 0v4l1.2 1.5H4.8zM8.5 16.5h3'};
+    let photoPreview=null;
+    function previewMessage(message) {
+        const dialog=make('dialog','message-preview'),image=make('img'),close=make('button',null,'关闭'),save=make('button',null,'保存到照片');
+        const feedback=make('span'),thread=source.threadKey,phone=source.phoneId;
+        feedback.setAttribute('role','status');
+        image.alt=message.title;image.src=message.photo.src;
+        dialog.setAttribute('aria-label',message.title);
+        dialog.append(close,image,feedback,save);body.append(dialog);
+        photoPreview={
+            matches:lines=>source?.threadKey===thread && source.phoneId===phone && lines.some(row=>row.id===message.id && row.photo?.status==='ready' && row.photo.src===message.photo.src),
+            close:()=>{dialog.close();dialog.remove();photoPreview=null;},
+        };
+        dialog.onclick=event=>{event.stopPropagation();if(event.target!==save)photoPreview.close();};
+        dialog.onkeydown=event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();photoPreview.close();}};
+        dialog.oncancel=event=>{event.preventDefault();photoPreview.close();};
+        save.onclick=async()=>{
+            close.focus({preventScroll:true});save.disabled=true;feedback.textContent='';
+            try{await ask('saveMessage',{choice:message.id});save.textContent='已保存到照片';}
+            catch(error){feedback.textContent=error.message;save.disabled=false;}
+        };
+        dialog.showModal();
+    }
+    function renderPhoto(bubble,message) {
+        const photo=message.photo,mode=photo?.status || 'unavailable';
+        let button=bubble.querySelector('.message-photo');
+        if(!button){
+            button=make('button','message-photo');button.type='button';
+            // An action can replace the tapped icon before the document checks for a page turn.
+            button.addEventListener('click',event=>event.stopPropagation());
+            bubble.append(button);
+        }
+        if(button.dataset.mode===mode && (mode!=='ready' || button.querySelector('img')?.getAttribute('src')===photo.src) && button.dataset.error===(photo?.error || ''))return;
+        button.dataset.mode=mode;button.dataset.error=photo?.error || '';
+        button.disabled=mode==='loading';button.onclick=null;button.replaceChildren();
+        if(mode==='ready'){
+            const image=make('img');image.alt=message.title;
+            const load=()=>{
+                button.setAttribute('aria-label','查看大图：'+message.title);
+                button.replaceChildren(image);image.src=photo.src;
+                button.onclick=()=>previewMessage(message);
+            };
+            image.onerror=()=>{
+                if(!button.contains(image))return;
+                button.setAttribute('aria-label','重试下载');button.textContent='轻点重试';button.onclick=load;
+            };
+            load();
+        }else if(mode==='loading'){
+            const ring=make('span','download-ring');ring.setAttribute('role','progressbar');ring.setAttribute('aria-label','下载照片');
+            button.setAttribute('aria-label','下载照片');button.append(ring);
+        }else{
+            const retry=mode==='error';
+            button.setAttribute('aria-label',retry ? '重试下载' : '下载照片');
+            button.innerHTML=svgIcon(retry ? 'M4 8a6 6 0 1 1 1 6M4 3v5h5' : 'M10 2v11m-5-5 5 5 5-5M3 14v3h14v-3');
+            if(retry)button.append(make('span',null,'轻点重试'));
+            button.onclick=()=>{
+                if(mode==='unavailable'){button.textContent=photo?.error || '尚未配置配图渠道';button.setAttribute('aria-label',button.textContent);return;}
+                button.disabled=true;send('phone.photo',{id:message.id});
+            };
+        }
+    }
     const fieldOf=key=>config?.fields?.find(field=>field.key===key) || null;
     const valueOf=key=>config?.values?.[key] || null;
     const labelOf=key=>key==='wallpaper' ? '墙纸' : fieldOf(key)?.label || '';
@@ -1020,9 +1081,11 @@
                 words.className='words';words.textContent=message.text;
                 status.setAttribute('role','status');status.textContent='正在转写…';text.replaceChildren(words,status);
             }else if(!busy && (text.childElementCount || text.textContent!==message.text))text.textContent=message.text;
-            bubble.classList.toggle('sticker',STICKER.test(message.text.trim()) && message.revealed!==false);
-            const voice=message.form==='voice';
-            row.dataset.form=voice?'voice':'text';
+            const photo=message.form==='photo',voice=message.form==='voice';
+            bubble.classList.toggle('sticker',!photo && STICKER.test(message.text.trim()) && message.revealed!==false);
+            row.dataset.form=photo?'photo':voice?'voice':'text';
+            if(photo)renderPhoto(bubble,message);
+            else if(bubble.childElementCount>4)bubble.querySelector('.message-photo')?.remove();
             // Mod rows always have a form; generic source-widget rows retain their optional replay handle.
             play.hidden=message.form ? !voice : !message.voice;play.disabled=!message.voice;
             const readable=voice && !!message.text.trim(),expanded=readable && message.transcript!==false;
@@ -1416,6 +1479,6 @@
         else if(value.type==='theme'){theme=value.theme || {};appearance(value.transitionMs || 0);}
         else if(value.type==='wheel'){if(presentation.state==='open')scrollView(Number(value.deltaY) || 0,value.deltaMode);}
         else if(value.type==='phone.call.state'){const key=next=>JSON.stringify([next?.threads || {},next?.available === true,next?.voices || null,next?.logFailed === true]),before=key(call);call=value.call || null;renderCall();if(key(call)!==before && source)render();}
-        else if(value.type==='hide'){resetKeyboard();resetArrivals();source=null;shownPhoneId=null;pendingPhone=null;messages.replaceChildren();hydrated=false;lastCurrent=null;endHandover();}
+        else if(value.type==='hide'){photoPreview?.close();resetKeyboard();resetArrivals();source=null;shownPhoneId=null;pendingPhone=null;messages.replaceChildren();hydrated=false;lastCurrent=null;endHandover();}
     });
 })();
