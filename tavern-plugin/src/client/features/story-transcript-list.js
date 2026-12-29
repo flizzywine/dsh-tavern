@@ -1518,7 +1518,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		const [readingKey, setReadingKey] = React.useState(null)
 		React.useEffect(() => {
 			function openReader(event) {
-				if (event.detail !== sessionId) return
+				if (event.detail !== sessionId || !tavernNativeReader.available()) return
 				const content = document.querySelector('[data-conversation-session="' + CSS.escape(sessionId) + '"]')
 				setReaderRoot(content?.closest('[data-phase]') || null)
 			}

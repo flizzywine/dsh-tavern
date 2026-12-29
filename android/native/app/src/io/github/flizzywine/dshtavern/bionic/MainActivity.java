@@ -160,6 +160,8 @@ public final class MainActivity extends Activity {
             return insets;
         });
         root.attach(web);
+        root.reader = new NativeStoryReader(this, web);
+        root.addView(root.reader);
         setContentView(root);
         applyBarColor(BG);
         root.requestApplyInsets();
@@ -782,6 +784,7 @@ public final class MainActivity extends Activity {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 composer.disconnect();
                 root.channel.disconnect();
+                root.reader.channel.disconnect();
             }
 
             @Override
@@ -1095,6 +1098,7 @@ public final class MainActivity extends Activity {
         show(web, showWeb);
         show(launcher, !showWeb);
         composer.sync(web, showWeb);
+        root.reader.channel.sync(web, showWeb);
         root.channel.sync(web, showWeb && prefs().getBoolean("nativeSessionDrawer", true));
         TavernService.uiWebVisible = showWeb;
         syncWebPauseState();
@@ -2618,7 +2622,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (root.back()) return;
+        if (root.reader.back() || root.back()) return;
         if (web.getVisibility() == View.VISIBLE) {
             cancelBackFallback();
             if (web.canGoBack()) {
@@ -2665,6 +2669,7 @@ public final class MainActivity extends Activity {
         if (downloads != null) downloads.destroy();
         composer.disconnect();
         root.channel.disconnect();
+        root.reader.channel.disconnect();
         web.destroy();
         super.onDestroy();
     }

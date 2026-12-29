@@ -1618,6 +1618,7 @@ function clipReplayCore() {
 			});
             installTavernPresentation(ctx);
             ctx.effect(() => installTavernUiControllers(window), "dsh-tavern: ui controllers");
+            ctx.effect(() => tavernNativeReader.install(window), "dsh-tavern: native reader");
             ctx.effect(() => tavernNativeComposer.install(window), "dsh-tavern: native composer");
             ctx.effect(() => tavernSendMotion.install(), "dsh-tavern: send motion");
             followTavernPagePlugins(ctx, diagnostic => {

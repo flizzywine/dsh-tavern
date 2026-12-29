@@ -42,6 +42,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private final float density;
     private final int slop;
     private WebView web;
+    NativeStoryReader reader;
     private LinearLayout sheet;
     private NativeSidebar sidebar;
     private NativeRightDrawer right;
@@ -158,6 +159,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void insets(Insets bars, int ime) {
+        if (reader != null) reader.insets(bars, ime);
         if (pages != null) pages.nav.insets(bars, ime);
         if (sheet != null) sheet.setPadding(bars.left + dp(10), bars.top + dp(8), bars.right + dp(10), Math.max(bars.bottom, dp(10)));
     }
@@ -563,6 +565,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private boolean intercepted;
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (reader != null && reader.active()) return super.dispatchTouchEvent(e);
         if ((pending != 0 || panelRequest != 0 || (right != null && right.active() && !right.tracking())) && web.isShown()) return true;
         if (cancelledRequest != 0 || !collapsed || pages.nav.active()) return super.dispatchTouchEvent(e);
         int action = e.getActionMasked();

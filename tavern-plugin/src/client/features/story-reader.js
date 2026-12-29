@@ -14,20 +14,18 @@ function storyReaderFloors(rows) {
 }
 
 // Let the chat projection resolve HTML, markers and illustration anchors before
-// typesetting the prose. Only plain paragraphs can break across columns.
+// typesetting the prose. Only plain paragraphs can break across pages.
 function storyReaderBlocks(props, floor, projection, turn, latest, pluginMedia, pluginText) {
     const h = React.createElement, blocks = [];
     const row = floor.reply;
     let paragraph = 0;
     function prose(text, player) {
         if (!text) return;
-        blocks.push(h("p", { key: "p:" + paragraph, "data-paragraph": paragraph,
-            className: player ? "is-player" : undefined }, text));
+        blocks.push({ paragraph, text, player });
         paragraph++;
     }
     function rich(node, id) {
-        if (node) blocks.push(h("div", { key: id, className: "dsh-reader-block", "data-reader-block": id,
-            "data-paragraph": paragraph }, node));
+        if (node) blocks.push({ paragraph, id, node });
     }
     for (const input of floor.inputs) {
         if (input.attachments?.length) rich(renderTavernUserAttachments(props, input.attachments, "end"), "input:" + input.key);
@@ -88,64 +86,13 @@ function storyReaderVisibleFloor(root, floors) {
     return -1;
 }
 
-// CSS columns own line breaking. Bookmarks use the first text position on the page,
-// so changing the font or rotating the device can find the same passage again.
-function storyReaderColumns(el) {
-    const width = el.getBoundingClientRect().width;
-    const stride = width + parseFloat(getComputedStyle(el).columnGap);
-    const count = Math.max(1, Math.round((el.scrollWidth - width) / stride) + 1);
-    const left = el.getBoundingClientRect().left;
-    const range = document.createRange();
-    function pageOf(block, offset) {
-        if (block.hasAttribute("data-reader-block")) {
-            return Math.round((block.getBoundingClientRect().left - left) / stride);
-        }
-        const text = block.firstChild;
-        const at = Math.min(text.length - 1, offset);
-        range.setStart(text, at);
-        range.setEnd(text, at + 1);
-        return Math.round((range.getBoundingClientRect().left - left - width / 2) / stride);
-    }
-    function locate(mark) {
-        // Paragraphs are numbered independently of late-arriving illustrations.
-        if (mark.paragraph === undefined || mark.start) return 0;
-        const block = mark.block && el.querySelector(':scope > [data-reader-block="' + CSS.escape(mark.block) + '"]');
-        const target = block || el.querySelector(':scope > p[data-paragraph="' + Number(mark.paragraph) + '"]') || el.lastElementChild;
-        return target ? pageOf(target, mark.offset || 0) : 0;
-    }
-    function bookmark(page) {
-        // An illustration can arrive before the first paragraph after opening.
-        if (!page) return { paragraph: 0, offset: 0, start: true };
-        let start = 0, end = el.children.length;
-        while (start < end) {
-            const mid = (start + end) >> 1;
-            if (pageOf(el.children[mid], Infinity) < page) start = mid + 1;
-            else end = mid;
-        }
-        const block = el.children[start];
-        if (!block) return {};
-        const paragraph = Number(block.dataset.paragraph);
-        if (block.dataset.readerBlock) return { paragraph, block: block.dataset.readerBlock, offset: 0 };
-        let low = 0, high = block.firstChild.length - 1;
-        while (low < high) {
-            const mid = (low + high) >> 1;
-            if (pageOf(block, mid) < page) low = mid + 1;
-            else high = mid;
-        }
-        return { paragraph, offset: low };
-    }
-    return { stride, count, locate, bookmark };
-}
-
-const STORY_READER_STYLES = { slide: "平移", cover: "覆盖", fade: "淡入", none: "无动画" };
-
 function TavernStoryReader(props) {
     const h = React.createElement;
     const { root, sessionId, rows, running, onClose } = props;
     const prefsKey = "dsh.reader.style", positionKey = "dsh.reader.position." + sessionId;
-    const [prefs, setPrefs] = React.useState(() => {
+    const [prefs] = React.useState(() => {
         const saved = storyReaderRead(prefsKey);
-        return { style: Object.hasOwn(STORY_READER_STYLES, saved.style) ? saved.style : "slide",
+        return { style: ["slide", "cover", "fade", "none"].includes(saved.style) ? saved.style : "slide",
             size: Math.min(28, Math.max(14, Number(saved.size) || 19)) };
     });
     const floors = React.useMemo(() => storyReaderFloors(rows), [rows]);
@@ -173,173 +120,103 @@ function TavernStoryReader(props) {
         ? storyReaderBlocks(props, floor, projection, projectionTurn, latest, pluginMedia, pluginText) : [],
         [ready, original, floor, projection, latest, play, extensions, pluginMedia.items, props.helperView,
             props.loadImage, props.renderFactorySlot, props.executeSlash, props.frameOwner]);
-    const [settings, setSettings] = React.useState(false);
-    const [writing, setWriting] = React.useState(false);
-    const [pageInfo, setPageInfo] = React.useState({ page: 0, count: 1 });
-    const { page, count } = pageInfo;
-    const columns = React.useRef(null), surface = React.useRef(null), stroke = React.useRef(null);
-    const position = React.useRef(start), pending = React.useRef(null), saved = React.useRef(null);
+    const surface = React.useRef(null);
+    const position = React.useRef(start), pending = React.useRef(null);
+    const request = React.useRef(0), lastPayload = React.useRef("");
     const actions = React.useRef(null);
     const scroll = root.querySelector("[data-conversation-scroll]");
-    const seat = scroll.querySelector("[data-composer-seat]");
-    const last = latest && page === count - 1;
-    const waiting = running || reply?.streaming;
-    const compose = writing || (latest && waiting);
-    const label = reply?.floorNo ? "第 " + reply.floorNo + " 楼" : "最新";
-    function change(patch) {
-        const next = { ...prefs, ...patch };
-        setPrefs(next);
-        storyReaderSave(prefsKey, next);
-    }
-    function layout(target) {
-        const el = columns.current;
-        if (!ready || !el || !el.offsetWidth || !el.offsetHeight) return;
-        const grid = storyReaderColumns(el);
-        const previous = position.current;
-        const requested = target ?? (previous.key === floor.key ? grid.locate(previous) : 0);
-        const next = Math.max(0, Math.min(grid.count - 1, requested));
-        // Read ranges before moving the column and keep the original anchor through
-        // successive resizes (keyboard animation can fire several in one second).
-        const mark = previous.key === floor.key && previous.index === reply?.absoluteIndex && target === undefined && previous.paragraph !== undefined
-            ? previous : { key: floor.key, index: reply?.absoluteIndex, ...grid.bookmark(next) };
-        el.style.transform = "translate3d(" + (-next * grid.stride) + "px,0,0)";
-        position.current = mark;
-        if (mark !== saved.current && floor.key && !reply?.streaming && !pending.current) {
-            storyReaderSave(positionKey, mark);
-            saved.current = mark;
-        }
-        setPageInfo(old => old.page === next && old.count === grid.count ? old : { page: next, count: grid.count });
-    }
-    function animate(direction) {
-        const el = columns.current;
-        if (!el || prefs.style === "none" || document.documentElement.dataset.dshMotion === "reduced"
-            || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        const box = el.parentElement;
-        box.parentElement.querySelector(".is-leaving")?.remove();
-        for (const animation of box.getAnimations()) animation.cancel();
-        const options = { duration: 210, easing: "cubic-bezier(.2,.65,.3,1)" };
-        const shift = n => ({ transform: "translateX(" + n * direction + "%)" });
-        const fade = prefs.style === "fade", cover = prefs.style === "cover";
-        // Cloning a live iframe would execute the card a second time.
-        if (el.querySelector("[data-reader-block]")) {
-            box.animate(fade ? [{ opacity: 0 }, { opacity: 1 }] : [shift(1), shift(0)], options);
-            return;
-        }
-        const ghost = box.cloneNode(true);
-        ghost.setAttribute("aria-hidden", "true");
-        ghost.classList.add("is-leaving");
-        box.after(ghost);
-        const out = ghost.animate(fade ? [{ opacity: 1 }, { opacity: 0 }] : [shift(0), shift(cover && direction > 0 ? 0 : -1)], options);
-        if (!fade && !(cover && direction < 0)) {
-            box.style.zIndex = "1";
-            box.animate([shift(1), shift(0)], options);
-        } else box.style.zIndex = "";
-        out.onfinish = out.oncancel = () => ghost.remove();
-    }
-    function go(i, target = 0) {
+    const [visit, newVisit] = React.useReducer(n => n + 1, 0);
+
+    function go(i, end = false) {
         const next = floors[i];
         if (!next) return;
-        if (i === index) layout(target);
-        else {
-            position.current = { key: next.key, target };
-            setKey(next.key);
-        }
+        position.current = { key: next.key, end };
+        newVisit();
+        setKey(next.key);
     }
-    function earlier() {
-        if (props.from > 0 && !props.loading) {
-            pending.current = { before: floor.key, from: props.from };
+    function previous(end) {
+        if (index > 0) go(index - 1, end);
+        else if (props.from > 0 && !props.loading) {
+            pending.current = { before: floor.key, from: props.from, end };
             props.loadOlder();
         }
-    }
-    function writeReply(event) {
-        setSettings(false);
-        setWriting(true);
-        const editor = seat?.querySelector("[data-dsh-native-composer]");
-        if (editor) tavernNativeComposer.openForReader(editor, event);
-    }
-    function turn(direction) {
-        if (settings) { setSettings(false); return; }
-        if (writing) { setWriting(false); return; }
-        if (direction > 0 && last) { setWriting(true); return; }
-        if (direction < 0 && !index && !page) {
-            if (props.from > 0) earlier();
-            else setSettings(true);
-            return;
-        }
-        animate(direction);
-        if (page + direction >= 0 && page + direction < count) layout(page + direction);
-        else go(index + direction, direction > 0 ? 0 : Infinity);
-    }
-    function closeLayer() {
-        if (settings) setSettings(false);
-        else if (writing) setWriting(false);
-        else if (original) showText();
-        else onClose();
     }
     function showText() {
         const visible = storyReaderVisibleFloor(root, floors);
         if (visible >= 0 && visible !== index) go(visible);
         setOriginal(false);
     }
-    function showOriginal() {
-        setSettings(false);
-        setWriting(false);
-        setOriginal(true);
+    function receive(data, event) {
+        if (data.type === "close") return onClose();
+        if (data.type === "text" && original) return showText();
+        if (!ready || original) return;
+        // A stream update can overtake a tap. Never apply stale card coordinates.
+        if (data.request !== request.current && (data.type === "page" || data.key !== floor.key || data.visit !== visit)) return;
+        switch (data.type) {
+            case "original": setOriginal(true); break;
+            case "earlier": previous(false); break;
+            case "previous": previous(true); break;
+            case "next": go(index + 1); break;
+            case "latest": go(floors.length - 1); break;
+            case "reply": {
+                const editor = scroll.querySelector("[data-composer-seat] [data-dsh-native-composer]");
+                if (editor) tavernNativeComposer.openForReader(editor, event);
+                else setOriginal(true);
+                break;
+            }
+            case "page": {
+                const el = surface.current;
+                if (!el) return;
+                const bounds = el.getBoundingClientRect();
+                const slots = new Map(data.slots.map(slot => [slot.id, slot]));
+                el.style.fontSize = data.size + "px";
+                el.style.setProperty("--reader-width", data.width + "px");
+                for (const child of el.children) {
+                    const slot = slots.get(child.dataset.readerBlock);
+                    child.inert = !slot;
+                    child.style.visibility = slot ? "visible" : "hidden";
+                    if (!slot) continue;
+                    child.style.left = (slot.x - bounds.left) + "px";
+                    child.style.top = (slot.y - bounds.top) + "px";
+                    child.style.maxHeight = slot.height + "px";
+                }
+                storyReaderSave(prefsKey, { size: data.size, style: data.style });
+                const mark = { ...data.mark, key: floor.key, index: reply?.absoluteIndex };
+                if (!pending.current && floor.key && !reply?.streaming) {
+                    position.current = mark;
+                    storyReaderSave(positionKey, mark);
+                }
+                break;
+            }
+        }
     }
-    actions.current = { closeLayer, turn, layout };
+    actions.current = receive;
     React.useLayoutEffect(() => {
         if (start.index < props.from && found < 0) {
             pending.current = { restore: start, from: props.from };
             props.loadOlder(start.index);
         }
-        const guard = createTavernPhonePanelBackGuard({ view: window, doc: document, stateKey: "dshStoryReader",
-            isOpen: () => true, collapse: onClose });
-        guard.sync();
-        function keydown(e) {
-            if (e.target.closest?.("[data-reader-block]")) return;
-            if (e.key === "Escape") actions.current.closeLayer();
-            else if (columns.current && !seat?.contains(e.target) && ["ArrowLeft", "ArrowRight"].includes(e.key))
-                actions.current.turn(e.key === "ArrowLeft" ? -1 : 1);
-            else return;
-            e.preventDefault();
-            e.stopPropagation();
-        }
-        window.addEventListener("keydown", keydown, true);
-        return () => {
-            guard.dispose();
-            window.removeEventListener("keydown", keydown, true);
-        };
+        return tavernNativeReader.listen((data, event) => actions.current(data, event));
     }, []);
     React.useLayoutEffect(() => {
         if (!pending.current || props.loading) return;
         if (props.historyError) { pending.current = null; return; }
         if (props.from === pending.current.from) return;
-        const request = pending.current;
+        const old = pending.current;
         pending.current = null;
-        if (props.from >= request.from) return;
-        if (request.restore) position.current = request.restore;
-        else {
-            const at = floors.findIndex(f => f.key === request.before);
-            if (at > 0) go(at - 1, Infinity);
+        if (!old.restore && props.from < old.from) {
+            const at = floors.findIndex(f => f.key === old.before);
+            if (at > 0) go(at - 1, old.end);
         }
     }, [props.from, props.loading, props.historyError]);
-    const layer = original || settings || writing;
-    React.useLayoutEffect(() => {
-        if (!layer) return;
-        const guard = createTavernPhonePanelBackGuard({ view: window, doc: document, stateKey: "dshReaderTools",
-            isOpen: () => true, collapse: () => actions.current.closeLayer() });
-        guard.sync();
-        return () => guard.dispose();
-    }, [layer]);
     const wasRunning = React.useRef(running);
     React.useLayoutEffect(() => {
-        if (writing && running && !wasRunning.current) {
-            setWriting(false);
+        if (running && !wasRunning.current) {
             setKey(null);
             position.current = {};
         }
         wasRunning.current = running;
-    }, [running, writing]);
+    }, [running]);
     React.useLayoutEffect(() => {
         if (original) {
             if (!ready) return;
@@ -350,87 +227,125 @@ function TavernStoryReader(props) {
         const view = scroll.querySelector("[data-chat-flow]");
         const wasInert = view?.inert;
         if (view) view.inert = true;
-        const observer = new ResizeObserver(() => {
-            if (compose && seat && surface.current) surface.current.style.bottom = seat.offsetHeight + "px";
-            actions.current.layout();
-        });
-        observer.observe(columns.current);
-        if (compose && seat) observer.observe(seat);
-        if (writing) {
-            const editor = seat?.querySelector('[data-composer-input], [contenteditable="true"], textarea');
-            // On touch devices the host decides whether a tap on the field is required.
-            if (!editor?.hasAttribute("data-dsh-native-composer")) editor?.focus({ preventScroll: true });
+        return () => { if (view) view.inert = wasInert; };
+    }, [original, ready]);
+
+    // Keep one copy of each live card in the host WebView. Only text and slot
+    // dimensions cross the port. Android returns the visible rectangles in CSS px.
+    React.useLayoutEffect(() => {
+        if (original) {
+            lastPayload.current = "";
+            tavernNativeReader.send({ type: "original" });
+            return;
         }
+        if (!ready) return;
+        const el = surface.current;
+        const children = Array.from(el.children);
+        function publish() {
+            const style = getComputedStyle(el);
+            let i = 0;
+            const payload = {
+                type: "floor", key: floor.key || "", visit, prefs,
+                viewport: window.innerWidth, bg: style.backgroundColor, ink: style.color, accent: style.borderTopColor,
+                reduced: document.documentElement.dataset.dshMotion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches,
+                label: props.loading ? "加载中…" : props.historyError ? "加载失败" : latest && (running || reply?.streaming)
+                    ? "正在生成…" : reply?.floorNo ? "第 " + reply.floorNo + " 楼" : "最新",
+                latest, earlier: !!(index || props.from), failure: latest && !!props.failure,
+                waiting: !!(running || reply?.streaming),
+                blocks: blocks.map(block => block.node ? { id: block.id, paragraph: block.paragraph,
+                    height: Math.ceil(children[i++].firstElementChild.getBoundingClientRect().height) } : block)
+            };
+            const serialized = JSON.stringify(payload);
+            if (serialized === lastPayload.current) return;
+            lastPayload.current = serialized;
+            request.current = tavernNativeReader.send({ ...payload,
+                mark: position.current.key === floor.key ? position.current : {} });
+        }
+        publish();
+        const observer = new ResizeObserver(publish);
+        observer.observe(el);
+        for (const child of children) observer.observe(child.firstElementChild);
+        window.addEventListener("resize", publish);
         return () => {
             observer.disconnect();
-            if (view) view.inert = wasInert;
-            if (seat?.contains(document.activeElement)) document.activeElement.blur();
-            surface.current?.style.removeProperty("bottom");
+            window.removeEventListener("resize", publish);
         };
-    }, [original, ready, compose, writing]);
+    }, [ready, original, blocks, visit, floor, latest, running, props.loading, props.from, props.historyError, props.failure]);
     React.useLayoutEffect(() => {
-        const mark = position.current;
-        // Prepending history renders the old floor once before go() commits the
-        // previous one. Keep its last-page request until that floor is mounted.
-        if (mark.target !== undefined && mark.key !== floor.key) return;
-        layout(mark.target);
-        if (!ready || original) return;
-        const media = columns.current.querySelectorAll(":scope > [data-reader-block]");
-        if (!media.length) return;
-        const observer = new ResizeObserver(() => actions.current.layout());
-        for (const block of media) observer.observe(block);
+        if (original) return;
+        let covered = false;
+        function sync() {
+            const next = Array.from(document.querySelectorAll('.fork-viewer, dialog[open], [aria-modal="true"]'))
+                .some(node => !surface.current?.contains(node) && node.getClientRects().length
+                    && getComputedStyle(node).visibility === "visible");
+            if (next === covered) return;
+            covered = next;
+            tavernNativeReader.send({ type: "overlay", covered });
+        }
+        const observer = new MutationObserver(sync);
+        observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ["open", "aria-modal", "hidden"] });
+        sync();
         return () => observer.disconnect();
-    }, [floor, blocks, prefs.size, original, ready]);
-
-    function button(text, click, extra) {
-        return h("button", { type: "button", onClick: click, ...extra }, text);
-    }
-    const exit = button("‹ 返回", onClose, { "aria-label": "退出阅读模式" });
-    const raw = h("div", { className: "dsh-reader-original", "data-conversation-composer-overlay": "" },
-        exit, h("span", null, "对话原貌"), button("读正文", showText));
-    const menu = settings && h("section", { className: "dsh-reader-settings", "aria-label": "阅读设置" },
-        h("div", null, h("strong", null, "翻页样式"), button("完成", () => setSettings(false))),
-        h("div", null, Object.entries(STORY_READER_STYLES).map(([style, name]) => button(name, () => change({ style }), {
-            key: style, "aria-pressed": style === prefs.style }))),
-        h("div", null, h("span", null, "字号"), button("A−", () => change({ size: prefs.size - 1 }), { disabled: prefs.size <= 14, "aria-label": "减小字号" }),
-            h("span", null, prefs.size), button("A＋", () => change({ size: prefs.size + 1 }), { disabled: prefs.size >= 28, "aria-label": "增大字号" })),
-        h("div", null, button("上一楼", () => { setSettings(false); if (index) go(index - 1); else earlier(); }, { disabled: !index && !props.from }),
-            button("下一楼", () => { setSettings(false); go(index + 1); }, { disabled: latest }),
-            button("最新", () => { setSettings(false); go(floors.length - 1); })));
-    const book = h("section", { className: "dsh-reader", ref: surface, "aria-label": "阅读模式",
-        "data-conversation-composer-overlay": "", "data-writing": compose || undefined },
-        h("div", { className: "dsh-reader-top" }, exit,
-            h("span", null, props.loading ? "加载中…" : props.historyError ? "加载失败" : latest && waiting ? "正在生成…" : label),
-            button("原貌", showOriginal, { title: "查看对话原貌" })),
-        h("div", { className: "dsh-reader-paper",
-            onPointerDown(e) {
-                stroke.current = !e.target.closest("[data-reader-block]") && e.isPrimary && e.button === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
-                if (stroke.current) e.currentTarget.setPointerCapture(e.pointerId);
-            },
-            onPointerCancel() { stroke.current = null; },
-            onPointerUp(e) {
-                const point = stroke.current;
-                stroke.current = null;
-                if (!point || point.id !== e.pointerId || window.getSelection()?.isCollapsed === false) return;
-                const dx = e.clientX - point.x, dy = e.clientY - point.y;
-                if (Math.abs(dx) > 32 && Math.abs(dx) > Math.abs(dy) * 1.3) return turn(dx < 0 ? 1 : -1);
-                if (Math.hypot(dx, dy) > 10) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const x = (point.x - rect.left) / rect.width;
-                if (writing || settings || x < .32 || x > .68) turn(x < .32 ? -1 : 1);
-                else setSettings(true);
-            }
-        }, h("div", { className: "dsh-reader-sheet" },
-            h("article", { ref: columns, style: { fontSize: prefs.size + "px" } },
-                blocks.length ? h(React.Fragment, { key: floor.key }, blocks)
-                    : h("p", null, waiting ? "等待回复…" : "本楼暂无内容。")))),
-        latest && props.failure ? button("发送失败 · 查看详情", showOriginal, { role: "alert" }) : null,
-        h("div", { className: "dsh-reader-foot" },
-            button("Aa", () => { setWriting(false); setSettings(!settings); }, { "aria-label": "阅读设置" }),
-            button("‹", () => turn(-1), { "aria-label": "上一页", disabled: !page && !index && !props.from }),
-            button((page + 1) + " / " + count, () => { setWriting(false); setSettings(!settings); }, { "aria-label": "本楼页码" }),
-            button("›", () => turn(1), { "aria-label": "下一页", disabled: last }),
-            button(writing ? "收起" : "回复", writing ? () => setWriting(false) : writeReply, { "aria-expanded": writing })),
-        menu);
-    return ReactDOM.createPortal(original ? raw : book, root);
+    }, [original]);
+    return ReactDOM.createPortal(original
+        ? h("div", { className: "dsh-reader-original", "data-conversation-composer-overlay": "" },
+            h("button", { type: "button", onClick: onClose }, "‹ 返回"), "对话原貌",
+            h("button", { type: "button", onClick: showText }, "读正文"))
+        : h("div", { ref: surface, className: "dsh-reader", "data-conversation-composer-overlay": "" },
+            blocks.filter(block => block.node).map(({ id, node }) =>
+                h("div", { key: floor.key + ":" + id, className: "dsh-reader-block", "data-reader-block": id },
+                    h("div", null, node)))), root);
 }
+
+const tavernNativeReader = (() => {
+    let port, active, serial = 0, ready = false;
+    const listeners = new Set();
+    function notify() { for (const listener of listeners) listener(); }
+    function send(data) {
+        const request = ++serial;
+        port?.postMessage(JSON.stringify({ ...data, request }));
+        return request;
+    }
+    function install(view) {
+        if (!view.DshTavernNative || view !== view.top) return;
+        function detach() {
+            port?.close();
+            port = null;
+            ready = false;
+            active?.({ type: "close" });
+            active = null;
+            notify();
+        }
+        function connect(event) {
+            if (!event.isTrusted || event.source !== null || event.data !== "dsh-native-reader-v1" || event.ports.length !== 1) return;
+            detach();
+            const channel = port = event.ports[0];
+            channel.onmessage = message => {
+                if (channel !== port) return;
+                const data = JSON.parse(message.data);
+                if (data.type === "attached") { ready = true; notify(); }
+                else if (data.type === "off") detach();
+                else if (ready) active?.(data, message);
+            };
+            send({ type: "ready" });
+        }
+        view.addEventListener("message", connect);
+        return () => {
+            view.removeEventListener("message", connect);
+            send({ type: "detach" });
+            detach();
+        };
+    }
+    return {
+        install, send, available: () => ready,
+        subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+        listen(fn) {
+            active = fn;
+            return () => {
+                if (active !== fn) return;
+                active = null;
+                send({ type: "close" });
+            };
+        }
+    };
+})();
