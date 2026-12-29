@@ -729,7 +729,7 @@ for (const variant of ['旧原始提案', '旧处理后检查点', '旧补交暂
       if (ambiguous) {
         const failed = run.get()
         assert.equal(failed.settleStatus, 'failed')
-        assert.equal(failed.messages[1].mvu.receipt.status, 'error')
+        assert.equal(failed.messages[1].mvu.receipt.status, 'interrupted')
         assert.match(failed.messages[1].mvu.receipt.summary, /请重试本轮变量结算/)
         assert.deepEqual(failed.messages[1].variables[0], baseline)
         assert.equal(await run.reconciler.wake('session'), false)

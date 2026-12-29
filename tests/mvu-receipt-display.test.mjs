@@ -46,9 +46,10 @@ test('等待中的结算直接重新投递，不询问指导意见；实际运�
   assert.equal(invalidated, 's')
 })
 
-test('旧暂缓失败回执显示原因，并打开本轮变量重算', async () => {
+test('旧暂缓中断回执显示原因，并打开本轮变量重算', async () => {
   const summary = '旧版暂缓记录无法确认变量操作是否已处理。正文和已保存的变量已保留，请重试本轮变量结算。'
-  const receipt = sandbox.TavernMvuReceipt({ latest: true, sessionId: 's', turn: 2, receipt: { status: 'error', summary } })
+  const receipt = sandbox.TavernMvuReceipt({ latest: true, sessionId: 's', turn: 2, receipt: { status: 'interrupted', summary } })
+  assert.match(textOf(receipt), /变量结算已中断/)
   assert.ok(textOf(receipt).includes(summary))
   assert.match(textOf(findButton(receipt)), /重试变量结算/)
   let request

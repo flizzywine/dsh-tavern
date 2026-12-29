@@ -61,7 +61,7 @@ export function createMvuSettlementEngine(deps) {
     if (!delivery?.prepared && pendingSubmission && !canReplayPendingSubmission(snapshot, mvuTarget.message.mvu)) {
       const summary = '旧版暂缓记录无法确认变量操作是否已处理。正文和已保存的变量已保留，请重试本轮变量结算。'
       throw Object.assign(new Error(summary), { mvuReceipt: {
-        version: 1, status: 'error', summary, changes: [], sideEffects: [], failures: []
+        version: 1, status: 'interrupted', summary, changes: [], sideEffects: [], failures: []
       } })
     }
     let providerOwner = delivery?.provider?.owner || null
