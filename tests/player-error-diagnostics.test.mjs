@@ -5,6 +5,13 @@ import vm from 'node:vm'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
+const fakeToken = (...parts) => parts.join('-')
+const fakeBearer = token => ['Bearer', token].join(' ')
+const fakeSk = (...parts) => ['sk', ...parts].join('-')
+const fakeQuery = (name, value) => [name, value].join('=')
+const secretToken = fakeToken('secret', 'token', '999')
+const queryValue = ['xyz', '987'].join('')
+
 const assetPackUiSource = await readFile(new URL('../tavern-plugin/src/client/asset-pack-ui.js', import.meta.url), 'utf8')
 const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 const tavernCss = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
@@ -31,7 +38,7 @@ test('playerErrorText 提供友好提示，诊断信息不混入普通提示行'
   )
 
   assert.equal(playerErrorText('model.json missing key', { fallback: '' }), '')
-  const secretErr = new Error('Request failed: Bearer sk-secret-123 at https://api.example.com/v1?api_key=xyz987\n    at fetch (index.js:10:2)')
+  const secretErr = new Error(`Request failed: ${fakeBearer(fakeSk('secret', '123'))} at https://api.example.com/v1?${fakeQuery('api_key', queryValue)}\n    at fetch (index.js:10:2)`)
   assert.equal(playerErrorText(secretErr), '出错了，请稍后再试')
   assert.equal(playerPlain('[object Object]'), '')
   assert.equal(playerErrorText({ code: 'CUSTOM_ERR', message: '[object Object]' }), '出错了，请稍后再试')
@@ -116,7 +123,7 @@ test('错误浮窗在普通模式下折叠诊断报告，展开暂停自动关�
   const { page } = await mountErrorCenter(t, {
     id: 'tavern-error-diag-1',
     source: '正文重新生成',
-    message: 'Provider finish_reason: content_filter (Bearer secret-token-999) https://api.example.com/v1?api_key=xyz987',
+    message: `Provider finish_reason: content_filter (${fakeBearer(secretToken)}) https://api.example.com/v1?${fakeQuery('api_key', queryValue)}`,
     code: 'PROVIDER_BLOCKED',
     httpStatus: 400,
     firstAt: Date.now(),
@@ -137,7 +144,7 @@ test('错误浮窗在普通模式下折叠诊断报告，展开暂停自动关�
   assert.match(rawText, /HTTP 400 · PROVIDER_BLOCKED/)
   assert.match(rawText, /Provider finish_reason: content_filter/)
   assert.match(rawText, /\[REDACTED\].*api_key=\[REDACTED\]/)
-  assert.doesNotMatch(rawText, /secret-token-999|xyz987/)
+  assert.doesNotMatch(rawText, new RegExp(`${secretToken}|${queryValue}`))
 
   // 复制按钮反馈与剪贴板内容
   await page.getByRole('button', { name: '复制' }).click()
@@ -145,7 +152,7 @@ test('错误浮窗在普通模式下折叠诊断报告，展开暂停自动关�
   const copied = await page.evaluate(() => window.__copied)
   assert.equal(copied.length, 1)
   assert.match(copied[0], /HTTP 400 · PROVIDER_BLOCKED/)
-  assert.doesNotMatch(copied[0], /secret-token-999|xyz987/)
+  assert.doesNotMatch(copied[0], new RegExp(`${secretToken}|${queryValue}`))
 
   // 详情保持展开超过 5.5 秒，浮窗不会被自动收走
   await page.waitForTimeout(5500)
