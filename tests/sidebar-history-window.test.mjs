@@ -88,9 +88,11 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
     }
     window.client.apply(ctx)
     const React = modules.react
-    modules['react-dom/client'].createRoot(document.querySelector('#sidebar')).render(React.createElement(slots['sidebar.workspaces'], {
-      wide: true, useSessions: select => select(sessionState), useWorkspaces: select => select({ items: [] }), renderSlot: () => null,
+    const root = modules['react-dom/client'].createRoot(document.querySelector('#sidebar'))
+    window.setWide = wide => root.render(React.createElement(slots['sidebar.workspaces'], {
+      wide, useSessions: select => select(sessionState), useWorkspaces: select => select({ items: [] }), renderSlot: () => null,
     }))
+    window.setWide(true)
   })
 
   await page.getByRole('button', { name: '检查更新' }).waitFor()
@@ -136,9 +138,28 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
   })
   await page.waitForFunction(previous => document.querySelectorAll('.dt-directory-row').length > previous, first.rows)
 
+  // The wheel can already have reached the prefetch margin before the
+  // explicit jump. Leave the margin and settle any pending observer delivery
+  // before comparing the retained page count across wide toggles.
+  await page.locator('.dt-directory-scroll').evaluate(async el => {
+    el.scrollTop = 120
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
   const grown = await page.evaluate(() => document.querySelectorAll('.dt-directory-row').length)
   assert.ok(grown > first.rows, '滚到底部后按屏追加：' + first.rows + ' -> ' + grown)
   assert.ok(grown < SESSIONS, '追加是一屏一屏来的，不会一次把整张表都挂上：' + grown)
+  const list = page.locator('.dt-directory-scroll')
+  const position = await list.evaluate(el => { window.originalDirectory = el; return el.scrollTop })
+  assert.ok(position > 0)
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.setWide(false))
+    await list.waitFor({ state: 'hidden' })
+    await page.evaluate(() => window.setWide(true))
+    await list.waitFor({ state: 'visible' })
+    assert.ok(await list.evaluate(el => el === window.originalDirectory))
+    assert.equal(await list.evaluate(el => el.scrollTop), position)
+    assert.equal(await page.locator('.dt-directory-row').count(), grown)
+  }
   const longHistory = await footerLayout()
   assert.equal(longHistory.footerBottom, shortHistory.footerBottom, '滚动和追加历史时版本行留在原位')
   assert.ok(longHistory.outerOverflow <= 1, '宿主容器不用跟着历史滚动：' + JSON.stringify(longHistory))

@@ -511,11 +511,11 @@ function attachDomSlidingIndicator(container, options) {
     }
     const onResize = function () { scheduleSync(false); };
     let ro = null;
-    if (typeof view.ResizeObserver === "function") {
+    if (opts.observeResize !== false && typeof view.ResizeObserver === "function") {
         ro = new view.ResizeObserver(onResize);
         ro.observe(container);
     }
-    if (typeof view.addEventListener === "function") view.addEventListener("resize", onResize);
+    if (opts.observeResize !== false && typeof view.addEventListener === "function") view.addEventListener("resize", onResize);
 
     let themeObserver = null;
     let lastThemeClasses = watchTheme ? readThemeClassSignature() : "";

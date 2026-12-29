@@ -1,8 +1,9 @@
 // Included inside TavernSidebar. Host stores and navigation stay on this side
 // of the adapter. The React directory receives no host objects or DOM handles.
 function desktopDirectoryAdapter() {
+  const sessions = activeHistory.concat(archivedHistory)
   return {
-    sessions: activeHistory.concat(archivedHistory),
+    sessions,
     currentSessionId: current,
     archivedIds: archivedSessions,
     status: (item) => liveStatus.get(item.sessionId),
@@ -18,7 +19,12 @@ function desktopDirectoryAdapter() {
     onSwitchMode: (mode) => (mode === 'play' ? switchToPlay() : switchMode(mode)),
     sortOrder: historyOrder,
     busy,
-    groups: (items, archived, recent, play) => directoryGroups(items, archived, recent, play, summaries),
+    groups: (items, archived, recent, play) => {
+      // The sidebar already orders the full history for the manager.
+      if (items !== sessions) return directoryGroups(items, archived, recent, play, summaries)
+      const regular = play ? groupedRegularActiveHistory : [{ key: 'regular', name: '', items: orderedRegularActiveHistory }]
+      return [favoriteHistoryGroup, ...regular, archiveHistoryGroup].filter(group => group.items.length)
+    },
     title: (item, group) => {
       const text = historyTitle(item, summaries[item.sessionId])
       return group ? compactTavernHistoryTitle(text, group) : text

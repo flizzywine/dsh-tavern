@@ -904,3 +904,25 @@ test('共享目录按宿主状态累计未读，筛选排除归档、失败和�
   await page.getByText('存档-read', {exact:true}).waitFor()
   assert.deepEqual(errors, [])
 })
+
+test('左栏长分组单独追加，滚到底只加载末组', async t => {
+  const { page, errors } = await mountSidebar(t, {
+    archived: [],
+    initialHistory: Array.from({ length: 120 }, (_, i) => ({
+      sessionId: 's' + i, chatId: 'c' + i, mode: 'story', title: '存档' + i,
+      cardName: i < 60 ? '甲卡' : '乙卡', cardPath: i < 60 ? 'a.png' : 'b.png',
+    })),
+  })
+  await page.addStyleTag({ content: '.dt-directory-scroll{height:360px;overflow:auto}.dt-directory-row{min-height:50px}' })
+  const heads = page.locator('.dt-directory-group > button:first-child')
+  await heads.first().click()
+  await heads.nth(1).click()
+  const rows = page.locator('.dt-directory-row')
+  assert.equal(await rows.count(), 48)
+  await page.locator('.dt-directory-scroll').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await rows.nth(71).waitFor({ state: 'attached' })
+  assert.equal(await rows.count(), 72)
+  await page.getByRole('button', { name: '加载更多' }).first().click()
+  assert.equal(await rows.count(), 96)
+  assert.deepEqual(errors, [])
+})

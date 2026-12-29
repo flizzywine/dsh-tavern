@@ -175,4 +175,23 @@ test('手机抽屉左栏使用宿主 Flex 布局，历史列表不压盖导出�
   })
   assert.equal(collapsedMetrics.willChange, 'transform', '抽屉列应常驻 will-change: transform 避免首帧建层掉帧')
   assert.equal(collapsedMetrics.rootWidth, 412, '抽屉收起态内部 _root 应预先保持全宽，展开首帧不触发重排')
+
+  const cycles = await page.evaluate(async () => {
+    const frame = document.querySelector('[data-sidebar-drawer]')
+    const list = document.querySelector('.dt-directory-scroll')
+    const col = document.querySelector('.Abc_sidebarCol')
+    list.scrollTop = 240
+    const positions = []
+    for (let i = 0; i < 3; i++) {
+      frame.removeAttribute('data-sidebar-collapsed')
+      await new Promise(requestAnimationFrame)
+      positions.push(list.scrollTop)
+      frame.setAttribute('data-sidebar-collapsed', 'true')
+      await new Promise(requestAnimationFrame)
+    }
+    document.documentElement.dataset.dshMotion = 'reduced'
+    return { positions, transition: getComputedStyle(col).transitionDuration }
+  })
+  assert.deepEqual(cycles.positions, [240, 240, 240])
+  assert.equal(cycles.transition, '0s')
 })

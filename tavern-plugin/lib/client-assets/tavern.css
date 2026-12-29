@@ -2801,13 +2801,11 @@ button.dsh-tavern-immersive-wake::before {
 }
 button.dsh-tavern-immersive-wake:is([data-hint], :focus-visible)::before { opacity: .9; }
 button.dsh-tavern-immersive-wake:not([data-hint]) { pointer-events: none; }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-dsh-motion="reduced"]) button.dsh-tavern-immersive-wake::before {
-    transition: opacity var(--dsh-motion-dur-normal) ease-out;
-  }
-  :root:not([data-dsh-motion="reduced"]) button.dsh-tavern-immersive-wake[data-hint]::before {
-    animation: dsh-immersive-hint-in var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out);
-  }
+:root:not([data-dsh-motion="reduced"]) button.dsh-tavern-immersive-wake::before {
+  transition: opacity var(--dsh-motion-dur-normal) ease-out;
+}
+:root:not([data-dsh-motion="reduced"]) button.dsh-tavern-immersive-wake[data-hint]::before {
+  animation: dsh-immersive-hint-in var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out);
 }
 @keyframes dsh-immersive-hint-in {
   from { opacity: 0; transform: translateY(5px); }
@@ -3450,6 +3448,12 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active [data-dockkit-strip] { min-height: 44px; }
   /* 宿主的关闭叉是 28px 标签里绝对定位的 20px 按钮；触屏放大后必须回到文档流，否则会压住标题。
      没有悬停，只有当前标签显示关闭；标签行允许横向滑动。 */
+  /* Touch negotiation stops at the nearest scroller. Reserve horizontal
+     drags here while nested tab strips keep their own native pan axis. */
+  body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is(.dt-page, .fork-tab-scroll, .dsh-tavern-resource-body, .dsh-white-glove-panel-shell) {
+    touch-action: pan-y pinch-zoom;
+    overscroll-behavior-y: contain;
+  }
   body.dsh-tavern-shell-active [data-dockkit-strip-tabs] { touch-action: pan-x; scrollbar-width: none; }
   body.dsh-tavern-shell-active [data-dockkit-strip] [role="tab"] { flex: none; height: 40px; padding-right: 4px; }
   body.dsh-tavern-shell-active [data-dockkit-tab-close] {
@@ -4067,6 +4071,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-update-status[dat
 }
 
 @media (max-width: 720px), (max-width: 1023px) and (pointer: coarse) {
+  body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"] > nav[class*="_nav"]:has(> [class*="_navList"]) { flex-direction: row; min-width: 0; }
   body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) > nav[class*="_nav"] > [class*="_navList"] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 }
 

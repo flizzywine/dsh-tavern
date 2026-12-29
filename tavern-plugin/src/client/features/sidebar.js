@@ -2364,6 +2364,17 @@
 				)
 			) : null;
 			// @include modules/desktop-directory.js
+			// Retain the mounted pages and native scroll position across host wide
+			// toggles. Avoid building another adapter while the directory is hidden.
+			const previousDirectory = React.useRef(null);
+			const directory = !collapsed && h(tavernModernUi.TavernUiRoot, { className: "dt-directory-host" },
+					h(tavernModernUi.SessionDirectory, { key: uiMode, adapter: desktopDirectoryAdapter() }));
+			React.useLayoutEffect(() => {
+				if (directory && React.Activity) previousDirectory.current = directory;
+			}, [directory]);
+			const directoryView = React.Activity
+				? h(React.Activity, { mode: collapsed ? "hidden" : "visible" }, directory || previousDirectory.current)
+				: directory;
 			return h(React.Fragment, null, statusBridge, h(TavernErrorCenter), debugTargetDialog, offlineUpdateDialog, aboutDialog, collapsedSidebar, h("div", { className: "dsh-tavern-sidebar", style: { display: collapsed ? "none" : undefined, position: "relative", width: props.embedded ? "100%" : props.width + "px" } },
 				h("div", { className: "dsh-tavern-side-top" },
 					// 手机宽度整屏铺开时宿主的抽屉把手被盖住，右上角放组件库按钮收回侧栏（桌面端由 CSS 隐藏）。
@@ -2387,8 +2398,7 @@
 				// the dialog is its own layer (Modal): a window narrow enough to fold the sidebar keeps it
 				cardUpdate.element,
 				playExport.element,
-				!collapsed && h(tavernModernUi.TavernUiRoot, { className: "dt-directory-host" },
-					h(tavernModernUi.SessionDirectory, { key: uiMode, adapter: desktopDirectoryAdapter() })),
+				directoryView,
                 deleteNotice ? h("div", { role: "status", style: { padding: "4px 12px" } }, deleteNotice) : null,
 				!picking && error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,
 				collapsed ? null : props.renderSlot("tavern.sidebar.chrome", {}),

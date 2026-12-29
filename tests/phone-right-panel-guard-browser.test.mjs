@@ -84,3 +84,100 @@ test('a desktop window narrowed to 375px without a reload folds the open panel, 
   assert.equal(await page.$('[data-sidebar-right-open]'),null,'the panel the player closed stays closed')
   assert.deepEqual(errors,[])
 })
+test('右栏纵向滚动不测量祖先，横滑按帧跟手，取消或关闭时从当前位置过渡', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  await page.setContent(`<body class="dsh-tavern-shell-active"><div data-sidebar-right-panel="fullscreen" data-sidebar-right-open>
+    <div data-dockkit-host="dock"><div id="list" style="height:300px;overflow:auto"><div style="height:2000px">内容</div></div></div>
+    </div><style>[data-sidebar-right-panel]:not([data-sidebar-right-open]) [data-dockkit-host]{transform:translateX(390px);visibility:hidden}</style>`)
+  await page.addStyleTag({ content: read('../../../lib/client-assets/host-overrides.css') })
+  await page.addScriptTag({ content: phone })
+  const metrics = await page.evaluate(async () => {
+    const panel = document.querySelector('[data-sidebar-right-panel]')
+    const layer = document.querySelector('[data-dockkit-host]')
+    const list = document.getElementById('list')
+    const stop = installTavernPhonePanelSwipe({ doc: document, view: window, narrow: { matches: true },
+      isOpen: () => panel.hasAttribute('data-sidebar-right-open'), collapse: () => panel.removeAttribute('data-sidebar-right-open') })
+    const fire = (type, x, y) => list.dispatchEvent(new PointerEvent(type, {
+      pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true,
+    }))
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    let reads = 0
+    Object.defineProperty(list, 'scrollLeft', { get() { reads++; return 0 } })
+    list.scrollTop = 280
+    fire('pointerdown', 20, 150)
+    fire('pointermove', 22, 60)
+    fire('pointerup', 22, 60)
+    const verticalReads = reads
+    fire('pointerdown', 20, 150)
+    fire('pointermove', 53, 150)
+    fire('pointermove', 104, 150)
+    const before = layer.style.transform
+    await frame()
+    const drag = getComputedStyle(layer).transform
+    fire('pointercancel', 104, 150)
+    const cancelled = getComputedStyle(layer).transitionDuration
+    await Promise.all(layer.getAnimations().map(a => a.finished))
+    fire('pointerdown', 20, 150)
+    fire('pointermove', 140, 150)
+    await frame()
+    const start = layer.getBoundingClientRect().left
+    fire('pointerup', 140, 150)
+    const release = layer.getBoundingClientRect().left
+    await Promise.all(layer.getAnimations().map(a => a.finished))
+    const hidden = getComputedStyle(layer).visibility
+    document.documentElement.dataset.dshMotion = 'reduced'
+    panel.setAttribute('data-sidebar-right-open', '')
+    const reduced = getComputedStyle(layer).transitionDuration
+    stop()
+    return { verticalReads, before, drag, cancelled, start, release, hidden, reduced, scroll: list.scrollTop }
+  })
+  assert.equal(metrics.verticalReads, 0)
+  assert.equal(metrics.before, '')
+  assert.match(metrics.drag, /, 84, 0\)$/)
+  assert.match(metrics.cancelled, /0.22s/)
+  assert.ok(Math.abs(metrics.release - metrics.start) < 2)
+  assert.equal(metrics.hidden, 'hidden')
+  assert.equal(metrics.reduced, '0s')
+  assert.equal(metrics.scroll, 280)
+})
+
+test('浏览器触摸输入能滚动右栏、操作输入框并从列表横滑关闭', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
+    <body class="dsh-tavern-shell-active"><div data-sidebar-right-panel="fullscreen" data-sidebar-right-open>
+    <div data-dockkit-host="dock"><input style="width:320px;height:50px" value="编辑">
+    <div id="list" class="fork-tab-scroll" style="height:450px"><div style="min-height:2000px">内容</div></div>
+    <div data-dockkit-strip-tabs style="height:60px;width:300px;overflow:auto"><div style="width:900px;height:50px">标签</div></div></div></div>`)
+  for (const css of ['tavern', 'theme', 'host-overrides']) await page.addStyleTag({ content: read('../../../lib/client-assets/' + css + '.css') })
+  await page.addScriptTag({ content: phone })
+  await page.evaluate(() => {
+    const panel = document.querySelector('[data-sidebar-right-panel]')
+    installTavernPhonePanelSwipe({ doc: document, view: window, narrow: { matches: true },
+      isOpen: () => panel.hasAttribute('data-sidebar-right-open'), collapse: () => panel.removeAttribute('data-sidebar-right-open') })
+  })
+  const client = await page.context().newCDPSession(page)
+  async function swipe(x, y, dx, dy) {
+    for (let i = 0; i <= 10; i++) {
+      await client.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x: x + dx * i / 10, y: y + dy * i / 10 }] })
+    }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  const opened = page.locator('[data-sidebar-right-open]')
+  await swipe(60, 360, 0, -180)
+  assert.ok(await page.locator('#list').evaluate(el => el.scrollTop > 0))
+  await swipe(60, 30, 180, 0)
+  assert.equal(await opened.count(), 1)
+  const tabs = page.locator('[data-dockkit-strip-tabs]')
+  const box = await tabs.boundingBox()
+  await swipe(240, box.y + 20, -160, 0)
+  assert.ok(await tabs.evaluate(el => el.scrollLeft > 0))
+  await swipe(60, box.y + 20, 160, 0)
+  assert.equal(await opened.count(), 1)
+  await swipe(60, 240, 180, 0)
+  assert.equal(await opened.count(), 0)
+})

@@ -23,6 +23,47 @@ import {
 import type { Session as Game, SessionDirectoryAdapter } from './adapter'
 import css from './directory.css'
 
+const pageSize = 24
+type PageProps = { items: Game[]; renderRow: (item: Game) => React.ReactNode }
+
+const DirectoryPage = React.memo(function DirectoryPage({ items, renderRow, start }: PageProps & { start: number }) {
+  return <>{items.slice(start, start + pageSize).map(renderRow)}</>
+})
+
+// Keep pagination local. Only the last group can append automatically, so
+// passing an earlier group never pushes the next heading away from the reader.
+function GroupRows({ items, renderRow, moreLabel, auto }: PageProps & { moreLabel: string; auto: boolean }) {
+  const [limit, grow] = useState(pageSize)
+  const more = React.useRef<HTMLButtonElement>(null)
+  const hasMore = items.length > limit
+  useEffect(() => {
+    const button = more.current
+    if (!auto || !button || !hasMore || typeof IntersectionObserver !== 'function') return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect()
+        grow(limit + pageSize)
+      }
+    }, { root: button.closest('.dt-directory-scroll'), rootMargin: '0px 0px 240px' })
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [auto, hasMore, limit])
+  return (
+    <>
+      <List>
+        {Array.from({ length: Math.ceil(Math.min(limit, items.length) / pageSize) }, (_, page) => (
+          <DirectoryPage key={page} start={page * pageSize} items={items} renderRow={renderRow} />
+        ))}
+      </List>
+      {hasMore && (
+        <Button ref={more} block variant="ghost" onClick={() => grow(limit + pageSize)}>
+          {moreLabel}
+        </Button>
+      )}
+    </>
+  )
+}
+
 function GroupToggle({
   name,
   count,
@@ -70,16 +111,120 @@ function GroupToggle({
   )
 }
 
+type RowProps = {
+  item: Game
+  label: string
+  description?: string
+  hasPreview: boolean
+  saved: boolean
+  checked: boolean
+  managing: boolean
+  active: boolean
+  expanded: boolean
+  generating: boolean
+  unread?: number
+  disabled: boolean
+  canArchive: boolean
+  canRescue: boolean
+  canDelete: boolean
+  t: (text: string) => string
+  manageLabel: string
+  dispatch: (command: string, item: Game, label: string) => void
+}
+
+const DirectoryRow = React.memo(function DirectoryRow({
+  item, label, description, hasPreview, saved, checked, managing, active, expanded,
+  generating, unread, disabled, canArchive, canRescue, canDelete, t, manageLabel, dispatch,
+}: RowProps) {
+  const id = item.sessionId
+  const send = (command: string) => dispatch(command, item, label)
+  const actions = [
+    { id: 'rename', label: t('重命名') },
+    { id: 'favorite', label: t(item.favorite ? '取消收藏' : '收藏') },
+    ...(canArchive ? [{ id: 'archive', label: t(saved ? '取消归档' : '归档') }] : []),
+    ...(canRescue ? [{ id: 'rescue', label: t('救援存档') }] : []),
+    ...(canDelete ? [{ id: 'delete', label: t('彻底删除'), danger: true }] : []),
+  ]
+  return (
+    <div role="listitem">
+      <NavigationRow
+        rowClassName="dt-directory-row"
+        data-session-id={id}
+        selectionControl={
+          managing && (
+            <Checkbox
+              aria-label={t('选择') + ' ' + label}
+              checked={checked}
+              disabled={disabled}
+              onCheckedChange={() => send('pick')}
+            />
+          )
+        }
+        label={label}
+        title={label}
+        aria-label={label}
+        aria-current={!managing && active ? 'true' : undefined}
+        leading={
+          generating ? (
+            <span role="status" aria-label={t('正在生成')}>
+              <Spinner />
+            </span>
+          ) : unread ? <Badge size="sm">{t('新回复')} {unread}</Badge> : undefined
+        }
+        description={description}
+        descriptionExpanded={expanded && !managing}
+        selected={managing ? checked : active}
+        disabled={disabled || (!managing && saved && !hasPreview)}
+        onClick={() => {
+          if (managing) send('pick')
+          else if (saved) send('expand')
+          else send('open')
+        }}
+        actions={
+          !managing && (
+            <>
+              {hasPreview && (
+                <IconButton
+                  size="sm"
+                  name={expanded ? 'up' : 'down'}
+                  label={t(expanded ? '收起预览' : '展开预览')}
+                  aria-expanded={expanded}
+                  onClick={() => send('expand')}
+                />
+              )}
+              <Dropdown
+                size="sm"
+                iconOnly
+                icon={<Icon name="more" />}
+                variant="ghost"
+                label={manageLabel + ' ' + label}
+                disabled={disabled}
+                items={actions}
+                onSelect={(key) => send(key)}
+              />
+            </>
+          )
+        }
+      />
+    </div>
+  )
+})
+
+const identity = (text: string) => text
+
 export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdapter }) {
-  const t = a.translate ?? ((s: string) => s)
+  const t = a.translate ?? identity
   const { sessions: games, currentSessionId: current, archivedIds: archived, preview, busy } = a
-  const unread = new Map<string, number>()
-  for (const game of games) {
-    const status = a.status?.(game) ?? game
-    if (status.completionUnread && !status.running && !status.completionFailed && !archived.has(game.sessionId)) {
-      unread.set(game.sessionId, Math.max(1, (Number(status.completedTurn) || 0) - (Number(status.readTurn) || 0)))
+  const unread = React.useMemo(() => {
+    const unread = new Map<string, number>()
+    for (const game of games) {
+      const status = a.status?.(game) ?? game
+      if (status.completionUnread && !status.running && !status.completionFailed && !archived.has(game.sessionId)) {
+        unread.set(game.sessionId, Math.max(1, (Number(status.completedTurn) || 0) - (Number(status.readTurn) || 0)))
+      }
     }
-  }
+    return unread
+  }, [a, games, archived])
   const [unreadOnly, setUnreadOnly] = useState(false)
   const onlyNew = unreadOnly && unread.size > 0
   React.useEffect(() => {
@@ -102,34 +247,42 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
   const [expanded, toggle] = useState<Record<string, boolean>>({})
   const [resultGroups, toggleResult] = useState<Record<string, boolean>>({})
   const [details, show] = useState('')
-  const [limit, grow] = useState(24)
   const [selected, select] = useState<Game>()
   const [title, rename] = useState('')
   const [selection, setBatch] = useState<Game[]>([])
   const selectedIds = new Set(selection.map((row) => row.sessionId))
-  const batch = games.filter((row) => selectedIds.has(row.sessionId))
+  const batch = selection.length ? games.filter((row) => selectedIds.has(row.sessionId)) : []
   const [managing, manage] = useState(false)
   const [pending, lock] = useState(false)
   const [error, fail] = useState('')
   const [deleting, remove] = useState(false)
   const needle = query.trim().toLowerCase()
-  const filtered =
-    onlyNew ? games.filter(item => unread.has(item.sessionId)) : filter === 'all'
-      ? games
-      : games.filter((item) =>
-          filter === 'archived'
-            ? archived.has(item.sessionId)
-            : item.favorite && !archived.has(item.sessionId),
-        )
-  const rows = needle
-    ? filtered.filter((item) =>
-        [a.title(item), item.cardName, preview(item)?.searchText].join(' ').toLowerCase().includes(needle),
-      )
-    : filtered
-  const groups = a.groups(rows, archived, a.sortOrder === 'recent', a.mode === 'play')
+  const searchText = React.useMemo(() => {
+    const index = new Map<Game, string>()
+    return (item: Game) => {
+      let text = index.get(item)
+      if (text === undefined) {
+        text = [a.title(item), item.cardName, preview(item)?.searchText].join(' ').toLowerCase()
+        index.set(item, text)
+      }
+      return text
+    }
+  }, [a, preview])
+  const rows = React.useMemo(() => {
+    if (!onlyNew && filter === 'all' && !needle) return games
+    return games.filter(item => {
+      if (onlyNew && !unread.has(item.sessionId)) return false
+      if (!onlyNew && filter === 'archived' && !archived.has(item.sessionId)) return false
+      if (!onlyNew && filter === 'favorite' && (!item.favorite || archived.has(item.sessionId))) return false
+      return !needle || searchText(item).includes(needle)
+    })
+  }, [games, onlyNew, unread, filter, archived, needle, searchText])
+  const groups = React.useMemo(
+    () => a.groups(rows, archived, a.sortOrder === 'recent', a.mode === 'play'),
+    [a, rows, archived],
+  )
   useEffect(() => {
-    grow(24)
-    toggleResult({})
+    toggleResult(prev => Object.keys(prev).length ? {} : prev)
   }, [query, filter, onlyNew, a.mode])
   function clear() {
     manage(false)
@@ -176,6 +329,48 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
     'aria-label': t('会话模式'),
   }
   const all = rows.length > 0 && rows.every((item) => selectedIds.has(item.sessionId))
+  // Keep row props stable across host renders. Events always use the latest
+  // committed adapter and selection, including after a hidden drawer reopens.
+  function command(key: string, item: Game, label: string) {
+    const id = item.sessionId
+    switch (key) {
+      case 'pick':
+        setBatch(selectedIds.has(id) ? batch.filter(row => row.sessionId !== id) : [...batch, item])
+        break
+      case 'open':
+        void Promise.resolve(a.onSelectSession(item)).catch(err => fail(String(err)))
+        break
+      case 'expand':
+        show(details === id ? '' : id)
+        break
+      case 'rename':
+        fail('')
+        rename(item.title || label)
+        select(item)
+        break
+      case 'favorite':
+        void run(() => a.onToggleFavorite(item))
+        break
+      case 'archive':
+        void run(() => a.onToggleArchive!(item, !archived.has(id)))
+        break
+      case 'rescue':
+        a.onRescue?.(item)
+        break
+      case 'delete':
+        if (a.onDelete) void run(() => a.onDelete!(item, label))
+        else {
+          select(item)
+          remove(true)
+        }
+        break
+    }
+  }
+  const latestCommand = React.useRef(command)
+  React.useLayoutEffect(() => { latestCommand.current = command })
+  const dispatch = React.useCallback((key: string, item: Game, label: string) => {
+    latestCommand.current(key, item, label)
+  }, [])
   function group(group: ReturnType<typeof a.groups>[number]) {
     const { key, name, items, path } = group
     const forced = onlyNew || !!needle || filter !== 'all'
@@ -241,135 +436,31 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
           />
         )}
         {open && (
-          <List>
-            {items.slice(0, limit).map((item) => {
+          <GroupRows
+            key={JSON.stringify([needle, filter, onlyNew])}
+            items={items}
+            moreLabel={t('加载更多')}
+            auto={group === groups[groups.length - 1]}
+            renderRow={(item) => {
               const id = item.sessionId,
                 info = preview(item),
                 label = a.title(item, name),
                 saved = archived.has(id),
                 checked = selectedIds.has(id)
-              const pick = () =>
-                setBatch(checked ? batch.filter((row) => row.sessionId !== id) : [...batch, item])
-              const actions = [
-                {
-                  id: 'rename',
-                  label: t('重命名'),
-                  run: () => {
-                    fail('')
-                    rename(item.title || label)
-                    select(item)
-                  },
-                },
-                {
-                  id: 'favorite',
-                  label: t(item.favorite ? '取消收藏' : '收藏'),
-                  run: () => run(() => a.onToggleFavorite(item)),
-                },
-                ...(a.onToggleArchive
-                  ? [
-                      {
-                        id: 'archive',
-                        label: t(saved ? '取消归档' : '归档'),
-                        run: () => run(() => a.onToggleArchive!(item, !saved)),
-                      },
-                    ]
-                  : []),
-                ...(a.onRescue && !saved && a.mode === 'play'
-                  ? [
-                      {
-                        id: 'rescue',
-                        label: t('救援存档'),
-                        run: () => a.onRescue!(item),
-                      },
-                    ]
-                  : []),
-                ...(a.onDelete || (a.onBatchDelete && item.chatId)
-                  ? [
-                      {
-                        id: 'delete',
-                        label: t('彻底删除'),
-                        danger: true,
-                        run: () => {
-                          if (a.onDelete) void run(() => a.onDelete!(item, label))
-                          else {
-                            select(item)
-                            remove(true)
-                          }
-                        },
-                      },
-                    ]
-                  : []),
-              ]
               return (
-                <div key={id} role="listitem">
-                  <NavigationRow
-                    rowClassName="dt-directory-row"
-                    data-session-id={id}
-                    selectionControl={
-                      managing && (
-                        <Checkbox
-                          aria-label={t('选择') + ' ' + label}
-                          checked={checked}
-                          disabled={disabled}
-                          onCheckedChange={pick}
-                        />
-                      )
-                    }
-                    label={label}
-                    title={label}
-                    aria-label={label}
-                    aria-current={!managing && id === current ? 'true' : undefined}
-                    leading={
-                      a.generatingIds.has(id) ? (
-                        <span role="status" aria-label={t('正在生成')}>
-                          <Spinner />
-                        </span>
-                      ) : unread.has(id) ? <Badge size="sm">{t('新回复')} {unread.get(id)}</Badge> : undefined
-                    }
-                    description={info?.detailText || info?.compactText || info?.floorBadge}
-                    descriptionExpanded={details === id && !managing}
-                    selected={managing ? checked : id === current}
-                    disabled={disabled || (!managing && saved && !info?.compactText)}
-                    onClick={() => {
-                      if (managing) pick()
-                      else if (saved) show(details === id ? '' : id)
-                      else void Promise.resolve(a.onSelectSession(item)).catch((err) => fail(String(err)))
-                    }}
-                    actions={
-                      !managing && (
-                        <>
-                          {info?.compactText && (
-                            <IconButton
-                              size="sm"
-                              name={details === id ? 'up' : 'down'}
-                              label={t(details === id ? '收起预览' : '展开预览')}
-                              aria-expanded={details === id}
-                              onClick={() => show(details === id ? '' : id)}
-                            />
-                          )}
-                          <Dropdown
-                            size="sm"
-                            iconOnly
-                            icon={<Icon name="more" />}
-                            variant="ghost"
-                            label={t('管理') + ' ' + label}
-                            disabled={disabled}
-                            items={actions}
-                            onSelect={(key) => actions.find((row) => row.id === key)?.run()}
-                          />
-                        </>
-                      )
-                    }
-                  />
-                </div>
+                <DirectoryRow
+                  key={id} item={item} label={label}
+                  description={info?.detailText || info?.compactText || info?.floorBadge}
+                  hasPreview={!!info?.compactText} saved={saved} checked={checked} managing={managing}
+                  active={id === current} expanded={details === id} generating={a.generatingIds.has(id)}
+                  unread={unread.get(id)} disabled={disabled} canArchive={!!a.onToggleArchive}
+                  canRescue={!!a.onRescue && !saved && a.mode === 'play'}
+                  canDelete={!!(a.onDelete || (a.onBatchDelete && item.chatId))}
+                  t={t} manageLabel={t('管理')} dispatch={dispatch}
+                />
               )
-            })}
-          </List>
-        )}
-        {open && items.length > limit && (
-          <Button block variant="ghost" onClick={() => grow((n) => n + 24)}>
-            {t('加载更多')}
-          </Button>
+            }}
+          />
         )}
       </section>
     )
@@ -489,18 +580,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
         </>
       )}
       {error && !selected && <Alert tone="error">{error}</Alert>}
-      <div
-        className="dt-directory-scroll"
-        onScroll={(e) => {
-          const el = e.currentTarget
-          if (
-            el.clientHeight > 0 &&
-            el.scrollHeight - el.scrollTop - el.clientHeight < 150 &&
-            groups.some((g) => g.items.length > limit)
-          )
-            grow((n) => n + 24)
-        }}
-      >
+      <div className="dt-directory-scroll">
         {groups.map(group)}
         {!busy && !rows.length && (
           <EmptyState

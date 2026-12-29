@@ -33,16 +33,16 @@ function tavernFullscreenRightPanelEl(doc) {
 function tavernPhonePanelSwipeBlocked(target, boundary, view) {
  try {
   const sel = view && typeof view.getSelection === "function" ? view.getSelection() : null;
-  if (sel && String(sel.toString() || "").length > 0) return true;
+  if (sel && !sel.isCollapsed && String(sel.toString() || "").length > 0) return true;
  } catch (_) {}
  for (let node = target; node && node !== boundary; node = node.parentElement) {
   if (node.nodeType !== 1) continue;
   const tag = String(node.tagName || "").toUpperCase();
-  if (tag === "INPUT" && String(node.type || "").toLowerCase() === "range") return true;
+  if (tag === "INPUT" || tag === "TEXTAREA" || node.isContentEditable) return true;
   if (typeof node.getAttribute === "function") {
    if (node.getAttribute("role") === "slider" || node.hasAttribute("data-swipe-ignore") || node.hasAttribute("data-dockkit-strip-tabs")) return true;
   }
-  if ((Number(node.scrollWidth) || 0) > (Number(node.clientWidth) || 0) + 2 && (Number(node.scrollLeft) || 0) > 1) {
+  if (Math.abs(node.scrollLeft || 0) > 1 && node.scrollWidth > node.clientWidth + 2) {
    try {
     const ox = view && typeof view.getComputedStyle === "function" ? view.getComputedStyle(node).overflowX : "";
     if (ox === "auto" || ox === "scroll") return true;
@@ -233,44 +233,55 @@ function installTavernPhonePanelSwipe(options) {
    return typeof dshReducedMotion === "function" ? dshReducedMotion() : false;
   } catch (_) { return false; }
  };
- function clearDragStyle(el) {
-  if (!el || !el.style) return;
-  el.style.transform = "";
-  el.style.transition = "";
- }
  function reset() {
-  if (track) clearDragStyle(track.panelEl);
+  if (!track) return;
+  if (track.frame) view.cancelAnimationFrame(track.frame);
+  for (const { el, transform, transition } of track.layers || []) {
+   el.style.transition = transition;
+   el.style.transform = transform;
+  }
   track = null;
+ }
+ function paintDrag() {
+  track.frame = 0;
+  const offset = Math.max(0, Math.round(track.lastX - track.startX));
+  for (const { el } of track.layers) el.style.transform = `translate3d(${offset}px, 0, 0)`;
  }
  function onPointerDown(event) {
   if (!event || !narrow.matches) return;
   if (event.pointerType !== "touch" || event.isPrimary === false) return;
-  // dsh-web-mobile 自带右栏右滑关闭手势，存在时不重复接管，避免双触发。
-  if (typeof doc.querySelector === "function" && doc.querySelector('[data-mobile-nav="frame"]')) return;
-  if (Date.now() - lastCloseAt < TAVERN_PHONE_SWIPE_COOLDOWN_MS) return;
-  if (doc.body && doc.body.classList && doc.body.classList.contains("dsh-tavern-picker-open")) return;
-  const panelEl = tavernFullscreenRightPanelEl(doc);
-  if (!panelEl || !isOpen()) return;
-  if (typeof panelEl.contains === "function" && event.target && !panelEl.contains(event.target)) return;
-  if (tavernPhonePanelSwipeBlocked(event.target, panelEl, view)) return;
+  const panelEl = event.target?.closest?.('[data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]');
+  if (!panelEl || Date.now() - lastCloseAt < TAVERN_PHONE_SWIPE_COOLDOWN_MS) return;
+  if (doc.body?.classList.contains("dsh-tavern-picker-open") || !isOpen()) return;
+  if (doc.querySelector('[data-mobile-nav="frame"]')) return;
+  reset();
   const now = Number(event.timeStamp) || Date.now();
-  track = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastTime: now, velX: 0, locked: false, panelEl };
+  track = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastTime: now, velX: 0, locked: false, panelEl, target: event.target, frame: 0 };
  }
  function onPointerMove(event) {
   if (!track || !event || event.pointerId !== track.pointerId) return;
   const dx = event.clientX - track.startX, dy = event.clientY - track.startY;
   if (!track.locked) {
    if (Math.hypot(dx, dy) < TAVERN_PHONE_SWIPE_LOCK_PX) return;
-   if (dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.2) track.locked = true;
-   else { reset(); return; }
+   // Taps and vertical scrolling never read ancestor layout or change panel styles.
+   if (dx <= Math.abs(dy) * 1.2 || tavernPhonePanelSwipeBlocked(track.target, track.panelEl, view)) {
+    reset();
+    return;
+   }
+   track.locked = true;
+   if (!reducedMotion()) {
+    // Move the same dock layers the host transitions on close. Moving their
+    // parent would snap it back to zero before the host slide even starts.
+    const layers = [...track.panelEl.querySelectorAll('[data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]')];
+    if (!layers.length) layers.push(track.panelEl);
+    track.layers = layers.map(el => ({ el, transform: el.style.transform, transition: el.style.transition }));
+    for (const { el } of track.layers) el.style.transition = "none";
+   }
   }
   const now = Number(event.timeStamp) || Date.now(), dt = now - track.lastTime;
   if (dt > 0) track.velX = (event.clientX - track.lastX) / dt;
   track.lastX = event.clientX; track.lastTime = now;
-  if (!reducedMotion() && track.panelEl && track.panelEl.style) {
-   track.panelEl.style.transition = "none";
-   track.panelEl.style.transform = `translate3d(${Math.max(0, Math.round(dx))}px, 0, 0)`;
-  }
+  if (track.layers && !track.frame) track.frame = view.requestAnimationFrame(paintDrag);
  }
  function onPointerEnd(event) {
   if (!track || !event || event.pointerId !== track.pointerId) return;
@@ -280,7 +291,7 @@ function installTavernPhonePanelSwipe(options) {
   const dx = event.clientX - current.startX;
   const viewportW = Number(view.innerWidth) || 390;
   const distOk = dx >= Math.max(TAVERN_PHONE_SWIPE_MIN_PX, viewportW * TAVERN_PHONE_SWIPE_DIST_RATIO);
-  const velOk = dx >= TAVERN_PHONE_SWIPE_VEL_MIN_DX && current.velX >= TAVERN_PHONE_SWIPE_VELOCITY;
+  const velOk = (Number(event.timeStamp) || Date.now()) - current.lastTime <= 100 && dx >= TAVERN_PHONE_SWIPE_VEL_MIN_DX && current.velX >= TAVERN_PHONE_SWIPE_VELOCITY;
   if ((distOk || velOk) && isOpen()) {
    lastCloseAt = Date.now();
    collapse();
@@ -479,7 +490,8 @@ function installTavernPhoneTabStrip(options) {
  }
  function syncActions(strip, state, infos) {
   const records = panel?.tabsIn?.(tavernPanelSessionId(panel)) || [];
-  for (const info of infos) info.record = records.find(item => item.id === info.id);
+  const byId = new Map(records.map(item => [item.id, item]));
+  for (const info of infos) info.record = byId.get(info.id);
   const guide = infos.find(info => info.record ? info.record.kind === "guide" :
    info.tab.hasAttribute("data-dockkit-tab-quiet") || [text("common.79cc871c", "开始"), "开始", "Start"].includes(info.title));
   // Seed from the saved strip, then append only new ids. Focus and drags do not
@@ -534,6 +546,7 @@ function installTavernPhoneTabStrip(options) {
    view,
    selector: '[role="tab"][aria-selected="true"]',
    watchTheme: true,
+   observeResize: false, // syncOneStrip already tracks the strip and tab list together.
    getKey: tab => tab.getAttribute("data-dockkit-tab") || readTavernDockTabInfo(tab)?.title || tab,
    resolveStyle(target, _container, win) {
     const cs = typeof win.getComputedStyle === "function" ? win.getComputedStyle(target) : null;
@@ -666,7 +679,11 @@ function installTavernPhoneTabStrip(options) {
   }
   const active = infos.find(info => info.active)?.tab;
   if (active && state.active !== active && state.tabsEl.clientWidth) {
-   active.scrollIntoView({ inline: "nearest", block: "nearest" });
+   // Only scroll the tab strip, never its ancestors or the underlying page.
+   const viewport = state.tabsEl.getBoundingClientRect();
+   const box = active.getBoundingClientRect();
+   if (box.left < viewport.left) state.tabsEl.scrollLeft += box.left - viewport.left;
+   else if (box.right > viewport.right) state.tabsEl.scrollLeft += box.right - viewport.right;
    state.active = active;
   }
  }
@@ -741,35 +758,24 @@ function installTavernPhoneTabStrip(options) {
  }
  // 流式正文在 [data-chat-flow] 里逐帧插入节点；整个 body 的 childList 观察
  // 都会回调到这里。只有右侧栏、底部面板、dock 标签条和本模块自己的标签 UI 变化才需要重算。
- const tabUiSelector = "[data-sidebar-right-session], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-dockkit-strip]";
- const ignoreFlowSelector = "[data-chat-flow], [data-conversation-scroll]";
+ const tabUiSelector = "[data-sidebar-right-session], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-dockkit-strip], .dsh-tavern-start-card[data-start-label]";
  function affectsTabUi(records) {
-  if (stripStates.size > 0) {
-   for (const strip of stripStates.keys()) {
-    if (!strip.isConnected) return true;
+  for (const strip of stripStates.keys()) if (!strip.isConnected) return true;
+  for (const record of records) {
+   const target = record.target;
+   if (target.nodeType !== 1) continue;
+   if (target.closest("[data-dockkit-strip]")) return true;
+   if (record.type === "attributes") {
+    if (target.matches("[data-sidebar-right-panel], [data-dsh-bottom-panel]") ||
+        record.attributeName === "data-sidebar-right-panel") return true;
+    continue;
    }
-  }
-  const checkedTargets = new Set();
-  const ignoredTargets = new Set();
-  for (let i = 0; i < records.length; i++) {
-   const record = records[i];
-   const target = record && record.target;
-   if (!target || target.nodeType !== 1) continue;
-   if (ignoredTargets.has(target)) continue;
-   if (!checkedTargets.has(target)) {
-    checkedTargets.add(target);
-    if (target.closest && target.closest(tabUiSelector)) return true;
-    if (target.closest && target.closest(ignoreFlowSelector)) {
-     ignoredTargets.add(target);
-     continue;
-    }
-   }
-   const nodes = record.addedNodes;
-   if (!nodes || !nodes.length) continue;
-   for (let n = 0; n < nodes.length; n++) {
-    const node = nodes[n];
-    if (!node || node.nodeType !== 1) continue;
-    if ((node.matches && node.matches(tabUiSelector)) || (node.querySelector && node.querySelector(tabUiSelector))) return true;
+   // A list expanding, a search result or a nested tab inside the panel
+   // does not change DockKit. Only newly mounted strips/start cards matter.
+   if (target.closest("[data-chat-flow], [data-conversation-scroll], .dt-directory")) continue;
+   for (const node of record.addedNodes) {
+    if (node.nodeType === 1 && (node.matches(tabUiSelector) ||
+        (node.childElementCount && node.querySelector(tabUiSelector)))) return true;
    }
   }
   return false;

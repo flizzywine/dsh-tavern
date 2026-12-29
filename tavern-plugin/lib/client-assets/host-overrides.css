@@ -87,3 +87,19 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
   }
   [data-dsh-phone-dock] [role="tab"][data-dsh-tab-label]::after { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* The host's unlayered drawer transitions win over the feature layer. Keep
+   fullscreen travel on transform, with visibility delayed only on exit.
+   Docked desktop panes keep the host's grid and slide timing in sync. */
+body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-instant]) > [class*="_sidebarCol"],
+body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+  transition: transform 220ms var(--dsh-motion-ease-out, ease-out), visibility 0s;
+}
+body.dsh-tavern-shell-active [data-sidebar-drawer][data-sidebar-collapsed]:not([data-sidebar-instant]) > [class*="_sidebarCol"],
+body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"]:not([data-sidebar-right-open]) :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+  transition-delay: 0s, 220ms;
+}
+:root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-sidebar-drawer] > [class*="_sidebarCol"],
+:root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+  transition: none;
+}

@@ -533,6 +533,21 @@ test('性能回归：无同步 offsetWidth 重排，style/非主题类变更不�
     document.body.classList.remove('dsh-tavern-sessions-pending')
     document.body.classList.add('dsh-tavern-picker-open')
 
+    // Let the initial ResizeObserver deliveries settle before counting list edits.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const pane = document.querySelector('[data-dockkit-pane]')
+    let dockReads = 0
+    const rect = dockRow.getBoundingClientRect.bind(dockRow)
+    dockRow.getBoundingClientRect = () => { dockReads++; return rect() }
+    const list = document.createElement('section')
+    pane.appendChild(list)
+    for (let i = 0; i < 30; i++) {
+      const row = document.createElement('div')
+      row.innerHTML = '<button role="tab" aria-selected="false">筛选</button>'
+      list.appendChild(row)
+      row.firstChild.setAttribute('aria-selected', 'true')
+    }
+
     // 正文流批量插入节点，不应扫描设置导航 _navList
     const navBefore = window.__navQueryCount
     const flow = document.getElementById('flow')
@@ -546,6 +561,7 @@ test('性能回归：无同步 offsetWidth 重排，style/非主题类变更不�
     window.getComputedStyle = origGcs
     return {
       slidingAttrRemoved,
+      dockReads,
       dockGcsCount,
       navScanDelta: window.__navQueryCount - navBefore,
       dockReady: dockRow.dataset.sliding,
@@ -553,6 +569,7 @@ test('性能回归：无同步 offsetWidth 重排，style/非主题类变更不�
   })
 
   assert.equal(result.slidingAttrRemoved, 0, '修改 style 或非主题类名不应重置 data-sliding')
+  assert.equal(result.dockReads, 0, '右栏工作台内容和内层标签变化不重新测量宿主标签条')
   assert.equal(result.dockGcsCount, 0, '修改 style 或非主题类名不应触发 Dockkit 滑块 getComputedStyle 重采样')
   assert.equal(result.navScanDelta, 0, '正文流插入节点不应触发设置导航 _navList 扫描')
   assert.equal(result.dockReady, 'ready')
