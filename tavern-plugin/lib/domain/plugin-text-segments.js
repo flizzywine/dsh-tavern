@@ -21,14 +21,18 @@ function pluginAnchorProjection(text) {
   return { normalized, positions }
 }
 
-/** Source index just after the paragraph containing `anchor`, or -1. */
+/** Source index just after the paragraph containing `anchor` (supports `|`-separated candidate anchors), or -1. */
 function pluginAnchorInsertion(text, anchor, projection = pluginAnchorProjection(text)) {
-  const needle = pluginAnchorProjection(String(anchor || '')).normalized
-  if (needle.length < 2) return -1
-  const found = projection.normalized.indexOf(needle)
-  if (found < 0) return -1
-  const end = projection.positions[found + needle.length - 1] + 1
-  return pluginParagraphEnd(text, end)
+  const candidates = String(anchor || '').split('|').map(s => s.trim()).filter(Boolean)
+  for (const candidate of candidates) {
+    const needle = pluginAnchorProjection(candidate).normalized
+    if (needle.length < 2) continue
+    const found = projection.normalized.indexOf(needle)
+    if (found < 0) continue
+    const end = projection.positions[found + needle.length - 1] + 1
+    return pluginParagraphEnd(text, end)
+  }
+  return -1
 }
 
 function pluginParagraphEnd(text, end) {

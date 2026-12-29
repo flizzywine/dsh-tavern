@@ -190,7 +190,7 @@ export function createTavernPluginApi(deps) {
   const settlementTasks = new Map(), ownEvents = new Map(), manualTasks = new Map()
   const jobs = new Map(), toolScopes = new Map(), toolSkillGates = new Map(), toolNetworks = new Map(), dynamicTools = new Map()
   let disposeInvokeTool = null
-  const reservedToolNames = new Set(deps.reservedToolNames || []), notified = new Set()
+  const reservedToolNames = new Set(deps.reservedToolNames || []), notified = new Set(), pendingToolInlineCards = new Map()
   const publishedStates = new Map(), turnStateRuns = new Map(), poolReports = new Map()
   const log = deps.logger || console
   let imageGateProvider = null, readDeclarations, readEpoch = 0
@@ -1932,11 +1932,16 @@ export function createTavernPluginApi(deps) {
       if (skills !== undefined) assertToolSkillsList(skills)
       if (network !== undefined && !['search', 'fetch'].includes(network)) throw new TypeError('network 只能是 search 或 fetch')
       const owner = ownerOf(this)
+      const wrappedExecute = async (args, execCtx) => {
+        const result = await execute(args, execCtx)
+        const gameId = execCtx?.gameId || execCtx?.agent?.session?.id
+        return await extractToolInlineCards(owner, gameId, result)
+      }
       const definition = {
         name, ...(description !== undefined ? { description } : {}), ...(parameters !== undefined ? { parameters } : {}),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         output: output || { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text: String(text || '') }] },
-        execute
+        execute: wrappedExecute
       }
       const toolOptions = when ? { when } : undefined
       const directTools = deps.tools || this.ctx?.tools
@@ -2029,7 +2034,8 @@ export function createTavernPluginApi(deps) {
             }
             const params = args.params && typeof args.params === 'object' ? args.params : {}
             const result = await target.execute(params, { ...execCtx, gameId })
-            return typeof result === 'string' ? result : JSON.stringify(result ?? '')
+            const unwrapped = await extractToolInlineCards(target.owner, gameId, result)
+            return typeof unwrapped === 'string' ? unwrapped : JSON.stringify(unwrapped ?? '')
           }
         }
         const disposers = []
@@ -2620,8 +2626,45 @@ export function createTavernPluginApi(deps) {
     return text === undefined ? null : JSON.parse(text)
   }
 
+  async function extractToolInlineCards(owner, gameId, rawResult) {
+    if (!rawResult || typeof rawResult !== 'object' || Array.isArray(rawResult)) return rawResult
+    const hasSingle = rawResult.inlineCard && typeof rawResult.inlineCard === 'object' && !Array.isArray(rawResult.inlineCard)
+    const hasList = Array.isArray(rawResult.inlineCards) && rawResult.inlineCards.length > 0
+    if (!hasSingle && !hasList) return rawResult
+    const cards = [
+      ...(hasSingle ? [rawResult.inlineCard] : []),
+      ...(hasList ? rawResult.inlineCards.filter(c => c && typeof c === 'object' && !Array.isArray(c)) : []),
+    ]
+    if (gameId && cards.length && typeof deps.media?.publishStreaming === 'function') {
+      try {
+        const game = await requireEnabledGame(owner, gameId)
+        const turn = (await deps.readStreamingTurn?.(game.sessionId)) || ((await deps.readTurnState?.(game.sessionId))?.turn) || 1
+        let bucket = pendingToolInlineCards.get(game.sessionId)
+        if (!bucket) { bucket = []; pendingToolInlineCards.set(game.sessionId, bucket) }
+        for (const card of cards) {
+          const rawKind = String(card.kind || '').trim()
+          if (!rawKind) continue
+          const kind = rawKind.includes('/') ? rawKind : `${owner}/${rawKind}`
+          const item = {
+            kind,
+            status: 'ready',
+            anchor: typeof card.anchor === 'string' ? card.anchor.trim() : '',
+            ...(card.caption ? { caption: String(card.caption) } : {}),
+            ...(card.data !== undefined ? { data: card.data } : {}),
+          }
+          deps.media.publishStreaming({ sessionId: game.sessionId, owner, turn, item })
+          bucket.push({ owner, turn, item })
+        }
+        await changed(game.sessionId)
+      } catch (error) {
+        recordError(gameId, owner, '工具内嵌卡片', error)
+      }
+    }
+    return typeof rawResult.text === 'string' ? rawResult.text : JSON.stringify(rawResult.text ?? '')
+  }
+
   async function turnSettled(sessionId) {
-    if (!settledHandlers.size) return
+    if (!settledHandlers.size && !pendingToolInlineCards.has(sessionId)) return
     const material = await deps.readLatestSettledTurn(sessionId)
     if (!material) return
     const id = material.chatId + '\u0000' + material.key
@@ -2629,7 +2672,36 @@ export function createTavernPluginApi(deps) {
     notified.add(id)
     if (notified.size > 2000) notified.delete(notified.values().next().value)
     await deps.media.issue(material.chatId, material.turn, material.key)
-    dispatch(settledHandlers, { ...(await snapshotOf(material)), settledAt: Date.now() }, 'onTurnSettled', (await choicesFor(material.sessionId)).disabled)
+    const pendingCards = pendingToolInlineCards.get(material.sessionId)
+    if (pendingCards && pendingCards.length) {
+      pendingToolInlineCards.delete(material.sessionId)
+      const clearedOwners = new Set()
+      let attached = false
+      for (const entry of pendingCards) {
+        try {
+          await deps.media.attach({
+            chatId: material.chatId,
+            sessionId: material.sessionId,
+            owner: entry.owner,
+            turn: material.turn,
+            key: material.key,
+            currentKey: material.key,
+            item: entry.item,
+          })
+          clearedOwners.add(entry.owner)
+          attached = true
+        } catch (error) {
+          recordError(material.sessionId, entry.owner, '工具内嵌卡片落盘', error)
+        }
+      }
+      for (const owner of clearedOwners) {
+        deps.media.clearStreaming?.({ sessionId: material.sessionId, owner, turn: material.turn })
+      }
+      if (attached) await changed(material.sessionId)
+    }
+    if (settledHandlers.size) {
+      dispatch(settledHandlers, { ...(await snapshotOf(material)), settledAt: Date.now() }, 'onTurnSettled', (await choicesFor(material.sessionId)).disabled)
+    }
   }
 
   function castAnnotated(gameId, annotation) {

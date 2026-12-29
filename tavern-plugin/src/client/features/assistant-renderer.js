@@ -1208,8 +1208,12 @@
                     lines: bubbleCastLines(projection && projection.body) }, tavernBody) : tavernBody;
                 const refusalNotice = settled && !sessionTransitioning ? tavernModelRefusalNotice((data.blocks || []).filter(block => block && block.kind === "text").map(block => String(block.text || "")).join("\n")) : "";
                 const refusalNode = refusalNotice ? React.createElement("div", { className: "dsh-tavern-refusal-notice", role: "note" }, refusalNotice) : null;
-				// Plugin media without a found anchor goes after the text.
-				const trailingMedia = pluginMedia.items.filter(function (item) { return !(pluginText && pluginText.placed.has(item.id)); });
+				// Plugin media without a found anchor goes after the text; anchored inline cards wait for their anchor during streaming.
+				const trailingMedia = pluginMedia.items.filter(function (item) {
+					if (pluginText && pluginText.placed.has(item.id)) return false;
+					if (streamingMedia && item.kind && item.kind.indexOf("/") > 0 && !item.attachment && item.anchor) return false;
+					return true;
+				});
 				const pluginMediaNode = trailingMedia.length ? React.createElement("div", { className: "dsh-tavern-plugin-media-list" }, trailingMedia.map(function (item) {
 					return React.createElement(TavernPluginMediaItem, { key: item.id, item: item, sessionId: props.sessionId, turn: storyTurn });
 				})) : null;

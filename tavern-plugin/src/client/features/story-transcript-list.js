@@ -943,8 +943,12 @@ function createTavernStoryTranscriptFeature(deps) {
 			gameId: mediaSessionId, turn: projectionTurn, settled: !row.streaming, streaming: row.streaming === true,
 			greeting: row.greeting === true, text: row.text, lines: bubbleCastLines(projection?.body)
 		}, bodyNode) : bodyNode
-		// 与原生渲染一致：正文渲染会登记已落位的 anchor；其余媒体只追加一次。
-		const trailingMedia = pluginMedia.items.filter(function (item) { return !(pluginText && pluginText.placed.has(item.id)) })
+		// 与原生渲染一致：正文渲染会登记已落位的 anchor；流式期间带 anchor 的内嵌卡等对应段落出现或定稿后再兜底。
+		const trailingMedia = pluginMedia.items.filter(function (item) {
+			if (pluginText && pluginText.placed.has(item.id)) return false
+			if (row.streaming && item.kind && item.kind.indexOf('/') > 0 && !item.attachment && item.anchor) return false
+			return true
+		})
 		const pluginMediaNode = trailingMedia.length && typeof TavernPluginMediaItem === 'function'
 			? h('div', { className: 'dsh-tavern-plugin-media-list' }, trailingMedia.map(function (item) {
 				return h(TavernPluginMediaItem, { key: item.id, item: item, sessionId: mediaSessionId, turn: projectionTurn })

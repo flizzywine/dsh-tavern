@@ -2024,7 +2024,8 @@
 				else body = h("audio", { src: url, controls: true, preload: "metadata" });
 			}
 			if (!body) return null;
-			return h("figure", { className: "dsh-tavern-plugin-media dsh-tavern-illustration", "data-kind": item.kind, "data-owner": item.owner,
+			const isInlineCard = item.kind.indexOf("/") > 0 && !item.attachment;
+			return h("figure", { className: isInlineCard ? "dsh-tavern-plugin-media dsh-tavern-inline-card" : "dsh-tavern-plugin-media dsh-tavern-illustration", "data-kind": item.kind, "data-owner": item.owner,
 				"data-dti-plan-align": item.data?.imageLayout?.align, "data-dti-plan-width": item.data?.imageLayout?.width,
 				"data-dti-plan-wrap": item.data?.imageLayout?.wrap }, body, caption);
 		}
