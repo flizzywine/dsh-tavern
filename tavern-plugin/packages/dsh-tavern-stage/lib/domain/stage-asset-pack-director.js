@@ -513,7 +513,6 @@ export function createAssetPackTransaction({ prepared, validateModCommand, incre
       const capKey = definition.capKey && (definition.perActor ? definition.capKey + ':' + op.actor : definition.capKey)
       const safety = op.op === 'screen.play' && op.effect !== 'blackout' || op.op === 'actor.act.play' && ['shake','tremble'].includes(op.motion)
       if (safety && capKey) counts[capKey] = (counts[capKey] || 0) + 1
-      if (definition.capKey === 'screen') counts.screen = (counts.screen || 0) + 1
       if (definition.effect === 'source.mark') counts['source-at:' + entry.at] = 1
     }
   }
