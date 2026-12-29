@@ -342,10 +342,15 @@ var mod_default = {
   preferences: {
     schema: {
       type: "object",
-      properties: {},
+      properties: {
+        autoPhoto: {
+          type: "boolean",
+          title: "\u81EA\u52A8\u914D\u56FE"
+        }
+      },
       additionalProperties: false
     },
-    defaults: {}
+    defaults: { autoPhoto: true }
   },
   dataVersion: 1,
   assetKinds: [
