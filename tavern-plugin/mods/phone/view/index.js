@@ -296,7 +296,9 @@
         $('list-view').hidden=!list;$('thread-view').hidden=list;
         const current=source?.current ? lines.find(row=>row.id===source.current.id) : null;
         const pending=Boolean(current && live() && source.current.revealed===false);
-        const typingIn=pending && current.side==='in',composing=pending && current.side==='out' && state==='open';
+        if(playback.skipping)skippedId=current?.id;
+        else if(current?.id!==skippedId)skippedId=null;
+        const typingIn=pending && current.side==='in',composing=pending && current.side==='out' && state==='open' && current.id!==skippedId;
         const thread=shownThread(),group=isGroup();
         const gameEditor=Boolean(source?.game && !list && thread && !thread.disabledReason);
         $('game-composer').hidden=!gameEditor;document.querySelector('footer.composer').hidden=gameEditor;
@@ -329,10 +331,7 @@
         if(list)renderList();
         // The conversation is only kept up to date while Messages is on screen (a hidden box cannot hold its scroll place).
         else if(inMessages || state!=='open')renderThread(lines,current,typingIn,composing);
-        // The outgoing story line is typed into the composer while the host reveals it, then it is sent.
-        const draft=composing ? current.text : '';
-        if($('draft').textContent!==draft)$('draft').textContent=draft;
-        $('field').classList.toggle('typing',composing);$('send').classList.toggle('ready',composing && Boolean(draft));
+        if(list || !inMessages)resetKeyboard();
         renderIsland(last,name,avatar,typingIn,current);
         // Loading earlier history is a spinner after 150 ms; what the phone truly cannot show is the thread's first row.
         const status=$('history-status');
@@ -863,9 +862,127 @@
             if(label)row.insertAdjacentHTML('beforeend',`<svg class="receipt" role="img" aria-label="${label}" viewBox="0 0 20 14"><path d="M2 7l4 4 8-9${read?'M10 10l1 1 8-9':''}"/></svg>`);
         }
     }
+    // Only the visible prefix reaches the view. A reveal may cover several strokes; show its
+    // final key and the actual converted word together, never queue keystrokes behind the story.
+    const keyboard=document.createElement('div'),footer=document.querySelector('footer.composer');
+    keyboard.id='keyboard';keyboard.hidden=true;keyboard.setAttribute('aria-hidden','true');footer.after(keyboard);
+    const draft=$('draft'),caret=$('field').querySelector('.caret'),sendIcon=$('send');
+    draft.append(caret);
+    const glyphs=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+    const kanaRows=['あいうえお','かきくけこ','さしすせそ','たちつてと','なにぬねの','はひふへほ','まみむめも','や ゆ よ','らりるれろ','わをんー'];
+    const readings={你好:'nihao',谢谢:'xiexie',謝謝:'xiexie',银行:'yinhang',銀行:'yinhang',行走:'xingzou',收到:'shoudao',
+        你:'ni',我:'wo',他:'ta',她:'ta',好:'hao',吗:'ma',嗎:'ma',谢:'xie',謝:'xie',到:'dao',了:'le',在:'zai',等:'deng',一:'yi',下:'xia',
+        东:'dong',東:'dong',门:'men',門:'men',站:'zhan',见:'jian',見:'jian',明:'ming',天:'tian',今:'jin',晚:'wan',早:'zao',安:'an',去:'qu',
+        来:'lai',來:'lai',很:'hen',快:'kuai',就:'jiu',没:'mei',有:'you',事:'shi',这:'zhe',里:'li',那:'na',边:'bian',别:'bie',急:'ji',
+        收:'shou',再:'zai',中:'zhong',文:'wen',是:'shi',不:'bu',要:'yao',可:'ke',以:'yi',走:'zou',吧:'ba',还:'hai',想:'xiang',
+        上:'shang',马:'ma',雨:'yu',伞:'san',车:'che',时:'shi',间:'jian',点:'dian',分:'fen',钟:'zhong',练:'lian',习:'xi',室:'shi',
+        发:'fa',信:'xin',息:'xi',给:'gei',的:'de',看:'kan',先:'xian',经:'jing',已:'yi',气:'qi',风:'feng',吹:'chui',起:'qi',路:'lu',小:'xiao',心:'xin'};
+    const japanese={駅:'えき',電車:'でんしゃ',東京:'とうきょう'};
+    const layouts={
+        abc:['qwertyuiop','asdfghjkl','⇧zxcvbnm⌫',['123','◎','space','return']],
+        zh:['qwertyuiop','asdfghjkl','⇧zxcvbnm⌫',['123','◎','，','空格','。','换行']],
+        kana:['⇥あかさ⌫','◀たなは▶',['ABC','ま','や','ら','空白'],['◎','小゛','わ','、。','改行']],
+        symbols:['1234567890','-/:;()$&@"','#+.,?!⌫',['ABC','◎','space','return']]
+    };
+    function keystroke(delta,language){
+        const last=glyphs.segment(delta).containing(delta.length-1).segment;
+        if(/^[a-z ]$/i.test(last))return ['abc',last===' '?'space':last.toLowerCase(),last];
+        if(language==='kana' && '、。！？'.includes(last))return ['kana','、。',last];
+        if(language==='zh' && '，。'.includes(last))return ['zh',last,last];
+        const symbol='，。！？'.indexOf(last),punct=symbol<0 ? last : ',.!?'[symbol];
+        if(/^[0-9.,?!:;()$&@"#/+\-]$/.test(punct))return ['symbols',punct,last];
+        const kana=last.replace(/[ァ-ヶ]/u,c=>String.fromCharCode(c.charCodeAt(0)-96));
+        const word=delta.slice(-2),jp=language==='kana' || japanese[word] || japanese[last];
+        if(jp || /^[ぁ-ゖー]$/u.test(kana)){
+            const reading=japanese[word] || japanese[last] || kana;
+            const base=reading.at(-1).normalize('NFD')[0],small='ぁぃぅぇぉゃゅょっ'.indexOf(base);
+            const row=kanaRows.find(r=>r.includes(small<0?base:'あいうえおやゆよつ'[small]));
+            return ['kana',row?.[0],reading.at(-1),row?reading:'',japanese[word]?word:last];
+        }
+        if(/\p{Script=Han}/u.test(last)){
+            const reading=readings[word] || readings[last];
+            return ['zh',reading?.at(-1),reading?.at(-1),reading,readings[word]?word:last];
+        }
+        return [language];
+    }
+    const caps=new Map();
+    let skippedId=null,composingId=null,conversation=null,language='zh',pressed=null,sendPulse=null,retire=null;
+    function drawKeys(layout){
+        if(keyboard.dataset.layout===layout)return;
+        keyboard.dataset.layout=layout;caps.clear();keyboard.replaceChildren();
+        keyboard.appendChild(document.createElement('div')).className='candidates';
+        for(const keys of layouts[layout]){
+            const row=keyboard.appendChild(document.createElement('div'));row.className='key-row';
+            for(const label of keys){
+                const key=row.appendChild(document.createElement('span'));key.textContent=label;caps.set(label,key);
+                if(label==='space' || label==='空格')key.className='space';
+                else if(label.length>1 || '⇧⌫◎⇥◀▶'.includes(label))key.className='modifier';
+            }
+        }
+    }
+    function releaseKey(){
+        if(!pressed)return;
+        pressed.classList.remove('pressed');pressed.lastElementChild?.remove();pressed=null;
+    }
+    function clearDraft(){
+        releaseKey();composingId=null;
+        if(keyboard.firstChild)keyboard.firstChild.textContent='';
+        draft.replaceChildren(caret);$('field').classList.remove('typing');sendIcon.classList.remove('ready');
+    }
+    function keepKeyboard(){
+        if(!retire)return;
+        for(const animation of retire)animation.cancel();
+        retire=null;
+    }
+    function resetKeyboard(){
+        if(keyboard.hidden)return;
+        keepKeyboard();sendPulse?.cancel();clearDraft();keyboard.hidden=true;conversation=null;
+    }
+    function storyKeyboard(current,outgoing){
+        const scope=JSON.stringify([owner(),source?.threadKey,source?.threadId]);
+        if(conversation!==scope)resetKeyboard();
+        if(!live() || playback.paused || presentation.state!=='open' || !followingLive() || current?.form && current.form!=='text'){
+            resetKeyboard();return;
+        }
+        if(!outgoing){
+            if(keyboard.hidden)return;
+            if(composingId && composingId===current?.id && current.side==='out' && current.revealed && !reduced()){
+                sendPulse=sendIcon.animate([{transform:'scale(1)'},{transform:'scale(.76)',background:'var(--accent)'},{transform:'scale(1)'}],{duration:210});
+            }
+            if(composingId){clearDraft();drawKeys(language);}
+            // Only the exit animation owns the grace period for narration or a quick reply.
+            if(!retire && current?.side!=='out'){
+                const duration=reduced()?0:160;
+                retire=[keyboard,footer].map(node=>node.animate({transform:['none','translateY(var(--keys-height))']},
+                    {delay:1500-duration,duration,easing:'ease-in',fill:'forwards'}));
+                retire[0].onfinish=event=>{if(retire?.[0]===event.target)resetKeyboard();};
+            }
+            return;
+        }
+        keepKeyboard();
+        const fresh=composingId!==current.id,previous=fresh?'':draft.textContent,text=current.text;
+        if(!fresh && text===previous)return;
+        if(fresh){language='zh';sendPulse?.cancel();}
+        composingId=current.id;conversation=scope;
+        const delta=text.startsWith(previous)?text.slice(previous.length):'';
+        const [layout,key,label,reading,candidate]=delta ? keystroke(delta,language) : [fresh && !keyboard.hidden ? keyboard.dataset.layout : language];
+        if(delta && layout!=='symbols')language=layout;
+        releaseKey();drawKeys(layout);keyboard.hidden=false;
+        keyboard.firstChild.textContent=reading ? reading+'　│　'+candidate : '';
+        if(reading){
+            const composing=document.createElement('u');composing.textContent=candidate;
+            draft.replaceChildren(text.slice(0,-candidate.length),composing,caret);
+        }else draft.replaceChildren(text,caret);
+        $('field').classList.add('typing');sendIcon.classList.toggle('ready',Boolean(text));
+        if(!key || reduced())return;
+        pressed=caps.get(key);pressed.classList.add('pressed');
+        const preview=pressed.appendChild(document.createElement('b'));preview.className='key-preview';preview.textContent=label;
+        preview.onanimationend=()=>{if(preview.parentNode===pressed)releaseKey();};
+    }
     function renderThread(lines,current,typingIn,composing) {
         const top=messages.scrollTop,atBottom=messages.scrollHeight-messages.clientHeight-top<24;
         const anchor=atBottom?null:[...messages.children].find(row=>row.getBoundingClientRect().bottom>messages.getBoundingClientRect().top),anchorTop=anchor?.getBoundingClientRect().top;
+        storyKeyboard(current,composing);
         const narration=$('narration'),text=followingLive() ? source?.narration || '' : '';
         if(narration.textContent!==text)narration.textContent=text;
         narration.hidden=!text;
@@ -1296,6 +1413,6 @@
         else if(value.type==='theme'){theme=value.theme || {};appearance(value.transitionMs || 0);}
         else if(value.type==='wheel'){if(presentation.state==='open')scrollView(Number(value.deltaY) || 0,value.deltaMode);}
         else if(value.type==='phone.call.state'){const key=next=>JSON.stringify([next?.threads || {},next?.available === true,next?.voices || null,next?.logFailed === true]),before=key(call);call=value.call || null;renderCall();if(key(call)!==before && source)render();}
-        else if(value.type==='hide'){resetArrivals();source=null;shownPhoneId=null;pendingPhone=null;messages.replaceChildren();hydrated=false;lastCurrent=null;endHandover();}
+        else if(value.type==='hide'){resetKeyboard();resetArrivals();source=null;shownPhoneId=null;pendingPhone=null;messages.replaceChildren();hydrated=false;lastCurrent=null;endHandover();}
     });
 })();
