@@ -16,6 +16,7 @@ import { createSettlementJobs } from '../tavern-plugin/lib/domain/settlement-job
 import { createStoryEvents } from '../tavern-plugin/lib/domain/story-events.js'
 import { createSessionStateView, projectChatSessionState } from '../tavern-plugin/lib/domain/chat-session-state.js'
 import { createMvuSettlementModule } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
+import { validateMvuLimits } from '../tavern-plugin/lib/domain/mvu-limits.js'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
 import { createTavernScriptDispatch } from '../tavern-plugin/lib/domain/tavern-script-dispatch.js'
 import assert from 'node:assert/strict'
@@ -178,9 +179,11 @@ async function castingCycle(t, { mvu = false, bundled = true, enabled = true, wh
   deps.backgroundAgentRunner.run = async () => { log('model'); await model?.(decisions()); return { text: '' } }
   deps.backgroundAgentRunner.cancel = () => {}
   deps.mvuSettlement.resumeVariables = async () => { log('resume'); return { receipt: { version: 1, status: 'unchanged', changes: [] } } }
-  deps.mvuSettlement.settleVariables = async () => {
+  deps.mvuSettlement.settleVariables = async ({ onSubmission }) => {
     const result = await model?.(decisions())
-    return { receipt: { version: 1, status: result || 'unchanged', changes: [] }, submission: { operations: [] } }
+    const submission = { operations: [] }
+    if (result === 'pending') await onSubmission(submission)
+    return { receipt: { version: 1, status: result || 'unchanged', changes: [] }, submission }
   }
   api.imageGates({ async beforePlan({ gameId, turn, signal }) {
     log('gate'); await cast.awaitCast(path, gameId, turn, signal); log(signal.aborted ? 'aborted' : 'open')
@@ -636,7 +639,120 @@ test('旧版安全挂起任务离线时保留提交，不丢弃为失败', async
   assert.equal(resumed, 0)
   assert.equal(run.get().messages[1].mvu.pending, true)
   assert.deepEqual(run.get().messages[1].mvu.pendingSubmission, { operations: [] })
+  run.reconciler.dispose()
 })
+
+for (const variant of ['旧原始提案', '旧处理后检查点', '早期等待回执', '旧 provider 首次暂缓', '旧 provider 检查点', '新记录连续暂缓']) {
+  test(`${variant}按提案来源恢复，且最多写入一次`, async t => {
+    const run = await harness({ beginRunning: false })
+    t.after(() => { run.reconciler.dispose(); run.sandbox.settlementJobs.dispose() })
+    const baseline = { stat_data: { trust: 50 } }
+    const chat = run.get()
+    chat.messages[1].variables[0] = structuredClone(baseline)
+    chat.variables = { priorCommit: 7 }
+    await run.store.writeChat(chat)
+
+    const raw = Array.from({ length: 3 }, () => ({ op: 'delta', path: '/stat_data/trust', value: 1 }))
+    // Before #2354 the fast path wrote this processed checkpoint before dispatch,
+    // then replaced it with the raw proposal if the defer completed normally.
+    const checkpoint = variant.endsWith('检查点')
+    const early = variant === '早期等待回执'
+    const provider = variant.startsWith('旧 provider')
+    const modern = variant === '新记录连续暂缓'
+    const ambiguous = variant === '旧原始提案' || checkpoint
+    if (!modern) {
+      const task = await run.tasks.begin(run.get(), 'settlement')
+      const submission = { operations: checkpoint ? [...raw.slice(0, 2), { op: 'replace', path: '/stat_data/trust', value: 52 }] : raw }
+      const delivery = {
+        version: 1, taskId: task.operationId, operationId: task.operationId,
+        branchId: task.basedOn.branchId, revision: task.basedOn.revision, swipeId: 0, lifecycleRevision: 0,
+        ...(provider ? { provider: { owner: 'provider' } } : {})
+      }
+      await task.checkpointMessage(1, (_, message) => {
+        message.mvuBaseline = { swipeId: 0, variables: baseline }
+        message.mvu.pendingSubmission = submission
+        if (!early) message.mvu.delivery = delivery
+      })
+      if (checkpoint) await run.tasks.recover(run.get())
+      else await task.defer({ apply(draft) {
+        draft.messages[1].mvu.receipt = { version: 1, status: 'pending', summary: early ? '等待本地 MVU 执行器恢复' : '变量操作已保存' }
+      } })
+    }
+
+    const commands = [], guidance = [], owners = []
+    let variableCommits = 0
+    run.sandbox.narrativeDamper = { activeRuling: () => ({ ruling: { deltaBudget: 'frozen' } }) }
+    run.sandbox.extraVariableLimits = () => validateMvuLimits({ trust: 50, $meta: { limits: { trust: { max: 52, clamp: true } } } }).normalized
+    run.sandbox.pluginApi.mvuProviderActive = async ({ owner }) => { owners.push(owner); return true }
+    run.sandbox.pluginApi.mvuProviderRegistered = owner => owner === 'provider'
+    run.sandbox.settlementParticipants = {
+      closed() {}, retrying() {}, toolsFinished() {}, async capture() { return () => {} },
+      settled() { variableCommits++ }
+    }
+    const mvu = createMvuSettlementModule({
+      model: { async run({ onToolCall }) {
+        await onToolCall({ name: 'mvu_submit_update', arguments: { operations: raw } })
+        return {}
+      } },
+      runtime: { async settleMvuUpdate(input) {
+        commands.push(input.command)
+        if (modern && commands.length <= 2) return { deferred: true, deferredReason: 'runtime-busy' }
+        const ops = JSON.parse(input.command.match(/<JSONPatch>([\s\S]*?)<\/JSONPatch>/)[1])
+        const trust = ops.reduce((value, op) => op.op === 'delta' ? value + op.value : op.value, input.baselineVariables.stat_data.trust)
+        const before = run.get(), after = structuredClone(before)
+        const variables = after.messages[1].variables[0] = { stat_data: { trust } }
+        return { updated: true, variables, effect: createMvuSettlementEffect({ ...input, before, after }) }
+      } }
+    })
+    run.sandbox.mvuSettlement = { ...mvu, settleVariables(input) { guidance.push(input.guidance); return mvu.settleVariables(input) } }
+
+    if (modern) {
+      await run.sandbox.queueSettlement('chat')
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const pending = run.get().messages[1]
+        assert.equal(pending.mvu.delivery.proposalStage, 'raw')
+        assert.deepEqual(pending.mvu.pendingSubmission.operations, raw)
+        assert.deepEqual(pending.variables[0], baseline)
+        await run.reconciler.wake('session')
+      }
+      assert.equal(commands.length, 3)
+      assert.deepEqual(commands, [commands[0], commands[0], commands[0]])
+      assert.deepEqual(guidance, [''])
+    } else {
+      // Both an automatic wake and the existing wait-state redelivery go through the same guard.
+      if (variant === '旧原始提案') {
+        await run.sandbox.retrySettlement('session', 2)
+        await run.sandbox.queueSettlement('chat')
+      } else assert.equal(await run.reconciler.wake('session'), true)
+      if (ambiguous) {
+        const failed = run.get()
+        assert.equal(failed.settleStatus, 'failed')
+        assert.equal(failed.messages[1].mvu.receipt.status, 'error')
+        assert.match(failed.messages[1].mvu.receipt.summary, /请重试本轮变量结算/)
+        assert.deepEqual(failed.messages[1].variables[0], baseline)
+        assert.equal(await run.reconciler.wake('session'), false)
+        assert.deepEqual(commands, [])
+        assert.deepEqual(guidance, [])
+        assert.equal(variableCommits, 0)
+        await run.sandbox.retrySettlement('session', 2, '按本轮正文更新好感')
+        await run.sandbox.queueSettlement('chat')
+        assert.deepEqual(guidance, ['按本轮正文更新好感'])
+      } else assert.deepEqual(guidance, [])
+      assert.equal(commands.length, 1)
+      assert.deepEqual(owners, provider && !ambiguous ? ['provider', 'provider'] : [])
+    }
+
+    const saved = run.get()
+    assert.equal(saved.settleStatus, 'done')
+    assert.equal(saved.messages[1].mvu.pending, false)
+    assert.equal(saved.messages[1].variables[0].stat_data.trust, 52)
+    assert.equal(saved.messages[1].text, chat.messages[1].text)
+    assert.deepEqual(saved.messages[0], chat.messages[0])
+    assert.deepEqual(saved.variables, { priorCommit: 7 })
+    assert.equal(await run.reconciler.wake('session'), false)
+    assert.equal(variableCommits, 1)
+  })
+}
 
 for (const prepared of [false, true]) test(`进程在${prepared ? '结果保存后' : '任务保存后'}退出，重启自动完成同一变量提交`, async () => {
   const run = await harness({ beginRunning: false })
@@ -664,18 +780,28 @@ for (const prepared of [false, true]) test(`进程在${prepared ? '结果保存�
   const persisted = run.get()
   assert.equal(persisted.messages[1].variables[0].stat_data.hp, 10)
   assert.equal(persisted.messages[1].mvu.delivery.version, 1)
+  assert.equal(persisted.messages[1].mvu.delivery.proposalStage, prepared ? 'prepared' : 'raw')
+  if (prepared) {
+    // A v1 prepared effect is sufficient even without a replayable proposal or a ready runtime.
+    delete persisted.messages[1].mvu.delivery.proposalStage
+    delete persisted.messages[1].mvu.pendingSubmission
+    await run.store.writeChat(persisted)
+    run.sandbox.tavernScriptDispatch.status = () => assert.fail('prepared effects do not need a runtime')
+  }
   await run.tasks.recover(persisted)
   assert.equal(run.tasks.activity(run.get()).phase, 'pending')
   run.sandbox.settlementJobs.dispose()
   run.sandbox.settlementJobs = createSettlementJobs({run:(...args)=>run.sandbox.runSettlement(...args),onSettled:(...args)=>run.sandbox.onSettlementSettled(...args)})
   run.sandbox.mvuSettlement.resumeVariables = async input => { executions++; return resultFor(input) }
-  await run.sandbox.queueSettlement('chat')
+  assert.equal(await run.reconciler.wake('session'), true)
   assert.equal(run.get().messages[1].variables[0].stat_data.hp, 9)
   assert.equal(run.get().messages[1].mvu.pending, false)
   assert.equal(generated, 1)
   assert.equal(executions, 1)
   release(); await abandoned
   assert.equal(run.get().messages[1].variables[0].stat_data.hp, 9, 'abandoned worker cannot commit twice')
+  assert.equal(await run.reconciler.wake('session'), false)
+  run.reconciler.dispose()
 })
 
 for (const recovery of ['自动恢复', '手动重新投递']) test('正式模型工具、调度器、草稿与剧情提交链路：漏领后' + recovery + '完成 delta 一次', async () => {

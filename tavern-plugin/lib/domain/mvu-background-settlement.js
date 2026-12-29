@@ -1311,7 +1311,8 @@ export function createMvuSettlementModule(options = {}) {
       }
     }
 
-    // Recovery reruns limits and controllers. Save their inputs, including earlier accepted segments.
+    // The engine's onSubmission checkpoint marks these proposals as raw. Keep the same inputs
+    // for deferral so recovery reruns limits and controllers from the last committed baseline.
     const delivery = { operations: activeLlmOps, ...(Object.keys(backfill).length ? { toolBackfill: backfill } : {}) }
     let damper = null
     let background

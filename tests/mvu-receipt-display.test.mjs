@@ -13,6 +13,12 @@ const sandbox = vm.createContext({ React: {
 } })
 vm.runInContext(source.slice(start, end), sandbox)
 
+function findButton(node) {
+  if (!node || typeof node !== 'object') return null
+  if (node.type === 'button') return node
+  return (Array.isArray(node) ? node : node.children || []).map(findButton).find(Boolean)
+}
+
 function textOf(node) {
   if (Array.isArray(node)) return node.map(textOf).join(' ')
   if (node === null || node === undefined || typeof node === 'boolean') return ''
@@ -20,11 +26,6 @@ function textOf(node) {
 }
 
 test('等待中的结算直接重新投递，不询问指导意见；实际运行时仍禁用', async () => {
-  const findButton = node => {
-    if (!node || typeof node !== 'object') return null
-    if (node.type === 'button') return node
-    return (Array.isArray(node) ? node : node.children || []).map(findButton).find(Boolean)
-  }
   const props = { latest: true, sessionId: 's', turn: 2, receipt: { status: 'pending' } }
   const waiting = sandbox.TavernMvuReceipt(props)
   assert.match(textOf(waiting), /变量结算等待中/)
@@ -43,6 +44,24 @@ test('等待中的结算直接重新投递，不询问指导意见；实际运�
   assert.equal(Object.hasOwn(request[1], 'guidance'), false)
   assert.equal(request[2], 's')
   assert.equal(invalidated, 's')
+})
+
+test('旧暂缓失败回执显示原因，并打开本轮变量重算', async () => {
+  const summary = '旧版暂缓记录无法确认变量操作是否已处理。正文和已保存的变量已保留，请重试本轮变量结算。'
+  const receipt = sandbox.TavernMvuReceipt({ latest: true, sessionId: 's', turn: 2, receipt: { status: 'error', summary } })
+  assert.ok(textOf(receipt).includes(summary))
+  assert.match(textOf(findButton(receipt)), /重试变量结算/)
+  let request
+  sandbox.rpc = async (...args) => { request = args }
+  sandbox.askTavernText = async options => {
+    assert.equal(options.title, '重新结算变量')
+    await options.onSubmit('本轮指导')
+  }
+  await findButton(receipt).props.onClick()
+  assert.equal(request[0], 'retrySettlement')
+  assert.equal(request[1].turn, 2)
+  assert.equal(request[1].guidance, '本轮指导')
+  assert.equal(request[2], 's')
 })
 
 test('回执在存在未提交必交插件结算工具时显示明确提示，无缺失时不增加噪声 (#1899)', () => {

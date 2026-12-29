@@ -21,8 +21,8 @@ export function createMvuSettlementResume(deps) {
     },
     shouldResume: function (chat) {
       const { backgroundTasks } = deps
-      return Boolean(pendingMvuSettlementState(chat)?.hasSubmission
-        && backgroundTasks.activity(chat).phase === 'pending')
+      const pending = pendingMvuSettlementState(chat)
+      return Boolean((pending?.hasSubmission || pending?.prepared) && backgroundTasks.activity(chat).phase === 'pending')
     },
     isReady: function (sessionId, chat) {
       if (pendingMvuSettlementState(chat)?.prepared) return true
