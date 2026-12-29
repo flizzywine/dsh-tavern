@@ -1025,8 +1025,11 @@ function useWidgetStage(props) {
     const lastPositions=React.useRef(new Map()), previousInput=React.useRef(''), focusReturn=React.useRef(null), enabledBefore=React.useRef(props.enabled);
     React.useEffect(()=>{const wake=()=>setForeground(!document.hidden);document.addEventListener('visibilitychange',wake);return()=>document.removeEventListener('visibilitychange',wake);},[]);
     const paused=props.paused || !foreground, cursor={turn:props.turn,page:props.page,para:props.pages[props.page]?.para || 0,generation:JSON.stringify([props.sessionId,props.source?.authorityEpoch,props.source?.branchId,props.source?.generation])};
-    // the phone stays in hand across a mixed run of narration and phone lines.
-    const phoneRun=props.enabled && props.record?.token?.bindingKey && typeof phoneModRun==='function' ? phoneModRun(props.record,cursor.para) : null;
+    // The controller spreads the director snapshot on each glyph. Reuse the run, not the visible prefix.
+    const direction=props.enabled && props.record?.token?.bindingKey ? props.record : null;
+    const phoneRun=React.useMemo(()=>direction && typeof phoneModRun==='function' ? phoneModRun(direction,cursor.para) : null,
+        [cursor.para,direction?.entries,direction?.through,direction?.phase,direction?.baseline?.scene,
+            direction?.token?.bindingKey,direction?.token?.generation,direction?.token?.sourceKey,direction?.binding?.stream?.operationId]);
     if (phoneRun) cursor.holdRef=PHONE_KEY;
     // The calls the phone's conversations show at this page (a call made later in the story is not there yet).
     const shownCall=React.useMemo(()=>typeof phoneModCallsAt==='function' ? phoneModCallsAt(phoneCall,cursor.turn,cursor.para) : phoneCall,[phoneCall,cursor.turn,cursor.para]);
