@@ -111,16 +111,21 @@ export function apply(ctx) {
       guideQueue: {
         used: resolved.used,
         pending: resolved.pending,
-        usedCount: resolved.used.length
+        usedCount: resolved.used.length,
+        currentTurn: resolved.currentTurn ?? latest.turn
       }
     }
   }
 
-  async function updateQueue(gameId, state, latest, items, expectedUsed) {
+  async function updateQueue(gameId, state, latest, items, expectedUsed, expectedQueue) {
     if (latest.generating) throw new Error('请等当前正文保存后再修改 Guide 队列')
     const resolved = await inspectQueue(tavern, gameId, state.queue, latest)
     if (expectedUsed !== undefined && resolved.used.length !== expectedUsed) {
       throw new Error('正文已推进，请确认最新 Guide 队列后再保存')
+    }
+    if (expectedQueue && (JSON.stringify(resolved.pending) !== JSON.stringify(expectedQueue.pending)
+      || (expectedQueue.currentTurn !== undefined && latest.turn !== expectedQueue.currentTurn))) {
+      throw new Error('待用 Guide 队列已变化，请查看最新列表后重试')
     }
     return {
       used: resolved.used.slice(-QUEUE_HISTORY_LIMIT),
@@ -229,11 +234,13 @@ export function apply(ctx) {
     activeRuns.set(gameId, run)
     const taskSignal = AbortSignal.any([signal, AbortSignal.timeout(180_000)])
     let currentState = state
+    let observedQueue = currentQueue
     let proposedQueue, lastEditSummary
     const worldbookChanges = []
     const recordUnique = (list, item) => { if (item && !list.includes(item)) list.push(item) }
     async function reportGuideEdit(pending, summary, latest) {
       proposedQueue = pending
+      observedQueue = { pending, currentTurn: latest.turn }
       lastEditSummary = summary
       stream.update({ toolStatus: summary })
       await publish(gameId, currentState, 'chat', latest)
@@ -266,6 +273,7 @@ export function apply(ctx) {
           if (!Number.isSafeInteger(position) || position < 1 || position > resolved.pending.length) {
             return { ok: false, error: `position 须为 1 至 ${resolved.pending.length} 之间的整数。` }
           }
+          observedQueue = resolved
           return {
             ok: true,
             currentTurn: latest.turn,
@@ -273,6 +281,7 @@ export function apply(ctx) {
             item: { position, turn: latest.turn + position, text: resolved.pending[position - 1] }
           }
         }
+        observedQueue = resolved
         return {
           ok: true,
           currentTurn: latest.turn,
@@ -330,13 +339,13 @@ export function apply(ctx) {
           if (typeof tavern.editGuideQueue !== 'function') {
             return { ok: false, error: '请更新 Tavern 后再通过侧边导演编辑共享 Guide 队列' }
           }
-          const result = await tavern.editGuideQueue({ gameId, ...anchor, action, position, text, items })
-          taskSignal.throwIfAborted()
+          const result = await tavern.editGuideQueue({ gameId, ...anchor, action, position, text, items },
+            { expectedQueue: observedQueue, signal: taskSignal })
           if (!result.ok) {
             stream.update({ toolStatus: result.error })
             return result
           }
-          if (currentState.queue) {
+          if (currentState.queue && !taskSignal.aborted) {
             const cleaned = { ...currentState }
             delete cleaned.queue
             currentState = await save(gameId, cleaned)
@@ -607,15 +616,14 @@ export function apply(ctx) {
     return { catalog }
   })
 
-  tavern.handle(name + '/set-queue', ({ gameId, items, used }) => {
+  tavern.handle(name + '/set-queue', ({ gameId, items, used, expectedQueue }) => {
     gameId = requireGameId(gameId)
     if (runs.has(gameId)) throw new Error('导演正在处理上一条操作')
     const entries = queueItems(items)
     return start(gameId, 'switch', null, async (state, signal) => {
       if (useSharedQueue) {
-        await tavern.setGuideQueue({ gameId, items: entries, expectedUsed: used })
-        signal.throwIfAborted()
-        if (state.queue) {
+        await tavern.setGuideQueue({ gameId, items: entries, expectedUsed: used }, { expectedQueue, signal })
+        if (state.queue && !signal.aborted) {
           const cleaned = { ...state }
           delete cleaned.queue
           return save(gameId, cleaned)
@@ -623,7 +631,7 @@ export function apply(ctx) {
         return state
       }
       const latest = await tavern.getTurnState({ gameId })
-      const queue = await updateQueue(gameId, state, latest, entries, used)
+      const queue = await updateQueue(gameId, state, latest, entries, used, expectedQueue)
       signal.throwIfAborted()
       return save(gameId, { ...state, queue })
     })

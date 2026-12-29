@@ -9,6 +9,20 @@ import { createScriptCardUpdate } from '../domain/script-card-update.js'
 import { createCardExportJobs } from '../domain/card-export-jobs.js'
 import { coverImageAsPng, MAX_COVER_BYTES } from '../domain/card-cover-image.js'
 
+// APK log sharing and the runtime log buffer both capture the host's console.
+// Never forward exception text, URLs, or arbitrary log lines from the browser.
+const pluginFailureKinds = new Set(['host-version', 'release-change', 'snapshot-missing', 'graph-changed', 'request', 'incomplete', 'entry-sync', 'unknown'])
+const pluginFailureReasons = new Set([
+  '版本或加载状态发生变动', '服务端未注册前端模块', '服务端仍保留不在当前清单中的模块', '服务端注册的前端模块与当前版本不一致',
+  '等待激活，插件尚未就绪', '前端模块未注册插件入口', '依赖模块缺失或不可用', '请求超时', '前端资源或网络请求失败', '前端模块导入失败'
+])
+function pluginFailureLine({ id, reason } = {}) {
+  const name = typeof id === 'string' && id.length <= 214 && /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i.test(id) ? id : ''
+  const known = typeof reason === 'string' && (pluginFailureReasons.has(reason) ||
+    /^(?:HTTP [45]\d\d 请求失败|插件脚本异常（(?:Syntax|Reference|Type|Range|Aggregate)Error）)$/.test(reason))
+  return (name ? name + '：' : '') + (known ? reason : '加载或执行失败')
+}
+
 // Card library, card workspace and card import requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
 export function createCardHandlers(deps) {
@@ -291,6 +305,12 @@ export function createCardHandlers(deps) {
     // After a card's plugins are enabled or removed, the open page loads or unloads their browser halves from this graph.
     async pagePluginGraph() {
       return await deps.pagePluginGraph()
+    },
+    async recordPagePluginFailure(args) {
+      if (!pluginFailureKinds.has(args?.kind)) return {}
+      const issues = Array.isArray(args.issues) ? args.issues.slice(0, 20).map(row => pluginFailureLine(row || {})) : []
+      console.warn('dsh-tavern: 插件界面更新失败 (' + args.kind + ')', issues.join('，'))
+      return {}
     },
     async previewCardPluginUpdate(args) {
       const cardPath = normalizeResourcePath(args?.path, 'card')

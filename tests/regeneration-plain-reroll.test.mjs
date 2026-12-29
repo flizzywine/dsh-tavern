@@ -108,6 +108,30 @@ test('写了意见才改写：正文（含编辑标记）随请求送出并带�
   assert.equal(h.chat.messages[2].text, '新正文')
 })
 
+test('原生重生成再试命中预览缓存时沿用宿主路线', async () => {
+  const h = harness(rows({ text: '旧正文' }))
+  const decisions = []
+  h.options.chatBackedPlay = true
+  h.options.prepareRegenerationFrameCache = async () => ({ key: 'same-target-and-materials' })
+  const preview = h.options.prepareRegenerationFrame
+  h.options.prepareRegenerationFrame = async input => {
+    const prepared = await preview(input)
+    prepared.frame.source = { bodyGeneration: input.bodyGeneration }
+    return prepared
+  }
+  const whenIdle = h.agent.whenIdle
+  h.agent.whenIdle = async () => {
+    decisions.push(h.chat.regenRecovery.candidateFrame.source.bodyGeneration.mode)
+    if (decisions.length === 1) throw new Error('发出请求前失败')
+    return whenIdle()
+  }
+  const history = h.create()
+  await assert.rejects(history.regenerate('', '', 'session'), /发出请求前失败/)
+  await history.regenerate('', '', 'session')
+  assert.equal(h.prepared.length, 1)
+  assert.deepEqual(decisions, ['host', 'host'])
+})
+
 test('chatBackedPlay 下重生成提取的前台候选项直接绑定本次生成轮的真实消息 ID', async () => {
   const h = harness(rows({ text: '旧正文' }))
   h.options.chatBackedPlay = true

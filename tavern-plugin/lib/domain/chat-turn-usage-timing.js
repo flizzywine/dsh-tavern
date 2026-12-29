@@ -9,13 +9,20 @@ export function patchTurnUsageTimingChatSource(text) {
   if (typeof text !== 'string') return { status: 'unmatched', text: String(text ?? '') }
   // Upgrade hosts that already have the timing patch without injecting it twice.
   if (text.includes(MARKER)) {
-    const source = text
+    // rc.2 inlines the sorted steps into closing.findLast. Keep that same list
+    // for TTFT, including on disk bundles patched before this change.
+    const source = text.replace(
+      /(function\s+tailData\s*\([^)]*\)\s*\{[^{}]*?)const\s+closing\s*=\s*(turn\.steps\.map\([^;{}]*?\.sort\([^;{}]*?\))\.findLast\(hasText\)/,
+      '$1const finalized=$2;const closing=finalized.findLast(hasText)',
+    )
     const gate = /usageAction:\s*detailed\s*&&\s*data\.tokenUsage\s*!==\s*void 0\s*\?\s*(\(0,\s*react_jsx_runtime\.jsx\)\(TurnUsagePanel,\s*\{\s*usage:\s*data\.tokenUsage)/
     const tail = /\.\.\.tokenUsage\s*===\s*void 0\s*\?\s*\{\}\s*:\s*\{\s*tokenUsage:tavernAttachTurnTiming\(tokenUsage,context,end,turn,finalized\)/
     const head = /function\s+TurnUsagePanel\s*\(\s*\{\s*usage\s*,\s*t\s*\}\s*\)\s*\{/
     const start = source.search(head)
     const end = source.indexOf('tavernRenderTurnTimingRows(usage,t)', start)
-    if (start < 0 || end < start || !gate.test(source) || !tail.test(source)) return { status: 'patched', text }
+    if (start < 0 || end < start || !gate.test(source) || !tail.test(source)) {
+      return { status: source === text ? 'patched' : 'applied', text: source }
+    }
 
     // Keep missing counts out of the host's numeric formatters and tokenUsage model.
     const panel = source.slice(start, end)

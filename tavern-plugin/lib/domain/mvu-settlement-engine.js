@@ -17,6 +17,22 @@ function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
+function canReplayPendingSubmission(snapshot, { delivery, receipt }) {
+  if (!delivery) {
+    // Before delivery checkpoints existed, a wait receipt stored the original submission.
+    return receipt?.status === 'pending' && receipt.summary === '等待本地 MVU 执行器恢复'
+  }
+  if (delivery.proposalStage === 'raw') return true
+  if (delivery.version !== 1 || delivery.proposalStage !== undefined
+    || delivery.taskId !== delivery.operationId || receipt?.status !== 'pending') return false
+  // A committed first defer replaced the checkpoint with the original submission. Later
+  // attempts could have replayed a processed checkpoint or left accepted segments out of the save.
+  const operation = snapshot.timeline?.operations?.[delivery.operationId]
+  if (operation?.kind !== 'agent' || operation.role !== 'settlement' || operation.status !== 'deferred'
+    || operation.committedRevision !== delivery.revision) return false
+  return str(receipt.diagnosticId).endsWith(delivery.provider?.owner ? ':resume' : ':attempt-1')
+}
+
 // Everything one settlement turn knows about official MVU variables
 // (Wiki「设计：background-task-pipeline」, engine 1): which reply waits for
 // them, the run with its durable delivery and deferral, what the commit and a
@@ -39,6 +55,16 @@ export function createMvuSettlementEngine(deps) {
   // Returns { deferred: true } when the card runtime must apply the submission first.
   async function run({ snapshot, taskRun, card, signal, trace, backgroundTasksSettings, mvuTarget }) {
     const { mvuSettlement, mvuUpdateRules, backgroundModelSelection, tavernScriptDispatch } = deps
+    const { pendingSubmission, delivery } = mvuTarget.message.mvu
+    if (delivery && (delivery.branchId !== taskRun.basedOn.branchId || delivery.revision !== taskRun.basedOn.revision
+      || delivery.lifecycleRevision !== Number(snapshot.tavernHelperLifecycleRevision || 0) || delivery.swipeId !== mvuTarget.swipeId)) throw new Error('MVU 任务目标已过期，旧任务未执行')
+    if (!delivery?.prepared && pendingSubmission && !canReplayPendingSubmission(snapshot, mvuTarget.message.mvu)) {
+      const summary = '旧版暂缓记录无法确认变量操作是否已处理。正文和已保存的变量已保留，请重试本轮变量结算。'
+      throw Object.assign(new Error(summary), { mvuReceipt: {
+        version: 1, status: 'interrupted', summary, changes: [], sideEffects: [], failures: []
+      } })
+    }
+    let providerOwner = delivery?.provider?.owner || null
     if (!mvuTarget.message.mvuBaseline || mvuTarget.message.mvuBaseline.swipeId !== mvuTarget.swipeId) {
       mvuTarget.message.mvuBaseline = { swipeId: mvuTarget.swipeId, variables: structuredClone(mvuTarget.variables) }
       await taskRun.checkpointMessage(mvuTarget.messageId, function (draft, target) {
@@ -58,6 +84,7 @@ export function createMvuSettlementEngine(deps) {
           branchId: taskRun.basedOn.branchId, revision: taskRun.basedOn.revision,
           lifecycleRevision: Number(snapshot.tavernHelperLifecycleRevision || 0),
           swipeId: mvuTarget.swipeId,
+          proposalStage: prepared ? 'prepared' : 'raw',
           ...(providerOwner ? { provider: { owner: providerOwner } } : {}),
           ...(prepared ? { prepared: structuredClone({ submission: prepared.submission, receipt: prepared.receipt, effect: prepared.effect, ...(providerOwner ? { providerOwner } : {}) }) } : {})
         }
@@ -146,11 +173,6 @@ export function createMvuSettlementEngine(deps) {
       previousDamperReport: mvuTarget.message.mvu?.receipt?.damper || null,
       webSearchEnabled: snapshot.webSearchEnabled === true
     }
-    const pendingSubmission = mvuTarget.message.mvu && mvuTarget.message.mvu.pendingSubmission
-    const delivery = mvuTarget.message.mvu?.delivery
-    let providerOwner = delivery?.provider?.owner || null
-    if (delivery && (delivery.branchId !== taskRun.basedOn.branchId || delivery.revision !== taskRun.basedOn.revision
-      || delivery.lifecycleRevision !== Number(snapshot.tavernHelperLifecycleRevision || 0) || delivery.swipeId !== mvuTarget.swipeId)) throw new Error('MVU 任务目标已过期，旧任务未执行')
     async function assertProviderActive(owner, stage) {
       if (!owner) return
       const active = await deps.pluginApi?.mvuProviderActive?.({ gameId: snapshot.sessionId, owner })

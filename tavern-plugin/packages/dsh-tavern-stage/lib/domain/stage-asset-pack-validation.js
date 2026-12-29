@@ -261,11 +261,6 @@ export function foldAssetPackWindow(prepared, base, slots, validateModCommand) {
           nextCounts[key] = (nextCounts[key] || 0) + 1
           check(nextCounts[key] <= context.actionCaps[definition.capKey], '$.budget', `${definition.capKey} safety limit ${context.actionCaps[definition.capKey]} per turn reached; omit this effect`, 'CAP_EXCEEDED')
         }
-        // A screen look follows story moments, not lines: at most 4 changes a turn (stage-effects.md).
-        if (definition.capKey === 'screen') {
-          nextCounts.screen = (nextCounts.screen || 0) + 1
-          check(nextCounts.screen <= 4, '$.budget', 'screen look limit 4 per turn reached; omit this change', 'CAP_EXCEEDED')
-        }
         if(definition.mod) {
           const {group,perTurn}=definition.command.caps
           const key=group?'mod-group:'+definition.command.modId+':'+group:'mod:'+definition.name

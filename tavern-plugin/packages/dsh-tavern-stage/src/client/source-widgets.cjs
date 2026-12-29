@@ -113,8 +113,9 @@ function reduceWidgetPresentation(previous, action) {
         for (const [key,item] of state.entries) {
             if (moved && !forward) item.seen = item.seen.filter(row => !after(row));
             if (!available.has(key)) { item.active=false; item.pending=[]; item.changed=null; item.fingerprint=null; item.pinned=false; if(item.requestedState==='open')item.requestedState='compact'; }
-            // a held source (the phone through its run of lines) stays open across narration.
-            if (moved && item.requestedState === 'open' && !item.pinned && !(oldCursor.currentRef === key && cursor.currentRef === key) && cursor.holdRef !== key) item.requestedState='compact';
+            // A final prefix can end the automatic hold on the page already being read.
+            const ended=item.automatic && oldCursor?.holdRef===key && cursor.holdRef!==key;
+            if ((ended || moved && !(oldCursor.currentRef === key && cursor.currentRef === key)) && item.requestedState === 'open' && !item.pinned && cursor.holdRef !== key) item.requestedState='compact';
             if (oldCursor && (oldCursor.turn !== cursor.turn || oldCursor.generation !== cursor.generation)) item.pending=[];
             if (oldCursor && oldCursor.generation !== cursor.generation) { item.seen=[]; item.changed=null; item.fingerprint=null; }
         }
@@ -147,7 +148,7 @@ function reduceWidgetPresentation(previous, action) {
         if (!item?.active) return previous;
         if (action.type === 'open') {
             for (const [key,other] of state.entries) if (key !== action.key && other.requestedState === 'open') {other.requestedState='compact';other.pinned=false;}
-            item.requestedState='open';
+            item.requestedState='open';item.automatic=action.automatic;
         } else if (action.type === 'collapse' || action.type === 'hide') {item.requestedState=action.type === 'hide' ? 'hidden' : 'compact';item.pinned=false;}
         else if (action.type === 'pin' && item.requestedState === 'open') item.pinned=!item.pinned;
         else if (action.type === 'presented' && action.ready && !action.suspended && action.effectiveState === 'open') {
@@ -242,17 +243,20 @@ function phoneModGroups(rows,cursor) {
 }
 // A message's place in the story, comparable across refreshes: [turn, paragraph].
 const phoneModOrder=message=>[Number(message.turn) || 0,Number(message.para) || 0];
-// Only the first line of an NPC exchange picks the recipient's phone. Replies keep the same camera.
-function phoneModOfLine(message,phones,view,hint) {
-    const holds=id=>phones.some(row=>row.id===id && row.threads.some(item=>item.id===message.threadId));
-    const {choice,follow}=view || {};
-    if (message.recipient && message.sender!==PHONE_PLAYER && message.recipient!==PHONE_PLAYER) {
-        if (choice?.after===message.id && holds(choice.id)) return choice.id;
-        if (follow?.threadId===message.threadId && holds(follow.id)) return follow.id;
-        return hint && hint!==PHONE_PLAYER ? hint : phones.some(row=>row.id===message.recipient) ? message.recipient : PHONE_PLAYER;
+// Fold only the visible part of this scene, so a history jump and live reading agree.
+// Switching conversations need not switch devices: keep the owner if they can see both.
+function phoneModPerspective(messages,phones,threads,start,choice) {
+    let count=0,owner=null;
+    while (messages[count]?.turn===messages[0].turn && messages[count].para>=start) count++;
+    while (count) {
+        const message=messages[--count];
+        const holds=id=>id && phones.some(row=>row.id===id && row.threads.some(item=>item.id===message.threadId));
+        if (choice?.after===message.id && holds(choice.id)) owner=choice.id;
+        else if (holds(PHONE_PLAYER)) owner=PHONE_PLAYER;
+        // The phone list is sorted by recent activity; only the group's own membership order is stable.
+        else if (!holds(owner)) owner=holds(message.recipient) ? message.recipient : threads.get(message.threadId).participants.find(person=>holds(person.id))?.id;
     }
-    if (message.recipient!==null) return PHONE_PLAYER;
-    return [choice?.id,follow?.id,PHONE_PLAYER].find(id=>id && holds(id)) || phones.find(row=>holds(row.id))?.id || PHONE_PLAYER;
+    return owner;
 }
 const phoneModAfter=(order,mark)=>Array.isArray(mark) && (order[0]-(Number(mark[0]) || 0) || order[1]-(Number(mark[1]) || 0))>0;
 const sealedTurnThreadCache=new WeakMap();
@@ -336,7 +340,19 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
         }
         candidates.push(...buildRowCandidates(row,isCurrentTurn));
     }
-    const currentCandidate=candidates.find(message=>message.turn===cursor.turn && message.para===cursor.para);
+    // A single cursor update may reveal several marks. Project only through the next one, so even
+    // the conversation list and its read cursor cannot get ahead of the bubble being performed.
+    let currentCandidate=candidates.find(message=>message.turn===cursor.turn && message.para===cursor.para);
+    if (phone && phoneView?.step) {
+        // The actual page still owns the dialogue box and voice, even during earlier arrivals.
+        phoneView.step.marked=Boolean(currentCandidate);
+        const next=candidates.findLastIndex(message=>message.turn===cursor.turn && message.para>phoneView.step.afterPara);
+        if (next>=0) {
+            phoneView.step.more=next>0;
+            candidates.splice(0,next);
+            currentCandidate=candidates[0];
+        }
+    }
     if (!phone) {
         const contact=candidates[0]?.contact;
         return stageWidgetThreadBody({candidates:candidates.filter(message=>message.contact===contact),threadKey:contact ? JSON.stringify([wanted,contact]) : '',cursor,unavailable,limited});
@@ -381,19 +397,21 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     const phones=owned.phones.filter(row=>row.id===PHONE_PLAYER || row.threads.some(item=>!item.participants.some(person=>person.id===PHONE_PLAYER))).slice(0,16);
     if (!phones.some(row=>row.id===PHONE_PLAYER)) phones.unshift({id:PHONE_PLAYER,name:(globalThis.__dshTavernT?.("common.5630b886") ?? "你"),threads:[]});
     const phoneOf=id=>phones.find(row=>row.id===id) || null;
-    const livePhone=currentCandidate ? phoneModOfLine(currentCandidate,phones,phoneView,all[0]?.id===currentCandidate.id ? owned.latestRecipientPhoneId : null) : null;
-    // The reader's phone choice holds until the story brings a new phone line in; without one the phone stays on the one
-    // the last line took it to (within a run of phone lines), else the reader's own.
-    const choice=phoneView?.choice;
-    const chosenPhone=choice?.id && phoneOf(choice.id) && (!currentCandidate || currentCandidate.id===choice.after) ? choice.id : null;
-    const phoneId=chosenPhone || livePhone || phoneOf(phoneView?.follow?.id)?.id || PHONE_PLAYER;
+    const choice=phoneView?.choice, latest=all[0];
+    // Manual navigation is anchored to the story tail, not to the thread the reader browses.
+    if (phoneView) phoneView.after=latest?.id ?? null;
+    const start=phoneView?.start ?? currentCandidate?.para;
+    const perspective=start && latest?.turn===cursor.turn ? phoneModPerspective(all,phones,threads,start,choice) : null;
+    const livePhone=currentCandidate ? perspective || PHONE_PLAYER : null;
+    const chosenPhone=choice?.id && phoneOf(choice.id) && choice.after===(latest?.id ?? null) ? choice.id : null;
+    const phoneId=chosenPhone || perspective || PHONE_PLAYER;
     const shownPhone=phoneOf(phoneId);
     const inPhone=threadId=>shownPhone.threads.some(row=>row.id===threadId);
     const carriesLine=Boolean(currentCandidate && (phoneId===livePhone || inPhone(currentCandidate.threadId)));
     const live=carriesLine ? currentCandidate.threadId : shownPhone.threads[0]?.id || '';
     // The reader's thread choice is per phone and, too, holds until a new phone line.
     const threadChoice=phoneView ? phoneView.threads?.[phoneId] : selected;
-    const chosen=threadChoice?.id && inPhone(threadChoice.id) && (!currentCandidate || currentCandidate.id===threadChoice.after) ? threadChoice.id : null;
+    const chosen=threadChoice?.id && inPhone(threadChoice.id) && threadChoice.after===(latest?.id ?? null) ? threadChoice.id : null;
     const shown=chosen || live;
     // Unread: messages from others after this phone's persisted last-read place of that conversation; a phone with no read
     // marks yet has its first look still to come (it takes what is there as read).
@@ -402,7 +420,13 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     for (const row of phones) {
         let total=0;
         for (const item of row.threads) {
-            const mark=reads?.[phoneModReadKey(row.id,item.id)];
+            let mark=reads?.[phoneModReadKey(row.id,item.id)];
+            // Direct messages have one story order on both phones. Keep the separate browser keys
+            // (including existing ones), but a read on either side covers that same conversation.
+            if (item.kind==='direct') for (const person of item.participants) {
+                const other=reads?.[phoneModReadKey(person.id,item.id)];
+                if (other && (!mark || phoneModAfter(other,mark))) mark=other;
+            }
             item.unread=looked.has(row.id) ? all.filter(message=>message.threadId===item.id && own(message.sender)!==row.id && message.revealed!==false && (!mark || phoneModAfter(phoneModOrder(message),mark))).length : 0;
             total+=item.unread;
         }
@@ -975,8 +999,8 @@ function useWidgetStage(props) {
     const [visible,setVisible]=React.useState({key:'',text:''}), [refGrants,setRefGrants]=React.useState({scope:'',entries:{}}), [history,setHistory]=React.useState(null), [sheet,setSheet]=React.useState(null);
     // the conversation directory (every contact and group) and
     // the reader's own choices in the phone: which phone (「谁的手机」) and, per phone, which conversation. The phone only reads
-    // history; it never sends. `phoneFollow` is the phone the latest phone line took the reader to, kept through its run.
-    const [phoneDirectory,setPhoneDirectory]=React.useState(null),[phoneView,setPhoneView]=React.useState({scope:'',choice:null,threads:{}}),phoneFollow=React.useRef(null);
+    // history; it never sends.
+    const [phoneDirectory,setPhoneDirectory]=React.useState(null),[phoneView,setPhoneView]=React.useState({scope:'',choice:null,threads:{}});
     // How many messages of each conversation the phone has scrolled back to (80 more per request, per chat branch).
     const [phoneLimits,setPhoneLimits]=React.useState({scope:'',values:{}});
     // the call lives in the page (the sandboxed phone has no
@@ -1004,10 +1028,20 @@ function useWidgetStage(props) {
     // the phone stays in hand across a mixed run of narration and phone lines.
     const phoneRun=props.enabled && props.record?.token?.bindingKey && typeof phoneModRun==='function' ? phoneModRun(props.record,cursor.para) : null;
     if (phoneRun) cursor.holdRef=PHONE_KEY;
-    if (!phoneRun || phoneFollow.current?.scope!==readScope || phoneFollow.current.run!==phoneRun.key) phoneFollow.current=null;
     // The calls the phone's conversations show at this page (a call made later in the story is not there yet).
     const shownCall=React.useMemo(()=>typeof phoneModCallsAt==='function' ? phoneModCallsAt(phoneCall,cursor.turn,cursor.para) : phoneCall,[phoneCall,cursor.turn,cursor.para]);
     const phoneClosed=React.useRef(null);
+    const phoneVisit=React.useRef(null),[displayed,setDisplayed]=React.useState(null);
+    const prior=phoneVisit.current,runKey=JSON.stringify([readScope,props.turn,phoneRun?.key]);
+    const afterPara=props.auto && !props.skipping && props.mode==='live' && phoneRun && prior?.runKey===runKey && prior.page<=props.page
+        ? prior.page===props.page ? prior.afterPara : prior.para : null;
+    const step=afterPara==null ? null : {afterPara,more:false};
+    // Keep a manually held exchange through a late seal, but never resurrect it after putting the phone away.
+    const handset=context.state?.entries.get(PHONE_KEY);
+    const browsing=handset?.requestedState==='open' && (handset.pinned || !handset.automatic);
+    const visitScope=JSON.stringify([cursor.generation,props.turn,props.record?.token?.generation]);
+    const start=phoneRun?.start ?? (browsing && prior?.visitScope===visitScope ? prior.start : null);
+    React.useLayoutEffect(()=>{phoneVisit.current={runKey,page:props.page,para:cursor.para,afterPara,visitScope,start};});
     const readingKey=JSON.stringify([props.sessionId,props.source,props.turn,props.page,props.card]);
     const text=visible.key===readingKey ? visible.text : '';
     const currentRow={turn:props.turn,sourceKey:props.record?.binding?.stream?.operationId || props.record?.token?.sourceKey,record:props.record,pages:props.pages};
@@ -1197,10 +1231,10 @@ function useWidgetStage(props) {
     const items=[...byRef].slice(0,64).map(([key,value])=>{
         const phone=isPhoneRef(value.ref);
         const gamePhone=game && phone && available.includes(value);
+        const view=phone && {...activePhoneView,start,step};
         const source=gamePhone ? {...game.project(gameThread),gameKey,busy:props.gameLease.props.busy || props.gameLease.props.paused} : value.sourceOnly ? stageWidgetThread({rows,ref:value.ref,cursor,characters:props.config?.characters,visibleText:text,revealed:props.revealed,limited:history?.limited,unavailable:history?.unavailable,
-            ...(phone ? {phoneView:{choice:activePhoneView.choice,threads:activePhoneView.threads,follow:phoneFollow.current},directory,reads,limits:phoneLimits.scope===readScope ? phoneLimits.values : null} : {})}) : null;
-        if (phone && phoneRun && source?.current && source.livePhoneId) phoneFollow.current={scope:readScope,run:phoneRun.key,threadId:source.current.threadId,id:source.livePhoneId};
-        if (source?.current?.turn===props.turn && source.current.para===cursor.para) carriesPage=true;
+            ...(phone ? {phoneView:view,directory,reads,limits:phoneLimits.scope===readScope ? phoneLimits.values : null} : {})}) : null;
+        if (source?.current?.turn===props.turn) carriesPage=true;
         // The player's phone contacts in the directory's (manifest) order, for the phone's 电话 app.
         // Every contact is listed: the phone's 通讯录 has no cap (the prompt's contacts are not read from here).
         if (phone && source && directory) source.contacts=directory.contacts.map(({id,name})=>({id,name}));
@@ -1225,7 +1259,7 @@ function useWidgetStage(props) {
         // phone.view {threadId|null, phoneId?}: a phone id switches phones (null: back to the reader's own phone, every choice
         // dropped, as when the phone is put away); without one the thread choice is for the phone on screen.
         const phoneHandlers=gamePhone ? {onPhoneView:setGameThread,onPhoneGame:game.act} : phone && source ? {onPhoneView:(threadId,phoneId)=>{
-                const after=source.current?.id || null;
+                const after=view.after;
                 setPhoneView(old=>{
                     const base=old.scope===readScope ? old : {scope:readScope,choice:null,threads:{}};
                     if (phoneId===null) return {scope:readScope,choice:null,threads:{}};
@@ -1240,7 +1274,14 @@ function useWidgetStage(props) {
                 else setHistoryDepth(old=>({scope,value:(old.scope===scope ? old.value : 19)+20}));
             },
             // The conversation on the open phone's screen is read up to its latest message.
-            onPhoneRead:(threadId,phoneId)=>{if (phoneId && phoneId!==source.phoneId) return;const row=source.threads?.find(thread=>thread.id===threadId);if (row?.latest) markRead({[phoneModReadKey(source.phoneId || PHONE_PLAYER,threadId)]:row.latest});}} : {};
+            onPhoneRead:(threadId,phoneId)=>{
+                if (phoneId && phoneId!==source.phoneId || threadId!==source.threadId) return;
+                const last=source.messages.at(-1);
+                if (!last?.revealed || !last.text) return;
+                setDisplayed(JSON.stringify([readScope,last.id,last.text]));
+                const key=phoneModReadKey(source.phoneId || PHONE_PLAYER,threadId),order=phoneModOrder(last);
+                if (!reads[key] || phoneModAfter(order,reads[key])) markRead({[key]:order});
+            }} : {};
         // the phone's own Settings app reads and saves its settings through
         // the stage's adapter (phone-settings.js) — 保存到本卡 / 保存为全局, ↺ clears this card's value.
         const settingsBridge=phone && props.phoneSettings ? {phoneConfig:props.phoneSettings.view,onPhoneSettings:props.phoneSettings.request} : {};
@@ -1442,9 +1483,14 @@ function useWidgetStage(props) {
     // Leaving the run (or a sent line taking the phone out) forgets that the reader put it away.
     if (!phoneRun) phoneClosed.current=null;
     if (phone && phoneRun && !dismissed && phoneEntry?.requestedState==='compact' && (!userClosed || outgoing) && (!noticeId || noticePhase==='done') && phone.source?.messages.length) {
-        context.state=reduceWidgetPresentation(context.state,{type:'open',key:phone.key});
+        context.state=reduceWidgetPresentation(context.state,{type:'open',key:phone.key,automatic:true});
         if (outgoing) phoneClosed.current=null;
     }
+    // Once suspended the sandbox can no longer send its navigation reset back to the host.
+    const putAway=context.state.entries.get(PHONE_KEY)?.requestedState!=='open';
+    React.useLayoutEffect(()=>{
+        if (putAway && (activePhoneView.choice || Object.keys(activePhoneView.threads).length)) setPhoneView({scope:readScope,choice:null,threads:{}});
+    },[putAway,readScope]);
     const ordered=items.slice().sort((a,b)=>(context.state.entries.get(b.key)?.requestedState==='open')-(context.state.entries.get(a.key)?.requestedState==='open') || a.key.localeCompare(b.key));
     const placeScope=String(props.placeKey || props.sessionId || '');
     const occupied=[],layouts=new Map();let compacts=0;
@@ -1458,7 +1504,14 @@ function useWidgetStage(props) {
         if (geometry && state!=='hidden') {
             const viewport=geometry.viewport;
             const fullPhone=isPhoneRef(item.ref) && state==='open' && handheld;
-            if (fullPhone) device={kind:'phone',safe:safeAreaInsets(props.rootRef.current)};
+            if (fullPhone) {
+                device={kind:'phone',safe:safeAreaInsets(props.rootRef.current)};
+                // The sheet covers the stage typewriter. Mirror only its already visible prefix.
+                if (phoneRun && !game && item.source && !item.source.current && props.pages[props.page]?.kind==='narration') {
+                    liveText.current=true;
+                    item.source.narration=text;
+                }
+            }
             // A phone the reader placed (long press or CONFIG) stays that stage phone even where the band above the box is too
             // small for it - then its 100% size is the sheet's (design: on a 1707x960 screen with a tall box the phone
             // only ever opened as the sheet, so the long press never reached adjust mode).
@@ -1571,12 +1624,12 @@ function useWidgetStage(props) {
     useWidgetSettingImages(projected);
     for (const item of projected) if (isPhoneRef(item.ref)) item.settings.skinLook=phoneLook;
     useWidgetSettingsFeedback(props,projected,context);
-    const phoneBeat=projected.some(item=>isPhoneRef(item.ref) && item.source?.current);
+    const phoneBeat=step?.marked ?? projected.some(item=>isPhoneRef(item.ref) && item.source?.current);
     // the current phone beat is a voice message whose line has a voice: the stage's replay key (V) plays it as the voice bar does.
     const phoneVoice=projected.some(item=>isPhoneRef(item.ref) && item.source?.current && item.source.messages.some(row=>row.id===item.source.current.id && row.form==='voice' && row.voice));
     // phone lines are read in the phone (or its banner) while the dialogue box stays up with
     // the last line from outside the phone; only a failed phone gives its line back to the box.
-    const phoneLine=projected.some(item=>isPhoneRef(item.ref) && item.source?.current && !item.failed);
+    const phoneLine=phoneBeat && projected.some(item=>isPhoneRef(item.ref) && item.source?.current && !item.failed);
     const phoneOpen=!paused && projected.some(item=>isPhoneRef(item.ref) && item.presentation.state==='open' && item.presentation.surface==='stage' && !item.failed);
     // a phone the reader moved off its default spot is read
     // alongside the story, so the stage is not shaded behind it (gal-scene.js phoneShade); the default spot keeps the shade.
@@ -1586,6 +1639,15 @@ function useWidgetStage(props) {
     const phoneHeld=!paused && projected.some(item=>isPhoneRef(item.ref) && item.requestedState==='open' && !item.failed);
     // On a real phone the open phone is the device itself: its opaque full-bleed sheet covers the whole stage until it is put away.
     const covered=!paused && projected.some(item=>isPhoneRef(item.ref) && item.presentation.state==='open' && item.presentation.device?.kind==='phone' && item.isReady && !item.failed);
+    const bubble=phone?.source?.messages.at(-1);
+    const phoneReading=props.mode==='live' && phoneRun && !game && !failed[phone?.identity] && bubble &&
+        bubble.id===phone.source.current?.id && bubble.revealed && (phoneHeld || noticeId && !userClosed) ? {
+            id:bubble.id,text:bubble.text,ready:phoneHeld && displayed===JSON.stringify([readScope,bubble.id,bubble.text]),
+            next:step?.more ? ()=>{
+                phoneVisit.current.afterPara=bubble.para;
+                redraw(n=>n+1);
+            } : null
+        } : null;
     // The stage's pieces (box, top bar, figures) are re-measured while the stage is in view: every 100 ms while they move,
     // backing off to once a second after a second without change (each measure forces the page's style and layout: ten a
     // second kept a resting phone's main thread busy), and at once on a page turn or when a widget opens or closes (not on
@@ -1623,7 +1685,7 @@ function useWidgetStage(props) {
         }
         if (changed) redraw(n=>n+1);
     });
-    return {openPhone:game && projected.some(item=>isPhoneRef(item.ref) && item.onPhoneGame && !item.checking && !item.failed) ? ()=>action(PHONE_KEY,'open') : undefined,items:projected,readingKey,claim:Boolean(claimed),phoneBeat,phoneVoice,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
+    return {openPhone:game && projected.some(item=>isPhoneRef(item.ref) && item.onPhoneGame && !item.checking && !item.failed) ? ()=>action(PHONE_KEY,'open') : undefined,items:projected,readingKey,phoneReading,claim:Boolean(claimed),phoneBeat,phoneVoice,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
         scroll:event=>{if (scrollOwner && !closed) sandbox.scroll(scrollOwner.identity,event.deltaY,event.deltaMode);},viewport:geometry?.viewport,narrow:geometry?.viewport.width<700,portrait,action,place,clampPlace,adjust,resize,openKey:projected.find(item=>item.requestedState==='open')?.key,
         // The typed text reaches the widgets only while one of them shows this page's line: every typing step re-renders
         // the whole stage, which on other pages only cost a phone's main thread.

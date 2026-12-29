@@ -18,9 +18,9 @@ function run(t, opts = {}) {
   const window = new EventTarget()
   window.document = new EventTarget()
   window.document.visibilityState = 'visible'
-  const storage = new Map()
+  const storage = opts.storage || new Map(), warnings = [], reports = []
   window.sessionStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }
-  let calls = 0, syncs = 0, dispose, current = 'A'
+  let calls = 0, syncs = 0, dispose, onSessionChange, current = 'A'
   const state = { answer: () => healthy, failures: [], releaseChange: false, ...opts }
   const rpc = async method => {
     if (method === 'cardPluginScopes') return { scopes: {} }
@@ -29,7 +29,7 @@ function run(t, opts = {}) {
   }
   const scope = new Function('window', 'rpc', 'tavernMainSessionId', 'console', 'tavernPlayEvents', errorHub + pluginSource
     + '; return { follow: followTavernPagePlugins, store: tavernCardPluginScopes, hub: tavernErrorHub }')(
-    window, rpc, () => current, { warn() {} }, { emit() {} })
+    window, rpc, () => current, { warn: (...args) => warnings.push(args) }, { emit: event => reports.push(event) })
   scope.follow({ inject: (_, go) => go({
     modules: {
       entries: { sync() { syncs++; if (state.syncError) throw state.syncError },
@@ -37,7 +37,7 @@ function run(t, opts = {}) {
         releaseChange: { getSnapshot: () => state.releaseChange } },
       manifest: { modules: [{ id: 'dsh-tavern-plugin', rev: 'boot' }] },
     },
-    sessions: { list: { subscribe() { return () => {} } } },
+    sessions: { list: { subscribe(fn) { onSessionChange = fn; return () => { onSessionChange = null } } } },
     effect: fn => { dispose = fn() },
   }) })
   t.after(() => dispose())
@@ -45,7 +45,10 @@ function run(t, opts = {}) {
   t.after(scope.store.subscribe(() => {}))
   const load = () => scope.store.load()
   const latest = () => scope.hub.getSnapshot()[0]
-  return { state, load, latest, calls: () => calls, syncs: () => syncs, storage }
+  return { state, load, latest, calls: () => calls, syncs: () => syncs, storage, warnings, reports, window, dispose,
+    switchSession(id) { current = id; onSessionChange() },
+    report: scope.hub.report,
+    dismiss: () => scope.hub.dismiss(latest().id) }
 }
 
 test('healthy first entry syncs both snapshots without warning', async t => {
@@ -54,6 +57,128 @@ test('healthy first entry syncs both snapshots without warning', async t => {
   assert.equal(app.calls(), 2)
   assert.equal(app.syncs(), 1)
   assert.equal(app.latest(), undefined)
+})
+
+test('first entry waits for the service and confirms both reads after a dropped second snapshot', async t => {
+  const app = run(t, { answer(n) {
+    if (n === 1) return { graph: null, settled: false }
+    if (n === 3) throw Object.assign(new Error('连接已中断，请稍后重试'), { retryable: true })
+    return healthy
+  } })
+  await app.load()
+  assert.equal(app.calls(), 5)
+  assert.deepEqual(app.reports, [])
+  assert.deepEqual(app.warnings, [])
+  assert.equal(app.latest(), undefined)
+})
+
+test('wake retries a pending host without reloading mounted entries or flashing a warning', async t => {
+  const app = run(t)
+  await app.load()
+  app.state.answer = n => n === 3 ? { graph: graph(), settled: false, diagnostics: { kind: 'pending' } } : healthy
+  app.window.document.dispatchEvent(new Event('visibilitychange'))
+  await app.load()
+  assert.equal(app.calls(), 5)
+  assert.equal(app.syncs(), 1)
+  assert.deepEqual(app.reports, [])
+  assert.deepEqual(app.warnings, [])
+})
+
+test('a fresh page clears only a restored plugin warning after confirming the new graph', async t => {
+  const key = 'dsh-tavern:error-history:v1'
+  for (const source of ['插件界面', '正文重新生成']) {
+    const item = { id: 'old', source, message: '上一页的提示', firstAt: Date.now(), lastAt: Date.now(), count: 1 }
+    const storage = new Map([[key, JSON.stringify([item])]])
+    const second = Promise.withResolvers()
+    const app = run(t, { storage, answer: n => n === 1 ? healthy : second.promise })
+    const loaded = app.load()
+    assert.equal(app.latest().id, 'old')
+    second.resolve(healthy)
+    await loaded
+    assert.equal(app.latest()?.source, source === '插件界面' ? undefined : source)
+    assert.equal(JSON.parse(storage.get(key)).length, source === '插件界面' ? 0 : 1)
+  }
+})
+
+test('successful confirmation leaves a newer unrelated warning intact', async t => {
+  const key = 'dsh-tavern:error-history:v1'
+  const storage = new Map([[key, JSON.stringify([{ id: 'old', source: '插件界面', message: '旧提示' }])]])
+  const second = Promise.withResolvers()
+  const app = run(t, { storage, answer: n => n === 1 ? healthy : second.promise })
+  const loaded = app.load()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(app.calls(), 2)
+  app.report('正文重新生成', { message: '生成失败' })
+  second.resolve(healthy)
+  await loaded
+  assert.equal(app.latest().source, '正文重新生成')
+  assert.equal(JSON.parse(storage.get(key))[0].message, '生成失败')
+})
+
+test('switching sessions during a retry discards the old reply and confirms only the new graph', async t => {
+  const retry = Promise.withResolvers(), started = Promise.withResolvers()
+  const app = run(t, { answer(n) {
+    if (n === 1) throw new TypeError('Failed to fetch')
+    if (n === 2) { started.resolve(); return retry.promise }
+    return { ...healthy, graph: graph('2') }
+  } })
+  const loaded = app.load()
+  await started.promise
+  app.switchSession('B')
+  retry.resolve(healthy)
+  await loaded
+  assert.equal(app.calls(), 4)
+  assert.equal(app.syncs(), 1)
+  assert.deepEqual(app.reports, [])
+  assert.deepEqual(app.warnings, [])
+})
+
+test('real module failures are logged on each attempt, while identical notices stay dismissed until recovery', async t => {
+  const failures = [{ id: '@card/demo', message: 'SyntaxError: invalid script' }]
+  const app = run(t, { failures })
+  await app.load()
+  assert.equal(app.calls(), 1)
+  assert.match(playerErrorText(app.latest()), /@card\/demo：插件脚本异常（SyntaxError）/)
+  const dismissed = app.latest().id
+  app.dismiss()
+  await app.load()
+  assert.equal(app.latest(), undefined)
+  app.state.failures = []
+  await app.load()
+  assert.equal(app.latest(), undefined)
+  app.state.failures = failures
+  await app.load()
+  assert.notEqual(app.latest().id, dismissed)
+  await app.load()
+  assert.equal(app.latest().count, 1)
+  assert.equal(app.warnings.length, 4)
+  for (const [message] of app.warnings) assert.match(message, /@card\/demo：插件脚本异常（SyntaxError）/)
+})
+
+test('disposal cancels a pending retry and a new install takes precedence over a delayed wake', async t => {
+  for (const stop of [true, false]) {
+    const app = run(t, { answer: n => {
+      if (n === 1) throw new TypeError('Failed to fetch')
+      return healthy
+    } })
+    const first = app.load()
+    await new Promise(resolve => setImmediate(resolve))
+    if (stop) app.dispose()
+    else app.window.dispatchEvent(new Event('dsh-tavern-user-plugins-changed'))
+    await first
+    assert.equal(app.calls(), stop ? 1 : 3)
+    assert.equal(app.syncs(), stop ? 0 : 1)
+    assert.deepEqual(app.reports, [])
+    assert.deepEqual(app.warnings, [])
+  }
+})
+
+test('denied requests are reported immediately without retry or a guessed plugin name', async t => {
+  const app = run(t, { answer() { throw Object.assign(new Error('denied'), { status: 403, retryable: false }) } })
+  await app.load()
+  assert.equal(app.calls(), 1)
+  assert.match(playerErrorText(app.latest()), /HTTP 403 请求失败/)
+  assert.doesNotMatch(app.latest().message, /@card\/demo/)
 })
 
 test('first-entry diagnostics name the failed modules and safe reasons in the error center and copied text', async t => {
@@ -85,6 +210,7 @@ test('server pending state is not attributed to any plugin, repeated warning ded
   const app = run(t, { answer: () => ({ graph: graph(), settled: false, diagnostics: { kind: 'pending' } }) })
   await app.load()
   const first = app.latest()
+  assert.equal(app.calls(), 3, 'stop after two retries')
   assert.match(playerErrorText(first), /服务端插件同步仍在处理中/)
   assert.doesNotMatch(first.message, /@card\/demo|dsh-tavern-plugin/)
   await app.load()
@@ -105,6 +231,7 @@ test('server mismatch diagnostics include the IDs missing from the graph and the
   }) })
   await app.load()
   const shown = playerErrorText(app.latest())
+  assert.equal(app.calls(), 1, 'concrete registration issues are not startup delays')
   assert.match(shown, /dsh-missing：服务端未注册前端模块/)
   assert.match(shown, /@card\/demo：服务端注册的前端模块与当前版本不一致/)
   assert.match(shown, /dsh-obsolete：服务端仍保留不在当前清单中的模块/)
@@ -198,6 +325,7 @@ test('Android-sized browser renders named diagnostics in the actual error center
   await page.addStyleTag({ content: readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8') })
   await page.addScriptTag({ content: await browserReactScript() + '\n' + [
     'const React = modules.react, ReactDOM = modules["react-dom"]',
+    'window.DshTavernNative = {}',
     'const tavernPlayEvents = { emit() {} }, tavernMainSessionId = () => "A"',
     'const copyTavernText = async text => { window.copied = text; return true }',
     'const rpc = async () => ({ graph: { entries: [{ id:"dsh-tavern-plugin",rev:"1" },{ id:"@card/demo",rev:"a" }] }, settled:true, scopes:{}, globalOwners:[] })',

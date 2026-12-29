@@ -388,6 +388,82 @@ test('named bound books in a multi-book binding resolve to their own host resour
   assert.equal((await host.readExtra()).entries[7].content, '附加书改名')
 })
 
+test('Helper resolves a named auxiliary book separately from the merged current book', async t => {
+  const host = await createHelperWorldbookHost(true, true)
+  t.after(host.cleanup)
+  await writeFile(join(host.directory, 'book.json'), JSON.stringify({ ...await host.readExtra(), name: '未绑定书' }))
+  host.chat._storageRevision = 1
+  const read = name => host.adapter.getWorldbook('audit', name)
+  const { window: win } = connectRun(host)
+  const st = win.SillyTavern.getContext()
+  const contents = book => book.entries.map(entry => entry.content).sort()
+  const primary = await read('审计书')
+  assert.deepEqual(primary, await read('current'))
+  assert.deepEqual(contents(primary.worldbook), ['旧正文', '附加正文'])
+
+  const extra = await read('附加书')
+  assert.equal(extra.named, true)
+  assert.deepEqual(contents(extra.worldbook), ['附加正文'])
+  assert.deepEqual(Array.from(await win.getWorldbook('附加书'), entry => entry.content), ['附加正文'])
+  assert.notEqual(extra.worldbook.version, primary.worldbook.version)
+  assert.deepEqual(await host.adapter.getWorldbook('audit', '附加书', false, extra.worldbook.version), {
+    named: true, worldbook: { name: '附加书', version: extra.worldbook.version, unchanged: true },
+  })
+  assert.deepEqual(Object.values((await st.loadWorldInfo('审计书')).entries).map(entry => entry.content), ['旧正文'])
+  assert.deepEqual(Object.values((await st.loadWorldInfo('附加书')).entries).map(entry => entry.content), ['附加正文'])
+  await assert.rejects(read('未绑定书'), { code: 'WORLDBOOK_NOT_BOUND' })
+
+  const patch = { upserts: [{ ...extra.worldbook.entries[0], content: '更新副书' }] }
+  await assert.rejects(host.adapter.patchWorldbook('audit', '附加书', {
+    ...patch, version: primary.worldbook.version,
+  }), /重新读取/)
+  await host.adapter.patchWorldbook('audit', '附加书', { ...patch, version: extra.worldbook.version })
+  assert.deepEqual(host.resourceWrites, ['extra.json'])
+  assert.deepEqual(host.writes, [])
+  assert.equal((await host.readExtra()).entries[7].content, '更新副书')
+  assert.deepEqual(await read('审计书'), await read('current'))
+  assert.deepEqual(contents((await read('current')).worldbook), ['旧正文', '更新副书'])
+  assert.deepEqual(contents((await read('附加书')).worldbook), ['更新副书'])
+  assert.deepEqual(Array.from(await win.getWorldbook('附加书'), entry => entry.content), ['更新副书'])
+})
+
+test('Helper rejects ambiguous auxiliary names in the live card binding', async t => {
+  const host = await createHelperWorldbookHost(true, true)
+  t.after(host.cleanup)
+  await writeFile(join(host.directory, 'book.json'), JSON.stringify(await host.readExtra()))
+  await host.library.setBindings('card.json', [
+    { kind: 'card', cardPath: 'card.json' },
+    { kind: 'standalone', path: 'extra.json' },
+    { kind: 'standalone', path: 'book.json' },
+  ])
+  await assert.rejects(host.adapter.getWorldbook('audit', '附加书'), /世界书名称不唯一/)
+})
+
+test('Helper keeps the opening snapshot isolated while retaining explicit chat book access', async t => {
+  const host = await createHelperWorldbookHost(true, true)
+  t.after(host.cleanup)
+  const opening = await host.record()
+  host.chat.openingWorldbookSnapshot = { version: 1, source: opening.source, document: opening.document }
+  const extra = await host.readExtra()
+  extra.entries[7].content = '副书资料库更新'
+  await writeFile(join(host.directory, 'extra.json'), JSON.stringify(extra))
+  await assert.rejects(host.adapter.getWorldbook('audit', '附加书'), { code: 'WORLDBOOK_NOT_BOUND' })
+  await host.adapter.createWorldbook('audit', '本局专用书', [{ uid: 7, content: '本局内容' }])
+  host.chat.chatWorldbook = '本局专用书'
+  host.chat.chatWorldbookSource = { kind: 'standalone', path: 'chat-book.json' }
+
+  // A fresh adapter has no tracked book from createWorldbook.
+  const adapter = host.makeAdapter()
+  const read = name => adapter.getWorldbook('audit', name)
+  await assert.rejects(read('附加书'), { code: 'WORLDBOOK_NOT_BOUND' })
+  const snapshot = await read('current')
+  assert.deepEqual(snapshot, await read('审计书'))
+  assert.deepEqual(snapshot.worldbook.entries.map(entry => entry.content).sort(), ['旧正文', '附加正文'])
+  const chatBook = await read('本局专用书')
+  assert.equal(chatBook.named, true)
+  assert.deepEqual(chatBook.worldbook.entries.map(entry => entry.content), ['本局内容'])
+})
+
 test("ordinary worldbook RPC and ST save share the resource queue while an edit is writing", async t => {
   let entered, release, replacing
   const queued = new Promise(resolve => { replacing = resolve })

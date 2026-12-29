@@ -180,9 +180,9 @@ const directorCommands = (() => {
     // comic drop); body changes - blush, real tears - belong to the emotion's expression, never to an emote.
     add('actor.emote.play','emotes',{actor,symbol:en(['!','?','...','sweat','anger','heart','note','gloom','sparkle','tear'])},event('emote','symbol',true),{summary:"Play one emote on an on-stage actor.",...transient,requires:['events','actors','cast'],precondition:onstage});
     add('screen.play','screenEffects',{effect:en(['shake-1','shake-2','shake-3','flash','flash-red','glitch','shock','heartbeat','blackout'])},event('beat','effect'),{summary:"Play one screen effect without changing persistent state.",...transient,capKey:'beat'});
-    // A screen look holds across turns and locations until screen.clear ; at most 4 changes a turn.
-    add('screen.set','screenEffects',{look:en(['blur','bright','contrast','memory','vignette'])},op => patch({screen:op.look}),{summary:"Hold a screen look until screen.clear.",capKey:'screen'});
-    add('screen.clear','screenEffects',{},() => patch({screen:null}),{summary:"Remove the screen look.",capKey:'screen'});
+    // A screen look holds across turns and locations until screen.clear.
+    add('screen.set','screenEffects',{look:en(['blur','bright','contrast','memory','vignette'])},op => patch({screen:op.look}),{summary:"Hold a screen look until screen.clear."});
+    add('screen.clear','screenEffects',{},() => patch({screen:null}),{summary:"Remove the screen look."});
     add('transition.play','transitions',{transition:en(['cut','fade','black','white','wipe','iris'])},event('trans','transition'),{summary:"Play a transition after scene.set or scene.clear in the same beat.",...transient,requires:['events','scene'],promptLine:'- transition.play: animates a scene.set or scene.clear placed before it in the same beat.'});
     add('title.play','titles',{text:{type:'string',minLength:1,maxLength:24}},event('title','text'),{summary:"Show a nonblank title of at most 24 characters.",...transient,capKey:'title',precondition(op,c,state,api) {api.check(op.text.trim().length > 0,'$.text','Use a nonblank title of at most 24 characters.','ARG_INVALID');}});
     add('sfx.play','sfx',{ref},event('sfx','ref'),{summary:"Play one recalled sound effect.",...transient,capKey:'sfx',refs:{ref:'sfx'},available:available('sfx')});

@@ -2274,6 +2274,9 @@ export async function apply(ctx, config) {
     if (!editorChat || (editorChat.mode || 'story') !== 'card') throw new Error('只能在卡片工作台中修改关联对话的 Guide 队列')
     const linked = await resolveLinkedPlayChat(editorChat)
     if (!linked) throw new Error('当前工作台尚未关联游玩对话')
+    if (options.expectedSessionId !== undefined && linked.sessionId !== options.expectedSessionId) {
+      throw new Error('关联的游玩对话已变化，请刷新后重试')
+    }
     await setGuideQueueForSession(linked.sessionId, items, options)
     return await getLinkedPlayChatState(sessionId)
   }
@@ -2319,7 +2322,7 @@ export async function apply(ctx, config) {
   })
   pluginApi = pluginApiBridge.pluginApi
   const { resolveGalleryContext, figureRecords, figureImageExtras } = pluginApiBridge
-  const pluginBodyGeneration = createPluginBodyGeneration({ chatForSession, routeChatForSession: sessionId => chatHeaderForSession(sessionId, ['mode', 'foregroundFrames', 'timeline']), readRevision: readChatRevision,
+  const pluginBodyGeneration = createPluginBodyGeneration({ chatForSession, routeChatForSession: sessionId => chatHeaderForSession(sessionId, ['mode', 'foregroundFrames', 'timeline', 'regenInProgress', 'regenRecovery']), readRevision: readChatRevision,
     updateChat, settings: readTavernSettings, providers: pluginApi.bodyGenerators,
     writingPreparationFor: pluginApi.writingPreparation.forGame,
     isWorldbookPath: playWorldbooks.files.ownsPath,
@@ -2636,7 +2639,7 @@ export async function apply(ctx, config) {
     }),
     // Either direction needs submit_story declared: output to submit this turn,
     // input because the replayed history calls name that tool.
-    prepareBodyGeneration: sessionId => prepStage('prep.stagePre', () => pluginBodyGeneration.prepare(sessionId)),
+    prepareBodyGeneration: (sessionId, options) => prepStage('prep.stagePre', () => pluginBodyGeneration.prepare(sessionId, options)),
     extractForegroundChoices: extractConfiguredForegroundChoices,
     bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
     activeDamperRuling: (chatId, turn) => narrativeDamper.activeRuling(chatId, turn),
@@ -2830,7 +2833,7 @@ export async function apply(ctx, config) {
     // replaced. A matching frame can be reused; a changed material returns a new
     // key and the preview rebuilds it.
     prepareRegenerationFrameCache: createRegenerationFrameCache({
-      pluginBodyGeneration, readTavernSettings, resolveChatRuntimePreset, playWorldbooks,
+      readTavernSettings, resolveChatRuntimePreset, playWorldbooks,
       projectPluginTurnContext, pluginApi, readPromptTemplateGlobalVariables, readCardExtensions, runtimePrompt
     }),
     prepareRegenerationReply: async ({ text, hostRegex, regexChat, pluginRegexScripts, projectionWarning }) =>
@@ -3588,6 +3591,7 @@ export async function apply(ctx, config) {
       foregroundCandidatePrompt: async chat => chat?.backgroundTasks?.foregroundCandidates === true
         ? foregroundCandidatePrompt(chat, await readExpandedCandidates(chat)) : '',
       bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
+      selectBodyGeneration: pluginBodyGeneration.select,
       historyToolCall: async () => (await readTavernSettings()).storyInputToolCall,
       // Output side: whether a new body must be submitted through the tool.
       storyOutputToolCall: readStoryOutputToolCall,
@@ -3637,8 +3641,8 @@ export async function apply(ctx, config) {
           }
         }))
       },
-      visibleTools: async function (sessionId, chat) {
-        const names = await turnOrchestrator.visibleTools(sessionId)
+      visibleTools: async function (sessionId, chat, bodyGeneration) {
+        const names = await turnOrchestrator.visibleTools(sessionId, bodyGeneration)
         const session = sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session
         const mode = chat?.mode || await turnOrchestrator.modeFor(sessionId)
         const withAttachment = groupOfMode(mode) === 'play' && hasSessionFileAttachments({ chat, session }) && !names.includes(READ_ATTACHMENT_TOOL)

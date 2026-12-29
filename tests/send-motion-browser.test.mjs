@@ -588,7 +588,11 @@ test('桌面鼠标短按发送：箭头即时上推、离场期间隐藏占位�
   assert.equal(await page.locator('[data-dsh-send-handoff]').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-source-hidden]').count(), 0)
   assert.equal(await page.locator('[data-dsh-send-placeholder-hidden]').count(), 0)
-  assert.equal(await page.locator('[data-composer-placeholder]').evaluate(el => getComputedStyle(el).opacity), '1')
+  // 短句飞行结束时，占位符的淡入过渡可能还没播完。
+  assert.equal(await page.locator('[data-composer-placeholder]').evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
+    return getComputedStyle(el).opacity
+  }), '1')
 })
 
 test('桌面 Lexical 多行 <br> 草稿同样临时隐藏原文，避免双影重合', async t => {

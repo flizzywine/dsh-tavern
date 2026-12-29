@@ -3,6 +3,8 @@ import test from 'node:test'
 
 import { createTavernLogExporter } from '../tavern-plugin/lib/domain/tavern-log-export.js'
 import { readZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
+import { createCardHandlers } from '../tavern-plugin/lib/rpc/cards.js'
+import { createRuntimeLogBuffer } from '../tavern-plugin/lib/domain/runtime-health.js'
 
 function minimalDeps(overrides = {}) {
   return {
@@ -45,6 +47,27 @@ test('没有绑定会话时，导出进程级诊断包而不是报错', async ()
   assert.ok(entries.get('environment.json'))
   assert.ok(entries.get('README.txt').toString('utf8').includes('没有绑定到具体的 Tavern 对话'))
   assert.equal(entries.has('update/diagnostics.json'), false, '没有更新诊断时不应出现该条目')
+})
+
+test('插件界面故障只把已校验的插件名、原因写入现有运行日志并随诊断包导出', async () => {
+  const handlers = createCardHandlers({})
+  const runtimeLogs = createRuntimeLogBuffer()
+  const undo = runtimeLogs.install()
+  try {
+    await handlers.recordPagePluginFailure({ kind: 'arbitrary text' })
+    await handlers.recordPagePluginFailure({ kind: 'incomplete', issues: [
+      { id: '@card/demo', reason: '插件脚本异常（SyntaxError）' },
+      { id: 'dsh-test', reason: '服务端未注册前端模块' },
+      { id: 'https://private.example', reason: 'HTTP 404 请求失败\nprivate story' }
+    ] })
+  } finally { undo() }
+  const exportTavernLogs = createTavernLogExporter(minimalDeps({ runtimeLogs }))
+  const result = await exportTavernLogs('', { format: 'buffer' })
+  const logs = JSON.parse(readZipEntries(result.buffer).get('logs/runtime.json').toString('utf8'))
+  assert.equal(logs.length, 1)
+  assert.match(logs[0].message, /@card\/demo：插件脚本异常（SyntaxError）/)
+  assert.match(logs[0].message, /dsh-test：服务端未注册前端模块/)
+  assert.doesNotMatch(logs[0].message, /private|https|HTTP 404/)
 })
 
 test('没有绑定会话时也支持 base64 交付模式', async () => {

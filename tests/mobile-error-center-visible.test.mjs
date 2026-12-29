@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
+import { createCardHandlers } from '../tavern-plugin/lib/rpc/cards.js'
+import { createRuntimeLogBuffer } from '../tavern-plugin/lib/domain/runtime-health.js'
 
 const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 const tavernCss = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
@@ -34,7 +36,7 @@ function phoneShell({ drawerOpen }) {
 </html>`
 }
 
-async function mountPhoneSidebar(t, { drawerOpen = false } = {}) {
+async function mountPhoneSidebar(t, { drawerOpen = false, plugins = false, clock = false } = {}) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
@@ -42,54 +44,108 @@ async function mountPhoneSidebar(t, { drawerOpen = false } = {}) {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   const shell = phoneShell({ drawerOpen })
+  if (clock) {
+    const time = new Date('2026-01-01T00:00:00Z')
+    await page.clock.install({ time })
+    await page.clock.pauseAt(new Date(+time + 1000))
+  }
+  const net = { reads: [], rev: '1', warnings: 0, runtimeLogs: createRuntimeLogBuffer() }
+  const handlers = createCardHandlers({})
+  function snapshot(channel) {
+    net.reads.push(channel)
+    const graph = { entries: Array.from({ length: 77 }, (_, i) => ({ id: i ? 'demo-' + i : '@card/demo', rev: net.rev })) }
+    if (net.pending) return { graph, settled: false, diagnostics: { kind: 'pending' } }
+    return { graph, scopes: {}, globalOwners: [], settled: true }
+  }
+  if (plugins) {
+    page.on('console', msg => {
+      if (msg.type() === 'warning' && msg.text().startsWith('dsh-tavern: 插件界面未能完成更新')) net.warnings++
+    })
+    await page.routeWebSocket('ws://tavern.test/api/dsh-tavern/ws', socket => {
+      net.socket = socket
+      socket.onMessage(frame => {
+        if (!frame.startsWith('Q\t')) return
+        const [, id, method] = frame.split('\n', 1)[0].split('\t')
+        if (method === 'pagePluginGraph' && net.drop) {
+          net.drop = false
+          net.reads.push('dropped')
+          return socket.close()
+        }
+        socket.send('R\t' + id + '\n' + JSON.stringify({ ok: true, ...reply(method, 'ws') }))
+      })
+    })
+  }
+  function reply(method, channel) {
+    if (plugins && method === 'pagePluginGraph') return snapshot(channel)
+    return ({
+      getUpdateStatus: { status: { phase: 'idle', host: 'cli', currentVersion: '3.3.0', currentCommit: 'a'.repeat(40) } },
+      listCards: { cards: [] },
+      getCardOrganization: { organization: { groups: [], assignments: {} } },
+      listSessions: { sessions: [] },
+      getActiveInterfaceSkin: { css: '' },
+    })[method] || {}
+  }
   await page.route('http://tavern.test/**', async route => {
     const url = route.request().url()
     if (url.endsWith('/tavern.css')) return route.fulfill({ contentType: 'text/css', body: tavernCss })
     if (!url.includes('/api/dsh-tavern/')) return route.fulfill({ contentType: 'text/html', body: shell })
     const method = new URL(url).pathname.split('/').at(-1)
-    const responses = {
-      getUpdateStatus: { status: { phase: 'idle', host: 'cli', currentVersion: '3.3.0', currentCommit: 'a'.repeat(40) } },
-      listCards: { cards: [] },
-      getCardOrganization: { organization: { groups: [], assignments: {} } },
-      listSessions: { sessions: [] },
-      getHostCompatibility: {},
-      confirmSessionPatch: {},
-      getActiveInterfaceSkin: { css: '' },
+    if (method === 'recordPagePluginFailure') {
+      const undo = net.runtimeLogs.install()
+      try { await handlers.recordPagePluginFailure(route.request().postDataJSON()) }
+      finally { undo() }
     }
-    return route.fulfill({ json: { ok: true, ...(responses[method] || {}) } })
+    return route.fulfill({ json: { ok: true, ...reply(method, 'http') } })
   })
   await page.goto('http://tavern.test/')
   // 错误中心从 sessionStorage 恢复上一条记录：先放一条，挂载后就能看到面板。
-  await page.evaluate(() => {
+  if (!plugins) await page.evaluate(() => {
     sessionStorage.setItem('dsh-tavern:error-history:v1', JSON.stringify([{
       id: 'tavern-error-1', source: '正文重新生成', message: 'Provider finish_reason: content_filter', code: '',
       firstAt: Date.now(), lastAt: Date.now(), count: 1,
     }]))
   })
-  await page.addScriptTag({ content: await browserReactScript() })
-  await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?modules.react:name==='react-dom'?modules['react-dom']:{});}};` })
-  await page.addScriptTag({ content: clientSource })
-  await page.evaluate(() => {
-    const slots = {}, noop = () => () => {}
-    const sessionState = { current: '', byId: {} }
-    const ctx = {
-      inject() { return { dispose() {} } },
-      get() {}, provide() {},
-      effect(run, label) { return ['dsh-tavern: Tavern workspace browser'].includes(label) ? run() : () => {} },
-      slots: { inject(_name, run) { return run() }, register(spec, component) { slots[spec.id || spec.name] = component; return () => {} } },
-      sessions: { subagentAddress: () => null, refresh: async () => {}, list: { getSnapshot: () => sessionState }, binding: () => null },
-      workspaces: {}, betterSidebar: { openTab() {} }, layout: { toggleSidebar() {} },
-      tavernSessionSignals: { subscribe: noop },
-    }
-    window.client.apply(ctx)
-    const React = modules.react
-    modules['react-dom/client'].createRoot(document.querySelector('#sidebar')).render(React.createElement(slots['sidebar.workspaces'], {
-      wide: false, useSessions: select => select(sessionState), useWorkspaces: select => select({ items: [] }), renderSlot: () => null,
-    }))
-  })
-  await page.locator('.dsh-tavern-error-center').waitFor({ state: 'attached' })
+  async function mount() {
+    await page.addScriptTag({ content: await browserReactScript() })
+    await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?modules.react:name==='react-dom'?modules['react-dom']:{});}};` })
+    await page.addScriptTag({ content: clientSource })
+    await page.evaluate(plugins => {
+      const slots = {}, noop = () => () => {}
+      const sessionState = { current: '', byId: {} }
+      window.applied = []
+      window.failures = []
+      window.addEventListener('dsh-tavern-plugin-graph-applied', () => { document.body.dataset.applied = window.applied.push(window.loaded) })
+      const ctx = {
+        inject(names, run) {
+          if (plugins && names.join() === 'modules,sessions') run(ctx)
+          return { dispose() {} }
+        },
+        get() {}, provide() {},
+        modules: { entries: {
+          sync(graph) { window.loaded = [graph.entries.length, graph.entries[0].rev] },
+          state: { getSnapshot: () => ({ failures: window.failures }) },
+        } },
+        effect(run, label) {
+          const active = ['dsh-tavern: Tavern workspace browser']
+          if (plugins) active.push('dsh-tavern: card plugin browser halves', 'dsh-tavern: dedicated websocket rpc')
+          return active.includes(label) ? run() : () => {}
+        },
+        slots: { inject(_name, run) { return run() }, register(spec, component) { slots[spec.id || spec.name] = component; return () => {} } },
+        sessions: { subagentAddress: () => null, refresh: async () => {}, list: { getSnapshot: () => sessionState, subscribe: noop }, binding: () => null },
+        workspaces: {}, betterSidebar: { openTab() {} }, layout: { toggleSidebar() {} },
+        tavernSessionSignals: { subscribe: noop },
+      }
+      window.client.apply(ctx)
+      const React = modules.react
+      modules['react-dom/client'].createRoot(document.querySelector('#sidebar')).render(React.createElement(slots['sidebar.workspaces'], {
+        wide: false, useSessions: select => select(sessionState), useWorkspaces: select => select({ items: [] }), renderSlot: () => null,
+      }))
+    }, plugins)
+  }
+  await mount()
+  if (!plugins) await page.locator('.dsh-tavern-error-center').waitFor({ state: 'attached' })
   t.after(() => { if (errors.length) throw Error(errors.join('\n')) })
-  return { page }
+  return { page, net, mount }
 }
 
 function panelState(page) {
@@ -128,13 +184,92 @@ test('抽屉展开时，报错面板仍按视口定位，不随抽屉内容滚�
   assert.ok(state.rect.x >= 0 && state.rect.y >= 0, '面板要落在视口内：' + JSON.stringify(state.rect))
 })
 
-test('报错面板显示五秒后自动移除，记录一起清掉', async t => {
-  const { page } = await mountPhoneSidebar(t)
-  await page.locator('.dsh-tavern-error-center').waitFor({ state: 'visible' })
-  const shownAt = Date.now()
-  await page.waitForFunction(() => !document.querySelector('.dsh-tavern-error-center'), null, { timeout: 9000 })
-  const elapsed = Date.now() - shownAt
-  assert.ok(elapsed >= 4000, '面板要留够五秒，不能一闪就没：' + elapsed + 'ms')
-  assert.ok(elapsed <= 7000, '面板要在五秒左右自行移除：' + elapsed + 'ms')
+test('手机报错面板聚焦并展开详情也在首次上报后三秒消失', async t => {
+  const { page } = await mountPhoneSidebar(t, { clock: true })
+  const panel = page.locator('.dsh-tavern-error-center')
+  await panel.locator('summary').evaluate(el => { el.focus(); el.click() })
+  await page.clock.runFor(2999)
+  assert.equal(await panel.isVisible(), true)
+  await page.clock.runFor(1)
+  await panel.waitFor({ state: 'detached' })
   assert.equal(await page.evaluate(() => sessionStorage.getItem('dsh-tavern:error-history:v1')), '[]', '自动移除后不留记录，刷新页面不会又冒出来')
+})
+
+test('手机实际入口首进和回前台，清单读取中断回退 HTTP，重连后不误报', async t => {
+  const { page, net } = await mountPhoneSidebar(t, { plugins: true })
+  await page.waitForFunction(() => window.applied.length === 1)
+  assert.deepEqual(net.reads, ['ws', 'ws'])
+  net.drop = true
+  net.rev = '2'
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    delete document.visibilityState
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.waitForFunction(() => window.applied.length === 2)
+  assert.deepEqual(await page.evaluate(() => window.applied), [[77, '1'], [77, '2']])
+  assert.deepEqual(net.reads.slice(2, 4), ['dropped', 'http'])
+  assert.equal(net.warnings, 0)
+  assert.deepEqual(net.runtimeLogs.read(), [])
+  assert.equal(await page.locator('.dsh-tavern-error-center').count(), 0)
+})
+
+test('服务持续未就绪时有限重试，只有 WebSocket 重连也能清除提示', async t => {
+  const { page, net } = await mountPhoneSidebar(t, { plugins: true })
+  await page.waitForFunction(() => window.applied.length === 1)
+  net.pending = true
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  const panel = page.locator('.dsh-tavern-error-center')
+  await panel.waitFor({ state: 'visible' })
+  assert.match(await panel.innerText(), /仍在处理中/)
+  assert.equal(net.reads.length, 5)
+  net.pending = false
+  net.rev = '2'
+  await net.socket.close()
+  await page.waitForFunction(() => window.applied.length === 2)
+  await panel.waitFor({ state: 'detached' })
+  assert.equal(net.reads.length, 7)
+  assert.equal(net.warnings, 1)
+  assert.deepEqual(net.runtimeLogs.read(), [])
+})
+
+test('真实插件故障重复上报不续时，消失后保留日志，刷新并同步成功即清除旧提示', async t => {
+  const { page, net, mount } = await mountPhoneSidebar(t, { plugins: true, clock: true })
+  await page.locator('body[data-applied="1"]').waitFor()
+  async function fail() {
+    const logged = page.waitForResponse('**/recordPagePluginFailure')
+    await page.evaluate(() => {
+      window.failures = [{ id: '@card/demo', message: 'SyntaxError: invalid script' }]
+      window.dispatchEvent(new Event('dsh-tavern-user-plugins-changed'))
+    })
+    const payload = (await logged).request().postDataJSON()
+    assert.deepEqual(payload.issues, [{ id: '@card/demo', reason: '插件脚本异常（SyntaxError）' }])
+    assert.doesNotMatch(JSON.stringify(payload), /invalid script/)
+  }
+  const panel = page.locator('.dsh-tavern-error-center')
+  await fail()
+  await panel.waitFor({ state: 'visible' })
+  assert.match(await panel.innerText(), /@card\/demo：插件脚本异常（SyntaxError）/)
+  await page.clock.runFor(2000)
+  await fail()
+  await page.clock.runFor(1000)
+  await panel.waitFor({ state: 'detached' })
+  assert.equal(net.warnings, 2)
+  assert.equal(net.runtimeLogs.read().length, 2)
+  await page.evaluate(() => {
+    window.failures = []
+    window.dispatchEvent(new Event('online'))
+  })
+  await page.locator('body[data-applied="2"]').waitFor()
+  await fail()
+  await panel.waitFor({ state: 'visible' })
+  await page.reload()
+  await mount()
+  await page.locator('body[data-applied="1"]').waitFor()
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('dsh-tavern:error-history:v1')), '[]')
+  assert.equal(await panel.count(), 0)
+  assert.equal(net.warnings, 3)
+  assert.equal(net.runtimeLogs.read().length, 3)
+  for (const { message } of net.runtimeLogs.read()) assert.match(message, /@card\/demo：插件脚本异常（SyntaxError）/)
 })

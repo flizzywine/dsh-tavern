@@ -20,10 +20,19 @@ on:
       - '.github/workflows/dsh-compatibility-checks.yml'
   pull_request:
     paths:
+      # Inputs to the packed runtime and host dependency inventory.
       - 'bin/**'
-      - 'config/dsh-*.json'
+      - 'config/**'
       - 'tavern-plugin/**'
       - 'android/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'cordis.patch.yml'
+      - 'patches/**'
+      - 'presets/**'
+      - 'install.ps1'
+      - 'install.sh'
       - 'tests/branch-origin.test.mjs'
       - 'tests/host-current-log-reads.test.mjs'
       - 'tests/dsh-contract-check.test.mjs'
@@ -34,8 +43,12 @@ on:
       - 'tests/pi-ai-vertex-stream.test.mjs'
       - 'tests/runtime-startup-optimization.test.mjs'
       - 'tests/profile-bridge-processes.test.mjs'
+      - 'tests/durable-file-promotion.test.mjs'
+      - 'tests/conversation-page-store.test.mjs'
+      - 'tests/session-upgrade.test.mjs'
       - '.github/scripts/check-runtime-imports.mjs'
       - '.github/scripts/write-runtime-manifest.mjs'
+      - '.github/scripts/runtime-asset-exclusions.mjs'
       - '.github/workflows/dsh-compatibility-checks.yml'
   workflow_dispatch:
     inputs:
@@ -56,8 +69,51 @@ permissions:
 jobs:
   dependency-locations:
     runs-on: ubuntu-22.04
+    outputs:
+      storage: ${{ steps.native.outputs.storage }}
+      processes: ${{ steps.native.outputs.processes }}
+      publication: ${{ steps.native.outputs.publication }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+      - name: Select native regressions from the PR merge diff
+        if: github.event_name == 'pull_request'
+        id: native
+        shell: bash
+        run: |
+          # GitHub checks out the PR merge commit, including for forks. Compare
+          # with its base parent and count both sides of any rename.
+          select_check() {
+            local check=$1 changed
+            shift
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD -- "$@" "${shared[@]}")
+            if [[ -n "$changed" ]]; then
+              echo "$check=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          shared=(.github/workflows/dsh-compatibility-checks.yml
+            package.json pnpm-lock.yaml pnpm-workspace.yaml
+            config/cli-runtime/package.json config/cli-runtime/package-lock.json
+            tavern-plugin/package.json tavern-plugin/pnpm-lock.yaml)
+
+          domain=tavern-plugin/lib/domain
+          select_check storage tests/durable-file-promotion.test.mjs tests/conversation-page-store.test.mjs \
+            tavern-plugin/lib/{durable-file-promotion,process-directory-lock,profile-data-store}.js \
+            "$domain"/{conversation-page-store,conversation-read-lanes,conversation-sqlite-store,conversation-storage-format}.js \
+            "$domain"/{legacy-compatible-storage,native-conversation-storage,commit-recovery,memory-budget,mobile-runtime}.js \
+            "$domain"/{copy-json-tree,freeze-json,ordered-numeric-index,indexed-array}.js \
+            tavern-plugin/packages/dsh-asset-library/lib/shared/replace-file.cjs
+
+          launcher=tavern-plugin/packages/dsh-tavern/lib
+          select_check processes tests/profile-bridge-processes.test.mjs install.ps1 \
+            'bin/service-*.mjs' bin/{official-desktop-runtime.cjs,desktop-profile-installation.mjs,desktop-update-preflight.mjs,installation-state.cjs,installation-process.mjs} \
+            "$launcher"/{processes,windows-cim-process,worker,helper,quit,state,trusted-home,startup-profile}.mjs \
+            "$launcher"/{installation-processes,installation,installer-download,proxy-environment,storage-compatibility}.mjs \
+            "$launcher"/installation-state.cjs "$launcher"/windows-quit.ps1
+
+          select_check publication tests/session-upgrade-publication.test.mjs tests/session-upgrade.test.mjs \
+            "$domain"/{session-upgrade,session-upgrade-publication,session-upgrade-references,session-log-codec,session-log-repair,compaction-checkpoint,mobile-runtime}.js
       - uses: actions/setup-node@v5
         with:
           node-version: 24.22.3
@@ -70,7 +126,12 @@ jobs:
       - run: node --test tests/dsh-contract-check.test.mjs tests/host-sessions.test.mjs tests/dsh-023-p0-compat.test.mjs tests/dsh-version-policy.test.mjs tests/pi-ai-vertex-stream.test.mjs tests/runtime-startup-optimization.test.mjs tests/branch-origin.test.mjs tests/host-current-log-reads.test.mjs
 
   storage-locks:
-    if: github.event_name == 'pull_request'
+    needs: dependency-locations
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      (needs.dependency-locations.outputs.storage == 'true' ||
+       needs.dependency-locations.outputs.processes == 'true' ||
+       needs.dependency-locations.outputs.publication == 'true')
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v5
@@ -78,9 +139,12 @@ jobs:
         with:
           node-version: 24.22.3
       - run: node --test tests/durable-file-promotion.test.mjs tests/conversation-page-store.test.mjs
+        if: needs.dependency-locations.outputs.storage == 'true'
       - name: Check Desktop switch ownership and native Windows process identity
+        if: needs.dependency-locations.outputs.processes == 'true'
         run: node --test tests/profile-bridge-processes.test.mjs
       - name: Check native session publication rejects replacement
+        if: needs.dependency-locations.outputs.publication == 'true'
         shell: pwsh
         run: |
           $env:DSH_TEST_PUBLICATION_KOFFI_ROOT = Join-Path $env:RUNNER_TEMP session-publication
@@ -89,7 +153,8 @@ jobs:
           node --test tests/session-upgrade-publication.test.mjs
 
   exfat-publication:
-    if: github.event_name == 'pull_request'
+    needs: dependency-locations
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.dependency-locations.outputs.publication == 'true' }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5

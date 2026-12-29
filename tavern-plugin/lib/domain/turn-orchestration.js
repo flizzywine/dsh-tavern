@@ -723,7 +723,11 @@ export function createTurnOrchestrator(options) {
         : { instruction: debugPrefix.instruction }
     }
     if (capabilityUpdate?.record) source.foregroundCapabilityUpdate = capabilityUpdate.record
-    if (typeof options.bodyGeneration === 'function') source.bodyGeneration = await (options.prepareBodyGeneration || options.bodyGeneration)(input.sessionId)
+    if (typeof options.prepareBodyGeneration === 'function') {
+      source.bodyGeneration = await options.prepareBodyGeneration(input.sessionId, { selected: input.bodyGeneration, signal: input.signal })
+    } else if (input.bodyGeneration || typeof options.bodyGeneration === 'function') {
+      source.bodyGeneration = input.bodyGeneration ?? await options.bodyGeneration(input.sessionId)
+    }
     if (typeof options.activeDamperRuling === 'function') {
       const activeDamper = options.activeDamperRuling(chat.id, turn)
       if (activeDamper?.ruling) source.narrativeDamper = clone(activeDamper.ruling)
@@ -1241,12 +1245,12 @@ export function createTurnOrchestrator(options) {
     return changed
   }
 
-  async function foregroundTools(sessionId) {
+  async function foregroundTools(sessionId, bodyGeneration) {
     const chat = store.headerForSession
       ? await store.headerForSession(sessionId, ['mode', 'cardPath', 'usedModTools', 'webSearchEnabled', 'storyOutputToolCall', 'disabledForegroundTools', 'backgroundTasks'])
       : await (store.stateForSession || store.chatForSession)(sessionId)
     if (!chat) return { visible: [], callable: [] }
-    const mode = chat.mode || 'story', bodyMode = (await options.bodyGeneration?.(sessionId))?.mode, pluginGeneration = bodyMode?.startsWith('plugin-')
+    const mode = chat.mode || 'story', bodyMode = (bodyGeneration ?? await options.bodyGeneration?.(sessionId))?.mode, pluginGeneration = bodyMode?.startsWith('plugin-')
     const outputToolCall = !pluginGeneration && (await options.storyToolCall?.(chat)) === true
     const inputToolCall = (await options.storyInputToolCall?.()) === true
     const storyTools = storyToolCallEnabled(chat, outputToolCall || inputToolCall) ? [STORY_SUBMIT_TOOL_NAME] : []
@@ -1286,7 +1290,7 @@ export function createTurnOrchestrator(options) {
   return Object.freeze({
     appendUser, prepare, preview: input => prepare({ ...(input || {}), preview: true }),
     saveChanges, stageChanges, finalize, recordFailure, discard,
-    visibleTools: async sessionId => (await foregroundTools(sessionId)).visible,
+    visibleTools: async (sessionId, bodyGeneration) => (await foregroundTools(sessionId, bodyGeneration)).visible,
     callableTools: async sessionId => (await foregroundTools(sessionId)).callable,
     modeFor
   })

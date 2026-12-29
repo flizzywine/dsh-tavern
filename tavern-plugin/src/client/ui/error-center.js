@@ -279,37 +279,46 @@
 			});
 		}
 
-		// 面板是「刚才那一下出错了」的即时提示，不是常驻通知：默认显示 5 秒后自动收走；
-		// 悬停、聚焦、展开详情或刚复制时暂停自动收起，方便玩家查看详情、截图或复制反馈。
-		// 同一条错误再次上报会刷新 lastAt，倒计时跟着重来，所以连续失败时面板不会一闪一闪。
+		// 桌面查看、复制时可暂停。手机按首次上报计时，触屏焦点、重复上报和刷新都不续时。
 		const ERROR_AUTO_DISMISS_MS = 5000;
+		const MOBILE_ERROR_AUTO_DISMISS_MS = 3000;
 		const ERROR_COPY_FEEDBACK_MS = 2000;
 
 		function TavernErrorCenter() {
-			const [items, setItems] = React.useState(tavernErrorHub.getSnapshot());
+			const current = React.useSyncExternalStore(tavernErrorHub.subscribe, () => tavernErrorHub.getSnapshot()[0]);
+			const mobile = Boolean(window.DshTavernNative) || narrowLayout();
 			const debugView = typeof document !== "undefined" && !!document.body && document.body.classList.contains("dsh-fork-debug");
 			const [paused, setPaused] = React.useState(false);
 			const [detailsOpen, setDetailsOpen] = React.useState(debugView);
 			const [copyState, setCopyState] = React.useState("");
-			React.useEffect(function () { return tavernErrorHub.subscribe(setItems); }, []);
-			const current = items[0] || null;
 			const currentId = current ? current.id : "";
-			const stamp = current ? current.id + ":" + current.lastAt : "";
+			const stamp = mobile ? current?.firstAt ?? current?.lastAt : current?.lastAt;
+			const hold = !mobile && (paused || detailsOpen || copyState !== "");
+			const expires = mobile ? (Number(stamp) || 0) + MOBILE_ERROR_AUTO_DISMISS_MS : 0;
 			React.useEffect(function () {
 				setDetailsOpen(debugView);
 				setCopyState("");
 			}, [currentId, debugView]);
 			React.useEffect(function () {
-				if (!stamp || paused || detailsOpen || copyState !== "") return;
-				const timer = setTimeout(function () { tavernErrorHub.clear(); }, ERROR_AUTO_DISMISS_MS);
-				return function () { clearTimeout(timer); };
-			}, [stamp, paused, detailsOpen, copyState]);
+				if (!currentId || hold) return;
+				const dismiss = () => tavernErrorHub.dismiss(currentId);
+				const delay = mobile ? Math.min(MOBILE_ERROR_AUTO_DISMISS_MS, expires - Date.now()) : ERROR_AUTO_DISMISS_MS;
+				if (delay <= 0) return dismiss();
+				const timer = setTimeout(dismiss, delay);
+				// WebViews can suspend timers while backgrounded.
+				const checkExpiry = () => { if (Date.now() >= expires) dismiss(); };
+				if (mobile) document.addEventListener("visibilitychange", checkExpiry);
+				return function () {
+					clearTimeout(timer);
+					if (mobile) document.removeEventListener("visibilitychange", checkExpiry);
+				};
+			}, [currentId, stamp, hold, mobile, expires]);
 			React.useEffect(function () {
 				if (copyState !== "copied") return;
 				const timer = setTimeout(function () { setCopyState(""); }, ERROR_COPY_FEEDBACK_MS);
 				return function () { clearTimeout(timer); };
 			}, [copyState]);
-			if (!current) return null;
+			if (!current || (mobile && Date.now() >= expires)) return null;
 			const h = React.createElement;
 			const item = current;
 			const said = playerErrorText(item);

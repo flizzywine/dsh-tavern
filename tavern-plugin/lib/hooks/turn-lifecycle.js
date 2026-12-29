@@ -383,6 +383,11 @@ export function registerTurnLifecycleHooks({
         markTavernSectionsLiteral(prependSystemInstruction(pureAssembled, chat ? appendText : '')),
         agent.session)
     }
+    // Resolve before assembly filters tool schemas. The first pre-step uses this same signal and decision.
+    const firstPlayAssembly = ['story', 'script'].includes(mode) && context.signal
+      && agent.phase?.kind === 'running' && Number(agent.phase.step ?? 0) <= 1
+    const bodyGeneration = firstPlayAssembly
+      ? await pluginBodyGeneration?.select(agent.session.id, context.signal) : undefined
     const needWorldbook = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
     const nativeWorldbook = needWorldbook && chat.requestMode !== 'sillytavern'
     const needPlugins = Boolean(pluginPromptSections && chat && chat.requestMode !== 'sillytavern' && ['story', 'script'].includes(mode))
@@ -417,6 +422,7 @@ export function registerTurnLifecycleHooks({
       sessionId: agent.session.id,
       toolDefinitions: tools,
       chat,
+      bodyGeneration,
       workbenchTask,
       cwd: agent.session.header && agent.session.header.cwd,
       workspaceProjection,

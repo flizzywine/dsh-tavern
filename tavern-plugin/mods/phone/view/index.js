@@ -98,13 +98,27 @@
     // Unread counts come from the host (the persisted last-read place of each conversation); the view only reports which
     // conversation is on the open phone's screen.
     const unreadOf=thread=>Number(thread.unread) || 0;
-    let readKey='';
+    let readKey='',pendingRead='';
     function reportRead() {
-        const thread=shownThread(),last=thread?.messages?.at(-1);
-        // Only a conversation with unread messages needs reporting, which keeps the bridge quiet while reading.
-        const key=presentation.state==='open' && !presentation.suspended && app==='messages' && route==='thread' && !groupInfo && thread && unreadOf(thread) ? thread.id+'|'+(last?.id || '')+'|'+unreadOf(thread) : '';
-        if(key && key!==readKey)send('phone.read',{threadId:thread.id,phoneId:owner()});
-        readKey=key;
+        const thread=shownThread(),last=source?.messages?.at(-1),row=messages.lastElementChild;
+        // A preview, typing dots and a hidden transcript are not a displayed message. Report sent lines too:
+        // on the other handset they are incoming, and AUTO waits for this same presentation boundary.
+        const shown=presentation.state==='open' && !presentation.suspended && app==='messages' && route==='thread' && !groupInfo && handover.hidden &&
+            thread && last?.revealed && last.text && row?.dataset.messageId===last.id && !row.querySelector('.transcribing');
+        const key=shown ? JSON.stringify([source.threadKey,last.id,last.text]) : '';
+        if(!key){pendingRead=readKey='';return;}
+        if(key===readKey || key===pendingRead)return;
+        pendingRead=key;
+        const commit=()=>{
+            if(pendingRead!==key || !row.isConnected)return;
+            pendingRead='';
+            if(!messages.clientHeight || messages.scrollHeight-messages.clientHeight-messages.scrollTop>24)return;
+            readKey=key;
+            send('phone.read',{threadId:thread.id,phoneId:owner()});
+        };
+        const entering=row.getAnimations().filter(animation=>animation.playState==='running');
+        if(entering.length)Promise.allSettled(entering.map(animation=>animation.finished)).then(commit);
+        else requestAnimationFrame(commit);
     }
     // ---- navigation (iOS Messages: list → thread → back) --------------------------------------------------------
     // groupInfo: the id of the group whose details are open over its conversation (null when none).
@@ -247,13 +261,13 @@
     }
     const gameText=$('game-text'),gameSend=$('game-send');
     const drafts=new Map();
-    let gamePending=null,draftFor=null,pendingDraft=null;
+    let gamePending=null,draftFor=null,pendingDraft=null,gameRequestId=0;
     function gameAction(kind) {
         const thread=shownThread();
         if(!source?.game || !thread || thread.disabledReason || source.busy || gamePending)return;
         const text=gameText.value.trim();
         if(kind==='send' && !text)return;
-        pendingDraft=draftFor;gamePending={kind,to:thread.id};$('game-error').textContent='';
+        pendingDraft=draftFor;gamePending={kind,to:thread.id,requestId:++gameRequestId};$('game-error').textContent='';
         send('phone.game',{...gamePending,gameKey:source.gameKey,...(kind==='send'?{text}:{})});render();
     }
     gameSend.onclick=()=>gameAction('send');gameText.oninput=()=>{gameSend.disabled=!gameText.value.trim() || !!gamePending || source?.busy;};
@@ -403,7 +417,7 @@
         handover.classList.add('run');phone.classList.add('handover');
     }
     function endHandover() {
-        if(!handover.hidden){handover.hidden=true;handover.classList.remove('run');}
+        if(!handover.hidden){handover.hidden=true;handover.classList.remove('run');reportRead();}
         phone.classList.remove('handover');
     }
     handover.addEventListener('animationend',event=>{if(event.target===handover && /^unlock/.test(event.animationName))endHandover();});
@@ -786,7 +800,7 @@
     const typingRow=makeTypingRow();
     // A group member without a photo shows their initial on the grey contact circle beside their last bubble.
     function initial(row,name) {const value=Array.from(name.trim())[0] || '';if(value)row.dataset.initial=value;else delete row.dataset.initial;}
-    let threadTask=null,typedId=null;
+    let threadTask=null,typedId=null,followCue=null;
     // Track the source tail, not DOM insertions: history is prepended and rendered in chunks.
     let tail,arrivalAnimation,arrivalKey;
     const arrivals=[],seen=new Set();
@@ -852,6 +866,9 @@
     function renderThread(lines,current,typingIn,composing) {
         const top=messages.scrollTop,atBottom=messages.scrollHeight-messages.clientHeight-top<24;
         const anchor=atBottom?null:[...messages.children].find(row=>row.getBoundingClientRect().bottom>messages.getBoundingClientRect().top),anchorTop=anchor?.getBoundingClientRect().top;
+        const narration=$('narration'),text=followingLive() ? source?.narration || '' : '';
+        if(narration.textContent!==text)narration.textContent=text;
+        narration.hidden=!text;
         const group=isGroup(),{visible,typing,writing}=stageArrivals(lines,current,typingIn,composing);
         const existing=new Map([...messages.children].filter(row=>row!==typingRow).map(row=>[row.dataset.messageId,row])),keep=new Set(visible.map(message=>message.id));
         for(const [id,row] of existing)if(!keep.has(id))row.remove();
@@ -919,7 +936,13 @@
         } else typingRow.remove();
         if(index===visible.length && (typing || writing))advanceArrival(writing);
         typedId=typing && typingRow.isConnected ? typing.id : null;
-        messages.scrollTop=atBottom?messages.scrollHeight:top+(anchor?.isConnected?anchor.getBoundingClientRect().top-anchorTop:0);
+        // Follow a new story cue once, including the change from dots to bubble to finished transcript.
+        // History prepends, settings redraws and manual transcript toggles keep the reader's anchor.
+        const cue=current && live() && index===visible.length && followingLive()
+            ? JSON.stringify([current.id,typing?.id,writing,visible.at(-1)?.id]) : null;
+        const follow=cue && cue!==followCue;
+        if(index===visible.length)followCue=cue;
+        messages.scrollTop=atBottom || follow ? messages.scrollHeight : top+(anchor?.isConnected?anchor.getBoundingClientRect().top-anchorTop:0);
         requestEarlier();
     }
     // Scrolling up to the start of the conversation asks the host for its earlier messages (80 more each time, then earlier
@@ -930,7 +953,7 @@
         const key=(source.threadId || '')+'|'+source.messages.length+'|'+(source.loadedTurns || 0);
         if(key!==earlierKey){earlierKey=key;send('phone.earlier');}
     }
-    messages.addEventListener('scroll',requestEarlier,{passive:true});
+    messages.addEventListener('scroll',()=>{requestEarlier();reportRead();},{passive:true});
     // ---- notification banner ---------------------------------------------------------------------------------------
     // a real phone's notification banner — app row (icon · 信息 · 现在), the sender in bold, a
     // one-line preview (a voice message reads 「[语音] 4″」) and the sender's small avatar on the right. In a group the title
@@ -1239,7 +1262,7 @@
         else if(value.type==='update')render();
         else if(value.type==='settings'){settings=value.settings || {};settingAssets=value.settingAssets || {};appearance();if(source)render();if(call)renderCall();}
         else if(value.type==='phone.config'){config=value.config || null;configSerial++;photos.update(config);if(config?.status==='idle' && (app==='settings' || app==='photos'))ask('load').catch(()=>{});renderPrefs();if(detail)renderDetail();appearance();}
-        else if(value.type==='phone.game.result' && gamePending && gamePending.to===value.to){
+        else if(value.type==='phone.game.result' && gamePending && gamePending.requestId===value.requestId && gamePending.to===value.to){
             if(value.ok && gamePending.kind==='send')drafts.delete(pendingDraft);
             if(pendingDraft===draftFor){if(value.ok && gamePending.kind==='send')gameText.value='';if(!value.ok)$('game-error').textContent='操作未完成，请再试一次';}
             gamePending=null;render();

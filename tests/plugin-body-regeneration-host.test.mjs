@@ -31,7 +31,7 @@ test('插件正文重生成经过原生 MVU 存档和宿主入口', async t => {
   })
 
   const dataRoot = join(home, 'profile-data', 'tavern', 'data')
-  const cases = ['new', 'old', 'retry', 'text-change', 'uid-change', 'legacy-mvu']
+  const cases = ['new', 'old', 'retry', 'text-change', 'uid-change', 'legacy-mvu', 'host-retry', 'host-send', 'host-tail']
   await createProfileDataStore({ dataRoot }).writeJson('sessions.json', Object.fromEntries(cases.map(id => [id, id])))
   store = createChatJournalStore({ dataRoot, newConversations: true })
   const chats = createChatPersistence({ store })
@@ -41,8 +41,23 @@ test('插件正文重生成经过原生 MVU 存档和宿主入口', async t => {
   const { SessionQueryEngine } = await import('@deepseek-ai/dsh-session-query')
   native = new Context()
   await native.plugin(jsonl.apply ? jsonl : jsonl.default, { root: join(home, 'sessions'), compression: 'none' }).await()
-  host = await createPluginHost({ config: { stage: false }, provide: {
-    sessionPersistence: native.sessionPersistence, sessionQuery: new SessionQueryEngine(native)
+  const hooks = new Map(), requests = []
+  let nativeBody = '宿主正文'
+  function runHook(name, args, last) {
+    return (hooks.get(name) || []).reduceRight((next, handler) => () => handler(...args, next), last)()
+  }
+  const llm = { listProviders: () => [], stream(request) {
+    return runHook('llm/stream', [request], async function* () {
+      requests.push(request)
+      if (!nativeBody) throw new Error('宿主请求失败')
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: nativeBody } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })
+  } }
+  const compaction = { async compactNow() {}, async compactIfNeeded() {}, async compactRegion() {} }
+  host = await createPluginHost({ withTools: true, hooks, config: { stage: false }, provide: {
+    sessionPersistence: native.sessionPersistence, sessionQuery: new SessionQueryEngine(native), llm,
+    agentPresets: { resolvedRoots: [], serviceFor: (_agent, name) => name === 'compaction' ? compaction : undefined }
   } })
   const _sessionPatchPage = '1'.repeat(32)
   await host.rpc('confirmSessionPatch', { _sessionPatchPage, protocol: 1, installed: true })
@@ -58,15 +73,15 @@ test('插件正文重生成经过原生 MVU 存档和宿主入口', async t => {
   const owner = 'regen-fixture'
   removeIdentity = registerRunningUserPlugin(owner, { folder: owner, runtimeName: owner, origin: 'global', bound: false, cardIds: [] })
   const tavern = Object.assign(Object.create(host.services.get('tavern')), { ctx: { fiber: { name: owner } } })
-  let generate
-  removeGenerator = tavern.bodyGenerator({ name: 'body', generate: args => generate(args) })
+  let generate, enabledForGame = () => true
+  removeGenerator = tavern.bodyGenerator({ name: 'body', enabledForGame: args => enabledForGame(args), generate: args => generate(args) })
   await tavern.bodyGenerationDefaults({ name: 'body', mode: 'plugin-direct' })
 
-  async function seed(id, { existingUid } = {}) {
+  async function seed(id, { existingUid, mvu = true } = {}) {
     const timeline = createStoryTimeline()
     const before = await chats.write(timeline.apply({ chat: {
       id, sessionId: id, mode: 'story', cardPath: card.path, cardName: '测试角色', messages: [],
-      mvu: { enabled: true, owner: 'official' }, settleStatus: 'done'
+      mvu: { enabled: mvu, owner: 'official' }, settleStatus: 'done'
     }, intent: { kind: 'ensure' } }).chat)
     const begun = timeline.apply({ chat: before, intent: { kind: 'body.begin', turn: 2, userText: '继续' } })
     const input = { role: 'user', text: '继续', sourceText: '继续', native: true, variables: [{ hp: 10 }] }
@@ -147,6 +162,35 @@ test('插件正文重生成经过原生 MVU 存档和宿主入口', async t => {
     return storyTranscript.messages.map(({ message }) => message.text)
   }
 
+  async function nativeAttempt(agent, message, { retryModel = false, send = false } = {}) {
+    const { session } = agent
+    const turn = agent.phase.lastTurn + 1
+    const signal = new AbortController().signal
+    agent.phase = { kind: 'running', turn, step: 1 }
+    appendSessionEvent(session, 'turn/start', { turn })
+    try {
+      const tools = [...host.registeredTools.values()].map(({ name, description }) => ({ name, description, parameters: {} }))
+      const assembled = await runHook('system-prompt/assemble', [{}, { agent, signal }], () => ({ sections: [], contexts: [], tools }))
+      const payload = { agent, signal, turn, step: 1, messages: [message] }
+      const decision = await runHook('agent/pre-step', [payload], () => ({ kind: 'enter', messages: [message] }))
+      appendSessionEvent(session, 'user/message', { ...message, turn }, { surfaceOp: 'append' })
+      const request = { sessionId: session.id, signal, provider: 'fixture', model: 'fixture', messages: decision.messages,
+        system: assembled.sections.map(section => section.text).join('\n\n'), tools: assembled.tools }
+      await runHook('agent/request', [payload], async () => {
+        const stream = await Array.fromAsync(llm.stream(request))
+        if (retryModel) await Array.fromAsync(llm.stream(request))
+        const content = stream.filter(event => event.type === 'block-end').map(event => event.block)
+        appendSessionEvent(session, 'assistant/message', { turn, step: 1, message: { id: `body-${turn}`, role: 'assistant',
+          source: { kind: 'model', provider: 'fixture', model: 'fixture' }, content } }, { surfaceOp: 'append' })
+      })
+      if (send) for (const handler of hooks.get('agent/turn-stopping')) await handler(payload)
+      appendSessionEvent(session, 'turn/end', { turn, reason: { kind: 'completed' } })
+    } catch (error) {
+      appendSessionEvent(session, 'turn/end', { turn, reason: { kind: 'error' } })
+      throw error
+    } finally { agent.phase = { kind: 'idle', lastTurn: turn } }
+  }
+
   for (const [id, existingUid] of [['new', undefined], ['old', 'legacy-existing']]) {
     await t.test(`${id} save regenerates through the plugin API`, async () => {
       const before = await seed(id, { existingUid })
@@ -221,5 +265,80 @@ test('插件正文重生成经过原生 MVU 存档和宿主入口', async t => {
     assert.equal(current.messages.length, 1)
     assert.equal(current.messages[0].messageUid, 'replacement-input')
     assert.equal(current.regenInProgress, undefined)
+  })
+
+  await t.test('退出接管后真实宿主钩子使用原生工具和 promptSection，重生成失败后重新检查', async () => {
+    const id = 'host-retry'
+    await seed(id, { existingUid: 'host-retry-input', mvu: false })
+    await host.rpc('updateTavernSettings', { patch: { storyOutputToolCall: true } })
+    const off = tavern.promptSection({ name: 'eligibility-probe', text: () => '按局退出后的前台提示词' })
+    t.after(off)
+    const checks = []
+    enabledForGame = ({ gameId }) => { checks.push(gameId); return false }
+    generate = () => assert.fail('本次已交回宿主')
+    const agent = host.services.get('agents').get(id)
+    let pending
+    agent.followup = message => { pending = nativeAttempt(agent, message, { retryModel: true }) }
+    agent.whenIdle = () => pending
+
+    nativeBody = ''
+    await assert.rejects(host.rpc('regenBody', { sessionId: id, _sessionPatchPage }), /宿主请求失败/)
+    assert.equal((await chats.read(id)).failedRegenerationTarget.assistant.text, '旧正文')
+    assert.deepEqual(checks, [id])
+    nativeBody = '宿主重试成功'
+    const start = requests.length
+    await host.rpc('regenBody', { sessionId: id, _sessionPatchPage })
+    assert.deepEqual(checks, [id, id])
+    assert.equal((await chats.read(id)).messages.at(-1).text, nativeBody)
+    assert.equal(requests.length - start, 2)
+    for (const request of requests.slice(start)) {
+      assert.match(request.system, /按局退出后的前台提示词/)
+      assert.doesNotMatch(request.system, /本轮由你为正文插件备料/)
+      assert.ok(request.tools.some(tool => tool.name === 'submit_story'))
+      assert.ok(!request.tools.some(tool => tool.name === 'tavern_generate_body'))
+    }
+  })
+
+  await t.test('发送失败后撤回重发重新选路，首个工具列表和已保存的回合帧一致', async () => {
+    const id = 'host-send'
+    await seed(id, { existingUid: 'host-send-input', mvu: false })
+    const checks = []
+    enabledForGame = ({ gameId }) => { checks.push(gameId); return false }
+    const agent = host.services.get('agents').get(id)
+    const message = rpcId => ({ id: rpcId, role: 'user', source: { kind: 'user', rpcId }, content: [{ type: 'text', text: '再走一步' }] })
+    nativeBody = ''
+    await assert.rejects(nativeAttempt(agent, message('failed-send'), { send: true }), /宿主请求失败/)
+    assert.equal((await host.rpc('interruptTurn', { sessionId: id, _sessionPatchPage })).view.withdrawn, true)
+    nativeBody = '撤回后的新正文'
+    await nativeAttempt(agent, message('resent-send'), { send: true, retryModel: true })
+    assert.deepEqual(checks, [id, id])
+    const saved = await chats.read(id)
+    assert.equal(saved.messages.at(-1).text, nativeBody)
+    const frame = Object.values(saved.foregroundFrames).find(item => item.turn === agent.phase.lastTurn)
+    assert.equal(frame.source.bodyGeneration.mode, 'host')
+    for (const request of requests.filter(item => item.sessionId === id)) {
+      assert.ok(request.tools.some(tool => tool.name === 'submit_story'))
+      assert.ok(!request.tools.some(tool => tool.name === 'tavern_generate_body'))
+    }
+  })
+
+  await t.test('已有持久未答尾部保持原生补写，即使默认插件本次可以接管', async () => {
+    const id = 'host-tail'
+    await seed(id, { existingUid: 'host-tail-input', mvu: false })
+    await chats.update(id, current => {
+      current.messages.push({ role: 'user', native: true, text: '待补写的输入', sourceText: '待补写的输入' })
+      return current
+    })
+    const checks = []
+    enabledForGame = ({ gameId }) => { checks.push(gameId); return true }
+    generate = () => assert.fail('持久尾部应由宿主原生补写')
+    const agent = host.services.get('agents').get(id)
+    let pending
+    agent.followup = message => { pending = nativeAttempt(agent, message) }
+    agent.whenIdle = () => pending
+    nativeBody = '宿主为旧输入补写正文'
+    await host.rpc('regenBody', { sessionId: id, _sessionPatchPage })
+    assert.deepEqual(checks, [id])
+    assert.deepEqual((await chats.read(id)).messages.map(row => row.text), ['继续', '旧正文', '待补写的输入', nativeBody])
   })
 })
