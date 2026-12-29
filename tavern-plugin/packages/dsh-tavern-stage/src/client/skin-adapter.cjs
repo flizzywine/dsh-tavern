@@ -744,6 +744,12 @@ function stageSkinArt(document, files, entry = '') {
             '--art-mn-r-w':String(nw),'--art-mn-r-h':String(nh),'--art-mn-r-st':String(nt),'--art-mn-r-sr':String(ns),'--art-mn-r-sb':String(nb),'--art-mn-r-sl':String(nl),'--art-mn-r-l':String(nleft),'--art-mn-r-r':String(nright),
             '--art-mn-r-font':String(nr.font),'--art-mn-r-x':String(nr.x),'--art-mn-r-y':String(nr.y),'--art-mn-r-gap':String(nr.gap),'--art-mn-r-slant':String(nr.slant)});
         if (m.title) Object.assign(tokens,{'--art-mn-t-x':String(n.title?.x || 0),'--art-mn-t-y':String(n.title?.y ?? m.title.y),'--art-mn-t-scale':String(n.title?.scale || 1)});
+        if (n.title?.slice) {
+            const edges=stageSkinSlice(n.title.slice);
+            marks['data-fk-skin-art-menu-narrow-title-slice']='';
+            tokens['--art-mn-t-slice']=edges.join(' ');
+            tokens['--art-mn-t-edges']=edges.map(edge => edge * (n.title.scale || 1) * n.unit + 'px').join(' ');
+        }
         if (n.signal) {marks['data-fk-skin-art-menu-narrow-signal']=''; Object.assign(tokens,{'--art-mn-sig-x':String(n.signal.x),'--art-mn-sig-y':String(n.signal.y)});}
         if (nr.poses) {marks['data-fk-skin-art-menu-narrow-poses']=''; poses('--art-mn-p',nr.poses);}
         // rows.icons: each action's icon on its bar (theme.css «art menu: narrow icons»), marks the actions that have one
