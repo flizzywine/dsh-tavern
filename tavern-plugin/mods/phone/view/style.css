@@ -436,6 +436,7 @@ li:last-child .main { box-shadow: none; }
 /* ---------- thread ---------- */
 #messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; }
 #messages::-webkit-scrollbar { display: none; }
+#narration { flex: none; margin: 0 12px 14px; padding: 13px 16px; border-radius: 14px; background: var(--bubble-in); color: var(--ink); font-size: calc(17 * var(--pt)); line-height: 1.55; overflow-wrap: anywhere; }
 /* What the phone truly cannot show sits at the start of the conversation, like an iOS timestamp line. */
 article { display: flex; align-items: flex-end; gap: 6px; flex: none; max-width: 100%; transform-origin: 0 100%; }
 article[data-side=out] { flex-direction: row-reverse; transform-origin: 100% 100%; }
