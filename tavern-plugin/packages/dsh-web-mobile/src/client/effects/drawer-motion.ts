@@ -13,7 +13,7 @@ export function drawerProgress(width: number, dx: number, start: number, side: 1
 }
 
 export function beginPhoneDrawerFollow(frame: HTMLElement, side: 1 | -1, rtl: boolean) {
-  const center = frame.querySelector<HTMLElement>(':scope > [class*="_centerCol"]')
+  const center = side === 1 ? frame.querySelector<HTMLElement>(':scope > [class*="_centerCol"]') : null
   const left = side === 1 ? getDrawer() : null
   const right = side === -1 ? getRightDrawer() : null
   const panes = left ? [left] : Array.from(right?.querySelectorAll<HTMLElement>(DOCKED) ?? [])
@@ -33,7 +33,7 @@ export function beginPhoneDrawerFollow(frame: HTMLElement, side: 1 | -1, rtl: bo
         // translation alone stays on the compositor and keeps the text sharp.
         center.style.transform = `translateX(${direction * width * progress}vw)`
       }
-      const offset = side === 1 ? `${direction * (progress - 1) * 100}%` : `${direction * (1 + progress) * width}vw`
+      const offset = side === 1 ? `${direction * (progress - 1) * 100}%` : `${direction * (1 + progress) * 100}%`
       for (const pane of panes) pane.style.setProperty('transform', `translateX(${offset})`, 'important')
     },
     release(): void {

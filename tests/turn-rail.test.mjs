@@ -720,4 +720,105 @@ test('移动端未手动滑动对话时点击楼层跳转：中断跟尾锁、�
   rail.dispose()
 })
 
+test('定位容器内锚定：快速跳转条挂进 [data-conversation-content] 并以 CSS absolute 零延迟贴右缘', t => {
+  const dom = new JSDOM(
+    `<body><style>${railCss}</style>` +
+    '<div id="wrap">' +
+    '<div data-conversation-content="" style="position: relative">' +
+    '<div data-conversation-scroll="">' +
+    '<article data-story-row data-floor="1" data-role="assistant">1</article>' +
+    '<article data-story-row data-floor="2" data-role="assistant">2</article>' +
+    '</div></div></div></body>',
+    { pretendToBeVisual: true }
+  )
+  t.after(() => dom.window.close())
+  const { document } = dom.window
+  const content = document.querySelector('[data-conversation-content]')
+  const scope = document.querySelector('[data-conversation-scroll]')
+  const wrap = document.querySelector('#wrap')
+  let boxRect = { left: 20, right: 1200, top: 40, bottom: 640, width: 1180, height: 600 }
+  scope.getBoundingClientRect = () => boxRect
+  for (const row of scope.querySelectorAll('[data-story-row]')) {
+    const floor = Number(row.getAttribute('data-floor'))
+    row.getBoundingClientRect = () => ({ left: 20, right: 1160, top: 40 + (floor - 1) * 120, bottom: 140 + (floor - 1) * 120, width: 1140, height: 100 })
+    row.scrollIntoView = () => {}
+  }
+  const context = vm.createContext({ window: dom.window, document })
+  vm.runInContext(source, context)
+  const rail = context.createStoryFloorRail(scope)
+  rail.apply()
+
+  const box = document.querySelector('.dsh-tavern-turn-rail')
+  assert.equal(box.parentElement, content, '跳转条挂在定位后的主界面容器内')
+  assert.equal(box.hasAttribute('data-anchored'), true, '标记为容器内锚定')
+  const style = dom.window.getComputedStyle(box)
+  assert.equal(style.position, 'absolute', '宽屏锚定使用 absolute')
+  assert.equal(style.right, '12px', '宽屏贴容器右缘 12px')
+  assert.equal(style.top, '50%', '竖向居中')
+  assert.equal(box.style.right, '', '不写入滞后的行内 right 像素坐标')
+  assert.equal(box.style.top, '', '不写入滞后的行内 top 像素坐标')
+
+  // 模拟右侧栏展开/收回缩窄主界面及祖先 transform 滑动：跨过 900px 会重建为紧凑版，仍挂在容器内且无行内固定坐标。
+  boxRect = { left: 20, right: 700, top: 40, bottom: 640, width: 680, height: 600 }
+  rail.sync()
+  const compactBox = document.querySelector('.dsh-tavern-turn-rail')
+  assert.equal(compactBox.parentElement, content)
+  assert.equal(compactBox.hasAttribute('data-anchored'), true)
+  assert.equal(compactBox.hasAttribute('data-compact'), true, '窄屏切紧凑版')
+  assert.equal(dom.window.getComputedStyle(compactBox).right, '10px', '窄屏锚定离容器右缘 10px')
+  assert.equal(compactBox.style.right, '')
+  assert.equal(compactBox.style.top, '')
+
+  wrap.style.transform = 'translateX(-200px)'
+  wrap.dispatchEvent(new dom.window.Event('transitionend', { bubbles: true }))
+  assert.equal(compactBox.style.right, '', '祖先过渡结束仍由 CSS 原生贴紧右缘')
+  assert.equal(compactBox.style.top, '')
+
+  // 模拟宿主替换新的 [data-conversation-content] 容器：自动迁移到新容器。
+  const nextContent = document.createElement('div')
+  nextContent.setAttribute('data-conversation-content', '')
+  nextContent.style.position = 'relative'
+  const nextScope = document.createElement('div')
+  nextScope.setAttribute('data-conversation-scroll', '')
+  nextScope.innerHTML = '<article data-story-row data-floor="1" data-role="assistant">N1</article>'
+  nextScope.getBoundingClientRect = () => ({ left: 20, right: 1200, top: 40, bottom: 640, width: 1180, height: 600 })
+  for (const row of nextScope.querySelectorAll('[data-story-row]')) {
+    row.getBoundingClientRect = () => ({ left: 20, right: 1160, top: 40, bottom: 140, width: 1140, height: 100 })
+    row.scrollIntoView = () => {}
+  }
+  nextContent.appendChild(nextScope)
+  content.replaceWith(nextContent)
+  rail.sync()
+  const migrated = document.querySelector('.dsh-tavern-turn-rail')
+  assert.equal(migrated.parentElement, nextContent, '容器替换后自动迁移至新容器')
+  assert.equal(migrated.hasAttribute('data-anchored'), true)
+  rail.dispose()
+})
+
+test('未锚定回退路径在祖先 transitionend 时立即归位（不等 120ms 定时器）', t => {
+  const narrow = page([[1, 40], [2, 140]], { narrow: true })
+  t.after(() => narrow.dom.window.close())
+  const { dom, document, scope } = narrow
+  const column = document.createElement('div')
+  scope.parentNode.insertBefore(column, scope)
+  column.appendChild(scope)
+  const rail = narrow.create(scope)
+  rail.apply()
+  const box = document.querySelector('.dsh-tavern-turn-rail')
+  const settled = (dom.window.innerWidth - 700) + 10 + 'px'
+  assert.equal(box.hasAttribute('data-anchored'), false, '无定位祖先时回退 body fixed')
+  assert.equal(box.style.right, settled)
+
+  // 滑动半途量到的位置：偏移到中间。
+  scope.getBoundingClientRect = () => ({ left: -280, right: 400, top: 40, bottom: 640, width: 680, height: 600 })
+  rail.sync()
+  assert.notEqual(box.style.right, settled)
+
+  // 过渡结束：同步立刻归位，无需等待 120ms 定时器。
+  scope.getBoundingClientRect = () => ({ left: 20, right: 700, top: 40, bottom: 640, width: 680, height: 600 })
+  column.dispatchEvent(new dom.window.Event('transitionend', { bubbles: true }))
+  assert.equal(box.style.right, settled, 'transitionend 当帧立即回到右边')
+  rail.dispose()
+})
+
 

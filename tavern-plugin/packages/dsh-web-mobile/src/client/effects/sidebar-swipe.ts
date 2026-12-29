@@ -864,7 +864,8 @@ function applyFollow(ctx: ClientContext, dx: number, dy: number): void {
   if (phone === null && typeof followEngaged === 'object') releaseFollowStyles()
   if (strokeMode === 'files') {
     if (phone !== null && !lockDrawerOpen && followDrawer !== null) {
-      followPhoneDrawer(phone, drawerProgress(width, travel, lockFilesOpen ? -1 : 0, -1), -1)
+      const filesWidth = Math.max(1, window.innerWidth)
+      followPhoneDrawer(phone, drawerProgress(filesWidth, travel, lockFilesOpen ? -1 : 0, -1), -1)
     }
     return
   }

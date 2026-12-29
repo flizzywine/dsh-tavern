@@ -5923,7 +5923,7 @@ function drawerProgress(width, dx, start, side) {
   return side === 1 ? Math.max(0, Math.min(1, value)) : Math.min(0, Math.max(-1, value)) + 0;
 }
 function beginPhoneDrawerFollow(frame, side, rtl) {
-  const center = frame.querySelector(':scope > [class*="_centerCol"]');
+  const center = side === 1 ? frame.querySelector(':scope > [class*="_centerCol"]') : null;
   const left = side === 1 ? getDrawer() : null;
   const right = side === -1 ? getRightDrawer() : null;
   const panes = left ? [left] : Array.from(right?.querySelectorAll(DOCKED) ?? []);
@@ -5937,7 +5937,7 @@ function beginPhoneDrawerFollow(frame, side, rtl) {
       if (center !== null) {
         center.style.transform = `translateX(${direction * width * progress}vw)`;
       }
-      const offset = side === 1 ? `${direction * (progress - 1) * 100}%` : `${direction * (1 + progress) * width}vw`;
+      const offset = side === 1 ? `${direction * (progress - 1) * 100}%` : `${direction * (1 + progress) * 100}%`;
       for (const pane of panes) pane.style.setProperty("transform", `translateX(${offset})`, "important");
     },
     release() {
@@ -6249,7 +6249,8 @@ function applyFollow(ctx, dx, dy) {
   if (phone === null && typeof followEngaged === "object") releaseFollowStyles();
   if (strokeMode === "files") {
     if (phone !== null && !lockDrawerOpen && followDrawer !== null) {
-      followPhoneDrawer(phone, drawerProgress(width, travel, lockFilesOpen ? -1 : 0, -1), -1);
+      const filesWidth = Math.max(1, window.innerWidth);
+      followPhoneDrawer(phone, drawerProgress(filesWidth, travel, lockFilesOpen ? -1 : 0, -1), -1);
     }
     return;
   }

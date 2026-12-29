@@ -6986,6 +6986,10 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
 }
 /* right / top 是脚本还没定位时的落脚点：贴右边居中，绝不停在页面末尾（手机上就是左下角）。 */
 .dsh-tavern-turn-rail { position: fixed; z-index: 6; right: 12px; top: 50%; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; margin: 0; padding: 0; max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; transform: translateY(-50%); }
+/* 锚定在主界面 [data-conversation-content]（position: relative）内部时，
+   由浏览器原生布局/合成层零延迟跟随主界面右缘，避免右侧栏或抽屉过渡时在半途滞留。 */
+.dsh-tavern-turn-rail[data-anchored] { position: absolute; right: 12px; top: 50%; }
+.dsh-tavern-turn-rail[data-anchored][data-compact] { right: 10px; }
 /* 收起时只设了 hidden：上面那条 display:flex 压掉了 UA 的 [hidden] 规则，这里补回来。 */
 .dsh-tavern-turn-rail[hidden] { display: none; }
 .dsh-tavern-turn-rail::-webkit-scrollbar { display: none; }

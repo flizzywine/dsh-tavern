@@ -104,6 +104,31 @@ function createStoryFloorRail(root, options) {
 	let scope = findScope();
 	const hiddenAttribute = railHiddenAttribute;
 	const compactAttribute = "data-compact";
+	const anchoredAttribute = "data-anchored";
+	function resolveAnchor(targetScope) {
+		if (!targetScope || typeof targetScope.closest !== "function" || isEmbeddedScope(targetScope)) return null;
+		const content = targetScope.closest("[data-conversation-content]");
+		if (!content || content === targetScope || content.isConnected === false) return null;
+		if (host && typeof host.getComputedStyle === "function") {
+			const pos = host.getComputedStyle(content).position;
+			if (!pos || pos === "static") return null;
+		}
+		return content;
+	}
+	function mountRail(box, targetScope) {
+		const anchor = resolveAnchor(targetScope);
+		const parent = anchor || (doc && doc.body) || null;
+		if (!box || !parent) return false;
+		if (box.parentNode !== parent) parent.appendChild(box);
+		if (anchor) {
+			box.setAttribute(anchoredAttribute, "");
+			box.style.right = "";
+			box.style.top = "";
+			return true;
+		}
+		box.removeAttribute(anchoredAttribute);
+		return false;
+	}
 	const label = (options && options.label) || (globalThis.__dshTavernT?.("turnRail.b16e688a") ?? "楼层跳转");
 	const jumpLabel = (options && options.jumpLabel) || (globalThis.__dshTavernT?.("turnRail.3590664d") ?? "跳到第 {floor} 楼");
 	const undoLabel = (options && options.undoLabel) || (globalThis.__dshTavernT?.("turnRail.95147e6f") ?? "回到刚才");
@@ -475,9 +500,12 @@ function createStoryFloorRail(root, options) {
 		retries = 0;
 		if (roomy) rail.removeAttribute(compactAttribute);
 		else rail.setAttribute(compactAttribute, "");
-		// 窄屏离边 10px：退出系统边缘手势区（iOS 右缘返回、安卓边缘返回），少一层误触来源。
-		rail.style.right = Math.max(0, Math.round(host.innerWidth - rect.right)) + (roomy ? 12 : 10) + "px";
-		rail.style.top = Math.round(rect.top + rect.height / 2) + "px";
+		const anchored = mountRail(rail, scope);
+		if (!anchored) {
+			// 窄屏离边 10px：退出系统边缘手势区（iOS 右缘返回、安卓边缘返回），少一层误触来源。
+			rail.style.right = Math.max(0, Math.round(host.innerWidth - rect.right)) + (roomy ? 12 : 10) + "px";
+			rail.style.top = Math.round(rect.top + rect.height / 2) + "px";
+		}
 		placeUndo();
 		placeHint();
 	}
@@ -540,7 +568,7 @@ function createStoryFloorRail(root, options) {
 		const key = list.map(floorOf).join(",");
 		const wasCompact = compact;
 		let scopeRect = null;
-		if (scrollOnly !== true || key !== floorsKey) {
+		if (scrollOnly !== true || key !== floorsKey || (rail && !rail.isConnected)) {
 			scopeRect = scope.getBoundingClientRect();
 			const width = scopeRect.width;
 			if (width > 0) compact = width <= narrow;
@@ -551,8 +579,9 @@ function createStoryFloorRail(root, options) {
 			disarm(true);
 			if (rail) rail.remove();
 			rail = list.length ? build(list) : null;
-			if (rail && doc && doc.body) doc.body.appendChild(rail);
+			if (rail) mountRail(rail, scope);
 		} else if (rail) {
+			if (!rail.isConnected) mountRail(rail, scope);
 			// React 原地复用 <article> 或收起/挂回楼层时节点可能替换，保持 floor -> row 引用常新。
 			for (const row of list) {
 				const floor = floorOf(row);
@@ -584,7 +613,8 @@ function createStoryFloorRail(root, options) {
 			if (scopeRenderable === undefined) scopeRenderable = isRenderableScope(scope);
 			return !scopeRenderable;
 		};
-		const railHidden = !rail || rail.hidden || rail.style.display === "none";
+		const railHidden = !rail || !rail.isConnected || rail.hidden || rail.style.display === "none";
+		const railAnchored = !!(rail && rail.isConnected && rail.hasAttribute(anchoredAttribute));
 		for (let i = 0; i < mutations.length; i++) {
 			const m = mutations[i];
 			if (isOwnNode(m.target)) continue;
@@ -596,6 +626,8 @@ function createStoryFloorRail(root, options) {
 				if ((attr === "class" || attr === "style")
 					&& m.target && m.target !== doc.documentElement && m.target !== doc.body
 					&& typeof m.target.closest === "function" && m.target.closest("[data-chat-flow]")) continue;
+				// 锚定在主界面容器内且无浮层提示时，祖先 class/style 变化（如抽屉位移 transform）由 CSS 零延迟跟随。
+				if (railAnchored && !railHidden && (attr === "class" || attr === "style") && !undoBox && !hintBox) continue;
 				if (railHidden || lost()) return true;
 				if (m.target === doc.documentElement || m.target === doc.body
 					|| (scopeAlive && m.target && typeof m.target.contains === "function" && m.target.contains(scope))) return true;
@@ -619,13 +651,23 @@ function createStoryFloorRail(root, options) {
 		}
 		return false;
 	}
+	function repositionFixed() {
+		if (!rail || !scope || !rail.isConnected || rail.hidden || rail.style.display === "none") return false;
+		if (rail.hasAttribute(anchoredAttribute)) return false;
+		const rect = scope.getBoundingClientRect();
+		place(rect);
+		if (rect.width > 0 && (rect.width <= narrow) !== compact) schedule();
+		return true;
+	}
 	const observer = host && typeof host.MutationObserver === "function" ? new host.MutationObserver(schedule) : null;
 	const bodyObserver = host && typeof host.MutationObserver === "function"
 		? new host.MutationObserver(function (mutations) {
 			if (hasScopeChange(mutations)) schedule();
 		})
 		: null;
-	const resize = host && typeof host.ResizeObserver === "function" ? new host.ResizeObserver(schedule) : null;
+	const resize = host && typeof host.ResizeObserver === "function" ? new host.ResizeObserver(function () {
+		if (!repositionFixed()) schedule();
+	}) : null;
 	function watch(target) {
 		if (!target) return;
 		if (observer) {
@@ -672,13 +714,19 @@ function createStoryFloorRail(root, options) {
 		}
 	};
 	// 移动端开关侧栏时，宿主用 transform 平移整列会话（尺寸不变，ResizeObserver 不响）：
-	// 变更触发的那次定位可能量在滑动半途，刻度就停在屏幕中间。滚动容器自己或它的祖先
-	// 过渡结束时再量一次，落到最终位置。
+	// 未锚定回退路径下过渡结束立即重新定位，消除 120ms 定时器造成的中间停留；
+	// 已锚定路径下跳转条本身随容器原生跟随，仅在存在浮层提示时刷新浮层位置。
 	const onTransitionEnd = function (event) {
-		if (!rail || rail.hidden || rail.style.display === "none") { schedule(); return; }
+		if (!rail || !rail.isConnected || rail.hidden || rail.style.display === "none") { schedule(); return; }
 		const target = event && event.target;
 		if (!scope || !target || isOwnNode(target) || typeof target.contains !== "function") return;
-		if (target === scope || target.contains(scope)) schedule();
+		if (target === scope || target.contains(scope)) {
+			if (rail.hasAttribute(anchoredAttribute)) {
+				if (undoBox || hintBox) { placeUndo(); placeHint(); }
+				return;
+			}
+			repositionFixed();
+		}
 	};
 	const onStoryRendered = function (event) {
 		const id = event && event.detail && event.detail.sessionId ? String(event.detail.sessionId) : "";

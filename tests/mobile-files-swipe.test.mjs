@@ -53,3 +53,82 @@ test('右缘左划的判定：面板关闭时是 files（打开右侧栏），�
   assert.equal(classifyFilesSwipe({ ...thresholds, panelOpen: true, drawerOpen: false }, { dx: -266, dy: 4, velX: -0.6 }, false), 'none', '面板已开时左划不重复提交')
   assert.equal(classifyFilesSwipe({ ...thresholds, panelOpen: true, drawerOpen: false }, { dx: 266, dy: 4, velX: 0.6 }, false), 'files', '面板开着时右划关闭')
 })
+
+function makeFakeElement() {
+  const values = new Map()
+  return {
+    dataset: {},
+    style: {
+      setProperty(k, v) { values.set(k, v) },
+      removeProperty(k) { values.delete(k) },
+      getPropertyValue(k) { return values.get(k) || '' },
+      get transform() { return values.get('transform') || '' },
+      set transform(v) { values.set('transform', v) },
+    },
+    getBoundingClientRect: () => ({ width: 390, height: 844 }),
+  }
+}
+
+test('手机手势跟手：右栏全屏面板（side === -1）不推移主界面且按 100% 宽度滑动，左栏抽屉仍推移主界面', { skip: !existsSync(installedUrl) }, async () => {
+  const source = await readFile(installedUrl, 'utf8')
+  const makeRig = () => {
+    const center = makeFakeElement()
+    const left = makeFakeElement()
+    const pane = makeFakeElement()
+    const right = { querySelectorAll: () => [pane] }
+    const frame = {
+      dataset: {},
+      style: makeFakeElement().style,
+      querySelector: selector => selector === ':scope > [class*="_centerCol"]' ? center : null,
+      getBoundingClientRect: () => ({ width: 390, height: 844 }),
+    }
+    const beginPhoneDrawerFollow = loadFunction(source, 'beginPhoneDrawerFollow', {
+      DURATION: '--mobile-drawer-duration',
+      DOCKED: '[data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]',
+      PHONE_DRAWER_FRACTION: 0.8,
+      getDrawer: () => left,
+      getRightDrawer: () => right,
+    })
+    return { frame, center, left, pane, beginPhoneDrawerFollow }
+  }
+
+  // 右栏手势 LTR：中心列纹丝不动，右栏按 100% -> 50% -> 0% 滑入/滑出
+  const rightLtr = makeRig()
+  const followRightLtr = rightLtr.beginPhoneDrawerFollow(rightLtr.frame, -1, false)
+  followRightLtr.move(0)
+  assert.equal(rightLtr.center.style.transform, '', '右栏起手不推移主界面')
+  assert.equal(rightLtr.pane.style.getPropertyValue('transform'), 'translateX(100%)')
+  followRightLtr.move(-0.5)
+  assert.equal(rightLtr.center.style.transform, '', '右栏半途不推移主界面')
+  assert.equal(rightLtr.pane.style.getPropertyValue('transform'), 'translateX(50%)')
+  followRightLtr.move(-1)
+  assert.equal(rightLtr.center.style.transform, '', '右栏展开不推移主界面')
+  assert.equal(rightLtr.pane.style.getPropertyValue('transform'), 'translateX(0%)')
+  followRightLtr.release()
+  assert.equal(rightLtr.pane.style.getPropertyValue('transform'), '', '松手清空右栏内联 transform')
+  assert.equal(rightLtr.center.style.transform, '', '松手中心列仍无 transform')
+
+  // 右栏手势 RTL：方向取反，同样不推移主界面
+  const rightRtl = makeRig()
+  const followRightRtl = rightRtl.beginPhoneDrawerFollow(rightRtl.frame, -1, true)
+  followRightRtl.move(0)
+  assert.equal(rightRtl.center.style.transform, '')
+  assert.equal(rightRtl.pane.style.getPropertyValue('transform'), 'translateX(-100%)')
+  followRightRtl.move(-0.5)
+  assert.equal(rightRtl.center.style.transform, '')
+  assert.equal(rightRtl.pane.style.getPropertyValue('transform'), 'translateX(-50%)')
+  followRightRtl.move(-1)
+  assert.equal(rightRtl.center.style.transform, '')
+  assert.equal(rightRtl.pane.style.getPropertyValue('transform'), 'translateX(0%)')
+  followRightRtl.release()
+
+  // 左栏抽屉仍正常推移主界面（80vw * progress）
+  const leftRig = makeRig()
+  const followLeft = leftRig.beginPhoneDrawerFollow(leftRig.frame, 1, false)
+  followLeft.move(0.5)
+  assert.equal(leftRig.center.style.transform, 'translateX(40vw)')
+  assert.equal(leftRig.left.style.getPropertyValue('transform'), 'translateX(-50%)')
+  followLeft.release()
+  assert.equal(leftRig.center.style.transform, '')
+  assert.equal(leftRig.left.style.getPropertyValue('transform'), '')
+})
