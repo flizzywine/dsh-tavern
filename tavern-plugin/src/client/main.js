@@ -1620,7 +1620,10 @@ function clipReplayCore() {
             ctx.effect(() => installTavernUiControllers(window), "dsh-tavern: ui controllers");
             ctx.effect(() => tavernNativeComposer.install(window), "dsh-tavern: native composer");
             ctx.effect(() => tavernSendMotion.install(), "dsh-tavern: send motion");
-            followTavernPagePlugins(ctx);
+            followTavernPagePlugins(ctx, diagnostic => {
+                // Keep the failure in the host log even if the player immediately reloads.
+                void rpc("recordPagePluginFailure", diagnostic, "", { keepalive: true }).catch(() => {});
+            });
             // Stage registration is deferred until its optional client plugin mounts.
             const stageRegistrations = [];
             const stageEffect = run => stageRegistrations.push(run);
@@ -1754,7 +1757,9 @@ function clipReplayCore() {
 				}
 				ctx.effect(() => {
 					const client = createTavernWsRpcClient({
-						openSocket: () => openTavernWsSocket(ctx.connection)
+						openSocket: () => openTavernWsSocket(ctx.connection),
+						// Android can reconnect the socket without a browser "online" event.
+						onOpen: () => syncTavernPagePlugins?.({ keep: true, reconnect: true })
 					});
 					if (typeof document === "undefined" || document.visibilityState !== "hidden") client.start();
 					tavernWsRpc = client;

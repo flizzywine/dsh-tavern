@@ -363,7 +363,7 @@ test('取消与断线恢复语义：AbortSignal 立即取消；中途断线时�
   const harness = await startWsTestHarness(t, {
     dispatch: async (method, args) => {
       executed.push({ method, args })
-      if (method === 'getSlowSession' || method === 'appendPlayerInput') {
+      if (['getSlowSession', 'pagePluginGraph', 'cardPluginScopes', 'appendPlayerInput'].includes(method)) {
         await slowHold.promise
       }
       return { done: method }
@@ -399,6 +399,9 @@ test('取消与断线恢复语义：AbortSignal 立即取消；中途断线时�
   // 2. 已发出的只读请求 (getSlowSession) 与写请求 (appendPlayerInput) 遇到中途断线
   assert.equal(isIdempotentTavernRpc('getSlowSession'), true)
   assert.equal(isIdempotentTavernRpc('appendPlayerInput'), false)
+  assert.equal(isIdempotentTavernRpc('setCardPlugins'), false)
+  const pluginReads = ['pagePluginGraph', 'cardPluginScopes'].map(method =>
+    wsClient.call(method, '{}', { fallback: async () => method }))
 
   let readFallbackCount = 0
   let writeFallbackCount = 0
@@ -422,6 +425,7 @@ test('取消与断线恢复语义：AbortSignal 立即取消；中途断线时�
   const recovered = await inflightRead
   assert.equal(recovered.recoveredViaHttp, true)
   assert.equal(readFallbackCount, 1, '只读幂等请求中途断线后自动无感回退 HTTP')
+  assert.deepEqual(await Promise.all(pluginReads), ['pagePluginGraph', 'cardPluginScopes'])
 
   await assert.rejects(inflightWrite, err => {
     assert.equal(err.retryable, true)

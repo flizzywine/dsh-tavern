@@ -41,7 +41,7 @@ async function setup(t) {
         net.arrived.resolve()
         await net.release.promise
       }
-      if (n === net.failAt) {
+      if (n >= net.offlineFrom) {
         net.trace.push('offline')
         throw Error('offline')
       }
@@ -215,7 +215,7 @@ for (const mode of ['removed', 'extra module', 'queued offline', 'queued offline
       await net.arrived.promise
       if (revoked) net.cards = ['cards/a']
       if (queued) {
-        net.failAt = net.reads + 1
+        net.offlineFrom = net.reads + 1
         pulse()
       } else {
         net.ids = mode === 'removed' ? ['shared'] : ['shared', 'slot', 'extra']
@@ -231,7 +231,7 @@ for (const mode of ['removed', 'extra module', 'queued offline', 'queued offline
     const changed = mode === 'removed' ? { ids: ['shared'], cards: null } : { ...onlyA, ids: [...onlyA.ids, 'extra'] }
     const all = ['before', 'fresh']
     assert.deepEqual(result, {
-      trace: queued ? [revoked ? onlyA : both, 'offline'] : [both, changed],
+      trace: queued ? [revoked ? onlyA : both, 'offline', 'offline', 'offline'] : [both, changed],
       a: mode === 'removed' ? ['before'] : all, b: revoked ? ['before'] : all, global: all,
     }, JSON.stringify(result))
   })
