@@ -223,10 +223,60 @@ function createTavernPhonePanelBackGuard(options) {
   }
  };
 }
+// Remain 1:1 under the finger until the last fifth of travel. The slope
+// reaches the boundary continuously and excess drag never reveals a gap.
+function tavernDrawerTravel(distance, width) {
+ const edge = width * 0.8;
+ if (distance <= edge) return Math.max(0, distance);
+ const range = width - edge;
+ return edge + range * (1 - Math.exp(-(distance - edge) / range));
+}
+
+// Normalized critically damped spring x(t) = 1 - (1 + (w-v)t) exp(-wt).
+// Compute once on release. CSS interpolates on the compositor at the actual
+// display rate, without scheduling JS work on each frame of the settling tail.
+function tavernDrawerRelease(distance, velocity, linear) {
+ const speed = Math.max(0, Math.min(3, velocity));
+ const duration = Math.round(Math.max(145, Math.min(340, 145 + 10 * Math.sqrt(distance) - 29 * speed)));
+ const w = 8;
+ const v = Math.min(w, speed * duration / Math.max(1, distance));
+ if (!linear) return { duration, easing: "cubic-bezier(.2,.65,.24,1)" };
+ const points = [];
+ const end = 1 - (1 + w - v) * Math.exp(-w);
+ for (let i = 0; i <= 40; i++) {
+  const t = i / 40;
+  points.push(Math.round(100000 * (1 - (1 + (w - v) * t) * Math.exp(-w * t)) / end) / 100000);
+ }
+ return { duration, easing: "linear(" + points.join(",") + ")" };
+}
+
 function installTavernPhonePanelSwipe(options) {
  const view = options.view, doc = options.doc, narrow = options.narrow, isOpen = options.isOpen, collapse = options.collapse;
  if (!doc || typeof doc.addEventListener !== "function") return () => {};
  let track = null, draggedPointer = null;
+ const releases = new Map();
+ const linear = Boolean(view.CSS?.supports?.("transition-timing-function", "linear(0, 1)"));
+ function clearRelease(el) {
+  const release = releases.get(el);
+  if (!release) return;
+  view.clearTimeout(release.timer);
+  el.style.removeProperty(release.name);
+  releases.delete(el);
+ }
+ function settle(current, closing, speed) {
+  if (!current.layers || reducedMotion()) return;
+  const distance = closing ? current.width - current.painted : current.painted;
+  if (distance < 1) return;
+  const { duration, easing } = tavernDrawerRelease(distance, closing ? speed : -speed, linear);
+  // Limit the override to this direction. An immediate reopen uses the
+  // standard entry curve even before the previous release is cleaned up.
+  const name = closing ? "--dsh-drawer-exit" : "--dsh-drawer-return";
+  const transition = "transform " + duration + "ms " + easing + ", visibility 0s " + (closing ? duration : 0) + "ms";
+  for (const { el } of current.layers) {
+   el.style.setProperty(name, transition);
+   releases.set(el, { name, timer: view.setTimeout(() => clearRelease(el), duration + 60) });
+  }
+ }
  const reducedMotion = () => {
   try {
    if (doc && doc.documentElement && doc.documentElement.getAttribute("data-dsh-motion") === "reduced") return true;
@@ -245,7 +295,8 @@ function installTavernPhonePanelSwipe(options) {
  function paintDrag() {
   track.frame = 0;
   const { direction, origin, lastX, startX } = track;
-  const offset = direction * Math.max(0, Math.round(direction * (origin + lastX - startX)));
+  track.painted = tavernDrawerTravel(direction * (origin + lastX - startX), track.width);
+  const offset = direction * track.painted;
   for (const { el } of track.layers) el.style.setProperty("transform", `translate3d(${offset}px, 0, 0)`, "important");
  }
  function onPointerDown(event) {
@@ -260,7 +311,7 @@ function installTavernPhonePanelSwipe(options) {
   if (left && (!target.closest(".dsh-tavern-sidebar") || target.closest('[role="dialog"], [role="menu"]'))) return;
   const direction = left ? -1 : 1;
   const now = Number(event.timeStamp) || Date.now();
-  track = { direction, origin: 0, peak: 0, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastTime: now, velX: 0, locked: false, panelEl, target: event.target, frame: 0 };
+  track = { direction, origin: 0, peak: 0, painted: 0, speed: 0, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastTime: now, velX: 0, locked: false, panelEl, target: event.target, frame: 0 };
  }
  function onPointerMove(event) {
   if (!track || !event || event.pointerId !== track.pointerId) return;
@@ -273,6 +324,7 @@ function installTavernPhonePanelSwipe(options) {
     return;
    }
    track.locked = true;
+   track.width = Math.max(1, Number(view.innerWidth) || 390);
    if (!reducedMotion()) {
     // Move the same dock layers the host transitions on close. Moving their
     // parent would snap it back to zero before the host slide even starts.
@@ -282,11 +334,20 @@ function installTavernPhonePanelSwipe(options) {
     const matrix = view.getComputedStyle(layers[0]).transform;
     if (matrix && matrix !== "none" && view.DOMMatrixReadOnly) track.origin = new view.DOMMatrixReadOnly(matrix).m41;
     track.layers = layers.map(el => ({ el, transform: el.style.transform, priority: el.style.getPropertyPriority("transform"), transition: el.style.transition }));
-    for (const { el } of track.layers) el.style.transition = "none";
+    track.painted = Math.max(0, track.direction * track.origin);
+    for (const { el } of track.layers) {
+     clearRelease(el);
+     el.style.transition = "none";
+    }
    }
   }
   const now = Number(event.timeStamp) || Date.now(), dt = now - track.lastTime;
-  if (dt > 0) track.velX = track.direction * (event.clientX - track.lastX) / dt;
+  if (dt > 0) {
+   track.velX = track.direction * (event.clientX - track.lastX) / dt;
+   // Time-based filtering keeps 60 Hz and 120 Hz flicks comparable.
+   const sample = Math.max(-3, Math.min(3, track.velX));
+   track.speed += (sample - track.speed) * (1 - Math.exp(-dt / 24));
+  }
   track.peak = Math.max(track.peak, dx);
   track.lastX = event.clientX; track.lastTime = now;
   if (track.layers && !track.frame) track.frame = view.requestAnimationFrame(paintDrag);
@@ -294,17 +355,19 @@ function installTavernPhonePanelSwipe(options) {
  function onPointerEnd(event) {
   if (!track || !event || event.pointerId !== track.pointerId) return;
   const current = track;
-  reset();
-  if (event.type !== "pointerup" || !current.locked) return;
-  draggedPointer = current.pointerId;
+  if (!current.locked || !narrow.matches || !current.panelEl.isConnected) { reset(); return; }
+  const released = event.type === "pointerup";
+  if (released) draggedPointer = current.pointerId;
   const dx = current.direction * (event.clientX - current.startX);
-  const viewportW = Number(view.innerWidth) || 390;
-  const distOk = dx >= Math.max(TAVERN_PHONE_SWIPE_MIN_PX, viewportW * TAVERN_PHONE_SWIPE_DIST_RATIO);
-  const fresh = (Number(event.timeStamp) || Date.now()) - current.lastTime <= 100;
-  const velOk = fresh && dx >= TAVERN_PHONE_SWIPE_VEL_MIN_DX && current.velX >= TAVERN_PHONE_SWIPE_VELOCITY;
-  // A deliberate flick back wins over the distance already travelled.
-  if ((!distOk && !velOk) || (fresh && current.peak - dx > 12 && current.velX <= -TAVERN_PHONE_SWIPE_VELOCITY)) return;
-  if (!narrow.matches || !current.panelEl.isConnected) return;
+  const age = Math.max(0, (Number(event.timeStamp) || Date.now()) - current.lastTime);
+  const speed = released ? current.speed * Math.max(0, 1 - age / 90) : 0;
+  const distOk = dx >= Math.max(TAVERN_PHONE_SWIPE_MIN_PX, current.width * TAVERN_PHONE_SWIPE_DIST_RATIO);
+  const velOk = dx >= TAVERN_PHONE_SWIPE_VEL_MIN_DX && speed >= TAVERN_PHONE_SWIPE_VELOCITY;
+  const reversed = age <= 100 && current.peak - dx > 12 && current.velX <= -TAVERN_PHONE_SWIPE_VELOCITY;
+  const close = released && !reversed && (distOk || velOk);
+  settle(current, close, speed);
+  reset();
+  if (!close) return;
   if (current.direction < 0) {
    if (current.panelEl.parentElement?.matches("[data-sidebar-drawer]:not([data-sidebar-collapsed])")) options.closeLeft();
   } else if (isOpen()) collapse();
@@ -323,6 +386,7 @@ function installTavernPhonePanelSwipe(options) {
  doc.addEventListener("pointercancel", onPointerEnd, { passive: true });
  return () => {
   reset();
+  for (const el of releases.keys()) clearRelease(el);
   doc.removeEventListener("click", onClick, true);
   view.removeEventListener("blur", reset);
   doc.removeEventListener("pointerdown", onPointerDown);

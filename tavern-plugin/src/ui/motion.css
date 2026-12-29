@@ -1,0 +1,73 @@
+/* Only app-owned surfaces. Keep row geometry, focus outlines and hit targets
+   fixed while the artwork responds. Never animate the reading viewport. */
+:root:not([data-dsh-motion="reduced"]) {
+  --dsh-motion-settle: cubic-bezier(.2, .72, .24, 1);
+  --dsh-motion-release: cubic-bezier(.18, .85, .3, 1.08);
+}
+:root:not([data-dsh-motion="reduced"]) :is(
+  .dsh-tavern-start-card > .dsh-tavern-start-icon,
+  .dt-directory-line button > svg,
+  .dt-directory-create > svg,
+  .dsh-tavern-side-collapse > svg,
+  .dsh-tavern-story-row-action > svg,
+  .dsh-tavern-choice-trigger > svg
+) {
+  transition: scale 215ms var(--dsh-motion-release);
+  transform-origin: center;
+}
+:root:not([data-dsh-motion="reduced"]) :is(
+  .dsh-tavern-start-card, .dt-directory-line button, .dt-directory-create,
+  .dsh-tavern-side-collapse, .dsh-tavern-story-row-action, .dsh-tavern-choice-trigger
+):enabled:active > :is(svg, .dsh-tavern-start-icon) {
+  scale: .91;
+  transition-duration: 75ms;
+  transition-timing-function: ease-out;
+}
+:root:not([data-dsh-motion="reduced"]) :is(
+  .dt-scope [role="radiogroup"][data-size] > [role="radio"],
+  .dt-scope [role="tablist"][data-variant] > [role="tab"],
+  .dsh-tavern-start-card
+) {
+  transition: background-color 135ms var(--dsh-motion-settle), color 135ms var(--dsh-motion-settle),
+              border-color 155ms var(--dsh-motion-settle), box-shadow 155ms var(--dsh-motion-settle);
+}
+:root:not([data-dsh-motion="reduced"]) :is(.dt-directory-row, .dt-directory-group) {
+  transition: background-color 110ms var(--dsh-motion-settle);
+}
+
+/* Desktop floating menus measure their own box. Fade without moving that
+   box. Phone sheets already slide in, so give that single motion a soft stop. */
+:root:not([data-dsh-motion="reduced"]) .dt-menu-popover:not([aria-modal="true"]) {
+  transition: opacity 135ms var(--dsh-motion-settle);
+}
+:root:not([data-dsh-motion="reduced"]) .dt-menu-popover[aria-modal="true"] {
+  --dsh-motion-dur-normal: 295ms;
+  --dsh-motion-ease-out: var(--dsh-motion-settle);
+}
+:root[data-dsh-motion="reduced"] .dt-menu-popover[aria-modal="true"] {
+  animation: none;
+}
+:root:not([data-dsh-motion="reduced"]) :is(.dt-dialog, .dt-history, .dsh-wbl-preview-modal, .ap-style-uses-modal)[role="dialog"] {
+  transition: opacity 150ms var(--dsh-motion-settle), translate 235ms var(--dsh-motion-settle);
+}
+@starting-style {
+  :root:not([data-dsh-motion="reduced"]) .dt-menu-popover:not([aria-modal="true"]) {
+    opacity: 0;
+  }
+  :root:not([data-dsh-motion="reduced"]) :is(.dt-dialog, .dt-history, .dsh-wbl-preview-modal, .ap-style-uses-modal)[role="dialog"] {
+    opacity: 0;
+    translate: 0 5px;
+  }
+}
+
+/* Dropping a rule alone leaves a running transition alive (the browser
+   defaults to transition-property: all). Stop it on a preference change. */
+:root[data-dsh-motion="reduced"] :is(
+  .dsh-tavern-start-card > .dsh-tavern-start-icon,
+  .dt-directory-line button > svg, .dt-directory-create > svg,
+  .dsh-tavern-side-collapse > svg, .dsh-tavern-story-row-action > svg,
+  .dsh-tavern-choice-trigger > svg, .dt-menu-popover, .dt-dialog,
+  .dt-history, .dsh-wbl-preview-modal, .ap-style-uses-modal
+) {
+  transition: none;
+}

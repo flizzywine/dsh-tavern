@@ -133,7 +133,9 @@ test('desktop sidebar and settings page both wire TavernAboutModal while mobile 
   assert.ok(sectionText.includes('dsh-web-mobile'))
   assert.ok(sectionText.includes('免责声明与法律义务'))
 
-  assert.match(cssSrc, /\.dsh-tavern-sidebar-about-bar,\s*\n\s*body\.dsh-tavern-shell-active \.dsh-tavern-sidebar-about-link \{ display: none !important; \}/)
+  const hostCss = await readFile(new URL('tavern-plugin/lib/client-assets/host-overrides.css', repoRoot), 'utf8')
+  assert.match(cssSrc, /\[data-sidebar-drawer\] \.dsh-tavern-sidebar-about-bar,[^{]+\{\s*display: none;/)
+  assert.match(hostCss, /\[data-sidebar-drawer\] \.dsh-tavern-sidebar-about-link \{ display: none; \}/)
   assert.ok(builtClientSrc.includes('TAVERN_ABOUT_CREDITS'), 'rebuilt tavern-plugin/lib/client.js should include about-dialog module')
   assert.ok(builtClientSrc.includes('dsh-tavern-sidebar-about-bar'), 'rebuilt tavern-plugin/lib/client.js should include sidebar about entry')
 })

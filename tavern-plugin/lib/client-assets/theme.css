@@ -1434,11 +1434,11 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 /* Opaque on every skin: the surface tint is painted over an opaque base (see the card picker fix). */
 .fork-modal { display: flex; flex-direction: column; box-sizing: border-box; width: min(80vw, 1200px); height: 80vh; min-height: min(420px, 100%); max-width: 96vw; max-height: 100%; overflow: hidden; border: 1px solid var(--dsh-ui-border, var(--fork-hairline)); border-radius: var(--dsh-ui-radius-xl, 18px);
   background-color: Canvas; background-image: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface)), var(--dsh-ui-surface-lowest, var(--fork-surface))), linear-gradient(Canvas, Canvas);
-  color: var(--dsh-ui-text, var(--fork-ink)); box-shadow: var(--dsh-ui-shadow-lg); font: 13px/1.5 var(--dsh-ui-font-sans, var(--fork-font-ui)); outline: none; animation: fork-modal-in 200ms var(--fork-ease); }
+  color: var(--dsh-ui-text, var(--fork-ink)); box-shadow: var(--dsh-ui-shadow-lg); font: 13px/1.5 var(--dsh-ui-font-sans, var(--fork-font-ui)); outline: none; animation: fork-modal-in 240ms var(--dsh-motion-glide, var(--fork-ease)); }
 :is(body[data-ds-dark-theme], :root[data-dsh-color-scheme="dark"]) .fork-modal { color-scheme: dark; }
 .fork-modal-backdrop[data-leaving="true"] > .fork-modal { animation: fork-modal-out 140ms var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
-@keyframes fork-modal-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
-@keyframes fork-modal-out { to { opacity: 0; transform: translateY(6px) scale(.985); } }
+@keyframes fork-modal-in { from { opacity: 0; transform: translateY(6px) scale(.993); } }
+@keyframes fork-modal-out { to { opacity: 0; transform: translateY(4px) scale(.993); } }
 :root[data-dsh-motion="reduced"] .fork-modal-backdrop::before,
 :root[data-dsh-motion="reduced"] .fork-modal { animation: none; }
 .fork-modal-head { display: flex; flex: none; align-items: center; gap: var(--dsh-ui-space-2, 8px); min-width: 0; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--dsh-ui-border, var(--fork-hairline)); }
@@ -1980,7 +1980,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-modal-scrim[data-leaving="true"]::before { animation: fork-modal-fade-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 /* a dialog that takes focus itself never shows a ring for it. */
 .ap-modal:focus, .ap-modal:focus-visible { outline: none; }
-.ap-modal { width: min(720px,100%); max-height: calc(100dvh - 32px - var(--fork-safe-top, 0px)); overflow: auto; padding: 22px 24px; border: 1px solid var(--dsh-ui-border, var(--ap-border-strong)); border-radius: var(--dsh-ui-radius-xl, 18px); background: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface, transparent)), var(--dsh-ui-surface-lowest, var(--fork-surface, transparent))), Canvas; color: var(--dsh-ui-text, var(--fork-ink)); box-shadow: var(--dsh-ui-shadow-lg); animation: fork-modal-in 180ms var(--fork-ease); }
+.ap-modal { width: min(720px,100%); max-height: calc(100dvh - 32px - var(--fork-safe-top, 0px)); overflow: auto; padding: 22px 24px; border: 1px solid var(--dsh-ui-border, var(--ap-border-strong)); border-radius: var(--dsh-ui-radius-xl, 18px); background: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface, transparent)), var(--dsh-ui-surface-lowest, var(--fork-surface, transparent))), Canvas; color: var(--dsh-ui-text, var(--fork-ink)); box-shadow: var(--dsh-ui-shadow-lg); animation: fork-modal-in 220ms var(--dsh-motion-glide, var(--fork-ease)); }
 .ap-modal-scrim[data-leaving="true"] > .ap-modal { animation: fork-modal-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 :root[data-dsh-motion="reduced"] .ap-modal-scrim::before,
 :root[data-dsh-motion="reduced"] .ap-modal { animation: none; }
@@ -2089,7 +2089,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 @keyframes dsh-pop-in-up { from { opacity: 0; transform: translate3d(0, 4px, 0) scale(.97); } to { opacity: 1; transform: none; } }
 .ap-popover { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; width: max-content; max-width: min(340px, 86vw); max-height: 320px; overflow: auto; padding: 4px;
   border: .5px solid var(--ap-border-strong); border-radius: 10px; background: var(--fk-current-bgSolid, Canvas); color: var(--fk-current-fg, CanvasText); box-shadow: var(--fk-current-shadow); }
-.ap-popover[data-pop-open="true"] { transform-origin: top center; animation: dsh-pop-in-down 140ms var(--fork-ease); }
+.ap-popover[data-pop-open="true"] { transform-origin: top center; animation: dsh-pop-in-down 185ms var(--dsh-motion-glide, var(--fork-ease)); }
 .ap-popover[data-pop-open="true"][data-placement="top"] { transform-origin: bottom center; animation-name: dsh-pop-in-up; }
 :root[data-dsh-motion="reduced"] .ap-popover[data-pop-open="true"] { animation: none; }
 .ap-ui .ap-menu-item { display: flex; justify-content: flex-start; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; font-size: var(--fork-fs-body); }
@@ -5346,8 +5346,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .fork-inline-pop[data-floating] { z-index: var(--fk-z-inline); right: auto; bottom: auto; }
 .fork-inline-pop[data-pop-state="entering"] { opacity: 0; transform: translate3d(0, -4px, 0) scale(.97); transform-origin: top center; }
 .fork-inline-pop[data-pop-state="entering"][data-up="true"] { transform: translate3d(0, 4px, 0) scale(.97); transform-origin: bottom center; }
-.fork-inline-pop[data-pop-state="open"] { opacity: 1; transform: none; transition: opacity var(--dsh-motion-dur-instant, 120ms) var(--fork-ease), transform var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
-.fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"] { transition: transform var(--dsh-motion-dur-fast, 160ms) var(--fork-ease); }
+.fork-inline-pop[data-pop-state="open"] { opacity: 1; transform: none; transition: opacity var(--dsh-motion-dur-instant, 120ms) var(--fork-ease), transform 185ms var(--dsh-motion-glide, var(--fork-ease)); }
+.fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"] { transition: transform 185ms var(--dsh-motion-glide, var(--fork-ease)); }
 .fork-inline-trigger[aria-expanded="true"] > .fork-inline-glyph[data-glyph="chevDown"] { transform: rotate(180deg); }
 :root[data-dsh-motion="reduced"] .fork-inline-pop[data-pop-state] { opacity: 1; transform: none; transition: none; }
 :root[data-dsh-motion="reduced"] .fork-inline-trigger > .fork-inline-glyph[data-glyph="chevDown"] { transition: none; }

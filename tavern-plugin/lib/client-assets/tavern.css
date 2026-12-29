@@ -101,6 +101,7 @@
   --dsh-motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dsh-motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
   --dsh-motion-ease-inout: cubic-bezier(0.32, 0.72, 0, 1);
+  --dsh-motion-glide: cubic-bezier(.24, .68, .22, 1);
   --dsh-motion-ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.1);
   --dsh-tavern-font-display: var(--dsh-ui-font-serif);
   --dsh-tavern-font-sans: var(--dsh-ui-font-sans);
@@ -5114,10 +5115,10 @@ body :is(.ap-ui.dsh-card-detail) button.dsh-tavern-card-tagline { display: inlin
     background: var(--dsh-ui-accent, var(--dsh-tavern-accent));
   }
   [data-sliding-animate="true"] > .dsh-sliding-indicator.is-pill:not([data-instant="true"]) {
-    transition: transform var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out), width var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out), height var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out);
+    transition: transform 250ms var(--dsh-motion-glide), width 250ms var(--dsh-motion-glide), height 250ms var(--dsh-motion-glide);
   }
   [data-sliding-animate="true"] > .dsh-sliding-indicator.is-underline:not([data-instant="true"]) {
-    transition: transform var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out);
+    transition: transform 250ms var(--dsh-motion-glide);
   }
 
   body.dsh-tavern-shell-active [data-conversation-tabs] {

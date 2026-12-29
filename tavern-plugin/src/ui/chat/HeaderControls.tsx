@@ -16,6 +16,7 @@ export function HeaderSettingsDialogUi({
   return (
     <TavernUiRoot>
       <Dialog
+        className="dt-dialog"
         open={open}
         onClose={onClose}
         title={t('conversationHeader.bf9ec4de', '顶栏设置')}

@@ -574,3 +574,36 @@ test('性能回归：无同步 offsetWidth 重排，style/非主题类变更不�
   assert.equal(result.navScanDelta, 0, '正文流插入节点不应触发设置导航 _navList 扫描')
   assert.equal(result.dockReady, 'ready')
 })
+
+test('轻按仅改变图标，菜单定位不移动，弹窗淡入与减弱动效互斥', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.setContent(`<button class="dsh-tavern-start-card" style="width:140px;height:48px">
+    <span class="dsh-tavern-start-icon" style="display:inline-block">☆</span> 打开
+    </button><main></main>`)
+  await page.addStyleTag({ content: read('tavern-plugin/src/ui/motion.css') })
+  const button = page.locator('button')
+  const box = await button.boundingBox()
+  await page.mouse.move(box.x + 12, box.y + 12)
+  await page.mouse.down()
+  const press = await page.evaluate(async () => {
+    const icon = document.querySelector('.dsh-tavern-start-icon')
+    await Promise.all(icon.getAnimations().map(a => a.finished))
+    return getComputedStyle(icon).scale
+  })
+  assert.equal(press, '0.91')
+  assert.deepEqual(await button.boundingBox(), box)
+  await page.mouse.up()
+  const enter = () => page.evaluate(() => {
+    document.querySelector('main').innerHTML = '<div role="dialog" class="dt-dialog">确认</div><div class="dt-menu-popover">菜单</div>'
+    return [...document.querySelectorAll('main > div')].map(el =>
+      el.getAnimations().map(a => a.transitionProperty).sort())
+  })
+  assert.deepEqual(await enter(), [['opacity', 'translate'], ['opacity']])
+  await page.evaluate(() => { document.documentElement.dataset.dshMotion = 'reduced' })
+  assert.deepEqual(await enter(), [[], []])
+  await page.mouse.down()
+  assert.equal(await page.locator('span').evaluate(el => getComputedStyle(el).scale), 'none')
+  await page.mouse.up()
+})

@@ -29,7 +29,7 @@ export function CardPasswordDialogUi({ options = {}, onFinish }: { options?: any
     if (!password) { setError(t('cardPassword.713b7382', '请输入密码')); field.current?.focus(); return }
     onFinish(password)
   }
-  return <Dialog open title={options.confirm ? t('cardPassword.1460549c', '设置人物卡密码') : t('cardPassword.bc1190ed', '输入人物卡密码')}
+  return <Dialog className="dt-dialog" open title={options.confirm ? t('cardPassword.1460549c', '设置人物卡密码') : t('cardPassword.bc1190ed', '输入人物卡密码')}
     closeLabel={t('common.6c14bd7f', '关闭')} onClose={() => onFinish(null)}
     footer={<Inline gap={8} justify="end"><Button onClick={() => onFinish(null)}>{t('common.4d0b4688', '取消')}</Button><Button variant="primary" onClick={submit}>{options.action || (options.confirm ? t('cardPassword.a62520e0', '加密并下载') : t('cardPassword.7d441025', '解锁并导入'))}</Button></Inline>}>
     <Stack gap={12}>
@@ -78,7 +78,7 @@ export function beginCardImportProgressViaUi(ReactDOMClient: any, name: string, 
   if (!mounted) return { update: () => {}, close: () => {} }
   let status = t('common.420096b1', '正在准备导入…'), closed = false
   function render() {
-    mounted!.root.render(<TavernUiRoot><Dialog open closable={false} size="sm" onClose={() => {}} title={options.title || t('cardPassword.dd26f63d', '正在导入人物卡')}>
+    mounted!.root.render(<TavernUiRoot><Dialog className="dt-dialog" open closable={false} size="sm" onClose={() => {}} title={options.title || t('cardPassword.dd26f63d', '正在导入人物卡')}>
       <Stack gap={12}><Text as="div" style={{ overflowWrap: 'anywhere' }}>{name}</Text><Inline gap={12} align="center"><Spinner size={24} /><Text as="div" role="status" aria-live="polite">{status}</Text></Inline><Text as="div">{t('cardPassword.7492cdf7', '大卡包可能需要一会儿，请保持页面打开。')}</Text></Stack>
     </Dialog></TavernUiRoot>)
   }
@@ -109,7 +109,7 @@ export function CardUpdateDialogUi(p: any) {
     if (runtime?.reloaded?.length) notes.push(t('cardUpdateDialog.1e26862f', '卡内插件已重新加载。界面仍显示旧版时，可刷新当前页面。'))
     if (runtime?.restartRequired?.length) notes.push(t('cardUpdateDialog.caa39577', '这些插件未能重新加载，请重启 DSH：' + runtime.restartRequired.join('、'), { p0: runtime.restartRequired.join('、') }))
     const resultText = p.result.status === 'partial' ? t('cardUpdateDialog.70c637c6', ' 已更新，素材未完整导入') : version ? t('cardUpdateDialog.dff18b5b', ' 已更新到 ' + version, { p0: version }) : t('cardUpdateDialog.0ac139f9', ' 已更新')
-    return <TavernUiRoot><Dialog open title={title} closeLabel={t('common.6c14bd7f', '关闭')} closable={!p.busy} onClose={close} footer={<Inline gap={8} justify="end">
+    return <TavernUiRoot><Dialog className="dt-dialog" open title={title} closeLabel={t('common.6c14bd7f', '关闭')} closable={!p.busy} onClose={close} footer={<Inline gap={8} justify="end">
       {p.result.updateId && p.revert ? <Button disabled={p.busy} onClick={p.revert}>{p.busy ? t('cardUpdateDialog.adfaf420', '正在撤回…') : t('cardUpdateDialog.f16418c4', '撤回')}</Button> : null}
       {runtime?.reloaded?.length ? <Button disabled={p.busy} onClick={() => window.location.reload()}>{t('cardUpdateDialog.5a5a7a89', '刷新页面')}</Button> : null}
       <Button variant="primary" disabled={p.busy} onClick={p.close}>{t('common.33246f6a', '完成')}</Button>
@@ -123,7 +123,7 @@ export function CardUpdateDialogUi(p: any) {
   const confirmLabel = importing ? t('transfer.de6433b7', '确认导入') : t('cardUpdateDialog.91b82db8', '确认更新')
   const buttonLabel = p.busy ? (importing ? t('common.cd74f096', '正在导入…') : t('common.30ea1651', '正在更新…')) : packNotices.length ? (importing ? t('cardUpdateDialog.f4ebbd0d', '仍然导入') : t('cardUpdateDialog.cc5d40f2', '仍然更新')) : scriptPacks.length ? confirmLabel : importing ? t('common.60e2bcad', '导入') : t('common.d9db02d0', '更新')
   const PackList = p.PackList
-  return <TavernUiRoot><Dialog open title={title} closeLabel={t('common.6c14bd7f', '关闭')} closable={!p.busy} onClose={close} footer={<Inline gap={8} justify="end"><Button disabled={p.busy} onClick={p.close}>{t('common.4d0b4688', '取消')}</Button><Button variant="primary" disabled={p.busy || !p.ready} onClick={p.replace}>{buttonLabel}</Button></Inline>}>
+  return <TavernUiRoot><Dialog className="dt-dialog" open title={title} closeLabel={t('common.6c14bd7f', '关闭')} closable={!p.busy} onClose={close} footer={<Inline gap={8} justify="end"><Button disabled={p.busy} onClick={p.close}>{t('common.4d0b4688', '取消')}</Button><Button variant="primary" disabled={p.busy || !p.ready} onClick={p.replace}>{buttonLabel}</Button></Inline>}>
     <Stack gap={12}>
       <UpdateCard p={p} importing={importing} incoming={incoming} />
       {request ? <div><Text>{t('common.c63f79e6', '来源')}</Text> <Text as="code">{request.source || t('cardUpdateDialog.3b2f6257', '这张卡的脚本')}</Text> <Text>{t('cardUpdateDialog.be8d291f', '会改动')}</Text><ul>{request.changes.map((change: any, i: number) => <li key={i}>{change}</li>)}</ul></div> : null}

@@ -80,6 +80,7 @@ export function TavernAboutModalUi(props: Props & { open: boolean; onClose: () =
   return (
     <TavernUiRoot>
       <Dialog
+        className="dt-dialog"
         open={props.open}
         onClose={props.onClose}
         size="lg"

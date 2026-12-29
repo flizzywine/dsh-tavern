@@ -193,6 +193,7 @@ export function CardMemoryTabUi(p: CardMemoryUiProps) {
 
         {p.draft ? (
           <Dialog
+            className="dt-dialog"
             open
             size="md"
             title={t('cardMemory.editExperience', '编辑改卡经验')}

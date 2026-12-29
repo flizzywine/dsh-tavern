@@ -3,6 +3,7 @@
 // ctx.sidebarRight.mounted is a store of the on-screen session - the panel restored expanded at 375 px collapses by itself, so
 // the opening floor's 「回到舞台」 under it takes the press; a panel the player opens with a tap stays open.
 import test from 'node:test'
+import vm from 'node:vm'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {chromium} from 'playwright'
@@ -84,6 +85,31 @@ test('a desktop window narrowed to 375px without a reload folds the open panel, 
   assert.equal(await page.$('[data-sidebar-right-open]'),null,'the panel the player closed stays closed')
   assert.deepEqual(errors,[])
 })
+test('抽屉跟手区线性，边界阻力渐增，松手快慢决定阻尼曲线且无过冲', () => {
+  const { tavernDrawerTravel: travel, tavernDrawerRelease: release } = vm.runInNewContext(
+    start.slice(start.indexOf('function tavernDrawerTravel'), start.indexOf('function installTavernPhonePanelSwipe')) +
+    ';({tavernDrawerTravel, tavernDrawerRelease})')
+  for (const width of [360, 430, 768]) {
+    assert.equal(travel(-10, width), 0)
+    assert.equal(travel(0.75 * width, width), 0.75 * width)
+    assert.ok(travel(width, width) < width)
+    assert.ok(travel(width, width) > 0.90 * width)
+    assert.ok(travel(width + 10, width) - travel(width, width) < travel(width * 0.8 + 10, width) - width * 0.8)
+  }
+  const slow = release(240, 0, true), fast = release(240, 1.8, true)
+  assert.ok(fast.duration < slow.duration && release(40, 0, true).duration < slow.duration)
+  assert.match(release(200, 1, false).easing, /^cubic-bezier/)
+  const samples = curve => curve.easing.slice(7, -1).split(',').map(Number)
+  assert.ok(samples(fast)[1] > samples(slow)[1])
+  for (const curve of [slow, fast, release(8, 3, true)]) {
+    const x = samples(curve)
+    assert.equal(x[0], 0)
+    assert.equal(x.at(-1), 1)
+    assert.ok(x.every((v, i) => i === 0 || v >= x[i - 1]))
+    assert.ok(x.at(-1) - x.at(-2) < 0.001)
+  }
+})
+
 test('右栏纵向滚动不测量祖先，横滑按帧跟手，取消或关闭时从当前位置过渡', async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
@@ -118,6 +144,7 @@ test('右栏纵向滚动不测量祖先，横滑按帧跟手，取消或关闭�
     const drag = getComputedStyle(layer).transform
     fire('pointercancel', 104, 150)
     const cancelled = getComputedStyle(layer).transitionDuration
+    const easing = getComputedStyle(layer).transitionTimingFunction
     await Promise.all(layer.getAnimations().map(a => a.finished))
     fire('pointerdown', 20, 150)
     fire('pointermove', 140, 150)
@@ -132,19 +159,25 @@ test('右栏纵向滚动不测量祖先，横滑按帧跟手，取消或关闭�
     const start = layer.getBoundingClientRect().left
     fire('pointerup', 140, 150)
     const release = layer.getBoundingClientRect().left
+    const timing = getComputedStyle(layer)
+    const exit = [timing.transitionDuration, timing.transitionDelay, timing.transitionTimingFunction]
     await Promise.all(layer.getAnimations().map(a => a.finished))
     const hidden = getComputedStyle(layer).visibility
     document.documentElement.dataset.dshMotion = 'reduced'
     panel.setAttribute('data-sidebar-right-open', '')
     const reduced = getComputedStyle(layer).transitionDuration
     stop()
-    return { verticalReads, before, drag, cancelled, reversed, start, release, hidden, reduced, scroll: list.scrollTop }
+    return { verticalReads, before, drag, cancelled, easing, exit, reversed, start, release, hidden, reduced, scroll: list.scrollTop }
   })
   assert.equal(metrics.reversed, true)
   assert.equal(metrics.verticalReads, 0)
   assert.equal(metrics.before, '')
   assert.match(metrics.drag, /, 84, 0\)$/)
-  assert.match(metrics.cancelled, /0.22s/)
+  assert.equal(parseFloat(metrics.cancelled), 0.237)
+  assert.match(metrics.easing, /^linear\(/)
+  assert.match(metrics.exit[2], /^linear\(/)
+  assert.equal(parseFloat(metrics.exit[0]), parseFloat(metrics.exit[1].split(',')[1]), '完全滑出后再隐藏')
+  assert.ok(parseFloat(metrics.exit[0]) > 0.2)
   assert.ok(Math.abs(metrics.release - metrics.start) < 2)
   assert.equal(metrics.hidden, 'hidden')
   assert.equal(metrics.reduced, '0s')

@@ -638,6 +638,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
       </div>
       {(selected || deleting) && (
         <Dialog
+          className="dt-dialog"
           open
           title={deleting ? (selected ? '永久删除会话？' : '永久删除所选会话？') : t('重命名')}
           closeLabel={t('关闭')}

@@ -107,7 +107,9 @@ test('Windows Desktop keeps dialogs out of fullscreen while ImageViewer still en
   const page = await browser.newPage({viewport: {width: 1024, height: 768}})
   const errors = []; page.on('pageerror', e => errors.push(e.message))
   await page.setContent('<!doctype html><html data-windows-titlebar><body style="margin:0"><div id="app"></div></body></html>')
-  await page.addScriptTag({content: bundle + `
+  await page.addScriptTag({ content: bundle })
+  await installWorkbenchUi(page)
+  await page.addScriptTag({content: `
     const React = modules.react, ReactDOM = modules['react-dom'];
     const h = React.createElement;
     const createRoot = modules['react-dom/client'].createRoot;

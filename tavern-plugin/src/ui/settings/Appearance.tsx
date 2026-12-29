@@ -27,6 +27,7 @@ import {
 import css from './Appearance.css'
 import startCss from '../directory/StartMenu.css'
 import chatCss from '../chat/chat.css'
+import motionCss from '../motion.css'
 
 function useAppearance() {
   const [value, set] = useState(readAppearance)
@@ -73,7 +74,7 @@ export function AppearanceRuntime() {
   // Only Tavern tokens reach body-level portals. Never switch the host's theme or its --dsw-* variables.
   return (
     <>
-      <style>{startCss + chatCss + css + preview}</style>
+      <style>{startCss + chatCss + css + preview + motionCss}</style>
       <style>{readingCss(value)}</style>
       <style data-tavern-appearance={theme}>
         {theme === 'default'
@@ -212,7 +213,7 @@ export function AppearancePage() {
 
 export function AppearanceDialog({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog open title="外观与主题" closeLabel="关闭" onClose={onClose}>
+    <Dialog className="dt-dialog" open title="外观与主题" closeLabel="关闭" onClose={onClose}>
       <AppearanceControls />
     </Dialog>
   )
