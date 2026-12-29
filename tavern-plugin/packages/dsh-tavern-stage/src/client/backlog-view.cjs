@@ -641,7 +641,9 @@ function GalBacklog(props) {
     const barRef = React.useRef(null);
     const barDrag = React.useRef(null);
     const following = React.useRef(true);
-    function keepPlace(box) { following.current = box.scrollTop + box.clientHeight >= box.scrollHeight - 2; }
+    // Use the same tolerance when pinning: writing scrollTop within it cancels a small native scroll up.
+    function isAtEnd(box) { return box.scrollTop + box.clientHeight >= box.scrollHeight - 2; }
+    function keepPlace(box) { following.current = isAtEnd(box); }
     function startBarDrag(event) {
         const bar = event.currentTarget, thumb = bar.firstElementChild;
         if (props.leaving || barDrag.current || event.pointerType !== "mouse" || event.button !== 0 || event.target !== thumb) return;
@@ -752,7 +754,7 @@ function GalBacklog(props) {
             // The spacers take the measured heights; at the end the list then lands on the end again.
             if (atEnd) pendingEnd.current = true;
             redraw(n => n + 1);
-        } else if (atEnd && box.scrollTop + box.clientHeight < box.scrollHeight - 1) {
+        } else if (atEnd && !isAtEnd(box)) {
             // a new row (or one grown) at the end, read where the reader follows it
             box.scrollTop = box.scrollHeight; keepPlace(box); readViewport();
         } else if (pendingFocus.current != null) {
