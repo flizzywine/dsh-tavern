@@ -15,6 +15,11 @@ export async function createHelperWorldbookHost(embedded = false, multiple = fal
   const card = { name: '测试角色', first_mes: '你来到镇上的旅店。', ...(embedded ? { character_book: book } : {}) }
   const json = async name => JSON.parse(await readFile(join(directory, name), 'utf8'))
   const save = async (name, value) => writeFile(join(directory, name), JSON.stringify(value))
+  const cardPaths = ['card.json']
+  for (const [path, additionalCard] of Object.entries(hooks.additionalCards ?? {})) {
+    await save(path, additionalCard)
+    cardPaths.push(path)
+  }
   await save('extra.json', { name: '附加书', entries: { 7: { uid: 7, comment: '附加条目', content: '附加正文', key: ['附加'], disable: false } } })
   await save('book.json', book)
   await save('card.json', card)
@@ -31,7 +36,7 @@ export async function createHelperWorldbookHost(embedded = false, multiple = fal
     ] }
     : embedded ? { kind: 'default' } : { kind: 'standalone', path: 'book.json', available: true }
   const library = createWorldBookLibrary({
-    normalizePath(path) { if (!['card.json', ...standalonePaths].includes(path)) throw Error('fixture path'); return path },
+    normalizePath(path) { if (![...cardPaths, ...standalonePaths].includes(path)) throw Error('fixture path'); return path },
     resources: {
       ...(hooks.withMetadata && { metadata: async path => ({ updatedAt: (await stat(join(directory, path))).mtimeMs }) }),
       readText: path => readFile(join(directory, path), 'utf8'), write: async (path, text) => {
@@ -55,7 +60,7 @@ export async function createHelperWorldbookHost(embedded = false, multiple = fal
       },
       list: async kind => kind === 'worldbook' ? standalonePaths : [],
     },
-      cards: { read: () => json('card.json'), listPaths: async () => ['card.json'], update: async (_path, patch) => { resourceWrites.push('card.json'); return save('card.json', { ...await json('card.json'), ...patch }) } },
+    cards: { read: json, listPaths: async () => cardPaths, update: async (path, patch) => { resourceWrites.push(path); return save(path, { ...await json(path), ...patch }) } },
     renameStandalone: async (path, name) => {
       await rename(join(directory, path), join(directory, name))
       return { oldPath: path, path: name }

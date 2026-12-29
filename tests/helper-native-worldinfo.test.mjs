@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { pauseWorldbookWrite } from './fixtures/worldbook-write-control.mjs'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
+import { createTemplateHandlers } from '../tavern-plugin/lib/rpc/template.js'
 import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
 import { createHelperWorldbookHost } from './fixtures/helper-worldbook-host.mjs'
 
@@ -425,6 +426,83 @@ test('Helper resolves a named auxiliary book separately from the merged current 
   assert.deepEqual(contents((await read('current')).worldbook), ['旧正文', '更新副书'])
   assert.deepEqual(contents((await read('附加书')).worldbook), ['更新副书'])
   assert.deepEqual(Array.from(await win.getWorldbook('附加书'), entry => entry.content), ['更新副书'])
+})
+
+async function crossCardWorldbookHost(t) {
+  const source = { kind: 'card', cardPath: 'other-card.json' }
+  const host = await createHelperWorldbookHost(true, true, { additionalCards: {
+    [source.cardPath]: { name: '另一角色', character_book: { name: '内嵌副书', entries: [
+      { id: 7, content: '内嵌副书正文', keys: ['内嵌'], enabled: true },
+    ] } },
+  } })
+  t.after(host.cleanup)
+  const sources = [{ kind: 'card', cardPath: 'card.json' }, source, { kind: 'standalone', path: 'extra.json' }]
+  await host.library.setBindings('card.json', sources)
+  const rpc = createTemplateHandlers({ tavernScriptHostAdapter: host.adapter })
+  return { ...host, source, sources, rpc,
+    readNamed: (name, knownVersion) => rpc.getTavernHelperWorldbook({ sessionId: 'audit', name, knownVersion }),
+  }
+}
+
+test('Helper RPC reads a cross-card embedded auxiliary independently of the merged book', async t => {
+  const host = await crossCardWorldbookHost(t)
+  await writeFile(join(host.directory, 'book.json'), JSON.stringify({ ...await host.readExtra(), name: '未绑定书' }))
+  const { window: win } = connectRun(host)
+  const contents = book => book.entries.map(entry => entry.content).sort()
+  const primary = await host.readNamed('审计书')
+  assert.deepEqual(primary, await host.readNamed('current'))
+  assert.deepEqual(contents(primary.worldbook), ['内嵌副书正文', '旧正文', '附加正文'])
+  const binding = await host.adapter.readCharacterWorldbooks('audit')
+  assert.equal(binding.primary, '审计书')
+  assert.deepEqual(binding.additional, ['内嵌副书', '附加书'])
+  const standalone = await host.readNamed('附加书')
+  assert.equal(standalone.named, true)
+  assert.deepEqual(contents(standalone.worldbook), ['附加正文'])
+  const st = await host.rpc.loadTavernWorldInfo({ sessionId: 'audit', name: '内嵌副书' })
+  assert.equal(st.worldInfo.entries[7].content, '内嵌副书正文')
+  const embedded = await host.readNamed('内嵌副书')
+  assert.equal(embedded.named, true)
+  assert.deepEqual(contents(embedded.worldbook), ['内嵌副书正文'])
+  assert.deepEqual(Array.from(await win.getWorldbook('内嵌副书'), entry => entry.content), ['内嵌副书正文'])
+  const { version } = embedded.worldbook
+  assert.deepEqual(await host.readNamed('内嵌副书', version), {
+    named: true, worldbook: { name: '内嵌副书', version, unchanged: true },
+  })
+  await assert.rejects(host.readNamed('未绑定书'), { code: 'WORLDBOOK_NOT_BOUND' })
+
+  host.chat._storageRevision = 1
+  const cardSnapshot = await host.readCard()
+  host.chat.cardDefinitionSnapshot = structuredClone(cardSnapshot)
+  const write = version => host.rpc.patchTavernHelperWorldbook({ sessionId: 'audit', name: '内嵌副书', patch: {
+    version, upserts: [{ ...embedded.worldbook.entries[0], content: '更新内嵌副书' }],
+  } })
+  await assert.rejects(write(primary.worldbook.version), /重新读取/)
+  await write(version)
+  await assert.rejects(write(version), /重新读取/)
+  assert.deepEqual(host.resourceWrites, [host.source.cardPath])
+  assert.deepEqual(host.writes, [])
+  assert.deepEqual(host.chat.cardDefinitionSnapshot, cardSnapshot)
+  assert.equal((await host.read()).entries[0].content, '旧正文')
+  assert.equal((await host.readExtra()).entries[7].content, '附加正文')
+  assert.equal((await host.library.get(host.source, { includeGeneration: true })).document.entries[0].content, '更新内嵌副书')
+  assert.deepEqual(contents((await host.readNamed('current', primary.worldbook.version)).worldbook), ['旧正文', '更新内嵌副书', '附加正文'])
+  assert.deepEqual(await host.readNamed('审计书'), await host.readNamed('current'))
+  assert.deepEqual(Array.from(await win.getWorldbook('内嵌副书'), entry => entry.content), ['更新内嵌副书'])
+})
+
+test('Helper keeps cross-card auxiliary lookup subject to unique names and v1 opening snapshots', async t => {
+  const host = await crossCardWorldbookHost(t)
+  const opening = await host.record()
+  await writeFile(join(host.directory, 'book.json'), JSON.stringify({ ...await host.readExtra(), name: '内嵌副书' }))
+  await host.library.setBindings('card.json', [...host.sources, { kind: 'standalone', path: 'book.json' }])
+  await assert.rejects(host.readNamed('内嵌副书'), /世界书名称不唯一/)
+  await host.library.setBindings('card.json', host.sources)
+  host.chat.openingWorldbookSnapshot = { version: 1, source: opening.source, document: opening.document }
+  await assert.rejects(host.readNamed('内嵌副书'), { code: 'WORLDBOOK_NOT_BOUND' })
+  await assert.rejects(host.readNamed('附加书'), { code: 'WORLDBOOK_NOT_BOUND' })
+  const snapshot = await host.readNamed('current')
+  assert.deepEqual(snapshot, await host.readNamed('审计书'))
+  assert.deepEqual(snapshot.worldbook.entries.map(entry => entry.content).sort(), ['内嵌副书正文', '旧正文', '附加正文'])
 })
 
 test('Helper rejects ambiguous auxiliary names in the live card binding', async t => {

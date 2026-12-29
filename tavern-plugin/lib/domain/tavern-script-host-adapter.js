@@ -736,12 +736,12 @@ export function createTavernScriptHostAdapter(options = {}) {
     const record = await options.worldBooks.bound(chat.cardPath, card, chat)
     if (record === null) throw Object.assign(new Error('当前人物卡没有绑定世界书'), { code: 'WORLDBOOK_NOT_BOUND' })
     if (name !== '' && name !== 'current' && name !== str(record.view.displayName)) {
-      // The merged name still selects the full book. A standalone auxiliary
+      // The merged name still selects the full book. A named auxiliary
       // has its own version and must bypass the merged write cache.
       if (allowNamedAuxiliary && !template && !chat.chatWorldbookSource && chat.openingWorldbookSnapshot?.version !== 1 && options.worldBooks.get) {
         const { binding } = await currentWorldbookBinding(chat, card)
         const source = binding?.kind === 'multiple' ? uniqueBoundWorldbookSource(binding, name) : undefined
-        if (source?.kind === 'standalone') {
+        if (source?.kind === 'standalone' || source?.kind === 'card') {
           const auxiliary = await options.worldBooks.get(source, { includeGeneration: true })
           return { chat, record: auxiliary, transaction, sessionId, named: true }
         }
@@ -846,6 +846,7 @@ export function createTavernScriptHostAdapter(options = {}) {
 
   function isPinnedWorldbook(resolved) {
     return !resolved.record.localChatId && resolved.record.source.kind === 'card'
+      && resolved.record.source.cardPath === resolved.chat.cardPath
       && resolved.chat.mode !== 'card' && Boolean(resolved.chat.cardDefinitionSnapshot)
   }
 
