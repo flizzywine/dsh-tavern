@@ -13,15 +13,34 @@ function jumpLatestAway(box, slack) {
 // Only chase late content while the reader still wants to go to the end.
 function jumpLatestScroll(box, done) {
     const interrupts = ["wheel", "touchstart", "pointerdown", "keydown", "beforematch"];
-    let finished = false, timer = 0;
+    let finished = false, timer = 0, extensions = 0;
+    let destination = box.scrollHeight - box.clientHeight;
+    function progressing(event) {
+        if (event.target !== box || finished) return;
+        // Older WebViews do not dispatch scrollend. Give a long native glide
+        // time to finish instead of cutting it off at a fixed deadline.
+        clearTimeout(timer);
+        timer = setTimeout(settle, 180);
+    }
     function cleanup() {
         finished = true;
         clearTimeout(timer);
         box.removeEventListener("scrollend", settle);
+        box.removeEventListener("scroll", progressing);
         for (const name of interrupts) box.removeEventListener(name, interrupt, true);
     }
     function settle(event) {
         if (finished || (event && event.target !== box)) return;
+        const end = box.scrollHeight - box.clientHeight;
+        // A streamed paragraph or a rising keyboard can move the destination
+        // mid-flight. Keep the same interrupt handlers for the short follow-up.
+        if (!reduced && typeof box.scrollTo === "function" && end > destination + JUMP_LATEST_SLACK
+            && end > box.scrollTop + JUMP_LATEST_SLACK && extensions < 2) {
+            destination = end;
+            extensions++;
+            glide();
+            return;
+        }
         cleanup();
         if (jumpLatestAway(box, 2)) box.scrollTop = box.scrollHeight;
         done(true);
@@ -40,9 +59,14 @@ function jumpLatestScroll(box, done) {
         return null;
     }
     box.addEventListener("scrollend", settle);
+    box.addEventListener("scroll", progressing, { passive: true });
     for (const name of interrupts) box.addEventListener(name, interrupt, { capture: true, passive: true });
-    timer = setTimeout(settle, 900);
-    box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+    function glide() {
+        clearTimeout(timer);
+        timer = setTimeout(settle, 900);
+        box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+    }
+    glide();
     return cleanup;
 }
 // box: the scrolling element (or null while unknown). Returns { away, jump }. While a jump glides the control stays

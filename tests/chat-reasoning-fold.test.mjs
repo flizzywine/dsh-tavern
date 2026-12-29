@@ -272,9 +272,12 @@ test('原生视图流式思维链自动跟随底部并允许上翻暂停', async
 
   scrollTop = 40
   await act(async () => { pre.dispatchEvent(new dom.window.Event('scroll')) })
+  let frames = 0
+  context.requestAnimationFrame = () => ++frames
   scrollHeight = 640
   await act(async () => root.render(React.createElement(TavernTurnReasoning, { turn: makeTurn('第一步思考\n增量内容\n更多内容'), streaming: true })))
   assert.equal(scrollTop, 40, '手动上翻后应保持在阅读位置')
+  assert.equal(frames, 0, '上翻阅读时不为后续增量预约滚动帧')
 })
 
 test('placement 6 (reasoning) 只影响思维链展示且保留 VM 隔离兜底', async () => {

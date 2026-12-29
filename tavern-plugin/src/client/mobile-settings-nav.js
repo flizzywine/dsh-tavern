@@ -105,10 +105,22 @@ function MobileSettingsControls({ panel, close, options, list, rows, active }) {
     }, [open, options]);
     React.useEffect(() => { setOpen(false); setDraft(null); setWarning(""); }, [active.id]);
 
+    // The host reuses one scroller across sections. Remember positions only
+    // during this dialog and leave external deep links to the host.
+    const positions = React.useRef(new Map());
+    const destination = React.useRef(null);
+    React.useLayoutEffect(() => {
+        const id = destination.current;
+        destination.current = null;
+        if (id !== active.id) return;
+        options.scrollTop = positions.current.get(id) || 0;
+    }, [active.id, options]);
+
     function select(row) {
         setOpen(false);
         if (row.id !== active.id) {
-            options.scrollTop = 0;
+            positions.current.set(active.id, options.scrollTop);
+            destination.current = row.id;
             row.button.click();
         }
     }

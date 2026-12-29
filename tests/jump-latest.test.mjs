@@ -63,3 +63,19 @@ test('长局滚动复用楼层索引，回到最新允许中断并遵守减少�
     await page.close()
   }
 })
+
+test('滑向最新时流式内容增长，接续滚动仍可立即打断', () => {
+  const glide = new Function(jump + ';return jumpLatestScroll')()
+  const moves = [], results = []
+  const box = Object.assign(new EventTarget(), { scrollHeight: 2000, clientHeight: 500, scrollTop: 100,
+    scrollTo(options) { moves.push(options) } })
+  glide(box, ok => results.push(ok))
+  box.scrollTop = 1500
+  box.scrollHeight += 450
+  box.dispatchEvent(new Event('scrollend'))
+  assert.deepEqual(moves.map(x => x.behavior), ['smooth', 'smooth'])
+  assert.equal(box.scrollTop, 1500)
+  box.dispatchEvent(new Event('touchstart'))
+  assert.deepEqual(results, [false])
+  assert.equal(moves.at(-1).behavior, 'instant')
+})

@@ -178,3 +178,22 @@ test('APK 设置铺满可视区，横屏、弹出键盘与打开全部目录时�
   await exit.tap()
   await panel.waitFor({ state: 'detached' })
 })
+
+test('手机设置返回之前的栏目时恢复各自阅读位置', async t => {
+  const page = await openSettings(t)
+  const options = page.locator('.host_options')
+  await options.evaluate(el => { el.style.cssText = 'height:300px;overflow:auto' })
+  const choose = async id => {
+    await page.locator('.dsh-settings-dock [data-section="' + id + '"]').tap()
+    await page.locator('.dsh-settings-dock [data-section="' + id + '"][aria-current="page"]').waitFor()
+  }
+  await choose('dream-skin')
+  await options.evaluate(el => { el.scrollTop = 360 })
+  await choose('models')
+  assert.equal(await options.evaluate(el => el.scrollTop), 0)
+  await options.evaluate(el => { el.scrollTop = 210 })
+  await choose('dream-skin')
+  assert.equal(await options.evaluate(el => el.scrollTop), 360)
+  await choose('models')
+  assert.equal(await options.evaluate(el => el.scrollTop), 210)
+})

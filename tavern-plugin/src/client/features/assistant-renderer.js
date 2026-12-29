@@ -835,7 +835,11 @@
 					const state = stateRef.current;
 					if (active && !state.prevActive) state.pinned = true;
 					state.prevActive = Boolean(active);
-					if (!text) return;
+					if (!text || !active || !state.pinned || detailsRef.current?.open === false) {
+						if (state.rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(state.rafId);
+						state.rafId = 0;
+						return;
+					}
 					if (typeof requestAnimationFrame !== "function") {
 						syncToBottom();
 						return;

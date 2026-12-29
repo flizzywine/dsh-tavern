@@ -45,12 +45,14 @@ function tavernFrameSizingHeight(config, width, available, measured) {
 // scrolling a message must not shrink its application or create a feedback loop.
 function observeTavernFrameSizing(host, frame, config, change) {
     let stopped = false, queued = null, ancestors = [], observer;
+    let previous = null, force = true, nearest = null;
     function update() {
         queued = null;
         if (stopped || !frame.isConnected || !frame.getClientRects().length) return;
         const viewport = host.visualViewport;
         let top = viewport?.offsetTop || 0, bottom = top + (viewport?.height || host.innerHeight);
         const next = [];
+        nearest = null;
         for (let node = frame.parentElement; node && node !== host.document.body; node = node.parentElement) {
             next.push(node);
             const style = host.getComputedStyle(node);
@@ -58,6 +60,7 @@ function observeTavernFrameSizing(host, frame, config, change) {
             // fits; using scrollHeight here would oscillate at the fit boundary.
             // Plain clipping wrappers are not available-height contracts.
             if (!/(auto|scroll)/.test(style.overflowY) && !node.hasAttribute("data-dsh-tavern-frame-viewport")) continue;
+            if (!nearest) nearest = node;
             const rect = node.getBoundingClientRect();
             top = Math.max(top, rect.top + node.clientTop + (parseFloat(style.paddingTop) || 0));
             bottom = Math.min(bottom, rect.top + node.clientTop + node.clientHeight - (parseFloat(style.paddingBottom) || 0));
@@ -68,25 +71,42 @@ function observeTavernFrameSizing(host, frame, config, change) {
         }
         const width = frame.getBoundingClientRect().width;
         const available = Math.max(48, bottom - top);
-        change({ width, available, height: tavernFrameSizingHeight(config, width, available, frame.clientHeight), reason: "container" });
+        const measured = frame.clientHeight;
+        const height = tavernFrameSizingHeight(config, width, available, measured);
+        if (!force && previous && previous.width === width && previous.available === available
+            && previous.height === height && previous.measured === measured) return;
+        force = false;
+        previous = { width, available, height, measured };
+        change({ width, available, height, reason: "container" });
     }
     function schedule() { if (!stopped && queued === null) queued = host.requestAnimationFrame(update); }
+    // Scrolling inside the nearest viewport moves its contents, not its
+    // bounds. Outer scrollers and the visual viewport can still move it.
+    function onScroll(event) {
+        const target = event.target;
+        if (target && target !== host && target !== host.document && target !== host.document.documentElement) {
+            if (target === nearest || !target.contains?.(frame)) return;
+        }
+        schedule();
+    }
+    // Reloaded frames need the current layout even if the box is unchanged.
+    function refresh() { force = true; schedule(); }
     if (typeof host.ResizeObserver === "function") { observer = new host.ResizeObserver(schedule); observer.observe(frame); }
     host.addEventListener("resize", schedule);
-    host.addEventListener("scroll", schedule, true);
+    host.addEventListener("scroll", onScroll, { capture: true, passive: true });
     host.visualViewport?.addEventListener("resize", schedule);
     host.visualViewport?.addEventListener("scroll", schedule);
-    frame.addEventListener("load", schedule);
+    frame.addEventListener("load", refresh);
     schedule();
-    return { schedule, stop() {
+    return { schedule: refresh, stop() {
         stopped = true;
         if (queued !== null) host.cancelAnimationFrame(queued);
         observer?.disconnect();
         host.removeEventListener("resize", schedule);
-        host.removeEventListener("scroll", schedule, true);
+        host.removeEventListener("scroll", onScroll, true);
         host.visualViewport?.removeEventListener("resize", schedule);
         host.visualViewport?.removeEventListener("scroll", schedule);
-        frame.removeEventListener("load", schedule);
+        frame.removeEventListener("load", refresh);
     } };
 }
 

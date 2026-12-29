@@ -718,7 +718,11 @@
 					const state = scrollStateRef.current;
 					if (live && !state.prevActive) state.pinned = true;
 					state.prevActive = live;
-					if (!text) return;
+					if (!text || !live || !state.pinned || detailsRef.current?.open === false) {
+						if (state.rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(state.rafId);
+						state.rafId = 0;
+						return;
+					}
 					if (typeof requestAnimationFrame !== "function") {
 						syncToBottom();
 						return;
