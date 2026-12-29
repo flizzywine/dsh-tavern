@@ -397,7 +397,6 @@ export function createFailedTurnCleaner({
 }
 
 export function createRegenerationFrameCache({
-  pluginBodyGeneration,
   readTavernSettings,
   resolveChatRuntimePreset,
   playWorldbooks,
@@ -409,7 +408,6 @@ export function createRegenerationFrameCache({
 }) {
   return async function prepareRegenerationFrameCache({ chat, card, turn, userText, target, targetAssistantIndex, regenerationChat }) {
     if (!chat || !card || !['story', 'script'].includes(chat.mode || 'story')) return null
-    if ((await pluginBodyGeneration.route(chat.sessionId)).mode.startsWith('plugin-')) return null
     const settings = await readTavernSettings()
     const preset = await resolveChatRuntimePreset({ ...chat }, { preview: true })
     const worldBook = await playWorldbooks.read(chat, card)

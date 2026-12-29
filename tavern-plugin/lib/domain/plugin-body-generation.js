@@ -8,7 +8,7 @@ import { inputAttachments } from './player-input-content.js'
 import { unansweredTailIndex } from './rollback-surface.js'
 import { bodyGenerationWorldbookResults } from './body-generation-worldbook.js'
 import { frameUserInput } from './agent-input-frame.js'
-import { STCONTEXT_BODY_PROVIDER, stcontextDefaultMode } from './body-generation-providers.js'
+import { HOST_BODY_ROUTE, STCONTEXT_BODY_PROVIDER, stcontextDefaultMode } from './body-generation-providers.js'
 import { restoreDiscardedRegeneration } from './regeneration-discard.js'
 
 export const BODY_GENERATION_PROMPT = [
@@ -38,6 +38,8 @@ function configuredBodyGeneration(settings) {
 }
 
 function frozenBodyGeneration(chat, turn) {
+  const candidate = chat?.regenInProgress && chat.regenRecovery?.candidateFrame
+  if (candidate?.kind === 'foreground') return candidate.source?.bodyGeneration ?? HOST_BODY_ROUTE
   const frames = Object.values(chat?.foregroundFrames || {})
   const frame = turn ? frames.findLast(item => Number(item.turn) === Number(turn)) : frames.findLast(item =>
     chat?.timeline?.operations?.[item.operationId]?.status === 'running')
@@ -47,30 +49,43 @@ function frozenBodyGeneration(chat, turn) {
 export function createPluginBodyGeneration({ chatForSession, routeChatForSession = chatForSession, readRevision, updateChat, settings, providers,
   isBackground = () => false, isWorldbookPath = () => false, regenerateWithProvider, writingPreparationFor }) {
   const tasks = new Map(), regenerations = new Map()
-  async function nextRoute(gameId, reason, signal) {
+  const foregroundRoutes = new WeakMap()
+  async function nextRoute(gameId, reason, signal, select = false) {
+    signal?.throwIfAborted()
     const current = await settings()
     const configured = configuredBodyGeneration(current)
     const control = await providers.controlRoute?.(gameId)
+    signal?.throwIfAborted()
     if (control) return { ...configured, ...control }
 
     const mode = stcontextDefaultMode(current)
-    const host = { mode: 'host', provider: '', hostRegex: false }
     if (mode === 'host') {
       if (!configured.mode.startsWith('plugin-')) return configured
       const provider = await providers.require(configured.provider, gameId).catch(() => null)
-      return provider ? configured : host
+      signal?.throwIfAborted()
+      if (!provider) return HOST_BODY_ROUTE
+      const enabled = select ? await providers.enabledForGame(provider, gameId, signal) : undefined
+      signal?.throwIfAborted()
+      if (enabled === false) return HOST_BODY_ROUTE
+      return enabled === true ? { ...configured, registration: provider.registration } : configured
     }
     // STcontext's prepare callback validates the selected preset and model without generating.
     // Keep the same snapshot for the operation once this route has been selected.
     const snapshot = await providers.prepare(STCONTEXT_BODY_PROVIDER, { gameId, reason, signal }).catch(() => null)
-    return snapshot ? { ...configured, mode, provider: STCONTEXT_BODY_PROVIDER, snapshot } : host
+    signal?.throwIfAborted()
+    return snapshot ? { ...configured, mode, provider: STCONTEXT_BODY_PROVIDER, snapshot } : HOST_BODY_ROUTE
   }
-  async function route(sessionId, turn) {
+  async function route(sessionId, turn, { select = false, signal } = {}) {
     const chat = await routeChatForSession(sessionId)
     if (!chat || !['story', 'script'].includes(chat.mode || 'story') || await writingPreparationFor?.(sessionId)) {
+      signal?.throwIfAborted()
       return { mode: 'host', provider: '' }
     }
-    return frozenBodyGeneration(chat, turn) ?? nextRoute(sessionId, 'normal')
+    signal?.throwIfAborted()
+    // A fresh send can follow a failed operation whose frame is still present.
+    // A native regeneration already has the route chosen by its owning attempt.
+    return ((!select || chat.regenInProgress) ? frozenBodyGeneration(chat, turn) : undefined)
+      ?? nextRoute(sessionId, 'normal', signal, select)
   }
   async function materialsFor(chat, turn) {
     const frame = findBodyRegenerationFrame(chat, turn)
@@ -127,7 +142,7 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
         return current
       }, { source: 'foreground.plugin-generation-start' })
       try {
-        const snapshot = selected.snapshot || await providers.prepare(selected.provider, { gameId: session.id, reason: 'normal', signal })
+        const snapshot = selected.snapshot || await providers.prepare(selected.provider, { gameId: session.id, reason: 'normal', signal, registration: selected.registration })
         await updateChat(chat.id, async current => {
           await validate(current)
           current.timeline.operations[operationId].bodyGeneration.snapshot = snapshot
@@ -165,15 +180,26 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
   }
   return {
     route,
+    select(sessionId, signal) {
+      if (!signal) return route(sessionId, undefined, { select: true })
+      // DSH shares the turn signal across system assembly, pre-step and model retries.
+      let attempt = foregroundRoutes.get(signal)
+      if (!attempt || attempt.sessionId !== sessionId) {
+        attempt = { sessionId, route: route(sessionId, undefined, { select: true, signal }) }
+        foregroundRoutes.set(signal, attempt)
+      }
+      return attempt.route
+    },
     async foregroundToolAvailable(sessionId) {
       const selected = await route(sessionId).catch(() => null)
       return selected?.mode === 'plugin-tool-call'
         && Boolean(await providers.require(selected.provider, sessionId).catch(() => null))
     },
-    async prepare(sessionId) {
-      const selected = await route(sessionId)
+    async prepare(sessionId, { selected, signal } = {}) {
+      selected ??= await route(sessionId)
       if (!selected.mode?.startsWith('plugin-') || selected.snapshot) return selected
-      return { ...selected, snapshot: await providers.prepare(selected.provider, { gameId: sessionId, reason: 'normal' }) }
+      const { registration, ...rest } = selected
+      return { ...rest, snapshot: await providers.prepare(selected.provider, { gameId: sessionId, reason: 'normal', signal, registration }) }
     },
     async direct(session, signal) {
       if (!session || isBackground(session.id)) return null
@@ -243,7 +269,7 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
         const writing = await writingPreparationFor?.(gameId)
         signal.throwIfAborted()
         if (writing) return null
-        const selected = await nextRoute(gameId, 'regenerate', signal)
+        const selected = await nextRoute(gameId, 'regenerate', signal, true)
         signal.throwIfAborted()
         if (!selected.mode?.startsWith('plugin-')) return null
         // A withdrawn reply is still the retry target. Check for an unanswered
@@ -253,10 +279,11 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
         if (unansweredTailIndex(restoreDiscardedRegeneration(chat)) >= 0) return null
         const provider = await providers.require(selected.provider, gameId)
         signal.throwIfAborted()
+        if (selected.registration && selected.registration !== provider.registration) throw error('正文生成插件已更换，请重新生成')
         return regenerateWithProvider({ gameId, signal, ...(expectedReply ? { expectedReply } : {}),
           onPhase: phase => { if (phase === 'committed') task.committed = true },
           providerId: selected.provider, hostRegex: selected.hostRegex,
-          prepare: input => selected.snapshot ?? providers.prepare(selected.provider, input),
+          prepare: input => selected.snapshot ?? providers.prepare(selected.provider, { ...input, registration: selected.registration }),
           guidance,
           validateProvider: async () => {
             if (await providers.require(selected.provider, gameId) !== provider) throw error('正文生成插件已更换，请重新生成')

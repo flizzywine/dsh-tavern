@@ -186,13 +186,36 @@ if (ctx.tavern.capabilities?.gameModeHandoff === 1) {
   `{ accepted: true, gameModeKey, engine: { pluginId, gameMode, version }, adapter: { contractVersion }, snapshotDigest, stateDigest, revision, currentRevision, slotIds, unsupportedFields }`。
 - `reserve({ gameId })`：在调用方准备 Opening 期间临时抑制前端 `dsh_tavern.gameMode` 自动 `create(null)`，返回释放函数，并在调用方插件卸载或 `initialize` 落盘后自动释放。
 
-## 正文生成器 `bodyGenerator({ name, title, prepare?, generate, controlInput? })`（第 7 版）
+## 正文生成器 `bodyGenerator({ name, title, prepare?, generate, controlInput?, enabledForGame? })`（第 7 版）
 
 检查 `ctx.tavern.capabilities?.bodyGeneration === 1` 后注册。一个生成器同时处理正常发送、最新正文重生成和最新失败输入重试。插件组织自己的上下文、调用 DSH 模型或独立子代理、解析响应，返回最终正文；宿主负责采用、保存、原生会话同步、版本通知和结算。注册返回清理函数，插件卸载自动撤销并取消运行中的回调。传入 `controlInput: true`（可检查 `capabilities.controlInput === 1`）时，该生成器在本局自动接管对话输入并走 `plugin-direct` 路由；同一局同时只允许一个生效的 `controlInput` 插件。
 
 生成器标识由宿主组成 `插件名:name`，仅允许当前游戏作用域内已启用的插件。全局插件可通过自己的面板设置默认生成器。STcontext 启用后，宿主会在生成前检查本局可用的预设和插件模型配置。配置就绪时默认由 STcontext 直接生成，停用或配置未就绪时由宿主生成。已有的生成方式和正则偏好可在「侧栏 → ＋ → 插件 → STcontext」调整。
 
 当 `ctx.tavern.capabilities?.bodyGenerationDefaults === 1` 时，全局插件可在自己的面板管理已注册生成器的默认设置。`await ctx.tavern.bodyGenerationDefaults({ name })` 返回 `{ mode, hostRegex }`。传入 `mode: 'plugin-direct' | 'plugin-tool-call'` 将本生成器设为默认，传入 `mode: 'host'` 则取消本生成器的默认选择。STcontext 会保留显式选择的宿主模式。设为默认时可同时传入布尔值 `hostRegex`，也可在本生成器已经是默认时单独更新它。更新从下一次生成操作生效。
+
+### 按局决定是否接管
+
+检查 `ctx.tavern.capabilities?.bodyGenerationEnabledForGame === 1` 后，可添加 `enabledForGame({ gameId, signal })`。只有当前全局默认且本局已启用的生成器会收到调用。`controlInput` 和 STcontext 的接管条件沿用各自的接口。
+
+- 回调只读取本局设置或卡片规则，可返回布尔值或其 Promise。返回 `true` 或省略回调时沿用默认生成方式。返回 `false`、非布尔值、抛错或超过 250 毫秒时，本次由宿主原生前台生成，使用本局允许的工具和提示词。异常和超时记录简短日志。
+- 每次发送或重生成尝试只判断一次，前台工具、请求材料和实际生成共用结果。撤回重发和重生成失败后再试会重新判断。同次模型请求自动重试沿用该结果，持久存档中已有的未答尾部仍由宿主补写。
+- 使用 `signal` 停止读取。宿主取消会结束本次操作，卸载、换代或者超时后的回调结果失效。回调只选择本次生成路线，全局设置、正文、变量与存档由各自的接口管理。生成已开始后的失败仍走现有失败流程。
+
+```js
+ctx.tavern.bodyGenerator({
+  name: 'my-writer',
+  ...(ctx.tavern.capabilities?.bodyGenerationEnabledForGame === 1 && {
+    async enabledForGame({ gameId, signal }) {
+      // readRules 是插件自己的只读 helper。
+      const rules = await readRules(gameId, signal)
+      signal.throwIfAborted()
+      return rules?.enabled === true && rules.valid === true
+    },
+  }),
+  generate,
+})
+```
 
 - **直接生成**：宿主准备人物、已激活世界书、输入和状态后直接调用插件；不额外请求前台模型。内部通过宿主工具完成原生回合收尾，插件无需调用该工具。
 - **前台检索后生成**：前台模型可以查询世界书，再调用宿主工具结束资料收集，宿主把成功查询结果加入材料并调用插件。该模式会产生额外的前台模型请求。

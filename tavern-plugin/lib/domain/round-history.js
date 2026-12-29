@@ -1,4 +1,5 @@
 import { projectPlayerContent } from './player-input-content.js'
+import { HOST_BODY_ROUTE } from './body-generation-providers.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
 import { canUndoRollback, canUndoRollbackForChat, restoreSurface, preflightSurfaceRestore, unchangedSinceRollback } from './surface-restoration.js'
 import { createRollbackProjection } from './rollback-projection.js'
@@ -83,6 +84,7 @@ async function candidateRegenerationFrame(chat, operationId, nativeTurn, storyTu
     : await prepareFrame({
       ...(replayAction ? { replayAction } : {}),
       ...(isObj(reuse?.arguments) ? reuse.arguments : {}),
+      bodyGeneration: HOST_BODY_ROUTE,
       sessionId: chat.sessionId, turn: nativeTurn, storyTurn, requestId: 'regeneration:' + operationId,
       userText: inputText, userContent: { role: 'user', content: [{ type: 'text', text: inputText }] },
       ...(priorScriptReference ? { priorScriptReference } : {}),

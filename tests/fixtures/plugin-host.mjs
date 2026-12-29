@@ -10,7 +10,7 @@ const { HostConnectionService } = await import(pathToFileURL(require.resolve('@d
 // Host adapters only: apply(), HTTP dispatch, storage, and projections stay real.
 // Call from an isolated child process with its own DSH_HOME.
 // provide: extra host services, set before any plugin applies (the real Cordis composition reads them once).
-export async function createPluginHost({ withTools = false, composition, config, provide = {} } = {}) {
+export async function createPluginHost({ withTools = false, composition, config, provide = {}, hooks } = {}) {
   globalThis.fetch = async () => new Response('/* test asset */', { headers: { 'content-type': 'text/css' } })
   const { apply } = await import('../../tavern-plugin/lib/index.js')
   const routes = new Map(), nativeRoutes = new Map(), events = new Set(), disposers = []
@@ -117,9 +117,19 @@ export async function createPluginHost({ withTools = false, composition, config,
           disposers.push(stop)
           return () => { const at = disposers.indexOf(stop); if (at >= 0) { disposers.splice(at, 1); stop() } }
         },
-        on(name) {
+        on(name, handler, options) {
           events.add(name)
-          return () => events.delete(name)
+          const handlers = hooks?.get(name) || []
+          if (hooks) {
+            if (options?.prepend) handlers.unshift(handler)
+            else handlers.push(handler)
+            hooks.set(name, handlers)
+          }
+          return () => {
+            events.delete(name)
+            const index = handlers.indexOf(handler)
+            if (index >= 0) handlers.splice(index, 1)
+          }
         },
         provide(name,value) {services.set(name,value);return () => {if(services.get(name)===value)services.delete(name)}}
       }
