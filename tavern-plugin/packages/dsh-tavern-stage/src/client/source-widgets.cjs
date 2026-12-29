@@ -1586,7 +1586,7 @@ function useWidgetStage(props) {
         let audio=audioEvents.current.get(item.key);
         if (!audio || audio.token!==eventToken) {context.arrival=(context.arrival || 0)+1;audio={token:eventToken,arrival:eventToken ? eventToken+'#'+context.arrival : eventToken,identity:item.identity,replay:replay ? item.source.current.id : null,fresh:Boolean(!suspended && (replay || entry.pending.some(event=>event.token===eventToken)))};audioEvents.current.set(item.key,audio);}
         if (suspended || props.skipping || audio.identity!==item.identity) audio.fresh=false;
-        const playback={mode:props.mode,paused:suspended,eventToken:audio.arrival,fresh:audio.fresh,...(audio.replay ? {replay:audio.replay} : {})};
+        const playback={mode:props.mode,paused:suspended,...(props.skipping && isPhoneRef(item.ref) ? {skipping:true} : {}),eventToken:audio.arrival,fresh:audio.fresh,...(audio.replay ? {replay:audio.replay} : {})};
         // The open stage phone can be adjusted directly (the phone mod's client/adjust.cjs): phoneBase is its 100% band size
         // and the reader's size percent; unlocked is the one adjust state (CONFIG 「解锁手机位置」 or a long press).
         const adjustable=Boolean(phoneBase && state==='open' && !fill);
