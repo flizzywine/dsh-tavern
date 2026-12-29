@@ -1060,7 +1060,8 @@
         const cue=current && live() && index===visible.length && followingLive()
             ? JSON.stringify([current.id,typing?.id,writing,visible.at(-1)?.id]) : null;
         const follow=cue && cue!==followCue;
-        if(index===visible.length)followCue=cue;
+        // Group details cover the thread; returning to the same cue is not a new arrival.
+        if(index===visible.length && !groupInfo)followCue=cue;
         messages.scrollTop=atBottom || follow ? messages.scrollHeight : top+(anchor?.isConnected?anchor.getBoundingClientRect().top-anchorTop:0);
         requestEarlier();
     }
