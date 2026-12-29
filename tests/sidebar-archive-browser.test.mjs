@@ -77,6 +77,15 @@ async function mountSidebar(t, { initialHistory, archived, statuses = {}, recent
     }
     const toggleCalls = []
     window.__sidebarTestState = {
+      delaySession(id) {
+        const summary = byId[id]
+        delete byId[id]
+        this.refreshCount = 0
+        const pending = new Promise(resolve => {
+          this.release = () => { byId[id] = summary; resolve() }
+        })
+        this.refresh = () => { this.refreshCount++; return pending }
+      },
       get current() { return sessionState.current },
       get toggleCalls() { return toggleCalls.slice() },
     }
@@ -104,7 +113,7 @@ async function mountSidebar(t, { initialHistory, archived, statuses = {}, recent
           getSnapshot: () => sessionState,
           subscribe(listener) { sessionListeners.add(listener); return () => sessionListeners.delete(listener) },
         },
-        refresh: async () => {},
+        refresh: async () => window.__sidebarTestState.refresh?.(),
         binding: () => null,
       },
       layout: { toggleSidebar() { toggleCalls.push('toggle') } },
@@ -924,5 +933,51 @@ test('左栏长分组单独追加，滚到底只加载末组', async t => {
   assert.equal(await rows.count(), 72)
   await page.getByRole('button', { name: '加载更多' }).first().click()
   assert.equal(await rows.count(), 96)
+
+  const list = page.locator('.dt-directory-scroll')
+  await list.evaluate(el => { el.scrollTop = 1680 })
+  await page.getByRole('button', { name: '搜索会话' }).click()
+  const field = page.getByRole('searchbox')
+  await field.dispatchEvent('compositionstart')
+  await field.fill('cun')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.equal(await rows.count(), 96, '输入法组字期间不清空原列表')
+  await field.fill('存档1')
+  await field.dispatchEvent('compositionend', { data: '存档1' })
+  await page.waitForFunction(() => document.querySelectorAll('.dt-directory-row').length === 31)
+  assert.equal(await list.evaluate(el => el.scrollTop), 0)
+  const result = await rows.filter({ hasText: '存档11' }).first().elementHandle()
+  await field.fill('存档11')
+  await page.waitForFunction(() => document.querySelectorAll('.dt-directory-row').length === 11)
+  assert.ok(await result.evaluate(el => el.isConnected), '连续缩小搜索范围时保留仍匹配的行')
+  await field.fill('不存在')
+  await page.getByText('没有匹配的会话').waitFor()
+  await field.press('Escape')
+  await rows.nth(95).waitFor({ state: 'attached' })
+  assert.equal(await list.evaluate(el => el.scrollTop), 1680)
+  assert.deepEqual(errors, [])
+})
+
+test('切换会话时合并重复点击，延迟返回的存档不会覆盖最后选择', async t => {
+  const { page, errors } = await mountSidebar(t, {
+    interactiveSessions: true, current: 'a', archived: [],
+    initialHistory: ['a', 'b', 'c'].map(id => ({ sessionId: id, chatId: id, mode: 'story', cardPath: 'a.png',
+      cardName: '测试卡', title: '存档' + id, preview: { messageCount: 2 } })),
+  })
+  const row = id => page.locator('.dt-directory-row [data-list-item]').filter({ hasText: '存档' + id })
+  await row('b').waitFor()
+  await page.evaluate(() => window.__sidebarTestState.delaySession('b'))
+  await row('b').dblclick()
+  await page.locator('[aria-busy="true"][data-session-id="b"]').waitFor()
+  assert.equal(await page.evaluate(() => window.__sidebarTestState.refreshCount), 1)
+  await row('c').click()
+  await page.waitForFunction(() => window.__sidebarTestState.current === 'c')
+  await page.evaluate(async () => {
+    window.__sidebarTestState.release()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+  assert.equal(await page.evaluate(() => window.__sidebarTestState.current), 'c')
+  assert.equal(await page.locator('.dt-directory [aria-busy=true]').count(), 0)
+  assert.equal(await page.locator('.dt-directory [role=alert]').count(), 0)
   assert.deepEqual(errors, [])
 })

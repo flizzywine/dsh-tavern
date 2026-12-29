@@ -32,22 +32,36 @@ const DirectoryPage = React.memo(function DirectoryPage({ items, renderRow, star
 
 // Keep pagination local. Only the last group can append automatically, so
 // passing an earlier group never pushes the next heading away from the reader.
-function GroupRows({ items, renderRow, moreLabel, auto }: PageProps & { moreLabel: string; auto: boolean }) {
-  const [limit, grow] = useState(pageSize)
+function GroupRows({ items, renderRow, moreLabel, auto, pages, groupKey, needle }: PageProps & {
+  moreLabel: string
+  auto: boolean
+  pages: Map<string, number>
+  groupKey: string
+  needle: string
+}) {
+  // Preserve the unfiltered page depth even when a group drops out of search.
+  const [page, setPage] = useState(() => ({ needle, limit: needle ? pageSize : pages.get(groupKey) ?? pageSize }))
+  const { limit } = page
+  if (needle !== page.needle) setPage({ needle, limit: needle ? pageSize : pages.get(groupKey) ?? pageSize })
+  function grow(next: number) {
+    if (!needle) pages.set(groupKey, next)
+    setPage({ needle, limit: next })
+  }
   const more = React.useRef<HTMLButtonElement>(null)
   const hasMore = items.length > limit
   useEffect(() => {
     const button = more.current
     if (!auto || !button || !hasMore || typeof IntersectionObserver !== 'function') return
+    let disposed = false
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) {
+      if (!disposed && entries.some(entry => entry.isIntersecting)) {
         observer.disconnect()
         grow(limit + pageSize)
       }
     }, { root: button.closest('.dt-directory-scroll'), rootMargin: '0px 0px 240px' })
     observer.observe(button)
-    return () => observer.disconnect()
-  }, [auto, hasMore, limit])
+    return () => { disposed = true; observer.disconnect() }
+  }, [auto, hasMore, limit, needle, pages, groupKey])
   return (
     <>
       <List>
@@ -121,6 +135,7 @@ type RowProps = {
   managing: boolean
   active: boolean
   expanded: boolean
+  waiting: boolean
   generating: boolean
   unread?: number
   disabled: boolean
@@ -134,7 +149,7 @@ type RowProps = {
 
 const DirectoryRow = React.memo(function DirectoryRow({
   item, label, description, hasPreview, saved, checked, managing, active, expanded,
-  generating, unread, disabled, canArchive, canRescue, canDelete, t, manageLabel, dispatch,
+  waiting, generating, unread, disabled, canArchive, canRescue, canDelete, t, manageLabel, dispatch,
 }: RowProps) {
   const id = item.sessionId
   const send = (command: string) => dispatch(command, item, label)
@@ -150,6 +165,7 @@ const DirectoryRow = React.memo(function DirectoryRow({
       <NavigationRow
         rowClassName="dt-directory-row"
         data-session-id={id}
+        aria-busy={waiting || undefined}
         selectionControl={
           managing && (
             <Checkbox
@@ -165,7 +181,7 @@ const DirectoryRow = React.memo(function DirectoryRow({
         aria-label={label}
         aria-current={!managing && active ? 'true' : undefined}
         leading={
-          generating ? (
+          waiting ? <Spinner /> : generating ? (
             <span role="status" aria-label={t('正在生成')}>
               <Spinner />
             </span>
@@ -231,6 +247,15 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
     if (!unread.size) setUnreadOnly(false)
   }, [unread.size])
   const [query, search] = useState('')
+  const list = React.useRef<HTMLDivElement>(null)
+  const composing = React.useRef(false)
+  const beforeSearch = React.useRef<number | null>(null)
+  function updateSearch(text: string) {
+    if (!query.trim()) beforeSearch.current = text.trim() ? list.current?.scrollTop ?? 0 : null
+    // The uncontrolled field paints immediately. Filtering can be interrupted
+    // by the next keystroke without delaying the native caret or composition.
+    React.startTransition(() => search(text))
+  }
   const [searching, setSearching] = useState(false)
   const searchButton = React.useRef<HTMLButtonElement>(null)
   const [filter, setFilter] = useState('all')
@@ -240,9 +265,11 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
     { id: 'archived', label: t('已归档') },
   ]
   function closeSearch() {
+    if (!query.trim()) beforeSearch.current = null
+    composing.current = false
     search('')
     setSearching(false)
-    requestAnimationFrame(() => searchButton.current?.focus())
+    requestAnimationFrame(() => searchButton.current?.focus({ preventScroll: true }))
   }
   const [expanded, toggle] = useState<Record<string, boolean>>({})
   const [resultGroups, toggleResult] = useState<Record<string, boolean>>({})
@@ -257,6 +284,17 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
   const [error, fail] = useState('')
   const [deleting, remove] = useState(false)
   const needle = query.trim().toLowerCase()
+  const pages = React.useMemo(() => new Map<string, number>(), [filter, onlyNew, a.mode])
+  const previousNeedle = React.useRef(needle)
+  React.useLayoutEffect(() => {
+    // React Activity reconnects effects on reveal. Only a new search should
+    // move the list, never returning to a still-open result.
+    if (previousNeedle.current === needle) return
+    previousNeedle.current = needle
+    if (!list.current || beforeSearch.current === null) return
+    list.current.scrollTop = needle ? 0 : beforeSearch.current
+    if (!needle) beforeSearch.current = null
+  }, [needle])
   const searchText = React.useMemo(() => {
     const index = new Map<Game, string>()
     return (item: Game) => {
@@ -437,7 +475,10 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
         )}
         {open && (
           <GroupRows
-            key={JSON.stringify([needle, filter, onlyNew])}
+            key={JSON.stringify([filter, onlyNew])}
+            needle={needle}
+            pages={pages}
+            groupKey={key}
             items={items}
             moreLabel={t('加载更多')}
             auto={group === groups[groups.length - 1]}
@@ -452,6 +493,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
                   key={id} item={item} label={label}
                   description={info?.detailText || info?.compactText || info?.floorBadge}
                   hasPreview={!!info?.compactText} saved={saved} checked={checked} managing={managing}
+                  waiting={id === a.waitingSessionId}
                   active={id === current} expanded={details === id} generating={a.generatingIds.has(id)}
                   unread={unread.get(id)} disabled={disabled} canArchive={!!a.onToggleArchive}
                   canRescue={!!a.onRescue && !saved && a.mode === 'play'}
@@ -488,9 +530,15 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
               autoFocus
               label={t('搜索会话')}
               placeholder={t('搜索会话')}
-              value={query}
-              onChange={(e) => search(e.target.value)}
-              onClear={() => search('')}
+              onCompositionStart={() => { composing.current = true }}
+              onCompositionEnd={(e) => {
+                composing.current = false
+                updateSearch(e.currentTarget.value)
+              }}
+              onChange={(e) => {
+                if (!composing.current) updateSearch(e.target.value)
+              }}
+              onClear={() => updateSearch('')}
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
                   e.stopPropagation()
@@ -580,7 +628,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
         </>
       )}
       {error && !selected && <Alert tone="error">{error}</Alert>}
-      <div className="dt-directory-scroll">
+      <div className="dt-directory-scroll" ref={list}>
         {groups.map(group)}
         {!busy && !rows.length && (
           <EmptyState

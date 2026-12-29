@@ -25,6 +25,7 @@ export type Preview = { compactText: string; detailText?: string; floorBadge: st
 export type SessionDirectoryAdapter = {
   sessions: Session[]
   currentSessionId?: string
+  waitingSessionId?: string
   archivedIds: Set<string>
   status?: (item: Session) => ReplyStatus | undefined
   generatingIds: Set<string>

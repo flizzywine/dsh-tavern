@@ -22,7 +22,7 @@ function registerTavernStartPage(ctx, slots) {
 const TAVERN_PHONE_PANEL_QUERY = DSH_PHONE_MEDIA_QUERY, TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
 const TAVERN_PHONE_PANEL_SELF_BACK_MS = 1200, TAVERN_PHONE_LEFT_DRAWER_CLOSE_MS = 380;
 const TAVERN_PHONE_SWIPE_LOCK_PX = 8, TAVERN_PHONE_SWIPE_DIST_RATIO = 0.16, TAVERN_PHONE_SWIPE_MIN_PX = 56;
-const TAVERN_PHONE_SWIPE_VELOCITY = 0.45, TAVERN_PHONE_SWIPE_VEL_MIN_DX = 32, TAVERN_PHONE_SWIPE_COOLDOWN_MS = 350;
+const TAVERN_PHONE_SWIPE_VELOCITY = 0.45, TAVERN_PHONE_SWIPE_VEL_MIN_DX = 32;
 function tavernPanelSessionId(panel) {
  // ctx.sidebarRight.mounted: the store naming the Session the column draws (null while none is on screen).
  return panel.mounted.getSnapshot() || "";
@@ -226,7 +226,7 @@ function createTavernPhonePanelBackGuard(options) {
 function installTavernPhonePanelSwipe(options) {
  const view = options.view, doc = options.doc, narrow = options.narrow, isOpen = options.isOpen, collapse = options.collapse;
  if (!doc || typeof doc.addEventListener !== "function") return () => {};
- let track = null, lastCloseAt = -Infinity;
+ let track = null, draggedPointer = null;
  const reducedMotion = () => {
   try {
    if (doc && doc.documentElement && doc.documentElement.getAttribute("data-dsh-motion") === "reduced") return true;
@@ -236,31 +236,35 @@ function installTavernPhonePanelSwipe(options) {
  function reset() {
   if (!track) return;
   if (track.frame) view.cancelAnimationFrame(track.frame);
-  for (const { el, transform, transition } of track.layers || []) {
+  for (const { el, transform, priority, transition } of track.layers || []) {
    el.style.transition = transition;
-   el.style.transform = transform;
+   el.style.setProperty("transform", transform, priority);
   }
   track = null;
  }
  function paintDrag() {
   track.frame = 0;
-  const offset = Math.max(0, Math.round(track.lastX - track.startX));
-  for (const { el } of track.layers) el.style.transform = `translate3d(${offset}px, 0, 0)`;
+  const { direction, origin, lastX, startX } = track;
+  const offset = direction * Math.max(0, Math.round(direction * (origin + lastX - startX)));
+  for (const { el } of track.layers) el.style.setProperty("transform", `translate3d(${offset}px, 0, 0)`, "important");
  }
  function onPointerDown(event) {
-  if (!event || !narrow.matches) return;
-  if (event.pointerType !== "touch" || event.isPrimary === false) return;
-  const panelEl = event.target?.closest?.('[data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]');
-  if (!panelEl || Date.now() - lastCloseAt < TAVERN_PHONE_SWIPE_COOLDOWN_MS) return;
-  if (doc.body?.classList.contains("dsh-tavern-picker-open") || !isOpen()) return;
+  draggedPointer = null;
+  if (track) reset();
+  if (!event || !narrow.matches || event.pointerType !== "touch" || event.isPrimary === false) return;
+  const target = event.target;
+  const left = options.closeLeft && target?.closest?.('[data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]');
+  const panelEl = left || target?.closest?.('[data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]');
+  if (!panelEl || (!left && !isOpen()) || doc.body?.classList.contains("dsh-tavern-picker-open")) return;
   if (doc.querySelector('[data-mobile-nav="frame"]')) return;
-  reset();
+  if (left && (!target.closest(".dsh-tavern-sidebar") || target.closest('[role="dialog"], [role="menu"]'))) return;
+  const direction = left ? -1 : 1;
   const now = Number(event.timeStamp) || Date.now();
-  track = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastTime: now, velX: 0, locked: false, panelEl, target: event.target, frame: 0 };
+  track = { direction, origin: 0, peak: 0, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastTime: now, velX: 0, locked: false, panelEl, target: event.target, frame: 0 };
  }
  function onPointerMove(event) {
   if (!track || !event || event.pointerId !== track.pointerId) return;
-  const dx = event.clientX - track.startX, dy = event.clientY - track.startY;
+  const dx = track.direction * (event.clientX - track.startX), dy = event.clientY - track.startY;
   if (!track.locked) {
    if (Math.hypot(dx, dy) < TAVERN_PHONE_SWIPE_LOCK_PX) return;
    // Taps and vertical scrolling never read ancestor layout or change panel styles.
@@ -272,14 +276,18 @@ function installTavernPhonePanelSwipe(options) {
    if (!reducedMotion()) {
     // Move the same dock layers the host transitions on close. Moving their
     // parent would snap it back to zero before the host slide even starts.
-    const layers = [...track.panelEl.querySelectorAll('[data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]')];
+    const layers = track.direction < 0 ? [track.panelEl] : [...track.panelEl.querySelectorAll('[data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]')];
     if (!layers.length) layers.push(track.panelEl);
-    track.layers = layers.map(el => ({ el, transform: el.style.transform, transition: el.style.transition }));
+    // Grabbing an opening or rebounding drawer starts at its painted position.
+    const matrix = view.getComputedStyle(layers[0]).transform;
+    if (matrix && matrix !== "none" && view.DOMMatrixReadOnly) track.origin = new view.DOMMatrixReadOnly(matrix).m41;
+    track.layers = layers.map(el => ({ el, transform: el.style.transform, priority: el.style.getPropertyPriority("transform"), transition: el.style.transition }));
     for (const { el } of track.layers) el.style.transition = "none";
    }
   }
   const now = Number(event.timeStamp) || Date.now(), dt = now - track.lastTime;
-  if (dt > 0) track.velX = (event.clientX - track.lastX) / dt;
+  if (dt > 0) track.velX = track.direction * (event.clientX - track.lastX) / dt;
+  track.peak = Math.max(track.peak, dx);
   track.lastX = event.clientX; track.lastTime = now;
   if (track.layers && !track.frame) track.frame = view.requestAnimationFrame(paintDrag);
  }
@@ -288,21 +296,35 @@ function installTavernPhonePanelSwipe(options) {
   const current = track;
   reset();
   if (event.type !== "pointerup" || !current.locked) return;
-  const dx = event.clientX - current.startX;
+  draggedPointer = current.pointerId;
+  const dx = current.direction * (event.clientX - current.startX);
   const viewportW = Number(view.innerWidth) || 390;
   const distOk = dx >= Math.max(TAVERN_PHONE_SWIPE_MIN_PX, viewportW * TAVERN_PHONE_SWIPE_DIST_RATIO);
-  const velOk = (Number(event.timeStamp) || Date.now()) - current.lastTime <= 100 && dx >= TAVERN_PHONE_SWIPE_VEL_MIN_DX && current.velX >= TAVERN_PHONE_SWIPE_VELOCITY;
-  if ((distOk || velOk) && isOpen()) {
-   lastCloseAt = Date.now();
-   collapse();
-  }
+  const fresh = (Number(event.timeStamp) || Date.now()) - current.lastTime <= 100;
+  const velOk = fresh && dx >= TAVERN_PHONE_SWIPE_VEL_MIN_DX && current.velX >= TAVERN_PHONE_SWIPE_VELOCITY;
+  // A deliberate flick back wins over the distance already travelled.
+  if ((!distOk && !velOk) || (fresh && current.peak - dx > 12 && current.velX <= -TAVERN_PHONE_SWIPE_VELOCITY)) return;
+  if (!narrow.matches || !current.panelEl.isConnected) return;
+  if (current.direction < 0) {
+   if (current.panelEl.parentElement?.matches("[data-sidebar-drawer]:not([data-sidebar-collapsed])")) options.closeLeft();
+  } else if (isOpen()) collapse();
  }
+ function onClick(event) {
+  if (draggedPointer === null || event.pointerId !== draggedPointer || event.pointerType !== "touch") return;
+  draggedPointer = null;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+ }
+ doc.addEventListener("click", onClick, true);
+ view.addEventListener("blur", reset);
  doc.addEventListener("pointerdown", onPointerDown, { passive: true });
  doc.addEventListener("pointermove", onPointerMove, { passive: true });
  doc.addEventListener("pointerup", onPointerEnd, { passive: true });
  doc.addEventListener("pointercancel", onPointerEnd, { passive: true });
  return () => {
   reset();
+  doc.removeEventListener("click", onClick, true);
+  view.removeEventListener("blur", reset);
   doc.removeEventListener("pointerdown", onPointerDown);
   doc.removeEventListener("pointermove", onPointerMove);
   doc.removeEventListener("pointerup", onPointerEnd);
@@ -888,7 +910,8 @@ function registerTavernPhonePanel(ctx) {
    if (narrow.addEventListener) narrow.addEventListener("change", onNarrowChange);
    else if (narrow.addListener) narrow.addListener(onNarrowChange);
    schedule();
-   const stopSwipe = installTavernPhonePanelSwipe({ view, doc: document, narrow, isOpen: isFullscreenOpen, collapse });
+   const stopSwipe = installTavernPhonePanelSwipe({ view, doc: document, narrow, isOpen: isFullscreenOpen, collapse,
+    closeLeft: ctx.layout?.toggleSidebar ? () => ctx.layout.toggleSidebar() : null });
    const stopTabStrip = installTavernPhoneTabStrip({ view, doc: document, narrow, panel });
    const stopBottom = tavernPhoneBottomGuard(ctx, view, () => gestureAt);
    return () => {

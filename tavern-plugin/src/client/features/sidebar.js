@@ -527,6 +527,8 @@
             const startAttemptsRef = React.useRef(null);
             if (!startAttemptsRef.current) startAttemptsRef.current = createConversationAttemptStore(window.localStorage);
 			const sessionListRecoveryRef = React.useRef(null);
+			const openingRow = React.useRef(null);
+			const [waitingSessionId, setWaitingSessionId] = React.useState("");
 			playWorkspaceIdRef.current = workspaceId;
 			if (playWorkspaceResolverRef.current === null) {
 				playWorkspaceResolverRef.current = createPlayWorkspaceResolver({
@@ -885,30 +887,47 @@
 				return cardPath;
 			}
 			async function openSidebarConversation(item) {
-				const isMobile = narrowLayout() || Boolean(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+				// Keep one navigation intent. An older session may still be waiting
+				// for the host registry when the user chooses a different row.
+				if (openingRow.current?.id === item.sessionId) return;
+				openingRow.current?.controller.abort();
+				const controller = new AbortController();
+				const request = { id: item.sessionId, controller };
+				openingRow.current = request;
+				setWaitingSessionId("");
+				const timer = window.setTimeout(() => {
+					if (openingRow.current === request) setWaitingSessionId(item.sessionId);
+				}, 160);
 				const cover = typeof tavernStoryTransitionCover !== "undefined" ? tavernStoryTransitionCover : (typeof window !== "undefined" ? window.__dshStoryTransitionCover : null);
 				let coverToken = 0;
-				if (isMobile && item && item.sessionId && item.sessionId !== current) {
-					prefetchStoryOnSwitch(item.sessionId);
-					if (cover && typeof cover.begin === "function") {
-						coverToken = cover.begin(item.sessionId, {
-							held: false,
-							kind: isPlayMode(item.mode || "story") ? "story" : "plain",
-							title: historyTitle(item, summaries[item.sessionId]),
-							cardPath: transitionCardPath(item),
-						});
-					}
-				}
-				if (narrowLayout() && typeof props.closeNarrowSidebar === "function") {
-					props.closeNarrowSidebar();
-					// Give the shell a paint before replacing the main session.
-					await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-				}
 				try {
-					await openSavedConversation(item);
+					const isMobile = narrowLayout() || Boolean(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+					if (isMobile && item && item.sessionId && item.sessionId !== current) {
+						prefetchStoryOnSwitch(item.sessionId);
+						if (cover && typeof cover.begin === "function") {
+							coverToken = cover.begin(item.sessionId, {
+								held: false,
+								kind: isPlayMode(item.mode || "story") ? "story" : "plain",
+								title: historyTitle(item, summaries[item.sessionId]),
+								cardPath: transitionCardPath(item),
+							});
+						}
+					}
+					if (narrowLayout() && typeof props.closeNarrowSidebar === "function") {
+						props.closeNarrowSidebar();
+						// Give the shell a paint before replacing the main session.
+						await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+					}
+					await openSavedConversation(item, controller.signal);
 				} catch (err) {
 					if (coverToken && cover && typeof cover.cancel === "function") cover.cancel(item.sessionId, coverToken);
-					throw err;
+					if (!controller.signal.aborted) throw err;
+				} finally {
+					window.clearTimeout(timer);
+					if (openingRow.current === request) {
+						openingRow.current = null;
+						setWaitingSessionId("");
+					}
 				}
 			}
 			async function openSavedConversation(item, signal) {

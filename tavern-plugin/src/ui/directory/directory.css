@@ -73,3 +73,12 @@
 @media (pointer: coarse) {
   .dt-directory .dt-directory-create { min-height: 44px; }
 }
+
+/* Press feedback stays in the row's existing box, including on touch. */
+.dt-directory :is(.dt-directory-row, .dt-directory-group) > [data-list-item]:enabled:active {
+  background: var(--dsh-ui-selected);
+}
+.dt-directory-row > [data-list-item][aria-busy="true"] {
+  cursor: progress;
+  background: var(--dsh-ui-hover);
+}

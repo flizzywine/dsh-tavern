@@ -3919,6 +3919,9 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
   transform: translate3d(0, 0, 0) !important; visibility: visible !important; pointer-events: auto !important;
   transition: transform .22s var(--dsh-motion-ease-out), visibility 0s;
 }
+body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-sidebar :is(.dt-directory-scroll, .dt-directory-line, .dt-directory-create) {
+  touch-action: pan-y pinch-zoom;
+}
 /* 抽屉内部尺寸与排版在屏外就提前固定（不再挂 :not([data-sidebar-collapsed])），
    避免点击展开首帧从 280px 跳到 100vw 触发全树重排与重绘导致滑入掉帧。 */
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_sidebarCol"] [data-slot="sidebar"] > [class*="_root"] {

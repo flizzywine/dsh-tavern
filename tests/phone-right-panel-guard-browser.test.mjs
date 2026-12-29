@@ -122,6 +122,13 @@ test('右栏纵向滚动不测量祖先，横滑按帧跟手，取消或关闭�
     fire('pointerdown', 20, 150)
     fire('pointermove', 140, 150)
     await frame()
+    fire('pointermove', 100, 150)
+    fire('pointerup', 100, 150)
+    const reversed = panel.hasAttribute('data-sidebar-right-open')
+    await Promise.all(layer.getAnimations().map(a => a.finished))
+    fire('pointerdown', 20, 150)
+    fire('pointermove', 140, 150)
+    await frame()
     const start = layer.getBoundingClientRect().left
     fire('pointerup', 140, 150)
     const release = layer.getBoundingClientRect().left
@@ -131,8 +138,9 @@ test('右栏纵向滚动不测量祖先，横滑按帧跟手，取消或关闭�
     panel.setAttribute('data-sidebar-right-open', '')
     const reduced = getComputedStyle(layer).transitionDuration
     stop()
-    return { verticalReads, before, drag, cancelled, start, release, hidden, reduced, scroll: list.scrollTop }
+    return { verticalReads, before, drag, cancelled, reversed, start, release, hidden, reduced, scroll: list.scrollTop }
   })
+  assert.equal(metrics.reversed, true)
   assert.equal(metrics.verticalReads, 0)
   assert.equal(metrics.before, '')
   assert.match(metrics.drag, /, 84, 0\)$/)
@@ -143,7 +151,7 @@ test('右栏纵向滚动不测量祖先，横滑按帧跟手，取消或关闭�
   assert.equal(metrics.scroll, 280)
 })
 
-test('浏览器触摸输入能滚动右栏、操作输入框并从列表横滑关闭', async t => {
+test('浏览器触摸输入独立滚动两侧栏、编辑与横滚标签，左右滑回不误选会话', async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
@@ -180,4 +188,30 @@ test('浏览器触摸输入能滚动右栏、操作输入框并从列表横滑�
   assert.equal(await opened.count(), 1)
   await swipe(60, 240, 180, 0)
   assert.equal(await opened.count(), 0)
+
+  await page.evaluate(() => {
+    document.body.innerHTML = `<div data-slot="root"><div class="host_frame" data-sidebar-drawer>
+      <div class="host_sidebarCol"><div class="dsh-tavern-sidebar">
+        <div class="dt-directory-scroll" style="height:500px;overflow:auto">
+          <button style="width:100%;height:1800px">会话</button>
+        </div>
+      </div></div></div></div>`
+    const frame = document.querySelector('[data-sidebar-drawer]')
+    window.picks = 0
+    frame.querySelector('button').onclick = () => window.picks++
+    installTavernPhonePanelSwipe({ doc: document, view: window, narrow: { matches: true },
+      isOpen: () => false, closeLeft: () => frame.setAttribute('data-sidebar-collapsed', '') })
+  })
+  const left = page.locator('.dt-directory-scroll')
+  await swipe(220, 360, 0, -180)
+  assert.ok(await left.evaluate(el => el.scrollTop > 0))
+  await swipe(250, 250, 70, 0)
+  assert.equal(await page.locator('[data-sidebar-collapsed]').count(), 0)
+  await swipe(290, 240, -190, 0)
+  assert.equal(await page.locator('[data-sidebar-collapsed]').count(), 1)
+  assert.equal(await page.evaluate(() => window.picks), 0)
+  await page.evaluate(() => document.querySelector('[data-sidebar-drawer]').removeAttribute('data-sidebar-collapsed'))
+  await left.waitFor()
+  await page.touchscreen.tap(180, 240)
+  assert.equal(await page.evaluate(() => window.picks), 1)
 })

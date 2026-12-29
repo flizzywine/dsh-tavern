@@ -5,6 +5,7 @@ function desktopDirectoryAdapter() {
   return {
     sessions,
     currentSessionId: current,
+    waitingSessionId,
     archivedIds: archivedSessions,
     status: (item) => liveStatus.get(item.sessionId),
     generatingIds: new Set(
