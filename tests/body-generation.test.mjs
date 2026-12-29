@@ -106,6 +106,94 @@ test('停止检查 STcontext 配置中的重生成时，不继续发起生成', 
   assert.deepEqual(await regeneration, { aborted: true })
 })
 
+test('按局选路只检查默认且获授权的全局生成器，同一尝试共享结果', async () => {
+  const checks = [], waiting = gate(), reports = []
+  let selected = 'global:body'
+  const providers = createBodyGenerationProviders({ allowed: (_owner, gameId) => gameId !== 'disabled',
+    isGlobal: owner => owner !== 'card', report: (...args) => reports.push(args), eligibilityTimeoutMs: 500 })
+  const generate = () => assert.fail('选路时不应生成')
+  providers.register('global', { name: 'body', generate, async enabledForGame(input) {
+    assert.deepEqual(Object.keys(input), ['gameId', 'signal'])
+    assert.ok(Object.isFrozen(input))
+    const { gameId, signal } = input
+    signal.throwIfAborted()
+    checks.push(gameId)
+    if (gameId === 'host') return waiting.promise
+    if (gameId === 'invalid') return 'true'
+    if (gameId === 'throw') throw new Error('插件错误')
+    return true
+  } })
+  providers.register('card', { name: 'body', generate, enabledForGame: () => assert.fail('卡内插件不参与选路') })
+  const [owner, name] = STCONTEXT_BODY_PROVIDER.split(':')
+  providers.register(owner, { name, generate, enabledForGame: () => assert.fail('STcontext 沿用 prepare') })
+  const body = createPluginBodyGeneration({ chatForSession: async () => ({ mode: 'story' }), providers,
+    settings: () => ({ storyGenerationMode: 'plugin-tool-call', storyGenerationProvider: selected, storyPluginOutputRegex: true }) })
+
+  assert.equal((await body.route('host')).mode, 'plugin-tool-call')
+  assert.deepEqual(checks, [])
+  const signal = new AbortController().signal
+  const host = body.select('host', signal)
+  assert.equal(body.select('host', signal), host)
+  assert.equal((await body.select('plugin', new AbortController().signal)).mode, 'plugin-tool-call')
+  waiting.resolve(false)
+  assert.deepEqual(await host, { mode: 'host', provider: '', hostRegex: false })
+  for (const id of ['disabled', 'invalid', 'throw']) assert.equal((await body.select(id)).mode, 'host')
+  assert.deepEqual(checks, ['host', 'plugin', 'invalid', 'throw'])
+  assert.deepEqual(reports.map(([, owner, stage, cause]) => [owner, stage, cause.message]),
+    [['global', 'bodyGenerator.enabledForGame', '回调抛出异常']])
+
+  selected = 'card:body'
+  assert.equal((await body.select('plugin')).mode, 'plugin-tool-call')
+  selected = STCONTEXT_BODY_PROVIDER
+  assert.equal((await body.select('plugin')).provider, STCONTEXT_BODY_PROVIDER)
+  providers.register('control', { name: 'input', generate, controlInput: true, enabledForGame: () => assert.fail('controlInput 优先') })
+  assert.equal((await body.select('plugin')).provider, 'control:input')
+  assert.equal(reports.length, 1)
+})
+
+test('选路超时、卸载换代和宿主取消各自在正确边界停止', async () => {
+  const reports = [], late = gate()
+  let started = gate()
+  const providers = createBodyGenerationProviders({ allowed: () => true, eligibilityTimeoutMs: 50, report: (...args) => reports.push(args) })
+  const entry = { name: 'body', async enabledForGame({ signal }) { started.resolve(signal); return late.promise }, generate: () => assert.fail('选路时不应生成') }
+  const install = () => providers.register('global', entry)
+  let dispose = install()
+  const body = createPluginBodyGeneration({ chatForSession: async () => ({ mode: 'story' }), providers,
+    settings: () => ({ storyGenerationMode: 'plugin-direct', storyGenerationProvider: 'global:body' }),
+    regenerateWithProvider: () => assert.fail('已取消的重生成仍被调用') })
+  const timedOut = body.select('timeout')
+  const timeoutSignal = await started.promise
+  assert.equal((await timedOut).mode, 'host')
+  assert.equal(timeoutSignal.aborted, true)
+  assert.deepEqual(reports.map(args => args[3].message), ['回调超时'])
+
+  started = gate()
+  const obsolete = body.select('replacement')
+  const obsoleteSignal = await started.promise
+  dispose()
+  dispose = install()
+  assert.equal((await obsolete).mode, 'host')
+  assert.equal(obsoleteSignal.aborted, true)
+
+  started = gate()
+  const abort = new AbortController()
+  const send = body.select('send', abort.signal)
+  const sendSignal = await started.promise
+  abort.abort(new Error('用户停止发送'))
+  await assert.rejects(send, { message: '用户停止发送' })
+  assert.equal(sendSignal.aborted, true)
+
+  started = gate()
+  const regeneration = body.regenerate('regenerate')
+  const regenerationSignal = await started.promise
+  assert.equal(await body.cancelRegeneration('regenerate'), true)
+  assert.deepEqual(await regeneration, { aborted: true })
+  assert.equal(regenerationSignal.aborted, true)
+  late.resolve(true)
+  assert.equal(reports.length, 1)
+  dispose()
+})
+
 test('current turn exports complete history and frozen state; successful duplicate/restart uses durable receipt', async () => {
   let observed
   const f = fixture(async ({ materials }) => { observed = materials; return { text: '<div>完整正文</div>', metadata: { once: 1 } } })

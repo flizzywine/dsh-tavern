@@ -508,6 +508,7 @@ test('正文生成默认值在插件与宿主设置间共用，且仅全局插�
     let tavern
     await h.root.plugin({ name, inject: ['tavern'], apply(ctx) {
       tavern = ctx.tavern
+      assert.throws(() => tavern.bodyGenerator({ name: 'invalid', enabledForGame: true, generate() {} }), /enabledForGame 需要一个函数/)
       tavern.bodyGenerator({ name: 'body', title: '正文', generate: async () => ({ text: '正文' }) })
     } })
     return tavern
@@ -657,7 +658,7 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
   assert.deepEqual(tavern.capabilities, { settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, compactionPolicy: 1, historyPolicy: 1,
-    bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1, streamingMedia: 1 })
+    bodyGeneration: 1, bodyGenerationEnabledForGame: 1, bodyProjection: 1, stContractService: 1, guideSource: 1, streamingMedia: 1 })
   assert.equal(Object.isFrozen(tavern.capabilities), true)
   assert.equal(tavern.capabilities.boundWorldbookEntries, undefined, 'without a worldbook reader')
   assert.equal(tavern.mvuProviderRegistered, undefined, 'registration guard is internal, not a plugin service method')

@@ -820,8 +820,9 @@ export function createNativePlayOrchestrationStrategy(options) {
         }).snapshot
       }
     }
+    let bodyGeneration
     const prepareTurn = () => options.prepareTurn({ sessionId, turn: payload.turn, requestId: input.requestId,
-      userText: rawUserText, userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, turnMacros, signal: payload.signal })
+      userText: rawUserText, userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, turnMacros, signal: payload.signal, bodyGeneration })
     if (pureWriter) {
       enteredSeriesPrompts.delete(sessionId)
       if (firstStep && typeof options.synchronizeTail === 'function') {
@@ -862,12 +863,14 @@ export function createNativePlayOrchestrationStrategy(options) {
       }
       // Persist/migrate the fixed system snapshot before native request assembly.
       if (typeof options.ensureSessionPrefix === 'function') await options.ensureSessionPrefix(input)
+      bodyGeneration = firstStep && options.selectBodyGeneration
+        ? await options.selectBodyGeneration(sessionId, payload.signal)
+        : await options.bodyGeneration?.(sessionId)
       // A replayed transcript calls a tool. Strict providers reject a call whose
       // declaration is missing, so replay only when this turn offers submit_story;
       // the per-game tool switch can still remove it after the global settings say on.
       const [
         historyWantedRaw,
-        bodyGenResult,
         outputWantedRaw,
         thinkWantedRaw,
         cleanHistoryToolTracesRaw,
@@ -875,15 +878,14 @@ export function createNativePlayOrchestrationStrategy(options) {
         historyLayoutRaw
       ] = await Promise.all([
         typeof options.historyToolCall === 'function' ? options.historyToolCall() : false,
-        options.bodyGeneration?.(sessionId),
         typeof options.storyOutputToolCall === 'function' ? options.storyOutputToolCall(input.chat) : false,
         typeof options.storyToolThinking === 'function' ? options.storyToolThinking() : false,
         typeof options.cleanHistoryToolTraces === 'function' ? options.cleanHistoryToolTraces() : false,
-        typeof options.visibleTools === 'function' ? options.visibleTools(sessionId) : null,
+        typeof options.visibleTools === 'function' ? options.visibleTools(sessionId, undefined, bodyGeneration) : null,
         typeof options.historyLayout === 'function' ? options.historyLayout() : 'story'
       ])
       const historyWanted = historyWantedRaw === true
-      const pluginGeneration = bodyGenResult?.mode?.startsWith('plugin-')
+      const pluginGeneration = bodyGeneration?.mode?.startsWith('plugin-')
       const outputWanted = !pluginGeneration && outputWantedRaw === true
       const thinkWanted = thinkWantedRaw === true
       const cleanHistoryToolTraces = cleanHistoryToolTracesRaw === true
@@ -1279,7 +1281,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       })
     }
     const mode = await options.modeFor(input.sessionId)
-    const visible = new Set(await options.visibleTools(input.sessionId, input.chat))
+    const visible = new Set(await options.visibleTools(input.sessionId, input.chat, input.bodyGeneration))
     const playMode = isPlayMode(mode)
     // Play rules arrive in the foreground frame. Still replace the inherited
     // sections explicitly so removing play-mode cannot restore DSH's persona.

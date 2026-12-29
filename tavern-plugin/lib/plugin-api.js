@@ -208,7 +208,7 @@ export function createTavernPluginApi(deps) {
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1, compactionPolicy: 1, historyPolicy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
-    imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
+    imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyGenerationEnabledForGame: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
     ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
@@ -319,7 +319,7 @@ export function createTavernPluginApi(deps) {
     gameModeConversation: gameModes.conversation
   })
   const { runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask, checkVersions } = taskExecution
-  const bodyGenerators = createBodyGenerationProviders({ allowed: allowedInGame })
+  const bodyGenerators = createBodyGenerationProviders({ allowed: allowedInGame, isGlobal: async owner => !await accessScope(owner), report: recordError })
   const hostBehavior = createHostBehaviorPolicies({ allowed: allowedInGame })
   const compactionPolicies = createPluginCompactionPolicies({
     allowed: async (owner, gameId) => Boolean(await deps.resolveGame(gameId)) && allowedInGame(owner, gameId),
@@ -2128,12 +2128,13 @@ export function createTavernPluginApi(deps) {
       return { ...result, ...(context ? { context } : {}) }
     },
 
-    bodyGenerator({ name, title, prepare, generate, controlInput = false } = {}) {
+    bodyGenerator({ name, title, prepare, generate, controlInput = false, enabledForGame } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
       if (typeof generate !== 'function') throw new TypeError('generate 需要一个函数')
       if (prepare !== undefined && typeof prepare !== 'function') throw new TypeError('prepare 需要一个函数')
-      return owned(this, () => bodyGenerators.register(owner, { name, title: taskTitle(title, name), prepare, generate, controlInput: controlInput === true }), 'tavern.bodyGenerator()')
+      if (enabledForGame !== undefined && typeof enabledForGame !== 'function') throw new TypeError('enabledForGame 需要一个函数')
+      return owned(this, () => bodyGenerators.register(owner, { name, title: taskTitle(title, name), prepare, generate, controlInput: controlInput === true, enabledForGame }), 'tavern.bodyGenerator()')
     },
 
     async bodyGenerationDefaults({ name, mode, hostRegex } = {}) {
