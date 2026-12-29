@@ -23,4 +23,11 @@ function isCustomWorldbookEntry(entry) {
   return /^\s*(?:\d+[a-z]?[_\s.-]*)?\[dsht-[^\]]+\]/i.test(title === undefined || title === null ? '' : String(title))
 }
 
-export { isMvuUpdateEntry, isMvuCodeEntry, isCustomWorldbookEntry }
+// Custom [dsht-*] entries stay 0-Token excluded by default; only entries
+// explicitly promoted by a plugin's registerWorldbookGate ({ enabled: true, constant: true })
+// may enter foreground recall or background settlement.
+function isBlockedCustomWorldbookEntry(entry) {
+  return isCustomWorldbookEntry(entry) && !(entry?.gateControlled === true && entry?.enabled === true && entry?.constant === true)
+}
+
+export { isMvuUpdateEntry, isMvuCodeEntry, isCustomWorldbookEntry, isBlockedCustomWorldbookEntry }

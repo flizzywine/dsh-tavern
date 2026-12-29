@@ -839,3 +839,36 @@ test('getWorldBook RPC：局内查看关联世界书实时附加门控状态（f
   assert.equal(diskCard.character_book.entries[1].enabled, false)
   assert.equal('gateControlled' in diskCard.character_book.entries[1], false)
 })
+
+test('registerWorldbookGate 显式提升 [dsht-*] 条目（enabled+constant）可进入前台召回与后台结算，未提升的保持 0 Token', async () => {
+  const { applyWorldbookGateOverrides } = await import('../tavern-plugin/lib/domain/worldbook-gate.js')
+  const { prepareWorldBookRecall } = await import('../tavern-plugin/lib/domain/worldbook-recall.js')
+  const { selectMvuSettlementRules } = await import('../tavern-plugin/lib/domain/play-world-book.js')
+
+  const baseEntries = [
+    { ref: 'entry:1', uid: 1, title: '[dsht-plot] 阶段一·荒林遇虎', comment: '[dsht-plot] 阶段一·荒林遇虎', enabled: true, constant: false, primaryKeys: [], secondaryKeys: [], content: 'when: 剧情.序幕救母 == 进行中\n---\n高僧救场并传授吐纳心法。', order: 100 },
+    { ref: 'entry:2', uid: 2, title: '[dsht-choice] prologue_fight_tiger', comment: '[dsht-choice] prologue_fight_tiger', enabled: true, constant: false, primaryKeys: [], secondaryKeys: [], content: 'id: prologue_fight_tiger', order: 101 },
+    { ref: 'entry:3', uid: 3, title: '[dsht-npc] 序幕·荒林', comment: '[dsht-npc] 序幕·荒林', enabled: true, constant: false, primaryKeys: [], secondaryKeys: [], content: 'npc: 云游高僧', order: 102 },
+  ]
+
+  // 1. 前台：仅被 gate 显式提升为 enabled+constant 的 [dsht-plot] 进入召回；未提升的 [dsht-choice]/[dsht-npc] 仍为 0 Token
+  const fg = applyWorldbookGateOverrides(baseEntries, {
+    'entry:1': { enabled: true, constant: true, content: '高僧救场并传授吐纳心法。' },
+    'entry:2': true,
+    'entry:3': false,
+  })
+  const recall = prepareWorldBookRecall({ worldBook: { view: { entries: fg.entries } }, messages: [], turn: 2 })
+  assert.ok(recall.entries.some(e => e.ref === 'entry:1' && e.content.includes('高僧救场并传授吐纳心法。')), 'gate 提升的 [dsht-plot] 必须注入前台')
+  assert.ok(!recall.entries.some(e => e.ref === 'entry:2'), '未提升为 constant 的 [dsht-choice] 保持 0 Token')
+  assert.ok(!recall.entries.some(e => e.ref === 'entry:3'), '被 gate 关闭的 [dsht-npc] 保持 0 Token')
+
+  // 2. 后台结算：被 gate 显式提升为 enabled+constant 的 [dsht-plot] 判定规则进入 selectMvuSettlementRules
+  const bg = applyWorldbookGateOverrides(baseEntries, {
+    'entry:1': { enabled: true, constant: true, content: '【剧情判定 · prologue_save_mother】若本轮已救母传功，将 /剧情/序幕救母 设为 已完成。' },
+    'entry:2': false,
+    'entry:3': false,
+  })
+  const rules = selectMvuSettlementRules(bg.entries, {})
+  assert.equal(rules.length, 1)
+  assert.ok(rules[0].content.includes('prologue_save_mother'))
+})

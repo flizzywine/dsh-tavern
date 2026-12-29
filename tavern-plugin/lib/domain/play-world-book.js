@@ -205,8 +205,9 @@ export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, p
 
 /** Select the rules for both play and evaluation, before any template execution. */
 export function selectMvuSettlementRules(entries, { chat = {}, target, worldBook, projection } = {}) {
+  const isGatePromotedCustom = entry => isCustomWorldbookEntry(entry) && entry.gateControlled === true && entry.enabled === true && entry.constant === true
   const enabled = entries.filter(entry =>
-    entry.enabled !== false && !isMvuCodeEntry(entry) && !isCustomWorldbookEntry(entry) && isMvuUpdateEntry(entry) && entry.content?.trim())
+    entry.enabled !== false && !isMvuCodeEntry(entry) && (isMvuUpdateEntry(entry) || isGatePromotedCustom(entry)) && entry.content?.trim())
   const context = { chat, target, projection, settings: worldBookSettings(worldBook) }
   const active = filterMvuUpdateRuleEntries(selectMvuNpcRegistrations(enabled, context), context)
   // Preserve the first active rule's position, even when a later copy supplies the NPC profile.
