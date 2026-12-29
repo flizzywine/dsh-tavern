@@ -2642,6 +2642,13 @@ export function createTavernPluginApi(deps) {
         const turn = (await deps.readStreamingTurn?.(game.sessionId)) || ((await deps.readTurnState?.(game.sessionId))?.turn) || 1
         let bucket = pendingToolInlineCards.get(game.sessionId)
         if (!bucket || (bucket.length && bucket[0].turn !== turn)) {
+          if (bucket && bucket.length) {
+            const staleTargets = new Set(bucket.map(e => `${e.owner}\u0000${e.turn}`))
+            for (const target of staleTargets) {
+              const [staleOwner, staleTurn] = target.split('\u0000')
+              deps.media.clearStreaming?.({ sessionId: game.sessionId, owner: staleOwner, turn: Number(staleTurn) })
+            }
+          }
           bucket = []
           pendingToolInlineCards.set(game.sessionId, bucket)
         }
@@ -2690,7 +2697,7 @@ export function createTavernPluginApi(deps) {
     const pendingCards = pendingToolInlineCards.get(material.sessionId)
     if (pendingCards && pendingCards.length) {
       pendingToolInlineCards.delete(material.sessionId)
-      const clearedOwners = new Set()
+      const clearedTargets = new Set()
       let attached = false
       for (const entry of pendingCards) {
         try {
@@ -2703,14 +2710,16 @@ export function createTavernPluginApi(deps) {
             currentKey: material.key,
             item: entry.item,
           })
-          clearedOwners.add(entry.owner)
+          clearedTargets.add(`${entry.owner}\u0000${material.turn}`)
+          if (entry.turn) clearedTargets.add(`${entry.owner}\u0000${entry.turn}`)
           attached = true
         } catch (error) {
           recordError(material.sessionId, entry.owner, '工具内嵌卡片落盘', error)
         }
       }
-      for (const owner of clearedOwners) {
-        deps.media.clearStreaming?.({ sessionId: material.sessionId, owner, turn: material.turn })
+      for (const target of clearedTargets) {
+        const [owner, turnStr] = target.split('\u0000')
+        deps.media.clearStreaming?.({ sessionId: material.sessionId, owner, turn: Number(turnStr) })
       }
       if (attached) await changed(material.sessionId)
     }

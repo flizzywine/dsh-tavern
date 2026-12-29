@@ -108,7 +108,7 @@ test('工具返回 { text, inlineCard } 自动流式发布并在 turnSettled 落
     cardScope: async () => scopes,
     cardPathOf: async gameId => (gameId === 'game-a' ? 'cards/a.json' : null),
     resolveGame: async gameId => (gameId === 'game-a' ? { chatId: 'chat-a', sessionId: 'game-a' } : null),
-    readStreamingTurn: async () => 3,
+    readStreamingTurn: async () => 4,
     readLatestSettledTurn: async () => ({ chatId: 'chat-a', sessionId: 'game-a', turn: 3, key: 'tv-3', text: '信使双手奉上红帖。' }),
     media: {
       issue: async () => {},
@@ -156,7 +156,11 @@ test('工具返回 { text, inlineCard } 自动流式发布并在 turnSettled 落
   assert.equal(attachedCalls[0].turn, 3)
   assert.equal(attachedCalls[0].key, 'tv-3')
   assert.equal(attachedCalls[0].item.kind, 'card-a/receipt')
-  assert.equal(clearedCalls.length, 1)
+  assert.deepEqual(
+    clearedCalls.map(c => c.turn).sort((a, b) => a - b),
+    [3, 4],
+    'turnSettled 必须同时清理 material.turn 与 entry.turn，防止流式卡片泄漏到下一轮'
+  )
 
   // 1) 正文写了 [[card:1]] 占位符：即使正文没写任何关键词，也能 100% 精准替换并剥离占位符
   const proseWithSlot = '第一段：仪琳取出一个素白瓷瓶。[[card:1]]\n\n第二段：她转身离去。[[card:99]]'
