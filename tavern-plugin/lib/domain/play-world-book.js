@@ -142,6 +142,7 @@ function collectLocationPresenceTokens(node, parentKey = '', depth = 0, out = []
 }
 
 function isConditionalMvuUpdateEntry(entry) {
+  if (entry?.gateControlled === true && entry?.constant === true) return false
   const explicitNonConstant = entry?.rawEntry && typeof entry.rawEntry === 'object'
     ? entry.rawEntry.constant === false
     : entry?.constant === false
