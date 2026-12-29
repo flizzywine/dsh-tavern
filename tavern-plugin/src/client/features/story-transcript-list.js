@@ -940,7 +940,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			? h(StoryLegacyGreeting, { key: String(props.sessionId || '') + ':greeting', source: greetingSource }, rawBody)
 			: rawBody
 		const turnBody = playView && (turnView?.view || turnView?.after.length) ? tavernTurnViewElement(turnView, {
-			gameId: mediaSessionId, turn: projectionTurn, settled: !row.streaming, streaming: row.streaming === true,
+			gameId: mediaSessionId, turn: projectionTurn, latest: props.latest === true, settled: !row.streaming, streaming: row.streaming === true,
 			greeting: row.greeting === true, text: row.text, lines: bubbleCastLines(projection?.body)
 		}, bodyNode) : bodyNode
 		// 与原生渲染一致：正文渲染会登记已落位的 anchor；流式期间带 anchor 的内嵌卡等对应段落出现或定稿后再兜底。
