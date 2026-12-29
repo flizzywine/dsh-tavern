@@ -248,11 +248,15 @@ function GalTypewriter(props) {
     // props.movable: the tail a streaming page may still hand to the next page (stagePageMovableTail); held too.
     const limit = Math.max(0, Math.min(galRevealLimit(glyphs, pending), glyphs.length - (pending && props.movable ? stageGlyphs(props.movable).length : 0)));
     const fontsReady = useGalFontsReady();
-    const [shown, setShown] = React.useState(instant ? limit : 0);
+    // A ready page replaces the previous page with ink, not a blank typing step.
+    // Streaming, held and animated skin pages keep their own start clocks.
+    const startVisible = !instant && !pending && !stepped && !props.hold && fontsReady && limit > 0;
+    const firstCue = React.useRef(startVisible);
+    const [shown, setShown] = React.useState(instant ? limit : startVisible ? 1 : 0);
     const visible = instant ? limit : Math.min(shown, limit);
     // Only the glyphs still fading in are separate elements (one per glyph); shown text is one run and the
     // hidden rest another, so the text paints exactly as plain text (no per-glyph shadow overlap) once settled.
-    const [settled, setSettled] = React.useState(-1);
+    const [settled, setSettled] = React.useState(startVisible ? 1 : -1);
     const onDone = React.useRef(props.onDone), onReveal=React.useRef(props.onReveal), onVisible=React.useRef(props.onVisible);
     onVisible.current=props.onVisible;
     const lastSentVisible = React.useRef({ key: undefined, text: undefined });
@@ -268,6 +272,10 @@ function GalTypewriter(props) {
     const due = React.useRef(null);
     React.useEffect(function () {
         if (stepped) return; // the hop clock below drives stepped skin reveals
+        if (firstCue.current) {
+            firstCue.current = false;
+            onReveal.current?.(0);
+        }
         if (!pending && visible >= glyphs.length) onDone.current && onDone.current();
         if (instant || !fontsReady || visible >= limit) {
             due.current = null;
