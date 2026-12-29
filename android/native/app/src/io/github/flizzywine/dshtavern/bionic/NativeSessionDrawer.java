@@ -44,6 +44,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private WebView web;
     private LinearLayout sheet;
     private NativeSidebar sidebar;
+    private NativeRightDrawer right;
     private View scrim;
     private DrawerPages pages;
     private boolean layoutReady;
@@ -105,6 +106,7 @@ final class NativeSessionDrawer extends FrameLayout {
 
     void attach(WebView view) {
         web = view;
+        right = new NativeRightDrawer(this, web);
         HapticSoundEngine.prepareSelection(getContext());
 
         scrim = new View(getContext());
@@ -170,6 +172,7 @@ final class NativeSessionDrawer extends FrameLayout {
 
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         super.onSizeChanged(w, h, oldW, oldH);
+        if (right != null && (w != oldW || h != oldH)) right.abort();
         if (sheet == null || w == oldW) return;
         if (pending != 0 && !sessionFrameReady) move(1);
         else if (oldW != 0) hide();
@@ -218,6 +221,31 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void receive(String type, JSONObject data) throws JSONException {
+        if ("rightStart".equals(type)) {
+            int id = data.getInt("request");
+            boolean tap = data.optBoolean("tap");
+            if (id <= 0 || !collapsed || pending != 0 || cancelledRequest != 0 || directRequest != 0 ||
+                    panelRequest != 0 || pages.nav.active() || open || progress > 0 || dragging ||
+                    right.active() || width == 0 || !web.isShown() || web.getHeight() == 0 ||
+                    (!tap && (!eligible || startedOpen || cancelled || (!down && SystemClock.uptimeMillis() - lastUp >= 300)))) {
+                channel.send("rightAbort", null, id);
+                return;
+            }
+            right.begin(id, data.optBoolean("closing"), data.optBoolean("reduced"), tap);
+            if (!tap) {
+                right.move(dx);
+                if (!down) right.release(velocity, false, false);
+            }
+            return;
+        }
+        if ("rightStaged".equals(type) || "rightDone".equals(type)) {
+            right.ready(data.getInt("request"), "rightDone".equals(type));
+            return;
+        }
+        if ("rightFailed".equals(type)) {
+            right.fail(data.getInt("request"));
+            return;
+        }
         if ("cancelled".equals(type)) {
             if (cancelledRequest != 0 && data.optInt("request") == cancelledRequest) {
                 cancelledRequest = 0;
@@ -250,6 +278,7 @@ final class NativeSessionDrawer extends FrameLayout {
         }
         if (pages.receive(type, data)) return;
         if ("show".equals(type) || "drag".equals(type)) {
+            if (right.active()) return;
             if (!layoutReady || !collapsed || pending != 0 || width == 0 || !web.isShown()) return;
             reduced = data.optBoolean("reduced");
             if ("show".equals(type)) settle(true);
@@ -418,6 +447,10 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     boolean back() {
+        if (right != null && right.active()) {
+            right.release(0, true, false);
+            return true;
+        }
         if (pending != 0) {
             if (sceneHandoff && !sessionFrameReady) cancelSelection(false);
             return true;
@@ -458,6 +491,7 @@ final class NativeSessionDrawer extends FrameLayout {
     void hide() {
         if (cancelledRequest != 0 || !DrawerMotion.canCloseSession(pending, sessionFrameReady)) return;
         touchingSessions = false;
+        if (right != null) right.abort();
         removeCallbacks(panelTimeout);
         panelRequest = 0;
         if (pages != null) pages.clear();
@@ -529,7 +563,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private boolean intercepted;
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
-        if ((pending != 0 || panelRequest != 0) && web.isShown()) return true;
+        if ((pending != 0 || panelRequest != 0 || (right != null && right.active() && !right.tracking())) && web.isShown()) return true;
         if (cancelledRequest != 0 || !collapsed || pages.nav.active()) return super.dispatchTouchEvent(e);
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
@@ -557,13 +591,14 @@ final class NativeSessionDrawer extends FrameLayout {
                 dragging = true;
             }
         }
-        if (dragging && !intercepted) {
+        if ((dragging || right.tracking()) && !intercepted) {
             MotionEvent cancel = MotionEvent.obtain(e);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
             super.dispatchTouchEvent(cancel);
             cancel.recycle();
             intercepted = true;
         }
+        if (right.tracking() && !cancelled) right.move(dx);
         if (dragging && !cancelled) move(DrawerMotion.position(start, dx, width));
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             down = false;
@@ -572,6 +607,7 @@ final class NativeSessionDrawer extends FrameLayout {
             velocity = tracker.getXVelocity() / density;
             tracker.recycle();
             tracker = null;
+            if (right.tracking()) right.release(velocity, cancelled, false);
             if (dragging) {
                 dragging = false;
                 settle(DrawerMotion.settle(progress, velocity, startedOpen, cancelled));

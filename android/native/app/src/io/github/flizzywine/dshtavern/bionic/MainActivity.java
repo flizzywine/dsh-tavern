@@ -703,7 +703,7 @@ public final class MainActivity extends Activity {
         advanced.setPadding(dp(10), dp(4), dp(10), dp(4));
         toggle(advanced, "原生会话侧栏（实验）", "nativeSessionDrawer", true, this::render);
         TextView drawerHint = label(advanced, 12, MUTED, false);
-        drawerHint.setText("沿用酒馆侧栏的布局和主题。");
+        drawerHint.setText("左侧显示原生会话列表，右侧保留网页内容。两侧都使用原生滑动。");
         drawerHint.setPadding(dp(4), 0, dp(4), dp(10));
         divider(advanced);
         listRow(advanced, "救援存档", INK, v -> confirmRescueExport());

@@ -580,6 +580,33 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       touch-action: pan-y pinch-zoom;
     }
 
+    /* Keep the guide groups independently composited. Android WebView can
+       otherwise reuse tiles from the conversation as the hidden dock appears. */
+    html[data-dsh-native-webview] [data-sidebar-right-panel="fullscreen"]:is([data-dsh-native-right="show"], [data-sidebar-right-open])
+      .dsh-tavern-start > section {
+      transform: translateZ(0);
+    }
+    /* Android slides the WebView itself. Keep the dock in one fixed pose
+       throughout the stroke without invalidating the conversation tree. */
+    html body [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"][data-dsh-native-right="show"] {
+      z-index: 40;
+      background: var(--fk-s-base-bgSolid, Canvas) !important;
+    }
+    html body [data-mobile-nav="frame"][data-sidebar-collapsed] [data-sidebar-right-panel="fullscreen"][data-dsh-native-right="show"]
+      :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+      transform: translateX(0px) !important;
+      transition: none !important;
+      visibility: visible !important;
+    }
+    html body [data-mobile-nav="frame"][data-sidebar-collapsed] [data-sidebar-right-panel="fullscreen"]:is([data-dsh-native-right="hide"], [data-dsh-native-right="warm"])
+      :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+      transition: none !important;
+      transform: translateX(100%) !important;
+    }
+    html body [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"]:is([data-dsh-native-right="hide"], [data-dsh-native-right="warm"]) {
+      opacity: 0 !important;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       [data-mobile-nav="frame"] { --mobile-drawer-duration: 0s; }
     }

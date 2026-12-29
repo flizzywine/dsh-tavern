@@ -516,7 +516,11 @@ function createTavernPhonePanelBackGuard(options) {
   if (entry && coord) {
    const current = entry;
    entry = null;
-   coord.dropWithoutHistoryBack(current);
+   // WebView may skip a swipe-created entry in canGoBack() because
+   // the gesture ended in pointercancel. History.back() can still pop
+   // that exact entry. Never navigate away if the host cleared history.
+   if (view.history?.length > 1 && view.history.state?.[stateKey] === true) coord.release(current);
+   else coord.dropWithoutHistoryBack(current);
   }
   return collapse() !== false;
  }
@@ -1293,6 +1297,26 @@ function installTavernPhoneTabStrip(options) {
   else if (narrow && narrow.removeListener) narrow.removeListener(onResize);
  };
 }
+// The native bridge is document-scoped, like the phone back coordinator.
+// Resolve the current service on each handoff, including after a plugin reload.
+let tavernNativeRightPanel = null;
+// DockKit restores the tab title before mounting its body. Visit the active
+// pane once, before paint, then keep its real contents mounted while closed.
+// Use the session's actions directly so the header does not take focus.
+function prepareNativeRightPanel(panel, node) {
+ const session = tavernPanelSessionId(panel);
+ if (!session || node.dataset.sidebarRightSession !== session || panel.isExpanded() ||
+     !node.querySelector('[data-dockkit-empty], [data-dockkit-pane] :is([data-dockkit-pane-body], [class*="_paneBody"]):empty')) return;
+ const actions = panel.actionsFor?.(session);
+ if (typeof actions?.setExpanded !== "function" || typeof ReactDOM?.flushSync !== "function") return;
+ node.setAttribute("data-dsh-native-right", "warm");
+ try {
+  ReactDOM.flushSync(() => actions.setExpanded(session, true));
+ } finally {
+  try { ReactDOM.flushSync(() => actions.setExpanded(session, false)); }
+  finally { node.removeAttribute("data-dsh-native-right"); }
+ }
+}
 function registerTavernPhonePanel(ctx) {
  registerTavernPhoneLeftDrawer(ctx);
  ctx.inject(["sidebarRight"], injected => {
@@ -1358,6 +1382,22 @@ function registerTavernPhonePanel(ctx) {
     else if (!narrow.matches && foldedByNarrow) { foldedByNarrow = false; if (!expanded()) { try { panel.toggleExpanded(); } catch (_) {} } }
     backGuard.sync();
    };
+   tavernNativeRightPanel = panel;
+   let warmTimer = 0;
+   function warmRight() {
+    view.clearTimeout(warmTimer);
+    if (!view.__dshNativeRight || !narrow.matches || document.hidden) return;
+    warmTimer = view.setTimeout(() => {
+     warmTimer = 0;
+     if (disposed || !view.__dshNativeRight || !narrow.matches || expanded() || document.hidden) return;
+     const node = document.querySelector('[data-sidebar-right-panel="fullscreen"]:not([hidden], [hidden] *)');
+     if (node && !node.hasAttribute("data-dsh-native-right")) prepareNativeRightPanel(panel, node);
+    }, 400);
+   }
+   const stopWarm = panel.mounted?.subscribe?.(warmRight);
+   view.addEventListener("dsh-native-right-ready", warmRight);
+   document.addEventListener("visibilitychange", warmRight);
+   warmRight();
    const stopList = list ? list.subscribe(schedule) : null;
    view.addEventListener("pointerdown", gesture, true);
    view.addEventListener("keydown", gesture, true);
@@ -1369,6 +1409,11 @@ function registerTavernPhonePanel(ctx) {
    const stopBottom = tavernPhoneBottomGuard(ctx, view, () => gestureAt);
    return () => {
     disposed = true; if (timer) view.clearTimeout(timer);
+    view.clearTimeout(warmTimer);
+    if (tavernNativeRightPanel === panel) tavernNativeRightPanel = null;
+    stopWarm?.();
+    view.removeEventListener("dsh-native-right-ready", warmRight);
+    document.removeEventListener("visibilitychange", warmRight);
     stopList?.(); stopSwipe(); stopTabStrip(); stopBottom(); backGuard.dispose();
     panelObserver?.disconnect(); bodyObserver?.disconnect(); observedPanel = null;
     view.removeEventListener("pointerdown", gesture, true); view.removeEventListener("keydown", gesture, true);

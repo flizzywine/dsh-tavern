@@ -1271,6 +1271,16 @@ function tryLock(event: PointerEvent, direction: () => boolean): boolean {
   }
   if (strokeMode === 'files') {
     lockFilesOpen = filesPanelOpen()
+    // Like the session drawer, yield only after the shared web guards have
+    // accepted the stroke. The native root already owns the raw touch stream.
+    const native = (window as Window & { __dshNativeRight?: (closing: boolean, reduced: boolean) => boolean }).__dshNativeRight
+    if (strokePhone && !rtl && !lockDrawerOpen && (dx > 0) === lockFilesOpen &&
+      native?.(lockFilesOpen, isReducedMotion())) {
+      releaseTextFocus()
+      if (event.target instanceof Element) markStrokeConsumed(event.target)
+      reset()
+      return false
+    }
     if (lockDrawerOpen) startFollow()
     else {
       strokeRtl = rtl

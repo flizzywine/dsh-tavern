@@ -240,7 +240,7 @@ test('目标打开失败后仅在仍停留在失败会话时恢复上一局', as
   }
 })
 
-test('移动端产物仅交接手机左侧栏，手势与点击不重复打开，关闭实验后走网页路径', () => {
+test('移动端产物按能力交接左右侧栏，旧版和关闭实验后仍走网页路径', () => {
   const bundle = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
   const body = ['openNativeDrawer', 'toggleDrawer', 'tryLock'].map(name => {
     const start = bundle.indexOf('function ' + name + '(')
@@ -270,9 +270,80 @@ test('移动端产物仅交接手机左侧栏，手势与点击不重复打开�
   api.tryLock({ target, clientX: 4, clientY: 50 }, () => false)
   api.tryLock({ target, clientX: 70, clientY: 1 }, () => false)
   api.tryLock({ target, clientX: -70, clientY: 1 }, () => false)
+  host.__dshNativeRight = closing => { calls.push(closing ? 'closeRight' : 'openRight'); return true }
+  api.tryLock({ target, clientX: -70, clientY: 1 }, () => false)
   delete host.__dshOpenNativeDrawer
   api.toggleDrawer({})
-  assert.deepEqual(calls, ['tap', 'drag', 'web'])
+  assert.deepEqual(calls, ['tap', 'drag', 'openRight', 'web'])
+})
+
+test('右栏预览不触发开关，快滑不依赖 click，回弹和迟到的交接不改动其他会话', () => {
+  const t = harness()
+  const attributes = new Map()
+  const panel = {
+    dataset: { sidebarRightSession: 'A' },
+    hasAttribute: key => attributes.has(key),
+    setAttribute: (key, value) => attributes.set(key, value),
+    removeAttribute: key => attributes.delete(key),
+  }
+  let changes = 0
+  const service = {
+    mounted: { getSnapshot: () => panel.dataset.sidebarRightSession },
+    isExpanded: () => attributes.has('data-sidebar-right-open'),
+    toggleExpanded() {
+      changes++
+      if (this.isExpanded()) attributes.delete('data-sidebar-right-open')
+      else attributes.set('data-sidebar-right-open', 'true')
+    },
+  }
+  Object.assign(t.host, { Event, dispatchEvent() {} })
+  Object.assign(t.host.document, { addEventListener() {}, removeEventListener() {}, querySelector: () => panel })
+  const { install } = vm.runInNewContext(source + '\n;({install: installNativeRightDrawer})', { tavernNativeRightPanel: service, prepareNativeRightPanel() {} })
+  const right = install(t.host, msg => t.sent.push(msg), () => true)
+  const start = () => {
+    assert.equal(t.host.__dshNativeRight(service.isExpanded(), false), true)
+    const { request } = t.sent.at(-1)
+    right.receive({ type: 'rightStage', request })
+    assert.equal(t.sent.at(-1).type, 'rightStaged')
+    return request
+  }
+  const finish = (request, value) => {
+    right.receive({ type: 'rightFinish', request, value })
+    t.paint()
+  }
+  const marker = 'data-dsh-native-right'
+  const first = start()
+  assert.equal(attributes.get(marker), 'show')
+  assert.equal(changes, 0)
+  finish(first, false)
+  assert.equal(changes, 0)
+  assert.equal(attributes.has(marker), false)
+  const fast = start()
+  finish(first, true)
+  assert.equal(changes, 0)
+  finish(fast, true)
+  assert.equal(changes, 1)
+  assert.equal(t.sent.at(-1).type, 'rightDone')
+  const cancel = start()
+  assert.equal(attributes.get(marker), 'hide')
+  finish(cancel, true)
+  assert.equal(changes, 1)
+  finish(start(), false)
+  assert.equal(changes, 2)
+  const stale = start()
+  panel.dataset.sidebarRightSession = 'B'
+  finish(stale, true)
+  assert.equal(t.sent.at(-1).type, 'rightFailed')
+  assert.equal(changes, 2)
+  start()
+  t.tick(4000)
+  assert.equal(attributes.has(marker), false)
+  assert.equal(t.sent.at(-1).type, 'rightFailed')
+  start()
+  right.dispose()
+  assert.equal(attributes.has(marker), false)
+  assert.equal(t.host.__dshNativeRight, undefined)
+  assert.equal(t.timers.size, 0)
 })
 
 test('原生重命名防止覆盖后来改过的标题，收藏设置幂等，列表删除后不能操作', async () => {

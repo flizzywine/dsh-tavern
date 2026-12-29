@@ -462,6 +462,13 @@ test('左右侧栏返回键守卫共享 LIFO 返回栈且不互相串扰，APK �
   assert.equal(backCalls, 3, '兜底路径历史已为空，不应额外调用 history.back()')
   assert.equal(view.__dshTavernHandleBack(), false, '侧栏均已关闭时应返回 false 交还给退出提示')
 
+  // canGoBack() can also be false while the page still owns its entry.
+  view.history.length = 2
+  view.history.state = { dshTavernRightPanel: true }
+  rightOpen = true; rightGuard.sync()
+  assert.equal(view.__dshTavernHandleBack(), true)
+  assert.equal(backCalls, 4, '原生手势被 WebView 跳过时回收右栏自己的记录')
+  assert.equal(rightGuard.isArmed(), false)
   leftGuard.dispose()
   rightGuard.dispose()
   assert.equal(view.__dshTavernHandleBack, undefined, '全部守卫卸载后应清理兜底钩子')

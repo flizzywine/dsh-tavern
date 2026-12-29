@@ -81,6 +81,93 @@ function nativeSidebarLayout(host, state, handles, actions, pins = new Set()) {
 	};
 }
 
+// A native drag changes only the pose of the already mounted DockKit pane.
+// The host still owns its tabs, expansion state and browser history.
+function installNativeRightDrawer(host, send, available) {
+	const doc = host.document;
+	const selector = '[data-sidebar-right-panel="fullscreen"]:not([hidden], [hidden] *)';
+	const marker = "data-dsh-native-right";
+	const current = () => doc.querySelector(selector);
+	let serial = 0, route = null;
+	function clear() {
+		if (!route) return;
+		host.clearTimeout(route.timeout);
+		host.cancelAnimationFrame(route.frame);
+		route.panel.removeAttribute(marker);
+		route = null;
+	}
+	function failed() {
+		send({ type: "rightFailed", request: route.request });
+		clear();
+	}
+	function begin(closing, reduced, tap = false) {
+		if (route || !available() || !tavernNativeRightPanel) return false;
+		const panel = current();
+		if (!panel || panel.hasAttribute("data-sidebar-right-open") !== closing ||
+			!panel.dataset.sidebarRightSession || tavernNativeRightPanel.mounted.getSnapshot() !== panel.dataset.sidebarRightSession ||
+			tavernNativeRightPanel.isExpanded() !== closing || panel.hasAttribute(marker)) return false;
+		const request = ++serial;
+		route = { request, panel, closing, service: tavernNativeRightPanel, session: panel.dataset.sidebarRightSession, frame: 0,
+			timeout: host.setTimeout(failed, 4000) };
+		send({ type: "rightStart", closing, reduced, tap, request });
+		return true;
+	}
+	function valid() {
+		return available() && route.service === tavernNativeRightPanel && route.service.mounted.getSnapshot() === route.session &&
+			route.panel === current() && route.panel.dataset.sidebarRightSession === route.session;
+	}
+	function receive({ type, request, value }) {
+		if (!route || request !== route.request) return;
+		if (type === "rightAbort") return clear();
+		if (!valid() || route.service.isExpanded() !== route.closing) return failed();
+		const { panel, closing } = route;
+		if (type === "rightStage") {
+			// A swipe can beat the deferred warm-up after a session change.
+			if (!closing) prepareNativeRightPanel(route.service, panel);
+			panel.setAttribute(marker, closing ? "hide" : "show");
+			send({ type: "rightStaged", request });
+		} else if (type === "rightFinish") {
+			// On reversal the snapshot covers the original pose again. Suppress
+			// any second CSS slide while the host catches up with Android.
+			if (!panel.hasAttribute(marker) || value === closing) panel.setAttribute(marker, value ? "show" : "hide");
+			// Synthetic clicks share the swipe's 300ms accidental-tap guard.
+			// Commit through the session service even for a very fast fling.
+			if (route.service.isExpanded() !== value) {
+				try { route.service.toggleExpanded(); } catch (_) { return failed(); }
+				try { host.DshTavernNative?.haptic?.("threshold"); } catch (_) {}
+			}
+			const confirm = () => {
+				if (route?.request !== request) return;
+				if (!valid() || route.service.isExpanded() !== value) return failed();
+				if (panel.hasAttribute("data-sidebar-right-open") !== value) {
+					route.frame = host.requestAnimationFrame(confirm);
+					return;
+				}
+				clear();
+				send({ type: "rightDone", request });
+			};
+			route.frame = host.requestAnimationFrame(confirm);
+		}
+	}
+	function tap(event) {
+		if (!event.isTrusted || !event.target?.closest?.("[data-sidebar-right-expand]")) return;
+		if (!host.matchMedia("(width < 768px) and (pointer: coarse)").matches ||
+			host.getComputedStyle(event.target).direction === "rtl") return;
+		const quiet = doc.documentElement.dataset.dshMotion === "reduced" || host.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		if (!begin(false, quiet, true)) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+	}
+	host.__dshNativeRight = begin;
+	doc.addEventListener("click", tap, true);
+	host.dispatchEvent(new host.Event("dsh-native-right-ready"));
+	return { receive, dispose() {
+		clear();
+		doc.removeEventListener("click", tap, true);
+		if (host.__dshNativeRight === begin) delete host.__dshNativeRight;
+	} };
+}
+
 // Only Android's main-frame MessagePort carries drawer commands. The mobile
 // gesture layer can request an opening, never issue a session operation.
 function connectTavernDrawer(host, port, model) {
@@ -100,6 +187,7 @@ function connectTavernDrawer(host, port, model) {
 	const handles = Object.assign(new WeakMap(), { serial: 0 });
 	const actions = new Map();
 	let layoutEnabled = false;
+	let right = null;
 	const pinKey = "dsh-tavern-native-pins";
 	let pins = new Set();
 	try {
@@ -524,6 +612,7 @@ function connectTavernDrawer(host, port, model) {
 		if (disposed) return;
 		disposed = true;
 		if (direct) endPanel(direct);
+		right?.dispose();
 		if (panelFrame) host.cancelAnimationFrame(panelFrame);
 		covered(false);
 		host.clearTimeout(refresh);
@@ -549,9 +638,16 @@ function connectTavernDrawer(host, port, model) {
 				publish();
 			}
 			host.__dshOpenNativeDrawer = open;
+			if (message.value >= 5 && !right) {
+				right = installNativeRightDrawer(host, send, () => !disposed && !direct && !pending && !action && model.current.collapsed);
+			}
 			return;
 		}
 		const state = model.current;
+		if (message.type === "rightStage" || message.type === "rightFinish" || message.type === "rightAbort") {
+			right?.receive(message);
+			return;
+		}
 		if (message.type === "cancelSession") {
 			if (pending?.request === message.request) {
 				if (pending.coverToken) {
