@@ -60,12 +60,13 @@ export function createStreamingParagraphs() {
  * finish before this promise resolves. No partial result is published here.
  * system/tools are frozen snapshots, not builders that can vary per window.
  */
-export function createStreamingDirector({identity, baseline, system, tools, run, onChange = () => {}, batchSize = 6, firstWindowSize = batchSize, remainderOnCommit = false, maxWindow = 24, maxCalls = 16}) {
+export function createStreamingDirector({identity, baseline, system, tools, run, onChange = () => {}, batchSize = 6, firstWindowSize = batchSize, remainderOnCommit = false, canContinue, maxWindow = 24, maxCalls = 16}) {
   if (![batchSize, firstWindowSize, maxWindow, maxCalls].every(value => Number.isSafeInteger(value) && value > 0) || maxWindow < batchSize || firstWindowSize > maxWindow) throw new Error('Invalid streaming budget')
   const source = immutable(clone(identity)), initial = immutable(clone(baseline)), fixedTools = immutable(clone(tools))
   const index = createStreamingParagraphs()
   // ended: every paragraph is final (the reply stream stopped on its own); the remainder window need not wait for the commit.
   let paragraphs = [], epoch = 0, highWater = 0, calls = 0, committed = false, ended = false, cancelled = false
+  let deferredThrough = 0
   let accounting = {counts:{},totalOps:0}, diagnostics = []
   let failure = null, flight = null, scheduled = false, state = initial, through = 0, published = [], records = new Map()
   const tasks = new Set()
@@ -103,19 +104,30 @@ export function createStreamingDirector({identity, baseline, system, tools, run,
     reuse()
     const available = sealed() - through
     const opening = (remainderOnCommit || firstWindowSize < batchSize) && through === 0 && !ended
-    if (remainderOnCommit && through > 0 && !ended) { notify(); return }
+    // Reserve the provider tail and a possible saved-body correction, even after a rewrite.
+    const reserved = !canContinue || committed ? 0 : ended ? 1 : 2
+    if (reserved && calls >= budget() - reserved) { notify(); return }
+    if (remainderOnCommit && through > 0 && !ended) {
+      // Growing thresholds, not cuts: take an accumulated backlog in a single flight.
+      const last = through + available
+      // Start with 5, 10, 15, 20; then grow twice as fast to limit context rereads.
+      const threshold = firstWindowSize * (calls + 1 + Math.max(0, calls - 3))
+      if (!canContinue || available < threshold || last === deferredThrough) { notify(); return }
+      // Don't rescan the casting catalogue on every token of the same unfinished paragraph.
+      if (!canContinue(paragraphs.slice(0,last).map(item => item.unit))) { deferredThrough = last; notify(); return }
+    }
     if (!available || !ended && available < (opening ? firstWindowSize : batchSize)) { notify(); return }
     if (calls >= budget()) {
       if (committed) failure = {code:'STREAMING_BUDGET_EXHAUSTED', message:'Text is readable; director call budget exhausted'}
       notify(); return
     }
     // Keep the first visible prefix independent of a coalesced body backlog.
-    const window = paragraphs.slice(through, through + (opening ? firstWindowSize : remainderOnCommit && ended ? available : maxWindow))
+    const window = paragraphs.slice(through, through + (opening ? firstWindowSize : remainderOnCommit ? available : maxWindow))
       .filter(item => item.sealed)
     // Stop before a reusable island so an unchanged carried state can save a call.
     // The carried state is fixed during the scan: hash it once (only if any later paragraph has a record).
     let carriedDigest
-    const stop = window.findIndex((item, i) => {
+    const stop = canContinue && calls + reserved + 1 >= budget() ? -1 : window.findIndex((item, i) => {
       const before = i > 0 && records.get(item.id)?.before
       return !!before && before === (carriedDigest ??= assetPackDigest(state))
     })
@@ -166,6 +178,7 @@ export function createStreamingDirector({identity, baseline, system, tools, run,
     // Later bubble parsing must not abort a sealed opening that never read that tail.
     const affected = !remainderOnCommit || previous.slice(0,Math.max(through,flight?.through || 0)).some((item,i) =>
       paragraphs[i]?.id !== item.id || !same(paragraphs[i]?.unit,item.unit) || !paragraphs[i]?.sealed)
+    if (changed.rewrite) deferredThrough = 0
     if (changed.rewrite && affected) {
       epoch++; flight?.controller.abort(); through = 0; state = initial; accounting = {counts:{},totalOps:0}; diagnostics = []; published = []; failure = null
       const live = new Set(paragraphs.map(item => item.id))
