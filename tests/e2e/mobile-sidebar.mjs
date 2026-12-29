@@ -8,11 +8,11 @@ export async function mobileSidebarChecks({ page, step, output, report }) {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.getByText('你获得了十枚金币。', { exact: false }).filter({ visible: true }).first().waitFor()
     await page.waitForTimeout(1500)
-    const status = page.getByText('后台结算已完成', { exact: true }).filter({ visible: true })
+    const status = page.locator('[data-sidebar-right-open] [data-dsh-tab-label="酒馆状态"][aria-selected="true"]')
     await page.screenshot({ path: join(output, 'mobile-open.png') })
-    assert.equal(await status.count(), 0, '右侧栏不应自动展开')
-    // The composer's + and attachment buttons keep the host's 28px round backdrop whatever the
-    // UI language or WebView; a transparent ::after grows only the touch target (#215).
+    assert.equal(await page.locator('[data-sidebar-right-open]:not([data-sidebar-right-open="false"]):visible').count(), 0, '右侧栏不应自动展开')
+    // The 0.4 composer uses one command button and a hidden file picker.
+    // Older hosts have a separate attachment button. Check the hit area on both layouts (#215).
     // Measured before the right column opens, since it covers the composer at this width.
     const adds = await page.evaluate(() => [...document.querySelectorAll('[data-composer-card] button')]
       .filter(button => /(^|\s)\S+_add(\s|$)/.test(button.className))
@@ -22,10 +22,21 @@ export async function mobileSidebarChecks({ page, step, output, report }) {
         const hits = [y - box.height / 2 - 4, y + box.height / 2 + 4].map(edge => document.elementFromPoint(x, edge))
         return { width: Math.round(box.width), height: Math.round(box.height), edge: hits.every(hit => hit === button || button.contains(hit)) }
       }))
-    assert.equal(adds.length, 2, '输入框应有 + 和附件两个按钮')
-    assert.deepEqual(adds, [{ width: 28, height: 28, edge: true }, { width: 28, height: 28, edge: true }], '+ 和附件按钮保持宿主尺寸，命中区向外扩出')
-    await page.getByRole('button', { name: '酒馆状态', exact: true }).filter({ visible: true }).first().click()
+    if (report.runtimeVersion.startsWith('0.4.')) {
+      const composer = page.locator('[data-composer-card]:visible')
+      assert.equal(await composer.locator('button[class*="_add"][aria-haspopup="listbox"]').count(), 1)
+      assert.equal(await composer.locator('input[type="file"][multiple][hidden]').count(), 1)
+      assert.equal(adds.length, 1)
+      const [add] = adds
+      assert.ok(add.width === add.height && add.width >= 28 && add.width <= 36 && add.edge, JSON.stringify(add))
+    } else {
+      assert.deepEqual(adds, [{ width: 28, height: 28, edge: true }, { width: 28, height: 28, edge: true }], '+ 和附件按钮保持宿主尺寸，命中区向外扩出')
+    }
+    await page.locator('[data-mobile-nav="files"]:visible, [data-sidebar-right-expand]:visible').first().click()
+    await page.getByRole('tab', { name: /酒馆状态/ }).filter({ visible: true }).first().click()
     await status.first().waitFor()
+    await page.frameLocator('.dsh-tavern-status-runtime iframe.dsh-tavern-message-frame:not([aria-hidden="true"])')
+      .locator('#e2e-gold').filter({ hasText: /^金币：10$/ }).waitFor()
     await page.screenshot({ path: join(output, 'mobile-status.png') })
     const strip = page.locator('[data-sidebar-right-open] [data-dsh-phone-dock]').filter({ visible: true }).first()
     const box = await strip.boundingBox()
@@ -45,13 +56,18 @@ export async function mobileSidebarChecks({ page, step, output, report }) {
     const back = page.locator('[data-sidebar-right-open] [data-sidebar-right-toggle]').first()
     if (await back.isVisible()) await back.click()
     await page.waitForTimeout(500)
-    await page.locator('[data-mobile-nav="toggle"]').filter({ visible: true }).first().click()
+    const session = '[data-conversation-content][data-conversation-session]:visible'
+    const previous = await page.locator(session).getAttribute('data-conversation-session')
+    await page.locator('[data-mobile-nav="toggle"]:visible, [data-sidebar-toggle]:visible, [data-sidebar-opener]:visible').first().click()
     await picker.first().waitFor()
     await page.screenshot({ path: join(output, 'mobile-drawer.png') })
     await picker.first().click()
-    await page.locator('.dsh-tavern-card-pick').filter({ hasText: 'E2E 奖励验收' }).first().click()
+    const dialog = page.getByRole('dialog', { name: '选择人物卡开始游玩' })
+    await dialog.getByText('E2E 奖励验收', { exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await page.locator(session + ':not([data-conversation-session="' + previous + '"])').waitFor()
     await page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).filter({ visible: true }).first().waitFor()
-    await page.waitForTimeout(1000)
+    await picker.first().waitFor({ state: 'hidden' })
     await page.screenshot({ path: join(output, 'mobile-started.png') })
     assert.equal(await picker.count(), 0, '开局后左侧栏应收起')
   })

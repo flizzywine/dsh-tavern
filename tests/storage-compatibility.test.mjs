@@ -135,7 +135,7 @@ async function makeAndroidRoot(t, {
 }
 
 test('prerelease 边界判定：0.4.0-alpha.1 与 0.4.0-0 均视为 >=0.4.0-0，0.3.x 视为 <0.4.0-0', () => {
-  for (const ver of ['0.4.0-0', '0.4.0-alpha.1', '0.4.0-rc.1', '0.4.0', '0.4.1-beta.2', '0.5.0-alpha.1', '1.0.0']) {
+  for (const ver of ['0.4.0-0', '0.4.0-alpha.1', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.0', '0.4.1-beta.2', '0.5.0-alpha.1', '1.0.0']) {
     assert.equal(isDsh04OrLater(ver), true, `${ver} 应判定为 >=0.4.0-0`)
     assert.equal(isDshBelow04(ver), false, `${ver} 不应判定为 <0.4.0-0`)
   }

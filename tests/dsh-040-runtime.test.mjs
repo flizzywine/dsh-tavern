@@ -75,6 +75,7 @@ test('a bridged request failure triggers Tavern overflow handling only on the na
     ['0.4.0-alpha.1', 0],
     ['0.4.0-alpha.2', 0],
     ['0.4.0-rc.1', 0],
+    ['0.4.0-rc.2', 0],
     ['0.4.0-alpha.3', 1],
   ]) {
     const ctx = createWaterfallCtx()
@@ -763,7 +764,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
   }
 
   // Case 1: Normal 0.4.0 import via sessionData.create + agents.createFromData.
-  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1']) {
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2']) {
     const okEnv = buildLoaderEnv({ version })
     const okResult = await okEnv.loaders.importGameSave({ fileB64: makeSaveB64() })
     assert.equal(okEnv.createdCalls.map(c => c.kind).join(','), 'sessionData.create,agents.createFromData')
@@ -775,7 +776,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
   }
 
   // Case 2: Seed written by sessionData.create, then agents.createFromData throws.
-  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1']) {
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2']) {
     const failStartEnv = buildLoaderEnv({ failCreateFromData: true, version })
     await assert.rejects(
       failStartEnv.loaders.importGameSave({ fileB64: makeSaveB64() }),
@@ -985,12 +986,13 @@ test('P2 compaction: compactPressure wrappers in auto-compaction.js and host/com
   assert.deepEqual(hostReceivedArgs[2], [{ session: { id: 'bg-1' } }, { h: 4 }, ac.signal, false])
 })
 
-test('installTavernCompaction enables preview overflow ownership for 0.4.0-alpha.1, 0.4.0-alpha.2, and 0.4.0-rc.1 only', async () => {
+test('installTavernCompaction enables preview overflow ownership for explicitly supported 0.4 previews only', async () => {
   const ac = new AbortController()
   for (const [version, expectedPreview] of [
     ['0.4.0-alpha.1', true],
     ['0.4.0-alpha.2', true],
     ['0.4.0-rc.1', true],
+    ['0.4.0-rc.2', true],
     ['0.3.0-rc.4', false],
     ['0.4.0-alpha.3', false],
   ]) {
