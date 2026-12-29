@@ -4683,6 +4683,7 @@
          "additionalProperties": false,
          "description": "The title strip centred x px right of the screen's middle at y, scale x its wide size (needs title).",
          "properties": {
+          "slice": { "$ref": "#/$defs/slice", "description": "Stretch the title image across the phone row width, keeping its sliced ends at the title scale. Requires title.image." },
           "x": { "type": "number", "minimum": -4096, "maximum": 4096 },
           "y": { "type": "number", "minimum": -4096, "maximum": 4096 },
           "scale": { "type": "number", "minimum": 0.25, "maximum": 4 }

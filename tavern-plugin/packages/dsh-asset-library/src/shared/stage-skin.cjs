@@ -474,7 +474,7 @@ const skinMenuNarrowRows = value => skinObject({images:skinObject({plain:skinIma
     icons:skinMenuIcons,icon:skinObject({x:skinNumber(0,1024),size:skinNumber(8,512),place:skinEnum(['start','top']),focus:skinEnum(['light'])},['x','size'])})(value) && !value.icons === !value.icon;
 const skinMenuNarrow = skinObject({unit:skinNumber(0.05,0.5),sheet:skinImage,anchor:skinEnum(['middle']),
     rows:skinMenuNarrowRows,
-    title:skinObject({x:skinPx,y:skinPx,scale:skinNumber(.25,4)}),signal:skinObject({x:skinPx,y:skinPx},['x','y'])},['unit']);
+    title:skinObject({x:skinPx,y:skinPx,scale:skinNumber(.25,4),slice:skinSlice}),signal:skinObject({x:skinPx,y:skinPx},['x','y'])},['unit']);
 const skinMenu = value => skinObject({sheet:skinImage,frame:skinMenuFrame,tiles:skinMenuTiles,dim:skinNumber(0,1),blur:skinNumber(0,64),grey:skinNumber(0,1),signal:skinMenuSignal,narrow:skinMenuNarrow,
     // frame / frameOut: the frame (the device) itself rising in and dropping out (a pose of the whole panel); decor: 'hide'
     // puts art.decor away while the menu is open (the HUD belongs to the stage the menu pauses).
@@ -507,7 +507,7 @@ const skinMenu = value => skinObject({sheet:skinImage,frame:skinMenuFrame,tiles:
     // a tiles menu (a landscape grid) has no wide bars to inherit: its phone bars are its own, whole (narrow.rows with images,
     // slice, text, font, y and gap).
     && (!value.narrow || (Boolean(value.rows) || ['images','slice','text','font','y','gap'].every(key => value.narrow.rows?.[key] !== undefined))
-        && (!value.narrow.title || Boolean(value.title)) && (!value.narrow.signal || Boolean(value.signal && value.title)));
+        && (!value.narrow.title || Boolean(value.narrow.title.slice ? value.title?.image : value.title)) && (!value.narrow.signal || Boolean(value.signal && value.title)));
 // the stage's own overlays drawn as the original's
 // screens on wide stages. A placed image: its top-left at x, y on the design screen at `scale` design px per image px; focus
 // = the image under the pointer and keyboard focus. Every overlay may carry a sheet (an image over the whole game area),

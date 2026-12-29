@@ -6084,10 +6084,17 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     letter-spacing: .04em; white-space: nowrap; overflow: hidden; pointer-events: none;
     -webkit-text-stroke: calc(var(--art-ms-title-stroke-w, 0) * 2 * var(--s-k) * var(--mu)) var(--art-ms-title-stroke, transparent); paint-order: stroke fill; }
   .fork-gal-stage[data-fk-skin-art-menu-narrow]:not(.is-film) .fork-gal-menu-strip:is([data-show="info"], [data-show="keys"]) { display: none; }
+  /* Sliced title strips follow the row span; only the centre stretches. */
+  .fork-gal-stage[data-fk-skin-art-menu-narrow-title-slice]:not(.is-film) > .fork-gal-menu .fork-gal-menu-strip[data-show="title"] {
+    width: calc(100% - var(--art-mn-r-x) * var(--mu)); margin-left: calc(var(--art-mn-r-x) * var(--mu));
+    background: none; border: 0 solid; border-image: var(--art-ms-title-img) var(--art-mn-t-slice) fill / var(--art-mn-t-edges) stretch; }
+  .fork-gal-stage[data-fk-skin-art-menu-narrow-title-slice]:not([data-fk-skin-art-menu-narrow-anchor]):not(.is-film) .fork-gal-menu-strip[data-show="title"] { left: calc(var(--art-mn-t-x) * var(--mu)); }
   /* the lamp follows the title: x, y from its top-left */
   .fork-gal-stage[data-fk-skin-art-menu-narrow-signal]:not(.is-film) > .fork-gal-menu > .fork-gal-menu-panel:not(.fork-gal-confirm)::after { content: ""; position: absolute; z-index: 2;
     left: calc(50% + (var(--art-mn-t-x) - var(--art-ms-title-w) * var(--art-mn-t-scale) / 2 + var(--art-mn-sig-x)) * var(--mu)); top: calc((var(--art-mn-t-y) + var(--art-mn-sig-y)) * var(--mu));
     width: calc(var(--art-msig-w) * var(--mu)); height: calc(var(--art-msig-h) * var(--mu)); background: var(--art-msig) 0 0 / 100% 100% no-repeat; pointer-events: none; }
+  .fork-gal-stage[data-fk-skin-art-menu-narrow-title-slice][data-fk-skin-art-menu-narrow-signal]:not(.is-film) > .fork-gal-menu > .fork-gal-menu-panel:not(.fork-gal-confirm)::after {
+    left: calc((var(--art-mn-r-x) + var(--art-mn-t-x) + var(--art-mn-sig-x)) * var(--mu)); }
   /* the wide menu's motion: the items staged in and out, the sheet and title on their own beats */
   .fork-gal-stage[data-fk-skin-art-menu-narrow][data-fk-skin-art-menu-motion~="enter"]:not(.is-film):not([data-reduced-motion]) > .fork-gal-menu .fork-gal-menu-list > .fork-gal-menu-item {
     animation: fork-art-menu-in var(--art-mm-enter-ms) var(--art-mm-enter-ease) calc(var(--art-mm-enter-delay, 0ms) + var(--i) * var(--art-mm-enter-stagger)) both; }
