@@ -250,6 +250,9 @@
   "tavern-plugin/lib/tools/json-resource.js": [
     "@deepseek-ai/dsh-tools"
   ],
+  "tavern-plugin/lib/tools/paper-widget.js": [
+    "@deepseek-ai/dsh-tools"
+  ],
   "tavern-plugin/lib/tools/play-chat.js": [
     "@deepseek-ai/dsh-tools"
   ],
