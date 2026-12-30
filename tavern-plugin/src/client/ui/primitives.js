@@ -54,17 +54,20 @@ function placeFloating(anchor, size, view, options) {
 // Pages keep their actions, refs and async state. Inset pages already have a
 // padded scroll container. Keep both existing compact layouts (including tag
 // names) so crossing the desktop breakpoint never remounts a file input.
-function DshPanelHeader({ title, help, children, inset, className }) {
+function DshPanelHeader({ title, subtitle, help, children, inset, className }) {
     const h = React.createElement;
     const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
     const compact = inset ? "ap-head" : ["dsh-tavern-status-head", className].filter(Boolean).join(" ");
-    return h(inset ? "header" : "div", {
-        className: desktop ? "dsh-ui-panel-head" + (inset ? " is-inset" : "") : compact,
-    }, h(inset ? "h2" : "div", {
+    const heading = h(inset ? "h2" : "div", {
         className: desktop ? "dsh-ui-panel-title" : inset ? undefined : "dsh-tavern-status-title",
         role: !inset && desktop ? "heading" : undefined,
         "aria-level": !inset && desktop ? 2 : undefined,
-    }, title, help), children);
+    }, title, help);
+    return h(inset ? "header" : "div", {
+        className: desktop ? "dsh-ui-panel-head" + (inset ? " is-inset" : "") : compact,
+    }, subtitle ? h("div", { className: desktop ? "dsh-ui-panel-heading" : undefined },
+        heading, h("div", { className: desktop ? "dsh-ui-panel-subtitle" : "dsh-tavern-question-sub" }, subtitle)
+    ) : heading, children);
 }
 
 function DshButton(props) {

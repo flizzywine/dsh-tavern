@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 
 async function until(check) { for (let i = 0; i < 100 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 50)); assert.ok(check()) }
@@ -360,11 +361,13 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
   assert.equal(await webTool.isChecked(), true)
 })
 
-test('本局设置功能区包含“后台任务附加预设”开关，默认关闭且可保存并从默认模板恢复', async t => {
+test('桌面本局设置开关在保存和调整栏宽时保留键盘焦点，忙碌时不会重复写入', async t => {
   let backgroundTasks = { variables: true, posture: true }
+  let finishSave
+  const saving = new Promise(resolve => { finishSave = resolve })
   const { page, calls } = await openTavernSettings(t, {
     sessionId: 'game',
-    respond(method, args) {
+    async respond(method, args) {
       if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
       if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName: '你', runtimePreset: null, statusBarPlacement: 'sidebar' } }
       if (method === 'listPresets') return { presets: [] }
@@ -372,6 +375,7 @@ test('本局设置功能区包含“后台任务附加预设”开关，默认�
       if (method === 'getConversationWritingSkills') return { skills: [] }
       if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [] } }
       if (method === 'setConversationBackgroundConfig') {
+        await saving
         backgroundTasks = { ...backgroundTasks, ...args.backgroundTasks }
       }
       if (method === 'getConversationBackgroundConfig' || method === 'setConversationBackgroundConfig') {
@@ -389,12 +393,37 @@ test('本局设置功能区包含“后台任务附加预设”开关，默认�
   })
   const presetSwitch = page.getByRole('switch', { name: '后台任务附加预设', exact: true })
   await presetSwitch.waitFor()
+  for (const file of ['tavern', 'theme', 'mod-config', 'desktop']) {
+    await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/' + file + '.css', import.meta.url), 'utf8') })
+  }
+  await page.evaluate(() => {
+    document.body.classList.add('dsh-tavern-shell-active')
+    document.querySelector('main').style.width = '300px'
+  })
+  const header = page.locator('.dsh-ui-panel-head')
+  await header.getByText('只影响这一局，改动自动保存').waitFor()
+  assert.equal(await header.getByRole('button', { name: '模板', exact: true }).count(), 1)
+  assert.deepEqual(await presetSwitch.evaluate(el => [el.offsetWidth, el.offsetHeight]), [36, 20])
+  assert.equal(await page.locator('.dsh-session-settings').evaluate(el => el.scrollWidth <= el.clientWidth), true)
   assert.equal(await page.getByRole('switch', { name: '人物姿势', exact: true }).count(), 0)
   assert.equal(await presetSwitch.isChecked(), false)
   await presetSwitch.press('Space')
   await page.waitForFunction(() => document.querySelector('[role="switch"][aria-label="后台任务附加预设"]')?.checked === true)
-  const lastSave = calls.filter(c => c.method === 'setConversationBackgroundConfig').at(-1)
-  assert.deepEqual(lastSave.args.backgroundTasks, { preset: true })
+  await until(() => calls.some(c => c.method === 'setConversationBackgroundConfig'))
+  assert.equal(await presetSwitch.getAttribute('aria-disabled'), 'true')
+  assert.equal(await presetSwitch.evaluate(el => document.activeElement === el), true)
+  await page.keyboard.press('Space')
+  assert.equal(await presetSwitch.isChecked(), true)
+  finishSave()
+  await page.locator('input[aria-label="后台任务附加预设"]:enabled:not([aria-disabled])').waitFor()
+  await page.setViewportSize({ width: 1023, height: 800 })
+  await header.waitFor({ state: 'detached' })
+  await page.locator('.dsh-session-scope').waitFor()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await header.waitFor()
+  assert.equal(await presetSwitch.isChecked(), true)
+  assert.equal(await presetSwitch.evaluate(el => document.activeElement === el), true)
+  assert.deepEqual(calls.filter(c => c.method === 'setConversationBackgroundConfig').map(c => c.args.backgroundTasks), [{ preset: true }])
 })
 
 test('本局设置随舞台和剧情罗盘的启用状态显示与隐藏', async t => {

@@ -681,7 +681,18 @@ function EmptyState(props) {
 // row that wraps it in its own <label> (SwitchRow); otherwise the chat skin, <label.dsh-tavern-settings-switch> input + track.
 function Switch(props) {
     const h = React.createElement, p = props || {};
-    const input = h("input", { id: p.id, type: "checkbox", role: "switch", "aria-label": p.label, checked: !!p.checked, disabled: !!p.disabled, onChange: e => p.onChange(e.target.checked) });
+    // Saving temporarily disables every switch in the section. A native disabled
+    // checkbox drops keyboard focus to the page. Keep just the focused desktop
+    // control in the tab order until the user leaves it, without allowing writes.
+    const [keepFocus, setKeepFocus] = React.useState(false);
+    const input = h("input", {
+        id: p.id, type: "checkbox", role: "switch", "aria-label": p.label, checked: !!p.checked,
+        disabled: !!p.disabled && !keepFocus,
+        "aria-disabled": p.disabled && keepFocus || undefined,
+        onFocus: e => setKeepFocus(e.currentTarget.matches(":root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings) input")),
+        onBlur: () => setKeepFocus(false),
+        onChange: e => { if (!p.disabled) p.onChange(e.target.checked); }
+    });
     if (p.bare) return input;
     return h("label", { className: "dsh-tavern-settings-switch" + (p.className ? " " + p.className : ""), title: p.title || undefined }, input, h("span", { className: "dsh-tavern-settings-track", "aria-hidden": true }));
 }
