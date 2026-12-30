@@ -327,15 +327,22 @@
             const askUpdateConfirmRef = React.useRef(askUpdateConfirm);
             askUpdateConfirmRef.current = askUpdateConfirm;
 			const collapsed = props.collapsed;
-			const collapsedRef = React.useRef(collapsed);
-			collapsedRef.current = collapsed;
 			const pendingNewRef = React.useRef(null);
+			const pendingExpandRef = React.useRef(false);
 			function cancelPendingNew() {
+				pendingExpandRef.current = false;
 				if (pendingNewRef.current !== null) {
 					window.clearTimeout(pendingNewRef.current);
 					pendingNewRef.current = null;
 				}
 			}
+			React.useEffect(function () {
+				if (!collapsed) {
+					pendingExpandRef.current = false;
+				} else if (!pendingExpandRef.current) {
+					cancelPendingNew();
+				}
+			}, [collapsed]);
 			React.useEffect(function () {
 				return cancelPendingNew;
 			}, []);
@@ -1220,6 +1227,7 @@
 				void refreshWorkbenchTasks();
 			}, [picking, uiMode]);
 			function openPicker(opener) {
+				cancelPendingNew();
 				sidebarStartupHandled = true;
 				if (uiMode === "card" ? !workbenchSession.current.open : !picking) {
 					pickerOpener.current = opener ?? document.activeElement;
@@ -2284,9 +2292,10 @@
 				}
 				props.toggleSidebar();
 				cancelPendingNew();
+				pendingExpandRef.current = true;
 				pendingNewRef.current = window.setTimeout(function () {
 					pendingNewRef.current = null;
-					if (collapsedRef.current) return;
+					pendingExpandRef.current = false;
 					if (activePluginMode) launchPluginMode(activePluginMode);
 					else if (workbenchSession.current.open) loadPickerCards();
 					else if (workbenchSession.current.id === sessionId) openPicker(opener);
