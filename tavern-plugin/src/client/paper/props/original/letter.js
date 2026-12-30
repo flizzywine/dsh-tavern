@@ -1,5 +1,5 @@
 import { cacheStill, showStill } from './still.js'
-import { paperNoise } from './grain.js'
+import { paperNoise, paperSpeckle } from './grain.js'
 import { motionPreference } from './motion.js'
 
 /* DSH Tavern · 纸上剧场 / 雾港私人火漆信笺
@@ -174,16 +174,18 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       const low = paperNoise(w, h, 144, rnd),
         mid = paperNoise(w, h, 34, rnd),
         high = paperNoise(w, h, 5, rnd)
+      const speckle = new Float64Array(w)
       const line = new Float64Array(w), wire = new Float64Array(w)
       for (let x = 0; x < w; x++) wire[x] = sin(x * 0.123) * 0.6
       for (let y = 0, k = 0; y < h; y++) {
+        seed = paperSpeckle(speckle, seed)
         line.fill(0)
         low(line, y, 10)
         mid(line, y, 6)
         high(line, y, 8)
         const weave = cos(y * 1.16) * 1.3
         for (let x = 0; x < w; x++) {
-          const v = line[x] + (rnd() + rnd() - 1) * 18 + weave + wire[x]
+          const v = line[x] + speckle[x] * 18 + weave + wire[x]
           a[k++] = 247 + v
           a[k++] = 237 + v
           a[k++] = 212 + v * 1.15

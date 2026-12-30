@@ -1,5 +1,5 @@
 import { cacheStill, showStill } from './still.js'
-import { paperNoise } from './grain.js'
+import { paperNoise, paperSpeckle } from './grain.js'
 import { motionPreference } from './motion.js'
 
 /* DSH Tavern · 纸上剧场 / 02  雾港夜航渡轮票
@@ -795,11 +795,13 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       const cloud = paperNoise(w, h, 146, random),
         pulp = paperNoise(w, h, 23, random),
         dust = paperNoise(w, h, 5, random)
+      const speckle = new Float64Array(w)
       const line = new Float64Array(w), wire = new Float64Array(w)
       const edge = new Float64Array(Math.min(w, h) + 1)
       for (let i = 0; i < edge.length; i++) edge[i] = exp(-i / 29)
       for (let x = 0; x < w; x++) wire[x] = 0.61 * sin(x * 0.24)
       for (let y = 0, k = 0; y < h; y++) {
+        seed = paperSpeckle(speckle, seed)
         line.fill(0)
         cloud(line, y, 12)
         pulp(line, y, 6)
@@ -807,7 +809,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         const weave = 1.32 * cos(y * 1.31)
         for (let x = 0; x < w; x++) {
           const wear = edge[min(x, w - x, y, h - y)]
-          const v = line[x] + 20 * (random() + random() - 1) + weave + wire[x] - 11 * wear
+          const v = line[x] + 20 * speckle[x] + weave + wire[x] - 11 * wear
           b[k++] = 244 + v
           b[k++] = 232 + v - 4 * wear
           b[k++] = 202 + v * 1.18 - 6 * wear
@@ -1196,7 +1198,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         this.overlay.remove()
         this.overlay.width = 1
         this.overlay = null
-        this.shadow.canvas.width = 1
+        if (this.shadow) this.shadow.canvas.width = 1
         this.shadow = null
         this.cv.style.transform = ''
       }
@@ -1220,7 +1222,9 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       if (!p || p.id !== e.pointerId) return
       p.dist = max(p.dist, hypot(e.clientX - p.x, e.clientY - p.y))
       if (p.dist <= 4 || this.mq.matches) return
-      this.time = min(1, (p.dist - 4) / p.travel)
+      const next = min(1, (p.dist - 4) / p.travel)
+      if (next === this.time) return
+      this.time = next
       if (!this.dragFrame) {
         this.dragFrame = frames.requestAnimationFrame(() => {
           this.dragFrame = 0
@@ -1308,7 +1312,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         overlay.style.cssText = 'position:absolute;right:0;top:0;width:' + ((VW - left) / VW * 100) + '%'
         overlay.setAttribute('aria-hidden', 'true')
         this.cv.after(overlay)
-        this.shadow = sheet(VW - left, VH, 0.375).getContext('2d')
+        if (this.motionScale > 0.875) this.shadow = sheet(VW - left, VH, 0.375).getContext('2d')
       }
       this.cv.style.transform = 'translate3d(' + (-shift / VW * 100) + '%,0,0)'
       return this.overlay.getContext('2d')
@@ -1393,7 +1397,14 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         h = bending ? BH : H + P * 2
       if (moving) {
         const height = clamp(0.5 * smooth(0, 0.68, t) * (1 - motion) + lift * 0.76)
-        this.castShadow(c, src, x, y, w, h, height)
+        // 小画布直接随票根投影，省去跨画布读取与二次合成。大画布保留独立模糊遮罩。
+        if (this.shadow) this.castShadow(c, src, x, y, w, h, height)
+        else {
+          c.shadowColor = `rgba(42,23,7,${0.27 + 0.09 * height})`
+          c.shadowBlur = (10 + 13 * height) * r
+          c.shadowOffsetX = (3 - 7 * height) * r
+          c.shadowOffsetY = (7 + 10 * height) * r
+        }
         c.drawImage(src, x, y, w, h)
       } else {
         c.save()

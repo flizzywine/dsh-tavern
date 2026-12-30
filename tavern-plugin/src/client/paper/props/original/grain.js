@@ -25,3 +25,13 @@ export function paperNoise(width, height, step, random) {
     for (let x = 0; x < width; x++) line[x] += weight * (top[x] + (bottom[x] - top[x]) * f)
   }
 }
+
+// 每像素取连续两个随机值，局部保存 LCG 状态，行末交还原种子。
+export function paperSpeckle(row, seed) {
+  for (let i = 0; i < row.length; i++) {
+    const a = (Math.imul(1664525, seed) + 1013904223) >>> 0
+    seed = (Math.imul(1664525, a) + 1013904223) >>> 0
+    row[i] = (a + seed) / 4294967296 - 1
+  }
+  return seed
+}

@@ -330,11 +330,18 @@ test('通用道具按组件保存材质，模型行内选择可覆盖默认材�
 })
 
 test('纸张扫描线与逐像素插值保持相同的材质和随机数序列', async () => {
-  const { paperNoise } = await import('../tavern-plugin/src/client/paper/props/original/grain.js')
+  const { paperNoise, paperSpeckle } = await import('../tavern-plugin/src/client/paper/props/original/grain.js')
   const w = 137, h = 67
   const random = () => {
     let seed = 1837
     return () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296)
+  }
+  const speckle = new Float64Array(w)
+  const reference = random()
+  let seed = 1837
+  for (let y = 0; y < h; ++y) {
+    seed = paperSpeckle(speckle, seed)
+    for (const value of speckle) assert.equal(value, reference() + reference() - 1)
   }
   const original = random(), current = random()
   const mix = (a, b, f) => a + (b - a) * f
