@@ -116,6 +116,18 @@ public final class NativeStoryReaderTest extends Instrumentation {
                 .put("groups", new JSONArray().put(harbor).put(custom));
         PaperCatalog catalog = PaperCatalog.forTest(activity, view);
         check(!catalog.enabled && catalog.prompt().isEmpty(), "theater must opt in per card");
+        check("互动卡片".equals(PaperCatalog.categoryOf("widget")), "widget category mismatch");
+        JSONObject prepared = PaperPreviewWebView.prepareRenderMessage(new JSONObject().put("text", "x"));
+        check("render".equals(prepared.optString("type")) && "x".equals(prepared.optString("text")),
+                "preview render payload missing type=render");
+        JSONObject unselectedNote = new JSONObject().put("id", "sticky-note").put("group", "paper").put("key", "paper/sticky-note")
+                .put("name", "手写便签").put("template", "note").put("trigger", "便签")
+                .put("sample", new JSONArray().put("柜台留着柠檬茶").put("店主"));
+        JSONObject singleCat = catalog.toSingleItemPreviewCatalog(unselectedNote);
+        check(singleCat.optBoolean("enabled")
+                && singleCat.optJSONArray("off").length() == 0
+                && "paper/sticky-note".equals(singleCat.optJSONArray("selected").optString(0)),
+                "single item preview catalog did not force-enable target item");
         catalog.enabled = true;
         check(catalog.prompt().contains("【火漆信｜标题｜信件正文｜落款】"), "prompt missing selected letter");
         PaperManager manager = new PaperManager(catalog, new JSONObject().put("cardName", "雾港"));

@@ -356,14 +356,20 @@ final class PaperManager extends Dialog {
     /** 列表与网格的轻量缩略图：有图加载真实采样图，无图绘制迷你卡片缩影。 */
     private final class ThumbView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint dashPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Rect srcRect = new Rect();
         private final RectF dstRect = new RectF();
-        private final String url, tag;
+        private final RectF cardRect = new RectF();
+        private final android.graphics.Path clipPath = new android.graphics.Path();
+        private final android.graphics.Path linePath = new android.graphics.Path();
+        private final String url, tag, template, ornament;
 
         ThumbView(JSONObject item) {
             super(PaperManager.this.getContext());
             url = PaperCatalog.thumbUrlOf(item);
-            tag = item == null ? "＋" : PaperCatalog.categoryOf(item.optString("template"));
+            template = item == null ? "" : item.optString("template");
+            ornament = item == null ? "" : item.optString("ornament");
+            tag = item == null ? "＋" : PaperCatalog.categoryOf(template);
             setContentDescription(item == null ? "缩略图" : item.optString("name"));
         }
 
@@ -371,6 +377,239 @@ final class PaperManager extends Dialog {
             super(PaperManager.this.getContext());
             this.url = url == null ? "" : url;
             this.tag = tag == null ? "" : tag;
+            this.template = "";
+            this.ornament = "";
+        }
+
+        private void drawLine(Canvas canvas, float x1, float y1, float x2, float y2, int color, float stroke) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(stroke);
+            paint.setColor(color);
+            canvas.drawLine(x1, y1, x2, y2, paint);
+        }
+
+        private void drawCardMini(Canvas canvas, float w, float h) {
+            float m = Math.max(dp(4), Math.min(w, h) * 0.12f);
+            float cw = w - m * 2, ch = h - m * 2;
+            float cx = w * 0.5f, cy = h * 0.5f;
+            float s = Math.max(1f, dp(1) * 0.85f);
+            int paper = dark ? 0xff2f2a25 : 0xfffaf3e2;
+            int rule = dark ? 0xff7e6c58 : 0xffb8a07a;
+            int inkLine = dark ? 0xffc7bba8 : 0xff4c5957;
+            int red = dark ? 0xffd2725e : 0xff9c3526;
+            int spine = dark ? 0xff3b524d : 0xff214641;
+            cardRect.set(m, m, w - m, h - m);
+            switch (template) {
+                case "letter":
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(paper);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(s);
+                    paint.setColor(rule);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    linePath.reset();
+                    linePath.moveTo(m, m + dp(1));
+                    linePath.lineTo(cx, cy + dp(2));
+                    linePath.lineTo(w - m, m + dp(1));
+                    canvas.drawPath(linePath, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(red);
+                    canvas.drawCircle(cx, cy + dp(2), Math.max(dp(3), ch * 0.13f), paint);
+                    break;
+                case "ticket": {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(paper);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(s);
+                    paint.setColor(rule);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    float splitX = m + cw * 0.72f;
+                    dashPaint.setStyle(Paint.Style.STROKE);
+                    dashPaint.setStrokeWidth(s);
+                    dashPaint.setColor(rule);
+                    dashPaint.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(2), dp(2)}, 0));
+                    linePath.reset();
+                    linePath.moveTo(splitX, m + dp(1));
+                    linePath.lineTo(splitX, h - m - dp(1));
+                    canvas.drawPath(linePath, dashPaint);
+                    dashPaint.setPathEffect(null);
+                    drawLine(canvas, m + dp(4), cy - dp(4), splitX - dp(4), cy - dp(4), inkLine, s * 1.4f);
+                    drawLine(canvas, m + dp(4), cy + dp(1), splitX - dp(8), cy + dp(1), rule, s);
+                    drawLine(canvas, m + dp(4), cy + dp(6), splitX - dp(6), cy + dp(6), rule, s);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(s * 1.2f);
+                    paint.setColor(red);
+                    canvas.drawCircle(splitX + (w - m - splitX) * 0.5f, cy, Math.max(dp(3), cw * 0.08f), paint);
+                    break;
+                }
+                case "telegram":
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(paper);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(s);
+                    paint.setColor(rule);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    drawLine(canvas, m + dp(4), m + ch * 0.25f, w - m - dp(4), m + ch * 0.25f, inkLine, s * 1.2f);
+                    drawLine(canvas, m + dp(4), m + ch * 0.42f, cx + dp(2), m + ch * 0.42f, rule, s);
+                    canvas.save();
+                    canvas.rotate(-5f, cx, cy + ch * 0.14f);
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(dark ? 0xff191f24 : 0xff232b2d);
+                    cardRect.set(m - dp(1), cy + ch * 0.04f, w - m + dp(1), cy + ch * 0.28f);
+                    canvas.drawRect(cardRect, paint);
+                    canvas.restore();
+                    break;
+                case "map":
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(dark ? 0xff3b3227 : 0xfff0dfbc);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(s);
+                    paint.setColor(rule);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    drawLine(canvas, m + cw * 0.33f, m, m + cw * 0.33f, h - m, rule, s * 0.7f);
+                    drawLine(canvas, m + cw * 0.67f, m, m + cw * 0.67f, h - m, rule, s * 0.7f);
+                    drawLine(canvas, m, cy, w - m, cy, rule, s * 0.7f);
+                    dashPaint.setStyle(Paint.Style.STROKE);
+                    dashPaint.setStrokeWidth(s * 1.3f);
+                    dashPaint.setColor(red);
+                    dashPaint.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(2), dp(2)}, 0));
+                    linePath.reset();
+                    linePath.moveTo(m + cw * 0.22f, h - m - ch * 0.24f);
+                    linePath.lineTo(cx, cy - ch * 0.05f);
+                    linePath.lineTo(w - m - cw * 0.22f, m + ch * 0.26f);
+                    canvas.drawPath(linePath, dashPaint);
+                    dashPaint.setPathEffect(null);
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(red);
+                    canvas.drawCircle(m + cw * 0.22f, h - m - ch * 0.24f, dp(2), paint);
+                    canvas.drawCircle(cx, cy - ch * 0.05f, dp(2), paint);
+                    canvas.drawCircle(w - m - cw * 0.22f, m + ch * 0.26f, dp(2), paint);
+                    break;
+                case "diary":
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(paper);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    paint.setColor(spine);
+                    cardRect.set(m, m, m + cw * 0.24f, h - m);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    cardRect.set(m, m, w - m, h - m);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(s);
+                    paint.setColor(rule);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    for (int i = 1; i <= 3; i++) {
+                        float ly = m + ch * (0.24f * i);
+                        drawLine(canvas, m + cw * 0.34f, ly, w - m - dp(4), ly, rule, s);
+                    }
+                    break;
+                case "widget":
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(paper);
+                    canvas.drawRoundRect(cardRect, dp(3), dp(3), paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(s);
+                    paint.setColor(accent);
+                    canvas.drawRoundRect(cardRect, dp(3), dp(3), paint);
+                    cardRect.inset(dp(2), dp(2));
+                    paint.setStrokeWidth(s * 0.7f);
+                    paint.setColor(rule);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    float starR = Math.max(dp(4), Math.min(cw, ch) * 0.22f);
+                    linePath.reset();
+                    linePath.moveTo(cx, cy - starR);
+                    linePath.lineTo(cx + starR * 0.28f, cy - starR * 0.28f);
+                    linePath.lineTo(cx + starR, cy);
+                    linePath.lineTo(cx + starR * 0.28f, cy + starR * 0.28f);
+                    linePath.lineTo(cx, cy + starR);
+                    linePath.lineTo(cx - starR * 0.28f, cy + starR * 0.28f);
+                    linePath.lineTo(cx - starR, cy);
+                    linePath.lineTo(cx - starR * 0.28f, cy - starR * 0.28f);
+                    linePath.close();
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(accent);
+                    canvas.drawPath(linePath, paint);
+                    break;
+                case "note":
+                    canvas.save();
+                    canvas.rotate(-4f, cx, cy);
+                    cardRect.set(m + dp(2), m + dp(1), w - m - dp(2), h - m - dp(1));
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(dark ? 0xff463b2a : 0xfff7e3a8);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(s);
+                    paint.setColor(rule);
+                    canvas.drawRoundRect(cardRect, dp(2), dp(2), paint);
+                    drawLine(canvas, m + dp(7), cy - dp(4), w - m - dp(7), cy - dp(4), inkLine, s * 1.2f);
+                    drawLine(canvas, m + dp(7), cy + dp(2), w - m - dp(12), cy + dp(2), rule, s);
+                    canvas.restore();
+                    break;
+                case "quote":
+                    drawLine(canvas, m + dp(4), m + dp(2), m + dp(4), h - m - dp(2), accent, dp(2));
+                    drawLine(canvas, m + dp(10), cy - dp(6), w - m - dp(4), cy - dp(6), inkLine, s * 1.6f);
+                    drawLine(canvas, m + dp(10), cy, w - m - dp(8), cy, inkLine, s * 1.4f);
+                    drawLine(canvas, w - m - cw * 0.32f, cy + dp(8), w - m - dp(4), cy + dp(8), rule, s * 1.2f);
+                    break;
+                case "divider":
+                    drawLine(canvas, m, cy, cx - dp(6), cy, rule, s * 1.2f);
+                    drawLine(canvas, cx + dp(6), cy, w - m, cy, rule, s * 1.2f);
+                    if ("wave".equals(ornament)) {
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(s * 1.2f);
+                        paint.setColor(inkLine);
+                        linePath.reset();
+                        linePath.moveTo(cx - dp(5), cy);
+                        linePath.quadTo(cx - dp(5) * 0.5f, cy - dp(3), cx, cy);
+                        linePath.quadTo(cx + dp(5) * 0.5f, cy + dp(3), cx + dp(5), cy);
+                        canvas.drawPath(linePath, paint);
+                    } else {
+                        paint.setStyle(Paint.Style.FILL);
+                        paint.setColor(accent);
+                        linePath.reset();
+                        linePath.moveTo(cx, cy - dp(4));
+                        linePath.lineTo(cx + dp(4), cy);
+                        linePath.lineTo(cx, cy + dp(4));
+                        linePath.lineTo(cx - dp(4), cy);
+                        linePath.close();
+                        canvas.drawPath(linePath, paint);
+                    }
+                    break;
+                case "chapter":
+                    drawLine(canvas, m, m + dp(4), m + cw * 0.38f, m + dp(4), red, s * 1.5f);
+                    drawLine(canvas, m, cy, w - m - dp(4), cy, inkLine, dp(3));
+                    drawLine(canvas, m, h - m - dp(5), m + cw * 0.62f, h - m - dp(5), rule, s * 1.3f);
+                    break;
+                case "aside":
+                    drawLine(canvas, m, m + dp(3), w - m, m + dp(3), rule, s);
+                    drawLine(canvas, m, h - m - dp(3), w - m, h - m - dp(3), rule, s);
+                    drawLine(canvas, m, cy - dp(5), m + cw * 0.44f, cy - dp(5), inkLine, s * 1.8f);
+                    drawLine(canvas, m, cy + dp(1), w - m, cy + dp(1), rule, s);
+                    drawLine(canvas, m, cy + dp(6), w - m - dp(8), cy + dp(6), rule, s);
+                    break;
+                case "dropcap":
+                    paint.setColor(ink);
+                    paint.setTextSize(dp(17));
+                    paint.setTextAlign(Paint.Align.LEFT);
+                    paint.setTypeface(Typeface.SERIF);
+                    canvas.drawText("雾", m + dp(1), m + dp(16), paint);
+                    drawLine(canvas, m + dp(20), m + dp(6), w - m, m + dp(6), rule, s * 1.2f);
+                    drawLine(canvas, m + dp(20), m + dp(13), w - m - dp(4), m + dp(13), rule, s * 1.2f);
+                    drawLine(canvas, m, h - m - dp(5), w - m, h - m - dp(5), rule, s * 1.2f);
+                    break;
+                default:
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(secondary);
+                    paint.setTextSize(dp(11));
+                    paint.setTextAlign(Paint.Align.CENTER);
+                    paint.setTypeface(Typeface.DEFAULT_BOLD);
+                    Paint.FontMetrics fm = paint.getFontMetrics();
+                    canvas.drawText(tag, w / 2f, h / 2f - (fm.ascent + fm.descent) / 2f, paint);
+                    break;
+            }
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -387,11 +626,13 @@ final class PaperManager extends Dialog {
                 int dy = Math.max(0, (bh - Math.round(h / s)) / 2);
                 srcRect.set(dx, dy, bw - dx, bh - dy);
                 canvas.save();
-                android.graphics.Path clip = new android.graphics.Path();
-                clip.addRoundRect(dstRect, r, r, android.graphics.Path.Direction.CW);
-                canvas.clipPath(clip);
+                clipPath.reset();
+                clipPath.addRoundRect(dstRect, r, r, android.graphics.Path.Direction.CW);
+                canvas.clipPath(clipPath);
                 canvas.drawBitmap(bmp, srcRect, dstRect, paint);
                 canvas.restore();
+            } else if (!template.isEmpty()) {
+                drawCardMini(canvas, w, h);
             } else {
                 paint.setColor(secondary);
                 paint.setTextSize(dp(11));
@@ -580,17 +821,22 @@ final class PaperManager extends Dialog {
     private void quickPreview(JSONObject item) {
         PaperPreviewWebView view = new PaperPreviewWebView(getContext(), model.baseUrl);
         JSONObject payload = new JSONObject();
+        put(payload, "type", "render");
         put(payload, "readingMode", "book");
         put(payload, "dark", dark);
         put(payload, "reduced", model.reduced);
-        put(payload, "catalog", model.toPreviewCatalog());
+        put(payload, "catalog", model.toSingleItemPreviewCatalog(item));
         put(payload, "text", PaperCatalog.sample(item));
         put(payload, "plain", false);
         put(payload, "streaming", false);
         view.render(payload);
+        ScrollView scroller = new ScrollView(getContext());
+        scroller.setClipToPadding(false);
+        scroller.setPadding(dp(8), dp(6), dp(8), dp(6));
+        scroller.addView(view, MATCH, WRAP);
         AlertDialog dialog = new AlertDialog.Builder(getContext())
                 .setTitle(item.optString("name"))
-                .setView(view)
+                .setView(scroller)
                 .setPositiveButton("关闭", null)
                 .create();
         dialog.setOnDismissListener(d -> view.dispose());
@@ -673,6 +919,15 @@ final class PaperManager extends Dialog {
         put(item, "sample", sample);
 
         JSONObject uploads = new JSONObject();
+        if ("widget".equals(template)) {
+            if (!draft.optString("widgetId").isEmpty()) put(item, "widgetId", draft.optString("widgetId"));
+            if (draft.has("widgetVersion")) put(item, "widgetVersion", draft.optInt("widgetVersion", 1));
+            if (draft.optJSONArray("fieldNames") != null) put(item, "fieldNames", draft.optJSONArray("fieldNames"));
+            if (draft.has("minFields")) put(item, "minFields", draft.optInt("minFields", 1));
+            if (draft.optJSONArray("skinPresets") != null) put(item, "skinPresets", draft.optJSONArray("skinPresets"));
+            if (draft.optJSONObject("textures") != null) put(item, "textures", PaperCatalog.copy(draft.optJSONObject("textures")));
+            if (draft.optJSONArray("textureSlots") != null) put(item, "textureSlots", draft.optJSONArray("textureSlots"));
+        }
         if (PaperCatalog.supportsSkin(template)) {
             put(item, "skin", draft.optString("skin", "vintage-cream"));
             if (!draft.optString("emblem").isEmpty()) put(item, "emblem", draft.optString("emblem"));
@@ -742,6 +997,8 @@ final class PaperManager extends Dialog {
             put(item, "effect", eff);
         }
 
+        JSONObject overrides = new JSONObject();
+        if (!item.optString("effect").isEmpty()) put(overrides, key, item.optString("effect"));
         JSONObject grp = new JSONObject();
         put(grp, "id", item.optString("group"));
         put(grp, "name", "预览");
@@ -750,10 +1007,11 @@ final class PaperManager extends Dialog {
         put(cat, "enabled", true);
         put(cat, "selected", new JSONArray().put(key));
         put(cat, "off", new JSONArray());
-        put(cat, "overrides", new JSONObject());
+        put(cat, "overrides", overrides);
         put(cat, "groups", new JSONArray().put(grp));
 
         JSONObject payload = new JSONObject();
+        put(payload, "type", "render");
         put(payload, "readingMode", "book");
         put(payload, "dark", dark);
         put(payload, "reduced", model.reduced);
@@ -1188,6 +1446,7 @@ final class PaperManager extends Dialog {
 
     private void renderStory(PaperPreviewWebView view, String story, boolean streaming) {
         JSONObject payload = new JSONObject();
+        put(payload, "type", "render");
         put(payload, "readingMode", previewMode == 1 ? "quiet" : previewMode == 2 ? "stream" : "book");
         put(payload, "dark", previewMode == 1 || (previewMode == 0 && dark));
         put(payload, "reduced", model.reduced);

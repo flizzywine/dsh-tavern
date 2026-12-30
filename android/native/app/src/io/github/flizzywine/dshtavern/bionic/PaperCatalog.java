@@ -61,7 +61,7 @@ final class PaperCatalog {
     private static final Set<String> ART_LIST = new HashSet<>(Arrays.asList("scene", "polaroid", "postcard"));
     private static final Set<String> FIXED_IMAGE = new HashSet<>(Arrays.asList("letter", "chapter", "aside", "ticket", "telegram", "map", "diary"));
     private static final Set<String> EFFECTS = new HashSet<>(Arrays.asList("scene", "polaroid", "chapter"));
-    private static final Set<String> INTERACTIVE = new HashSet<>(Arrays.asList("letter", "postcard", "ticket", "telegram", "map", "diary", "polaroid"));
+    private static final Set<String> INTERACTIVE = new HashSet<>(Arrays.asList("letter", "postcard", "ticket", "telegram", "map", "diary", "polaroid", "widget"));
 
     static {
         TEMPLATES.put("scene", new String[]{"插画", "画面"});
@@ -72,6 +72,7 @@ final class PaperCatalog {
         TEMPLATES.put("telegram", new String[]{"互动卡片", "编号", "密文正文", "发件与时间"});
         TEMPLATES.put("map", new String[]{"互动卡片", "标题", "地点手记"});
         TEMPLATES.put("diary", new String[]{"互动卡片", "日期或标题", "手记正文", "夹藏便笺"});
+        TEMPLATES.put("widget", new String[]{"互动卡片"});
         TEMPLATES.put("chapter", new String[]{"排版组件", "章次", "标题", "题注"});
         TEMPLATES.put("aside", new String[]{"排版组件", "注题", "注释"});
         TEMPLATES.put("note", new String[]{"排版组件", "正文", "署名"});
@@ -289,9 +290,20 @@ final class PaperCatalog {
     static String syntax(JSONObject item) {
         String tpl = item.optString("template");
         if ("dropcap".equals(tpl)) return "自动用于同组章首后的首段";
+        StringBuilder b = new StringBuilder("【").append(item.optString("trigger"));
+        if ("widget".equals(tpl)) {
+            JSONArray fields = item.optJSONArray("fieldNames");
+            if (fields != null && fields.length() > 0) {
+                int req = Math.max(1, Math.min(fields.length(), item.optInt("minFields", fields.length())));
+                for (int i = 0; i < fields.length(); i++) {
+                    b.append('｜').append(fields.optString(i));
+                    if (i >= req) b.append("(可选)");
+                }
+            }
+            return b.append('】').toString();
+        }
         String[] meta = TEMPLATES.get(tpl);
         int req = minRequiredFields(tpl);
-        StringBuilder b = new StringBuilder("【").append(item.optString("trigger"));
         if (meta != null) {
             for (int i = 1; i < meta.length; i++) {
                 b.append('｜').append(meta[i]);
@@ -362,15 +374,32 @@ final class PaperCatalog {
         List<String> dup = conflicts();
         if (!dup.isEmpty()) return "";
         List<String> lines = new ArrayList<>();
-        boolean hasInteractive = false;
+        boolean hasBuiltinInteractive = false;
+        boolean hasWidgetInteractive = false;
         for (JSONObject g : groups) {
             if (off.contains(g.optString("id"))) continue;
             for (JSONObject item : itemsOf(g)) {
-                if ("dropcap".equals(item.optString("template")) || !selected.contains(item.optString("key"))) continue;
-                if (supportsSkin(item.optString("template"))) hasInteractive = true;
+                String tpl = item.optString("template");
+                if ("dropcap".equals(tpl) || !selected.contains(item.optString("key"))) continue;
+                if ("widget".equals(tpl)) hasWidgetInteractive = true;
+                else if (supportsSkin(tpl)) hasBuiltinInteractive = true;
                 StringBuilder line = new StringBuilder(syntax(item));
                 String note = item.optString("note");
                 if (!note.isEmpty()) line.append("  ").append(note);
+                if ("widget".equals(tpl)) {
+                    JSONArray presets = item.optJSONArray("skinPresets");
+                    if (presets != null && presets.length() > 0) {
+                        List<String> skinLabels = new ArrayList<>();
+                        for (int i = 0; i < presets.length(); i++) {
+                            JSONObject p = presets.optJSONObject(i);
+                            if (p == null) continue;
+                            String label = p.optString("label");
+                            if (label.isEmpty()) label = p.optString("key");
+                            if (!label.isEmpty()) skinLabels.add(label);
+                        }
+                        if (!skinLabels.isEmpty()) line.append("  可选风格：").append(String.join("/", skinLabels));
+                    }
+                }
                 JSONArray artList = item.optJSONArray("art");
                 if (artList != null && artList.length() > 0) {
                     LinkedHashSet<String> names = new LinkedHashSet<>();
@@ -385,8 +414,10 @@ final class PaperCatalog {
         }
         if (lines.isEmpty()) return "";
         String head = "纸上剧场\n剧情适合时可在正文中另起一段使用以下组件，不必每轮使用。每个组件独占一行，字段写故事实际内容，字段内不写【】、竖线或换行。";
-        if (hasInteractive) {
+        if (hasBuiltinInteractive) {
             head += "\n互动卡片末尾可按需附可选属性（不写则用默认）：风格=旧棉纸/牛皮档案/暗夜烫金/现代白卡/羊皮古卷，抬头=…，印章=…，封条=…，徽章=燕鸥/海锚/罗盘/星芒/皇冠/羽翼/花环/无。";
+        } else if (hasWidgetInteractive) {
+            head += "\n自定义小组件末尾可按需附可选属性（不写则用默认）：风格=…（按该组件列出的可选风格填写），抬头=…，印章=…，封条=…，徽章=…。";
         }
         return head + "\n" + String.join("\n", lines);
     }
@@ -398,6 +429,24 @@ final class PaperCatalog {
         put(out, "off", new JSONArray(off));
         put(out, "overrides", copy(overrides));
         put(out, "groups", new JSONArray(groups));
+        return out;
+    }
+
+    JSONObject toSingleItemPreviewCatalog(JSONObject item) {
+        String key = item.optString("key");
+        String groupId = item.optString("group", "preview");
+        JSONObject grp = new JSONObject();
+        put(grp, "id", groupId);
+        put(grp, "name", "预览");
+        put(grp, "items", new JSONArray().put(copy(item)));
+        JSONObject itemOverrides = new JSONObject();
+        if (overrides.has(key)) put(itemOverrides, key, overrides.opt(key));
+        JSONObject out = new JSONObject();
+        put(out, "enabled", true);
+        put(out, "selected", new JSONArray().put(key));
+        put(out, "off", new JSONArray());
+        put(out, "overrides", itemOverrides);
+        put(out, "groups", new JSONArray().put(grp));
         return out;
     }
 

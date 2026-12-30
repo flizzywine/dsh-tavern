@@ -404,6 +404,67 @@ test('独立预览页通过 WebMessageChannel 渲染 11 类组件、交互与高
   assert.equal(result.dropcap, true)
   assert.equal(result.plainUnits, 0)
   assert.equal(result.hasPlainText, true)
+
+  // 兼容旧版 APK 载荷（不含 type: 'render'）以及未勾选单条目快捷预览
+  const compatResult = await page.evaluate(async ({ catalog }) => {
+    const heights = []
+    const mc = new MessageChannel()
+    let readyResolve
+    const ready = new Promise(r => { readyResolve = r })
+    mc.port1.onmessage = e => {
+      const msg = JSON.parse(e.data)
+      if (msg.type === 'ready') readyResolve()
+      if (msg.type === 'height') heights.push(msg.height)
+    }
+    window.postMessage('dsh-paper-preview-v1', '*', [mc.port2])
+    await ready
+    // 无 type 字段但含 catalog + text
+    mc.port1.postMessage(JSON.stringify({
+      readingMode: 'book', dark: false, reduced: true, catalog,
+      text: '【火漆信｜故人的信｜沿石阶往下走。｜林屿】', plain: false, streaming: false
+    }))
+    await new Promise(r => setTimeout(r, 80))
+    const legacyRendered = !!document.querySelector('.pt-unit.pt-letter')
+
+    // 未勾选组件单条目快捷预览仍应渲染为 .pt-unit 而非 .pt-plain
+    const noteItem = catalog.groups.flatMap(g => g.items).find(i => i.key === 'paper/sticky-note')
+    const quoteItem = catalog.groups.flatMap(g => g.items).find(i => i.key === 'paper/quotation')
+    const singleCatalog = item => ({
+      enabled: true,
+      selected: [item.key],
+      off: [],
+      overrides: {},
+      groups: [{ id: item.group, name: '预览', items: [item] }]
+    })
+    mc.port1.postMessage(JSON.stringify({
+      type: 'render', readingMode: 'book', dark: false, reduced: true,
+      catalog: singleCatalog(noteItem),
+      text: '【' + [noteItem.trigger, ...noteItem.sample].join('｜') + '】',
+      plain: false, streaming: false
+    }))
+    await new Promise(r => setTimeout(r, 60))
+    const noteUnit = !!document.querySelector('.pt-unit.pt-note')
+    const notePlain = document.querySelectorAll('.pt-plain').length
+
+    mc.port1.postMessage(JSON.stringify({
+      type: 'render', readingMode: 'book', dark: false, reduced: true,
+      catalog: singleCatalog(quoteItem),
+      text: '【' + [quoteItem.trigger, ...quoteItem.sample].join('｜') + '】',
+      plain: false, streaming: false
+    }))
+    await new Promise(r => setTimeout(r, 60))
+    const quoteUnit = !!document.querySelector('.pt-unit.pt-quote')
+    const quotePlain = document.querySelectorAll('.pt-plain').length
+
+    return { legacyRendered, legacyHeight: heights.some(h => h > 100), noteUnit, notePlain, quoteUnit, quotePlain }
+  }, { catalog: view })
+
+  assert.equal(compatResult.legacyRendered, true, '旧版 APK 不带 type 字段的载荷也应渲染组件')
+  assert.equal(compatResult.legacyHeight, true, '旧版 APK 载荷应上报高度')
+  assert.equal(compatResult.noteUnit, true, '未勾选便签单条目预览应渲染为组件')
+  assert.equal(compatResult.notePlain, 0, '未勾选便签单条目预览不应退化为纯文本')
+  assert.equal(compatResult.quoteUnit, true, '未勾选引文单条目预览应渲染为组件')
+  assert.equal(compatResult.quotePlain, 0, '未勾选引文单条目预览不应退化为纯文本')
 })
 
 test('Web 四页管理界面支持主页、包页、新建组件、改词保别名与预览流式', browser, async t => {

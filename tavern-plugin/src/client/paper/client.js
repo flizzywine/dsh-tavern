@@ -1559,7 +1559,11 @@ export function createPaperWeb(deps) {
         className: 'pt-editor'
       }, h('div', { className: 'pt-mgr-body' },
         h('div', { className: 'pt-mgr-preview-box' },
-          h(Demo, { catalog, source: marker(quickItem), plain: false })
+          h(Demo, {
+            catalog: { ...catalog, enabled: true, selected: [quickItem.key], off: [] },
+            source: marker(quickItem),
+            plain: false
+          })
         ),
         quickItem.note && h('p', { className: 'pt-mgr-note' }, quickItem.note)
       ))

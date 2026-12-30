@@ -2,6 +2,7 @@ import { renderPreviewDocument } from './mount.js'
 
 const scripts = new Map()
 const blobs = new Map()
+const widgetHtmlCache = new Map()
 let port = null
 let preview = null
 let resizeObserver = null
@@ -26,6 +27,22 @@ function loadPixi() {
     .then(() => window.PIXI)
     .catch(err => { pixiPromise = null; throw err })
   return pixiPromise
+}
+
+async function loadWidgetHtml(widgetId, widgetVersion) {
+  const key = `${widgetId}@${widgetVersion || 0}`
+  if (widgetHtmlCache.has(key)) return widgetHtmlCache.get(key)
+  const res = await fetch('/api/dsh-tavern/paperTheater', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'widgetRuntimeHtml', id: widgetId })
+  })
+  if (!res.ok) throw new Error('小组件加载失败：HTTP ' + res.status)
+  const payload = await res.json()
+  const html = String(payload?.html || '')
+  if (html) widgetHtmlCache.set(key, html)
+  return html
 }
 
 function base64ToBlobUrl(id, payload) {
@@ -96,7 +113,8 @@ function handleRender(data) {
     dark: Boolean(data.dark),
     reduced: typeof data.reduced === 'boolean' ? data.reduced : undefined,
     loadPixi,
-    loadScript
+    loadScript,
+    loadWidgetHtml
   }
   if (!preview) {
     preview = renderPreviewDocument(root, opts)
@@ -121,7 +139,9 @@ window.addEventListener('message', event => {
   port.onmessage = msg => {
     try {
       const data = JSON.parse(msg.data)
-      if (data.type === 'render') handleRender(data)
+      if (data && (data.type === 'render' || (!data.type && data.catalog && typeof data.text === 'string'))) {
+        handleRender(data)
+      }
     } catch {}
   }
   try { port.postMessage(JSON.stringify({ type: 'ready' })) } catch {}

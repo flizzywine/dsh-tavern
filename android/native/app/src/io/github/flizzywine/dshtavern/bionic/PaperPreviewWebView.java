@@ -7,7 +7,9 @@ import android.net.Uri;
 import android.view.Gravity;
 import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -24,6 +26,7 @@ final class PaperPreviewWebView extends FrameLayout {
     private WebView web;
     private WebMessagePort port;
     private TextView fallback;
+    private TextView errorBanner;
     private JSONObject pending;
     private boolean ready, disposed;
 
@@ -31,7 +34,8 @@ final class PaperPreviewWebView extends FrameLayout {
     PaperPreviewWebView(Context context, String baseUrl) {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
-        previewUrl = (baseUrl == null || baseUrl.isEmpty()) ? "" : baseUrl + "/api/dsh-tavern/paper-preview";
+        String cleanBase = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
+        previewUrl = cleanBase.isEmpty() ? "" : cleanBase + "/api/dsh-tavern/paper-preview";
         setMinimumHeight(dp(120));
         if (previewUrl.isEmpty()) {
             fallback = new TextView(context);
@@ -53,16 +57,58 @@ final class PaperPreviewWebView extends FrameLayout {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !previewUrl.equals(request.getUrl().toString());
+                String url = request.getUrl() != null ? request.getUrl().toString() : "";
+                if (!request.isForMainFrame()) {
+                    return !"about:srcdoc".equals(url);
+                }
+                return !previewUrl.equals(url);
             }
 
             @Override public void onPageFinished(WebView view, String url) {
                 if (disposed || !previewUrl.equals(url)) return;
                 connect();
             }
+
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (disposed || !request.isForMainFrame()) return;
+                CharSequence desc = error != null ? error.getDescription() : null;
+                String msg = (desc != null && desc.length() > 0) ? "预览加载失败：" + desc : "预览加载失败，请检查本地服务状态";
+                post(() -> showError(msg));
+            }
+
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (disposed || !request.isForMainFrame()) return;
+                int code = response != null ? response.getStatusCode() : 0;
+                String msg = code > 0 ? "预览加载失败（HTTP " + code + "）" : "预览加载失败，请检查本地服务状态";
+                post(() -> showError(msg));
+            }
         });
         addView(web, LayoutParams.MATCH_PARENT, dp(180));
         web.loadUrl(previewUrl);
+    }
+
+    private void showError(String message) {
+        if (disposed) return;
+        if (errorBanner == null) {
+            errorBanner = new TextView(getContext());
+            errorBanner.setGravity(Gravity.CENTER);
+            errorBanner.setPadding(dp(16), dp(24), dp(16), dp(24));
+            errorBanner.setTextColor(0xffcc5145);
+            errorBanner.setTextSize(13);
+            addView(errorBanner, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        }
+        errorBanner.setText(message);
+        errorBanner.setVisibility(VISIBLE);
+    }
+
+    private void hideError() {
+        if (errorBanner != null) errorBanner.setVisibility(GONE);
+    }
+
+    static JSONObject prepareRenderMessage(JSONObject payload) {
+        JSONObject message = PaperCatalog.copy(payload);
+        PaperCatalog.put(message, "type", "render");
+        return message;
     }
 
     private int dp(int n) { return Math.round(n * density); }
@@ -83,6 +129,7 @@ final class PaperPreviewWebView extends FrameLayout {
                     String type = event.optString("type");
                     if ("ready".equals(type)) {
                         ready = true;
+                        post(PaperPreviewWebView.this::hideError);
                         flush();
                     } else if ("height".equals(type)) {
                         int px = Math.max(dp(48), Math.round(event.optInt("height") * density));
@@ -106,9 +153,9 @@ final class PaperPreviewWebView extends FrameLayout {
 
     void render(JSONObject payload) {
         if (disposed || payload == null) return;
-        pending = payload;
+        pending = prepareRenderMessage(payload);
         if (fallback != null) {
-            String text = payload.optString("text");
+            String text = pending.optString("text");
             fallback.setText(text.isEmpty() ? "Web 预览（离线测试模式）" : text);
             setContentDescription(text);
             return;
