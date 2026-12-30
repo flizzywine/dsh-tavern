@@ -1,6 +1,6 @@
 		// 卡片工作台性格: a global library; the selected entry is the card Agent's custom
 		// system text. Edits save straight back to that entry.
-		function CardPersonaTab() {
+		function CardPersonaTab({ back } = {}) {
 			const askConfirm = useTavernConfirm();
 			const h = React.createElement;
 			const [state, setState] = React.useState({ loading: true, busy: false, activeId: "", items: [], draft: null, error: "", notice: "" });
@@ -35,9 +35,12 @@
 					h("div", { className: "dsh-tavern-prompt-editor-actions" },
 						h("button", { className: "dsh-tavern-btn primary", disabled: state.busy || !dirty, onClick: function () { void manage("save", (globalThis.__dshTavernT?.("cardPersonas.7372f0fd") ?? "已保存，将从下一次卡片 Agent 请求开始生效。"), { text: text }); } }, (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))));
 			return h("div", { className: "dsh-tavern-presets" },
-				h("div", { className: "dsh-tavern-status-head dsh-tavern-system-prompt-head" },
-					h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.dd810c0e") ?? "卡片工作台性格")),
-					h("div", { className: "dsh-tavern-question-sub" }, (globalThis.__dshTavernT?.("cardPersonas.31b228dd") ?? "选中的性格作为卡片 Agent 的自定义 system 指令，对所有卡片会话生效"))),
+				h(DshPanelHeader, {
+					className: "dsh-tavern-system-prompt-head",
+					title: (globalThis.__dshTavernT?.("common.dd810c0e") ?? "卡片工作台性格"),
+					subtitle: (globalThis.__dshTavernT?.("cardPersonas.31b228dd") ?? "选中的性格作为卡片 Agent 的自定义 system 指令，对所有卡片会话生效"),
+					back: back?.(state.busy, () => dirty)
+				}),
 				h("div", { className: "dsh-tavern-profile-library-bar dsh-tavern-prompt-set-bar" },
 					// the shared menu, as on the 预设 page's 卡片工作台性格 row.
 					h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("common.dd810c0e") ?? "卡片工作台性格"), hideLabel: true, value: state.activeId, disabled: state.busy || state.loading,

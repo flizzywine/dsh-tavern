@@ -1,6 +1,7 @@
 		// Presets, prompt sets and card personas share this tab.
 		function TavernPresetHubTab(props) {
 			const h = React.createElement;
+			const navigation = useDshListReturn();
 			const askConfirm = useTavernConfirm(props.scope && props.scope.sessionId);
 			const sessionId = props.scope && props.scope.sessionId || "";
 			const validSections = { preset: true, systemPrompts: true, cardPersonas: true };
@@ -95,11 +96,18 @@
 				}, ["presets", "system-prompts"]);
 			}
 			if (section) {
-				const detail = section === "preset" ? h(presetLibraryFeature.Tab, { scope: props.scope, visible: props.visible, appendMention: props.appendMention })
-					: section === "systemPrompts" ? h(SystemPromptSidebarTab, null)
-					: h(CardPersonaTab, null);
+				const label = globalThis.__dshTavernT?.("presetHub.f745239c") ?? "← 返回预设";
+				const back = navigation.desktop ? (busy, isDirty) => ({
+					label, disabled: busy, onClick: async () => {
+						if (isDirty?.() && !await askConfirm(globalThis.__dshTavernT?.("common.a858e8aa") ?? "放弃未保存的修改？")) return;
+						setSection("");
+					}
+				}) : null;
+				const detail = section === "preset" ? h(presetLibraryFeature.Tab, { scope: props.scope, visible: props.visible, appendMention: props.appendMention, back })
+					: section === "systemPrompts" ? h(SystemPromptSidebarTab, { back })
+					: h(CardPersonaTab, { back });
 				return h("div", { className: "dsh-tavern-preset-hub-detail" },
-					h("div", { className: "dsh-tavern-preset-hub-back" }, h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setSection(""); } }, (globalThis.__dshTavernT?.("presetHub.f745239c") ?? "← 返回预设"))),
+					back ? null : h("div", { className: "dsh-tavern-preset-hub-back" }, h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setSection(""); } }, label)),
 					h(React.Fragment, { key: generation }, detail));
 			}
 			const icons = {
@@ -109,14 +117,14 @@
 			};
 			function row(part, title, hint, select) {
 				return h("section", { className: "dsh-tavern-preset-hub-row", "aria-label": title },
-					h("button", { type: "button", className: "dsh-tavern-preset-hub-head", disabled: busy, title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.83f9b8ca", { p0: title }) : ("查看" + title)), onClick: function () { setSection(part); } },
+					h("button", { type: "button", className: "dsh-tavern-preset-hub-head", "data-dsh-list-key": navigation.keyFor(part), disabled: busy, title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.83f9b8ca", { p0: title }) : ("查看" + title)), onClick: function () { navigation.remember(part); setSection(part); } },
 						h("span", { className: "dsh-tavern-preset-hub-icon", "aria-hidden": true }, h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" }, h("path", { d: icons[part] }))),
 						h("span", { className: "dsh-tavern-preset-hub-titles" }, h("b", null, title), h("small", null, hint)),
-						h("span", { className: "dsh-tavern-preset-hub-open" }, (globalThis.__dshTavernT?.("presetHub.296c2ec0") ?? "详情 ›"))),
+						navigation.desktop ? dshCardIcon("chevRight", 16) : h("span", { className: "dsh-tavern-preset-hub-open" }, (globalThis.__dshTavernT?.("presetHub.296c2ec0") ?? "详情 ›"))),
 					select ? h("div", { className: "dsh-tavern-preset-hub-body" }, select) : null);
 			}
 			const s = summary;
-			return h("div", { className: "dsh-tavern-presets dsh-tavern-preset-hub" },
+			return h("div", { className: "dsh-tavern-presets dsh-tavern-preset-hub", ref: navigation.ref },
 				h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设") },
 					h("div", { className: "dsh-tavern-system-prompt-top-actions" },
 						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } }, (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入")),

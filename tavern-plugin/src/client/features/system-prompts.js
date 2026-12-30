@@ -1,4 +1,4 @@
-		function SystemPromptSidebarTab() {
+		function SystemPromptSidebarTab({ back } = {}) {
             const askConfirm = useTavernConfirm();
 			const h = React.createElement;
 			const [state, setState] = React.useState({ loading: true, busy: false, prompts: [], promptSets: { activeId: "", sets: [] }, systemAppendEnabled: false, drafts: {}, error: "", notice: "" });
@@ -73,9 +73,12 @@
 						h("div", { className: "dsh-tavern-prompt-editor-actions" }, h("button", { className: "dsh-tavern-btn", disabled: state.busy || (!item.customized && !dirty), onClick: function () { void restore(item); } }, (globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认")), h("button", { className: "dsh-tavern-btn", disabled: state.busy || !dirty || (value.trim() === "" && item.name !== "system-append"), onClick: function () { void save(item); } }, (globalThis.__dshTavernT?.("systemPrompts.08b8acf7") ?? "保存此项")))));
 			}
 			return h("div", { className: "dsh-tavern-presets" },
-				h("div", { className: "dsh-tavern-status-head dsh-tavern-system-prompt-head" },
-					h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词")),
-					h("div", { className: "dsh-tavern-question-sub" }, (globalThis.__dshTavernT?.("systemPrompts.dc49b131") ?? "选中的方案对所有游戏生效"))),
+				h(DshPanelHeader, {
+					className: "dsh-tavern-system-prompt-head",
+					title: (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词"),
+					subtitle: (globalThis.__dshTavernT?.("systemPrompts.dc49b131") ?? "选中的方案对所有游戏生效"),
+					back: back?.(state.busy, () => state.prompts.some(item => draft(item) !== String(item.text || "")))
+				}),
 				h("div", { className: "dsh-tavern-profile-library-bar dsh-tavern-prompt-set-bar" },
 					// the shared inline menu, not a native select.
 					h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("common.1b080c86") ?? "系统提示词方案"), hideLabel: true, value: state.promptSets.activeId, disabled: state.busy, onCommit: function (value) { void manageSet("select", value); },

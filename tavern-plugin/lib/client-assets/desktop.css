@@ -543,3 +543,72 @@
   outline: var(--dsh-ui-focus-ring);
   outline-offset: -1px;
 }
+
+:root[data-dsh-desktop-ui] .dsh-ui-panel-head:has(> .dsh-ui-panel-back) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+:root[data-dsh-desktop-ui] button.dsh-ui-panel-back {
+  display: inline-grid;
+  place-items: center;
+  width: var(--dsh-ui-control-height);
+  height: var(--dsh-ui-control-height);
+  margin-inline-start: -8px;
+  border: none;
+  padding: 0;
+  border-radius: var(--dsh-ui-control-radius);
+  background: transparent;
+  color: var(--dsh-ui-text-secondary);
+  cursor: pointer;
+}
+:root[data-dsh-desktop-ui] button.dsh-ui-panel-back:hover:enabled {
+  color: var(--dsh-ui-text);
+  background: var(--dsh-ui-hover);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-hub { overflow-y: auto; }
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-hub-detail { container-type: inline-size; }
+@container (max-width: 420px) {
+  :root[data-dsh-desktop-ui] .dsh-tavern-preset-selector { grid-template-columns: minmax(0, 1fr) auto; }
+  :root[data-dsh-desktop-ui] .dsh-tavern-preset-selector-controls { display: contents; }
+  :root[data-dsh-desktop-ui] .dsh-tavern-preset-selector-controls > select { grid-area: 2 / 1 / 3 / -1; }
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-hub-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  padding: var(--dsh-ui-space-1) var(--dsh-ui-panel-gutter) var(--dsh-ui-space-4);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-hub-row {
+  padding: var(--dsh-ui-space-1) var(--dsh-ui-space-1) var(--dsh-ui-space-2);
+  gap: var(--dsh-ui-space-1);
+  border-color: var(--dsh-ui-panel-line);
+  background: var(--dsh-ui-panel-fill);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-hub-head { gap: var(--dsh-ui-space-2); padding: var(--dsh-ui-space-2); }
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-hub-body { padding-inline: 42px var(--dsh-ui-space-2); min-width: 0; }
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-hub-titles small { font-size: var(--dsh-ui-fs-xs); color: var(--dsh-ui-text-secondary); }
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-preset-list, .dsh-tavern-preset-detail, .dsh-tavern-prompt-set-bar) {
+  padding-inline: var(--dsh-ui-panel-gutter);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-list .dsh-tavern-preset-row {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--dsh-ui-panel-line);
+  border-radius: 0;
+  background: none;
+  margin: 0;
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-row-head { flex: 1; min-width: 0; }
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-row-actions:empty { display: none; }
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  padding: var(--dsh-ui-space-2) var(--dsh-ui-space-1);
+  border-radius: var(--dsh-ui-control-radius);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-row-main > svg { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--dsh-ui-text-secondary); }
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-row-main b { font-size: var(--dsh-ui-fs-sm); }
+:root[data-dsh-desktop-ui] .dsh-tavern-preset-row-main span { font-size: var(--dsh-ui-fs-xs); color: var(--dsh-ui-text-secondary); }
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-preset-hub-head, .dsh-tavern-preset-row-main):hover:enabled { background: var(--dsh-ui-hover); }
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-preset-hub-head, .dsh-tavern-preset-row-main):focus-visible { outline: var(--dsh-ui-focus-ring); }

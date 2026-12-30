@@ -82,13 +82,13 @@ function useDshListReturn(measure, columns) {
     function remember(key) {
         if (desktop && list.current) saved.current = { key, top: list.current.scrollTop };
     }
-    return { ref, remember, keyFor: key => desktop ? key : undefined };
+    return { desktop, ref, remember, keyFor: key => desktop ? key : undefined };
 }
 
 // Pages keep their actions, refs and async state. Inset pages already have a
 // padded scroll container. Keep both existing compact layouts (including tag
 // names) so crossing the desktop breakpoint never remounts a file input.
-function DshPanelHeader({ title, subtitle, help, children, inset, className }) {
+function DshPanelHeader({ title, subtitle, help, back, children, inset, className }) {
     const h = React.createElement;
     const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
     const compact = inset ? "ap-head" : ["dsh-tavern-status-head", className].filter(Boolean).join(" ");
@@ -97,11 +97,20 @@ function DshPanelHeader({ title, subtitle, help, children, inset, className }) {
         role: !inset && desktop ? "heading" : undefined,
         "aria-level": !inset && desktop ? 2 : undefined,
     }, title, help);
+    const backLabel = back && back.label.replace(/^←\s*/, "");
+    const backButton = back && h("button", {
+        // When the destination changes, release the old back button's focus
+        // before the list restores its own action.
+        key: desktop ? backLabel : undefined,
+        type: "button", className: desktop ? "dsh-ui-panel-back" : "dsh-tavern-btn",
+        title: desktop ? backLabel : undefined, "aria-label": desktop ? backLabel : undefined,
+        disabled: back.disabled, onClick: back.onClick
+    }, desktop ? dshCardIcon("chevLeft", 16) : back.label);
+    const caption = subtitle && h("div", { className: desktop ? "dsh-ui-panel-subtitle" : "dsh-tavern-question-sub" }, subtitle);
     return h(inset ? "header" : "div", {
         className: desktop ? "dsh-ui-panel-head" + (inset ? " is-inset" : "") : compact,
-    }, subtitle ? h("div", { className: desktop ? "dsh-ui-panel-heading" : undefined },
-        heading, h("div", { className: desktop ? "dsh-ui-panel-subtitle" : "dsh-tavern-question-sub" }, subtitle)
-    ) : heading, children);
+    }, backButton, desktop && subtitle ? h("div", { className: "dsh-ui-panel-heading" }, heading, caption)
+        : h(React.Fragment, null, heading, caption), children);
 }
 
 function DshButton(props) {

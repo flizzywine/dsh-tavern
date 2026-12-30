@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium } from 'playwright'
+import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
 const read = file => readFile(new URL('../tavern-plugin/' + file, import.meta.url), 'utf8')
@@ -162,4 +163,54 @@ test('列表返回按资料本身定位，重排后仍可见，删除或焦点�
       assert.equal(await list.evaluate(el => el.scrollTop), action === 'return' ? top : 0)
     }
   }
+})
+
+test('桌面预设逐级返回，保护未保存的修改，窄栏仍能读到默认值', async t => {
+  const entry = { entryKey: 'a', sourcePromptIndex: 0, name: '场景', content: '林间', role: 'system', enabled: true, edit: { promptPath: ['a'] } }
+  const preset = { path: 'test.json', title: '测试预设', valid: true, recognized: true, regexCount: 0,
+    entries: [entry], dshPreset: { front: [{ source: { sourcePromptIndex: 0 } }] } }
+  const { page, calls } = await openTavernSettings(t, {
+    section: 'dsh-tavern: preset library', sessionId: 'game',
+    respond(method) {
+      if (method === 'getSession') return { view: { mode: 'story', sessionId: 'game' } }
+      if (method === 'getSystemPrompts') return { systemPrompts: { prompts: [{ name: 'a', label: '示例', text: '用语' }] } }
+      if (method === 'getCardPersonas') return { cardPersonas: { items: [{ id: 'a', name: '示例', text: '简练' }], activeId: 'a' } }
+      if (method === 'listPresets') return { presets: [preset], activePresetPath: '' }
+      if (method === 'getPreset') return { preset }
+    }
+  })
+  await page.evaluate(() => { document.body.classList.add('dsh-tavern-shell-active'); document.querySelector('main').style.cssText = 'width:300px;height:700px' })
+  for (const name of ['tavern', 'theme', 'desktop']) await page.addStyleTag({ content: await read('lib/client-assets/' + name + '.css') })
+  const sections = page.locator('.dsh-tavern-preset-hub-head')
+  const row = page.locator('.dsh-tavern-preset-row-main')
+  const back = page.locator('.dsh-ui-panel-back')
+  const leave = page.locator('dialog.dsh-tavern-prompt')
+  for (const i of [0, 1, 2]) {
+    await sections.nth(i).click()
+    if (i === 0) {
+      await row.waitFor()
+      assert.ok(await page.getByLabel('新游戏默认预设', { exact: true }).evaluate(el => el.offsetWidth > 200))
+      assert.equal(await page.locator('.dsh-tavern-preset-row button').count(), 1)
+      await row.press('Enter')
+    }
+    if (i !== 2) await page.locator('.dsh-tavern-prompt-row summary').first().click()
+    const field = page.locator('textarea:visible').first()
+    await field.fill('尚未保存')
+    assert.equal(await back.count(), 1)
+    await back.click()
+    await leave.waitFor()
+    await page.keyboard.press('Escape')
+    await leave.waitFor({ state: 'detached' })
+    assert.equal(await field.inputValue(), '尚未保存')
+    await back.click()
+    await leave.locator('button.primary').click()
+    if (i === 0) {
+      await row.waitFor()
+      assert.equal(await row.evaluate(el => el === document.activeElement), true)
+      await back.click()
+    }
+    await sections.first().waitFor()
+    assert.equal(await sections.nth(i).evaluate(el => el === document.activeElement), true)
+  }
+  assert.equal(calls.some(c => /^(?:set|update|manage|create|delete)/.test(c.method)), false)
 })
