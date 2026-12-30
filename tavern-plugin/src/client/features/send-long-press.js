@@ -95,33 +95,16 @@ function TavernSendLongPress(props) {
         // touch-action 必须在第一根手指落下前就设好；按下后再改已经来不及阻止浏览器接管手势。
         // 宿主会随输入状态替换发送键，所以用观察器给现有及后插入的按钮预先做标记。
         function prepare(button) {
-            if (!isSendButton(button)) return;
+            if (!button.isConnected || !isSendButton(button)) {
+                if (prepared.delete(button)) button.removeAttribute(TAVERN_SEND_HOLD_READY);
+                return;
+            }
             // 改 class 会让宿主的 :has() 选择器在发送状态切换时重算整列消息。
             button.toggleAttribute(TAVERN_SEND_HOLD_READY, true);
             prepared.add(button);
         }
-        function scan(root) {
-            if (!root) return;
-            if (root.nodeName === "BUTTON") prepare(root);
-            const composer = typeof root.closest === "function" ? root.closest("[data-composer-card]") : null;
-            if (composer) {
-                composer.querySelectorAll("button").forEach(prepare);
-                return;
-            }
-            if (typeof root.querySelectorAll === "function") root.querySelectorAll("[data-composer-card] button").forEach(prepare);
-        }
-        scan(document);
-        const observer = typeof MutationObserver === "function" ? new MutationObserver(function (records) {
-            records.forEach(function (record) {
-                if (record.type === "attributes") {
-                    if (!isSendButton(record.target)) {
-                        record.target.removeAttribute(TAVERN_SEND_HOLD_READY);
-                        prepared.delete(record.target);
-                    } else prepare(record.target);
-                } else record.addedNodes.forEach(scan);
-            });
-        }) : null;
-        if (observer) observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
+        document.querySelectorAll("[data-composer-card] button").forEach(prepare);
+        const unwatch = watchComposerControls({ button: prepare });
 
         // disabled 按钮在部分移动浏览器里不会成为 elementFromPoint 的结果。
         // 先走正常命中；命中被 disabled 吃掉时，再按按钮矩形找，空输入时也能长按。
@@ -303,7 +286,7 @@ function TavernSendLongPress(props) {
         return function () {
             release(true);
             clearTrace();
-            if (observer) observer.disconnect();
+            unwatch();
             prepared.forEach(function (button) { button.removeAttribute(TAVERN_SEND_HOLD_READY); });
             window.removeEventListener("pointerdown", onPointerDown, true);
             window.removeEventListener("pointermove", onPointerMove, true);

@@ -198,20 +198,7 @@ function installTavernDisableEnterSend() {
     window.addEventListener("storage", onTavernDisableEnterSendStorage);
     window.addEventListener("dsh-tavern-disable-enter-send-changed", syncTavernDisableEnterSendState);
     window.addEventListener("dsh-tavern-settings-changed", refreshTavernDisableEnterSend);
-    if (typeof MutationObserver === "function" && typeof document !== "undefined") {
-        const root = document.body || document.documentElement;
-        if (root) {
-            const observer = new MutationObserver(function (mutations) {
-                for (let i = 0; i < mutations.length; i++) {
-                    if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
-                        syncTavernComposerEnterKeyHint();
-                        break;
-                    }
-                }
-            });
-            observer.observe(root, { childList: true, subtree: true });
-        }
-    }
+    watchComposerControls({ input: el => applyTavernComposerEnterKeyHint(el, tavernDisableEnterSend) });
     refreshTavernDisableEnterSend();
 }
 

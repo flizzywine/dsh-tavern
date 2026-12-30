@@ -1388,6 +1388,7 @@ window.__ModuleLoader__.load({
 
 // @include features/reasoning-stream.js
 
+// @include host/composer-controls.js
 // @include features/disable-enter-send.js
 
 // @include features/composer-selection-guard.js
