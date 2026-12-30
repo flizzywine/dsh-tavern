@@ -22,7 +22,7 @@ import { projectEnvelopeRequest, projectHistoryAsToolCalls } from './history-too
 import { projectCleanHistoryToolTraces } from './history-tool-trace-cleaner.js'
 import { isAutoToolOnlyModel } from './tool-protocol-enforcement.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
-import { inputKind } from './session-turn-input.js'
+import { inputEventsForTurn, inputKind } from './session-turn-input.js'
 import { isProducerSource, isSystemPromptSource } from './message-source.js'
 import { markTavernSectionsLiteral } from './literal-sections.js'
 import { VIRTUAL_WORLDBOOK_SECTION, virtualWorldbookPromptText } from './worldbook-virtual-surface.js'
@@ -480,24 +480,12 @@ function isTurnInput(message) {
   return ['player', 'regenerate'].includes(inputKind(message))
 }
 
-function userTextOf(messages) {
-  return (Array.isArray(messages) ? messages : []).filter(isTurnInput).map(contentText).filter(Boolean).join('\n').trim()
-}
-
-function userContentOf(messages) {
-  const input = (Array.isArray(messages) ? messages : []).findLast(isTurnInput)
-  return Array.isArray(input?.content) ? input.content : []
-}
-
 function replaceTurnInput(messages, text, { fallback = true } = {}) {
   const result = Array.isArray(messages) ? messages.slice() : []
-  for (let index = result.length - 1; index >= 0; index--) {
+  const index = result.findIndex(isTurnInput)
+  if (index >= 0) {
     const message = result[index]
-    if (!isTurnInput(message)) continue
-    result[index] = Object.assign({}, message, {
-      content: projectPlayerContent(message.content, str(text).trim(), { fallback })
-    })
-    break
+    result[index] = { ...message, content: projectPlayerContent(message.content, str(text).trim(), { fallback }) }
   }
   return result
 }
@@ -768,7 +756,12 @@ export function createNativePlayOrchestrationStrategy(options) {
     let agentMessages = pureWriter ? input.decision.messages : options.filterMessages(input.decision.messages, mode, {
       session: payload.agent?.session, disabledWritingSkills: input.chat?.disabledWritingSkills
     })
-    const rawUserText = userTextOf(payload.messages)
+    const initialInputs = firstStep
+      ? (payload.messages || []).filter(isTurnInput)
+      : inputEventsForTurn(payload.agent?.session, turn, { firstStepOnly: true }).map(event => event.data)
+    const primaryInput = initialInputs[0] ?? (payload.messages || []).find(isTurnInput)
+    const rawUserText = contentText(primaryInput).trim()
+    const firstInputIds = initialInputs.map(message => message.id).filter(Boolean)
     const previousTurn = frozenTurnContexts.get(sessionId)
     const sameTurn = play && !firstStep && previousTurn?.turn === turn && previousTurn.branchId === branchId && previousTurn.chat?.id === input.chat?.id
     const regenerate = payload.messages?.some(message => inputKind(message) === 'regenerate') || input.chat?.regenInProgress === true
@@ -822,7 +815,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     }
     let bodyGeneration
     const prepareTurn = () => options.prepareTurn({ sessionId, turn: payload.turn, requestId: input.requestId,
-      userText: rawUserText, userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, turnMacros, signal: payload.signal, bodyGeneration })
+      userText: rawUserText, userContent: primaryInput?.content ?? [], runtimePresetSnapshot: snapshot, turnMacros, signal: payload.signal, bodyGeneration })
     if (pureWriter) {
       enteredSeriesPrompts.delete(sessionId)
       if (firstStep && typeof options.synchronizeTail === 'function') {
@@ -854,7 +847,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       const cleanHistoryToolTraces = typeof options.cleanHistoryToolTraces === 'function' ? (await options.cleanHistoryToolTraces()) === true : false
       const storyOutputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall(authoritativeChat)) === true : false
       const storyToolThinking = typeof options.storyToolThinking === 'function' ? (await options.storyToolThinking()) === true : false
-      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: authoritativeChat, session: payload.agent.session, rawUserText, turn: Math.max(0, Number(payload.turn) || 0), cleanHistoryToolTraces, storyOutputToolCall, storyToolThinking, historyPolicy })
+      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: authoritativeChat, session: payload.agent.session, rawUserText, firstInputIds, turn: Math.max(0, Number(payload.turn) || 0), cleanHistoryToolTraces, storyOutputToolCall, storyToolThinking, historyPolicy })
       return { kind: 'enter', messages: agentMessages, startsRequestSeries: true }
     }
     if (play) {
@@ -934,7 +927,7 @@ export function createNativePlayOrchestrationStrategy(options) {
           chat: authoritativeChat,
           session: payload.agent?.session,
           frame: prepared.frame,
-          rawUserText,
+          rawUserText, firstInputIds,
           keepOffSurface,
           stagedTurnContext: keepOffSurface ? (Array.isArray(adapted.messages) ? adapted.messages.slice() : []) : [],
           projectedTurn: null,
@@ -947,7 +940,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       const keepOffSurface = options.keepTransientFramesOffSurface === true && Array.isArray(authoritativeChat?.messages)
       frozenTurnContexts.set(sessionId, {
         turn, branchId, snapshot, turnMacros, chat: authoritativeChat, session: payload.agent?.session,
-        frame: null, rawUserText, keepOffSurface, stagedTurnContext: [], projectedTurn: null, historyPolicy
+        frame: null, rawUserText, firstInputIds, keepOffSurface, stagedTurnContext: [], projectedTurn: null, historyPolicy
       })
     }
     if (!play) return { kind: 'enter', messages: agentMessages }
@@ -966,7 +959,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     const staged = stagedRequests.get(sessionId)
     if (!staged?.pureWriter) throw new Error('本轮写作上下文已失效')
     const { frame } = staged
-    const split = splitCurrentTurnFromRequestMessages(request.messages)
+    const split = splitCurrentTurnFromRequestMessages(request.messages, staged.firstInputIds)
     const chatHistory = split && staged.chat
       ? projectChatHistoryMessages({
           chat: staged.chat,
@@ -978,12 +971,12 @@ export function createNativePlayOrchestrationStrategy(options) {
         })
       : null
     const rawMessages = chatHistory !== null && split
-      ? [...chatHistory, split.currentInput]
+      ? [...chatHistory, split.currentInput, ...split.additionalInputs, ...split.activeToolLoop]
       : projectFallbackHistoryPolicy(
           sanitizeFallbackPlayMessages(
             projectPriorWritingReferences(projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages)))),
-            staged.chat
-          ), staged.historyPolicy
+            staged.chat, staged.firstInputIds
+          ), staged.historyPolicy, staged.firstInputIds
         )
     const messages = staged.cleanHistoryToolTraces === true ? projectCleanHistoryToolTraces(rawMessages) : rawMessages
     const context = pureWritingContext(staged.system, projectWithoutStyleReference({ messages }).messages, staged.writingSections)
@@ -1084,8 +1077,8 @@ export function createNativePlayOrchestrationStrategy(options) {
     const frozen = staged.scope === 'foreground' ? frozenTurnContexts.get(sessionId) : null
     const turnContext = frozen?.turn === staged.turn ? frozen : null
     const fallbackMessages = () => projectFallbackHistoryPolicy(
-      sanitizeFallbackPlayMessages(projectRegenerationRequestMessages(baseVisible), turnContext?.chat),
-      turnContext?.historyPolicy
+      sanitizeFallbackPlayMessages(projectRegenerationRequestMessages(baseVisible), turnContext?.chat, turnContext?.firstInputIds),
+      turnContext?.historyPolicy, turnContext?.firstInputIds
     )
     const chatProjected = turnContext
       ? projectChatBackedPlayMessages({
@@ -1145,10 +1138,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     if (useEnvelope) {
       const labelledFirst = labelPresetFront(request.messages, frontTexts.get(sessionId))
       const source = labelledFirst
-      let inputIndex = -1
-      for (let index = source.length - 1; index >= 0; index--) {
-        if (isTurnInput(source[index])) { inputIndex = index; break }
-      }
+      const inputIndex = splitCurrentTurnFromRequestMessages(source, turnContext?.firstInputIds)?.inputIndex ?? -1
       const enveloped = projectEnvelopeRequest({
         system: str(request.system),
         messages: source,
@@ -1169,10 +1159,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     } else {
       if (staged.historyToolCall === true && !useAgyContextTool) {
         const source = request.messages
-        let inputIndex = -1
-        for (let index = source.length - 1; index >= 0; index--) {
-          if (isTurnInput(source[index])) { inputIndex = index; break }
-        }
+        const inputIndex = splitCurrentTurnFromRequestMessages(source, turnContext?.firstInputIds)?.inputIndex ?? source.length
         const historyMessages = projectHistoryAsToolCalls(source, {
           toolName: STORY_SUBMIT_TOOL_NAME,
           layout: staged.historyLayout,
@@ -1181,7 +1168,7 @@ export function createNativePlayOrchestrationStrategy(options) {
           targetModel,
           signaturesByCallId,
           // `everything` deliberately replays the input too, leaving a receipt last.
-          preserve: staged.historyLayout === 'everything' ? null : (_message, index) => index === inputIndex
+          preserve: staged.historyLayout === 'everything' ? null : (message, index) => index >= inputIndex && isTurnInput(message)
         })
         if (historyMessages !== request.messages) request = Object.assign({}, request, { messages: historyMessages })
       }

@@ -3780,6 +3780,7 @@ export async function apply(ctx, config) {
     autoChoices,
     backgroundAgentRunner,
     hookChatForSession,
+    chatHeaderForSession,
     clearRuntimePresetRequestState,
     contentText,
     ctx,

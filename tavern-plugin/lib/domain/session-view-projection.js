@@ -31,7 +31,7 @@ export const sessionViewMessageFields = Object.freeze([
   'displayRuntime.frames',
   'stagePageVersion', 'openingChoiceId', 'openingSelectionRevision', 'voiceBackfill', 'swipeId', 'swipes', 'variables', 'tavernPluginData', 'mvu', 'mvuBaseline.swipeId', 'narrativeDamper', 'damperState',
   'polished', 'polishedFrom',
-  'native', 'nativeAnchor', 'placeholder', 'bodyEdit', 'bodyRegenerationProcessed', 'bodyHostRegexApplied', 'bodyPluginProjection', 'importSource', 'templateHistoryEdit', 'templateInputSource'
+  'native', 'nativeAnchor', 'inputTurn', 'placeholder', 'bodyEdit', 'bodyRegenerationProcessed', 'bodyHostRegexApplied', 'bodyPluginProjection', 'importSource', 'templateHistoryEdit', 'templateInputSource'
 ])
 
 // Production opening windows are read-only projections (frozen message rows and array).

@@ -865,7 +865,10 @@ export function createMvuBackgroundTaskFrame(input = {}) {
       swipeId,
       storyDigest: str(input.storyDigest)
     },
-    foregroundOutput: { storyText },
+    foregroundOutput: {
+      storyText,
+      ...(input.playerInputs?.length ? { playerInputs: input.playerInputs.map(text => stripMvuRuntimeBlocks(text).trim()).filter(Boolean) } : {})
+    },
     authoritativeState: { currentVariables, variableSchema, variableLimits: Array.isArray(input.variableLimits) ? clone(input.variableLimits) : [],
       ...(variableClassification ? { variableClassification: clone(variableClassification) } : {}),
       ...(derivedClassification ? { derivedClassification: clone(derivedClassification) } : {}),
@@ -996,7 +999,12 @@ export function projectMvuBackgroundRequest(frame) {
   const projectedSchema = projectionClassification ? pruneSchemaForSettlement(state.variableSchema || {}, projectionClassification) : (state.variableSchema || {})
   const projectedSnapshot = promptVariables(withToolOperations(state.currentVariables, toolOperationsOf(rules.toolResults || [])), projectionClassification)
   return {
-    messages: [{
+    messages: [...(output.playerInputs || []).map((text, index) => ({
+      id: frame.frameId + ':input:' + index,
+      role: 'user',
+      content: [{ type: 'text', text }],
+      source: { kind: 'plugin:dsh-tavern', form: 'mvu-player-input' }
+    })), {
       id: frame.frameId + ':story',
       role: 'assistant',
       regexPlacement: 2,

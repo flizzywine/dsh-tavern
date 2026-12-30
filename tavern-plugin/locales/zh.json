@@ -2398,6 +2398,7 @@
   "conversationLifecycle.1835d0a3": "无法切换到酒馆模式",
   "conversationLifecycle.2e9be3af": "创建 DSH Session",
   "conversationLifecycle.33e3b022": "无法创建 DSH Tavern Workspace",
+  "conversationLifecycle.installationDirectory": "应用更新可能覆盖安装目录中的文件。请将资源目录移到安装目录外，再重新打开对话。",
   "conversationLifecycle.426b3a82": "当前 DSHA 版本不支持切换酒馆模式，请升级 DSHA 后重试",
   "conversationLifecycle.5445494f": "DSH Session 列表同步超时，请刷新页面后重试：{p0}",
   "conversationLifecycle.54cc1ad4": "准备卡片工作区",

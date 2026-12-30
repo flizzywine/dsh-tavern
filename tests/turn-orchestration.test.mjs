@@ -733,3 +733,26 @@ test('正文写盘失败不会确认行动，原请求号可以重新提交', as
   assert.equal((await saved).requestId, 'retry')
   assert.equal(run.chat().messages.filter(m => m.playerAction).length, 1)
 })
+
+test('admitted inputs replace legacy placeholders in host order and settle only once', async () => {
+  const { orchestrator, chat } = harness('story')
+  const makeFile = name => ({ type: 'file', attachment: { attachmentId: name, name } })
+  const input = { sessionId: 'play', turn: 2, userText: 'start', requestId: 'first', userContent: [makeFile('a.txt')] }
+  await orchestrator.prepare(input)
+  await orchestrator.appendUser({ sessionId: 'play', requestId: 'steering', userText: 'pre-edit' })
+  const steer = { source: { kind: 'user', rpcId: 'steering' }, content: [{ type: 'text', text: 'edited' }, makeFile('b.txt'), makeFile('c.txt')] }
+  const attachmentOnly = { id: 'host-extra', source: { kind: 'user' }, content: [makeFile('d.txt')] }
+  const result = { ...input, assistantText: 'reply', additionalUserInputs: [steer, attachmentOnly] }
+  assert.ok((await orchestrator.finalize(result)).saved)
+  const state = chat()
+  assert.deepEqual(state.messages.map(row => [row.role, row.text, row.inputAttachments?.map(block => block.attachment.name)]), [
+    ['user', 'start', ['a.txt']],
+    ['user', 'edited', ['b.txt', 'c.txt']],
+    ['user', '', ['d.txt']],
+    ['assistant', 'reply', undefined]
+  ])
+  assert.ok(state.messages.every(row => !row.placeholder))
+  assert.ok((await orchestrator.finalize(result)).duplicate)
+  assert.ok((await orchestrator.prepare({ ...input, turn: 3, requestId: 'steering' })).duplicate)
+  assert.deepEqual(chat().messages, state.messages)
+})

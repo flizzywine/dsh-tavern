@@ -7,7 +7,7 @@ import test from 'node:test'
 import { adaptedDshVersion, minDshVersion, assertCompatibleDshVersion, desktopReleasesUrl, dshaReleasesUrl, assertCompatibleNodeVersion, hostNodeVersion, hostLinePackages, minimumNodeVersion } from '../bin/dsh-compatibility.mjs'
 import { classifyDshVersion, compareDshVersions } from '../tavern-plugin/lib/domain/host-compatibility.js'
 
-const supportedPreviews = ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2']
+const supportedPreviews = ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']
 const root = fileURLToPath(new URL('..', import.meta.url))
 const unix = await readFile(new URL('../install.sh', import.meta.url), 'utf8')
 
@@ -15,7 +15,7 @@ test('宿主按支持范围放行，范围外拦截；CLI 独立运行时仍精�
   for (const host of ['desktop', 'next', 'android']) {
     for (const version of [minDshVersion, adaptedDshVersion, '0.2.1-rc.3', '0.2.2']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.9.0'), version)
     for (const version of ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', ...supportedPreviews]) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.22.3'), version)
-    for (const version of ['0.1.5-rc.2', '0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0', '0.5.0-alpha.1', '0.5.0', '99.0.0']) {
+    for (const version of ['0.1.5-rc.2', '0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0', '0.4.1-alpha.2', '0.5.0-alpha.1', '0.5.0', '99.0.0']) {
       assert.throws(() => assertCompatibleDshVersion(version, host), error => {
         assert.match(error.message, version.startsWith('0.1.') ? /已停止安装，现有酒馆、存档和宿主都没有改动[^]*要用这个版本[^]*改装稳定版/ : /不在支持范围内；已停止安装/)
         assert.ok(error.message.includes('0.2.0-rc.2 ≤ 版本 < 0.4.0，预览版 ' + supportedPreviews.join('、')), error.message)
@@ -26,7 +26,7 @@ test('宿主按支持范围放行，范围外拦截；CLI 独立运行时仍精�
   }
   assert.equal(adaptedDshVersion, '0.2.2-rc.5')
   assert.doesNotThrow(() => assertCompatibleDshVersion(adaptedDshVersion, 'cli', minimumNodeVersion(adaptedDshVersion)))
-  for (const version of ['', '0.2.0', '0.4.0-rc.2', '99.0.0']) assert.throws(() => assertCompatibleDshVersion(version, 'cli', minimumNodeVersion(adaptedDshVersion)), /DSH_TAVERN_REINSTALL_RUNTIME/)
+  for (const version of ['', '0.2.0', '0.4.0-rc.2', '0.4.1-alpha.1', '99.0.0']) assert.throws(() => assertCompatibleDshVersion(version, 'cli', minimumNodeVersion(adaptedDshVersion)), /DSH_TAVERN_REINSTALL_RUNTIME/)
 })
 
 test('范围下限含预发布、上限按版本线；黑名单与读不出版本拦截', () => {
@@ -221,7 +221,7 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
       },
     }, dsh)
   }
-  for (const dsh of ['0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0', '0.4.1']) assert.deepEqual(hostLinePackages(dsh), {})
+  for (const dsh of ['0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0', '0.4.1-alpha.2', '0.4.1']) assert.deepEqual(hostLinePackages(dsh), {})
   for (const dsh of supportedPreviews) {
     assert.deepEqual(hostLinePackages(dsh), {
       'dsh-better-sidebar': {
@@ -296,7 +296,7 @@ test('子包 peerDependencies 兼容 DSH 0.2.3-alpha.4（cordis 4.2 / schemaster
     },
     'tavern-plugin/packages/dsh-web-mobile/package.json': {
       '@deepseek-ai/cordis': '^4.1.0',
-      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-rc.1 || 0.4.0-rc.2',
+      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.2-rc.1 <0.4.0-0 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-rc.1 || 0.4.0-rc.2 || 0.4.1-alpha.1',
       react: '>=18.2.0',
     },
   }
@@ -365,7 +365,7 @@ test('酒馆及子包清单兼容 DSH 0.3.x 和明确支持的 0.4 预览版', a
         assert.equal(satisfiesDshRange(okVer, range), true, `${relPath} ${name}@${range} must allow ${okVer}`)
       }
       if (range !== '*') {
-        for (const unsupported of ['0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0']) assert.equal(satisfiesDshRange(unsupported, range), false, relPath + ': ' + unsupported)
+        for (const unsupported of ['0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0', '0.4.1-alpha.2']) assert.equal(satisfiesDshRange(unsupported, range), false, relPath + ': ' + unsupported)
         assert.equal(satisfiesDshRange('0.5.0-alpha.1', range), false, `${relPath} ${name}@${range} must reject 0.5.0-alpha.1`)
         assert.equal(satisfiesDshRange('0.5.0', range), false, `${relPath} ${name}@${range} must reject 0.5.0`)
       }
@@ -375,7 +375,7 @@ test('酒馆及子包清单兼容 DSH 0.3.x 和明确支持的 0.4 预览版', a
     }
     if (manifest.dsh?.compatibility?.dsh) {
       const range = manifest.dsh.compatibility.dsh
-      for (const unsupported of ['0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0']) assert.equal(satisfiesDshRange(unsupported, range), false, relPath + ': ' + unsupported)
+      for (const unsupported of ['0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0', '0.4.1-alpha.2']) assert.equal(satisfiesDshRange(unsupported, range), false, relPath + ': ' + unsupported)
       for (const okVer of ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.1', ...supportedPreviews]) {
         assert.equal(satisfiesDshRange(okVer, range), true, `${relPath} dsh.compatibility.dsh must allow ${okVer}`)
       }

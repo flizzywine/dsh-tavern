@@ -152,7 +152,7 @@ export function createStoryReconciliation({ agentRegistry, sessionStore, chatFor
       if (!stillIdle()) {
         return { aligned: false, state: 'ok', adopt, rolledBackVisible: [], mismatch: null, anchors: { checked: 0, lost: [] }, textDrift: false, nativeSync: '' }
       }
-      const adopted = await turns.finalize({ sessionId, turn: round.turn, requestId: round.requestId, userText: round.userText, userContent: round.userContent, assistantText: round.assistantText, nativeAnchor: round.nativeAnchor, adopt: true })
+      const adopted = await turns.finalize({ sessionId, turn: round.turn, requestId: round.requestId, userText: round.userText, userContent: round.userContent, additionalUserInputs: round.additionalUserInputs, assistantText: round.assistantText, nativeAnchor: round.nativeAnchor, adopt: true })
       if (adopted?.saved && !adopted.duplicate) console.warn('dsh-tavern: 第 ' + round.turn + ' 轮已完成但未写入存档，已补记')
     }
     return { aligned: true, state: 'ok', adopt: [], rolledBackVisible: [], mismatch: null, anchors: { checked: 0, lost: [] }, textDrift: false, nativeSync: '' }
@@ -170,7 +170,7 @@ export function createStoryReconciliation({ agentRegistry, sessionStore, chatFor
       if (report.aligned || report.state === 'regenerating') return report
       for (const round of report.adopt) {
         if (!stillIdle()) return report
-        const adopted = await turns.finalize({ sessionId, turn: round.turn, requestId: round.requestId, userText: round.userText, userContent: round.userContent, assistantText: round.assistantText, nativeAnchor: round.nativeAnchor, adopt: true })
+        const adopted = await turns.finalize({ sessionId, turn: round.turn, requestId: round.requestId, userText: round.userText, userContent: round.userContent, additionalUserInputs: round.additionalUserInputs, assistantText: round.assistantText, nativeAnchor: round.nativeAnchor, adopt: true })
         if (adopted?.saved && !adopted.duplicate) console.warn('dsh-tavern: 第 ' + round.turn + ' 轮已完成但未写入存档，已补记')
       }
       if (!stillIdle()) return report

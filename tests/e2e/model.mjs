@@ -14,6 +14,41 @@ export function apply(ctx) {
     async *stream(input) {
       if (process.env.TAVERN_E2E_COMPACTION_DIR) { yield* compactionStream(input); return }
       const tools = new Set((input.tools || []).map(tool => tool.name))
+      const queueDirectory = process.env.TAVERN_E2E_QUEUE_DIR
+      if (queueDirectory && input.purpose !== 'session-title' && !tools.has('candidate_submit_choices')) {
+        const rows = input.messages.map(message => ({
+          role: message.role,
+          text: (message.content || []).filter(block => block.type === 'text').map(block => block.text).join(''),
+          attachments: (message.content || []).filter(block => ['file', 'image'].includes(block.type))
+            .map(block => ({ type: block.type, id: block.attachment?.attachmentId, name: block.attachment?.name }))
+        }))
+        const settlement = tools.has('mvu_submit_update')
+        await appendFile(queueDirectory + '/queue-requests.jsonl', JSON.stringify({ settlement, rows }) + '\n')
+        if (!settlement) {
+          const first = rows.at(-1)?.role !== 'tool' && !input.messages.some(message =>
+            (message.content || []).some(block => block.type === 'tool-call' && block.id === 'queue-e2e-read'))
+          const current = rows.slice(rows.findLastIndex(row => row.role === 'assistant') + 1)
+          const gated = first && current.some(row => row.role === 'user' && /E2E_(QUEUE_GATE|RESTART_GATE)/.test(row.text))
+            && !current.some(row => row.role === 'user' && row.text.includes('E2E_RESTARTED'))
+          let block
+          if (gated) {
+            const deadline = Date.now() + 60000
+            while (!await readFile(queueDirectory + '/queue-release', 'utf8').catch(() => false)) {
+              if (Date.now() >= deadline) throw Error('Queue test did not release the model')
+              await delay(50, undefined, { signal: input.signal })
+            }
+            if (!tools.has('tavern_read_variables')) throw Error('Queue test requires tavern_read_variables')
+            block = { type: 'tool-call', id: 'queue-e2e-read', name: 'tavern_read_variables', arguments: '{"action":"list"}' }
+          } else {
+            const marker = current.filter(row => row.role === 'user').map(row => row.text.match(/\bE2E_(QUEUE_GATE|EDITED|RESTARTED|FOLLOWUP)\b/)?.[0]).findLast(Boolean)
+            block = { type: 'text', text: '固定正文 ' + (marker || 'E2E_QUEUE_GATE') + '。' }
+          }
+          yield { type: 'block-start', index: 0, blockType: block.type }
+          yield { type: 'block-end', index: 0, block }
+          yield { type: 'finish', reason: { kind: block.type === 'tool-call' ? 'tool-calls' : 'stop' } }
+          return
+        }
+      }
       if (tools.has('posture_submit')) throw new Error('Retired posture tool was sent to the model')
       if(process.env.TAVERN_E2E_DIRECTOR_DIR && (tools.has('stage_update')||tools.has('submit_direction'))) {
         const directory=process.env.TAVERN_E2E_DIRECTOR_DIR

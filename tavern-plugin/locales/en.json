@@ -2398,6 +2398,7 @@
   "conversationLifecycle.1835d0a3": "Unable to Switch to Tavern Mode",
   "conversationLifecycle.2e9be3af": "Create DSH Session",
   "conversationLifecycle.33e3b022": "Unable to Create DSH Tavern Workspace",
+  "conversationLifecycle.installationDirectory": "An app update may overwrite files in the installation folder. Move the resource folder outside it, then reopen the conversation.",
   "conversationLifecycle.426b3a82": "The current DSHA version does not support switching to Tavern Mode. Please upgrade DSHA and try again.",
   "conversationLifecycle.5445494f": "Timed out syncing the DSH Session list. Please refresh the page and try again: {p0}",
   "conversationLifecycle.54cc1ad4": "Prepare Card Workspace",

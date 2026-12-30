@@ -92,6 +92,12 @@ export function formatSessionCreateError(error) {
 	const message = String(raw.message || "");
 	const rpcError = error && typeof error === "object" ? error.rpcError : null;
 	const rawCode = String(rpcError && rpcError.code || error && error.code || "");
+	if (rawCode === "workspace/installation-directory") {
+		const path = rpcError?.details?.path || error?.details?.path || "";
+		const hint = globalThis.__dshTavernT?.("conversationLifecycle.installationDirectory")
+			?? "应用更新可能覆盖安装目录中的文件。请将资源目录移到安装目录外，再重新打开对话。";
+		return new Error(path ? hint + "\n" + path : hint, { cause: error });
+	}
 	const matchedCode = rawCode === "agent-preset/invalid" || rawCode === "agent-preset/not-found"
 		? rawCode
 		: (/\b(agent-preset\/(?:invalid|not-found))\b/.exec(message)?.[1] || "");

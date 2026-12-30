@@ -908,7 +908,6 @@
 			if (images.length === 0 && files.length === 0) return null;
 			const h = React.createElement;
 			const sessionId = props && props.sessionId ? String(props.sessionId) : "";
-			const imageNodes = images.length > 0 ? renderTavernMessageImages(props, images, align || "end") : null;
 			const fileNodes = files.length > 0 ? files.map(function (file, index) {
 				const name = String(file && file.name || "未命名文件");
 				const ext = tavernAttachmentExtension(name);
@@ -931,8 +930,21 @@
 						h("span", { className: "dsh-tavern-user-file-name" }, name),
 						meta ? h("span", { className: "dsh-tavern-user-file-meta" }, meta) : null));
 			}) : null;
-			if (!imageNodes && !fileNodes) return null;
-			return h("div", { className: "dsh-tavern-user-attachments", "data-message-attachments": "true" }, imageNodes, fileNodes);
+			let children;
+			if (Array.isArray(attachments)) {
+				let imageIndex = 0, fileIndex = 0;
+				children = attachments.map(function (block, index) {
+					if (block?.type === "image" && (block.attachment !== undefined || block.preview !== undefined)) {
+						return h(React.Fragment, { key: "image:" + index },
+							renderTavernMessageImages(props, [images[imageIndex++]], align || "end"));
+					}
+					if (block?.type === "file" && (block.attachment !== undefined || block.file !== undefined)) return fileNodes[fileIndex++];
+					return null;
+				});
+			} else {
+				children = [images.length > 0 ? renderTavernMessageImages(props, images, align || "end") : null, fileNodes];
+			}
+			return h("div", { className: "dsh-tavern-user-attachments", "data-message-attachments": "true" }, children);
 		}
 
 		function tavernUserTextForTurn(view, turn, content) {

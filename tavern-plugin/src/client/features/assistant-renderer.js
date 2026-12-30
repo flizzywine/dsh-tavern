@@ -32,11 +32,17 @@
         function useTavernPlayerInputSubmitting(props) {
             const snapshot = () => tavernPlayerInputAdmissions.pending(props.sessionId);
             const local = React.useSyncExternalStore(tavernPlayerInputAdmissions.subscribe, snapshot, snapshot);
-            const accepted = props.useSession(state => Boolean(state?.pendingSubmissions?.length));
+            const accepted = props.useSession(state => state?.inbox
+                ? Boolean(state.inbox.latestLocalChat)
+                : Boolean(state?.pendingSubmissions?.length));
             return local || accepted;
         }
-        // The host's visible composer owns its own submit pipeline. Observe its
-        // existing request id and persist that player row independently of prompt/LLM.
+        function shouldPersistTavernPlayerInput(session) {
+            // Hosts with an editable queue stage text and attachments durably in
+            // the inbox. Tavern prepares the story row when the host claims it.
+            return typeof session?.updateQueue !== "function" && session?.getSnapshot?.()?.running !== true;
+        }
+        // Keep the legacy ordinary-send placeholder for recovery on older hosts.
         function installTavernPlayerInputPersistence(ctx, hostWindow) {
             hostWindow = hostWindow || window;
             if (typeof ctx?.sessions?.binding !== "function" || typeof ctx?.sessions?.list?.subscribe !== "function") return function () {};
@@ -49,6 +55,7 @@
                 function wrapped(input) {
                     const text = typeof input?.text === "string" ? input.text.trim() : "";
                     if (!text) return begin.call(session, input);
+                    const persist = shouldPersistTavernPlayerInput(session);
                     // The local send starts before the host acknowledges it or sets running.
                     const release = tavernPlayerInputAdmissions.begin(sessionId);
                     function retire() { pending.delete(retire); release(); }
@@ -60,13 +67,13 @@
                     if (handle?.requestId && typeof tavernSendMotion !== "undefined") {
                         try { tavernSendMotion.admit(sessionId, text, handle.requestId); } catch (_) {}
                     }
-                    if (handle?.requestId) Promise.resolve()
+                    if (handle?.requestId && persist) Promise.resolve()
                         .then(function () { return persistTavernPlayerInput(hostWindow, sessionId, text, handle.requestId); })
                         .catch(function (error) {
                             if (typeof tavernErrorHub !== "undefined") tavernErrorHub.report((globalThis.__dshTavernT?.("assistantRenderer.5148ac9d") ?? "保存玩家输入"), error);
                             else console.warn("dsh-tavern: 保存玩家输入失败", error);
                         });
-                    else retire();
+                    else if (!handle?.requestId) retire();
                     return handle;
                 }
                 originals.set(session, { begin: begin, wrapped: wrapped });
@@ -190,7 +197,10 @@
             }
             function storyChanged(sessionId) { tavernStoryInputChanged(hostWindow, sessionId); }
             function persistPlayerInput(sessionId, text, requestId) {
-                return persistTavernPlayerInput(hostWindow, sessionId, text, requestId);
+                const session = ctx.sessions.binding(sessionId)?.session;
+                return shouldPersistTavernPlayerInput(session)
+                    ? persistTavernPlayerInput(hostWindow, sessionId, text, requestId)
+                    : Promise.resolve();
             }
 			const pendingSend = new Map();
             const submitting = new Set();
@@ -315,8 +325,6 @@
                     submissionAccepted = true;
                     if (submitDraftText !== undefined && actualDraft() === submitDraftText) input.setDraft("");
                     consumePending();
-                    // The player row was saved before generation. Acceptance only adds
-                    // the assistant placeholder to that same story projection.
                     storyChanged(sessionId);
                 }
                 function submitTurn() {
@@ -361,13 +369,12 @@
                 submitting.add(sessionId);
                 const release = submitDraftText === undefined ? null : tavernPlayerInputAdmissions.begin(sessionId);
                 return Promise.resolve().then(function () {
-                    // Saving the player row is independent of Session/LLM acceptance.
                     if (submitDraftText !== undefined) return persistPlayerInput(sessionId, submitDraftText, submissionRequestId);
                 }).then(function () {
                     if (typeof flushTavernSessionFramesBeforeGenerate === "function") return flushTavernSessionFramesBeforeGenerate(sessionId);
                 }).then(submitTurn).catch(function (error) {
                     // Keep the same request id for a retry. appendPlayerInput is
-                    // idempotent, and a saved player row is never abandoned here.
+                    // idempotent on hosts that need a legacy placeholder.
                     if (!submissionAccepted && submitDraftText !== undefined) {
                         if (pendingEntry && pendingSend.get(sessionId) === pendingEntry) pendingEntry.at = Date.now();
                         else if (!pendingEntry) {
