@@ -1398,10 +1398,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   @media (orientation: landscape) {
     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] [data-seat-root] > [data-seat-panel] {
       position: fixed !important;
-      left: 16px !important;
-      right: 16px !important;
-      bottom: 12px !important;
-      top: auto !important;
+      inset: auto 16px 12px !important;
       transform: none !important;
       margin: 0 auto !important;
       max-width: min(100%, 420px) !important;
@@ -1680,10 +1677,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   }
   [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-mobile-nav="files"] {
     position: absolute !important;
-    right: 8px !important;
-    left: auto !important;
-    top: auto !important;
-    bottom: auto !important;
+    inset: auto 8px auto auto !important;
     z-index: 2 !important;
     width: 36px !important;
     height: 36px !important;
@@ -1749,8 +1743,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     width: auto !important;
     min-width: 0 !important;
     max-width: 100px !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
+    overflow: auto hidden !important;
     text-overflow: clip !important;
     white-space: nowrap !important;
     text-align: left !important;
@@ -1764,8 +1757,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     flex: 0 1 auto !important;
     min-width: 0 !important;
     max-width: 80px !important;
-    overflow-x: hidden !important;
-    overflow-y: hidden !important;
+    overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
     text-align: left !important;
@@ -2540,8 +2532,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     min-width: 0;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
+    overflow: auto hidden !important;
     gap: 6px;
     margin-right: 42px;
     scrollbar-width: thin;
@@ -3156,8 +3147,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
        test: tests/question-fullscreen.test.ts
     */
     [data-mobile-nav="frame"] [class*="Mbwy4a_card"]:not([class*="Mbwy4a_cardMinimized"]) {
-      overflow-x: hidden !important;
-      overflow-y: auto !important;
+      overflow: hidden auto !important;
       overscroll-behavior: contain;
       touch-action: pan-y pinch-zoom;
       scrollbar-width: none;

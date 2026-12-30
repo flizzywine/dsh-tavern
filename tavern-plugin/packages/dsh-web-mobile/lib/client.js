@@ -2064,10 +2064,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   @media (orientation: landscape) {
     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] [data-seat-root] > [data-seat-panel] {
       position: fixed !important;
-      left: 16px !important;
-      right: 16px !important;
-      bottom: 12px !important;
-      top: auto !important;
+      inset: auto 16px 12px !important;
       transform: none !important;
       margin: 0 auto !important;
       max-width: min(100%, 420px) !important;
@@ -2346,10 +2343,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   }
   [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-mobile-nav="files"] {
     position: absolute !important;
-    right: 8px !important;
-    left: auto !important;
-    top: auto !important;
-    bottom: auto !important;
+    inset: auto 8px auto auto !important;
     z-index: 2 !important;
     width: 36px !important;
     height: 36px !important;
@@ -2415,8 +2409,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     width: auto !important;
     min-width: 0 !important;
     max-width: 100px !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
+    overflow: auto hidden !important;
     text-overflow: clip !important;
     white-space: nowrap !important;
     text-align: left !important;
@@ -2430,8 +2423,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     flex: 0 1 auto !important;
     min-width: 0 !important;
     max-width: 80px !important;
-    overflow-x: hidden !important;
-    overflow-y: hidden !important;
+    overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
     text-align: left !important;
@@ -3206,8 +3198,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     min-width: 0;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
+    overflow: auto hidden !important;
     gap: 6px;
     margin-right: 42px;
     scrollbar-width: thin;
@@ -3822,8 +3813,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
        test: tests/question-fullscreen.test.ts
     */
     [data-mobile-nav="frame"] [class*="Mbwy4a_card"]:not([class*="Mbwy4a_cardMinimized"]) {
-      overflow-x: hidden !important;
-      overflow-y: auto !important;
+      overflow: hidden auto !important;
       overscroll-behavior: contain;
       touch-action: pan-y pinch-zoom;
       scrollbar-width: none;
@@ -4733,20 +4723,17 @@ var MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
    以前按一台机器量出来的 -8 / -12 / -16 负上移（及 max(-12px, -inset) 夹取）全部撤掉：
    它在 inset 为 0 的容器里是 0，在 inset 真实的设备上却会把标题拉进状态栏。 */
 
-/* 原生温控轻量降载态：设备达到温热以上时关闭高耗 GPU 模糊并收紧过渡动画。 */
+/* 温控降载时额外关闭平滑滚动。 */
 html[data-dsh-thermal="light"] *,
 html[data-dsh-thermal="light"] *::before,
 html[data-dsh-thermal="light"] *::after {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   scroll-behavior: auto !important;
 }
 
-/* 原生 APK WebView 默认关闭高耗 GPU 模糊（覆盖 DSH 0.3 primitives/dockkit 等新增 blur 层），
-   避免常温下弹层/抽屉/遮罩逐帧重采样背景导致掉帧；同时为抽屉菜单提供不透明底色兜底。 */
-html[data-dsh-native-webview="1"] *,
-html[data-dsh-native-webview="1"] *::before,
-html[data-dsh-native-webview="1"] *::after {
+/* 温控降载与原生 WebView 都关闭弹层、抽屉、遮罩的逐帧背景采样。 */
+html:is([data-dsh-thermal="light"], [data-dsh-native-webview="1"]) *,
+html:is([data-dsh-thermal="light"], [data-dsh-native-webview="1"]) *::before,
+html:is([data-dsh-thermal="light"], [data-dsh-native-webview="1"]) *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
