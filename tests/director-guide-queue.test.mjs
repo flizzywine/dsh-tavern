@@ -214,6 +214,16 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   assert.deepEqual(inspectGuideQueue(trimmedRetry, trimmedRetryQueue).used, [{ turn: 2, text: 'g2' }])
   assert.deepEqual(inspectGuideQueue(trimmedRetry, trimmedRetryQueue).pending, ['g5', 'g6'])
   assert.equal(guideTextForChatTurn(trimmedRetry, trimmedRetryQueue, 5), 'g5')
+  const rewoundFirst = { messages: [{ role: 'user', text: 'u1' }] }
+  const rewoundFirstQueue = { used: [{ turn: 1, text: 'g1' }], afterTurn: 1, pending: ['g2'] }
+  assert.deepEqual(inspectGuideQueue(rewoundFirst, rewoundFirstQueue).used, [])
+  assert.deepEqual(inspectGuideQueue(rewoundFirst, rewoundFirstQueue).pending, ['g1', 'g2'])
+  assert.equal(guideTextForChatTurn(rewoundFirst, rewoundFirstQueue), 'g1')
+  const rewoundDraft = { messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', regenerationDiscarded: true, text: '废稿' }] }
+  assert.deepEqual(inspectGuideQueue(rewoundDraft, rewoundFirstQueue).pending, ['g1', 'g2'])
+  assert.equal(guideTextForChatTurn(rewoundDraft, { afterTurn: 1, pending: ['g2'] }), '')
+  const multiUserJump = { messages: [{ role: 'user', turn: 2, text: 'u2' }, { role: 'user', text: 'u5' }, { role: 'assistant', regenerationDiscarded: true, text: '废稿' }, { role: 'assistant', turn: 5, text: 'a5' }] }
+  assert.equal(committedStoryTurns(multiUserJump)[0].input, 'u5')
 })
 
 async function fixture(t) {

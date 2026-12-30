@@ -95,8 +95,9 @@ function stepMessageTurn(state, message, messages, index = -1) {
       const inferred = explicit > 0 ? explicit : resolvePendingUserTurn(messages, index)
       state.inferredTurn = inferred > 0 ? inferred : state.inferredTurn + 1
       state.pendingUser = true
-    } else if (explicit > 0) {
-      state.inferredTurn = explicit
+    } else {
+      const inferred = explicit > 0 ? explicit : resolvePendingUserTurn(messages, index)
+      if (inferred > 0) state.inferredTurn = inferred
     }
     return state.inferredTurn
   }
@@ -197,10 +198,11 @@ function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generati
   const rows = committedStoryTurns(chat, { includeHidden: true })
   const currentTurn = rows.at(-1)?.turn ?? 0
   const messages = Array.isArray(chat?.messages) ? chat.messages : []
-  const isFirstPending = currentTurn === 0 && requestedTurn === 1 && !messages.some(message =>
-    message && typeof message === 'object' && (message.greeting === true || Number(message.turn) > 1)
-  )
-  const startedTurn = isFirstPending ? 1 : latestStartedTurn(chat)
+  const hasGreeting = messages.some(message => message && typeof message === 'object' && message.greeting === true)
+  const hasHigherTurn = messages.some(message => message && typeof message === 'object' && Number(message.turn) > 1)
+  const rawStartedTurn = latestStartedTurn(chat)
+  const isFirstPending = currentTurn === 0 && !hasGreeting && !hasHigherTurn && (requestedTurn === 1 || (requestedTurn === undefined && rawStartedTurn === 2))
+  const startedTurn = isFirstPending ? 1 : rawStartedTurn
   const result = { used: [], pending: [], afterTurn: currentTurn, currentTurn, generating: Boolean(generating) }
   const queue = normalizeGuideQueue(rawQueue)
   if (!queue) return { result, queueAfterTurn: currentTurn, startedTurn, remainingRolled: [], remainingFresh: [] }
@@ -208,7 +210,7 @@ function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generati
   const saved = new Set()
   for (const row of rows) if (!row.greeting) saved.add(row.turn)
   const lastSavedTurn = rows.findLast(row => !row.greeting)?.turn ?? 0
-  const historyCeiling = Math.max(lastSavedTurn, startedTurn - 1)
+  const historyCeiling = lastSavedTurn === 0 && !hasHigherTurn ? 0 : Math.max(lastSavedTurn, startedTurn - 1)
   const usedTurns = new Set(queue.used.map(entry => entry.turn))
   let reopenedFrom = Infinity
   const state = createTurnState()
