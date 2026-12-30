@@ -588,6 +588,8 @@ function installVisualViewportPin(doc) {
         if (isKeyboardTarget(event && event.target)) immediate();
     }
     function onViewportScroll() {
+        // 缩放平移也会产生视口高度差和偏移，与 sync 一样忽略它。
+        if (vv && Math.abs(vv.scale - 1) > 0.02) return;
         if (snapshotChanged()) sync();
         const layout = layoutHeight();
         const visual = vv && vv.height > 0 ? Number(vv.height) : layout;
