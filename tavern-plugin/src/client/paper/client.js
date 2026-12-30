@@ -219,6 +219,9 @@ function buildDraftCatalog(catalog, draft, creating) {
 
 export function createPaperWeb(deps) {
   const { React, rpc, LargeModal, useSessionCardField, subscribePackChanges, loadPixi, loadScript } = deps
+  const customExportPack = typeof deps.exportPackFile === 'function' ? deps.exportPackFile : null
+  const customInspectPack = typeof deps.inspectPackFile === 'function' ? deps.inspectPackFile : null
+  const customOpenWorkbench = typeof deps.onOpenWorkbench === 'function' ? deps.onOpenWorkbench : null
   const h = React.createElement
   const widgetHtmlCache = new Map()
   const loadWidgetHtml = async (widgetId, widgetVersion, sessionId = '') => {
@@ -300,7 +303,7 @@ export function createPaperWeb(deps) {
     return h('span', { className: cls, 'aria-hidden': true }, inner)
   }
 
-  function Editor({ sessionId, onClose }) {
+  function Editor({ sessionId, onClose, embedded = false }) {
     const path = useSessionCardField(sessionId, 'path')
     const cardName = useSessionCardField(sessionId, 'name')
     const [catalog, setCatalog] = React.useState(null)
@@ -390,8 +393,11 @@ export function createPaperWeb(deps) {
         rpc('paperTheater', { op: 'cancelImport', importId: current.preview.importId }, sessionId).catch(() => {})
         setImportError('')
       }
-      if (stack.length <= 1) onClose()
-      else setStack(prev => prev.slice(0, -1))
+      if (stack.length <= 1) {
+        if (!embedded && typeof onClose === 'function') onClose()
+      } else {
+        setStack(prev => prev.slice(0, -1))
+      }
     }
 
     function formatPackBytes(bytes) {
@@ -417,15 +423,22 @@ export function createPaperWeb(deps) {
       setSaveError('')
       setImportNotice('')
       try {
-        const qs = new URLSearchParams({ sessionId, scope })
-        if (scope === 'group' && groupId) qs.set('groupId', groupId)
-        const res = await fetch('/api/dsh-tavern/paper-pack-export?' + qs.toString(), { credentials: 'same-origin' })
-        if (!res.ok) {
-          const msg = await res.text().catch(() => '')
-          throw new Error(msg || '导出失败（HTTP ' + res.status + '）')
+        let blob, dlName
+        if (customExportPack) {
+          const out = await customExportPack({ sessionId, scope, groupId })
+          blob = out.blob
+          dlName = out.filename || 'paper-pack.dshpt'
+        } else {
+          const qs = new URLSearchParams({ sessionId, scope })
+          if (scope === 'group' && groupId) qs.set('groupId', groupId)
+          const res = await fetch('/api/dsh-tavern/paper-pack-export?' + qs.toString(), { credentials: 'same-origin' })
+          if (!res.ok) {
+            const msg = await res.text().catch(() => '')
+            throw new Error(msg || '导出失败（HTTP ' + res.status + '）')
+          }
+          blob = await res.blob()
+          dlName = parseDownloadFilename(res.headers.get('content-disposition'), 'paper-pack.dshpt')
         }
-        const blob = await res.blob()
-        const dlName = parseDownloadFilename(res.headers.get('content-disposition'), 'paper-pack.dshpt')
         const url = URL.createObjectURL(blob)
         const link = document.createElement('a')
         link.href = url
@@ -454,18 +467,23 @@ export function createPaperWeb(deps) {
       setImportError('')
       setImportNotice('')
       try {
-        const qs = new URLSearchParams({ sessionId, filename: file.name || 'pack.dshpt' })
-        const res = await fetch('/api/dsh-tavern/paper-pack-import?' + qs.toString(), {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/octet-stream' },
-          body: file
-        })
-        const data = await res.json().catch(() => null)
-        if (!res.ok || !data?.ok || !data.preview) {
-          throw new Error(data?.error || '无法解析素材包（HTTP ' + res.status + '）')
+        let preview
+        if (customInspectPack) {
+          preview = await customInspectPack({ sessionId, file })
+        } else {
+          const qs = new URLSearchParams({ sessionId, filename: file.name || 'pack.dshpt' })
+          const res = await fetch('/api/dsh-tavern/paper-pack-import?' + qs.toString(), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: file
+          })
+          const data = await res.json().catch(() => null)
+          if (!res.ok || !data?.ok || !data.preview) {
+            throw new Error(data?.error || '无法解析素材包（HTTP ' + res.status + '）')
+          }
+          preview = data.preview
         }
-        const preview = data.preview
         if (!mountedRef.current) return
         setImportMode(preview.existingPack ? 'update' : 'install')
         setImportBind(true)
@@ -856,7 +874,7 @@ export function createPaperWeb(deps) {
 
     function renderBar(title, rightLabel, onRight) {
       return h('div', { className: 'pt-mgr-bar' },
-        h('button', { type: 'button', className: 'pt-mgr-btn pt-mgr-back', 'aria-label': '返回', onClick: () => popPage() }, '‹'),
+        (!embedded || stack.length > 1) && h('button', { type: 'button', className: 'pt-mgr-btn pt-mgr-back', 'aria-label': '返回', onClick: () => popPage() }, '‹'),
         h('strong', null, title),
         h('button', {
           type: 'button',
@@ -1536,6 +1554,10 @@ export function createPaperWeb(deps) {
           refresh()
         },
         onOpenWorkbench: detail => {
+          if (customOpenWorkbench) {
+            customOpenWorkbench(detail)
+            return
+          }
           onClose()
           window.dispatchEvent(new CustomEvent('dsh-tavern-paper-widget-design', { detail }))
         }
@@ -1546,6 +1568,8 @@ export function createPaperWeb(deps) {
     return h(React.Fragment, null,
       h(LargeModal, {
         open: true,
+        embedded,
+        canBack: stack.length > 1,
         title: current.page === 'studio' ? '小组件设计工坊' : '纸上剧场',
         subtitle: current.page === 'studio' ? '全局小组件库' : cardName,
         onClose: () => popPage(false),
@@ -1586,5 +1610,5 @@ export function createPaperWeb(deps) {
     root.render(h(Editor, { sessionId, onClose: close }))
   }
 
-  return { useReading, manage, refresh, read, save: saveRpc, summary: summaryOf, project, Demo }
+  return { useReading, manage, Editor, refresh, read, save: saveRpc, summary: summaryOf, project, Demo }
 }
