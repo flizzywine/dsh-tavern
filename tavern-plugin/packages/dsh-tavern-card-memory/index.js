@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { createRuntimeMemorySource } from 'dsh-mnemon-source-runtime'
 import { createDocumentsMemorySource } from 'dsh-mnemon-source-documents'
+import { sessionEvents } from '../../lib/domain/session-events.js'
 
 export const CARD_MEMORY_TOOLS = ['tavern_memory']
 const digest = value => createHash('sha256').update(value).digest('hex')
@@ -153,6 +154,10 @@ export function createCardMemory({ dataRoot }) {
     if (alreadyInjected) return decision
     const direct = (payload.messages || []).filter(message => message.role === 'user' && !isPluginMessageSource(message.source))
     if (!direct.length) return decision
+    // The inbox only contains this step's input. The native event log retains
+    // committed recalls even when compaction removes them from the model context.
+    if (sessionEvents(payload.agent?.session).some(event =>
+      event.type === 'user/message' && event.data?.source?.form === 'card-memory')) return decision
     const all = await readAllMemories(chat)
     if (!all.preferences.length && !all.experiences.length) return decision
     const notice = [

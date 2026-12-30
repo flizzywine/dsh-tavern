@@ -582,7 +582,8 @@ export function acquirePendingLock(stateDir, { alive = processAlive, now = Date.
       return { lock, reclaimed: attempt > 0 || recoveredOther }
     } catch (error) {
       try {
-        rmSync(lock, { recursive: true })
+        // This slot is still empty. Recursive rmSync can abort on non-ASCII Windows paths.
+        rmdirSync(lock)
       } catch (cleanupError) { if (cleanupError.code !== 'ENOENT') throw cleanupError }
       throw error
     }

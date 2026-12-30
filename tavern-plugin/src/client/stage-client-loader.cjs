@@ -22,9 +22,9 @@ function openSessionIds(snapshot) {
     return ids;
 }
 // sessions: ctx.sessions ({list:{getSnapshot,subscribe}}); views: liveTavernView ({getSnapshot,subscribe(id,listener,paths),invalidate(id)});
-// runtime: {read:()=>Promise<{status}>, subscribe(changed, wake)}: `changed(signal)` with each stage lifecycle signal
-// ({version}, the latest one replayed on connect), `wake` on errors and (re)connection;
-// load: ()=>import(stage-client.mjs); install: plugin=>ctx.plugin(plugin).
+// runtime: {read:()=>Promise<{status}>, subscribe(changed, wake, reconnect)}: `changed(signal)` with each stage lifecycle signal
+// ({version}, the latest one replayed on connect), `wake` on errors, `reconnect` on (re)connection;
+// load: attempt=>import(stage-client.mjs); install: plugin=>ctx.plugin(plugin).
 // problem: why the demanded client is not up, for the pages that wait on it (stage-session-binding.js StageClientWait):
 // null (not demanded, loading or ready), {kind:'off'} (the stage plugin is not enabled), {kind:'failed'} (the server
 // stage failed to start) or {kind:'error', message} (the status read or the client import failed; retry() asks again).
@@ -57,11 +57,21 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
     }
     const errorProblem = error => Object.freeze({kind: 'error', message: String(error?.message || error)});
 
+    let importAttempt = 0;
+    function retry(lifetime) {
+        if (!lifetime || current !== lifetime) return;
+        lifetime.retryEpoch++;
+        void refresh(lifetime, true);
+    }
     function loadPlugin() {
-        return modulePromise ??= Promise.resolve().then(load).then(module => {
+        return modulePromise ??= Promise.resolve().then(() => load(importAttempt)).then(module => {
             const plugin = module?.default;
             if (typeof plugin?.apply !== 'function') throw new Error((globalThis.__dshTavernT?.("stageClientLoader.acfc4de6") ?? "舞台客户端包没有导出插件"));
             return plugin;
+        }, error => {
+            // WebKit caches rejected imports. Even an ordinary wake needs a fresh key.
+            if (error instanceof TypeError) importAttempt++;
+            throw error;
         }).catch(error => { modulePromise = null; throw error; });
     }
 
@@ -76,6 +86,8 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
     async function ensureLoaded(lifetime) {
         if (lifetime.fiber || lifetime.loading) return;
         lifetime.loading = true;
+        const attempt = importAttempt, retryEpoch = lifetime.retryEpoch;
+        let retryPending = false;
         try {
             const plugin = await loadPlugin();
             if (current !== lifetime || !ready || lifetime.confirmed !== lifetime.revision) return;
@@ -83,8 +95,13 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
             lifetime.fiber = install(plugin);
             await lifetime.fiber;
         } catch (error) {
-            if (current === lifetime) { disposeFiber(lifetime); setProblem(errorProblem(error)); report(error); }
+            if (current !== lifetime) return;
+            // A reconnect may already have confirmed readiness while the old import was pending.
+            retryPending = attempt !== importAttempt && retryEpoch !== lifetime.retryEpoch
+                && ready && lifetime.confirmed === lifetime.revision;
+            if (!retryPending) { disposeFiber(lifetime); setProblem(errorProblem(error)); report(error); }
         } finally { lifetime.loading = false; }
+        if (retryPending) void ensureLoaded(lifetime);
     }
 
     async function refresh(lifetime, wake = false) {
@@ -116,7 +133,7 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
         availability,
         status,
         // Ask the server again (after a failed read or client import).
-        retry() { void refresh(current, true); },
+        retry() { retry(current); },
         // Opening a stage workbench explicitly also needs the client.
         hold() {
             const token = {};
@@ -129,7 +146,7 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
         loaded: () => Boolean(current?.fiber && !current.loading),
         start() {
             if (current) throw new Error('Stage client loader already started');
-            const lifetime = { sessions: new Set(), demand: null, revision: 0, confirmed: 0, loading: false, fiber: null };
+            const lifetime = { sessions: new Set(), demand: null, revision: 0, confirmed: 0, retryEpoch: 0, loading: false, fiber: null };
             const watched = new Map(), stops = [];
             let serverVersion;
             const update = () => void refresh(lifetime);
@@ -162,7 +179,7 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
             };
             current = lifetime;
             try {
-                stops.push(runtime.subscribe(changed, wake));
+                stops.push(runtime.subscribe(changed, wake, () => retry(lifetime)));
                 stops.push(sessions.list.subscribe(syncSessions));
                 syncSessions();
             } catch (error) {

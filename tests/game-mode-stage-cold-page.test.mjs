@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { chromium } from 'playwright'
+import { chromium, webkit } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 
@@ -26,7 +26,7 @@ ${await read('src/client/stage-session-binding.js').then(text => text.slice(text
 ${part('function TavernGameModeSurface(props)', 'function TavernGamePageView(')}
 ${await stage('navigation.cjs')}
 ${await stage('views.cjs')}
-const trace = window.trace = { reads: [], errors: [], actions: 0, mounts: 0, removals: 0 }
+const trace = window.trace = { reads: [], errors: [], actions: 0, mounts: 0, removals: 0, installs: 0 }
 const failure = location.pathname.slice(1)
 const tavernErrorHub = { report: (_, error) => trace.errors.push(error.message) }
 const listeners = new Set()
@@ -67,8 +67,11 @@ function show(installed) {
     installed && h(views.Toggle, { sessionId: 'a' })))
 }
 installStageFrontend({ sessions: { list: { getSnapshot: () => ({ current: 'a' }), subscribe } },
-  provide: noop, effect: fn => fn(), inject: noop, plugin() { navigation.galStageLifetime(); show(true); return { dispose: noop } }
-}, { subscribe }, {})
+  provide: noop, effect: fn => fn(), inject: noop, plugin() { trace.installs++; navigation.galStageLifetime(); show(true); return { dispose: noop } }
+}, { subscribe(id, kind, changed, error, connected) {
+  if (kind === 'plugin-lifecycle') window.reconnect = connected
+  return noop
+} }, {})
 show(false)
 window.borrowed = () => !!tavernStageLeases.get('a')
 window.disableStage = () => {
@@ -113,6 +116,39 @@ for (const failure of ['status', 'import']) test(`cold stage ${failure} failure 
   const actions = await page.evaluate(() => window.trace.actions)
   assert.deepEqual({ actions, mounts: state.mounts, removals: state.removals, runaway: state.reads.length >= 9 },
     { actions: 1, mounts: 1, removals: 0, runaway: false }, JSON.stringify(state))
+})
+
+test('WebKit: interrupted first stage import recovers in the same game on reconnect', { timeout: 20000 }, async t => {
+  const browser = await webkit.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(5000)
+  const first = Promise.withResolvers()
+  const moduleBody = await read('packages/dsh-tavern-stage/lib/client.js')
+  let requests = 0
+  await page.route('**/*', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/ready') return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' })
+    if (path !== '/api/dsh-tavern/client-assets/stage-client.mjs') return route.abort()
+    if (++requests === 1) return first.resolve(route)
+    return route.fulfill({ contentType: 'text/javascript', body: moduleBody })
+  })
+  await page.goto('http://127.0.0.1/ready')
+  await page.addScriptTag({ content: bundle })
+  const pending = await first.promise
+  const visible = value => page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, value)
+  await visible('hidden')
+  await pending.abort('connectionclosed')
+  await page.waitForFunction(() => trace.errors.length === 1 && document.querySelector('#play'))
+  assert.equal(requests, 1, 'no automatic download loop while hidden')
+  await visible('visible')
+  await page.evaluate(() => window.reconnect())
+  await page.waitForFunction(() => window.borrowed() || trace.errors.length > 1)
+  const result = await page.evaluate(() => ({ borrowed: window.borrowed(), installs: trace.installs, actions: trace.actions }))
+  assert.deepEqual(result, { borrowed: true, installs: 1, actions: 0 }, JSON.stringify({ requests, result }))
 })
 
 for (const entered of [false, true]) test(`turning off only stage mode leaves the game clickable (${entered ? 'on stage' : 'in chat'})`, async t => {

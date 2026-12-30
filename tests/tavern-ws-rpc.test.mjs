@@ -444,9 +444,15 @@ test('取消与断线恢复语义：AbortSignal 立即取消；中途断线时�
 })
 
 for (const [file, readSource] of [['core template', () => readFile(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')], ['core assembly', readClientSource]]) {
-  test(`${file}: rpc() 将常规请求与大体积快照路由到独立 WebSocket，仅保留同源租约投影与 keepalive 走 HTTP`, async t => {
+  test(`${file}: rpc() 常规请求走 WebSocket，插件图同步、同源租约投影与 keepalive 走 HTTP`, async t => {
+    const graphCalls = []
     const harness = await startWsTestHarness(t, {
-      dispatch: async (method, args) => ({ method, echoedSession: args.sessionId || null }),
+      dispatch: async (method, args, authority) => {
+        if (method !== 'pagePluginGraph') return { method, echoedSession: args.sessionId || null }
+        graphCalls.push(authority.origin)
+        if (graphCalls.length > 1) throw new Error('plugin sync failed')
+        return { settled: true, graph: { entries: [] }, scopes: {}, globalOwners: [] }
+      },
     })
     const wsClient = createTavernWsRpcClient({
       openSocket: () => wrapNodeWsAsBrowserSocket(harness.wsUrl, { Origin: harness.httpBase }),
@@ -500,6 +506,9 @@ for (const [file, readSource] of [['core template', () => readFile(new URL('../t
       readTavernJsonResponse: response => response.json(),
       fetch: async (url, req) => {
         httpUrls.push({ url, keepalive: Boolean(req?.keepalive) })
+        if (url === '/api/dsh-tavern/pagePluginGraph') {
+          return fetch(harness.httpBase + url, { ...req, headers: { ...req.headers, Origin: harness.httpBase } })
+        }
         return {
           status: 200,
           ok: true,
@@ -537,6 +546,13 @@ for (const [file, readSource] of [['core template', () => readFile(new URL('../t
     assert.equal(httpUrls.length, 2)
     assert.ok(httpUrls[0].url.endsWith('/getAssetPackPresentation'))
     assert.equal(httpUrls[1].keepalive, true)
+
+    const graph = await rpc('pagePluginGraph')
+    assert.equal(graph.settled, true)
+    assert.equal(graph.runtimeGeneration, 'gen-ws-1')
+    await assert.rejects(rpc('pagePluginGraph'), /plugin sync failed/)
+    assert.deepEqual(graphCalls, [harness.httpBase, harness.httpBase])
+    assert.deepEqual(httpUrls.slice(2), Array(2).fill({ url: '/api/dsh-tavern/pagePluginGraph', keepalive: false }))
   })
 }
 
