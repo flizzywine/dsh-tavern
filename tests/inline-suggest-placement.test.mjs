@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {browserReactScript} from './fixtures/browser-react.mjs'
+import {browserReactScript,inlineFieldScript} from './fixtures/browser-react.mjs'
 // The 触发词 / 标签 suggestion list sits against its input: under it, or above it when the window has no room below,
 // and stays there when the list shrinks while typing (it used to keep the placement measured for the long list).
 test('chip suggestions stay against the input after the list shrinks while typing',async()=>{
@@ -13,7 +13,7 @@ test('chip suggestions stay against the input after the list shrinks while typin
       page.on('pageerror',e=>errors.push(e.message))
       await page.setContent('<html><body style="margin:0"><div id="root"></div></body></html>')
       await page.addStyleTag({content:await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css',import.meta.url),'utf8')})
-      const inline=await readFile(new URL('../tavern-plugin/src/client/inline-field.js',import.meta.url),'utf8')
+      const inline=await inlineFieldScript()
       await page.addScriptTag({content:await browserReactScript()+';window.React=modules.react;window.ReactDOM={...modules["react-dom"],...modules["react-dom/client"]};'+inline+';window.InlineField=InlineField;window.InlineGrid=InlineGrid;'})
       await page.evaluate(()=>{
         const names=Array.from({length:40},(_,i)=>'条目'+i).concat(['总部大堂'])

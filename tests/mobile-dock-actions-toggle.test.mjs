@@ -118,6 +118,7 @@ test('移动端展开/收起按钮控制 dsh-tavern-dock-actions 显隐、保持
     };
     Object.defineProperty(window, 'localStorage', { configurable: true, value: mockStorage });
     const useTavernSessionMode = () => 'story';
+    const useWorkbenchLinkedPlay = () => null;
     const isPlayMode = mode => mode === 'story' || mode === 'script';
     const latestTavernAssistantMessageId = () => 'msg-1';
     const useLiveTavernView = () => ({ view: { latestAssistantTurn: 1, canClearIncompleteReply: false } });

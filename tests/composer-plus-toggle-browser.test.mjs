@@ -70,8 +70,10 @@ test('真实宿主输入框＋在鼠标桌面和触屏均展开、再次收起�
       const plus=page.locator('[data-composer-card] button[aria-haspopup="listbox"][class*="_add"]').filter({visible:true}).first()
       await plus.waitFor({state:'visible'})
       const continueButton=page.getByRole('button',{name:'继续',exact:true}).filter({visible:true})
-      if(await continueButton.count()) await continueButton.first().click()
-      await page.waitForTimeout(350)
+      // The first-run prompt mounts after the composer. The default workspace
+      // can also finish opening after the prompt closes.
+      if (await continueButton.first().waitFor({timeout:3000}).then(()=>true,()=>false)) await continueButton.first().click()
+      await plus.and(page.locator(':enabled')).waitFor({timeout:3000}).catch(()=>{})
       // Some versions initialise a blank workspace automatically. If not,
       // choose the tmpdir's dedicated workspace in the actual directory picker.
       if(await plus.isDisabled()){
