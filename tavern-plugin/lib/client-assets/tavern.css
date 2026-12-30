@@ -3806,13 +3806,11 @@ button.dsh-tavern-immersive-wake::before {
 }
 button.dsh-tavern-immersive-wake:is([data-hint], :focus-visible)::before { opacity: .9; }
 button.dsh-tavern-immersive-wake:not([data-hint]) { pointer-events: none; }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-dsh-motion="reduced"]) button.dsh-tavern-immersive-wake::before {
-    transition: opacity var(--dsh-motion-dur-normal) ease-out;
-  }
-  :root:not([data-dsh-motion="reduced"]) button.dsh-tavern-immersive-wake[data-hint]::before {
-    animation: dsh-immersive-hint-in var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out);
-  }
+:root:not([data-dsh-motion="reduced"]) button.dsh-tavern-immersive-wake::before {
+  transition: opacity var(--dsh-motion-dur-normal) ease-out;
+}
+:root:not([data-dsh-motion="reduced"]) button.dsh-tavern-immersive-wake[data-hint]::before {
+  animation: dsh-immersive-hint-in var(--dsh-motion-dur-normal) var(--dsh-motion-ease-out);
 }
 @keyframes dsh-immersive-hint-in {
   from { opacity: 0; transform: translateY(5px); }

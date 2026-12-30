@@ -222,8 +222,13 @@ test('移动全屏滑动收起工具栏，轻点正文任意位置滑回并保�
   assert.equal(await scroll.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight), 0)
   const bottomBeforeWheel = await scroll.evaluate(el => el.scrollTop)
   await page.mouse.move(180, 360)
+  // Hiding the toolbar changes the scroll range before Chromium finishes
+  // applying the wheel delta. Start the next gesture only after both settle.
+  await scroll.evaluate(el => {
+    el.addEventListener('scrollend', () => { el.dataset.wheelFinished = '' }, { once: true })
+  })
   await page.mouse.wheel(0, -40)
-  await page.waitForFunction(prev => document.querySelector('[data-conversation-scroll]').scrollTop < prev, bottomBeforeWheel)
+  await page.locator('[data-conversation-scroll][data-wheel-finished]').waitFor({ state: 'attached', timeout: 3000 })
   assert.equal(await input.isVisible(), false)
   assert.ok(await scroll.evaluate(el => el.scrollTop) < bottomBeforeWheel)
   await scroll.evaluate(el => {
