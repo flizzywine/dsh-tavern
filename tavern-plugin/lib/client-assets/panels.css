@@ -403,13 +403,13 @@
 
 /* The global Switch wraps its checkbox in a label. SwitchRow already has
    a label. Both draw the native focusable input itself at the same size. */
-:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-tavern-rx) .dsh-tavern-settings-switch {
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-tavern-rx, .pt-mgr) .dsh-tavern-settings-switch {
   display: inline-flex;
   align-items: center;
   width: 36px;
 }
-:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-tavern-rx) .dsh-tavern-settings-track { display: none; }
-:root[data-dsh-desktop-ui] :is(:is(.dsh-tavern-global-settings, .dsh-tavern-rx) .dsh-tavern-settings-switch, .dsh-session-settings .ap-switch-main) input[role="switch"] {
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-tavern-rx, .pt-mgr) .dsh-tavern-settings-track { display: none; }
+:root[data-dsh-desktop-ui] :is(:is(.dsh-tavern-global-settings, .dsh-tavern-rx, .pt-mgr) .dsh-tavern-settings-switch, .dsh-session-settings .ap-switch-main) input[role="switch"] {
   appearance: none;
   position: relative;
   flex: none;
@@ -425,7 +425,7 @@
   background: color-mix(in srgb, var(--dsh-ui-text-secondary) 80%, var(--dsh-ui-bg));
   cursor: pointer;
 }
-:root[data-dsh-desktop-ui] :is(:is(.dsh-tavern-global-settings, .dsh-tavern-rx) .dsh-tavern-settings-switch, .dsh-session-settings .ap-switch-main) input[role="switch"]::after {
+:root[data-dsh-desktop-ui] :is(:is(.dsh-tavern-global-settings, .dsh-tavern-rx, .pt-mgr) .dsh-tavern-settings-switch, .dsh-session-settings .ap-switch-main) input[role="switch"]::after {
   content: "";
   position: absolute;
   top: 2px;
@@ -437,18 +437,18 @@
   box-shadow: none;
   transition: transform var(--dsh-motion-dur-instant) ease-out;
 }
-:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-session-settings, .dsh-tavern-rx .dsh-tavern-settings-switch) input[role="switch"]:checked {
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-session-settings, :is(.dsh-tavern-rx, .pt-mgr) .dsh-tavern-settings-switch) input[role="switch"]:checked {
   background: var(--dsh-ui-accent);
 }
-:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-session-settings, .dsh-tavern-rx .dsh-tavern-settings-switch) input[role="switch"]:checked::after {
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-session-settings, :is(.dsh-tavern-rx, .pt-mgr) .dsh-tavern-settings-switch) input[role="switch"]:checked::after {
   transform: translateX(16px);
   background: var(--dsh-ui-on-accent);
 }
-:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-session-settings, .dsh-tavern-rx .dsh-tavern-settings-switch) input[role="switch"]:is(:disabled, [aria-disabled=true]) {
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-session-settings, :is(.dsh-tavern-rx, .pt-mgr) .dsh-tavern-settings-switch) input[role="switch"]:is(:disabled, [aria-disabled=true]) {
   opacity: var(--dsh-ui-disabled-opacity);
   cursor: default;
 }
-:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-session-settings, .dsh-tavern-rx .dsh-tavern-settings-switch) :is(input[role="switch"], button.fork-help-tip-button):focus-visible {
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-global-settings, .dsh-session-settings, :is(.dsh-tavern-rx, .pt-mgr) .dsh-tavern-settings-switch) :is(input[role="switch"], button.fork-help-tip-button):focus-visible {
   outline: var(--dsh-ui-focus-ring);
   outline-offset: 2px;
 }

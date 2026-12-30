@@ -421,6 +421,7 @@ export function apply(ctx) {
 
   const paperWeb = createPaperWeb({
     React,
+    Switch: ui.components?.Switch,
     rpc: rpcBridge,
     LargeModal: LargeModalAdapter,
     useSessionCardField,

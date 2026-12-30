@@ -238,6 +238,17 @@ export function createPaperWeb(deps) {
   const customInspectPack = typeof deps.inspectPackFile === 'function' ? deps.inspectPackFile : null
   const customOpenWorkbench = typeof deps.onOpenWorkbench === 'function' ? deps.onOpenWorkbench : null
   const h = React.createElement
+  // 独立插件也可以挂在尚未提供 components.Switch 的旧宿主上。
+  const Switch = deps.Switch || function NativeSwitch({ id, label, checked, onChange }) {
+    return h('input', { id, type: 'checkbox', role: 'switch', 'aria-label': label, checked, onChange: e => onChange(e.target.checked) })
+  }
+  function SwitchRow({ label, checked, onChange }) {
+    const id = React.useId()
+    return h('div', { className: 'pt-mgr-row' },
+      h('label', { htmlFor: id }, label),
+      h(Switch, { id, label, checked, onChange })
+    )
+  }
   const widgetHtmlCache = new Map()
   const loadWidgetHtml = async (widgetId, widgetVersion, sessionId = '') => {
     const key = `${widgetId}@${widgetVersion || 0}`
@@ -891,12 +902,9 @@ export function createPaperWeb(deps) {
       return h('div', { className: 'pt-mgr-bar' },
         (!embedded || stack.length > 1) && h('button', { type: 'button', className: 'pt-mgr-btn pt-mgr-back', 'aria-label': '返回', onClick: () => popPage() }, '‹'),
         h('strong', null, title),
-        h('button', {
-          type: 'button',
-          className: 'pt-mgr-status',
-          'data-error': saveStatus === '保存失败' ? 'true' : 'false',
-          onClick: saveStatus === '保存失败' ? retrySave : undefined
-        }, saveStatus),
+        saveStatus === '保存失败' && saveError
+          ? h('button', { type: 'button', className: 'pt-mgr-btn pt-mgr-btn-danger', onClick: retrySave }, '重试保存')
+          : h('span', { role: 'status', className: 'pt-mgr-status', 'data-error': saveStatus === '保存失败' }, saveStatus),
         onRight && h('button', { type: 'button', className: 'pt-mgr-btn', onClick: onRight }, rightLabel)
       )
     }
@@ -918,16 +926,11 @@ export function createPaperWeb(deps) {
           importNotice && h('p', { role: 'status', className: 'pt-mgr-ok' }, importNotice),
           (catalog.issues || []).map((msg, i) => h('p', { key: i, role: 'alert', className: 'pt-mgr-alert' }, msg)),
           h('div', { className: 'pt-mgr-sec' }, '基础设置'),
-          h('div', { className: 'pt-mgr-row' },
-            h('span', null, '启用纸上剧场'),
-            h('input', {
-              type: 'checkbox',
-              className: 'pt-mgr-switch',
-              'aria-label': '启用纸上剧场',
-              checked: catalog.enabled,
-              onChange: () => enqueueSave({ ...catalog, enabled: !catalog.enabled })
-            })
-          ),
+          h(SwitchRow, {
+            label: '启用纸上剧场',
+            checked: catalog.enabled,
+            onChange: enabled => enqueueSave({ ...catalog, enabled })
+          }),
           h('div', { className: 'pt-mgr-stat' },
             h('span', null, '提示词占用'),
             h('span', null, '约 ' + Math.round(prompt.length * 0.7) + ' tokens')
@@ -942,27 +945,22 @@ export function createPaperWeb(deps) {
               h('button', {
                 type: 'button',
                 className: 'pt-mgr-row-main',
+                'aria-label': '打开' + group.name,
+                'aria-description': selectedCount + ' / ' + total + ' 个组件',
                 onClick: () => { setSearch(''); setCategory(''); pushPage({ page: 'pack', groupId: group.id }) }
               },
                 h(Thumb, { item: first }),
                 h('span', { className: 'pt-mgr-row-text' },
                   h('strong', null, group.name),
                   h('small', null, selectedCount + ' / ' + total + ' 个组件')
-                )
+                ),
+                h('span', { 'aria-hidden': true }, '›')
               ),
-              h('input', {
-                type: 'checkbox',
-                className: 'pt-mgr-switch',
-                'aria-label': '启用' + group.name,
+              h(Switch, {
+                label: '启用' + group.name,
                 checked: enabled,
                 onChange: () => enqueueSave({ ...catalog, off: toggle(catalog.off, group.id) })
-              }),
-              h('button', {
-                type: 'button',
-                className: 'pt-mgr-btn',
-                'aria-label': '打开' + group.name,
-                onClick: () => { setSearch(''); setCategory(''); pushPage({ page: 'pack', groupId: group.id }) }
-              }, '›')
+              })
             )
           }),
           h('div', { className: 'pt-mgr-sec' }, (catalog.enabled ? '本卡已启用组件  ' : '本卡已选组件  ') + activeItems.length),
@@ -1037,16 +1035,11 @@ export function createPaperWeb(deps) {
       return h('div', { className: 'pt-mgr' },
         renderBar(group.name, '预览', () => pushPage({ page: 'preview' })),
         h('div', { className: 'pt-mgr-body' },
-          h('div', { className: 'pt-mgr-row' },
-            h('strong', null, '启用组件包'),
-            h('input', {
-              type: 'checkbox',
-              className: 'pt-mgr-switch',
-              'aria-label': '启用组件包',
-              checked: enabled,
-              onChange: () => enqueueSave({ ...catalog, off: toggle(catalog.off, group.id) })
-            })
-          ),
+          h(SwitchRow, {
+            label: '启用组件包',
+            checked: enabled,
+            onChange: () => enqueueSave({ ...catalog, off: toggle(catalog.off, group.id) })
+          }),
           h('p', { className: 'pt-mgr-note' }, enabled ? (group.desc || '开启后本卡可选组件会进入提示词。') : '已关闭，保留包内的勾选。'),
           group.id === 'studio' && h('button', {
             type: 'button',
@@ -1510,24 +1503,8 @@ export function createPaperWeb(deps) {
             ))
           ),
           h('div', { className: 'pt-mgr-sec' }, '导入选项'),
-          h('label', { className: 'pt-mgr-row' },
-            h('span', null, '导入后绑定到当前人物卡'),
-            h('input', {
-              type: 'checkbox',
-              className: 'pt-mgr-switch',
-              checked: importBind,
-              onChange: () => setImportBind(v => !v)
-            })
-          ),
-          importBind && h('label', { className: 'pt-mgr-row' },
-            h('span', null, '自动勾选无冲突组件'),
-            h('input', {
-              type: 'checkbox',
-              className: 'pt-mgr-switch',
-              checked: importSelectNew,
-              onChange: () => setImportSelectNew(v => !v)
-            })
-          ),
+          h(SwitchRow, { label: '导入后绑定到当前人物卡', checked: importBind, onChange: setImportBind }),
+          importBind && h(SwitchRow, { label: '自动勾选无冲突组件', checked: importSelectNew, onChange: setImportSelectNew }),
           h('div', { className: 'pt-mgr-sec' }, '包含组件（' + (preview.items || []).length + '）'),
           (preview.items || []).map(it => h('div', { key: it.id, className: 'pt-mgr-row' },
             h('span', { className: 'pt-mgr-row-text' },

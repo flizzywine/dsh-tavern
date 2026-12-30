@@ -466,7 +466,7 @@ export function createWidgetStudio({ React, rpc }) {
           }, '回退')
         ),
         h('button', { type: 'button', className: 'pt-mgr-btn pt-mgr-btn-pill', onClick: handleCopyPrompt }, copied ? '已复制提示词' : '复制提示词'),
-        h('button', { type: 'button', className: 'pt-mgr-btn pt-mgr-btn-pill pt-studio-workbench-btn', onClick: handleGoWorkbench }, '去卡片工作台设计'),
+        h('button', { type: 'button', className: 'pt-mgr-btn pt-mgr-btn-pill', onClick: handleGoWorkbench }, '去卡片工作台设计'),
         h('button', { type: 'button', className: 'pt-mgr-btn pt-studio-save-btn', disabled: busy, onClick: handleSave }, busy ? '处理中…' : '保存')
       ),
       (error || status) && h('div', { className: 'pt-studio-msg' },

@@ -1494,7 +1494,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/story-transition-cover.js
 // @include-esm paper/client.js as paperWebModule
 const paperWeb = paperWebModule.createPaperWeb({
-    React, rpc, LargeModal, useSessionCardField, subscribePackChanges,
+    React, rpc, LargeModal, Switch, useSessionCardField, subscribePackChanges,
     loadScript: forkLoadScript, loadPixi: loadPixiRuntime,
     createRoot: element => require('react-dom/client').createRoot(element)
 });
