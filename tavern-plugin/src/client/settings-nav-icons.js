@@ -1,9 +1,8 @@
-// 设置 navigation glyphs for the sections the settings shell has no icon for. The shell picks a row's icon from a closed
-// list of its own section ids and draws a gear for every other one, so 手机访问, 酒馆启动器, 语音后端, DSH Tavern, 配图 and
-// 酒馆插件 all looked alike. Until `settings.section` carries an icon, one stylesheet swaps the gear of the ids below for
-// their glyph. The shell lists the slot's entries sorted by `order` (a stable sort), so the stylesheet derives the same
-// list from the same entries and addresses each row by its position; ids not listed here keep the shell's icon.
+// Match the settings shell's stable section order in both host row layouts.
+// The section id is independent of locale, section title and dialog lifetime.
 const SETTINGS_NAV_ICONS = {
+    // 外观
+    "dream-skin": "M8 1.5a6.5 6.5 0 1 0 0 13c1.1 0 1.5-1.2.8-1.95a1.25 1.25 0 0 1 .9-2.12H11A3.5 3.5 0 0 0 14.5 7 6.2 6.2 0 0 0 8 1.5zM4.35 8.25h.1M5.65 5.15h.1M8.9 4.4H9M11.6 7h.1",
     // 手机访问: a phone.
     "pocket": "M5 1.75h6a1 1 0 0 1 1 1v10.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1zM7 12.25h2",
     // 酒馆启动器: power — it installs, starts and switches the tavern.
