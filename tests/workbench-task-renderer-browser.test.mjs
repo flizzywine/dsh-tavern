@@ -119,9 +119,10 @@ async function mount(t) {
     window.unload = owner => disposers.get(owner)()
     window.drafts = drafts
     const root = modules['react-dom/client'].createRoot(document.getElementById('sidebar'))
-    function render() {
+    window.setWide = render
+    function render(wide = true) {
       root.render(React.createElement(slots['sidebar.workspaces'], {
-        wide: true, useSessions: fn => fn(state), useWorkspaces: fn => fn({ items: [] }), renderSlot: () => null,
+        wide, expandSidebar: () => render(true), useSessions: fn => fn(state), useWorkspaces: fn => fn({ items: [] }), renderSlot: () => null,
       }))
     }
     render()
@@ -330,6 +331,29 @@ test('键盘焦点随工作台页面移动，外置浮层按 view 收起，关�
   await app.dialog.waitFor({ state: 'detached' })
   assert.equal(await focused(opener), true)
   assert.deepEqual(app.errors, [])
+})
+
+test('折叠退场中展开使用新面板，延迟新建不抢焦点，Esc 回到入口', async t => {
+  const { page, open, dialog, button } = await mount(t)
+  await open()
+  const opener = page.getByRole('button', { name: /新建卡片工作台对话/ })
+  await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') })
+  await page.clock.pauseAt(new Date('2025-01-01T00:01:00Z'))
+  const old = await dialog.elementHandle()
+  await page.evaluate(() => window.setWide(false))
+  await page.locator('.dsh-tavern-sidebar.collapsed button').dispatchEvent('click')
+  await dialog.waitFor()
+  const reused = await old.evaluate(node => node.isConnected)
+  assert.equal(await focused(dialog), true)
+  await page.keyboard.press('Tab')
+  assert.equal(await focused(button('关闭')), true)
+  const reload = page.waitForResponse(response => response.url().endsWith('/listCards'))
+  await page.clock.runFor(200)
+  await reload
+  assert.deepEqual({ reused, keptFocus: await focused(button('关闭')) }, { reused: false, keptFocus: true })
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await focused(opener), true)
 })
 
 test('导入子弹窗内按 Escape 保留子弹窗和外层工作台', async t => {
