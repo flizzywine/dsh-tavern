@@ -105,13 +105,24 @@
 - **统一 Overlay 协议**：`Modal`（含 `LargeModal`）、`ConfirmDialog`、`Sheet / Drawer`、`Popover / Menu` 共用唯一 `OverlayManager`（统一 Portal 容器、栈式 `Escape` 关闭、遮罩点击、焦点陷阱与焦点归还）与唯一视口防溢出定位函数 `placeFloating()`。
 - **统一基础原语**：`Button`（Primary / Secondary / Ghost / Danger）、`IconButton`、`Input / Textarea / Select`、`Switch / Slider / Segmented / SearchBox`、`FieldRow / SettingsSection`、`Tabs`、`Icon`（单一图标注册表）、`Toast / Banner / ErrorCenter`、`Card / Badge / EmptyState / Spinner`。
 
+#### 面板、列表与触屏适配
+
+用户从资料库进入详情，再返回找下一条时，应当能在原位置继续操作。现有实现把这一过程分到几个共用入口。
+
+- [`DshPanelHeader`](../../tavern-plugin/src/client/ui/primitives.js) 组合返回、标题、说明、帮助和操作区。面板间距、按钮高度和键盘焦点样式由 [`panels.css`](../../tavern-plugin/lib/client-assets/panels.css) 统一提供。窄栏操作区可以换行，栏宽取自面板本身。
+- 列表切换到详情时，用 `useDshListReturn` 记录滚动位置和资源标识。为可聚焦的入口设置稳定的 `data-dsh-list-key`，排序后仍可找到原条目。桌面返回时恢复键盘焦点，触屏返回时保留位置，避免唤起软键盘。
+- 切换标签或设置分区时，`useDshPanelScroll` 按标签或当前设置对话框保存位置，同时核对会话。内容分批加载时可以补足滚动距离，用户主动滚动后停止恢复。位置只存在当前界面中。
+- [`host-theme.js`](../../tavern-plugin/src/client/modules/host-theme.js) 在桌面宽度下设置 `data-dsh-desktop-ui`，排除主指针为粗指针的设备和带 `DshTavernNative` 的移动宿主。结构选择用 `useTavernDesktopUi()`，样式使用同一个标记。触屏复用标题、搜索、开关和列表逻辑，保留原有抽屉、网格与点击范围。
+
+纸上剧场的独立试读页也需要当前书页的颜色。构建脚本 [`paperReadingTokens()`](../../bin/lib/paper-worker.mjs) 只从 `tavern.css` 的两个 `/* @paper-reading-tokens */` 标记之间提取 `dsh.tokens.paper`，避免将侧栏与宿主样式带入试读页。
+
 ### 3.4 统一响应式断点与插件/宿主边界
 
 - **三档唯一断点**（由单一 `ViewportController` 维护 `data-dsh-viewport="phone|tablet|desktop"` 与 `data-dsh-input="touch|pointer"`）：
   - `phone`：`< 768px`
   - `tablet`：`768px – 1023px`
   - `desktop`：`>= 1024px`
-  - 宽度决定布局形态，`pointer: coarse` 仅决定触控热区与手势增强。
+  - 宽度决定视口档位，`pointer: coarse` 保留触控热区和手势，宽屏触摸设备也沿用触屏控件。
 - **插件可选接入原则**：引擎通过 `ctx.tavernUi` 与 `tavernUi.components` + `--dsh-ui-*` 提供统一接入能力，鼓励外部插件复用以获得一致的换肤体验，但暂不对插件内部 UI 施加门禁约束。
 - **宿主适配层收敛**：对宿主 DOM 的 `MutationObserver` 和混淆类名适配收口至 `tavern-plugin/src/client/host/`，业务组件不直接耦合宿主内部结构。
 
