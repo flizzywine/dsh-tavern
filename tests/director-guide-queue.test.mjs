@@ -224,6 +224,19 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   assert.equal(guideTextForChatTurn(rewoundDraft, { afterTurn: 1, pending: ['g2'] }), '')
   const multiUserJump = { messages: [{ role: 'user', turn: 2, text: 'u2' }, { role: 'user', text: 'u5' }, { role: 'assistant', regenerationDiscarded: true, text: '废稿' }, { role: 'assistant', turn: 5, text: 'a5' }] }
   assert.equal(committedStoryTurns(multiUserJump)[0].input, 'u5')
+  const implicitFirstSaved = inspectGuideQueue({ messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', text: 'a1' }] }, rewoundFirstQueue)
+  assert.deepEqual(implicitFirstSaved.used, [{ turn: 2, text: 'g1' }])
+  assert.deepEqual(implicitFirstSaved.pending, ['g2'])
+  const implicitSkipSaved = inspectGuideQueue({ messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', incomplete: true, text: '半截' }, { role: 'user', text: 'u2' }, { role: 'assistant', turn: 3, text: 'a3' }] }, rewoundFirstQueue)
+  assert.deepEqual(implicitSkipSaved.used, [{ turn: 3, text: 'g1' }])
+  assert.deepEqual(implicitSkipSaved.pending, ['g2'])
+  const explicitFirstDraft = { messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', turn: 1, incomplete: true, text: '半截' }, { role: 'user', text: 'u2' }] }
+  assert.equal(guideTextForChatTurn(explicitFirstDraft, { afterTurn: 1, pending: ['g2'] }), 'g2')
+  assert.deepEqual(inspectGuideQueue(explicitFirstDraft, { afterTurn: 0, used: [{ turn: 2, text: 'g2' }], pending: ['f1'] }).pending, ['g2', 'f1'])
+  const trimmedFloor = { messages: [reply(1), { role: 'user', turn: 5, text: 'u5' }] }
+  const trimmedFloorQueue = { afterTurn: 3, used: [{ turn: 4, text: 'g4' }], pending: ['g5'] }
+  assert.equal(inspectGuideQueue(trimmedFloor, trimmedFloorQueue).afterTurn, 4)
+  assert.equal(guideTextForChatTurn(trimmedFloor, trimmedFloorQueue, 4), 'g4')
 })
 
 async function fixture(t) {
