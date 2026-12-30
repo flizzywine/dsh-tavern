@@ -6,6 +6,16 @@ import test from 'node:test'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { createConversationAttemptStore, createConversationHostAdapter, createConversationLifecycleModule, createPlayWorkspaceResolver, formatSessionCreateError } from '../tavern-plugin/src/client/runtime/conversation-lifecycle.js'
 
+test('workspace protection keeps the rejected path and explains how to recover', () => {
+  const cause = { rpcError: { code: 'workspace/installation-directory', details: { path: 'C:/DSH/cards' } } }
+  const error = formatSessionCreateError(cause)
+  assert.match(error.message, /安装目录外/)
+  assert.ok(error.message.endsWith(cause.rpcError.details.path))
+  assert.equal(error.cause, cause)
+  const other = new Error('workspace unavailable')
+  assert.equal(formatSessionCreateError(other), other)
+})
+
 function attemptStorage() {
   const values = new Map()
   const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) }

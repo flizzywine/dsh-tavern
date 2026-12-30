@@ -1438,7 +1438,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			const tail = arranged.at(-1)
 			const waitingForRun = Boolean(typeof window !== 'undefined' && window.DshTavernNative
 				&& !props.running && tail?.role === 'user' && tail.requestId
-				&& props.pendingInputs?.some(input => input.requestId === tail.requestId))
+				&& props.pendingInputs?.some(input => (input.requestId || input.source?.rpcId) === tail.requestId))
 			const needNormalGenDraft = Boolean(!needRegenDraft && !hasRemovingEntry && !isRegenerating && (props.running === true || waitingForRun) && !props.partial)
 			if ((needRegenDraft || needNormalGenDraft) && arranged.length > 0 && arranged[arranged.length - 1]?.role === 'user' && atTranscriptTail) {
 				const maxTurn = arranged.reduce(function (acc, item) { return Math.max(acc, Number(item && (item.legacyTurn || (item.message && item.message.turn))) || 0) }, 0)
@@ -1462,6 +1462,8 @@ function createTavernStoryTranscriptFeature(deps) {
 					message: { role: 'assistant', turn: nextTurn, text: '', placeholder: true }
 				})
 			}
+			// Steering belongs below the current response, including its first-token placeholder.
+			if (props.steeringInputs?.length) arranged = tavernStoryTranscriptPendingRows(arranged, props.steeringInputs)
 			// 客户端乐观的隐藏态与纯文本编辑覆写（0ms 生效，新 revision 到达自动对齐）。
 			if (transitionSnapshot && typeof applyTavernStoryRowOptimisticOverrides === 'function') {
 				arranged = applyTavernStoryRowOptimisticOverrides(arranged, transitionSnapshot)
@@ -1474,7 +1476,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				if (!(row.role === 'assistant' && row.messageUid === regeneratingTarget)) return row
 				return Object.assign({}, row, { serverRegenWaiting: true })
 			})
-		}, [transcript, partial, body?.text, body?.hasText, props.running, props.runningCalls, props.pendingInputs, cached.turn, cached.nativeTurn, allowCommitted, streamLive, retainCommittedOverlay, summarizedReasoning.text, summarizedReasoning.live, effectiveStreamUid, regeneratingTarget, regeneratingStoryTurn, regenDamperOutcome, activeLiveDamper, draftDamperOutcome, transitionSnapshot])
+		}, [transcript, partial, body?.text, body?.hasText, props.running, props.runningCalls, props.pendingInputs, props.steeringInputs, cached.turn, cached.nativeTurn, allowCommitted, streamLive, retainCommittedOverlay, summarizedReasoning.text, summarizedReasoning.live, effectiveStreamUid, regeneratingTarget, regeneratingStoryTurn, regenDamperOutcome, activeLiveDamper, draftDamperOutcome, transitionSnapshot])
 		const hasLivePartialContent = Boolean(partial && (body.visible || summarizedReasoning.text !== ''))
 		const settledRegenUid = streamRef.current.settledRegenUid || ''
 		const settledRegenKey = streamRef.current.settledRegenKey || ''
@@ -1790,7 +1792,8 @@ function createTavernStoryTranscriptFeature(deps) {
 		return h(React.Fragment, null, scene, error, older,
 			h(TavernStoryTranscriptList, { transcript: transcript, partial: props.partial, running: props.running,
 				loadOlder: props.loadOlder, loading: state.status === 'refreshing', historyError: state.status === 'error',
-				runningCalls: props.runningCalls, pendingInputs: props.pendingInputs, emptyLabel: props.emptyLabel, sessionId: props.sessionId, view: props.view,
+				runningCalls: props.runningCalls, pendingInputs: props.pendingInputs, steeringInputs: props.steeringInputs,
+				emptyLabel: props.emptyLabel, sessionId: props.sessionId, view: props.view,
 				executeSlash: props.executeSlash, frameOwner: props.frameOwner, loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 				showPlayProcess: props.showPlayProcess, showDamperStatus: props.showDamperStatus, useChat: props.useChat, host: props.host, turnFooter: props.turnFooter,
 				nativeFlowNodes: props.nativeFlowNodes, nativeTurns: props.nativeTurns, nodeHost: props.nodeHost,
@@ -1850,7 +1853,12 @@ function createTavernStoryTranscriptFeature(deps) {
 			return out.length ? out : TAVERN_STORY_TRANSCRIPT_EMPTY_CALLS
 		}, [nativeOrder, nativeNodes])
 		const running = props.useSession(function (snapshot) { return snapshot && snapshot.running === true })
-		const pendingInputs = props.useSession(function (snapshot) { return snapshot && Array.isArray(snapshot.pendingSubmissions) ? snapshot.pendingSubmissions : TAVERN_STORY_TRANSCRIPT_EMPTY_CALLS })
+		// 0.4.1 separates admission from steering. QueueDock owns the editable queue.
+		// Older hosts may also pass pendingInputs, but their snapshot owns the local echoes.
+		const submissions = props.useSession(snapshot => snapshot?.inbox ?? snapshot?.pendingSubmissions)
+		const pendingInputs = props.admittingInputs ?? submissions?.admitting
+			?? (Array.isArray(submissions) ? submissions : TAVERN_STORY_TRANSCRIPT_EMPTY_CALLS)
+		const steeringInputs = props.admittingInputs !== undefined ? props.pendingInputs : submissions?.steering
 		const compaction = useCompaction(sessionId, compactionPaths)
 		data.useProjectionRefresh(store, sessionId, {
 			historyFrom: controller.historyFrom, enabled, active: storyActive, running, partial,
@@ -1915,6 +1923,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			running: running,
 			runningCalls: runningCalls,
 			pendingInputs: pendingInputs,
+			steeringInputs: steeringInputs,
 			turnFooter: turnFooter,
 			nativeFlowNodes: nativeFlowNodes,
 			nativeTurns: nativeTurns,

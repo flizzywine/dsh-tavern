@@ -32,7 +32,9 @@
         function useTavernPlayerInputSubmitting(props) {
             const snapshot = () => tavernPlayerInputAdmissions.pending(props.sessionId);
             const local = React.useSyncExternalStore(tavernPlayerInputAdmissions.subscribe, snapshot, snapshot);
-            const accepted = props.useSession(state => Boolean(state?.pendingSubmissions?.length));
+            const accepted = props.useSession(state => state?.inbox
+                ? Boolean(state.inbox.latestLocalChat)
+                : Boolean(state?.pendingSubmissions?.length));
             return local || accepted;
         }
         // The host's visible composer owns its own submit pipeline. Observe its

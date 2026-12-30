@@ -62,6 +62,33 @@ const messages = [
 	{ role: 'assistant', turn: 9, text: '正文' }
 ]
 
+test('0.4.1 story flow separates admission, steering and queue, and keeps legacy echoes', async t => {
+	const p = page(t)
+	const pageData = { storyTranscript: transcript(messages), view: { mode: 'story' }, revision: 1 }
+	const data = p.context.createTavernStoryTranscriptDataModule({ rpc: async () => pageData })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule: data })
+	const legacy = [{ requestId: 'legacy', text: '旧版输入' }]
+	const admitting = [{ requestId: 'a', text: '入轮' }]
+	const steering = [{ id: 'b', source: { kind: 'user', rpcId: 'steer' }, content: [{ type: 'text', text: '插话' }] }]
+	const inbox = { queue: [{ requestId: 'q', text: '仍在排队' }], admitting, steering }
+	const render = (snapshot, props) => React.createElement(feature.StoryTranscriptFlow, {
+		sessionId: 's1', renderNative: () => null, useChat: selector => selector({ legacy: {} }),
+		useSession: selector => selector({ running: true, pendingSubmissions: legacy, ...snapshot }), ...props
+	})
+	const root = await mount(p, render({ inbox }, { admittingInputs: admitting, pendingInputs: steering }))
+	const texts = () => [...p.dom.window.document.querySelectorAll('.dsh-tavern-user-bubble')].map(row => row.textContent)
+	assert.deepEqual(texts(), ['行动', '入轮', '插话'])
+	const waiting = p.dom.window.document.querySelector('[data-story-transition="gen-waiting"]')
+	assert.ok(waiting)
+	const bubbles = p.dom.window.document.querySelectorAll('.dsh-tavern-user-bubble')
+	assert.ok(bubbles[1].compareDocumentPosition(waiting) & 4)
+	assert.ok(waiting.compareDocumentPosition(bubbles[2]) & 4)
+	await act(async () => root.render(render({ inbox: { ...inbox, admitting: [], steering: [] } })))
+	assert.deepEqual(texts(), ['行动'])
+	await act(async () => root.render(render({}, { pendingInputs: steering })))
+	assert.deepEqual(texts(), ['行动', '旧版输入'])
+})
+
 test('宿主先空闲时，落盘信号刷新故事并挡住迟到的旧读取', async t => {
 	const p = page(t)
 	const signals = createSessionSignalTransport()

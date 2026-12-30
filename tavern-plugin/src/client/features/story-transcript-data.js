@@ -492,14 +492,23 @@ function tavernStoryTranscriptPendingRows(rows, pendingInputs) {
 	const pending = Array.isArray(pendingInputs) ? pendingInputs : []
 	if (pending.length === 0) return source
 	const represented = new Set()
-	for (const row of source) if (row && row.requestId) represented.add(row.requestId)
+	for (const row of source) {
+		if (row?.requestId) represented.add(row.requestId)
+		if (row?.role === 'user' && row.message?.id) represented.add('host:' + row.message.id)
+	}
 	const seen = new Set()
 	let next = source
 	for (const input of pending) {
 		if (!input || typeof input !== 'object') continue
-		const requestId = typeof input.requestId === 'string' ? input.requestId : ''
-		const text = typeof input.text === 'string' ? input.text : ''
-		const pendingAttachments = Array.isArray(input.attachments) ? input.attachments.map(function (item) {
+		// The inbox can replace a local PendingSubmission with a projected UserMessage
+		// before the story log catches up. Both represent the same input.
+		const content = Array.isArray(input.content) ? input.content : null
+		const requestId = content ? input.source?.rpcId || (input.id && 'host:' + input.id) : input.requestId
+		if (typeof requestId !== 'string' || !requestId || represented.has(requestId) || seen.has(requestId)) continue
+		const text = content ? content.filter(part => part?.type === 'text').map(part => part.text).join('')
+			: typeof input.text === 'string' ? input.text : ''
+		const pendingAttachments = content ? content.filter(part => part?.type === 'image' || part?.type === 'file')
+			: Array.isArray(input.attachments) ? input.attachments.map(function (item) {
 			if (!item || typeof item !== 'object') return null
 			if (item.type === 'image' && item.value && typeof item.value === 'object') {
 				return {
@@ -517,7 +526,7 @@ function tavernStoryTranscriptPendingRows(rows, pendingInputs) {
 			}
 			return null
 		}).filter(Boolean) : []
-		if (requestId === '' || (text.trim() === '' && pendingAttachments.length === 0) || represented.has(requestId) || seen.has(requestId)) continue
+		if (text.trim() === '' && pendingAttachments.length === 0) continue
 		seen.add(requestId)
 		if (next === source) next = source.slice()
 		next.push({
