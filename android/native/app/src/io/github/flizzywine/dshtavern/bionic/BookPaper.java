@@ -40,7 +40,15 @@ final class BookPaper {
         muted = quiet ? 0xffadb3bf : stream ? 0xff49635e : dark ? 0xffcabcaa : 0xff65513e;
         rule = quiet ? 0x30ffffff : stream ? 0xffdce5e3 : dark ? 0x42d7b89b : 0x42765134;
         surface = quiet ? 0xff292d35 : stream ? 0xffffffff : dark ? 0xff312b27 : 0xfffffaf1;
-        song = songTypeface(context);
+        // Same licensed TTF as Dream Skin: prefer verified cache/fonts entry, fallback to bundled path.
+        File font = new File(context.getFilesDir(),
+                "t/home/.dsh-tavern/profile-data/tavern/data/cache/fonts/4e071b63ee221e72309ec720259f264024336991d1ee0bce42e80d1fb3855a1c");
+        if (!font.isFile()) {
+            font = new File(context.getFilesDir(),
+                    "t/src/tavern-plugin/packages/dsh-dream-skin/fonts/neo-zhisong-screen/LXGWNeoZhiSongScreen.ttf");
+        }
+        Typeface face = font.isFile() ? new Typeface.Builder(font).build() : null;
+        song = face != null ? face : Typeface.SERIF;
         quill = new Glyph("feather", dp(17), accent);
         if (quiet || stream) return;
         Bitmap noise = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
@@ -49,14 +57,6 @@ final class BookPaper {
             noise.setPixel(x, y, Color.argb(random.nextInt(14), 98, 73, 39));
         }
         grain.setShader(new BitmapShader(noise, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
-    }
-
-    static Typeface songTypeface(Context context) {
-        // Same licensed TTF as Dream Skin, already extracted by the APK.
-        File font = new File(context.getFilesDir(),
-                "t/src/tavern-plugin/packages/dsh-dream-skin/fonts/neo-zhisong-screen/LXGWNeoZhiSongScreen.ttf");
-        Typeface face = font.isFile() ? new Typeface.Builder(font).build() : null;
-        return face != null ? face : Typeface.SERIF;
     }
 
     private int dp(int n) { return Math.round(density * n); }
@@ -177,13 +177,6 @@ final class BookPaper {
     }
 
     void drawPiece(Canvas canvas, ReaderPages.Piece piece, int width, int height) {
-        if (piece.prop != null) {
-            canvas.save();
-            canvas.translate(0, piece.y);
-            piece.prop.draw(canvas, width, piece.height, ink);
-            canvas.restore();
-            return;
-        }
         if (piece.layout == null) return;
         brush.setShader(null);
         brush.setStyle(Paint.Style.FILL);

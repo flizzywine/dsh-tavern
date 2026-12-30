@@ -69,11 +69,11 @@ ln -s "../lib/node_modules/@deepseek-ai/dsh/${DSH_BIN#./}" "$STAGE/runtime/bin/d
 # 2) 裁剪非 Android 平台 prebuild（与 stage-payload.sh 保持一致）
 before=$(du -sm "$STAGE/runtime" | cut -f1)
 find "$NM" -mindepth 1 -maxdepth 6 -type d \
-  \( -name '*-darwin-*' -o -name '*-win32-*' -o -name '*-linux-x64*' -o -name '*-linux-arm64*' \
+  \( -name '*-darwin-*' -o -name '*-win32-*' -o -name '*-linux-x64*' -o -name '*-linux-arm64*' -o -name '*-linux-arm-*' \
      -o -name '*-linuxmusl-*' -o -name 'sherpa-onnx-linux-*' \) \
   ! -name 'dsh-win32-process' \
   -path '*node_modules*' -prune -exec rm -rf {} +
-rm -rf "$NM/node-pty/prebuilds" "$NM/@deepseek-ai/libreoffice-kit/frame-forwarding/prebuilds"
+rm -rf "$NM/node-pty/prebuilds" "$NM/node-pty/third_party/conpty" "$NM/@deepseek-ai/libreoffice-kit/frame-forwarding/prebuilds"
 
 # 3) 补装与 sharp 同版本的官方 @img/sharp-wasm32
 if [ -f "$NM/sharp/package.json" ]; then
@@ -109,6 +109,7 @@ if (skipMinify !== '1' && existsSync(esbuildModulePath)) {
 }
 JS
 fi
+node "$HERE/prune-payload.mjs" --runtime-only "$NM"
 
 # 4) 替换 bionic 替身
 for target in $(find "$STAGE/runtime" -type d -path '*node_modules/node-addon-require-builtin' -not -path '*/.pnpm/*/node_modules/*/node_modules/*'); do

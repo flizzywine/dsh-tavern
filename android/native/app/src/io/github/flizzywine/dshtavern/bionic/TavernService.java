@@ -693,7 +693,7 @@ public final class TavernService extends Service {
             File[] children = profile.listFiles();
             if (children != null) for (File child : children) if (!child.getName().equals("cordis.patch.yml")) deleteTree(child);
         }
-        status = upgrade ? status : "首次启动，正在解压（约 1.3 GB，通常二三十秒）";
+        status = upgrade ? status : "首次启动，正在解压程序文件（通常十余秒）";
         progress = 0;
         TarExtractor extractor = new TarExtractor(root, path -> !isProgram(path),
                 path -> (keepSource && path.startsWith("src/")) || (keepAgyLink && path.startsWith("agy-link/")));
@@ -1324,7 +1324,6 @@ public final class TavernService extends Service {
         env.put("ANDROID_DATA", "/data");
         env.put("LANG", "zh_CN.UTF-8");
         env.put("DSH_HOME", dsh.getPath());
-        env.put("DSH_PAPER_THEATER_DIR", new File(dsh, "paper-theater").getPath());
         env.put("DSH_TAVERN_CLI_HOME", dsh.getPath());
         env.put("DSH_TAVERN_RUNTIME_HOST", "cli");
         // 继承环境的子进程（如模板 worker 以外的 node 子进程）同样用自带证书库：Termux 的 CA 路径在 APK 里不存在。
