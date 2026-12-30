@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { parseNativeSessionLog } from './native-session-log.mjs'
+import { currentSessionLogs } from './session-files.mjs'
 
-export async function queuedInputChecks({ page, step, savedChat, output, report, restartServer }) {
+export async function queuedInputChecks({ page, step, savedChat, output, report, restartServer, root }) {
   const composer = page.locator('[data-composer-card] :is(textarea, [contenteditable="true"])').first()
   const dock = page.locator('[data-queue-dock]')
   const queueRow = text => dock.locator('li').filter({ hasText: text })
@@ -86,13 +88,29 @@ export async function queuedInputChecks({ page, step, savedChat, output, report,
     await storyRow('E2E_STEER_B').getByText('steer-c.txt', { exact: true }).waitFor()
   })
 
-  await step('重启后继续发送持久队列', async () => {
+  await step('排队后立即重启，消息只在宿主队列，继续发送后恰好写入一次', async () => {
     await rm(releasePath)
     await send('E2E_RESTART_GATE')
     await until(async () => assert.ok((await requests()).some(record => record.rows.some(row => row.text.includes('E2E_RESTART_GATE')))))
     await send('E2E_RESTARTED')
     await queueRow('E2E_RESTARTED').waitFor()
-    await restartServer()
+    // Stop on the first visible row. Inspect the files only after the old
+    // process has exited so the checks cannot give its writer extra time.
+    await restartServer(async () => {
+      const chat = await savedChat()
+      assert.ok(!users(chat).some(row => liveInput(row) === 'E2E_RESTARTED'))
+      const logs = await currentSessionLogs(join(root, 'profile-data/tavern/sessions'))
+      for (const { path } of logs) {
+        const { header, events } = parseNativeSessionLog(await readFile(path))
+        if (header.id !== chat.sessionId) continue
+        const queued = events.some(event => event.type === 'agent/inbox/spliced'
+          && event.data.target === 'next-turn'
+          && event.data.inserted.some(message => message.content.some(part => part.text === 'E2E_RESTARTED')))
+        assert.ok(queued, '服务退出时原生队列消息尚未写入会话日志')
+        return
+      }
+      assert.fail('未找到本局的宿主会话日志')
+    })
     await queueRow('E2E_RESTARTED').waitFor()
     await page.getByRole('button', { name: '继续发送队列' }).click()
     await page.getByText('固定正文 E2E_RESTARTED。', { exact: true }).filter({ visible: true }).first().waitFor()

@@ -1,4 +1,4 @@
-import { preservePlayerInboxOnDispose } from '../host/agent-inbox.js'
+import { createPlayerInboxWriter, preservePlayerInboxOnDispose } from '../host/agent-inbox.js'
 import { isPlayMode } from '../domain/play-request-policy.js'
 import { createHostToolPolicy } from '../host/tools.js'
 import { randomUUID } from 'node:crypto'
@@ -197,10 +197,21 @@ export function registerTurnLifecycleHooks({
     }
   }
 
+  // An agent can predate its chat binding. Remember positive matches by live
+  // session only, so a queued input need not wait for a save read before flush.
+  const playerSessions = new WeakSet()
+  async function isPlayerSession(session) {
+    if (!session?.id || !chatHeaderForSession || backgroundAgentRunner.owns(session.id)) return false
+    if (playerSessions.has(session)) return true
+    const chat = await chatHeaderForSession(session.id, ['mode'])
+    if (!chat || !isPlayMode(chat.mode || 'story')) return false
+    playerSessions.add(session)
+    return true
+  }
+  const inboxChanged = createPlayerInboxWriter({ sessionStore, isPlayerSession })
   if (chatHeaderForSession) ctx.on('agent/created', async ({ agent }) => {
-    if (!agent?.session?.id || !agent.inbox?.hasPending || backgroundAgentRunner.owns(agent.session.id)) return
-    const chat = await chatHeaderForSession(agent.session.id, ['mode'])
-    if (chat && isPlayMode(chat.mode || 'story')) preservePlayerInboxOnDispose(agent)
+    // Newly created agents start with an empty inbox but may queue input later.
+    if (agent?.inbox && await isPlayerSession(agent.session)) preservePlayerInboxOnDispose(agent)
   })
 
   ctx.on('agent/turn-stopping', async function (payload) {
@@ -311,6 +322,7 @@ export function registerTurnLifecycleHooks({
 
   ctx.on('session/event', function (session, event) {
     if (isReservingStoryTurns(session)) return
+    if (event?.type === 'agent/inbox/spliced') return inboxChanged(session, event.data)
     // A new foreground request drops the previous reply's waiting automatic candidates.
     // A Tavern edit (精修 write-back, body edit) opens a turn of its own: not 玩家发送.
     const edit = isSurfaceEditTurn(session, event?.data?.turn)
@@ -368,6 +380,10 @@ export function registerTurnLifecycleHooks({
     if (variableDirectoryOpen(agent.session)) await timed('opening', () => foregroundHandoff.awaitOpening(agent.session.id))
     let chat = await hookChatForSession(agent.session.id)
     const playChat = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
+    if (playChat && agent.inbox) {
+      playerSessions.add(agent.session)
+      preservePlayerInboxOnDispose(agent)
+    }
     await timed('sync', async () => {
       if (chat && !playChat) await synchronizeTemplateHistory(agent.session, chat, session => sessionStore.flush(session))
       if (chat && !playChat) await synchronizeBodyEdits(agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits)

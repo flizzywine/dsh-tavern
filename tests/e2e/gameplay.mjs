@@ -877,7 +877,7 @@ try {
   } else if (process.argv.includes('--background-failure')) {
     await backgroundFailureChecks({page,step,savedChat,output,report})
   } else if (queuedInputScenario) {
-    await queuedInputChecks({ page, step, savedChat, output, report, restartServer })
+    await queuedInputChecks({ page, step, savedChat, output, report, restartServer, root })
   } else if (recoveryScenario) {
     await surfaceRecoveryChecks({ page, step, savedChat, output, report, root, restartServer })
   } else {
