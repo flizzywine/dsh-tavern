@@ -133,7 +133,7 @@ function stagePlaybackVisual(value, requestToken, directionToken) {
 // request and canonical direction tokens, never a later mutable snapshot.
 // `progress` receives each foreground load's real items (stage-load-progress.cjs).
 const STAGE_NO_PROGRESS = {begin() {}, plan() {}, resource() {}, settle() {}, end() {}};
-function createStageResourceRunner({read, owner, clock = globalThis, foreground = clock, idle = async () => true, resolveSpeaker = (_snapshot,page) => page.voice?.character?.alias, music, preparePerformance = async () => {}, performance = () => {}, present = () => {}, play = () => {}, cancelPlayback = () => {}, visual, progress = STAGE_NO_PROGRESS}) {
+function createStageResourceRunner({read, owner, takeTemporary, clock = globalThis, foreground = clock, idle = async () => true, resolveSpeaker = (_snapshot,page) => page.voice?.character?.alias, music, preparePerformance = async () => {}, performance = () => {}, present = () => {}, play = () => {}, cancelPlayback = () => {}, visual, progress = STAGE_NO_PROGRESS}) {
     let disposed = false;
     const timelineFactory = createPerformanceTimeline;
     const sustained = performanceSustained;
@@ -691,6 +691,19 @@ function createStageResourceRunner({read, owner, clock = globalThis, foreground 
                 shot.prepared={value:{...track,url:pin.handle.url,gain:10**((intent.descriptor.gainDb || 0)/20)},pins:[pin],release:pin.release};
                 dispatch({type:'ONE_SHOT_READY',token}); break;
             }
+            // Only an already prepared pin can meet this cue. Undefined leaves
+            // ordinary library sounds alone; a claimed but missing pin is final.
+            const temporary = takeTemporary?.(token, shot.ref);
+            if (temporary !== undefined) {
+                if (temporary) {
+                    shot.prepared = temporary;
+                    dispatch({type:'ONE_SHOT_READY',token});
+                } else {
+                    state.shots.delete(token.id);
+                    dispatch({type:'ONE_SHOT_FAILED',token,error:'SFX unavailable'});
+                }
+                break;
+            }
             const eligible = () => !shot.cancelled && getSnapshot().ledger[token.key]?.status === 'pending';
             async function prepareShot() {
                 if (!eligible()) return;
@@ -733,7 +746,10 @@ function createStageResourceRunner({read, owner, clock = globalThis, foreground 
             // a sounding SE rings out across a page turn and keeps its pin
             // until it ends (the play completion above releases it); everything else is cut.
             for (const [id,shot] of state.shots) {
-                if (intent.reason === 'page-changed' && (shot.ringing || id === intent.keep)) continue;
+                if (intent.reason === 'page-changed') {
+                    if (shot.ringing && shot.prepared.value.pageBound) cancelPlayback(sessionId,{...intent,reason:'revoked',token:shot.token});
+                    else if (shot.ringing || id === intent.keep) continue;
+                }
                 cancel(shot); state.shots.delete(id);
             }
             cancelPlayback(sessionId,intent); break;
