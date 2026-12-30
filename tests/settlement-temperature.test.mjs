@@ -25,8 +25,19 @@ for (const provider of ['openai-official', 'openai-codex', 'fixture']) test(`sta
   assert.equal(shared.temperature, 0.7)
 })
 
-for (const task of ['candidate', 'character-design']) test(`${task} uses its configured temperature`, () => {
-  const input = { task, temperature: 0.2, selection: { provider: 'test' } }
+for (const provider of ['openai-official', 'openai-codex', 'fixture']) test(`candidate uses default sampling for ${provider}`, () => {
+  const selection = { provider, model: provider === 'openai-official' ? 'gpt-6.3-astra' : 'fake' }
+  const shared = Object.freeze({ temperature: 0.7, topP: 0.9, maxTokens: 123, messages: [], tools: [] })
+  const { temperature: _temperature, ...remaining } = shared
+  for (const overrides of [{}, { temperature: 0.8 }, { temperature: 0.95 }]) {
+    const input = { task: 'candidate', selection, ...overrides }
+    assert.deepEqual(backgroundRequestTemperature(shared, input), remaining)
+    assert.deepEqual(backgroundRequestTemperature({}, input), {})
+  }
+})
+
+test('character-design uses its configured temperature', () => {
+  const input = { task: 'character-design', temperature: 0.2, selection: { provider: 'test' } }
   assert.equal(backgroundRequestTemperature({}, input).temperature, 0.2)
 })
 

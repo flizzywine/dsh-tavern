@@ -556,7 +556,7 @@ for (const task of ['settlement']) test(task + ' 已有会话在明确更新人�
 })
 
 // same real runner with a stable catalogue, director and candidate controls.
-test('stage-director isolates native tools/persona and preserves correction history; candidate stays unchanged', async () => {
+test('stage-director isolates native tools/persona and preserves correction history; candidate retains its tools and uses model sampling', async () => {
   for (const task of ['stage-director', 'candidate']) {
     const director = task === 'stage-director'
     const registered = new Map(), sections = [], hooks = new Map(), followed = [], restrictions = [], modes = [], usages = []
@@ -620,7 +620,11 @@ test('stage-director isolates native tools/persona and preserves correction hist
                 assert.deepEqual([...registered.keys()], ['posture_submit'])
                 const tools = [{ name: 'skill' }, { name: 'posture_submit' }]
                 assert.deepEqual((await request({ tools })).tools, tools)
-                assert.equal((await request({ tools, temperature: 0.7 })).temperature, 0.7)
+                const outbound = await request(Object.freeze({ tools, messages, temperature: 0.7, topP: 0.9 }))
+                assert.equal(outbound.tools, tools)
+                assert.equal(outbound.messages, messages)
+                assert.equal(outbound.topP, 0.9)
+                assert.equal(Object.hasOwn(outbound, 'temperature'), false, `unexpected temperature: ${outbound.temperature}`)
                 session.append('assistant/message', { message: { content: [{ type: 'text', text: 'candidate text' }] } })
               }
             }
@@ -629,7 +633,9 @@ test('stage-director isolates native tools/persona and preserves correction hist
       }
     })
     try {
-      const result = await runner.run({ sessionId: 'parent', task, persistent: false, selection: { provider: 'test', model: 'fake' },
+      const result = await runner.run({ sessionId: 'parent', task, persistent: false,
+        selection: director ? { provider: 'test', model: 'fake' } : { provider: 'openai-official', model: 'gpt-6.3-astra' },
+        ...(!director && { temperature: 0.8 }),
         system: 'DIRECTOR COMPLETE PERSONA', messages, tools: [tool], maxToolCalls: 3, onProviderUsage: usage => usages.push(usage),
         onToolCall: () => JSON.stringify(++calls === 1 ? {ok:false,retryable:true,errors:[{message:'Fix beats[0]'}]} : {ok:true}), stopToolsWhen: () => calls === 2, acceptWithoutText: () => calls > 0 })
       const system = completeSystem(sections)
