@@ -1359,7 +1359,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   }
   /* 壁纸可见时（dsh-dream-skin 挂 body[data-dsh-wallpaper-active]），移动端顶栏透明融入壁纸；
      取消 _scrollBody 的负 margin-top 上钻，使滚动正文在顶栏下沿被自然裁切，避免滚过透明顶栏背后透字。 */
-  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] [data-mobile-nav="frame"] [data-phase] [class*="_scrollBody"] {
+  html:not([data-dsh-skin]) body[data-dsh-wallpaper-active] [data-mobile-nav="frame"] [data-phase] [class*="_scrollBody"] {
     margin-top: 0 !important;
     padding-top: 0 !important;
   }

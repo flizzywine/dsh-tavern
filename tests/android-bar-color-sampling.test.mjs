@@ -12,6 +12,10 @@ const dreamClientSrc = await readFile(
   new URL('../tavern-plugin/packages/dsh-dream-skin/lib/client.js', import.meta.url),
   'utf8',
 )
+const interfaceSkinSrc = await readFile(
+  new URL('../tavern-plugin/packages/dsh-dream-skin/src/interface-skin.js', import.meta.url),
+  'utf8',
+)
 const themes = JSON.parse(
   await readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/tavern-themes.json', import.meta.url), 'utf8'),
 )
@@ -260,15 +264,7 @@ test('dsh-dream-skin material stylesheet clears html white wash and syncs mobile
     document.body.style.setProperty('--dsw-alias-bg-layer-1', layer1)
     if (composerBase) document.body.style.setProperty('--dsh-dream-skin-composer-base', composerBase)
     else document.body.style.removeProperty('--dsh-dream-skin-composer-base')
-    const prev = document.querySelector('style[data-plugin-css="dsh-dream-skin/interface-skin"]')
-    if (prev) prev.remove()
-    if (interfaceSkinCss) {
-      const st = document.createElement('style')
-      st.dataset.plugin = 'dsh-dream-skin'
-      st.dataset.pluginCss = 'dsh-dream-skin/interface-skin'
-      st.textContent = interfaceSkinCss
-      document.head.appendChild(st)
-    }
+    installTavernInterfaceSkin(document, interfaceSkinCss)
     return {
       htmlBg: getComputedStyle(document.documentElement).backgroundColor,
       headerBg: getComputedStyle(document.getElementById('hdr')).backgroundColor,
@@ -276,6 +272,7 @@ test('dsh-dream-skin material stylesheet clears html white wash and syncs mobile
     }
   }, { js: SAMPLE_JS, dark, bgBase, layer1, composerBase, interfaceSkinCss })
 
+  await page.addScriptTag({ content: interfaceSkinSrc })
   // 1) 深色皮肤 + 半透明壁纸洗色：html 必须恢复透明，header 必须为不透明深色底，状态栏采样为纯黑
   const darkRes = await check({ dark: true, bgBase: 'rgba(0, 0, 0, 0.45)', layer1: '#111111', composerBase: '#000000' })
   assert.equal(darkRes.htmlBg, 'rgba(0, 0, 0, 0)')
@@ -586,20 +583,36 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
   assert.equal(inactive.scrollMarginTop, '-72px', '无壁纸时滚动容器应恢复选区拖选上提')
 
   // 3) 启用自定义实色 CSS 界面皮肤时，即使挂了 data-dsh-wallpaper-active 也不强行变透明
+  await page.addScriptTag({ content: interfaceSkinSrc })
   const withInterfaceSkin = await page.evaluate(() => {
     document.body.setAttribute('data-dsh-wallpaper-active', '')
-    const st = document.createElement('style')
-    st.dataset.plugin = 'dsh-dream-skin'
-    st.dataset.pluginCss = 'dsh-dream-skin/interface-skin'
-    st.textContent = 'body { --dsw-alias-bg-base: #1a2b3c !important; }'
-    document.head.appendChild(st)
+    installTavernInterfaceSkin(document, 'body { --dsw-alias-bg-base: #1a2b3c !important; }', 'sample')
     return {
+      id: document.documentElement.dataset.dshSkin,
       headerBg: getComputedStyle(document.getElementById('hdr')).backgroundColor,
       seatBg: getComputedStyle(document.getElementById('seat')).backgroundColor,
+      scrollMarginTop: getComputedStyle(document.getElementById('scroll')).marginTop,
     }
   })
+  assert.equal(withInterfaceSkin.id, 'sample')
   assert.equal(withInterfaceSkin.headerBg, 'rgb(26, 43, 60)', '自定义界面皮肤启用时顶栏应服从界面皮肤实色')
   assert.notEqual(withInterfaceSkin.seatBg, 'rgba(0, 0, 0, 0)', '自定义界面皮肤启用时底栏应保持不透明')
+  assert.equal(withInterfaceSkin.scrollMarginTop, inactive.scrollMarginTop)
+  const restored = await page.evaluate(() => {
+    installTavernInterfaceSkin(document, '')
+    return [
+      document.documentElement.hasAttribute('data-dsh-skin'),
+      getComputedStyle(document.getElementById('hdr')).backgroundColor,
+      getComputedStyle(document.getElementById('seat')).backgroundColor,
+      getComputedStyle(document.getElementById('scroll')).marginTop,
+    ]
+  })
+  assert.deepEqual(restored, [false, active.headerBg, active.seatBg, active.scrollMarginTop])
+  // A root :has(style...) makes even an unrelated inserted story node invalidate the page.
+  const rescans = await page.evaluate(() => Array.from(document.styleSheets)
+    .filter(sheet => /:has\(\s*style\[data-plugin-css=["']dsh-dream-skin\/interface-skin/.test(sheet.ownerNode?.textContent))
+    .map(sheet => sheet.ownerNode.dataset.pluginCss || sheet.ownerNode.id || 'inline'))
+  assert.deepEqual(rescans, [], '界面皮肤随 data-dsh-skin 切换，避免正文更新触发根节点 :has() 匹配')
 })
 
 test('壁纸半透明洗色下 frame 安全区补刷一层 bg-base，与内容区叠色像素一致且不重叠', { timeout: 60000 }, async t => {
