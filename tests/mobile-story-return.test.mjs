@@ -377,6 +377,31 @@ test('移动端左侧栏抽屉判定、关闭动画协同与弹窗排除', () =>
   assert.equal(tavernHasModalAboveLeftDrawer(doc), true, '设置弹窗覆盖在侧栏之上时应被识别')
 })
 
+test('Pocket 的遮罩只负责变暗，返回时不应同时触发外部点击和宿主开关', async () => {
+  const { tavernCollapseMobileLeftDrawer } = loadPhonePanelHelpers()
+  let collapsed = false
+  let clicks = 0
+  const frame = { hasAttribute: name => name === 'data-sidebar-collapsed' && collapsed }
+  // 宿主在事件处理结束后更新 DOM，同一轮里切换两次会让抽屉保持打开。
+  const toggle = () => queueMicrotask(() => { collapsed = !collapsed })
+  const backdrop = {
+    style: { pointerEvents: '' },
+    click() { clicks += 1; toggle() },
+  }
+  const doc = {
+    querySelector(selector) {
+      if (selector === '[data-mobile-nav="frame"]') return frame
+      if (selector === '[data-mobile-nav="backdrop"]') return backdrop
+      return null
+    },
+  }
+  const view = { getComputedStyle: el => ({ pointerEvents: el === backdrop ? 'none' : 'auto' }) }
+  assert.equal(tavernCollapseMobileLeftDrawer(doc, view, toggle), true)
+  await Promise.resolve()
+  assert.equal(collapsed, true)
+  assert.equal(clicks, 0)
+})
+
 test('左右侧栏返回键守卫共享 LIFO 返回栈且不互相串扰，APK 兜底钩子可无历史关闭左侧栏', () => {
   const { createTavernPhonePanelBackGuard } = loadPhonePanelHelpers()
   const target = createMockEventTarget()

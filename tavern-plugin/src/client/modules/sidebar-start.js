@@ -377,7 +377,8 @@ function tavernCollapseMobileLeftDrawer(doc, view, toggleSidebar) {
  if (!frame || tavernSidebarCollapsed(frame)) return false;
  if (tavernMobileLeftDrawerBackdropClosing(doc)) return false;
  const backdrop = typeof doc.querySelector === "function" ? doc.querySelector('[data-mobile-nav="backdrop"]') : null;
- if (backdrop && typeof backdrop.click === "function") {
+ // Pocket 的遮罩只负责变暗。合成点击会触发它的外部点击监听，和下面的切换相互抵消。
+ if (backdrop && typeof backdrop.click === "function" && view?.getComputedStyle?.(backdrop)?.pointerEvents !== "none") {
   try { backdrop.click(); } catch (_) {}
   if (tavernSidebarCollapsed(frame) || tavernMobileLeftDrawerBackdropClosing(doc)) return true;
  }
