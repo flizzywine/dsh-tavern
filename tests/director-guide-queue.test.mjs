@@ -203,6 +203,17 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   const internalGapQueue = { afterTurn: 1, used: [{ turn: 4, text: 'fourth' }, { turn: 6, text: 'sixth' }], pending: ['second', 'third', 'fifth'] }
   assert.equal(guideTextForChatTurn(internalGapChat, internalGapQueue, 5), 'fifth')
   assert.equal(guideTextForChatTurn({ messages: [reply(2), reply(3), reply(4)] }, internalGapQueue, 5), 'fifth')
+  assert.equal(guideTextForChatTurn({ messages: [{ role: 'user', text: '开局输入' }] }, { afterTurn: 0, used: [{ turn: 2, text: 'g2' }], pending: ['fresh1'] }, 2), 'g2')
+  assert.equal(guideTextForChatTurn({ messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', regenerationDiscarded: true, text: '废稿' }] }, { afterTurn: 0, pending: ['g1', 'g2'] }, 1), 'g1')
+  const shiftedChat = { messages: [{ role: 'assistant', turn: 2, incomplete: true, text: 'x' }, { role: 'assistant', turn: 3, text: 'a3' }] }
+  const shiftedQueue = { afterTurn: 1, used: [{ turn: 2, text: 'g2' }, { turn: 3, text: 'g3' }, { turn: 5, text: 'g5' }], pending: ['fresh'] }
+  assert.deepEqual(inspectGuideQueue(shiftedChat, shiftedQueue).pending, ['g3', 'g5', 'fresh'])
+  assert.equal(guideTextForChatTurn(shiftedChat, shiftedQueue, 5), 'g5')
+  const trimmedRetry = { messages: [reply(1), { role: 'user', text: 'u5' }, { role: 'assistant', turn: 5, regenerationDiscarded: true, text: 'a5' }] }
+  const trimmedRetryQueue = { afterTurn: 5, used: [{ turn: 2, text: 'g2' }, { turn: 5, text: 'g5' }], pending: ['g6'] }
+  assert.deepEqual(inspectGuideQueue(trimmedRetry, trimmedRetryQueue).used, [{ turn: 2, text: 'g2' }])
+  assert.deepEqual(inspectGuideQueue(trimmedRetry, trimmedRetryQueue).pending, ['g5', 'g6'])
+  assert.equal(guideTextForChatTurn(trimmedRetry, trimmedRetryQueue, 5), 'g5')
 })
 
 async function fixture(t) {

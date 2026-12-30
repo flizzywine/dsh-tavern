@@ -192,32 +192,37 @@ export function latestPlayTurnState(chat, { generating = false } = {}) {
   }
 }
 
-function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generating = false } = {}) {
+function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generating = false, targetTurn: requestedTurn } = {}) {
   // Visibility affects excerpts, not whether a saved reply consumed a guide.
   const rows = committedStoryTurns(chat, { includeHidden: true })
   const currentTurn = rows.at(-1)?.turn ?? 0
+  const messages = Array.isArray(chat?.messages) ? chat.messages : []
+  const isFirstPending = currentTurn === 0 && requestedTurn === 1 && !messages.some(message =>
+    message && typeof message === 'object' && (message.greeting === true || Number(message.turn) > 1)
+  )
+  const startedTurn = isFirstPending ? 1 : latestStartedTurn(chat)
   const result = { used: [], pending: [], afterTurn: currentTurn, currentTurn, generating: Boolean(generating) }
   const queue = normalizeGuideQueue(rawQueue)
-  if (!queue) return { result, queueAfterTurn: currentTurn, remainingRolled: [], remainingFresh: [] }
+  if (!queue) return { result, queueAfterTurn: currentTurn, startedTurn, remainingRolled: [], remainingFresh: [] }
 
   const saved = new Set()
   for (const row of rows) if (!row.greeting) saved.add(row.turn)
   const lastSavedTurn = rows.findLast(row => !row.greeting)?.turn ?? 0
+  const historyCeiling = Math.max(lastSavedTurn, startedTurn - 1)
   const usedTurns = new Set(queue.used.map(entry => entry.turn))
   let reopenedFrom = Infinity
   const state = createTurnState()
-  const messages = Array.isArray(chat?.messages) ? chat.messages : []
   for (let index = 0; index < messages.length; index++) {
     const turn = stepMessageTurn(state, messages[index], messages, index)
     if (turn === null) continue
-    if (!saved.has(turn) && (usedTurns.has(turn) || turn > lastSavedTurn)) {
+    if (!saved.has(turn) && (usedTurns.has(turn) || turn > historyCeiling)) {
       reopenedFrom = Math.min(reopenedFrom, turn)
     }
   }
   // Only a removed tail or an uncommitted used/tail turn reopens recorded turns.
   const rolledBack = []
   for (const entry of queue.used) {
-    if (entry.turn <= lastSavedTurn && entry.turn < reopenedFrom) {
+    if (entry.turn <= historyCeiling && entry.turn < reopenedFrom) {
       result.used.push(entry)
       saved.delete(entry.turn)
     } else {
@@ -248,24 +253,23 @@ function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generati
   let remainingFresh = freshPending.slice(freshUsed)
   let remainingRolled = rolledSlice
   if (rolledSlice.length > 0 && remainingFresh.length > 0) {
-    const firstPending = currentTurn === 0 && !messages.some(message =>
-      message && typeof message === 'object' && (message.role === 'assistant' || (message.role === 'user' && Number(message.turn) > 0))
-    )
-    let fillCursor = Math.max(currentTurn, queue.afterTurn, (firstPending ? 1 : latestStartedTurn(chat)) - 1)
+    let slotCursor = Math.max(currentTurn, startedTurn - 1)
     const filled = []
     for (const entry of rolledSlice) {
+      let fillCursor = Math.max(slotCursor, queue.afterTurn)
       while (fillCursor + 1 < entry.turn && remainingFresh.length > 0) {
-        filled.push({ turn: ++fillCursor, text: remainingFresh.shift() })
+        slotCursor = ++fillCursor
+        filled.push({ turn: slotCursor, text: remainingFresh.shift() })
       }
+      slotCursor = Math.max(slotCursor + 1, entry.turn)
       filled.push(entry)
-      fillCursor = Math.max(fillCursor, entry.turn)
     }
     remainingRolled = filled
   }
   result.afterTurn = remainingRolled.length ? Math.max(currentTurn, remainingRolled[0].turn - 1) : Math.max(currentTurn, queue.afterTurn)
   result.used.sort((a, b) => a.turn - b.turn)
   result.pending = [...remainingRolled.map(entry => entry.text), ...remainingFresh]
-  return { result, queueAfterTurn: queue.afterTurn, remainingRolled, remainingFresh }
+  return { result, queueAfterTurn: queue.afterTurn, startedTurn, remainingRolled, remainingFresh }
 }
 
 export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, options = {}) {
@@ -273,13 +277,11 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, opt
 }
 
 export function guideTextForChatTurn(chat, rawQueue = chat?.directorGuideQueue, storyTurn, options = {}) {
-  const { result: { afterTurn, currentTurn, used }, queueAfterTurn, remainingRolled, remainingFresh } = analyzeGuideQueue(chat, rawQueue, options)
-  const targetTurn = Number.isSafeInteger(storyTurn) ? storyTurn : Math.max(currentTurn + 1, latestStartedTurn(chat))
+  const targetHint = Number.isSafeInteger(storyTurn) ? storyTurn : undefined
+  const { result: { afterTurn, currentTurn, used }, queueAfterTurn, startedTurn, remainingRolled, remainingFresh } =
+    analyzeGuideQueue(chat, rawQueue, { ...options, targetTurn: targetHint })
+  const targetTurn = targetHint ?? Math.max(currentTurn + 1, startedTurn)
   if (targetTurn <= afterTurn) return used.findLast(entry => entry.turn === targetTurn)?.text ?? ''
-  const firstTurnPending = currentTurn === 0 && targetTurn === 1 && !(Array.isArray(chat?.messages) ? chat.messages : []).some(message =>
-    message && typeof message === 'object' && (message.role === 'assistant' || (message.role === 'user' && Number(message.turn) > 0))
-  )
-  const startedTurn = firstTurnPending ? 1 : latestStartedTurn(chat)
   let cursor = Math.max(afterTurn, startedTurn - 1)
   for (const entry of remainingRolled) {
     const slot = Math.max(cursor + 1, entry.turn)
