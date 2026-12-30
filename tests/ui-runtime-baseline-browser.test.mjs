@@ -152,10 +152,11 @@ test('client bundle boots in headless Chromium with zero uncaught errors', async
 })
 
 test('engine UI computed styles, layout geometry, and z-index hierarchy match runtime baseline', async t => {
-  const [tavernCss, themeCss, modConfigCss, paperCss] = await Promise.all([
+  const [tavernCss, themeCss, modConfigCss, desktopCss, paperCss] = await Promise.all([
     readRepo('tavern-plugin/lib/client-assets/tavern.css'),
     readRepo('tavern-plugin/lib/client-assets/theme.css'),
     readRepo('tavern-plugin/lib/client-assets/mod-config.css'),
+    readRepo('tavern-plugin/lib/client-assets/desktop.css'),
     readRepo('tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css'),
   ])
 
@@ -179,6 +180,8 @@ test('engine UI computed styles, layout geometry, and z-index hierarchy match ru
       await page.addStyleTag({ content: tavernCss })
       await page.addStyleTag({ content: themeCss })
       await page.addStyleTag({ content: modConfigCss })
+      await page.addStyleTag({ content: desktopCss })
+      await page.evaluate(enabled => document.documentElement.toggleAttribute('data-dsh-desktop-ui', enabled), vpName === 'desktop')
       if (cfg.includePaper) await page.addStyleTag({ content: paperCss })
       await page.addStyleTag({ content: '* { transition: none !important; animation: none !important; }' })
 

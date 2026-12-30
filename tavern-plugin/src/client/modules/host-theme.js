@@ -82,12 +82,29 @@ function readTavernViewport(win) {
     const tier = width <= DSH_VIEWPORT_PHONE_MAX ? "phone" : (width <= DSH_VIEWPORT_TABLET_MAX ? "tablet" : "desktop");
     const coarse = Boolean(win && typeof win.matchMedia === "function" && win.matchMedia("(pointer: coarse)").matches);
     const input = coarse ? "touch" : "pointer";
+    // The same switch drives both the desktop stylesheet and structural choices in React.
+    // A wide Android WebView is still using the native drawer and touch layout.
+    const desktopUi = tier === "desktop" && !coarse && !win?.DshTavernNative;
     const rootEl = win && win.document && win.document.documentElement;
     if (rootEl && rootEl.dataset) {
         if (rootEl.dataset.dshViewport !== tier) rootEl.dataset.dshViewport = tier;
         if (rootEl.dataset.dshInput !== input) rootEl.dataset.dshInput = input;
+        if (desktopUi !== (rootEl.dataset.dshDesktopUi !== undefined)) {
+            if (desktopUi) rootEl.dataset.dshDesktopUi = "";
+            else delete rootEl.dataset.dshDesktopUi;
+        }
     }
-    return { tier, input, width };
+    return { tier, input, width, desktopUi };
+}
+
+function subscribeDesktopUi(listener) {
+    return subscribeTavernViewport(window, listener);
+}
+function desktopUiSnapshot() {
+    return Boolean(tavernViewportState?.desktopUi);
+}
+function useTavernDesktopUi() {
+    return React.useSyncExternalStore(subscribeDesktopUi, desktopUiSnapshot, () => false);
 }
 
 function subscribeTavernViewport(win, listener) {
@@ -95,7 +112,7 @@ function subscribeTavernViewport(win, listener) {
         tavernViewportState = readTavernViewport(win);
         const onChange = function () {
             const next = readTavernViewport(win);
-            if (tavernViewportState && next.tier === tavernViewportState.tier && next.input === tavernViewportState.input) return;
+            if (tavernViewportState && next.tier === tavernViewportState.tier && next.input === tavernViewportState.input && next.desktopUi === tavernViewportState.desktopUi) return;
             tavernViewportState = next;
             tavernViewportListeners.forEach(function (notify) { notify(next); });
         };

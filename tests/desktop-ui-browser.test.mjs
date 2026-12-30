@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { chromium } from 'playwright'
+import { browserReactScript } from './fixtures/browser-react.mjs'
+
+const read = file => readFile(new URL('../tavern-plugin/' + file, import.meta.url), 'utf8')
+
+async function desktopPage(t) {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  t.after(() => assert.deepEqual(errors, []))
+  await page.setContent('<!doctype html><html lang="zh"><body class="dsh-tavern-shell-active"><main data-sidebar-right-panel></main></body></html>')
+  const styles = await Promise.all(['tavern', 'theme', 'mod-config', 'desktop'].map(file => read('lib/client-assets/' + file + '.css')))
+  await page.addStyleTag({ content: styles.join('\n') })
+  const code = await Promise.all(['ui/primitives', 'modules/host-theme', 'tab-icons', 'modules/sidebar-start'].map(file => read('src/client/' + file + '.js')))
+  await page.addScriptTag({ content: await browserReactScript() + '\nconst React = modules.react;\n' + code.join('\n') })
+  return page
+}
+
+test('桌面开始页按栏宽排列、合并同名插件组，窗口切换不丢搜索和键盘操作', async t => {
+  const page = await desktopPage(t)
+  await page.evaluate(() => {
+    const options = [
+      ['dsh-tavern:status', '酒馆状态'], ['dsh-tavern:conversation-settings', '本局设置'],
+      ['dsh-tavern:cards', '人物卡库'], ['dsh-tavern:worldbooks', '世界书库'],
+      ['tavern-plugin:a:one', 'First plugin'], ['tavern-plugin:b:two', 'LongPluginNameWithoutSpaces'.repeat(3)],
+      ['dsh-tavern:transfer', '导出与导入'],
+    ].map(([id, label]) => ({ id, label }))
+    modules['react-dom/client'].createRoot(document.querySelector('main')).render(React.createElement(TavernStartCards, {
+      newTabOptions: options, onNewTab: id => { window.opened = id },
+      pluginGroups: [{ title: '插件', tabs: ['tavern-plugin:b:two'] }],
+    }))
+  })
+  const plugins = page.getByRole('region', { name: '插件' })
+  await page.locator('html[data-dsh-desktop-ui] [data-layout="directory"]').first().waitFor()
+  assert.equal(await plugins.count(), 1)
+  assert.deepEqual(await plugins.getByRole('button').evaluateAll(els => els.map(e => e.dataset.startId)), ['tavern-plugin:a:one', 'tavern-plugin:b:two'])
+  for (const width of [236, 380, 1180]) {
+    const result = await page.locator('main').evaluate((main, width) => {
+      main.style.width = width + 'px'
+      const grid = main.querySelector('[aria-label="资料库"] .dsh-tavern-start-grid')
+      const panel = main.firstElementChild
+      return { overflow: panel.scrollWidth > panel.clientWidth, columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length, width: grid.offsetWidth }
+    }, width)
+    assert.equal(result.overflow, false)
+    assert.equal(result.columns, width === 236 ? 1 : width === 380 ? 2 : 7)
+    assert.ok(result.width <= 960)
+  }
+  const search = page.getByRole('searchbox')
+  await search.fill('导入导出')
+  await page.setViewportSize({ width: 1023, height: 800 })
+  await page.locator('html:not([data-dsh-desktop-ui]) [data-layout="list"]').waitFor()
+  assert.equal(await search.inputValue(), '导入导出')
+  await page.setViewportSize({ width: 1024, height: 800 })
+  await page.locator('[data-layout="directory"]').waitFor()
+  await search.press('Tab')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.evaluate(() => window.opened), 'dsh-tavern:transfer')
+})
+
+test('宽触屏和原生壳沿用既有布局', async t => {
+  const page = await desktopPage(t)
+  const enabled = await page.evaluate(() => [true, false].map(native => {
+    const document = { documentElement: { dataset: {} } }
+    readTavernViewport({ innerWidth: 1400, document, DshTavernNative: native ? {} : undefined, matchMedia: () => ({ matches: !native }) })
+    return 'dshDesktopUi' in document.documentElement.dataset
+  }))
+  assert.deepEqual(enabled, [false, false])
+})

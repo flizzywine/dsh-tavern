@@ -1,0 +1,76 @@
+/* Desktop chrome only. The viewport controller owns the switch, including on
+   resize. Keep content slots, host controls and third-party panels out of scope. */
+@layer dsh.tokens {
+  :root[data-dsh-desktop-ui] body {
+    --dsh-ui-panel-gutter: var(--dsh-ui-space-4);
+    --dsh-ui-panel-max: 960px;
+    --dsh-ui-panel-fill: color-mix(in srgb, var(--dsh-ui-surface-raised) 62%, var(--dsh-ui-bg));
+    --dsh-ui-panel-line: color-mix(in srgb, var(--dsh-ui-border) 78%, transparent);
+    --dsh-ui-control-height: 32px;
+    --dsh-ui-control-radius: var(--dsh-ui-radius-md);
+    --dsh-ui-focus-ring: 2px solid var(--dsh-ui-accent);
+  }
+}
+
+/* Start and workbench sections use the same outer gutter, heading and surface.
+   Column count depends on the pane, even in a split or full-width workspace. */
+:root[data-dsh-desktop-ui] .dsh-tavern-start {
+  padding: var(--dsh-ui-space-3) var(--dsh-ui-panel-gutter) var(--dsh-ui-space-6);
+  font-family: var(--dsh-ui-font-sans);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-start > * { max-width: var(--dsh-ui-panel-max); margin-inline: auto; }
+:root[data-dsh-desktop-ui] .dsh-tavern-start-find { margin-bottom: var(--dsh-ui-space-3); }
+:root[data-dsh-desktop-ui] .dsh-tavern-start-find svg { inset-inline-start: 10px; width: 16px; height: 16px; }
+:root[data-dsh-desktop-ui] .dsh-tavern-start-search {
+  height: var(--dsh-ui-control-height);
+  padding-inline-start: 34px;
+  border: 1px solid var(--dsh-ui-border);
+  border-radius: var(--dsh-ui-control-radius);
+  background: var(--dsh-ui-panel-fill);
+  font-size: var(--dsh-ui-fs-sm);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-start-search:focus {
+  outline: var(--dsh-ui-focus-ring);
+  outline-offset: -1px;
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-start section + section { margin-top: var(--dsh-ui-space-4); }
+:root[data-dsh-desktop-ui] .dsh-tavern-start h3 {
+  margin: 0 0 var(--dsh-ui-space-2);
+  color: var(--dsh-ui-text-secondary);
+  font-size: var(--dsh-ui-fs-sm);
+  line-height: 20px;
+  letter-spacing: normal;
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-start h3::after { content: none; }
+:root[data-dsh-desktop-ui] .dsh-tavern-start [data-layout="session"] .dsh-tavern-start-card,
+:root[data-dsh-desktop-ui] .dsh-tavern-start [data-layout="directory"] .dsh-tavern-start-grid {
+  background: var(--dsh-ui-panel-fill);
+  border: 1px solid var(--dsh-ui-border);
+  border-radius: var(--dsh-ui-radius-lg);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-start [data-layout="session"] .dsh-tavern-start-card {
+  min-height: 80px;
+  padding: var(--dsh-ui-space-3) var(--dsh-ui-space-4);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-start-landscape { opacity: .32; color: var(--dsh-ui-accent); }
+:root[data-dsh-desktop-ui] [data-layout="session"] .dsh-tavern-start-icon { color: var(--dsh-ui-text); }
+:root[data-dsh-desktop-ui] .dsh-tavern-start [data-layout="directory"] .dsh-tavern-start-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+  padding: var(--dsh-ui-space-1);
+  gap: 0;
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-start:lang(en) [data-layout="directory"] .dsh-tavern-start-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+}
+:root[data-dsh-desktop-ui] [data-layout="directory"] .dsh-tavern-start-card {
+  flex-direction: row;
+  text-align: start;
+  gap: var(--dsh-ui-space-2);
+  padding: var(--dsh-ui-space-2);
+  font-size: var(--dsh-ui-fs-md);
+  border-radius: var(--dsh-ui-radius-md);
+}
+:root[data-dsh-desktop-ui] [data-layout="directory"] .dsh-tavern-start-icon { color: var(--dsh-ui-text-secondary); }
+:root[data-dsh-desktop-ui] .dsh-tavern-start .dsh-tavern-start-card:hover:enabled { background-color: var(--dsh-ui-hover); }
+:root[data-dsh-desktop-ui] .dsh-tavern-start-card:focus-visible { outline: var(--dsh-ui-focus-ring); outline-offset: -2px; }

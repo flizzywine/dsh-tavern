@@ -243,6 +243,23 @@ function tavernStartLandscape(night) {
 				h("path", { key: x, transform: `translate(${x} ${y}) scale(${scale})`, d: pine }))));
 }
 
+// A named plugin group can have the same translated title as the catch-all
+// plugin section. The desktop directory uses the same row for both.
+function desktopStartGroups(groups, options) {
+	const byTitle = new Map();
+	for (const [title, entries, layout] of groups) {
+		const key = layout === "tools" || layout === "list" ? "external:" + title : layout;
+		const section = byTitle.get(key);
+		if (section) {
+			section[1].push(...entries);
+			section[1].sort((a, b) => options.indexOf(a) - options.indexOf(b));
+		} else {
+			byTitle.set(key, [title, entries.slice(), layout === "session" ? layout : "directory"]);
+		}
+	}
+	return Array.from(byTitle.values());
+}
+
 function TavernStartCards(props) {
 	if (typeof useTavernLocale === "function") useTavernLocale();
 	const tr = typeof tavernTranslateText === "function" ? tavernTranslateText : (s => s);
@@ -250,7 +267,9 @@ function TavernStartCards(props) {
 	const h = React.createElement;
 	const [query, setQuery] = React.useState("");
 	const needle = query.trim().toLowerCase();
-	const groups = tavernStartGroups(newTabOptions, props.pluginGroups);
+	const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
+	const catalog = tavernStartGroups(newTabOptions, props.pluginGroups);
+	const groups = desktop ? desktopStartGroups(catalog, newTabOptions) : catalog;
 	const searchLabel = globalThis.__dshTavernT?.("common.f0409080") ?? "搜索";
 	const sections = groups.map(([title, options, layout], index) => {
 		if (needle) options = options.filter(option => {
