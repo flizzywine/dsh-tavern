@@ -16,7 +16,15 @@ export async function surfaceRecoveryChecks({ page, step, savedChat, output, rep
     if (await collapse.isVisible()) await collapse.tap()
   }
   const more = async () => { await closeStatus(); await page.getByRole('button', { name: '更多 ▾', exact: true }).tap() }
-  async function send(text) { await closeStatus(); await composer.fill(text); await composer.press('Enter') }
+  // Touch layouts can treat Enter as a newline. Exercise the visible send action.
+  const submit = () => page.locator('[data-composer-card]').getByRole('button', { name: /^(发送消息|发送|Send message|Send)$/i }).tap()
+  async function send(text) { await closeStatus(); await composer.fill(text); await submit() }
+  async function promptFor(text) {
+    const requests = (await readFile(join(output, 'context-requests.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse)
+    const request = requests.find(({ messages }) => messages.some(row => row.role === 'user' && row.text.includes(text)))
+    assert.ok(request, '模型应收到本次行动 ' + text)
+    return request.messages
+  }
   async function native() {
     const chat = await savedChat()
     const directory = join(root, 'profile-data/tavern/sessions')
@@ -36,7 +44,7 @@ export async function surfaceRecoveryChecks({ page, step, savedChat, output, rep
   }
   async function completed(text, rounds) {
     await visible(text).waitFor()
-    await page.getByRole('button', { name: '重新生成正文', exact: true }).waitFor()
+    await page.getByRole('button', { name: '重新生成正文', exact: true }).filter({ visible: true }).last().waitFor()
     await poll(async () => {
       const chat = await savedChat()
       const replies = chat.messages.filter(message => message.role === 'assistant' && !message.greeting)
@@ -48,6 +56,7 @@ export async function surfaceRecoveryChecks({ page, step, savedChat, output, rep
     })
   }
   async function failed(label) {
+    const before = prose(await savedChat())
     await control({ mode: 'reasoning-only', label })
     await send(label)
     await page.getByRole('button', { name: '撤回这条输入', exact: true }).first().waitFor()
@@ -58,6 +67,8 @@ export async function surfaceRecoveryChecks({ page, step, savedChat, output, rep
       assert.match(JSON.stringify(error.data.reason), /只返回了思考过程/)
       return state
     })
+    // The failed turn keeps the player's recoverable input, never an assistant reply.
+    assert.deepEqual(prose(await savedChat()), [...before, { role: 'user', text: label }])
     report[label] = { failedTurn: evidence.events.findLast(event => event.type === 'turn/end').data.turn }
     return evidence
   }
@@ -70,31 +81,28 @@ export async function surfaceRecoveryChecks({ page, step, savedChat, output, rep
     const drawer = page.locator('[data-mobile-nav="backdrop"]')
     if (await drawer.isVisible().catch(() => false)) await drawer.evaluate(element => element.click())
     const evidence = await failed('E2E 首轮失败')
-    assert.deepEqual(prose(await savedChat()), baseline, '失败不能提交正文')
     assert.ok(evidence.events.some(event => event.type === 'system/message' && event.surfaceOp?.op === 'replace'), '必须覆盖历史系统提示词更新')
     await page.screenshot({ path: join(output, 'recovery-failed.png'), fullPage: true })
   })
   await step('清除未完成回复后继续聊天，历史开场白保留', async () => {
-    await more()
-    await page.getByRole('menuitem', { name: '清除未完成回复', exact: true }).tap()
-    await poll(async () => assert.ok((await native()).events.some(event => event.data?.source?.plugin === 'dsh-tavern-failed-turn-cleanup'), '点击后真实清理流程应写入持久标记'))
-    assert.deepEqual(prose(await savedChat()), baseline)
+    await page.locator('.dsh-tavern-withdraw-failed:visible').last().tap()
+    await poll(async () => assert.deepEqual(prose(await savedChat()), baseline))
     await control({ mode: 'success', reply: '恢复后第一轮正文。' })
     await send('E2E 清理后继续')
     await completed('恢复后第一轮正文。', 1)
+    // The append-only host log can retain the failure. Check the next actual model request.
+    assert.doesNotMatch(JSON.stringify(await promptFor('E2E 清理后继续')), /E2E 首轮失败|E2E 模型故障：仅返回思考/)
     await page.reload()
     await visible('恢复后第一轮正文。').waitFor()
     await page.screenshot({ path: join(output, 'recovery-continued.png'), fullPage: true })
   })
   await step('第二次失败原样重试，重启服务后正文与消息面一致', async () => {
-    const before = prose(await savedChat())
     await failed('E2E 原样重试输入')
-    assert.deepEqual(prose(await savedChat()), before)
     await control({ mode: 'success', reply: '重试后第二轮正文。' })
     // 失败轮的输入只能撤回到输入框再发送，没有单独的「重新生成本轮」。
     await page.locator('.dsh-tavern-choice-trigger').filter({ hasText: '撤回这条输入' }).first().tap()
     await page.waitForFunction(() => /E2E 原样重试输入/.test(document.querySelector('[data-composer-card] :is(textarea, [contenteditable="true"])')?.value ?? document.querySelector('[data-composer-card] [contenteditable="true"]')?.innerText ?? ''), null, { timeout: 15000 })
-    await composer.press('Enter')
+    await submit()
     await completed('重试后第二轮正文。', 2)
     const chat = await savedChat()
     assert.equal(chat.messages.filter(message => message.role === 'user' && message.text === 'E2E 原样重试输入').length, 1,
@@ -114,23 +122,25 @@ export async function surfaceRecoveryChecks({ page, step, savedChat, output, rep
     assert.ok(!modelView.includes('E2E 模型故障：仅返回思考'))
     await page.screenshot({ path: join(output, 'recovery-restarted.png'), fullPage: true })
   })
-  await step('重新生成失败保留旧正文，再成功替换且不增加剧情轮次', async () => {
+  await step('重新生成失败时旧正文保存在重试目标，成功替换后不增加剧情轮次', async () => {
     const before = prose(await savedChat())
     await control({ mode: 'reasoning-only', label: 'E2E 重生成失败' })
     await closeStatus()
-    await page.getByRole('button', { name: '重新生成正文', exact: true }).tap()
+    await page.getByRole('button', { name: '重新生成正文', exact: true }).filter({ visible: true }).last().tap()
     await page.getByPlaceholder('指导意见（可选）').fill('E2E 重生成失败')
     await page.getByRole('button', { name: '生成并替换正文', exact: true }).tap()
     await poll(async () => {
       const chat = await savedChat()
       assert.ok(!chat.regenInProgress)
-      assert.deepEqual(prose(chat), before)
+      assert.deepEqual(prose(chat), before.slice(0, -1))
+      assert.deepEqual(prose({ messages: [chat.failedRegenerationTarget.assistant] }), before.slice(-1))
       const state = await native()
       assert.equal(state.events.findLast(event => event.type === 'turn/end').data.reason.kind, 'error')
     })
     await control({ mode: 'success', reply: '重新生成后的第二轮正文。' })
     await page.getByRole('button', { name: '生成并替换正文', exact: true }).tap()
     await completed('重新生成后的第二轮正文。', 2)
+    assert.ok(!(await savedChat()).failedRegenerationTarget)
     assert.equal(await visible('重试后第二轮正文。').count(), 0)
   })
   await step('回退、刷新、撤销回退保留正确历史与正文', async () => {
@@ -147,18 +157,19 @@ export async function surfaceRecoveryChecks({ page, step, savedChat, output, rep
     await visible('重新生成后的第二轮正文。').waitFor()
     await page.screenshot({ path: join(output, 'recovery-undo.png'), fullPage: true })
   })
-  await step('失败后直接发送下一条消息，自动清理残留且保留前两轮', async () => {
+  await step('失败后直接发送保留未撤回的两条玩家输入，失败的思考不进入后续请求', async () => {
     const before = prose(await savedChat())
     await failed('E2E 不手动清理的失败输入')
-    assert.deepEqual(prose(await savedChat()), before)
     await control({ mode: 'success', reply: '直接继续后的第三轮正文。' })
     await send('E2E 直接继续新输入')
     await completed('直接继续后的第三轮正文。', 3)
-    assert.deepEqual(prose(await savedChat()).slice(0, before.length), before)
-    const state = await native()
-    const visibleMessages = JSON.stringify(state.session.deriveMessages())
-    assert.ok(!visibleMessages.includes('E2E 不手动清理的失败输入'))
-    assert.ok(!visibleMessages.includes('E2E 模型故障：仅返回思考'))
+    const saved = prose(await savedChat())
+    assert.deepEqual(saved.slice(0, before.length), before)
+    const inputs = ['E2E 不手动清理的失败输入', 'E2E 直接继续新输入']
+    assert.deepEqual(saved.slice(before.length, -1), inputs.map(text => ({ role: 'user', text })))
+    const prompt = await promptFor(inputs[1])
+    assert.deepEqual(prompt.filter(row => row.role === 'user' && inputs.includes(row.text)).map(row => row.text), inputs)
+    assert.doesNotMatch(JSON.stringify(prompt), /E2E 模型故障：仅返回思考/)
     await page.screenshot({ path: join(output, 'recovery-direct-continue.png'), fullPage: true })
   })
   report.recovery = { viewport: '430x932', restartNavigationViewport: '1440x1000', touch: true, realPhone: false, reasoningOnly: true, clearAndContinue: true, directContinue: true, replay: true, restarted: true, regeneration: true, rollbackAndUndo: true }

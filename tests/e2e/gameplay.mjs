@@ -5,6 +5,7 @@ import { installV3SaveFixture } from './session-upgrade-fixture.mjs'
 import { helperApiChecks, helperApiScript } from './helper-api.mjs'
 import { backgroundFailureChecks } from './background-failure.mjs'
 import { createConversationPageStore } from '../../tavern-plugin/lib/domain/conversation-page-store.js'
+import { SQLITE_FORMAT, SQLITE_FILENAME } from '../../tavern-plugin/lib/domain/conversation-sqlite-store.js'
 import { createConversationState } from '../../tavern-plugin/lib/domain/conversation-state.js'
 import { settlementPerformanceChecks, settlementPerformanceInitialVariables } from './settlement-performance.mjs'
 import {setupRealVariables,realVariableLookupChecks} from './real-variable-lookup.mjs'
@@ -146,7 +147,8 @@ async function assertNativeStorage() {
   const latest=[...chat.messages].reverse().find(row=>row.variables?.[row.swipeId||0])
   if(latest)assert.deepEqual(view.state.world.variables,latest.variables[latest.swipeId||0])
   const files=await readdir(join(data,'chats',chat.id))
-  assert.ok(files.includes('head.json')&&files.includes('blocks'))
+  const pointer = JSON.parse(await readFile(join(data, 'chats', chat.id, 'head.json'), 'utf8'))
+  assert.ok(files.includes(pointer.format === SQLITE_FORMAT ? SQLITE_FILENAME : 'blocks'))
   if(!process.argv.includes('--upgrade-save'))assert.ok(!files.includes('snapshots')&&!files.includes('journals')&&!files.includes('storage-format.json'))
   report.nativeFormat={format:view.metadata.format,chatId:chat.id,messageCount:view.messageCount,revision:view.state.chatRevision,gold:view.state.world.variables.stat_data?.gold,files}
 }
@@ -331,7 +333,7 @@ try {
           TAVERN_E2E_BACKGROUND_DUMP: process.argv.includes('--edit-candidates') ? join(output, 'background-requests.jsonl') : '',
           TAVERN_E2E_CAST: castScenario ? '1' : '',
           TAVERN_E2E_MEMORY_AUDIT: (memoryBookScenario || process.argv.includes('--card-memory')) ? join(output, 'memory-requests.jsonl') : '',
-          TAVERN_E2E_CONTEXT_AUDIT: foregroundCandidatesScenario || workbenchForkScenario || inlineOpeningScenario || process.argv.includes('--native-repair') || process.argv.includes('--failure-resilience') ? join(output, 'context-requests.jsonl') : '',
+          TAVERN_E2E_CONTEXT_AUDIT: foregroundCandidatesScenario || workbenchForkScenario || inlineOpeningScenario || recoveryScenario || process.argv.includes('--native-repair') || process.argv.includes('--failure-resilience') ? join(output, 'context-requests.jsonl') : '',
           TAVERN_E2E_LLM_MODULE: join(modules, '@deepseek-ai/dsh-llm/lib/index.js'),
           // Server card scripts are the default; ordinary scenarios keep exercising the page path.
           DSH_TAVERN_SERVER_SCRIPTS: process.argv.includes('--server-scripts') ? '1' : '0',
@@ -359,6 +361,8 @@ try {
     const url = await launchServer()
     restartServer = async (whileStopped) => {
       const current = new URL(page.url())
+      const active = page.locator('[data-conversation-content][data-conversation-session]:visible').first()
+      const previousId = await active.evaluateAll(nodes => nodes[0]?.getAttribute('data-conversation-session'))
       // A cold restart closes the old page before shutting down its server;
       // otherwise background polling races shutdown and reports spurious fetch errors.
       await page.goto('about:blank')
@@ -382,7 +386,11 @@ try {
         if (button.getAttribute('aria-expanded') === 'false') button.click()
       })
       const openSessionStarted=Date.now()
-      await page.locator('.dsh-tavern-side-row-name').first().click()
+      // The host can reopen the route directly and fold the history group again.
+      const row = page.locator('.dsh-tavern-side-row-name:visible').first()
+      const restored = previousId && page.locator('[data-conversation-content][data-conversation-session=' + JSON.stringify(previousId) + ']:visible')
+      if (restored) await restored.or(row).first().waitFor()
+      if (!restored || !await restored.isVisible()) await row.click()
       await openStatus()
       return {bootMs,openStarted,openSessionStarted}
     }
@@ -1544,7 +1552,18 @@ try {
       }
       return copy
     })
-    assert.deepEqual(persistentMessages((await savedChat()).messages),persistentMessages(before.messages))
+    const restored = persistentMessages((await savedChat()).messages)
+    const original = persistentMessages(before.messages)
+    // Opening a saved HTML status panel can materialize its sidebar mapping for
+    // the first time. Never ignore a changed or lost mapping that already existed.
+    for (const [index, message] of restored.entries()) {
+      if (!original[index]?.displayRuntime && message.displayMode === 'html' && message.displayRuntime) {
+        assert.equal(message.displayRuntime.version, 2)
+        assert.ok(message.displayRuntime.frames.some(frame => frame.placement === 'sidebar' && frame.panelId))
+        delete message.displayRuntime
+      }
+    }
+    assert.deepEqual(restored, original)
     await assertNativeStorage()
     report.nativeFormat.restart=true
   })
