@@ -1324,6 +1324,7 @@ public final class TavernService extends Service {
         env.put("ANDROID_DATA", "/data");
         env.put("LANG", "zh_CN.UTF-8");
         env.put("DSH_HOME", dsh.getPath());
+        env.put("DSH_PAPER_THEATER_DIR", new File(dsh, "paper-theater").getPath());
         env.put("DSH_TAVERN_CLI_HOME", dsh.getPath());
         env.put("DSH_TAVERN_RUNTIME_HOST", "cli");
         // 继承环境的子进程（如模板 worker 以外的 node 子进程）同样用自带证书库：Termux 的 CA 路径在 APK 里不存在。

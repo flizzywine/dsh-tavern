@@ -9,7 +9,7 @@ import path from 'node:path'
 // Never touches the installed dsh-tavern APK. One instrumentation run at a time
 // per emulator — parallel instrumented suites steal each other's foreground
 // windows and break visibility/animation assertions.
-export function runAndroidInstrumentation({ repo, tmp, serial, fixtureJava, fixtureClass, okMarker, extraArgs = {} }) {
+export function runAndroidInstrumentation({ repo, tmp, serial, fixtureJava, fixtureClass, okMarker, assets, extraArgs = {} }) {
   const sdk = process.env.ANDROID_HOME || path.join(os.homedir(), 'Android/Sdk')
   const jar = process.env.ANDROID_JAR || path.join(sdk, 'platforms/android-36/android.jar')
   const bt = process.env.BUILD_TOOLS || path.join(sdk, 'build-tools/36.0.0')
@@ -49,7 +49,7 @@ export function runAndroidInstrumentation({ repo, tmp, serial, fixtureJava, fixt
     <application><activity android:name="android.app.Activity" android:exported="true"/></application>
     <instrumentation android:name="${fixtureClass}" android:targetPackage="${pkg}"/>
   </manifest>`)
-  execFileSync(aapt2, ['link', '-o', apk, '-I', jar, '--manifest', manifest, '--min-sdk-version', '30'])
+  execFileSync(aapt2, ['link', '-o', apk, '-I', jar, '--manifest', manifest, '--min-sdk-version', '30', ...(assets ? ['-A', assets] : [])])
   execFileSync('zip', ['-q', apk, 'classes.dex'], { cwd: dexDir })
   const key = path.join(tmp, 'test.jks')
   execFileSync(path.join(path.dirname(java), 'keytool'), ['-genkeypair', '-alias', 'test', '-keyalg', 'RSA',

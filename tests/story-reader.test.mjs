@@ -183,10 +183,36 @@ test('只有本机主文档端口确认后才提供阅读入口，断开时撤�
   assert.deepEqual(messages, ['ready'])
   port.onmessage({ data: '{"type":"attached"}' })
   assert.equal(bridge.available(), true)
+  assert.equal(bridge.theater(), false)
+  port.onmessage({ data: '{"type":"attached","paperTheater":1}' })
+  assert.equal(bridge.theater(), true)
   bridge.listen(data => messages.push(data.type))
   port.onmessage({ data: '{"type":"off"}' })
   assert.equal(bridge.available(), false)
+  assert.equal(bridge.theater(), false)
   assert.deepEqual(messages, ['ready', 'close'])
+})
+
+test('纸上剧场入口与阅读器传递同一人物卡，正文标记保留为独立段落', browser, async t => {
+  const page = await setup(t)
+  const marker = '【火漆信｜故人的信｜沿石阶走。｜林屿】'
+  await page.evaluate(marker => {
+    window.liveTavernView = { getSnapshot: () => ({ view: { card: { name: '雾港', path: 'cards/雾港.json' } } }) }
+    window.useSessionCardField = (id, field) => liveTavernView.getSnapshot(id).view.card[field]
+    tavernNativeReader.manage('demo')
+    send('attached', { paperTheater: 1 })
+    tavernNativeReader.manage('demo')
+    render({ rows: [{ role: 'assistant', key: 'a', text: '开头。\n' + marker + '\n结尾。' }] })
+  }, marker)
+  await page.waitForFunction(() => floor.cardPath && floor.blocks.length)
+  const { floor, entries } = await page.evaluate(() => ({ floor, entries: packets.filter(p => p.type === 'paperTheater') }))
+  assert.equal(entries.length, 1)
+  for (const item of [floor, entries[0]]) {
+    assert.equal(item.cardPath, 'cards/雾港.json')
+    assert.equal(item.cardName, '雾港')
+    assert.equal(item.sessionId, 'demo')
+  }
+  assert.deepEqual(floor.blocks.map(b => b.text), ['开头。', marker, '结尾。'])
 })
 
 test('正文只发给原生分页器，保存旧格式位置，忽略上一楼迟到的排版', browser, async t => {
@@ -508,6 +534,7 @@ test('Android 实测分页、重排、控件命中与取消翻页', { skip: !pro
   try {
     runAndroidInstrumentation({
       repo: fileURLToPath(new URL('../', import.meta.url)), tmp, serial: process.env.DSH_ANDROID_TEST_SERIAL,
+      assets: fileURLToPath(new URL('../android/native/app/assets/', import.meta.url)),
       fixtureJava: fileURLToPath(new URL('fixtures/NativeStoryReaderTest.java', import.meta.url)),
       fixtureClass: 'io.github.flizzywine.dshtavern.bionic.NativeStoryReaderTest', okMarker: 'READER_OK'
     })

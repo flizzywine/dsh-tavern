@@ -34,6 +34,16 @@ function storyReaderBlocks(props, floor, projection, turn, latest, pluginMedia, 
     }
     if (!row) return blocks;
     function renderMarkdown(text, key) {
+        // Prose layout joins soft line breaks and can split a long letter at
+        // sentence boundaries. Keep each marker intact for the native parser.
+        if (tavernNativeReader.theater() && text.includes("【")) {
+            const parts = text.split(/^[ \t]*(【[^【】\r\n｜|]+[｜|][^【】\r\n]*】)[ \t]*\r?$/m);
+            if (parts.length > 1) return h(React.Fragment, { key }, parts.map((part, index) =>
+                index % 2 ? part : part.trim() && markdownPart(part, index)));
+        }
+        return markdownPart(text, key);
+    }
+    function markdownPart(text, key) {
         const segments = parseBubbles(layoutTavernProseText(text), row.streaming);
         return h(React.Fragment, { key }, galParagraphs([{ segments }]).map((line, i) => {
             const value = line.kind === "line" && line.name ? line.name + "：" + line.text : line.text;
@@ -185,6 +195,8 @@ function TavernStoryReaderFloor(props) {
 function TavernStoryReader(props) {
     const h = React.createElement;
     const { root, sessionId, rows, running, onClose } = props;
+    const cardPath = typeof useSessionCardField === "function" ? useSessionCardField(sessionId, "path") : "";
+    const cardName = typeof useSessionCardField === "function" ? useSessionCardField(sessionId, "name") : "";
     const prefsKey = "dsh.reader.style", positionKey = "dsh.reader.position." + sessionId;
     const prefsRef = React.useRef(null);
     if (prefsRef.current === null) prefsRef.current = storyReaderLoadPrefs(storyReaderRead(prefsKey));
@@ -285,7 +297,7 @@ function TavernStoryReader(props) {
         const anchorEntry = measuredRef.current.get(floor.key);
         const baseBlocks = anchorEntry?.blocks || [];
         const payload = {
-            type: "floor",
+            type: "floor", sessionId, cardPath, cardName,
             mode: currentMode,
             key: floor.key || "",
             visit,
@@ -561,7 +573,7 @@ function TavernStoryReader(props) {
             observer.disconnect();
             window.removeEventListener("resize", onResize);
         };
-    }, [ready, original, mode, windowFloors, visit, floor, latest, running, props.loading, props.from, props.historyError, props.failure]);
+    }, [ready, original, cardPath, cardName, mode, windowFloors, visit, floor, latest, running, props.loading, props.from, props.historyError, props.failure]);
 
     React.useLayoutEffect(() => {
         if (original) return;
@@ -597,7 +609,7 @@ function TavernStoryReader(props) {
 }
 
 const tavernNativeReader = (() => {
-    let port, active, serial = 0, ready = false;
+    let port, active, serial = 0, ready = false, theater = false;
     const listeners = new Set();
     function notify() { for (const listener of listeners) listener(); }
     function send(data) {
@@ -610,7 +622,7 @@ const tavernNativeReader = (() => {
         function detach() {
             port?.close();
             port = null;
-            ready = false;
+            ready = theater = false;
             active?.({ type: "close" });
             active = null;
             notify();
@@ -622,7 +634,7 @@ const tavernNativeReader = (() => {
             channel.onmessage = message => {
                 if (channel !== port) return;
                 const data = JSON.parse(message.data);
-                if (data.type === "attached") { ready = true; notify(); }
+                if (data.type === "attached") { ready = true; theater = data.paperTheater === 1; notify(); }
                 else if (data.type === "off") detach();
                 else if (ready) active?.(data, message);
             };
@@ -636,7 +648,17 @@ const tavernNativeReader = (() => {
         };
     }
     return {
-        install, send, available: () => ready,
+        install, send, available: () => ready, theater: () => theater,
+        manage(sessionId) {
+            if (!theater || !sessionId) return;
+            const card = liveTavernView.getSnapshot(sessionId)?.view?.card;
+            if (!card?.path) return;
+            const style = getComputedStyle(document.body);
+            send({ type: "paperTheater", sessionId, cardPath: card.path, cardName: card.name,
+                reduced: document.documentElement.dataset.dshMotion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches,
+                bg: style.backgroundColor, ink: style.color,
+                accent: style.getPropertyValue("--dsw-alias-brand-primary").trim() });
+        },
         subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
         listen(fn) {
             active = fn;

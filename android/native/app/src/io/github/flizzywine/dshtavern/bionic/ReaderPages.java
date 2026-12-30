@@ -20,6 +20,7 @@ final class ReaderPages {
     static final class Piece {
         final int paragraph, y, height, first;
         final String id;
+        PaperProp prop;
         final StaticLayout layout;
         final boolean player, divider;
 
@@ -62,6 +63,12 @@ final class ReaderPages {
 
     ReaderPages(JSONArray blocks, int width, int height, float scale, int size,
                 BookPaper theme, boolean serif, int spacing, boolean waiting) throws JSONException {
+        this(blocks, width, height, scale, size, theme, serif, spacing, waiting, null, null, null);
+    }
+
+    ReaderPages(JSONArray blocks, int width, int height, float scale, int size,
+                BookPaper theme, boolean serif, int spacing, boolean waiting,
+                PaperTheater catalog, String floor, android.view.View target) throws JSONException {
         this.theme = theme;
         this.width = width;
         this.height = theme.stream ? Integer.MAX_VALUE / 2 : height;
@@ -101,6 +108,22 @@ final class ReaderPages {
                 boolean input = block.optBoolean("player");
                 String value = block.getString("text");
                 String trimmed = value.trim();
+                if (!input && catalog != null && trimmed.startsWith("【")) {
+                    PaperProp prop = catalog.parse(trimmed, floor, paragraph, target);
+                    if (prop != null) {
+                        if (catalog.enabled && catalog.active(prop.item)) {
+                            int h = Math.max(1, prop.height(width, scale));
+                            if (!page.isEmpty() && y + h > this.height) next();
+                            h = Math.min(h, this.height - y);
+                            Piece piece = new Piece(paragraph, y, h, null, null, 0, false, false);
+                            piece.prop = prop;
+                            page.add(piece);
+                            y += h + gap;
+                            continue;
+                        }
+                        value = android.text.TextUtils.join("\n", prop.fields);
+                    }
+                }
                 boolean dialogue = theme.quiet && (block.optBoolean("dialogue")
                         || (trimmed.startsWith("“") && trimmed.endsWith("”"))
                         || (trimmed.startsWith("「") && trimmed.endsWith("」"))
@@ -193,6 +216,8 @@ final class ReaderPages {
             if (sameBlock(piece.id, id)) return piece.y;
             if (piece.paragraph < paragraph) {
                 result = piece.y;
+            } else if (piece.paragraph == paragraph && piece.prop != null) {
+                return piece.y;
             } else if (piece.paragraph == paragraph && piece.layout != null) {
                 int len = piece.layout.getText().length();
                 int safe = Math.max(0, Math.min(len, offset));
@@ -217,7 +242,7 @@ final class ReaderPages {
             for (Piece piece : pages.get(i)) {
                 if (sameBlock(piece.id, id)) return i;
                 if (piece.paragraph < paragraph || (piece.paragraph == paragraph
-                        && piece.layout != null && piece.offset() <= offset)) result = i;
+                        && (piece.layout != null || piece.prop != null) && piece.offset() <= offset)) result = i;
             }
         }
         return result;

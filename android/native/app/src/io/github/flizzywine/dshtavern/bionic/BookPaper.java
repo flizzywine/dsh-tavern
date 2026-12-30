@@ -173,6 +173,13 @@ final class BookPaper {
     }
 
     void drawPiece(Canvas canvas, ReaderPages.Piece piece, int width, int height) {
+        if (piece.prop != null) {
+            canvas.save();
+            canvas.translate(0, piece.y);
+            piece.prop.draw(canvas, width, piece.height, ink);
+            canvas.restore();
+            return;
+        }
         if (piece.layout == null) return;
         brush.setShader(null);
         brush.setStyle(Paint.Style.FILL);

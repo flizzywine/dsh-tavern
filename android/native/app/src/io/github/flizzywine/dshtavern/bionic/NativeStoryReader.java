@@ -130,9 +130,10 @@ final class NativeStoryReader extends FrameLayout {
         @Override void receive(String type, JSONObject data) throws JSONException {
             if ("ready".equals(type)) {
                 attached = true;
-                post(new JSONObject().put("type", "attached"));
+                post(new JSONObject().put("type", "attached").put("paperTheater", 1));
             } else if (attached) {
                 switch (type) {
+                    case "paperTheater": bindTheater(data, true); break;
                     case "floor": update(data); break;
                     case "directory":
                         if (floor != null && controls != null) controls.entries(data);
@@ -504,6 +505,7 @@ final class NativeStoryReader extends FrameLayout {
             }
         }
         floor = data;
+        bindTheater(data, false);
         request = data.getInt("request");
         original = false;
         applyTheme(Color.luminance(color(data.optString("bg"), Color.WHITE)) < .5f, mode);
@@ -547,7 +549,8 @@ final class NativeStoryReader extends FrameLayout {
                 }
                 paginateStream(width, height);
             } else {
-                book = new ReaderPages(floor.getJSONArray("blocks"), width, height, scale, size, theme, serif, spacing, floor.optBoolean("waiting"));
+                book = new ReaderPages(floor.getJSONArray("blocks"), width, height, scale, size, theme, serif, spacing, floor.optBoolean("waiting"),
+                        theater, propScope(floor), paper);
                 page = book.locate(mark);
                 if (mark == null || !mark.has("paragraph")) mark = book.bookmark(page);
                 display();
@@ -576,7 +579,8 @@ final class NativeStoryReader extends FrameLayout {
             JSONArray blocks = entry.optJSONArray("blocks");
             if (blocks == null) blocks = new JSONArray();
             boolean waiting = entry.optBoolean("waiting");
-            ReaderPages pages = new ReaderPages(blocks, width, height, scale, size, theme, serif, spacing, waiting);
+            ReaderPages pages = new ReaderPages(blocks, width, height, scale, size, theme, serif, spacing, waiting,
+                    theater, propScope(entry), paper);
             int contentH = pages.contentHeight();
             int floorH = i == array.length() - 1 ? Math.max(contentH + dp(48), height) : contentH;
             String key = entry.optString("key");
@@ -584,6 +588,8 @@ final class NativeStoryReader extends FrameLayout {
             int floorNo = parseFloorNo(entry.optInt("floorNo"), label);
             if (label.isEmpty()) label = floorNo > 0 ? "第 " + floorNo + " 楼" : "最新";
             JSONObject rawCopy = new JSONObject(entry.toString());
+            for (String field : new String[]{"sessionId", "cardPath", "cardName", "ink", "accent"})
+                rawCopy.put(field, floor.opt(field));
             if (!rawCopy.has("viewport")) rawCopy.put("viewport", floor.optInt("viewport"));
             if (!rawCopy.has("visit")) rawCopy.put("visit", floor.optInt("visit"));
             if (!rawCopy.has("directory")) rawCopy.put("directory", floor.optBoolean("directory"));
@@ -809,7 +815,111 @@ final class NativeStoryReader extends FrameLayout {
         return super.dispatchTouchEvent(e);
     }
 
+    private PaperTheater theater;
+    private String theaterPath = "";
+    private PaperManager manager;
+    private JSONObject pendingManager;
+
+    private String propScope(JSONObject entry) {
+        return floor.optString("sessionId") + "\n" + entry.optString("key");
+    }
+
+    private void bindTheater(JSONObject data, boolean open) {
+        String path = data.isNull("cardPath") ? "" : data.optString("cardPath");
+        if (open) pendingManager = data;
+        if (path.equals(theaterPath)) {
+            if (theater != null) theater.reduced = data.optBoolean("reduced");
+            if (open && theater != null) manageTheater(data);
+            return;
+        }
+        theaterPath = path;
+        theater = null;
+        if (manager != null) manager.dismiss();
+        if (!open) pendingManager = null;
+        if (path.isEmpty()) return;
+        Activity activity = (Activity) getContext();
+        PaperTheater.IO.execute(() -> {
+            try {
+                PaperTheater loaded = new PaperTheater(activity, path);
+                activity.runOnUiThread(() -> {
+                    if (!path.equals(theaterPath) || activity.isDestroyed()) return;
+                    anchorTheaterChange();
+                    theater = loaded;
+                    loaded.reduced = data.optBoolean("reduced");
+                    if (pendingManager != null) manageTheater(pendingManager);
+                    if (floor != null && !original) schedule();
+                    if (controls != null && controls.showingSettings()) controls.settings(false);
+                });
+            } catch (Exception error) {
+                activity.runOnUiThread(() -> {
+                    if (!path.equals(theaterPath)) return;
+                    theaterPath = "";
+                    pendingManager = null;
+                    android.widget.Toast.makeText(activity, "无法读取纸上剧场配置", android.widget.Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
+    }
+
+    String theaterSummary() { return theater == null ? null : theater.summary(); }
+
+    void manageTheater() {
+        controls.dismiss();
+        manageTheater(floor);
+    }
+
+    private void manageTheater(JSONObject data) {
+        pendingManager = null;
+        if (theater == null || manager != null) return;
+        PaperTheater current = theater;
+        int before = current.revision;
+        manager = new PaperManager(current, data);
+        manager.setOnDismissListener(dialog -> {
+            manager = null;
+            if (floor != null && current == theater && before != current.revision) {
+                anchorTheaterChange();
+                schedule();
+            }
+        });
+        manager.show();
+    }
+
+    private void anchorTheaterChange() {
+        if (!"stream".equals(mode) || streamFloors.isEmpty()) return;
+        try {
+            mark = currentStreamBookmark();
+            streamAnchorByMark = true;
+        } catch (JSONException ignored) {}
+    }
+
+    void receiveImage(android.net.Uri uri) {
+        if (manager != null) manager.receiveImage(uri);
+    }
+
     private final class Paper extends View {
+        private boolean openProp(float x, float y) {
+            if (x < margin || x >= getWidth() - margin) return false;
+            y -= dp(8);
+            if (theme.stream) {
+                for (StreamFloor sf : streamFloors) {
+                    float local = y + streamScrollY - sf.top;
+                    if (local >= 0 && local < sf.height) return openPiece(sf.pages.pages.get(0), local);
+                }
+                return false;
+            }
+            return book != null && openPiece(book.pages.get(page), y);
+        }
+
+        private boolean openPiece(List<ReaderPages.Piece> pieces, float local) {
+            for (ReaderPages.Piece piece : pieces) {
+                if (piece.prop != null && local >= piece.y && local < piece.y + piece.height) {
+                    piece.prop.open();
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
         private final int minFling = ViewConfiguration.get(getContext()).getScaledMinimumFlingVelocity();
         private final int maxFling = ViewConfiguration.get(getContext()).getScaledMaximumFlingVelocity();
@@ -829,6 +939,7 @@ final class NativeStoryReader extends FrameLayout {
         String description() {
             StringBuilder text = new StringBuilder(running).append('\n');
             for (ReaderPages.Piece p : book.pages.get(page)) {
+                if (p.prop != null) text.append(p.prop.description()).append('\n');
                 if (p.layout == null) continue;
                 int end = p.layout.getLineForVertical(p.layout.getLineTop(p.first) + p.height - 1);
                 text.append(p.layout.getText(), p.offset(), p.layout.getLineEnd(end)).append('\n');
@@ -843,10 +954,10 @@ final class NativeStoryReader extends FrameLayout {
             for (StreamFloor sf : streamFloors) {
                 if (sf.top + sf.height < streamScrollY || sf.top > streamScrollY + viewH) continue;
                 for (ReaderPages.Piece p : sf.pages.pages.get(0)) {
-                    if (p.layout == null) continue;
                     int top = sf.top + p.y, bottom = top + p.height;
                     if (bottom <= streamScrollY || top >= streamScrollY + viewH) continue;
-                    text.append(p.layout.getText()).append('\n');
+                    if (p.prop != null) text.append(p.prop.description()).append('\n');
+                    if (p.layout != null) text.append(p.layout.getText()).append('\n');
                 }
             }
             return text.toString();
@@ -1038,7 +1149,7 @@ final class NativeStoryReader extends FrameLayout {
                             displayStream(true);
                         }
                     } else if (Math.abs(e.getY() - y) <= slop && Math.abs(e.getX() - x) <= slop) {
-                        performClick();
+                        if (!openProp(x, y)) performClick();
                     }
                     if (velocity != null) {
                         velocity.recycle();
@@ -1086,6 +1197,7 @@ final class NativeStoryReader extends FrameLayout {
                                 && (dx < 0 || canGoBack());
                         turn(change ? (dx < 0 ? 1 : -1) : 0);
                     } else if (Math.abs(dy) <= slop) {
+                        if (openProp(x, y)) break;
                         if (!immersive && !theme.quiet && !theme.stream && y < dp(8) + book.header(page)) directory();
                         else if (x < getWidth() * .32f) turn(-1);
                         else if (x > getWidth() * .68f) turn(1);

@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "enabled": false,
+  "selected": [
+    "coast-etch",
+    "lighthouse-night",
+    "wax-letter",
+    "postcard",
+    "ferry-ticket",
+    "chapter-rule"
+  ],
+  "packs": [
+    {
+      "id": "harbor",
+      "name": "雾港手记",
+      "desc": "海岸版画、灯塔夜景、火漆信封、明信片与旧船票。",
+      "enabled": true
+    },
+    {
+      "id": "paper",
+      "name": "基础组件",
+      "desc": "适合大多数故事的便签、老照片和章节分隔线。",
+      "enabled": true
+    },
+    {
+      "id": "custom",
+      "name": "本卡自建",
+      "desc": "在本卡内新建的图片或互动组件。",
+      "enabled": true
+    }
+  ],
+  "art": [
+    {
+      "id": "lighthouse",
+      "name": "北岸灯塔",
+      "aliases": [
+        "灯塔",
+        "海岸",
+        "北岸"
+      ]
+    },
+    {
+      "id": "pier",
+      "name": "雾港渡口",
+      "aliases": [
+        "渡口",
+        "栈桥",
+        "雾港"
+      ]
+    },
+    {
+      "id": "bookshop",
+      "name": "海边书店",
+      "aliases": [
+        "书店",
+        "小店",
+        "木屋"
+      ]
+    },
+    {
+      "id": "rain",
+      "name": "雨夜车窗",
+      "aliases": [
+        "雨夜",
+        "车窗",
+        "窗外"
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "coast-etch",
+      "packId": "harbor",
+      "kind": "scene",
+      "name": "海岸版画",
+      "trigger": "海岸版画",
+      "aliases": [
+        "版画",
+        "蚀刻"
+      ],
+      "syntax": "【海岸版画｜画面】",
+      "desc": "复古铜版画风格的章节插图，可复用北岸灯塔、雾港渡口、海边书店。",
+      "artId": "lighthouse",
+      "mode": 0,
+      "template": "scene",
+      "reusableArt": true,
+      "defaults": [
+        "北岸灯塔"
+      ],
+      "note": "适合章节开场、回忆转场或地点首次出现。"
+    },
+    {
+      "id": "lighthouse-night",
+      "packId": "harbor",
+      "kind": "scene",
+      "name": "灯塔夜景",
+      "trigger": "灯塔夜景",
+      "aliases": [
+        "夜景",
+        "灯塔"
+      ],
+      "syntax": "【灯塔夜景｜画面】",
+      "desc": "星空、海浪与缓缓扫过的灯塔光束，营造夜晚海边的沉浸氛围。",
+      "artId": "lighthouse",
+      "mode": 1,
+      "template": "scene",
+      "reusableArt": true,
+      "defaults": [
+        "北岸灯塔"
+      ],
+      "note": "适合黄昏入夜、远望港口或剧情高潮前奏。"
+    },
+    {
+      "id": "coast-color",
+      "packId": "harbor",
+      "kind": "scene",
+      "name": "彩色海岸",
+      "trigger": "彩色海岸",
+      "aliases": [
+        "水彩海岸",
+        "晴海"
+      ],
+      "syntax": "【彩色海岸｜画面】",
+      "desc": "暖色调水彩风景，与版画、夜景共享同一套地标几何结构。",
+      "artId": "lighthouse",
+      "mode": 2,
+      "template": "scene",
+      "reusableArt": true,
+      "defaults": [
+        "北岸灯塔"
+      ],
+      "note": "适合白日晴朗、雨后放晴或温和尾声。"
+    },
+    {
+      "id": "wax-letter",
+      "packId": "harbor",
+      "kind": "prop",
+      "name": "火漆信封",
+      "trigger": "火漆信",
+      "aliases": [
+        "信封",
+        "来信"
+      ],
+      "syntax": "【火漆信｜标题｜信件正文｜落款】",
+      "desc": "带暗红封蜡与燕鸥印章的可拆阅信封，点击展开信纸阅读正文。",
+      "artId": "lighthouse",
+      "mode": 0,
+      "template": "letter",
+      "reusableArt": false,
+      "defaults": [
+        "一封未署名的信",
+        "等灯塔第三次亮起，沿石阶往下走。别忘了带上那把钥匙。",
+        "八月十七日 · 北岸"
+      ],
+      "note": "用于角色递交信件、神秘留言或旧档案。"
+    },
+    {
+      "id": "postcard",
+      "packId": "harbor",
+      "kind": "prop",
+      "name": "互动明信片",
+      "trigger": "明信片",
+      "aliases": [
+        "风景明信片"
+      ],
+      "syntax": "【明信片｜画面｜留言｜署名】",
+      "desc": "正面为对应风景、邮票与邮戳，点击 3D 翻面阅读背面手写留言。",
+      "artId": "lighthouse",
+      "mode": 2,
+      "template": "postcard",
+      "reusableArt": true,
+      "defaults": [
+        "北岸灯塔",
+        "这里的海和你说的一样蓝。退潮之前，我会在渡口等你。",
+        "林屿 · 寄自雾港"
+      ],
+      "note": "可复用北岸灯塔、雾港渡口、海边书店作为正面插画。"
+    },
+    {
+      "id": "ferry-ticket",
+      "packId": "harbor",
+      "kind": "paper",
+      "name": "旧渡轮船票",
+      "trigger": "船票",
+      "aliases": [
+        "车票",
+        "渡轮票"
+      ],
+      "syntax": "【船票｜出发地｜目的地｜时间】",
+      "desc": "带半圆撕口与复古编号的旧船票，点击可盖上「已检票」印章。",
+      "artId": "pier",
+      "mode": 0,
+      "template": "ticket",
+      "reusableArt": false,
+      "defaults": [
+        "雾港渡口",
+        "北岸灯塔",
+        "18:42"
+      ],
+      "note": "用于旅程启程、时间线索或道具收集。"
+    },
+    {
+      "id": "sticky-note",
+      "packId": "paper",
+      "kind": "paper",
+      "name": "手写便签",
+      "trigger": "便签",
+      "aliases": [
+        "纸条",
+        "留言条"
+      ],
+      "syntax": "【便签｜正文｜署名】",
+      "desc": "半透明胶带贴合的横线便签纸，适合短小的日常线索与叮嘱。",
+      "artId": "bookshop",
+      "mode": 2,
+      "template": "note",
+      "reusableArt": false,
+      "defaults": [
+        "柜台下面留着热柠檬茶，回来记得把门铃挂回原位。",
+        "店主"
+      ],
+      "note": "适合日常对话、室内留字与备忘线索。"
+    },
+    {
+      "id": "polaroid",
+      "packId": "paper",
+      "kind": "paper",
+      "name": "老照片",
+      "trigger": "拍立得",
+      "aliases": [
+        "照片",
+        "旧照"
+      ],
+      "syntax": "【拍立得｜画面｜题字｜日期】",
+      "desc": "白色拍立得相框搭配复古色调画面、题字与日期。",
+      "artId": "bookshop",
+      "mode": 2,
+      "template": "polaroid",
+      "reusableArt": true,
+      "defaults": [
+        "海边书店",
+        "那年夏天我们在门廊下躲雨",
+        "2016.08.17"
+      ],
+      "note": "适合回忆杀、合影留念或旧物翻检。"
+    },
+    {
+      "id": "chapter-rule",
+      "packId": "paper",
+      "kind": "decor",
+      "name": "星辰分隔",
+      "trigger": "章节分隔",
+      "aliases": [
+        "分隔",
+        "星辰分隔"
+      ],
+      "syntax": "【章节分隔｜文字】",
+      "desc": "双侧渐隐细线与四角星徽章，用来切分时间跳跃或场景转场。",
+      "artId": "lighthouse",
+      "mode": 0,
+      "template": "divider",
+      "reusableArt": false,
+      "defaults": [
+        "退潮之前"
+      ],
+      "note": "插入段落之间，不打断连续阅读节奏。"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "ch12",
+      "title": "第十二楼 · 退潮之前",
+      "shortTitle": "退潮之前",
+      "meta": "第 12 楼 · 18:42",
+      "text": "【灯塔夜景｜北岸灯塔】\n\n雾散了，灯塔在暮色里亮起。光束扫过栈桥，我看见一个熟悉的背影。\n\n“你迟到了整整十年。”\n\n林屿转过身，把一封信递到我手里。信封微微发潮，暗红的封蜡上印着一只展翅的燕鸥。\n\n【火漆信｜一封未署名的信｜等灯塔第三次亮起，沿石阶往下走。别忘了带上那把钥匙。｜八月十七日 · 北岸】\n\n我认得那枚印章。父亲出海的那天早上，它还搁在书桌左边的抽屉里。\n\n【章节分隔｜退潮之前】\n\n风里带着盐味。林屿又从大衣口袋里抽出一张边角泛黄的明信片。\n\n【明信片｜北岸灯塔｜这里的海和你说的一样蓝。如果你还记得那把钥匙，就在退潮前来找我。｜林屿 · 寄自雾港】"
+    },
+    {
+      "id": "ch11",
+      "title": "第十一楼 · 雾中渡口",
+      "shortTitle": "雾中渡口",
+      "meta": "第 11 楼 · 17:26",
+      "text": "【海岸版画｜雾港渡口】\n\n渡口的钟慢了七分钟。卖票的小窗里，老人正把一叠蓝色的船票扎起来，腕上的银链碰着玻璃。\n\n“今天没有船了。你也要去找那个守灯人吗？”\n\n【船票｜雾港渡口｜北岸灯塔｜18:42】\n\n他将一张打过孔的旧船票推到窗沿上，又指了指柜台旁的木质便签架。\n\n【便签｜沿旧栈桥走到尽头，潮水退下去时会露出石阶。｜守口老人】\n\n窗外细雨未停，远处港口亮起一盏孤灯。"
+    },
+    {
+      "id": "sandbox",
+      "title": "自定义试写 · 海边书店",
+      "shortTitle": "自定义试写",
+      "meta": "试写沙盒",
+      "text": "【章节分隔｜十年前的夏天】\n\n门后响起一串清脆的铃声。扑面而来的是纸张、木头和柑橘混在一起的味道。\n\n【拍立得｜海边书店｜十年前躲雨的午后｜2016.08.17】\n\n“还记得这张照片吗？”林屿指着橱窗上的明信片。\n\n【明信片｜海边书店｜把灯留到最后一个人走。｜书店店主】\n\n柜台边压着一封新寄来的信。试着编辑上面的正文，或点击触发词插入刚新建的组件。"
+    }
+  ]
+}

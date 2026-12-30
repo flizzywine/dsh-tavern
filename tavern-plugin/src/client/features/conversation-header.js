@@ -90,6 +90,8 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             const display = mobile ? "icon" : configuredDisplay;
             const items = header.items;
             const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
+            const theaterId = "dsh-tavern:paper-theater";
+            const theaterCard = typeof useSessionCardField === "function" ? useSessionCardField(items.includes(theaterId) && tavernNativeReader.theater() ? owner : "", "path") : "";
             const [folded, setFolded] = React.useState([]);
             // 手机上最多保留几个快捷入口（按标题行宽实测，见下方 effect）。
             const [mobileLimit, setMobileLimit] = React.useState(TAVERN_HEADER_MOBILE_LIMIT);
@@ -107,7 +109,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 catalog.forEach(entry => map.set(entry.id, entry));
                 return map;
             }, [catalog]);
-            const visible = items.filter(id => id === "dsh-tavern:status" || id === "header:export" || entries.has(id) || !catalog.length);
+            const visible = items.filter(id => id === theaterId ? !!theaterCard : id === "dsh-tavern:status" || id === "header:export" || entries.has(id) || !catalog.length);
             // 手机端只要顶栏存在「导出/⋯」入口且其支持合并，就把折叠的快捷入口与「顶栏设置…」统一并入 ⋯，
             // 彻底消除顶栏同时出现 ⋯ 和 ⋮ 两个“更多”按钮的问题；移除导出时再回退显示 ⋮ 兜底。
             const mergeMoreInExport = Boolean(mobile && visible.includes("header:export") && ExportAction && ExportAction.supportsMobileHeaderMerge === true);
@@ -235,6 +237,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 if (id === "dsh-tavern:status") { props.openStatus(owner); return; }
                 // 世界书按钮弹出快捷面板（「完整」再进右侧栏世界书库）。
                 if (id === "dsh-tavern:worldbooks" && node) { openWorldbooks(node, owner); return; }
+                if (id === theaterId) { tavernNativeReader.manage(owner); return; }
                 openPage(props.ctx, id, owner);
             }
             return { host, display, mobile, mobileLimit, mergeMoreInExport, items, visible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate };

@@ -408,6 +408,14 @@ final class BookControls {
                 choice(effects, names[i], style.equals(host.style), () -> host.style = style);
             }
         }
+        String summary = host.theaterSummary();
+        if (summary != null) {
+            LinearLayout theater = row(sheet, 48);
+            TextView label = button(theater, "纸上剧场", 0, host::manageTheater);
+            label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            label.setTextColor(theme.ink);
+            button(theater, summary + "   ›", 110, host::manageTheater).setTextColor(theme.accent);
+        }
         LinearLayout full = row(sheet, 50);
         TextView action = button(full, "全屏阅读", 0, () -> host.immersive(true));
         action.setTextColor(theme.accent);

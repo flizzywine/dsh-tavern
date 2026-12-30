@@ -2494,6 +2494,11 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PaperManager.PICK_IMAGE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && root.reader != null)
+                root.reader.receiveImage(data.getData());
+            return;
+        }
         if (requestCode == SAVE_RESCUE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 copyRescueTo(data.getData());

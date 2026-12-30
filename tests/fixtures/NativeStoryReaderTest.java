@@ -78,7 +78,97 @@ public final class NativeStoryReaderTest extends Instrumentation {
         return false;
     }
 
+    private static void collectInputs(View view, ArrayList<android.widget.EditText> fields) {
+        if (view instanceof android.widget.EditText) fields.add((android.widget.EditText) view);
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) collectInputs(group.getChildAt(i), fields);
+        }
+    }
+
+    private static TextView byText(View root, String label) {
+        ArrayList<View> views = new ArrayList<>();
+        root.findViewsWithText(views, label, View.FIND_VIEWS_WITH_TEXT);
+        for (View v : views) {
+            if (v instanceof TextView && label.contentEquals(((TextView) v).getText())) return (TextView) v;
+        }
+        throw new AssertionError("missing text: " + label);
+    }
+
+    private static void theater(Activity activity) throws Exception {
+        PaperTheater catalog = new PaperTheater(activity, "雾港.json");
+        check(!catalog.enabled && catalog.prompt().isEmpty(), "theater must opt in per card");
+        catalog.enabled = true;
+        check(catalog.prompt().contains("【火漆信｜标题｜信件正文｜落款】")
+                && !catalog.prompt().contains("【便签｜"), "prompt must match selected components");
+        PaperManager manager = new PaperManager(catalog, new JSONObject().put("cardName", "雾港"));
+        manager.show();
+        try {
+            View window = manager.getWindow().getDecorView();
+            check(findByDesc(window, "启用纸上剧场") != null, "manager missing master switch");
+            byText(window, "预览").performClick();
+            check(findByDesc(window, "火漆信封 · 一封未署名的信") != null, "preview did not render letter");
+            manager.onBackPressed();
+            check(findByDesc(window, "启用纸上剧场") != null, "back did not restore manager");
+            byText(window, "＋  新建组件").performClick();
+            byText(window, "火漆信封").performClick();
+            ArrayList<android.widget.EditText> fields = new ArrayList<>();
+            collectInputs(window, fields);
+            fields.get(0).setText("港口密函");
+            byText(window, "保存").performClick();
+            check(catalog.prompt().contains("【港口密函｜标题｜信件正文｜落款】"), "custom template missing");
+            ((View) byText(window, "港口密函").getParent()).performClick();
+            byText(window, "港口密函").setText("未送达的信");
+            fields.clear();
+            collectInputs(window, fields);
+            fields.get(1).setText("密函");
+            byText(window, "保存").performClick();
+            check(catalog.prompt().contains("【密函｜") && !catalog.prompt().contains("【港口密函｜")
+                    && catalog.lookup("密函") == catalog.lookup("港口密函"), "trigger rename broke history");
+            PaperTheater.IO.submit(() -> {}).get(3, java.util.concurrent.TimeUnit.SECONDS);
+            PaperTheater restored = new PaperTheater(activity, catalog.path);
+            check(restored.prompt().equals(catalog.prompt()) && restored.data.getString("prompt").equals(catalog.prompt()),
+                    "restored selection and published prompt disagree");
+            check(!new PaperTheater(activity, "另一张卡.json").enabled, "settings leaked to another card");
+        } finally {
+            manager.dismiss();
+        }
+        View target = new View(activity);
+        for (JSONObject item : catalog.items) {
+            PaperProp sample = catalog.parse(PaperTheater.sample(item), null, 0, target);
+            check(sample != null && sample.item == item && sample.key == null, "preview must not affect saved state");
+            Bitmap tile = Bitmap.createBitmap(360, sample.height(360, 1), Bitmap.Config.ARGB_8888);
+            sample.draw(new Canvas(tile), 360, tile.getHeight(), 0xff112233);
+            check(leftPixel(tile, 0, tile.getHeight()) >= 0, "empty artwork " + item);
+            tile.recycle();
+        }
+        check(catalog.parse("【未知｜正文】", null, 0, target) == null
+                && catalog.parse("【火漆信｜未写完】", null, 0, target) == null, "malformed marker consumed");
+        String letter = "【来信｜故人的信｜" + "别忘了那把钥匙。".repeat(180) + "｜林屿】";
+        JSONArray blocks = new JSONArray()
+                .put(new JSONObject().put("paragraph", 0).put("player", true).put("text", "推开书店大门。"))
+                .put(new JSONObject().put("paragraph", 1).put("text", letter))
+                .put(new JSONObject().put("paragraph", 2).put("text", "天亮了。"));
+        BookPaper stream = new BookPaper(activity, false, "stream");
+        ReaderPages pages = new ReaderPages(blocks, 360, 540, 1, 17, stream, false, 1, false, catalog, "s1/f1", target);
+        ReaderPages.Piece prop = pages.pages.get(0).get(1);
+        check(prop.prop != null && prop.height == 88, "long letter changed inline height");
+        JSONObject mark = pages.bookmarkAtY(prop.y + 15);
+        check(pages.locateY(mark) == prop.y, "stream jumped over prop");
+        check(!prop.prop.key.equals(catalog.parse(letter, "s2/f1", 1, target).key), "state leaked across games");
+        BookPaper theme = new BookPaper(activity, false, "book");
+        ReaderPages book = new ReaderPages(blocks, 360, 200, 1, 17, theme, false, 1, false, catalog, "s1/f1", target);
+        check(book.locate(mark) == 1 && book.pages.get(1).get(0).prop != null, "lost prop switching to book");
+        catalog.pack(prop.prop.item).put("enabled", false);
+        check(!catalog.prompt().contains("火漆信"), "disabled pack still prompted");
+        ReaderPages plain = new ReaderPages(blocks, 360, 540, 1, 17, stream, false, 1, false, catalog, "s1/f1", target);
+        ReaderPages.Piece readable = plain.pages.get(0).get(1);
+        check(plain.locateY(mark) == readable.y && readable.layout.getText().toString().endsWith("别忘了那把钥匙。\n林屿"),
+                "disabled pack lost its letter or position");
+    }
+
     private static void exercise(Activity activity) throws Exception {
+        theater(activity);
         BookPaper theme = new BookPaper(activity, false, "book");
         check(BookPaper.heading(12).equals("第十二楼") && BookPaper.heading(101).equals("第一百零一楼")
                 && BookPaper.heading(1007).equals("第一千零七楼"), "real floor number");
