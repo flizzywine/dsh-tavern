@@ -3420,10 +3420,9 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     background-repeat: no-repeat;
     background-origin: border-box;
   }
-  /* 新宿主的侧栏在 frame 内排版；仅全屏面板脱离外壳时单独补安全区。
-     底部工作台已有键盘补偿，不能再次把它的 portal 缩成 visualViewport。 */
+  /* 新宿主的侧栏在 frame 内排版（frame 已有顶部安全区），仅补左右与底部安全区，避免顶部叠加多层空白。 */
   body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] {
-    padding-top: var(--dsh-play-top-inset);
+    padding-top: 0;
     padding-left: var(--dsh-safe-left);
     padding-right: var(--dsh-safe-right);
     padding-bottom: var(--dsh-safe-bottom);
@@ -4112,8 +4111,8 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-update-status[dat
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock] {
     --dsh-ui-tab-edge: clamp(44px, 12.5vw, 48px);
     display: flex; align-items: center; flex-wrap: nowrap; box-sizing: border-box;
-    height: calc(56px + var(--dsh-safe-top, 0px)) !important; min-height: 56px; margin: 0; gap: 0;
-    padding: calc(4px + var(--dsh-safe-top, 0px)) 4px 4px !important;
+    height: 56px !important; min-height: 56px; margin: 0; gap: 0;
+    padding: 4px !important;
     position: relative; overflow: visible !important;
     border: 0; box-shadow: inset 0 -1px var(--dsw-alias-border-l2);
   }

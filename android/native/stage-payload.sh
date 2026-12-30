@@ -38,6 +38,118 @@ rm -rf "$NM/node-pty/prebuilds" "$NM/@deepseek-ai/libreoffice-kit/frame-forwardi
 # Termux 包里与运行无关的部分。
 rm -rf "$STAGE/usr/include" "$STAGE/usr/share/doc" "$STAGE/usr/share/man" "$STAGE/usr/lib/node_modules/npm" "$STAGE/usr/lib/node_modules/corepack" "$STAGE/usr/lib/cmake" "$STAGE/usr/lib/pkgconfig"
 
+# 1a) 移动端瘦身裁剪（第一 + 二档）：
+#     - 去重 runtime/@deepseek-ai/*/node_modules/zod（68 份相同副本 → 1 份共享 + 相对软链接）
+#     - 清理全包 *.map / *.d.ts / zod 源码与测试
+#     - 移除废弃 dsh-dream-skin/fonts 与重复的 profile-data/cache/fonts（保留 font-assets.js 按需下载能力）
+#     - 移除误打入的编译期依赖（typescript / rolldown）与已打包源码树（tavern-plugin/src、dsh-better-sidebar/src）
+#     - 裁剪手机酒馆不加载的桌面/办公/实验 DSH 包（libreoffice-kit-wasm、documentpreview PDF/Excel、dsh-experimental-*、cua 等）
+python3 - "$STAGE" "$H" "$NM" <<'PRUNEPY'
+import json, os, shutil, sys
+
+stage, home_dsh, rt_nm = sys.argv[1], sys.argv[2], sys.argv[3]
+
+def rm(p):
+    if os.path.islink(p) or os.path.isfile(p):
+        try: os.unlink(p)
+        except OSError: pass
+    elif os.path.isdir(p):
+        shutil.rmtree(p, ignore_errors=True)
+
+# 1) Deduplicate nested @deepseek-ai/*/node_modules/zod -> shared ../.zod-<ver> symlink
+ds_dir = os.path.join(rt_nm, '@deepseek-ai')
+zod_shared = {}
+if os.path.isdir(ds_dir):
+    for pkg in sorted(os.listdir(ds_dir)):
+        zod_dir = os.path.join(ds_dir, pkg, 'node_modules', 'zod')
+        if not os.path.isdir(zod_dir) or os.path.islink(zod_dir):
+            continue
+        pj = os.path.join(zod_dir, 'package.json')
+        try:
+            ver = json.load(open(pj, encoding='utf-8')).get('version', 'unknown')
+        except Exception:
+            continue
+        if ver not in zod_shared:
+            target = os.path.join(rt_nm, f'.zod-{ver}')
+            rm(target)
+            shutil.move(zod_dir, target)
+            zod_shared[ver] = f'.zod-{ver}'
+        else:
+            rm(zod_dir)
+        os.symlink(f'../../../{zod_shared[ver]}', zod_dir)
+
+# 2) Prune obsolete dream-skin fonts + duplicate seeded font cache (keep font-assets.js for on-demand download)
+rm(os.path.join(stage, 'src/tavern-plugin/packages/dsh-dream-skin/fonts'))
+rm(os.path.join(home_dsh, 'profile-data/tavern/data/cache/fonts'))
+
+# 3) Prune build-time dev deps and already-bundled source trees
+for rel in (
+    'src/tavern-plugin/node_modules/typescript',
+    'src/tavern-plugin/node_modules/@rolldown',
+    'src/tavern-plugin/node_modules/rolldown',
+):
+    rm(os.path.join(stage, rel))
+tp_pnpm = os.path.join(stage, 'src/tavern-plugin/node_modules/.pnpm')
+if os.path.isdir(tp_pnpm):
+    for entry in os.listdir(tp_pnpm):
+        if entry.startswith(('typescript@', '@rolldown+', 'rolldown@')):
+            rm(os.path.join(tp_pnpm, entry))
+rm(os.path.join(home_dsh, 'profiles/tavern/node_modules/dsh-better-sidebar/src'))
+
+# 4) Prune unused desktop/office/experimental DSH packages in runtime
+lo_wasm = os.path.join(ds_dir, 'libreoffice-kit-wasm')
+if os.path.isdir(lo_wasm):
+    for entry in os.listdir(lo_wasm):
+        if entry != 'package.json':
+            rm(os.path.join(lo_wasm, entry))
+doc_prev = os.path.join(ds_dir, 'dsh-client-ui-sidebar-documentpreview/lib')
+if os.path.isdir(doc_prev):
+    for fname in ('client.pdf.js', 'client.excel.js'):
+        rm(os.path.join(doc_prev, fname))
+unreachable_exact = {
+    'dsh-cua', 'dsh-cua-bundle', 'dsh-deepseek-chat-import', 'dsh-tmux-context',
+    'dsh-action-cards', 'dsh-creation-recommendations', 'dsh-plugin-recommendations',
+    'dsh-personalized-recommendations',
+}
+if os.path.isdir(ds_dir):
+    for pkg in os.listdir(ds_dir):
+        if pkg.startswith('dsh-experimental-') or pkg in unreachable_exact:
+            rm(os.path.join(ds_dir, pkg))
+for unused_rt in ('node-pty', 'fontkit'):
+    p = os.path.join(rt_nm, unused_rt)
+    if os.path.isdir(p):
+        for entry in os.listdir(p):
+            if entry != 'package.json':
+                rm(os.path.join(p, entry))
+
+# 5) Strip *.map, *.d.ts/.d.mts/.d.cts, test dirs, and TS src/ in compiled SDKs
+strip_roots = (
+    rt_nm,
+    os.path.join(home_dsh, 'profiles/tavern/node_modules'),
+    os.path.join(stage, 'src/tavern-plugin/node_modules'),
+    os.path.join(stage, 'src/node_modules'),
+)
+src_strip_pkgs = {'zod', 'openai', 'genai', 'sdk'}
+for root_dir in strip_roots:
+    if not os.path.isdir(root_dir):
+        continue
+    for r, dirs, files in os.walk(root_dir, topdown=True, followlinks=False):
+        base = os.path.basename(r)
+        parent_base = os.path.basename(os.path.dirname(r))
+        for sub in ('test', 'tests', '__tests__'):
+            if sub in dirs:
+                rm(os.path.join(r, sub))
+                dirs.remove(sub)
+        if base.startswith('.zod-') or base in ('zod', 'openai') or (parent_base == '@google' and base == 'genai') or (parent_base == '@anthropic-ai' and base == 'sdk'):
+            if 'src' in dirs:
+                rm(os.path.join(r, 'src'))
+                dirs.remove('src')
+        for f in files:
+            fl = f.lower()
+            if fl.endswith(('.map', '.d.ts', '.d.mts', '.d.cts')):
+                rm(os.path.join(r, f))
+PRUNEPY
+
 # 1b) 图片处理：sharp 没有 Android 预编译，换成官方 wasm 版（与 sharp 同版本，纯 wasm，跨架构）。
 SHARP_VERSION=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["version"])' "$NM/sharp/package.json")
 python3 "$HERE/fetch-npm-packages.py" "$NM" "@img/sharp-wasm32@$SHARP_VERSION"
@@ -204,17 +316,75 @@ PNPM_FLAGS=(--ignore-scripts --config.minimum-release-age=0 --config.package-imp
 # 2b) 根依赖（安装器自己要用，如 yaml）离线内置；平台参数与手机上更新时相同：sharp 只装 wasm 版。
 rm -rf "$STAGE/src/node_modules"
 ( cd "$STAGE/src" && pnpm_host install --prod --frozen-lockfile --os=android --cpu=arm64 --cpu=x64 --cpu=wasm32 "${PNPM_FLAGS[@]}" ) | tail -1
-# 2c) 预置 npm 元数据缓存：手机上更新时 pnpm 以 prefer-offline 解析，缓存命中就不联网，只为新增/变化的包取元数据。
-#     在临时副本里只做解析（--lockfile-only），不改载荷里的锁文件。
-META=$(mktemp -d)
-mkdir -p "$META/home/.dsh-tavern/profiles" "$STAGE/pnpm-cache"
-cp -a "$H/profiles/tavern" "$META/home/.dsh-tavern/profiles/tavern"; rm -rf "$META/home/.dsh-tavern/profiles/tavern/node_modules"
-ln -s "$STAGE/src" "$META/src"
-[ -d "$STAGE/agy-link" ] && ln -s "$STAGE/agy-link" "$META/agy-link"
-mkdir -p "$META/plugin/packages"
-cp "$STAGE/src/tavern-plugin/package.json" "$META/plugin/"; [ -f "$STAGE/src/tavern-plugin/pnpm-workspace.yaml" ] && cp "$STAGE/src/tavern-plugin/pnpm-workspace.yaml" "$META/plugin/"
-for d in "$STAGE"/src/tavern-plugin/packages/*/; do [ -f "$d/package.json" ] || continue; mkdir -p "$META/plugin/packages/$(basename "$d")"; cp "$d/package.json" "$META/plugin/packages/$(basename "$d")/"; done
-python3 - "$META/plugin/package.json" <<'PY'
+# 去重 src/node_modules 与 tavern-plugin/node_modules、runtime/@img/sharp-wasm32 之间的重复包，并清理 map/d.ts/test
+python3 - "$STAGE" "$H" "$NM" <<'DEDUPPY'
+import json, os, shutil, sys
+
+stage, home_dsh, rt_nm = sys.argv[1], sys.argv[2], sys.argv[3]
+s_nm = os.path.join(stage, 'src/node_modules')
+tp_nm = os.path.join(stage, 'src/tavern-plugin/node_modules')
+
+def rm(p):
+    if os.path.islink(p) or os.path.isfile(p):
+        try: os.unlink(p)
+        except OSError: pass
+    elif os.path.isdir(p):
+        shutil.rmtree(p, ignore_errors=True)
+
+def pkg_ver(p):
+    try: return json.load(open(os.path.join(p, 'package.json'), encoding='utf-8')).get('version')
+    except Exception: return None
+
+# Share runtime's @img/sharp-wasm32 via relative symlink through home/.dsh-tavern/runtime
+rt_sharp = os.path.join(rt_nm, '@img/sharp-wasm32')
+s_sharp = os.path.join(s_nm, '@img/sharp-wasm32')
+if os.path.isdir(rt_sharp) and os.path.isdir(s_sharp) and not os.path.islink(s_sharp):
+    rm(s_sharp)
+    os.symlink('../../../home/.dsh-tavern/runtime/lib/node_modules/@img/sharp-wasm32', s_sharp)
+
+# Deduplicate exact-version packages between src/node_modules and src/tavern-plugin/node_modules
+def dedup_dir(sub_prefix=''):
+    cur_s = os.path.join(s_nm, sub_prefix) if sub_prefix else s_nm
+    cur_tp = os.path.join(tp_nm, sub_prefix) if sub_prefix else tp_nm
+    if not os.path.isdir(cur_s) or not os.path.isdir(cur_tp): return
+    for name in os.listdir(cur_s):
+        if name == '.pnpm': continue
+        sp = os.path.join(cur_s, name)
+        tpp = os.path.join(cur_tp, name)
+        if not os.path.isdir(sp) or os.path.islink(sp): continue
+        if name.startswith('@') and not sub_prefix:
+            dedup_dir(name)
+            continue
+        if not os.path.isdir(tpp) or os.path.islink(tpp): continue
+        v1, v2 = pkg_ver(sp), pkg_ver(tpp)
+        if v1 and v1 == v2:
+            rm(sp)
+            rel = f'../../tavern-plugin/node_modules/{sub_prefix}/{name}' if sub_prefix else f'../tavern-plugin/node_modules/{name}'
+            os.symlink(rel, sp)
+
+dedup_dir()
+
+for r, dirs, files in os.walk(s_nm, topdown=True, followlinks=False):
+    for sub in ('test', 'tests', '__tests__'):
+        if sub in dirs:
+            rm(os.path.join(r, sub))
+            dirs.remove(sub)
+    for f in files:
+        if f.lower().endswith(('.map', '.d.ts', '.d.mts', '.d.cts')):
+            rm(os.path.join(r, f))
+DEDUPPY
+# 2c) 预置 npm 元数据缓存（默认关闭以节省 ~47 MB；设 PAYLOAD_PREFETCH_PNPM_CACHE=1 可恢复）。
+mkdir -p "$STAGE/pnpm-cache"
+if [ "${PAYLOAD_PREFETCH_PNPM_CACHE:-0}" = 1 ]; then
+  META=$(mktemp -d)
+  mkdir -p "$META/home/.dsh-tavern/profiles"
+  cp -a "$H/profiles/tavern" "$META/home/.dsh-tavern/profiles/tavern"; rm -rf "$META/home/.dsh-tavern/profiles/tavern/node_modules"
+  ln -s "$STAGE/src" "$META/src"
+  [ -d "$STAGE/agy-link" ] && ln -s "$STAGE/agy-link" "$META/agy-link"
+  mkdir -p "$META/plugin/packages"
+  cp "$STAGE/src/tavern-plugin/package.json" "$META/plugin/"; [ -f "$STAGE/src/tavern-plugin/pnpm-workspace.yaml" ] && cp "$STAGE/src/tavern-plugin/pnpm-workspace.yaml" "$META/plugin/"
+  for d in "$STAGE"/src/tavern-plugin/packages/*/; do [ -f "$d/package.json" ] || continue; mkdir -p "$META/plugin/packages/$(basename "$d")"; cp "$d/package.json" "$META/plugin/packages/$(basename "$d")/"; done
+  python3 - "$META/plugin/package.json" <<'PY'
 # 宿主 DSH 包在手机上链接到运行时，不需要元数据。
 import json, sys
 p = sys.argv[1]; doc = json.load(open(p))
@@ -223,13 +393,14 @@ for field in ('dependencies', 'devDependencies', 'optionalDependencies', 'peerDe
         if name.startswith('@deepseek-ai/dsh'): doc[field].pop(name)
 json.dump(doc, open(p, 'w'), indent=2)
 PY
-for dir in "$META/home/.dsh-tavern/profiles/tavern" "$META/plugin"; do
-  ( cd "$dir" && pnpm_host install --lockfile-only --no-frozen-lockfile --config.cache-dir="$STAGE/pnpm-cache" \
-      --config.registry=https://registry.npmmirror.com/ "${PNPM_FLAGS[@]}" 2>&1 | grep -E "^(Done|ERR)" ) || echo "警告：预置元数据（$dir）失败，手机上会联网获取" >&2
-done
-rm -rf "$META"
-find "$STAGE/pnpm-cache" -mindepth 1 -maxdepth 2 ! -path '*/v11*' -exec rm -rf {} + 2>/dev/null || true
-echo "pnpm $PNPM_VERSION；根依赖 $(du -sm "$STAGE/src/node_modules" | cut -f1) MB；预置元数据 $(du -sm "$STAGE/pnpm-cache" | cut -f1) MB"
+  for dir in "$META/home/.dsh-tavern/profiles/tavern" "$META/plugin"; do
+    ( cd "$dir" && pnpm_host install --lockfile-only --no-frozen-lockfile --config.cache-dir="$STAGE/pnpm-cache" \
+        --config.registry=https://registry.npmmirror.com/ "${PNPM_FLAGS[@]}" 2>&1 | grep -E "^(Done|ERR)" ) || echo "警告：预置元数据（$dir）失败，手机上会联网获取" >&2
+  done
+  rm -rf "$META"
+  find "$STAGE/pnpm-cache" -mindepth 1 -maxdepth 2 ! -path '*/v11*' -exec rm -rf {} + 2>/dev/null || true
+fi
+echo "pnpm ${PNPM_VERSION}；根依赖 $(du -sm "$STAGE/src/node_modules" | cut -f1) MB；预置元数据 $(du -sm "$STAGE/pnpm-cache" | cut -f1) MB"
 # 2d) 卡片 iframe 每次都加载的 CDN 资源（SillyTavern 兼容样式表）预置进用户数据的静态资源缓存：首次打开卡片不联网。
 #     属于用户数据，覆盖安装时只补缺失的条目。
 node "$HERE/seed-static-cache.mjs" "$STAGE/src" "$H/profile-data/tavern/data/cache/static-assets"
@@ -323,6 +494,6 @@ printf '%s\n' "$DEVICE_ROOT" > "$STAGE/.payload-root"
 ( cd "$STAGE" && grep -rlIF -e "$DEVICE_ROOT" --exclude=.payload-root . | sed 's|^\./||' | sort ) > "$STAGE/.payload-root-files"
 echo "含设备路径、需要按实际目录改写的文件：$(wc -l < "$STAGE/.payload-root-files") 个"
 # Android SELinux 不允许应用创建硬链接（link(2) 被拒），pnpm 的硬链接一律存成普通文件。
-tar -C "$STAGE" --hard-dereference -czf "$OUT/payload.tar.gz" .
+GZIP=-9 tar -C "$STAGE" --hard-dereference -czf "$OUT/payload.tar.gz" .
 echo "stage: ${before} MB → ${after} MB；payload.tar.gz $(du -m "$OUT/payload.tar.gz" | cut -f1) MB"
 [ -z "$broken" ] || { echo "警告：profile 下有失效软链接：" >&2; echo "$broken" >&2; }

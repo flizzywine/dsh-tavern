@@ -9,6 +9,33 @@ function installTavernLandingStyles(doc) {
   const slotSelector = '[data-slot="main.conversation"], [data-slot="conversation"]';
   function watch(root) {
     let presetRow = null;
+    let landingDrawerOpened = false;
+    let pendingTimer = 0;
+    const view = doc.defaultView;
+    function clearPendingTimer() {
+      if (pendingTimer && view) {
+        view.clearTimeout(pendingTimer);
+        pendingTimer = 0;
+      }
+    }
+    function tryOpenMobileLandingDrawer(attemptsLeft) {
+      pendingTimer = 0;
+      if (!root.isConnected || !root.classList.contains('dsh-tavern-landing')) return;
+      if (doc.body.classList.contains('dsh-tavern-sessions-pending')) {
+        if (attemptsLeft > 0 && view) {
+          pendingTimer = view.setTimeout(() => tryOpenMobileLandingDrawer(attemptsLeft - 1), 120);
+        }
+        return;
+      }
+      if (landingDrawerOpened) return;
+      if (doc.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const frame = doc.querySelector('[data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed]');
+      const opener = frame && frame.querySelector('[data-sidebar-opener]');
+      if (opener && typeof opener.click === 'function') {
+        landingDrawerOpened = true;
+        opener.click();
+      }
+    }
     function sync() {
       const hero = root.getAttribute('data-phase') === 'hero';
       const nextRow = hero ? root.querySelector('[data-slot="conversation.hero.agentPreset"]')?.parentElement : null;
@@ -20,6 +47,14 @@ function installTavernLandingStyles(doc) {
       const hasHeader = Array.from(root.children).some(child => child.getAttribute('data-slot') === 'conversation.session.header');
       const landing = hero && !hasHeader && Boolean(root.querySelector('[data-composer-seat]'));
       root.classList.toggle('dsh-tavern-landing', landing);
+      if (landing) {
+        if (!landingDrawerOpened && !pendingTimer && view) {
+          pendingTimer = view.setTimeout(() => tryOpenMobileLandingDrawer(25), 50);
+        }
+      } else {
+        landingDrawerOpened = false;
+        clearPendingTimer();
+      }
     }
     const observer = new Observer(records => {
       // Active-message streaming and input edits never rescan the history.
@@ -28,6 +63,7 @@ function installTavernLandingStyles(doc) {
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-phase'] });
     sync();
     return function () {
+      clearPendingTimer();
       observer.disconnect();
       root.classList.remove('dsh-tavern-landing');
       if (presetRow) presetRow.classList.remove('dsh-tavern-hero-preset-row');

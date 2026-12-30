@@ -13,7 +13,12 @@ body.dsh-tavern-shell-active [data-turn-tail] > div:has([data-slot="conversation
 body.dsh-tavern-shell-active .dsh-tavern-hero-preset-row { display: none; }
 body.dsh-tavern-sessions-pending [data-phase="hero"] > *, body.dsh-tavern-sessions-pending [data-phase="hero"]::before { visibility: hidden; }
 body.dsh-tavern-shell-active .dsh-tavern-landing { display: grid; place-items: center; }
-body.dsh-tavern-shell-active .dsh-tavern-landing > * { display: none; }
+body.dsh-tavern-shell-active .dsh-tavern-landing > *,
+body.dsh-tavern-shell-active .dsh-tavern-landing > [data-slot="conversation.header"] > * { display: none; }
+html:is([data-dsh-native-webview="1"], [data-dsh-native-edge-to-edge="1"]) body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"] > [class*="_leadingSeat"] {
+  top: calc(11px + var(--dsh-safe-top, 0px));
+  left: calc(12px + var(--dsh-safe-left, 0px));
+}
 /* The host grid is unlayered. Keep its fourth track bounded and hide only
    the navigation beside Tavern's workspace, independent of host language. */
 body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea"], [class*="_root"]):has(> [class*="_regionArea"] [data-slot="sidebar.workspaces"] .dsh-tavern-sidebar) > nav {
