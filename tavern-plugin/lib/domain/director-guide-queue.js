@@ -75,12 +75,12 @@ export function committedStoryTurns(chat, { includeHidden = false } = {}) {
       continue
     }
     if (message.role !== 'assistant' || message.stub || message.placeholder || message.incomplete || message.regenerationDiscarded) continue
+    const text = clean(message.text)
+    if (!text) continue
     if (!includeHidden && hidden) {
       pendingUser = ''
       continue
     }
-    const text = clean(message.text)
-    if (!text) continue
     const turn = Math.max(1, Number(message.turn) || (message.greeting === true ? 1 : inferredTurn))
     rows.push({
       turn,
@@ -106,7 +106,9 @@ function latestStartedTurn(chat) {
       continue
     }
     if (message.role !== 'assistant' || message.regenerationDiscarded) continue
-    latest = Math.max(latest, Number(message.turn) || (message.greeting === true ? 1 : inferredTurn))
+    const turn = Number(message.turn) || (message.greeting === true ? 1 : inferredTurn)
+    inferredTurn = Math.max(inferredTurn, turn)
+    latest = Math.max(latest, turn)
   }
   return latest
 }
@@ -135,11 +137,24 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { g
 
   const saved = new Set()
   for (const row of rows) if (!row.greeting) saved.add(row.turn)
-  // Only a removed tail reopens recorded turns. Gaps in older history do not.
+  const lastSavedTurn = rows.findLast(row => !row.greeting)?.turn ?? 0
+  let reopenedFrom = Infinity
+  let inferred = 1
+  for (const message of Array.isArray(chat?.messages) ? chat.messages : []) {
+    if (!message || typeof message !== 'object') continue
+    if (message.role === 'user') { inferred += 1; continue }
+    if (message.role !== 'assistant' || message.regenerationDiscarded) continue
+    const turn = Math.max(1, Number(message.turn) || (message.greeting === true ? 1 : inferred))
+    inferred = Math.max(inferred, turn)
+    if (message.stub || message.placeholder || message.incomplete) {
+      if (!saved.has(turn)) reopenedFrom = Math.min(reopenedFrom, turn)
+    }
+  }
+  // Only a removed tail or an uncommitted turn reopens recorded turns. Gaps in older history do not.
   let afterTurn = queue.afterTurn
   const rolledBack = []
   for (const entry of queue.used) {
-    if (entry.turn <= currentTurn) {
+    if (entry.turn <= lastSavedTurn && entry.turn < reopenedFrom) {
       result.used.push(entry)
       saved.delete(entry.turn)
     } else {
@@ -149,14 +164,21 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { g
   }
   result.afterTurn = Math.max(currentTurn, afterTurn)
   // Consume unrecorded historical turns from queue.pending before prepending rolled-back future guides.
+  const orderedSaved = [...saved].sort((a, b) => a - b)
   let consumed = 0
-  for (const turn of saved) {
+  for (const turn of orderedSaved) {
     if (consumed === queue.pending.length) break
-    if (turn > queue.afterTurn) result.used.push({ turn, text: queue.pending[consumed++] })
+    if (turn > queue.afterTurn && turn < reopenedFrom) result.used.push({ turn, text: queue.pending[consumed++] })
+  }
+  rolledBack.sort((a, b) => a.turn - b.turn)
+  let remainingPending = [...rolledBack.map(entry => entry.text), ...queue.pending.slice(consumed)]
+  let replayed = 0
+  for (const turn of orderedSaved) {
+    if (replayed === remainingPending.length) break
+    if (turn >= reopenedFrom && turn > afterTurn) result.used.push({ turn, text: remainingPending[replayed++] })
   }
   result.used.sort((a, b) => a.turn - b.turn)
-  rolledBack.sort((a, b) => a.turn - b.turn)
-  result.pending = [...rolledBack.map(entry => entry.text), ...queue.pending.slice(consumed)]
+  result.pending = remainingPending.slice(replayed)
   return result
 }
 

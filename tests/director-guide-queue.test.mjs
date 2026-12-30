@@ -95,6 +95,31 @@ test('无显式 turn 的隐藏消息在含/不含隐藏视图中保持一致轮�
     ],
   }
   assert.equal(committedStoryTurns(mixed)[0].input, '')
+  const emptyHidden = {
+    messages: [
+      { role: 'user', text: '保留输入' },
+      { role: 'assistant', text: '', hidden: true },
+      { role: 'assistant', text: '可见回复' },
+    ],
+  }
+  assert.equal(committedStoryTurns(emptyHidden)[0].input, committedStoryTurns(emptyHidden, { includeHidden: true })[0].input)
+})
+
+test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回仅剩开场白时退回 turn 1 Guide', () => {
+  const queue = { used: [{ turn: 3, text: 'third' }, { turn: 4, text: 'fourth' }], afterTurn: 4, pending: ['next'] }
+  const chat = { messages: [reply(2), { ...reply(3), incomplete: true }, { role: 'user', text: 'u4' }] }
+  assert.equal(guideTextForChatTurn(chat, queue, 4), 'third')
+  chat.messages.push(reply(4))
+  const saved = inspectGuideQueue(chat, queue)
+  assert.deepEqual(saved.used, [{ turn: 4, text: 'third' }])
+  assert.deepEqual(saved.pending, ['fourth', 'next'])
+  assert.equal(guideTextForChatTurn(chat, queue, 4), 'third')
+  const greetingOnly = { messages: [{ role: 'assistant', turn: 1, text: '开场白', greeting: true }] }
+  const resetQueue = { used: [{ turn: 1, text: 'first-turn-guide' }], afterTurn: 1, pending: ['later'] }
+  const afterReset = inspectGuideQueue(greetingOnly, resetQueue)
+  assert.deepEqual(afterReset.used, [])
+  assert.deepEqual(afterReset.pending, ['first-turn-guide', 'later'])
+  assert.equal(guideTextForChatTurn(greetingOnly, resetQueue, 1), '')
 })
 
 async function fixture(t) {
