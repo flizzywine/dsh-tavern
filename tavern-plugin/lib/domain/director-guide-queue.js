@@ -142,6 +142,8 @@ export function committedStoryTurns(chat, { includeHidden = false } = {}) {
           pendingUser = text
           pendingUserTurn = turn
           pendingUserExplicit = Number(message.turn) > 0
+        } else if (pendingUser && pendingUserTurn === turn && Number(message.turn) > 0) {
+          pendingUserExplicit = true
         }
       }
       continue
@@ -202,14 +204,21 @@ function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generati
   const hasGreeting = messages.some(message => message && typeof message === 'object' && message.greeting === true)
   const hasExplicitTurn = messages.some(message => message && typeof message === 'object' && Number(message.turn) > 0)
   const hasHigherTurn = messages.some(message => message && typeof message === 'object' && Number(message.turn) > 1)
+  const queue = normalizeGuideQueue(rawQueue)
   const rawStartedTurn = latestStartedTurn(chat)
   const firstStepped = messages.find(message => message && typeof message === 'object' && (message.role === 'user' || message.role === 'assistant'))
-  const shiftNoGreeting = currentTurn === 0 && !hasGreeting && !hasExplicitTurn && firstStepped?.role === 'user' &&
-    rawStartedTurn >= 2 && (requestedTurn === undefined || requestedTurn < rawStartedTurn)
+  const implicitNoGreeting = !hasGreeting && !hasExplicitTurn && firstStepped?.role === 'user'
+  const unshiftedQueue = Boolean(queue && queue.used.length > 0 && !queue.used.some(entry => entry.turn === 1))
+  const minUsedTurn = unshiftedQueue ? Math.min(...queue.used.map(entry => entry.turn)) : Infinity
+  const shiftNoGreeting = currentTurn === 0 && implicitNoGreeting &&
+    rawStartedTurn >= 2 && (requestedTurn === undefined || requestedTurn < rawStartedTurn) &&
+    !(unshiftedQueue && rawStartedTurn <= minUsedTurn)
   const startedTurn = shiftNoGreeting ? rawStartedTurn - 1 : rawStartedTurn
+  const effectiveAfterTurn = queue && implicitNoGreeting && !unshiftedQueue && currentTurn > 0 && queue.afterTurn > 0
+    ? queue.afterTurn + 1
+    : (queue?.afterTurn ?? currentTurn)
   const result = { used: [], pending: [], afterTurn: currentTurn, currentTurn, generating: Boolean(generating) }
-  const queue = normalizeGuideQueue(rawQueue)
-  if (!queue) return { result, queueAfterTurn: currentTurn, startedTurn, remainingRolled: [], remainingFresh: [] }
+  if (!queue) return { result, queueAfterTurn: currentTurn, startedTurn, implicitNoGreeting, unshiftedQueue, remainingRolled: [], remainingFresh: [] }
 
   const saved = new Set()
   for (const row of rows) if (!row.greeting) saved.add(row.turn)
@@ -247,7 +256,7 @@ function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generati
   let consumed = 0
   for (const turn of orderedSaved) {
     if (consumed === queue.pending.length) break
-    if (turn > queue.afterTurn && turn < reopenedFrom) result.used.push({ turn, text: queue.pending[consumed++] })
+    if (turn > effectiveAfterTurn && turn < reopenedFrom) result.used.push({ turn, text: queue.pending[consumed++] })
   }
   rolledBack.sort((a, b) => a.turn - b.turn)
   const freshPending = queue.pending.slice(consumed)
@@ -257,7 +266,7 @@ function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generati
     if (turn < reopenedFrom) continue
     if (rolledUsed < rolledBack.length && turn >= rolledBack[rolledUsed].turn) {
       result.used.push({ turn, text: rolledBack[rolledUsed++].text })
-    } else if (turn > queue.afterTurn && freshUsed < freshPending.length) {
+    } else if (turn > effectiveAfterTurn && freshUsed < freshPending.length) {
       // Never let newly queued guides (pending after queue.afterTurn) be consumed by older saved turns.
       result.used.push({ turn, text: freshPending[freshUsed++] })
     }
@@ -269,7 +278,7 @@ function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generati
     let slotCursor = Math.max(currentTurn, startedTurn - 1)
     const filled = []
     for (const entry of rolledSlice) {
-      let fillCursor = Math.max(slotCursor, queue.afterTurn)
+      let fillCursor = Math.max(slotCursor, effectiveAfterTurn)
       while (fillCursor + 1 < entry.turn && remainingFresh.length > 0) {
         slotCursor = ++fillCursor
         filled.push({ turn: slotCursor, text: remainingFresh.shift() })
@@ -281,9 +290,9 @@ function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generati
   }
   result.used.sort((a, b) => a.turn - b.turn)
   const floorTurn = Math.max(currentTurn, result.used.at(-1)?.turn ?? 0)
-  result.afterTurn = remainingRolled.length ? Math.max(floorTurn, remainingRolled[0].turn - 1) : Math.max(floorTurn, queue.afterTurn)
+  result.afterTurn = remainingRolled.length ? Math.max(floorTurn, remainingRolled[0].turn - 1) : Math.max(floorTurn, effectiveAfterTurn)
   result.pending = [...remainingRolled.map(entry => entry.text), ...remainingFresh]
-  return { result, queueAfterTurn: queue.afterTurn, startedTurn, remainingRolled, remainingFresh }
+  return { result, queueAfterTurn: effectiveAfterTurn, startedTurn, implicitNoGreeting, unshiftedQueue, remainingRolled, remainingFresh }
 }
 
 export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, options = {}) {
@@ -292,9 +301,11 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, opt
 
 export function guideTextForChatTurn(chat, rawQueue = chat?.directorGuideQueue, storyTurn, options = {}) {
   const targetHint = Number.isSafeInteger(storyTurn) ? storyTurn : undefined
-  const { result: { afterTurn, currentTurn, used }, queueAfterTurn, startedTurn, remainingRolled, remainingFresh } =
+  const { result: { afterTurn, currentTurn, used }, queueAfterTurn, startedTurn, implicitNoGreeting, unshiftedQueue, remainingRolled, remainingFresh } =
     analyzeGuideQueue(chat, rawQueue, { ...options, targetTurn: targetHint })
-  const targetTurn = targetHint ?? Math.max(currentTurn + 1, startedTurn)
+  const targetTurn = (unshiftedQueue && implicitNoGreeting && targetHint === 1 && startedTurn === 2)
+    ? 2
+    : (targetHint ?? Math.max(currentTurn + 1, startedTurn))
   if (targetTurn <= afterTurn) return used.findLast(entry => entry.turn === targetTurn)?.text ?? ''
   let cursor = Math.max(afterTurn, startedTurn - 1)
   for (const entry of remainingRolled) {

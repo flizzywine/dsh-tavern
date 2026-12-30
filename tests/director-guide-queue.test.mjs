@@ -244,6 +244,18 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   assert.equal(guideTextForChatTurn(assistantFirst, { afterTurn: 1, pending: ['g2'] }), 'g2')
   const emptyRetrySameTurn = { messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', incomplete: true, text: '半截' }, { role: 'user', text: '' }, { role: 'assistant', turn: 2, text: 'a2' }] }
   assert.equal(committedStoryTurns(emptyRetrySameTurn)[0].input, '')
+  const unshiftedRewind = { messages: [{ role: 'user', text: 'u1' }] }
+  const unshiftedRewindQueue = { used: [{ turn: 2, text: 'g1' }], afterTurn: 2, pending: ['g2'] }
+  assert.equal(guideTextForChatTurn(unshiftedRewind, unshiftedRewindQueue), 'g1')
+  assert.equal(guideTextForChatTurn(unshiftedRewind, unshiftedRewindQueue, 1), 'g1')
+  const unshiftedOrder = { messages: [{ role: 'user', text: '开局输入' }] }
+  const unshiftedOrderQueue = { afterTurn: 0, used: [{ turn: 2, text: 'g2' }], pending: ['fresh1'] }
+  assert.deepEqual(inspectGuideQueue(unshiftedOrder, unshiftedOrderQueue).pending, ['g2', 'fresh1'])
+  assert.equal(guideTextForChatTurn(unshiftedOrder, unshiftedOrderQueue), 'g2')
+  const savedUnshifted = { messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', text: 'a1' }] }
+  assert.deepEqual(inspectGuideQueue(savedUnshifted, { afterTurn: 1, pending: ['g2'] }).pending, ['g2'])
+  const emptyExplicitUser = { messages: [{ role: 'user', text: 'u2' }, { role: 'user', turn: 2, text: '' }, { role: 'assistant', turn: 5, text: 'a5' }] }
+  assert.equal(committedStoryTurns(emptyExplicitUser)[0].input, '')
 })
 
 async function fixture(t) {
