@@ -240,6 +240,35 @@ test('同轮先移除再追加，目标数组长度不变也能核对新值', as
   assert.deepEqual(data.bag, { src: [42, 9], list: [42] })
 })
 
+test('先删后移使首项看起来不变时，仍核对两次列表变更', async () => {
+  const from = '/stat_data/bag/src/0'
+  const path = '/stat_data/bag/target/-'
+  const { replies, data, receipt } = await largeInventory(250, [removeFirst, { op: 'remove', path: from },
+    { op: 'move', from, path }], { bag: { src: [9, 42, 9], target: [] } })
+  assert.equal(replies.length, 1)
+  assert.deepEqual(data.bag, { src: [9], target: [42] })
+  const visible = maskMvuReceipt(receipt, { '/items': 'unlisted', '/bag/src': 'unlisted' })
+  assert.deepEqual(visible.changes.map(row => row.path), ['/stat_data/bag/target/0'])
+})
+
+test('官方运行时按末尾保存越界插入时，回执核对实际保存的下标', async () => {
+  const add = { op: 'add', path: '/stat_data/bag/target/3', value: 99 }
+  for (const accepted of [true, false]) {
+    const { replies, data, receipt } = await largeInventory(250, [removeFirst, add], {
+      bag: { target: [9] },
+      // The local adapter rejects the index. Model the official draft here.
+      script: state => { if (accepted) state.bag.target = [9, 99] }
+    })
+    assert.deepEqual(data.bag.target, accepted ? [9, 99] : [9])
+    if (accepted) {
+      assert.equal(replies.length, 1)
+      assert.ok(receipt.changes.some(row => row.path === '/stat_data/bag/target/1' && row.after === '99'))
+    } else {
+      assert.deepEqual(receipt.dropped.map(row => row.path), [add.path])
+    }
+  }
+})
+
 test('截断前已有同级变化时，连续追加的相同值仍各自列出', async () => {
   const moves = ['x', 'y'].map(key => ({ op: 'move', from: '/stat_data/bag/' + key, path: '/stat_data/bag/list/-' }))
   const { receipt, data } = await largeInventory(199, [removeFirst, ...moves], {

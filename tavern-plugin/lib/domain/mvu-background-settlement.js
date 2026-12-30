@@ -382,15 +382,20 @@ function receiptPointers(before, after, operations) {
   const parentOf = path => path.slice(0, path.lastIndexOf('/'))
   const slotsFor = values => values.map((value, original) => ({ value, original }))
   for (const [i, operation] of operations.entries()) {
-    if (operation.op !== 'move') continue
     for (const path of pointers[i]) {
       const parent = parentOf(path)
       if (lists.has(parent)) continue
       const initial = valueAtPointer(before, parent).value
       const saved = valueAtPointer(after, parent).value
-      if (Array.isArray(initial) && Array.isArray(saved)) {
-        lists.set(parent, { initial, saved, slots: slotsFor(initial) })
-      }
+      if (!Array.isArray(initial) || !Array.isArray(saved)) continue
+      const key = path.slice(parent.length + 1)
+      const index = /^\d+$/.test(key) ? Number(key) : -1
+      const equalRemoval = operation.op === 'remove' && index >= 0 && saved.length < initial.length
+        && sameValue(initial[index], saved[index])
+      // The official runtime can append an indexed insertion past the end.
+      const pastEndInsert = ['add', 'insert'].includes(operation.op) && index >= saved.length
+      if (!equalRemoval && !pastEndInsert && operation.op !== 'move') continue
+      lists.set(parent, { initial, saved, slots: slotsFor(initial), removals: [] })
     }
   }
   if (!lists.size) return pointers
@@ -402,19 +407,29 @@ function receiptPointers(before, after, operations) {
       const from = pointers[i][0]
       const source = lists.get(parentOf(from))
       const key = from.slice(from.lastIndexOf('/') + 1)
-      if (source && /^\d+$/.test(key)) value = source.slots.splice(Number(key), 1)[0]?.value
-      else if (op === 'move') value = valueAtPointer(before, from).value
+      if (source && /^\d+$/.test(key)) {
+        const removed = source.slots.splice(Number(key), 1)[0]
+        value = removed?.value
+        if (op === 'remove' && removed) source.removals.push(i)
+      } else if (op === 'move') value = valueAtPointer(before, from).value
     }
     const path = variablesPointer(operation.path)
-    if (lists.has(path) && Array.isArray(value)) lists.get(path).slots = slotsFor(value)
+    const replacedList = lists.get(path)
+    if (replacedList && Array.isArray(value)) {
+      replacedList.slots = slotsFor(value)
+      replacedList.removals.length = 0
+    }
     const list = lists.get(parentOf(path))
     if (!list || op === 'remove') continue
     const key = path.slice(path.lastIndexOf('/') + 1)
-    const index = key === '-' ? list.slots.length : Number(key)
-    if (!Number.isInteger(index) || index < 0 || index > list.slots.length) continue
+    const requested = key === '-' ? list.slots.length : Number(key)
+    if (!Number.isInteger(requested) || requested < 0) continue
+    const clamped = ['add', 'insert'].includes(op) && requested > list.slots.length
+    const index = clamped ? list.slots.length : requested
+    if (index > list.slots.length) continue
     if (op === 'replace' && index < list.slots.length) list.slots[index].value = value
     if (op === 'add' || op === 'insert' || op === 'move') {
-      list.slots.splice(index, 0, { value, writer: i })
+      list.slots.splice(index, 0, { value, writer: i, clamped })
       if (op === 'move') {
         const from = pointers[i][0]
         pointers[i] = valueAtPointer(after, from).exists ? [] : [from]
@@ -422,12 +437,19 @@ function receiptPointers(before, after, operations) {
     }
   }
 
-  for (const [parent, { slots, saved }] of lists) {
-    slots.forEach(({ writer, value }, index) => {
+  for (const [parent, { initial, slots, saved, removals }] of lists) {
+    const needsReplayMatch = removals.length || slots.some(slot => slot.clamped)
+    const matchesReplay = needsReplayMatch && sameValue(slots.map(slot => slot.value), saved)
+    // A removal can leave its original index reading the same value. The
+    // missing tail confirms the splice when the saved list matches the replay.
+    if (matchesReplay && saved.length < initial.length) {
+      for (const writer of removals) pointers[writer].push(parent + '/' + saved.length)
+    }
+    slots.forEach(({ writer, value, clamped }, index) => {
       if (writer === undefined) return
       const destination = parent + '/' + index
       if (operations[writer].op !== 'move') {
-        pointers[writer] = [destination]
+        if (!clamped || matchesReplay) pointers[writer] = [destination]
         return
       }
       const from = variablesPointer(operations[writer].from)
