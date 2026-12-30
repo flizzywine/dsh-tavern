@@ -143,6 +143,13 @@ function appendWithdrawnCommittedSections(assembly, session) {
   return changed ? { ...assembly, sections } : assembly
 }
 
+// A new game or fork can bind a story after agent/created. Install the guard
+// synchronously, before publishing the binding back to the sender.
+export function bindPlayerInbox(chat, agents, isBackgroundSession) {
+  if (!isPlayMode(chat.mode || 'story') || isBackgroundSession(chat.sessionId)) return
+  preservePlayerInboxOnDispose(agents.get(chat.sessionId))
+}
+
 export function registerTurnLifecycleHooks({
   autoChoices,
   pluginBodyGeneration,
@@ -200,18 +207,22 @@ export function registerTurnLifecycleHooks({
   // An agent can predate its chat binding. Remember positive matches by live
   // session only, so a queued input need not wait for a save read before flush.
   const playerSessions = new WeakSet()
-  async function isPlayerSession(session) {
+  async function isPlayerSession(session, agent) {
     if (!session?.id || !chatHeaderForSession || backgroundAgentRunner.owns(session.id)) return false
     if (playerSessions.has(session)) return true
     const chat = await chatHeaderForSession(session.id, ['mode'])
     if (!chat || !isPlayMode(chat.mode || 'story')) return false
+    // A restored link can first be discovered by an inbox event while the
+    // first system prompt is still assembling. Protect that exact live Agent.
+    const live = agent ?? ctx.get?.('agents')?.get(session.id)
+    if (live?.session === session) preservePlayerInboxOnDispose(live)
     playerSessions.add(session)
     return true
   }
   const inboxChanged = createPlayerInboxWriter({ sessionStore, isPlayerSession })
   if (chatHeaderForSession) ctx.on('agent/created', async ({ agent }) => {
     // Newly created agents start with an empty inbox but may queue input later.
-    if (agent?.inbox && await isPlayerSession(agent.session)) preservePlayerInboxOnDispose(agent)
+    if (agent?.inbox) await isPlayerSession(agent.session, agent)
   })
 
   ctx.on('agent/turn-stopping', async function (payload) {
@@ -380,10 +391,6 @@ export function registerTurnLifecycleHooks({
     if (variableDirectoryOpen(agent.session)) await timed('opening', () => foregroundHandoff.awaitOpening(agent.session.id))
     let chat = await hookChatForSession(agent.session.id)
     const playChat = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
-    if (playChat && agent.inbox) {
-      playerSessions.add(agent.session)
-      preservePlayerInboxOnDispose(agent)
-    }
     await timed('sync', async () => {
       if (chat && !playChat) await synchronizeTemplateHistory(agent.session, chat, session => sessionStore.flush(session))
       if (chat && !playChat) await synchronizeBodyEdits(agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits)
