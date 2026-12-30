@@ -1,3 +1,5 @@
+import { cacheStill, showStill } from './still.js'
+import { paperNoise } from './grain.js'
 import { motionPreference } from './motion.js'
 
 /* DSH Tavern · 纸上剧场 / 雾港私人火漆信笺
@@ -5,7 +7,7 @@ import { motionPreference } from './motion.js'
    Paperlab, Copyright 2026 Noor Mtir, Apache-2.0, revision 8e55b689
    (letter-fold, fold, memory and surface/creases). No upstream runtime,
    source modules, imported images, network fonts or third-party code bundled. */
-export function create(host, { frames = globalThis, prepared, block, progress }) {
+export function create(host, { frames = globalThis, prepared, block, progress, surface: recycled, initialWidth, shared }) {
   const fields = block.fields
 
   const PI = Math.PI,
@@ -169,35 +171,25 @@ export function create(host, { frames = globalThis, prepared, block, progress })
         h = g.canvas.height,
         im = g.createImageData(w, h),
         a = im.data
-      const noise = (n) => {
-        let cols = Math.ceil(w / n) + 1,
-          v = Float32Array.from({ length: cols * (Math.ceil(h / n) + 1) }, () => rnd() - 0.5)
-        return (x, y) => {
-          let u = x / n,
-            b = y / n,
-            i = floor(u) + floor(b) * cols
-          u -= floor(u)
-          b -= floor(b)
-          return mix(mix(v[i], v[i + 1], u), mix(v[i + cols], v[i + cols + 1], u), b)
-        }
-      }
-      const low = noise(144),
-        mid = noise(34),
-        high = noise(5)
-      for (let y = 0, k = 0; y < h; y++)
+      const low = paperNoise(w, h, 144, rnd),
+        mid = paperNoise(w, h, 34, rnd),
+        high = paperNoise(w, h, 5, rnd)
+      const line = new Float64Array(w), wire = new Float64Array(w)
+      for (let x = 0; x < w; x++) wire[x] = sin(x * 0.123) * 0.6
+      for (let y = 0, k = 0; y < h; y++) {
+        line.fill(0)
+        low(line, y, 10)
+        mid(line, y, 6)
+        high(line, y, 8)
+        const weave = cos(y * 1.16) * 1.3
         for (let x = 0; x < w; x++) {
-          let v =
-            low(x, y) * 10 +
-            mid(x, y) * 6 +
-            high(x, y) * 8 +
-            (rnd() + rnd() - 1) * 18 +
-            cos(y * 1.16) * 1.3 +
-            sin(x * 0.123) * 0.6
+          const v = line[x] + (rnd() + rnd() - 1) * 18 + weave + wire[x]
           a[k++] = 247 + v
           a[k++] = 237 + v
           a[k++] = 212 + v * 1.15
           a[k++] = 255
         }
+      }
       g.putImageData(im, 0, 0)
       for (let i = 0; i < 25500; i++) {
         let x = rand(-334, 334),
@@ -589,6 +581,16 @@ export function create(host, { frames = globalThis, prepared, block, progress })
         }
       return out
     }
+    const beads = [
+      [-57, 45, 9],
+      [51, -50, 6],
+      [61, 36, 12],
+      [-63, -32, 6],
+      [-76, 16, 4.2],
+      [72, 42, 3],
+      [79, 37, 1.6],
+      [-66, -48, 2.5],
+    ]
     let fine = blur(mask, 2),
       soft = blur(fine, 4)
     for (let j = 0; j < N; j++)
@@ -608,17 +610,13 @@ export function create(host, { frames = globalThis, prepared, block, progress })
           0.88 * sin(19 * t) +
           0.51 * sin(33 * t) -
           r
-        for (let [u, v, b] of [
-          [-57, 45, 9],
-          [51, -50, 6],
-          [61, 36, 12],
-          [-63, -32, 6],
-          [-76, 16, 4.2],
-          [72, 42, 3],
-          [79, 37, 1.6],
-          [-66, -48, 2.5],
-        ])
-          edge = max(edge, b - Math.hypot(x - u, y - v))
+        // 距边缘八个单位后高度已饱和；仅在蜡滴的包围盒内计算其曲面。
+        if (edge < 8) {
+          for (const bead of beads) {
+            const dx = x - bead[0], dy = y - bead[1], radius = bead[2]
+            if (abs(dx) < radius && abs(dy) < radius) edge = max(edge, radius - Math.hypot(dx, dy))
+          }
+        }
         if (edge <= 0) continue
         a[k] = sat(edge * d)
         let rim = S(50, 59, q),
@@ -954,6 +952,7 @@ export function create(host, { frames = globalThis, prepared, block, progress })
       this.stage = $('.stage')
       this.note = $('#note')
       this.word = $('.words')
+      if (recycled) $('canvas').replaceWith(recycled)
       this.canvas = $('canvas')
       this.btn = $('button')
       this.caption = $('button span')
@@ -996,27 +995,41 @@ export function create(host, { frames = globalThis, prepared, block, progress })
         this.ctx = this.canvas.getContext('2d')
       }
       this.motion.addEventListener?.('change', this.reduce)
-      this.finish()
+      const d = this.restScale(initialWidth)
+      if (!this.goal) this.still = showStill(art, this.canvas, 720 * d, 476 * d)
+      this.finish(initialWidth, !this.still && (!recycled || this.goal !== 0 || recycled.d !== d))
+      if (shared && !this.still && !this.goal) cacheStill(art, this.canvas)
       if (typeof ResizeObserver === 'function') {
-        this.resize = new ResizeObserver(() => {
-          if (this.p === this.goal && this.canvas.d !== this.restScale()) this.finish()
+        this.resize = new ResizeObserver(([entry]) => {
+          const width = entry.contentRect.width
+          if (!width || this.p !== this.goal) return
+          if (this.still ? this.still.naturalWidth !== 720 * this.restScale(width) : this.canvas.d !== this.restScale(width)) {
+            this.finish(width)
+          }
         })
         this.resize.observe(this.stage)
       }
     }
-    disconnectedCallback() {
+    restCanvas() {
+      if (this.still) return null
+      return !this.p && !this.goal ? this.canvas : null
+    }
+    disconnectedCallback(keepCanvas) {
       frames.cancelAnimationFrame(this.raf)
       this.resize?.disconnect()
-      this.canvas.width = 1
+      if (!keepCanvas) this.canvas.width = 1
       this.motion.removeEventListener?.('change', this.reduce)
       this.buf = null
     }
     // 静止帧覆盖屏幕物理像素，向上取整到四分之一级，最高为原印版的双倍分辨率。
-    restScale() {
-      const width = this.stage.clientWidth || 490
+    restScale(width = this.stage.clientWidth || 490) {
       return min(2, max(1, Math.ceil(width * (window.devicePixelRatio || 1) / 180) / 4))
     }
     resolution(d, height = 944) {
+      if (this.still) {
+        this.still.replaceWith(this.canvas)
+        this.still = null
+      }
       if (this.canvas.d === d && this.canvas.height === height * d) return
       this.canvas.d = d
       this.canvas.width = 720 * d
@@ -1045,11 +1058,13 @@ export function create(host, { frames = globalThis, prepared, block, progress })
       this.paint()
       this.raf = frames.requestAnimationFrame(this.tick)
     }
-    finish() {
+    finish(width, repaint = true) {
       frames.cancelAnimationFrame(this.raf)
       this.p = this.goal
-      this.resolution(this.restScale(), this.goal ? 944 : 476)
-      this.paint()
+      if (repaint) {
+        this.resolution(this.restScale(width), this.goal ? 944 : 476)
+        this.paint()
+      }
       this.piece.classList.toggle('rest', !this.goal)
       this.piece.classList.toggle('ready', !!this.goal)
       this.note.removeAttribute('aria-hidden')

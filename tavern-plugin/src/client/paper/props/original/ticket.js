@@ -1,9 +1,11 @@
+import { cacheStill, showStill } from './still.js'
+import { paperNoise } from './grain.js'
 import { motionPreference } from './motion.js'
 
 /* DSH Tavern · 纸上剧场 / 02  雾港夜航渡轮票
    Original penwork, engine turning, paper and tear renderer. No dependencies.
    All printing plates are shared; perforation, gesture and timing are per ticket. */
-export function create(host, { frames = globalThis, prepared, block, progress, skin }) {
+export function create(host, { frames = globalThis, prepared, block, progress, skin, surface, initialWidth, shared }) {
   const fields = block.fields
 
   const W = 1024,
@@ -790,53 +792,45 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         h = H * D,
         im = g.createImageData(w, h),
         b = im.data
-      function grain(n) {
-        let cols = Math.ceil(w / n) + 1,
-          values = Float32Array.from({ length: cols * (Math.ceil(h / n) + 1) }, () => random() - 0.5)
-        return (x, y) => {
-          let u = x / n,
-            v = y / n,
-            i = floor(u) + cols * floor(v)
-          u -= floor(u)
-          v -= floor(v)
-          return mix(mix(values[i], values[i + 1], u), mix(values[i + cols], values[i + cols + 1], u), v)
-        }
-      }
-      const cloud = grain(146),
-        pulp = grain(23),
-        dust = grain(5)
-      for (let y = 0, k = 0; y < h; y++)
+      const cloud = paperNoise(w, h, 146, random),
+        pulp = paperNoise(w, h, 23, random),
+        dust = paperNoise(w, h, 5, random)
+      const line = new Float64Array(w), wire = new Float64Array(w)
+      const edge = new Float64Array(Math.min(w, h) + 1)
+      for (let i = 0; i < edge.length; i++) edge[i] = exp(-i / 29)
+      for (let x = 0; x < w; x++) wire[x] = 0.61 * sin(x * 0.24)
+      for (let y = 0, k = 0; y < h; y++) {
+        line.fill(0)
+        cloud(line, y, 12)
+        pulp(line, y, 6)
+        dust(line, y, 9)
+        const weave = 1.32 * cos(y * 1.31)
         for (let x = 0; x < w; x++) {
-          let e = min(x, w - x, y, h - y),
-            wear = exp(-e / 29),
-            v =
-              12 * cloud(x, y) +
-              6 * pulp(x, y) +
-              9 * dust(x, y) +
-              20 * (random() + random() - 1) +
-              1.32 * cos(y * 1.31) +
-              0.61 * sin(x * 0.24) -
-              11 * wear
+          const wear = edge[min(x, w - x, y, h - y)]
+          const v = line[x] + 20 * (random() + random() - 1) + weave + wire[x] - 11 * wear
           b[k++] = 244 + v
           b[k++] = 232 + v - 4 * wear
           b[k++] = 202 + v * 1.18 - 6 * wear
           b[k++] = 255
         }
+      }
       g.putImageData(im, 0, 0)
       for (let j = 0; j < 21300; j++) {
         let x = R(0, W),
           y = R(0, H),
           a = R(0, T),
-          l = 1 + random() ** 3 * 12,
-          p = new Path2D()
-        p.moveTo(x, y)
-        p.quadraticCurveTo(
+          l = 1 + random() ** 3 * 12
+        g.beginPath()
+        g.moveTo(x, y)
+        g.quadraticCurveTo(
           x + cos(a + 0.43) * l * 0.5,
           y + sin(a + 0.43) * l * 0.5,
           x + cos(a) * l,
           y + sin(a) * l,
         )
-        pen(p, null, j % 3 ? '#82552c28' : '#fffff9b0', R(0.23, 0.76))
+        g.strokeStyle = j % 3 ? '#82552c28' : '#fffff9b0'
+        g.lineWidth = R(0.23, 0.76)
+        g.stroke()
       }
       for (let j = 0; j < 2300; j++) dot(R(0, W), R(0, H), R(0.12, 0.83), j % 4 ? '#a6794035' : '#42270646')
       for (let j = 0; j < 26; j++) {
@@ -990,7 +984,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       f = q - floor(q)
     return pitch * (floor(q) + 0.66 * f + 0.34 * smooth(0.35, 0.62, f))
   }
-  function curled(ctx, src, t, dir, hover) {
+  function curled(ctx, src, t, dir, scale) {
     const front = crack(t),
       release = smooth(1, 1.34, t),
       press = 1 - release
@@ -1001,8 +995,13 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     ctx.translate(17, 36)
     let top = -P
     for (let y = -P; y < H + P;) {
-      let distance = front - (dir === 1 ? y : H - y),
-        h = distance < -8 || distance > 425 ? min(6, H + P - y) : min(1.5, H + P - y)
+      // 两端平坦区整段复制，只有前沿附近按物理像素分片。
+      const distance = front - (dir === 1 ? y : H - y)
+      let h = min(H + P - y, distance > 180 ? 5 : max(1.5, 1.5 / scale))
+      if ((distance <= 0 && dir === 1) || (distance >= 408 && dir === -1)) h = H + P - y
+      else if (distance < 0) h = min(H + P - y, -distance)
+      else if (distance > 408) h = min(H + P - y, distance - 408)
+      h = min(H + P - y, max(0.01, h))
       let lift = sample(y + h * 0.5),
         wave = sin(lift * PI),
         dx = lift * 40 + wave * 1.8,
@@ -1101,6 +1100,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
  </figure>`
       const $ = (q) => root.querySelector(q)
       this.fig = $('figure')
+      if (surface) $('canvas').replaceWith(surface)
       this.cv = $('canvas')
       this.ctx = this.cv.getContext('2d')
       this.tab = $('.tab')
@@ -1152,34 +1152,54 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       this.mq.addEventListener?.('change', this.reduce)
       if ('ResizeObserver' in window) {
         this.observer = new ResizeObserver(this.resize)
-        this.observer.observe(this.cv)
+        this.observer.observe(this.cv.parentNode)
       } else window.addEventListener('resize', this.resize)
-      this.resize(false)
-      this.settle(this.goal)
+      const changed = this.setSize(initialWidth || this.cv.getBoundingClientRect().width, true)
+      this.settle(this.goal, !this.still && (!surface || changed || this.goal !== 0))
+      if (shared && !this.still && !this.goal) cacheStill(plates, this.cv)
     }
-    disconnectedCallback() {
+    restCanvas() {
+      if (this.still) return null
+      return !this.time && !this.goal && !this.anim && !this.ptr ? this.cv : null
+    }
+    disconnectedCallback(keepCanvas) {
       this.observer?.disconnect()
       window.removeEventListener('resize', this.resize)
       this.mq.removeEventListener?.('change', this.reduce)
       frames.cancelAnimationFrame(this.frame)
       frames.cancelAnimationFrame(this.dragFrame)
-      this.cv.width = 1
+      if (!keepCanvas) this.cv.width = 1
       this.ptr = null
       this.anim = null
       this.dropBuffer()
     }
-    resize(redraw = true) {
-      let w = this.cv.getBoundingClientRect().width,
-        r = max(1, min(2, Math.ceil(((w * (window.devicePixelRatio || 1)) / VW) * 4) / 4))
-      if (this.ratio !== r) {
-        this.ratio = r
-        this.cv.width = round(VW * r)
-        this.cv.height = round(VH * r)
-        this.dropBuffer()
-        if (redraw) this.draw()
-      }
+    resize(entries) {
+      const width = entries?.[0]?.contentRect.width ?? (this.still || this.cv).getBoundingClientRect().width
+      if (width && this.setSize(width)) this.draw()
+    }
+    setSize(width, initial = false) {
+      const r = max(1, min(2, Math.ceil(((width * (window.devicePixelRatio || 1)) / VW) * 4) / 4))
+      const scale = min(1.25, max(0.625, Math.ceil(width * 2 / VW * 8) / 8))
+      const rescale = this.overlay && scale !== this.motionScale
+      this.motionScale = scale
+      this.ratio = r
+      if (initial && !this.goal) this.still = showStill(plates, this.cv, round(VW * r), round(VH * r))
+      if (this.still && this.still.naturalWidth === round(VW * r)) return false
+      if (!rescale && this.cv.width === round(VW * r) && this.cv.height === round(VH * r)) return false
+      this.cv.width = round(VW * r)
+      this.cv.height = round(VH * r)
+      this.dropBuffer()
+      return true
     }
     dropBuffer() {
+      if (this.overlay) {
+        this.overlay.remove()
+        this.overlay.width = 1
+        this.overlay = null
+        this.shadow.canvas.width = 1
+        this.shadow = null
+        this.cv.style.transform = ''
+      }
       if (this.buf) {
         this.buf.width = 1
         this.buf = null
@@ -1258,11 +1278,11 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       this.draw()
       this.frame = frames.requestAnimationFrame(this.tick)
     }
-    settle(dest) {
+    settle(dest, repaint = true) {
       frames.cancelAnimationFrame(this.frame)
       this.anim = null
       this.time = this.goal = dest
-      this.draw()
+      if (repaint) this.draw()
       this.dropBuffer()
       this.fig.classList.toggle('torn', dest === 2)
       this.label.textContent = dest ? '复原船票' : '点按或拖动右侧票根'
@@ -1271,14 +1291,63 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       this.tab.setAttribute('aria-expanded', String(!!dest))
       this.action.setAttribute('aria-expanded', String(!!dest))
     }
+    // 拖动只改变票根和票身的平移。保留票身原分辨率，单独合成右侧弯折和投影。
+    motionLayer(shift) {
+      const left = 600
+      if (!this.overlay) {
+        const c = this.ctx, r = this.ratio
+        c.setTransform(r, 0, 0, r, 0, 0)
+        c.clearRect(0, 0, VW, VH)
+        c.save()
+        c.translate(VW / 2, VH / 2)
+        c.rotate(-0.014)
+        c.translate(-W / 2, -H / 2)
+        c.drawImage(plates.base, -50, -50, A + 100, H + 100)
+        c.restore()
+        const overlay = this.overlay = sheet(VW - left, VH, this.motionScale)
+        overlay.style.cssText = 'position:absolute;right:0;top:0;width:' + ((VW - left) / VW * 100) + '%'
+        overlay.setAttribute('aria-hidden', 'true')
+        this.cv.after(overlay)
+        this.shadow = sheet(VW - left, VH, 0.375).getContext('2d')
+      }
+      this.cv.style.transform = 'translate3d(' + (-shift / VW * 100) + '%,0,0)'
+      return this.overlay.getContext('2d')
+    }
+    // 只缩小低频模糊遮罩。把投影源移到遮罩外，保持原有屏幕空间的偏移和光照方向。
+    castShadow(c, src, x, y, w, h, height) {
+      const mask = this.shadow
+      const { width, height: rows } = mask.canvas
+      const scale = width / c.canvas.width
+      const m = c.getTransform()
+      mask.resetTransform()
+      mask.clearRect(0, 0, width, rows)
+      mask.setTransform(m.a * scale, m.b * scale, m.c * scale, m.d * scale, m.e * scale - 2 * width, m.f * scale)
+      mask.shadowColor = `rgba(42,23,7,${0.27 + 0.09 * height})`
+      mask.shadowBlur = (10 + 13 * height) * 0.375
+      mask.shadowOffsetX = 2 * width + (3 - 7 * height) * 0.375
+      mask.shadowOffsetY = (7 + 10 * height) * 0.375
+      mask.drawImage(src, x, y, w, h)
+      c.save()
+      c.resetTransform()
+      c.drawImage(mask.canvas, 0, 0, c.canvas.width, c.canvas.height)
+      c.restore()
+    }
     draw() {
       if (!plates || !this.ratio) return
-      let c = this.ctx,
-        r = this.ratio,
-        t = this.time,
-        d = this.dir,
+      if (this.still) {
+        this.still.replaceWith(this.cv)
+        this.still = null
+        this.cv.width = round(VW * this.ratio)
+        this.cv.height = round(VH * this.ratio)
+      }
+      const t = this.time, d = this.dir,
+        moving = t > 0 && t < 2,
+        shift = 34 * smooth(0, 1.54, t),
         { base, stub, reverse } = plates
-      c.setTransform(r, 0, 0, r, 0, 0)
+      if (!moving && this.overlay) this.dropBuffer()
+      const c = moving ? this.motionLayer(shift) : this.ctx
+      const r = moving ? this.motionScale : this.ratio
+      c.setTransform(r, 0, 0, r, moving ? this.overlay.width - VW * r : 0, 0)
       c.clearRect(0, 0, VW, VH)
       c.imageSmoothingEnabled = true
       const u = clamp(t - 1),
@@ -1288,14 +1357,13 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         arc = sin(turn)
       const spring =
         u > 0.72 ? sin(((u - 0.72) * T * 1.04) / 0.28) * exp(-8 * (u - 0.72)) * (1 - smooth(0.91, 1, u)) : 0
-      const shift = 34 * smooth(0, 1.54, t),
-        sx = VW * 0.5 - shift,
+      const sx = VW * 0.5 - shift,
         sy = VH * 0.5
       c.save()
       c.translate(sx, sy)
       c.rotate(-0.014)
       c.translate(-W / 2, -H / 2)
-      c.drawImage(base, -50, -50, A + 100, H + 100)
+      if (!moving) c.drawImage(base, -50, -50, A + 100, H + 100)
       let bending = t > 0 && t < 1.34
       if (bending) {
         if (!this.buf) {
@@ -1304,7 +1372,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
           this.bg = this.buf.getContext('2d')
           this.bg.scale(scale, scale)
         }
-        curled(this.bg, stub, t, d)
+        curled(this.bg, stub, t, d, r)
       }
       // As the final bridge lets go, transfer the displacement from the flexible
       // strips to the centre of mass. Project the turn about the long axis.
@@ -1323,14 +1391,19 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         y = -H / 2 - (bending ? 36 : P),
         w = bending ? BW : B + P * 2,
         h = bending ? BH : H + P * 2
-      c.save()
-      let height = clamp(0.5 * smooth(0, 0.68, t) * (1 - motion) + lift * 0.76)
-      c.shadowColor = `rgba(42,23,7,${0.27 + 0.09 * height})`
-      c.shadowBlur = (10 + 13 * height) * r
-      c.shadowOffsetX = (3 - 7 * height) * r
-      c.shadowOffsetY = (7 + 10 * height) * r
-      c.drawImage(src, x, y, w, h)
-      c.restore()
+      if (moving) {
+        const height = clamp(0.5 * smooth(0, 0.68, t) * (1 - motion) + lift * 0.76)
+        this.castShadow(c, src, x, y, w, h, height)
+        c.drawImage(src, x, y, w, h)
+      } else {
+        c.save()
+        c.shadowColor = 'rgba(42,23,7,0.27)'
+        c.shadowBlur = 10 * r
+        c.shadowOffsetX = 3 * r
+        c.shadowOffsetY = 7 * r
+        c.drawImage(src, x, y, w, h)
+        c.restore()
+      }
       if (arc > 0.012) {
         c.save()
         let gl = c.createLinearGradient(-B / 2, 0, B / 2, 0)

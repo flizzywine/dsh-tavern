@@ -1,3 +1,5 @@
+import { discardStill } from './still.js'
+import { hasAnimationWork } from './frames.js'
 import { loadTextureImage } from '../surface.js'
 
 // 多个预览、聊天楼层共用并发上限，避免同时分配多张高分辨率画布。
@@ -15,16 +17,22 @@ export function canPrepare() {
   )
 }
 
+// 按当前可见性选取，预加载区仍保持 FIFO，不为排队读取布局。
+function nextJob(queue) {
+  for (const job of queue) if (job.visible()) return job
+  return queue.values().next().value
+}
+
 function drain() {
   while (running < limit && pending.size) {
-    const job = pending.values().next().value
+    const job = nextJob(pending)
     pending.delete(job)
     running++
     job.start()
   }
 }
 
-export function prepare({ block, skin, props }, ready, failed) {
+export function prepare({ block, skin, props }, ready, failed, visible) {
   let worker, url, timeout
   let done = false
   function stop() {
@@ -81,7 +89,7 @@ export function prepare({ block, skin, props }, ready, failed) {
       fail(error)
     }
   }
-  const job = { start }
+  const job = { start, visible }
   pending.add(job)
   queueMicrotask(drain)
   return stop
@@ -94,13 +102,31 @@ const deliveries = new Set()
 let deliveryFrame = 0
 
 function deliver() {
-  const next = deliveries.values().next().value
+  const next = nextJob(deliveries)
+  // 触摸和在途动画优先，最多让出两帧以免首图饥饿。
+  if (next.skips < 2 && (hasAnimationWork() || navigator.scheduling?.isInputPending?.({ includeContinuous: true }))) {
+    next.skips++
+    deliveryFrame = requestAnimationFrame(deliver)
+    return
+  }
   deliveries.delete(next)
   deliveryFrame = deliveries.size ? requestAnimationFrame(deliver) : 0
-  next()
+  next.paint()
 }
 
-export function acquireEngraving(options, ready, failed) {
+export function schedulePaint(paint, visible) {
+  const job = { paint, visible, skips: 0 }
+  deliveries.add(job)
+  if (!deliveryFrame) deliveryFrame = requestAnimationFrame(deliver)
+  return () => {
+    if (deliveries.delete(job) && !deliveries.size) {
+      cancelAnimationFrame(deliveryFrame)
+      deliveryFrame = 0
+    }
+  }
+}
+
+export function acquireEngraving(options, ready, failed, visible) {
   const { block, skin } = options
   const { template, pins } = block.item
   // 信封正文由 DOM 排版，仅落款写入印版。
@@ -117,28 +143,27 @@ export function acquireEngraving(options, ready, failed) {
       editions.delete(key)
       for (const user of edition.users) user.failed(error)
       edition.users.clear()
+    }, () => {
+      for (const user of edition.users) if (user.visible()) return true
+      return false
     })
   }
-  const connect = () => ready(edition.plates)
+  let unschedule
   const user = {
-    failed,
+    failed, visible,
     schedule() {
-      // 同一印版可能同时唤醒多张卡，每帧只合成一张首图。
-      deliveries.add(connect)
-      if (!deliveryFrame) deliveryFrame = requestAnimationFrame(deliver)
+      unschedule = schedulePaint(() => ready(edition.plates, undefined, edition.users.size > 1), visible)
     }
   }
   edition.users.add(user)
   if (edition.plates) user.schedule()
   return () => {
     if (!edition.users.delete(user)) return
-    if (deliveries.delete(connect) && !deliveries.size) {
-      cancelAnimationFrame(deliveryFrame)
-      deliveryFrame = 0
-    }
+    unschedule?.()
     if (edition.users.size) return
     editions.delete(key)
     edition.stop?.()
+    discardStill(edition.plates)
     for (const image of Object.values(edition.plates || {})) image?.close?.()
   }
 }

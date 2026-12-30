@@ -329,6 +329,67 @@ test('通用道具按组件保存材质，模型行内选择可覆盖默认材�
   assert.equal(block.fields[2], '我: 在吗？;旅人: 在。')
 })
 
+test('纸张扫描线与逐像素插值保持相同的材质和随机数序列', async () => {
+  const { paperNoise } = await import('../tavern-plugin/src/client/paper/props/original/grain.js')
+  const w = 137, h = 67
+  const random = () => {
+    let seed = 1837
+    return () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296)
+  }
+  const original = random(), current = random()
+  const mix = (a, b, f) => a + (b - a) * f
+  for (const step of [5, 23, 34, 144, 146]) {
+    const cols = Math.ceil(w / step) + 1
+    const values = Float32Array.from({ length: cols * (Math.ceil(h / step) + 1) }, () => original() - 0.5)
+    const sample = paperNoise(w, h, step, current)
+    for (const y of [0, 1, 5, 22, 23, 24, 66, 0]) {
+      const row = new Float64Array(w)
+      sample(row, y, 9)
+      for (let x = 0; x < w; ++x) {
+        const u = x / step, v = y / step, i = Math.floor(u) + cols * Math.floor(v)
+        const a = mix(values[i], values[i + 1], u - Math.floor(u))
+        const b = mix(values[i + cols], values[i + cols + 1], u - Math.floor(u))
+        assert.equal(row[x], 9 * mix(a, b, v - Math.floor(v)))
+      }
+    }
+  }
+  assert.equal(current(), original())
+})
+
+test('首图合成逐帧调度，先处理可见项并丢弃过期任务', async t => {
+  const { schedulePaint } = await import('../tavern-plugin/src/client/paper/props/original/prepare.js')
+  const pending = new Map(), painted = []
+  let seq = 0
+  const saved = [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame]
+  t.after(() => {
+    for (const [index, key] of ['requestAnimationFrame', 'cancelAnimationFrame'].entries()) {
+      if (saved[index]) globalThis[key] = saved[index]
+      else delete globalThis[key]
+    }
+  })
+  globalThis.requestAnimationFrame = fn => { pending.set(++seq, fn); return seq }
+  globalThis.cancelAnimationFrame = id => pending.delete(id)
+  function frame() {
+    assert.equal(pending.size, 1)
+    const [id, fn] = pending.entries().next().value
+    pending.delete(id)
+    fn()
+  }
+  const stale = schedulePaint(() => painted.push('stale'), () => true)
+  schedulePaint(() => painted.push('prefetch'), () => false)
+  let visible = false
+  schedulePaint(() => painted.push('visible'), () => visible)
+  visible = true
+  stale()
+  frame()
+  assert.deepEqual(painted, ['visible'])
+  frame()
+  assert.deepEqual(painted, ['visible', 'prefetch'])
+  const cancel = schedulePaint(() => painted.push('disposed'), () => true)
+  cancel()
+  assert.equal(pending.size, 0)
+})
+
 const browser = { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 45000 }
 
 test('可见插图共享动效偏好，最后一张离屏释放监听，销毁后的可见性回调不能重新启动', browser, async t => {
@@ -399,6 +460,9 @@ test('移动票根共用印版，拖动、离屏暂停、换主题与卸载保�
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   await page.evaluate(() => {
     window.jobs = window.closedPlates = 0
+    window.revoked = new Set()
+    const revoke = URL.revokeObjectURL
+    URL.revokeObjectURL = url => { revoked.add(url); revoke.call(URL, url) }
     window.Worker = class extends Worker {
       constructor(...args) { super(...args); jobs++ }
     }
@@ -420,6 +484,13 @@ test('移动票根共用印版，拖动、离屏暂停、换主题与卸载保�
   })
   await touch('touchStart', 0)
   await touch('touchMove', 26)
+  await touch('touchMove', 30)
+  const overlay = page.locator('.pt-ticket canvas[aria-hidden="true"]')
+  await overlay.waitFor()
+  assert.ok(await overlay.evaluate(el => {
+    const base = el.previousElementSibling
+    return el.width * el.height < base.width * base.height / 2 && base.style.transform !== ''
+  }))
   await touch('touchEnd')
   await page.evaluate(() => {
     scrollTo(0, document.querySelector('.pt-ticket').getBoundingClientRect().bottom + 50)
@@ -435,9 +506,33 @@ test('移动票根共用印版，拖动、离屏暂停、换主题与卸载保�
     handles[0].dispose()
     return [jobs, closedPlates]
   }), [1, 0])
-  await tabs.last().click()
-  await page.locator('figure.torn').waitFor()
-  assert.equal(await page.evaluate(() => { handles[1].dispose(); return closedPlates }), 3)
+  assert.equal(await overlay.count(), 0)
+  // 新票复用完整分辨率的静止图，第一次互动恢复画布。
+  await page.evaluate(() => {
+    const host = document.createElement('div')
+    host.id = 'next-ticket'
+    document.body.append(host)
+    handles.push(paper.mountCard(host, { block }))
+    host.scrollIntoView()
+  })
+  const next = page.locator('#next-ticket')
+  await next.locator('.tab').waitFor()
+  const url = await next.locator('img').evaluate(async image => {
+    await image.decode()
+    if (image.naturalWidth < 1136) throw Error('低分辨率票根')
+    return image.src
+  })
+  assert.equal(await next.locator('.tab').getAttribute('aria-expanded'), 'false')
+  await next.locator('.tab').click()
+  await next.locator('figure.torn').waitFor()
+  assert.equal(await next.locator('img').count(), 0)
+  assert.ok(await next.locator('canvas').evaluate(canvas => canvas.width >= 1136))
+  assert.deepEqual(await page.evaluate(() => {
+    handles[1].dispose()
+    handles[2].dispose()
+    return [jobs, closedPlates]
+  }), [1, 3])
+  assert.ok(await page.evaluate(url => revoked.has(url), url))
   assert.deepEqual(errors, [])
 })
 

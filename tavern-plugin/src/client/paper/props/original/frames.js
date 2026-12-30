@@ -18,9 +18,13 @@ function tick(time) {
   }
 }
 
-export function createFrames(root) {
+export function hasAnimationWork() {
+  return active.size > 0
+}
+
+export function createFrames(root, initiallyVisible = false) {
   const callbacks = new Map()
-  let visible = typeof IntersectionObserver !== 'function'
+  let visible = initiallyVisible || typeof IntersectionObserver !== 'function'
   let sequence = 0
 
   function sync() {
@@ -38,7 +42,7 @@ export function createFrames(root) {
       if (callbacks.delete(id)) callback(time)
     }
   }
-  if (!visible) {
+  if (typeof IntersectionObserver === 'function') {
     observer ||= new IntersectionObserver(entries => {
       for (const entry of entries) clocks.get(entry.target)?.(entry.isIntersecting)
     })
@@ -49,6 +53,7 @@ export function createFrames(root) {
     observer.observe(root)
   }
   return {
+    get visible() { return visible },
     requestAnimationFrame(callback) {
       callbacks.set(++sequence, callback)
       sync()

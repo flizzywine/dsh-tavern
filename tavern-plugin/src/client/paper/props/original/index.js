@@ -1,7 +1,7 @@
 import { createEl, loadTextureImage, isReducedMotion } from '../surface.js'
 import { engravings } from './engravings.js'
 import { createFrames } from './frames.js'
-import { acquireEngraving, canPrepare, prepare } from './prepare.js'
+import { acquireEngraving, canPrepare, prepare, schedulePaint } from './prepare.js'
 import { mountComponent as archive } from './archive.js'
 import { mountComponent as newspaper } from './newspaper.js'
 import { mountComponent as scroll } from './scroll.js'
@@ -93,6 +93,13 @@ const dimensions = {
 
 const nearby = new WeakMap()
 const retained = new Set()
+// 仅为快速回滚保留的显示画布合计不超过 4M 像素（RGBA 约 16 MiB）。
+const retainedPixelLimit = 4 * 1024 * 1024
+let retainedPixels = 0
+
+function forget(parked) {
+  if (retained.delete(parked)) retainedPixels -= parked.pixels
+}
 let proximity
 
 function mountWhenVisible(root, options) {
@@ -113,9 +120,11 @@ function mountWhenVisible(root, options) {
   })
   root.append(placeholder)
   let disposed = false
+  let initialWidth, lastHeight, edition, inView = true
+  const visible = () => frames?.visible ?? inView
   let instance, cancel, images, releaseTimer, localRequest, relinquish, frames
 
-  function connect(prepared, photo) {
+  function connect(prepared, photo, shared = false) {
     if (disposed) return
     if (props) {
       root.replaceChildren()
@@ -129,9 +138,18 @@ function mountWhenVisible(root, options) {
       })
     } else {
       const host = createEl('div')
-      frames = createFrames(root)
+      frames ??= createFrames(root, inView)
       if (!relinquish) images = prepared
-      instance = engravings[template](host, { ...options, prepared, photo, frames })
+      // 同一批印版的静止画布可直接移交。只移交像素，不转移 DOM 控件、监听器与阅读进度。
+      edition = prepared
+      let surface
+      if (prepared && !progress.get() && (template === 'letter' || template === 'ticket')) {
+        for (const parked of retained) {
+          surface = parked.take(prepared)
+          if (surface) break
+        }
+      }
+      instance = engravings[template](host, { ...options, prepared, photo, frames, surface, initialWidth, shared })
       root.replaceChildren(host)
       instance.connectedCallback()
     }
@@ -139,12 +157,13 @@ function mountWhenVisible(root, options) {
     cancel = null
   }
 
-  function release() {
+  function release(keepCanvas = false) {
+    edition = null
     localRequest = null
     cancel?.()
     cancel = null
     instance?.dispose?.()
-    instance?.disconnectedCallback?.()
+    instance?.disconnectedCallback?.(keepCanvas)
     frames?.dispose()
     frames = null
     relinquish?.()
@@ -184,11 +203,11 @@ function mountWhenVisible(root, options) {
   }
 
   function show() {
-    retained.delete(unload)
+    forget(parked)
     clearTimeout(releaseTimer)
     if (instance || cancel || localRequest) return
     if (template === 'phone' && hasPhoneTile(props.skin)) {
-      connect()
+      cancel = schedulePaint(() => connect(), visible)
       return
     }
     if (!canPrepare()) {
@@ -197,39 +216,68 @@ function mountWhenVisible(root, options) {
     }
     root.setAttribute('aria-busy', 'true')
     placeholder.textContent = '正在绘制' + (block.item.name || '道具') + '…'
+    if (!props) frames ??= createFrames(root, inView)
     if (!props && template !== 'polaroid') {
-      relinquish = acquireEngraving(options, connect, fallback)
+      relinquish = acquireEngraving(options, connect, fallback, visible)
       cancel = relinquish
-    } else cancel = prepare(options, connect, fallback)
+    } else {
+      cancel = prepare(options, plates => {
+        const unschedule = schedulePaint(() => connect(plates), visible)
+        cancel = () => {
+          unschedule()
+          for (const plate of Object.values(plates)) plate?.close?.()
+        }
+      }, fallback, visible)
+    }
   }
 
-  function unload() {
-    retained.delete(unload)
+  const parked = {
+    take(prepared) {
+      if (edition !== prepared || !instance?.restCanvas) return
+      const canvas = instance.restCanvas()
+      if (!canvas) return
+      unload(true)
+      return canvas
+    },
+    unload,
+  }
+
+  function unload(keepCanvas = false) {
+    forget(parked)
     clearTimeout(releaseTimer)
     if (!instance) return
-    placeholder.style.height = Math.max(0, root.offsetHeight - bar) + 'px'
+    const height = keepCanvas && lastHeight ? Math.round(lastHeight) : root.offsetHeight
+    placeholder.style.height = Math.max(0, height - bar) + 'px'
     placeholder.style.aspectRatio = ''
-    release()
+    release(keepCanvas)
     root.replaceChildren(placeholder)
   }
 
-  function visibility(visible) {
-    if (visible) show()
+  function visibility(entry) {
+    inView = entry.boundingClientRect.bottom > 0 && entry.boundingClientRect.top < innerHeight
+    initialWidth = Math.min(width, entry.boundingClientRect.width)
+    lastHeight = entry.boundingClientRect.height
+    if (entry.isIntersecting) show()
     else if (cancel || (localRequest && !instance)) {
       release()
       root.removeAttribute('aria-busy')
     } else if (instance) {
       // 短暂回滚保留状态，但快速滑动时限制整个阅读器的离屏画布数。
-      retained.add(unload)
-      if (retained.size > 2) retained.values().next().value()
+      forget(parked)
+      parked.pixels = 0
+      const display = root.firstElementChild?.shadowRoot || root
+      for (const canvas of display.querySelectorAll('canvas')) parked.pixels += canvas.width * canvas.height
+      retained.add(parked)
+      retainedPixels += parked.pixels
       clearTimeout(releaseTimer)
       releaseTimer = setTimeout(unload, 5000)
+      while (retained.size > 2 || retainedPixels > retainedPixelLimit) retained.values().next().value.unload()
     }
   }
 
   if (typeof IntersectionObserver === 'function') {
     proximity ||= new IntersectionObserver(entries => {
-      for (const entry of entries) nearby.get(entry.target)?.(entry.isIntersecting)
+      for (const entry of entries) nearby.get(entry.target)?.(entry)
     }, { rootMargin: '350px 0px' })
     nearby.set(root, visibility)
     proximity.observe(root)
@@ -242,7 +290,7 @@ function mountWhenVisible(root, options) {
       disposed = true
       proximity?.unobserve(root)
       nearby.delete(root)
-      retained.delete(unload)
+      forget(parked)
       clearTimeout(releaseTimer)
       release()
     },
