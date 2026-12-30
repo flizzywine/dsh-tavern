@@ -1,0 +1,47 @@
+{
+  "format": "dsh.paper-theater/1",
+  "images": [
+    {
+      "id": "headland", "name": "北岸灯塔", "aliases": ["灯塔"],
+      "path": "headland.webp", "width": 1922, "height": 818, "focus": [0.76, 0.28],
+      "alt": "暮色里的北岸灯塔，远处一艘白帆正驶入雾港。"
+    },
+    {
+      "id": "tern", "name": "燕鸥", "path": "tern.webp", "width": 1635, "height": 962,
+      "alt": "黑顶、红喙、长尾分叉的燕鸥。"
+    },
+    {
+      "id": "letter", "name": "燕鸥信封", "path": "letter.webp", "width": 1705, "height": 923,
+      "alt": "缠着细绳、夹着干花的火漆信。"
+    },
+    {
+      "id": "steps", "name": "潮水尽头", "path": "steps.webp", "width": 2172, "height": 724,
+      "alt": "退潮后露出的石阶通往一只系在岩洞边、点着灯的木船。"
+    }
+  ],
+  "items": [
+    {
+      "id": "coast-etch", "name": "海岸版画", "template": "scene",
+      "trigger": "海岸版画", "aliases": ["版画", "蚀刻"], "art": ["headland", "steps"],
+      "note": "用于地点首次出现或转场。", "sample": ["潮水尽头"]
+    },
+    {
+      "id": "wax-letter", "name": "火漆信封", "template": "letter",
+      "trigger": "火漆信", "aliases": ["信封", "来信"], "image": "letter", "placement": "float-end",
+      "note": "角色递交信件时使用。", "sample": ["一封未署名的信", "等灯塔第三次亮起，沿石阶往下走。别忘了带上那把钥匙。", "八月十七日 · 北岸"]
+    },
+    {
+      "id": "coast-heading", "name": "灯塔章首", "template": "chapter",
+      "trigger": "灯塔章首", "image": "headland", "sample": ["第十二章", "退潮之前", "八月十七日 · 北岸灯塔"]
+    },
+    { "id": "initial", "name": "章首首字下沉", "template": "dropcap" },
+    {
+      "id": "bird-note", "name": "燕鸥旁注", "template": "aside", "trigger": "燕鸥旁注",
+      "image": "tern", "sample": ["燕鸥", "父亲总说，认得回家那条路的鸟，尾巴上都带着一把剪刀。"]
+    },
+    {
+      "id": "chapter-rule", "name": "潮汐分隔", "template": "divider", "ornament": "wave",
+      "trigger": "章节分隔", "aliases": ["分隔", "星辰分隔"], "sample": ["退潮之前"]
+    }
+  ]
+}
