@@ -366,6 +366,52 @@ function useTavernStoryRowWindow(sessionId) {
 	return { window: holder.current.window, covered: covered }
 }
 
+// The story list and the host's native reply footer expose the same version
+// picker. Only the list consumes the story mutation and the returned view.
+function TavernReplyVersionNav(props) {
+	const h = React.createElement
+	const [switching, setSwitching] = React.useState(false)
+	const count = Number(props.count)
+	if (!Number.isSafeInteger(count) || count < 2) return null
+	const current = Math.max(0, Math.min(count - 1, Math.trunc(Number(props.swipeId)) || 0))
+	const disabled = switching || Boolean(props.disabled)
+	const position = (current + 1) + '/' + count
+	async function select(next) {
+		if (disabled || next < 0 || next >= count || next === current) return
+		const id = String(props.sessionId || '')
+		const action = globalThis.__dshTavernT?.('replyVersion.switch') ?? '切换正文版本'
+		setSwitching(true)
+		try {
+			const result = await rpc('switchReplyVersion', {
+				swipeId: next,
+				...(props.turn ? { turn: props.turn } : {}),
+				...(props.messageUid ? { messageUid: props.messageUid } : {})
+			}, id)
+			props.onSwitched?.(id, result)
+			tavernErrorHub.resolve(action)
+		} catch (error) {
+			tavernErrorHub.report(action, error)
+		} finally {
+			liveTavernView.invalidate(id)
+			if (typeof tavernStoryInputChanged === 'function') tavernStoryInputChanged(window, id)
+			setSwitching(false)
+		}
+	}
+	function arrow(next, label, path) {
+		return h('button', {
+			type: 'button', className: 'dsh-tavern-reply-version-btn', disabled: disabled || next < 0 || next >= count,
+			'aria-label': label, title: label, onClick: () => void select(next)
+		}, h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+			h('path', { d: path })))
+	}
+	return h('span', { className: 'dsh-tavern-reply-version-nav', role: 'group',
+		'aria-busy': switching || undefined,
+		'aria-label': globalThis.__dshTavernT?.('replyVersion.label', { p0: position }) ?? ('正文版本 ' + position) },
+		arrow(current - 1, globalThis.__dshTavernT?.('replyVersion.previous') ?? '上一版正文', 'M10 3.5L5.5 8 10 12.5'),
+		h('span', { className: 'dsh-tavern-reply-version-count', 'aria-live': 'polite' }, position),
+		arrow(current + 1, globalThis.__dshTavernT?.('replyVersion.next') ?? '下一版正文', 'M6 3.5L10.5 8 6 12.5'))
+}
+
 // liveTavernView 只提供 Helper、变量和后台状态，不参与正文行的显隐。
 
 function createTavernStoryTranscriptFeature(deps) {
@@ -498,56 +544,17 @@ function createTavernStoryTranscriptFeature(deps) {
 			h('circle', { cx: '12', cy: '12', r: '3' }))
 	}
 
-	function StoryReplyVersionNav(props) {
-		const [switching, setSwitching] = React.useState(false)
-		const count = Math.max(1, Number(props.count) || 1)
-		const current = Math.max(0, Math.min(count - 1, Number(props.swipeId) || 0))
-		if (count <= 1) return null
-		async function select(nextSwipeId) {
-			if (switching || props.disabled || nextSwipeId < 0 || nextSwipeId >= count || nextSwipeId === current) return
-			const id = String(props.sessionId || '')
-			setSwitching(true)
-			try {
-				const result = await rpc('switchReplyVersion', {
-					swipeId: nextSwipeId,
-					...(props.turn ? { turn: props.turn } : {}),
-					...(props.messageUid ? { messageUid: props.messageUid } : {})
-				}, id)
-				if (result && result.view && typeof liveTavernView !== 'undefined' && liveTavernView && typeof liveTavernView.setView === 'function') {
-					liveTavernView.setView(id, result.view)
-				}
-				if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsh-tavern-story-mutated', { detail: { sessionId: id } }))
-				if (typeof tavernErrorHub !== 'undefined' && tavernErrorHub && typeof tavernErrorHub.resolve === 'function') tavernErrorHub.resolve('切换正文版本')
-			} catch (error) {
-				if (typeof tavernErrorHub !== 'undefined' && tavernErrorHub && typeof tavernErrorHub.report === 'function') tavernErrorHub.report('切换正文版本', error)
-			} finally {
-				if (typeof liveTavernView !== 'undefined' && liveTavernView && typeof liveTavernView.invalidate === 'function') liveTavernView.invalidate(id)
-				if (typeof tavernStoryInputChanged === 'function') tavernStoryInputChanged(window, id)
-				setSwitching(false)
-			}
-		}
-		const disabled = switching || Boolean(props.disabled)
-		const label = '正文版本 ' + (current + 1) + '/' + count
-		return h('span', { className: 'dsh-tavern-reply-version-nav', role: 'group', 'aria-label': label },
+	function storyVersionSwitched(id, result) {
+		if (result?.view) liveTavernView.setView(id, result.view)
+		window.dispatchEvent(new CustomEvent('dsh-tavern-story-mutated', { detail: { sessionId: id } }))
+	}
+
+	function storyRowButton(name, label, onClick, { hint, disabled, hidden } = {}, ...content) {
+		return h(DshUi.Tooltip, { label: hint || label, side: 'bottom' },
 			h('button', {
-				type: 'button',
-				className: 'dsh-tavern-reply-version-btn',
-				disabled: disabled || current <= 0,
-				'aria-label': '上一版正文',
-				title: '上一版正文',
-				onClick: function () { void select(current - 1) }
-			}, h('svg', { width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-				h('path', { d: 'M10 3.5L5.5 8 10 12.5' }))),
-			h('span', { className: 'dsh-tavern-reply-version-count', 'aria-live': 'polite' }, (current + 1) + '/' + count),
-			h('button', {
-				type: 'button',
-				className: 'dsh-tavern-reply-version-btn',
-				disabled: disabled || current >= count - 1,
-				'aria-label': '下一版正文',
-				title: '下一版正文',
-				onClick: function () { void select(current + 1) }
-			}, h('svg', { width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-				h('path', { d: 'M6 3.5L10.5 8 6 12.5' }))))
+				type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-' + name + (hidden ? ' is-hidden' : ''),
+				'aria-label': label, 'aria-pressed': hidden, 'data-hidden': hidden || undefined, disabled, onClick
+			}, ...content))
 	}
 
 	function StoryTranscriptActions(props) {
@@ -643,27 +650,26 @@ function createTavernStoryTranscriptFeature(deps) {
 				row.message && typeof row.message.text === 'string' ? row.message.text : undefined,
 				row.message && Number.isSafeInteger(row.message.swipeId) ? row.message.swipeId : undefined) : null
 		const editLabel = row.role === 'user' ? (globalThis.__dshTavernT?.("common.295f07f9") ?? "编辑这条输入") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文")
-		const copyButton = h(DshUi.Tooltip, { label: copied ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"), side: 'bottom' },
-			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-copy',
-				'aria-label': copied ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制"), onClick: copy },
-				h(copied ? DshUi.IconCheckOutlineRegular : DshUi.IconCopyOutlineRegular, null)))
-		const editButton = h(DshUi.Tooltip, { label: busy === 'edit' ? (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…") : editLabel, side: 'bottom' },
-			// Editing opens while a turn runs: the read is side-effect free and the save
-			// waits for that turn (fork still needs an idle round).
-			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-edit', disabled: Boolean(busy),
-				'aria-label': editLabel, onClick: edit }, h(DshUi.IconEditOutlineRegular, null)))
+		const copyLabel = copied ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")
+		const copyButton = storyRowButton('copy', copyLabel, copy, {}, h(copied ? DshUi.IconCheckOutlineRegular : DshUi.IconCopyOutlineRegular))
+		// Editing can open while a turn runs. Fork and visibility need an idle turn.
+		const editButton = storyRowButton('edit', editLabel, edit, {
+			disabled: Boolean(busy),
+			hint: busy === 'edit' && (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…")
+		}, h(DshUi.IconEditOutlineRegular))
 		const hideLabel = row.hidden
 			? (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.f2a6d776", { p0: String(messageIndex) }) : ("取消隐藏 #" + String(messageIndex) + "（恢复发送给模型）"))
 			: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.7e5d98e0", { p0: String(messageIndex) }) : ("隐藏消息 #" + String(messageIndex) + "（不发送给模型）"))
-		const hideButton = h(DshUi.Tooltip, { label: busy === 'hide' ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : hideLabel, side: 'bottom' },
-			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-hide' + (row.hidden ? ' is-hidden' : ''),
-				'data-hidden': row.hidden ? 'true' : undefined, 'aria-pressed': row.hidden ? 'true' : 'false',
-				disabled: Boolean(busy) || props.running === true, 'aria-label': hideLabel, onClick: toggleHidden },
-				h(StoryVisibilityIcon, { hidden: row.hidden }),
-				row.hidden ? h('span', { className: 'dsh-tavern-story-row-hide-label' }, (globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏")) : null))
-		const forkButton = row.role === 'assistant' ? h(DshUi.Tooltip, { label: busy === 'fork' ? (globalThis.__dshTavernT?.("common.a45a4265") ?? "正在分叉…") : (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"), side: 'bottom' },
-			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-fork', disabled: Boolean(busy) || props.running === true,
-				'aria-label': (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"), onClick: fork }, h(DshUi.IconBranchOutlineRegular, null))) : null
+		const locked = Boolean(busy) || props.running === true
+		const hideButton = storyRowButton('hide', hideLabel, toggleHidden, {
+			disabled: locked, hidden: Boolean(row.hidden),
+			hint: busy === 'hide' && (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…")
+		}, h(StoryVisibilityIcon, { hidden: row.hidden }),
+		row.hidden ? h('span', { className: 'dsh-tavern-story-row-hide-label' }, (globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏")) : null)
+		const forkButton = row.role === 'assistant' ? storyRowButton('fork', globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉", fork, {
+			disabled: locked,
+			hint: busy === 'fork' && (globalThis.__dshTavernT?.("common.a45a4265") ?? "正在分叉…")
+		}, h(DshUi.IconBranchOutlineRegular)) : null
 		// Turn-based APIs need a unique saved turn. Old imports can repeat a turn
 		// or have no turn at all, but still have a row identity and readable text.
 		const turn = row.key === 'turn:' + row.legacyTurn ? row.legacyTurn : null
@@ -676,13 +682,14 @@ function createTavernStoryTranscriptFeature(deps) {
 			? Math.max(0, Number(row.message && row.message.swipeId) || 0)
 			: (viewVersion ? Math.max(0, Number(viewVersion.swipeId) || 0) : 0)
 		const versionNav = props.latest && row.role === 'assistant' && !row.greeting && !row.streaming && versionCount > 1
-			? h(StoryReplyVersionNav, {
+			? h(TavernReplyVersionNav, {
 				sessionId: props.sessionId,
 				turn: turn || (viewVersion ? viewVersion.turn : null),
 				messageUid: row.messageUid || (viewVersion ? viewVersion.messageUid : ''),
 				swipeId: versionSwipeId,
 				count: versionCount,
-				disabled: Boolean(busy) || props.running === true
+				disabled: locked || Boolean(props.view?.regenInProgress),
+				onSwitched: storyVersionSwitched
 			}) : null
 		return h('div', { className: 'dsh-tavern-story-row-actions', 'data-story-latest-actions': props.latest || undefined },
 			versionNav,

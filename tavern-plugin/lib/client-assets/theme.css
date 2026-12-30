@@ -175,16 +175,17 @@ body {
 /* Upstream hides every non-fork child of the tail actions slot; exempt ours (direct or wrapped in [data-slot-item]). */
 body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assistant-actions"] > .dsh-fork-turn-actions,
 body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assistant-actions"] > [data-slot-item] > .dsh-fork-turn-actions { display: inline-flex !important; }
-.dsh-fork-turn-actions { display: inline-flex; align-items: center; gap: 2px; }
-.dsh-fork-turn-actions [data-fork-turn] { display: inline-flex; }
+.dsh-fork-turn-actions { display: inline-flex; align-items: center; gap: var(--dsh-ui-space-1); }
+.dsh-fork-turn-actions [data-fork-turn] { display: inline-flex; --dsh-ui-turn-button-size: var(--dsh-ui-turn-size); }
 .dsh-fork-turn-actions [data-fork-turn]:empty,
 .dsh-fork-turn-actions [data-fork-turn]:not(:has(> button)) { display: none; }
 .dsh-fork-turn-actions [data-fork-turn] > button,
 .dsh-fork-icon-slot > button {
   --icon: none;
   display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0;
-  border: 0; border-radius: var(--dsw-radius-md, 8px); background: transparent; color: var(--fork-ink-3);
+  width: var(--dsh-ui-turn-button-size, 28px); min-width: var(--dsh-ui-turn-button-size, 28px);
+  height: var(--dsh-ui-turn-button-size, 28px); min-height: var(--dsh-ui-turn-button-size, 28px); padding: 0;
+  border: 0; border-radius: var(--dsh-ui-control-radius, 8px); background: transparent; color: var(--fork-ink-3);
   font-size: 0; line-height: 0; cursor: pointer;
   transition: background 140ms var(--fork-ease), color 140ms var(--fork-ease);
 }

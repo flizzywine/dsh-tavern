@@ -167,7 +167,72 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 	assert.equal(latestMenu.isConnected, false)
 })
 
-
+test('故事和原生楼层共用正文版本导航，按消息提交并保护忙碌和失败状态', async t => {
+	const calls = [], events = [], errors = []
+	let finish
+	let view = { mode: 'story', latestReplyVersion: { count: 3, swipeId: 1, turn: 19, messageUid: 'uid:19' } }
+	const page = createPage(t, {
+		useLiveTavernView: () => ({ view }),
+		rpc: (method, args, sessionId) => {
+			calls.push({ method, ...args, sessionId })
+			return new Promise((resolve, reject) => { finish = { resolve, reject } })
+		},
+		liveTavernView: {
+			setView(id, value) { events.push(['view', id, value]) },
+			invalidate(id) { events.push(['invalidate', id]) }
+		},
+		tavernStoryInputChanged: (_, id) => events.push(['changed', id]),
+		tavernErrorHub: { report(label, error) { errors.push([label, error.message]) }, resolve() {} }
+	})
+	const doc = page.dom.window.document
+	page.dom.window.addEventListener('dsh-tavern-story-mutated', e => events.push(['mutated', e.detail.sessionId]))
+	const saved = story([
+		{ role: 'assistant', turn: 10, text: '上一轮', messageUid: 'uid:10' },
+		{ role: 'assistant', turn: 19, text: '当前轮', messageUid: 'uid:19' }
+	])
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const list = () => React.createElement(feature.StoryTranscriptList, { sessionId: 'story', transcript: saved, view })
+	const root = await mount(page, list())
+	const nav = () => doc.querySelector('.dsh-tavern-reply-version-nav')
+	const arrows = () => [...nav().querySelectorAll('button')]
+	const disabled = () => arrows().map(button => button.disabled)
+	assert.equal(doc.querySelectorAll('.dsh-tavern-reply-version-nav').length, 1)
+	assert.equal(nav().closest('[data-story-row]').dataset.rowKey, 'turn:19')
+	assert.equal(nav().getAttribute('aria-label'), '正文版本 2/3')
+	assert.deepEqual(arrows().map(button => button.title), ['上一版正文', '下一版正文'])
+	await act(async () => arrows()[1].click())
+	assert.deepEqual(disabled(), [true, true])
+	await act(async () => arrows()[0].click())
+	assert.deepEqual(calls, [{ method: 'switchReplyVersion', sessionId: 'story', swipeId: 2, turn: 19, messageUid: 'uid:19' }])
+	await act(async () => finish.resolve({ view: 'v3' }))
+	assert.deepEqual(events, [['view','story','v3'], ['mutated','story'], ['invalidate','story'], ['changed','story']])
+	view = { ...view, regenInProgress: true }
+	await act(async () => root.render(list()))
+	assert.deepEqual(disabled(), [true, true])
+	const native = vm.runInContext(turnActionsSource.slice(turnActionsSource.indexOf('function LatestReplyVersionNav('),
+		turnActionsSource.indexOf('function LatestReplyActions(')) + '\nLatestReplyVersionNav', page.context)
+	const render = () => act(async () => root.render(React.createElement(native, { sessionId: 'host' })))
+	await render()
+	assert.deepEqual(disabled(), [true, true])
+	view.regenInProgress = false
+	view.latestReplyVersion.swipeId = 0
+	await render()
+	assert.deepEqual(disabled(), [true, false])
+	events.length = 0
+	await act(async () => arrows()[1].click())
+	assert.deepEqual(calls[1], { method: 'switchReplyVersion', sessionId: 'host', swipeId: 1, turn: 19, messageUid: 'uid:19' })
+	await act(async () => finish.reject(new Error('无法切换')))
+	assert.deepEqual(errors, [['切换正文版本', '无法切换']])
+	assert.deepEqual(events, [['invalidate','host'], ['changed','host']])
+	assert.equal(nav().textContent, '1/3')
+	assert.deepEqual(disabled(), [true, false])
+	view.latestReplyVersion.swipeId = 2
+	await render()
+	assert.deepEqual(disabled(), [false, true])
+	view.latestReplyVersion.count = 1
+	await render()
+	assert.equal(nav(), null)
+})
 
 test('故事楼层保留受信任脚本层、开场脚本挂载、正文下方状态栏与长历史旧楼层投影回退', async t => {
 	const receivedOptions = []
