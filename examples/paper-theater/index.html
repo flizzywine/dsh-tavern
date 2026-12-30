@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>退潮之前 · 雾港手记</title>
+  <link rel="stylesheet" href="reader.css">
+  <script src="reader.js" defer></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="bar">
+      <a class="book" href="#start" aria-label="雾港手记，回到章首">
+        <svg viewBox="0 0 44 38" width="40" height="36" aria-hidden="true">
+          <g fill="currentColor">
+            <path d="M5 26Q22 28 41 23L34 30H12ZM23 1C21 10 20 17 9 24L24 23ZM26 5L27 22 38 21Q30 15 26 5"/>
+            <path d="M21 3L13 5 21 6Z" class="flag"/>
+          </g>
+          <path d="M1 31q3 2 7 0t7 0 7 0 7 0 7 0 7 0M7 35q3-2 7 0t7 0 7 0 7 0" fill="none" stroke="currentColor" stroke-width="1.3"/>
+        </svg>
+        雾港手记
+      </a>
+      <nav aria-label="阅读工具">
+        <button popovertarget="contents" aria-label="本章目录" title="本章目录">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5h14m-14 7h14m-14 7h14M2.5 5H3m-.5 7H3m-.5 7H3"/></svg>
+          <span>目录</span>
+        </button>
+        <button popovertarget="settings" aria-label="阅读设置" title="阅读设置" class="type">Aa</button>
+        <button id="mark" aria-label="添加书签" title="添加书签" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 3h13v18L12 16.5 5.5 21Z"/></svg>
+        </button>
+      </nav>
+    </div>
+    <div id="progress"></div>
+  </header>
+
+  <nav id="contents" popover aria-label="本章目录">
+    <h2>退潮之前</h2>
+    <a href="#start"><i>01</i>北岸灯塔</a>
+    <a href="#letter"><i>02</i>一封未署名的信</a>
+    <a href="#cove"><i>03</i>潮水尽头</a>
+    <a id="saved" hidden></a>
+  </nav>
+  <div id="settings" popover aria-label="阅读设置">
+    <h2>阅读设置</h2>
+    <div>字号<button id="smaller" aria-label="减小字号">−</button><output id="size"></output><button id="larger" aria-label="增大字号">＋</button></div>
+    <div>行距<button data-line="1.75">紧凑</button><button data-line="2">适中</button><button data-line="2.35">宽松</button></div>
+    <div>纸色<button data-page="ivory">米白</button><button data-page="mist">雾青</button><button data-page="night">夜读</button></div>
+  </div>
+  <div id="status" role="status"></div>
+
+  <main id="start">
+    <article>
+      <header class="front" id="headland" data-title="北岸灯塔">
+        <div class="panorama">
+          <img src="headland.webp" width="1922" height="818" alt="暮色里的北岸灯塔，远处一艘白帆正驶入雾港。">
+          <span class="lamp"></span>
+        </div>
+        <div class="title">
+          <div class="chapter">第十二章<span></span></div>
+          <h1>退潮之前</h1>
+          <div class="dateline">八月十七日<b>·</b>北岸灯塔</div>
+        </div>
+      </header>
+
+      <div class="text">
+        <div class="opening">
+          <p id="fog" class="lead">雾散了，灯塔在暮色里亮起。光束扫过栈桥，我看见一个熟悉的背影。那人倚着栏杆，正用鞋尖把一颗石子拨来拨去。</p>
+          <p id="late">“你迟到了整整十年。”</p>
+          <p id="meet">林屿转过身，把一封信递到我手里。信封微微发潮，暗红的封蜡上印着一只展翅的燕鸥<a href="#tern" class="note-link" aria-label="阅读燕鸥旁注"><sup>1</sup></a>。</p>
+          <aside id="tern" tabindex="-1" aria-label="燕鸥旁注">
+            <img src="tern.webp" width="1635" height="962" alt="黑顶、红喙，长尾分叉的燕鸥">
+            <div><h2><sup>1</sup>燕鸥</h2>
+            <p>父亲总说，认得回家那条路的鸟，尾巴上都带着一把剪刀。</p></div>
+          </aside>
+          <p id="seal">我认得那枚印章。父亲出海的那天早上，它还搁在书桌左边的抽屉里。</p>
+        </div>
+        <div class="divider" aria-hidden="true"><svg viewBox="0 0 50 20"><path d="M1 6q6-6 12 0t12 0 12 0 12 0M1 13q6-6 12 0t12 0 12 0 12 0"/></svg></div>
+        <section class="mail" id="letter" aria-label="一封未署名的信">
+          <details id="envelope" data-title="一封未署名的信">
+            <summary>
+              <img width="1705" height="923" src="letter.webp" alt="缠着细绳、夹着干花的火漆信">
+              <span class="unseal">展开信笺</span><span class="fold">收起信笺</span>
+            </summary>
+            <div class="letter-body">
+              <h2>一封未署名的信</h2>
+              <p>等灯塔第三次亮起，沿石阶往下走。别忘了带上那把钥匙。</p>
+              <p>要是台阶上长了青苔，就扶着左边的墙。小时候你摔过一回，替你缝的那两针，我到今天还记得。</p>
+              <p class="signed">八月十七日　北岸</p>
+            </div>
+          </details>
+          <p id="sender">“谁送来的？”</p>
+          <p id="yesterday">“昨天退潮的时候，就搁在我家门口的石板上。那时花还没干呢。”</p>
+          <p id="rope">我把细绳解开。一小枝海石竹落在膝头，花梗上还沾着几粒白沙。</p>
+          <p id="letter-end">信纸上没有署名。最后一个字的收笔拖得很长，像一根放出去就忘了收的钓线。</p>
+        </section>
+        <p id="memory">我摸了摸下巴，那道疤已经很浅了。</p>
+        <p id="key">第二束光从我们身上扫过。林屿低头看了看我的手。我手里那把黄铜钥匙，已经在掌心压出了一圈齿印。</p>
+        <section id="cove" aria-label="潮水尽头">
+          <img width="2172" height="724" src="steps.webp" id="steps" data-title="潮水尽头" alt="退潮后露出的石阶通往一只系在岩洞边、点着灯的木船。">
+          <p id="stairs">第三次，灯光落在崖壁上。</p>
+          <p id="boat">海水退得很远，露出一溜凿在石头里的窄阶。最后一级台阶旁，系着一条木船。船头的风灯还亮着。</p>
+          <p id="oars">我数了数船上的桨。</p>
+          <p id="end">两副。</p>
+        </section>
+      </div>
+      <footer><span>第十二章　完</span><a href="#start">回到章首 ↑</a></footer>
+    </article>
+  </main>
+</body>
+</html>
