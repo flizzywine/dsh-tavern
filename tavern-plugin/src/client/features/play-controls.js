@@ -405,11 +405,11 @@
             );
         }
 
-			function TavernStatusPanel(props) {
+		function TavernStatusPanel(props) {
 			const [error, setError] = usePersistentError((globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态"));
-			const [guideDraft, setGuideDraft] = React.useState("");
+			const guide = useStatusGuideDraft(props.tab, props.sessionId);
+			const { text: guideDraft, setText: setGuideDraft, busy: guideBusy, setBusy: setGuideBusy } = guide;
 			const guideInputRef = React.useRef(null);
-			const [guideBusy, setGuideBusy] = React.useState(false);
             const [guideNotice, setGuideNotice] = React.useState("");
 			const [guideError, setGuideError] = usePersistentError("Guide");
 			const [settlementRetryBusy, setSettlementRetryBusy] = React.useState(false);
@@ -472,12 +472,12 @@
             }
 			async function addGuide() {
 				const text = guideDraft.trim();
-				if (!text) return;
+				if (!text || guide.read().busy) return;
 				setGuideBusy(true); setGuideError("");
 				try {
 					await rpc("addGuide", { text: text }, props.sessionId);
 					liveTavernView.invalidate(props.sessionId);
-					setGuideDraft("");
+					if (guide.read().text === guideDraft) setGuideDraft("");
 				} catch (err) { setGuideError(String(err && err.message || err)); }
 				finally { setGuideBusy(false); }
 			}
@@ -520,7 +520,7 @@
 			}
 			const h = React.createElement;
 			if (!view) return h("aside", { className: "dsh-tavern-status dsh-tavern-status-dashboard" },
-				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("playControls.f90aa1fc") ?? "状态栏"))),
+				h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("playControls.f90aa1fc") ?? "状态栏") }),
 				h("div", { className: "dsh-tavern-status-body" },
 					h("div", { className: "dsh-tavern-status-empty" }, missingCard ? (globalThis.__dshTavernT?.("playControls.53ee2473") ?? "人物卡已删除，酒馆状态不可用；已有对话仍可查看。") : (loadState === "retrying" ? (globalThis.__dshTavernT?.("playControls.999dd6a4") ?? "正在重新连接酒馆状态…") : (readFailed ? playerErrorText(liveState.error, { fallback: (globalThis.__dshTavernT?.("playControls.1390e305") ?? "酒馆状态读取失败，已停止自动重试。") }) : (error || (loadState === "loading" ? (globalThis.__dshTavernT?.("playControls.634abc5f") ?? "正在加载酒馆状态…") : (globalThis.__dshTavernT?.("playControls.80db3141") ?? "选择人物卡后，这里会显示持续状态。")))))),
 					readFailed ? h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { liveTavernView.invalidate(props.sessionId); } }, (globalThis.__dshTavernT?.("common.5982c44c") ?? "重新加载")) : null
@@ -595,7 +595,7 @@
 			const active = !activeSessionId || activeSessionId === String(props.sessionId || "");
 			const h = React.createElement;
 			if (!binding) return h("aside", { className: "dsh-tavern-status" },
-				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态"))),
+				h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态") }),
 				h("div", { className: "dsh-tavern-status-body" }, h("div", { className: "dsh-tavern-status-empty" }, (globalThis.__dshTavernT?.("playControls.4497e52d") ?? "正在连接当前会话…")))
 			);
 			function useSession(selector) {
@@ -613,7 +613,7 @@
 					function () { return selector(chat.getSnapshot()); }
 				);
 			}
-			return h(TavernStatusPanel, { sessionId: props.sessionId, active: active, useSession: useSession, useChat: useChat, executeSlash: props.executeSlash, openStyleTab: props.openStyleTab });
+			return h(TavernStatusPanel, { tab: props.tab, sessionId: props.sessionId, active: active, useSession: useSession, useChat: useChat, executeSlash: props.executeSlash, openStyleTab: props.openStyleTab });
 		}
 
         let regenHostSessions = null;
@@ -2091,7 +2091,7 @@
 				order: 7,
 				single: true,
 				component: function (props) {
-					return React.createElement(TavernStatusTab, { sessions: ctx.sessions, uiConversation: uiConversation, sessionId: props.scope.sessionId, executeSlash: executeSlash, openStyleTab: function (type, meta) { openTavernSidebarTab(ctx, { type: type, meta: meta }, { sessionId: props.scope.sessionId }); } });
+					return React.createElement(TavernStatusTab, { tab: props.tab, sessions: ctx.sessions, uiConversation: uiConversation, sessionId: props.scope.sessionId, executeSlash: executeSlash, openStyleTab: function (type, meta) { openTavernSidebarTab(ctx, { type: type, meta: meta }, { sessionId: props.scope.sessionId }); } });
 				}
 			}), "dsh-tavern: Better Sidebar status tab");
 			ctx.effect(() => slots.inject("conversation.chat.assistant-actions", () => slots.register(

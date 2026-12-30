@@ -213,3 +213,100 @@
 }
 :root[data-dsh-desktop-ui] .dsh-tavern-card-batch .dsh-card-ui-btn:not(.dsh-card-ui-icon-btn) { padding-inline: var(--dsh-ui-space-2); }
 :root[data-dsh-desktop-ui] .dsh-tavern-card-picker.is-gallery .dsh-tavern-card-picker-head { margin-bottom: var(--dsh-ui-space-3); }
+
+/* Status owns the toolbar and labels. Cards and plugins own their bodies. */
+:root[data-dsh-desktop-ui] .dsh-ui-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--dsh-ui-space-2);
+  min-width: 0;
+}
+:root[data-dsh-desktop-ui] .fork-status-body {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--dsh-ui-panel-max);
+  margin-inline: auto;
+  padding: 0 var(--dsh-ui-panel-gutter) var(--dsh-ui-space-6);
+  gap: var(--dsh-ui-space-4);
+}
+:root[data-dsh-desktop-ui] .fork-status-body > .dsh-ui-panel-head { padding-bottom: 0; }
+:root[data-dsh-desktop-ui] .fork-status-body > .fork-status-card:empty { display: none; }
+/* The plugin may return null asynchronously. Do not hide text nodes or
+   unmount a plugin while it is waiting for the next state. */
+:root[data-dsh-desktop-ui] .fork-status-body > .dsh-tavern-plugin-status-section:has(> .dsh-tavern-status-label:only-child) { display: contents; }
+:root[data-dsh-desktop-ui] .fork-status-body > .dsh-tavern-plugin-status-section > .dsh-tavern-status-label:only-child { display: none; }
+:root[data-dsh-desktop-ui] .fork-status-body > :is(.dsh-tavern-status-section, .fork-status-section) {
+  margin: 0;
+  padding-top: var(--dsh-ui-space-3);
+  border-top: 1px solid var(--dsh-ui-panel-line);
+}
+:root[data-dsh-desktop-ui] .fork-status-body > :is(.dsh-tavern-status-section, .fork-status-section) > .dsh-tavern-status-label,
+:root[data-dsh-desktop-ui] .fork-status-section > header h3,
+:root[data-dsh-desktop-ui] .dsh-mvu-variables .dsh-ledger-toggle {
+  color: var(--dsh-ui-text);
+  font: 600 var(--dsh-ui-fs-md)/1.5 var(--dsh-ui-font-sans);
+  letter-spacing: normal;
+}
+:root[data-dsh-desktop-ui] .fork-status-section > header {
+  flex-wrap: wrap;
+  margin-bottom: var(--dsh-ui-space-2);
+}
+:root[data-dsh-desktop-ui] .fork-status-section > header h3 { flex: none; }
+:root[data-dsh-desktop-ui] .fork-status-section > header .dsh-ui-actions { margin-inline-start: auto; }
+:root[data-dsh-desktop-ui] .fork-status-section .fork-status-guide-row { gap: var(--dsh-ui-space-2); }
+:root[data-dsh-desktop-ui] .fork-status-guide-row > .dsh-ui-btn { flex: none; white-space: nowrap; }
+:root[data-dsh-desktop-ui] .fork-status-guide-row > textarea::placeholder { font-size: var(--dsh-ui-fs-xs); }
+:root[data-dsh-desktop-ui] .fork-status-section .fork-status-guide-row textarea {
+  background: var(--dsh-ui-panel-fill);
+  border-radius: var(--dsh-ui-control-radius);
+  font-size: var(--dsh-ui-fs-sm);
+}
+:root[data-dsh-desktop-ui] .fork-status-section .fork-status-guide-row textarea:focus {
+  outline: var(--dsh-ui-focus-ring);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+:root[data-dsh-desktop-ui] .dsh-mvu-variables .dsh-ledger-toggle {
+  min-height: var(--dsh-ui-control-height);
+  align-items: center;
+  border-radius: var(--dsh-ui-control-radius);
+}
+:root[data-dsh-desktop-ui] .dsh-mvu-variables .dsh-tavern-status-empty {
+  margin: var(--dsh-ui-space-1) 0;
+  color: var(--dsh-ui-text-secondary);
+  font-size: var(--dsh-ui-fs-sm);
+  opacity: 1;
+}
+:root[data-dsh-desktop-ui] .fork-status-foot {
+  flex-wrap: wrap;
+  border-color: var(--dsh-ui-panel-line);
+  padding-top: var(--dsh-ui-space-3);
+}
+:root[data-dsh-desktop-ui] .fork-status-menu { flex: 1 1 148px; }
+:root[data-dsh-desktop-ui] .fork-status-menu > summary {
+  display: flex;
+  gap: var(--dsh-ui-space-2);
+  align-items: center;
+  min-height: var(--dsh-ui-control-height);
+  width: fit-content;
+  padding-inline: var(--dsh-ui-space-2);
+  color: var(--dsh-ui-text-secondary);
+  font-size: var(--dsh-ui-fs-sm);
+}
+:root[data-dsh-desktop-ui] .fork-status-menu > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-block-end: 1px solid currentColor;
+  border-inline-end: 1px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+:root[data-dsh-desktop-ui] .fork-status-menu[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+:root[data-dsh-desktop-ui] .fork-status-menu > div > button {
+  flex-wrap: wrap;
+  gap: var(--dsh-ui-space-1);
+  min-height: var(--dsh-ui-control-height);
+  color: var(--dsh-ui-text);
+  font-size: var(--dsh-ui-fs-sm);
+}

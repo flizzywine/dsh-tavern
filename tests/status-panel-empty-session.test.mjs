@@ -23,6 +23,8 @@ function render(liveState) {
       useEffect: callback => { callback() },
       createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) })
     },
+    DshPanelHeader: () => {},
+    useStatusGuideDraft: () => ({ text: "", busy: false }),
     useTavernConfirm: () => async () => true,
     usePersistentError: source => {
       if (!(source in persistentErrors)) persistentErrors[source] = ''
@@ -80,7 +82,7 @@ test('重试期间显示重新连接提示，不报错', () => {
 test('酒馆状态只在用户确认后升级本局，成功后收起提示', async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'zh-CN' })
   const conversions = []
   await page.route('http://tavern.test/**', async route => {
     const method = new URL(route.request().url()).pathname.split('/').at(-1)

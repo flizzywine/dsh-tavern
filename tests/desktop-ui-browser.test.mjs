@@ -72,3 +72,49 @@ test('宽触屏和原生壳沿用既有布局', async t => {
   }))
   assert.deepEqual(enabled, [false, false])
 })
+
+test('桌面 Guide 随同一标签暂存，切换存档、关闭重开和迟到回包互不影响', async t => {
+  const page = await desktopPage(t)
+  await page.addScriptTag({ content: await read('src/client/status-panel.js') })
+  await page.evaluate(() => {
+    const tabs = [{ id: 'status' }, { id: 'status' }]
+    const root = modules['react-dom/client'].createRoot(document.querySelector('main'))
+    function Draft({ tab, game }) {
+      const draft = useStatusGuideDraft(tab, game)
+      window.latestDraft = draft
+      return React.createElement('textarea', {
+        value: draft.text, disabled: draft.busy,
+        onChange: event => draft.setText(event.target.value),
+      })
+    }
+    window.openGuide = (index, game) => root.render(index === null ? null :
+      React.createElement(Draft, { tab: tabs[index], game }))
+    window.openGuide(0, 'a')
+  })
+  const field = page.getByRole('textbox')
+  const show = async (i, game) => {
+    await page.evaluate(() => window.openGuide(null))
+    await field.waitFor({ state: 'detached' })
+    await page.evaluate(([i, game]) => window.openGuide(i, game), [i, game])
+    await field.waitFor()
+  }
+  await page.locator('html[data-dsh-desktop-ui] textarea').waitFor()
+  await field.fill('第一局')
+  await page.evaluate(() => { window.sending = window.latestDraft; window.sending.setBusy(true) })
+  await show(0, 'a')
+  assert.equal(await field.inputValue(), '第一局')
+  assert.equal(await field.isDisabled(), true)
+  await show(1, 'a')
+  assert.equal(await field.inputValue(), '', '关闭后同名新标签不带旧草稿')
+  await field.fill('新草稿')
+  await page.evaluate(() => { window.sending.setText(''); window.sending.setBusy(false) })
+  assert.equal(await field.inputValue(), '新草稿')
+  await show(0, 'a')
+  assert.equal(await field.inputValue(), '')
+  await show(1, 'b')
+  assert.equal(await field.inputValue(), '', '复用标签时不展示另一局的文字')
+  await field.fill('第二局')
+  await field.fill('')
+  await show(1, 'b')
+  assert.equal(await field.inputValue(), '')
+})
