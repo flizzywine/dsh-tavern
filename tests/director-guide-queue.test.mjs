@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
-import { createDirectorGuideQueues, inspectGuideQueue } from '../tavern-plugin/lib/domain/director-guide-queue.js'
+import { buildUpdatedGuideQueue, createDirectorGuideQueues, guideTextForChatTurn, inspectGuideQueue } from '../tavern-plugin/lib/domain/director-guide-queue.js'
 import { createPluginData } from '../tavern-plugin/lib/domain/plugin-data.js'
 import { createPluginTurnReader } from '../tavern-plugin/lib/domain/plugin-turns.js'
 import { registerRunningUserPlugin } from '../tavern-plugin/lib/domain/user-plugins.js'
@@ -13,6 +13,48 @@ import { createPluginApiBridge } from '../tavern-plugin/lib/host/plugin-api-brid
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { registerDirectorGuideTools } from '../tavern-plugin/lib/tools/director-guide.js'
 import { apply, name } from '../tavern-plugin/packages/dsh-tavern-story-director/lib/index.js'
+
+const reply = turn => ({ role: 'assistant', turn, text: `正文${turn}` })
+
+test('隐藏已保存的历史或尾轮不退回 Guide，再保存仍保留消费记录', () => {
+  const used = [{ turn: 2, text: 'old' }, { turn: 3, text: 'last' }]
+  const queue = { used, afterTurn: 3, pending: ['next'] }
+  const chat = { messages: [{ ...reply(2), tavernHidden: true }, reply(3)] }
+  assert.equal(guideTextForChatTurn(chat, queue, 4), 'next')
+  chat.messages[1].hidden = true
+  assert.deepEqual(buildUpdatedGuideQueue(chat, queue, ['next']), queue)
+})
+
+test('隐藏的已提交正文仍扣一次 Guide，已记账的轮次不再扣', () => {
+  const chat = { messages: [{ ...reply(2), is_hidden: true }, reply(3)] }
+  const queue = { afterTurn: 1, pending: ['first', 'second', 'next'] }
+  assert.equal(guideTextForChatTurn(chat, queue, 4), 'next')
+  queue.used = [{ turn: 3, text: 'second' }]
+  queue.pending = ['first', 'next']
+  assert.equal(guideTextForChatTurn(chat, queue, 4), 'next')
+})
+
+test('入队前的轮次重生成或中断不提前注入，保存后按轮次取待用 Guide', () => {
+  const queue = { afterTurn: 3, pending: ['next', 'later'] }
+  const chat = { messages: [reply(2), { ...reply(3), regenerationDiscarded: true }, { ...reply(3), incomplete: true }] }
+  assert.equal(guideTextForChatTurn(chat, queue, 3), '')
+  assert.equal(guideTextForChatTurn(chat, queue, 5), 'later')
+  chat.messages.at(-1).incomplete = false
+  assert.equal(guideTextForChatTurn(chat, queue, 4), 'next')
+  chat.messages.push(reply(4))
+  assert.deepEqual(inspectGuideQueue(chat, queue).pending, ['later'])
+})
+
+test('真实尾部回退只重放对应轮的 Guide，未保存不扣，保存后不重复', () => {
+  const queue = { used: [{ turn: 3, text: 'third' }, { turn: 4, text: 'fourth' }], afterTurn: 4, pending: ['next'] }
+  const chat = { messages: [reply(2), { ...reply(3), incomplete: true }] }
+  assert.equal(guideTextForChatTurn(chat, queue, 3), 'third')
+  assert.deepEqual(inspectGuideQueue(chat, queue).pending, ['third', 'fourth', 'next'])
+  chat.messages.at(-1).incomplete = false
+  assert.equal(guideTextForChatTurn(chat, queue, 4), 'fourth')
+  chat.messages.push(reply(4))
+  assert.equal(guideTextForChatTurn(chat, queue, 5), 'next')
+})
 
 async function fixture(t) {
   const dataRoot = await mkdtemp(join(tmpdir(), 'tavern-shared-guides-'))

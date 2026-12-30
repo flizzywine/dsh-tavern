@@ -57,21 +57,21 @@ function messageTextVersion(message) {
   return createHash('sha256').update(text).digest('hex').slice(0, 16)
 }
 
-export function committedStoryTurns(chat) {
+export function committedStoryTurns(chat, { includeHidden = false } = {}) {
   const rows = []
   const messages = Array.isArray(chat?.messages) ? chat.messages : []
   let pendingUser = ''
   let inferredTurn = 1
   for (const message of messages) {
     if (!message || typeof message !== 'object') continue
-    if (message.tavernHidden === true || message.is_hidden === true || message.hidden === true) continue
+    if (!includeHidden && (message.tavernHidden === true || message.is_hidden === true || message.hidden === true)) continue
     if (message.role === 'user') {
       const text = clean(message.text)
       if (text) pendingUser = text
       inferredTurn += 1
       continue
     }
-    if (message.role !== 'assistant') continue
+    if (message.role !== 'assistant' || message.stub || message.placeholder || message.incomplete || message.regenerationDiscarded) continue
     const text = clean(message.text)
     if (!text) continue
     const turn = Math.max(1, Number(message.turn) || (message.greeting === true ? 1 : inferredTurn))
@@ -101,57 +101,43 @@ export function latestPlayTurnState(chat, { generating = false } = {}) {
   }
 }
 
-function savedTurnsAfter(rows, afterTurn, latest, through = latest.turn, limit = Infinity) {
-  if (limit <= 0) return []
-  const end = Math.min(through, latest.turn)
-  if (end <= afterTurn) return []
-  const saved = []
-  for (const row of rows) {
-    if (row.turn <= afterTurn || row.turn > end) continue
-    if (row.greeting && row.turn === latest.turn) continue
-    if (!saved.includes(row.turn)) saved.push(row.turn)
-    if (saved.length >= limit) break
-  }
-  return saved
-}
-
 export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generating = false } = {}) {
-  const rows = committedStoryTurns(chat)
-  const latest = latestPlayTurnState(chat, { generating })
+  // Visibility affects excerpts, not whether a saved reply consumed a guide.
+  const rows = committedStoryTurns(chat, { includeHidden: true })
+  const currentTurn = rows.at(-1)?.turn ?? 0
+  const result = { used: [], pending: [], afterTurn: currentTurn, currentTurn, generating: Boolean(generating) }
   const queue = normalizeGuideQueue(rawQueue)
-  if (!queue) {
-    return { used: [], pending: [], afterTurn: latest.turn, currentTurn: latest.turn, generating: latest.generating }
+  if (!queue) return result
+
+  const saved = new Set()
+  for (const row of rows) if (!row.greeting) saved.add(row.turn)
+  // Only a removed tail reopens recorded turns. Gaps in older history do not.
+  let afterTurn = queue.afterTurn
+  for (const entry of queue.used) {
+    if (entry.turn <= currentTurn) {
+      result.used.push(entry)
+      saved.delete(entry.turn)
+    } else {
+      result.pending.push(entry.text)
+      afterTurn = Math.min(afterTurn, entry.turn - 1)
+    }
   }
-  const priorUsed = queue.used.filter(entry => entry.turn <= latest.turn && !(latest.greeting && entry.turn === latest.turn))
-  const effectiveAfterTurn = Math.min(queue.afterTurn, latest.turn)
-  const consumedTurns = savedTurnsAfter(rows, effectiveAfterTurn, latest, latest.turn, queue.pending.length)
-  const newlyUsed = consumedTurns.map((turn, index) => ({ turn, text: queue.pending[index] }))
-  return {
-    used: [...priorUsed, ...newlyUsed],
-    pending: queue.pending.slice(consumedTurns.length),
-    afterTurn: latest.turn,
-    currentTurn: latest.turn,
-    generating: latest.generating
+  result.afterTurn = Math.max(currentTurn, afterTurn)
+  result.pending.push(...queue.pending)
+  let consumed = 0
+  for (const turn of saved) {
+    if (consumed === result.pending.length) break
+    if (turn > afterTurn) result.used.push({ turn, text: result.pending[consumed++] })
   }
+  result.pending = result.pending.slice(consumed)
+  return result
 }
 
-export function guideTextForChatTurn(chat, rawQueue = chat?.directorGuideQueue, storyTurn, { generating = false } = {}) {
-  const rows = committedStoryTurns(chat)
-  const latest = latestPlayTurnState(chat, { generating })
-  const queue = normalizeGuideQueue(rawQueue)
-  if (!queue) return ''
-  const effectiveAfterTurn = Math.min(queue.afterTurn, latest.turn)
-  if (!Number.isSafeInteger(storyTurn)) {
-    if (!queue.pending.length) return ''
-    const { pending } = inspectGuideQueue(chat, queue, { generating })
-    return pending[0] ?? ''
-  }
-  const recorded = queue.used.findLast(entry => entry.turn === storyTurn && entry.turn <= latest.turn)
-  if (recorded) return recorded.text
-  if (!queue.pending.length) return ''
-  if (storyTurn <= effectiveAfterTurn) return ''
-  const prior = savedTurnsAfter(rows, effectiveAfterTurn, latest, storyTurn - 1, queue.pending.length + 1)
-  return queue.pending[prior.length] ?? ''
+export function guideTextForChatTurn(chat, rawQueue = chat?.directorGuideQueue, storyTurn, options = {}) {
+  const { afterTurn, used, pending } = inspectGuideQueue(chat, rawQueue, options)
+  if (!Number.isSafeInteger(storyTurn)) return pending[0] ?? ''
+  if (storyTurn <= afterTurn) return used.findLast(entry => entry.turn === storyTurn)?.text ?? ''
+  return pending[storyTurn - afterTurn - 1] ?? ''
 }
 
 export function guideSectionForChatTurn(chat, rawQueue = chat?.directorGuideQueue, storyTurn, options = {}) {
