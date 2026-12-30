@@ -31,7 +31,7 @@
             const wake = doc.createElement("button");
             wake.type = "button";
             wake.className = "dsh-tavern-immersive-wake";
-            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点底部，唤回工具栏";
+            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点屏幕唤回工具栏，滑动收起";
             wake.setAttribute("aria-label", label);
             let hintTimer;
             // 提示放在滚动容器内，从底部起手也能滑动。淡出后让楼层操作重新接收点击。
@@ -49,7 +49,7 @@
                 const scroll = root.querySelector("[data-conversation-scroll]");
                 const top = scroll?.getBoundingClientRect().top;
                 const offset = scroll?.scrollTop;
-                const atEnd = scroll && scroll.scrollHeight - scroll.clientHeight - offset < 2;
+                const atEnd = show && scroll && scroll.scrollHeight - scroll.clientHeight - offset < 2;
                 root.dataset.dshImmersive = show ? "shown" : "hidden";
                 wake.hidden = show;
                 if (!scroll) return;
@@ -75,6 +75,7 @@
                 }
             }
             function reveal() {
+                if (wake.hidden) return;
                 if (guide.isConnected) {
                     root.appendChild(wake);
                     guide.remove();
@@ -86,30 +87,108 @@
                 const seat = root.querySelector("[data-composer-seat]");
                 if (seat) slideContents(seat, 40);
             }
-            // click 前浏览器可能已让编辑器失焦。第一次点正文只收键盘，不连带收起输入栏。
+            const CLICK_IGNORE = 'button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], [role="menu"], [role="dialog"], [data-composer-seat], img, video, audio, iframe';
+            const SWIPE_IGNORE = 'input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [data-composer-seat], [data-mobile-nav], iframe';
+            const isEditing = () => !!doc.activeElement?.matches("[data-composer-seat] :is([contenteditable], textarea, input)");
+            // 滑动收起工具栏，轻点正文任意非交互位置唤回；编辑输入时忽略正文手势以免误收输入栏。
             let editing = false;
+            let gesture = null;
+            let fling = null;
+            let suppressClick = false;
+            function hideFromScroll(fromTouch = false) {
+                gesture = null;
+                fling = null;
+                if (!wake.hidden) return;
+                if (fromTouch) suppressClick = true;
+                showBars(false);
+            }
             function onPointerDown() {
-                editing = !!doc.activeElement?.matches("[data-composer-seat] :is([contenteditable], textarea, input)");
+                suppressClick = false;
+                fling = null;
+                editing = isEditing();
+            }
+            function onTouchStart(event) {
+                gesture = null;
+                fling = null;
+                if (!wake.hidden || editing || isEditing() || event.touches.length !== 1 || doc.getSelection()?.isCollapsed === false) return;
+                const target = event.target;
+                const scroll = target?.closest?.("[data-conversation-scroll]");
+                if (!scroll || target.closest(SWIPE_IGNORE)) return;
+                const t = event.touches[0];
+                gesture = { x: t.clientX, y: t.clientY, scroll, scrollTop: scroll.scrollTop };
+            }
+            function onTouchMove(event) {
+                if (!gesture || !wake.hidden) return;
+                if (event.touches.length !== 1 || doc.getSelection()?.isCollapsed === false) {
+                    gesture = null;
+                    return;
+                }
+                const dx = event.touches[0].clientX - gesture.x;
+                const dy = event.touches[0].clientY - gesture.y;
+                if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+                    gesture = null;
+                    return;
+                }
+                if (Math.abs(dy) >= 6 && Math.abs(dy) > Math.abs(dx)) gesture.vertical = true;
+                if (Math.abs(dy) >= 16 && Math.abs(dy) > Math.abs(dx)) hideFromScroll(true);
+            }
+            function onTouchEnd() {
+                if (gesture && gesture.vertical && wake.hidden) {
+                    fling = { scroll: gesture.scroll, scrollTop: gesture.scrollTop, until: Date.now() + 260 };
+                }
+                gesture = null;
+                editing = false;
+            }
+            function onTouchCancel() {
+                gesture = null;
+                editing = false;
+            }
+            function onScroll(event) {
+                if (!wake.hidden) return;
+                if (gesture && gesture.vertical && event.target === gesture.scroll && Math.abs(gesture.scroll.scrollTop - gesture.scrollTop) >= 8) {
+                    hideFromScroll(true);
+                    return;
+                }
+                if (fling) {
+                    if (Date.now() > fling.until) fling = null;
+                    else if (event.target === fling.scroll && Math.abs(fling.scroll.scrollTop - fling.scrollTop) >= 12) hideFromScroll(true);
+                }
+            }
+            function onWheel(event) {
+                if (!wake.hidden || isEditing() || doc.getSelection()?.isCollapsed === false) return;
+                const target = event.target;
+                if (!target?.closest?.("[data-conversation-scroll]") || target.closest(SWIPE_IGNORE)) return;
+                if (Math.abs(event.deltaY) >= 8 && Math.abs(event.deltaY) > Math.abs(event.deltaX)) hideFromScroll(false);
             }
             function onClick(event) {
-                if (editing || event.defaultPrevented || doc.getSelection()?.isCollapsed === false) return;
-                const target = event.target;
-                if (!target.closest("[data-conversation-scroll]") ||
-                    target.closest('button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], [role="menu"], [role="dialog"], [data-composer-seat], img, video, audio, iframe')) return;
-                if (wake.hidden) showBars(false);
-                else {
-                    // 提示消失后仍按相同的底部范围唤回工具栏。
-                    const box = wake.getBoundingClientRect();
-                    if (event.clientY >= box.top && event.clientY <= box.bottom) reveal();
+                if (suppressClick) {
+                    suppressClick = false;
+                    return;
                 }
+                if (wake.hidden || event.defaultPrevented || doc.getSelection()?.isCollapsed === false) return;
+                const target = event.target;
+                if (!target?.closest || !target.closest("[data-conversation-scroll]") || target.closest(CLICK_IGNORE)) return;
+                reveal();
             }
             wake.addEventListener("click", reveal);
             doc.defaultView.addEventListener("pointerdown", onPointerDown, true);
+            root.addEventListener("touchstart", onTouchStart, { passive: true });
+            root.addEventListener("touchmove", onTouchMove, { passive: true });
+            root.addEventListener("touchend", onTouchEnd, { passive: true });
+            root.addEventListener("touchcancel", onTouchCancel, { passive: true });
+            root.addEventListener("scroll", onScroll, { capture: true, passive: true });
+            root.addEventListener("wheel", onWheel, { passive: true });
             root.addEventListener("click", onClick);
             showBars(startShown);
             return function () {
                 clearTimeout(hintTimer);
                 doc.defaultView.removeEventListener("pointerdown", onPointerDown, true);
+                root.removeEventListener("touchstart", onTouchStart);
+                root.removeEventListener("touchmove", onTouchMove);
+                root.removeEventListener("touchend", onTouchEnd);
+                root.removeEventListener("touchcancel", onTouchCancel);
+                root.removeEventListener("scroll", onScroll, true);
+                root.removeEventListener("wheel", onWheel);
                 root.removeEventListener("click", onClick);
                 wake.remove();
                 guide.remove();
@@ -628,8 +707,12 @@
 			return parts.map(function (part, index) {
 				if (part.kind === "markdown") {
 					const partKey = "markdown:" + String(markdownOrdinal++);
-					const renderMarkdown = options.renderMarkdown || function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
-					const scripted = Boolean(options.scriptLayer && !options.streaming);
+					const baseMarkdown = options.renderMarkdown || function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
+					const renderMarkdown = options.paper ? (text, key, offset) => paperWeb.project({
+                        text, key, offset, render: baseMarkdown, reading: options.paper, slot: options.paperSlot,
+                        streaming: options.streaming, scope: [options.sessionId, options.paper.catalog.card, ...options.paperFloor, index]
+                    }) : baseMarkdown;
+                    const scripted = Boolean(options.scriptLayer && !options.streaming);
 					const markdown = options.plugin ? options.plugin.render(String(part.text || ""), index, renderMarkdown, scripted) : renderMarkdown(String(part.text || ""), options.scriptLayer ? index : partKey);
 					if (options.scriptLayer) {
 						// 流式期间先保留同结构外壳、不挂载脚本层，结束时就地激活，避免整棵正文树卸载重挂载闪烁。

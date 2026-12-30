@@ -6,6 +6,18 @@ const source = await readFile(new URL('../tavern-plugin/src/client/ui/message-fr
 const code = source.slice(source.indexOf('function nativeFullscreenElement('), source.indexOf('function TavernImmersiveAction('))
 const install = new Function(code + ';return installTavernImmersiveMode')()
 
+async function touchSwipe(page, x1, y1, x2, y2, steps = 6) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] })
+  for (let i = 1; i <= steps; i++) {
+    const x = x1 + ((x2 - x1) * i) / steps
+    const y = y1 + ((y2 - y1) * i) / steps
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] })
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
+}
+
 function htmlList() {
   const classes = new Set()
   return {
@@ -75,10 +87,11 @@ test('全屏查看轨迹时保留对话和退出入口，返回正文后仍能�
   await page.locator('.dsh-tavern-immersive-wake').tap()
   await trajectory.tap()
   await page.getByText('轨迹记录').tap()
+  await touchSwipe(page, 180, 420, 180, 260)
   assert.equal(await chat.isVisible(), true)
   await chat.tap()
   assert.equal(await fullscreen.isVisible(), true, '从轨迹切回对话后应保留退出全屏入口')
-  await page.locator('article').tap()
+  await touchSwipe(page, 180, 420, 180, 260)
   assert.equal(await fullscreen.isVisible(), false)
   // 顶栏收起时宿主也可能通过快捷键切换视图。
   await page.locator('[data-conversation-tabs] button').nth(1).evaluate(el => el.click())
@@ -95,7 +108,7 @@ test('全屏查看轨迹时保留对话和退出入口，返回正文后仍能�
   await fullscreen.tap()
 })
 
-test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读位置', { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 60000 }, async t => {
+test('移动全屏滑动收起工具栏，轻点正文任意位置滑回并保留草稿和阅读位置', { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
     ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
@@ -135,7 +148,7 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   assert.equal(await header.isVisible(), false)
   assert.equal(await input.isVisible(), false)
   assert.equal(await top(), -436)
-  assert.equal(await wake.getAttribute('aria-label'), '轻点底部，唤回工具栏')
+  assert.equal(await wake.getAttribute('aria-label'), '轻点屏幕唤回工具栏，滑动收起')
   await wake.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)))
   const colors = await wake.evaluate(el => {
     const skin = (ink, surface) => {
@@ -153,16 +166,14 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   assert.deepEqual(await wake.evaluate(el => {
     const hint = getComputedStyle(el, '::before')
     return [hint.content, hint.fontSize, getComputedStyle(el).paddingBottom]
-  }), ['"轻点底部，唤回工具栏"', '13px', '18px'])
-  await page.touchscreen.tap(35, 680)
-  assert.equal(await header.isVisible(), false)
+  }), ['"轻点屏幕唤回工具栏，滑动收起"', '13px', '18px'])
   const scroll = page.locator('[data-conversation-scroll]')
   await page.mouse.move(185, 770)
   await page.mouse.wheel(0, 100)
   await page.waitForFunction(() => document.querySelector('[data-conversation-scroll]').scrollTop > 436)
   assert.equal(await header.isVisible(), false)
   await scroll.evaluate(el => { el.scrollTop = 436 })
-  // 文字自行淡出，按钮恢复可点，底部空白处仍能唤回。
+  // 文字自行淡出，按钮恢复可点，正文任意空白处都能唤回。
   await page.waitForFunction(() => {
     const el = document.querySelector('.dsh-tavern-immersive-wake')
     return getComputedStyle(el, '::before').opacity === '0' && getComputedStyle(el).pointerEvents === 'none'
@@ -170,7 +181,7 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   await page.locator('#edit').tap({ timeout: 2000 })
   assert.equal(await page.locator('#edit').textContent(), '已点')
   assert.equal(await header.isVisible(), false)
-  await page.touchscreen.tap(30, 720)
+  await page.touchscreen.tap(130, 320)
   assert.deepEqual(await page.evaluate(() => document.getAnimations().filter(a => a.effect.getKeyframes()[0].translate)
     .map(a => a.effect.target.id || a.effect.target.tagName).sort()), ['BUTTON', 'stack'])
   assert.equal(await top(), -436)
@@ -178,23 +189,48 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   assert.equal(await input.evaluate(el => el === document.activeElement), false)
   await page.getByRole('button', { name: '复制' }).tap()
   assert.equal(await header.isVisible(), true)
+  await page.touchscreen.tap(130, 380)
+  assert.equal(await header.isVisible(), true)
   await input.tap()
   await page.touchscreen.tap(130, 380)
   assert.equal(await input.isVisible(), true)
-  await page.touchscreen.tap(130, 380)
+  await input.tap()
+  await touchSwipe(page, 180, 520, 180, 360)
+  assert.equal(await input.isVisible(), true)
+  await page.evaluate(() => { document.activeElement.blur() })
+  // 程序自动追尾滚动不应误收起工具栏。
+  await scroll.evaluate(el => {
+    el.scrollTop += 60
+    el.dispatchEvent(new Event('scroll'))
+  })
+  assert.equal(await header.isVisible(), true)
+  await scroll.evaluate(el => { el.scrollTop -= 60 })
+  // 横向滑动与输入框内纵向滑动不应收起工具栏。
+  await touchSwipe(page, 300, 380, 120, 382)
+  assert.equal(await header.isVisible(), true)
+  const inputBox = await input.boundingBox()
+  await touchSwipe(page, inputBox.x + 40, inputBox.y + 45, inputBox.x + 40, inputBox.y + 10)
+  assert.equal(await header.isVisible(), true)
+  // 在正文纵向触摸滑动即可收起工具栏，且不再重复显示提示。
+  await touchSwipe(page, 180, 520, 180, 360)
   assert.equal(await input.isVisible(), false)
   assert.equal(await wake.getAttribute('data-hint'), null)
   assert.equal(await wake.evaluate(el => getComputedStyle(el, '::before').opacity), '0')
   await scroll.evaluate(el => { el.scrollTop = el.scrollHeight })
-  await page.touchscreen.tap(360, 720)
+  await page.touchscreen.tap(180, 320)
   await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
   assert.equal(await scroll.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight), 0)
-  await page.touchscreen.tap(130, 380)
+  const bottomBeforeWheel = await scroll.evaluate(el => el.scrollTop)
+  await page.mouse.move(180, 360)
+  await page.mouse.wheel(0, -40)
+  await page.waitForFunction(prev => document.querySelector('[data-conversation-scroll]').scrollTop < prev, bottomBeforeWheel)
+  assert.equal(await input.isVisible(), false)
+  assert.ok(await scroll.evaluate(el => el.scrollTop) < bottomBeforeWheel)
   await scroll.evaluate(el => {
     document.documentElement.dataset.dshMotion = 'reduced'
     el.scrollTop = 0
   })
-  await page.touchscreen.tap(50, 820)
+  await page.touchscreen.tap(50, 220)
   assert.equal(await scroll.evaluate(el => el.scrollTop), 0)
   assert.equal(await input.inputValue(), '保留这份草稿')
   assert.equal(await page.evaluate(() => document.getAnimations().length), 0)
@@ -212,9 +248,10 @@ test('移动全屏在底部提示一次，滑回双栏并保留草稿和阅读�
   assert.equal(await input.isVisible(), false)
   assert.equal(await wake.getAttribute('data-hint'), '')
   assert.equal(await page.evaluate(() => document.getAnimations().length), 0)
-  await wake.tap()
+  await page.touchscreen.tap(130, 320)
   assert.equal(await input.isVisible(), true)
-  await page.touchscreen.tap(130, 380)
+  await touchSwipe(page, 180, 520, 180, 360)
+  assert.equal(await input.isVisible(), false)
   assert.equal(await wake.getAttribute('data-hint'), null)
   await page.evaluate(() => window.controller.dispose())
   assert.equal(await wake.count(), 0)
