@@ -2,10 +2,11 @@ import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from './fixtures/client-vm.mjs'
+import { parseExpressionAt } from 'acorn'
 const source = await readClientSource()
 const start = source.indexOf('function WorldBookLibraryTab(props)')
-const end = source.indexOf('function register(input)', start)
-assert.ok(start >= 0 && end > start, '找不到世界书库组件边界')
+assert.ok(start >= 0, '找不到世界书库组件')
+const { end } = parseExpressionAt(source, start, { ecmaVersion: 'latest' })
 for (const kind of ['standalone', 'card']) test(`世界书详情删除 ${kind}：取消、成功刷新和错误提示`, async () => {
   let confirm = false, fail = false, error = '', stateIndex = 0
   const calls = [], notifications = []

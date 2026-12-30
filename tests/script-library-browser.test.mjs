@@ -113,9 +113,11 @@ test('剧本库三层视图：列表导入与分组筛选 -> 详情页绑定剧�
 
   const filter = page.getByRole('button', { name: /^按分组筛选/ })
   await filter.click()
-  await page.getByRole('menuitemradio', { name: '雨景' }).click()
+  const rain = page.getByRole('menuitemcheckbox', { name: '雨景' })
+  await rain.click()
+  assert.equal(await rain.getAttribute('aria-checked'), 'true')
   assert.equal(await page.locator('.dsh-tavern-script-row').count(), 1)
-  await filter.click()
+  assert.equal(await page.getByRole('button', { name: '打开 夜雨.txt', exact: true }).count(), 1)
   await page.getByRole('menuitem', { name: '管理分组' }).click()
   const manager = page.getByRole('dialog', { name: '管理分组' })
   await manager.getByRole('button', { name: '重命名分组：雨景' }).click()
