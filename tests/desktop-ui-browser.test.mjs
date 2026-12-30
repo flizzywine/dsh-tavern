@@ -74,8 +74,9 @@ test('宽触屏和原生壳沿用既有布局', async t => {
   assert.deepEqual(enabled, [false, false])
 })
 
-test('桌面 Guide 随同一标签暂存，切换存档、关闭重开和迟到回包互不影响', async t => {
+for (const width of [390, 1440]) test(width + 'px 下 Guide 随同一标签暂存，切换存档、关闭重开和迟到回包互不影响', async t => {
   const page = await desktopPage(t)
+  await page.setViewportSize({width, height: 844})
   await page.addScriptTag({ content: await read('src/client/status-panel.js') })
   await page.evaluate(() => {
     const tabs = [{ id: 'status' }, { id: 'status' }]
@@ -99,7 +100,7 @@ test('桌面 Guide 随同一标签暂存，切换存档、关闭重开和迟到�
     await page.evaluate(([i, game]) => window.openGuide(i, game), [i, game])
     await field.waitFor()
   }
-  await page.locator('html[data-dsh-desktop-ui] textarea').waitFor()
+  await field.waitFor()
   await field.fill('第一局')
   await page.evaluate(() => { window.sending = window.latestDraft; window.sending.setBusy(true) })
   await show(0, 'a')
@@ -246,4 +247,54 @@ test('Skill 按说明与名称检索，搜索展开和原分组独立，同名�
   assert.equal(await group.getAttribute('open'), null)
   assert.equal(await page.locator('.dsh-tavern-skill-group').count(), 3)
   assert.deepEqual(calls.filter(call => /Skill/.test(call.method)).map(call => call.method), ['listSkills', 'getSkill'])
+})
+
+test('标签位置随所属会话恢复，慢内容补齐后就位，主动操作后不再追赶', async t => {
+  const page = await desktopPage(t)
+  await page.evaluate(() => {
+    const tabs = [{ id: 'options' }, { id: 'options' }]
+    const root = modules['react-dom/client'].createRoot(document.querySelector('main'))
+    const h = React.createElement
+    function Panel({ tab, game, height }) {
+      const ref = useDshPanelScroll(tab, game)
+      return h('section', { ref, style: { height: 180, overflow: 'auto' } },
+        h('div', { style: { height } }, '配置内容'))
+    }
+    window.show = (id, game, height) => root.render(id == null ? null :
+      h(Panel, { tab: tabs[id], game, height }))
+  })
+  const pane = page.locator('section')
+  async function show(id, game, height) {
+    await page.evaluate(args => window.show(...args), [id, game, height])
+    if (id == null) await pane.waitFor({ state: 'detached' })
+    else await page.waitForFunction(h => document.querySelector('section > div')?.offsetHeight === h, height)
+  }
+  const position = () => pane.evaluate(el => el.scrollTop)
+  await show(0, 'a', 1000)
+  await pane.evaluate(el => {
+    el.scrollTop = 420
+    el.dispatchEvent(new Event('scroll'))
+    // The host may remove a row in the same commit, before the ref cleanup.
+    el.firstElementChild.style.height = '550px'
+    modules['react-dom'].flushSync(() => window.show(null))
+  })
+  await pane.waitFor({ state: 'detached' })
+  await show(0, 'a', 90)
+  await show(0, 'a', 1600)
+  await page.waitForFunction(() => document.querySelector('section')?.scrollTop === 420)
+  await show(null)
+  await show(0, 'a', 310)
+  await pane.dispatchEvent('wheel', { deltaY: -10 })
+  await pane.evaluate(el => { el.scrollTop = 45 })
+  await show(0, 'a', 1400)
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.equal(await position(), 45)
+  await show(null)
+  await show(1, 'a', 1500)
+  assert.equal(await position(), 0, '新建同名标签不用旧位置')
+  await show(null)
+  await show(0, 'a', 1000)
+  assert.equal(await position(), 45)
+  await show(0, 'b', 1400)
+  assert.equal(await position(), 0, '另一会话从头显示')
 })

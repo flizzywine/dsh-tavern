@@ -489,7 +489,8 @@ function createConversationSettingsModule({
             finally { setTemplateAction(""); }
         }
         const title = (globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置");
-        const page = children => h("div", { className: "fork-tab-scroll" }, h("div", { className: "ap-ui ap-stage dsh-session-settings", role: "region", "aria-label": title }, children));
+        const scrollRef = useDshPanelScroll(props.tab, owner);
+        const page = children => h("div", { className: "fork-tab-scroll", ref: scrollRef }, h("div", { className: "ap-ui ap-stage dsh-session-settings", role: "region", "aria-label": title }, children));
         if (!playable) return page(h(EmptyState, { text: (globalThis.__dshTavernT?.("conversationSettings.32432bb0") ?? "请选择一个游玩对话") }));
         const scopeKey = owner + (reloadKey ? ":r" + reloadKey : "");
         const template = h(packUi.Popover, { label: (globalThis.__dshTavernT?.("conversationSettings.06d0f38d") ?? "模板"), className: "dsh-session-template",

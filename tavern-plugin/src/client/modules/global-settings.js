@@ -165,6 +165,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
     }
 
     function TavernSettingsSection({ renderSlot, sessions }) {
+        const scrollRef = typeof useDshPanelScroll === "function" ? useDshPanelScroll(null, null, true) : undefined;
         const askConfirm = useTavernConfirm();
         const [state, setState] = React.useState({ loading: true, busy: false, notice: "", settings: null, antigravityDiagnostics: null, modelCatalog: [], modModelSlots: [], error: "" });
         // the open 模型方案 page: { id, fresh } (fresh: just made, its name opens for typing); `profileNotice` the result line.
@@ -310,7 +311,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 h("div", { key: "add", className: "dsh-tavern-profile-add-row" },
                     h("button", { type: "button", className: "fork-inline-add-field dsh-tavern-profile-add", "aria-label": "添加" + PROFILE_NOUN, title: "添加" + PROFILE_NOUN, disabled, onClick: addProfile },
                         h(InlineGlyph, { name: "plus" })))));
-        return h("div", { className: "dsh-tavern-settings-section dsh-tavern-global-settings", "aria-busy": state.loading || undefined },
+        return h("div", { className: "dsh-tavern-settings-section dsh-tavern-global-settings", ref: scrollRef, "aria-busy": state.loading || undefined },
             group((globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型"), { help: (globalThis.__dshTavernT?.("globalSettings.e18871bb") ?? "用于新游戏和新的卡片工作台对话，已有对话保持当前配置。建议使用 High 推理强度；Max 容易过度思考、增加等待。"),
                 status: state.noticeGroup === "候选项" ? null : settingsStatus },
             h("div", { className: "dsh-tavern-gs-card" },

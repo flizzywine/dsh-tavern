@@ -5,7 +5,6 @@
 // Never put drafts into tab metadata (persisted and sent to the host).
 const guideDraftsByTab = new WeakMap();
 function useStatusGuideDraft(tab, sessionId) {
-    const desktop = useTavernDesktopUi();
     const store = React.useMemo(function () {
         const saved = tab && guideDraftsByTab.get(tab);
         if (saved && saved.sessionId === sessionId) return saved;
@@ -24,8 +23,8 @@ function useStatusGuideDraft(tab, sessionId) {
         };
     }, [sessionId, tab?.id]);
     React.useLayoutEffect(function () {
-        if (desktop && tab) guideDraftsByTab.set(tab, store);
-    }, [desktop, tab, store]);
+        if (tab) guideDraftsByTab.set(tab, store);
+    }, [tab, store]);
     const state = React.useSyncExternalStore(store.subscribe, store.read, store.read);
     return { ...state, ...store };
 }
@@ -50,6 +49,7 @@ function StatusTabIcon(props) {
 
 function StatusPanelView(p) {
     const h = React.createElement;
+    const scrollRef = typeof useDshPanelScroll === "function" ? useDshPanelScroll(p.props.tab, p.props.sessionId) : undefined;
     const view = p.view, running = p.running;
     // The composer's guide chip asks the panel to focus the guide input.
     React.useEffect(function () {
@@ -91,7 +91,7 @@ function StatusPanelView(p) {
     }
 
     return h("aside", { className: "dsh-tavern-status fork-status" },
-        h("div", { className: "dsh-tavern-status-body fork-status-body" },
+        h("div", { className: "dsh-tavern-status-body fork-status-body", ref: scrollRef },
             // Alerts: one line each, action on the right.
             h(TavernBackgroundWait, { sessionId: p.props.sessionId, activity: view.activity }),
             h(TavernSaveUpgrade, { key: p.props.sessionId, sessionId: p.props.sessionId, busy: running || view.activity?.busy || settle === "running" }),
