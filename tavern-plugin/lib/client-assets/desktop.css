@@ -24,7 +24,7 @@
 /* The host's card search draws the frame on a span. PackSearchBox draws it
    on the input. Target the frame only, never the input inside another frame. */
 :root[data-dsh-desktop-ui] .dsh-tavern-start-search { padding-inline-start: 34px; }
-:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, .dsh-tavern-wblib .ap-pack-toolbar .ap-search > input) {
+:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, :is(.dsh-tavern-wblib .ap-pack-toolbar, .dsh-tavern-history-manager-toolbar) .ap-search > input) {
   box-sizing: border-box;
   min-width: 0;
   height: var(--dsh-ui-control-height);
@@ -35,7 +35,7 @@
   font: 400 var(--dsh-ui-fs-sm)/1.4 var(--dsh-ui-font-sans);
   box-shadow: none;
 }
-:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, .dsh-tavern-wblib .ap-pack-toolbar .ap-search > input):focus-within {
+:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, :is(.dsh-tavern-wblib .ap-pack-toolbar, .dsh-tavern-history-manager-toolbar) .ap-search > input):focus-within {
   border-color: var(--dsh-ui-accent);
   box-shadow: none;
   outline: var(--dsh-ui-focus-ring);
@@ -450,3 +450,55 @@
 :root[data-dsh-desktop-ui] .dsh-tavern-transfer-progress.is-export-bar { margin-inline: var(--dsh-ui-panel-gutter); }
 :root[data-dsh-desktop-ui] .dsh-tavern-transfer-body,
 :root[data-dsh-desktop-ui] .dsh-tavern-transfer > .dsh-tavern-transfer-bar { padding-inline: var(--dsh-ui-panel-gutter); }
+
+/* History keeps the same height when changing from a heading to a search field. */
+:root[data-dsh-desktop-ui] .dsh-tavern-history-heading {
+  margin: var(--dsh-ui-space-3) var(--dsh-ui-space-1) var(--dsh-ui-space-1);
+  min-height: var(--dsh-ui-control-height);
+  gap: var(--dsh-ui-space-1);
+  font: 500 var(--dsh-ui-fs-sm)/1.4 var(--dsh-ui-font-sans);
+  color: var(--dsh-ui-text-secondary);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-history-search { min-width: 0; flex: 1; }
+:root[data-dsh-desktop-ui] .dsh-tavern-history-search > input { width: 100%; padding-inline: var(--dsh-ui-space-2); }
+:root[data-dsh-desktop-ui] .dsh-tavern-history-heading button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--dsh-ui-control-radius);
+}
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-history-heading button, .dsh-tavern-history-group-toggle):hover:not(:disabled) {
+  background: var(--dsh-ui-hover);
+  color: var(--dsh-ui-text);
+}
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-side-list, .dsh-tavern-history-heading) button:focus-visible {
+  outline: var(--dsh-ui-focus-ring);
+  outline-offset: -2px;
+}
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-history-group-toggle, .dsh-tavern-side-row, .dsh-tavern-side-row-main) {
+  border-radius: var(--dsh-ui-control-radius);
+}
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-history-group-toggle, .dsh-tavern-side-row-name) {
+  font: 600 var(--dsh-ui-fs-sm)/1.5 var(--dsh-ui-font-sans);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-side-row.active {
+  background: color-mix(in srgb, var(--dsh-ui-accent) 11%, var(--dsh-ui-bg));
+}
+
+/* Two independent click targets in the same strip, including small host type. */
+:root[data-dsh-desktop-ui] .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-main { min-height: 56px; }
+:root[data-dsh-desktop-ui] .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-more { top: 3px; }
+:root[data-dsh-desktop-ui] .dsh-tavern-side-row-expand {
+  width: 24px;
+  height: 24px;
+  bottom: 3px;
+  right: 5px;
+}

@@ -160,7 +160,7 @@
 		// The head of one card's group in 游玩历史: its click folds / unfolds the group; right click, Shift+F10 / the menu key or a
 		// touch long press opens the card's menu (useContextMenu, ui-design 右键 / 长按菜单). Items are entries that exist elsewhere:
 		// the card list's 新开游玩, the group's own fold, and the 存档管理 filtered to this card.
-		function HistoryGroupHead({ group, expanded, busy, onToggle, onNewPlay, onManage, children }) {
+		function HistoryGroupHead({ group, expanded, desktop, busy, onToggle, onNewPlay, onManage, children }) {
 			const h = React.createElement;
 			const menu = packUi.useContextMenu({
 				label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: group.name }) : (group.name + " 操作")),
@@ -172,7 +172,12 @@
 				}
 			});
 			return h(React.Fragment, null,
-				h("button", Object.assign({ className: "dsh-tavern-history-group-toggle", "aria-expanded": expanded, title: group.path || group.name, onClick: onToggle }, menu.target, menu.trigger), children),
+				// A context menu and a disclosure share this button. On desktop the chevron
+				// and screen reader describe the rows, even while the menu is closed.
+				h("button", {
+					className: "dsh-tavern-history-group-toggle", title: group.path || group.name, onClick: onToggle,
+					...menu.target, ...menu.trigger, "aria-expanded": desktop ? expanded : menu.trigger["aria-expanded"] ?? expanded
+				}, children),
 				menu.layer);
 		}
 
@@ -223,6 +228,65 @@
 								option.duplicate ? h("small", { className: "fork-inline-text" }, option.path) : null),
 							option.value === current.value ? h(InlineGlyph, { name: "check" }) : null)))
 						: h("p", { className: "dsh-tavern-history-card-empty", role: "status" }, (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"))) : null);
+		}
+
+		// The search field owns the draft while the IME is composing. Only committed
+		// text filters the list. Search folds, page depth and scroll are transient.
+		function useHistorySearch(enabled, mode, list) {
+			const h = React.createElement;
+			const [state, setState] = React.useState(null);
+			const input = React.useRef(null), button = React.useRef(null), composing = React.useRef(false);
+			const previousScroll = React.useRef(null);
+			const search = enabled && state?.mode === mode ? state : null;
+			const needle = search?.needle || "";
+			React.useLayoutEffect(() => {
+				if (!search && state) setState(null);
+				if (!needle) {
+					if (list.current && previousScroll.current?.mode === mode) list.current.scrollTop = previousScroll.current.top;
+					previousScroll.current = null;
+				} else if (list.current) list.current.scrollTop = 0;
+			}, [needle, mode, enabled]);
+			function update(text) {
+				const next = text.trim().toLowerCase();
+				if (composing.current || next === needle) return;
+				if (next && !needle) previousScroll.current = { mode, top: list.current?.scrollTop || 0 };
+				setState({ mode, query: text.trim(), needle: next, folded: new Set(), limit: SIDE_HISTORY_WINDOW });
+			}
+			function clear() {
+				if (!input.current) return;
+				input.current.value = "";
+				input.current.focus({ preventScroll: true });
+				update("");
+			}
+			function toggle() {
+				composing.current = false;
+				setState(search ? null : { mode, needle: "" });
+				if (search) button.current?.focus({ preventScroll: true });
+			}
+			function handleKey(event) {
+				if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return;
+				event.stopPropagation();
+				event.preventDefault();
+				if (input.current?.value) clear();
+				else toggle();
+			}
+			function fold(key) {
+				const folded = new Set(search.folded);
+				if (folded.has(key)) folded.delete(key);
+				else folded.add(key);
+				setState({ ...search, folded });
+			}
+			const find = globalThis.__dshTavernT?.("sidebar.a89c91c2") ?? "搜索对话";
+			const label = search ? (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消") : find;
+			const controls = enabled ? h(React.Fragment, null,
+				search ? h("div", { className: "dsh-tavern-history-search",
+					onCompositionStart: () => { composing.current = true; },
+					onCompositionEnd: event => { composing.current = false; update(event.target.value); }
+				}, h(SearchBox, { bare: true, inputRef: input, autoFocus: true, inputClassName: "dsh-ui-panel-search",
+					label: find, onChange: update, onKeyDown: handleKey })) : null,
+				h("button", { type: "button", ref: button, className: "dsh-tavern-history-search-toggle",
+					title: label, "aria-label": label, "aria-expanded": !!search, onClick: toggle }, search ? label : dshCardIcon("search", 16))) : null;
+			return { search, needle, controls, clear, fold, grow: () => setState(s => s && { ...s, limit: s.limit + SIDE_HISTORY_WINDOW_STEP }) };
 		}
 
 		function TavernSidebar(props) {
@@ -515,6 +579,7 @@
 			// 侧栏历史已渲染的行数（窗口），以及列表容器本身（滚动到底部时追加）。
 			const [historyWindow, setHistoryWindow] = React.useState(SIDE_HISTORY_WINDOW);
 			const sideListRef = React.useRef(null);
+			const directory = useHistorySearch(desktop && !collapsed, uiMode, sideListRef);
 			const modeSwitchRef = React.useRef(null);
 			const headingTextRef = React.useRef(null);
 			const newBtnTextRef = React.useRef(null);
@@ -2211,7 +2276,7 @@
 				const menuOpen = menuSession === item.sessionId;
 				return h("div", { key: item.sessionId, ref: menuOpen ? historyMenu.root : undefined, onKeyDown: menuOpen ? historyMenu.keys : undefined,
 					"data-native-session": item.sessionId, className: "dsh-tavern-side-row" + (current === item.sessionId ? " active" : "") + (generating ? " is-generating" : "") + (preview.hasPreview ? " has-preview" : "") },
-					h("button", { className: "dsh-tavern-side-row-main", disabled: busy, title: preview.hasPreview && !expanded ? preview.detailText : undefined, onClick: function () {
+					h("button", { className: "dsh-tavern-side-row-main", "aria-current": desktop && current === item.sessionId ? "page" : undefined, disabled: busy, title: preview.hasPreview && !expanded ? preview.detailText : undefined, onClick: function () {
 						if (archived) { setMenuSession(menuOpen ? null : item.sessionId); return; }
 						return openHistoryItem(item);
 					} },
@@ -2256,10 +2321,10 @@
 				window.addEventListener("dsh-tavern-manage-saves", onManageSaves);
 				return function () { window.removeEventListener("dsh-tavern-play-card", onPlayCard); window.removeEventListener("dsh-tavern-manage-saves", onManageSaves); };
 			}, []);
-			function renderHistoryGroup(group, expanded, toggle) {
+			function renderHistoryGroup(group, expanded, toggle, limit = historyWindow) {
 				const reminder = expanded ? "" : unreadGroupLabel(group.items);
 				return h("section", { key: group.key, className: "dsh-tavern-history-group" },
-					h(HistoryGroupHead, { group: group, expanded: expanded, busy: busy,
+					h(HistoryGroupHead, { group, expanded, desktop, busy,
 						onToggle: function () { toggle(); setMenuSession(null); },
 						onNewPlay: function () { newPlayFromGroup(group); },
 						onManage: function () { openHistoryManager(); setManagerCardFilter(group.key); }
@@ -2269,16 +2334,51 @@
 						h("span", { className: "dsh-tavern-history-group-name" }, group.name),
 						h("span", { className: "dsh-tavern-history-group-count" + (reminder ? " is-unread" : "") }, reminder || group.items.length)),
 					
-					expanded ? h("div", { className: "dsh-tavern-history-group-items" }, group.items.slice(0, historyWindow).map(function (item) { return renderHistoryRow(item, group.name); })) : null);
+					expanded ? h("div", { className: "dsh-tavern-history-group-items" }, group.items.slice(0, limit).map(function (item) { return renderHistoryRow(item, group.name); })) : null);
+			}
+			const archiveHistoryGroup = { key: "archived", name: (globalThis.__dshTavernT?.("sidebar.5cfbea2b") ?? "已归档"), items: orderedArchivedHistory };
+			function matchesHistory(item, query, status) {
+				if (status === "opening" || status === "dialogue" || query) {
+					const preview = historyPreview(item, summaries[item.sessionId]);
+					if (status === "opening" && !preview.isOpeningOnly) return false;
+					if (status === "dialogue" && !(preview.turnCount > 0)) return false;
+					if (query) return [historyTitle(item, summaries[item.sessionId]), item.cardName, preview.searchText].filter(Boolean).join("\n").toLowerCase().includes(query);
+				}
+				return true;
+			}
+			// Keep the normal directory (including the native drawer) untouched.
+			// Cap the entire result set, even if the query matches hundreds of cards.
+			const results = React.useMemo(() => {
+				if (!directory.needle) return null;
+				const groups = uiMode === "play" ? groupedActiveHistory : [{ items: orderedActiveHistory }];
+				return [...groups, archiveHistoryGroup].map(group => ({
+					...group, items: group.items.filter(item => matchesHistory(item, directory.needle))
+				})).filter(group => group.items.length);
+			}, [directory.needle, uiMode, orderedActiveHistory, groupedActiveHistory, orderedArchivedHistory, summaries, pluginModeByTask]);
+			function renderSearchResults() {
+				if (!results.length) return h(EmptyState, { query: directory.search.query, onClear: directory.clear, compact: true });
+				let left = directory.search.limit;
+				const found = [];
+				for (const group of results) {
+					if (left <= 0) break;
+					const expanded = !directory.search.folded.has(group.key);
+					if (group.key) found.push(renderHistoryGroup(group, expanded, () => directory.fold(group.key), left));
+					else for (const item of group.items.slice(0, left)) found.push(renderHistoryRow(item, ""));
+					left -= expanded ? group.items.length : 1;
+				}
+				return found;
 			}
 			// 窗口上限：当前模式下最多要渲染多少行，决定还要不要继续追加。
 			// 分组模式按「最大一组」算，因为每组共用同一个窗口。
-			const historyCeiling = collapsed ? 0 : Math.max(
+			const historyCeiling = collapsed ? 0 : results ? results.reduce((total, group) =>
+				total + (directory.search.folded.has(group.key) ? 1 : group.items.length), 0) : Math.max(
 				uiMode !== "play" ? orderedActiveHistory.length : groupedActiveHistory.reduce(function (max, group) { return Math.max(max, group.items.length); }, 0),
 				archiveExpanded ? orderedArchivedHistory.length : 0);
 			// 滚到窗口底部就把窗口拉大一屏；行按屏追加，不会再有整表排版压在展开动画上。
+			const visibleLimit = results ? directory.search.limit : historyWindow;
 			function growHistoryWindow() {
-				if (historyWindow >= historyCeiling) return;
+				if (visibleLimit >= historyCeiling) return;
+				if (results) return directory.grow();
 				setHistoryWindow(function (previous) { return Math.min(historyCeiling, previous + SIDE_HISTORY_WINDOW_STEP); });
 			}
 			useTavernNativeDrawer({
@@ -2328,17 +2428,16 @@
 			React.useEffect(function () {
 				if (collapsed) return;
 				const el = sideListRef.current;
-				if (!el || historyWindow >= historyCeiling) return;
+				if (!el || visibleLimit >= historyCeiling) return;
 				if (el.clientHeight <= 0 || el.scrollHeight > el.clientHeight + 4) return;
 				growHistoryWindow();
-			}, [collapsed, historyWindow, historyCeiling, uiMode, archiveExpanded, historyGroupState, history.length]);
+			}, [collapsed, visibleLimit, historyCeiling, uiMode, archiveExpanded, historyGroupState, history.length, directory.needle]);
 			// 侧栏收起时不构建整张历史 VDOM 树，避免流式输出期间每次状态变化都白算全部会话行。
-			const rows = collapsed ? [] : (uiMode !== "play" ? orderedActiveHistory.slice(0, historyWindow).map(function (item) { return renderHistoryRow(item, ""); }) : groupedActiveHistory.map(function (group) {
+			const rows = collapsed || results ? [] : (uiMode !== "play" ? orderedActiveHistory.slice(0, historyWindow).map(function (item) { return renderHistoryRow(item, ""); }) : groupedActiveHistory.map(function (group) {
 				const expanded = historyGroupState[group.key] === true;
 				return renderHistoryGroup(group, expanded, () => setHistoryGroupState(previous => ({ ...previous, [group.key]: !expanded })));
 			}));
-			const archiveHistoryGroup = { key: "archived", name: (globalThis.__dshTavernT?.("sidebar.5cfbea2b") ?? "已归档"), items: orderedArchivedHistory };
-			const archiveGroup = collapsed || !orderedArchivedHistory.length ? null : renderHistoryGroup(archiveHistoryGroup, archiveExpanded, () => setArchiveExpanded(!archiveExpanded));
+			const archiveGroup = collapsed || results || !orderedArchivedHistory.length ? null : renderHistoryGroup(archiveHistoryGroup, archiveExpanded, () => setArchiveExpanded(!archiveExpanded));
 			const orderedFavoriteHistory = React.useMemo(function () {
 				return orderedActiveHistory.filter(function (item) { return item.favorite === true; });
 			}, [orderedActiveHistory]);
@@ -2393,14 +2492,8 @@
 			}, [managerPool]);
 			const managerQueryText = managerQuery.trim().toLowerCase();
 			function matchesManagerFilters(item) {
-				if (managerCardFilter !== "all" && tavernHistoryCardKey(item) !== managerCardFilter) return false;
-				if (managerStatusFilter === "opening" || managerStatusFilter === "dialogue" || managerQueryText) {
-					const preview = historyPreview(item, summaries[item.sessionId]);
-					if (managerStatusFilter === "opening" && !preview.isOpeningOnly) return false;
-					if (managerStatusFilter === "dialogue" && !(preview.turnCount > 0)) return false;
-					if (managerQueryText) return [historyTitle(item, summaries[item.sessionId]), item.cardName, preview.searchText].filter(Boolean).join("\n").toLowerCase().includes(managerQueryText);
-				}
-				return true;
+				return (managerCardFilter === "all" || tavernHistoryCardKey(item) === managerCardFilter)
+					&& matchesHistory(item, managerQueryText, managerStatusFilter);
 			}
 			// Filter the sidebar's groups in place so hiding a recent reply never moves its card.
 			const managerGroups = [];
@@ -3055,10 +3148,11 @@
 				cardUpdate.element,
 				playExport.element,
 				h("div", { className: "dsh-tavern-side-title dsh-tavern-history-heading" },
-					h("span", { ref: headingTextRef }, uiMode === "play" ? (globalThis.__dshTavernT?.("sidebar.b0374ac6") ?? "游玩历史") : activePluginMode ? activePluginMode.modeTab.historyLabel : (globalThis.__dshTavernT?.("sidebar.662d7016") ?? "卡片历史")),
-					h("button", { type: "button", className: "dsh-tavern-history-action", "aria-haspopup": "dialog", disabled: busy || !hasHistoryInMode, onClick: openHistoryManager }, (globalThis.__dshTavernT?.("common.4989b5cf") ?? "管理"))),
+					directory.search ? null : h("span", { ref: headingTextRef }, uiMode === "play" ? (globalThis.__dshTavernT?.("sidebar.b0374ac6") ?? "游玩历史") : activePluginMode ? activePluginMode.modeTab.historyLabel : (globalThis.__dshTavernT?.("sidebar.662d7016") ?? "卡片历史")),
+					directory.controls,
+					directory.search ? null : h("button", { type: "button", className: "dsh-tavern-history-action", "aria-haspopup": "dialog", disabled: busy || !hasHistoryInMode, onClick: openHistoryManager }, (globalThis.__dshTavernT?.("common.4989b5cf") ?? "管理"))),
 				!collapsed && unread.size ? h(UnreadReplies, { key: uiMode, sessions: unread, label: unreadLabel, busy, open: openHistoryItem, title: unreadTitle }) : null,
-				h("div", { ref: sideListRef, className: "dsh-tavern-side-list", onScroll: onSideListScroll }, rows.length || archiveGroup ? rows : h(EmptyState, { noun: uiMode === "play" ? (globalThis.__dshTavernT?.("sidebar.5ad7ebe4") ?? "游玩对话") : activePluginMode ? activePluginMode.modeTab.emptyNoun : (globalThis.__dshTavernT?.("sidebar.a131bc01") ?? "卡片工作台对话") }), archiveGroup),
+				h("div", { ref: sideListRef, className: "dsh-tavern-side-list", onScroll: onSideListScroll }, results ? renderSearchResults() : rows.length || archiveGroup ? rows : h(EmptyState, { noun: uiMode === "play" ? (globalThis.__dshTavernT?.("sidebar.5ad7ebe4") ?? "游玩对话") : activePluginMode ? activePluginMode.modeTab.emptyNoun : (globalThis.__dshTavernT?.("sidebar.a131bc01") ?? "卡片工作台对话") }), archiveGroup),
 				deleteNotice ? h("div", { role: "status", style: { padding: "4px 12px" } }, deleteNotice) : null,
 				!picking && error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,
 				collapsed ? null : props.renderSlot("tavern.sidebar.chrome", {}),

@@ -603,6 +603,8 @@ test('侧边栏历史行默认单行正文、常驻展开按钮，点击展开�
   const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   await desktop.setContent(buildHtml())
   await desktop.addStyleTag({ content: themeCss + '\n' + css })
+  await desktop.evaluate(() => { document.documentElement.dataset.dshDesktopUi = '' })
+  await desktop.addStyleTag({ content: readFileSync(new URL('../tavern-plugin/lib/client-assets/desktop.css', import.meta.url), 'utf8') })
   const before = await measure(desktop)
   assert.equal(before.lines, 1, `默认应只显示 1 行，实测 ${before.lines} 行 (h=${before.height}, lh=${before.lineHeight})`)
   assert.ok(before.expandOpacity >= 0.5, `展开按钮应默认可见，实测 opacity=${before.expandOpacity}`)
