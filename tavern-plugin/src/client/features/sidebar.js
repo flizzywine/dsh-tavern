@@ -2257,7 +2257,16 @@
 			function newFromCollapsedSidebar() {
 				const sessionId = workbenchSession.current.id;
 				const opener = newBtnTextRef.current?.closest("button");
-				if (uiMode === "card") pickerOpener.current = opener;
+				if (uiMode === "card") {
+					pickerOpener.current = opener;
+					if (picking) {
+						setMenuSession(null);
+						setCardEntry("");
+						setMoreWorkbenchTasksOpen(false);
+						setError("");
+						setCardImportStatus("");
+					}
+				}
 				props.toggleSidebar();
 				window.setTimeout(function () {
 					if (activePluginMode) launchPluginMode(activePluginMode);

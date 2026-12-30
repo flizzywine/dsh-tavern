@@ -336,6 +336,8 @@ test('键盘焦点随工作台页面移动，外置浮层按 view 收起，关�
 test('折叠退场中展开使用新面板，延迟新建不抢焦点，Esc 回到入口', async t => {
   const { page, open, dialog, button } = await mount(t)
   await open()
+  await button(/修改人物卡/).click()
+  await button(/Fixture card/).first().waitFor()
   const opener = page.getByRole('button', { name: /新建卡片工作台对话/ })
   await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') })
   await page.clock.pauseAt(new Date('2025-01-01T00:01:00Z'))
@@ -343,6 +345,7 @@ test('折叠退场中展开使用新面板，延迟新建不抢焦点，Esc 回�
   await page.evaluate(() => window.setWide(false))
   await page.locator('.dsh-tavern-sidebar.collapsed button').dispatchEvent('click')
   await dialog.waitFor()
+  await button(/修改人物卡/).waitFor()
   const reused = await old.evaluate(node => node.isConnected)
   assert.equal(await focused(dialog), true)
   await page.keyboard.press('Tab')
