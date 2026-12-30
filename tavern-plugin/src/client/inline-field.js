@@ -675,7 +675,7 @@ function EmptyState(props) {
         h("span", { className: "fork-empty-text" }, line),
         clear ? h("button", { type: "button", className: "fork-empty-action", onClick: e => { if (e && e.stopPropagation) e.stopPropagation(); p.onClear(); } }, clear) : (quiet ? null : (p.action || null)));
 }
-// the one switch — the only native checkbox (role=switch) in the client,
+// the one switch — the native checkbox with role=switch,
 // here at the outer level so the panels' SwitchRow and the chat-side settings rows (调试视图, card scripts)
 // share it. <Switch checked onChange(bool) label id title disabled className bare>: `bare` returns the input alone for a
 // row that wraps it in its own <label> (SwitchRow); otherwise the chat skin, <label.dsh-tavern-settings-switch> input + track.
@@ -689,7 +689,7 @@ function Switch(props) {
         id: p.id, type: "checkbox", role: "switch", "aria-label": p.label, checked: !!p.checked,
         disabled: !!p.disabled && !keepFocus,
         "aria-disabled": p.disabled && keepFocus || undefined,
-        onFocus: e => setKeepFocus(e.currentTarget.matches(":root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings) input")),
+        onFocus: e => setKeepFocus(e.currentTarget.matches(":root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings, .dsh-tavern-rx-switch) input")),
         onBlur: () => setKeepFocus(false),
         onChange: e => { if (!p.disabled) p.onChange(e.target.checked); }
     });

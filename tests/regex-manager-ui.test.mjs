@@ -7,7 +7,9 @@ import { createRegexManager } from '../tavern-plugin/lib/domain/regex-manager.js
 import { createRegexHandlers } from '../tavern-plugin/lib/rpc/regex.js'
 
 const source = await readFile(new URL('../tavern-plugin/src/client/features/regex-library.js', import.meta.url), 'utf8')
-const css = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+const css = (await Promise.all(['tavern', 'theme', 'panels'].map(name =>
+  readFile(new URL('../tavern-plugin/lib/client-assets/' + name + '.css', import.meta.url), 'utf8')))).join('\n')
+const controls = await readFile(new URL('../tavern-plugin/src/client/settings-ui.js', import.meta.url), 'utf8')
 const primitives = await readFile(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8')
 const forkInlineSource = await readFile(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8')
 
@@ -100,13 +102,14 @@ async function openLibrary(t, data = DATA, preview) {
   ` })
   // the page uses the shared controls (Switch, TextArea, InlineField, SearchBox, EmptyState).
   await page.addScriptTag({ content: primitives + '\n' + forkInlineSource + '\nwindow.PanelLoading = function () { return null; };' })
+  await page.addScriptTag({ content: controls })
   await page.addScriptTag({ content: source })
   await page.evaluate(() => {
     const React = modules.react
     modules['react-dom/client'].createRoot(document.querySelector('#root')).render(
       React.createElement(RegexLibraryTab, { scope: { sessionId: 's1' }, visible: true }))
   })
-  await page.waitForSelector('text=全局正则')
+  await page.locator('.dsh-tavern-rx-group-title').first().waitFor({ timeout: 6000 })
   return { page, errors }
 }
 
@@ -122,28 +125,28 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
   await page.locator('.dsh-tavern-rx-row.src-global .dsh-tavern-rx-switch').click()
   await page.waitForFunction(() => window.__calls.some(call => call.method === 'writeGlobalRegexes'))
   assert.equal(await page.evaluate(() => window.__data.global[0].enabled), false)
-  assert.equal(await page.locator('.dsh-tavern-rx-row.src-global .dsh-tavern-rx-switch').getAttribute('aria-checked'), 'false')
+  assert.equal(await page.locator('.dsh-tavern-rx-row.src-global .dsh-tavern-rx-switch input').isChecked(), false)
 
   // preset switch writes a session override only
   await page.locator('.dsh-tavern-rx-row.src-preset .dsh-tavern-rx-switch').click()
   await page.waitForFunction(() => window.__calls.some(call => call.method === 'setRegexOverride'))
   const override = await page.evaluate(() => window.__calls.find(call => call.method === 'setRegexOverride').args)
   assert.deepEqual(override, { source: 'preset', key: 'p1#1', enabled: false })
-  await page.waitForFunction(() => document.querySelector('.dsh-tavern-rx-row.src-preset .dsh-tavern-rx-switch')?.getAttribute('aria-checked') === 'false')
+  await page.waitForFunction(() => document.querySelector('.dsh-tavern-rx-row.src-preset .dsh-tavern-rx-switch input')?.checked === false)
   assert.match(await page.locator('.dsh-tavern-rx-row.src-preset').innerText(), /本局覆盖/)
 
   // enabled-state filter combines with the source filter
-  await page.locator('.dsh-tavern-rx-state-filter', { hasText: '已停用' }).click()
+  await page.locator('.dsh-tavern-rx-state-filters button', { hasText: '已停用' }).click()
   await page.waitForTimeout(100)
   assert.equal(await page.locator('.dsh-tavern-rx-row.src-global').count(), 1)
   assert.equal(await page.locator('.dsh-tavern-rx-row.src-preset').count(), 1)
   assert.equal(await page.locator('.dsh-tavern-rx-row.src-card').count(), 0)
-  await page.locator('.dsh-tavern-rx-state-filter', { hasText: '已启用' }).click()
+  await page.locator('.dsh-tavern-rx-state-filters button', { hasText: '已启用' }).click()
   await page.waitForTimeout(100)
   assert.equal(await page.locator('.dsh-tavern-rx-row.src-global').count(), 0)
   assert.equal(await page.locator('.dsh-tavern-rx-row.src-preset').count(), 0)
   assert.equal(await page.locator('.dsh-tavern-rx-row.src-card').count(), 1)
-  await page.locator('.dsh-tavern-rx-state-filter', { hasText: '全部' }).click()
+  await page.locator('.dsh-tavern-rx-state-filters button', { hasText: '全部' }).click()
   await page.waitForTimeout(100)
   assert.equal(await page.locator('.dsh-tavern-rx-row').count(), 3)
 
@@ -171,7 +174,7 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
   await page.waitForTimeout(100)
   await page.locator('.dsh-tavern-rx-row.src-card').getByRole('button', { name: '恢复跟随来源' }).evaluate(element => element.click())
   await page.waitForFunction(() => window.__calls.some(call => call.method === 'setRegexOverride' && call.args.source === 'card' && call.args.enabled === null))
-  await page.waitForFunction(() => document.querySelector('.dsh-tavern-rx-row.src-card .dsh-tavern-rx-switch')?.getAttribute('aria-checked') === 'false')
+  await page.waitForFunction(() => document.querySelector('.dsh-tavern-rx-row.src-card .dsh-tavern-rx-switch input')?.checked === false)
   assert.doesNotMatch(await page.locator('.dsh-tavern-rx-row.src-card').innerText(), /本局覆盖/)
 
   // chain preview runs through the host RPC
@@ -183,7 +186,8 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
 
   // multi-select: a row checkbox selects without expanding the row, select-all follows the current filters
   const presetRow = page.locator('.dsh-tavern-rx-row.src-preset')
-  // the row selector is the shared Switch (role=switch) inside the .dsh-tavern-rx-select label.
+  assert.equal(await presetRow.getByRole('checkbox').count(), 0)
+  await page.getByRole('button', { name: '批量操作', exact: true }).click()
   await presetRow.locator('.dsh-tavern-rx-select input').click()
   await page.waitForFunction(() => document.querySelector('.dsh-tavern-rx-bulk-count')?.textContent === '已选 1 条')
   assert.equal(await presetRow.locator('.dsh-tavern-rx-row-head').getAttribute('aria-expanded'), 'false')
@@ -195,7 +199,7 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
   // bulk disable: one global write plus one batch override, both applied immediately
   await page.locator('.dsh-tavern-rx-bulk').getByRole('button', { name: '停用' }).evaluate(element => element.click())
   await page.waitForFunction(() => window.__calls.some(call => call.method === 'setRegexOverrides'))
-  await page.waitForFunction(() => [...document.querySelectorAll('.dsh-tavern-rx-switch')].every(node => node.getAttribute('aria-checked') === 'false'))
+  await page.waitForFunction(() => [...document.querySelectorAll('.dsh-tavern-rx-switch input')].every(node => !node.checked))
   assert.equal(await page.evaluate(() => window.__data.global.every(script => script.enabled === false)), true)
   assert.equal(await page.evaluate(() => window.__data.overrides.card.c1), false)
   await page.waitForFunction(() => document.querySelector('.dsh-tavern-rx-bulk-count')?.textContent === '未选择')
@@ -272,5 +276,65 @@ test('试运行：世界书单条使用本局身份，推理全链可更换位�
   assert.equal(await run(chain), 'Q+2')
   assert.match(await chain.innerText(), /作用层不符/)
   assert.equal(await page.evaluate(() => window.__calls.every(call => ['getRegexManager', 'previewRegexScripts'].includes(call.method))), true)
+  assert.deepEqual(errors, [])
+})
+
+test('正则同名键按来源独立展开，批量选择只作用于当前结果，编辑草稿保留最新开关', { timeout: 30000 }, async t => {
+  const data = structuredClone(DATA)
+  data.preset.scripts[0].key = data.global[0].key
+  data.global.push({ ...data.global[0], key: 'g2', id: 'g2', name: '第二条' })
+  const { page, errors } = await openLibrary(t, data)
+  page.setDefaultTimeout(4000)
+  const entry = page.locator('.src-global').first()
+  const head = entry.locator('.dsh-tavern-rx-row-head')
+  await head.press('Space')
+  assert.equal(await head.getAttribute('aria-expanded'), 'true')
+  assert.equal(await head.locator('button, input, [role="switch"]').count(), 0)
+  assert.equal(await page.locator('.src-preset .dsh-tavern-rx-row-head').getAttribute('aria-expanded'), 'false')
+  const replacement = entry.getByRole('textbox', { name: '替换内容', exact: true })
+  await replacement.fill('新文本')
+  await page.getByRole('button', { name: '批量操作', exact: true }).click()
+  const batch = page.getByRole('group', { name: '批量操作' })
+  await entry.getByRole('checkbox', { name: /选择.*全局A/ }).press('Space')
+  await batch.getByText('已选 1 条').waitFor()
+  const search = page.getByRole('searchbox', { name: '搜索正则' })
+  await search.fill('第二条')
+  await batch.getByText('未选择').waitFor()
+  await search.fill('全局A')
+  await batch.getByRole('button', { name: '全选当前' }).click()
+  await batch.getByRole('button', { name: '停用', exact: true }).click()
+  await page.waitForFunction(() => window.__data.global[0].enabled === false)
+  await page.getByRole('button', { name: '完成', exact: true }).click()
+  assert.equal(await replacement.inputValue(), '新文本')
+  await entry.getByRole('button', { name: '保存', exact: true }).click()
+  await page.waitForFunction(() => window.__data.global[0].replaceString === '新文本')
+  assert.deepEqual(await page.evaluate(() => window.__data.global.map(x => x.enabled)), [false, true])
+  assert.equal(await page.evaluate(() => window.__calls.some(c => c.method.startsWith('setRegexOverride'))), false)
+  assert.deepEqual(errors, [])
+})
+
+test('正则试运行按需挂载，折叠保留输入，搜索不裁剪试运行链路', { timeout: 30000 }, async t => {
+  const { page, errors } = await openLibrary(t)
+  page.setDefaultTimeout(4000)
+  const chain = page.locator('.dsh-tavern-rx-chain')
+  const input = chain.locator('textarea')
+  const toggle = chain.locator('summary')
+  assert.equal(await input.count(), 0)
+  await toggle.press('Enter')
+  await input.fill('保留我')
+  await toggle.press('Enter')
+  await input.waitFor({ state: 'detached' })
+  const sources = page.getByRole('radiogroup', { name: '按来源筛选' })
+  await sources.getByRole('radio', { name: /^全部/ }).press('ArrowRight')
+  assert.equal(await sources.getByRole('radio', { name: /^全局/ }).getAttribute('aria-checked'), 'true')
+  const search = page.getByRole('searchbox')
+  await search.fill('搜不到')
+  await page.locator('.fork-empty-action').click()
+  assert.equal(await search.inputValue(), '')
+  assert.equal(await page.locator('.dsh-tavern-rx-row').count(), 1)
+  await toggle.press('Enter')
+  assert.equal(await input.inputValue(), '保留我')
+  await chain.getByRole('button', { name: '运行', exact: true }).click()
+  assert.deepEqual(await page.evaluate(() => window.__calls.at(-1).args.scripts.map(s => s.name)), ['全局A', '预设A', '卡A'])
   assert.deepEqual(errors, [])
 })

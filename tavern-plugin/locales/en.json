@@ -7004,6 +7004,8 @@
   "refusalNotice.db4883f2": "The model provider's content moderation blocked this turn's reply; this is not a Tavern malfunction. You can modify your input and resend. {p0}",
   "refusalNotice.dbacdbb8": "You can also try disabling foreground tools in “Session Settings → Advanced → Foreground Tools” and sending again.",
   "refusalNotice.ee1318bc": "The model refused to continue this story (due to its own content safety restrictions); this is not a Tavern malfunction. You can rewind this turn and modify your input. {p0}",
+  "regexLibrary.scopeFilter": "Filter by source",
+  "regexLibrary.sessionOnly": "Switches affect only this game",
   "regexLibrary.05904d78": "[Narration] The rain slid down along the window frame, as if someone were counting beats outside the glass.",
   "regexLibrary.064ece90": "Display + Context",
   "regexLibrary.0930c9be": " · {p0} warnings",
