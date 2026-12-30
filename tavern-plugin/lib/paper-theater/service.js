@@ -30,6 +30,8 @@ import {
   packPaperTheaterArchive,
   unpackPaperTheaterArchive
 } from './pack.js'
+import { createPaperWidgetStore } from './widget-store.js'
+import { auditWidgetHtml, WIDGET_EMBLEM_PRESETS } from './widget-prompt.js'
 
 export { readingGroup }
 
@@ -91,9 +93,45 @@ function collectArtMap(manifests, registerBuiltin) {
   return artMap
 }
 
-export function createPaperTheater({ store, cardFor, library, ensureLibrary, bindings, bindPack }) {
+export function createPaperTheater({ store, cardFor, library, ensureLibrary, bindings, bindPack, getAssetGeneration }) {
   const mediaPath = (card, digest) => 'paper-theater/media/' + hash(card) + '/' + digest
+  const widgetStore = createPaperWidgetStore({ store })
   const pendingImports = new Map()
+
+  async function generateWidgetTexture({ prompt, width = 768, height = 768, background = 'opaque', slotKey = 'body' } = {}) {
+    const gen = typeof getAssetGeneration === 'function' ? getAssetGeneration() : null
+    check(gen && typeof gen.image === 'function', '当前环境未配置生图渠道，请先安装并启用配图插件')
+    const cleanPrompt = String(prompt || '').trim()
+    check(cleanPrompt.length > 0 && cleanPrompt.length <= 32000, '请输入有效的纹理生图提示词')
+    const w = Number.isInteger(Number(width)) ? Math.max(256, Math.min(2048, Number(width))) : 768
+    const h = Number.isInteger(Number(height)) ? Math.max(256, Math.min(2048, Number(height))) : 768
+    const bg = ['auto', 'opaque', 'transparent'].includes(background) ? background : 'opaque'
+    const result = await gen.image({ prompt: cleanPrompt, width: w, height: h, background: bg, promptPreset: 'no-style' })
+    const bytes = Buffer.from(result.data)
+    const mime = String(result.mediaType || 'image/png')
+    const base64 = bytes.toString('base64')
+    return {
+      slotKey: String(slotKey || 'body'),
+      mime,
+      width: w,
+      height: h,
+      base64,
+      dataUrl: `data:${mime};base64,${base64}`
+    }
+  }
+
+  async function widgetTextureDataUrls(widget) {
+    const out = {}
+    for (const slot of widget?.textureSlots || []) {
+      const digest = slot?.media?.digest
+      if (!digest) continue
+      const bytes = await widgetStore.readMedia(digest)
+      if (!bytes) continue
+      const mime = slot.media.mime || 'image/png'
+      out[slot.key] = `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+    }
+    return out
+  }
 
   function sweepPendingImports() {
     const now = Date.now()
@@ -225,7 +263,7 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
       const trigger = typeof x.trigger === 'string' ? x.trigger : source.trigger
       const sample = Array.isArray(x.sample) ? x.sample : source.sample
       const note = typeof x.note === 'string' ? x.note : source.note
-      const bounds = fieldBounds(source.template)
+      const bounds = fieldBounds(source.template, source)
       check(field(name) && field(trigger) &&
         Array.isArray(sample) && sample.length >= bounds.min && sample.length <= bounds.max && sample.every(field) &&
         typeof note === 'string' && !/[\r\n]/.test(note), '请检查名称、触发词和示例内容')
@@ -233,7 +271,19 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
       edit.trigger = trigger
       edit.sample = [...sample]
       edit.note = note
-      if (INTERACTIVE_TEMPLATES.includes(source.template)) {
+      if (source.template === 'widget') {
+        const skinPresets = Array.isArray(source.skinPresets) ? source.skinPresets : []
+        const skinCandidate = x.skin || before?.skin
+        if (typeof skinCandidate === 'string' && (!skinPresets.length || skinPresets.some(p => p.key === skinCandidate || p.label === skinCandidate))) {
+          edit.skin = skinCandidate
+        }
+        const emblemCandidate = x.emblem || before?.emblem
+        if (typeof emblemCandidate === 'string' && Object.hasOwn(WIDGET_EMBLEM_PRESETS, emblemCandidate)) {
+          edit.emblem = emblemCandidate
+        }
+        const labels = sanitizeLabels(x.labels ?? before?.labels)
+        if (labels) edit.labels = labels
+      } else if (INTERACTIVE_TEMPLATES.includes(source.template)) {
         if (x.skin && Object.hasOwn(SKIN_PRESETS, x.skin)) edit.skin = x.skin
         else if (before?.skin && Object.hasOwn(SKIN_PRESETS, before.skin)) edit.skin = before.skin
         if (x.emblem && Object.hasOwn(EMBLEM_PRESETS, x.emblem)) edit.emblem = x.emblem
@@ -342,12 +392,63 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
       }
     }
 
+    const studioWidgets = await widgetStore.listAllFull()
+    const studioGroup = {
+      id: 'studio',
+      name: '小组件工坊',
+      desc: '全局自定义物理互动小组件，可在任意人物卡中启用。',
+      studio: true,
+      items: studioWidgets.map(w => {
+        const textures = {}
+        const textureSlots = (w.textureSlots || []).map(slot => {
+          const out = { key: slot.key, label: slot.label, description: slot.description || '' }
+          if (slot.media?.digest) {
+            const url = register('widget', w.version || 1, slot.media.digest, async () => {
+              const bytes = await widgetStore.readMedia(slot.media.digest)
+              return bytes && { bytes, mime: slot.media.mime || 'image/png' }
+            })
+            textures[slot.key] = url
+            out.media = slot.media
+            out.url = url
+          }
+          return out
+        })
+        return {
+          id: w.id,
+          group: 'studio',
+          key: 'studio/' + w.id,
+          template: 'widget',
+          widgetId: w.id,
+          widgetVersion: w.version || 1,
+          name: w.name,
+          trigger: w.trigger,
+          aliases: w.aliases || [],
+          note: w.note || '',
+          sample: [...(w.sample || [])],
+          fieldNames: [...(w.fieldNames || [])],
+          minFields: w.minFields || 1,
+          skinPresets: Array.isArray(w.skinPresets) ? w.skinPresets.map(p => ({ ...p })) : [],
+          skin: w.defaultSkin || w.skinPresets?.[0]?.key || '',
+          emblem: w.defaultEmblem || 'none',
+          labels: w.labels ? { ...w.labels } : {},
+          textureSlots,
+          textures,
+          studio: true
+        }
+      })
+    }
+
     const custom = saved?.custom || []
     const edits = saved?.edits || {}
-    const rawEditable = [harbor, paper, ...externalGroups]
+    const hasStudio = studioGroup.items.length > 0
+    const rawEditable = hasStudio
+      ? [harbor, paper, studioGroup, ...externalGroups]
+      : [harbor, paper, ...externalGroups]
     const editedGroups = applyItemEdits(rawEditable, edits, artMap, resolveCustom)
     const customGrp = customGroup(baseItems, artMap, custom, resolveCustom)
-    const groups = [editedGroups[0], editedGroups[1], customGrp, ...editedGroups.slice(2)]
+    const groups = hasStudio
+      ? [editedGroups[0], editedGroups[1], customGrp, editedGroups[2], ...editedGroups.slice(3)]
+      : [editedGroups[0], editedGroups[1], customGrp, ...editedGroups.slice(2)]
 
     const choice = saved || { enabled: false, selected: DEFAULT_SELECTED, off: [], overrides: {}, revision: 0 }
     const view = {
@@ -711,6 +812,53 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
 
   async function request(args) {
     const { sessionId, op } = args
+
+    // 全局小组件库 RPC（不强制要求当前会话已绑定人物卡）
+    if (op === 'widgetList') {
+      const widgets = await widgetStore.list()
+      const gen = typeof getAssetGeneration === 'function' ? getAssetGeneration() : null
+      return { widgets, imageReady: Boolean(gen && typeof gen.image === 'function') }
+    }
+    if (op === 'widgetGet') {
+      const widget = await widgetStore.get(args.id)
+      check(widget, '找不到小组件：' + args.id)
+      const audit = auditWidgetHtml(widget.html || '', widget)
+      const textures = await widgetTextureDataUrls(widget)
+      return { widget, audit, textures }
+    }
+    if (op === 'widgetSave') {
+      const result = await widgetStore.save(args.widget, { summary: args.summary || '工坊保存' })
+      const textures = await widgetTextureDataUrls(result.widget)
+      return { ...result, textures }
+    }
+    if (op === 'widgetRestoreVersion') {
+      const result = await widgetStore.restoreVersion(args.id, args.targetVersion)
+      const textures = await widgetTextureDataUrls(result.widget)
+      return { ...result, textures }
+    }
+    if (op === 'widgetDelete') {
+      return await widgetStore.remove(args.id)
+    }
+    if (op === 'widgetRuntimeHtml') {
+      const widget = await widgetStore.get(args.id)
+      check(widget, '找不到小组件：' + args.id)
+      return {
+        id: widget.id,
+        version: widget.version || 1,
+        html: widget.html || '',
+        skinPresets: widget.skinPresets || [],
+        textureSlots: widget.textureSlots || [],
+        labels: widget.labels || {}
+      }
+    }
+    if (op === 'widgetImageStatus') {
+      const gen = typeof getAssetGeneration === 'function' ? getAssetGeneration() : null
+      return { ready: Boolean(gen && typeof gen.image === 'function'), reason: gen ? '' : '请先安装并启用配图插件' }
+    }
+    if (op === 'widgetGenerateTexture') {
+      return await generateWidgetTexture(args)
+    }
+
     const { view, rawEditable, baseItems, artMap } = await read(sessionId)
     if (op === 'read') return view
     if (op === 'cancelImport') {
@@ -904,7 +1052,10 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
     check(JSON.stringify({ custom, edits }).length <= 1024 * 1024, '本卡清单过大')
     const editedGroups = applyItemEdits(rawEditable, edits, artMap, () => null)
     const customGrp = customGroup(baseItems, artMap, custom, () => null)
-    const groups = [editedGroups[0], editedGroups[1], customGrp, ...editedGroups.slice(2)]
+    const hasStudio = editedGroups[2]?.id === 'studio'
+    const groups = hasStudio
+      ? [editedGroups[0], editedGroups[1], customGrp, editedGroups[2], ...editedGroups.slice(3)]
+      : [editedGroups[0], editedGroups[1], customGrp, ...editedGroups.slice(2)]
     const items = groups.flatMap(g => g.items)
     const selected = new Set(args.selected), off = new Set(args.off)
     const overrides = {}
@@ -967,6 +1118,8 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
     previewPage,
     exportPack,
     inspectPack,
+    widgetStore,
+    generateWidgetTexture,
     async media(sessionId, key) {
       const { resources } = await read(sessionId)
       return resources.get(key)?.()

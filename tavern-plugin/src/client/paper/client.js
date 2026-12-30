@@ -15,6 +15,7 @@ import {
 } from '../../../lib/paper-theater/contract.js'
 import { renderPreviewDocument } from './mount.js'
 import { createRenderer } from './render.js'
+import { createWidgetStudio } from './widget-studio.js'
 
 const TEMPLATE_ORDER = [
   'scene', 'letter', 'postcard', 'ticket', 'telegram', 'map', 'diary',
@@ -219,7 +220,17 @@ function buildDraftCatalog(catalog, draft, creating) {
 export function createPaperWeb(deps) {
   const { React, rpc, LargeModal, useSessionCardField, subscribePackChanges, loadPixi, loadScript } = deps
   const h = React.createElement
-  const { project } = createRenderer(deps)
+  const widgetHtmlCache = new Map()
+  const loadWidgetHtml = async (widgetId, widgetVersion, sessionId = '') => {
+    const key = `${widgetId}@${widgetVersion || 0}`
+    if (widgetHtmlCache.has(key)) return widgetHtmlCache.get(key)
+    const res = await rpc('paperTheater', { op: 'widgetRuntimeHtml', id: widgetId }, sessionId)
+    const html = String(res?.html || '')
+    if (html) widgetHtmlCache.set(key, html)
+    return html
+  }
+  const { project } = createRenderer({ ...deps, loadWidgetHtml })
+  const widgetStudio = createWidgetStudio({ React, rpc })
   const read = sessionId => rpc('paperTheater', { op: 'read' }, sessionId)
   const saveRpc = (sessionId, payload) => rpc('paperTheater', { op: 'save', ...payload }, sessionId)
   const refreshers = new Set()
@@ -265,7 +276,7 @@ export function createPaperWeb(deps) {
     React.useLayoutEffect(() => {
       if (!hostRef.current) return
       const handle = renderPreviewDocument(hostRef.current, {
-        catalog, text: source, plain, streaming, readingMode, dark, loadPixi, loadScript
+        catalog, text: source, plain, streaming, readingMode, dark, loadPixi, loadScript, loadWidgetHtml
       })
       handleRef.current = handle
       return () => {
@@ -274,7 +285,7 @@ export function createPaperWeb(deps) {
       }
     }, [])
     React.useLayoutEffect(() => {
-      handleRef.current?.update({ catalog, text: source, plain, streaming, readingMode, dark, loadPixi, loadScript })
+      handleRef.current?.update({ catalog, text: source, plain, streaming, readingMode, dark, loadPixi, loadScript, loadWidgetHtml })
     }, [catalog, source, plain, streaming, readingMode, dark])
     return h('div', { ref: hostRef })
   }
@@ -940,6 +951,11 @@ export function createPaperWeb(deps) {
             className: 'pt-mgr-create',
             onClick: () => openItemEditor(null, 'custom')
           }, '＋  新建组件'),
+          h('button', {
+            type: 'button',
+            className: 'pt-mgr-create',
+            onClick: () => pushPage({ page: 'studio', widgetId: '' })
+          }, '小组件设计工坊（提示词 / 卡片工作台 / 沙盒预览）'),
           h('div', { className: 'pt-mgr-actions pt-mgr-io-bar' },
             h('input', {
               key: 'import-' + importInputKey,
@@ -999,6 +1015,12 @@ export function createPaperWeb(deps) {
             })
           ),
           h('p', { className: 'pt-mgr-note' }, enabled ? (group.desc || '开启后本卡可选组件会进入提示词。') : '已关闭，保留包内的勾选。'),
+          group.id === 'studio' && h('button', {
+            type: 'button',
+            className: 'pt-mgr-btn pt-mgr-btn-pill',
+            style: { marginBottom: '8px' },
+            onClick: () => pushPage({ page: 'studio', widgetId: '' })
+          }, '打开小组件设计工坊'),
           h('input', {
             type: 'search',
             className: 'pt-mgr-input',
@@ -1057,8 +1079,10 @@ export function createPaperWeb(deps) {
                     item.template !== 'dropcap' && h('button', {
                       type: 'button',
                       className: 'pt-mgr-btn',
-                      onClick: () => openItemEditor(item, group.id)
-                    }, '编辑')
+                      onClick: () => item.template === 'widget'
+                        ? pushPage({ page: 'studio', widgetId: item.widgetId || item.id })
+                        : openItemEditor(item, group.id)
+                    }, item.template === 'widget' ? '工坊' : '编辑')
                   )
                 })
               ),
@@ -1498,15 +1522,34 @@ export function createPaperWeb(deps) {
     else if (current.page === 'editor') content = renderEditor()
     else if (current.page === 'preview') content = renderPreview()
     else if (current.page === 'import') content = renderImport()
+    else if (current.page === 'studio') {
+      content = h(widgetStudio.StudioView, {
+        sessionId,
+        initialWidgetId: current.widgetId || '',
+        onBack: () => popPage(true),
+        onSaved: () => {
+          widgetHtmlCache.clear()
+          read(sessionId).then(next => {
+            catalogRef.current = next
+            setCatalog(next)
+          }).catch(() => {})
+          refresh()
+        },
+        onOpenWorkbench: detail => {
+          onClose()
+          window.dispatchEvent(new CustomEvent('dsh-tavern-paper-widget-design', { detail }))
+        }
+      })
+    }
     else content = renderHome()
 
     return h(React.Fragment, null,
       h(LargeModal, {
         open: true,
-        title: '纸上剧场',
-        subtitle: cardName,
+        title: current.page === 'studio' ? '小组件设计工坊' : '纸上剧场',
+        subtitle: current.page === 'studio' ? '全局小组件库' : cardName,
         onClose: () => popPage(false),
-        className: 'pt-editor'
+        className: current.page === 'studio' ? 'pt-editor pt-studio-editor' : 'pt-editor'
       }, content),
       quickItem && h(LargeModal, {
         open: true,

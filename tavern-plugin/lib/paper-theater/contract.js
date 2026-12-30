@@ -8,6 +8,7 @@ export const templates = {
   telegram: ['互动卡片', '编号', '密文正文', '发件与时间'],
   map: ['互动卡片', '标题', '地点手记'],
   diary: ['互动卡片', '日期或标题', '手记正文', '夹藏便笺'],
+  widget: ['互动卡片'],
   chapter: ['排版组件', '章次', '标题', '题注'],
   aside: ['排版组件', '注题', '注释'],
   note: ['排版组件', '正文', '署名'],
@@ -19,14 +20,19 @@ export const templates = {
 export const ART_LIST_TEMPLATES = ['scene', 'polaroid', 'postcard']
 export const FIXED_IMAGE_TEMPLATES = ['letter', 'chapter', 'aside', 'ticket', 'telegram', 'map', 'diary']
 export const EFFECT_TEMPLATES = ['scene', 'polaroid', 'chapter']
-export const INTERACTIVE_TEMPLATES = ['letter', 'postcard', 'ticket', 'telegram', 'map', 'diary', 'polaroid']
+export const INTERACTIVE_TEMPLATES = ['letter', 'postcard', 'ticket', 'telegram', 'map', 'diary', 'polaroid', 'widget']
 
 export const FIELD_BOUNDS = {
   ticket: { min: 3, max: 4 },
   diary: { min: 2, max: 3 }
 }
 
-export function fieldBounds(template) {
+export function fieldBounds(template, item = null) {
+  if (template === 'widget' && item && Array.isArray(item.fieldNames) && item.fieldNames.length) {
+    const max = item.fieldNames.length
+    const min = Math.max(1, Math.min(max, Number(item.minFields) || max))
+    return { min, max }
+  }
   if (Object.hasOwn(FIELD_BOUNDS, template)) return FIELD_BOUNDS[template]
   const n = Math.max(0, (templates[template]?.length || 1) - 1)
   return { min: n, max: n }
@@ -101,14 +107,59 @@ const PROP_KEY_MAP = {
   抬头: 'header', 机构: 'header', header: 'header',
   印章: 'stamp', 章: 'stamp', stamp: 'stamp',
   封条: 'tape', 保密: 'tape', tape: 'tape',
+  封印: 'seal', 警示: 'seal', seal: 'seal',
   徽章: 'emblem', 纹章: 'emblem', emblem: 'emblem',
   色调: 'accent', 颜色: 'accent', accent: 'accent',
-  票种: 'sub', 副标: 'sub', sub: 'sub'
+  票种: 'sub', 副标: 'sub', sub: 'sub', subtitle: 'subtitle'
 }
 
-const PROP_PATTERN = /^(风格|材质|skin|抬头|机构|header|印章|章|stamp|封条|保密|tape|徽章|纹章|emblem|色调|颜色|accent|票种|副标|sub)\s*[=＝]\s*(.+)$/i
+const PROP_PATTERN = /^(风格|材质|skin|抬头|机构|header|印章|章|stamp|封条|保密|tape|封印|警示|seal|徽章|纹章|emblem|色调|颜色|accent|票种|副标|sub|subtitle)\s*[=＝]\s*(.+)$/i
+
+const WIDGET_EMBLEM_ALIASES = {
+  ...EMBLEM_PRESETS,
+  wing: '羽翼',
+  seal: '圆章',
+  gear: '齿轮',
+  crest: '纹章'
+}
+
+const WIDGET_EMBLEM_RULES = [
+  ...EMBLEM_ALIAS_RULES,
+  ['wing', /wing|羽翼|翼/i],
+  ['seal', /seal|圆章|印记/i],
+  ['gear', /gear|齿轮|几何/i],
+  ['crest', /crest|纹章|盾徽/i]
+]
+
+export function normalizeWidgetSkin(raw, item) {
+  const s = String(raw || '').trim()
+  if (!s || /[\r\n]/.test(s)) return ''
+  const presets = Array.isArray(item?.skinPresets) ? item.skinPresets : []
+  for (const p of presets) {
+    if (!p || typeof p !== 'object') continue
+    if (p.key === s || p.label === s || (Array.isArray(p.aliases) && p.aliases.includes(s))) {
+      return p.key
+    }
+  }
+  // 自定义小组件保留未命中的合法关键词，交给组件自身按别名回退。
+  return s
+}
+
+export function normalizeWidgetEmblem(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  if (Object.hasOwn(WIDGET_EMBLEM_ALIASES, s)) return s
+  for (const [key, label] of Object.entries(WIDGET_EMBLEM_ALIASES)) {
+    if (label === s) return key
+  }
+  for (const [key, pattern] of WIDGET_EMBLEM_RULES) {
+    if (pattern.test(s)) return key
+  }
+  return ''
+}
 
 const INTERACTIVE_SKIN_PROMPT = '互动卡片末尾可按需附可选属性（不写则用默认）：风格=旧棉纸/牛皮档案/暗夜烫金/现代白卡/羊皮古卷，抬头=…，印章=…，封条=…，徽章=燕鸥/海锚/罗盘/星芒/皇冠/羽翼/花环/无。'
+const WIDGET_SKIN_PROMPT = '自定义小组件末尾可按需附可选属性（不写则用默认）：风格=…（按该组件列出的可选风格填写），抬头=…，印章=…，封条=…，徽章=…。'
 
 export const effects = { still: '静态', mist: '水墨流光', dust: '浮光微粒', curl: '纸页微弯', rive: 'Rive 动画' }
 
@@ -186,8 +237,10 @@ export const SCENES = [
 export const marker = item => '【' + [item.trigger, ...item.sample].join('｜') + '】'
 export const syntaxOf = item => {
   if (item.template === 'dropcap') return '自动用于同组章首后的首段'
-  const all = templates[item.template].slice(1)
-  const { min } = fieldBounds(item.template)
+  const all = item.template === 'widget' && Array.isArray(item.fieldNames)
+    ? item.fieldNames
+    : templates[item.template].slice(1)
+  const { min } = fieldBounds(item.template, item)
   const cols = all.map((name, idx) => idx >= min ? name + '(可选)' : name)
   return '【' + [item.trigger, ...cols].join('｜') + '】'
 }
@@ -204,7 +257,8 @@ export function compileReading(catalog, preview = false) {
   const selected = new Set(catalog.selected || []), off = new Set(catalog.off || [])
   const words = new Map(), active = new Set(), initials = new Set(), all = new Map()
   const conflicts = new Set(), lines = []
-  let hasInteractive = false
+  let hasBuiltinInteractive = false
+  let hasWidgetInteractive = false
   for (const group of catalog.groups || []) for (const item of group.items || []) {
     const on = selected.has(item.key) && !off.has(group.id)
     if (item.template === 'dropcap') {
@@ -219,15 +273,22 @@ export function compileReading(catalog, preview = false) {
     }
     if (!on) continue
     active.add(item.key)
-    if (INTERACTIVE_TEMPLATES.includes(item.template)) hasInteractive = true
+    if (item.template === 'widget') hasWidgetInteractive = true
+    else if (INTERACTIVE_TEMPLATES.includes(item.template)) hasBuiltinInteractive = true
     const syntax = syntaxOf(item)
-    lines.push([syntax, item.note, item.art?.length && '可选画面：' + [...new Set(item.art.map(a => a.name))].join('、')].filter(Boolean).join('  '))
+    const widgetSkins = item.template === 'widget' && Array.isArray(item.skinPresets) && item.skinPresets.length
+      ? '可选风格：' + item.skinPresets.map(p => p.label || p.key).filter(Boolean).join('/')
+      : ''
+    lines.push([syntax, item.note, widgetSkins, item.art?.length && '可选画面：' + [...new Set(item.art.map(a => a.name))].join('、')].filter(Boolean).join('  '))
   }
   const enabled = preview || catalog.enabled
+  const skinHints = hasBuiltinInteractive
+    ? [INTERACTIVE_SKIN_PROMPT]
+    : (hasWidgetInteractive ? [WIDGET_SKIN_PROMPT] : [])
   const prompt = !enabled || !lines.length || conflicts.size ? '' : [
     '纸上剧场',
     '剧情适合时可在正文中另起一段使用以下组件，不必每轮使用。每个组件独占一行，字段写故事实际内容，字段内不写【】、竖线或换行。',
-    ...(hasInteractive ? [INTERACTIVE_SKIN_PROMPT] : []),
+    ...skinHints,
     ...lines
   ].join('\n')
   return {
@@ -242,8 +303,9 @@ export function compileReading(catalog, preview = false) {
   }
 }
 
-function peelProps(parts, interactive) {
+function peelProps(parts, interactive, item = null) {
   if (!interactive) return { fields: parts, props: {} }
+  const isWidget = item?.template === 'widget'
   const props = {}
   let end = parts.length
   while (end > 0) {
@@ -257,12 +319,12 @@ function peelProps(parts, interactive) {
     end--
   }
   if (props.skin) {
-    const normalized = normalizeSkinKey(props.skin)
+    const normalized = isWidget ? normalizeWidgetSkin(props.skin, item) : normalizeSkinKey(props.skin)
     if (normalized) props.skin = normalized
     else delete props.skin
   }
   if (props.emblem) {
-    const normalized = normalizeEmblemKey(props.emblem)
+    const normalized = isWidget ? normalizeWidgetEmblem(props.emblem) : normalizeEmblemKey(props.emblem)
     if (normalized) props.emblem = normalized
     else delete props.emblem
   }
@@ -287,8 +349,8 @@ export function splitReading(text, compiled, streaming = false) {
     const [word, ...rest] = raw.slice(1, -1).split(/[|｜]/).map(s => s.trim())
     const item = compiled.lookup(word)
     if (!item) continue
-    const { fields, props } = peelProps(rest, INTERACTIVE_TEMPLATES.includes(item.template))
-    const { min, max } = fieldBounds(item.template)
+    const { fields, props } = peelProps(rest, INTERACTIVE_TEMPLATES.includes(item.template), item)
+    const { min, max } = fieldBounds(item.template, item)
     if (fields.length < min || fields.length > max || fields.some(f => !f)) continue
     if (line.index > start) result.push({ text: text.slice(start, line.index), start, initial })
     const image = item.image || item.art?.find(a => matches(a, fields[0]))
@@ -332,10 +394,19 @@ export function applyItemEdits(groups, edits, artMap, resolve) {
       if (typeof edit.trigger === 'string' && edit.trigger) item.trigger = edit.trigger
       if (Array.isArray(edit.aliases)) item.aliases = [...new Set(edit.aliases.filter(Boolean))].filter(a => a !== item.trigger)
       if (typeof edit.note === 'string') item.note = edit.note
-      const bounds = fieldBounds(item.template)
+      const bounds = fieldBounds(item.template, item)
       if (Array.isArray(edit.sample) && edit.sample.length >= bounds.min && edit.sample.length <= bounds.max) item.sample = [...edit.sample]
-      if (typeof edit.skin === 'string' && Object.hasOwn(SKIN_PRESETS, edit.skin) && INTERACTIVE_TEMPLATES.includes(item.template)) item.skin = edit.skin
-      if (typeof edit.emblem === 'string' && Object.hasOwn(EMBLEM_PRESETS, edit.emblem) && INTERACTIVE_TEMPLATES.includes(item.template)) item.emblem = edit.emblem
+      if (item.template === 'widget') {
+        if (typeof edit.skin === 'string' && edit.skin) {
+          const validPreset = !Array.isArray(item.skinPresets) || !item.skinPresets.length ||
+            item.skinPresets.some(p => p.key === edit.skin || p.label === edit.skin)
+          if (validPreset) item.skin = edit.skin
+        }
+        if (typeof edit.emblem === 'string' && Object.hasOwn(WIDGET_EMBLEM_ALIASES, edit.emblem)) item.emblem = edit.emblem
+      } else {
+        if (typeof edit.skin === 'string' && Object.hasOwn(SKIN_PRESETS, edit.skin) && INTERACTIVE_TEMPLATES.includes(item.template)) item.skin = edit.skin
+        if (typeof edit.emblem === 'string' && Object.hasOwn(EMBLEM_PRESETS, edit.emblem) && INTERACTIVE_TEMPLATES.includes(item.template)) item.emblem = edit.emblem
+      }
       if (edit.labels && typeof edit.labels === 'object') item.labels = { ...(item.labels || {}), ...edit.labels }
       if (Array.isArray(edit.pins)) item.pins = edit.pins
       if (edit.cover) {

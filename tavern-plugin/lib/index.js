@@ -54,6 +54,7 @@ import { registerSkillTools } from './tools/skills.js'
 import { hasSessionFileAttachments, registerAttachmentTools } from './tools/attachments.js'
 import { registerCardReadingTools } from './tools/card-reading.js'
 import { registerCardCoverTools } from './tools/card-cover.js'
+import { registerPaperWidgetTools } from './tools/paper-widget.js'
 import { registerCardMigrationTools } from './tools/card-migration.js'
 import { createCardValidationCheck } from './tools/card-validation-check.js'
 import { createSkillGatedTools } from './domain/skill-gated-tools.js'
@@ -1282,6 +1283,7 @@ export async function apply(ctx, config) {
     cardFor: async sessionId => (await chatHeaderForSession(sessionId, ['cardPath']))?.cardPath,
     bindings: async cardPath => (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || [],
     library: () => ctx.get('assetLibrary'),
+    getAssetGeneration: () => assetGeneration,
     ensureLibrary: async () => {
       await stageSwitch.ensure()
       return ctx.get('assetLibrary')
@@ -3608,7 +3610,7 @@ export async function apply(ctx, config) {
   }
 
   const skillGatedTools = createSkillGatedTools({ pluginSkills: name => pluginApi.toolSkillsFor(name) })
-  const controlledToolNames = new Set([...modTools.map(tool => tool.name), STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'tavern_read_variables', QUERY_LOREBOOK_TOOL, ...WORLDBOOK_ACCESS_TOOLS, ...CARD_MEMORY_TOOLS, 'bash', 'pwsh', ...dshFileToolNames, USE_SKILL_TOOL, READ_ATTACHMENT_TOOL, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'web_search', 'web_fetch', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_replace_card_text', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_GUIDE_TOOLS, 'tavern_read_script', 'tavern_style_reference', 'tavern_recall_history', 'worldbook_search', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_LOREBOOK_TOOL, 'tavern_preset', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_update_card', 'tavern_validate_card', 'tavern_json'])
+  const controlledToolNames = new Set([...modTools.map(tool => tool.name), STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'tavern_read_variables', QUERY_LOREBOOK_TOOL, ...WORLDBOOK_ACCESS_TOOLS, ...CARD_MEMORY_TOOLS, 'bash', 'pwsh', ...dshFileToolNames, USE_SKILL_TOOL, READ_ATTACHMENT_TOOL, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'web_search', 'web_fetch', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_replace_card_text', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_GUIDE_TOOLS, 'tavern_read_script', 'tavern_style_reference', 'tavern_recall_history', 'worldbook_search', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_LOREBOOK_TOOL, 'tavern_preset', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_paper_widget', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_update_card', 'tavern_validate_card', 'tavern_json'])
   const foregroundStrategies = createForegroundOrchestrationStrategies({
     nativePlay: {
       keepTransientFramesOffSurface: true,
@@ -3940,6 +3942,7 @@ export async function apply(ctx, config) {
     })
 
     registerCardCoverTools({ chatForSession, fileResources, presentCardText, str, tools })
+    registerPaperWidgetTools({ chatForSession, paperTheater, str, tools })
     registerCardMigrationTools({ chatForSession, fileResources, readCardWorkspace, str, tools })
 
     registerPlayChatTool({

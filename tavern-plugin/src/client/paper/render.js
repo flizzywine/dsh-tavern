@@ -1,14 +1,14 @@
 import { splitReading } from '../../../lib/paper-theater/contract.js'
 import { mountCard } from './mount.js'
 
-export function createRenderer({ React, loadPixi, loadScript }) {
+export function createRenderer({ React, loadPixi, loadScript, loadWidgetHtml }) {
   const h = React.createElement
 
-  function Card({ block, identity, effect, slot }) {
+  function Card({ block, identity, effect, slot, readingMode, plain }) {
     const hostRef = React.useRef(null)
     const mountedRef = React.useRef(null)
-    const propsRef = React.useRef({ block, identity, effect, slot, loadPixi, loadScript })
-    propsRef.current = { block, identity, effect, slot, loadPixi, loadScript }
+    const propsRef = React.useRef({ block, identity, effect, slot, readingMode, plain, loadPixi, loadScript, loadWidgetHtml })
+    propsRef.current = { block, identity, effect, slot, readingMode, plain, loadPixi, loadScript, loadWidgetHtml }
 
     // 必须在 useLayoutEffect 内同步挂载，避免原生阅读器首帧测出高度为 0。
     React.useLayoutEffect(() => {
@@ -23,8 +23,8 @@ export function createRenderer({ React, loadPixi, loadScript }) {
     }, [])
 
     React.useLayoutEffect(() => {
-      mountedRef.current?.update({ block, identity, effect, slot, loadPixi, loadScript })
-    }, [block, identity, effect, slot])
+      mountedRef.current?.update({ block, identity, effect, slot, readingMode, plain, loadPixi, loadScript, loadWidgetHtml })
+    }, [block, identity, effect, slot, readingMode, plain])
 
     return h('div', { ref: hostRef, className: 'pt-mount' })
   }

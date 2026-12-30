@@ -8,6 +8,7 @@ import { mountTelegram } from './props/telegram.js'
 import { mountMap } from './props/map.js'
 import { mountDiary } from './props/diary.js'
 import { mountPostcard } from './props/postcard.js'
+import { mountWidgetSandbox } from './props/widget-sandbox.js'
 
 const PROP_MOUNTERS = {
   letter: mountLetter,
@@ -16,7 +17,8 @@ const PROP_MOUNTERS = {
   telegram: mountTelegram,
   map: mountMap,
   diary: mountDiary,
-  postcard: mountPostcard
+  postcard: mountPostcard,
+  widget: mountWidgetSandbox
 }
 
 const paths = {
@@ -198,7 +200,7 @@ function mountArt({ image, item, effect, loadPixi, loadScript }) {
 
 // 零 React 依赖的纸上剧场单卡挂载器，供主聊天、阅读器槽位和 Android 独立预览页共用。
 export function mountCard(container, initial) {
-  let { block, identity, effect, slot, dark = false, loadPixi, loadScript } = initial
+  let { block, identity, effect, slot, dark = false, readingMode = 'book', plain = false, loadPixi, loadScript, loadWidgetHtml } = initial
   let open = false
   let pendingAnimate = false
   let stopAnim = null
@@ -254,8 +256,8 @@ export function mountCard(container, initial) {
 
     const propMounter = Object.hasOwn(PROP_MOUNTERS, t) ? PROP_MOUNTERS[t] : null
     if (propMounter && INTERACTIVE_TEMPLATES.includes(t)) {
-      const skin = resolveSkin(item, props, dark)
-      propHandle = propMounter(container, { block, skin, progress, slot, dark })
+      const skin = t === 'widget' ? (block.props || {}) : resolveSkin(item, props, dark)
+      propHandle = propMounter(container, { block, skin, progress, slot, dark, readingMode, plain, loadWidgetHtml })
       rootNode = propHandle?.root || null
       return
     }
@@ -316,14 +318,25 @@ export function mountCard(container, initial) {
       const prevOrnament = block?.item?.ornament
       const prevSlot = slot
       const prevDark = dark
+      const prevMode = readingMode
+      const prevPlain = plain
       block = next.block
       identity = next.identity
       effect = next.effect
       slot = next.slot
       if (typeof next.dark === 'boolean') dark = next.dark
+      if (typeof next.readingMode === 'string') readingMode = next.readingMode
+      if (typeof next.plain === 'boolean') plain = next.plain
       loadPixi = next.loadPixi
       loadScript = next.loadScript
+      if (next.loadWidgetHtml) loadWidgetHtml = next.loadWidgetHtml
       progress.updateIdentity(identity)
+      if (propHandle && block.item?.template === 'widget' && typeof propHandle.update === 'function') {
+        propHandle.update({ block, progress, slot, dark, readingMode, plain, loadWidgetHtml })
+        currentRaw = block.raw
+        currentTemplate = block.item.template
+        return
+      }
       if (block.raw !== currentRaw || block.item.template !== currentTemplate) {
         currentRaw = block.raw
         currentTemplate = block.item.template
@@ -336,7 +349,7 @@ export function mountCard(container, initial) {
       const sameProps = JSON.stringify(prevProps || {}) === JSON.stringify(block.props || {})
       if (sameFields && sameProps && prevImage === block.image?.src && prevEffect === effect &&
           prevPlacement === block.item.placement && prevOrnament === block.item.ornament &&
-          prevSlot === slot && prevDark === dark) {
+          prevSlot === slot && prevDark === dark && prevMode === readingMode && prevPlain === plain) {
         return
       }
       draw()
@@ -374,7 +387,7 @@ export function renderPreviewDocument(container, initial) {
 
   function render() {
     if (disposed) return
-    const { catalog, text = '', plain = false, streaming = false, readingMode = 'book', dark = false, reduced, loadPixi, loadScript } = state
+    const { catalog, text = '', plain = false, streaming = false, readingMode = 'book', dark = false, reduced, loadPixi, loadScript, loadWidgetHtml } = state
     if (typeof reduced === 'boolean') {
       document.documentElement.dataset.dshMotion = reduced ? 'reduced' : ''
     }
@@ -412,11 +425,11 @@ export function renderPreviewDocument(container, initial) {
       let entry = mounted.get(key)
       if (!entry) {
         const host = el('div', { className: 'pt-slot' })
-        const handle = mountCard(host, { block, identity: null, effect, slot: false, dark, loadPixi, loadScript })
+        const handle = mountCard(host, { block, identity: null, effect, slot: false, dark, readingMode, plain, loadPixi, loadScript, loadWidgetHtml })
         entry = { host, handle }
         mounted.set(key, entry)
       } else {
-        entry.handle.update({ block, identity: null, effect, slot: false, dark, loadPixi, loadScript })
+        entry.handle.update({ block, identity: null, effect, slot: false, dark, readingMode, plain, loadPixi, loadScript, loadWidgetHtml })
       }
       fragment.append(entry.host)
     }

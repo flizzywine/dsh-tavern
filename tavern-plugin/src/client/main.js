@@ -2036,6 +2036,12 @@ function clipReplayCore() {
 					appendMentions();
 					return;
 				}
+				if (task === "paper-widget") {
+					const extra = String(taskSupplement || "").trim();
+					input.setDraft(extra ? "/paper-widget\n\n" + extra : "/paper-widget\n\n我想设计一款纸上剧场物理互动小组件。");
+					if (typeof input.focus === "function") input.focus();
+					return;
+				}
 				if (task === "edit") {
 					const draft = String(input.state.getSnapshot().draft || "");
 					const supplement = [draft, taskSupplement].filter(Boolean).join("\n\n");

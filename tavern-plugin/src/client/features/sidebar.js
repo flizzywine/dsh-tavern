@@ -1853,6 +1853,16 @@
 				window.addEventListener("dsh-tavern-edit-preset", onEditPreset);
 				return function () { window.removeEventListener("dsh-tavern-edit-preset", onEditPreset); };
 			}, []);
+			const paperWidgetDesignHandler = React.useRef(null);
+			paperWidgetDesignHandler.current = function (event) {
+				const detail = event && event.detail ? event.detail : {};
+				newCardConversation(null, "paper-widget", "纸上剧场小组件设计", [], null, String(detail.promptText || ""), { title: String(detail.title || "小组件设计") });
+			};
+			React.useEffect(function () {
+				function onPaperWidgetDesign(event) { if (paperWidgetDesignHandler.current) paperWidgetDesignHandler.current(event); }
+				window.addEventListener("dsh-tavern-paper-widget-design", onPaperWidgetDesign);
+				return function () { window.removeEventListener("dsh-tavern-paper-widget-design", onPaperWidgetDesign); };
+			}, []);
 			function formatTime(ts) {
 				if (!ts) return "";
 				const d = new Date(ts); return (d.getMonth() + 1) + "/" + d.getDate() + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
