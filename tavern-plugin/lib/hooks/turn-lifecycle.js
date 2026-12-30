@@ -1,7 +1,9 @@
+import { preservePlayerInboxOnDispose } from '../host/agent-inbox.js'
+import { isPlayMode } from '../domain/play-request-policy.js'
 import { createHostToolPolicy } from '../host/tools.js'
 import { randomUUID } from 'node:crypto'
 import { assistantResultForTurn } from '../domain/session-turn-result.js'
-import { inputEventForTurn, turnStartIndex } from '../domain/session-turn-input.js'
+import { inputEventForTurn, playerInputsForTurn, turnStartIndex } from '../domain/session-turn-input.js'
 import { roundAnchor } from '../domain/round-anchor.js'
 import { inputAttachments } from '../domain/player-input-content.js'
 import { prependSystemInstruction } from '../domain/system-append.js'
@@ -147,6 +149,7 @@ export function registerTurnLifecycleHooks({
   reconcileWhenIdle,
   backgroundAgentRunner,
   hookChatForSession,
+  chatHeaderForSession,
   clearRuntimePresetRequestState,
   contentText,
   ctx,
@@ -194,6 +197,12 @@ export function registerTurnLifecycleHooks({
     }
   }
 
+  if (chatHeaderForSession) ctx.on('agent/created', async ({ agent }) => {
+    if (!agent?.session?.id || !agent.inbox?.hasPending || backgroundAgentRunner.owns(agent.session.id)) return
+    const chat = await chatHeaderForSession(agent.session.id, ['mode'])
+    if (chat && isPlayMode(chat.mode || 'story')) preservePlayerInboxOnDispose(agent)
+  })
+
   ctx.on('agent/turn-stopping', async function (payload) {
     const session = payload.agent && payload.agent.session
     if (session === undefined) return
@@ -203,7 +212,9 @@ export function registerTurnLifecycleHooks({
     // task (settlement beside the director or 自动精修) was still rendering.
     clearRuntimePresetRequestState(payload.agent)
     if (backgroundAgentRunner.owns(sessionId)) return
-    const userMessage = userMessageForTurn(session, payload.turn)
+    const [admittedInput, ...additionalUserInputs] = playerInputsForTurn(session, payload.turn)
+    const projectedInput = userMessageForTurn(session, payload.turn)
+    const userMessage = admittedInput ?? projectedInput
     const userText = contentText(userMessage)
     const userContent = userMessage?.content || []
     if (userText === '' && !inputAttachments(userContent).length) return
@@ -267,6 +278,8 @@ export function registerTurnLifecycleHooks({
       requestId,
       userText,
       userContent,
+      additionalUserInputs,
+      projectedUserText: contentText(projectedInput),
       pluginBodyGeneration: assistant?.pluginBodyGeneration === true,
       assistantText: assistant === null ? '' : assistant.text,
       replyMessageId: projectedMessageId,

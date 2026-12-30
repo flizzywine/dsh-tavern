@@ -283,8 +283,23 @@ test('撤回持久输入后立即刷新故事列表，原输入只回填到输�
     askTavernConfirm: async () => true
   }
   const withdraw = vm.runInNewContext(withdrawHelper + '; withdrawFailedTavernTurn', context)
-  await withdraw('session', { setDraft: value => calls.push(['draft', value]) }, '')
+  await withdraw('session', { setDraft: value => calls.push(['draft', value]) }, () => '')
   assert.deepEqual(calls, ['native-hidden', ['story-refresh', 'session'], ['draft', '6']])
+
+  const response = Promise.withResolvers()
+  const confirm = []
+  let draft = ''
+  const withConcurrentDraft = vm.runInNewContext(withdrawHelper + '; withdrawFailedTavernTurn', {
+    ...context,
+    rpc: () => response.promise,
+    askTavernConfirm: async (_text, options) => { confirm.push(options); return false }
+  })
+  const pending = withConcurrentDraft('session', { setDraft: text => { draft = text } }, () => draft)
+  draft = 'new input'
+  response.resolve({ view: { clearedInput: 'old input' } })
+  await pending
+  assert.equal(confirm.length, 1)
+  assert.equal(draft, 'new input')
 })
 
 test('手机操作行里的「行动」入口把候选抽屉就地展开，不另占一行', () => {

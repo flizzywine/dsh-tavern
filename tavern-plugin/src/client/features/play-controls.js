@@ -741,7 +741,7 @@
 
 		// Clear the failed or stopped latest round back to before it began (story, variables
 		// and progress stay as they were) and hand its input back to the box.
-		async function withdrawFailedTavernTurn(sessionId, inputActions, currentDraft) {
+		async function withdrawFailedTavernTurn(sessionId, inputActions, readDraft) {
 			const transitions = typeof tavernOptimisticStoryTransitions !== "undefined" ? tavernOptimisticStoryTransitions : null;
 			const peek = typeof peekTavernStoryTranscript === "function" ? peekTavernStoryTranscript : null;
 			const transitionToken = transitions && typeof transitions.startWithdraw === "function"
@@ -761,7 +761,7 @@
 			setCandidatePanel(null); setRegenPanel(null); setCandidateGuidePanel(null);
 			const text = String(result.view && result.view.clearedInput || "");
 			if (text.trim() !== "") {
-				const current = String(currentDraft || "");
+				const current = String(readDraft() || "");
 				// Never glue the old input onto a new one: sent together, the reply acts out both.
 				if (current.trim() === "" || current === text) inputActions.setDraft(text);
 				else if (await askTavernConfirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.dc6ddbed", { p0: text }) : ("输入框里已有新的内容。要用撤回的原输入替换它吗？\n\n原输入：" + text)), { confirmText: (globalThis.__dshTavernT?.("common.855241c2") ?? "替换"), cancelText: (globalThis.__dshTavernT?.("playControls.5b3aeac6") ?? "保留新内容") })) inputActions.setDraft(text);
@@ -940,7 +940,7 @@
 			async function withdrawFailed() {
 				if (!canRecoverFailedInput || withdrawBusy) return;
 				setWithdrawBusy(true);
-				try { await withdrawFailedTavernTurn(props.sessionId, props.inputActions, draftRef.current); }
+				try { await withdrawFailedTavernTurn(props.sessionId, props.inputActions, () => draftRef.current); }
 				catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.0093ef4b") ?? "撤回这条输入"), err); }
 				finally {
 					setWithdrawBusy(false);
@@ -1831,7 +1831,7 @@
                     },
                     staleTurns: staleTurns, filteredStreak: filteredStreak, canRewind: canRewind,
                     onWithdraw: failedTailTurn === null ? undefined : async function () {
-                        try { await withdrawFailedTavernTurn(props.sessionId, props.inputActions, draftRef.current); }
+                        try { await withdrawFailedTavernTurn(props.sessionId, props.inputActions, () => draftRef.current); }
                         catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.0093ef4b") ?? "撤回这条输入"), error); }
                         finally { refreshAfterRecovery(); }
                     },

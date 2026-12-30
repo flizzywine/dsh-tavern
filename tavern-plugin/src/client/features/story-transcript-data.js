@@ -200,8 +200,15 @@ function tavernStoryTranscriptRows(transcript) {
 		const requestId = source && typeof source.rpcId === 'string' && source.rpcId ? source.rpcId : null
 		const nextEntry = entries[position + 1]
 		const nextMessage = nextEntry && nextEntry.message && typeof nextEntry.message === 'object' ? nextEntry.message : null
-		const nextReplyTurn = role === 'user' && nextMessage && nextMessage.role === 'assistant' && Number.isSafeInteger(nextMessage.turn) && nextMessage.turn > 0
-			? String(nextMessage.turn) : null
+		let inputTurnKey = null
+		if (role === 'user') {
+			const inputTurn = message.inputTurn
+			if (Number.isSafeInteger(inputTurn) && inputTurn > 0) {
+				if (entries[position - 1]?.message?.inputTurn !== inputTurn) inputTurnKey = String(inputTurn)
+			} else if (nextMessage?.role === 'assistant' && Number.isSafeInteger(nextMessage.turn) && nextMessage.turn > 0) {
+				inputTurnKey = String(nextMessage.turn)
+			}
+		}
 		const rawAttachments = role === 'user'
 			? (Array.isArray(message.inputAttachments) && message.inputAttachments.length > 0
 				? message.inputAttachments
@@ -222,7 +229,7 @@ function tavernStoryTranscriptRows(transcript) {
 			hidden: message.tavernHidden === true || message.is_hidden === true || message.hidden === true,
 			legacyTurn: legacyTurn,
 			nativeTurn: Number.isSafeInteger(entry.nativeTurn) && entry.nativeTurn > 0 ? entry.nativeTurn : null,
-			inputTurnKey: nextReplyTurn,
+			inputTurnKey: inputTurnKey,
 			absoluteIndex: absoluteIndex,
 			messageUid: typeof entry.messageUid === 'string' && entry.messageUid ? entry.messageUid
 				: (typeof message.messageUid === 'string' && message.messageUid ? message.messageUid : null),
@@ -499,7 +506,7 @@ function tavernStoryTranscriptPendingRows(rows, pendingInputs) {
 	const seen = new Set()
 	let next = source
 	for (const input of pending) {
-		if (!input || typeof input !== 'object') continue
+		if (!input || typeof input !== 'object' || input.placement === 'queued') continue
 		// The inbox can replace a local PendingSubmission with a projected UserMessage
 		// before the story log catches up. Both represent the same input.
 		const content = Array.isArray(input.content) ? input.content : null

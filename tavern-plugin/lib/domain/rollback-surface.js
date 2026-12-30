@@ -7,7 +7,7 @@ import { createSessionSurfaceMutator, replaceSessionSurface } from './session-su
 import { restoredSurfaceSeqs } from './surface-restoration.js'
 import { sessionEvents, surfaceReplacementRange } from './session-events.js'
 import { createSurfaceOwnership, planSurfaceRecovery, planSurfaceRange, SurfaceRecoveryError, OWNED } from './surface-recovery.js'
-import { inputKind, isTurnInput, isNewTurnInput, isNewPlayerInput, isFailedTurnEnd } from './session-turn-input.js'
+import { inputEventsForTurn, inputKind, isTurnInput, isNewTurnInput, isNewPlayerInput, isFailedTurnEnd } from './session-turn-input.js'
 import { resolveRoundAnchor } from './round-anchor.js'
 import { isProducerSource, sourceProducerName } from './message-source.js'
 
@@ -602,12 +602,25 @@ export function locateRollbackSurface(input) {
   if (assistantIndex < 0) return null
 
   const eventsBySeq = bySeqMap(events)
+  const admitted = inputEventsForTurn(events, storyEventTurn(assistantEvent))
+  const roundInputs = new Set(admitted.map(event => Number(event.seq)))
+  if (roundInputs.has(Number(nodes[userIndex]))) {
+    // Old saves may lack an anchor. Recover the first visible input from
+    // the reply's own turn before shadowing any part of the surface.
+    if (!anchoredInput) {
+      const first = nodes.findIndex(seq => roundInputs.has(Number(seq)))
+      if (first >= 0) userIndex = first
+    }
+  } else {
+    roundInputs.clear()
+    roundInputs.add(Number(nodes[userIndex]))
+  }
   const { shadowedSeqs } = planSurfaceRange({
     nodes, start: nodes[userIndex], end: nodes.at(-1),
     accepts: seq => {
       const event = eventsBySeq.get(Number(seq))
       if (isRollbackUserTombstone(event) || isRollbackAssistantTombstone(event, events)) return true
-      if (event?.type === 'user/message' && isNewTurnInput(event)) return Number(seq) === Number(nodes[userIndex])
+      if (event?.type === 'user/message' && isNewTurnInput(event)) return roundInputs.has(Number(seq))
       return true
     },
     message: '回退消息归属不一致，无法安全清理'

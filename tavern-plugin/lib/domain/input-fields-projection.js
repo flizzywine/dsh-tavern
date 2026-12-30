@@ -5,7 +5,12 @@ export function createInputFieldsProjection({maxEntries=8,maxBytes=8*1024*1024,o
   const cache=new Map(),roles=createIndexedArrayApi({eligible:role=>role==='user',visit:onIndexVisit}),fields=createImmutableTurnFields({visit:onIndexVisit})
   // The client looks fields up by native DSH turn. Regeneration, rollback and stopping consume
   // native turns, so a user floor's ordinal drifts from it; its reply records the real one.
-  function turnKeyOf(messages,id,ordinal){const reply=messages[id+1],turn=Number(reply?.turn);return String(reply?.role==='assistant' && Number.isSafeInteger(turn) && turn>0?turn:ordinal)}
+  function turnKeyOf(messages, id, ordinal) {
+    const inputTurn = messages[id]?.inputTurn
+    if (Number.isSafeInteger(inputTurn) && inputTurn > 0) return messages[id - 1]?.inputTurn === inputTurn ? undefined : String(inputTurn)
+    const reply = messages[id + 1], turn = Number(reply?.turn)
+    return String(reply?.role === 'assistant' && Number.isSafeInteger(turn) && turn > 0 ? turn : ordinal)
+  }
   function displayOf(message){const value=message.tavernPluginData?.template_display;return value && value.source===(message.sourceText??message.text) && value.swipe===(message.swipeId||0)?{value:value.html}:null}
   function project(chat,{baseRevision,indices,changedHeaderFields,runtimeInputChanges}={}){
     const previous=cache.get(chat.id),messages=Array.isArray(chat.messages)?chat.messages:[]
@@ -38,6 +43,7 @@ export function createInputFieldsProjection({maxEntries=8,maxBytes=8*1024*1024,o
         if(message?.role!=='user'){if(previousKey!==undefined){keyRemoves.push(String(id));release(previousKey)}continue}
         const turn=turnKeyOf(messages,id,1+roles.rank(roleRows,id+1)),display=displayOf(message)
         if(previousKey!==undefined && previousKey!==turn)release(previousKey)
+        if (turn === undefined) { if (previousKey !== undefined) keyRemoves.push(String(id)); continue }
         keySets.push([String(id),turn]);ownerSets.push([turn,String(id)])
         if(!display)displayRemoves.push(turn);else displaySets.push([turn,display.value])
         if(message.templateHistoryEdit || message.templateInputSource)sourceSets.push([turn,message.sourceText??message.text])
@@ -53,7 +59,9 @@ export function createInputFieldsProjection({maxEntries=8,maxBytes=8*1024*1024,o
       runtimeSources=fields.from(runtime)
       const source={...runtime},display={},keys={},owners={},rowValues=[];let ordinal=1
       for(let id=0;id<messages.length;id++){const message=messages[id];rowValues.push(message?.role);if(message?.role!=='user')continue;ordinal++
-        const turn=turnKeyOf(messages,id,ordinal);keys[id]=turn;owners[turn]=String(id)
+        const turn=turnKeyOf(messages,id,ordinal)
+        if (turn === undefined) continue
+        keys[id]=turn;owners[turn]=String(id)
         const value=displayOf(message);if(value)display[turn]=value.value
         if(message.templateHistoryEdit || message.templateInputSource)source[turn]=message.sourceText??message.text
       }

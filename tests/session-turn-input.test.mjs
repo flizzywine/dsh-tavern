@@ -48,3 +48,33 @@ test('找出模型看过、存档却没记下的已完成轮次；回退、失�
   assert.deepEqual(uncommittedRounds(session, header).map(item => [item.turn, item.requestId, item.userText, item.assistantText]), [[4, 'rpc-4', '漏记的一轮', '漏记的一轮的回复']])
   assert.deepEqual(uncommittedRounds(session, { nativeCommits: {} }), [], 'saves without commit records are left alone')
 })
+
+test('only the host append admits a queued input, using the last edit and preserving steering order', async () => {
+  const { playerInputsForTurn, requestIdForMessages } = await import('../tavern-plugin/lib/domain/session-turn-input.js')
+  const first = input('first', 'start', 'rpc-first')
+  const original = input('steer', 'original', 'rpc-steer')
+  const edited = input('steer', 'edited', 'rpc-steer')
+  edited.content.push({ type: 'file', attachment: { attachmentId: 'note', name: 'note.txt' } })
+  const deleted = input('discard', 'deleted', 'rpc-discard')
+  const event = (type, data, surfaceOp) => ({ type, data, surfaceOp })
+  const splice = (target, start, removedCount, inserted, outcome) => event('agent/inbox/spliced', { target, start, removedCount, inserted, outcome })
+  const events = [
+    splice('next-turn', 0, 0, [first, original, deleted]),
+    event('turn/start', { turn: 2 }),
+    splice('next-turn', 0, 1, []),
+    event('step/start', { turn: 2, step: 1 }),
+    event('user/message', first, 'append'),
+    splice('next-turn', 0, 1, [edited], 'canceled'),
+    splice('next-turn', 1, 1, [], 'canceled'),
+    splice('next-turn', 0, 1, [], 'canceled'),
+    splice('next-step', 0, 0, [edited]),
+    splice('next-step', 0, 1, []),
+    event('step/start', { turn: 2, step: 2 }),
+    event('user/message', { ...edited, content: [{ type: 'text', text: 'projected' }] }, 'append'),
+    event('turn/end', { turn: 2, reason: { kind: 'completed' } }),
+    splice('next-turn', 0, 0, [original])
+  ].map((entry, seq) => ({ ...entry, seq }))
+  assert.deepEqual(playerInputsForTurn({ events }, 2), [first, edited])
+  assert.deepEqual(playerInputsForTurn({ events: events.slice(0, 11) }, 2), [first])
+  assert.equal(requestIdForMessages([first, edited]), 'rpc-first')
+})

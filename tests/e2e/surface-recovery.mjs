@@ -87,6 +87,10 @@ export async function surfaceRecoveryChecks({ page, step, savedChat, output, rep
   await step('清除未完成回复后继续聊天，历史开场白保留', async () => {
     await page.locator('.dsh-tavern-withdraw-failed:visible').last().tap()
     await poll(async () => assert.deepEqual(prose(await savedChat()), baseline))
+    await page.waitForFunction(() => {
+      const editor = document.querySelector('[data-composer-card] :is(textarea, [contenteditable="true"])')
+      return (editor?.value ?? editor?.textContent ?? '').includes('E2E 首轮失败')
+    })
     await control({ mode: 'success', reply: '恢复后第一轮正文。' })
     await send('E2E 清理后继续')
     await completed('恢复后第一轮正文。', 1)

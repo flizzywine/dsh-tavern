@@ -27,6 +27,7 @@ import { cardMemoryChecks } from './card-memory.mjs'
 import {displayRegressionRules, displayRegressionChecks} from './display-regression.mjs'
 import { storyWriteOperationChecks } from './story-write-ops.mjs'
 import { surfaceRecoveryChecks } from './surface-recovery.mjs'
+import { queuedInputChecks } from './queued-input.mjs'
 import { stringify as stringifyYaml } from 'yaml'
 import { applySidebarDefaults } from '../../bin/launcher-settings.mjs'
 import { castCardFileChecks, castSpeechChecks, castStageChecks, castStageInputChecks, dshCardPlayChecks } from './cast-stage.mjs'
@@ -60,6 +61,7 @@ const cardPluginUpdate = process.argv.find(arg => arg.startsWith('--page-plugin-
 const pinScenario = process.argv.includes('--pin-panel')
 const displayScenario = pinScenario || process.argv.includes('--display-regression')
 const recoveryScenario = process.argv.includes('--surface-recovery')
+const queuedInputScenario = process.argv.includes('--queued-input')
 const helperApiScenario = process.argv.includes('--helper-api')
 const startupSmokeScenario = process.argv.includes('--startup-smoke')
 const foregroundCandidatesScenario = process.argv.includes('--foreground-candidates')
@@ -122,11 +124,12 @@ async function step(name, action) {
   console.log('✓ ' + name)
   return result
 }
-async function savedChat() {
+async function savedChat(sessionId = report.queuedInputs?.sourceSessionId) {
   const ids = await readdir(join(data, 'chats'))
   const store = createChatJournalStore({ dataRoot: data })
   const chats = await Promise.all(ids.map(id => store.read(id)))
   const games = chats.filter(chat => chat.mode !== 'card')
+  if (sessionId) return games.find(chat => chat.sessionId === sessionId)
   if(stageRenderFault && report.beforeReload) return games.find(chat=>chat.id===report.beforeReload.chatId)
   assert.equal(games.length, 1, '本次只应创建一局游戏')
   return games[0]
@@ -321,6 +324,7 @@ try {
           TAVERN_E2E_STAGE_CONTROL: stageServerLifecycle ? output : '',
           TAVERN_E2E_COMPACTION_DIR: compactionScenario ? output : '',
           TAVERN_E2E_RECOVERY_DIR: recoveryScenario ? output : '',
+          TAVERN_E2E_QUEUE_DIR: queuedInputScenario ? output : '',
           TAVERN_E2E_PERFORMANCE_DIR: process.argv.includes('--settlement-performance') || process.argv.includes('--storage-audit') ? output : '',
           TAVERN_PERF_HISTORY_READY: process.env.TAVERN_PERF_HISTORY_READY || (process.argv.includes('--storage-audit') ? '1' : ''),
           TAVERN_PERF_BODY_REPEATS: process.env.TAVERN_PERF_BODY_REPEATS || '',
@@ -872,6 +876,8 @@ try {
     await openingUpdateChecks({page,step,savedChat,data,output,report,root})
   } else if (process.argv.includes('--background-failure')) {
     await backgroundFailureChecks({page,step,savedChat,output,report})
+  } else if (queuedInputScenario) {
+    await queuedInputChecks({ page, step, savedChat, output, report, restartServer })
   } else if (recoveryScenario) {
     await surfaceRecoveryChecks({ page, step, savedChat, output, report, root, restartServer })
   } else {

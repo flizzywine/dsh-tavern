@@ -1399,3 +1399,24 @@ test('回归 #1922：activeWorldbook 仅有合并文本时，去重已包含的�
   assert.equal(countOccurrences(structuredText, '第一段\n\n书房\n\n第三段'), 1, '同 ref 条目不应重复')
   assert.match(structuredText, /第三段\n\n书房\n<\/lorebook_activated>$/, '不同 ref 的独立虚拟条目不应被结构化条目内部段落误杀')
 })
+
+test('frozen and rebuilt requests retain all admitted input and steering around the tool exchange', () => {
+  const player = (id, attachment) => ({
+    ...textMsg('user', id, { id, source: { kind: 'user', rpcId: id } }),
+    content: [{ type: 'text', text: id }, { type: 'file', attachment: { attachmentId: attachment } }]
+  })
+  const first = player('first', 'a')
+  const together = player('together', 'b')
+  const steer = player('steer', 'c')
+  const toolCall = { id: 'call', role: 'assistant', content: [{ type: 'tool-call', name: 'read', id: 'read', arguments: '{}' }] }
+  const result = textMsg('tool', 'result', { id: 'result' })
+  const chat = { messages: [{ role: 'assistant', greeting: true, text: 'opening', messageUid: 'opening' }] }
+  const staged = { firstInputIds: ['first', 'together'] }
+  const before = projectChatBackedPlayMessages({ chat, staged, turn: 2, messages: [first, together] })
+  assert.deepEqual(before.map(message => message.id), ['opening', 'first', 'together'])
+  const messages = [first, together, toolCall, result, steer]
+  for (const context of [staged, { firstInputIds: staged.firstInputIds }]) {
+    const request = projectChatBackedPlayMessages({ chat, staged: context, turn: 2, messages })
+    assert.deepEqual(request, [...before, toolCall, result, steer])
+  }
+})

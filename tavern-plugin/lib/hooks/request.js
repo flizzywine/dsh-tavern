@@ -1,3 +1,4 @@
+import { preservePlayerInboxOnDispose } from '../host/agent-inbox.js'
 import { virtualWorldbookRestoreRefs } from '../domain/worldbook-virtual-surface.js'
 import { worldbookContextDelta } from '../domain/worldbook-context-delta.js'
 import { isContextOverflow, normalizeProviderOverflow, requestFailureOf } from '../domain/provider-overflow.js'
@@ -159,6 +160,7 @@ export function registerRequestHooks({
     if (decision.kind === 'reject') return decision
     const chat = await stage('prep.chatRead', () => chatForSession(sessionId))
     const playChat = Boolean(chat && isPlayMode(chat.mode || 'story'))
+    if (playChat) preservePlayerInboxOnDispose(payload.agent)
     if (chat && !playChat) await stage('prep.variables', () => synchronizeTemplateHistory(payload.agent.session, chat, session => sessionStore.flush(session)))
     if (chat && !playChat) await stage('prep.bodyEdits', () => synchronizeBodyEdits(payload.agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits))
     const prepared = await foregroundStrategies.prepareStep({

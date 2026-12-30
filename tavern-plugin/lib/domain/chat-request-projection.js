@@ -757,11 +757,12 @@ export function projectSelfContainedTurnContext({ frame, session, systemMessages
  * - turnContext（本轮输入之后、首个 assistant/tool 之前的动态注入消息）
  * - activeToolLoop（step > 1 时本轮产生的 assistant(tool-call + 保留 reasoning/replayState) 与 tool 消息）
  */
-export function splitCurrentTurnFromRequestMessages(messages = []) {
+export function splitCurrentTurnFromRequestMessages(messages = [], firstInputIds = []) {
   const source = Array.isArray(messages) ? messages : []
 
-  let inputIndex = -1
-  for (let i = source.length - 1; i >= 0; i -= 1) {
+  const firstIds = new Set(firstInputIds)
+  let inputIndex = firstIds.size ? source.findIndex(message => firstIds.has(message?.id) && isTurnInput(message)) : -1
+  for (let i = source.length - 1; inputIndex < 0 && i >= 0; i -= 1) {
     if (isTurnInput(source[i])) {
       inputIndex = i
       break
@@ -777,13 +778,18 @@ export function splitCurrentTurnFromRequestMessages(messages = []) {
     : rawInput
 
   const tail = source.slice(inputIndex + 1)
-  const firstLoopIdx = tail.findIndex(message => message?.role === 'assistant' || message?.role === 'tool')
-  const rawTurnContext = firstLoopIdx < 0 ? tail : tail.slice(0, firstLoopIdx)
-  const activeToolLoop = firstLoopIdx < 0 ? [] : tail.slice(firstLoopIdx)
+  const firstLoopIdx = tail.findIndex(message => message?.role === 'assistant' || message?.role === 'tool'
+    || (firstIds.size > 0 && isTurnInput(message) && !firstIds.has(message.id)))
+  const beforeLoop = firstLoopIdx < 0 ? tail : tail.slice(0, firstLoopIdx)
+  const additionalInputs = beforeLoop.filter(message => firstIds.has(message?.id) && isTurnInput(message) && hasProviderContent(message))
+  const rawTurnContext = beforeLoop.filter(message => !firstIds.has(message?.id))
+  const activeToolLoop = firstLoopIdx < 0 ? [] : tail.slice(firstLoopIdx).filter(message => !isTransientTombstone(message)
+    && (!isTurnInput(message) || hasProviderContent(message)))
 
   return {
     systemMessages,
     currentInput,
+    additionalInputs,
     rawTurnContext,
     activeToolLoop,
     inputIndex
@@ -799,9 +805,9 @@ function projectCheckpointHistory(message, transcriptOnly) {
   return content.length > 0 ? { ...message, content } : null
 }
 
-export function projectFallbackHistoryPolicy(messages, policy) {
+export function projectFallbackHistoryPolicy(messages, policy, firstInputIds) {
   if (policy?.rounds !== 0 && policy?.includeSummary !== false) return messages
-  const split = splitCurrentTurnFromRequestMessages(messages)
+  const split = splitCurrentTurnFromRequestMessages(messages, firstInputIds)
   if (!split) return messages
   const history = messages.slice(0, split.inputIndex).flatMap(message => {
     if (isCompactionCheckpointMessage(message)) {
@@ -830,7 +836,7 @@ export function projectChatBackedPlayMessages({
   stagedTurnContext = [],
   fallbackMessages
 } = {}) {
-  let split = splitCurrentTurnFromRequestMessages(messages)
+  let split = splitCurrentTurnFromRequestMessages(messages, staged?.firstInputIds)
   if (!split) return null
 
   const turnNumber = Math.max(0, Number(turn) || 0)
@@ -856,7 +862,7 @@ export function projectChatBackedPlayMessages({
     // counted. Only the historical portion falls back to the native surface.
     if (!staged?.historyPolicy || !fallbackMessages) return null
     const fallback = fallbackMessages()
-    split = splitCurrentTurnFromRequestMessages(fallback)
+    split = splitCurrentTurnFromRequestMessages(fallback, staged?.firstInputIds)
     if (!split) return null
     historyPrefix = fallback.slice(0, split.inputIndex)
   }
@@ -875,6 +881,7 @@ export function projectChatBackedPlayMessages({
   const prefixMessages = [
     ...historyPrefix,
     split.currentInput,
+    ...split.additionalInputs,
     ...turnContext
   ]
 
@@ -890,17 +897,11 @@ export function projectChatBackedPlayMessages({
  * 对历史消息做兜底净洗：剔除历史瞬态帧、墓碑、残留重生成标记，以及在已知 chat
  * 中已被隐藏、丢弃、抑制/重生成覆盖的旧楼层，防止旧记录经回落分支泄漏给模型。
  */
-export function sanitizeFallbackPlayMessages(messages = [], chat = null) {
+export function sanitizeFallbackPlayMessages(messages = [], chat = null, firstInputIds) {
   const list = Array.isArray(messages) ? messages : []
   if (list.length === 0) return list
 
-  let cutoff = list.length
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    if (isTurnInput(list[i])) {
-      cutoff = i
-      break
-    }
-  }
+  const cutoff = splitCurrentTurnFromRequestMessages(list, firstInputIds)?.inputIndex ?? list.length
 
   const chatRows = Array.isArray(chat?.messages) ? chat.messages : []
   const hiddenUids = new Set()
