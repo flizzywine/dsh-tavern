@@ -251,7 +251,15 @@ test('手指滑过不算点：按下后移动超过 8px 的那次点击不跳转
   rail.dispose()
 })
 
-test('跳完能撤回：目标层闪一下，点「回到刚才」回到原处', t => {
+async function assertPillLeaves(node) {
+  assert.equal(node.dataset.leaving, 'true')
+  assert.ok(node.hasAttribute('inert'), '退场的控件不能再获取焦点')
+  assert.equal(node.style.pointerEvents, 'none')
+  await new Promise(resolve => setTimeout(resolve, 140))
+  assert.equal(node.isConnected, false, '动效完成后移除')
+}
+
+test('跳完能撤回：目标层闪一下，点「回到刚才」回到原处', async t => {
   const { dom, document, scope, create } = page([[1, 40], [2, 140], [3, 240]])
   t.after(() => dom.window.close())
   scope.scrollTo = null // jsdom 没有元素滚动实现，走 scrollTop 分支
@@ -265,6 +273,8 @@ test('跳完能撤回：目标层闪一下，点「回到刚才」回到原处',
   scope.scrollTop = 900
   undo.click()
   assert.equal(scope.scrollTop, 480, '回到跳之前的 scrollTop')
+  assert.equal(undo.disabled, true)
+  await assertPillLeaves(undo)
   assert.equal(document.querySelector('.dsh-tavern-turn-rail-undo'), null, '撤回后自己收起')
   rail.dispose()
 })
@@ -286,6 +296,7 @@ test('窄屏要双击：第一下只选定，第二下才跳', async t => {
   doTap()
   assert.equal(narrow.scope.dataset.scrolledTo, '2', '第二下真的跳')
   assert.equal(tick.hasAttribute('data-armed'), false, '跳完清掉选定')
+  await assertPillLeaves(hint)
   assert.equal(narrow.document.querySelector('.dsh-tavern-turn-rail-hint'), null, '提示收起')
   rail.dispose()
 })
@@ -297,8 +308,10 @@ test('窄屏第一下选定后超时自己取消', async t => {
   rail.apply()
   const tick = narrow.document.querySelector('.dsh-tavern-turn-rail [data-floor="2"]')
   tap(narrow.dom.window, tick)
+  const hint = narrow.document.querySelector('.dsh-tavern-turn-rail-hint')
   await new Promise(resolve => setTimeout(resolve, 80))
   assert.equal(tick.hasAttribute('data-armed'), false, '过时不亮')
+  if (hint.isConnected) await assertPillLeaves(hint)
   assert.equal(narrow.document.querySelector('.dsh-tavern-turn-rail-hint'), null, '提示也跟着收')
   assert.equal(narrow.scope.dataset.scrolledTo, undefined, '始终没跳')
   rail.dispose()
@@ -822,3 +835,119 @@ test('未锚定回退路径在祖先 transitionend 时立即归位（不等 120m
 })
 
 
+
+for (const narrow of [false, true]) test('600 楼滚动与流式更新只定位当前楼层，' + (narrow ? '窄栏不超 14 根刻度' : '宽栏不改写其余刻度'), async t => {
+  const { dom, document, scope, create } = page([], { narrow })
+  const win = dom.window
+  t.after(() => win.close())
+  const frames = new Map()
+  let id = 0, reads = 0, scans = 0, writes = 0
+  win.requestAnimationFrame = callback => { frames.set(++id, callback); return id }
+  win.cancelAnimationFrame = key => frames.delete(key)
+  const flush = () => {
+    const callbacks = [...frames.values()]
+    frames.clear()
+    for (const callback of callbacks) callback()
+  }
+  for (let index = 0; index < 600; index++) {
+    const article = document.createElement('article')
+    article.dataset.storyRow = ''
+    article.dataset.floor = String(index + 1)
+    article.dataset.rowKey = 'turn-' + index
+    article.getBoundingClientRect = () => { reads++; return { top: index * 100 + 40 - scope.scrollTop } }
+    scope.appendChild(article)
+  }
+  const rail = create(scope)
+  rail.apply()
+  await Promise.resolve()
+  const floors = tickFloors(document)
+  assert.equal(floors.length, narrow ? 14 : 600)
+  assert.equal(floors[0], 1)
+  assert.equal(floors.at(-1), 600)
+  const scan = scope.querySelectorAll.bind(scope)
+  scope.querySelectorAll = selector => {
+    if (selector.includes('[data-story-row]')) scans++
+    return scan(selector)
+  }
+  for (const tick of document.querySelectorAll('.dsh-tavern-turn-rail-tick')) {
+    for (const method of ['setAttribute', 'removeAttribute']) {
+      const original = tick[method].bind(tick)
+      tick[method] = (...args) => { if (args[0] === 'data-active') writes++; return original(...args) }
+    }
+  }
+  reads = 0
+  for (let i = 1; i <= 10; i++) {
+    scope.scrollTop = (floors[i] - 1) * 100
+    for (let j = 0; j < 3; j++) scope.dispatchEvent(new win.Event('scroll'))
+    assert.equal(frames.size, 1)
+    flush()
+    assert.deepEqual(activeFloors(document), [floors[i]])
+  }
+  assert.equal(scans, 0)
+  assert.equal(writes, 20)
+  assert.ok(reads <= 100, '每次二分最多读 10 个楼层的实时位置')
+  scope.lastElementChild.append('流式内容')
+  await Promise.resolve()
+  flush()
+  const current = scope.querySelector('article[data-floor="' + floors[10] + '"]')
+  const replacement = current.cloneNode(false)
+  replacement.getBoundingClientRect = current.getBoundingClientRect
+  current.getBoundingClientRect = () => { throw Error('已卸载的占位行不能再参与定位') }
+  const after = current.nextSibling
+  current.remove()
+  scope.insertBefore(replacement, after)
+  await Promise.resolve()
+  flush()
+  assert.equal(scans, 0)
+  assert.equal(writes, 20)
+  assert.deepEqual(activeFloors(document), [floors[10]])
+  scope.dispatchEvent(new win.Event('scroll'))
+  rail.dispose()
+  assert.equal(frames.size, 0)
+  assert.deepEqual(tickFloors(document), [])
+})
+
+test('连续占位行被正文替换时沿用索引，增删楼层和换会话仍重建刻度', async t => {
+  const { dom, document, scope, create } = page([[1, 40], [2, 140], [3, 240]])
+  t.after(() => dom.window.close())
+  const wait = () => new Promise(resolve => dom.window.setTimeout(resolve, 170))
+  const articles = [...scope.querySelectorAll('article')]
+  for (const row of articles) row.dataset.rowKey = 'turn-' + row.dataset.floor
+  dom.window.requestAnimationFrame = fn => dom.window.setTimeout(fn, 0)
+  dom.window.cancelAnimationFrame = id => dom.window.clearTimeout(id)
+  const rail = create(scope)
+  rail.apply()
+  const scan = scope.querySelectorAll.bind(scope)
+  let scans = 0
+  scope.querySelectorAll = selector => {
+    if (selector.includes('[data-story-row]')) scans++
+    return scan(selector)
+  }
+  const [one, two, three] = articles
+  const a = one.cloneNode(false), b = two.cloneNode(false)
+  a.getBoundingClientRect = () => ({ top: -80 })
+  b.getBoundingClientRect = () => ({ top: 40 })
+  const slot = scope.appendChild(document.createElement('div'))
+  one.remove()
+  two.remove()
+  scope.insertBefore(a, three)
+  scope.insertBefore(b, three)
+  scope.dispatchEvent(new dom.window.Event('scroll'))
+  await wait()
+  assert.equal(scans, 0)
+  assert.deepEqual(activeFloors(document), [2])
+  slot.remove()
+  const next = three.cloneNode(false)
+  next.dataset.floor = '4'
+  next.dataset.rowKey = 'turn-4'
+  next.getBoundingClientRect = () => ({ top: 360 })
+  scope.appendChild(next)
+  await wait()
+  assert.deepEqual(tickFloors(document), [1, 2, 3, 4])
+  assert.equal(scans, 1)
+  a.remove()
+  await wait()
+  assert.deepEqual(tickFloors(document), [2, 3, 4])
+  assert.equal(scans, 2)
+  rail.dispose()
+})
