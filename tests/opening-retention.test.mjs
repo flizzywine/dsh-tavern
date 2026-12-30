@@ -39,6 +39,62 @@ for (const targetMode of ['card', 'story']) test(`完成 ${targetMode} 创建时
   assert.deepEqual(calls, targetMode === 'card' ? [] : [['releaseOpeningPreparation', 'draft']])
 })
 
+function startupFixture(initial = 'loading') {
+  const timers = new Map()
+  const listeners = new Set()
+  const ctx = vm.createContext({
+    sidebarStartupHandled: false,
+    window: {
+      setTimeout(fn, delay) { timers.set(fn, delay); return fn },
+      clearTimeout(fn) { timers.delete(fn) },
+    },
+  })
+  vm.runInContext(sourceFunction(sidebar, 'afterInitialSessionOpen'), ctx)
+  let openState = initial
+  const session = {
+    getSnapshot: () => ({ openState }),
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+  }
+  const sessions = { current: 'blank', binding: () => ({ session }) }
+  const calls = []
+  const cancel = ctx.afterInitialSessionOpen(sessions, 'blank', () => calls.push('open'))
+  return {
+    ctx, sessions, calls, timers, listeners, cancel,
+    change(state) { openState = state; for (const notify of listeners) notify() },
+    flush() { for (const fn of [...timers.keys()]) fn() },
+  }
+}
+
+test('首屏自动恢复等宿主的右栏就绪，已打开或旧版宿主无须等候', () => {
+  for (const state of ['open', 'error', null]) {
+    const f = startupFixture(state)
+    assert.deepEqual(f.calls, ['open'])
+    assert.equal(f.timers.size, 0)
+  }
+  for (const state of ['open', 'error', 'loading']) {
+    const f = startupFixture()
+    f.change(state)
+    assert.deepEqual(f.calls, [])
+    const [delay] = f.timers.values()
+    if (state === 'loading') assert.ok(delay > 0 && delay < 2000)
+    else assert.equal(delay, 0)
+    f.flush()
+    assert.deepEqual(f.calls, ['open'])
+    assert.equal(f.listeners.size + f.timers.size, 0)
+  }
+})
+
+test('手动打开、切换或卸载后，初始会话就绪不能再抢走当前页面', () => {
+  for (const interrupt of [f => { f.ctx.sidebarStartupHandled = true }, f => { f.sessions.current = 'other' }, f => f.cancel()]) {
+    const f = startupFixture()
+    f.change('open')
+    interrupt(f)
+    f.flush()
+    assert.deepEqual(f.calls, [])
+    assert.equal(f.listeners.size + f.timers.size, 0)
+  }
+})
+
 function sessionFixture() {
   const calls = []
   const timers = []

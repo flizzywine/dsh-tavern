@@ -8,6 +8,37 @@
 		let tavernSettingsTabsShownFor = "";
 		let tavernPluginModeTabShownFor = "";
 		let sidebarStartupHandled = false;
+		// 宿主启动时先为初始会话和右栏各持有一份引用。仅自动恢复等这次打开结束，
+		// 避免右栏在 ready 前被卸载。手动切换、打开选卡器或卸载都会取消本次恢复。
+		function afterInitialSessionOpen(sessions, initial, restore) {
+			const session = sessions.binding?.(initial)?.session;
+			const loading = () => session?.getSnapshot?.()?.openState === "loading";
+			if (!loading() || typeof session.subscribe !== "function") {
+				restore();
+				return;
+			}
+			let done = false;
+			let unsubscribe;
+			function cancel() {
+				if (done) return;
+				done = true;
+				window.clearTimeout(timer);
+				unsubscribe?.();
+			}
+			function resume() {
+				if (done) return;
+				cancel();
+				if (!sidebarStartupHandled && sessions.current === initial) restore();
+			}
+			// 断线时不能无限等待初始会话。正常打开后让宿主先完成 ready 的微任务。
+			let timer = window.setTimeout(resume, 1200);
+			unsubscribe = session.subscribe(function () {
+				if (done || loading()) return;
+				window.clearTimeout(timer);
+				timer = window.setTimeout(resume, 0);
+			});
+			return cancel;
+		}
 		// The sidebar's card pickers. The hidden first child is a stopgap for the
 		// phone-access plugin dsh-pocket: its phone stylesheet takes every [aria-modal] whose first child's last child
 		// holds a <button> for DSH's settings dialog (title hidden, the last block squeezed to a 32px round button), which
@@ -1991,7 +2022,11 @@
 					return !best || tavernHistoryActivity(item, summaries) > tavernHistoryActivity(best, summaries) ? item : best;
 				}, null);
 				if (!fallback) return;
-				openSessionWhenReady(fallback.sessionId).catch(function (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.cc7f4261", { p0: String(err && err.message || err) }) : ("打开上一局失败：" + String(err && err.message || err)))); });
+				const cancel = afterInitialSessionOpen(props.sessions, current, () => {
+					openSessionWhenReady(fallback.sessionId).catch(function (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.cc7f4261", { p0: String(err && err.message || err) }) : ("打开上一局失败：" + String(err && err.message || err)))); });
+				});
+				if (cancel) prefetchStoryOnSwitch(fallback.sessionId);
+				return cancel;
 			}, [history, unarchivedHistory, current, busy, picking, pendingOpen]);
 
 			async function switchToPlay(showPanel) {
