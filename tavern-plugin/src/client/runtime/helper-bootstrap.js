@@ -234,6 +234,15 @@
 								}
 								return [variables];
 							}
+							if (data.name === "MESSAGE_RECEIVED" && activeHostEventId.startsWith(MVU_WORK_EVENT_PREFIX)) {
+								const message = String(readMessage(suppliedArgs[0])?.message || "");
+								const start = message.lastIndexOf("\n\n<UpdateVariable>\n<JSONPatch>\n");
+								if (start >= 0 && message.endsWith("\n</JSONPatch>\n</UpdateVariable>")) {
+									const mvuExecution = { command: message.slice(start + 2), rows: [] };
+									await events.emitHost(data.eventId, data.name, suppliedArgs, data.chatActivation, mvuExecution);
+									return mvuExecution.rows.length ? suppliedArgs.concat({ eventId: activeHostEventId, ...mvuExecution }) : suppliedArgs;
+								}
+							}
 							await events.emitHost(data.eventId, data.name, suppliedArgs, data.chatActivation);
 							return suppliedArgs;
 						} finally {
@@ -773,6 +782,13 @@
 			window.getLorebookSettings = function () { return copy(lorebookSettings); };
 			window.setLorebookSettings = function (settings) { lorebookSettings = Object.assign({}, lorebookSettings, copy(settings || {})); return copy(lorebookSettings); };
 			window.eventOn = function (name, handler) { return events.listen(name, handler); };
+			if (officialMvuEnabled) {
+				// Only the managed module loader takes this binding, before companions load.
+				window.__dshTavernTakeOfficialMvuEventOn = function () {
+					delete window.__dshTavernTakeOfficialMvuEventOn;
+					return events.listenOfficialMvu;
+				};
+			}
 			// Legacy Tavern Helper shorthand; resolve the button in its registering script.
 			window.eventOnButton = function (name, handler) { window.eventOn(window.getButtonEvent(name), handler); };
 			window.eventMakeFirst = function (name, handler) { return events.listen(name, handler, "first"); };

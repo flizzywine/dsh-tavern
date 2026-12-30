@@ -6,12 +6,69 @@ import { validateMvuLimits } from '../tavern-plugin/lib/domain/mvu-limits.js'
 import { createMvuWriteGate } from '../tavern-plugin/lib/domain/mvu-write-gate.js'
 import { createPluginVariableWriter } from '../tavern-plugin/lib/domain/plugin-variables.js'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
+import { createMvuSettlementModule } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
 import { cardWriteGate } from '../tavern-plugin/lib/mod-tools.js'
 
 // Every host write of MVU variables passes the card's write gate (tavern-plugin/lib/domain/mvu-write-gate.js).
 const card = { 好感: 10, 体力: '2/3', 资质: 1, $meta: { limits: { 好感: { min: 0, max: 100, clamp: true }, 体力: { meter: true }, 资质: { min: 0, integer: true } } } }
 const gateOf = (ownedPaths = []) => createMvuWriteGate({ limits: validateMvuLimits(card).normalized, ownedPaths })
 const floor = statData => ({ stat_data: statData, schema: {} })
+
+test('a net-zero path needs a complete numeric execution sequence from the current official transaction', async () => {
+  const hp = '/stat_data/hero/hp'
+  const storyText = '两次气血变化恰好抵消，声望增加。'
+  const before = floor({ hero: { hp: 60, fame: 0 } })
+  const after = floor({ hero: { hp: 60, fame: 9 } })
+  const operations = [
+    { op: 'delta', path: hp, value: -55 },
+    { op: 'replace', path: hp, value: 60 },
+    { op: 'delta', path: '/stat_data/hero/fame', value: 9 }
+  ]
+  const rows = [
+    { index: 0, path: ['hero', 'hp'], before: 60, after: 5 },
+    { index: 1, path: ['hero', 'hp'], before: 5, after: 60 }
+  ]
+  const chat = { id: 'chat', sessionId: 's', mode: 'story', mvu: { enabled: true, owner: 'official' },
+    timeline: { branchId: 'b', revision: 1 },
+    messages: [{ role: 'assistant', swipeId: 0, variables: [before] }] }
+  const cases = [
+    ['complete', evidence => evidence],
+    ['old runtime', () => undefined],
+    ['another event', evidence => ({ ...evidence, eventId: 'mvu-work:old' })],
+    ['another proposal', evidence => ({ ...evidence, command: 'other patch' })],
+    ['missing write', evidence => ({ ...evidence, rows: rows.slice(1) })],
+    ['out of order', evidence => ({ ...evidence, rows: [...rows].reverse() })],
+    ['different target', evidence => ({ ...evidence, rows: [{ ...rows[0], path: ['hero', 'mp'] }, rows[1]] })],
+    ['different values', evidence => ({ ...evidence, rows: [{ ...rows[0], after: 7 }, { ...rows[1], before: 7 }] })]
+  ]
+  for (const [label, change] of cases) {
+    const adapter = createTavernScriptHostAdapter({
+      resolveChat: async () => structuredClone(chat), writeChat: async () => assert.fail('execution should only prepare an effect'),
+      readCard: async () => ({}), worldBooks: { bound: async () => null },
+      scriptDispatch: { async dispatch(session, name, args, context, { eventId }) {
+        assert.equal(name, 'MESSAGE_RECEIVED')
+        assert.ok(context.messages[0].message.startsWith(storyText + '\n\n'))
+        const command = context.messages[0].message.slice(storyText.length + 2)
+        await adapter.updateVariables(session, { type: 'message', message_id: 0 }, after, undefined, eventId)
+        return { handled: true, args: [...args, change({ eventId, command, rows })] }
+      } }
+    })
+    const module = createMvuSettlementModule({ runtime: adapter, model: { run: async () => assert.fail('resume should not run the model') } })
+    const result = await module.resumeVariables({
+      operationId: 'test', chatId: 'chat', sessionId: 's', branchId: 'b', basedOnRevision: 1,
+      messageId: 0, swipeId: 0, currentVariables: before, storyText,
+      submission: { operations }
+    })
+    if (label === 'complete') {
+      assert.equal(result.receipt.status, 'updated')
+      assert.deepEqual(result.receipt.changes.map(row => row.path), ['/stat_data/hero/fame'])
+    } else {
+      assert.equal(result.receipt.status, 'error', label)
+      assert.deepEqual(result.receipt.failures.map(row => [row.path, row.rule]), [[hp, 'no-effect']], label)
+      assert.equal(result.effect, undefined, label)
+    }
+  }
+})
 
 function adapterHarness({ owned = [], start = { 好感: 10, 体力: '2/3', 资质: 1 } } = {}) {
   let chat = { id: 'chat', sessionId: 's', mode: 'story', mvu: { enabled: true, owner: 'official' }, tavernHelperLifecycleRevision: 0,

@@ -153,13 +153,17 @@ await writeFile(updatePath, updateSource)
 const receivedPath = path.join(root, 'src/function/update/on_message_received.ts')
 let receivedSource = await readSource(receivedPath)
 receivedSource = replaceExactlyOnce(receivedSource,
+  "{ handleVariablesInMessage }",
+  "{ handleVariablesInMessage, type HostMvuExecution }",
+  'import the Host-private execution record type')
+receivedSource = replaceExactlyOnce(receivedSource,
   '{ force = false }: { force?: boolean } = {}',
-  '{ force = false, useCurrentVariables = false, dshPreviousMvuMessageId }: { force?: boolean; useCurrentVariables?: boolean; dshPreviousMvuMessageId?: number } = {}',
+  '{ force = false, useCurrentVariables = false, dshPreviousMvuMessageId }: { force?: boolean; useCurrentVariables?: boolean; dshPreviousMvuMessageId?: number } = {},\n    execution?: HostMvuExecution',
   'accept the host settlement baseline option')
 for (const indent of ['        ', '    ']) {
   receivedSource = replaceExactlyOnce(receivedSource,
     `\n${indent}await handleVariablesInMessage(message_id);`,
-    `\n${indent}await handleVariablesInMessage(message_id, useCurrentVariables, dshPreviousMvuMessageId);`,
+    `\n${indent}await handleVariablesInMessage(message_id, useCurrentVariables, dshPreviousMvuMessageId, execution);`,
     'pass the host baseline option to variable processing')
 }
 await writeFile(receivedPath, receivedSource)
@@ -168,7 +172,7 @@ const variablesPath = path.join(root, 'src/function/update_variables.ts')
 let variablesSource = await readSource(variablesPath)
 variablesSource = replaceExactlyOnce(variablesSource,
   'export async function handleVariablesInMessage(message_id: number) {',
-  'export async function handleVariablesInMessage(message_id: number, useCurrentVariables = false, dshPreviousMvuMessageId?: number) {',
+  'export async function handleVariablesInMessage(message_id: number, useCurrentVariables = false, dshPreviousMvuMessageId?: number, execution?: HostMvuExecution) {',
   'accept explicit host baseline in variable processing')
 variablesSource = replaceExactlyOnce(variablesSource, `    const variables = getLastValidVariable(request_message_id);`, `    const current = (id = message_id) => getVariables({ type: 'message', message_id: id }) as MvuData;
     const previous = () => {
@@ -187,6 +191,63 @@ variablesSource = replaceExactlyOnce(variablesSource, `    const variables = get
         cleanUpMetadata(variables.stat_data);
     }`,
   'use the selected host baseline and fill in a missing frozen schema')
+variablesSource = replaceExactlyOnce(variablesSource,
+  'export function extractCommands(inputText: string): Command[] {',
+  `export type HostMvuExecution = {
+    command: string;
+    rows: { index: number; path: string[]; before: number; after: number }[];
+};
+
+export function extractCommands(inputText: string, track?: (offset: number, command: Command) => void): Command[] {`,
+  'track original parsed command identity and source position')
+variablesSource = replaceExactlyOnce(variablesSource,
+  ".map(command => _.omit(command, '$index'))",
+  `.map(entry => {
+            const command = _.omit(entry, '$index');
+            if (entry.reason === 'json_patch') track?.(entry.$index, command);
+            return command;
+        })`,
+  'bind the Host patch to the command objects actually passed to listeners')
+variablesSource = replaceExactlyOnce(variablesSource,
+  '    variables: MvuData\n): Promise<boolean>',
+  '    variables: MvuData,\n    execution?: HostMvuExecution\n): Promise<boolean>',
+  'pass a private execution collector into the mutation loop')
+variablesSource = replaceExactlyOnce(variablesSource,
+  '    const commands = extractCommands(processed_message_content);',
+  `    const originals = new WeakMap<Command, { index: number; type: string; args: string[] }>();
+    const patchOffset = execution && processed_message_content.endsWith(execution.command)
+        ? processed_message_content.length - execution.command.length + execution.command.indexOf('<JSONPatch>')
+        : -1;
+    let index = 0;
+    const commands = extractCommands(processed_message_content, patchOffset < 0 ? undefined : (offset, command) => {
+        if (offset === patchOffset) originals.set(command, { index: index++, type: command.type, args: command.args.slice() });
+    });
+    function recordNumericWrite(command: Command, before: unknown, after: unknown) {
+        if (!execution || typeof before !== 'number' || typeof after !== 'number'
+            || !Number.isFinite(before) || !Number.isFinite(after) || before === after) return;
+        const original = originals.get(command);
+        if (!original || command.type !== original.type || command.reason !== 'json_patch'
+            || command.args.length !== 2 || !_.isEqual(command.args, original.args)) return;
+        // Lodash prefers an existing literal key over splitting its spelling.
+        const path = command.args[0];
+        const keys = path in Object(variables.stat_data) ? [path] : _.toPath(path);
+        execution.rows.push({ index: original.index, path: keys, before, after });
+    }`,
+  'retain the original argument snapshot before card listeners run')
+variablesSource = replaceExactlyOnce(variablesSource,
+  "                // 检查是否为 ValueWithDescription 类型，以优化显示",
+  `                if (!isPathVWD && path !== '') recordNumericWrite(command, oldValue, finalNewValue);
+
+                // 检查是否为 ValueWithDescription 类型，以优化显示`,
+  'record a numeric set after its write and before notification')
+variablesSource = replaceExactlyOnce(variablesSource,
+  "                        const finalNewValue = _.get(variables.stat_data, path);\n                        if (isVWD) {\n                            display_str = \`${JSON.stringify((initialValue as any[])[0])}->${JSON.stringify((finalNewValue as any[])[0])} ${reason_str}\`;\n                        } else {\n                            display_str = \`${JSON.stringify(initialValue)}->${JSON.stringify(finalNewValue)} ${reason_str}\`;\n                        }\n                        console.info(\n                            \`ADDED number",
+  "                        const finalNewValue = _.get(variables.stat_data, path);\n                        if (!isVWD) recordNumericWrite(command, valueToAdd, finalNewValue);\n                        if (isVWD) {\n                            display_str = \`${JSON.stringify((initialValue as any[])[0])}->${JSON.stringify((finalNewValue as any[])[0])} ${reason_str}\`;\n                        } else {\n                            display_str = \`${JSON.stringify(initialValue)}->${JSON.stringify(finalNewValue)} ${reason_str}\`;\n                        }\n                        console.info(\n                            \`ADDED number",
+  'record a numeric add after its write and before notification')
+variablesSource = replaceExactlyOnce(variablesSource,
+  '    const has_variable_modified = await updateVariables(message_content, variables);',
+  '    const has_variable_modified = await updateVariables(message_content, variables, execution);',
+  'collect only inside the Host-dispatched message update')
 await writeFile(variablesPath, variablesSource)
 
 // Until a real floor inherits it, the chat scope is the only initialization carrier.
