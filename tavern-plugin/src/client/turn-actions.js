@@ -26,18 +26,6 @@ function receiptForMessage(view, messageId, chatTurn) {
     return receipt ? { receipt: receipt, storyTurn: storyTurn } : null;
 }
 
-// Floating layer anchored to a button; closes on outside click and Esc.
-function usePopover(open, setOpen, anchor, layer) {
-    React.useEffect(function () {
-        if (!open) return;
-        function outside(event) { if (anchor.current && anchor.current.contains(event.target)) return; if (layer.current && layer.current.contains(event.target)) return; setOpen(false); }
-        function escape(event) { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); } }
-        document.addEventListener("pointerdown", outside, true);
-        document.addEventListener("keydown", escape, true);
-        return function () { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape, true); };
-    }, [open]);
-}
-
 function ReceiptButton(props) {
     const live = useLiveTavernView(props.sessionId, "receipt:" + String(props.messageId || ""));
     const view = live.view;
@@ -76,23 +64,30 @@ function TurnReceiptButton({ sessionId, view, receipt, storyTurn }) {
 
 function TurnMenu(props) {
     const h = React.createElement;
-    const [open, setOpen] = React.useState(false);
-    const [position, setPosition] = React.useState(null);
-    const anchor = React.useRef(null), layer = React.useRef(null);
-    usePopover(open, setOpen, anchor, layer);
-    function toggle() {
-        if (!open && anchor.current) { const rect = anchor.current.getBoundingClientRect(); setPosition({ left: rect.left, top: rect.bottom + 4 }); }
-        setOpen(!open);
-    }
-    return h("span", { "data-fork-turn": "more" },
-        h("button", { ref: anchor, type: "button", className: "fork-turn-more", title: (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), "aria-label": (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle }),
-        open && position ? bodyPortal(h("div", { ref: layer, className: "fork-turn-menu", role: "menu", style: { left: position.left + "px", top: position.top + "px" },
-            onClick: function (event) { if (event.target.closest("button:not(:disabled)")) window.setTimeout(function () { setOpen(false); }, 0); } },
+    const popup = useInlinePopup();
+    const label = globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多";
+    return h("span", { "data-fork-turn": "more", ref: popup.root, onKeyDown: popup.keys },
+        h("button", {
+            ref: popup.trigger, type: "button", className: "fork-turn-more", title: label, "aria-label": label,
+            "aria-haspopup": "menu", "aria-expanded": popup.open, onClick: () => popup.setOpen(!popup.open),
+            onKeyDown(event) {
+                if (event.key !== "ArrowDown" || popup.open) return;
+                event.preventDefault();
+                popup.setOpen(true);
+            }
+        }),
+        popup.open ? popup.layer({
+            className: "fork-inline-pop fork-turn-menu dsh-tavern-play-menu", role: "menu", "aria-label": label,
+            onKeyDown: inlineMenuKeys,
+            onClick(event) {
+                if (event.target.closest("button:not(:disabled)")) popup.close(true);
+            }
+        },
             props.onEdit
                 ? h("button", { type: "button", role: "menuitem", disabled: props.editBusy, onClick: props.onEdit }, (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"))
                 : h(TavernEditBodyAction, props),
             props.latest ? h(TavernUndoRollbackAction, props) : null,
-            props.latest ? h(TavernRollbackAction, props) : null)) : null);
+            props.latest ? h(TavernRollbackAction, props) : null) : null);
 }
 
 function CardWorkbenchTurnActions(props) {

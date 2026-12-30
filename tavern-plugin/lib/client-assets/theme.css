@@ -1111,12 +1111,8 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-receipt-icon:is([data-receipt="partial"]) .fork-receipt-count { color: inherit; }
 .fork-receipt-icon[data-receipt="error"] { color: var(--dsh-tavern-accent-error, #e5534b) !important; }
 .dsh-fork-turn-actions [data-fork-turn="more"] > .fork-turn-more { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='12' cy='12' r='1.8'/%3E%3Ccircle cx='19' cy='12' r='1.8'/%3E%3C/svg%3E"); }
-.fork-turn-menu { position: fixed; z-index: var(--fk-z-host-menu); display: grid; gap: 1px; min-width: 172px; padding: 4px; border: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline)); border-radius: 10px; background: linear-gradient(var(--dsw-specific-menu, var(--fork-surface-2)), var(--dsw-specific-menu, var(--fork-surface-2))), Canvas; box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv2, 0 8px 24px rgb(0 0 0 / .16))); font: 13px/1.4 var(--fork-font-ui); }
-.fork-turn-menu > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink); font: inherit; text-align: left; cursor: pointer; transition: background 120ms var(--fork-ease); }
-.fork-turn-menu > button:hover:not(:disabled) { background: var(--fork-hover); }
-.fork-turn-menu > button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-turn-menu > button.danger { color: var(--dsh-tavern-accent-error); }
-.fork-turn-menu > button.danger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, color-mix(in srgb, var(--dsh-tavern-accent-error) 10%, transparent)); }
+.fork-turn-menu { display: grid; gap: 1px; }
+.fork-turn-menu.fork-inline-pop { min-width: min(180px, 86vw); }
 .fork-turn-menu > span[role="status"] { padding: 6px 10px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 
 /* Receipt dialog */

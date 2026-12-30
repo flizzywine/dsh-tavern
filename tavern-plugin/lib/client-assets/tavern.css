@@ -4244,12 +4244,31 @@ body.dsh-tavern-shell-active > [data-document-portal] > :is([role="tree"], [role
 
 /* Gameplay actions share the active theme and keep unavailable actions secondary. */
 .dsh-tavern-more-actions > .dsh-tavern-more-menu { box-sizing: border-box; width: 208px; min-width: 0; max-width: calc(100vw - 24px); gap: 3px; padding: 6px; border-color: var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-sidebar-fill)); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; line-height: 1.5; box-shadow: 0 6px 20px color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent); }
-.dsh-tavern-more-actions > .dsh-tavern-more-menu button { box-sizing: border-box; min-height: 36px; padding: 8px 10px; border-radius: 7px; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.5; color: var(--dsw-alias-label-primary); }
-.dsh-tavern-more-actions > .dsh-tavern-more-menu button:hover:not(:disabled) { color: var(--dsh-tavern-accent); background: color-mix(in srgb, var(--dsh-tavern-accent) 12%, transparent); }
-.dsh-tavern-more-actions > .dsh-tavern-more-menu button:focus-visible { outline: 2px solid var(--dsh-tavern-accent); outline-offset: -2px; }
-.dsh-tavern-more-actions > .dsh-tavern-more-menu button:disabled { opacity: 1; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); background: transparent; }
-.dsh-tavern-more-actions > .dsh-tavern-more-menu button.danger:not(:disabled) { color: var(--dsw-alias-state-error-primary, #c45f5f); }
-.dsh-tavern-menu-unavailable { display: grid; gap: 2px; white-space: normal !important; }
+.dsh-tavern-play-menu > button[role="menuitem"] {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--dsh-ui-space-2);
+  width: 100%;
+  min-height: var(--dsh-ui-control-height);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--dsh-ui-control-radius);
+  background: transparent;
+  color: var(--dsh-ui-text);
+  font: 500 var(--dsh-ui-fs-sm)/1.45 var(--dsh-ui-font-sans);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  cursor: pointer;
+}
+.dsh-tavern-play-menu > button[role="menuitem"]:hover:not(:disabled) { background: var(--dsh-ui-hover); }
+.dsh-tavern-play-menu > button[role="menuitem"]:focus-visible { outline: var(--dsh-ui-focus-ring); outline-offset: -2px; }
+.dsh-tavern-play-menu > button[role="menuitem"]:disabled { opacity: 1; color: var(--dsh-ui-text-secondary); cursor: default; }
+.dsh-tavern-play-menu > button.danger:not(:disabled) { color: var(--dsh-tavern-accent-error); }
+.dsh-tavern-play-menu > button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--dsh-tavern-accent-error) 10%, transparent); }
+.dsh-tavern-play-menu > button.dsh-tavern-menu-unavailable { display: grid; gap: 2px; }
 .dsh-tavern-menu-unavailable small { font-size: 11px; font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* Presentation only: hide process content in play; card workbenches keep their full work log. */

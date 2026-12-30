@@ -22,11 +22,17 @@ test('chip suggestions stay against the input after the list shrinks while typin
       })
       const input=page.getByRole('combobox')
       await input.scrollIntoViewIfNeeded();await input.focus()
-      const gap=async()=>page.evaluate(()=>{const i=document.querySelector('[role=combobox]').getBoundingClientRect(),p=document.querySelector('.fork-chip-suggest').getBoundingClientRect();return Math.min(Math.abs(p.top-i.bottom),Math.abs(i.top-p.bottom))})
-      await page.waitForSelector('.fork-chip-suggest')
-      assert.ok(await gap()<=12,'list opened against the input '+JSON.stringify(viewport)+' gap '+await gap())
-      await input.fill('总部');await page.waitForTimeout(200)
-      assert.ok(await gap()<=12,'shrunken list still against the input, gap '+await gap())
+      // Wait for the filtered items AND their ResizeObserver placement. A
+      // fixed timeout can read the short list at the old, full-height offset.
+      const placed = count => page.waitForFunction(expected => {
+        const list = document.querySelector('.fork-chip-suggest')
+        if (!list || list.querySelectorAll('[role=option]').length !== expected) return false
+        const i = document.querySelector('[role=combobox]').getBoundingClientRect(), p = list.getBoundingClientRect()
+        return p.height > 0 && Math.min(Math.abs(p.top-i.bottom),Math.abs(i.top-p.bottom)) <= 12
+      }, count, {timeout:3000})
+      await placed(30)
+      await input.fill('总部')
+      await placed(2) // 总部大堂 + create 总部
       assert.deepEqual(errors,[]);await page.close()
     }
   }finally{await browser.close()}

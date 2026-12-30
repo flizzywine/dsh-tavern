@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { inlineFieldScript } from './fixtures/browser-react.mjs'
 import { withStyleReferenceProtocol } from './helpers/style-reference-source.mjs'
 import vm from 'node:vm'
 import React, { act } from 'react'
@@ -21,6 +22,7 @@ const messageFrameProjectionSlice = messageFrameSource.slice(
 )
 const deletionSource = await readFile(new URL('../tavern-plugin/src/client/features/message-deletion.js', import.meta.url), 'utf8')
 const playControlsSource = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
+const controls = await inlineFieldScript()
 const turnActionsSource = await readFile(new URL('../tavern-plugin/src/client/turn-actions.js', import.meta.url), 'utf8')
 
 // 一个页面 DOM + 两个 @include 片段共用同一个 factory 作用域（data 先、list 后）。
@@ -113,9 +115,10 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 		{ role: 'assistant', turn: 19, text: '最新正文' },
 		{ role: 'user', text: '玩家输入' }
 	])
-	const menus = vm.runInContext(turnActionsSource.slice(turnActionsSource.indexOf('function usePopover('), turnActionsSource.indexOf('function ReceiptButton('))
+	page.context.ReactDOM = { createPortal }
+	const menus = vm.runInContext(controls + '\n'
 		+ turnActionsSource.slice(turnActionsSource.indexOf('function TurnMenu('), turnActionsSource.indexOf('const compactionRuns'))
-		+ '\n({ TurnMenu, LatestReplyActions })', page.context)
+		+ '\n({ LatestReplyActions })', page.context)
 	const rollback = vm.runInContext(playControlsSource.slice(
 		playControlsSource.indexOf('function TavernRollbackToTurnButton('),
 		playControlsSource.indexOf('const bodyEditPanel =')
@@ -125,7 +128,6 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 			Illustrate: props => button('配图', props.turn),
 			Receipt: props => button('变量结算', props.storyTurn),
 			Latest: menus.LatestReplyActions,
-			Menu: menus.TurnMenu,
 			RollbackTo: rollback,
 			IllustrationDraft: () => null, PluginActions: () => null
 		}
@@ -140,7 +142,7 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 	assert.equal(action(duplicate, '回退到这一轮'), null)
 	assert.equal(action(historical, '配图').textContent, '12')
 	assert.equal(action(historical, '变量结算').textContent, '12')
-	assert.ok(action(historical, '更多'))
+	assert.equal(action(historical, '更多'), null, '历史楼层的编辑已有独立按钮')
 	assert.ok(action(latest, '更多'))
 	assert.equal(action(latest, '回退到这一轮'), null)
 	await act(async () => action(historical, '回退到这一轮').click())
@@ -148,15 +150,21 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 	assert.deepEqual(calls[1], { method: 'rollbackToTurn', turn: 12, messageUid: 'story-12', sessionId: 'game' })
 	let openedEdit
 	page.dom.window.addEventListener('dsh-tavern-open-body-edit', event => { openedEdit = event.detail }, { once: true })
-	await act(async () => action(historical, '更多').click())
-	const oldMenu = document.querySelector('.fork-turn-menu')
-	assert.equal(oldMenu.querySelector('[aria-label="回退本轮"]'), null)
-	await act(async () => oldMenu.querySelector('[role="menuitem"]').click())
+	await act(async () => action(historical, '编辑正文').click())
+	assert.equal(document.querySelector('.fork-turn-menu'), null)
 	assert.deepEqual(calls[2], { method: 'getBodyEdit', role: 'assistant', messageIndex: 2, revision: 7, messageUid: 'story-12', text: '可回退的正文', sessionId: 'game' })
 	assert.equal(openedEdit.texts[0], '可回退的正文')
 	await act(async () => action(latest, '更多').click())
 	const latestMenu = Array.from(document.querySelectorAll('.fork-turn-menu')).find(menu => menu.querySelector('[aria-label="回退本轮"]'))
 	assert.equal(latestMenu?.querySelector('[role="menuitem"]')?.textContent, '编辑正文')
+	assert.equal(document.activeElement, latestMenu.querySelector('[role="menuitem"]'))
+	const escape = isComposing => document.activeElement.dispatchEvent(new page.dom.window.KeyboardEvent('keydown',
+		{ key: 'Escape', bubbles: true, cancelable: true, isComposing }))
+	await act(async () => escape(true))
+	assert.ok(latestMenu.isConnected, '输入法的 Escape 不关闭菜单')
+	await act(async () => escape(false))
+	assert.equal(document.activeElement, action(latest, '更多'))
+	assert.equal(latestMenu.isConnected, false)
 })
 
 

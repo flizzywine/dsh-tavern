@@ -1469,14 +1469,8 @@
 				setOpen(false);
 			}
 			function menuKeys(event) {
-				if (event.key === "Tab") { closeMenu(); return; }
-				if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-				event.preventDefault();
-				const items = Array.from(menuRef.current.querySelectorAll("button:not(:disabled)"));
-				if (!items.length) return;
-				const index = items.indexOf(document.activeElement);
-				const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (index + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
-				items[next].focus();
+				if (event.key === "Tab") closeMenu();
+				else inlineMenuKeys(event);
 			}
 			// The mobile composer seat scrolls (overflow-y: auto), which clipped an absolutely
 			// positioned menu to a thin strip. Anchor it to the viewport above the trigger instead.
@@ -1498,7 +1492,8 @@
 					const rect = trigger.current && trigger.current.getBoundingClientRect();
 					if (!rect) return;
 					const width = document.documentElement.clientWidth || window.innerWidth;
-					const menuWidth = menuRef.current?.getBoundingClientRect().width || 0;
+					// Ignore the entry animation's scale when clamping the final right edge.
+					const menuWidth = menuRef.current?.offsetWidth || 0;
 					const left = Math.max(8, Math.min(rect.right - menuWidth, width - menuWidth - 8)) + "px";
 					setPlacement({
 						position: "fixed",
@@ -1512,7 +1507,7 @@
 					});
 				}
 				place();
-				menuRef.current?.querySelector("button:not(:disabled)")?.focus();
+				menuRef.current?.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
 				window.addEventListener("resize", place);
 				if (window.visualViewport) window.visualViewport.addEventListener("resize", place);
 				return function () { observer?.disconnect(); window.removeEventListener("resize", place); if (window.visualViewport) window.visualViewport.removeEventListener("resize", place); };
@@ -1524,13 +1519,13 @@
 					if (menuRef.current && menuRef.current.contains(event.target)) return;
 					setOpen(false);
 				}
-				function closeOnEscape(event) { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); closeMenu(); } }
+				function closeOnEscape(event) { if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); closeMenu(); } }
 				document.addEventListener("pointerdown", closeOutside, true);
 				document.addEventListener("keydown", closeOnEscape);
 				return function () { document.removeEventListener("pointerdown", closeOutside, true); document.removeEventListener("keydown", closeOnEscape); };
 			}, [open]);
 			const canPortal = typeof ReactDOM !== "undefined" && !!ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && !!document.body;
-			const menuContent = React.createElement("div", { ref: menuRef, className: "dsh-tavern-more-menu", role: open ? "menu" : undefined, "data-leaving": menuPresence.leaving ? "true" : undefined, hidden: !menuPresence.mounted, style: placement || undefined, onKeyDown: menuKeys, onClick: function (event) { if (!menuPresence.leaving && event.target && event.target.closest && event.target.closest("button:not(:disabled)")) closeMenu(); } },
+			const menuContent = React.createElement("div", { ref: menuRef, className: "dsh-tavern-more-menu dsh-tavern-play-menu", role: open ? "menu" : undefined, "data-leaving": menuPresence.leaving ? "true" : undefined, hidden: !menuPresence.mounted, style: placement || undefined, onKeyDown: menuKeys, onClick: function (event) { if (!menuPresence.leaving && event.target && event.target.closest && event.target.closest("button:not(:disabled)")) closeMenu(); } },
 				React.createElement(TavernStopBackgroundAction, Object.assign({}, props, { inMenu: true })),
 				React.createElement(TavernEditBodyAction, props),
 				React.createElement(TavernRollbackAction, props),
@@ -1544,7 +1539,13 @@
 			const moreCaret = moreLabel.match(/(\s*▾)$/);
 			const moreText = moreCaret ? moreLabel.slice(0, -moreCaret[1].length) : moreLabel;
 			return React.createElement("div", { className: "dsh-tavern-more-actions", ref: root },
-				React.createElement("button", { ref: trigger, type: "button", className: "dsh-tavern-choice-trigger", "data-fork-action": "more", "data-busy": props.compacting || undefined, "aria-busy": props.compacting || undefined, title: props.compacting ? (globalThis.__dshTavernT?.("playControls.7a571c5c") ?? "正在压缩上下文，请稍候") : (globalThis.__dshTavernT?.("playControls.5e3c1e42") ?? "更多操作：编辑正文、回退、压缩上下文…"), "aria-haspopup": "menu", "aria-expanded": open, onClick: function () { setOpen(function (value) { return !value; }); } },
+				React.createElement("button", { ref: trigger, type: "button", className: "dsh-tavern-choice-trigger", "data-fork-action": "more", "data-busy": props.compacting || undefined, "aria-busy": props.compacting || undefined, title: props.compacting ? (globalThis.__dshTavernT?.("playControls.7a571c5c") ?? "正在压缩上下文，请稍候") : (globalThis.__dshTavernT?.("playControls.5e3c1e42") ?? "更多操作：编辑正文、回退、压缩上下文…"), "aria-haspopup": "menu", "aria-expanded": open,
+					onKeyDown(event) {
+						if (event.key !== "ArrowDown" || open) return;
+						event.preventDefault();
+						setOpen(true);
+					},
+					onClick: function () { setOpen(function (value) { return !value; }); } },
 					React.createElement("span", null, moreText),
 					moreCaret ? React.createElement("span", { className: "dsh-tavern-sr-only" }, moreCaret[1]) : null,
 					React.createElement("svg", { className: "dsh-tavern-choice-chevron", width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
@@ -2190,7 +2191,7 @@
 				function (props) { return React.createElement(React.Fragment, null, React.createElement(RegenPanel, props), React.createElement(BodyEditPanel, props)); }
 			)), "dsh-tavern: regen body panel");
 		}
-		return Object.freeze({ register: register, RollbackToTurnButton: TavernRollbackToTurnButton, TurnReceiptButton, LatestReplyActions, TurnMenu, compactionRuns, useCompactionState, compactionProgressTitle });
+		return Object.freeze({ register: register, RollbackToTurnButton: TavernRollbackToTurnButton, TurnReceiptButton, LatestReplyActions, compactionRuns, useCompactionState, compactionProgressTitle });
 		}
 		const playControlsFeature = createPlayControlsFeatureModule();
 		const assistantRendererFeature = createTavernAssistantRendererFeatureModule();

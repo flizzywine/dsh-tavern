@@ -96,7 +96,7 @@ function overlayInstall() {
         top.close("outside");
     }, true);
     // Bubble phase: a popup's own Esc handling (an inline edit being cancelled, a menu returning focus) runs first.
-    document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !event.defaultPrevented) overlayEscape(event); });
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) overlayEscape(event); });
 }
 function overlayPush(entry) {
     overlayInstall(); overlayStack.push(entry);
@@ -189,7 +189,7 @@ function useInlinePopup({ focusSelector, alignEnd = false } = {}) {
         if (first && first.focus) first.focus({ preventScroll: true });
     }, [open, floating, Boolean(place)]);
     const keys = event => {
-        if (!open) return;
+        if (!open || event.isComposing || event.nativeEvent?.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); close(true); }
         else if (event.key === "Tab") { if (floating && pop.current && pop.current.contains(event.target)) { event.preventDefault(); close(true); } else close(false); }
     };
@@ -204,9 +204,11 @@ function useInlinePopup({ focusSelector, alignEnd = false } = {}) {
 }
 // ↑ ↓ Home End walk a menu's items.
 function inlineMenuKeys(event) {
+    if (event.defaultPrevented || event.isComposing || event.nativeEvent?.isComposing || event.keyCode === 229 ||
+        !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     const items = [...event.currentTarget.querySelectorAll('[role^="menuitem"]:not(:disabled)')], i = items.indexOf(document.activeElement), n = items.length;
     const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: n - 1 }[event.key];
-    if (next === undefined || !n) return;
+    if (!n) return;
     event.preventDefault(); items[(next + n) % n].focus();
 }
 function inlineNumberProblem(text, p, name) {

@@ -672,3 +672,11 @@
   .dsh-tavern-rx-grid { grid-template-columns: minmax(0, 1fr); }
   .dsh-tavern-rx-actions .dsh-tavern-btn { flex: 0 0 auto; }
 }
+
+:root[data-dsh-desktop-ui] .dsh-tavern-dock-actions-primary > .dsh-tavern-choice-trigger,
+:root[data-dsh-desktop-ui] .dsh-tavern-dock-actions .dsh-tavern-more-actions > button[data-fork-action="more"] {
+  min-height: var(--dsh-ui-control-height);
+  border-radius: var(--dsh-ui-control-radius);
+  font-size: var(--dsh-ui-fs-sm);
+  box-shadow: none;
+}
