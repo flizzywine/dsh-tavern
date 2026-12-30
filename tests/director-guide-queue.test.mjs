@@ -63,6 +63,21 @@ test('无开场白首轮和未提交跳号轮次仍取队首待用 Guide', () =>
   assert.equal(guideTextForChatTurn(chat, queue, 3), 'second')
   const gapped = { messages: [reply(1), { role: 'user', text: 'u1' }, { role: 'assistant', turn: 2, incomplete: true, text: '半截' }, { role: 'user', text: 'u2' }] }
   assert.equal(guideTextForChatTurn(gapped, { afterTurn: 1, pending: ['first', 'second'] }, 3), 'first')
+  const explicitSeq = {
+    messages: [
+      { role: 'user', text: 'u1' },
+      { role: 'assistant', turn: 1, text: 'a1' },
+      { role: 'user', text: 'u2' },
+      { role: 'assistant', turn: 2, text: 'a2' },
+      { role: 'user', text: 'u3' },
+      { role: 'user', text: 'u3b' },
+    ],
+  }
+  const seqQueue = { afterTurn: 2, used: [{ turn: 1, text: 'g1' }, { turn: 2, text: 'g2' }], pending: ['g3', 'g4'] }
+  assert.equal(guideTextForChatTurn(explicitSeq, seqQueue, 3), 'g3')
+  assert.equal(guideTextForChatTurn(explicitSeq, seqQueue, 4), 'g4')
+  const jumped = { messages: [{ role: 'assistant', turn: 5, text: 'a5' }, { role: 'user', text: 'u6' }, { role: 'assistant', text: 'a6' }] }
+  assert.equal(committedStoryTurns(jumped).at(-1).turn, 6)
 })
 
 test('同时存在未记账历史轮次与尾部回退时先扣历史再前置退回项并保持升序', () => {

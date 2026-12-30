@@ -81,7 +81,10 @@ export function committedStoryTurns(chat, { includeHidden = false } = {}) {
       pendingUser = ''
       continue
     }
-    const turn = Math.max(1, Number(message.turn) || (message.greeting === true ? 1 : inferredTurn))
+    const explicit = Number(message.turn)
+    const turn = Math.max(1, explicit || (message.greeting === true ? 1 : inferredTurn))
+    if (explicit) inferredTurn = explicit
+    else inferredTurn = Math.max(inferredTurn, turn)
     rows.push({
       turn,
       input: pendingUser,
@@ -97,17 +100,21 @@ export function committedStoryTurns(chat, { includeHidden = false } = {}) {
 function latestStartedTurn(chat) {
   const messages = Array.isArray(chat?.messages) ? chat.messages : []
   let inferredTurn = 1
+  let pendingUser = false
   let latest = 0
   for (const message of messages) {
     if (!message || typeof message !== 'object') continue
     if (message.role === 'user') {
-      inferredTurn += 1
-      latest = Math.max(latest, Number(message.turn) || inferredTurn)
+      if (!pendingUser) { inferredTurn += 1; pendingUser = true }
+      const explicit = Number(message.turn)
+      latest = Math.max(latest, explicit || inferredTurn)
       continue
     }
     if (message.role !== 'assistant' || message.regenerationDiscarded) continue
-    const turn = Number(message.turn) || (message.greeting === true ? 1 : inferredTurn)
-    inferredTurn = Math.max(inferredTurn, turn)
+    pendingUser = false
+    const explicit = Number(message.turn)
+    const turn = explicit || (message.greeting === true ? 1 : inferredTurn)
+    inferredTurn = explicit || Math.max(inferredTurn, turn)
     latest = Math.max(latest, turn)
   }
   return latest
@@ -145,8 +152,9 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { g
     if (!message || typeof message !== 'object') continue
     if (message.role === 'user') { inferred += 1; continue }
     if (message.role !== 'assistant' || message.regenerationDiscarded) continue
-    const turn = Math.max(1, Number(message.turn) || (message.greeting === true ? 1 : inferred))
-    inferred = Math.max(inferred, turn)
+    const explicit = Number(message.turn)
+    const turn = Math.max(1, explicit || (message.greeting === true ? 1 : inferred))
+    inferred = explicit || Math.max(inferred, turn)
     if ((message.stub || message.placeholder || message.incomplete) && !saved.has(turn) && (usedTurns.has(turn) || turn > lastSavedTurn)) {
       reopenedFrom = Math.min(reopenedFrom, turn)
     }
