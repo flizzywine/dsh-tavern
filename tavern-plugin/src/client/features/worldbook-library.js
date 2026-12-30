@@ -213,7 +213,7 @@
 				rowMenu.layer,
 				h("span", { className: "ap-pack-title" },
 					row.available
-						? h("button", { type: "button", className: "ap-pack-name", title: row.name, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: row.name }) : ("打开 " + row.name)), "aria-keyshortcuts": rowMenu.trigger["aria-keyshortcuts"], onClick: function (event) { event.stopPropagation(); props.onOpen(); } }, row.name)
+						? h("button", { type: "button", className: "ap-pack-name", "data-dsh-list-key": props.listKey, title: row.name, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: row.name }) : ("打开 " + row.name)), "aria-keyshortcuts": rowMenu.trigger["aria-keyshortcuts"], onClick: function (event) { event.stopPropagation(); props.onOpen(); } }, row.name)
 						: h("span", { className: "ap-pack-name is-missing", title: (globalThis.__dshTavernT?.("common.6f2a0e46") ?? "这本世界书已被删除或移走") }, h(InlineGlyph, { name: "warning" }), (globalThis.__dshTavernT?.("common.9dd90580") ?? "找不到这本世界书")),
 					row.primary ? h(HelpTip, { label: (globalThis.__dshTavernT?.("common.0bc681d6") ?? "主书"), face: (globalThis.__dshTavernT?.("common.0bc681d6") ?? "主书"), faceClassName: "dsh-tavern-worldbook-primary" }, (globalThis.__dshTavernT?.("worldbookLibrary.98bb558d") ?? "主书：游戏里新建的人物写进这本。在人物卡库的世界书列表里拖动排序可以换主书。")) : null,
 					where ? h("span", { className: "dsh-tavern-wblib-where", title: where }, where) : null,
@@ -265,6 +265,7 @@
 		// @include features/worldbook-detail.js
 		// @include features/worldbook-layout.js
 		function WorldBookLibraryTab(props) {
+			const listReturn = useDshListReturn();
             const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
 			// 世界书库列表（库文件 + 全局生效标记）与会话无关，只有「本卡」跟着本局的人物卡。把上一次结果放在 window 上跨面板实例复用：
 			// 重开面板或切换会话先直接渲染（别的会话留下的先不带本卡），再后台刷新，不必再等一次空加载。
@@ -576,13 +577,13 @@
 				: !rows.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书") })
 				: !shown.length ? h(EmptyState, { query: searchQuery, onClear: function () { setSearchQuery(""); } })
 				: h("ul", { className: "ap-pack-list dsh-tavern-wblib-list", "aria-label": (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书") }, shown.map(function (row) {
-					return h(WorldBookLibraryRow, { key: row.id, row: row, cardPath: catalog && catalog.sessionCardPath || "", scope: scope, busy: busy, mention: sessionMode === "card", onOpen: function () { load(row.source); }, onMention: function () { props.appendMention("worldbook", row.resourcePath, row.name); }, onCopy: function () { copyBook(row); }, onExport: function () { exportBook(row); }, onDelete: function () { remove(row.source, row.name, row.revision); } });
+					return h(WorldBookLibraryRow, { key: row.id, listKey: listReturn.keyFor(row.id), row: row, cardPath: catalog && catalog.sessionCardPath || "", scope: scope, busy: busy, mention: sessionMode === "card", onOpen: function () { listReturn.remember(row.id); load(row.source); }, onMention: function () { props.appendMention("worldbook", row.resourcePath, row.name); }, onCopy: function () { copyBook(row); }, onExport: function () { exportBook(row); }, onDelete: function () { remove(row.source, row.name, row.revision); } });
 				}));
 			const layoutSum = layoutSnapshot && layoutSnapshot.summary ? layoutSnapshot.summary : null;
 			const layoutBtnLabel = layoutSum
 				? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.196e3c2b", { p0: layoutSum.totalCount, p1: wblFmtTokens(layoutSum.totalTokens) }) : ("常驻排布：当前启用的 " + layoutSum.totalCount + " 条 · " + wblFmtTokens(layoutSum.totalTokens)))
 				: (globalThis.__dshTavernT?.("common.31e7951f") ?? "常驻排布");
-			return h("div", { className: "fork-tab-scroll dsh-tavern-wblib" }, h("div", { className: "ap-ui ap-library" },
+			return h("div", { className: "fork-tab-scroll dsh-tavern-wblib", ref: listReturn.ref }, h("div", { className: "ap-ui ap-library" },
 				h(DshPanelHeader, { inset: true, title: (globalThis.__dshTavernT?.("worldbookLibrary.4fc71981") ?? "世界书库"), help: h(WorldBookRecallGuide) }),
 				h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } }),
 				h("div", { className: "ap-pack-toolbar" },

@@ -162,6 +162,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 						const [busy, setBusy] = React.useState(false);
 			const cardBatch = useCardBatchDeletion(cards, busy, setBusy, refreshCards, props.archiveSession);
 			const organization = useLibraryOrganization(cards, busy, refreshCards, error => setError(error), cardBatch);
+			const listReturn = useDshListReturn(organization.gridRef, organization.columns);
 			const [error, setError] = usePersistentError((globalThis.__dshTavernT?.("cardLibrary.b72f199d") ?? "人物卡库"));
 			const dshExport = useDshCardExport({ sessionId: props.scope && props.scope.sessionId || "" });
 			// 更新 (card-update-dialog.js): a card replaced or put back is read again.
@@ -368,7 +369,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					h('span', { style: { whiteSpace: 'pre-line', overflowWrap: 'anywhere', minWidth: 0 } }, transferStatus ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.933c75e3", { p0: transferStatus, p1: importStatus }) : (transferStatus + '\n' + importStatus + '\n大卡包可能需要一会儿，请保持页面打开。')) : importStatus)) : null,
 				organization.toolbar(h(CardImportMenu, { disabled: busy || Boolean(forkCardZip && forkCardZip.busy), pickFile: function () { if (mobileImport.current) mobileImport.current(); },
 					openAddress: forkCardZip && forkCardZip.openAddress ? forkCardZip.openAddress : null })),
-				h("div", { className: "dsh-tavern-resource-body", ref: organization.gridRef }, error ? h("div", { className: "dsh-tavern-dock-error" }, error) : null, visible.length ? h(TavernCardList, { place: "library", cards: visible, cardTags: organization.cardTags, columns: organization.columns, displayName: cardLibraryDisplayName, batch: cardBatch, busy: busy, open: function (item) { loadCard(item.path); }, menu: cardMenu, mention: mentionButton, toggleStar: organization.toggleStar }) : h(EmptyState, cards.length ? { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" } : { noun: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡") }), organization.batchBar()),
+				h("div", { className: "dsh-tavern-resource-body", ref: listReturn.ref }, error ? h("div", { className: "dsh-tavern-dock-error" }, error) : null, visible.length ? h(TavernCardList, { place: "library", cards: visible, cardTags: organization.cardTags, columns: organization.columns, displayName: cardLibraryDisplayName, batch: cardBatch, busy: busy, open: function (item) { listReturn.remember(item.path); loadCard(item.path); }, menu: cardMenu, mention: mentionButton, toggleStar: organization.toggleStar }) : h(EmptyState, cards.length ? { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" } : { noun: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡") }), organization.batchBar()),
 				libraryDrop.overlay,
 				dshExport.element, cardUpdate.input, cardUpdate.element, cardCover.input, cardCover.element
 			);

@@ -51,6 +51,40 @@ function placeFloating(anchor, size, view, options) {
     return { top: Math.round(top), left: Math.round(left), maxHeight, up };
 }
 
+// A library swaps its scrollport for the detail page. Keep the return point
+// with this tab only. Match by resource identity, even if a refresh reorders it.
+function useDshListReturn(measure, columns) {
+    const desktop = useTavernDesktopUi();
+    const list = React.useRef(null), saved = React.useRef(null);
+    function revealFocus() {
+        const node = list.current, action = node?.ownerDocument.activeElement;
+        if (!action?.hasAttribute("data-dsh-list-key") || !node.contains(action)) return;
+        const bounds = node.getBoundingClientRect(), item = action.getBoundingClientRect();
+        if (item.bottom > bounds.bottom) node.scrollTop += item.bottom - bounds.bottom;
+        else if (item.top < bounds.top) node.scrollTop += item.top - bounds.top;
+    }
+    const ref = React.useCallback(node => {
+        measure?.(node);
+        list.current = node;
+        if (!node || !saved.current) return;
+        const { key, top } = saved.current;
+        saved.current = null;
+        if (!node.closest("[data-dsh-desktop-ui]")) return;
+        node.scrollTop = top;
+        const action = node.querySelector('[data-dsh-list-key="' + CSS.escape(key) + '"]');
+        if (!action || node.ownerDocument.activeElement !== node.ownerDocument.body) return;
+        action.focus({ preventScroll: true });
+        revealFocus();
+    }, [measure]);
+    // A resize while the detail was open can reflow the grid after its first
+    // measurement. Reveal the still-focused card in the resulting column count.
+    React.useLayoutEffect(revealFocus, [columns]);
+    function remember(key) {
+        if (desktop && list.current) saved.current = { key, top: list.current.scrollTop };
+    }
+    return { ref, remember, keyFor: key => desktop ? key : undefined };
+}
+
 // Pages keep their actions, refs and async state. Inset pages already have a
 // padded scroll container. Keep both existing compact layouts (including tag
 // names) so crossing the desktop breakpoint never remounts a file input.

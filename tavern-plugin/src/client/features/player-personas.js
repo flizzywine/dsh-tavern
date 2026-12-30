@@ -35,6 +35,7 @@ function PlayerPersonaBindings({ persona, library, busy, change, askConfirm }) {
 }
 
 function PlayerPersonaTab({ sessionId, invalidateView }) {
+    const listReturn = useDshListReturn();
     const h = React.createElement;
     const askConfirm = useTavernConfirm();
     const [library, setLibrary] = React.useState(null);
@@ -66,6 +67,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
     const saved = library?.items.find(item => item.id === draft?.id);
     const dirty = draft && (!saved || draft.name !== saved.name || draft.description !== saved.description);
     function edit(next) {
+        if (next) listReturn.remember(next.id ? "persona:" + next.id : "new");
         setDraft(next); setNotice(""); setError("");
     }
     async function back() {
@@ -102,11 +104,11 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
     const shown = items.filter(item => item.name.toLocaleLowerCase().includes(needle));
     const bindingCounts = new Map();
     for (const id of Object.values(library?.cardDefaults || {})) bindingCounts.set(id, (bindingCounts.get(id) || 0) + 1);
-    return h("section", { className: "fork-tab-scroll dsh-tavern-wblib", "aria-label": (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理") }, h("div", { className: "ap-ui ap-library" },
+    return h("section", { className: "fork-tab-scroll dsh-tavern-wblib", ref: listReturn.ref, "aria-label": (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理") }, h("div", { className: "ap-ui ap-library" },
         h(DshPanelHeader, { inset: true, title: (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理") }),
         h("div", { className: "ap-pack-toolbar" },
             h(packUi.PackSearchBox, { label: (globalThis.__dshTavernT?.("playerPersonas.3c8ef28e") ?? "搜索人设"), placeholder: (globalThis.__dshTavernT?.("playerPersonas.3c8ef28e") ?? "搜索人设"), value: query, onChange: setQuery }),
-            h("button", { type: "button", className: "dsh-tavern-btn", disabled: !library || busy,
+            h("button", { type: "button", className: "dsh-tavern-btn", "data-dsh-list-key": listReturn.keyFor("new"), disabled: !library || busy,
                 onClick: () => edit({ name: "", description: "" }) }, (globalThis.__dshTavernT?.("playerPersonas.fc7deaff") ?? "新建玩家设定"))),
         feedback,
         !library ? (!error ? h(PanelLoading, { shape: "rows", label: (globalThis.__dshTavernT?.("playerPersonas.86480780") ?? "正在读取玩家设定…") }) : null) :
@@ -116,7 +118,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
                 const count = bindingCounts.get(item.id) || 0;
                 return h("li", { key: item.id, className: "ap-pack-row dsh-tavern-wblib-row is-openable", onClick: () => edit(item) },
                     h("span", { className: "ap-pack-title" },
-                        h("button", { type: "button", className: "ap-pack-name", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: item.name }) : ("打开 " + item.name)),
+                        h("button", { type: "button", className: "ap-pack-name", "data-dsh-list-key": listReturn.keyFor("persona:" + item.id), "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: item.name }) : ("打开 " + item.name)),
                             onClick: event => { event.stopPropagation(); edit(item); } }, item.name)),
                     item.id === library.defaultId ? h("span", { className: "dsh-tavern-wblib-where" }, (globalThis.__dshTavernT?.("common.e0523a66") ?? "全局默认")) : null,
                     count ? h("span", { className: "dsh-tavern-wblib-count" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("playerPersonas.8b2c31a2", { p0: count }) : ("绑定 " + count + " 张人物卡"))) : null);

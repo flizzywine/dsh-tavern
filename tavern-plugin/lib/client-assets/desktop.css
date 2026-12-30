@@ -24,7 +24,7 @@
 /* The host's card search draws the frame on a span. PackSearchBox draws it
    on the input. Target the frame only, never the input inside another frame. */
 :root[data-dsh-desktop-ui] .dsh-tavern-start-search { padding-inline-start: 34px; }
-:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, :is(.dsh-tavern-wblib .ap-pack-toolbar, .dsh-tavern-history-manager-toolbar) .ap-search > input) {
+:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, :is(.dsh-tavern-wblib .ap-pack-toolbar, .dsh-tavern-history-manager-toolbar, .dsh-wbd-detail) .ap-search > input) {
   box-sizing: border-box;
   min-width: 0;
   height: var(--dsh-ui-control-height);
@@ -35,7 +35,7 @@
   font: 400 var(--dsh-ui-fs-sm)/1.4 var(--dsh-ui-font-sans);
   box-shadow: none;
 }
-:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, :is(.dsh-tavern-wblib .ap-pack-toolbar, .dsh-tavern-history-manager-toolbar) .ap-search > input):focus-within {
+:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, :is(.dsh-tavern-wblib .ap-pack-toolbar, .dsh-tavern-history-manager-toolbar, .dsh-wbd-detail) .ap-search > input):focus-within {
   border-color: var(--dsh-ui-accent);
   box-shadow: none;
   outline: var(--dsh-ui-focus-ring);
@@ -381,7 +381,7 @@
   min-height: 44px;
   font-size: var(--dsh-ui-fs-sm);
 }
-:root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings, .dsh-ui-panel-head, .fork-mod-settings) .fork-help-tip > button.fork-help-tip-button {
+:root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings, .dsh-ui-panel-head, .fork-mod-settings, .dsh-wbd-detail, .dsh-card-detail) .fork-help-tip > button.fork-help-tip-button {
   box-sizing: border-box;
   width: 24px;
   height: 24px;
@@ -389,7 +389,7 @@
   color: var(--dsh-ui-text-secondary);
   border-radius: var(--dsh-ui-radius-md);
 }
-:root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings, .dsh-ui-panel-head, .fork-mod-settings) .fork-help-tip > button.fork-help-tip-button:is(:hover, :focus-visible, [aria-expanded=true]) {
+:root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings, .dsh-ui-panel-head, .fork-mod-settings, .dsh-wbd-detail, .dsh-card-detail) .fork-help-tip > button.fork-help-tip-button:is(:hover, :focus-visible, [aria-expanded=true]) {
   background: var(--dsh-ui-hover);
   color: var(--dsh-ui-text);
 }
@@ -501,4 +501,45 @@
   height: 24px;
   bottom: 3px;
   right: 5px;
+}
+
+/* The book, script and persona libraries use the same list. Keep file names
+   on their own line in a narrow pane and mark popovers as such. */
+:root[data-dsh-desktop-ui] .dsh-tavern-wblib-list > .ap-pack-row {
+  min-height: 48px;
+  gap: var(--dsh-ui-space-2);
+  border-color: var(--dsh-ui-panel-line);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-wblib-list .ap-pack-title > .ap-pack-name {
+  font: 600 var(--dsh-ui-fs-sm)/1.45 var(--dsh-ui-font-sans);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-wblib-list :is(.dsh-tavern-wblib-where, .dsh-tavern-wblib-count) {
+  font-size: var(--dsh-ui-fs-xs);
+  color: var(--dsh-ui-text-secondary);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-wblib-list .ap-pack-row button.ap-state-tag {
+  height: 28px;
+  padding-inline: var(--dsh-ui-space-2);
+  border-radius: var(--dsh-ui-control-radius);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-wblib-list button.ap-state-tag[data-state=off]:not(:hover) {
+  box-shadow: none;
+  color: var(--dsh-ui-text-secondary);
+  background: var(--dsh-ui-hover);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-wblib-list button.ap-state-tag::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: translateY(-1px) rotate(45deg);
+}
+:root[data-dsh-desktop-ui] .ap-ui:is(.dsh-card-detail, .dsh-wbd-detail) {
+  max-width: var(--dsh-ui-panel-max);
+  padding-inline: var(--dsh-ui-panel-gutter);
+}
+:root[data-dsh-desktop-ui] :is(.dsh-card-title-row, .dsh-wbd-head) button:focus-visible {
+  outline: var(--dsh-ui-focus-ring);
+  outline-offset: -1px;
 }

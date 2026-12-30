@@ -96,6 +96,39 @@ test('桌面人物卡库按侧栏可用宽度排列，空搜索和跨断点不�
   await columns(3)
 })
 
+test('人物卡详情期间拖窄侧栏，返回后仍能看见并操作原来聚焦的卡', async t => {
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } })
+  page.setDefaultTimeout(5000)
+  const cards = Array.from({ length: 60 }, (_, i) => ({ path: 'cards/' + i + '.json', name: '角色 ' + i, tags: [] }))
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body class="dsh-tavern-shell-active"><main data-sidebar-right-panel style="width:431px;height:710px"></main>' })
+    const args = route.request().postDataJSON() || {}
+    return route.fulfill({ json: { ok: true, cards, tags: [], card: cards.find(c => c.path === (args.path || args.cardPath)) } })
+  })
+  await openCardDetail(page)
+  for (const file of ['tavern', 'theme', 'desktop']) {
+    await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/' + file + '.css', import.meta.url), 'utf8') })
+  }
+  const columns = n => page.waitForFunction(n => document.querySelector('.dsh-ui-card-grid')?.style.getPropertyValue('--dsh-tavern-card-grid-cols') === String(n), n)
+  await columns(3)
+  const target = page.locator('.dsh-tavern-card-grid-open').nth(44)
+  const key = await target.getAttribute('data-dsh-list-key')
+  await target.press('Enter')
+  const back = page.getByRole('button', { name: '返回人物卡库' })
+  await back.waitFor()
+  await page.locator('main').evaluate(el => { el.style.width = '300px' })
+  await back.click()
+  await columns(2)
+  assert.equal(await page.locator(':focus').getAttribute('data-dsh-list-key'), key)
+  assert.ok(await target.evaluate(el => {
+    const list = el.closest('.dsh-tavern-resource-body'), frame = list.getBoundingClientRect(), card = el.getBoundingClientRect()
+    return list.scrollTop > 0 && card.top >= frame.top - 1 && card.bottom <= frame.bottom + 1
+  }))
+})
+
 test('人物卡库单标签排除可以切回包含，清空后不沿用排除', async t => {
   const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())

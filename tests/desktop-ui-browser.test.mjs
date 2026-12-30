@@ -118,3 +118,48 @@ test('桌面 Guide 随同一标签暂存，切换存档、关闭重开和迟到�
   await show(1, 'b')
   assert.equal(await field.inputValue(), '')
 })
+
+test('列表返回按资料本身定位，重排后仍可见，删除或焦点已移走时不抢焦点', async t => {
+  const page = await desktopPage(t)
+  await page.evaluate(() => {
+    const h = React.createElement
+    const outside = document.createElement('button')
+    outside.textContent = '别处'
+    document.body.append(outside)
+    function Library() {
+      const { ref, keyFor, remember } = useDshListReturn()
+      const [items, update] = React.useState(Array.from({ length: 40 }, (_, i) => '组 "A" / ' + i))
+      const [current, open] = React.useState(null)
+      if (current) return h('button', { onClick() {
+        if (window.action === 'delete') update(items.filter(key => key !== current))
+        if (window.action === 'reorder') update([current, ...items.filter(key => key !== current)])
+        if (window.action === 'leave') outside.focus()
+        open(null)
+      } }, '返回')
+      return h('div', { ref, style: { height: 240, overflow: 'auto' } }, items.map(key => h('button', {
+        key, 'data-dsh-list-key': keyFor(key), style: { display: 'block', height: 40 },
+        onClick() { remember(key); open(key) },
+      }, key)))
+    }
+    modules['react-dom/client'].createRoot(document.querySelector('main')).render(h(Library))
+  })
+  const item = page.getByRole('button', { name: '组 "A" / 28', exact: true })
+  const list = page.locator('main > div')
+  for (const action of ['return', 'reorder', 'leave', 'delete']) {
+    await page.evaluate(action => { window.action = action }, action)
+    await item.scrollIntoViewIfNeeded()
+    const top = await list.evaluate(el => el.scrollTop)
+    await item.press('Enter')
+    await page.getByRole('button', { name: '返回' }).click()
+    await list.waitFor()
+    if (action === 'delete') {
+      assert.equal(await item.count(), 0)
+      assert.equal(await page.locator('main :focus').count(), 0)
+    } else if (action === 'leave') {
+      assert.equal(await page.locator(':focus').innerText(), '别处')
+    } else {
+      assert.ok(await item.evaluate(el => el === document.activeElement))
+      assert.equal(await list.evaluate(el => el.scrollTop), action === 'return' ? top : 0)
+    }
+  }
+})

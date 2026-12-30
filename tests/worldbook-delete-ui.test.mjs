@@ -15,7 +15,7 @@ for (const kind of ['standalone', 'card']) test(`世界书详情删除 ${kind}�
   const catalog = { standalone: kind === 'standalone' ? [item] : [], embedded: kind === 'card' ? [item] : [] }
   const Panel = vm.runInNewContext('(' + source.slice(start, end).trim() + ')', {
     React: { useState: value => [stateIndex++ === 2 ? { source: kind === 'card' ? { kind, cardPath: item.cardPath } : { kind, path: item.path }, view: { displayName: item.name } } : value, () => {}], useRef: () => ({}), useEffect() {}, createElement: (tag, props, ...children) => ({ tag, props, children }) },
-    usePersistentError: () => [error, value => { error = value }], useTavernSessionMode: () => 'card',
+    useDshListReturn: () => ({}), usePersistentError: () => [error, value => { error = value }], useTavernSessionMode: () => 'card',
     createWorldBookLibraryRefreshModule: () => ({ request() { refreshes++ }, whenIdle: async () => {} }),
     WorldBookDetail() {}, useVisibleDataRefresh() {}, useTavernConfirm: () => async () => confirm, window: {}, rpc: async (...args) => { calls.push(args); if (fail) throw Error('删除失败') },
     notifyTavernDataChanged: (...args) => notifications.push(args)
