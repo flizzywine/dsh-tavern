@@ -131,11 +131,12 @@ export function committedStoryTurns(chat, { includeHidden = false } = {}) {
       pendingUserExplicit = false
     }
     if (message.role === 'user') {
-      if (hidden) {
+      if (hidden || !awaitingReply) {
         pendingUser = ''
         pendingUserTurn = null
         pendingUserExplicit = false
-      } else {
+      }
+      if (!hidden) {
         const text = clean(message.text)
         if (text) {
           pendingUser = text
@@ -202,8 +203,10 @@ function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generati
   const hasExplicitTurn = messages.some(message => message && typeof message === 'object' && Number(message.turn) > 0)
   const hasHigherTurn = messages.some(message => message && typeof message === 'object' && Number(message.turn) > 1)
   const rawStartedTurn = latestStartedTurn(chat)
-  const isFirstPending = currentTurn === 0 && !hasGreeting && !hasExplicitTurn && rawStartedTurn === 2 && (requestedTurn === 1 || requestedTurn === undefined)
-  const startedTurn = isFirstPending ? 1 : rawStartedTurn
+  const firstStepped = messages.find(message => message && typeof message === 'object' && (message.role === 'user' || message.role === 'assistant'))
+  const shiftNoGreeting = currentTurn === 0 && !hasGreeting && !hasExplicitTurn && firstStepped?.role === 'user' &&
+    rawStartedTurn >= 2 && (requestedTurn === undefined || requestedTurn < rawStartedTurn)
+  const startedTurn = shiftNoGreeting ? rawStartedTurn - 1 : rawStartedTurn
   const result = { used: [], pending: [], afterTurn: currentTurn, currentTurn, generating: Boolean(generating) }
   const queue = normalizeGuideQueue(rawQueue)
   if (!queue) return { result, queueAfterTurn: currentTurn, startedTurn, remainingRolled: [], remainingFresh: [] }

@@ -237,6 +237,13 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   const trimmedFloorQueue = { afterTurn: 3, used: [{ turn: 4, text: 'g4' }], pending: ['g5'] }
   assert.equal(inspectGuideQueue(trimmedFloor, trimmedFloorQueue).afterTurn, 4)
   assert.equal(guideTextForChatTurn(trimmedFloor, trimmedFloorQueue, 4), 'g4')
+  const secondAfterDraft = { messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', incomplete: true, text: '半截' }, { role: 'user', text: 'u2' }] }
+  assert.equal(guideTextForChatTurn(secondAfterDraft, { afterTurn: 1, pending: ['g2'] }, 2), 'g2')
+  assert.equal(guideTextForChatTurn(secondAfterDraft, { afterTurn: 2, pending: ['g3'] }), '')
+  const assistantFirst = { messages: [{ role: 'assistant', incomplete: true, text: '半截' }, { role: 'user', text: 'u2' }] }
+  assert.equal(guideTextForChatTurn(assistantFirst, { afterTurn: 1, pending: ['g2'] }), 'g2')
+  const emptyRetrySameTurn = { messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', incomplete: true, text: '半截' }, { role: 'user', text: '' }, { role: 'assistant', turn: 2, text: 'a2' }] }
+  assert.equal(committedStoryTurns(emptyRetrySameTurn)[0].input, '')
 })
 
 async function fixture(t) {
