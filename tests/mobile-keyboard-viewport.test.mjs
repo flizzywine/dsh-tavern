@@ -207,6 +207,44 @@ test('漏掉一次 resize 事件也能在后续帧里自己纠正（不顶上去
   assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
 })
 
+for (const offsetTop of [0, 120]) {
+  test(`双指放大两倍后平移不测量根高度或追踪键盘（偏移 ${offsetTop}）`, () => {
+    const { doc, harness, style, clock, release } = installPin()
+    let reads = 0
+    Object.defineProperty(doc.documentElement, 'clientHeight', { get() { reads++; return 800 } })
+    harness.view.innerHeight = 400
+    Object.assign(harness.vv, { scale: 2, height: 400, offsetTop })
+    harness.vv.dispatch('scroll')
+    let frames = 0
+    while (harness.pending() && frames < 100) {
+      clock.now += 16
+      harness.flush()
+      frames++
+    }
+    assert.deepEqual({ frames, reads }, { frames: 0, reads: 0 })
+    assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
+    assert.equal(style.getPropertyValue('--dsh-vv-top'), '0px')
+    release()
+  })
+}
+
+test('原倍滚动不轮询，WebKit 键盘只发滚动事件也能避让并跟随收起', () => {
+  const { doc, harness, style, clock, release } = installPin()
+  doc.documentElement.clientHeight = 800
+  harness.view.scrollY = harness.vv.pageTop = 120
+  harness.view.dispatch('scroll')
+  assert.equal(harness.pending(), 0)
+  assert.equal(style.getPropertyValue('--dsh-vv-top'), '0px')
+  harness.view.innerHeight = harness.vv.height = 400
+  harness.vv.dispatch('scroll')
+  assert.equal(style.getPropertyValue('--dsh-shell-height'), '400px')
+  harness.view.innerHeight = harness.vv.height = 800
+  clock.now += 16
+  harness.flush()
+  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
+  release()
+})
+
 test('刷新窗口只在输入法动画期间持续', () => {
   const { harness, clock, factory } = installPin()
   harness.vv.dispatch('resize')
