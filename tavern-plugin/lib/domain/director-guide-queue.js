@@ -57,13 +57,37 @@ function messageTextVersion(message) {
   return createHash('sha256').update(text).digest('hex').slice(0, 16)
 }
 
+function createTurnState() {
+  return { inferredTurn: 1, pendingUser: false }
+}
+
+function stepMessageTurn(state, message) {
+  if (!message || typeof message !== 'object') return null
+  if (message.role === 'user') {
+    if (!state.pendingUser) {
+      state.inferredTurn += 1
+      state.pendingUser = true
+    }
+    const explicit = Number(message.turn)
+    if (explicit > 0) state.inferredTurn = explicit
+    return state.inferredTurn
+  }
+  if (message.role !== 'assistant' || message.regenerationDiscarded) return null
+  state.pendingUser = false
+  const explicit = Number(message.turn)
+  const turn = Math.max(1, explicit > 0 ? explicit : (message.greeting === true ? 1 : state.inferredTurn))
+  state.inferredTurn = turn
+  return turn
+}
+
 export function committedStoryTurns(chat, { includeHidden = false } = {}) {
   const rows = []
   const messages = Array.isArray(chat?.messages) ? chat.messages : []
   let pendingUser = ''
-  let inferredTurn = 1
+  const state = createTurnState()
   for (const message of messages) {
-    if (!message || typeof message !== 'object') continue
+    const turn = stepMessageTurn(state, message)
+    if (turn === null) continue
     const hidden = message.tavernHidden === true || message.is_hidden === true || message.hidden === true
     if (message.role === 'user') {
       if (hidden) pendingUser = ''
@@ -71,20 +95,15 @@ export function committedStoryTurns(chat, { includeHidden = false } = {}) {
         const text = clean(message.text)
         if (text) pendingUser = text
       }
-      inferredTurn += 1
       continue
     }
-    if (message.role !== 'assistant' || message.stub || message.placeholder || message.incomplete || message.regenerationDiscarded) continue
+    if (message.stub || message.placeholder || message.incomplete) continue
     const text = clean(message.text)
     if (!text) continue
     if (!includeHidden && hidden) {
       pendingUser = ''
       continue
     }
-    const explicit = Number(message.turn)
-    const turn = Math.max(1, explicit || (message.greeting === true ? 1 : inferredTurn))
-    if (explicit) inferredTurn = explicit
-    else inferredTurn = Math.max(inferredTurn, turn)
     rows.push({
       turn,
       input: pendingUser,
@@ -98,24 +117,11 @@ export function committedStoryTurns(chat, { includeHidden = false } = {}) {
 }
 
 function latestStartedTurn(chat) {
-  const messages = Array.isArray(chat?.messages) ? chat.messages : []
-  let inferredTurn = 1
-  let pendingUser = false
+  const state = createTurnState()
   let latest = 0
-  for (const message of messages) {
-    if (!message || typeof message !== 'object') continue
-    if (message.role === 'user') {
-      if (!pendingUser) { inferredTurn += 1; pendingUser = true }
-      const explicit = Number(message.turn)
-      latest = Math.max(latest, explicit || inferredTurn)
-      continue
-    }
-    if (message.role !== 'assistant' || message.regenerationDiscarded) continue
-    pendingUser = false
-    const explicit = Number(message.turn)
-    const turn = explicit || (message.greeting === true ? 1 : inferredTurn)
-    inferredTurn = explicit || Math.max(inferredTurn, turn)
-    latest = Math.max(latest, turn)
+  for (const message of Array.isArray(chat?.messages) ? chat.messages : []) {
+    const turn = stepMessageTurn(state, message)
+    if (turn !== null) latest = Math.max(latest, turn)
   }
   return latest
 }
@@ -134,27 +140,23 @@ export function latestPlayTurnState(chat, { generating = false } = {}) {
   }
 }
 
-export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generating = false } = {}) {
+function analyzeGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { generating = false } = {}) {
   // Visibility affects excerpts, not whether a saved reply consumed a guide.
   const rows = committedStoryTurns(chat, { includeHidden: true })
   const currentTurn = rows.at(-1)?.turn ?? 0
   const result = { used: [], pending: [], afterTurn: currentTurn, currentTurn, generating: Boolean(generating) }
   const queue = normalizeGuideQueue(rawQueue)
-  if (!queue) return result
+  if (!queue) return { result, queueAfterTurn: currentTurn, remainingRolled: [], remainingFresh: [] }
 
   const saved = new Set()
   for (const row of rows) if (!row.greeting) saved.add(row.turn)
   const lastSavedTurn = rows.findLast(row => !row.greeting)?.turn ?? 0
   const usedTurns = new Set(queue.used.map(entry => entry.turn))
   let reopenedFrom = Infinity
-  let inferred = 1
+  const state = createTurnState()
   for (const message of Array.isArray(chat?.messages) ? chat.messages : []) {
-    if (!message || typeof message !== 'object') continue
-    if (message.role === 'user') { inferred += 1; continue }
-    if (message.role !== 'assistant' || message.regenerationDiscarded) continue
-    const explicit = Number(message.turn)
-    const turn = Math.max(1, explicit || (message.greeting === true ? 1 : inferred))
-    inferred = explicit || Math.max(inferred, turn)
+    const turn = stepMessageTurn(state, message)
+    if (turn === null || message.role !== 'assistant') continue
     if ((message.stub || message.placeholder || message.incomplete) && !saved.has(turn) && (usedTurns.has(turn) || turn > lastSavedTurn)) {
       reopenedFrom = Math.min(reopenedFrom, turn)
     }
@@ -171,7 +173,6 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { g
       afterTurn = Math.min(afterTurn, entry.turn - 1)
     }
   }
-  result.afterTurn = Math.max(currentTurn, afterTurn)
   // Consume unrecorded historical turns from queue.pending before prepending rolled-back future guides.
   const orderedSaved = [...saved].sort((a, b) => a - b)
   let consumed = 0
@@ -193,17 +194,29 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { g
       result.used.push({ turn, text: freshPending[freshUsed++] })
     }
   }
+  const remainingRolled = rolledTexts.slice(rolledUsed)
+  const remainingFresh = freshPending.slice(freshUsed)
+  result.afterTurn = remainingRolled.length ? Math.max(currentTurn, afterTurn) : Math.max(currentTurn, queue.afterTurn)
   result.used.sort((a, b) => a.turn - b.turn)
-  result.pending = [...rolledTexts.slice(rolledUsed), ...freshPending.slice(freshUsed)]
-  return result
+  result.pending = [...remainingRolled, ...remainingFresh]
+  return { result, queueAfterTurn: queue.afterTurn, remainingRolled, remainingFresh }
+}
+
+export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, options = {}) {
+  return analyzeGuideQueue(chat, rawQueue, options).result
 }
 
 export function guideTextForChatTurn(chat, rawQueue = chat?.directorGuideQueue, storyTurn, options = {}) {
-  const { afterTurn, used, pending } = inspectGuideQueue(chat, rawQueue, options)
+  const { result: { afterTurn, currentTurn, used, pending }, queueAfterTurn, remainingRolled, remainingFresh } = analyzeGuideQueue(chat, rawQueue, options)
   if (!Number.isSafeInteger(storyTurn)) return pending[0] ?? ''
   if (storyTurn <= afterTurn) return used.findLast(entry => entry.turn === storyTurn)?.text ?? ''
   const baseTurn = Math.max(afterTurn, latestStartedTurn(chat) - 1)
-  return pending[Math.max(0, storyTurn - baseTurn - 1)] ?? ''
+  const offset = Math.max(0, storyTurn - baseTurn - 1)
+  if (offset < remainingRolled.length) return remainingRolled[offset]
+  const barrier = Math.max(currentTurn, queueAfterTurn)
+  if (storyTurn <= barrier) return ''
+  const freshBase = Math.max(barrier, baseTurn + remainingRolled.length)
+  return remainingFresh[Math.max(0, storyTurn - freshBase - 1)] ?? ''
 }
 
 export function guideSectionForChatTurn(chat, rawQueue = chat?.directorGuideQueue, storyTurn, options = {}) {

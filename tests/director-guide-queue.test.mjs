@@ -141,6 +141,20 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   assert.deepEqual(olderGapResult.used, [{ turn: 3, text: 'g3' }])
   assert.deepEqual(olderGapResult.pending, ['g5'])
   assert.equal(olderGapResult.afterTurn, 4)
+  const barrierQueue = { used: [{ turn: 3, text: 'g3' }], afterTurn: 5, pending: ['g6'] }
+  const rewound = { messages: [reply(2)] }
+  assert.equal(guideTextForChatTurn(rewound, barrierQueue, 3), 'g3')
+  assert.equal(guideTextForChatTurn(rewound, barrierQueue, 4), '')
+  assert.equal(guideTextForChatTurn(rewound, barrierQueue, 6), 'g6')
+  const skipped = { messages: [reply(2), { ...reply(3), incomplete: true }, { role: 'user', text: 'u4' }, reply(4)] }
+  assert.equal(inspectGuideQueue(skipped, barrierQueue).afterTurn, 5)
+  assert.equal(guideTextForChatTurn(skipped, barrierQueue, 5), '')
+  assert.equal(guideTextForChatTurn(skipped, barrierQueue, 6), 'g6')
+  const userJump = { messages: [reply(1), { role: 'user', turn: 5, text: 'u5' }, { role: 'assistant', text: 'a5' }] }
+  assert.equal(committedStoryTurns(userJump).at(-1).turn, 5)
+  const hiddenExplicit = { messages: [{ role: 'assistant', turn: 5, text: '秘密', hidden: true }, { role: 'user', text: 'u6' }, { role: 'assistant', text: 'a6' }] }
+  assert.equal(committedStoryTurns(hiddenExplicit)[0].turn, 6)
+  assert.equal(committedStoryTurns(hiddenExplicit, { includeHidden: true }).at(-1).turn, 6)
 })
 
 async function fixture(t) {
