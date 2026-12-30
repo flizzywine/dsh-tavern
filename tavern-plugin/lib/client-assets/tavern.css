@@ -58,6 +58,7 @@
   /* ---- Controlled z-index Ladder (single control point for engine chrome) ---- */
   --dsh-z-base: 0;
   --dsh-z-sticky: 100;
+  --dsh-z-story-switch: 950;
   --dsh-z-dropdown: 1000;
   --dsh-z-menu-panel: 1200;
   --dsh-z-sheet-backdrop: 1250;
@@ -429,7 +430,7 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 /* Top-level immediate transition cover: covers the old session before the host
    leaves settling and mounts conversation.chat.flow. */
 .dsh-tavern-story-switch-cover {
-  position: fixed; inset: 0; z-index: 950; min-height: 0;
+  position: fixed; inset: 0; z-index: var(--dsh-z-story-switch); min-height: 0;
   padding: var(--fork-safe-top, 0px) 16px var(--fork-safe-bottom, 0px);
   background: var(--dsw-alias-bg-base, var(--dsh-ui-bg, #faf9f5));
   pointer-events: auto; overflow: hidden; animation: none;
@@ -1059,19 +1060,19 @@ body[data-dsh-pocket-layout="mobile"] .dsh-tavern-picker-overlay > [aria-modal="
 .dsh-tavern-card-grid-item:hover > .dsh-tavern-card-grid-corner,
 .dsh-tavern-card-grid-item:focus-within > .dsh-tavern-card-grid-corner,
 .dsh-tavern-card-grid-item:has(> .dsh-tavern-card-grid-open[aria-expanded="true"]) > .dsh-tavern-card-grid-corner { opacity: 1; }
-.dsh-tavern-card-corner-btn { width: 26px !important; min-width: 26px !important; height: 26px !important; padding: 0 !important; border-radius: 7px !important; }
-.dsh-tavern-card-corner-btn.is-starred { color: var(--dsw-alias-state-warning-primary, #e59a24) !important; }
+.dsh-tavern-card-corner-btn { --dsh-ui-card-icon-size: 26px; --dsh-ui-card-icon-radius: 7px; }
+.dsh-tavern-card-corner-btn.is-starred { --dsh-ui-card-button-ink: var(--dsw-alias-state-warning-primary, var(--dsh-ui-warn)); }
 .dsh-tavern-card-mention-glyph { font-size: 13px; font-weight: 600; line-height: 1; }
 @container (max-width: 620px) {
   .dsh-tavern-card-grid.dense .dsh-tavern-card-grid-corner { top: 5px; right: 5px; gap: 1px; padding: 1px; }
-  .dsh-tavern-card-grid.dense .dsh-tavern-card-corner-btn { width: 22px !important; min-width: 22px !important; height: 22px !important; }
+  .dsh-tavern-card-grid.dense .dsh-tavern-card-corner-btn { --dsh-ui-card-icon-size: 22px; }
 }
 @media (pointer: coarse) {
   /* No hover on touch: the corner stays shown, so the band ends before it and the star is the corner's own. */
   .dsh-tavern-card-grid-item.has-corner .dsh-tavern-card-star-badge { display: none; }
   .dsh-tavern-card-grid-item.has-corner .dsh-tavern-card-grid-band { padding-right: calc(var(--dsh-tavern-card-corner-n, 1) * 32px + 12px); }
   .dsh-tavern-card-grid-corner { opacity: .9; }
-  .dsh-tavern-card-corner-btn { width: 30px !important; min-width: 30px !important; height: 30px !important; }
+  .dsh-tavern-card-corner-btn { --dsh-ui-card-icon-size: 30px; }
 }
 
 /* Selecting state */
@@ -2233,10 +2234,9 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 /* Fallback <input> and DshUi.Input host wrapper (span > input) */
 .dsh-tavern-card-search > input.dsh-tavern-card-search-input { width: 100%; min-width: 0; height: 32px; padding-left: 32px; padding-right: 28px; border-radius: var(--dsw-radius-md, 8px); border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1)); color: var(--dsw-alias-label-primary); font-size: 13px; box-sizing: border-box; }
 .dsh-tavern-card-search > input.dsh-tavern-card-search-input:focus, .dsh-tavern-card-search > input.dsh-tavern-card-search-input:focus-visible { outline: none; border-color: var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)) 22%, transparent); }
-.dsh-tavern-card-search .dsh-card-ui-input-host { flex: 1 1 auto; width: 100%; min-width: 0; }
-.dsh-tavern-card-search .dsh-card-ui-input-host { padding-right: 30px; }
+.dsh-tavern-card-search .dsh-card-ui-input-host { flex: 1 1 auto; width: 100%; min-width: 0; padding-right: 30px; }
 .dsh-tavern-card-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
-.dsh-tavern-card-search-clear { position: absolute !important; right: 3px; z-index: 2; width: 24px !important; min-width: 24px !important; height: 24px !important; padding: 0 !important; color: var(--dsw-alias-label-tertiary) !important; }
+.dsh-tavern-card-search .dsh-tavern-card-search-clear { --dsh-ui-card-icon-size: 24px; --dsh-ui-card-button-ink: var(--dsh-ui-text-muted); position: absolute; right: 3px; z-index: 2; }
 .dsh-card-ui-input-host { width: 100%; min-width: 0; box-sizing: border-box; }
 /* DshUi.Input is one frame (its wrapper) around a bare input. The panels' shared input looks (.ap-ui input, the right
    panel pages' input) would draw a second box inside it; the id in :not() only lifts this rule above them. */
@@ -2251,20 +2251,32 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
 
 /* Native DSH UI adapter fallback & consistency polish */
 .dsh-card-ui-icon { flex-shrink: 0; display: inline-block; vertical-align: middle; }
-.dsh-card-ui-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; font: inherit; font-size: 12px; font-weight: 500; line-height: 1; border-radius: var(--dsw-radius-md, 8px); cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+.dsh-card-ui-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box;
+  font: inherit; font-size: var(--dsh-ui-fs-xs); font-weight: 500; line-height: 1;
+  border-radius: var(--dsh-ui-card-icon-radius, var(--dsw-radius-md, var(--dsh-ui-radius-md)));
+  cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
 .dsh-card-ui-btn.is-sm { min-height: 30px; padding: 0 10px; }
-.dsh-card-ui-btn.is-ghost { border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); }
-.dsh-card-ui-btn.is-ghost:hover:not(:disabled), .dsh-card-ui-btn.is-ghost[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-.dsh-card-ui-btn.is-outline { border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); }
-.dsh-card-ui-btn.is-outline:hover:not(:disabled), .dsh-card-ui-btn.is-outline[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-hover); border-color: var(--dsw-alias-border-l3); }
-.dsh-card-ui-btn.is-primary { border: 1px solid transparent; background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary)); color: var(--dsw-alias-label-primary-foreground, #fff); }
-.dsh-card-ui-btn.is-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-brand-primary)); }
-.dsh-card-ui-btn.is-danger { color: var(--dsw-alias-state-error-primary) !important; }
-.dsh-card-ui-btn.is-danger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent)) !important; }
-.dsh-card-ui-btn:disabled { opacity: .45; cursor: default; }
-.dsh-card-ui-icon-btn { width: 30px; min-width: 30px; height: 30px; padding: 0 !important; }
-.dsh-card-ui-icon-btn.is-active, .dsh-card-ui-icon-btn[aria-pressed="true"], .dsh-tavern-card-filter-btn.is-active { color: var(--dsw-alias-brand-primary, var(--dsh-tavern-accent)) !important; }
-.dsh-card-ui-icon-btn.is-active:not(:hover), .dsh-card-ui-icon-btn[aria-pressed="true"]:not(:hover), .dsh-tavern-card-filter-btn.is-active:not(:hover) { background: transparent !important; }
+.dsh-card-ui-btn.is-ghost { border: 1px solid transparent; background: transparent; color: var(--dsh-ui-card-button-ink, var(--dsh-ui-text-secondary)); }
+.dsh-card-ui-btn.is-ghost:is(:hover:not(:disabled), [aria-expanded="true"]) {
+  background: var(--dsh-ui-hover); color: var(--dsh-ui-card-button-ink, var(--dsh-ui-text));
+}
+.dsh-card-ui-btn.is-outline { border: 1px solid var(--dsh-ui-border); background: var(--dsh-ui-surface); color: var(--dsh-ui-card-button-ink, var(--dsh-ui-text)); }
+.dsh-card-ui-btn.is-outline:is(:hover:not(:disabled), [aria-expanded="true"]) { background: var(--dsh-ui-hover); border-color: var(--dsh-ui-border-strong); }
+.dsh-card-ui-btn.is-primary { border: 1px solid transparent; background: var(--dsw-alias-button-primary-fill, var(--dsh-ui-accent)); color: var(--dsh-ui-card-button-ink, var(--dsh-ui-on-accent)); }
+.dsh-card-ui-btn.is-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, var(--dsh-ui-accent)); }
+.dsh-card-ui-btn.is-danger { --dsh-ui-card-button-ink: var(--dsw-alias-state-error-primary, var(--dsh-ui-error)); }
+.dsh-card-ui-btn.is-danger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, var(--dsh-ui-error-soft)); }
+.dsh-card-ui-btn:disabled { opacity: var(--dsh-ui-disabled-opacity); cursor: default; }
+/* Variants supply dimensions here. A larger host touch target still wins through min-height. */
+.dsh-card-ui-btn.dsh-card-ui-icon-btn {
+  width: var(--dsh-ui-card-icon-width, var(--dsh-ui-card-icon-size, 30px));
+  min-width: var(--dsh-ui-card-icon-width, var(--dsh-ui-card-icon-size, 30px));
+  height: var(--dsh-ui-card-icon-size, 30px);
+  padding: 0;
+}
+.dsh-card-ui-icon-btn:is(.is-active, [aria-pressed="true"]), .dsh-tavern-card-filter-btn.is-active { --dsh-ui-card-button-ink: var(--dsh-ui-accent); }
 .dsh-card-ui-input { box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1)); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; }
 .dsh-card-ui-input:focus, .dsh-card-ui-input:focus-visible { outline: none; border-color: var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); }
 .dsh-card-ui-tag { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-interactive-bg-hover)); color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 500; line-height: 1; }
@@ -2282,8 +2294,6 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
 .dsh-card-ui-pill.is-excluded::before { content: "−"; margin-right: 1px; text-decoration: none; }
 .dsh-card-pill-star { color: var(--dsw-alias-state-warning-primary, #e59a24); }
 
-/* Native menu surface polish */
-.dsh-card-native-menu { border: 1px solid var(--dsw-alias-border-l2) !important; border-radius: 10px !important; background: var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1)) !important; box-shadow: var(--dsw-shadow-lv2, 0 10px 30px rgba(0,0,0,.22)) !important; -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter, blur(12px)); backdrop-filter: var(--dsw-menu-backdrop-filter, blur(12px)); padding: 4px !important; }
 .dsh-tavern-card-batch-sep { width: 1px; height: 16px; margin: 0 2px; background: var(--dsw-alias-border-l2); }
 
 /* 脚本按钮并入底部操作栏 .dsh-tavern-dock-actions，同排呈现且不垫实色底；弹出菜单通过 TopLayer（.ap-ui.ap-layer）浮层挂载到 body，避免被移动端横滑容器裁剪。 */
@@ -2300,7 +2310,7 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
 .dsh-tavern-card-filter { flex: 0 1 auto; min-width: 0; max-width: 40%; }
 .dsh-tavern-card-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-tavern-card-columns { flex: none; display: inline-flex; align-items: center; gap: 0; margin-right: 6px; }
-.dsh-tavern-card-columns .dsh-card-ui-icon-btn { width: 26px !important; min-width: 26px !important; }
+.dsh-tavern-card-columns .dsh-card-ui-icon-btn { --dsh-ui-card-icon-width: 26px; }
 .dsh-tavern-card-columns > output { min-width: 18px; line-height: 26px; font-size: 12px; font-weight: 500; text-align: center; color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
 .fork-inline-pop.dsh-tavern-card-filter-pop, .fork-inline-pop.dsh-tavern-card-tag-pop { min-width: 220px; max-width: min(280px, calc(100vw - 16px)); }
 .dsh-tavern-card-filter-pop button.fork-inline-option.dsh-tavern-card-filter-action:not(:disabled) { color: var(--dsw-alias-label-secondary); }
@@ -2313,7 +2323,7 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
 .dsh-tavern-card-tag-option { display: flex; align-items: center; gap: 6px; width: 100%; }
 .dsh-tavern-card-tag-option > span:last-child, .fork-inline-option > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dsh-tavern-card-tag-title { display: flex; align-items: center; gap: 4px; padding: 2px 6px 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; }
-.dsh-tavern-card-tag-back { width: 24px !important; min-width: 24px !important; height: 24px !important; }
+.dsh-tavern-card-tag-back { --dsh-ui-card-icon-size: 24px; }
 .dsh-tavern-card-tag-new { width: 100%; margin: 4px 0 2px; }
 .dsh-tavern-card-menu-tags { min-width: 200px; }
 .dsh-tavern-card-menu-label { flex: 1; }
@@ -2383,7 +2393,7 @@ body.dsh-tavern-picker-open [role="tooltip"][data-portal] { z-index: var(--fk-z-
   .dsh-tavern-card-org-wrap { margin: 4px 10px 8px; gap: 6px; }
   .dsh-tavern-card-picker .dsh-tavern-card-org-wrap { margin: 0 0 8px; }
   .dsh-tavern-card-organization { gap: 4px; }
-  .dsh-card-ui-icon-btn { width: 34px; min-width: 34px; height: 34px; }
+  :where(.dsh-card-ui-icon-btn) { --dsh-ui-card-icon-size: 34px; }
   .dsh-tavern-card-filter .dsh-tavern-card-filter-label { max-width: 6em; }
   .dsh-tavern-card-picker.is-gallery { width: 100%; max-height: calc(100dvh - 20px); padding: 14px 12px 12px; }
   .dsh-tavern-card-picker-scroll { margin: 0 -12px -12px; padding: 4px 12px 14px; }
@@ -3773,8 +3783,8 @@ html[data-dsh-native-edge-to-edge] [data-mobile-nav="frame"] .dsh-tavern-immersi
 }
 button.dsh-tavern-immersive-wake::before {
   content: attr(aria-label);
-  --halo: var(--fork-surface, var(--dsh-ui-bg, Canvas));
-  text-shadow: 0 0 3px var(--halo), 0 0 7px var(--halo);
+  --dsh-ui-wake-halo: var(--fork-surface, var(--dsh-ui-bg, Canvas));
+  text-shadow: 0 0 3px var(--dsh-ui-wake-halo), 0 0 7px var(--dsh-ui-wake-halo);
   opacity: 0;
 }
 button.dsh-tavern-immersive-wake:is([data-hint], :focus-visible)::before { opacity: .9; }
@@ -6360,8 +6370,8 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 .dsh-tavern-start {
   box-sizing: border-box; width: 100%; min-height: 0; overflow: auto;
   padding: 14px 16px 24px; color: var(--dsh-ui-text); scrollbar-width: thin;
-  --start-rule: color-mix(in srgb, var(--dsh-ui-border) 74%, transparent);
-  --start-paper: color-mix(in srgb, var(--dsh-ui-surface-raised) 72%, transparent);
+  --dsh-ui-start-rule: color-mix(in srgb, var(--dsh-ui-border) 74%, transparent);
+  --dsh-ui-start-surface: color-mix(in srgb, var(--dsh-ui-surface-raised) 72%, transparent);
 }
 .dsh-tavern-start-find { display: block; position: relative; margin-bottom: 14px; }
 .dsh-tavern-start-find svg {
@@ -6370,8 +6380,8 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 }
 .dsh-tavern-start-find .dsh-tavern-start-search {
   display: block; box-sizing: border-box; width: 100%; height: 40px; margin: 0; padding: 0 12px; padding-inline-start: 39px;
-  font: inherit; font-size: 14px; border: 1px solid var(--start-rule); border-radius: 12px;
-  color: inherit; background: var(--start-paper); appearance: none;
+  font: inherit; font-size: 14px; border: 1px solid var(--dsh-ui-start-rule); border-radius: 12px;
+  color: inherit; background: var(--dsh-ui-start-surface); appearance: none;
 }
 .dsh-tavern-start-search::placeholder { color: var(--dsh-ui-text-secondary); }
 .dsh-tavern-start-find .dsh-tavern-start-search:focus {
@@ -6382,12 +6392,12 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   display: flex; gap: 12px; align-items: center; margin: 0 0 8px;
   font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: .04em; overflow-wrap: anywhere;
 }
-.dsh-tavern-start h3::after { content: ""; flex: 1; height: 1px; background: var(--start-rule); }
+.dsh-tavern-start h3::after { content: ""; flex: 1; height: 1px; background: var(--dsh-ui-start-rule); }
 .dsh-tavern-start-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 64px), 1fr)); gap: 4px;
 }
 .dsh-tavern-start-card {
-  --tone: var(--dsh-tavern-accent);
+  --dsh-ui-start-accent: var(--dsh-tavern-accent);
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   box-sizing: border-box; padding: 6px 2px; min-width: 0; min-height: 44px; appearance: none;
   font: inherit; font-size: 13px; line-height: 1.4; color: inherit; text-align: center; overflow-wrap: anywhere;
@@ -6395,7 +6405,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   transition: background-color 140ms ease;
 }
 .dsh-tavern-start-icon {
-  position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; color: color-mix(in srgb, var(--tone) 78%, var(--dsh-ui-text));
+  position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; color: color-mix(in srgb, var(--dsh-ui-start-accent) 78%, var(--dsh-ui-text));
 }
 .dsh-tavern-start-icon svg { width: 21px; height: 21px; }
 .dsh-tavern-start-label { position: relative; min-width: 0; max-width: 100%; }
@@ -6409,20 +6419,20 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 .dsh-tavern-start [data-layout="session"] .dsh-tavern-start-card {
   position: relative; isolation: isolate; overflow: hidden; align-items: flex-start; justify-content: center; text-align: start;
   padding: 12px 14px; min-height: 78px; font-size: 14px; font-weight: 600; border-radius: 14px;
-  background: linear-gradient(110deg, color-mix(in srgb, var(--tone) 10%, transparent), color-mix(in srgb, var(--tone) 21%, transparent));
+  background: linear-gradient(110deg, color-mix(in srgb, var(--dsh-ui-start-accent) 10%, transparent), color-mix(in srgb, var(--dsh-ui-start-accent) 21%, transparent));
 }
-.dsh-tavern-start [data-start-id="dsh-tavern:conversation-settings"] { --tone: #528882; }
+.dsh-tavern-start [data-start-id="dsh-tavern:conversation-settings"] { --dsh-ui-start-accent: #528882; }
 .dsh-tavern-start-landscape {
   position: absolute; z-index: -1; right: 0; bottom: 0; height: auto; width: min(70%, 121px);
-  color: var(--tone); pointer-events: none; mask-image: linear-gradient(to right, transparent 8%, black 60%);
+  color: var(--dsh-ui-start-accent); pointer-events: none; mask-image: linear-gradient(to right, transparent 8%, black 60%);
 }
 .dsh-tavern-start [data-layout="library"] .dsh-tavern-start-icon {
-  width: 40px; height: 40px; border-radius: 14px; background: color-mix(in srgb, var(--tone) 13%, transparent);
+  width: 40px; height: 40px; border-radius: 14px; background: color-mix(in srgb, var(--dsh-ui-start-accent) 13%, transparent);
 }
 .dsh-tavern-start [data-layout="library"] svg { width: 23px; height: 23px; }
-.dsh-tavern-start [data-start-id="dsh-tavern:worldbooks"] { --tone: #408881; }
-.dsh-tavern-start [data-start-id="dsh-tavern:presets"] { --tone: #8570ad; }
-.dsh-tavern-start [data-start-id="dsh-tavern:player-personas"] { --tone: #b78338; }
+.dsh-tavern-start [data-start-id="dsh-tavern:worldbooks"] { --dsh-ui-start-accent: #408881; }
+.dsh-tavern-start [data-start-id="dsh-tavern:presets"] { --dsh-ui-start-accent: #8570ad; }
+.dsh-tavern-start [data-start-id="dsh-tavern:player-personas"] { --dsh-ui-start-accent: #b78338; }
 .dsh-tavern-start [data-layout="materials"] .dsh-tavern-start-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 53px), 1fr)); gap: 2px;
 }
@@ -6431,7 +6441,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 .dsh-tavern-start [data-layout="tools"] .dsh-tavern-start-grid,
 .dsh-tavern-start [data-layout="list"] .dsh-tavern-start-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 0 6px;
-  padding: 3px; background: var(--start-paper); border-radius: 14px; border: 1px solid var(--start-rule);
+  padding: 3px; background: var(--dsh-ui-start-surface); border-radius: 14px; border: 1px solid var(--dsh-ui-start-rule);
 }
 .dsh-tavern-start [data-layout="tools"] .dsh-tavern-start-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr)); gap: 0;
@@ -6456,7 +6466,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   [data-sidebar-right-panel] [data-dockkit-pane] > :has(> [data-dsh-phone-dock]),
   [data-sidebar-right-panel] [data-dsh-phone-dock] { order: 10; flex: none; }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock] {
-    --tab-edge: clamp(44px, 12.5vw, 48px);
+    --dsh-ui-tab-edge: clamp(44px, 12.5vw, 48px);
     display: flex; align-items: center; flex-wrap: nowrap; box-sizing: border-box;
     height: 56px !important; min-height: 56px; margin: 0 !important; gap: 0 !important; padding: 4px !important;
     position: relative; overflow: visible !important;
@@ -6467,7 +6477,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock] :is([data-sidebar-right-toggle], [data-dsh-dock-action]) {
     display: inline-flex !important; flex-direction: column; flex: none; align-items: center; justify-content: center; gap: 3px !important;
-    box-sizing: border-box; width: var(--tab-edge) !important; min-width: 0 !important; height: 48px !important;
+    box-sizing: border-box; width: var(--dsh-ui-tab-edge) !important; min-width: 0 !important; height: 48px !important;
     padding: 0 !important; margin: 0; border: 0; background: transparent !important; color: var(--dsw-alias-label-primary);
     font: 500 12px/15px var(--dsh-tavern-font-sans, sans-serif) !important; cursor: pointer; touch-action: manipulation;
   }
@@ -6477,18 +6487,18 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   [data-dsh-phone-dock] [data-sidebar-right-toggle]::after { content: attr(data-dsh-dock-label); }
   [data-dsh-phone-dock] :is([data-sidebar-right-toggle], [data-dsh-dock-action])::before {
     content: ""; flex: none; width: 20px; height: 20px; background: currentColor;
-    mask: var(--dock-icon) center / contain no-repeat;
-    -webkit-mask: var(--dock-icon) center / contain no-repeat;
+    mask: var(--dsh-ui-dock-icon) center / contain no-repeat;
+    -webkit-mask: var(--dsh-ui-dock-icon) center / contain no-repeat;
   }
   [data-dsh-phone-dock] [data-sidebar-right-toggle] {
-    --dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M10 5l-7 7 7 7M3 12h18'/%3E%3C/svg%3E");
+    --dsh-ui-dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M10 5l-7 7 7 7M3 12h18'/%3E%3C/svg%3E");
   }
   [data-dsh-dock-action] {
-    --dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath stroke='black' stroke-width='2.2' stroke-linecap='round' d='M4 12h16M12 4v16'/%3E%3C/svg%3E");
+    --dsh-ui-dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath stroke='black' stroke-width='2.2' stroke-linecap='round' d='M4 12h16M12 4v16'/%3E%3C/svg%3E");
   }
   [data-dsh-dock-action="cancel"]::before { transform: rotate(45deg); }
   [data-dsh-dock-action="search"] {
-    --dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' d='M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6'/%3E%3C/svg%3E");
+    --dsh-ui-dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' d='M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6'/%3E%3C/svg%3E");
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip][data-dsh-phone-dock]
     :is([data-sidebar-right-toggle] svg, [data-sidebar-right-mode], [data-dockkit-strip-fill], [data-dockkit-split-control],
@@ -7312,20 +7322,20 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
    a control. On a single-line mobile card the caption also replaces the input
    area; keep multiline and desktop drafts untouched. */
 [data-composer-card]:has(> .dsh-tavern-send-trace) {
-  --dsh-send-underlay: dsh-send-underlay-out 120ms 110ms ease-out forwards;
+  --dsh-motion-send-underlay: dsh-send-underlay-out 120ms 110ms ease-out forwards;
 }
 /* Mouse traces mount after the reveal delay. */
 .dsh-tavern-send-trace.is-mouse { animation-delay: 0s; }
 [data-composer-card]:has(> .dsh-tavern-send-trace.is-mouse) {
-  --dsh-send-underlay: dsh-send-underlay-out 120ms ease-out forwards;
+  --dsh-motion-send-underlay: dsh-send-underlay-out 120ms ease-out forwards;
 }
 [data-composer-card]:has(> .dsh-tavern-send-trace.is-fired) {
-  --dsh-send-underlay: dsh-send-underlay-in 180ms 440ms ease-in both;
+  --dsh-motion-send-underlay: dsh-send-underlay-in 180ms 440ms ease-in both;
 }
 [data-composer-card]:has(> .dsh-tavern-send-trace) > [class*="_row"] > :is([class*="_tools"], [class*="_trailing"]),
 [data-composer-card]:has(> .dsh-tavern-send-trace) > button[data-dsh-send-hold-ready],
 html.dsh-tavern-coarse-play [data-composer-card]:not([data-mobile-multiline="true"]):has(> .dsh-tavern-send-trace) > :is([data-input-scroll], [class*="_scroll"]) {
-  animation: var(--dsh-send-underlay);
+  animation: var(--dsh-motion-send-underlay);
 }
 @keyframes dsh-send-underlay-out { to { opacity: 0; } }
 @keyframes dsh-send-underlay-in { from { opacity: 0; } }
@@ -9053,7 +9063,7 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
 body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][aria-modal="true"]:has(> .dsh-settings-dock) {
   display: flex !important;
   flex-direction: column !important;
-  --dsh-settings-active: color-mix(in srgb, var(--dsh-ui-accent) 72%, var(--dsh-ui-text));
+  --dsh-ui-settings-active: color-mix(in srgb, var(--dsh-ui-accent) 72%, var(--dsh-ui-text));
 }
 body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][aria-modal="true"]:has(> .dsh-settings-dock):has(> nav) > :is(nav[class*="_nav"], [class*="_header"], [class*="_navTitle"]) {
   display: none !important;
@@ -9112,7 +9122,7 @@ body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][ari
   cursor: pointer;
   touch-action: manipulation;
 }
-.dsh-settings-heading > button { min-width: 44px; font-size: 15px; font-weight: 550; color: var(--dsh-settings-active); }
+.dsh-settings-heading > button { min-width: 44px; font-size: 15px; font-weight: 550; color: var(--dsh-ui-settings-active); }
 .dsh-settings-heading > button:disabled { opacity: .45; }
 .dsh-settings-dock {
   display: flex;
@@ -9138,7 +9148,7 @@ body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][ari
   text-overflow: ellipsis;
 }
 :is(.dsh-settings-dock, .dsh-settings-grid) > button:is([aria-current="page"], [aria-pressed="true"]) {
-  color: var(--dsh-settings-active);
+  color: var(--dsh-ui-settings-active);
   background: var(--dsh-ui-accent-soft);
   font-weight: 600;
 }
@@ -9194,7 +9204,7 @@ body.dsh-tavern-shell-active [data-shortcut-modal="settings"][role="dialog"][ari
   font-size: 11px;
   line-height: 16px;
   color: var(--dsh-ui-on-accent);
-  background: var(--dsh-settings-active);
+  background: var(--dsh-ui-settings-active);
 }
 @media (max-width: 359px) {
   .dsh-settings-grid > button { font-size: 12px; }

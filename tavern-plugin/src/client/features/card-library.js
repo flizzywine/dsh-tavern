@@ -65,7 +65,7 @@ function CardImportMenu({ disabled, pickFile, openAddress }) {
     const toggle = () => { if (!popup.open) setTyping(false); popup.setOpen(!popup.open); };
     return h("span", { className: "fork-inline-anchor", ref: popup.root, onKeyDown: popup.keys },
         dshCardIconButton({ ref: popup.trigger, icon: dshCardIcon("download", 15), label, disabled, "aria-haspopup": "menu", "aria-expanded": popup.open, onClick: toggle }),
-        popup.open ? popup.layer({ className: "fork-inline-pop dsh-tavern-card-import-pop dsh-card-native-menu", role: "menu", "aria-label": label, onKeyDown: typing ? undefined : inlineMenuKeys },
+        popup.open ? popup.layer({ className: "fork-inline-pop dsh-tavern-card-import-pop", role: "menu", "aria-label": label, onKeyDown: typing ? undefined : inlineMenuKeys },
             h("button", { type: "button", role: "menuitem", className: "fork-inline-option dsh-tavern-card-import-file", onClick: () => { popup.close(false); pickFile(); } }, dshCardIcon("folder", 15), (globalThis.__dshTavernT?.("cardLibrary.c0d0b19b") ?? "选择本地文件…")),
             typing ? h("div", { className: "dsh-tavern-card-import-url" },
                 dshCardInput({ type: "url", "aria-label": (globalThis.__dshTavernT?.("cardLibrary.422e77ce") ?? "卡片网址"), placeholder: (globalThis.__dshTavernT?.("cardLibrary.4c468e71") ?? "粘贴卡片网址"), value: address, onChange: event => setAddress(event.target.value), spellCheck: false, autoFocus: true,

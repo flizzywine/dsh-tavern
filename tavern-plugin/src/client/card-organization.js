@@ -460,11 +460,11 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
           h('div', { className: 'dsh-tavern-card-org-controls' },
             h('span', { className: 'fork-inline-anchor dsh-tavern-card-filter', ref: filterPop.root, onKeyDown: filterPop.keys },
               active ? filterTrigger : dshCardTooltip(filterByLabel + '：' + filterLabel, filterTrigger),
-              filterPop.open ? filterPop.layer({ className: 'fork-inline-pop dsh-tavern-card-filter-pop dsh-card-native-menu', role: 'menu', 'aria-label': filterByLabel, onKeyDown: inlineMenuKeys },
+              filterPop.open ? filterPop.layer({ className: 'fork-inline-pop dsh-tavern-card-filter-pop', role: 'menu', 'aria-label': filterByLabel, onKeyDown: inlineMenuKeys },
                 ...filterRows()) : null),
             scripts ? null : h('span', { className: 'fork-inline-anchor', ref: sortPop.root, onKeyDown: sortPop.keys },
               sortTrigger,
-              sortPop.open ? sortPop.layer({ className: 'fork-inline-pop dsh-card-native-menu', role: 'menu', 'aria-label': (globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"), onKeyDown: inlineMenuKeys },
+              sortPop.open ? sortPop.layer({ className: 'fork-inline-pop', role: 'menu', 'aria-label': (globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"), onKeyDown: inlineMenuKeys },
                 // The current order shows its direction; picking it again turns the direction (the menu stays open).
                 TAVERN_CARD_SORTS.map(item => {
                   const current = sort === item.value;
@@ -522,7 +522,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
           onClick: () => batchTagPop.setOpen(!batchTagPop.open),
           onKeyDown: event => { if (event.key === 'ArrowDown' && !batchTagPop.open) { event.preventDefault(); batchTagPop.setOpen(true); } }
         }, (globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签"), dshCardIcon('chevDown', 13)),
-        batchTagPop.open ? batchTagPop.layer({ className: 'fork-inline-pop dsh-tavern-card-tag-pop dsh-card-native-menu', role: 'menu', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.13616d32") ?? "所选人物卡的标签"), onKeyDown: inlineMenuKeys },
+        batchTagPop.open ? batchTagPop.layer({ className: 'fork-inline-pop dsh-tavern-card-tag-pop', role: 'menu', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.13616d32") ?? "所选人物卡的标签"), onKeyDown: inlineMenuKeys },
           h(TavernCardTagChecklist, { tags, state, disabled,
             onToggle: (tag, on) => submit({ action: 'cards', paths: batch.paths, [on ? 'addTags' : 'removeTags']: [tag] }),
             onCreate: name => createAndTag(batch.paths, name) })) : null),
