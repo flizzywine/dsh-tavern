@@ -354,7 +354,7 @@ export function mountCard(container, initial) {
         JSON.stringify([prevItem.labels, prevItem.pins]) === JSON.stringify([block.item.labels, block.item.pins])
       if (prevIdentity === identity && sameDesign && sameFields && sameProps && prevImage === block.image?.src && prevEffect === effect &&
           prevPlacement === block.item.placement && prevOrnament === block.item.ornament &&
-          prevSlot === slot && prevDark === dark && prevMode === readingMode && prevPlain === plain) {
+          prevSlot === slot && (prevDark === dark || propHandle?.themeIndependent) && prevMode === readingMode && prevPlain === plain) {
         return
       }
       draw()

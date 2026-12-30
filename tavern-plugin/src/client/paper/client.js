@@ -14,6 +14,7 @@ import {
   matches
 } from '../../../lib/paper-theater/contract.js'
 import { renderPreviewDocument } from './mount.js'
+import { templateThumb } from './thumbnails.js'
 import { createRenderer } from './render.js'
 import { createWidgetStudio } from './widget-studio.js'
 
@@ -323,9 +324,15 @@ export function createPaperWeb(deps) {
   }
 
   function Thumb({ item, large = false, onClick }) {
-    const src = makeItemThumb(item)
+    const cover = makeItemThumb(item)
+    const [failed, setFailed] = React.useState('')
+    const src = cover && cover !== failed ? cover : templateThumb(item?.template)
     const cls = large ? 'pt-mgr-thumb pt-mgr-thumb-lg' : 'pt-mgr-thumb'
-    const inner = src ? h('img', { src, alt: item?.name || '' }) : shortTemplateLabel(item) || '＋'
+    const inner = src ? h('img', {
+      src, alt: item?.name || '', decoding: 'async',
+      style: src !== cover ? { objectFit: 'contain' } : undefined,
+      onError: src === cover ? () => setFailed(cover) : undefined
+    }) : shortTemplateLabel(item) || '＋'
     if (onClick) {
       return h('button', { type: 'button', className: cls, 'aria-label': '预览' + (item?.name || ''), onClick }, inner)
     }

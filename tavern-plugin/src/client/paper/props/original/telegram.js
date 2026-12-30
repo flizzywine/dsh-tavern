@@ -3,7 +3,7 @@ import { motionPreference } from './motion.js'
 /* DSH Tavern · 纸上剧场 / III   雾港密电
    Original offline drawing. The printed form and the two sides of the seal are
    reusable plates. The message itself is a single ordinary DOM text node. */
-export function create(host, { prepared, block, progress, skin }) {
+export function create(host, { frames = globalThis, prepared, block, progress, skin }) {
   const fields = block.fields
 
   const { sin, cos, abs, hypot, exp, min, max, floor, ceil, round, sqrt, pow, PI } = Math,
@@ -1162,7 +1162,7 @@ export function create(host, { prepared, block, progress, skin }) {
       this.settle()
     }
     disconnectedCallback() {
-      cancelAnimationFrame(this.idle)
+      frames.cancelAnimationFrame(this.idle)
       this.dropCapture()
       this.motion.removeEventListener?.('change', this.reduce)
       this.observer?.disconnect()
@@ -1200,8 +1200,8 @@ export function create(host, { prepared, block, progress, skin }) {
       let f = clamp((dx + min(0.19 * d.width, max(0, dy) * 0.48)) / (d.width * 0.96))
       d.peak = max(f, d.peak)
       this.p = F * f
-      cancelAnimationFrame(this.idle)
-      this.idle = requestAnimationFrame(() => this.paint())
+      frames.cancelAnimationFrame(this.idle)
+      this.idle = frames.requestAnimationFrame(() => this.paint())
     }
     up(e) {
       const d = this.drag
@@ -1218,7 +1218,7 @@ export function create(host, { prepared, block, progress, skin }) {
       if (d && this.grip.hasPointerCapture(d.id)) this.grip.releasePointerCapture(d.id)
     }
     go(v) {
-      cancelAnimationFrame(this.idle)
+      frames.cancelAnimationFrame(this.idle)
       this.goal = v
       progress.set(v ? 'revealed' : '')
       this.words.setAttribute('aria-hidden', 'true')
@@ -1240,12 +1240,12 @@ export function create(host, { prepared, block, progress, skin }) {
         let q = t < 0.2 ? (t * t) / 0.32 : t > 0.8 ? 1 - ((1 - t) * (1 - t)) / 0.32 : (t - 0.1) / 0.8
         this.p = lerp(from, v, q)
         this.paint()
-        this.idle = requestAnimationFrame(step)
+        this.idle = frames.requestAnimationFrame(step)
       }
-      this.idle = requestAnimationFrame(step)
+      this.idle = frames.requestAnimationFrame(step)
     }
     settle() {
-      cancelAnimationFrame(this.idle)
+      frames.cancelAnimationFrame(this.idle)
       this.p = this.goal
       this.paint()
       this.wrap.classList.remove('moving')

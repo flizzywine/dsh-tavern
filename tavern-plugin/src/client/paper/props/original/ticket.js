@@ -3,7 +3,7 @@ import { motionPreference } from './motion.js'
 /* DSH Tavern · 纸上剧场 / 02  雾港夜航渡轮票
    Original penwork, engine turning, paper and tear renderer. No dependencies.
    All printing plates are shared; perforation, gesture and timing are per ticket. */
-export function create(host, { prepared, block, progress, skin }) {
+export function create(host, { frames = globalThis, prepared, block, progress, skin }) {
   const fields = block.fields
 
   const W = 1024,
@@ -1154,26 +1154,29 @@ export function create(host, { prepared, block, progress, skin }) {
         this.observer = new ResizeObserver(this.resize)
         this.observer.observe(this.cv)
       } else window.addEventListener('resize', this.resize)
-      this.resize()
+      this.resize(false)
       this.settle(this.goal)
     }
     disconnectedCallback() {
       this.observer?.disconnect()
       window.removeEventListener('resize', this.resize)
       this.mq.removeEventListener?.('change', this.reduce)
-      cancelAnimationFrame(this.frame)
+      frames.cancelAnimationFrame(this.frame)
+      frames.cancelAnimationFrame(this.dragFrame)
+      this.cv.width = 1
       this.ptr = null
       this.anim = null
       this.dropBuffer()
     }
-    resize() {
+    resize(redraw = true) {
       let w = this.cv.getBoundingClientRect().width,
         r = max(1, min(2, Math.ceil(((w * (window.devicePixelRatio || 1)) / VW) * 4) / 4))
       if (this.ratio !== r) {
         this.ratio = r
         this.cv.width = round(VW * r)
         this.cv.height = round(VH * r)
-        this.draw()
+        this.dropBuffer()
+        if (redraw) this.draw()
       }
     }
     dropBuffer() {
@@ -1199,7 +1202,7 @@ export function create(host, { prepared, block, progress, skin }) {
       if (p.dist <= 4 || this.mq.matches) return
       this.time = min(1, (p.dist - 4) / p.travel)
       if (!this.dragFrame) {
-        this.dragFrame = requestAnimationFrame(() => {
+        this.dragFrame = frames.requestAnimationFrame(() => {
           this.dragFrame = 0
           if (this.ptr) this.draw()
         })
@@ -1225,7 +1228,7 @@ export function create(host, { prepared, block, progress, skin }) {
       this.go(this.goal === 2 ? 0 : 2)
     }
     go(dest) {
-      cancelAnimationFrame(this.frame)
+      frames.cancelAnimationFrame(this.frame)
       this.goal = dest
       progress.set(dest === 2 ? 'checked' : '')
       this.live.textContent = ''
@@ -1240,7 +1243,7 @@ export function create(host, { prepared, block, progress, skin }) {
         at: performance.now(),
         duration: max(125, abs(dest - this.time) * (dest ? 816 : 525)),
       }
-      this.frame = requestAnimationFrame(this.tick)
+      this.frame = frames.requestAnimationFrame(this.tick)
     }
     tick(now) {
       if (!this.anim) return
@@ -1253,10 +1256,10 @@ export function create(host, { prepared, block, progress, skin }) {
       let phase = a.from === 0 || a.from === 2 ? mix(u, u * u * (3 - 2 * u), 0.36) : u * (1.08 - 0.08 * u)
       this.time = mix(a.from, this.goal, phase)
       this.draw()
-      this.frame = requestAnimationFrame(this.tick)
+      this.frame = frames.requestAnimationFrame(this.tick)
     }
     settle(dest) {
-      cancelAnimationFrame(this.frame)
+      frames.cancelAnimationFrame(this.frame)
       this.anim = null
       this.time = this.goal = dest
       this.draw()
@@ -1296,9 +1299,10 @@ export function create(host, { prepared, block, progress, skin }) {
       let bending = t > 0 && t < 1.34
       if (bending) {
         if (!this.buf) {
-          this.buf = sheet(BW, BH, 1.5)
+          const scale = min(1.5, r)
+          this.buf = sheet(BW, BH, scale)
           this.bg = this.buf.getContext('2d')
-          this.bg.scale(1.5, 1.5)
+          this.bg.scale(scale, scale)
         }
         curled(this.bg, stub, t, d)
       }

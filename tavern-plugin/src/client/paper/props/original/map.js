@@ -6,7 +6,7 @@ import { parsePins } from '../map.js'
    Study reference: Paperlab (Noor Mtir, 2026, Apache-2.0, 8e55b689),
    fold curvature and crease memory. No upstream modules, images or runtime.
    Sheet coordinates are also the coordinates of the red-ink marginalia. */
-export function create(host, { prepared, block, progress, skin }) {
+export function create(host, { frames = globalThis, prepared, block, progress, skin }) {
   const fields = block.fields
 
   const { PI, sin, cos, abs, min, max, round, floor, sqrt, hypot, exp, atan2 } = Math,
@@ -1751,8 +1751,8 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       window.removeEventListener('resize', this.resize)
       window.removeEventListener('beforeprint', this.before)
       window.removeEventListener('afterprint', this.after)
-      cancelAnimationFrame(this.raf)
-      cancelAnimationFrame(this.anim)
+      frames.cancelAnimationFrame(this.raf)
+      frames.cancelAnimationFrame(this.anim)
       this.raf = this.anim = 0
       this.points.clear()
       this.drag = null
@@ -1773,7 +1773,7 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
     }
     queue() {
       if (!this.raf)
-        this.raf = requestAnimationFrame(() => {
+        this.raf = frames.requestAnimationFrame(() => {
           this.raf = 0
           this.paint()
         })
@@ -1960,7 +1960,7 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       if (!this.anim && this.p < 3) this.go(min(3, floor(this.p) + 1), focus)
     }
     go(dest, focus = false) {
-      cancelAnimationFrame(this.anim)
+      frames.cancelAnimationFrame(this.anim)
       this.anim = 0
       this.goal = dest
       this.dismiss()
@@ -1997,9 +1997,9 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
         let f = dist > 1 ? ease(a) * dist : ease(a)
         this.p = dist > 1 ? from + Math.sign(dest - from) * f : lerp(from, dest, f)
         this.paint()
-        this.anim = requestAnimationFrame(tick)
+        this.anim = frames.requestAnimationFrame(tick)
       }
-      this.anim = requestAnimationFrame(tick)
+      this.anim = frames.requestAnimationFrame(tick)
     }
     dismiss(focus = false) {
       let i = this.active

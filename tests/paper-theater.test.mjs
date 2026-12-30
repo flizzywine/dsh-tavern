@@ -379,6 +379,68 @@ test('可见插图共享动效偏好，最后一张离屏释放监听，销毁�
   assert.deepEqual(steps, [[0, 0], [1, 2], [1, 0], [1, 2], [1, 1], [0, 0]])
 })
 
+test('移动票根共用印版，拖动、离屏暂停、换主题与卸载保持独立', browser, async t => {
+  const { chromium } = await import('playwright')
+  const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => instance.close())
+  const page = await instance.newPage({
+    viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3
+  })
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  const bundle = await build({
+    define: await paperWorkerDefine(build),
+    entryPoints: ['tavern-plugin/src/client/paper/mount.js'],
+    bundle: true, platform: 'browser', format: 'iife', globalName: 'paper', write: false
+  })
+  await page.setContent('<meta name="viewport" content="width=device-width"><main></main><div style="height:2000px"></div>')
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  await page.evaluate(() => {
+    window.jobs = window.closedPlates = 0
+    window.Worker = class extends Worker {
+      constructor(...args) { super(...args); jobs++ }
+    }
+    const close = ImageBitmap.prototype.close
+    ImageBitmap.prototype.close = function () { closedPlates++; close.call(this) }
+    window.block = { item: { template: 'ticket' }, fields: ['雾港', '白鹭岛', '17:00', '潮退之时'], raw: '票' }
+    window.handles = [0, 1].map(() => {
+      const host = document.createElement('div')
+      document.querySelector('main').append(host)
+      return paper.mountCard(host, { block })
+    })
+  })
+  const tabs = page.locator('.pt-ticket .tab')
+  await tabs.last().waitFor()
+  const box = await tabs.first().boundingBox()
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, dx) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 }]
+  })
+  await touch('touchStart', 0)
+  await touch('touchMove', 26)
+  await touch('touchEnd')
+  await page.evaluate(() => {
+    scrollTo(0, document.querySelector('.pt-ticket').getBoundingClientRect().bottom + 50)
+    handles.forEach(handle => handle.update({ block, dark: true }))
+  })
+  // 超过撕票动画时长，但仍在预加载范围内。返回才应提交最后一帧。
+  await page.waitForTimeout(1800)
+  assert.equal(await page.locator('figure.torn').count(), 0)
+  await page.evaluate(() => scrollTo(0, 0))
+  await page.locator('figure.torn').waitFor()
+  assert.equal(await tabs.last().getAttribute('aria-label'), '撕下右侧票根')
+  assert.deepEqual(await page.evaluate(() => {
+    handles[0].dispose()
+    return [jobs, closedPlates]
+  }), [1, 0])
+  await tabs.last().click()
+  await page.locator('figure.torn').waitFor()
+  assert.equal(await page.evaluate(() => { handles[1].dispose(); return closedPlates }), 3)
+  assert.deepEqual(errors, [])
+})
+
 test('不同信件独立显示和恢复，短篇手记不会读到另一篇的内容', browser, async t => {
   const { chromium } = await import('playwright')
   const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
@@ -686,30 +748,32 @@ async function openPaperManager(t) {
     return route.fulfill({ contentType: media.mime, body: media.bytes })
   })
   await page.goto('http://mgr.test/')
-  await page.addStyleTag({ content: css })
-  await page.addScriptTag({ content: reactJs + '\n' + bundle.outputFiles[0].text })
+  async function openManager() {
+    await page.addStyleTag({ content: css })
+    await page.addScriptTag({ content: reactJs + '\n' + bundle.outputFiles[0].text })
 
-  await page.evaluate(() => {
-    const React = modules.react
-    const createRoot = modules['react-dom/client'].createRoot
-    function LargeModal({ open, title, subtitle, className, onClose, children }) {
-      if (!open) return null
-      return React.createElement('div', { className: 'modal ' + (className || '') },
-        React.createElement('div', { className: 'fork-modal-body' }, children))
-    }
-    window.web = paperClientMod.createPaperWeb({
-      React,
-      rpc: (m, a, s) => window.__paperRpc(m, a, s),
-      LargeModal,
-      useSessionCardField: (_, field) => field === 'path' ? 'cards/雾港.json' : '雾港',
-      subscribePackChanges: () => () => {},
-      loadScript: () => Promise.resolve(),
-      loadPixi: () => Promise.reject(new Error('skip')),
-      createRoot
+    await page.evaluate(() => {
+      const React = modules.react
+      const createRoot = modules['react-dom/client'].createRoot
+      function LargeModal({ open, title, subtitle, className, onClose, children }) {
+        if (!open) return null
+        return React.createElement('div', { className: 'modal ' + (className || '') },
+          React.createElement('div', { className: 'fork-modal-body' }, children))
+      }
+      window.web = paperClientMod.createPaperWeb({
+        React,
+        rpc: (m, a, s) => window.__paperRpc(m, a, s),
+        LargeModal,
+        useSessionCardField: (_, field) => field === 'path' ? 'cards/雾港.json' : '雾港',
+        subscribePackChanges: () => () => {},
+        loadScript: () => Promise.resolve(),
+        loadPixi: () => Promise.reject(new Error('skip')),
+        createRoot
+      })
+      window.web.manage('s1')
     })
-    window.web.manage('s1')
-  })
-
+  }
+  await openManager()
   await page.getByText('启用纸上剧场').waitFor()
   return { page, service }
 }
@@ -762,6 +826,31 @@ test('Web 四页管理界面支持主页、包页、新建组件、改词保别�
   assert.equal(await page.getByRole('button', { name: '打开雾港手记' }).count(), 1)
   await page.getByText('雾港手记').click()
   await page.locator('strong', { hasText: '火漆信封' }).waitFor()
+  async function checkThumbnails(category, count) {
+    await page.getByRole('button', { name: category, exact: true }).click()
+    const images = page.locator('.pt-mgr-thumb-lg img')
+    assert.equal(await images.count(), count, category)
+    await images.evaluateAll(list => Promise.all(list.map(img => img.decode())))
+  }
+  await page.setViewportSize({ width: 320, height: 860 })
+  await checkThumbnails('互动卡片', 6)
+  const cover = page.locator('.pt-mgr-thumb-lg img:not([src^="data:"])')
+  const original = await cover.getAttribute('src')
+  await cover.dispatchEvent('error')
+  await page.waitForFunction(() => document.querySelectorAll('.pt-mgr-thumb-lg img[src^="data:"]').length === 6)
+  await checkThumbnails('排版组件', 3)
+  await page.setViewportSize({ width: 390, height: 860 })
+  await page.reload()
+  await openManager()
+  await page.getByText('雾港手记').click()
+  await checkThumbnails('互动卡片', 6)
+  assert.equal(await cover.getAttribute('src'), original)
+  await checkThumbnails('排版组件', 3)
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.setViewportSize({ width: 680, height: 860 })
+  await page.getByText('基础组件', { exact: true }).click()
+  await checkThumbnails('互动卡片', 8)
+  await checkThumbnails('排版组件', 3)
   await page.getByRole('button', { name: '返回' }).click()
   await page.getByText('＋ 新建组件').click()
   await page.getByPlaceholder('例如 港口密函').fill('港口密函')

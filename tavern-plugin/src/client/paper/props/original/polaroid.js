@@ -4,7 +4,7 @@ import { drawCoverImage } from '../surface.js'
 /* DSH Tavern    纸上剧场  /  V    雾港旧日相片
    Original offline darkroom. The coast, emulsion, sleeve and handwriting are
    drawn here. Only immutable printing plates are shared between instances. */
-export function create(host, { prepared, block, progress, photo }) {
+export function create(host, { frames = globalThis, prepared, block, progress, photo }) {
   const fields = block.fields
 
   const { PI, abs, min, max, round, floor, ceil, sin, cos, sqrt, hypot, exp, pow, atan2 } = Math,
@@ -1591,7 +1591,7 @@ export function create(host, { prepared, block, progress, photo }) {
       this.finish()
     }
     disconnectedCallback() {
-      cancelAnimationFrame(this.raf)
+      frames.cancelAnimationFrame(this.raf)
       this.raf = 0
       this.release()
       this.mq.removeEventListener?.('change', this.pref)
@@ -1727,7 +1727,7 @@ export function create(host, { prepared, block, progress, photo }) {
     }
     finish() {
       this.release()
-      cancelAnimationFrame(this.raf)
+      frames.cancelAnimationFrame(this.raf)
       this.raf = 0
       this.job = null
       this.p = this.want
@@ -1760,7 +1760,7 @@ export function create(host, { prepared, block, progress, photo }) {
     run() {
       if (this.raf || !host.isConnected) return
       this.last = performance.now()
-      this.raf = requestAnimationFrame(this.frame)
+      this.raf = frames.requestAnimationFrame(this.frame)
     }
     frame(now) {
       this.raf = 0
@@ -1810,7 +1810,7 @@ export function create(host, { prepared, block, progress, photo }) {
         again = again || this.t < 1
       }
       if (redraw) this.paint()
-      if (again && host.isConnected) this.raf = requestAnimationFrame(this.frame)
+      if (again && host.isConnected) this.raf = frames.requestAnimationFrame(this.frame)
     }
     front() {
       if (this.t >= 1) return plates.full

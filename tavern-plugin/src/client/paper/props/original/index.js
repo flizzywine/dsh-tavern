@@ -1,13 +1,14 @@
 import { createEl, loadTextureImage, isReducedMotion } from '../surface.js'
 import { engravings } from './engravings.js'
-import { canPrepare, prepare } from './prepare.js'
+import { createFrames } from './frames.js'
+import { acquireEngraving, canPrepare, prepare } from './prepare.js'
 import { mountComponent as archive } from './archive.js'
 import { mountComponent as newspaper } from './newspaper.js'
 import { mountComponent as scroll } from './scroll.js'
 import { mountComponent as watch } from './watch.js'
 import { mountComponent as tarot } from './tarot.js'
 import { mountComponent as receipt } from './receipt.js'
-import { mountComponent as phone } from './phone.js'
+import { hasPhoneTile, mountComponent as phone } from './phone.js'
 import { mountComponent as vitals } from './vitals.js'
 
 const universal = { archive, newspaper, scroll, watch, tarot, receipt, phone, vitals }
@@ -90,6 +91,10 @@ const dimensions = {
   polaroid: [500, 800, 884, 46],
 }
 
+const nearby = new WeakMap()
+const retained = new Set()
+let proximity
+
 function mountWhenVisible(root, options) {
   const { block, props, progress } = options
   const { template } = block.item
@@ -108,7 +113,7 @@ function mountWhenVisible(root, options) {
   })
   root.append(placeholder)
   let disposed = false
-  let instance, cancel, images, observer, releaseTimer, localRequest
+  let instance, cancel, images, releaseTimer, localRequest, relinquish, frames
 
   function connect(prepared, photo) {
     if (disposed) return
@@ -124,8 +129,9 @@ function mountWhenVisible(root, options) {
       })
     } else {
       const host = createEl('div')
-      images = prepared
-      instance = engravings[template](host, { ...options, prepared, photo })
+      frames = createFrames(root)
+      if (!relinquish) images = prepared
+      instance = engravings[template](host, { ...options, prepared, photo, frames })
       root.replaceChildren(host)
       instance.connectedCallback()
     }
@@ -139,6 +145,10 @@ function mountWhenVisible(root, options) {
     cancel = null
     instance?.dispose?.()
     instance?.disconnectedCallback?.()
+    frames?.dispose()
+    frames = null
+    relinquish?.()
+    relinquish = null
     instance = null
     if (images) {
       for (const image of Object.values(images)) image?.close?.()
@@ -174,48 +184,65 @@ function mountWhenVisible(root, options) {
   }
 
   function show() {
+    retained.delete(unload)
     clearTimeout(releaseTimer)
-    if (instance || cancel) return
+    if (instance || cancel || localRequest) return
+    if (template === 'phone' && hasPhoneTile(props.skin)) {
+      connect()
+      return
+    }
     if (!canPrepare()) {
       fallback()
       return
     }
     root.setAttribute('aria-busy', 'true')
     placeholder.textContent = '正在绘制' + (block.item.name || '道具') + '…'
-    cancel = prepare(options, connect, fallback)
+    if (!props && template !== 'polaroid') {
+      relinquish = acquireEngraving(options, connect, fallback)
+      cancel = relinquish
+    } else cancel = prepare(options, connect, fallback)
+  }
+
+  function unload() {
+    retained.delete(unload)
+    clearTimeout(releaseTimer)
+    if (!instance) return
+    placeholder.style.height = Math.max(0, root.offsetHeight - bar) + 'px'
+    placeholder.style.aspectRatio = ''
+    release()
+    root.replaceChildren(placeholder)
+  }
+
+  function visibility(visible) {
+    if (visible) show()
+    else if (cancel || (localRequest && !instance)) {
+      release()
+      root.removeAttribute('aria-busy')
+    } else if (instance) {
+      // 短暂回滚保留状态，但快速滑动时限制整个阅读器的离屏画布数。
+      retained.add(unload)
+      if (retained.size > 2) retained.values().next().value()
+      clearTimeout(releaseTimer)
+      releaseTimer = setTimeout(unload, 5000)
+    }
   }
 
   if (typeof IntersectionObserver === 'function') {
-    observer = new IntersectionObserver(
-      (entries) => {
-        if (disposed) return
-        if (entries[entries.length - 1].isIntersecting) show()
-        else if (cancel) {
-          // 快速滑过的条目不再占用队列，优先准备眼前的内容。
-          release()
-          root.removeAttribute('aria-busy')
-        } else if (instance) {
-          // 快速回滚时保留当前状态。长期离屏则释放位图，保留实际高度与阅读进度。
-          clearTimeout(releaseTimer)
-          releaseTimer = setTimeout(() => {
-            if (instance) {
-              placeholder.style.height = Math.max(0, root.offsetHeight - bar) + 'px'
-              placeholder.style.aspectRatio = ''
-            }
-            release()
-            root.replaceChildren(placeholder)
-          }, 5000)
-        }
-      },
-      { rootMargin: '350px 0px' },
-    )
-    observer.observe(root)
+    proximity ||= new IntersectionObserver(entries => {
+      for (const entry of entries) nearby.get(entry.target)?.(entry.isIntersecting)
+    }, { rootMargin: '350px 0px' })
+    nearby.set(root, visibility)
+    proximity.observe(root)
   } else show()
   return {
     root,
+    // 雾港印版的颜色由纸张决定，阅读主题只改变外层 CSS。
+    themeIndependent: !props,
     dispose() {
       disposed = true
-      observer?.disconnect()
+      proximity?.unobserve(root)
+      nearby.delete(root)
+      retained.delete(unload)
       clearTimeout(releaseTimer)
       release()
     },

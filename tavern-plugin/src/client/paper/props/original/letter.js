@@ -5,7 +5,7 @@ import { motionPreference } from './motion.js'
    Paperlab, Copyright 2026 Noor Mtir, Apache-2.0, revision 8e55b689
    (letter-fold, fold, memory and surface/creases). No upstream runtime,
    source modules, imported images, network fonts or third-party code bundled. */
-export function create(host, { prepared, block, progress }) {
+export function create(host, { frames = globalThis, prepared, block, progress }) {
   const fields = block.fields
 
   const PI = Math.PI,
@@ -691,7 +691,7 @@ export function create(host, { prepared, block, progress }) {
       leaf = deck(600, 792)
     const flap =
       'M-324 0 H324 C295 43 256 71 201 106 C141 144 124 172 73 193 C43 206 34 231 0 234 C-34 231 -43 206 -73 193 C-124 172 -141 144 -201 106 C-256 71 -295 43 -324 0Z'
-    const back = surface(664, 410, () => {
+    const liningPlate = surface(664, 410, () => {
       clip(env, () => {
         lining()
         rect(-325, 0, 650, 60, grad(0, 0, 0, 60, '#061e27bb', '#0000'))
@@ -833,7 +833,21 @@ export function create(host, { prepared, block, progress }) {
       })
       path(leaf, null, '#806442a8', 1)
     })
-    return { back, front, lid, liner, face, verso }
+    // 背板与投影一起移动，展开时只改变位置、倾角与透明度。
+    const back = surface(744, 490, () => {
+      g.translate(0, 40)
+      shadow(19, 12, 0.22, () => rect(-322, 1, 644, 394, '#ad9269'), 4)
+      shadow(4, 3, 0.28, () => put(liningPlate))
+    })
+    // 折叠时的蜡封在后台一次合成，滚动进入视口只复制成图。
+    const closed = surface(720, 476, () => {
+      at(0, 32, 1, 1, () => {
+        put(back, 0, -40)
+        put(front)
+        shadow(9, 6, 0.36, () => put(lid))
+      }, -0.014)
+    })
+    return { back, front, lid, liner, face, verso, closed }
   }
   let art
   // Hinge integrator. Walk material distance, not screen distance: every step
@@ -931,7 +945,7 @@ export function create(host, { prepared, block, progress }) {
  @media(max-width:330px){button{gap:7px}button svg{width:6cqw}}
  </style>
  <div class="piece rest" role="group" aria-label="雾港私人火漆信笺">
- <div class="stage"><canvas width="1440" height="1888" aria-hidden="true"></canvas><div class="gleam"></div>
+ <div class="stage"><canvas width="1" height="1" aria-hidden="true"></canvas><div class="gleam"></div>
  <div class="letter" id="note" hidden><p class="words"></p></div></div>
  <button type="button" aria-expanded="false" aria-controls="note"><span>轻触火漆启信</span></button><span class="sr live" role="status" aria-atomic="true"></span>
  </div>`
@@ -983,18 +997,30 @@ export function create(host, { prepared, block, progress }) {
       }
       this.motion.addEventListener?.('change', this.reduce)
       this.finish()
+      if (typeof ResizeObserver === 'function') {
+        this.resize = new ResizeObserver(() => {
+          if (this.p === this.goal && this.canvas.d !== this.restScale()) this.finish()
+        })
+        this.resize.observe(this.stage)
+      }
     }
     disconnectedCallback() {
-      cancelAnimationFrame(this.raf)
+      frames.cancelAnimationFrame(this.raf)
+      this.resize?.disconnect()
+      this.canvas.width = 1
       this.motion.removeEventListener?.('change', this.reduce)
       this.buf = null
     }
-    // 折叠期间按屏幕尺寸合成阴影与弯折切片，静止帧使用原版双倍分辨率。
-    resolution(d) {
-      if (this.canvas.d === d) return
+    // 静止帧覆盖屏幕物理像素，向上取整到四分之一级，最高为原印版的双倍分辨率。
+    restScale() {
+      const width = this.stage.clientWidth || 490
+      return min(2, max(1, Math.ceil(width * (window.devicePixelRatio || 1) / 180) / 4))
+    }
+    resolution(d, height = 944) {
+      if (this.canvas.d === d && this.canvas.height === height * d) return
       this.canvas.d = d
       this.canvas.width = 720 * d
-      this.canvas.height = 944 * d
+      this.canvas.height = height * d
       this.ctx.setTransform(d, 0, 0, d, 360 * d, 0)
     }
     toggle(v) {
@@ -1005,11 +1031,11 @@ export function create(host, { prepared, block, progress }) {
       this.live.textContent = ''
       this.piece.classList.remove('rest', 'ready')
       this.note.setAttribute('aria-hidden', 'true')
-      cancelAnimationFrame(this.raf)
+      frames.cancelAnimationFrame(this.raf)
       if (this.motion.matches) return this.finish()
       this.resolution(this.stage.clientWidth > 380 ? 0.875 : 0.75)
       this.last = performance.now()
-      this.raf = requestAnimationFrame(this.tick)
+      this.raf = frames.requestAnimationFrame(this.tick)
     }
     tick(now) {
       const dt = max(0, now - this.last)
@@ -1017,12 +1043,12 @@ export function create(host, { prepared, block, progress }) {
       this.p = sat(this.p + (this.goal ? dt / 2380 : -dt / 1980))
       if (this.p === this.goal) return this.finish()
       this.paint()
-      this.raf = requestAnimationFrame(this.tick)
+      this.raf = frames.requestAnimationFrame(this.tick)
     }
     finish() {
-      cancelAnimationFrame(this.raf)
+      frames.cancelAnimationFrame(this.raf)
       this.p = this.goal
-      this.resolution(2)
+      this.resolution(this.restScale(), this.goal ? 944 : 476)
       this.paint()
       this.piece.classList.toggle('rest', !this.goal)
       this.piece.classList.toggle('ready', !!this.goal)
@@ -1040,6 +1066,11 @@ export function create(host, { prepared, block, progress }) {
       g.clearRect(-360, 0, 720, 944)
       const H = 474 + 392 * S(0.015, 0.393, p) + 78 * S(0.44, 0.685, p)
       this.stage.style.aspectRatio = `720 / ${H}`
+      if (p === 0) {
+        put(art.closed)
+        this.note.hidden = true
+        return
+      }
       const pull = S(0.315, 0.523, p),
         drop = S(0.524, 0.69, p),
         rise = S(0.065, 0.32, p),
@@ -1143,8 +1174,7 @@ export function create(host, { prepared, block, progress }) {
       }
       if (vis > 0)
         envelope(() => {
-          shadow(19, 12, 0.22, () => rect(-322, 1, 644, 394, '#ad9269'), 4)
-          shadow(4, 3, 0.28, () => put(back))
+          put(back, 0, -40)
           if (flap > 0.52) drawLid()
         })
       if (p > 0.043 && p < 0.523) letter()

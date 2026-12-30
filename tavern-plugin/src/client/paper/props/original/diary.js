@@ -1,7 +1,7 @@
 import { motionPreference } from './motion.js'
 
 /* 纸上剧场 VI · 雾港私人日记。嵌入时保留脚本，在正文中放置自定义元素即可。 */
-export function create(host, { prepared, block, progress, skin }) {
+export function create(host, { frames = globalThis, prepared, block, progress, skin }) {
   const fields = block.fields
 
   const W = 320,
@@ -1070,7 +1070,7 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
     disconnectedCallback() {
       this.ro?.disconnect()
       window.removeEventListener('resize', this.resize)
-      cancelAnimationFrame(this.frame)
+      frames.cancelAnimationFrame(this.frame)
       this.frame = 0
       this.drag = this.fold = null
       this.fig.classList.remove('moving')
@@ -1328,7 +1328,7 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
       f.p = p
       f.dy = limit((f.top ? y : -y) / d.unit, -14, 185)
       if (!this.frame)
-        this.frame = requestAnimationFrame(() => {
+        this.frame = frames.requestAnimationFrame(() => {
           this.frame = 0
           this.paint()
         })
@@ -1352,7 +1352,7 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
       this.settle(cancel ? from : go ? 1 - from : from, v)
     }
     settle(target, v) {
-      cancelAnimationFrame(this.frame)
+      frames.cancelAnimationFrame(this.frame)
       this.frame = 0
       let f = this.fold,
         start = f.p,
@@ -1389,9 +1389,9 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
         }
         f.p = start + diff * (smooth(u) + slope * u * (1 - u) * (1 - u))
         this.paint()
-        this.frame = requestAnimationFrame(tick)
+        this.frame = frames.requestAnimationFrame(tick)
       }
-      this.frame = requestAnimationFrame(tick)
+      this.frame = frames.requestAnimationFrame(tick)
     }
   }
   if (!host) {

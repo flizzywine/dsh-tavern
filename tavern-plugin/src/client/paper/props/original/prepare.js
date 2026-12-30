@@ -86,3 +86,59 @@ export function prepare({ block, skin, props }, ready, failed) {
   queueMicrotask(drain)
   return stop
 }
+
+// 旧版道具的印版只读，动画缓冲和进度归各实例。最后一个使用者离开时
+// 取消未完成的任务或关闭位图。照片和自行管理位图的通用道具不参与共享。
+const editions = new Map()
+const deliveries = new Set()
+let deliveryFrame = 0
+
+function deliver() {
+  const next = deliveries.values().next().value
+  deliveries.delete(next)
+  deliveryFrame = deliveries.size ? requestAnimationFrame(deliver) : 0
+  next()
+}
+
+export function acquireEngraving(options, ready, failed) {
+  const { block, skin } = options
+  const { template, pins } = block.item
+  // 信封正文由 DOM 排版，仅落款写入印版。
+  const key = JSON.stringify([template, pins, template === 'letter' ? block.fields[2] : block.fields, skin])
+  let edition = editions.get(key)
+  if (!edition) {
+    edition = { users: new Set() }
+    editions.set(key, edition)
+    edition.stop = prepare(options, plates => {
+      edition.stop = null
+      edition.plates = plates
+      for (const user of edition.users) user.schedule()
+    }, error => {
+      editions.delete(key)
+      for (const user of edition.users) user.failed(error)
+      edition.users.clear()
+    })
+  }
+  const connect = () => ready(edition.plates)
+  const user = {
+    failed,
+    schedule() {
+      // 同一印版可能同时唤醒多张卡，每帧只合成一张首图。
+      deliveries.add(connect)
+      if (!deliveryFrame) deliveryFrame = requestAnimationFrame(deliver)
+    }
+  }
+  edition.users.add(user)
+  if (edition.plates) user.schedule()
+  return () => {
+    if (!edition.users.delete(user)) return
+    if (deliveries.delete(connect) && !deliveries.size) {
+      cancelAnimationFrame(deliveryFrame)
+      deliveryFrame = 0
+    }
+    if (edition.users.size) return
+    editions.delete(key)
+    edition.stop?.()
+    for (const image of Object.values(edition.plates || {})) image?.close?.()
+  }
+}

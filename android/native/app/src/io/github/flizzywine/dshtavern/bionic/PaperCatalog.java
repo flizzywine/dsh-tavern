@@ -193,6 +193,7 @@ final class PaperCatalog {
 
     void applyView(JSONObject view) {
         if (view == null) return;
+        missingImages.clear();
         groups.clear();
         art.clear();
         scenes.clear();
@@ -666,6 +667,15 @@ final class PaperCatalog {
         return "";
     }
 
+    private static Bitmap decodeThumb(byte[] bytes) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = Math.max(1, Math.max(bounds.outWidth, bounds.outHeight) / 240);
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+    }
+
     Bitmap thumb(String src, View target) {
         if (src == null || src.isEmpty()) return null;
         Bitmap hit = cache.get(src);
@@ -690,12 +700,7 @@ final class PaperCatalog {
                     if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
                     try (InputStream in = conn.getInputStream()) {
                         byte[] bytes = readAll(in, 4 * 1024 * 1024);
-                        BitmapFactory.Options bounds = new BitmapFactory.Options();
-                        bounds.inJustDecodeBounds = true;
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-                        BitmapFactory.Options opts = new BitmapFactory.Options();
-                        opts.inSampleSize = Math.max(1, Math.max(bounds.outWidth, bounds.outHeight) / 240);
-                        loaded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                        loaded = decodeThumb(bytes);
                     } finally {
                         conn.disconnect();
                     }
@@ -703,7 +708,7 @@ final class PaperCatalog {
                     int comma = src.indexOf(',');
                     if (comma >= 0) {
                         byte[] bytes = Base64.decode(src.substring(comma + 1), Base64.DEFAULT);
-                        loaded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                        loaded = decodeThumb(bytes);
                     }
                 }
             } catch (IOException | RuntimeException ignored) {}

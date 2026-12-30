@@ -506,6 +506,71 @@ final class PaperManager extends Dialog {
                         drawLine(canvas, m + cw * 0.34f, ly, w - m - dp(4), ly, rule, s);
                     }
                     break;
+                case "vitals":
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(s * 2);
+                    paint.setColor(inkLine);
+                    canvas.drawRoundRect(cardRect, dp(3), dp(3), paint);
+                    linePath.reset();
+                    linePath.moveTo(m + dp(4), cy);
+                    linePath.lineTo(cx - dp(7), cy);
+                    linePath.lineTo(cx - dp(3), cy - dp(10));
+                    linePath.lineTo(cx + dp(2), cy + dp(9));
+                    linePath.lineTo(cx + dp(6), cy);
+                    linePath.lineTo(w - m - dp(4), cy);
+                    paint.setColor(red);
+                    canvas.drawPath(linePath, paint);
+                    break;
+                case "postcard":
+                case "archive":
+                case "newspaper":
+                case "scroll":
+                case "receipt":
+                case "phone": {
+                    boolean phone = "phone".equals(template);
+                    boolean scroll = "scroll".equals(template);
+                    if (phone || scroll || "receipt".equals(template)) {
+                        cardRect.inset((cw - ch * (phone ? .55f : .8f)) / 2, 0);
+                    }
+                    float left = cardRect.left, right = cardRect.right;
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(paper);
+                    canvas.drawRoundRect(cardRect, dp(3), dp(3), paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(phone ? 2 * s : s);
+                    paint.setColor(inkLine);
+                    canvas.drawRoundRect(cardRect, dp(3), dp(3), paint);
+                    if ("postcard".equals(template) || "archive".equals(template)) {
+                        drawLine(canvas, cx, m + dp(4), cx, h - m - dp(4), rule, s);
+                        drawLine(canvas, right - dp(12), m + dp(8), right - dp(4), m + dp(8), red, dp(7));
+                        right = cx;
+                    } else if (scroll) {
+                        drawLine(canvas, left - dp(3), m, right + dp(3), m, rule, dp(4));
+                        drawLine(canvas, left - dp(3), h - m, right + dp(3), h - m, rule, dp(4));
+                    } else if (phone) {
+                        drawLine(canvas, cx - dp(3), h - m - dp(4), cx + dp(3), h - m - dp(4), inkLine, s);
+                    } else if ("newspaper".equals(template)) {
+                        drawLine(canvas, cx, cy - dp(3), cx, h - m - dp(4), rule, 3 * s);
+                    }
+                    drawLine(canvas, left + dp(4), cy - dp(8), right - dp(4), cy - dp(8), red, 3 * s);
+                    drawLine(canvas, left + dp(4), cy, right - dp(4), cy, inkLine, s);
+                    drawLine(canvas, left + dp(4), cy + dp(5), right - dp(7), cy + dp(5), rule, s);
+                    break;
+                }
+                case "watch": {
+                    float radius = ch * .4f;
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(inkLine);
+                    paint.setStrokeWidth(2 * s);
+                    canvas.drawCircle(cx, cy + s, radius, paint);
+                    drawLine(canvas, cx, cy - radius, cx, m, rule, 4 * s);
+                    drawLine(canvas, cx, cy, cx, cy - radius * .65f, red, 2 * s);
+                    drawLine(canvas, cx, cy, cx + radius * .55f, cy + radius * .25f, inkLine, 2 * s);
+                    break;
+                }
+                case "tarot":
+                    cardRect.inset((cw - ch * .7f) / 2, 0);
+                    // fall through
                 case "widget":
                     paint.setStyle(Paint.Style.FILL);
                     paint.setColor(paper);
