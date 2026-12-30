@@ -1,5 +1,9 @@
 import { renderPreviewDocument } from './mount.js'
 
+const theme = document.createElement('style')
+theme.textContent = __DSH_PAPER_TOKENS__
+document.head.append(theme)
+
 const scripts = new Map()
 const blobs = new Map()
 const widgetHtmlCache = new Map()

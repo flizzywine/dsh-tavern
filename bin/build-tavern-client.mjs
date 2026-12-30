@@ -1,4 +1,4 @@
-import { paperWorkerDefine } from './lib/paper-worker.mjs'
+import { paperReadingTokens, paperWorkerDefine } from './lib/paper-worker.mjs'
 import {prepareStageClientBuild} from '../tavern-plugin/packages/dsh-tavern-stage/build.mjs'
 import {buildInterfaceSkinClient} from './build-interface-skin-client.mjs'
 import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
@@ -162,7 +162,10 @@ export async function buildPaperPreviewBundle({ check = false } = {}) {
   const result = await build({
     absWorkingDir: root,
     entryPoints: [entry],
-    define: await paperWorkerDefine(build),
+    define: {
+      ...await paperWorkerDefine(build),
+      __DSH_PAPER_TOKENS__: JSON.stringify(await minifiedCss(await paperReadingTokens(), 'paper-tokens.css')),
+    },
     bundle: true,
     minify: true,
     platform: 'browser',

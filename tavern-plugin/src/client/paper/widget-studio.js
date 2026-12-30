@@ -148,10 +148,13 @@ export function createWidgetStudio({ React, rpc }) {
     }, [block, dark, mode, reducedMotion, plain, html, textures, demoMode])
 
     return h('div', {
-      className: 'pt-studio-preview-surface' + (narrow ? ' is-narrow' : ''),
+      className: 'pt-studio-preview-surface' + (narrow ? ' is-narrow' : '')
+    }, h('div', {
+      ref: hostRef,
+      className: 'pt-page',
       'data-mode': mode,
       'data-dark': dark ? 'true' : 'false'
-    }, h('div', { ref: hostRef, className: 'pt-page' }))
+    }))
   }
 
   function StudioView({ sessionId, initialWidgetId = '', onBack, onOpenWorkbench, onSaved }) {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { build } from 'esbuild'
-import { paperWorkerDefine } from '../bin/lib/paper-worker.mjs'
+import { paperReadingTokens, paperWorkerDefine } from '../bin/lib/paper-worker.mjs'
 import { createPaperTheater } from '../tavern-plugin/lib/paper-theater/service.js'
 import { packPaperTheaterArchive, unpackPaperTheaterArchive, PAPER_PACK_FORMAT } from '../tavern-plugin/lib/paper-theater/pack.js'
 import { compileReading, splitReading, marker, SCENES } from '../tavern-plugin/lib/paper-theater/contract.js'
@@ -616,7 +616,22 @@ test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用�
     const quoteUnit = !!document.querySelector('.pt-unit.pt-quote')
     const quotePlain = document.querySelectorAll('.pt-plain').length
 
-    return { legacyRendered, legacyHeight: heights.some(h => h > 100), noteUnit, notePlain, quoteUnit, quotePlain }
+    // 沿用同一个试读页，验证页面换色时已渲染的道具也能跟随、再切回来。
+    const colors = []
+    for (const [readingMode, dark] of [['book', true], ['quiet', false], ['stream', false], ['book', false]]) {
+      mc.port1.postMessage(JSON.stringify({
+        type: 'render', readingMode, dark, reduced: true, catalog,
+        text: [noteItem, quoteItem].map(item => '【' + [item.trigger, ...item.sample].join('｜') + '】').join('\n\n')
+      }))
+      const selector = `.pt-page[data-mode="${readingMode}"][data-dark="${dark}"]`
+      for (let n = 0; n < 100 && !document.querySelector(selector + ' .pt-note'); n++) {
+        await new Promise(resolve => requestAnimationFrame(resolve))
+      }
+      const page = document.querySelector(selector)
+      const style = getComputedStyle(page)
+      colors.push([style.backgroundColor, style.color, ...['.pt-note', '.pt-quote'].map(sel => getComputedStyle(page.querySelector(sel)).color)])
+    }
+    return { legacyRendered, legacyHeight: heights.some(h => h > 100), noteUnit, notePlain, quoteUnit, quotePlain, colors }
   }, { catalog: view })
 
   assert.equal(compatResult.legacyRendered, true, '旧版 APK 不带 type 字段的载荷也应渲染组件')
@@ -625,6 +640,13 @@ test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用�
   assert.equal(compatResult.notePlain, 0, '未勾选便签单条目预览不应退化为纯文本')
   assert.equal(compatResult.quoteUnit, true, '未勾选引文单条目预览应渲染为组件')
   assert.equal(compatResult.quotePlain, 0, '未勾选引文单条目预览不应退化为纯文本')
+  assert.deepEqual(compatResult.colors.map(row => row[0]), [
+    'rgb(35, 31, 29)', 'rgb(23, 26, 32)', 'rgb(252, 253, 252)', 'rgb(250, 246, 236)'
+  ])
+  for (const [, ink, note, quote] of compatResult.colors) {
+    assert.equal(note, ink)
+    assert.equal(quote, ink)
+  }
 })
 
 test('Web 四页管理界面支持主页、包页、新建组件、改词保别名与预览流式', browser, async t => {
@@ -638,7 +660,7 @@ test('Web 四页管理界面支持主页、包页、新建组件、改词保别�
     globalName: 'paperClientMod',
     write: false
   })
-  const css = await readFile(new URL('../tavern-plugin/lib/client-assets/paper.css', import.meta.url), 'utf8')
+  const css = await paperReadingTokens() + '\n' + await readFile(new URL('../tavern-plugin/lib/client-assets/paper.css', import.meta.url), 'utf8')
   const { browserReactScript } = await import('./fixtures/browser-react.mjs')
   const reactJs = await browserReactScript()
 
@@ -1016,7 +1038,7 @@ test('TavernScriptLayerPart 接管后保留 Canvas 像素与点击交互，且�
     entryPoints: ['tavern-plugin/lib/paper-theater/contract.js'],
     bundle: true, platform: 'browser', format: 'iife', globalName: 'paperContract', write: false
   })).outputFiles[0].text
-  const paperCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/paper.css', import.meta.url), 'utf8')
+  const paperCss = await paperReadingTokens() + '\n' + readFileSync(new URL('../tavern-plugin/lib/client-assets/paper.css', import.meta.url), 'utf8')
 
   const { chromium } = await import('playwright')
   const browserInst = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE

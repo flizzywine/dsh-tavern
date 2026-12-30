@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 构建、校验、安装与打包独立纸上剧场插件 dsh-tavern-paper-theater。
-import { paperWorkerDefine } from '../../../bin/lib/paper-worker.mjs'
+import { paperReadingTokens, paperWorkerDefine } from '../../../bin/lib/paper-worker.mjs'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -114,7 +114,7 @@ async function buildServer({ check = false } = {}) {
 
 async function buildClient({ check = false } = {}) {
   const esbuild = loadEsbuild()
-  const paperCss = (await readFile(PAPER_CSS_FILE, 'utf8')).replace(/\r\n?/g, '\n')
+  const paperCss = await paperReadingTokens() + '\n' + (await readFile(PAPER_CSS_FILE, 'utf8')).replace(/\r\n?/g, '\n')
 
   const hostExternalsPlugin = {
     name: 'dsh-host-externals',
