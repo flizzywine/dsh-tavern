@@ -185,6 +185,24 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   assert.equal(guideTextForChatTurn(gapChat, gapQueue, 4), 'fourth')
   assert.equal(guideTextForChatTurn(gapChat, gapQueue), 'fourth')
   assert.equal(inspectGuideQueue({ messages: [reply(2), reply(3), reply(4)] }, gapQueue).pending.join(','), 'fifth')
+  const firstDraftChat = { messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', turn: 1, regenerationDiscarded: true, text: '废稿' }] }
+  assert.equal(guideTextForChatTurn(firstDraftChat, { afterTurn: 0, pending: ['g1', 'g2'] }, 1), 'g1')
+  assert.equal(guideTextForChatTurn(firstDraftChat, { afterTurn: 1, pending: ['g2'] }), '')
+  const trimmedJump = { messages: [reply(1), { role: 'user', text: 'u5' }, { role: 'assistant', turn: 5, text: 'a5' }] }
+  const trimmedJumpQueue = { afterTurn: 5, used: [{ turn: 2, text: 'g2' }, { turn: 5, text: 'g5' }], pending: ['g6'] }
+  assert.deepEqual(inspectGuideQueue(trimmedJump, trimmedJumpQueue).used, [{ turn: 2, text: 'g2' }, { turn: 5, text: 'g5' }])
+  assert.deepEqual(inspectGuideQueue(trimmedJump, trimmedJumpQueue).pending, ['g6'])
+  const discardedInput = { messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', regenerationDiscarded: true, text: '废稿' }, { role: 'assistant', turn: 1, text: 'a1' }] }
+  assert.equal(committedStoryTurns(discardedInput)[0].input, 'u1')
+  const preGapSaved = inspectGuideQueue({ messages: [{ role: 'assistant', turn: 1, text: '开场白', greeting: true }, reply(2), reply(3)] }, { afterTurn: 1, used: [{ turn: 1, text: 'first' }, { turn: 5, text: 'fifth' }], pending: ['third', 'fourth'] })
+  assert.deepEqual(preGapSaved.used, [{ turn: 2, text: 'first' }, { turn: 3, text: 'third' }])
+  assert.deepEqual(preGapSaved.pending, ['fourth', 'fifth'])
+  const startedGap = { messages: [reply(2), { ...reply(3), incomplete: true }, { role: 'user', text: 'u4' }] }
+  assert.deepEqual(inspectGuideQueue(startedGap, gapQueue).pending, ['third', 'fifth', 'fourth'])
+  const internalGapChat = { messages: [reply(2), reply(3)] }
+  const internalGapQueue = { afterTurn: 1, used: [{ turn: 4, text: 'fourth' }, { turn: 6, text: 'sixth' }], pending: ['second', 'third', 'fifth'] }
+  assert.equal(guideTextForChatTurn(internalGapChat, internalGapQueue, 5), 'fifth')
+  assert.equal(guideTextForChatTurn({ messages: [reply(2), reply(3), reply(4)] }, internalGapQueue, 5), 'fifth')
 })
 
 async function fixture(t) {
