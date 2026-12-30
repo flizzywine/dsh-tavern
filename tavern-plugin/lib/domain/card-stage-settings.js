@@ -159,6 +159,13 @@ export function effectiveCardStage(extension, engine) {
   return value
 }
 
+// A card's 对话气泡 for its worldbook's bubble entries (dialogue-bubbles.js deliveredBubbleEntries): 'on' in effect, 'off'
+// switched off on the card (本卡关闭), null neither. extension: the card's dsh_tavern view, null for an ordinary card.
+export function cardBubbleChoice(extension, engine) {
+  if (effectiveCardStage(extension, engine).dialogue) return 'on'
+  return cardStageChoice(extension?.stage, 'dialogue') === 'off' ? 'off' : null
+}
+
 // 旁白配音 in effect for a card: each key of the card layer (stage.narrator) wins over the global one, the tts plugin's
 // tts.reading().narrator (`globalNarrator`; absent = off). Its voice is the figure tts.reading().narrator.figure points at.
 export function effectiveNarrator(extension, globalNarrator) {
