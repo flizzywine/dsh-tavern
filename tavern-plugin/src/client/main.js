@@ -1690,31 +1690,22 @@ function clipReplayCore() {
 			// 服务端 provider-concurrency.js 对发往该服务的所有请求生效。宿主只给每行一个行内位置（按设置命名空间分发，
 			// 所以按服务目录里的命名空间各登记一次），这里只放一个不占位的锚点，编辑器出现时把字段放进编辑器，样式沿用它自己的字段。
 			ctx.inject(["remote.llm"], scope => {
-				const { ProviderRouting, mountProviderEditorExtension } = createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip });
-				// The editor is a direct child of the row; its 「自定义设置」 section is a direct <details> (0.2.2) or last FoldSection (0.3.0+).
-				function parallelismMount(row) {
-					return mountProviderEditorExtension(row, "dsh-tavern-provider-parallelism");
-				}
+				const { ProviderRouting, watchProviderEditor } = createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip });
 				function ProviderParallelism(props) {
-					const h = React.createElement, provider = props.provider.provider, anchor = React.useRef(null);
-					const [mount, setMount] = React.useState(null), [value, setValue] = React.useState(null);
+					const h = React.createElement, provider = props.provider.provider;
+					const mount = props.editor?.parallelism;
+					const [value, setValue] = React.useState(null);
 					const [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);
-					const read = settings => setValue(settings.providerParallelism[provider] ?? 4);
-					React.useEffect(() => {
-						const row = anchor.current?.closest("li");
-						if (!row) return;
-						// Only the row's own children: opening or closing the editor. Our field lives deeper and never retriggers this.
-						const update = () => { const next = parallelismMount(row); setMount(current => current?.node === next?.node ? current : next); };
-						update();
-						const observer = new MutationObserver(update);
-						observer.observe(row, { childList: true });
-						return () => observer.disconnect();
-					}, []);
+					const read = settings => setValue(settings.providerParallelism?.[provider] ?? 4);
 					React.useEffect(() => {
 						if (!mount) return;
+						let active = true;
+						setValue(null);
 						setError("");
-						rpc("getTavernSettings").then(({settings}) => read(settings), error => setError("读取失败：" + error.message));
-						return () => mount.node.remove();
+						props.editor.readSettings().then(({settings}) => {
+							if (active) read(settings);
+						}, error => { if (active) setError("读取失败：" + error.message); });
+						return () => { active = false; };
 					}, [mount, provider]);
 					const field = mount && value !== null ? ReactDOM.createPortal(h(InlineField, { kind: "number", label: "最大并行数", integer: true, min: 1, max: 16, value, disabled: busy, error,
 						help: h(HelpTip, { label: "最大并行数说明" }, "同时发给这个服务的请求最多这么多：正文、导演、后台任务和玩法卡都算在内，超出的排队。服务返回请求太多时会自动暂停一会并少发一些。改完立即生效，不用点应用。"),
@@ -1725,14 +1716,22 @@ function clipReplayCore() {
 							finally { setBusy(false); }
 						}
 					}), mount.node) : null;
-					return h(React.Fragment, null, h("span", { ref: anchor, hidden: true }), field);
+					return field;
 				}
 				// settings.models.provider-card 是 keyed 槽位：同一个 settingsNs 只能登记一个同优先级条目
 				// （不同优先级会互相遮蔽，只渲染优先级最低者），因此所有渠道卡片扩展必须在同一组件内组合渲染。
-				function ProviderCardExtras(props) {
+				function ProviderCardExtras(input) {
+					const anchor = React.useRef(null);
+					const [editor, setEditor] = React.useState(null);
+					React.useEffect(() => {
+						const row = anchor.current?.closest("li");
+						if (row) return watchProviderEditor(row, setEditor);
+					}, [input.provider.provider]);
+					const props = { ...input, editor };
 					return React.createElement(
 						React.Fragment,
 						null,
+						React.createElement("span", { ref: anchor, hidden: true }),
 						React.createElement(ProviderParallelism, props),
 						React.createElement(ProviderRouting, props)
 					);
