@@ -315,7 +315,9 @@ function installTavernPhonePanelSwipe(options) {
   const panelEl = left || target?.closest?.('[data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]');
   if (!panelEl || (!left && !isOpen()) || doc.body?.classList.contains("dsh-tavern-picker-open")) return;
   if (doc.querySelector('[data-mobile-nav="frame"]')) return;
-  if (left && (!target.closest(".dsh-tavern-sidebar") || target.closest('[role="dialog"], [role="menu"]'))) return;
+  // The host marks the entire mobile navigation drawer as a modal.
+  // Only a nested dialog/menu should take precedence over its swipe.
+  if (left && (!target.closest(".dsh-tavern-sidebar") || target.closest('[role="dialog"]:not([data-shortcut-modal="sidebar"]), [role="menu"]'))) return;
   const direction = left ? -1 : 1;
   const now = Number(event.timeStamp) || Date.now();
   track = { direction, origin: 0, peak: 0, painted: 0, speed: 0, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastTime: now, velX: 0, locked: false, panelEl, target: event.target, frame: 0 };
@@ -718,7 +720,8 @@ function installTavernPhoneTabStrip(options) {
     doc.body.appendChild(tip);
     const box = tab.getBoundingClientRect();
     tip.style.left = Math.max(6, Math.min(view.innerWidth - tip.offsetWidth - 6, box.left + (box.width - tip.offsetWidth) / 2)) + "px";
-    tip.style.top = Math.max(0, box.top - tip.offsetHeight - 6) + "px";
+    const above = box.top - tip.offsetHeight - 6;
+    tip.style.top = (above >= 0 ? above : box.bottom + 6) + "px";
    }, 440);
   }
   function move(event) {
@@ -821,6 +824,16 @@ function installTavernPhoneTabStrip(options) {
    if (!connected.has(strip) || !strip.isConnected) cleanupStrip(strip, state);
   }
   for (const strip of connected) syncOneStrip(strip, allowAnimate);
+  // The host task tree is an independent two-axis scroll container. Only
+  // reserve horizontal gestures when there is no horizontal content to pan.
+  if (isNarrow()) {
+   const openPanel = tavernFullscreenRightPanelEl(doc);
+   for (const tree of openPanel?.querySelectorAll('[role="tree"]') || []) {
+    if (!tree.querySelector("[data-tasks-row]")) continue;
+    const width = tree.clientWidth;
+    tree.toggleAttribute("data-dsh-swipe-tree", width > 0 && tree.scrollWidth <= width + 1);
+   }
+  }
   for (const [key, dock] of phoneDocks) {
    if (isNarrow() && connected.has(dock.strip)) continue;
    clearNotice(dock);
@@ -853,13 +866,14 @@ function installTavernPhoneTabStrip(options) {
  }
  // 流式正文在 [data-chat-flow] 里逐帧插入节点；整个 body 的 childList 观察
  // 都会回调到这里。只有右侧栏、底部面板、dock 标签条和本模块自己的标签 UI 变化才需要重算。
- const tabUiSelector = "[data-sidebar-right-session], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-dockkit-strip], .dsh-tavern-start-card[data-start-label]";
+ const tabUiSelector = "[data-sidebar-right-session], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-dockkit-strip], [data-tasks-row], .dsh-tavern-start-card[data-start-label]";
  function affectsTabUi(records) {
   for (const strip of stripStates.keys()) if (!strip.isConnected) return true;
   for (const record of records) {
    const target = record.target;
    if (target.nodeType !== 1) continue;
    if (target.closest("[data-dockkit-strip]")) return true;
+   if (record.type === "childList" && record.removedNodes?.length && target.closest('[role="tree"]')) return true;
    if (record.type === "attributes") {
     if (target.matches("[data-sidebar-right-panel], [data-dsh-bottom-panel]") ||
         record.attributeName === "data-sidebar-right-panel") return true;

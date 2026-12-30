@@ -250,11 +250,11 @@ test('浏览器触摸输入独立滚动两侧栏、编辑与横滚标签，左�
 
   await page.evaluate(() => {
     document.body.innerHTML = `<div data-slot="root"><div class="host_frame" data-sidebar-drawer>
-      <div class="host_sidebarCol"><div class="dsh-tavern-sidebar">
-        <div class="dt-directory-scroll" style="height:500px;overflow:auto">
+      <div class="host_sidebarCol"><div role="dialog" data-shortcut-modal="sidebar"><div class="dsh-tavern-sidebar">
+        <div class="dt-directory" style="height:620px;overflow:auto"><div class="dt-directory-scroll" style="height:500px;overflow:auto">
           <button style="width:100%;height:1800px">会话</button>
         </div>
-      </div></div></div></div>`
+      </div></div></div></div></div></div>`
     const frame = document.querySelector('[data-sidebar-drawer]')
     window.picks = 0
     frame.querySelector('button').onclick = () => window.picks++
@@ -271,6 +271,33 @@ test('浏览器触摸输入独立滚动两侧栏、编辑与横滚标签，左�
   assert.equal(await page.evaluate(() => window.picks), 0)
   await page.evaluate(() => document.querySelector('[data-sidebar-drawer]').removeAttribute('data-sidebar-collapsed'))
   await left.waitFor()
+  await page.waitForFunction(() => document.querySelector(".host_sidebarCol").getBoundingClientRect().x >= -1)
+  await swipe(280, 560, -180, 0)
+  assert.equal(await page.locator('[data-sidebar-collapsed]').count(), 1, '空白区也能滑回')
+  await page.evaluate(() => document.querySelector('[data-sidebar-drawer]').removeAttribute('data-sidebar-collapsed'))
+  await left.waitFor()
+  await page.waitForFunction(() => document.querySelector(".host_sidebarCol").getBoundingClientRect().x >= -1)
   await page.touchscreen.tap(180, 240)
   assert.equal(await page.evaluate(() => window.picks), 1)
+})
+
+test('任务树有横向内容时保留原生横滚，收回到一屏时允许滑回', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  await page.setContent(`<body class="dsh-tavern-shell-active">
+    <div data-sidebar-right-panel="fullscreen" data-sidebar-right-open>
+      <div role="tree" style="overflow:auto;width:300px"><div data-tasks-row>主任务</div></div>
+    </div>`)
+  await page.addStyleTag({ content: read('../../../lib/client-assets/tavern.css') })
+  await page.addScriptTag({ content: phone })
+  await page.evaluate(() => {
+    installTavernPhoneTabStrip({ doc: document, view: window, narrow: { matches: true } })
+  })
+  const tree = page.getByRole('tree')
+  assert.match(await tree.evaluate(el => getComputedStyle(el).touchAction), /pan-y/)
+  await tree.evaluate(el => el.insertAdjacentHTML('beforeend', '<div data-tasks-row style="width:650px">长任务</div>'))
+  await page.waitForFunction(() => !document.querySelector('[role=tree]').hasAttribute('data-dsh-swipe-tree'))
+  await tree.evaluate(el => el.lastElementChild.remove())
+  await page.waitForFunction(() => document.querySelector('[role=tree]').hasAttribute('data-dsh-swipe-tree'))
 })

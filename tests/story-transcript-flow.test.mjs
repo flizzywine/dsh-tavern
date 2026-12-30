@@ -1011,3 +1011,45 @@ test('顶层遮罩撤出后仅 isHandled 为真时，晚挂载的 StoryLoading �
 	assert.equal(main.querySelector('[data-story-phase]'), null, '正文就绪后仍不得弹出第二套加载动画')
 	assert.ok(main.querySelector('.dsh-tavern-story-body'), '正文应正常挂载')
 })
+
+test('主动回看锁定当前历史起点，加载前页时保留正文和阅读位置', async t => {
+	const p = page(t)
+	const doc = p.dom.window.document
+	const box = doc.querySelector('main')
+	box.setAttribute('data-conversation-scroll', '')
+	Object.defineProperties(box, { scrollHeight: { value: 2600 }, clientHeight: { value: 600 } })
+	box.scrollTop = 2000
+	const requests = []
+	let finish
+	const data = p.context.createTavernStoryTranscriptDataModule({ rpc: async (_, args) => {
+		requests.push(args.historyFrom)
+		if (args.historyFrom === 0) await new Promise(resolve => { finish = resolve })
+		return { storyTranscript: { ...transcript(messages), from: args.historyFrom ?? 40 }, view: { mode: 'story' }, revision: 1 }
+	} })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule: data })
+	await mount(p, React.createElement(feature.StoryTranscriptView, { sessionId: 'read', store: data.createStoryTranscriptStore() }))
+	const first = box.querySelector('[data-story-row]')
+	assert.ok(first)
+	async function scroll(top) {
+		await act(async () => {
+			box.scrollTop = top
+			box.dispatchEvent(new p.dom.window.Event('scroll'))
+		})
+	}
+	await scroll(1960)
+	assert.deepEqual(requests, [undefined])
+	box.setAttribute('data-chat-following-tail', '')
+	await scroll(900)
+	assert.deepEqual(requests, [undefined])
+	box.removeAttribute('data-chat-following-tail')
+	await act(async () => new Promise(resolve => setTimeout(resolve, 85)))
+	assert.deepEqual(requests, [undefined, 40], '单次滚轮后宿主异步退出跟尾')
+	await scroll(580)
+	assert.deepEqual(requests, [undefined, 40])
+	assert.equal(first.isConnected, true)
+	await act(async () => box.querySelector('.dsh-tavern-story-older button').click())
+	assert.deepEqual(requests, [undefined, 40, 0])
+	assert.equal(first.isConnected, true)
+	await act(async () => finish())
+	assert.equal(box.querySelector('.dsh-tavern-story-older'), null)
+})

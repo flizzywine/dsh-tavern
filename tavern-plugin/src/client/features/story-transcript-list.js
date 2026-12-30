@@ -306,6 +306,7 @@ function createTavernStoryRowWindow(notify) {
 	}
 	return {
 		supported: supported,
+		capture,
 		refFor(key) {
 			if (!refs.has(key)) refs.set(key, function (element) { if (!disposed) watch(key, element) })
 			return refs.get(key)
@@ -1391,6 +1392,13 @@ function createTavernStoryTranscriptFeature(deps) {
 		const latest = rows.findLast(row => row.role === 'assistant')
 		const generating = Boolean(props.partial || streamView?.regenInProgress || (transitionSnapshot && transitionSnapshot.regenPhase !== null) || (props.running && rows.at(-1)?.role === 'user'))
 		const rowWindow = useTavernStoryRowWindow(sessionId)
+		// Capture the current row just before prepending, so scrolling while
+		// the request was in flight remains part of the reading position.
+		const rangeStart = React.useRef(null)
+		if (rangeStart.current && rangeStart.current.sessionId === sessionId && transcript?.from < rangeStart.current.from) rowWindow.window.capture()
+		React.useLayoutEffect(() => {
+			rangeStart.current = { sessionId, from: transcript?.from }
+		}, [sessionId, transcript?.from])
 		const [readerRoot, setReaderRoot] = React.useState(null)
 		const [readingKey, setReadingKey] = React.useState(null)
 		React.useEffect(() => {
@@ -1538,7 +1546,48 @@ function createTavernStoryTranscriptFeature(deps) {
 		const readDamperPref = store.showDamperStatus || alwaysShowDamper
 		const showPlayProcess = React.useSyncExternalStore(subscribePrefs, store.showPlayProcess, store.showPlayProcess)
 		const showDamperStatus = React.useSyncExternalStore(subscribePrefs, readDamperPref, readDamperPref)
-		const state = useTavernStoryTranscript(store, sessionId, { historyFrom: historyFrom, enabled: settings.enabled !== false, showPlayProcess })
+		const snapshot = useTavernStoryTranscript(store, sessionId, { historyFrom: historyFrom, enabled: settings.enabled !== false, showPlayProcess })
+		// A new history range starts with an empty cache slot. Keep the same
+		// session mounted until the read publishes its first snapshot.
+		const previous = React.useRef(null)
+		const olderRef = React.useRef(null)
+		const prior = previous.current
+		const loadingRange = snapshot.status === 'idle' && settings.enabled !== false && localFrom !== null && explicitFrom === null
+		const state = loadingRange && prior?.sessionId === sessionId && prior.transcript
+			? { ...prior, status: 'refreshing' } : snapshot
+		React.useLayoutEffect(() => { previous.current = state }, [state])
+		const start = state.transcript?.from
+		React.useLayoutEffect(() => {
+			if (!(start > 0) || historyFrom !== null) return
+			const box = olderRef.current?.closest('[data-conversation-scroll]')
+			if (!box) return
+			// Default reads slide forward with each new reply. Once the reader
+			// scrolls back, keep this first row in subsequent refreshes.
+			let last = box.scrollTop
+			let retry = null
+			function cleanup() {
+				if (retry !== null) window.clearTimeout(retry)
+				box.removeEventListener('scroll', moved)
+			}
+			function pin() {
+				retry = null
+				if (box.scrollHeight - box.clientHeight - box.scrollTop < 96 || storyRowScrollerFollowingTail(box)) return
+				cleanup()
+				setRequested({ sessionId, from: start })
+			}
+			function moved() {
+				const top = box.scrollTop
+				const upward = top < last
+				last = top
+				if (!upward || retry !== null || box.scrollHeight - box.clientHeight - top < 96) return
+				// On a single wheel tick the host clears its follow marker after
+				// dispatching scroll. Recheck once even if no second tick arrives.
+				if (storyRowScrollerFollowingTail(box)) retry = window.setTimeout(pin, 50)
+				else pin()
+			}
+			box.addEventListener('scroll', moved, { passive: true })
+			return cleanup
+		}, [sessionId, start, historyFrom])
 		const loadOlder = React.useCallback(function (target) {
 			const transcript = state.transcript
 			if (!transcript || !Number.isInteger(transcript.from) || transcript.from <= 0) return
@@ -1546,6 +1595,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		}, [sessionId, state.transcript])
 		return {
 			state: state,
+			olderRef,
 			historyFrom: historyFrom,
 			loadOlder: loadOlder,
 			showPlayProcess: showPlayProcess && state.sessionId === sessionId,
@@ -1683,7 +1733,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		const scene = transcript || state.status === 'idle' || state.status === 'loading'
 			? h(StoryLoading, { key: props.sessionId, sessionId: props.sessionId, ready: Boolean(transcript) }) : null
 		if (!transcript && (scene || error)) return h(React.Fragment, null, scene, error)
-		const older = transcript && transcript.from > 0 ? h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-older' },
+		const older = transcript && transcript.from > 0 ? h('div', { ref: props.olderRef, className: 'dsh-tavern-story-transcript-row dsh-tavern-story-older' },
 			h('button', { type: 'button', className: 'dsh-tavern-btn', disabled: state.status === 'refreshing', onClick: props.loadOlder },
 				state.status === 'refreshing' ? (globalThis.__dshTavernT?.("storyTranscriptList.2358991e") ?? "正在加载更早…") : (globalThis.__dshTavernT?.("storyTranscriptList.b6cea080") ?? "加载更早"))) : null
 		return h(React.Fragment, null, scene, error, older,
@@ -1712,6 +1762,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			state: controller.state,
 			historyFrom: controller.historyFrom,
 			loadOlder: controller.loadOlder,
+			olderRef: controller.olderRef,
 			showPlayProcess: controller.showPlayProcess,
 			showDamperStatus: props.showDamperStatus !== undefined ? props.showDamperStatus : controller.showDamperStatus,
 			transcript: props.transcript || controller.state.transcript,
@@ -1806,6 +1857,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			state: state,
 			historyFrom: controller.historyFrom,
 			loadOlder: controller.loadOlder,
+			olderRef: controller.olderRef,
 			showPlayProcess: controller.showPlayProcess,
 			showDamperStatus: controller.showDamperStatus,
 			transcript: transcript,
