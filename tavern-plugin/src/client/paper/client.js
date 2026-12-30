@@ -359,8 +359,7 @@ export function createPaperWeb(deps) {
     const [importSelectNew, setImportSelectNew] = React.useState(true)
     const [exportBusy, setExportBusy] = React.useState(false)
 
-    const catalogRef = React.useRef(null)
-    const queueRef = React.useRef([])
+    const pendingSaveRef = React.useRef(null)
     const savingRef = React.useRef(false)
     const mountedRef = React.useRef(true)
     const storyInputRef = React.useRef(null)
@@ -369,7 +368,6 @@ export function createPaperWeb(deps) {
     const riveInputRef = React.useRef(null)
     const importInputRef = React.useRef(null)
     const objectUrlsRef = React.useRef([])
-    catalogRef.current = catalog
 
     React.useEffect(() => {
       mountedRef.current = true
@@ -537,7 +535,6 @@ export function createPaperWeb(deps) {
         }, sessionId)
         if (!mountedRef.current) return
         if (res?.view) {
-          catalogRef.current = res.view
           setCatalog(res.view)
           if (Array.isArray(res.view.scenes) && res.view.scenes.length) {
             setStories(res.view.scenes.map(s => s.text))
@@ -558,60 +555,52 @@ export function createPaperWeb(deps) {
       }
     }
 
-    function drainSaveQueue() {
-      if (savingRef.current || !queueRef.current.length) return
-      const payloadBuilder = queueRef.current[0]
-      const currentCat = catalogRef.current
-      if (!currentCat) { queueRef.current = []; return }
-      const payload = payloadBuilder(currentCat)
+    // 每次勾选都会生成完整配置。保存期间只保留最新一份，旧响应只推进版本，
+    // 不能用上次请求的内容覆盖新选择。失败时界面保留可重试的最新配置。
+    async function enqueueSave(nextState) {
+      setCatalog(nextState)
+      pendingSaveRef.current = nextState
+      if (savingRef.current) return
       savingRef.current = true
       setSaveStatus('保存中…')
       setSaveError('')
-      saveRpc(sessionId, payload).then(res => {
-        queueRef.current.shift()
-        savingRef.current = false
-        if (res?.view) {
-          catalogRef.current = res.view
-          if (mountedRef.current) setCatalog(res.view)
-        } else {
-          catalogRef.current = { ...currentCat, revision: res?.revision ?? currentCat.revision + 1 }
-          if (mountedRef.current) setCatalog(catalogRef.current)
+      let saved = false
+      try {
+        while (pendingSaveRef.current) {
+          const state = pendingSaveRef.current
+          pendingSaveRef.current = null
+          const result = await saveRpc(sessionId, {
+            card: state.card,
+            revision: state.revision,
+            enabled: state.enabled,
+            selected: state.selected,
+            off: state.off,
+            overrides: state.overrides,
+            custom: serializeCustomForSave(state.custom),
+            edits: serializeEditsForSave(state.edits)
+          })
+          saved = true
+          const revision = result?.view?.revision ?? result?.revision ?? state.revision + 1
+          if (pendingSaveRef.current) {
+            pendingSaveRef.current = { ...pendingSaveRef.current, revision }
+          }
+          if (mountedRef.current) setCatalog(pendingSaveRef.current || result?.view || { ...state, revision })
         }
-        refresh(currentCat.card)
-        if (mountedRef.current) {
-          setSaveStatus(queueRef.current.length ? '保存中…' : '已保存')
-          setSaveError('')
-        }
-        drainSaveQueue()
-      }).catch(err => {
-        queueRef.current = []
-        savingRef.current = false
+        if (mountedRef.current) setSaveStatus('已保存')
+      } catch (err) {
+        pendingSaveRef.current = null
         if (mountedRef.current) {
           setSaveStatus('保存失败')
           setSaveError(err?.message || '保存失败，请重试')
         }
-      })
-    }
-
-    function enqueueSave(nextState) {
-      setCatalog(nextState)
-      catalogRef.current = nextState
-      queueRef.current.push(base => ({
-        card: base.card,
-        revision: base.revision,
-        enabled: nextState.enabled,
-        selected: nextState.selected,
-        off: nextState.off,
-        overrides: nextState.overrides,
-        custom: serializeCustomForSave(nextState.custom),
-        edits: serializeEditsForSave(nextState.edits)
-      }))
-      drainSaveQueue()
+      } finally {
+        savingRef.current = false
+        if (saved) refresh(nextState.card)
+      }
     }
 
     function retrySave() {
-      if (!catalogRef.current || savingRef.current) return
-      enqueueSave({ ...catalogRef.current })
+      if (catalog && !savingRef.current) enqueueSave(catalog)
     }
 
     const compiled = React.useMemo(() => catalog && compileReading(catalog), [catalog])
@@ -860,7 +849,6 @@ export function createPaperWeb(deps) {
         const res = await saveRpc(sessionId, payload)
         if (res?.view) {
           setCatalog(res.view)
-          catalogRef.current = res.view
         }
         refresh(catalog.card)
         setSaveStatus('已保存')
@@ -1552,7 +1540,6 @@ export function createPaperWeb(deps) {
         onSaved: () => {
           widgetHtmlCache.clear()
           read(sessionId).then(next => {
-            catalogRef.current = next
             setCatalog(next)
           }).catch(() => {})
           refresh()

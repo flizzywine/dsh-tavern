@@ -649,7 +649,7 @@ test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用�
   }
 })
 
-test('Web 四页管理界面支持主页、包页、新建组件、改词保别名与预览流式', browser, async t => {
+async function openPaperManager(t) {
   const service = await makeHarness(t)
   const bundle = await build({
     define: await paperWorkerDefine(build),
@@ -711,6 +711,48 @@ test('Web 四页管理界面支持主页、包页、新建组件、改词保别�
   })
 
   await page.getByText('启用纸上剧场').waitFor()
+  return { page, service }
+}
+
+test('纸上剧场连续修改时保留最新选择，失败重试使用最近一次落盘版本', browser, async t => {
+  const { page, service } = await openPaperManager(t)
+  await page.evaluate(() => {
+    const rpc = window.__paperRpc
+    window.saves = []
+    window.__paperRpc = async (method, args, sessionId) => {
+      if (args.op === 'save') {
+        const gate = Promise.withResolvers()
+        saves.push({ ...gate, revision: args.revision })
+        if (saves.length <= 2) await gate.promise
+      }
+      return rpc(method, args, sessionId)
+    }
+  })
+  const master = page.getByRole('switch', { name: '启用纸上剧场' })
+  const group = page.getByRole('switch', { name: '启用基础组件' })
+  await master.check()
+  await page.waitForFunction(() => saves.length === 1)
+  await group.uncheck()
+  await page.evaluate(() => saves[0].resolve())
+  await page.waitForFunction(() => saves.length === 2)
+  assert.equal(await group.isChecked(), false, '较早的响应不能复原后续点击')
+  await master.uncheck()
+  await page.evaluate(() => saves[1].reject(new Error('测试写入失败')))
+  await page.getByRole('button', { name: '重试保存' }).click()
+  await page.getByRole('status').filter({ hasText: '已保存' }).waitFor()
+  assert.deepEqual(await page.evaluate(() => saves.map(s => s.revision)), [0, 1, 1])
+  const view = await service.request({ sessionId: 's1', op: 'read' })
+  assert.equal(view.enabled, false)
+  assert.deepEqual(view.off, ['paper'])
+  await page.getByRole('button', { name: '返回', exact: true }).click()
+  await page.evaluate(() => web.manage('s1'))
+  await group.waitFor()
+  assert.equal(await group.isChecked(), false)
+  assert.equal(await master.isChecked(), false)
+})
+
+test('Web 四页管理界面支持主页、包页、新建组件、改词保别名与预览流式', browser, async t => {
+  const { page, service } = await openPaperManager(t)
   const master = page.getByRole('switch', { name: '启用纸上剧场' })
   await master.focus()
   await page.keyboard.press('Space')
