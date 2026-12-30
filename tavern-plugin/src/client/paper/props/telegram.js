@@ -2,7 +2,7 @@
 // 保留原参考组件的 profile() / scroll() / peel() 物理算法，接入统一 PaperSkin 与动态内容。
 import {
   TAU, clamp, lerp, smoothstep, isReducedMotion, makeCanvas, deckledPath,
-  paintStock, drawEmblem, drawFourStar, drawStampSeal, loadTextureImage, createEl, hexToRgba
+  paintStock, drawEmblem, drawFourStar, drawStampSeal, loadTextureImage, createEl, hexToRgba, get2dContext
 } from './surface.js'
 
 const { PI, sin, cos, abs, min, max, round, hypot, exp, pow } = Math
@@ -13,7 +13,7 @@ function buildFormPlates(skin, texImg, fields) {
   const edge = deckledPath(26, 20, 748, 610, 7191897, 1.0)
   const sheet = makeCanvas(W, H, D)
   {
-    const ctx = sheet.getContext('2d')
+    const ctx = get2dContext(sheet)
     ctx.scale(D, D)
     ctx.save()
     ctx.shadowColor = skin.frameShadow
@@ -125,7 +125,7 @@ function buildFormPlates(skin, texImg, fields) {
   const tapeEdge = deckledPath(1, 1, L - 2, 2 * B - 2, 719, 0.9)
   const makeTape = rev => {
     const c = makeCanvas(L, 2 * B, D)
-    const ctx = c.getContext('2d')
+    const ctx = get2dContext(c)
     ctx.scale(D, D)
     ctx.save()
     ctx.clip(tapeEdge)
@@ -223,7 +223,7 @@ function peelTape(ctx, plates, p) {
   const ox = 400 - L * 0.5 * cos(slant) + 8 * drift + 15 * lift
   const oy = Y - L * 0.5 * sin(slant) + 112 * drift - 13 * lift
 
-  const atlasCtx = plates.atlas.getContext('2d')
+  const atlasCtx = get2dContext(plates.atlas)
   atlasCtx.clearRect(0, 0, 708, 340)
   for (let j = 0; j < 2; j++) {
     atlasCtx.save()
@@ -303,7 +303,7 @@ export function mountTelegram(container, { block, skin, progress }) {
 
   const formCanvas = createEl('canvas', { className: 'pt-prop-canvas', width: round(W * D), height: round(H * D), 'aria-hidden': 'true' })
   const filmCanvas = createEl('canvas', { className: 'pt-prop-canvas pt-telegram-film', width: round(W * D), height: round((H - 270) * D), 'aria-hidden': 'true' })
-  const filmCtx = filmCanvas.getContext('2d')
+  const filmCtx = get2dContext(filmCanvas)
   const words = createEl('p', { className: 'pt-telegram-words', text: secret })
   words.style.color = skin.inkDeep
   words.hidden = p === 0
@@ -327,7 +327,7 @@ export function mountTelegram(container, { block, skin, progress }) {
   container.append(root)
 
   function drawForm() {
-    const fctx = formCanvas.getContext('2d')
+    const fctx = get2dContext(formCanvas)
     fctx.clearRect(0, 0, formCanvas.width, formCanvas.height)
     fctx.drawImage(plates.sheet, 0, 0)
   }

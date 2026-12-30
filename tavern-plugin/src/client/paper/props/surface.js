@@ -27,6 +27,10 @@ export function isReducedMotion() {
   }
 }
 
+export function get2dContext(canvas) {
+  return canvas.getContext('2d', { willReadFrequently: true }) || canvas.getContext('2d')
+}
+
 export function makeCanvas(w, h, d = 1) {
   const c = document.createElement('canvas')
   c.width = max(1, round(w * d))
@@ -272,7 +276,7 @@ export function getGrainCanvas() {
   if (sharedGrain) return sharedGrain
   const size = 256
   const c = makeCanvas(size, size, 1)
-  const ctx = c.getContext('2d')
+  const ctx = get2dContext(c)
   const im = ctx.createImageData(size, size)
   const data = im.data
   const rand = seededRng(20261230)

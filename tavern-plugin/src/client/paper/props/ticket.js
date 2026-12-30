@@ -2,7 +2,7 @@
 // 支持 3 字段（出发地/目的地/时间）及可选第 4 字段（票根背面暗记）。
 import {
   TAU, clamp, lerp, smoothstep, isReducedMotion, seededRng, makeCanvas,
-  paintStock, drawEmblem, drawFourStar, drawStampSeal, loadTextureImage, createEl, hexToRgba, wrapText
+  paintStock, drawEmblem, drawFourStar, drawStampSeal, loadTextureImage, createEl, hexToRgba, wrapText, get2dContext
 } from './surface.js'
 
 const { PI, sin, cos, abs, min, max, round, floor, sqrt, exp, hypot } = Math
@@ -63,7 +63,7 @@ function buildTicketPlates(skin, texImg, fields) {
 
   const tex = makeCanvas(W, H, D)
   {
-    const ctx = tex.getContext('2d')
+    const ctx = get2dContext(tex)
     ctx.scale(D, D)
     paintStock(ctx, W, H, skin, null, { seed: 41729, tintAlpha: 0.25 })
   }
@@ -251,7 +251,7 @@ function buildTicketPlates(skin, texImg, fields) {
     const len = isMain ? A : B
     const mask = isMain ? left : right
     const c = makeCanvas(len + P * 2, H + P * 2, D)
-    const ctx = c.getContext('2d')
+    const ctx = get2dContext(c)
     ctx.scale(D, D)
     ctx.translate(P, P)
     if (isBack) { ctx.translate(B, 0); ctx.scale(-1, 1) }
@@ -284,7 +284,7 @@ function buildTicketPlates(skin, texImg, fields) {
   const reverse = printPiece(2)
   const base = makeCanvas(A + 100, H + 100, D)
   {
-    const ctx = base.getContext('2d')
+    const ctx = get2dContext(base)
     ctx.scale(D, D)
     ctx.shadowColor = skin.frameShadow
     ctx.shadowBlur = 18
@@ -360,7 +360,7 @@ export function mountTicket(container, { block, skin, progress }) {
   let disposed = false
 
   const canvas = createEl('canvas', { className: 'pt-prop-canvas', width: VW, height: VH, 'aria-hidden': 'true' })
-  const ctx = canvas.getContext('2d')
+  const ctx = get2dContext(canvas)
   const tab = createEl('button', {
     type: 'button',
     className: 'pt-ticket-tab',
@@ -409,7 +409,7 @@ export function mountTicket(container, { block, skin, progress }) {
     if (bending) {
       if (!buf) {
         buf = makeCanvas(BW, BH, 1)
-        bg = buf.getContext('2d')
+        bg = get2dContext(buf)
       }
       paintCurled(bg, stub, t, dir)
     }

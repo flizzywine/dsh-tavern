@@ -820,6 +820,7 @@ final class PaperManager extends Dialog {
 
     private void quickPreview(JSONObject item) {
         PaperPreviewWebView view = new PaperPreviewWebView(getContext(), model.baseUrl);
+        view.setSurfaceBackground(dark ? 0xff231f1d : 0xfffaf6ec);
         JSONObject payload = new JSONObject();
         put(payload, "type", "render");
         put(payload, "readingMode", "book");
@@ -1027,6 +1028,7 @@ final class PaperManager extends Dialog {
         boolean creating = original == null;
         page(creating ? "新建组件" : "编辑组件", "保存", () -> applyDraft.run());
         PaperPreviewWebView previewView = new PaperPreviewWebView(getContext(), model.baseUrl);
+        previewView.setSurfaceBackground(dark ? 0xff231f1d : 0xfffaf6ec);
         activePreview = previewView;
         gap(body, 10);
         body.addView(previewView, MATCH, WRAP);
@@ -1380,6 +1382,8 @@ final class PaperManager extends Dialog {
         }
         section("试写正文");
         PaperPreviewWebView previewView = new PaperPreviewWebView(getContext(), model.baseUrl);
+        previewView.setSurfaceBackground(previewSurfaceBg());
+        previewView.setMaxHeightPx(Math.round(getContext().getResources().getDisplayMetrics().heightPixels * 0.68f));
         activePreview = previewView;
         Runnable renderNow = () -> renderStory(previewView, stories.get(scene), false);
         EditText edit = input("在这里输入故事和组件", stories.get(scene), true, s -> {
@@ -1444,7 +1448,14 @@ final class PaperManager extends Dialog {
         renderNow.run();
     }
 
+    private int previewSurfaceBg() {
+        if (previewMode == 1) return 0xff171a20;
+        if (previewMode == 2) return 0xfffcfdfc;
+        return dark ? 0xff231f1d : 0xfffaf6ec;
+    }
+
     private void renderStory(PaperPreviewWebView view, String story, boolean streaming) {
+        view.setSurfaceBackground(previewSurfaceBg());
         JSONObject payload = new JSONObject();
         put(payload, "type", "render");
         put(payload, "readingMode", previewMode == 1 ? "quiet" : previewMode == 2 ? "stream" : "book");

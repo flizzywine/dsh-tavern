@@ -2,9 +2,10 @@ package io.github.flizzywine.dshtavern.bionic;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Color;
 import android.net.Uri;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ViewParent;
 import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebResourceError;
@@ -28,7 +29,8 @@ final class PaperPreviewWebView extends FrameLayout {
     private TextView fallback;
     private TextView errorBanner;
     private JSONObject pending;
-    private boolean ready, disposed;
+    private boolean ready, disposed, scrollable;
+    private int maxHeightPx = 0;
 
     @SuppressLint("SetJavaScriptEnabled")
     PaperPreviewWebView(Context context, String baseUrl) {
@@ -37,6 +39,7 @@ final class PaperPreviewWebView extends FrameLayout {
         String cleanBase = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
         previewUrl = cleanBase.isEmpty() ? "" : cleanBase + "/api/dsh-tavern/paper-preview";
         setMinimumHeight(dp(120));
+        setBackgroundColor(0xfffaf6ec);
         if (previewUrl.isEmpty()) {
             fallback = new TextView(context);
             fallback.setGravity(Gravity.CENTER);
@@ -46,9 +49,23 @@ final class PaperPreviewWebView extends FrameLayout {
             return;
         }
         web = new WebView(context);
-        web.setBackgroundColor(Color.TRANSPARENT);
+        web.setBackgroundColor(0xfffaf6ec);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
+        web.setOnTouchListener((v, ev) -> {
+            if (scrollable) {
+                ViewParent p = getParent();
+                if (p != null) {
+                    int action = ev.getActionMasked();
+                    if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                        p.requestDisallowInterceptTouchEvent(true);
+                    } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        p.requestDisallowInterceptTouchEvent(false);
+                    }
+                }
+            }
+            return false;
+        });
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(false);
@@ -85,6 +102,15 @@ final class PaperPreviewWebView extends FrameLayout {
         });
         addView(web, LayoutParams.MATCH_PARENT, dp(180));
         web.loadUrl(previewUrl);
+    }
+
+    void setSurfaceBackground(int color) {
+        setBackgroundColor(color);
+        if (web != null) web.setBackgroundColor(color);
+    }
+
+    void setMaxHeightPx(int maxPx) {
+        maxHeightPx = Math.max(0, maxPx);
     }
 
     private void showError(String message) {
@@ -133,11 +159,15 @@ final class PaperPreviewWebView extends FrameLayout {
                         flush();
                     } else if ("height".equals(type)) {
                         int px = Math.max(dp(48), Math.round(event.optInt("height") * density));
+                        boolean capped = maxHeightPx > 0 && px > maxHeightPx;
+                        int targetPx = capped ? maxHeightPx : px;
                         post(() -> {
                             if (disposed || web == null) return;
+                            scrollable = capped;
+                            web.setVerticalScrollBarEnabled(capped);
                             android.view.ViewGroup.LayoutParams lp = web.getLayoutParams();
-                            if (lp != null && lp.height != px) {
-                                lp.height = px;
+                            if (lp != null && lp.height != targetPx) {
+                                lp.height = targetPx;
                                 web.setLayoutParams(lp);
                                 requestLayout();
                             }

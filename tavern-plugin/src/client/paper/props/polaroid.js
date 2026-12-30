@@ -2,7 +2,7 @@
 // 废弃原参考组件的 9 字手写笔画表，背面改用衬线/手写风格字体与自动换行排版，支持任意中文与图库画面。
 import {
   TAU, clamp, lerp, smoothstep, isReducedMotion, makeCanvas, roundedPath,
-  paintStock, drawEmblem, drawCoverImage, loadTextureImage, createEl, hexToRgba, wrapText
+  paintStock, drawEmblem, drawCoverImage, loadTextureImage, createEl, hexToRgba, wrapText, get2dContext
 } from './surface.js'
 
 const { PI, sin, cos, abs, min, max, exp, pow, hypot } = Math
@@ -15,7 +15,7 @@ function buildPhotoPlates(skin, img, fields, focus) {
 
   const face = makeCanvas(W, H, d)
   {
-    const ctx = face.getContext('2d')
+    const ctx = get2dContext(face)
     ctx.scale(d, d)
     paintStock(ctx, W, H, skin, null, { seed: 5171, tintAlpha: 0.12, cornerWear: false })
     ctx.strokeStyle = hexToRgba(skin.rule, 0.45)
@@ -38,7 +38,7 @@ function buildPhotoPlates(skin, img, fields, focus) {
 
   const back = makeCanvas(W, H, d)
   {
-    const ctx = back.getContext('2d')
+    const ctx = get2dContext(back)
     ctx.scale(d, d)
     paintStock(ctx, W, H, skin, null, { seed: 5179, tintAlpha: 0.18 })
     // 暗房底片背板
@@ -75,7 +75,7 @@ function buildPhotoPlates(skin, img, fields, focus) {
 
   const sleeve = makeCanvas(636, 632, 1.2)
   {
-    const ctx = sleeve.getContext('2d')
+    const ctx = get2dContext(sleeve)
     ctx.scale(1.2, 1.2)
     ctx.save()
     ctx.clip(sleevePath)
@@ -129,7 +129,7 @@ function buildPhotoPlates(skin, img, fields, focus) {
 
   const liner = makeCanvas(636, 661, 1)
   {
-    const ctx = liner.getContext('2d')
+    const ctx = get2dContext(liner)
     ctx.fillStyle = skin.sleeveBg
     ctx.fill(roundedPath(1, 1, 634, 659, 6))
     ctx.strokeStyle = hexToRgba(skin.coverFoil, 0.45)
@@ -139,7 +139,7 @@ function buildPhotoPlates(skin, img, fields, focus) {
 
   const buildPhotoContent = devT => {
     const out = makeCanvas(W, H, d)
-    const ctx = out.getContext('2d')
+    const ctx = get2dContext(out)
     ctx.scale(d, d)
     ctx.drawImage(face, 0, 0, W, H)
     ctx.save()
@@ -194,7 +194,7 @@ export function mountPolaroid(container, { block, skin, progress }) {
   let raf = 0, job = null, drag = null, devStart = null, last = 0, disposed = false
 
   const canvas = createEl('canvas', { className: 'pt-prop-canvas', width: VW, height: VH, 'aria-hidden': 'true' })
-  const ctx = canvas.getContext('2d')
+  const ctx = get2dContext(canvas)
   const hit = createEl('button', { type: 'button', className: 'pt-polaroid-hit', 'aria-label': '抽出或翻转相片' })
   const stage = createEl('div', { className: 'pt-prop-stage pt-polaroid-stage' }, canvas, hit)
   const mainBtn = createEl('button', { type: 'button', onClick: () => action() })

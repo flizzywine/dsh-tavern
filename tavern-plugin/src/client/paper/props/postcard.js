@@ -1,5 +1,5 @@
 // 通用互动明信片模板：接入统一 PaperSkin 材质、邮戳与徽章 + 3D 透视翻面动画。
-import { createEl, drawEmblem, drawStampSeal, paintStock, loadTextureImage, makeCanvas, wrapText, isReducedMotion } from './surface.js'
+import { createEl, drawEmblem, drawStampSeal, paintStock, loadTextureImage, makeCanvas, wrapText, isReducedMotion, get2dContext } from './surface.js'
 
 const W = 720, H = 480
 
@@ -12,7 +12,7 @@ export function mountPostcard(container, { block, skin, progress }) {
   let frontImg = null
 
   const canvas = createEl('canvas', { className: 'pt-prop-canvas', width: W, height: H, 'aria-hidden': 'true' })
-  const ctx = canvas.getContext('2d')
+  const ctx = get2dContext(canvas)
   const stage = createEl('div', { className: 'pt-prop-stage pt-postcard-stage' }, canvas)
   const caption = createEl('span', { className: 'pt-caption' })
   const btn = createEl('button', {
@@ -35,7 +35,7 @@ export function mountPostcard(container, { block, skin, progress }) {
   const backPlate = makeCanvas(W, H, 1)
 
   function renderFront() {
-    const c = frontPlate.getContext('2d')
+    const c = get2dContext(frontPlate)
     c.clearRect(0, 0, W, H)
     paintStock(c, W, H, skin, null, { seed: 9103, tintAlpha: 0.1 })
     const pad = 18
@@ -66,7 +66,7 @@ export function mountPostcard(container, { block, skin, progress }) {
   }
 
   function renderBack() {
-    const c = backPlate.getContext('2d')
+    const c = get2dContext(backPlate)
     c.clearRect(0, 0, W, H)
     paintStock(c, W, H, skin, null, { seed: 9209, tintAlpha: 0.18 })
     c.strokeStyle = skin.accent

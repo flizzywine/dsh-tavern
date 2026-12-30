@@ -2,7 +2,7 @@
 // 废弃原参考组件的固定 6 页与手工 | 断行，按 // 分段并用 Canvas 测量自动分页。
 import {
   TAU, clamp, lerp, smoothstep, isReducedMotion, makeCanvas, roundedPath,
-  paintStock, drawEmblem, drawFourStar, loadTextureImage, createEl, hexToRgba, wrapText
+  paintStock, drawEmblem, drawFourStar, loadTextureImage, createEl, hexToRgba, wrapText, get2dContext
 } from './surface.js'
 
 const { PI, sin, cos, abs, min, max, round, ceil, sqrt, hypot } = Math
@@ -10,7 +10,7 @@ const W = 320, H = 476, C = 332, D = 494, VW = 736, VH = 590, X = 368
 
 function paginateDiary(title, body) {
   const sections = String(body || '').split(/\/\/+/).map(s => s.trim()).filter(Boolean)
-  const tmp = makeCanvas(20, 20, 1).getContext('2d')
+  const tmp = get2dContext(makeCanvas(20, 20, 1))
   tmp.font = '400 20px "Kaiti SC","STKaiti","KaiTi","Songti SC",serif'
   const linesPerPage = 8
   const pages = []
@@ -40,7 +40,7 @@ function paginateDiary(title, body) {
 
 function buildCover(skin, title, texImg) {
   const c = makeCanvas(C, D, 1.5)
-  const ctx = c.getContext('2d')
+  const ctx = get2dContext(c)
   ctx.scale(1.5, 1.5)
   const outline = roundedPath(1, 1, C - 2, D - 2, 12)
   ctx.save()
@@ -99,7 +99,7 @@ function buildCover(skin, title, texImg) {
 
 function buildBoard(skin, left) {
   const c = makeCanvas(C, D, 1)
-  const ctx = c.getContext('2d')
+  const ctx = get2dContext(c)
   if (left) { ctx.translate(C, 0); ctx.scale(-1, 1) }
   ctx.fillStyle = skin.coverBg
   ctx.fill(roundedPath(-4, 0, C + 4, D, 10))
@@ -112,7 +112,7 @@ function buildBoard(skin, left) {
 
 function buildPage(skin, page, idx) {
   const c = makeCanvas(W, H, 1.5)
-  const ctx = c.getContext('2d')
+  const ctx = get2dContext(c)
   ctx.scale(1.5, 1.5)
   const left = idx % 2 === 0
   paintStock(ctx, W, H, skin, null, { seed: 300 + idx, tintAlpha: 0.14 })
@@ -165,7 +165,7 @@ function buildPage(skin, page, idx) {
 
 function buildSlip(skin, text) {
   const c = makeCanvas(320, 196, 1.25)
-  const ctx = c.getContext('2d')
+  const ctx = get2dContext(c)
   ctx.scale(1.25, 1.25)
   paintStock(ctx, 320, 196, skin, null, { seed: 703, tintAlpha: 0.08 })
   ctx.strokeStyle = hexToRgba(skin.rule, 0.5)
@@ -263,7 +263,7 @@ export function mountDiary(container, { block, skin, progress }) {
   const slipPlate = hasSlip ? buildSlip(skin, slipText) : null
   const insideCover = makeCanvas(C, D, 1)
   {
-    const c = insideCover.getContext('2d')
+    const c = get2dContext(insideCover)
     c.drawImage(boardL, 0, 0, C, D)
     c.drawImage(pagePlates[0], C - W, 9, W, H)
   }
@@ -275,10 +275,10 @@ export function mountDiary(container, { block, skin, progress }) {
   let raf = 0
   let disposed = false
   const bw = 900, bh = 620
-  const pool = { bw, bh, A: makeCanvas(bw, bh, 1).getContext('2d'), T: makeCanvas(bw, bh, 1).getContext('2d') }
+  const pool = { bw, bh, A: get2dContext(makeCanvas(bw, bh, 1)), T: get2dContext(makeCanvas(bw, bh, 1)) }
 
   const canvas = createEl('canvas', { className: 'pt-prop-canvas', width: VW, height: VH, 'aria-hidden': 'true' })
-  const ctx = canvas.getContext('2d')
+  const ctx = get2dContext(canvas)
   const stage = createEl('div', { className: 'pt-prop-stage pt-diary-stage' }, canvas)
   const prevBtn = createEl('button', { type: 'button', className: 'pt-map-btn', onClick: () => command('prev') })
   const statusEl = createEl('span', { className: 'pt-diary-status' })

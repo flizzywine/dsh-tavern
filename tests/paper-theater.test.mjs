@@ -822,3 +822,125 @@ test('.dshpt 与真实 Asset Pack v2 集成：导入落库绑卡、冲突跳过�
   assert.equal(kept.mode, 'keep-both')
   assert.equal((cardBindings.get('cards/雾港.json') || []).length, 2)
 })
+
+test('TavernScriptLayerPart 接管后保留 Canvas 像素与点击交互，且收缩容器下 .pt-unit 不塌缩', browser, async t => {
+  const service = await makeHarness(t)
+  const view = await service.request({ sessionId: 's1', op: 'read' })
+  view.enabled = true
+  view.selected = view.groups.flatMap(g => g.items.map(i => i.key))
+
+  const { readFileSync } = await import('node:fs')
+  const { browserReactScript } = await import('./fixtures/browser-react.mjs')
+  const source = name => readFileSync(new URL('../tavern-plugin/src/client/' + name, import.meta.url), 'utf8')
+  const slice = (file, from, to) => {
+    const text = source(file)
+    const start = text.indexOf(from), end = text.indexOf(to, start)
+    assert.ok(start >= 0 && end > start, `未找到片段: ${from}..${to}`)
+    return text.slice(start, end)
+  }
+  const paperBundle = (await build({
+    entryPoints: ['tavern-plugin/src/client/paper/client.js'],
+    bundle: true, platform: 'browser', format: 'iife', globalName: 'paperWebModule', write: false
+  })).outputFiles[0].text
+  const contractBundle = (await build({
+    entryPoints: ['tavern-plugin/lib/paper-theater/contract.js'],
+    bundle: true, platform: 'browser', format: 'iife', globalName: 'paperContract', write: false
+  })).outputFiles[0].text
+  const paperCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/paper.css', import.meta.url), 'utf8')
+
+  const { chromium } = await import('playwright')
+  const browserInst = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => browserInst.close())
+  const page = await browserInst.newPage({ viewport: { width: 390, height: 820 } })
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  t.after(() => assert.deepEqual(errors, []))
+
+  await page.route('http://sl-paper.test/', route =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><style>${paperCss}</style></head><body><div id="mount" style="display:flex;flex-direction:column;align-items:center;width:390px"></div></body></html>` })
+  )
+  await page.route('http://sl-paper.test/api/dsh-tavern/paper-media**', async route => {
+    const key = new URL(route.request().url()).searchParams.get('key')
+    const media = await service.media('s1', key)
+    if (!media) return route.fulfill({ status: 404 })
+    return route.fulfill({ contentType: media.mime, body: media.bytes })
+  })
+  await page.goto('http://sl-paper.test/')
+  await page.addScriptTag({ content: await browserReactScript() })
+  await page.addScriptTag({ content: paperBundle })
+  await page.addScriptTag({ content: contractBundle })
+  await page.addScriptTag({ content: [
+    'const React=modules.react, ReactDOM=modules["react-dom"], createRoot=modules["react-dom/client"].createRoot;',
+    'const paperWeb = paperWebModule.createPaperWeb({ React, rpc: async () => ({}), LargeModal: () => null, useSessionCardField: () => "cards/雾港.json", subscribePackChanges: () => () => {}, loadScript: async () => {}, loadPixi: async () => ({}) });',
+    'const installTavernTextColors = () => ({ dispose() {} }), findTavernQuoteRanges = () => [], announceTavernMessageRendered = () => {};',
+    'const bubblePublicationType = () => ({ text }) => React.createElement("p", null, text);',
+    'const galParagraphCount = () => 1;',
+    slice('runtime/helper-host.js', 'function mountTavernScriptLayer(', 'function tavernScriptLayers('),
+    slice('ui/message-frame.js', 'function projectionPartsOf(', 'function TavernAssistantReasoningBox(')
+  ].join('\n') })
+
+  const out = await page.evaluate(async catalog => {
+    const compiled = paperContract.compileReading(catalog)
+    const paper = { sessionId: 's1', catalog, compiled }
+    const text = [
+      '【海岸版画｜潮水尽头】',
+      '【明信片｜北岸灯塔｜这里的海和你说的一样蓝。｜林屿】',
+      '【火漆信｜一封信｜沿石阶往下走。｜林屿】',
+      '【便签｜柜台留着柠檬茶。｜店主】',
+      '【引文｜认得回家的鸟。｜手记】',
+      '【章节分隔｜退潮之前】'
+    ].join('\n\n')
+    createRoot(document.getElementById('mount')).render(
+      React.createElement('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' } },
+        renderTavernProjection({ parts: [{ kind: 'markdown', text }] }, {
+          sessionId: 's1', turn: 1, streaming: false, paper, paperFloor: ['k1', 'u1'],
+          scriptLayer: { sessionId: 's1', messageId: 1 }
+        })
+      )
+    )
+    await new Promise(r => setTimeout(r, 150))
+    const layer = document.querySelector('[data-dsh-script-layer]')
+    layer.dataset.scriptTouched = '1'
+    await new Promise(r => setTimeout(r, 120))
+
+    const sampleNonZero = selector => {
+      const canvas = layer.querySelector(selector)
+      if (!canvas) return -1
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+      let n = 0
+      for (let i = 3; i < data.length; i += 400) if (data[i] > 0) n++
+      return n
+    }
+    const postcardBtn = layer.querySelector('.pt-postcard button')
+    const beforePressed = postcardBtn?.getAttribute('aria-pressed')
+    postcardBtn?.click()
+    await new Promise(r => setTimeout(r, 80))
+    const afterPressed = postcardBtn?.getAttribute('aria-pressed')
+
+    const metrics = Array.from(layer.querySelectorAll('.pt-unit')).map(u => {
+      const r = u.getBoundingClientRect()
+      return { tpl: u.dataset.paperTemplate, w: Math.round(r.width), h: Math.round(r.height) }
+    })
+    return {
+      nativeHidden: document.querySelector('.dsh-tavern-script-part > div').hidden,
+      layerHidden: layer.hidden,
+      postcardPixels: sampleNonZero('.pt-postcard canvas'),
+      letterPixels: sampleNonZero('.pt-letter canvas'),
+      beforePressed,
+      afterPressed,
+      metrics
+    }
+  }, view)
+
+  assert.equal(out.nativeHidden, true)
+  assert.equal(out.layerHidden, false)
+  assert.ok(out.postcardPixels > 50, '接管后明信片 Canvas 像素不应被清空: ' + out.postcardPixels)
+  assert.ok(out.letterPixels > 50, '接管后火漆信 Canvas 像素不应被清空: ' + out.letterPixels)
+  assert.equal(out.beforePressed, 'false')
+  assert.equal(out.afterPressed, 'true', '接管后明信片点击仍应正常翻面')
+  for (const m of out.metrics) {
+    assert.ok(m.w > 200 && m.h > 20, `${m.tpl} 在收缩 flex 容器下不应塌缩: ${m.w}x${m.h}`)
+  }
+})

@@ -2,7 +2,7 @@
 // 保留原参考组件的铰链积分 profile() 与切片投影 bend()，接入统一 PaperSkin 与动态正文排版。
 import {
   TAU, clamp, lerp, smoothstep, isReducedMotion, makeCanvas, deckledPath,
-  paintStock, drawEmblem, drawFourStar, loadTextureImage, createEl, hexToRgba, wrapText
+  paintStock, drawEmblem, drawFourStar, loadTextureImage, createEl, hexToRgba, wrapText, get2dContext
 } from './surface.js'
 
 const { PI, sin, cos, abs, min, max, round, sqrt, exp, pow, atan2, hypot } = Math
@@ -24,7 +24,7 @@ function profile(len, angle, width, dir, flex) {
 }
 
 function bend(buf, front, reverse, sy, dir, rows, shade) {
-  const ctx = buf.getContext('2d')
+  const ctx = get2dContext(buf)
   ctx.setTransform(buf.d, 0, 0, buf.d, buf.width / 2, 0)
   ctx.clearRect(-400, 0, 800, 760)
   ctx.save()
@@ -61,7 +61,7 @@ function bend(buf, front, reverse, sy, dir, rows, shade) {
 function buildWaxSeal(skin) {
   const size = 160
   const c = makeCanvas(size, size, 1.5)
-  const ctx = c.getContext('2d')
+  const ctx = get2dContext(c)
   ctx.scale(1.5, 1.5)
   const cx = size / 2, cy = size / 2
   const rBase = 56
@@ -132,7 +132,7 @@ function buildPlates(skin, texImg, fields) {
 
   const mkSurf = (w, h, draw) => {
     const c = makeCanvas(w, h, d)
-    const ctx = c.getContext('2d')
+    const ctx = get2dContext(c)
     ctx.setTransform(d, 0, 0, d, w * d / 2, 0)
     ctx.lineCap = ctx.lineJoin = 'round'
     draw(ctx)
@@ -397,7 +397,7 @@ export function mountLetter(container, { block, skin, progress, slot }) {
   let disposed = false
 
   const canvas = createEl('canvas', { className: 'pt-prop-canvas', width: 1080, height: 1416, 'aria-hidden': 'true' })
-  const ctx = canvas.getContext('2d')
+  const ctx = get2dContext(canvas)
   const stage = createEl('div', { className: 'pt-prop-stage pt-letter-stage' }, canvas)
 
   // 语义化可读可复制信笺（展开时可见，同时满足辅助功能与既有 DOM 结构约定）

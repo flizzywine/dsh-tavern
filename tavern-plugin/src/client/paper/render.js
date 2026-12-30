@@ -30,7 +30,7 @@ export function createRenderer({ React, loadPixi, loadScript, loadWidgetHtml }) 
   }
 
   // 未命中的普通正文仍交给宿主原有渲染器，保留气泡与内联媒体能力。
-  function project({ text, key, offset = 0, render, reading, scope, streaming, slot = false, plain = false }) {
+  function project({ text, key, offset = 0, render, reading, scope, streaming, slot = false, plain = false, wrapCard }) {
     const blocks = splitReading(text, reading?.compiled, streaming)
     if (!blocks) return render(text, key, offset)
     const children = blocks.map(block => {
@@ -47,13 +47,14 @@ export function createRenderer({ React, loadPixi, loadScript, loadWidgetHtml }) 
       }
       const { item } = block
       const id = JSON.stringify([scope, key, offset + block.start, item.key, block.raw])
-      return h(Card, {
+      const cardNode = h(Card, {
         block,
         key: id,
         identity: !streaming && scope ? id : null,
         slot,
         effect: reading.catalog.overrides?.[item.key] || item.effect
       })
+      return typeof wrapCard === 'function' ? wrapCard(cardNode, id) : cardNode
     })
     return h(React.Fragment, { key }, children)
   }

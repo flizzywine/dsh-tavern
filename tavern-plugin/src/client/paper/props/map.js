@@ -2,7 +2,7 @@
 // 支持 item.pins 预置坐标匹配，无匹配时按美学航迹自动落点；支持自定义 block.image 替换底图。
 import {
   TAU, clamp, lerp, smoothstep, isReducedMotion, seededRng, makeCanvas,
-  paintStock, drawEmblem, drawFourStar, drawCoverImage, loadTextureImage, createEl, hexToRgba
+  paintStock, drawEmblem, drawFourStar, drawCoverImage, loadTextureImage, createEl, hexToRgba, get2dContext
 } from './surface.js'
 
 const { PI, sin, cos, abs, min, max, round, floor, hypot, exp, atan2 } = Math
@@ -39,7 +39,7 @@ function parsePins(raw, presetPins = []) {
 
 function buildCover(skin, title, texImg) {
   const c = makeCanvas(A, B, 1.5)
-  const ctx = c.getContext('2d')
+  const ctx = get2dContext(c)
   ctx.scale(1.5, 1.5)
   paintStock(ctx, A, B, skin, texImg, { seed: 41729, tintAlpha: 0.56 })
   ctx.strokeStyle = skin.accent
@@ -84,7 +84,7 @@ function buildCover(skin, title, texImg) {
 
 function buildChart(skin, title, pins, texImg) {
   const c = makeCanvas(W, H, 1.25)
-  const ctx = c.getContext('2d')
+  const ctx = get2dContext(c)
   ctx.scale(1.25, 1.25)
   paintStock(ctx, W, H, skin, texImg, { seed: 189704, tintAlpha: texImg ? 0.24 : 0.1 })
 
@@ -289,7 +289,7 @@ export function mountMap(container, { block, skin, progress }) {
   let w = 360, h = 280, mapRect = { x: 0, y: 0, k: 1 }
 
   const canvas = createEl('canvas', { className: 'pt-prop-canvas pt-map-canvas', 'aria-hidden': 'true' })
-  const ctx = canvas.getContext('2d')
+  const ctx = get2dContext(canvas)
   const spotsLayer = createEl('div', { className: 'pt-map-spots' })
   const noteCard = createEl('aside', { className: 'pt-map-note' })
   noteCard.hidden = true

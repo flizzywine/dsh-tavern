@@ -61,7 +61,7 @@
 .pt-page {padding:clamp(14px,3vw,34px);container-type:inline-size;color:var(--pt-ink);background:var(--pt-paper);display:flow-root}
 .pt-prose,.pt-plain {white-space:pre-wrap;margin-block:1em}
 .pt-initial::first-letter {float:left;font:700 3em/1.06 var(--pt-face,serif);margin:.04em .15em 0 0}
-.pt-unit {display:flow-root;position:relative;container-type:inline-size;margin:1.2em auto;max-width:100%;text-align:start;color:var(--pt-ink)}
+.pt-unit {display:flow-root;position:relative;container-type:inline-size;width:100%;margin:1.2em auto;max-width:100%;text-align:start;color:var(--pt-ink)}
 .pt-unit * {box-sizing:border-box}
 .pt-unit :is(h2,h3,figure,blockquote,p) {margin:0;line-height:inherit;color:inherit}
 .pt-unit button {display:block;min-width:0;width:100%;padding:0;border:0;border-radius:0;background:transparent;letter-spacing:inherit;font:inherit;color:inherit;cursor:pointer;white-space:normal;box-shadow:none;text-align:center}
@@ -79,8 +79,8 @@
 .pt-unit.pt-chapter {clear:both;background:var(--pt-paper);color:var(--pt-sea);margin:0 auto 1.5em}
 .pt-chapter header {display:grid;align-items:center;overflow:hidden;position:relative}
 .pt-chapter header>div,.pt-chapter .pt-art {grid-area:1/1}
-.pt-chapter .pt-art {width:92%;margin-left:auto;align-self:end;mix-blend-mode:multiply;mask-image:linear-gradient(transparent,#000 4%,#000 75%,transparent)}
-.pt-chapter .pt-art img {filter:saturate(.86) contrast(1.12) brightness(1.18);mask-image:linear-gradient(105deg,transparent 6%,#000 38%)}
+.pt-chapter .pt-art {width:92%;margin-left:auto;align-self:end;mix-blend-mode:multiply;-webkit-mask-image:linear-gradient(transparent,#000 4%,#000 75%,transparent);mask-image:linear-gradient(transparent,#000 4%,#000 75%,transparent)}
+.pt-chapter .pt-art img {filter:saturate(.86) contrast(1.12) brightness(1.18);-webkit-mask-image:linear-gradient(105deg,transparent 6%,#000 38%);mask-image:linear-gradient(105deg,transparent 6%,#000 38%)}
 .pt-page[data-dark="true"] .pt-chapter .pt-art,.pt-page[data-mode="quiet"] .pt-chapter .pt-art,[data-paper-dark="true"] .pt-chapter .pt-art,[data-paper-mode="quiet"] .pt-chapter .pt-art {mix-blend-mode:normal}
 .pt-page[data-dark="true"] .pt-chapter .pt-art img,.pt-page[data-mode="quiet"] .pt-chapter .pt-art img,[data-paper-dark="true"] .pt-chapter .pt-art img,[data-paper-mode="quiet"] .pt-chapter .pt-art img {filter:saturate(.75) brightness(.72) contrast(1.06)}
 .pt-chapter header>div {z-index:1;align-self:start;padding:7% 0 10% 6%;width:52%;pointer-events:none}
@@ -92,7 +92,7 @@
 @container (max-width:510px) {
   .pt-chapter header>div {width:76%;padding:5% 0 35% 4%}
   .pt-chapter .pt-art {width:140%;margin-left:-33%}
-  .pt-chapter .pt-art img {mask-image:linear-gradient(130deg,transparent 34%,#000 57%)}
+  .pt-chapter .pt-art img {-webkit-mask-image:linear-gradient(130deg,transparent 34%,#000 57%);mask-image:linear-gradient(130deg,transparent 34%,#000 57%)}
   .pt-chapter header h2 {font-size:9cqi}
   .pt-chapter header div span {padding:.16em .4em;background:var(--pt-caption-bg)}
 }
@@ -120,11 +120,6 @@
 .pt-unit .pt-sheet cite {color:var(--pt-red)}
 .pt-unit.pt-note blockquote {outline:none;background:var(--pt-note-bg);transform:rotate(-.5deg);padding:1.5em 1.8em}
 .pt-unit.pt-quote blockquote {border-inline-start:2px solid var(--pt-rule);padding:.3em 1.4em;font-size:1.08em}
-.pt-unit.pt-ticket button {text-align:left;padding:1em 5%;display:flex;justify-content:space-between;align-items:center;color:var(--pt-sea);background:radial-gradient(circle at 75% 0,transparent .55em,var(--pt-paper) .6em);border-block:3px double var(--pt-rule)}
-.pt-unit.pt-ticket strong {display:block;font-size:1.1em}
-.pt-ticket button span {width:72%;border-right:1px dashed var(--pt-rule)}
-.pt-ticket b {font-size:.85em;color:var(--pt-red);padding:.2em .35em;max-width:26%;border:2px solid}
-.pt-ticket button:disabled b {transform:rotate(-10deg)}
 .pt-unit.pt-postcard,.pt-unit.pt-polaroid {max-width:32em}
 .pt-postcard .pt-animate {display:block}
 .pt-polaroid figure {background:var(--pt-polaroid-bg);padding:.7em .7em 1.4em;box-shadow:0 3px 12px #3126102e;color:var(--pt-ink)}
@@ -139,6 +134,7 @@
 }
 .pt-divider,.pt-chapter,.pt-block:not(.pt-aside) {clear:both}
 .pt-mount,.pt-slot {display:contents}
+:is(.dsh-tavern-script-part,.dsh-tavern-script-layer,[data-dsh-script-media]):has(.pt-unit) {width:100%;min-width:0}
 .pt-alt {display:block;padding:1.2em;text-align:center;font-size:.85em;opacity:.72;border:1px dashed var(--pt-rule)}
 
 /* Web 四页管理界面（与 Android 原生 PaperManager 对齐） */

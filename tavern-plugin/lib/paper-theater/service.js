@@ -1108,7 +1108,7 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
     const safeScript = script.replace(/<\/script/gi, '<\\/script')
     return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
       + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-      + '<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}' + safeCss + '</style>'
+      + '<style>html,body{margin:0;padding:0;background:transparent;overflow-x:hidden;overflow-y:auto}' + safeCss + '</style>'
       + '</head><body><div id="root"></div><script>' + safeScript + '</script></body></html>'
   }
 
