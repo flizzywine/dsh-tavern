@@ -415,10 +415,10 @@ function installVisualViewportPin(doc) {
         if (seat && seat.children) for (const child of seat.children) observer?.observe(child);
         composerMultiline.bind(card);
     }
-    // WebKit 的 innerHeight 可能随可视区变短，而 fixed 外壳的 100% 仍按根布局视口计算。
+    // WebKit 弹键盘时 innerHeight 可能变短，收起工具栏时根高度又可能停在小视口。
     function layoutHeight() {
         const rootHeight = vv && !nativeWebView ? html.clientHeight : 0;
-        return rootHeight || Number(view.innerHeight) || 0;
+        return Math.max(rootHeight || 0, Number(view.innerHeight) || 0);
     }
     function snapshotChanged() {
         const innerH = layoutHeight();
@@ -430,8 +430,7 @@ function installVisualViewportPin(doc) {
         const kbH = rect && Number.isFinite(Number(rect.height)) ? Number(rect.height) : 0;
         return boxDirty || innerH !== lastInnerH || innerW !== lastInnerW || vvH !== lastVvH || vvTop !== lastVvTop || kbTop !== lastKbTop || kbH !== lastKbH;
     }
-    function recordSnapshot() {
-        const innerH = layoutHeight();
+    function recordSnapshot(innerH) {
         lastInnerH = innerH;
         lastInnerW = Number(view.innerWidth) || 0;
         lastVvH = vv ? Number(vv.height) || 0 : innerH;
@@ -444,15 +443,16 @@ function installVisualViewportPin(doc) {
     function sync() {
         frame = 0;
         if (disposed) return;
-        toggleClass("dsh-tavern-coarse-play", narrow.matches);
         if (!narrow.matches && !touch.matches) {
+            recordSnapshot(layoutHeight());
+            toggleClass("dsh-tavern-coarse-play", false);
             composerMultiline.setActive(false);
             removeClasses("dsh-tavern-viewport-pinned", "dsh-tavern-short-viewport", "dsh-tavern-seat-scroll", "dsh-tavern-visual-keyboard");
             restore();
             holdScale(false);
-            recordSnapshot();
             return;
         }
+        toggleClass("dsh-tavern-coarse-play", narrow.matches);
         holdScale(true);
         // 双指缩放时保留原布局供用户平移查看；不能把缩放误判成软键盘。
         if (vv && Math.abs(vv.scale - 1) > 0.02) return;
@@ -476,7 +476,7 @@ function installVisualViewportPin(doc) {
         const shellHeight = shell && shell !== "100%" ? parseFloat(shell) : layoutH;
         const keyboardInset = keyboardPadPx(keyboard, shellHeight);
         const visible = Math.max(0, shellHeight - keyboardInset);
-        recordSnapshot();
+        recordSnapshot(layoutH);
         toggleClass("dsh-tavern-viewport-pinned", true);
         toggleClass("dsh-tavern-visual-keyboard", nativeWebView && shell !== "100%" && shell !== null);
         setValue("--dsh-shell-height", shell || "100%");
@@ -591,9 +591,7 @@ function installVisualViewportPin(doc) {
         // 缩放平移也会产生视口高度差和偏移，与 sync 一样忽略它。
         if (vv && Math.abs(vv.scale - 1) > 0.02) return;
         if (snapshotChanged()) sync();
-        const layout = layoutHeight();
-        const visual = vv && vv.height > 0 ? Number(vv.height) : layout;
-        if (Math.round(layout - visual) >= TAVERN_KEYBOARD_INSET_MIN) chaseFor(TAVERN_KEYBOARD_SETTLE_MS);
+        if (Math.round(lastInnerH - lastVvH) >= TAVERN_KEYBOARD_INSET_MIN) chaseFor(TAVERN_KEYBOARD_SETTLE_MS);
     }
     function markDirtyAndSchedule() {
         boxDirty = true;
