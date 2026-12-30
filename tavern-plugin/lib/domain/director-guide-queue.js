@@ -138,6 +138,7 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { g
   const saved = new Set()
   for (const row of rows) if (!row.greeting) saved.add(row.turn)
   const lastSavedTurn = rows.findLast(row => !row.greeting)?.turn ?? 0
+  const usedTurns = new Set(queue.used.map(entry => entry.turn))
   let reopenedFrom = Infinity
   let inferred = 1
   for (const message of Array.isArray(chat?.messages) ? chat.messages : []) {
@@ -146,11 +147,11 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { g
     if (message.role !== 'assistant' || message.regenerationDiscarded) continue
     const turn = Math.max(1, Number(message.turn) || (message.greeting === true ? 1 : inferred))
     inferred = Math.max(inferred, turn)
-    if (message.stub || message.placeholder || message.incomplete) {
-      if (!saved.has(turn)) reopenedFrom = Math.min(reopenedFrom, turn)
+    if ((message.stub || message.placeholder || message.incomplete) && !saved.has(turn) && (usedTurns.has(turn) || turn > lastSavedTurn)) {
+      reopenedFrom = Math.min(reopenedFrom, turn)
     }
   }
-  // Only a removed tail or an uncommitted turn reopens recorded turns. Gaps in older history do not.
+  // Only a removed tail or an uncommitted used/tail turn reopens recorded turns.
   let afterTurn = queue.afterTurn
   const rolledBack = []
   for (const entry of queue.used) {
@@ -171,14 +172,21 @@ export function inspectGuideQueue(chat, rawQueue = chat?.directorGuideQueue, { g
     if (turn > queue.afterTurn && turn < reopenedFrom) result.used.push({ turn, text: queue.pending[consumed++] })
   }
   rolledBack.sort((a, b) => a.turn - b.turn)
-  let remainingPending = [...rolledBack.map(entry => entry.text), ...queue.pending.slice(consumed)]
-  let replayed = 0
+  const rolledTexts = rolledBack.map(entry => entry.text)
+  const freshPending = queue.pending.slice(consumed)
+  let rolledUsed = 0
+  let freshUsed = 0
   for (const turn of orderedSaved) {
-    if (replayed === remainingPending.length) break
-    if (turn >= reopenedFrom && turn > afterTurn) result.used.push({ turn, text: remainingPending[replayed++] })
+    if (turn < reopenedFrom || turn <= afterTurn) continue
+    if (rolledUsed < rolledTexts.length) {
+      result.used.push({ turn, text: rolledTexts[rolledUsed++] })
+    } else if (turn > queue.afterTurn && freshUsed < freshPending.length) {
+      // Never let newly queued guides (pending after queue.afterTurn) be consumed by older saved turns.
+      result.used.push({ turn, text: freshPending[freshUsed++] })
+    }
   }
   result.used.sort((a, b) => a.turn - b.turn)
-  result.pending = remainingPending.slice(replayed)
+  result.pending = [...rolledTexts.slice(rolledUsed), ...freshPending.slice(freshUsed)]
   return result
 }
 

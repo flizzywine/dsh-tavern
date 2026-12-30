@@ -120,6 +120,12 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   assert.deepEqual(afterReset.used, [])
   assert.deepEqual(afterReset.pending, ['first-turn-guide', 'later'])
   assert.equal(guideTextForChatTurn(greetingOnly, resetQueue, 1), '')
+  const olderGap = { messages: [{ ...reply(2), incomplete: true }, reply(3), reply(4)] }
+  const olderGapQueue = { afterTurn: 4, used: [{ turn: 3, text: 'g3' }], pending: ['g5'] }
+  const olderGapResult = inspectGuideQueue(olderGap, olderGapQueue)
+  assert.deepEqual(olderGapResult.used, [{ turn: 3, text: 'g3' }])
+  assert.deepEqual(olderGapResult.pending, ['g5'])
+  assert.equal(olderGapResult.afterTurn, 4)
 })
 
 async function fixture(t) {
