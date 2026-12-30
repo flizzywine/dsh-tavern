@@ -233,7 +233,8 @@ final class PaperManager extends Dialog {
     }
 
     private void click(View v, Runnable action) {
-        v.setForeground(new RippleDrawable(ColorStateList.valueOf(tint),null,round(Color.WHITE,false)));
+        int ripple = v instanceof Tile && "letter".equals(((Tile)v).prop.kind) ? 0x307e2913 : tint;
+        v.setForeground(new RippleDrawable(ColorStateList.valueOf(ripple),null,round(Color.WHITE,false)));
         v.setOnClickListener(button -> action.run());
     }
 

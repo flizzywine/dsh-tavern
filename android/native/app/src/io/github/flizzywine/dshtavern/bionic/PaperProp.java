@@ -28,6 +28,7 @@ final class PaperProp {
     private final Path fold = new Path();
     boolean thumbnail;
     private boolean used, clipped;
+    private boolean lifting, lifted;
     private LinearGradient beam;
     private long flipped;
     private float unit;
@@ -51,7 +52,8 @@ final class PaperProp {
     int height(int width, float density) {
         int dp;
         switch (kind) {
-            case "letter": dp = 88; break;
+            case "letter": return Math.min(Math.round(WaxEnvelope.HEIGHT * density),
+                    width * WaxEnvelope.HEIGHT / WaxEnvelope.WIDTH);
             case "ticket": dp = 116; break;
             case "divider": dp = 44; break;
             case "note": dp = 132; break;
@@ -133,7 +135,10 @@ final class PaperProp {
         }
         unit = Math.min(target.getResources().getDisplayMetrics().density, w / 275f);
         float u = unit;
-        if ("divider".equals(kind)) {
+        if ("letter".equals(kind)) {
+            // Keep the sealed copy in place until the dialog takes over drawing.
+            if (!lifted) catalog.envelope().draw(c,width,height,fields[0],used && !lifting,0);
+        } else if ("divider".equals(kind)) {
             line(c, ink, 0, h/2, w*.18f, h/2);
             line(c, ink, w*.82f, h/2, w, h/2);
             pen.setTextAlign(Paint.Align.CENTER);
@@ -144,19 +149,6 @@ final class PaperProp {
             w -= 2*u; h -= 4*u;
             fill(c, PAPER, 0, 0, w, h, 6*u);
             switch (kind) {
-                case "letter":
-                    fill(c, 0xffe5c9a1, 0, 0, w, h, 6*u);
-                    fold.reset();
-                    fold.moveTo(0,0); fold.lineTo(w*.5f,h*.59f); fold.lineTo(w,0); fold.close();
-                    pen.setColor(0xfff8e3bd); c.drawPath(fold,pen);
-                    line(c,0x48453523,0,h,w*.32f,h*.38f);
-                    line(c,0x48453523,w,h,w*.68f,h*.38f);
-                    pen.setColor(0xff7e2319); c.drawCircle(w/2,h*.48f,15*u,pen);
-                    pen.setColor(RED); c.drawCircle(w/2,h*.45f,14*u,pen);
-                    label(c,"✦",w/2-7*u,h*.45f+5*u,20*u,15,PAPER,true);
-                    label(c,fields[0],12*u,h-9*u,w-100*u,14,INK,true);
-                    label(c,used ? "已拆封" : "点击拆信",w-66*u,h-9*u,64*u,12,RED,false);
-                    break;
                 case "ticket":
                     fill(c,0xff2b555b,0,0,w,h*.28f,5*u);
                     label(c,"渡轮船票    /    FERRY",13*u,h*.2f,w*.72f,13,PAPER,true);
@@ -217,11 +209,25 @@ final class PaperProp {
             mark(!used);
             if (motion()) flipped = android.os.SystemClock.uptimeMillis();
             if (!used || (!thumbnail && !clipped)) return;
-        } else if ("ticket".equals(kind) || "letter".equals(kind)) {
-            if (!used) {
-                mark(true);
-                if ("ticket".equals(kind) && !thumbnail && !clipped) return;
+        } else if ("letter".equals(kind)) {
+            boolean animate = !used && motion();
+            WaxLetterDialog letter = new WaxLetterDialog(catalog, fields, animate ? () -> {
+                lifted = true;
+                target.invalidate();
+            } : null);
+            if (animate) {
+                lifting = true;
+                letter.setOnDismissListener(d -> {
+                    lifting = lifted = false;
+                    target.invalidate();
+                });
             }
+            letter.show();
+            if (!used) mark(true);
+            return;
+        } else if ("ticket".equals(kind) && !used) {
+            mark(true);
+            if (!thumbnail && !clipped) return;
         }
         Dialog dialog = new Dialog(catalog.activity);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);

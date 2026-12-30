@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.ImageDecoder;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.util.AtomicFile;
 import android.util.LruCache;
@@ -39,6 +40,9 @@ import java.util.function.Consumer;
 final class PaperTheater {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
     final Activity activity;
+    final Typeface letterFace;
+    private WaxEnvelope envelope;
+
     final String path;
     final File dir;
     final AtomicFile file;
@@ -54,6 +58,11 @@ final class PaperTheater {
     boolean enabled, reduced;
     int revision;
     String status = "已保存";
+
+    WaxEnvelope envelope() {
+        if (envelope == null) envelope = new WaxEnvelope(letterFace);
+        return envelope;
+    }
 
     static String digest(String input) {
         try {
@@ -72,6 +81,7 @@ final class PaperTheater {
 
     PaperTheater(Activity activity, String path) throws IOException, JSONException {
         this.activity = activity;
+        letterFace = BookPaper.songTypeface(activity);
         this.path = path;
         dir = new File(activity.getFilesDir(), "t/home/.dsh-tavern/paper-theater");
         file = new AtomicFile(new File(dir, digest(path) + ".json"));

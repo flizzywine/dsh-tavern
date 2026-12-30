@@ -95,6 +95,27 @@ public final class NativeStoryReaderTest extends Instrumentation {
         throw new AssertionError("missing text: " + label);
     }
 
+    private static void readLetter(PaperProp letter, String body) {
+        letter.open();
+        for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+            ArrayList<View> views = new ArrayList<>();
+            window.findViewsWithText(views, "收起信件", View.FIND_VIEWS_WITH_TEXT);
+            if (views.isEmpty()) continue;
+            layout(window);
+            TextView text = byText(window, body);
+            check(text.isTextSelectable(), "letter text cannot be selected");
+            if (body.length() > 1000) {
+                View scroll = (View) text.getParent().getParent();
+                check(scroll.canScrollVertically(1), "long letter cannot scroll");
+                scroll.scrollTo(0, text.getHeight());
+                check(scroll.getScrollY() > 0 && views.get(0).isShown(), "cannot reach signature and close");
+            }
+            views.get(0).performClick();
+            return;
+        }
+        throw new AssertionError("letter did not open");
+    }
+
     private static void theater(Activity activity) throws Exception {
         PaperTheater catalog = new PaperTheater(activity, "雾港.json");
         check(!catalog.enabled && catalog.prompt().isEmpty(), "theater must opt in per card");
@@ -152,7 +173,22 @@ public final class NativeStoryReaderTest extends Instrumentation {
         BookPaper stream = new BookPaper(activity, false, "stream");
         ReaderPages pages = new ReaderPages(blocks, 360, 540, 1, 17, stream, false, 1, false, catalog, "s1/f1", target);
         ReaderPages.Piece prop = pages.pages.get(0).get(1);
-        check(prop.prop != null && prop.height == 88, "long letter changed inline height");
+        PaperProp preview = catalog.parse("【火漆信｜来信｜试读｜北岸】", null, 0, target);
+        check(prop.prop != null && prop.height == preview.height(360,1)
+                && prop.height == 172, "long letter changed inline height");
+        catalog.reduced = true;
+        readLetter(preview, "试读");
+        check(catalog.progress.getAll().isEmpty(), "preview persisted a broken seal");
+        Bitmap sealed = Bitmap.createBitmap(360, prop.height, Bitmap.Config.ARGB_8888);
+        prop.prop.draw(new Canvas(sealed), 360, prop.height, 0);
+        readLetter(prop.prop, "别忘了那把钥匙。".repeat(180));
+        check(catalog.progress.getBoolean(prop.prop.key,false), "opening did not persist");
+        PaperProp reopened = catalog.parse(letter, "s1/f1", 1, target);
+        Bitmap broken = Bitmap.createBitmap(360, prop.height, Bitmap.Config.ARGB_8888);
+        reopened.draw(new Canvas(broken), 360, prop.height, 0);
+        check(!sealed.sameAs(broken), "opened letter still shows intact seal");
+        catalog.reduced = false;
+        readLetter(reopened, "别忘了那把钥匙。".repeat(180));
         JSONObject mark = pages.bookmarkAtY(prop.y + 15);
         check(pages.locateY(mark) == prop.y, "stream jumped over prop");
         check(!prop.prop.key.equals(catalog.parse(letter, "s2/f1", 1, target).key), "state leaked across games");
