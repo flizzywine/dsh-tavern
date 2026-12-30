@@ -76,6 +76,7 @@ test('a bridged request failure triggers Tavern overflow handling only on the na
     ['0.4.0-alpha.2', 0],
     ['0.4.0-rc.1', 0],
     ['0.4.0-rc.2', 0],
+    ['0.4.1-alpha.1', 0],
     ['0.4.0-alpha.3', 1],
   ]) {
     const ctx = createWaterfallCtx()
@@ -764,7 +765,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
   }
 
   // Case 1: Normal 0.4.0 import via sessionData.create + agents.createFromData.
-  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2']) {
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']) {
     const okEnv = buildLoaderEnv({ version })
     const okResult = await okEnv.loaders.importGameSave({ fileB64: makeSaveB64() })
     assert.equal(okEnv.createdCalls.map(c => c.kind).join(','), 'sessionData.create,agents.createFromData')
@@ -776,7 +777,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
   }
 
   // Case 2: Seed written by sessionData.create, then agents.createFromData throws.
-  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2']) {
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']) {
     const failStartEnv = buildLoaderEnv({ failCreateFromData: true, version })
     await assert.rejects(
       failStartEnv.loaders.importGameSave({ fileB64: makeSaveB64() }),
@@ -993,6 +994,7 @@ test('installTavernCompaction enables preview overflow ownership for explicitly 
     ['0.4.0-alpha.2', true],
     ['0.4.0-rc.1', true],
     ['0.4.0-rc.2', true],
+    ['0.4.1-alpha.1', true],
     ['0.3.0-rc.4', false],
     ['0.4.0-alpha.3', false],
   ]) {

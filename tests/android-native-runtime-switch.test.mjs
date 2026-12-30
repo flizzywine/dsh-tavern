@@ -106,7 +106,7 @@ test('DSH_TAVERN_KEEP_CLI_RUNTIME=1 放行范围内 DSH 版本并按版本线校
   assert.throws(() => assertCompatibleDshVersion('0.3.0-rc.2', 'cli', '24.10.0', { keepCliRuntime: true }), /需要 Node\.js/)
   assert.throws(() => assertCompatibleDshVersion('0.4.0-alpha.1', 'cli', '24.10.0', { keepCliRuntime: true }), /需要 Node\.js/)
   assert.throws(() => assertCompatibleDshVersion('0.4.0-alpha.2', 'cli', '24.10.0', { keepCliRuntime: true }), /需要 Node\.js/)
-  for (const version of ['0.4.0-rc.1', '0.4.0-rc.2']) {
+  for (const version of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']) {
     assert.doesNotThrow(() => assertCompatibleDshVersion(version, 'cli', '24.24.0', { keepCliRuntime: true }))
     assert.throws(() => assertCompatibleDshVersion(version, 'cli', '24.10.0', { keepCliRuntime: true }), /需要 Node\.js/)
     assert.match(dshCompatibilityNotice(version, 'cli', { keepCliRuntime: true }), /在支持范围内/)
@@ -220,7 +220,7 @@ test('旧版单目录布局自动迁移为多槽位软链接，并准确评估�
   assert.equal(badNodeAlpha2.needsApkForNode, true)
   const goodNodeAlpha2 = await evaluateRuntimeCompatibility(root, '0.4.0-alpha.2', { nodeVersion: '24.24.0' })
   assert.equal(goodNodeAlpha2.compatible, true)
-  for (const version of ['0.4.0-rc.1', '0.4.0-rc.2']) {
+  for (const version of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']) {
     const badNode = await evaluateRuntimeCompatibility(root, version, { nodeVersion: '24.10.0' })
     assert.equal(badNode.compatible, false)
     assert.equal(badNode.needsApkForNode, true)
